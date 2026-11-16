@@ -267,3 +267,75 @@ def test_a_server_that_cannot_bind_a_port_names_it(held_ports, monkeypatch, caps
     for port in (api_port, shell_port):
         with pytest.raises(ConnectionRefusedError):
             socket.create_connection(("127.0.0.1", port), timeout=1)
+
+
+def test_board_sweep_prints_findings_and_opens_nothing(surfaces, monkeypatch, capsys):
+    cli, record, tmp = surfaces
+    held = {"id": "p-1", "title": "held", "status": "in_progress", "updated_at": "2020-01-01T00:00:00Z"}
+    answers = {"export": json.dumps(held), "ready": "[]"}
+    monkeypatch.setattr(av.shutil, "which", lambda name: f"/bin/{name}")
+    monkeypatch.setattr(av, "git_top", lambda: str(tmp))
+    monkeypatch.setattr(av.board, "_bd", lambda project, *args: answers[args[0]])
+    monkeypatch.setattr(av.board, "ensure_watcher", lambda top: record["started"].append("watcher"))
+    cli("board", "sweep")
+    assert capsys.readouterr().out == "p-1\tstale-claim\tbd unclaim p-1\n"
+    cli("board", "sweep", "--json")
+    [found] = json.loads(capsys.readouterr().out)
+    assert found["bead"] == "p-1" and found["rule"] == "stale-claim" and found["command"] == "bd unclaim p-1"
+    assert found["what"]
+    # Both ran to the end (exit 0) with no server, watcher, page or browser.
+    assert record == {"started": [], "bound": [], "browser": []}
+    assert not av.board.page_path(tmp).exists()
+    # Nothing wrong: nothing printed, and an empty list for a reader of JSON.
+    answers["export"] = json.dumps({**held, "status": "open"})
+    cli("board", "sweep")
+    cli("board", "sweep", "--json")
+    assert capsys.readouterr().out == "[]\n"
+
+
+def test_board_all_with_no_board_registered_opens_nothing(surfaces, monkeypatch, capsys):
+    cli, record, tmp = surfaces
+    monkeypatch.setattr(av.shutil, "which", lambda name: f"/bin/{name}")
+    monkeypatch.setattr(av, "git_top", lambda: pytest.fail("the hub is of no one repo"))
+    # A page that is no board does not count.
+    registry.save_page("doc", str(tmp / "report.html"))
+    with pytest.raises(SystemExit) as stopped:
+        cli("board", "--all")
+    assert stopped.value.code == 1
+    shown = capsys.readouterr()
+    assert shown.out == ""
+    [reason] = shown.err.splitlines()
+    assert reason.startswith("av: ") and "no board" in reason
+    assert record == {"started": [], "bound": [], "browser": []}
+    assert not av.board.hub_path().exists()
+
+
+def test_board_all_writes_the_hub_and_opens_it(surfaces, monkeypatch, capsys):
+    cli, record, tmp = surfaces
+    monkeypatch.setattr(av.shutil, "which", lambda name: f"/bin/{name}")
+    answers = {"export": json.dumps({"id": "p-1", "title": "held", "status": "in_progress"}), "ready": "[]"}
+    read = []
+
+    def bd(project, *args):
+        read.append((project, args[0]))
+        return None if project.name == "broken" else answers[args[0]]
+
+    monkeypatch.setattr(av.board, "_bd", bd)
+    monkeypatch.setattr(av.board, "ensure_watcher", lambda top: record["started"].append("watcher"))
+    projects = [tmp.resolve() / name for name in ("alpha", "broken")]
+    for project in projects:
+        av.board.page_path(project).parent.mkdir(parents=True)
+        av.board.page_path(project).write_text("<p>board</p>")
+        registry.save_page(f"id-{project.name}", str(av.board.page_path(project)))
+    cli("board", "--all")
+    hub = av.board.hub_path()
+    assert record == {"started": ["server"], "bound": [str(hub)], "browser": [PAGE_URL]}
+    shown = capsys.readouterr()
+    assert shown.out == PAGE_URL + "\n" and str(hub) in shown.err
+    html = hub.read_text()
+    # Each repo is read with its own bd, and linked by the page its board is already open under.
+    assert {project for project, _ in read} == set(projects)
+    for project in projects:
+        signed = core.sign(f"id-{project.name}")
+        assert f'href="http://id-{project.name}.localhost:{core.page_port()}/p/{signed}/"' in html
+    assert "could not be read" in html

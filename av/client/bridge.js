@@ -1,7 +1,8 @@
 // The bridge: av's script in a framed page, loaded by the tag the content port adds. It tells the
 // page's shell that it is here, which passage the user selected, which element they clicked while
-// picking, the route the page was on each time, and that Esc or the Comment key was pressed. It
-// marks the targets the shell names, in an overlay of its own.
+// picking, the route the page was on each time, and that Esc or the Comment key was pressed. In
+// normal use it reports a press on an ask button and the route it was made on, which only a board
+// page's shell takes. It marks the targets the shell names, in an overlay of its own.
 // That is all it can do: a frame has no way to file a request, and the shell treats each message as
 // page data.
 
@@ -117,7 +118,18 @@ window.addEventListener("mouseup", () => {
 
 // First of all the listeners a click meets, so that none of the page's hears a click made to point.
 window.addEventListener("click", (event) => {
-  if (!picking) return;
+  if (!picking) {
+    // In normal use a press on an ask button is reported, and still reaches the page. Only a click
+    // the user made: one a script dispatched is not trusted. What is read is the button's three
+    // attributes and nothing else of the page.
+    const pressed = caps && event.isTrusted && event.target instanceof Element && event.target.closest("[data-av-ask]");
+    if (!pressed) return;
+    const held = { verb: pressed.dataset.avAsk, bead: pressed.dataset.bead ?? "", detail: pressed.dataset.detail ?? "" };
+    const ask = Object.fromEntries(Object.entries(held).map(([name, value]) => [name, value.slice(0, caps.ask[name])]));
+    // With the route the page is on: the shell takes an ask only from the file it opened.
+    tell({ type: "asked", ask, route: route(caps.comment.route) });
+    return;
+  }
   // No link is followed and no button pressed.
   event.preventDefault();
   event.stopImmediatePropagation();

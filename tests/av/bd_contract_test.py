@@ -1,0 +1,81 @@
+"""The contract between FakeBd (fake_bd.py) and the real `bd`: one script of calls, run on both.
+
+`fixtures/recorded-bd-trace.json` is what the real `bd` answered to fake_bd.SCRIPT: each call's exit
+status, and after it every bead's status and the ready set. The pure test holds the fake to that
+recording on every edit; the e2e test records again with the installed `bd` and fails when it has
+drifted from the file. To record again: `uv run python tests/av/bd_contract_test.py > tests/av/fixtures/recorded-bd-trace.json`.
+"""
+
+import json
+import shutil
+import subprocess
+import sys
+import tempfile
+from datetime import UTC, datetime
+from pathlib import Path
+
+import pytest
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+
+import fake_bd  # noqa: E402
+
+TRACE = Path(__file__).parent / "fixtures" / "recorded-bd-trace.json"
+
+
+def record_real(root: Path) -> list[dict]:
+    """fake_bd.SCRIPT against the installed bd, in a tracker of its own under `root`. No network."""
+
+    def bd(*args: str) -> subprocess.CompletedProcess:
+        return subprocess.run(["bd", *args], cwd=root, capture_output=True, text=True, timeout=120)
+
+    subprocess.run(["git", "init", "-q", "."], cwd=root, check=True)
+    assert bd("init", "--skip-agents", "--skip-hooks", "--prefix", "t").returncode == 0
+    names: dict[str, str] = {}
+    for name, kind, parent in fake_bd.SCAFFOLD:
+        made = bd("q", name, "-t", kind, *(("--parent", names[parent]) if parent else ()))
+        names[name] = made.stdout.split()[-1]
+    for later, earlier in fake_bd.BLOCKS:
+        assert bd("dep", "add", names[later], names[earlier]).returncode == 0
+    called = {bead: name for name, bead in names.items()}
+
+    def seen() -> dict:
+        beads = [json.loads(line) for line in bd("export").stdout.splitlines() if line.strip()]
+        ready = json.loads(bd("ready", "--json").stdout)
+        return fake_bd.summary([b for b in beads if b.get("_type", "issue") == "issue"], ready, called)
+
+    trace = [{"call": "scaffold", "status": 0, **seen()}]
+    for call in fake_bd.SCRIPT:
+        done = bd(*(names.get(word, word) for word in call))
+        trace.append({"call": " ".join(call), "status": min(done.returncode, 1), **seen()})
+    return trace
+
+
+@pytest.mark.pure
+def test_the_fake_tracker_answers_the_script_as_the_recorded_bd_did():
+    recorded = json.loads(TRACE.read_text())
+    bd = fake_bd.FakeBd(datetime(2026, 11, 16, 12, 0, tzinfo=UTC))
+    names = bd.scaffold()
+    called = {bead: name for name, bead in names.items()}
+
+    def seen() -> dict:
+        return fake_bd.summary([json.loads(line) for line in bd.export().splitlines()], json.loads(bd.ready()), called)
+
+    trace = [{"call": "scaffold", "status": 0, **seen()}]
+    for call in fake_bd.SCRIPT:
+        status = bd.run(["bd", *(names.get(word, word) for word in call)])
+        trace.append({"call": " ".join(call), "status": status, **seen()})
+    assert [step["call"] for step in trace] == [step["call"] for step in recorded], "the recording is of another script: record again"
+    for mine, theirs in zip(trace, recorded, strict=True):
+        assert mine == theirs, f"after `bd {mine['call']}`"
+
+
+@pytest.mark.e2e
+@pytest.mark.skipif(not shutil.which("bd"), reason="missing: bd")
+def test_the_installed_bd_still_answers_as_the_recording_says(tmp_path: Path):
+    assert record_real(tmp_path) == json.loads(TRACE.read_text()), "bd changed: record again and bring FakeBd in line"
+
+
+if __name__ == "__main__":
+    with tempfile.TemporaryDirectory() as scratch:
+        print(json.dumps(record_real(Path(scratch)), indent=1))

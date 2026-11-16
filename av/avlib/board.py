@@ -11,6 +11,9 @@ Order is the point of the page: `layers` puts every issue after what blocks it a
 parent, the graph draws that left to right, and the table lists the tasks in the same order with
 children under their parent. A live parent gets a view of its own: one thread of work, its graph
 and its tasks.
+
+`av board --all` writes the hub: one row for each repo whose board is among av's pages, with its
+counts and a link to that board. It is written once per run, with no watcher, and takes no asks.
 """
 
 from __future__ import annotations
@@ -21,22 +24,28 @@ import re
 import subprocess
 import sys
 import time
+from datetime import UTC, datetime
 from html import escape
 from pathlib import Path
 
-from avlib import pages, render
+from avlib import core, pages, pulls, registry, render, subjects, sweep
 
 POLL = 2.0  # seconds between bd reads in the watcher
 # One board per repo. Its own directory keeps the dir-mtime reload off pages for diffs.
 _DIR = (".agent-local", "av", "board")
 
 _META = ("description", "notes", "design", "acceptance_criteria")
-_LIVE = ("open", "in_progress")
+_LIVE = sweep.LIVE
 _CHECK = re.compile(r"^\s*[-*] \[([ xX])\]", re.M)
 
 
 def page_path(top: Path) -> Path:
     return top.joinpath(*_DIR, "index.html")
+
+
+def is_page(path: Path) -> bool:
+    """Whether a file is the board page of a project: the one place `page_path` puts one."""
+    return len(path.parents) > len(_DIR) and path == page_path(path.parents[len(_DIR)])
 
 
 def pid_path(top: Path) -> Path:
@@ -65,14 +74,27 @@ def spec_page_name(spec: str) -> str:
     return "spec-" + re.sub(r"[^A-Za-z0-9]+", "-", spec.rsplit(".", 1)[0]).strip("-") + ".html"
 
 
-def collect(project: Path) -> tuple[str, dict] | None:
-    """(raw snapshot, shaped data); the raw text is what a change is told from."""
+def tracked_pulls(project: Path, issues: list[dict], cache: Path) -> dict[str, dict]:
+    """bead id -> the pull request its `gh-<number>` ref names, for the ones gh knows. No such ref, no gh call."""
+    wanted = {i["id"]: n for i in issues if (n := pulls.number(i.get("external_ref"))) is not None}
+    known = pulls.read(project, cache) if wanted else {}
+    return {bead: known[n] for bead, n in wanted.items() if n in known}
+
+
+def collect(project: Path, page: Path | None = None, now: datetime | None = None) -> tuple[str, dict] | None:
+    """(raw snapshot, shaped data); the raw text is what a change is told from. `now` is the time the
+    sweep measures from: the findings are in the text, so one that time alone creates (a claim going
+    stale) moves the snapshot with no change in bd."""
     exported, ready = _bd(project, "export"), _bd(project, "ready", "--json")
     if exported is None or ready is None:
         return None
     data = shape(exported, ready)
     data["specs"] = spec_files(project, data["issues"])
+    data["pulls"] = tracked_pulls(project, data["issues"], (page or page_path(project)).with_name(pulls.CACHE))
     stamps = "".join(f"{spec} {path.stat().st_mtime_ns}\n" for spec, path in sorted(data["specs"].items()))
+    stamps += "".join(f"{bead} {p['state']} {p['url']}\n" for bead, p in sorted(data["pulls"].items()))
+    data["findings"] = sweep.findings(data, now or datetime.now(UTC))
+    stamps += "".join(json.dumps(found) + "\n" for found in data["findings"])
     return exported + ready + stamps, data
 
 
@@ -106,6 +128,8 @@ def shape(exported: str, ready: str) -> dict:
         "edges": edges,
         "layers": layers(known, edges),
         "specs": {},
+        "pulls": {},
+        "findings": [],
         "prefix": _shared_prefix(known),
     }
 
@@ -202,12 +226,14 @@ DONE_SHOWN = 50  # the Done view lists this many, the last closed first
 
 def runs(data: dict) -> list[tuple[str, str, set[str]]]:
     """The views of the board as (id, title, issue ids). `all` holds what is live and what touches it;
-    each parent that is still live gets a view of its own with everything under it, done or not; `done`
+    `attention` is there when the sweep found something, and holds the tasks it found it on; each parent that is still live gets a view of its own with everything under it, done or not; `done`
     is the last of what was closed, so a finished task leaves the other views and is still found."""
     by_id = {i["id"]: i for i in data["issues"]}
     live = {i for i, x in by_id.items() if x.get("status") in _LIVE}
     touching = {n for a, b, _ in data["edges"] if a in live or b in live for n in (a, b)}
     out = [("all", "All tasks", (live | touching) or set(by_id))]
+    if data["findings"]:
+        out.append(("attention", "Needs attention", {f["bead"] for f in data["findings"] if f["bead"]}))
     under: dict[str, set[str]] = {}
     for child in data["parents"]:
         top, seen = child, {child}
@@ -312,9 +338,67 @@ def _table(data: dict, run: str, rows: list[tuple[dict, int]]) -> str:
     )
 
 
+def _ask(verb: str, bead: str, detail: str) -> str:
+    """The button that asks the agent to do one thing to one bead. The board still writes nothing: av's
+    bridge reports the press to the shell, which files it as a request (kinds.ASKS has the verbs)."""
+    return (
+        f'<button class="orch-copy" type="button" data-av-ask="{escape(verb)}" data-bead="{escape(bead)}" '
+        f'data-detail="{escape(detail)}" aria-label="Ask the agent to {escape(verb)} {escape(bead)}">Ask</button>'
+    )
+
+
+def _command(command: str, ask: str = "") -> str:
+    """A command to run, with the button that copies it, and the one that asks the agent for it when it has one."""
+    return (
+        f'<span class="orch-command"><code>{escape(command)}</code><span class="orch-buttons">'
+        f'<button class="orch-copy" type="button" data-copy="{escape(command)}" aria-label="Copy command: {escape(command)}">Copy</button>'
+        f"{ask}</span></span>"
+    )
+
+
+# The verb a finding's command runs, for the rules whose fix is one safe call on one bead. A missing
+# ticket needs a decision, and pruning old beads deletes for good: neither is asked for by one press.
+_FIXES = {"merged": "close", "stale-claim": "unclaim", "parent-done": "close"}
+
+
+def _attention(data: dict, title: str, hidden: bool) -> str:
+    """The sweep's findings as a view: the task, what is wrong with it, and the command that fixes it.
+    A finding about the tracker has no task, and one that needs a decision has no command."""
+    by_id = {i["id"]: i for i in data["issues"]}
+    found, out, seen = data["findings"], [], set()
+    for f in found:
+        bead = f["bead"]
+        task = "—"
+        if bead:
+            # A task with two findings has two rows; the first is the one an address or a key lands on.
+            anchor = "" if bead in seen else f' id="r-attention-{escape(bead)}"'
+            seen.add(bead)
+            task = (
+                f'<button class="orch-row-task" type="button"{anchor} name="{escape(bead)}" data-task="{escape(bead)}" '
+                f'aria-pressed="false">{_code(bead, data["prefix"])}'
+                f'<span class="orch-row-title">{escape(by_id[bead].get("title") or "(untitled)")}</span></button>'
+            )
+        verb = _FIXES.get(f["rule"])
+        fix = _command(f["command"], _ask(verb, bead, f["command"]) if verb else "") if f["command"] else "Needs a decision"
+        out.append(f'<tr><td>{task}</td><td>{escape(f["what"])}</td><td>{fix}</td></tr>')
+    first = next((f["bead"] for f in found if f["bead"]), "")
+    # The masthead's completion is the board's, as `All tasks` counts it: findings are not tasks done.
+    states = [state(i, data) for i, _ in ordered(data, runs(data)[0][2])]
+    return (
+        f'<div class="orch-view" data-run="attention" data-title="{escape(title)}" data-initial="{escape(first)}" '
+        f'data-done="{states.count("done")}" data-total="{len(states)}"{" hidden" if hidden else ""}>'
+        f'<section class="orch-panel"><div class="orch-section-bar"><h2>{escape(title)}</h2>'
+        f'<span class="orch-section-meta">{len(found)} finding{"" if len(found) == 1 else "s"}</span></div>'
+        '<table class="orch-table orch-sweep"><thead><tr><th scope="col">Task</th><th scope="col">What is wrong</th>'
+        f'<th scope="col">Fix</th></tr></thead><tbody>{"".join(out)}</tbody></table></section></div>'
+    )
+
+
 def _view(data: dict, run: str, title: str, ids: set[str], hidden: bool) -> str:
     """One view: its graph and its table. The script shows the one the address names. `done` is a list
     with no graph: what is finished has no order left to show."""
+    if run == "attention":
+        return _attention(data, title, hidden)
     history = run == "done"
     rows = [(i, 0) for i in _closed(data) if i["id"] in ids] if history else ordered(data, ids)
     states = [state(i, data) for i, _ in rows]
@@ -351,12 +435,21 @@ def _next_steps(i: dict, data: dict) -> list[tuple[str, str]]:
     """The bd calls that move this task on from where it stands, as (what it does, the command). The
     board writes nothing: it hands over the command to run, or to give an agent."""
     bead = i["id"]
+    # bd refuses to close a task that still waits on another or has open children: no Finish until then.
+    finish = [] if sweep.in_the_way(bead, data) else [("Finish it", f'bd close {bead} --reason ""')]
     return {
         "ready": [("Start it", f"bd update {bead} --claim")],
-        "running": [("Note progress", f'bd note {bead} ""'), ("Finish it", f'bd close {bead} --reason ""'), ("Hand it back", f"bd unclaim {bead}")],
+        # The note's text is a stand-in to write over; bd refuses a note with none.
+        "running": [("Note progress", f'bd note {bead} "{NOTE}"'), *finish, ("Hand it back", f"bd unclaim {bead}")],
         "queued": [("Start it", f"bd update {bead} --claim")],
         "done": [("Reopen it", f"bd reopen {bead}")],
     }.get(state(i, data), [])
+
+
+NOTE = "what is done, what is next"
+
+# The verb a next step asks for. `Note progress` has none: a note is its text, which a press cannot give.
+_STEPS = {"Start it": "claim", "Finish it": "close", "Hand it back": "unclaim", "Reopen it": "reopen"}
 
 
 def _detail(i: dict, data: dict) -> str:
@@ -380,7 +473,11 @@ def _detail(i: dict, data: dict) -> str:
             shown = f'<a href="{spec_page_name(spec)}">{shown}</a>'
         rows.append(("Ticket", shown))
     if ref := i.get("external_ref"):
-        rows.append(("Tracks", f"<code>{escape(ref)}</code>"))
+        shown = f"<code>{escape(ref)}</code>"
+        if pull := data["pulls"].get(bead):
+            # The URL is gh's own answer; the page is framed, so the pull request opens beside it.
+            shown = f'<a href="{escape(pull["url"])}" target="_blank" rel="noopener">PR #{pull["number"]}</a> {escape(pull["state"])}'
+        rows.append(("Tracks", shown))
     facts = [f"{i.get('issue_type') or 'task'} · P{i.get('priority', '?')}"]
     running = i.get("status") == "in_progress"
     if running:
@@ -397,10 +494,14 @@ def _detail(i: dict, data: dict) -> str:
         f'<div class="orch-field"><h4>{k.replace("_", " ").capitalize()}</h4><p>{escape(i[k])}</p></div>' for k in _META[1:] if i.get(k)
     )
     steps = "".join(
-        f'<li><span>{label}</span><span class="orch-command"><code>{escape(command)}</code>'
-        f'<button class="orch-copy" type="button" data-copy="{escape(command)}" aria-label="Copy command: {escape(command)}">Copy</button></span></li>'
+        f"<li><span>{label}</span>{_command(command, _ask(_STEPS[label], bead, command) if label in _STEPS else '')}</li>"
         for label, command in _next_steps(i, data)
     )
+    pull = data["pulls"].get(bead)
+    if pull and pull["state"] == "open" and i.get("status") in _LIVE:
+        # Open and not a draft (pulls.py tells those apart). The agent merges it, through the repo's merge gate.
+        merge = f'<span class="orch-command"><code>{escape(pull["url"])}</code>{_ask("merge", bead, pull["url"])}</span>'
+        steps += f'<li><span>Merge PR #{pull["number"]}</span>{merge}</li>'
     return (
         f'<article class="orch-detail" id="b-{escape(bead)}" name="{escape(bead)}" data-task="{escape(bead)}" hidden>'
         f'<div class="orch-detail-head"><span><code translate="no">{escape(bead)}</code>'
@@ -420,8 +521,11 @@ def _detail(i: dict, data: dict) -> str:
 def _tab(data: dict, run: str, title: str, ids: set[str]) -> str:
     """A view's tab: its name cut to one line, with the whole of it in the title, and how far along it is."""
     members = [i for i in data["issues"] if i["id"] in ids]
-    plain = run in ("all", "done")
-    count = str(len(members)) if plain else f"{sum(i.get('status') not in _LIVE for i in members)}/{len(members)}"
+    plain = run in ("all", "attention", "done")
+    if run == "attention":
+        count = str(len(data["findings"]))  # the findings, not the tasks: one is about no task
+    else:
+        count = str(len(members)) if plain else f"{sum(i.get('status') not in _LIVE for i in members)}/{len(members)}"
     name = (
         f"<span>{escape(title)}</span>"
         if plain
@@ -462,7 +566,7 @@ def page(data: dict, project_name: str) -> str:
 </aside>
 </div>
 </main>
-<script>{_JS}</script>
+<script>{_AGO_JS}{_JS}</script>
 </body>
 """
 
@@ -491,6 +595,23 @@ def spec_page(spec: str, path: Path, beads: list[str]) -> str:
 </body>
 """
 
+
+# Words each `_ago` time as "3h ago". Its own script: the board and the hub both run it.
+_AGO_JS = r"""
+const UNITS = [["d", 86400], ["h", 3600], ["m", 60]];
+const ago = () => {
+  for (const t of document.querySelectorAll("time.ago")) {
+    const s = (Date.now() - Date.parse(t.dateTime)) / 1000;
+    const [unit, size] = UNITS.find(([, size]) => s >= size) ?? ["m", 60];
+    t.textContent = s < 60 ? "just now" : Math.floor(s / size) + unit + " ago";
+    t.title = new Date(t.dateTime).toLocaleString();
+    // Held, and not moved in a day: its claim may be dead (bd reclaim hands such a task back).
+    const stale = t.hasAttribute("data-running") && s > 86400;
+    t.classList.toggle("orch-stale", stale);
+    if (stale) t.title += " · held, no update in over a day";
+  }
+};
+"""
 
 # The address says which view and which task are shown (#run=<view>&task=<bead>), so a reload by the dir
 # watcher, a link from a ticket page and the back button all land on the same thing. The script also
@@ -588,6 +709,13 @@ document.addEventListener("click", (event) => {
     setTimeout(() => { copy.textContent = "Copy"; }, 1500);
     return;
   }
+  const ask = event.target.closest("[data-av-ask]");
+  if (ask) {
+    // av's bridge reports the press to the shell, which files the request: the page says only that it was made.
+    ask.textContent = "Asked";
+    setTimeout(() => { ask.textContent = "Ask"; }, 1500);
+    return;
+  }
   const pick = event.target.closest("[data-task]:is(button)");
   if (pick) go(read().view.dataset.run, pick.dataset.task);
 });
@@ -610,19 +738,6 @@ addEventListener("hashchange", show);
 addEventListener("resize", () => place(read().view));
 addEventListener("scroll", () => sessionStorage.setItem(KEY, JSON.stringify({ hash: location.hash, y: scrollY })), { passive: true });
 
-const UNITS = [["d", 86400], ["h", 3600], ["m", 60]];
-const ago = () => {
-  for (const t of document.querySelectorAll("time.ago")) {
-    const s = (Date.now() - Date.parse(t.dateTime)) / 1000;
-    const [unit, size] = UNITS.find(([, size]) => s >= size) ?? ["m", 60];
-    t.textContent = s < 60 ? "just now" : Math.floor(s / size) + unit + " ago";
-    t.title = new Date(t.dateTime).toLocaleString();
-    // Held, and not moved in a day: its claim may be dead (bd reclaim hands such a task back).
-    const stale = t.hasAttribute("data-running") && s > 86400;
-    t.classList.toggle("orch-stale", stale);
-    if (stale) t.title += " · held, no update in over a day";
-  }
-};
 addEventListener("DOMContentLoaded", () => {
   let y = 0;
   try {
@@ -730,6 +845,8 @@ progress::-moz-progress-bar { background: var(--done); border-radius: 4px; }
 .orch-table th:nth-child(4) { width: 88px; }
 .orch-table td:nth-child(n+3) { color: var(--muted-ink); font-size: 11px; }
 .orch-table tr.orch-current td { background: var(--selected); }
+.orch-table.orch-sweep :is(th, td):nth-child(n+2) { display: table-cell; width: auto; padding-block: 6px; text-align: left;
+  color: var(--ink); font-size: 12px; }
 .orch-table tr:last-child td:first-child { border-bottom-left-radius: var(--radius); }
 .orch-table tr:last-child td:last-child { border-bottom-right-radius: var(--radius); }
 .orch-row-task { display: flex; align-items: baseline; gap: 10px; width: 100%; min-height: 36px;
@@ -751,6 +868,7 @@ progress::-moz-progress-bar { background: var(--done); border-radius: 4px; }
 .orch-command { display: flex; align-items: center; justify-content: space-between; gap: 6px; padding: 3px 4px 3px 8px;
   background: var(--canvas); border: 1px solid var(--line); border-radius: 4px; }
 .orch-command code { color: var(--ink); min-width: 0; }
+.orch-buttons { display: flex; flex: none; }
 .orch-detail { padding: 14px var(--panel-padding) 15px; }
 .orch-detail-head { display: flex; justify-content: space-between; align-items: center; gap: 6px;
   margin-bottom: 8px; color: var(--muted-ink); }
@@ -780,6 +898,12 @@ progress::-moz-progress-bar { background: var(--done); border-radius: 4px; }
 .orch-doc ul, .orch-doc ol { padding-left: 1.4em; }
 .orch-doc a { color: var(--accent); }
 .orch-doc pre { background: var(--canvas); border: 1px solid var(--line); border-radius: var(--radius); padding: .7em; overflow-x: auto; }
+.orch-hub-scroll { overflow-x: auto; }
+.orch-table.orch-hub { table-layout: auto; min-width: 760px; }
+.orch-table.orch-hub th { white-space: nowrap; }
+.orch-table.orch-hub :is(th, td):nth-child(n+2) { display: table-cell; width: auto; text-align: right; font-size: 12px; }
+.orch-table.orch-hub td[colspan] { text-align: left; }
+.orch-table.orch-hub th .orch-mark { margin-right: 4px; vertical-align: -2px; }
 @media (max-width: 825px) {
   .orch-layout { grid-template-columns: minmax(0, 1fr); }
   .orch-side { position: static; max-height: none; }
@@ -789,6 +913,9 @@ progress::-moz-progress-bar { background: var(--done); border-radius: 4px; }
   .orch-main { padding: 17px 12px 14px; }
   .orch-nav { gap: 0 10px; }
   .orch-run { font-size: 13px; }
+  .orch-table.orch-sweep thead { display: none; }
+  .orch-table.orch-sweep tr { display: block; padding-block: 6px; border-top: 1px solid var(--line); }
+  .orch-table.orch-sweep td:nth-child(n) { display: block; height: auto; padding: 3px var(--panel-padding); border-top: 0; }
   .orch-progress { width: 106px; }
 }
 @media (max-width: 440px) {
@@ -818,7 +945,7 @@ def _write(path: Path, text: str) -> None:
 def refresh(project: Path, path: Path | None = None) -> Path | None:
     """Regenerate the page when the snapshot moved; the dir watcher reloads the open page."""
     path = path or page_path(project)
-    got = collect(project)
+    got = collect(project, path)
     if got is None:
         return None
     text, data = got
@@ -870,3 +997,62 @@ def ensure_watcher(top: Path) -> None:
         stderr=log,
         start_new_session=True,
     )
+
+
+def hub_path() -> Path:
+    """Where the hub is written: av's state, since it is of no one repo. A directory of its own,
+    because a page's whole directory is served to its frame, and av's state holds the token."""
+    return core.state_dir() / "hub" / "index.html"
+
+
+def registered() -> dict[Path, str]:
+    """project -> the page id its board was last opened under, for each board page among av's pages
+    whose file is still there. The page registry is the list: no second one is kept."""
+    found: dict[Path, str] = {}
+    for page_id, row in registry.load_pages().items():
+        subject = subjects.read(row)
+        if isinstance(subject, subjects.File) and is_page(path := Path(subject.path)) and path.is_file():
+            found[path.parents[len(_DIR)]] = page_id  # a later row is a later opening
+    return found
+
+
+def hub(repos: list[dict], written: datetime) -> str:
+    """The hub page over `repos`, each {project, url, data}: the repo's directory, the address of its
+    board page, and what `collect` shaped for it, or None when its tracker could not be read. The
+    counts are of every task in the tracker, by state in the legend's order."""
+    out = []
+    for repo in sorted(repos, key=lambda r: (r["project"].name, str(r["project"]))):
+        project, data = repo["project"], repo["data"]
+        name = escape(project.name)
+        if data is None:
+            cells = f'<td colspan="{len(_STATES) + 2}">Its tracker could not be read (<code>bd export</code> failed there).</td>'
+        else:
+            states = [state(i, data) for i in data["issues"]]
+            cells = "".join(f'<td class="orch-mono">{states.count(s)}</td>' for s in _STATES)
+            last = max((i.get("updated_at") or "" for i in data["issues"]), default="")
+            cells += f'<td class="orch-mono">{len(data["findings"])}</td><td>{_ago(last) or "—"}</td>'
+        # The page is framed: the board opens in a tab of its own, under the page it already has.
+        link = (
+            f'<a class="orch-ref" href="{escape(repo["url"])}" target="_blank" rel="noopener" '
+            f'aria-label="Open the board of {name}">Open board</a>'
+        )
+        out.append(f'<tr><td><code translate="no" title="{escape(str(project))}">{name}</code></td>{cells}<td>{link}</td></tr>')
+    heads = "".join(f'<th scope="col">{_mark(s)}{_STATES[s]}</th>' for s in _STATES)
+    return f"""<!doctype html>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Boards</title>
+<style>{pages.colour_variables()}{_CSS}</style>
+<body>
+<main class="orch-main">
+<div class="orch-mast"><h1>Boards</h1></div>
+<section class="orch-panel">
+<div class="orch-section-bar"><h2>Repos</h2><span class="orch-section-meta">{len(out)} repo{"" if len(out) == 1 else "s"}</span></div>
+<div class="orch-hub-scroll"><table class="orch-table orch-hub"><thead><tr><th scope="col">Repo</th>{heads}<th scope="col">Findings</th>
+<th scope="col">Updated</th><th scope="col">Board</th></tr></thead><tbody>{"".join(out)}</tbody></table></div>
+<p class="orch-hint orch-small orch-muted">Written {_ago(written.isoformat())}, and not kept current: <code>av board --all</code> writes it again.</p>
+</section>
+</main>
+<script>{_AGO_JS}ago(); setInterval(ago, 60000);</script>
+</body>
+"""

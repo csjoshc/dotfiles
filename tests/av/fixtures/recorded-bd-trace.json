@@ -1,0 +1,602 @@
+[
+ {
+  "call": "scaffold",
+  "status": 0,
+  "beads": {
+   "a": [
+    "open",
+    false,
+    false,
+    false
+   ],
+   "b": [
+    "open",
+    false,
+    false,
+    false
+   ],
+   "epic": [
+    "open",
+    false,
+    false,
+    false
+   ]
+  },
+  "ready": [
+   "a",
+   "epic"
+  ]
+ },
+ {
+  "call": "update a --claim",
+  "status": 0,
+  "beads": {
+   "a": [
+    "in_progress",
+    true,
+    true,
+    false
+   ],
+   "b": [
+    "open",
+    false,
+    false,
+    false
+   ],
+   "epic": [
+    "open",
+    false,
+    false,
+    false
+   ]
+  },
+  "ready": [
+   "epic"
+  ]
+ },
+ {
+  "call": "update a --claim",
+  "status": 0,
+  "beads": {
+   "a": [
+    "in_progress",
+    true,
+    true,
+    false
+   ],
+   "b": [
+    "open",
+    false,
+    false,
+    false
+   ],
+   "epic": [
+    "open",
+    false,
+    false,
+    false
+   ]
+  },
+  "ready": [
+   "epic"
+  ]
+ },
+ {
+  "call": "note a half way",
+  "status": 0,
+  "beads": {
+   "a": [
+    "in_progress",
+    true,
+    true,
+    false
+   ],
+   "b": [
+    "open",
+    false,
+    false,
+    false
+   ],
+   "epic": [
+    "open",
+    false,
+    false,
+    false
+   ]
+  },
+  "ready": [
+   "epic"
+  ]
+ },
+ {
+  "call": "note a ",
+  "status": 1,
+  "beads": {
+   "a": [
+    "in_progress",
+    true,
+    true,
+    false
+   ],
+   "b": [
+    "open",
+    false,
+    false,
+    false
+   ],
+   "epic": [
+    "open",
+    false,
+    false,
+    false
+   ]
+  },
+  "ready": [
+   "epic"
+  ]
+ },
+ {
+  "call": "unclaim a",
+  "status": 0,
+  "beads": {
+   "a": [
+    "open",
+    false,
+    false,
+    false
+   ],
+   "b": [
+    "open",
+    false,
+    false,
+    false
+   ],
+   "epic": [
+    "open",
+    false,
+    false,
+    false
+   ]
+  },
+  "ready": [
+   "a",
+   "epic"
+  ]
+ },
+ {
+  "call": "unclaim a",
+  "status": 1,
+  "beads": {
+   "a": [
+    "open",
+    false,
+    false,
+    false
+   ],
+   "b": [
+    "open",
+    false,
+    false,
+    false
+   ],
+   "epic": [
+    "open",
+    false,
+    false,
+    false
+   ]
+  },
+  "ready": [
+   "a",
+   "epic"
+  ]
+ },
+ {
+  "call": "update b --claim",
+  "status": 0,
+  "beads": {
+   "a": [
+    "open",
+    false,
+    false,
+    false
+   ],
+   "b": [
+    "in_progress",
+    true,
+    true,
+    false
+   ],
+   "epic": [
+    "open",
+    false,
+    false,
+    false
+   ]
+  },
+  "ready": [
+   "a",
+   "epic"
+  ]
+ },
+ {
+  "call": "close b --reason x",
+  "status": 1,
+  "beads": {
+   "a": [
+    "open",
+    false,
+    false,
+    false
+   ],
+   "b": [
+    "in_progress",
+    true,
+    true,
+    false
+   ],
+   "epic": [
+    "open",
+    false,
+    false,
+    false
+   ]
+  },
+  "ready": [
+   "a",
+   "epic"
+  ]
+ },
+ {
+  "call": "close epic --reason x",
+  "status": 1,
+  "beads": {
+   "a": [
+    "open",
+    false,
+    false,
+    false
+   ],
+   "b": [
+    "in_progress",
+    true,
+    true,
+    false
+   ],
+   "epic": [
+    "open",
+    false,
+    false,
+    false
+   ]
+  },
+  "ready": [
+   "a",
+   "epic"
+  ]
+ },
+ {
+  "call": "update a --claim",
+  "status": 0,
+  "beads": {
+   "a": [
+    "in_progress",
+    true,
+    true,
+    false
+   ],
+   "b": [
+    "in_progress",
+    true,
+    true,
+    false
+   ],
+   "epic": [
+    "open",
+    false,
+    false,
+    false
+   ]
+  },
+  "ready": [
+   "epic"
+  ]
+ },
+ {
+  "call": "close a --reason ",
+  "status": 0,
+  "beads": {
+   "a": [
+    "closed",
+    true,
+    true,
+    true
+   ],
+   "b": [
+    "in_progress",
+    true,
+    true,
+    false
+   ],
+   "epic": [
+    "open",
+    false,
+    false,
+    false
+   ]
+  },
+  "ready": [
+   "epic"
+  ]
+ },
+ {
+  "call": "unclaim a",
+  "status": 1,
+  "beads": {
+   "a": [
+    "closed",
+    true,
+    true,
+    true
+   ],
+   "b": [
+    "in_progress",
+    true,
+    true,
+    false
+   ],
+   "epic": [
+    "open",
+    false,
+    false,
+    false
+   ]
+  },
+  "ready": [
+   "epic"
+  ]
+ },
+ {
+  "call": "update a --claim",
+  "status": 1,
+  "beads": {
+   "a": [
+    "closed",
+    true,
+    true,
+    true
+   ],
+   "b": [
+    "in_progress",
+    true,
+    true,
+    false
+   ],
+   "epic": [
+    "open",
+    false,
+    false,
+    false
+   ]
+  },
+  "ready": [
+   "epic"
+  ]
+ },
+ {
+  "call": "reopen a",
+  "status": 0,
+  "beads": {
+   "a": [
+    "open",
+    true,
+    true,
+    false
+   ],
+   "b": [
+    "in_progress",
+    true,
+    true,
+    false
+   ],
+   "epic": [
+    "open",
+    false,
+    false,
+    false
+   ]
+  },
+  "ready": [
+   "a",
+   "epic"
+  ]
+ },
+ {
+  "call": "reopen a",
+  "status": 0,
+  "beads": {
+   "a": [
+    "open",
+    true,
+    true,
+    false
+   ],
+   "b": [
+    "in_progress",
+    true,
+    true,
+    false
+   ],
+   "epic": [
+    "open",
+    false,
+    false,
+    false
+   ]
+  },
+  "ready": [
+   "a",
+   "epic"
+  ]
+ },
+ {
+  "call": "close a --reason done",
+  "status": 0,
+  "beads": {
+   "a": [
+    "closed",
+    true,
+    true,
+    true
+   ],
+   "b": [
+    "in_progress",
+    true,
+    true,
+    false
+   ],
+   "epic": [
+    "open",
+    false,
+    false,
+    false
+   ]
+  },
+  "ready": [
+   "epic"
+  ]
+ },
+ {
+  "call": "close b --reason done",
+  "status": 0,
+  "beads": {
+   "a": [
+    "closed",
+    true,
+    true,
+    true
+   ],
+   "b": [
+    "closed",
+    true,
+    true,
+    true
+   ],
+   "epic": [
+    "open",
+    false,
+    false,
+    false
+   ]
+  },
+  "ready": [
+   "epic"
+  ]
+ },
+ {
+  "call": "close epic --reason all children closed",
+  "status": 0,
+  "beads": {
+   "a": [
+    "closed",
+    true,
+    true,
+    true
+   ],
+   "b": [
+    "closed",
+    true,
+    true,
+    true
+   ],
+   "epic": [
+    "closed",
+    false,
+    false,
+    true
+   ]
+  },
+  "ready": []
+ },
+ {
+  "call": "reopen epic",
+  "status": 0,
+  "beads": {
+   "a": [
+    "closed",
+    true,
+    true,
+    true
+   ],
+   "b": [
+    "closed",
+    true,
+    true,
+    true
+   ],
+   "epic": [
+    "open",
+    false,
+    false,
+    false
+   ]
+  },
+  "ready": [
+   "epic"
+  ]
+ },
+ {
+  "call": "prune --older-than 90d --force",
+  "status": 0,
+  "beads": {
+   "a": [
+    "closed",
+    true,
+    true,
+    true
+   ],
+   "b": [
+    "closed",
+    true,
+    true,
+    true
+   ],
+   "epic": [
+    "open",
+    false,
+    false,
+    false
+   ]
+  },
+  "ready": [
+   "epic"
+  ]
+ },
+ {
+  "call": "prune --older-than 0d --force",
+  "status": 1,
+  "beads": {
+   "a": [
+    "closed",
+    true,
+    true,
+    true
+   ],
+   "b": [
+    "closed",
+    true,
+    true,
+    true
+   ],
+   "epic": [
+    "open",
+    false,
+    false,
+    false
+   ]
+  },
+  "ready": [
+   "epic"
+  ]
+ }
+]

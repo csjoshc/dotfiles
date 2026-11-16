@@ -2,7 +2,9 @@
 
 import json
 import os
-from html import unescape
+from datetime import UTC, datetime, timedelta
+from html import escape, unescape
+from html.parser import HTMLParser
 from pathlib import Path
 
 import pytest
@@ -266,7 +268,8 @@ def test_details_hand_over_the_bd_call_that_moves_a_task_on():
     steps = {i["id"]: [command for _, command in board._next_steps(i, data)] for i in data["issues"]}
     assert steps == {
         "p-go": ["bd update p-go --claim"],
-        "p-run": ['bd note p-run ""', 'bd close p-run --reason ""', "bd unclaim p-run"],
+        # bd refuses a note with no text, so the note comes with a stand-in to write over.
+        "p-run": ['bd note p-run "what is done, what is next"', 'bd close p-run --reason ""', "bd unclaim p-run"],
         # Nothing moves a blocked task but its blockers.
         "p-stuck": [],
         "p-done": ["bd reopen p-done"],
@@ -286,3 +289,383 @@ def test_a_view_with_no_tasks_says_how_to_add_one():
 def test_snapshot_path_lives_next_to_the_page(tmp_path: Path):
     snap = board.page_path(tmp_path)
     assert snap.name == "index.html" and board.snapshot_path(snap).name == "snapshot.txt"
+
+
+def _tracked(tmp_path: Path, monkeypatch, issues, listed):
+    """board.collect over these issues with gh answering `listed`; the calls to gh are returned too."""
+    answers = {"export": "\n".join(json.dumps(i) for i in issues), "ready": "[]"}
+    calls: list[Path] = []
+
+    def gh(project):
+        calls.append(project)
+        return json.dumps(listed)
+
+    monkeypatch.setattr(board, "_bd", lambda project, *args: answers[args[0]])
+    monkeypatch.setattr(board.pulls, "_gh", gh)
+    got = board.collect(tmp_path, tmp_path / "out" / "index.html")
+    assert got is not None
+    return got[0], got[1], calls
+
+
+def _pull(number, state="OPEN", draft=False):
+    return {"number": number, "state": state, "isDraft": draft, "url": f"https://github.com/o/r/pull/{number}", "title": "t"}
+
+
+def test_gh_is_not_asked_when_no_bead_tracks_a_pull(tmp_path: Path, monkeypatch):
+    issues = [_issue("p-1"), _issue("p-2", external_ref="jira-9"), _issue("p-3", external_ref="gh-x")]
+    _, data, calls = _tracked(tmp_path, monkeypatch, issues, [_pull(417)])
+    assert calls == [] and data["pulls"] == {}
+    assert not (tmp_path / "out").exists()
+
+
+def test_details_link_the_pull_a_bead_tracks_and_say_its_state(tmp_path: Path, monkeypatch):
+    issues = [_issue("p-1", external_ref="gh-417"), _issue("p-2", external_ref="GH-12")]
+    _, data, calls = _tracked(tmp_path, monkeypatch, issues, [_pull(417, "MERGED"), _pull(12, draft=True)])
+    assert calls == [tmp_path]
+    assert data["pulls"]["p-1"] == {"number": 417, "state": "merged", "url": "https://github.com/o/r/pull/417"}
+    by_id = {i["id"]: i for i in data["issues"]}
+    link = '<dt>Tracks</dt><dd><a href="https://github.com/o/r/pull/{0}" target="_blank" rel="noopener">PR #{0}</a> {1}</dd>'
+    assert link.format(417, "merged") in board._detail(by_id["p-1"], data)
+    assert link.format(12, "draft") in board._detail(by_id["p-2"], data)
+
+
+def test_a_pull_that_merges_moves_the_snapshot(tmp_path: Path, monkeypatch):
+    issues = [_issue("p-1", external_ref="gh-417")]
+    before, _, _ = _tracked(tmp_path, monkeypatch, issues, [_pull(417)])
+    # Within the minute gh is not asked again, and the same answer is the same snapshot.
+    assert _tracked(tmp_path, monkeypatch, issues, [_pull(417, "MERGED")])[0] == before
+    old = (tmp_path / "out" / ".pulls.json").stat().st_mtime - 61
+    os.utime(tmp_path / "out" / ".pulls.json", (old, old))
+    after, data, _ = _tracked(tmp_path, monkeypatch, issues, [_pull(417, "MERGED")])
+    assert after != before and data["pulls"]["p-1"]["state"] == "merged"
+
+
+def test_a_ref_gh_does_not_know_is_shown_as_written(tmp_path: Path, monkeypatch):
+    issues = [_issue("p-1", external_ref="gh-999"), _issue("p-2", external_ref="jira-9")]
+    _, data, _ = _tracked(tmp_path, monkeypatch, issues, [_pull(417)])
+    by_id = {i["id"]: i for i in data["issues"]}
+    assert "<dt>Tracks</dt><dd><code>gh-999</code></dd>" in board._detail(by_id["p-1"], data)
+    assert "<dt>Tracks</dt><dd><code>jira-9</code></dd>" in board._detail(by_id["p-2"], data)
+    # Data shaped without collect (no gh answer at all) renders the same way.
+    bare = _shape(issues)
+    assert "<dt>Tracks</dt><dd><code>gh-999</code></dd>" in board._detail(bare["issues"][0], bare)
+
+
+def _collected(tmp_path: Path, monkeypatch, issues, now, listed=()):
+    """board.collect at `now` over these issues, gh answering `listed`: (snapshot text, data)."""
+    answers = {"export": "\n".join(json.dumps(i) for i in issues), "ready": "[]"}
+    monkeypatch.setattr(board, "_bd", lambda project, *args: answers[args[0]])
+    monkeypatch.setattr(board.pulls, "_gh", lambda project: json.dumps(list(listed)))
+    got = board.collect(tmp_path, tmp_path / "out" / "index.html", now)
+    assert got is not None
+    return got
+
+
+_NOON = datetime(2026, 11, 16, 12, 0, tzinfo=UTC)
+
+
+def test_a_board_with_nothing_to_sweep_has_no_attention_view(tmp_path: Path, monkeypatch):
+    issues = [
+        _issue("p-1", status="in_progress", updated_at="2026-11-16T09:00:00Z"),
+        _issue("p-2", status="closed", closed_at="2026-11-10T00:00:00Z"),
+    ]
+    _, data = _collected(tmp_path, monkeypatch, issues, _NOON)
+    assert data["findings"] == []
+    assert [run for run, _, _ in board.runs(data)] == ["all", "done"]
+    assert "Needs attention" not in board.page(data, "proj")
+
+
+def test_the_attention_view_lists_each_finding_with_its_fix(tmp_path: Path, monkeypatch):
+    issues = [
+        _issue("p-1", title="ship it", external_ref="gh-417"),
+        _issue("p-2", title="<held>", status="in_progress", updated_at="2026-11-10T00:00:00Z"),
+        _issue("p-3"),
+    ]
+    _, data = _collected(tmp_path, monkeypatch, issues, _NOON, [_pull(417, "MERGED")])
+    views = board.runs(data)
+    assert [run for run, _, _ in views] == ["all", "attention"]
+    assert views[1] == ("attention", "Needs attention", {"p-1", "p-2"})
+    html = board.page(data, "proj")
+    assert html.index('<div class="orch-view" data-run="all"') < html.index('<div class="orch-view" data-run="attention"')
+    # The tab counts the findings.
+    assert '<span>Needs attention</span><span class="orch-count orch-mono">2</span>' in html
+    view = html.split('<div class="orch-view" data-run="attention"')[1].split('<div class="orch-view"')[0].split("</aside>")[0]
+    assert view.count("<tr>") == 3  # the head and one row a finding
+    # A row's task is a button that selects it, as in the other tables, and its command is copied by one press.
+    assert 'id="r-attention-p-1" name="p-1" data-task="p-1" aria-pressed="false"' in view
+    assert '<span class="orch-row-title">&lt;held&gt;</span>' in view
+    merged = 'bd close p-1 --reason "PR #417 merged"'
+    assert f'data-copy="{escape(merged)}"' in view and 'data-copy="bd unclaim p-2"' in view
+    assert "orch-board" not in view
+
+
+def test_a_finding_with_no_bead_or_no_command_still_gets_a_row(tmp_path: Path, monkeypatch):
+    issues = [
+        _issue("p-1", spec_id="tickets/gone.md"),
+        _issue("p-2", status="closed", closed_at="2026-01-01T00:00:00Z"),
+    ]
+    _, data = _collected(tmp_path, monkeypatch, issues, _NOON)
+    assert [(f["bead"], f["rule"]) for f in data["findings"]] == [("p-1", "missing-ticket"), ("", "old-closed")]
+    view = board._view(data, "attention", "Needs attention", {"p-1"}, hidden=False)
+    # One copy button: the missing ticket has no command, and the old beads have no task to select.
+    assert view.count("data-copy=") == 1 and 'data-copy="bd prune --older-than 90d --force"' in view
+    assert view.count('class="orch-row-task"') == 1
+
+
+def test_a_finding_that_time_creates_moves_the_snapshot(tmp_path: Path, monkeypatch):
+    issues = [_issue("p-1", status="in_progress", updated_at="2026-11-15T12:00:00Z")]
+    before, data = _collected(tmp_path, monkeypatch, issues, _NOON)
+    assert data["findings"] == []
+    # bd says the same an hour on, and so does the snapshot.
+    assert _collected(tmp_path, monkeypatch, issues, _NOON + timedelta(hours=1))[0] == before
+    after, data = _collected(tmp_path, monkeypatch, issues, _NOON + timedelta(days=1))
+    assert after != before and [f["rule"] for f in data["findings"]] == ["stale-claim"]
+
+
+def _asks(html: str) -> list[tuple[str, str, str]]:
+    """The ask buttons of a piece of the page, as (verb, bead, detail), in document order."""
+    found: list[tuple[str, str, str]] = []
+
+    class Buttons(HTMLParser):
+        def handle_starttag(self, tag, attrs):
+            held = dict(attrs)
+            if "data-av-ask" in held:
+                assert tag == "button" and held["type"] == "button"
+                found.append((held["data-av-ask"] or "", held.get("data-bead") or "", held.get("data-detail") or ""))
+
+    Buttons().feed(html)
+    return found
+
+
+def test_details_offer_the_asks_for_a_task_in_its_state(tmp_path: Path, monkeypatch):
+    issues = [
+        _issue("p-go"),
+        _issue("p-run", status="in_progress", updated_at="2026-11-16T09:00:00Z"),
+        _issue("p-done", status="closed", closed_at="2026-11-10T00:00:00Z"),
+        _issue("p-stuck", deps=[("p-go", "blocks")]),
+        _issue("p-pull", status="in_progress", updated_at="2026-11-16T09:00:00Z", external_ref="gh-417"),
+        # A draft is not ready to merge, a merged pull has nothing left to merge, and a closed task is not live.
+        _issue("p-draft", status="in_progress", updated_at="2026-11-16T09:00:00Z", external_ref="gh-12"),
+        _issue("p-merged", status="in_progress", updated_at="2026-11-16T09:00:00Z", external_ref="gh-9"),
+        _issue("p-shut", status="closed", closed_at="2026-11-10T00:00:00Z", external_ref="gh-5"),
+    ]
+    listed = [_pull(417), _pull(12, draft=True), _pull(9, "MERGED"), _pull(5)]
+    _, data = _collected(tmp_path, monkeypatch, issues, _NOON, listed)
+    data["ready"] = {"p-go"}
+
+    def running(bead):
+        return [("close", bead, f'bd close {bead} --reason ""'), ("unclaim", bead, f"bd unclaim {bead}")]
+
+    assert {i["id"]: _asks(board._detail(i, data)) for i in data["issues"]} == {
+        "p-go": [("claim", "p-go", "bd update p-go --claim")],
+        # Note progress needs the note's text: it is no one-press ask.
+        "p-run": running("p-run"),
+        "p-done": [("reopen", "p-done", "bd reopen p-done")],
+        "p-stuck": [],
+        "p-pull": [*running("p-pull"), ("merge", "p-pull", "https://github.com/o/r/pull/417")],
+        "p-draft": running("p-draft"),
+        "p-merged": running("p-merged"),
+        "p-shut": [("reopen", "p-shut", "bd reopen p-shut")],
+    }
+    by_id = {i["id"]: i for i in data["issues"]}
+    assert "<span>Merge PR #417</span>" in board._detail(by_id["p-pull"], data)
+    # Every command keeps its Copy, with the ask beside it.
+    assert board._detail(by_id["p-run"], data).count("data-copy=") == 4  # the id and three commands
+
+
+def test_only_findings_with_a_safe_fix_offer_an_ask(tmp_path: Path, monkeypatch):
+    issues = [
+        _issue("p-1", external_ref="gh-417"),
+        _issue("p-2", status="in_progress", updated_at="2026-11-10T00:00:00Z"),
+        _issue("p-3"),
+        _issue("p-3.1", status="closed", closed_at="2026-01-01T00:00:00Z", deps=[("p-3", "parent-child")]),
+        _issue("p-4", spec_id="tickets/gone.md"),
+    ]
+    _, data = _collected(tmp_path, monkeypatch, issues, _NOON, [_pull(417, "MERGED")])
+    assert [f["rule"] for f in data["findings"]] == ["merged", "stale-claim", "parent-done", "missing-ticket", "old-closed"]
+    view = board._view(data, "attention", "Needs attention", set(), hidden=False)
+    assert _asks(view) == [
+        ("close", "p-1", 'bd close p-1 --reason "PR #417 merged"'),
+        ("unclaim", "p-2", "bd unclaim p-2"),
+        ("close", "p-3", 'bd close p-3 --reason "all children closed"'),
+    ]
+
+
+def test_the_attention_view_keeps_the_boards_completion(tmp_path: Path, monkeypatch):
+    issues = [
+        _issue("p-1", status="in_progress", updated_at="2026-11-10T00:00:00Z"),
+        _issue("p-2", deps=[("p-3", "blocks")]),
+        _issue("p-3", status="closed", closed_at="2026-11-10T00:00:00Z"),
+        _issue("p-4"),
+    ]
+    _, data = _collected(tmp_path, monkeypatch, issues, _NOON)
+    assert len(data["findings"]) == 1
+    html = board.page(data, "proj")
+    counts = {}
+    for view in html.split('<div class="orch-view" ')[1:]:
+        head = view.split(">")[0]
+        counts[head.split('data-run="')[1].split('"')[0]] = (
+            head.split('data-done="')[1].split('"')[0],
+            head.split('data-total="')[1].split('"')[0],
+        )
+    # One of four is done; the one finding is no count of tasks.
+    assert counts["all"] == counts["attention"] == ("1", "4")
+
+
+class _Rows(HTMLParser):
+    """The hub's table as the reader sees it: per body row, the text of each cell and the links in the row."""
+
+    def __init__(self):
+        super().__init__()
+        self.rows: list[dict] = []
+        self.body = self.cell = False
+
+    def handle_starttag(self, tag, attrs):
+        if tag == "tbody":
+            self.body = True
+        elif self.body and tag == "tr":
+            self.rows.append({"cells": [], "links": []})
+        elif self.body and tag == "td":
+            self.rows[-1]["cells"].append("")
+            self.cell = True
+        elif self.body and tag == "a":
+            self.rows[-1]["links"].append(dict(attrs))
+
+    def handle_endtag(self, tag):
+        if tag == "tbody":
+            self.body = False
+        elif tag == "td":
+            self.cell = False
+
+    def handle_data(self, data):
+        if self.body and self.cell:
+            self.rows[-1]["cells"][-1] += data
+
+
+def _hub_rows(html: str) -> list[dict]:
+    parser = _Rows()
+    parser.feed(html)
+    return parser.rows
+
+
+WRITTEN = datetime(2026, 3, 1, 12, 0, tzinfo=UTC)
+NORTH_URL, SOUTH_URL = "http://p-north.localhost:7531/p/n.sig/", "http://p-south.localhost:7531/p/s.sig/"
+
+
+def _north() -> dict:
+    """A repo with one task in each state but two done, and one finding."""
+    data = _shape(
+        [
+            _issue("n-run", status="in_progress", updated_at="2026-02-27T09:30:00Z"),
+            _issue("n-go", updated_at="2026-02-20T00:00:00Z"),
+            _issue("n-stuck", deps=[("n-go", "blocks")]),
+            _issue("n-later"),
+            _issue("n-done", status="closed", updated_at="2026-01-05T00:00:00Z"),
+            _issue("n-gone", status="closed"),
+        ],
+        ready=["n-go"],
+    )
+    data["findings"] = [{"bead": "n-run", "rule": "stale-claim", "what": "Claimed.", "command": "bd unclaim n-run"}]
+    return data
+
+
+def test_the_hub_lists_each_repo_with_counts_and_a_link_to_its_board():
+    south = _shape([_issue("s-1", updated_at="2026-02-28T08:00:00Z"), _issue("s-2")], ready=["s-1", "s-2"])
+    html = board.hub(
+        [
+            {"project": Path("/work/north"), "url": NORTH_URL, "data": _north()},
+            {"project": Path("/work/south"), "url": SOUTH_URL, "data": south},
+        ],
+        WRITTEN,
+    )
+    north_row, south_row = _hub_rows(html)
+    # Repo, then the states as the head names them, then findings.
+    assert [h.lower() for h in _texts(html, "th")[:7]] == ["repo", "done", "running", "ready", "blocked", "queued", "findings"]
+    assert north_row["cells"][:7] == ["north", "2", "1", "1", "1", "1", "1"]
+    assert south_row["cells"][:7] == ["south", "0", "0", "2", "0", "0", "0"]
+    # The last update of any bead in the repo, as a time the page words.
+    assert 'datetime="2026-02-27T09:30:00Z"' in html and 'datetime="2026-02-28T08:00:00Z"' in html
+    for row, url in ((north_row, NORTH_URL), (south_row, SOUTH_URL)):
+        [link] = row["links"]
+        assert (link["href"], link["target"]) == (url, "_blank")
+    # When it was written, and no button that asks: the hub is no board page.
+    assert f'datetime="{WRITTEN.isoformat()}"' in html
+    assert "data-av-ask" not in html
+
+
+def _texts(html: str, tag: str) -> list[str]:
+    """The text of every `tag` element, in page order."""
+    found: list[str] = []
+
+    class Reader(HTMLParser):
+        depth = 0
+
+        def handle_starttag(self, name, attrs):
+            if name == tag:
+                found.append("")
+                self.depth += 1
+
+        def handle_endtag(self, name):
+            if name == tag:
+                self.depth -= 1
+
+        def handle_data(self, data):
+            if self.depth:
+                found[-1] += data
+
+    Reader().feed(html)
+    return [text.strip() for text in found]
+
+
+def test_the_hub_keeps_a_repo_whose_tracker_cannot_be_read():
+    html = board.hub(
+        [
+            {"project": Path("/work/broken"), "url": SOUTH_URL, "data": None},
+            {"project": Path("/work/north"), "url": NORTH_URL, "data": _north()},
+        ],
+        WRITTEN,
+    )
+    broken, north_row = _hub_rows(html)
+    assert broken["cells"][0] == "broken"
+    assert "could not be read" in broken["cells"][1]
+    assert [link["href"] for link in broken["links"]] == [SOUTH_URL]
+    assert north_row["cells"][:7] == ["north", "2", "1", "1", "1", "1", "1"]
+    assert [link["href"] for link in north_row["links"]] == [NORTH_URL]
+
+
+def test_the_hub_escapes_repo_names():
+    name = '<img src=x onerror="alert(1)">'
+    html = board.hub([{"project": Path("/work/a&b") / name, "url": NORTH_URL + "?a=1&b=<2>", "data": _north()}], WRITTEN)
+    assert "<img" not in html and "&b=<2>" not in html and "/work/a&b" not in html
+    [row] = _hub_rows(html)
+    # The parser hands back what was escaped: the name as it is on disk, the address as it was given.
+    assert row["cells"][0] == name
+    assert row["links"][0]["href"] == NORTH_URL + "?a=1&b=<2>"
+    assert escape(str(Path("/work/a&b") / name)) in html
+
+
+def test_the_hub_is_no_board_page_and_has_a_directory_of_its_own(tmp_path: Path, monkeypatch):
+    monkeypatch.setenv("AV_STATE", str(tmp_path / "state"))
+    path = board.hub_path()
+    assert not board.is_page(path)
+    # The content port serves a page's whole directory: the hub's holds no state file of av's.
+    assert path.parent != tmp_path / "state" and path.is_relative_to(tmp_path / "state")
+
+
+def test_registered_boards_are_read_from_the_page_registry(tmp_path: Path, monkeypatch):
+    from avlib import registry
+
+    monkeypatch.setenv("AV_STATE", str(tmp_path / "state"))
+    north, south, gone = (tmp_path / name for name in ("north", "south", "gone"))
+    for project in (north, south):
+        board.page_path(project).parent.mkdir(parents=True)
+        board.page_path(project).write_text("<p>board</p>")
+    (tmp_path / "notes.html").write_text("<p>notes</p>")
+    registry.save_page("old", str(board.page_path(north)))
+    registry.save_page("doc", str(tmp_path / "notes.html"))
+    registry.save_page("app", "app:http://localhost:5173 " + str(north))
+    registry.save_page("lost", str(board.page_path(gone)))
+    registry.save_page("south", str(board.page_path(south)))
+    registry.save_page("new", str(board.page_path(north)))
+    # One per repo whose page file is there, by the page it was last opened under.
+    assert board.registered() == {north: "new", south: "south"}

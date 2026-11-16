@@ -1,0 +1,245 @@
+"""A task's life on the board, walked in-process: the board over a tracker in memory (fake_bd.py).
+
+The board reads the tracker and hands over the `bd` call for the next step; these tests run that call
+on the tracker and look at the board again, the way a state machine is tested. No `bd`, no `gh`, no
+process: the `pure` marker fails a test that starts one. What the fake does is held to a recording of
+the real bd (bd_contract_test.py).
+"""
+
+import copy
+import json
+import re
+import sys
+from datetime import UTC, datetime
+from html import unescape
+from pathlib import Path
+
+import pytest
+from avlib import board, pulls
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+
+from fake_bd import FakeBd  # noqa: E402
+
+pytestmark = pytest.mark.pure
+
+NOW = datetime(2026, 11, 16, 12, 0, tzinfo=UTC)
+
+
+class World:
+    """A tracker, the pull requests gh would list, and the board's view of both at the tracker's time."""
+
+    def __init__(self, root: Path) -> None:
+        self.root = root
+        self.bd = FakeBd(NOW)
+        self.gh: dict[int, str] = {}  # number -> open | draft | merged | closed
+
+    def listed(self, _project: Path) -> str:
+        return json.dumps(
+            [
+                {"number": n, "state": "OPEN" if s == "draft" else s.upper(), "isDraft": s == "draft", "url": f"https://example.test/pull/{n}"}
+                for n, s in self.gh.items()
+            ]
+        )
+
+    def look(self) -> dict:
+        got = board.collect(self.root, self.root / "board" / "index.html", self.bd.now)
+        assert got is not None
+        return got[1]
+
+    def offers(self) -> list[dict]:
+        """Every command and ask the page hands over, read from the page as a user would find them:
+        {bead, label, command, ask} for a task's next steps and for the findings."""
+        data = self.look()
+        html = board.page(data, "proj")
+        out = []
+        for bead, body in re.findall(r'<article class="orch-detail" id="b-([^"]+)"(.*?)</article>', html, re.S):
+            for label, step in re.findall(r"<li><span>([^<]+)</span>(.*?)</li>", body, re.S):
+                out.append({"bead": bead, "label": label, **_handed(step)})
+        attention = re.search(r'<div class="orch-view" data-run="attention".*?</table>', html, re.S)
+        for row in re.findall(r"<tr><td>(.*?)</tr>", attention[0], re.S) if attention else []:
+            task = re.search(r'data-task="([^"]+)"', row)
+            out.append({"bead": task[1] if task else "", "label": "sweep", **_handed(row)})
+        return out
+
+    def state(self, bead: str) -> str:
+        data = self.look()
+        return board.state(next(i for i in data["issues"] if i["id"] == bead), data)
+
+    def findings(self) -> list[tuple[str, str]]:
+        return [(f["bead"], f["rule"]) for f in self.look()["findings"]]
+
+    def key(self) -> str:
+        """What tells one situation from another, for a walk that visits each once."""
+        beads = {b: (v["status"], bool(v.get("assignee"))) for b, v in self.bd.beads.items()}
+        return json.dumps([beads, self.gh, sorted(self.findings())], sort_keys=True)
+
+
+def _handed(markup: str) -> dict:
+    copied = re.search(r'data-copy="([^"]*)"', markup)
+    asked = re.search(r'data-av-ask="([^"]+)"[^>]*data-detail="([^"]*)"', markup)
+    return {
+        "command": unescape(copied[1]) if copied else "",
+        "ask": asked[1] if asked else "",
+        "detail": unescape(asked[2]) if asked else "",
+    }
+
+
+@pytest.fixture()
+def world(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> World:
+    made = World(tmp_path)
+    # Looked at through the functions the board itself calls: _bd for the tracker, _gh for the pulls.
+    monkeypatch.setattr(board, "_bd", lambda project, *args: made.bd.answer(project, *args))
+    monkeypatch.setattr(pulls, "_gh", lambda project: made.listed(project))
+    monkeypatch.setattr(pulls, "KEEP", 0.0)  # a walk changes the pulls between two looks
+    return made
+
+
+def _thread(world: World) -> dict[str, str]:
+    """One thread of work: a parent, a task, and a task that waits on the first and tracks pull 7."""
+    names = world.bd.scaffold()
+    world.bd.beads[names["b"]]["external_ref"] = "gh-7"
+    world.gh[7] = "open"
+    return names
+
+
+def test_every_command_the_board_hands_over_is_one_bd_takes_in_every_state_the_thread_reaches(world: World):
+    _thread(world)
+    # The moves the world makes on its own: the pull merges, and days pass with a claim held.
+    drift = {"the pull merges": lambda w: w.gh.update({7: "merged"}), "three days pass": lambda w: w.bd.pass_time(days=3)}
+    seen, queue, refused = {world.key()}, [(world.bd, dict(world.gh), "the scaffold")], []
+    while queue:
+        tracker, listed, path = queue.pop(0)
+        world.bd, world.gh = tracker, listed
+        moves = [(f"{o['label']} on {o['bead'] or 'the tracker'}", o["command"]) for o in world.offers() if o["command"]]
+        for what, command in [*moves, *((name, None) for name in drift)]:
+            world.bd, world.gh = copy.deepcopy(tracker), dict(listed)
+            if command is None:
+                drift[what](world)
+            elif world.bd.run(command) != 0:
+                refused.append(f"{path} -> {what}: bd refuses `{command}`")
+                continue
+            if world.key() not in seen and path.count("->") < 6:
+                seen.add(world.key())
+                queue.append((world.bd, dict(world.gh), f"{path} -> {what}"))
+    assert len(seen) > 20, "the walk should reach the thread's states, not stop at the first"
+    assert refused == [], "\n".join(sorted({r.split(": ", 1)[1] for r in refused})) + f"\nfirst reached by: {refused[0]}"
+
+
+def _press(world: World, bead: str, label: str) -> None:
+    """Run the command the board hands over under that label for that task; the board must offer it."""
+    [offer] = [o for o in world.offers() if (o["bead"], o["label"]) == (bead, label)]
+    assert world.bd.run(offer["command"]) == 0, offer["command"]
+
+
+@pytest.mark.parametrize(
+    ("before", "label", "after"),
+    [
+        ((), "Start it", "running"),
+        (("Start it",), "Note progress", "running"),
+        (("Start it",), "Hand it back", "ready"),
+        (("Start it",), "Finish it", "done"),
+        (("Start it", "Finish it"), "Reopen it", "ready"),
+        (("Start it", "Finish it", "Reopen it"), "Start it", "running"),
+    ],
+)
+def test_each_step_the_board_offers_moves_the_task_where_its_name_says(world: World, before, label, after):
+    task = world.bd.create("one task")
+    assert world.state(task) == "ready"
+    for earlier in before:
+        _press(world, task, earlier)
+    _press(world, task, label)
+    assert world.state(task) == after
+
+
+def test_a_task_that_waits_on_another_gets_no_step_until_the_other_is_done(world: World):
+    names = _thread(world)
+    a, b = names["a"], names["b"]
+    labels = lambda bead: [o["label"] for o in world.offers() if o["bead"] == bead and o["label"] != "Merge PR #7"]  # noqa: E731
+    assert (world.state(b), labels(b)) == ("blocked", [])
+    _press(world, a, "Start it")
+    _press(world, a, "Finish it")
+    assert (world.state(b), labels(b)) == ("ready", ["Start it"])
+    # bd lets a waiting task be claimed; held, it can be noted on and handed back, and not finished.
+    world.bd.run(f"bd reopen {a}")
+    world.bd.run(f"bd update {b} --claim")
+    assert (world.state(b), labels(b)) == ("running", ["Note progress", "Hand it back"])
+
+
+def test_running_every_fix_the_sweep_hands_over_leaves_only_what_needs_a_decision(world: World):
+    names = _thread(world)
+    a, b, epic = names["a"], names["b"], names["epic"]
+    world.bd.beads[a]["spec_id"] = "tickets/gone.md"  # a ticket path that names no file
+    world.bd.run(f"bd update {a} --claim")
+    world.bd.pass_time(days=3)  # the claim goes stale
+    world.gh[7] = "merged"  # b's pull merges while b still waits on a
+    old = world.bd.create("shipped long ago")
+    world.bd.run(f'bd close {old} --reason "done"')
+    world.bd.pass_time(days=100)
+    assert sorted(world.findings()) == sorted([(a, "stale-claim"), (a, "missing-ticket"), (b, "merged"), ("", "old-closed")])
+
+    for _ in range(4):
+        fixes = [o["command"] for o in world.offers() if o["label"] == "sweep" and o["command"]]
+        if not fixes:
+            break
+        for command in fixes:
+            assert world.bd.run(command) == 0, command
+    else:
+        pytest.fail(f"the sweep never settles: {world.findings()}")
+    # The stale claim is released and the old bead pruned. Two findings have no one call that fixes
+    # them: the ticket path, and a merged pull on a task that still waits on an open one.
+    assert sorted(world.findings()) == sorted([(a, "missing-ticket"), (b, "merged")])
+    assert old not in world.bd.beads and world.state(a) == "ready"
+
+    # Once the task in its way is done, the merged one gets its close, and then its parent does.
+    world.bd.run(f"bd update {a} --claim")
+    world.bd.run(f'bd close {a} --reason "done"')
+    [close] = [o["command"] for o in world.offers() if o["label"] == "sweep" and o["bead"] == b]
+    assert world.bd.run(close) == 0 and world.findings() == [(epic, "parent-done")]
+    [finish] = [o["command"] for o in world.offers() if o["label"] == "sweep"]
+    assert world.bd.run(finish) == 0 and world.findings() == []
+    assert {world.state(bead) for bead in (a, b, epic)} == {"done"}
+
+
+def test_a_thread_of_work_from_scaffold_to_done_shows_in_the_right_view_at_each_step(world: World):
+    names = _thread(world)
+    a, b, epic = names["a"], names["b"], names["epic"]
+
+    def views() -> dict[str, set[str]]:
+        return {run: ids for run, _, ids in board.runs(world.look())}
+
+    assert set(views()) == {"all", epic} and views()[epic] == {epic, a, b}
+    _press(world, a, "Start it")
+    _press(world, a, "Finish it")
+    # A finished task stays in its thread's view and is listed under Done.
+    assert views()["done"] == {a} and a in views()[epic]
+    _press(world, b, "Start it")
+    world.gh[7] = "merged"
+    assert "attention" in views() and world.findings() == [(b, "merged")]
+    _press(world, b, "sweep")
+    _press(world, epic, "sweep")
+    # Everything is done: the thread's own view goes with its live parent, and no finding is left.
+    assert set(views()) == {"all"} and world.findings() == []
+    assert {world.state(bead) for bead in (a, b, epic)} == {"done"}
+
+
+def test_an_ask_names_the_verb_of_the_command_beside_it(world: World):
+    _thread(world)
+    calls = {"claim": "bd update {} --claim", "close": "bd close {} --reason", "unclaim": "bd unclaim {}", "reopen": "bd reopen {}"}
+    asked = set()
+    for move in ("", "bd update t-1.1 --claim", "three days", 'bd close t-1.1 --reason "x"', "merge", "bd update t-1.2 --claim"):
+        if move == "three days":
+            world.bd.pass_time(days=3)
+        elif move == "merge":
+            world.gh[7] = "merged"
+        elif move:
+            assert world.bd.run(move) == 0
+        for offer in world.offers():
+            if offer["ask"] == "merge":
+                # The pull to merge, as gh gave it: an open pull on a live task.
+                assert offer["detail"] == "https://example.test/pull/7" and world.gh[7] == "open"
+            elif offer["ask"]:
+                assert offer["command"].startswith(calls[offer["ask"]].format(offer["bead"])), offer
+                assert offer["detail"] == offer["command"]
+            asked.add(offer["ask"])
+    assert asked == {"", "claim", "close", "unclaim", "reopen", "merge"}

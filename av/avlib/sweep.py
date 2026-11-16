@@ -1,0 +1,75 @@
+"""What on the board needs attention, and the `bd` call that fixes it.
+
+A finding is {bead, rule, what, command}: the bead it is about ("" when it is about the tracker as a
+whole), the rule that found it, one sentence saying what is wrong, and the command to run ("" when
+the fix needs a decision). Sweep reports and runs nothing: the board shows the command to copy, and
+`av board sweep` prints it.
+"""
+
+from __future__ import annotations
+
+from datetime import UTC, datetime, timedelta
+
+LIVE = ("open", "in_progress")  # the statuses of a bead that is not finished
+STALE = timedelta(days=2)  # a claim with no update for this long may be dead
+OLD = timedelta(days=90)  # closed this long ago, a bead is only weight in the export
+# `bd prune` deletes for good, and only with --force; without it the same call is a preview.
+PRUNE = f"bd prune --older-than {OLD.days}d --force"
+
+
+def _age(stamp: str | None, now: datetime) -> timedelta | None:
+    """How long ago bd's timestamp was, or None when it is missing or not a time."""
+    try:
+        then = datetime.fromisoformat(stamp or "")
+    except ValueError:
+        return None
+    return now - (then if then.tzinfo else then.replace(tzinfo=UTC))
+
+
+def in_the_way(bead: str, data: dict) -> list[str]:
+    """What keeps bd from closing this bead: its live blockers, then its live children. bd refuses
+    `bd close` while either is there (without --force), so no close is handed over until they are gone."""
+    live = {i["id"] for i in data["issues"] if i.get("status") in LIVE}
+    children = sorted(child for child, parent in data["parents"].items() if parent == bead and child in live)
+    return [*data["blocked"].get(bead, []), *children]
+
+
+def findings(data: dict, now: datetime) -> list[dict]:
+    """The findings over the board's shaped data, bead by bead in its order, the tracker's own last."""
+    out: list[dict] = []
+
+    def find(bead: str, rule: str, what: str, command: str = "") -> None:
+        out.append({"bead": bead, "rule": rule, "what": what, "command": command})
+
+    status = {i["id"]: i.get("status") for i in data["issues"]}
+    children: dict[str, list[str]] = {}
+    for child, parent in data["parents"].items():
+        children.setdefault(parent, []).append(child)
+    old = 0
+    for i in data["issues"]:
+        bead, live = i["id"], i.get("status") in LIVE
+        pull = data["pulls"].get(bead)
+        if live and pull and pull["state"] == "merged":
+            number = pull["number"]
+            held_by = in_the_way(bead, data)
+            if held_by:
+                # Merged with work still open under or before it: closing is a decision, not one call.
+                find(bead, "merged", f"PR #{number} is merged, and {', '.join(held_by)} still keeps the task open.")
+            else:
+                find(bead, "merged", f"PR #{number} is merged and the task is not closed.", f'bd close {bead} --reason "PR #{number} merged"')
+        quiet = _age(i.get("updated_at"), now)
+        if i.get("status") == "in_progress" and quiet is not None and quiet >= STALE:
+            find(bead, "stale-claim", f"Claimed, with no update for {quiet.days} days.", f"bd unclaim {bead}")
+        kids = children.get(bead, [])
+        if live and kids and not any(status[k] in LIVE for k in kids):
+            count = "Its one child is" if len(kids) == 1 else f"All {len(kids)} of its children are"
+            find(bead, "parent-done", f"{count} closed and the task is not.", f'bd close {bead} --reason "all children closed"')
+        spec = i.get("spec_id") or ""
+        # Live beads only: a closed one whose ticket left with its worktree is nothing to act on.
+        if live and spec.endswith(".md") and spec not in data["specs"]:
+            find(bead, "missing-ticket", f"Its ticket, {spec}, names no file in the project.")
+        shut = None if live else _age(i.get("closed_at"), now)
+        old += shut is not None and shut >= OLD
+    if old:
+        find("", "old-closed", f"{old} task{' was' if old == 1 else 's were'} closed {OLD.days} days ago or more.", PRUNE)
+    return out

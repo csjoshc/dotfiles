@@ -276,13 +276,27 @@ const routeOf = (data, cap) => {
   return typeof data.route === "string" && data.route.length <= cap ? { route: data.route } : null;
 };
 
+// The fields of an ask, as a board button holds them.
+const ASK = ["verb", "bead", "detail"];
+
 // A message from a framed page as the shell takes it, or null for one it drops. Any script in the
-// frame can post one, so a message is page data: it is one of the five types the bridge sends, each
+// frame can post one, so a message is page data: it is one of the six types the bridge sends, each
 // value it holds is a string within its cap, and only the fields of its shape come through. `caps`
 // is what the kinds registry allows each kind: {comment: {selection, prefix, suffix, route}, element: {...}}.
-export function bridgeMessage(data, caps) {
+// `asks` is the registry's verbs of an ask, given only by the shell of a board page: without it an
+// `asked` message is dropped like any unknown type. An ask has no route of its own to cap, so the route
+// beside one is held to a comment's cap.
+export function bridgeMessage(data, caps, asks) {
   if (!data || typeof data !== "object") return null;
   if (data.type === "ready" || data.type === "escape" || data.type === "pick-toggle") return { type: data.type };
+  if (data.type === "asked") {
+    if (!asks || !caps.ask) return null;
+    const ask = strings(data.ask, ASK, caps.ask);
+    // Its three fields and no other: a button holds nothing else, so more is not a button's press.
+    const known = ask && Object.keys(data.ask).length === ASK.length && Object.hasOwn(asks, ask.verb);
+    const route = routeOf(data, caps.comment.route);
+    return known && ask.bead.trim() && route ? { type: "asked", ask, ...route } : null;
+  }
   if (data.type === "selected") {
     const { selection, prefix, suffix } = caps.comment;
     const passage = strings(data.passage, ["exact", "prefix", "suffix"], { exact: selection, prefix, suffix });
@@ -316,6 +330,14 @@ export function pickKey(event) {
 // file the page was opened for, as the frame's address spells it; an app has none.
 export const keepsRoute = (route, app, opened) => app || (route ?? opened).split(/[?#]/)[0] !== opened;
 
+// Whether the shell of a board takes an `asked` report: only one made on the file the page was opened
+// for (`opened`, as for keepsRoute). A link can take the frame to another HTML file of the board's
+// directory, and that file is not the board: nothing it reports is a press on a board button. A report
+// that names no route is not taken either: the bridge names one with every ask. The frame is on another
+// origin, so the route is what its page says and not what the shell saw: this keeps out a page whose
+// bridge reports honestly, and not a script that names the board's route.
+export const takesAsk = (route, opened) => typeof route === "string" && route.split(/[?#]/)[0] === opened;
+
 // The request a checked `selected` or `picked` message is about: its kind, and its arguments under
 // the names the kinds registry gives them. A value the page did not have is no argument, so an
 // element no selector finds alone is filed without one, and a message with no route makes a request
@@ -328,6 +350,13 @@ export function requestFor(message) {
   }
   const held = Object.entries({ ...message.target, ...message.description, route }).filter(([, value]) => value);
   return { kind: "element", args: Object.fromEntries(held) };
+}
+
+// The request a checked `asked` message is filed as. No one typed it, so its text is the registry's
+// own for the verb (`asks`), never the page's. A button with no detail makes a request with none.
+export function askRequest(message, asks) {
+  const { verb, bead, detail } = message.ask;
+  return { kind: "ask", text: asks[verb], args: { verb, bead, ...(detail ? { detail } : {}) } };
 }
 
 // What a phase quotes of the request it answers: the comment, cut to one line, then where it

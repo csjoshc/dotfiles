@@ -66,6 +66,13 @@ def test_a_framed_page_has_the_panel_and_one_frame_that_cannot_move_the_top_wind
     assert frame["referrerpolicy"] == "no-referrer"
 
 
+def test_only_the_frame_of_a_board_says_it_holds_one():
+    [frame] = frames(pages.framed_page("index.html", ADDRESS, "s.ig", board=True))
+    assert "data-board" in frame and "data-app" not in frame
+    for other in (pages.framed_page("report.html", ADDRESS, "s.ig"), pages.framed_page("app", ADDRESS, "s.ig", app=True)):
+        assert "data-board" not in frames(other)[0]
+
+
 def test_a_framed_page_without_chat_hides_the_panel():
     html = pages.framed_page("report.html", ADDRESS, "s.ig", chat=False)
     # The stylesheet names the class on every page; the panel carries it only here.
