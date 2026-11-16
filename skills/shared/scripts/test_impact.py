@@ -309,6 +309,14 @@ def test_readers_names_the_units_whose_last_passing_run_read_a_path(repo, capsys
     assert capsys.readouterr().out == "checks/sum.check\nsuite\n", "the units inside a unit, and the unit that runs them"
 
 
+def test_a_unit_that_does_not_end_is_stopped_and_fails(repo, capsys):
+    (repo / "test-impact.toml").write_text('timeout = 30\n[[unit]]\nname = "hangs"\ntimeout = 0.2\nrun = "sleep 30"\n'
+                                           '[[unit]]\nname = "ends"\nrun = "true"\n')
+    status, units, _ = ran(capsys)
+    assert (status, units) == (1, ["fail hangs", "pass ends"])
+    assert ran(capsys, "run")[1] == ["fail hangs"], "it stays stale"
+
+
 def test_the_slowest_units_start_first(repo, capsys):
     (repo / "test-impact.toml").write_text('jobs = 1\n[[unit]]\nname = "a quick"\nrun = "true"\n'
                                            '[[unit]]\nname = "z slow"\nrun = "sleep 0.5"\n')

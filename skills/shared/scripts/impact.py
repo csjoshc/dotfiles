@@ -31,6 +31,7 @@ every input of all of them; `prove` reaches them the same way.
 
 test-impact.toml at the root of the repo:
   jobs = 4                        # clones that run units at the same time
+  timeout = 600                   # seconds a unit may run before it is stopped and fails; a named unit may set its own
   keep = [".venv"]                # what a unit may leave in its clone for the next one; anything else it leaves is
                                   # removed, since a cache (a .pyc) answers a read without the file being read
   [env]                           # set for every unit; {scratch}, here and in `run`, is a directory made for that one run
@@ -87,6 +88,7 @@ import tomllib
 from collections.abc import Iterator
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
+from typing import Any
 
 CONFIG = "test-impact.toml"
 OLD = 946684800  # 2000-01-01: a read moves an access time that is older than the modification time
@@ -99,6 +101,8 @@ BASE = "refs/test-impact/base"  # in a clone: the checkout's commit, under the c
 # read as the next unit's doing. So a unit waits this long after such a file was last touched. Linux moves the
 # time when the file is read and not again.
 SETTLE = 1.25 if sys.platform == "darwin" else 0.0
+# Seconds one unit may run unless the config says otherwise, and the seconds it then has to end when asked.
+TIMEOUT, GRACE = 600.0, 10.0
 SCRAMBLED = b"\0test-impact prove: this file is not an input of the unit under proof\n"
 
 
@@ -401,9 +405,32 @@ def scramble(slot: Path, root: Path, keep: set[str], files: list[str]) -> set[st
     return scrambled
 
 
-def traced(slot: Path, names: list[str], command: str, env: dict[str, str], log: Path) -> tuple[int, list[str], float, list[str]]:
-    """Run one unit in its clone, which holds `names`: its exit status, the paths it read, the seconds it
-    took, and the files and directories (`dir/`) of the clone it wrote to or removed."""
+def limit(config: dict, name: str) -> float:
+    """The seconds a unit may run: its own `timeout` when it is a named unit, else the config's, else TIMEOUT."""
+    own = next((entry["timeout"] for entry in config.get("unit", []) if entry.get("name") == name and "timeout" in entry), None)
+    return float(own if own is not None else config.get("timeout", TIMEOUT))
+
+
+def ended(command: str, seconds: float, **given: Any) -> int:
+    """The exit status of a shell command, 124 when it is stopped for running past `seconds`. It is asked to
+    end first, so a runner's own trap can stop what it started; a unit that hangs would hold the run's lock
+    for good, and every later run with it."""
+    with subprocess.Popen(command, shell=True, **given) as process:
+        try:
+            return process.wait(timeout=seconds)
+        except subprocess.TimeoutExpired:
+            process.terminate()
+            try:
+                process.wait(timeout=GRACE)
+            except subprocess.TimeoutExpired:
+                process.kill()
+            given["stdout"].write(f"\ntest-impact: stopped, no end in {seconds:g} s\n")
+            return 124
+
+
+def traced(slot: Path, names: list[str], command: str, env: dict[str, str], log: Path, seconds: float = float("inf")) -> tuple[int, list[str], float, list[str]]:
+    """Run one unit in its clone, which holds `names`, for at most `seconds`: its exit status, the paths it
+    read, the seconds it took, and the files and directories (`dir/`) of the clone it wrote to or removed."""
     folders = sorted({str(parent) + "/" for name in names for parent in Path(name).parents})
     index = slot / ".git/index"  # no git call here: git maps its index into memory, and that moves the time again later
     paths = [slot / name for name in [*names, *folders]]
@@ -414,8 +441,8 @@ def traced(slot: Path, names: list[str], command: str, env: dict[str, str], log:
         reported.touch()
         given = {key: value.replace("{scratch}", scratch) for key, value in env.items()}
         start = time.monotonic()
-        code = subprocess.run(command.replace("{scratch}", scratch), shell=True, cwd=slot, stdout=out, stderr=subprocess.STDOUT, check=False,
-                              env={**os.environ, **given, "TEST_IMPACT_READS": str(reported), "TEST_IMPACT_ROOT": str(slot)}).returncode
+        code = ended(command.replace("{scratch}", scratch), seconds, cwd=slot, stdout=out, stderr=subprocess.STDOUT,
+                     env={**os.environ, **given, "TEST_IMPACT_READS": str(reported), "TEST_IMPACT_ROOT": str(slot)})
         seconds = time.monotonic() - start
         said = {line.strip() for line in reported.read_text().split("\n")} - {""}
     read = {name for name in [*names, *folders] if was_read(slot / name)}
@@ -460,7 +487,7 @@ def run(root: Path, config: dict, store: Store, wanted: dict[str, str], now: dic
                 scrambled = scramble(slot, root, inputs, files)
                 quiet = time.monotonic() + SETTLE
             time.sleep(max(0.0, quiet - time.monotonic()))
-            code, read, seconds, wrote = traced(slot, files, command, env, log)
+            code, read, seconds, wrote = traced(slot, files, command, env, log, limit(config, name))
             if any(not path.endswith("/") for path in wrote):
                 quiet = None  # the next unit gets the files back as they were
             else:

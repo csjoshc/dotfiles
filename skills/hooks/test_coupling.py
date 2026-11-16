@@ -294,6 +294,11 @@ def test_a_listing_git_cannot_give_ends_the_check_instead_of_passing_it(layered,
         staged(layered, {"lib/common.sh": '. "$REPO/app/run.sh"\n'}, monkeypatch, capsys)
 
 
+def test_a_staged_python_file_that_does_not_parse_fails_the_commit(layered, monkeypatch, capsys):
+    with pytest.raises(SystemExit, match=r"coupling: lib/broken.py:1: does not parse"):
+        staged(layered, {"lib/broken.py": "import (\n"}, monkeypatch, capsys)
+
+
 def test_two_staged_files_that_close_a_loop_between_them_both_fail(layered, monkeypatch, capsys):
     edits = {"leaf/run.sh": '. "$REPO/lib/private.sh"\n', "lib/private.sh": 'cat "$REPO/leaf/data.json"\n'}
     status, lines = staged(layered, edits, monkeypatch, capsys)
