@@ -650,6 +650,8 @@ def test_a_shell_page_may_not_be_framed(servers, tmp_path, monkeypatch):
         assert answer.status == 200 and b"av-panel" in answer.read()
         # One policy, and no one is in it: not the page's own origin either.
         assert answer.headers.get_all("Content-Security-Policy") == ["frame-ancestors 'none'"]
+        # The address holds the signed id: no other site a doc links to is told it.
+        assert answer.headers.get_all("Referrer-Policy") == ["same-origin"]
 
 
 def test_a_filing_post_that_is_not_a_same_origin_json_post_is_refused(servers, tmp_path):
@@ -899,6 +901,24 @@ def test_a_reply_to_an_earlier_request_of_the_thread_is_filed(servers, tmp_path)
         ("in a batch", first),
         ("from the API", first),
     ]
+
+
+def test_a_page_directory_that_links_back_to_itself_is_still_watched(tmp_path):
+    (tmp_path / "assets").mkdir()
+    (tmp_path / "assets" / "loop").symlink_to(tmp_path, target_is_directory=True)
+    before = server._dir_mtime(tmp_path)
+    os.utime(tmp_path / "assets", (1, 1))
+    assert server._dir_mtime(tmp_path) != before
+
+
+def test_a_body_longer_than_the_cap_is_refused_unread(servers):
+    c = http.client.HTTPConnection(core.HOST, servers, timeout=5)
+    c.putrequest("POST", "/api/request")
+    for name, value in (("Content-Type", "application/json"), ("Authorization", f"Bearer {core.token()}")):
+        c.putheader(name, value)
+    c.putheader("Content-Length", str(server.BODY_CAP + 1))
+    c.endheaders()  # no body is sent: an answer means none was waited for
+    assert c.getresponse().status == 400
 
 
 @pytest.mark.parametrize("body", [["kind", "chat"], "chat", 5], ids=["a list", "a string", "a number"])

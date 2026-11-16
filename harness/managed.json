@@ -177,6 +177,13 @@
    "task.maxRecursionDepth": 0,
    "eval.tools.enabled": false
   },
+  "provider": {
+   "_why": "omp's implicit llama.cpp discovery probes 127.0.0.1:8080; qwen-38 serves 8089, so an explicit providers.\"llama.cpp\" entry with discovery.type llama.cpp aims it at the server, and catalog rules then hand Qwen models openai-completions and the chat-template thinking controls. baseUrl is opencode.provider's baseURL minus /v1, the one place for the port; auth none because llama-server needs no key. The qwen-38 link is the opt-in, same switch as opencode.provider and codex.provider; the default profile only, a pack owns its profiles' providers.",
+   "id": "llama.cpp",
+   "api": "openai-responses",
+   "auth": "none",
+   "discovery": "llama.cpp"
+  },
   "safety": {
    "entry": "dist/pi/index.js"
   }

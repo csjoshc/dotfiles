@@ -16,10 +16,15 @@ import sys
 import time
 
 MERGEABLE_WAIT = float(os.environ.get("SIDE_PANE_MERGEABLE_WAIT", "2"))
+RUN_TIMEOUT = 30.0  # seconds one gh or rex call may take
 
 
 def _run(args: list[str]) -> subprocess.CompletedProcess:
-    return subprocess.run(args, capture_output=True, text=True)
+    """A call that stalls reads as one that failed: the gate does not stage what it could not prove."""
+    try:
+        return subprocess.run(args, capture_output=True, text=True, timeout=RUN_TIMEOUT)
+    except subprocess.TimeoutExpired:
+        return subprocess.CompletedProcess(args, 124, "", f"{args[0]}: no answer in {RUN_TIMEOUT:g} s")
 
 
 def selector(cmd: str) -> list[str]:

@@ -8,6 +8,7 @@ set -euo pipefail
 
 # shellcheck disable=SC2034  # read by utils/lib/common.sh and the libraries below
 DRY=0
+# shellcheck disable=SC2034  # as above; the directive covers one command
 if [[ ${1:-} == --dry-run ]]; then DRY=1; shift; fi
 (($#)) || { echo "usage: utils/lib/admin.sh [--dry-run] <action> [args]" >&2; exit 2; }
 action=$1; shift
@@ -26,7 +27,7 @@ case $(uname -s) in
     ;;
   Linux)
     # bootstrap-wsl.sh's library, which loads the shared Linux ones; WSL is the Linux setup this repo has.
-    . "$REPO/wsl/lib/config.sh"
+    . "$REPO/linux/wsl/config.sh"
     # A Windows git or jq on the WSL PATH writes Windows paths into the vault, so only a Linux one counts.
     have() { linux_command "$1"; }
     ;;

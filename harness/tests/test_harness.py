@@ -1030,6 +1030,74 @@ class CodexProviderTests(HarnessCase):
         self.assertFalse(self.profile.exists())
 
 
+class OmpProviderTests(HarnessCase):
+    def setUp(self):
+        super().setUp()
+        # /opt/homebrew/bin leaves the test PATH with the agent CLIs it also holds, so yq gets a link.
+        bin_dir = self.home / "bin"
+        bin_dir.mkdir()
+        yq = shutil.which("yq")
+        assert yq is not None, "Mike Farah yq is required"
+        (bin_dir / "yq").symlink_to(yq)
+        self.env["PATH"] = f"{bin_dir}{os.pathsep}{self.env['PATH']}"
+        self.agent = self.home / ".omp/agent"
+        self.agent.mkdir(parents=True)
+        self.models = self.agent / "models.yml"
+
+    def opt_in(self):
+        link = self.home / ".local/bin/qwen-38"
+        link.parent.mkdir(parents=True, exist_ok=True)
+        link.symlink_to(REPO / "llm/local_llm.py")
+
+    def entry(self, path=None):
+        return json.loads(omp.yq_eval('.providers["llama.cpp"]', (path or self.models).read_text()))
+
+    def test_provider_follows_the_qwen_38_link(self):
+        self.assertNotIn("omp.provider", self.apply("--check", "omp.provider").stdout)
+        self.opt_in()
+        self.assertIn("MISSING  omp.provider", self.apply("--check", "omp.provider").stdout)
+        self.assertEqual(self.apply("omp.provider").returncode, 0)
+        self.assertEqual(self.entry(), {"baseUrl": "http://127.0.0.1:8089", "api": "openai-responses",
+                                        "auth": "none", "discovery": {"type": "llama.cpp"}})
+        self.assertEqual(self.apply("--check", "omp.provider").returncode, 0)
+
+    def test_provider_keeps_user_providers_and_reports_drift(self):
+        self.opt_in()
+        self.models.write_text('providers:\n  other:\n    baseUrl: http://kept/v1\n')
+        self.apply("omp.provider")
+        providers = json.loads(omp.yq_eval(".providers", self.models.read_text()))
+        self.assertEqual(providers["other"], {"baseUrl": "http://kept/v1"})
+        # Edit through yq so the file stays valid YAML.
+        self.models.write_text(subprocess.run(
+            ["yq", "eval", '-o=yaml', '.providers["llama.cpp"].baseUrl = "http://elsewhere"', "-"],
+            input=self.models.read_text(), capture_output=True, text=True, check=True).stdout)
+        self.assertIn("DRIFT    omp.provider", self.apply("--check", "omp.provider").stdout)
+        self.apply("omp.provider")
+        self.assertEqual(self.entry()["baseUrl"], "http://127.0.0.1:8089")
+        self.assertEqual(self.apply("--check", "omp.provider").returncode, 0)
+
+    def test_provider_edits_models_yaml_when_that_is_the_file(self):
+        self.opt_in()
+        self.models.unlink(missing_ok=True)
+        alt = self.agent / "models.yaml"
+        alt.write_text("providers: {}\n")
+        self.assertEqual(self.apply("omp.provider").returncode, 0)
+        self.assertTrue(alt.exists())
+        self.assertFalse(self.models.exists())
+        self.assertEqual(json.loads(omp.yq_eval('.providers["llama.cpp"]', alt.read_text()))["api"],
+                         "openai-responses")
+
+    def test_provider_conflicts_on_invalid_yaml_and_a_missing_root_skips(self):
+        self.opt_in()
+        self.models.write_text("providers: [broken\n")
+        result = self.apply("omp.provider")
+        self.assertEqual(result.returncode, 1)
+        self.assertIn("conflict omp.provider", result.stdout)
+        self.assertEqual(self.models.read_text(), "providers: [broken\n")
+        shutil.rmtree(self.agent)
+        self.assertIn("skip     omp.provider", self.apply("omp.provider").stdout)
+
+
 @pytest.mark.slow
 class OmpDefaultsTests(HarnessCase):
     def setUp(self):

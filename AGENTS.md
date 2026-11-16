@@ -65,7 +65,7 @@ If requirements are ambiguous or conflict, state your assumption and ask before 
 - Authored config, edit these: `wezterm/`, `iterm2/`, `obsidian/`, `zsh/`, `git/`, `fresh/`, `vscode/`; the Claude theme is `theme/claude-orange.json`.
 - Runtime code, tested: `av/` (agent view: markdown/HTML pages that talk back to agent sessions), `wezterm/lib/*.lua`, `wezterm/tmux/` (the WezTerm tmux backend, Mac and Windows), `iterm2/agent.py` and `iterm2/lib/`, `wezterm/notify.sh`, `wezterm/opencode/`,
   `rex/` (the opt-in Rex frontend, set up by `dt setup --rex`; its helper is `wsl/rex_commands.py`),
-  `wsl/` (the Ubuntu side every Windows frontend attaches to; `bootstrap-wsl.sh` sets it up), `windows/lib/`,
+  `wsl/` (the Ubuntu side every Windows frontend attaches to; `bootstrap-wsl.sh` sets it up from the layers in `linux/lib` and `linux/wsl`), `windows/lib/`,
   `harness/` (the one writer of the keys this repo owns in agent configs) and `utils/lib/packs.sh` (macOS and WSL).
 - Facts, read on setup or when asked what drifted: `BOM.md`, `Brewfile`, `vscode/extensions.txt`.
 - Terminal behavior map and known gaps: `PARITY.md`.

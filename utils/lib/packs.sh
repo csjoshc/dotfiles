@@ -1,6 +1,6 @@
 # shellcheck shell=bash
 # Packs: private repos that plug into this one. Needs REPO, DRY, STAMP, INCOMPLETE, run() and
-# link_to(). Shared by macOS (bootstrap.sh) and Linux under WSL (wsl/lib/packs.sh sets
+# link_to(). Shared by macOS (bootstrap.sh) and Linux under WSL (linux/wsl/packs.sh sets
 # PACK_PLATFORM=linux first); only the package step, pack hook and extra links differ.
 #
 # A pack is a directory laid out by convention; bootstrap links each piece into a fixed drop-in

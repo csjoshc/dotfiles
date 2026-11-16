@@ -33,6 +33,7 @@ from avlib import (  # noqa: E402
     proxy,
     render,
     server,
+    threads,
     transport,
 )
 from avlib import rex_api as rex  # noqa: E402
@@ -344,7 +345,7 @@ def cmd_threads(_args: argparse.Namespace) -> None:
     for r in sorted(rows, key=lambda r: r["last"] or "", reverse=True):
         req = r["requests"]
         open_ = req.get("waiting", 0) + req.get("working", 0) + req.get("needs-reply", 0)
-        done_ = req.get("done", 0) + req.get("error", 0) + req.get("interrupted", 0)
+        done_ = sum(req.get(status, 0) for status in threads.DONE)
         agent = r["agent"] or "-"
         if r["agent"] and not r["reachable"]:
             agent += " (dead)"
@@ -455,7 +456,7 @@ def main() -> None:
     send.set_defaults(fn=cmd_send)
     resp = msub.add_parser("respond")
     resp.add_argument("file", metavar="file|url")
-    resp.add_argument("phase", choices=["start", "progress", "reply", "done", "needs-reply", "error"])
+    resp.add_argument("phase", choices=threads.PHASES)
     resp.add_argument("ids", nargs="*")
     resp.add_argument("--text")
     resp.add_argument("--text-file")

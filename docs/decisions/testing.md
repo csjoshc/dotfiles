@@ -78,6 +78,8 @@ Rejected: trusting `--changed` for every push (an unmapped path would ship untes
 
 ## DRY-025 - The full run is on request; pushes gate on the changed scope or the fast tier (2026-11-15)
 
+Superseded: the map and `--changed` are gone; a push passes with no stale test-impact unit, or on a `--fast` or `--strict` log ([DRY-031](#dry-031---the-hand-written-test-map-and---changed-are-gone-2026-11-15)).
+
 With today's map applied to the 58 merges since 2026-11-10, 25 touched a path that needed `--strict`.
 18 of those only edited the map (`tests/suites.d/*` or `tests/suites.toml`), which adding a test file requires.
 A passing `--strict` run took 165 to 172 s and needs Docker; `--fast` took 51 s on the same machine and needs none.

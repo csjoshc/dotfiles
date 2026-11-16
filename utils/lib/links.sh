@@ -1,13 +1,13 @@
 # shellcheck shell=bash
 # The base layer's link tables and their path helper, shared by bootstrap.sh (install) and utils/lib/admin.sh (fix-links),
-# utils/lib/status.sh and wsl/lib/shell.sh. Needs REPO.
+# utils/lib/status.sh and linux/wsl/shell.sh. Needs REPO.
 
 # Every link the installs own, as source then target: SHARED_LINKS on both platforms, MAC_LINKS on the
-# Mac (bootstrap.sh) and WSL_LINKS on WSL (wsl/lib/shell.sh). The install and dt both read these
+# Mac (bootstrap.sh) and WSL_LINKS on WSL (linux/wsl/shell.sh). The install and dt both read these
 # lists, so a new link is checked the moment it is added.
 # Each is sorted by source, then target (tests/repo/registry_format_test.py). Order carries no meaning:
 # link_to never needs its source to exist, so a link may point at one made later in the loop.
-# shellcheck disable=SC2034  # read by bootstrap.sh, utils/lib/status.sh and wsl/lib/shell.sh
+# shellcheck disable=SC2034  # read by bootstrap.sh, utils/lib/status.sh and linux/wsl/shell.sh
 SHARED_LINKS=(
   # The harness pointers go through ~/AGENTS.md, the global-agent-rules.md link below.
   # Freebuff reads only the home dot-file, so the same file needs a second name for it.
@@ -70,7 +70,7 @@ MAC_LINKS=(
   zsh/zprofile                      "$HOME/.zprofile"
   zsh/zshrc                         "$HOME/.zshrc"
 )
-# shellcheck disable=SC2034  # read by wsl/lib/shell.sh
+# shellcheck disable=SC2034  # read by linux/wsl/shell.sh
 WSL_LINKS=(
   bin/agent-notify.sh               "$HOME/.local/bin/bootstrap-notify"
   wsl/clone.sh                      "$HOME/.local/bin/bootstrap-clone"

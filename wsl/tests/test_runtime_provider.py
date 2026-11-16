@@ -29,7 +29,7 @@ class RuntimeProvider(unittest.TestCase):
             script = r'''
 set -euo pipefail
 REPO=$1
-. "$2/wsl/lib/packages.sh"
+. "$2/linux/wsl/packages.sh"
 linux_base_ready() { :; }
 linux_apt_missing() { :; }
 wsl_status_packages

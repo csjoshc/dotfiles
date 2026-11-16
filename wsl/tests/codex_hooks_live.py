@@ -70,7 +70,7 @@ class CodexHookFixture(unittest.TestCase):
                                 'timeout': 3 if event == 'Interrupt' else 5}]}]
             for event in self.observer_events}}))
         script = ('set -euo pipefail; REPO=$1; DRY=0; STAMP=codex; HOOKS=1; '
-                  'source "$REPO/wsl/lib/agents.sh"; wsl_agent_hooks')
+                  'source "$REPO/linux/wsl/agents.sh"; wsl_agent_hooks')
         result = subprocess.run(['bash', '-c', script, 'test', str(ROOT)], env=self.env,
                                 capture_output=True, text=True, timeout=30)
         self.assertEqual(result.returncode, 0, result.stderr)

@@ -37,11 +37,12 @@ def is_linked(repo: Path) -> bool:
     return len(lines) == 2 and lines[0] != lines[1]
 
 
-def run(cmd: list[str], cwd: Path, timeout: int = 60) -> subprocess.CompletedProcess[str] | None:
+def run(cmd: list[str], cwd: Path, timeout: int = 60) -> subprocess.CompletedProcess[str]:
+    """A command that could not start or did not end reads as one that failed, and says which."""
     try:
         return subprocess.run(cmd, cwd=cwd, capture_output=True, text=True, timeout=timeout)
-    except (OSError, subprocess.TimeoutExpired):
-        return None
+    except (OSError, subprocess.TimeoutExpired) as exc:
+        return subprocess.CompletedProcess(cmd, 1, "", f"{Path(cmd[0]).name}: {exc}")
 
 
 def claim(repo: Path) -> Path:
@@ -53,21 +54,19 @@ def claim(repo: Path) -> Path:
     if treehouse:
         leased = run([treehouse, "get", "--lease", "--no-fetch", "--lease-holder", "freebuff",
                       "-b", branch], repo)
-        if leased is not None and leased.returncode == 0:
+        if leased.returncode == 0:
             printed = leased.stdout.strip().splitlines()
             path = Path(printed[-1]) if printed else None
             if path and path.is_dir():
                 return path
-        if leased is not None:
-            errors.append(leased.stderr.strip() or f"treehouse exited {leased.returncode}")
+        errors.append(leased.stderr.strip() or f"treehouse exited {leased.returncode}")
     # No pool, or treehouse refused: a fresh worktree still keeps this session out of the primary.
     path = repo / ".worktrees" / f"freebuff-{stamp}"
     cut = run(["git", "-C", str(repo), "worktree", "add", str(path), "-b", branch], repo)
-    if cut is not None and cut.returncode == 0:
+    if cut.returncode == 0:
         return path
-    if cut is not None:
-        errors.append(cut.stderr.strip() or f"git worktree add exited {cut.returncode}")
-    raise RuntimeError("; ".join(e for e in errors if e) or "no worktree tool on PATH")
+    errors.append(cut.stderr.strip() or f"git worktree add exited {cut.returncode}")
+    raise RuntimeError("; ".join(errors))
 
 
 def binary() -> str | None:
@@ -89,7 +88,7 @@ def open_claimed(executable: str, path: Path, argv: list[str]) -> int:
     herdr = shutil.which("herdr-worktree")
     if herdr:
         labelled = run([herdr, str(path)], path, timeout=10)
-        if labelled is not None and labelled.returncode != 0:
+        if labelled.returncode != 0:
             print(f"freebuff-worktree: herdr-worktree: {labelled.stderr.strip()}", file=sys.stderr)
     os.chdir(path)
     os.execvpe(executable, [executable, "--cwd", str(path), "--trust-agents", *argv], os.environ)

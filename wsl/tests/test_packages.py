@@ -50,7 +50,7 @@ class Packages(unittest.TestCase):
         path.chmod(0o755)
 
     def run_module(self, code, **env):
-        return subprocess.run(["bash", "-c", 'set -euo pipefail; REPO=$1; DRY=0; source "$REPO/wsl/lib/packages.sh"; ' + code, "test", str(REPO)],
+        return subprocess.run(["bash", "-c", 'set -euo pipefail; REPO=$1; DRY=0; source "$REPO/linux/wsl/packages.sh"; ' + code, "test", str(REPO)],
                               env=dict(self.env, **env), capture_output=True, text=True)
 
     def test_shared_linux_package_entry_matches_wsl_policy(self):
@@ -327,10 +327,10 @@ class EntryPoint(unittest.TestCase):
         self.tmp = tempfile.TemporaryDirectory()
         self.addCleanup(self.tmp.cleanup)
         self.repo = Path(self.tmp.name)
-        (self.repo / "wsl/lib").mkdir(parents=True)
+        (self.repo / "linux/wsl").mkdir(parents=True)
         (self.repo / "bootstrap-wsl.sh").write_bytes((REPO / "bootstrap-wsl.sh").read_bytes())
-        (self.repo / "wsl/lib/packages.sh").write_text('wsl_platform() { :; }\nwsl_install_packages() { echo packages; return "${PACKAGE_EXIT:-0}"; }\nwsl_status_packages() { echo package-status; return "${PACKAGE_EXIT:-0}"; }\n')
-        (self.repo / "wsl/lib/config.sh").write_text('echo config-loaded\nwsl_configure() { echo configure; }\ndt_record() { echo record; }\n')
+        (self.repo / "linux/wsl/packages.sh").write_text('wsl_platform() { :; }\nwsl_install_packages() { echo packages; return "${PACKAGE_EXIT:-0}"; }\nwsl_status_packages() { echo package-status; return "${PACKAGE_EXIT:-0}"; }\n')
+        (self.repo / "linux/wsl/config.sh").write_text('echo config-loaded\nwsl_configure() { echo configure; }\ndt_record() { echo record; }\n')
 
     def invoke(self, *args, **env):
         return subprocess.run(["bash", str(self.repo / "bootstrap-wsl.sh"), *args], env=dict(os.environ, **env), capture_output=True, text=True)
@@ -367,7 +367,7 @@ class EntryPoint(unittest.TestCase):
         self.assertIn('dt', result.stderr)
 
     def test_missing_config_cannot_succeed(self):
-        (self.repo / "wsl/lib/config.sh").unlink()
+        (self.repo / "linux/wsl/config.sh").unlink()
         result = self.invoke("--no-packages")
         self.assertNotEqual(result.returncode, 0)
         self.assertIn("configuration module missing", result.stderr)

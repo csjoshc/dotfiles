@@ -35,7 +35,7 @@ class GitHooksLive(unittest.TestCase):
                 git(repo, 'add', '.pre-commit-config.yaml')
                 git(repo, 'commit', '-qm', 'initial')
             script = ('set -euo pipefail; REPO=$1; DRY=$2; '
-                      'source "$3/utils/lib/common.sh"; source "$3/wsl/lib/agents.sh"; linux_git_hooks')
+                      'source "$3/utils/lib/common.sh"; source "$3/linux/wsl/agents.sh"; linux_git_hooks')
 
             def install(dry):
                 result = subprocess.run(['bash', '-c', script, 'test', str(repos[0]), str(dry), str(ROOT)],

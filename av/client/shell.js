@@ -6,7 +6,7 @@
 
 import {
   bridgeMessage, cutPassage, drawMarks, highlightMessage, initMessage, keepsRoute, modeMessage, onMoved,
-  pickKey, pickTarget, readElement, reportTaken, requestFor, shownText,
+  pickKey, pickTarget, quoteRequest, readElement, reportTaken, requestFor, shownText,
 } from "./capture.js";
 
 // The server serves this file from /p/<signed id>/client/, so its own URL names the page it
@@ -22,6 +22,8 @@ const entriesEl = document.querySelector("#av-entries");
 const input = document.querySelector("#av-input");
 input.maxLength = limits.text;
 const statuses = {};
+// Request id -> its entry, so a phase can quote what it answers.
+const reqs = new Map();
 let shown = 0;
 
 const esc = (s) => { const d = document.createElement("div"); d.textContent = s; return d.innerHTML; };
@@ -44,10 +46,13 @@ function addEntry(e) {
     const sel = about ? `<div class="av-sel">${esc(about)}</div>` : "";
     div.innerHTML = `<div class="av-meta">${esc(reqLabel(e))} <span class="av-tag" data-req="${e.id}"></span></div>${sel}<div class="av-text">${esc(e.text)}</div>`;
     div.dataset.reqEntry = e.id;
+    reqs.set(e.id, e);
   } else if (e.type === "phase") {
     div.classList.add("av-phase");
+    const quotes = (e.ids || []).map((id) => reqs.get(id)).filter(Boolean)
+      .map((r) => `<div class="av-sel">${esc(quoteRequest(r, summaries))}</div>`).join("");
     const txt = e.text ? `<div class="av-text">${esc(e.text)}</div>` : "";
-    div.innerHTML = `<div class="av-meta">agent · ${esc(e.phase)}</div>${txt}`;
+    div.innerHTML = `<div class="av-meta">agent · ${esc(e.phase)}</div>${quotes}${txt}`;
   }
   entriesEl.appendChild(div);
   entriesEl.scrollTop = entriesEl.scrollHeight;
@@ -96,7 +101,7 @@ const es = new EventSource(`${base}/events`);
 es.addEventListener("thread", (ev) => {
   const snap = JSON.parse(ev.data);
   // One event can carry several new entries: comments sent together land as a batch.
-  if (snap.replay) { entriesEl.innerHTML = ""; shown = 0; }
+  if (snap.replay) { entriesEl.innerHTML = ""; reqs.clear(); shown = 0; }
   snap.entries.slice(shown).forEach(addEntry);
   shown = snap.entries.length;
   Object.assign(statuses, Object.fromEntries(
