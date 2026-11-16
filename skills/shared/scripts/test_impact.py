@@ -134,11 +134,13 @@ def test_a_config_whose_units_name_no_file_says_nothing_about_a_commit(repo):
     assert impact.stale_units(repo) is None
 
 
-def test_a_record_whose_list_of_files_is_gone_no_longer_holds(seeded, capsys):
+def test_a_record_whose_list_of_files_is_gone_still_holds(seeded, capsys):
+    # The list exists to name a removed file as the reason a directory changed; the inputs alone decide.
     ran(capsys)
     for names in (seeded / ".git/test-impact/names").iterdir():
         names.unlink()
-    assert len(ran(capsys)[1]) == 5, "no record can say that no file was removed since"
+    (seeded / "src/sum.sh").unlink()
+    assert ran(capsys)[:2] == (1, ["fail checks/sum.check", "pass names"])
 
 
 def test_a_new_file_reruns_a_unit_that_listed_its_directory_and_one_that_asked_git(seeded, capsys):
@@ -149,12 +151,38 @@ def test_a_new_file_reruns_a_unit_that_listed_its_directory_and_one_that_asked_g
     assert ran(capsys)[:2] == (0, ["pass names"])
 
 
-def test_a_removed_file_reruns_every_unit_since_one_may_only_have_checked_that_it_exists(seeded, capsys):
-    (seeded / "checks/exists.check").write_text("[ -e data/one.txt ]\n")
+def test_a_removed_file_reruns_its_readers_and_the_units_that_listed_where_it_was(repo, capsys):
+    # exists.check only stats the file, which moves no access time: a dependence on existence alone is not
+    # seen, and stays for the full run's backstop. This test commits, so it builds on repo: the seeded
+    # copies' slot clones share their object store with the original seed, not with the copy.
+    (repo / "checks/exists.check").write_text("[ -e data/one.txt ]\n")
     ran(capsys)
-    (seeded / "data/one.txt").rename(seeded / "data/uno.txt")
+    (repo / "data/one.txt").rename(repo / "data/uno.txt")  # a rename is a removal and an addition
+    (repo / "src/greet.sh").unlink()
+    git(repo, "add", "-A")
+    git(repo, "commit", "-qm", "rename and remove")
+    stale = impact.stale_units(repo, "HEAD") or {}
+    assert sorted(stale) == ["checks/count.check", "checks/greet.check", "checks/told.check", "names"]
+    # count.check never opened the file, but it listed data/, whose list of names the record holds a hash of.
+    assert stale["checks/count.check"] == ["data/", "data/one.txt (removed)"]
     status, units, _ = ran(capsys)
-    assert status == 1 and "fail checks/exists.check" in units and len(units) == 6
+    assert status == 1 and units == [
+        "fail checks/greet.check", "pass checks/count.check", "pass checks/told.check", "pass names"]
+
+
+def test_a_removed_directory_reruns_the_units_that_read_it_or_what_was_under_it(repo, capsys):
+    # exists.check only stats the file, which moves no access time: its dependence is not seen, and it is
+    # not rerun even though its check would now fail. A subdirectory is removed, so `./` keeps its names.
+    (repo / "data/sub").mkdir()
+    (repo / "data/sub/inner.txt").write_text("x\n")
+    (repo / "checks/reads.check").write_text('[ "$(cat data/sub/inner.txt)" = x ]\n')
+    (repo / "checks/exists.check").write_text("[ -e data/sub/inner.txt ]\n")
+    git(repo, "add", "-A")
+    git(repo, "commit", "-qm", "a subdirectory and its readers")
+    ran(capsys)
+    git(repo, "rm", "-qr", "data/sub")
+    status, units, _ = ran(capsys)
+    assert status == 1 and units == ["fail checks/reads.check", "pass checks/count.check", "pass names"]
 
 
 def test_a_commit_is_judged_by_its_own_content_whatever_the_checkout_holds(seeded, capsys):
