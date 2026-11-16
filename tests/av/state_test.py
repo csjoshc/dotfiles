@@ -122,11 +122,13 @@ def test_never_spoken_page_kept(tmp_path):
     assert "p1" in registry.load_pages()
 
 
-def test_orphan_journal_deleted():
+def test_orphan_journal_deleted_once_it_went_quiet():
+    # `av send --file` files a request for a file no page shows: no page or binding names its journal yet.
     th = threads.Thread("/tmp/nothing-names-this.md")
     th.add_request("chat", "hi")
-    server.sweep_stale(time.time())
-    assert not th.path.exists()
+    assert server.sweep_stale(time.time())["journals"] == 0 and th.path.exists()
+    _age(th.path)
+    assert server.sweep_stale(time.time())["journals"] == 1 and not th.path.exists()
 
 
 def test_quiet_app_thread_reaped(tmp_path):

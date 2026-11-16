@@ -34,6 +34,9 @@ from avlib import content, kinds, proxy
 
 BLOCK = 64 * 1024  # bytes moved at one time, and the most one line of a head or a chunk may hold
 CONNECT_TIMEOUT = 3.0  # seconds an app has to take a connection before it counts as not answering
+# Seconds an app has to start its answer once it has the request. An app that took the connection and then
+# says nothing held its thread here for good, and one more with each reload of the frame.
+ANSWER_TIMEOUT = 30.0
 LINGER = 2.0  # seconds a client has to go quiet or close, after an answer of the frame host's own
 PROBE = 2.0  # seconds an app has to answer the probe of `av page`, its redirects included
 HOPS = 5  # redirects a probe follows before it gives up
@@ -199,7 +202,9 @@ def _pass_on(
 ) -> None:
     """Pass the app's answer on to the client: the marker first, then the headers, then the body."""
     try:
+        app.sock.settimeout(ANSWER_TIMEOUT)
         answer = app.getresponse()
+        app.sock.settimeout(None)  # the limit was for the head: a body can be a stream that stays open
     except (OSError, http.client.HTTPException) as e:
         raise _Down from e
     sent: proxy.Headers = answer.getheaders()
