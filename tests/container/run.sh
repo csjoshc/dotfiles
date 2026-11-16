@@ -6,6 +6,7 @@
 # $CONTAINER_TEST_TIMEOUT seconds (600) is stopped with its container, and fails.
 # On the clone a test-impact unit runs in ($TEST_IMPACT_ROOT, skills/shared/scripts/impact.py) the run also
 # tells which files it read: test-impact takes reads from access times and sees none of the container's.
+# A command that passed there fails with 1 when that list cannot be copied out of the container.
 # The directory test-impact keeps its records in is mounted then, for a command that runs units of its own
 # there (wsl/tests/run.sh, windows/tests/run.ps1): the container does not last, and the records have to.
 set -uo pipefail
@@ -103,9 +104,16 @@ status=$?
 kill -0 $watch 2>/dev/null || status=124
 unwatch
 if [[ -n $traced ]]; then
+  # A command that got to run leaves the file, if only an empty one, so a copy that fails has lost the list.
+  lost=$({ docker cp "$name:/tmp/test-impact-reads" - | tar -xO >>"$TEST_IMPACT_READS"; } 2>&1) || {
+    # Only a pass is recorded, with these reads as its inputs: short of some, a later change would rerun nothing.
+    if ((status == 0)); then
+      echo "container: the files read in $name could not be copied out, so this run does not pass: $(tail -1 <<<"$lost")" >&2
+      status=1
+    fi
+  }
   # The image is built from these as git holds them, which reads no file either.
-  { docker cp "$name:/tmp/test-impact-reads" - 2>/dev/null | tar -xO 2>/dev/null
-    printf '%s\n' "${context[@]}"; } >>"$TEST_IMPACT_READS"
+  printf '%s\n' "${context[@]}" >>"$TEST_IMPACT_READS"
 fi
 # 3 means no engine to the suites; pytest exits 3 on an internal error, so it reads as a failure.
 ((status == 3)) && status=1
