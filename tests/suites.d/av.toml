@@ -128,6 +128,22 @@
   "av/avlib/transport.py",
   "av/client/*",
 ]
+"tests/av/state_test.py" = [
+  "av/av.py",
+  "av/avlib/claude.py",
+  "av/avlib/content.py",
+  "av/avlib/core.py",
+  "av/avlib/harness.py",
+  "av/avlib/kinds.py",
+  "av/avlib/pages.py",
+  "av/avlib/proxy.py",
+  "av/avlib/registry.py",
+  "av/avlib/render.py",
+  "av/avlib/server.py",
+  "av/avlib/subjects.py",
+  "av/avlib/threads.py",
+  "av/avlib/transport.py",
+]
 "tests/av/subjects_test.py" = [
   "av/avlib/proxy.py",
   "av/avlib/subjects.py",

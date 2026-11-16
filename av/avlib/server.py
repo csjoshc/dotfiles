@@ -7,6 +7,8 @@ no other.
 Content (7532): what a frame loads, under that same hostname: an HTML page's directory (content.py),
 or a running app, each request sent on to it (transport.py).
 Client→server is POST; server→client is SSE (thread updates, doc re-renders, reloads).
+State is swept at start and hourly (sweep_stale): dead sessions, pages of removed files
+and quiet threads are reaped, and journals no page or binding names are deleted.
 """
 
 from __future__ import annotations
@@ -185,6 +187,45 @@ def pending(subject: str) -> list[dict[str, Any]]:
     return [{"id": r.id, "kind": r.kind, "status": r.status, "text": r.text, "args": r.args} for r in th.unfinished()]
 
 
+def thread_rows() -> list[dict[str, Any]]:
+    """Every thread, for `av threads`: its subject as shown, the session it's bound to,
+    request counts by status and when it last spoke."""
+    data = registry.load()
+    page_count: dict[str, int] = {}
+    for row in registry.load_pages().values():
+        key = thread_key(row)
+        page_count[key] = page_count.get(key, 0) + 1
+    rows = []
+    for subject in sorted(set(page_count) | set(data["files"])):
+        th = threads.Thread(subject)
+        counts: dict[str, int] = {}
+        last: str | None = None
+        for r in th.requests.values():
+            counts[r.status] = counts.get(r.status, 0) + 1
+            last = max(last, r.at) if last else r.at
+        sid = data["files"].get(subject)
+        sess = data["sessions"].get(sid) if sid else None
+        reachable = False
+        if sid and sess:
+            try:
+                reachable = harness.reachable(sid, sess)
+            except (KeyError, OSError):
+                pass  # a row missing what reach() reads is as good as dead
+        rows.append(
+            {
+                "subject": subjects.names(subject)[0],
+                "key": subject,
+                "agent": sess.get("harness") if sess else None,
+                "reachable": reachable,
+                "pane": sess.get("rex_block") if sess else None,
+                "pages": page_count.get(subject, 0),
+                "requests": counts,
+                "last": last,
+            }
+        )
+    return rows
+
+
 def handle_hook(
     event: str,
     name: str,
@@ -264,6 +305,9 @@ def show(
         registry.bind(subject, sid)
     page_id = core.secrets.token_hex(12)
     registry.save_page(page_id, row)
+    journal = threads.journal_path(subject)
+    journal.parent.mkdir(parents=True, exist_ok=True)
+    journal.touch(exist_ok=True)
     signed = core.sign(page_id)
     url = f"http://{_shell_host(page_id, row)}/p/{signed}/"
     if route != "/":
@@ -289,9 +333,20 @@ def _dir_mtime(path: Path) -> float:
     return total
 
 
+# Stale state is reaped after this: a page of a removed file can never render again, and
+# a session gone this long is not coming back for its held requests.
+STALE_SECONDS = 30 * 86400
+SWEEP_EVERY = 3600
+
+
 def watch_loop() -> None:
+    swept = 0.0
     while True:
         time.sleep(1.0)
+        now = time.time()
+        if now - swept >= SWEEP_EVERY:
+            swept = now
+            sweep_stale(now)
         for page_id, row in registry.load_pages().items():
             subject = subjects.read(row)
             if isinstance(subject, subjects.App):
@@ -323,6 +378,53 @@ def sweep_interrupted() -> int:
     are keyed by a hash of the subject, so this covers registered pages."""
     keys = {thread_key(row) for row in registry.load_pages().values()}
     return sum(threads.Thread(key).interrupt_working() for key in keys)
+
+
+def _session_gone(session_id: str, row: dict[str, Any]) -> bool:
+    pid = row.get("pid")
+    if pid:
+        return not core.pid_alive(pid)
+    if row.get("harness") not in harness.NAMES:
+        return True
+    try:
+        return not harness.reachable(session_id, row)
+    except KeyError:
+        return True  # a pid-less row reach() would read a pid out of
+
+
+def sweep_stale(now: float) -> dict[str, int]:
+    """Reap state nothing live uses: sessions gone past STALE_SECONDS, pages whose file
+    is gone or whose thread went quiet past it, and journals no page or binding names.
+    show() touches the journal when a page opens, so its mtime is the thread's last
+    activity — its birth when no one has spoken on it."""
+    stale = now - STALE_SECONDS
+    dead = {
+        sid
+        for sid, row in registry.load()["sessions"].items()
+        if row.get("seen", 0) < stale and _session_gone(sid, row)
+    }
+    subjects_dead, pages_dead = set(), set()
+    for page_id, row in registry.load_pages().items():
+        subject = subjects.read(row)
+        if isinstance(subject, subjects.File) and not Path(subject.path).exists():
+            pass  # the file's gone: the page can never render again
+        else:
+            journal = threads.journal_path(thread_key(row))
+            if not journal.exists() or journal.stat().st_mtime >= stale:
+                continue  # the file lives and the thread spoke lately or never
+        pages_dead.add(page_id)
+        subjects_dead.add(thread_key(row))
+    registry.reap(dead, subjects_dead, pages_dead)
+    live = {thread_key(row) for row in registry.load_pages().values()} | set(registry.load()["files"])
+    names = {threads.journal_path(key).name for key in live}
+    threads_dir = core.state_dir() / "threads"
+    journals = 0
+    if threads_dir.is_dir():
+        for f in threads_dir.iterdir():
+            if f.is_file() and f.suffix == ".jsonl" and f.name not in names:
+                f.unlink()
+                journals += 1
+    return {"sessions": len(dead), "pages": len(pages_dead), "journals": journals}
 
 
 # --- HTTP handlers ---------------------------------------------------------------
@@ -459,6 +561,8 @@ class Api(_Handler):
                         ]
                     }
                 )
+            if parsed.path == "/api/threads":
+                return self._ok({"threads": thread_rows()})
             return self._reject(404, "not found")
         except (KeyError, IndexError, ValueError) as e:
             return self._reject(400, str(e))
@@ -767,6 +871,9 @@ def serve() -> None:
         threading.Thread(target=s.serve_forever, daemon=True).start()
     threading.Thread(target=watch_loop, daemon=True).start()
     sweep_interrupted()
+    reaped = sweep_stale(time.time())
+    if any(reaped.values()):
+        print(f"av: swept {reaped['sessions']} sessions, {reaped['pages']} pages, {reaped['journals']} journals")
     try:
         while True:
             time.sleep(3600)
