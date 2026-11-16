@@ -98,7 +98,7 @@ if ! command -v brew >/dev/null; then
 fi
 
 # A cask for an app installed by hand (iTerm2, VS Code) makes bundle exit non-zero; the rest still installs.
-if ! run brew bundle --no-upgrade --file="$REPO/Brewfile"; then
+if ! run brew bundle --no-upgrade --file="$REPO/packages/Brewfile"; then
   echo "brew bundle: failed; resolve missing packages or existing app conflicts shown above."
   INCOMPLETE=1
 fi

@@ -191,15 +191,15 @@ def test_a_link_into_this_repo_becomes_a_real_file_and_the_tracked_file_is_untou
     assert git_setup.tracked.read_bytes() == before
 
 
-def test_only_a_repo_with_a_pre_commit_config_gets_every_hook_type_and_a_dry_run_none(git_setup):
+def test_only_a_git_checkout_gets_every_hook_type_and_a_dry_run_none(git_setup):
     repo = git_setup.repo
+    # An exported tree has the files but no .git, and gets no hooks.
+    assert git_setup.run("git_hooks") == ""
     # A linked worktree's .git is a file.
     (repo / ".git").write_text("gitdir: elsewhere\n")
-    assert git_setup.run("git_hooks") == ""
-    (repo / ".pre-commit-config.yaml").touch()
     out = git_setup.run("git_hooks", dry=True)
     assert out == f"hook     pre-commit install in {repo}\n"
-    assert git_setup.hooks() == [], "no config and a dry run install nothing"
+    assert git_setup.hooks() == [], "a dry run installs nothing"
     git_setup.run("git_hooks")
     assert git_setup.hooks() == [f"{repo} install {HOOK_TYPES}"]
 

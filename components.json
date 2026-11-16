@@ -412,7 +412,7 @@
     "mac"
    ],
    "owns": [
-    "Brewfile"
+    "packages/Brewfile"
    ],
    "check": [
     "bash",
@@ -423,7 +423,7 @@
     "brew",
     "bundle",
     "--no-upgrade",
-    "--file=Brewfile"
+    "--file=packages/Brewfile"
    ],
    "activate": {
     "kind": "none",

@@ -22,11 +22,11 @@ Read the `brew` component. Read-only.
 
 ## Act on a missing entry
 
-1. Run `dt up --yes brew`: it runs `brew bundle --no-upgrade --file=Brewfile` and records the result. Without `--yes brew` a session with no terminal skips the component.
+1. Run `dt up --yes brew`: it runs `brew bundle --no-upgrade --file=packages/Brewfile` and records the result. Without `--yes brew` a session with no terminal skips the component.
 2. If it persists, the formula or cask was renamed upstream: fix the Brewfile entry.
 3. A cask installed by hand is reported missing too: `brew install --cask --adopt <name>` links the existing app without a reinstall.
 
 ## Never
 
-- Run `brew bundle cleanup --force`: it uninstalls everything the Brewfile lacks.
+- Run `brew bundle cleanup --force --file=packages/Brewfile`: it uninstalls everything the Brewfile lacks.
 - Uninstall anything, or add a package to the Brewfile, unprompted.
