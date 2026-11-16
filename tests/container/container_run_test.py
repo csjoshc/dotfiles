@@ -33,7 +33,8 @@ BUILD_CONTEXT = sorted([DOCKERFILE, *copied()])
 # Records argv per call, and stdin for build and run. `run` blocks until release-<name> exists;
 # `rm -f <name>` creates it, as removing a real container ends its `docker run`. `ps` lists the
 # ids in the ps file; `build` runs an on-build script if a test wrote one, its status the build's.
-# `cp ... -` hands over the test-impact-reads file a test wrote, as the tar stream docker makes of one file.
+# `cp ... -` hands over the test-impact-reads file a test wrote, as the tar stream docker makes of one file,
+# and fails as docker does when the test wrote none.
 FAKE_DOCKER = r"""#!/usr/bin/env bash
 log=$FAKE_DOCKER_DIR
 printf '%s\n' "$*" >> "$log/calls"
@@ -55,7 +56,9 @@ case $1 in
     echo "run-end $name" >> "$log/events"
     exit "${FAKE_DOCKER_RUN_EXIT:-0}" ;;
   rm) touch "$log/release-${*: -1}" ;;
-  cp) [[ -e $log/test-impact-reads ]] && tar -c -C "$log" -f - test-impact-reads ;;
+  cp)
+    [[ -e $log/test-impact-reads ]] || { echo "Error response from daemon: No such container: ${2%%:*}" >&2; exit 1; }
+    tar -c -C "$log" -f - test-impact-reads ;;
 esac
 """
 
@@ -183,6 +186,19 @@ def test_under_test_impact_a_run_reports_what_the_container_read_and_what_its_im
     assert f"{tmp_path / 'store'}:/test-impact-store" in run and "TEST_IMPACT_STORE=/test-impact-store" in run
 
 
+def test_under_test_impact_a_passing_run_whose_reads_cannot_be_copied_out_fails(
+        repo: Path, env: dict[str, str], tmp_path: Path):
+    # With too few inputs recorded for a pass, a later change to one of the others would rerun nothing.
+    traced = {**env, "TEST_IMPACT_READS": str(tmp_path / "reads"), "TEST_IMPACT_ROOT": str(repo)}
+    result, _ = run_once(repo, traced)
+    assert result.returncode == 1
+    [line] = result.stderr.splitlines()
+    assert line.startswith("container: the files read in dotfiles-test-") and "No such container" in line, line
+    # A command that failed records no pass, so its own status stands and nothing is added to it.
+    failed, _ = run_once(repo, {**traced, "FAKE_DOCKER_RUN_EXIT": "5"})
+    assert (failed.returncode, failed.stderr) == (5, "")
+
+
 def test_under_test_impact_the_tree_is_head_and_the_index_is_not_read(repo: Path, env: dict[str, str], tmp_path: Path):
     # test-impact's clone has every file committed, and a read of the index would count as a read of every name.
     head = subprocess.run(["git", "-C", str(repo), "rev-parse", "HEAD"], capture_output=True, text=True,
@@ -193,6 +209,7 @@ def test_under_test_impact_the_tree_is_head_and_the_index_is_not_read(repo: Path
         time.sleep(0.15)
         if index.stat().st_atime == 946684800:
             break
+    (Path(env["FAKE_DOCKER_DIR"]) / "test-impact-reads").touch()
     result, _ = run_once(repo, {**env, "TEST_IMPACT_READS": str(tmp_path / "reads"), "TEST_IMPACT_ROOT": str(repo)})
     assert result.returncode == 0, result.stderr
     [run_tar] = Path(env["FAKE_DOCKER_DIR"]).glob("run-*.tar")
