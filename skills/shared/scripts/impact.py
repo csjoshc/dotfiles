@@ -86,6 +86,7 @@ import json
 import os
 import shlex
 import shutil
+import signal
 import subprocess
 import sys
 import tempfile
@@ -454,17 +455,28 @@ def ended(command: str, seconds: float, **given: Any) -> int:
     """The exit status of a shell command, 124 when it is stopped for running past `seconds`. It is asked to
     end first, so a runner's own trap can stop what it started; a unit that hangs would hold the run's lock
     for good, and every later run with it."""
-    with subprocess.Popen(command, shell=True, **given) as process:
+    # A session of its own, so the stop reaches what the command started and not only its shell: a test
+    # left running would go on reading and writing in a clone the next unit is given.
+    with subprocess.Popen(command, shell=True, start_new_session=True, **given) as process:
+        def stop() -> None:
+            with contextlib.suppress(ProcessLookupError, PermissionError):
+                os.killpg(process.pid, signal.SIGTERM)
+                until = time.monotonic() + GRACE
+                while time.monotonic() < until:
+                    process.poll()
+                    os.killpg(process.pid, 0)  # raises once the session is empty
+                    time.sleep(0.05)
+                os.killpg(process.pid, signal.SIGKILL)
+
         try:
             return process.wait(timeout=seconds)
         except subprocess.TimeoutExpired:
-            process.terminate()
-            try:
-                process.wait(timeout=GRACE)
-            except subprocess.TimeoutExpired:
-                process.kill()
+            stop()
             given["stdout"].write(f"\ntest-impact: stopped, no end in {seconds:g} s\n")
             return 124
+        except BaseException:
+            stop()  # an interrupt no longer reaches the session from the terminal
+            raise
 
 
 def traced(slot: Path, names: list[str], command: str, env: dict[str, str], log: Path, seconds: float = float("inf")) -> tuple[int, list[str], float, list[str]]:

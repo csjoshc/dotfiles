@@ -1097,6 +1097,17 @@ class OmpProviderTests(HarnessCase):
         shutil.rmtree(self.agent)
         self.assertIn("skip     omp.provider", self.apply("omp.provider").stdout)
 
+    def test_provider_conflicts_without_yq(self):
+        self.opt_in()
+        self.models.write_text("providers: {}\n")
+        (self.home / "bin/yq").unlink()
+        self.env["PATH"] = f"{self.home / 'bin'}{os.pathsep}/usr/bin{os.pathsep}/bin"
+        result = self.apply("omp.provider")
+        self.assertEqual(result.returncode, 1, result.stderr)
+        self.assertIn("conflict omp.provider", result.stdout)
+        self.assertNotIn("Traceback", result.stderr)
+        self.assertEqual(self.models.read_text(), "providers: {}\n")
+
 
 @pytest.mark.slow
 class OmpDefaultsTests(HarnessCase):

@@ -47,7 +47,7 @@ if [ "$mode" = stage ]; then
 fi
 if [[ -n ${HERDR_SOCKET_PATH:-} && -n ${HERDR_ACTIVE_PANE_ID:-${HERDR_PANE_ID:-}} ]]; then
   root=$(dirname "$(realpath -- "${BASH_SOURCE[0]}")")/../../..
-  exec python3 "$root/wsl/herdr_backend.py" side-pane "$mode" "$cmd"
+  exec python3 "$root/wsl/herdr_backend.py" side-pane "$mode" "$cmd"  # link-ok: the Herdr pane calls live with the backend in wsl/; this only routes to it
 fi
 # A tmux (or, above, Herdr) session started inside a Rex pane owns the inner pane, so it wins, as in
 # bin/agent-notify.sh. A bare Rex pane goes before WezTerm and iTerm2: a pane id of theirs in a Rex

@@ -97,7 +97,8 @@ def _label(subject: str) -> str:
 
 def try_flush(subject: str) -> bool:
     """Deliver every held request to the bound session. Returns whether the session can be
-    reached; a pull harness's requests stay held until its next hook takes them."""
+    reached; a pull harness's requests stay held until its next hook takes them. The caller tells
+    the open pages (publish_thread), once, with whatever else it changed."""
     target = reach(subject)
     # One flush at a time: a second one that read the journal between this one's post and its
     # `delivered` line would post the same requests again.
@@ -111,7 +112,6 @@ def try_flush(subject: str) -> bool:
         except OSError:
             return False
         th.mark_delivered([r.id for r in held])
-    publish_thread(subject)
     return True
 
 
@@ -335,8 +335,8 @@ def show(
         # The shell's own URL says where its frame opens: a page's row holds its subject and no more.
         url += f"?route={urllib.parse.quote(route, safe='')}"
     # A new binding may unhold requests this thread already had.
-    if sid:
-        try_flush(subject)
+    if sid and try_flush(subject):
+        publish_thread(subject)
     return {"url": url, "id": signed, "agent": sid}
 
 

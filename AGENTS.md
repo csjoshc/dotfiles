@@ -133,7 +133,7 @@ New bootstrap tests are `tests/bootstrap/*_test.py` files on the `sandbox` fixtu
 Terminal-agnostic tests go in `tests/`, never under a terminal's folder.
 Runtime integration tests need mise and zsh; they use local synthetic Node installs, not downloads.
 Tests never inherit the caller's pane variables or locations that win over HOME (`CLAUDE_CONFIG_DIR`, `XDG_*`): `tests/caller_env.txt` lists them, every runner drops them through `tests/host_env.sh` and a bare pytest through the root `conftest.py`; a new runner sources it too (2026-11-12).
-The notify suites also read the live appearance file; run them in dark mode (2026-11-06).
+The notify suites read the appearance file; the iterm2 and wezterm runners point `XDG_STATE_HOME` at an empty directory, so they see dark mode whatever the terminal shows (2026-11-16).
 Tests cover runtime code; do not add tests for one-time setup steps.
 Set `WEZTERM_TEST_PWSH` to a PowerShell executable to run the Windows argument and directory integration checks.
 Without it, the Lua parity suite reports that PowerShell execution was skipped.

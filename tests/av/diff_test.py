@@ -5,7 +5,7 @@ import re
 from pathlib import Path
 
 import pytest
-from avlib import diff
+from avlib import diff, pages
 
 pytestmark = pytest.mark.pure
 
@@ -121,6 +121,12 @@ def block_after(css: str, head: str) -> str:
         if depth == 0:
             return css[start + 1 : at]
     raise AssertionError(f"the block after {head!r} never closes")
+
+
+def test_a_palette_that_cannot_be_read_is_an_error_not_a_second_set_of_colours(tmp_path, monkeypatch):
+    monkeypatch.setattr(pages, "_REPO", tmp_path)
+    with pytest.raises(OSError):
+        pages.colour_variables()
 
 
 def test_the_diff_page_brings_its_own_palette_colours():
