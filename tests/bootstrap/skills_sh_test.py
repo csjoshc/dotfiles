@@ -15,6 +15,7 @@ import re
 import shutil
 import subprocess
 import sys
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 import pytest
@@ -85,7 +86,8 @@ class Box:
             assert found, f"{tool} is a Brewfile prerequisite"
             (self.bin / tool).symlink_to(found)
         # A repo, as the checkout is: skills_remove asks git what it tracks before any rm -rf.
-        self.git("init", "-q")
+        # No template: this machine's template hooks have no place in a throwaway repo.
+        self.git("init", "-q", "--template=")
         self.pin("alpha", FILES)
         self.answer(SYNCED)
 
@@ -452,7 +454,7 @@ def test_apply_restores_a_bumped_pin_with_the_real_binary(box: Box) -> None:
     # The temp HOME has no git config, so identity and signing are set here and no global hook runs.
     git = ["git", "-c", "user.name=t", "-c", "user.email=t@t", "-c", "commit.gpgsign=false"]
     shas = []
-    subprocess.run([*git, "init", "-q", "-b", "main"], cwd=src, env=env, check=True)
+    subprocess.run([*git, "init", "-q", "--template=", "-b", "main"], cwd=src, env=env, check=True)
     for version in ("v1", "v2", "v3"):
         (src / "SKILL.md").write_text(skill_md(version))
         subprocess.run([*git, "add", "-A"], cwd=src, env=env, check=True)
@@ -498,7 +500,7 @@ def start_dirs(box: Box) -> dict[str, Path]:
             "dot-skillshare": box.root / "has-dot-skillshare"}
     for name in ("plain", "home", "git", "skillshare-dir", "dot-skillshare"):
         dirs[name].mkdir()
-    subprocess.run(["git", "-C", str(dirs["git"]), "init", "-q"], env=box.env(), check=True, timeout=60)
+    subprocess.run(["git", "-C", str(dirs["git"]), "init", "-q", "--template="], env=box.env(), check=True, timeout=60)
     box.git("-c", "user.name=t", "-c", "user.email=t@example.invalid", "commit", "-q", "--allow-empty", "-m", "x")
     box.git("worktree", "add", "-q", str(dirs["worktree"]))
     (dirs["skillshare-dir"] / "skillshare").mkdir()
@@ -513,10 +515,16 @@ def start_dirs(box: Box) -> dict[str, Path]:
 def test_every_start_mode_gives_the_same_answer(box: Box, args: tuple[str, ...], drift: dict) -> None:
     box.answer(drift)
     dirs = start_dirs(box)
-    answers = {}
-    for name, cwd in dirs.items():
-        done = box.run(*args, cwd=cwd)
-        answers[name] = (done.returncode, done.stdout, done.stderr, box.took())
+
+    # The modes run at once: a status or a dry run reads only, and each run gets a call log of its own.
+    def probe(name: str) -> tuple[int, str, str, list[str]]:
+        calls = box.root / f"calls.{name}"
+        done = box.run(*args, cwd=dirs[name], env={"SKILLSHARE_CALLS": str(calls)})
+        return (done.returncode, done.stdout, done.stderr,
+                calls.read_text().splitlines() if calls.exists() else [])
+
+    with ThreadPoolExecutor(max_workers=len(dirs)) as pool:
+        answers = dict(zip(dirs, pool.map(probe, dirs), strict=True))
     assert len({repr(v) for v in answers.values()}) == 1, answers
     # The shared answer is the real one for this drift, not an all-modes-fail tie.
     rc, out, _, calls = answers["plain"]
@@ -531,10 +539,19 @@ def test_project_style_config_in_cwd_never_redirects_skillshare(box: Box) -> Non
     """A skillshare that honors a cwd project config (as the real one does without -g) is not reached."""
     (box.bin / "skillshare").write_text(FAKE_PROJECT)
     dirs = start_dirs(box)
+
+    def probe(name: str) -> tuple[int, str, list[str]]:
+        calls = box.root / f"calls.{name}"
+        done = box.run("status", cwd=dirs[name], env={"SKILLSHARE_CALLS": str(calls)})
+        return done.returncode, done.stdout, (calls.read_text().splitlines() if calls.exists() else [])
+
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        answers = dict(zip(("skillshare-dir", "dot-skillshare"),
+                           pool.map(probe, ("skillshare-dir", "dot-skillshare")), strict=True))
     for name in ("skillshare-dir", "dot-skillshare"):
-        done = box.run("status", cwd=dirs[name])
-        assert (done.returncode, done.stdout) == (0, ""), (name, done.stdout)
-        assert all(" -g" in f" {c}" for c in box.took())
+        rc, out, calls = answers[name]
+        assert (rc, out) == (0, ""), (name, out)
+        assert all(" -g" in f" {c}" for c in calls)
     # The control: the fake does answer from the project config when -g is missing.
     bare = subprocess.run(["skillshare", "diff"], env={**box.env(), "PATH": f"{box.bin}:/usr/bin:/bin"},
                           cwd=dirs["skillshare-dir"], capture_output=True, text=True, timeout=60)
@@ -544,5 +561,7 @@ def test_project_style_config_in_cwd_never_redirects_skillshare(box: Box) -> Non
 @pytest.mark.slow  # about 1.3 s
 def test_skills_root_follows_the_script_not_the_cwd(box: Box) -> None:
     dirs = start_dirs(box)
-    out = [box.run("apply", "--dry-run", cwd=dirs[n]).stdout.splitlines()[0] for n in ("plain", "home", "worktree")]
+    names = ("plain", "home", "worktree")
+    with ThreadPoolExecutor(max_workers=len(names)) as pool:
+        out = list(pool.map(lambda n: box.run("apply", "--dry-run", cwd=dirs[n]).stdout.splitlines()[0], names))
     assert set(out) == {f"Skills: {box.repo}/skills"}
