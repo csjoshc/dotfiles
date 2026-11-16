@@ -10,6 +10,7 @@
 set -euo pipefail
 REPO=$(cd "$(dirname "$0")/../.." && pwd)
 . "$REPO/tests/host_env.sh"
+. "$REPO/tests/failure_names.sh"
 STRICT=0 SHARED=1 ACCEPTANCE=0 ONLY=""
 for arg in "$@"; do
   case $arg in
@@ -77,26 +78,13 @@ syntax || exit 1
 cd "$REPO"
 # Every check runs even after one fails, so one run reports all of them.
 failed=0
-# A unittest file run as a script. One that fails with no summary of its own (it could not be imported, or
-# it crashed) names no test, and the push gate reads a suite's failures by name: beside failures the
-# allowlist excuses, that one would not be seen. So it gets a name here.
-script() {
-  local file=$1 out rc
-  shift
-  out=$("$@" 2>&1)
-  rc=$?
-  printf '%s\n' "$out"
-  ((rc == 0)) && return
-  grep -q '^FAILED (' <<<"$out" || echo "FAILED $file::ended-with-no-summary"
-  failed=1
-}
 WSL_TEST_STRICT=$STRICT pytest -n auto --maxprocesses 8 "${own[@]}" || failed=1
-script "$overlay" python3 -B -I "$overlay"
+named "$overlay" python3 -B -I "$overlay" || failed=1
 if ((SHARED)); then
-  script "$conf" python3 -B -I "$conf"
-  script "$platform" uv run -q -- python -B "$platform" -v
+  named "$conf" python3 -B -I "$conf" || failed=1
+  named "$platform" uv run -q -- python -B "$platform" -v || failed=1
   pytest "${shared[@]}" || failed=1
-  script "$notes" python3 -B -I "$notes"
+  named "$notes" python3 -B -I "$notes" || failed=1
 fi
 ((failed == 0)) || exit 1
 ((ACCEPTANCE)) || exit 0

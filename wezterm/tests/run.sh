@@ -35,6 +35,7 @@ set -u
 export WEZTERM_FRONTEND=native
 here=$(cd "$(dirname "$0")" && pwd)
 . "$here/../../tests/host_env.sh"
+. "$here/../../tests/failure_names.sh"
 bin=$(dirname "${WEZTERM_BIN:-/Applications/WezTerm.app/Contents/MacOS/wezterm}")
 app=0
 [[ -x ${WEZTERM_BIN:-$bin/wezterm} ]] && app=1
@@ -56,6 +57,10 @@ no_app() { # no_app <section> [what else it needs]
   echo "== $1: skipped (no WezTerm app${2-}; set WEZTERM_BIN or run it on the Mac)"
   [[ -z $only || ${WEZTERM_TEST_STRICT:-0} != 1 || $(uname -s) != Darwin ]] || status=1
 }
+fail() { # fail <file> [output]: the section failed; the push gate needs a name for it
+  status=1
+  name_failure "$@"
+}
 slow() { # slow <section>: whether --fast leaves it out
   [[ ${TESTS_FAST:-0} == 1 ]] || return 1
   echo "== $1: skipped (slow tier; tests/run.sh without --fast runs it)"
@@ -68,7 +73,7 @@ lua() {
   echo "== $1"
   out=$("$bin/wezterm" --config-file "$here/$2" show-keys 2>&1 | grep -E "$3")
   echo "$out"
-  grep -q " 0 failed" <<<"$out" || status=1
+  grep -q " 0 failed" <<<"$out" || fail "wezterm/tests/$2"
 }
 "$here/reap.sh"
 tmp=$(mktemp -d)
@@ -97,7 +102,7 @@ if want tests/broadcast_ids_test.sh; then
     echo "== broadcast callback ids"
     out=$(bash "$here/broadcast_ids_test.sh" 2>&1)
     echo "$out"
-    grep -q " 0 failed" <<<"$out" || status=1
+    grep -q " 0 failed" <<<"$out" || fail wezterm/tests/broadcast_ids_test.sh
   else
     no_app "broadcast callback ids"
   fi
@@ -122,10 +127,10 @@ LUA
     server=$!
     disown
     for _ in $(seq 1 50); do [[ -S $tmp/iso.sock ]] && break; sleep 0.1; done
-    [[ -S $tmp/iso.sock ]] || { echo "mux server did not start:"; cat "$tmp/mux.log"; exit 1; }
+    [[ -S $tmp/iso.sock ]] || { echo "mux server did not start:"; cat "$tmp/mux.log"; fail wezterm/tests/script_test.py; exit 1; }
     out=$(TEST_TMP=$tmp python3 -I "$here/script_test.py" 2>&1)
     echo "$out"
-    grep -q " 0 failed" <<<"$out" || status=1
+    grep -q " 0 failed" <<<"$out" || fail wezterm/tests/script_test.py
   else
     no_app script
   fi
@@ -133,7 +138,7 @@ fi
 
 if want tests/tmux_route_test.py && ! slow "notify inside tmux"; then
   echo "== notify inside tmux"
-  python3 -B -I "$here/tmux_route_test.py" || status=1
+  named wezterm/tests/tmux_route_test.py python3 -B -I "$here/tmux_route_test.py" || status=1
 fi
 
 # The tmux frontend test drives the Mac frontend (config switch, tab bar, sessions); the overlay is shared.
@@ -142,21 +147,21 @@ if want tests/tmux_frontend_test.py && ! slow "tmux frontend"; then
     echo "== tmux frontend"
     # From the temp dir: a session it starts without -c opens its shell where this runs, and a prompt in
     # the checkout asks git for the status, which made the test depend on the name of every file.
-    (cd "$tmp" && python3 -B -I "$here/tmux_frontend_test.py") || status=1
+    named wezterm/tests/tmux_frontend_test.py sh -c 'cd "$0" && exec python3 -B -I "$1"' "$tmp" "$here/tmux_frontend_test.py" || status=1
   else
     echo "== tmux frontend: skipped (macOS frontend)"
   fi
 fi
 if want tests/tmux_wsl_test.py && ! slow "tmux WSL overlay"; then
   echo "== tmux WSL overlay"
-  python3 -B -I "$here/tmux_wsl_test.py" || status=1
+  named wezterm/tests/tmux_wsl_test.py python3 -B -I "$here/tmux_wsl_test.py" || status=1
 fi
 
 if want tests/codex_notify_test.sh; then
   echo "== codex notify"
   out=$("$here/codex_notify_test.sh" 2>&1)
   echo "$out" | tail -4
-  grep -q " 0 failed" <<<"$out" || status=1
+  grep -q " 0 failed" <<<"$out" || fail wezterm/tests/codex_notify_test.sh
 fi
 
 # Its own script, so tests/repo/runner_test.py can drive its no-engine, strict and --fast paths alone.
@@ -167,9 +172,9 @@ fi
 if want omp/e2e_test.py; then
   if ((app)); then
     echo "== OMP production config and zsh launch"
-    out=$(python3 -B -I "$here/../omp/e2e_test.py" 2>&1) || status=1
+    out=$(python3 -B -I "$here/../omp/e2e_test.py" 2>&1) || e2e=$?
     echo "$out"
-    grep -q "OMP E2E TEST: production Zsh runs omp/" <<<"$out" || status=1
+    [[ -z ${e2e-} ]] && grep -q "OMP E2E TEST: production Zsh runs omp/" <<<"$out" || fail wezterm/omp/e2e_test.py
   else
     no_app "OMP production config and zsh launch" " or omp"
   fi
@@ -179,14 +184,14 @@ if want opencode/test.mjs; then
   echo "== opencode plugin"
   out=$(node "$here/../opencode/test.mjs" 2>&1)
   echo "$out" | tail -4
-  grep -q "PLUGIN TEST: ok" <<<"$out" || status=1
+  grep -q "PLUGIN TEST: ok" <<<"$out" || fail wezterm/opencode/test.mjs
 fi
 
 if want omp/notify_test.mjs; then
   echo "== OMP notify extension"
   out=$(node "$here/../omp/notify_test.mjs" 2>&1)
   echo "$out" | tail -4
-  grep -q "OMP NOTIFY TEST: ok" <<<"$out" || status=1
+  grep -q "OMP NOTIFY TEST: ok" <<<"$out" || fail wezterm/omp/notify_test.mjs
 fi
 
 # run.ps1 runs these on Windows; a unit made of one has nothing to run here.
