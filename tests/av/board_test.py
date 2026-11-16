@@ -115,10 +115,15 @@ def test_a_live_parent_gets_a_view_of_everything_under_it():
     views = board.runs(_shape(issues))
     # `all` is what is live and what touches it; a finished thread is history and gets no view.
     assert views[0] == ("all", "All tasks", {"p-1", "p-1.1", "p-1.2", "p-1.2.1", "p-3"})
-    assert views[1:] == [("p-1", "thread one", {"p-1", "p-1.1", "p-1.2", "p-1.2.1"})]
+    assert views[1] == ("p-1", "thread one", {"p-1", "p-1.1", "p-1.2", "p-1.2.1"})
+    # What is closed is still found: the last view lists it.
+    assert views[2:] == [("done", "Done", {"p-1.1", "p-2", "p-2.1"})]
     html = board.page(_shape(issues), "proj")
     assert 'data-run="p-1" data-title="thread one" data-initial="p-1" data-done="1" data-total="4" hidden>' in html
-    assert '<a class="orch-run" data-run="p-1" href="#run=p-1">' in html
+    # Its tab is one line: the short id, a title that is cut when long with the whole of it in `title`,
+    # and how many of its tasks are closed.
+    assert '<a class="orch-run" data-run="p-1" href="#run=p-1" title="thread one">' in html
+    assert '<span class="orch-run-title">thread one</span><span class="orch-count orch-mono">1/4</span>' in html
 
 
 def test_a_board_with_one_view_has_no_tabs():
@@ -199,7 +204,7 @@ def test_page_names_a_node_a_row_and_the_details_by_bead_id_for_the_pick_gesture
     assert 'id="n-all-p-1" name="p-1"' in html and 'id="r-all-p-1" name="p-1"' in html
     assert '<article class="orch-detail" id="b-p-1" name="p-1" data-task="p-1" hidden>' in html
     # The row names the task for a comment's description; the id is in it.
-    assert '<code translate="no">p-1</code><span class="orch-row-title">exempt orphans</span>' in html
+    assert '<code translate="no" title="p-1">1</code><span class="orch-row-title">exempt orphans</span>' in html
 
 
 def test_page_escapes_issue_text():
@@ -222,7 +227,60 @@ def test_details_show_what_a_task_is_part_of_depends_on_and_is_required_by():
     assert "<dt>Depends on</dt><dd>" + ref.format("p-8") in child and 'data-state="blocked"' in child
     assert "<dt>Required by</dt><dd>" + ref.format("p-9.1") in blocker
     # The table's column names the blockers too.
-    assert '<td><code translate="no">p-8</code></td>' in board.page(data, "proj")
+    assert '<td><code translate="no" title="p-8">8</code></td>' in board.page(data, "proj")
+    # A relation with nothing in it takes no row.
+    assert "Depends on" not in blocker and "Required by" not in child
+
+
+def test_ids_are_shown_without_the_prefix_they_all_share():
+    assert _shape([_issue("proj-a1"), _issue("proj-b2.1")])["prefix"] == "proj-"
+    # Two prefixes, or an id with none: every id is shown whole.
+    assert _shape([_issue("proj-a1"), _issue("other-b2")])["prefix"] == ""
+    assert _shape([_issue("proj-a1"), _issue("plain")])["prefix"] == ""
+    assert board._code("proj-a1", "proj-") == '<code translate="no" title="proj-a1">a1</code>'
+
+
+def test_the_done_view_lists_the_last_closed_first_and_no_more_than_it_shows(monkeypatch):
+    issues = [_issue("p-live")] + [
+        _issue(f"p-{n}", status="closed", closed_at=f"2026-11-{n:02d}T00:00:00Z") for n in range(1, 6)
+    ]
+    monkeypatch.setattr(board, "DONE_SHOWN", 3)
+    data = _shape(issues)
+    assert board.runs(data)[-1] == ("done", "Done", {"p-5", "p-4", "p-3"})
+    html = board._view(data, "done", "Done", {"p-5", "p-4", "p-3"}, hidden=False)
+    assert [html.index(f'data-task="p-{n}"') for n in (5, 4, 3)] == sorted(html.index(f'data-task="p-{n}"') for n in (5, 4, 3))
+    assert "last 3 of 5" in html and "orch-board" not in html
+    # Nothing closed, or nothing live: the one list there is says it all.
+    assert [run for run, _, _ in board.runs(_shape([_issue("p-1")]))] == ["all"]
+    assert [run for run, _, _ in board.runs(_shape([_issue("p-1", status="closed")]))] == ["all"]
+
+
+def test_details_hand_over_the_bd_call_that_moves_a_task_on():
+    issues = [
+        _issue("p-go"),
+        _issue("p-run", status="in_progress", started_at="2026-11-02T00:00:00Z", updated_at="2026-11-03T00:00:00Z"),
+        _issue("p-stuck", deps=[("p-go", "blocks")]),
+        _issue("p-done", status="closed", closed_at="2026-11-04T00:00:00Z"),
+    ]
+    data = _shape(issues, ready=["p-go"])
+    steps = {i["id"]: [command for _, command in board._next_steps(i, data)] for i in data["issues"]}
+    assert steps == {
+        "p-go": ["bd update p-go --claim"],
+        "p-run": ['bd note p-run ""', 'bd close p-run --reason ""', "bd unclaim p-run"],
+        # Nothing moves a blocked task but its blockers.
+        "p-stuck": [],
+        "p-done": ["bd reopen p-done"],
+    }
+    by_id = {i["id"]: i for i in data["issues"]}
+    running = board._detail(by_id["p-run"], data)
+    assert 'data-copy="bd update p-go --claim"' in board._detail(by_id["p-go"], data)
+    # The last move of a held task is marked, so the page can flag one that has gone quiet.
+    assert '<dt>Updated</dt><dd><time class="ago" datetime="2026-11-03T00:00:00Z" data-running>' in running
+    assert "<dt>Started</dt>" in running and "<dt>Closed</dt>" in board._detail(by_id["p-done"], data)
+
+
+def test_a_view_with_no_tasks_says_how_to_add_one():
+    assert "No tasks here." in board.page(_shape([]), "proj")
 
 
 def test_snapshot_path_lives_next_to_the_page(tmp_path: Path):
