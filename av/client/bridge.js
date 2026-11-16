@@ -95,7 +95,8 @@ window.addEventListener("mousedown", () => { selecting = false; }, true);
 // On the window, as the click below is: ahead of the page's own listeners, and of the one further down
 // that keeps a release from them while picking.
 window.addEventListener("mouseup", () => {
-  if (!caps) return;
+  // Only while picking: in normal use a selection is the user's own, made to read or to copy.
+  if (!caps || !picking) return;
   if (dropped()) { seen = null; return; }
   const range = window.getSelection().getRangeAt(0);
   const asSeen = seen
