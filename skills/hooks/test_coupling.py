@@ -145,11 +145,25 @@ def test_the_way_out_of_a_cycle_points_up_the_links_with_the_fewest_reads():
     assert coupling.way_out(["a", "b", "d"], weight) == (["a", "b", "d"], [("b", "a"), ("d", "b")])
 
 
+def git(root: Path, *args: str) -> None:
+    subprocess.run(["git", "-c", "user.name=t", "-c", "user.email=t@t", "-C", str(root), *args], check=True)
+
+
+def committed(root: Path, files: dict[str, str]) -> Path:
+    for name, text in files.items():
+        (root / name).parent.mkdir(parents=True, exist_ok=True)
+        (root / name).write_text(text)
+    # No template: the machine's guard hooks have no place in a throwaway repo.
+    subprocess.run(["git", "init", "-q", "--template=", "-b", "main", str(root)], check=True)
+    git(root, "add", "-A")
+    git(root, "commit", "-q", "-m", "base")
+    return root
+
+
 @pytest.fixture(scope="module")
 def repo(tmp_path_factory: pytest.TempPathFactory) -> Path:
     """The root reads app and lib, app reads lib twice and lib reads app once; a test and a doc name paths too."""
-    root = tmp_path_factory.mktemp("coupling") / "repo"
-    files = {
+    return committed(tmp_path_factory.mktemp("coupling") / "repo", {
         "bootstrap.sh": '. "$REPO/lib/common.sh"\npython3 "$REPO/app/main.py"\n',
         "app/main.py": 'import helper\nCONFIG = "lib/settings.json"\n',
         "app/tests/test_main.py": 'FIXTURE = "docs/guide.md"\n',
@@ -157,16 +171,7 @@ def repo(tmp_path_factory: pytest.TempPathFactory) -> Path:
         "lib/common.sh": "# sourced by bootstrap.sh\n",
         "lib/settings.json": '{"hook": "app/main.py"}\n',
         "docs/guide.md": "Run app/main.py.\n",
-    }
-    for name, text in files.items():
-        (root / name).parent.mkdir(parents=True, exist_ok=True)
-        (root / name).write_text(text)
-    # No template: the machine's guard hooks have no place in a throwaway repo.
-    subprocess.run(["git", "init", "-q", "--template=", "-b", "main", str(root)], check=True)
-    git = ["git", "-c", "user.name=t", "-c", "user.email=t@t", "-C", str(root)]
-    subprocess.run([*git, "add", "-A"], check=True)
-    subprocess.run([*git, "commit", "-q", "-m", "base"], check=True)
-    return root
+    })
 
 
 def test_crossings_are_the_reads_of_non_test_code_that_leave_their_folder(repo):
@@ -199,3 +204,82 @@ def test_outside_a_git_checkout_the_report_says_so(tmp_path, monkeypatch, capsys
     monkeypatch.setenv("GIT_CEILING_DIRECTORIES", str(tmp_path.parent))
     assert coupling.main([]) == 2
     assert "not inside a git checkout" in capsys.readouterr().err
+
+
+# The root reads app and app reads lib; one, two and three read each other in a ring; leaf stands alone.
+LAYERED = {
+    "top.sh": '. "$REPO/app/run.sh"\n',
+    "app/run.sh": '. "$REPO/lib/common.sh"\n',
+    "app/extra.sh": "echo extra\n",
+    "lib/common.sh": "echo shared\n",
+    "lib/private.sh": "echo private\n",
+    "leaf/data.json": "{}\n",
+    "one/a.sh": '. "$REPO/two/b.sh"\n',
+    "two/b.sh": '. "$REPO/three/c.sh"\n',
+    "three/c.sh": '. "$REPO/one/a.sh"\n',
+}
+
+
+@pytest.fixture
+def layered(tmp_path: Path) -> Path:
+    return committed(tmp_path / "repo", LAYERED)
+
+
+def staged(root: Path, edits: dict[str, str], monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> tuple[int, list[str]]:
+    """Exit status and output lines of `coupling.py --staged` once `edits` are written and added."""
+    for name, text in edits.items():
+        (root / name).parent.mkdir(parents=True, exist_ok=True)
+        (root / name).write_text(text)
+    git(root, "add", "-A")
+    monkeypatch.chdir(root)
+    return coupling.main(["--staged"]), capsys.readouterr().out.splitlines()
+
+
+def test_a_staged_link_that_closes_a_loop_fails_the_commit_and_names_the_route(layered, monkeypatch, capsys):
+    status, lines = staged(layered, {"lib/common.sh": 'echo shared\n. "$REPO/app/run.sh"\n'}, monkeypatch, capsys)
+    assert status == 1
+    assert [line.split(";")[0] for line in lines] == [
+        "lib/common.sh:2: loop lib now reads app, and app already reaches lib (app -> lib)"]
+    assert "link-ok: <reason>" in lines[0]
+
+
+def test_two_staged_files_that_close_a_loop_between_them_both_fail(layered, monkeypatch, capsys):
+    edits = {"leaf/run.sh": '. "$REPO/lib/private.sh"\n', "lib/private.sh": 'cat "$REPO/leaf/data.json"\n'}
+    status, lines = staged(layered, edits, monkeypatch, capsys)
+    assert status == 1
+    assert [line.split(";")[0] for line in lines] == [
+        "leaf/run.sh:1: loop leaf now reads lib, and lib already reaches leaf (lib -> leaf)",
+        "lib/private.sh:1: loop lib now reads leaf, and leaf already reaches lib (leaf -> lib)"]
+
+
+@pytest.mark.parametrize("edits", [
+    {"app/extra.sh": '. "$REPO/lib/common.sh"\n'},  # one more read along a link that exists
+    {"app/extra.sh": 'cat "$REPO/leaf/data.json"\n'},  # a new link down to a folder that reads nothing
+    {"lib/common.sh": 'echo "see app/run.sh for the caller"\n'},  # a mention
+    {"one/a.sh": '. "$REPO/two/b.sh"\n. "$REPO/three/c.sh"\n'},  # a new link inside a loop that was already there
+    {"lib/common.sh": 'echo shared\n. "$REPO/app/run.sh"  # link-ok: each loads the other at start-up\n'},
+])
+def test_a_staged_change_that_closes_no_new_loop_or_gives_its_reason_passes_in_silence(layered, edits, monkeypatch, capsys):
+    assert staged(layered, edits, monkeypatch, capsys) == (0, [])
+
+
+def test_a_file_renamed_inside_a_loop_that_exists_adds_no_link(layered, monkeypatch, capsys):
+    git(layered, "mv", "two/b.sh", "two/moved.sh")
+    assert staged(layered, {"one/a.sh": '. "$REPO/two/moved.sh"\n'}, monkeypatch, capsys) == (0, [])
+
+
+def test_an_edit_is_told_of_a_link_inside_a_loop_a_fourth_folder_and_a_first_outside_read(layered):
+    (layered / "one/a.sh").write_text('. "$REPO/two/b.sh"\n. "$REPO/three/c.sh"\n')
+    (layered / "app/run.sh").write_text('. "$REPO/lib/common.sh"\n. "$REPO/lib/private.sh"\n'
+                                        'cat "$REPO/leaf/data.json" "$REPO/one/a.sh"\ncat "$REPO/two/b.sh"\n')
+    assert coupling.edited(layered, ["one/a.sh", "app/run.sh", "docs/notes.md"]) == [
+        ("app/run.sh", 2, "interface", "first read of lib/private.sh from outside lib, which joins lib's interface"),
+        ("app/run.sh", 3, "fan-out", "app now reads 4 folders with leaf, one, two; a tree has 2 or 3"),
+        ("one/a.sh", 2, "tangle", "one now reads three inside the loop they are both on (three -> one); one more link to move before it opens")]
+    assert coupling.edited(layered, ["lib/private.sh", "leaf/data.json"]) == []
+
+
+def test_the_first_commit_of_a_repo_has_nothing_to_compare_with(tmp_path, monkeypatch, capsys):
+    subprocess.run(["git", "init", "-q", "--template=", "-b", "main", str(tmp_path)], check=True)
+    edits = {"a/x.sh": '. "$REPO/b/y.sh"\n', "b/y.sh": '. "$REPO/a/x.sh"\n'}
+    assert staged(tmp_path, edits, monkeypatch, capsys) == (0, [])

@@ -29,6 +29,13 @@ repos:
         entry: python -B skills/hooks/edit_check.py --staged
         language: python
         types: [python]
+      - id: coupling
+        name: coupling (no new loop between top-level folders)
+        # Fails a staged change that puts two folders on a loop they were not on: a new link where the
+        # folder read already reaches the reader. Judged against HEAD, so no list (skills/hooks/coupling.py).
+        entry: python -B skills/hooks/coupling.py --staged
+        language: python
+        pass_filenames: false
       - id: shellcheck
         name: shellcheck
         # Warning tier; .shellcheckrc disables the two test idioms it would otherwise flag.

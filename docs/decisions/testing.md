@@ -119,7 +119,7 @@ Rejected:
 ## DRY-026 - Folder coupling is measured as NCCD, with no stored baseline (2026-11-15)
 
 The target shape for the top-level folders is a tree: no cycle, two or three children per folder, and tests that need only their folder and what it reads.
-`tests/seams.toml` holds each folder's interface as a hand-kept list, and its reader saw Python and shell paths spelled from `$REPO`: 130 cross-folder reads.
+`tests/seams.toml` held each folder's interface as a hand-kept list, and its reader saw Python and shell paths spelled from `$REPO`: 130 cross-folder reads.
 
 **Decision:** the measure is Lakos's NCCD (Large-Scale C++ Software Design, 1996), with a top-level folder as the component.
 `skills/hooks/coupling.py` computes it on each run from the reads it finds, and nothing is stored: a PR that moves a dependency between folders states CCD and NCCD on `main` and on its branch.
@@ -135,11 +135,17 @@ Both rows count all 25 top-level folders; a balanced binary tree of 25 has CCD 9
 The 14 folders are one cycle, and the cheapest way out of it moves 27 reads behind 14 links, for CCD 171 and NCCD 1.76.
 `utils` has 20 direct children and seven folders read it: it is both the installer that links the other folders and the helper library they load.
 
-`tests/seams.toml` and its test keep the earlier reader (`tests/repo/reads.py`), since the list would need 77 more lines under the new one; a check derived from the committed code is to replace both.
-The reader and the measure sit beside `skills/hooks/edit_check.py`, the hook that runs on every edit in any repo, so that check can use them; they read only what git tracks in the checkout they run in.
+`tests/seams.toml` and its test are retired; under the new reader the list would have needed 77 more lines.
+In their place a change is judged against the commit it starts from, so there is no list.
+`skills/hooks/coupling.py --staged`, the `coupling` pre-commit hook, fails a change that puts two folders on a loop they were not on: a new link where the folder read already reaches the reader. A reason on that line, `link-ok: <reason>`, lets it through.
+A new link between two folders of one existing loop only warns, so a move that shortens a loop is not refused; the 14 folders of today's cycle can still gain links among themselves.
+`skills/hooks/edit_check.py` reports both after each edit when the root pyproject sets `coupling = true` under `[tool.edit_check]`, with two more warnings: a link that leaves a folder reading more than three others, and the first read of a file from outside its folder along a link that exists.
+Cost accepted: a read along a link that exists is no longer held to a declared interface; the interface line is advice, and it shows at write time only.
+The reader and the measure sit beside `skills/hooks/edit_check.py`, the hook that runs on every edit in any repo; they read only what git tracks in the checkout they run in, and run nothing from it.
 Not seen by the reader: a path built at run time, a file reached through the link `bootstrap.sh` installs (`~/.local/bin/...`), and what a test reads (tests are left out as sources).
 A variable that holds a pack directory reads as the checkout (`utils/lib/packs.sh`, `$dir/git/gitconfig.local.example`).
 
 Rejected:
 - A stored ratchet of wide links (`tests/radius.toml`, built for [DRY-025](#dry-025---the-full-run-is-on-request-pushes-gate-on-the-changed-scope-or-the-fast-tier-2026-11-15) and dropped): a third hand-kept list, and it measured the test map, not the code.
+- A check command named in a repo's `[tool.edit_check]`: the hook runs in every repo an agent edits, so a cloned repo's config would run code there.
 - Counting every path a string names, as the test map does: 15 of the 111 cross-folder paths spelled in Python strings sat in messages and generated text.
