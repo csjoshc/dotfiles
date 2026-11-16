@@ -213,7 +213,7 @@ _PANEL_HTML = """
 <aside id="av-panel"{hidden}>
   <div id="av-head">
     <div id="av-status">connecting…</div>
-    <button id="av-pick" type="button" aria-pressed="{picking}">Comment</button>
+    <button id="av-pick" type="button" aria-pressed="{picking}" title="Point at an element to comment on (c)">Comment</button>
   </div>
   <p id="av-unavailable" role="status" hidden>Comments are unavailable on this page.</p>
   <div id="av-entries"></div>
