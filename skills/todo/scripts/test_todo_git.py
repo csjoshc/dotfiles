@@ -12,12 +12,14 @@ beyond todo.py's own commands.
 import contextlib
 import importlib
 import io
+import json
 import os
 import pickle
 import shutil
 import subprocess
 import sys
 from dataclasses import asdict, dataclass, field, replace
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
@@ -26,7 +28,10 @@ import pytest
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 todo = importlib.import_module("todo")
 hand_built = importlib.import_module("hand_built")
+fake_beads = importlib.import_module("fake_beads")
 edit, snapshot = hand_built.edit, hand_built.snapshot
+# What todo.py reaches `bd` with when no test replaced it, and what starts a process for it.
+REAL_TRACKER, REAL_RUN = todo.tracker, subprocess.run
 # The lock that makes a tree once per run, however many xdist workers ask for it.
 sys.path.append(str(Path(__file__).resolve().parents[3] / "tests"))
 built_once = importlib.import_module("shared_tree").built_once
@@ -65,14 +70,16 @@ def build_repository(root):
 
 
 def enter_world(env, monkeypatch):
-    """The process state a test world needs: no caller git config, the drive's env, and no lsof over the
-    whole machine (1.5 s a call, three a landing)."""
+    """The process state a test world needs: no caller git config, the drive's env, no lsof over the
+    whole machine (1.5 s a call, three a landing), and no beads tracker: `bd` is never started, and a world
+    drives as a repository without one does, with a warning on stderr. tracked() gives a test one."""
     for key in list(os.environ):
         if key.startswith("GIT_"):
             monkeypatch.delenv(key)
     for key, item in env.items():
         monkeypatch.setenv(key, item)
     monkeypatch.setattr(todo, "lsof_output", lambda: "")
+    monkeypatch.setattr(todo, "tracker", lambda project: lambda args: (False, "this world has no tracker"))
 
 
 def relocate(source, root):
@@ -1018,3 +1025,164 @@ def test_record_is_idempotent_and_starts_no_git_write(drive, world_at, monkeypat
             f"cannot read {lost}: [Errno 2] No such file or directory: '{lost}'")
     assert "RESULT: A BUILD no recognized" in reason and "RESULT: B BUILD no recognized" in reason
     assert "record only the line for the builder that sent this message" in reason and snapshot(root) == before
+
+
+def tracked(monkeypatch, primary=None):
+    """Give the world a beads tracker in memory, in place of the `bd` of its primary checkout."""
+    bd = fake_beads.FakeBeads(datetime(2030, 1, 1, tzinfo=UTC))
+
+    def tracker(project):
+        assert primary in (None, project)
+        return bd
+
+    monkeypatch.setattr(todo, "tracker", tracker)
+    return bd
+
+
+def board(bd):
+    return {bead["id"]: bead for bead in map(json.loads, bd.export().splitlines())}
+
+
+def test_a_drive_keeps_its_beads_in_step_from_dispatch_to_landing(world_at, monkeypatch, capsys):
+    root, dag = world_at("new")
+    monkeypatch.chdir(root)
+    bd = tracked(monkeypatch, root / "repo")
+    worker, ticket = hand_built.worker_path(root), root / hand_built.TICKETS / "a.md"
+    said(["dispatch", str(dag), "A"])
+    bead = fields(ticket)["Bead"]
+    (epic,) = [item for item in board(bd).values() if item["issue_type"] == "epic"]
+    assert (epic["spec_id"], epic["title"]) == (".agent-local/plan/example/task-sequence.md", "example")
+    assert board(bd)[bead]["dependencies"][0]["depends_on_id"] == epic["id"]
+    assert (board(bd)[bead]["spec_id"], board(bd)[bead]["title"]) == (".agent-local/tickets/a.md", "A: A")
+
+    def held():
+        return board(bd)[bead]["status"] == "in_progress" and bool(board(bd)[bead].get("assignee"))
+
+    assert held()
+    # Built, recorded and reviewed: the bead stays as dispatch left it.
+    (worker / "a.py").write_text("value = 1\n")
+    setup_git(worker, "add", "a.py")
+    setup_git(worker, "commit", "-qm", hand_built.MESSAGE.strip())
+    (worker / ".agent-local/reviews").mkdir(parents=True)
+    (worker / ".agent-local/reviews/A-report.md").write_bytes(REPORT)
+    said(["record", str(dag), f"RESULT: A COMPLETE {setup_git(worker, 'rev-parse', 'HEAD').strip()}"])
+    said(["record", str(dag), review(("A", "VERIFIED"))])
+    said(["status", str(dag)])
+    monkeypatch.setenv("GIT_COMMITTER_DATE", "2030-01-01T00:00:00+00:00")
+    said(["land", str(dag), "A"])
+    candidate, tree = setup_git(f"{worker}-land", "rev-parse", "HEAD", "HEAD^{tree}").split()
+    assert held()
+    assert said(["land", str(dag), "A", "--log", str(run_log(dag, tree))]) == f"A: COMPLETE; {candidate} on feature\n"
+    closed = board(bd)[bead]
+    assert (closed["status"], closed["close_reason"]) == ("closed", f"landed {candidate} on feature")
+    assert fields(ticket)["Bead"] == bead and len(board(bd)) == 2
+    assert capsys.readouterr().err == ""
+
+
+def outcome(argv):
+    """What todo.main leaves of one call: its exit status, its stdout and its stderr lines."""
+    with contextlib.redirect_stdout(io.StringIO()) as out, contextlib.redirect_stderr(io.StringIO()) as err:
+        code = todo.main(argv)
+    return code, out.getvalue(), err.getvalue().splitlines()
+
+
+def failing_bd(how):
+    """subprocess.run, with `bd` failing one way: it is not installed, it refuses the call, or it gives no answer."""
+    def run(argv, **kwargs):
+        if argv[0] != "bd":
+            return REAL_RUN(argv, **kwargs)
+        if how == "missing":
+            raise FileNotFoundError(2, "No such file or directory", "bd")
+        if how == "times out":
+            raise subprocess.TimeoutExpired(argv, kwargs["timeout"])
+        return subprocess.CompletedProcess(argv, 1, "", "Error: no beads database found\n")
+    return run
+
+
+@pytest.mark.parametrize("how", ["missing", "refuses", "times out"])
+def test_a_tracker_that_fails_changes_no_verbs_result(drive, world_at, monkeypatch, how):
+    """Each verb runs twice in the same world, at the same path: with a tracker that works, and through
+    todo.py's own runner with a `bd` that fails. The ticket's bead is recorded by hand where the verb is
+    not dispatch, so every verb has a step to lose."""
+    ticket = hand_built.TICKETS + "/a.md"
+    timed = {"Bead", "Dispatched-At", "Completed-At"}
+
+    def drive_with(working):
+        seen = {}
+
+        def world(step, bead):
+            root, dag = world_at(step)
+            monkeypatch.chdir(root)
+            if working:
+                bd = tracked(monkeypatch, root / "repo")
+            else:
+                monkeypatch.setattr(todo, "tracker", REAL_TRACKER)
+                monkeypatch.setattr(subprocess, "run", failing_bd(how))
+            if bead:
+                if working:
+                    steps = todo.projection()
+                    made = steps.ticket(bd, steps.epic(bd, ".agent-local/plan/example/task-sequence.md", "example").bead,
+                                        ".agent-local/tickets/a.md", "A: A").bead
+                    assert made == "t-1.1" and steps.claim(bd, made).happened
+                edit(root / ticket, "\nBranch: ", '\nBead: "t-1.1"\nBranch: ')
+            return root, str(dag)
+
+        def call(name, root, argv):
+            code, out, err = outcome(argv)
+            left = {key: item for key, item in fields(root / ticket).items() if key not in timed}
+            seen[name] = (code, out, left)
+            return err
+
+        warnings = {}
+        root, dag = world("new", bead=False)
+        warnings["dispatch"] = call("dispatch", root, ["dispatch", dag, "A"])
+        warnings["link"] = call("link", root, ["link", dag, "7"])
+        shutil.rmtree(root)
+        root, dag = world("dispatched", bead=True)
+        warnings["status"] = call("status", root, ["status", dag])
+        warnings["record"] = call("record", root, ["record", dag, "STAGE A: FAILED the builder halted"])
+        shutil.rmtree(root)
+        root, dag = world("picked", bead=True)
+        log = str(run_log(Path(dag), drive.ids["tree"]))
+        warnings["land"] = call("land", root, ["land", dag, "A", "--log", log])
+        shutil.rmtree(root)
+        monkeypatch.setattr(subprocess, "run", REAL_RUN)
+        return seen, warnings
+
+    working, quiet = drive_with(working=True)
+    failing, warned = drive_with(working=False)
+    assert quiet == dict.fromkeys(quiet, [])
+    assert [code for code, _, _ in working.values()] == [0] * 5 and working["land"][2]["Stage"] == "COMPLETE"
+    assert failing == working
+    reason = {"missing": "bd did not start: [Errno 2] No such file or directory: 'bd'",
+              "refuses": "Error: no beads database found", "times out": "bd gave no answer in 15 s"}[how]
+    plan = ".agent-local/plan/example/task-sequence.md"
+    assert warned == {verb: [f"todo: warning: {who}: bead step '{step}' did not happen: {reason}"]
+                      for verb, who, step in (("dispatch", "A", "epic"), ("link", plan, "link"), ("status", "A", "touch"),
+                                              ("record", "A", "note"), ("land", "A", "close"))}
+
+
+def test_link_puts_the_pull_request_on_the_plans_epic(world_at, monkeypatch, capsys):
+    root, dag = world_at("new")
+    monkeypatch.chdir(root)
+    bd = tracked(monkeypatch, root / "repo")
+    said(["dispatch", str(dag), "A"])
+    assert said(["link", str(dag), "7"]) == ""
+    (epic,) = [item for item in board(bd).values() if item["issue_type"] == "epic"]
+    assert epic["external_ref"] == "gh-7" and len(board(bd)) == 2
+    assert all("external_ref" not in item for item in board(bd).values() if item["id"] != epic["id"])
+    assert capsys.readouterr().err == ""
+
+
+def test_link_refuses_a_bad_number_and_makes_no_epic_of_its_own(world_at, monkeypatch, capsys):
+    root, dag = world_at("new")
+    monkeypatch.chdir(root)
+    bd = tracked(monkeypatch, root / "repo")
+    for number in ("0", "seven", "7.5", "07"):
+        assert refused(["link", str(dag), number]) == f"link: the pull request must be a positive number: {number}"
+    # No ticket of the plan was dispatched, so it has no epic, and link is not what makes one.
+    assert said(["link", str(dag), "7"]) == ""
+    assert capsys.readouterr().err == (
+        "todo: warning: .agent-local/plan/example/task-sequence.md: bead step 'link' did not happen: "
+        "the plan has no epic; dispatching a ticket makes it\n")
+    assert board(bd) == {}

@@ -52,24 +52,25 @@ A `MODIFY`, `VERIFY` or `Read-First` path must exist now or be created by a tick
 ## Fields the orchestrator writes
 
 The orchestrator is the agent that runs a `/todo` drive and dispatches one builder subagent per ticket, or the session running `/todo manual`, which does the same bookkeeping while the user runs each stage.
-It is the only writer of these fields; builders and reviewers read tickets and never edit them.
+It alone writes these fields; builders and reviewers read tickets and never edit them.
 
 `todo.py` writes every field below; the orchestrator passes it results and never edits them by hand.
-The checks behind each write live in `todo/scripts/todo.py`, and a refusal names the boundary to resolve.
+Its checks live in `todo/scripts/todo.py`, and a refusal names the boundary to resolve.
 
 At dispatch (`todo.py dispatch <dag> <id>...`):
 
 - `Stage: BUILD`
-- `Worktree: <absolute path>`: the worktree the builder works in.
-- `Branch: <name>`: the branch checked out there.
+- `Worktree: <absolute path>`: where the builder works.
+- `Branch: <name>`: checked out there.
 - `Base: <full sha>`: the feature-branch commit the builder starts from.
 - `Dispatched-At: <ISO time>`
 - `Dispatches: <n>`: incremented on every dispatch, including resumes.
 - `Ticket-Hash: <sha256>`: the work definition's `Files`, `Depends-On`, Scope, Acceptance Criteria → Tests and Verify.
   Notes and orchestrator fields do not change this hash; a changed hash makes the next dispatch a re-scope.
+- `Bead: <id>`: the ticket's bead on the board.
 
 A re-dispatch removes `Builder-Result`, `Report` and `Review`, so the ticket reads as in flight again.
-Tickets created before the helper may lack `Dispatches` and `Ticket-Hash`; absence is not a malformed ticket.
+Tickets created before the helper may lack `Dispatches`, `Ticket-Hash` and `Bead`; absence is not a malformed ticket.
 
 When a builder or reviewer returns (`todo.py record <dag>`, with the message from `--file` or stdin):
 
@@ -90,7 +91,7 @@ Completion is written last, so an interrupted landing is finished by rerunning t
 When the orchestrator decides a ticket failed or is blocked (`todo.py record <dag> 'STAGE <id>: FAILED <reason>'` or `'STAGE <id>: BLOCKED <blocked-by> UNBLOCK-CHECK <command>'`):
 
 - `Blocked-By: <reason>`: the condition preventing progress.
-- `Unblock-Check: <command>`: the check that establishes when the block is resolved.
+- `Unblock-Check: <command>`: exits 0 once the block is resolved.
 
 ## Body
 

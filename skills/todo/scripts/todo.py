@@ -1,7 +1,8 @@
 """/todo bookkeeping: the one writer of a drive's ticket fields and the owner of its worker Git state.
 
-Verbs: status (read only), brief (review and gate prompts), dispatch (cut or resume ticket worktrees),
-record (save builder, reviewer, gate and orchestrator lines), land (test-before-promote landing) and
+Verbs: status (reads the drive), brief (review and gate prompts), dispatch (cut or resume ticket worktrees),
+record (save builder, reviewer, gate and orchestrator lines), land (test-before-promote landing),
+link (the plan's pull request, on its epic bead) and
 stats (read only gauges across plans: rework, landing failures, verdicts, times).
 The DAG and tickets in the primary checkout's .agent-local/ are the only state; every verb re-derives
 it from disk and Git, so an interrupted drive resumes by rerunning the same command.
@@ -9,6 +10,10 @@ it from disk and Git, so an interrupted drive resumes by rerunning the same comm
 This script never runs agents, test suites, waits or retries: the orchestrating agent does those and
 passes the results in (skills/AGENTS.md). Each write verb plans from one snapshot of facts, gathers
 them again just before mutating, and refuses if anything moved in between.
+
+A drive shows on the beads board with no step of its own: once a verb's work is done it writes the
+ticket's bead in the primary's tracker (beads.py). That is one-way and never decides anything here: a
+bead step that does not happen leaves the verb's output and exit status alone and warns on stderr.
 """
 
 import argparse
@@ -32,7 +37,8 @@ from typing import Any, TypeVar
 
 # Agents run this file as a command, so main() is the one production entry point. The other names are
 # where the rule tests enter each area; a test that calls past them is tied to this file's layout.
-__all__ = ["drive_facts", "landing_step", "main", "next_step", "plan_dispatch", "plan_record", "write_facts"]
+__all__ = ["dispatch_beads", "drive_facts", "landing_step", "main", "next_step", "plan_dispatch", "plan_record",
+           "record_beads", "touch_beads", "write_facts"]
 
 
 class TodoError(ValueError):
@@ -865,6 +871,24 @@ def review_validator() -> Any:
     return module
 
 
+@cache
+def projection() -> Any:
+    """beads.py, the one place a `bd` call is built; loaded by path, as this file is by the golden evals."""
+    spec = importlib.util.spec_from_file_location("todo_beads", Path(__file__).resolve().parent / "beads.py")
+    if spec is None or spec.loader is None:
+        raise TodoError("cannot import beads.py")
+    module = importlib.util.module_from_spec(spec)
+    sys.modules[spec.name] = module
+    spec.loader.exec_module(module)
+    return module
+
+
+def tracker(project: Path) -> Any:
+    """The runner every bead step reaches `bd` through, in the primary checkout. Tests replace this name
+    with a tracker in memory; `bd` never goes through process_run()."""
+    return projection().runner(project)
+
+
 def contained(path: Path, root: Path, label: str) -> Path:
     resolved = path.resolve()
     if not resolved.is_relative_to(root.resolve()):
@@ -1037,7 +1061,7 @@ def gather(dag: Path) -> Facts:
 OWNED_KEYS = {
     "Stage", "Worktree", "Branch", "Base", "Dispatched-At", "Dispatches", "Ticket-Hash",
     "Builder-Result", "Report", "Review", "Completed-At", "Blocked-By", "Unblock-Check",
-    "Landed", "Landing-Log",
+    "Landed", "Landing-Log", "Bead",
 }
 
 
@@ -1666,6 +1690,61 @@ def act_dispatch(facts: Facts, changes: list[Change]) -> str:
     return "\n".join(change.output for change in changes)
 
 
+def bead_warning(who: str, step: str, reason: str) -> None:
+    print(f"todo: warning: {who}: bead step '{step}' did not happen: {reason}", file=sys.stderr)
+
+
+def bead_steps(facts: Facts, ticket: Ticket, bead: str, *steps: tuple[str, ...]) -> None:
+    """Run steps of beads.py on a ticket's bead, each given as its name and the texts it takes, in order
+    up to the first that does not happen. That one gets the verb's one warning line for the ticket;
+    nothing is raised, so the verb ends as it would have."""
+    if not bead:
+        bead_warning(ticket.id, steps[0][0], "the ticket records no Bead")
+        return
+    run = tracker(facts.primary)
+    for name, *texts in steps:
+        did = getattr(projection(), name)(run, bead, *texts)
+        if not did.happened:
+            bead_warning(ticket.id, name, did.reason)
+            return
+
+
+def new_bead(facts: Facts, ticket: Ticket) -> str:
+    """A bead for a ticket that has none, under the plan's epic, and its id recorded on the ticket as a
+    write of its own. Both specs are paths relative to the primary, which is how the board finds the files.
+    "" when a step did not happen, after its warning."""
+    steps, run = projection(), tracker(facts.primary)
+    epic = steps.epic(run, os.path.relpath(facts.dag, facts.primary),
+                      os.path.relpath(facts.dag.parent, facts.primary / ".agent-local/plan"))
+    if not epic.happened:
+        bead_warning(ticket.id, "epic", epic.reason)
+        return ""
+    made = steps.ticket(run, epic.bead, os.path.relpath(ticket.path, facts.primary),
+                        f"{ticket.id}: {ticket.fields.get('title', ticket.id)}")
+    if not made.happened:
+        bead_warning(ticket.id, "create", made.reason)
+        return ""
+    try:
+        text = read(ticket.path)
+        written = replace(ticket, text=text, fields=parse_ticket(text))
+        atomic_write(ticket.path, updated_text(written, {"Bead": made.bead}).encode())
+    except (TodoError, OSError) as exc:
+        # The bead exists and the ticket does not name it: status warns of the ticket until a dispatch makes another.
+        bead_warning(ticket.id, "Bead field", f"{made.bead} is not on the ticket: {exc}")
+        return ""
+    return made.bead
+
+
+def dispatch_beads(facts: Facts, changes: list[Change]) -> None:
+    """After dispatch wrote its tickets: each one's bead, made when the ticket names none, is held.
+    A reprinted brief changed nothing and gets no step."""
+    for change in changes:
+        if change.updates:
+            ticket = change.ticket
+            if bead := ticket.fields.get("Bead") or new_bead(facts, ticket):
+                bead_steps(facts, ticket, bead, ("claim",))
+
+
 def parse_records(message: str) -> list[Record]:
     """The record lines at the end of an agent's final message. Only trailing lines count, so a
     builder quoting an example RESULT line mid-report cannot record it."""
@@ -1826,6 +1905,15 @@ def act_record(facts: Facts, changes: list[Change], records: list[Record]) -> st
                 raise TodoError(f"{change.ticket.id}: ticket changed before recording")
             atomic_write(change.ticket.path, updated_text(change.ticket, change.updates).encode())
     return "".join(change.output for change in changes)
+
+
+def record_beads(facts: Facts, changes: list[Change], records: list[Record]) -> None:
+    """After record wrote its tickets: a ticket the orchestrator's FAILED or BLOCKED line changed says so
+    on its bead and lets it go. A gate has no bead: it is never dispatched."""
+    for change, item in zip(changes, records, strict=True):
+        if item.role == "STAGE" and change.updates and not change.ticket.gate:
+            bead_steps(facts, change.ticket, change.ticket.fields.get("Bead", ""),
+                       ("note", f"{item.outcome}: {item.detail}"), ("release",))
 
 
 def scratch_beside(worker: Path) -> Path:
@@ -2521,6 +2609,47 @@ def land(facts: Facts, ticket_id: str, log: Path | None) -> str:
         seen = act_landing(facts, ticket, worker, seen, log, step)
 
 
+def landed_bead(facts: Facts, ticket_id: str) -> None:
+    """After land: a ticket it left COMPLETE has its bead closed, naming what landed. A rerun on a
+    COMPLETE ticket closes it again, which is how a close that did not happen is made up."""
+    ticket = next(ticket for ticket in facts.tickets if ticket.id == ticket_id)
+    if ticket.fields.get("Stage") == Stage.COMPLETE:
+        bead_steps(facts, ticket, ticket.fields.get("Bead", ""),
+                   ("close", f"landed {ticket.fields.get('Landed', '')}".strip()))
+
+
+def in_flight(facts: Facts) -> list[Ticket]:
+    """The tickets a dispatch left with a builder: the ones whose beads a live drive holds."""
+    return [ticket for ticket in facts.tickets if ticket.fields.get("Stage") == Stage.BUILD and not ticket.gate]
+
+
+def touch_beads(facts: Facts) -> None:
+    """After status: the bead of each ticket in flight is touched, so a drive someone still looks at
+    keeps its claims and the board releases only one that went quiet. One with no Bead is status's own line."""
+    for ticket in in_flight(facts):
+        if bead := ticket.fields.get("Bead"):
+            bead_steps(facts, ticket, bead, ("touch", facts.now))
+
+
+def link(dag: Path, pull: str) -> None:
+    """Put the pull request on the plan's epic, where the board reads it. Only a dispatch makes an epic:
+    a plan with none gets a warning."""
+    if not re.fullmatch(r"[1-9][0-9]*", pull):
+        raise TodoError(f"link: the pull request must be a positive number: {pull}")
+    dag = dag.resolve()
+    primary = plan_primary(dag)
+    steps, run, spec = projection(), tracker(primary), os.path.relpath(dag, primary)
+
+    def find_only(args: list[str]) -> tuple[bool, str]:
+        # epic() makes the epic it does not find; refused here, that create is its answer.
+        return (False, "the plan has no epic; dispatching a ticket makes it") if args[:1] == ["create"] else run(args)
+
+    epic = steps.epic(find_only, spec, "")
+    did = steps.link(run, epic.bead, int(pull)) if epic.happened else epic
+    if not did.happened:
+        bead_warning(spec, "link", did.reason)
+
+
 def next_action(facts: Facts, ticket: Ticket, state: TicketState) -> str:
     command = f"python3 {shlex.quote(str(Path(__file__).resolve()))}"
     dag = shlex.quote(str(facts.dag))
@@ -2576,6 +2705,8 @@ def status(facts: Facts, baseline: BaselineSeen | None = None) -> str:
     lines.append("Feature identity: " + ("FAIL: " + "; ".join(facts.feature_errors) if facts.feature_errors else "OK"))
     if warning := baseline_warning(facts, baseline):
         lines.append(f"WARNING: {warning}")
+    lines.extend(f"WARNING: {ticket.id}: dispatched with no Bead, so it is not on the board; a dispatch gives it one "
+                 "(dispatch --gone once its builder is gone)" for ticket in in_flight(facts) if not ticket.fields.get("Bead"))
     for ticket, state in zip(facts.tickets, plan(facts), strict=True):
         fields = ticket.fields
         lines.append(
@@ -2727,7 +2858,8 @@ def with_build_lines(exc: TodoError, records: list[Record]) -> TodoError:
 
 def record(facts: Facts, message: str) -> str:
     """Record a returned message's trailing lines. A refusal prints the BUILD line to record instead, so
-    a builder whose result cannot be accepted still leaves the ticket looking returned, not lost."""
+    a builder whose result cannot be accepted still leaves the ticket looking returned, not lost.
+    The bead steps come last, once every ticket is written."""
     try:
         records = parse_records(message)
     except TodoError as exc:
@@ -2743,9 +2875,12 @@ def record(facts: Facts, message: str) -> str:
                             + "\n".join(problems))
     try:
         gather_write(facts, [item.id for item in records], records)
-        return act_record(facts, plan_record(facts, records), records)
+        changes = plan_record(facts, records)
+        output = act_record(facts, changes, records)
     except TodoError as exc:
         raise with_build_lines(exc, records) from exc
+    record_beads(facts, changes, records)
+    return output
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -2770,6 +2905,9 @@ def main(argv: list[str] | None = None) -> int:
     land_parser.add_argument("dag", type=Path)
     land_parser.add_argument("id")
     land_parser.add_argument("--log", type=Path)
+    link_parser = commands.add_parser("link")
+    link_parser.add_argument("dag", type=Path)
+    link_parser.add_argument("pr", help="the pull request's number")
     stats_parser = commands.add_parser("stats")
     stats_parser.add_argument("paths", nargs="+", type=Path, metavar="DAG|PLAN-DIR")
     stats_parser.add_argument("--json", action="store_true")
@@ -2778,11 +2916,16 @@ def main(argv: list[str] | None = None) -> int:
         if args.verb == "stats":
             print(stats(args.paths, args.json), end="")
             return 0
+        if args.verb == "link":
+            link(args.dag, args.pr)
+            return 0
         facts = gather(args.dag)
         if args.verb == "status":
             output = status(facts, observe_baseline(facts))
+            touch_beads(facts)
         elif args.verb == "land":
             output = land(facts, args.id, args.log)
+            landed_bead(facts, args.id)
         elif args.verb == "record":
             if args.file and args.lines:
                 raise TodoError("pass the message as --file or as arguments, not both")
@@ -2794,6 +2937,7 @@ def main(argv: list[str] | None = None) -> int:
                 gather_write(facts, args.ids)
                 changes = plan_dispatch(facts, args.ids, args.gone)
                 output = act_dispatch(facts, changes)
+                dispatch_beads(facts, changes)
                 parts = [(f"build-{change.ticket.id}.md", change.output) for change in changes]
             else:
                 parts = briefs(facts, args.kind, args.ids)

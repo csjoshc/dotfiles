@@ -216,3 +216,16 @@ def test_status_distinguishes_waiting_gates_from_implementation_tickets():
     assert "\tKind=implementation" in rows["A"]
     assert "\tKind=gate" in rows["B"]
     assert "\tstate=waiting" in rows["B"]
+
+
+def test_pr_create_links_the_pull_request_to_its_plan():
+    # The board shows a plan's pull request only once it is on the plan's epic: pr-create makes the call.
+    create = (SKILLS / "pr-create/SKILL.md").read_text()
+    (line,) = [line for line in create.splitlines() if "todo.py link <dag> <number>" in line]
+    assert "/todo" in line and "pull request exists" in line
+    bookkeeping = (SKILLS / "todo/SKILL.md").read_text().split("## Bookkeeping\n", 1)[1].split("\n## ", 1)[0]
+    assert "`link <dag> <pr>`" in bookkeeping and "board" in bookkeeping
+    # The verb is one the helper has.
+    with pytest.raises(SystemExit) as shown:
+        todo.main(["link", "--help"])
+    assert shown.value.code == 0
