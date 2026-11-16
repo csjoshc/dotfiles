@@ -56,7 +56,7 @@ def backend(path: Path) -> str:
 
 
 def sops(args: list[str], data: bytes) -> subprocess.CompletedProcess[bytes]:
-    program = credential_exec.program("sops", env())
+    program = trusted("sops")
     if not program:
         raise SystemExit("secrets: sops is not installed; brew bundle installs it (Brewfile)")
     return subprocess.run([program, *args, *DOTENV, "/dev/stdin"], env={**env(), "SOPS_AGE_KEY_FILE": str(key())},
@@ -121,6 +121,12 @@ def trusted_dirs() -> list[str]:
     return [str(Path.home() / ".local/bin"), "/opt/homebrew/bin", "/usr/local/bin", "/usr/bin", "/bin"]
 
 
+def trusted(name: str) -> str | None:
+    """Where sops or age-keygen runs from. Never the caller's PATH: one put first there would be handed the
+    age key and the store."""
+    return shutil.which(name, path=os.pathsep.join(trusted_dirs()))
+
+
 def launch_error(label: str, binding: dict, command: list[str]) -> str | None:
     """Why `command` may not run under this binding, or None."""
     if not command:
@@ -153,6 +159,12 @@ def run_command(argv: list[str]) -> int:
     if not binding:
         known = ", ".join(bindings) or f"none; declare one in {bindings_path()}"
         print(f"secrets: no binding {args.binding}; known: {known}", file=sys.stderr)
+        return 1
+    # What lint reports, refused here too: a binding nobody linted would hand the credentials over all the same.
+    risks = [*file_risks(bindings_path()), *allow_risks(args.binding, binding, bindings_path())]
+    for problem, fix in risks:
+        print(f"secrets: {problem}\n  fix: {fix}", file=sys.stderr)
+    if risks:
         return 1
     error = launch_error(args.binding, binding, command)
     if error:
@@ -210,16 +222,29 @@ def describe(argv: list[str]) -> int:
     return 0
 
 
-def binding_problems() -> list[tuple[str, str]]:
-    """What is wrong with bindings.toml and the stores it names, as (problem, fix); reads files, starts no process."""
-    path = bindings_path()
-    if not path.is_file():
-        return []
+def file_risks(path: Path) -> list[tuple[str, str]]:
+    """Who else can change bindings.toml, as (problem, fix). `run` refuses on these, and lint reports them."""
     found: list[tuple[str, str]] = []
     if path.stat().st_uid != os.getuid():
         found.append((f"{path} is not owned by you, so its owner can widen what a binding may run", f"chown $USER {path}"))
     if path.stat().st_mode & 0o022:
         found.append((f"{path} is writable by other users, who could widen what a binding may run", f"chmod 600 {path}"))
+    return found
+
+
+def allow_risks(label: str, binding: dict, path: Path) -> list[tuple[str, str]]:
+    """The programs a binding allows that can print what they are given, as (problem, fix)."""
+    return [(f"binding {label} allows {program}, which can print the credentials it is given",
+             f"allow the tool itself in {path}, not a shell or interpreter")
+            for program in binding["allow"] if re.sub(r"[\d.]+\Z", "", program) in INTERPRETERS]
+
+
+def binding_problems() -> list[tuple[str, str]]:
+    """What is wrong with bindings.toml and the stores it names, as (problem, fix); reads files, starts no process."""
+    path = bindings_path()
+    if not path.is_file():
+        return []
+    found = file_risks(path)
     try:
         bindings = load_bindings()
     except ValueError as exc:
@@ -231,10 +256,7 @@ def binding_problems() -> list[tuple[str, str]]:
             if held.get(src) not in ("set", "unverified"):
                 found.append((f"binding {label} needs {src}, which {binding['store']} does not hold a value for",
                               f"secrets edit {binding['store']}"))
-        for program in binding["allow"]:
-            if re.sub(r"[\d.]+\Z", "", program) in INTERPRETERS:
-                found.append((f"binding {label} allows {program}, which can print the credentials it is given",
-                              f"allow the tool itself in {path}, not a shell or interpreter"))
+        found += allow_risks(label, binding, path)
     return found
 
 
@@ -261,7 +283,7 @@ def problems() -> list[dict[str, str]]:
             add(f"{path} holds its values in plaintext", f"secrets encrypt {name}")
         else:
             encrypted.append(path)
-    if encrypted and not credential_exec.program("sops", env()):
+    if encrypted and not trusted("sops"):
         add("an encrypted store needs sops, which is not installed", "brew bundle (Brewfile)")
     elif encrypted and not key().is_file():
         add(f"the age key {key()} is missing, so no encrypted store can be read",
@@ -292,7 +314,7 @@ def lint(argv: list[str]) -> int:
 
 def ensure_key() -> str:
     """The age recipient of this machine's key, creating the key first when there is none."""
-    keygen = credential_exec.program("age-keygen", env())
+    keygen = trusted("age-keygen")
     if not keygen:
         raise SystemExit("secrets: age is not installed; brew bundle installs it (Brewfile)")
     if not key().is_file():
@@ -341,7 +363,7 @@ def edit(argv: list[str]) -> int:
     if not (sys.stdin.isatty() and sys.stdout.isatty()):
         print("secrets: edit needs a terminal; run it yourself in a shell", file=sys.stderr)
         return 1
-    program = credential_exec.program("sops", env())
+    program = trusted("sops")
     if not program:
         raise SystemExit("secrets: sops is not installed; brew bundle installs it (Brewfile)")
     if kind == "missing":

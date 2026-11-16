@@ -55,6 +55,30 @@ def test_the_launch_descriptor_satisfies_the_launchers_contract(secrets_cli, bin
     assert all(v == "${" + binding["env"][k] + "}" for k, v in parsed["env"].items())
     assert parsed["argv"] == [binding["allow"][0], "x y", "$Z"]
 
+
+@pytest.mark.pure
+def test_run_refuses_a_binding_that_allows_an_interpreter(secrets_cli, secrets_home, capsys):
+    bindings_file(secrets_home, '[leaky]\nstore = "work"\nallow = ["sh"]\nenv = { A = "B" }\n')
+    assert secrets_cli.run_command(["leaky", "--", "sh", "-c", "true"]) == 1
+    assert "binding leaky allows sh, which can print the credentials" in capsys.readouterr().err
+
+
+@pytest.mark.pure
+def test_run_refuses_a_bindings_file_other_users_can_write(secrets_cli, secrets_home, capsys):
+    bindings_file(secrets_home, f"[npm]\n{GOOD}")
+    (secrets_home / ".config/secrets/bindings.toml").chmod(0o666)
+    assert secrets_cli.run_command(["npm", "--", "npm", "whoami"]) == 1
+    assert "writable by other users" in capsys.readouterr().err
+
+
+@pytest.mark.pure
+def test_sops_and_age_keygen_never_come_from_the_callers_path(secrets_cli, tmp_path, monkeypatch):
+    for name in ("sops", "age-keygen"):
+        (tmp_path / name).write_text("#!/bin/sh\n")
+        (tmp_path / name).chmod(0o700)
+    monkeypatch.setenv("PATH", f"{tmp_path}:/usr/bin:/bin")
+    assert not {secrets_cli.trusted("sops"), secrets_cli.trusted("age-keygen")} & {str(tmp_path / "sops"), str(tmp_path / "age-keygen")}
+
 # --- the bindings file ---------------------------------------------------------------------------
 
 GOOD = 'store = "work"\nallow = ["npm"]\nenv = { NPM_TOKEN = "GIT_READ_NPM" }\n'
