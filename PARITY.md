@@ -309,7 +309,7 @@ None means implemented.
 | OpenCode resumed clone/fan-out | port `wsl/opencode_session_{owner,clone,fanout}.py` and `program_clone_lease.py` together; retain owner UID, process generation/TTY, service-home, session fork and lease rollback checks |
 | Agent hooks and shared-service routing | update `bin/agent-notify.sh` (picks the backend), `wezterm/notify.sh`, `wsl/notify.sh`, `wsl/opencode/bootstrap-notify.js`, Codex/OMP routes and shell terminal-target publication; resolve each event's actual server/terminal, never a service's startup pane |
 | Hook/config ownership | `harness/managed.json` and `harness/apply.py` remain the sole writers for owned agent config; Herdr's integration installer must not become a competing writer; distinguish session-resume hooks from status authority |
-| Setup, drift and activation | update Brewfile/WSL package facts, links, frontend selection, `components.json`, `dt`, binding generator/gap records and test-scope maps; no bootstrap or live link switch during the assessment |
+| Setup, drift and activation | update Brewfile/WSL package facts, links, frontend selection, `components.json`, `dt`, binding generator/gap records and test units (`test-impact.toml`); no bootstrap or live link switch during the assessment |
 
 ### Intended branch architecture and lift
 
@@ -349,9 +349,9 @@ Reuse `wezterm/tests/tmux_frontend_test.py` and `tmux_route_test.py` as contract
 Add Herdr cases for the same behaviors rather than mocks which merely accept invented APIs.
 Reuse `wsl/tests/test_program_clone_lease.py`, `test_fanout.py`, the OpenCode clone/session-fanout suites, `test_scrollback.py`, `test_quick_select.py`, `test_tmux_shortcuts.py`, `test_tmux_reattach.py`, `test_tmux_exit.py`, `test_tmux_style.py`, notification and appearance tests at their existing policy seams.
 Carry `tests/skills_shared/side_pane_test.py`, `tests/terminal_bindings_test.py`, palette and suite-map checks through the migration.
-Record new Herdr runtime suites in the scope map.
+A new Herdr runtime test file is a test-impact unit when `test-impact.toml`'s globs match it; add a glob when they do not.
 
-Use `tests/run.sh --changed` per slice and `tests/run.sh --strict` at integration.
+Use `test-impact run` per slice and `tests/run.sh --strict` at integration.
 Windows acceptance still requires `pwsh -File wezterm/tests/run.ps1` and the desktop probes on Windows; Mac tests cannot establish the `wsl.exe` boundary.
 Physical keys, clipboard, mouse, images, theme rendering, independent native windows and real authenticated agent lifecycles remain separate interactive gates.
 

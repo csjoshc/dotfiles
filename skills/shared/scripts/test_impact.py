@@ -284,6 +284,19 @@ def test_prove_reaches_the_units_inside(repo, capsys):
     assert capsys.readouterr().out.splitlines()[0].startswith("unproved suite (exit 1")
 
 
+def test_readers_names_the_units_whose_last_passing_run_read_a_path(repo, capsys):
+    ran(capsys)
+    assert impact.main(["readers", "src/greet.sh"]) == 0
+    assert capsys.readouterr().out == "checks/greet.check\nchecks/told.check\n"
+    # A unit is a reader of its own file; count.check listed data/ and never opened the file in it.
+    assert impact.main(["readers", "data/one.txt", "src/sum.sh", "checks/count.check"]) == 0
+    assert capsys.readouterr().out == "checks/count.check\nchecks/sum.check\n"
+    (repo / "test-impact.toml").write_text(NESTED)
+    ran(capsys)
+    assert impact.main(["readers", "src/sum.sh"]) == 0
+    assert capsys.readouterr().out == "checks/sum.check\nsuite\n", "the units inside a unit, and the unit that runs them"
+
+
 def test_the_slowest_units_start_first(repo, capsys):
     (repo / "test-impact.toml").write_text('jobs = 1\n[[unit]]\nname = "a quick"\nrun = "true"\n'
                                            '[[unit]]\nname = "z slow"\nrun = "sleep 0.5"\n')

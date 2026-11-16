@@ -71,13 +71,11 @@ At load 9-12 on 16 cores one start cost git 20-40 ms, python3 40-90 ms, ps 73 ms
 - **A test of a decision must not wait on the clock.** The merge gate fails closed when a git probe passes 3 s; under load that flipped allow cases to block.
   The decision tests raise the limit and the limit keeps its own test.
 - **Overlap suites.** Independent suites run at the same time, so a run takes as long as its slowest.
-  A test that asserts a wall-clock window is marked `timing` and listed in `tests/timing-tests.toml`; the `--changed` loop leaves it out and a plain or `--strict` run keeps it.
-- **Declare the folder seam in the suites map.** The target is deep modules behind simple interfaces, with mocks only at a folder's interface, so a change inside a folder needs only that folder's suites.
-  Today `tests/suites.toml` is the declared seam: it maps paths to the groups that cover them, and the push gate accepts a `--changed` log for a subset push on that basis.
-  Known limits: the gate reads the map from the working tree, not the pushed sha, and a selected suite that skipped for a missing prerequisite passes under `--changed`.
+  A test that asserts a wall-clock window is marked `timing` and listed in `tests/timing-tests.toml`; a test-impact unit leaves it out and `tests/run.sh` keeps it.
+- **Select tests by what they read, and measure the folder seam.** The target is deep modules behind simple interfaces, with mocks only at a folder's interface, so a change inside a folder reruns only the tests that read it.
+  `test-impact` records the files each test unit read when it last passed and reruns a unit only when one of them changes; the push gate passes a commit with no stale unit, and `test-impact prove` checks that a record misses no input.
   The links between folders are measured, not listed: `skills/hooks/coupling.py` prints the folder graph's CCD and NCCD, each cycle and the cheapest way out of it, from every language and data file that names a path, though not from paths built at run time.
   A change is held to the commit it starts from: the post-edit hook reports a new loop, a link inside a loop that exists, a fourth folder read and a first outside read of a file, and the `coupling` pre-commit hook fails the new loop.
-- **Keep the test map from being a merge hotspot.** One file of every test's reads conflicts on every PR; one small file per group does not (`tests/suites.d/`).
 - **Skip what the test does not exercise.** A git call no assertion reads runs with `-c core.hooksPath=/dev/null`, and a test of one hook starts its repo from a template holding only that hook (`tests/bootstrap/main_guard_test.py`); one `git switch` runs the `reference-transaction` hook in `git/template` 14 times.
 - **Merge cases one process can judge.** Run them as one call with a subtest per case, so a failure still names the case (`tests/bootstrap/commit_msg_guard_test.py`).
 - **Copy a home instead of re-applying to it.** A tool that writes absolute paths into a home need not run per test: apply it to a seed once, copy the seed and rename the seed's path in its links and files (`clone_renamed` in `tests/shared_tree.py`).

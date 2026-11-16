@@ -9,7 +9,7 @@ Run it through [`longrun.sh`](scripts/longrun.sh); its header documents every su
 
 ```sh
 lr=~/dotfiles/skills/shared/scripts/longrun.sh
-"$lr" start changed --dir <scratchpad dir> -- tests/run.sh --changed   # prints the log path and an ETA
+"$lr" start impact --dir <scratchpad dir> -- test-impact run           # prints the log path and an ETA
 "$lr" wait <log> --max 0                                                # 0 pass, 1 fail, 75 still running
 "$lr" start strict --serial strict:2 -- tests/run.sh --strict           # one of two host-wide slots
 ```

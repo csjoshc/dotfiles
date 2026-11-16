@@ -9,12 +9,9 @@ A commit with a test-impact.toml passes when no unit is stale for it: every unit
 inputs are the files of that commit (skills/shared/scripts/impact.py). Otherwise it needs a finished
 `tests/run.sh` log for its exact tree, by the rules below.
 
-A push whose changed paths tests/scope.py maps to a subset of groups needs a `tests/run.sh --changed=origin/main`
-log, which keeps the slow tests of those groups. A path in `everything`, one no group covers, or a push git
-cannot scope needs `tests/run.sh --fast`: every group, without the slow tier. A `--strict` log, the full run a
-user asks for before a merge, satisfies either. A --fast log in which a suite skipped for a missing prerequisite
-does not count: --strict fails such a run itself, and --fast exits 0 on it.
-The map is read from the working tree, not the pushed sha.
+That log is of `tests/run.sh --fast`, every suite without the slow tier, or of `--strict`, the full run a user
+asks for before a merge. A --fast log in which a suite skipped for a missing prerequisite does not count:
+--strict fails such a run itself, and --fast exits 0 on it.
 
 pre-commit runs this at the pre-push stage. It reads git's ref list itself and hands the hook only the
 first pushed ref, as PRE_COMMIT_* variables; run as a plain git pre-push hook, it reads every ref on stdin.
@@ -35,23 +32,18 @@ from datetime import date, timedelta
 from pathlib import Path
 from typing import Any
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "tests"))
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "skills/shared/scripts"))
 import impact
-import scope
 
 ZERO = "0" * 40
 # The merge gate and branch protection own these.
 OPEN = ("refs/heads/main", "refs/heads/master")
 RUN_FAST = "~/dotfiles/skills/shared/scripts/longrun.sh start fast -- tests/run.sh --fast"
-RUN_CHANGED = ("~/dotfiles/skills/shared/scripts/longrun.sh start changed --serial strict:1 -- "
-               "tests/run.sh --changed=origin/main")
 RUN_IMPACT = "~/dotfiles/skills/shared/scripts/longrun.sh start impact -- python3 -B skills/shared/scripts/impact.py run"
 REBASE = "git rebase origin/main"
 # An offline fetch can stall on DNS; past this the local origin/main stands in.
 FETCH_TIMEOUT = 30
 STRICT, FAST = ["--strict"], ["--fast"]
-CHANGED = [["--changed=origin/main"], ["--changed"]]  # run.sh's bare --changed is origin/main
 ALLOWLIST = "tests/known-failures.toml"
 KINDS = ("test",)
 KEYS = {"kind", "match", "why", "follow_up", "review_by"}
@@ -135,13 +127,6 @@ def job_alive(log: Path) -> bool:
     return started.split() == fields[3].split()
 
 
-def subset(paths: list[str]) -> bool:
-    """True when scope.py maps these changed paths to some groups, not everything or an unmatched path."""
-    suites_map = scope.load(scope.HERE / "suites.toml")
-    picked = scope.select(paths, suites_map.groups, suites_map.untested, suites_map.everything, suites_map.e2e_only)
-    return not picked.unmatched and all(why != ("everything",) for _, why in picked.reasons)
-
-
 def run_logs(root: Path, tree: str, tails: list[list[str]]) -> Iterator[tuple[Path, int | str]]:
     """Newest first: each log of `tests/run.sh <tail>` run from this checkout on this tree, with its
     exit code once finished, else RUNNING or DIED. A log from another checkout's run.sh vouches for that
@@ -171,11 +156,11 @@ def run_logs(root: Path, tree: str, tails: list[list[str]]) -> Iterator[tuple[Pa
             yield log, RUNNING if job_alive(log) else DIED
 
 
-def failures(text: str, code: int, missing_fails: bool = False) -> list[tuple[str, str]]:
+def failures(text: str, code: int) -> list[tuple[str, str]]:
     """(kind, id) of each failure inside a failing suite's output; a failing suite with none it can
     name, one naming fewer than pytest counted, a suite --strict failed for being skipped, or a nonzero
-    exit with no failing suite is a failure of its own that no entry matches. With `missing_fails`, so is
-    a suite the run skipped for a missing prerequisite and --strict did not already fail."""
+    exit with no failing suite is a failure of its own that no entry matches. So is a suite the run
+    skipped for a missing prerequisite and --strict did not already fail."""
     found: list[tuple[str, str]] = []
     block: list[tuple[str, str]] = []
     counted = 0
@@ -203,9 +188,8 @@ def failures(text: str, code: int, missing_fails: bool = False) -> list[tuple[st
             block.append(("test", match[1]))
         elif match := STATS.match(line):
             counted += sum(int(n) for n in COUNTED.findall(match[1]))
-    if missing_fails:
-        found += [("suite", f"suite {name} skipped ({reason})") for name, reason in missing.items()
-                  if name not in strict_skipped]
+    found += [("suite", f"suite {name} skipped ({reason})") for name, reason in missing.items()
+              if name not in strict_skipped]
     if code and not failed_suite:
         found.append(("run", f"exit {code} with no failing suite"))
     return found
@@ -238,11 +222,10 @@ def behind_main(refs: list[tuple[str, str]], fetch: Callable[[], bool], contains
 
 
 def check(refs: list[tuple[str, str]], root: Path, tree_of: Callable[[str], str],
-          allowlist_of: Callable[[str], str], paths_of: Callable[[str], list[str] | None] | None = None,
+          allowlist_of: Callable[[str], str],
           stale_of: Callable[[str], dict[str, list[str]] | None] | None = None,
           today: Callable[[], date] = date.today) -> str:
-    """Empty when every ref may be pushed, else why not and what to run. `paths_of` gives a pushed
-    sha's paths changed against origin/main, or None when unknown; without them the push needs the --fast run.
+    """Empty when every ref may be pushed, else why not and what to run.
     `stale_of` gives the test-impact units with no passing run on a sha's content, None without a config.
     An allowlist entry whose review_by is before `today` excuses nothing: a failure it alone matches is
     refused naming it, and one that matched no failure is a warning on stderr."""
@@ -259,19 +242,15 @@ def check(refs: list[tuple[str, str]], root: Path, tree_of: Callable[[str], str]
         tree, allowlist = tree_of(sha), entries(allowlist_of(sha), now)
         allowed = [entry for entry in allowlist if entry["review_by"] >= now]
         expired = [entry for entry in allowlist if entry["review_by"] < now]
-        paths = paths_of(sha) if paths_of else None
-        scoped = paths is not None and subset(paths)
-        tails, kind, run = (([STRICT, *CHANGED], "--changed", RUN_CHANGED) if scoped
-                            else ([STRICT, FAST], "--fast", RUN_FAST))
         unfinished: dict[str, Path] = {}
         unexplained: tuple[Path, list[str], list[str]] | None = None
         cited: list[str] = []  # expired entries the refusal names, so they are not warned about twice
-        for log, code in run_logs(root, tree, tails):
+        for log, code in run_logs(root, tree, [STRICT, FAST]):
             if isinstance(code, str):
                 unfinished.setdefault(code, log)
                 continue
             missing, lapsed_matches = [], []
-            for failure in failures(log.read_text(errors="replace"), code, not scoped):
+            for failure in failures(log.read_text(errors="replace"), code):
                 if listed(failure, allowed):
                     continue
                 lapsed = listed(failure, expired)
@@ -283,16 +262,16 @@ def check(refs: list[tuple[str, str]], root: Path, tree_of: Callable[[str], str]
         else:
             if unexplained:
                 log, missing, cited = unexplained
-                problems.append(f"{units}push-gate: {ref}: the {kind} log for this tree fails on entries "
+                problems.append(f"{units}push-gate: {ref}: the --fast log for this tree fails on entries "
                                 f"{ALLOWLIST} does not excuse:\n  " + "\n  ".join(missing) + f"\n  ({log})\n"
                                 "Fix them, or list each with a reason, follow-up and a review_by date "
-                                "(renewing an expired one), then run:\n  " + run)
+                                "(renewing an expired one), then run:\n  " + RUN_FAST)
             else:
                 waiting = (f"One is still running: {unfinished[RUNNING]}; wait for it.\n" if RUNNING in unfinished
                            else f"One died without finishing: {unfinished[DIED]}; start a new run.\n" if DIED in unfinished
                            else "")
-                problems.append(f"{units}push-gate: {ref}: no finished `tests/run.sh {kind}` log for tree {tree} "
-                                f"in {root / '.agent-local/logs'}.\n{waiting}Run:\n  {run}\nA passing log for this tree unblocks the push.")
+                problems.append(f"{units}push-gate: {ref}: no finished `tests/run.sh --fast` log for tree {tree} "
+                                f"in {root / '.agent-local/logs'}.\n{waiting}Run:\n  {RUN_FAST}\nA passing log for this tree unblocks the push.")
         for entry in expired:
             if entry["match"] not in cited:
                 print(f"push-gate: warning: {ALLOWLIST}: entry {expired_note(entry)}; it excuses no failure now, "
@@ -326,17 +305,10 @@ def main(env: dict[str, str], stdin: str, cwd: Path, fetch: Callable[[Path], boo
         shown = subprocess.run(["git", "-C", str(root), "show", f"{sha}:{ALLOWLIST}"], capture_output=True, text=True)
         return shown.stdout if shown.returncode == 0 else ""
 
-    def paths_of(sha: str) -> list[str] | None:
-        try:
-            fork = git(root, "merge-base", "origin/main", sha)
-            return git(root, "diff", "--name-only", "--no-renames", fork, sha).splitlines()
-        except subprocess.CalledProcessError:  # no origin/main to scope against: the --fast run of every group
-            return None
-
     try:
         refs = pushed(env, stdin, root)
         message = behind_main(refs, lambda: fetch(root), contains) or check(
-            refs, root, lambda sha: git(root, "rev-parse", f"{sha}^{{tree}}"), allowlist_of, paths_of,
+            refs, root, lambda sha: git(root, "rev-parse", f"{sha}^{{tree}}"), allowlist_of,
             lambda sha: impact.stale_units(root, sha))
     except (OSError, ValueError, subprocess.CalledProcessError) as error:
         message = f"push-gate: cannot check this push: {error}"

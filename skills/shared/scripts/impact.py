@@ -56,6 +56,7 @@ test-impact stale [--tree REV]     the stale units, each with the first input th
 test-impact why UNIT               every input of one unit that changed
 test-impact inputs UNIT            what its last passing run read
 test-impact radius                 how many units a change to one file reruns, and the files that rerun most
+test-impact readers PATH...        the units whose last passing run read one of these files, one per line
 test-impact prove [UNIT...]        rerun each unit with the files it is not recorded to read scrambled; exit 1
                                    when one fails or reads one of them, so its record misses an input
 test-impact run|stale|prove --inside UNIT   the same for the units that run inside UNIT
@@ -514,6 +515,19 @@ def reasons(all_units: dict[str, str], store: Store, now: dict[str, str]) -> Ite
             yield name, why
 
 
+def readers(config: dict, store: Store, files: list[str], paths: list[str]) -> dict[str, list[str]]:
+    """The units whose newest record lists one of `paths`, or that are one of them, each with what it read:
+    every unit, the ones inside another too, and stale or not, since a stale unit still read what it read."""
+    insides = sorted({entry.get("inside") for entry in config.get("unit", [])}, key=str)
+    everywhere = {name: command for inside in insides for name, command in units(config, files, inside).items()}
+    found = {}
+    for name, command in sorted(everywhere.items()):
+        read: dict[str, str] = next(iter(store.records(name, command)), {"inputs": {}})["inputs"]
+        if name in paths or any(path in read for path in paths):
+            found[name] = sorted(read)
+    return found
+
+
 def radius(all_units: dict[str, str], store: Store, files: list[str]) -> str:
     """How far one file's change reaches, from each unit's newest record: the sign of a suite that is
     turning back into "run everything"."""
@@ -533,7 +547,7 @@ def radius(all_units: dict[str, str], store: Store, files: list[str]) -> str:
 
 def main(argv: list[str]) -> int:
     parser = argparse.ArgumentParser(prog="test-impact", description=(__doc__ or "").split("\n", 1)[0])
-    parser.add_argument("action", choices=("run", "stale", "why", "inputs", "radius", "prove", "copy", "reads"))
+    parser.add_argument("action", choices=("run", "stale", "why", "inputs", "radius", "readers", "prove", "copy", "reads"))
     parser.add_argument("names", nargs="*", metavar="UNIT")
     parser.add_argument("--all", action="store_true", help="run: every unit, stale or not")
     parser.add_argument("--tree", metavar="REV", help="stale: judge this commit, not the checkout")
@@ -560,6 +574,9 @@ def main(argv: list[str]) -> int:
     found = blobs(root, "HEAD" if nested else args.tree)
     files = sorted(found)
     all_units, store, now = units(config, files, args.inside), Store(root, config), state(found)
+    if args.action == "readers":
+        print("".join(f"{name}\n" for name in readers(config, store, files, args.names)), end="")
+        return 0
     unknown = sorted(set(args.names) - set(all_units))
     if unknown:
         print(f"test-impact: no unit named {', '.join(unknown)}", file=sys.stderr)

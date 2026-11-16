@@ -1,14 +1,14 @@
 # shellcheck shell=bash disable=SC2154,SC2034 # run.sh defines and reads the shared variables
-# Sourced by tests/run.sh, which defines repo, changed, workers, not_e2e, status, suite and report.
+# Sourced by tests/run.sh, which defines repo, workers, not_e2e, status, suite and report.
 run_skills() {
   if ! command -v uv >/dev/null; then
     report skills skip "missing: uv (Brewfile)"
     return
   fi
-  local out basetemp tests=$skills_tests
+  local out basetemp tests
   basetemp=$(mktemp -d)  # not shared with the bootstrap suite's pytest run, which runs at the same time
   # Tracked files only: packs link their own skills into skills/, and those are not ours to run.
-  [[ $tests == all ]] && tests=$(git -C "$repo" ls-files 'skills/**/test_*.py')
+  tests=$(git -C "$repo" ls-files 'skills/**/test_*.py')
   # importlib mode: two test files share the basename test_merge_gate.py. xdist is safe because the
   # root conftest.py gives each worker a HOME and git config of its own.
   local rc=0

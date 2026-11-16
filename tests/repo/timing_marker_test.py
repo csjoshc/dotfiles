@@ -1,4 +1,4 @@
-"""The `timing` marker, tests/timing-tests.toml and `run.sh --changed` agree on which tests depend on wall-clock load."""
+"""The `timing` marker, tests/timing-tests.toml and test-impact's units agree on which tests depend on wall-clock load."""
 
 import os
 import re
@@ -10,8 +10,8 @@ from pathlib import Path
 
 REPO = Path(__file__).resolve().parents[2]
 LIST = REPO / "tests/timing-tests.toml"
-# runner_test.py pins that `run.sh --changed` passes exactly this to pytest.
-CHANGED_FILTER = "not e2e and not timing"
+# What test-impact.toml's pytest units pass to pytest: a unit that failed under load would block a push.
+UNITS_FILTER = "not e2e and not timing"
 FIXTURE = "import pytest\n\n\ndef test_plain():\n    pass\n\n\n@pytest.mark.timing\ndef test_clock():\n    pass\n"
 
 
@@ -26,14 +26,16 @@ def problems(marked: set[str], listed: set[str]) -> list[str]:
         f"listed but missing or not marked timing: {i}" for i in sorted(listed - marked)]
 
 
-def test_changed_deselects_timing(tmp_path: Path):
+def test_a_test_impact_unit_deselects_timing(tmp_path: Path):
+    # red-first: exempt pins the kept invariant that test-impact's units deselect timing; the filter moved here, the behavior did not change
+    assert f'-m "{UNITS_FILTER}"' in (REPO / "test-impact.toml").read_text()
     for name in ("pyproject.toml", "conftest.py"):
         shutil.copy2(REPO / name, tmp_path / name)
     (tmp_path / "tests").mkdir()
     shutil.copy2(REPO / "tests/caller_env.txt", tmp_path / "tests/caller_env.txt")  # conftest.py reads it
     (tmp_path / "tests/clock_test.py").write_text(FIXTURE)
-    changed = pytest_run("-m", CHANGED_FILTER, cwd=tmp_path)
-    assert "1 passed, 1 deselected" in changed.stdout, changed.stdout
+    unit = pytest_run("-m", UNITS_FILTER, cwd=tmp_path)
+    assert "1 passed, 1 deselected" in unit.stdout, unit.stdout
     plain = pytest_run(cwd=tmp_path)
     assert "2 passed" in plain.stdout and "deselected" not in plain.stdout, plain.stdout
 
