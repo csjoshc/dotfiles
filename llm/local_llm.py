@@ -11,6 +11,7 @@
   qwen-38 check      print one problem line per missing piece (binary, files); exit 1 if any (dt)
   qwen-38 install-server  Linux/WSL only: install the pinned llama.cpp CUDA build (Mac uses Homebrew)
   qwen-38 connect URL    save a private Tailscale Serve endpoint and apply it to installed clients
+  qwen-38 disconnect     restore the local endpoint for installed clients
   qwen-38 endpoint       print the configured inference endpoint
   qwen-38 has-model      exit 0 only when this host has the model files for its hardware tier
 
@@ -37,7 +38,7 @@ from urllib.parse import urlparse
 
 REPO = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(REPO / "lib"))
-from qwen_endpoint import read_endpoint, write_endpoint  # noqa: E402
+from qwen_endpoint import endpoint_path, read_endpoint, write_endpoint  # noqa: E402
 
 CONFIG = json.loads((REPO / "llm/models.json").read_text(encoding="utf-8"))
 PROVIDER = json.loads((REPO / "llm/provider.json").read_text(encoding="utf-8"))
@@ -140,9 +141,9 @@ def download(tier: dict, name: str, meta: dict) -> None:
 OPENER = urllib.request.build_opener(urllib.request.ProxyHandler({}))
 
 
-def healthy() -> bool:
+def healthy(base: str = URL) -> bool:
     try:
-        with OPENER.open(f"http://127.0.0.1:{PORT}/health", timeout=2) as response:
+        with OPENER.open(f"{base.removesuffix('/v1')}/health", timeout=2) as response:
             return response.status == 200
     except (urllib.error.URLError, OSError):
         return False
@@ -261,6 +262,14 @@ def stop() -> None:
 
 
 def status() -> int:
+    try:
+        endpoint = read_endpoint(Path.home(), URL)
+    except ValueError as exc:
+        return print(exc, file=sys.stderr) or 1
+    if endpoint != URL:
+        online = healthy(endpoint)
+        print(f"server   {'up' if online else 'down'}  {endpoint}  model={ALIAS}")
+        return 0 if online else 1
     info = host_info()
     tier = pick_tier(info)
     print("host     " + (" ".join(f"{k}={v:.0f}" if k != "host" else v for k, v in info.items())
@@ -290,22 +299,36 @@ def has_model() -> bool:
     return bool(tier and present(tier))
 
 
+def apply_endpoint(path: Path) -> int:
+    apply = REPO / "harness/apply.py"
+    try:
+        result = subprocess.run([sys.executable, str(apply), "codex.provider", "opencode.provider", "omp.provider"],
+                                check=False, timeout=30)
+    except (OSError, subprocess.TimeoutExpired) as exc:
+        print(f"endpoint selection changed at {path}; provider apply failed: {exc}", file=sys.stderr)
+        return 1
+    if result.returncode:
+        print(f"endpoint selection changed at {path}; rerun dt up harness after resolving the apply errors", file=sys.stderr)
+    return result.returncode
+
+
 def connect(url: str) -> int:
     try:
         path = write_endpoint(Path.home(), url)
     except (OSError, ValueError) as exc:
         return print(f"cannot save endpoint: {exc}", file=sys.stderr) or 1
     print(f"saved    {read_endpoint(Path.home(), URL)}")
-    apply = REPO / "harness/apply.py"
+    return apply_endpoint(path)
+
+
+def disconnect() -> int:
+    path = endpoint_path(Path.home())
     try:
-        result = subprocess.run([sys.executable, str(apply), "codex.provider", "opencode.provider", "omp.provider"],
-                                check=False, timeout=30)
-    except (OSError, subprocess.TimeoutExpired) as exc:
-        print(f"endpoint saved at {path}; provider apply failed: {exc}", file=sys.stderr)
-        return 1
-    if result.returncode:
-        print(f"endpoint saved at {path}; rerun dt up harness after resolving the apply errors", file=sys.stderr)
-    return result.returncode
+        path.unlink(missing_ok=True)
+    except OSError as exc:
+        return print(f"cannot remove endpoint: {exc}", file=sys.stderr) or 1
+    print(f"local    {URL}")
+    return apply_endpoint(path)
 
 
 def main(argv: list[str]) -> int:
@@ -334,11 +357,20 @@ def main(argv: list[str]) -> int:
             return print(exc, file=sys.stderr) or 1
     elif cmd == "connect" and len(argv) == 2:
         return connect(argv[1])
+    elif cmd == "disconnect" and len(argv) == 1:
+        return disconnect()
+    elif cmd == "auto-up" and len(argv) == 1:
+        try:
+            local = read_endpoint(Path.home(), URL) == URL
+        except ValueError as exc:
+            return print(exc, file=sys.stderr) or 1
+        if local and has_model():
+            up()
     elif cmd == "status":
         return status()
     else:
         if cmd not in ("", "up") or len(argv) > 1:
-            return print("usage: qwen-38 [up|stop|status|pull|plan|check|has-model|connect URL|endpoint]",
+            return print("usage: qwen-38 [up|stop|status|pull|plan|check|has-model|connect URL|disconnect|endpoint]",
                          file=sys.stderr) or 2
         up()
     return 0

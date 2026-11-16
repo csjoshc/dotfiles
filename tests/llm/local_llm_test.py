@@ -163,3 +163,48 @@ def test_default_command_starts_only_the_inference_server(monkeypatch):
     monkeypatch.setattr(llm, "up", lambda: calls.append("up"))
     assert llm.main([]) == 0
     assert calls == ["up"]
+
+
+def test_disconnect_restores_local_provider_selection(tmp_path, monkeypatch):
+    monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path))
+    llm.write_endpoint(Path.home(), "https://qwen.tailnet.ts.net:8443")
+    calls = []
+    def apply(*args, **kwargs):
+        calls.append(args)
+        return llm.subprocess.CompletedProcess(args, 0)
+    monkeypatch.setattr(llm.subprocess, "run", apply)
+    assert llm.main(["disconnect"]) == 0
+    assert llm.read_endpoint(Path.home(), llm.URL) == llm.URL
+    assert len(calls) == 1 and "codex.provider" in calls[0][0]
+
+
+def test_remote_status_reports_the_configured_unreachable_endpoint(tmp_path, monkeypatch, capsys):
+    monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path))
+    llm.write_endpoint(Path.home(), "https://qwen.tailnet.ts.net:8443")
+    class Offline:
+        def open(self, url, timeout):
+            assert url == "https://qwen.tailnet.ts.net:8443/health"
+            raise llm.urllib.error.URLError("offline")
+    monkeypatch.setattr(llm, "OPENER", Offline())
+    assert llm.main(["status"]) == 1
+    out = capsys.readouterr().out
+    assert "down" in out and "https://qwen.tailnet.ts.net:8443" in out
+
+
+def test_auto_up_skips_local_server_when_remote_selected(tmp_path, monkeypatch):
+    monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path))
+    llm.write_endpoint(Path.home(), "https://qwen.tailnet.ts.net:8443")
+    calls = []
+    monkeypatch.setattr(llm, "has_model", lambda: True)
+    monkeypatch.setattr(llm, "up", lambda: calls.append("up"))
+    assert llm.main(["auto-up"]) == 0
+    assert calls == []
+
+
+def test_auto_up_starts_local_server_when_model_is_present(tmp_path, monkeypatch):
+    monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path))
+    calls = []
+    monkeypatch.setattr(llm, "has_model", lambda: True)
+    monkeypatch.setattr(llm, "up", lambda: calls.append("up"))
+    assert llm.main(["auto-up"]) == 0
+    assert calls == ["up"]

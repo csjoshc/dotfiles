@@ -72,11 +72,14 @@ Normal bootstrap installs the small client profile and CLI, but not the model we
 Every normal bootstrap links the `qwen-38` inference CLI and reconciles its OpenCode, Codex and OMP profiles; this does not install model weights or create a remote development host.
 `dt setup --local-llm` (Mac, or Windows through WSL2 with an NVIDIA GPU) is the model-host opt-in; on a fresh Mac pass `--local-llm` to the bootstrap script, or use `bootstrap.ps1 -LocalLlm` on Windows.
 It installs the server (`brew install llama.cpp`; in WSL the pinned llama.cpp CUDA 12.8 release from `llm/models.json`, under `~/.local/share/local-llm/llama.cpp/`) and downloads the weights (about 17 GB).
-Normal bootstrap starts inference only when the host already has the model files.
+Normal bootstrap starts inference only when the host already has the model files and uses the local endpoint.
+An explicit `qwen-38 up` starts the local server even if clients are configured for a remote endpoint.
 On an inference host, check `tailscale serve status`, then run `qwen-38 up` and `tailscale serve --bg --https=8443 8089` to publish the loopback-only API over private HTTPS to tailnet devices.
 Do not replace an existing 8443 Serve mapping; choose a free HTTPS port and configure that same port in the client endpoint.
 Before serving, verify the tailnet policy permits only intended clients to reach the inference host on TCP 8443 (or the selected port); a broad allow-all grant also permits access, and an additional narrow grant does not override it.
 On each client, run `qwen-38 connect https://<inference-host>.<tailnet>.ts.net:8443`; it saves the endpoint under `~/.config/local-llm/endpoint` and applies it to installed clients.
+Run `qwen-38 status` to check the selected endpoint, and `qwen-38 disconnect` to restore the local endpoint and reapply the client profiles.
+If the remote endpoint is unavailable, clients report an error and do not fall back to the local model.
 The selected endpoint is restricted to HTTPS Tailscale hostnames, and the providers send no API key because Tailscale access policy is the network authorization boundary.
 Serve runs independently of `qwen-38 stop`; to remove the Qwen mapping, substitute the same port in `tailscale serve --bg --https=<port> 8089 off` after confirming it still points at Qwen.
 `qwen-38` only starts and manages the inference server; it never launches an agent or opens a remote development session.
@@ -90,9 +93,9 @@ A tier names a host kind, the least memory it needs and the `llama-server` flags
   Measured on a 64 GB M4 Max with `llama-fit-params` and `--fit-target` set to leave a 16 GiB budget, not on a 24 GB machine: that leaves the real RAM pressure (macOS plus apps in the other 7 GB) untested.
   Raising the limit (`sudo sysctl iogpu.wired_limit_mb=...`) is not needed and not set here.
 - `cuda` (Linux or WSL2): an NVIDIA GPU with 12 GB VRAM or more and 24 GB RAM visible to Linux (WSL2 defaults to half the host's RAM, so 64 GB hosts clear it); no `-ngl`, `--fit on --fit-target 512` and no MTP head, for the 24 GB Mac's reason: spilled experts cost more than the head gains.
-  Not measured on a GPU: on Metal the 128k context needs about 15.4 GiB, and a 16 GB card also needs CUDA's own buffers, so expect a spill of at most a few expert layers.
+  On an RTX 4070 Ti SUPER, a short-turn smoke test measured 107.3 tok/s and 15,504 MiB of VRAM after load (https://github.com/csjoshc/dotfiles/pull/294).
 Both run the same 128k context, so the opencode context limit stays one value.
-The server runs inside WSL, next to opencode, so the provider URL is plain `localhost`; a Windows-side server would need mirrored networking or a firewall rule and a second config.
+The Windows host runs the server inside WSL; local clients use `localhost`, and remote clients use the Tailscale Serve URL.
 Keep the weights on WSL's own disk (the default path does), never under `/mnt/c`.
 Today's model is the IsValorum abliterated APEX-I MiniPlus V2.1 quant of the Qwen3.8-35B-A3B distill (14.7 GB, 3B active parameters) with its MTP draft head and chat template, under `~/.local/share/local-llm/`.
 `llm/provider.json` is the one place for the port (8089), model id (`qwen-38`) and context (131072); `harness/apply.py` merges it as `opencode.provider` (a `{"@file": ...}` leaf in `managed.json`) and writes it as `providers.llamacpp`, and `llm/local_llm.py` reads it for the server flags.
@@ -102,7 +105,7 @@ Today's model is the IsValorum abliterated APEX-I MiniPlus V2.1 quant of the Qwe
 Memory: one slot, q8_0 KV cache, and `--sleep-idle-seconds 900` unloads the weights after idle time, so a server left running holds none.
 Docker Model Runner is not used: on a Mac it wraps the same llama.cpp but needs Docker Desktop, which the Tools section keeps off machines by license.
 Ollama stays for its own models; it has no MTP or per-flag control over this model.
-Not exercised by bootstrap or tests: loading the model and a chat turn, and the whole `cuda` tier (no WSL machine was available when it was written).
+Loading the model and a chat turn are not exercised by bootstrap or automated tests.
 Bumping the model means a new revision and hashes in `llm/models.json`.
 
 ## Windows

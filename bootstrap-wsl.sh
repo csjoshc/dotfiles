@@ -38,13 +38,13 @@ if ((LOCAL_LLM)); then
   fi
 fi
 
-# Client providers are available on every WSL bootstrap; only a host with local model files starts it.
+# Client providers are available on every WSL bootstrap; auto-up also checks the selected endpoint.
 args=(--profile wsl --stamp "$STAMP" opencode.provider codex.provider omp.provider)
 ((DRY)) && args+=(--dry-run)
 python3 "$REPO/harness/apply.py" "${args[@]}" || INCOMPLETE=1
 if ((DRY)); then echo '[dry-run] start inference only when model files are present'
 else
-  if "$HOME/.local/bin/qwen-38" has-model; then "$HOME/.local/bin/qwen-38" up || INCOMPLETE=1; fi
+  "$HOME/.local/bin/qwen-38" auto-up || INCOMPLETE=1
 fi
 dt_record
 ((INCOMPLETE == 0))
