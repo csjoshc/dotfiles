@@ -71,6 +71,28 @@ def test_push_without_a_log_is_refused_with_the_command(repo, capsys):
     assert "A passing log for this tree unblocks the push." in err
 
 
+def test_a_commit_whose_test_impact_units_all_passed_on_its_content_needs_no_log(repo, capsys):
+    root, _, _ = repo
+    git = ["git", "-C", str(root), "-c", "user.name=Test", "-c", "user.email=test@example.invalid"]
+    (root / "test-impact.toml").write_text('[[unit]]\nname = "content"\nrun = "grep -q content file.txt"\n')
+    subprocess.run([*git, "add", "-A"], check=True)
+    subprocess.run([*git, "commit", "-qm", "units"], check=True)
+    sha = subprocess.run([*git, "rev-parse", "HEAD"], check=True, capture_output=True, text=True).stdout.strip()
+    stdin = f"refs/heads/feature {sha} refs/heads/feature {ZERO}\n"
+    assert push_gate.main({}, stdin, root) == 1
+    err = capsys.readouterr().err
+    assert "content: no passing run recorded" in err and push_gate.RUN_IMPACT in err
+    subprocess.run([sys.executable, "-B", str(ROOT / "skills/shared/scripts/impact.py"), "run"], cwd=root, check=True,
+                   capture_output=True)
+    assert push_gate.main({}, stdin, root) == 0, capsys.readouterr().err
+    # The next commit changes what the unit read: its record is for other content.
+    (root / "file.txt").write_text("content, edited\n")
+    subprocess.run([*git, "commit", "-qam", "edit"], check=True)
+    sha = subprocess.run([*git, "rev-parse", "HEAD"], check=True, capture_output=True, text=True).stdout.strip()
+    assert push_gate.main({}, f"refs/heads/feature {sha} refs/heads/feature {ZERO}\n", root) == 1
+    assert "content: file.txt" in capsys.readouterr().err
+
+
 def test_matching_passing_log_allows_the_push(repo, capsys):
     root, sha, tree = repo
     write_log(root, "strict-pass", tree)
