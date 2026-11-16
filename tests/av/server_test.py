@@ -122,6 +122,20 @@ def test_request_delivered_to_bound_session(servers, tmp_path, monkeypatch):
     assert under_it == ['  passage: "x"', "  comment: fix"]
 
 
+def test_an_open_page_is_told_once_of_a_request_that_was_delivered(servers, tmp_path, monkeypatch):
+    subject = tmp_path / "doc.md"
+    subject.write_text("x")
+    monkeypatch.setattr(claude, "socket_for", lambda sid: "/tmp/fake.sock")
+    monkeypatch.setattr(claude, "post", lambda sock, text: None)
+    _, shown = call(servers, "/api/show", {"path": str(subject), "harness": "claude", "session_id": "s1"})
+    signed = json.loads(shown)["id"]
+    told = deliver.subscribe(signed)
+    _, filed = call(servers, "/api/request", {"path": str(subject), "kind": "comment", "text": "fix", "args": {"selection": "x"}})
+    assert json.loads(filed)["agentConnected"] is True
+    assert [event for event, _ in told.queue] == ["thread"]
+    deliver.unsubscribe(signed, told)
+
+
 def test_page_capability_isolation(servers, tmp_path, monkeypatch):
     a = tmp_path / "a.md"
     b = tmp_path / "b.md"

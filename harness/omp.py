@@ -179,7 +179,7 @@ def yaml_strings(text: str) -> set[str]:
     """Every string in a YAML doc, for masking a dry-run diff; empty when it does not parse."""
     try:
         return strings(json.loads(yq_eval(".", text)))
-    except (ValueError, subprocess.SubprocessError):
+    except (OSError, ValueError, subprocess.SubprocessError):
         return set()
 
 
@@ -198,13 +198,13 @@ def provider(ctx: Context, root: Path) -> Result:
         current = json.loads(yq_eval(expr, text))
     except Conflict as exc:
         return Result(part, "conflict", str(exc))
-    except (ValueError, subprocess.SubprocessError) as exc:
+    except (OSError, ValueError, subprocess.SubprocessError) as exc:
         return Result(part, "conflict",
                       f"{path}: cannot read YAML; requires Mike Farah yq; left unchanged ({exc})")
     if current is None and text.strip():
         try:
             providers = json.loads(yq_eval(".providers", text))
-        except (ValueError, subprocess.SubprocessError):
+        except (OSError, ValueError, subprocess.SubprocessError):
             providers = "unreadable"
         if providers is not None and not isinstance(providers, dict):
             return Result(part, "conflict", f"{path}: providers is not a mapping; left unchanged")
@@ -215,7 +215,7 @@ def provider(ctx: Context, root: Path) -> Result:
         return Result(part, label, f"{path} ({'not set' if label == 'MISSING' else 'differs'})")
     try:
         new = yq_eval(f"{expr} = {json.dumps(wanted)}", text, out="yaml")
-    except subprocess.SubprocessError as exc:
+    except (OSError, subprocess.SubprocessError) as exc:
         return Result(part, "conflict", f"{path}: cannot write YAML; left unchanged ({exc})")
     if ctx.dry:
         show_text_diff(path, text, new, yaml_strings(text) & yaml_strings(new))

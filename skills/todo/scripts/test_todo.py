@@ -531,6 +531,26 @@ def test_stats_counts_each_plan_from_its_tickets_and_landing_logs(tmp_path, caps
         todo.plan_primary(tmp_path / "elsewhere/task-sequence.md")
 
 
+def test_stats_says_what_it_could_not_read(tmp_path, capsys):
+    primary = tmp_path / "repo"
+    sha = "c" * 40
+    dag = write_plan(primary, "alpha", {
+        "T1": 'Stage: COMPLETE\nDepends-On: []\nDispatches: "1"\nDispatched-At: "2026-11-07T06:00:00+00:00"\n'
+              'Completed-At: "seven in the morning"',
+        "T2": 'Stage: BUILD\nDepends-On: []\nDispatches: "1"\nDispatched-At: "2026-11-07T07:30:00+00:00"',
+    })
+    reports = dag.parent / "reports"
+    reports.mkdir()
+    # A landing log with no exit sidecar never finished: the landing rules refuse it, so it is no pass.
+    (reports / f"T1-1-{sha}.log").write_text("state=x\n")
+    stats = todo.plan_stats(dag)
+    assert (stats["landings"], stats["landing_failures"], stats["times_unread"]) == (1, 1, 1)
+    assert todo.main(["stats", str(dag)]) == 0
+    assert "\tlanding-failures=1\t" in capsys.readouterr().out.splitlines()[0]
+    assert "\ttimes-unread=1" in todo.stats_row("alpha", stats)
+    assert "times-unread" not in todo.stats_row("alpha", {**stats, "times_unread": 0})
+
+
 @pytest.mark.parametrize(("code", "stdout", "refused"), [(0, "", False), (1, "p1\n", False), (1, "", True), (2, "p1\n", True)])
 def test_process_probe_fails_closed_when_lsof_saw_nothing(monkeypatch, code, stdout, refused):
     # git tidy reads empty lsof output as "no process", which would let cleanup delete a live worktree.

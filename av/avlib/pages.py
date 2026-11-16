@@ -22,37 +22,10 @@ _REPO = Path(__file__).resolve().parents[2]
 
 
 def _palette() -> tuple[dict[str, str], dict[str, str]]:
-    try:
-        data = json.loads((_REPO / "theme" / "palette.json").read_text())
-        return data["catppuccin_mocha"], data["catppuccin_latte"]
-    except (OSError, ValueError, KeyError):
-        dark = {
-            "base": "#1e1e2e",
-            "mantle": "#181825",
-            "surface0": "#313244",
-            "surface1": "#45475a",
-            "text": "#cdd6f4",
-            "subtext0": "#a6adc8",
-            "blue": "#89b4fa",
-            "mauve": "#cba6f7",
-            "green": "#a6e3a1",
-            "red": "#f38ba8",
-            "yellow": "#f9e2af",
-        }
-        light = {
-            "base": "#eff1f5",
-            "mantle": "#e6e9ef",
-            "surface0": "#ccd0da",
-            "surface1": "#bcc0cc",
-            "text": "#4c4f69",
-            "subtext0": "#6c6f85",
-            "blue": "#1e66f5",
-            "mauve": "#8839ef",
-            "green": "#40a02b",
-            "red": "#d20f39",
-            "yellow": "#df8e1d",
-        }
-        return dark, light
+    """Mocha and latte, from the one file that holds them. No colours are kept here for a file that
+    cannot be read: a second palette is one that drifts."""
+    data = json.loads((_REPO / "theme" / "palette.json").read_text())
+    return data["catppuccin_mocha"], data["catppuccin_latte"]
 
 
 def colour_variables(scope: str = ":root") -> str:

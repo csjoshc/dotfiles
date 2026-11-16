@@ -2594,7 +2594,7 @@ ATTEMPT_REPORT = re.compile(r"([A-Za-z0-9][A-Za-z0-9_-]*-\d+)-report\.md\Z")
 # The build brief's stop rule, as builders write it: "the change needs a file outside the ticket's Files".
 FILES_HALT = re.compile(r"\boutside\b[^\n.]{0,40}\bFiles\b")
 STAT_KEYS = ("implementation", "complete", "gates", "gates_complete", "failed", "blocked",
-             "dispatches", "retries", "halts", "files_halts", "landings", "landing_failures")
+             "dispatches", "retries", "halts", "files_halts", "landings", "landing_failures", "times_unread")
 
 
 def plan_primary(dag: Path) -> Path:
@@ -2640,7 +2640,10 @@ def plan_stats(dag: Path) -> dict[str, Any]:
         verdict = outcome(fields.get("Review", ""))
         if verdict:
             stats["verdicts"][verdict] = stats["verdicts"].get(verdict, 0) + 1
-        start, end = recorded_time(fields.get("Dispatched-At", "")), recorded_time(fields.get("Completed-At", ""))
+        raw = [fields.get("Dispatched-At", ""), fields.get("Completed-At", "")]
+        start, end = (recorded_time(text) for text in raw)
+        # Counted, not dropped: a time that is there and cannot be read leaves the ticket out of the medians.
+        stats["times_unread"] += sum(bool(text.strip()) and time is None for text, time in zip(raw, (start, end), strict=True))
         started.extend([start] if start else [])
         finished.extend([end] if end else [])
         if start and end and end >= start and not ticket.gate:
@@ -2652,7 +2655,8 @@ def plan_stats(dag: Path) -> dict[str, Any]:
             stats["landings"] += 1
             landed_attempts.add(log.name.rsplit("-", 1)[0])
             sidecar = Path(str(log) + ".exit")
-            stats["landing_failures"] += sidecar.is_file() and sidecar.read_text().strip() != "0"
+            # No sidecar: the run never finished, which the landing rules refuse too.
+            stats["landing_failures"] += not sidecar.is_file() or sidecar.read_text().strip() != "0"
     for report in sorted(reports.glob("*-report.md")):
         match = ATTEMPT_REPORT.fullmatch(report.name)
         if match and match[1] not in landed_attempts:
@@ -2674,7 +2678,8 @@ def stats_row(label: str, stats: dict[str, Any], wall: str = "wall") -> str:
             f"\tgates={stats['gates_complete']}/{stats['gates']}\tdispatches={stats['dispatches']}"
             f"\tretries={stats['retries']}\thalts={stats['halts']}\tfiles-halts={stats['files_halts']}"
             f"\tlandings={stats['landings']}\tlanding-failures={stats['landing_failures']}"
-            f"\tverdicts={verdicts}\tattempt-median={duration(median)}\t{wall}={duration(stats['wall_seconds'])}")
+            f"\tverdicts={verdicts}\tattempt-median={duration(median)}\t{wall}={duration(stats['wall_seconds'])}"
+            + (f"\ttimes-unread={stats['times_unread']}" if stats["times_unread"] else ""))
 
 
 def stats(paths: list[Path], as_json: bool) -> str:
