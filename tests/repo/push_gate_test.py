@@ -4,6 +4,7 @@ import os
 import subprocess
 import sys
 import tomllib
+from datetime import date
 from pathlib import Path
 
 import pytest
@@ -23,7 +24,10 @@ kind = "test"
 match = "wsl/tests/test_flaky.py::FlakyTests::test_flake"
 why = "known flake"
 follow_up = "fix the race"
+review_by = 2030-01-10
 """
+# The gate's clock in these tests, so an entry's review date never depends on the calendar.
+TODAY = date(2030, 1, 1)
 FAST = "tests/run.sh --fast"
 FAST_RUN = "~/dotfiles/skills/shared/scripts/longrun.sh start fast -- " + FAST
 
@@ -45,52 +49,120 @@ def write_log(root: Path, name: str, tree: str = TREE, command: str = "tests/run
 
 
 def gate(root: Path, refs: list[tuple[str, str]] = BRANCH, allowlist: str = LISTED) -> str:
-    return push_gate.check(refs, root, {SHA: TREE}.__getitem__, lambda sha: allowlist)
+    return push_gate.check(refs, root, {SHA: TREE}.__getitem__, lambda sha: allowlist, today=lambda: TODAY)
+
+
+def git_in(root: Path, *args: str) -> str:
+    return subprocess.run(["git", "-C", str(root), "-c", "user.name=Test", "-c", "user.email=test@example.invalid",
+                           *args], check=True, capture_output=True, text=True).stdout.strip()
+
+
+def fetched(root: Path) -> bool:
+    """A fetch of origin main that found nothing new; no test reaches a remote."""
+    return True
+
+
+def push(root: Path, sha: str, fetch=fetched) -> int:
+    return push_gate.main({}, f"refs/heads/feature {sha} refs/heads/feature {ZERO}\n", root, fetch)
 
 
 @pytest.fixture
 def repo(tmp_path: Path) -> tuple[Path, str, str]:
+    """A branch one commit past origin/main; file.txt is a path no group covers."""
     root = tmp_path / "push gate repo"
-    git = ["git", "-C", str(root), "-c", "user.name=Test", "-c", "user.email=test@example.invalid"]
     subprocess.run(["git", "init", "-q", str(root)], check=True)
+    git_in(root, "commit", "-q", "--allow-empty", "-m", "base")
+    git_in(root, "update-ref", "refs/remotes/origin/main", "HEAD")
     (root / "file.txt").write_text("content\n")
-    subprocess.run([*git, "add", "file.txt"], check=True)
-    subprocess.run([*git, "commit", "-qm", "initial"], check=True)
-    sha, tree = subprocess.run([*git, "rev-parse", "HEAD", "HEAD^{tree}"], check=True, capture_output=True,
-                               text=True).stdout.split()
+    git_in(root, "add", "file.txt")
+    git_in(root, "commit", "-qm", "initial")
+    sha, tree = git_in(root, "rev-parse", "HEAD", "HEAD^{tree}").split()
     return root, sha, tree
+
+
+def advance_origin_main(root: Path) -> str:
+    """origin/main gains a commit the branch lacks, as a fetch after another PR merged would give."""
+    base = git_in(root, "rev-parse", "refs/remotes/origin/main")
+    tip = git_in(root, "commit-tree", "-p", base, "-m", "another PR", f"{base}^{{tree}}")
+    git_in(root, "update-ref", "refs/remotes/origin/main", tip)
+    return tip
 
 
 def test_push_without_a_log_is_refused_with_the_command(repo, capsys):
     root, sha, _ = repo
-    code = push_gate.main({}, f"refs/heads/feature {sha} refs/heads/feature {ZERO}\n", root)
+    code = push(root, sha)
     err = capsys.readouterr().err
     assert code == 1
-    # This repo has no origin/main to scope against, so the push needs the run of every group.
+    # file.txt is a path no group covers, so the push needs the run of every group.
     assert FAST_RUN in err
     assert "A passing log for this tree unblocks the push." in err
 
 
 def test_a_commit_whose_test_impact_units_all_passed_on_its_content_needs_no_log(repo, capsys):
     root, _, _ = repo
-    git = ["git", "-C", str(root), "-c", "user.name=Test", "-c", "user.email=test@example.invalid"]
-    (root / "test-impact.toml").write_text('[[unit]]\nname = "content"\nrun = "grep -q content file.txt"\n')
-    subprocess.run([*git, "add", "-A"], check=True)
-    subprocess.run([*git, "commit", "-qm", "units"], check=True)
-    sha = subprocess.run([*git, "rev-parse", "HEAD"], check=True, capture_output=True, text=True).stdout.strip()
-    stdin = f"refs/heads/feature {sha} refs/heads/feature {ZERO}\n"
-    assert push_gate.main({}, stdin, root) == 1
+    sha = commit_units(root)
+    assert push(root, sha) == 1
     err = capsys.readouterr().err
     assert "content: no passing run recorded" in err and push_gate.RUN_IMPACT in err
-    subprocess.run([sys.executable, "-B", str(ROOT / "skills/shared/scripts/impact.py"), "run"], cwd=root, check=True,
-                   capture_output=True)
-    assert push_gate.main({}, stdin, root) == 0, capsys.readouterr().err
+    run_units(root)
+    assert push(root, sha) == 0, capsys.readouterr().err
     # The next commit changes what the unit read: its record is for other content.
     (root / "file.txt").write_text("content, edited\n")
-    subprocess.run([*git, "commit", "-qam", "edit"], check=True)
-    sha = subprocess.run([*git, "rev-parse", "HEAD"], check=True, capture_output=True, text=True).stdout.strip()
-    assert push_gate.main({}, f"refs/heads/feature {sha} refs/heads/feature {ZERO}\n", root) == 1
+    git_in(root, "commit", "-qam", "edit")
+    assert push(root, git_in(root, "rev-parse", "HEAD")) == 1
     assert "content: file.txt" in capsys.readouterr().err
+
+
+def commit_units(root: Path) -> str:
+    (root / "test-impact.toml").write_text('[[unit]]\nname = "content"\nrun = "grep -q content file.txt"\n')
+    git_in(root, "add", "-A")
+    git_in(root, "commit", "-qm", "units")
+    return git_in(root, "rev-parse", "HEAD")
+
+
+def run_units(root: Path) -> None:
+    subprocess.run([sys.executable, "-B", str(ROOT / "skills/shared/scripts/impact.py"), "run"], cwd=root, check=True,
+                   capture_output=True)
+
+
+def test_a_branch_behind_origin_main_is_refused(repo, capsys):
+    # Its tests passed on the main it was cut from; merged, it would land on a main nobody tested it on.
+    root, _, _ = repo
+    sha = commit_units(root)
+    run_units(root)
+    seen: list[Path] = []
+
+    def fetch(where: Path) -> bool:
+        seen.append(where)
+        return True
+    advance_origin_main(root)
+    assert push(root, sha, fetch) == 1
+    err = capsys.readouterr().err
+    assert seen == [root]
+    assert "refs/heads/feature: does not contain origin/main" in err and "git rebase origin/main" in err
+
+
+def test_a_rebased_branch_with_no_stale_unit_passes(repo, capsys):
+    root, _, _ = repo
+    commit_units(root)
+    advance_origin_main(root)
+    git_in(root, "rebase", "-q", "origin/main")
+    run_units(root)
+    assert push(root, git_in(root, "rev-parse", "HEAD")) == 0, capsys.readouterr().err
+    assert capsys.readouterr().err == ""
+
+
+def test_an_offline_fetch_judges_the_local_origin_main_with_a_warning(repo, capsys):
+    root, _, _ = repo
+    sha = commit_units(root)
+    run_units(root)
+    assert push(root, sha, fetch=lambda where: False) == 0
+    warning = capsys.readouterr().err.splitlines()
+    assert len(warning) == 1 and "could not fetch origin main" in warning[0] and "local origin/main" in warning[0]
+    # The local copy still refuses a branch it shows is behind.
+    advance_origin_main(root)
+    assert push(root, sha, fetch=lambda where: False) == 1
+    assert "git rebase origin/main" in capsys.readouterr().err
 
 
 def test_matching_passing_log_allows_the_push(repo, capsys):
@@ -99,7 +171,7 @@ def test_matching_passing_log_allows_the_push(repo, capsys):
     # pre-commit reads git's stdin itself and hands the hook the first ref as variables.
     env = {"PRE_COMMIT_REMOTE_BRANCH": "refs/heads/feature", "PRE_COMMIT_TO_REF": sha,
            "PRE_COMMIT_LOCAL_BRANCH": "refs/heads/feature"}
-    assert push_gate.main(env, "", root) == 0, capsys.readouterr().err
+    assert push_gate.main(env, "", root, fetched) == 0, capsys.readouterr().err
 
 
 @pytest.mark.pure
@@ -162,6 +234,7 @@ def test_only_allowlisted_failures_pass(tmp_path):
               "fail wsl 20s\npass skills 60s\n")
     write_log(root, "listed", code=1, body=listed)
     assert gate(root) == ""
+    assert gate(root, allowlist=LISTED.replace("2030-01-10", TODAY.isoformat())) == ""
 
     unlisted = listed.replace("fail wsl", "FAILED wsl/tests/test_new.py::NewTests::test_new - boom\nfail wsl")
     write_log(root, "listed", code=1, body=unlisted)
@@ -221,11 +294,19 @@ def test_main_deletes_and_tags_pass_through(tmp_path):
         raise AssertionError("looked up a tree for a pass-through ref")
     assert push_gate.check(refs, tmp_path / "missing", never, never) == ""
 
+    # Nor do they need to contain origin/main: main is the ref the rule compares against, and no fetch runs.
+    def no_fetch() -> bool:
+        raise AssertionError("fetched origin main for a pass-through ref")
+    assert push_gate.behind_main(refs, no_fetch, never) == ""
+
 
 @pytest.mark.pure
 def test_the_repo_allowlist_names_a_reason_and_follow_up_for_each_entry():
     entries = tomllib.loads((ROOT / "tests/known-failures.toml").read_text()).get("failure", [])
-    assert push_gate.entries((ROOT / "tests/known-failures.toml").read_text()) == entries
+    assert push_gate.entries((ROOT / "tests/known-failures.toml").read_text(), date.today()) == entries
+    assert all(type(entry["review_by"]) is date for entry in entries)
+    # mypy 2.x passes the edit_check hook's tests, so no entry excuses them.
+    assert not [entry["match"] for entry in entries if "test_edit_check" in entry["match"]]
 
 
 @pytest.mark.pure
@@ -234,6 +315,8 @@ def test_the_repo_allowlist_names_a_reason_and_follow_up_for_each_entry():
     pytest.param(LISTED + 'expires = "2027-01-01"\n', id="an-unknown-key"),
     pytest.param(LISTED.replace('kind = "test"', 'kind = "budget"'), id="an-unknown-kind"),
     pytest.param(LISTED.replace('why = "known flake"', 'why = " "'), id="a-blank-reason"),
+    pytest.param(LISTED.replace("review_by = 2030-01-10", 'review_by = "2030-01-10"'), id="a-review-date-as-text"),
+    pytest.param(LISTED.replace("review_by = 2030-01-10", "review_by = 2030-01-10T00:00:00"), id="a-review-datetime"),
     pytest.param(LISTED.replace("wsl/tests/test_flaky.py::FlakyTests::test_flake", "*"), id="every-failure"),
     pytest.param(LISTED.replace("wsl/tests/test_flaky.py::FlakyTests::test_flake", "*::test_flake"), id="any-file"),
     pytest.param(LISTED.replace("wsl/tests/test_flaky.py::FlakyTests::test_flake", "wsl*"), id="no-file-before-the-wildcard"),
@@ -250,14 +333,50 @@ def test_the_allowlist_refuses_shapes_that_excuse_too_much_or_nothing(tmp_path, 
 def test_the_allowlist_refuses_a_match_listed_twice():
     # The second copy excuses nothing more, and outlives the fix that removes the first.
     with pytest.raises(ValueError, match="known-failures.toml: .*listed twice.*test_flake"):
-        push_gate.entries(LISTED + LISTED)
+        push_gate.entries(LISTED + LISTED, TODAY)
 
 
 @pytest.mark.pure
 def test_an_allowlist_entry_names_a_file_or_module_then_may_wildcard():
     for match in ("skills/todo/scripts/test_todo_git.py::*", "wsl/tests/test_*.py::*::test_flake",
                   "logic_test.LogicTests.test_*"):
-        assert push_gate.entries(LISTED.replace("wsl/tests/test_flaky.py::FlakyTests::test_flake", match))
+        assert push_gate.entries(LISTED.replace("wsl/tests/test_flaky.py::FlakyTests::test_flake", match), TODAY)
+
+
+@pytest.mark.pure
+def test_an_allowlist_entry_needs_a_review_date():
+    with pytest.raises(ValueError, match="known-failures.toml: .*review_by"):
+        push_gate.entries(LISTED.replace("review_by = 2030-01-10\n", ""), TODAY)
+
+
+@pytest.mark.pure
+def test_a_review_date_more_than_30_days_out_is_refused():
+    # A far date is a permanent entry by another name.
+    with pytest.raises(ValueError, match="known-failures.toml: .*review_by.*2030-02-01"):
+        push_gate.entries(LISTED.replace("2030-01-10", "2030-02-01"), TODAY)
+    assert push_gate.entries(LISTED.replace("2030-01-10", "2030-01-31"), TODAY)
+
+
+@pytest.mark.pure
+def test_an_expired_entry_no_longer_excuses_a_failure(tmp_path, capsys):
+    root = tmp_path / "checkout"
+    write_log(root, "failing", code=1, body="FAILED wsl/tests/test_flaky.py::FlakyTests::test_flake - boom\nfail wsl 20s\n")
+    message = gate(root, allowlist=LISTED.replace("2030-01-10", "2029-12-31"))
+    assert "wsl/tests/test_flaky.py::FlakyTests::test_flake" in message
+    assert "fix the race" in message and "2029-12-31" in message
+    # The refusal names it; a separate warning would say it twice.
+    assert capsys.readouterr().err == ""
+
+
+@pytest.mark.pure
+def test_an_unused_expired_entry_only_warns(tmp_path, capsys):
+    root = tmp_path / "checkout"
+    write_log(root, "passing")
+    assert gate(root, allowlist=LISTED.replace("2030-01-10", "2029-12-31")) == ""
+    warning = capsys.readouterr().err.splitlines()
+    assert len(warning) == 1
+    assert "wsl/tests/test_flaky.py::FlakyTests::test_flake" in warning[0] and "2029-12-31" in warning[0]
+    assert gate(root) == "" and capsys.readouterr().err == ""
 
 
 CHANGED = "tests/run.sh --changed=origin/main"
@@ -267,7 +386,8 @@ SUBSET = ["tests/bootstrap/main_guard_test.py"]
 
 def scoped(root: Path, paths: list[str] | None, allowlist: str = LISTED) -> str:
     """The gate for a push whose paths changed against origin/main are `paths`; None when git cannot say."""
-    return push_gate.check(BRANCH, root, {SHA: TREE}.__getitem__, lambda sha: allowlist, lambda sha: paths)
+    return push_gate.check(BRANCH, root, {SHA: TREE}.__getitem__, lambda sha: allowlist, lambda sha: paths,
+                           today=lambda: TODAY)
 
 
 @pytest.mark.pure

@@ -184,6 +184,57 @@ def test_ignoring_a_tree_is_opt_in(tmp_path):
     assert "[FAIL] packs/SKILL.md :: frontmatter" in result.stdout
 
 
+DEFECTIVE_README = "# Pele\n\n[Guide](missing-guide.md)\n"
+
+
+def git_repo(path):
+    subprocess.run(["git", "init", "-q", str(path)], check=True)
+    write(path / ".gitignore", "node_modules/\n")
+    write(path / "skills" / "diagram" / "SKILL.md", GOOD_SKILL.format(name="diagram"))
+    return path / "skills"
+
+
+def test_gitignored_paths_are_not_audited(tmp_path):
+    # The pele install under skills/diagram is gitignored; a fix to the audit cannot touch it.
+    root = git_repo(tmp_path)
+    write(root / "diagram" / "node_modules" / "pele" / "README.md", DEFECTIVE_README)
+    write(root / "diagram" / "node_modules" / "pele" / "docs" / "Bad Name.md", DEFECTIVE_README)
+    result = audit(root)
+    assert result.returncode == 0, result.stdout
+    assert "node_modules" not in result.stdout
+
+
+def test_untracked_unignored_file_is_still_audited(tmp_path):
+    # red-first: exempt preservation check; it fails a fix that skips every untracked file
+    root = git_repo(tmp_path)
+    write(root / "diagram" / "vendor" / "pele" / "README.md", DEFECTIVE_README)
+    result = audit(root)
+    assert result.returncode == 1, result.stdout
+    assert "[FAIL] diagram/vendor/pele/README.md :: broken-ref" in result.stdout
+
+
+def test_a_root_its_repo_ignores_is_still_audited(tmp_path):
+    # A skills install inside a repo that ignores it (an installed copy under a dotfiles checkout).
+    root = git_repo(tmp_path)
+    write(tmp_path / ".gitignore", "node_modules/\nskills/\n")
+    write(root / "diagram" / "vendor" / "pele" / "README.md", DEFECTIVE_README)
+    result = audit(root)
+    assert result.returncode == 1, result.stdout
+    assert "[FAIL] diagram/vendor/pele/README.md :: broken-ref" in result.stdout
+
+
+def test_audit_outside_git_repo_still_runs(tmp_path, monkeypatch):
+    # red-first: exempt preservation check; outside git the audit must keep reading every file
+    monkeypatch.setenv("GIT_CEILING_DIRECTORIES", str(tmp_path))
+    root = tmp_path / "skills"
+    write(root / ".gitignore", "node_modules/\n")
+    write(root / "diagram" / "SKILL.md", GOOD_SKILL.format(name="diagram"))
+    write(root / "diagram" / "node_modules" / "pele" / "README.md", DEFECTIVE_README)
+    result = audit(root)
+    assert result.returncode == 1, result.stdout
+    assert "[FAIL] diagram/node_modules/pele/README.md :: broken-ref" in result.stdout
+
+
 def test_nested_skill_is_audited(tmp_path):
     write(tmp_path / "good" / "SKILL.md", GOOD_SKILL.format(name="good"))
     write(tmp_path / "packs" / "skill-a" / "SKILL.md", "# upstream skill, no frontmatter\n")

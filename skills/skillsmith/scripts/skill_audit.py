@@ -5,8 +5,10 @@ from __future__ import annotations
 
 import argparse
 import fnmatch
+import functools
 import os
 import re
+import subprocess
 import sys
 from collections.abc import Iterator
 from dataclasses import dataclass
@@ -406,21 +408,43 @@ def audit_budgets(root: Path) -> tuple[list[Issue], list[str]]:
     return issues, loads
 
 
-def owned(path: Path, root: Path, ignores: tuple[str, ...] = ()) -> bool:
-    """Upstream and pack-linked trees are not ours, so they are not audited.
+@functools.cache
+def git_ignored(root: Path) -> frozenset[str]:
+    """Root-relative POSIX paths git ignores under root; empty outside a git repo or without git.
 
-    Dot directories and symlinked skill roots are always skipped. `--ignore` names the rest,
-    matching a top-level name or a root-relative path: a pinned upstream install is the gitignored
-    copy skillshare makes from `skills/.metadata.json`, and auditing one reports FAILs no change here
-    could fix.
+    One call per audit: `--directory` folds an ignored tree (a node_modules install) into one entry.
+    Tracked files are never listed, so a committed file under an ignore pattern is still audited.
+    A root its repo ignores (an installed copy) is audited as if outside git, or nothing would be read.
+    """
+    try:
+        if subprocess.run(["git", "-C", str(root), "check-ignore", "-q", "."], capture_output=True).returncode == 0:
+            return frozenset()
+        out = subprocess.run(
+            ["git", "-C", str(root), "ls-files", "-z", "--others", "--ignored", "--exclude-standard", "--directory"],
+            capture_output=True, check=True,
+        ).stdout
+    except (OSError, subprocess.CalledProcessError):
+        return frozenset()
+    return frozenset(entry.rstrip("/") for entry in os.fsdecode(out).split("\0") if entry)
+
+
+def owned(path: Path, root: Path, ignores: tuple[str, ...] = ()) -> bool:
+    """Upstream, pack-linked and gitignored trees are not ours, so they are not audited.
+
+    Dot directories, symlinked skill roots and paths git ignores are always skipped. `--ignore` names
+    the rest, matching a top-level name or a root-relative path: a pinned upstream install is the
+    gitignored copy skillshare makes from `skills/.metadata.json`, and auditing one reports FAILs no
+    change here could fix.
     """
     rel = path.relative_to(root)
     if not rel.parts:
         return True
     if any(part.startswith(".") for part in rel.parts):
         return False
+    ignored = git_ignored(root)
     for ancestor in (rel, *rel.parents):
-        if any(fnmatch.fnmatchcase(ancestor.as_posix(), pat) for pat in ignores):
+        posix = ancestor.as_posix()
+        if posix in ignored or any(fnmatch.fnmatchcase(posix, pat) for pat in ignores):
             return False
     return not (root / rel.parts[0]).is_symlink()
 
@@ -486,6 +510,7 @@ def main() -> int:
         return 2
 
     ignores = tuple(args.ignore)
+    git_ignored.cache_clear()  # main() runs more than once per process in the tests
     scoped = paths[1:]
     scopes = scopes_for(root, scoped, ignores)
     if not scopes:

@@ -12,7 +12,7 @@ import unittest
 from contextlib import redirect_stderr
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
-from unittest.mock import patch
+from unittest.mock import MagicMock, Mock, patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 SPEC = importlib.util.spec_from_file_location('program_clone_lease',
@@ -20,6 +20,19 @@ SPEC = importlib.util.spec_from_file_location('program_clone_lease',
 assert SPEC and SPEC.loader
 LEASE = importlib.util.module_from_spec(SPEC)
 SPEC.loader.exec_module(LEASE)
+
+
+class FakeClock:
+    """Stands in for the time module in clone(): sleeping advances the clock at once."""
+
+    def __init__(self):
+        self.now = 0.0
+
+    def monotonic(self):
+        return self.now
+
+    def sleep(self, seconds):
+        self.now += seconds
 
 
 class ProgramLeaseTests(unittest.TestCase):
@@ -215,6 +228,71 @@ class ProgramLeaseTests(unittest.TestCase):
              patch.object(LEASE, 'run', run), redirect_stderr(io.StringIO()):
             self.assertFalse(LEASE.rollback(receipt, {}))
         self.assertTrue(all(call[0] == 'git' for call in calls))
+
+    def test_a_stable_launcher_snapshot_is_not_program_proof(self):
+        # Under load the wrapper can sit in the pane long enough for two equal reads.
+        program = ['/usr/bin/python3', '-c', 'import time; time.sleep(120)']
+        for backend in ('herdr', 'tmux'):
+            with self.subTest(backend=backend):
+                wrapper = self.wrapper(backend, program)
+                # pyenv's python3 is a bash script: bash holds the pane before the interpreter does.
+                shim = ['/bin/bash', '/home/u/.pyenv/shims/python3', *wrapper[1:]] if backend == 'herdr' else wrapper
+                stages = [shim] * 3 + [wrapper] * 3 + [program] * 2
+                receipt = self.clone_through(backend, program, stages)
+                self.assertEqual(receipt['proof']['argv'], program)
+                self.assertLess(self.clock.now, LEASE.FOREGROUND_WAIT)
+
+    def test_a_program_that_never_execs_fails_clearly(self):
+        program = ['/usr/bin/python3', '-c', 'import time; time.sleep(120)']
+        for backend, name in (('herdr', 'Herdr launch.py'), ('tmux', '/usr/bin/env')):
+            with self.subTest(backend=backend):
+                stages = [self.wrapper(backend, program)] * 1000
+                with self.assertRaisesRegex(ValueError, 'launcher.*' + re.escape(name)):
+                    self.clone_through(backend, program, stages)
+                self.assertGreaterEqual(self.clock.now, LEASE.FOREGROUND_WAIT)
+                self.assertLess(self.clock.now, LEASE.FOREGROUND_WAIT + 1)
+                self.assertEqual(len(self.rolled_back), 1, 'the unproven pane and its allocation are reclaimed')
+
+    @staticmethod
+    def wrapper(backend, program):
+        if backend == 'tmux':
+            return ['/usr/bin/env', '--', *program]
+        manifest = Path(__file__).resolve().parents[2] / 'wezterm/herdr/herdr-plugin.toml'
+        command = re.search(r'^command = (\[.*\])$', manifest.read_text(), re.M)
+        assert command, 'the Herdr runtime plugin declares its launch command'
+        # A macOS python3 shim re-execs the interpreter under another argv[0].
+        return ['/Library/Frameworks/Python.framework/Python', *json.loads(command.group(1))[1:]]
+
+    def clone_through(self, backend, program, stages):
+        """Run clone() against scripted pane snapshots: the target's, then the new pane's in order.
+
+        Leaves the fake clock and the receipts clone() rolled back on self.
+        """
+        clock = FakeClock()
+        rolled_back: list[dict] = []
+        self.clock, self.rolled_back = clock, rolled_back
+        if backend == 'herdr':
+            env, target, pane = {'HERDR_SOCKET_PATH': '/herdr.sock', 'HERDR_PANE_ID': 'w1:p1'}, 'w1:p1', 'w1:p2'
+        else:
+            env, target, pane = {'TMUX': 'server', 'TMUX_PANE': '%1'}, '%1', '%2'
+        before = dict(pane=target, argv=['zsh'], directory='/source', server='server')
+        remaining = iter(stages)
+
+        def snapshot(which, _env):
+            if which == target:
+                return before
+            return dict(pane=pane, pid=42, start='start', argv=next(remaining), directory='/', server='server')
+
+        client = MagicMock()
+        client.return_value.spawn.return_value = pane
+        with patch.object(LEASE, 'snapshot', snapshot), patch.object(LEASE, 'server', return_value='server'), \
+             patch.object(LEASE, 'allocate', return_value={'cwd': '/', 'argv': list(program)}), \
+             patch.object(LEASE, 'run', return_value=pane), patch.object(LEASE, 'HerdrClient', client), \
+             patch.object(LEASE, 'pane_pid', return_value=42), \
+             patch.object(LEASE, 'process', return_value=Mock(start='start')), \
+             patch.object(LEASE, 'rollback', lambda receipt, _env: rolled_back.append(receipt)), \
+             patch.object(LEASE, 'time', clock):
+            return LEASE.clone(program, env)
 
     def test_invalid_source_or_layout_refuses_before_external_calls(self):
         for argv, env in [([], {}), (['program'], {}), (['program'], {'TMUX': 'server', 'TMUX_PANE': '%1',

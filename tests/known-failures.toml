@@ -1,70 +1,42 @@
 # Test failures a `tests/run.sh` log may show and still unblock a branch push (utils/tools/push_gate.py).
 # Each [[failure]] entry has exactly: kind = "test", match = an fnmatch pattern on the failing test id
-# (`*` crosses `::`; it names a file or module before its first wildcard), why, follow_up.
-# Remove an entry in the change that fixes it; the gate reads the list from the pushed tree.
-[[failure]]
-kind = "test"
-match = "wsl/tests/test_fanout.py::FanoutTests::test_without_argv_clones_the_real_foreground_program_and_cwd"
-why = "fails under suite load; the clone path records the launch wrapper's argv before the program has exec'd (wsl/program_clone_lease.py), a product race that also fails the herdr lease tests"
-follow_up = "root-cause the race in wsl/program_clone_lease.py; remove this entry in that fix"
-[[failure]]
-kind = "test"
-match = "wsl/tests/test_shell.py::TmuxTests::test_codex_npm_clone_compact_cd_flag_keeps_the_leased_checkout"
-why = "fails under suite load beside the fanout clone test (same clone path); cause not separately confirmed"
-follow_up = "re-check after the wsl/program_clone_lease.py race fix; remove this entry in that fix"
-[[failure]]
-kind = "test"
-match = "tests/terminal/herdr_test.py::test_real_git_leases_rollback_only_unchanged_herdr_allocations"
-why = "fails every run under CPU load: clone() accepts the herdr plugin launcher (python -c launch.py) as the pane proof when two snapshots 100 ms apart match, then rollback() sees the real program and refuses; same race as the fanout entry above (wsl/program_clone_lease.py)"
-follow_up = "root-cause the race in wsl/program_clone_lease.py; remove this entry in that fix"
-
+# (`*` crosses `::`; it names a file or module before its first wildcard), why, follow_up, and
+# review_by = a TOML date at most 30 days ahead. Past that date the entry no longer excuses its failure.
+# Renew the date after re-checking the entry; remove it in the change that fixes it. The gate reads the
+# list from the pushed tree.
 [[failure]]
 kind = "test"
 match = "wsl/tests/test_tmux_shortcuts.py::TmuxShortcutTests::test_prefix_shift_w_workspace_switches_creates_reuses_and_cancels"
 why = "tmux UI flake seen once under load: the Workspace> prompt did not draw within the test's 5 s poll (until() in the test); cause not diagnosed"
 follow_up = "diagnose under load; remove this entry in that change"
-[[failure]]
-kind = "test"
-match = "skills/skillsmith/test_skill_audit.py::test_repository_skills_tree_passes"
-why = "fails on a machine with skills/diagram/node_modules installed: skill_audit.py walks the gitignored pele package and flags its README; a clean checkout passes"
-follow_up = "make skill_audit.py skip gitignored paths (owned() in skill_audit.py); remove this entry in that fix"
+review_by = 2026-12-15
 [[failure]]
 kind = "test"
 match = "wsl/tests/test_tmux_exit.py::*"
 why = "documented flake: fails about 1 run in 5 on tmux 3.4, a dead pane's process is never reaped so no exit status arrives (AGENTS.md, Notes)"
 follow_up = "diagnose the tmux 3.4 reap race; remove this entry in that fix"
+review_by = 2026-12-15
 [[failure]]
 kind = "test"
 match = "wsl/tests/test_shell.py::TmuxTests::test_clone_bare_shell_opens_a_shell_without_a_worktree_lease"
 why = "tmux flake seen once under strict load: clone.sh returned a pane id, then display-message -t reported an empty pane_current_path as if the pane were already gone; the suite passed on the immediate rerun"
 follow_up = "diagnose the pane lifetime race (pane dying between clone.sh's print and display-message); remove this entry in that fix"
-[[failure]]
-kind = "test"
-match = "skills/hooks/test_edit_check.py::test_mypy_error_on_changed_line_is_reported"
-why = "pre-existing on main on this machine: the hook's parser does not match mypy 2.1.0's output, so no findings parse"
-follow_up = "update skills/hooks/edit_check.py for the mypy 2.x output format; remove these mypy entries in that fix"
-[[failure]]
-kind = "test"
-match = "skills/hooks/test_edit_check.py::test_mypy_runs_only_with_repo_config"
-why = "pre-existing on main on this machine: the hook's parser does not match mypy 2.1.0's output, so no findings parse"
-follow_up = "update skills/hooks/edit_check.py for the mypy 2.x output format; remove these mypy entries in that fix"
-[[failure]]
-kind = "test"
-match = "skills/hooks/test_edit_check.py::test_missing_tools_are_silent*"
-why = "pre-existing on main on this machine: the hook's parser does not match mypy 2.1.0's output, so every case misses the assignment finding"
-follow_up = "update skills/hooks/edit_check.py for the mypy 2.x output format; remove these mypy entries in that fix"
+review_by = 2026-12-15
 [[failure]]
 kind = "test"
 match = "__main__.SessionTests.test_user_programs_are_available_after_cold_start_and_stale_server_reattach"
 why = "load flake: TemporaryDirectory.cleanup() raced the still-shutting-down tmux server writing into the test tempdir (OSError 66 Directory not empty) under concurrent strict runs"
 follow_up = "make the test wait for the server socket/log writes before teardown; remove this entry in that fix"
+review_by = 2026-12-15
 [[failure]]
 kind = "test"
 match = "wsl/tests/test_procinfo.py::ProcInfoTests::test_terminal_foreground_group_and_tty_identity"
 why = "load flake in the container suite: the foreground process group read raced and returned -1 vs the pane's pgid under concurrent strict runs; unrelated to the diff (harness-only change)"
 follow_up = "retry the pgid read or extend its window in the test; remove this entry in that fix"
+review_by = 2026-12-15
 [[failure]]
 kind = "test"
 match = "__main__.SessionTests.test_focus_hook_does_not_run_a_directory_name"
 why = "load flake: the focus hook's file did not appear inside the test's wait under concurrent strict runs (load 24 on 16 CPUs); passed alone three times straight after"
 follow_up = "lengthen or event-drive the wait in wezterm/tests/tmux_frontend_test.py; remove this entry in that fix"
+review_by = 2026-12-15

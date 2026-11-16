@@ -6,10 +6,10 @@
 #                           or env var in an earlier command still applies. One action per
 #                           argument, under 80 chars: a wrapped block pasted into Warp ran as two
 #                           commands. A `gh pr merge` is refused (exit 3) unless GitHub reports the
-#                           PR MERGEABLE; on conflicts fix and push them, then stage again. A staged
-#                           squash merge passes --body-file with the branch's commit messages minus
-#                           agent trailers: GitHub's default squash body concatenates them and main
-#                           can't be force-pushed to fix it.
+#                           PR MERGEABLE and its head contains the base; fix conflicts or rebase,
+#                           push, then stage again. A staged squash merge passes --body-file with
+#                           the branch's commit messages minus agent trailers: GitHub's default
+#                           squash body concatenates them and main can't be force-pushed to fix it.
 #   close <id>              closes a pane an earlier call opened, in the same terminal;
 #                           quiet if it is gone.
 # Prints "side-pane: <terminal> <id> (<mode>)"; exit 1 = nothing opened (the command is printed).
@@ -38,8 +38,8 @@ fi
 if [ "$mode" = stage ] && [[ $cmd == *$'\n'* || $cmd == *$'\r'* ]]; then
   echo "side-pane: stage takes a single line" >&2; exit 2
 fi
-# A staged `gh pr merge` must be proven conflict-free first, so the user never gets a merge that
-# GitHub would refuse. The check lives in side_pane.py with the other parsing backends.
+# A staged `gh pr merge` must be conflict-free and contain its base, so the merged main is the one
+# the branch's tests ran on. The check lives in side_pane.py with the other parsing backends.
 if [ "$mode" = stage ]; then
   for arg in "$@"; do
     if [[ $arg == *"gh pr merge"* ]]; then python3 "$here/side_pane.py" mergeable "$arg" || exit 3; fi

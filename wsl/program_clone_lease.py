@@ -6,9 +6,11 @@ import re
 import subprocess
 import sys
 import time
+import tomllib
 import uuid
 from collections.abc import Callable, Iterator, Mapping
 from datetime import UTC, datetime, timedelta
+from functools import cache
 from pathlib import Path
 from typing import Any, NoReturn
 
@@ -38,6 +40,9 @@ HOLDER_PREFIX = 'bootstrap-fanout-'
 SWEEP_GRACE = timedelta(minutes=10)
 # GUI-spawned processes inherit a minimal PATH; these are where treehouse and git get installed.
 TOOL_DIRS = ('/opt/homebrew/bin', '/usr/local/bin', str(Path.home() / '.local/bin'), str(Path.home() / '.cargo/bin'))
+HERDR_PLUGIN = Path(__file__).resolve().parents[1] / 'wezterm/herdr/herdr-plugin.toml'
+# Seconds a new pane gets to exec past its launcher and hold still; past it the clone fails, never guesses.
+FOREGROUND_WAIT = 5
 
 CODEX_VALUE_OPTIONS = {'-c', '--config', '--enable', '--disable', '--remote', '--remote-auth-token-env',
                        '-i', '--image', '-m', '--model', '--local-provider', '-p', '--profile',
@@ -115,6 +120,24 @@ def close_pane(pane, env):
 
 def valid_pane(pane, env):
     return valid_herdr_pane(pane) if in_herdr(env) else bool(re.fullmatch(r'%\d+', pane))
+
+
+@cache
+def herdr_launcher() -> list[str]:
+    """The command every Herdr pane this module opens starts with, before it execs the program."""
+    manifest = tomllib.loads(HERDR_PLUGIN.read_text())
+    return next(pane['command'] for pane in manifest['panes'] if pane['id'] == 'launch')
+
+
+def launcher(argv: list[str], env: Env) -> str | None:
+    """Name the launch wrapper a new pane still runs, or None once the program has replaced it."""
+    if Path(argv[0]).name == 'env':
+        return argv[0]  # tmux's /usr/bin/env, or a #!/usr/bin/env script's: env always execs or exits.
+    # A python3 shim (pyenv's script, macOS's re-exec) changes what precedes the arguments, not them.
+    tail = herdr_launcher()[1:] if in_herdr(env) else None
+    if tail and argv[-len(tail):] == tail:
+        return 'Herdr launch.py'
+    return None
 
 
 def snapshot(pane, env):
@@ -491,11 +514,13 @@ def clone(argv, env, *, wait_foreground=True, cwd=None):
         except FileNotFoundError:
             pass  # remain-on-exit may have retained a command which already failed.
         uncertain = False
-        deadline, previous = time.monotonic() + 5, None
+        deadline, previous, waiting = time.monotonic() + FOREGROUND_WAIT, None, None
         while time.monotonic() < deadline:
             try:
                 proof = snapshot(pane, env)
-                if proof == previous and os.path.realpath(proof['directory']) == str(path):
+                # A launcher can hold still for many reads under load; only the program it execs is proof.
+                waiting = launcher(proof['argv'], env)
+                if not waiting and proof == previous and os.path.realpath(proof['directory']) == str(path):
                     receipt['proof'] = proof
                     succeeded = True
                     return receipt
@@ -503,6 +528,8 @@ def clone(argv, env, *, wait_foreground=True, cwd=None):
             except (OSError, ValueError, subprocess.SubprocessError):
                 pass
             time.sleep(.1)
+        if waiting:
+            raise ValueError(f'new program did not exec past its launcher ({waiting}) within {FOREGROUND_WAIT} s')
         raise ValueError('new program did not establish a stable foreground in its lease')
     finally:
         if not succeeded and receipt:

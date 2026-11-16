@@ -115,19 +115,42 @@ class SidePaneTmuxTests(unittest.TestCase):
         self.assertIn("send-keys -t 42 -l { echo a || echo b; } && echo c",
                       self.calls.read_text())
 
-    def stage_merge(self, state):
+    def stage_merge(self, state, behind_by="0", merge="gh pr merge 12 --squash --body-file b"):
+        # gh pr view answers the PR's state, base and head; gh api the compare of head against base.
         gh = self.root / "gh"
-        gh.write_text(f'#!/bin/bash\necho "$*" >> "$CALLS"\necho {state}\n')
+        gh.write_text("#!/bin/bash\necho \"$*\" >> \"$CALLS\"\ncase $* in\n"
+                      f"  api*) echo '{behind_by}' ;;\n  *'--jq .mergeable') echo {state} ;;\n"
+                      f"  *) echo 'csjoshc/dotfiles main {'f' * 40}' ;;\nesac\n")
         gh.chmod(0o755)
         self.env["SIDE_PANE_MERGEABLE_WAIT"] = "0"
-        return self.stage("gh pr merge 12 --squash --body-file b")
+        return self.stage(merge)
 
-    def test_a_mergeable_pr_is_staged(self):
+    def test_an_up_to_date_mergeable_pr_is_staged(self):
         result = self.stage_merge("MERGEABLE")
         self.assertEqual(result.returncode, 0, result.stderr)
         calls = self.calls.read_text()
         self.assertIn("pr view 12 --json mergeable", calls)
+        self.assertIn(f"api repos/csjoshc/dotfiles/compare/main...{'f' * 40}", calls)
         self.assertIn("send-keys -t 42 -l gh pr merge 12", calls)
+
+    def test_a_merge_behind_its_base_is_not_staged(self):
+        # GitHub can merge it cleanly, but the merged main is one the branch's tests never ran on.
+        result = self.stage_merge("MERGEABLE", behind_by="3")
+        self.assertEqual(result.returncode, 3)
+        self.assertIn("3 commits behind main", result.stderr)
+        self.assertIn("git rebase origin/main", result.stderr)
+        self.assertNotIn("split-window", self.calls.read_text())
+
+    def test_the_base_is_read_from_the_repo_the_merge_names(self):
+        result = self.stage_merge("MERGEABLE", merge="gh pr merge -R csjoshc/dotfiles 12 --squash")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("pr view -R csjoshc/dotfiles 12 --json url,baseRefName,headRefOid", self.calls.read_text())
+
+    def test_an_unanswered_compare_is_never_staged(self):
+        result = self.stage_merge("MERGEABLE", behind_by="")
+        self.assertEqual(result.returncode, 3)
+        self.assertIn("could not prove the PR contains main", result.stderr)
+        self.assertNotIn("split-window", self.calls.read_text())
 
     def test_a_conflicting_pr_is_never_staged(self):
         result = self.stage_merge("CONFLICTING")
