@@ -256,7 +256,7 @@ class ProgramLeaseTests(unittest.TestCase):
     def wrapper(backend, program):
         if backend == 'tmux':
             return ['/usr/bin/env', '--', *program]
-        manifest = Path(__file__).resolve().parents[2] / 'wezterm/herdr/herdr-plugin.toml'
+        manifest = Path(__file__).resolve().parents[2] / 'herdr/herdr-plugin.toml'
         command = re.search(r'^command = (\[.*\])$', manifest.read_text(), re.M)
         assert command, 'the Herdr runtime plugin declares its launch command'
         # A macOS python3 shim re-execs the interpreter under another argv[0].
@@ -438,43 +438,11 @@ class SweepTests(unittest.TestCase):
             self.assertTrue((slots['dirty'] / 'draft.txt').exists())
 
 
-# The lease script's command line and import surface, as the other folders use them.
-REPO = Path(__file__).resolve().parents[2]
-# One valid value list per declared flag; a caller flag missing here is a new contract to declare.
-FLAG_VALUES = {'--holder': [], '--native-argv': ['/lease', '["codex"]'], '--pane': [],
-               '--repository-root': ['/repo'], '--rollback': [], '--single': ['codex', '--model', 'm'],
-               '--sweep': ['/repo'], '--sweep-later': ['/repo']}
-
-
+# The lease script's command line and import surface, as the other folders use them
+# (the caller-flag contract is tests/terminal/program_clone_lease_callers_test.py).
 def lease_command(*args):
     return subprocess.run([sys.executable, str(LEASE.__file__), *args], capture_output=True, text=True,
                           timeout=30, env=dict(os.environ, GIT_CONFIG_GLOBAL=os.devnull, GIT_CONFIG_NOSYSTEM='1'))
-
-
-def caller_flags():
-    """Flags each caller passes to the lease script: Lua's `{ ..., lease_script, ... }` tables, shell's lines."""
-    lua = (REPO / 'wezterm/lib/panes.lua').read_text()
-    flags = {'lua': {flag for call in re.findall(r'lease_script,([^}]*)\}', lua)
-                     for flag in re.findall(r'"(--[a-z-]+)"', call)}}
-    for script in ('wsl/fanout.sh', 'wsl/clone.sh'):
-        flags[script] = set(re.findall(r'program_clone_lease\.py"? +(--[a-z-]+)', (REPO / script).read_text()))
-    return flags
-
-
-def test_every_caller_flag_is_declared():
-    flags = caller_flags()
-    assert flags['lua'] >= {'--holder', '--native-argv', '--repository-root', '--sweep'}, flags
-    assert flags['wsl/fanout.sh'] >= {'--pane', '--rollback', '--sweep-later'}, flags
-    assert flags['wsl/clone.sh'] >= {'--single'}, flags
-    parser = LEASE.build_parser()
-    for flag in set().union(*flags.values()):
-        parser.parse_args([flag, *FLAG_VALUES[flag]])
-    # Lua asks for the root and the holder in one start.
-    parser.parse_args(['--repository-root', '/repo', '--holder'])
-    # The argv after --single, or a bare cell, reaches clone() as given: `--` and words that look like flags too.
-    argv = ['opencode', '--', '--cd=keep literal', '--sweep']
-    assert parser.parse_args(['--single', *argv]).program == argv
-    assert parser.parse_args(argv).program == argv
 
 
 def test_holder_label_uses_the_prefix():

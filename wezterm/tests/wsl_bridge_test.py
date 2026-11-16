@@ -71,6 +71,48 @@ return {
         result = self.invoke('appearance-path')
         self.assertEqual(result.stdout.strip(), str(home / 'custom-state/dotfiles/appearance'))
 
+    def fake_tmux(self, tmux_dir):
+        """An installed-then-system pair: wsl appearance asks the server for WEZTERM_TMUX_DIR."""
+        installed = self.root / '.local/bin/tmux'
+        installed.parent.mkdir(parents=True)
+        installed.write_text('#!/bin/sh\n'
+                             'printf "%s\\n" "$*" >> "$FAKE_TMUX_LOG"\n'
+                             'case "$*" in *show-environment*) printf "WEZTERM_TMUX_DIR=%s\\n" "$FAKE_TMUX_DIR";; esac\n')
+        installed.chmod(0o755)
+        system = self.root / 'bin/tmux'
+        system.parent.mkdir(exist_ok=True)
+        system.write_text('#!/bin/sh\necho "incompatible tmux" >&2\nexit 1\n')
+        system.chmod(0o755)
+        return dict(os.environ, HOME=str(self.root), PATH=str(system.parent) + ':/usr/bin:/bin',
+                    XDG_STATE_HOME=str(self.root / 'state'),
+                    WEZTERM_AGENT_STATUS_DIR=str(self.root / 'status'),
+                    FAKE_TMUX_LOG=str(self.root / 'tmux.log'), FAKE_TMUX_DIR=str(tmux_dir))
+
+    def test_appearance_apply_finds_installed_tmux_without_a_login_path(self):
+        tmux_dir = self.root / 'tmux-themes'
+        env = self.fake_tmux(tmux_dir)
+        state = self.root / 'state/dotfiles/appearance'
+        state.parent.mkdir(parents=True)
+        for mode in ('dark', 'light'):
+            state.write_text(mode + '\n')
+            result = subprocess.run([sys.executable, str(BRIDGE), 'appearance-apply', 'gui-server'],
+                                    env=env, capture_output=True, text=True, timeout=10, check=False)
+            self.assertEqual(result.returncode, 0, result.stderr)
+            log = self.root / 'tmux.log'
+            self.assertTrue(log.exists(), 'installed tmux was not called')
+            self.assertIn(f'-L gui-server source-file {tmux_dir}/theme-{mode}.conf', log.read_text())
+
+    def test_appearance_toggle_updates_state_and_sources_the_server_theme_dir(self):
+        tmux_dir = self.root / 'tmux-themes'
+        env = self.fake_tmux(tmux_dir)
+        env.pop('TMUX', None)
+        result = subprocess.run([sys.executable, str(BRIDGE), 'appearance-toggle', 'custom-server'],
+                                env=env, capture_output=True, text=True, timeout=10, check=True)
+        self.assertEqual(result.stdout.strip(), 'light')
+        self.assertEqual((self.root / 'state/dotfiles/appearance').read_text(), 'light\n')
+        self.assertIn(f'-L custom-server source-file {tmux_dir}/theme-light.conf',
+                      (self.root / 'tmux.log').read_text())
+
     def test_real_child_keeps_arguments_and_working_directory(self):
         cwd = self.root / "project O'Brien [notes]"
         cwd.mkdir()
@@ -123,6 +165,9 @@ return {
         server = f'bridge-appearance-{os.getpid()}'
         try:
             subprocess.run(['tmux', '-L', server, 'new-session', '-d'], check=True)
+            # appearance.py asks the server for its theme dir; tmux.conf publishes it the same way.
+            subprocess.run(['tmux', '-L', server, 'set-environment', '-g', 'WEZTERM_TMUX_DIR',
+                            str(BRIDGE.parent / 'tmux')], check=True)
             owner = subprocess.Popen(
                 [sys.executable, '-c', 'import time; print("ready",flush=True); time.sleep(30)'],
                 stdin=slave, stdout=subprocess.PIPE, stderr=subprocess.PIPE, start_new_session=True,

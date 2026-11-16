@@ -122,7 +122,7 @@ def build_matrix(executable=None):
         rows.append({"id": behavior, "targets": cells})
     # Hash normalized text so CRLF checkouts do not create platform-dependent artifacts.
     definitions = ("iterm2/lib/iterm_profile.py", "wezterm/lib/shortcuts.lua", "wezterm/lib/platform.lua",
-                   "wezterm/export_bindings.lua", "wezterm/lib/herdr_frontend.lua", "wezterm/herdr/bindings.json")
+                   "wezterm/export_bindings.lua", "wezterm/lib/herdr_frontend.lua", "herdr/bindings.json")
     fingerprints = {path: hashlib.sha256((ROOT / path).read_text(encoding="utf-8").encode("utf-8")).hexdigest()
                     for path in definitions}
     return {
@@ -185,9 +185,9 @@ def render_markdown(data):
              "None of these statuses proves GUI functionality.", "",
              "## Sources and checks", "",
              "- iTerm2: [native definitions](../../iterm2/lib/iterm_profile.py). Inherited helper entries remain unverified.",
-             "- WezTerm: `wezterm/lib/shortcuts.lua` and `wezterm/lib/herdr_frontend.lua`, evaluated for both platforms using `wezterm/herdr/bindings.json`.",
+             "- WezTerm: `wezterm/lib/shortcuts.lua` and `wezterm/lib/herdr_frontend.lua`, evaluated for both platforms using `herdr/bindings.json`.",
              "- WezTerm runs without GUI handlers or a running server.",
-             "- Herdr owns attention, and broadcast typing is a popup relay (`wsl/herdr_broadcast.py`).",
+             "- Herdr owns attention, and broadcast typing is a popup relay (`herdr/herdr_broadcast.py`).",
              "- Explicit tmux/native backups retain their own semantics in `PARITY.md`.",
              "- Gap reasons: [coverage exceptions](../../utils/tools/terminal-binding-gaps.json).",
              "- New behaviors require a record or explicit gap in every target.",

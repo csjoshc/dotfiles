@@ -61,9 +61,15 @@ def repaint_tmux(command):
 def sync_wezterm(mode, server=None):
     if mode not in MODES:
         raise ValueError("Invalid appearance")
-    root = Path(__file__).resolve().parent
     wezterm_tmux = ["tmux", "-L", server or os.environ.get("WEZTERM_TMUX_SERVER") or "wezterm"]
-    result = subprocess.run(wezterm_tmux + ["source-file", str(root.parent / "wezterm/tmux" / f"theme-{mode}.conf")],
+    # The server's own tmux.conf publishes its directory; a server without it is not ours to repaint,
+    # and asking the server keeps this shared module out of the wezterm/ folder's layout.
+    published = subprocess.run(wezterm_tmux + ["show-environment", "-g", "WEZTERM_TMUX_DIR"],
+                               capture_output=True, text=True, timeout=5, check=False).stdout.strip()
+    directory = published.removeprefix("WEZTERM_TMUX_DIR=")
+    if not published.startswith("WEZTERM_TMUX_DIR=") or not directory:
+        return
+    result = subprocess.run(wezterm_tmux + ["source-file", f"{directory}/theme-{mode}.conf"],
                             capture_output=True, timeout=5, check=False)
     if result.returncode == 0:
         repaint_tmux(wezterm_tmux)

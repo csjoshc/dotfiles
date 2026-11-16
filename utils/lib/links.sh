@@ -37,13 +37,13 @@ SHARED_LINKS=(
   git/template                      "$HOME/.config/git/template"
   # The global AGENTS.md tells agents to run `git tidy` after a merge, on every machine.
   git/tidy.sh                       "$HOME/.local/bin/git-tidy"
+  # Agents run it after claiming a worktree (skills/onboard/WORKTREES.md); a no-op outside Herdr.
+  herdr/herdr_worktree.py           "$HOME/.local/bin/herdr-worktree"
   # The folder graph of any checkout: CCD, NCCD, each cycle, and what a change adds (the pre-commit hooks).
   skills/hooks/coupling.py          "$HOME/.local/bin/coupling"
   # Reruns only the test units whose inputs changed, in any repo with a test-impact.toml.
   skills/shared/scripts/impact.py   "$HOME/.local/bin/test-impact"
   utils/tools/dt.py                       "$HOME/.local/bin/dt"
-  # Agents run it after claiming a worktree (skills/onboard/WORKTREES.md); a no-op outside Herdr.
-  wsl/herdr_worktree.py             "$HOME/.local/bin/herdr-worktree"
   zsh/starship.toml                 "$HOME/.config/starship.toml"
 )
 # shellcheck disable=SC2034  # read through BASE_LINKS

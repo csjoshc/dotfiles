@@ -402,7 +402,7 @@ def test_wsl_runner_runs_parallel_pytest_then_every_ubuntu_check(tmp_path, check
         ["python3", ["-B", "-I", "tests/bootstrap/notes_store_test.py"]],
     ] if shared else []
     assert [[c[0], c[1]] for c in calls[1:]] == [
-        ["python3", ["-B", "-I", "wezterm/tests/tmux_wsl_test.py"]], *ubuntu_checks], calls
+        ["python3", ["-B", "-I", "tests/terminal/tmux_wsl_test.py"]], *ubuntu_checks], calls
     command, args, cwd, strict = calls[0]
     assert command == "uv", calls
     assert args[:11] == ["run", "-q", "--", "python", "-B", "-m", "pytest", "-q",

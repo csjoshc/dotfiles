@@ -7,8 +7,8 @@
     "mac"
    ],
    "owns": [
+    "herdr/herdr_backend.py",
     "wezterm/lib/**",
-    "wsl/herdr_backend.py",
     "wsl/opencode_session_owner.py",
     "wsl/procinfo.py",
     "wsl/program_clone_lease.py"
@@ -28,6 +28,7 @@
     "mac"
    ],
    "owns": [
+    "herdr/**",
     "lib/python_runtime.py",
     "theme/palette.json",
     "wezterm/herdr/**",
@@ -53,14 +54,14 @@
    "installed": [
     "python3",
     "-B",
-    "wezterm/herdr/reviewr_plugin.py",
+    "herdr/reviewr_plugin.py",
     "--installed"
    ],
    "owns": [],
    "check": [
     "python3",
     "-B",
-    "wezterm/herdr/reviewr_plugin.py"
+    "herdr/reviewr_plugin.py"
    ],
    "apply": null,
    "activate": {
@@ -134,6 +135,7 @@
    ],
    "owns": [
     "harness/managed.json",
+    "herdr/**",
     "lib/python_runtime.py",
     "theme/palette.json",
     "wezterm/herdr/**",

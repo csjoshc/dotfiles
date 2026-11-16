@@ -29,7 +29,8 @@ for f in "$HERE"/lib/*.py; do SNAPSHOT_FILES+=("lib/$(basename "$f")"); done
 SNAPSHOT_FILES+=(lib/program_clone_lease.py lib/opencode_session_owner.py lib/procinfo.py lib/herdr_backend.py)
 snapshot_source() {
   case $1 in
-    lib/program_clone_lease.py|lib/opencode_session_owner.py|lib/procinfo.py|lib/herdr_backend.py) echo "$HERE/../wsl/${1#lib/}" ;;
+    lib/herdr_backend.py) echo "$HERE/../herdr/${1#lib/}" ;;
+    lib/program_clone_lease.py|lib/opencode_session_owner.py|lib/procinfo.py) echo "$HERE/../wsl/${1#lib/}" ;;
     *) echo "$HERE/$1" ;;
   esac
 }

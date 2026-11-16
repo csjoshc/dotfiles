@@ -60,7 +60,7 @@ files = [
   "tests/dt/dt_platform_test.py",
   "tests/git/*_test.py",
   "tests/terminal/tmux_conf_test.py",
-  "wezterm/tests/tmux_wsl_test.py",
+  "tests/terminal/tmux_wsl_test.py",
   "wsl/tests/test_*.py",
 ]
 run = "wsl/tests/run.sh --strict {file}"

@@ -48,13 +48,13 @@ def start_server(command, env, cwd, log_path):
 
 
 def prepare(environment, *, start=True):
-    from reviewr_plugin import link_config
-
     from config import render, reviewr
 
+    sys.path.insert(0, str(ROOT.parents[1] / "herdr"))
     sys.path.insert(0, str(ROOT.parents[1] / "wsl"))
     from appearance import read_mode
     from herdr_backend import runtime_directory, session_socket
+    from reviewr_plugin import link_config
 
     env = dict(environment)
     binary = shutil.which("herdr", path=env.get("PATH"))
@@ -69,7 +69,10 @@ def prepare(environment, *, start=True):
                 "HERDR_ACTIVE_PANE_CWD", "HERDR_ENV", "TMUX", "TMUX_PANE"):
         env.pop(key, None)
     env.update(HERDR_CONFIG_PATH=str(config), HERDR_SOCKET_PATH=str(socket_path),
-               DOTFILES_HERDR_ROOT=str(ROOT))
+               DOTFILES_HERDR_ROOT=str(ROOT.parents[1] / "herdr"),
+               # Panes refresh through this (wsl/herdr_commands.py appearance) so no wsl/ path
+               # ever names the wezterm/ adapter.
+               DOTFILES_HERDR_ATTACH=str(ROOT / "attach.sh"))
     command = [binary, "--session", "dotfiles"]
     lock_fd = os.open(directory / "attach.lock", os.O_CREAT | os.O_RDWR | os.O_NOFOLLOW, 0o600)
     with os.fdopen(lock_fd, "a") as lock:
@@ -104,7 +107,7 @@ def prepare(environment, *, start=True):
             if not start:
                 return command, env
             client = start_server(command, env, home, directory / "server.log")
-        client.call("plugin.link", path=str(ROOT))
+        client.call("plugin.link", path=str(ROOT.parents[1] / "herdr"))
         client.call("server.reload_config")
         if start and not client.call("workspace.list")["workspaces"]:
             client.call("workspace.create", cwd=str(home), focus=True)

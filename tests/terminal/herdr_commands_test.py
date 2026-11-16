@@ -22,6 +22,7 @@ ROOT = Path(__file__).resolve().parents[2]
 def test_close_requires_original_foreground_or_shell_generation(monkeypatch, change, allowed):
     """The identity recheck runs only after the up-to-5s agent exit wait gave the pane time to
     change; the foreground is an agent here so the recheck applies."""
+    monkeypatch.syspath_prepend(str(ROOT / "herdr"))
     monkeypatch.syspath_prepend(str(ROOT / "wsl"))
     commands = importlib.import_module("herdr_commands")
     pane = dict(pane_id="w1:p1", terminal_id="terminal-1")
@@ -59,6 +60,7 @@ def test_close_requires_original_foreground_or_shell_generation(monkeypatch, cha
 def test_close_a_non_agent_never_rechecks(monkeypatch, change):
     """A pane that is not a known agent closes on its first snapshot: nothing waited on it, so
     there is no stale identity to verify, and a churning foreground must not refuse the close."""
+    monkeypatch.syspath_prepend(str(ROOT / "herdr"))
     monkeypatch.syspath_prepend(str(ROOT / "wsl"))
     commands = importlib.import_module("herdr_commands")
     pane = dict(pane_id="w1:p1", terminal_id="terminal-1")
@@ -81,6 +83,7 @@ def test_close_a_non_agent_never_rechecks(monkeypatch, change):
     (["worker"], None),
 ])
 def test_close_sends_the_agents_own_exit_command(monkeypatch, argv, quit):
+    monkeypatch.syspath_prepend(str(ROOT / "herdr"))
     monkeypatch.syspath_prepend(str(ROOT / "wsl"))
     commands = importlib.import_module("herdr_commands")
     pane = dict(pane_id="w1:p1", terminal_id="terminal-1")
@@ -103,6 +106,7 @@ def test_close_sends_the_agents_own_exit_command(monkeypatch, argv, quit):
 def test_close_retries_a_transient_snapshot_read(monkeypatch, exc):
     """A foreground leader mid-exit reads invalid once; the retry lands on the settled shell.
     macOS reports a zombie as ProcessLookupError, which must retry like a missing process."""
+    monkeypatch.syspath_prepend(str(ROOT / "herdr"))
     monkeypatch.syspath_prepend(str(ROOT / "wsl"))
     commands = importlib.import_module("herdr_commands")
     pane = dict(pane_id="w1:p1", terminal_id="terminal-1")
@@ -118,6 +122,7 @@ def test_close_retries_a_transient_snapshot_read(monkeypatch, exc):
 def test_close_treats_an_unreaped_agent_as_gone(monkeypatch):
     """An exiting agent is a zombie until the shell reaps it; macOS reads a zombie as
     OSError, not FileNotFoundError, so the wait must treat any unreadable read as gone."""
+    monkeypatch.syspath_prepend(str(ROOT / "herdr"))
     monkeypatch.syspath_prepend(str(ROOT / "wsl"))
     commands = importlib.import_module("herdr_commands")
     pane = dict(pane_id="w1:p1", terminal_id="terminal-1")
@@ -135,6 +140,7 @@ def test_close_treats_an_unreaped_agent_as_gone(monkeypatch):
 
 def test_close_ignores_an_unreadable_post_exit_snapshot(monkeypatch):
     """The identity recheck's unreadable read counts like a missing process: close anyway."""
+    monkeypatch.syspath_prepend(str(ROOT / "herdr"))
     monkeypatch.syspath_prepend(str(ROOT / "wsl"))
     commands = importlib.import_module("herdr_commands")
     pane = dict(pane_id="w1:p1", terminal_id="terminal-1")
@@ -152,6 +158,7 @@ def test_close_ignores_an_unreadable_post_exit_snapshot(monkeypatch):
 def test_close_still_closes_when_the_ctrl_c_probe_is_unreadable(monkeypatch):
     """The post-Ctrl+C probe can land on a dying leader: skip the exit text, still close.
     An agent Ctrl+C already killed needs no exit command, but the pane must still close."""
+    monkeypatch.syspath_prepend(str(ROOT / "herdr"))
     monkeypatch.syspath_prepend(str(ROOT / "wsl"))
     commands = importlib.import_module("herdr_commands")
     pane = dict(pane_id="w1:p1", terminal_id="terminal-1")
@@ -170,22 +177,24 @@ def test_close_still_closes_when_the_ctrl_c_probe_is_unreadable(monkeypatch):
 
 @pytest.mark.parametrize("platform", ["darwin", "linux"])
 def test_appearance_flips_the_shared_state_and_refreshes_herdr(monkeypatch, tmp_path, capsys, platform):
+    monkeypatch.syspath_prepend(str(ROOT / "herdr"))
     monkeypatch.syspath_prepend(str(ROOT / "wsl"))
     commands = importlib.import_module("herdr_commands")
     monkeypatch.setattr(commands.sys, "platform", platform)
     monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path))
     refresh = Mock()
     monkeypatch.setattr(commands.subprocess, "run", refresh)
-    client = Mock(env={"XDG_STATE_HOME": str(tmp_path)})
+    # attach.py hands every Herdr pane its own path as DOTFILES_HERDR_ATTACH.
+    client = Mock(env={"XDG_STATE_HOME": str(tmp_path), "DOTFILES_HERDR_ATTACH": "/adapter/attach.sh"})
     commands.run(["appearance"], client.env, client)
     assert (tmp_path / "dotfiles/appearance").read_text() == "light\n"
     assert capsys.readouterr().out == "light\n"
-    attach = ROOT / "wezterm/herdr/attach.py"
-    refresh.assert_called_once_with([commands.sys.executable, str(attach), "--refresh"],
+    refresh.assert_called_once_with(["bash", "/adapter/attach.sh", "--refresh"],
                                     env=client.env, check=True, timeout=15)
 
 
 def test_clone_and_fanout_sweep_idle_leases_once_after_their_own(monkeypatch, capsys):
+    monkeypatch.syspath_prepend(str(ROOT / "herdr"))
     monkeypatch.syspath_prepend(str(ROOT / "wsl"))
     commands = importlib.import_module("herdr_commands")
     client = Mock(env={"PATH": "/bin"})
@@ -271,6 +280,7 @@ class Space:
 @pytest.fixture
 def review(monkeypatch):
     """Run the review macro with claims and git top levels faked: pure tests start no git."""
+    monkeypatch.syspath_prepend(str(ROOT / "herdr"))
     monkeypatch.syspath_prepend(str(ROOT / "wsl"))
     commands = importlib.import_module("herdr_commands")
     claims: list = []
@@ -344,7 +354,7 @@ def test_review_without_the_plugin_says_how_to_install_it(review, tmp_path):
     space = Space(tmp_path, open_error="plugin_not_found")
     with pytest.raises(ValueError, match="BOM.md"):
         review(space, TREE)
-    pin = runpy.run_path(str(ROOT / "wezterm/herdr/reviewr_plugin.py"))
+    pin = runpy.run_path(str(ROOT / "herdr/reviewr_plugin.py"))
     assert pin["INSTALL"] == f"herdr plugin install persiyanov/herdr-reviewr --ref {pin['COMMIT']}"
     assert pin["INSTALL"] in space.notified[0]["body"]
 
@@ -363,6 +373,7 @@ def test_review_keeps_other_herdr_errors(review, tmp_path):
     (None, "/tmp/plain", ["/tmp/plain"]),
 ])
 def test_relative_paths_try_the_cwd_first_unless_the_pane_sits_outside_its_claimed_worktree(monkeypatch, root, cwd, expected):
+    monkeypatch.syspath_prepend(str(ROOT / "herdr"))
     monkeypatch.syspath_prepend(str(ROOT / "wsl"))
     commands = importlib.import_module("herdr_commands")
     assert commands.search_bases(root, cwd) == expected
@@ -391,6 +402,7 @@ class Editor:
 @pytest.fixture
 def edit(monkeypatch, tmp_path):
     """The edit macro over a real primary checkout and worktree layout, with git top levels faked."""
+    monkeypatch.syspath_prepend(str(ROOT / "herdr"))
     monkeypatch.syspath_prepend(str(ROOT / "wsl"))
     commands = importlib.import_module("herdr_commands")
     repo, tree = tmp_path / "repo", tmp_path / "repo/.worktrees/a"
@@ -435,6 +447,7 @@ def test_edit_reports_a_missing_file_as_a_herdr_notification_and_opens_nothing(e
 
 
 def test_edit_macro_outside_a_pane_uses_the_dotfiles_session_socket(monkeypatch, tmp_path):
+    monkeypatch.syspath_prepend(str(ROOT / "herdr"))
     monkeypatch.syspath_prepend(str(ROOT / "wsl"))
     commands = importlib.import_module("herdr_commands")
     seen: list[tuple[list[str], dict[str, str]]] = []

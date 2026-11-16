@@ -59,7 +59,7 @@ repos:
         entry: python -B utils/tools/terminal_bindings.py --check
         language: python
         pass_filenames: false
-        files: ^(iterm2/lib/iterm_profile\.py|wezterm/(lib/(shortcuts|platform|herdr_frontend)\.lua|export_bindings\.lua|herdr/bindings\.json)|utils/tools/.*|tests/terminal_bindings_test\.py|docs/terminal-bindings\.(md|json))$
+        files: ^(iterm2/lib/iterm_profile\.py|wezterm/(lib/(shortcuts|platform|herdr_frontend)\.lua|export_bindings\.lua)|herdr/bindings\.json|utils/tools/.*|tests/terminal_bindings_test\.py|docs/terminal-bindings\.(md|json))$
       - id: skill-audit
         name: skills compliance
         # The skills tree's own lint: frontmatter, names, refs, hidden unicode, line budget.

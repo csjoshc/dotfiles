@@ -7,7 +7,7 @@ import pytest
 
 pytestmark = pytest.mark.pure
 ROOT = Path(__file__).resolve().parents[2]
-sys.path.insert(0, str(ROOT / "wezterm/herdr"))
+sys.path.insert(0, str(ROOT / "herdr"))
 import reviewr_plugin as pin  # noqa: E402
 
 GITHUB = {"kind": "github", "owner": "persiyanov", "repo": "herdr-reviewr", "resolved_commit": pin.COMMIT}
