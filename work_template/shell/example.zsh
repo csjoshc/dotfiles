@@ -3,6 +3,7 @@
 _pack=${${(%):-%x}:A:h:h}
 # Only EXAMPLE_TOKEN reaches this tool's process tree; the helper strips unrelated credentials.
 example-tool() {
+  # link-ok: the absolute path is the documented API - GUI MCP bridges have no PATH (docs/decisions.md)
   command python3 -I "$BOOTSTRAP_DIR/skills/shared/credential_exec.py" \
     --file "$HOME/.config/secrets/work.env" --var EXAMPLE_TOKEN -- example-tool "$@"
 }

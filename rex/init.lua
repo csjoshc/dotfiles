@@ -51,7 +51,7 @@ local function helper(arguments, stdin)
 	if not REPO then
 		error("init.lua is not linked from a dotfiles checkout", 0)
 	end
-	local argv = { PYTHON, "-B", REPO .. "/wsl/rex_commands.py" }
+	local argv = { PYTHON, "-B", REPO .. "/wsl/rex_commands.py" } -- link-ok: the helper must be this checkout's copy, so a linked command cannot replace the path
 	for _, argument in ipairs(arguments) do
 		argv[#argv + 1] = tostring(argument)
 	end
@@ -129,7 +129,7 @@ end
 
 -- Return the pool leases of clones whose program has exited, after the launch that triggered it.
 local function sweep_leases(directory)
-	rex.exec.start({ PYTHON, "-B", REPO .. "/wsl/program_clone_lease.py", "--sweep", directory }, { detach = true, stdout = false, stderr = false })
+	rex.exec.start({ PYTHON, "-B", REPO .. "/wsl/program_clone_lease.py", "--sweep", directory }, { detach = true, stdout = false, stderr = false }) -- link-ok: this checkout's copy, as above
 end
 
 rex.action({
@@ -440,7 +440,7 @@ local function popup(window_id, ...)
 		bounds = { 0.2, 0.15, 0.6, 0.7 },
 		focus = true,
 		-- The default shell option gives the command the login shell's PATH, where fzf is.
-		layout = rex.layout.block({ flavor = TERMINAL .. ".shell", options = { command = { PYTHON, "-B", REPO .. "/wsl/rex_commands.py", ... } } }),
+		layout = rex.layout.block({ flavor = TERMINAL .. ".shell", options = { command = { PYTHON, "-B", REPO .. "/wsl/rex_commands.py", ... } } }), -- link-ok: this checkout's copy, as above
 	})
 	if created == nil then
 		error(failure, 0)
