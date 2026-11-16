@@ -4,7 +4,7 @@ import shutil
 from pathlib import Path
 
 import pytest
-from avlib import server, subjects, threads
+from avlib import subjects, threads
 
 pytestmark = pytest.mark.pure
 
@@ -51,7 +51,7 @@ def test_a_message_starts_with_the_frozen_header_and_the_line_that_says_what_is_
     chat = th.add_request("chat", "say hi")
     comment = th.add_request("comment", "unclear", {"selection": "the bit", "prefix": "pre", "suffix": "post"})
     for label, verb in (("doc", "Doc"), ("page", "Page")):
-        header, what_is_data, *requests = server.outgoing(th, label).splitlines()
+        header, what_is_data, *requests = threads.outgoing(th, label).splitlines()
         assert header == (
             f"{verb} requests for /work/notes/plan.md "
             "(answer on the page with av message respond /work/notes/plan.md <phase> <request ids>):"
@@ -71,7 +71,7 @@ def test_a_message_for_an_app_names_its_url_in_the_frozen_header():
     opened = subjects.App("/work/my shop", "http://127.0.0.1:5173")
     th = threads.Thread(subjects.spell(subjects.one(opened)))
     asked = th.add_request("chat", "say hi")
-    header, what_is_data, *requests = server.outgoing(th, "page").splitlines()
+    header, what_is_data, *requests = threads.outgoing(th, "page").splitlines()
     assert header == (
         "Page requests for http://localhost:5173 "
         "(answer on the page with av message respond http://localhost:5173 <phase> <request ids>):"
@@ -85,9 +85,9 @@ def test_held_requests_go_out_together(tmp_path):
     a = th.add_request("chat", "one")
     b = th.add_request("chat", "two")
     th.mark_delivered([a.id, b.id])
-    assert server.outgoing(th, "doc").count("Request ") == 0  # nothing left to send
+    assert threads.outgoing(th, "doc").count("Request ") == 0  # nothing left to send
     th.add_request("chat", "three")
-    assert "three" in server.outgoing(th, "doc")
+    assert "three" in threads.outgoing(th, "doc")
 
 
 def test_interrupt_working(tmp_path):
@@ -116,4 +116,4 @@ def test_a_recorded_journal_renders_the_recorded_messages():
     shutil.copyfile(FIXTURES / "recorded-journal.jsonl", journal)
     thread = threads.Thread(subject)
     for label in ("doc", "page"):
-        assert server.outgoing(thread, label).encode() == (FIXTURES / f"recorded-{label}-message.txt").read_bytes()
+        assert threads.outgoing(thread, label).encode() == (FIXTURES / f"recorded-{label}-message.txt").read_bytes()

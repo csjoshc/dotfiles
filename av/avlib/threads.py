@@ -18,7 +18,7 @@ from hashlib import sha256
 from pathlib import Path
 from typing import Any
 
-from avlib import core, kinds
+from avlib import core, kinds, subjects
 
 PHASES = ("start", "progress", "reply", "done", "needs-reply", "error")
 DONE = ("done", "error", "interrupted")
@@ -152,3 +152,16 @@ class Thread:
             },
             "agentConnected": connected,
         }
+
+
+def outgoing(th: Thread, label: str) -> str:
+    """The message carrying every undelivered request, oldest first: its header, the line that
+    says which lines are data, then the requests."""
+    verb = "Doc" if label == "doc" else "Page"
+    shown, argument = subjects.names(th.subject)
+    lines = [
+        f"{verb} requests for {shown} (answer on the page with av message respond {argument} <phase> <request ids>):",
+        kinds.WHAT_IS_DATA,
+    ]
+    lines += [kinds.render(r) for r in th.held()]
+    return "\n".join(lines)

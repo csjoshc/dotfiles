@@ -14,8 +14,6 @@ from __future__ import annotations
 import json
 import os
 import queue
-import subprocess
-import sys
 import threading
 import time
 import urllib.parse
@@ -40,12 +38,6 @@ def publish(signed: str, event: str, data: dict[str, Any]) -> None:
         subs = list(SUBSCRIBERS.get(signed, []))
     for q in subs:
         q.put((event, data))
-
-
-def ports() -> tuple[int, int, int]:
-    """av's own ports: the API's, the shell's and the content's. The one list of them: the listeners
-    bind these, and the admission rule (proxy.upstream_origin) refuses each as an app's address."""
-    return core.api_port(), core.page_port(), core.content_port()
 
 
 def thread_key(row: str) -> str:
@@ -76,40 +68,11 @@ def thread_snapshot(subject: str) -> dict[str, Any]:
     return snap
 
 
-def _quote(path: str) -> str:
-    return (
-        f'"{path}"' if not path.replace("/", "").replace("_", "").replace("-", "").replace(".", "").isalnum() else path
-    )
-
-
-def _names(subject: str) -> tuple[str, str]:
-    """What a message calls a thread's subject: (as it is shown, as the argument of `av message
-    respond`). A file is its path, quoted as an argument where a shell would split it. An app is its
-    URL, bare in both: an origin holds nothing a shell splits on."""
-    read = subjects.read(subject)
-    if isinstance(read, subjects.App):
-        return subjects.shown(read), subjects.shown(read)
-    return read.path, _quote(read.path)
-
-
 def _label(subject: str) -> str:
     """Which of the two frozen headers a thread's message starts with: `doc` for a markdown file,
     `page` for an HTML file or an app."""
     read = subjects.read(subject)
     return "page" if isinstance(read, subjects.App) else render.kind_of(Path(read.path))
-
-
-def outgoing(th: threads.Thread, label: str) -> str:
-    """The message carrying every undelivered request, oldest first: its header, the line that
-    says which lines are data, then the requests."""
-    verb = "Doc" if label == "doc" else "Page"
-    shown, argument = _names(th.subject)
-    lines = [
-        f"{verb} requests for {shown} (answer on the page with av message respond {argument} <phase> <request ids>):",
-        kinds.WHAT_IS_DATA,
-    ]
-    lines += [kinds.render(r) for r in th.held()]
-    return "\n".join(lines)
 
 
 def try_flush(subject: str) -> bool:
@@ -121,7 +84,7 @@ def try_flush(subject: str) -> bool:
     if not target or not held or target[1]["harness"] in harness.PULL:
         return bool(target)
     try:
-        harness.post(*target, outgoing(th, _label(subject)))
+        harness.post(*target, threads.outgoing(th, _label(subject)))
     except OSError:
         return False
     th.mark_delivered([r.id for r in held])
@@ -142,7 +105,7 @@ def _row(named: Mapping[str, Any]) -> str:
     if "url" not in named:
         return canonical(named["path"])
     url, project = named["url"], named.get("project")
-    origin = proxy.upstream_origin(url, ports()) if isinstance(url, str) else None
+    origin = proxy.upstream_origin(url, core.ports()) if isinstance(url, str) else None
     if origin is None:
         raise ValueError(
             f"{url} is not an app av can show: one is http:// on localhost, 127.x.x.x or [::1], and no port of av's own"
@@ -253,12 +216,12 @@ def handle_hook(
             continue  # a reachable session owns this file; don't steal it
         registry.bind(subject, session_id)
         if pull:
-            notices.append(outgoing(th, _label(subject)))
+            notices.append(threads.outgoing(th, _label(subject)))
             th.mark_delivered([r.id for r in held])
             publish_thread(subject)
         elif try_flush(subject):
             publish_thread(subject)
-            notices.append(f"av: delivered {len(held)} held request(s) for {_names(subject)[0]}")
+            notices.append(f"av: delivered {len(held)} held request(s) for {subjects.names(subject)[0]}")
     return notices
 
 
@@ -733,7 +696,7 @@ class Content(_Handler):
 
     def _forward(self, page_id: str, spelling: str, app: subjects.App) -> None:
         frame_host = f"{content.hostname(page_id)}:{core.content_port()}"
-        transport.serve(self, frame_host, f"http://{_shell_host(page_id, spelling)}", app.origin, ports())
+        transport.serve(self, frame_host, f"http://{_shell_host(page_id, spelling)}", app.origin, core.ports())
 
     def do_GET(self) -> None:
         page = self._page()
@@ -787,7 +750,7 @@ def listen() -> list[ThreadingHTTPServer]:
     """The three listeners, bound and not yet serving. A port that is taken stops the server before
     it answers anything: what was bound is closed again, and the error names the port."""
     bound: list[ThreadingHTTPServer] = []
-    for port, handler in zip(ports(), (Api, Page, Content), strict=True):
+    for port, handler in zip(core.ports(), (Api, Page, Content), strict=True):
         try:
             httpd = ThreadingHTTPServer((core.HOST, port), handler)
         except OSError as e:
@@ -809,34 +772,3 @@ def serve() -> None:
             time.sleep(3600)
     except KeyboardInterrupt:
         pass
-
-
-def healthy() -> bool:
-    req = urllib.request.Request(
-        f"http://{core.HOST}:{core.api_port()}/health", headers={"Authorization": f"Bearer {core.token()}"}
-    )
-    try:
-        with urllib.request.urlopen(req, timeout=1.5) as r:
-            return r.status == 200
-    except OSError:
-        return False
-
-
-def ensure() -> None:
-    """Start the server detached when it isn't answering; hooks and CLI both call this."""
-    if healthy():
-        return
-    log = (core.state_dir() / "server.log").open("a")
-    subprocess.Popen(
-        [sys.executable, str(Path(__file__).resolve().parents[1] / "av.py"), "server", "run"],
-        stdout=log,
-        stderr=log,
-        stdin=subprocess.DEVNULL,
-        start_new_session=True,
-        env=core.scrub_session_env(dict(os.environ)),
-    )
-    for _ in range(30):
-        if healthy():
-            return
-        time.sleep(0.1)
-    raise RuntimeError("av server did not start; see ~/.local/state/av/server.log")

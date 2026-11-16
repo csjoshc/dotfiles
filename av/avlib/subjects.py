@@ -69,3 +69,19 @@ def one(subject: Subject) -> Subject:
     """The subject a thread is kept under: a file as it is, an app with its origin as `shown` spells
     it. A page's row holds the app as it was opened; this is what every spelling of it has in common."""
     return subject if isinstance(subject, File) else App(subject.project, shown(subject))
+
+
+def _quote(path: str) -> str:
+    return (
+        f'"{path}"' if not path.replace("/", "").replace("_", "").replace("-", "").replace(".", "").isalnum() else path
+    )
+
+
+def names(spelling: str) -> tuple[str, str]:
+    """What a message calls a thread's subject: (as it is shown, as the argument of `av message
+    respond`). A file is its path, quoted as an argument where a shell would split it. An app is its
+    URL, bare in both: an origin holds nothing a shell splits on."""
+    subject = read(spelling)
+    if isinstance(subject, App):
+        return shown(subject), shown(subject)
+    return subject.path, _quote(subject.path)

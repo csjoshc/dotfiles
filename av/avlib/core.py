@@ -30,6 +30,12 @@ def content_port() -> int:
     return api_port() + 2
 
 
+def ports() -> tuple[int, int, int]:
+    """av's own ports: the API's, the shell's and the content's. The one list of them: the listeners
+    bind these, and the admission rule (proxy.upstream_origin) refuses each as an app's address."""
+    return api_port(), page_port(), content_port()
+
+
 def _state() -> Path:
     return Path(os.environ.get("AV_STATE", Path.home() / ".local" / "state" / "av"))
 
