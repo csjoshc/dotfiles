@@ -8,7 +8,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from typing import Any
 
 import pytest
-from avlib import core, opencode, registry, server, threads
+from avlib import core, deliver, opencode, registry, threads
 
 pytestmark = pytest.mark.pure
 
@@ -43,8 +43,8 @@ def service(tmp_path, monkeypatch):
 def file_request(subject, text):
     """File a request on a page an opencode session opened; (agent connected, request status)."""
     subject.write_text("x")
-    server.show(str(subject), "opencode", "ses_1", None, None, None)
-    result = server.submit_request(str(subject), "chat", text)
+    deliver.show(str(subject), "opencode", "ses_1", None, None, None)
+    result = deliver.submit_request(str(subject), "chat", text)
     return result["agentConnected"], threads.Thread(str(subject)).requests[result["request"]["id"]].status
 
 

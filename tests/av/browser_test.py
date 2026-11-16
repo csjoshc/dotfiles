@@ -19,7 +19,7 @@ from types import SimpleNamespace
 
 import fixture_upstream
 import pytest
-from avlib import core, kinds, registry, server, threads
+from avlib import core, deliver, kinds, registry, threads
 from fixture_upstream import Answer
 
 import av
@@ -309,7 +309,7 @@ def send_drafts(page, subject):
 def send_comment(page, doc, text):
     """Comment on what is selected, press Send, and return the one request the journal then holds."""
     add_comment(page, text)
-    [filed] = send_drafts(page, server.canonical(str(doc)))
+    [filed] = send_drafts(page, deliver.canonical(str(doc)))
     return filed
 
 
@@ -318,7 +318,7 @@ def test_two_comments_drafted_on_a_doc_reach_the_session_as_one_message(show, pa
     # red-first: exempt preservation; it passed on the client inlined by pages.py and must pass on av/client
     doc = tmp_path / "plan.md"
     doc.write_text("# Plan\n\nShip the `alpha` step first.\n\nThen review the **beta** step.\n")
-    subject = server.canonical(str(doc))
+    subject = deliver.canonical(str(doc))
     session, received = inbox
     page("open", show(doc, **session))
     comment_mode(page)
@@ -472,7 +472,7 @@ def test_a_page_script_cannot_file_a_request(show, page, tmp_path, opened):
     # The shell still files, and the user's comment is the one request any thread holds.
     select_row_again(page, 0)
     assert send_comment(page, report, "the only request").text == "the only request"
-    journal = threads.journal_path(server.canonical(str(report)))
+    journal = threads.journal_path(deliver.canonical(str(report)))
     # A page's journal exists from its open; a forged post would have written into one.
     others = [p for p in journal.parent.iterdir() if p != journal]
     assert journal.stat().st_size > 0
@@ -499,7 +499,7 @@ def test_bridge_messages_alone_never_draft_or_file_a_comment(page, opened):
     wait_for(lambda: page("eval", "window.heard")["result"] >= 50, "fifty more messages to arrive")
     assert drafts(page) == []
     assert page("get", "value", "#av-comment textarea")["value"] == ""
-    assert threads.Thread(server.canonical(str(report))).requests == {}
+    assert threads.Thread(deliver.canonical(str(report))).requests == {}
 
 
 # A page that says everything a bridge says, over and over. Each round ends on the two messages that name a
@@ -534,7 +534,7 @@ def test_messages_in_a_loop_leave_the_typed_comment_in_its_box(page, opened):
     assert box_is_open(page)
     assert about(page) == "a passage the page chose"
     assert drafts(page) == []
-    assert threads.Thread(server.canonical(str(report))).requests == {}
+    assert threads.Thread(deliver.canonical(str(report))).requests == {}
 
 
 FIRST, SECOND = "A paragraph with a tpyo.", "The production database settings."
@@ -578,7 +578,7 @@ def swap_page(page, opened):
 
 
 def test_a_message_after_the_click_does_not_change_what_send_now_files(page, swap_page):
-    subject = server.canonical(str(swap_page))
+    subject = deliver.canonical(str(swap_page))
     shown = [about(page)]
     page("type", "#av-comment textarea", "Delete this paragraph")
     shown.append(about(page))
@@ -596,7 +596,7 @@ def test_a_message_after_the_click_does_not_change_what_add_comment_drafts(page,
     assert f'"{FIRST}"' in listed and "Delete this paragraph" in listed
     page("click", "#av-drafts .av-send-all")
     wait_for(lambda: drafts(page) == [], "the drafts to clear once the server took them")
-    [filed] = threads.Thread(server.canonical(str(swap_page))).requests.values()
+    [filed] = threads.Thread(deliver.canonical(str(swap_page))).requests.values()
     assert (filed.kind, filed.text, filed.args) == ("element", "Delete this paragraph", ON_THE_FIRST)
 
 
@@ -970,7 +970,7 @@ def app(av_server, page, tmp_path):
             page("open", api_show(url=upstream.origin, project=str(project), **session))
             # The one page this test opened: its row names its thread.
             [row] = registry.load_pages().values()
-            return server.thread_key(row)
+            return deliver.thread_key(row)
 
         yield serve_and_open
 
@@ -1198,7 +1198,7 @@ def test_markup_in_a_picked_element_is_shown_as_text(page, opened):
     wait_for(lambda: drafts(page) == [], "the drafts to clear once the server took them")
     wait_for(lambda: HOSTILE in page("get", "text", "#av-entries")["text"], "the request to be listed in the thread")
     assert page("eval", made)["result"] == 0
-    [filed] = threads.Thread(server.canonical(str(report))).requests.values()
+    [filed] = threads.Thread(deliver.canonical(str(report))).requests.values()
     assert (filed.kind, filed.args["text"]) == ("element", HOSTILE)
 
 
@@ -1231,7 +1231,7 @@ def test_an_element_and_a_passage_reach_the_session_as_one_message(show, page, i
     (site / "report.html").write_text(
         html_page(f'<button {placed(0)} id="save">Save changes</button>', line(1, "Sales by month"))
     )
-    subject = server.canonical(str(site / "report.html"))
+    subject = deliver.canonical(str(site / "report.html"))
     session, received = inbox
     page("open", show(site / "report.html", **session))
     comment_mode(page)
@@ -1321,7 +1321,7 @@ def test_an_element_draft_is_listed_with_its_target_after_a_reload(page, opened)
     # Both are still the element requests they were made as.
     page("click", "#av-drafts .av-send-all")
     wait_for(lambda: drafts(page) == [], "the drafts to clear once the server took them")
-    filed = threads.Thread(server.canonical(str(report))).requests.values()
+    filed = threads.Thread(deliver.canonical(str(report))).requests.values()
     assert [(r.kind, r.args["selector"], r.args["text"]) for r in filed] == [
         ("element", "#save", "Save changes"),
         ("element", "#cancel", "Cancel"),
@@ -1449,7 +1449,7 @@ def test_a_drafted_target_is_highlighted_until_its_draft_is_removed_or_sent(page
     page("click", "#av-drafts .av-send-all")
     wait_for(lambda: drafts(page) == [], "the drafts to clear once the server took them")
     assert marked() == {"marks": 0, "passage": False, "image": False}
-    [filed] = threads.Thread(server.canonical(str(chart_doc))).requests.values()
+    [filed] = threads.Thread(deliver.canonical(str(chart_doc))).requests.values()
     assert (filed.kind, filed.args["tag"]) == ("element", "img")
 
 
@@ -1707,13 +1707,13 @@ def test_a_refused_send_shows_the_servers_reason(page, report_page):
     assert line.startswith(f"Not sent: one turn holds at most {TURN} requests.")
     assert "send again" not in line, "the same drafts would be refused again"
     assert len(drafts(page)) == TURN + 1, "every draft is kept"
-    assert threads.Thread(server.canonical(str(report_page))).requests == {}
+    assert threads.Thread(deliver.canonical(str(report_page))).requests == {}
 
     # With one draft removed the turn fits, and the same Send goes through.
     page("click", "#av-drafts .av-drop")
     page("click", "#av-drafts .av-send-all")
     wait_for(lambda: drafts(page) == [], "the drafts to clear once the server took them")
-    assert len(threads.Thread(server.canonical(str(report_page))).requests) == TURN
+    assert len(threads.Thread(deliver.canonical(str(report_page))).requests) == TURN
 
 
 def test_a_send_nothing_answers_keeps_the_drafts_and_says_to_send_again(page, report_page):
@@ -1729,7 +1729,7 @@ def test_a_send_nothing_answers_keeps_the_drafts_and_says_to_send_again(page, re
 
 
 def test_a_chat_message_nothing_answers_goes_back_in_its_box(page, report_page):
-    subject = server.canonical(str(report_page))
+    subject = deliver.canonical(str(report_page))
     page("network", "route", "**/request", "--abort")  # the post is dropped before it reaches the server
     page("fill", "#av-input", "add the totals")
     page("click", "#av-form button")
@@ -1749,7 +1749,7 @@ def test_a_chat_message_nothing_answers_goes_back_in_its_box(page, report_page):
 
 
 def test_a_comment_sent_now_that_nothing_answers_stays_in_its_box(page, report_page):
-    subject = server.canonical(str(report_page))
+    subject = deliver.canonical(str(report_page))
     select_row(page, MARCH)
     page("fill", "#av-comment textarea", "say by how much")
     page("network", "route", "**/request", "--abort")

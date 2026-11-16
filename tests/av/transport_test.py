@@ -13,7 +13,7 @@ import time
 
 import fixture_upstream
 import pytest
-from avlib import content, core, kinds, proxy, registry, server, subjects, threads, transport
+from avlib import content, core, deliver, kinds, proxy, registry, server, subjects, threads, transport
 from fixture_upstream import Answer
 from opened import frame_host, open_page
 
@@ -576,10 +576,10 @@ def test_a_stored_page_that_names_avs_own_port_is_refused_before_anything_is_sen
     as_json = [*token, ("Content-Type", "application/json")]
     status, headers, _ = ask(open_app(f"http://127.0.0.1:{api}"), "/api/request", "POST", as_json, filing)
     assert (status, headers.get_content_type()) == (502, "text/plain")
-    assert threads.Thread(server.canonical(str(notes))).requests == {}
+    assert threads.Thread(deliver.canonical(str(notes))).requests == {}
     # A server that filed nothing whoever asked would pass the line above: asked itself, the API files it.
     assert send(api, f"127.0.0.1:{api}", "POST", "/api/request", as_json, filing).status == 200
-    assert [filed.text for filed in threads.Thread(server.canonical(str(notes))).requests.values()] == [
+    assert [filed.text for filed in threads.Thread(deliver.canonical(str(notes))).requests.values()] == [
         "sent to a frame host"
     ]
     # A page whose app is no listener of av is served as before.
