@@ -15,8 +15,8 @@ The map is read from the working tree, not the pushed sha.
 pre-commit runs this at the pre-push stage. It reads git's ref list itself and hands the hook only the
 first pushed ref, as PRE_COMMIT_* variables; run as a plain git pre-push hook, it reads every ref on stdin.
 Logs are longrun.sh logs in this checkout's .agent-local/logs. A failing log still counts when every
-failure it shows is listed in the pushed tree's tests/known-failures.toml and it shows as many as pytest
-counted. It never runs the suite.
+failure it shows is listed in the pushed tree's tests/known-failures.toml by an entry whose review_by is not
+past, and it shows as many as pytest counted. It never runs the suite.
 """
 
 import fnmatch
@@ -27,7 +27,9 @@ import subprocess
 import sys
 import tomllib
 from collections.abc import Callable, Iterator
+from datetime import date, timedelta
 from pathlib import Path
+from typing import Any
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "tests"))
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "skills/shared/scripts"))
@@ -45,7 +47,10 @@ STRICT, FAST = ["--strict"], ["--fast"]
 CHANGED = [["--changed=origin/main"], ["--changed"]]  # run.sh's bare --changed is origin/main
 ALLOWLIST = "tests/known-failures.toml"
 KINDS = ("test",)
-KEYS = {"kind", "match", "why", "follow_up"}
+KEYS = {"kind", "match", "why", "follow_up", "review_by"}
+TEXT = ("match", "why", "follow_up")
+# The furthest review date an entry may carry, so each one is looked at again within a month.
+HORIZON = timedelta(days=30)
 # A match names a file or module (a `/` or `.`) before its first wildcard, so no entry excuses everything.
 NAMED = re.compile(r"[^*?\[]*[/.]")
 RUNNING, DIED = "running", "died"
@@ -78,18 +83,24 @@ def pushed(env: dict[str, str], stdin: str, cwd: Path = Path()) -> list[tuple[st
             if sha != ZERO and ref not in OPEN and not ref.startswith("refs/tags/")]
 
 
-def entries(text: str) -> list[dict[str, str]]:
-    """The allowlist: [[failure]] tables with exactly a kind, a match naming a file or module, a reason
-    and a follow-up, each match listed once. Anything else is refused, since a lax entry could excuse a
-    failure nobody reviewed, and a second copy would outlive the fix that removes the first."""
+def entries(text: str, today: date) -> list[dict[str, Any]]:
+    """The allowlist: [[failure]] tables with exactly a kind, a match naming a file or module, a reason,
+    a follow-up and a review_by date at most HORIZON after today, each match listed once. Anything else is
+    refused, since a lax entry could excuse a failure nobody reviewed, and a second copy would outlive the
+    fix that removes the first. A past review_by still loads: check() stops it excusing failures."""
     listed = tomllib.loads(text).get("failure", [])
     if not isinstance(listed, list) or not all(isinstance(entry, dict) for entry in listed):
         raise ValueError(f"{ALLOWLIST}: failures are [[failure]] tables, one per entry")
     for entry in listed:
-        if (set(entry) != KEYS or entry["kind"] not in KINDS
-                or not all(isinstance(entry[key], str) and entry[key].strip() for key in KEYS - {"kind"})):
-            raise ValueError(f"{ALLOWLIST}: each entry has exactly kind ({' or '.join(KINDS)}), match, why and "
-                             f"follow_up, none blank: {entry}")
+        # tomllib gives a datetime, a date subclass, for a timestamp; review_by is a bare date.
+        if (set(entry) != KEYS or entry["kind"] not in KINDS or type(entry["review_by"]) is not date
+                or not all(isinstance(entry[key], str) and entry[key].strip() for key in TEXT)):
+            absent = f" (missing {', '.join(sorted(KEYS - set(entry)))})" if KEYS - set(entry) else ""
+            raise ValueError(f"{ALLOWLIST}: each entry has exactly kind ({' or '.join(KINDS)}), match, why, "
+                             f"follow_up, none blank, and review_by, an unquoted YYYY-MM-DD date{absent}: {entry}")
+        if entry["review_by"] > today + HORIZON:
+            raise ValueError(f"{ALLOWLIST}: review_by is at most {HORIZON.days} days after today ({today}): "
+                             f"{entry['match']!r} has {entry['review_by']}")
         if not NAMED.match(entry["match"]):
             raise ValueError(f"{ALLOWLIST}: match names a test file or module before any wildcard: {entry['match']!r}")
     matches = [entry["match"] for entry in listed]
@@ -193,17 +204,26 @@ def failures(text: str, code: int, missing_fails: bool = False) -> list[tuple[st
     return found
 
 
-def listed(failure: tuple[str, str], allowed: list[dict[str, str]]) -> bool:
+def listed(failure: tuple[str, str], allowed: list[dict[str, Any]]) -> dict[str, Any] | None:
+    """The first entry that matches this failure, if any."""
     kind, name = failure
-    return any(entry["kind"] == kind and fnmatch.fnmatchcase(name, entry["match"]) for entry in allowed)
+    return next((entry for entry in allowed if entry["kind"] == kind and fnmatch.fnmatchcase(name, entry["match"])),
+                None)
+
+
+def expired_note(entry: dict[str, Any]) -> str:
+    return f"{entry['match']!r} expired on {entry['review_by']} (follow-up: {entry['follow_up']})"
 
 
 def check(refs: list[tuple[str, str]], root: Path, tree_of: Callable[[str], str],
           allowlist_of: Callable[[str], str], paths_of: Callable[[str], list[str] | None] | None = None,
-          stale_of: Callable[[str], dict[str, list[str]] | None] | None = None) -> str:
+          stale_of: Callable[[str], dict[str, list[str]] | None] | None = None,
+          today: Callable[[], date] = date.today) -> str:
     """Empty when every ref may be pushed, else why not and what to run. `paths_of` gives a pushed
     sha's paths changed against origin/main, or None when unknown; without them the push needs the --fast run.
-    `stale_of` gives the test-impact units with no passing run on a sha's content, None without a config."""
+    `stale_of` gives the test-impact units with no passing run on a sha's content, None without a config.
+    An allowlist entry whose review_by is before `today` excuses nothing: a failure it alone matches is
+    refused naming it, and one that matched no failure is a warning on stderr."""
     problems = []
     for ref, sha in dict.fromkeys(refs):
         stale = stale_of(sha) if stale_of else None
@@ -213,34 +233,48 @@ def check(refs: list[tuple[str, str]], root: Path, tree_of: Callable[[str], str]
             f"push-gate: {ref}: {len(stale)} test-impact unit(s) have no passing run on this commit's content:\n  "
             + "\n  ".join(f"{name}: {', '.join(why[:2]) or 'no passing run recorded'}" for name, why in sorted(stale.items())[:20])
             + f"\nRun:\n  {RUN_IMPACT}\nOr, by the log rule:\n")
-        tree, allowed = tree_of(sha), entries(allowlist_of(sha))
+        now = today()
+        tree, allowlist = tree_of(sha), entries(allowlist_of(sha), now)
+        allowed = [entry for entry in allowlist if entry["review_by"] >= now]
+        expired = [entry for entry in allowlist if entry["review_by"] < now]
         paths = paths_of(sha) if paths_of else None
         scoped = paths is not None and subset(paths)
         tails, kind, run = (([STRICT, *CHANGED], "--changed", RUN_CHANGED) if scoped
                             else ([STRICT, FAST], "--fast", RUN_FAST))
         unfinished: dict[str, Path] = {}
-        unexplained = None
+        unexplained: tuple[Path, list[str], list[str]] | None = None
+        cited: list[str] = []  # expired entries the refusal names, so they are not warned about twice
         for log, code in run_logs(root, tree, tails):
             if isinstance(code, str):
                 unfinished.setdefault(code, log)
                 continue
-            missing = [failure[1] for failure in failures(log.read_text(errors="replace"), code, not scoped)
-                       if not listed(failure, allowed)]
+            missing, lapsed_matches = [], []
+            for failure in failures(log.read_text(errors="replace"), code, not scoped):
+                if listed(failure, allowed):
+                    continue
+                lapsed = listed(failure, expired)
+                missing.append(f"{failure[1]}: entry {expired_note(lapsed)}" if lapsed else failure[1])
+                lapsed_matches += [lapsed["match"]] if lapsed else []
             if not missing:
                 break
-            unexplained = unexplained or (log, missing)
+            unexplained = unexplained or (log, missing, lapsed_matches)
         else:
             if unexplained:
-                log, missing = unexplained
-                problems.append(f"{units}push-gate: {ref}: the {kind} log for this tree fails on entries not in "
-                                f"{ALLOWLIST}:\n  " + "\n  ".join(missing) + f"\n  ({log})\n"
-                                "Fix them, or list each with a reason and follow-up, then run:\n  " + run)
+                log, missing, cited = unexplained
+                problems.append(f"{units}push-gate: {ref}: the {kind} log for this tree fails on entries "
+                                f"{ALLOWLIST} does not excuse:\n  " + "\n  ".join(missing) + f"\n  ({log})\n"
+                                "Fix them, or list each with a reason, follow-up and a review_by date "
+                                "(renewing an expired one), then run:\n  " + run)
             else:
                 waiting = (f"One is still running: {unfinished[RUNNING]}; wait for it.\n" if RUNNING in unfinished
                            else f"One died without finishing: {unfinished[DIED]}; start a new run.\n" if DIED in unfinished
                            else "")
                 problems.append(f"{units}push-gate: {ref}: no finished `tests/run.sh {kind}` log for tree {tree} "
                                 f"in {root / '.agent-local/logs'}.\n{waiting}Run:\n  {run}\nA passing log for this tree unblocks the push.")
+        for entry in expired:
+            if entry["match"] not in cited:
+                print(f"push-gate: warning: {ALLOWLIST}: entry {expired_note(entry)}; it excuses no failure now, "
+                      "renew or remove it", file=sys.stderr)
     return "\n".join(problems)
 
 

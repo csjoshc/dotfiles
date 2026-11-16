@@ -4,6 +4,7 @@ import os
 import subprocess
 import sys
 import tomllib
+from datetime import date
 from pathlib import Path
 
 import pytest
@@ -23,7 +24,10 @@ kind = "test"
 match = "wsl/tests/test_flaky.py::FlakyTests::test_flake"
 why = "known flake"
 follow_up = "fix the race"
+review_by = 2030-01-10
 """
+# The gate's clock in these tests, so an entry's review date never depends on the calendar.
+TODAY = date(2030, 1, 1)
 FAST = "tests/run.sh --fast"
 FAST_RUN = "~/dotfiles/skills/shared/scripts/longrun.sh start fast -- " + FAST
 
@@ -45,7 +49,7 @@ def write_log(root: Path, name: str, tree: str = TREE, command: str = "tests/run
 
 
 def gate(root: Path, refs: list[tuple[str, str]] = BRANCH, allowlist: str = LISTED) -> str:
-    return push_gate.check(refs, root, {SHA: TREE}.__getitem__, lambda sha: allowlist)
+    return push_gate.check(refs, root, {SHA: TREE}.__getitem__, lambda sha: allowlist, today=lambda: TODAY)
 
 
 @pytest.fixture
@@ -162,6 +166,7 @@ def test_only_allowlisted_failures_pass(tmp_path):
               "fail wsl 20s\npass skills 60s\n")
     write_log(root, "listed", code=1, body=listed)
     assert gate(root) == ""
+    assert gate(root, allowlist=LISTED.replace("2030-01-10", TODAY.isoformat())) == ""
 
     unlisted = listed.replace("fail wsl", "FAILED wsl/tests/test_new.py::NewTests::test_new - boom\nfail wsl")
     write_log(root, "listed", code=1, body=unlisted)
@@ -225,7 +230,10 @@ def test_main_deletes_and_tags_pass_through(tmp_path):
 @pytest.mark.pure
 def test_the_repo_allowlist_names_a_reason_and_follow_up_for_each_entry():
     entries = tomllib.loads((ROOT / "tests/known-failures.toml").read_text()).get("failure", [])
-    assert push_gate.entries((ROOT / "tests/known-failures.toml").read_text()) == entries
+    assert push_gate.entries((ROOT / "tests/known-failures.toml").read_text(), date.today()) == entries
+    assert all(type(entry["review_by"]) is date for entry in entries)
+    # mypy 2.x passes the edit_check hook's tests, so no entry excuses them.
+    assert not [entry["match"] for entry in entries if "test_edit_check" in entry["match"]]
 
 
 @pytest.mark.pure
@@ -234,6 +242,8 @@ def test_the_repo_allowlist_names_a_reason_and_follow_up_for_each_entry():
     pytest.param(LISTED + 'expires = "2027-01-01"\n', id="an-unknown-key"),
     pytest.param(LISTED.replace('kind = "test"', 'kind = "budget"'), id="an-unknown-kind"),
     pytest.param(LISTED.replace('why = "known flake"', 'why = " "'), id="a-blank-reason"),
+    pytest.param(LISTED.replace("review_by = 2030-01-10", 'review_by = "2030-01-10"'), id="a-review-date-as-text"),
+    pytest.param(LISTED.replace("review_by = 2030-01-10", "review_by = 2030-01-10T00:00:00"), id="a-review-datetime"),
     pytest.param(LISTED.replace("wsl/tests/test_flaky.py::FlakyTests::test_flake", "*"), id="every-failure"),
     pytest.param(LISTED.replace("wsl/tests/test_flaky.py::FlakyTests::test_flake", "*::test_flake"), id="any-file"),
     pytest.param(LISTED.replace("wsl/tests/test_flaky.py::FlakyTests::test_flake", "wsl*"), id="no-file-before-the-wildcard"),
@@ -250,14 +260,50 @@ def test_the_allowlist_refuses_shapes_that_excuse_too_much_or_nothing(tmp_path, 
 def test_the_allowlist_refuses_a_match_listed_twice():
     # The second copy excuses nothing more, and outlives the fix that removes the first.
     with pytest.raises(ValueError, match="known-failures.toml: .*listed twice.*test_flake"):
-        push_gate.entries(LISTED + LISTED)
+        push_gate.entries(LISTED + LISTED, TODAY)
 
 
 @pytest.mark.pure
 def test_an_allowlist_entry_names_a_file_or_module_then_may_wildcard():
     for match in ("skills/todo/scripts/test_todo_git.py::*", "wsl/tests/test_*.py::*::test_flake",
                   "logic_test.LogicTests.test_*"):
-        assert push_gate.entries(LISTED.replace("wsl/tests/test_flaky.py::FlakyTests::test_flake", match))
+        assert push_gate.entries(LISTED.replace("wsl/tests/test_flaky.py::FlakyTests::test_flake", match), TODAY)
+
+
+@pytest.mark.pure
+def test_an_allowlist_entry_needs_a_review_date():
+    with pytest.raises(ValueError, match="known-failures.toml: .*review_by"):
+        push_gate.entries(LISTED.replace("review_by = 2030-01-10\n", ""), TODAY)
+
+
+@pytest.mark.pure
+def test_a_review_date_more_than_30_days_out_is_refused():
+    # A far date is a permanent entry by another name.
+    with pytest.raises(ValueError, match="known-failures.toml: .*review_by.*2030-02-01"):
+        push_gate.entries(LISTED.replace("2030-01-10", "2030-02-01"), TODAY)
+    assert push_gate.entries(LISTED.replace("2030-01-10", "2030-01-31"), TODAY)
+
+
+@pytest.mark.pure
+def test_an_expired_entry_no_longer_excuses_a_failure(tmp_path, capsys):
+    root = tmp_path / "checkout"
+    write_log(root, "failing", code=1, body="FAILED wsl/tests/test_flaky.py::FlakyTests::test_flake - boom\nfail wsl 20s\n")
+    message = gate(root, allowlist=LISTED.replace("2030-01-10", "2029-12-31"))
+    assert "wsl/tests/test_flaky.py::FlakyTests::test_flake" in message
+    assert "fix the race" in message and "2029-12-31" in message
+    # The refusal names it; a separate warning would say it twice.
+    assert capsys.readouterr().err == ""
+
+
+@pytest.mark.pure
+def test_an_unused_expired_entry_only_warns(tmp_path, capsys):
+    root = tmp_path / "checkout"
+    write_log(root, "passing")
+    assert gate(root, allowlist=LISTED.replace("2030-01-10", "2029-12-31")) == ""
+    warning = capsys.readouterr().err.splitlines()
+    assert len(warning) == 1
+    assert "wsl/tests/test_flaky.py::FlakyTests::test_flake" in warning[0] and "2029-12-31" in warning[0]
+    assert gate(root) == "" and capsys.readouterr().err == ""
 
 
 CHANGED = "tests/run.sh --changed=origin/main"
@@ -267,7 +313,8 @@ SUBSET = ["tests/bootstrap/main_guard_test.py"]
 
 def scoped(root: Path, paths: list[str] | None, allowlist: str = LISTED) -> str:
     """The gate for a push whose paths changed against origin/main are `paths`; None when git cannot say."""
-    return push_gate.check(BRANCH, root, {SHA: TREE}.__getitem__, lambda sha: allowlist, lambda sha: paths)
+    return push_gate.check(BRANCH, root, {SHA: TREE}.__getitem__, lambda sha: allowlist, lambda sha: paths,
+                           today=lambda: TODAY)
 
 
 @pytest.mark.pure

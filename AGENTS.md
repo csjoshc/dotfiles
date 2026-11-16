@@ -118,7 +118,7 @@ A test that works in a copy of the checkout takes it with `impact.copy_checkout(
 Push gate: a pre-push hook (`utils/tools/push_gate.py`) lets a non-main branch push through when no test-impact unit is stale for the pushed commit; otherwise it wants a finished longrun log for the pushed tree in this checkout's `.agent-local/logs`, by the rules that follow.
 A second pre-push hook prints CCD and NCCD against `origin/main` (`coupling --against origin/main`) and fails a new loop, or a rise in NCCD that comes with a new link carrying no `link-ok:` reason.
 A push whose changed paths `tests/scope.py` maps to a subset of groups needs a finished `tests/run.sh --changed=origin/main` log, which keeps those groups' slow tests; a path in `everything` or one no group covers needs `tests/run.sh --fast` (`longrun.sh start fast -- tests/run.sh --fast`), and a `--strict` log satisfies either.
-A failing log counts only when every test failure is listed, with a reason and follow-up, in `tests/known-failures.toml`.
+A failing log counts only when every test failure is listed, with a reason, follow-up and a `review_by` date at most 30 days ahead, in `tests/known-failures.toml`; past its date an entry excuses nothing (unused, it only warns), so renew it after a re-check or remove it.
 Known limits: the gate reads `tests/suites.toml` from the working tree, not the pushed sha, and a `--changed` log whose selected suite skipped for a missing prerequisite still passes (a `--fast` log does not, and `--strict` turns that skip into a failure).
 `tests/run.sh` runs everything (bootstrap, iTerm2, WezTerm, WSL, Windows, skills suites), all tiers.
 A group's `files` table lives in `tests/suites.d/<group>.toml`, not `tests/suites.toml`, so new test files do not conflict.
