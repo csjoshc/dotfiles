@@ -336,6 +336,23 @@ def test_a_request_with_a_foreign_origin_never_reaches_the_upstream(servers, ups
     assert upstream.accepted() == 1
 
 
+def test_a_form_post_of_a_page_that_sends_no_referrer_reaches_the_upstream(servers, upstream):
+    # Under Referrer-Policy: no-referrer a browser posts a page's own form with `Origin: null`, and says in
+    # Sec-Fetch-Site that the page asks its own origin.
+    upstream.answers["/login"] = Answer(200, [("Content-Type", "text/plain")], b"signed in")
+    app = open_app(upstream.origin)
+    form = ("Content-Type", "application/x-www-form-urlencoded")
+    own = [("Origin", "null"), ("Sec-Fetch-Site", "same-origin"), form]
+    assert ask(app, "/login", "POST", own, b"user=ada")[::2] == (200, b"signed in")
+    [request] = upstream.requests
+    assert (request.values("Origin"), request.body) == (["null"], b"user=ada")
+    # The same Origin from anywhere else stays refused, and the app hears of none of it.
+    for site in ("cross-site", "same-site", "none"):
+        status, _, body = ask(app, "/login", "POST", [("Origin", "null"), ("Sec-Fetch-Site", site), form], b"user=x")
+        assert (status, b"signed in" in body) == (403, False), site
+    assert upstream.accepted() == 1
+
+
 def test_a_websocket_upgrade_with_a_foreign_origin_never_reaches_the_upstream(servers, upstream):
     app = open_app(upstream.origin)
     for what, origin in foreign_origins(app, upstream).items():

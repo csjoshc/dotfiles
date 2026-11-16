@@ -107,11 +107,19 @@ def from_av(headers: Headers) -> bool:
 
 
 def origin_ok(headers: Headers, frame_host: str) -> bool:
-    """Whether a request to a frame host may be forwarded, by its Origin alone: no Origin, or the
-    frame host's own. A WebSocket upgrade gets the same rule, since a browser sends its Origin with
-    one. Any other Origin is another site's page asking for the app, and is refused before the
-    upstream hears of it."""
-    return all(origin == f"http://{frame_host}" for origin in _values(headers, "Origin"))
+    """Whether a request to a frame host may be forwarded, by its Origin: no Origin, or the frame
+    host's own. A WebSocket upgrade gets the same rule, since a browser sends its Origin with one.
+    Any other Origin is another site's page asking for the app, and is refused before the upstream
+    hears of it.
+
+    One more passes: `null`, when Sec-Fetch-Site says `same-origin`. A page served with
+    Referrer-Policy: no-referrer posts its own forms with that Origin. Sec-Fetch-Site is the
+    browser's own word for who asks, which no script can set; from any other page it says
+    otherwise, and `null` stays refused."""
+    own_page = _values(headers, "Sec-Fetch-Site") == ["same-origin"]
+    return all(
+        origin == f"http://{frame_host}" or (origin == "null" and own_page) for origin in _values(headers, "Origin")
+    )
 
 
 def _bare(value: str) -> str:
@@ -157,8 +165,9 @@ def request_headers(headers: Headers, frame_host: str, upstream: str) -> Headers
     origin as `upstream_origin` gave it. Hop-by-hop headers are gone, but an upgrade keeps Connection and
     Upgrade, which its handshake is made of. Host is the upstream's own, since a dev server checks
     it. An Origin or a Referer that names the frame host names the upstream, as if the page had been
-    opened there. A document request asks for an unencoded body, so the bridge tag can be added to
-    it. Every other header is as it was sent, in the order sent."""
+    opened there; an Origin of `null` is what the app gets from such a page opened there, and goes on
+    as it is. A document request asks for an unencoded body, so the bridge tag can be added to it.
+    Every other header is as it was sent, in the order sent."""
     frame = f"http://{frame_host}"
     document = is_document(headers)
     gone = _hop_by_hop(headers) | {"host"}

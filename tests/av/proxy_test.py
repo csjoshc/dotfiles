@@ -192,6 +192,31 @@ def test_a_request_with_a_foreign_origin_is_refused():
     assert not proxy.origin_ok([("Origin", f"http://{FRAME}"), ("Origin", "https://example.com")], FRAME)
 
 
+def test_an_origin_of_null_passes_only_when_the_browser_says_the_page_asks_its_own_origin():
+    # A page served with Referrer-Policy: no-referrer posts its own forms with `Origin: null`. Sec-Fetch-Site
+    # is the browser's own word for who asks, and no script can set it.
+    own = [("Host", FRAME), ("Origin", "null"), ("Sec-Fetch-Site", "same-origin")]
+    assert proxy.origin_ok(own, FRAME)
+    assert proxy.origin_ok([("origin", "null"), ("sec-fetch-site", "same-origin")], FRAME)
+    # The app gets it as the page sent it, which is what it gets from that page opened directly.
+    assert values(proxy.request_headers(own, FRAME, UPSTREAM), "Origin") == ["null"]
+    elsewhere = {
+        "another site": [("Sec-Fetch-Site", "cross-site")],
+        "the page's shell, or another port of its host": [("Sec-Fetch-Site", "same-site")],
+        "an address typed or a bookmark": [("Sec-Fetch-Site", "none")],
+        "a client that says nothing": [],
+        "an empty header": [("Sec-Fetch-Site", "")],
+        "another letter case": [("Sec-Fetch-Site", "Same-Origin")],
+        "two answers": [("Sec-Fetch-Site", "same-origin"), ("Sec-Fetch-Site", "cross-site")],
+    }
+    for what, said in elsewhere.items():
+        assert not proxy.origin_ok([("Host", FRAME), ("Origin", "null"), *said], FRAME), what
+    # Sec-Fetch-Site passes no other Origin: the rule for those is the Origin itself.
+    for what, origin in FOREIGN.items():
+        if origin != "null":
+            assert not proxy.origin_ok([("Origin", origin), ("Sec-Fetch-Site", "same-origin")], FRAME), what
+
+
 def test_a_websocket_upgrade_with_a_foreign_origin_is_refused():
     # Decided from the headers alone: the guard above fails the test on any connection.
     for what, origin in FOREIGN.items():
