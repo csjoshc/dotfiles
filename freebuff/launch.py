@@ -3,10 +3,14 @@
 
 Freebuff has no tool-call hook, so this launcher is the enforcement point for `fbs`.
 A linked worktree, a non-repository directory, a feature branch, `login`/`doctor`,
-`--help`/`--version`, `--continue`, or an explicit `--cwd` pass through. The primary on
+`--help`/`--version`, or an explicit `--cwd` pass through. The primary on
 main claims a treehouse lease (falling back to .worktrees/) and opens Freebuff with
 --cwd there, and only when a Freebuff exists to run: a lease for a binary that cannot
-start would never be released.
+start would never be released. The lease is held as `freebuff`; nothing here learns when
+Freebuff ends, so the sweep in wsl/program_clone_lease.py returns it once it is idle.
+`--continue` on the primary on main is refused: Freebuff works in the directory it is
+started from (`--cwd` defaults to it), so the session would go on in the primary, and a
+freshly claimed worktree holds none of the work it would go on with.
 """
 
 import os
@@ -96,7 +100,7 @@ def open_claimed(executable: str, path: Path, argv: list[str]) -> int:
 
 
 def main(argv: list[str]) -> int:
-    if (any(arg in PASSTHROUGH for arg in argv) or "--continue" in argv
+    if (any(arg in PASSTHROUGH for arg in argv)
             or any(arg == "--cwd" or arg.startswith("--cwd=") for arg in argv)):
         return launch_here(argv)
     cwd = Path.cwd()
@@ -107,6 +111,10 @@ def main(argv: list[str]) -> int:
     branch = git(repo, "rev-parse", "--abbrev-ref", "HEAD")
     if is_linked(repo) or (branch is not None and branch not in PROTECTED):
         return launch_here(argv)
+    if "--continue" in argv:
+        print("freebuff-worktree: --continue here would go on in the primary checkout; run it in the "
+              "session's worktree, or name that with --cwd", file=sys.stderr)
+        return 1
     executable = binary()
     if not executable:
         print("freebuff-worktree: freebuff is not on PATH", file=sys.stderr)

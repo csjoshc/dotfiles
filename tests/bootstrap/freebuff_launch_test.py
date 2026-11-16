@@ -2,6 +2,7 @@
 
 import json
 import os
+import re
 import subprocess
 import sys
 from pathlib import Path
@@ -146,15 +147,25 @@ def test_a_failed_or_missing_lease_falls_back_to_a_worktree(tmp_path, treehouse_
     assert str(path) in git(repo, "worktree", "list", "--porcelain")
 
 
-def test_continue_passes_through_even_on_main(tmp_path):
+def test_continue_on_main_is_refused_and_passes_through_in_a_worktree(tmp_path):
     repo = repo_at(tmp_path / "repo")
     bin_dir = tmp_path / "bin"
     bin_dir.mkdir()
     binary, call_path = freebuff_recorder(bin_dir)
-    result = run(repo, bin_dir, "--continue", FREEBUFF_BIN=str(binary))
+    refused = run(repo, bin_dir, "--continue", FREEBUFF_BIN=str(binary))
+    assert refused.returncode == 1 and "would go on in the primary checkout" in refused.stderr
+    assert not call_path.exists() and git(repo, "worktree", "list", "--porcelain").count("worktree ") == 1
+    work = repo / ".worktrees/feat"
+    git(repo, "worktree", "add", "-q", "-b", "feat/x", str(work))
+    result = run(work, bin_dir, "--continue", FREEBUFF_BIN=str(binary))
     assert result.returncode == 0, result.stderr
-    assert json.loads(call_path.read_text()) == {
-        "cwd": str(repo), "argv": ["--trust-agents", "--continue"]}
+    assert json.loads(call_path.read_text()) == {"cwd": str(work), "argv": ["--trust-agents", "--continue"]}
+
+
+def test_the_launcher_and_the_worktree_guard_keep_agents_off_the_same_branches():
+    spelled = [set(re.findall(r'"(\w+)"', "".join(re.findall(r"^PROTECTED = .*$", (REPO / path).read_text(), re.M))))
+               for path in ("freebuff/launch.py", "skills/hooks/worktree-guard.py")]
+    assert spelled[0] == spelled[1] and "main" in spelled[0], spelled
 
 
 @pytest.mark.parametrize("args", [("login",), ("doctor",), ("--version",), ("-h",), ("--cwd", "/elsewhere")])
