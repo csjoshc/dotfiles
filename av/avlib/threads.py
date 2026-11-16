@@ -23,6 +23,10 @@ from avlib import core, kinds, subjects
 
 PHASES = ("start", "progress", "reply", "done", "needs-reply", "error")
 DONE = ("done", "error", "interrupted")
+# What a request's status can be, and the kinds of entry a thread shows. The page's client and its styles
+# name them too (client/shell.js, pages.py); tests/av/contract_test.py fails when one side moves alone.
+STATUSES = ("held", "waiting", "working", "done", "needs-reply", "error", "interrupted")
+ENTRIES = ("request", "phase")
 
 
 @dataclass
