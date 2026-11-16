@@ -34,7 +34,7 @@ class WindowsTmuxTests(unittest.TestCase):
                                f'local f = assert(io.open({json.dumps(report.as_posix())}, "w"))\n'
                                'f:write(w.json_encode({domain=c.default_domain, prog=c.default_prog, '
                                'domains=c.wsl_domains, env=c.set_environment_variables, '
-                               'tab_bar=c.enable_tab_bar})); f:close()\nreturn c\n',
+                               'tab_bar=c.enable_tab_bar, tabs_in_bar=c.show_tabs_in_tab_bar})); f:close()\nreturn c\n',
                                encoding="utf-8")
             env = dict(os.environ)
             env.pop("WEZTERM_FRONTEND", None)
@@ -52,7 +52,9 @@ class WindowsTmuxTests(unittest.TestCase):
         config = self.config()
         self.assertEqual(config["env"]["DOTFILES_HERDR_HOST"], "wezterm")
         self.assertIn("/herdr/attach.sh", config["domains"][0]["default_prog"][2])
-        self.assertFalse(config["tab_bar"])
+        # Herdr's drawn titlebar is that strip: the bar stays on and draws no tabs.
+        self.assertTrue(config["tab_bar"])
+        self.assertFalse(config["tabs_in_bar"])
 
     def test_explicit_tmux_attaches_in_the_wsl_domain(self):
         config = self.config("tmux")
