@@ -73,7 +73,7 @@ def test_page_names_cards_by_bead_id_for_the_pick_gesture():
     html = board.page(data, "proj")
     assert '<details class="card s-open" name="p-1" id="b-p-1">' in html
     # The summary names the card for a comment's description; the id is in it.
-    assert '<summary><span class="id">p-1</span> exempt orphans' in html
+    assert '<span class="id">p-1</span><span class="title">exempt orphans</span>' in html
 
 
 def test_page_escapes_issue_text():
@@ -86,13 +86,13 @@ def test_page_shows_blockers_and_parent():
     issues = [_issue("p-9.1", title="child", deps=[("p-9", "parent-child"), ("p-9", "blocks")]), _issue("p-9", title="epic", issue_type="epic")]
     data = _shape(issues, ready=["p-9"])
     html = board.page(data, "proj")
-    assert "blocked by p-9" in html and "← p-9" in html
+    assert "blocked by p-9" in html and "← p-9" in html and "s-blocked" in html
 
 
 def test_page_folds_closed_lane():
     data = _shape([_issue("p-1"), _issue("p-2", status="closed")], ready=["p-1"])
     html = board.page(data, "proj")
-    assert 'lane"><summary>Closed' in html and 'lane" open><summary>Ready' in html
+    assert '<details class="fold"><summary>Closed' in html and 'lane l-ready"><h2>Ready' in html
 
 
 def test_snapshot_path_lives_next_to_the_page(tmp_path: Path):
