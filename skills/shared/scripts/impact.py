@@ -36,7 +36,8 @@ test-impact.toml at the root of the repo:
   [env]                           # set for every unit; {scratch}, here and in `run`, is a directory made for that one run
   PYTHONPYCACHEPREFIX = "{scratch}/pyc"   # a cached .pyc answers an import without the source being read
   [[unit]]
-  files = ["tests/*_test.py"]     # one unit per tracked file that matches; `*` crosses `/`
+  files = ["tests/*_test.py"]     # one unit per tracked file that matches; `*` stays within a path
+                                  # segment, `**` crosses `/` (tests/**/*_test.py reaches every depth)
   exclude = ["tests/slow/*"]      # but not these
   run = "python3 -m pytest -q {file}"
   [[unit]]
@@ -86,6 +87,7 @@ import time
 import tomllib
 from collections.abc import Iterator
 from concurrent.futures import ThreadPoolExecutor
+from functools import cache
 from pathlib import Path
 
 CONFIG = "test-impact.toml"
@@ -146,6 +148,21 @@ def state(found: dict[str, str]) -> dict[str, str]:
     return found
 
 
+def match(path: str, glob: str) -> bool:
+    """Standard glob semantics: `*` and `?` match within a `/`-separated segment, `**` crosses it.
+    fnmatch lets `*` cross, which surprised a second repo: `tests/test_*.py` matched
+    `tests/test_utils/__init__.py`. A `**` that shares its segment is a `*`."""
+    @cache
+    def take(rest: tuple[str, ...], left: tuple[str, ...]) -> bool:
+        if not left:
+            return not rest
+        if left[0] == "**":
+            return take(rest, left[1:]) or (bool(rest) and take(rest[1:], left))
+        return bool(rest) and fnmatch.fnmatchcase(rest[0], left[0]) and take(rest[1:], left[1:])
+
+    return take(tuple(path.split("/")), tuple(glob.split("/")))
+
+
 def units(config: dict, files: list[str], inside: str | None = None) -> dict[str, str]:
     """Each unit's name and command; a `files` entry makes one unit per matching file, named after it.
     Only the units that run inside the unit named `inside`, or with none, only the ones that run here."""
@@ -155,8 +172,8 @@ def units(config: dict, files: list[str], inside: str | None = None) -> dict[str
             continue
         if "files" in entry:
             for name in files:
-                if (any(fnmatch.fnmatchcase(name, glob) for glob in entry["files"])
-                        and not any(fnmatch.fnmatchcase(name, glob) for glob in entry.get("exclude", ()))):
+                if (any(match(name, glob) for glob in entry["files"])
+                        and not any(match(name, glob) for glob in entry.get("exclude", ()))):
                     found[name] = entry["run"].replace("{file}", shlex.quote(name))
         else:
             found[entry["name"]] = entry["run"]
@@ -256,7 +273,7 @@ def sweep(slot: Path, names: set[str], keep: list[str]) -> None:
         inside = Path(folder).relative_to(slot)
         for name in [*subfolders, *files]:
             path = (inside / name).as_posix()
-            if path == ".git" or any(fnmatch.fnmatchcase(path, glob) for glob in keep):
+            if path == ".git" or any(match(path, glob) for glob in keep):
                 subfolders[:] = [sub for sub in subfolders if sub != name]
             elif path not in names and path not in folders:  # a tracked link to a directory is a name
                 target = slot / path

@@ -322,3 +322,23 @@ def test_a_folder_with_no_config_is_refused(tmp_path, monkeypatch, capsys):
     monkeypatch.chdir(tmp_path)
     assert impact.main(["run"]) == 2
     assert "no test-impact.toml" in capsys.readouterr().err
+
+
+@pytest.mark.pure
+def test_a_star_stays_in_a_path_segment_and_a_double_star_crosses_it():
+    # fnmatch's `*` crossed `/`: in a second repo `tests/test_*.py` matched tests/test_utils/__init__.py.
+    files = ["checks/a.check", "checks/deep/b.check", "checks/deep/deeper/c.check",
+             "tests/test_utils/__init__.py", "tests/test_utils/test_x.py"]
+
+    def found(*globs: str, exclude: list[str] | None = None) -> list[str]:
+        entry = {"files": list(globs), "run": "sh {file}"}
+        if exclude:
+            entry["exclude"] = exclude
+        return sorted(impact.units({"unit": [entry]}, files))
+
+    assert found("checks/*.check") == ["checks/a.check"]
+    assert found("checks/**/*.check") == files[:3], "`**` reaches every depth, one included"
+    assert found("checks/**/*.check", exclude=["checks/deep/**"]) == ["checks/a.check"]
+    assert found("tests/test_*.py") == []
+    assert found("tests/**/test_*.py") == ["tests/test_utils/test_x.py"]
+    assert impact.match("a/b/c", "a?/c") is False and impact.match("ab/c", "a?/c") is True
