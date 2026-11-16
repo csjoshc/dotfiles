@@ -224,3 +224,36 @@ def test_a_rex_pane_claims_without_a_herdr_label(tmp_path):
     assert result.returncode == 0, result.stderr
     assert json.loads(record.read_text()) == {"cwd": str(leased), "rex": "b1"}
     assert "herdr-worktree" not in result.stderr
+
+
+def unstartable(bin_dir: Path) -> Path:
+    """A Freebuff that is on PATH and executable, and that exec still refuses."""
+    binary = bin_dir / "freebuff"
+    binary.write_text("#!/nonexistent/interpreter\n")
+    binary.chmod(0o755)
+    return binary
+
+
+def test_a_freebuff_that_cannot_start_gives_its_lease_back(tmp_path):
+    repo = repo_at(tmp_path / "repo")
+    bin_dir = tmp_path / "bin"
+    bin_dir.mkdir()
+    leased = tmp_path / "leased"
+    leased.mkdir()
+    calls = bin_dir / "treehouse.txt"
+    treehouse = fake(bin_dir / "treehouse",
+                     f"import sys\nopen({str(calls)!r}, 'a').write(' '.join(sys.argv[1:]) + '\\n')\n"
+                     f"if sys.argv[1] == 'get': print({str(leased)!r})\n")
+    result = run(repo, bin_dir, FREEBUFF_BIN=str(unstartable(bin_dir)), TREEHOUSE_BIN=str(treehouse))
+    assert result.returncode == 1 and "freebuff-worktree:" in result.stderr
+    assert calls.read_text().splitlines()[1:] == [f"return {leased} --if-lease-holder=freebuff"]
+
+
+def test_a_freebuff_that_cannot_start_leaves_no_fallback_worktree(tmp_path):
+    repo = repo_at(tmp_path / "repo")
+    bin_dir = tmp_path / "bin"
+    bin_dir.mkdir()
+    result = run(repo, bin_dir, FREEBUFF_BIN=str(unstartable(bin_dir)))
+    assert result.returncode == 1 and "freebuff-worktree:" in result.stderr
+    assert git(repo, "worktree", "list", "--porcelain").count("worktree ") == 1
+    assert git(repo, "branch", "--list", "freebuff/*") == ""

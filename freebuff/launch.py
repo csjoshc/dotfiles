@@ -8,6 +8,7 @@ main claims a treehouse lease (falling back to .worktrees/) and opens Freebuff w
 --cwd there, and only when a Freebuff exists to run: a lease for a binary that cannot
 start would never be released. The lease is held as `freebuff`; nothing here learns when
 Freebuff ends, so the sweep in wsl/program_clone_lease.py returns it once it is idle.
+A Freebuff that fails to start gives its claim back here.
 `--continue` on the primary on main is refused: Freebuff works in the directory it is
 started from (`--cwd` defaults to it), so the session would go on in the primary, and a
 freshly claimed worktree holds none of the work it would go on with.
@@ -49,8 +50,11 @@ def run(cmd: list[str], cwd: Path, timeout: int = 60) -> subprocess.CompletedPro
         return subprocess.CompletedProcess(cmd, 1, "", f"{Path(cmd[0]).name}: {exc}")
 
 
-def claim(repo: Path) -> Path:
-    """Lease a worktree, or cut one under .worktrees; never returns the primary."""
+def claim(repo: Path) -> tuple[Path, list[list[str]]]:
+    """Lease a worktree, or cut one under .worktrees; never returns the primary.
+
+    With the path come the commands that give the claim back, for a Freebuff that then fails to start.
+    """
     stamp = f"{time.strftime('%Y%m%d-%H%M%S')}-{os.getpid()}"
     branch = f"freebuff/{stamp}"
     errors: list[str] = []
@@ -62,13 +66,15 @@ def claim(repo: Path) -> Path:
             printed = leased.stdout.strip().splitlines()
             path = Path(printed[-1]) if printed else None
             if path and path.is_dir():
-                return path
+                return path, [[treehouse, "return", str(path), "--if-lease-holder=freebuff"]]
         errors.append(leased.stderr.strip() or f"treehouse exited {leased.returncode}")
     # No pool, or treehouse refused: a fresh worktree still keeps this session out of the primary.
     path = repo / ".worktrees" / f"freebuff-{stamp}"
     cut = run(["git", "-C", str(repo), "worktree", "add", str(path), "-b", branch], repo)
     if cut.returncode == 0:
-        return path
+        # Neither is forced: both refuse once the worktree holds work.
+        return path, [["git", "-C", str(repo), "worktree", "remove", str(path)],
+                      ["git", "-C", str(repo), "branch", "-d", branch]]
     errors.append(cut.stderr.strip() or f"git worktree add exited {cut.returncode}")
     raise RuntimeError("; ".join(errors))
 
@@ -120,12 +126,21 @@ def main(argv: list[str]) -> int:
         print("freebuff-worktree: freebuff is not on PATH", file=sys.stderr)
         return 1
     try:
-        path = claim(repo)
+        path, undo = claim(repo)
     except (OSError, RuntimeError) as error:
         print(f"freebuff-worktree: cannot claim a worktree: {error}", file=sys.stderr)
         return 1
     print(f"freebuff-worktree: {path}", file=sys.stderr)
-    return open_claimed(executable, path, argv)
+    try:
+        return open_claimed(executable, path, argv)
+    except OSError:
+        # Nothing runs in the claim, and the sweep never sees a .worktrees one: give it back now.
+        for command in undo:
+            undone = run(command, repo)
+            if undone.returncode != 0:
+                print(f"freebuff-worktree: {path} is still claimed: {undone.stderr.strip()}", file=sys.stderr)
+                break
+        raise
 
 
 if __name__ == "__main__":
