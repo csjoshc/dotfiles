@@ -98,6 +98,7 @@ Add a hook only when a real failure mode points to it.
 | `merge-gate` | `PreToolUse`: shell and MCP merge, approval, protected-branch push and local merge attempts | halt | 5s |
 | `safety-check` | `SessionStart` in Claude Code and Devin: cc-safety-net blocks a test command in the session's own environment | warn in context | 10s |
 | `reply-gate` | `Stop`: a final reply over the word cap, code fences excluded | block once | 5s |
+| `unattended-prompt` | Devin `PermissionRequest`: an approval prompt while the Mac is idle, or the session has had no message from the user, for ten minutes (`UserPromptSubmit` notes the message) | block with what to do instead | 5s |
 
 `reply-gate` is a deliberate exception to "reserve `halt` for unambiguous, user-visible harms".
 The owner asked for a mechanical backstop to the brevity rule in `~/AGENTS.md`, which agents drift from in long sessions.

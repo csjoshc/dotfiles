@@ -28,6 +28,8 @@ WORKTREE_GUARD = REPO / "skills/hooks/worktree-guard.py"
 GUARD_MARK = "worktree-guard"
 EDIT_CHECK = REPO / "skills/hooks/edit_check.py"
 LINT_MARK = "edit_check"
+UNATTENDED = REPO / "skills/hooks/unattended-prompt.py"
+UNATTENDED_MARK = "unattended-prompt"
 SAFETY_CHECK = REPO / "skills/hooks/safety-check.sh"
 CHECK_MARK = "safety-check"
 REPLY_GATE = REPO / "skills/hooks/reply-gate.py"
@@ -372,6 +374,18 @@ def merge_lint(data: dict[str, Any], spec: dict[str, Any]) -> str | None:
     desired = {"matcher": spec["matcher"],
                "hooks": [{"type": "command", "command": python_command(str(EDIT_CHECK)), "timeout": spec["timeout"]}]}
     return replace_group(hook_groups(data, "PostToolUse"), desired, runs_lint)
+
+
+def runs_unattended(group: dict[str, Any]) -> bool:
+    return any(isinstance(h, dict) and UNATTENDED_MARK in str(h.get("command", "")) for h in group.get("hooks") or [])
+
+
+def merge_unattended(data: dict[str, Any], spec: dict[str, Any]) -> str | None:
+    """One group on each event the script needs: it notes the user's messages and refuses a prompt
+    nobody is there to answer. Another tool's group on the same event (a status line, say) stays."""
+    desired = {"matcher": spec["matcher"],
+               "hooks": [{"type": "command", "command": python_command(str(UNATTENDED)), "timeout": spec["timeout"]}]}
+    return worst([replace_group(hook_groups(data, event), desired, runs_unattended) for event in spec["events"]])
 
 
 def merge_reply(data: dict[str, Any], spec: dict[str, Any]) -> str | None:
