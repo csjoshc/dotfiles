@@ -399,7 +399,7 @@ def test_a_bridge_message_of_the_wrong_shape_or_over_a_cap_is_dropped(answers):
 
 # What a board's page carries for a press: the caps of its fields, and the verbs the server runs (act.py).
 STEPS = {"verbs": ["claim", "close", "unclaim", "reopen"], "caps": {"verb": 16, "bead": 200, "detail": 2048}}
-# What the shell of a board takes a press by: those caps, and every verb a button may hold, a step's or an ask's.
+# What the shell of a board takes a press by: those caps, and every verb a button may hold, a step's or the merge.
 PRESS = {"verbs": [*STEPS["verbs"], "merge"], "caps": STEPS["caps"]}
 # Each verb of an ask, with the text its request is filed under.
 ASKS = {"claim": "Start it", "close": "Finish it", "unclaim": "Hand it back", "reopen": "Reopen it", "merge": "Merge its pull request"}
@@ -483,6 +483,34 @@ def test_a_press_on_a_step_is_posted_as_its_verb_and_bead_only(answers):
         {"type": "init", "limits": {"text": 1}, "mode": "interact", "press": STEPS["caps"]},
         {"type": "init", "limits": {"text": 1}, "mode": "interact"},
     ]
+
+
+def test_a_confirm_carries_the_bead_and_the_number_the_panel_showed(answers):
+    # A press on Merge as the shell holds it, from a page that names another pull every way a report can.
+    said = {"verb": "merge", "bead": "p-1", "detail": "https://github.com/o/r/pull/8"}
+    report = {"type": "asked", "ask": said, "route": "/board/index.html?number=8"}
+    [checked] = answers("bridgeMessage", [[report, ARGS, PRESS]])
+    assert checked == report
+    # What the server answered for the bead's pull: the five things the panel shows, and no more is kept.
+    shown = {"repo": "o/r", "base": "main", "number": 7, "title": "Add <b>the</b> thing", "state": "open"}
+    [merging] = answers("mergeOf", [[checked["ask"]["bead"], {**shown, "head": "5f2c", "said": "dropped"}]])
+    assert merging == {"bead": "p-1", "pull": shown}
+    # Confirm posts the bead and the number shown: nothing else, and nothing the page said.
+    assert answers("confirmBody", [[merging]]) == [{"bead": "p-1", "number": 7}]
+    # An answer that is not a pull's shape opens no Confirm.
+    odd = [
+        {**shown, "number": "7"},
+        {**shown, "number": 0},
+        {**shown, "number": 7.5},
+        {**shown, "title": 5},
+        {**shown, "repo": None},
+        {name: value for name, value in shown.items() if name != "state"},
+        "o/r #7",
+        None,
+    ]
+    assert answers("mergeOf", [["p-1", answer] for answer in odd]) == [None] * len(odd)
+    # The verb of that press is the one the shell opens the section for.
+    assert answers("isMerge", [[checked], [{**checked, "ask": {**said, "verb": "claim"}}]]) == [True, False]
 
 
 def test_an_asked_report_is_taken_only_from_the_opened_file(answers):

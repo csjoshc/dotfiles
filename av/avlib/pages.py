@@ -189,11 +189,25 @@ def _css() -> str:
 #av-drafts .av-send-all {{ background: var(--btn); color: var(--on-btn); border: 0; border-radius: 4px;
   padding: .45em .8em; margin-top: .6em; cursor: pointer; font-weight: 600; width: 100%; font-size: 13px; }}
 #av-drafts .av-send-all:disabled {{ opacity: .6; cursor: default; }}
+/* The one pull request a press on a board's Merge is about, and the Confirm that merges it. */
+#av-merge {{ border-top: 1px solid var(--s0); padding: .6em .8em; font-size: 13px; }}
+#av-merge[hidden], #av-merge [hidden] {{ display: none; }}
+#av-merge h2 {{ font-size: 11px; font-weight: 600; margin: 0 0 .4em; }}
+#av-merge dl {{ display: grid; grid-template-columns: max-content 1fr; gap: .2em .8em; margin: 0; }}
+#av-merge dt {{ font-weight: 600; }}
+#av-merge dd {{ margin: 0; min-width: 0; overflow-wrap: anywhere; }}
+#av-merge .av-merge-said {{ margin: .6em 0 0; overflow-wrap: anywhere; }}
+#av-merge .av-row {{ display: flex; gap: .4em; margin-top: .6em; justify-content: flex-end; }}
+#av-merge .av-row button {{ padding: .3em .8em; border-radius: 4px; cursor: pointer; font: inherit; font-size: 13px; }}
+#av-merge .av-cancel {{ background: var(--bg); color: var(--fg); border: 1px solid var(--s1); }}
+#av-merge .av-confirm {{ background: var(--btn); color: var(--on-btn); border: 0; font-weight: 600; }}
+#av-merge button:disabled {{ opacity: .6; cursor: default; }}
 /* Its own colour is the one the shell's body already has: the rule is from when the panel was put
    into a page and took that page's text colour. */
 #av-failed {{ border: 1px solid var(--err); border-radius: 4px; padding: .4em .6em; margin: .5em .8em;
   color: var(--fg); font-size: 13px; overflow-wrap: anywhere; }}
-#av-theme:focus-visible, #av-pick:focus-visible, #av-drafts button:focus-visible, #av-comment button:focus-visible {{
+#av-theme:focus-visible, #av-pick:focus-visible, #av-drafts button:focus-visible, #av-comment button:focus-visible,
+#av-merge button:focus-visible {{
   outline: 2px solid var(--accent); outline-offset: 2px; }}
 """
 
@@ -214,6 +228,21 @@ _PANEL_HTML = """
     <h2>Drafted comments</h2>
     <ul></ul>
     <button class="av-send-all" type="button">Send comments</button>
+  </section>
+  <section id="av-merge" aria-labelledby="av-merge-title" hidden>
+    <h2 id="av-merge-title">Merge pull request</h2>
+    <dl>
+      <dt>Repo</dt><dd data-pull="repo"></dd>
+      <dt>Base</dt><dd data-pull="base"></dd>
+      <dt>Number</dt><dd data-pull="number"></dd>
+      <dt>Title</dt><dd data-pull="title"></dd>
+      <dt>State</dt><dd data-pull="state"></dd>
+    </dl>
+    <p class="av-merge-said" role="status"></p>
+    <div class="av-row">
+      <button class="av-cancel" type="button">Cancel</button>
+      <button class="av-confirm" type="button" hidden>Confirm merge</button>
+    </div>
   </section>
   <p id="av-failed" role="alert" hidden></p>
   <form id="av-form" onsubmit="return false">
@@ -280,7 +309,7 @@ def framed_page(
     It is in data-src, not src: the client starts the load once it listens, so it misses nothing the
     frame says. No referrer goes with the load: the shell's address holds the signed id.
     An app's frame says it holds an app, whose comments keep the route they were made on. A board's says
-    it holds a board: the one page whose buttons run a step or file an ask. The server decides which page
+    it holds a board: the one page whose buttons run a step or open the panel's merge. The server decides which page
     that is, and gives `steps` for it and no other: what act.py tells a board's client."""
     frame = (
         f'<iframe class="av-frame" title="{escape(title)}" sandbox="{_SANDBOX}" referrerpolicy="no-referrer" '

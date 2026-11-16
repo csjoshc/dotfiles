@@ -347,3 +347,37 @@ def test_a_fix_the_tracker_refuses_stays_a_finding(world: World, monkeypatch: py
         assert world.bd.beads[task]["status"] == "open"
     # No memory of the refusal: the same close is asked for on each refresh.
     assert asked == [["bd", "close", task, "--reason", "PR #7 merged"]] * 2
+
+
+def test_a_task_merged_from_the_board_is_closed_by_the_next_refresh(world: World, fixes, monkeypatch: pytest.MonkeyPatch):
+    task = world.bd.create("one task", external_ref="gh-7")
+    world.bd.run(f"bd update {task} --claim")
+    world.gh[7] = "open"
+    head = "5f2c1e0d9b8a7c6d5e4f3a2b1c0d9e8f7a6b5c4d"
+    ran: list[list[str]] = []
+
+    def view(_project: Path, number: int) -> str:
+        [listed] = [pull for pull in json.loads(world.listed(world.root)) if pull["number"] == number]
+        seen = {"title": "t", "mergeable": "MERGEABLE", "baseRefName": "main", "headRefOid": head, "url": f"https://github.com/o/r/pull/{number}"}
+        return json.dumps(listed | seen)
+
+    def run(_project: Path, argv: list[str], _timeout: float) -> tuple[int, str]:
+        ran.append(argv)
+        if argv[0] == "gh":
+            world.gh[int(argv[3])] = "merged"  # what GitHub does with the merge call
+        return 0, ""
+
+    monkeypatch.setattr(pulls, "_view", view)
+    monkeypatch.setattr(act, "_run", run)
+    # The board offers the merge of the open pull, by the bead alone.
+    assert 'data-av-ask="merge"' in _refreshed(world) and fixes == []
+    # Confirmed in the panel: the server's own merge, for the number the panel showed.
+    assert act.merge(world.root, task, 7).done
+    assert ran[-1] == ["gh", "pr", "merge", "7", "--merge", "--match-head-commit", head]
+    assert [argv[0] for argv in ran] == ["git", "git", "gh"]
+    # The merge leaves the tracker alone; the refresh that follows closes the task, naming the pull.
+    assert world.bd.beads[task]["status"] == "in_progress" and fixes == []
+    html = _refreshed(world)
+    assert fixes == [["bd", "close", task, "--reason", "PR #7 merged"]]
+    assert world.bd.beads[task]["status"] == "closed"
+    assert _shown(html, task) == "done" and 'data-av-ask="merge"' not in html

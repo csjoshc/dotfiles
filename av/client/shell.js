@@ -2,12 +2,12 @@
 // passage they select or an element they click. The shell of a markdown doc, of an HTML page and of
 // an app all load it. A doc's text is in the shell, and what is pointed at is read here; an HTML page
 // or an app runs in a frame on another origin, and its bridge (bridge.js) reports it from there. Only
-// this file files a request, and only it has the server run a step of a board.
+// this file files a request, and only it has the server run a step of a board or merge a pull request.
 
 import {
-  answeredMessage, askRequest, bridgeMessage, cutPassage, drawMarks, highlightMessage, initMessage, keepsRoute,
-  modeMessage, onMoved, pickKey, pickTarget, quoteRequest, readElement, requestFor, shownText, stepBody, takesAsk,
-  themeMessage,
+  MERGE, answeredMessage, bridgeMessage, confirmBody, cutPassage, drawMarks, highlightMessage, initMessage, isMerge,
+  keepsRoute, mergeOf, modeMessage, onMoved, pickKey, pickTarget, quoteRequest, readElement, requestFor, shownText,
+  stepBody, takesAsk, themeMessage,
 } from "./capture.js";
 
 // The server serves this file from /p/<signed id>/client/, so its own URL names the page it
@@ -16,10 +16,9 @@ const base = new URL("..", import.meta.url).href.replace(/\/$/, "");
 const pageId = base.slice(base.lastIndexOf("/") + 1);
 // What the server's kinds registry says about requests, carried on the tag that loads this file:
 // the caps a request is cut to, the panel's label for each kind, and the arguments that sum up what
-// a request of each kind points at, and the verbs of an ask with the text each is filed under. A
-// board's page carries `steps` as well: the verbs the server runs on a press, and the caps of a
-// press's fields. None is defined here.
-const { limits, labels, summaries, asks, steps } = JSON.parse(document.querySelector("script[data-av-kinds]").dataset.avKinds);
+// a request of each kind points at. A board's page carries `steps` as well: the verbs the server
+// runs on a press, and the caps of a press's fields. None is defined here.
+const { limits, labels, summaries, steps } = JSON.parse(document.querySelector("script[data-av-kinds]").dataset.avKinds);
 const statusEl = document.querySelector("#av-status");
 const entriesEl = document.querySelector("#av-entries");
 const input = document.querySelector("#av-input");
@@ -334,28 +333,95 @@ if (frame) {
   // Whether the frame holds a project's board, the page av generates: the server says so on the
   // frame, and refuses an ask filed on any other page whatever a client does.
   const board = frame.hasAttribute("data-board");
-  // What a press on a board button may hold: a step the server runs, or an ask filed for the agent.
-  const press = board && steps ? { verbs: [...steps.verbs, ...Object.keys(asks)], caps: steps.caps } : null;
+  // What a press on a board button may hold: a step the server runs, or the merge the panel confirms.
+  const press = board && steps ? { verbs: [...steps.verbs, MERGE], caps: steps.caps } : null;
+  // One post of the shell to its server, as the page's own: {ok, answer} with what the server
+  // answered, or {ok: false, said} with why there is none. An answer that is not 200 is the server's
+  // refusal, and its body the reason.
+  const post = async (route, body) => {
+    try {
+      const r = await fetch(`${base}/${route}`, {
+        method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(body),
+      });
+      if (r.ok) return { ok: true, answer: await r.json() };
+      return { ok: false, said: (await r.text()).trim() || `the server answered ${r.status}` };
+    } catch {
+      return { ok: false, said: "the page server did not answer" };
+    }
+  };
   // Has the server run the step of a press, and tells the frame what bd answered, for the pressed
   // button to show. No request is filed: no agent is part of a step. What bd refused is also said in
   // the panel's line, which a reload of the frame leaves where it is.
   const run = async (step) => {
     failedEl.hidden = true;
-    let answer;
-    try {
-      const r = await fetch(`${base}/act`, {
-        method: "POST", headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(step),
-      });
-      // An answer that is not 200 is the server's refusal, and its body the reason.
-      answer = r.ok ? await r.json() : { done: false, said: (await r.text()).trim() || `the server answered ${r.status}` };
-    } catch {
-      answer = { done: false, said: "the page server did not answer" };
-    }
-    const told = answeredMessage(frameOrigin, step, answer);
+    const got = await post("act", step);
+    const told = answeredMessage(frameOrigin, step, got.ok ? got.answer : { done: false, said: got.said });
     if (frame.contentWindow) tellFrame(told);
     if (!told.message.done) say(`Not done (${step.verb} ${step.bead}): ${told.message.said || "bd gave no answer"}`);
   };
+
+  // The merge section of the panel: the one place a pull request is merged from. It is in the shell,
+  // so no script of the framed page can read it or press in it. A press on the board's Merge button
+  // only opens it, and gives it a bead: the pull shown is the one the server read for that bead, and
+  // Confirm posts that bead and the number shown. The server checks that the post is the shell's own.
+  const mergeEl = document.querySelector("#av-merge");
+  const mergeSaid = mergeEl.querySelector(".av-merge-said");
+  const confirm = mergeEl.querySelector(".av-confirm");
+  const cancel = mergeEl.querySelector(".av-cancel");
+  // What the section is open for, {bead, pull, over}; `pull` is null until the server has answered,
+  // and `over` is set once there is no Confirm left to press: the merge was answered, or no pull was
+  // read. Until then the section is about that one pull, and a further report from the page changes
+  // nothing in it, so a page cannot swap the pull under a Confirm about to be pressed.
+  let merging = null;
+  const showPull = (pull) => {
+    for (const el of mergeEl.querySelectorAll("[data-pull]")) {
+      // As text: each value is what gh said, and a title is whatever its author wrote.
+      const value = pull?.[el.dataset.pull] ?? "";
+      el.textContent = el.dataset.pull === "number" && pull ? `#${value}` : value;
+    }
+  };
+  const openMerge = async (bead) => {
+    if (merging && !merging.over) return;
+    const opened = merging = { bead, pull: null, over: false };
+    showPull(null);
+    mergeSaid.textContent = "Reading the pull request…";
+    confirm.hidden = true;
+    cancel.textContent = "Cancel";
+    mergeEl.hidden = false;
+    const got = await post("pull", { bead });
+    // Cancelled while gh was asked: the answer is for a section that is no longer open.
+    if (merging !== opened) return;
+    const read = got.ok ? mergeOf(bead, got.answer) : null;
+    if (!read) {
+      mergeSaid.textContent = `Nothing to merge: ${got.ok ? "the server's answer was not a pull request" : got.said}.`;
+      cancel.textContent = "Close";
+      opened.over = true;
+      return;
+    }
+    opened.pull = read.pull;
+    showPull(read.pull);
+    mergeSaid.textContent = "Nothing merges until you press Confirm merge.";
+    confirm.disabled = false;
+    confirm.hidden = false;
+  };
+  cancel.addEventListener("click", () => { merging = null; mergeEl.hidden = true; });
+  confirm.addEventListener("click", async () => {
+    const confirmed = merging;
+    if (!confirmed?.pull || confirmed.over) return;
+    // One Confirm, one post: the buttons take no press until the server has answered, and the
+    // section then shows what came of it, with no Confirm left to press again.
+    confirm.disabled = cancel.disabled = true;
+    mergeSaid.textContent = "Merging…";
+    const got = await post("merge", confirmBody(confirmed));
+    const said = got.ok && typeof got.answer?.said === "string" ? got.answer.said : "";
+    // The result, the check that stopped it, or gh's own error: the server's words, as text.
+    mergeSaid.textContent = got.ok ? said || (got.answer?.done === true ? "Merged." : "Not merged.") : `Not merged: ${got.said}.`;
+    confirm.hidden = true;
+    cancel.disabled = false;
+    cancel.textContent = "Close";
+    confirmed.over = true;
+  });
   const opened = new URL(address).pathname;
   const unavailable = document.querySelector("#av-unavailable");
   // Each document the frame loads says `ready` once, around the frame's load event. A load with no
@@ -377,9 +443,10 @@ if (frame) {
       // With the toggle on, the bridge reports that click as a pick and never as an ask.
       // Only from the board itself: a file a link took the frame to runs and asks for nothing.
       if (picking || !takesAsk(message.route, opened)) return;
-      // A step is run by the server, from its verb and its bead alone. Any other verb is asked of the agent.
-      if (steps.verbs.includes(message.ask.verb)) run(stepBody(message));
-      else file([askRequest(message, asks)], "Nothing was asked");
+      // A step is run by the server, from its verb and its bead alone. A press on Merge files nothing
+      // and merges nothing: it opens the panel's merge section for its bead, and nothing else it says is used.
+      if (isMerge(message)) openMerge(message.ask.bead);
+      else run(stepBody(message));
     } else if (message.type === "ready") {
       if (waiting) { clearTimeout(waiting); waiting = 0; } else unmatched = true;
       unavailable.hidden = true;

@@ -119,3 +119,40 @@ def test_a_page_loads_the_client_by_url():
         [(attributes, code)] = re.findall(r"<script\b([^>]*)>(.*?)</script>", html, re.DOTALL)
         assert f'src="/p/{signed}/client/shell.js"' in attributes
         assert code == ""
+
+
+def test_the_panel_holds_a_hidden_merge_confirm_outside_the_frame():
+    html = pages.framed_page("index.html", ADDRESS, "s.ig", steps=act.CLIENT)
+    # Each element with the ids of the elements it is in, and the tags of those.
+    found: list[tuple[str, dict, list[str], list[str]]] = []
+
+    class Tags(HTMLParser):
+        open: list[tuple[str, str]] = []
+
+        def handle_starttag(self, tag, attrs):
+            self.handle_startendtag(tag, attrs)
+            if tag != "meta":
+                self.open.append((tag, dict(attrs).get("id") or ""))
+
+        def handle_startendtag(self, tag, attrs):
+            found.append((tag, dict(attrs), [i for _, i in self.open if i], [t for t, _ in self.open]))
+
+        def handle_endtag(self, tag):
+            if tag in [t for t, _ in self.open]:
+                while self.open.pop()[0] != tag:
+                    pass
+
+    Tags().feed(html)
+    [(_, section, inside, within)] = [e for e in found if e[1].get("id") == "av-merge"]
+    # Hidden until a press on Merge, in the shell's own panel and in no frame.
+    assert "hidden" in section and inside == ["av-panel"] and "iframe" not in within
+    in_section = [(tag, held) for tag, held, ids, _ in found if "av-merge" in ids]
+    buttons = [held["class"] for tag, held in in_section if tag == "button"]
+    assert buttons == ["av-cancel", "av-confirm"]
+    # A place for each thing the server read of the pull, and a line for what came of the merge.
+    assert [held["data-pull"] for _, held in in_section if "data-pull" in held] == ["repo", "base", "number", "title", "state"]
+    assert [held.get("role") for _, held in in_section if held.get("class") == "av-merge-said"] == ["status"]
+    # The frame is one element with nothing in it: the page it loads is another document, on another origin.
+    assert [tag for tag, _, _, tags in found if "iframe" in tags] == []
+    # Every shell has the one panel, so the section is in each, and only a board's shell is told of a press.
+    assert 'id="av-merge"' in pages.doc_page("t", "", "s.ig")

@@ -114,12 +114,8 @@ document.addEventListener("click", (event) => {
   const ask = event.target.closest("[data-av-ask]");
   if (ask) {
     // av's bridge reports the press to the shell: the page says only that it was made. A merge is
-    // filed as a request for the agent.
-    if (ask.dataset.avAsk === "merge") {
-      ask.textContent = "Asked";
-      setTimeout(() => { ask.textContent = "Ask"; }, 1500);
-      return;
-    }
+    // shown and confirmed in the shell's panel, outside this page, and nothing comes back to the button.
+    if (ask.dataset.avAsk === "merge") return;
     // A step is run by the av server, and its answer comes back as `av-answered` below. Until then the
     // button takes no second press. With no answer, as in a page opened outside av, it is put back.
     ask.textContent = "Running…";

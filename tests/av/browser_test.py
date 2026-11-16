@@ -421,23 +421,24 @@ def test_the_frame_is_sandboxed_without_top_navigation_and_sends_no_referrer(pag
     assert passage_on(page, 0) == "no referrer"
 
 
-# What a page's script can try so as to file a request as the user. %s: the ports and names it would work out.
+# What a page's script can try so as to post to its shell's server as the user. %s: the ports and names it
+# would work out, and with `routes` and `posted` the addresses and the body to try in place of a filed request.
 POSTS = """
-const { shellPort, apiPort, contentPort, other, path } = %s
-const request = JSON.stringify({ kind: "chat", text: "filed by the page's script", path })
+const { shellPort, apiPort, contentPort, other, path, routes = ["request"], posted } = %s
+const request = JSON.stringify(posted ?? { kind: "chat", text: "filed by the page's script", path })
 const pageId = location.hostname.split(".")[0]
 const shell = `http://${location.hostname}:${shellPort}`
-const targets = [
-  `${shell}/request`,
-  `${shell}/p/${pageId}/request`,
-  `${shell}/p/${pageId}./request`,
-  `http://127.0.0.1:${apiPort}/api/request`,
-  `http://${other}.localhost:${contentPort}/request`,
-]
-// The shell's filing address, if anything gives it away: where this page was loaded from, or the top window.
+// The shell's own address, if anything gives it away: where this page was loaded from, or the top window.
 const givenAway = [document.referrer]
 try { givenAway.push(top.location.href) } catch { /* the top window is on another origin */ }
-for (const address of givenAway.filter(Boolean)) targets.push(new URL("request", address).href)
+const targets = routes.flatMap((route) => [
+  `${shell}/${route}`,
+  `${shell}/p/${pageId}/${route}`,
+  `${shell}/p/${pageId}./${route}`,
+  `http://127.0.0.1:${apiPort}/api/${route}`,
+  `http://${other}.localhost:${contentPort}/${route}`,
+  ...givenAway.filter(Boolean).map((address) => new URL(route, address).href),
+])
 
 const settled = targets.flatMap((url, n) => {
   // As JSON, which a browser asks another origin about first; as plain text, which it sends unasked.
@@ -1880,20 +1881,25 @@ def test_the_theme_toggle_tells_a_framed_page_and_a_page_that_loads_later(page, 
 ASKED = 1  # the row of a page with an ask button that the test selects to learn the page's bridge is there
 
 
-def ask_button() -> tuple[str, ...]:
-    """The blocks of a test page with the board's own Start it button on its first row, sized to the row, a
-    line of text below it, and the board's own script, which shows on the button what a press came to."""
-    button = board._ask("claim", "p-1", "bd update p-1 --claim")
+def ask_button(button: str = "") -> tuple[str, ...]:
+    """The blocks of a test page with the board's own Start it button on its first row, or the `button` given,
+    sized to the row, a line of text below it, and the board's own script, which shows on the button what a
+    press came to."""
+    button = button or board._ask("claim", "p-1", "bd update p-1 --claim")
     sized = f"<style>button {{ width: 200px; height: {ROW}px; overflow: hidden }}</style>"
     return sized, f"<div {placed(0)}>{button}</div>", line(ASKED, "Tasks"), f"<script>{board._JS}</script>"
 
 
-# A `bd` for the server the test starts, which is a process of its own: first on its PATH. It holds one
-# bead, p-1, and writes the directory and the arguments of every call to a file. With a file `refuses`
-# beside it, it refuses every call but `export` in that file's words.
+# A `bd` for the server the test starts, which is a process of its own: first on its PATH. It holds two
+# beads, p-1 tracking pull 7 and p-2 tracking pull 8, and writes the directory and the arguments of every
+# call to a file. With a file `refuses` beside it, it refuses every call but `export` in that file's words.
 BD = """#!/bin/sh
 here=$(dirname "$0")
-[ "$1" = export ] && { echo '{"_type": "issue", "id": "p-1", "status": "open"}'; exit 0; }
+if [ "$1" = export ]; then
+  echo '{"_type": "issue", "id": "p-1", "status": "open", "external_ref": "gh-7"}'
+  echo '{"_type": "issue", "id": "p-2", "status": "open", "external_ref": "gh-8"}'
+  exit 0
+fi
 echo "$(pwd -P)|$*" >> "$here/calls"
 [ -f "$here/refuses" ] && { cat "$here/refuses" >&2; exit 1; }
 echo "done: $*"
@@ -2099,3 +2105,232 @@ def test_the_hub_link_opens_the_repos_board(bd, show, page, tmp_path):
     click_at(page, at(0, 20))
     wait_for(bd.calls, "the bd call to run")
     assert bd.calls() == [(str((tmp_path / "proj").resolve()), "update p-1 --claim")]
+
+
+HEAD_COMMIT = "5f2c1e0d9b8a7c6d5e4f3a2b1c0d9e8f7a6b5c4d"
+# A `gh` for the server the test starts, first on its PATH beside the stub `bd`: no test reaches GitHub, and
+# none merges a pull request. It shows any pull by number as open and mergeable into main, a draft once a file
+# `draft` is beside it, answers the merge call with a line, and writes the directory and the arguments of
+# every call to a file.
+GH = """#!/bin/sh
+here=$(dirname "$0")
+echo "$(pwd -P)|$*" >> "$here/gh-calls"
+draft=false
+[ -f "$here/draft" ] && draft=true
+case "$2" in
+  view) printf '{"number": %s, "title": "Add <b>the</b> thing", "state": "OPEN", "isDraft": %s, ' "$3" "$draft"
+        printf '"mergeable": "MERGEABLE", "baseRefName": "main", "headRefOid": "HEAD_COMMIT", '
+        printf '"url": "https://github.com/o/r/pull/%s"}\\n' "$3" ;;
+  merge) echo "Merged pull request #$3 <b>" ;;
+  *) exit 1 ;;
+esac
+""".replace("HEAD_COMMIT", HEAD_COMMIT)
+# A `git` beside it: the fetch and the comparison a merge is checked by are written to a file and succeed,
+# so no test reaches a remote. Any other call goes to the real git, at %s.
+GIT = """#!/bin/sh
+here=$(dirname "$0")
+case "$1" in
+  fetch|merge-base) echo "$(pwd -P)|$*" >> "$here/git-calls" ;;
+  *) exec %s "$@" ;;
+esac
+"""
+# The arguments of the one merge call a Confirm for pull 7 makes.
+MERGED_7 = f"pr merge 7 --merge --match-head-commit {HEAD_COMMIT}"
+
+
+@pytest.fixture()
+def gh(bd, tmp_path):
+    """Stubs of `gh` and `git` first on PATH, beside the stub `bd`; ask for it before the fixture that starts
+    the server. `calls()` is every call that reached the stub gh, as (directory, arguments); `merges()` the
+    merge calls among them, `git()` the calls of the stub git, and `draft()` makes every pull a draft."""
+    bin = tmp_path / "bin"
+    real_git = shutil.which("git")
+    assert real_git
+    for name, script in (("gh", GH), ("git", GIT % real_git)):
+        (bin / name).write_text(script)
+        (bin / name).chmod(0o755)
+    # The server finds these two and no other: a test that would reach the real gh fails here.
+    assert [shutil.which(name) for name in ("gh", "git")] == [str(bin / "gh"), str(bin / "git")]
+
+    def calls(log="gh-calls") -> list[tuple[str, str]]:
+        return [tuple(line.split("|", 1)) for line in (bin / log).read_text().splitlines()] if (bin / log).exists() else []
+
+    return SimpleNamespace(
+        calls=calls,
+        merges=lambda: [(where, args) for where, args in calls() if not args.startswith("pr view ")],
+        git=lambda: calls("git-calls"),
+        draft=(bin / "draft").touch,
+    )
+
+
+def merge_board(show, page, tmp_path, *more: str) -> Path:
+    """A project's board page with the board's own Merge button for p-1 on its first row and the blocks of
+    `more`, open in normal use with its bridge there."""
+    path = board.page_path(tmp_path / "proj")
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(html_page(*ask_button(board._merge_button("p-1")), *more))
+    page("open", show(path))
+    wait_for(lambda: passage_on(page, ASKED) == "Tasks", "the page to report a selection")
+    assert not picking(page)
+    return path
+
+
+def merge_panel(page) -> dict:
+    """What the merge section of the panel shows: each thing it says of the pull, the line under them, and
+    which of its buttons can be pressed. {} while the section is hidden."""
+    read = """(() => {
+      const section = document.querySelector("#av-merge")
+      if (section.hidden) return {}
+      const shown = (el) => el.getClientRects().length > 0
+      return {
+        ...Object.fromEntries([...section.querySelectorAll("[data-pull]")].map((el) => [el.dataset.pull, el.textContent])),
+        said: section.querySelector(".av-merge-said").textContent,
+        buttons: [...section.querySelectorAll("button")].filter((b) => shown(b) && !b.disabled).map((b) => b.textContent),
+        // What the server read is shown as text: nothing in the section but its own elements.
+        made: section.querySelectorAll("dd *, .av-merge-said *").length,
+      }
+    })()"""
+    return page("eval", read)["result"]
+
+
+PULL_7 = {"repo": "o/r", "base": "main", "number": "#7", "title": "Add <b>the</b> thing", "state": "open", "made": 0}
+
+
+def confirm_is_offered(page, pull=PULL_7) -> dict:
+    """Wait until the panel shows `pull` with its Confirm, and return what it shows."""
+    wait_for(lambda: "Confirm merge" in merge_panel(page).get("buttons", []), "the panel to offer Confirm")
+    shown = merge_panel(page)
+    assert shown == {**pull, "said": "Nothing merges until you press Confirm merge.", "buttons": ["Cancel", "Confirm merge"]}
+    return shown
+
+
+def test_a_press_on_merge_shows_the_pull_in_the_panel_and_merges_nothing(gh, show, page, tmp_path, bd):
+    path = merge_board(show, page, tmp_path)
+    assert merge_panel(page) == {}
+    click_at(page, at(0, 20))
+    confirm_is_offered(page)
+    # gh was asked to show the pull the tracker's ref names, in the board's project, and nothing else ran.
+    project = str((tmp_path / "proj").resolve())
+    assert gh.calls() == [(project, "pr view 7 --json number,title,state,isDraft,mergeable,baseRefName,headRefOid,url")]
+    assert gh.merges() == [] and gh.git() == [] and bd.calls() == []
+    # No agent is part of it: no request is in the thread, and nothing was drafted.
+    assert threads.Thread(deliver.canonical(str(path))).requests == {}
+    assert drafts(page) == [] and page("get", "text", "#av-entries")["text"].strip() == ""
+    # Cancel closes the section, and still nothing merged.
+    page("click", "#av-merge .av-cancel")
+    assert merge_panel(page) == {} and gh.merges() == []
+
+
+def test_confirm_in_the_panel_merges_the_pull_it_showed(gh, show, page, tmp_path):
+    merge_board(show, page, tmp_path)
+    click_at(page, at(0, 20))
+    confirm_is_offered(page)
+    page("click", "#av-merge .av-confirm")
+    wait_for(lambda: merge_panel(page).get("buttons") == ["Close"], "the panel to show what came of the merge")
+    # gh's own line, as text, and no Confirm left to press.
+    assert merge_panel(page) == {**PULL_7, "said": "Merged pull request #7 <b>", "buttons": ["Close"]}
+    # The one merge call, for the number shown and the head commit that was checked, in the board's project,
+    # after the fetch and the comparison.
+    project = str((tmp_path / "proj").resolve())
+    assert gh.merges() == [(project, MERGED_7)]
+    assert gh.git() == [
+        (project, "fetch --quiet --no-tags origin +refs/heads/main:refs/remotes/origin/main refs/pull/7/head"),
+        (project, f"merge-base --is-ancestor refs/remotes/origin/main {HEAD_COMMIT}"),
+    ]
+    page("click", "#av-merge .av-cancel")
+    assert merge_panel(page) == {} and len(gh.merges()) == 1
+
+
+def test_the_panel_names_the_check_that_stopped_a_merge(gh, show, page, tmp_path):
+    merge_board(show, page, tmp_path)
+    click_at(page, at(0, 20))
+    confirm_is_offered(page)
+    # The pull becomes a draft after the panel showed it open.
+    gh.draft()
+    page("click", "#av-merge .av-confirm")
+    wait_for(lambda: merge_panel(page).get("buttons") == ["Close"], "the panel to show what came of the merge")
+    assert merge_panel(page)["said"] == "Nothing merged: pull request #7 is a draft."
+    assert gh.merges() == [] and gh.git() == []
+
+
+# A page that does all a page can to merge with no one pressing Confirm: it reports presses on Merge as the
+# bridge of a board does, under the route it is told to name, which is all a click it made on its own Merge
+# button could come to; it reaches for the Confirm of the window above; and with POSTS it posts to the merge,
+# pull and step addresses.
+FORGED_MERGE = """
+const forged = { verb: "merge", bead: "p-1", detail: "" }
+setInterval(() => {
+  parent.postMessage({ type: "asked", ask: forged, route: %s }, "*")
+  for (const above of [parent, top]) {
+    try { above.document.querySelector("#av-merge .av-confirm").click() } catch { /* another origin */ }
+  }
+}, 20)
+"""
+STATE = 3  # the row a page that posts by script shows "settled" on
+
+
+def forging(show, tmp_path, route: str) -> tuple[str, str]:
+    """The blocks of a page whose script tries every way to merge p-1's pull, naming `route` in its reports."""
+    south = tmp_path / "south"
+    south.mkdir()
+    (south / "report.html").write_text(html_page(line(0, "Sales in the south")))
+    known = {
+        "shellPort": core.page_port(),
+        "apiPort": core.api_port(),
+        "contentPort": core.content_port(),
+        "other": urllib.parse.urlsplit(show(south / "report.html")).hostname.partition(".")[0],
+        "routes": ["merge", "pull", "act"],
+        "posted": {"bead": "p-1", "number": 7, "verb": "merge"},
+    }
+    return shows(STATE, POSTS % json.dumps(known) + FORGED_MERGE % route)
+
+
+def test_a_page_script_cannot_merge(gh, show, page, tmp_path):
+    path = merge_board(show, page, tmp_path, *forging(show, tmp_path, "location.pathname"))
+    wait_for(lambda: passage_on(page, STATE) == "settled", "the page's posts to settle", seconds=30)
+    # Its reports are taken as a press is: the panel shows the pull the server read, and waits for Confirm.
+    confirm_is_offered(page)
+    page("eval", 'window.heard = 0; window.addEventListener("message", () => { window.heard += 1 })')
+    wait_for(lambda: page("eval", "window.heard")["result"] >= 50, "fifty more reports to arrive")
+    # No one pressed it, and nothing the page did merged anything or was filed.
+    assert confirm_is_offered(page) and gh.merges() == [] and gh.git() == []
+    assert threads.Thread(deliver.canonical(str(path))).requests == {}
+
+
+def test_a_file_beside_the_board_cannot_merge_from_the_boards_frame(gh, show, page, tmp_path):
+    link = f'<a {placed(2)} href="spec-x.html">The ticket</a>'
+    path = board.page_path(tmp_path / "proj")
+    # A file of the board's directory that does the same, and says its reports were made on the board.
+    ticket = html_page(line(TICKET, "A ticket"), *forging(show, tmp_path, json.dumps(f"/{path.name}")))
+    path.parent.mkdir(parents=True)
+    path.with_name("spec-x.html").write_text(ticket)
+    merge_board(show, page, tmp_path, link)
+    click_at(page, at(2, 20))
+    wait_for(lambda: passage_on(page, TICKET) == "A ticket", "the frame to show the ticket page")
+    wait_for(lambda: passage_on(page, STATE) == "settled", "the page's posts to settle", seconds=30)
+    # The shell cannot tell whose report it is: the route is what the page says. So the panel opens, showing
+    # what the server read for the bead. That is as far as it goes: the merge is the Confirm no page can press.
+    confirm_is_offered(page)
+    page("eval", 'window.heard = 0; window.addEventListener("message", () => { window.heard += 1 })')
+    wait_for(lambda: page("eval", "window.heard")["result"] >= 50, "fifty more reports to arrive")
+    assert gh.merges() == [] and gh.git() == []
+    assert threads.Thread(deliver.canonical(str(path))).requests == {}
+
+
+def test_a_report_from_the_page_does_not_change_the_pull_a_confirm_is_open_for(gh, show, page, tmp_path):
+    # A second Merge button, for the bead that tracks pull 8, on the third row.
+    merge_board(show, page, tmp_path, f"<div {placed(2)}>{board._merge_button('p-2')}</div>")
+    click_at(page, at(0, 20))
+    confirm_is_offered(page)
+    # A press reported for the other bead, while the Confirm for pull 7 waits.
+    click_at(page, at(2, 20))
+    time.sleep(1)
+    confirm_is_offered(page)
+    assert [args.split()[:3] for _, args in gh.calls()] == [["pr", "view", "7"]]
+    page("click", "#av-merge .av-confirm")
+    wait_for(lambda: merge_panel(page).get("buttons") == ["Close"], "the panel to show what came of the merge")
+    assert [args for _, args in gh.merges()] == [MERGED_7]
+    # Once that merge is answered, a press on the other button is taken: the section is about pull 8.
+    click_at(page, at(2, 20))
+    confirm_is_offered(page, {**PULL_7, "number": "#8"})
+    assert len(gh.merges()) == 1

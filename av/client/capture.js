@@ -364,6 +364,27 @@ export function askRequest(message, asks) {
 // button and the route it says it is on are never sent.
 export const stepBody = (message) => ({ verb: message.ask.verb, bead: message.ask.bead });
 
+// The verb of a board's Merge button. A press on it runs nothing and files nothing: the shell opens
+// the merge section of its panel for the bead.
+export const MERGE = "merge";
+export const isMerge = (message) => message.ask.verb === MERGE;
+
+// What the merge section of the panel is open for: the bead a press named, and the pull request the
+// server answered for it, as {repo, base, number, title, state}. null for an answer of another shape.
+// Only the bead is the page's; the pull is what the server read from gh, and it is text to show.
+const PULL_TEXT = ["repo", "base", "title", "state"];
+export function mergeOf(bead, answer) {
+  if (!answer || typeof answer !== "object") return null;
+  if (!Number.isInteger(answer.number) || answer.number < 1) return null;
+  if (!PULL_TEXT.every((name) => typeof answer[name] === "string")) return null;
+  const { repo, base, number, title, state } = answer;
+  return { bead, pull: { repo, base, number, title, state } };
+}
+
+// What Confirm posts: the bead, and the number of the pull request the panel showed. The server
+// merges that number only while the bead still tracks it, and reads everything else again.
+export const confirmBody = (merging) => ({ bead: merging.bead, number: merging.pull.number });
+
 // What a phase quotes of the request it answers: the comment, cut to one line, then where it
 // pointed — the summary the panel gives the request and the region or route around it. A page
 // re-renders, so a reply that names only its phase loses what it was about. `summaries` is the

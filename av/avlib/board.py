@@ -7,8 +7,9 @@ side panel of a task are each named by bead id: the shell's `c`-pick lands that 
 attributes, so a comment on any of them is a comment on that bead. The page reads and never writes.
 A refresh writes two things to the tracker, the fixes that follow from facts (`sweep.apply`): it
 closes a task whose pull merged and releases a claim gone quiet. A press on a step button (start,
-finish, hand back, reopen) is run by the av server, not by the page (act.py). Any other change to a
-bead is the agent's or `bd`'s job, not the board's.
+finish, hand back, reopen) is run by the av server, not by the page (act.py). A press on Merge runs
+nothing: av's panel shows the pull and merges on its Confirm. Any other change to a bead is the
+agent's or `bd`'s job, not the board's.
 
 Order is the point of the page: `layers` puts every issue after what blocks it and after its
 parent, the graph draws that left to right, and the table lists the tasks in the same order with
@@ -355,20 +356,27 @@ def _table(data: dict, run: str, rows: list[tuple[dict, int]]) -> str:
 
 
 # What a step button's label calls its verb. The av server runs that verb's one bd call on a press
-# (act.py has the calls); a verb not here is asked of the agent.
+# (act.py has the calls).
 _RUNS = {"claim": "Start", "close": "Finish", "unclaim": "Hand back", "reopen": "Reopen"}
 
 
 def _ask(verb: str, bead: str, detail: str) -> str:
-    """The button that does one thing to one bead. av's bridge reports the press to the shell. For a
-    step the shell has the av server run the verb's bd call, built from the verb and the bead alone:
-    `detail`, the command shown beside the button, is not what runs. A merge is filed as a request
-    for the agent (kinds.ASKS)."""
-    label, text = (f"{_RUNS[verb]} {bead}: runs bd now", "Run") if verb in _RUNS else (f"Ask the agent to {verb} {bead}", "Ask")
+    """The button that runs one step on one bead. av's bridge reports the press to the shell, and the
+    shell has the av server run the verb's bd call, built from the verb and the bead alone: `detail`,
+    the command shown beside the button, is not what runs."""
     return (
         f'<button class="orch-copy" type="button" data-av-ask="{escape(verb)}" data-bead="{escape(bead)}" '
-        f'data-detail="{escape(detail)}" aria-label="{escape(label)}">{text}</button>'
+        f'data-detail="{escape(detail)}" aria-label="{escape(f"{_RUNS[verb]} {bead}: runs bd now")}">Run</button>'
     )
+
+
+def _merge_button(bead: str) -> str:
+    """The button that opens the merge of the pull request a bead tracks. It merges nothing: av's
+    bridge reports the press, and the shell's panel, outside this page, shows the pull as the server
+    read it, with the Confirm that merges. The button holds the bead and no address or number: the
+    server finds the pull by the tracker's own ref (act.py), so nothing this page says names one."""
+    label = f"Merge the pull request of {bead}: the panel asks you to confirm"
+    return f'<button class="orch-copy" type="button" data-av-ask="merge" data-bead="{escape(bead)}" aria-label="{escape(label)}">Merge</button>'
 
 
 def _command(command: str, ask: str = "") -> str:
@@ -523,9 +531,8 @@ def _detail(i: dict, data: dict) -> str:
     )
     pull = data["pulls"].get(bead)
     if pull and pull["state"] == "open" and i.get("status") in _LIVE:
-        # Open and not a draft (pulls.py tells those apart). The agent merges it, through the repo's merge gate.
-        merge = f'<span class="orch-command"><code>{escape(pull["url"])}</code>{_ask("merge", bead, pull["url"])}</span>'
-        steps += f'<li><span>Merge PR #{pull["number"]}</span>{merge}</li>'
+        # Open and not a draft (pulls.py tells those apart).
+        steps += f'<li><span>Merge PR #{pull["number"]}</span><span class="orch-command"><span>Confirm in the panel</span>{_merge_button(bead)}</span></li>'
     return (
         f'<article class="orch-detail" id="b-{escape(bead)}" name="{escape(bead)}" data-task="{escape(bead)}" hidden>'
         f'<div class="orch-detail-head"><span><code translate="no">{escape(bead)}</code>'
