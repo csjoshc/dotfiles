@@ -367,14 +367,19 @@ def test_a_task_merged_from_the_board_is_closed_by_the_next_refresh(world: World
             world.gh[int(argv[3])] = "merged"  # what GitHub does with the merge call
         return 0, ""
 
+    def ask(argv: list[str], _timeout: float) -> tuple[int, str]:
+        ran.append(argv)
+        return 0, "Merge\n"  # the owner, asked in the dialog at the machine, answers Merge
+
     monkeypatch.setattr(pulls, "_view", view)
     monkeypatch.setattr(act, "_run", run)
+    monkeypatch.setattr(act, "_ask", ask)
     # The board offers the merge of the open pull, by the bead alone.
     assert 'data-av-ask="merge"' in _refreshed(world) and fixes == []
     # Confirmed in the panel: the server's own merge, for the number the panel showed.
     assert act.merge(world.root, task, 7).done
     assert ran[-1] == ["gh", "pr", "merge", "7", "--merge", "--match-head-commit", head]
-    assert [argv[0] for argv in ran] == ["git", "git", "gh"]
+    assert [argv[0] for argv in ran] == ["git", "git", "osascript", "gh"]
     # The merge leaves the tracker alone; the refresh that follows closes the task, naming the pull.
     assert world.bd.beads[task]["status"] == "in_progress" and fixes == []
     html = _refreshed(world)

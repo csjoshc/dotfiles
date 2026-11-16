@@ -364,7 +364,8 @@ if (frame) {
   // The merge section of the panel: the one place a pull request is merged from. It is in the shell,
   // so no script of the framed page can read it or press in it. A press on the board's Merge button
   // only opens it, and gives it a bead: the pull shown is the one the server read for that bead, and
-  // Confirm posts that bead and the number shown. The server checks that the post is the shell's own.
+  // Confirm posts that bead and the number shown. The server checks that the post is the shell's own,
+  // and then asks the owner once more in a dialog of the machine, outside the browser.
   const mergeEl = document.querySelector("#av-merge");
   const mergeSaid = mergeEl.querySelector(".av-merge-said");
   const confirm = mergeEl.querySelector(".av-confirm");
@@ -374,6 +375,9 @@ if (frame) {
   // read. Until then the section is about that one pull, and a further report from the page changes
   // nothing in it, so a page cannot swap the pull under a Confirm about to be pressed.
   let merging = null;
+  // How long Confirm takes no press after it shows a pull: a click already on its way to something
+  // else when the section opened, or changed to another pull, confirms nothing.
+  const SETTLE_MS = 1000;
   const showPull = (pull) => {
     for (const el of mergeEl.querySelectorAll("[data-pull]")) {
       // As text: each value is what gh said, and a title is whatever its author wrote.
@@ -402,8 +406,9 @@ if (frame) {
     opened.pull = read.pull;
     showPull(read.pull);
     mergeSaid.textContent = "Nothing merges until you press Confirm merge.";
-    confirm.disabled = false;
+    confirm.disabled = true;
     confirm.hidden = false;
+    setTimeout(() => { if (merging === opened) confirm.disabled = false; }, SETTLE_MS);
   };
   cancel.addEventListener("click", () => { merging = null; mergeEl.hidden = true; });
   confirm.addEventListener("click", async () => {
@@ -412,7 +417,7 @@ if (frame) {
     // One Confirm, one post: the buttons take no press until the server has answered, and the
     // section then shows what came of it, with no Confirm left to press again.
     confirm.disabled = cancel.disabled = true;
-    mergeSaid.textContent = "Merging…";
+    mergeSaid.textContent = "Answer the dialog on this machine: nothing merges until you press Merge there.";
     const got = await post("merge", confirmBody(confirmed));
     const said = got.ok && typeof got.answer?.said === "string" ? got.answer.said : "";
     // The result, the check that stopped it, or gh's own error: the server's words, as text.

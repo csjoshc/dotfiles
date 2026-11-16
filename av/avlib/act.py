@@ -8,7 +8,9 @@ from nothing else: no text a page wrote is ever part of one. Each bd call is und
 
 A merge is not undone. `merge` runs gh's merge call only for the number the tracker's own ref names,
 after reading the pull again and checking it, and server.py reaches it only from the Confirm button
-of av's own panel. Nothing a page says but a bead id is part of it.
+of av's own panel. Nothing a page says but a bead id is part of it. A local process can post what that
+button posts, so the Confirm is not proof of who pressed it: the last thing before the call is a
+dialog on the machine's own screen, and only its Merge button lets the call run.
 """
 
 from __future__ import annotations
@@ -25,6 +27,8 @@ from avlib import board, pulls
 TIMEOUT = 15  # seconds bd is given, and git to compare two commits it holds
 FETCH_TIMEOUT = 30  # seconds a fetch is given: push_gate.py's, for the same network call
 MERGE_TIMEOUT = 60  # seconds gh is given to merge
+ASK_TIMEOUT = 120  # seconds the owner has to answer the dialog before it gives up
+ASK_GRACE = 10  # seconds more its process is given, for a dialog that did not give up by itself
 SAID_CAP = 500  # characters of bd's, git's or gh's answer that reach the page
 # bd wants a reason with a close; a press types none.
 REASON = "Closed from the board"
@@ -35,6 +39,22 @@ _CALLS: dict[str, Callable[[str], list[str]]] = {
     "unclaim": lambda bead: ["bd", "unclaim", bead],
     "reopen": lambda bead: ["bd", "reopen", bead],
 }
+
+# The dialog a merge waits on, for macOS's osascript. The text is fixed: what it shows of a pull are
+# the arguments after it (repo, base, number, title), joined as text and never read as script.
+# Cancel is the button Return presses, and Esc presses it too. It prints the button pressed, or
+# "No answer" once it gave up.
+_DIALOG = f"""on run argv
+	set {{theRepo, theBase, theNumber, theTitle}} to argv
+	set theQuestion to "Merge pull request #" & theNumber & " into " & theBase & " of " & theRepo & "?" & return & return & theTitle
+	try
+		set theAnswer to display dialog theQuestion with title "av: merge a pull request" buttons {{"Cancel", "Merge"}} default button "Cancel" cancel button "Cancel" with icon caution giving up after {ASK_TIMEOUT}
+	on error number -128
+		return "Cancel"
+	end try
+	if gave up of theAnswer then return "No answer"
+	return button returned of theAnswer
+end run"""
 
 # What a board's shell is told (pages._client): the verbs a press may name, and the most characters
 # each field of a press may hold. `detail` is what the button shows beside it; no call is built from it.
@@ -57,6 +77,15 @@ def _run(project: Path, argv: list[str], timeout: float) -> tuple[int, str]:
     The one place this module starts a process, and what tests replace. It raises what subprocess
     does; `step` and `merge` answer that."""
     out = subprocess.run(argv, cwd=project, capture_output=True, text=True, timeout=timeout)
+    return out.returncode, out.stdout if out.returncode == 0 else out.stderr or out.stdout
+
+
+def _ask(argv: list[str], timeout: float) -> tuple[int, str]:
+    """Show the dialog `argv` starts on this machine's screen and wait for its answer: its exit status
+    and what it printed, its errors when it failed. The one place this module asks the owner, and
+    what tests replace, so no test shows a dialog. It raises what subprocess does; `_unconfirmed`
+    answers that."""
+    out = subprocess.run(argv, stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=timeout)
     return out.returncode, out.stdout if out.returncode == 0 else out.stderr or out.stdout
 
 
@@ -151,10 +180,33 @@ def _stopped(project: Path, pull: dict) -> str:
     return ""
 
 
+def _unconfirmed(pull: dict) -> str:
+    """Why the owner did not confirm the merge of `pull` (pulls.one) at the machine, or "" when the
+    dialog's Merge button was pressed. Cancel, a dialog closed or left unanswered, and a machine that
+    cannot show one (no osascript, no one at its screen) are each a reason: only the word of the
+    Merge button is a confirmation."""
+    shown = [pull["repo"], pull["base"], str(pull["number"]), pull["title"]]
+    try:
+        status, printed = _ask(["osascript", "-e", _DIALOG, *shown], ASK_TIMEOUT + ASK_GRACE)
+    except subprocess.TimeoutExpired:
+        printed, status = "No answer", 0
+    except OSError as e:
+        return f"the owner could not be asked at the machine (osascript could not be started: {e.strerror or e})."
+    said = printed.strip()
+    if status == 0 and said == "Merge":
+        return ""
+    if status == 0 and said == "Cancel":
+        return "the dialog at the machine was cancelled or closed."
+    if status == 0 and said == "No answer":
+        return f"the dialog at the machine got no answer within {ASK_TIMEOUT} seconds."
+    return f"the owner could not be asked at the machine: osascript said {said[:SAID_CAP] or 'nothing'}."
+
+
 def merge(project: Path, bead: Any, number: Any) -> Answer:
     """Merge the pull request `bead` tracks, for a Confirm in av's panel that showed pull request
     `number`. Everything is read again now, and gh's merge call runs only when all of it holds: the
-    bead's ref still names that number, and `_stopped` finds nothing. The call is for that number
+    bead's ref still names that number, `_stopped` finds nothing, and then the owner, asked last and
+    only about a merge that would run, presses Merge in the dialog at the machine. The call is for that number
     alone, as a merge commit, and pinned to the head commit the checks read: after a push in between,
     gh merges nothing. Raises Refused, having read nothing from gh, for a bead `_tracked` refuses and a
     number that is not a positive whole number. Any other outcome is an answer that says what
@@ -169,6 +221,8 @@ def merge(project: Path, bead: Any, number: Any) -> Answer:
         return Answer(False, f"Nothing merged: gh could not read pull request #{number}, so it could not be checked.")
     if stopped := _stopped(project, pull):
         return Answer(False, f"Nothing merged: {stopped}")
+    if unconfirmed := _unconfirmed(pull):
+        return Answer(False, f"Nothing merged: {unconfirmed}")
     try:
         call = ["gh", *pulls.MERGE, str(number), "--merge", "--match-head-commit", pull["head"]]
         status, printed = _run(project, call, MERGE_TIMEOUT)

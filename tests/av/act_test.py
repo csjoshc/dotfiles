@@ -160,7 +160,10 @@ class Repo:
     """A project whose tracker holds one task tracking pull 7, with gh and git as act reaches them: the
     read of a pull (pulls._view) and the runner (act._run). `calls` is every call the runner got, as
     (project, argv, timeout); `reads` the numbers gh was asked to show. A test changes `pull`, or what
-    a call of `outcomes` answers: an (exit status, printed) pair, or an exception to raise."""
+    a call of `outcomes` answers: an (exit status, printed) pair, or an exception to raise. The dialog
+    the owner is asked in is replaced too (act._ask): `asked` is every (argv, timeout) it got, `dialog`
+    what it answers, Merge unless a test says otherwise, and `order` the program of each call and "ask"
+    for the dialog, in the order they were made."""
 
     def __init__(self, tracker: Tracker) -> None:
         self.project, self.bd = tracker.project, tracker.bd
@@ -178,6 +181,9 @@ class Repo:
         self.outcomes: dict[str, object] = {"fetch": (0, ""), "merge-base": (0, ""), "merge": (0, "merged it\n")}
         self.calls: list[tuple[Path, list[str], float]] = []
         self.reads: list[int] = []
+        self.dialog: object = (0, "Merge\n")
+        self.asked: list[tuple[list[str], float]] = []
+        self.order: list[str] = []
 
     def view(self, project: Path, number: int) -> str | None:
         self.reads.append(number)
@@ -185,7 +191,16 @@ class Repo:
 
     def run(self, project: Path, argv: list[str], timeout: float) -> tuple[int, str]:
         self.calls.append((project, argv, timeout))
-        outcome = self.outcomes[argv[2] if argv[0] == "gh" else argv[1]]
+        self.order.append(argv[0])
+        return self._answered(self.outcomes[argv[2] if argv[0] == "gh" else argv[1]])
+
+    def ask(self, argv: list[str], timeout: float) -> tuple[int, str]:
+        self.asked.append((argv, timeout))
+        self.order.append("ask")
+        return self._answered(self.dialog)
+
+    @staticmethod
+    def _answered(outcome: object) -> tuple[int, str]:
         if isinstance(outcome, Exception):
             raise outcome
         assert isinstance(outcome, tuple)
@@ -202,6 +217,8 @@ def repo(tracker: Tracker, monkeypatch: pytest.MonkeyPatch) -> Repo:
     monkeypatch.setattr(pulls, "_view", made.view)
     # contract: av/avlib/act.py, _run(project, argv, timeout) -> (exit status, what the call printed).
     monkeypatch.setattr(act, "_run", made.run)
+    # contract: av/avlib/act.py, _ask(argv, timeout) -> (exit status, what the dialog's script printed).
+    monkeypatch.setattr(act, "_ask", made.ask)
     return made
 
 
@@ -345,3 +362,97 @@ def test_a_merge_for_a_bead_or_number_that_is_not_valid_runs_nothing(repo: Repo,
     assert repo.calls == [] and repo.reads == []
     # The held task and the number it tracks are taken.
     assert act.merge(repo.project, repo.task, 7).done
+
+
+def test_the_owner_is_asked_at_the_machine_before_a_merge(repo: Repo):
+    assert act.merge(repo.project, repo.task, 7).done
+    # Once, with the repo, the base, the number and the title of the pull that was checked, each an argument.
+    [(argv, timeout)] = repo.asked
+    assert argv[:2] == ["osascript", "-e"] and argv[3:] == ["o/r", "main", "7", "Add the thing"]
+    # The dialog: Cancel is what Return presses, Merge is the other button, and it gives up after 120 seconds;
+    # the process is given a little longer than that.
+    script = argv[2]
+    assert 'buttons {"Cancel", "Merge"} default button "Cancel"' in script and "giving up after 120" in script
+    assert 120 < timeout <= 150
+    # After every check, and before the one merge call.
+    assert repo.order == ["git", "git", "ask", "gh"] and repo.merges() == [MERGE_CALL]
+
+
+@pytest.mark.parametrize(
+    ("dialog", "named"),
+    [
+        # Cancel and Esc, which closes the dialog, are one answer of a macOS dialog.
+        ((0, "Cancel\n"), "the dialog at the machine was cancelled or closed"),
+        ((0, "No answer\n"), "the dialog at the machine got no answer within 120 seconds"),
+        # A dialog that did not give up by itself: the process ran out of time.
+        (subprocess.TimeoutExpired(["osascript"], 130), "the dialog at the machine got no answer within 120 seconds"),
+    ],
+)
+def test_a_merge_the_owner_does_not_confirm_at_the_machine_merges_nothing(repo: Repo, dialog, named):
+    repo.dialog = dialog
+    answer = act.merge(repo.project, repo.task, 7)
+    assert (answer.done, answer.said) == (False, f"Nothing merged: {named}.")
+    assert len(repo.asked) == 1 and repo.merges() == []
+
+
+@pytest.mark.parametrize(
+    "dialog",
+    [
+        FileNotFoundError(2, "No such file or directory", "osascript"),  # not a Mac
+        PermissionError(13, "Permission denied", "osascript"),
+        (1, "execution error: No user interaction allowed. (-1713)\n"),  # no one is logged in at its screen
+        (1, ""),
+        # Anything but the one word of the Merge button is no confirmation.
+        (0, ""),
+        (0, "merge\n"),
+        (0, "Merge it\n"),
+        (0, "true\n"),
+    ],
+)
+def test_a_machine_that_cannot_ask_the_owner_merges_nothing(repo: Repo, dialog):
+    repo.dialog = dialog
+    answer = act.merge(repo.project, repo.task, 7)
+    assert not answer.done and answer.said.startswith("Nothing merged: the owner could not be asked at the machine")
+    assert len(answer.said) <= len("Nothing merged: the owner could not be asked at the machine (): .") + 200 + act.SAID_CAP
+    assert len(repo.asked) == 1 and repo.merges() == []
+
+
+@pytest.mark.parametrize(
+    "refused",
+    [
+        lambda repo: repo.pull.update(state="CLOSED"),
+        lambda repo: repo.pull.update(isDraft=True),
+        lambda repo: repo.pull.update(mergeable="CONFLICTING"),
+        lambda repo: repo.pull.update(mergeable="UNKNOWN"),
+        lambda repo: repo.outcomes.update({"merge-base": (1, "")}),
+        lambda repo: repo.outcomes.update({"fetch": (128, "fatal: no remote")}),
+        lambda repo: repo.outcomes.update({"merge-base": subprocess.TimeoutExpired(["git"], 15)}),
+        lambda repo: setattr(repo, "pull", None),
+        lambda repo: repo.bd.beads[repo.task].update(external_ref="gh-8"),
+    ],
+)
+def test_the_owner_is_not_asked_about_a_merge_that_is_refused(repo: Repo, refused):
+    # While every check holds, the owner is asked, and their Cancel is the last word.
+    repo.dialog = (0, "Cancel\n")
+    assert not act.merge(repo.project, repo.task, 7).done and len(repo.asked) == 1
+    refused(repo)
+    assert not act.merge(repo.project, repo.task, 7).done
+    # Nor for a bead or a number that is refused outright.
+    for bead, number in ((repo.task[:-1], 7), (repo.task, "7"), (repo.task, 0)):
+        with pytest.raises(act.Refused):
+            act.merge(repo.project, bead, number)
+    assert len(repo.asked) == 1 and repo.merges() == []
+
+
+def test_a_pulls_title_reaches_the_dialog_as_data(repo: Repo):
+    assert repo.pull is not None
+    assert act.merge(repo.project, repo.task, 7).done
+    title = 'Say "hi" \\ & return & (do shell script "id")\nend run -- \'x\''
+    repo.pull["title"] = title
+    assert act.merge(repo.project, repo.task, 7).done
+    (plain, _), (odd, _) = repo.asked
+    # The title whole, as the last of four arguments after the script.
+    assert odd[:2] == ["osascript", "-e"] and odd[3:] == ["o/r", "main", "7", title]
+    # The script is the same text whatever the pull is, and holds nothing of it.
+    assert odd[2] == plain[2]
+    assert not any(part in odd[2] for part in ("Add the thing", "hi", "do shell script", "o/r", "main"))

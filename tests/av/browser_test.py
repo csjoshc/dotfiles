@@ -2134,23 +2134,36 @@ case "$1" in
   *) exec %s "$@" ;;
 esac
 """
+# An `osascript` beside them, so no test shows a dialog: it stands for the owner at the machine. It prints what
+# the dialog's script prints for the button pressed, Merge unless a file `answer` says otherwise, and writes
+# to a file how many calls the stub gh had got by then and, after the script, the arguments it was given.
+OSASCRIPT = """#!/bin/sh
+here=$(dirname "$0")
+shift 2
+IFS='|'
+echo "$(grep -c . "$here/gh-calls")|$*" >> "$here/asked"
+cat "$here/answer" 2>/dev/null || echo Merge
+"""
 # The arguments of the one merge call a Confirm for pull 7 makes.
 MERGED_7 = f"pr merge 7 --merge --match-head-commit {HEAD_COMMIT}"
 
 
 @pytest.fixture()
 def gh(bd, tmp_path):
-    """Stubs of `gh` and `git` first on PATH, beside the stub `bd`; ask for it before the fixture that starts
-    the server. `calls()` is every call that reached the stub gh, as (directory, arguments); `merges()` the
-    merge calls among them, `git()` the calls of the stub git, and `draft()` makes every pull a draft."""
+    """Stubs of `gh`, `git` and `osascript` first on PATH, beside the stub `bd`; ask for it before the fixture
+    that starts the server. `calls()` is every call that reached the stub gh, as (directory, arguments);
+    `merges()` the merge calls among them, `git()` the calls of the stub git, and `draft()` makes every pull a
+    draft. `asked()` is every dialog the owner was asked in, as (the calls gh had got by then, what the dialog
+    was given to show), and `answer(text)` sets what the dialog prints from then on."""
     bin = tmp_path / "bin"
     real_git = shutil.which("git")
     assert real_git
-    for name, script in (("gh", GH), ("git", GIT % real_git)):
+    stubs = {"gh": GH, "git": GIT % real_git, "osascript": OSASCRIPT}
+    for name, script in stubs.items():
         (bin / name).write_text(script)
         (bin / name).chmod(0o755)
-    # The server finds these two and no other: a test that would reach the real gh fails here.
-    assert [shutil.which(name) for name in ("gh", "git")] == [str(bin / "gh"), str(bin / "git")]
+    # The server finds these three and no other: a test that would reach the real gh, or show a dialog, fails here.
+    assert [shutil.which(name) for name in stubs] == [str(bin / name) for name in stubs]
 
     def calls(log="gh-calls") -> list[tuple[str, str]]:
         return [tuple(line.split("|", 1)) for line in (bin / log).read_text().splitlines()] if (bin / log).exists() else []
@@ -2160,6 +2173,8 @@ def gh(bd, tmp_path):
         merges=lambda: [(where, args) for where, args in calls() if not args.startswith("pr view ")],
         git=lambda: calls("git-calls"),
         draft=(bin / "draft").touch,
+        asked=lambda: calls("asked"),
+        answer=(bin / "answer").write_text,
     )
 
 
@@ -2334,3 +2349,77 @@ def test_a_report_from_the_page_does_not_change_the_pull_a_confirm_is_open_for(g
     click_at(page, at(2, 20))
     confirm_is_offered(page, {**PULL_7, "number": "#8"})
     assert len(gh.merges()) == 1
+
+
+def test_a_confirmed_merge_waits_for_the_owner_at_the_machine(gh, show, page, tmp_path):
+    merge_board(show, page, tmp_path)
+    shown = "o/r|main|7|Add <b>the</b> thing"
+    # The owner presses Cancel in the dialog at the machine.
+    gh.answer("Cancel\n")
+    click_at(page, at(0, 20))
+    confirm_is_offered(page)
+    assert gh.asked() == []
+    page("click", "#av-merge .av-confirm")
+    wait_for(lambda: merge_panel(page).get("buttons") == ["Close"], "the panel to show what came of the merge")
+    assert merge_panel(page)["said"] == "Nothing merged: the dialog at the machine was cancelled or closed."
+    # The dialog was asked once, about the pull the panel showed, after gh showed it to the panel and to the
+    # checks; nothing merged.
+    assert gh.asked() == [("2", shown)] and gh.merges() == [] and len(gh.git()) == 2
+    # Asked again, the owner presses Merge: the one merge call is what gh gets next.
+    gh.answer("Merge\n")
+    page("click", "#av-merge .av-cancel")
+    click_at(page, at(0, 20))
+    confirm_is_offered(page)
+    page("click", "#av-merge .av-confirm")
+    wait_for(lambda: merge_panel(page).get("buttons") == ["Close"], "the panel to show what came of the merge")
+    assert merge_panel(page)["said"] == "Merged pull request #7 <b>"
+    assert gh.asked() == [("2", shown), ("4", shown)]
+    assert [args for _, args in gh.calls()[4:]] == [MERGED_7]
+
+
+# Notes each time the panel's Confirm comes into view: whether it took a press then, and how long until it
+# did. Once `pressAtOnce` is set it also presses Confirm the moment it is there, as a click already on its
+# way would.
+OFFERS = """(() => {
+  const confirm = document.querySelector("#av-merge .av-confirm")
+  window.offered = []
+  let since = null
+  new MutationObserver(() => {
+    if (confirm.hidden) { since = null; return }
+    if (since === null) {
+      since = performance.now()
+      window.offered.push({ disabled: confirm.disabled, after: null })
+      if (window.pressAtOnce) confirm.click()
+    }
+    const last = window.offered.at(-1)
+    if (!confirm.disabled && last.after === null) last.after = Math.round(performance.now() - since)
+  }).observe(confirm, { attributes: true, attributeFilter: ["hidden", "disabled"] })
+})()"""
+
+
+def test_a_click_meant_for_close_cannot_confirm_another_pull(gh, show, page, tmp_path):
+    # A second Merge button, for the bead that tracks pull 8, on the third row.
+    merge_board(show, page, tmp_path, f"<div {placed(2)}>{board._merge_button('p-2')}</div>")
+    page("eval", OFFERS)
+    click_at(page, at(0, 20))
+    confirm_is_offered(page)
+    page("click", "#av-merge .av-confirm")
+    wait_for(lambda: merge_panel(page).get("buttons") == ["Close"], "the panel to show what came of the merge")
+    assert [args for _, args in gh.merges()] == [MERGED_7] and len(gh.asked()) == 1
+    middle = """(() => {
+      const box = document.querySelector("#av-merge .av-cancel").getBoundingClientRect()
+      return [Math.round(box.x + box.width / 2), Math.round(box.y + box.height / 2)]
+    })()"""
+    close = tuple(page("eval", middle)["result"])
+    # The section changes to pull 8, as a page that reports a press on its other Merge button makes it do,
+    # with one click already on its way to Confirm and the user's own about to land where Close was.
+    page("eval", "window.pressAtOnce = true")
+    click_at(page, at(2, 20))
+    wait_for(lambda: len(page("eval", "window.offered")["result"]) == 2, "the panel to show pull 8")
+    click_at(page, close)
+    # Neither click confirmed anything, then or once the second was over: the owner was not even asked.
+    assert wait_for(lambda: len(gh.merges()) > 1 or len(gh.asked()) > 1, "a second merge", seconds=2, fail=False) is None
+    assert [args.split()[:3] for _, args in gh.calls()] == [["pr", "view", "7"]] * 2 + [["pr", "merge", "7"], ["pr", "view", "8"]]
+    # Each time Confirm came into view it took no press, and the first time not for a second.
+    first, second = page("eval", "window.offered")["result"]
+    assert first["disabled"] and second["disabled"] and 950 <= first["after"] < 5000

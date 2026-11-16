@@ -197,7 +197,9 @@ def _css() -> str:
 #av-merge dt {{ font-weight: 600; }}
 #av-merge dd {{ margin: 0; min-width: 0; overflow-wrap: anywhere; }}
 #av-merge .av-merge-said {{ margin: .6em 0 0; overflow-wrap: anywhere; }}
-#av-merge .av-row {{ display: flex; gap: .4em; margin-top: .6em; justify-content: flex-end; }}
+/* From the left, so Cancel, which reads Close once a merge is answered, stays where it is when Confirm
+   comes and goes beside it: a click meant for Close never lands on a Confirm for another pull. */
+#av-merge .av-row {{ display: flex; gap: .4em; margin-top: .6em; justify-content: flex-start; }}
 #av-merge .av-row button {{ padding: .3em .8em; border-radius: 4px; cursor: pointer; font: inherit; font-size: 13px; }}
 #av-merge .av-cancel {{ background: var(--bg); color: var(--fg); border: 1px solid var(--s1); }}
 #av-merge .av-confirm {{ background: var(--btn); color: var(--on-btn); border: 0; font-weight: 600; }}

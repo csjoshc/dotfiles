@@ -1125,6 +1125,9 @@ class Gh:
         monkeypatch.setattr(pulls, "_view", self.view)
         # contract: av/avlib/act.py, _run(project, argv, timeout) -> (exit status, what the call printed).
         monkeypatch.setattr(act, "_run", self.run)
+        # contract: av/avlib/act.py, _ask(argv, timeout) -> (exit status, what the dialog's script printed).
+        # The owner at the machine answers Merge: what the dialog decides is act_test.py's.
+        monkeypatch.setattr(act, "_ask", lambda argv, timeout: (0, "Merge\n"))
 
     def view(self, project: Path, number: int) -> str:
         self.reads.append(number)
