@@ -30,7 +30,9 @@ linux_git_hooks() { # dt hooks, through utils/lib/admin.sh
   command -v gitleaks >/dev/null && gitleaks version >/dev/null || {
     linux_layer_failure 'working Linux gitleaks is required for dt hooks'; return 1;
   }
-  [[ -e $REPO/.git && -f $REPO/.pre-commit-config.yaml ]] || return 0
+  # A tar export has files but no .git and gets no hooks; the pre-commit config ships in every checkout
+  # that holds this script, so its existence is not probed here.
+  [[ -e $REPO/.git ]] || return 0
   if ((DRY)); then echo "[dry-run] pre-commit install in $REPO";
   elif ! (cd "$REPO" && pre-commit install --hook-type pre-commit --hook-type post-merge --hook-type post-rewrite); then
     linux_layer_failure "pre-commit install failed in $REPO"; return 1

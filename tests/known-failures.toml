@@ -18,12 +18,6 @@ follow_up = "diagnose the tmux 3.4 reap race; remove this entry in that fix"
 review_by = 2026-12-15
 [[failure]]
 kind = "test"
-match = "wsl/tests/test_shell.py::TmuxTests::test_clone_bare_shell_opens_a_shell_without_a_worktree_lease"
-why = "tmux flake seen once under strict load: clone.sh returned a pane id, then display-message -t reported an empty pane_current_path as if the pane were already gone; the suite passed on the immediate rerun"
-follow_up = "diagnose the pane lifetime race (pane dying between clone.sh's print and display-message); remove this entry in that fix"
-review_by = 2026-12-15
-[[failure]]
-kind = "test"
 match = "__main__.SessionTests.test_user_programs_are_available_after_cold_start_and_stale_server_reattach"
 why = "load flake: TemporaryDirectory.cleanup() raced the still-shutting-down tmux server writing into the test tempdir (OSError 66 Directory not empty) under concurrent strict runs"
 follow_up = "make the test wait for the server socket/log writes before teardown; remove this entry in that fix"

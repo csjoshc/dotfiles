@@ -44,7 +44,7 @@ The diagram shows planned ownership.
 
 | Area | Current owner | Boundary |
 |---|---|---|
-| Mac packages and links | `bootstrap.sh`, `Brewfile`, `utils/lib/links.sh` | No change |
+| Mac packages and links | `bootstrap.sh`, `packages/Brewfile`, `utils/lib/links.sh` | No change |
 | Ubuntu package releases | `linux/wsl/packages.sh`, wsl/*.tsv | Share Linux code, not a second downloader |
 | Linux home and packs | `linux/wsl/shell.sh`, config.sh, packs.sh | Extract only paths needed by a second Linux consumer |
 | Agents | `harness/apply.py`, managed.json, utils/lib/skills.sh (skillshare) | Reuse owned settings; notification delivery differs by environment |

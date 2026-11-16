@@ -236,9 +236,9 @@ def test_a_check_that_ends_with_no_summary_is_a_failure_no_listed_one_hides(tmp_
     # used to be all the gate saw of that suite.
     root = tmp_path / "checkout"
     crashed = ("FAILED wsl/tests/test_flaky.py::FlakyTests::test_flake - boom\n1 failed, 10 passed in 5.0s\n"
-               "FAILED tests/bootstrap/notes_store_test.py::ended-with-no-summary\nfail wsl 20s\n")
+               "FAILED tests/bootstrap/notes_store_test.py::failed-naming-no-test\nfail wsl 20s\n")
     write_log(root, "crashed", code=1, body=crashed)
-    assert "tests/bootstrap/notes_store_test.py::ended-with-no-summary" in gate(root)
+    assert "tests/bootstrap/notes_store_test.py::failed-naming-no-test" in gate(root)
 
 
 @pytest.mark.pure
