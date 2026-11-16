@@ -211,15 +211,21 @@ def select_row_again(page, row):
 def passage_on(page, row):
     """The passage a framed page reports when one of its rows is selected, or None when it reports nothing: its
     bridge is not there, or not yet. A test cannot read inside the frame, so it reads what the shell lists for
-    a draft on the selection, and removes the draft again. The comment box is closed before and after."""
-    select_row_again(page, row)
-    if not wait_for(lambda: box_is_open(page), "the comment box to open", seconds=2, fail=False):
-        return None
-    add_comment(page, "read back")
-    last = "#av-drafts li:last-child"
-    quoted = page("eval", f'document.querySelector("{last} .av-quote").textContent')["result"]
-    page("click", f"{last} .av-drop")
-    return quoted[1:-1]  # the list shows the passage in quotation marks
+    a draft on the selection, and removes the draft again. The comment box is closed before and after, and
+    the Comment toggle is left as it was: a selection is reported only while it is on."""
+    was_on = picking(page)
+    comment_mode(page)
+    try:
+        select_row_again(page, row)
+        if not wait_for(lambda: box_is_open(page), "the comment box to open", seconds=2, fail=False):
+            return None
+        add_comment(page, "read back")
+        last = "#av-drafts li:last-child"
+        quoted = page("eval", f'document.querySelector("{last} .av-quote").textContent')["result"]
+        page("click", f"{last} .av-drop")
+        return quoted[1:-1]  # the list shows the passage in quotation marks
+    finally:
+        comment_mode(page, was_on)
 
 
 def click_at(page, point):
@@ -250,9 +256,16 @@ def picking(page) -> bool:
     return page("get", "attr", "#av-pick", "aria-pressed")["value"] == "true"
 
 
+def comment_mode(page, on=True):
+    """Turn the Comment toggle on, or off: what the user does with `c` before pointing at what a comment is about."""
+    if picking(page) != on:
+        page("click", "#av-pick")
+
+
 def store_drafts(page, count):
     """Leave `count` drafts in the page's own store, each a copy of the one draft it holds now, and reload so
-    the drafts list holds them: a turn's worth of comments made by hand would take a minute."""
+    the drafts list holds them: a turn's worth of comments made by hand would take a minute. The reload opens
+    the page in normal use, so comment mode is turned on again for the comments that follow."""
     script = f"""(() => {{
       const key = Object.keys(sessionStorage).find((name) => name.startsWith("av-drafts:"))
       const [draft] = JSON.parse(sessionStorage.getItem(key))
@@ -262,6 +275,7 @@ def store_drafts(page, count):
     page("eval", script)
     page("reload")
     wait_for(lambda: len(drafts(page)) == count, f"{count} drafts to be listed")
+    comment_mode(page)
 
 
 def drag(page, start, end):
@@ -307,6 +321,7 @@ def test_two_comments_drafted_on_a_doc_reach_the_session_as_one_message(show, pa
     subject = server.canonical(str(doc))
     session, received = inbox
     page("open", show(doc, **session))
+    comment_mode(page)
 
     comment_on(page, ".av-doc code", "rename this step")
     comment_on(page, ".av-doc strong", "say who reviews")
@@ -330,12 +345,13 @@ MARCH, APRIL = 1, 2  # the rows of the report page that hold a month
 
 @pytest.fixture()
 def report_page(show, page, tmp_path):
-    """An open HTML page with a month on each of two rows: the file it was opened from."""
+    """An open HTML page with a month on each of two rows, in comment mode: the file it was opened from."""
     # Its own directory: the watcher follows everything beside the page, and tmp_path holds the server's state.
     site = tmp_path / "site"
     site.mkdir()
     (site / "report.html").write_text(html_page(line(0, "Sales by month"), line(MARCH, "March"), line(APRIL, "April")))
     page("open", show(site / "report.html"))
+    comment_mode(page)
     return site / "report.html"
 
 
@@ -356,11 +372,13 @@ def test_a_comment_made_on_another_file_of_the_pages_directory_names_that_file(s
     (site / "report.html").write_text(html_page(f'<a {placed(0)} href="figures.html">Figures</a>', line(1, "Summary")))
     (site / "figures.html").write_text(html_page(line(0, "Figures by region"), line(1, "North is wrong")))
     page("open", show(site / "report.html", **session))
+    comment_mode(page)
     assert wait_for(lambda: passage_on(page, 1), "the page to report a selection") == "Summary"
-    # Esc first: the page opened ready to pick, and a click in picking does not follow a link.
+    # Esc first: a click made in comment mode does not follow a link.
     page("press", "Escape")
     click_at(page, at(0, 20))
     wait_for(lambda: passage_on(page, 1) == "North is wrong", "the frame to show the second file")
+    comment_mode(page)
     select_row_again(page, 1)
     filed = send_comment(page, site / "report.html", "fix the figure")
     assert (filed.args["selection"], filed.args.get("route")) == ("North is wrong", "/figures.html")
@@ -370,13 +388,15 @@ def test_a_comment_made_on_another_file_of_the_pages_directory_names_that_file(s
 
 @pytest.fixture()
 def opened(show, page, tmp_path):
-    """opened(*blocks) writes an HTML page of those blocks as site/report.html, opens it, and returns the file."""
+    """opened(*blocks) writes an HTML page of those blocks as site/report.html, opens it, turns comment mode
+    on, and returns the file."""
 
     def write_and_open(*blocks):
         site = tmp_path / "site"
         site.mkdir()
         (site / "report.html").write_text(html_page(*blocks))
         page("open", show(site / "report.html"))
+        comment_mode(page)
         return site / "report.html"
 
     return write_and_open
@@ -498,8 +518,12 @@ setInterval(() => {
 
 
 def test_messages_in_a_loop_leave_the_typed_comment_in_its_box(page, opened):
-    report = opened(line(0, "Sales by month"), f"<script>{EVERY_MESSAGE}</script>")
-    # No one has pointed at anything: the first of the page's messages that names a target opens the box on it.
+    # Without `escape`: a page that says it turns the Comment toggle off, and with it off no message opens a box.
+    loop = EVERY_MESSAGE.replace('  parent.postMessage({ type: "escape" }, "*")\n', "")
+    assert loop != EVERY_MESSAGE
+    report = opened(line(0, "Sales by month"), f"<script>{loop}</script>")
+    # No one has pointed at anything, and the user is in comment mode: the first of the page's messages that
+    # names a target opens the box on it.
     wait_for(lambda: box_is_open(page), "the comment box to open on the page's message")
     assert about(page) == "a passage the page chose"
     # Real key events, each with messages arriving around it.
@@ -618,8 +642,8 @@ def test_a_message_from_another_window_or_origin_opens_no_comment_box(page, open
     assert sorted(heard()) == sorted(senders)
     assert not box_is_open(page)
 
-    # The frame's own window, once the link has taken it to another origin. Esc first: the page opened ready
-    # to pick, and a click in picking does not follow a link.
+    # The frame's own window, once the link has taken it to another origin. Esc first: a click made in
+    # comment mode does not follow a link.
     page("press", "Escape")
     click_at(page, at(1, 20))
     wait_for(lambda: len(heard()) == 4, "the message of the page the frame went to")
@@ -658,6 +682,7 @@ def test_a_page_cannot_navigate_the_shell_away(show, page, tmp_path):
     assert page("get", "url")["url"] == url
     assert page("is", "visible", "#av-panel")["visible"]
     # The shell is the page's own still: a comment made now is filed in the page's thread.
+    comment_mode(page)
     select_row_again(page, 0)
     assert send_comment(page, site / "report.html", "still here").args["selection"] == "tried"
 
@@ -720,8 +745,8 @@ def test_a_frame_that_never_reports_ready_says_comments_are_unavailable(show, pa
     assert passage_on(page, 0) == "Sales by month"
     assert not says_so()
 
-    # A link takes the frame to a file that is not HTML: the content port adds no bridge to it. Esc first: the
-    # page opened ready to pick, and a click in picking does not follow a link.
+    # A link takes the frame to a file that is not HTML: the content port adds no bridge to it. Esc first: a
+    # click made in comment mode does not follow a link.
     page("press", "Escape")
     click_at(page, at(1, 20))
     wait_for(says_so, "the line once the frame holds a file with no bridge")
@@ -783,7 +808,7 @@ def test_a_form_in_the_framed_page_submits_inside_the_frame(page, opened):
     opened(form, *shows(1, result))
     assert passage_on(page, 1) == "No region chosen"
     page("eval", "window.openedBeforeTheForm = true")
-    # Esc first: the page opened ready to pick, and a click in picking does not press a button.
+    # Esc first: a click made in comment mode does not press a button.
     page("press", "Escape")
     click_at(page, at(0, 20))
     # The row read above is still selected. A click that leaves the selection as it was is a click on the
@@ -808,13 +833,24 @@ def press_page(opened):
     return opened(*counted_button())
 
 
-def test_an_html_page_opens_ready_to_pick_and_esc_leaves_picking(page, press_page):
-    assert wait_for(lambda: passage_on(page, PRESSES), "the page to report a selection") == "Not pressed"
-    # A click points at the button: the comment box opens for it, and the page's own handler hears nothing.
+def test_an_html_page_opens_in_normal_use_and_esc_leaves_picking(show, page, tmp_path):
+    site = tmp_path / "site"
+    site.mkdir()
+    (site / "report.html").write_text(html_page(*counted_button()))
+    page("open", show(site / "report.html"))
+    # As it opens the page is the user's to use: a click presses its button and opens no comment box.
+    assert not picking(page)
+    wait_for(lambda: passage_on(page, PRESSES) == "Not pressed", "the page to report a selection")
+    click_at(page, at(0, 20))
+    assert stays_closed(page)
+    assert passage_on(page, PRESSES) == "Pressed 1 times"
+
+    # In comment mode a click points at the button: the box opens for it, and the page's own handler hears nothing.
+    comment_mode(page)
     click_at(page, at(0, 20))
     add_comment(page, "rename this")
     assert '"Press"' in drafts(page)[0]
-    assert passage_on(page, PRESSES) == "Not pressed"
+    assert passage_on(page, PRESSES) == "Pressed 1 times"
 
     # Esc, pressed where the user is after a click: in the comment box. From then on a click is the page's.
     click_at(page, at(0, 20))
@@ -823,12 +859,14 @@ def test_an_html_page_opens_ready_to_pick_and_esc_leaves_picking(page, press_pag
     wait_for(lambda: not box_is_open(page), "the comment box to close")
     click_at(page, at(0, 20))
     assert stays_closed(page)
-    assert passage_on(page, PRESSES) == "Pressed 1 times"
+    assert passage_on(page, PRESSES) == "Pressed 2 times"
 
-    # A reload of the shell opens the page ready to pick again. Esc pressed in the page itself, which a click
+    # A reload of the shell opens the page in normal use again. Esc pressed in the page itself, which a click
     # on nothing gives the keyboard to, leaves picking as well.
     page("reload")
-    assert wait_for(lambda: passage_on(page, PRESSES), "the page to report a selection") == "Not pressed"
+    wait_for(lambda: passage_on(page, PRESSES) == "Not pressed", "the page to report a selection")
+    assert not picking(page)
+    comment_mode(page)
     pick(page, at(0, 20))
     page("click", "#av-comment .av-cancel")
     assert passage_on(page, PRESSES) == "Not pressed"
@@ -1028,23 +1066,35 @@ def test_in_normal_use_a_click_the_page_reports_by_itself_opens_no_comment_box(p
     assert stays_closed(page)
 
 
-def test_in_normal_use_a_report_of_the_page_takes_no_key_and_keys_alone_file_nothing(page, app):
-    # A selection offers a comment in normal use too, so a page can open the box by saying one was made. The
-    # keyboard stays with the app the user is typing in: in the box, Tab, Tab and Enter press Send now.
+def test_in_normal_use_a_selection_the_page_reports_opens_no_box_and_keys_file_nothing(page, app):
+    # A selection is a comment only while the Comment toggle is on. With it off a page that says one was made
+    # opens nothing, and the keyboard stays with the app the user is typing in.
     subject = app({"/": (*field_that_tells(SAID_OF_A_SELECTION), line(1, "Name"))})
     assert wait_for(lambda: passage_on(page, 1), "the app to report a selection") == "Name"
     assert not picking(page)
+    arrived = told(page, "selected")
     click_at(page, at(0, 20))
-    wait_for(lambda: box_is_open(page), "the comment box to open on the page's report")
-    assert about(page) == "Deploy to production"
-    assert not page("eval", 'document.querySelector("#av-comment").contains(document.activeElement)')["result"]
-    # What the user goes on to type is the app's: none of it is in the box, and no key presses its buttons.
+    wait_for(lambda: arrived() == 1, "the page's report to arrive")
+    assert stays_closed(page)
+    # What the user goes on to type is the app's: no key presses a button of the shell.
     page("keyboard", "type", "ada")
     for key in ("Tab", "Tab", "Enter"):
         page("press", key)
-    assert page("get", "value", "#av-comment textarea")["value"] == ""
     assert wait_for(lambda: threads.Thread(subject).requests, "a request", seconds=1.5, fail=False) is None
     assert drafts(page) == []
+
+
+def test_a_selection_made_in_normal_use_opens_no_comment_box(page, report_page):
+    # Text selected to read or to copy is the user's own: only `c` or the toggle makes a selection a comment.
+    assert wait_for(lambda: passage_on(page, MARCH), "the page to report a selection") == "March"
+    comment_mode(page, False)
+    select_row_again(page, MARCH)
+    assert stays_closed(page)
+    page("press", "c")
+    assert wait_for(lambda: picking(page), "c to turn comment mode on")
+    select_row_again(page, APRIL)
+    wait_for(lambda: box_is_open(page), "the comment box to open")
+    assert about(page) == "April"
 
 
 def test_a_click_made_to_point_is_not_heard_by_the_page_as_a_press_either(page, opened):
@@ -1078,6 +1128,7 @@ def test_a_comment_made_after_a_client_side_navigation_carries_the_new_route(pag
     subject = app({"/": (button, line(1, "Billing address"))})
     assert wait_for(lambda: passage_on(page, 1), "the app to report a selection") == "Billing address"
     click_at(page, at(0, 20))
+    comment_mode(page)
     select_row_again(page, 1)
     add_comment(page, "rename it")
     [filed] = send_drafts(page, subject)
@@ -1090,9 +1141,11 @@ def test_comments_on_two_routes_reach_the_session_as_one_message_with_their_rout
     second = (f'<button {placed(0)} id="export">Export</button>', line(1, "Orders of 2026"))
     subject = app({"/": first, "/orders": second}, **session)
     assert wait_for(lambda: passage_on(page, 1), "the app to report a selection") == "Shipping address"
+    comment_mode(page)
     select_row_again(page, 1)
     add_comment(page, "say which one")
     # The link is followed in normal use: the app loads its second page in the frame.
+    comment_mode(page, False)
     click_at(page, at(0, 20))
     wait_for(lambda: passage_on(page, 1) == "Orders of 2026", "the app to show its orders")
     page("click", "#av-pick")
@@ -1181,6 +1234,7 @@ def test_an_element_and_a_passage_reach_the_session_as_one_message(show, page, i
     subject = server.canonical(str(site / "report.html"))
     session, received = inbox
     page("open", show(site / "report.html", **session))
+    comment_mode(page)
 
     pick(page, at(0, 20))
     add_comment(page, "make this the secondary style")
@@ -1310,6 +1364,7 @@ def chart_doc(show, page, tmp_path):
         f"# Sales\n\nShip the **alpha** step first.\n\n![Sales by month](asset/chart.png)\n\n{more}\n"
     )
     page("open", show(notes / "plan.md"))
+    comment_mode(page)
     return notes / "plan.md"
 
 
@@ -1377,6 +1432,7 @@ def test_a_drafted_target_is_highlighted_until_its_draft_is_removed_or_sent(page
     page("reload")
     wait_for(lambda: len(drafts(page)) == 2, "both drafts to be listed again")
     assert marked() == {"marks": 0, "passage": False, "image": False}
+    comment_mode(page)
     for _ in range(2):
         page("click", "#av-drafts .av-drop")
     assert drafts(page) == []
@@ -1407,6 +1463,7 @@ def test_a_passage_over_the_cap_is_cut_to_the_cap(show, page, tmp_path):
     doc = tmp_path / "long.md"
     doc.write_text(f"# Long\n\n{paragraph}\n")
     page("open", show(doc))
+    comment_mode(page)
     # A drag from the paragraph's first character to past its last selects all of it.
     box = page("get", "box", ".av-doc p")
     drag(page, (box["x"] + 1, box["y"] + 5), (box["x"] + box["width"] - 1, box["y"] + box["height"] - 5))
@@ -1421,6 +1478,7 @@ def marker_twice(show, page, tmp_path):
     doc = tmp_path / "twice.md"
     doc.write_text("Before one **marker** after one.\n\nBefore two **marker** after two.\n")
     page("open", show(doc))
+    comment_mode(page)
     return doc
 
 
@@ -1451,6 +1509,7 @@ def test_the_comment_box_of_a_doc_follows_what_the_user_points_at(show, page, tm
     doc = tmp_path / "plan.md"
     doc.write_text("# Plan\n\nShip the `alpha` step first.\n\nThen review the **beta** step.\n")
     page("open", show(doc))
+    comment_mode(page)
     # The lower word first: the box opens below the pointer, and would lie over a word under it.
     page("dblclick", ".av-doc strong")
     wait_for(lambda: box_is_open(page), "the comment box to open")
@@ -1484,6 +1543,7 @@ def test_a_selection_across_a_script_on_an_html_page_carries_only_what_is_shown(
         )
     )
     page("open", show(site / "report.html"))
+    comment_mode(page)
     # An earlier selection opened the comment box. The user closes it to select again: nothing the page says
     # changes what an open box is about.
     select_row(page, 1)
@@ -1513,6 +1573,7 @@ def test_the_labels_of_an_inline_svg_are_separated_by_one_space(show, page, tmp_
     )
     (site / "chart.html").write_text(html_page(chart))
     page("open", show(site / "chart.html"))
+    comment_mode(page)
     drag(page, at(2, 1), at(2, 99))  # from inside the first letter of "East" to inside its last
     filed = send_comment(page, site / "chart.html", "move this label").args
     assert filed["selection"] == "East"
@@ -1533,6 +1594,7 @@ def test_a_word_written_as_two_inline_elements_stays_one_word(show, page, tmp_pa
         )
     )
     page("open", show(site / "report.html"))
+    comment_mode(page)
     select_row(page, 1)
     filed = send_comment(page, site / "report.html", "say by how much").args
     assert filed["selection"] == "March"
@@ -1561,6 +1623,7 @@ def test_bare_text_in_a_closed_details_is_left_out_of_a_passage(show, page, tmp_
         )
     )
     page("open", show(site / "report.html"))
+    comment_mode(page)
     drag(page, at(0, 1), at(3, WIDTH - 1))  # from the start of the first paragraph to the end of the second
     filed = send_comment(page, site / "report.html", "say which figures").args
     assert filed["selection"] == passage
@@ -1748,6 +1811,7 @@ LAYOUT = """(() => {
 @pytest.mark.skipif(not shutil.which("cmark-gfm"), reason="missing: cmark-gfm")
 def test_a_markdown_doc_is_laid_out_like_github(show, page):
     page("open", show(Path(__file__).parent / "fixtures/markdown-elements.md"))
+    comment_mode(page)
     page("set", "viewport", "1800", "1000")
     seen = page("eval", LAYOUT)["result"]
 

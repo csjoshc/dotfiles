@@ -6,7 +6,7 @@
 
 import {
   bridgeMessage, cutPassage, drawMarks, highlightMessage, initMessage, keepsRoute, modeMessage, onMoved,
-  pickKey, pickTarget, readElement, reportTaken, requestFor, shownText,
+  pickKey, pickTarget, readElement, requestFor, shownText,
 } from "./capture.js";
 
 // The server serves this file from /p/<signed id>/client/, so its own URL names the page it
@@ -156,9 +156,8 @@ const hide = () => {
   pendingAt = null;
   sessionStorage.removeItem(typingKey);
 };
-// `keyboard`: whether the box takes the keyboard as it opens. It does for what the shell itself saw the
-// user do; for a report of the frame, capture.js decides (reportTaken).
-const openBox = (request, at, left, top, text, keyboard = true) => {
+// The box takes the keyboard as it opens: it opens only for what the user did with the Comment toggle on.
+const openBox = (request, at, left, top, text) => {
   pending = request;
   pendingAt = at;
   // The box says what it is about. Set here alone, with the target, and as text: it is page data.
@@ -167,7 +166,7 @@ const openBox = (request, at, left, top, text, keyboard = true) => {
   box.style.left = left;
   box.style.top = top;
   ctext.value = text;
-  if (keyboard) ctext.focus();
+  ctext.focus();
 };
 ctext.addEventListener("input", () => {
   const typing = { text: ctext.value, ...pending, left: box.style.left, top: box.style.top };
@@ -184,9 +183,9 @@ try {
 // It sets what the comment box is about, and nothing more: the comment's text, Add and Send stay the
 // user's. Pointing at something new starts a new comment, so what was typed for the last one goes
 // with it.
-const point = (message, at, left, top, keyboard = true) => {
+const point = (message, at, left, top) => {
   sessionStorage.removeItem(typingKey);
-  openBox(requestFor(message), at, left, top, "", keyboard);
+  openBox(requestFor(message), at, left, top, "");
 };
 
 // The frame of an HTML page. Its address gives its origin, which the shell uses both ways: the only
@@ -221,9 +220,9 @@ const mark = () => {
 };
 
 // The Comment toggle is the one switch of picking: while it is on, a click points at an element and
-// does not reach the page. The server says on it how the page opens: an HTML file and a doc ready to
-// pick, an app in normal use. Pressing it turns picking on or off. Esc, in the shell or in the frame,
-// turns it off, and clicks are the page's again.
+// does not reach the page, and a selection is a passage to comment on. Every page opens with it off:
+// a selection made to copy, or a double-click, opens no box. Pressing it, or `c`, turns picking on or
+// off. Esc, in the shell or in the frame, turns it off, and clicks are the page's again.
 const toggle = document.querySelector("#av-pick");
 let picking = toggle.getAttribute("aria-pressed") === "true";
 const setPicking = (on) => {
@@ -257,7 +256,7 @@ document.addEventListener("mousedown", () => { selecting = false; }, true);
 document.addEventListener("mouseup", (e) => {
   if (box.contains(e.target)) return;
   const sel = window.getSelection();
-  if (!doc || !sel || sel.isCollapsed || !doc.contains(sel.anchorNode)) { clickedAway(e); return; }
+  if (!picking || !doc || !sel || sel.isCollapsed || !doc.contains(sel.anchorNode)) { clickedAway(e); return; }
   // Cut at the two ends of the selection's range: the place selected, not the first place with
   // the same words. Not sel.toString(): it adds line breaks between blocks that the text lacks.
   const range = sel.getRangeAt(0);
@@ -325,14 +324,14 @@ if (frame) {
     } else if (!pending) {
       // Taken only while the box is closed: an open box is about what it shows, so a page that names
       // another target after the user's click changes neither what is filed nor what was typed.
-      // And only as the toggle allows: in normal use a report moves no keyboard, and a click's opens nothing.
-      const taken = reportTaken(message.type, picking);
-      if (!taken) return;
+      // And only while the toggle is on. Any script in the frame can post a report at any time: with
+      // the toggle off the user is using the page, and nothing it says opens a box or moves the keyboard.
+      if (!picking) return;
       if (!keepsRoute(message.route, app, opened)) delete message.route;
       // The frame says what was pointed at, not where: the box opens in the frame's corner by the
       // panel, and inside the window when the frame is narrower than the box.
       const corner = frame.getBoundingClientRect();
-      point(message, null, Math.max(0, corner.right - 300) + "px", (corner.top + 10) + "px", taken.keyboard);
+      point(message, null, Math.max(0, corner.right - 300) + "px", (corner.top + 10) + "px");
     }
   });
   frame.addEventListener("load", () => {

@@ -213,7 +213,7 @@ _PANEL_HTML = """
 <aside id="av-panel"{hidden}>
   <div id="av-head">
     <div id="av-status">connecting…</div>
-    <button id="av-pick" type="button" aria-pressed="{picking}" title="Point at an element to comment on (c)">Comment</button>
+    <button id="av-pick" type="button" aria-pressed="false" title="Point at an element to comment on (c)">Comment</button>
   </div>
   <p id="av-unavailable" role="status" hidden>Comments are unavailable on this page.</p>
   <div id="av-entries"></div>
@@ -255,10 +255,11 @@ def _client(signed_id: str) -> str:
 _SANDBOX = "allow-scripts allow-same-origin allow-forms allow-modals allow-downloads allow-popups"
 
 
-def _shell(title: str, subject_html: str, signed_id: str, chat: bool, picking: bool = True) -> str:
+def _shell(title: str, subject_html: str, signed_id: str, chat: bool) -> str:
     """The shell page around what it shows. The title is a file's name or an app's URL: text, never markup.
-    `picking` is how the page opens, and the Comment toggle says it: on, a click points at an element."""
-    panel = _PANEL_HTML.format(hidden="" if chat else ' class="av-hidden"', picking="true" if picking else "false")
+    Every page opens with the Comment toggle off: reading, selecting to copy and clicking are the
+    page's own until `c` or the toggle says a comment is meant."""
+    panel = _PANEL_HTML.format(hidden="" if chat else ' class="av-hidden"')
     return f"""<!doctype html>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -280,10 +281,9 @@ def framed_page(title: str, address: str, signed_id: str, chat: bool = True, app
     """The shell of an HTML page or an app, with it in one frame. `address` is the page on the content port.
     It is in data-src, not src: the client starts the load once it listens, so it misses nothing the
     frame says. No referrer goes with the load: the shell's address holds the signed id.
-    An app is there to be used: its shell opens with the Comment toggle off, and its frame says it holds
-    an app, whose comments keep the route they were made on."""
+    An app's frame says it holds an app, whose comments keep the route they were made on."""
     frame = (
         f'<iframe class="av-frame" title="{escape(title)}" sandbox="{_SANDBOX}" referrerpolicy="no-referrer" '
         f'data-src="{escape(address)}"{" data-app" if app else ""}></iframe>'
     )
-    return _shell(title, frame, signed_id, chat, picking=not app)
+    return _shell(title, frame, signed_id, chat)

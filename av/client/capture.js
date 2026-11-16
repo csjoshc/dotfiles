@@ -300,17 +300,6 @@ export function bridgeMessage(data, caps) {
   return found && description && route ? { type: "picked", target, description, ...route } : null;
 }
 
-// How the shell takes a checked `picked` or `selected` of the frame, by whether the Comment toggle is
-// on: null for one that opens no comment box, or {keyboard}, whether the box takes the keyboard. Any
-// script in the frame can post a report at any time. With the toggle off the user is using the page,
-// and what they type there stays there: in the box, Tab, Tab and Enter press Send now, on a comment
-// about whatever the page named. A selection still offers a comment then, in a box the user clicks
-// into. A click does not: the bridge reports one only while picking, so that report is the page's own.
-export function reportTaken(type, picking) {
-  if (picking) return { keyboard: true };
-  return type === "selected" ? { keyboard: false } : null;
-}
-
 // Whether a key press is the Comment toggle's key, `c`, as the user means it: a bare one. A
 // modifier held makes it the page's own shortcut, and one pressed in a field is a letter typed.
 export function pickKey(event) {

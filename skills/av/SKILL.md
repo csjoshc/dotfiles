@@ -6,7 +6,7 @@ description: "Opens a markdown file, HTML page, git diff or running web app in a
 # Agent view pages
 
 `av` serves a file, or shows a running web app, as a page bound to this session.
-The user selects text or clicks an element and comments, or writes in the page's chat, and each one reaches this session as a request.
+The user presses `c`, selects text or clicks an element and comments, or writes in the page's chat, and each one reaches this session as a request.
 The file on disk is the source of truth: the page re-renders when it changes, so keep editing the file and keep revisions out of chat.
 
 `av` talks to a server on 127.0.0.1 and opens a browser, so run it outside any command sandbox.
@@ -23,8 +23,8 @@ The file on disk is the source of truth: the page re-renders when it changes, so
    Each opens the page in the user's browser and prints the page URL.
    Done when the command prints the page URL.
 2. Tell the user in one line that the page is open in their browser, where they can comment.
-   A doc or an HTML page opens ready to comment: a click points at an element, and does not follow a link or press a button.
-   When the page has links or controls to use, add that `c` presses the **Comment** toggle too, and Esc gives clicks back to the page.
+   Every page opens in normal use: text selects and copies, links and buttons work.
+   Say that `c`, or the **Comment** toggle in the panel, starts a comment: then a click points at an element and a selection at a passage; Esc or `c` again gives the page back.
    End the turn.
    Claude Code, omp and opencode sessions get each request as a message of its own, which starts a turn.
    A Devin session gets them with the user's next message, so ask the user to send any message in this pane once they have commented.
@@ -41,8 +41,7 @@ The app runs there in a frame, through a proxy, under an address of `av`'s own, 
 Then do step 2 above, and say how to comment on an app:
 
 - The app opens in normal use: clicks go to the app.
-- The **Comment** toggle in the panel, or `c`, makes a click point at an element instead; Esc or `c` again turns it off.
-- Selecting text offers a comment either way.
+- The **Comment** toggle in the panel, or `c`, makes a click point at an element and a selection at a passage; Esc or `c` again turns it off.
 
 A URL that is not `http://` on `localhost`, `127.x.x.x` or `[::1]`, or that does not answer with HTML within 2 seconds, opens in the browser without comments.
 The command still exits 0 and says why on stderr: `av: <url> opens without comments: <reason>`.
