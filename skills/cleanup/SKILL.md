@@ -75,9 +75,8 @@ Load on demand:
    [PHASE1_LENSES.md](PHASE1_LENSES.md)). Each lens emits its own
    `REVIEW-FINDINGS` block.
 5. **Evidence** — every finding needs: `file`, `line`, `source` tag,
-   `evidence`, `suggested_fix`. Structural findings also need `proof:` —
-   triggered by `severity: CRITICAL` (any category), `category:
-   Architectural Drift`, or `category: Layer` at `HIGH`/`CRITICAL`.
+   `evidence`, `suggested_fix`. Structural findings also need `proof:`
+   (see [Output Contracts](#output-contracts)).
 6. **Emit** `REVIEW-GATE: phase-1 → report. Criteria: [validation_pass: met]. Proceeding: yes.`
 7. **Emit** `REVIEW-LEDGER` JSON per [SCHEMAS.md](../reviews/SCHEMAS.md#review-ledger) - counts computed from the findings blocks.
 8. **Prioritize** — Tier A–C subjective issues and M-patterns affecting
@@ -147,10 +146,8 @@ Every cleanup run emits, in order:
 Findings carry a `source` tag from `{tool-flagged, rubric-derived,
 user-confirmed}`. `tool-flagged` entries are promoted from the Phase 0
 table; `rubric-derived` entries map to M1–M12 / Tier A–I codes.
-Structural findings additionally carry `proof:` — a reproducible
-command, failing test, or log excerpt. The rule fires on `severity:
-CRITICAL` (any category), `category: Architectural Drift`, or `category:
-Layer` at `HIGH`/`CRITICAL`.
+Structural findings additionally carry `proof:`, per the
+[proof requirement](../reviews/SCHEMAS.md#proof-requirement-structural-findings).
 
 Run `python3 ~/dotfiles/skills/reviews/validate.py --transcript <report>` as the
 final step. Exit 0 is required before handing the report back.
