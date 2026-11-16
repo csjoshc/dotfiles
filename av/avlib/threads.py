@@ -1,4 +1,5 @@
-"""Per-file request threads: an append-only jsonl journal shared by pages and agents.
+"""Per-subject request threads: an append-only jsonl journal shared by pages and agents. A subject is
+a file or a running app (subjects.py).
 
 A request is a chat message or a selection comment from a page. The agent replies with
 phases (start/progress/reply/done/needs-reply/error) through `av message respond`.
@@ -52,7 +53,8 @@ def journal_path(subject: str) -> Path:
 
 
 class Thread:
-    """One file's thread. `subject` is the file's absolute path."""
+    """One subject's thread. `subject` is the subject as it is stored (subjects.spell): a file's
+    canonical path, or an app with its project and its origin in one spelling (subjects.one)."""
 
     def __init__(self, subject: str):
         self.subject = subject

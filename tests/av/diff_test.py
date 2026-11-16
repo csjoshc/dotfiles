@@ -1,11 +1,15 @@
 """`av diff`: reading git's unified diff and writing it as a page. Pure."""
 
+import json
+import re
 from pathlib import Path
 
 import pytest
 from avlib import diff
 
 pytestmark = pytest.mark.pure
+
+PALETTE = Path(__file__).resolve().parents[2] / "theme/palette.json"
 
 TWO_HUNKS = """\
 diff --git a/app.py b/app.py
@@ -106,3 +110,32 @@ def test_the_same_arguments_rewrite_one_page_and_others_get_their_own():
     assert diff.page_path(top, ["main..."]) == diff.page_path(top, ["main..."])
     assert diff.page_path(top, ["main..."]) != diff.page_path(top, ["main.."])
     assert diff.page_path(top, ["--staged"]) != diff.page_path(top, [])
+
+
+def block_after(css: str, head: str) -> str:
+    """What is between the braces of the first block of a stylesheet that follows `head`."""
+    start = css.index("{", css.index(head))
+    depth = 0
+    for at in range(start, len(css)):
+        depth += {"{": 1, "}": -1}.get(css[at], 0)
+        if depth == 0:
+            return css[start + 1 : at]
+    raise AssertionError(f"the block after {head!r} never closes")
+
+
+def test_the_diff_page_brings_its_own_palette_colours():
+    html = diff.page(diff.parse(TWO_HUNKS), "git diff", "repo on main")
+    [css] = re.findall(r"<style>(.*?)</style>", html, re.DOTALL)
+    used = set(re.findall(r"var\((--[\w-]+)\)", css))
+    # The page is drawn in variables: its ground, its text, and the green and red of a diff among them.
+    assert {"--bg", "--fg", "--ok", "--err"} <= used
+    # The page runs in a frame, where no stylesheet of av's shell reaches: what it uses, it defines itself,
+    # once for dark and once under the light scheme.
+    light_css = block_after(css, "@media (prefers-color-scheme: light)")
+    dark = dict(re.findall(r"(--[\w-]+):\s*([^;}]+)", css.replace(light_css, "")))
+    light = dict(re.findall(r"(--[\w-]+):\s*([^;}]+)", light_css))
+    palette = json.loads(PALETTE.read_text())
+    mocha, latte = set(palette["catppuccin_mocha"].values()), set(palette["catppuccin_latte"].values())
+    assert {name: dark.get(name) for name in used if dark.get(name) not in mocha} == {}
+    assert {name: light.get(name) for name in used if light.get(name) not in latte} == {}
+    assert "av-panel" not in html, "the panel is in the shell, and no rule of the page is about it"

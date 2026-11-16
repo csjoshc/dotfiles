@@ -1,0 +1,144 @@
+// The bridge: av's script in a framed page, loaded by the tag the content port adds. It tells the
+// page's shell that it is here, which passage the user selected, which element they clicked while
+// picking, the route the page was on each time, and that Esc was pressed. It marks the targets the
+// shell names, in an overlay of its own.
+// That is all it can do: a frame has no way to file a request, and the shell treats each message as
+// page data.
+
+import { cutPassage, drawMarks, onMoved, pickTarget, readElement, sameTarget, shownText } from "./capture.js";
+
+// The overlay: a layer over the window where the marks are drawn. It is in a shadow tree, so the
+// page's styles do not reach it, its own do not reach the page, and no element of the page is
+// changed. Its stylesheet comes with the bridge tag: the frame reads none of the shell's.
+const overlay = document.createElement("av-overlay");
+const layer = document.createElement("div");
+layer.className = "av-marks";
+const style = new CSSStyleSheet();
+style.replaceSync(document.querySelector("script[data-av-marks]").dataset.avMarks);
+const tree = overlay.attachShadow({ mode: "closed" });
+tree.adoptedStyleSheets = [style];
+tree.append(layer);
+// Beside the body, not in it: a rule of the page for what its body holds does not lay it out.
+document.documentElement.append(overlay);
+
+// What the frame's document holds that is never text the page shows: source the browser runs or
+// keeps aside, and the overlay.
+const NEVER_SHOWN = "script, style, noscript, template, av-overlay";
+
+// Set by the shell's `init`: the origin it came from, where everything after `ready` goes, and the
+// caps what is captured is cut to. The bridge holds no number of its own.
+let shell = null;
+let caps = null;
+// How the page takes clicks, as the shell says in `init` and `mode`. While picking, a click points
+// at an element and does not reach the page.
+let picking = false;
+// What was reported last, as {target, at}: the passage or the element as the shell was told of it,
+// and the range or the element it is in the page. A draft is made of this, if of anything.
+let last = null;
+// The reports the shell's last `highlight` named: each is the target of a draft.
+let drafted = [];
+// The element a click would point at now.
+let hovered = null;
+
+const tell = (message) => { if (shell) window.parent.postMessage(message, shell); };
+// The route the page is on: its path, query and fragment, cut to `cap`. Read when the user points,
+// so a navigation the app made without loading a page is in it.
+const route = (cap) => (location.pathname + location.search + location.hash).slice(0, cap);
+const draw = () => drawMarks(layer, drafted.map((report) => report.at), hovered);
+
+window.addEventListener("message", (event) => {
+  // Only the window that frames this page is its shell; the page's own scripts and frames are not.
+  if (event.source !== window.parent || !event.data) return;
+  const { type } = event.data;
+  if (type === "init") {
+    shell = event.origin;
+    caps = event.data.limits.args;
+    picking = event.data.mode === "pick";
+  } else if (event.origin !== shell) {
+    return;
+  } else if (type === "mode") {
+    picking = event.data.value === "pick";
+    if (!picking) hovered = null;
+  } else if (type === "highlight") {
+    // A target is found among what was reported, never looked for in the page again. The last
+    // report is the one a new draft was made of.
+    const reported = last ? [...drafted, last] : drafted;
+    drafted = event.data.targets.flatMap((target) => reported.find((report) => sameTarget(report.target, target)) ?? []);
+  }
+  draw();
+});
+
+// A selection is reported once: when the mouse is released and finds it somewhere other than the
+// last release did. A click on a button or a link of the page leaves the selection as it was and says
+// nothing new; without this the comment box would come back with every click while text stays selected.
+let seen = null; // the selection's range at the last release that found one
+const dropped = () => {
+  const selection = window.getSelection();
+  return !selection || selection.isCollapsed;
+};
+// Dropped and then made again over the same text is a new selection.
+document.addEventListener("selectionchange", () => { if (dropped()) seen = null; });
+
+// The mouse press under way selected text: it is a passage, and the click that ends it points at
+// no element.
+let selecting = false;
+window.addEventListener("mousedown", () => { selecting = false; }, true);
+
+// On the window, as the click below is: ahead of the page's own listeners, and of the one further down
+// that keeps a release from them while picking.
+window.addEventListener("mouseup", () => {
+  if (!caps) return;
+  if (dropped()) { seen = null; return; }
+  const range = window.getSelection().getRangeAt(0);
+  const asSeen = seen
+    && range.compareBoundaryPoints(Range.START_TO_START, seen) === 0
+    && range.compareBoundaryPoints(Range.END_TO_END, seen) === 0;
+  if (asSeen) return;
+  selecting = true;
+  seen = range.cloneRange();
+  // Cut at the two ends of the selection's range, as the shell does for a doc: the place selected,
+  // not the first place with the same words.
+  const shown = shownText(document, NEVER_SHOWN, range);
+  const passage = cutPassage(shown.text, shown.start, shown.end, caps.comment);
+  // A double-click between words selects only white space: nothing the agent could find.
+  if (!passage.exact.trim()) return;
+  last = { target: passage, at: seen };
+  tell({ type: "selected", passage, route: route(caps.comment.route) });
+}, true);
+
+// First of all the listeners a click meets, so that none of the page's hears a click made to point.
+window.addEventListener("click", (event) => {
+  if (!picking) return;
+  // No link is followed and no button pressed.
+  event.preventDefault();
+  event.stopImmediatePropagation();
+  const target = pickTarget(event.target, document.body);
+  if (selecting || !target) return;
+  const picked = readElement(target, NEVER_SHOWN, caps.element);
+  last = { target: picked.target, at: target };
+  tell({ type: "picked", ...picked, route: route(caps.element.route) });
+}, true);
+
+// The press and the release that make a click are kept from the page while picking, as the click is: a
+// menu or a drag handle acts on the press, and would be worked by a click made to point. Only the
+// page's listeners lose them. What the browser does with them stays: a drag still selects a passage.
+// Added after the bridge's own listeners for a press and a release, which the window calls first.
+for (const type of ["pointerdown", "mousedown", "pointerup", "mouseup"]) {
+  window.addEventListener(type, (event) => { if (picking) event.stopImmediatePropagation(); }, true);
+}
+
+window.addEventListener("mouseover", (event) => {
+  if (!picking) return;
+  hovered = pickTarget(event.target, document.body);
+  draw();
+}, true);
+document.documentElement.addEventListener("mouseleave", () => { hovered = null; draw(); });
+onMoved(document.documentElement, draw);
+
+document.addEventListener("keydown", (event) => {
+  if (event.key === "Escape") tell({ type: "escape" });
+});
+
+// `ready` holds nothing, so it may go to a parent on any origin: the bridge does not know its
+// shell's until `init` answers. Sent last, once the listeners above can take what follows.
+window.parent.postMessage({ type: "ready" }, "*");

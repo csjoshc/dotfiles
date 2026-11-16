@@ -14,6 +14,8 @@ from dataclasses import dataclass, field
 from html import escape
 from pathlib import Path
 
+from avlib import pages
+
 HUNK = re.compile(r"@@ -(\d+)(?:,\d+)? \+(\d+)(?:,\d+)? @@")
 
 
@@ -127,11 +129,10 @@ def page_path(top: Path, git_args: list[str]) -> Path:
     return top / ".agent-local" / "av" / f"diff-{slug}.html"
 
 
-# Colours only through the variables av's injected stylesheet defines (theme/palette.json).
+# Colours only through the palette's variables (theme/palette.json). The page defines them itself, ahead
+# of these rules (pages.colour_variables): it runs in a frame, where no stylesheet of the shell reaches.
 _CSS = """
 body { margin: 0; background: var(--bg); color: var(--fg); font: 14px/1.5 -apple-system, sans-serif; }
-/* av's panel floats over a wrapped page, 320px wide: leave its strip free so code is not cut off. */
-body:has(#av-panel.av-float:not(.av-hidden)) { padding-right: 320px; }
 main { max-width: 1280px; margin: 0 auto; padding: 24px 24px 6rem; }
 h1 { font-size: 1.25em; margin: 0 0 .2em; }
 .sub { color: var(--dim); margin: 0 0 1em; }
@@ -208,7 +209,7 @@ def page(files: list[File], title: str, subtitle: str) -> str:
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>{escape(title)}</title>
-<style>{_CSS}</style>
+<style>{pages.colour_variables()}{_CSS}</style>
 <body>
 <main>
 <h1>{escape(title)}</h1>

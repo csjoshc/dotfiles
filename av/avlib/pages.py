@@ -1,9 +1,11 @@
-"""Page templates: the rendered doc shell, and the panel and stylesheet put into both
-docs and user HTML. Colors come from theme/palette.json (repo rule); mocha for dark,
-latte under prefers-color-scheme: light.
+"""Page templates: the shell, av's own page. It holds the panel, the comment box and the
+stylesheet, beside a markdown doc's rendered text or the frame an HTML page runs in.
+Nothing of an HTML page's markup is in the shell: the page is on another origin, in the frame.
+Colors come from theme/palette.json (repo rule); mocha for dark, latte under
+prefers-color-scheme: light.
 
 The client that drives the panel is av/client/shell.js. A page loads it from
-/p/<signed>/client/ on the pages origin, and that URL is how the client learns its
+/p/<signed>/client/ on the shell port, and that URL is how the client learns its
 page's signed id. The signed id is the page's whole capability: every client call
 goes to /p/<signed>/..., which can only touch that page's own thread."""
 
@@ -51,17 +53,21 @@ def _palette() -> tuple[dict[str, str], dict[str, str]]:
         return dark, light
 
 
-def _css() -> str:
+def colour_variables(scope: str = ":root") -> str:
+    """The palette as CSS variables, dark and light: the one place a page av writes gets its colours.
+    The shell's stylesheet starts with it, and so does a page av writes for a frame (diff.py), where
+    no stylesheet of the shell reaches. `scope` is the selector they are set on: a page's root, or
+    the host of a shadow tree, whose variables stay out of the page around it."""
     d, l = _palette()
     return f"""
-:root {{
+{scope} {{
   --bg: {d["base"]}; --bg2: {d["mantle"]}; --s0: {d["surface0"]}; --s1: {d["surface1"]};
   --fg: {d["text"]}; --dim: {d["subtext0"]}; --accent: {d["blue"]}; --hi: {d["mauve"]};
   --ok: {d["green"]}; --err: {d["red"]};
   --btn: var(--accent); --on-btn: var(--bg);
 }}
 @media (prefers-color-scheme: light) {{
-  :root {{
+  {scope} {{
     --bg: {l["base"]}; --bg2: {l["mantle"]}; --s0: {l["surface0"]}; --s1: {l["surface1"]};
     --fg: {l["text"]}; --dim: {l["subtext0"]}; --accent: {l["blue"]}; --hi: {l["mauve"]};
     --ok: {l["green"]}; --err: {l["red"]};
@@ -69,8 +75,35 @@ def _css() -> str:
     --btn: var(--fg);
   }}
 }}
+"""
+
+
+# How what the user points at is marked: an outline around the element a click would point at, and a
+# tinted box over the target of each draft. The marks lie in a layer over the window that takes no
+# clicks, so nothing of the page under it is changed. The shell draws them for a doc, and the bridge
+# for a framed page.
+_MARKS = """
+.av-marks { position: fixed; inset: 0; overflow: hidden; pointer-events: none; z-index: 2147483646; }
+.av-mark { position: absolute; box-sizing: border-box; border-radius: 3px; }
+.av-hover { outline: 2px solid var(--accent); }
+.av-draft { background: color-mix(in srgb, var(--hi) 35%, transparent); outline: 2px solid var(--hi); }
+"""
+
+
+def marks_style() -> str:
+    """The stylesheet of the overlay the bridge draws in a framed page: the palette and the rules of
+    the marks. The content port sends it with the bridge tag, since a frame is on another origin and
+    reads no stylesheet of the shell. The overlay is a shadow tree, so the colours are set on its host."""
+    return colour_variables(":host") + _MARKS
+
+
+def _css() -> str:
+    return f"""{colour_variables()}{_MARKS}
 .av-body {{ background: var(--bg); color: var(--fg); font: 16px/1.6 -apple-system, sans-serif;
   margin: 0; display: flex; }}
+/* The frame an HTML page runs in fills what the panel leaves. A page that sets no background shows the
+   frame's own, so that is the browser's page colour, as it was when the page was the top window. */
+.av-frame {{ flex: 1; min-width: 0; height: 100vh; border: 0; background: Canvas; }}
 /* Doc rules: sizes and spacing as in GitHub's rendered markdown, colours from the palette. */
 .av-doc {{ box-sizing: border-box; max-width: 980px; margin: 0 auto; padding: 45px 45px 6rem; flex: 1; min-width: 0;
   line-height: 1.5; overflow-wrap: break-word; }}
@@ -113,10 +146,16 @@ def _css() -> str:
 .av-doc .footnotes ol {{ padding-left: 16px; }}
 #av-panel {{ width: 320px; flex: none; background: var(--bg2); border-left: 1px solid var(--s0);
   display: flex; flex-direction: column; height: 100vh; position: sticky; top: 0; }}
-#av-panel.av-float {{ position: fixed; right: 0; top: 0; box-shadow: -4px 0 16px rgba(0,0,0,.35); }}
 #av-panel.av-hidden {{ display: none; }}
-#av-status {{ padding: .5em .8em; font-size: 12px; color: var(--dim); border-bottom: 1px solid var(--s0); }}
+/* The panel's first row: what the session is doing, and the Comment toggle. */
+#av-head {{ display: flex; align-items: center; padding-right: .8em; border-bottom: 1px solid var(--s0); }}
+#av-status {{ flex: 1; padding: .5em .8em; font-size: 12px; color: var(--dim); }}
 #av-status.av-on {{ color: var(--ok); }}
+/* Filled while a click on the page points at an element, outlined while clicks are the page's own. */
+#av-pick {{ background: var(--bg); color: var(--fg); border: 1px solid var(--s1); border-radius: 4px;
+  padding: .1em .7em; cursor: pointer; font: inherit; font-size: 12px; font-weight: 600; }}
+#av-pick[aria-pressed="true"] {{ background: var(--btn); border-color: var(--btn); color: var(--on-btn); }}
+#av-unavailable {{ margin: 0; padding: .5em .8em; font-size: 12px; border-bottom: 1px solid var(--s0); }}
 #av-entries {{ flex: 1; overflow-y: auto; padding: .8em; }}
 .av-e {{ margin-bottom: .8em; font-size: 13px; }}
 .av-e .av-meta {{ color: var(--dim); font-size: 11px; margin-bottom: 2px; }}
@@ -134,19 +173,24 @@ def _css() -> str:
   font: inherit; font-size: 13px; resize: none; }}
 #av-form button, #av-comment button {{ background: var(--btn); color: var(--on-btn); border: 0;
   padding: 0 1em; cursor: pointer; font-weight: 600; }}
-#av-comment {{ position: fixed; z-index: 99999; background: var(--s0); border-radius: 6px;
+#av-comment {{ position: fixed; z-index: 2147483647; background: var(--s0); border-radius: 6px;
   padding: .5em; box-shadow: 0 4px 16px rgba(0,0,0,.4); display: none; width: 280px; }}
+/* What the comment is about, on one line and cut where the box ends: a long passage leaves the box
+   its size, and the buttons in the window. */
+#av-comment .av-about {{ margin-bottom: .4em; font-size: 12px; font-style: italic; white-space: nowrap;
+  overflow: hidden; text-overflow: ellipsis; }}
 #av-comment textarea {{ width: 100%; box-sizing: border-box; background: var(--bg); color: var(--fg);
   border: 1px solid var(--s1); border-radius: 4px; font: inherit; font-size: 13px; padding: .4em; }}
 #av-comment .av-row {{ display: flex; gap: .4em; margin-top: .4em; justify-content: flex-end; }}
 #av-comment .av-row button {{ padding: .3em .8em; border-radius: 4px; }}
 #av-comment .av-cancel, #av-comment .av-now {{ background: var(--bg); color: var(--fg);
   border: 1px solid var(--s1); }}
+/* Only the list scrolls: the line for what went wrong and Send stay in view below it, however long it is. */
 #av-drafts {{ border-top: 1px solid var(--s0); padding: .6em .8em; font-size: 13px; max-height: 40vh;
-  overflow-y: auto; }}
+  display: flex; flex-direction: column; }}
 #av-drafts[hidden] {{ display: none; }}
 #av-drafts h2 {{ font-size: 11px; font-weight: 600; margin: 0 0 .4em; }}
-#av-drafts ul {{ list-style: none; margin: 0; padding: 0; }}
+#av-drafts ul {{ list-style: none; margin: 0; padding: 0; overflow-y: auto; }}
 #av-drafts li {{ display: flex; gap: .5em; align-items: flex-start; padding: .4em 0;
   border-bottom: 1px solid var(--s0); }}
 #av-drafts li > div {{ flex: 1; min-width: 0; overflow-wrap: anywhere; }}
@@ -156,17 +200,22 @@ def _css() -> str:
 #av-drafts .av-send-all {{ background: var(--btn); color: var(--on-btn); border: 0; border-radius: 4px;
   padding: .45em .8em; margin-top: .6em; cursor: pointer; font-weight: 600; width: 100%; font-size: 13px; }}
 #av-drafts .av-send-all:disabled {{ opacity: .6; cursor: default; }}
-/* Its own colour: on a wrapped page the panel's text is the page's, which can be dark on the dark panel. */
+/* Its own colour is the one the shell's body already has: the rule is from when the panel was put
+   into a page and took that page's text colour. */
 #av-failed {{ border: 1px solid var(--err); border-radius: 4px; padding: .4em .6em; margin: .5em .8em;
   color: var(--fg); font-size: 13px; overflow-wrap: anywhere; }}
-#av-drafts button:focus-visible, #av-comment button:focus-visible {{ outline: 2px solid var(--accent);
-  outline-offset: 2px; }}
+#av-pick:focus-visible, #av-drafts button:focus-visible, #av-comment button:focus-visible {{
+  outline: 2px solid var(--accent); outline-offset: 2px; }}
 """
 
 
 _PANEL_HTML = """
 <aside id="av-panel"{hidden}>
-  <div id="av-status">connecting…</div>
+  <div id="av-head">
+    <div id="av-status">connecting…</div>
+    <button id="av-pick" type="button" aria-pressed="{picking}">Comment</button>
+  </div>
+  <p id="av-unavailable" role="status" hidden>Comments are unavailable on this page.</p>
   <div id="av-entries"></div>
   <section id="av-drafts" hidden>
     <h2>Drafted comments</h2>
@@ -180,6 +229,7 @@ _PANEL_HTML = """
   </form>
 </aside>
 <div id="av-comment">
+  <div class="av-about"></div>
   <textarea rows="3" placeholder="Comment on the selection…"></textarea>
   <div class="av-row">
     <button class="av-cancel" type="button">Cancel</button>
@@ -193,32 +243,47 @@ _PANEL_HTML = """
 def _client(signed_id: str) -> str:
     """The script tag for the client. A module, so it runs once the panel is parsed and
     can read the URL it was loaded from. The tag also carries what the client must know about
-    requests, which only the kinds registry defines: the caps and the panel's labels."""
+    requests, which only the kinds registry defines: the caps, the panel's labels, and the
+    arguments that sum up what a request points at."""
     src = f"/p/{urllib.parse.quote(signed_id, safe='')}/client/shell.js"
-    data = escape(json.dumps({"limits": kinds.LIMITS, "labels": kinds.LABELS}))
+    data = escape(json.dumps({"limits": kinds.LIMITS, "labels": kinds.LABELS, "summaries": kinds.SUMMARIES}))
     return f'<script type="module" src="{src}" data-av-kinds="{data}"></script>'
 
 
-def doc_page(title: str, body_html: str, signed_id: str, chat: bool = True) -> str:
-    panel = _PANEL_HTML.format(hidden="" if chat else ' class="av-hidden"')
+# What the frame of an HTML page may do: all a page could do as the top window, but navigate that window.
+# No allow-top-navigation, so a page cannot put itself where the shell is.
+_SANDBOX = "allow-scripts allow-same-origin allow-forms allow-modals allow-downloads allow-popups"
+
+
+def _shell(title: str, subject_html: str, signed_id: str, chat: bool, picking: bool = True) -> str:
+    """The shell page around what it shows. The title is a file's name or an app's URL: text, never markup.
+    `picking` is how the page opens, and the Comment toggle says it: on, a click points at an element."""
+    panel = _PANEL_HTML.format(hidden="" if chat else ' class="av-hidden"', picking="true" if picking else "false")
     return f"""<!doctype html>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>{title}</title>
+<title>{escape(title)}</title>
 <style>{_css()}</style>
 <body class="av-body">
-<main class="av-doc">{body_html}</main>
+{subject_html}
 {panel}
 {_client(signed_id)}
 """
 
 
-def wrap_user_page(html: str, signed_id: str, chat: bool = True) -> str:
-    """Inject the panel + client into an agent-written HTML page. Its own scripts keep
-    running; the injected client can only reach this page's thread."""
-    cls = "av-float" + ("" if chat else " av-hidden")
-    panel = _PANEL_HTML.format(hidden=f' class="{cls}"')
-    inject = f"<style>{_css()}</style>{panel}{_client(signed_id)}"
-    low = html.lower()
-    at = low.rfind("</body>")
-    return html[:at] + inject + html[at:] if at >= 0 else html + inject
+def doc_page(title: str, body_html: str, signed_id: str, chat: bool = True) -> str:
+    """The shell of a markdown doc, with the doc's rendered text in it and the layer its marks are drawn in."""
+    return _shell(title, f'<main class="av-doc">{body_html}</main><div class="av-marks"></div>', signed_id, chat)
+
+
+def framed_page(title: str, address: str, signed_id: str, chat: bool = True, app: bool = False) -> str:
+    """The shell of an HTML page or an app, with it in one frame. `address` is the page on the content port.
+    It is in data-src, not src: the client starts the load once it listens, so it misses nothing the
+    frame says. No referrer goes with the load: the shell's address holds the signed id.
+    An app is there to be used: its shell opens with the Comment toggle off, and its frame says it holds
+    an app, whose comments keep the route they were made on."""
+    frame = (
+        f'<iframe class="av-frame" title="{escape(title)}" sandbox="{_SANDBOX}" referrerpolicy="no-referrer" '
+        f'data-src="{escape(address)}"{" data-app" if app else ""}></iframe>'
+    )
+    return _shell(title, frame, signed_id, chat, picking=not app)

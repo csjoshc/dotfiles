@@ -1,6 +1,7 @@
 """Page templates and rendering dispatch. Pure except the cmark-gfm cases."""
 
 import re
+from html.parser import HTMLParser
 
 import pytest
 from avlib import pages, render
@@ -30,22 +31,62 @@ def test_doc_page_no_chat():
     assert "av-hidden" in html
 
 
-def test_wrap_user_page_injects_before_body_close():
-    html = "<html><body><h1>mine</h1></body></html>"
-    out = pages.wrap_user_page(html, "s.ig")
-    assert out.index("<h1>mine</h1>") < out.index("av-panel") < out.index("</body>")
-    assert "av-float" in out  # user pages get the floating panel
+ADDRESS = "http://1f0e.localhost:7532/report.html"
 
 
-def test_wrap_user_page_without_body_tag():
-    out = pages.wrap_user_page("<p>fragment</p>", "s.ig")
-    assert "av-panel" in out
+def frames(html: str) -> list[dict]:
+    """The attributes of each iframe of a page."""
+    found: list[dict] = []
+
+    class Tags(HTMLParser):
+        def handle_starttag(self, tag, attrs):
+            if tag == "iframe":
+                found.append(dict(attrs))
+
+    Tags().feed(html)
+    return found
+
+
+def test_a_framed_page_has_the_panel_and_one_frame_that_cannot_move_the_top_window():
+    html = pages.framed_page("report.html", ADDRESS, "sig.ned")
+    assert "/p/sig.ned/" in html
+    assert '<aside id="av-panel">' in html
+    [frame] = frames(html)
+    # The address is not in src: the shell starts the load itself, once it listens for the frame's messages.
+    assert frame["data-src"] == ADDRESS and "src" not in frame
+    # Everything a page could do as the top window, but navigate that window: no allow-top-navigation.
+    assert sorted(frame["sandbox"].split()) == [
+        "allow-downloads",
+        "allow-forms",
+        "allow-modals",
+        "allow-popups",
+        "allow-same-origin",
+        "allow-scripts",
+    ]
+    assert frame["referrerpolicy"] == "no-referrer"
+
+
+def test_a_framed_page_without_chat_hides_the_panel():
+    html = pages.framed_page("report.html", ADDRESS, "s.ig", chat=False)
+    # The stylesheet names the class on every page; the panel carries it only here.
+    assert '<aside id="av-panel" class="av-hidden">' in html and len(frames(html)) == 1
+
+
+def test_a_file_name_and_a_frame_address_are_text_in_the_shell():
+    # A file is named by whoever wrote it. Its name is the page's title, and nothing of it is markup.
+    name = '</title><script>alert(1)</script>"><b>.html'
+    address = 'http://1f0e.localhost:7532/"><script>alert(2)</script>'
+    for html in (pages.doc_page(name, "<p>hi</p>", "s.ig"), pages.framed_page(name, address, "s.ig")):
+        assert "<script>alert" not in html and "<b>" not in html
+        assert "&lt;script&gt;alert(1)&lt;/script&gt;" in html
+    [frame] = frames(pages.framed_page(name, address, "s.ig"))
+    assert frame["data-src"] == address
 
 
 def test_a_page_loads_the_client_by_url():
     doc = pages.doc_page("t", "<p>hi</p>", "sig.ned")
-    wrapped = pages.wrap_user_page("<html><body><h1>mine</h1></body></html>", "oth.er")
-    for html, signed in ((doc, "sig.ned"), (wrapped, "oth.er")):
+    framed = pages.framed_page("t", ADDRESS, "oth.er")
+    for html, signed in ((doc, "sig.ned"), (framed, "oth.er")):
         # One script element, loaded from under the page's own id, with no code of its own.
         [(attributes, code)] = re.findall(r"<script\b([^>]*)>(.*?)</script>", html, re.DOTALL)
         assert f'src="/p/{signed}/client/shell.js"' in attributes
