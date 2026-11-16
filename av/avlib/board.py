@@ -106,7 +106,15 @@ def shape(exported: str, ready: str) -> dict:
         "edges": edges,
         "layers": layers(known, edges),
         "specs": {},
+        "prefix": _shared_prefix(known),
     }
+
+
+def _shared_prefix(ids: set[str]) -> str:
+    """The project prefix every bead id starts with ("dotfiles-"), or nothing when they differ. The
+    board shows ids without it; bd takes the short form too."""
+    heads = {i.partition("-")[0] + "-" if "-" in i else "" for i in ids}
+    return heads.pop() if len(heads) == 1 else ""
 
 
 def layers(ids: set[str], edges: list[tuple[str, str, str]]) -> dict[str, int]:
@@ -189,9 +197,13 @@ def ordered(data: dict, ids: set[str]) -> list[tuple[dict, int]]:
     return out
 
 
+DONE_SHOWN = 50  # the Done view lists this many, the last closed first
+
+
 def runs(data: dict) -> list[tuple[str, str, set[str]]]:
     """The views of the board as (id, title, issue ids). `all` holds what is live and what touches it;
-    each parent that is still live gets a view of its own with everything under it, done or not."""
+    each parent that is still live gets a view of its own with everything under it, done or not; `done`
+    is the last of what was closed, so a finished task leaves the other views and is still found."""
     by_id = {i["id"]: i for i in data["issues"]}
     live = {i for i, x in by_id.items() if x.get("status") in _LIVE}
     touching = {n for a, b, _ in data["edges"] if a in live or b in live for n in (a, b)}
@@ -206,7 +218,15 @@ def runs(data: dict) -> list[tuple[str, str, set[str]]]:
     for top in sorted(under, key=lambda t: _key(data)(by_id[t])):
         if top in live:
             out.append((top, by_id[top].get("title") or top, under[top]))
+    if live and len(live) < len(by_id):
+        out.append(("done", "Done", {i["id"] for i in _closed(data)[:DONE_SHOWN]}))
     return out
+
+
+def _closed(data: dict) -> list[dict]:
+    """What is closed, the last closed first."""
+    shut = [i for i in data["issues"] if i.get("status") not in _LIVE]
+    return sorted(shut, key=lambda i: i.get("closed_at") or i.get("updated_at") or "", reverse=True)
 
 
 def progress(i: dict, data: dict) -> tuple[int, int] | None:
@@ -219,12 +239,17 @@ def progress(i: dict, data: dict) -> tuple[int, int] | None:
     return (sum(b != " " for b in boxes), len(boxes)) if boxes else None
 
 
-def _ago(stamp: str | None) -> str:
-    return f'<time class="ago" datetime="{escape(stamp)}">{escape(stamp[:10])}</time>' if stamp else ""
+def _ago(stamp: str | None, running: bool = False) -> str:
+    """A time the script words as "3h ago". `running` marks the last move of a task someone holds: the
+    script flags one that has not moved in a day."""
+    if not stamp:
+        return ""
+    return f'<time class="ago" datetime="{escape(stamp)}"{" data-running" if running else ""}>{escape(stamp[:10])}</time>'
 
 
-def _code(bead: str) -> str:
-    return f'<code translate="no">{escape(bead)}</code>'
+def _code(bead: str, prefix: str = "") -> str:
+    """A bead id as the board shows it: without the project prefix, the whole id in its title."""
+    return f'<code translate="no" title="{escape(bead)}">{escape(bead.removeprefix(prefix))}</code>'
 
 
 def _graph(data: dict, run: str, ids: set[str]) -> str:
@@ -252,7 +277,7 @@ def _graph(data: dict, run: str, ids: set[str]) -> str:
     nodes = "".join(
         f'<button class="orch-node" type="button" id="n-{escape(run)}-{escape(n)}" name="{escape(n)}" '
         f'data-task="{escape(n)}" data-col="{c}" data-row="{r}" aria-pressed="false">'
-        f'<span class="orch-node-meta">{_mark(state(by_id[n], data))}{_code(n)}</span>'
+        f'<span class="orch-node-meta">{_mark(state(by_id[n], data))}{_code(n, data["prefix"])}</span>'
         f'<span class="orch-node-title">{escape(by_id[n].get("title") or "")}</span></button>'
         for n, (c, r) in sorted(at.items(), key=lambda item: item[1])
     )
@@ -264,60 +289,86 @@ def _graph(data: dict, run: str, ids: set[str]) -> str:
     )
 
 
-def _table(data: dict, run: str, ids: set[str]) -> str:
-    rows = []
-    for i, indent in ordered(data, ids):
-        bead = i["id"]
+def _table(data: dict, run: str, rows: list[tuple[dict, int]]) -> str:
+    if not rows:
+        return '<p class="orch-empty orch-small orch-muted">No tasks here. <code>bd create "title"</code> adds one.</p>'
+    out = []
+    for i, indent in rows:
+        bead, running = i["id"], i.get("status") == "in_progress"
         needs = [a for a, b, k in data["edges"] if b == bead and k == "blocks"]
-        rows.append(
+        out.append(
             f'<tr><td><button class="orch-row-task" type="button" id="r-{escape(run)}-{escape(bead)}" '
             f'name="{escape(bead)}" data-task="{escape(bead)}" aria-pressed="false"'
             + (f' style="--indent:{indent}"' if indent else "")
-            + f'>{_code(bead)}<span class="orch-row-title">{escape(i.get("title") or "(untitled)")}</span></button></td>'
+            + f'>{_code(bead, data["prefix"])}<span class="orch-row-title">{escape(i.get("title") or "(untitled)")}</span></button></td>'
             f"<td>{_mark(state(i, data), badge=True)}</td>"
-            f'<td>{", ".join(_code(n) for n in needs) or "—"}</td>'
-            f"<td>{_ago(i.get('updated_at'))}</td></tr>"
+            f'<td>{", ".join(_code(n, data["prefix"]) for n in needs) or "—"}</td>'
+            f"<td>{_ago(i.get('updated_at'), running)}</td></tr>"
         )
     return (
         '<table class="orch-table"><thead><tr><th scope="col">Task</th><th scope="col">Status</th>'
         '<th scope="col">Depends on</th><th scope="col">Updated</th></tr></thead>'
-        f'<tbody>{"".join(rows)}</tbody></table>'
+        f'<tbody>{"".join(out)}</tbody></table>'
     )
 
 
 def _view(data: dict, run: str, title: str, ids: set[str], hidden: bool) -> str:
-    """One view: its graph and its table. The script shows the one the address names."""
-    members = [i for i in data["issues"] if i["id"] in ids]
-    states = [state(i, data) for i in members]
-    first = next((i["id"] for want in ("running", "ready", "blocked", "queued", "done") for i, _ in ordered(data, ids) if state(i, data) == want), "")
-    legend = "".join(f"<li>{_mark(name)}<span>{label}</span></li>" for name, label in _STATES.items())
-    return (
-        f'<div class="orch-view" data-run="{escape(run)}" data-title="{escape(title)}" data-initial="{escape(first)}" '
-        f'data-done="{states.count("done")}" data-total="{len(states)}"{" hidden" if hidden else ""}>'
+    """One view: its graph and its table. The script shows the one the address names. `done` is a list
+    with no graph: what is finished has no order left to show."""
+    history = run == "done"
+    rows = [(i, 0) for i in _closed(data) if i["id"] in ids] if history else ordered(data, ids)
+    states = [state(i, data) for i, _ in rows]
+    first = next((i["id"] for want in _FIRST for i, _ in rows if state(i, data) == want), "")
+    legend = "".join(
+        f'<li class="{"" if states.count(name) else "orch-none"}">{_mark(name)}<span>{label}</span>'
+        f'<span class="orch-mono">{states.count(name)}</span></li>'
+        for name, label in _STATES.items()
+    )
+    total = sum(i.get("status") not in _LIVE for i in data["issues"])
+    count = f"last {len(rows)} of {total}" if history and total > len(rows) else f"{len(rows)} task{'' if len(rows) == 1 else 's'}"
+    graph = "" if history else (
         '<section class="orch-panel"><div class="orch-section-bar"><h2>Dependency graph</h2>'
         f'<span class="orch-section-meta">{states.count("running")} running · {states.count("ready")} ready</span></div>'
         f'{_graph(data, run, ids)}<ul class="orch-legend" aria-label="Task statuses">{legend}</ul></section>'
-        '<section class="orch-panel"><div class="orch-section-bar"><h2>Tasks</h2>'
-        f'<span class="orch-section-meta">{len(states)} task{"" if len(states) == 1 else "s"}</span></div>'
-        f"{_table(data, run, ids)}</section></div>"
+    )
+    return (
+        f'<div class="orch-view" data-run="{escape(run)}" data-title="{escape(title)}" data-initial="{escape(first)}" '
+        f'data-done="{states.count("done")}" data-total="{len(states)}"{" hidden" if hidden else ""}>{graph}'
+        f'<section class="orch-panel"><div class="orch-section-bar"><h2>{"Done" if history else "Tasks"}</h2>'
+        f'<span class="orch-section-meta">{count}</span></div>{_table(data, run, rows)}</section></div>'
     )
 
 
-def _refs(ids: list[str]) -> str:
-    if not ids:
-        return '<span class="orch-none">None</span>'
-    return "".join(f'<button class="orch-ref" type="button" data-task="{escape(n)}">{_code(n)}</button>' for n in ids)
+# The task a view opens on: what someone holds, then what can start, then what waits.
+_FIRST = ("running", "ready", "blocked", "queued", "done")
+
+
+def _refs(ids: list[str], prefix: str) -> str:
+    return "".join(f'<button class="orch-ref" type="button" data-task="{escape(n)}">{_code(n, prefix)}</button>' for n in ids)
+
+
+def _next_steps(i: dict, data: dict) -> list[tuple[str, str]]:
+    """The bd calls that move this task on from where it stands, as (what it does, the command). The
+    board writes nothing: it hands over the command to run, or to give an agent."""
+    bead = i["id"]
+    return {
+        "ready": [("Start it", f"bd update {bead} --claim")],
+        "running": [("Note progress", f'bd note {bead} ""'), ("Finish it", f'bd close {bead} --reason ""'), ("Hand it back", f"bd unclaim {bead}")],
+        "queued": [("Start it", f"bd update {bead} --claim")],
+        "done": [("Reopen it", f"bd reopen {bead}")],
+    }.get(state(i, data), [])
 
 
 def _detail(i: dict, data: dict) -> str:
     """What the side panel shows of one issue. Named by its bead, so a `c`-pick on it is a comment on that bead."""
-    bead = i["id"]
+    bead, prefix = i["id"], data["prefix"]
     needs = [a for a, b, k in data["edges"] if b == bead and k == "blocks"]
     wanted_by = [b for a, b, k in data["edges"] if a == bead and k == "blocks"]
     rows = []
     if parent := data["parents"].get(bead):
-        rows.append(("Part of", _refs([parent])))
-    rows += [("Depends on", _refs(needs)), ("Required by", _refs(wanted_by))]
+        rows.append(("Part of", _refs([parent], prefix)))
+    # A relation with nothing in it is left out: "None" twice on every task is noise.
+    rows += [(label, _refs(ids, prefix)) for label, ids in (("Depends on", needs), ("Required by", wanted_by)) if ids]
     if done := progress(i, data):
         rows.append(
             ("Progress", f'<span class="orch-prog"><progress max="{done[1]}" value="{done[0]}"></progress>'
@@ -328,26 +379,57 @@ def _detail(i: dict, data: dict) -> str:
         if spec in data["specs"]:
             shown = f'<a href="{spec_page_name(spec)}">{shown}</a>'
         rows.append(("Ticket", shown))
+    if ref := i.get("external_ref"):
+        rows.append(("Tracks", f"<code>{escape(ref)}</code>"))
     facts = [f"{i.get('issue_type') or 'task'} · P{i.get('priority', '?')}"]
-    if i.get("status") == "in_progress":
+    running = i.get("status") == "in_progress"
+    if running:
         facts.append(f"held by {i.get('assignee') or 'no one'}")
     elif i.get("assignee"):
         facts.append(i["assignee"])
     if i.get("comment_count"):
         facts.append(f"{i['comment_count']} comments")
-    rows.append(("Updated", _ago(i.get("updated_at")) or "—"))
+    # Its life so far, one step per time bd recorded.
+    life = [("Created", i.get("created_at")), ("Started", i.get("started_at") if i.get("status") != "open" else None),
+            ("Updated", i.get("updated_at") if i.get("status") in _LIVE else None), ("Closed", i.get("closed_at"))]
+    rows += [(label, _ago(stamp, running and label == "Updated")) for label, stamp in life if stamp]
     fields = "".join(
-        f'<div class="orch-field"><h4>{k.replace("_", " ")}</h4><p>{escape(i[k])}</p></div>' for k in _META[1:] if i.get(k)
+        f'<div class="orch-field"><h4>{k.replace("_", " ").capitalize()}</h4><p>{escape(i[k])}</p></div>' for k in _META[1:] if i.get(k)
+    )
+    steps = "".join(
+        f'<li><span>{label}</span><span class="orch-command"><code>{escape(command)}</code>'
+        f'<button class="orch-copy" type="button" data-copy="{escape(command)}" aria-label="Copy command: {escape(command)}">Copy</button></span></li>'
+        for label, command in _next_steps(i, data)
     )
     return (
         f'<article class="orch-detail" id="b-{escape(bead)}" name="{escape(bead)}" data-task="{escape(bead)}" hidden>'
-        f'<div class="orch-detail-head">{_code(bead)}{_mark(state(i, data), badge=True)}</div>'
+        f'<div class="orch-detail-head"><span><code translate="no">{escape(bead)}</code>'
+        f'<button class="orch-copy" type="button" data-copy="{escape(bead)}" aria-label="Copy id {escape(bead)}">Copy</button></span>'
+        f"{_mark(state(i, data), badge=True)}</div>"
         f'<h3>{escape(i.get("title") or "(untitled)")}</h3>'
         + (f'<p class="orch-description">{escape(i["description"])}</p>' if i.get("description") else "")
         + f'<p class="orch-facts orch-small orch-muted">{escape(" · ".join(facts))}</p>'
         + '<dl class="orch-relations">'
         + "".join(f'<div class="orch-relation"><dt>{k}</dt><dd>{v}</dd></div>' for k, v in rows)
-        + f"</dl>{fields}</article>"
+        + f"</dl>{fields}"
+        + (f'<div class="orch-field"><h4>Next step</h4><ul class="orch-steps">{steps}</ul></div>' if steps else "")
+        + "</article>"
+    )
+
+
+def _tab(data: dict, run: str, title: str, ids: set[str]) -> str:
+    """A view's tab: its name cut to one line, with the whole of it in the title, and how far along it is."""
+    members = [i for i in data["issues"] if i["id"] in ids]
+    plain = run in ("all", "done")
+    count = str(len(members)) if plain else f"{sum(i.get('status') not in _LIVE for i in members)}/{len(members)}"
+    name = (
+        f"<span>{escape(title)}</span>"
+        if plain
+        else f'{_code(run, data["prefix"])}<span class="orch-run-title">{escape(title)}</span>'
+    )
+    return (
+        f'<a class="orch-run" data-run="{escape(run)}" href="#run={escape(run)}" title="{escape(title)}">'
+        f'{_icon("run")}{name}<span class="orch-count orch-mono">{count}</span></a>'
     )
 
 
@@ -355,11 +437,7 @@ def page(data: dict, project_name: str) -> str:
     views = runs(data)
     tabs = ""
     if len(views) > 1:
-        tabs = '<nav class="orch-nav" aria-label="Views">' + "".join(
-            f'<a class="orch-run" data-run="{escape(run)}" href="#run={escape(run)}">{_icon("run")}'
-            f"<span>{escape(title)}</span></a>"
-            for run, title, _ in views
-        ) + "</nav>"
+        tabs = '<nav class="orch-nav" aria-label="Views">' + "".join(_tab(data, *view) for view in views) + "</nav>"
     stack = "".join(_view(data, run, title, ids, hidden=n > 0) for n, (run, title, ids) in enumerate(views))
     details = "".join(_detail(i, data) for i in data["issues"])
     return f"""<!doctype html>
@@ -367,7 +445,7 @@ def page(data: dict, project_name: str) -> str:
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>{escape(project_name)} board</title>
 <style>{pages.colour_variables()}{_CSS}</style>
-<body>
+<body data-project="{escape(project_name)}">
 <main class="orch-main">
 <div class="orch-mast">
 <h1>Task orchestration <code class="orch-project" translate="no">{escape(project_name)}</code></h1>
@@ -380,7 +458,7 @@ def page(data: dict, project_name: str) -> str:
 <aside class="orch-panel orch-side" aria-label="Task details">
 <div class="orch-section-bar"><h2>Task details</h2></div>
 {details}
-<p class="orch-hint orch-small orch-muted">Read from <code>bd</code> every {POLL:g}s. Press <kbd>c</kbd>, then click a task, to comment on it.</p>
+<p class="orch-hint orch-small orch-muted">Read from <code>bd</code> every {POLL:g}s. <kbd>↑</kbd> <kbd>↓</kbd> move between tasks, <kbd>[</kbd> <kbd>]</kbd> between views. <kbd>c</kbd>, then a click on a task, comments on it.</p>
 </aside>
 </div>
 </main>
@@ -486,16 +564,47 @@ const show = () => {
   for (const detail of document.querySelectorAll(".orch-detail")) detail.hidden = detail.dataset.task !== task;
   const { done, total } = view.dataset;
   document.querySelector('[data-slot="done"]').textContent = `${done} / ${total} done`;
+  document.title = `${view.dataset.title} · ${document.body.dataset.project} board`;
+  view.querySelector(".orch-current")?.scrollIntoView({ block: "nearest" });
+  document.querySelector('.orch-run[aria-current="page"]')?.scrollIntoView({ block: "nearest", inline: "nearest" });
   Object.assign(document.querySelector(".orch-progress progress"), { max: +total || 1, value: +done });
   place(view);
   sessionStorage.setItem(KEY, JSON.stringify({ hash: location.hash, y: scrollY }));
 };
 
+const go = (run, task) => {
+  location.hash = "run=" + encodeURIComponent(run) + (task ? "&task=" + encodeURIComponent(task) : "");
+};
 document.addEventListener("click", (event) => {
+  const copy = event.target.closest("[data-copy]");
+  if (copy) {
+    // A sandboxed frame has no clipboard permission: the old command works from a click.
+    const held = Object.assign(document.createElement("textarea"), { value: copy.dataset.copy });
+    document.body.append(held);
+    held.select();
+    const done = document.execCommand("copy");
+    held.remove();
+    copy.textContent = done ? "Copied" : "Select it";
+    setTimeout(() => { copy.textContent = "Copy"; }, 1500);
+    return;
+  }
   const pick = event.target.closest("[data-task]:is(button)");
-  if (!pick) return;
-  const { view } = read();
-  location.hash = "run=" + encodeURIComponent(view.dataset.run) + "&task=" + encodeURIComponent(pick.dataset.task);
+  if (pick) go(read().view.dataset.run, pick.dataset.task);
+});
+// Arrows (or j and k) walk the tasks of the view in the table's order; [ and ] walk the views.
+document.addEventListener("keydown", (event) => {
+  if (event.metaKey || event.ctrlKey || event.altKey || event.target.closest("input, textarea, select")) return;
+  const { view, task } = read();
+  const step = { ArrowDown: 1, j: 1, ArrowUp: -1, k: -1 }[event.key];
+  const turn = { "]": 1, "[": -1 }[event.key];
+  if (step) {
+    const rows = [...view.querySelectorAll(".orch-row-task")].map((row) => row.dataset.task);
+    const next = rows[rows.indexOf(task) + step];
+    if (next) go(view.dataset.run, next);
+    event.preventDefault();
+  } else if (turn && views.length > 1) {
+    go(views[(views.indexOf(view) + turn + views.length) % views.length].dataset.run);
+  }
 });
 addEventListener("hashchange", show);
 addEventListener("resize", () => place(read().view));
@@ -508,6 +617,10 @@ const ago = () => {
     const [unit, size] = UNITS.find(([, size]) => s >= size) ?? ["m", 60];
     t.textContent = s < 60 ? "just now" : Math.floor(s / size) + unit + " ago";
     t.title = new Date(t.dateTime).toLocaleString();
+    // Held, and not moved in a day: its claim may be dead (bd reclaim hands such a task back).
+    const stale = t.hasAttribute("data-running") && s > 86400;
+    t.classList.toggle("orch-stale", stale);
+    if (stale) t.title += " · held, no update in over a day";
   }
 };
 addEventListener("DOMContentLoaded", () => {
@@ -564,10 +677,12 @@ progress { display: block; appearance: none; width: 100%; height: 4px; border: 0
 progress::-webkit-progress-bar { background: var(--line); border-radius: 4px; }
 progress::-webkit-progress-value { background: var(--done); border-radius: 4px; }
 progress::-moz-progress-bar { background: var(--done); border-radius: 4px; }
-.orch-nav { display: flex; flex-wrap: wrap; align-items: stretch; gap: 0 17px; margin: 0 0 16px;
-  border-bottom: 1px solid var(--line); }
-.orch-run { display: inline-flex; align-items: center; gap: 7px; min-height: 41px; padding: 0 3px;
-  text-decoration: none; color: var(--muted-ink); border-bottom: 2px solid transparent; margin-bottom: -1px; }
+.orch-nav { display: flex; align-items: stretch; gap: 0 17px; margin: 0 0 16px; overflow-x: auto;
+  scrollbar-width: thin; box-shadow: inset 0 -1px var(--line); }
+.orch-run { display: inline-flex; flex: none; align-items: center; gap: 7px; min-height: 41px; padding: 0 3px;
+  text-decoration: none; color: var(--muted-ink); border-bottom: 2px solid transparent; white-space: nowrap; }
+.orch-run-title { max-width: 22ch; overflow: hidden; text-overflow: ellipsis; }
+.orch-count { background: var(--hover); color: var(--muted-ink); border-radius: 4px; padding: 1px 5px; }
 .orch-run:hover { color: var(--ink); }
 .orch-run[aria-current="page"] { border-bottom-color: var(--accent); color: var(--ink); font-weight: 600; }
 .orch-run[aria-current="page"] .orch-icon { color: var(--accent); }
@@ -624,6 +739,18 @@ progress::-moz-progress-bar { background: var(--done); border-radius: 4px; }
 .orch-row-title { min-width: 0; font-size: 13px; font-weight: 500; overflow-wrap: anywhere; }
 .orch-table tr.orch-current .orch-row-title { color: var(--accent); font-weight: 600; }
 .orch-side .orch-section-bar { border-bottom: 1px solid var(--line); }
+.orch-side { position: sticky; top: 14px; max-height: calc(100vh - 28px); overflow-y: auto; }
+.orch-empty { padding: 14px var(--panel-padding) 16px; border-top: 1px solid var(--line); }
+.orch-legend .orch-none { opacity: .55; }
+.orch-stale { color: var(--ready); }
+.orch-copy { margin-left: 6px; padding: 1px 6px; min-height: 22px; border: 1px solid var(--line-strong); border-radius: 4px;
+  background: transparent; color: var(--muted-ink); font-size: 11px; }
+.orch-copy:hover { background: var(--hover); color: var(--ink); }
+.orch-steps { list-style: none; padding: 0; display: grid; gap: 8px; font-size: 12px; color: var(--muted-ink); }
+.orch-steps li { display: grid; gap: 2px; }
+.orch-command { display: flex; align-items: center; justify-content: space-between; gap: 6px; padding: 3px 4px 3px 8px;
+  background: var(--canvas); border: 1px solid var(--line); border-radius: 4px; }
+.orch-command code { color: var(--ink); min-width: 0; }
 .orch-detail { padding: 14px var(--panel-padding) 15px; }
 .orch-detail-head { display: flex; justify-content: space-between; align-items: center; gap: 6px;
   margin-bottom: 8px; color: var(--muted-ink); }
@@ -632,7 +759,7 @@ progress::-moz-progress-bar { background: var(--done); border-radius: 4px; }
   white-space: pre-wrap; overflow-wrap: anywhere; }
 .orch-facts { margin-top: 6px; }
 .orch-field { margin-top: 14px; }
-.orch-field h4 { font-size: 12px; font-weight: 600; margin-bottom: 3px; text-transform: capitalize; }
+.orch-field h4 { font-size: 12px; font-weight: 600; margin-bottom: 3px; }
 .orch-relations { display: grid; gap: 6px; margin-top: 14px; color: var(--muted-ink); font-size: 12px; }
 .orch-relation { display: grid; grid-template-columns: 74px minmax(0, 1fr); align-items: start; gap: 4px; }
 .orch-relation dt { padding-block: 4px; }
@@ -653,7 +780,10 @@ progress::-moz-progress-bar { background: var(--done); border-radius: 4px; }
 .orch-doc ul, .orch-doc ol { padding-left: 1.4em; }
 .orch-doc a { color: var(--accent); }
 .orch-doc pre { background: var(--canvas); border: 1px solid var(--line); border-radius: var(--radius); padding: .7em; overflow-x: auto; }
-@media (max-width: 825px) { .orch-layout { grid-template-columns: minmax(0, 1fr); } }
+@media (max-width: 825px) {
+  .orch-layout { grid-template-columns: minmax(0, 1fr); }
+  .orch-side { position: static; max-height: none; }
+}
 @media (max-width: 639px) {
   :root { --panel-padding: 12px; }
   .orch-main { padding: 17px 12px 14px; }
@@ -670,7 +800,7 @@ progress::-moz-progress-bar { background: var(--done); border-radius: 4px; }
   .orch-row-task { flex-direction: column; align-items: start; gap: 1px; }
 }
 @media (pointer: coarse) {
-  :is(.orch-run, .orch-ref, .orch-row-task) { min-height: 44px; }
+  :is(.orch-run, .orch-ref, .orch-row-task, .orch-copy) { min-height: 44px; }
   .orch-ref { min-width: 44px; justify-content: center; }
 }
 """
