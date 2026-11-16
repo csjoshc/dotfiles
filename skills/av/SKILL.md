@@ -23,6 +23,8 @@ The file on disk is the source of truth: the page re-renders when it changes, so
    Each opens the page in the user's browser and prints the page URL.
    Done when the command prints the page URL.
 2. Tell the user in one line that the page is open in their browser, where they can comment.
+   A doc or an HTML page opens ready to comment: a click points at an element, and does not follow a link or press a button.
+   When the page has links or controls to use, add that Esc, or the **Comment** toggle in the panel, gives clicks back to the page.
    End the turn.
    Claude Code, omp and opencode sessions get each request as a message of its own, which starts a turn.
    A Devin session gets them with the user's next message, so ask the user to send any message in this pane once they have commented.
