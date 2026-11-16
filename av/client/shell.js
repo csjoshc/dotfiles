@@ -6,7 +6,7 @@
 
 import {
   bridgeMessage, cutPassage, drawMarks, highlightMessage, initMessage, keepsRoute, modeMessage, onMoved,
-  pickTarget, readElement, requestFor, shownText,
+  pickTarget, readElement, reportTaken, requestFor, shownText,
 } from "./capture.js";
 
 // The server serves this file from /p/<signed id>/client/, so its own URL names the page it
@@ -156,7 +156,9 @@ const hide = () => {
   pendingAt = null;
   sessionStorage.removeItem(typingKey);
 };
-const openBox = (request, at, left, top, text) => {
+// `keyboard`: whether the box takes the keyboard as it opens. It does for what the shell itself saw the
+// user do; for a report of the frame, capture.js decides (reportTaken).
+const openBox = (request, at, left, top, text, keyboard = true) => {
   pending = request;
   pendingAt = at;
   // The box says what it is about. Set here alone, with the target, and as text: it is page data.
@@ -165,7 +167,7 @@ const openBox = (request, at, left, top, text) => {
   box.style.left = left;
   box.style.top = top;
   ctext.value = text;
-  ctext.focus();
+  if (keyboard) ctext.focus();
 };
 ctext.addEventListener("input", () => {
   const typing = { text: ctext.value, ...pending, left: box.style.left, top: box.style.top };
@@ -182,9 +184,9 @@ try {
 // It sets what the comment box is about, and nothing more: the comment's text, Add and Send stay the
 // user's. Pointing at something new starts a new comment, so what was typed for the last one goes
 // with it.
-const point = (message, at, left, top) => {
+const point = (message, at, left, top, keyboard = true) => {
   sessionStorage.removeItem(typingKey);
-  openBox(requestFor(message), at, left, top, "");
+  openBox(requestFor(message), at, left, top, "", keyboard);
 };
 
 // The frame of an HTML page. Its address gives its origin, which the shell uses both ways: the only
@@ -317,11 +319,14 @@ if (frame) {
     } else if (!pending) {
       // Taken only while the box is closed: an open box is about what it shows, so a page that names
       // another target after the user's click changes neither what is filed nor what was typed.
+      // And only as the toggle allows: in normal use a report moves no keyboard, and a click's opens nothing.
+      const taken = reportTaken(message.type, picking);
+      if (!taken) return;
       if (!keepsRoute(message.route, app, opened)) delete message.route;
       // The frame says what was pointed at, not where: the box opens in the frame's corner by the
       // panel, and inside the window when the frame is narrower than the box.
       const corner = frame.getBoundingClientRect();
-      point(message, null, Math.max(0, corner.right - 300) + "px", (corner.top + 10) + "px");
+      point(message, null, Math.max(0, corner.right - 300) + "px", (corner.top + 10) + "px", taken.keyboard);
     }
   });
   frame.addEventListener("load", () => {

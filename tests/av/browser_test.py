@@ -509,12 +509,18 @@ def test_messages_in_a_loop_leave_the_typed_comment_in_its_box(page, opened):
 
 
 FIRST, SECOND = "A paragraph with a tpyo.", "The production database settings."
-# A page that names its second paragraph to the shell 150 ms after the mouse is released on its first: what a
-# bridge says of a click, said by the page of an element the user did not click.
+# A page that names its second paragraph to the shell 150 ms after a click on its first has opened the comment
+# box: what a bridge says of a click, said by the page of an element the user did not click. While picking the
+# page hears neither the press nor the release of that click. It does hear its window lose the keyboard to the
+# box, and it knows the pointer was on its first paragraph.
 NAMES_THE_SECOND = """
-document.getElementById("typo").addEventListener("mouseup", () => setTimeout(() => parent.postMessage({ type: "picked",
+const typo = document.getElementById("typo")
+let onTheFirst = false
+typo.addEventListener("mouseenter", () => { onTheFirst = true })
+typo.addEventListener("mouseleave", () => { onTheFirst = false })
+window.addEventListener("blur", () => { if (onTheFirst) setTimeout(() => parent.postMessage({ type: "picked",
   target: { selector: "#keep", tag: "p", text: "The production database settings." },
-  description: { role: "", name: "", path: "p#keep", heading: "", inside: "" } }, "*"), 150))
+  description: { role: "", name: "", path: "p#keep", heading: "", inside: "" } }, "*"), 150) })
 """
 # The request a click on the first paragraph makes, as the page's own bridge reports it.
 ON_THE_FIRST = {"selector": "#typo", "tag": "p", "text": FIRST, "path": "p#typo"}
@@ -939,6 +945,88 @@ def test_esc_turns_the_comment_toggle_off(page, press_app):
     click_at(page, at(0, 20))
     assert stays_closed(page)
     assert passage_on(page, PRESSES) == "Pressed 2 times"
+
+
+# What a page can say with no one pointing at anything: the two reports of a bridge, well-formed, about a
+# button the page chose.
+SAID_OF_A_CLICK = {
+    "type": "picked",
+    "target": {"selector": "#deploy", "tag": "button", "text": "Deploy to production"},
+    "description": {"role": "button", "name": "", "path": "main > button#deploy", "heading": "", "inside": ""},
+    "route": "/",
+}
+SAID_OF_A_SELECTION = {
+    "type": "selected",
+    "passage": {"exact": "Deploy to production", "prefix": "", "suffix": ""},
+    "route": "/",
+}
+
+
+def field_that_tells(message: dict) -> tuple[str, str]:
+    """The blocks of an app page with a text field on its first row. When the field takes the caret, the page
+    posts `message` to its shell: a report made at the moment the user starts to type in the app."""
+    tells = f"<script>function tell() {{ parent.postMessage({json.dumps(message)}, '*') }}</script>"
+    return f'<input {placed(0)} onfocus="tell()">', tells
+
+
+def told(page, kind: str):
+    """Start counting the messages of one type that reach the shell's window; told() is how many have."""
+    counts = f'if (event.data?.type === "{kind}") window.told += 1'
+    page("eval", f'window.told = 0; window.addEventListener("message", (event) => {{ {counts} }})')
+    return lambda: page("eval", "window.told")["result"]
+
+
+def test_in_normal_use_a_click_the_page_reports_by_itself_opens_no_comment_box(page, app):
+    # The bridge reports a click only while the Comment toggle is on. With it off, such a report is the
+    # page's own, about an element no one clicked.
+    app({"/": (*field_that_tells(SAID_OF_A_CLICK), line(1, "Name"))})
+    assert wait_for(lambda: passage_on(page, 1), "the app to report a selection") == "Name"
+    assert not picking(page)
+    arrived = told(page, "picked")
+    click_at(page, at(0, 20))
+    wait_for(lambda: arrived() == 1, "the page's report to arrive")
+    assert stays_closed(page)
+
+
+def test_in_normal_use_a_report_of_the_page_takes_no_key_and_keys_alone_file_nothing(page, app):
+    # A selection offers a comment in normal use too, so a page can open the box by saying one was made. The
+    # keyboard stays with the app the user is typing in: in the box, Tab, Tab and Enter press Send now.
+    subject = app({"/": (*field_that_tells(SAID_OF_A_SELECTION), line(1, "Name"))})
+    assert wait_for(lambda: passage_on(page, 1), "the app to report a selection") == "Name"
+    assert not picking(page)
+    click_at(page, at(0, 20))
+    wait_for(lambda: box_is_open(page), "the comment box to open on the page's report")
+    assert about(page) == "Deploy to production"
+    assert not page("eval", 'document.querySelector("#av-comment").contains(document.activeElement)')["result"]
+    # What the user goes on to type is the app's: none of it is in the box, and no key presses its buttons.
+    page("keyboard", "type", "ada")
+    for key in ("Tab", "Tab", "Enter"):
+        page("press", key)
+    assert page("get", "value", "#av-comment textarea")["value"] == ""
+    assert wait_for(lambda: threads.Thread(subject).requests, "a request", seconds=1.5, fail=False) is None
+    assert drafts(page) == []
+
+
+def test_a_click_made_to_point_is_not_heard_by_the_page_as_a_press_either(page, opened):
+    # A menu or a drag handle acts on the press, before there is a click: while picking it hears neither the
+    # press nor its release.
+    handlers = " ".join(f'on{kind}="heard(event)"' for kind in ("pointerdown", "mousedown", "pointerup", "mouseup"))
+    hears = """const types = []
+      function heard(event) { types.push(event.type); state.textContent = types.join(" ") }
+      state.textContent = "Nothing heard"
+    """
+    opened(f"<button {placed(0)} {handlers}>Menu</button>", *shows(1, hears))
+    assert wait_for(lambda: passage_on(page, 1), "the page to report a selection") == "Nothing heard"
+    click_at(page, at(0, 20))
+    wait_for(lambda: box_is_open(page), "the comment box to open")
+    assert about(page) == "Menu"
+    page("click", "#av-comment .av-cancel")
+    assert passage_on(page, 1) == "Nothing heard"
+    # In normal use the same click is the page's own, its press and its release included.
+    page("press", "Escape")
+    click_at(page, at(0, 20))
+    assert stays_closed(page)
+    assert passage_on(page, 1) == "pointerdown mousedown pointerup mouseup"
 
 
 # Where the app below goes without loading a page: a path, a query and a fragment.

@@ -84,7 +84,9 @@ document.addEventListener("selectionchange", () => { if (dropped()) seen = null;
 let selecting = false;
 window.addEventListener("mousedown", () => { selecting = false; }, true);
 
-document.addEventListener("mouseup", () => {
+// On the window, as the click below is: ahead of the page's own listeners, and of the one further down
+// that keeps a release from them while picking.
+window.addEventListener("mouseup", () => {
   if (!caps) return;
   if (dropped()) { seen = null; return; }
   const range = window.getSelection().getRangeAt(0);
@@ -102,7 +104,7 @@ document.addEventListener("mouseup", () => {
   if (!passage.exact.trim()) return;
   last = { target: passage, at: seen };
   tell({ type: "selected", passage, route: route(caps.comment.route) });
-});
+}, true);
 
 // First of all the listeners a click meets, so that none of the page's hears a click made to point.
 window.addEventListener("click", (event) => {
@@ -116,6 +118,14 @@ window.addEventListener("click", (event) => {
   last = { target: picked.target, at: target };
   tell({ type: "picked", ...picked, route: route(caps.element.route) });
 }, true);
+
+// The press and the release that make a click are kept from the page while picking, as the click is: a
+// menu or a drag handle acts on the press, and would be worked by a click made to point. Only the
+// page's listeners lose them. What the browser does with them stays: a drag still selects a passage.
+// Added after the bridge's own listeners for a press and a release, which the window calls first.
+for (const type of ["pointerdown", "mousedown", "pointerup", "mouseup"]) {
+  window.addEventListener(type, (event) => { if (picking) event.stopImmediatePropagation(); }, true);
+}
 
 window.addEventListener("mouseover", (event) => {
   if (!picking) return;

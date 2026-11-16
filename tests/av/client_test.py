@@ -505,6 +505,26 @@ TARGETS = [
 ]
 
 
+def test_a_report_of_the_frame_takes_the_keyboard_only_while_the_comment_toggle_is_on(answers):
+    # Any script in the frame can post a report at any time. With the toggle off the user is using the page,
+    # and what they type there must not land in the comment box, where Tab, Tab and Enter press Send now.
+    asked = {
+        "a click, while picking": ["picked", True],
+        "a selection, while picking": ["selected", True],
+        "a selection, in normal use": ["selected", False],
+        "a click, in normal use": ["picked", False],
+    }
+    taken = answers("reportTaken", list(asked.values()))
+    assert dict(zip(asked, taken, strict=True)) == {
+        "a click, while picking": {"keyboard": True},
+        "a selection, while picking": {"keyboard": True},
+        # A selection offers a comment in normal use too, in a box the user has to click into.
+        "a selection, in normal use": {"keyboard": False},
+        # The bridge reports a click only while picking: this one is the page's own, and opens nothing.
+        "a click, in normal use": None,
+    }
+
+
 def test_the_highlight_message_lists_the_targets_of_the_drafts(answers):
     kept = [DRAFTS[0], DRAFTS[2]]  # the drafts once the one on the passage is removed
     all_three, after_a_removal, after_a_send = answers("highlightMessage", [[FRAME, DRAFTS], [FRAME, kept], [FRAME, []]])

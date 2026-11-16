@@ -300,6 +300,17 @@ export function bridgeMessage(data, caps) {
   return found && description && route ? { type: "picked", target, description, ...route } : null;
 }
 
+// How the shell takes a checked `picked` or `selected` of the frame, by whether the Comment toggle is
+// on: null for one that opens no comment box, or {keyboard}, whether the box takes the keyboard. Any
+// script in the frame can post a report at any time. With the toggle off the user is using the page,
+// and what they type there stays there: in the box, Tab, Tab and Enter press Send now, on a comment
+// about whatever the page named. A selection still offers a comment then, in a box the user clicks
+// into. A click does not: the bridge reports one only while picking, so that report is the page's own.
+export function reportTaken(type, picking) {
+  if (picking) return { keyboard: true };
+  return type === "selected" ? { keyboard: false } : null;
+}
+
 // Whether a comment keeps the route its page was on when it was made. One on an app does: the route
 // tells the app's screens apart. One on an HTML page does only when a link has taken the frame to
 // another file of the page's directory: the comment is filed in the thread of the file the page was
