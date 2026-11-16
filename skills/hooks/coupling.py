@@ -99,6 +99,15 @@ def git(root: Path, *args: str) -> str | None:
     return done.stdout if done.returncode == 0 else None
 
 
+def changes(root: Path, *args: str) -> list[str]:
+    """The NUL-separated fields of a git listing a gate judges by. A listing that fails ends the run: read
+    as no change, it would pass a commit or a push nothing was checked in."""
+    out = git(root, *args)
+    if out is None:
+        raise SystemExit(f"coupling: git {' '.join(args)} failed in {root}")
+    return out.split("\0")
+
+
 def listed(root: Path, paths: Iterable[str]) -> Checkout:
     """A checkout at `root` that tracks `paths`."""
     tracked = sorted(set(paths))
@@ -160,17 +169,6 @@ def strings(tree: ast.Module) -> Iterator[tuple[str, bool]]:
             for before, part in itertools.pairwise(node.values):
                 if isinstance(before, ast.FormattedValue) and at_checkout(before.value) and isinstance(part, ast.Constant):
                     yield str(part.value), True
-
-
-def imports(tree: ast.Module) -> list[str]:
-    """The module names the code imports, as written."""
-    names = []
-    for node in ast.walk(tree):
-        if isinstance(node, ast.Import):
-            names += [alias.name for alias in node.names]
-        elif isinstance(node, ast.ImportFrom) and node.module:
-            names.append(node.module)
-    return names
 
 
 def module_file(name: str, base: str, relative: bool, repo: Checkout) -> str | None:
@@ -490,7 +488,7 @@ def staged(root: Path) -> list[Finding]:
     old: dict[str, str | None] = {}
     new: dict[str, str | None] = {}
     # --no-renames: a moved file is a file removed and a file added, each judged where it is.
-    fields = (git(root, "diff", "--cached", "--no-renames", "--name-status", "-z") or "").split("\0")
+    fields = changes(root, "diff", "--cached", "--no-renames", "--name-status", "-z")
     for status, path in zip(fields[::2], fields[1::2], strict=False):
         if readable(path):
             old[path] = None if status == "A" else git(root, "show", f"HEAD:{path}")
@@ -502,8 +500,8 @@ def against(root: Path, base: str) -> tuple[list[Finding], tuple[int, float], tu
     """What the files on disk add to the folder graph of commit `base`, and (CCD, NCCD) then and now."""
     old: dict[str, str | None] = {}
     new: dict[str, str | None] = {}
-    fields = (git(root, "diff", "--no-renames", "--name-status", "-z", base) or "").split("\0")
-    untracked = [path for path in (git(root, "ls-files", "-o", "--exclude-standard", "-z") or "").split("\0") if path]
+    fields = changes(root, "diff", "--no-renames", "--name-status", "-z", base)
+    untracked = [path for path in changes(root, "ls-files", "-o", "--exclude-standard", "-z") if path]
     before, after = checkout(root, base), checkout(root, extra=untracked)
     for status, path in [*zip(fields[::2], fields[1::2], strict=False), *(("A", path) for path in untracked)]:
         if readable(path):

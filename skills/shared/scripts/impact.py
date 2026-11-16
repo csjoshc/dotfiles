@@ -20,6 +20,7 @@ A unit's command finds the clone in $TEST_IMPACT_ROOT, and the file to say it in
   copy can come from git (`git archive HEAD`), which reads none of them; what is then read in the copy has to
   be told. `test-impact copy DIR` makes such a copy and `test-impact reads DIR` tells, before the copy is
   removed; in Python, copy_checkout(), mark_unread() and report_reads() here.
+The push gate and tests/scope.py import this file too: stale_units(), and readers() with Store and CONFIG.
 `test-impact prove` checks all of this: it runs each unit with every file its record does not list replaced
 by text no test can use, and the unit must pass without reading one of them.
 
@@ -80,6 +81,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import threading
 import time
 import tomllib
 from collections.abc import Iterator
@@ -193,7 +195,10 @@ class Store:
         (self.kept / "names").mkdir(exist_ok=True)
         names = self.kept / "names" / now[NAMES]
         if not names.exists():
-            names.write_text("\0".join(path for path in now if not path.endswith("/") and path != NAMES))
+            # Whole or not there: a list cut short would hide the files a later change removes.
+            scratch = names.with_suffix(f".{os.getpid()}.{threading.get_ident()}.tmp")  # units end side by side
+            scratch.write_text("\0".join(path for path in now if not path.endswith("/") and path != NAMES))
+            scratch.replace(names)
         kept = [{"inputs": inputs, "seconds": round(seconds, 2), "names": now[NAMES]}, *self.records(name, command)][:KEPT]
         target = self.path(name, command)
         scratch = target.with_suffix(f".{os.getpid()}.tmp")
@@ -207,7 +212,8 @@ class Store:
             try:
                 had = (self.kept / "names" / key).read_text().split("\0")
             except OSError:
-                had = []
+                # A record that names a list which is gone cannot say no file was removed, so it does not hold.
+                had = ["the list of the files there were"] if key else []
             self.gone[key] = sorted(path for path in had if path and path not in now)
         return self.gone[key]
 
@@ -499,13 +505,15 @@ def settings(root: Path, tree: str | None = None) -> str | None:
 
 
 def stale_units(root: Path, tree: str | None = None) -> dict[str, list[str]] | None:
-    """Each stale unit of the checkout, or of commit `tree`, with its changed inputs; None without a config."""
+    """Each stale unit of the checkout, or of commit `tree`, with its changed inputs; None without a config,
+    or with one whose units name no file there is: no unit is stale then, and nothing was tested either."""
     text = settings(root, tree)
     if text is None:
         return None
     found = blobs(root, tree)
     config = tomllib.loads(text)
-    return dict(reasons(units(config, sorted(found)), Store(root, config), state(found)))
+    all_units = units(config, sorted(found))
+    return dict(reasons(all_units, Store(root, config), state(found))) if all_units else None
 
 
 def reasons(all_units: dict[str, str], store: Store, now: dict[str, str]) -> Iterator[tuple[str, list[str]]]:
@@ -531,14 +539,14 @@ def readers(config: dict, store: Store, files: list[str], paths: list[str]) -> d
 def radius(all_units: dict[str, str], store: Store, files: list[str]) -> str:
     """How far one file's change reaches, from each unit's newest record: the sign of a suite that is
     turning back into "run everything"."""
-    readers = dict.fromkeys(files, 0)
+    reruns = dict.fromkeys(files, 0)
     for name, command in all_units.items():
         for path in next(iter(store.records(name, command)), {"inputs": {}})["inputs"]:
-            if path in readers:
-                readers[path] += 1
-    counts = sorted(readers.values())
+            if path in reruns:
+                reruns[path] += 1
+    counts = sorted(reruns.values())
     middle = counts[len(counts) // 2] if len(counts) % 2 else (counts[len(counts) // 2 - 1] + counts[len(counts) // 2]) / 2
-    wide = sorted(((count, path) for path, count in readers.items() if count > len(all_units) / 2), reverse=True)
+    wide = sorted(((count, path) for path, count in reruns.items() if count > len(all_units) / 2), reverse=True)
     lines = [f"{len(all_units)} units; a change to one file reruns {sum(counts) / len(counts):.1f} of them on average (median {middle:g})"]
     if wide:
         lines += ["files that rerun more than half of the units:", *(f"  {count:4d}  {path}" for count, path in wide)]

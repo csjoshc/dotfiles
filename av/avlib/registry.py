@@ -163,9 +163,6 @@ def resolve_pane(rex_block: str, agent: str | None = None) -> tuple[str | None, 
     return (candidates[0], candidates) if len(candidates) == 1 else (None, candidates)
 
 
-def session_block(session_id: str) -> str | None:
-    sess = load()["sessions"].get(session_id)
-    return sess.get("rex_block") if sess else None
 
 
 def held_files_for(session_id: str, rex_block: str | None) -> list[str]:

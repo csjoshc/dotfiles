@@ -238,8 +238,10 @@ def ratchet_rules(root: Path, rel: Path) -> list[str]:
     """[tool.edit_check] ruff-select from the root pyproject; [] without the table or when exclude matches rel."""
     try:
         table = tomllib.loads((root / "pyproject.toml").read_text()).get("tool", {}).get("edit_check")
-    except (OSError, ValueError):
+    except OSError:
         return []
+    except ValueError as exc:  # read as no table, a pyproject that does not parse would turn the ratchet off
+        raise ToolFailed(f"edit-check: pyproject.toml does not parse ({exc})") from None
     if table is None:
         return []
     if not isinstance(table, dict):

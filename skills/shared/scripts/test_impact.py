@@ -77,6 +77,18 @@ def test_a_failing_unit_fails_the_run_and_stays_stale_until_it_passes(repo, caps
     assert ran(capsys)[:2] == (0, []), "the text it passed with is back, and that record is kept"
 
 
+def test_a_config_whose_units_name_no_file_says_nothing_about_a_commit(repo):
+    (repo / "test-impact.toml").write_text('[[unit]]\nfiles = ["checks/*.gone"]\nrun = "sh {file}"\n')
+    assert impact.stale_units(repo) is None
+
+
+def test_a_record_whose_list_of_files_is_gone_no_longer_holds(repo, capsys):
+    ran(capsys)
+    for names in (repo / ".git/test-impact/names").iterdir():
+        names.unlink()
+    assert len(ran(capsys)[1]) == 5, "no record can say that no file was removed since"
+
+
 def test_a_new_file_reruns_a_unit_that_listed_its_directory_and_one_that_asked_git(repo, capsys):
     ran(capsys)
     (repo / "data/two.txt").write_text("2\n")
