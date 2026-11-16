@@ -9,17 +9,18 @@
 - Replace, don't layer
 - Design it twice
 - How to apply
+- Arch mode (`cleanup arch`)
 
 ---
 
 ## Purpose
 
-Optional Phase 1 lens for cleanup. Load when the scope includes multi-module
-design or architectural structure questions. Adds an "architectural depth"
-perspective not covered by the standard four lenses (Layer & Dependency,
-Redundancy & Modularity, Error Handling & State, Data & Security).
+Two uses:
+an optional Phase 1 lens in a normal cleanup run, loaded when the scope includes multi-module design;
+and the whole of `cleanup arch`, which runs only this lens (see [Arch mode](#arch-mode-cleanup-arch)).
+It adds an architectural depth perspective the four standard lenses do not cover.
 
-Source: [codebase-design](https://github.com/mattpocock/skills) by Matt Pocock (MIT).
+Source: [codebase-design and improve-codebase-architecture](https://github.com/mattpocock/skills) by Matt Pocock (MIT).
 
 ---
 
@@ -94,3 +95,31 @@ For each candidate, report (using vocabulary above):
 - **Opportunity** - what deepening would look like (plain English, no code)
 - **Test improvement** - what test is currently impossible that would
   become possible after deepening
+
+---
+
+## Arch mode (`cleanup arch`)
+
+A read-only hunt for deepening opportunities, with the user picking which one to pursue.
+It skips Phase 0, the rubric lenses, `REVIEW-*` blocks and `validate.py`: its candidates are hypotheses, not findings with `proof:`.
+
+1. **Scope.** Use the path the user named.
+   Otherwise take hot spots from churn, `git log --since=6.months --name-only --format= | sort | uniq -c | sort -rn | head -30`, and widen to their folders when the hits scatter.
+   Done when the scope is a named list of paths.
+2. **Settled decisions.** Read the repo's `AGENTS.md` and any ADRs (`docs/adr/`, or wherever `AGENTS.md` points).
+   A candidate that contradicts one is raised only when its friction justifies reopening it, and is flagged as such.
+   Done when each ADR touching the scope is listed.
+3. **Explore.** Hand the scope to one fresh-context subagent with this file's vocabulary and the [How to apply](#how-to-apply) list, so its read is not anchored on yours.
+   Apply the deletion test to each candidate it returns: removing the module should concentrate complexity, not just move it.
+   Done when every surviving candidate has the four fields above.
+4. **Rate.** Give each candidate a strength: `Strong`, `Worth exploring` or `Speculative`, and its dependency category.
+   Pick one top recommendation and say why.
+   Describe the opportunity in plain English; leave interface design for step 6.
+5. **Report.** Write `.agent-local/cleanup/arch-<YYYYMMDD-HHMM>.html`: one card per candidate, strongest first, then the top recommendation.
+   Each card carries the four fields, the strength, and before/after diagrams rendered with the `diagram` skill as SVGs beside the page.
+   Open it with the `av` skill (`av page <file>`) so comments come back to this session.
+   End by asking which candidate to explore.
+   Done when the page URL is printed and the question asked.
+6. **Explore a pick.** For the chosen candidate, run [Design it twice](#design-it-twice).
+   If the user wants it built, hand off to `challenge` for a plan; arch mode itself edits no source.
+   If the user rejects a candidate for a lasting reason, offer to record it as an ADR so the next run skips it.

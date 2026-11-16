@@ -1,6 +1,6 @@
 ---
 name: cleanup
-description: "Audits an existing repo, package or directory against a code-health rubric (mechanical checks, anti-patterns, layering, depth). Use when asked for a code-health or architecture audit of existing code rather than a branch diff."
+description: "Audits an existing repo, package or directory against a code-health rubric (mechanical checks, anti-patterns, layering, depth). Use when asked for a code-health or architecture audit of existing code rather than a branch diff, or `cleanup arch` to find deepening refactors."
 ---
 
 # cleanup
@@ -10,6 +10,10 @@ Maps findings to rubric dimensions (M1–M12 patterns, subjective tiers A–I,
 AI anti-patterns).
 Use this audit for cumulative complexity or explicitly scoped remediation, not after every edit.
 Separate current-change defects from pre-existing debt; findings alone do not authorize expanding an active PR.
+
+**`cleanup arch`** is a separate, lighter mode: it runs only the architecture depth lens, skips the
+gated workflow below, and ends in a browser report of deepening candidates for the user to pick from.
+Its steps: [ARCHITECTURE_DEPTH.md#arch-mode](ARCHITECTURE_DEPTH.md#arch-mode-cleanup-arch).
 
 **Does NOT post GitHub comments.** For live PR review with inline GitHub
 comments, use the `pr-review` skill.
@@ -172,7 +176,7 @@ cross-cutting concern (logging, config, errors, file I/O).
 | [`PHASE1_LENSES.md`](PHASE1_LENSES.md) | Lens table, thresholds, dedupe and ordering | Before launching Phase 1 lenses |
 | [`REDUNDANCY_WATCHER.md`](REDUNDANCY_WATCHER.md)       | Blocks duplicate implementations at write time           | Before any new file or export |
 | [`LAYER_BOUNDARY_CRITIC.md`](LAYER_BOUNDARY_CRITIC.md) | Enforces downward-only imports from AGENTS.md layer cake | Phase 0 when imports change   |
-| [`ARCHITECTURE_DEPTH.md`](ARCHITECTURE_DEPTH.md)       | Architectural depth lens (module, seam, depth, dependency categories, design-it-twice) | Phase 1 when scope includes multi-module design |
+| [`ARCHITECTURE_DEPTH.md`](ARCHITECTURE_DEPTH.md)       | Architectural depth lens (module, seam, depth, dependency categories, design-it-twice) and `cleanup arch` steps | Phase 1 when scope includes multi-module design; every `cleanup arch` run |
 | [`~/dotfiles/skills/shared/SKILL_NOISE_TERMS.md`](../shared/SKILL_NOISE_TERMS.md) | Skill-internal terms that must not appear in committed artifacts — flag as `scope-leak` | Every Phase 0 (mechanical pass) — scope covers comments, docstrings, path literals, identifiers, config filenames, CI YAML, Makefile, docs |
 
 ---
@@ -188,6 +192,11 @@ cross-cutting concern (logging, config, errors, file I/O).
 ---
 
 ## Decision Tree
+
+**Which mode?**
+
+- `cleanup arch`, or "where should this codebase be deeper/simpler to change" → arch mode
+- Anything else → the gated audit
 
 **What is the scope?**
 
