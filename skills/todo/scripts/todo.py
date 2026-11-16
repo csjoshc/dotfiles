@@ -1854,6 +1854,19 @@ def archive_bytes(path: Path, data: bytes, root: Path) -> None:
             raise TodoError(f"archive collision: {path}") from None
 
 
+def archive_beside(report: Path, archive: Path, root: Path) -> None:
+    """Copy what the builder left beside its report (a screenshot the pull request needs, its result file)
+    into the plan's reports/, under one folder for this attempt: land removes the worktree next, and a plan
+    lost its screenshots that way. A link is neither followed nor copied: what it points at is not the
+    builder's to hand over. Running again is safe: the same bytes are the archive already."""
+    kept = archive.with_name(archive.name.removesuffix("-report.md") + "-files")
+    for folder, _, names in sorted(os.walk(report.parent)):
+        for name in sorted(names):
+            path = Path(folder) / name
+            if path != report and path.is_file() and not path.is_symlink():
+                archive_bytes(kept / path.relative_to(report.parent), path.read_bytes(), root)
+
+
 def land_fields(ticket: Ticket, updates: dict[str, str | None]) -> None:
     if read(ticket.path) != ticket.text:
         raise TodoError(f"{ticket.id}: ticket changed during landing")
@@ -2446,6 +2459,7 @@ def act_landing(facts: Facts, ticket: Ticket, worker: Worker, seen: LandingSeen,
             return seen
         case Step.REPORT:
             archive_bytes(known(worker.archive), known(worker.report), reports)
+            archive_beside(worker_report(worker.path, ticket.id), known(worker.archive), reports)
             land_fields(ticket, {"Report": str(worker.archive)})
             return replace(seen, report_copy=worker.report, report_edited=False)
         case Step.REMOVE_SCRATCH:

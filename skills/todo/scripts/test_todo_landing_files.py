@@ -202,3 +202,53 @@ def test_an_archive_that_appears_during_the_write_is_not_overwritten(tmp_path, o
             todo.archive_bytes(archive, hand_built.REPORT, reports)
         assert str(refused.value) == f"archive collision: {archive}"
     assert [(path.name, path.read_bytes()) for path in reports.iterdir()] == [("A-1-report.md", other)]
+
+
+def beside_the_report(state, files):
+    """Files a builder left beside its report, in the worker's reviews folder: what it wrote and where."""
+    reviews = state.worker.path / ".agent-local/reviews"
+    for name, data in files.items():
+        (reviews / name).parent.mkdir(parents=True, exist_ok=True)
+        (reviews / name).write_bytes(data)
+    return reviews
+
+
+def test_land_keeps_what_the_builder_left_beside_its_report(tmp_path):
+    # A plan asked for a screenshot in the pull request. The builder left it beside its report, land
+    # archived the report alone and removed the worktree, and the screenshot was gone.
+    state = landing(tmp_path, "landed")
+    assert todo.landing_step(state.facts, state.ticket, state.worker, state.seen, state.log) == "archive the report"
+    shots = {"highlighted-dark.png": b"\x89PNG dark", "shots/toggle-on.png": b"\x89PNG on", "A-1-result.md": b"RESULT\n"}
+    reviews = beside_the_report(state, {**shots, "A-report.md": hand_built.REPORT})
+    outside = tmp_path.resolve() / "not-the-builders.txt"
+    outside.write_bytes(b"a file outside the worktree\n")
+    (reviews / "linked.txt").symlink_to(outside)
+    todo.act_landing(state.facts, state.ticket, state.worker, state.seen, state.log, todo.Step.REPORT)
+    reports = state.facts.dag.parent / "reports"
+    kept = {str(path.relative_to(reports)): path.read_bytes() for path in reports.rglob("*") if path.is_file()}
+    # The report keeps its own name; everything else is under one folder for this attempt. A link is not
+    # followed: what it points at is not the builder's to hand over.
+    assert kept == {"A-1-report.md": hand_built.REPORT, **{f"A-1-files/{name}": data for name, data in shots.items()}}
+
+
+def test_archiving_again_after_an_interruption_keeps_the_same_files(tmp_path):
+    # Land stopped after the files and before the Report field. The step runs again: the same bytes are
+    # the archive already, and a file that changed in between is refused, as a changed report is.
+    state = landing(tmp_path, "landed")
+    reviews = beside_the_report(state, {"shot.png": b"\x89PNG first", "A-report.md": hand_built.REPORT})
+    for _ in range(2):
+        state = landing_again(state)
+        todo.act_landing(state.facts, state.ticket, state.worker, state.seen, state.log, todo.Step.REPORT)
+    assert (state.facts.dag.parent / "reports/A-1-files/shot.png").read_bytes() == b"\x89PNG first"
+    (reviews / "shot.png").write_bytes(b"\x89PNG second")
+    state = landing_again(state)
+    with pytest.raises(todo.TodoError) as refused:
+        todo.act_landing(state.facts, state.ticket, state.worker, state.seen, state.log, todo.Step.REPORT)
+    assert re.sub(rf"{re.escape(str(tmp_path.resolve()))}/[^/' ]+", "ROOT", str(refused.value)) == (
+        f"archive collision: {REPORTS}/A-1-files/shot.png")
+
+
+def landing_again(state):
+    """The same moment with the ticket read again from the disk, as a rerun of land reads it."""
+    text = state.ticket.path.read_text()
+    return replace(state, ticket=todo.Ticket("A", state.ticket.path, todo.parse_ticket(text), text=text))

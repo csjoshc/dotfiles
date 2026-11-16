@@ -1,7 +1,7 @@
-# A multi-line paste at an empty prompt goes through wsl/paste_rejoin.py, which rejoins the rows of a
+# A multi-line paste at an empty prompt goes through paste_rejoin.py beside this file, which rejoins the rows of a
 # command an agent's TUI hard-wrapped. It guesses, so the copied text goes in first as its own undo
 # step: one undo brings it back.
-_paste_rejoin_script=${${(%):-%x}:A:h:h}/wsl/paste_rejoin.py
+_paste_rejoin_script=${${(%):-%x}:A:h}/paste_rejoin.py
 _paste_rejoin() {
   emulate -L zsh
   local raw fixed typed=$BUFFER$PREBUFFER

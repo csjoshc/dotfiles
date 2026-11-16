@@ -584,10 +584,11 @@ def fixed_findings_resolve(t: Transcript) -> list[str]:
 # ── Evidence review (shared/EVIDENCE_REVIEWER.md output contract) ────────────
 
 _VERDICT_LINE_RE = re.compile(r"^# VERDICT ([A-Za-z0-9_-]+): (VERIFIED|DRIFT-DETECTED|EVIDENCE-INSUFFICIENT)$", re.MULTILINE)
-_REVIEW_HEADING_RE = re.compile(r"^# Evidence Review\s*[-\u2013\u2014]+\s*(\S+)\s*$", re.MULTILINE)
+_REVIEW_HEADING_RE = re.compile(r"^# Evidence Review\s*[-:\u2013\u2014]+\s*(\S+)\s*$", re.MULTILINE)
 _AC_VERDICTS = {"PASS", "PASS-via-skip", "FAIL", "NO-EVIDENCE"}
-# A PASS must quote the log's `state=` line or an exit status, not just say it passed.
-_PASS_QUOTE_RE = re.compile(r"state=\S|\bexit(?:ed)?\b\W{0,3}\d|\.exit\b")
+# A PASS must quote the log's `state=` line or an exit status, not just say it passed. The brief asks
+# for "an exit status", so those words count, as `exit 0` and a log's `.exit` do.
+_PASS_QUOTE_RE = re.compile(r"state=\S|\bexit(?:ed)?\b(?:\s+with)?(?:\s+(?:status|code))?\W{0,3}\d|\.exit\b")
 
 
 def evidence_verdicts(text: str) -> dict[str, str]:
@@ -595,13 +596,24 @@ def evidence_verdicts(text: str) -> dict[str, str]:
 
 
 def _ac_rows(section: str) -> list[tuple[str, str, str]]:
-    """(AC, verdict, evidence) per `| AC-n | ... |` line; extra `|` in the evidence stay in it."""
-    rows = []
+    """(AC, verdict, evidence) per `| AC-n | ... |` line; extra `|` in the evidence stay in it. Where a
+    table's header names its second column Verdict, only such tables hold verdicts: a second table keyed
+    by AC (red evidence, say) is not one. With no such header every table is read, as before, so a row
+    cannot hide behind a header."""
+    tables: list[tuple[bool, list[tuple[str, str, str]]]] = []
+    in_table = False
     for line in section.splitlines():
-        cells = [c.strip() for c in line.strip().strip("|").split("|")] if line.strip().startswith("|") else []
+        if not line.strip().startswith("|"):
+            in_table = False
+            continue
+        cells = [c.strip() for c in line.strip().strip("|").split("|")]
+        if not in_table:
+            in_table = True
+            tables.append((len(cells) >= 2 and cells[0].lower() == "ac" and cells[1].lower().startswith("verdict"), []))
         if len(cells) >= 2 and re.fullmatch(r"AC-[\w.]+", cells[0]):
-            rows.append((cells[0], cells[1], " | ".join(cells[2:]).strip()))
-    return rows
+            tables[-1][1].append((cells[0], cells[1], " | ".join(cells[2:]).strip()))
+    named = any(verdicts for verdicts, _ in tables)
+    return [row for verdicts, rows in tables if verdicts or not named for row in rows]
 
 
 def evidence_review_problems(text: str) -> list[str]:
