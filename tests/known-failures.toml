@@ -25,11 +25,6 @@ why = "tmux UI flake seen once under load: the Workspace> prompt did not draw wi
 follow_up = "diagnose under load; remove this entry in that change"
 [[failure]]
 kind = "test"
-match = "skills/skillsmith/test_skill_audit.py::test_repository_skills_tree_passes"
-why = "fails on a machine with skills/diagram/node_modules installed: skill_audit.py walks the gitignored pele package and flags its README; a clean checkout passes"
-follow_up = "make skill_audit.py skip gitignored paths (owned() in skill_audit.py); remove this entry in that fix"
-[[failure]]
-kind = "test"
 match = "wsl/tests/test_tmux_exit.py::*"
 why = "documented flake: fails about 1 run in 5 on tmux 3.4, a dead pane's process is never reaped so no exit status arrives (AGENTS.md, Notes)"
 follow_up = "diagnose the tmux 3.4 reap race; remove this entry in that fix"
