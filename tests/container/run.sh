@@ -3,11 +3,16 @@
 # included. Untracked and ignored files never go in, and nothing is mounted.
 # Usage: tests/container/run.sh <command...>. Exit 3: no docker engine, and only that; suites report
 # it as a skip. Otherwise the command's status, with its own 3 mapped to 1.
+# On the clone a test-impact unit runs in ($TEST_IMPACT_ROOT, skills/shared/scripts/impact.py) the run also
+# tells which files it read: test-impact takes reads from access times and sees none of the container's.
 set -uo pipefail
 (($#)) || { echo "usage: tests/container/run.sh <command...>" >&2; exit 2; }
 here=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 repo=$(cd "$here/../.." && pwd)
 . "$repo/tests/host_env.sh"
+# Not for a repository one of the unit's tests made: that one is no clone of test-impact's.
+traced=""
+[[ -n ${TEST_IMPACT_READS-} && $repo -ef ${TEST_IMPACT_ROOT-} ]] && traced=1
 
 if [[ -z ${_DOTFILES_CONTAINER_GATE-} ]]; then
   if ! command -v docker >/dev/null || ! docker info >/dev/null 2>&1; then
@@ -31,21 +36,25 @@ trap 'exit 143' TERM
 # name, is gone; one with a live owner belongs to a run that does not take this gate (a worktree on an
 # older helper) and is left alone. A reused pid only defers that sweep to the next run.
 orphans=""
-for name in $(docker ps -a --filter name=^dotfiles-test- --format '{{.Names}}'); do
-  kill -0 "${name#dotfiles-test-}" 2>/dev/null || orphans+=" $name"
+for other in $(docker ps -a --filter name=^dotfiles-test- --format '{{.Names}}'); do
+  kill -0 "${other#dotfiles-test-}" 2>/dev/null || orphans+=" $other"
 done
 # shellcheck disable=SC2086 # names, one per word; macOS bash 3.2 has no mapfile
 [[ -z $orphans ]] || docker rm -f $orphans >/dev/null 2>&1
 
 # A throwaway identity: stash create makes a commit even where the caller has none configured.
 # A sha, not HEAD, so the build and the run read one commit even if HEAD moves in between.
-tree=$(git -C "$repo" -c user.name=container-gate -c user.email=container-gate@localhost stash create) || exit
+# test-impact's clone has every file committed, and stash create would read its index: every file name, to it.
+tree=""
+[[ -n $traced ]] ||
+  tree=$(git -C "$repo" -c user.name=container-gate -c user.email=container-gate@localhost stash create) || exit
 [[ -n $tree ]] || tree=$(git -C "$repo" rev-parse --verify HEAD) || exit
 
 # The build context is only what the Dockerfile copies, not the repo.
+context=(tests/container/Dockerfile pyproject.toml uv.lock linux/lib/packages.sh wsl/packages.tsv)
 # Held, not -q: -q drops the failing step's output, which is what names the cause.
-if ! build_log=$(git -C "$repo" archive "$tree" -- tests/container/Dockerfile pyproject.toml uv.lock \
-    linux/lib/packages.sh wsl/packages.tsv | docker build -t dotfiles-test -f tests/container/Dockerfile - 2>&1); then
+if ! build_log=$(git -C "$repo" archive "$tree" -- "${context[@]}" |
+    docker build -t dotfiles-test -f tests/container/Dockerfile - 2>&1); then
   printf '%s\n' "$build_log" >&2
   echo "container image build failed" >&2
   exit 1
@@ -54,11 +63,34 @@ fi
 # -f: a tracked file that matches .gitignore is still part of the tree.
 inner='mkdir ~/work && tar -x -C ~/work && cd ~/work && git init -q && git add -Af &&
   git -c user.name=t -c user.email=t@localhost commit -qm tree && exec "$@"'
+flags=(--rm)
+if [[ -n $traced ]]; then
+  # Every file and directory gets an old access time before the command, and the ones whose time moved are
+  # listed after it, in the file the command may add paths to itself. relatime moves an access time only when
+  # it is not after the modification time, hence two old years. The files are older than git's index, or git
+  # would reread each to see whether it changed; so would a change time it trusted, and its own upkeep.
+  inner='mkdir ~/work && tar -x -C ~/work && cd ~/work && find . -exec touch -h -d "2001-01-01" {} + &&
+    git init -q && git config core.trustctime false && git config gc.auto 0 && git add -Af &&
+    git -c user.name=t -c user.email=t@localhost commit -qm tree &&
+    find . -path ./.git -prune -o -exec touch -a -h -d "2000-01-01" {} + && touch -a -d "2000-01-01" .git/index || exit
+    "$@"; status=$?
+    { find . -path ./.git -prune -o \( -type f -o -type l \) -newerat "2000-01-02" -printf "%P\n" -o \
+        -type d -newerat "2000-01-02" -printf "%p/\n"
+      find .git/index -newerat "2000-01-02" -printf ":names\n"; } >>"$TEST_IMPACT_READS"
+    exit $status'
+  # Kept after it exits, for its list of reads; the EXIT trap removes it.
+  flags=(-e TEST_IMPACT_READS=/tmp/test-impact-reads -e TEST_IMPACT_ROOT=/home/tester/work)
+fi
 # In the background so an INT or TERM runs its trap now, not when docker run returns.
 git -C "$repo" archive "$tree" |
-  docker run --rm -i --init --name "$name" -e TESTS_FAST dotfiles-test bash -c "$inner" bash "$@" &
+  docker run "${flags[@]}" -i --init --name "$name" -e TESTS_FAST dotfiles-test bash -c "$inner" bash "$@" &
 wait $!
 status=$?
+if [[ -n $traced ]]; then
+  # The image is built from these as git holds them, which reads no file either.
+  { docker cp "$name:/tmp/test-impact-reads" - 2>/dev/null | tar -xO 2>/dev/null
+    printf '%s\n' "${context[@]}"; } >>"$TEST_IMPACT_READS"
+fi
 # 3 means no engine to the suites; pytest exits 3 on an internal error, so it reads as a failure.
 ((status == 3)) && status=1
 exit "$status"

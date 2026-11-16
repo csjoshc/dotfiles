@@ -30,7 +30,10 @@ READS = re.compile(
 LOCATION = re.compile(r"(_HOME|_DIR|_CONFIG|_PROFILE|_ROOT|_PATH|_FILE)$")
 SKIP = re.compile(r"(^|/)tests?/|_test\.py$|(^|/)test_[^/]*\.py$|(^|/)conftest\.py$|\.md$|^skills/\.vendor/|/evals/")
 # Read by the code but never a place a test could write to or read user state from.
-NOT_A_LOCATION: dict[str, str] = {}
+NOT_A_LOCATION: dict[str, str] = {
+    "TEST_IMPACT_ROOT": "the clone a test-impact unit runs in, set by test-impact for that unit alone; "
+                        "the sandbox fixture needs it to tell that clone from a repository a test made",
+}
 
 
 def code_reads() -> dict[str, str]:

@@ -2,6 +2,8 @@
 # while every file its last passing run read is unchanged. skills/shared/scripts/impact.py says how.
 # pytest's exit 5 is "nothing collected": a file whose tests are all e2e or timing has nothing to run.
 jobs = 4
+# uv's environment is rebuilt from uv.lock, which every `uv run` reads; anything else a unit leaves in its clone goes.
+keep = [".venv"]
 
 [env]
 PYTHONPYCACHEPREFIX = "{scratch}/pyc"
@@ -15,19 +17,20 @@ run = 'uv run -q -- python -B -m pytest -q -p no:xdist -p no:cacheprovider --bas
 name = "dt lint"
 run = "env -u DT_REPO -u DT_MANIFEST python3 -B utils/tools/dt.py lint"
 
-# The shell-driven suites, each as one unit. The two container suites report what they read in the container.
+# The shell-driven suites, each as one unit. --strict: a suite that skips for a missing tool has passed nothing.
+# The wsl and windows suites run in the container off Linux, which reports what they read there (tests/container/run.sh).
 [[unit]]
 name = "iterm2"
-run = "tests/run.sh --iterm2"
+run = "tests/run.sh --strict --iterm2"
 
 [[unit]]
 name = "wezterm"
-run = "tests/run.sh --wezterm"
+run = "tests/run.sh --strict --wezterm"
 
 [[unit]]
 name = "wsl"
-run = "tests/container/traced.sh wsl"
+run = "tests/run.sh --strict --wsl"
 
 [[unit]]
 name = "windows"
-run = "tests/container/traced.sh windows"
+run = "tests/run.sh --strict --windows"
