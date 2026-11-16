@@ -6,25 +6,6 @@
 # list from the pushed tree.
 [[failure]]
 kind = "test"
-match = "wsl/tests/test_fanout.py::FanoutTests::test_without_argv_clones_the_real_foreground_program_and_cwd"
-why = "fails under suite load; the clone path records the launch wrapper's argv before the program has exec'd (wsl/program_clone_lease.py), a product race that also fails the herdr lease tests"
-follow_up = "root-cause the race in wsl/program_clone_lease.py; remove this entry in that fix"
-review_by = 2026-12-15
-[[failure]]
-kind = "test"
-match = "wsl/tests/test_shell.py::TmuxTests::test_codex_npm_clone_compact_cd_flag_keeps_the_leased_checkout"
-why = "fails under suite load beside the fanout clone test (same clone path); cause not separately confirmed"
-follow_up = "re-check after the wsl/program_clone_lease.py race fix; remove this entry in that fix"
-review_by = 2026-12-15
-[[failure]]
-kind = "test"
-match = "tests/terminal/herdr_test.py::test_real_git_leases_rollback_only_unchanged_herdr_allocations"
-why = "fails every run under CPU load: clone() accepts the herdr plugin launcher (python -c launch.py) as the pane proof when two snapshots 100 ms apart match, then rollback() sees the real program and refuses; same race as the fanout entry above (wsl/program_clone_lease.py)"
-follow_up = "root-cause the race in wsl/program_clone_lease.py; remove this entry in that fix"
-review_by = 2026-12-15
-
-[[failure]]
-kind = "test"
 match = "wsl/tests/test_tmux_shortcuts.py::TmuxShortcutTests::test_prefix_shift_w_workspace_switches_creates_reuses_and_cancels"
 why = "tmux UI flake seen once under load: the Workspace> prompt did not draw within the test's 5 s poll (until() in the test); cause not diagnosed"
 follow_up = "diagnose under load; remove this entry in that change"
