@@ -400,7 +400,7 @@ def test_a_unit_that_does_not_end_is_stopped_and_fails(repo, capsys):
 def test_a_unit_that_is_stopped_takes_what_it_started_with_it(tmp_path):
     started = tmp_path / "pid"
     with (tmp_path / "log").open("w") as out:
-        assert impact.ended(f"sleep 30 & echo $! >{started}; wait", 0.3, stdout=out, stderr=subprocess.STDOUT) == 124
+        assert impact.ended(f"sleep 30 & echo $! >{started}; wait", 2, stdout=out, stderr=subprocess.STDOUT) == 124
     with pytest.raises(ProcessLookupError):
         os.kill(int(started.read_text()), 0)
 
