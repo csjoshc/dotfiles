@@ -11,8 +11,8 @@
   qwen-38 check      print one problem line per missing piece (binary, files); exit 1 if any (dt)
   qwen-38 install-server  Linux/WSL only: install the pinned llama.cpp CUDA build (Mac uses Homebrew)
 
-The model id, port and context come from the opencode provider entry in harness/managed.json, so the
-server and opencode cannot disagree. Tiers and pins are in llm/models.json: the Mac keeps the whole model
+The model id, port and context come from llm/provider.json, which harnesslib merges into the agent
+renders as opencode.provider, so the server and opencode cannot disagree. Tiers and pins are in llm/models.json: the Mac keeps the whole model
 in unified memory, an NVIDIA box (WSL2 on Windows) lets llama.cpp spill a few expert layers to RAM, and both
 run the same 128k context.
 """
@@ -34,7 +34,7 @@ from urllib.parse import urlparse
 
 REPO = Path(__file__).resolve().parent.parent
 CONFIG = json.loads((REPO / "llm/models.json").read_text(encoding="utf-8"))
-PROVIDER = json.loads((REPO / "harness/managed.json").read_text(encoding="utf-8"))["opencode"]["provider"]
+PROVIDER = json.loads((REPO / "llm/provider.json").read_text(encoding="utf-8"))
 ALIAS, MODEL = next(iter(PROVIDER["models"].items()))
 URL = PROVIDER["settings"]["baseURL"]
 PORT = urlparse(URL).port
