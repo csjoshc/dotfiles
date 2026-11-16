@@ -18,6 +18,7 @@ everything = [
   "conftest.py",
   "git/ignore",
   "pyproject.toml",
+  "skills/shared/scripts/impact.py",
   "tests/caller_env.txt",
   "tests/conftest.py",
   "tests/host_env.sh",
