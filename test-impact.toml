@@ -41,6 +41,28 @@ run = "WEZTERM_TEST_STRICT=1 wezterm/tests/run.sh {file}"
 name = "wsl"
 run = "tests/run.sh --strict --wsl"
 
+# The wsl suite's checks are units where it runs: started in the unit's clone, wsl/tests/run.sh hands over to
+# `test-impact run --inside wsl`, so one container run reruns only the checks whose inputs changed.
+# `wsl/tests/run.sh --list` names the files; tests/repo/runner_test.py fails when these globs miss one.
+[[unit]]
+inside = "wsl"
+name = "shell syntax"
+run = "wsl/tests/run.sh --strict --syntax"
+
+[[unit]]
+inside = "wsl"
+files = [
+  "tests/bootstrap/commit_msg_guard_test.py",
+  "tests/bootstrap/link_helpers_test.py",
+  "tests/bootstrap/notes_store_test.py",
+  "tests/dt/dt_platform_test.py",
+  "tests/git/*_test.py",
+  "tests/terminal/tmux_conf_test.py",
+  "wezterm/tests/tmux_wsl_test.py",
+  "wsl/tests/test_*.py",
+]
+run = "wsl/tests/run.sh --strict {file}"
+
 [[unit]]
 name = "windows"
 run = "tests/run.sh --strict --windows"
