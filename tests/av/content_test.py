@@ -4,6 +4,7 @@ own hostname. In-process listeners, no subprocess."""
 import http.client
 import json
 import time
+import tracemalloc
 from html.parser import HTMLParser
 from pathlib import Path
 
@@ -116,6 +117,30 @@ def test_a_tag_that_never_closes_is_read_once(document):
     tagged, seconds = tagged_in(document)
     assert (tagged.find(content.BRIDGE_TAG), tagged.count(content.BRIDGE_TAG)) == (0, 1)
     assert seconds < 2
+
+
+# Each is one tag from its `<html` to the end of the document: 300 KB of it for the search to read.
+LONG_TAGS = {
+    "attribute bytes": b"<html " + b"a" * 300_000,
+    "html openers": b"<html " * 50_000,
+    "quoted attribute values": b"<html " + b'""' * 150_000,
+    "a long tag that closes": b"<html " + b"a='b' " * 50_000 + b"><head><title>x</title></head>",
+}
+
+
+@pytest.mark.parametrize("document", LONG_TAGS.values(), ids=list(LONG_TAGS))
+def test_a_long_tag_is_read_with_no_memory_kept_for_each_of_its_bytes(document):
+    # A search that keeps a way back for every byte it has read took 150 bytes a byte: 46 MB for these tags,
+    # and 760 MB for one of 5 MB, the most an app's document may hold. Counted, not timed.
+    tracemalloc.start()
+    try:
+        tagged = content.add_bridge(document)
+        peak = tracemalloc.get_traced_memory()[1]
+    finally:
+        tracemalloc.stop()
+    assert tagged.count(content.BRIDGE_TAG) == 1
+    # The document with its tag is one copy, and joining it another.
+    assert peak < 4 * len(document)
 
 
 def test_the_bridge_tag_carries_the_stylesheet_of_what_the_bridge_draws():

@@ -31,8 +31,10 @@ BRIDGE_TAG = (
 # is skipped, then the doctype and the html and head tags. A quoted attribute value may hold a `>`.
 # A closer is optional so that an opener with none matches too, and ends the search: left to fail, the
 # search would start again at each later opener and read to the end of the document every time.
+# What a tag holds is read possessively (`++`, `*+`): nothing read is ever given back, so the search
+# keeps no way back to it. Kept, that was 150 bytes of memory for each byte of a tag.
 _BEFORE_SCRIPTS = re.compile(
-    rb"<!--(?:.*?-->)?|<(!doctype|html|head|script)(?=[\s/>])(?:[^>\"']|\"[^\"]*\"|'[^']*')*>?",
+    rb"<!--(?:.*?-->)?|<(!doctype|html|head|script)(?=[\s/>])(?:[^>\"']++|\"[^\"]*+\"|'[^']*+')*+>?",
     re.IGNORECASE | re.DOTALL,
 )
 
