@@ -444,3 +444,25 @@ def baseline_seen(name: str, **trees: str) -> Any:
     """The todo.BaselineSeen of one baseline_states() entry."""
     line, fields = baseline_states(**trees)[name]
     return todo.BaselineSeen(first=line, **fields)
+
+
+# What the test files beside this one do to a drive on disk, and the names their expected texts use.
+
+def edit(path: Path, old: str, new: str) -> None:
+    """Replace text that must be there, so a changed fixture cannot turn a case into a no-op."""
+    text = path.read_text()
+    assert old in text
+    path.write_text(text.replace(old, new))
+
+
+def snapshot(root: Path) -> dict[str, bytes]:
+    return {str(path.relative_to(root)): path.read_bytes() for path in root.rglob("*") if path.is_file()}
+
+
+def ticket(root: Path, name: str = "a") -> Path:
+    return root / TICKETS / f"{name}.md"
+
+
+def paths(root: Path) -> dict[str, Path]:
+    """The names the expected texts are written with."""
+    return {"root": root, "worker": worker_path(root), "plan": (root / DAG).parent, "reports": (root / DAG).parent / "reports"}
