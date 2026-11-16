@@ -95,7 +95,51 @@ def test_a_python_import_reads_the_one_file_of_that_name_unless_a_neighbour_has_
     assert coupling.reads("import lease\nfrom cli import main\nimport json\n", "a/x.py", REPO) == {"core/lease.py", "base/tools/cli.py"}
     # A module in the source's own directory wins the name, as it does on sys.path.
     neighbour = coupling.Checkout(REPO.root, REPO.files | {"a/lease.py"}, REPO.dirs | {"a"}, REPO.modules)
-    assert coupling.reads("import lease\n", "a/x.py", neighbour) == set()
+    assert coupling.reads("import lease\n", "a/x.py", neighbour) == {"a/lease.py"}
+
+
+# A script and the package beside it: the script reads the server and the server reads the store; x, y and z
+# read one another in a ring; lib stands alone, and a second folder has a package of the same name.
+PACKAGED = {
+    "app/run.py": "from pkg import server\n",
+    "app/pkg/__init__.py": "",
+    "app/pkg/server.py": "from pkg import store\n",
+    "app/pkg/store.py": "ROWS = []\n",
+    "app/pkg/x.py": "import y\n",
+    "app/pkg/y.py": "from . import z\n",
+    "app/pkg/z.py": "from pkg.x import start\n",
+    "lib/util.py": "LIMIT = 3\n",
+}
+TWICE = [*PACKAGED, "other/pkg/store.py"]
+
+
+@pytest.mark.pure
+@pytest.mark.parametrize(("src", "text", "path"), [
+    ("app/run.py", "from pkg import store\n", "app/pkg/store.py"),  # a package beside the source
+    ("app/run.py", "import pkg.store\n", "app/pkg/store.py"),
+    ("app/run.py", "from pkg.store import ROWS\n", "app/pkg/store.py"),
+    ("app/run.py", "from pkg import VERSION\n", "app/pkg/__init__.py"),  # a name the package holds itself
+    ("app/pkg/server.py", "import store\n", "app/pkg/store.py"),  # a neighbour
+    ("app/pkg/server.py", "from . import store\n", "app/pkg/store.py"),
+    ("app/pkg/server.py", "from .store import ROWS\n", "app/pkg/store.py"),
+    ("app/pkg/server.py", "from .. import run\n", "app/run.py"),
+    ("app/pkg/server.py", "from pkg import store\n", "app/pkg/store.py"),  # the one package of that name
+    ("lib/util.py", "def late():\n    from pkg import store\n", "app/pkg/store.py"),
+])
+def test_a_python_import_reads_the_module_beside_the_source_or_in_the_one_package_of_that_name(src, text, path):
+    assert coupling.reads(text, src, coupling.listed(Path("."), PACKAGED)) == {path}
+
+
+@pytest.mark.pure
+@pytest.mark.parametrize(("src", "text"), [
+    ("lib/util.py", "import json\nfrom os import path\n"),
+    ("lib/util.py", "from missing import store\n"),
+    ("lib/util.py", "from . import store\n"),  # relative to lib, which has none
+    ("lib/util.py", "from pkg import store\n"),  # two packages have that name, and neither is beside lib
+])
+def test_an_import_that_names_no_one_tracked_file_is_not_a_read(src, text):
+    assert coupling.reads(text, src, coupling.listed(Path("."), TWICE)) == set()
+    assert coupling.reads("from pkg import store\n", "other/main.py", coupling.listed(Path("."), TWICE)) == {"other/pkg/store.py"}
 
 
 @pytest.mark.pure
@@ -277,6 +321,76 @@ def test_an_edit_is_told_of_a_link_inside_a_loop_a_fourth_folder_and_a_first_out
         ("app/run.sh", 3, "fan-out", "app now reads 4 folders with leaf, one, two; a tree has 2 or 3"),
         ("one/a.sh", 2, "tangle", "one now reads three inside the loop they are both on (three -> one); one more link to move before it opens")]
     assert coupling.edited(layered, ["lib/private.sh", "leaf/data.json"]) == []
+
+
+@pytest.fixture
+def packaged(tmp_path: Path) -> Path:
+    return committed(tmp_path / "repo", PACKAGED)
+
+
+LOOP = ("app/pkg/store.py", 3, "loop", "this file now reads app/pkg/server.py, which already reaches it (app/pkg/server.py -> "
+        "app/pkg/store.py); move what both need below them, or say why on this line: link-ok: <reason>")
+# The first line names the server in prose; the import is on the third.
+BACK = '"""Rows the server keeps."""\nROWS = []\nfrom pkg import server\n'
+
+
+def test_a_staged_import_that_closes_a_loop_between_two_files_of_one_folder_fails_the_commit(packaged, monkeypatch, capsys):
+    status, lines = staged(packaged, {"app/pkg/store.py": BACK}, monkeypatch, capsys)
+    assert (status, lines) == (1, ["{}:{}: {} {}".format(*LOOP)])
+
+
+@pytest.mark.parametrize("edits", [
+    {"app/pkg/store.py": "ROWS = []\nfrom pkg import x\n"},  # a new link down to a file that does not reach back
+    {"app/pkg/x.py": "import y\nimport z\n"},  # a new link inside a loop that was already there
+    {"app/pkg/store.py": BACK.replace("server\n", "server  # link-ok: the server registers its rows at import\n")},
+    {"app/pkg/store.py": '"""Rows that server.py keeps."""\nROWS = []\n'},  # a mention
+    {"app/pkg/tests/test_store.py": "from pkg import server, store\n", "app/pkg/store.py": "ROWS = [1]\n"},  # a test reads both
+])
+def test_a_staged_import_inside_a_folder_that_closes_no_new_loop_or_gives_its_reason_passes_in_silence(packaged, edits, monkeypatch, capsys):
+    # red-first: exempt these are the edits the loop rule must leave alone, so code without the rule passes them too
+    assert staged(packaged, edits, monkeypatch, capsys) == (0, [])
+
+
+def test_a_file_renamed_on_a_loop_inside_a_folder_adds_none_and_a_file_that_joins_it_does(packaged, monkeypatch, capsys):
+    git(packaged, "mv", "app/pkg/y.py", "app/pkg/w.py")
+    assert staged(packaged, {"app/pkg/x.py": "import w\n"}, monkeypatch, capsys) == (0, [])
+    git(packaged, "commit", "-q", "-m", "renamed")
+    status, lines = staged(packaged, {"app/pkg/x.py": "import v\n", "app/pkg/v.py": "import w\n"}, monkeypatch, capsys)
+    assert status == 1
+    assert [line.split(";")[0] for line in lines] == [
+        "app/pkg/v.py:1: loop this file now reads app/pkg/w.py, which already reaches it (app/pkg/w.py -> app/pkg/z.py -> app/pkg/x.py -> app/pkg/v.py)",
+        "app/pkg/x.py:1: loop this file now reads app/pkg/v.py, which already reaches it (app/pkg/v.py -> app/pkg/w.py -> app/pkg/z.py -> app/pkg/x.py)"]
+
+
+def test_an_edit_and_a_branch_are_told_of_a_new_loop_inside_a_folder(packaged, monkeypatch, capsys):
+    (packaged / "app/pkg/store.py").write_text(BACK)
+    assert coupling.edited(packaged, ["app/pkg/store.py"]) == [LOOP]
+    status, lines = against(packaged, {}, monkeypatch, capsys)
+    assert (status, lines[1:]) == (1, ["{}:{}: {} {}".format(*LOOP)])
+    (packaged / "app/pkg/store.py").write_text("ROWS = [2]\nimport json\n")
+    assert coupling.edited(packaged, ["app/pkg/store.py", "app/pkg/x.py"]) == []
+
+
+def test_a_loop_that_reads_a_file_missing_from_disk_is_still_judged(packaged):
+    (packaged / "app/pkg/z.py").write_text("from pkg.x import start\nimport store\n")
+    git(packaged, "commit", "-q", "-am", "the ring reads the store")
+    (packaged / "app/pkg/store.py").unlink()
+    (packaged / "app/pkg/server.py").write_text("from pkg import store, x\n")
+    assert coupling.edited(packaged, ["app/pkg/server.py"]) == []
+
+
+def test_one_folder_name_prints_the_measure_of_the_files_inside_it(packaged, monkeypatch, capsys):
+    (packaged / "app/pkg/server.py").write_text("from pkg import store, x, y, z\n")
+    monkeypatch.chdir(packaged)
+    assert coupling.main(["app"]) == 0
+    # run brings the server and all it reads (6), the server 5, each of the ring 3, the store and the package file 1.
+    assert capsys.readouterr().out.splitlines() == [
+        "files 7, links 8 (a tree has 6)",
+        "CCD 22, balanced binary tree 17, NCCD 1.29",
+        "cycle of 3: app/pkg/x.py app/pkg/y.py app/pkg/z.py",
+        "reads more than three: app/pkg/server.py 4"]
+    assert coupling.main(["nowhere"]) == 2
+    assert "no source files in top-level folder nowhere" in capsys.readouterr().err
 
 
 def test_the_first_commit_of_a_repo_has_nothing_to_compare_with(tmp_path, monkeypatch, capsys):

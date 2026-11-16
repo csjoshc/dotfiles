@@ -99,7 +99,7 @@ When reconciling an existing machine, follow `docs/dt.md#settings-migration` bef
 
 Static analysis: `pre-commit run -a` (gitleaks, ruff, mypy, the `edit-check` ratchet, the `coupling` check, shellcheck, selene); hooks block commits once `pre-commit install` has run.
 Edit loop: the post-edit hook reports lint and type findings on the lines you just changed; fix them from that output instead of rerunning the linters.
-It also reports an edit that adds a link between top-level folders: a new loop, a link inside a loop that exists, a fourth folder read, or a first read of a file from outside its folder. A new loop fails the commit; move what both folders need below them, or give the reason on that line as `link-ok: <reason>`.
+It also reports an edit that adds a link between top-level folders: a new loop, a link inside a loop that exists, a fourth folder read, or a first read of a file from outside its folder. A new loop fails the commit, and so does a new loop between two files inside one folder (`coupling <folder>` prints that graph); move what both need below them, or give the reason on that line as `link-ok: <reason>`.
 Edit loop: run the test file you changed, `uv run pytest -q -p no:xdist <file>`; `-m pure` narrows it to in-process tests where the file has them; the root `conftest.py` fails a `pure` test that starts a process.
 Fast gate: `tests/run.sh --fast` runs every suite without the `slow` and `e2e` tiers and without the wsl and windows suites; suites run at the same time, and the target is 30 s on an M4 Max (not enforced; `--durations=30` on the pytest runs names what to tier when it drifts).
 `slow` marks a test that needs real git hooks, a tmux or mux server, a wall-clock timeout or an installer run; mark one that takes over 1 s that way.

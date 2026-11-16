@@ -145,6 +145,14 @@ The reader and the measure sit beside `skills/hooks/edit_check.py`, the hook tha
 Not seen by the reader: a path built at run time, a file reached through the link `bootstrap.sh` installs (`~/.local/bin/...`), and what a test reads (tests are left out as sources).
 A variable that holds a pack directory reads as the checkout (`utils/lib/packs.sh`, `$dir/git/gitconfig.local.example`).
 
+Inside a folder (2026-11-15): the check took a folder as one node, so a loop between two files of one folder passed it. One import from `av/avlib/core.py` to `server.py` put seven modules on a loop, and the commit hook said nothing.
+The loop rule now runs one level down as well, with a folder's source files as the components: a change that makes a file read one which already reaches it fails the commit hook and the push check, and the edit hook reports it.
+A loop that has not grown is left alone: a link added inside it, or a file renamed on it.
+Only loops are judged there. `coupling.py <folder>` prints the same measure for the files of one folder and lists each file that reads more than three others, with no warning for those.
+For this the reader resolves a Python import to a file: the module beside the source, else the one file in the checkout of that name, alone or with its package (`from avlib import core`). The folder measure did not move (CCD 350, NCCD 3.42).
+Replayed over the last 150 first-parent commits of `main`: 126 changed a source file and 3 would have been refused, each one building the only loop inside a folder there is today, seven files of `utils/`.
+Not seen between files of one folder: a Lua `require`, and a shell file sourced by its bare name (`. "$here/lib.sh"`).
+
 Rejected:
 - A stored ratchet of wide links (`tests/radius.toml`, built for [DRY-025](#dry-025---the-full-run-is-on-request-pushes-gate-on-the-changed-scope-or-the-fast-tier-2026-11-15) and dropped): a third hand-kept list, and it measured the test map, not the code.
 - A check command named in a repo's `[tool.edit_check]`: the hook runs in every repo an agent edits, so a cloned repo's config would run code there.

@@ -16,8 +16,9 @@ Findings are kept for lines changed against HEAD (every line of an untracked fil
 the file's other findings are counted on one line, only when something is listed.
 Ratchet: a root pyproject [tool.edit_check] adds a second ruff run with its stricter `ruff-select`
 rules, skipping files that match its `exclude` globs.
-Coupling: with `coupling = true` in that table, an edit that adds a link between top-level folders is
-reported too, whatever the file's language (coupling.py beside this file says what counts).
+Coupling: with `coupling = true` in that table, an edit that adds a link between top-level folders, or a
+loop between files inside one, is reported too, whatever the file's language (coupling.py beside this file
+says what counts).
 CLI mode (any argument): only the ratchet, on the changed lines of the given files, as plain
 `path:line: code message` lines, exit 1 on any. `--staged` lints the index against HEAD (pre-commit);
 otherwise the working tree is diffed against `--base` (default HEAD).
@@ -42,7 +43,7 @@ TOOL_TIMEOUT = 5.0  # seconds per linter run; the harness kills the whole hook a
 PROBE_TIMEOUT = 2.0  # seconds per git probe; three probes and one linter fit inside those 15 s
 MAX_FINDINGS = 20  # listed lines; the agent reads every byte of the context
 HEADER = "edit-check found issues on lines you changed:"
-COUPLING_HEADER = "edit-check: this edit adds coupling between top-level folders:"
+COUPLING_HEADER = "edit-check: this edit adds coupling between top-level folders, or between files inside one:"
 BUG_CLASS = "E9,F63,F7,F82"  # syntax errors, broken comparisons, misplaced statements, undefined names
 # Devin apply_patch names its files in the patch text, relative to the session cwd.
 PATCH_PATH = re.compile(r"^\*\*\* (?:Add File|Update File|Move to): (.+?)\s*$", re.M)
@@ -358,7 +359,8 @@ def coupled_root(path: Path) -> Path | None:
 
 
 def coupling_lines(paths: list[Path]) -> list[str]:
-    """What these edits add to the folder graph of their repo, under COUPLING_HEADER; [] for nothing."""
+    """What these edits add to the folder graph of their repo, and the loops they add between files inside a
+    folder, under COUPLING_HEADER; [] for nothing."""
     by_root: dict[Path, list[str]] = {}
     for path in paths:
         root = coupled_root(path) if path.is_file() else None
