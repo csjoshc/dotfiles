@@ -1,0 +1,347 @@
+"""Delivery: a subject's thread, the session bound to it, and the pages that watch it.
+
+What the listeners in server.py do once a request is let in: open a page for a subject (show), file
+requests on its thread and post them to the bound session (submit_requests, try_flush), take the agent's
+phases back (respond), and tell the open pages (publish). Nothing here reads a socket.
+"""
+
+from __future__ import annotations
+
+import os
+import queue
+import secrets
+import threading
+import urllib.parse
+from collections.abc import Mapping
+from pathlib import Path
+from typing import Any
+
+from avlib import content, core, harness, kinds, proxy, registry, render, subjects, threads
+
+SUBSCRIBERS: dict[str, list[queue.Queue]] = {}
+LOCK = threading.Lock()
+FLUSH = threading.Lock()
+
+
+# Events one open page may have waiting. A page whose connection takes nothing (a laptop asleep) would
+# otherwise gather every event, each `doc` one a whole rendered document, for as long as the server runs.
+BACKLOG = 64
+
+
+# The events a page is sent. Its client (client/shell.js) listens for each by name, and
+# tests/av/contract_test.py holds the two lists equal.
+EVENTS = ("thread", "doc", "reload")
+
+
+def publish(signed: str, event: str, data: dict[str, Any]) -> None:
+    if event not in EVENTS:
+        raise ValueError(f"no page listens for {event}")
+    with LOCK:
+        subs = list(SUBSCRIBERS.get(signed, []))
+    for q in subs:
+        try:
+            q.put_nowait((event, data))
+        except queue.Full:
+            # Dropped: its stream ends at its next write, and the page connects again to a whole snapshot.
+            unsubscribe(signed, q)
+
+
+def subscribe(signed: str) -> queue.Queue:
+    """The queue of one open page: what publish() puts there is what that page is sent."""
+    q: queue.Queue = queue.Queue(BACKLOG)
+    with LOCK:
+        SUBSCRIBERS.setdefault(signed, []).append(q)
+    return q
+
+
+def unsubscribe(signed: str, q: queue.Queue) -> None:
+    with LOCK:
+        if q in SUBSCRIBERS.get(signed, []):
+            SUBSCRIBERS[signed].remove(q)
+
+
+def thread_key(row: str) -> str:
+    """The key a page's thread and its binding are kept under, given the page's row. A file's is the
+    row itself. An app's row holds its address as it was opened, and the key holds the one spelling
+    of it (subjects.one), so every spelling of an app reaches one thread."""
+    return subjects.spell(subjects.one(subjects.read(row)))
+
+
+def publish_thread(subject: str) -> None:
+    """Push the thread snapshot to every open page of this thread."""
+    for pid, row in registry.load_pages().items():
+        if thread_key(row) == subject:
+            publish(core.sign(pid), "thread", thread_snapshot(subject))
+
+
+def reach(subject: str) -> tuple[str, dict[str, Any]] | None:
+    """The session a file is bound to and its registry row, if a request can get to it."""
+    sid = registry.bound(subject)
+    row = registry.session(sid) if sid else None
+    return (sid, row) if sid and row and harness.reachable(sid, row) else None
+
+
+def thread_snapshot(subject: str) -> dict[str, Any]:
+    target = reach(subject)
+    snap = threads.Thread(subject).snapshot(bool(target))
+    snap["agentPulls"] = bool(target and target[1]["harness"] in harness.PULL)
+    return snap
+
+
+def _label(subject: str) -> str:
+    """Which of the two frozen headers a thread's message starts with: `doc` for a markdown file,
+    `page` for an HTML file or an app."""
+    read = subjects.read(subject)
+    return "page" if isinstance(read, subjects.App) else render.kind_of(Path(read.path))
+
+
+def try_flush(subject: str) -> bool:
+    """Deliver every held request to the bound session. Returns whether the session can be
+    reached; a pull harness's requests stay held until its next hook takes them."""
+    target = reach(subject)
+    # One flush at a time: a second one that read the journal between this one's post and its
+    # `delivered` line would post the same requests again.
+    with FLUSH:
+        th = threads.Thread(subject)
+        held = th.held()
+        if not target or not held or target[1]["harness"] in harness.PULL:
+            return bool(target)
+        try:
+            harness.post(*target, threads.outgoing(th, _label(subject)))
+        except OSError:
+            return False
+        th.mark_delivered([r.id for r in held])
+    publish_thread(subject)
+    return True
+
+
+def canonical(subject: str) -> str:
+    """One thread per file means one spelling: /tmp is /private/tmp on macOS."""
+    return os.path.realpath(subject)
+
+
+def row_of(named: Mapping[str, Any]) -> str:
+    """The row of a page for what a call to the API names: a file by `path`, or an app by `url` and
+    the `project` directory it is opened from. An app is admitted here, before any row is written or
+    looked for: its address is the origin proxy.upstream_origin built from what it checked, never
+    the URL as it was typed. ValueError for an app av may not forward to, or one with no project."""
+    if "url" not in named:
+        return canonical(named["path"])
+    url, project = named["url"], named.get("project")
+    origin = proxy.upstream_origin(url, core.ports()) if isinstance(url, str) else None
+    if origin is None:
+        raise ValueError(
+            f"{url} is not an app av can show: one is http:// on localhost, 127.x.x.x or [::1], and no port of av's own"
+        )
+    if not isinstance(project, str) or not os.path.isabs(project):
+        raise ValueError("an app is opened from a project: `project` must be the whole path of its directory")
+    return subjects.spell(subjects.App(canonical(project), origin))
+
+
+def route_of(url: str) -> str:
+    """Where in an app a URL points: its path, query and fragment. They are no part of the subject;
+    the page's frame opens at them."""
+    parts = urllib.parse.urlsplit(url)
+    query = f"?{parts.query}" if parts.query else ""
+    fragment = f"#{parts.fragment}" if parts.fragment else ""
+    return f"{parts.path or '/'}{query}{fragment}"
+
+
+def thread_of(named: Mapping[str, Any]) -> str:
+    """The key of the thread a call to the API names. A file's thread is there for the asking. An
+    app's is there once a page was opened for it from that project: any other is refused with the
+    projects that have a thread for the app's origin, and none of those is tried in its place."""
+    key = thread_key(row_of(named))
+    app = subjects.read(key)
+    if not isinstance(app, subjects.App):
+        return key
+    opened = {thread_key(row) for row in registry.load_pages().values()}
+    if key in opened:
+        return key
+    url = subjects.shown(app)
+    others = (subjects.read(other) for other in opened)
+    projects = sorted(other.project for other in others if isinstance(other, subjects.App) and other.origin == url)
+    if not projects:
+        raise ValueError(f"no thread for {url} in any project: av page {url} opens one")
+    lines = [f"no thread for {url} in {app.project}. Run this from a project that has one:", *projects]
+    raise ValueError("\n  ".join(lines))
+
+
+def submit_requests(subject: str, items: list[dict[str, Any]]) -> dict[str, Any]:
+    """File several requests and deliver them as one message, so comments drafted together
+    reach the agent in one turn. Every item is checked before any is written: by the kinds registry,
+    and its replyTo against the thread, which the registry does not read."""
+    kinds.check(items)
+    th = threads.Thread(subject)
+    for item in items:
+        reply_to = item.get("replyTo")
+        # Ids are given as a batch is written, so an item cannot answer an earlier item of its own batch.
+        if reply_to is not None and (not isinstance(reply_to, str) or reply_to not in th.requests):
+            raise ValueError("replyTo must name a request of this thread")
+    filed = [th.add_request(i["kind"], i["text"], i.get("args"), i.get("replyTo")) for i in items]
+    connected = try_flush(subject)
+    publish_thread(subject)
+    requests = [{"id": r.id, "kind": r.kind, "status": r.status} for r in filed]
+    return {"requests": requests, "agentConnected": connected}
+
+
+def submit_request(
+    subject: str, kind: str, text: str, args: dict[str, Any] | None = None, reply_to: str | None = None
+) -> dict[str, Any]:
+    result = submit_requests(subject, [{"kind": kind, "text": text, "args": args, "replyTo": reply_to}])
+    return {"request": result["requests"][0], "agentConnected": result["agentConnected"]}
+
+
+def respond(subject: str, phase: str, ids: list[str], text: str | None) -> None:
+    th = threads.Thread(subject)
+    unknown = [i for i in ids if i not in th.requests]
+    if unknown:
+        raise ValueError(f"unknown request ids: {', '.join(unknown)}")
+    th.phase(ids, phase, text)
+    publish_thread(subject)
+
+
+def pending(subject: str) -> list[dict[str, Any]]:
+    """Each unfinished request, with `args`: what a comment points at, which its `text` does not say.
+    An agent that asks after a restart has no delivered message to read that in."""
+    th = threads.Thread(subject)
+    return [{"id": r.id, "kind": r.kind, "status": r.status, "text": r.text, "args": r.args} for r in th.unfinished()]
+
+
+def thread_rows() -> list[dict[str, Any]]:
+    """Every thread, for `av threads`: its subject as shown, the session it's bound to,
+    request counts by status and when it last spoke."""
+    data = registry.load()
+    page_count: dict[str, int] = {}
+    for row in registry.load_pages().values():
+        key = thread_key(row)
+        page_count[key] = page_count.get(key, 0) + 1
+    rows = []
+    for subject in sorted(set(page_count) | set(data["files"])):
+        th = threads.Thread(subject)
+        counts: dict[str, int] = {}
+        last: str | None = None
+        for r in th.requests.values():
+            counts[r.status] = counts.get(r.status, 0) + 1
+            last = max(last, r.at) if last else r.at
+        sid = data["files"].get(subject)
+        sess = data["sessions"].get(sid) if sid else None
+        reachable = False
+        if sid and sess:
+            try:
+                reachable = harness.reachable(sid, sess)
+            except (KeyError, OSError):
+                pass  # a row missing what reach() reads is as good as dead
+        rows.append(
+            {
+                "subject": subjects.names(subject)[0],
+                "key": subject,
+                "agent": sess.get("harness") if sess else None,
+                "reachable": reachable,
+                "pane": sess.get("rex_block") if sess else None,
+                "pages": page_count.get(subject, 0),
+                "requests": counts,
+                "last": last,
+            }
+        )
+    return rows
+
+
+def handle_hook(
+    event: str,
+    name: str,
+    session_id: str,
+    rex_block: str | None,
+    cwd: str | None,
+    pid: int | None,
+    sock: str | None,
+    config_dir: str | None,
+) -> list[str]:
+    """Note the session, then hand it the held requests of its files. Returns what the hook
+    puts in the agent's context: a line per flushed file, or for a pull harness the
+    requests themselves, which count as delivered once returned."""
+    if event == "SessionEnd":
+        registry.drop_session(session_id)
+        return []
+    registry.note_session(session_id, name, rex_block, cwd, pid, sock, config_dir)
+    pull = name in harness.PULL
+    if event not in ("SessionStart", "UserPromptSubmit") and not (pull and event == "Stop"):
+        return []
+    notices = []
+    for subject in registry.held_files_for(session_id, rex_block):
+        th = threads.Thread(subject)
+        held = th.held()
+        if not held:
+            continue
+        owner = reach(subject)
+        if owner and owner[0] != session_id:
+            continue  # a reachable session owns this file; don't steal it
+        registry.bind(subject, session_id)
+        if pull:
+            notices.append(threads.outgoing(th, _label(subject)))
+            th.mark_delivered([r.id for r in held])
+            publish_thread(subject)
+        elif try_flush(subject):
+            publish_thread(subject)
+            notices.append(f"av: delivered {len(held)} held request(s) for {subjects.names(subject)[0]}")
+    return notices
+
+
+def pane_session(rex_block: str, agent: str | None) -> tuple[str | None, list[str]]:
+    """registry.resolve_pane, except a pane with one reachable session needs no --agent:
+    a session that died without its SessionEnd leaves its row behind."""
+    if agent is None:
+        live = [sid for sid in registry.sessions_in(rex_block) if harness.reachable(sid, registry.session(sid) or {})]
+        if len(live) == 1:
+            agent = live[0]
+    return registry.resolve_pane(rex_block, agent)
+
+
+def show(
+    row: str,
+    name: str | None,
+    session_id: str | None,
+    rex_block: str | None,
+    pid: int | None,
+    agent: str | None,
+    config_dir: str | None = None,
+    route: str = "/",
+) -> dict[str, Any]:
+    """Register a page, bind its thread to a session, return the signed URL. `row` is what the page
+    shows, as it is stored: a file's path, or an app with its address as it was opened. `route` is
+    where in an app the page's frame opens."""
+    subject = thread_key(row)
+    sid: str | None = None
+    if session_id:
+        registry.note_session(session_id, harness.check(name), rex_block, None, pid, config_dir=config_dir)
+        sid = session_id
+    elif name and pid and not agent:
+        # Devin and omp: the spawn names its harness process, which the hook reported.
+        sid = registry.session_of(harness.check(name), pid)
+    if sid is None and rex_block:
+        sid, candidates = pane_session(rex_block, agent)
+        if sid is None and agent is None and len(candidates) > 1:
+            return {"error": "ambiguous", "candidates": candidates}
+    if sid:
+        registry.bind(subject, sid)
+    page_id = secrets.token_hex(12)
+    registry.save_page(page_id, row)
+    journal = threads.journal_path(subject)
+    journal.parent.mkdir(parents=True, exist_ok=True)
+    journal.touch(exist_ok=True)
+    signed = core.sign(page_id)
+    url = f"http://{shell_host(page_id, row)}/p/{signed}/"
+    if route != "/":
+        # The shell's own URL says where its frame opens: a page's row holds its subject and no more.
+        url += f"?route={urllib.parse.quote(route, safe='')}"
+    # A new binding may unhold requests this thread already had.
+    if sid:
+        try_flush(subject)
+    return {"url": url, "id": signed, "agent": sid}
+
+
+def shell_host(page_id: str, subject: str) -> str:
+    """host:port of a page's shell, the one address its routes on the shell port answer under: the
+    page's own hostname for an HTML page or an app, 127.0.0.1 for a markdown doc."""
+    host = content.hostname(page_id) if content.framed(subjects.read(subject)) else core.HOST
+    return f"{host}:{core.page_port()}"
