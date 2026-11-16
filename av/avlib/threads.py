@@ -11,6 +11,7 @@ is only ever lost by a crash between socket write and journal append — never r
 from __future__ import annotations
 
 import json
+import os
 import secrets
 import time
 from dataclasses import dataclass, field
@@ -67,8 +68,13 @@ class Thread:
         except FileNotFoundError:
             lines = []
         for line in lines:
-            if line.strip():
-                self._apply(json.loads(line))
+            if not line.strip():
+                continue
+            try:
+                ev = json.loads(line)
+            except ValueError:
+                continue  # a write cut short by a kill: one lost event, not a thread that never loads again
+            self._apply(ev)
 
     def _apply(self, ev: dict[str, Any]) -> None:
         t = ev["type"]
@@ -97,8 +103,11 @@ class Thread:
 
     def _append(self, ev: dict[str, Any]) -> None:
         self.path.parent.mkdir(parents=True, exist_ok=True)
-        with self.path.open("a") as f:
-            f.write(json.dumps(ev) + "\n")
+        with self.path.open("ab+") as f:
+            # A write cut short left no newline: start a new line, or this event joins the torn one.
+            f.seek(max(f.seek(0, os.SEEK_END) - 1, 0))
+            torn = f.read(1) not in (b"", b"\n")
+            f.write(b"\n" * torn + json.dumps(ev).encode() + b"\n")
         self._apply(ev)
 
     def add_request(
