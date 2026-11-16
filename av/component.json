@@ -1,0 +1,21 @@
+{
+ "components": [
+  {
+   "id": "av",
+   "title": "agent view: markdown/HTML pages that talk back to agent sessions",
+   "platforms": [
+    "mac"
+   ],
+   "owns": [
+    "av/**"
+   ],
+   "check": "base-links",
+   "apply": null,
+   "activate": {
+    "kind": "none",
+    "safe": true
+   },
+   "risk": "safe"
+  }
+ ]
+}

@@ -1,0 +1,30 @@
+{
+ "components": [
+  {
+   "id": "python-tooling",
+   "title": "Python for tooling that starts outside a configured shell (Herdr macros, the WezTerm GUI, agent hooks)",
+   "platforms": [
+    "mac",
+    "linux"
+   ],
+   "owns": [
+    "lib/python_runtime.py"
+   ],
+   "check": [
+    "python3",
+    "lib/python_runtime.py",
+    "--check"
+   ],
+   "apply": [
+    "python3",
+    "lib/python_runtime.py",
+    "--install"
+   ],
+   "activate": {
+    "kind": "none",
+    "safe": true
+   },
+   "risk": "ask"
+  }
+ ]
+}

@@ -12,7 +12,8 @@ fails to import. A symlink to this file works, python puts the real directory on
 Test seams, read only by the adapters:
   DT_REPO           checkout to inspect (default: the real parent of utils/tools/, so a symlink works)
   DT_STATE          ledger path (default: ~/.local/state/dotfiles/applied.json)
-  DT_MANIFEST       manifest path (default: <repo>/components.json)
+  DT_MANIFEST       single-file manifest override (default: every <folder>/component.json
+                    merged with <repo>/components.json)
   DT_CHECK_TIMEOUT  overrides the component check timeout (default 30 seconds)
   DT_NOW            clock for ledger stamps, ISO UTC like 2026-11-03T10:20:30Z (default: the real time)
 
@@ -28,6 +29,7 @@ an argument, pre-commit as PRE_COMMIT_REWRITE_COMMAND).
 from __future__ import annotations
 
 import argparse
+import glob
 import hashlib
 import json
 import os
@@ -143,14 +145,51 @@ def read_ledger() -> dict[str, Any]:
         return {"status": "corrupt", "detail": f"ledger unreadable: {exc}", "repo": None, "components": {}}
 
 
-def load_manifest_data(repo: str) -> Any:
-    path = os.environ.get("DT_MANIFEST") or os.path.join(repo, "components.json")
+def _read_manifest(path: str) -> Any:
     try:
         with open(path, "rb") as fh:
-            data = json.load(fh)
+            return json.load(fh)
     except (OSError, ValueError) as exc:
         raise dt_core.ManifestError(f"cannot read manifest {path}: {exc}") from exc
-    return data
+
+
+def load_manifest_data(repo: str) -> Any:
+    """The manifest is the DT_MANIFEST file when set, else every <folder>/component.json fragment
+    merged with the root components.json, which keeps the checkout-level unowned globs.
+
+    A fragment sits in the folder its components or unowned globs are about, so ownership lives
+    beside the files, but a component naming paths in folders its host does not already read is
+    checkout wiring and stays in the root manifest: a fragment's paths are real reads. The runtime
+    glob spells no folder, so the loader adds no read of its own.
+    """
+    path = os.environ.get("DT_MANIFEST")
+    if path:
+        return _read_manifest(path)
+    paths = sorted(glob.glob(os.path.join(repo, "*", "component.json")))
+    root = os.path.join(repo, "components.json")
+    if os.path.isfile(root):
+        paths.append(root)
+    if not paths:
+        raise dt_core.ManifestError(f"no manifest in {repo}: no component.json fragment or components.json")
+    merged: dict[str, Any] = {"components": [], "unowned": []}
+    seen: dict[str, str] = {}
+    for path in paths:
+        data = _read_manifest(path)
+        if not isinstance(data, dict):
+            raise dt_core.ManifestError(f"{path}: the manifest file must be an object")
+        for key in ("components", "unowned"):
+            if not isinstance(data.get(key, []), list):
+                raise dt_core.ManifestError(f"{path}: {key} must be a list")
+        rel = os.path.relpath(path, repo)
+        for entry in data["components"] if "components" in data else []:
+            cid = entry.get("id") if isinstance(entry, dict) else None
+            if cid is not None and cid in seen:
+                raise dt_core.ManifestError(f"component '{cid}' is in both {seen[cid]} and {rel}")
+            if cid is not None:
+                seen[cid] = rel
+            merged["components"].append(entry)
+        merged["unowned"] += [g for g in data.get("unowned", []) if g not in merged["unowned"]]
+    return merged
 
 
 def load_manifest(repo: str) -> list[dict[str, Any]]:

@@ -10,7 +10,7 @@ from pathlib import Path
 
 import freebuff_stub
 import pytest
-from dtcase import ROOT
+from dtcase import ROOT, real_manifest
 from shared_tree import clone_renamed
 from skills_stub import STUB_SKILL, install_step, pin_stub_skill, pinned
 
@@ -168,7 +168,7 @@ class RealRepoTests(unittest.TestCase):
 
     def restrict(self, *ids):
         """Plan only these entries of the real manifest: the base-links check alone costs seconds per component."""
-        real = json.loads((self.repo / "components.json").read_text())["components"]
+        real = real_manifest(self.repo)["components"]
         path = self.base / f"manifest{self.n}.json"
         path.write_text(json.dumps({"components": [e for e in real if e["id"] in ids]}))
         self.env["DT_MANIFEST"] = str(path)
@@ -198,7 +198,7 @@ class RealRepoTests(unittest.TestCase):
         return {c["id"]: c for c in self.plan(env)["components"]}
 
     def manifest_ids(self):
-        return [e["id"] for e in json.loads((self.repo / "components.json").read_text())["components"]]
+        return [e["id"] for e in real_manifest(self.repo)["components"]]
 
     def test_clean_seeded_home_is_ok_or_skip_everywhere(self):
         # Every row but brew-shadow: bin/ shadows Homebrew's skillshare on purpose, so on a machine that has

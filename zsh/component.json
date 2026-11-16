@@ -1,0 +1,22 @@
+{
+ "components": [
+  {
+   "id": "zsh",
+   "title": "zsh config and prompt",
+   "platforms": [
+    "mac"
+   ],
+   "owns": [
+    "zsh/**"
+   ],
+   "check": "base-links",
+   "apply": null,
+   "activate": {
+    "kind": "newshell",
+    "safe": false,
+    "hint": "open a new shell"
+   },
+   "risk": "safe"
+  }
+ ]
+}
