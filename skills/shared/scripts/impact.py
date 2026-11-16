@@ -7,10 +7,16 @@ file access times, not from parsing code: each unit runs in a private clone of t
 times were set back, and a file or directory is an input when its time moved. A unit's inputs can only grow
 through a change to an input it already has, and that change reruns it, so a skipped unit would pass again.
 A unit that asks git what the checkout holds (`git ls-files`, `git status`) reads the index, so the list of
-file names is an input of that unit too. A unit may also depend on a file it never opens (it checks that the
-file exists, or links to it), so a file that is removed or renamed reruns every unit; a new file does not.
+file names is an input of that unit too. A `dir/` input's hash is of the names in the directory, so a file
+that is removed or renamed reruns the units that read it or a directory whose list of names it was in (a
+directory removed whole likewise reaches the units that read it, what was under it, or the list of names it
+was in); a new file reaches the same units the same way.
 Not seen: anything outside the checkout (tool versions, the network, the clock), and a read that a cache
-answers. Turn such caches off under [env]; a full run stays the backstop.
+answers. Nor a stat, which moves no access time: a unit that only checks a file exists cannot be told when
+the file goes, and waits for the full run's backstop. And on macOS execve() of a file moves its directory's
+access time, so a directory that holds a script a unit runs is an input of it whether the unit listed it or
+only ran the script — telling the two apart is impossible at the access-time level, and a removal under
+such a directory reruns the unit anyway. Turn such caches off under [env]; a full run stays the backstop.
 
 Two kinds of test read files where access times in the clone do not show it, and each has to say so.
 A unit's command finds the clone in $TEST_IMPACT_ROOT, and the file to say it in in $TEST_IMPACT_READS:
@@ -138,7 +144,8 @@ def blobs(root: Path, tree: str | None = None) -> dict[str, str]:
 
 
 def state(found: dict[str, str]) -> dict[str, str]:
-    """The blob ids, and per directory (`dir/`) a hash of the names in it, so a new file changes its directory."""
+    """The blob ids, and per directory (`dir/`) a hash of the names in it, so a file added or removed changes
+    the list of names of the directory that held it."""
     files = sorted(found)
     found = dict(found)
     children: dict[str, set[str]] = {}
@@ -233,15 +240,30 @@ class Store:
             try:
                 had = (self.kept / "names" / key).read_text().split("\0")
             except OSError:
-                # A record that names a list which is gone cannot say no file was removed, so it does not hold.
-                had = ["the list of the files there were"] if key else []
+                # The list exists to name a removed file as the reason a `dir/` input changed; a list that
+                # is gone loses that naming, and the inputs alone still decide.
+                had = []
             self.gone[key] = sorted(path for path in had if path and path not in now)
         return self.gone[key]
 
 
+def holders(path: str) -> Iterator[str]:
+    """Each directory (`dir/`, keyed as `now` keys them) whose list of names holds the file `path`."""
+    yield "./"
+    parts = path.split("/")[:-1]
+    for depth in range(1, len(parts) + 1):
+        yield "/".join(parts[:depth]) + "/"
+
+
 def changed(record: dict, now: dict[str, str], store: Store) -> list[str]:
-    return sorted(path for path, was in record["inputs"].items() if now.get(path) != was) + [
-        f"{path} (removed)" for path in store.removed(record, now) if path not in record["inputs"]]
+    """The inputs that changed since this record passed, and — as the clearer reason — the files that went
+    away from a directory it read, which is why that `dir/` input changed. A removed file reruns no unit
+    that read neither it nor a directory that held it."""
+    moved = {path for path, was in record["inputs"].items() if now.get(path) != was}
+    why = [f"{path} (removed)" if path not in now else path for path in moved]
+    why += [f"{path} (removed)" for path in store.removed(record, now)
+            if path not in record["inputs"] and any(d in moved for d in holders(path))]
+    return sorted(why)
 
 
 def stale(records: list[dict], now: dict[str, str], store: Store) -> list[str] | None:
