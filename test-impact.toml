@@ -35,8 +35,9 @@ files = [
 ]
 run = "WEZTERM_TEST_STRICT=1 wezterm/tests/run.sh {file}"
 
-# The container suites, each as one unit. --strict: a suite that skips for a missing engine has passed nothing.
-# Off Linux they run in the container, which reports what they read there (tests/container/run.sh).
+# The container suites. --strict: a suite that skips for a missing engine has passed nothing.
+# Off Linux they run in the container, which reports what they read there (tests/container/run.sh);
+# the checks of each are units inside it (below), so one container run reruns only those whose inputs changed.
 [[unit]]
 name = "wsl"
 run = "tests/run.sh --strict --wsl"
@@ -66,3 +67,21 @@ run = "wsl/tests/run.sh --strict {file}"
 [[unit]]
 name = "windows"
 run = "tests/run.sh --strict --windows"
+
+# The windows suite's checks are units where it runs, like the wsl suite's: started in the unit's clone,
+# windows/tests/run.ps1 hands over to `test-impact run --inside windows`, so one container run reruns only
+# the checks whose inputs changed. `run.ps1 -List` names the files; tests/repo/runner_test.py fails when
+# these globs miss one. The checks that need native Windows (dt_platform_test.py, the -AllFrontends files)
+# have no unit: the suite's container is Linux.
+[[unit]]
+inside = "windows"
+name = "powershell syntax"
+run = "pwsh -NoProfile -File windows/tests/run.ps1 -Syntax"
+
+[[unit]]
+inside = "windows"
+files = [
+  "tests/terminal/unit/test_*.py",
+  "windows/tests/test_*.py",
+]
+run = "pwsh -NoProfile -File windows/tests/run.ps1 {file}"

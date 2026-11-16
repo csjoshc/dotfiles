@@ -6,7 +6,7 @@
 # On the clone a test-impact unit runs in ($TEST_IMPACT_ROOT, skills/shared/scripts/impact.py) the run also
 # tells which files it read: test-impact takes reads from access times and sees none of the container's.
 # The directory test-impact keeps its records in is mounted then, for a command that runs units of its own
-# there (wsl/tests/run.sh): the container does not last, and the records have to.
+# there (wsl/tests/run.sh, windows/tests/run.ps1): the container does not last, and the records have to.
 set -uo pipefail
 (($#)) || { echo "usage: tests/container/run.sh <command...>" >&2; exit 2; }
 here=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)

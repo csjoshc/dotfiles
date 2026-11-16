@@ -329,3 +329,16 @@ The change removes 1,921 lines and adds 193; 828 of the removed lines are the ma
 Cost accepted: `scope.py` answers from the last passing run, so a test file that has never passed is not named.
 A ticket's builder who ran `--changed=<Base>` now runs `test-impact run`, which judges the checkout against every record and not against one base commit.
 The e2e tier runs only in `tests/run.sh` without `--fast`; `--changed --e2e` was the one narrow way to run it.
+
+## DRY-032 - The windows suite's checks are units inside the windows unit (2026-11-15)
+
+The `windows` unit ran the whole suite in the container for any input change: about 35 s, and stale in 9 of the last 49 merges when [DRY-030](#dry-030---the-wsl-suites-checks-are-units-inside-the-wsl-unit-2026-11-15) measured it.
+Its 14 checks (the PowerShell syntax gate, eight files of `windows/tests`, five of `tests/terminal/unit`) do not share those inputs.
+
+**Decision:** `windows/tests/run.ps1` takes one test file, or `-Syntax`, and runs that check alone; `-List` prints the suite's files, and `tests/repo/runner_test.py` fails when `test-impact.toml`'s globs miss one.
+Started in a unit's clone with none, it hands over to `test-impact run --inside windows`, exactly as `wsl/tests/run.sh` does for `wsl`.
+The checks that need native Windows (`dt_platform_test.py`, the `-AllFrontends` files, `obsidian_acceptance.ps1`) have no unit: the suite's container is Linux, and the wsl suite already covers `dt_platform_test.py` there.
+
+Measured on this change's tree: the `windows` unit with every check stale ran in 18 s, and with none stale in 3.6 s; `test-impact prove` on the unit proved all 14 checks in 15 s.
+
+Cost accepted: each check starts its own `python -m unittest`, so a whole run of the checks is slower than the suite's two discover runs; `tests/run.sh --windows` keeps the fast way.
