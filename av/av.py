@@ -314,6 +314,24 @@ def cmd_pending(args: argparse.Namespace) -> None:
         print(json.dumps(req))
 
 
+def cmd_threads(_args: argparse.Namespace) -> None:
+    ensure()
+    rows = api_get("/api/threads")["threads"]
+    if not rows:
+        return
+    width = max(len(r["subject"]) for r in rows)
+    print(f"{'subject':{width}}  agent              pane    held  open  done  last")
+    for r in sorted(rows, key=lambda r: r["last"] or "", reverse=True):
+        req = r["requests"]
+        open_ = req.get("waiting", 0) + req.get("working", 0) + req.get("needs-reply", 0)
+        done_ = req.get("done", 0) + req.get("error", 0) + req.get("interrupted", 0)
+        agent = r["agent"] or "-"
+        if r["agent"] and not r["reachable"]:
+            agent += " (dead)"
+        last = r["last"][5:16].replace("T", " ") if r["last"] else "-"
+        print(f"{r['subject']:{width}}  {agent:18}  {r['pane'] or '-':7}  {req.get('held', 0):>4}  {open_:>4}  {done_:>4}  {last}")
+
+
 def cmd_hook(args: argparse.Namespace) -> None:
     try:
         payload = json.load(sys.stdin)
@@ -430,6 +448,9 @@ def main() -> None:
     srv = sub.add_parser("server")
     srv.add_argument("action", choices=["run", "status", "stop"])
     srv.set_defaults(fn=cmd_server)
+
+    th = sub.add_parser("threads")
+    th.set_defaults(fn=cmd_threads)
 
     args = parser.parse_args()
     try:

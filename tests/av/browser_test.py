@@ -453,7 +453,10 @@ def test_a_page_script_cannot_file_a_request(show, page, tmp_path, opened):
     select_row_again(page, 0)
     assert send_comment(page, report, "the only request").text == "the only request"
     journal = threads.journal_path(server.canonical(str(report)))
-    assert list(journal.parent.iterdir()) == [journal]
+    # A page's journal exists from its open; a forged post would have written into one.
+    others = [p for p in journal.parent.iterdir() if p != journal]
+    assert journal.stat().st_size > 0
+    assert all(p.stat().st_size == 0 for p in others)
 
 
 # A page that says what a bridge says, over and over, with no one selecting or clicking anything.

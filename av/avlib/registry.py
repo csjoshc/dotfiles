@@ -92,6 +92,25 @@ def drop_session(session_id: str) -> None:
         save(data)
 
 
+def reap(sessions: set[str], subjects: set[str], page_ids: set[str]) -> None:
+    """Drop dead state in one write: sessions (their picks and bindings go with them),
+    subjects' bindings and page ids. server.sweep_stale composes the sets."""
+    with _LOCK:
+        data = load()
+        for session_id in sessions:
+            data["sessions"].pop(session_id, None)
+        data["files"] = {
+            f: s for f, s in data["files"].items() if f not in subjects and s not in sessions
+        }
+        data["picks"] = {b: s for b, s in data["picks"].items() if s not in sessions}
+        save(data)
+        if page_ids:
+            pages = load_pages()
+            for page_id in page_ids:
+                pages.pop(page_id, None)
+            _write(core.page_ids_path(), pages)
+
+
 def bind(subject: str, session_id: str) -> None:
     with _LOCK:
         data = load()
