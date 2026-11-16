@@ -28,7 +28,14 @@ FLUSH = threading.Lock()
 BACKLOG = 64
 
 
+# The events a page is sent. Its client (client/shell.js) listens for each by name, and
+# tests/av/contract_test.py holds the two lists equal.
+EVENTS = ("thread", "doc", "reload")
+
+
 def publish(signed: str, event: str, data: dict[str, Any]) -> None:
+    if event not in EVENTS:
+        raise ValueError(f"no page listens for {event}")
     with LOCK:
         subs = list(SUBSCRIBERS.get(signed, []))
     for q in subs:
