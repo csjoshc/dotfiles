@@ -382,10 +382,18 @@ def _is_board(row: str) -> bool:
 
 def _asks_on_a_board(row: str, items: Any) -> None:
     """Raise ValueError when a turn for the page of `row` holds an ask and the page is no board. An ask
-    is a request no one typed: only a press on a button of the page av generated files one."""
+    is a request no one typed: only a press on a button of the page av generated files one. So each
+    ask of `items` is given the text the registry has for its verb in place of what it arrived with:
+    an agent reads that line as the user's words. An ask of no known verb is left for filing to refuse."""
     held = items if isinstance(items, list) else []
-    if any(isinstance(item, dict) and item.get("kind") == "ask" for item in held) and not _is_board(row):
+    asks = [item for item in held if isinstance(item, dict) and item.get("kind") == "ask"]
+    if asks and not _is_board(row):
         raise ValueError("only a board page takes an ask")
+    for item in asks:
+        args = item.get("args")
+        verb = args.get("verb") if isinstance(args, dict) else None
+        if isinstance(verb, str) and verb in kinds.ASKS:
+            item["text"] = kinds.ASKS[verb]
 
 
 class Page(_Handler):

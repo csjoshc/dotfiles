@@ -1937,6 +1937,56 @@ def test_a_page_that_is_not_a_board_cannot_ask(page, opened):
     assert threads.Thread(deliver.canonical(str(report))).requests == {}
 
 
+# A page that says what the bridge of a board says of a press, over and over: with no route, and with the
+# route it is on, as its own bridge would.
+ASKS_AS_ITSELF = """
+const ask = { verb: "claim", bead: "p-1", detail: "bd update p-1 --claim" }
+const route = location.pathname
+setInterval(() => {
+  parent.postMessage({ type: "asked", ask }, "*")
+  parent.postMessage({ type: "asked", ask, route }, "*")
+}, 20)
+"""
+TICKET = 1  # the row of the ticket page that the test selects to learn the frame shows it
+
+
+@pytest.fixture()
+def on_a_ticket(page, board_page):
+    """The board page with its frame taken to another HTML file of its directory by a link of the board: a
+    ticket page that asks by script, with a link back to the board on its first row. Returns the board's file."""
+    board_page.write_text(html_page(*ask_button(), f'<a {placed(2)} href="spec-x.html">The ticket</a>'))
+    back = f'<a {placed(0)} href="{board_page.name}">The board</a>'
+    board_page.with_name("spec-x.html").write_text(html_page(back, line(TICKET, "A ticket"), f"<script>{ASKS_AS_ITSELF}</script>"))
+    page("reload")
+    wait_for(lambda: passage_on(page, ASKED) == "Tasks", "the board to report a selection")
+    click_at(page, at(2, 20))
+    wait_for(lambda: passage_on(page, TICKET) == "A ticket", "the frame to show the ticket page")
+    assert not picking(page)
+    return board_page
+
+
+def test_a_file_beside_the_board_cannot_ask_from_the_boards_frame(page, on_a_ticket):
+    # In normal use, where a press on the board's own button files its ask.
+    page("eval", 'window.heard = 0; window.addEventListener("message", () => { window.heard += 1 })')
+    wait_for(lambda: page("eval", "window.heard")["result"] >= 50, "fifty messages to arrive")
+    assert stays_closed(page)
+    assert drafts(page) == []
+    assert page("is", "visible", "#av-failed")["visible"] is False
+    assert threads.Thread(deliver.canonical(str(on_a_ticket))).requests == {}
+
+
+def test_the_board_asks_again_once_its_frame_is_back_on_it(page, on_a_ticket):
+    subject = deliver.canonical(str(on_a_ticket))
+    click_at(page, at(0, 20))
+    wait_for(lambda: passage_on(page, ASKED) == "Tasks", "the frame to show the board again")
+    click_at(page, at(0, 20))
+    wait_for(lambda: threads.Thread(subject).requests, "the ask to be filed")
+    assert stays_closed(page)
+    # The one press, and nothing the ticket page said while the frame showed it.
+    [filed] = threads.Thread(subject).requests.values()
+    assert (filed.kind, filed.text, filed.args["bead"]) == ("ask", "Start it", "p-1")
+
+
 def test_in_comment_mode_a_click_on_an_ask_button_is_a_pick(page, board_page):
     comment_mode(page)
     click_at(page, at(0, 20))

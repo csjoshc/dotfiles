@@ -6,7 +6,7 @@
 
 import {
   askRequest, bridgeMessage, cutPassage, drawMarks, highlightMessage, initMessage, keepsRoute, modeMessage, onMoved,
-  pickKey, pickTarget, quoteRequest, readElement, requestFor, shownText, themeMessage,
+  pickKey, pickTarget, quoteRequest, readElement, requestFor, shownText, takesAsk, themeMessage,
 } from "./capture.js";
 
 // The server serves this file from /p/<signed id>/client/, so its own URL names the page it
@@ -351,7 +351,8 @@ if (frame) {
     if (message.type === "asked") {
       // A press on a button of the board, in normal use: filed at once, with no box and no draft.
       // With the toggle on, the bridge reports that click as a pick and never as an ask.
-      if (!picking) file([askRequest(message, asks)], "Nothing was asked");
+      // Only from the board itself: a file a link took the frame to asks for nothing.
+      if (!picking && takesAsk(message.route, opened)) file([askRequest(message, asks)], "Nothing was asked");
     } else if (message.type === "ready") {
       if (waiting) { clearTimeout(waiting); waiting = 0; } else unmatched = true;
       unavailable.hidden = true;

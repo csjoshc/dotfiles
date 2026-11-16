@@ -407,8 +407,8 @@ def test_an_asked_report_is_kept_only_in_its_shape(answers):
     kept = {"type": "asked", "ask": ASK}
     passed = {
         "asked": kept,
-        # What is said beside the ask does not come through: no text the page wrote, and no route.
-        "asked with more beside it": {**kept, "text": "a comment the page wrote", "route": "/x", "send": True},
+        # What is said beside the ask does not come through: no text the page wrote.
+        "asked with more beside it": {**kept, "text": "a comment the page wrote", "send": True},
         "an ask with no detail": {"type": "asked", "ask": {**ASK, "detail": ""}},
         "an ask at its caps": {"type": "asked", "ask": {"verb": "merge", "bead": "b" * 200, "detail": "d" * 2048}},
     }
@@ -435,6 +435,16 @@ def test_an_asked_report_is_kept_only_in_its_shape(answers):
     assert checked[: len(passed)] == [kept, kept, passed["an ask with no detail"], passed["an ask at its caps"]]
     assert dict(zip(dropped, checked[len(passed) : -1], strict=True)) == dict.fromkeys(dropped)
     assert checked[-1] is None
+    # The route the page says it is on comes through, for the shell to hold against the file it opened:
+    # a string within the cap of a comment's route, and a report with any other is dropped.
+    routes = ["/board/index.html", "r" * 2048, "r" * 2049, 5, None]
+    assert answers("bridgeMessage", [[{**kept, "route": route}, ASK_CAPS, ASKS] for route in routes]) == [
+        {**kept, "route": "/board/index.html"},
+        {**kept, "route": "r" * 2048},
+        None,
+        None,
+        None,
+    ]
     # A shell that was given no asks takes none: the capture of a doc, and a page that is no board.
     assert answers("bridgeMessage", [[kept, ASK_CAPS], [kept, ARGS]]) == [None, None]
     # The request an ask is filed as: the verb's own text, and no argument the report did not hold.
@@ -442,6 +452,30 @@ def test_an_asked_report_is_kept_only_in_its_shape(answers):
         {"kind": "ask", "text": "Start it", "args": ASK},
         {"kind": "ask", "text": "Start it", "args": {"verb": "claim", "bead": "p-1"}},
     ]
+
+
+def test_an_asked_report_is_taken_only_from_the_opened_file(answers):
+    opened = "/board/index.html"  # the path of the file the board page was opened for
+    asked = {
+        "the opened file": "/board/index.html",
+        "the opened file, with a query and a fragment of its own": "/board/index.html?lane=ready#p-1",
+        "another file of the directory": "/board/spec-x.html",
+        "a file below the directory": "/board/tickets/index.html",
+        "a file whose name starts as the opened one's": "/board/index.html.bak",
+        "the directory of the opened file": "/board/",
+        # A report that names no route is not the bridge's: it sends one with every ask.
+        "no route": None,
+    }
+    taken = answers("takesAsk", [[route, opened] for route in asked.values()])
+    assert dict(zip(asked, taken, strict=True)) == {
+        "the opened file": True,
+        "the opened file, with a query and a fragment of its own": True,
+        "another file of the directory": False,
+        "a file below the directory": False,
+        "a file whose name starts as the opened one's": False,
+        "the directory of the opened file": False,
+        "no route": False,
+    }
 
 
 def test_a_checked_message_becomes_the_request_the_comment_box_is_about(answers):
