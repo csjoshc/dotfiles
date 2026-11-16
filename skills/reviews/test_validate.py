@@ -436,6 +436,45 @@ def test_malformed_evidence_review_is_refused(old, new, expect):
     assert any(expect in problem for problem in problems), problems
 
 
+@pytest.mark.parametrize("quote", ["exit status 0", "exit code 0", "exited with status 0", "exit 0", "`.exit` 0"])
+def test_a_pass_row_may_quote_an_exit_status_in_the_words_the_brief_uses(quote):
+    # The review brief asks for "the log's `state=` line or an exit status"; a reviewer wrote those words.
+    review = REVIEW.replace("log opens state=abc123, .exit 0", f"my re-run of the check gave {quote} and printed nothing")
+    assert review_problems(review) == []
+
+
+def test_a_pass_row_that_names_no_exit_status_is_still_refused():
+    review = REVIEW.replace("log opens state=abc123, .exit 0", "the command returned 0 lines and the exit door was open")
+    assert any("quote a `state=` or exit" in problem for problem in review_problems(review))
+
+
+def test_a_heading_with_a_colon_names_its_ticket():
+    # A reviewer told never to write an em dash put a colon where the contract's example had one.
+    assert review_problems(REVIEW.replace("# Evidence Review - A", "# Evidence Review: A")) == []
+
+
+RED_TABLE = """
+#### Red evidence, per AC
+
+| AC | Red shown | Enough to believe the test can fail? |
+|---|---|---|
+| AC-1 | `red-1.log:18`: the app's bytes where av's were expected | Yes |
+| AC-2 | exited 1 on Base's file, exited 0 at the commit | Yes, seen both ways |
+"""
+
+
+def test_only_the_per_ac_table_holds_verdicts():
+    # A second table keyed by AC, about something else, was read as verdict rows and refused.
+    review = REVIEW.replace("\n---\n", RED_TABLE + "\n---\n")
+    assert RED_TABLE in review
+    assert review_problems(review) == []
+
+
+def test_a_failed_row_in_the_per_ac_table_still_refuses_a_verified_review_with_a_second_table():
+    review = REVIEW.replace("\n---\n", RED_TABLE + "\n---\n").replace("| PASS-via-skip |", "| FAIL |")
+    assert any("VERIFIED with" in problem for problem in review_problems(review))
+
+
 def test_review_written_from_the_contract_example_passes_and_needs_its_quote():
     # The reviewer's contract and the recorder must agree: a review that follows the Output contract's
     # own example is accepted, and the contract states the quote rule that record enforces.
@@ -447,6 +486,7 @@ def test_review_written_from_the_contract_example_passes_and_needs_its_quote():
         "# VERDICT <id>: VERIFIED | DRIFT-DETECTED | EVIDENCE-INSUFFICIENT", "# VERDICT A: VERIFIED")
     assert review_problems(review) == []
     assert "`state=` line" in section and "exit status" in section and "refuses" in section
+    assert "\N{EM DASH}" not in example[1], "the global rules ban the em dash, so a reviewer cannot copy this example"
     row = next(line for line in review.splitlines() if line.startswith("| AC-1 | PASS |"))
     unquoted = review.replace(row, "| AC-1 | PASS | the suite ran and every test passed |")
     assert any("quote a `state=` or exit" in problem for problem in review_problems(unquoted))
