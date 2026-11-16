@@ -17,16 +17,26 @@ run = 'uv run -q -- python -B -m pytest -q -p no:xdist -p no:cacheprovider --bas
 name = "dt lint"
 run = "env -u DT_REPO -u DT_MANIFEST python3 -B utils/tools/dt.py lint"
 
-# The shell-driven suites, each as one unit. --strict: a suite that skips for a missing tool has passed nothing.
-# The wsl and windows suites run in the container off Linux, which reports what they read there (tests/container/run.sh).
+# Each test file of the iterm2 and wezterm suites is a unit: its suite's runner takes the file and runs that
+# section alone, and fails for a file it has no section for. WEZTERM_TEST_STRICT: a section that skips for a
+# missing app or engine has passed nothing.
 [[unit]]
-name = "iterm2"
-run = "tests/run.sh --strict --iterm2"
+files = ["iterm2/tests/*_test.py", "iterm2/tests/*_test.sh"]
+run = "iterm2/tests/run.sh {file}"
 
 [[unit]]
-name = "wezterm"
-run = "tests/run.sh --strict --wezterm"
+files = [
+  "wezterm/omp/e2e_test.py",
+  "wezterm/omp/notify_test.mjs",
+  "wezterm/opencode/test.mjs",
+  "wezterm/tests/*_test.lua",
+  "wezterm/tests/*_test.py",
+  "wezterm/tests/*_test.sh",
+]
+run = "WEZTERM_TEST_STRICT=1 wezterm/tests/run.sh {file}"
 
+# The container suites, each as one unit. --strict: a suite that skips for a missing engine has passed nothing.
+# Off Linux they run in the container, which reports what they read there (tests/container/run.sh).
 [[unit]]
 name = "wsl"
 run = "tests/run.sh --strict --wsl"

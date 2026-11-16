@@ -247,3 +247,29 @@ Rejected:
 - Putting a file's access time back after copying it: with xdist in the wsl suite, that erases a read another worker made in between.
 - A copy made of hard links, so a read in the copy shows on the file: a write in the copy would land in the checkout.
 - Counting the two extra variables as caller state (`tests/caller_env.txt`): the sandbox fixture needs `TEST_IMPACT_ROOT` to tell the clone from a repository a test made, so `tests/repo/caller_env_test.py` lists it as no location of the caller's.
+
+## DRY-029 - Each test file of the iterm2 and wezterm suites is a unit (2026-11-15)
+
+The wezterm suite was one unit of about 60 s with 336 inputs, every directory among them, so 32 of the last 48 merges that remove no file reran it whole.
+Its sections do not share inputs: the tmux frontend test is over half of its time and reads 41 files.
+One section started tmux sessions in the checkout, where a shell's prompt asks git for the status; that alone made the unit depend on the name of every file.
+
+**Decision:** `wezterm/tests/run.sh` and a new `iterm2/tests/run.sh` (the sections `tests/suites/iterm2.sh` held) take one test file and run that file's section alone.
+`test-impact.toml` makes a unit of each file that matches the suites' test names, with the runner as its command, so the runner stays the one place that says how a file runs.
+A file no section runs fails its unit, so a new test file cannot pass by not running; a section that skips for a missing app fails under `WEZTERM_TEST_STRICT=1`.
+The tmux frontend test runs from a temp directory.
+With no argument both runners run every section, in the same order as before.
+
+Measured as in [DRY-028](#dry-028---a-units-record-is-proved-by-scrambling-what-it-does-not-list-2026-11-15), against the tree of that change:
+
+| | Before | After |
+|---|---|---|
+| Units | 152 | 174 |
+| Most inputs of one wezterm unit | 336, with every directory | 44 |
+| One-file edit, estimated over every file: 90th percentile | 60 s | 25 s |
+| One-file edit: mean | 23 s | 18.5 s |
+| Replay of the last 60 merges, estimated: median, mean | 62 s, 91 s | 45 s, 79 s |
+| Replay: merges under 30 s | 14 | 20 |
+
+Cost accepted: each unit pays the runner's start (`reap.sh`, a temp directory), under 0.2 s.
+The median one-file edit stays at 21 s, because the `wsl` unit reads two thirds of the files; it is the next change.

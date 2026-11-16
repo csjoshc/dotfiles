@@ -29,6 +29,7 @@
 # its own socket and runtime dir under a temp directory.
 # One selector runs a single OMP check instead (see run_dispatch.sh): --omp-ux-contract,
 # --omp-interaction-contract, and the live-provider --omp-tui-e2e, --omp-e2e and --omp-search-live.
+# One test file (wezterm/tests/logic_test.lua, wezterm/opencode/test.mjs) runs that file's section alone.
 set -u
 # The suites below test the native mux setup; the tmux_*_test.py files cover the tmux default.
 export WEZTERM_FRONTEND=native
@@ -38,10 +39,37 @@ bin=$(dirname "${WEZTERM_BIN:-/Applications/WezTerm.app/Contents/MacOS/wezterm}"
 app=0
 [[ -x ${WEZTERM_BIN:-$bin/wezterm} ]] && app=1
 . "$here/run_dispatch.sh"
-if (( $# )); then
+if [[ ${1-} == --* ]]; then
   run_omp_selector "$1" "$here"
   exit $?
 fi
+# With one test file as the argument (wezterm/tests/logic_test.lua) only its section runs; test-impact.toml
+# makes each test file a unit that way. A file no section runs is an error, so a new one has to be added here.
+only=${1-} ran=0
+want() { # want <file under wezterm/>: whether its section runs
+  [[ -z $only || $only == "wezterm/$1" ]] || return 1
+  ran=1
+}
+# The app sections on a host without the app. Run for one file under WEZTERM_TEST_STRICT=1, a Mac without it
+# fails, as tests/run.sh --strict fails the suite for it: a unit that ran nothing has not passed.
+no_app() { # no_app <section> [what else it needs]
+  echo "== $1: skipped (no WezTerm app${2-}; set WEZTERM_BIN or run it on the Mac)"
+  [[ -z $only || ${WEZTERM_TEST_STRICT:-0} != 1 || $(uname -s) != Darwin ]] || status=1
+}
+slow() { # slow <section>: whether --fast leaves it out
+  [[ ${TESTS_FAST:-0} == 1 ]] || return 1
+  echo "== $1: skipped (slow tier; tests/run.sh without --fast runs it)"
+}
+# lua <section> <file> <result lines>: a Lua test the app loads as its config.
+lua() {
+  want "tests/$2" || return 0
+  ((app)) || { no_app "$1"; return 0; }
+  local out
+  echo "== $1"
+  out=$("$bin/wezterm" --config-file "$here/$2" show-keys 2>&1 | grep -E "$3")
+  echo "$out"
+  grep -q " 0 failed" <<<"$out" || status=1
+}
 "$here/reap.sh"
 tmp=$(mktemp -d)
 # Dark mode unless a test writes the file: your own Cmd+Shift+T choice must not change results.
@@ -51,52 +79,33 @@ cleanup() { [[ -n $server ]] && kill "$server" 2>/dev/null; rm -rf "$tmp"; }
 trap cleanup EXIT
 
 status=0
-echo "== Herdr frontend and generated config (headless)"
-uv run --frozen --project "$here/../.." pytest -q -p no:xdist \
-  "$here/herdr_frontend_test.py" "$here/herdr_config_test.py" || status=1
-
-if ((app)); then
-  echo "== logic"
-  out=$("$bin/wezterm" --config-file "$here/logic_test.lua" show-keys 2>&1 | grep -E "LOGIC TEST|FAIL")
-  echo "$out"
-  grep -q " 0 failed" <<<"$out" || status=1
-
-  echo "== workspace"
-  out=$("$bin/wezterm" --config-file "$here/workspace_test.lua" show-keys 2>&1 | grep -E "WORKSPACE TEST|WORKSPACE FAIL")
-  echo "$out"
-  grep -q " 0 failed" <<<"$out" || status=1
-
-  echo "== palette"
-  out=$("$bin/wezterm" --config-file "$here/palette_test.lua" show-keys 2>&1 | grep -E "PALETTE TEST|PALETTE FAIL")
-  echo "$out"
-  grep -q " 0 failed" <<<"$out" || status=1
-
-  echo "== windows parity"
-  out=$("$bin/wezterm" --config-file "$here/windows_test.lua" show-keys 2>&1 | grep -E "WINDOWS TEST|FAIL")
-  echo "$out"
-  grep -q " 0 failed" <<<"$out" || status=1
-
-  echo "== broadcast callback ids"
-  out=$(bash "$here/broadcast_ids_test.sh" 2>&1)
-  echo "$out"
-  grep -q " 0 failed" <<<"$out" || status=1
-
-  echo "== links"
-  out=$("$bin/wezterm" --config-file "$here/links_test.lua" show-keys 2>&1 | grep -E "LINKS TEST|FAIL")
-  echo "$out"
-  grep -q " 0 failed" <<<"$out" || status=1
-
-  echo "== prune"
-  out=$("$bin/wezterm" --config-file "$here/prune_test.lua" show-keys 2>&1 | grep -E "PRUNE TEST|FAIL")
-  echo "$out"
-  grep -q " 0 failed" <<<"$out" || status=1
-else
-  echo "== Lua config, callback ids and script: skipped (no WezTerm app; set WEZTERM_BIN or run it on the Mac)"
+herdr=()
+for f in herdr_frontend_test.py herdr_config_test.py; do
+  want "tests/$f" && herdr+=("$here/$f")
+done
+if ((${#herdr[@]})); then
+  echo "== Herdr frontend and generated config (headless)"
+  uv run --frozen --project "$here/../.." pytest -q -p no:xdist "${herdr[@]}" || status=1
 fi
 
-if [[ ${TESTS_FAST:-0} == 1 ]]; then
-  echo "== script, notify inside tmux, tmux frontend: skipped (slow tier; tests/run.sh without --fast runs them)"
-else
+lua logic logic_test.lua "LOGIC TEST|FAIL"
+lua workspace workspace_test.lua "WORKSPACE TEST|WORKSPACE FAIL"
+lua palette palette_test.lua "PALETTE TEST|PALETTE FAIL"
+lua "windows parity" windows_test.lua "WINDOWS TEST|FAIL"
+if want tests/broadcast_ids_test.sh; then
+  if ((app)); then
+    echo "== broadcast callback ids"
+    out=$(bash "$here/broadcast_ids_test.sh" 2>&1)
+    echo "$out"
+    grep -q " 0 failed" <<<"$out" || status=1
+  else
+    no_app "broadcast callback ids"
+  fi
+fi
+lua links links_test.lua "LINKS TEST|FAIL"
+lua prune prune_test.lua "PRUNE TEST|FAIL"
+
+if want tests/script_test.py && ! slow script; then
   if ((app)); then
     # The block below is not indented: its heredoc terminator must start the line.
     echo "== script"
@@ -118,48 +127,75 @@ LUA
     echo "$out"
     grep -q " 0 failed" <<<"$out" || status=1
   else
-    echo "== script: skipped (no WezTerm app; set WEZTERM_BIN or run it on the Mac)"
+    no_app script
   fi
+fi
 
+if want tests/tmux_route_test.py && ! slow "notify inside tmux"; then
   echo "== notify inside tmux"
   python3 -B -I "$here/tmux_route_test.py" || status=1
+fi
 
-  # The tmux frontend test drives the Mac frontend (config switch, tab bar, sessions); the overlay is shared.
+# The tmux frontend test drives the Mac frontend (config switch, tab bar, sessions); the overlay is shared.
+if want tests/tmux_frontend_test.py && ! slow "tmux frontend"; then
   if [[ $(uname -s) == Darwin ]]; then
     echo "== tmux frontend"
-    python3 -B -I "$here/tmux_frontend_test.py" || status=1
+    # From the temp dir: a session it starts without -c opens its shell where this runs, and a prompt in
+    # the checkout asks git for the status, which made the test depend on the name of every file.
+    (cd "$tmp" && python3 -B -I "$here/tmux_frontend_test.py") || status=1
   else
     echo "== tmux frontend: skipped (macOS frontend)"
   fi
+fi
+if want tests/tmux_wsl_test.py && ! slow "tmux WSL overlay"; then
   echo "== tmux WSL overlay"
   python3 -B -I "$here/tmux_wsl_test.py" || status=1
 fi
 
-echo "== codex notify"
-out=$("$here/codex_notify_test.sh" 2>&1)
-echo "$out" | tail -4
-grep -q " 0 failed" <<<"$out" || status=1
-
-# Its own script, so tests/repo/runner_test.py can drive its no-engine, strict and --fast paths alone.
-"$here/wsl_bridge.sh" || status=1
-
-if ((app)); then
-  echo "== OMP production config and zsh launch"
-  out=$(python3 -B -I "$here/../omp/e2e_test.py" 2>&1) || status=1
-  echo "$out"
-  grep -q "OMP E2E TEST: production Zsh runs omp/" <<<"$out" || status=1
-else
-  echo "== OMP production config and zsh launch: skipped (needs the WezTerm app and omp)"
+if want tests/codex_notify_test.sh; then
+  echo "== codex notify"
+  out=$("$here/codex_notify_test.sh" 2>&1)
+  echo "$out" | tail -4
+  grep -q " 0 failed" <<<"$out" || status=1
 fi
 
-echo "== opencode plugin"
-out=$(node "$here/../opencode/test.mjs" 2>&1)
-echo "$out" | tail -4
-grep -q "PLUGIN TEST: ok" <<<"$out" || status=1
+# Its own script, so tests/repo/runner_test.py can drive its no-engine, strict and --fast paths alone.
+if want tests/wsl_bridge_test.py; then
+  "$here/wsl_bridge.sh" || status=1
+fi
 
-echo "== OMP notify extension"
-out=$(node "$here/../omp/notify_test.mjs" 2>&1)
-echo "$out" | tail -4
-grep -q "OMP NOTIFY TEST: ok" <<<"$out" || status=1
+if want omp/e2e_test.py; then
+  if ((app)); then
+    echo "== OMP production config and zsh launch"
+    out=$(python3 -B -I "$here/../omp/e2e_test.py" 2>&1) || status=1
+    echo "$out"
+    grep -q "OMP E2E TEST: production Zsh runs omp/" <<<"$out" || status=1
+  else
+    no_app "OMP production config and zsh launch" " or omp"
+  fi
+fi
 
+if want opencode/test.mjs; then
+  echo "== opencode plugin"
+  out=$(node "$here/../opencode/test.mjs" 2>&1)
+  echo "$out" | tail -4
+  grep -q "PLUGIN TEST: ok" <<<"$out" || status=1
+fi
+
+if want omp/notify_test.mjs; then
+  echo "== OMP notify extension"
+  out=$(node "$here/../omp/notify_test.mjs" 2>&1)
+  echo "$out" | tail -4
+  grep -q "OMP NOTIFY TEST: ok" <<<"$out" || status=1
+fi
+
+# run.ps1 runs these on Windows; a unit made of one has nothing to run here.
+for f in windows_tmux_test.py windows_wsl_test.py; do
+  [[ -n $only ]] && want "tests/$f" && echo "== $f: runs on Windows (wezterm/tests/run.ps1)"
+done
+
+if [[ -n $only && $ran == 0 ]]; then
+  echo "wezterm/tests/run.sh: no section runs $only" >&2
+  exit 2
+fi
 exit $status
