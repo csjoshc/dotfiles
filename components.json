@@ -11,6 +11,7 @@
   "lua54.yml",
   "pyproject.toml",
   "selene.toml",
+  "test-impact.toml",
   "tests/**",
   "theme/**",
   "utils/lib/check.sh",

@@ -283,3 +283,28 @@ def test_the_first_commit_of_a_repo_has_nothing_to_compare_with(tmp_path, monkey
     subprocess.run(["git", "init", "-q", "--template=", "-b", "main", str(tmp_path)], check=True)
     edits = {"a/x.sh": '. "$REPO/b/y.sh"\n', "b/y.sh": '. "$REPO/a/x.sh"\n'}
     assert staged(tmp_path, edits, monkeypatch, capsys) == (0, [])
+
+
+def against(root: Path, edits: dict[str, str], monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> tuple[int, list[str]]:
+    for name, text in edits.items():
+        (root / name).parent.mkdir(parents=True, exist_ok=True)
+        (root / name).write_text(text)
+    monkeypatch.chdir(root)
+    return coupling.main(["--against", "main"]), capsys.readouterr().out.splitlines()
+
+
+def test_against_a_branch_gives_the_measure_on_both_sides_and_fails_a_new_loop(layered, monkeypatch, capsys):
+    # 7 folders: the root brings app and lib (3), app brings lib (2), the ring of three brings 3 each, lib and leaf 1.
+    assert against(layered, {"app/extra.sh": "echo more\n"}, monkeypatch, capsys) == (0, ["CCD 16 -> 16, NCCD 0.94 -> 0.94"])
+    status, lines = against(layered, {"lib/common.sh": '. "$REPO/app/run.sh"\n'}, monkeypatch, capsys)
+    assert status == 1
+    assert lines[0] == "CCD 16 -> 17, NCCD 0.94 -> 1.00"
+    assert lines[1].startswith("lib/common.sh:1: loop lib now reads app, and app already reaches lib (app -> lib)")
+
+
+def test_against_a_branch_fails_a_rise_that_comes_with_a_fourth_folder_and_passes_one_with_a_reason(layered, monkeypatch, capsys):
+    wide = '. "$REPO/lib/common.sh"\ncat "$REPO/leaf/data.json" "$REPO/one/a.sh" "$REPO/two/b.sh"\n'
+    status, lines = against(layered, {"app/run.sh": wide}, monkeypatch, capsys)
+    assert status == 1 and lines[0].startswith("CCD 16 -> ") and "fan-out app now reads 4 folders" in lines[1]
+    reasoned = wide.replace('"$REPO/two/b.sh"', '"$REPO/two/b.sh"  # link-ok: the installer of all four')
+    assert against(layered, {"app/run.sh": reasoned}, monkeypatch, capsys)[0] == 0

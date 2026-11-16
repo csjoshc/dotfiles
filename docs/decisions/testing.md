@@ -149,3 +149,45 @@ Rejected:
 - A stored ratchet of wide links (`tests/radius.toml`, built for [DRY-025](#dry-025---the-full-run-is-on-request-pushes-gate-on-the-changed-scope-or-the-fast-tier-2026-11-15) and dropped): a third hand-kept list, and it measured the test map, not the code.
 - A check command named in a repo's `[tool.edit_check]`: the hook runs in every repo an agent edits, so a cloned repo's config would run code there.
 - Counting every path a string names, as the test map does: 15 of the 111 cross-folder paths spelled in Python strings sat in messages and generated text.
+
+## DRY-027 - Tests are selected by what they read, recorded when they pass (2026-11-15)
+
+`tests/run.sh --changed` picks tests from a hand-kept map (`tests/suites.toml`, `tests/suites.d/`).
+Replayed over the 43 merges since 2026-11-10, the folder moves of [DRY-026](#dry-026---folder-coupling-is-measured-as-nccd-with-no-stored-baseline-2026-11-15) changed nothing it selects.
+A static graph cannot replace the map: followed file by file, an edit to `zsh/paste-rejoin.zsh` reaches 136 of 425 test files, because the link table and `bootstrap.sh` name every file.
+What a test reads when it runs is small: a median of 12 tracked files per pytest file, 40 at the 90th percentile.
+
+**Decision:** `skills/shared/scripts/impact.py` (`test-impact`) runs each unit in a private clone of the checkout with every access time set back, and records the files and directories whose time moved, with their git blob ids.
+A unit is skipped while a passing record's inputs are all unchanged.
+A unit's inputs can only grow through a change to an input it has, and that change reruns it.
+A unit may depend on a file it never opens, so a removed or renamed file reruns every unit; a unit that reads git's index depends on the list of file names.
+`test-impact.toml` makes each pytest file a unit, with `dt lint` and the iterm2, wezterm, wsl and windows suites; the container suites trace inside the container (`tests/container/traced.sh`).
+The push gate lets a commit through when no unit is stale for it (`test-impact stale --tree`), and keeps the log rule as the other way through.
+A pre-push hook runs `coupling.py --against origin/main`: it prints CCD and NCCD on both sides and fails a new loop, or a rise in NCCD with a new link that gives no reason.
+The tool reads no code and knows no language, so any repo with a `test-impact.toml` can use it; `utils/lib/links.sh` links it and `coupling` into `~/.local/bin`.
+
+Measured on this machine (M4 Max), on the tree of this change:
+
+| | |
+|---|---|
+| Units | 145: 140 pytest files, `dt lint`, 4 suites |
+| First run, recording everything (pytest files and `dt lint`, 4 at a time) | 147 s |
+| Run with nothing changed | 0.13 s |
+| Units a one-file change reruns | 8.7 on average, median 7 |
+| Replay of the 43 merges, pytest units: units rerun | median 23 of 141; 7 merges rerun all |
+| Replay, estimated wall time | median 23 s; 24 merges under 30 s, 28 under 60 s |
+| 24 source files emptied in two batches, every unit run | 87 units failed, none outside the stale set |
+
+Cost accepted: the files that rerun more than half the units are `conftest.py`, `pyproject.toml`, `uv.lock`, `tests/caller_env.txt`, `tests/shared_tree.py` and `tests/conftest.py`.
+The `wsl` suite is one unit that copies the checkout (`wsl/tests/test_layers.py`), so it is stale on every change, takes about 60 s and needs Docker.
+Each unit pays 0.15 s or more for the access times to settle, and pytest starts once per file, so a run of everything is slower than `--fast` (35 s).
+Not seen: tool versions, the network and the clock; the full `tests/run.sh --strict` on request stays for those.
+Access times must move on the filesystem; the tool checks at the start and stops when they do not.
+
+Not done: `tests/suites.toml`, `tests/suites.d/`, `tests/scope.py`, their tests and `tests/run.sh --changed` stay until the new rule has been in use; removing them is the next change.
+The wsl suite is not split into per-file units.
+
+Rejected:
+- Selecting from the static reads of `coupling.py`: too wide, as above, and blind to paths built at run time.
+- pytest-testmon: Python only, and blind to a script run as a subprocess ([DRY-025](#dry-025---the-full-run-is-on-request-pushes-gate-on-the-changed-scope-or-the-fast-tier-2026-11-15)).
+- A file-system tracer (`fs_usage`, `dtruss`, `strace`): needs root on macOS.

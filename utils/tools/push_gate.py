@@ -1,5 +1,9 @@
 #!/usr/bin/env python3
-"""Pre-push gate: a pushed branch needs a finished `tests/run.sh` log for its exact tree.
+"""Pre-push gate: a pushed branch needs proof that the tests its change can reach passed on its content.
+
+A commit with a test-impact.toml passes when no unit is stale for it: every unit has a passing run whose
+inputs are the files of that commit (skills/shared/scripts/impact.py). Otherwise it needs a finished
+`tests/run.sh` log for its exact tree, by the rules below.
 
 A push whose changed paths tests/scope.py maps to a subset of groups needs a `tests/run.sh --changed=origin/main`
 log, which keeps the slow tests of those groups. A path in `everything`, one no group covers, or a push git
@@ -26,6 +30,8 @@ from collections.abc import Callable, Iterator
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "tests"))
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "skills/shared/scripts"))
+import impact
 import scope
 
 ZERO = "0" * 40
@@ -34,6 +40,7 @@ OPEN = ("refs/heads/main", "refs/heads/master")
 RUN_FAST = "~/dotfiles/skills/shared/scripts/longrun.sh start fast -- tests/run.sh --fast"
 RUN_CHANGED = ("~/dotfiles/skills/shared/scripts/longrun.sh start changed --serial strict:1 -- "
                "tests/run.sh --changed=origin/main")
+RUN_IMPACT = "~/dotfiles/skills/shared/scripts/longrun.sh start impact -- python3 -B skills/shared/scripts/impact.py run"
 STRICT, FAST = ["--strict"], ["--fast"]
 CHANGED = [["--changed=origin/main"], ["--changed"]]  # run.sh's bare --changed is origin/main
 ALLOWLIST = "tests/known-failures.toml"
@@ -192,11 +199,20 @@ def listed(failure: tuple[str, str], allowed: list[dict[str, str]]) -> bool:
 
 
 def check(refs: list[tuple[str, str]], root: Path, tree_of: Callable[[str], str],
-          allowlist_of: Callable[[str], str], paths_of: Callable[[str], list[str] | None] | None = None) -> str:
+          allowlist_of: Callable[[str], str], paths_of: Callable[[str], list[str] | None] | None = None,
+          stale_of: Callable[[str], dict[str, list[str]] | None] | None = None) -> str:
     """Empty when every ref may be pushed, else why not and what to run. `paths_of` gives a pushed
-    sha's paths changed against origin/main, or None when unknown; without them the push needs the --fast run."""
+    sha's paths changed against origin/main, or None when unknown; without them the push needs the --fast run.
+    `stale_of` gives the test-impact units with no passing run on a sha's content, None without a config."""
     problems = []
     for ref, sha in dict.fromkeys(refs):
+        stale = stale_of(sha) if stale_of else None
+        if stale == {}:
+            continue
+        units = "" if not stale else (
+            f"push-gate: {ref}: {len(stale)} test-impact unit(s) have no passing run on this commit's content:\n  "
+            + "\n  ".join(f"{name}: {', '.join(why[:2]) or 'no passing run recorded'}" for name, why in sorted(stale.items())[:20])
+            + f"\nRun:\n  {RUN_IMPACT}\nOr, by the log rule:\n")
         tree, allowed = tree_of(sha), entries(allowlist_of(sha))
         paths = paths_of(sha) if paths_of else None
         scoped = paths is not None and subset(paths)
@@ -216,14 +232,14 @@ def check(refs: list[tuple[str, str]], root: Path, tree_of: Callable[[str], str]
         else:
             if unexplained:
                 log, missing = unexplained
-                problems.append(f"push-gate: {ref}: the {kind} log for this tree fails on entries not in "
+                problems.append(f"{units}push-gate: {ref}: the {kind} log for this tree fails on entries not in "
                                 f"{ALLOWLIST}:\n  " + "\n  ".join(missing) + f"\n  ({log})\n"
                                 "Fix them, or list each with a reason and follow-up, then run:\n  " + run)
             else:
                 waiting = (f"One is still running: {unfinished[RUNNING]}; wait for it.\n" if RUNNING in unfinished
                            else f"One died without finishing: {unfinished[DIED]}; start a new run.\n" if DIED in unfinished
                            else "")
-                problems.append(f"push-gate: {ref}: no finished `tests/run.sh {kind}` log for tree {tree} "
+                problems.append(f"{units}push-gate: {ref}: no finished `tests/run.sh {kind}` log for tree {tree} "
                                 f"in {root / '.agent-local/logs'}.\n{waiting}Run:\n  {run}\nA passing log for this tree unblocks the push.")
     return "\n".join(problems)
 
@@ -245,7 +261,8 @@ def main(env: dict[str, str], stdin: str, cwd: Path) -> int:
 
     try:
         message = check(pushed(env, stdin, root), root,
-                        lambda sha: git(root, "rev-parse", f"{sha}^{{tree}}"), allowlist_of, paths_of)
+                        lambda sha: git(root, "rev-parse", f"{sha}^{{tree}}"), allowlist_of, paths_of,
+                        lambda sha: impact.stale_units(root, sha))
     except (OSError, ValueError, subprocess.CalledProcessError) as error:
         message = f"push-gate: cannot check this push: {error}"
     if message:

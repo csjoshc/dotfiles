@@ -76,8 +76,18 @@ repos:
         language: python
         stages: [pre-push]
         types_or: [lua, powershell, zsh, shell, javascript, json, toml, plist, yaml]
+      - id: coupling-against
+        name: coupling (the folder graph against origin/main)
+        # Prints CCD and NCCD at the merge-base and now. Fails a new loop between top-level folders, and a
+        # rise in NCCD that comes with a new link carrying no `link-ok:` reason (skills/hooks/coupling.py).
+        entry: python -B skills/hooks/coupling.py --against origin/main
+        language: python
+        stages: [pre-push]
+        always_run: true
+        pass_filenames: false
+        verbose: true
       - id: push-gate
-        name: push gate (a finished tests/run.sh log for the pushed tree)
+        name: push gate (no stale test-impact unit, or a finished tests/run.sh log, for the pushed tree)
         # Never runs the suite; it names the longrun command to start. No skip switch by design.
         entry: python -B utils/tools/push_gate.py
         language: python

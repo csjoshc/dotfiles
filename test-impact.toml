@@ -1,0 +1,33 @@
+# What `test-impact run` runs here, and so what a push needs (utils/tools/push_gate.py): each unit is skipped
+# while every file its last passing run read is unchanged. skills/shared/scripts/impact.py says how.
+# pytest's exit 5 is "nothing collected": a file whose tests are all e2e or timing has nothing to run.
+jobs = 4
+
+[env]
+PYTHONPYCACHEPREFIX = "{scratch}/pyc"
+
+[[unit]]
+files = ["tests/*_test.py", "harness/tests/test_*.py", "skills/*/test_*.py"]
+# A basetemp of its own: pytest runs that share one race on its `pytest-current` link and delete each other's dirs.
+run = 'uv run -q -- python -B -m pytest -q -p no:xdist -p no:cacheprovider --basetemp {scratch}/pytest -m "not e2e and not timing" {file} || [ $? -eq 5 ]'
+
+[[unit]]
+name = "dt lint"
+run = "env -u DT_REPO -u DT_MANIFEST python3 -B utils/tools/dt.py lint"
+
+# The shell-driven suites, each as one unit. The two container suites report what they read in the container.
+[[unit]]
+name = "iterm2"
+run = "tests/run.sh --iterm2"
+
+[[unit]]
+name = "wezterm"
+run = "tests/run.sh --wezterm"
+
+[[unit]]
+name = "wsl"
+run = "tests/container/traced.sh wsl"
+
+[[unit]]
+name = "windows"
+run = "tests/container/traced.sh windows"

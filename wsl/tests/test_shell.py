@@ -53,6 +53,10 @@ class BaseTests(unittest.TestCase):
         self.repo.mkdir()
         for name in ["wsl", "linux", "utils", "git", "zsh", "bin", "config", "fresh", "freebuff"]:
             shutil.copytree(ROOT / name, self.repo / name)
+        # The two tools the base links take from skills/, without the rest of that tree.
+        for name in ["skills/hooks/coupling.py", "skills/shared/scripts/impact.py"]:
+            (self.repo / name).parent.mkdir(parents=True, exist_ok=True)
+            shutil.copy2(ROOT / name, self.repo / name)
         self.env = dict(os.environ, HOME=str(self.home), GIT_CONFIG_NOSYSTEM="1",
                         GIT_CONFIG_GLOBAL=str(self.home / ".gitconfig"))
 
@@ -324,6 +328,8 @@ class BaseTests(unittest.TestCase):
             ("git/ignore", "~/.config/git/ignore"),
             ("git/template", "~/.config/git/template"),
             ("git/tidy.sh", "~/.local/bin/git-tidy"),
+            ("skills/hooks/coupling.py", "~/.local/bin/coupling"),
+            ("skills/shared/scripts/impact.py", "~/.local/bin/test-impact"),
             ("utils/tools/dt.py", "~/.local/bin/dt"),
             ("wsl/clone.sh", "~/.local/bin/bootstrap-clone"),
             ("wsl/fanout.sh", "~/.local/bin/bootstrap-fanout"),
