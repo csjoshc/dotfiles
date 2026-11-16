@@ -27,6 +27,7 @@ Shared skills are versioned under `~/dotfiles/skills`; pack setup follows the ch
 ## Secrets
 
 `secrets edit work` creates the Linux `~/.config/secrets/work.env` when missing, and `secrets lint` reports loose 700/600 modes.
+`sops` and `age` come from `wsl/packages.tsv`, so `secrets encrypt work` seals the Linux store as it does on macOS.
 Values are never printed.
 Source secrets only in the process/launcher that needs them, following the pack template.
 Native apps do not inherit Linux secrets automatically.

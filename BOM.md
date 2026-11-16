@@ -498,7 +498,7 @@ Register it once with `dt vault add ~/notes`; a vault per project also registers
   A tool reaches a credential through a binding in `~/.config/secrets/bindings.toml` (store, env map, allow list); `secrets run <binding> -- <command>` delivers it.
   On Mac each file is encrypted in place with sops (`secrets encrypt <work|personal>`) and unlocked by the age key at `~/.config/sops/age/keys.txt`, which never prompts; the key belongs to this machine, and any copy stays under `~/.config/sops/`, where agents cannot read.
   `secrets lint` checks the setup, `secrets describe` shows how a tool gets a variable, and `secrets edit` changes a value.
-  WSL keeps plaintext files until `wsl/packages.tsv` carries sops and age.
+  On WSL, `bootstrap-wsl.sh` installs sops and age from `wsl/packages.tsv`, so `secrets encrypt` seals a store there too.
   Never print a value.
 - MCP server list in `~/.secrets/mcp.json`, private drop-ins in `~/.secrets/mcp.d/*.json`; template at `~/dotfiles/skills/sync/references/mcp.example.json`.
   Servers using `${VAR}` references must declare `credentialSource: "work"` or `"personal"`.

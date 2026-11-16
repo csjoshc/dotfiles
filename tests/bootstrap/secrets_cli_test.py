@@ -17,6 +17,16 @@ needs_sops = pytest.mark.skipif(not (shutil.which("sops") and shutil.which("age-
                                 reason="needs sops and age (Brewfile)")
 
 
+def link_tools(home: Path) -> None:
+    """sops and age in this HOME's ~/.local/bin, where a Linux machine installs them and the CLI looks."""
+    bindir = home / ".local/bin"
+    bindir.mkdir(parents=True, exist_ok=True)
+    for tool in ("sops", "age", "age-keygen"):
+        found = shutil.which(tool)
+        if found:
+            (bindir / tool).symlink_to(found)
+
+
 class Home:
     """A HOME whose work store holds one value and one empty name."""
 
@@ -86,6 +96,7 @@ def test_edit_refuses_a_plaintext_store(home: Home) -> None:
 
 @needs_sops
 def test_encrypt_leaves_no_plaintext_and_the_launcher_still_delivers_the_value(home: Home) -> None:
+    link_tools(home.root)
     result = home.run("encrypt", "work")
     assert result.returncode == 0, result.stdout + result.stderr
     assert f"keep any copy under {home.key.parent}" in result.stdout, "a new key says where a copy stays unreadable"
@@ -106,8 +117,18 @@ def test_encrypt_leaves_no_plaintext_and_the_launcher_still_delivers_the_value(h
     assert piped.returncode == 1 and "needs a terminal" in piped.stderr, "a script cannot read values through edit"
 
 
+def test_a_missing_sops_hint_names_the_install_step_on_both_platforms(home: Home) -> None:
+    for elsewhere in ("/opt/homebrew/bin/sops", "/usr/local/bin/sops", "/usr/bin/sops", "/bin/sops"):
+        if Path(elsewhere).exists():
+            pytest.skip(f"{elsewhere} exists, so this throwaway HOME cannot hide sops")
+    result = home.run("encrypt", "work")
+    assert result.returncode == 1, result.stdout + result.stderr
+    assert "brew bundle" in result.stderr and "wsl/packages.tsv" in result.stderr, result.stderr
+
+
 @needs_sops
 def test_lint_names_a_store_its_key_cannot_decrypt(home: Home) -> None:
+    link_tools(home.root)
     assert home.run("encrypt", "work").returncode == 0
     home.key.rename(home.key.with_name("moved.txt"))
     assert [p for p in home.problems() if str(home.key) in p and "missing" in p]
@@ -118,6 +139,7 @@ def test_lint_names_a_store_its_key_cannot_decrypt(home: Home) -> None:
 @needs_sops
 def test_edit_creates_a_missing_store_sealed_and_private(tmp_path: Path) -> None:
     # sops opens $EDITOR, which needs a terminal; `true` leaves the file as created.
+    link_tools(tmp_path)
     master, slave = pty.openpty()
     try:
         subprocess.run([sys.executable, "-B", str(CLI), "edit", "personal"], stdin=slave, stdout=slave,
