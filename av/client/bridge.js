@@ -39,6 +39,7 @@ let last = null;
 let drafted = [];
 // The element a click would point at now.
 let hovered = null;
+const THEMES = ["light", "dark"];
 
 const tell = (message) => { if (shell) window.parent.postMessage(message, shell); };
 // The route the page is on: its path, query and fragment, cut to `cap`. Read when the user points,
@@ -59,6 +60,13 @@ window.addEventListener("message", (event) => {
   } else if (type === "mode") {
     picking = event.data.value === "pick";
     if (!picking) hovered = null;
+  } else if (type === "theme") {
+    // Said on the page's root and on the marks' host. A page av wrote takes its colours from it
+    // (pages.colour_variables); any other page may read it, and is left as it is when it does not.
+    for (const el of [document.documentElement, overlay]) {
+      if (THEMES.includes(event.data.value)) el.dataset.avTheme = event.data.value;
+      else delete el.dataset.avTheme;
+    }
   } else if (type === "highlight") {
     // A target is found among what was reported, never looked for in the page again. The last
     // report is the one a new draft was made of.

@@ -61,21 +61,28 @@ def colour_variables(scope: str = ":root") -> str:
     no stylesheet of the shell reaches. `scope` is the selector they are set on: a page's root, or
     the host of a shadow tree, whose variables stay out of the page around it."""
     d, l = _palette()
+    # `data-av-theme` on the scope is the theme the user chose with the panel's toggle; without it the
+    # system's setting decides. A shadow host takes a condition as an argument.
+    on = (lambda cond: f":host({cond})") if scope == ":host" else (lambda cond: f"{scope}{cond}")
+    light = f"""--bg: {l["base"]}; --bg2: {l["mantle"]}; --s0: {l["surface0"]}; --s1: {l["surface1"]};
+    --fg: {l["text"]}; --dim: {l["subtext0"]}; --accent: {l["blue"]}; --hi: {l["mauve"]};
+    --ok: {l["green"]}; --err: {l["red"]}; --warn: {l["yellow"]};
+    /* A button label on latte blue is 4.3:1 at best; the text colour as the fill is 7:1. */
+    --btn: var(--fg); color-scheme: light;"""
     return f"""
 {scope} {{
   --bg: {d["base"]}; --bg2: {d["mantle"]}; --s0: {d["surface0"]}; --s1: {d["surface1"]};
   --fg: {d["text"]}; --dim: {d["subtext0"]}; --accent: {d["blue"]}; --hi: {d["mauve"]};
   --ok: {d["green"]}; --err: {d["red"]}; --warn: {d["yellow"]};
-  --btn: var(--accent); --on-btn: var(--bg);
+  --btn: var(--accent); --on-btn: var(--bg); color-scheme: dark;
 }}
 @media (prefers-color-scheme: light) {{
-  {scope} {{
-    --bg: {l["base"]}; --bg2: {l["mantle"]}; --s0: {l["surface0"]}; --s1: {l["surface1"]};
-    --fg: {l["text"]}; --dim: {l["subtext0"]}; --accent: {l["blue"]}; --hi: {l["mauve"]};
-    --ok: {l["green"]}; --err: {l["red"]}; --warn: {l["yellow"]};
-    /* A button label on latte blue is 4.3:1 at best; the text colour as the fill is 7:1. */
-    --btn: var(--fg);
+  {on(':not([data-av-theme="dark"])')} {{
+    {light}
   }}
+}}
+{on('[data-av-theme="light"]')} {{
+    {light}
 }}
 """
 
@@ -149,7 +156,14 @@ def _css() -> str:
 #av-panel {{ width: 320px; flex: none; background: var(--bg2); border-left: 1px solid var(--s0);
   display: flex; flex-direction: column; height: 100vh; position: sticky; top: 0; }}
 #av-panel.av-hidden {{ display: none; }}
-/* The panel's first row: what the session is doing, and the Comment toggle. */
+/* The panel's first row: the theme toggle, what the session is doing, and the Comment toggle. */
+#av-theme {{ display: grid; place-items: center; width: 26px; height: 26px; margin-left: .5em; padding: 0;
+  background: none; color: var(--dim); border: 1px solid transparent; border-radius: 4px; cursor: pointer; }}
+#av-theme:hover {{ color: var(--fg); border-color: var(--s1); }}
+#av-theme svg {{ width: 15px; height: 15px; }}
+/* The mark is where a press leads: a sun while the page is dark, a moon while it is light. */
+#av-theme .av-moon, :root[data-av-shown="light"] #av-theme .av-sun {{ display: none; }}
+:root[data-av-shown="light"] #av-theme .av-moon {{ display: block; }}
 #av-head {{ display: flex; align-items: center; padding-right: .8em; border-bottom: 1px solid var(--s0); }}
 #av-status {{ flex: 1; padding: .5em .8em; font-size: 12px; color: var(--dim); }}
 #av-status.av-on {{ color: var(--ok); }}
@@ -206,7 +220,7 @@ def _css() -> str:
    into a page and took that page's text colour. */
 #av-failed {{ border: 1px solid var(--err); border-radius: 4px; padding: .4em .6em; margin: .5em .8em;
   color: var(--fg); font-size: 13px; overflow-wrap: anywhere; }}
-#av-pick:focus-visible, #av-drafts button:focus-visible, #av-comment button:focus-visible {{
+#av-theme:focus-visible, #av-pick:focus-visible, #av-drafts button:focus-visible, #av-comment button:focus-visible {{
   outline: 2px solid var(--accent); outline-offset: 2px; }}
 """
 
@@ -214,6 +228,10 @@ def _css() -> str:
 _PANEL_HTML = """
 <aside id="av-panel"{hidden}>
   <div id="av-head">
+    <button id="av-theme" type="button" aria-label="Switch theme" title="Switch between light and dark">
+      <svg class="av-sun" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" aria-hidden="true"><circle cx="8" cy="8" r="2.8"/><path d="M8 1.5v1.6M8 12.9v1.6M1.5 8h1.6M12.9 8h1.6M3.4 3.4l1.1 1.1M11.5 11.5l1.1 1.1M3.4 12.6l1.1-1.1M11.5 4.5l1.1-1.1"/></svg>
+      <svg class="av-moon" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round" aria-hidden="true"><path d="M13.5 9.6A5.8 5.8 0 0 1 6.4 2.5a5.8 5.8 0 1 0 7.1 7.1z"/></svg>
+    </button>
     <div id="av-status">connecting…</div>
     <button id="av-pick" type="button" aria-pressed="{picking}" title="Point at an element to comment on (c)">Comment</button>
   </div>

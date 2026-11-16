@@ -6,7 +6,7 @@
 
 import {
   bridgeMessage, cutPassage, drawMarks, highlightMessage, initMessage, keepsRoute, modeMessage, onMoved,
-  pickKey, pickTarget, quoteRequest, readElement, reportTaken, requestFor, shownText,
+  pickKey, pickTarget, quoteRequest, readElement, reportTaken, requestFor, shownText, themeMessage,
 } from "./capture.js";
 
 // The server serves this file from /p/<signed id>/client/, so its own URL names the page it
@@ -200,6 +200,33 @@ const frame = document.querySelector(".av-frame");
 const frameOrigin = frame && new URL(frame.dataset.src).origin;
 const tellFrame = ({ message, origin }) => frame.contentWindow.postMessage(message, origin);
 
+// The theme toggle: light or dark for this page, whatever the system says. The choice is kept for the
+// page and said on the root, where the palette's variables read it. A press that lands on the system's
+// own setting forgets the choice, so the page follows the system again. A frame is told the choice:
+// a page av wrote follows it, and the frame's own `color-scheme` passes it to a page that asks the
+// browser which scheme is preferred.
+const themeKey = "av-theme";
+const THEMES = ["light", "dark"];
+const systemDark = matchMedia("(prefers-color-scheme: dark)");
+let theme = THEMES.find((name) => name === localStorage.getItem(themeKey)) ?? "";
+const showTheme = () => {
+  const root = document.documentElement;
+  if (theme) root.dataset.avTheme = theme; else delete root.dataset.avTheme;
+  root.dataset.avShown = theme || (systemDark.matches ? "dark" : "light");
+  document.querySelector("#av-theme").setAttribute("aria-label", `Switch to ${root.dataset.avShown === "dark" ? "light" : "dark"} theme`);
+  if (!frame) return;
+  frame.style.colorScheme = theme;
+  if (frame.contentWindow) tellFrame(themeMessage(frameOrigin, theme));
+};
+document.querySelector("#av-theme").addEventListener("click", () => {
+  const next = document.documentElement.dataset.avShown === "dark" ? "light" : "dark";
+  theme = next === (systemDark.matches ? "dark" : "light") ? "" : next;
+  if (theme) localStorage.setItem(themeKey, theme); else localStorage.removeItem(themeKey);
+  showTheme();
+});
+systemDark.addEventListener("change", showTheme);
+showTheme();
+
 // Drafts: comments wait here and go to the agent together, as one message. They live in
 // sessionStorage so a reload or a re-render of the doc doesn't lose unsent ones.
 const draftsEl = document.querySelector("#av-drafts");
@@ -322,6 +349,7 @@ if (frame) {
       if (waiting) { clearTimeout(waiting); waiting = 0; } else unmatched = true;
       unavailable.hidden = true;
       tellFrame(initMessage(frameOrigin, limits, picking ? "pick" : "interact"));
+      tellFrame(themeMessage(frameOrigin, theme));
     } else if (message.type === "escape") {
       // Esc in the page turns the toggle off and closes no box: nothing a page says discards a comment.
       setPicking(false);

@@ -29,6 +29,9 @@ The file on disk is the source of truth: the page re-renders when it changes, so
    Claude Code, omp and opencode sessions get each request as a message of its own, which starts a turn.
    A Devin session gets them with the user's next message, so ask the user to send any message in this pane once they have commented.
 
+Every page has a light/dark toggle at the top of the panel; with no choice made the page follows the system.
+A doc, a diff and the board follow it. An HTML page you write follows it when its dark and light colours hang on `:root[data-av-theme="dark"]` and `:root[data-av-theme="light"]` (no attribute: the system decides); an app is left as it is.
+
 ## Open a running app
 
 ```bash
