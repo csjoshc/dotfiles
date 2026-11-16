@@ -180,6 +180,38 @@ def test_the_wsl_bridge_check_without_an_engine_is_a_note_that_only_strict_fails
     assert "WSL bridge and zsh hook: left out under --fast" in fast.stdout
 
 
+ITERM2, WEZTERM = (RUN.parents[1] / name / "tests/run.sh" for name in ("iterm2", "wezterm"))
+
+
+def one_file(runner: Path, file: str, **env: str) -> subprocess.CompletedProcess[str]:
+    return subprocess.run([runner, file], env={**os.environ, "TESTS_FAST": "0", **env}, capture_output=True, text=True,
+                          timeout=120, check=False)
+
+
+def test_a_suite_runner_given_one_test_file_runs_that_section_alone():
+    # What makes each test file a test-impact unit (test-impact.toml).
+    result = one_file(ITERM2, "iterm2/tests/logic_test.py")
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert [line for line in result.stdout.splitlines() if line.startswith("== ")] == ["== iTerm2 mapping"]
+
+
+@pytest.mark.parametrize("runner, file", [(ITERM2, "iterm2/tests/added_test.py"), (WEZTERM, "wezterm/tests/added_test.lua")],
+                         ids=["iterm2", "wezterm"])
+def test_a_suite_runner_refuses_a_test_file_no_section_runs(runner, file):
+    # A new test file is a unit at once; it fails until the runner has a section for it.
+    result = one_file(runner, file)
+    assert (result.returncode, result.stdout) == (2, ""), result.stdout
+    assert f"no section runs {file}" in result.stderr
+
+
+@pytest.mark.skipif(sys.platform != "darwin", reason="only a Mac is missing the app; another OS never has it")
+def test_one_app_test_file_without_the_app_is_a_note_that_only_strict_fails():
+    plain = one_file(WEZTERM, "wezterm/tests/links_test.lua", WEZTERM_BIN="/nonexistent/wezterm", WEZTERM_TEST_STRICT="0")
+    assert (plain.returncode, "== links: skipped (no WezTerm app" in plain.stdout) == (0, True), plain.stdout
+    strict = one_file(WEZTERM, "wezterm/tests/links_test.lua", WEZTERM_BIN="/nonexistent/wezterm", WEZTERM_TEST_STRICT="1")
+    assert (strict.returncode, "== links: skipped (no WezTerm app" in strict.stdout) == (1, True), strict.stdout
+
+
 def test_strict_reaches_the_wezterm_suite_as_wezterm_test_strict(scoped, tmp_path):
     # tests/suites/wezterm.sh hands --strict on; the bridge check reads it to fail on a missing engine.
     repo, run_sh = scoped
