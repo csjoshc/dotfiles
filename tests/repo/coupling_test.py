@@ -9,11 +9,11 @@ sys.path.insert(0, str(REPO / "skills/hooks"))
 import coupling  # noqa: E402
 
 
-def test_every_crossing_is_by_non_test_code_and_leaves_its_folder():
+def test_every_crossing_leaves_its_folder_and_a_tests_reads_count():
     repo = coupling.checkout(REPO)
     found = coupling.crossings(repo)
     assert found, "the reader found nothing"
-    assert [src for src, _ in found if coupling.is_test(src)] == []
+    assert [src for src, _ in found if coupling.is_test(src)], "a test is a source: testing a folder brings along what its tests read"
     assert [(src, path) for src, path in found if coupling.folder(src) == coupling.folder(path)] == []
     assert [path for _, path in found if path.rstrip("/") not in repo.files | repo.dirs] == []
 

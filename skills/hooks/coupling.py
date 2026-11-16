@@ -9,7 +9,9 @@ or with its package (`avlib.core`).
 Read this way: Python, shell (a shebang or an rc name marks a file with no suffix), Lua, PowerShell,
 JavaScript and TypeScript, and the JSON, TOML, YAML and tmux files that name paths as data.
 Not seen: a path built at run time, a file reached through an installed link (`~/.local/bin/...`), a glob
-under a one-word dir (`wsl/*.py`), prose (Markdown), and what a test reads, since no code depends on a test.
+under a one-word dir (`wsl/*.py`), and prose (Markdown). A test is a source like any other: testing a folder
+brings along whatever its tests read, so test-time coupling counts toward the folder's measure, and a loop
+a test closes fails the gates the way one in shipped code does.
 Nor, between files of one folder, a Lua `require` or a shell file sourced by its bare name (`. "$here/lib.sh"`).
 
 The measure is Lakos's (Large-Scale C++ Software Design, 1996, chapter 4), with a top-level folder as his
@@ -131,7 +133,7 @@ def folder(path: str) -> str:
 
 
 def is_test(path: str) -> bool:
-    """A test or a skill's eval fixture, which no other code depends on."""
+    """A test or a skill's eval fixture. Still a source: testing a folder brings along whatever its tests read."""
     name = Path(path).name
     return (bool({"tests", "evals"} & set(Path(path).parts[:-1])) or name.endswith("_test.py")
             or name.startswith(("test_", "test.", "test-")) or ".test." in name)
@@ -272,8 +274,8 @@ def reads(text: str, src: str, repo: Checkout) -> set[str]:
 
 
 def readable(path: str) -> bool:
-    """A file the reader takes: no test, and a suffix it knows or none."""
-    return not is_test(path) and Path(path).suffix in ("", ".py", *SYNTAX)
+    """A file the reader takes: a suffix it knows or none."""
+    return Path(path).suffix in ("", ".py", *SYNTAX)
 
 
 def on_disk(path: str, repo: Checkout) -> str | None:
@@ -307,7 +309,7 @@ def within(repo: Checkout, top: str, texts: Mapping[str, str | None] | None = No
 
 
 def crossings(repo: Checkout, texts: Mapping[str, str | None] | None = None) -> list[tuple[str, str]]:
-    """(source, path) for every read by non-test code that leaves the source's top-level folder.
+    """(source, path) for every read that leaves the source's top-level folder.
     `texts` stands in for the files on disk: a text by path, or None for a file to leave out."""
     texts = texts or {}
     return sorted((src, path) for src in repo.files if readable(src)

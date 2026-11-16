@@ -144,7 +144,7 @@ A new link between two folders of one existing loop only warns, so a move that s
 `skills/hooks/edit_check.py` reports both after each edit when the root pyproject sets `coupling = true` under `[tool.edit_check]`, with two more warnings: a link that leaves a folder reading more than three others, and the first read of a file from outside its folder along a link that exists.
 Cost accepted: a read along a link that exists is no longer held to a declared interface; the interface line is advice, and it shows at write time only.
 The reader and the measure sit beside `skills/hooks/edit_check.py`, the hook that runs on every edit in any repo; they read only what git tracks in the checkout they run in, and run nothing from it.
-Not seen by the reader: a path built at run time, a file reached through the link `bootstrap.sh` installs (`~/.local/bin/...`), and what a test reads (tests are left out as sources).
+Not seen by the reader: a path built at run time, a file reached through the link `bootstrap.sh` installs (`~/.local/bin/...`), and a glob under a one-word dir (`wsl/*.py`).
 A variable that holds a pack directory reads as the checkout (`utils/lib/packs.sh`, `$dir/git/gitconfig.local.example`).
 
 Inside a folder (2026-11-15): the check took a folder as one node, so a loop between two files of one folder passed it. One import from `av/avlib/core.py` to `server.py` put seven modules on a loop, and the commit hook said nothing.
@@ -154,6 +154,11 @@ Only loops are judged there. `coupling.py <folder>` prints the same measure for 
 For this the reader resolves a Python import to a file: the module beside the source, else the one file in the checkout of that name, alone or with its package (`from avlib import core`). The folder measure did not move (CCD 350, NCCD 3.42).
 Replayed over the last 150 first-parent commits of `main`: 126 changed a source file and 3 would have been refused, each one building the only loop inside a folder there is today, seven files of `utils/`.
 Not seen between files of one folder: a Lua `require`, and a shell file sourced by its bare name (`. "$here/lib.sh"`).
+
+Test reads (2026-11-15): the reader left tests out as sources, on the grounds that no code depends on a test — but the measure's own definition is what a test of each folder brings along, so the exclusion under-counted it.
+A test is a source like any other: its reads count toward CCD and NCCD, a staged or pushed change to a test file is judged like shipped code, and a loop a test closes fails the gates the same way.
+On `main` the measure rose from CCD 350, NCCD 3.42 to CCD 387, NCCD 3.78: `tests` joined the cycle as a source (bringing `work_template` with it), and most folders gained links.
+The `--against` baseline is measured with the pushed tree's reader, so the change of ruler is no rise on either side; only a branch's own new links are judged.
 
 Rejected:
 - A stored ratchet of wide links (`tests/radius.toml`, built for [DRY-025](#dry-025---the-full-run-is-on-request-pushes-gate-on-the-changed-scope-or-the-fast-tier-2026-11-15) and dropped): a third hand-kept list, and it measured the test map, not the code.
