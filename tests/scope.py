@@ -22,10 +22,14 @@ import impact  # noqa: E402
 WIDE = 100
 
 
-def tests_reading(paths: list[str]) -> list[str]:
-    config = tomllib.loads((REPO / impact.CONFIG).read_text())
+def tracked_files() -> set[str]:
     tracked = subprocess.run(["git", "-C", str(REPO), "ls-files"], capture_output=True, text=True, timeout=30, check=True)
-    files = set(tracked.stdout.splitlines())
+    return set(tracked.stdout.splitlines())
+
+
+def files_reading(paths: list[str]) -> list[str]:
+    config = tomllib.loads((REPO / impact.CONFIG).read_text())
+    files = tracked_files()
     return [unit for unit, read in impact.readers(config, impact.Store(REPO, config), sorted(files), paths).items()
             if unit in files and len(files.intersection(read)) <= WIDE]
 
@@ -33,7 +37,7 @@ def tests_reading(paths: list[str]) -> list[str]:
 def main(argv: Sequence[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="Which test files read these paths.")
     parser.add_argument("--paths", nargs="*", required=True)
-    tests = tests_reading(parser.parse_args(argv).paths)
+    tests = files_reading(parser.parse_args(argv).paths)
     print(f"pytest: {' '.join(test for test in tests if not test.startswith('skills/'))}")
     print(f"skills: {' '.join(test for test in tests if test.startswith('skills/'))}")
     return 0

@@ -27,6 +27,7 @@ def problems(marked: set[str], listed: set[str]) -> list[str]:
 
 
 def test_a_test_impact_unit_deselects_timing(tmp_path: Path):
+    # red-first: exempt pins the kept invariant that test-impact's units deselect timing; the filter moved here, the behavior did not change
     assert f'-m "{UNITS_FILTER}"' in (REPO / "test-impact.toml").read_text()
     for name in ("pyproject.toml", "conftest.py"):
         shutil.copy2(REPO / name, tmp_path / name)

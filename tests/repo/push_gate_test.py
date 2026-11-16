@@ -181,6 +181,7 @@ def test_stale_running_or_narrowed_logs_do_not_count(tmp_path):
     write_log(root, "one-suite", command="tests/run.sh --fast --skills")
     write_log(root, "changed", command="tests/run.sh --changed=origin/main")
     write_log(root, "wrapped", command="known-gate.sh tests/run.sh --strict")
+    # red-first: exempt a --changed log counted only for a scoped push, which is gone; for this push it never counted
     message = gate(root)
     assert "no finished `tests/run.sh --fast` log" in message
     assert "still running" in message and "running.log" in message
@@ -380,6 +381,7 @@ def test_an_unused_expired_entry_only_warns(tmp_path, capsys):
 
 @pytest.mark.pure
 def test_a_fast_log_allows_the_push(tmp_path):
+    # red-first: exempt a --fast log passed this push before; only the scoped parametrization is gone
     root = tmp_path / "checkout"
     write_log(root, "fast", command=FAST)
     assert gate(root) == ""
@@ -387,6 +389,7 @@ def test_a_fast_log_allows_the_push(tmp_path):
 
 @pytest.mark.pure
 def test_a_fast_log_whose_suite_skipped_for_a_missing_tool_blocks(tmp_path):
+    # red-first: exempt the missing-prerequisite rule for --fast logs is unchanged
     # --strict fails such a run itself; --fast exits 0, and no full run backs it up on every push any more.
     root = tmp_path / "checkout"
     write_log(root, "fast", command=FAST, body="skip bootstrap: missing: uv 0s\npass skills 30s\n")

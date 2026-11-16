@@ -307,6 +307,7 @@ def test_a_failing_pytest_suite_prints_its_whole_summary(tmp_path):
 
 
 def test_an_unknown_flag_exits_2():
+    # red-first: exempt a bogus flag exited 2 before; that --changed is one is pinned by test_changed_is_no_mode_of_the_runner
     assert run("--bogus").returncode == 2
 
 
@@ -440,6 +441,7 @@ def scoped(scoped_template, tmp_path):
 
 @pytest.mark.slow
 def test_fast_runs_every_suite_without_the_slow_tier_and_says_so(scoped):
+    # red-first: exempt --fast's filter and plain runs keeping every tier and -n auto are kept behavior
     _, run_sh = scoped
     result, uv_calls = run_sh("--fast")
     assert sorted(uv_calls) == ["bootstrap", "skills"], result.stdout
@@ -494,6 +496,7 @@ def test_a_suite_with_no_run_function_fails_instead_of_passing(scoped):
 
 @pytest.mark.slow
 def test_nothing_collected_passes_under_fast_and_fails_otherwise(scoped):
+    # red-first: exempt pytest exit 5 under --fast is kept; only the invocation lost --changed
     # A skills file that is all slow tests collects nothing once --fast filters it: pytest exits 5.
     repo, run_sh = scoped
     (repo.parent / "bin/uv").write_text('#!/bin/sh\necho "no tests ran"\nexit 5\n')
