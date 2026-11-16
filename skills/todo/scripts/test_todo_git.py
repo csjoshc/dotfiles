@@ -770,25 +770,29 @@ def test_a_refusal_writes_nothing_and_probes_nothing_it_does_not_own(drive, worl
     assert calls and not [args for cwd, args in calls if cwd.is_relative_to(worker)]
 
 
-# A moment of a todo.py call, as just_before() takes one: the words a Git command begins with, and which start
-# of that command is meant. A land call lists the worktrees as it starts. It lists them a second time when the
-# promotion gathers its own facts or, with nothing to promote, when cleanup begins.
-SECOND_LISTING = (("worktree", "list"), 2)
+# A moment of a todo.py call, as just_before() takes one: one of its observers by name, and which of its
+# runs is meant. An observer is named, not the Git command it reads with, so the reads can be batched or
+# reordered inside it without a change here (skills/AGENTS.md, Notes).
+# observe_drive is the look at the repository every gather starts with. A land call gathers as it starts,
+# and a second time when the promotion gathers its own facts or, with nothing to promote, when cleanup begins.
+# observe_write is what a write verb reads once the tickets are read: whether Git ignores the owned directories.
+SECOND_LOOK = ("observe_drive", 2)
+FIRST_WRITE_LOOK, SECOND_WRITE_LOOK = ("observe_write", 1), ("observe_write", 2)
 
 
 @contextlib.contextmanager
 def just_before(moment, change):
-    """Inside, change() is made once, just before todo.py starts the Git command the moment names."""
-    (command, number), real, starts = moment, todo.process_run, []
+    """Inside, change() is made once, just before the run of the todo.py observer the moment names."""
+    (name, number), real, runs = moment, getattr(todo, moment[0]), []
 
-    def started(cwd, argv, input=None):
-        starts.append(tuple(argv[6:6 + len(command)]) == command)
-        if starts[-1] and sum(starts) == number:
+    def observed(*args, **given):
+        runs.append(name)
+        if len(runs) == number:
             change()
-        return real(cwd, argv, input)
+        return real(*args, **given)
 
     with pytest.MonkeyPatch.context() as patch:
-        patch.setattr(todo, "process_run", started)
+        patch.setattr(todo, name, observed)
         yield
 
 
@@ -804,12 +808,12 @@ def test_an_act_refuses_when_its_facts_moved_since_the_plan(drive, world_at, act
     if act == "record":
         # Record plans, gathers its facts a second time and writes only where both looks agree. Another
         # writer edits the ticket before that second look, then after it has read the ticket: the second
-        # look lists the worktrees, reads the tickets and then asks what Git ignores.
+        # look observes the drive, reads the tickets and then observes what a write needs.
         def edited():
             ticket.write_text(ticket.read_text() + "\nedited\n")
 
-        for moment, reason in ((SECOND_LISTING, "facts changed before recording"),
-                               ((("check-ignore",), 2), "A: ticket changed before recording")):
+        for moment, reason in ((SECOND_LOOK, "facts changed before recording"),
+                               (SECOND_WRITE_LOOK, "A: ticket changed before recording")):
             kept = ticket.read_text() + "\nedited\n"
             with just_before(moment, edited):
                 assert refused(["record", str(dag), "STAGE A: FAILED stop"]) == reason
@@ -861,7 +865,7 @@ def test_an_act_refuses_when_its_facts_moved_since_the_plan(drive, world_at, act
         log, moved = run_log(dag, drive.ids["tree"]), "identities changed before promotion"
         for change, reason in ((sidecar.unlink, unfinished), (archived, moved), (committed, moved)):
             with remembered(answers) if change is not committed else contextlib.nullcontext():
-                with just_before(SECOND_LISTING, change):
+                with just_before(SECOND_LOOK, change):
                     assert refused(["land", str(dag), "A", "--log", str(log)]) == reason
             assert "Landed" not in fields(ticket) and worker.exists() and Path(f"{worker}-land").exists()
             sidecar.write_text("0\n")
@@ -892,18 +896,18 @@ def test_an_act_refuses_when_its_facts_moved_since_the_plan(drive, world_at, act
 # copied at; the write a first land call loses, which leaves the landing unfinished for the call that is
 # refused (None: there is one call); the moment of that call the state appears just before, as just_before()
 # takes one (None: the state is there before the call); and the refusal.
-# The log is of a test run that failed, so land has no promotion to make and lists the worktrees a second time
-# when cleanup begins: what appears just before that listing is there when cleanup first looks, and the
-# scratch is the one worktree cleanup would remove. The first check-ignore follows land's read of the ticket.
+# The log is of a test run that failed, so land has no promotion to make and looks at the drive a second time
+# when cleanup begins: what appears just before that look is there when cleanup first looks, and the
+# scratch is the one worktree cleanup would remove. The first write look follows land's read of the ticket.
 EDITED = "A: ticket changed during landing"
-REFUSED_LANDINGS: dict[str, tuple[str, str | None, tuple[tuple[str, ...], int] | None, str]] = {
+REFUSED_LANDINGS: dict[str, tuple[str, str | None, tuple[str, int] | None, str]] = {
     "dirty-scratch": ("picked", None, None, "dirty scratch: {scratch}"),
     "comparison-failed": ("verified", None, None, "scratch has no picked candidate for supplied log"),
-    "unlanded-commit": ("picked", None, SECOND_LISTING, "unlanded commits at {scratch}"),
-    "durable-state": ("picked", None, SECOND_LISTING, "durable local state at {scratch}: plan/"),
-    "live-process": ("picked", None, SECOND_LISTING, "live process under {scratch}"),
-    "edited-during-cleanup": ("picked", "report-copy", (("check-ignore",), 1), EDITED),
-    "edited-with-the-report-archived": ("picked", "scratch-remove", SECOND_LISTING, EDITED),
+    "unlanded-commit": ("picked", None, SECOND_LOOK, "unlanded commits at {scratch}"),
+    "durable-state": ("picked", None, SECOND_LOOK, "durable local state at {scratch}: plan/"),
+    "live-process": ("picked", None, SECOND_LOOK, "live process under {scratch}"),
+    "edited-during-cleanup": ("picked", "report-copy", FIRST_WRITE_LOOK, EDITED),
+    "edited-with-the-report-archived": ("picked", "scratch-remove", SECOND_LOOK, EDITED),
 }
 
 
@@ -928,6 +932,8 @@ def test_landing_refuses_on_a_repository_what_the_rules_refuse(drive, world_at, 
             setup_git(root / "repo", "worktree", "add", "-q", "--detach", str(scratch), "feature")
             ask = todo.process_run
 
+            # This one names a Git command, where just_before() names an observer: the case is that one
+            # command failing, and the observer that reads it goes on to its other reads.
             def timed_out(cwd, argv, input=None):
                 if argv[6:10] == ["rev-list", "--parents", "-n", "1"]:
                     raise todo.TodoError(f"command failed in {cwd}: timed out")
