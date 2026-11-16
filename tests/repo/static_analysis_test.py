@@ -29,6 +29,15 @@ class StaticAnalysisCoverageTest(unittest.TestCase):
             for path in ANYWHERE:
                 self.assertTrue(sees(hooks[name], path), f"the {name} hook never runs for {path}")
 
+    def test_shellcheck_judges_a_file_with_what_it_sources(self):
+        # Without -x a variable set for a sourced library is "unused" unless the same call also names the
+        # library, so the commit hook's verdict turned on which files it was handed: utils/lib/admin.sh
+        # passed in its own commit and failed `pre-commit run -a` for three days. The post-edit check has
+        # the same flag, with a test of its own beside it.
+        config = (ROOT / ".pre-commit-config.yaml").read_text(encoding="utf-8")
+        entry = re.search(r"- id: shellcheck\n(?:.*\n)*?\s+entry: (.+)", config)
+        self.assertIn("-x", entry.group(1).split() if entry else [])
+
     def test_mypy_config_covers_skills(self):
         # red-first: exempt preservation check; the vendor exclude it also asserted went with the vendored tree
         config = tomllib.loads((ROOT / "pyproject.toml").read_text(encoding="utf-8"))
