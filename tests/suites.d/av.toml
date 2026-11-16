@@ -52,6 +52,7 @@
   "av/avlib/transport.py",
 ]
 "tests/av/client_test.py" = ["av/client/capture.js"]
+"tests/av/conftest_test.py" = ["tests/av/conftest.py"]
 "tests/av/content_test.py" = [
   "av/avlib/content.py",
   "av/avlib/core.py",
