@@ -66,6 +66,12 @@ A comment on a diff quotes the code only: line numbers and +/- signs are not tex
 Find the quoted passage in the page file; its `<tr>` carries `data-at="<path>:<line>"` (a removed line ends in ` (old)`), which is where the comment points.
 Handle the comment as any other request, editing the source file, not the page.
 
+## Open the beads board
+
+`av board` renders the repo's beads issues as a page and opens it; a watcher rewrites it on `bd` changes, so the page stays current while it's open.
+
+The board reads only. A `c`-pick on a card lands the bead id in the request (the card's `name`); answer it by acting on the bead with `bd`, not by editing the page.
+
 ## Handle requests
 
 A delivery starts `Doc requests for <file>` or `Page requests for <file>`; for an app, `Page requests for <url>`.

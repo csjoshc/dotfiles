@@ -17,6 +17,11 @@
   "av/avlib/transport.py",
 ]
 "tests/av/auth_test.py" = ["av/avlib/core.py"]
+"tests/av/board_test.py" = [
+  "av/avlib/board.py",
+  "av/avlib/pages.py",
+  "theme/palette.json",
+]
 "tests/av/browser_test.py" = [
   "av/av.py",
   "av/avlib/claude.py",
