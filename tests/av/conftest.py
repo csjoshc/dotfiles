@@ -11,7 +11,8 @@ import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "av"))
 
-from avlib import core, server  # noqa: E402
+# A fixture imports the av module it uses; nothing is imported up here. Every test file in this directory
+# loads this one, so an import here is a read by all of them (conftest_test.py).
 
 
 @pytest.fixture(autouse=True)
@@ -24,6 +25,8 @@ def neighbours() -> list[socket.socket]:
     the system gives to outgoing connections (49152 and up on macOS, 32768 and up on Linux). macOS gives
     those out in rising order, so a port it picked has neighbours that are next in line: released for a
     listener to bind, one goes to whichever process connects first, and the listener finds it taken."""
+    from avlib import core
+
     while True:
         first = 20000 + secrets.randbelow(12000)
         held: list[socket.socket] = []
@@ -53,6 +56,8 @@ def held_ports(monkeypatch):
 def listeners(held_ports):
     """(start, stop) for the server's three listeners in this process, on the held ports. Stopping and
     starting them again is a restart: the state directory stays."""
+    from avlib import server
+
     running = []
 
     def start():
@@ -75,6 +80,8 @@ def listeners(held_ports):
 @pytest.fixture()
 def servers(listeners):
     """The three listeners, answering: the API port."""
+    from avlib import core
+
     start, _ = listeners
     start()
     return core.api_port()
