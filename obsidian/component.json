@@ -1,0 +1,22 @@
+{
+ "components": [
+  {
+   "id": "obsidian",
+   "title": "Obsidian vault config",
+   "platforms": [
+    "mac"
+   ],
+   "owns": [
+    "obsidian/**"
+   ],
+   "check": null,
+   "apply": null,
+   "activate": {
+    "kind": "restart",
+    "safe": false,
+    "hint": "run dt vault add <dir> --update per registered vault"
+   },
+   "risk": "safe"
+  }
+ ]
+}

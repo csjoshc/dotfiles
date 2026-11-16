@@ -1,0 +1,31 @@
+{
+ "components": [
+  {
+   "id": "iterm2",
+   "title": "iTerm2 profile and daemon",
+   "platforms": [
+    "mac"
+   ],
+   "installed": "app iTerm.app",
+   "owns": [
+    "iterm2/**",
+    "wsl/herdr_backend.py",
+    "wsl/opencode_session_owner.py",
+    "wsl/procinfo.py",
+    "wsl/program_clone_lease.py"
+   ],
+   "check": [
+    "iterm2/install.sh",
+    "--check"
+   ],
+   "apply": [
+    "iterm2/install.sh"
+   ],
+   "activate": {
+    "kind": "rerun",
+    "safe": true
+   },
+   "risk": "safe"
+  }
+ ]
+}

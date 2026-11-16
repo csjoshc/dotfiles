@@ -174,7 +174,7 @@ class StatusTests(DtCase):
 
     # AC-12
     def test_manifest_non_argv_check_exits_2(self):
-        self.assert_manifest_rejected("'a'", component("a", check="make check"))
+        self.assert_manifest_rejected("'a'", component("a", check=42))
 
     # AC-13
     def test_manifest_unknown_activation_kind_exits_2(self):

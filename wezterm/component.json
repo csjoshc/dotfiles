@@ -1,0 +1,188 @@
+{
+ "components": [
+  {
+   "id": "wezterm-lib",
+   "title": "WezTerm Lua modules",
+   "platforms": [
+    "mac"
+   ],
+   "owns": [
+    "wezterm/lib/**",
+    "wsl/herdr_backend.py",
+    "wsl/opencode_session_owner.py",
+    "wsl/procinfo.py",
+    "wsl/program_clone_lease.py"
+   ],
+   "check": "base-links",
+   "apply": null,
+   "activate": {
+    "kind": "reload",
+    "safe": true
+   },
+   "risk": "safe"
+  },
+  {
+   "id": "wezterm-herdr",
+   "title": "WezTerm Herdr backend",
+   "platforms": [
+    "mac"
+   ],
+   "owns": [
+    "lib/python_runtime.py",
+    "theme/palette.json",
+    "wezterm/herdr/**",
+    "wsl/*.py",
+    "wsl/*.sh"
+   ],
+   "check": "base-links",
+   "apply": null,
+   "activate": {
+    "kind": "restart",
+    "safe": false,
+    "hint": "open a fresh WezTerm window; existing sessions stay on their selected backend"
+   },
+   "risk": "safe"
+  },
+  {
+   "id": "herdr-reviewr",
+   "title": "Herdr reviewr plugin (manual install)",
+   "platforms": [
+    "mac",
+    "linux"
+   ],
+   "installed": [
+    "python3",
+    "-B",
+    "wezterm/herdr/reviewr_plugin.py",
+    "--installed"
+   ],
+   "owns": [],
+   "check": [
+    "python3",
+    "-B",
+    "wezterm/herdr/reviewr_plugin.py"
+   ],
+   "apply": null,
+   "activate": {
+    "kind": "none",
+    "safe": true,
+    "hint": "report only: dt up never installs it; run the printed command yourself (BOM.md, WezTerm)"
+   }
+  },
+  {
+   "id": "wezterm-tmux",
+   "title": "WezTerm tmux backend",
+   "platforms": [
+    "mac"
+   ],
+   "owns": [
+    "wezterm/tmux/**",
+    "wsl/*.py",
+    "wsl/*.sh",
+    "wsl/tmux.conf"
+   ],
+   "check": "base-links",
+   "apply": null,
+   "activate": {
+    "kind": "reload",
+    "safe": false,
+    "hint": "scripts apply on the next window; for tmux.conf run: tmux -L wezterm source-file ~/.config/wezterm/tmux/tmux.conf (running panes keep running)"
+   },
+   "risk": "safe"
+  },
+  {
+   "id": "wezterm-entry",
+   "title": "WezTerm entry file",
+   "platforms": [
+    "mac"
+   ],
+   "owns": [
+    "wezterm/wezterm.lua"
+   ],
+   "check": "base-links",
+   "apply": null,
+   "activate": {
+    "kind": "restart",
+    "safe": false,
+    "hint": "restart WezTerm to select a backend; do not stop servers holding work"
+   },
+   "risk": "safe"
+  },
+  {
+   "id": "opencode-plugin",
+   "title": "opencode notify plugin",
+   "platforms": [
+    "mac"
+   ],
+   "owns": [
+    "wezterm/opencode/**"
+   ],
+   "check": "base-links",
+   "apply": null,
+   "activate": {
+    "kind": "restart",
+    "safe": false,
+    "hint": "opencode service restart"
+   },
+   "risk": "safe"
+  },
+  {
+   "id": "windows-wezterm",
+   "title": "native Windows WezTerm",
+   "platforms": [
+    "windows"
+   ],
+   "owns": [
+    "harness/managed.json",
+    "lib/python_runtime.py",
+    "theme/palette.json",
+    "wezterm/herdr/**",
+    "wezterm/install.ps1",
+    "wezterm/lib/**",
+    "wezterm/notify.ps1",
+    "wezterm/tmux/**",
+    "wezterm/wezterm.lua",
+    "wezterm/wsl_bridge.py",
+    "windows/lib/host.ps1",
+    "wsl/*.py",
+    "wsl/*.sh",
+    "wsl/tmux.conf"
+   ],
+   "check": [
+    "pwsh",
+    "-NoProfile",
+    "-NonInteractive",
+    "-ExecutionPolicy",
+    "Bypass",
+    "-File",
+    "wezterm/install.ps1",
+    "-Check"
+   ],
+   "apply": [
+    "pwsh",
+    "-NoProfile",
+    "-NonInteractive",
+    "-ExecutionPolicy",
+    "Bypass",
+    "-File",
+    "wezterm/install.ps1"
+   ],
+   "activate": {
+    "kind": "restart",
+    "safe": false,
+    "hint": "open a fresh WezTerm window; for a running WezTerm tmux server run tmux -L wezterm source-file ~/dotfiles/wezterm/tmux/tmux.conf in WSL"
+   },
+   "risk": "ask"
+  }
+ ],
+ "unowned": [
+  "wezterm/*.ps1",
+  "wezterm/*.py",
+  "wezterm/*.zsh",
+  "wezterm/docs/**",
+  "wezterm/export_bindings.lua",
+  "wezterm/omp/**",
+  "wezterm/opencode/test.mjs",
+  "wezterm/tests/**"
+ ]
+}

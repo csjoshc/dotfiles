@@ -1,0 +1,106 @@
+{
+ "components": [
+  {
+   "id": "harness",
+   "title": "agent registrations and defaults (execution unverified)",
+   "platforms": [
+    "mac"
+   ],
+   "owns": [
+    "harness/**",
+    "lib/python_runtime.py",
+    "wezterm/omp/herdr-state.js",
+    "wezterm/omp/wezterm-notify.js"
+   ],
+   "check": [
+    "python3",
+    "-B",
+    "harness/apply.py",
+    "--check",
+    "--profile",
+    "mac"
+   ],
+   "apply": [
+    "python3",
+    "harness/apply.py",
+    "--profile",
+    "mac"
+   ],
+   "activate": {
+    "kind": "none",
+    "safe": true
+   },
+   "risk": "safe"
+  },
+  {
+   "id": "wsl-harness",
+   "title": "WSL agent registrations and defaults (execution unverified)",
+   "platforms": [
+    "linux"
+   ],
+   "owns": [
+    "harness/**",
+    "lib/python_runtime.py",
+    "skills/hooks/**",
+    "wezterm/omp/herdr-state.js"
+   ],
+   "check": [
+    "python3",
+    "-B",
+    "harness/apply.py",
+    "--check",
+    "--profile",
+    "wsl",
+    "claude.deny",
+    "devin.deny",
+    "claude.gate",
+    "codex.gate",
+    "devin.gate",
+    "opencode.gate",
+    "opencode.permissions",
+    "omp.gate",
+    "omp.defaults",
+    "omp.herdr",
+    "claude.safety",
+    "codex.safety",
+    "devin.safety",
+    "opencode.safety",
+    "omp.safety",
+    "claude.lint",
+    "devin.lint",
+    "omp.lint",
+    "opencode.lint"
+   ],
+   "apply": [
+    "python3",
+    "harness/apply.py",
+    "--profile",
+    "wsl",
+    "claude.deny",
+    "devin.deny",
+    "claude.gate",
+    "codex.gate",
+    "devin.gate",
+    "opencode.gate",
+    "opencode.permissions",
+    "omp.gate",
+    "omp.defaults",
+    "omp.herdr",
+    "claude.safety",
+    "codex.safety",
+    "devin.safety",
+    "opencode.safety",
+    "omp.safety",
+    "claude.lint",
+    "devin.lint",
+    "omp.lint",
+    "opencode.lint"
+   ],
+   "activate": {
+    "kind": "restart",
+    "safe": false,
+    "hint": "start a fresh agent session; trust new Codex hooks in /hooks"
+   }
+  }
+ ]
+}

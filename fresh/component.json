@@ -1,0 +1,21 @@
+{
+ "components": [
+  {
+   "id": "fresh",
+   "title": "Fresh editor config and Catppuccin themes",
+   "platforms": [
+    "mac"
+   ],
+   "owns": [
+    "fresh/**"
+   ],
+   "check": "base-links",
+   "apply": null,
+   "activate": {
+    "kind": "none",
+    "safe": true
+   },
+   "risk": "safe"
+  }
+ ]
+}

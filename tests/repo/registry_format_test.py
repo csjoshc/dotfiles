@@ -14,23 +14,27 @@ ENTRY = re.compile(r'\s*"[^"\\]*",?\s*')
 
 
 def test_components_lists_are_one_entry_per_line_and_sorted():
-    text = (REPO / "components.json").read_text()
-    data = json.loads(text)
-    lists = list(re.finditer(r'"(owns|unowned)": \[(.*?)\]', text, re.DOTALL))
-    # A list the regex misses is never checked, so the match count must equal the parsed count.
-    assert len(lists) == 1 + sum("owns" in c for c in data["components"])
+    # The manifest is split: the root components.json plus one component.json per folder.
+    paths = sorted(REPO.glob("*/component.json")) + [REPO / "components.json"]
     bad = []
-    for m in lists:
-        if not m[2].strip():
-            continue
-        lineno = text.count("\n", 0, m.start()) + 1
-        where = f"components.json:{lineno} {m[1]}"
-        lines = m[2].split("\n")
-        if lines[0] or lines[-1].strip() or not all(ENTRY.fullmatch(line) for line in lines[1:-1]):
-            bad.append(f"{where}: one entry per line, closing bracket on its own line")
-        entries = json.loads(f"[{m[2]}]")
-        if entries != sorted(entries):
-            bad.append(f"{where}: not sorted")
+    for path in paths:
+        text = path.read_text()
+        data = json.loads(text)
+        lists = list(re.finditer(r'"(owns|unowned)": \[(.*?)\]', text, re.DOTALL))
+        # A list the regex misses is never checked, so the match count must equal the parsed count.
+        expected = ("unowned" in data) + sum("owns" in c for c in data.get("components", []))
+        assert len(lists) == expected, path
+        for m in lists:
+            if not m[2].strip():
+                continue
+            lineno = text.count("\n", 0, m.start()) + 1
+            where = f"{path.relative_to(REPO)}:{lineno} {m[1]}"
+            lines = m[2].split("\n")
+            if lines[0] or lines[-1].strip() or not all(ENTRY.fullmatch(line) for line in lines[1:-1]):
+                bad.append(f"{where}: one entry per line, closing bracket on its own line")
+            entries = json.loads(f"[{m[2]}]")
+            if entries != sorted(entries):
+                bad.append(f"{where}: not sorted")
     assert not bad, "\n".join(bad)
 
 

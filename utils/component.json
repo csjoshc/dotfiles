@@ -1,0 +1,265 @@
+{
+ "components": [
+  {
+   "id": "git",
+   "title": "git config, guards and tidy",
+   "platforms": [
+    "mac"
+   ],
+   "owns": [
+    "bootstrap.sh",
+    "git/**",
+    "utils/lib/admin.sh",
+    "utils/lib/common.sh",
+    "utils/lib/git_setup.sh",
+    "utils/lib/links.sh"
+   ],
+   "check": "base-links",
+   "apply": [
+    "utils/lib/admin.sh",
+    "fix-links"
+   ],
+   "activate": {
+    "kind": "none",
+    "safe": true
+   },
+   "risk": "safe"
+  },
+  {
+   "id": "agent-links",
+   "title": "agent memory file and helper links",
+   "platforms": [
+    "mac"
+   ],
+   "owns": [
+    "bin/**",
+    "bootstrap.sh",
+    "config/**",
+    "freebuff/**",
+    "theme/claude-orange.json",
+    "utils/lib/admin.sh",
+    "utils/lib/common.sh",
+    "utils/lib/links.sh",
+    "utils/tools/dt.py",
+    "utils/tools/dt_admin.py",
+    "utils/tools/dt_core.py",
+    "utils/tools/dt_process.py",
+    "utils/tools/dt_setup.py",
+    "utils/tools/host_platform.py",
+    "wezterm/codex-notify.sh",
+    "wezterm/notify.sh"
+   ],
+   "check": "base-links",
+   "apply": [
+    "utils/lib/admin.sh",
+    "fix-links"
+   ],
+   "activate": {
+    "kind": "none",
+    "safe": true
+   },
+   "risk": "safe"
+  },
+  {
+   "id": "vscode",
+   "title": "VS Code settings and extensions",
+   "platforms": [
+    "mac"
+   ],
+   "owns": [
+    "utils/lib/vscode.sh",
+    "vscode/**"
+   ],
+   "check": null,
+   "apply": null,
+   "activate": {
+    "kind": "restart",
+    "safe": false,
+    "hint": "settings are never written by dt; follow docs/dt.md#settings-migration"
+   },
+   "risk": "safe"
+  },
+  {
+   "id": "omp",
+   "title": "OMP agent is installed",
+   "platforms": [
+    "mac"
+   ],
+   "owns": [],
+   "check": "omp",
+   "activate": {
+    "kind": "none",
+    "safe": true,
+    "hint": "run dt setup"
+   }
+  },
+  {
+   "id": "cc-safety-net",
+   "title": "agent command guard is installed and blocks",
+   "platforms": [
+    "mac",
+    "linux"
+   ],
+   "owns": [],
+   "check": "guard",
+   "activate": {
+    "kind": "none",
+    "safe": true,
+    "hint": "run dt setup"
+   }
+  },
+  {
+   "id": "macos-defaults",
+   "title": "macOS text-input defaults",
+   "platforms": [
+    "mac"
+   ],
+   "installed": "login-home",
+   "owns": [],
+   "check": "defaults",
+   "activate": {
+    "kind": "none",
+    "safe": true,
+    "hint": "run dt setup"
+   }
+  },
+  {
+   "id": "wezterm-build",
+   "title": "WezTerm build is the checked one",
+   "platforms": [
+    "mac"
+   ],
+   "owns": [],
+   "check": "wezterm-build",
+   "activate": {
+    "kind": "none",
+    "safe": true,
+    "hint": "check the tab bar, then update WEZTERM_KNOWN_GOOD in utils/lib/status.sh"
+   }
+  },
+  {
+   "id": "gh-guard",
+   "title": "the gh guard is the first gh on PATH",
+   "platforms": [
+    "mac",
+    "linux"
+   ],
+   "owns": [],
+   "check": "gh-guard",
+   "activate": {
+    "kind": "none",
+    "safe": true,
+    "hint": "put ~/.local/bin first on PATH in this shell (BOM.md, Git guards)"
+   }
+  },
+  {
+   "id": "brew-shadow",
+   "title": "no command shadows Homebrew's",
+   "platforms": [
+    "mac"
+   ],
+   "owns": [],
+   "check": "brew-shadow",
+   "activate": {
+    "kind": "none",
+    "safe": true,
+    "hint": "remove the earlier copy from PATH"
+   }
+  },
+  {
+   "id": "wezterm-shadow",
+   "title": "nothing overrides the linked WezTerm config",
+   "platforms": [
+    "mac"
+   ],
+   "owns": [],
+   "check": "wezterm-shadow",
+   "activate": {
+    "kind": "none",
+    "safe": true,
+    "hint": "remove ~/.wezterm.lua or unset WEZTERM_CONFIG_FILE"
+   }
+  },
+  {
+   "id": "packs",
+   "title": "registered packs",
+   "platforms": [
+    "mac",
+    "linux"
+   ],
+   "owns": [
+    "linux/wsl/packs.sh",
+    "utils/lib/packs.sh"
+   ],
+   "check": "packs",
+   "activate": {
+    "kind": "none",
+    "safe": true,
+    "hint": "run dt setup"
+   }
+  },
+  {
+   "id": "vaults",
+   "title": "registered Obsidian vaults",
+   "platforms": [
+    "mac",
+    "linux"
+   ],
+   "owns": [
+    "utils/lib/vaults.sh"
+   ],
+   "check": "vaults",
+   "activate": {
+    "kind": "none",
+    "safe": true,
+    "hint": "run the vault owner for this host (see docs/windows.md for Windows)"
+   }
+  },
+  {
+   "id": "secrets",
+   "title": "secrets (advisory)",
+   "platforms": [
+    "mac",
+    "linux"
+   ],
+   "owns": [],
+   "check": "secrets",
+   "activate": {
+    "kind": "none",
+    "safe": true
+   }
+  },
+  {
+   "id": "brew",
+   "title": "Homebrew packages",
+   "platforms": [
+    "mac"
+   ],
+   "owns": [
+    "packages/Brewfile"
+   ],
+   "check": [
+    "bash",
+    "utils/lib/check.sh",
+    "brew"
+   ],
+   "apply": [
+    "brew",
+    "bundle",
+    "--no-upgrade",
+    "--file=packages/Brewfile"
+   ],
+   "activate": {
+    "kind": "none",
+    "safe": true
+   },
+   "risk": "ask"
+  }
+ ],
+ "unowned": [
+  "utils/lib/check.sh",
+  "utils/lib/mcp_seed.py",
+  "utils/lib/status.sh",
+  "utils/tools/**"
+ ]
+}

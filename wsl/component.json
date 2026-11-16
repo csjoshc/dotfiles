@@ -1,0 +1,21 @@
+{
+ "components": [
+  {
+   "id": "wsl-packages",
+   "title": "WSL package prerequisites and tools",
+   "platforms": [
+    "linux"
+   ],
+   "owns": [],
+   "check": "wsl-packages",
+   "activate": {
+    "kind": "none",
+    "safe": true,
+    "hint": "run dt setup from the primary checkout to install missing packages"
+   }
+  }
+ ],
+ "unowned": [
+  "wsl/**"
+ ]
+}
