@@ -1,0 +1,28 @@
+{
+ "components": [
+  {
+   "id": "local-llm",
+   "title": "qwen-38 local model (opt-in: dt setup --local-llm)",
+   "platforms": [
+    "mac",
+    "linux"
+   ],
+   "installed": "local-llm-installed",
+   "owns": [
+    "llm/**"
+   ],
+   "check": "local-llm",
+   "apply": [
+    "python3",
+    "llm/local_llm.py",
+    "pull"
+   ],
+   "activate": {
+    "kind": "none",
+    "safe": true,
+    "hint": "a missing llama-server or link: run dt setup --local-llm"
+   },
+   "risk": "ask"
+  }
+ ]
+}

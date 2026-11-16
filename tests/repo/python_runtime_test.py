@@ -1,4 +1,4 @@
-"""One tooling interpreter: lib/python_runtime.py names it, platform.lua and components.json agree."""
+"""One tooling interpreter: lib/python_runtime.py names it, platform.lua and the manifest agree."""
 import json
 import re
 import subprocess
@@ -18,7 +18,7 @@ def test_lua_and_manifest_name_the_same_interpreter_as_the_python_helper():
     assert f'"/.local/bin/python{python_runtime.VERSION}"' in lua
     assert '"/usr/bin/python3"' in lua, "Linux keeps the distro interpreter, as tooling_python does"
     assert f'"/.local/bin/python{python_runtime.VERSION}"' in (REPO / "rex/init.lua").read_text()
-    component = next(c for c in json.loads((REPO / "components.json").read_text())["components"]
+    component = next(c for c in json.loads((REPO / "lib/component.json").read_text())["components"]
                      if c["id"] == "python-tooling")
     assert component["platforms"] == ["mac", "linux"], "dt in WSL checks the distro interpreter the same way"
     assert component["check"] == ["python3", "lib/python_runtime.py", "--check"]

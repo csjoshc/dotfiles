@@ -12,7 +12,7 @@ from pathlib import Path
 from types import SimpleNamespace
 from unittest import mock
 
-from dtcase import ROOT, load_dt
+from dtcase import ROOT, load_dt, real_manifest
 
 dt = load_dt()
 
@@ -60,7 +60,7 @@ class HostIdentity(unittest.TestCase):
 
 class ManifestConsistency(unittest.TestCase):
     def test_wsl_harness_check_and_apply_match_bootstrap_parts(self):
-        registry = json.loads((ROOT / "components.json").read_text(encoding="utf-8"))
+        registry = real_manifest()
         harness = next(c for c in registry["components"] if c["id"] == "wsl-harness")
         config = (ROOT / "linux/lib/config.sh").read_text(encoding="utf-8")
         command = re.search(r'python3 "\$REPO/harness/apply\.py" "\$\{args\[@\]\}" \\\n(.*?) \|\| return',
@@ -152,7 +152,7 @@ class WslReport(unittest.TestCase):
             manifest = home / "dt-fixture.json"
             env = {k: v for k, v in os.environ.items() if not k.startswith("DT_")}
             env.update(HOME=str(home), DT_MANIFEST=str(manifest), GIT_CONFIG_GLOBAL=str(home / ".gitconfig"))
-            registry = json.loads((ROOT / "components.json").read_text(encoding="utf-8"))
+            registry = real_manifest()
             names = {"windows-host", "wsl-base", "wsl-harness"}
             manifest.write_text(json.dumps({"components": [c for c in registry["components"] if c["id"] in names]}),
                                 encoding="utf-8")
@@ -181,7 +181,7 @@ class WslReport(unittest.TestCase):
             manifest = home / "dt-fixture.json"
             env = {k: v for k, v in os.environ.items() if not k.startswith("DT_")}
             env.update(HOME=str(home), DT_MANIFEST=str(manifest), GIT_CONFIG_GLOBAL=str(home / ".gitconfig"))
-            registry = json.loads((ROOT / "components.json").read_text(encoding="utf-8"))
+            registry = real_manifest()
             names = {"python-tooling", "herdr-runtime", "herdr-reviewr"}
             manifest.write_text(json.dumps({"components": [c for c in registry["components"] if c["id"] in names]}),
                                 encoding="utf-8")

@@ -1,0 +1,30 @@
+{
+ "components": [
+  {
+   "id": "windows-host",
+   "title": "Windows host setup and WSL foundation",
+   "platforms": [
+    "windows"
+   ],
+   "owns": [],
+   "check": [
+    "pwsh",
+    "-NoProfile",
+    "-NonInteractive",
+    "-ExecutionPolicy",
+    "Bypass",
+    "-File",
+    "windows/check.ps1"
+   ],
+   "check_timeout": 120,
+   "activate": {
+    "kind": "none",
+    "safe": true,
+    "hint": "review drift and reconcile with bootstrap.ps1 from the primary checkout"
+   }
+  }
+ ],
+ "unowned": [
+  "windows/**"
+ ]
+}

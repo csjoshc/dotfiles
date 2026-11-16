@@ -1,11 +1,11 @@
-"""The checkout's components.json: it validates, owns what it runs and ships, and runs every utils/lib/check.sh name."""
-import json
+"""The checkout's manifest (every */component.json fragment merged with components.json): it
+validates, owns what it runs and ships, and runs every utils/lib/check.sh name."""
 import os
 import re
 import sys
 
 import pytest
-from dtcase import ROOT
+from dtcase import ROOT, real_manifest
 
 sys.path.insert(0, str(ROOT / "utils" / "tools"))
 import dt_core  # noqa: E402
@@ -14,16 +14,21 @@ pytestmark = pytest.mark.pure
 
 
 def manifest() -> dict:
-    return json.loads((ROOT / "components.json").read_text())
+    return real_manifest()
+
+
+def entries() -> list[dict]:
+    """Validated entries: a string check or installed is expanded to its check.sh argv."""
+    return dt_core.validate_manifest(manifest())
 
 
 def test_real_manifest_validates():
-    assert len(dt_core.validate_manifest(manifest())) >= 20
+    assert len(entries()) >= 20
 
 
 def test_real_manifest_argv_scripts_inside_owns():
     checked = 0
-    for entry in manifest()["components"]:
+    for entry in entries():
         if not entry["owns"]:
             continue
         for key in ("check", "apply"):
@@ -90,7 +95,7 @@ def test_every_check_sh_name_is_run_by_a_component():
     usage = re.search(r'^names="([^"]*)"', (ROOT / "utils/lib/check.sh").read_text(), re.M)
     assert usage
     run = set()
-    for entry in manifest()["components"]:
+    for entry in entries():
         for key in ("check", "installed"):
             argv = entry.get(key) or []
             argv = argv[1:] if argv[:1] == ["bash"] else argv

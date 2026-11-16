@@ -48,6 +48,13 @@ def load_dt():
     return dt
 
 
+def real_manifest(repo: Path = ROOT) -> dict:
+    """The checkout's manifest data, loaded through dt's own loader (fragments merged with the root
+    components.json); DT_MANIFEST is dropped so the glob path runs."""
+    with mock.patch.dict(os.environ, {k: v for k, v in os.environ.items() if k != "DT_MANIFEST"}, clear=True):
+        return load_dt().load_manifest_data(str(repo))
+
+
 
 _TEMPLATE: Path | None = None
 GIT_ENV = {"GIT_CONFIG_GLOBAL": os.devnull, "GIT_CONFIG_NOSYSTEM": "1"}

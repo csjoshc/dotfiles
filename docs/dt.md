@@ -32,7 +32,17 @@ Run apply operations from the primary checkout.
 
 ## Components
 
-The manifest is `components.json`; one component is one set of owned paths plus the check, apply and activation for them.
+The manifest is one `component.json` fragment per folder plus the root `components.json`, which keeps
+the checkout-level `unowned` globs; dt globs `*/component.json` and merges them (DT_MANIFEST overrides
+with a single file, as before). One component is one set of owned paths plus the check, apply and
+activation for them. A fragment lives in the folder its entries are about — but only when the
+entry names no path in another folder that folder does not already read: a fragment is a file of the
+folder, so a path it names is a real read edge in the coupling graph. An entry spanning folders
+(rex, wsl-base, skills) is checkout wiring and stays in the root `components.json`, or moves to
+`utils/` when utils already reads every folder it names (brew names packages/Brewfile; check.sh does
+too, so brew sits in utils/component.json).
+In `check` or `installed`, a string dispatches through `utils/lib/check.sh`: `"check": "base-links"`
+means `["utils/lib/check.sh", "base-links"]`.
 `vscode` and `obsidian` are notify-only: `dt` writes nothing there and shows `pending-activation` with a hint.
 The `herdr-reviewr` component (Mac) is report only: it skips a machine without the reviewr plugin and prints the pinned reinstall command for an off-pin one.
 `dt up` never runs that command, because it is a networked third-party build.

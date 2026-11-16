@@ -42,10 +42,21 @@ def _validate_entry(raw: Any, where: str) -> dict[str, Any]:
     platforms = raw.get("platforms", ["mac"])
     if not isinstance(platforms, list) or not all(isinstance(p, str) for p in platforms):
         raise ManifestError(f"{name}: platforms must be a list of strings")
+    # A string installed or check runs the shared dispatcher: "check": "base-links" is
+    # ["utils/lib/check.sh", "base-links"], so a folder's fragment spells no path for it.
+    probes = {}
     for key in ("installed", "check", "apply"):
-        if raw.get(key) is not None and not _argv(raw[key]):
-            raise ManifestError(f"{name}: {key} must be an argv list, not a string")
-    if not owns and raw.get("check") is None:
+        value = raw.get(key)
+        if isinstance(value, str) and key in ("installed", "check"):
+            if not value.split():
+                raise ManifestError(f"{name}: {key} names no check.sh action")
+            value = [SHARED_SCRIPTS[0], *value.split()]
+        if value is not None and not _argv(value):
+            what = "an argv list or a check.sh dispatch string" if key in ("installed", "check") else "an argv list, not a string"
+            raise ManifestError(f"{name}: {key} must be {what}")
+        probes[key] = value
+    installed, check, apply = probes["installed"], probes["check"], probes["apply"]
+    if not owns and check is None:
         raise ManifestError(f"{name}: a check-only component (owns empty) needs a check")
     activate = raw.get("activate") or {"kind": "none", "safe": True}
     if not isinstance(activate, dict) or activate.get("kind") not in ACTIVATE_KINDS:
@@ -61,8 +72,8 @@ def _validate_entry(raw: Any, where: str) -> dict[str, Any]:
     risk = raw.get("risk", "safe")
     if risk not in RISKS:
         raise ManifestError(f"{name}: risk must be one of {', '.join(RISKS)}")
-    return {"id": cid, "title": raw.get("title", cid), "platforms": platforms, "installed": raw.get("installed"),
-            "owns": owns, "check": raw.get("check"), "apply": raw.get("apply"),
+    return {"id": cid, "title": raw.get("title", cid), "platforms": platforms, "installed": installed,
+            "owns": owns, "check": check, "apply": apply,
             "activate": {"safe": True, **activate}, "risk": risk, "apply_timeout": raw.get("apply_timeout"),
             "check_timeout": raw.get("check_timeout")}
 

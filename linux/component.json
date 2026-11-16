@@ -1,0 +1,22 @@
+{
+ "components": [
+  {
+   "id": "herdr-runtime",
+   "title": "Herdr Linux runtime (manual prerequisite)",
+   "platforms": [
+    "linux"
+   ],
+   "owns": [],
+   "check": [
+    "herdr",
+    "--version"
+   ],
+   "apply": null,
+   "activate": {
+    "kind": "none",
+    "safe": true,
+    "hint": "install Herdr inside WSL using its upstream instructions in BOM.md; no Windows executable or automatic fallback"
+   }
+  }
+ ]
+}

@@ -1,0 +1,26 @@
+{
+ "components": [
+  {
+   "id": "freebuff-herdr",
+   "title": "Freebuff build reports to Herdr (local patch)",
+   "platforms": [
+    "mac",
+    "linux"
+   ],
+   "owns": [
+    "freebuff/build-herdr.sh",
+    "freebuff/patches/**"
+   ],
+   "check": [
+    "bash",
+    "freebuff/build-herdr.sh",
+    "--installed"
+   ],
+   "activate": {
+    "kind": "none",
+    "safe": true,
+    "hint": "run dt setup; it rebuilds the pinned Freebuff release"
+   }
+  }
+ ]
+}

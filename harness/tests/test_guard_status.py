@@ -79,7 +79,7 @@ class TestGuardStatus(HarnessCase):
             {'type': 'command', 'command': 'touch ' + shlex.quote(str(marker))}]}]}})
         # dt skips the other platform's component, so status would pass without running a check.
         here = 'mac' if sys.platform == 'darwin' else 'linux'
-        registry = json.loads((HARNESS.parent / 'components.json').read_text())['components']
+        registry = json.loads((HARNESS / 'component.json').read_text())['components']
         component = next(c for c in registry
                          if c['id'] in ('harness', 'wsl-harness') and here in c['platforms'])
         profile = component['check'][component['check'].index('--profile') + 1]
