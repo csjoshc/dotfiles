@@ -6,7 +6,7 @@
 
 import {
   bridgeMessage, cutPassage, drawMarks, highlightMessage, initMessage, keepsRoute, modeMessage, onMoved,
-  pickTarget, readElement, reportTaken, requestFor, shownText,
+  pickKey, pickTarget, readElement, reportTaken, requestFor, shownText,
 } from "./capture.js";
 
 // The server serves this file from /p/<signed id>/client/, so its own URL names the page it
@@ -235,7 +235,11 @@ const setPicking = (on) => {
 };
 toggle.addEventListener("click", () => setPicking(!picking));
 // Esc pressed in the shell, where the keyboard is after a click, closes the comment box as well.
-document.addEventListener("keydown", (e) => { if (e.key === "Escape") { hide(); setPicking(false); } });
+// `c` presses the Comment toggle from the keyboard, in the shell as in the page by way of the bridge.
+document.addEventListener("keydown", (e) => {
+  if (e.key === "Escape") { hide(); setPicking(false); }
+  else if (pickKey(e)) setPicking(!picking);
+});
 
 // What `doc` holds that is never text the page shows: source the browser runs or keeps aside.
 const NEVER_SHOWN = "script, style, noscript, template";
@@ -316,6 +320,8 @@ if (frame) {
     } else if (message.type === "escape") {
       // Esc in the page turns the toggle off and closes no box: nothing a page says discards a comment.
       setPicking(false);
+    } else if (message.type === "pick-toggle") {
+      setPicking(!picking);
     } else if (!pending) {
       // Taken only while the box is closed: an open box is about what it shows, so a page that names
       // another target after the user's click changes neither what is filed nor what was typed.

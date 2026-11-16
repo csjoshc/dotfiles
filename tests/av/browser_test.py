@@ -836,6 +836,41 @@ def test_an_html_page_opens_ready_to_pick_and_esc_leaves_picking(page, press_pag
     assert passage_on(page, PRESSES) == "Pressed 1 times"
 
 
+def test_c_toggles_picking_and_a_c_typed_in_a_field_does_not(page, opened):
+    field = f'<input {placed(0)} aria-label="Field">'
+    button = f'<button {placed(2)} onclick="state.textContent = `Pressed ${{++presses}} times`">Press</button>'
+    opened(field, *shows(PRESSES, 'let presses = 0\nstate.textContent = "Not pressed"'), button)
+    assert wait_for(lambda: passage_on(page, PRESSES), "the page to report a selection") == "Not pressed"
+
+    # Esc in the page leaves picking, and c there enters it again and leaves it: a click between is the page's.
+    click_at(page, at(BELOW, 1))
+    page("press", "Escape")
+    assert wait_for(lambda: not picking(page), "the toggle to leave picking")
+    page("press", "c")
+    assert wait_for(lambda: picking(page), "the toggle to enter picking")
+    page("press", "c")
+    assert wait_for(lambda: not picking(page), "the toggle to leave picking again")
+    click_at(page, at(2, 20))
+    assert stays_closed(page)
+    assert passage_on(page, PRESSES) == "Pressed 1 times"
+
+    # A c typed into the page's field is a letter, not the key: picking stays off.
+    click_at(page, at(0, 100))
+    page("press", "c")
+    assert not wait_for(lambda: picking(page), "picking to start while typing", seconds=1, fail=False)
+
+    # In the shell the key works the same: a click on the panel gives it the keyboard, a c in the
+    # message box is a letter.
+    page("click", "#av-status")
+    page("press", "c")
+    assert wait_for(lambda: picking(page), "picking to start from the shell")
+    page("press", "c")
+    assert wait_for(lambda: not picking(page), "picking to leave from the shell")
+    page("click", "#av-input")
+    page("press", "c")
+    assert not wait_for(lambda: picking(page), "picking to start in the message box", seconds=1, fail=False)
+
+
 def test_esc_pressed_in_the_page_leaves_picking_and_keeps_an_open_comment_box(page, press_page):
     assert wait_for(lambda: passage_on(page, PRESSES), "the page to report a selection") == "Not pressed"
     click_at(page, at(0, 20))

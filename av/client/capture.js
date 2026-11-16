@@ -277,12 +277,12 @@ const routeOf = (data, cap) => {
 };
 
 // A message from a framed page as the shell takes it, or null for one it drops. Any script in the
-// frame can post one, so a message is page data: it is one of the four types the bridge sends, each
+// frame can post one, so a message is page data: it is one of the five types the bridge sends, each
 // value it holds is a string within its cap, and only the fields of its shape come through. `caps`
 // is what the kinds registry allows each kind: {comment: {selection, prefix, suffix, route}, element: {...}}.
 export function bridgeMessage(data, caps) {
   if (!data || typeof data !== "object") return null;
-  if (data.type === "ready" || data.type === "escape") return { type: data.type };
+  if (data.type === "ready" || data.type === "escape" || data.type === "pick-toggle") return { type: data.type };
   if (data.type === "selected") {
     const { selection, prefix, suffix } = caps.comment;
     const passage = strings(data.passage, ["exact", "prefix", "suffix"], { exact: selection, prefix, suffix });
@@ -309,6 +309,15 @@ export function bridgeMessage(data, caps) {
 export function reportTaken(type, picking) {
   if (picking) return { keyboard: true };
   return type === "selected" ? { keyboard: false } : null;
+}
+
+// Whether a key press is the Comment toggle's key, `c`, as the user means it: a bare one. A
+// modifier held makes it the page's own shortcut, and one pressed in a field is a letter typed.
+export function pickKey(event) {
+  return (
+    event.key === "c" && !event.metaKey && !event.ctrlKey && !event.altKey &&
+    !(event.target instanceof Element && event.target.closest("input, textarea, select, [contenteditable]"))
+  );
 }
 
 // Whether a comment keeps the route its page was on when it was made. One on an app does: the route

@@ -316,6 +316,7 @@ def test_a_bridge_message_of_the_wrong_shape_or_over_a_cap_is_dropped(answers):
     passed = {
         "ready": ({"type": "ready"}, {"type": "ready"}),
         "escape": ({"type": "escape"}, {"type": "escape"}),
+        "pick-toggle": ({"type": "pick-toggle"}, {"type": "pick-toggle"}),
         "selected": (SELECTED, SELECTED),
         "a passage and its context at their caps": (at_the_caps, at_the_caps),
         "a passage with nothing before or after it": (selected(prefix="", suffix=""), selected(prefix="", suffix="")),

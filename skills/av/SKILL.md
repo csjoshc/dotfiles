@@ -24,7 +24,7 @@ The file on disk is the source of truth: the page re-renders when it changes, so
    Done when the command prints the page URL.
 2. Tell the user in one line that the page is open in their browser, where they can comment.
    A doc or an HTML page opens ready to comment: a click points at an element, and does not follow a link or press a button.
-   When the page has links or controls to use, add that Esc, or the **Comment** toggle in the panel, gives clicks back to the page.
+   When the page has links or controls to use, add that `c` presses the **Comment** toggle too, and Esc gives clicks back to the page.
    End the turn.
    Claude Code, omp and opencode sessions get each request as a message of its own, which starts a turn.
    A Devin session gets them with the user's next message, so ask the user to send any message in this pane once they have commented.
@@ -41,7 +41,7 @@ The app runs there in a frame, through a proxy, under an address of `av`'s own, 
 Then do step 2 above, and say how to comment on an app:
 
 - The app opens in normal use: clicks go to the app.
-- The **Comment** toggle in the panel makes a click point at an element instead; Esc turns it off.
+- The **Comment** toggle in the panel, or `c`, makes a click point at an element instead; Esc or `c` again turns it off.
 - Selecting text offers a comment either way.
 
 A URL that is not `http://` on `localhost`, `127.x.x.x` or `[::1]`, or that does not answer with HTML within 2 seconds, opens in the browser without comments.

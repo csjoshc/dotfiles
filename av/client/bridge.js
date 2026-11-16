@@ -1,11 +1,11 @@
 // The bridge: av's script in a framed page, loaded by the tag the content port adds. It tells the
 // page's shell that it is here, which passage the user selected, which element they clicked while
-// picking, the route the page was on each time, and that Esc was pressed. It marks the targets the
-// shell names, in an overlay of its own.
+// picking, the route the page was on each time, and that Esc or the Comment key was pressed. It
+// marks the targets the shell names, in an overlay of its own.
 // That is all it can do: a frame has no way to file a request, and the shell treats each message as
 // page data.
 
-import { cutPassage, drawMarks, onMoved, pickTarget, readElement, sameTarget, shownText } from "./capture.js";
+import { cutPassage, drawMarks, onMoved, pickKey, pickTarget, readElement, sameTarget, shownText } from "./capture.js";
 
 // The overlay: a layer over the window where the marks are drawn. It is in a shadow tree, so the
 // page's styles do not reach it, its own do not reach the page, and no element of the page is
@@ -137,6 +137,7 @@ onMoved(document.documentElement, draw);
 
 document.addEventListener("keydown", (event) => {
   if (event.key === "Escape") tell({ type: "escape" });
+  else if (pickKey(event)) tell({ type: "pick-toggle" });
 });
 
 // `ready` holds nothing, so it may go to a parent on any origin: the bridge does not know its
