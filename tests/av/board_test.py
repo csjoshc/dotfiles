@@ -2,6 +2,8 @@
 
 import json
 import os
+import threading
+import time
 from datetime import UTC, datetime, timedelta
 from html import escape, unescape
 from html.parser import HTMLParser
@@ -669,3 +671,82 @@ def test_registered_boards_are_read_from_the_page_registry(tmp_path: Path, monke
     registry.save_page("new", str(board.page_path(north)))
     # One per repo whose page file is there, by the page it was last opened under.
     assert board.registered() == {north: "new", south: "south"}
+
+
+def _answers(monkeypatch, *issues):
+    """bd's two answers, held in a dict a test changes to move the data on."""
+    answers = {"export": "\n".join(json.dumps(i) for i in issues), "ready": "[]"}
+    monkeypatch.setattr(board, "_bd", lambda project, *args: answers[args[0]])
+    return answers
+
+
+def test_refresh_swaps_the_page_so_a_reader_of_the_old_one_keeps_a_whole_page(tmp_path: Path, monkeypatch):
+    answers = _answers(monkeypatch, _issue("p-1", title="first name"))
+    page = board.refresh(tmp_path)
+    assert page is not None
+    old = page.read_text()
+    with page.open() as reader:
+        answers["export"] = json.dumps(_issue("p-1", title="second name"))
+        board.refresh(tmp_path)
+        assert reader.read() == old
+    assert "second name" in page.read_text()
+    assert sorted(p.name for p in page.parent.iterdir()) == ["index.html", "snapshot.txt"]
+
+
+def test_a_refresh_that_failed_to_write_the_page_is_done_again(tmp_path: Path, monkeypatch):
+    answers = _answers(monkeypatch, _issue("p-1", title="first name"))
+    page = board.refresh(tmp_path)
+    assert page is not None
+    answers["export"] = json.dumps(_issue("p-1", title="second name"))
+    with monkeypatch.context() as broken:
+        broken.setattr(board, "page", lambda data, name: 1 / 0)
+        with pytest.raises(ZeroDivisionError):
+            board.refresh(tmp_path)
+    board.refresh(tmp_path)
+    assert "second name" in page.read_text()
+
+
+def test_the_watcher_ends_once_nothing_changed_for_the_idle_limit(tmp_path: Path, monkeypatch):
+    answers = _answers(monkeypatch, _issue("p-1", title="first name"))
+    page = board.refresh(tmp_path)
+    assert page is not None
+    answers["export"] = json.dumps(_issue("p-1", title="second name"))
+    # Returning at all is the point: the page file is still there.
+    board.watch(tmp_path, poll=0.01, idle=0.2)
+    assert "second name" in page.read_text()
+
+
+def test_the_watcher_outlives_a_read_it_cannot_use(tmp_path: Path, monkeypatch, capsys):
+    answers = _answers(monkeypatch, _issue("p-1", title="first name"))
+    page = board.refresh(tmp_path)
+    assert page is not None
+    reads = iter(["not json\n", json.dumps({"title": "no id"}), json.dumps(_issue("p-1", title="second name"))])
+    good = answers["ready"]
+    monkeypatch.setattr(board, "_bd", lambda project, *args: next(reads, None) if args[0] == "export" else good)
+    board.watch(tmp_path, poll=0.01, idle=0.2)
+    assert "second name" in page.read_text()
+    assert capsys.readouterr().err.count("av board: refresh failed") == 2
+
+
+def test_a_board_has_one_watcher_and_a_live_pid_is_not_one(tmp_path: Path, monkeypatch):
+    _answers(monkeypatch, _issue("p-1"))
+    page = board.refresh(tmp_path)
+    assert page is not None
+    # What a watcher killed long ago left behind, were its pid since given to this process.
+    (page.parent / "watch.pid").write_text(str(os.getpid()))
+    assert not board.watch_running(tmp_path)
+    first = threading.Thread(target=board.watch, args=(tmp_path,), kwargs={"poll": 0.01, "idle": 60})
+    first.start()
+    try:
+        while first.is_alive() and not board.watch_running(tmp_path):
+            time.sleep(0.01)
+        assert board.watch_running(tmp_path)
+        # The second finds the board taken and leaves at once, far inside its own idle limit.
+        second = threading.Thread(target=board.watch, args=(tmp_path,), kwargs={"poll": 0.01, "idle": 60})
+        second.start()
+        second.join(5)
+        assert not second.is_alive() and first.is_alive()
+    finally:
+        page.unlink()
+        first.join(5)
+    assert not board.watch_running(tmp_path)

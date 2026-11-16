@@ -18,8 +18,8 @@ counts and a link to that board. It is written once per run, with no watcher, an
 
 from __future__ import annotations
 
+import fcntl
 import json
-import os
 import re
 import subprocess
 import sys
@@ -27,10 +27,12 @@ import time
 from datetime import UTC, datetime
 from html import escape
 from pathlib import Path
+from typing import IO
 
 from avlib import core, pages, pulls, registry, render, subjects, sweep
 
 POLL = 2.0  # seconds between bd reads in the watcher
+IDLE = 30 * 60.0  # seconds without a change or an `av board` before the watcher ends
 # One board per repo. Its own directory keeps the dir-mtime reload off pages for diffs.
 _DIR = (".agent-local", "av", "board")
 
@@ -48,8 +50,8 @@ def is_page(path: Path) -> bool:
     return len(path.parents) > len(_DIR) and path == page_path(path.parents[len(_DIR)])
 
 
-def pid_path(top: Path) -> Path:
-    return top.joinpath(*_DIR, "watch.pid")
+def lock_path(top: Path) -> Path:
+    return top.joinpath(*_DIR, "watch.lock")
 
 
 def _bd(project: Path, *args: str) -> str | None:
@@ -613,144 +615,8 @@ const ago = () => {
 };
 """
 
-# The address says which view and which task are shown (#run=<view>&task=<bead>), so a reload by the dir
-# watcher, a link from a ticket page and the back button all land on the same thing. The script also
-# places the graph: the page says each node's column and row, and the width decides the rest.
-_JS = r"""
-const KEY = "av-board:" + location.pathname;
-const views = [...document.querySelectorAll(".orch-view")];
-const NODE_H = 66;
-
-const read = () => {
-  const asked = new URLSearchParams(location.hash.slice(1));
-  let view = views.find((v) => v.dataset.run === asked.get("run")) ?? views[0];
-  let task = asked.get("task");
-  const holds = (v) => v.querySelector('[data-task="' + CSS.escape(task ?? "") + '"]');
-  if (task && !holds(view)) view = views.find(holds) ?? view;
-  if (!task || !holds(view)) task = view.dataset.initial;
-  return { view, task };
-};
-
-const place = (view) => {
-  const board = view.querySelector(".orch-board[data-edges]");
-  if (!board || !board.clientWidth) return;
-  const canvas = board.querySelector(".orch-canvas");
-  const nodes = [...board.querySelectorAll(".orch-node")];
-  const cols = Math.max(...nodes.map((n) => +n.dataset.col)) + 1;
-  const inCol = (c) => nodes.filter((n) => +n.dataset.col === c).length;
-  const rows = Math.max(...Array.from({ length: cols }, (_, c) => inCol(c)));
-  const vertical = board.clientWidth < 520;
-  const pad = 17, gap = vertical ? 24 : cols > 3 ? 28 : 48;
-  const width = vertical ? board.clientWidth : Math.max(board.clientWidth, cols * 132 + (cols - 1) * gap + pad * 2);
-  const room = width - pad * 2;
-  const w = vertical ? Math.min(176, (room - 12 * (rows - 1)) / rows) : Math.min(190, (room - gap * (cols - 1)) / cols);
-  const step = cols === 1 ? 0 : Math.min((room - w) / (cols - 1), w + 96);
-  const first = (width - (step * (cols - 1) + w)) / 2;
-  const height = vertical ? cols * (NODE_H + gap) + 12 : Math.max(180, rows * (NODE_H + 14) + 36);
-  canvas.style.width = width + "px";
-  canvas.style.height = height + "px";
-  const at = new Map();
-  for (const n of nodes) {
-    const c = +n.dataset.col, off = +n.dataset.row - (inCol(c) - 1) / 2;
-    const x = vertical ? (width - w) / 2 + off * (w + 12) : first + step * c;
-    const y = vertical ? 18 + c * (NODE_H + gap) : (height - NODE_H) / 2 + off * (NODE_H + 14);
-    at.set(n.dataset.task, { x, y });
-    Object.assign(n.style, { left: x + "px", top: y + "px", width: w + "px", height: NODE_H + "px" });
-  }
-  const chosen = view.querySelector('.orch-node[aria-pressed="true"]')?.dataset.task;
-  const head = (cls) => '<marker id="arrow' + cls + '" markerWidth="8" markerHeight="8" markerUnits="userSpaceOnUse" refX="7" refY="4" orient="auto"><path class="' + cls + '" d="M1 1L7 4L1 7"/></marker>';
-  const paths = JSON.parse(board.dataset.edges).map(([a, b, kind]) => {
-    const from = at.get(a), to = at.get(b), on = a === chosen || b === chosen;
-    const x1 = from.x + (vertical ? w / 2 : w), y1 = from.y + (vertical ? NODE_H : NODE_H / 2);
-    const x2 = to.x + (vertical ? w / 2 : -5), y2 = to.y + (vertical ? -5 : NODE_H / 2);
-    const mx = (x1 + x2) / 2, my = (y1 + y2) / 2;
-    const d = vertical ? `M${x1},${y1} C${x1},${my} ${x2},${my} ${x2},${y2}` : `M${x1},${y1} C${mx},${y1} ${mx},${y2} ${x2},${y2}`;
-    return { on, html: `<path class="edge-${kind}${on ? " edge-on" : ""}" d="${d}" marker-end="url(#arrow${on ? "edge-on" : ""})"/>` };
-  });
-  const svg = board.querySelector("svg");
-  svg.setAttribute("viewBox", `0 0 ${width} ${height}`);
-  svg.innerHTML = "<defs>" + head("") + head("edge-on") + "</defs>" + paths.sort((p, q) => p.on - q.on).map((p) => p.html).join("");
-};
-
-const show = () => {
-  const { view, task } = read();
-  for (const v of views) v.hidden = v !== view;
-  for (const tab of document.querySelectorAll(".orch-run[data-run]"))
-    tab.dataset.run === view.dataset.run ? tab.setAttribute("aria-current", "page") : tab.removeAttribute("aria-current");
-  for (const pick of view.querySelectorAll(".orch-node, .orch-row-task")) {
-    const on = pick.dataset.task === task;
-    pick.setAttribute("aria-pressed", String(on));
-    pick.closest("tr")?.classList.toggle("orch-current", on);
-  }
-  for (const detail of document.querySelectorAll(".orch-detail")) detail.hidden = detail.dataset.task !== task;
-  const { done, total } = view.dataset;
-  document.querySelector('[data-slot="done"]').textContent = `${done} / ${total} done`;
-  document.title = `${view.dataset.title} · ${document.body.dataset.project} board`;
-  view.querySelector(".orch-current")?.scrollIntoView({ block: "nearest" });
-  document.querySelector('.orch-run[aria-current="page"]')?.scrollIntoView({ block: "nearest", inline: "nearest" });
-  Object.assign(document.querySelector(".orch-progress progress"), { max: +total || 1, value: +done });
-  place(view);
-  sessionStorage.setItem(KEY, JSON.stringify({ hash: location.hash, y: scrollY }));
-};
-
-const go = (run, task) => {
-  location.hash = "run=" + encodeURIComponent(run) + (task ? "&task=" + encodeURIComponent(task) : "");
-};
-document.addEventListener("click", (event) => {
-  const copy = event.target.closest("[data-copy]");
-  if (copy) {
-    // A sandboxed frame has no clipboard permission: the old command works from a click.
-    const held = Object.assign(document.createElement("textarea"), { value: copy.dataset.copy });
-    document.body.append(held);
-    held.select();
-    const done = document.execCommand("copy");
-    held.remove();
-    copy.textContent = done ? "Copied" : "Select it";
-    setTimeout(() => { copy.textContent = "Copy"; }, 1500);
-    return;
-  }
-  const ask = event.target.closest("[data-av-ask]");
-  if (ask) {
-    // av's bridge reports the press to the shell, which files the request: the page says only that it was made.
-    ask.textContent = "Asked";
-    setTimeout(() => { ask.textContent = "Ask"; }, 1500);
-    return;
-  }
-  const pick = event.target.closest("[data-task]:is(button)");
-  if (pick) go(read().view.dataset.run, pick.dataset.task);
-});
-// Arrows (or j and k) walk the tasks of the view in the table's order; [ and ] walk the views.
-document.addEventListener("keydown", (event) => {
-  if (event.metaKey || event.ctrlKey || event.altKey || event.target.closest("input, textarea, select")) return;
-  const { view, task } = read();
-  const step = { ArrowDown: 1, j: 1, ArrowUp: -1, k: -1 }[event.key];
-  const turn = { "]": 1, "[": -1 }[event.key];
-  if (step) {
-    const rows = [...view.querySelectorAll(".orch-row-task")].map((row) => row.dataset.task);
-    const next = rows[rows.indexOf(task) + step];
-    if (next) go(view.dataset.run, next);
-    event.preventDefault();
-  } else if (turn && views.length > 1) {
-    go(views[(views.indexOf(view) + turn + views.length) % views.length].dataset.run);
-  }
-});
-addEventListener("hashchange", show);
-addEventListener("resize", () => place(read().view));
-addEventListener("scroll", () => sessionStorage.setItem(KEY, JSON.stringify({ hash: location.hash, y: scrollY })), { passive: true });
-
-addEventListener("DOMContentLoaded", () => {
-  let y = 0;
-  try {
-    const kept = JSON.parse(sessionStorage.getItem(KEY) || "{}");
-    if (!location.hash && kept.hash) history.replaceState(null, "", kept.hash);
-    y = kept.y || 0;
-  } catch {}
-  show();
-  scrollTo(0, y);
-  ago();
-  setInterval(ago, 60000);
-});
-"""
+# Inlined at render: the page is one file that needs nothing beside it.
+_JS = (Path(__file__).resolve().parents[1] / "client" / "board.js").read_text()
 
 # The task-orchestration layout: tabs of views, a dependency graph on a dotted canvas, a table of tasks
 # and a side panel of the chosen task. Every colour is a palette variable or a mix of two.
@@ -938,8 +804,11 @@ def snapshot_path(path: Path) -> Path:
 
 
 def _write(path: Path, text: str) -> None:
+    """Swapped in whole: the server never reads half a page."""
     if not path.exists() or path.read_text() != text:
-        path.write_text(text)
+        part = path.with_name(path.name + ".part")
+        part.write_text(text)
+        part.replace(path)
 
 
 def refresh(project: Path, path: Path | None = None) -> Path | None:
@@ -960,43 +829,70 @@ def refresh(project: Path, path: Path | None = None) -> Path | None:
     for old in path.parent.glob("spec-*.html"):
         if old.name not in wanted:
             old.unlink()
+    _write(path, page(data, project.name))
+    # Last: a snapshot says the page is current, so a write that failed above is done again.
     snapshot_path(path).write_text(text)
-    path.write_text(page(data, project.name))
     return path
 
 
-def watch(project: Path) -> None:
-    """The detached refresh loop `av board` leaves behind; dies with the page file."""
-    path = page_path(project)
-    pid_path(project).write_text(str(os.getpid()))
+def _mtime(path: Path) -> float:
     try:
-        while path.exists():
-            refresh(project, path)
-            time.sleep(POLL)
-    finally:
-        pid_path(project).unlink(missing_ok=True)
+        return path.stat().st_mtime
+    except OSError:
+        return 0.0
+
+
+def _locked(held: IO[str]) -> bool:
+    try:
+        fcntl.flock(held, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except OSError:
+        return False
+    return True
+
+
+def watch(project: Path, poll: float = POLL, idle: float = IDLE) -> None:
+    """The detached refresh loop `av board` leaves behind, one per board: it holds the lock for its
+    life. It ends with the page file, or once the data and `av board` have both been quiet for `idle`:
+    the registry keeps a page's row for weeks after its tab closed and only the server knows who is
+    subscribed, so nothing a second process can read says whether the board is still open."""
+    path, lock = page_path(project), lock_path(project)
+    lock.parent.mkdir(parents=True, exist_ok=True)
+    with lock.open("a") as held:
+        if not _locked(held):
+            return
+        lock.touch()
+        while path.exists() and time.time() - max(_mtime(lock), _mtime(snapshot_path(path))) < idle:
+            try:
+                refresh(project, path)
+            # One bd answer that does not parse, or a file gone mid-read: the next poll reads again.
+            except (OSError, ValueError, KeyError, TypeError, AttributeError) as err:
+                print(f"av board: refresh failed: {err!r}", file=sys.stderr, flush=True)
+            time.sleep(poll)
 
 
 def watch_running(top: Path) -> bool:
+    """Whether a watcher holds the board's lock; a pid file would read a reused pid as one."""
     try:
-        os.kill(int(pid_path(top).read_text().strip()), 0)
-        return True
-    except (OSError, ValueError):
+        with lock_path(top).open("a") as held:
+            return not _locked(held)
+    except OSError:
         return False
 
 
 def ensure_watcher(top: Path) -> None:
+    lock_path(top).parent.mkdir(parents=True, exist_ok=True)
+    # `av board` was run: a watcher that is there counts its idle time from now.
+    lock_path(top).touch()
     if watch_running(top):
         return
-    pid_path(top).parent.mkdir(parents=True, exist_ok=True)
-    log = (top.joinpath(*_DIR) / "watch.log").open("a")
-    subprocess.Popen(
-        [sys.executable, str(Path(__file__).resolve().parent.parent / "av.py"), "board", "--watch", str(top)],
-        cwd=top,
-        stdout=log,
-        stderr=log,
-        start_new_session=True,
-    )
+    with (top.joinpath(*_DIR) / "watch.log").open("a") as log:
+        subprocess.Popen(
+            [sys.executable, str(Path(__file__).resolve().parent.parent / "av.py"), "board", "--watch", str(top)],
+            cwd=top,
+            stdout=log,
+            stderr=log,
+            start_new_session=True,
+        )
 
 
 def hub_path() -> Path:
