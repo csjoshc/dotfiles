@@ -122,21 +122,22 @@ The target shape for the top-level folders is a tree: no cycle, two or three chi
 `tests/seams.toml` holds each folder's interface as a hand-kept list, and its reader saw Python and shell paths spelled from `$REPO`: 130 cross-folder reads.
 
 **Decision:** the measure is Lakos's NCCD (Large-Scale C++ Software Design, 1996), with a top-level folder as the component.
-`tests/repo/nccd.py` computes it on each run from what `tests/repo/reads.py` sees, and nothing is stored: a PR that moves a dependency between folders states CCD and NCCD on `main` and on its branch.
-`reads.py` takes one rule to every language: a read is a path the code anchors (a whole string or word, or a path after a variable, a separator or `..`), and a path in a sentence, a comment or a docstring is a mention.
+`skills/hooks/coupling.py` computes it on each run from the reads it finds, and nothing is stored: a PR that moves a dependency between folders states CCD and NCCD on `main` and on its branch.
+Its reader takes one rule to every language: a read is a path the code anchors (a whole string or word, or a path after a variable, a separator or `..`), and a path in a sentence, a comment or a docstring is a mention.
 It reads Python, shell, Lua, PowerShell, JavaScript and TypeScript, and the JSON, TOML, YAML and tmux files that name paths as data, so a path moved from code into a registry file still counts.
 
 | On `main` at this change | Reads | Links | CCD | NCCD | Folders in a cycle |
 |---|---|---|---|---|---|
 | The reader behind `tests/seams.toml` | 130 | 56 | 226 | 2.32 | 10 |
-| `reads.py` now | 294 | 82 | 357 | 3.67 | 14 |
+| `coupling.py` | 294 | 82 | 357 | 3.67 | 14 |
 
 Both rows count all 25 top-level folders; a balanced binary tree of 25 has CCD 97.
 The 14 folders are one cycle, and the cheapest way out of it moves 27 reads behind 14 links, for CCD 171 and NCCD 1.76.
 `utils` has 20 direct children and seven folders read it: it is both the installer that links the other folders and the helper library they load.
 
-`tests/seams.toml` and its test keep the earlier reader, since the list would need 77 more lines under the new one; a check derived from the committed code is to replace both.
-Not seen by `reads.py`: a path built at run time, a file reached through the link `bootstrap.sh` installs (`~/.local/bin/...`), and what a test reads (tests are left out as sources).
+`tests/seams.toml` and its test keep the earlier reader (`tests/repo/reads.py`), since the list would need 77 more lines under the new one; a check derived from the committed code is to replace both.
+The reader and the measure sit beside `skills/hooks/edit_check.py`, the hook that runs on every edit in any repo, so that check can use them; they read only what git tracks in the checkout they run in.
+Not seen by the reader: a path built at run time, a file reached through the link `bootstrap.sh` installs (`~/.local/bin/...`), and what a test reads (tests are left out as sources).
 A variable that holds a pack directory reads as the checkout (`utils/lib/packs.sh`, `$dir/git/gitconfig.local.example`).
 
 Rejected:

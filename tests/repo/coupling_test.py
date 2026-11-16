@@ -1,0 +1,25 @@
+"""skills/hooks/coupling.py reads every tracked source of this checkout, and its report counts every folder."""
+
+import sys
+from pathlib import Path
+
+REPO = Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(REPO / "skills/hooks"))
+import coupling  # noqa: E402
+
+
+def test_every_crossing_is_by_non_test_code_and_leaves_its_folder():
+    repo = coupling.checkout(REPO)
+    found = coupling.crossings(repo)
+    assert found, "the reader found nothing"
+    assert [src for src, _ in found if coupling.is_test(src)] == []
+    assert [(src, path) for src, path in found if coupling.folder(src) == coupling.folder(path)] == []
+    assert [path for _, path in found if path.rstrip("/") not in repo.files | repo.dirs] == []
+
+
+def test_the_report_counts_every_top_level_folder(monkeypatch, capsys):
+    monkeypatch.chdir(REPO)
+    assert coupling.main([]) == 0
+    out = capsys.readouterr().out
+    assert out.startswith(f"folders {len({coupling.folder(p) for p in coupling.checkout(REPO).files})}, ")
+    assert "\nCCD " in out and " NCCD " in out

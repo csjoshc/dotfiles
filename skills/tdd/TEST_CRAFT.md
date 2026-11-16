@@ -77,7 +77,7 @@ At load 9-12 on 16 cores one start cost git 20-40 ms, python3 40-90 ms, ps 73 ms
   Known limits: the gate reads the map from the working tree, not the pushed sha, and a selected suite that skipped for a missing prerequisite passes under `--changed`.
   Each folder's interface is declared in `tests/seams.toml`, and `tests/repo/seams_test.py` fails when code in one folder reads an undeclared path of another.
   That check sees Python strings and imports and shell paths spelled from `$REPO`.
-  `tests/repo/nccd.py` measures the whole folder graph (CCD, NCCD, each cycle and the cheapest way out of it) from `tests/repo/reads.py`, which also reads Lua, PowerShell, JavaScript and data files, but not paths built at run time.
+  `skills/hooks/coupling.py` measures the whole folder graph (CCD, NCCD, each cycle and the cheapest way out of it) with its own reader, which also takes Lua, PowerShell, JavaScript and data files, but not paths built at run time.
 - **Keep the test map from being a merge hotspot.** One file of every test's reads conflicts on every PR; one small file per group does not (`tests/suites.d/`).
 - **Skip what the test does not exercise.** A git call no assertion reads runs with `-c core.hooksPath=/dev/null`, and a test of one hook starts its repo from a template holding only that hook (`tests/bootstrap/main_guard_test.py`); one `git switch` runs the `reference-transaction` hook in `git/template` 14 times.
 - **Merge cases one process can judge.** Run them as one call with a subtest per case, so a failure still names the case (`tests/bootstrap/commit_msg_guard_test.py`).
