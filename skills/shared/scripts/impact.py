@@ -23,6 +23,11 @@ A unit's command finds the clone in $TEST_IMPACT_ROOT, and the file to say it in
 `test-impact prove` checks all of this: it runs each unit with every file its record does not list replaced
 by text no test can use, and the unit must pass without reading one of them.
 
+A suite that runs elsewhere as one unit (a container) can have its test files as units there: they carry
+`inside = "<that unit>"`, and its command runs `test-impact run --inside <that unit>` where it runs. That
+run keeps its records with this one's ($TEST_IMPACT_STORE), reruns only its stale units, and tells this one
+every input of all of them; `prove` reaches them the same way.
+
 test-impact.toml at the root of the repo:
   jobs = 4                        # clones that run units at the same time
   keep = [".venv"]                # what a unit may leave in its clone for the next one; anything else it leaves is
@@ -36,6 +41,13 @@ test-impact.toml at the root of the repo:
   [[unit]]
   name = "lint"
   run = "make lint"
+  [[unit]]
+  name = "linux"                  # one unit here: a container that runs the units inside it
+  run = "container/run.sh test-impact run --inside linux"
+  [[unit]]
+  inside = "linux"
+  files = ["linux/tests/*_test.py"]
+  run = "python3 -m pytest -q {file}"
 
 test-impact run [--all] [UNIT...]  run the stale units, the slowest first, or every one with --all; exit 1
                                    when a unit fails
@@ -46,6 +58,7 @@ test-impact inputs UNIT            what its last passing run read
 test-impact radius                 how many units a change to one file reruns, and the files that rerun most
 test-impact prove [UNIT...]        rerun each unit with the files it is not recorded to read scrambled; exit 1
                                    when one fails or reads one of them, so its record misses an input
+test-impact run|stale|prove --inside UNIT   the same for the units that run inside UNIT
 test-impact copy DIR               a copy of the checkout for a test to work in (see above)
 test-impact reads DIR              tell which files of that copy were read
 Records live under the repo's git directory (test-impact/), shared by its worktrees; a change to [env] or
@@ -130,10 +143,13 @@ def state(found: dict[str, str]) -> dict[str, str]:
     return found
 
 
-def units(config: dict, files: list[str]) -> dict[str, str]:
-    """Each unit's name and command; a `files` entry makes one unit per matching file, named after it."""
+def units(config: dict, files: list[str], inside: str | None = None) -> dict[str, str]:
+    """Each unit's name and command; a `files` entry makes one unit per matching file, named after it.
+    Only the units that run inside the unit named `inside`, or with none, only the ones that run here."""
     found: dict[str, str] = {}
     for entry in config.get("unit", []):
+        if entry.get("inside") != inside:
+            continue
         if "files" in entry:
             for name in files:
                 if (any(fnmatch.fnmatchcase(name, glob) for glob in entry["files"])
@@ -149,7 +165,12 @@ class Store:
 
     def __init__(self, root: Path, config: dict) -> None:
         self.dir = (root / git(root, "rev-parse", "--git-common-dir").strip()).resolve() / "test-impact"
+        # A run a unit started (`run --inside`) keeps its records where that unit's run keeps its own: its
+        # checkout is a clone, or a container, that does not last. Its clones and logs stay with it.
+        outer = os.environ.get("TEST_IMPACT_STORE") if in_unit(root) else None
+        self.kept = Path(outer) if outer else self.dir
         (self.dir / "records").mkdir(parents=True, exist_ok=True)
+        (self.kept / "records").mkdir(parents=True, exist_ok=True)
         (self.dir / ".metadata_never_index").touch()  # Spotlight reads what it indexes, which would count as a read
         self.gone: dict[str, list[str]] = {}
         # A record holds only for the way it was traced: one made before a cache was turned off under [env],
@@ -158,7 +179,7 @@ class Store:
 
     def path(self, name: str, command: str) -> Path:
         key = f"{self.traced}\0{name}\0{command}"
-        return self.dir / "records" / (hashlib.blake2b(key.encode(), digest_size=10).hexdigest() + ".json")
+        return self.kept / "records" / (hashlib.blake2b(key.encode(), digest_size=10).hexdigest() + ".json")
 
     def records(self, name: str, command: str) -> list[dict]:
         try:
@@ -168,8 +189,8 @@ class Store:
 
     def add(self, name: str, command: str, inputs: dict[str, str], seconds: float, now: dict[str, str]) -> None:
         """Record a pass: the inputs with their hashes, and the file names there were, kept once per list."""
-        (self.dir / "names").mkdir(exist_ok=True)
-        names = self.dir / "names" / now[NAMES]
+        (self.kept / "names").mkdir(exist_ok=True)
+        names = self.kept / "names" / now[NAMES]
         if not names.exists():
             names.write_text("\0".join(path for path in now if not path.endswith("/") and path != NAMES))
         kept = [{"inputs": inputs, "seconds": round(seconds, 2), "names": now[NAMES]}, *self.records(name, command)][:KEPT]
@@ -183,7 +204,7 @@ class Store:
         key = record.get("names", "")
         if key not in self.gone:
             try:
-                had = (self.dir / "names" / key).read_text().split("\0")
+                had = (self.kept / "names" / key).read_text().split("\0")
             except OSError:
                 had = []
             self.gone[key] = sorted(path for path in had if path and path not in now)
@@ -238,7 +259,9 @@ def sweep(slot: Path, names: set[str], keep: list[str]) -> None:
 
 def sync(slot: Path, root: Path, files: list[str], keep: list[str]) -> None:
     """Make the clone at `slot` match the checkout: its commit, its refs, and every uncommitted file, which a
-    commit on top holds, so that a unit can take any file from git (`git archive HEAD`) without reading it."""
+    commit on top holds, so that a unit can take any file from git (`git archive HEAD`) without reading it.
+    A checkout that is a unit's clone has every file committed already, and is not read: a read there would
+    count as that unit's."""
     fresh = not (slot / ".git").exists()
     if fresh:
         slot.parent.mkdir(parents=True, exist_ok=True)
@@ -261,6 +284,11 @@ def sync(slot: Path, root: Path, files: list[str], keep: list[str]) -> None:
         git(slot, "reset", "-q", "--soft", head)  # the last run's commit on top goes; its files stay to be compared
     sweep(slot, set(files), keep)
     newest = time.time() if moved else 0.0
+    if in_unit(root):
+        if git(slot, "status", "--porcelain"):
+            git(slot, "reset", "-q", "--hard", head)
+            newest = time.time()
+        files = []
     for name in files:
         source, target = root / name, slot / name
         if source.is_symlink() or not target.is_file() or target.is_symlink() or not filecmp.cmp(source, target, shallow=False):
@@ -403,7 +431,9 @@ def run(root: Path, config: dict, store: Store, wanted: dict[str, str], now: dic
     slots = store.dir / "slots" / hashlib.blake2b(str(root).encode(), digest_size=6).hexdigest()
     (store.dir / "logs").mkdir(exist_ok=True)
     slots.mkdir(parents=True, exist_ok=True)
-    env = {key: str(value) for key, value in config.get("env", {}).items()}
+    # For a unit that runs units of its own (`run --inside`): where to keep their records, and whether to prove them.
+    env = {**{key: str(value) for key, value in config.get("env", {}).items()},
+           "TEST_IMPACT_STORE": str(store.kept), "TEST_IMPACT_PROVE": "1" if prove else ""}
     keep, names = list(config.get("keep", [])), set(files)
     # The slowest first, so the last worker to finish is not one that started a long unit late; a unit never timed is first.
     took = {name: next(iter(store.records(name, command)), {}).get("seconds", float("inf")) for name, command in wanted.items()}
@@ -507,6 +537,7 @@ def main(argv: list[str]) -> int:
     parser.add_argument("names", nargs="*", metavar="UNIT")
     parser.add_argument("--all", action="store_true", help="run: every unit, stale or not")
     parser.add_argument("--tree", metavar="REV", help="stale: judge this commit, not the checkout")
+    parser.add_argument("--inside", metavar="UNIT", help="the units that run inside this one, for its command to run")
     args = parser.parse_args(argv)
     top = subprocess.run(["git", "rev-parse", "--show-toplevel"], capture_output=True, text=True, check=False)
     root = Path(top.stdout.strip())
@@ -524,9 +555,11 @@ def main(argv: list[str]) -> int:
         print(f"test-impact: no {CONFIG} at the root of a git checkout here", file=sys.stderr)
         return 2
     config = tomllib.loads(text)
-    found = blobs(root, args.tree)
+    # Run by a unit, in its clone: every file is committed there, and asking git's index would count as that unit's read.
+    nested = args.inside is not None and in_unit(root)
+    found = blobs(root, "HEAD" if nested else args.tree)
     files = sorted(found)
-    all_units, store, now = units(config, files), Store(root, config), state(found)
+    all_units, store, now = units(config, files, args.inside), Store(root, config), state(found)
     unknown = sorted(set(args.names) - set(all_units))
     if unknown:
         print(f"test-impact: no unit named {', '.join(unknown)}", file=sys.stderr)
@@ -550,7 +583,7 @@ def main(argv: list[str]) -> int:
         print("test-impact: this filesystem does not move access times (mounted noatime?), so reads cannot be seen", file=sys.stderr)
         return 2
     start = time.monotonic()
-    if args.action == "prove":
+    if args.action == "prove" or (args.action == "run" and nested and os.environ.get("TEST_IMPACT_PROVE")):
         for name in why:
             print(f"stale {name}: run it first")
         wanted = {name: picked[name] for name in picked if name not in why}
@@ -561,6 +594,11 @@ def main(argv: list[str]) -> int:
     failures = run(root, config, store, wanted, now, files) if wanted else 0
     print(f"test-impact: {len(wanted) - failures} passed, {failures} failed, {len(picked) - len(wanted)} unchanged "
           f"in {time.monotonic() - start:.0f}s")
+    if nested and not failures:
+        # What the unit that runs this depends on: every input of every unit inside, run just now or not.
+        records = (held(store.records(name, command), now, store) for name, command in all_units.items())
+        with open(os.environ["TEST_IMPACT_READS"], "a") as out:
+            out.write("".join(f"{path}\n" for record in records if record for path in record["inputs"]))
     return 1 if failures else 0
 
 

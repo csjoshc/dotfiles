@@ -241,6 +241,49 @@ def test_a_change_to_what_a_trace_can_see_reruns_every_unit(repo, capsys):
     assert ran(capsys)[:2] == (0, [])
 
 
+NESTED = ('jobs = 2\n[[unit]]\nname = "suite"\nrun = "%s run --inside suite"\n'
+          '[[unit]]\ninside = "suite"\nfiles = ["checks/*.check"]\nrun = "sh {file}"\n') % TOOL
+
+
+def inside(capsys: pytest.CaptureFixture[str], *argv: str) -> list[str]:
+    assert impact.main([*argv, "--inside", "suite"]) == 0
+    return capsys.readouterr().out.splitlines()
+
+
+def test_a_unit_that_runs_units_of_its_own_reruns_only_the_stale_ones_and_has_all_their_inputs(repo, capsys):
+    # A suite that runs elsewhere (a container) as one unit here: its files are units where it runs.
+    (repo / "test-impact.toml").write_text(NESTED)
+    assert ran(capsys)[:2] == (0, ["pass suite"])
+    assert impact.main(["inputs", "suite"]) == 0
+    assert {"src/greet.sh", "src/sum.sh", "data/", "checks/sum.check"} <= set(capsys.readouterr().out.split())
+    assert inside(capsys, "stale") == [], "the units inside were recorded where the unit here can see them"
+    (repo / "data/one.txt").write_text("changed, and no unit inside reads it\n")
+    assert ran(capsys)[:2] == (0, [])
+    (repo / "src/sum.sh").write_text("total() { echo $(( $1 + $2 + 0 )); }\n")
+    assert inside(capsys, "stale") == ["checks/sum.check: src/sum.sh"]
+    assert ran(capsys)[:2] == (0, ["pass suite"])
+    assert inside(capsys, "stale") == []
+    log = next(path for path in (repo / ".git/test-impact/logs").iterdir())
+    assert [line.split()[:2] for line in log.read_text().splitlines() if line.startswith("pass ")] == [["pass", "checks/sum.check"]]
+
+
+def test_a_unit_inside_that_fails_fails_the_unit_that_runs_it(repo, capsys):
+    (repo / "test-impact.toml").write_text(NESTED)
+    (repo / "src/greet.sh").write_text('greet() { echo "hi $1"; }\n')
+    status, units, _ = ran(capsys)  # the lines of the units inside are in the log's tail, which a failure prints
+    assert status == 1 and "fail suite" in units and "pass suite" not in units
+    assert inside(capsys, "stale") == ["checks/greet.check: no passing run recorded"]
+
+
+def test_prove_reaches_the_units_inside(repo, capsys):
+    (repo / "test-impact.toml").write_text(NESTED)
+    (repo / "checks/blind.check").write_text("git show HEAD:src/greet.sh | grep -q hello\n")
+    (repo / "checks/greet.check").unlink()  # or src/greet.sh is an input of the suite, and stays as it is
+    assert ran(capsys)[:2] == (0, ["pass suite"])
+    assert impact.main(["prove"]) == 1
+    assert capsys.readouterr().out.splitlines()[0].startswith("unproved suite (exit 1")
+
+
 def test_the_slowest_units_start_first(repo, capsys):
     (repo / "test-impact.toml").write_text('jobs = 1\n[[unit]]\nname = "a quick"\nrun = "true"\n'
                                            '[[unit]]\nname = "z slow"\nrun = "sleep 0.5"\n')

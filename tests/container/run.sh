@@ -1,10 +1,12 @@
 #!/usr/bin/env bash
 # Runs <command...> in a throwaway Ubuntu container on this checkout's tracked tree, tracked edits
-# included. Untracked and ignored files never go in, and nothing is mounted.
+# included. Untracked and ignored files never go in, and nothing of the checkout is mounted.
 # Usage: tests/container/run.sh <command...>. Exit 3: no docker engine, and only that; suites report
 # it as a skip. Otherwise the command's status, with its own 3 mapped to 1.
 # On the clone a test-impact unit runs in ($TEST_IMPACT_ROOT, skills/shared/scripts/impact.py) the run also
 # tells which files it read: test-impact takes reads from access times and sees none of the container's.
+# The directory test-impact keeps its records in is mounted then, for a command that runs units of its own
+# there (wsl/tests/run.sh): the container does not last, and the records have to.
 set -uo pipefail
 (($#)) || { echo "usage: tests/container/run.sh <command...>" >&2; exit 2; }
 here=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
@@ -79,7 +81,8 @@ if [[ -n $traced ]]; then
       find .git/index -newerat "2000-01-02" -printf ":names\n"; } >>"$TEST_IMPACT_READS"
     exit $status'
   # Kept after it exits, for its list of reads; the EXIT trap removes it.
-  flags=(-e TEST_IMPACT_READS=/tmp/test-impact-reads -e TEST_IMPACT_ROOT=/home/tester/work)
+  flags=(-e TEST_IMPACT_READS=/tmp/test-impact-reads -e TEST_IMPACT_ROOT=/home/tester/work -e TEST_IMPACT_PROVE)
+  [[ -z ${TEST_IMPACT_STORE-} ]] || flags+=(-v "$TEST_IMPACT_STORE:/test-impact-store" -e TEST_IMPACT_STORE=/test-impact-store)
 fi
 # In the background so an INT or TERM runs its trap now, not when docker run returns.
 git -C "$repo" archive "$tree" |
