@@ -55,10 +55,15 @@ def backend(path: Path) -> str:
     return "sops" if any(line.startswith("sops_version=") for line in path.read_text().splitlines()) else "plaintext"
 
 
+def missing(tool: str) -> str:
+    """One hint for both platforms: macOS takes it from the Brewfile, WSL from the package list."""
+    return f"secrets: {tool} is not installed; brew bundle installs it on macOS, dt up on WSL (wsl/packages.tsv)"
+
+
 def sops(args: list[str], data: bytes) -> subprocess.CompletedProcess[bytes]:
     program = trusted("sops")
     if not program:
-        raise SystemExit("secrets: sops is not installed; brew bundle installs it (Brewfile)")
+        raise SystemExit(missing("sops"))
     return subprocess.run([program, *args, *DOTENV, "/dev/stdin"], env={**env(), "SOPS_AGE_KEY_FILE": str(key())},
                           input=data, capture_output=True, timeout=60, check=False)
 
@@ -316,7 +321,7 @@ def ensure_key() -> str:
     """The age recipient of this machine's key, creating the key first when there is none."""
     keygen = trusted("age-keygen")
     if not keygen:
-        raise SystemExit("secrets: age is not installed; brew bundle installs it (Brewfile)")
+        raise SystemExit(missing("age"))
     if not key().is_file():
         key().parent.mkdir(parents=True, exist_ok=True, mode=0o700)
         subprocess.run([keygen, "-o", str(key())], check=True, capture_output=True, timeout=60)
@@ -365,7 +370,7 @@ def edit(argv: list[str]) -> int:
         return 1
     program = trusted("sops")
     if not program:
-        raise SystemExit("secrets: sops is not installed; brew bundle installs it (Brewfile)")
+        raise SystemExit(missing("sops"))
     if kind == "missing":
         directory().mkdir(parents=True, exist_ok=True)
         directory().chmod(0o700)

@@ -14,6 +14,16 @@ from typing import Any
 HELPER = Path(__file__).with_name("credential_exec.py")
 
 
+def link_tools(home: Path) -> None:
+    """sops and age in this home's ~/.local/bin, where Linux installs them and the helper's fallbacks look."""
+    bindir = home / ".local/bin"
+    bindir.mkdir(parents=True, exist_ok=True)
+    for tool in ("sops", "age", "age-keygen"):
+        found = shutil.which(tool)
+        if found:
+            (bindir / tool).symlink_to(found)
+
+
 class Launcher(unittest.TestCase):
     """A synthetic home, a private store and a child that prints its environment and arguments."""
 
@@ -259,6 +269,8 @@ class RealSopsStore(Launcher):
 
     def setUp(self):
         super().setUp()
+        # PATH here holds no Homebrew, as in a GUI app; on Linux the tools live in this home instead.
+        link_tools(self.home)
         key = self.home / "keys.txt"
         subprocess.run(["age-keygen", "-o", str(key)], check=True, capture_output=True)
         recipient = subprocess.run(["age-keygen", "-y", str(key)], check=True, capture_output=True, text=True).stdout.strip()

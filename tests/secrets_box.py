@@ -6,6 +6,7 @@ a file works on a copy. The probe prints digests, never values, so no assertion 
 import hashlib
 import importlib.util
 import json
+import shutil
 import subprocess
 import sys
 from pathlib import Path
@@ -120,6 +121,11 @@ class Box:
         self.bin = root / "bin"
         # secrets run resolves a program from fixed directories, ~/.local/bin among them, never the caller's PATH.
         write_private(root / ".local/bin/probe", PROBE, 0o700)
+        # A Linux machine installs sops and age into that same directory, so this HOME has to hold them.
+        for tool in ("sops", "age", "age-keygen"):
+            found = shutil.which(tool)
+            if found:
+                (root / ".local/bin" / tool).symlink_to(found)
         write_private(self.bin / "secrets", f"#!{sys.executable}\nimport runpy, sys\nsys.argv[0] = {str(CLI)!r}\n"
                       f"runpy.run_path({str(CLI)!r}, run_name='__main__')\n", 0o700)
 

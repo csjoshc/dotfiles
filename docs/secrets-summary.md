@@ -35,7 +35,7 @@ A store is a dotenv file encrypted in place with sops, unlocked by an age key th
 The key file keeps values out of greps, backups, commits and an agent's stray read; it does not stop a process running as you.
 Each machine has its own key and its own stores, so the key never leaves the machine: keep any copy under `~/.config/sops/`, where agents cannot read, and not in a cloud password manager.
 Losing the key or the machine means regenerating the tokens and running `secrets encrypt` again.
-A plaintext store still reads, and `secrets lint` reports it; WSL keeps plaintext until its package list carries sops and age.
+A plaintext store still reads, and `secrets lint` reports it; macOS and WSL both install sops and age (Brewfile, `wsl/packages.tsv`), so either side can encrypt.
 On WSL, the Linux-side consumer and credential path take priority.
 Never export a store globally, print values, copy them into config, or fall back across accounts.
 `skills/shared/credential_exec.py` is the one tested launch boundary: it decrypts in memory and delivers only the variables a consumer names.
