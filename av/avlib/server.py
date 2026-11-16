@@ -37,11 +37,26 @@ LOCK = threading.Lock()
 FLUSH = threading.Lock()
 
 
+# Events one open page may have waiting. A page whose connection takes nothing (a laptop asleep) would
+# otherwise gather every event, each `doc` one a whole rendered document, for as long as the server runs.
+BACKLOG = 64
+
+
 def publish(signed: str, event: str, data: dict[str, Any]) -> None:
     with LOCK:
         subs = list(SUBSCRIBERS.get(signed, []))
     for q in subs:
-        q.put((event, data))
+        try:
+            q.put_nowait((event, data))
+        except queue.Full:
+            # Dropped: its stream ends at its next write, and the page connects again to a whole snapshot.
+            _unsubscribe(signed, q)
+
+
+def _unsubscribe(signed: str, q: queue.Queue) -> None:
+    with LOCK:
+        if q in SUBSCRIBERS.get(signed, []):
+            SUBSCRIBERS[signed].remove(q)
 
 
 def thread_key(row: str) -> str:
@@ -402,7 +417,8 @@ def _session_gone(session_id: str, row: dict[str, Any]) -> bool:
 
 def sweep_stale(now: float) -> dict[str, int]:
     """Reap state nothing live uses: sessions gone past STALE_SECONDS, pages whose file
-    is gone or whose thread went quiet past it, and journals no page or binding names.
+    is gone or whose thread went quiet past it, and journals no page or binding names that
+    went quiet past it too.
     show() touches the journal when a page opens, so its mtime is the thread's last
     activity — its birth when no one has spoken on it."""
     stale = now - STALE_SECONDS
@@ -431,7 +447,8 @@ def sweep_stale(now: float) -> dict[str, int]:
     journals = 0
     if threads_dir.is_dir():
         for f in threads_dir.iterdir():
-            if f.is_file() and f.suffix == ".jsonl" and f.name not in names:
+            # One that spoke lately is kept: a request sent for a file no page shows has no page or binding yet.
+            if f.is_file() and f.suffix == ".jsonl" and f.name not in names and f.stat().st_mtime < stale:
                 f.unlink()
                 journals += 1
     return {"sessions": len(dead), "pages": len(pages_dead), "journals": journals}
@@ -784,14 +801,14 @@ class Page(_Handler):
         self.send_header("Cache-Control", "no-cache")
         self.send_header("Connection", "keep-alive")
         self.end_headers()
-        q: queue.Queue = queue.Queue()
+        q: queue.Queue = queue.Queue(BACKLOG)
         with LOCK:
             SUBSCRIBERS.setdefault(signed, []).append(q)
         snap = thread_snapshot(subject)
         snap["replay"] = True
         q.put(("thread", snap))
         try:
-            while True:
+            while q in SUBSCRIBERS.get(signed, []):
                 try:
                     event, data = q.get(timeout=25)
                     self.wfile.write(f"event: {event}\ndata: {json.dumps(data)}\n\n".encode())
@@ -801,9 +818,7 @@ class Page(_Handler):
         except (BrokenPipeError, ConnectionResetError, OSError):
             pass
         finally:
-            with LOCK:
-                if signed in SUBSCRIBERS and q in SUBSCRIBERS[signed]:
-                    SUBSCRIBERS[signed].remove(q)
+            _unsubscribe(signed, q)
 
 
 class Content(_Handler):

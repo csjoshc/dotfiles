@@ -5,6 +5,7 @@ capability isolation, and an SSE snapshot. In-process servers (the `servers` fix
 import http.client
 import json
 import os
+import queue
 import socket
 import urllib.parse
 from html.parser import HTMLParser
@@ -12,6 +13,7 @@ from pathlib import Path
 
 import pytest
 from avlib import claude, core, kinds, registry, render, server, subjects, threads
+from opened import open_page
 
 pytestmark = pytest.mark.pure
 
@@ -352,7 +354,7 @@ def test_a_batch_with_a_bad_request_files_none_of_it(servers, tmp_path, monkeypa
 def test_a_batch_over_the_turn_cap_is_refused_whole(servers, tmp_path):
     subject = tmp_path / "doc.md"
     subject.write_text("x")
-    signed = bind(servers, subject)
+    signed = open_page(subject)
     turn = [comment(f"comment {n}", selection="x") for n in range(51)]
     assert post_batch(signed, turn) == 400
     assert threads.Thread(server.canonical(str(subject))).requests == {}
@@ -403,12 +405,6 @@ def test_a_config_dir_that_is_not_a_path_is_refused(servers, tmp_path):
     status, _ = call(servers, "/api/show", {"path": str(subject), **session})
     assert status == 400
     assert registry.session("s1") is None
-
-
-def bind(port, subject) -> str:
-    """The signed id of a page opened for `subject`."""
-    _, shown = call(port, "/api/show", {"path": str(subject)})
-    return json.loads(shown)["id"]
 
 
 def own_host(signed) -> str:
@@ -464,7 +460,7 @@ def tags(html: str, name: str) -> list[dict]:
 def test_a_client_file_is_served_as_a_script(servers, tmp_path):
     subject = tmp_path / "doc.md"
     subject.write_text("x")
-    status, content_type, body = page("GET", f"/p/{bind(servers, subject)}/client/shell.js")
+    status, content_type, body = page("GET", f"/p/{open_page(subject)}/client/shell.js")
     assert (status, content_type) == (200, "text/javascript")
     assert body == (CLIENT / "shell.js").read_bytes()
 
@@ -478,7 +474,7 @@ def test_a_path_outside_the_client_directory_is_refused(servers, tmp_path, monke
         (client.parent / name).parent.mkdir(exist_ok=True)
         (client.parent / name).write_text("// served only from inside the client directory")
     monkeypatch.setattr(server, "CLIENT", client)
-    signed = bind(servers, subject)
+    signed = open_page(subject)
     # a server that refused every client path would pass the rest of this test, so take one first
     assert page("GET", f"/p/{signed}/client/shell.js")[0] == 200
     for path in (
@@ -504,7 +500,7 @@ def test_no_page_route_answers_a_badly_signed_id(servers, tmp_path):
     subject = tmp_path / "doc.html"
     subject.write_text("<p>x</p>")
     (tmp_path / "pic.svg").write_text("<svg xmlns='http://www.w3.org/2000/svg'/>")
-    signed = bind(servers, subject)
+    signed = open_page(subject)
     routes = [
         ("GET", "/p/{}/", None),
         ("GET", "/p/{}/events", None),
@@ -535,7 +531,7 @@ def test_no_page_route_answers_a_badly_signed_id(servers, tmp_path):
 def test_the_old_address_of_an_html_page_redirects_to_its_hostname(servers, tmp_path):
     subject = tmp_path / "report.html"
     subject.write_text("<p>Sales rose.</p>")
-    signed = bind(servers, subject)
+    signed = open_page(subject)
 
     def at_the_old_address(path):
         """(status, Location, body) of a GET under 127.0.0.1, where every page was before an HTML page had a
@@ -573,7 +569,7 @@ def test_no_route_of_a_page_answers_under_another_host(servers, tmp_path, monkey
         file.write_text("<p>Sales rose.</p>")
     doc.write_text("# Plan\n")
     (tmp_path / "pic.svg").write_text("<svg xmlns='http://www.w3.org/2000/svg'/>")
-    signed, signed_other, signed_doc = (bind(servers, file) for file in (report, other, doc))
+    signed, signed_other, signed_doc = (open_page(file) for file in (report, other, doc))
     shell_page = ("GET", "/p/{}/", None)
     routes = [
         ("GET", "/p/{}/events", None),
@@ -620,7 +616,7 @@ def test_the_shell_of_an_html_page_frames_it_from_the_content_port(servers, tmp_
     # A name a URL cannot hold as it is.
     report = site / "third quarter #3.html"
     report.write_text('<html><body><h1 id="headline">Sales rose.</h1><script>var chartCode = 1</script></body></html>')
-    signed = bind(servers, report)
+    signed = open_page(report)
     status, content_type, body = page("GET", f"/p/{signed}/", host=own_host(signed))
     assert (status, content_type) == (200, "text/html; charset=utf-8")
     shell = body.decode()
@@ -642,7 +638,7 @@ def test_a_shell_page_may_not_be_framed(servers, tmp_path, monkeypatch):
     doc, report = tmp_path / "plan.md", tmp_path / "report.html"
     doc.write_text("# Plan\n")
     report.write_text("<p>Sales rose.</p>")
-    signed_doc, signed_report = bind(servers, doc), bind(servers, report)
+    signed_doc, signed_report = open_page(doc), open_page(report)
     for signed, host in ((signed_doc, f"{core.HOST}:{core.page_port()}"), (signed_report, own_host(signed_report))):
         c = http.client.HTTPConnection(core.HOST, core.page_port(), timeout=5)
         c.request("GET", f"/p/{signed}/", headers={"Host": host})
@@ -659,7 +655,7 @@ def test_a_filing_post_that_is_not_a_same_origin_json_post_is_refused(servers, t
     doc.write_text("# Plan\n")
     for file in (report, other):
         file.write_text("<p>Sales rose.</p>")
-    signed_doc, signed_report, signed_other = (bind(servers, file) for file in (doc, report, other))
+    signed_doc, signed_report, signed_other = (open_page(file) for file in (doc, report, other))
     shells = {doc: (signed_doc, f"{core.HOST}:{core.page_port()}"), report: (signed_report, own_host(signed_report))}
     for subject, (signed, host) in shells.items():
         name = host.partition(":")[0]
@@ -705,7 +701,7 @@ def test_a_post_a_frame_can_make_files_nothing(servers, tmp_path):
         (tmp_path / name).mkdir()
         reports.append(tmp_path / name / "report.html")
         reports[-1].write_text("<p>Sales rose.</p>")
-    signed, signed_other = (bind(servers, report) for report in reports)
+    signed, signed_other = (open_page(report) for report in reports)
     # A server that filed nothing at all would pass the rest of this test, so each page's shell files first.
     for own in (signed, signed_other):
         assert page("POST", f"/p/{own}/request", {"kind": "chat", "text": "from the shell"}, own_host(own))[0] == 200
@@ -808,7 +804,7 @@ REFUSED = {
 def test_a_request_the_registry_refuses_is_answered_400_and_not_written(servers, tmp_path, refused):
     subject = tmp_path / "doc.md"
     subject.write_text("x")
-    signed = bind(servers, subject)
+    signed = open_page(subject)
     # a server that refused every request would pass the rest of this test, so each origin takes one first
     assert page("POST", f"/p/{signed}/request", comment("kept", selection="x"))[0] == 200
     assert call(servers, "/api/request", {"path": str(subject), **comment("kept too", lines="3")})[0] == 200
@@ -826,7 +822,7 @@ def test_a_request_the_registry_refuses_is_answered_400_and_not_written(servers,
 def test_an_element_request_without_a_selector_is_filed_with_its_text(servers, tmp_path):
     subject = tmp_path / "report.html"
     subject.write_text("<p>Sales rose.</p>")
-    signed = bind(servers, subject)
+    signed = open_page(subject)
     # What the shell files for an element no selector matches alone: no selector argument at all.
     described = {
         "tag": "button",
@@ -852,7 +848,7 @@ def test_a_reply_to_that_names_no_request_of_the_thread_is_refused(servers, tmp_
     subject, other = tmp_path / "doc.md", tmp_path / "other.md"
     for file in (subject, other):
         file.write_text("x")
-    signed = bind(servers, subject)
+    signed = open_page(subject)
     # a server that refused every request would pass the rest of this test, so each origin takes one first
     assert page("POST", f"/p/{signed}/request", {"kind": "chat", "text": "the first"})[0] == 200
     assert call(servers, "/api/request", {"path": str(other), "kind": "chat", "text": "in another thread"})[0] == 200
@@ -882,7 +878,7 @@ def test_a_reply_to_an_earlier_request_of_the_thread_is_filed(servers, tmp_path)
     # and the check must not refuse it.
     subject = tmp_path / "doc.md"
     subject.write_text("x")
-    signed = bind(servers, subject)
+    signed = open_page(subject)
     assert page("POST", f"/p/{signed}/request", {"kind": "chat", "text": "the first"})[0] == 200
     [first] = threads.Thread(server.canonical(str(subject))).requests
     assert page("POST", f"/p/{signed}/request", {"kind": "chat", "text": "from the page", "replyTo": first})[0] == 200
@@ -911,6 +907,14 @@ def test_a_page_directory_that_links_back_to_itself_is_still_watched(tmp_path):
     assert server._dir_mtime(tmp_path) != before
 
 
+def test_a_page_that_takes_no_event_is_dropped_and_keeps_no_more_of_them():
+    waiting: queue.Queue = queue.Queue(server.BACKLOG)
+    server.SUBSCRIBERS["asleep"] = [waiting]
+    for _ in range(server.BACKLOG + 5):
+        server.publish("asleep", "doc", {"html": "<p>x</p>"})
+    assert server.SUBSCRIBERS.pop("asleep") == [] and waiting.qsize() == server.BACKLOG
+
+
 def test_a_body_longer_than_the_cap_is_refused_unread(servers):
     c = http.client.HTTPConnection(core.HOST, servers, timeout=5)
     c.putrequest("POST", "/api/request")
@@ -925,7 +929,7 @@ def test_a_body_longer_than_the_cap_is_refused_unread(servers):
 def test_a_json_body_that_is_not_an_object_is_answered_400(servers, tmp_path, body):
     subject = tmp_path / "doc.md"
     subject.write_text("x")
-    signed = bind(servers, subject)
+    signed = open_page(subject)
     assert page("POST", f"/p/{signed}/request", body)[0] == 400
     assert page("POST", f"/p/{signed}/request", {"kind": "chat", "text": "the pages origin still answers"})[0] == 200
     for path in ("/api/show", "/api/request", "/api/respond", "/api/hook", "/api/send"):
@@ -956,7 +960,7 @@ def test_a_served_page_carries_the_registry_limits(servers, tmp_path, monkeypatc
     # contract: av/avlib/render.py, render_markdown(path) -> str: the body HTML cmark-gfm prints.
     # cmark-gfm is a process, which a pure test may not start, and the doc's body is not what is read here.
     monkeypatch.setattr(render, "render_markdown", lambda path: "<h1>Plan</h1>\n")
-    signed_doc, signed_report = bind(servers, doc), bind(servers, report)
+    signed_doc, signed_report = open_page(doc), open_page(report)
     served = [page("GET", f"/p/{signed_doc}/"), page("GET", f"/p/{signed_report}/", host=own_host(signed_report))]
     assert [status for status, _, _ in served] == [200, 200]
     on_doc, on_page = (carried(body.decode()) for _, _, body in served)
