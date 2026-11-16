@@ -17,6 +17,8 @@ hand_built = importlib.import_module("hand_built")
 
 pytestmark = pytest.mark.pure
 
+edit, snapshot = hand_built.edit, hand_built.snapshot
+
 TEMPLATES = (Path(__file__).resolve().parents[1] / "references/execution-templates.md").read_text()
 A_PATH = ".agent-local/tickets/a.md"
 
@@ -33,17 +35,6 @@ def build(root, state="healthy", feature_tip="", **differs):
     records = hand_built.feature_state(state, root, feature_tip=feature_tip)
     header, entries = todo.parse_dag(dag.read_text())
     return todo.drive_facts(dag, header, entries, records.worktrees, replace(records.seen, **differs))
-
-
-def snapshot(root):
-    return {str(path.relative_to(root)): path.read_bytes() for path in root.rglob("*") if path.is_file()}
-
-
-def edit(path, old, new):
-    """Replace text that must be there, so a changed fixture cannot turn a case into a no-op."""
-    text = path.read_text()
-    assert old in text
-    path.write_text(text.replace(old, new))
 
 
 # What status prints after "Feature identity: FAIL: " for each state; "" where it prints OK.

@@ -78,6 +78,8 @@ Rejected: trusting `--changed` for every push (an unmapped path would ship untes
 
 ## DRY-025 - The full run is on request; pushes gate on the changed scope or the fast tier (2026-11-15)
 
+Superseded: the map and `--changed` are gone; a push passes with no stale test-impact unit, or on a `--fast` or `--strict` log ([DRY-031](#dry-031---the-hand-written-test-map-and---changed-are-gone-2026-11-15)).
+
 With today's map applied to the 58 merges since 2026-11-10, 25 touched a path that needed `--strict`.
 18 of those only edited the map (`tests/suites.d/*` or `tests/suites.toml`), which adding a test file requires.
 A passing `--strict` run took 165 to 172 s and needs Docker; `--fast` took 51 s on the same machine and needs none.
@@ -142,7 +144,7 @@ A new link between two folders of one existing loop only warns, so a move that s
 `skills/hooks/edit_check.py` reports both after each edit when the root pyproject sets `coupling = true` under `[tool.edit_check]`, with two more warnings: a link that leaves a folder reading more than three others, and the first read of a file from outside its folder along a link that exists.
 Cost accepted: a read along a link that exists is no longer held to a declared interface; the interface line is advice, and it shows at write time only.
 The reader and the measure sit beside `skills/hooks/edit_check.py`, the hook that runs on every edit in any repo; they read only what git tracks in the checkout they run in, and run nothing from it.
-Not seen by the reader: a path built at run time, a file reached through the link `bootstrap.sh` installs (`~/.local/bin/...`), and what a test reads (tests are left out as sources).
+Not seen by the reader: a path built at run time, a file reached through the link `bootstrap.sh` installs (`~/.local/bin/...`), and a glob under a one-word dir (`wsl/*.py`).
 A variable that holds a pack directory reads as the checkout (`utils/lib/packs.sh`, `$dir/git/gitconfig.local.example`).
 
 Inside a folder (2026-11-15): the check took a folder as one node, so a loop between two files of one folder passed it. One import from `av/avlib/core.py` to `server.py` put seven modules on a loop, and the commit hook said nothing.
@@ -152,6 +154,11 @@ Only loops are judged there. `coupling.py <folder>` prints the same measure for 
 For this the reader resolves a Python import to a file: the module beside the source, else the one file in the checkout of that name, alone or with its package (`from avlib import core`). The folder measure did not move (CCD 350, NCCD 3.42).
 Replayed over the last 150 first-parent commits of `main`: 126 changed a source file and 3 would have been refused, each one building the only loop inside a folder there is today, seven files of `utils/`.
 Not seen between files of one folder: a Lua `require`, and a shell file sourced by its bare name (`. "$here/lib.sh"`).
+
+Test reads (2026-11-15): the reader left tests out as sources, on the grounds that no code depends on a test — but the measure's own definition is what a test of each folder brings along, so the exclusion under-counted it.
+A test is a source like any other: its reads count toward CCD and NCCD, a staged or pushed change to a test file is judged like shipped code, and a loop a test closes fails the gates the same way.
+On `main` the measure rose from CCD 350, NCCD 3.42 to CCD 387, NCCD 3.78: `tests` joined the cycle as a source (bringing `work_template` with it), and most folders gained links.
+The `--against` baseline is measured with the pushed tree's reader, so the change of ruler is no rise on either side; only a branch's own new links are judged.
 
 Rejected:
 - A stored ratchet of wide links (`tests/radius.toml`, built for [DRY-025](#dry-025---the-full-run-is-on-request-pushes-gate-on-the-changed-scope-or-the-fast-tier-2026-11-15) and dropped): a third hand-kept list, and it measured the test map, not the code.
@@ -327,3 +334,16 @@ The change removes 1,921 lines and adds 193; 828 of the removed lines are the ma
 Cost accepted: `scope.py` answers from the last passing run, so a test file that has never passed is not named.
 A ticket's builder who ran `--changed=<Base>` now runs `test-impact run`, which judges the checkout against every record and not against one base commit.
 The e2e tier runs only in `tests/run.sh` without `--fast`; `--changed --e2e` was the one narrow way to run it.
+
+## DRY-032 - The windows suite's checks are units inside the windows unit (2026-11-15)
+
+The `windows` unit ran the whole suite in the container for any input change: about 35 s, and stale in 9 of the last 49 merges when [DRY-030](#dry-030---the-wsl-suites-checks-are-units-inside-the-wsl-unit-2026-11-15) measured it.
+Its 14 checks (the PowerShell syntax gate, eight files of `windows/tests`, five of `tests/terminal/unit`) do not share those inputs.
+
+**Decision:** `windows/tests/run.ps1` takes one test file, or `-Syntax`, and runs that check alone; `-List` prints the suite's files, and `tests/repo/runner_test.py` fails when `test-impact.toml`'s globs miss one.
+Started in a unit's clone with none, it hands over to `test-impact run --inside windows`, exactly as `wsl/tests/run.sh` does for `wsl`.
+The checks that need native Windows (`dt_platform_test.py`, the `-AllFrontends` files, `obsidian_acceptance.ps1`) have no unit: the suite's container is Linux, and the wsl suite already covers `dt_platform_test.py` there.
+
+Measured on this change's tree: the `windows` unit with every check stale ran in 18 s, and with none stale in 3.6 s; `test-impact prove` on the unit proved all 14 checks in 15 s.
+
+Cost accepted: each check starts its own `python -m unittest`, so a whole run of the checks is slower than the suite's two discover runs; `tests/run.sh --windows` keeps the fast way.

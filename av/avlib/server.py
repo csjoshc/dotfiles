@@ -16,6 +16,7 @@ from __future__ import annotations
 import json
 import os
 import queue
+import secrets
 import threading
 import time
 import urllib.parse
@@ -33,13 +34,29 @@ CLIENT = Path(__file__).resolve().parents[1] / "client"
 
 SUBSCRIBERS: dict[str, list[queue.Queue]] = {}
 LOCK = threading.Lock()
+FLUSH = threading.Lock()
+
+
+# Events one open page may have waiting. A page whose connection takes nothing (a laptop asleep) would
+# otherwise gather every event, each `doc` one a whole rendered document, for as long as the server runs.
+BACKLOG = 64
 
 
 def publish(signed: str, event: str, data: dict[str, Any]) -> None:
     with LOCK:
         subs = list(SUBSCRIBERS.get(signed, []))
     for q in subs:
-        q.put((event, data))
+        try:
+            q.put_nowait((event, data))
+        except queue.Full:
+            # Dropped: its stream ends at its next write, and the page connects again to a whole snapshot.
+            _unsubscribe(signed, q)
+
+
+def _unsubscribe(signed: str, q: queue.Queue) -> None:
+    with LOCK:
+        if q in SUBSCRIBERS.get(signed, []):
+            SUBSCRIBERS[signed].remove(q)
 
 
 def thread_key(row: str) -> str:
@@ -81,15 +98,18 @@ def try_flush(subject: str) -> bool:
     """Deliver every held request to the bound session. Returns whether the session can be
     reached; a pull harness's requests stay held until its next hook takes them."""
     target = reach(subject)
-    th = threads.Thread(subject)
-    held = th.held()
-    if not target or not held or target[1]["harness"] in harness.PULL:
-        return bool(target)
-    try:
-        harness.post(*target, threads.outgoing(th, _label(subject)))
-    except OSError:
-        return False
-    th.mark_delivered([r.id for r in held])
+    # One flush at a time: a second one that read the journal between this one's post and its
+    # `delivered` line would post the same requests again.
+    with FLUSH:
+        th = threads.Thread(subject)
+        held = th.held()
+        if not target or not held or target[1]["harness"] in harness.PULL:
+            return bool(target)
+        try:
+            harness.post(*target, threads.outgoing(th, _label(subject)))
+        except OSError:
+            return False
+        th.mark_delivered([r.id for r in held])
     publish_thread(subject)
     return True
 
@@ -303,7 +323,7 @@ def show(
             return {"error": "ambiguous", "candidates": candidates}
     if sid:
         registry.bind(subject, sid)
-    page_id = core.secrets.token_hex(12)
+    page_id = secrets.token_hex(12)
     registry.save_page(page_id, row)
     journal = threads.journal_path(subject)
     journal.parent.mkdir(parents=True, exist_ok=True)
@@ -329,7 +349,10 @@ def _dir_mtime(path: Path) -> float:
     for child in path.iterdir():
         if child.name.startswith("."):
             continue
-        total += child.stat().st_mtime if child.is_file() else _dir_mtime(child)
+        if child.is_file():
+            total += child.stat().st_mtime
+        elif not child.is_symlink():  # a linked directory can lead back here, and the walk would not end
+            total += _dir_mtime(child)
     return total
 
 
@@ -394,7 +417,8 @@ def _session_gone(session_id: str, row: dict[str, Any]) -> bool:
 
 def sweep_stale(now: float) -> dict[str, int]:
     """Reap state nothing live uses: sessions gone past STALE_SECONDS, pages whose file
-    is gone or whose thread went quiet past it, and journals no page or binding names.
+    is gone or whose thread went quiet past it, and journals no page or binding names that
+    went quiet past it too.
     show() touches the journal when a page opens, so its mtime is the thread's last
     activity — its birth when no one has spoken on it."""
     stale = now - STALE_SECONDS
@@ -415,13 +439,16 @@ def sweep_stale(now: float) -> dict[str, int]:
         pages_dead.add(page_id)
         subjects_dead.add(thread_key(row))
     registry.reap(dead, subjects_dead, pages_dead)
+    for page_id in pages_dead:
+        _WATCHED.pop(page_id, None)
     live = {thread_key(row) for row in registry.load_pages().values()} | set(registry.load()["files"])
     names = {threads.journal_path(key).name for key in live}
     threads_dir = core.state_dir() / "threads"
     journals = 0
     if threads_dir.is_dir():
         for f in threads_dir.iterdir():
-            if f.is_file() and f.suffix == ".jsonl" and f.name not in names:
+            # One that spoke lately is kept: a request sent for a file no page shows has no page or binding yet.
+            if f.is_file() and f.suffix == ".jsonl" and f.name not in names and f.stat().st_mtime < stale:
                 f.unlink()
                 journals += 1
     return {"sessions": len(dead), "pages": len(pages_dead), "journals": journals}
@@ -464,12 +491,19 @@ def _from_its_shell(handler: BaseHTTPRequestHandler) -> bool:
     )
 
 
+# Bytes of a POST body read into memory: a full turn of full-length requests in four-byte characters, and
+# room for their arguments.
+BODY_CAP = 4 * kinds.TURN_CAP * kinds.TEXT_CAP * 2
+
+
 def _body(handler: BaseHTTPRequestHandler) -> dict[str, Any]:
     """The JSON object a POST carries; no body reads as an empty one. A list, a string or a number is
     refused here, where both origins read a body, so no handler indexes a value that is not an object."""
     length = int(handler.headers.get("Content-Length") or 0)
     if not length:
         return {}
+    if not 0 < length <= BODY_CAP:
+        raise ValueError(f"a body holds at most {BODY_CAP} bytes")
     body = json.loads(handler.rfile.read(length))
     if not isinstance(body, dict):
         raise ValueError("the body must be a JSON object")
@@ -681,10 +715,13 @@ class Page(_Handler):
 
     def _html(self, html: str) -> None:
         """Answer with a shell page. No page may put a shell in a frame, where it could lay its own
-        content over the panel and have the user's clicks land on Send."""
+        content over the panel and have the user's clicks land on Send. Its address holds the signed id,
+        so no other site is told it: a link or an image in a doc carries no referrer. `same-origin`, not
+        `no-referrer`, under which the shell's own POSTs would say `Origin: null` and be refused."""
         self.send_response(200)
         self.send_header("Content-Type", "text/html; charset=utf-8")
         self.send_header("Content-Security-Policy", "frame-ancestors 'none'")
+        self.send_header("Referrer-Policy", "same-origin")
         self.end_headers()
         self.wfile.write(html.encode())
 
@@ -764,14 +801,14 @@ class Page(_Handler):
         self.send_header("Cache-Control", "no-cache")
         self.send_header("Connection", "keep-alive")
         self.end_headers()
-        q: queue.Queue = queue.Queue()
+        q: queue.Queue = queue.Queue(BACKLOG)
         with LOCK:
             SUBSCRIBERS.setdefault(signed, []).append(q)
         snap = thread_snapshot(subject)
         snap["replay"] = True
         q.put(("thread", snap))
         try:
-            while True:
+            while q in SUBSCRIBERS.get(signed, []):
                 try:
                     event, data = q.get(timeout=25)
                     self.wfile.write(f"event: {event}\ndata: {json.dumps(data)}\n\n".encode())
@@ -781,9 +818,7 @@ class Page(_Handler):
         except (BrokenPipeError, ConnectionResetError, OSError):
             pass
         finally:
-            with LOCK:
-                if signed in SUBSCRIBERS and q in SUBSCRIBERS[signed]:
-                    SUBSCRIBERS[signed].remove(q)
+            _unsubscribe(signed, q)
 
 
 class Content(_Handler):

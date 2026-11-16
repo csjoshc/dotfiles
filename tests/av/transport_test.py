@@ -13,8 +13,9 @@ import time
 
 import fixture_upstream
 import pytest
-from avlib import content, core, kinds, proxy, registry, server, subjects, threads
+from avlib import content, core, kinds, proxy, registry, server, subjects, threads, transport
 from fixture_upstream import Answer
+from opened import frame_host, open_page
 
 pytestmark = pytest.mark.pure
 
@@ -49,19 +50,6 @@ def open_app(origin, project="/code/shop") -> str:
     return page_id
 
 
-def open_file(path) -> str:
-    """Open a page for a file through the API, as `av page` does: its signed id."""
-    c = http.client.HTTPConnection(core.HOST, core.api_port(), timeout=5)
-    headers = {"Content-Type": "application/json", "Authorization": f"Bearer {core.token()}"}
-    c.request("POST", "/api/show", json.dumps({"path": str(path)}), headers)
-    return json.loads(c.getresponse().read())["id"]
-
-
-def frame_host(page_id) -> str:
-    """The Host header a browser sends for a page's content."""
-    return f"{page_id}.localhost:{core.content_port()}"
-
-
 def send(port, host, method, path, headers=(), body=None) -> http.client.HTTPResponse:
     """One request to a listener, sent under `host`: the answer, its body not yet read. The connection
     goes to 127.0.0.1 whatever the Host header names. Headers go out as given, in order, and no other
@@ -84,7 +72,7 @@ def ask(page_id, path="/", method="GET", headers=(), body=None):
 
 def test_every_listener_answers_with_avs_marker_header(servers, upstream, tmp_path):
     (tmp_path / "report.html").write_text("<p>quarterly figures</p>")
-    signed = open_file(tmp_path / "report.html")
+    signed = open_page(tmp_path / "report.html")
     file_page = signed.partition(".")[0]
     app = open_app(upstream.origin)
     api, shell, frames = core.api_port(), core.page_port(), core.content_port()
@@ -180,7 +168,7 @@ def test_a_path_under_the_reserved_prefix_is_never_asked_of_the_app(servers, ups
 
 def test_any_other_method_on_the_reserved_prefix_is_refused_on_an_app_page(servers, upstream, tmp_path):
     (tmp_path / "report.html").write_text("<p>quarterly figures</p>")
-    file_page = open_file(tmp_path / "report.html").partition(".")[0]
+    file_page = open_page(tmp_path / "report.html").partition(".")[0]
     app = open_app(upstream.origin)
     methods = ("POST", "PUT", "DELETE", "HEAD", "OPTIONS")
     # A client file, and a path that names none. The app would answer at both.
@@ -500,7 +488,7 @@ def test_a_redirect_to_another_service_is_passed_on_unchanged(servers, upstream)
 
 def test_an_upstream_that_stopped_gets_the_not_answering_page_and_the_listener_stays_up(servers, upstream, tmp_path):
     (tmp_path / "report.html").write_text("<p>quarterly figures</p>")
-    file_page = open_file(tmp_path / "report.html").partition(".")[0]
+    file_page = open_page(tmp_path / "report.html").partition(".")[0]
     upstream.answers["/"] = Answer(headers=[HTML], body=PAGE)
     app = open_app(upstream.origin)
     assert ask(app, headers=AS_A_FRAME)[0] == 200
@@ -541,6 +529,17 @@ def test_an_app_that_hangs_up_before_it_answers_is_not_answering(servers):
     listening.close()
     assert (status, headers.get_content_type()) == (502, "text/html")
     assert b"not answering" in body
+
+
+def test_an_app_that_takes_the_request_and_says_nothing_is_not_answering(servers, monkeypatch):
+    monkeypatch.setattr(transport, "ANSWER_TIMEOUT", 0.3)
+    listening = socket.create_server((core.HOST, 0))
+    held = []
+    threading.Thread(target=lambda: held.append(listening.accept()[0]), daemon=True).start()
+    app = open_app(f"http://127.0.0.1:{listening.getsockname()[1]}")
+    status, _, body = ask(app, headers=AS_A_FRAME)
+    listening.close()
+    assert status == 502 and b"not answering" in body
 
 
 def test_an_upstream_that_answers_with_avs_marker_is_not_proxied(servers, upstream):

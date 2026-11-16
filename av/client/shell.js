@@ -6,7 +6,7 @@
 
 import {
   bridgeMessage, cutPassage, drawMarks, highlightMessage, initMessage, keepsRoute, modeMessage, onMoved,
-  pickKey, pickTarget, readElement, requestFor, shownText,
+  pickKey, pickTarget, quoteRequest, readElement, requestFor, shownText, themeMessage,
 } from "./capture.js";
 
 // The server serves this file from /p/<signed id>/client/, so its own URL names the page it
@@ -22,6 +22,8 @@ const entriesEl = document.querySelector("#av-entries");
 const input = document.querySelector("#av-input");
 input.maxLength = limits.text;
 const statuses = {};
+// Request id -> its entry, so a phase can quote what it answers.
+const reqs = new Map();
 let shown = 0;
 
 const esc = (s) => { const d = document.createElement("div"); d.textContent = s; return d.innerHTML; };
@@ -44,10 +46,13 @@ function addEntry(e) {
     const sel = about ? `<div class="av-sel">${esc(about)}</div>` : "";
     div.innerHTML = `<div class="av-meta">${esc(reqLabel(e))} <span class="av-tag" data-req="${e.id}"></span></div>${sel}<div class="av-text">${esc(e.text)}</div>`;
     div.dataset.reqEntry = e.id;
+    reqs.set(e.id, e);
   } else if (e.type === "phase") {
     div.classList.add("av-phase");
+    const quotes = (e.ids || []).map((id) => reqs.get(id)).filter(Boolean)
+      .map((r) => `<div class="av-sel">${esc(quoteRequest(r, summaries))}</div>`).join("");
     const txt = e.text ? `<div class="av-text">${esc(e.text)}</div>` : "";
-    div.innerHTML = `<div class="av-meta">agent · ${esc(e.phase)}</div>${txt}`;
+    div.innerHTML = `<div class="av-meta">agent · ${esc(e.phase)}</div>${quotes}${txt}`;
   }
   entriesEl.appendChild(div);
   entriesEl.scrollTop = entriesEl.scrollHeight;
@@ -96,7 +101,7 @@ const es = new EventSource(`${base}/events`);
 es.addEventListener("thread", (ev) => {
   const snap = JSON.parse(ev.data);
   // One event can carry several new entries: comments sent together land as a batch.
-  if (snap.replay) { entriesEl.innerHTML = ""; shown = 0; }
+  if (snap.replay) { entriesEl.innerHTML = ""; reqs.clear(); shown = 0; }
   snap.entries.slice(shown).forEach(addEntry);
   shown = snap.entries.length;
   Object.assign(statuses, Object.fromEntries(
@@ -193,6 +198,33 @@ const point = (message, at, left, top) => {
 const frame = document.querySelector(".av-frame");
 const frameOrigin = frame && new URL(frame.dataset.src).origin;
 const tellFrame = ({ message, origin }) => frame.contentWindow.postMessage(message, origin);
+
+// The theme toggle: light or dark for this page, whatever the system says. The choice is kept for the
+// page and said on the root, where the palette's variables read it. A press that lands on the system's
+// own setting forgets the choice, so the page follows the system again. A frame is told the choice:
+// a page av wrote follows it, and the frame's own `color-scheme` passes it to a page that asks the
+// browser which scheme is preferred.
+const themeKey = "av-theme";
+const THEMES = ["light", "dark"];
+const systemDark = matchMedia("(prefers-color-scheme: dark)");
+let theme = THEMES.find((name) => name === localStorage.getItem(themeKey)) ?? "";
+const showTheme = () => {
+  const root = document.documentElement;
+  if (theme) root.dataset.avTheme = theme; else delete root.dataset.avTheme;
+  root.dataset.avShown = theme || (systemDark.matches ? "dark" : "light");
+  document.querySelector("#av-theme").setAttribute("aria-label", `Switch to ${root.dataset.avShown === "dark" ? "light" : "dark"} theme`);
+  if (!frame) return;
+  frame.style.colorScheme = theme;
+  if (frame.contentWindow) tellFrame(themeMessage(frameOrigin, theme));
+};
+document.querySelector("#av-theme").addEventListener("click", () => {
+  const next = document.documentElement.dataset.avShown === "dark" ? "light" : "dark";
+  theme = next === (systemDark.matches ? "dark" : "light") ? "" : next;
+  if (theme) localStorage.setItem(themeKey, theme); else localStorage.removeItem(themeKey);
+  showTheme();
+});
+systemDark.addEventListener("change", showTheme);
+showTheme();
 
 // Drafts: comments wait here and go to the agent together, as one message. They live in
 // sessionStorage so a reload or a re-render of the doc doesn't lose unsent ones.
@@ -316,6 +348,7 @@ if (frame) {
       if (waiting) { clearTimeout(waiting); waiting = 0; } else unmatched = true;
       unavailable.hidden = true;
       tellFrame(initMessage(frameOrigin, limits, picking ? "pick" : "interact"));
+      tellFrame(themeMessage(frameOrigin, theme));
     } else if (message.type === "escape") {
       // Esc in the page turns the toggle off and closes no box: nothing a page says discards a comment.
       setPicking(false);

@@ -143,11 +143,13 @@ def test_an_import_that_names_no_one_tracked_file_is_not_a_read(src, text):
 
 
 @pytest.mark.pure
-def test_a_test_or_an_eval_fixture_is_not_a_source():
+def test_a_test_or_an_eval_fixture_is_named_and_is_still_a_source():
     tests = ["core/tests/helper.py", "apps/evals/cases.json", "apps/run_test.py", "apps/test_run.py",
              "apps/edit.test.ts", "apps/test-support.ts", "apps/test.mjs"]
     assert [p for p in tests if not coupling.is_test(p)] == []
     assert [p for p in ("core/notify.sh", "apps/contest.py", "apps/latest/run.py") if coupling.is_test(p)] == []
+    # Testing a folder brings along whatever its tests read, so a test is a source like any other.
+    assert [p for p in tests if not coupling.readable(p)] == []
 
 
 @pytest.mark.pure
@@ -206,7 +208,7 @@ def committed(root: Path, files: dict[str, str]) -> Path:
 
 @pytest.fixture(scope="module")
 def repo(tmp_path_factory: pytest.TempPathFactory) -> Path:
-    """The root reads app and lib, app reads lib twice and lib reads app once; a test and a doc name paths too."""
+    """The root reads app and lib, app reads lib twice and docs through its test, and lib reads app once."""
     return committed(tmp_path_factory.mktemp("coupling") / "repo", {
         "bootstrap.sh": '. "$REPO/lib/common.sh"\npython3 "$REPO/app/main.py"\n',
         "app/main.py": 'import helper\nCONFIG = "lib/settings.json"\n',
@@ -218,21 +220,22 @@ def repo(tmp_path_factory: pytest.TempPathFactory) -> Path:
     })
 
 
-def test_crossings_are_the_reads_of_non_test_code_that_leave_their_folder(repo):
+def test_crossings_are_the_reads_that_leave_their_folder_a_tests_included(repo):
     assert coupling.crossings(coupling.checkout(repo)) == [
         ("app/main.py", "lib/helper.py"), ("app/main.py", "lib/settings.json"),
+        ("app/tests/test_main.py", "docs/guide.md"),
         ("bootstrap.sh", "app/main.py"), ("bootstrap.sh", "lib/common.sh"), ("lib/settings.json", "app/main.py")]
 
 
 def test_the_report_gives_the_measure_and_the_cheapest_way_out_of_the_cycle(repo, monkeypatch, capsys):
     monkeypatch.chdir(repo / "app")
     assert coupling.main([]) == 0
-    # ., app, docs and lib: the root brings 3, app and lib bring each other, docs stands alone.
+    # ., app, docs and lib: the root brings 3, app and lib bring each other and docs (through the test), docs 1.
     assert capsys.readouterr().out.splitlines()[:6] == [
-        "folders 4, links 4 (a tree has 3)",
-        "CCD 8, balanced binary tree 8, NCCD 1.05",
+        "folders 4, links 5 (a tree has 3)",
+        "CCD 11, balanced binary tree 8, NCCD 1.45",
         "cycle of 2: app lib",
-        "  out of it by moving 1 reads, for CCD 7 and NCCD 0.92; the links that point up this order:",
+        "  out of it by moving 1 reads, for CCD 9 and NCCD 1.18; the links that point up this order:",
         "  app > lib",
         "    lib -> app  (1)"]
 
@@ -241,6 +244,8 @@ def test_two_folder_names_print_the_reads_behind_their_link(repo, monkeypatch, c
     monkeypatch.chdir(repo)
     assert coupling.main(["app", "lib"]) == 0
     assert capsys.readouterr().out == "app/main.py -> lib/helper.py\napp/main.py -> lib/settings.json\n"
+    assert coupling.main(["app", "docs"]) == 0
+    assert capsys.readouterr().out == "app/tests/test_main.py -> docs/guide.md\n"
 
 
 def test_outside_a_git_checkout_the_report_says_so(tmp_path, monkeypatch, capsys):
@@ -287,6 +292,18 @@ def test_a_staged_link_that_closes_a_loop_fails_the_commit_and_names_the_route(l
     assert "link-ok: <reason>" in lines[0]
 
 
+def test_a_listing_git_cannot_give_ends_the_check_instead_of_passing_it(layered, monkeypatch, capsys):
+    whole = coupling.git
+    monkeypatch.setattr(coupling, "git", lambda root, *args: None if args[0] == "diff" else whole(root, *args))
+    with pytest.raises(SystemExit, match="coupling: git diff --cached"):
+        staged(layered, {"lib/common.sh": '. "$REPO/app/run.sh"\n'}, monkeypatch, capsys)
+
+
+def test_a_staged_python_file_that_does_not_parse_fails_the_commit(layered, monkeypatch, capsys):
+    with pytest.raises(SystemExit, match=r"coupling: lib/broken.py:1: does not parse"):
+        staged(layered, {"lib/broken.py": "import (\n"}, monkeypatch, capsys)
+
+
 def test_two_staged_files_that_close_a_loop_between_them_both_fail(layered, monkeypatch, capsys):
     edits = {"leaf/run.sh": '. "$REPO/lib/private.sh"\n', "lib/private.sh": 'cat "$REPO/leaf/data.json"\n'}
     status, lines = staged(layered, edits, monkeypatch, capsys)
@@ -294,6 +311,13 @@ def test_two_staged_files_that_close_a_loop_between_them_both_fail(layered, monk
     assert [line.split(";")[0] for line in lines] == [
         "leaf/run.sh:1: loop leaf now reads lib, and lib already reaches leaf (lib -> leaf)",
         "lib/private.sh:1: loop lib now reads leaf, and leaf already reaches lib (leaf -> lib)"]
+
+
+def test_a_staged_test_file_that_closes_a_loop_fails_the_commit_as_shipped_code_would(layered, monkeypatch, capsys):
+    status, lines = staged(layered, {"lib/tests/test_common.sh": '. "$REPO/app/run.sh"\n'}, monkeypatch, capsys)
+    assert status == 1
+    assert [line.split(";")[0] for line in lines] == [
+        "lib/tests/test_common.sh:1: loop lib now reads app, and app already reaches lib (app -> lib)"]
 
 
 @pytest.mark.parametrize("edits", [

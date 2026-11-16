@@ -560,6 +560,15 @@ def test_staged_mode_fails_on_staged_ratchet_finding(ratcheted: Path) -> None:
     assert cli("--staged", path) == (1, f"staged.py:4: {ANN201}\n")
 
 
+def test_staged_mode_fails_on_a_pyproject_that_does_not_parse(ratcheted: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    path = committed(ratcheted, "staged.py", "x = 1\n")
+    path.write_text(NEW_FUNCTION)
+    (ratcheted / "pyproject.toml").write_text("[tool.edit_check\n")
+    git(ratcheted, "add", "staged.py")
+    assert cli("--staged", path) == (1, "")
+    assert "pyproject.toml does not parse" in capsys.readouterr().err
+
+
 def test_staged_mode_reads_the_index_diff(ratcheted: Path) -> None:
     """Line 2 is staged clean; the working tree puts the function on line 2, so linting the file would fail."""
     path = committed(ratcheted, "index.py", "x = 1\n")

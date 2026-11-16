@@ -20,6 +20,7 @@ A unit's command finds the clone in $TEST_IMPACT_ROOT, and the file to say it in
   copy can come from git (`git archive HEAD`), which reads none of them; what is then read in the copy has to
   be told. `test-impact copy DIR` makes such a copy and `test-impact reads DIR` tells, before the copy is
   removed; in Python, copy_checkout(), mark_unread() and report_reads() here.
+The push gate and tests/scope.py import this file too: stale_units(), and readers() with Store and CONFIG.
 `test-impact prove` checks all of this: it runs each unit with every file its record does not list replaced
 by text no test can use, and the unit must pass without reading one of them.
 
@@ -30,12 +31,14 @@ every input of all of them; `prove` reaches them the same way.
 
 test-impact.toml at the root of the repo:
   jobs = 4                        # clones that run units at the same time
+  timeout = 600                   # seconds a unit may run before it is stopped and fails; a named unit may set its own
   keep = [".venv"]                # what a unit may leave in its clone for the next one; anything else it leaves is
                                   # removed, since a cache (a .pyc) answers a read without the file being read
   [env]                           # set for every unit; {scratch}, here and in `run`, is a directory made for that one run
   PYTHONPYCACHEPREFIX = "{scratch}/pyc"   # a cached .pyc answers an import without the source being read
   [[unit]]
-  files = ["tests/*_test.py"]     # one unit per tracked file that matches; `*` crosses `/`
+  files = ["tests/*_test.py"]     # one unit per tracked file that matches; `*` stays within a path
+                                  # segment, `**` crosses `/` (tests/**/*_test.py reaches every depth)
   exclude = ["tests/slow/*"]      # but not these
   run = "python3 -m pytest -q {file}"
   [[unit]]
@@ -80,11 +83,14 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import threading
 import time
 import tomllib
 from collections.abc import Iterator
 from concurrent.futures import ThreadPoolExecutor
+from functools import cache
 from pathlib import Path
+from typing import Any
 
 CONFIG = "test-impact.toml"
 OLD = 946684800  # 2000-01-01: a read moves an access time that is older than the modification time
@@ -97,6 +103,8 @@ BASE = "refs/test-impact/base"  # in a clone: the checkout's commit, under the c
 # read as the next unit's doing. So a unit waits this long after such a file was last touched. Linux moves the
 # time when the file is read and not again.
 SETTLE = 1.25 if sys.platform == "darwin" else 0.0
+# Seconds one unit may run unless the config says otherwise, and the seconds it then has to end when asked.
+TIMEOUT, GRACE = 600.0, 10.0
 SCRAMBLED = b"\0test-impact prove: this file is not an input of the unit under proof\n"
 
 
@@ -144,6 +152,21 @@ def state(found: dict[str, str]) -> dict[str, str]:
     return found
 
 
+def match(path: str, glob: str) -> bool:
+    """Standard glob semantics: `*` and `?` match within a `/`-separated segment, `**` crosses it.
+    fnmatch lets `*` cross, which surprised a second repo: `tests/test_*.py` matched
+    `tests/test_utils/__init__.py`. A `**` that shares its segment is a `*`."""
+    @cache
+    def take(rest: tuple[str, ...], left: tuple[str, ...]) -> bool:
+        if not left:
+            return not rest
+        if left[0] == "**":
+            return take(rest, left[1:]) or (bool(rest) and take(rest[1:], left))
+        return bool(rest) and fnmatch.fnmatchcase(rest[0], left[0]) and take(rest[1:], left[1:])
+
+    return take(tuple(path.split("/")), tuple(glob.split("/")))
+
+
 def units(config: dict, files: list[str], inside: str | None = None) -> dict[str, str]:
     """Each unit's name and command; a `files` entry makes one unit per matching file, named after it.
     Only the units that run inside the unit named `inside`, or with none, only the ones that run here."""
@@ -153,8 +176,8 @@ def units(config: dict, files: list[str], inside: str | None = None) -> dict[str
             continue
         if "files" in entry:
             for name in files:
-                if (any(fnmatch.fnmatchcase(name, glob) for glob in entry["files"])
-                        and not any(fnmatch.fnmatchcase(name, glob) for glob in entry.get("exclude", ()))):
+                if (any(match(name, glob) for glob in entry["files"])
+                        and not any(match(name, glob) for glob in entry.get("exclude", ()))):
                     found[name] = entry["run"].replace("{file}", shlex.quote(name))
         else:
             found[entry["name"]] = entry["run"]
@@ -193,7 +216,10 @@ class Store:
         (self.kept / "names").mkdir(exist_ok=True)
         names = self.kept / "names" / now[NAMES]
         if not names.exists():
-            names.write_text("\0".join(path for path in now if not path.endswith("/") and path != NAMES))
+            # Whole or not there: a list cut short would hide the files a later change removes.
+            scratch = names.with_suffix(f".{os.getpid()}.{threading.get_ident()}.tmp")  # units end side by side
+            scratch.write_text("\0".join(path for path in now if not path.endswith("/") and path != NAMES))
+            scratch.replace(names)
         kept = [{"inputs": inputs, "seconds": round(seconds, 2), "names": now[NAMES]}, *self.records(name, command)][:KEPT]
         target = self.path(name, command)
         scratch = target.with_suffix(f".{os.getpid()}.tmp")
@@ -207,7 +233,8 @@ class Store:
             try:
                 had = (self.kept / "names" / key).read_text().split("\0")
             except OSError:
-                had = []
+                # A record that names a list which is gone cannot say no file was removed, so it does not hold.
+                had = ["the list of the files there were"] if key else []
             self.gone[key] = sorted(path for path in had if path and path not in now)
         return self.gone[key]
 
@@ -250,7 +277,7 @@ def sweep(slot: Path, names: set[str], keep: list[str]) -> None:
         inside = Path(folder).relative_to(slot)
         for name in [*subfolders, *files]:
             path = (inside / name).as_posix()
-            if path == ".git" or any(fnmatch.fnmatchcase(path, glob) for glob in keep):
+            if path == ".git" or any(match(path, glob) for glob in keep):
                 subfolders[:] = [sub for sub in subfolders if sub != name]
             elif path not in names and path not in folders:  # a tracked link to a directory is a name
                 target = slot / path
@@ -395,9 +422,32 @@ def scramble(slot: Path, root: Path, keep: set[str], files: list[str]) -> set[st
     return scrambled
 
 
-def traced(slot: Path, names: list[str], command: str, env: dict[str, str], log: Path) -> tuple[int, list[str], float, list[str]]:
-    """Run one unit in its clone, which holds `names`: its exit status, the paths it read, the seconds it
-    took, and the files and directories (`dir/`) of the clone it wrote to or removed."""
+def limit(config: dict, name: str) -> float:
+    """The seconds a unit may run: its own `timeout` when it is a named unit, else the config's, else TIMEOUT."""
+    own = next((entry["timeout"] for entry in config.get("unit", []) if entry.get("name") == name and "timeout" in entry), None)
+    return float(own if own is not None else config.get("timeout", TIMEOUT))
+
+
+def ended(command: str, seconds: float, **given: Any) -> int:
+    """The exit status of a shell command, 124 when it is stopped for running past `seconds`. It is asked to
+    end first, so a runner's own trap can stop what it started; a unit that hangs would hold the run's lock
+    for good, and every later run with it."""
+    with subprocess.Popen(command, shell=True, **given) as process:
+        try:
+            return process.wait(timeout=seconds)
+        except subprocess.TimeoutExpired:
+            process.terminate()
+            try:
+                process.wait(timeout=GRACE)
+            except subprocess.TimeoutExpired:
+                process.kill()
+            given["stdout"].write(f"\ntest-impact: stopped, no end in {seconds:g} s\n")
+            return 124
+
+
+def traced(slot: Path, names: list[str], command: str, env: dict[str, str], log: Path, seconds: float = float("inf")) -> tuple[int, list[str], float, list[str]]:
+    """Run one unit in its clone, which holds `names`, for at most `seconds`: its exit status, the paths it
+    read, the seconds it took, and the files and directories (`dir/`) of the clone it wrote to or removed."""
     folders = sorted({str(parent) + "/" for name in names for parent in Path(name).parents})
     index = slot / ".git/index"  # no git call here: git maps its index into memory, and that moves the time again later
     paths = [slot / name for name in [*names, *folders]]
@@ -408,8 +458,8 @@ def traced(slot: Path, names: list[str], command: str, env: dict[str, str], log:
         reported.touch()
         given = {key: value.replace("{scratch}", scratch) for key, value in env.items()}
         start = time.monotonic()
-        code = subprocess.run(command.replace("{scratch}", scratch), shell=True, cwd=slot, stdout=out, stderr=subprocess.STDOUT, check=False,
-                              env={**os.environ, **given, "TEST_IMPACT_READS": str(reported), "TEST_IMPACT_ROOT": str(slot)}).returncode
+        code = ended(command.replace("{scratch}", scratch), seconds, cwd=slot, stdout=out, stderr=subprocess.STDOUT,
+                     env={**os.environ, **given, "TEST_IMPACT_READS": str(reported), "TEST_IMPACT_ROOT": str(slot)})
         seconds = time.monotonic() - start
         said = {line.strip() for line in reported.read_text().split("\n")} - {""}
     read = {name for name in [*names, *folders] if was_read(slot / name)}
@@ -454,7 +504,7 @@ def run(root: Path, config: dict, store: Store, wanted: dict[str, str], now: dic
                 scrambled = scramble(slot, root, inputs, files)
                 quiet = time.monotonic() + SETTLE
             time.sleep(max(0.0, quiet - time.monotonic()))
-            code, read, seconds, wrote = traced(slot, files, command, env, log)
+            code, read, seconds, wrote = traced(slot, files, command, env, log, limit(config, name))
             if any(not path.endswith("/") for path in wrote):
                 quiet = None  # the next unit gets the files back as they were
             else:
@@ -499,13 +549,15 @@ def settings(root: Path, tree: str | None = None) -> str | None:
 
 
 def stale_units(root: Path, tree: str | None = None) -> dict[str, list[str]] | None:
-    """Each stale unit of the checkout, or of commit `tree`, with its changed inputs; None without a config."""
+    """Each stale unit of the checkout, or of commit `tree`, with its changed inputs; None without a config,
+    or with one whose units name no file there is: no unit is stale then, and nothing was tested either."""
     text = settings(root, tree)
     if text is None:
         return None
     found = blobs(root, tree)
     config = tomllib.loads(text)
-    return dict(reasons(units(config, sorted(found)), Store(root, config), state(found)))
+    all_units = units(config, sorted(found))
+    return dict(reasons(all_units, Store(root, config), state(found))) if all_units else None
 
 
 def reasons(all_units: dict[str, str], store: Store, now: dict[str, str]) -> Iterator[tuple[str, list[str]]]:
@@ -531,14 +583,14 @@ def readers(config: dict, store: Store, files: list[str], paths: list[str]) -> d
 def radius(all_units: dict[str, str], store: Store, files: list[str]) -> str:
     """How far one file's change reaches, from each unit's newest record: the sign of a suite that is
     turning back into "run everything"."""
-    readers = dict.fromkeys(files, 0)
+    reruns = dict.fromkeys(files, 0)
     for name, command in all_units.items():
         for path in next(iter(store.records(name, command)), {"inputs": {}})["inputs"]:
-            if path in readers:
-                readers[path] += 1
-    counts = sorted(readers.values())
+            if path in reruns:
+                reruns[path] += 1
+    counts = sorted(reruns.values())
     middle = counts[len(counts) // 2] if len(counts) % 2 else (counts[len(counts) // 2 - 1] + counts[len(counts) // 2]) / 2
-    wide = sorted(((count, path) for path, count in readers.items() if count > len(all_units) / 2), reverse=True)
+    wide = sorted(((count, path) for path, count in reruns.items() if count > len(all_units) / 2), reverse=True)
     lines = [f"{len(all_units)} units; a change to one file reruns {sum(counts) / len(counts):.1f} of them on average (median {middle:g})"]
     if wide:
         lines += ["files that rerun more than half of the units:", *(f"  {count:4d}  {path}" for count, path in wide)]

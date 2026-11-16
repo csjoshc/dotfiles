@@ -330,6 +330,22 @@ export function requestFor(message) {
   return { kind: "element", args: Object.fromEntries(held) };
 }
 
+// What a phase quotes of the request it answers: the comment, cut to one line, then where it
+// pointed — the summary the panel gives the request and the region or route around it. A page
+// re-renders, so a reply that names only its phase loses what it was about. `summaries` is the
+// kinds registry's {kind: [arg names]}: the first arg a request holds is its summary.
+export function quoteRequest(request, summaries) {
+  const clip = (text, cap) => (text.length > cap ? `${text.slice(0, cap - 1)}…` : text);
+  const args = request.args || {};
+  const names = summaries[request.kind] || [];
+  const about = names.map((name) => args[name]).find((value) => typeof value === "string" && value) || "";
+  const where = [about, args.inside, args.heading, args.route]
+    .filter((value) => typeof value === "string" && value.trim())
+    .map((value) => clip(value.replace(/\s+/g, " ").trim(), 80));
+  const said = clip((request.text || "").replace(/\s+/g, " ").trim(), 160);
+  return `"${said}"` + (where.length ? ` — ${[...new Set(where)].join(" · ")}` : "");
+}
+
 // Whether two targets are one: the same passage with the same text around it, or the same element.
 // The bridge keeps what it reported, and finds among it the targets a `highlight` names.
 export const sameTarget = (one, other) => ["exact", "prefix", "suffix", ...TARGET].every((field) => one[field] === other[field]);
@@ -347,6 +363,11 @@ export function initMessage(frameOrigin, limits, mode) {
 // How the page takes clicks from now on.
 export function modeMessage(frameOrigin, value) {
   return { message: { type: "mode", value }, origin: frameOrigin };
+}
+
+// The theme the user chose with the panel's toggle: "light", "dark", or "" for the system's.
+export function themeMessage(frameOrigin, value) {
+  return { message: { type: "theme", value }, origin: frameOrigin };
 }
 
 // The targets to mark in the page: the one of each draft, as the bridge reported it, and so of no

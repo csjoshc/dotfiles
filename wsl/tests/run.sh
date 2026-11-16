@@ -55,7 +55,7 @@ done
 syntax() {
   local script
   shopt -s globstar
-  for script in "$REPO"/*.sh "$REPO"/utils/lib/*.sh "$REPO"/wsl/*.sh "$REPO"/linux/lib/*.sh "$REPO"/wsl/lib/*.sh "$REPO"/wsl/tests/*.sh "$REPO"/iterm2/**/*.sh; do
+  for script in "$REPO"/*.sh "$REPO"/utils/lib/*.sh "$REPO"/wsl/*.sh "$REPO"/linux/lib/*.sh "$REPO"/linux/wsl/*.sh "$REPO"/wsl/tests/*.sh "$REPO"/iterm2/**/*.sh; do
     bash -n "$script" || { echo "syntax error: $script" >&2; return 1; }
   done
 }
@@ -74,22 +74,36 @@ if [[ -n ${TEST_IMPACT_READS-} && $REPO -ef ${TEST_IMPACT_ROOT-} ]]; then
   exec python3 -B skills/shared/scripts/impact.py run --inside wsl
 fi
 syntax || exit 1
+cd "$REPO"
 # Every check runs even after one fails, so one run reports all of them.
 failed=0
+# A unittest file run as a script. One that fails with no summary of its own (it could not be imported, or
+# it crashed) names no test, and the push gate reads a suite's failures by name: beside failures the
+# allowlist excuses, that one would not be seen. So it gets a name here.
+script() {
+  local file=$1 out rc
+  shift
+  out=$("$@" 2>&1)
+  rc=$?
+  printf '%s\n' "$out"
+  ((rc == 0)) && return
+  grep -q '^FAILED (' <<<"$out" || echo "FAILED $file::ended-with-no-summary"
+  failed=1
+}
 WSL_TEST_STRICT=$STRICT pytest -n auto --maxprocesses 8 "${own[@]}" || failed=1
-python3 -B -I "$overlay" || failed=1
+script "$overlay" python3 -B -I "$overlay"
 if ((SHARED)); then
-  python3 -B -I "$conf" || failed=1
-  uv run -q -- python -B "$platform" -v || failed=1
+  script "$conf" python3 -B -I "$conf"
+  script "$platform" uv run -q -- python -B "$platform" -v
   pytest "${shared[@]}" || failed=1
-  python3 -B -I "$notes" || failed=1
+  script "$notes" python3 -B -I "$notes"
 fi
 ((failed == 0)) || exit 1
 ((ACCEPTANCE)) || exit 0
 
-# shellcheck disable=SC2034  # read by wsl/lib/packages.sh
+# shellcheck disable=SC2034  # read by linux/wsl/packages.sh
 DRY=0
-. "$REPO/wsl/lib/packages.sh"
+. "$REPO/linux/wsl/packages.sh"
 wsl_status_packages
 scratch=$(mktemp -d)
 cleanup() {

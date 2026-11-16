@@ -68,15 +68,6 @@ export TESTS_FAST=$no_slow  # the shell-driven suites read this
 
 status=0
 passed=0 failed=0 skipped=0
-# A test passes when its summary line reports " 0 failed".
-suite() {
-  local name=$1 out
-  shift
-  echo "== $name"
-  out=$("$@" 2>&1)
-  echo "$out" | tail -4
-  grep -q " 0 failed" <<<"$out" || status=1
-}
 # A failing pytest run prints its summary whole, from the short test summary to the
 # end: the push gate reads every FAILED/ERROR id from the log, and a tail cut the first ones off. A run
 # with neither (a crash) prints its last <lines>.

@@ -103,7 +103,8 @@ def parse_phase_0_table(block: str) -> list[dict[str, str]]:
             continue
         cells = [c.strip() for c in raw.strip("|").split("|")]
         if len(cells) != len(header):
-            continue
+            # Dropped in silence, a HIGH row with a cell too many or too few would block no gate.
+            raise ValueError(f"row has {len(cells)} cells, the header {len(header)}: {raw}")
         rows.append(dict(zip(header, cells, strict=True)))
     return rows
 
@@ -121,8 +122,11 @@ def parse_transcript(
 ) -> Transcript:
     t = Transcript(text=text, skill=skill, fragment=fragment, local=local, repo=repo)
 
-    for m in _PHASE_0_RE.finditer(text):
-        t.phase_0_rows.extend(parse_phase_0_table(m.group(1)))
+    for i, m in enumerate(_PHASE_0_RE.finditer(text), 1):
+        try:
+            t.phase_0_rows.extend(parse_phase_0_table(m.group(1)))
+        except ValueError as exc:
+            t.parse_errors.append(f"REVIEW-PHASE-0 block {i}: {exc}")
 
     for i, m in enumerate(_FINDINGS_RE.finditer(text), 1):
         try:

@@ -8,7 +8,7 @@ REPO="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 STAMP=none DRY=0
 . "$REPO/utils/lib/common.sh"
 if [[ $(uname -s) == Linux ]]; then
-  . "$REPO/wsl/lib/packs.sh"
+  . "$REPO/linux/wsl/packs.sh"
 else
   . "$REPO/utils/lib/packs.sh"
 fi
@@ -43,14 +43,14 @@ usage() { echo "usage: utils/lib/check.sh <$names>" >&2; exit 2; }
 case $1 in
   base-links) base_links_status ;;
   wsl-base)
-    . "$REPO/wsl/lib/shell.sh"
+    . "$REPO/linux/wsl/shell.sh"
     failed=0
     wsl_shell_status || failed=1
     wsl_default_shell_status || failed=1
     exit "$failed"
     ;;
   wsl-packages)
-    . "$REPO/wsl/lib/packages.sh"
+    . "$REPO/linux/wsl/packages.sh"
     wsl_status_packages
     ;;
   wezterm-shadow) wezterm_shadow_status ;;
@@ -65,7 +65,7 @@ case $1 in
   guard)
     # Native Windows checks enter WSL without loading the login shell's Node provider.
     if [[ $(uname -s) == Linux ]]; then
-      . "$REPO/wsl/lib/packages.sh"
+      . "$REPO/linux/wsl/packages.sh"
       wsl_runtime_path
     fi
     guard_status

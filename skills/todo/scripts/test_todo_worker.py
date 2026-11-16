@@ -18,6 +18,8 @@ hand_built = importlib.import_module("hand_built")
 
 pytestmark = pytest.mark.pure
 
+edit, snapshot, ticket, paths = hand_built.edit, hand_built.snapshot, hand_built.ticket, hand_built.paths
+
 TIP, SHA, MOVED = hand_built.TIP, hand_built.SHA, hand_built.MOVED
 REGISTRATION = "foreign, locked or ambiguous registration: {worker} / feature-a"
 SHAPE = "branch must be Base or one commit past Base with matching rebased patch: feature-a"
@@ -33,32 +35,11 @@ def root(tmp_path):
     return root
 
 
-def paths(root):
-    """The names the expected texts are written with."""
-    return {"root": root, "worker": hand_built.worker_path(root), "plan": (root / hand_built.DAG).parent,
-            "reports": (root / hand_built.DAG).parent / "reports"}
-
-
-def ticket(root, name="a"):
-    return root / hand_built.TICKETS / f"{name}.md"
-
-
-def edit(path, old, new):
-    """Replace text that must be there, so a changed fixture cannot turn a case into a no-op."""
-    text = path.read_text()
-    assert old in text
-    path.write_text(text.replace(old, new))
-
-
 def dispatched(root, lines=""):
     """Ticket A as dispatch leaves it, then the frontmatter lines a later verb or the case adds."""
     hand_built.dispatch(root)
     if lines:
         edit(ticket(root), 'Stage: "BUILD"', 'Stage: "BUILD"\n' + lines.format(**paths(root)))
-
-
-def snapshot(root):
-    return {str(path.relative_to(root)): path.read_bytes() for path in root.rglob("*") if path.is_file()}
 
 
 def plan(root, ids, workers, gone=False, **observed):

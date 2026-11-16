@@ -121,6 +121,14 @@ def run_once(repo: Path, env: dict[str, str]) -> tuple[subprocess.CompletedProce
     return subprocess.CompletedProcess(proc.args, proc.returncode, out, err), calls
 
 
+def test_a_command_that_does_not_end_is_stopped_with_its_container(repo: Path, env: dict[str, str]):
+    done = subprocess.run([repo / "tests/container/run.sh", "sleep", "infinity"], env={**env, "CONTAINER_TEST_TIMEOUT": "1"},
+                          text=True, capture_output=True, timeout=HUNG)
+    assert done.returncode == 124 and "no end in 1 s" in done.stderr, done.stderr
+    calls = (Path(env["FAKE_DOCKER_DIR"]) / "calls").read_text().splitlines()
+    assert sum(call.startswith("rm -f dotfiles-test-") for call in calls) >= 1
+
+
 @pytest.mark.parametrize("plant", ["symlink", "hardlink"])
 def test_planted_lock_file_is_refused_not_truncated(repo: Path, env: dict[str, str], tmp_path: Path, plant: str):
     # /tmp is shared: another user can plant the gate's fixed path as a link to a file of ours.

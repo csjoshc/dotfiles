@@ -26,6 +26,7 @@ import pytest
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 todo = importlib.import_module("todo")
 hand_built = importlib.import_module("hand_built")
+edit, snapshot = hand_built.edit, hand_built.snapshot
 # The lock that makes a tree once per run, however many xdist workers ask for it.
 sys.path.append(str(Path(__file__).resolve().parents[3] / "tests"))
 built_once = importlib.import_module("shared_tree").built_once
@@ -89,19 +90,8 @@ def relocate(source, root):
                 path.write_bytes(text.replace(str(source).encode(), str(root).encode()))
 
 
-def snapshot(root):
-    return {str(path.relative_to(root)): path.read_bytes() for path in root.rglob("*") if path.is_file()}
-
-
 def fields(ticket):
     return todo.parse_ticket(ticket.read_text())
-
-
-def edit(path, old, new):
-    """Replace text that must be there, so a changed fixture cannot turn a case into a no-op."""
-    text = path.read_text()
-    assert old in text
-    path.write_text(text.replace(old, new))
 
 
 def said(argv):

@@ -53,9 +53,9 @@ REX_THEMES = {
 ROLES = {
     # av's doc page: the mocha roles it reads from the palette at runtime, plus their latte twins.
     "av/avlib/pages.py": (
-        {"base", "blue", "green", "mantle", "mauve", "red", "subtext0", "surface0", "surface1", "text"}
+        {"base", "blue", "green", "mantle", "mauve", "red", "subtext0", "surface0", "surface1", "text", "yellow"}
         | {f"latte.{n}" for n in ("base", "blue", "green", "mantle", "mauve", "red", "subtext0",
-                                   "surface0", "surface1", "text")}
+                                   "surface0", "surface1", "text", "yellow")}
     ),
     "iterm2/lib/iterm_profile.py": ANSI | {"sky"} | LATTE_ANSI | {"ink.sky", "latte.overlay2"},
     "iterm2/lib/agent.py": TAB | TINT | TINT_LIGHT,

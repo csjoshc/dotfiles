@@ -10,6 +10,7 @@ from pathlib import Path
 
 import pytest
 from avlib import content, core, subjects
+from opened import frame_host, page_of
 
 pytestmark = pytest.mark.pure
 
@@ -211,15 +212,6 @@ def test_an_app_page_is_named_by_its_own_hostname_alone():
         assert content.named_page(host, pages, 7532) is None, what
 
 
-def open_page(api_port, subject) -> str:
-    """Open a page for `subject` through the API, as `av page` and `av doc` do: its page id, which is the
-    part of the signed id before the dot."""
-    c = http.client.HTTPConnection(core.HOST, api_port, timeout=5)
-    headers = {"Content-Type": "application/json", "Authorization": f"Bearer {core.token()}"}
-    c.request("POST", "/api/show", json.dumps({"path": str(subject)}), headers)
-    return json.loads(c.getresponse().read())["id"].partition(".")[0]
-
-
 def fetch(host, path, method="GET"):
     """(status, headers, body) of one request to the content port, sent under `host`. The connection goes to
     127.0.0.1 whatever the Host header names."""
@@ -227,11 +219,6 @@ def fetch(host, path, method="GET"):
     c.request(method, path, headers={"Host": host})
     answer = c.getresponse()
     return answer.status, answer.headers, answer.read()
-
-
-def host_of(page_id) -> str:
-    """The Host header a browser sends for a page's content."""
-    return f"{page_id}.localhost:{core.content_port()}"
 
 
 def test_each_page_is_served_its_own_directory_under_its_own_hostname(servers, tmp_path):
@@ -242,9 +229,9 @@ def test_each_page_is_served_its_own_directory_under_its_own_hostname(servers, t
         (site / "report.html").write_text(f"<html><head><title>{name}</title></head><body>{name} sales</body></html>")
         (site / "figures.csv").write_bytes(f"region,total\r\n{name},".encode() + b"\xff\x00\n")
         (site / f"{name}-only.txt").write_text(f"only beside the {name} page")
-        pages[name] = open_page(servers, site / "report.html")
+        pages[name] = page_of(site / "report.html")
     for name, other in (("north", "south"), ("south", "north")):
-        host = host_of(pages[name])
+        host = frame_host(pages[name])
         status, headers, body = fetch(host, "/report.html")
         assert (status, headers.get_content_type()) == (200, "text/html")
         assert f"<title>{name}</title>".encode() in body and f"{name} sales".encode() in body
@@ -260,10 +247,10 @@ def test_a_request_under_any_other_host_is_refused(servers, tmp_path):
     site.mkdir()
     (site / "report.html").write_text("<html><body>quarterly figures</body></html>")
     (tmp_path / "plan.md").write_text("# the plan\n")
-    page_id = open_page(servers, site / "report.html")
-    doc_id = open_page(servers, tmp_path / "plan.md")
+    page_id = page_of(site / "report.html")
+    doc_id = page_of(tmp_path / "plan.md")
     # a port that refused every request would pass the rest of this test, so the page's own host is served first
-    assert fetch(host_of(page_id), "/report.html")[0] == 200
+    assert fetch(frame_host(page_id), "/report.html")[0] == 200
     port = core.content_port()
     refused = {
         "the loopback address": f"127.0.0.1:{port}",
@@ -290,7 +277,7 @@ def test_a_path_that_leaves_the_directory_or_names_a_dot_file_is_refused(servers
     (site / "alias.svg").symlink_to(site / "charts/q1.svg")
     (site / "leak.txt").symlink_to(tmp_path / "private.txt")
     (site / "leaks").symlink_to(tmp_path)
-    host = host_of(open_page(servers, site / "report.html"))
+    host = frame_host(page_of(site / "report.html"))
     # a port that refused every path would pass the rest of this test, so files inside are served first
     for inside in ("/report.html", "/charts/q1.svg", "/charts/../charts/q1.svg", "/alias.svg"):
         assert fetch(host, inside)[0] == 200, inside
@@ -323,7 +310,7 @@ def test_an_html_answer_may_be_framed_only_by_its_pages_shell(servers, tmp_path)
     for name in ("north", "south"):
         (tmp_path / name).mkdir()
         (tmp_path / name / "report.html").write_text("<p>report</p>")
-        hosts.append(f"{open_page(servers, tmp_path / name / 'report.html')}.localhost")
+        hosts.append(f"{page_of(tmp_path / name / 'report.html')}.localhost")
     for host in hosts:
         status, headers, _ = fetch(f"{host}:{core.content_port()}", "/report.html")
         assert status == 200
@@ -335,7 +322,7 @@ def test_an_html_answer_may_be_framed_only_by_its_pages_shell(servers, tmp_path)
 def test_the_content_port_answers_get_only(servers, tmp_path):
     (tmp_path / "site").mkdir()
     (tmp_path / "site/report.html").write_text("<p>quarterly figures</p>")
-    host = host_of(open_page(servers, tmp_path / "site/report.html"))
+    host = frame_host(page_of(tmp_path / "site/report.html"))
     status, _, body = fetch(host, "/report.html")
     assert status == 200 and b"quarterly figures" in body
     for method in ("POST", "PUT", "DELETE", "HEAD", "OPTIONS"):
@@ -351,7 +338,7 @@ def test_the_reserved_prefix_serves_the_client_file_over_a_file_of_that_name(ser
         folder.mkdir(parents=True)
         (folder / "shell.js").write_text("// the page's own file of this name")
     (site / "report.html").write_text("<p>report</p>")
-    host = host_of(open_page(servers, site / "report.html"))
+    host = frame_host(page_of(site / "report.html"))
     status, headers, body = fetch(host, f"{content.PREFIX}shell.js")
     assert (status, headers.get_content_type()) == (200, "text/javascript")
     assert body == (CLIENT / "shell.js").read_bytes()
@@ -365,7 +352,7 @@ def test_the_reserved_prefix_serves_the_client_file_over_a_file_of_that_name(ser
 def test_a_page_opened_before_a_restart_is_served_again(servers, listeners, tmp_path):
     (tmp_path / "site").mkdir()
     (tmp_path / "site/report.html").write_text("<p>quarterly figures</p>")
-    host = host_of(open_page(servers, tmp_path / "site/report.html"))
+    host = frame_host(page_of(tmp_path / "site/report.html"))
     assert fetch(host, "/report.html")[0] == 200
     start, stop = listeners
     stop()

@@ -672,8 +672,8 @@
     "linux"
    ],
    "owns": [
-    "utils/lib/packs.sh",
-    "wsl/lib/packs.sh"
+    "linux/wsl/packs.sh",
+    "utils/lib/packs.sh"
    ],
    "check": [
     "utils/lib/check.sh",
@@ -813,6 +813,7 @@
     "linux/lib/packages.sh",
     "linux/lib/packs.sh",
     "linux/lib/shell.sh",
+    "linux/wsl/**",
     "theme/palette.json",
     "utils/lib/common.sh",
     "utils/lib/links.sh",
@@ -826,7 +827,6 @@
     "wezterm/tmux/**",
     "wsl/*.py",
     "wsl/*.sh",
-    "wsl/lib/**",
     "wsl/omp/**",
     "wsl/opencode/**",
     "wsl/tmux.conf",

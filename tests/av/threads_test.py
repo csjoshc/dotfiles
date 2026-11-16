@@ -34,6 +34,17 @@ def test_delivered_then_phases(tmp_path):
     assert not th.unfinished()
 
 
+def test_a_write_cut_short_loses_one_event_and_the_thread_still_loads(tmp_path):
+    th = make(tmp_path)
+    kept = th.add_request("chat", "kept")
+    with th.path.open("a") as journal:
+        journal.write('{"type": "request", "id": "to')
+    again = make(tmp_path)
+    assert list(again.requests) == [kept.id]
+    after = again.add_request("chat", "after the torn line")
+    assert list(make(tmp_path).requests) == [kept.id, after.id]
+
+
 def test_journal_replay(tmp_path):
     th = make(tmp_path)
     req = th.add_request("comment", "fix this", {"selection": "a word"})

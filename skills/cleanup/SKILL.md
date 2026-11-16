@@ -143,9 +143,10 @@ Every cleanup run emits, in order:
 4. `REVIEW-GATE: phase-1 → report`.
 5. `REVIEW-LEDGER` JSON per [SCHEMAS.md](../reviews/SCHEMAS.md#review-ledger).
 
-Findings carry a `source` tag from `{tool-flagged, rubric-derived,
+Findings carry a `source` tag from `{tool-flagged, lens-derived, rubric-derived,
 user-confirmed}`. `tool-flagged` entries are promoted from the Phase 0
-table; `rubric-derived` entries map to M1–M12 / Tier A–I codes.
+table; `lens-derived` entries come from a Phase 1 lens's checklist;
+`rubric-derived` entries map to M1–M12 / Tier A–I codes.
 Structural findings additionally carry `proof:`, per the
 [proof requirement](../reviews/SCHEMAS.md#proof-requirement-structural-findings).
 

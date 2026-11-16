@@ -77,6 +77,18 @@ def test_a_failing_unit_fails_the_run_and_stays_stale_until_it_passes(repo, caps
     assert ran(capsys)[:2] == (0, []), "the text it passed with is back, and that record is kept"
 
 
+def test_a_config_whose_units_name_no_file_says_nothing_about_a_commit(repo):
+    (repo / "test-impact.toml").write_text('[[unit]]\nfiles = ["checks/*.gone"]\nrun = "sh {file}"\n')
+    assert impact.stale_units(repo) is None
+
+
+def test_a_record_whose_list_of_files_is_gone_no_longer_holds(repo, capsys):
+    ran(capsys)
+    for names in (repo / ".git/test-impact/names").iterdir():
+        names.unlink()
+    assert len(ran(capsys)[1]) == 5, "no record can say that no file was removed since"
+
+
 def test_a_new_file_reruns_a_unit_that_listed_its_directory_and_one_that_asked_git(repo, capsys):
     ran(capsys)
     (repo / "data/two.txt").write_text("2\n")
@@ -297,6 +309,14 @@ def test_readers_names_the_units_whose_last_passing_run_read_a_path(repo, capsys
     assert capsys.readouterr().out == "checks/sum.check\nsuite\n", "the units inside a unit, and the unit that runs them"
 
 
+def test_a_unit_that_does_not_end_is_stopped_and_fails(repo, capsys):
+    (repo / "test-impact.toml").write_text('timeout = 30\n[[unit]]\nname = "hangs"\ntimeout = 0.2\nrun = "sleep 30"\n'
+                                           '[[unit]]\nname = "ends"\nrun = "true"\n')
+    status, units, _ = ran(capsys)
+    assert (status, units) == (1, ["fail hangs", "pass ends"])
+    assert ran(capsys, "run")[1] == ["fail hangs"], "it stays stale"
+
+
 def test_the_slowest_units_start_first(repo, capsys):
     (repo / "test-impact.toml").write_text('jobs = 1\n[[unit]]\nname = "a quick"\nrun = "true"\n'
                                            '[[unit]]\nname = "z slow"\nrun = "sleep 0.5"\n')
@@ -310,3 +330,23 @@ def test_a_folder_with_no_config_is_refused(tmp_path, monkeypatch, capsys):
     monkeypatch.chdir(tmp_path)
     assert impact.main(["run"]) == 2
     assert "no test-impact.toml" in capsys.readouterr().err
+
+
+@pytest.mark.pure
+def test_a_star_stays_in_a_path_segment_and_a_double_star_crosses_it():
+    # fnmatch's `*` crossed `/`: in a second repo `tests/test_*.py` matched tests/test_utils/__init__.py.
+    files = ["checks/a.check", "checks/deep/b.check", "checks/deep/deeper/c.check",
+             "tests/test_utils/__init__.py", "tests/test_utils/test_x.py"]
+
+    def found(*globs: str, exclude: list[str] | None = None) -> list[str]:
+        entry = {"files": list(globs), "run": "sh {file}"}
+        if exclude:
+            entry["exclude"] = exclude
+        return sorted(impact.units({"unit": [entry]}, files))
+
+    assert found("checks/*.check") == ["checks/a.check"]
+    assert found("checks/**/*.check") == files[:3], "`**` reaches every depth, one included"
+    assert found("checks/**/*.check", exclude=["checks/deep/**"]) == ["checks/a.check"]
+    assert found("tests/test_*.py") == []
+    assert found("tests/**/test_*.py") == ["tests/test_utils/test_x.py"]
+    assert impact.match("a/b/c", "a?/c") is False and impact.match("ab/c", "a?/c") is True

@@ -254,21 +254,14 @@ def record(root: Path, line: str, worker: WorkerState | None = None) -> None:
             change.ticket.path.write_text(todo.updated_text(change.ticket, change.updates))
 
 
-def drive_state(step: str, root: Path) -> Any:
-    """Facts as a write verb gathers them once ticket A's drive has taken a step, in an example drive this
-    writes under root: "dispatched" to a new worker, "built" there as one commit with its report,
-    "recorded" COMPLETE, then "reviewed" as VERIFIED, which is where landing_state() starts."""
+def reviewed_drive(root: Path) -> None:
+    """Ticket A's drive as far as landing_state() starts from, in an example drive this writes under root:
+    dispatched to a new worker, built there as one commit with its report, recorded COMPLETE, then VERIFIED."""
     drive_files(root)
     prepare_dispatch(root)
     dispatch(root)
-    built = worker_state("one-commit", root, current_report=REPORT)
-    if step == "dispatched":
-        return write_facts(root, ["A"], {"A": worker_state("fresh", root)})
-    if step != "built":
-        record(root, f"RESULT: A COMPLETE {SHA}", built)
-    if step == "reviewed":
-        record(root, "# VERDICT A: VERIFIED")
-    return write_facts(root, ["A"], {"A": built})
+    record(root, f"RESULT: A COMPLETE {SHA}", worker_state("one-commit", root, current_report=REPORT))
+    record(root, "# VERDICT A: VERIFIED")
 
 
 # Stand-ins for a landing: the reviewed commit picked onto the feature tip, that candidate's tree, a commit
@@ -352,7 +345,7 @@ def landing_state(name: str, root: Path, **differs: Any) -> LandingState:
     dispatched, built as one commit, recorded COMPLETE and VERIFIED, then landed as far as the entry says.
     differs changes single facts of the entry."""
     world = {**UNLANDED, **LANDING_STATES[name], **differs}
-    drive_state("reviewed", root)
+    reviewed_drive(root)
     reports, path, attempt = (root / DAG).parent / "reports", root / TICKETS / "a.md", world["attempt"]
     scratch, archive = worker_path(root).with_name("example-a-land"), reports / f"A-{attempt}-{CANDIDATE}.log"
     if attempt == "0":
@@ -451,3 +444,25 @@ def baseline_seen(name: str, **trees: str) -> Any:
     """The todo.BaselineSeen of one baseline_states() entry."""
     line, fields = baseline_states(**trees)[name]
     return todo.BaselineSeen(first=line, **fields)
+
+
+# What the test files beside this one do to a drive on disk, and the names their expected texts use.
+
+def edit(path: Path, old: str, new: str) -> None:
+    """Replace text that must be there, so a changed fixture cannot turn a case into a no-op."""
+    text = path.read_text()
+    assert old in text
+    path.write_text(text.replace(old, new))
+
+
+def snapshot(root: Path) -> dict[str, bytes]:
+    return {str(path.relative_to(root)): path.read_bytes() for path in root.rglob("*") if path.is_file()}
+
+
+def ticket(root: Path, name: str = "a") -> Path:
+    return root / TICKETS / f"{name}.md"
+
+
+def paths(root: Path) -> dict[str, Path]:
+    """The names the expected texts are written with."""
+    return {"root": root, "worker": worker_path(root), "plan": (root / DAG).parent, "reports": (root / DAG).parent / "reports"}

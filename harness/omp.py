@@ -11,9 +11,24 @@ import subprocess
 from pathlib import Path
 from typing import Any
 
-from harnesslib import ADAPTERS, MANAGED, REPO, Context, Result, find_guard, link, pack_profiles
+from harnesslib import (
+    ADAPTERS,
+    MANAGED,
+    REPO,
+    Conflict,
+    Context,
+    Result,
+    find_guard,
+    link,
+    load_text,
+    pack_profiles,
+    save_text,
+    show_text_diff,
+    strings,
+)
 
 DEFAULTS: dict[str, Any] = MANAGED["omp"]["defaults"]
+PROVIDER: dict[str, Any] = MANAGED["omp"]["provider"]
 
 
 def run(ctx: Context, parts: set[str]) -> list[Result]:
@@ -53,6 +68,10 @@ def run(ctx: Context, parts: set[str]) -> list[Result]:
     if "av" in parts:
         results += [link(ctx, "omp.av", REPO / "av/adapters/omp/av-inbox.js",
                          profile_root / "extensions" / "av-inbox.js", profile_root) for profile_root in profiles]
+    # qwen-38 is a la carte: its link, made by `--local-llm`, is the opt-in, the same switch as
+    # opencode.provider and codex.provider. The default profile only: a pack owns its providers.
+    if "provider" in parts and (ctx.home / ".local/bin/qwen-38").is_symlink():
+        results.append(provider(ctx, root))
     if "defaults" in parts:
         # Keep lean defaults out of named sessions and pack-owned profiles.
         results += defaults(ctx, ctx.home / ".omp/agent")
@@ -142,5 +161,72 @@ def omp(exe: str, env: dict[str, str], *args: str) -> str:
     return subprocess.run([exe, "config", *args], env=env, capture_output=True, text=True, check=True).stdout
 
 
-PARTS = ("gate", "safety", "lint", "reply", "notify", "herdr", "av", "defaults")
+def yq_eval(expr: str, text: str, out: str = "json") -> str:
+    return subprocess.run(
+        ["yq", "eval", f"-o={out}", "--no-colors", "--yaml-fix-merge-anchor-to-spec=true", expr, "-"],
+        input=text, capture_output=True, text=True, check=True, timeout=5,
+    ).stdout
+
+
+def provider_entry() -> dict[str, Any]:
+    """The providers."llama.cpp" block; port and model facts come from the one opencode.provider spec."""
+    src = MANAGED["opencode"]["provider"]
+    return {"baseUrl": src["settings"]["baseURL"].removesuffix("/v1"),
+            "api": PROVIDER["api"], "auth": PROVIDER["auth"], "discovery": {"type": PROVIDER["discovery"]}}
+
+
+def yaml_strings(text: str) -> set[str]:
+    """Every string in a YAML doc, for masking a dry-run diff; empty when it does not parse."""
+    try:
+        return strings(json.loads(yq_eval(".", text)))
+    except (ValueError, subprocess.SubprocessError):
+        return set()
+
+
+def provider(ctx: Context, root: Path) -> Result:
+    """providers."llama.cpp" in models.yml: omp's discovery then lists whatever the server aliases."""
+    part = "omp.provider"
+    if not root.is_dir():
+        return Result(part, "skip", f"{root} does not exist")
+    path = root / "models.yml"
+    if not path.exists() and (root / "models.yaml").exists():
+        path = path.with_suffix(".yaml")
+    wanted = provider_entry()
+    expr = f".providers[{json.dumps(PROVIDER['id'])}]"
+    try:
+        text, before = load_text(path)
+        current = json.loads(yq_eval(expr, text))
+    except Conflict as exc:
+        return Result(part, "conflict", str(exc))
+    except (ValueError, subprocess.SubprocessError) as exc:
+        return Result(part, "conflict",
+                      f"{path}: cannot read YAML; requires Mike Farah yq; left unchanged ({exc})")
+    if current is None and text.strip():
+        try:
+            providers = json.loads(yq_eval(".providers", text))
+        except (ValueError, subprocess.SubprocessError):
+            providers = "unreadable"
+        if providers is not None and not isinstance(providers, dict):
+            return Result(part, "conflict", f"{path}: providers is not a mapping; left unchanged")
+    label = None if current == wanted else "MISSING" if current is None else "DRIFT"
+    if label is None:
+        return Result(part, "ok", str(path))
+    if ctx.check:
+        return Result(part, label, f"{path} ({'not set' if label == 'MISSING' else 'differs'})")
+    try:
+        new = yq_eval(f"{expr} = {json.dumps(wanted)}", text, out="yaml")
+    except subprocess.SubprocessError as exc:
+        return Result(part, "conflict", f"{path}: cannot write YAML; left unchanged ({exc})")
+    if ctx.dry:
+        show_text_diff(path, text, new, yaml_strings(text) & yaml_strings(new))
+        return Result(part, "would", f"update {path}")
+    try:
+        save_text(path, new, before, ctx.stamp)
+    except Conflict as exc:
+        return Result(part, "conflict", str(exc))
+    detail = f"updated {path}" + (f" (backup: {path.name}.pre-bootstrap.{ctx.stamp})" if before is not None else "")
+    return Result(part, "changed", detail)
+
+
+PARTS = ("gate", "safety", "lint", "reply", "notify", "herdr", "av", "provider", "defaults")
 PACK_PARTS = ("gate", "safety", "lint", "reply", "herdr", "av")  # the defaults stay out of pack profiles

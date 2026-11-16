@@ -1,5 +1,5 @@
 # shellcheck shell=bash disable=SC2154,SC2034 # run.sh defines and reads the shared variables
-# Sourced by tests/run.sh, which defines repo, workers, not_e2e, status, suite and report.
+# Sourced by tests/run.sh, which defines repo, workers, not_e2e, status and report.
 # The app sections need the macOS WezTerm app; the tmux, Herdr, notify and node checks run on any host.
 run_wezterm() {
   echo "== terminal binding reference"

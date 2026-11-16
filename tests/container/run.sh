@@ -2,11 +2,12 @@
 # Runs <command...> in a throwaway Ubuntu container on this checkout's tracked tree, tracked edits
 # included. Untracked and ignored files never go in, and nothing of the checkout is mounted.
 # Usage: tests/container/run.sh <command...>. Exit 3: no docker engine, and only that; suites report
-# it as a skip. Otherwise the command's status, with its own 3 mapped to 1.
+# it as a skip. Otherwise the command's status, with its own 3 mapped to 1. A command still running after
+# $CONTAINER_TEST_TIMEOUT seconds (600) is stopped with its container, and fails.
 # On the clone a test-impact unit runs in ($TEST_IMPACT_ROOT, skills/shared/scripts/impact.py) the run also
 # tells which files it read: test-impact takes reads from access times and sees none of the container's.
 # The directory test-impact keeps its records in is mounted then, for a command that runs units of its own
-# there (wsl/tests/run.sh): the container does not last, and the records have to.
+# there (wsl/tests/run.sh, windows/tests/run.ps1): the container does not last, and the records have to.
 set -uo pipefail
 (($#)) || { echo "usage: tests/container/run.sh <command...>" >&2; exit 2; }
 here=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
@@ -30,7 +31,10 @@ fi
 unset _DOTFILES_CONTAINER_GATE
 
 name=dotfiles-test-$$
-trap 'docker rm -f "$name" >/dev/null 2>&1' EXIT
+watch=
+# The sleep first: left behind, it would keep the caller's pipe open until it ends.
+unwatch() { [[ -z $watch ]] || { pkill -P "$watch"; kill "$watch"; } 2>/dev/null; }
+trap 'unwatch; docker rm -f "$name" >/dev/null 2>&1' EXIT
 trap 'exit 130' INT
 trap 'exit 143' TERM
 
@@ -87,8 +91,17 @@ fi
 # In the background so an INT or TERM runs its trap now, not when docker run returns.
 git -C "$repo" archive "$tree" |
   docker run "${flags[@]}" -i --init --name "$name" -e TESTS_FAST dotfiles-test bash -c "$inner" bash "$@" &
-wait $!
+running=$!
+# A command that never ends would hold the host-wide lock, and every later container run with it.
+limit=${CONTAINER_TEST_TIMEOUT:-600}
+# Its own stderr is dropped: bash reports there the sleep that is ended below.
+{ sleep "$limit" && echo "container: no end in $limit s; stopping $name" >&3 && docker rm -f "$name" >/dev/null; } 3>&2 2>/dev/null &
+watch=$!
+wait $running
 status=$?
+# Stopped: whatever docker run made of its container going away is not the command's status.
+kill -0 $watch 2>/dev/null || status=124
+unwatch
 if [[ -n $traced ]]; then
   # The image is built from these as git holds them, which reads no file either.
   { docker cp "$name:/tmp/test-impact-reads" - 2>/dev/null | tar -xO 2>/dev/null

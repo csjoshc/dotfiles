@@ -224,6 +224,21 @@ def test_a_suite_that_names_fewer_failures_than_it_counted_blocks(tmp_path):
            "FAILED wsl/tests/test_flaky.py::FlakyTests::test_flake - boom\n1 failed in 3.0s\nfail wsl 20s\n")
     write_log(root, "cut", code=1, body=two)
     assert gate(root) == ""
+    # A unittest file run as a script counts its failures in its own last line.
+    script = ("FAIL: test_flake (wsl.tests.test_flaky.FlakyTests.test_flake)\nFAILED (failures=1, errors=1)\nfail wsl 20s\n")
+    write_log(root, "cut", code=1, body=script)
+    assert "names 1 of 2" in gate(root)
+
+
+@pytest.mark.pure
+def test_a_check_that_ends_with_no_summary_is_a_failure_no_listed_one_hides(tmp_path):
+    # wsl/tests/run.sh names a script that crashed before it could name a test; the listed flake beside it
+    # used to be all the gate saw of that suite.
+    root = tmp_path / "checkout"
+    crashed = ("FAILED wsl/tests/test_flaky.py::FlakyTests::test_flake - boom\n1 failed, 10 passed in 5.0s\n"
+               "FAILED tests/bootstrap/notes_store_test.py::ended-with-no-summary\nfail wsl 20s\n")
+    write_log(root, "crashed", code=1, body=crashed)
+    assert "tests/bootstrap/notes_store_test.py::ended-with-no-summary" in gate(root)
 
 
 @pytest.mark.pure
@@ -341,6 +356,13 @@ def test_an_allowlist_entry_names_a_file_or_module_then_may_wildcard():
     for match in ("skills/todo/scripts/test_todo_git.py::*", "wsl/tests/test_*.py::*::test_flake",
                   "logic_test.LogicTests.test_*"):
         assert push_gate.entries(LISTED.replace("wsl/tests/test_flaky.py::FlakyTests::test_flake", match), TODAY)
+
+
+@pytest.mark.pure
+@pytest.mark.parametrize("match", ["wsl/*", "tests/*", "wsl/tests/*", "wsl/tests/*.py::*", "*.LogicTests.test_*", "wsl/tests/test_flaky.py"])
+def test_an_allowlist_entry_that_names_no_test_file_or_module_is_refused(match):
+    with pytest.raises(ValueError, match="names a test file or module before any wildcard"):
+        push_gate.entries(LISTED.replace("wsl/tests/test_flaky.py::FlakyTests::test_flake", match), TODAY)
 
 
 @pytest.mark.pure

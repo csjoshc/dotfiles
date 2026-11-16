@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # WSL entry points remain stable while Ubuntu package logic is shared with native Linux.
 # Retire this adapter only when all WSL callers use the common Linux names.
-. "$(dirname "${BASH_SOURCE[0]}")/../../linux/lib/packages.sh"
+. "$(dirname "${BASH_SOURCE[0]}")/../lib/packages.sh"
 
 # shellcheck disable=SC2034  # WSL_ARCH and peers are read by sourced callers.
 wsl_platform() {

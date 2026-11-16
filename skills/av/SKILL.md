@@ -29,6 +29,9 @@ The file on disk is the source of truth: the page re-renders when it changes, so
    Claude Code, omp and opencode sessions get each request as a message of its own, which starts a turn.
    A Devin session gets them with the user's next message, so ask the user to send any message in this pane once they have commented.
 
+Every page has a light/dark toggle at the top of the panel; with no choice made the page follows the system.
+A doc, a diff and the board follow it. An HTML page you write follows it when its dark and light colours hang on `:root[data-av-theme="dark"]` and `:root[data-av-theme="light"]` (no attribute: the system decides); an app is left as it is.
+
 ## Open a running app
 
 ```bash
@@ -64,6 +67,20 @@ Untracked files are not in `git diff`; `git add -N <file>` first.
 A comment on a diff quotes the code only: line numbers and +/- signs are not text.
 Find the quoted passage in the page file; its `<tr>` carries `data-at="<path>:<line>"` (a removed line ends in ` (old)`), which is where the comment points.
 Handle the comment as any other request, editing the source file, not the page.
+
+## Open the beads board
+
+`av board` renders the repo's beads issues as a page and opens it; a watcher rewrites it on `bd` changes, so the page stays current while it's open.
+
+The board reads only. A `c`-pick on a graph node, a table row or the task details lands the bead id in the request (its `name`); answer it by acting on the bead with `bd`, not by editing the page.
+The graph and the table run in dependency order (`bd dep add <later> <earlier>`), a live parent gets a tab of its own, and the task details link the ticket file a bead names (`bd update <id> --spec-id <path.md>`).
+
+The board shows only what `bd` holds, and nothing writes a bead for you. When you work on one, say so in the tracker as you go:
+
+- Start: `bd update <id> --claim` (in progress, under your name).
+- Progress: `bd note <id> "<what is done, what is next>"`; `- [ ]` boxes in the description or acceptance criteria count in the task details as they are ticked.
+- Waiting on another bead: `bd dep add <id> <blocker>`; hand it back with `bd unclaim <id>`.
+- Done: `bd close <id> --reason "<what shipped>"`.
 
 ## Handle requests
 

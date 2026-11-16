@@ -1,8 +1,8 @@
 # shellcheck shell=bash
 # WSL keeps Windows checkout links, default-shell changes and notifications.
 . "$REPO/linux/lib/config.sh"
-. "$REPO/wsl/lib/shell.sh"
-. "$REPO/wsl/lib/agents.sh"
+. "$REPO/linux/wsl/shell.sh"
+. "$REPO/linux/wsl/agents.sh"
 
 # Freebuff has no hook host, so its Herdr reporting lives in a locally built binary (BOM.md).
 # A failed build leaves the launcher's own download in place, which reports nothing.

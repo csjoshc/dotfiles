@@ -130,9 +130,10 @@ def test_the_diff_page_brings_its_own_palette_colours():
     # The page is drawn in variables: its ground, its text, and the green and red of a diff among them.
     assert {"--bg", "--fg", "--ok", "--err"} <= used
     # The page runs in a frame, where no stylesheet of av's shell reaches: what it uses, it defines itself,
-    # once for dark and once under the light scheme.
+    # once for dark and once under the light scheme. The light ones come a second time after that, for a
+    # page whose theme toggle says light.
     light_css = block_after(css, "@media (prefers-color-scheme: light)")
-    dark = dict(re.findall(r"(--[\w-]+):\s*([^;}]+)", css.replace(light_css, "")))
+    dark = dict(re.findall(r"(--[\w-]+):\s*([^;}]+)", css.split("@media (prefers-color-scheme: light)")[0]))
     light = dict(re.findall(r"(--[\w-]+):\s*([^;}]+)", light_css))
     palette = json.loads(PALETTE.read_text())
     mocha, latte = set(palette["catppuccin_mocha"].values()), set(palette["catppuccin_latte"].values())

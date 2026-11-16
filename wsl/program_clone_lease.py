@@ -36,6 +36,9 @@ __all__ = [
 Env = Mapping[str, str]
 Runner = Callable[..., str]
 HOLDER_PREFIX = 'bootstrap-fanout-'
+# The label of a lease the Freebuff launcher takes for `fbs` (freebuff/launch.py). It execs Freebuff and so
+# never learns that it ended either: the sweep returns its leases by the same rules.
+FREEBUFF_HOLDER = 'freebuff'
 # Treehouse lists no process for a lease whose program is still starting; leave young leases alone.
 SWEEP_GRACE = timedelta(minutes=10)
 # GUI-spawned processes inherit a minimal PATH; these are where treehouse and git get installed.
@@ -402,7 +405,7 @@ def idle_clone_leases(entries: object, now: datetime) -> Iterator[dict[str, Any]
         raise ValueError('worktree lease listing is invalid')
     for entry in entries:
         holder = str(entry.get('lease_holder') or '')
-        if (entry.get('status') != 'leased' or not holder.startswith(HOLDER_PREFIX)
+        if (entry.get('status') != 'leased' or not (holder.startswith(HOLDER_PREFIX) or holder == FREEBUFF_HOLDER)
                 or entry.get('processes') or not isinstance(entry.get('leased_at'), str)):
             continue
         try:

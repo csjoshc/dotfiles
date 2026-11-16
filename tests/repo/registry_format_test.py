@@ -55,7 +55,7 @@ def test_link_tables_partition_rows():
     shared, mac, wsl = (link_table(name) for name in LINK_TABLES)
     assert [p for p in mac if p in wsl] == [], "a row in MAC_LINKS and WSL_LINKS belongs in SHARED_LINKS"
     # Both installs build their lists from the tables: the Mac's BASE_LINKS and WSL's wsl_base_links.
-    script = ('REPO=$1; . "$REPO/utils/lib/common.sh"; . "$REPO/wsl/lib/shell.sh"; wsl_base_links\n'
+    script = ('REPO=$1; . "$REPO/utils/lib/common.sh"; . "$REPO/linux/wsl/shell.sh"; wsl_base_links\n'
               'for ((i=0; i<${#BASE_LINKS[@]}; i+=2)); do abs_src "${BASE_LINKS[i]}"; printf "mac\\0%s\\0%s\\0" "$REPLY" "${BASE_LINKS[i+1]}"; done\n'
               'printf "wsl\\0%s\\0%s\\0" "${WSL_BASE_LINKS[@]}"\n')
     out = subprocess.run(["bash", "-c", script, "test", str(REPO)], env={**os.environ, "HOME": "/home/u"},

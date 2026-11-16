@@ -1824,3 +1824,52 @@ def test_a_markdown_doc_is_laid_out_like_github(show, page):
     # The window has more room for the doc than its limit, and no block is wider than the limit.
     assert 0 < seen["limit"] < seen["room"], f"a content limit narrower than the window: {seen}"
     assert 0 < seen["widest"] <= seen["limit"], f"the content stays within the limit: {seen}"
+
+
+GROUND = "getComputedStyle(document.body).backgroundColor"
+
+
+@pytest.mark.skipif(not shutil.which("cmark-gfm"), reason="missing: cmark-gfm")
+def test_the_theme_toggle_turns_a_doc_light_or_dark_and_a_reload_keeps_the_choice(show, page, tmp_path):
+    doc = tmp_path / "plan.md"
+    doc.write_text("# Plan\n\nShip it.\n")
+    page("open", show(doc))
+    page("set", "media", "dark")
+
+    def shown():
+        root = "document.documentElement.dataset"
+        seen = page("eval", f"[{root}.avTheme ?? '', {root}.avShown, {GROUND}]")["result"]
+        return seen + [page("get", "attr", "#av-theme", "aria-label")["value"]]
+
+    # No choice yet: the page follows the system, and the button names where a press leads.
+    _, _, dark_ground, _ = start = shown()
+    assert start[:2] == ["", "dark"] and start[3] == "Switch to light theme"
+    page("click", "#av-theme")
+    chosen, showing, light_ground, label = shown()
+    assert (chosen, showing, label) == ("light", "light", "Switch to dark theme")
+    assert light_ground != dark_ground
+    page("reload")
+    assert wait_for(lambda: shown()[:3] == ["light", "light", light_ground], "the reload to keep the light theme")
+    # Back on the system's own setting the choice is forgotten: the page follows the system again.
+    page("click", "#av-theme")
+    assert shown()[:3] == ["", "dark", dark_ground]
+    page("set", "media", "light")
+    assert wait_for(lambda: shown()[1:3] == ["light", light_ground], "the page to follow the system to light")
+
+
+def test_the_theme_toggle_tells_a_framed_page_and_a_page_that_loads_later(page, opened):
+    # A page av wrote takes its colours from `data-av-theme` on its root; this one shows what its root says.
+    says = """const say = () => { state.textContent = "theme " + (document.documentElement.dataset.avTheme ?? "system") }
+      new MutationObserver(say).observe(document.documentElement, { attributes: true })
+      say()"""
+    opened(*shows(0, says))
+    page("set", "media", "dark")
+    assert wait_for(lambda: passage_on(page, 0), "the page to report a selection") == "theme system"
+    page("click", "#av-theme")
+    wait_for(lambda: passage_on(page, 0) == "theme light", "the framed page to be told the theme")
+    assert page("eval", 'document.querySelector(".av-frame").style.colorScheme')["result"] == "light"
+    # A reload loads the frame anew: the bridge is told the kept choice as it reports ready.
+    page("reload")
+    wait_for(lambda: passage_on(page, 0) == "theme light", "the reloaded page to be told the theme")
+    page("click", "#av-theme")
+    wait_for(lambda: passage_on(page, 0) == "theme system", "the framed page to follow the system again")

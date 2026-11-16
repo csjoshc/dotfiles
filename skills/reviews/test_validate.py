@@ -213,6 +213,12 @@ def test_json_transcript_validates_with_unchanged_markdown_envelope(skill, capsy
     assert validate.run(t) == 0, capsys.readouterr().out
 
 
+def test_a_phase_0_row_with_a_cell_missing_fails_instead_of_disappearing(capsys):
+    text = full_transcript().replace("| ruff | F401 | x.py | 1 | HIGH | RESOLVED |", "| ruff | F401 | x.py | 1 | HIGH OPEN |")
+    assert validate.run(validate.parse_transcript(text, skill="cleanup")) == 1
+    assert "REVIEW-PHASE-0 block 1: row has 5 cells" in capsys.readouterr().out
+
+
 @pytest.mark.parametrize("name,body", [
     ("REVIEW-FINDINGS", '[{"id": "F-001"}'),
     ("REVIEW-LEDGER", '{"ledger":'),

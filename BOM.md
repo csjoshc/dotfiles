@@ -70,9 +70,9 @@ States, activation and platform limits: [drift detection](docs/dt.md).
 
 Optional: nothing here is installed by a plain `./bootstrap.sh` or `bootstrap-wsl.sh`.
 `dt setup --local-llm` (Mac, or Windows through WSL2 with an NVIDIA GPU) is the opt-in; on a fresh machine pass `--local-llm` to the bootstrap script.
-It installs the server (`brew install llama.cpp`; in WSL the pinned llama.cpp CUDA 12.8 release from `llm/models.json`, under `~/.local/share/local-llm/llama.cpp/`), links `llm/local_llm.py` as `~/.local/bin/qwen-38`, downloads the weights (about 17 GB) and adds the opencode and Codex providers through `harness/apply.py`.
-The `qwen-38` link is the switch: `dt` skips the `local-llm` component and `harness/` skips `opencode.provider` and `codex.provider` where it is absent, and `dt` reports a missing binary or weights where it is present.
-To opt out, remove the link, the `providers.llamacpp` and `model_providers.llamacpp` entries, and `~/.codex/local-qwen.config.toml` by hand.
+It installs the server (`brew install llama.cpp`; in WSL the pinned llama.cpp CUDA 12.8 release from `llm/models.json`, under `~/.local/share/local-llm/llama.cpp/`), links `llm/local_llm.py` as `~/.local/bin/qwen-38`, downloads the weights (about 17 GB) and adds the opencode, Codex and omp providers through `harness/apply.py`.
+The `qwen-38` link is the switch: `dt` skips the `local-llm` component and `harness/` skips `opencode.provider`, `codex.provider` and `omp.provider` where it is absent, and `dt` reports a missing binary or weights where it is present.
+To opt out, remove the link, the `providers.llamacpp` and `model_providers.llamacpp` entries, the `providers."llama.cpp"` entry in `~/.omp/agent/models.yml`, and `~/.codex/local-qwen.config.toml` by hand.
 `llm/models.json` holds the tiers and pins each file by revision, size and sha256.
 A tier names a host kind, the least memory it needs and the `llama-server` flags that place the model; the largest tier the host fits wins, and `qwen-38 plan` says when none does.
 - `mac`, 32 GB or more: `-ngl 99` with the Q8_0 MTP head; about 17.8 GB resident, 54-57 tok/s short and about 33 tok/s at 40k tokens of context on an M4 Max.
@@ -89,6 +89,7 @@ Keep the weights on WSL's own disk (the default path does), never under `/mnt/c`
 Today's model is the IsValorum abliterated APEX-I MiniPlus V2.1 quant of the Qwen3.8-35B-A3B distill (14.7 GB, 3B active parameters) with its MTP draft head and chat template, under `~/.local/share/local-llm/`.
 `harness/managed.json` `opencode.provider` is the one place for the port (8089), model id (`qwen-38`) and context (131072); `harness/apply.py` writes it as `providers.llamacpp` and `llm/local_llm.py` reads it for the server flags.
 `codex.provider` derives from that same spec: `harness/apply.py` writes `model_providers.llamacpp` into `~/.codex/config.toml` (`wire_api = "responses"`: current Codex rejects `chat`, and llama-server serves `/v1/responses`) and `model`/`model_provider` into `~/.codex/local-qwen.config.toml`, the file `codex --profile local-qwen` layers over the base config.
+`omp.provider` derives from it too: omp's implicit llama.cpp discovery probes port 8080, so `harness/apply.py` writes a `providers."llama.cpp"` discovery entry in `~/.omp/agent/models.yml` pointed at 8089, and omp lists whatever the server aliases as `llama.cpp/qwen-38`.
 `qwen-38` starts `llama-server` in the background (log in `~/.local/state/local-llm/`), waits for `/health`, then runs `opencode mini -m llamacpp/qwen-38`; `qwen-38 up` only starts it, and the opencode TUI picks `llamacpp/qwen-38` from `/models`.
 Memory: one slot, q8_0 KV cache, and `--sleep-idle-seconds 900` unloads the weights after idle time, so a server left running holds none.
 Docker Model Runner is not used: on a Mac it wraps the same llama.cpp but needs Docker Desktop, which the Tools section keeps off machines by license.
@@ -274,6 +275,7 @@ Apps read these at launch; press-and-hold needs a logout.
   The published binary has no reporter, so `freebuff/build-herdr.sh` builds one: it clones the public mirror at `5d8bd24`, applies `freebuff/patches/herdr-agent-state.patch`, inlines the public client env, and installs the build next to the launcher's metadata, so plain `freebuff` reports with no wrapper or alias. `bootstrap.sh` and `bootstrap-wsl.sh` run it; bun comes from the Brewfile on Mac, and on WSL the script installs bun 1.3.14 if missing.
   It pins npm `freebuff@0.2.36`; a newer release needs a new mirror snapshot, a rebased patch and `RELEASE`/`BASE` bumped together, so dt reports the missing build until then.
   `fbs` runs `freebuff-worktree`, which claims a treehouse lease (or a `.worktrees/` fallback) from the primary on main and opens Freebuff with `--cwd`; plain `freebuff` stays on the primary.
+  The lease comes back through the clone-lease sweep once nothing runs in it; `fbs --continue` on the primary on main is refused, since it would go on there.
   Freebuff has no tool-call hook, so this launcher is its only worktree guard.
   It labels the claim with `herdr-worktree`, which shows in a Herdr pane and does nothing in a Rex pane: Rex gets no worktree label, and the OSC 7501 state above still reaches it.
   The reviewr plugin (https://github.com/persiyanov/herdr-reviewr, Cmd+Shift+V) is not in Homebrew; install it once on Mac and inside WSL with the command the missing-plugin notification shows (`INSTALL` in `wezterm/herdr/reviewr_plugin.py`), `herdr plugin install persiyanov/herdr-reviewr --ref <COMMIT>`.
@@ -359,6 +361,14 @@ Inspired by github.com/david-crespo/ah's doc/page slice, reimplemented in stdlib
 - After pulling a change to `av/avlib/`, run `av server stop`; the next `av` command starts the new code.
 - Finding a shell's agent is Rex-only (`REX_BLOCK`). A page a Claude Code or opencode agent opens itself binds through the session id they export (`CLAUDE_CODE_SESSION_ID`, `OPENCODE_SESSION_ID`) and works in any terminal; Devin and omp export none, so theirs binds through the harness process above the command, whose pid the hook or extension reported.
 - Codex is not wired; upstream posts to it with `codex queue --thread <id> --message <text>`.
+
+## Tickets (beads)
+
+`bd` (Brewfile) is the ticket store under trial; `.agent-local/tickets/` stays canonical until beads earns the slot.
+- Init is `bd init --skip-agents --skip-hooks --setup-exclude`: a plain `bd init` rewrites AGENTS.md and installs agent hooks (the one-writer rule), and `--stealth` writes the *global* gitignore, which would hide `.beads/` in every repo. `.git/info/exclude` carries `.beads` instead.
+- `.beads` is a symlink to `.agent-local/beads/`: per-checkout state that dies with the worktree like the rest of `.agent-local/`.
+- Board: `av board` renders the tracker as a live read-mostly page (a watcher rewrites `.agent-local/av/board/index.html` on `bd` changes, which av's dir-mtime reload picks up); `c`-pick a card comments on that bead. It draws the dependency order as a graph, lists the tasks in that order with a tab per live parent, and links a bead's `spec_id` ticket file as a page beside it. State is by convention (`skills/av/SKILL.md`: claim, note, close); no hook writes a bead. Third-party boards (beadside, Beadazzle, scotty) can sit behind `av page http://localhost:<port>` instead if the thin one ever falls short.
+- `llm` and `repomix` (Brewfile): one-shot model calls an agent makes itself — a cross-model review pass, drift classification — and repo packing for such a prompt. `llm` can front the local llama.cpp server (`qwen-38 up`, `~/.config/io.datasette.llm/extra-openai-models.yaml`) or a keyed provider; skill scripts still never call a model themselves.
 
 ## Agent status and hooks
 

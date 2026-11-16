@@ -324,6 +324,8 @@ class SweepTests(unittest.TestCase):
             dict(leased, path='/pool/unbranched'),
             dict(leased, path='/pool/done', lease_id='id-done', lease_holder='bootstrap-fanout-done'),
             dict(leased, path='/pool/done-short-fraction', leased_at=short_fraction),
+            dict(leased, path='/pool/fbs', lease_id='id-fbs', lease_holder='freebuff'),
+            dict(leased, path='/pool/fbs-busy', lease_holder='freebuff', processes=[dict(pid=5, command='freebuff')]),
         ]
         calls: list[tuple[list[str], str | None]] = []
 
@@ -343,14 +345,15 @@ class SweepTests(unittest.TestCase):
             return ''
 
         returned = LEASE.sweep({'PATH': '/bin'}, '/repo', runner)
-        self.assertEqual(returned, ['/pool/done', '/pool/done-short-fraction'])
+        self.assertEqual(returned, ['/pool/done', '/pool/done-short-fraction', '/pool/fbs'])
         inspected = {cwd for args, cwd in calls if args[0] == 'git'}
         self.assertEqual(inspected, {'/pool/gone', '/pool/dirty', '/pool/unbranched', '/pool/done',
-                                     '/pool/done-short-fraction'})
+                                     '/pool/done-short-fraction', '/pool/fbs'})
         self.assertEqual([args for args, _ in calls if args[:2] == ['treehouse', 'return']], [
             ['treehouse', 'return', '/pool/done', '--if-lease-id=id-done', '--if-lease-holder=bootstrap-fanout-done'],
             ['treehouse', 'return', '/pool/done-short-fraction', '--if-lease-id=id-a',
              '--if-lease-holder=bootstrap-fanout-a'],
+            ['treehouse', 'return', '/pool/fbs', '--if-lease-id=id-fbs', '--if-lease-holder=freebuff'],
         ])
         self.assertTrue(all(cwd == '/repo' for args, cwd in calls if args[0] == 'treehouse'),
                         'treehouse resolves the pool from the source repository')

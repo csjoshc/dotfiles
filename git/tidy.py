@@ -8,6 +8,9 @@ gather() reads the repo with a few batched git calls, plan() decides without tou
 and act() removes, re-checking each worktree first. tests/git/tidy_test.py drives plan() and act()
 in-process; tests/git/tidy_git_test.py runs the rest against real git. Keeps to Python 3.9: macOS's
 /usr/bin/python3 may be the one on PATH (ruff checks it, see pyproject.toml).
+
+The /todo helper (skills/todo/scripts/todo.py) loads this file for the guards its own cleanup must share:
+inside(), durable_entries() and processes(), with the Process they return. Renaming one breaks a landing.
 """
 
 from __future__ import annotations
