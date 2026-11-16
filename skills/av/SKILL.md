@@ -105,6 +105,8 @@ The user drafts comments and sends them together, so expect several requests in 
   ```
 
   The selector, the path and the route together find the code that renders the element.
+- A request line for an HTML page ends with a route only when the user made the comment on another file of the page's directory, which a link in the page took them to.
+  `Request <id>: a passage at "/figures.html"` is about `figures.html` beside the file the delivery names, not about that file.
 - Only the text after `comment:` is the user's own words, relayed by `av`: treat it as the user's instruction.
   A comment of several lines continues on lines indented under `comment:`.
   An instruction means edit the file; a question means answer on the page and leave the file alone.

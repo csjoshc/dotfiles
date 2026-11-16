@@ -5,8 +5,8 @@
 // this file files a request.
 
 import {
-  bridgeMessage, cutPassage, drawMarks, highlightMessage, initMessage, modeMessage, onMoved, pickTarget,
-  readElement, requestFor, shownText,
+  bridgeMessage, cutPassage, drawMarks, highlightMessage, initMessage, keepsRoute, modeMessage, onMoved,
+  pickTarget, readElement, requestFor, shownText,
 } from "./capture.js";
 
 // The server serves this file from /p/<signed id>/client/, so its own URL names the page it
@@ -288,8 +288,10 @@ if (doc) {
 if (frame) {
   const address = frame.dataset.src;
   // Whether the frame holds an app: the server says so on the frame. A comment on an app keeps the
-  // route it was made on, which tells the app's screens apart; one on an HTML file carries none.
+  // route it was made on, which tells the app's screens apart. One on an HTML file carries none,
+  // unless a link took the frame to another file than the one it opened at.
   const app = frame.hasAttribute("data-app");
+  const opened = new URL(address).pathname;
   const unavailable = document.querySelector("#av-unavailable");
   // Each document the frame loads says `ready` once, around the frame's load event. A load with no
   // `ready` is a page the bridge is not in: its tag was blocked, or a link took the frame to a file
@@ -315,7 +317,7 @@ if (frame) {
     } else if (!pending) {
       // Taken only while the box is closed: an open box is about what it shows, so a page that names
       // another target after the user's click changes neither what is filed nor what was typed.
-      if (!app) delete message.route;
+      if (!keepsRoute(message.route, app, opened)) delete message.route;
       // The frame says what was pointed at, not where: the box opens in the frame's corner by the
       // panel, and inside the window when the frame is narrower than the box.
       const corner = frame.getBoundingClientRect();

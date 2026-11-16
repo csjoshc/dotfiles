@@ -300,6 +300,13 @@ export function bridgeMessage(data, caps) {
   return found && description && route ? { type: "picked", target, description, ...route } : null;
 }
 
+// Whether a comment keeps the route its page was on when it was made. One on an app does: the route
+// tells the app's screens apart. One on an HTML page does only when a link has taken the frame to
+// another file of the page's directory: the comment is filed in the thread of the file the page was
+// opened for, and the route is all that names the file it was made on. `opened` is the path of the
+// file the page was opened for, as the frame's address spells it; an app has none.
+export const keepsRoute = (route, app, opened) => app || (route ?? opened).split(/[?#]/)[0] !== opened;
+
 // The request a checked `selected` or `picked` message is about: its kind, and its arguments under
 // the names the kinds registry gives them. A value the page did not have is no argument, so an
 // element no selector finds alone is filed without one, and a message with no route makes a request

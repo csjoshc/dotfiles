@@ -345,6 +345,27 @@ def test_a_selection_in_a_framed_page_is_filed_with_its_context(page, report_pag
     assert filed.args == {"selection": "March", "prefix": "Sales by month ", "suffix": " April"}
 
 
+def test_a_comment_made_on_another_file_of_the_pages_directory_names_that_file(show, page, tmp_path, inbox):
+    # A link takes the frame to a second file of the directory, which takes comments as the first does. They
+    # are filed in the opened file's thread, so the route is all that says which file a passage is in.
+    session, received = inbox
+    site = tmp_path / "site"
+    site.mkdir()
+    (site / "report.html").write_text(html_page(f'<a {placed(0)} href="figures.html">Figures</a>', line(1, "Summary")))
+    (site / "figures.html").write_text(html_page(line(0, "Figures by region"), line(1, "North is wrong")))
+    page("open", show(site / "report.html", **session))
+    assert wait_for(lambda: passage_on(page, 1), "the page to report a selection") == "Summary"
+    # Esc first: the page opened ready to pick, and a click in picking does not follow a link.
+    page("press", "Escape")
+    click_at(page, at(0, 20))
+    wait_for(lambda: passage_on(page, 1) == "North is wrong", "the frame to show the second file")
+    select_row_again(page, 1)
+    filed = send_comment(page, site / "report.html", "fix the figure")
+    assert (filed.args["selection"], filed.args.get("route")) == ("North is wrong", "/figures.html")
+    [message] = received()
+    assert f'Request {filed.id}: a passage at "/figures.html"' in message.splitlines()
+
+
 @pytest.fixture()
 def opened(show, page, tmp_path):
     """opened(*blocks) writes an HTML page of those blocks as site/report.html, opens it, and returns the file."""

@@ -439,6 +439,31 @@ def test_a_route_the_page_reports_becomes_an_argument_of_the_request(answers):
     ]
 
 
+def test_a_comment_keeps_its_route_on_an_app_and_on_a_file_other_than_the_one_opened(answers):
+    opened = "/report.html"  # the path of the file an HTML page was opened for
+    asked = {
+        "an app, on any route": [ROUTE, True, None],
+        "an app, at its root": ["/", True, None],
+        "the opened file": ["/report.html", False, opened],
+        "the opened file, with a query and a fragment of its own": ["/report.html?region=north#q3", False, opened],
+        "another file of the directory": ["/figures.html", False, opened],
+        "a file below the directory": ["/2026/report.html", False, opened],
+        "a file whose name starts as the opened one's": ["/report.html.bak", False, opened],
+        "a file page's message that names no route": [None, False, opened],
+    }
+    kept = answers("keepsRoute", list(asked.values()))
+    assert dict(zip(asked, kept, strict=True)) == {
+        "an app, on any route": True,
+        "an app, at its root": True,
+        "the opened file": False,
+        "the opened file, with a query and a fragment of its own": False,
+        "another file of the directory": True,
+        "a file below the directory": True,
+        "a file whose name starts as the opened one's": True,
+        "a file page's message that names no route": False,
+    }
+
+
 def test_a_route_of_the_wrong_shape_or_over_its_cap_drops_the_message(answers):
     caps = {**ARGS, "comment": {**ARGS["comment"], "route": 30}, "element": {**ARGS["element"], "route": 40}}
     not_a_string = {
