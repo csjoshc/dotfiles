@@ -4,7 +4,7 @@ from pathlib import Path
 
 import pytest
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "utils" / "tools"))
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "bin"))
 from secrets_advice import states
 
 
