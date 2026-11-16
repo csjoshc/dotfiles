@@ -596,11 +596,12 @@ def evidence_verdicts(text: str) -> dict[str, str]:
 
 
 def _ac_rows(section: str) -> list[tuple[str, str, str]]:
-    """(AC, verdict, evidence) per `| AC-n | ... |` line; extra `|` in the evidence stay in it. A table
-    whose header gives its second column another name than Verdict (red evidence per AC, say) holds no
-    verdicts; a table with no header of its own is read, so a row cannot hide by leaving one out."""
-    rows = []
-    in_table = verdicts = False
+    """(AC, verdict, evidence) per `| AC-n | ... |` line; extra `|` in the evidence stay in it. Where a
+    table's header names its second column Verdict, only such tables hold verdicts: a second table keyed
+    by AC (red evidence, say) is not one. With no such header every table is read, as before, so a row
+    cannot hide behind a header."""
+    tables: list[tuple[bool, list[tuple[str, str, str]]]] = []
+    in_table = False
     for line in section.splitlines():
         if not line.strip().startswith("|"):
             in_table = False
@@ -608,10 +609,11 @@ def _ac_rows(section: str) -> list[tuple[str, str, str]]:
         cells = [c.strip() for c in line.strip().strip("|").split("|")]
         if not in_table:
             in_table = True
-            verdicts = len(cells) < 2 or cells[0].lower() != "ac" or cells[1].lower().startswith("verdict")
-        if verdicts and len(cells) >= 2 and re.fullmatch(r"AC-[\w.]+", cells[0]):
-            rows.append((cells[0], cells[1], " | ".join(cells[2:]).strip()))
-    return rows
+            tables.append((len(cells) >= 2 and cells[0].lower() == "ac" and cells[1].lower().startswith("verdict"), []))
+        if len(cells) >= 2 and re.fullmatch(r"AC-[\w.]+", cells[0]):
+            tables[-1][1].append((cells[0], cells[1], " | ".join(cells[2:]).strip()))
+    named = any(verdicts for verdicts, _ in tables)
+    return [row for verdicts, rows in tables if verdicts or not named for row in rows]
 
 
 def evidence_review_problems(text: str) -> list[str]:

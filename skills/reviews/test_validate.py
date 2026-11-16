@@ -470,6 +470,14 @@ def test_only_the_per_ac_table_holds_verdicts():
     assert review_problems(review) == []
 
 
+def test_a_review_whose_only_table_names_its_column_another_way_is_still_read():
+    # Reading only "Verdict" tables must not turn a differently headed review into "no per-AC rows",
+    # nor let a failed row hide behind the header.
+    renamed = REVIEW.replace("| AC | Verdict | Evidence (quote from disk) |", "| AC | Status | Evidence |")
+    assert renamed != REVIEW and review_problems(renamed) == []
+    assert any("VERIFIED with" in problem for problem in review_problems(renamed.replace("| PASS-via-skip |", "| FAIL |")))
+
+
 def test_a_failed_row_in_the_per_ac_table_still_refuses_a_verified_review_with_a_second_table():
     review = REVIEW.replace("\n---\n", RED_TABLE + "\n---\n").replace("| PASS-via-skip |", "| FAIL |")
     assert any("VERIFIED with" in problem for problem in review_problems(review))
