@@ -131,14 +131,14 @@ window.addEventListener("mouseup", () => {
 // First of all the listeners a click meets, so that none of the page's hears a click made to point.
 window.addEventListener("click", (event) => {
   if (!picking) {
-    // In normal use a press on an ask button is reported, and still reaches the page. Only a click
+    // In normal use a press on a board button is reported, and still reaches the page. Only a click
     // the user made: one a script dispatched is not trusted. What is read is the button's three
     // attributes and nothing else of the page. A Merge button holds no detail.
     const pressed = press && event.isTrusted && event.target instanceof Element && event.target.closest("[data-av-ask]");
     if (!pressed) return;
     const held = { verb: pressed.dataset.avAsk, bead: pressed.dataset.bead ?? "", detail: pressed.dataset.detail ?? "" };
     const ask = Object.fromEntries(Object.entries(held).map(([name, value]) => [name, value.slice(0, press[name])]));
-    // With the route the page is on: the shell takes an ask only from the file it opened.
+    // With the route the page is on: the shell takes a press only from the file it opened.
     tell({ type: "asked", ask, route: route(caps.comment.route) });
     return;
   }

@@ -17,7 +17,7 @@ children under their parent. A live parent gets a view of its own: one thread of
 and its tasks.
 
 `av board --all` writes the hub: one row for each repo whose board is among av's pages, with its
-counts and a link to that board. It is written once per run, with no watcher, and takes no asks.
+counts and a link to that board. It is written once per run, with no watcher, and has no button that runs a step or opens a merge.
 """
 
 from __future__ import annotations

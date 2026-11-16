@@ -81,6 +81,19 @@ def _carried(html: str) -> dict:
     return json.loads(unescape(data))
 
 
+def test_a_page_tells_its_client_of_no_asks():
+    shells = {
+        "a board": pages.framed_page("index.html", ADDRESS, "s.ig", steps=act.CLIENT),
+        "a page": pages.framed_page("report.html", ADDRESS, "s.ig"),
+        "an app": pages.framed_page("app", ADDRESS, "s.ig", app=True),
+        "a doc": pages.doc_page("t", "", "s.ig"),
+    }
+    for what, shell in shells.items():
+        told = _carried(shell)
+        assert set(told) - {"steps"} == {"limits", "labels", "summaries"}, what
+        assert "ask" not in told["labels"] and "ask" not in told["summaries"] and "ask" not in told["limits"]["args"], what
+
+
 def test_a_boards_client_is_told_the_steps_the_server_runs():
     on_board = _carried(pages.framed_page("index.html", ADDRESS, "s.ig", steps=act.CLIENT))
     # The four verbs, and the caps a press is cut to: the table itself, written out.

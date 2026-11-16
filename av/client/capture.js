@@ -352,13 +352,6 @@ export function requestFor(message) {
   return { kind: "element", args: Object.fromEntries(held) };
 }
 
-// The request a checked `asked` message is filed as. No one typed it, so its text is the registry's
-// own for the verb (`asks`), never the page's. A button with no detail makes a request with none.
-export function askRequest(message, asks) {
-  const { verb, bead, detail } = message.ask;
-  return { kind: "ask", text: asks[verb], args: { verb, bead, ...(detail ? { detail } : {}) } };
-}
-
 // What the shell posts for a checked `asked` message whose verb is a step the server runs: the verb
 // and the bead. The server builds the call from those two, so the command the page shows beside the
 // button and the route it says it is on are never sent.

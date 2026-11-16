@@ -266,11 +266,11 @@ def _client(signed_id: str, steps: dict | None = None) -> str:
     """The script tag for the client. A module, so it runs once the panel is parsed and
     can read the URL it was loaded from. The tag also carries what the client must know about
     requests, which only the kinds registry defines: the caps, the panel's labels, and the
-    arguments that sum up what a request points at, and the verbs of an ask with the text each is filed under.
+    arguments that sum up what a request points at.
     A board's page carries `steps` too: the verbs the server runs on a press and the caps of a press,
     as act.py defines them and the server hands them over."""
     src = f"/p/{urllib.parse.quote(signed_id, safe='')}/client/shell.js"
-    carried = {"limits": kinds.LIMITS, "labels": kinds.LABELS, "summaries": kinds.SUMMARIES, "asks": kinds.ASKS}
+    carried = {"limits": kinds.LIMITS, "labels": kinds.LABELS, "summaries": kinds.SUMMARIES}
     data = escape(json.dumps(carried | ({"steps": steps} if steps else {})))
     return f'<script type="module" src="{src}" data-av-kinds="{data}"></script>'
 

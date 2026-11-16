@@ -401,12 +401,10 @@ def test_a_bridge_message_of_the_wrong_shape_or_over_a_cap_is_dropped(answers):
 STEPS = {"verbs": ["claim", "close", "unclaim", "reopen"], "caps": {"verb": 16, "bead": 200, "detail": 2048}}
 # What the shell of a board takes a press by: those caps, and every verb a button may hold, a step's or the merge.
 PRESS = {"verbs": [*STEPS["verbs"], "merge"], "caps": STEPS["caps"]}
-# Each verb of an ask, with the text its request is filed under.
-ASKS = {"claim": "Start it", "close": "Finish it", "unclaim": "Hand it back", "reopen": "Reopen it", "merge": "Merge its pull request"}
 ASK = {"verb": "claim", "bead": "p-1", "detail": "bd update p-1 --claim"}
 
 
-def test_an_asked_report_is_kept_only_in_its_shape(answers):
+def test_a_press_is_kept_in_its_shape_and_is_never_a_request(answers):
     kept = {"type": "asked", "ask": ASK}
     passed = {
         "asked": kept,
@@ -450,11 +448,16 @@ def test_an_asked_report_is_kept_only_in_its_shape(answers):
     ]
     # A shell that was told of no press takes none: the capture of a doc, and a page that is no board.
     assert answers("bridgeMessage", [[kept, ARGS], [kept, ARGS, None]]) == [None, None]
-    # The request an ask is filed as: the verb's own text, and no argument the report did not hold.
-    assert answers("askRequest", [[kept, ASKS], [passed["an ask with no detail"], ASKS]]) == [
-        {"kind": "ask", "text": "Start it", "args": ASK},
-        {"kind": "ask", "text": "Start it", "args": {"verb": "claim", "bead": "p-1"}},
-    ]
+    # Every verb a button may hold is kept so: the four steps and the merge.
+    of_each = [{"type": "asked", "ask": {**ASK, "verb": verb}} for verb in ("claim", "close", "unclaim", "reopen", "merge")]
+    assert answers("bridgeMessage", [[report, ARGS, PRESS] for report in of_each]) == of_each
+    # No press is a request: the module has nothing that makes one of a report.
+    listing = f"import * as capture from {json.dumps(str(CAPTURE))}; console.log(JSON.stringify(Object.keys(capture)))"
+    assert NODE
+    names = subprocess.run([NODE, "--input-type=module", "-e", listing], capture_output=True, text=True, timeout=30)
+    assert names.returncode == 0, names.stderr
+    exported = json.loads(names.stdout)
+    assert "bridgeMessage" in exported and "askRequest" not in exported
 
 
 def test_a_press_on_a_step_is_posted_as_its_verb_and_bead_only(answers):

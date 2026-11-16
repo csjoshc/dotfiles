@@ -319,7 +319,6 @@ class Api(_Handler):
                     )
                 )
             if parsed.path == "/api/request":
-                _asks_on_a_board(deliver.row_of(body), [body])
                 return self._ok(
                     deliver.submit_request(deliver.thread_of(body), body["kind"], body["text"], body.get("args"), body.get("replyTo"))
                 )
@@ -418,22 +417,6 @@ def _merge(row: str, body: dict[str, Any]) -> dict[str, Any]:
     ValueError when the page is no board, and when act refuses the bead or the number."""
     answer = act.merge(_merging(row), body.get("bead"), body.get("number"))
     return {"done": answer.done, "said": answer.said}
-
-
-def _asks_on_a_board(row: str, items: Any) -> None:
-    """Raise ValueError when a turn for the page of `row` holds an ask and the page is no board. An ask
-    is a request no one typed: only a press on a button of the page av generated files one. So each
-    ask of `items` is given the text the registry has for its verb in place of what it arrived with:
-    an agent reads that line as the user's words. An ask of no known verb is left for filing to refuse."""
-    held = items if isinstance(items, list) else []
-    asks = [item for item in held if isinstance(item, dict) and item.get("kind") == "ask"]
-    if asks and not _is_board(row):
-        raise ValueError("only a board page takes an ask")
-    for item in asks:
-        args = item.get("args")
-        verb = args.get("verb") if isinstance(args, dict) else None
-        if isinstance(verb, str) and verb in kinds.ASKS:
-            item["text"] = kinds.ASKS[verb]
 
 
 class Page(_Handler):
@@ -555,10 +538,8 @@ class Page(_Handler):
             elif rest == "/merge":
                 result = _merge(row, body)
             elif "requests" in body:
-                _asks_on_a_board(row, body["requests"])
                 result = deliver.submit_requests(subject, body["requests"])
             else:
-                _asks_on_a_board(row, [body])
                 result = deliver.submit_request(subject, body["kind"], body["text"], body.get("args"), body.get("replyTo"))
             self.send_response(200)
             self.send_header("Content-Type", "application/json")

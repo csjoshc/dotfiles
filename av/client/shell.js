@@ -331,7 +331,7 @@ if (frame) {
   // unless a link took the frame to another file than the one it opened at.
   const app = frame.hasAttribute("data-app");
   // Whether the frame holds a project's board, the page av generates: the server says so on the
-  // frame, and refuses an ask filed on any other page whatever a client does.
+  // frame, and runs a step or a merge for no other page whatever a client does.
   const board = frame.hasAttribute("data-board");
   // What a press on a board button may hold: a step the server runs, or the merge the panel confirms.
   const press = board && steps ? { verbs: [...steps.verbs, MERGE], caps: steps.caps } : null;
