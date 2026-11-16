@@ -10,6 +10,7 @@ import sys
 import time
 from pathlib import Path
 
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "herdr"))
 import herdr_worktree
 import program_clone_lease as leases
 from herdr_backend import Client, HerdrError, identity, runtime_directory, session_socket
@@ -295,7 +296,7 @@ def scroll(client, direction):
 
 
 def menu(client):
-    bindings = json.loads((ROOT.parent / "wezterm/herdr/bindings.json").read_text())
+    bindings = json.loads((ROOT.parent / "herdr/bindings.json").read_text())
     choices = {}
     for binding in bindings:
         macro = binding.get("macro")
@@ -317,8 +318,11 @@ def toggle_appearance(client):
     import appearance
 
     mode = appearance.toggle_system()
-    subprocess.run([sys.executable, str(ROOT.parent / "wezterm/herdr/attach.py"), "--refresh"],
-                   env=client.env, check=True, timeout=15)
+    # The refresh is the wezterm adapter's; attach.py hands every pane its path as an env var so
+    # this shared code never names a wezterm/ path.
+    attach = client.env.get("DOTFILES_HERDR_ATTACH")
+    if attach:
+        subprocess.run(["bash", attach, "--refresh"], env=client.env, check=True, timeout=15)
     print(mode)
 
 
@@ -408,7 +412,7 @@ def review(client):
         except HerdrError as error:
             if error.code != "plugin_not_found":
                 raise
-            pin = runpy.run_path(str(ROOT.parent / "wezterm/herdr/reviewr_plugin.py"))
+            pin = runpy.run_path(str(ROOT.parent / "herdr/reviewr_plugin.py"))
             hint = f"install it with: {pin['INSTALL']} (BOM.md, WezTerm section)"
             client.call("notification.show", title="reviewr is not installed", body=hint)
             raise ValueError("reviewr is not installed; " + hint) from None

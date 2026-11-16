@@ -87,7 +87,7 @@ Both run the same 128k context, so the opencode context limit stays one value.
 The server runs inside WSL, next to opencode, so the provider URL is plain `localhost`; a Windows-side server would need mirrored networking or a firewall rule and a second config.
 Keep the weights on WSL's own disk (the default path does), never under `/mnt/c`.
 Today's model is the IsValorum abliterated APEX-I MiniPlus V2.1 quant of the Qwen3.8-35B-A3B distill (14.7 GB, 3B active parameters) with its MTP draft head and chat template, under `~/.local/share/local-llm/`.
-`harness/managed.json` `opencode.provider` is the one place for the port (8089), model id (`qwen-38`) and context (131072); `harness/apply.py` writes it as `providers.llamacpp` and `llm/local_llm.py` reads it for the server flags.
+`llm/provider.json` is the one place for the port (8089), model id (`qwen-38`) and context (131072); `harness/apply.py` merges it as `opencode.provider` (a `{"@file": ...}` leaf in `managed.json`) and writes it as `providers.llamacpp`, and `llm/local_llm.py` reads it for the server flags.
 `codex.provider` derives from that same spec: `harness/apply.py` writes `model_providers.llamacpp` into `~/.codex/config.toml` (`wire_api = "responses"`: current Codex rejects `chat`, and llama-server serves `/v1/responses`) and `model`/`model_provider` into `~/.codex/local-qwen.config.toml`, the file `codex --profile local-qwen` layers over the base config.
 `omp.provider` derives from it too: omp's implicit llama.cpp discovery probes port 8080, so `harness/apply.py` writes a `providers."llama.cpp"` discovery entry in `~/.omp/agent/models.yml` pointed at 8089, and omp lists whatever the server aliases as `llama.cpp/qwen-38`.
 `qwen-38` starts `llama-server` in the background (log in `~/.local/state/local-llm/`), waits for `/health`, then runs `opencode mini -m llamacpp/qwen-38`; `qwen-38 up` only starts it, and the opencode TUI picks `llamacpp/qwen-38` from `/models`.
@@ -147,7 +147,7 @@ Link targets are relative to each destination where the platform supports it.
 | `wezterm/wezterm.lua` | `~/.config/wezterm/wezterm.lua` | `bootstrap.sh` |
 | `wezterm/lib` | `~/.config/wezterm/lib` | `bootstrap.sh` |
 | `wezterm/herdr` | `~/.config/wezterm/herdr` | `bootstrap.sh` |
-| `wsl/herdr_worktree.py` | `~/.local/bin/herdr-worktree` (shows an agent's claimed worktree in Herdr's sidebar) | `bootstrap.sh` / `bootstrap-wsl.sh` |
+| `herdr/herdr_worktree.py` | `~/.local/bin/herdr-worktree` (shows an agent's claimed worktree in Herdr's sidebar) | `bootstrap.sh` / `bootstrap-wsl.sh` |
 | `wezterm/tmux` | `~/.config/wezterm/tmux` | `bootstrap.sh` |
 | `rex/init.lua` | `~/.config/rex/init.lua` (Mac; Rex key bindings, opt-in frontend in `PARITY.md`) | `bootstrap.sh --rex` |
 | `bin/agent-notify.sh` | `~/.local/bin/wezterm-notify` (WSL: `~/.local/bin/bootstrap-notify`; picks the tmux, iTerm2, WezTerm or WSL bridge backend per call) | `bootstrap.sh` / `bootstrap-wsl.sh` |
@@ -278,8 +278,8 @@ Apps read these at launch; press-and-hold needs a logout.
   The lease comes back through the clone-lease sweep once nothing runs in it; `fbs --continue` on the primary on main is refused, since it would go on there.
   Freebuff has no tool-call hook, so this launcher is its only worktree guard.
   It labels the claim with `herdr-worktree`, which shows in a Herdr pane and does nothing in a Rex pane: Rex gets no worktree label, and the OSC 7501 state above still reaches it.
-  The reviewr plugin (https://github.com/persiyanov/herdr-reviewr, Cmd+Shift+V) is not in Homebrew; install it once on Mac and inside WSL with the command the missing-plugin notification shows (`INSTALL` in `wezterm/herdr/reviewr_plugin.py`), `herdr plugin install persiyanov/herdr-reviewr --ref <COMMIT>`.
-  `wezterm/herdr/reviewr_plugin.py` holds the pinned commit and why it was chosen; it builds that command for both, so the pin lives only there.
+  The reviewr plugin (https://github.com/persiyanov/herdr-reviewr, Cmd+Shift+V) is not in Homebrew; install it once on Mac and inside WSL with the command the missing-plugin notification shows (`INSTALL` in `herdr/reviewr_plugin.py`), `herdr plugin install persiyanov/herdr-reviewr --ref <COMMIT>`.
+  `herdr/reviewr_plugin.py` holds the pinned commit and why it was chosen; it builds that command for both, so the pin lives only there.
   Check the preview shows that commit before confirming: its build step downloads the release binary and checks it only against a checksum from the same release.
   Neither bootstrap nor `dt up` runs it, because it runs third-party build code from the network; to upgrade, change the pin and rerun the command (it replaces the old install), not `herdr plugin update`.
   It installs under `$XDG_CONFIG_HOME/herdr/plugins` (not our private `HERDR_CONFIG_PATH`) and links `herdr-reviewr` into `~/.local/state/herdr/plugins/persiyanov.reviewr/bin` and, when it exists, `~/.local/bin`.

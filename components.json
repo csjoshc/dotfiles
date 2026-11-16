@@ -77,6 +77,7 @@
     "freebuff/**",
     "fresh/**",
     "git/**",
+    "herdr/**",
     "lib/python_runtime.py",
     "linux/lib/agents.sh",
     "linux/lib/config.sh",

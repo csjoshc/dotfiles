@@ -8,8 +8,8 @@
    ],
    "installed": "app iTerm.app",
    "owns": [
+    "herdr/herdr_backend.py",
     "iterm2/**",
-    "wsl/herdr_backend.py",
     "wsl/opencode_session_owner.py",
     "wsl/procinfo.py",
     "wsl/program_clone_lease.py"

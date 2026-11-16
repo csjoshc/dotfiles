@@ -2,7 +2,9 @@
 import os
 import subprocess
 import sys
+from pathlib import Path
 
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "herdr"))
 import opencode_session_clone as factory
 from herdr_backend import Client as HerdrClient
 from herdr_backend import active as in_herdr

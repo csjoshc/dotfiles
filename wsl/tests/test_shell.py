@@ -51,7 +51,8 @@ class BaseTests(unittest.TestCase):
         self.home.mkdir()
         self.repo = Path(self.tmp.name) / "repo with spaces"
         self.repo.mkdir()
-        for name in ["wsl", "linux", "utils", "git", "zsh", "bin", "config", "fresh", "freebuff"]:
+        for name in ["wsl", "linux", "utils", "git", "zsh", "bin", "config", "fresh", "freebuff",
+                     "herdr"]:
             shutil.copytree(ROOT / name, self.repo / name)
         # The two tools the base links take from skills/, without the rest of that tree.
         for name in ["skills/hooks/coupling.py", "skills/shared/scripts/impact.py"]:
@@ -222,7 +223,7 @@ class BaseTests(unittest.TestCase):
         for target, source in [(self.home / '.config/fresh/config.json', 'fresh/config.json'),
                                (self.home / '.config/fresh/init.ts', 'fresh/init.ts'),
                                (self.home / '.config/fresh/themes', 'fresh/themes'),
-                               (self.home / '.local/bin/herdr-worktree', 'wsl/herdr_worktree.py')]:
+                               (self.home / '.local/bin/herdr-worktree', 'herdr/herdr_worktree.py')]:
             with self.subTest(target=target):
                 self.assertTrue(target.is_symlink())
                 self.assertEqual(target.resolve(), (self.repo / source).resolve())
@@ -333,7 +334,7 @@ class BaseTests(unittest.TestCase):
             ("utils/tools/dt.py", "~/.local/bin/dt"),
             ("wsl/clone.sh", "~/.local/bin/bootstrap-clone"),
             ("wsl/fanout.sh", "~/.local/bin/bootstrap-fanout"),
-            ("wsl/herdr_worktree.py", "~/.local/bin/herdr-worktree"),
+            ("herdr/herdr_worktree.py", "~/.local/bin/herdr-worktree"),
             ("wsl/inline-image.py", "~/.local/bin/bootstrap-inline-image"),
             ("wsl/jump-agent.py", "~/.local/bin/bootstrap-jump-agent"),
             ("wsl/omp/bootstrap-notify.js", "~/.omp/agent/extensions/bootstrap-notify.js"),

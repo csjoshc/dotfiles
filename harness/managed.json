@@ -120,7 +120,7 @@
    "mac": "~/.local/bin/wezterm-notify-codex"
   },
   "provider": {
-   "_why": "Codex reads OpenAI-compatible backends from model_providers in config.toml; wire_api is responses because current Codex rejects chat, and llama-server 0.9 serves /v1/responses. Provider id, base_url and model id derive from opencode.provider, the one place for port, model id and context (BOM.md). codex --profile <name> layers <name>.config.toml over the base config, so model and model_provider go in that file, not a [profiles.*] table (which makes -p error out). The qwen-38 link is the opt-in, same switch as opencode.provider.",
+   "_why": "Codex reads OpenAI-compatible backends from model_providers in config.toml; wire_api is responses because current Codex rejects chat, and llama-server 0.9 serves /v1/responses. Provider id, base_url and model id derive from llm/provider.json, applied as opencode.provider (BOM.md). codex --profile <name> layers <name>.config.toml over the base config, so model and model_provider go in that file, not a [profiles.*] table (which makes -p error out). The qwen-38 link is the opt-in, same switch as opencode.provider.",
    "profile": "local-qwen",
    "table": {
     "name": "llama.cpp (local)",
@@ -137,24 +137,7 @@
   "safety": {
    "entry": "dist/index.js"
   },
-  "provider": {
-   "_why": "llm/local_llm.py (qwen-38) reads the port, model id and context from here, so the server and opencode agree. V2 providers shape, unlike the tool-managed V1 provider.ollama. Applied only where `--local-llm` (bootstrap.sh, bootstrap-wsl.sh) linked qwen-38; one context for every host.",
-   "id": "llamacpp",
-   "name": "llama.cpp (local)",
-   "package": "@opencode/ai/providers/openai-compatible",
-   "settings": {
-    "baseURL": "http://127.0.0.1:8089/v1"
-   },
-   "models": {
-    "qwen-38": {
-     "name": "Qwen3.8 35B-A3B (local)",
-     "limit": {
-      "context": 131072,
-      "output": 16384
-     }
-    }
-   }
-  }
+  "provider": {"@file": "llm/provider.json"}
  },
  "omp": {
   "_defaults": "Set with omp config set only when missing; existing values win. A record value merges per key.",

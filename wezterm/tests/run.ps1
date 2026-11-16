@@ -99,7 +99,7 @@ try {
     if ($LASTEXITCODE -ne 0) { throw 'Could not resolve Linux test path' }
     & wsl.exe --distribution $distro --exec python3 $linuxTest
     if ($LASTEXITCODE -ne 0) { $failures++ }
-    $linuxTmuxTest = (& wsl.exe --distribution $distro --exec wslpath -u "$root/tests/tmux_wsl_test.py").Trim()
+    $linuxTmuxTest = (& wsl.exe --distribution $distro --exec wslpath -u "$(Split-Path -Parent $root)/tests/terminal/tmux_wsl_test.py").Trim()
     if ($LASTEXITCODE -ne 0) { throw 'Could not resolve WSL tmux test path' }
     & wsl.exe --distribution $distro --exec python3 -B $linuxTmuxTest
     if ($LASTEXITCODE -ne 0) { $failures++ }

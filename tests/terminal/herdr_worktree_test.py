@@ -35,7 +35,7 @@ class FakeClient:
 
 @pytest.fixture
 def module(monkeypatch, tmp_path):
-    monkeypatch.syspath_prepend(str(ROOT / "wsl"))
+    monkeypatch.syspath_prepend(str(ROOT / "herdr"))
     worktree = importlib.import_module("herdr_worktree")
     # Each path maps to (toplevel, branch); a missing key is a path git rejects.
     repos: dict[str, tuple[str, str]] = {}
@@ -152,7 +152,8 @@ def test_a_long_label_keeps_its_extra_count_inside_herdrs_80_character_limit(mod
     assert len(client.shown()) == 80 and client.shown().endswith("y +1")
 
 
-def test_clone_labels_the_new_pane_with_its_leased_worktree(module, env, tmp_path):
+def test_clone_labels_the_new_pane_with_its_leased_worktree(module, env, tmp_path, monkeypatch):
+    monkeypatch.syspath_prepend(str(ROOT / "wsl"))
     commands = importlib.import_module("herdr_commands")
     client = FakeClient(env)
     lease = tree(module, tmp_path, "slot-1", "feat/x")
@@ -162,7 +163,8 @@ def test_clone_labels_the_new_pane_with_its_leased_worktree(module, env, tmp_pat
     assert client.shown() == "slot-1@feat/x"
 
 
-def test_a_failed_label_never_fails_the_clone_it_decorates(module, env, tmp_path, capsys):
+def test_a_failed_label_never_fails_the_clone_it_decorates(module, env, tmp_path, capsys, monkeypatch):
+    monkeypatch.syspath_prepend(str(ROOT / "wsl"))
     commands = importlib.import_module("herdr_commands")
     client = FakeClient(env)
     receipt = {"pane": "w1:p9", "lease": str(tmp_path / "vanished")}
