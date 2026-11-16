@@ -16,7 +16,7 @@ from typing import Any
 
 HARNESS = Path(__file__).resolve().parent
 REPO = HARNESS.parent
-sys.path.insert(0, str(REPO / "utils" / "tools"))
+sys.path.insert(0, str(REPO / "lib"))
 from python_runtime import tooling_python  # noqa: E402
 
 MANAGED = json.loads((HARNESS / "managed.json").read_text(encoding="utf-8"))

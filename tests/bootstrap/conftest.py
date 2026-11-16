@@ -94,7 +94,7 @@ class Sandbox:
 
     @staticmethod
     def tooling_python(home: Path) -> None:
-        """The uv-managed tooling interpreter (utils/tools/python_runtime.py) as its version probe sees it, so
+        """The uv-managed tooling interpreter (lib/python_runtime.py) as its version probe sees it, so
         bootstrap.sh's python-tooling step passes without uv downloading anything."""
         runtime = home / ".local/bin/python3.12"
         runtime.parent.mkdir(parents=True, exist_ok=True)

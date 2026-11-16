@@ -119,9 +119,9 @@ fi
 
 # Commands rendered for Herdr, the WezTerm GUI and agent hooks start outside any configured shell;
 # they name this interpreter (BOM.md, Python) instead of trusting PATH's python3.
-if ! python3 "$REPO/utils/tools/python_runtime.py" --check >/dev/null; then
-  if (( DRY )); then echo "[dry-run] uv python install 3.12 (utils/tools/python_runtime.py --install)"
-  else python3 "$REPO/utils/tools/python_runtime.py" --install || INCOMPLETE=1
+if ! python3 "$REPO/lib/python_runtime.py" --check >/dev/null; then
+  if (( DRY )); then echo "[dry-run] uv python install 3.12 (lib/python_runtime.py --install)"
+  else python3 "$REPO/lib/python_runtime.py" --install || INCOMPLETE=1
   fi
 fi
 

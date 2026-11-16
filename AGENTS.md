@@ -79,6 +79,7 @@ If requirements are ambiguous or conflict, state your assumption and ask before 
   `utils/tools/terminal_bindings.py` rejects a shortcut behavior with neither a record nor a gap in every target.
 - Windows supports native WezTerm with WSL (Herdr default, tmux and native backups). Frontend adapters own UI behavior; shared Linux process, lease and agent policies live in `wsl/`. Mac-only behavior is marked in `BOM.md`.
 - `bin/` and `config/` hold what this repo installs for the user (scripts, git guards, rule files); `utils/` is for internal helpers that are never copied out. A new installed file goes in the first two (see `docs/decisions/setup-packs.md`).
+- `lib/` holds what several folders load, and reads no other folder: a module there may not name a path outside `lib/` (`lib/python_runtime.py`, the interpreter rendered commands name).
 - Never commit third-party plugin code, themes, plists, sessions, secrets or planning dirs.
   One exception: `obsidian/snippets/AnuPpuccin-extended-colorschemes.css` (upstream copy, see `BOM.md`).
 - Each tool keeps its own theme on purpose (Catppuccin terminals, AnuPpuccin Obsidian, Monokai Dimmed VS Code, Claude orange): the color says which tool is in front.

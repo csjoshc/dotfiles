@@ -45,7 +45,7 @@ States, activation and platform limits: [drift detection](docs/dt.md).
   - `uv` from Homebrew only. A copy from uv's own installer in `~/.local/bin` shadows it and goes stale.
   - `fzf` 0.48+ (zshrc uses `fzf --zsh`).
   - Python 3.11+ (`tomllib`) as `python3` in your shell; Homebrew's comes with the Brewfile.
-  - Python 3.12 for tooling that starts outside your shell: `uv python install 3.12` puts `~/.local/bin/python3.12` there (`dt up python-tooling`; `utils/tools/python_runtime.py` is the one place that names it).
+  - Python 3.12 for tooling that starts outside your shell: `uv python install 3.12` puts `~/.local/bin/python3.12` there (`dt up python-tooling`; `lib/python_runtime.py` is the one place that names it).
     Herdr runs its macros through a login shell, the WezTerm GUI starts with `/usr/bin:/bin`, and agent apps launched from Finder do too, where `python3` is Apple's 3.9; rendered commands name the uv interpreter instead.
     Versioned name only: `python3` stays Homebrew's. In WSL the distro's `/usr/bin/python3` (3.12, `wsl/packages.apt`) plays this role; `dt` checks it the same way and downloads nothing there.
     Left on `python3` on purpose: the tmux configs, since every server that loads them starts from a configured shell (`attach.sh` on Mac and Windows, your login zsh in WSL) and the Mac overlay sources `wsl/tmux.conf`; and the iTerm2 daemon, which runs on iTerm2's own runtime (a uv venv, 3.12 on 2026-11-08) and spawns its helpers with `sys.executable`.
