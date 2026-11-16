@@ -76,6 +76,10 @@ The board reads only. A `c`-pick on a graph node, a table row or the task detail
 The graph and the table run in dependency order (`bd dep add <later> <earlier>`), a live parent gets a tab of its own, and the task details link the ticket file a bead names (`bd update <id> --spec-id <path.md>`).
 A bead tracks a pull request through `bd update <id> --external-ref gh-<number>`: the details link it and say whether it is open, a draft, merged or closed.
 
+`av board sweep` prints what on the board needs attention, one finding per line as `<bead or ->`, the rule and `<bd command or ->`, separated by tabs (`--json` adds the sentence saying what is wrong); the board lists the same findings under Needs attention.
+The rules: a live bead whose pull request merged, a claim with no update for 2 days, a live parent whose children are all closed, a `spec_id` naming a `.md` file that is not there, and beads closed 90 days ago or more.
+Sweep runs nothing. For a finding with a command, run the command; for one without (`-`), ask the user what to do. The `bd prune` command deletes beads for good: run it only when the user says so.
+
 The board shows only what `bd` holds, and nothing writes a bead for you. When you work on one, say so in the tracker as you go:
 
 - Start: `bd update <id> --claim` (in progress, under your name).

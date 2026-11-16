@@ -267,3 +267,27 @@ def test_a_server_that_cannot_bind_a_port_names_it(held_ports, monkeypatch, caps
     for port in (api_port, shell_port):
         with pytest.raises(ConnectionRefusedError):
             socket.create_connection(("127.0.0.1", port), timeout=1)
+
+
+def test_board_sweep_prints_findings_and_opens_nothing(surfaces, monkeypatch, capsys):
+    cli, record, tmp = surfaces
+    held = {"id": "p-1", "title": "held", "status": "in_progress", "updated_at": "2020-01-01T00:00:00Z"}
+    answers = {"export": json.dumps(held), "ready": "[]"}
+    monkeypatch.setattr(av.shutil, "which", lambda name: f"/bin/{name}")
+    monkeypatch.setattr(av, "git_top", lambda: str(tmp))
+    monkeypatch.setattr(av.board, "_bd", lambda project, *args: answers[args[0]])
+    monkeypatch.setattr(av.board, "ensure_watcher", lambda top: record["started"].append("watcher"))
+    cli("board", "sweep")
+    assert capsys.readouterr().out == "p-1\tstale-claim\tbd unclaim p-1\n"
+    cli("board", "sweep", "--json")
+    [found] = json.loads(capsys.readouterr().out)
+    assert found["bead"] == "p-1" and found["rule"] == "stale-claim" and found["command"] == "bd unclaim p-1"
+    assert found["what"]
+    # Both ran to the end (exit 0) with no server, watcher, page or browser.
+    assert record == {"started": [], "bound": [], "browser": []}
+    assert not av.board.page_path(tmp).exists()
+    # Nothing wrong: nothing printed, and an empty list for a reader of JSON.
+    answers["export"] = json.dumps({**held, "status": "open"})
+    cli("board", "sweep")
+    cli("board", "sweep", "--json")
+    assert capsys.readouterr().out == "[]\n"

@@ -284,6 +284,16 @@ def cmd_board(args: argparse.Namespace) -> None:
     if shutil.which("bd") is None:
         die("bd not found; brew install beads")
     root = Path(git_top() or die("not inside a git repository"))
+    if args.action == "sweep":
+        # A report on stdout and nothing else: no page, no watcher, and no fix is run.
+        got = board.collect(root) or die(f"no beads database under {root} (bd init)")
+        found = got[1]["findings"]
+        if args.json:
+            print(json.dumps(found, indent=2))
+        else:
+            for f in found:
+                print(f"{f['bead'] or '-'}\t{f['rule']}\t{f['command'] or '-'}")
+        return
     path = board.refresh(root)
     if path is None:
         die(f"no beads database under {root} (bd init)")
@@ -438,6 +448,9 @@ def main() -> None:
     dif.set_defaults(fn=cmd_diff)
 
     brd = sub.add_parser("board", help="open the repo's beads issues as a live page")
+    brd.add_argument("action", nargs="?", choices=["sweep"],
+                     help="sweep: print what needs attention as <bead>, <rule>, <bd command>, and open nothing")
+    brd.add_argument("--json", action="store_true", help="with sweep: the findings as a JSON list")
     brd.add_argument("--in", dest="place", choices=PLACES, default="tab")
     brd.add_argument("--no-chat", dest="chat", action="store_false")
     brd.add_argument("--agent")

@@ -21,17 +21,18 @@ import re
 import subprocess
 import sys
 import time
+from datetime import UTC, datetime
 from html import escape
 from pathlib import Path
 
-from avlib import pages, pulls, render
+from avlib import pages, pulls, render, sweep
 
 POLL = 2.0  # seconds between bd reads in the watcher
 # One board per repo. Its own directory keeps the dir-mtime reload off pages for diffs.
 _DIR = (".agent-local", "av", "board")
 
 _META = ("description", "notes", "design", "acceptance_criteria")
-_LIVE = ("open", "in_progress")
+_LIVE = sweep.LIVE
 _CHECK = re.compile(r"^\s*[-*] \[([ xX])\]", re.M)
 
 
@@ -72,8 +73,10 @@ def tracked_pulls(project: Path, issues: list[dict], cache: Path) -> dict[str, d
     return {bead: known[n] for bead, n in wanted.items() if n in known}
 
 
-def collect(project: Path, page: Path | None = None) -> tuple[str, dict] | None:
-    """(raw snapshot, shaped data); the raw text is what a change is told from."""
+def collect(project: Path, page: Path | None = None, now: datetime | None = None) -> tuple[str, dict] | None:
+    """(raw snapshot, shaped data); the raw text is what a change is told from. `now` is the time the
+    sweep measures from: the findings are in the text, so one that time alone creates (a claim going
+    stale) moves the snapshot with no change in bd."""
     exported, ready = _bd(project, "export"), _bd(project, "ready", "--json")
     if exported is None or ready is None:
         return None
@@ -82,6 +85,8 @@ def collect(project: Path, page: Path | None = None) -> tuple[str, dict] | None:
     data["pulls"] = tracked_pulls(project, data["issues"], (page or page_path(project)).with_name(pulls.CACHE))
     stamps = "".join(f"{spec} {path.stat().st_mtime_ns}\n" for spec, path in sorted(data["specs"].items()))
     stamps += "".join(f"{bead} {p['state']} {p['url']}\n" for bead, p in sorted(data["pulls"].items()))
+    data["findings"] = sweep.findings(data, now or datetime.now(UTC))
+    stamps += "".join(json.dumps(found) + "\n" for found in data["findings"])
     return exported + ready + stamps, data
 
 
@@ -116,6 +121,7 @@ def shape(exported: str, ready: str) -> dict:
         "layers": layers(known, edges),
         "specs": {},
         "pulls": {},
+        "findings": [],
         "prefix": _shared_prefix(known),
     }
 
@@ -212,12 +218,14 @@ DONE_SHOWN = 50  # the Done view lists this many, the last closed first
 
 def runs(data: dict) -> list[tuple[str, str, set[str]]]:
     """The views of the board as (id, title, issue ids). `all` holds what is live and what touches it;
-    each parent that is still live gets a view of its own with everything under it, done or not; `done`
+    `attention` is there when the sweep found something, and holds the tasks it found it on; each parent that is still live gets a view of its own with everything under it, done or not; `done`
     is the last of what was closed, so a finished task leaves the other views and is still found."""
     by_id = {i["id"]: i for i in data["issues"]}
     live = {i for i, x in by_id.items() if x.get("status") in _LIVE}
     touching = {n for a, b, _ in data["edges"] if a in live or b in live for n in (a, b)}
     out = [("all", "All tasks", (live | touching) or set(by_id))]
+    if data["findings"]:
+        out.append(("attention", "Needs attention", {f["bead"] for f in data["findings"] if f["bead"]}))
     under: dict[str, set[str]] = {}
     for child in data["parents"]:
         top, seen = child, {child}
@@ -322,9 +330,49 @@ def _table(data: dict, run: str, rows: list[tuple[dict, int]]) -> str:
     )
 
 
+def _command(command: str) -> str:
+    """A command to run, with the button that copies it."""
+    return (
+        f'<span class="orch-command"><code>{escape(command)}</code>'
+        f'<button class="orch-copy" type="button" data-copy="{escape(command)}" aria-label="Copy command: {escape(command)}">Copy</button></span>'
+    )
+
+
+def _attention(data: dict, title: str, hidden: bool) -> str:
+    """The sweep's findings as a view: the task, what is wrong with it, and the command that fixes it.
+    A finding about the tracker has no task, and one that needs a decision has no command."""
+    by_id = {i["id"]: i for i in data["issues"]}
+    found, out, seen = data["findings"], [], set()
+    for f in found:
+        bead = f["bead"]
+        task = "—"
+        if bead:
+            # A task with two findings has two rows; the first is the one an address or a key lands on.
+            anchor = "" if bead in seen else f' id="r-attention-{escape(bead)}"'
+            seen.add(bead)
+            task = (
+                f'<button class="orch-row-task" type="button"{anchor} name="{escape(bead)}" data-task="{escape(bead)}" '
+                f'aria-pressed="false">{_code(bead, data["prefix"])}'
+                f'<span class="orch-row-title">{escape(by_id[bead].get("title") or "(untitled)")}</span></button>'
+            )
+        fix = _command(f["command"]) if f["command"] else "Needs a decision"
+        out.append(f'<tr><td>{task}</td><td>{escape(f["what"])}</td><td>{fix}</td></tr>')
+    first = next((f["bead"] for f in found if f["bead"]), "")
+    return (
+        f'<div class="orch-view" data-run="attention" data-title="{escape(title)}" data-initial="{escape(first)}" '
+        f'data-done="0" data-total="{len(found)}"{" hidden" if hidden else ""}>'
+        f'<section class="orch-panel"><div class="orch-section-bar"><h2>{escape(title)}</h2>'
+        f'<span class="orch-section-meta">{len(found)} finding{"" if len(found) == 1 else "s"}</span></div>'
+        '<table class="orch-table orch-sweep"><thead><tr><th scope="col">Task</th><th scope="col">What is wrong</th>'
+        f'<th scope="col">Fix</th></tr></thead><tbody>{"".join(out)}</tbody></table></section></div>'
+    )
+
+
 def _view(data: dict, run: str, title: str, ids: set[str], hidden: bool) -> str:
     """One view: its graph and its table. The script shows the one the address names. `done` is a list
     with no graph: what is finished has no order left to show."""
+    if run == "attention":
+        return _attention(data, title, hidden)
     history = run == "done"
     rows = [(i, 0) for i in _closed(data) if i["id"] in ids] if history else ordered(data, ids)
     states = [state(i, data) for i, _ in rows]
@@ -411,8 +459,7 @@ def _detail(i: dict, data: dict) -> str:
         f'<div class="orch-field"><h4>{k.replace("_", " ").capitalize()}</h4><p>{escape(i[k])}</p></div>' for k in _META[1:] if i.get(k)
     )
     steps = "".join(
-        f'<li><span>{label}</span><span class="orch-command"><code>{escape(command)}</code>'
-        f'<button class="orch-copy" type="button" data-copy="{escape(command)}" aria-label="Copy command: {escape(command)}">Copy</button></span></li>'
+        f"<li><span>{label}</span>{_command(command)}</li>"
         for label, command in _next_steps(i, data)
     )
     return (
@@ -434,8 +481,11 @@ def _detail(i: dict, data: dict) -> str:
 def _tab(data: dict, run: str, title: str, ids: set[str]) -> str:
     """A view's tab: its name cut to one line, with the whole of it in the title, and how far along it is."""
     members = [i for i in data["issues"] if i["id"] in ids]
-    plain = run in ("all", "done")
-    count = str(len(members)) if plain else f"{sum(i.get('status') not in _LIVE for i in members)}/{len(members)}"
+    plain = run in ("all", "attention", "done")
+    if run == "attention":
+        count = str(len(data["findings"]))  # the findings, not the tasks: one is about no task
+    else:
+        count = str(len(members)) if plain else f"{sum(i.get('status') not in _LIVE for i in members)}/{len(members)}"
     name = (
         f"<span>{escape(title)}</span>"
         if plain
@@ -744,6 +794,8 @@ progress::-moz-progress-bar { background: var(--done); border-radius: 4px; }
 .orch-table th:nth-child(4) { width: 88px; }
 .orch-table td:nth-child(n+3) { color: var(--muted-ink); font-size: 11px; }
 .orch-table tr.orch-current td { background: var(--selected); }
+.orch-table.orch-sweep :is(th, td):nth-child(n+2) { display: table-cell; width: auto; padding-block: 6px; text-align: left;
+  color: var(--ink); font-size: 12px; }
 .orch-table tr:last-child td:first-child { border-bottom-left-radius: var(--radius); }
 .orch-table tr:last-child td:last-child { border-bottom-right-radius: var(--radius); }
 .orch-row-task { display: flex; align-items: baseline; gap: 10px; width: 100%; min-height: 36px;
@@ -803,6 +855,9 @@ progress::-moz-progress-bar { background: var(--done); border-radius: 4px; }
   .orch-main { padding: 17px 12px 14px; }
   .orch-nav { gap: 0 10px; }
   .orch-run { font-size: 13px; }
+  .orch-table.orch-sweep thead { display: none; }
+  .orch-table.orch-sweep tr { display: block; padding-block: 6px; border-top: 1px solid var(--line); }
+  .orch-table.orch-sweep td:nth-child(n) { display: block; height: auto; padding: 3px var(--panel-padding); border-top: 0; }
   .orch-progress { width: 106px; }
 }
 @media (max-width: 440px) {

@@ -2,7 +2,8 @@
 
 import json
 import os
-from html import unescape
+from datetime import UTC, datetime, timedelta
+from html import escape, unescape
 from pathlib import Path
 
 import pytest
@@ -346,3 +347,74 @@ def test_a_ref_gh_does_not_know_is_shown_as_written(tmp_path: Path, monkeypatch)
     # Data shaped without collect (no gh answer at all) renders the same way.
     bare = _shape(issues)
     assert "<dt>Tracks</dt><dd><code>gh-999</code></dd>" in board._detail(bare["issues"][0], bare)
+
+
+def _collected(tmp_path: Path, monkeypatch, issues, now, listed=()):
+    """board.collect at `now` over these issues, gh answering `listed`: (snapshot text, data)."""
+    answers = {"export": "\n".join(json.dumps(i) for i in issues), "ready": "[]"}
+    monkeypatch.setattr(board, "_bd", lambda project, *args: answers[args[0]])
+    monkeypatch.setattr(board.pulls, "_gh", lambda project: json.dumps(list(listed)))
+    got = board.collect(tmp_path, tmp_path / "out" / "index.html", now)
+    assert got is not None
+    return got
+
+
+_NOON = datetime(2026, 11, 16, 12, 0, tzinfo=UTC)
+
+
+def test_a_board_with_nothing_to_sweep_has_no_attention_view(tmp_path: Path, monkeypatch):
+    issues = [
+        _issue("p-1", status="in_progress", updated_at="2026-11-16T09:00:00Z"),
+        _issue("p-2", status="closed", closed_at="2026-11-10T00:00:00Z"),
+    ]
+    _, data = _collected(tmp_path, monkeypatch, issues, _NOON)
+    assert data["findings"] == []
+    assert [run for run, _, _ in board.runs(data)] == ["all", "done"]
+    assert "Needs attention" not in board.page(data, "proj")
+
+
+def test_the_attention_view_lists_each_finding_with_its_fix(tmp_path: Path, monkeypatch):
+    issues = [
+        _issue("p-1", title="ship it", external_ref="gh-417"),
+        _issue("p-2", title="<held>", status="in_progress", updated_at="2026-11-10T00:00:00Z"),
+        _issue("p-3"),
+    ]
+    _, data = _collected(tmp_path, monkeypatch, issues, _NOON, [_pull(417, "MERGED")])
+    views = board.runs(data)
+    assert [run for run, _, _ in views] == ["all", "attention"]
+    assert views[1] == ("attention", "Needs attention", {"p-1", "p-2"})
+    html = board.page(data, "proj")
+    assert html.index('<div class="orch-view" data-run="all"') < html.index('<div class="orch-view" data-run="attention"')
+    # The tab counts the findings.
+    assert '<span>Needs attention</span><span class="orch-count orch-mono">2</span>' in html
+    view = html.split('<div class="orch-view" data-run="attention"')[1].split('<div class="orch-view"')[0].split("</aside>")[0]
+    assert view.count("<tr>") == 3  # the head and one row a finding
+    # A row's task is a button that selects it, as in the other tables, and its command is copied by one press.
+    assert 'id="r-attention-p-1" name="p-1" data-task="p-1" aria-pressed="false"' in view
+    assert '<span class="orch-row-title">&lt;held&gt;</span>' in view
+    merged = 'bd close p-1 --reason "PR #417 merged"'
+    assert f'data-copy="{escape(merged)}"' in view and 'data-copy="bd unclaim p-2"' in view
+    assert "orch-board" not in view
+
+
+def test_a_finding_with_no_bead_or_no_command_still_gets_a_row(tmp_path: Path, monkeypatch):
+    issues = [
+        _issue("p-1", spec_id="tickets/gone.md"),
+        _issue("p-2", status="closed", closed_at="2026-01-01T00:00:00Z"),
+    ]
+    _, data = _collected(tmp_path, monkeypatch, issues, _NOON)
+    assert [(f["bead"], f["rule"]) for f in data["findings"]] == [("p-1", "missing-ticket"), ("", "old-closed")]
+    view = board._view(data, "attention", "Needs attention", {"p-1"}, hidden=False)
+    # One copy button: the missing ticket has no command, and the old beads have no task to select.
+    assert view.count("data-copy=") == 1 and 'data-copy="bd prune --older-than 90d --force"' in view
+    assert view.count('class="orch-row-task"') == 1
+
+
+def test_a_finding_that_time_creates_moves_the_snapshot(tmp_path: Path, monkeypatch):
+    issues = [_issue("p-1", status="in_progress", updated_at="2026-11-15T12:00:00Z")]
+    before, data = _collected(tmp_path, monkeypatch, issues, _NOON)
+    assert data["findings"] == []
+    # bd says the same an hour on, and so does the snapshot.
+    assert _collected(tmp_path, monkeypatch, issues, _NOON + timedelta(hours=1))[0] == before
+    after, data = _collected(tmp_path, monkeypatch, issues, _NOON + timedelta(days=1))
+    assert after != before and [f["rule"] for f in data["findings"]] == ["stale-claim"]

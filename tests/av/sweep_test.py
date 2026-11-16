@@ -1,0 +1,106 @@
+"""`av board sweep`: what on the board needs attention, and the bd call that fixes it. Pure."""
+
+import json
+from datetime import UTC, datetime
+from pathlib import Path
+
+import pytest
+from avlib import board, sweep
+
+pytestmark = pytest.mark.pure
+
+NOW = datetime(2026, 11, 16, 12, 0, tzinfo=UTC)
+
+
+def _issue(i, status="open", deps=(), **kw):
+    return {
+        "id": i,
+        "title": "t",
+        "status": status,
+        **({"dependencies": [{"depends_on_id": d, "type": "parent-child"} for d in deps]} if deps else {}),
+        **kw,
+    }
+
+
+def _data(issues, **more):
+    """The board's shaped data over these issues, with what `collect` adds to it (pulls, specs)."""
+    return {**board.shape("\n".join(json.dumps(i) for i in issues), "[]"), **more}
+
+
+def _pull(number, state):
+    return {"number": number, "state": state, "url": f"https://github.com/o/r/pull/{number}"}
+
+
+def test_a_live_bead_whose_pull_merged_is_to_be_closed():
+    issues = [
+        _issue("p-1", external_ref="gh-417"),
+        _issue("p-2", external_ref="gh-12"),
+        # Closed already: its merged pull is nothing to act on.
+        _issue("p-3", status="closed", external_ref="gh-9"),
+    ]
+    pulls = {"p-1": _pull(417, "merged"), "p-2": _pull(12, "open"), "p-3": _pull(9, "merged")}
+    [found] = sweep.findings(_data(issues, pulls=pulls), NOW)
+    assert (found["bead"], found["rule"]) == ("p-1", "merged")
+    assert found["command"] == 'bd close p-1 --reason "PR #417 merged"'
+    assert "417" in found["what"]
+
+
+def test_a_claim_quiet_for_two_days_is_stale():
+    issues = [
+        _issue("p-old", status="in_progress", updated_at="2026-11-13T12:00:00Z"),
+        _issue("p-new", status="in_progress", updated_at="2026-11-15T12:00:00Z"),
+        # Two days and a quarter second; bd also writes offsets and fractions of a second.
+        _issue("p-edge", status="in_progress", updated_at="2026-11-14T06:59:59.75-05:00"),
+        # Quiet as long, and held by no one: not a claim.
+        _issue("p-open", updated_at="2026-11-01T12:00:00Z"),
+    ]
+    found = sweep.findings(_data(issues), NOW)
+    assert [(f["bead"], f["rule"], f["command"]) for f in found] == [
+        ("p-old", "stale-claim", "bd unclaim p-old"),
+        ("p-edge", "stale-claim", "bd unclaim p-edge"),
+    ]
+
+
+def test_a_parent_whose_children_are_all_closed_is_to_be_closed():
+    issues = [
+        _issue("p-1"),
+        _issue("p-1.1", status="closed", deps=["p-1"]),
+        _issue("p-1.2", status="closed", deps=["p-1"]),
+        _issue("p-2"),
+        _issue("p-2.1", status="closed", deps=["p-2"]),
+        _issue("p-2.2", deps=["p-2"]),
+        _issue("p-3"),
+    ]
+    [found] = sweep.findings(_data(issues), NOW)
+    assert (found["bead"], found["rule"]) == ("p-1", "parent-done")
+    assert found["command"] == 'bd close p-1 --reason "all children closed"'
+
+
+def test_a_ticket_path_that_names_no_file_is_found(tmp_path: Path):
+    (tmp_path / "here.md").write_text("# here\n")
+    issues = [
+        _issue("p-1", spec_id="tickets/gone.md"),
+        _issue("p-2", spec_id="here.md"),
+        # Not a path to a ticket file: nothing to miss.
+        _issue("p-3", spec_id="gh-9"),
+    ]
+    data = _data(issues)
+    data["specs"] = board.spec_files(tmp_path, data["issues"])
+    [found] = sweep.findings(data, NOW)
+    assert (found["bead"], found["rule"], found["command"]) == ("p-1", "missing-ticket", "")
+    assert "tickets/gone.md" in found["what"]
+
+
+def test_beads_closed_ninety_days_ago_are_counted_once():
+    issues = [
+        _issue("p-1", status="closed", closed_at="2026-08-08T12:00:00Z"),
+        _issue("p-2", status="closed", closed_at="2026-11-06T12:00:00Z"),
+    ]
+    [found] = sweep.findings(_data(issues), NOW)
+    assert (found["bead"], found["rule"]) == ("", "old-closed")
+    assert found["what"].startswith("1 ")
+    assert found["command"] == "bd prune --older-than 90d --force"
+    # A second old one is one more in the same finding.
+    issues.append(_issue("p-3", status="closed", closed_at="2026-01-01T00:00:00Z"))
+    [found] = sweep.findings(_data(issues), NOW)
+    assert found["what"].startswith("2 ")
