@@ -22,6 +22,8 @@ import pytest
 from avlib import core, kinds, registry, server, threads
 from fixture_upstream import Answer
 
+import av
+
 AV = Path(__file__).resolve().parents[2] / "av/av.py"
 AGENT_BROWSER = shutil.which("agent-browser")
 pytestmark = [pytest.mark.e2e, pytest.mark.skipif(not AGENT_BROWSER, reason="missing: agent-browser")]
@@ -58,7 +60,7 @@ def av_server(tmp_path, held_ports):
 
         def answering():
             assert proc.poll() is None, f"the av server stopped: {output.read_text()}"
-            return server.healthy()
+            return av.healthy()
 
         wait_for(answering, "the av server to answer")
 

@@ -15,6 +15,7 @@ import json
 import os
 import subprocess
 import sys
+import time
 import urllib.parse
 import urllib.request
 from pathlib import Path
@@ -57,6 +58,37 @@ def api_post(path: str, body: dict) -> dict:
     )
     with urllib.request.urlopen(req, timeout=5) as r:
         return json.loads(r.read())
+
+
+def healthy() -> bool:
+    req = urllib.request.Request(
+        f"http://{core.HOST}:{core.api_port()}/health", headers={"Authorization": f"Bearer {core.token()}"}
+    )
+    try:
+        with urllib.request.urlopen(req, timeout=1.5) as r:
+            return r.status == 200
+    except OSError:
+        return False
+
+
+def ensure() -> None:
+    """Start the server detached when it isn't answering; hooks and CLI both call this."""
+    if healthy():
+        return
+    log = (core.state_dir() / "server.log").open("a")
+    subprocess.Popen(
+        [sys.executable, str(HERE / "av.py"), "server", "run"],
+        stdout=log,
+        stderr=log,
+        stdin=subprocess.DEVNULL,
+        start_new_session=True,
+        env=core.scrub_session_env(dict(os.environ)),
+    )
+    for _ in range(30):
+        if healthy():
+            return
+        time.sleep(0.1)
+    raise RuntimeError("av server did not start; see ~/.local/state/av/server.log")
 
 
 def _pid() -> int | None:
@@ -147,7 +179,7 @@ def refuse_pane(place: str) -> None:
 
 def open_surface(path: Path, args: argparse.Namespace) -> None:
     """Bind the file to this session, print its page URL, then open it in the browser."""
-    server.ensure()
+    ensure()
     open_shell(show(path, args.agent), args)
 
 
@@ -182,14 +214,14 @@ def open_app(url: str, args: argparse.Namespace) -> None:
     """`av page <url>`: an app av can show opens in the shell, with comments. Any other URL opens as the
     browser shows it, with one line that says why."""
     # The admission rule reads the URL and contacts nothing; only an app it admits is asked for its page.
-    upstream = proxy.upstream_origin(url, server.ports())
+    upstream = proxy.upstream_origin(url, core.ports())
     why = transport.probe(url, upstream) if upstream else NOT_AN_APP
     if why:
         print(url, flush=True)
         print(f"av: {url} opens without comments: {why}", file=sys.stderr)
         open_url(url)
         return
-    server.ensure()
+    ensure()
     open_shell(bind(app_named(url), args.agent), args)
 
 
@@ -249,7 +281,7 @@ def cmd_send(args: argparse.Namespace) -> None:
         text = sys.stdin.read()
     if not text.strip():
         die("empty message")
-    server.ensure()
+    ensure()
     body = {"text": text, "agent": args.agent}
     if args.file:
         body["file"] = str(Path(args.file).resolve())
@@ -272,12 +304,12 @@ def thread_named(target: str) -> dict[str, str]:
 
 def cmd_respond(args: argparse.Namespace) -> None:
     text = args.text if args.text is not None else (Path(args.text_file).read_text() if args.text_file else None)
-    server.ensure()
+    ensure()
     api_post("/api/respond", {**thread_named(args.file), "phase": args.phase, "ids": args.ids, "text": text})
 
 
 def cmd_pending(args: argparse.Namespace) -> None:
-    server.ensure()
+    ensure()
     for req in api_get(f"/api/pending?{urllib.parse.urlencode(thread_named(args.file))}")["requests"]:
         print(json.dumps(req))
 
@@ -294,7 +326,7 @@ def cmd_hook(args: argparse.Namespace) -> None:
     event = payload.get("hook_event_name", "")
     process = harness_process() if devin else None
     try:
-        server.ensure()
+        ensure()
         result = api_post(
             "/api/hook",
             {
@@ -325,7 +357,7 @@ def cmd_server(args: argparse.Namespace) -> None:
         server.serve()
         return
     if args.action == "status":
-        print("running" if server.healthy() else "stopped")
+        print("running" if healthy() else "stopped")
         return
     if args.action == "stop":
         pidfile = core.state_dir() / "server.pid"

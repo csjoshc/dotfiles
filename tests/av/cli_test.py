@@ -28,7 +28,7 @@ def posted(monkeypatch):
         calls.append(body)
         return {"notices": ["Doc requests ..."]}
 
-    monkeypatch.setattr(av.server, "ensure", lambda: None)
+    monkeypatch.setattr(av, "ensure", lambda: None)
     monkeypatch.setattr(av, "api_post", api_post)
     monkeypatch.setattr(av, "harness_process", lambda: ("devin", 4242))
     monkeypatch.delenv("DEVIN_PROJECT_DIR", raising=False)
@@ -101,7 +101,7 @@ PAGE_URL = "http://127.0.0.1:7531/p/abc.def/"
 def surfaces(monkeypatch, tmp_path):
     """Run `av doc` / `av page` beside plan.md and report.html, with every outside effect recorded: (run, record)."""
     record: dict[str, Any] = {"started": [], "bound": [], "browser": []}
-    monkeypatch.setattr(av.server, "ensure", lambda: record["started"].append("server"))
+    monkeypatch.setattr(av, "ensure", lambda: record["started"].append("server"))
     # An exec would replace the test process, and the pure guard in conftest.py does not see one.
     monkeypatch.setattr(av.os, "execvp", lambda program, argv: pytest.fail(f"exec of {program}"))
 
@@ -179,7 +179,7 @@ def refusing_server(monkeypatch):
     threading.Thread(target=httpd.serve_forever, args=(0.02,), daemon=True).start()
     monkeypatch.setenv("AV_PORT", str(httpd.server_port))
     # The real one asks /health and, with no answer it likes, starts a server process.
-    monkeypatch.setattr(av.server, "ensure", lambda: None)
+    monkeypatch.setattr(av, "ensure", lambda: None)
     yield
     httpd.shutdown()
     httpd.server_close()
@@ -213,7 +213,7 @@ def test_a_server_that_does_not_answer_is_reported_as_unreachable(monkeypatch, c
     listener.bind(("127.0.0.1", 0))
     monkeypatch.setenv("AV_PORT", str(listener.getsockname()[1]))
     listener.close()  # nothing listens on the port any more: a connection to it is refused
-    monkeypatch.setattr(av.server, "ensure", lambda: None)
+    monkeypatch.setattr(av, "ensure", lambda: None)
     status, out, err = run_av(monkeypatch, capsys, "message", "respond", "plan.md", "done", "abc1")
     assert (status, out) == (1, "")
     assert err.startswith("av: server unreachable: ") and len(err.splitlines()) == 1

@@ -77,6 +77,8 @@
 "tests/av/kinds_test.py" = [
   "av/avlib/core.py",
   "av/avlib/kinds.py",
+  "av/avlib/proxy.py",
+  "av/avlib/subjects.py",
   "av/avlib/threads.py",
 ]
 "tests/av/omp_inbox_test.py" = [
@@ -134,10 +136,8 @@
   "av/avlib/core.py",
   "av/avlib/kinds.py",
   "av/avlib/proxy.py",
-  "av/avlib/server.py",
   "av/avlib/subjects.py",
   "av/avlib/threads.py",
-  "av/avlib/transport.py",
 ]
 "tests/av/transport_test.py" = [
   "av/avlib/content.py",
