@@ -28,7 +28,7 @@ function M.detect(triple)
 	p.bypass_mod = p.is_mac and "CMD" or (p.is_windows and "ALT" or "CTRL")
 	p.home = wezterm.home_dir
 	-- The GUI starts with /usr/bin:/bin on a Mac, where python3 is Apple's 3.9, so name the uv-managed
-	-- interpreter utils/tools/python_runtime.py also names (tests/repo/python_runtime_test.py keeps them equal).
+	-- interpreter lib/python_runtime.py also names (tests/repo/python_runtime_test.py keeps them equal).
 	-- Windows keeps the launcher name: a missing program hangs run_child_process there (api-gotchas.md).
 	p.python = p.is_windows and "python" or (p.is_mac and p.home .. "/.local/bin/python3.12" or "/usr/bin/python3")
 	return p

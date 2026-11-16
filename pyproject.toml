@@ -62,6 +62,10 @@ ruff-select = ["ANN001", "ANN201", "ANN202", "UP", "RUF100"]
 # Tests take fixtures and parametrized args whose annotations add noise, not safety.
 # *_live.py are the installed-agent tests run by tests/live.sh.
 exclude = ["**/test_*.py", "**/*_test.py", "**/*_live.py", "**/conftest.py"]
+# Also report an edit that adds a link between top-level folders: a new loop, a link inside a loop that
+# exists, a fourth folder read, a first outside read of a file (skills/hooks/coupling.py; the `coupling`
+# pre-commit hook fails the new loop).
+coupling = true
 
 [tool.mypy]
 # iterm2/agent.py and iterm2/lib/agent.py share a basename; package bases keep them apart.
@@ -69,7 +73,7 @@ explicit_package_bases = true
 # wezterm/herdr/config.py is imported as `config`; the root config/ folder must not shadow it.
 mypy_path = "wezterm/herdr:av"
 ignore_missing_imports = true
-files = ["av", "git", "harness", "iterm2", "skills", "tests", "wezterm", "wsl", "windows", "utils/tools"]
+files = ["av", "git", "harness", "iterm2", "lib", "skills", "tests", "wezterm", "wsl", "windows", "utils/tools"]
 # mypy skips unannotated bodies by default, which would leave most tests and scripts unchecked.
 check_untyped_defs = true
 

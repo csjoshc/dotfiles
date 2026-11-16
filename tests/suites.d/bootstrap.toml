@@ -6,7 +6,6 @@
   "utils/lib/common.sh",
   "utils/lib/links.sh",
 ]
-"tests/bootstrap/brew_drift_test.py" = ["skills/brew-drift/*"]
 "tests/bootstrap/check_test.py" = [
   "Brewfile",
   "config/cc-safety-net/*",
@@ -152,9 +151,9 @@
 ]
 "tests/bootstrap/notes_store_test.py" = ["bin/notes-store-check.sh"]
 "tests/bootstrap/paste_rejoin_test.py" = [
-  "wsl/paste_rejoin.py",
   "wsl/zshrc",
   "zsh/paste-rejoin.zsh",
+  "zsh/paste_rejoin.py",
   "zsh/zshrc",
 ]
 "tests/bootstrap/prompt_appearance_test.py" = [
@@ -174,30 +173,30 @@
 "tests/bootstrap/sandbox_clone_test.py" = ["README.md"]
 "tests/bootstrap/secrets_bindings_test.py" = [
   "bin/secrets.py",
+  "bin/secrets_advice.py",
   "skills/shared/credential_exec.py",
   "tests/secrets_box.py",
-  "utils/tools/secrets_advice.py",
 ]
 "tests/bootstrap/secrets_cli_test.py" = [
   "bin/secrets.py",
+  "bin/secrets_advice.py",
   "skills/shared/credential_exec.py",
   "utils/lib/common.sh",
-  "utils/tools/secrets_advice.py",
 ]
 "tests/bootstrap/secrets_gates_test.py" = [
   "bin/secrets.py",
+  "bin/secrets_advice.py",
   "config/cc-safety-net/policy.json",
   "docs/guards.md",
   "harness/managed.json",
   "tests/secrets_box.py",
-  "utils/tools/secrets_advice.py",
 ]
 "tests/bootstrap/secrets_run_test.py" = [
   "bin/secrets.py",
+  "bin/secrets_advice.py",
   "skills/shared/credential_exec.py",
   "tests/secrets_box.py",
   "utils/lib/common.sh",
-  "utils/tools/secrets_advice.py",
 ]
 "tests/bootstrap/skills_sh_test.py" = [
   "utils/lib/skills.sh",
@@ -212,7 +211,6 @@
   "utils/lib/packs.sh",
   "utils/lib/status.sh",
   "utils/lib/vaults.sh",
-  "utils/tools/secrets_advice.py",
 ]
 "tests/bootstrap/vaults_test.py" = [
   "bootstrap.sh",

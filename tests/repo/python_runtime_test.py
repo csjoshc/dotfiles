@@ -1,4 +1,4 @@
-"""One tooling interpreter: utils/tools/python_runtime.py names it, platform.lua and components.json agree."""
+"""One tooling interpreter: lib/python_runtime.py names it, platform.lua and components.json agree."""
 import json
 import re
 import subprocess
@@ -8,7 +8,7 @@ from pathlib import Path
 import pytest
 
 REPO = Path(__file__).resolve().parents[2]
-sys.path.insert(0, str(REPO / "utils" / "tools"))
+sys.path.insert(0, str(REPO / "lib"))
 import python_runtime  # noqa: E402
 
 
@@ -21,8 +21,8 @@ def test_lua_and_manifest_name_the_same_interpreter_as_the_python_helper():
     component = next(c for c in json.loads((REPO / "components.json").read_text())["components"]
                      if c["id"] == "python-tooling")
     assert component["platforms"] == ["mac", "linux"], "dt in WSL checks the distro interpreter the same way"
-    assert component["check"] == ["python3", "utils/tools/python_runtime.py", "--check"]
-    assert component["apply"] == ["python3", "utils/tools/python_runtime.py", "--install"]
+    assert component["check"] == ["python3", "lib/python_runtime.py", "--check"]
+    assert component["apply"] == ["python3", "lib/python_runtime.py", "--install"]
     assert component["risk"] == "ask", "it downloads an interpreter"
     bom = (REPO / "BOM.md").read_text()
     assert f"uv python install {python_runtime.VERSION}" in bom

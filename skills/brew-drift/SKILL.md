@@ -6,23 +6,25 @@ description: "Reports Brewfile packages that are not installed on this machine. 
 # brew-drift
 
 The Brewfile is the whole of what dotfiles installs through Homebrew.
-This audit checks only that, so work tools and hand installs are never reported and never become dotfiles' business.
+`dt` checks only that, so work tools and hand installs are never reported and never become dotfiles' business.
 
 ## Run
 
 ```bash
-~/dotfiles/skills/brew-drift/scripts/brew-drift.sh
+dt --json
 ```
 
-Read-only. Exit 0 is clean, 1 is drift, 2 means it could not audit.
+Run it from the primary checkout; a worktree has no ledger and reports `unknown`.
+Read the `brew` component. Read-only.
 
-## Act on `MISSING`
+- `state` is `drift` when a Brewfile entry is not installed, and `check_output` names each one (`... needs to be installed or updated`).
+- An `outdated:` line in `check_output` is advice: the entry is installed, and an upgrade can wait.
 
-`MISSING` means a Brewfile entry is not installed.
+## Act on a missing entry
 
-1. Run `brew bundle --no-upgrade --file=Brewfile`.
+1. Run `dt up --yes brew`: it runs `brew bundle --no-upgrade --file=Brewfile` and records the result. Without `--yes brew` a session with no terminal skips the component.
 2. If it persists, the formula or cask was renamed upstream: fix the Brewfile entry.
-3. A cask installed by hand reports `MISSING` too: `brew install --cask --adopt <name>` links the existing app without a reinstall.
+3. A cask installed by hand is reported missing too: `brew install --cask --adopt <name>` links the existing app without a reinstall.
 
 ## Never
 

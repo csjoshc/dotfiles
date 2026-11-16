@@ -31,7 +31,7 @@ sys.path.insert(0, str(HARNESS))
 import apply  # noqa: E402
 import harnesslib  # noqa: E402
 import omp  # noqa: E402
-import python_runtime  # noqa: E402  (harnesslib put utils/tools/ on sys.path)
+import python_runtime  # noqa: E402  (harnesslib put lib/ on sys.path)
 
 
 class HarnessCase(unittest.TestCase):
@@ -45,7 +45,7 @@ class HarnessCase(unittest.TestCase):
         path = self.env.get("PATH", "").split(os.pathsep)
         hidden = (*AGENTS, "cc-safety-net")  # a real global guard would be found instead of the test's
         self.env["PATH"] = os.pathsep.join(d for d in path if not any((Path(d) / a).exists() for a in hidden))
-        # Hooks render the tooling interpreter under HOME (utils/tools/python_runtime.py); the tests run them.
+        # Hooks render the tooling interpreter under HOME (lib/python_runtime.py); the tests run them.
         self.python = Path(python_runtime.tooling_python(home=self.home))
         if self.python.is_relative_to(self.home):
             self.python.parent.mkdir(parents=True, exist_ok=True)
@@ -698,6 +698,21 @@ class LintTests(HarnessCase):
         path = self.devin()
         self.assertEqual(self.apply("devin.lint").returncode, 0)
         self.assertEqual(self.post_tool_use(path), [self.lint_group(self.DEVIN)])
+
+    def test_devin_refuses_a_prompt_nobody_is_there_to_answer(self):
+        # A prompt has no timeout: one at night held a drive for seven hours. Another tool's hook on
+        # the same event stays, and a second apply changes nothing.
+        path = self.devin()
+        other = {"matcher": "", "hooks": [{"type": "command", "command": "/opt/status"}]}
+        path.write_text(json.dumps({"hooks": {"PermissionRequest": [other]}}))
+        self.assertEqual(self.apply("devin.unattended").returncode, 0)
+        command = shlex.quote(str(self.python)) + " " + shlex.quote(str(REPO / "skills/hooks/unattended-prompt.py"))
+        ours = {"matcher": "", "hooks": [{"type": "command", "command": command, "timeout": 5}]}
+        hooks = json.loads(path.read_text())["hooks"]
+        # It decides on PermissionRequest and notes the user's messages on UserPromptSubmit.
+        self.assertEqual((hooks["PermissionRequest"], hooks["UserPromptSubmit"]), ([other, ours], [ours]))
+        self.assertTrue((REPO / "skills/hooks/unattended-prompt.py").is_file())
+        self.assertIn("ok       devin.unattended", self.apply("--check", "devin.unattended").stdout)
 
     def test_check_reports_missing_lint_part(self):
         self.settings("{}")

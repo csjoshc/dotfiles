@@ -94,7 +94,7 @@ def build_seed(base: Path) -> None:
     (seed / ".local/bin").mkdir(parents=True)
     (seed / ".omp/agent").mkdir(parents=True)
     shutil.copy2(bin_dir / "omp", seed / ".local/bin/omp")
-    # The python-tooling check probes this interpreter's version (utils/tools/python_runtime.py).
+    # The python-tooling check probes this interpreter's version (lib/python_runtime.py).
     stub(seed / ".local/bin", "python3.12", '[ "$1" = -c ] && { echo 3.12; exit 0; }\nexec python3 "$@"')
     freebuff_stub.install(seed)
     # An npm-shaped guard (harness finds it by the package.json two levels above the real file)

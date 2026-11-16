@@ -18,7 +18,7 @@ from pathlib import Path
 import pytest
 
 REPO = Path(__file__).resolve().parents[2]
-_spec = importlib.util.spec_from_file_location("paste_rejoin", REPO / "wsl/paste_rejoin.py")
+_spec = importlib.util.spec_from_file_location("paste_rejoin", REPO / "zsh/paste_rejoin.py")
 assert _spec and _spec.loader
 paste_rejoin = importlib.util.module_from_spec(_spec)
 _spec.loader.exec_module(paste_rejoin)

@@ -16,6 +16,8 @@ Findings are kept for lines changed against HEAD (every line of an untracked fil
 the file's other findings are counted on one line, only when something is listed.
 Ratchet: a root pyproject [tool.edit_check] adds a second ruff run with its stricter `ruff-select`
 rules, skipping files that match its `exclude` globs.
+Coupling: with `coupling = true` in that table, an edit that adds a link between top-level folders is
+reported too, whatever the file's language (coupling.py beside this file says what counts).
 CLI mode (any argument): only the ratchet, on the changed lines of the given files, as plain
 `path:line: code message` lines, exit 1 on any. `--staged` lints the index against HEAD (pre-commit);
 otherwise the working tree is diffed against `--base` (default HEAD).
@@ -40,6 +42,7 @@ TOOL_TIMEOUT = 5.0  # seconds per linter run; the harness kills the whole hook a
 PROBE_TIMEOUT = 2.0  # seconds per git probe; three probes and one linter fit inside those 15 s
 MAX_FINDINGS = 20  # listed lines; the agent reads every byte of the context
 HEADER = "edit-check found issues on lines you changed:"
+COUPLING_HEADER = "edit-check: this edit adds coupling between top-level folders:"
 BUG_CLASS = "E9,F63,F7,F82"  # syntax errors, broken comparisons, misplaced statements, undefined names
 # Devin apply_patch names its files in the patch text, relative to the session cwd.
 PATCH_PATH = re.compile(r"^\*\*\* (?:Add File|Update File|Move to): (.+?)\s*$", re.M)
@@ -280,12 +283,14 @@ def mypy_findings(root: Path, rel: Path) -> list[Finding]:
 
 def shellcheck_findings(root: Path, rel: Path) -> list[Finding]:
     # shellcheck finds the repo's .shellcheckrc itself, walking up from the file.
-    proc = run_tool(["shellcheck", "-S", "warning", "-f", "json1", rel.as_posix()], root, ok=(0, 1))
+    # -x, as the commit hook has: a variable set for a sourced library is used there, not "unused".
+    # With it shellcheck also reports the sourced files' own findings, which are not this file's lines.
+    proc = run_tool(["shellcheck", "-S", "warning", "-x", "-f", "json1", rel.as_posix()], root, ok=(0, 1))
     if proc is None:
         return []
     try:
         return [Finding(rel.as_posix(), int(item["line"]), f"SC{item['code']}", str(item["message"]))
-                for item in json.loads(proc.stdout)["comments"]]
+                for item in json.loads(proc.stdout)["comments"] if item["file"] == rel.as_posix()]
     except (ValueError, KeyError, TypeError):
         raise _failed("shellcheck", proc) from None
 
@@ -339,6 +344,36 @@ def checkers_for(path: Path) -> tuple[Checker, ...]:
     return CHECKERS[".sh"] if SHELL_SHEBANG.match(first) else ()
 
 
+def coupled_root(path: Path) -> Path | None:
+    """The checkout that holds path, when its root pyproject turns the coupling check on. It starts no
+    process, since this runs for every edited file of every repo."""
+    for folder in path.resolve().parents:
+        if (folder / ".git").exists():
+            try:
+                table = tomllib.loads((folder / "pyproject.toml").read_text()).get("tool", {}).get("edit_check")
+            except (OSError, ValueError):
+                return None
+            return folder if isinstance(table, dict) and table.get("coupling") is True else None
+    return None
+
+
+def coupling_lines(paths: list[Path]) -> list[str]:
+    """What these edits add to the folder graph of their repo, under COUPLING_HEADER; [] for nothing."""
+    by_root: dict[Path, list[str]] = {}
+    for path in paths:
+        root = coupled_root(path) if path.is_file() else None
+        if root:
+            by_root.setdefault(root, []).append(path.resolve().relative_to(root).as_posix())
+    if not by_root:
+        return []
+    import coupling  # here, so an edit in a repo without the setting does not pay for the import
+    try:
+        found = [finding for root, rels in by_root.items() for finding in coupling.edited(root, rels)]
+    except (OSError, subprocess.SubprocessError) as exc:
+        return [f"edit-check: the coupling check failed ({type(exc).__name__})"]
+    return [COUPLING_HEADER, *(f"{path}:{line}: {code} {message}" for path, line, code, message in found)] if found else []
+
+
 def _count(n: int, noun: str) -> str:
     return f"{n} {noun}" if n == 1 else f"{n} {noun}s"
 
@@ -377,7 +412,7 @@ def report(paths: list[Path]) -> str:
     lines = [HEADER, *shown] if shown else []
     if hidden:
         lines.append(f"edit-check: {_count(hidden, 'more finding')} on changed lines not shown")
-    return "\n".join(lines + counts + failures)
+    return "\n".join(lines + counts + failures + coupling_lines(paths))
 
 
 def ratchet_changes(path: Path, staged: bool, base: str) -> list[Finding]:

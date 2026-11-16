@@ -79,6 +79,7 @@ If requirements are ambiguous or conflict, state your assumption and ask before 
   `utils/tools/terminal_bindings.py` rejects a shortcut behavior with neither a record nor a gap in every target.
 - Windows supports native WezTerm with WSL (Herdr default, tmux and native backups). Frontend adapters own UI behavior; shared Linux process, lease and agent policies live in `wsl/`. Mac-only behavior is marked in `BOM.md`.
 - `bin/` and `config/` hold what this repo installs for the user (scripts, git guards, rule files); `utils/` is for internal helpers that are never copied out. A new installed file goes in the first two (see `docs/decisions/setup-packs.md`).
+- `lib/` holds what several folders load, and reads no other folder: a module there may not name a path outside `lib/` (`lib/python_runtime.py`, the interpreter rendered commands name).
 - Never commit third-party plugin code, themes, plists, sessions, secrets or planning dirs.
   One exception: `obsidian/snippets/AnuPpuccin-extended-colorschemes.css` (upstream copy, see `BOM.md`).
 - Each tool keeps its own theme on purpose (Catppuccin terminals, AnuPpuccin Obsidian, Monokai Dimmed VS Code, Claude orange): the color says which tool is in front.
@@ -96,8 +97,9 @@ When reconciling an existing machine, follow `docs/dt.md#settings-migration` bef
 
 ## Tests
 
-Static analysis: `pre-commit run -a` (gitleaks, ruff, mypy, the `edit-check` ratchet, shellcheck, selene); hooks block commits once `pre-commit install` has run.
+Static analysis: `pre-commit run -a` (gitleaks, ruff, mypy, the `edit-check` ratchet, the `coupling` check, shellcheck, selene); hooks block commits once `pre-commit install` has run.
 Edit loop: the post-edit hook reports lint and type findings on the lines you just changed; fix them from that output instead of rerunning the linters.
+It also reports an edit that adds a link between top-level folders: a new loop, a link inside a loop that exists, a fourth folder read, or a first read of a file from outside its folder. A new loop fails the commit; move what both folders need below them, or give the reason on that line as `link-ok: <reason>`.
 Edit loop: run the test file you changed, `uv run pytest -q -p no:xdist <file>`; `-m pure` narrows it to in-process tests where the file has them; the root `conftest.py` fails a `pure` test that starts a process.
 Fast gate: `tests/run.sh --fast` runs every suite without the `slow` and `e2e` tiers and without the wsl and windows suites; suites run at the same time, and the target is 30 s on an M4 Max (not enforced; `--durations=30` on the pytest runs names what to tier when it drifts).
 `slow` marks a test that needs real git hooks, a tmux or mux server, a wall-clock timeout or an installer run; mark one that takes over 1 s that way.
@@ -143,6 +145,7 @@ Standing rules; the history behind each is in `docs/decisions.md`.
 - Packs (`utils/lib/packs.sh`, `work_template/`) stay; base is generic and packs graft on.
 - No hosted CI; the push gate takes a local `tests/run.sh --changed` or `--fast` log, and the full `tests/run.sh --strict` (Linux and PowerShell parts in the container) runs on request before a merge.
 - Test retirement follows [testing strategy](skills/standards/ARCHITECTURE.md#testing-strategy); cost-tiering method is in `skills/tdd/TEST_CRAFT.md#fast-suites`, measured history in `docs/decisions.md`.
+- Folder coupling: `python3 -B skills/hooks/coupling.py` prints CCD, NCCD and the cheapest way out of each cycle; a PR that moves a dependency between top-level folders states both numbers before and after ([decision](docs/decisions/testing.md#dry-026---folder-coupling-is-measured-as-nccd-with-no-stored-baseline-2026-11-15)).
 - tmux flake: `test_tmux_exit` fails about 1 run in 5 on tmux 3.4 (a dead pane's process is never reaped, so no exit status); rerun before debugging.
 - Notes store: `.agent-local/notes` in the primary checkout links to `~/notes/dotfiles` (WSL: `/mnt/c/Users/<user>/notes/dotfiles`); worktrees reach it through `notes-store-check`; recreate the link, never a second copy (`BOM.md`, "Per-project notes store").
 

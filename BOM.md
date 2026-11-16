@@ -45,7 +45,7 @@ States, activation and platform limits: [drift detection](docs/dt.md).
   - `uv` from Homebrew only. A copy from uv's own installer in `~/.local/bin` shadows it and goes stale.
   - `fzf` 0.48+ (zshrc uses `fzf --zsh`).
   - Python 3.11+ (`tomllib`) as `python3` in your shell; Homebrew's comes with the Brewfile.
-  - Python 3.12 for tooling that starts outside your shell: `uv python install 3.12` puts `~/.local/bin/python3.12` there (`dt up python-tooling`; `utils/tools/python_runtime.py` is the one place that names it).
+  - Python 3.12 for tooling that starts outside your shell: `uv python install 3.12` puts `~/.local/bin/python3.12` there (`dt up python-tooling`; `lib/python_runtime.py` is the one place that names it).
     Herdr runs its macros through a login shell, the WezTerm GUI starts with `/usr/bin:/bin`, and agent apps launched from Finder do too, where `python3` is Apple's 3.9; rendered commands name the uv interpreter instead.
     Versioned name only: `python3` stays Homebrew's. In WSL the distro's `/usr/bin/python3` (3.12, `wsl/packages.apt`) plays this role; `dt` checks it the same way and downloads nothing there.
     Left on `python3` on purpose: the tmux configs, since every server that loads them starts from a configured shell (`attach.sh` on Mac and Windows, your login zsh in WSL) and the Mac overlay sources `wsl/tmux.conf`; and the iTerm2 daemon, which runs on iTerm2's own runtime (a uv venv, 3.12 on 2026-11-08) and spawns its helpers with `sys.executable`.
@@ -368,6 +368,7 @@ Inspired by github.com/david-crespo/ah's doc/page slice, reimplemented in stdlib
   A `lint` part runs `skills/hooks/edit_check.py` after file edits: a PostToolUse hook in Claude and Devin, an extension link in every OMP profile, and a plugin link in OpenCode (`opencode service restart` after linking); Codex is not wired yet.
   Extra profiles a pack launches (a gateway `CLAUDE_CONFIG_DIR`, a separate OMP agent directory) are listed in the pack's `harness/profiles.json`, linked into `~/.config/bootstrap/harness.d/`; they get the Claude keys and the OMP gate, safety, lint and Herdr links once their directory exists (created up front when the agent is installed), never the OMP defaults.
   Their `skills` directories get the shared skill links from `utils/lib/skills.sh`, like the roots in `config/skillshare.yaml`.
+  Devin's `unattended` part runs `skills/hooks/unattended-prompt.py` when an approval prompt is about to show: a prompt has no timeout, so one nobody is there to answer (the Mac idle, or that session not written to, for ten minutes; `UNATTENDED_PROMPT_SECONDS` sets another span) is refused with what the agent should do instead. Mac only: the WSL part list does not name it.
   Beside every gate runs `skills/hooks/worktree-guard.py` on the file-edit tools: it blocks a write in the primary checkout while it is on main, and exempts `.agent-local/` and `.handoff/` there.
   A hook script this repo deletes has no removal pass to fall back on: the agent config that still names it is one hook that cannot run, and that cleanup went when every machine's apply check came back clean.
 

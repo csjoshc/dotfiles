@@ -363,6 +363,16 @@ def test_shell_warning_on_changed_line_is_reported(repo: Path) -> None:
 
 
 @needs("shellcheck")
+def test_a_variable_read_by_a_sourced_file_is_not_reported_and_that_files_own_finding_stays_its_own(repo: Path) -> None:
+    # utils/lib/admin.sh sets DRY for the libraries it sources. Judged alone it was "unused", so the
+    # commit hook's verdict turned on which other files were in the same call.
+    committed(repo, "lib.sh", "#!/bin/sh\nleft_over=1\necho \"$flag\"\n")
+    path = committed(repo, "main.sh", "#!/bin/sh\n. ./lib.sh\n")
+    path.write_text("#!/bin/sh\nflag=1\n. ./lib.sh\n")
+    assert edit(path) == ""
+
+
+@needs("shellcheck")
 def test_repo_shellcheckrc_is_respected(repo: Path, configured: Path) -> None:
     for root in (repo, configured):
         committed(root, "rc.sh", "#!/bin/sh\necho hi\n").write_text("#!/bin/sh\necho hi\nx=1\n")
@@ -478,6 +488,59 @@ def test_no_ratchet_without_config(repo: Path) -> None:
     path = committed(repo, "cfg/no_ratchet.py", "x = 1\n")
     path.write_text(NEW_FUNCTION)
     assert edit(path) == ""
+
+
+@pytest.fixture
+def coupled(tmp_path: Path) -> Path:
+    """A repo that turns the coupling check on: the root reads app, app reads lib, and four folders read nothing."""
+    root = new_repo(tmp_path / "coupled")
+    files = {"pyproject.toml": "[tool.edit_check]\ncoupling = true\n", "top.zsh": '. "$REPO/app/run.zsh"\n',
+             "app/run.zsh": '. "$REPO/lib/common.zsh"\n', "lib/common.zsh": "echo shared\n",
+             "lib/private.zsh": "echo private\n", "one/a.txt": "", "two/b.txt": "", "three/c.txt": "", "four/d.txt": ""}
+    for rel, text in files.items():
+        (root / rel).parent.mkdir(parents=True, exist_ok=True)
+        (root / rel).write_text(text)
+    git(root, "add", "-A")
+    git(root, "commit", "-q", "-m", "base")
+    return root
+
+
+COUPLING = "edit-check: this edit adds coupling between top-level folders:"
+
+
+def test_an_edit_that_closes_a_loop_between_folders_is_reported(coupled: Path) -> None:
+    path = coupled / "lib/common.zsh"
+    path.write_text('echo shared\n. "$REPO/app/run.zsh"\n')
+    lines = context(edit(path)).splitlines()
+    assert lines[0] == COUPLING
+    assert [line.split(";")[0] for line in lines[1:]] == [
+        "lib/common.zsh:2: loop lib now reads app, and app already reaches lib (app -> lib)"]
+
+
+def test_a_loop_in_a_file_git_does_not_track_yet_is_reported(coupled: Path) -> None:
+    path = coupled / "lib/new.json"
+    path.write_text('{"caller": "app/run.zsh"}\n')
+    assert [line.split(":")[0] for line in context(edit(path)).splitlines()[1:]] == ["lib/new.json"]
+
+
+def test_a_fourth_folder_and_a_first_outside_read_are_warned(coupled: Path) -> None:
+    path = coupled / "app/run.zsh"
+    path.write_text('. "$REPO/lib/common.zsh"\n. "$REPO/lib/private.zsh"\n'
+                    'cat "$REPO/one/a.txt" "$REPO/two/b.txt"\ncat "$REPO/three/c.txt"\n')
+    assert context(edit(path)).splitlines() == [
+        COUPLING,
+        "app/run.zsh:2: interface first read of lib/private.zsh from outside lib, which joins lib's interface",
+        "app/run.zsh:3: fan-out app now reads 4 folders with one, three, two; a tree has 2 or 3"]
+
+
+def test_an_edit_that_adds_no_read_or_a_repo_without_the_setting_says_nothing(coupled: Path, repo: Path) -> None:
+    path = coupled / "app/run.zsh"
+    path.write_text('. "$REPO/lib/common.zsh"\necho started\n')
+    assert edit(path) == ""
+    for rel, text in {"lib/common.zsh": "echo shared\n", "app/run.zsh": '. "$REPO/lib/common.zsh"\n'}.items():
+        committed(repo, rel, text)
+    (repo / "lib/common.zsh").write_text('. "$REPO/app/run.zsh"\n')
+    assert edit(repo / "lib/common.zsh") == ""
 
 
 def cli(*args: str | Path) -> tuple[int, str]:
