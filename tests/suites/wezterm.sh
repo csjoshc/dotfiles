@@ -3,7 +3,7 @@
 # The app sections need the macOS WezTerm app; the tmux, Herdr, notify and node checks run on any host.
 run_wezterm() {
   echo "== terminal binding reference"
-  python3 -B -I "$repo/tests/terminal_bindings_test.py" || status=1
+  named tests/terminal_bindings_test.py python3 -B -I "$repo/tests/terminal_bindings_test.py" || status=1
   # --strict fails a missing docker engine in the WSL bridge section, as it does for a skipped suite.
   WEZTERM_TEST_STRICT=$strict "$repo/wezterm/tests/run.sh" || status=1
   # The rest passed, but a Mac without the app still cannot run the app sections: strict fails it.

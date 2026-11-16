@@ -10,10 +10,15 @@
 set -u
 here=$(cd "$(dirname "$0")" && pwd)
 . "$here/../../tests/host_env.sh"
+. "$here/../../tests/failure_names.sh"
 only=${1-} ran=0 status=0
 want() { # want <file under iterm2/>: whether its section runs
   [[ -z $only || $only == "iterm2/$1" ]] || return 1
   ran=1
+}
+fail() { # fail <file> <output>: the section failed; the push gate needs a name for it
+  status=1
+  name_failure "$@"
 }
 # A shell test passes when its summary line reports " 0 failed".
 shell_test() { # shell_test <section> <file>
@@ -21,17 +26,17 @@ shell_test() { # shell_test <section> <file>
   echo "== $1"
   out=$("$here/$2" 2>&1)
   echo "$out" | tail -4
-  grep -q " 0 failed" <<<"$out" || status=1
+  grep -q " 0 failed" <<<"$out" || fail "iterm2/tests/$2" "$out"
 }
 
 if want tests/logic_test.py; then
   echo "== iTerm2 mapping"
-  out=$(python3 -B -I "$here/logic_test.py" 2>&1) || status=1
+  out=$(python3 -B -I "$here/logic_test.py" 2>&1) || fail iterm2/tests/logic_test.py "$out"
   echo "$out" | tail -6
 fi
 if want tests/daemon_test.py; then
   echo "== iTerm2 daemon (fake API)"
-  out=$(python3 -B -I "$here/daemon_test.py" 2>&1) || status=1
+  out=$(python3 -B -I "$here/daemon_test.py" 2>&1) || fail iterm2/tests/daemon_test.py "$out"
   echo "$out" | tail -6
 fi
 want tests/notify_test.sh && shell_test "iTerm2 notify dual-mode" notify_test.sh
