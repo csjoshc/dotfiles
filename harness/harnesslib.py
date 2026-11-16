@@ -20,6 +20,14 @@ sys.path.insert(0, str(REPO / "lib"))
 from python_runtime import tooling_python  # noqa: E402
 
 MANAGED = json.loads((HARNESS / "managed.json").read_text(encoding="utf-8"))
+# A {"@file": <checkout path>} leaf is that file's JSON: section data lives beside the code it
+# configures (llm/provider.json), and this merge keeps the renders and their server from disagreeing.
+for _entry in MANAGED.values():
+    if not isinstance(_entry, dict):
+        continue
+    for _key, _value in _entry.items():
+        if isinstance(_value, dict) and set(_value) == {"@file"}:
+            _entry[_key] = json.loads((REPO / _value["@file"]).read_text(encoding="utf-8"))
 GATE = REPO / "skills/hooks/merge-gate.py"
 GATE_ENTRY = REPO / "skills/hooks/merge-gate.sh"
 ADAPTERS = REPO / "skills/hooks/adapters"

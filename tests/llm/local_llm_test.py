@@ -61,12 +61,15 @@ def test_every_file_a_tier_needs_is_pinned_by_size_and_sha256():
         assert len(meta["sha256"]) == 64
 
 
-def test_the_server_and_opencode_share_one_provider_entry():
-    managed = json.loads((REPO / "harness/managed.json").read_text())["opencode"]["provider"]
+def test_the_server_and_agents_share_one_provider_record():
+    provider = json.loads((REPO / "llm/provider.json").read_text())
+    assert llm.PROVIDER == provider
+    pointer = json.loads((REPO / "harness/managed.json").read_text())["opencode"]["provider"]
+    assert pointer == {"@file": "llm/provider.json"}
     cmd = llm.server_cmd(llm.pick_tier(RTX_4070_TI_SUPER))
-    assert cmd[cmd.index("--alias") + 1] in managed["models"]
+    assert cmd[cmd.index("--alias") + 1] in provider["models"]
     assert cmd[cmd.index("--port") + 1] == str(llm.PORT)
-    assert cmd[cmd.index("-c") + 1] == str(managed["models"][llm.ALIAS]["limit"]["context"])
+    assert cmd[cmd.index("-c") + 1] == str(provider["models"][llm.ALIAS]["limit"]["context"])
     assert cmd[cmd.index("--host") + 1] == "127.0.0.1"
     for tier in (MAC, RTX_4070_TI_SUPER):
         again = llm.server_cmd(llm.pick_tier(tier))
