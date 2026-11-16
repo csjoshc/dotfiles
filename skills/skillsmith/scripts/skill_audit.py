@@ -414,8 +414,11 @@ def git_ignored(root: Path) -> frozenset[str]:
 
     One call per audit: `--directory` folds an ignored tree (a node_modules install) into one entry.
     Tracked files are never listed, so a committed file under an ignore pattern is still audited.
+    A root its repo ignores (an installed copy) is audited as if outside git, or nothing would be read.
     """
     try:
+        if subprocess.run(["git", "-C", str(root), "check-ignore", "-q", "."], capture_output=True).returncode == 0:
+            return frozenset()
         out = subprocess.run(
             ["git", "-C", str(root), "ls-files", "-z", "--others", "--ignored", "--exclude-standard", "--directory"],
             capture_output=True, check=True,

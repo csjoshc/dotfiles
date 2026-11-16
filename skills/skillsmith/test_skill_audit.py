@@ -213,6 +213,16 @@ def test_untracked_unignored_file_is_still_audited(tmp_path):
     assert "[FAIL] diagram/vendor/pele/README.md :: broken-ref" in result.stdout
 
 
+def test_a_root_its_repo_ignores_is_still_audited(tmp_path):
+    # A skills install inside a repo that ignores it (an installed copy under a dotfiles checkout).
+    root = git_repo(tmp_path)
+    write(tmp_path / ".gitignore", "node_modules/\nskills/\n")
+    write(root / "diagram" / "vendor" / "pele" / "README.md", DEFECTIVE_README)
+    result = audit(root)
+    assert result.returncode == 1, result.stdout
+    assert "[FAIL] diagram/vendor/pele/README.md :: broken-ref" in result.stdout
+
+
 def test_audit_outside_git_repo_still_runs(tmp_path, monkeypatch):
     # red-first: exempt preservation check; outside git the audit must keep reading every file
     monkeypatch.setenv("GIT_CEILING_DIRECTORIES", str(tmp_path))
