@@ -14,7 +14,7 @@ answers. Turn such caches off under [env]; a full run stays the backstop.
 
 test-impact.toml at the root of the repo:
   jobs = 4                        # clones that run units at the same time
-  [env]                           # set for every unit; {scratch} is an empty directory made for that run
+  [env]                           # set for every unit; {scratch}, here and in `run`, is a directory made for that one run
   PYTHONPYCACHEPREFIX = "{scratch}/pyc"   # a cached .pyc answers an import without the source being read
   [[unit]]
   files = ["tests/*_test.py"]     # one unit per tracked file that matches; `*` crosses `/`
@@ -237,7 +237,7 @@ def traced(slot: Path, command: str, env: dict[str, str], log: Path) -> tuple[in
         reported.touch()
         given = {key: value.replace("{scratch}", scratch) for key, value in env.items()}
         start = time.monotonic()
-        code = subprocess.run(command, shell=True, cwd=slot, stdout=out, stderr=subprocess.STDOUT, check=False,
+        code = subprocess.run(command.replace("{scratch}", scratch), shell=True, cwd=slot, stdout=out, stderr=subprocess.STDOUT, check=False,
                               env={**os.environ, **given, "TEST_IMPACT_READS": str(reported)}).returncode
         seconds = time.monotonic() - start
         said = reported.read_text().split("\n")

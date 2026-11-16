@@ -126,6 +126,13 @@ def test_radius_counts_the_units_each_file_reruns(repo, capsys):
     assert capsys.readouterr().out.splitlines()[1:] == ["files that rerun more than half of the units:", "     1  src/greet.sh"]
 
 
+def test_each_run_of_a_unit_gets_a_directory_of_its_own_in_its_command_and_its_environment(repo, capsys):
+    (repo / "test-impact.toml").write_text('[env]\nOUT = "{scratch}/out"\n[[unit]]\nname = "scratch"\n'
+                                           'run = "test -d {scratch} && test ! -e $OUT && touch $OUT"\n')
+    assert ran(capsys)[:2] == (0, ["pass scratch"])
+    assert ran(capsys, "run", "--all")[:2] == (0, ["pass scratch"]), "the second run starts with an empty directory again"
+
+
 def test_all_runs_every_unit_and_a_name_runs_that_one(repo, capsys):
     ran(capsys)
     assert len(ran(capsys, "run", "--all")[1]) == 5
