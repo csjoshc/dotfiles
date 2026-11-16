@@ -49,8 +49,11 @@ class ConfigTests(unittest.TestCase):
         (guard / "dist/bin/cc-safety-net.js").write_text("#!/bin/sh\nexit 0\n")
         (guard / "dist/bin/cc-safety-net.js").chmod(0o755)
         (tools / "cc-safety-net").symlink_to(guard / "dist/bin/cc-safety-net.js")
+        # DT_PARENT marks the run as dt's apply step, so bootstrap's final dt up --record is skipped:
+        # it would hash every component-owned file (all of skills/) into the ledger, reads this test
+        # does not exercise (tests/dt/record_test.py covers recording).
         self.env = dict(os.environ, HOME=str(self.home),
-                        PATH=str(tools) + ":" + os.environ["PATH"],
+                        PATH=str(tools) + ":" + os.environ["PATH"], DT_PARENT="1",
                         GIT_CONFIG_NOSYSTEM="1", GIT_CONFIG_GLOBAL=str(self.home / ".gitconfig"))
         self.payload = self.base / "obsidian"
         (self.payload / "plugins/obsidian-git").mkdir(parents=True)

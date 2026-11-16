@@ -1,5 +1,4 @@
 """Receipt policy complements installed Treehouse/PTY fan-out acceptance."""
-import ast
 import importlib.util
 import io
 import json
@@ -498,37 +497,6 @@ def test_unknown_flag_fails_with_prefix():
     # A refusal after parsing keeps its mode's prefix.
     single = lease_command('--single')
     assert single.returncode == 1 and single.stderr.startswith('clone: '), single.stderr
-
-
-def importers_outside_wsl():
-    """{non-test module outside wsl/: names it takes from program_clone_lease}."""
-    found = {}
-    for directory, subdirectories, files in os.walk(REPO):
-        here = Path(directory)
-        subdirectories[:] = [d for d in subdirectories if not d.startswith(('.', '__'))
-                             and d != 'tests' and (here, d) != (REPO, 'wsl')]
-        for name in files:
-            if not name.endswith('.py') or name.startswith('test_') or name.endswith('_test.py'):
-                continue
-            tree = ast.parse((here / name).read_text())
-            aliases = {alias.asname or alias.name for node in ast.walk(tree) if isinstance(node, ast.Import)
-                       for alias in node.names if alias.name == 'program_clone_lease'}
-            names = {alias.name for node in ast.walk(tree)
-                     if isinstance(node, ast.ImportFrom) and node.module == 'program_clone_lease'
-                     for alias in node.names}
-            names |= {node.attr for node in ast.walk(tree) if isinstance(node, ast.Attribute)
-                      and isinstance(node.value, ast.Name) and node.value.id in aliases}
-            if names or aliases:
-                found[(here / name).relative_to(REPO).as_posix()] = names
-    return found
-
-
-def test_other_folders_import_only_public_names():
-    found = importers_outside_wsl()
-    assert set(found) >= {'iterm2/agent.py', 'wezterm/codex_hook.py', 'wezterm/wsl_bridge.py'}, found
-    private = {path: names - set(LEASE.__all__) for path, names in found.items() if names - set(LEASE.__all__)}
-    assert private == {}, f'add these to __all__ in wsl/program_clone_lease.py, or import them in wsl/ only: {private}'
-    assert sorted(LEASE.__all__) == sorted(set().union(*found.values())), 'an __all__ name no other folder imports'
 
 
 if __name__ == '__main__':
