@@ -1,6 +1,10 @@
 #!/usr/bin/env python3
 """Pre-push gate: a pushed branch needs proof that the tests its change can reach passed on its content.
 
+The pushed commit must contain origin/main, fetched first, so the tests below judge the change on the main it
+will merge into; a branch cut from an older main is refused with the rebase to run. When the fetch fails the
+local origin/main stands in, with a warning.
+
 A commit with a test-impact.toml passes when no unit is stale for it: every unit has a passing run whose
 inputs are the files of that commit (skills/shared/scripts/impact.py). Otherwise it needs a finished
 `tests/run.sh` log for its exact tree, by the rules below.
@@ -43,6 +47,9 @@ RUN_FAST = "~/dotfiles/skills/shared/scripts/longrun.sh start fast -- tests/run.
 RUN_CHANGED = ("~/dotfiles/skills/shared/scripts/longrun.sh start changed --serial strict:1 -- "
                "tests/run.sh --changed=origin/main")
 RUN_IMPACT = "~/dotfiles/skills/shared/scripts/longrun.sh start impact -- python3 -B skills/shared/scripts/impact.py run"
+REBASE = "git rebase origin/main"
+# An offline fetch can stall on DNS; past this the local origin/main stands in.
+FETCH_TIMEOUT = 30
 STRICT, FAST = ["--strict"], ["--fast"]
 CHANGED = [["--changed=origin/main"], ["--changed"]]  # run.sh's bare --changed is origin/main
 ALLOWLIST = "tests/known-failures.toml"
@@ -215,6 +222,21 @@ def expired_note(entry: dict[str, Any]) -> str:
     return f"{entry['match']!r} expired on {entry['review_by']} (follow-up: {entry['follow_up']})"
 
 
+def behind_main(refs: list[tuple[str, str]], fetch: Callable[[], bool], contains: Callable[[str], bool]) -> str:
+    """Empty when every pushed sha contains origin/main, else which refs need a rebase. `fetch` updates
+    origin/main and says whether it could; `contains` tells whether a sha has origin/main in its history."""
+    if not refs:
+        return ""
+    if not fetch():
+        print("push-gate: warning: could not fetch origin main; judging against the local origin/main",
+              file=sys.stderr)
+    behind = [ref for ref, sha in dict.fromkeys(refs) if not contains(sha)]
+    if not behind:
+        return ""
+    return (f"push-gate: {', '.join(behind)}: does not contain origin/main, so its tests ran on an older main.\n"
+            f"Run:\n  {REBASE}\nthen the tests this gate asks for on the rebased commit, and push again.")
+
+
 def check(refs: list[tuple[str, str]], root: Path, tree_of: Callable[[str], str],
           allowlist_of: Callable[[str], str], paths_of: Callable[[str], list[str] | None] | None = None,
           stale_of: Callable[[str], dict[str, list[str]] | None] | None = None,
@@ -278,8 +300,26 @@ def check(refs: list[tuple[str, str]], root: Path, tree_of: Callable[[str], str]
     return "\n".join(problems)
 
 
-def main(env: dict[str, str], stdin: str, cwd: Path) -> int:
+def fetch_main(root: Path) -> bool:
+    """Update origin/main from the remote; False when the remote cannot be reached in time."""
+    try:
+        return subprocess.run(["git", "-C", str(root), "fetch", "-q", "--no-tags", "origin",
+                               "+refs/heads/main:refs/remotes/origin/main"], capture_output=True,
+                              timeout=FETCH_TIMEOUT).returncode == 0
+    except subprocess.TimeoutExpired:
+        return False
+
+
+def main(env: dict[str, str], stdin: str, cwd: Path, fetch: Callable[[Path], bool] = fetch_main) -> int:
     root = Path(git(cwd, "rev-parse", "--show-toplevel"))
+
+    def contains(sha: str) -> bool:
+        # Exit 1 is "not an ancestor"; anything else (no origin/main at all) cannot vouch for the push.
+        code = subprocess.run(["git", "-C", str(root), "merge-base", "--is-ancestor", "origin/main", sha],
+                              capture_output=True).returncode
+        if code > 1:
+            raise ValueError("no origin/main to check the branch against; fetch it, then push again")
+        return code == 0
 
     def allowlist_of(sha: str) -> str:
         # The pushed tree's own list, so an uncommitted edit cannot excuse a failure.
@@ -294,9 +334,10 @@ def main(env: dict[str, str], stdin: str, cwd: Path) -> int:
             return None
 
     try:
-        message = check(pushed(env, stdin, root), root,
-                        lambda sha: git(root, "rev-parse", f"{sha}^{{tree}}"), allowlist_of, paths_of,
-                        lambda sha: impact.stale_units(root, sha))
+        refs = pushed(env, stdin, root)
+        message = behind_main(refs, lambda: fetch(root), contains) or check(
+            refs, root, lambda sha: git(root, "rev-parse", f"{sha}^{{tree}}"), allowlist_of, paths_of,
+            lambda sha: impact.stale_units(root, sha))
     except (OSError, ValueError, subprocess.CalledProcessError) as error:
         message = f"push-gate: cannot check this push: {error}"
     if message:

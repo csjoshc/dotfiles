@@ -52,49 +52,117 @@ def gate(root: Path, refs: list[tuple[str, str]] = BRANCH, allowlist: str = LIST
     return push_gate.check(refs, root, {SHA: TREE}.__getitem__, lambda sha: allowlist, today=lambda: TODAY)
 
 
+def git_in(root: Path, *args: str) -> str:
+    return subprocess.run(["git", "-C", str(root), "-c", "user.name=Test", "-c", "user.email=test@example.invalid",
+                           *args], check=True, capture_output=True, text=True).stdout.strip()
+
+
+def fetched(root: Path) -> bool:
+    """A fetch of origin main that found nothing new; no test reaches a remote."""
+    return True
+
+
+def push(root: Path, sha: str, fetch=fetched) -> int:
+    return push_gate.main({}, f"refs/heads/feature {sha} refs/heads/feature {ZERO}\n", root, fetch)
+
+
 @pytest.fixture
 def repo(tmp_path: Path) -> tuple[Path, str, str]:
+    """A branch one commit past origin/main; file.txt is a path no group covers."""
     root = tmp_path / "push gate repo"
-    git = ["git", "-C", str(root), "-c", "user.name=Test", "-c", "user.email=test@example.invalid"]
     subprocess.run(["git", "init", "-q", str(root)], check=True)
+    git_in(root, "commit", "-q", "--allow-empty", "-m", "base")
+    git_in(root, "update-ref", "refs/remotes/origin/main", "HEAD")
     (root / "file.txt").write_text("content\n")
-    subprocess.run([*git, "add", "file.txt"], check=True)
-    subprocess.run([*git, "commit", "-qm", "initial"], check=True)
-    sha, tree = subprocess.run([*git, "rev-parse", "HEAD", "HEAD^{tree}"], check=True, capture_output=True,
-                               text=True).stdout.split()
+    git_in(root, "add", "file.txt")
+    git_in(root, "commit", "-qm", "initial")
+    sha, tree = git_in(root, "rev-parse", "HEAD", "HEAD^{tree}").split()
     return root, sha, tree
+
+
+def advance_origin_main(root: Path) -> str:
+    """origin/main gains a commit the branch lacks, as a fetch after another PR merged would give."""
+    base = git_in(root, "rev-parse", "refs/remotes/origin/main")
+    tip = git_in(root, "commit-tree", "-p", base, "-m", "another PR", f"{base}^{{tree}}")
+    git_in(root, "update-ref", "refs/remotes/origin/main", tip)
+    return tip
 
 
 def test_push_without_a_log_is_refused_with_the_command(repo, capsys):
     root, sha, _ = repo
-    code = push_gate.main({}, f"refs/heads/feature {sha} refs/heads/feature {ZERO}\n", root)
+    code = push(root, sha)
     err = capsys.readouterr().err
     assert code == 1
-    # This repo has no origin/main to scope against, so the push needs the run of every group.
+    # file.txt is a path no group covers, so the push needs the run of every group.
     assert FAST_RUN in err
     assert "A passing log for this tree unblocks the push." in err
 
 
 def test_a_commit_whose_test_impact_units_all_passed_on_its_content_needs_no_log(repo, capsys):
     root, _, _ = repo
-    git = ["git", "-C", str(root), "-c", "user.name=Test", "-c", "user.email=test@example.invalid"]
-    (root / "test-impact.toml").write_text('[[unit]]\nname = "content"\nrun = "grep -q content file.txt"\n')
-    subprocess.run([*git, "add", "-A"], check=True)
-    subprocess.run([*git, "commit", "-qm", "units"], check=True)
-    sha = subprocess.run([*git, "rev-parse", "HEAD"], check=True, capture_output=True, text=True).stdout.strip()
-    stdin = f"refs/heads/feature {sha} refs/heads/feature {ZERO}\n"
-    assert push_gate.main({}, stdin, root) == 1
+    sha = commit_units(root)
+    assert push(root, sha) == 1
     err = capsys.readouterr().err
     assert "content: no passing run recorded" in err and push_gate.RUN_IMPACT in err
-    subprocess.run([sys.executable, "-B", str(ROOT / "skills/shared/scripts/impact.py"), "run"], cwd=root, check=True,
-                   capture_output=True)
-    assert push_gate.main({}, stdin, root) == 0, capsys.readouterr().err
+    run_units(root)
+    assert push(root, sha) == 0, capsys.readouterr().err
     # The next commit changes what the unit read: its record is for other content.
     (root / "file.txt").write_text("content, edited\n")
-    subprocess.run([*git, "commit", "-qam", "edit"], check=True)
-    sha = subprocess.run([*git, "rev-parse", "HEAD"], check=True, capture_output=True, text=True).stdout.strip()
-    assert push_gate.main({}, f"refs/heads/feature {sha} refs/heads/feature {ZERO}\n", root) == 1
+    git_in(root, "commit", "-qam", "edit")
+    assert push(root, git_in(root, "rev-parse", "HEAD")) == 1
     assert "content: file.txt" in capsys.readouterr().err
+
+
+def commit_units(root: Path) -> str:
+    (root / "test-impact.toml").write_text('[[unit]]\nname = "content"\nrun = "grep -q content file.txt"\n')
+    git_in(root, "add", "-A")
+    git_in(root, "commit", "-qm", "units")
+    return git_in(root, "rev-parse", "HEAD")
+
+
+def run_units(root: Path) -> None:
+    subprocess.run([sys.executable, "-B", str(ROOT / "skills/shared/scripts/impact.py"), "run"], cwd=root, check=True,
+                   capture_output=True)
+
+
+def test_a_branch_behind_origin_main_is_refused(repo, capsys):
+    # Its tests passed on the main it was cut from; merged, it would land on a main nobody tested it on.
+    root, _, _ = repo
+    sha = commit_units(root)
+    run_units(root)
+    seen: list[Path] = []
+
+    def fetch(where: Path) -> bool:
+        seen.append(where)
+        return True
+    advance_origin_main(root)
+    assert push(root, sha, fetch) == 1
+    err = capsys.readouterr().err
+    assert seen == [root]
+    assert "refs/heads/feature: does not contain origin/main" in err and "git rebase origin/main" in err
+
+
+def test_a_rebased_branch_with_no_stale_unit_passes(repo, capsys):
+    root, _, _ = repo
+    commit_units(root)
+    advance_origin_main(root)
+    git_in(root, "rebase", "-q", "origin/main")
+    run_units(root)
+    assert push(root, git_in(root, "rev-parse", "HEAD")) == 0, capsys.readouterr().err
+    assert capsys.readouterr().err == ""
+
+
+def test_an_offline_fetch_judges_the_local_origin_main_with_a_warning(repo, capsys):
+    root, _, _ = repo
+    sha = commit_units(root)
+    run_units(root)
+    assert push(root, sha, fetch=lambda where: False) == 0
+    warning = capsys.readouterr().err.splitlines()
+    assert len(warning) == 1 and "could not fetch origin main" in warning[0] and "local origin/main" in warning[0]
+    # The local copy still refuses a branch it shows is behind.
+    advance_origin_main(root)
+    assert push(root, sha, fetch=lambda where: False) == 1
+    assert "git rebase origin/main" in capsys.readouterr().err
 
 
 def test_matching_passing_log_allows_the_push(repo, capsys):
@@ -103,7 +171,7 @@ def test_matching_passing_log_allows_the_push(repo, capsys):
     # pre-commit reads git's stdin itself and hands the hook the first ref as variables.
     env = {"PRE_COMMIT_REMOTE_BRANCH": "refs/heads/feature", "PRE_COMMIT_TO_REF": sha,
            "PRE_COMMIT_LOCAL_BRANCH": "refs/heads/feature"}
-    assert push_gate.main(env, "", root) == 0, capsys.readouterr().err
+    assert push_gate.main(env, "", root, fetched) == 0, capsys.readouterr().err
 
 
 @pytest.mark.pure
@@ -225,6 +293,11 @@ def test_main_deletes_and_tags_pass_through(tmp_path):
     def never(sha: str) -> str:
         raise AssertionError("looked up a tree for a pass-through ref")
     assert push_gate.check(refs, tmp_path / "missing", never, never) == ""
+
+    # Nor do they need to contain origin/main: main is the ref the rule compares against, and no fetch runs.
+    def no_fetch() -> bool:
+        raise AssertionError("fetched origin main for a pass-through ref")
+    assert push_gate.behind_main(refs, no_fetch, never) == ""
 
 
 @pytest.mark.pure
