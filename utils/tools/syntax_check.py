@@ -14,7 +14,7 @@ ROOT = Path(__file__).resolve().parents[2]
 # Vendored skills carry their own checks; obsidian plugin data is third-party output.
 IGNORED = ("skills/", "obsidian/plugins/")
 PWSH_PARSE = (
-    "$e=$null;[void][System.Management.Automation.Language.Parser]::ParseFile($args[0],[ref]$null,[ref]$e);"
+    "$e=$null;[void][System.Management.Automation.Language.Parser]::ParseInput([Console]::In.ReadToEnd(),[ref]$null,[ref]$e);"
     "if($e){$e|ForEach-Object{$_.ToString()};exit 1}"
 )
 skipped: set[str] = set()
@@ -43,7 +43,7 @@ def check(path: str) -> str | None:
     if ext == ".lua":
         return run("luac", ["-p", path], path, "Lua")
     if ext == ".ps1":
-        return run("pwsh", ["-NoProfile", "-Command", PWSH_PARSE, str(file)], path, "PowerShell")
+        return run("pwsh", ["-NoProfile", "--Command", PWSH_PARSE], path, "PowerShell", file.read_text(encoding="utf-8"))
     if ext == ".zsh" or path.endswith("zshrc"):
         return run("zsh", ["-n", path], path, "zsh")
     if ext == ".sh" or file.read_bytes()[:64].startswith((b"#!/bin/sh", b"#!/usr/bin/env bash", b"#!/bin/bash")):
