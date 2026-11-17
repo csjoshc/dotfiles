@@ -260,6 +260,97 @@ def test_the_done_view_lists_the_last_closed_first_and_no_more_than_it_shows(mon
     assert [run for run, _, _ in board.runs(_shape([_issue("p-1", status="closed")]))] == ["all"]
 
 
+def _panels(html: str) -> set[str]:
+    """The tasks a page holds the details of."""
+    return set(re.findall(r'<article class="orch-detail" id="b-([^"]+)"', html))
+
+
+def _listed(html: str) -> list[str]:
+    """The tasks a page lists, in its order."""
+    return re.findall(r'<button class="orch-row-task"[^>]* data-task="([^"]+)"', html)
+
+
+def _done_issues(**more):
+    """One live task and five closed ones, three in November and two in October; `more` adds fields by bead."""
+    closed = [("p-5", "2026-11-05"), ("p-4", "2026-11-04"), ("p-3", "2026-11-03"), ("p-2", "2026-10-02"), ("p-1", "2026-10-01")]
+    return [_issue("p-live")] + [_issue(b, status="closed", closed_at=f"{day}T00:00:00Z", **more.get(b.replace("-", "_"), {})) for b, day in closed]
+
+
+def _done_board(tmp_path: Path, monkeypatch, shown=3, **more) -> Path:
+    """The board of `_done_issues` as refresh writes it in the November they closed in, its Done view
+    listing `shown` of the five: the page."""
+    monkeypatch.setattr(board, "DONE_SHOWN", shown)
+    monkeypatch.setattr(board.render, "render_markdown", lambda path: "<h1>ticket</h1>")
+    _answers(monkeypatch, *_done_issues(**more))
+    page = board.refresh(tmp_path, tmp_path / "out" / "index.html", _NOON)
+    assert page is not None
+    return page
+
+
+def test_the_page_holds_the_details_of_the_tasks_it_lists_and_of_no_other(tmp_path: Path, monkeypatch):
+    # A closed task the Done view no longer lists has no row to open it from: its details were weight alone.
+    assert _panels(_done_board(tmp_path, monkeypatch).read_text()) == {"p-live", "p-5", "p-4", "p-3"}
+
+
+def test_what_the_done_view_leaves_out_is_on_a_page_for_the_month_it_closed_in(tmp_path: Path, monkeypatch):
+    page = _done_board(tmp_path, monkeypatch)
+    done = page.read_text().split('<div class="orch-view" data-run="done"')[1].split("</section>")[0]
+    # The view says what it leaves out and links the latest month; a month page lists its month, the last closed first.
+    assert "last 3 of 5" in done and '<a class="orch-copy" href="done-2026-11.html">Browse by month</a>' in done
+    november, october = (page.with_name(f"done-2026-{month}.html").read_text() for month in ("11", "10"))
+    assert _listed(november) == ["p-5", "p-4", "p-3"] and _panels(november) == {"p-5", "p-4", "p-3"}
+    assert _listed(october) == ["p-2", "p-1"] and _panels(october) == {"p-2", "p-1"}
+    # A month page names every month, with the one it shows marked, and the way back to the board's Done view.
+    assert '<a class="orch-run" href="done-2026-11.html">Nov 2026<span class="orch-count orch-mono">3</span></a>' in october
+    assert '<a class="orch-run" href="done-2026-10.html" aria-current="page">Oct 2026<span class="orch-count orch-mono">2</span></a>' in october
+    assert 'href="index.html#run=done"' in october and "<title>proj board</title>" not in october
+
+    # A month nothing closed in any more loses its page, and a Done view that lists all that is closed needs none.
+    reopened = [{**i, "status": "open"} if i["id"] in ("p-1", "p-2") else i for i in _done_issues()]
+    _answers(monkeypatch, *reopened)
+    board.refresh(tmp_path, page, _NOON)
+    assert sorted(f.name for f in page.parent.glob("done-*.html")) == []
+    assert "done-2026" not in page.read_text()
+
+
+def test_with_nothing_live_the_board_lists_no_more_than_the_done_view_does(monkeypatch):
+    # Every task closed: the one list of them all grew with every task the tracker ever held.
+    monkeypatch.setattr(board, "DONE_SHOWN", 3)
+    data = _shape([{**i, "status": "closed", "closed_at": "2026-11-06T00:00:00Z"} if i["id"] == "p-live" else i for i in _done_issues()])
+    assert [(run, sorted(ids)) for run, _, ids in board.runs(data)] == [("done", ["p-4", "p-5", "p-live"])]
+    assert _panels(board.page(data, "proj")) == {"p-live", "p-5", "p-4"}
+
+
+def test_a_month_page_runs_no_step_and_still_hands_over_the_command(tmp_path: Path, monkeypatch):
+    # The shell takes a press from the board's own file alone (capture.js takesAsk): a button here would run nothing.
+    october = _done_board(tmp_path, monkeypatch).with_name("done-2026-10.html").read_text()
+    assert 'data-av-ask="' not in october and 'data-copy="bd reopen p-1"' in october
+    assert 'data-av-ask="reopen"' in _done_board(tmp_path, monkeypatch).read_text()
+
+
+def test_a_task_named_from_another_page_is_linked_where_it_is_listed(tmp_path: Path, monkeypatch):
+    (tmp_path / "tickets").mkdir()
+    (tmp_path / "tickets" / "old.md").write_text("# Old\n")
+    (tmp_path / "tickets" / "new.md").write_text("# New\n")
+    page = _done_board(
+        tmp_path, monkeypatch,
+        p_1={"spec_id": "tickets/old.md"},
+        p_5={"spec_id": "tickets/new.md"},
+        p_3={"deps": [("p-1", "parent-child")]},
+        p_2={"deps": [("p-1", "parent-child"), ("p-5", "blocks")]},
+    )
+    ref = '<a class="orch-ref" href="{}#task={}">'
+    board_html, october = page.read_text(), page.with_name("done-2026-10.html").read_text()
+    # On the board, a task's parent the Done view left out is a link to the month that lists it, not a button that opens nothing.
+    assert "<dt>Part of</dt><dd>" + ref.format("done-2026-10.html", "p-1") in board_html
+    # On a month page, a task of the same month is chosen in place, and one the board lists is a link to the board.
+    assert '<dt>Part of</dt><dd><button class="orch-ref" type="button" data-task="p-1">' in october
+    assert "<dt>Depends on</dt><dd>" + ref.format("index.html", "p-5") in october
+    # A ticket's page leads back to its task where that task is listed.
+    assert 'href="done-2026-10.html#task=p-1"' in page.with_name("spec-tickets-old.html").read_text()
+    assert 'href="index.html#task=p-5"' in page.with_name("spec-tickets-new.html").read_text()
+
+
 def test_details_hand_over_the_bd_call_that_moves_a_task_on():
     issues = [
         _issue("p-go"),

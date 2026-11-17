@@ -16,6 +16,11 @@ parent, the graph draws that left to right, and the table lists the tasks in the
 children under their parent. A live parent gets a view of its own: one thread of work, its graph
 and its tasks.
 
+The page holds what its views list, so it does not grow with what the tracker keeps. Its Done view is
+the last closed; once more is closed than it lists, every closed task is also on a page for the month
+it closed in (`months`), written beside the board like a ticket's page. A month page changes only
+when a task of its month does, and runs no step: its tasks' commands are there to copy.
+
 `av board --all` writes the hub: one row for each repo whose board is among av's pages, with its
 counts and a link to that board. It is written once per run, with no watcher, and has no button that runs a step or opens a merge.
 """
@@ -39,6 +44,7 @@ POLL = 2.0  # seconds between bd reads in the watcher
 IDLE = 30 * 60.0  # seconds without a change or an `av board` before the watcher ends
 # One board per repo. Its own directory keeps the dir-mtime reload off pages for diffs.
 _DIR = (".agent-local", "av", "board")
+_INDEX = "index.html"
 
 _META = ("description", "notes", "design", "acceptance_criteria")
 _LIVE = sweep.LIVE
@@ -46,7 +52,7 @@ _CHECK = re.compile(r"^\s*[-*] \[([ xX])\]", re.M)
 
 
 def page_path(top: Path) -> Path:
-    return top.joinpath(*_DIR, "index.html")
+    return top.joinpath(*_DIR, _INDEX)
 
 
 def project_of(path: Path) -> Path | None:
@@ -248,13 +254,17 @@ DONE_SHOWN = 50  # the Done view lists this many, the last closed first
 def runs(data: dict) -> list[tuple[str, str, set[str]]]:
     """The views of the board as (id, title, issue ids). `all` holds what is live and what touches it;
     `attention` is there when the sweep found something, and holds the tasks it found it on; each parent that is still live gets a view of its own with everything under it, done or not; `done`
-    is the last of what was closed, so a finished task leaves the other views and is still found."""
+    is the last of what was closed, so a finished task leaves the other views and is still found.
+    With nothing live, `all` holds everything; once that is more than `done` lists, `done` stands in its place."""
     by_id = {i["id"]: i for i in data["issues"]}
     live = {i for i, x in by_id.items() if x.get("status") in _LIVE}
     touching = {n for a, b, _ in data["edges"] if a in live or b in live for n in (a, b)}
-    out = [("all", "All tasks", (live | touching) or set(by_id))]
-    if data["findings"]:
-        out.append(("attention", "Needs attention", {f["bead"] for f in data["findings"] if f["bead"]}))
+    done = ("done", "Done", {i["id"] for i in _closed(data)[:DONE_SHOWN]})
+    attention = [("attention", "Needs attention", {f["bead"] for f in data["findings"] if f["bead"]})] if data["findings"] else []
+    if not live and len(by_id) > DONE_SHOWN:
+        # One list of every task the tracker ever closed grows without end: the board opens on the last closed.
+        return [done, *attention]
+    out = [("all", "All tasks", (live | touching) or set(by_id)), *attention]
     under: dict[str, set[str]] = {}
     for child in data["parents"]:
         top, seen = child, {child}
@@ -266,7 +276,7 @@ def runs(data: dict) -> list[tuple[str, str, set[str]]]:
         if top in live:
             out.append((top, by_id[top].get("title") or top, under[top]))
     if live and len(live) < len(by_id):
-        out.append(("done", "Done", {i["id"] for i in _closed(data)[:DONE_SHOWN]}))
+        out.append(done)
     return out
 
 
@@ -274,6 +284,44 @@ def _closed(data: dict) -> list[dict]:
     """What is closed, the last closed first."""
     shut = [i for i in data["issues"] if i.get("status") not in _LIVE]
     return sorted(shut, key=lambda i: i.get("closed_at") or i.get("updated_at") or "", reverse=True)
+
+
+def _month(i: dict) -> str:
+    """The month a task closed in, as "2026-11": by its close time, or its last move when bd kept none."""
+    stamp = (i.get("closed_at") or i.get("updated_at") or "")[:7]
+    return stamp if re.fullmatch(r"\d{4}-\d{2}", stamp) else "undated"
+
+
+def _month_label(month: str) -> str:
+    try:
+        return datetime.strptime(month, "%Y-%m").strftime("%b %Y")
+    except ValueError:
+        return "No date"
+
+
+def months(data: dict) -> dict[str, list[dict]]:
+    """What is closed, by the month it closed in, the latest month and the last closed first. Each month
+    is a page beside the board (`month_page_name`), so a task the Done view leaves out is still listed.
+    Empty while that view lists all that is closed: no page is needed then."""
+    shut = _closed(data)
+    out: dict[str, list[dict]] = {}
+    for i in shut if len(shut) > DONE_SHOWN else []:
+        out.setdefault(_month(i), []).append(i)
+    return out
+
+
+def month_page_name(month: str) -> str:
+    return f"done-{month}.html"
+
+
+def homes(data: dict) -> dict[str, str]:
+    """bead -> the file that lists it, for a link from another page: the board for what its views hold,
+    else the page of the month the task closed in."""
+    out = {bead: _INDEX for _, _, ids in runs(data) for bead in ids}
+    for month, shut in months(data).items():
+        for i in shut:
+            out.setdefault(i["id"], month_page_name(month))
+    return out
 
 
 def progress(i: dict, data: dict) -> tuple[int, int] | None:
@@ -470,10 +518,11 @@ def _attention(data: dict, title: str, hidden: bool) -> str:
     )
 
 
-def _view(data: dict, run: str, title: str, ids: set[str], hidden: bool) -> str:
+def _view(data: dict, run: str, title: str, ids: set[str], hidden: bool, month: str | None = None) -> str:
     """One view: its tasks as a list, and as a graph the script shows in the list's place when the
     address asks for it. The script shows the view the address names. `done` is a list with no graph:
-    what is finished has no order left to show."""
+    what is finished has no order left to show. The board's `done` says how much it leaves out and links
+    the pages that list it; the `done` of a month page (`month`) is that whole month."""
     if run == "attention":
         return _attention(data, title, hidden)
     history = run == "done"
@@ -481,7 +530,11 @@ def _view(data: dict, run: str, title: str, ids: set[str], hidden: bool) -> str:
     states = [state(i, data) for i, _ in rows]
     first = next((i["id"] for want in _FIRST for i, _ in rows if state(i, data) == want), "")
     total = sum(i.get("status") not in _LIVE for i in data["issues"])
-    cut = f'<p class="orch-empty orch-small orch-muted">last {len(rows)} of {total}</p>' if history and total > len(rows) else ""
+    cut = ""
+    if history and month is None and total > len(rows):
+        older = next(iter(months(data)), None)
+        browse = f'<a class="orch-copy" href="{month_page_name(older)}">Browse by month</a>' if older else ""
+        cut = f'<p class="orch-empty orch-more orch-small orch-muted"><span>last {len(rows)} of {total}</span>{browse}</p>'
     graph = "" if history else f'<section class="orch-panel orch-graph" hidden>{_graph(data, run, ids)}</section>'
     return (
         f'<div class="orch-view" data-run="{escape(run)}" data-title="{escape(title)}" data-initial="{escape(first)}" '
@@ -494,8 +547,15 @@ def _view(data: dict, run: str, title: str, ids: set[str], hidden: bool) -> str:
 _FIRST = ("running", "ready", "blocked", "queued", "done")
 
 
-def _refs(ids: list[str], prefix: str) -> str:
-    return "".join(f'<button class="orch-ref" type="button" data-task="{escape(n)}">{_code(n, prefix)}</button>' for n in ids)
+def _refs(ids: list[str], prefix: str, away: dict[str, str] | None = None) -> str:
+    """Each task named as a button that chooses it here, or, for one this page does not list (`away`
+    has the file that does), as a link to it there."""
+    return "".join(
+        f'<a class="orch-ref" href="{escape(away[n])}#task={escape(n)}">{_code(n, prefix)}</a>'
+        if away and n in away
+        else f'<button class="orch-ref" type="button" data-task="{escape(n)}">{_code(n, prefix)}</button>'
+        for n in ids
+    )
 
 
 def _next_steps(i: dict, data: dict) -> list[tuple[str, str]]:
@@ -519,16 +579,18 @@ NOTE = "what is done, what is next"
 _STEPS = {"Start it": "claim", "Finish it": "close", "Hand it back": "unclaim", "Reopen it": "reopen"}
 
 
-def _detail(i: dict, data: dict) -> str:
-    """What the side panel shows of one issue. Named by its bead, so a `c`-pick on it is a comment on that bead."""
+def _detail(i: dict, data: dict, away: dict[str, str] | None = None, asks: bool = True) -> str:
+    """What the side panel shows of one issue. Named by its bead, so a `c`-pick on it is a comment on that bead.
+    `away` is `_refs`'s. A page that is not the board passes `asks` false and gets no button that runs a
+    step: the shell takes a press from the board's own file alone, so the commands are there to copy."""
     bead, prefix, mark = i["id"], data["prefix"], state(i, data)
     needs = [a for a, b, k in data["edges"] if b == bead and k == "blocks"]
     wanted_by = [b for a, b, k in data["edges"] if a == bead and k == "blocks"]
     rows = []
     if parent := data["parents"].get(bead):
-        rows.append(("Part of", _refs([parent], prefix)))
+        rows.append(("Part of", _refs([parent], prefix, away)))
     # A relation with nothing in it is left out: "None" twice on every task is noise.
-    rows += [(label, _refs(ids, prefix)) for label, ids in (("Depends on", needs), ("Required by", wanted_by)) if ids]
+    rows += [(label, _refs(ids, prefix, away)) for label, ids in (("Depends on", needs), ("Required by", wanted_by)) if ids]
     if done := progress(i, data):
         rows.append(
             ("Progress", f'<span class="orch-prog"><progress max="{done[1]}" value="{done[0]}"></progress>'
@@ -561,10 +623,10 @@ def _detail(i: dict, data: dict) -> str:
     )
     steps = _next_steps(i, data)
     # One filled button: the merge when there is one to make, else the step that moves the task on.
-    mergeable = _mergeable(i, data)
+    mergeable = asks and _mergeable(i, data)
     buttons = _merge_button(bead) if mergeable else ""
     filled = mergeable
-    for label, command in steps:
+    for label, command in steps if asks else []:
         if verb := _STEPS.get(label):
             buttons += _ask(verb, bead, command, primary=not filled and verb in ("claim", "close"))
             filled = filled or verb in ("claim", "close")
@@ -608,18 +670,45 @@ def _tab(data: dict, run: str, title: str, ids: set[str]) -> str:
     )
 
 
-def page(data: dict, project_name: str) -> str:
-    views = runs(data)
+def _month_tabs(data: dict, month: str) -> str:
+    """A month page's tabs: every month with how many closed in it, beside the way back to the board's
+    Done view, which stays in sight while the months scroll."""
     tabs = ""
-    if len(views) > 1:
-        tabs = '<nav class="orch-nav" aria-label="Views">' + "".join(_tab(data, *view) for view in views) + "</nav>"
-    stack = "".join(_view(data, run, title, ids, hidden=n > 0) for n, (run, title, ids) in enumerate(views))
-    details = "".join(_detail(i, data) for i in data["issues"])
+    for name, shut in months(data).items():
+        current = ' aria-current="page"' if name == month else ""
+        tabs += (
+            f'<a class="orch-run" href="{month_page_name(name)}"{current}>{_month_label(name)}'
+            f'<span class="orch-count orch-mono">{len(shut)}</span></a>'
+        )
+    return (
+        f'<div class="orch-months"><a class="orch-run" href="{_INDEX}#run=done">{_icon("back")}Board</a>'
+        f'<nav class="orch-nav" aria-label="Closed tasks by month">{tabs}</nav></div>'
+    )
+
+
+def page(data: dict, project_name: str, month: str | None = None) -> str:
+    """The board's page, or with `month` the page of what closed in that month: the same list and side
+    panel over one view, with the months as its tabs and no button that runs a step."""
+    title = f"{escape(project_name)} board"
+    if month is None:
+        views = runs(data)
+        tabs = ""
+        if len(views) > 1:
+            tabs = '<nav class="orch-nav" aria-label="Views">' + "".join(_tab(data, *view) for view in views) + "</nav>"
+    else:
+        views = [("done", f"Done, {_month_label(month)}", {i["id"] for i in months(data).get(month, [])})]
+        tabs = _month_tabs(data, month)
+        title = f"{escape(views[0][1])} · {title}"
+    stack = "".join(_view(data, run, name, ids, hidden=n > 0, month=month) for n, (run, name, ids) in enumerate(views))
+    # Only what a view lists: a row is the one way to a task's details, and a tracker keeps every task it closed.
+    listed = set().union(*(ids for _, _, ids in views))
+    away = {bead: file for bead, file in homes(data).items() if bead not in listed}
+    details = "".join(_detail(i, data, away, asks=month is None) for i in data["issues"] if i["id"] in listed)
     return f"""<!doctype html>
 <html lang="en">
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>{escape(project_name)} board</title>
+<title>{title}</title>
 <style>{pages.colour_variables()}{_CSS}</style>
 <body data-project="{escape(project_name)}">
 <main class="orch-main">
@@ -652,14 +741,14 @@ def page(data: dict, project_name: str) -> str:
 """
 
 
-def spec_page(spec: str, path: Path, beads: list[str]) -> str:
+def spec_page(spec: str, path: Path, beads: list[str], home: dict[str, str] | None = None) -> str:
     """A ticket's markdown file as a page beside the board, so a card can link to it and a comment
-    on it reaches the same thread."""
+    on it reaches the same thread. Each of its tasks is linked on the page that lists it (`homes`)."""
     try:
         body = render.render_markdown(path)
     except (RuntimeError, subprocess.CalledProcessError):
         body = f"<pre>{escape(path.read_text(errors='replace'))}</pre>"
-    back = "".join(f'<a class="orch-ref" href="index.html#task={escape(b)}">{_code(b)}</a>' for b in beads)
+    back = "".join(f'<a class="orch-ref" href="{escape((home or {}).get(b, _INDEX))}#task={escape(b)}">{_code(b)}</a>' for b in beads)
     return f"""<!doctype html>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -667,7 +756,7 @@ def spec_page(spec: str, path: Path, beads: list[str]) -> str:
 <style>{pages.colour_variables()}{_CSS}</style>
 <body>
 <main class="orch-main orch-spec">
-<nav class="orch-nav"><a class="orch-back orch-copy" href="index.html">{_icon("back")}<span>Board</span></a></nav>
+<nav class="orch-nav"><a class="orch-back orch-copy" href="{_INDEX}">{_icon("back")}<span>Board</span></a></nav>
 <section class="orch-panel">
 <div class="orch-section-bar"><h2><code>{escape(spec)}</code></h2><span class="orch-relation"><dd>{back}</dd></span></div>
 <div class="orch-doc">{body}</div>
@@ -756,6 +845,9 @@ kbd { display: inline-grid; place-items: center; min-width: 20px; height: 20px; 
 .orch-count { color: var(--muted-ink); font-weight: 400; }
 .orch-run:hover { color: var(--ink); }
 .orch-run[aria-current="page"] { border-bottom-color: var(--ink); color: var(--ink); }
+/* A month page: the way back to the board stays in sight while the months scroll. */
+.orch-months { display: flex; gap: 16px; margin: 0 0 12px; box-shadow: inset 0 -1px var(--line); }
+.orch-months .orch-nav { flex: 1; min-width: 0; margin: 0; box-shadow: none; }
 .orch-layout { display: grid; grid-template-columns: minmax(0, 1fr) clamp(300px, 34%, 420px); align-items: start; gap: 16px; }
 .orch-stack, .orch-view { min-width: 0; }
 .orch-panel, .orch-detail { min-width: 0; background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius); }
@@ -780,6 +872,7 @@ kbd { display: inline-grid; place-items: center; min-width: 20px; height: 20px; 
 .orch-finding .orch-row-task { padding-bottom: 2px; }
 .orch-finding .orch-what:first-child { padding-top: 8px; padding-left: 10px; }
 .orch-empty { padding: 14px var(--panel-padding) 16px; }
+.orch-more { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
 /* One shape for every button with words: outlined, and filled for the one action that matters. */
 .orch-copy { display: inline-flex; align-items: center; justify-content: center; gap: 6px; height: 28px; padding: 0 10px;
   border: 1px solid var(--line); border-radius: var(--control); background: var(--surface); color: var(--ink);
@@ -944,12 +1037,16 @@ def refresh(project: Path, path: Path | None = None, now: datetime | None = None
     if path.exists() and text == (snapshot_path(path).read_text() if snapshot_path(path).exists() else ""):
         return path
     path.parent.mkdir(parents=True, exist_ok=True)
-    wanted = set()
+    wanted, home = set(), homes(data)
     for spec, source in data["specs"].items():
         beads = sorted(i["id"] for i in data["issues"] if i.get("spec_id") == spec)
         wanted.add(spec_page_name(spec))
-        _write(path.with_name(spec_page_name(spec)), spec_page(spec, source, beads))
-    for old in path.parent.glob("spec-*.html"):
+        _write(path.with_name(spec_page_name(spec)), spec_page(spec, source, beads, home))
+    for month in months(data):
+        wanted.add(month_page_name(month))
+        _write(path.with_name(month_page_name(month)), page(data, project.name, month))
+    # A ticket no task names any more, and a month nothing closed in any more, lose their pages.
+    for old in (*path.parent.glob("spec-*.html"), *path.parent.glob("done-*.html")):
         if old.name not in wanted:
             old.unlink()
     _write(path, page(data, project.name))
