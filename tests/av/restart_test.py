@@ -1,0 +1,321 @@
+"""The server restarting itself onto changed code, as processes: each test copies av/ under its own
+directory, starts `av.py server run` from the copy on its own ports and state directory, and edits the
+copy. No file of the checkout is edited, and no server but the test's own is asked anything."""
+
+import http.client
+import json
+import os
+import shutil
+import signal
+import socket
+import subprocess
+import sys
+import threading
+import time
+from pathlib import Path
+
+import pytest
+from avlib import core, restart
+
+# Every test but the first starts servers and waits on them.
+pytestmark = pytest.mark.slow
+
+REPO = Path(__file__).resolve().parents[2]
+# Longer than a restart takes: the watch looks once a second, and the old process leaves within two more.
+SOON = 10.0
+
+
+def until(what, held, within=SOON):
+    """Wait for `held()` to be true, and fail saying `what` did not happen."""
+    end = time.monotonic() + within
+    while time.monotonic() < end:
+        if held():
+            return
+        time.sleep(0.05)
+    raise AssertionError(f"not within {within:g} s: {what}")
+
+
+def alive(pid: int) -> bool:
+    """Whether a process runs. One that exited and was not waited for by the test's own Popen counts as gone."""
+    seen = subprocess.run(["ps", "-o", "stat=", "-p", str(pid)], capture_output=True, text=True).stdout.strip()
+    return bool(seen) and not seen.startswith("Z")
+
+
+class Copy:
+    """A copy of the server's code, and the server started from it."""
+
+    def __init__(self, root: Path, held: list[socket.socket]) -> None:
+        self.av = root / "av"
+        shutil.copytree(REPO / "av", self.av, ignore=shutil.ignore_patterns("__pycache__"))
+        (root / "theme").mkdir()
+        shutil.copy(REPO / "theme" / "palette.json", root / "theme")
+        self.held = held
+        self.state = Path(os.environ["AV_STATE"])
+        self.log = root / "server.log"
+        self.first: subprocess.Popen | None = None
+
+    def edit(self, text: str, name: str = "kinds.py") -> str:
+        """Add `text` to a file the server loads, and answer the version the code then has."""
+        with (self.av / "avlib" / name).open("a") as f:
+            f.write(text)
+        return restart.version(self.av)
+
+    def start(self) -> int:
+        """Start the server from the copy, wait until it answers, and answer its pid."""
+        for kept in self.held:
+            kept.close()
+        with self.log.open("a") as log:
+            self.first = subprocess.Popen(
+                [sys.executable, str(self.av / "av.py"), "server", "run"],
+                stdout=log,
+                stderr=log,
+                stdin=subprocess.DEVNULL,
+                start_new_session=True,
+                env={**os.environ, "PYTHONDONTWRITEBYTECODE": "1"},
+            )
+        until("the server answers", lambda: self.version() is not None)
+        assert self.pid() == self.first.pid
+        return self.first.pid
+
+    def version(self) -> str | None:
+        """The version /health answers, or None when nothing answers."""
+        try:
+            c = http.client.HTTPConnection(core.HOST, core.api_port(), timeout=5)
+            c.request("GET", "/health", headers={"Authorization": f"Bearer {core.token()}"})
+            return json.loads(c.getresponse().read())["version"]
+        except OSError:
+            return None
+
+    def pid(self) -> int:
+        return int((self.state / "server.pid").read_text())
+
+    def processes(self) -> list[int]:
+        """Every process whose command line names the copy: the servers started from it."""
+        found = subprocess.run(["pgrep", "-f", str(self.av)], capture_output=True, text=True).stdout.split()
+        return [pid for pid in map(int, found) if alive(pid)]
+
+    def failures(self) -> list[str]:
+        return [line for line in self.log.read_text().splitlines() if line.startswith("av: restart onto")]
+
+    def restarted(self, version: str) -> int:
+        """Wait for the restart onto `version` to be over: the first process gone, another serving that
+        version and named by server.pid. Answers the pid of the one that serves."""
+        assert self.first is not None
+        self.first.wait(SOON)
+        assert self.version() == version
+        serving = self.pid()
+        assert serving != self.first.pid and self.processes() == [serving]
+        return serving
+
+    def serves_alone(self, version: str) -> None:
+        """Wait until one process is left, serving `version` and named by server.pid."""
+        until(f"one process serves {version}", lambda: self.version() == version and self.processes() == [self.pid()])
+
+    def stop(self) -> None:
+        if self.first is not None and self.first.poll() is None:
+            self.first.kill()
+            self.first.wait(5)
+        for pid in self.processes():
+            os.kill(pid, signal.SIGKILL)
+        until("the servers of the test are gone", lambda: not self.processes())
+
+
+@pytest.fixture()
+def copy(tmp_path, held_ports):
+    made = Copy(tmp_path / "repo", held_ports)
+    yield made
+    made.stop()
+
+
+def test_the_code_version_follows_the_content_of_the_servers_code(tmp_path):
+    av = tmp_path / "av"
+    shutil.copytree(REPO / "av", av, ignore=shutil.ignore_patterns("__pycache__"))
+    before = restart.version(av)
+    assert before == restart.version(REPO / "av") and len(before) >= 12
+    for name in ("av.py", "avlib/core.py"):
+        os.utime(av / name, (1, 1))
+        (av / name).with_suffix(".txt").write_text("not code")
+    assert restart.version(av) == before
+    seen = {before}
+    for name in ("av.py", "avlib/core.py"):
+        with (av / name).open("a") as f:
+            f.write("# a change\n")
+        seen.add(restart.version(av))
+    assert len(seen) == 3
+    # Two files that swap their content are other code than before.
+    one, two = av / "avlib" / "core.py", av / "avlib" / "kinds.py"
+    held = one.read_bytes()
+    one.write_bytes(two.read_bytes())
+    two.write_bytes(held)
+    assert restart.version(av) not in seen
+
+
+
+def test_a_code_change_brings_up_a_new_process_on_the_same_ports(copy):
+    old = copy.start()
+    ran = restart.version(copy.av)
+    assert copy.version() == ran
+    changed = copy.edit("# a change\n")
+    assert changed != ran
+    until("the new version answers", lambda: copy.version() == changed)
+    assert copy.restarted(changed) != old
+    assert copy.failures() == []
+
+
+def get(port: int, path: str, host: str, token: str = "") -> int:
+    """The status of one request on a connection of its own. A refused connection, one reset, and one closed
+    with no answer all raise."""
+    with socket.create_connection((core.HOST, port), timeout=10) as conn, conn.makefile("rb") as answer:
+        conn.sendall(f"GET {path} HTTP/1.1\r\nHost: {host}\r\nAuthorization: Bearer {token}\r\n\r\n".encode())
+        status = int(answer.readline().split()[1])
+        answer.read()
+        return status
+
+
+def html_page(copy, tmp_path) -> tuple[str, str]:
+    """An HTML page opened on the test's server: (its signed id, its page id)."""
+    subject = tmp_path / "report.html"
+    subject.write_text("<html><body><p>Sales rose.</p></body></html>")
+    c = http.client.HTTPConnection(core.HOST, core.api_port(), timeout=5)
+    headers = {"Content-Type": "application/json", "Authorization": f"Bearer {core.token()}"}
+    c.request("POST", "/api/show", json.dumps({"path": str(subject)}), headers)
+    signed = json.loads(c.getresponse().read())["id"]
+    return signed, signed.partition(".")[0]
+
+
+def test_no_request_is_refused_while_the_server_hands_over(copy, tmp_path):
+    copy.start()
+    signed, page_id = html_page(copy, tmp_path)
+    api, shell, content = core.ports()
+    asked = [
+        (api, "/health", f"{core.HOST}:{api}"),
+        (shell, f"/p/{signed}/", f"{page_id}.localhost:{shell}"),
+        (content, "/report.html", f"{page_id}.localhost:{content}"),
+    ]
+    over = threading.Event()
+    answered = [0, 0, 0]
+    wrong: list[str] = []
+
+    def ask(i: int) -> None:
+        port, path, host = asked[i]
+        while not over.is_set() and not wrong:
+            try:
+                status = get(port, path, host, core.token())
+            except (OSError, IndexError) as e:
+                wrong.append(f"port {i}: {e!r}")
+                return
+            if status != 200:
+                wrong.append(f"port {i}: {status}")
+            answered[i] += 1
+
+    asking = [threading.Thread(target=ask, args=(i,)) for i in range(3)]
+    for thread in asking:
+        thread.start()
+    try:
+        # Two restarts, one after the other: the second is handed over by a process that was itself handed the ports.
+        for text in ("# one change\n", "# another\n"):
+            before = copy.pid()
+            changed = copy.edit(text)
+            copy.serves_alone(changed)
+            assert copy.pid() != before
+        time.sleep(0.5)
+    finally:
+        over.set()
+        for thread in asking:
+            thread.join(15)
+    assert wrong == []
+    assert all(count > 20 for count in answered), answered
+
+
+def test_new_code_that_cannot_start_leaves_the_old_process_serving(copy):
+    old = copy.start()
+    ran = copy.version()
+    copy.edit("def (:\n")
+    until("the failed start is in the log", copy.failures)
+    assert f"still serving {ran}" in copy.failures()[0]
+    # It is not tried again: three more looks of the watch add nothing.
+    time.sleep(3)
+    assert len(copy.failures()) == 1
+    assert copy.version() == ran and copy.pid() == old and copy.processes() == [old]
+
+
+def test_a_next_process_that_cannot_listen_says_so_and_the_old_one_serves(copy):
+    old = copy.start()
+    ran = copy.version()
+    taken = f"cannot listen on {core.HOST}:{core.page_port()}: taken by a test"
+    copy.edit(f"\n\ndef listen(inherited=()):\n    raise RuntimeError({taken!r})\n", "server.py")
+    until("the failed start is in the log", copy.failures)
+    assert taken in copy.failures()[0] and len(copy.failures()) == 1
+    until("the next process is gone", lambda: copy.processes() == [old])
+    assert copy.version() == ran and copy.pid() == old
+
+
+def test_a_next_process_that_never_reports_is_stopped_and_the_old_one_serves(copy):
+    patience = copy.av / "avlib" / "restart.py"
+    quick = patience.read_text().replace("PATIENCE = 10.0", "PATIENCE = 2.0")
+    assert quick != patience.read_text()
+    patience.write_text(quick)
+    old = copy.start()
+    ran = copy.version()
+    copy.edit("\nimport time\n\ntime.sleep(600)\n")
+    until("the next process is started", lambda: len(copy.processes()) == 2)
+    until("the failed start is in the log", copy.failures)
+    assert "said nothing" in copy.failures()[0]
+    assert copy.processes() == [old]
+    assert copy.version() == ran and copy.pid() == old
+
+
+def test_a_fixed_code_change_after_a_failed_start_restarts(copy):
+    old = copy.start()
+    kinds = copy.av / "avlib" / "kinds.py"
+    good = kinds.read_text()
+    copy.edit("def (:\n")
+    until("the failed start is in the log", copy.failures)
+    time.sleep(2.5)
+    assert len(copy.failures()) == 1 and copy.pid() == old
+    kinds.write_text(good + "# fixed\n")
+    fixed = restart.version(copy.av)
+    until("the fixed version answers", lambda: copy.version() == fixed)
+    assert copy.restarted(fixed) != old
+    assert len(copy.failures()) == 1
+
+
+def test_a_page_open_across_a_restart_connects_again_under_the_same_address(copy, tmp_path):
+    copy.start()
+    signed, page_id = html_page(copy, tmp_path)
+    host = f"{page_id}.localhost:{core.page_port()}"
+
+    def stream() -> http.client.HTTPResponse:
+        sse = http.client.HTTPConnection(core.HOST, core.page_port(), timeout=SOON)
+        sse.request("GET", f"/p/{signed}/events", headers={"Host": host})
+        return sse.getresponse()
+
+    def thread_of(opened: http.client.HTTPResponse) -> dict:
+        assert opened.status == 200 and opened.fp.readline() == b"event: thread\n"
+        return json.loads(opened.fp.readline().removeprefix(b"data: "))
+
+    opened = stream()
+    first = thread_of(opened)
+    changed = copy.edit("# a change\n")
+    # The stream ends with the process that held it: a read that times out instead fails the test.
+    while opened.fp.readline():
+        pass
+    serving = copy.restarted(changed)
+    again = stream()
+    assert thread_of(again)["subject"] == first["subject"] and first["subject"].endswith("/report.html")
+    assert copy.pid() == serving
+    again.close()
+
+
+def test_stop_after_a_restart_stops_the_process_that_serves(copy):
+    copy.start()
+    changed = copy.edit("# a change\n")
+    until("the new version answers", lambda: copy.version() == changed)
+    serving = copy.restarted(changed)
+    av = [sys.executable, str(copy.av / "av.py"), "server"]
+    assert subprocess.run([*av, "status"], capture_output=True, text=True).stdout == "running\n"
+    stopped = subprocess.run([*av, "stop"], capture_output=True, text=True)
+    assert (stopped.returncode, stopped.stdout) == (0, "stopped\n")
+    until("the process that served is gone", lambda: not alive(serving))
+    assert copy.version() is None and copy.processes() == []
+    assert subprocess.run([*av, "status"], capture_output=True, text=True).stdout == "stopped\n"

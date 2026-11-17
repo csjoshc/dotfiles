@@ -92,6 +92,9 @@ def world(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> World:
     monkeypatch.setattr(board, "_bd", lambda project, *args: made.bd.answer(project, *args))
     monkeypatch.setattr(pulls, "_gh", lambda project: made.listed(project))
     monkeypatch.setattr(pulls, "KEEP", 0.0)  # a walk changes the pulls between two looks
+    # A press refreshes the board (act.py): that refresh measures from the tracker's time, like every look here.
+    refresh = board.refresh
+    monkeypatch.setattr(board, "refresh", lambda project, path=None, now=None: refresh(project, path, now or made.bd.now))
     return made
 
 
@@ -226,6 +229,9 @@ def test_a_thread_of_work_from_scaffold_to_done_shows_in_the_right_view_at_each_
 def test_a_press_on_each_step_does_what_the_command_beside_it_does(world: World, monkeypatch: pytest.MonkeyPatch):
     _thread(world)
     monkeypatch.setattr(act, "_bd", lambda project, argv: (world.bd.run(argv), ""))
+    # red-first: exempt preservation; a press did what its command does before it also refreshed the board.
+    # The press alone is compared with the command: the refresh that follows it applies no fix here.
+    monkeypatch.setattr(board, "_fix", lambda project, argv: False)
     drift = {"the pull merges": lambda w: w.gh.update({7: "merged"}), "three days pass": lambda w: w.bd.pass_time(days=3)}
     seen, queue, pressed = {world.key()}, [(world.bd, dict(world.gh), "the scaffold")], set()
     while queue:
@@ -349,7 +355,7 @@ def test_a_fix_the_tracker_refuses_stays_a_finding(world: World, monkeypatch: py
     assert asked == [["bd", "close", task, "--reason", "PR #7 merged"]] * 2
 
 
-def test_a_task_merged_from_the_board_is_closed_by_the_next_refresh(world: World, fixes, monkeypatch: pytest.MonkeyPatch):
+def test_a_task_merged_from_the_board_is_closed_by_the_refresh_the_merge_makes(world: World, fixes, monkeypatch: pytest.MonkeyPatch):
     task = world.bd.create("one task", external_ref="gh-7")
     world.bd.run(f"bd update {task} --claim")
     world.gh[7] = "open"
@@ -378,11 +384,13 @@ def test_a_task_merged_from_the_board_is_closed_by_the_next_refresh(world: World
     assert 'data-av-ask="merge"' in _refreshed(world) and fixes == []
     # Confirmed in the panel: the server's own merge, for the number the panel showed.
     assert act.merge(world.root, task, 7).done
-    assert ran[-1] == ["gh", "pr", "merge", "7", "--merge", "--match-head-commit", head]
-    assert [argv[0] for argv in ran] == ["git", "git", "osascript", "gh"]
-    # The merge leaves the tracker alone; the refresh that follows closes the task, naming the pull.
-    assert world.bd.beads[task]["status"] == "in_progress" and fixes == []
-    html = _refreshed(world)
+    assert ran[3] == ["gh", "pr", "merge", "7", "--merge", "--match-head-commit", head]
+    assert [argv[0] for argv in ran[:4]] == ["git", "git", "osascript", "gh"]
+    # After it, the question of where the primary checkout is; this runner names none, so nothing is pulled.
+    assert ran[4:] == [["git", "worktree", "list", "--porcelain"]]
+    # The merge call leaves the tracker alone; the refresh the merge makes before it answers closes the
+    # task, naming the pull, and writes the project's board page.
     assert fixes == [["bd", "close", task, "--reason", "PR #7 merged"]]
     assert world.bd.beads[task]["status"] == "closed"
+    html = board.page_path(world.root).read_text()
     assert _shown(html, task) == "done" and 'data-av-ask="merge"' not in html
