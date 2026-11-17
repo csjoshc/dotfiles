@@ -64,16 +64,28 @@ const show = () => {
   for (const pick of view.querySelectorAll(".orch-node, .orch-row-task")) {
     const on = pick.dataset.task === task;
     pick.setAttribute("aria-pressed", String(on));
-    pick.closest("tr")?.classList.toggle("orch-current", on);
+    pick.closest("li")?.classList.toggle("orch-current", on);
   }
   for (const detail of document.querySelectorAll(".orch-detail")) detail.hidden = detail.dataset.task !== task;
-  const { done, total } = view.dataset;
-  document.querySelector('[data-slot="done"]').textContent = `${done} / ${total} done`;
   document.title = `${view.dataset.title} · ${document.body.dataset.project} board`;
   view.querySelector(".orch-current")?.scrollIntoView({ block: "nearest" });
   document.querySelector('.orch-run[aria-current="page"]')?.scrollIntoView({ block: "nearest", inline: "nearest" });
-  Object.assign(document.querySelector(".orch-progress progress"), { max: +total || 1, value: +done });
-  place(view);
+  // The list, or the graph in its place when the address says show=graph and the view has one.
+  const asked = new URLSearchParams(location.hash.slice(1));
+  const drawn = view.querySelector(".orch-graph"), graph = Boolean(drawn) && asked.get("show") === "graph";
+  if (drawn) {
+    drawn.hidden = !graph;
+    view.querySelector(".orch-list").hidden = graph;
+  }
+  document.querySelector(".orch-display").hidden = !drawn;
+  for (const button of document.querySelectorAll(".orch-display [data-show]"))
+    button.setAttribute("aria-pressed", String((button.dataset.show === "graph") === graph));
+  // On a narrow window a task the address names takes the list's place, with a link back to it.
+  document.body.classList.toggle("orch-opened", asked.get("task") === task);
+  const back = document.querySelector(".orch-back");
+  back.href = "#run=" + encodeURIComponent(view.dataset.run) + (graph ? "&show=graph" : "");
+  back.querySelector("span").textContent = view.dataset.title;
+  if (graph) place(view);
   sessionStorage.setItem(KEY, JSON.stringify({ hash: location.hash, y: scrollY }));
 };
 
@@ -95,8 +107,9 @@ document.addEventListener("av-answered", (event) => {
   button.classList.toggle("orch-refused", !done);
 });
 
-const go = (run, task) => {
-  location.hash = "run=" + encodeURIComponent(run) + (task ? "&task=" + encodeURIComponent(task) : "");
+const go = (run, task, show = new URLSearchParams(location.hash.slice(1)).get("show")) => {
+  location.hash = "run=" + encodeURIComponent(run) + (task ? "&task=" + encodeURIComponent(task) : "")
+    + (show === "graph" ? "&show=graph" : "");
 };
 document.addEventListener("click", (event) => {
   const copy = event.target.closest("[data-copy]");
@@ -107,8 +120,10 @@ document.addEventListener("click", (event) => {
     held.select();
     const done = document.execCommand("copy");
     held.remove();
+    // The button's own words come back: one of them is the command it copies.
+    copy.dataset.was ??= copy.innerHTML;
     copy.textContent = done ? "Copied" : "Select it";
-    setTimeout(() => { copy.textContent = "Copy"; }, 1500);
+    setTimeout(() => { copy.innerHTML = copy.dataset.was; }, 1500);
     return;
   }
   const ask = event.target.closest("[data-av-ask]");
@@ -118,11 +133,17 @@ document.addEventListener("click", (event) => {
     if (ask.dataset.avAsk === "merge") return;
     // A step is run by the av server, and its answer comes back as `av-answered` below. Until then the
     // button takes no second press. With no answer, as in a page opened outside av, it is put back.
+    ask.dataset.was ??= ask.textContent;
     ask.textContent = "Running…";
     ask.classList.remove("orch-refused");
     ask.disabled = true;
-    waits.set(ask, setTimeout(() => settle(ask, "Run"), 20000));
+    waits.set(ask, setTimeout(() => settle(ask, ask.dataset.was), 20000));
     return;
+  }
+  const shown = event.target.closest(".orch-display [data-show]");
+  if (shown) {
+    const { view, task } = read();
+    return go(view.dataset.run, document.body.classList.contains("orch-opened") ? task : "", shown.dataset.show);
   }
   const pick = event.target.closest("[data-task]:is(button)");
   if (pick) go(read().view.dataset.run, pick.dataset.task);
@@ -140,6 +161,18 @@ document.addEventListener("keydown", (event) => {
     event.preventDefault();
   } else if (turn && views.length > 1) {
     go(views[(views.indexOf(view) + turn + views.length) % views.length].dataset.run);
+  }
+});
+// A menu closes on a press outside it, on Escape, and once one of its buttons was pressed.
+const menus = () => document.querySelectorAll("details.orch-menu[open]");
+document.addEventListener("click", (event) => {
+  for (const menu of menus()) if (!menu.contains(event.target) || event.target.closest(".orch-menu-list button")) menu.open = false;
+});
+document.addEventListener("keydown", (event) => {
+  if (event.key !== "Escape") return;
+  for (const menu of menus()) {
+    menu.open = false;
+    menu.querySelector("summary").focus();
   }
 });
 addEventListener("hashchange", show);

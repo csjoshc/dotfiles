@@ -11,7 +11,7 @@ import json
 import re
 import sys
 from datetime import UTC, datetime
-from html import unescape
+from html import escape, unescape
 from pathlib import Path
 
 import pytest
@@ -53,11 +53,20 @@ class World:
         data = self.look()
         html = board.page(data, "proj")
         out = []
+        steps = {i["id"]: board._next_steps(i, data) for i in data["issues"]}
         for bead, body in re.findall(r'<article class="orch-detail" id="b-([^"]+)"(.*?)</article>', html, re.S):
-            for label, step in re.findall(r"<li><span>([^<]+)</span>(.*?)</li>", body, re.S):
-                out.append({"bead": bead, "label": label, **_handed(step)})
-        attention = re.search(r'<div class="orch-view" data-run="attention".*?</table>', html, re.S)
-        for row in re.findall(r"<tr><td>(.*?)</tr>", attention[0], re.S) if attention else []:
+            # A step is named by what it does; the page hands over its command to copy, and its button when it has one.
+            for label, command in steps[bead]:
+                copied = f'data-copy="{escape(command)}"'
+                assert copied in body, (bead, label)
+                asked = re.search(rf'data-av-ask="([^"]+)"[^>]*data-detail="{re.escape(escape(command))}"', body)
+                out.append({"bead": bead, "label": label, "command": command, "ask": asked[1] if asked else "", "detail": command if asked else ""})
+            if 'data-av-ask="merge"' in body:
+                pull = re.search(r"PR #\d+", body)
+                assert pull is not None, bead
+                out.append({"bead": bead, "label": f"Merge {pull[0]}", "command": "", "ask": "", "detail": ""})
+        attention = re.search(r'<div class="orch-view" data-run="attention".*?</section>', html, re.S)
+        for row in re.findall(r'<li class="orch-row orch-finding">(.*?)</li>', attention[0], re.S) if attention else []:
             task = re.search(r'data-task="([^"]+)"', row)
             out.append({"bead": task[1] if task else "", "label": "sweep", **_handed(row)})
         return out
@@ -290,7 +299,7 @@ def _refreshed(world: World) -> str:
 
 
 def _attention(html: str) -> str:
-    view = re.search(r'<div class="orch-view" data-run="attention".*?</table>', html, re.S)
+    view = re.search(r'<div class="orch-view" data-run="attention".*?</section>', html, re.S)
     return view[0] if view else ""
 
 
