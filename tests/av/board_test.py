@@ -187,7 +187,7 @@ def test_the_details_link_the_ticket_file_and_refresh_writes_that_page(tmp_path:
     page = board.refresh(tmp_path, tmp_path / "out" / "index.html")
     assert page is not None
     html = page.read_text()
-    assert '<a href="spec-tickets-one.html"><code>tickets/one.md</code></a>' in html
+    assert '<a href="spec-tickets-one.html" title="tickets/one.md"><code translate="no">one.md</code></a>' in html
     # A spec that names no markdown file inside the project is shown, not linked.
     assert "<dd><code>../outside.md</code></dd>" in html and "<dd><code>gh-9</code></dd>" in html
     spec = (page.parent / "spec-tickets-one.html").read_text()
@@ -232,7 +232,7 @@ def test_details_show_what_a_task_is_part_of_depends_on_and_is_required_by():
     assert "<dt>Depends on</dt><dd>" + ref.format("p-8") in child and 'data-state="blocked"' in child
     assert "<dt>Required by</dt><dd>" + ref.format("p-9.1") in blocker
     # The table's column names the blockers too.
-    assert '<td><code translate="no" title="p-8">8</code></td>' in board.page(data, "proj")
+    assert '<span class="orch-side-note">needs <code translate="no" title="p-8">8</code></span>' in board.page(data, "proj")
     # A relation with nothing in it takes no row.
     assert "Depends on" not in blocker and "Required by" not in child
 
@@ -281,8 +281,10 @@ def test_details_hand_over_the_bd_call_that_moves_a_task_on():
     running = board._detail(by_id["p-run"], data)
     assert 'data-copy="bd update p-go --claim"' in board._detail(by_id["p-go"], data)
     # The last move of a held task is marked, so the page can flag one that has gone quiet.
-    assert '<dt>Updated</dt><dd><time class="ago" datetime="2026-11-03T00:00:00Z" data-running>' in running
-    assert "<dt>Started</dt>" in running and "<dt>Closed</dt>" in board._detail(by_id["p-done"], data)
+    assert 'Updated <span class="orch-stale" hidden>' in running
+    assert '<time class="ago" datetime="2026-11-03T00:00:00Z" data-running>' in running
+    # One time a task: its last move, which for a closed one is when it closed.
+    assert 'Closed <time class="ago" datetime="2026-11-04T00:00:00Z">' in board._detail(by_id["p-done"], data)
 
 
 def test_a_view_with_no_tasks_says_how_to_add_one():
@@ -327,7 +329,7 @@ def test_details_link_the_pull_a_bead_tracks_and_say_its_state(tmp_path: Path, m
     assert calls == [tmp_path]
     assert data["pulls"]["p-1"] == {"number": 417, "state": "merged", "url": "https://github.com/o/r/pull/417"}
     by_id = {i["id"]: i for i in data["issues"]}
-    link = '<dt>Tracks</dt><dd><a href="https://github.com/o/r/pull/{0}" target="_blank" rel="noopener">PR #{0}</a> {1}</dd>'
+    link = '<dt>Tracks</dt><dd><a href="https://github.com/o/r/pull/{0}" target="_blank" rel="noopener">PR #{0}' + board._icon("out") + "</a> {1}</dd>"
     assert link.format(417, "merged") in board._detail(by_id["p-1"], data)
     assert link.format(12, "draft") in board._detail(by_id["p-2"], data)
 
@@ -393,8 +395,8 @@ def test_the_attention_view_lists_each_finding_with_its_fix(tmp_path: Path, monk
     # The tab counts the findings.
     assert '<span>Needs attention</span><span class="orch-count orch-mono">2</span>' in html
     view = html.split('<div class="orch-view" data-run="attention"')[1].split('<div class="orch-view"')[0].split("</aside>")[0]
-    assert view.count("<tr>") == 3  # the head and one row a finding
-    # A row's task is a button that selects it, as in the other tables, and its command is copied by one press.
+    assert view.count('<li class="orch-row orch-finding">') == 2  # one row a finding
+    # A row's task is a button that selects it, as in the other lists, and its command is copied by one press.
     assert 'id="r-attention-p-1" name="p-1" data-task="p-1" aria-pressed="false"' in view
     assert '<span class="orch-row-title">&lt;held&gt;</span>' in view
     merged = 'bd close p-1 --reason "PR #417 merged"'
@@ -466,13 +468,13 @@ def test_details_offer_the_asks_for_a_task_in_its_state(tmp_path: Path, monkeypa
         "p-done": [("reopen", "p-done", "bd reopen p-done")],
         "p-stuck": [],
         # A merge carries the bead alone: the server finds the pull by the tracker's ref.
-        "p-pull": [*running("p-pull"), ("merge", "p-pull", "")],
+        "p-pull": [("merge", "p-pull", ""), *running("p-pull")],
         "p-draft": running("p-draft"),
         "p-merged": running("p-merged"),
         "p-shut": [("reopen", "p-shut", "bd reopen p-shut")],
     }
     by_id = {i["id"]: i for i in data["issues"]}
-    assert "<span>Merge PR #417</span>" in board._detail(by_id["p-pull"], data)
+    assert "PR #417" in board._detail(by_id["p-pull"], data)
     # Every command keeps its Copy, with the ask beside it.
     assert board._detail(by_id["p-run"], data).count("data-copy=") == 4  # the id and three commands
 
@@ -492,18 +494,18 @@ def test_a_step_button_says_what_it_runs(tmp_path: Path, monkeypatch):
     _, data = _collected(tmp_path, monkeypatch, issues, _NOON, [_pull(417)])
     data["ready"] = {"p-go"}
     assert {i["id"]: _buttons(board._detail(i, data)) for i in data["issues"]} == {
-        "p-go": [("claim", "Run", "Start p-go: runs bd now")],
+        "p-go": [("claim", "Start", "Start p-go: runs bd now")],
         "p-run": [
-            ("close", "Run", "Finish p-run: runs bd now"),
-            ("unclaim", "Run", "Hand back p-run: runs bd now"),
             # A merge runs nothing by itself: the panel shows the pull, and its Confirm merges.
             ("merge", "Merge", "Merge the pull request of p-run: the panel asks you to confirm"),
+            ("close", "Finish", "Finish p-run: runs bd now"),
+            ("unclaim", "Hand back", "Hand back p-run: runs bd now"),
         ],
-        "p-done": [("reopen", "Run", "Reopen p-done: runs bd now")],
+        "p-done": [("reopen", "Reopen", "Reopen p-done: runs bd now")],
     }
     # A fix on a Needs attention row is the same step, run the same way.
     view = board._view(data, "attention", "Needs attention", set(), hidden=False)
-    assert _buttons(view) == [("unclaim", "Run", "Hand back p-run: runs bd now")]
+    assert _buttons(view) == [("unclaim", "Hand back", "Hand back p-run: runs bd now")]
 
 
 def test_a_merge_button_is_offered_for_an_open_pull_and_carries_the_bead_only(tmp_path: Path, monkeypatch):
@@ -524,6 +526,25 @@ def test_a_merge_button_is_offered_for_an_open_pull_and_carries_the_bead_only(tm
     # The verb and the bead, and nothing that names a pull: no address, no number, no command.
     assert {name: value for name, value in held.items() if name.startswith("data-")} == {"data-av-ask": "merge", "data-bead": "p-open"}
     assert not any(part in value for value in held.values() for part in ("http", "417", "gh"))
+
+
+def test_a_task_with_an_open_pull_has_a_filled_merge_button_in_its_row_and_its_details(tmp_path: Path, monkeypatch):
+    live = {"status": "in_progress", "updated_at": "2026-11-16T09:00:00Z"}
+    issues = [_issue("p-open", external_ref="gh-417", **live), _issue("p-draft", external_ref="gh-12", **live), _issue("p-none", **live)]
+    _, data = _collected(tmp_path, monkeypatch, issues, _NOON, [_pull(417), _pull(12, draft=True)])
+    table = board._table(data, "all", board.ordered(data, {i["id"] for i in data["issues"]}))
+    rows = dict(re.findall(r'<li class="orch-row">.*?data-task="([^"]+)"(.*?)</li>', table, re.S))
+    button = re.compile(r'<button class="orch-copy orch-primary" type="button" data-av-ask="merge" data-bead="([^"]+)"[^>]*>Merge</button>')
+    # Only the row whose pull can be merged has the button, and it is the filled one: the action of the row.
+    assert {bead: button.findall(row) for bead, row in rows.items()} == {"p-open": ["p-open"], "p-draft": [], "p-none": []}
+    by_id = {i["id"]: i for i in data["issues"]}
+    assert button.findall(board._detail(by_id["p-open"], data)) == ["p-open"]
+    # Still the bead and nothing that names a pull: the server finds it by the tracker's own ref.
+    assert "417" not in button.findall(rows["p-open"])[0]
+    # In the graph the task with something to merge is marked on its node, and a draft is marked as one.
+    graph = board._graph({**data, "edges": [("p-open", "p-none", "blocks"), ("p-draft", "p-none", "blocks")]}, "all", set(by_id))
+    assert '<span class="orch-pull orch-pull-ready" title="PR #417, ready to merge">PR #417 · merge</span>' in graph
+    assert '<span class="orch-pull" title="PR #12, a draft">PR #12 · draft</span>' in graph and graph.count('class="orch-pull') == 2
 
 
 def test_only_findings_with_a_safe_fix_offer_an_ask(tmp_path: Path, monkeypatch):

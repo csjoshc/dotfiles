@@ -17,6 +17,7 @@ SETUP_SCRIPTS = {
         "--dry-run": "preview every step; change nothing",
         "--wezterm": "also install WezTerm nightly",
         "--rex": "set up the Rex frontend (opt-in)",
+        "--orca": "set up Orca as a host for Herdr (opt-in)",
         "--local-llm": "install the local model (opt-in, about 17 GB)",
         "--no-sync": "skip the skill and MCP sync phase",
     }),

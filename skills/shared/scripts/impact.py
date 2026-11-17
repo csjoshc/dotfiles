@@ -671,6 +671,7 @@ def main(argv: list[str]) -> int:
     parser.add_argument("--all", action="store_true", help="run: every unit, stale or not")
     parser.add_argument("--tree", metavar="REV", help="stale: judge this commit, not the checkout")
     parser.add_argument("--inside", metavar="UNIT", help="the units that run inside this one, for its command to run")
+    # An option may sit between the action and its units (`run --all one.check`).
     args = parser.parse_intermixed_args(argv)
     top = subprocess.run(["git", "rev-parse", "--show-toplevel"], capture_output=True, text=True, check=False)
     root = Path(top.stdout.strip())

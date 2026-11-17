@@ -191,7 +191,8 @@ Not links, on purpose:
 - `~/.zshrc.d/*.zsh` is the local overlay: work tools, proxies, accounts. Never in this repo.
 - `zsh/zshrc` caches `brew shellenv`, starship, fzf and zoxide init in `${XDG_CACHE_HOME:-~/.cache}/zsh-init/`, rebuilt when a binary moves or changes; delete the folder to force a rebuild.
   `mise activate` stays uncached because its output embeds the current `PATH`.
-- Windows: `wezterm/install.ps1` junctions `wezterm/` to `%USERPROFILE%\.config\wezterm`; it also finds WinGet's App Execution Alias when WindowsApps is absent from `PATH`.
+- Windows: `wezterm/install.ps1` junctions `wezterm/`, `herdr/` and `wsl/` to `%USERPROFILE%\.config\wezterm`, `\herdr` and `\wsl`; it also finds WinGet's App Execution Alias when WindowsApps is absent from `PATH`.
+  A junction's `..` is lexical on Windows, so the config reaches `herdr/bindings.json` and `wsl/program_clone_lease.py` only through their own junctions.
 - Native PowerShell: the agent adds `agent-memory-context` to the existing all-hosts profile, invoking `bin/memory-context.sh` from the primary checkout through Git Bash.
   The profile also adds `%USERPROFILE%\.local\bin` to its process PATH when missing, so shells launched by an existing app can find the installed tools.
   Claude and Codex SessionStart callbacks invoke that function; reconcile Codex trust through `/hooks` before claiming it runs.
@@ -275,7 +276,7 @@ Apps read these at launch; press-and-hold needs a logout.
   Restart WezTerm after changing selection; existing servers and panes are never migrated or terminated.
   Missing Herdr fails visibly instead of silently starting tmux.
   Keep Homebrew `tmux` on Mac and Ubuntu `tmux` in WSL (`wsl/packages.apt`) for the explicit backup.
-  Mac setup links the entire `wezterm/herdr/` directory; Windows setup junctions the entire `wezterm/` directory.
+  Mac setup links the entire `wezterm/herdr/` directory; Windows setup junctions the entire `wezterm/` directory, and `herdr/` and `wsl/` beside it.
   Python entry points resolve those links back to the checkout to load `wsl/` helpers and `theme/palette.json`; do not copy just the launch script.
   The iTerm2 daemon snapshot includes `herdr_backend.py` because its shared lease helper imports it, even in native mode.
   Herdr config is generated privately under `~/.local/state/dotfiles/herdr` (`XDG_STATE_HOME`) and shares the manual appearance state.
@@ -342,6 +343,39 @@ Facts that do not fit a step:
 - Open a Path (Cmd+Shift+O) and Switch Project Workspace run in a pane, so they find fresh, fzf and zoxide through the login shell's PATH.
 - The diff review (Cmd+Shift+V) runs the reviewr plugin's `herdr-reviewr` from `~/.local/bin` (WezTerm above installs it); without it the action says how to install it.
 - Agent status needs no setup: the hooks below already call `wezterm-notify`, which hands a Rex pane to `rex/notify.sh`.
+
+## Orca (opt-in, Mac)
+
+Orca is a window around the Herdr client: one terminal runs Herdr and a browser tab beside it shows `av` pages (`PARITY.md`, "Orca (opt-in host)").
+A plain bootstrap run touches none of it.
+
+`dt setup --orca` (`utils/lib/orca.sh`) does what a script can, and is safe to rerun:
+
+- installs the app with Homebrew when it is missing. It has to be Orca 1.4.254 or later: before that a plugin's chord does not reach a focused terminal.
+- merges `orca/keybindings.json` into `~/.orca/keybindings.json`. Orca's own defaults, and any override of yours, come off the forwarded chords; your other shortcuts stay, Cmd+N still makes a workspace, and the file it replaced is kept beside it as `keybindings.json.pre-bootstrap.<time>`.
+- turns Orca's agent status hooks off with `orca agent hooks off`, which also removes the entries Orca wrote into agent configs: `harness/` is the one writer of agent hooks.
+- loads `orca/plugin` with `orca plugin dev load`, and prints the access Orca asks for and the command that approves it.
+
+The last two talk to the running app: with Orca closed the run ends incomplete, so open Orca and run it again.
+
+By hand, in order:
+
+1. Approve the plugin with the command the run printed.
+   It runs its own code with your account's access, reads workspaces and terminals, and types into terminals.
+   Once approved, a later edit to the code in `orca/plugin` runs without asking again, a pulled one included; a change to its commands or shortcuts asks again.
+2. Settings, from `orca/settings.json`: Background Opacity 0.95 with the window material Blur (WezTerm's dark look), terminal shortcuts Orca-first and plugins on.
+   Orca keeps them in a profile database, so no script sets them.
+3. In one workspace, open one terminal that runs the Herdr client:
+
+   ```sh
+   bash ~/dotfiles/wezterm/herdr/attach.sh
+   ```
+
+   WezTerm can stay attached to the same session.
+4. An `av` page opens beside it with `orca tab create --url <url> --split right`; `av` itself still opens the default browser.
+
+After a change to WezTerm's chords or `herdr/bindings.json`, run `python3 utils/tools/orca_plugin.py`; `tests/terminal/orca_plugin_test.py` fails until its output is committed.
+`orca/defaults.json` is Orca's Mac shortcuts at the release it names; take it again from upstream's `src/shared/keybindings/definitions-core-*.ts` when Orca changes them.
 
 ## av (agent view)
 
