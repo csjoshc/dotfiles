@@ -184,3 +184,48 @@ def test_status_touches_the_bead_of_each_ticket_in_flight(root, bd, capsys):
     assert held["updated_at"] == bd.now.isoformat() and (held["status"], held["assignee"]) == ("in_progress", "tester")
     # BARE has no bead to touch; status says so on stdout, once, and the touch adds nothing.
     assert capsys.readouterr().err == ""
+
+
+def land_all(root, bd, *done):
+    """Tickets A and B dispatched, then each of `done` left as land leaves it, with land's bead steps run."""
+    dispatch(root, "A")
+    dispatch(root, "B")
+    for name in done:
+        edit(ticket(root, name.lower()), 'Stage: "BUILD"', 'Stage: "COMPLETE"\nLanded: "abc on feature"')
+        todo.landed_bead(drive(root), name)
+    (epic,) = [item for item in beads(bd).values() if item["issue_type"] == "epic"]
+    return epic
+
+
+def test_the_epic_closes_when_the_plans_last_ticket_lands(root, bd, capsys):
+    # A gate is no implementation ticket: one still NEW does not keep the epic open.
+    dag = root / hand_built.DAG
+    dag.write_text(dag.read_text() + "| 0G | .agent-local/tickets/0g.md |\n")
+    ticket(root, "0g").write_text(ticket(root, "c").read_text().replace("id: C", "id: 0G"))
+    assert land_all(root, bd, "A")["status"] == "open"
+    edit(ticket(root, "b"), 'Stage: "BUILD"', 'Stage: "COMPLETE"')
+    todo.landed_bead(drive(root), "B")
+    (epic,) = [item for item in beads(bd).values() if item["issue_type"] == "epic"]
+    assert (epic["status"], epic["close_reason"]) == ("closed", "every ticket landed")
+    assert capsys.readouterr().err == ""
+
+
+def test_a_ticket_whose_bead_did_not_close_leaves_the_epic_open_with_one_warning(root, bd, capsys):
+    dispatch(root, "A")
+    dispatch(root, "B")
+    for name in ("a", "b"):
+        edit(ticket(root, name), 'Stage: "BUILD"', 'Stage: "COMPLETE"')
+    edit(ticket(root, "b"), f'Bead: "{fields(root, "b")["Bead"]}"', 'Bead: "t-9"')
+    todo.landed_bead(drive(root), "B")
+    (epic,) = [item for item in beads(bd).values() if item["issue_type"] == "epic"]
+    assert epic["status"] == "open"
+    assert capsys.readouterr().err.splitlines() == [
+        "todo: warning: B: bead step 'close' did not happen: no issue found matching \"t-9\""]
+
+
+def test_link_reopens_a_closed_epic_for_its_pull_request(root, bd, capsys):
+    assert land_all(root, bd, "A", "B")["status"] == "closed"
+    todo.link(root / hand_built.DAG, "7")
+    (epic,) = [item for item in beads(bd).values() if item["issue_type"] == "epic"]
+    assert (epic["status"], epic["external_ref"]) == ("open", "gh-7")
+    assert capsys.readouterr().err == ""

@@ -29,8 +29,8 @@ Bare `/todo` and `/todo auto` use this loop. `/todo auto <N>` caps tickets;
 | `review-failed` / `gate-failed` | Halt with the review evidence; a failed review requires the user's decision |
 | `failed` / `blocked` / `unknown` | Halt with the reason or missing fact; a blocked ticket needs its Unblock-Check satisfied |
 | `awaiting-review` | Review it (Build waves step 5); re-dispatch it only when a failed review halts and the user approves, or when step 6 ejects it |
-| `verified` | Run the printed land command to prepare its candidate |
-| `landing-pending` | Run `todo.py land <dag> <id>` to recover the owned candidate; run the wave-covering tests externally if evidence is missing, then pass the finished log with `land --log <log>` |
+| `verified` | Run `land.sh` (Build waves step 6) |
+| `landing-pending` | Rerun `land.sh`: it recovers the owned candidate and tests it only if evidence is missing |
 | `landing-failed` | Run `todo.py land <dag> <id>` to finish retaining evidence and disposing of the failed scratch; after the wave, rebase externally and use `dispatch --gone` |
 | `landing` | Run `todo.py land <dag> <id>` to finish report archival and guarded cleanup after the fast-forward; never pick or test it again |
 | `all-complete` | Apply the aggregate PR size/scope checkpoint in Build waves step 7 unless the last gate already did, then take the requested endpoint: print the delivery handoff, then stop (`build`) or continue into `pr-create` (`through PR`, `through merge-ready`) |
@@ -97,14 +97,15 @@ The steps below are the orchestrator's part, the judgment and the runs the helpe
    the parent never re-runs a suite on the same `state=`.
 6. **Land.** ALL VERIFIED → take tickets one at a time in DAG order.
    The feature moves only to a tested passing combination; failures never need a feature revert.
-   - Run `python3 ~/dotfiles/skills/todo/scripts/todo.py land <dag> <id>`; it prints a scratch worktree holding the candidate.
-   - In that scratch, run the union of the wave's covering suites through `longrun.sh`,
-     with `--dir` set to the primary plan's `reports/` so logs outlive both disposable worktrees.
-     Resume a live check by waiting on its own log, not by starting another run.
-   - Pass the finished log to `todo.py land <dag> <id> --log <log>`.
-     A pass fast-forwards the feature and completes the ticket; a failure ejects it and leaves the feature unchanged.
+   `~/dotfiles/skills/todo/scripts/land.sh <dag> <id> -- <check command...>` lands a ticket in these steps:
+   - `todo.py land <dag> <id>` prints a scratch worktree holding the candidate.
+   - The check, the union of the wave's covering suites, runs there through `longrun.sh`
+     with `--dir` set to the primary plan's `reports/`, so logs outlive both worktrees; a live check is waited on, never restarted.
+   - `todo.py reap <dag> <id>` ends the processes a returned builder left there (land's `live process under` names them).
+   - `todo.py land <dag> <id> --log <log>` takes the finished log:
+     a pass fast-forwards the feature and completes the ticket; a failure ejects it and leaves the feature unchanged.
      There is no failed-test override; interpret the failure against the baseline.
-   - After an interruption, rerun the same `land` command; completed steps are not repeated.
+   - After an interruption, rerun it; completed steps are not repeated.
    Once each ticket of the wave has landed or been ejected, rebase each ejected branch externally onto the feature tip,
    then run `todo.py dispatch <dag> <id> --gone`, which prints the resume brief with its landing failure.
    Every ticket's commit lands on the one feature branch and nowhere else; a

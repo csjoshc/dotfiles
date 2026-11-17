@@ -92,6 +92,11 @@ def close(run: Runner, bead: str, reason: str) -> Step:
     return _did(bead, run(["close", bead, "--reason", reason]))
 
 
+def reopen(run: Runner, bead: str) -> Step:
+    """Open again a bead that was closed; one that is open stays so, and the step happened."""
+    return _did(bead, run(["reopen", bead]))
+
+
 def link(run: Runner, bead: str, pull: int) -> Step:
     """The pull request the bead tracks, as the `gh-<n>` the board reads."""
     return _did(bead, run(["update", bead, "--external-ref", f"gh-{pull}"]))

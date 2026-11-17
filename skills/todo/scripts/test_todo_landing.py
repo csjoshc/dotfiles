@@ -310,18 +310,19 @@ def test_untrusted_evidence_never_reaches_a_promotion(tmp_path, problem):
 
 # A passing landing ready for cleanup, and a worker or a scratch whose removal could lose something.
 UNSAFE = {
-    "durable": ("landed", {}, removal("worker", durable=("memory.md",), cwds=None),
+    "durable": ("landed", {}, removal("worker", durable=("memory.md",), live=None),
                 f"durable local state at {WORKER}: memory.md"),
-    "live": ("landed", {}, removal("worker", cwds=(f"{WORKER}/src",)), f"live process under {WORKER}"),
+    "live": ("landed", {}, removal("worker", live=((7, "node", f"{WORKER}/src"), (8, "zsh", "/elsewhere"), (9, "esbuild", WORKER))),
+             f"live process under {WORKER}: node (pid 7), esbuild (pid 9); todo.py reap ends them"),
     "nested": ("landed", {}, listing(add=INNER), f"nested worktree under {WORKER}"),
     "dirty": ("landed", {"worker": "dirty"}, {}, "worker is dirty or its reviewed commit changed"),
     "foreign": ("landed", {"worker": "locked"}, {}, f"foreign, locked or ambiguous registration: {WORKER} / feature-a"),
     "unlanded": ("landed", {"worker": "two-commits"}, {},
                  "branch must be Base or one commit past Base with matching rebased patch: feature-a"),
     # The rules' other refusals: the worker or the scratch changed after land judged the worker.
-    "dirtied-since": ("landed", {}, removal("worker", dirty=True, durable=None, cwds=None),
+    "dirtied-since": ("landed", {}, removal("worker", dirty=True, durable=None, live=None),
                       f"dirty cleanup path: {WORKER}"),
-    "committed-since": ("landed", {}, removal("worker", head=EXTRA, dirty=None, durable=None, cwds=None),
+    "committed-since": ("landed", {}, removal("worker", head=EXTRA, dirty=None, durable=None, live=None),
                         f"unlanded commits at {WORKER}"),
     "locked-since": ("landed", {}, listing(lock=WORKER), f"foreign or locked cleanup registration: {WORKER}"),
     "branch-moved": ("landed", {}, {"branch_tip": EXTRA}, "worker branch has unlanded commits"),
@@ -433,7 +434,7 @@ def test_landing_resumes_from_whatever_evidence_survives(tmp_path):
     # A failed scratch that holds durable local state: the failure is recorded first, then the scratch is
     # kept, and the ticket cannot be dispatched over it.
     assert step(tmp_path, "failing-evidence-archived") == "record the failed log"
-    durable = removal("scratch", durable=("plan/",), cwds=None)
+    durable = removal("scratch", durable=("plan/",), live=None)
     assert refusal(tmp_path, "failure-recorded", seen=durable) == f"durable local state at {SCRATCH}: plan/"
     with pytest.raises(todo.TodoError) as refused:
         todo.plan_dispatch(landing(tmp_path, "failure-recorded").facts, ["A"], gone=True)

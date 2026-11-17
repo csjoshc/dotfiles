@@ -115,6 +115,20 @@ def test_a_closed_bead_carries_its_reason(bd: Any) -> None:
 
 
 @pytest.mark.pure
+def test_a_reopened_bead_is_open_again_and_keeps_what_it_tracked(bd: Any) -> None:
+    epic = beads.epic(bd, DAG, "Example plan").bead
+    assert beads.link(bd, epic, 7).happened and beads.close(bd, epic, "every ticket landed").happened
+
+    reopened, again = beads.reopen(bd, epic), beads.reopen(bd, epic)
+
+    assert (reopened.happened, again.happened) == (True, True)
+    after = bead(bd, epic)
+    assert (after["status"], after["external_ref"]) == ("open", "gh-7")
+    assert "closed_at" not in after and "close_reason" not in after
+    assert not beads.reopen(bd, "t-9").happened
+
+
+@pytest.mark.pure
 def test_a_linked_pull_request_is_the_beads_external_ref(bd: Any) -> None:
     epic = beads.epic(bd, DAG, "Example plan").bead
 
@@ -149,6 +163,7 @@ def every_step(run: Any) -> dict[str, Any]:
         "release": beads.release(run, "t-1.1"),
         "close": beads.close(run, "t-1.1", "landed"),
         "link": beads.link(run, "t-1", 7),
+        "reopen": beads.reopen(run, "t-1"),
         "touch": beads.touch(run, "t-1.1", NOON),
     }
 
@@ -177,7 +192,7 @@ def test_no_step_raises_when_bd_is_missing_slow_or_refusing(
 
     steps = every_step(beads.runner(tmp_path))
 
-    assert len(steps) == 8
+    assert len(steps) == 9
     for name, step in steps.items():
         assert not step.happened, name
         assert step.bead == "", name
@@ -249,13 +264,15 @@ def ticket_life(run: Any) -> list[bool]:
         beads.release(run, b.bead),
         beads.close(run, b.bead, "dropped"),
         beads.close(run, epic.bead, "plan merged"),
+        beads.reopen(run, epic.bead),
+        beads.reopen(run, epic.bead),  # open already
         beads.epic(run, DAG, "Example plan"),
     ]  # fmt: skip
     assert again.bead == steps[-1].bead == epic.bead and a.bead != b.bead
     return [step.happened for step in steps]
 
 
-LIFE = [True] * 10 + [False, True, True, False, True, False, True, False] + [True] * 5
+LIFE = [True] * 10 + [False, True, True, False, True, False, True, False] + [True] * 7
 
 
 def shown(text: str) -> dict[str, dict]:
