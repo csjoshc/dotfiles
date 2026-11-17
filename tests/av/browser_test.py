@@ -83,17 +83,22 @@ def av_server(tmp_path, held_ports):
         stop()
 
 
-def api_show(**named):
-    """The URL of the page the test's server opens for what `named` names, a file by `path` or an app by `url`
-    and `project`, with the session it is bound to. Never `av doc` or `av page`: they run macOS `open`, which
-    would raise the user's own browser."""
+def api_post(route, **named):
+    """What the test's server answers a POST to one route of its API, sent as the CLI sends it."""
     request = urllib.request.Request(
-        f"http://{core.HOST}:{core.api_port()}/api/show",
+        f"http://{core.HOST}:{core.api_port()}{route}",
         data=json.dumps(named).encode(),
         headers={"Authorization": f"Bearer {core.token()}", "Content-Type": "application/json"},
     )
     with urllib.request.urlopen(request, timeout=5) as answer:
-        return json.loads(answer.read())["url"]
+        return json.loads(answer.read())
+
+
+def api_show(**named):
+    """The URL of the page the test's server opens for what `named` names, a file by `path` or an app by `url`
+    and `project`, with the session it is bound to. Never `av doc` or `av page`: they run macOS `open`, which
+    would raise the user's own browser."""
+    return api_post("/api/show", **named)["url"]
 
 
 @pytest.fixture()
@@ -1918,6 +1923,177 @@ def test_a_theme_chosen_on_one_page_shows_on_a_page_of_another_origin(show, page
     assert wait_for(lambda: shell_shows() == ["", "dark", "", dark_ground], "the doc to follow the system")
 
 
+def panel_width(page) -> float:
+    return page("eval", 'document.querySelector("#av-panel").getBoundingClientRect().width')["result"]
+
+
+def fold_button(page) -> tuple[str, ...]:
+    """What the panel's fold button says: whether the panel is open, and where a press leads."""
+    return tuple(page("get", "attr", "#av-fold", name)["value"] for name in ("aria-expanded", "aria-label"))
+
+
+@pytest.mark.skipif(not shutil.which("cmark-gfm"), reason="missing: cmark-gfm")
+def test_the_fold_button_folds_the_panel_to_a_rail_and_a_reload_keeps_the_choice(show, page, tmp_path):
+    doc = tmp_path / "plan.md"
+    doc.write_text("# Plan\n\nShip it.\n")
+    page("set", "viewport", "1280", "800")
+    page("open", show(doc))
+    doc_width = 'document.querySelector(".av-doc").getBoundingClientRect().width'
+    beside_the_panel = page("eval", doc_width)["result"]
+    # The stylesheet's 320px, and the panel's one-pixel border.
+    assert (panel_width(page), fold_button(page)) == (321, ("true", "Hide the panel"))
+    page("click", "#av-fold")
+    # A rail: the button alone, and the width the panel had goes to the doc.
+    assert panel_width(page) < 50 and fold_button(page) == ("false", "Show the panel")
+    assert not page("is", "visible", "#av-status")["visible"]
+    assert page("eval", doc_width)["result"] > beside_the_panel
+    page("reload")
+    wait_for(lambda: fold_button(page)[0] == "false", "the reload to keep the panel folded")
+    assert panel_width(page) < 50
+    page("click", "#av-fold")
+    assert (panel_width(page), fold_button(page)) == (321, ("true", "Hide the panel"))
+    assert page("is", "visible", "#av-status")["visible"]
+    # The edge says where it is now, not where the rail was: 320 of 1280 pixels.
+    assert page("get", "attr", "#av-size", "aria-valuenow")["value"] == "25"
+    # A page opened without the panel has no rail either.
+    page("open", show(doc) + "?chat=off")
+    assert not page("is", "visible", "#av-fold")["visible"]
+
+
+@pytest.mark.skipif(not shutil.which("cmark-gfm"), reason="missing: cmark-gfm")
+def test_a_folded_panel_opens_for_a_draft_and_for_the_line_that_says_what_went_wrong(show, page, tmp_path):
+    doc = tmp_path / "plan.md"
+    doc.write_text("# Plan\n\nShip the `alpha` step first.\n\nThen review the **beta** step.\n")
+    page("set", "viewport", "1280", "800")
+    page("open", show(doc))
+    page("click", "#av-fold")
+    # `c` turns comment mode on with the panel folded: its toggle is out of sight, not out of use.
+    page("press", "c")
+    assert picking(page)
+    comment_on(page, ".av-doc code", "name the owner")
+    # The draft waits in the panel, with the button that sends it: the panel opens to show both.
+    wait_for(lambda: fold_button(page)[0] == "true", "the panel to open for the draft")
+    assert page("is", "visible", "#av-drafts .av-send-all")["visible"]
+
+    # A reload brings the draft back from the page's store, into a panel kept folded: it opens for it again.
+    page("click", "#av-fold")
+    page("reload")
+    wait_for(lambda: len(drafts(page)) == 1, "the reload to bring the draft back")
+    assert fold_button(page)[0] == "true"
+    comment_mode(page)
+
+    # Folded again by hand, it stays folded until it has something new to say: here, that nothing answered.
+    page("click", "#av-fold")
+    assert fold_button(page)[0] == "false"
+    page("network", "route", "**/request", "--abort")
+    page("dblclick", ".av-doc strong")
+    wait_for(lambda: box_is_open(page), "the comment box to open")
+    page("fill", "#av-comment textarea", "and the reviewer")
+    page("click", "#av-comment .av-now")
+    wait_for(lambda: fold_button(page)[0] == "true", "the panel to open for the line that says the send failed")
+    assert "Not sent" in page("get", "text", PANEL_LINE)["text"]
+
+
+@pytest.mark.skipif(not shutil.which("cmark-gfm"), reason="missing: cmark-gfm")
+def test_an_answer_that_arrives_while_the_panel_is_folded_marks_the_fold_button(show, page, tmp_path):
+    doc = tmp_path / "plan.md"
+    doc.write_text("# Plan\n\nShip it.\n")
+    page("set", "viewport", "1280", "800")
+    page("open", show(doc))
+    page("click", "#av-fold")
+    assert fold_button(page) == ("false", "Show the panel")
+    mark = 'getComputedStyle(document.querySelector("#av-fold"), "::after").content'
+    assert page("eval", mark)["result"] == "none"
+    api_post("/api/respond", path=str(doc), phase="reply", ids=[], text="Shipped.")
+    answered = ("false", "Show the panel: the agent answered")
+    wait_for(lambda: fold_button(page) == answered, "the fold button to say the agent answered")
+    assert page("eval", mark)["result"] != "none", "a dot on the button, for who reads no label"
+    page("click", "#av-fold")
+    assert fold_button(page) == ("true", "Hide the panel")
+    assert "Shipped." in page("get", "text", "#av-entries")["text"]
+    # Read now: folded again the button has no mark, and a reload, which replays the thread, adds none.
+    page("click", "#av-fold")
+    assert fold_button(page) == ("false", "Show the panel")
+    page("reload")
+    replayed = 'document.querySelector("#av-entries").textContent'
+    wait_for(lambda: "Shipped." in page("eval", replayed)["result"], "the thread to be replayed")
+    assert fold_button(page) == ("false", "Show the panel") and page("eval", mark)["result"] == "none"
+
+
+@pytest.mark.skipif(not shutil.which("cmark-gfm"), reason="missing: cmark-gfm")
+def test_a_window_too_narrow_for_both_opens_with_the_panel_folded_until_the_user_chooses(show, page, tmp_path):
+    doc = tmp_path / "plan.md"
+    doc.write_text("# Plan\n\nShip it.\n")
+    page("set", "viewport", "600", "800")
+    page("open", show(doc))
+    # No choice yet: 600px holds the page or the panel, not both, so the page gets it.
+    assert fold_button(page) == ("false", "Show the panel")
+    # With no choice made the panel follows the window.
+    page("set", "viewport", "1280", "800")
+    wait_for(lambda: fold_button(page)[0] == "true", "the panel to open in a wide window")
+    page("set", "viewport", "600", "800")
+    wait_for(lambda: fold_button(page)[0] == "false", "the panel to fold in a narrow window")
+    # Opened by hand in the narrow window, it stays open there, and a reload keeps that.
+    page("click", "#av-fold")
+    page("reload")
+    wait_for(lambda: page("is", "visible", "#av-status")["visible"], "the reloaded page to show the panel")
+    assert fold_button(page)[0] == "true"
+    # Folded by hand, the choice is what the width gives anyway: forgotten, and the window is followed again.
+    page("click", "#av-fold")
+    page("set", "viewport", "1280", "800")
+    wait_for(lambda: fold_button(page)[0] == "true", "the panel to follow the window again")
+
+
+def panel_edge(page) -> tuple[int, int]:
+    """A point on the panel's left edge, half way down an 800px window: where its resize handle is."""
+    return round(page("eval", "innerWidth")["result"] - panel_width(page)), 400
+
+
+def is_about(width, expected) -> bool:
+    """Within the panel's one-pixel border and a rounded pointer position."""
+    return abs(width - expected) <= 2
+
+
+@pytest.mark.skipif(not shutil.which("cmark-gfm"), reason="missing: cmark-gfm")
+def test_the_panels_edge_is_dragged_or_moved_by_arrow_keys_and_a_reload_keeps_the_width(show, page, tmp_path):
+    doc = tmp_path / "plan.md"
+    doc.write_text("# Plan\n\nShip it.\n")
+    page("set", "viewport", "1280", "800")
+    page("open", show(doc))
+    # The edge follows the pointer: released 480px from the window's right side, the panel is that wide.
+    drag(page, panel_edge(page), (800, 400))
+    assert is_about(panel_width(page), 480), panel_width(page)
+    page("reload")
+    wait_for(lambda: is_about(panel_width(page), 480), "the reload to keep the panel's width")
+    # Neither side is dragged away: the page keeps 200px and the panel 240px.
+    drag(page, panel_edge(page), (10, 400))
+    assert is_about(panel_width(page), 1080), panel_width(page)
+    # The width kept is the one the panel got, not the one asked for: a wider window shows the same panel.
+    page("set", "viewport", "1600", "800")
+    assert is_about(panel_width(page), 1080), panel_width(page)
+    page("set", "viewport", "1280", "800")
+    drag(page, panel_edge(page), (1275, 400))
+    assert is_about(panel_width(page), 240), panel_width(page)
+    # From the keyboard the edge moves 16px a press: left widens the panel, right narrows it.
+    page("focus", "#av-size")
+    page("press", "ArrowLeft")
+    page("press", "ArrowLeft")
+    assert is_about(panel_width(page), 272), panel_width(page)
+    page("press", "ArrowRight")
+    assert is_about(panel_width(page), 256), panel_width(page)
+    # The handle says where it is as a share of the window: 256 of 1280 pixels.
+    assert page("get", "attr", "#av-size", "aria-valuenow")["value"] == "20"
+
+
+def test_the_panels_edge_is_dragged_over_a_framed_page(page, report_page):
+    # The pointer crosses the frame, a window of another origin: the edge still follows it.
+    page("set", "viewport", "1280", "800")
+    drag(page, panel_edge(page), (800, 400))
+    assert is_about(panel_width(page), 480), panel_width(page)
+    frame_width = page("eval", 'document.querySelector(".av-frame").getBoundingClientRect().width')["result"]
+    assert is_about(frame_width, 800), frame_width
+
+
 ASKED = 1  # the row of a page with an ask button that the test selects to learn the page's bridge is there
 
 
@@ -2322,6 +2498,19 @@ def test_a_press_on_merge_shows_the_pull_in_the_panel_and_merges_nothing(gh, sho
 # How the text of a done merge starts on a board whose project is no git checkout: gh's line, then that
 # the checkout was left alone, and git's own words for why after it.
 NO_CHECKOUT = "Merged pull request #7 <b>. The checkout was left alone: git could not name the project's primary checkout: fatal: not a git repository"
+
+
+def test_a_press_on_merge_opens_a_folded_panel_to_show_the_pull(gh, show, page, tmp_path):
+    merge_board(show, page, tmp_path)
+    page("click", "#av-fold")
+    assert fold_button(page)[0] == "false"
+    click_at(page, at(0, 20))
+    confirm_is_offered(page)
+    # Confirm is in the panel alone: a press on Merge that showed nothing would look like a button that does nothing.
+    assert fold_button(page)[0] == "true"
+    assert page("is", "visible", "#av-merge .av-confirm")["visible"]
+    page("click", "#av-merge .av-cancel")
+    assert gh.merges() == []
 
 
 def test_confirm_in_the_panel_merges_the_pull_it_showed(gh, show, page, tmp_path):

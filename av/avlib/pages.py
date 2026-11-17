@@ -127,14 +127,32 @@ def _css() -> str:
 .av-doc a {{ color: var(--accent); }}
 .av-doc .footnotes {{ font-size: 12px; border-top: 1px solid var(--s1); }}
 .av-doc .footnotes ol {{ padding-left: 16px; }}
-#av-panel {{ width: 320px; flex: none; background: var(--bg2); border-left: 1px solid var(--s0);
+/* The width is the user's, set by dragging the panel's edge. The limits that leave panel and page
+   each usable are here alone: the client sets the variable and reads the result. */
+#av-panel {{ width: clamp(240px, var(--av-panel-width, 320px), calc(100vw - 200px)); flex: none;
+  background: var(--bg2); border-left: 1px solid var(--s0);
   display: flex; flex-direction: column; height: 100vh; position: sticky; top: 0; }}
+/* The panel's edge, wider than the line it shows so a pointer can take hold of it. The line is
+   drawn over the panel's border while the edge is pointed at, dragged, or has the keyboard. */
+#av-size {{ position: absolute; top: 0; bottom: 0; left: -4px; width: 7px; cursor: col-resize; touch-action: none; }}
+#av-size:is(:hover, :focus-visible, .av-held) {{ outline: 0;
+  background: linear-gradient(to right, transparent 3px, var(--accent) 3px 5px, transparent 5px); }}
 #av-panel.av-hidden {{ display: none; }}
-/* The panel's first row: the theme toggle, what the session is doing, and the Comment toggle. */
-#av-theme {{ display: grid; place-items: center; width: 26px; height: 26px; margin-left: .5em; padding: 0;
+/* Folded, the panel is a rail that holds the fold button alone: the page gets the width. */
+:root[data-av-panel="folded"] #av-panel {{ width: auto; }}
+:root[data-av-panel="folded"] #av-panel > :not(#av-head),
+:root[data-av-panel="folded"] #av-head > :not(#av-fold) {{ display: none; }}
+:root[data-av-panel="folded"] #av-head {{ padding: .4em; border-bottom: 0; }}
+:root[data-av-panel="folded"] #av-fold {{ margin-left: 0; }}
+/* The panel's first row: fold button, theme toggle, the session's state, Comment toggle. */
+#av-fold, #av-theme {{ display: grid; place-items: center; width: 26px; height: 26px; margin-left: .5em; padding: 0;
   background: none; color: var(--dim); border: 1px solid transparent; border-radius: 4px; cursor: pointer; }}
-#av-theme:hover {{ color: var(--fg); border-color: var(--s1); }}
-#av-theme svg {{ width: 15px; height: 15px; }}
+#av-fold:hover, #av-theme:hover {{ color: var(--fg); border-color: var(--s1); }}
+/* A dot on the fold button: the agent answered while the panel was folded. */
+#av-fold {{ position: relative; }}
+#av-fold.av-unread::after {{ content: ""; position: absolute; top: 1px; right: 1px; width: 7px; height: 7px;
+  border-radius: 50%; background: var(--accent); }}
+#av-fold svg, #av-theme svg {{ width: 15px; height: 15px; }}
 /* The mark is where a press leads: a sun while the page is dark, a moon while it is light. */
 #av-theme .av-moon, :root[data-av-shown="light"] #av-theme .av-sun {{ display: none; }}
 :root[data-av-shown="light"] #av-theme .av-moon {{ display: block; }}
@@ -209,7 +227,7 @@ def _css() -> str:
    into a page and took that page's text colour. */
 #av-failed {{ border: 1px solid var(--err); border-radius: 4px; padding: .4em .6em; margin: .5em .8em;
   color: var(--fg); font-size: 13px; overflow-wrap: anywhere; }}
-#av-theme:focus-visible, #av-pick:focus-visible, #av-drafts button:focus-visible, #av-comment button:focus-visible,
+#av-fold:focus-visible, #av-theme:focus-visible, #av-pick:focus-visible, #av-drafts button:focus-visible, #av-comment button:focus-visible,
 #av-merge button:focus-visible {{
   outline: 2px solid var(--accent); outline-offset: 2px; }}
 """
@@ -217,7 +235,11 @@ def _css() -> str:
 
 _PANEL_HTML = """
 <aside id="av-panel"{hidden}>
+  <div id="av-size" role="separator" aria-orientation="vertical" aria-label="Panel width" tabindex="0"></div>
   <div id="av-head">
+    <button id="av-fold" type="button" aria-expanded="true" aria-label="Hide the panel" title="Hide or show the panel">
+      <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round" aria-hidden="true"><rect x="1.75" y="2.75" width="12.5" height="10.5" rx="1.5"/><path d="M10 2.75v10.5"/></svg>
+    </button>
     <button id="av-theme" type="button" aria-label="Switch theme" title="Switch between light and dark">
       <svg class="av-sun" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" aria-hidden="true"><circle cx="8" cy="8" r="2.8"/><path d="M8 1.5v1.6M8 12.9v1.6M1.5 8h1.6M12.9 8h1.6M3.4 3.4l1.1 1.1M11.5 11.5l1.1 1.1M3.4 12.6l1.1-1.1M11.5 4.5l1.1-1.1"/></svg>
       <svg class="av-moon" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round" aria-hidden="true"><path d="M13.5 9.6A5.8 5.8 0 0 1 6.4 2.5a5.8 5.8 0 1 0 7.1 7.1z"/></svg>

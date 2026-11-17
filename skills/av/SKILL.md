@@ -31,6 +31,7 @@ The file on disk is the source of truth: the page re-renders when it changes, so
 
 Every page has a light/dark toggle at the top of the panel; with no choice made the page follows the system.
 The choice is one for every page: the av server keeps it, so a doc, an HTML page and the board all open in it, and a page that is already open takes it at its next load.
+The button at the panel's top left folds it to a rail, and its left edge drags to set its width; a window under 720px wide opens with the panel folded, and `c` still starts a comment there.
 A doc, a diff and the board follow it. An HTML page you write follows it when its dark and light colours hang on `:root[data-av-theme="dark"]` and `:root[data-av-theme="light"]` (no attribute: the system decides); an app is left as it is.
 
 ## Open a running app
