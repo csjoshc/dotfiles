@@ -55,6 +55,33 @@
   ]
  },
  {
+  "call": "reclaim --id a",
+  "status": 0,
+  "beads": {
+   "a": [
+    "in_progress",
+    true,
+    true,
+    false
+   ],
+   "b": [
+    "open",
+    false,
+    false,
+    false
+   ],
+   "epic": [
+    "open",
+    false,
+    false,
+    false
+   ]
+  },
+  "ready": [
+   "epic"
+  ]
+ },
+ {
   "call": "update a --claim",
   "status": 0,
   "beads": {
@@ -166,6 +193,34 @@
  {
   "call": "unclaim a",
   "status": 1,
+  "beads": {
+   "a": [
+    "open",
+    false,
+    false,
+    false
+   ],
+   "b": [
+    "open",
+    false,
+    false,
+    false
+   ],
+   "epic": [
+    "open",
+    false,
+    false,
+    false
+   ]
+  },
+  "ready": [
+   "a",
+   "epic"
+  ]
+ },
+ {
+  "call": "reclaim --id a",
+  "status": 0,
   "beads": {
    "a": [
     "open",

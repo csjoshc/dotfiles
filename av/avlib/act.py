@@ -45,6 +45,7 @@ _CALLS: dict[str, Callable[[str], list[str]]] = {
     "close": lambda bead: ["bd", "close", bead, "--reason", REASON],
     "unclaim": lambda bead: ["bd", "unclaim", bead],
     "reopen": lambda bead: ["bd", "reopen", bead],
+    "reclaim": lambda bead: ["bd", "reclaim", "--id", bead],
 }
 
 # The dialog a merge waits on, for macOS's osascript. The text is fixed: what it shows of a pull are

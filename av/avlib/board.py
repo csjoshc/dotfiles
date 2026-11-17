@@ -492,7 +492,7 @@ def _table(data: dict, run: str, rows: list[tuple[dict, int]], history: bool = F
 
 # What a step button's label calls its verb. The av server runs that verb's one bd call on a press
 # (act.py has the calls).
-_RUNS = {"claim": "Start", "close": "Finish", "unclaim": "Hand back", "reopen": "Reopen"}
+_RUNS = {"claim": "Start", "close": "Finish", "unclaim": "Hand back", "reopen": "Reopen", "reclaim": "Reclaim"}
 
 
 def _ask(verb: str, bead: str, detail: str, primary: bool = False) -> str:
@@ -547,7 +547,7 @@ def _copy(text: str, label: str, shown: str) -> str:
 
 # The verb a finding's command runs, for the rules whose fix is one safe call on one bead. A missing
 # ticket needs a decision, and pruning old beads deletes for good: neither is run by one press.
-_FIXES = {"merged": "close", "stale-claim": "unclaim", "parent-done": "close"}
+_FIXES = {"merged": "close", "stale-claim": "reclaim", "parent-done": "close"}
 
 
 def _attention(data: dict, title: str, hidden: bool) -> str:

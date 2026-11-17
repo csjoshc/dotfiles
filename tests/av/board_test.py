@@ -494,7 +494,7 @@ def test_the_attention_view_lists_each_finding_with_its_fix(tmp_path: Path, monk
     assert 'id="r-attention-p-1" name="p-1" data-task="p-1" aria-pressed="false"' in view
     assert '<span class="orch-row-title">&lt;held&gt;</span>' in view
     merged = 'bd close p-1 --reason "PR #417 merged"'
-    assert f'data-copy="{escape(merged)}"' in view and 'data-copy="bd unclaim p-2"' in view
+    assert f'data-copy="{escape(merged)}"' in view and 'data-copy="bd reclaim --id p-2"' in view
     assert "orch-board" not in view
 
 
@@ -673,9 +673,10 @@ def test_a_step_button_says_what_it_runs(tmp_path: Path, monkeypatch):
         ],
         "p-done": [("reopen", "Reopen", "Reopen p-done: runs bd now")],
     }
-    # A fix on a Needs attention row is the same step, run the same way.
+    # A fix on a Needs attention row runs its own verb the same way: a reclaim, not a hand-back,
+    # because only it releases a claim another actor holds.
     view = board._view(data, "attention", "Needs attention", set(), hidden=False)
-    assert _buttons(view) == [("unclaim", "Hand back", "Hand back p-run: runs bd now")]
+    assert _buttons(view) == [("reclaim", "Reclaim", "Reclaim p-run: runs bd now")]
 
 
 def test_a_merge_button_is_offered_for_an_open_pull_and_carries_the_bead_only(tmp_path: Path, monkeypatch):
@@ -730,7 +731,7 @@ def test_only_findings_with_a_safe_fix_offer_an_ask(tmp_path: Path, monkeypatch)
     view = board._view(data, "attention", "Needs attention", set(), hidden=False)
     assert _asks(view) == [
         ("close", "p-1", 'bd close p-1 --reason "PR #417 merged"'),
-        ("unclaim", "p-2", "bd unclaim p-2"),
+        ("reclaim", "p-2", "bd reclaim --id p-2"),
         ("close", "p-3", 'bd close p-3 --reason "all children closed"'),
     ]
 
@@ -809,7 +810,7 @@ def _north() -> dict:
         ],
         ready=["n-go"],
     )
-    data["findings"] = [{"bead": "n-run", "rule": "stale-claim", "what": "Claimed.", "command": "bd unclaim n-run"}]
+    data["findings"] = [{"bead": "n-run", "rule": "stale-claim", "what": "Claimed.", "command": "bd reclaim --id n-run"}]
     return data
 
 

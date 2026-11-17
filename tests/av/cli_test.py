@@ -278,10 +278,10 @@ def test_board_sweep_prints_findings_and_opens_nothing(surfaces, monkeypatch, ca
     monkeypatch.setattr(av.board, "_bd", lambda project, *args: answers[args[0]])
     monkeypatch.setattr(av.board, "ensure_watcher", lambda top: record["started"].append("watcher"))
     cli("board", "sweep")
-    assert capsys.readouterr().out == "p-1\tstale-claim\tbd unclaim p-1\n"
+    assert capsys.readouterr().out == "p-1\tstale-claim\tbd reclaim --id p-1\n"
     cli("board", "sweep", "--json")
     [found] = json.loads(capsys.readouterr().out)
-    assert found["bead"] == "p-1" and found["rule"] == "stale-claim" and found["command"] == "bd unclaim p-1"
+    assert found["bead"] == "p-1" and found["rule"] == "stale-claim" and found["command"] == "bd reclaim --id p-1"
     assert found["what"]
     # Both ran to the end (exit 0) with no server, watcher, page or browser.
     assert record == {"started": [], "bound": [], "browser": []}

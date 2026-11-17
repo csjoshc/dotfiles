@@ -92,8 +92,11 @@ def findings(data: dict, now: datetime) -> list[dict]:
             else:
                 find(bead, "merged", f"PR #{number} is merged and the task is not closed.", f'bd close {bead} --reason "PR #{number} merged"')
         quiet = _age(i.get("updated_at"), now)
-        if i.get("status") == "in_progress" and quiet is not None and quiet >= STALE:
-            find(bead, "stale-claim", f"Claimed, with no update for {quiet.days} days.", f"bd unclaim {bead}")
+        # A live lease means a worker still heartbeats: quiet is not abandoned then, and reclaim could
+        # not act on it. A claim whose export carries no lease (old tracker, hand-set status) is dead.
+        dead = _age(i.get("lease_expires_at"), now)
+        if i.get("status") == "in_progress" and quiet is not None and quiet >= STALE and (dead is None or dead >= timedelta(0)):
+            find(bead, "stale-claim", f"Claimed, with no update for {quiet.days} days.", f"bd reclaim --id {bead}")
         kids = children.get(bead, [])
         if live and kids and not any(status[k] in LIVE for k in kids):
             count = "Its one child is" if len(kids) == 1 else f"All {len(kids)} of its children are"

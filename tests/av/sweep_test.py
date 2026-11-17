@@ -56,8 +56,27 @@ def test_a_claim_quiet_for_two_days_is_stale():
     ]
     found = sweep.findings(_data(issues), NOW)
     assert [(f["bead"], f["rule"], f["command"]) for f in found] == [
-        ("p-old", "stale-claim", "bd unclaim p-old"),
-        ("p-edge", "stale-claim", "bd unclaim p-edge"),
+        ("p-old", "stale-claim", "bd reclaim --id p-old"),
+        ("p-edge", "stale-claim", "bd reclaim --id p-edge"),
+    ]
+
+
+def test_a_quiet_claim_whose_lease_is_still_live_is_not_stale():
+    issues = [
+        # Quiet for days but heartbeating: the lease is still ahead, so a worker holds it — quiet
+        # is not abandoned, and its reclaim could not act.
+        _issue("p-live", status="in_progress", updated_at="2026-11-10T12:00:00Z", lease_expires_at="2026-11-17T12:00:00Z"),
+        # As quiet, with the lease dead an hour: flagged. The claim's heartbeat moves it, so a stale
+        # heartbeat_at beside a live lease still leaves it alone.
+        _issue("p-dead", status="in_progress", updated_at="2026-11-10T12:00:00Z", lease_expires_at="2026-11-16T11:00:00Z"),
+        _issue("p-beat", status="in_progress", updated_at="2026-11-10T12:00:00Z", heartbeat_at="2026-11-15T12:00:00Z", lease_expires_at="2026-11-17T12:00:00Z"),
+        # No lease on the export (an old tracker, a hand-set status) counts as dead.
+        _issue("p-none", status="in_progress", updated_at="2026-11-10T12:00:00Z"),
+    ]
+    found = sweep.findings(_data(issues), NOW)
+    assert [(f["bead"], f["rule"], f["command"]) for f in found] == [
+        ("p-dead", "stale-claim", "bd reclaim --id p-dead"),
+        ("p-none", "stale-claim", "bd reclaim --id p-none"),
     ]
 
 
@@ -167,11 +186,11 @@ def test_a_merged_finding_with_a_command_is_applied():
 
 
 def test_a_stale_claim_is_released_with_a_note_from_the_board():
-    stale = _found("p-1", "stale-claim", "bd unclaim p-1")
+    [stale] = sweep.findings(_data([_issue("p-1", status="in_progress", updated_at="2026-11-10T12:00:00Z")]), NOW)
     calls, run = _runner()
     assert sweep.apply([stale], run) == [stale]
     [release, note] = calls
-    assert release == ["bd", "unclaim", "p-1"]
+    assert release == ["bd", "reclaim", "--id", "p-1"]
     assert note[:3] == ["bd", "note", "p-1"] and len(note) == 4
     assert "board" in note[3] and "2 days" in note[3]
 
@@ -190,8 +209,12 @@ def test_only_the_two_safe_fixes_are_ever_run():
 
 
 def test_a_fix_bd_refuses_is_not_applied():
-    found = [_found("p-1", "merged", 'bd close p-1 --reason "PR #417 merged"'), _found("p-2", "stale-claim", "bd unclaim p-2")]
-    calls, run = _runner(refuse=("close", "unclaim"))
+    issues = [
+        _issue("p-1", external_ref="gh-417"),
+        _issue("p-2", status="in_progress", updated_at="2026-11-10T12:00:00Z"),
+    ]
+    found = sweep.findings(_data(issues, pulls={"p-1": _pull(417, "merged")}), NOW)
+    calls, run = _runner(refuse=("close", "reclaim"))
     assert sweep.apply(found, run) == []
     # Each fix was tried once, and the release that did not happen got no note.
-    assert [argv[1:3] for argv in calls] == [["close", "p-1"], ["unclaim", "p-2"]]
+    assert [argv[1] for argv in calls] == ["close", "reclaim"]

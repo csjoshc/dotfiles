@@ -2,14 +2,22 @@
 
 It answers the `bd` calls the board reads with (`export`, `ready --json`, the preview of a prune) and
 the ones the board hands over to move a task on (`update --claim`, `note`, `unclaim`, `close`, `reopen`,
-`export -o`, `prune`). A call it does not know raises, so a board that starts offering a new command
-fails its tests until the fake and its recording learn it.
+`reclaim --id`, `export -o`, `prune`). A call it does not know raises, so a board that starts offering a
+new command fails its tests until the fake and its recording learn it.
+
+A claim takes bd's lease: `lease_expires_at` a TTL out and `heartbeat_at` stamped, renewed by claiming
+again, so `pass_time` expires it the way a dead worker's does. `reclaim` is the reaper: it releases an
+in-progress bead whose lease died, whoever holds it, and answers 0 having changed nothing while the
+lease is live or the bead is not held.
 
 Contract: tests/av/fixtures/recorded-bd-trace.json, the real bd's answers to SCRIPT below
 (bd_contract_test.py holds this fake to that file, and the file to the installed bd).
 `prune` by age is not in the recording, since a real bead cannot be aged in a test: it follows
 `bd prune --help` (closed beads older than the duration are deleted; the duration must be positive).
-The preview's answer is bd 1.3.4's: `prune_count` when a prune would take some, `pruned_count` of 0 when none.
+The reclaim that releases is not either, since a real lease cannot be expired in a test: it follows
+`bd reclaim --help` (a stale lease's issue goes back to open with no assignee). The two `reclaim --id`
+calls the script does record are the no-ops. The preview's answer is bd 1.3.4's: `prune_count` when a
+prune would take some, `pruned_count` of 0 when none.
 A word of the script that starts with `@` is a path under the directory the script runs in.
 """
 
@@ -22,6 +30,7 @@ from datetime import datetime, timedelta
 from pathlib import Path
 
 LIVE = ("open", "in_progress")
+LEASE = timedelta(minutes=5)  # bd's claim TTL, as 1.3.4 writes it; `pass_time` expires it
 
 # The tracker the script runs on: (name, type, parent), then (later, earlier) for "later waits on earlier".
 SCAFFOLD = [("epic", "epic", None), ("a", "task", "epic"), ("b", "task", "epic")]
@@ -29,11 +38,13 @@ BLOCKS = [("b", "a")]
 # Every call the board hands over, on beads in each state that matters, refusals included.
 SCRIPT = [
     ("update", "a", "--claim"),
+    ("reclaim", "--id", "a"),  # the claim's lease is live: nothing to reclaim
     ("update", "a", "--claim"),  # held already: asked again
     ("note", "a", "half way"),
     ("note", "a", ""),  # a note with no text
     ("unclaim", "a"),
     ("unclaim", "a"),  # not held
+    ("reclaim", "--id", "a"),  # still not held: nothing to reclaim
     ("update", "b", "--claim"),  # a task that waits on another can still be claimed
     ("close", "b", "--reason", "x"),  # and cannot be closed while it waits
     ("close", "epic", "--reason", "x"),  # nor can a parent with open children
@@ -138,6 +149,8 @@ class FakeBd:
         call = {"note": self._note, "unclaim": self._unclaim, "close": self._close, "reopen": self._reopen}.get(verb)
         if verb == "update" and rest[1:] == ["--claim"]:
             return self._claim(rest[0])
+        if verb == "reclaim" and rest[:1] == ["--id"] and len(rest) == 2 and rest[1] in self.beads:
+            return self._reclaim(self.beads[rest[1]])
         if verb == "prune" and len(rest) == 3 and (rest[0], rest[2]) == ("--older-than", "--force"):
             return self._prune(rest[1])
         if (verb, *rest) == PREVIEW:
@@ -155,6 +168,18 @@ class FakeBd:
         if b["status"] == "open":
             b.update(status="in_progress", assignee="tester", started_at=self.now.isoformat())
             self._touch(b)
+        # bd's claim carries a lease, renewed by claiming again: this is what goes stale.
+        b["lease_expires_at"] = (self.now + LEASE).isoformat()
+        b["heartbeat_at"] = self.now.isoformat()
+        return 0
+
+    def _reclaim(self, b: dict) -> int:
+        expires = b.get("lease_expires_at")
+        if b["status"] == "in_progress" and not (expires and datetime.fromisoformat(expires) > self.now):
+            b["status"] = "open"
+            for field in ("assignee", "started_at", "lease_expires_at", "heartbeat_at"):
+                b.pop(field, None)
+            self._touch(b)
         return 0
 
     def _note(self, b: dict, rest: list[str]) -> int:
@@ -171,8 +196,8 @@ class FakeBd:
         if b["status"] != "in_progress":
             return 1  # bd refuses to release what no one holds
         b["status"] = "open"
-        b.pop("assignee", None)
-        b.pop("started_at", None)
+        for field in ("assignee", "started_at", "lease_expires_at", "heartbeat_at"):
+            b.pop(field, None)
         self._touch(b)
         return 0
 

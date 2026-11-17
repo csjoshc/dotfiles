@@ -277,7 +277,7 @@ def test_a_press_on_each_step_does_what_the_command_beside_it_does(world: World,
         ("Hand it back", "unclaim"),
         ("Reopen it", "reopen"),
         ("sweep", "close"),
-        ("sweep", "unclaim"),
+        ("sweep", "reclaim"),
     }
 
 
@@ -332,10 +332,26 @@ def test_a_refresh_releases_a_claim_quiet_for_two_days(world: World, fixes):
     world.bd.run(f"bd update {fresh} --claim")
     world.bd.pass_time(days=1)
     html = _refreshed(world)
-    assert [argv[1:3] for argv in fixes] == [["unclaim", quiet], ["note", quiet]]
+    assert fixes[0] == ["bd", "reclaim", "--id", quiet]
+    assert [argv[1] for argv in fixes] == ["reclaim", "note"] and fixes[1][2] == quiet
     assert "board" in world.bd.beads[quiet]["notes"] and "notes" not in world.bd.beads[fresh]
     assert (world.state(quiet), world.state(fresh)) == ("ready", "running")
     assert (_shown(html, quiet), _shown(html, fresh)) == ("ready", "running") and _attention(html) == ""
+
+
+def test_a_refresh_releases_a_stale_claim_another_actor_holds(world: World, fixes):
+    # The defect: `bd unclaim` refuses a claim under another actor name; `bd reclaim --id` clears it.
+    quiet = world.bd.create("quiet")
+    world.bd.run(f"bd update {quiet} --claim")
+    world.bd.beads[quiet]["assignee"] = "another-actor"
+    world.bd.pass_time(days=3)  # quiet for STALE, and the claim's lease long dead
+    html = _refreshed(world)
+    assert fixes[0] == ["bd", "reclaim", "--id", quiet]
+    assert [argv[1] for argv in fixes] == ["reclaim", "note"] and fixes[1][2] == quiet
+    # Released whoever holds it: open with no assignee, and the finding is gone.
+    bead = world.bd.beads[quiet]
+    assert (bead["status"], bead.get("assignee")) == ("open", None)
+    assert world.findings() == [] and _attention(html) == "" and _shown(html, quiet) == "ready"
 
 
 def test_a_refresh_leaves_a_merged_task_that_something_still_keeps_open(world: World, fixes):

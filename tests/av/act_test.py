@@ -77,6 +77,8 @@ def test_each_verb_runs_its_one_fixed_call_on_the_bead(tracker: Tracker):
     # In an order bd takes each in. The calls are the recording's (fake_bd.SCRIPT), written out here.
     expected = {
         "claim": ["bd", "update", bead, "--claim"],
+        # A reclaim on a live lease is a no-op that still answers done.
+        "reclaim": ["bd", "reclaim", "--id", bead],
         "unclaim": ["bd", "unclaim", bead],
         "close": ["bd", "close", bead, "--reason", "Closed from the board"],
         "reopen": ["bd", "reopen", bead],
@@ -87,18 +89,19 @@ def test_each_verb_runs_its_one_fixed_call_on_the_bead(tracker: Tracker):
         assert (answer.done, answer.said) == (True, f"did {expected[verb][1]}")
         statuses.append(tracker.bd.beads[bead]["status"])
     assert tracker.calls == [(tracker.project, argv) for argv in expected.values()]
-    assert statuses == ["in_progress", "open", "closed", "open"]
-    # The table holds these four and no other.
+    assert statuses == ["in_progress", "in_progress", "open", "closed", "open"]
+    # The table holds these five and no other.
     assert sorted(act.CLIENT["verbs"]) == sorted(expected)
 
 
 @pytest.mark.parametrize("verb", ["merge", "note", "prune", "", "Claim", "claim ", None, 5, ["claim"]])
-def test_a_verb_outside_the_four_runs_nothing(tracker: Tracker, verb):
+def test_a_verb_outside_the_five_runs_nothing(tracker: Tracker, verb):
     bead = tracker.bd.create("one task")
     before = copy.deepcopy(tracker.bd.beads)
     with pytest.raises(act.Refused):
         act.step(tracker.project, verb, bead)
     assert tracker.calls == [] and tracker.bd.beads == before
+    assert len(act.CLIENT["verbs"]) == 5
 
 
 @pytest.mark.parametrize(
@@ -123,12 +126,15 @@ def test_a_bead_the_tracker_does_not_hold_runs_nothing(tracker: Tracker, named):
     tracker.bd.beads["t-m"] = {"_type": "memory", "id": "t-m", "dependencies": []}
     before = copy.deepcopy(tracker.bd.beads)
     for bead in (named, "t-m"):
-        for verb in ("claim", "close", "unclaim", "reopen"):
+        for verb in ("claim", "close", "unclaim", "reopen", "reclaim"):
             with pytest.raises(act.Refused):
                 act.step(tracker.project, verb, bead)
     assert tracker.calls == [] and tracker.bd.beads == before
     # The held id itself is taken.
     assert act.step(tracker.project, "claim", "t-10").done
+    # Its claim's lease still lives, so the reclaim answers done having changed nothing.
+    assert act.step(tracker.project, "reclaim", "t-10").done
+    assert tracker.bd.beads["t-10"]["status"] == "in_progress"
 
 
 def test_a_tracker_that_cannot_be_read_runs_nothing(tracker: Tracker, monkeypatch: pytest.MonkeyPatch):
