@@ -4,6 +4,8 @@
 #   2. %USERPROFILE%\.config\wezterm becomes a directory junction to <checkout>\wezterm, so
 #      editing the repo edits the live config. A junction needs no developer mode or admin, which
 #      a symlink does. An existing real directory is moved aside, never deleted.
+#      %USERPROFILE%\.config\herdr and \wsl become junctions to <checkout>\herdr and \wsl too: a
+#      junction's `..` is lexical on Windows, so the config reaches those folders only through them.
 #   3. A local.lua is created for per-machine overrides if there is none.
 #   4. -AgentHooks: the Windows side of harness/claude.py (same managed.json data). Adds Claude Code's Notification (waiting),
 #      StopFailure (error) and Stop (done) hooks running notify.ps1 to %USERPROFILE%\.claude\
@@ -22,6 +24,10 @@ $ErrorActionPreference = 'Stop'
 
 $here = Split-Path -Parent $MyInvocation.MyCommand.Path
 $target = Join-Path $HOME '.config\wezterm'
+# Top-level folders the config climbs to with `..` (tests/repo/windows_reach_test.py holds this to the Lua).
+$siblings = 'herdr', 'wsl'
+$links = [ordered]@{ $target = $here }
+foreach ($name in $siblings) { $links[(Join-Path $HOME ".config\$name")] = Join-Path (Split-Path -Parent $here) $name }
 $stamp = Get-Date -Format 'yyyyMMdd-HHmmss'
 $problems = 0
 
@@ -40,15 +46,32 @@ function Run($what, [scriptblock] $block) {
 # WezTerm reads this file first if it exists and would shadow the linked config.
 $shadow = Join-Path $HOME '.wezterm.lua'
 
-function Link-State {
-    $item = Get-Item -LiteralPath $target -ErrorAction SilentlyContinue
+function Link-State($link, $want) {
+    $item = Get-Item -LiteralPath $link -ErrorAction SilentlyContinue
     if (-not $item) { return 'MISSING' }
     if ($item.LinkType -in @('Junction', 'SymbolicLink')) {
         $dest = ($item.Target | Select-Object -First 1)
-        if ($dest -and ((Resolve-Path $dest).Path -eq (Resolve-Path $here).Path)) { return 'ok' }
+        if ($dest -and ((Resolve-Path $dest).Path -eq (Resolve-Path $want).Path)) { return 'ok' }
         return "WRONG -> $dest"
     }
     return 'REPLACED (real directory)'
+}
+
+# A wrong link is removed, not moved: moving a junction moves the link, not the files.
+function Ensure-Link($link, $want) {
+    $state = Link-State $link $want
+    if ($state -eq 'ok') { Say "ok       $link -> $want"; return }
+    if ($state -ne 'MISSING') {
+        $aside = "$link.pre-bootstrap.$stamp"
+        Run "move     $link -> $aside" {
+            $item = Get-Item -LiteralPath $link
+            if ($item.LinkType) { $item.Delete() } else { Move-Item -LiteralPath $link -Destination $aside }
+        }
+    }
+    Run "junction $link -> $want" {
+        New-Item -ItemType Directory -Path (Split-Path -Parent $link) -Force | Out-Null
+        New-Item -ItemType Junction -Path $link -Target $want | Out-Null
+    }
 }
 
 # Claude Code hooks: event -> the notify.ps1 command for it. The events, command and matcher come
@@ -119,8 +142,10 @@ if ($Check) {
         if (Get-Command $exe -ErrorAction SilentlyContinue) { Say "ok       $exe on PATH" }
         else { Say "MISSING  $exe not on PATH"; $problems++ }
     }
-    $state = Link-State
-    if ($state -eq 'ok') { Say "ok       $target -> $here" } else { Say "$state  $target (want a junction to $here)"; $problems++ }
+    foreach ($link in $links.Keys) {
+        $state = Link-State $link $links[$link]
+        if ($state -eq 'ok') { Say "ok       $link -> $($links[$link])" } else { Say "$state  $link (want a junction to $($links[$link]))"; $problems++ }
+    }
     if (Test-Path -LiteralPath $shadow) { Say "SHADOW   $shadow exists; WezTerm loads it instead of the linked config"; $problems++ }
     if (Test-Path -LiteralPath (Join-Path $target 'local.lua')) { Say "ok       local.lua present" } else { Say "note     no local.lua (optional)" }
     if (Test-Path -LiteralPath $settingsPath) {
@@ -178,23 +203,7 @@ if (-not (Get-Command git -ErrorAction SilentlyContinue)) {
     }
 } else { Say 'ok       git installed' }
 
-$state = Link-State
-if ($state -eq 'ok') {
-    Say "ok       $target -> $here"
-} else {
-    if ($state -ne 'MISSING') {
-        $aside = "$target.pre-bootstrap.$stamp"
-        Run "move     $target -> $aside" {
-            # A wrong junction is removed, not moved: moving a junction moves the link, not the files.
-            $item = Get-Item -LiteralPath $target
-            if ($item.LinkType) { $item.Delete() } else { Move-Item -LiteralPath $target -Destination $aside }
-        }
-    }
-    Run "junction $target -> $here" {
-        New-Item -ItemType Directory -Path (Split-Path -Parent $target) -Force | Out-Null
-        New-Item -ItemType Junction -Path $target -Target $here | Out-Null
-    }
-}
+foreach ($link in $links.Keys) { Ensure-Link $link $links[$link] }
 
 if (Test-Path -LiteralPath $shadow) {
     Say "SHADOW   $shadow exists; WezTerm loads it instead of the linked config. Move it into local.lua."
