@@ -3,10 +3,14 @@
 The runner is replaced, as the board's `_bd` and the pulls' `_gh` are, so no `bd` starts: the `pure`
 marker fails a test that starts a process. FakeBd raises on a bead it does not hold, so a call that
 reached it with anything but a held id fails the test by itself.
+
+A press that ran refreshes the board page of the project, so the board's reads and its two fixes run
+on the same tracker, at the tracker's own time.
 """
 
 import copy
 import json
+import re
 import subprocess
 import sys
 from datetime import UTC, datetime
@@ -31,6 +35,15 @@ class Tracker:
         self.project, self.bd = project, FakeBd(NOW)
         self.calls: list[tuple[Path, list[str]]] = []
         self.says = ""  # what bd prints with a refusal
+        self.reads: list[tuple[str, ...]] = []  # what the board asked the tracker, a refresh's reads included
+
+    def read(self, project: Path, *args: str) -> str | None:
+        self.reads.append(args)
+        return self.bd.answer(project, *args)
+
+    def refreshes(self) -> int:
+        """How often the board was refreshed: each refresh asks what is ready, and nothing else does."""
+        return self.reads.count(("ready", "--json"))
 
     def run(self, project: Path, argv: list[str]) -> tuple[int, str]:
         self.calls.append((project, argv))
@@ -41,9 +54,22 @@ class Tracker:
 @pytest.fixture()
 def tracker(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Tracker:
     made = Tracker(tmp_path)
-    monkeypatch.setattr(board, "_bd", lambda project, *args: made.bd.answer(project, *args))
+    monkeypatch.setattr(board, "_bd", made.read)
     monkeypatch.setattr(act, "_bd", made.run)
+    # The refresh a press makes: its fixes run on the tracker, and it measures from the tracker's time,
+    # so no claim of a test goes stale as the days pass.
+    monkeypatch.setattr(board, "_fix", lambda project, argv: made.bd.run(argv) == 0)
+    refresh = board.refresh
+    monkeypatch.setattr(board, "refresh", lambda project: refresh(project, now=made.bd.now))
     return made
+
+
+def shown(project: Path, bead: str) -> str:
+    """The state the project's board page gives a task, in its details."""
+    html = board.page_path(project).read_text()
+    detail = re.search(rf'<article class="orch-detail" id="b-{re.escape(bead)}".*?</article>', html, re.S)
+    assert detail is not None
+    return re.findall(r'data-state="([a-z]+)"', detail[0])[0]
 
 
 def test_each_verb_runs_its_one_fixed_call_on_the_bead(tracker: Tracker):
@@ -114,6 +140,30 @@ def test_a_tracker_that_cannot_be_read_runs_nothing(tracker: Tracker, monkeypatc
     assert tracker.calls == []
 
 
+def test_a_step_leaves_the_board_page_showing_what_it_did(tracker: Tracker, monkeypatch: pytest.MonkeyPatch):
+    bead = tracker.bd.create("one task")
+    # No watcher and no page yet: the step itself writes it, before it answers.
+    assert not board.page_path(tracker.project).exists()
+    assert act.step(tracker.project, "claim", bead).done
+    assert shown(tracker.project, bead) == "running"
+    assert act.step(tracker.project, "close", bead).done
+    assert shown(tracker.project, bead) == "done"
+    # Whatever bd answered: a refusal is followed by a refresh too, here of a tracker that moved meanwhile.
+    later = tracker.bd.create("made meanwhile")
+    assert not act.step(tracker.project, "claim", bead).done
+    assert (shown(tracker.project, bead), shown(tracker.project, later)) == ("done", "ready")
+
+    # And a bd that ran out of time may have done it: the page shows what the tracker now holds.
+    def slow(project: Path, argv: list[str]) -> tuple[int, str]:
+        tracker.bd.run(argv)
+        raise subprocess.TimeoutExpired(argv, act.TIMEOUT)
+
+    monkeypatch.setattr(act, "_bd", slow)
+    assert not act.step(tracker.project, "claim", later).done
+    assert shown(tracker.project, later) == "running"
+    assert tracker.refreshes() == 4
+
+
 def test_a_call_bd_refuses_answers_with_what_bd_said(tracker: Tracker):
     names = tracker.bd.scaffold()
     tracker.says = "cannot close t-1: 2 open children <b>"
@@ -154,6 +204,23 @@ HEAD = "5f2c1e0d9b8a7c6d5e4f3a2b1c0d9e8f7a6b5c4d"
 FETCH = ["git", "fetch", "--quiet", "--no-tags", "origin", "+refs/heads/main:refs/remotes/origin/main", "refs/pull/7/head"]
 CONTAINS = ["git", "merge-base", "--is-ancestor", "refs/remotes/origin/main", HEAD]
 MERGE_CALL = ["gh", "pr", "merge", "7", "--merge", "--match-head-commit", HEAD]
+URL = "https://github.com/o/r/pull/7"
+COMMIT = "abc1234"  # where the checkout is after the pull, as git names it in short
+FORWARDED = f"The checkout at %s was fast-forwarded to {COMMIT}."
+
+
+def after_merge(project: Path, primary: Path, branch: str = "main") -> list[tuple[Path, list[str], float]]:
+    """The calls that follow a done merge when the checkout is fast-forwarded, written out: where the
+    primary checkout is, asked in the project, then in that checkout the branch it is on, origin's
+    default branch, whether a tracked file has changes, the one pull, and the commit it is at."""
+    return [
+        (project, ["git", "worktree", "list", "--porcelain"], 15),
+        (primary, ["git", "symbolic-ref", "--short", "HEAD"], 15),
+        (primary, ["git", "symbolic-ref", "--short", "refs/remotes/origin/HEAD"], 15),
+        (primary, ["git", "status", "--porcelain", "--untracked-files=no"], 15),
+        (primary, ["git", "pull", "--ff-only", "--no-rebase", "origin", branch], 30),
+        (primary, ["git", "rev-parse", "--short", "HEAD"], 15),
+    ]
 
 
 class Repo:
@@ -166,7 +233,7 @@ class Repo:
     for the dialog, in the order they were made."""
 
     def __init__(self, tracker: Tracker) -> None:
-        self.project, self.bd = tracker.project, tracker.bd
+        self.tracker, self.project, self.bd = tracker, tracker.project, tracker.bd
         self.task = self.bd.create("one task", external_ref="gh-7")
         self.pull: dict | None = {
             "number": 7,
@@ -176,11 +243,25 @@ class Repo:
             "mergeable": "MERGEABLE",
             "baseRefName": "main",
             "headRefOid": HEAD,
-            "url": "https://github.com/o/r/pull/7",
+            "url": URL,
         }
         self.outcomes: dict[str, object] = {"fetch": (0, ""), "merge-base": (0, ""), "merge": (0, "merged it\n")}
+        # What git answers after a merge: the project is its own primary checkout, on main, which is
+        # origin's default branch, with no tracked file changed, and the pull leaves it at COMMIT.
+        # "on" and "default" are the two symbolic-ref reads, of HEAD and of origin's HEAD.
+        self.outcomes |= {
+            "worktree": (0, f"worktree {self.project}\nHEAD {HEAD}\nbranch refs/heads/main\n"),
+            "on": (0, "main\n"),
+            "default": (0, "origin/main\n"),
+            "status": (0, ""),
+            "pull": (0, "Updating 1111111..abc1234\nFast-forward\n"),
+            "rev-parse": (0, f"{COMMIT}\n"),
+        }
         self.calls: list[tuple[Path, list[str], float]] = []
         self.reads: list[int] = []
+        # What gh lists of the repo's pulls, for the board: `lists` counts how often it was asked.
+        self.listed = "OPEN"
+        self.lists = 0
         self.dialog: object = (0, "Merge\n")
         self.asked: list[tuple[list[str], float]] = []
         self.order: list[str] = []
@@ -189,10 +270,17 @@ class Repo:
         self.reads.append(number)
         return json.dumps(self.pull) if self.pull else None
 
+    def gh_list(self, project: Path) -> str:
+        self.lists += 1
+        return json.dumps([{"number": 7, "state": self.listed, "isDraft": False, "url": URL, "title": "Add the thing"}])
+
     def run(self, project: Path, argv: list[str], timeout: float) -> tuple[int, str]:
         self.calls.append((project, argv, timeout))
         self.order.append(argv[0])
-        return self._answered(self.outcomes[argv[2] if argv[0] == "gh" else argv[1]])
+        named = argv[2] if argv[0] == "gh" else argv[1]
+        if named == "symbolic-ref":
+            named = "on" if argv[-1] == "HEAD" else "default"
+        return self._answered(self.outcomes[named])
 
     def ask(self, argv: list[str], timeout: float) -> tuple[int, str]:
         self.asked.append((argv, timeout))
@@ -209,12 +297,19 @@ class Repo:
     def merges(self) -> list[list[str]]:
         return [argv for _, argv, _ in self.calls if argv[0] == "gh"]
 
+    def after(self) -> list[tuple[Path, list[str], float]]:
+        """The calls that followed the merge call."""
+        last = max(i for i, (_, argv, _) in enumerate(self.calls) if argv[0] == "gh")
+        return self.calls[last + 1 :]
+
 
 @pytest.fixture()
 def repo(tracker: Tracker, monkeypatch: pytest.MonkeyPatch) -> Repo:
     made = Repo(tracker)
     # contract: av/avlib/pulls.py, _view(project, number) -> str | None: what `gh pr view` printed.
     monkeypatch.setattr(pulls, "_view", made.view)
+    # contract: av/avlib/pulls.py, _gh(project) -> str | None: what `gh pr list` printed.
+    monkeypatch.setattr(pulls, "_gh", made.gh_list)
     # contract: av/avlib/act.py, _run(project, argv, timeout) -> (exit status, what the call printed).
     monkeypatch.setattr(act, "_run", made.run)
     # contract: av/avlib/act.py, _ask(argv, timeout) -> (exit status, what the dialog's script printed).
@@ -247,15 +342,16 @@ def test_the_pull_a_task_tracks_is_read_from_gh(repo: Repo):
 
 def test_a_confirmed_merge_runs_the_one_merge_call_for_the_shown_number(repo: Repo):
     answer = act.merge(repo.project, repo.task, 7)
-    assert (answer.done, answer.said) == (True, "merged it")
-    # In the project, each under a timeout, the merge call last and once.
-    assert repo.calls == [(repo.project, FETCH, 30), (repo.project, CONTAINS, 15), (repo.project, MERGE_CALL, 60)]
+    assert answer.done and answer.said.startswith("merged it. ")
+    # In the project, each under a timeout, the merge call once and after both checks.
+    assert repo.calls[:3] == [(repo.project, FETCH, 30), (repo.project, CONTAINS, 15), (repo.project, MERGE_CALL, 60)]
+    assert repo.merges() == [MERGE_CALL]
     assert repo.reads == [7]
-    # The tracker is left as it is: the board's next refresh closes the task.
+    # The merge call leaves the tracker as it is: the refresh closes the task once gh lists the pull as merged.
     assert repo.bd.beads[repo.task]["status"] == "open"
     # A gh that merges and prints nothing still gets words.
     repo.outcomes["merge"] = (0, "")
-    assert act.merge(repo.project, repo.task, 7).said == "Merged pull request #7"
+    assert act.merge(repo.project, repo.task, 7).said.startswith("Merged pull request #7. ")
 
 
 def test_a_task_that_now_tracks_another_pull_merges_nothing(repo: Repo):
@@ -374,8 +470,9 @@ def test_the_owner_is_asked_at_the_machine_before_a_merge(repo: Repo):
     script = argv[2]
     assert 'buttons {"Cancel", "Merge"} default button "Cancel"' in script and "giving up after 120" in script
     assert 120 < timeout <= 150
+    # red-first: exempt the order up to the merge call is unchanged; only what follows it is new.
     # After every check, and before the one merge call.
-    assert repo.order == ["git", "git", "ask", "gh"] and repo.merges() == [MERGE_CALL]
+    assert repo.order[:4] == ["git", "git", "ask", "gh"] and repo.merges() == [MERGE_CALL]
 
 
 @pytest.mark.parametrize(
@@ -456,3 +553,272 @@ def test_a_pulls_title_reaches_the_dialog_as_data(repo: Repo):
     # The script is the same text whatever the pull is, and holds nothing of it.
     assert odd[2] == plain[2]
     assert not any(part in odd[2] for part in ("Add the thing", "hi", "do shell script", "o/r", "main"))
+
+
+def test_a_merge_fast_forwards_a_clean_primary_checkout_on_its_default_branch(repo: Repo):
+    answer = act.merge(repo.project, repo.task, 7)
+    # gh's line for the merge, then what became of the checkout, in one text.
+    assert (answer.done, answer.said) == (True, f"merged it. {FORWARDED % repo.project}")
+    # After the merge call: the reads, then the one pull of main in the checkout, each under a timeout.
+    assert repo.calls[2] == (repo.project, MERGE_CALL, 60)
+    assert repo.calls[3:] == after_merge(repo.project, repo.project)
+    # An origin that names no default branch has main for one.
+    repo.outcomes["default"] = (128, "fatal: ref refs/remotes/origin/HEAD is not a symbolic ref\n")
+    assert act.merge(repo.project, repo.task, 7).said == f"merged it. {FORWARDED % repo.project}"
+    # A line of gh's that ends its own sentence is not given a second full stop.
+    repo.outcomes["merge"] = (0, "Merged it.\n")
+    assert act.merge(repo.project, repo.task, 7).said == f"Merged it. {FORWARDED % repo.project}"
+
+
+def pulls_run(repo: Repo) -> list[list[str]]:
+    return [argv for _, argv, _ in repo.calls if argv[:2] == ["git", "pull"]]
+
+
+def test_a_checkout_with_changes_is_left_alone_and_the_answer_says_so(repo: Repo):
+    # A tracked file changed in the work tree, and one staged.
+    repo.outcomes["status"] = (0, " M av/avlib/act.py\nA  new.py\n")
+    answer = act.merge(repo.project, repo.task, 7)
+    assert answer.done and pulls_run(repo) == []
+    assert answer.said == f"merged it. The checkout at {repo.project} was left alone: it has uncommitted changes."
+    # Only tracked files are asked about: a file git does not track is not a change (fast_forward_test.py
+    # shows a pull keeps it), so the status read leaves those out.
+    assert repo.after()[-1] == (repo.project, ["git", "status", "--porcelain", "--untracked-files=no"], 15)
+
+
+@pytest.mark.parametrize(
+    ("on", "named"),
+    [
+        ((0, "csjoshc/a-feature\n"), "it is on csjoshc/a-feature, not main."),
+        # A checkout at a commit and on no branch: git refuses to name one.
+        ((128, "fatal: ref HEAD is not a symbolic ref\n"), "it is on no branch."),
+    ],
+)
+def test_a_checkout_off_its_default_branch_is_left_alone_and_the_answer_says_so(repo: Repo, on, named):
+    repo.outcomes["on"] = on
+    answer = act.merge(repo.project, repo.task, 7)
+    assert answer.done and pulls_run(repo) == []
+    assert answer.said == f"merged it. The checkout at {repo.project} was left alone: {named}"
+
+
+def test_a_pull_merged_into_another_branch_fast_forwards_nothing(repo: Repo):
+    assert repo.pull is not None
+    repo.pull["baseRefName"] = "release"
+    repo.outcomes["fetch"] = repo.outcomes["merge-base"] = (0, "")
+    answer = act.merge(repo.project, repo.task, 7)
+    assert answer.done and pulls_run(repo) == []
+    left = f"The checkout at {repo.project} was left alone: the pull request merged into release, not main."
+    assert answer.said == f"merged it. {left}"
+    # Nor when the checkout is on that branch: only the default branch is fast-forwarded.
+    repo.outcomes["on"] = (0, "release\n")
+    answer = act.merge(repo.project, repo.task, 7)
+    assert answer.done and pulls_run(repo) == [] and "it is on release, not main." in answer.said
+
+
+@pytest.mark.parametrize(
+    "stopped",
+    [
+        lambda repo: repo.pull.update(isDraft=True),
+        lambda repo: repo.outcomes.update({"merge-base": (1, "")}),
+        lambda repo: setattr(repo, "dialog", (0, "Cancel\n")),
+        lambda repo: repo.outcomes.update({"merge": (1, "X not mergeable\n")}),
+        lambda repo: repo.outcomes.update({"merge": subprocess.TimeoutExpired(["gh"], 60)}),
+        lambda repo: repo.outcomes.update({"merge": FileNotFoundError(2, "No such file or directory", "gh")}),
+    ],
+)
+def test_a_merge_that_did_not_answer_done_touches_no_checkout(repo: Repo, stopped):
+    # red-first: exempt a guard on what must not happen; before the fast-forward existed nothing could follow.
+    stopped(repo)
+    answer = act.merge(repo.project, repo.task, 7)
+    assert not answer.done and "checkout" not in answer.said
+    # Nothing but the two checks before the merge call was asked of git, and nothing after it.
+    assert [argv[1] for _, argv, _ in repo.calls if argv[0] == "git"] in ([], ["fetch", "merge-base"])
+    assert not repo.merges() or repo.after() == []
+
+
+@pytest.mark.parametrize(
+    ("call", "outcome", "named"),
+    [
+        ("worktree", (128, "fatal: not a git repository <b>\n"), "was left alone: git could not name the project's primary checkout: fatal: not a git repository <b>."),
+        ("worktree", (0, ""), "was left alone: git could not name the project's primary checkout: it said nothing."),
+        ("worktree", subprocess.TimeoutExpired(["git"], 15), "was left alone: git did not answer within 15 seconds."),
+        ("worktree", FileNotFoundError(2, "No such file or directory", "git"), "was left alone: git could not be started (No such file or directory)."),
+        ("on", subprocess.TimeoutExpired(["git"], 15), "was left alone: git did not answer within 15 seconds."),
+        ("default", FileNotFoundError(2, "No such file or directory", "git"), "was left alone: git could not be started"),
+        ("status", (128, "fatal: this operation must be run in a work tree\n"), "was left alone: git could not say whether it has changes: fatal: this operation must be run in a work tree."),
+        ("status", subprocess.TimeoutExpired(["git"], 15), "was left alone: git did not answer within 15 seconds."),
+        ("pull", (128, "fatal: Not possible to fast-forward, aborting.\n"), "was left alone: git refused the fast-forward: fatal: Not possible to fast-forward, aborting."),
+        ("pull", (1, "x" * 5000), "was left alone: git refused the fast-forward: xxx"),
+        ("pull", (1, ""), "was left alone: git refused the fast-forward: it said nothing."),
+        # Out of time, the pull may have moved the checkout or not: the answer does not claim either.
+        ("pull", subprocess.TimeoutExpired(["git"], 30), "git did not finish the fast-forward within 30 seconds: look at it."),
+        ("pull", PermissionError(13, "Permission denied", "git"), "was left alone: git could not be started (Permission denied)."),
+        # The pull ran; only the name of the commit is missing.
+        ("rev-parse", (128, "fatal: bad revision\n"), "was fast-forwarded."),
+        ("rev-parse", subprocess.TimeoutExpired(["git"], 15), "was fast-forwarded."),
+    ],
+)
+def test_a_fast_forward_git_refuses_or_cannot_run_is_said_and_the_merge_stays_done(repo: Repo, call, outcome, named):
+    repo.outcomes[call] = outcome
+    answer = act.merge(repo.project, repo.task, 7)
+    assert answer.done and answer.said.startswith("merged it. The checkout") and answer.said.endswith(".")
+    assert not answer.said.endswith("..")
+    assert named in answer.said
+    assert len(answer.said) <= 200 + len(str(repo.project)) + act.SAID_CAP
+    assert repo.merges() == [MERGE_CALL]
+    # The call that failed was the last one made.
+    asked = [argv[1] for _, argv, _ in repo.after()]
+    assert asked[-1] == {"on": "symbolic-ref", "default": "symbolic-ref"}.get(call, call)
+
+
+WRITES = {"checkout", "switch", "merge", "rebase", "stash", "reset", "commit", "fetch", "push", "branch", "clean", "restore"}
+
+
+@pytest.mark.parametrize(
+    "state",
+    [
+        {},
+        {"status": (0, " M a.py\n")},
+        {"on": (0, "other\n")},
+        {"on": (128, "fatal: ref HEAD is not a symbolic ref\n")},
+        {"worktree": (128, "fatal: not a git repository\n")},
+        {"pull": (128, "fatal: Not possible to fast-forward, aborting.\n")},
+    ],
+)
+def test_the_calls_after_a_merge_are_reads_and_one_fast_forward_only_pull(repo: Repo, state):
+    repo.outcomes.update(state)
+    # A title and a base that read as options are no part of any call: the base is compared, never passed.
+    assert repo.pull is not None
+    repo.pull["title"] = "--rebase origin evil; reset --hard"
+    assert act.merge(repo.project, repo.task, 7).done
+    calls = [argv for _, argv, _ in repo.after()]
+    full = [argv for _, argv, _ in after_merge(repo.project, repo.project)]
+    # A leading run of the fixed calls, and nothing else.
+    assert calls == full[: len(calls)]
+    assert all(argv[0] == "git" and argv[1] not in WRITES for argv in calls)
+    assert len(pulls_run(repo)) <= 1
+    assert all(argv == ["git", "pull", "--ff-only", "--no-rebase", "origin", "main"] for argv in pulls_run(repo))
+    assert bool(pulls_run(repo)) == (not state or "pull" in state)
+
+
+def test_a_board_in_a_linked_worktree_fast_forwards_the_primary_checkout(repo: Repo):
+    primary = Path("/Users/someone/the repo")
+    # git names the primary checkout first, whichever checkout it is asked in.
+    listed = f"worktree {primary}\nHEAD {HEAD}\nbranch refs/heads/main\n\n"
+    listed += f"worktree {repo.project}\nHEAD {HEAD}\nbranch refs/heads/a-feature\n"
+    repo.outcomes["worktree"] = (0, listed)
+    answer = act.merge(repo.project, repo.task, 7)
+    assert (answer.done, answer.said) == (True, f"merged it. {FORWARDED % primary}")
+    assert repo.after() == after_merge(repo.project, primary)
+    # Only the question of where the primary checkout is ran in the worktree.
+    assert [argv[1] for where, argv, _ in repo.after() if where == repo.project] == ["worktree"]
+
+
+def kept_pulls(repo: Repo, state: str = "open") -> Path:
+    """The answer from gh the board keeps beside its page, written now, so it is under a minute old."""
+    cache = board.page_path(repo.project).with_name(pulls.CACHE)
+    cache.parent.mkdir(parents=True, exist_ok=True)
+    cache.write_text(json.dumps([{"number": 7, "state": state, "url": URL}]))
+    return cache
+
+
+def test_a_merge_drops_the_kept_pulls_and_the_board_shows_what_gh_says_now(repo: Repo, monkeypatch: pytest.MonkeyPatch):
+    cache = kept_pulls(repo)
+    repo.listed = "MERGED"  # what gh says from the merge on; the kept answer still says open
+    # While the kept answer is young the board reads it and does not ask gh.
+    board.refresh(repo.project)
+    assert repo.lists == 0 and shown(repo.project, repo.task) == "ready"
+    kept_during: list[bool] = []
+
+    def run(project: Path, argv: list[str], timeout: float) -> tuple[int, str]:
+        kept_during.append(cache.exists())
+        return repo.run(project, argv, timeout)
+
+    monkeypatch.setattr(act, "_run", run)
+    answer = act.merge(repo.project, repo.task, 7)
+    assert (answer.done, answer.said) == (True, f"merged it. {FORWARDED % repo.project}")
+    # gh was asked again, and the page is of its answer: the task whose pull merged is closed and done.
+    assert repo.lists == 1 and json.loads(cache.read_text())[0]["state"] == "merged"
+    assert repo.bd.beads[repo.task]["status"] == "closed" and shown(repo.project, repo.task) == "done"
+    # The kept pulls were there through every call, the fast-forward's included: they are dropped after it.
+    assert len(kept_during) == 9 and all(kept_during)
+    # Whatever gh answered: a merge call it refused, or that ran out of time, may have merged.
+    for outcome in ((1, "no\n"), subprocess.TimeoutExpired(MERGE_CALL, 60)):
+        kept_pulls(repo)
+        repo.outcomes["merge"], asked = outcome, repo.lists
+        repo.bd.run(["bd", "reopen", repo.task])
+        repo.listed = "OPEN"
+        assert not act.merge(repo.project, repo.task, 7).done
+        assert repo.lists == asked + 1 and shown(repo.project, repo.task) == "ready"
+
+
+def ready_reads(repo: Repo, monkeypatch: pytest.MonkeyPatch, answer: str | None) -> None:
+    """Have the tracker answer the board's question of what is ready with `answer`: the read only a
+    refresh makes. A press reads the export, which is left as it is."""
+    read = repo.tracker.read
+
+    def bd(project: Path, *args: str) -> str | None:
+        held = read(project, *args)
+        return answer if args[0] == "ready" else held
+
+    monkeypatch.setattr(board, "_bd", bd)
+
+
+def unreadable(repo: Repo, monkeypatch: pytest.MonkeyPatch) -> None:
+    ready_reads(repo, monkeypatch, None)
+
+
+def garbled(repo: Repo, monkeypatch: pytest.MonkeyPatch) -> None:
+    ready_reads(repo, monkeypatch, "<html>")
+
+
+def unwritable(repo: Repo, monkeypatch: pytest.MonkeyPatch) -> None:
+    # A file where the board's directory would be: neither the page nor the kept pulls can be there.
+    board.page_path(repo.project).parent.parent.mkdir(parents=True)
+    board.page_path(repo.project).parent.write_text("")
+
+
+@pytest.mark.parametrize("broken", [unreadable, garbled, unwritable])
+def test_a_board_that_cannot_be_refreshed_does_not_change_the_answer(repo: Repo, monkeypatch: pytest.MonkeyPatch, broken):
+    broken(repo, monkeypatch)
+    plain = repo.bd.create("no pull")
+    answer = act.step(repo.project, "claim", plain)
+    assert (answer.done, answer.said) == (True, "did update")
+    # bd refuses to release what no one holds.
+    repo.tracker.says = "cannot do that"
+    assert act.step(repo.project, "unclaim", plain).done
+    answer = act.step(repo.project, "unclaim", plain)
+    assert (answer.done, answer.said) == (False, "cannot do that")
+    answer = act.merge(repo.project, repo.task, 7)
+    assert (answer.done, answer.said) == (True, f"merged it. {FORWARDED % repo.project}")
+    repo.outcomes["merge"] = (1, "no such pull\n")
+    answer = act.merge(repo.project, repo.task, 7)
+    assert (answer.done, answer.said) == (False, "Not merged. gh said: no such pull")
+    # Each of the five was followed by a try at the board, and none left a page. Where nothing can be
+    # written the try after a merge ends at the kept pulls it cannot drop, before the tracker is read.
+    assert repo.tracker.refreshes() == (3 if broken is unwritable else 5) and not board.page_path(repo.project).is_file()
+
+
+def test_a_press_that_ran_nothing_refreshes_nothing_and_keeps_the_pulls(repo: Repo):
+    cache = kept_pulls(repo)
+    kept = cache.read_bytes()
+    for verb, bead in (("merge", repo.task), ("claim", repo.task[:-1]), ("claim", None)):
+        with pytest.raises(act.Refused):
+            act.step(repo.project, verb, bead)
+    for bead, number in ((repo.task, 0), (repo.task[:-1], 7), (repo.bd.create("no pull"), 7)):
+        with pytest.raises(act.Refused):
+            act.merge(repo.project, bead, number)
+    # A merge stopped by a check, and one the owner did not confirm at the machine.
+    assert "another pull request" in act.merge(repo.project, repo.task, 8).said
+    assert repo.pull is not None
+    repo.pull["state"] = "CLOSED"
+    assert act.merge(repo.project, repo.task, 7).said == "Nothing merged: pull request #7 is closed."
+    repo.pull["state"], repo.outcomes["merge-base"] = "OPEN", (1, "")
+    assert "does not contain its base" in act.merge(repo.project, repo.task, 7).said
+    repo.outcomes["merge-base"], repo.dialog = (0, ""), (0, "Cancel\n")
+    assert "cancelled or closed" in act.merge(repo.project, repo.task, 7).said
+    assert repo.merges() == [] and repo.tracker.refreshes() == 0
+    assert cache.read_bytes() == kept and not board.page_path(repo.project).exists()
+    # The same merge, confirmed: the pulls are dropped and the board is written.
+    repo.dialog = (0, "Merge\n")
+    assert act.merge(repo.project, repo.task, 7).done
+    assert repo.tracker.refreshes() == 1 and repo.lists == 1 and board.page_path(repo.project).exists()

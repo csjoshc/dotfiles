@@ -34,8 +34,9 @@ def colour_variables(scope: str = ":root") -> str:
     no stylesheet of the shell reaches. `scope` is the selector they are set on: a page's root, or
     the host of a shadow tree, whose variables stay out of the page around it."""
     d, l = _palette()
-    # `data-av-theme` on the scope is the theme the user chose with the panel's toggle; without it the
-    # system's setting decides. A shadow host takes a condition as an argument.
+    # `data-av-theme` on the scope is the theme the user chose with the panel's toggle, the same for
+    # every page (the server holds it); without it the system's setting decides. A shadow host takes
+    # a condition as an argument.
     on = (lambda cond: f":host({cond})") if scope == ":host" else (lambda cond: f"{scope}{cond}")
     light = f"""--bg: {l["base"]}; --bg2: {l["mantle"]}; --s0: {l["surface0"]}; --s1: {l["surface1"]};
     --fg: {l["text"]}; --dim: {l["subtext0"]}; --accent: {l["blue"]}; --hi: {l["mauve"]};
@@ -304,13 +305,17 @@ def _client(signed_id: str, steps: dict | None = None) -> str:
 _SANDBOX = "allow-scripts allow-same-origin allow-forms allow-modals allow-downloads allow-popups"
 
 
-def _shell(title: str, subject_html: str, signed_id: str, chat: bool, steps: dict | None = None) -> str:
+def _shell(title: str, subject_html: str, signed_id: str, chat: bool, steps: dict | None = None, theme: str = "") -> str:
     """The shell page around what it shows. The title is a file's name or an app's URL: text, never markup.
     Every page opens with the Comment toggle off: reading, selecting to copy and clicking are the
-    page's own until `c` or the toggle says a comment is meant."""
+    page's own until `c` or the toggle says a comment is meant.
+    `theme` is the choice the server holds for every page, light or dark, or "" for none. It is on the
+    root, where the palette reads it (colour_variables), so the page is in it from its first paint and
+    the client finds it there."""
     panel = _PANEL_HTML.format(hidden="" if chat else ' class="av-hidden"')
+    root = f'<html data-av-theme="{escape(theme)}">\n' if theme else ""
     return f"""<!doctype html>
-<meta charset="utf-8">
+{root}<meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>{escape(title)}</title>
 <style>{_css()}</style>
@@ -321,13 +326,14 @@ def _shell(title: str, subject_html: str, signed_id: str, chat: bool, steps: dic
 """
 
 
-def doc_page(title: str, body_html: str, signed_id: str, chat: bool = True) -> str:
+def doc_page(title: str, body_html: str, signed_id: str, chat: bool = True, theme: str = "") -> str:
     """The shell of a markdown doc, with the doc's rendered text in it and the layer its marks are drawn in."""
-    return _shell(title, f'<main class="av-doc">{body_html}</main><div class="av-marks"></div>', signed_id, chat)
+    subject = f'<main class="av-doc">{body_html}</main><div class="av-marks"></div>'
+    return _shell(title, subject, signed_id, chat, theme=theme)
 
 
 def framed_page(
-    title: str, address: str, signed_id: str, chat: bool = True, app: bool = False, steps: dict | None = None
+    title: str, address: str, signed_id: str, chat: bool = True, app: bool = False, steps: dict | None = None, theme: str = ""
 ) -> str:
     """The shell of an HTML page or an app, with it in one frame. `address` is the page on the content port.
     It is in data-src, not src: the client starts the load once it listens, so it misses nothing the
@@ -339,4 +345,4 @@ def framed_page(
         f'<iframe class="av-frame" title="{escape(title)}" sandbox="{_SANDBOX}" referrerpolicy="no-referrer" '
         f'data-src="{escape(address)}"{" data-app" if app else ""}{" data-board" if steps else ""}></iframe>'
     )
-    return _shell(title, frame, signed_id, chat, steps)
+    return _shell(title, frame, signed_id, chat, steps, theme)
