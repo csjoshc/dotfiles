@@ -1033,6 +1033,14 @@ class CodexProviderTests(HarnessCase):
         self.assertEqual(data["model_providers"]["llamacpp"]["base_url"], "http://127.0.0.1:8089/v1")
         self.assertEqual(self.apply("--check", "codex.provider").returncode, 0)
 
+    def test_provider_keeps_an_unowned_remote_profile(self):
+        self.opt_in()
+        remote = self.codex / "remote-qwen.config.toml"
+        remote.write_text('model = "mine"\n')
+        result = self.apply("codex.provider")
+        self.assertIn("conflict", result.stdout)
+        self.assertEqual(remote.read_text(), 'model = "mine"\n')
+
     def test_provider_replaces_its_own_block_without_duplicating(self):
         self.opt_in()
         self.config.write_text('[model_providers.llamacpp]\nname = "old"\nbase_url = "http://x/v1"\nextra = 1\n')

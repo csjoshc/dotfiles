@@ -253,6 +253,8 @@ def merge_provider(ctx: Context) -> Result:
         remote_id = MANAGED["opencode"]["provider"]["id"] + "-remote"
         rwanted = "".join(f"{key} = {toml_value(value)}\n" for key, value in
                           {**profile_table(), "model_provider": remote_id}.items())
+        if rbefore is not None and rtext != rwanted:
+            raise Conflict(f"{remote_profile}: not a managed remote profile; left unchanged")
         labels[remote_profile] = (None if rtext == rwanted else "DRIFT" if rbefore is not None else "MISSING") \
             if remote_enabled else ("DRIFT" if rbefore is not None else None)
         drift = worst(list(labels.values()))
