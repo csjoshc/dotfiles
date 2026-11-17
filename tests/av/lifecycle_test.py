@@ -117,20 +117,32 @@ def _thread(world: World) -> dict[str, str]:
 
 def test_every_command_the_board_hands_over_is_one_bd_takes_in_every_state_the_thread_reaches(world: World):
     _thread(world)
-    # The moves the world makes on its own: the pull merges, and days pass with a claim held.
-    drift = {"the pull merges": lambda w: w.gh.update({7: "merged"}), "three days pass": lambda w: w.bd.pass_time(days=3)}
+    # The moves the world makes on its own: the pull merges, days pass with a claim held, and a
+    # task is set aside with `bd defer` (the board never offers a defer; bd or the agent does it).
+    drift = {
+        "the pull merges": lambda w: w.gh.update({7: "merged"}),
+        "three days pass": lambda w: w.bd.pass_time(days=3),
+        "a task is set aside": lambda w: w.bd.run(f"bd defer {next(iter(w.bd.beads))}"),
+    }
     seen, queue, refused = {world.key()}, [(world.bd, dict(world.gh), "the scaffold")], []
     while queue:
         tracker, listed, path = queue.pop(0)
         world.bd, world.gh = tracker, listed
-        moves = [(f"{o['label']} on {o['bead'] or 'the tracker'}", o["command"]) for o in world.offers() if o["command"]]
-        for what, command in [*moves, *((name, None) for name in drift)]:
+        moves = [
+            (f"{o['label']} on {o['bead'] or 'the tracker'}", o["command"], o["label"] != "sweep")
+            for o in world.offers()
+            if o["command"]
+        ]
+        for what, command, step in [*moves, *((name, None, False) for name in drift)]:
             world.bd, world.gh = copy.deepcopy(tracker), dict(listed)
             if command is None:
                 drift[what](world)
             elif world.bd.run(command) != 0:
                 refused.append(f"{path} -> {what}: bd refuses `{command}`")
                 continue
+            elif step:
+                # A step that changes nothing is no step: every one the board offers moves the bead.
+                assert world.bd.beads != tracker.beads, f"{path} -> {what}: `{command}` changed nothing"
             if world.key() not in seen and path.count("->") < 6:
                 seen.add(world.key())
                 queue.append((world.bd, dict(world.gh), f"{path} -> {what}"))
@@ -176,6 +188,42 @@ def test_a_task_that_waits_on_another_gets_no_step_until_the_other_is_done(world
     world.bd.run(f"bd reopen {a}")
     world.bd.run(f"bd update {b} --claim")
     assert (world.state(b), labels(b)) == ("running", ["Note progress", "Hand it back"])
+
+
+def test_a_deferred_task_is_queued_until_brought_back(world: World):
+    # `bd defer` sets a task aside: that is not finished, and only an undefer moves it.
+    task = world.bd.create("set aside")
+    world.bd.create("still live")
+    done = world.bd.create("shipped")
+    world.bd.run(f'bd close {done} --reason "done"')
+    assert world.bd.run(f"bd defer {task}") == 0
+    # Queued, never Done: it leaves the Done view and its mark, and stays in All tasks.
+    views = {run: ids for run, _, ids in board.runs(world.look())}
+    assert world.state(task) == "queued"
+    assert task in views["all"] and task not in views["done"] and done in views["done"]
+    # Its one step brings it back: a command to copy, with no button that presses it.
+    [offer] = [o for o in world.offers() if o["bead"] == task]
+    assert (offer["label"], offer["command"], offer["ask"]) == ("Bring it back", f"bd undefer {task}", "")
+    _press(world, task, "Bring it back")
+    assert world.state(task) == "ready"
+
+
+def test_a_deferred_task_s_detail_says_so_with_its_wake_date(world: World):
+    task = world.bd.create("set aside")
+    world.bd.run(f"bd defer {task} --until 2026-11-20T00:00:00Z")
+
+    def facts() -> str:
+        html = board.page(world.look(), "proj")
+        detail = re.search(rf'<article class="orch-detail" id="b-{re.escape(task)}".*?</article>', html, re.S)
+        assert detail is not None
+        facts = re.search(r'<p class="orch-facts">(.*?)</p>', detail[0], re.S)
+        assert facts is not None
+        return unescape(facts[1])
+
+    shown = facts()
+    assert "deferred" in shown and "2026-11-20" in shown
+    world.bd.run(f"bd undefer {task}")
+    assert "deferred" not in facts()
 
 
 def test_a_failed_attempt_marks_the_task_failed_until_it_is_claimed_again(world: World):
@@ -260,7 +308,11 @@ def test_a_press_on_each_step_does_what_the_command_beside_it_does(world: World,
     # red-first: exempt preservation; a press did what its command does before it also refreshed the board.
     # The press alone is compared with the command: the refresh that follows it applies no fix here.
     monkeypatch.setattr(board, "_fix", lambda project, argv: False)
-    drift = {"the pull merges": lambda w: w.gh.update({7: "merged"}), "three days pass": lambda w: w.bd.pass_time(days=3)}
+    drift = {
+        "the pull merges": lambda w: w.gh.update({7: "merged"}),
+        "three days pass": lambda w: w.bd.pass_time(days=3),
+        "a task is set aside": lambda w: w.bd.run(f"bd defer {next(iter(w.bd.beads))}"),
+    }
     seen, queue, pressed = {world.key()}, [(world.bd, dict(world.gh), "the scaffold")], set()
     while queue:
         tracker, listed, path = queue.pop(0)

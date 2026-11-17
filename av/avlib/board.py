@@ -298,6 +298,8 @@ def state(i: dict, data: dict) -> str:
     status = i.get("status", "open")
     if status == "in_progress":
         return "running"
+    if status == "deferred":
+        return "queued"
     if status != "open":
         return "done"
     if _attempt(i):
@@ -642,6 +644,10 @@ def _next_steps(i: dict, data: dict) -> list[tuple[str, str]]:
     """The bd calls that move this task on from where it stands, as (what it does, the command): the
     command to copy, beside the button that runs the same step."""
     bead = i["id"]
+    # bd refuses to claim a deferred issue, so its one step is bringing it back — and copy-only,
+    # like the note's text: whether the wait is over is a decision the page does not press.
+    if i.get("status") == "deferred":
+        return [("Bring it back", f"bd undefer {bead}")]
     # bd refuses to close a task that still waits on another or has open children: no Finish until then.
     finish = [] if sweep.in_the_way(bead, data) else [("Finish it", f'bd close {bead} --reason ""')]
     return {
@@ -699,6 +705,11 @@ def _detail(i: dict, data: dict, away: dict[str, str] | None = None, asks: bool 
         facts.append(f"held by {i.get('assignee') or 'no one'}")
     elif i.get("assignee"):
         facts.append(i["assignee"])
+    if i.get("status") == "deferred":
+        # Set aside on purpose, not finished: bd keeps it out of ready until it is brought back.
+        facts.append("deferred")
+        if until := i.get("defer_until"):
+            facts.append(f"until {until[:10]}")
     if i.get("comment_count"):
         facts.append(f"{i['comment_count']} comments")
     # Its last move, of the times bd recorded: the one a reader acts on. A held task's is marked when it has gone quiet.

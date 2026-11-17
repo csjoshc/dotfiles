@@ -95,6 +95,19 @@ def test_a_parent_whose_children_are_all_closed_is_to_be_closed():
     assert found["command"] == 'bd close p-1 --reason "all children closed"'
 
 
+def test_a_parent_whose_children_are_deferred_is_not_done():
+    # A deferred child is set aside, not finished: the parent still has live work under it.
+    issues = [
+        _issue("p-1"),
+        _issue("p-1.1", status="deferred", deps=["p-1"]),
+        _issue("p-1.2", status="closed", deps=["p-1"]),
+        _issue("p-2"),
+        _issue("p-2.1", status="closed", deps=["p-2"]),
+    ]
+    [found] = sweep.findings(_data(issues), NOW)
+    assert (found["bead"], found["rule"]) == ("p-2", "parent-done")
+
+
 def test_a_ticket_path_that_names_no_file_is_found(tmp_path: Path):
     (tmp_path / "here.md").write_text("# here\n")
     issues = [

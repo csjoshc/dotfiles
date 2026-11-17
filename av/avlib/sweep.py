@@ -17,7 +17,9 @@ import shlex
 from collections.abc import Callable
 from datetime import UTC, datetime, timedelta
 
-LIVE = ("open", "in_progress")  # the statuses of a bead that is not finished
+# The statuses of a bead that is not finished: deferred is set aside, and bd brings it back with
+# `bd undefer` (or itself, once an --until snooze passes), so it is live, not done.
+LIVE = ("open", "in_progress", "deferred")
 STALE = timedelta(days=2)  # a claim with no update for this long may be dead
 OLD = timedelta(days=90)  # closed this long ago, a bead is only weight in the export
 # `bd prune` deletes for good, and only with --force; without it the same call is a preview.
