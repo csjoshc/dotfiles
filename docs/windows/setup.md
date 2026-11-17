@@ -19,7 +19,8 @@ pwsh -ExecutionPolicy Bypass -File wezterm\install.ps1 -AgentHooks  # write Clau
 ```
 
 It installs WezTerm nightly and Git via winget, creates a directory junction at `%USERPROFILE%\.config\wezterm` pointing to the repo's `wezterm/` directory (no developer mode required), and adds an empty `local.lua`.
-If a real directory exists there it is moved aside.
+A second junction at `%USERPROFILE%\.config\herdr` points to the repo's `herdr/` directory: a junction's `..` is lexical on Windows, so the config reaches the shared Herdr core only through it.
+If a real directory exists at either path it is moved aside.
 `-Check` reports agent hooks; `-AgentHooks` installs them.
 
 ## Entry points
@@ -44,7 +45,7 @@ Select another supported distro with `-Distro`.
 The host executes Linux setup before installing desktop applications.
 Compatible existing tools are preserved; incompatible versions fail before provisioning.
 On a normal host run, `bootstrap.ps1` invokes the existing `wezterm/install.ps1` last, after the WinGet app list and native app configuration, so a WezTerm failure still fails the run without skipping the other apps.
-That installer owns WezTerm nightly and its config junction; `-SkipApps` skips it and `-DryRun` only reports the planned call.
+That installer owns WezTerm nightly and its config junctions; `-SkipApps` skips it and `-DryRun` only reports the planned call.
 Required versions/providers live in [the Linux manifest](../../wsl/packages.tsv), [apt list](../../wsl/packages.apt) and [host manifest](../../windows/packages.json).
 
 The host dry-run does not execute Linux setup.

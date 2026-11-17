@@ -191,7 +191,8 @@ Not links, on purpose:
 - `~/.zshrc.d/*.zsh` is the local overlay: work tools, proxies, accounts. Never in this repo.
 - `zsh/zshrc` caches `brew shellenv`, starship, fzf and zoxide init in `${XDG_CACHE_HOME:-~/.cache}/zsh-init/`, rebuilt when a binary moves or changes; delete the folder to force a rebuild.
   `mise activate` stays uncached because its output embeds the current `PATH`.
-- Windows: `wezterm/install.ps1` junctions `wezterm/` to `%USERPROFILE%\.config\wezterm`; it also finds WinGet's App Execution Alias when WindowsApps is absent from `PATH`.
+- Windows: `wezterm/install.ps1` junctions `wezterm/` to `%USERPROFILE%\.config\wezterm` and `herdr/` to `%USERPROFILE%\.config\herdr`; it also finds WinGet's App Execution Alias when WindowsApps is absent from `PATH`.
+  A junction's `..` is lexical on Windows, so the config reaches `herdr/bindings.json` only through the second junction.
 - Native PowerShell: the agent adds `agent-memory-context` to the existing all-hosts profile, invoking `bin/memory-context.sh` from the primary checkout through Git Bash.
   The profile also adds `%USERPROFILE%\.local\bin` to its process PATH when missing, so shells launched by an existing app can find the installed tools.
   Claude and Codex SessionStart callbacks invoke that function; reconcile Codex trust through `/hooks` before claiming it runs.
@@ -275,7 +276,7 @@ Apps read these at launch; press-and-hold needs a logout.
   Restart WezTerm after changing selection; existing servers and panes are never migrated or terminated.
   Missing Herdr fails visibly instead of silently starting tmux.
   Keep Homebrew `tmux` on Mac and Ubuntu `tmux` in WSL (`wsl/packages.apt`) for the explicit backup.
-  Mac setup links the entire `wezterm/herdr/` directory; Windows setup junctions the entire `wezterm/` directory.
+  Mac setup links the entire `wezterm/herdr/` directory; Windows setup junctions the entire `wezterm/` directory, and `herdr/` beside it.
   Python entry points resolve those links back to the checkout to load `wsl/` helpers and `theme/palette.json`; do not copy just the launch script.
   The iTerm2 daemon snapshot includes `herdr_backend.py` because its shared lease helper imports it, even in native mode.
   Herdr config is generated privately under `~/.local/state/dotfiles/herdr` (`XDG_STATE_HOME`) and shares the manual appearance state.
