@@ -19,8 +19,8 @@ pwsh -ExecutionPolicy Bypass -File wezterm\install.ps1 -AgentHooks  # write Clau
 ```
 
 It installs WezTerm nightly and Git via winget, creates a directory junction at `%USERPROFILE%\.config\wezterm` pointing to the repo's `wezterm/` directory (no developer mode required), and adds an empty `local.lua`.
-A second junction at `%USERPROFILE%\.config\herdr` points to the repo's `herdr/` directory: a junction's `..` is lexical on Windows, so the config reaches the shared Herdr core only through it.
-If a real directory exists at either path it is moved aside.
+Junctions at `%USERPROFILE%\.config\herdr` and `%USERPROFILE%\.config\wsl` point to the repo's `herdr/` and `wsl/` directories: a junction's `..` is lexical on Windows, so the config reaches those folders only through them.
+If a real directory exists at one of these paths it is moved aside.
 `-Check` reports agent hooks; `-AgentHooks` installs them.
 
 ## Entry points

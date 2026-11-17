@@ -4,8 +4,8 @@
 #   2. %USERPROFILE%\.config\wezterm becomes a directory junction to <checkout>\wezterm, so
 #      editing the repo edits the live config. A junction needs no developer mode or admin, which
 #      a symlink does. An existing real directory is moved aside, never deleted.
-#      %USERPROFILE%\.config\herdr becomes a junction to <checkout>\herdr too: a junction's `..`
-#      is lexical on Windows, so herdr_frontend.lua reaches the shared core only through it.
+#      %USERPROFILE%\.config\herdr and \wsl become junctions to <checkout>\herdr and \wsl too: a
+#      junction's `..` is lexical on Windows, so the config reaches those folders only through them.
 #   3. A local.lua is created for per-machine overrides if there is none.
 #   4. -AgentHooks: the Windows side of harness/claude.py (same managed.json data). Adds Claude Code's Notification (waiting),
 #      StopFailure (error) and Stop (done) hooks running notify.ps1 to %USERPROFILE%\.claude\
@@ -24,8 +24,10 @@ $ErrorActionPreference = 'Stop'
 
 $here = Split-Path -Parent $MyInvocation.MyCommand.Path
 $target = Join-Path $HOME '.config\wezterm'
-$core = Join-Path $HOME '.config\herdr'
-$coreTarget = Join-Path (Split-Path -Parent $here) 'herdr'
+# Top-level folders the config climbs to with `..` (tests/repo/windows_reach_test.py holds this to the Lua).
+$siblings = 'herdr', 'wsl'
+$links = [ordered]@{ $target = $here }
+foreach ($name in $siblings) { $links[(Join-Path $HOME ".config\$name")] = Join-Path (Split-Path -Parent $here) $name }
 $stamp = Get-Date -Format 'yyyyMMdd-HHmmss'
 $problems = 0
 
@@ -140,10 +142,10 @@ if ($Check) {
         if (Get-Command $exe -ErrorAction SilentlyContinue) { Say "ok       $exe on PATH" }
         else { Say "MISSING  $exe not on PATH"; $problems++ }
     }
-    $state = Link-State $target $here
-    if ($state -eq 'ok') { Say "ok       $target -> $here" } else { Say "$state  $target (want a junction to $here)"; $problems++ }
-    $state = Link-State $core $coreTarget
-    if ($state -eq 'ok') { Say "ok       $core -> $coreTarget" } else { Say "$state  $core (want a junction to $coreTarget)"; $problems++ }
+    foreach ($link in $links.Keys) {
+        $state = Link-State $link $links[$link]
+        if ($state -eq 'ok') { Say "ok       $link -> $($links[$link])" } else { Say "$state  $link (want a junction to $($links[$link]))"; $problems++ }
+    }
     if (Test-Path -LiteralPath $shadow) { Say "SHADOW   $shadow exists; WezTerm loads it instead of the linked config"; $problems++ }
     if (Test-Path -LiteralPath (Join-Path $target 'local.lua')) { Say "ok       local.lua present" } else { Say "note     no local.lua (optional)" }
     if (Test-Path -LiteralPath $settingsPath) {
@@ -201,8 +203,7 @@ if (-not (Get-Command git -ErrorAction SilentlyContinue)) {
     }
 } else { Say 'ok       git installed' }
 
-Ensure-Link $target $here
-Ensure-Link $core $coreTarget
+foreach ($link in $links.Keys) { Ensure-Link $link $links[$link] }
 
 if (Test-Path -LiteralPath $shadow) {
     Say "SHADOW   $shadow exists; WezTerm loads it instead of the linked config. Move it into local.lua."
