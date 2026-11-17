@@ -343,6 +343,33 @@ Facts that do not fit a step:
 - The diff review (Cmd+Shift+V) runs the reviewr plugin's `herdr-reviewr` from `~/.local/bin` (WezTerm above installs it); without it the action says how to install it.
 - Agent status needs no setup: the hooks below already call `wezterm-notify`, which hands a Rex pane to `rex/notify.sh`.
 
+## Orca (opt-in, Mac)
+
+Orca is a window around the Herdr client: one terminal runs Herdr and a browser tab beside it shows `av` pages (`PARITY.md`, "Orca (opt-in host)").
+Nothing here is applied by `dt` or bootstrap; `dt` only lists the component.
+
+1. Orca 1.4.254 or later. Before that a plugin's chord does not reach a focused terminal.
+2. Settings, by hand, from `orca/settings.json`: Background Opacity 0.95 with the window material Blur (WezTerm's dark look), terminal shortcuts Orca-first, Agent status hooks off (`harness/` is the one writer of agent hooks) and plugins on.
+3. Shortcuts: merge `orca/keybindings.json` into `~/.orca/keybindings.json`. It takes Orca's own defaults off the forwarded chords and keeps Cmd+N for a new workspace.
+   Remove any override of your own that sits on a forwarded chord: an earlier preset put tab next, previous, rename, close and select on them.
+4. Load the plugin and approve what it asks for (reading the workspace, typing into a terminal):
+
+   ```sh
+   orca plugin dev load ~/dotfiles/orca/plugin --json
+   ```
+
+5. In one workspace, open one terminal that runs the Herdr client:
+
+   ```sh
+   bash ~/dotfiles/wezterm/herdr/attach.sh
+   ```
+
+   WezTerm can stay attached to the same session.
+6. An `av` page opens beside it with `orca tab create --url <url> --split right`; `av` itself still opens the default browser.
+
+After a change to WezTerm's chords or `herdr/bindings.json`, run `python3 utils/tools/orca_plugin.py`; `tests/terminal/orca_plugin_test.py` fails until its output is committed.
+`orca/defaults.json` is Orca's Mac shortcuts at the release it names; take it again from upstream's `src/shared/keybindings/definitions-core-*.ts` when Orca changes them.
+
 ## av (agent view)
 
 `av` serves rendered markdown (`av doc`), agent-written HTML (`av page <file>`) and a running web app

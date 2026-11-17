@@ -1,0 +1,34 @@
+{
+  "version": 1,
+  "keybindings": {},
+  "platforms": {
+    "darwin": {
+      "sidebar.explorer.toggle": [],
+      "sidebar.left.toggle": [],
+      "sidebar.sourceControl.toggle": [],
+      "tab.close": [],
+      "tab.newBrowser": [],
+      "tab.newTerminal": [],
+      "terminal.closePane": [],
+      "terminal.expandPane": [],
+      "terminal.focusNextPane": [],
+      "terminal.focusPreviousPane": [],
+      "terminal.search": [],
+      "terminal.splitDown": [],
+      "terminal.splitRight": [],
+      "terminal.toggleNativeChat": [],
+      "voice.dictation": [],
+      "workspace.create": [
+        "Mod+N"
+      ],
+      "workspace.selectByIndex": [],
+      "worktree.history.back": [],
+      "worktree.history.forward": [],
+      "worktree.navigateDown": [],
+      "worktree.navigateUp": [],
+      "worktree.palette": []
+    },
+    "linux": {},
+    "win32": {}
+  }
+}
