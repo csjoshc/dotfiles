@@ -1,0 +1,78 @@
+{
+  "ok": true,
+  "result": {
+    "path": "/Users/me/dotfiles/orca/plugin",
+    "pluginKey": "local.dotfiles-herdr",
+    "added": false,
+    "approval": "already-approved",
+    "plugin": {
+      "pluginKey": "local.dotfiles-herdr",
+      "consentFingerprint": "sha256-0000",
+      "name": "Herdr chords",
+      "version": "0.1.0",
+      "publisher": "local",
+      "description": "Types the chords WezTerm's Herdr mode binds into this workspace's Herdr terminal.",
+      "execution": "trusted-worker",
+      "types": [
+        "instructions",
+        "worker"
+      ],
+      "status": "running",
+      "needsReconsent": false,
+      "isDev": true,
+      "devChangeCount": 0,
+      "official": false,
+      "bundled": false,
+      "capabilities": [
+        {
+          "kind": "workspace:read",
+          "description": "Read your projects and workspaces (names, branches, paths and agent status) and the terminals in them, and get notified when they change"
+        },
+        {
+          "kind": "terminal:send",
+          "description": "Open terminals, close the ones it opened or that are in your focused workspace, and type and run commands in your terminals, local and SSH"
+        }
+      ],
+      "panels": [],
+      "customEditors": [],
+      "newFiles": [],
+      "fonts": [],
+      "commands": [
+        {
+          "id": "agent.jump",
+          "title": "Herdr: Next agent in the Herdr sidebar, across spaces (sidebar priority order)",
+          "context": "workspace",
+          "handler": {
+            "type": "worker"
+          },
+          "keybindings": [
+            {
+              "key": "Cmd+ArrowDown",
+              "when": "workspace"
+            }
+          ]
+        },
+        {
+          "id": "agent.previous",
+          "title": "Herdr: Previous agent in the Herdr sidebar, across spaces",
+          "context": "workspace",
+          "handler": {
+            "type": "worker"
+          },
+          "keybindings": [
+            {
+              "key": "Cmd+ArrowUp",
+              "when": "workspace"
+            }
+          ]
+        }
+      ],
+      "statusBarItems": [],
+      "hooks": [],
+      "hasWorker": true,
+      "vmRecipes": [],
+      "restarts": 0
+    },
+    "typeFiles": []
+  }
+}

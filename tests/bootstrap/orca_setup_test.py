@@ -12,9 +12,11 @@ LIBS = ("utils/lib/common.sh", "utils/lib/status.sh", "utils/lib/orca.sh")
 FILES = ("orca/keybindings.json", "orca/defaults.json", "orca/plugin", "utils/tools/orca_plugin.py",
          "docs/terminal-bindings.json", "herdr/bindings.json")
 SETUP = 'INCOMPLETE=0; orca_setup; echo "incomplete=$INCOMPLETE"'
-# contract: what Orca 1.4.261 answered `orca plugin dev load <dir> --json` for this plugin, with exit 3,
-# recorded 2026-11-17. The home directory and the fingerprint are replaced and `contributions` is cut to two.
+# contract: what Orca 1.4.261 answered `orca plugin dev load <dir> --json` for this plugin, recorded
+# 2026-11-17: before the user approved it (exit 3) and after (exit 0). The home directory and the
+# fingerprints are replaced, and `contributions` and `commands` are cut to two entries.
 ASKS = Path(__file__).parent / "fixtures/orca/plugin-dev-load.approval-required.json"
+APPROVED = Path(__file__).parent / "fixtures/orca/plugin-dev-load.approved.json"
 
 pytestmark = pytest.mark.skipif(sys.platform != "darwin", reason="Orca is set up on a Mac only")
 
@@ -110,6 +112,13 @@ def test_orcas_hooks_are_turned_off_and_the_plugin_is_loaded_but_never_approved(
     assert "- Runs its own code in a separate Node.js process on the Orca host" in result.stdout, result.stdout
     assert "type and run commands in your terminals" in result.stdout
     assert f"to approve, run: orca plugin dev load {plugin} --approve ap1-{'0' * 32}" in result.stdout
+
+
+def test_an_approved_plugin_is_reported_loaded_and_nothing_is_asked_again(box):
+    result = box.run(SETUP, env=orca(box, load=f"cat {APPROVED}"))
+    assert result.returncode == 0 and "incomplete=0" in result.stdout, result.stdout
+    assert f"ok       orca plugin loaded from {box.repo / 'orca/plugin'}" in result.stdout
+    assert "to approve, run" not in result.stdout and "runs nothing until" not in result.stdout
 
 
 def test_a_second_run_changes_nothing_and_keeps_no_backup(box):
