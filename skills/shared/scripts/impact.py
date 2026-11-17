@@ -201,7 +201,13 @@ class Store:
     """The passing records of each unit: what it read, with the hash each input had."""
 
     def __init__(self, root: Path, config: dict) -> None:
-        self.dir = (root / git(root, "rev-parse", "--git-common-dir").strip()).resolve() / "test-impact"
+        common = (root / git(root, "rev-parse", "--git-common-dir").strip()).resolve()
+        self.dir = common / "test-impact"
+        # Windows-mounted Git directories often use noatime; trace clones on the user's state filesystem.
+        if not times_move(common):
+            state = Path(os.environ.get("XDG_STATE_HOME") or Path.home() / ".local/state")
+            key = hashlib.blake2b(os.fsencode(common), digest_size=12).hexdigest()
+            self.dir = state / "test-impact" / key
         # A run a unit started (`run --inside`) keeps its records where that unit's run keeps its own: its
         # checkout is a clone, or a container, that does not last. Its clones and logs stay with it.
         outer = os.environ.get("TEST_IMPACT_STORE") if in_unit(root) else None
@@ -423,7 +429,7 @@ def report_reads(root: Path, copy: Path) -> None:
         # other file still has the time of the commit it was taken from.
         taken = int(git(root, "show", "-s", "--format=%ct", "HEAD"))
         read = [name for name in committed(root) if was_read(copy / name) or (
-            not name.endswith("/") and os.path.lexists(copy / name) and int(os.lstat(copy / name).st_mtime) != taken)]
+            not name.endswith("/") and os.path.lexists(copy / name) and os.lstat(copy / name).st_mtime_ns != taken * 10**9)]
         with open(os.environ["TEST_IMPACT_READS"], "a") as out:
             out.write("".join(f"{name}\n" for name in read))
 
@@ -665,7 +671,7 @@ def main(argv: list[str]) -> int:
     parser.add_argument("--all", action="store_true", help="run: every unit, stale or not")
     parser.add_argument("--tree", metavar="REV", help="stale: judge this commit, not the checkout")
     parser.add_argument("--inside", metavar="UNIT", help="the units that run inside this one, for its command to run")
-    args = parser.parse_args(argv)
+    args = parser.parse_intermixed_args(argv)
     top = subprocess.run(["git", "rev-parse", "--show-toplevel"], capture_output=True, text=True, check=False)
     root = Path(top.stdout.strip())
     if args.action in ("copy", "reads"):
