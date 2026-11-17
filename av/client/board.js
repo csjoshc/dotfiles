@@ -3,7 +3,7 @@
 // places the graph: the page says each node's column and row, and the width decides the rest.
 const KEY = "av-board:" + location.pathname;
 const views = [...document.querySelectorAll(".orch-view")];
-const NODE_H = 66;
+const NODE_H = 76;
 
 const read = () => {
   const asked = new URLSearchParams(location.hash.slice(1));
