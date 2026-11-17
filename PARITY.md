@@ -462,7 +462,7 @@ Orca draws one terminal that runs the Herdr client (`wezterm/herdr/attach.sh`) a
 Every behavior is Herdr's, as under WezTerm: Orca adds none and has no column in the table above.
 `orca/plugin` types, for each Mac chord WezTerm's Herdr mode binds, the bytes WezTerm sends for it: Herdr's prefix and the input in `herdr/bindings.json`.
 `utils/tools/orca_plugin.py` writes the plugin and `orca/keybindings.json` from `docs/terminal-bindings.json`, so a chord changed for WezTerm changes here.
-Evidence, 2026-11-17: `orca terminal send` drove a scratch Herdr session in Orca 1.4.250 with these bytes, and Orca 1.4.261 loads the plugin and waits for its approval; no chord was pressed.
+Evidence, 2026-11-17: `orca terminal send` drove a scratch Herdr session in Orca 1.4.250 with these bytes, and on Orca 1.4.261 the approved plugin's worker starts and answers; the Herdr client names its terminal `<space> - Herdr`, the title the worker looks for. No chord was pressed.
 
 | Gap | Why |
 |---|---|
@@ -474,6 +474,7 @@ Evidence, 2026-11-17: `orca terminal send` drove a scratch Herdr session in Orca
 | Inline images | `wsl/inline-image.py` asks for Kitty transport only under WezTerm, and Orca's terminal is xterm.js |
 | Right-click and wheel scrolling in the Herdr terminal | open upstream reports for a full-screen TUI in Orca's terminal; not checked here |
 | A workspace with no Herdr terminal | the preset takes Orca's own shortcuts off the forwarded chords in every workspace, so there Cmd+T, Cmd+W, Cmd+D and the rest do nothing, and Orca says the plugin command failed |
+| A Herdr terminal whose pane was given a title by hand in Orca | the worker finds the terminal by the title Herdr gives it, and Orca hands a plugin the pane title in its place (read in Orca's source, not tried) |
 | Two Herdr terminals in one workspace | the plugin types into the one terminal titled `<space> - Herdr`, and into none when there are several |
 | Windows | Mac chords only: Orca's `Mod` is Ctrl elsewhere, where these chords belong to the shell |
 
