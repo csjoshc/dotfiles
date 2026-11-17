@@ -5,7 +5,11 @@ Orca hosts the Herdr client in one terminal. WezTerm's Herdr mode sends Herdr's 
 chord (wezterm/lib/herdr_frontend.lua); the plugin types the same input for the same Mac chord. The chords
 stay in docs/terminal-bindings.json and the inputs in herdr/bindings.json: nothing is listed here."""
 
+import argparse
 import json
+import os
+import shutil
+import subprocess
 import sys
 from pathlib import Path
 
@@ -105,10 +109,100 @@ def inputs_of(module: str) -> dict[str, str]:
     return json.loads(module[module.index("{"):module.rindex("}") + 1])
 
 
+def write(path: Path, text: str) -> None:
+    """Replace a file in one step, keeping its mode: Orca may read its shortcut file while it is written."""
+    path.parent.mkdir(parents=True, exist_ok=True)
+    scratch = path.with_name(path.name + ".tmp")
+    # Not Path.write_text(newline=): bootstrap runs this on the system python3, which may be 3.9.
+    with open(scratch, "w", encoding="utf-8", newline="\n") as out:
+        out.write(text)
+    if path.exists():
+        shutil.copymode(path, scratch)
+    os.replace(scratch, path)
+
+
+def merged(mine: dict) -> dict:
+    """The user's shortcut file with the preset in it: every Mac chord of theirs that sits on a forwarded
+    chord is dropped, an action only the preset names is added, and everything else stays as it was."""
+    taken = {canonical(row["key"]) for row in forwards()}
+    # The three platforms Orca writes, so a file made here has the shape of one Orca made.
+    platforms = {"darwin": {}, "linux": {}, "win32": {}, **mine.get("platforms", {})}
+    mac = {action: [chord for chord in chords if not (isinstance(chord, str) and collisions(action, chord, taken))]
+           if isinstance(chords, list) else chords
+           for action, chords in platforms["darwin"].items()}
+    platforms["darwin"] = {**preset(taken), **mac}
+    return {"version": 1, "keybindings": {}, **mine, "platforms": platforms}
+
+
+def merge(path: Path, stamp: str, check: bool) -> int:
+    """Merge the preset into the user's file, keeping the old one beside it. 1 from --check when the file
+    would change; 2 when it is not a shortcut file this can read, which is then left as it is."""
+    old = path.read_text(encoding="utf-8") if path.is_file() else None
+    try:
+        mine = json.loads(old) if old else {}
+        usable = isinstance(mine, dict) and isinstance(mine.get("platforms", {}), dict) \
+            and isinstance(mine.get("platforms", {}).get("darwin", {}), dict)
+    except ValueError:
+        usable = False
+    if not usable:
+        print(f"orca: {path} is not a shortcut file Orca wrote; left as it is", file=sys.stderr)
+        return 2
+    new = json.dumps(merged(mine), indent=2) + "\n"
+    if new == old:
+        return 0
+    if check:
+        return 1
+    if old is not None:
+        shutil.copy2(path, path.with_name(f"{path.name}.pre-bootstrap.{stamp}"))
+    write(path, new)
+    print(f"merged   orca/keybindings.json into {path}")
+    return 0
+
+
+def load() -> int:
+    """Load the plugin folder into the running Orca. Orca runs none of its code until the user approves the
+    access it lists: that access and the command that approves it are printed, and nothing is approved."""
+    try:
+        argv = ["orca", "plugin", "dev", "load", str(PLUGIN), "--json"]
+        done = subprocess.run(argv, capture_output=True, text=True, timeout=60)
+    except (OSError, subprocess.TimeoutExpired) as failed:
+        print(f"orca: plugin not loaded: {failed}")
+        return 1
+    try:
+        answer = json.loads(done.stdout)
+    except ValueError:
+        # No JSON: what orca printed is the reason.
+        answer = {"error": {"message": (done.stderr or done.stdout).strip()}}
+    if answer.get("ok"):
+        print(f"ok       orca plugin loaded from {PLUGIN}")
+        return 0
+    refused = answer.get("error") or {}
+    if refused.get("code") != "approval_required":
+        print(f"orca: plugin not loaded: {str(refused.get('message') or 'orca gave no reason').splitlines()[0]}")
+        return 1
+    asked = refused.get("data") or {}
+    grants = asked.get("grants") or {}
+    print("orca: the plugin is loaded and runs nothing until you approve this access:")
+    for line in [grants.get("executionDescription"), *(part.get("description") for part in grants.get("capabilities") or [])]:
+        if line:
+            print(f"orca:   - {line}")
+    print(f"orca: to approve, run: orca plugin dev load {PLUGIN} {asked.get('approveFlag', '')}".rstrip())
+    return 0
+
+
 def main() -> int:
+    parser = argparse.ArgumentParser(description=(__doc__ or "").splitlines()[0])
+    parser.add_argument("--merge", metavar="FILE", type=Path, help="merge the shortcut preset into the user's file")
+    parser.add_argument("--stamp", default="now", help="suffix of the backup --merge keeps")
+    parser.add_argument("--check", action="store_true", help="with --merge: change nothing, exit 1 when it would")
+    parser.add_argument("--load", action="store_true", help="load the plugin into the running Orca")
+    args = parser.parse_args()
+    if args.merge:
+        return merge(args.merge, args.stamp, args.check)
+    if args.load:
+        return load()
     for path, text in outputs().items():
-        path.parent.mkdir(parents=True, exist_ok=True)
-        path.write_text(text, encoding="utf-8", newline="\n")
+        write(path, text)
     print(f"Generated {len(forwards())} forwarded chords.")
     return 0
 

@@ -1,0 +1,49 @@
+{
+  "ok": false,
+  "error": {
+    "code": "approval_required",
+    "message": "local.dotfiles-herdr 0.1.0 needs approval before it can run.",
+    "data": {
+      "pluginKey": "local.dotfiles-herdr",
+      "name": "Herdr chords",
+      "version": "0.1.0",
+      "action": "dev-load",
+      "approvalFingerprint": "ap1-00000000000000000000000000000000",
+      "contentIdentity": "sha256:0000",
+      "isDev": true,
+      "grants": {
+        "execution": "trusted-worker",
+        "executionDescription": "Runs its own code in a separate Node.js process on the Orca host, with your user account’s access to that machine.",
+        "capabilities": [
+          {
+            "kind": "workspace:read",
+            "description": "Read your projects and workspaces (names, branches, paths and agent status) and the terminals in them, and get notified when they change"
+          },
+          {
+            "kind": "terminal:send",
+            "description": "Open terminals, close the ones it opened or that are in your focused workspace, and type and run commands in your terminals, local and SSH"
+          }
+        ],
+        "contributions": [
+          {
+            "kind": "commands",
+            "name": "Herdr: Next agent in the Herdr sidebar, across spaces (sidebar priority order)"
+          },
+          {
+            "kind": "commands",
+            "name": "Herdr: Previous agent in the Herdr sidebar, across spaces"
+          }
+        ]
+      },
+      "why": "It can run code or act in Orca, so Orca does not enable it without an explicit approval bound to exactly these files and this access. Later code edits in this development folder run without asking again; new access, a higher execution level, or changed commands and shortcuts need a new approval.",
+      "approveFlag": "--approve ap1-00000000000000000000000000000000",
+      "nextSteps": [
+        "Approving grants the access listed above. Confirm with your user first unless they already asked for exactly this plugin and access.",
+        "To approve, run: orca plugin dev load /Users/me/dotfiles/orca/plugin --json --approve ap1-00000000000000000000000000000000",
+        "A different plugin, version, set of files, or more access gets a new fingerprint and needs a new approval.",
+        "Until then the folder stays loaded but nothing in it runs; `orca plugin dev unload <dir>` removes it."
+      ],
+      "command": "orca plugin dev load /Users/me/dotfiles/orca/plugin --json --approve ap1-00000000000000000000000000000000"
+    }
+  }
+}

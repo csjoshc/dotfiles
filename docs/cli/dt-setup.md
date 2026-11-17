@@ -11,7 +11,7 @@ Source: `utils/tools/dt_setup.py`.
 Rerun the full macOS setup (bootstrap.sh), then record it in the ledger.
 
 ```text
-dt setup [-h] [--dry-run] [--wezterm] [--rex] [--local-llm] [--no-sync]
+dt setup [-h] [--dry-run] [--wezterm] [--rex] [--orca] [--local-llm] [--no-sync]
 ```
 
 | Flag | Argument | Meaning |
@@ -19,6 +19,7 @@ dt setup [-h] [--dry-run] [--wezterm] [--rex] [--local-llm] [--no-sync]
 | `--dry-run` |  | preview every step; change nothing |
 | `--wezterm` |  | also install WezTerm nightly |
 | `--rex` |  | set up the Rex frontend (opt-in) |
+| `--orca` |  | set up Orca as a host for Herdr (opt-in) |
 | `--local-llm` |  | install the local model (opt-in, about 17 GB) |
 | `--no-sync` |  | skip the skill and MCP sync phase |
 

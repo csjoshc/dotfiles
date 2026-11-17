@@ -346,26 +346,32 @@ Facts that do not fit a step:
 ## Orca (opt-in, Mac)
 
 Orca is a window around the Herdr client: one terminal runs Herdr and a browser tab beside it shows `av` pages (`PARITY.md`, "Orca (opt-in host)").
-Nothing here is applied by `dt` or bootstrap; `dt` only lists the component.
+A plain bootstrap run touches none of it.
 
-1. Orca 1.4.254 or later. Before that a plugin's chord does not reach a focused terminal.
-2. Settings, by hand, from `orca/settings.json`: Background Opacity 0.95 with the window material Blur (WezTerm's dark look), terminal shortcuts Orca-first, Agent status hooks off (`harness/` is the one writer of agent hooks) and plugins on.
-3. Shortcuts: merge `orca/keybindings.json` into `~/.orca/keybindings.json`. It takes Orca's own defaults off the forwarded chords and keeps Cmd+N for a new workspace.
-   Remove any override of your own that sits on a forwarded chord: an earlier preset put tab next, previous, rename, close and select on them.
-4. Load the plugin and approve what it asks for (reading the workspace, typing into a terminal):
+`dt setup --orca` (`utils/lib/orca.sh`) does what a script can, and is safe to rerun:
 
-   ```sh
-   orca plugin dev load ~/dotfiles/orca/plugin --json
-   ```
+- installs the app with Homebrew when it is missing. It has to be Orca 1.4.254 or later: before that a plugin's chord does not reach a focused terminal.
+- merges `orca/keybindings.json` into `~/.orca/keybindings.json`. Orca's own defaults, and any override of yours, come off the forwarded chords; your other shortcuts stay, Cmd+N still makes a workspace, and the file it replaced is kept beside it as `keybindings.json.pre-bootstrap.<time>`.
+- turns Orca's agent status hooks off with `orca agent hooks off`, which also removes the entries Orca wrote into agent configs: `harness/` is the one writer of agent hooks.
+- loads `orca/plugin` with `orca plugin dev load`, and prints the access Orca asks for and the command that approves it.
 
-5. In one workspace, open one terminal that runs the Herdr client:
+The last two talk to the running app: with Orca closed the run ends incomplete, so open Orca and run it again.
+
+By hand, in order:
+
+1. Approve the plugin with the command the run printed.
+   It runs its own code with your account's access, reads workspaces and terminals, and types into terminals.
+   Once approved, a later edit to the code in `orca/plugin` runs without asking again, a pulled one included; a change to its commands or shortcuts asks again.
+2. Settings, from `orca/settings.json`: Background Opacity 0.95 with the window material Blur (WezTerm's dark look), terminal shortcuts Orca-first and plugins on.
+   Orca keeps them in a profile database, so no script sets them.
+3. In one workspace, open one terminal that runs the Herdr client:
 
    ```sh
    bash ~/dotfiles/wezterm/herdr/attach.sh
    ```
 
    WezTerm can stay attached to the same session.
-6. An `av` page opens beside it with `orca tab create --url <url> --split right`; `av` itself still opens the default browser.
+4. An `av` page opens beside it with `orca tab create --url <url> --split right`; `av` itself still opens the default browser.
 
 After a change to WezTerm's chords or `herdr/bindings.json`, run `python3 utils/tools/orca_plugin.py`; `tests/terminal/orca_plugin_test.py` fails until its output is committed.
 `orca/defaults.json` is Orca's Mac shortcuts at the release it names; take it again from upstream's `src/shared/keybindings/definitions-core-*.ts` when Orca changes them.
