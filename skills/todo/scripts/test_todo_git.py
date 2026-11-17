@@ -912,7 +912,7 @@ REFUSED_LANDINGS: dict[str, tuple[str, str | None, tuple[str, int] | None, str]]
     "comparison-failed": ("verified", None, None, "scratch has no picked candidate for supplied log"),
     "unlanded-commit": ("picked", None, SECOND_LOOK, "unlanded commits at {scratch}"),
     "durable-state": ("picked", None, SECOND_LOOK, "durable local state at {scratch}: plan/"),
-    "live-process": ("picked", None, SECOND_LOOK, "live process under {scratch}"),
+    "live-process": ("picked", None, SECOND_LOOK, "live process under {scratch}: builder (pid 7); todo.py reap ends them"),
     "edited-during-cleanup": ("picked", "report-copy", FIRST_WRITE_LOOK, EDITED),
     "edited-with-the-report-archived": ("picked", "scratch-remove", SECOND_LOOK, EDITED),
 }
@@ -1077,6 +1077,84 @@ def test_a_drive_keeps_its_beads_in_step_from_dispatch_to_landing(world_at, monk
     assert (closed["status"], closed["close_reason"]) == ("closed", f"landed {candidate} on feature")
     assert fields(ticket)["Bead"] == bead and len(board(bd)) == 2
     assert capsys.readouterr().err == ""
+
+
+def test_reap_ends_what_runs_in_a_returned_tickets_worktrees_and_nothing_else(world_at, monkeypatch):
+    root, dag = world_at("picked")
+    monkeypatch.chdir(root)
+    worker, safety = hand_built.worker_path(root), todo.tidy_safety()
+    ended: list[int] = []
+    listed = {7: safety.Process(7, 1, "node", f"{worker}/src"), 8: safety.Process(8, 1, "esbuild", f"{worker}-land"),
+              9: safety.Process(9, 1, "zsh", str(root / "feature"))}
+    monkeypatch.setattr(safety, "processes", lambda lsof: listed)
+    monkeypatch.setattr(todo, "end_process", ended.append)
+    before = snapshot(root)
+    assert said(["reap", str(dag), "A"]) == (
+        f"ended node (pid 7) in {worker}/src\nended esbuild (pid 8) in {worker}-land\n")
+    assert ended == [7, 8] and snapshot(root) == before
+    # A ticket whose builder may still be at work in its worktree is refused, and nothing is ended.
+    shutil.rmtree(root)
+    root, dag = world_at("dispatched")
+    monkeypatch.chdir(root)
+    assert refused(["reap", str(dag), "A"]) == "A: the builder has not returned; reap would end it"
+    assert refused(["reap", str(dag), "B"]) == "B: no recorded Worktree; reap ends processes only in a dispatched ticket's worktrees"
+    assert ended == [7, 8]
+
+
+LAND_SH = Path(__file__).resolve().parent / "land.sh"
+
+
+def land_sh(root, *args):
+    """land.sh run for real in a world, with a `bd` that is not the installed one: (exit status, stdout, stderr)."""
+    (root / "bin").mkdir(exist_ok=True)
+    (root / "bin/bd").write_text("#!/bin/sh\nexit 1\n")
+    (root / "bin/bd").chmod(0o755)
+    env = {**os.environ, "PATH": f"{root}/bin{os.pathsep}{os.environ['PATH']}"}
+    done = subprocess.run([str(LAND_SH), *map(str, args)], cwd=root, env=env, capture_output=True, text=True, timeout=120)
+    return done.returncode, done.stdout, done.stderr
+
+
+def test_land_sh_lands_a_verified_ticket_in_one_command_and_again_changes_nothing(world_at, monkeypatch):
+    root, dag = world_at("verified")
+    monkeypatch.setenv("GIT_COMMITTER_DATE", "2030-01-01T00:00:00+00:00")
+    worker, ran = hand_built.worker_path(root), root / "ran here"
+    # The check is an argv: its words reach it whole, and it runs inside the scratch.
+    check = ["sh", "-c", 'pwd >>"$1"', "check", ran]
+    code, out, err = land_sh(root, dag, "A", "--", *check)
+    candidate = setup_git(root / "feature", "rev-parse", "HEAD").strip()
+    assert (code, out) == (0, f"A: COMPLETE; {candidate} on feature\n"), err
+    assert ran.read_text() == f"{worker}-land\n"
+    assert fields(root / hand_built.TICKETS / "a.md")["Stage"] == "COMPLETE" and not worker.exists()
+    (log,) = (dag.parent / "reports").glob("land-A-*.log")
+    assert Path(f"{log}.exit").read_text() == "0\n"
+    # Again: the ticket is COMPLETE, and no second check runs.
+    assert land_sh(root, dag, "A", "--", *check)[:2] == (0, "A: COMPLETE (unchanged)\n")
+    assert ran.read_text() == f"{worker}-land\n"
+
+
+def test_land_sh_keeps_a_candidate_and_a_finished_check_and_fails_with_a_failed_check(world_at, drive):
+    root, dag = world_at("picked")
+    feature, ran = setup_git(root / "feature", "rev-parse", "HEAD").strip(), root / "ran"
+    check = ["sh", "-c", 'echo run >>"$1"; exit 3', "check", ran]
+    code, out, err = land_sh(root, dag, "A", "--", *check)
+    assert code == 1 and out.startswith("A: landing failed; retained ") and ran.read_text() == "run\n", err
+    assert f"A-1-{drive.ids['candidate']}.log" in out and setup_git(root / "feature", "rev-parse", "HEAD").strip() == feature
+    # Again: the ejection stands, and nothing is tested a second time.
+    again = land_sh(root, dag, "A", "--", *check)
+    assert again[:2] == (1, out) and ran.read_text() == "run\n"
+
+
+def test_land_sh_refuses_with_the_steps_own_message(world_at):
+    root, dag = world_at("dispatched")
+    before = snapshot(root)
+    for args in ([dag, "A"], [dag, "A", "--"], [dag, "A", "true"], [dag, "a b", "--", "true"]):
+        code, out, err = land_sh(root, *args)
+        assert (code, out, err) == (2, "", "usage: land.sh <dag> <id> -- <check command...>\n"), args
+    assert land_sh(root, root / "none.md", "A", "--", "true") == (1, "", f"land.sh: no DAG at {root}/none.md\n")
+    # The helper's refusal is the script's: ticket A has no VERIFIED review yet.
+    code, out, err = land_sh(root, dag, "A", "--", "touch", root / "ran")
+    assert (code, out) == (1, "") and err.startswith("todo: ") and not (root / "ran").exists()
+    assert {name: data for name, data in snapshot(root).items() if name != "bin/bd"} == before
 
 
 def outcome(argv):

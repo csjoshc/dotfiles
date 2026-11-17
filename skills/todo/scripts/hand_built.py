@@ -405,7 +405,7 @@ def landing_state(name: str, root: Path, **differs: Any) -> LandingState:
         "branch": {"branch_after": "" if world["worker"] == "absent" else SHA},
     }
     # What cleanup reads of a worktree it may remove, when nothing is in the way and no process is listed.
-    safe = {"caller": root, "exists": True, "git_file": True, "dirty": False, "durable": (), "cwds": ()}
+    safe = {"caller": root, "exists": True, "git_file": True, "dirty": False, "durable": (), "live": ()}
     gone = todo.RemovalSeen(caller=root, exists=False, git_file=None)  # nothing is looked for in a path that is gone
     # The ticket file is read again only where land would record a field it already holds.
     groups["cleanup"] = {

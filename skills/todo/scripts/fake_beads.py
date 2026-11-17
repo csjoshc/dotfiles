@@ -35,7 +35,7 @@ class FakeBeads:
                 return self._create(title, "epic", None, spec)
             case ["create", title, "--parent", parent, "--spec-id", spec, "--silent"]:
                 return self._create(title, "task", parent, spec)
-            case ["update" | "note" | "unclaim" | "close", bead, *_] if bead not in self.beads:
+            case ["update" | "note" | "unclaim" | "close" | "reopen", bead, *_] if bead not in self.beads:
                 return False, f'no issue found matching "{bead}"'
             case ["update", bead, "--claim"]:
                 return self._claim(self.beads[bead])
@@ -50,6 +50,8 @@ class FakeBeads:
                 return self._unclaim(self.beads[bead])
             case ["close", bead, "--reason", reason]:
                 return self._close(self.beads[bead], reason)
+            case ["reopen", bead]:
+                return self._reopen(self.beads[bead])
         raise ValueError(f"FakeBeads does not know this call: bd {args!r}")
 
     def _create(self, title: str, kind: str, parent: str | None, spec: str) -> tuple[bool, str]:
@@ -106,6 +108,13 @@ class FakeBeads:
         if b["status"] in LIVE:  # a closed bead keeps its first reason
             self._set(b, status="closed", closed_at=self.now.isoformat(), close_reason=reason)
         return True, f"✓ Closed {b['id']} — {b['title']}: {reason}\n"
+
+    def _reopen(self, b: dict) -> tuple[bool, str]:
+        if b["status"] != "closed":
+            return True, f"{b['id']} is already open\n"
+        del b["closed_at"], b["close_reason"]
+        self._set(b, status="open")
+        return True, f"↻ Reopened {b['id']}\n"
 
 
 def _parent(b: dict) -> str | None:
