@@ -178,6 +178,22 @@ def test_a_task_that_waits_on_another_gets_no_step_until_the_other_is_done(world
     assert (world.state(b), labels(b)) == ("running", ["Note progress", "Hand it back"])
 
 
+def test_a_failed_attempt_marks_the_task_failed_until_it_is_claimed_again(world: World):
+    # `todo.py record`'s trace on the bead: the outcome as its last note, then the release.
+    task = world.bd.create("one task")
+    _press(world, task, "Start it")
+    world.bd.run(f'bd note {task} "FAILED: the verify run stopped it"')
+    _press(world, task, "Hand it back")
+    assert world.state(task) == "failed"
+    assert _shown(board.page(world.look(), "proj"), task) == "failed"
+    # Its one step is the retry: an ordinary new claim, which moves it to running, then done.
+    assert [o["label"] for o in world.offers() if o["bead"] == task] == ["Start it"]
+    _press(world, task, "Start it")
+    assert world.state(task) == "running"
+    _press(world, task, "Finish it")
+    assert world.state(task) == "done"
+
+
 def test_running_every_fix_the_sweep_hands_over_leaves_only_what_needs_a_decision(world: World):
     names = _thread(world)
     a, b, epic = names["a"], names["b"], names["epic"]

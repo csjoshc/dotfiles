@@ -250,12 +250,13 @@ def layers(ids: set[str], edges: list[tuple[str, str, str]]) -> dict[str, int]:
 
 
 # What the dot and the badge say, in the order the legend lists them.
-_STATES = {"done": "Done", "running": "Running", "ready": "Ready", "blocked": "Blocked", "queued": "Queued"}
-# One 16px mark per state, drawn with the text colour: a tick, a play head, a dot, a pause, a dashed ring.
+_STATES = {"done": "Done", "running": "Running", "failed": "Failed", "ready": "Ready", "blocked": "Blocked", "queued": "Queued"}
+# One 16px mark per state, drawn with the text colour: a tick, a play head, an x, a dot, a pause, a dashed ring.
 _RING = '<circle cx="8" cy="8" r="6.2"/>'
 _ICONS = {
     "done": _RING + '<path d="m5.4 8.2 1.8 1.8 3.5-3.7"/>',
     "running": '<path d="M5 3.4v9.2a.6.6 0 0 0 .9.5l7.3-4.6a.6.6 0 0 0 0-1L5.9 2.9a.6.6 0 0 0-.9.5z"/>',
+    "failed": _RING + '<path d="M6 6l4 4m0-4-4 4"/>',
     "ready": _RING + '<circle cx="8" cy="8" r="1.4" fill="currentColor"/>',
     "blocked": _RING + '<path d="M6.6 6v4M9.4 6v4"/>',
     "queued": '<circle cx="8" cy="8" r="6.2" stroke-dasharray="2.4 2.5"/>',
@@ -281,14 +282,26 @@ def _mark(name: str, badge: bool = False) -> str:
     return f'<span class="orch-mark" data-state="{name}" title="{_STATES[name]}">{_icon(name)}</span>'
 
 
+def _attempt(i: dict) -> str:
+    """The marker line `todo.py record` leaves on a bead when it records a FAILED or BLOCKED outcome
+    and releases it (`<outcome>: <detail>`), else "". Only the last non-empty line of the bead's notes
+    speaks: a note written after the marker is the newer word."""
+    line = next((line for line in reversed((i.get("notes") or "").splitlines()) if line.strip()), "")
+    return line if line.startswith(("FAILED:", "BLOCKED:")) else ""
+
+
 def state(i: dict, data: dict) -> str:
-    """One word for the mark: what bd's status and the ready set say together. An open issue that is
-    neither ready nor blocked by a live one is queued: deferred, or waiting on something bd knows."""
+    """One word for the mark: what bd's status and the ready set say together. An open issue whose
+    last note is a failed or blocked attempt's marker is failed, whatever bd would still call it;
+    one that is neither ready nor blocked by a live one is queued: deferred, or waiting on something
+    bd knows."""
     status = i.get("status", "open")
     if status == "in_progress":
         return "running"
     if status != "open":
         return "done"
+    if _attempt(i):
+        return "failed"
     if i["id"] in data["blocked"]:
         return "blocked"
     return "ready" if i["id"] in data["ready"] else "queued"
@@ -610,8 +623,8 @@ def _view(data: dict, run: str, title: str, ids: set[str], hidden: bool, month: 
     )
 
 
-# The task a view opens on: what someone holds, then what can start, then what waits.
-_FIRST = ("running", "ready", "blocked", "queued", "done")
+# The task a view opens on: what someone holds, then what failed, then what can start, then what waits.
+_FIRST = ("running", "failed", "ready", "blocked", "queued", "done")
 
 
 def _refs(ids: list[str], prefix: str, away: dict[str, str] | None = None) -> str:
@@ -633,6 +646,8 @@ def _next_steps(i: dict, data: dict) -> list[tuple[str, str]]:
     finish = [] if sweep.in_the_way(bead, data) else [("Finish it", f'bd close {bead} --reason ""')]
     return {
         "ready": [("Start it", f"bd update {bead} --claim")],
+        # The retry of a failed attempt is an ordinary new claim.
+        "failed": [("Start it", f"bd update {bead} --claim")],
         # The note's text is a stand-in to write over; bd refuses a note with none.
         "running": [("Note progress", f'bd note {bead} "{NOTE}"'), *finish, ("Hand it back", f"bd unclaim {bead}")],
         "queued": [("Start it", f"bd update {bead} --claim")],
@@ -658,6 +673,9 @@ def _detail(i: dict, data: dict, away: dict[str, str] | None = None, asks: bool 
         rows.append(("Part of", _refs([parent], prefix, away)))
     # A relation with nothing in it is left out: "None" twice on every task is noise.
     rows += [(label, _refs(ids, prefix, away)) for label, ids in (("Depends on", needs), ("Required by", wanted_by)) if ids]
+    if mark == "failed":
+        # The marker line itself, so the panel says it failed and why; the full notes stay in Notes.
+        rows.append(("Last attempt", f"<code>{escape(_attempt(i))}</code>"))
     if done := progress(i, data):
         rows.append(
             ("Progress", f'<span class="orch-prog"><progress max="{done[1]}" value="{done[0]}"></progress>'
@@ -989,7 +1007,8 @@ kbd { display: inline-grid; place-items: center; min-width: 20px; height: 20px; 
 .orch-mark { --mark-ink: var(--queued); display: inline-flex; flex: none; color: var(--mark-ink); }
 .orch-mark[data-state="done"] { --mark-ink: var(--done); }
 .orch-mark[data-state="running"] { --mark-ink: var(--running); }
-.orch-mark[data-state="blocked"] { --mark-ink: var(--blocked); }
+/* Failed is an error's colour: the blocked mark's mix. */
+.orch-mark[data-state="failed"], .orch-mark[data-state="blocked"] { --mark-ink: var(--blocked); }
 .orch-mark[data-state="ready"] { --mark-ink: var(--ready); }
 /* A state's word is in the text's colour; its colour is the icon's alone. */
 .orch-badge { align-items: center; gap: 4px; padding: 1px 8px 1px 6px; border: 1px solid var(--line); border-radius: 999px;
