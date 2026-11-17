@@ -1507,3 +1507,72 @@ def test_a_held_app_request_is_handed_over_at_the_next_hook(servers, tmp_path):
     ]
     _, second = call(servers, "/api/hook", {"event": "Stop", **hook})
     assert json.loads(second)["notices"] == []
+
+
+def show(servers, subject, **session) -> dict:
+    """What /api/show answers for the file `subject`: the page's signed id, its URL and the session bound."""
+    status, shown = call(servers, "/api/show", {"path": str(subject), **session})
+    assert status == 200
+    return json.loads(shown)
+
+
+def address(shown: dict) -> tuple[str, str]:
+    return shown["id"], shown["url"]
+
+
+def test_a_board_opened_again_keeps_its_address(servers, tmp_path):
+    path = board_page(tmp_path / "proj")
+    first = show(servers, path)
+    assert address(show(servers, path)) == address(first)
+    assert registry.load_pages() == {first["id"].partition(".")[0]: deliver.canonical(str(path))}
+
+
+def test_a_board_keeps_its_address_across_a_server_restart(servers, listeners, tmp_path):
+    path = board_page(tmp_path / "proj")
+    first = show(servers, path)
+    start, stop = listeners
+    stop()
+    start()
+    assert address(show(servers, path)) == address(first)
+    status, _, shell = page("GET", f"/p/{first['id']}/", host=own_host(first["id"]))
+    assert status == 200 and "data-board" in tags(shell.decode(), "iframe")[0]
+
+
+def test_the_boards_of_two_repos_keep_an_address_each(servers, tmp_path):
+    one, other = board_page(tmp_path / "one"), board_page(tmp_path / "other")
+    first = [address(show(servers, path)) for path in (one, other)]
+    # Opened again in the other order: which board was opened last decides nothing.
+    again = [address(show(servers, path)) for path in (other, one)]
+    assert again == first[::-1]
+    assert first[0][0] != first[1][0] and first[0][1] != first[1][1]
+
+
+def test_a_board_opened_again_is_bound_to_the_session_that_opened_it(servers, tmp_path):
+    path = board_page(tmp_path / "proj")
+    subject = deliver.canonical(str(path))
+    first = show(servers, path, harness="claude", session_id="sess-1", pid=1)
+    assert (first["agent"], registry.bound(subject)) == ("sess-1", "sess-1")
+    again = show(servers, path, harness="claude", session_id="sess-2", pid=2)
+    assert address(again) == address(first)
+    assert (again["agent"], registry.bound(subject)) == ("sess-2", "sess-2")
+
+
+def test_a_board_whose_page_was_reaped_gets_an_address_that_then_holds(servers, tmp_path):
+    path = board_page(tmp_path / "proj")
+    first = show(servers, path)
+    # Its thread quiet for longer than a page is kept: the sweep drops the page's row.
+    server.sweep_stale(threads.journal_path(deliver.canonical(str(path))).stat().st_mtime + server.STALE_SECONDS + 1)
+    assert registry.load_pages() == {}
+    second = show(servers, path)
+    assert second["id"] != first["id"] and second["url"] != first["url"]
+    assert address(show(servers, path)) == address(second)
+    assert list(registry.load_pages()) == [second["id"].partition(".")[0]]
+
+
+def test_a_file_that_is_no_board_gets_a_page_per_opening(servers, tmp_path):
+    # red-first: exempt pins what stays as it was, a page per opening for every file that is no board
+    subject = tmp_path / "doc.md"
+    subject.write_text("# hi\n")
+    first, second = show(servers, subject), show(servers, subject)
+    assert first["id"] != second["id"] and first["url"] != second["url"]
+    assert len(registry.load_pages()) == 2
