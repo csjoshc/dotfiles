@@ -2126,11 +2126,12 @@ case "$2" in
 esac
 """.replace("HEAD_COMMIT", HEAD_COMMIT)
 # A `git` beside it: the fetch and the comparison a merge is checked by are written to a file and succeed,
-# so no test reaches a remote. Any other call goes to the real git, at %s.
+# so no test reaches a remote. So is a pull, which is never passed on: no test here can fast-forward a
+# checkout. Any other call goes to the real git, at %s.
 GIT = """#!/bin/sh
 here=$(dirname "$0")
 case "$1" in
-  fetch|merge-base) echo "$(pwd -P)|$*" >> "$here/git-calls" ;;
+  fetch|merge-base|pull) echo "$(pwd -P)|$*" >> "$here/git-calls" ;;
   *) exec %s "$@" ;;
 esac
 """
@@ -2236,14 +2237,20 @@ def test_a_press_on_merge_shows_the_pull_in_the_panel_and_merges_nothing(gh, sho
     assert merge_panel(page) == {} and gh.merges() == []
 
 
+# How the text of a done merge starts on a board whose project is no git checkout: gh's line, then that
+# the checkout was left alone, and git's own words for why after it.
+NO_CHECKOUT = "Merged pull request #7 <b>. The checkout was left alone: git could not name the project's primary checkout: fatal: not a git repository"
+
+
 def test_confirm_in_the_panel_merges_the_pull_it_showed(gh, show, page, tmp_path):
     merge_board(show, page, tmp_path)
     click_at(page, at(0, 20))
     confirm_is_offered(page)
     page("click", "#av-merge .av-confirm")
     wait_for(lambda: merge_panel(page).get("buttons") == ["Close"], "the panel to show what came of the merge")
-    # gh's own line, as text, and no Confirm left to press.
-    assert merge_panel(page) == {**PULL_7, "said": "Merged pull request #7 <b>", "buttons": ["Close"]}
+    # gh's own line and what became of the checkout, as text, and no Confirm left to press.
+    shown = merge_panel(page)
+    assert shown.pop("said").startswith(NO_CHECKOUT) and shown == {**PULL_7, "buttons": ["Close"]}
     # The one merge call, for the number shown and the head commit that was checked, in the board's project,
     # after the fetch and the comparison.
     project = str((tmp_path / "proj").resolve())
@@ -2254,6 +2261,22 @@ def test_confirm_in_the_panel_merges_the_pull_it_showed(gh, show, page, tmp_path
     ]
     page("click", "#av-merge .av-cancel")
     assert merge_panel(page) == {} and len(gh.merges()) == 1
+
+
+def test_the_panel_says_what_became_of_the_checkout_after_a_merge(gh, show, page, tmp_path):
+    merge_board(show, page, tmp_path)
+    # The board's project is a directory and no git checkout: the real git says so.
+    assert not (tmp_path / "proj" / ".git").exists()
+    click_at(page, at(0, 20))
+    confirm_is_offered(page)
+    page("click", "#av-merge .av-confirm")
+    wait_for(lambda: merge_panel(page).get("buttons") == ["Close"], "the panel to show what came of the merge")
+    said = merge_panel(page)["said"]
+    # gh's line for the merge first, then the one sentence about the checkout, in the one text.
+    assert said.startswith(NO_CHECKOUT) and said.endswith(".") and merge_panel(page)["made"] == 0
+    assert len(gh.merges()) == 1
+    # No pull reached git: the stub writes down every one, and it got the two checks before the merge only.
+    assert [args.split()[0] for _, args in gh.git()] == ["fetch", "merge-base"]
 
 
 def test_the_panel_names_the_check_that_stopped_a_merge(gh, show, page, tmp_path):
@@ -2372,7 +2395,7 @@ def test_a_confirmed_merge_waits_for_the_owner_at_the_machine(gh, show, page, tm
     confirm_is_offered(page)
     page("click", "#av-merge .av-confirm")
     wait_for(lambda: merge_panel(page).get("buttons") == ["Close"], "the panel to show what came of the merge")
-    assert merge_panel(page)["said"] == "Merged pull request #7 <b>"
+    assert merge_panel(page)["said"].startswith(NO_CHECKOUT)
     assert gh.asked() == [("2", shown), ("4", shown)]
     assert [args for _, args in gh.calls()[4:]] == [MERGED_7]
 

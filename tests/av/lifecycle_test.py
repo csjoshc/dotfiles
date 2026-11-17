@@ -378,8 +378,10 @@ def test_a_task_merged_from_the_board_is_closed_by_the_next_refresh(world: World
     assert 'data-av-ask="merge"' in _refreshed(world) and fixes == []
     # Confirmed in the panel: the server's own merge, for the number the panel showed.
     assert act.merge(world.root, task, 7).done
-    assert ran[-1] == ["gh", "pr", "merge", "7", "--merge", "--match-head-commit", head]
-    assert [argv[0] for argv in ran] == ["git", "git", "osascript", "gh"]
+    assert ran[3] == ["gh", "pr", "merge", "7", "--merge", "--match-head-commit", head]
+    assert [argv[0] for argv in ran[:4]] == ["git", "git", "osascript", "gh"]
+    # After it, the question of where the primary checkout is; this runner names none, so nothing is pulled.
+    assert ran[4:] == [["git", "worktree", "list", "--porcelain"]]
     # The merge leaves the tracker alone; the refresh that follows closes the task, naming the pull.
     assert world.bd.beads[task]["status"] == "in_progress" and fixes == []
     html = _refreshed(world)

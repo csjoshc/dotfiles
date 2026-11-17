@@ -1103,7 +1103,8 @@ MERGE_CALL = ["gh", "pr", "merge", "7", "--merge", "--match-head-commit", HEAD]
 
 class Gh:
     """A project whose tracker holds `p-1`, tracking pull 7, with gh and git as act reaches them: `reads` is
-    the numbers gh was asked to show, `calls` every call the runner got. Every check of a merge holds."""
+    the numbers gh was asked to show, `calls` every call the runner got. Every check of a merge holds, and
+    the project is no git checkout, so nothing is fast-forwarded after one (act_test.py has the rest)."""
 
     def __init__(self, monkeypatch) -> None:
         self.calls: list[tuple[Path, list[str]]] = []
@@ -1135,6 +1136,8 @@ class Gh:
 
     def run(self, project: Path, argv: list[str], timeout: float) -> tuple[int, str]:
         self.calls.append((project, argv))
+        if argv[:2] == ["git", "worktree"]:
+            return 128, "fatal: not a git repository\n"
         return 0, "merged it\n" if argv[0] == "gh" else ""
 
     def merges(self) -> list[tuple[Path, list[str]]]:
@@ -1170,10 +1173,13 @@ def test_a_merge_posted_by_a_boards_shell_runs_once_in_its_project(servers, tmp_
     # Whatever else the post holds is no part of the call.
     more = {**CONFIRM, "detail": "--admin", "repo": "evil/r", "base": "release"}
     status, content_type, body = page("POST", f"/p/{signed}/merge", more, own_host(signed))
-    assert (status, content_type, json.loads(body)) == (200, "application/json", {"done": True, "said": "merged it"})
+    left = "The checkout was left alone: git could not name the project's primary checkout: fatal: not a git repository."
+    assert (status, content_type, json.loads(body)) == (200, "application/json", {"done": True, "said": f"merged it. {left}"})
     assert gh.merges() == [(project, MERGE_CALL)]
-    # Each call ran in the board's project, the merge call last.
-    assert [project_of for project_of, _ in gh.calls] == [project] * 3 and gh.calls[-1][1] == MERGE_CALL
+    # Each call ran in the board's project: the merge call after its two checks, then the one question of
+    # where the primary checkout is.
+    assert [project_of for project_of, _ in gh.calls] == [project] * 4 and gh.calls[2][1] == MERGE_CALL
+    assert gh.calls[3][1] == ["git", "worktree", "list", "--porcelain"]
     assert not threads.Thread(deliver.canonical(str(path))).requests
     # A check that fails is an answer too, and merges nothing more.
     gh.pull["isDraft"] = True

@@ -11,6 +11,10 @@ after reading the pull again and checking it, and server.py reaches it only from
 of av's own panel. Nothing a page says but a bead id is part of it. A local process can post what that
 button posts, so the Confirm is not proof of who pressed it: the last thing before the call is a
 dialog on the machine's own screen, and only its Merge button lets the call run.
+
+A merge that ran is followed by `fast_forward`: one fast-forward-only pull in the project's primary
+checkout, or a sentence saying why that checkout was left alone. It is the only git call here that
+moves a branch, and it moves one only forward to what origin holds.
 """
 
 from __future__ import annotations
@@ -180,6 +184,74 @@ def _stopped(project: Path, pull: dict) -> str:
     return ""
 
 
+def _git(checkout: Path, *args: str, timeout: float = TIMEOUT) -> tuple[int, str]:
+    """One git call of `fast_forward` in `checkout`: its exit status and what it said, cut for the page."""
+    status, printed = _run(checkout, ["git", *args], timeout)
+    return status, printed.strip()[:SAID_CAP]
+
+
+def _words(said: str) -> str:
+    """What git said, as the end of a sentence that closes with its own full stop."""
+    return said.rstrip(".") or "it said nothing"
+
+
+def _commit(checkout: Path) -> str:
+    """The commit `checkout` is at, as git names it in short, or "" when git does not say."""
+    try:
+        status, said = _git(checkout, "rev-parse", "--short", "HEAD")
+    except (subprocess.TimeoutExpired, OSError):
+        return ""
+    return "" if status else said
+
+
+def fast_forward(project: Path, base: str) -> str:
+    """Fast-forward the primary checkout of `project` after a pull request merged into `base`, and say
+    in one sentence what became of it. The primary checkout is the first one git lists for the
+    project: the project itself unless that is a linked worktree. One fast-forward-only pull of its
+    branch from origin runs there, and only when all of this holds: it is on a branch, that branch is
+    origin's default one (main when origin names none), the pull request merged into that branch, and
+    no tracked file has a change, staged or not. Files git does not track are not asked about: a
+    fast-forward keeps them, and git refuses by itself one that would overwrite one. The pull names
+    --no-rebase, so it fast-forwards or does nothing whatever the owner's git config says. Every call
+    is fixed but for the branch name git itself reported, which was found equal to `base` first.
+    A git that refuses, is missing or runs out of time, and a project that is no checkout, are each a
+    sentence, never an exception."""
+    left, pulling = "The checkout was left alone: ", False
+    try:
+        status, said = _git(project, "worktree", "list", "--porcelain")
+        first = said.splitlines()[0] if said else ""
+        if status or not first.startswith("worktree "):
+            return f"{left}git could not name the project's primary checkout: {_words(said)}."
+        primary = Path(first.removeprefix("worktree "))
+        left = f"The checkout at {primary} was left alone: "
+        status, branch = _git(primary, "symbolic-ref", "--short", "HEAD")
+        if status or not branch:
+            return f"{left}it is on no branch."
+        status, said = _git(primary, "symbolic-ref", "--short", "refs/remotes/origin/HEAD")
+        default = said.removeprefix("origin/") if status == 0 and said.startswith("origin/") else "main"
+        if branch != default:
+            return f"{left}it is on {branch}, not {default}."
+        if base != default:
+            return f"{left}the pull request merged into {base}, not {default}."
+        status, said = _git(primary, "status", "--porcelain", "--untracked-files=no")
+        if status:
+            return f"{left}git could not say whether it has changes: {_words(said)}."
+        if said:
+            return f"{left}it has uncommitted changes."
+        pulling = True
+        status, said = _git(primary, "pull", "--ff-only", "--no-rebase", "origin", branch, timeout=FETCH_TIMEOUT)
+    except subprocess.TimeoutExpired as e:
+        if pulling:
+            return f"The checkout at {primary} may have moved: git did not finish the fast-forward within {e.timeout:g} seconds: look at it."
+        return f"{left}git did not answer within {e.timeout:g} seconds."
+    except OSError as e:
+        return f"{left}git could not be started ({e.strerror or e})."
+    if status:
+        return f"{left}git refused the fast-forward: {_words(said)}."
+    commit = _commit(primary)
+    return f"The checkout at {primary} was fast-forwarded{' to ' + commit if commit else ''}."
+
+
 def _unconfirmed(pull: dict) -> str:
     """Why the owner did not confirm the merge of `pull` (pulls.one) at the machine, or "" when the
     dialog's Merge button was pressed. Cancel, a dialog closed or left unanswered, and a machine that
@@ -210,7 +282,8 @@ def merge(project: Path, bead: Any, number: Any) -> Answer:
     alone, as a merge commit, and pinned to the head commit the checks read: after a push in between,
     gh merges nothing. Raises Refused, having read nothing from gh, for a bead `_tracked` refuses and a
     number that is not a positive whole number. Any other outcome is an answer that says what
-    happened: the check that failed, gh's own error, or the result."""
+    happened: the check that failed, gh's own error, or the result. A merge that ran is done whatever
+    follows: its answer is gh's line, then what `fast_forward` says became of the primary checkout."""
     if type(number) is not int or number < 1:
         raise Refused("a merge names the number of the pull request the panel showed")
     tracked = _tracked(project, bead)
@@ -232,4 +305,7 @@ def merge(project: Path, bead: Any, number: Any) -> Answer:
     except OSError as e:
         return Answer(False, f"Not merged. gh could not be started: {e.strerror or e}")
     said = printed.strip()[:SAID_CAP]
-    return Answer(True, said or f"Merged pull request #{number}") if status == 0 else Answer(False, f"Not merged. gh said: {said or 'nothing'}")
+    if status:
+        return Answer(False, f"Not merged. gh said: {said or 'nothing'}")
+    said = said or f"Merged pull request #{number}"
+    return Answer(True, f"{said}{' ' if said.endswith('.') else '. '}{fast_forward(project, pull['base'])}")
