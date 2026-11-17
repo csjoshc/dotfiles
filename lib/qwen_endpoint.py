@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import os
+import re
 import tempfile
 from pathlib import Path
 from urllib.parse import urlsplit
@@ -24,7 +25,10 @@ def validate_endpoint(value: str) -> str:
         raise ValueError("endpoint must be an HTTPS Tailscale name, such as https://qwen-host.example.ts.net")
     if port == 0:
         raise ValueError("endpoint port must be between 1 and 65535")
-    return f"https://{parsed.netloc}"
+    if not re.fullmatch(r"[a-z0-9.-]+", parsed.hostname):
+        raise ValueError("endpoint must be an HTTPS Tailscale name, such as https://qwen-host.example.ts.net")
+    netloc = parsed.hostname + (f":{port}" if port is not None else "")
+    return f"https://{netloc}"
 
 
 def read_endpoint(home: Path, local: str) -> str:

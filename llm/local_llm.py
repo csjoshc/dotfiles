@@ -141,12 +141,17 @@ def download(tier: dict, name: str, meta: dict) -> None:
 OPENER = urllib.request.build_opener(urllib.request.ProxyHandler({}))
 
 
-def healthy(base: str = URL) -> bool:
+def probe(base: str) -> str | None:
+    """None when the endpoint answers /health with 200, else the failure reason."""
     try:
         with OPENER.open(f"{base.removesuffix('/v1')}/health", timeout=2) as response:
-            return response.status == 200
-    except (urllib.error.URLError, OSError):
-        return False
+            return None if response.status == 200 else f"HTTP {response.status}"
+    except (urllib.error.URLError, OSError) as exc:
+        return str(getattr(exc, "reason", exc))
+
+
+def healthy(base: str = URL) -> bool:
+    return probe(base) is None
 
 
 def server_dir() -> Path | None:
@@ -267,9 +272,10 @@ def status() -> int:
     except ValueError as exc:
         return print(exc, file=sys.stderr) or 1
     if endpoint != URL:
-        online = healthy(endpoint)
-        print(f"server   {'up' if online else 'down'}  {endpoint}  model={ALIAS}")
-        return 0 if online else 1
+        reason = probe(endpoint)
+        detail = "" if reason is None else f"  ({reason})"
+        print(f"server   {'up' if reason is None else 'down'}  {endpoint}  model={ALIAS}{detail}")
+        return 0 if reason is None else 1
     info = host_info()
     tier = pick_tier(info)
     print("host     " + (" ".join(f"{k}={v:.0f}" if k != "host" else v for k, v in info.items())
@@ -300,7 +306,8 @@ def has_model() -> bool:
 
 
 def apply_endpoint(path: Path) -> int:
-    apply = REPO / "harness/apply.py"
+    # The endpoint record is llm's and the render is harness's; no smaller seam exists.
+    apply = REPO / "harness/apply.py"  # link-ok: connect/disconnect re-render provider parts merged from llm/provider.json
     try:
         result = subprocess.run([sys.executable, str(apply), "codex.provider", "opencode.provider", "omp.provider"],
                                 check=False, timeout=30)
@@ -317,7 +324,11 @@ def connect(url: str) -> int:
         path = write_endpoint(Path.home(), url)
     except (OSError, ValueError) as exc:
         return print(f"cannot save endpoint: {exc}", file=sys.stderr) or 1
-    print(f"saved    {read_endpoint(Path.home(), URL)}")
+    endpoint = read_endpoint(Path.home(), URL)
+    print(f"saved    {endpoint}")
+    if (reason := probe(endpoint)) is not None:
+        print(f"warning  {endpoint} did not answer /health ({reason}); "
+              "check `tailscale serve status` on the host", file=sys.stderr)
     return apply_endpoint(path)
 
 

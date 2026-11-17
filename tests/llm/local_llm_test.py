@@ -146,7 +146,7 @@ def test_endpoint_is_saved_only_as_an_https_tailnet_origin(tmp_path, monkeypatch
 @pytest.mark.parametrize("url", [
     "http://qwen.tailnet.ts.net", "https://qwen.example.com", "https://user@qwen.tailnet.ts.net",
     "https://qwen.tailnet.ts.net/v1", "https://qwen.tailnet.ts.net:0", "https://qwen.tailnet.ts.net:65536",
-    "https://qwen.tailnet.ts.net?x=1",
+    "https://qwen.tailnet.ts.net?x=1", 'https://fo"o.tailnet.ts.net',
 ])
 def test_endpoint_rejects_nonprivate_or_noncanonical_urls(tmp_path, url):
     with pytest.raises(ValueError):
@@ -175,7 +175,9 @@ def test_disconnect_restores_local_provider_selection(tmp_path, monkeypatch):
     monkeypatch.setattr(llm.subprocess, "run", apply)
     assert llm.main(["disconnect"]) == 0
     assert llm.read_endpoint(Path.home(), llm.URL) == llm.URL
-    assert len(calls) == 1 and "codex.provider" in calls[0][0]
+    assert len(calls) == 1
+    parts = set(calls[0][0]) & {"codex.provider", "opencode.provider", "omp.provider"}
+    assert parts == {"codex.provider", "opencode.provider", "omp.provider"}
 
 
 def test_remote_status_reports_the_configured_unreachable_endpoint(tmp_path, monkeypatch, capsys):
@@ -208,3 +210,20 @@ def test_auto_up_starts_local_server_when_model_is_present(tmp_path, monkeypatch
     monkeypatch.setattr(llm, "up", lambda: calls.append("up"))
     assert llm.main(["auto-up"]) == 0
     assert calls == ["up"]
+
+
+def test_auto_up_is_a_noop_without_model_files(tmp_path, monkeypatch):
+    # The path every normal bootstrap takes on a machine with no weights.
+    monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path))
+    calls = []
+    monkeypatch.setattr(llm, "has_model", lambda: False)
+    monkeypatch.setattr(llm, "up", lambda: calls.append("up"))
+    assert llm.main(["auto-up"]) == 0
+    assert calls == []
+
+
+def test_has_model_command_exit_code(monkeypatch):
+    monkeypatch.setattr(llm, "has_model", lambda: True)
+    assert llm.main(["has-model"]) == 0
+    monkeypatch.setattr(llm, "has_model", lambda: False)
+    assert llm.main(["has-model"]) == 1
