@@ -29,6 +29,8 @@ exit $LASTEXITCODE
             self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
             self.assertNotIn('winget missing', result.stdout)
             self.assertIn('WezTerm installed', result.stdout)
+            # The config junction's `..` is lexical on Windows; the Herdr core needs its own junction.
+            self.assertIn(r'.config\herdr', result.stdout)
 
 
 if __name__ == '__main__':
