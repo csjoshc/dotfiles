@@ -299,7 +299,8 @@ def test_rex_is_a_la_carte(sandbox):
 def test_the_local_model_is_a_la_carte(sandbox):
     h = sandbox.home("h")
     plain = sandbox.run(h, "--dry-run")
-    assert not has_line(r"qwen-38|local_llm", plain), plain
+    assert has_line(r"link .*qwen-38.*local_llm\.py", plain), plain
+    assert not has_line(r"local_llm\.py pull", plain), plain
     out = sandbox.run(h, "--local-llm", "--dry-run")
     assert has_line(r"qwen-38", out) and has_line(r"local_llm\.py pull", out), out
     assert not (h / ".local/bin/qwen-38").is_symlink(), "a dry run links nothing"

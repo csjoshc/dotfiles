@@ -9,6 +9,7 @@
    ],
    "installed": "local-llm-installed",
    "owns": [
+    "lib/qwen_endpoint.py",
     "llm/**"
    ],
    "check": "local-llm",

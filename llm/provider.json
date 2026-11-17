@@ -1,7 +1,7 @@
 {
- "_why": "The one record of the local llama.cpp provider: port, model id and context. llm/local_llm.py (qwen-38) reads it to launch the server, and harnesslib.py merges it as opencode.provider for the agent renders, so the server and every agent agree. Applied only where `--local-llm` (bootstrap.sh, bootstrap-wsl.sh) linked qwen-38; one context for every host.",
+ "_why": "The one record of the local llama.cpp provider: loopback port, model id and context. llm/local_llm.py (qwen-38) reads it to launch the server, and harnesslib.py merges it as opencode.provider for the agent renders, substituting a saved per-user endpoint for the baseURL, so the server and every client agree. V2 providers shape, unlike the tool-managed V1 provider.ollama. Applied on every bootstrap without downloading weights; one context for every host.",
  "id": "llamacpp",
- "name": "llama.cpp (local)",
+ "name": "llama.cpp (Qwen inference)",
  "package": "@opencode/ai/providers/openai-compatible",
  "settings": {
   "baseURL": "http://127.0.0.1:8089/v1"

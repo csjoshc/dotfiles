@@ -18,6 +18,7 @@ HARNESS = Path(__file__).resolve().parent
 REPO = HARNESS.parent
 sys.path.insert(0, str(REPO / "lib"))
 from python_runtime import tooling_python  # noqa: E402
+from qwen_endpoint import read_endpoint  # noqa: E402
 
 MANAGED = json.loads((HARNESS / "managed.json").read_text(encoding="utf-8"))
 # A {"@file": <checkout path>} leaf is that file's JSON: section data lives beside the code it
@@ -95,6 +96,16 @@ class Context:
 
     def expand(self, path: str) -> str:
         return str(self.home / path[2:]) if path.startswith("~/") else path
+
+
+def qwen_base_url(ctx: Context, *, api: bool = True) -> str:
+    """Read the per-user private endpoint; only the model provider's URL is managed here."""
+    local = MANAGED["opencode"]["provider"]["settings"]["baseURL"]
+    try:
+        endpoint = read_endpoint(ctx.home, local.removesuffix("/v1"))
+    except ValueError as exc:
+        raise Conflict(str(exc)) from exc
+    return endpoint + ("/v1" if api else "")
 
 
 def pack_profiles(ctx: Context, harness: str) -> tuple[list[Path], list[Result]]:
