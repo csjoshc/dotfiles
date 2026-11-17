@@ -526,6 +526,27 @@ def test_a_merge_button_is_offered_for_an_open_pull_and_carries_the_bead_only(tm
     assert not any(part in value for value in held.values() for part in ("http", "417", "gh"))
 
 
+def test_a_task_with_an_open_pull_has_a_filled_merge_button_in_its_row_and_its_details(tmp_path: Path, monkeypatch):
+    live = {"status": "in_progress", "updated_at": "2026-11-16T09:00:00Z"}
+    issues = [_issue("p-open", external_ref="gh-417", **live), _issue("p-draft", external_ref="gh-12", **live), _issue("p-none", **live)]
+    _, data = _collected(tmp_path, monkeypatch, issues, _NOON, [_pull(417), _pull(12, draft=True)])
+    table = board._table(data, "all", board.ordered(data, {i["id"] for i in data["issues"]}))
+    rows = dict(re.findall(r'<tr><td>.*?data-task="([^"]+)"(.*?)</tr>', table, re.S))
+    button = re.compile(r'<button class="orch-copy orch-primary" type="button" data-av-ask="merge" data-bead="([^"]+)"[^>]*>Merge</button>')
+    # Only the row whose pull can be merged has the button, and it is the filled one: the action of the row.
+    assert {bead: button.findall(row) for bead, row in rows.items()} == {"p-open": ["p-open"], "p-draft": [], "p-none": []}
+    by_id = {i["id"]: i for i in data["issues"]}
+    assert button.findall(board._detail(by_id["p-open"], data)) == ["p-open"]
+    # Still the bead and nothing that names a pull: the server finds it by the tracker's own ref.
+    assert "417" not in button.findall(rows["p-open"])[0]
+    # In the graph the task with something to merge is marked on its node, and a draft is marked as one.
+    graph = board._graph({**data, "edges": [("p-open", "p-none", "blocks"), ("p-draft", "p-none", "blocks")]}, "all", set(by_id))
+    assert '<span class="orch-pull orch-pull-ready" title="PR #417, ready to merge">PR #417 · merge</span>' in graph
+    assert '<span class="orch-pull" title="PR #12, a draft">PR #12 · draft</span>' in graph and graph.count('class="orch-pull') == 2
+    page = board.page(data, "proj")
+    assert "has a pull request ready to merge" in page
+
+
 def test_only_findings_with_a_safe_fix_offer_an_ask(tmp_path: Path, monkeypatch):
     issues = [
         _issue("p-1", external_ref="gh-417"),
