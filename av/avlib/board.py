@@ -320,7 +320,7 @@ def _graph(data: dict, run: str, ids: set[str]) -> str:
     nodes = "".join(
         f'<button class="orch-node" type="button" id="n-{escape(run)}-{escape(n)}" name="{escape(n)}" '
         f'data-task="{escape(n)}" data-col="{c}" data-row="{r}" aria-pressed="false">'
-        f'<span class="orch-node-meta">{_mark(state(by_id[n], data))}{_code(n, data["prefix"])}</span>'
+        f'<span class="orch-node-meta">{_mark(state(by_id[n], data))}{_code(n, data["prefix"])}{_pull_chip(by_id[n], data)}</span>'
         f'<span class="orch-node-title">{escape(by_id[n].get("title") or "")}</span></button>'
         for n, (c, r) in sorted(at.items(), key=lambda item: item[1])
     )
@@ -344,7 +344,8 @@ def _table(data: dict, run: str, rows: list[tuple[dict, int]]) -> str:
             f'name="{escape(bead)}" data-task="{escape(bead)}" aria-pressed="false"'
             + (f' style="--indent:{indent}"' if indent else "")
             + f'>{_code(bead, data["prefix"])}<span class="orch-row-title">{escape(i.get("title") or "(untitled)")}</span></button></td>'
-            f"<td>{_mark(state(i, data), badge=True)}</td>"
+            # The row's one action sits beside its state, so a pull that can be merged shows without opening the task.
+            f"<td>{_mark(state(i, data), badge=True)}{_merge_button(bead) if _mergeable(i, data) else ''}</td>"
             f'<td>{", ".join(_code(n, data["prefix"]) for n in needs) or "—"}</td>'
             f"<td>{_ago(i.get('updated_at'), running)}</td></tr>"
         )
@@ -376,7 +377,35 @@ def _merge_button(bead: str) -> str:
     read it, with the Confirm that merges. The button holds the bead and no address or number: the
     server finds the pull by the tracker's own ref (act.py), so nothing this page says names one."""
     label = f"Merge the pull request of {bead}: the panel asks you to confirm"
-    return f'<button class="orch-copy" type="button" data-av-ask="merge" data-bead="{escape(bead)}" aria-label="{escape(label)}">Merge</button>'
+    return (
+        f'<button class="orch-copy orch-primary" type="button" data-av-ask="merge" data-bead="{escape(bead)}" '
+        f'aria-label="{escape(label)}">Merge</button>'
+    )
+
+
+_PULL_LEGEND = '<li><span class="orch-pull orch-pull-ready">PR · merge</span><span>has a pull request ready to merge</span></li>'
+
+
+def _pull_chip(i: dict, data: dict) -> str:
+    """The mark a graph node and a table row carry for the pull request a task tracks, so the task
+    with something to merge is found without opening each one: filled when the pull can be merged
+    now, plain while it is a draft. A merged or closed pull is the task's history and gets none."""
+    pull = data["pulls"].get(i["id"])
+    if not pull or pull["state"] not in ("open", "draft") or i.get("status") not in _LIVE:
+        return ""
+    ready = _mergeable(i, data)
+    says = "ready to merge" if ready else "a draft"
+    return (
+        f'<span class="orch-pull{" orch-pull-ready" if ready else ""}" title="PR #{pull["number"]}, {says}">'
+        f'PR #{pull["number"]}{" · merge" if ready else " · draft"}</span>'
+    )
+
+
+def _mergeable(i: dict, data: dict) -> bool:
+    """Whether the board offers to merge this task's pull request: the task is live and the pull is
+    open and not a draft (pulls.py tells those apart)."""
+    pull = data["pulls"].get(i["id"])
+    return bool(pull) and pull["state"] == "open" and i.get("status") in _LIVE
 
 
 def _command(command: str, ask: str = "") -> str:
@@ -445,7 +474,7 @@ def _view(data: dict, run: str, title: str, ids: set[str], hidden: bool) -> str:
     graph = "" if history else (
         '<section class="orch-panel"><div class="orch-section-bar"><h2>Dependency graph</h2>'
         f'<span class="orch-section-meta">{states.count("running")} running · {states.count("ready")} ready</span></div>'
-        f'{_graph(data, run, ids)}<ul class="orch-legend" aria-label="Task statuses">{legend}</ul></section>'
+        f'{_graph(data, run, ids)}<ul class="orch-legend" aria-label="Task statuses">{legend}{_PULL_LEGEND if any(_mergeable(i, data) for i, _ in rows) else ""}</ul></section>'
     )
     return (
         f'<div class="orch-view" data-run="{escape(run)}" data-title="{escape(title)}" data-initial="{escape(first)}" '
@@ -529,9 +558,8 @@ def _detail(i: dict, data: dict) -> str:
         f"<li><span>{label}</span>{_command(command, _ask(_STEPS[label], bead, command) if label in _STEPS else '')}</li>"
         for label, command in _next_steps(i, data)
     )
-    pull = data["pulls"].get(bead)
-    if pull and pull["state"] == "open" and i.get("status") in _LIVE:
-        # Open and not a draft (pulls.py tells those apart).
+    if _mergeable(i, data):
+        pull = data["pulls"][bead]
         steps += f'<li><span>Merge PR #{pull["number"]}</span><span class="orch-command"><span>Confirm in the panel</span>{_merge_button(bead)}</span></li>'
     return (
         f'<article class="orch-detail" id="b-{escape(bead)}" name="{escape(bead)}" data-task="{escape(bead)}" hidden>'
@@ -742,7 +770,8 @@ progress::-moz-progress-bar { background: var(--done); border-radius: 4px; }
 .orch-table td { padding: 0 6px; height: 37px; }
 .orch-table :is(th, td):first-child { padding-left: var(--panel-padding); }
 .orch-table :is(th, td):last-child { padding-right: var(--panel-padding); text-align: right; }
-.orch-table th:nth-child(2) { width: 98px; }
+.orch-table th:nth-child(2) { width: 164px; }
+.orch-table td:nth-child(2) { white-space: nowrap; }
 .orch-table th:nth-child(3) { width: 110px; }
 .orch-table th:nth-child(4) { width: 88px; }
 .orch-table td:nth-child(n+3) { color: var(--muted-ink); font-size: 11px; }
@@ -767,6 +796,14 @@ progress::-moz-progress-bar { background: var(--done); border-radius: 4px; }
 .orch-copy:hover { background: var(--hover); color: var(--ink); }
 /* A step bd refused: the button holds bd's words, which wrap under the command. */
 .orch-copy:disabled { opacity: .6; }
+/* The filled button: the one action of a row or a step that changes more than the tracker. */
+.orch-copy.orch-primary { background: var(--btn); border-color: var(--btn); color: var(--on-btn); font-weight: 600;
+  padding: 2px 10px; }
+.orch-pull { margin-left: auto; padding: 0 5px; border: 1px solid var(--line-strong); border-radius: 4px;
+  font: 500 10.5px/1.5 var(--mono-font); color: var(--muted-ink); }
+.orch-pull-ready { background: var(--btn); border-color: var(--btn); color: var(--on-btn); font-weight: 600; }
+.orch-node:has(.orch-pull-ready) { border-color: var(--btn); }
+.orch-copy.orch-primary:hover { background: var(--btn); color: var(--on-btn); filter: brightness(.92); }
 .orch-copy.orch-refused { flex: 1 1 100%; margin: 4px 0 0; padding: 3px 6px; border-color: var(--blocked); color: var(--blocked);
   white-space: normal; overflow-wrap: anywhere; text-align: left; }
 .orch-command:has(.orch-refused) { flex-wrap: wrap; }
@@ -831,6 +868,7 @@ progress::-moz-progress-bar { background: var(--done); border-radius: 4px; }
   .orch-progress { width: min(100%, 200px); }
   .orch-table :is(th, td):nth-child(3) { display: none; }
   .orch-table th:nth-child(2) { width: 81px; }
+  .orch-table td:nth-child(2) { white-space: normal; }
   .orch-table th:nth-child(4) { width: 66px; }
   .orch-row-task { flex-direction: column; align-items: start; gap: 1px; }
 }
