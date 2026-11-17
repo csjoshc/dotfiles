@@ -201,15 +201,32 @@ const frame = document.querySelector(".av-frame");
 const frameOrigin = frame && new URL(frame.dataset.src).origin;
 const tellFrame = ({ message, origin }) => frame.contentWindow.postMessage(message, origin);
 
-// The theme toggle: light or dark for this page, whatever the system says. The choice is kept for the
-// page and said on the root, where the palette's variables read it. A press that lands on the system's
-// own setting forgets the choice, so the page follows the system again. A frame is told the choice:
-// a page av wrote follows it, and the frame's own `color-scheme` passes it to a page that asks the
-// browser which scheme is preferred.
-const themeKey = "av-theme";
+// One post of the shell to its server, as the page's own: {ok, answer} with what the server
+// answered, or {ok: false, said} with why there is none. An answer that is not 200 is the server's
+// refusal, and its body the reason.
+const post = async (route, body) => {
+  try {
+    const r = await fetch(`${base}/${route}`, {
+      method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(body),
+    });
+    if (r.ok) return { ok: true, answer: await r.json() };
+    return { ok: false, said: (await r.text()).trim() || `the server answered ${r.status}` };
+  } catch {
+    return { ok: false, said: "the page server did not answer" };
+  }
+};
+
+// The theme toggle: light or dark, whatever the system says. The choice is one for every page: the
+// server holds it and serves each shell with it on the root, where the palette's variables read it,
+// and a press posts it there. Each page has an origin of its own, so no store of the browser would
+// reach them all. A page that is open takes a choice made on another at its next load. A press that
+// lands on the system's own setting forgets the choice, so the pages follow the system again. A frame
+// is told the choice: a page av wrote follows it, and the frame's own `color-scheme` passes it to a
+// page that asks the browser which scheme is preferred.
 const THEMES = ["light", "dark"];
 const systemDark = matchMedia("(prefers-color-scheme: dark)");
-let theme = THEMES.find((name) => name === localStorage.getItem(themeKey)) ?? "";
+let theme = THEMES.find((name) => name === document.documentElement.dataset.avTheme) ?? "";
 const showTheme = () => {
   const root = document.documentElement;
   if (theme) root.dataset.avTheme = theme; else delete root.dataset.avTheme;
@@ -222,8 +239,9 @@ const showTheme = () => {
 document.querySelector("#av-theme").addEventListener("click", () => {
   const next = document.documentElement.dataset.avShown === "dark" ? "light" : "dark";
   theme = next === (systemDark.matches ? "dark" : "light") ? "" : next;
-  if (theme) localStorage.setItem(themeKey, theme); else localStorage.removeItem(themeKey);
   showTheme();
+  // A choice the server did not take holds on this page until its next load.
+  post("theme", { theme });
 });
 systemDark.addEventListener("change", showTheme);
 showTheme();
@@ -335,21 +353,6 @@ if (frame) {
   const board = frame.hasAttribute("data-board");
   // What a press on a board button may hold: a step the server runs, or the merge the panel confirms.
   const press = board && steps ? { verbs: [...steps.verbs, MERGE], caps: steps.caps } : null;
-  // One post of the shell to its server, as the page's own: {ok, answer} with what the server
-  // answered, or {ok: false, said} with why there is none. An answer that is not 200 is the server's
-  // refusal, and its body the reason.
-  const post = async (route, body) => {
-    try {
-      const r = await fetch(`${base}/${route}`, {
-        method: "POST", headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(body),
-      });
-      if (r.ok) return { ok: true, answer: await r.json() };
-      return { ok: false, said: (await r.text()).trim() || `the server answered ${r.status}` };
-    } catch {
-      return { ok: false, said: "the page server did not answer" };
-    }
-  };
   // Has the server run the step of a press, and tells the frame what bd answered, for the pressed
   // button to show. No request is filed: no agent is part of a step. What bd refused is also said in
   // the panel's line, which a reload of the frame leaves where it is.

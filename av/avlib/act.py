@@ -15,6 +15,9 @@ dialog on the machine's own screen, and only its Merge button lets the call run.
 A merge that ran is followed by `fast_forward`: one fast-forward-only pull in the project's primary
 checkout, or a sentence saying why that checkout was left alone. It is the only git call here that
 moves a branch, and it moves one only forward to what origin holds.
+
+A press whose call ran brings the project's board page up to date before it answers (`_show`), so
+the open board shows it with no watcher running: the server's directory watch reloads the page.
 """
 
 from __future__ import annotations
@@ -108,11 +111,26 @@ def _held(project: Path) -> dict[str, dict]:
         return {}
 
 
+def _show(project: Path, merged: bool = False) -> None:
+    """Bring the project's board page up to date after a call that ran, whatever it answered: one
+    refresh, as the board's watcher makes it, the sweep's two fixes included. After a merge call the
+    pulls the board keeps for a minute are dropped first, so gh is asked what became of the pull.
+    The call is done by now and its answer is not this function's to change: a tracker that cannot be
+    read, a page that cannot be written and anything a refresh raises all leave the page as it was."""
+    try:
+        if merged:
+            board.page_path(project).with_name(pulls.CACHE).unlink(missing_ok=True)
+        board.refresh(project)
+    except Exception:  # whatever it is: the next refresh tries again
+        pass
+
+
 def step(project: Path, verb: Any, bead: Any) -> Answer:
     """Run the call of `verb` on `bead` in `project`, and answer what bd said. Raises Refused, having
     run nothing, for a verb outside the table and for a bead that is not, whole, an id the tracker
     holds: bd resolves part of an id and reads a leading dash as a flag, so it is handed neither.
-    A bd that refuses, is missing or runs out of time is an answer, not an exception."""
+    A bd that refuses, is missing or runs out of time is an answer, not an exception. Once the call
+    was made the board page is refreshed, before the answer."""
     if not isinstance(verb, str) or verb not in _CALLS:
         raise Refused(f"a step is one of: {', '.join(_CALLS)}")
     if not isinstance(bead, str) or bead not in _held(project):
@@ -123,6 +141,8 @@ def step(project: Path, verb: Any, bead: Any) -> Answer:
         return Answer(False, f"bd did not answer within {TIMEOUT} seconds")
     except OSError as e:
         return Answer(False, f"bd could not be started: {e.strerror or e}")
+    finally:
+        _show(project)
     said = printed.strip()[:SAID_CAP]
     return Answer(status == 0, said or ("" if status == 0 else "bd refused and said nothing"))
 
@@ -283,7 +303,9 @@ def merge(project: Path, bead: Any, number: Any) -> Answer:
     gh merges nothing. Raises Refused, having read nothing from gh, for a bead `_tracked` refuses and a
     number that is not a positive whole number. Any other outcome is an answer that says what
     happened: the check that failed, gh's own error, or the result. A merge that ran is done whatever
-    follows: its answer is gh's line, then what `fast_forward` says became of the primary checkout."""
+    follows: its answer is gh's line, then what `fast_forward` says became of the primary checkout.
+    Once the merge call was made, and after the fast-forward, the board page is refreshed from a fresh
+    answer of gh, before this answers."""
     if type(number) is not int or number < 1:
         raise Refused("a merge names the number of the pull request the panel showed")
     tracked = _tracked(project, bead)
@@ -296,6 +318,16 @@ def merge(project: Path, bead: Any, number: Any) -> Answer:
         return Answer(False, f"Nothing merged: {stopped}")
     if unconfirmed := _unconfirmed(pull):
         return Answer(False, f"Nothing merged: {unconfirmed}")
+    try:
+        return _merged(project, pull)
+    finally:
+        _show(project, merged=True)
+
+
+def _merged(project: Path, pull: dict) -> Answer:
+    """Make gh's merge call for `pull` (pulls.one), which `merge` checked and the owner confirmed, and
+    answer what came of it, the fast-forward included."""
+    number = pull["number"]
     try:
         call = ["gh", *pulls.MERGE, str(number), "--merge", "--match-head-commit", pull["head"]]
         status, printed = _run(project, call, MERGE_TIMEOUT)

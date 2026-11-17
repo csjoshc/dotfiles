@@ -3,10 +3,14 @@
 The runner is replaced, as the board's `_bd` and the pulls' `_gh` are, so no `bd` starts: the `pure`
 marker fails a test that starts a process. FakeBd raises on a bead it does not hold, so a call that
 reached it with anything but a held id fails the test by itself.
+
+A press that ran refreshes the board page of the project, so the board's reads and its two fixes run
+on the same tracker, at the tracker's own time.
 """
 
 import copy
 import json
+import re
 import subprocess
 import sys
 from datetime import UTC, datetime
@@ -31,6 +35,15 @@ class Tracker:
         self.project, self.bd = project, FakeBd(NOW)
         self.calls: list[tuple[Path, list[str]]] = []
         self.says = ""  # what bd prints with a refusal
+        self.reads: list[tuple[str, ...]] = []  # what the board asked the tracker, a refresh's reads included
+
+    def read(self, project: Path, *args: str) -> str | None:
+        self.reads.append(args)
+        return self.bd.answer(project, *args)
+
+    def refreshes(self) -> int:
+        """How often the board was refreshed: each refresh asks what is ready, and nothing else does."""
+        return self.reads.count(("ready", "--json"))
 
     def run(self, project: Path, argv: list[str]) -> tuple[int, str]:
         self.calls.append((project, argv))
@@ -41,9 +54,22 @@ class Tracker:
 @pytest.fixture()
 def tracker(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Tracker:
     made = Tracker(tmp_path)
-    monkeypatch.setattr(board, "_bd", lambda project, *args: made.bd.answer(project, *args))
+    monkeypatch.setattr(board, "_bd", made.read)
     monkeypatch.setattr(act, "_bd", made.run)
+    # The refresh a press makes: its fixes run on the tracker, and it measures from the tracker's time,
+    # so no claim of a test goes stale as the days pass.
+    monkeypatch.setattr(board, "_fix", lambda project, argv: made.bd.run(argv) == 0)
+    refresh = board.refresh
+    monkeypatch.setattr(board, "refresh", lambda project: refresh(project, now=made.bd.now))
     return made
+
+
+def shown(project: Path, bead: str) -> str:
+    """The state the project's board page gives a task, in its details."""
+    html = board.page_path(project).read_text()
+    detail = re.search(rf'<article class="orch-detail" id="b-{re.escape(bead)}".*?</article>', html, re.S)
+    assert detail is not None
+    return re.findall(r'data-state="([a-z]+)"', detail[0])[0]
 
 
 def test_each_verb_runs_its_one_fixed_call_on_the_bead(tracker: Tracker):
@@ -114,6 +140,30 @@ def test_a_tracker_that_cannot_be_read_runs_nothing(tracker: Tracker, monkeypatc
     assert tracker.calls == []
 
 
+def test_a_step_leaves_the_board_page_showing_what_it_did(tracker: Tracker, monkeypatch: pytest.MonkeyPatch):
+    bead = tracker.bd.create("one task")
+    # No watcher and no page yet: the step itself writes it, before it answers.
+    assert not board.page_path(tracker.project).exists()
+    assert act.step(tracker.project, "claim", bead).done
+    assert shown(tracker.project, bead) == "running"
+    assert act.step(tracker.project, "close", bead).done
+    assert shown(tracker.project, bead) == "done"
+    # Whatever bd answered: a refusal is followed by a refresh too, here of a tracker that moved meanwhile.
+    later = tracker.bd.create("made meanwhile")
+    assert not act.step(tracker.project, "claim", bead).done
+    assert (shown(tracker.project, bead), shown(tracker.project, later)) == ("done", "ready")
+
+    # And a bd that ran out of time may have done it: the page shows what the tracker now holds.
+    def slow(project: Path, argv: list[str]) -> tuple[int, str]:
+        tracker.bd.run(argv)
+        raise subprocess.TimeoutExpired(argv, act.TIMEOUT)
+
+    monkeypatch.setattr(act, "_bd", slow)
+    assert not act.step(tracker.project, "claim", later).done
+    assert shown(tracker.project, later) == "running"
+    assert tracker.refreshes() == 4
+
+
 def test_a_call_bd_refuses_answers_with_what_bd_said(tracker: Tracker):
     names = tracker.bd.scaffold()
     tracker.says = "cannot close t-1: 2 open children <b>"
@@ -154,6 +204,7 @@ HEAD = "5f2c1e0d9b8a7c6d5e4f3a2b1c0d9e8f7a6b5c4d"
 FETCH = ["git", "fetch", "--quiet", "--no-tags", "origin", "+refs/heads/main:refs/remotes/origin/main", "refs/pull/7/head"]
 CONTAINS = ["git", "merge-base", "--is-ancestor", "refs/remotes/origin/main", HEAD]
 MERGE_CALL = ["gh", "pr", "merge", "7", "--merge", "--match-head-commit", HEAD]
+URL = "https://github.com/o/r/pull/7"
 COMMIT = "abc1234"  # where the checkout is after the pull, as git names it in short
 FORWARDED = f"The checkout at %s was fast-forwarded to {COMMIT}."
 
@@ -182,7 +233,7 @@ class Repo:
     for the dialog, in the order they were made."""
 
     def __init__(self, tracker: Tracker) -> None:
-        self.project, self.bd = tracker.project, tracker.bd
+        self.tracker, self.project, self.bd = tracker, tracker.project, tracker.bd
         self.task = self.bd.create("one task", external_ref="gh-7")
         self.pull: dict | None = {
             "number": 7,
@@ -192,7 +243,7 @@ class Repo:
             "mergeable": "MERGEABLE",
             "baseRefName": "main",
             "headRefOid": HEAD,
-            "url": "https://github.com/o/r/pull/7",
+            "url": URL,
         }
         self.outcomes: dict[str, object] = {"fetch": (0, ""), "merge-base": (0, ""), "merge": (0, "merged it\n")}
         # What git answers after a merge: the project is its own primary checkout, on main, which is
@@ -208,6 +259,9 @@ class Repo:
         }
         self.calls: list[tuple[Path, list[str], float]] = []
         self.reads: list[int] = []
+        # What gh lists of the repo's pulls, for the board: `lists` counts how often it was asked.
+        self.listed = "OPEN"
+        self.lists = 0
         self.dialog: object = (0, "Merge\n")
         self.asked: list[tuple[list[str], float]] = []
         self.order: list[str] = []
@@ -215,6 +269,10 @@ class Repo:
     def view(self, project: Path, number: int) -> str | None:
         self.reads.append(number)
         return json.dumps(self.pull) if self.pull else None
+
+    def gh_list(self, project: Path) -> str:
+        self.lists += 1
+        return json.dumps([{"number": 7, "state": self.listed, "isDraft": False, "url": URL, "title": "Add the thing"}])
 
     def run(self, project: Path, argv: list[str], timeout: float) -> tuple[int, str]:
         self.calls.append((project, argv, timeout))
@@ -250,6 +308,8 @@ def repo(tracker: Tracker, monkeypatch: pytest.MonkeyPatch) -> Repo:
     made = Repo(tracker)
     # contract: av/avlib/pulls.py, _view(project, number) -> str | None: what `gh pr view` printed.
     monkeypatch.setattr(pulls, "_view", made.view)
+    # contract: av/avlib/pulls.py, _gh(project) -> str | None: what `gh pr list` printed.
+    monkeypatch.setattr(pulls, "_gh", made.gh_list)
     # contract: av/avlib/act.py, _run(project, argv, timeout) -> (exit status, what the call printed).
     monkeypatch.setattr(act, "_run", made.run)
     # contract: av/avlib/act.py, _ask(argv, timeout) -> (exit status, what the dialog's script printed).
@@ -287,7 +347,7 @@ def test_a_confirmed_merge_runs_the_one_merge_call_for_the_shown_number(repo: Re
     assert repo.calls[:3] == [(repo.project, FETCH, 30), (repo.project, CONTAINS, 15), (repo.project, MERGE_CALL, 60)]
     assert repo.merges() == [MERGE_CALL]
     assert repo.reads == [7]
-    # The tracker is left as it is: the board's next refresh closes the task.
+    # The merge call leaves the tracker as it is: the refresh closes the task once gh lists the pull as merged.
     assert repo.bd.beads[repo.task]["status"] == "open"
     # A gh that merges and prints nothing still gets words.
     repo.outcomes["merge"] = (0, "")
@@ -651,3 +711,114 @@ def test_a_board_in_a_linked_worktree_fast_forwards_the_primary_checkout(repo: R
     assert repo.after() == after_merge(repo.project, primary)
     # Only the question of where the primary checkout is ran in the worktree.
     assert [argv[1] for where, argv, _ in repo.after() if where == repo.project] == ["worktree"]
+
+
+def kept_pulls(repo: Repo, state: str = "open") -> Path:
+    """The answer from gh the board keeps beside its page, written now, so it is under a minute old."""
+    cache = board.page_path(repo.project).with_name(pulls.CACHE)
+    cache.parent.mkdir(parents=True, exist_ok=True)
+    cache.write_text(json.dumps([{"number": 7, "state": state, "url": URL}]))
+    return cache
+
+
+def test_a_merge_drops_the_kept_pulls_and_the_board_shows_what_gh_says_now(repo: Repo, monkeypatch: pytest.MonkeyPatch):
+    cache = kept_pulls(repo)
+    repo.listed = "MERGED"  # what gh says from the merge on; the kept answer still says open
+    # While the kept answer is young the board reads it and does not ask gh.
+    board.refresh(repo.project)
+    assert repo.lists == 0 and shown(repo.project, repo.task) == "ready"
+    kept_during: list[bool] = []
+
+    def run(project: Path, argv: list[str], timeout: float) -> tuple[int, str]:
+        kept_during.append(cache.exists())
+        return repo.run(project, argv, timeout)
+
+    monkeypatch.setattr(act, "_run", run)
+    answer = act.merge(repo.project, repo.task, 7)
+    assert (answer.done, answer.said) == (True, f"merged it. {FORWARDED % repo.project}")
+    # gh was asked again, and the page is of its answer: the task whose pull merged is closed and done.
+    assert repo.lists == 1 and json.loads(cache.read_text())[0]["state"] == "merged"
+    assert repo.bd.beads[repo.task]["status"] == "closed" and shown(repo.project, repo.task) == "done"
+    # The kept pulls were there through every call, the fast-forward's included: they are dropped after it.
+    assert len(kept_during) == 9 and all(kept_during)
+    # Whatever gh answered: a merge call it refused, or that ran out of time, may have merged.
+    for outcome in ((1, "no\n"), subprocess.TimeoutExpired(MERGE_CALL, 60)):
+        kept_pulls(repo)
+        repo.outcomes["merge"], asked = outcome, repo.lists
+        repo.bd.run(["bd", "reopen", repo.task])
+        repo.listed = "OPEN"
+        assert not act.merge(repo.project, repo.task, 7).done
+        assert repo.lists == asked + 1 and shown(repo.project, repo.task) == "ready"
+
+
+def ready_reads(repo: Repo, monkeypatch: pytest.MonkeyPatch, answer: str | None) -> None:
+    """Have the tracker answer the board's question of what is ready with `answer`: the read only a
+    refresh makes. A press reads the export, which is left as it is."""
+    read = repo.tracker.read
+
+    def bd(project: Path, *args: str) -> str | None:
+        held = read(project, *args)
+        return answer if args[0] == "ready" else held
+
+    monkeypatch.setattr(board, "_bd", bd)
+
+
+def unreadable(repo: Repo, monkeypatch: pytest.MonkeyPatch) -> None:
+    ready_reads(repo, monkeypatch, None)
+
+
+def garbled(repo: Repo, monkeypatch: pytest.MonkeyPatch) -> None:
+    ready_reads(repo, monkeypatch, "<html>")
+
+
+def unwritable(repo: Repo, monkeypatch: pytest.MonkeyPatch) -> None:
+    # A file where the board's directory would be: neither the page nor the kept pulls can be there.
+    board.page_path(repo.project).parent.parent.mkdir(parents=True)
+    board.page_path(repo.project).parent.write_text("")
+
+
+@pytest.mark.parametrize("broken", [unreadable, garbled, unwritable])
+def test_a_board_that_cannot_be_refreshed_does_not_change_the_answer(repo: Repo, monkeypatch: pytest.MonkeyPatch, broken):
+    broken(repo, monkeypatch)
+    plain = repo.bd.create("no pull")
+    answer = act.step(repo.project, "claim", plain)
+    assert (answer.done, answer.said) == (True, "did update")
+    # bd refuses to release what no one holds.
+    repo.tracker.says = "cannot do that"
+    assert act.step(repo.project, "unclaim", plain).done
+    answer = act.step(repo.project, "unclaim", plain)
+    assert (answer.done, answer.said) == (False, "cannot do that")
+    answer = act.merge(repo.project, repo.task, 7)
+    assert (answer.done, answer.said) == (True, f"merged it. {FORWARDED % repo.project}")
+    repo.outcomes["merge"] = (1, "no such pull\n")
+    answer = act.merge(repo.project, repo.task, 7)
+    assert (answer.done, answer.said) == (False, "Not merged. gh said: no such pull")
+    # Each of the five was followed by a try at the board, and none left a page. Where nothing can be
+    # written the try after a merge ends at the kept pulls it cannot drop, before the tracker is read.
+    assert repo.tracker.refreshes() == (3 if broken is unwritable else 5) and not board.page_path(repo.project).is_file()
+
+
+def test_a_press_that_ran_nothing_refreshes_nothing_and_keeps_the_pulls(repo: Repo):
+    cache = kept_pulls(repo)
+    kept = cache.read_bytes()
+    for verb, bead in (("merge", repo.task), ("claim", repo.task[:-1]), ("claim", None)):
+        with pytest.raises(act.Refused):
+            act.step(repo.project, verb, bead)
+    for bead, number in ((repo.task, 0), (repo.task[:-1], 7), (repo.bd.create("no pull"), 7)):
+        with pytest.raises(act.Refused):
+            act.merge(repo.project, bead, number)
+    # A merge stopped by a check, and one the owner did not confirm at the machine.
+    assert "another pull request" in act.merge(repo.project, repo.task, 8).said
+    assert repo.pull is not None
+    repo.pull["state"] = "CLOSED"
+    assert act.merge(repo.project, repo.task, 7).said == "Nothing merged: pull request #7 is closed."
+    repo.pull["state"], repo.outcomes["merge-base"] = "OPEN", (1, "")
+    assert "does not contain its base" in act.merge(repo.project, repo.task, 7).said
+    repo.outcomes["merge-base"], repo.dialog = (0, ""), (0, "Cancel\n")
+    assert "cancelled or closed" in act.merge(repo.project, repo.task, 7).said
+    assert repo.merges() == [] and repo.tracker.refreshes() == 0
+    assert cache.read_bytes() == kept and not board.page_path(repo.project).exists()
+    # The same merge, confirmed: the pulls are dropped and the board is written.
+    repo.dialog = (0, "Merge\n")
+    assert act.merge(repo.project, repo.task, 7).done
+    assert repo.tracker.refreshes() == 1 and repo.lists == 1 and board.page_path(repo.project).exists()

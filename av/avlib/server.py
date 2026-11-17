@@ -176,8 +176,9 @@ def _frame_address(signed: str, at: str) -> str:
 
 
 def _from_its_shell(handler: BaseHTTPRequestHandler) -> bool:
-    """Whether a POST to a page's filing, step or merge endpoint is one the page's own shell made. Page.do_POST asks
-    after the Host header was found to be the shell's own, so the shell's origin is http://<that host>.
+    """Whether a POST to a page's filing, step, merge or theme endpoint is one the page's own shell made.
+    Page.do_POST asks after the Host header was found to be the shell's own, so the shell's origin is
+    http://<that host>.
     A browser sets Origin and Sec-Fetch-Site itself, and no script can change them: a page in a frame,
     on the shell's hostname but another port, sends another Origin and `same-site`. A form or a beacon
     can post to another origin unasked, but never as JSON. A missing header is a refusal, not a pass."""
@@ -187,6 +188,39 @@ def _from_its_shell(handler: BaseHTTPRequestHandler) -> bool:
         and headers.get("Origin") == f"http://{headers.get('Host')}"
         and headers.get("Sec-Fetch-Site") == "same-origin"
     )
+
+
+# The theme the user chose with the panel's toggle, for every page: one word in a file of the state
+# directory. A doc is on 127.0.0.1 and each HTML page or app on a hostname of its own, so no store of
+# the browser is shared by all of them, and the server, which serves every shell, holds the choice.
+THEMES = ("light", "dark")
+
+
+def theme_path() -> Path:
+    return core.state_dir() / "theme"
+
+
+def theme() -> str:
+    """The chosen theme, light or dark, or "" when none is: no file, or one that holds anything else."""
+    try:
+        held = theme_path().read_text().strip()
+    except (OSError, ValueError):
+        return ""
+    return held if held in THEMES else ""
+
+
+def _choose(body: dict[str, Any]) -> dict[str, Any]:
+    """Keep the theme a shell posted, for every page served from now on; "" forgets the choice. Raises
+    ValueError, having changed nothing, for anything else. No page is told: an open one takes the
+    choice at its next load."""
+    chosen = body.get("theme")
+    if chosen == "":
+        theme_path().unlink(missing_ok=True)
+    elif isinstance(chosen, str) and chosen in THEMES:
+        theme_path().write_text(chosen)
+    else:
+        raise ValueError(f'a theme is one of: {", ".join(THEMES)}, or "" for none')
+    return {"theme": chosen}
 
 
 # Bytes of a POST body read into memory: a full turn of full-length requests in four-byte characters, and
@@ -493,14 +527,15 @@ class Page(_Handler):
                 route = query.get("route", ["/"])[0]
                 at = route if route.startswith("/") else "/"
                 # The page is told it shows an app: it opens in normal use, and its comments keep their route.
-                shell = pages.framed_page(subjects.shown(subject), _frame_address(signed, at), signed, chat, app=True)
-                return self._html(shell)
+                address = _frame_address(signed, at)
+                return self._html(pages.framed_page(subjects.shown(subject), address, signed, chat, app=True, theme=theme()))
             path = Path(subject.path)
             try:
                 if render.kind_of(path) == "doc":
-                    return self._html(pages.doc_page(path.name, render.render_markdown(path), signed, chat))
-                at = f"/{urllib.parse.quote(path.name)}"
-                return self._html(pages.framed_page(path.name, _frame_address(signed, at), signed, chat, steps=act.CLIENT if _is_board(row) else None))
+                    return self._html(pages.doc_page(path.name, render.render_markdown(path), signed, chat, theme()))
+                address = _frame_address(signed, f"/{urllib.parse.quote(path.name)}")
+                steps = act.CLIENT if _is_board(row) else None
+                return self._html(pages.framed_page(path.name, address, signed, chat, steps=steps, theme=theme()))
             except (OSError, RuntimeError, ValueError) as e:
                 return self._reject(500, str(e))
         return self._reject(404, "not found")
@@ -522,12 +557,12 @@ class Page(_Handler):
             return
         signed, row = resolved
         rest = self._rest(signed)
-        if rest not in ("/request", "/act", "/pull", "/merge"):
+        if rest not in ("/request", "/act", "/pull", "/merge", "/theme"):
             return self._reject(404, "not found")
         # Before anything is read or run. A merge is not undone, and this is all that tells the Confirm
         # button of the shell's panel from a script of the framed page: see _from_its_shell.
         if not _from_its_shell(self):
-            return self._reject(403, "only the page's own shell files a request, runs a step or merges")
+            return self._reject(403, "only the page's own shell files a request, runs a step, merges or sets the theme")
         subject = deliver.thread_key(row)
         try:
             body = _body(self)
@@ -537,6 +572,8 @@ class Page(_Handler):
                 result = _pull(row, body)
             elif rest == "/merge":
                 result = _merge(row, body)
+            elif rest == "/theme":
+                result = _choose(body)
             elif "requests" in body:
                 result = deliver.submit_requests(subject, body["requests"])
             else:

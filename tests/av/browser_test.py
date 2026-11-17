@@ -1878,6 +1878,46 @@ def test_the_theme_toggle_tells_a_framed_page_and_a_page_that_loads_later(page, 
     wait_for(lambda: passage_on(page, 0) == "theme system", "the framed page to follow the system again")
 
 
+@pytest.mark.skipif(not shutil.which("cmark-gfm"), reason="missing: cmark-gfm")
+def test_a_theme_chosen_on_one_page_shows_on_a_page_of_another_origin(show, page, tmp_path):
+    doc, site = tmp_path / "plan.md", tmp_path / "site"
+    doc.write_text("# Plan\n\nShip it.\n")
+    site.mkdir()
+    # A page av wrote takes its colours from `data-av-theme` on its root; this one shows what its root says.
+    says = """const say = () => { state.textContent = "theme " + (document.documentElement.dataset.avTheme ?? "system") }
+      new MutationObserver(say).observe(document.documentElement, { attributes: true })
+      say()"""
+    (site / "report.html").write_text(html_page(*shows(0, says)))
+    doc_url, report_url = show(doc), show(site / "report.html")
+    # Two origins, so no store of the browser is shared by the two pages.
+    assert urllib.parse.urlsplit(doc_url).hostname != urllib.parse.urlsplit(report_url).hostname
+
+    def shell_shows():
+        root = "document.documentElement.dataset"
+        frame = 'document.querySelector(".av-frame")?.style.colorScheme ?? ""'
+        return page("eval", f"[{root}.avTheme ?? '', {root}.avShown, {frame}, {GROUND}]")["result"]
+
+    page("open", doc_url)
+    page("set", "media", "dark")
+    _, _, _, dark_ground = start = shell_shows()
+    assert start[:3] == ["", "dark", ""]
+    page("click", "#av-theme")
+    chosen, showing, _, light_ground = shell_shows()
+    assert (chosen, showing) == ("light", "light") and light_ground != dark_ground
+    # The page on its own hostname, opened after the choice: its shell and its frame are light, with the system on dark.
+    page("open", report_url)
+    wait_for(lambda: passage_on(page, 0) == "theme light", "the framed page to be told the theme")
+    assert shell_shows() == ["light", "light", "light", light_ground]
+    page("reload")
+    wait_for(lambda: passage_on(page, 0) == "theme light", "the reloaded page to be told the theme")
+    assert shell_shows() == ["light", "light", "light", light_ground]
+    # Forgotten there, the choice is gone for the doc too: both follow the system again.
+    page("click", "#av-theme")
+    wait_for(lambda: passage_on(page, 0) == "theme system", "the framed page to follow the system again")
+    page("open", doc_url)
+    assert wait_for(lambda: shell_shows() == ["", "dark", "", dark_ground], "the doc to follow the system")
+
+
 ASKED = 1  # the row of a page with an ask button that the test selects to learn the page's bridge is there
 
 
@@ -1893,6 +1933,8 @@ def ask_button(button: str = "") -> tuple[str, ...]:
 # A `bd` for the server the test starts, which is a process of its own: first on its PATH. It holds two
 # beads, p-1 tracking pull 7 and p-2 tracking pull 8, and writes the directory and the arguments of every
 # call to a file. With a file `refuses` beside it, it refuses every call but `export` in that file's words.
+# It never says what is ready, and that question is not written down: the refresh a press makes finds no
+# tracker it can read, so the page a test wrote stays, and the calls are the writes alone.
 BD = """#!/bin/sh
 here=$(dirname "$0")
 if [ "$1" = export ]; then
@@ -1900,6 +1942,7 @@ if [ "$1" = export ]; then
   echo '{"_type": "issue", "id": "p-2", "status": "open", "external_ref": "gh-8"}'
   exit 0
 fi
+[ "$1" = ready ] && exit 1
 echo "$(pwd -P)|$*" >> "$here/calls"
 [ -f "$here/refuses" ] && { cat "$here/refuses" >&2; exit 1; }
 echo "done: $*"
@@ -1966,6 +2009,45 @@ def test_a_press_on_a_board_button_runs_its_bd_call(page, board_page, bd, tmp_pa
     assert drafts(page) == []
     assert page("get", "text", "#av-entries")["text"].strip() == ""
     assert page("is", "visible", "#av-failed")["visible"] is False
+
+
+# A `bd` a refresh can read: one task, p-1, open until `bd update p-1 --claim` starts it. It answers the two
+# reads of the board and that one write, and holds the task's state in a file beside it.
+LIVE_BD = """#!/bin/sh
+here=$(dirname "$0")
+status=$(cat "$here/status" 2>/dev/null || echo open)
+case "$1" in
+  export) printf '{"_type": "issue", "id": "p-1", "title": "One task", "status": "%s", "issue_type": "task", ' "$status"
+          echo '"priority": 2, "created_at": "STAMP", "updated_at": "STAMP", "dependencies": []}' ;;
+  ready) if [ "$status" = open ]; then echo '[{"id": "p-1"}]'; else echo '[]'; fi ;;
+  update) echo in_progress > "$here/status"; echo "claimed $2" ;;
+  *) exit 1 ;;
+esac
+"""
+
+
+def named_in_the_frame(page) -> set[tuple[str, str]]:
+    """What the window's accessibility tree names, the framed page's part included, as (role, name): the one
+    view a test has of a page whose rows it did not place, here the board the server wrote."""
+    return {(ref["role"], ref["name"]) for ref in page("snapshot")["refs"].values()}
+
+
+def test_a_press_shows_on_the_board_with_no_watcher_running(bd, show, page, tmp_path):
+    (tmp_path / "bin" / "bd").write_text(LIVE_BD.replace("STAMP", datetime.now(UTC).isoformat()))
+    project = tmp_path / "proj"
+    path = board.page_path(project)
+    path.parent.mkdir(parents=True)
+    # The board's own Start button on a row the test knows; no watcher was started, and none is.
+    path.write_text(html_page(*ask_button()))
+    page("open", show(path))
+    wait_for(lambda: passage_on(page, ASKED) == "Tasks", "the page to report a selection")
+    started = {("cell", "Running"), ("button", "Finish p-1: runs bd now")}
+    assert not started & named_in_the_frame(page)
+    click_at(page, at(0, 20))
+    # The press wrote the board anew, and the server's own watch of the directory reloaded the open page:
+    # it shows the task as running, with the step that follows.
+    wait_for(lambda: started <= named_in_the_frame(page), "the board to show the task as started", seconds=5)
+    assert ("button", "Start p-1: runs bd now") not in named_in_the_frame(page)
 
 
 def test_a_step_bd_refuses_says_so_on_the_button_and_in_the_panel(page, board_page, bd):

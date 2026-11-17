@@ -992,7 +992,9 @@ class Bd:
         self.calls: list[tuple[Path, list[str]]] = []
         self.answer = (0, "claimed p-1\n")
         # contract: av/avlib/board.py, _bd(project, *args) -> str | None: bd's output, here of `bd export`.
-        monkeypatch.setattr(board, "_bd", lambda project, *args: json.dumps({"_type": "issue", "id": "p-1"}) + "\n")
+        # It answers nothing else, so the refresh a step makes finds no tracker and leaves the test's page.
+        exported = json.dumps({"_type": "issue", "id": "p-1"}) + "\n"
+        monkeypatch.setattr(board, "_bd", lambda project, *args: exported if args == ("export",) else None)
         # contract: av/avlib/act.py, _bd(project, argv) -> (exit status, what bd printed).
         monkeypatch.setattr(act, "_bd", self.run)
 
@@ -1121,7 +1123,8 @@ class Gh:
         }
         bead = {"_type": "issue", "id": "p-1", "external_ref": "gh-7"}
         # contract: av/avlib/board.py, _bd(project, *args) -> str | None: bd's output, here of `bd export`.
-        monkeypatch.setattr(board, "_bd", lambda project, *args: json.dumps(bead) + "\n")
+        # It answers nothing else, so the refresh a merge makes finds no tracker and asks gh for no list.
+        monkeypatch.setattr(board, "_bd", lambda project, *args: json.dumps(bead) + "\n" if args == ("export",) else None)
         # contract: av/avlib/pulls.py, _view(project, number) -> str | None: what `gh pr view` printed.
         monkeypatch.setattr(pulls, "_view", self.view)
         # contract: av/avlib/act.py, _run(project, argv, timeout) -> (exit status, what the call printed).
@@ -1582,3 +1585,116 @@ def test_a_file_that_is_no_board_gets_a_page_per_opening(servers, tmp_path):
     first, second = show(servers, subject), show(servers, subject)
     assert first["id"] != second["id"] and first["url"] != second["url"]
     assert len(registry.load_pages()) == 2
+
+
+@pytest.fixture()
+def two_pages(servers, tmp_path, monkeypatch):
+    """A markdown doc and an HTML page, each open: (signed id, host) of the doc's shell and of the page's.
+    They are on two origins, 127.0.0.1 and the page's own hostname."""
+    # contract: av/avlib/render.py, render_markdown(path) -> str: the body HTML cmark-gfm prints.
+    monkeypatch.setattr(render, "render_markdown", lambda path: "<h1>Plan</h1>\n")
+    doc, report = tmp_path / "plan.md", tmp_path / "report.html"
+    doc.write_text("# Plan\n")
+    report.write_text("<p>Sales rose.</p>")
+    signed = open_page(report)
+    return (open_page(doc), f"{core.HOST}:{core.page_port()}"), (signed, own_host(signed))
+
+
+def served_theme(shell: tuple[str, str]) -> str:
+    """The theme a shell page is served with, read where the palette reads it: `data-av-theme` on the root
+    element. "" when the page carries none, and so follows the system."""
+    signed, host = shell
+    status, _, body = page("GET", f"/p/{signed}/", host=host)
+    assert status == 200
+    roots = tags(body.decode(), "html")
+    assert len(roots) <= 1
+    return roots[0].get("data-av-theme", "") if roots else ""
+
+
+def choose(shell: tuple[str, str], theme, headers=None) -> int:
+    signed, host = shell
+    return page("POST", f"/p/{signed}/theme", {"theme": theme}, host, headers)[0]
+
+
+def test_a_theme_chosen_on_one_page_is_served_to_every_page(two_pages, listeners, tmp_path):
+    doc, report = two_pages
+    assert [served_theme(shell) for shell in two_pages] == ["", ""]
+    assert choose(doc, "light") == 200
+    assert [served_theme(shell) for shell in two_pages] == ["light", "light"]
+    # A page opened after the choice has it too, and so does the board, a framed page like the report.
+    later = open_page(board_page(tmp_path / "proj"))
+    assert served_theme((later, own_host(later))) == "light"
+    # The shell of an HTML page chooses for the doc as well, and the last choice is the one.
+    assert choose(report, "dark") == 200
+    assert [served_theme(shell) for shell in two_pages] == ["dark", "dark"]
+    # The choice is the server's, kept in its state: it is still served once the listeners are back.
+    start, stop = listeners
+    stop()
+    start()
+    assert [served_theme(shell) for shell in two_pages] == ["dark", "dark"]
+
+
+def test_a_forgotten_theme_choice_leaves_pages_on_the_systems(two_pages):
+    doc, report = two_pages
+    assert choose(report, "dark") == 200 and served_theme(doc) == "dark"
+    assert choose(doc, "") == 200
+    assert [served_theme(shell) for shell in two_pages] == ["", ""]
+    # Forgetting when nothing is chosen is no error.
+    assert choose(doc, "") == 200 and served_theme(report) == ""
+
+
+def test_a_post_that_is_not_the_shells_own_changes_no_theme(two_pages):
+    assert choose(two_pages[0], "dark") == 200
+    for shell in two_pages:
+        host = shell[1]
+        name = host.partition(":")[0]
+        not_from_the_shell = {
+            "no Origin": {"Origin": None},
+            "the origin of another site": {"Origin": "http://evil.example"},
+            # Where the page's own frame is: what a script of the page itself would send.
+            "the shell's host with the content port": {"Origin": f"http://{name}:{core.content_port()}"},
+            "no Sec-Fetch-Site": {"Sec-Fetch-Site": None},
+            "a same-site post": {"Sec-Fetch-Site": "same-site"},
+            "a cross-site post": {"Sec-Fetch-Site": "cross-site"},
+            "plain text": {"Content-Type": "text/plain"},
+            "a form's fields": {"Content-Type": "application/x-www-form-urlencoded"},
+            "no content type": {"Content-Type": None},
+        }
+        for what, header in not_from_the_shell.items():
+            for theme in ("light", ""):
+                assert choose(shell, theme, header) == 403, (what, host)
+        assert [served_theme(each) for each in two_pages] == ["dark", "dark"], host
+    # No route of the API takes a theme.
+    for route in ("/api/theme", f"/p/{two_pages[0][0]}/theme", "/theme"):
+        assert call(core.api_port(), route, {"theme": "light"})[0] in (403, 404), route
+    assert served_theme(two_pages[0]) == "dark"
+
+
+@pytest.mark.parametrize(
+    "theme",
+    ["sepia", "Light", "dark ", " ", 1, 0, None, True, ["light"], {"light": 1}, '"><script>alert(1)</script>', "light\ndark"],
+)
+def test_a_theme_that_is_neither_light_nor_dark_is_refused(two_pages, theme):
+    doc, report = two_pages
+    assert choose(doc, "light") == 200
+    for shell in two_pages:
+        assert choose(shell, theme) == 400
+    # So is a post that names no theme, and one that is no object.
+    assert page("POST", f"/p/{doc[0]}/theme", {}, doc[1])[0] == 400
+    assert page("POST", f"/p/{doc[0]}/theme", ["light"], doc[1])[0] == 400
+    assert [served_theme(shell) for shell in two_pages] == ["light", "light"]
+
+
+@pytest.mark.parametrize("held", ["sepia", "", "light dark", '"><script>alert(1)</script>', "LIGHT", b"\xff\xfe\x00", "a directory"])
+def test_a_theme_file_that_holds_anything_else_reads_as_no_choice(two_pages, held):
+    doc, report = two_pages
+    assert choose(doc, "light") == 200 and server.theme_path().read_text().strip() == "light"
+    if held == "a directory":
+        server.theme_path().unlink()
+        server.theme_path().mkdir()
+    else:
+        server.theme_path().write_bytes(held if isinstance(held, bytes) else held.encode())
+    for shell in two_pages:
+        signed, host = shell
+        assert served_theme(shell) == ""
+        assert b"alert(1)" not in page("GET", f"/p/{signed}/", host=host)[2]
