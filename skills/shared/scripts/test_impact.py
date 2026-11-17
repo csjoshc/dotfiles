@@ -234,6 +234,16 @@ def test_all_runs_every_unit_and_a_name_runs_that_one(seeded, capsys):
     assert impact.main(["run", "no/such.check"]) == 2
 
 
+def test_noatime_checkout_uses_an_isolated_state_store(repo, tmp_path, monkeypatch):
+    common = (repo / ".git").resolve()
+    monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path / "state"))
+    monkeypatch.setattr(impact, "times_move", lambda folder: Path(folder).resolve() != common)
+    store = impact.Store(repo, {})
+    assert store.dir.is_relative_to(tmp_path / "state")
+    assert store.dir == impact.Store(repo, {}).dir
+    assert store.kept == store.dir
+
+
 def test_the_clone_a_unit_runs_in_has_the_uncommitted_files_committed(seeded, capsys):
     (seeded / "data/two.txt").write_text("2\n")
     (seeded / "src/sum.sh").write_text("total() { echo $(( $1 + $2 + 0 )); }\n")

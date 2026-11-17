@@ -1,4 +1,5 @@
 """dt's process and checkout boundaries, exercised with real native commands."""
+import importlib.util
 import json
 import os
 import re
@@ -15,6 +16,11 @@ from unittest import mock
 from dtcase import ROOT, load_dt, real_manifest
 
 dt = load_dt()
+
+_impact_spec = importlib.util.spec_from_file_location("impact", ROOT / "skills/shared/scripts/impact.py")
+assert _impact_spec and _impact_spec.loader
+impact = importlib.util.module_from_spec(_impact_spec)
+_impact_spec.loader.exec_module(impact)
 
 
 
@@ -178,16 +184,24 @@ class WslReport(unittest.TestCase):
         """#293/#219 on Linux: python-tooling ok after apply, herdr prerequisite and reviewr opt-in named."""
         with tempfile.TemporaryDirectory(prefix="dt Linux home ") as temporary:
             home = Path(temporary)
+            repo = home / "checkout"
+            impact.copy_checkout(ROOT, repo)
+            subprocess.run(["git", "init", "-q", "-b", "main", str(repo)], check=True, capture_output=True)
+            subprocess.run(["git", "-C", str(repo), "add", "-Af"], check=True, capture_output=True)
+            subprocess.run(["git", "-C", str(repo), "-c", "user.name=test", "-c", "user.email=test@localhost",
+                            "-c", "core.hooksPath=/dev/null", "commit", "-qm", "fixture"], check=True, capture_output=True)
+            impact.mark_unread(ROOT, repo)
             manifest = home / "dt-fixture.json"
             env = {k: v for k, v in os.environ.items() if not k.startswith("DT_")}
-            env.update(HOME=str(home), DT_MANIFEST=str(manifest), GIT_CONFIG_GLOBAL=str(home / ".gitconfig"))
+            env.update(HOME=str(home), DT_MANIFEST=str(manifest), GIT_CONFIG_GLOBAL=str(home / ".gitconfig"),
+                       PATH="/usr/bin:/bin")
             registry = real_manifest()
             names = {"python-tooling", "herdr-runtime", "herdr-reviewr"}
             manifest.write_text(json.dumps({"components": [c for c in registry["components"] if c["id"] in names]}),
                                 encoding="utf-8")
             install = ('set -euo pipefail; REPO=$1; DRY=0; STAMP=test; INCOMPLETE=0; '
                        'source "$REPO/utils/lib/common.sh"; source "$REPO/linux/wsl/shell.sh"; wsl_configure_base')
-            subprocess.run(["bash", "-c", install, "dt", str(ROOT)], env=env, check=True, capture_output=True)
+            subprocess.run(["bash", "-c", install, "dt", str(repo)], env=env, check=True, capture_output=True)
             dt_link = home / ".local/bin/dt"
             env["PYTHONDONTWRITEBYTECODE"] = "1"
 
@@ -220,6 +234,7 @@ class WslReport(unittest.TestCase):
             reviewr = plan()["herdr-reviewr"]
             self.assertEqual(reviewr["state"], "drift")
             self.assertIn("herdr plugin install", reviewr["check_output"])
+            impact.report_reads(ROOT, repo)
 
 
 @unittest.skipUnless(os.name == "nt", "requires native Windows")

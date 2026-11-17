@@ -2993,7 +2993,12 @@ def main(argv: list[str] | None = None) -> int:
     stats_parser = commands.add_parser("stats")
     stats_parser.add_argument("paths", nargs="+", type=Path, metavar="DAG|PLAN-DIR")
     stats_parser.add_argument("--json", action="store_true")
-    args = parser.parse_args(argv)
+    items = sys.argv[1:] if argv is None else argv
+    if items and items[0] == "record":
+        args = record_parser.parse_intermixed_args(items[1:])
+        args.verb = "record"
+    else:
+        args = parser.parse_args(items)
     try:
         if args.verb == "stats":
             print(stats(args.paths, args.json), end="")
