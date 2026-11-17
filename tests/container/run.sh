@@ -105,16 +105,14 @@ kill -0 $watch 2>/dev/null || status=124
 unwatch
 if [[ -n $traced ]]; then
   # A command that got to run leaves the file, if only an empty one, so a copy that fails has lost the list.
-  archive=$(mktemp) || exit 1
-  lost=$(docker cp "$name:/tmp/test-impact-reads" - 2>&1 >"$archive") &&
-    lost=$(tar -xO -f "$archive" >>"$TEST_IMPACT_READS" 2>&1) || {
+  lost=$({ docker cp "$name:/tmp/test-impact-reads" - | tar -xO >>"$TEST_IMPACT_READS"; } 2>&1) || {
     # Only a pass is recorded, with these reads as its inputs: short of some, a later change would rerun nothing.
     if ((status == 0)); then
+      # The first failure names the cause; a second tool on the empty stream would hide it.
       echo "container: the files read in $name could not be copied out, so this run does not pass: $(head -1 <<<"$lost")" >&2
       status=1
     fi
   }
-  rm -f "$archive"
   # The image is built from these as git holds them, which reads no file either.
   printf '%s\n' "${context[@]}" >>"$TEST_IMPACT_READS"
 fi

@@ -56,7 +56,8 @@ vault_files() {
     src=
     while read -r l; do [[ -f $l/$rel ]] && src=$l/$rel; done <<<"$layers"
     printf '%s\t%s\n' "$rel" "$src"
-  done < <(while read -r l; do (cd "$l" && find . -type f ! -name .DS_Store | sed 's|^\./||'); done <<<"$layers" | sort -u)
+  # component.json is dt's manifest in a layer, not an Obsidian setting; never seed it into a vault.
+  done < <(while read -r l; do (cd "$l" && find . -type f ! -name .DS_Store ! -path './component.json' | sed 's|^\./||'); done <<<"$layers" | sort -u)
 }
 
 # Same content, ignoring per-vault sync keys, skipped plugins and platform-removed plugins.

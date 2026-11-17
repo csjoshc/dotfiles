@@ -33,6 +33,8 @@ def test_a_vault_can_be_registered_updated_captured_and_removed(sandbox):
     assert (vault / ".obsidian/appearance.json").read_text() == '{"theme":"local"}\n'
     assert (vault / ".obsidian/community-plugins.json").is_file()
     assert not (vault / ".obsidian/vault.gitignore").exists()
+    # The layer's component.json is dt's manifest, not an Obsidian file.
+    assert not (vault / ".obsidian/component.json").exists()
     ignore = (vault / ".gitignore").read_text().splitlines()
     assert ".obsidian/workspace.json" in ignore
     assert "Companies/*" in ignore

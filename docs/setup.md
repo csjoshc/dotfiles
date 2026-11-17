@@ -16,6 +16,7 @@ After the first run, `dt setup` reruns the script with the same options ([flags]
 Apps and cask pins live in `BOM.md#tools` and `BOM.md#apps`.
 Bootstrap passes `--no-upgrade` to `brew bundle`; Homebrew may still upgrade required dependencies.
 `dt setup --rex` adds the opt-in Rex frontend: its config link, app settings, a config reload and the themes; the ordered steps around it are in `BOM.md#rex-opt-in-mac`.
+`dt setup --orca` sets Orca up as a host for the Herdr client: the app, the shortcut preset, Orca's agent hooks off and the forwarding plugin loaded; what stays by hand is in `BOM.md#orca-opt-in-mac`.
 An existing WezTerm app is left alone; upgrade it deliberately:
 
 ```sh

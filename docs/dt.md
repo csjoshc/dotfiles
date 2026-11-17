@@ -47,6 +47,7 @@ means `["utils/lib/check.sh", "base-links"]`.
 The `herdr-reviewr` component (Mac) is report only: it skips a machine without the reviewr plugin and prints the pinned reinstall command for an off-pin one.
 `dt up` never runs that command, because it is a networked third-party build.
 The `rex` component (Mac) is skipped until `dt setup --rex` has linked `~/.config/rex/init.lua`; then it checks the link, the app settings and `rex config check`, and `dt up rex` reloads the config after a pull changes `rex/`.
+The `orca` component (Mac, with the app installed) has no check: `dt` lists it with its hint, and `dt setup --orca` applies it (`BOM.md`, Orca).
 Claude and OMP include pack-declared profiles; select an OMP profile with `OMP_PROFILE` or `omp --profile <name>`.
 
 ## Harness checks

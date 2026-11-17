@@ -4,7 +4,7 @@
 #   2 skills  use the shared skills/ directory in this repository
 #   3 packs   install every registered pack, in NN order                     (private repos)
 #   4 sync    skill links and MCP definitions; native bindings are agent-reconciled
-# Usage: ./bootstrap.sh [--dry-run] [--no-sync] [--wezterm] [--rex] [--local-llm]
+# Usage: ./bootstrap.sh [--dry-run] [--no-sync] [--wezterm] [--rex] [--orca] [--local-llm]
 #   After the first run, `dt setup` reruns this with the same options, and dt owns the admin actions:
 #   dt pack, dt repo, dt vault and dt hooks (utils/lib/admin.sh). It ends with dt up --record.
 #   --dry-run      show every step; change nothing.
@@ -13,6 +13,9 @@
 #   --rex          a la carte Rex frontend (a beta Mac app, installed by hand; BOM.md, Rex): link
 #                  rex/init.lua, write the app settings, check and reload the config, import the
 #                  themes. The link is the opt-in that dt looks for; a plain run touches none of it.
+#   --orca         a la carte Orca host for the Herdr client (BOM.md, Orca): install the app, merge
+#                  orca/keybindings.json into the user's shortcuts, turn Orca's agent hooks off and
+#                  load the forwarding plugin. Approving the plugin and the settings stay by hand.
 #   --local-llm    install the local Qwen inference engine: brew install llama.cpp and pull its weights
 #                  for this machine's memory (llm/models.json, about 17 GB, resumable, sha256-checked).
 #   (harness)      on Mac every harness/apply.py part is applied each run, no opt-out; WSL still
@@ -23,15 +26,17 @@ set -euo pipefail
 DRY=0
 WEZTERM=0
 REX=0
+ORCA=0
 LOCAL_LLM=0
 SYNC=1
 INCOMPLETE=0
-usage="accepts --dry-run, --no-sync, --wezterm, --rex and --local-llm; dt pack, dt repo, dt vault and dt hooks do the rest, and dt shows status"
+usage="accepts --dry-run, --no-sync, --wezterm, --rex, --orca and --local-llm; dt pack, dt repo, dt vault and dt hooks do the rest, and dt shows status"
 while (( $# )); do
   case $1 in
     --dry-run) DRY=1 ;;
     --wezterm) WEZTERM=1 ;;
     --rex) REX=1 ;;
+    --orca) ORCA=1 ;;
     --local-llm) LOCAL_LLM=1 ;;
     --no-sync) SYNC=0 ;;
     *) echo "unknown option: $1 ($usage)"; exit 2 ;;
@@ -46,6 +51,7 @@ STAMP="$(date +%Y%m%d-%H%M%S)"
 . "$REPO/utils/lib/vscode.sh"
 . "$REPO/utils/lib/links.sh"
 . "$REPO/utils/lib/rex.sh"
+. "$REPO/utils/lib/orca.sh"
 . "$REPO/utils/lib/status.sh"
 
 
@@ -172,6 +178,7 @@ if command -v opencode >/dev/null; then
 fi
 
 if (( REX )); then rex_setup; fi
+if (( ORCA )); then orca_setup; fi
 
 # Keep the inference endpoint profile available on every machine; model files remain opt-in.
 link_to "$REPO/llm/local_llm.py" "$HOME/.local/bin/qwen-38" backup
