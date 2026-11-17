@@ -74,6 +74,7 @@ const failedEl = document.querySelector("#av-failed");
 const say = (line) => {
   failedEl.textContent = line;
   failedEl.hidden = false;
+  unfold();
 };
 
 // Files one turn of requests, and says so in the panel when the server did not take it. `kept` is
@@ -104,8 +105,11 @@ es.addEventListener("thread", (ev) => {
   const snap = JSON.parse(ev.data);
   // One event can carry several new entries: comments sent together land as a batch.
   if (snap.replay) { entriesEl.innerHTML = ""; reqs.clear(); shown = 0; }
-  snap.entries.slice(shown).forEach(addEntry);
+  const fresh = snap.entries.slice(shown);
+  fresh.forEach(addEntry);
   shown = snap.entries.length;
+  // Not what a replay brings back: that was there to read before the reload.
+  if (!snap.replay && fresh.some((e) => e.type === "phase")) answered();
   Object.assign(statuses, Object.fromEntries(
     Object.entries(snap.requests).map(([k, v]) => [k, v.status])));
   refreshTags();
@@ -227,6 +231,95 @@ document.querySelector("#av-theme").addEventListener("click", () => {
 });
 systemDark.addEventListener("change", showTheme);
 showTheme();
+
+// The panel's edge: dragged, or moved by the arrow keys. The stylesheet holds the limits, so the
+// width asked for is set as it is, and what is kept and said is the width the panel then has.
+const sizeKey = "av-panel-width";
+const size = document.querySelector("#av-size");
+const STEP = 16; // pixels an arrow key moves the edge
+// The width the panel and the page share: the window's, less a scrollbar that takes room.
+const across = () => document.documentElement.clientWidth;
+const setWidth = (px) => {
+  if (px) document.documentElement.style.setProperty("--av-panel-width", `${px}px`);
+  // A separator says where it is as a share of what it divides.
+  size.setAttribute("aria-valuenow", String(Math.round(100 * panel.clientWidth / across())));
+};
+// Kept and set is the width the panel got: one asked for past a limit would return in a wider window.
+const keepWidth = () => {
+  setWidth(panel.clientWidth);
+  localStorage.setItem(sizeKey, String(panel.clientWidth));
+};
+size.addEventListener("pointerdown", (e) => {
+  if (e.button !== 0) return;
+  // Captured: its moves come here while it is over the frame, a window of another origin.
+  size.setPointerCapture(e.pointerId);
+  size.classList.add("av-held");
+  // No text is selected by the drag.
+  e.preventDefault();
+});
+size.addEventListener("pointermove", (e) => {
+  if (size.hasPointerCapture(e.pointerId)) setWidth(across() - e.clientX);
+});
+size.addEventListener("lostpointercapture", () => { size.classList.remove("av-held"); keepWidth(); });
+size.addEventListener("keydown", (e) => {
+  // The panel is on the right: its edge moved left widens it.
+  const wider = { ArrowLeft: 1, ArrowRight: -1 }[e.key];
+  if (!wider) return;
+  e.preventDefault();
+  setWidth(panel.clientWidth + wider * STEP);
+  keepWidth();
+});
+addEventListener("resize", () => setWidth());
+setWidth(Number(localStorage.getItem(sizeKey)));
+
+// The fold button: the panel, or a rail that holds the button alone. With no choice made a window
+// too narrow for panel and page side by side opens folded. The choice is kept as the theme's is.
+const foldKey = "av-panel";
+const FOLDS = ["folded", "open"];
+const fold = document.querySelector("#av-fold");
+// Narrower than the panel's 320px and a page of 400px beside it.
+const narrow = matchMedia("(max-width: 719px)");
+let folding = FOLDS.find((name) => name === localStorage.getItem(foldKey)) ?? "";
+let folded = folding ? folding === "folded" : narrow.matches;
+// The agent answered while the panel was folded, and the panel has not been opened since.
+let unread = false;
+const showPanel = () => {
+  const root = document.documentElement;
+  if (folded) root.dataset.avPanel = "folded"; else delete root.dataset.avPanel;
+  unread &&= folded;
+  fold.classList.toggle("av-unread", unread);
+  fold.setAttribute("aria-expanded", String(!folded));
+  const leads = unread ? "Show the panel: the agent answered" : "Show the panel";
+  fold.setAttribute("aria-label", folded ? leads : "Hide the panel");
+  // The edge is back with the panel, and says where it is now.
+  setWidth();
+};
+fold.addEventListener("click", () => {
+  folded = !folded;
+  // A press that lands on what the window gives anyway forgets the choice, as the theme's does.
+  folding = folded === narrow.matches ? "" : folded ? "folded" : "open";
+  if (folding) localStorage.setItem(foldKey, folding); else localStorage.removeItem(foldKey);
+  showPanel();
+});
+narrow.addEventListener("change", () => {
+  if (folding) return;
+  folded = narrow.matches;
+  showPanel();
+});
+// A folded panel opens for what only it shows and the user must act on: a draft to send, a pull
+// to confirm, the line that says what went wrong. The kept choice stays for the next page.
+const unfold = () => {
+  if (!folded) return;
+  folded = false;
+  showPanel();
+};
+// An answer does not open the panel, folded to read the page: the button says one waits.
+const answered = () => {
+  if (!folded) return;
+  unread = true;
+  showPanel();
+};
+showPanel();
 
 // Drafts: comments wait here and go to the agent together, as one message. They live in
 // sessionStorage so a reload or a re-render of the doc doesn't lose unsent ones.
@@ -393,6 +486,7 @@ if (frame) {
     confirm.hidden = true;
     cancel.textContent = "Cancel";
     mergeEl.hidden = false;
+    unfold();
     const got = await post("pull", { bead });
     // Cancelled while gh was asked: the answer is for a section that is no longer open.
     if (merging !== opened) return;
@@ -516,6 +610,8 @@ const showDrafts = () => {
   }));
   sendAll.textContent = drafts.length === 1 ? "Send 1 comment" : `Send ${drafts.length} comments`;
   draftsEl.hidden = drafts.length === 0;
+  // Also the drafts a reload brought back: they wait in a panel that may have been kept folded.
+  if (drafts.length) unfold();
   // A draft removed or sent is marked no more.
   mark();
 };
