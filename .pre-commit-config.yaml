@@ -32,7 +32,7 @@ repos:
       - id: complexity-ratchet
         name: cyclomatic complexity (no increase above 10)
         entry: python -B skills/hooks/complexity_ratchet.py
-        language: system
+        language: python
         types: [python]
       - id: coupling
         name: coupling (no new loop between top-level folders, or between files inside one)
