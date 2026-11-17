@@ -283,17 +283,17 @@ const ASK = ["verb", "bead", "detail"];
 // frame can post one, so a message is page data: it is one of the six types the bridge sends, each
 // value it holds is a string within its cap, and only the fields of its shape come through. `caps`
 // is what the kinds registry allows each kind: {comment: {selection, prefix, suffix, route}, element: {...}}.
-// `asks` is the registry's verbs of an ask, given only by the shell of a board page: without it an
-// `asked` message is dropped like any unknown type. An ask has no route of its own to cap, so the route
-// beside one is held to a comment's cap.
-export function bridgeMessage(data, caps, asks) {
+// `press` is {verbs, caps}: the verbs a board button may hold and the caps of a press's fields, given
+// only by the shell of a board page: without it an `asked` message is dropped like any unknown type.
+// A press has no route of its own to cap, so the route beside one is held to a comment's cap.
+export function bridgeMessage(data, caps, press) {
   if (!data || typeof data !== "object") return null;
   if (data.type === "ready" || data.type === "escape" || data.type === "pick-toggle") return { type: data.type };
   if (data.type === "asked") {
-    if (!asks || !caps.ask) return null;
-    const ask = strings(data.ask, ASK, caps.ask);
+    if (!press) return null;
+    const ask = strings(data.ask, ASK, press.caps);
     // Its three fields and no other: a button holds nothing else, so more is not a button's press.
-    const known = ask && Object.keys(data.ask).length === ASK.length && Object.hasOwn(asks, ask.verb);
+    const known = ask && Object.keys(data.ask).length === ASK.length && press.verbs.includes(ask.verb);
     const route = routeOf(data, caps.comment.route);
     return known && ask.bead.trim() && route ? { type: "asked", ask, ...route } : null;
   }
@@ -352,12 +352,31 @@ export function requestFor(message) {
   return { kind: "element", args: Object.fromEntries(held) };
 }
 
-// The request a checked `asked` message is filed as. No one typed it, so its text is the registry's
-// own for the verb (`asks`), never the page's. A button with no detail makes a request with none.
-export function askRequest(message, asks) {
-  const { verb, bead, detail } = message.ask;
-  return { kind: "ask", text: asks[verb], args: { verb, bead, ...(detail ? { detail } : {}) } };
+// What the shell posts for a checked `asked` message whose verb is a step the server runs: the verb
+// and the bead. The server builds the call from those two, so the command the page shows beside the
+// button and the route it says it is on are never sent.
+export const stepBody = (message) => ({ verb: message.ask.verb, bead: message.ask.bead });
+
+// The verb of a board's Merge button. A press on it runs nothing and files nothing: the shell opens
+// the merge section of its panel for the bead.
+export const MERGE = "merge";
+export const isMerge = (message) => message.ask.verb === MERGE;
+
+// What the merge section of the panel is open for: the bead a press named, and the pull request the
+// server answered for it, as {repo, base, number, title, state}. null for an answer of another shape.
+// Only the bead is the page's; the pull is what the server read from gh, and it is text to show.
+const PULL_TEXT = ["repo", "base", "title", "state"];
+export function mergeOf(bead, answer) {
+  if (!answer || typeof answer !== "object") return null;
+  if (!Number.isInteger(answer.number) || answer.number < 1) return null;
+  if (!PULL_TEXT.every((name) => typeof answer[name] === "string")) return null;
+  const { repo, base, number, title, state } = answer;
+  return { bead, pull: { repo, base, number, title, state } };
 }
+
+// What Confirm posts: the bead, and the number of the pull request the panel showed. The server
+// merges that number only while the bead still tracks it, and reads everything else again.
+export const confirmBody = (merging) => ({ bead: merging.bead, number: merging.pull.number });
 
 // What a phase quotes of the request it answers: the comment, cut to one line, then where it
 // pointed — the summary the panel gives the request and the region or route around it. A page
@@ -385,8 +404,18 @@ export const sameTarget = (one, other) => ["exact", "prefix", "suffix", ...TARGE
 
 // What the shell tells the bridge once the bridge is ready: the caps to cut what it captures to, and
 // how the page takes clicks. `pick`: a click points at an element. `interact`: it reaches the page.
-export function initMessage(frameOrigin, limits, mode) {
-  return { message: { type: "init", limits, mode }, origin: frameOrigin };
+// `press` is the caps of a press on a board button, for a board's bridge alone: a bridge that was
+// given none reports no press.
+export function initMessage(frameOrigin, limits, mode, press) {
+  return { message: { type: "init", limits, mode, ...(press ? { press } : {}) }, origin: frameOrigin };
+}
+
+// What the server answered a step with, for the page to show on the button that was pressed: the
+// step, whether bd did it, and what bd said. The words are bd's: text for the page, never markup.
+export function answeredMessage(frameOrigin, step, answer) {
+  const done = answer?.done === true;
+  const said = typeof answer?.said === "string" ? answer.said : "";
+  return { message: { type: "answered", verb: step.verb, bead: step.bead, done, said }, origin: frameOrigin };
 }
 
 // How the page takes clicks from now on.

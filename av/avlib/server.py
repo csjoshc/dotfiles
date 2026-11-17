@@ -24,6 +24,7 @@ from pathlib import Path
 from typing import Any
 
 from avlib import (
+    act,
     board,
     content,
     core,
@@ -175,7 +176,7 @@ def _frame_address(signed: str, at: str) -> str:
 
 
 def _from_its_shell(handler: BaseHTTPRequestHandler) -> bool:
-    """Whether a POST to a page's filing endpoint is one the page's own shell made. Page.do_POST asks
+    """Whether a POST to a page's filing, step or merge endpoint is one the page's own shell made. Page.do_POST asks
     after the Host header was found to be the shell's own, so the shell's origin is http://<that host>.
     A browser sets Origin and Sec-Fetch-Site itself, and no script can change them: a page in a frame,
     on the shell's hostname but another port, sends another Origin and `same-site`. A form or a beacon
@@ -318,7 +319,6 @@ class Api(_Handler):
                     )
                 )
             if parsed.path == "/api/request":
-                _asks_on_a_board(deliver.row_of(body), [body])
                 return self._ok(
                     deliver.submit_request(deliver.thread_of(body), body["kind"], body["text"], body.get("args"), body.get("replyTo"))
                 )
@@ -373,27 +373,50 @@ class Api(_Handler):
         return {"agentConnected": True}
 
 
-def _is_board(row: str) -> bool:
-    """Whether a page's row names the board page of a project: the file `av board` writes there. The
-    server tells it by the page's subject, never by anything the page says."""
+def _board_project(row: str) -> Path | None:
+    """The project whose board page a page's row names, when it names one: the file `av board` writes
+    there. The server tells it by the page's subject, never by anything the page says."""
     subject = subjects.read(row)
-    return isinstance(subject, subjects.File) and board.is_page(Path(subject.path))
+    return board.project_of(Path(subject.path)) if isinstance(subject, subjects.File) else None
 
 
-def _asks_on_a_board(row: str, items: Any) -> None:
-    """Raise ValueError when a turn for the page of `row` holds an ask and the page is no board. An ask
-    is a request no one typed: only a press on a button of the page av generated files one. So each
-    ask of `items` is given the text the registry has for its verb in place of what it arrived with:
-    an agent reads that line as the user's words. An ask of no known verb is left for filing to refuse."""
-    held = items if isinstance(items, list) else []
-    asks = [item for item in held if isinstance(item, dict) and item.get("kind") == "ask"]
-    if asks and not _is_board(row):
-        raise ValueError("only a board page takes an ask")
-    for item in asks:
-        args = item.get("args")
-        verb = args.get("verb") if isinstance(args, dict) else None
-        if isinstance(verb, str) and verb in kinds.ASKS:
-            item["text"] = kinds.ASKS[verb]
+def _is_board(row: str) -> bool:
+    return _board_project(row) is not None
+
+
+def _step(row: str, body: dict[str, Any]) -> dict[str, Any]:
+    """Have act run the step a board's shell posted, in that board's project, and answer what bd said.
+    Raises ValueError when the page is no board, and when act refuses the verb or the bead. Only the
+    verb and the bead are read: nothing else a post holds reaches act."""
+    project = _board_project(row)
+    if project is None:
+        raise ValueError("only a board page runs a step")
+    answer = act.step(project, body.get("verb"), body.get("bead"))
+    return {"done": answer.done, "said": answer.said}
+
+
+def _merging(row: str) -> Path:
+    """The project of the board whose shell asks about a merge. Raises ValueError for any other page."""
+    project = _board_project(row)
+    if project is None:
+        raise ValueError("only a board page merges a pull request")
+    return project
+
+
+def _pull(row: str, body: dict[str, Any]) -> dict[str, Any]:
+    """What a board's panel shows before a merge: the pull request the posted bead tracks, as gh shows
+    it now. Only the bead is read from the post. Raises ValueError when the page is no board, and when
+    act refuses the bead or gh cannot read the pull. Each value is text for the panel, never markup."""
+    pull = act.pull_of(_merging(row), body.get("bead"))
+    return {name: pull[name] for name in ("repo", "base", "number", "title", "state")}
+
+
+def _merge(row: str, body: dict[str, Any]) -> dict[str, Any]:
+    """Have act merge the pull request a board's panel showed, for its Confirm, and answer what came of
+    it. Only the bead and the number are read from the post; act reads everything else again. Raises
+    ValueError when the page is no board, and when act refuses the bead or the number."""
+    answer = act.merge(_merging(row), body.get("bead"), body.get("number"))
+    return {"done": answer.done, "said": answer.said}
 
 
 class Page(_Handler):
@@ -477,7 +500,7 @@ class Page(_Handler):
                 if render.kind_of(path) == "doc":
                     return self._html(pages.doc_page(path.name, render.render_markdown(path), signed, chat))
                 at = f"/{urllib.parse.quote(path.name)}"
-                return self._html(pages.framed_page(path.name, _frame_address(signed, at), signed, chat, board=_is_board(row)))
+                return self._html(pages.framed_page(path.name, _frame_address(signed, at), signed, chat, steps=act.CLIENT if _is_board(row) else None))
             except (OSError, RuntimeError, ValueError) as e:
                 return self._reject(500, str(e))
         return self._reject(404, "not found")
@@ -498,15 +521,23 @@ class Page(_Handler):
         if not resolved:
             return
         signed, row = resolved
-        if self._rest(signed) != "/request":
+        rest = self._rest(signed)
+        if rest not in ("/request", "/act", "/pull", "/merge"):
             return self._reject(404, "not found")
+        # Before anything is read or run. A merge is not undone, and this is all that tells the Confirm
+        # button of the shell's panel from a script of the framed page: see _from_its_shell.
         if not _from_its_shell(self):
-            return self._reject(403, "only the page's own shell files a request")
+            return self._reject(403, "only the page's own shell files a request, runs a step or merges")
         subject = deliver.thread_key(row)
         try:
             body = _body(self)
-            _asks_on_a_board(row, body["requests"] if "requests" in body else [body])
-            if "requests" in body:
+            if rest == "/act":
+                result = _step(row, body)
+            elif rest == "/pull":
+                result = _pull(row, body)
+            elif rest == "/merge":
+                result = _merge(row, body)
+            elif "requests" in body:
                 result = deliver.submit_requests(subject, body["requests"])
             else:
                 result = deliver.submit_request(subject, body["kind"], body["text"], body.get("args"), body.get("replyTo"))

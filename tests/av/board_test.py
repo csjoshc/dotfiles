@@ -2,6 +2,7 @@
 
 import json
 import os
+import re
 import threading
 import time
 from datetime import UTC, datetime, timedelta
@@ -464,7 +465,8 @@ def test_details_offer_the_asks_for_a_task_in_its_state(tmp_path: Path, monkeypa
         "p-run": running("p-run"),
         "p-done": [("reopen", "p-done", "bd reopen p-done")],
         "p-stuck": [],
-        "p-pull": [*running("p-pull"), ("merge", "p-pull", "https://github.com/o/r/pull/417")],
+        # A merge carries the bead alone: the server finds the pull by the tracker's ref.
+        "p-pull": [*running("p-pull"), ("merge", "p-pull", "")],
         "p-draft": running("p-draft"),
         "p-merged": running("p-merged"),
         "p-shut": [("reopen", "p-shut", "bd reopen p-shut")],
@@ -473,6 +475,55 @@ def test_details_offer_the_asks_for_a_task_in_its_state(tmp_path: Path, monkeypa
     assert "<span>Merge PR #417</span>" in board._detail(by_id["p-pull"], data)
     # Every command keeps its Copy, with the ask beside it.
     assert board._detail(by_id["p-run"], data).count("data-copy=") == 4  # the id and three commands
+
+
+def _buttons(html: str) -> list[tuple[str, str, str]]:
+    """The ask buttons of a piece of the page as a user meets them: (verb, what it reads, its label)."""
+    found = re.findall(r'<button [^>]*data-av-ask="([^"]+)"[^>]*aria-label="([^"]*)">([^<]*)</button>', html)
+    return [(verb, text, unescape(label)) for verb, label, text in found]
+
+
+def test_a_step_button_says_what_it_runs(tmp_path: Path, monkeypatch):
+    issues = [
+        _issue("p-go"),
+        _issue("p-run", status="in_progress", updated_at="2026-11-10T00:00:00Z", external_ref="gh-417"),
+        _issue("p-done", status="closed", closed_at="2026-11-10T00:00:00Z"),
+    ]
+    _, data = _collected(tmp_path, monkeypatch, issues, _NOON, [_pull(417)])
+    data["ready"] = {"p-go"}
+    assert {i["id"]: _buttons(board._detail(i, data)) for i in data["issues"]} == {
+        "p-go": [("claim", "Run", "Start p-go: runs bd now")],
+        "p-run": [
+            ("close", "Run", "Finish p-run: runs bd now"),
+            ("unclaim", "Run", "Hand back p-run: runs bd now"),
+            # A merge runs nothing by itself: the panel shows the pull, and its Confirm merges.
+            ("merge", "Merge", "Merge the pull request of p-run: the panel asks you to confirm"),
+        ],
+        "p-done": [("reopen", "Run", "Reopen p-done: runs bd now")],
+    }
+    # A fix on a Needs attention row is the same step, run the same way.
+    view = board._view(data, "attention", "Needs attention", set(), hidden=False)
+    assert _buttons(view) == [("unclaim", "Run", "Hand back p-run: runs bd now")]
+
+
+def test_a_merge_button_is_offered_for_an_open_pull_and_carries_the_bead_only(tmp_path: Path, monkeypatch):
+    live = {"status": "in_progress", "updated_at": "2026-11-16T09:00:00Z"}
+    issues = [
+        _issue("p-open", external_ref="gh-417", **live),
+        _issue("p-draft", external_ref="gh-12", **live),
+        _issue("p-merged", external_ref="gh-9", **live),
+    ]
+    _, data = _collected(tmp_path, monkeypatch, issues, _NOON, [_pull(417), _pull(12, draft=True), _pull(9, "MERGED")])
+    merges: dict[str, list[tuple[dict, str]]] = {}
+    for issue in data["issues"]:
+        found = re.findall(r'<button ([^>]*data-av-ask="merge"[^>]*)>([^<]*)</button>', board._detail(issue, data))
+        merges[issue["id"]] = [(dict(re.findall(r'([\w-]+)="([^"]*)"', attributes)), text) for attributes, text in found]
+    assert merges["p-draft"] == merges["p-merged"] == []
+    [(held, text)] = merges["p-open"]
+    assert text == "Merge"
+    # The verb and the bead, and nothing that names a pull: no address, no number, no command.
+    assert {name: value for name, value in held.items() if name.startswith("data-")} == {"data-av-ask": "merge", "data-bead": "p-open"}
+    assert not any(part in value for value in held.values() for part in ("http", "417", "gh"))
 
 
 def test_only_findings_with_a_safe_fix_offer_an_ask(tmp_path: Path, monkeypatch):

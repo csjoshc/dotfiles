@@ -22,6 +22,15 @@ CACHE = ".pulls.json"
 _REF = re.compile(r"gh-(\d+)", re.I)
 # gh lists 30 pull requests unless told otherwise; a bead can track an older one.
 _LIST = ("pr", "list", "--state", "all", "--limit", "1000", "--json", "number,state,isDraft,url,title")
+# What is read of one pull request: what the panel shows before a merge, and what a merge is checked by.
+_FIELDS = "number,title,state,isDraft,mergeable,baseRefName,headRefOid,url"
+# The words of gh's merge call. Only act.py builds that call, and only for a Confirm in av's own panel.
+MERGE = ("pr", "merge")
+# gh's answer is data from the network, and three of its fields become part of a git or gh call or
+# name the repo in the panel: the pull's address, its base branch and its head commit.
+_URL = re.compile(r"https://[^/\s]+/([^/\s]+/[^/\s]+)/pull/(\d+)")
+_BRANCH = re.compile(r"[^-\s:^~?*\[\\][^\s:^~?*\[\\]*")
+_COMMIT = re.compile(r"[0-9a-f]{40}([0-9a-f]{24})?")
 
 
 def number(ref: str | None) -> int | None:
@@ -30,12 +39,20 @@ def number(ref: str | None) -> int | None:
     return int(found[1]) if found else None
 
 
-def _gh(project: Path) -> str | None:
+def _run(project: Path, args: tuple[str, ...]) -> str | None:
     try:
-        out = subprocess.run(["gh", *_LIST], cwd=project, capture_output=True, text=True, timeout=15)
+        out = subprocess.run(["gh", *args], cwd=project, capture_output=True, text=True, timeout=15)
     except (OSError, subprocess.TimeoutExpired):
         return None
     return out.stdout if out.returncode == 0 else None
+
+
+def _gh(project: Path) -> str | None:
+    return _run(project, _LIST)
+
+
+def _view(project: Path, number: int) -> str | None:
+    return _run(project, ("pr", "view", str(number), "--json", _FIELDS))
 
 
 def _state(pull: dict) -> str:
@@ -64,3 +81,29 @@ def read(project: Path, cache: Path, run: Callable[[Path], str | None] | None = 
         cache.parent.mkdir(parents=True, exist_ok=True)
         cache.write_text(json.dumps(kept))
     return {p["number"]: p for p in kept}
+
+
+def one(project: Path, number: int, run: Callable[[Path, int], str | None] | None = None) -> dict | None:
+    """One pull request as gh shows it now: {repo, base, number, title, state, mergeable, head}, or None
+    when gh fails or answers anything else than that pull. `state` is as in `read`; `mergeable` is gh's
+    own word (MERGEABLE, CONFLICTING or UNKNOWN); `head` is the commit at the tip of its branch. Never
+    kept: a merge is checked against this answer, so each read asks gh."""
+    try:
+        pull = json.loads((run or _view)(project, number) or "")
+        url, base, head = _URL.fullmatch(pull["url"]), pull["baseRefName"], pull["headRefOid"]
+        texts = (pull["title"], pull["mergeable"], pull["state"])
+        if pull["number"] != number or not url or int(url[2]) != number or not all(isinstance(t, str) for t in texts):
+            return None
+        if not _BRANCH.fullmatch(base) or not _COMMIT.fullmatch(head):
+            return None
+        return {
+            "repo": url[1],
+            "base": base,
+            "number": number,
+            "title": pull["title"],
+            "state": _state(pull),
+            "mergeable": pull["mergeable"],
+            "head": head,
+        }
+    except (ValueError, TypeError, KeyError):
+        return None

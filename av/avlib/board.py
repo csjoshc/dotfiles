@@ -6,7 +6,9 @@ directory the server's mtime watcher already reloads on change, so "live" is a d
 side panel of a task are each named by bead id: the shell's `c`-pick lands that id in the request's
 attributes, so a comment on any of them is a comment on that bead. The page reads and never writes.
 A refresh writes two things to the tracker, the fixes that follow from facts (`sweep.apply`): it
-closes a task whose pull merged and releases a claim gone quiet. Any other change to a bead is the
+closes a task whose pull merged and releases a claim gone quiet. A press on a step button (start,
+finish, hand back, reopen) is run by the av server, not by the page (act.py). A press on Merge runs
+nothing: av's panel shows the pull and merges on its Confirm. Any other change to a bead is the
 agent's or `bd`'s job, not the board's.
 
 Order is the point of the page: `layers` puts every issue after what blocks it and after its
@@ -15,7 +17,7 @@ children under their parent. A live parent gets a view of its own: one thread of
 and its tasks.
 
 `av board --all` writes the hub: one row for each repo whose board is among av's pages, with its
-counts and a link to that board. It is written once per run, with no watcher, and takes no asks.
+counts and a link to that board. It is written once per run, with no watcher, and has no button that runs a step or opens a merge.
 """
 
 from __future__ import annotations
@@ -47,9 +49,15 @@ def page_path(top: Path) -> Path:
     return top.joinpath(*_DIR, "index.html")
 
 
+def project_of(path: Path) -> Path | None:
+    """The project a file is the board page of, when it is one: the one place `page_path` puts one."""
+    top = path.parents[len(_DIR)] if len(path.parents) > len(_DIR) else None
+    return top if top and path == page_path(top) else None
+
+
 def is_page(path: Path) -> bool:
-    """Whether a file is the board page of a project: the one place `page_path` puts one."""
-    return len(path.parents) > len(_DIR) and path == page_path(path.parents[len(_DIR)])
+    """Whether a file is the board page of a project."""
+    return project_of(path) is not None
 
 
 def lock_path(top: Path) -> Path:
@@ -347,17 +355,32 @@ def _table(data: dict, run: str, rows: list[tuple[dict, int]]) -> str:
     )
 
 
+# What a step button's label calls its verb. The av server runs that verb's one bd call on a press
+# (act.py has the calls).
+_RUNS = {"claim": "Start", "close": "Finish", "unclaim": "Hand back", "reopen": "Reopen"}
+
+
 def _ask(verb: str, bead: str, detail: str) -> str:
-    """The button that asks the agent to do one thing to one bead. The board still writes nothing: av's
-    bridge reports the press to the shell, which files it as a request (kinds.ASKS has the verbs)."""
+    """The button that runs one step on one bead. av's bridge reports the press to the shell, and the
+    shell has the av server run the verb's bd call, built from the verb and the bead alone: `detail`,
+    the command shown beside the button, is not what runs."""
     return (
         f'<button class="orch-copy" type="button" data-av-ask="{escape(verb)}" data-bead="{escape(bead)}" '
-        f'data-detail="{escape(detail)}" aria-label="Ask the agent to {escape(verb)} {escape(bead)}">Ask</button>'
+        f'data-detail="{escape(detail)}" aria-label="{escape(f"{_RUNS[verb]} {bead}: runs bd now")}">Run</button>'
     )
 
 
+def _merge_button(bead: str) -> str:
+    """The button that opens the merge of the pull request a bead tracks. It merges nothing: av's
+    bridge reports the press, and the shell's panel, outside this page, shows the pull as the server
+    read it, with the Confirm that merges. The button holds the bead and no address or number: the
+    server finds the pull by the tracker's own ref (act.py), so nothing this page says names one."""
+    label = f"Merge the pull request of {bead}: the panel asks you to confirm"
+    return f'<button class="orch-copy" type="button" data-av-ask="merge" data-bead="{escape(bead)}" aria-label="{escape(label)}">Merge</button>'
+
+
 def _command(command: str, ask: str = "") -> str:
-    """A command to run, with the button that copies it, and the one that asks the agent for it when it has one."""
+    """A command to run, with the button that copies it, and the one that runs or asks for it when it has one."""
     return (
         f'<span class="orch-command"><code>{escape(command)}</code><span class="orch-buttons">'
         f'<button class="orch-copy" type="button" data-copy="{escape(command)}" aria-label="Copy command: {escape(command)}">Copy</button>'
@@ -366,7 +389,7 @@ def _command(command: str, ask: str = "") -> str:
 
 
 # The verb a finding's command runs, for the rules whose fix is one safe call on one bead. A missing
-# ticket needs a decision, and pruning old beads deletes for good: neither is asked for by one press.
+# ticket needs a decision, and pruning old beads deletes for good: neither is run by one press.
 _FIXES = {"merged": "close", "stale-claim": "unclaim", "parent-done": "close"}
 
 
@@ -441,8 +464,8 @@ def _refs(ids: list[str], prefix: str) -> str:
 
 
 def _next_steps(i: dict, data: dict) -> list[tuple[str, str]]:
-    """The bd calls that move this task on from where it stands, as (what it does, the command). The
-    board writes nothing: it hands over the command to run, or to give an agent."""
+    """The bd calls that move this task on from where it stands, as (what it does, the command): the
+    command to copy, beside the button that runs the same step."""
     bead = i["id"]
     # bd refuses to close a task that still waits on another or has open children: no Finish until then.
     finish = [] if sweep.in_the_way(bead, data) else [("Finish it", f'bd close {bead} --reason ""')]
@@ -457,7 +480,7 @@ def _next_steps(i: dict, data: dict) -> list[tuple[str, str]]:
 
 NOTE = "what is done, what is next"
 
-# The verb a next step asks for. `Note progress` has none: a note is its text, which a press cannot give.
+# The verb a next step's button runs. `Note progress` has none: a note is its text, which a press cannot give.
 _STEPS = {"Start it": "claim", "Finish it": "close", "Hand it back": "unclaim", "Reopen it": "reopen"}
 
 
@@ -508,9 +531,8 @@ def _detail(i: dict, data: dict) -> str:
     )
     pull = data["pulls"].get(bead)
     if pull and pull["state"] == "open" and i.get("status") in _LIVE:
-        # Open and not a draft (pulls.py tells those apart). The agent merges it, through the repo's merge gate.
-        merge = f'<span class="orch-command"><code>{escape(pull["url"])}</code>{_ask("merge", bead, pull["url"])}</span>'
-        steps += f'<li><span>Merge PR #{pull["number"]}</span>{merge}</li>'
+        # Open and not a draft (pulls.py tells those apart).
+        steps += f'<li><span>Merge PR #{pull["number"]}</span><span class="orch-command"><span>Confirm in the panel</span>{_merge_button(bead)}</span></li>'
     return (
         f'<article class="orch-detail" id="b-{escape(bead)}" name="{escape(bead)}" data-task="{escape(bead)}" hidden>'
         f'<div class="orch-detail-head"><span><code translate="no">{escape(bead)}</code>'
@@ -743,6 +765,12 @@ progress::-moz-progress-bar { background: var(--done); border-radius: 4px; }
 .orch-copy { margin-left: 6px; padding: 1px 6px; min-height: 22px; border: 1px solid var(--line-strong); border-radius: 4px;
   background: transparent; color: var(--muted-ink); font-size: 11px; }
 .orch-copy:hover { background: var(--hover); color: var(--ink); }
+/* A step bd refused: the button holds bd's words, which wrap under the command. */
+.orch-copy:disabled { opacity: .6; }
+.orch-copy.orch-refused { flex: 1 1 100%; margin: 4px 0 0; padding: 3px 6px; border-color: var(--blocked); color: var(--blocked);
+  white-space: normal; overflow-wrap: anywhere; text-align: left; }
+.orch-command:has(.orch-refused) { flex-wrap: wrap; }
+.orch-command:has(.orch-refused) .orch-buttons { flex: 1 1 100%; flex-wrap: wrap; justify-content: flex-end; min-width: 0; }
 .orch-steps { list-style: none; padding: 0; display: grid; gap: 8px; font-size: 12px; color: var(--muted-ink); }
 .orch-steps li { display: grid; gap: 2px; }
 .orch-command { display: flex; align-items: center; justify-content: space-between; gap: 6px; padding: 3px 4px 3px 8px;

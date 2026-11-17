@@ -397,13 +397,14 @@ def test_a_bridge_message_of_the_wrong_shape_or_over_a_cap_is_dropped(answers):
     assert dict(zip(dropped, checked[len(passed) :], strict=True)) == dict.fromkeys(dropped)
 
 
-# What a page carries for an ask: its caps, and each verb with the text its request is filed under.
-ASK_CAPS = {**ARGS, "ask": {"verb": 16, "bead": 200, "detail": 2048}}
-ASKS = {"claim": "Start it", "close": "Finish it", "unclaim": "Hand it back", "reopen": "Reopen it", "merge": "Merge its pull request"}
+# What a board's page carries for a press: the caps of its fields, and the verbs the server runs (act.py).
+STEPS = {"verbs": ["claim", "close", "unclaim", "reopen"], "caps": {"verb": 16, "bead": 200, "detail": 2048}}
+# What the shell of a board takes a press by: those caps, and every verb a button may hold, a step's or the merge.
+PRESS = {"verbs": [*STEPS["verbs"], "merge"], "caps": STEPS["caps"]}
 ASK = {"verb": "claim", "bead": "p-1", "detail": "bd update p-1 --claim"}
 
 
-def test_an_asked_report_is_kept_only_in_its_shape(answers):
+def test_a_press_is_kept_in_its_shape_and_is_never_a_request(answers):
     kept = {"type": "asked", "ask": ASK}
     passed = {
         "asked": kept,
@@ -431,27 +432,88 @@ def test_an_asked_report_is_kept_only_in_its_shape(answers):
         "nothing": None,
     }
     sent = [*passed.values(), *({"type": "asked", "ask": ask} for ask in dropped.values()), {"type": "asked"}]
-    checked = answers("bridgeMessage", [[message, ASK_CAPS, ASKS] for message in sent])
+    checked = answers("bridgeMessage", [[message, ARGS, PRESS] for message in sent])
     assert checked[: len(passed)] == [kept, kept, passed["an ask with no detail"], passed["an ask at its caps"]]
     assert dict(zip(dropped, checked[len(passed) : -1], strict=True)) == dict.fromkeys(dropped)
     assert checked[-1] is None
     # The route the page says it is on comes through, for the shell to hold against the file it opened:
     # a string within the cap of a comment's route, and a report with any other is dropped.
     routes = ["/board/index.html", "r" * 2048, "r" * 2049, 5, None]
-    assert answers("bridgeMessage", [[{**kept, "route": route}, ASK_CAPS, ASKS] for route in routes]) == [
+    assert answers("bridgeMessage", [[{**kept, "route": route}, ARGS, PRESS] for route in routes]) == [
         {**kept, "route": "/board/index.html"},
         {**kept, "route": "r" * 2048},
         None,
         None,
         None,
     ]
-    # A shell that was given no asks takes none: the capture of a doc, and a page that is no board.
-    assert answers("bridgeMessage", [[kept, ASK_CAPS], [kept, ARGS]]) == [None, None]
-    # The request an ask is filed as: the verb's own text, and no argument the report did not hold.
-    assert answers("askRequest", [[kept, ASKS], [passed["an ask with no detail"], ASKS]]) == [
-        {"kind": "ask", "text": "Start it", "args": ASK},
-        {"kind": "ask", "text": "Start it", "args": {"verb": "claim", "bead": "p-1"}},
+    # A shell that was told of no press takes none: the capture of a doc, and a page that is no board.
+    assert answers("bridgeMessage", [[kept, ARGS], [kept, ARGS, None]]) == [None, None]
+    # Every verb a button may hold is kept so: the four steps and the merge.
+    of_each = [{"type": "asked", "ask": {**ASK, "verb": verb}} for verb in ("claim", "close", "unclaim", "reopen", "merge")]
+    assert answers("bridgeMessage", [[report, ARGS, PRESS] for report in of_each]) == of_each
+    # No press is a request: the module has nothing that makes one of a report.
+    listing = f"import * as capture from {json.dumps(str(CAPTURE))}; console.log(JSON.stringify(Object.keys(capture)))"
+    assert NODE
+    names = subprocess.run([NODE, "--input-type=module", "-e", listing], capture_output=True, text=True, timeout=30)
+    assert names.returncode == 0, names.stderr
+    exported = json.loads(names.stdout)
+    assert "bridgeMessage" in exported and "askRequest" not in exported
+
+
+def test_a_press_on_a_step_is_posted_as_its_verb_and_bead_only(answers):
+    # A checked report as the shell holds it: the page's route and the command beside the button are in it.
+    forged = "bd close p-1 --reason x --force"
+    reports = [
+        {"type": "asked", "ask": {"verb": verb, "bead": "p-1", "detail": forged}, "route": "/board/index.html?x=--force"}
+        for verb in STEPS["verbs"]
     ]
+    checked = answers("bridgeMessage", [[report, ARGS, PRESS] for report in reports])
+    assert checked == reports
+    posted = answers("stepBody", [[report] for report in checked])
+    assert posted == [{"verb": verb, "bead": "p-1"} for verb in STEPS["verbs"]]
+    # What the frame is told of the answer: which button, whether bd did it, and bd's words. No address.
+    told = answers("answeredMessage", [[FRAME, posted[0], {"done": False, "said": "<b>no</b>", "more": "dropped"}]])[0]
+    assert told == {
+        "message": {"type": "answered", "verb": "claim", "bead": "p-1", "done": False, "said": "<b>no</b>"},
+        "origin": FRAME,
+    }
+    # An answer that is not bd's shape is one bd did not give: not done, with no words of its own.
+    odd = answers("answeredMessage", [[FRAME, posted[0], answer] for answer in ({"done": "yes", "said": 5}, None)])
+    assert [sent["message"] for sent in odd] == [{"type": "answered", "verb": "claim", "bead": "p-1", "done": False, "said": ""}] * 2
+    # The bridge of a board is told the caps of a press with its `init`; no other page's is.
+    init = answers("initMessage", [[FRAME, {"text": 1}, "interact", STEPS["caps"]], [FRAME, {"text": 1}, "interact"]])
+    assert [sent["message"] for sent in init] == [
+        {"type": "init", "limits": {"text": 1}, "mode": "interact", "press": STEPS["caps"]},
+        {"type": "init", "limits": {"text": 1}, "mode": "interact"},
+    ]
+
+
+def test_a_confirm_carries_the_bead_and_the_number_the_panel_showed(answers):
+    # A press on Merge as the shell holds it, from a page that names another pull every way a report can.
+    said = {"verb": "merge", "bead": "p-1", "detail": "https://github.com/o/r/pull/8"}
+    report = {"type": "asked", "ask": said, "route": "/board/index.html?number=8"}
+    [checked] = answers("bridgeMessage", [[report, ARGS, PRESS]])
+    assert checked == report
+    # What the server answered for the bead's pull: the five things the panel shows, and no more is kept.
+    shown = {"repo": "o/r", "base": "main", "number": 7, "title": "Add <b>the</b> thing", "state": "open"}
+    [merging] = answers("mergeOf", [[checked["ask"]["bead"], {**shown, "head": "5f2c", "said": "dropped"}]])
+    assert merging == {"bead": "p-1", "pull": shown}
+    # Confirm posts the bead and the number shown: nothing else, and nothing the page said.
+    assert answers("confirmBody", [[merging]]) == [{"bead": "p-1", "number": 7}]
+    # An answer that is not a pull's shape opens no Confirm.
+    odd = [
+        {**shown, "number": "7"},
+        {**shown, "number": 0},
+        {**shown, "number": 7.5},
+        {**shown, "title": 5},
+        {**shown, "repo": None},
+        {name: value for name, value in shown.items() if name != "state"},
+        "o/r #7",
+        None,
+    ]
+    assert answers("mergeOf", [["p-1", answer] for answer in odd]) == [None] * len(odd)
+    # The verb of that press is the one the shell opens the section for.
+    assert answers("isMerge", [[checked], [{**checked, "ask": {**said, "verb": "claim"}}]]) == [True, False]
 
 
 def test_an_asked_report_is_taken_only_from_the_opened_file(answers):
