@@ -1,0 +1,487 @@
+{
+  "manifestVersion": 2,
+  "id": "dotfiles-herdr",
+  "name": "Herdr chords",
+  "version": "0.1.0",
+  "description": "Types the chords WezTerm's Herdr mode binds into this workspace's Herdr terminal.",
+  "engines": {
+    "orca": ">=1.4.254"
+  },
+  "execution": "trusted-worker",
+  "pluginApi": 1,
+  "main": "main.mjs",
+  "capabilities": [
+    {
+      "kind": "workspace:read"
+    },
+    {
+      "kind": "terminal:send"
+    }
+  ],
+  "contributes": {
+    "commands": [
+      {
+        "id": "agent.jump",
+        "title": "Herdr: Next agent in the Herdr sidebar, across spaces (sidebar priority order)",
+        "when": "workspace"
+      },
+      {
+        "id": "agent.previous",
+        "title": "Herdr: Previous agent in the Herdr sidebar, across spaces",
+        "when": "workspace"
+      },
+      {
+        "id": "pane.broadcast",
+        "title": "Herdr: Broadcast typing to the tab's panes through a Herdr popup; the chord or Ctrl-] ends it",
+        "when": "workspace"
+      },
+      {
+        "id": "pane.clone_down",
+        "title": "Herdr: Split stacked, same program in a new git worktree",
+        "when": "workspace"
+      },
+      {
+        "id": "pane.clone_right",
+        "title": "Herdr: Split side by side, same program in a new git worktree",
+        "when": "workspace"
+      },
+      {
+        "id": "pane.close",
+        "title": "Herdr: Close pane; an agent exits first",
+        "when": "workspace"
+      },
+      {
+        "id": "pane.fan_out",
+        "title": "Herdr: Fan out into an even grid",
+        "when": "workspace"
+      },
+      {
+        "id": "pane.focus_down",
+        "title": "Herdr: Focus pane below",
+        "when": "workspace"
+      },
+      {
+        "id": "pane.focus_left",
+        "title": "Herdr: Focus pane to the left",
+        "when": "workspace"
+      },
+      {
+        "id": "pane.focus_right",
+        "title": "Herdr: Focus pane to the right",
+        "when": "workspace"
+      },
+      {
+        "id": "pane.focus_up",
+        "title": "Herdr: Focus pane above",
+        "when": "workspace"
+      },
+      {
+        "id": "pane.next",
+        "title": "Herdr: Next pane",
+        "when": "workspace"
+      },
+      {
+        "id": "pane.pick",
+        "title": "Herdr: Jump to a pane by letter",
+        "when": "workspace"
+      },
+      {
+        "id": "pane.previous",
+        "title": "Herdr: Previous pane",
+        "when": "workspace"
+      },
+      {
+        "id": "pane.resize_down",
+        "title": "Herdr: Resize pane downwards",
+        "when": "workspace"
+      },
+      {
+        "id": "pane.resize_left",
+        "title": "Herdr: Resize pane leftwards",
+        "when": "workspace"
+      },
+      {
+        "id": "pane.resize_right",
+        "title": "Herdr: Resize pane rightwards",
+        "when": "workspace"
+      },
+      {
+        "id": "pane.resize_up",
+        "title": "Herdr: Resize pane upwards",
+        "when": "workspace"
+      },
+      {
+        "id": "pane.split_down",
+        "title": "Herdr: Split stacked",
+        "when": "workspace"
+      },
+      {
+        "id": "pane.split_right",
+        "title": "Herdr: Split side by side",
+        "when": "workspace"
+      },
+      {
+        "id": "pane.swap",
+        "title": "Herdr: Swap with a pane by letter",
+        "when": "workspace"
+      },
+      {
+        "id": "pane.to_tab",
+        "title": "Herdr: Break pane out into its own tab",
+        "when": "workspace"
+      },
+      {
+        "id": "pane.to_window",
+        "title": "Herdr: Move pane to a new Herdr space",
+        "when": "workspace"
+      },
+      {
+        "id": "pane.zoom",
+        "title": "Herdr: Zoom pane (toggle)",
+        "when": "workspace"
+      },
+      {
+        "id": "review.toggle",
+        "title": "Herdr: Toggle the reviewr diff pane (Herdr plugin)",
+        "when": "workspace"
+      },
+      {
+        "id": "scrollback.clear",
+        "title": "Herdr: Clear scrollback",
+        "when": "workspace"
+      },
+      {
+        "id": "scrollback.save_handoff",
+        "title": "Herdr: Save scrollback to .agent-local/handoff/ and copy absolute path; a full-screen app saves only the visible page",
+        "when": "workspace"
+      },
+      {
+        "id": "scrollback.search",
+        "title": "Herdr: Search the scrollback",
+        "when": "workspace"
+      },
+      {
+        "id": "space.next",
+        "title": "Herdr: Next space (workspace)",
+        "when": "workspace"
+      },
+      {
+        "id": "space.previous",
+        "title": "Herdr: Previous space (workspace)",
+        "when": "workspace"
+      },
+      {
+        "id": "tab.close",
+        "title": "Herdr: Close tab immediately",
+        "when": "workspace"
+      },
+      {
+        "id": "tab.move_left",
+        "title": "Herdr: Move tab left",
+        "when": "workspace"
+      },
+      {
+        "id": "tab.move_right",
+        "title": "Herdr: Move tab right",
+        "when": "workspace"
+      },
+      {
+        "id": "tab.new",
+        "title": "Herdr: New tab, in the same directory",
+        "when": "workspace"
+      },
+      {
+        "id": "tab.next",
+        "title": "Herdr: Next tab",
+        "when": "workspace"
+      },
+      {
+        "id": "tab.previous",
+        "title": "Herdr: Previous tab",
+        "when": "workspace"
+      },
+      {
+        "id": "tab.rename",
+        "title": "Herdr: Rename tab",
+        "when": "workspace"
+      },
+      {
+        "id": "tab.select.1",
+        "title": "Herdr: tab 1",
+        "when": "workspace"
+      },
+      {
+        "id": "tab.select.2",
+        "title": "Herdr: tab 2",
+        "when": "workspace"
+      },
+      {
+        "id": "tab.select.3",
+        "title": "Herdr: tab 3",
+        "when": "workspace"
+      },
+      {
+        "id": "tab.select.4",
+        "title": "Herdr: tab 4",
+        "when": "workspace"
+      },
+      {
+        "id": "tab.select.5",
+        "title": "Herdr: tab 5",
+        "when": "workspace"
+      },
+      {
+        "id": "tab.select.6",
+        "title": "Herdr: tab 6",
+        "when": "workspace"
+      },
+      {
+        "id": "tab.select.7",
+        "title": "Herdr: tab 7",
+        "when": "workspace"
+      },
+      {
+        "id": "tab.select.8",
+        "title": "Herdr: tab 8",
+        "when": "workspace"
+      },
+      {
+        "id": "tab.select.9",
+        "title": "Herdr: tab 9",
+        "when": "workspace"
+      }
+    ],
+    "keybindings": [
+      {
+        "command": "agent.jump",
+        "key": "Cmd + ArrowDown",
+        "when": "workspace"
+      },
+      {
+        "command": "agent.previous",
+        "key": "Cmd + ArrowUp",
+        "when": "workspace"
+      },
+      {
+        "command": "pane.broadcast",
+        "key": "Cmd + B",
+        "when": "workspace"
+      },
+      {
+        "command": "pane.clone_down",
+        "key": "Cmd + Shift + E",
+        "when": "workspace"
+      },
+      {
+        "command": "pane.clone_right",
+        "key": "Cmd + E",
+        "when": "workspace"
+      },
+      {
+        "command": "pane.close",
+        "key": "Cmd + W",
+        "when": "workspace"
+      },
+      {
+        "command": "pane.fan_out",
+        "key": "Cmd + Shift + G",
+        "when": "workspace"
+      },
+      {
+        "command": "pane.focus_down",
+        "key": "Cmd + Alt + ArrowDown",
+        "when": "workspace"
+      },
+      {
+        "command": "pane.focus_left",
+        "key": "Cmd + Alt + ArrowLeft",
+        "when": "workspace"
+      },
+      {
+        "command": "pane.focus_right",
+        "key": "Cmd + Alt + ArrowRight",
+        "when": "workspace"
+      },
+      {
+        "command": "pane.focus_up",
+        "key": "Cmd + Alt + ArrowUp",
+        "when": "workspace"
+      },
+      {
+        "command": "pane.next",
+        "key": "Cmd + BracketRight",
+        "when": "workspace"
+      },
+      {
+        "command": "pane.pick",
+        "key": "Cmd + J",
+        "when": "workspace"
+      },
+      {
+        "command": "pane.previous",
+        "key": "Cmd + BracketLeft",
+        "when": "workspace"
+      },
+      {
+        "command": "pane.resize_down",
+        "key": "Cmd + Ctrl + ArrowDown",
+        "when": "workspace"
+      },
+      {
+        "command": "pane.resize_left",
+        "key": "Cmd + Ctrl + ArrowLeft",
+        "when": "workspace"
+      },
+      {
+        "command": "pane.resize_right",
+        "key": "Cmd + Ctrl + ArrowRight",
+        "when": "workspace"
+      },
+      {
+        "command": "pane.resize_up",
+        "key": "Cmd + Ctrl + ArrowUp",
+        "when": "workspace"
+      },
+      {
+        "command": "pane.split_down",
+        "key": "Cmd + Shift + D",
+        "when": "workspace"
+      },
+      {
+        "command": "pane.split_right",
+        "key": "Cmd + D",
+        "when": "workspace"
+      },
+      {
+        "command": "pane.swap",
+        "key": "Cmd + Shift + J",
+        "when": "workspace"
+      },
+      {
+        "command": "pane.to_tab",
+        "key": "Cmd + Shift + B",
+        "when": "workspace"
+      },
+      {
+        "command": "pane.to_window",
+        "key": "Cmd + Shift + N",
+        "when": "workspace"
+      },
+      {
+        "command": "pane.zoom",
+        "key": "Cmd + Shift + Enter",
+        "when": "workspace"
+      },
+      {
+        "command": "review.toggle",
+        "key": "Cmd + Shift + V",
+        "when": "workspace"
+      },
+      {
+        "command": "scrollback.clear",
+        "key": "Cmd + K",
+        "when": "workspace"
+      },
+      {
+        "command": "scrollback.save_handoff",
+        "key": "Cmd + Shift + S",
+        "when": "workspace"
+      },
+      {
+        "command": "scrollback.search",
+        "key": "Cmd + F",
+        "when": "workspace"
+      },
+      {
+        "command": "space.next",
+        "key": "Cmd + Shift + ArrowDown",
+        "when": "workspace"
+      },
+      {
+        "command": "space.previous",
+        "key": "Cmd + Shift + ArrowUp",
+        "when": "workspace"
+      },
+      {
+        "command": "tab.close",
+        "key": "Cmd + Shift + W",
+        "when": "workspace"
+      },
+      {
+        "command": "tab.move_left",
+        "key": "Cmd + Shift + ArrowLeft",
+        "when": "workspace"
+      },
+      {
+        "command": "tab.move_right",
+        "key": "Cmd + Shift + ArrowRight",
+        "when": "workspace"
+      },
+      {
+        "command": "tab.new",
+        "key": "Cmd + T",
+        "when": "workspace"
+      },
+      {
+        "command": "tab.next",
+        "key": "Cmd + ArrowRight",
+        "when": "workspace"
+      },
+      {
+        "command": "tab.previous",
+        "key": "Cmd + ArrowLeft",
+        "when": "workspace"
+      },
+      {
+        "command": "tab.rename",
+        "key": "Cmd + Shift + L",
+        "when": "workspace"
+      },
+      {
+        "command": "tab.select.1",
+        "key": "Cmd + 1",
+        "when": "workspace"
+      },
+      {
+        "command": "tab.select.2",
+        "key": "Cmd + 2",
+        "when": "workspace"
+      },
+      {
+        "command": "tab.select.3",
+        "key": "Cmd + 3",
+        "when": "workspace"
+      },
+      {
+        "command": "tab.select.4",
+        "key": "Cmd + 4",
+        "when": "workspace"
+      },
+      {
+        "command": "tab.select.5",
+        "key": "Cmd + 5",
+        "when": "workspace"
+      },
+      {
+        "command": "tab.select.6",
+        "key": "Cmd + 6",
+        "when": "workspace"
+      },
+      {
+        "command": "tab.select.7",
+        "key": "Cmd + 7",
+        "when": "workspace"
+      },
+      {
+        "command": "tab.select.8",
+        "key": "Cmd + 8",
+        "when": "workspace"
+      },
+      {
+        "command": "tab.select.9",
+        "key": "Cmd + 9",
+        "when": "workspace"
+      }
+    ]
+  }
+}

@@ -1,0 +1,182 @@
+{
+ "orca": "v1.4.261",
+ "scopes": [
+  "global",
+  "tabs",
+  "terminal"
+ ],
+ "darwin": {
+  "app.forceReload": [
+   "Mod+Shift+R"
+  ],
+  "floatingTerminal.toggle": [
+   "Mod+Alt+A"
+  ],
+  "floatingWorkspace.maximize": [
+   "Mod+Alt+Shift+A"
+  ],
+  "sidebar.explorer.toggle": [
+   "Mod+Shift+E"
+  ],
+  "sidebar.focusWorktreeList": [
+   "Mod+Shift+0"
+  ],
+  "sidebar.left.toggle": [
+   "Mod+B"
+  ],
+  "sidebar.ports.toggle": [
+   "Mod+Shift+I"
+  ],
+  "sidebar.projects.toggleCollapse": [
+   "Mod+Alt+P"
+  ],
+  "sidebar.right.toggle": [
+   "Mod+L"
+  ],
+  "sidebar.search.toggle": [
+   "Mod+Shift+F"
+  ],
+  "sidebar.sourceControl.toggle": [
+   "Mod+Shift+G"
+  ],
+  "tab.close": [
+   "Mod+W"
+  ],
+  "tab.closeAll": [
+   "Mod+Alt+W"
+  ],
+  "tab.newAgent": [
+   "Mod+Alt+T"
+  ],
+  "tab.newBrowser": [
+   "Mod+Shift+B"
+  ],
+  "tab.newBrowserSplitRight": [
+   "Mod+Alt+B"
+  ],
+  "tab.newMarkdown": [
+   "Mod+Shift+M"
+  ],
+  "tab.newSimulator": [
+   "Mod+Alt+Shift+E"
+  ],
+  "tab.newTerminal": [
+   "Mod+T"
+  ],
+  "tab.nextAllTypes": [
+   "Mod+Shift+BracketRight"
+  ],
+  "tab.nextSameType": [
+   "Mod+Alt+BracketRight"
+  ],
+  "tab.nextTerminal": [
+   "Ctrl+PageDown"
+  ],
+  "tab.openMarkdown": [
+   "Mod+Shift+O"
+  ],
+  "tab.previousAllTypes": [
+   "Mod+Shift+BracketLeft"
+  ],
+  "tab.previousRecent": [
+   "Ctrl+Tab"
+  ],
+  "tab.previousSameType": [
+   "Mod+Alt+BracketLeft"
+  ],
+  "tab.previousTerminal": [
+   "Ctrl+PageUp"
+  ],
+  "tab.rename": [
+   "Mod+R"
+  ],
+  "tab.reopenClosed": [
+   "Mod+Shift+T"
+  ],
+  "tab.selectByIndex": [
+   "Ctrl+1"
+  ],
+  "terminal.closePane": [
+   "Mod+W"
+  ],
+  "terminal.copySelection": [
+   "Mod+C"
+  ],
+  "terminal.expandPane": [
+   "Mod+Shift+Enter"
+  ],
+  "terminal.focusNextPane": [
+   "Mod+BracketRight"
+  ],
+  "terminal.focusPreviousPane": [
+   "Mod+BracketLeft"
+  ],
+  "terminal.paste": [
+   "Mod+V"
+  ],
+  "terminal.search": [
+   "Mod+F"
+  ],
+  "terminal.selectAll": [
+   "Mod+A"
+  ],
+  "terminal.splitDown": [
+   "Mod+Shift+D"
+  ],
+  "terminal.splitRight": [
+   "Mod+D"
+  ],
+  "terminal.toggleNativeChat": [
+   "Mod+Shift+J"
+  ],
+  "view.plugins": [
+   "Mod+Alt+X"
+  ],
+  "voice.dictation": [
+   "Mod+E"
+  ],
+  "workspace.create": [
+   "Mod+N",
+   "Mod+Shift+N"
+  ],
+  "workspace.delete": [
+   "Mod+Shift+Backspace"
+  ],
+  "workspace.rename": [
+   "Mod+Alt+R"
+  ],
+  "workspace.selectByIndex": [
+   "Mod+1"
+  ],
+  "worktree.history.back": [
+   "Mod+Alt+ArrowLeft"
+  ],
+  "worktree.history.forward": [
+   "Mod+Alt+ArrowRight"
+  ],
+  "worktree.navigateDown": [
+   "Mod+Shift+ArrowDown"
+  ],
+  "worktree.navigateUp": [
+   "Mod+Shift+ArrowUp"
+  ],
+  "worktree.palette": [
+   "Mod+K"
+  ],
+  "worktree.quickOpen": [
+   "Mod+P"
+  ],
+  "zoom.in": [
+   "Mod+Equal",
+   "Mod+Shift+Plus",
+   "Mod+NumpadAdd"
+  ],
+  "zoom.out": [
+   "Mod+Minus",
+   "Mod+NumpadSubtract"
+  ],
+  "zoom.reset": [
+   "Mod+0"
+  ]
+ }
+}
