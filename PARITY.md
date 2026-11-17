@@ -48,7 +48,7 @@ Orca came back on 2026-11-17 as a window around the Herdr client, not as a front
 |---|---|---|---|
 | Herdr (WezTerm default; Mac normal launch verified) | 2026-12-06 | finish the remaining Windows and visual gates with the accepted differences below | review the Herdr default; retain explicit tmux/native backups rather than silently substituting one |
 | Rex (beta; Mac only; replaces WezTerm and Herdr together; "Rex (opt-in)" below maps every behavior) | 2026-12-11 | it is in daily use, the key presses and app settings its section marks unverified have been checked by hand, and it is a target in the binding reference | remove `rex/`, `wsl/rex_commands.py`, the Rex routes in `bin/agent-notify.sh` and `skills/shared/scripts/side-pane.sh`, and the `~/.config/rex/init.lua` link |
-| Orca (Mac only; hosts the Herdr client in one terminal, beside its browser) | 2026-12-17 | it is in daily use on a stock Orca 1.4.254 or later, and the forwarded chords were pressed by hand | remove `orca/`, `utils/tools/orca_plugin.py`, `tests/terminal/orca_plugin_test.py` and the `orca/settings.json` line in `tests/repo/palette_test.py` |
+| Orca (Mac only; hosts the Herdr client in one terminal, beside its browser) | 2026-12-17 | it is in daily use on a stock Orca 1.4.254 or later, and the forwarded chords were pressed by hand | remove `orca/`, `utils/tools/orca_plugin.py`, `utils/lib/orca.sh` and the `--orca` flag, `tests/terminal/orca_plugin_test.py`, `tests/bootstrap/orca_setup_test.py` with its fixture, and the `orca/settings.json` line in `tests/repo/palette_test.py` |
 
 A kept frontend gets the next review date six months later.
 A new frontend starts with a row in this table, not in the parity table above.
@@ -462,7 +462,7 @@ Orca draws one terminal that runs the Herdr client (`wezterm/herdr/attach.sh`) a
 Every behavior is Herdr's, as under WezTerm: Orca adds none and has no column in the table above.
 `orca/plugin` types, for each Mac chord WezTerm's Herdr mode binds, the bytes WezTerm sends for it: Herdr's prefix and the input in `herdr/bindings.json`.
 `utils/tools/orca_plugin.py` writes the plugin and `orca/keybindings.json` from `docs/terminal-bindings.json`, so a chord changed for WezTerm changes here.
-Evidence, 2026-11-17: `orca terminal send` drove a scratch Herdr session in Orca 1.4.250 with these bytes, and the installed `orca plugin validate` accepts the plugin; no chord was pressed.
+Evidence, 2026-11-17: `orca terminal send` drove a scratch Herdr session in Orca 1.4.250 with these bytes, and Orca 1.4.261 loads the plugin and waits for its approval; no chord was pressed.
 
 | Gap | Why |
 |---|---|
@@ -473,6 +473,7 @@ Evidence, 2026-11-17: `orca terminal send` drove a scratch Herdr session in Orca
 | Light and dark | the plugin has no file access, so Orca's own colours do not follow `~/.local/state/dotfiles/appearance`; Herdr's do |
 | Inline images | `wsl/inline-image.py` asks for Kitty transport only under WezTerm, and Orca's terminal is xterm.js |
 | Right-click and wheel scrolling in the Herdr terminal | open upstream reports for a full-screen TUI in Orca's terminal; not checked here |
+| A workspace with no Herdr terminal | the preset takes Orca's own shortcuts off the forwarded chords in every workspace, so there Cmd+T, Cmd+W, Cmd+D and the rest do nothing, and Orca says the plugin command failed |
 | Two Herdr terminals in one workspace | the plugin types into the one terminal titled `<space> - Herdr`, and into none when there are several |
 | Windows | Mac chords only: Orca's `Mod` is Ctrl elsewhere, where these chords belong to the shell |
 
