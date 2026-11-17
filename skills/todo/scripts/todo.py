@@ -2,6 +2,7 @@
 
 Verbs: status (reads the drive), brief (review and gate prompts), dispatch (cut or resume ticket worktrees),
 record (save builder, reviewer, gate and orchestrator lines), land (test-before-promote landing),
+reap (end the processes left in a returned ticket's worktrees: the one signal this script sends),
 link (the plan's pull request, on its epic bead) and
 stats (read only gauges across plans: rework, landing failures, verdicts, times).
 The DAG and tickets in the primary checkout's .agent-local/ are the only state; every verb re-derives
@@ -23,6 +24,7 @@ import json
 import os
 import re
 import shlex
+import signal
 import statistics
 import subprocess
 import sys
@@ -425,7 +427,7 @@ class RemovalSeen:
     head: str | None = None
     dirty: bool | None = None
     durable: tuple[str, ...] | None = None  # the .agent-local entries git tidy keeps a worktree for
-    cwds: tuple[str, ...] | None = None  # the directory each live process runs in
+    live: tuple[tuple[int, str, str], ...] | None = None  # each live process: its pid, command and directory
 
 
 @dataclass(frozen=True)
@@ -1708,19 +1710,30 @@ def after_the_verb(steps: Callable[..., None]) -> Callable[..., None]:
     return run
 
 
-def bead_steps(facts: Facts, ticket: Ticket, bead: str, *steps: tuple[str, ...]) -> None:
+def bead_steps(facts: Facts, ticket: Ticket, bead: str, *steps: tuple[str, ...]) -> bool:
     """Run steps of beads.py on a ticket's bead, each given as its name and the texts it takes, in order
     up to the first that does not happen. That one gets the verb's one warning line for the ticket;
-    nothing is raised, so the verb ends as it would have."""
+    nothing is raised, so the verb ends as it would have. Whether every step happened."""
     if not bead:
         bead_warning(ticket.id, steps[0][0], "the ticket records no Bead")
-        return
+        return False
     run = tracker(facts.primary)
     for name, *texts in steps:
         did = getattr(projection(), name)(run, bead, *texts)
         if not did.happened:
             bead_warning(ticket.id, name, did.reason)
-            return
+            return False
+    return True
+
+
+def plan_epic(run: Any, spec: str) -> Any:
+    """The plan's epic as a step of beads.py, found and never made: only a dispatch makes one."""
+
+    def find_only(args: list[str]) -> tuple[bool, str]:
+        # epic() makes the epic it does not find; refused here, that create is its answer.
+        return (False, "the plan has no epic; dispatching a ticket makes it") if args[:1] == ["create"] else run(args)
+
+    return projection().epic(find_only, spec, "")
 
 
 def new_bead(facts: Facts, ticket: Ticket) -> str:
@@ -2165,8 +2178,9 @@ def cleanup_guard(worktrees: Sequence[dict[str, str]], removal: RemovalSeen, pat
         raise TodoError(f"dirty cleanup path: {path}")
     if removal.durable:
         raise TodoError(f"durable local state at {path}: {', '.join(removal.durable)}")
-    if any(tidy_safety().inside(cwd, str(path)) for cwd in known(removal.cwds)):
-        raise TodoError(f"live process under {path}")
+    inside = [f"{command} (pid {pid})" for pid, command, cwd in known(removal.live) if tidy_safety().inside(cwd, str(path))]
+    if inside:
+        raise TodoError(f"live process under {path}: {', '.join(inside)}; todo.py reap ends them")
     return True
 
 
@@ -2410,7 +2424,8 @@ def observe_removal(facts: Facts, worktrees: Sequence[dict[str, str]], path: Pat
     removal = replace(removal, durable=safety.durable_entries(str(path)))
     if removal.durable:
         return removal
-    return replace(removal, cwds=tuple(proc.cwd for proc in safety.processes(lsof_output).values() if proc.cwd))
+    return replace(removal, live=tuple(
+        (proc.pid, proc.command, proc.cwd) for proc in safety.processes(lsof_output).values() if proc.cwd))
 
 
 def observe_cleanup(facts: Facts, ticket: Ticket, worker: Worker, seen: LandingSeen, log: Path | None) -> LandingSeen:
@@ -2628,11 +2643,53 @@ def land(facts: Facts, ticket_id: str, log: Path | None) -> str:
 @after_the_verb
 def landed_bead(facts: Facts, ticket_id: str) -> None:
     """After land: a ticket it left COMPLETE has its bead closed, naming what landed. A rerun on a
-    COMPLETE ticket closes it again, which is how a close that did not happen is made up."""
+    COMPLETE ticket closes it again, which is how a close that did not happen is made up.
+    Once that close happened and every implementation ticket of the plan is COMPLETE, the epic closes too:
+    link opens it again for the pull request."""
     ticket = next(ticket for ticket in facts.tickets if ticket.id == ticket_id)
-    if ticket.fields.get("Stage") == Stage.COMPLETE:
-        bead_steps(facts, ticket, ticket.fields.get("Bead", ""),
-                   ("close", f"landed {ticket.fields.get('Landed', '')}".strip()))
+    if ticket.fields.get("Stage") != Stage.COMPLETE or not bead_steps(
+            facts, ticket, ticket.fields.get("Bead", ""), ("close", f"landed {ticket.fields.get('Landed', '')}".strip())):
+        return
+    if all(other.fields.get("Stage") == Stage.COMPLETE for other in facts.tickets if not other.gate):
+        steps, run, spec = projection(), tracker(facts.primary), os.path.relpath(facts.dag, facts.primary)
+        epic = plan_epic(run, spec)
+        did = steps.close(run, epic.bead, "every ticket landed") if epic.happened else epic
+        if not did.happened:
+            bead_warning(spec, "close", did.reason)
+
+
+def end_process(pid: int) -> None:
+    """The only signal this script sends: SIGTERM, from reap. Tests replace this name."""
+    os.kill(pid, signal.SIGTERM)
+
+
+def reap(facts: Facts, ticket_id: str) -> str:
+    """End every process that runs inside the ticket's own worker worktree or its landing scratch, and
+    name each: what a returned builder left there (a dev server, a watcher) stops land's cleanup.
+    Refused while the builder may still be at work. The caller and its parents are never ended."""
+    ticket = selected_tickets(facts, [ticket_id])[0]
+    recorded = ticket.fields.get("Worktree")
+    if not recorded:
+        raise TodoError(f"{ticket.id}: no recorded Worktree; reap ends processes only in a dispatched ticket's worktrees")
+    if ticket.fields.get("Stage") == Stage.BUILD and not ticket.fields.get("Builder-Result"):
+        raise TodoError(f"{ticket.id}: the builder has not returned; reap would end it")
+    worker, _ = worker_identity(facts, ticket)
+    if absolute(recorded, "Worktree").resolve() != worker.resolve():
+        raise TodoError(f"{ticket.id}: recorded Worktree is not the ticket's own: {recorded}")
+    safety, me = tidy_safety(), os.getpid()
+    listed = safety.processes(lsof_output)
+    # A caller the list does not hold still has a parent the system names.
+    spared = safety.ancestors(me, lambda pid: listed[pid].ppid if pid in listed else os.getppid() if pid == me else 0)
+    ended = []
+    for pid in sorted(set(listed) - set(spared)):
+        proc = listed[pid]
+        if any(safety.inside(proc.cwd, str(root)) for root in (worker, scratch_beside(worker))):
+            try:
+                end_process(pid)
+            except ProcessLookupError:
+                continue  # it ended between the list and the signal
+            ended.append(f"ended {proc.command} (pid {pid}) in {proc.cwd}\n")
+    return "".join(ended)
 
 
 def in_flight(facts: Facts) -> list[Ticket]:
@@ -2660,14 +2717,14 @@ def link(dag: Path, pull: str) -> None:
 
 @after_the_verb
 def link_epic(dag: Path, primary: Path, pull: int) -> None:
+    """A closed epic is opened again first (reopen leaves an open one as it is): the board offers the
+    merge of an open epic's pull request."""
     steps, run, spec = projection(), tracker(primary), os.path.relpath(dag, primary)
-
-    def find_only(args: list[str]) -> tuple[bool, str]:
-        # epic() makes the epic it does not find; refused here, that create is its answer.
-        return (False, "the plan has no epic; dispatching a ticket makes it") if args[:1] == ["create"] else run(args)
-
-    epic = steps.epic(find_only, spec, "")
-    did = steps.link(run, epic.bead, pull) if epic.happened else epic
+    epic = did = plan_epic(run, spec)
+    if did.happened:
+        did = steps.reopen(run, epic.bead)
+    if did.happened:
+        did = steps.link(run, epic.bead, pull)
     if not did.happened:
         bead_warning(spec, "link", did.reason)
 
@@ -2927,6 +2984,9 @@ def main(argv: list[str] | None = None) -> int:
     land_parser.add_argument("dag", type=Path)
     land_parser.add_argument("id")
     land_parser.add_argument("--log", type=Path)
+    reap_parser = commands.add_parser("reap")
+    reap_parser.add_argument("dag", type=Path)
+    reap_parser.add_argument("id")
     link_parser = commands.add_parser("link")
     link_parser.add_argument("dag", type=Path)
     link_parser.add_argument("pr", help="the pull request's number")
@@ -2950,6 +3010,8 @@ def main(argv: list[str] | None = None) -> int:
         if args.verb == "status":
             output = status(facts, observe_baseline(facts))
             touch_beads(facts)
+        elif args.verb == "reap":
+            output = reap(facts, args.id)
         elif args.verb == "land":
             output = land(facts, args.id, args.log)
             landed_bead(facts, args.id)

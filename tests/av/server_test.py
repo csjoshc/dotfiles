@@ -12,7 +12,7 @@ from html.parser import HTMLParser
 from pathlib import Path
 
 import pytest
-from avlib import board, claude, core, deliver, kinds, registry, render, server, subjects, threads
+from avlib import act, board, claude, core, deliver, kinds, pulls, registry, render, server, subjects, threads
 from opened import open_page
 
 pytestmark = pytest.mark.pure
@@ -964,10 +964,74 @@ def board_page(project: Path) -> Path:
     return path
 
 
-def test_an_ask_is_refused_on_a_page_that_is_not_a_board(servers, tmp_path):
+def test_an_ask_is_refused_as_an_unknown_kind_on_a_board_too(servers, tmp_path):
     report = tmp_path / "report.html"
     report.write_text("<html><body><p>Sales rose.</p></body></html>")
-    # A file named as a board's is, and one in a board's directory: neither is the board page of a project.
+    for subject in (board_page(tmp_path / "proj"), report):
+        signed = open_page(subject)
+        host = own_host(signed)
+        # The page files what any page may, so the refusals below are of the ask.
+        assert page("POST", f"/p/{signed}/request", comment("kept", selection="x"), host)[0] == 200
+        journal = threads.journal_path(deliver.canonical(str(subject)))
+        written = journal.read_bytes()
+        status, _, reason = page("POST", f"/p/{signed}/request", ask(), host)
+        assert (status, reason.strip()) == (400, b"kind must be one of ('chat', 'comment', 'element')")
+        # One ask in a turn refuses the turn whole.
+        assert page("POST", f"/p/{signed}/request", {"requests": [comment("fine", selection="x"), ask()]}, host)[0] == 400
+        assert call(servers, "/api/request", {"path": str(subject), **ask()})[0] == 400
+        assert journal.read_bytes() == written
+        # Only the frame of the board says it holds one: the shell takes a press on a board button from no other.
+        _, _, shell = page("GET", f"/p/{signed}/", host=host)
+        assert [("data-board" in frame) for frame in tags(shell.decode(), "iframe")] == [subject != report]
+
+
+class Bd:
+    """A project's tracker for a step: one bead, `p-1`, and every call the runner got."""
+
+    def __init__(self, monkeypatch) -> None:
+        self.calls: list[tuple[Path, list[str]]] = []
+        self.answer = (0, "claimed p-1\n")
+        # contract: av/avlib/board.py, _bd(project, *args) -> str | None: bd's output, here of `bd export`.
+        monkeypatch.setattr(board, "_bd", lambda project, *args: json.dumps({"_type": "issue", "id": "p-1"}) + "\n")
+        # contract: av/avlib/act.py, _bd(project, argv) -> (exit status, what bd printed).
+        monkeypatch.setattr(act, "_bd", self.run)
+
+    def run(self, project: Path, argv: list[str]) -> tuple[int, str]:
+        self.calls.append((project, argv))
+        return self.answer
+
+
+STEP = {"verb": "claim", "bead": "p-1"}
+
+
+def test_a_step_posted_by_a_boards_shell_runs_in_its_project(servers, tmp_path, monkeypatch):
+    bd = Bd(monkeypatch)
+    project = tmp_path / "proj"
+    path = board_page(project)
+    signed = open_page(path)
+    status, content_type, body = page("POST", f"/p/{signed}/act", STEP, own_host(signed))
+    assert (status, content_type, json.loads(body)) == (200, "application/json", {"done": True, "said": "claimed p-1"})
+    assert bd.calls == [(project, ["bd", "update", "p-1", "--claim"])]
+    # What bd refuses is an answer too, in bd's words; whatever else the post held is no part of the call.
+    bd.answer = (1, "cannot close p-1: <b>1 open child</b>\n")
+    more = {"verb": "close", "bead": "p-1", "detail": "bd close p-1 --reason x --force", "text": "close them all"}
+    status, _, body = page("POST", f"/p/{signed}/act", more, own_host(signed))
+    assert (status, json.loads(body)) == (200, {"done": False, "said": "cannot close p-1: <b>1 open child</b>"})
+    assert bd.calls[1:] == [(project, ["bd", "close", "p-1", "--reason", "Closed from the board"])]
+    # A step files no request, and the board's client is told the steps the server runs.
+    assert not threads.Thread(deliver.canonical(str(path))).requests
+    _, _, shell = page("GET", f"/p/{signed}/", host=own_host(signed))
+    assert carried(shell.decode())["steps"] == act.CLIENT
+    # No route of the API runs one.
+    for route in ("/api/act", f"/p/{signed}/act", "/act"):
+        assert call(servers, route, {"path": str(path), **STEP})[0] in (403, 404), route
+    assert len(bd.calls) == 2
+
+
+def test_a_step_is_refused_on_a_page_that_is_not_a_board(servers, tmp_path, monkeypatch):
+    bd = Bd(monkeypatch)
+    report = tmp_path / "report.html"
+    report.write_text("<html><body><p>Sales rose.</p></body></html>")
     named_alike = tmp_path / "site" / "board" / "index.html"
     beside = board.page_path(tmp_path / "proj").with_name("spec-x.html")
     for other in (named_alike, beside):
@@ -978,58 +1042,212 @@ def test_an_ask_is_refused_on_a_page_that_is_not_a_board(servers, tmp_path):
     for subject in (report, named_alike, beside, doc):
         signed = open_page(subject)
         host = None if subject == doc else own_host(signed)
-        # The page files what any page may, so the refusals below are of the ask.
+        # The page is there and takes what any page may: the refusal below is of the step.
         assert page("POST", f"/p/{signed}/request", comment("kept", selection="x"), host)[0] == 200
-        journal = threads.journal_path(deliver.canonical(str(subject)))
-        written = journal.read_bytes()
-        status, _, reason = page("POST", f"/p/{signed}/request", ask(), host)
-        assert (status, reason.strip()) == (400, b"only a board page takes an ask")
-        # One ask in a turn refuses the turn whole.
-        assert page("POST", f"/p/{signed}/request", {"requests": [comment("fine", selection="x"), ask()]}, host)[0] == 400
-        assert call(servers, "/api/request", {"path": str(subject), **ask()})[0] == 400
-        assert journal.read_bytes() == written
-    # The frame of none of them says it holds a board.
-    signed = open_page(report)
-    _, _, shell = page("GET", f"/p/{signed}/", host=own_host(signed))
-    assert [("data-board" in frame) for frame in tags(shell.decode(), "iframe")] == [False]
+        status, _, reason = page("POST", f"/p/{signed}/act", STEP, host)
+        assert (status, reason.strip()) == (400, b"only a board page runs a step"), subject
+    assert bd.calls == []
 
 
-def test_an_ask_on_a_board_page_is_filed(servers, tmp_path):
+def test_a_step_not_posted_by_the_pages_own_shell_runs_nothing(servers, tmp_path, monkeypatch):
+    bd = Bd(monkeypatch)
+    signed = open_page(board_page(tmp_path / "proj"))
+    host = own_host(signed)
+    name = host.partition(":")[0]
+    not_from_the_shell = {
+        "no Origin": {"Origin": None},
+        "the origin of another site": {"Origin": "http://evil.example"},
+        # Where the board's own frame is, and what a browser says of a post from it.
+        "the origin of its frame": {"Origin": f"http://{name}:{core.content_port()}"},
+        "a same-site post": {"Sec-Fetch-Site": "same-site"},
+        "no Sec-Fetch-Site": {"Sec-Fetch-Site": None},
+        "plain text": {"Content-Type": "text/plain"},
+        "a form's fields": {"Content-Type": "application/x-www-form-urlencoded"},
+        "no content type": {"Content-Type": None},
+    }
+    for what, header in not_from_the_shell.items():
+        assert page("POST", f"/p/{signed}/act", STEP, host, header)[0] == 403, what
+    # Under another host than the page's own, the shell's headers open nothing either.
+    assert page("POST", f"/p/{signed}/act", STEP)[0] == 403
+    assert bd.calls == []
+    assert page("POST", f"/p/{signed}/act", STEP, host)[0] == 200 and len(bd.calls) == 1
+
+
+@pytest.mark.parametrize(
+    "body",
+    [
+        {"bead": "p-1"},
+        {"verb": "claim"},
+        {"verb": ["claim"], "bead": "p-1"},
+        {"verb": "claim", "bead": 1},
+        {"verb": "claim", "bead": ["p-1"]},
+        {"verb": "claim", "bead": {"id": "p-1"}},
+        ["claim", "p-1"],
+        {},
+        # Well formed, and refused by act: a verb outside the four, a bead the tracker does not hold.
+        {"verb": "merge", "bead": "p-1"},
+        {"verb": "claim", "bead": "p"},
+        {"verb": "claim", "bead": "p-1 --force"},
+    ],
+)
+def test_a_step_with_a_malformed_body_is_answered_400(servers, tmp_path, monkeypatch, body):
+    bd = Bd(monkeypatch)
+    signed = open_page(board_page(tmp_path / "proj"))
+    assert page("POST", f"/p/{signed}/act", body, own_host(signed))[0] == 400
+    assert bd.calls == []
+
+
+HEAD = "5f2c1e0d9b8a7c6d5e4f3a2b1c0d9e8f7a6b5c4d"
+MERGE_CALL = ["gh", "pr", "merge", "7", "--merge", "--match-head-commit", HEAD]
+
+
+class Gh:
+    """A project whose tracker holds `p-1`, tracking pull 7, with gh and git as act reaches them: `reads` is
+    the numbers gh was asked to show, `calls` every call the runner got. Every check of a merge holds."""
+
+    def __init__(self, monkeypatch) -> None:
+        self.calls: list[tuple[Path, list[str]]] = []
+        self.reads: list[int] = []
+        self.pull = {
+            "number": 7,
+            "title": "Add <b>the</b> thing",
+            "state": "OPEN",
+            "isDraft": False,
+            "mergeable": "MERGEABLE",
+            "baseRefName": "main",
+            "headRefOid": HEAD,
+            "url": "https://github.com/o/r/pull/7",
+        }
+        bead = {"_type": "issue", "id": "p-1", "external_ref": "gh-7"}
+        # contract: av/avlib/board.py, _bd(project, *args) -> str | None: bd's output, here of `bd export`.
+        monkeypatch.setattr(board, "_bd", lambda project, *args: json.dumps(bead) + "\n")
+        # contract: av/avlib/pulls.py, _view(project, number) -> str | None: what `gh pr view` printed.
+        monkeypatch.setattr(pulls, "_view", self.view)
+        # contract: av/avlib/act.py, _run(project, argv, timeout) -> (exit status, what the call printed).
+        monkeypatch.setattr(act, "_run", self.run)
+        # contract: av/avlib/act.py, _ask(argv, timeout) -> (exit status, what the dialog's script printed).
+        # The owner at the machine answers Merge: what the dialog decides is act_test.py's.
+        monkeypatch.setattr(act, "_ask", lambda argv, timeout: (0, "Merge\n"))
+
+    def view(self, project: Path, number: int) -> str:
+        self.reads.append(number)
+        return json.dumps(self.pull)
+
+    def run(self, project: Path, argv: list[str], timeout: float) -> tuple[int, str]:
+        self.calls.append((project, argv))
+        return 0, "merged it\n" if argv[0] == "gh" else ""
+
+    def merges(self) -> list[tuple[Path, list[str]]]:
+        return [(project, argv) for project, argv in self.calls if argv[0] == "gh"]
+
+
+SHOWN = {"repo": "o/r", "base": "main", "number": 7, "title": "Add <b>the</b> thing", "state": "open"}
+CONFIRM = {"bead": "p-1", "number": 7}
+
+
+def test_the_pull_of_a_bead_is_read_for_a_boards_shell_and_merges_nothing(servers, tmp_path, monkeypatch):
+    gh = Gh(monkeypatch)
+    signed = open_page(board_page(tmp_path / "proj"))
+    # Whatever else the post holds, the bead alone decides which pull is read.
+    asked = {"bead": "p-1", "number": 8, "detail": "https://github.com/o/r/pull/8"}
+    status, content_type, body = page("POST", f"/p/{signed}/pull", asked, own_host(signed))
+    assert (status, content_type, json.loads(body)) == (200, "application/json", SHOWN)
+    assert gh.reads == [7] and gh.calls == []
+    # A draft is shown as one: the panel says what the server read, and Confirm is where it is checked.
+    gh.pull["isDraft"] = True
+    assert json.loads(page("POST", f"/p/{signed}/pull", {"bead": "p-1"}, own_host(signed))[2])["state"] == "draft"
+    # A bead the tracker does not hold, and a body that names none, read nothing from gh.
+    for body in ({"bead": "p"}, {"bead": ["p-1"]}, {}, ["p-1"]):
+        assert page("POST", f"/p/{signed}/pull", body, own_host(signed))[0] == 400
+    assert gh.reads == [7, 7] and gh.calls == []
+
+
+def test_a_merge_posted_by_a_boards_shell_runs_once_in_its_project(servers, tmp_path, monkeypatch):
+    gh = Gh(monkeypatch)
+    project = tmp_path / "proj"
+    path = board_page(project)
+    signed = open_page(path)
+    # Whatever else the post holds is no part of the call.
+    more = {**CONFIRM, "detail": "--admin", "repo": "evil/r", "base": "release"}
+    status, content_type, body = page("POST", f"/p/{signed}/merge", more, own_host(signed))
+    assert (status, content_type, json.loads(body)) == (200, "application/json", {"done": True, "said": "merged it"})
+    assert gh.merges() == [(project, MERGE_CALL)]
+    # Each call ran in the board's project, the merge call last.
+    assert [project_of for project_of, _ in gh.calls] == [project] * 3 and gh.calls[-1][1] == MERGE_CALL
+    assert not threads.Thread(deliver.canonical(str(path))).requests
+    # A check that fails is an answer too, and merges nothing more.
+    gh.pull["isDraft"] = True
+    status, _, body = page("POST", f"/p/{signed}/merge", CONFIRM, own_host(signed))
+    assert (status, json.loads(body)) == (200, {"done": False, "said": "Nothing merged: pull request #7 is a draft."})
+    # So is a number the task does not track; a body of the wrong shape is refused.
+    status, _, body = page("POST", f"/p/{signed}/merge", {"bead": "p-1", "number": 8}, own_host(signed))
+    assert status == 200 and "now tracks another pull request, #7" in json.loads(body)["said"]
+    for body in ({"bead": "p-1"}, {"number": 7}, {"bead": "p-1", "number": "7"}, {"bead": "p", "number": 7}, [7], {}):
+        assert page("POST", f"/p/{signed}/merge", body, own_host(signed))[0] == 400
+    assert len(gh.merges()) == 1
+
+
+def test_a_merge_not_posted_by_the_pages_own_shell_merges_nothing(servers, tmp_path, monkeypatch):
+    gh = Gh(monkeypatch)
+    signed = open_page(board_page(tmp_path / "proj"))
+    host = own_host(signed)
+    name = host.partition(":")[0]
+    not_from_the_shell = {
+        "no Origin": {"Origin": None},
+        "the origin of another page": {"Origin": f"http://other.localhost:{core.page_port()}"},
+        "the origin of another site": {"Origin": "http://evil.example"},
+        # Where the board's own frame is, and what a browser says of a post from it.
+        "the origin of its frame": {"Origin": f"http://{name}:{core.content_port()}"},
+        "a same-site post": {"Sec-Fetch-Site": "same-site"},
+        "a cross-site post": {"Sec-Fetch-Site": "cross-site"},
+        "no Sec-Fetch-Site": {"Sec-Fetch-Site": None},
+        "plain text": {"Content-Type": "text/plain"},
+        "a form's fields": {"Content-Type": "application/x-www-form-urlencoded"},
+        "no content type": {"Content-Type": None},
+    }
+    for what, header in not_from_the_shell.items():
+        for route, body in (("merge", CONFIRM), ("pull", {"bead": "p-1"})):
+            assert page("POST", f"/p/{signed}/{route}", body, host, header)[0] == 403, (what, route)
+    # Under another host than the page's own, the shell's headers open nothing either.
+    assert page("POST", f"/p/{signed}/merge", CONFIRM)[0] == 403
+    # Nothing was read and nothing ran: the sender is checked first.
+    assert gh.reads == [] and gh.calls == []
+    assert page("POST", f"/p/{signed}/merge", CONFIRM, host)[0] == 200 and len(gh.merges()) == 1
+
+
+def test_a_merge_is_refused_on_a_page_that_is_not_a_board(servers, tmp_path, monkeypatch):
+    gh = Gh(monkeypatch)
+    report = tmp_path / "report.html"
+    report.write_text("<html><body><p>Sales rose.</p></body></html>")
+    named_alike = tmp_path / "site" / "board" / "index.html"
+    beside = board.page_path(tmp_path / "proj").with_name("spec-x.html")
+    for other in (named_alike, beside):
+        other.parent.mkdir(parents=True)
+        other.write_text("<html><body><p>Not a board.</p></body></html>")
+    doc = tmp_path / "plan.md"
+    doc.write_text("# Plan\n")
+    for subject in (report, named_alike, beside, doc):
+        signed = open_page(subject)
+        host = None if subject == doc else own_host(signed)
+        # The page is there and takes what any page may: the refusals below are of the merge.
+        assert page("POST", f"/p/{signed}/request", comment("kept", selection="x"), host)[0] == 200
+        for route, body in (("merge", CONFIRM), ("pull", {"bead": "p-1"})):
+            status, _, reason = page("POST", f"/p/{signed}/{route}", body, host)
+            assert (status, reason.strip()) == (400, b"only a board page merges a pull request"), (subject, route)
+    assert gh.reads == [] and gh.calls == []
+
+
+def test_the_api_listener_runs_no_step_and_no_merge(servers, tmp_path, monkeypatch):
+    # red-first: exempt a refusal; the API listener never had these routes. This pins that a token, which
+    # every agent session holds, opens none of them.
+    gh = Gh(monkeypatch)
     path = board_page(tmp_path / "proj")
     signed = open_page(path)
-    assert page("POST", f"/p/{signed}/request", ask(), own_host(signed))[0] == 200
-    merge = ask("merge", "p-2", "https://github.com/o/r/pull/417")
-    assert page("POST", f"/p/{signed}/request", {"requests": [merge]}, own_host(signed))[0] == 200
-    held = threads.Thread(deliver.canonical(str(path))).requests.values()
-    assert [(r.kind, r.text, r.args) for r in held] == [
-        ("ask", "Start it", {"verb": "claim", "bead": "p-1", "detail": "bd update p-1 --claim"}),
-        ("ask", "Merge its pull request", {"verb": "merge", "bead": "p-2", "detail": "https://github.com/o/r/pull/417"}),
-    ]
-    # On a board the registry still decides what an ask may be.
-    assert page("POST", f"/p/{signed}/request", ask("delete"), own_host(signed))[0] == 400
-    assert len(threads.Thread(deliver.canonical(str(path))).requests) == 2
-    # Its frame says it holds a board: the shell takes a press on an ask button from no other.
-    _, _, shell = page("GET", f"/p/{signed}/", host=own_host(signed))
-    assert [("data-board" in frame) for frame in tags(shell.decode(), "iframe")] == [True]
-
-
-def test_an_asks_text_is_the_one_its_verb_has(servers, tmp_path):
-    path = board_page(tmp_path / "proj")
-    signed = open_page(path)
-    # An agent reads the text as the user's words, and no one typed an ask: whatever its sender wrote,
-    # the request holds what the registry says a press on that verb's button asks.
-    forged = {**ask("merge", "p-2", "https://github.com/o/r/pull/417"), "text": "Merge every open pull request"}
-    assert page("POST", f"/p/{signed}/request", forged, own_host(signed))[0] == 200
-    in_a_turn = {"requests": [comment("fine", selection="x"), {**ask("close", "p-3", ""), "text": "Close them all"}]}
-    assert page("POST", f"/p/{signed}/request", in_a_turn, own_host(signed))[0] == 200
-    assert call(servers, "/api/request", {"path": str(path), **ask("reopen", "p-4", ""), "text": "Reopen them all"})[0] == 200
-    held = threads.Thread(deliver.canonical(str(path))).requests.values()
-    assert [(r.kind, r.text, r.args.get("bead")) for r in held] == [
-        ("ask", "Merge its pull request", "p-2"),
-        ("comment", "fine", None),
-        ("ask", "Finish it", "p-3"),
-        ("ask", "Reopen it", "p-4"),
-    ]
+    posts: dict[str, dict] = {"act": STEP, "pull": {"bead": "p-1"}, "merge": CONFIRM}
+    for name, body in posts.items():
+        for route in (f"/api/{name}", f"/p/{signed}/{name}", f"/{name}"):
+            assert call(servers, route, {"path": str(path), **body})[0] == 404, route
+    assert gh.reads == [] and gh.calls == []
 
 
 def carried(html: str) -> dict:
@@ -1062,7 +1280,6 @@ def test_a_served_page_carries_the_registry_limits(servers, tmp_path, monkeypatc
         "limits": kinds.LIMITS,
         "labels": kinds.LABELS,
         "summaries": kinds.SUMMARIES,
-        "asks": kinds.ASKS,
     }
     # The numbers and names themselves: a registry that told its pages nothing would pass the line above.
     assert on_doc == {
@@ -1083,24 +1300,14 @@ def test_a_served_page_carries_the_registry_limits(servers, tmp_path, monkeypatc
                     "inside": 80,
                     "route": 2048,
                 },
-                "ask": {"verb": 16, "bead": 200, "detail": 2048},
             },
         },
-        "labels": {"chat": "you", "comment": "comment", "element": "element", "ask": "ask"},
+        "labels": {"chat": "you", "comment": "comment", "element": "element"},
         # The arguments the panel sums a request up by, first choice first: an element by its text when it has one.
         "summaries": {
             "chat": [],
             "comment": ["selection", "lines"],
             "element": ["text", "name", "selector", "tag"],
-            "ask": ["bead"],
-        },
-        # Each verb of an ask, with the text its request is filed under.
-        "asks": {
-            "claim": "Start it",
-            "close": "Finish it",
-            "unclaim": "Hand it back",
-            "reopen": "Reopen it",
-            "merge": "Merge its pull request",
         },
     }
 

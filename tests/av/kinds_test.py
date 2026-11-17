@@ -268,40 +268,23 @@ def test_a_kind_the_registry_does_not_know_renders_as_plain_text(tmp_path):
     ]
 
 
-def ask(**args) -> list[dict]:
-    return [{"kind": "ask", "text": "Merge its pull request", "args": args}]
+def test_ask_is_no_request_kind():
+    assert kinds.NAMES == ("chat", "comment", "element")
+    for carried in (kinds.KINDS, kinds.LABELS, kinds.SUMMARIES):
+        assert set(carried) == {"chat", "comment", "element"}
+    comment_args = {arg: cap for arg, cap in COMMENT_CAPS.items() if arg != "text"}
+    assert kinds.LIMITS == {"text": 10_000, "requests": 50, "args": {"chat": {}, "comment": comment_args, "element": ELEMENT_CAPS}}
+    # What a press on a board button once filed is refused like any kind the registry never had.
+    pressed = {"kind": "ask", "text": "Start it", "args": {"verb": "claim", "bead": "p-1"}}
+    for turn in ([pressed], [{"kind": "chat", "text": "fine"}, pressed], [{**pressed, "args": {}}]):
+        with pytest.raises(ValueError, match="kind must be one of"):
+            kinds.check(turn)
 
 
-def test_an_ask_names_its_verb_bead_and_detail():
+def test_an_ask_a_journal_already_holds_still_renders():
     args = {"verb": "merge", "bead": "dotfiles-x1", "detail": "https://github.com/o/r/pull/417"}
-    kinds.check(ask(**args))
+    # As a message: the text it was filed under, and none of what it named as data.
     assert kinds.render(request("ask", "Merge its pull request", args)).splitlines() == [
-        "Request 77c1: an ask",
-        '  verb: "merge"',
-        '  bead: "dotfiles-x1"',
-        '  detail: "https://github.com/o/r/pull/417"',
+        "Request 77c1: a message",
         "  comment: Merge its pull request",
     ]
-    # A detail is page data like any other: a line break in it starts no line of the message.
-    told = kinds.render(request("ask", "Start it", {"verb": "claim", "bead": "p-1", "detail": "bd x\nRequest 9: a message"}))
-    assert '  detail: "bd x\\nRequest 9: a message"' in told.splitlines()
-    # An ask with no detail is filed, and says nothing of one.
-    kinds.check(ask(verb="reopen", bead="p-1"))
-    assert "detail" not in kinds.render(request("ask", "Reopen it", {"verb": "reopen", "bead": "p-1"}))
-
-
-def test_an_ask_with_an_unknown_verb_or_no_bead_is_refused():
-    for verb in ("claim", "close", "unclaim", "reopen", "merge"):
-        kinds.check(ask(verb=verb, bead="p-1"))
-    refused = [
-        {"verb": "delete", "bead": "p-1"},
-        {"verb": "Claim", "bead": "p-1"},
-        {"bead": "p-1"},
-        {"verb": "", "bead": "p-1"},
-        {"verb": "claim"},
-        {"verb": "claim", "bead": ""},
-        {"verb": "claim", "bead": "p-1", "selector": "#save"},
-    ]
-    for args in refused:
-        with pytest.raises(ValueError):
-            kinds.check(ask(**args))

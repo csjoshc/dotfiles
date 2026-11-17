@@ -2,6 +2,7 @@
 
 import json
 import os
+import subprocess
 from pathlib import Path
 
 import pytest
@@ -63,3 +64,100 @@ def test_a_missing_gh_answers_nothing(tmp_path: Path, monkeypatch):
 
     monkeypatch.setattr(pulls.subprocess, "run", missing)
     assert pulls.read(tmp_path, tmp_path / ".pulls.json") == {}
+
+
+HEAD = "5f2c1e0d9b8a7c6d5e4f3a2b1c0d9e8f7a6b5c4d"
+# What `gh pr view 7 --json ...` prints for an open pull request.
+_VIEWED = {
+    "number": 7,
+    "title": "Add <b>the</b> thing",
+    "state": "OPEN",
+    "isDraft": False,
+    "mergeable": "MERGEABLE",
+    "baseRefName": "main",
+    "headRefOid": HEAD,
+    "url": "https://github.com/o/r/pull/7",
+}
+
+
+def _viewed(**changed) -> str:
+    return json.dumps(_VIEWED | changed)
+
+
+def _one(project: Path, number: int, view=None) -> dict:
+    read = pulls.one(project, number, view)
+    assert read is not None
+    return read
+
+
+def test_one_pull_is_read_with_what_the_panel_shows_and_the_merge_checks(tmp_path: Path, monkeypatch):
+    asked = []
+
+    def view(project, number):
+        asked.append((project, number))
+        return _viewed()
+
+    assert _one(tmp_path, 7, view) == {
+        "repo": "o/r",
+        "base": "main",
+        "number": 7,
+        "title": "Add <b>the</b> thing",
+        "state": "open",
+        "mergeable": "MERGEABLE",
+        "head": HEAD,
+    }
+    # Not kept: each read asks gh again, so a merge is checked against the pull as it is now.
+    assert _one(tmp_path, 7, view)["state"] == "open" and asked == [(tmp_path, 7)] * 2
+    # A draft is a state of its own, as in the list, and what gh says of merging comes back as gh said it.
+    states = [("OPEN", True, "draft"), ("MERGED", False, "merged"), ("CLOSED", False, "closed"), ("CLOSED", True, "closed")]
+    for state, draft, read in states:
+        assert _one(tmp_path, 7, lambda *_: _viewed(state=state, isDraft=draft))["state"] == read  # noqa: B023
+    for mergeable in ("CONFLICTING", "UNKNOWN"):
+        assert _one(tmp_path, 7, lambda *_: _viewed(mergeable=mergeable))["mergeable"] == mergeable  # noqa: B023
+    # The call itself: gh's view of that one number, in the project, under a timeout.
+    ran = []
+
+    def gh(argv, **named):
+        ran.append((argv, named["cwd"], named["timeout"]))
+        return subprocess.CompletedProcess(argv, 0, _viewed(), "")
+
+    monkeypatch.setattr(pulls.subprocess, "run", gh)
+    assert _one(tmp_path, 7)["number"] == 7
+    fields = "number,title,state,isDraft,mergeable,baseRefName,headRefOid,url"
+    assert ran == [(["gh", "pr", "view", "7", "--json", fields], tmp_path, 15)]
+
+
+@pytest.mark.parametrize(
+    "answer",
+    [
+        None,
+        "",
+        "not json",
+        '{"message": "no"}',
+        "[]",
+        _viewed(number=8),  # another pull than the one asked for
+        _viewed(number="7"),
+        _viewed(url="https://github.com/o/r/issues/7"),
+        _viewed(url="javascript:alert(1)"),
+        _viewed(headRefOid="main"),
+        _viewed(headRefOid=None),
+        _viewed(baseRefName="main:refs/heads/x"),
+        _viewed(baseRefName="-f"),
+        _viewed(baseRefName=""),
+        _viewed(title=["a"]),
+        _viewed(mergeable=None),
+    ],
+)
+def test_a_pull_gh_cannot_read_is_no_pull(tmp_path: Path, monkeypatch, answer):
+    assert pulls.one(tmp_path, 7, lambda project, number: answer) is None
+    # A gh that is missing, that fails, and that runs out of time.
+    outcomes = [FileNotFoundError("gh"), subprocess.TimeoutExpired(["gh"], 15), subprocess.CompletedProcess(["gh"], 1, _viewed(), "no")]
+    for outcome in outcomes:
+
+        def gh(argv, outcome=outcome, **named):
+            if isinstance(outcome, Exception):
+                raise outcome
+            return outcome
+
+        monkeypatch.setattr(pulls.subprocess, "run", gh)
+        assert pulls.one(tmp_path, 7) is None

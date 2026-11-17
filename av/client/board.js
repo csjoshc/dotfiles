@@ -77,6 +77,24 @@ const show = () => {
   sessionStorage.setItem(KEY, JSON.stringify({ hash: location.hash, y: scrollY }));
 };
 
+// A step button that waits for the server's answer, and the timer that puts it back without one.
+const waits = new WeakMap();
+const settle = (button, text) => {
+  clearTimeout(waits.get(button));
+  button.disabled = false;
+  button.textContent = text;
+};
+// What the server answered a step with, said by av's bridge on the button of that step: done, or what
+// bd said when it refused. bd's words are set as text. Either stays until the next press, or until the
+// board's watcher writes the page again and the frame reloads.
+document.addEventListener("av-answered", (event) => {
+  const button = event.target.closest?.("[data-av-ask]");
+  if (!button) return;
+  const { done, said } = event.detail ?? {};
+  settle(button, done ? "Done" : String(said || "Not done"));
+  button.classList.toggle("orch-refused", !done);
+});
+
 const go = (run, task) => {
   location.hash = "run=" + encodeURIComponent(run) + (task ? "&task=" + encodeURIComponent(task) : "");
 };
@@ -95,9 +113,15 @@ document.addEventListener("click", (event) => {
   }
   const ask = event.target.closest("[data-av-ask]");
   if (ask) {
-    // av's bridge reports the press to the shell, which files the request: the page says only that it was made.
-    ask.textContent = "Asked";
-    setTimeout(() => { ask.textContent = "Ask"; }, 1500);
+    // av's bridge reports the press to the shell: the page says only that it was made. A merge is
+    // shown and confirmed in the shell's panel, outside this page, and nothing comes back to the button.
+    if (ask.dataset.avAsk === "merge") return;
+    // A step is run by the av server, and its answer comes back as `av-answered` below. Until then the
+    // button takes no second press. With no answer, as in a page opened outside av, it is put back.
+    ask.textContent = "Running…";
+    ask.classList.remove("orch-refused");
+    ask.disabled = true;
+    waits.set(ask, setTimeout(() => settle(ask, "Run"), 20000));
     return;
   }
   const pick = event.target.closest("[data-task]:is(button)");

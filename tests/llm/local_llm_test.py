@@ -133,3 +133,97 @@ def test_the_health_probe_ignores_proxy_environment(monkeypatch):
     opener = llm.urllib.request.build_opener(llm.urllib.request.ProxyHandler({}))
     assert not any(isinstance(h, llm.urllib.request.ProxyHandler) and h.proxies for h in opener.handlers)
     assert not any(isinstance(h, llm.urllib.request.ProxyHandler) and h.proxies for h in llm.OPENER.handlers)
+
+
+def test_endpoint_is_saved_only_as_an_https_tailnet_origin(tmp_path, monkeypatch):
+    monkeypatch.delenv("XDG_CONFIG_HOME", raising=False)
+    path = llm.write_endpoint(tmp_path, "https://qwen.tailnet.ts.net/")
+    assert path == tmp_path / ".config/local-llm/endpoint"
+    assert path.read_text() == "https://qwen.tailnet.ts.net\n"
+    assert llm.read_endpoint(tmp_path, llm.URL) == "https://qwen.tailnet.ts.net"
+
+
+@pytest.mark.parametrize("url", [
+    "http://qwen.tailnet.ts.net", "https://qwen.example.com", "https://user@qwen.tailnet.ts.net",
+    "https://qwen.tailnet.ts.net/v1", "https://qwen.tailnet.ts.net:0", "https://qwen.tailnet.ts.net:65536",
+    "https://qwen.tailnet.ts.net?x=1", 'https://fo"o.tailnet.ts.net',
+])
+def test_endpoint_rejects_nonprivate_or_noncanonical_urls(tmp_path, url):
+    with pytest.raises(ValueError):
+        llm.write_endpoint(tmp_path, url)
+
+
+def test_endpoint_accepts_tailscale_serve_https_port(tmp_path):
+    assert llm.write_endpoint(tmp_path, "https://qwen.tailnet.ts.net:8443").read_text() == \
+        "https://qwen.tailnet.ts.net:8443\n"
+
+
+def test_default_command_starts_only_the_inference_server(monkeypatch):
+    calls = []
+    monkeypatch.setattr(llm, "up", lambda: calls.append("up"))
+    assert llm.main([]) == 0
+    assert calls == ["up"]
+
+
+def test_disconnect_restores_local_provider_selection(tmp_path, monkeypatch):
+    monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path))
+    llm.write_endpoint(Path.home(), "https://qwen.tailnet.ts.net:8443")
+    calls = []
+    def apply(*args, **kwargs):
+        calls.append(args)
+        return llm.subprocess.CompletedProcess(args, 0)
+    monkeypatch.setattr(llm.subprocess, "run", apply)
+    assert llm.main(["disconnect"]) == 0
+    assert llm.read_endpoint(Path.home(), llm.URL) == llm.URL
+    assert len(calls) == 1
+    parts = set(calls[0][0]) & {"codex.provider", "opencode.provider", "omp.provider"}
+    assert parts == {"codex.provider", "opencode.provider", "omp.provider"}
+
+
+def test_remote_status_reports_the_configured_unreachable_endpoint(tmp_path, monkeypatch, capsys):
+    monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path))
+    llm.write_endpoint(Path.home(), "https://qwen.tailnet.ts.net:8443")
+    class Offline:
+        def open(self, url, timeout):
+            assert url == "https://qwen.tailnet.ts.net:8443/health"
+            raise llm.urllib.error.URLError("offline")
+    monkeypatch.setattr(llm, "OPENER", Offline())
+    assert llm.main(["status"]) == 1
+    out = capsys.readouterr().out
+    assert "down" in out and "https://qwen.tailnet.ts.net:8443" in out
+
+
+def test_auto_up_skips_local_server_when_remote_selected(tmp_path, monkeypatch):
+    monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path))
+    llm.write_endpoint(Path.home(), "https://qwen.tailnet.ts.net:8443")
+    calls = []
+    monkeypatch.setattr(llm, "has_model", lambda: True)
+    monkeypatch.setattr(llm, "up", lambda: calls.append("up"))
+    assert llm.main(["auto-up"]) == 0
+    assert calls == []
+
+
+def test_auto_up_starts_local_server_when_model_is_present(tmp_path, monkeypatch):
+    monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path))
+    calls = []
+    monkeypatch.setattr(llm, "has_model", lambda: True)
+    monkeypatch.setattr(llm, "up", lambda: calls.append("up"))
+    assert llm.main(["auto-up"]) == 0
+    assert calls == ["up"]
+
+
+def test_auto_up_is_a_noop_without_model_files(tmp_path, monkeypatch):
+    # The path every normal bootstrap takes on a machine with no weights.
+    monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path))
+    calls = []
+    monkeypatch.setattr(llm, "has_model", lambda: False)
+    monkeypatch.setattr(llm, "up", lambda: calls.append("up"))
+    assert llm.main(["auto-up"]) == 0
+    assert calls == []
+
+
+def test_has_model_command_exit_code(monkeypatch):
+    monkeypatch.setattr(llm, "has_model", lambda: True)
+    assert llm.main(["has-model"]) == 0
+    monkeypatch.setattr(llm, "has_model", lambda: False)
+    assert llm.main(["has-model"]) == 1

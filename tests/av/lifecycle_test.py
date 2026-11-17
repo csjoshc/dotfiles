@@ -15,7 +15,7 @@ from html import unescape
 from pathlib import Path
 
 import pytest
-from avlib import board, pulls
+from avlib import act, board, pulls
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
@@ -223,26 +223,44 @@ def test_a_thread_of_work_from_scaffold_to_done_shows_in_the_right_view_at_each_
     assert {world.state(bead) for bead in (a, b, epic)} == {"done"}
 
 
-def test_an_ask_names_the_verb_of_the_command_beside_it(world: World):
+def test_a_press_on_each_step_does_what_the_command_beside_it_does(world: World, monkeypatch: pytest.MonkeyPatch):
     _thread(world)
-    calls = {"claim": "bd update {} --claim", "close": "bd close {} --reason", "unclaim": "bd unclaim {}", "reopen": "bd reopen {}"}
-    asked = set()
-    for move in ("", "bd update t-1.1 --claim", "three days", 'bd close t-1.1 --reason "x"', "merge", "bd update t-1.2 --claim"):
-        if move == "three days":
-            world.bd.pass_time(days=3)
-        elif move == "merge":
-            world.gh[7] = "merged"
-        elif move:
-            assert world.bd.run(move) == 0
-        for offer in world.offers():
-            if offer["ask"] == "merge":
-                # The pull to merge, as gh gave it: an open pull on a live task.
-                assert offer["detail"] == "https://example.test/pull/7" and world.gh[7] == "open"
-            elif offer["ask"]:
-                assert offer["command"].startswith(calls[offer["ask"]].format(offer["bead"])), offer
-                assert offer["detail"] == offer["command"]
-            asked.add(offer["ask"])
-    assert asked == {"", "claim", "close", "unclaim", "reopen", "merge"}
+    monkeypatch.setattr(act, "_bd", lambda project, argv: (world.bd.run(argv), ""))
+    drift = {"the pull merges": lambda w: w.gh.update({7: "merged"}), "three days pass": lambda w: w.bd.pass_time(days=3)}
+    seen, queue, pressed = {world.key()}, [(world.bd, dict(world.gh), "the scaffold")], set()
+    while queue:
+        tracker, listed, path = queue.pop(0)
+        world.bd, world.gh = tracker, listed
+        offers = [o for o in world.offers() if o["command"]]
+        for offer in offers:
+            if offer["ask"] in ("", "merge"):
+                continue
+            # Two copies of the tracker: the command beside the button on one, the press on the other.
+            by_hand, world.bd = copy.deepcopy(tracker), copy.deepcopy(tracker)
+            assert by_hand.run(offer["command"]) == 0
+            answer = act.step(world.root, offer["ask"], offer["bead"])
+            assert answer.done and world.bd.beads == by_hand.beads, f"{path} -> {offer}"
+            pressed.add((offer["label"], offer["ask"]))
+        moves = [(f"{o['label']} on {o['bead']}", o["command"]) for o in offers]
+        for what, command in [*moves, *((name, None) for name in drift)]:
+            world.bd, world.gh = copy.deepcopy(tracker), dict(listed)
+            if command is None:
+                drift[what](world)
+            else:
+                world.bd.run(command)
+            if world.key() not in seen and path.count("->") < 6:
+                seen.add(world.key())
+                queue.append((world.bd, dict(world.gh), f"{path} -> {what}"))
+    assert len(seen) > 20, "the walk should reach the thread's states, not stop at the first"
+    # Every step button and both fixes of the sweep were pressed somewhere on the way.
+    assert pressed == {
+        ("Start it", "claim"),
+        ("Finish it", "close"),
+        ("Hand it back", "unclaim"),
+        ("Reopen it", "reopen"),
+        ("sweep", "close"),
+        ("sweep", "unclaim"),
+    }
 
 
 @pytest.fixture()
@@ -329,3 +347,42 @@ def test_a_fix_the_tracker_refuses_stays_a_finding(world: World, monkeypatch: py
         assert world.bd.beads[task]["status"] == "open"
     # No memory of the refusal: the same close is asked for on each refresh.
     assert asked == [["bd", "close", task, "--reason", "PR #7 merged"]] * 2
+
+
+def test_a_task_merged_from_the_board_is_closed_by_the_next_refresh(world: World, fixes, monkeypatch: pytest.MonkeyPatch):
+    task = world.bd.create("one task", external_ref="gh-7")
+    world.bd.run(f"bd update {task} --claim")
+    world.gh[7] = "open"
+    head = "5f2c1e0d9b8a7c6d5e4f3a2b1c0d9e8f7a6b5c4d"
+    ran: list[list[str]] = []
+
+    def view(_project: Path, number: int) -> str:
+        [listed] = [pull for pull in json.loads(world.listed(world.root)) if pull["number"] == number]
+        seen = {"title": "t", "mergeable": "MERGEABLE", "baseRefName": "main", "headRefOid": head, "url": f"https://github.com/o/r/pull/{number}"}
+        return json.dumps(listed | seen)
+
+    def run(_project: Path, argv: list[str], _timeout: float) -> tuple[int, str]:
+        ran.append(argv)
+        if argv[0] == "gh":
+            world.gh[int(argv[3])] = "merged"  # what GitHub does with the merge call
+        return 0, ""
+
+    def ask(argv: list[str], _timeout: float) -> tuple[int, str]:
+        ran.append(argv)
+        return 0, "Merge\n"  # the owner, asked in the dialog at the machine, answers Merge
+
+    monkeypatch.setattr(pulls, "_view", view)
+    monkeypatch.setattr(act, "_run", run)
+    monkeypatch.setattr(act, "_ask", ask)
+    # The board offers the merge of the open pull, by the bead alone.
+    assert 'data-av-ask="merge"' in _refreshed(world) and fixes == []
+    # Confirmed in the panel: the server's own merge, for the number the panel showed.
+    assert act.merge(world.root, task, 7).done
+    assert ran[-1] == ["gh", "pr", "merge", "7", "--merge", "--match-head-commit", head]
+    assert [argv[0] for argv in ran] == ["git", "git", "osascript", "gh"]
+    # The merge leaves the tracker alone; the refresh that follows closes the task, naming the pull.
+    assert world.bd.beads[task]["status"] == "in_progress" and fixes == []
+    html = _refreshed(world)
+    assert fixes == [["bd", "close", task, "--reason", "PR #7 merged"]]
+    assert world.bd.beads[task]["status"] == "closed"
+    assert _shown(html, task) == "done" and 'data-av-ask="merge"' not in html

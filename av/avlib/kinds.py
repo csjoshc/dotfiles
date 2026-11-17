@@ -46,8 +46,6 @@ class Kind:
     # What it points at, in a few words: the panel shows the first of these arguments a request holds.
     summary: tuple[str, ...]
     data: Callable[[dict[str, Any]], list[str]]  # args -> a labelled line for each value the request holds
-    # An argument that must be one of a few values, and those values: a request without one of them is refused.
-    one_of: tuple[str, tuple[str, ...]] | None = None
 
 
 # json.dumps escapes U+0000 to U+001F. These are the control characters it leaves as they are, and
@@ -84,20 +82,6 @@ def _element_data(args: dict[str, Any]) -> list[str]:
     return element + ([about] if about else []) + ([f"path: {_quoted(path)}"] if path else [])
 
 
-def _ask_data(args: dict[str, Any]) -> list[str]:
-    return [f"{name}: {_quoted(args[name])}" for name in ("verb", "bead", "detail") if args.get(name)]
-
-
-# What a press on a board button asks the agent to do to one bead, and the text its request is filed
-# under: a press types nothing. skills/av/SKILL.md says what an agent does with each verb.
-ASKS = {
-    "claim": "Start it",
-    "close": "Finish it",
-    "unclaim": "Hand it back",
-    "reopen": "Reopen it",
-    "merge": "Merge its pull request",
-}
-
 KINDS = {
     "chat": Kind(label="you", reads_as="a message", caps={}, needs_one_of=(), summary=(), data=_no_data),
     "comment": Kind(
@@ -128,17 +112,6 @@ KINDS = {
         summary=("text", "name", "selector", "tag"),
         data=_element_data,
     ),
-    # A button of the board page was pressed. Only that page files one (server.py); `detail` is the
-    # command the board suggests, or the pull request's address, and is data like the rest.
-    "ask": Kind(
-        label="ask",
-        reads_as="an ask",
-        caps={"verb": 16, "bead": 200, "detail": 2048},
-        needs_one_of=("bead",),
-        summary=("bead",),
-        data=_ask_data,
-        one_of=("verb", tuple(ASKS)),
-    ),
 }
 NAMES = tuple(KINDS)
 # What every page carries to its client: each cap, the panel's label for each kind, and the arguments
@@ -152,7 +125,7 @@ def render(req: Filed) -> str:
     """A request as the agent reads it: its request line, a labelled line for each value it took
     from a page, then the user's text after `comment:`. Nothing is checked here: a journal renders
     whatever it holds. A kind this registry does not know reads as a chat does, so an older av can
-    still read a journal a newer one wrote."""
+    still read a journal a newer one wrote, and a newer one a kind that has since been removed."""
     kind = KINDS.get(req.kind, KINDS["chat"])
     head = f"Request {req.id}"
     if req.reply_to:
@@ -202,7 +175,5 @@ def _check_request(item: Any) -> None:
             raise ValueError(f"a {name} request takes no {arg}")
         if not isinstance(value, str) or len(value) > kind.caps[arg]:
             raise ValueError(f"{arg} must be a string of at most {kind.caps[arg]} characters")
-    if kind.one_of and args.get(kind.one_of[0]) not in kind.one_of[1]:
-        raise ValueError(f"{kind.one_of[0]} must be one of {kind.one_of[1]}")
     if kind.needs_one_of and not any(args.get(arg) for arg in kind.needs_one_of):
         raise ValueError(f"a {name} request needs one of: {', '.join(kind.needs_one_of)}")

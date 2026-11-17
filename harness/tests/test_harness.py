@@ -41,6 +41,7 @@ class HarnessCase(unittest.TestCase):
         self.home = Path(tmp.name)
         self.env = dict(os.environ)  # the root conftest.py already dropped tests/caller_env.txt
         self.env["HOME"] = str(self.home)
+        self.env.pop("XDG_CONFIG_HOME", None)
         # A real agent CLI on PATH counts as installed and would create its root in the throwaway home.
         path = self.env.get("PATH", "").split(os.pathsep)
         hidden = (*AGENTS, "cc-safety-net")  # a real global guard would be found instead of the test's
@@ -887,6 +888,20 @@ class DenyTests(HarnessCase):
         self.apply("opencode.provider")
         self.assertEqual(self.apply("--check", "opencode.provider").returncode, 0)
 
+    def test_opencode_provider_uses_the_saved_tailnet_endpoint(self):
+        link = self.home / ".local/bin/qwen-38"
+        link.parent.mkdir(parents=True, exist_ok=True)
+        link.symlink_to(REPO / "llm/local_llm.py")
+        endpoint = self.home / ".config/local-llm/endpoint"
+        endpoint.parent.mkdir(parents=True)
+        endpoint.write_text("https://qwen.tailnet.ts.net\n")
+        config = self.home / ".config/opencode/opencode.json"
+        config.parent.mkdir(parents=True)
+        config.write_text("{}")
+        self.apply("opencode.provider")
+        provider = json.loads(config.read_text())["providers"]["llamacpp"]
+        self.assertEqual(provider["settings"]["baseURL"], "https://qwen.tailnet.ts.net/v1")
+
 
 class CodexNotifyTests(HarnessCase):
     def setUp(self):
@@ -982,6 +997,16 @@ class CodexProviderTests(HarnessCase):
         self.assertEqual(self.profile.read_text(), 'model = "qwen-38"\nmodel_provider = "llamacpp"\n')
         self.assertEqual(self.apply("--check", "codex.provider").returncode, 0)
 
+    def test_provider_uses_the_saved_tailnet_endpoint(self):
+        self.opt_in()
+        endpoint = self.home / ".config/local-llm/endpoint"
+        endpoint.parent.mkdir(parents=True)
+        endpoint.write_text("https://qwen.tailnet.ts.net\n")
+        self.config.parent.mkdir(parents=True, exist_ok=True)
+        self.apply("codex.provider")
+        provider = tomllib.loads(self.config.read_text())["model_providers"]["llamacpp"]
+        self.assertEqual(provider["base_url"], "https://qwen.tailnet.ts.net/v1")
+
     def test_provider_keeps_user_tables_and_reports_drift(self):
         self.opt_in()
         self.config.write_text('model = "gpt-5"\n\n[model_providers.mine]\nname = "kept"\n\n[mcp_servers.x]\ncommand = "y"\n')
@@ -1060,6 +1085,14 @@ class OmpProviderTests(HarnessCase):
         self.assertEqual(self.entry(), {"baseUrl": "http://127.0.0.1:8089", "api": "openai-responses",
                                         "auth": "none", "discovery": {"type": "llama.cpp"}})
         self.assertEqual(self.apply("--check", "omp.provider").returncode, 0)
+
+    def test_provider_uses_the_saved_tailnet_endpoint(self):
+        self.opt_in()
+        endpoint = self.home / ".config/local-llm/endpoint"
+        endpoint.parent.mkdir(parents=True)
+        endpoint.write_text("https://qwen.tailnet.ts.net\n")
+        self.apply("omp.provider")
+        self.assertEqual(self.entry()["baseUrl"], "https://qwen.tailnet.ts.net")
 
     def test_provider_keeps_user_providers_and_reports_drift(self):
         self.opt_in()
