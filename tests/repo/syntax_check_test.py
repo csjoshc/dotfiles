@@ -37,3 +37,11 @@ def test_a_powershell_script_parses(tmp_path):
     script = tmp_path / "setup.ps1"
     script.write_text("param([switch] $Check)\nif ($Check) { Write-Output 'ok' }\n")
     assert syntax_check.check(str(script)) == ""
+
+
+@needs_pwsh
+def test_a_powershell_script_that_does_not_parse_fails_with_the_parsers_reason(tmp_path):
+    script = tmp_path / "setup.ps1"
+    script.write_text("function Broken {\n  if ($true) { 'x'\n")
+    reason = syntax_check.check(str(script))
+    assert reason and "Missing closing" in reason
