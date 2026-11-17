@@ -30,6 +30,7 @@ The file on disk is the source of truth: the page re-renders when it changes, so
    A Devin session gets them with the user's next message, so ask the user to send any message in this pane once they have commented.
 
 Every page has a light/dark toggle at the top of the panel; with no choice made the page follows the system.
+The choice is one for every page: the av server keeps it, so a doc, an HTML page and the board all open in it, and a page that is already open takes it at its next load.
 The button at the panel's top left folds it to a rail, and its left edge drags to set its width; a window under 720px wide opens with the panel folded, and `c` still starts a comment there.
 A doc, a diff and the board follow it. An HTML page you write follows it when its dark and light colours hang on `:root[data-av-theme="dark"]` and `:root[data-av-theme="light"]` (no attribute: the system decides); an app is left as it is.
 
@@ -78,6 +79,8 @@ It reaches no agent: the button shows what `bd` answered, and what `bd` refused 
 The `Merge` button beside an open pull request merges nothing at the press: av's panel, outside the page, shows the pull request as `gh` reads it (repository, base branch, number, title, state), and nothing merges without `Confirm merge` there.
 The av server then checks it again (open, not a draft, mergeable, containing its base), or says in the panel which check stopped it.
 Last, it asks the user in a dialog on the machine's own screen (macOS, naming the repository, base, number and title; Cancel is the default) and merges that one number only on `Merge` there: Cancel, a closed dialog, no answer in 120 seconds, or a machine that cannot show the dialog merges nothing, and the panel says which.
+After a merge that ran, the server fast-forwards the repo's primary checkout (one `git pull --ff-only` of its branch from `origin`) and the panel says so after `gh`'s line.
+It is skipped, and the panel says why, when that checkout is not on the default branch, the pull request merged into another branch, a tracked file has a change (untracked files do not count), or git refuses the fast-forward; the merge is done either way.
 No button of the board files a request to you, and none is yours to press: a merge from the board is the user's own act, and the merge gate still stops yours.
 A `c`-pick on a graph node, a table row or the task details lands the bead id in the request (its `name`); answer it by acting on the bead with `bd`, not by editing the page.
 The graph and the table run in dependency order (`bd dep add <later> <earlier>`), a live parent gets a tab of its own, and the task details link the ticket file a bead names (`bd update <id> --spec-id <path.md>`).

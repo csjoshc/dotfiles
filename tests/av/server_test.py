@@ -7,12 +7,13 @@ import json
 import os
 import queue
 import socket
+import threading
 import urllib.parse
 from html.parser import HTMLParser
 from pathlib import Path
 
 import pytest
-from avlib import act, board, claude, core, deliver, kinds, pulls, registry, render, server, subjects, threads
+from avlib import act, board, claude, core, deliver, kinds, pulls, registry, render, restart, server, subjects, threads
 from opened import open_page
 
 pytestmark = pytest.mark.pure
@@ -992,7 +993,9 @@ class Bd:
         self.calls: list[tuple[Path, list[str]]] = []
         self.answer = (0, "claimed p-1\n")
         # contract: av/avlib/board.py, _bd(project, *args) -> str | None: bd's output, here of `bd export`.
-        monkeypatch.setattr(board, "_bd", lambda project, *args: json.dumps({"_type": "issue", "id": "p-1"}) + "\n")
+        # It answers nothing else, so the refresh a step makes finds no tracker and leaves the test's page.
+        exported = json.dumps({"_type": "issue", "id": "p-1"}) + "\n"
+        monkeypatch.setattr(board, "_bd", lambda project, *args: exported if args == ("export",) else None)
         # contract: av/avlib/act.py, _bd(project, argv) -> (exit status, what bd printed).
         monkeypatch.setattr(act, "_bd", self.run)
 
@@ -1103,7 +1106,8 @@ MERGE_CALL = ["gh", "pr", "merge", "7", "--merge", "--match-head-commit", HEAD]
 
 class Gh:
     """A project whose tracker holds `p-1`, tracking pull 7, with gh and git as act reaches them: `reads` is
-    the numbers gh was asked to show, `calls` every call the runner got. Every check of a merge holds."""
+    the numbers gh was asked to show, `calls` every call the runner got. Every check of a merge holds, and
+    the project is no git checkout, so nothing is fast-forwarded after one (act_test.py has the rest)."""
 
     def __init__(self, monkeypatch) -> None:
         self.calls: list[tuple[Path, list[str]]] = []
@@ -1120,7 +1124,8 @@ class Gh:
         }
         bead = {"_type": "issue", "id": "p-1", "external_ref": "gh-7"}
         # contract: av/avlib/board.py, _bd(project, *args) -> str | None: bd's output, here of `bd export`.
-        monkeypatch.setattr(board, "_bd", lambda project, *args: json.dumps(bead) + "\n")
+        # It answers nothing else, so the refresh a merge makes finds no tracker and asks gh for no list.
+        monkeypatch.setattr(board, "_bd", lambda project, *args: json.dumps(bead) + "\n" if args == ("export",) else None)
         # contract: av/avlib/pulls.py, _view(project, number) -> str | None: what `gh pr view` printed.
         monkeypatch.setattr(pulls, "_view", self.view)
         # contract: av/avlib/act.py, _run(project, argv, timeout) -> (exit status, what the call printed).
@@ -1135,6 +1140,8 @@ class Gh:
 
     def run(self, project: Path, argv: list[str], timeout: float) -> tuple[int, str]:
         self.calls.append((project, argv))
+        if argv[:2] == ["git", "worktree"]:
+            return 128, "fatal: not a git repository\n"
         return 0, "merged it\n" if argv[0] == "gh" else ""
 
     def merges(self) -> list[tuple[Path, list[str]]]:
@@ -1170,10 +1177,13 @@ def test_a_merge_posted_by_a_boards_shell_runs_once_in_its_project(servers, tmp_
     # Whatever else the post holds is no part of the call.
     more = {**CONFIRM, "detail": "--admin", "repo": "evil/r", "base": "release"}
     status, content_type, body = page("POST", f"/p/{signed}/merge", more, own_host(signed))
-    assert (status, content_type, json.loads(body)) == (200, "application/json", {"done": True, "said": "merged it"})
+    left = "The checkout was left alone: git could not name the project's primary checkout: fatal: not a git repository."
+    assert (status, content_type, json.loads(body)) == (200, "application/json", {"done": True, "said": f"merged it. {left}"})
     assert gh.merges() == [(project, MERGE_CALL)]
-    # Each call ran in the board's project, the merge call last.
-    assert [project_of for project_of, _ in gh.calls] == [project] * 3 and gh.calls[-1][1] == MERGE_CALL
+    # Each call ran in the board's project: the merge call after its two checks, then the one question of
+    # where the primary checkout is.
+    assert [project_of for project_of, _ in gh.calls] == [project] * 4 and gh.calls[2][1] == MERGE_CALL
+    assert gh.calls[3][1] == ["git", "worktree", "list", "--porcelain"]
     assert not threads.Thread(deliver.canonical(str(path))).requests
     # A check that fails is an answer too, and merges nothing more.
     gh.pull["isDraft"] = True
@@ -1507,3 +1517,311 @@ def test_a_held_app_request_is_handed_over_at_the_next_hook(servers, tmp_path):
     ]
     _, second = call(servers, "/api/hook", {"event": "Stop", **hook})
     assert json.loads(second)["notices"] == []
+
+
+def show(servers, subject, **session) -> dict:
+    """What /api/show answers for the file `subject`: the page's signed id, its URL and the session bound."""
+    status, shown = call(servers, "/api/show", {"path": str(subject), **session})
+    assert status == 200
+    return json.loads(shown)
+
+
+def address(shown: dict) -> tuple[str, str]:
+    return shown["id"], shown["url"]
+
+
+def test_a_board_opened_again_keeps_its_address(servers, tmp_path):
+    path = board_page(tmp_path / "proj")
+    first = show(servers, path)
+    assert address(show(servers, path)) == address(first)
+    assert registry.load_pages() == {first["id"].partition(".")[0]: deliver.canonical(str(path))}
+
+
+def test_a_board_keeps_its_address_across_a_server_restart(servers, listeners, tmp_path):
+    path = board_page(tmp_path / "proj")
+    first = show(servers, path)
+    start, stop = listeners
+    stop()
+    start()
+    assert address(show(servers, path)) == address(first)
+    status, _, shell = page("GET", f"/p/{first['id']}/", host=own_host(first["id"]))
+    assert status == 200 and "data-board" in tags(shell.decode(), "iframe")[0]
+
+
+def test_the_boards_of_two_repos_keep_an_address_each(servers, tmp_path):
+    one, other = board_page(tmp_path / "one"), board_page(tmp_path / "other")
+    first = [address(show(servers, path)) for path in (one, other)]
+    # Opened again in the other order: which board was opened last decides nothing.
+    again = [address(show(servers, path)) for path in (other, one)]
+    assert again == first[::-1]
+    assert first[0][0] != first[1][0] and first[0][1] != first[1][1]
+
+
+def test_a_board_opened_again_is_bound_to_the_session_that_opened_it(servers, tmp_path):
+    path = board_page(tmp_path / "proj")
+    subject = deliver.canonical(str(path))
+    first = show(servers, path, harness="claude", session_id="sess-1", pid=1)
+    assert (first["agent"], registry.bound(subject)) == ("sess-1", "sess-1")
+    again = show(servers, path, harness="claude", session_id="sess-2", pid=2)
+    assert address(again) == address(first)
+    assert (again["agent"], registry.bound(subject)) == ("sess-2", "sess-2")
+
+
+def test_a_board_whose_page_was_reaped_gets_an_address_that_then_holds(servers, tmp_path):
+    path = board_page(tmp_path / "proj")
+    first = show(servers, path)
+    # Its thread quiet for longer than a page is kept: the sweep drops the page's row.
+    server.sweep_stale(threads.journal_path(deliver.canonical(str(path))).stat().st_mtime + server.STALE_SECONDS + 1)
+    assert registry.load_pages() == {}
+    second = show(servers, path)
+    assert second["id"] != first["id"] and second["url"] != first["url"]
+    assert address(show(servers, path)) == address(second)
+    assert list(registry.load_pages()) == [second["id"].partition(".")[0]]
+
+
+def test_a_file_that_is_no_board_gets_a_page_per_opening(servers, tmp_path):
+    # red-first: exempt pins what stays as it was, a page per opening for every file that is no board
+    subject = tmp_path / "doc.md"
+    subject.write_text("# hi\n")
+    first, second = show(servers, subject), show(servers, subject)
+    assert first["id"] != second["id"] and first["url"] != second["url"]
+    assert len(registry.load_pages()) == 2
+
+
+@pytest.fixture()
+def two_pages(servers, tmp_path, monkeypatch):
+    """A markdown doc and an HTML page, each open: (signed id, host) of the doc's shell and of the page's.
+    They are on two origins, 127.0.0.1 and the page's own hostname."""
+    # contract: av/avlib/render.py, render_markdown(path) -> str: the body HTML cmark-gfm prints.
+    monkeypatch.setattr(render, "render_markdown", lambda path: "<h1>Plan</h1>\n")
+    doc, report = tmp_path / "plan.md", tmp_path / "report.html"
+    doc.write_text("# Plan\n")
+    report.write_text("<p>Sales rose.</p>")
+    signed = open_page(report)
+    return (open_page(doc), f"{core.HOST}:{core.page_port()}"), (signed, own_host(signed))
+
+
+def served_theme(shell: tuple[str, str]) -> str:
+    """The theme a shell page is served with, read where the palette reads it: `data-av-theme` on the root
+    element. "" when the page carries none, and so follows the system."""
+    signed, host = shell
+    status, _, body = page("GET", f"/p/{signed}/", host=host)
+    assert status == 200
+    roots = tags(body.decode(), "html")
+    assert len(roots) <= 1
+    return roots[0].get("data-av-theme", "") if roots else ""
+
+
+def choose(shell: tuple[str, str], theme, headers=None) -> int:
+    signed, host = shell
+    return page("POST", f"/p/{signed}/theme", {"theme": theme}, host, headers)[0]
+
+
+def test_a_theme_chosen_on_one_page_is_served_to_every_page(two_pages, listeners, tmp_path):
+    doc, report = two_pages
+    assert [served_theme(shell) for shell in two_pages] == ["", ""]
+    assert choose(doc, "light") == 200
+    assert [served_theme(shell) for shell in two_pages] == ["light", "light"]
+    # A page opened after the choice has it too, and so does the board, a framed page like the report.
+    later = open_page(board_page(tmp_path / "proj"))
+    assert served_theme((later, own_host(later))) == "light"
+    # The shell of an HTML page chooses for the doc as well, and the last choice is the one.
+    assert choose(report, "dark") == 200
+    assert [served_theme(shell) for shell in two_pages] == ["dark", "dark"]
+    # The choice is the server's, kept in its state: it is still served once the listeners are back.
+    start, stop = listeners
+    stop()
+    start()
+    assert [served_theme(shell) for shell in two_pages] == ["dark", "dark"]
+
+
+def test_a_forgotten_theme_choice_leaves_pages_on_the_systems(two_pages):
+    doc, report = two_pages
+    assert choose(report, "dark") == 200 and served_theme(doc) == "dark"
+    assert choose(doc, "") == 200
+    assert [served_theme(shell) for shell in two_pages] == ["", ""]
+    # Forgetting when nothing is chosen is no error.
+    assert choose(doc, "") == 200 and served_theme(report) == ""
+
+
+def test_a_post_that_is_not_the_shells_own_changes_no_theme(two_pages):
+    assert choose(two_pages[0], "dark") == 200
+    for shell in two_pages:
+        host = shell[1]
+        name = host.partition(":")[0]
+        not_from_the_shell = {
+            "no Origin": {"Origin": None},
+            "the origin of another site": {"Origin": "http://evil.example"},
+            # Where the page's own frame is: what a script of the page itself would send.
+            "the shell's host with the content port": {"Origin": f"http://{name}:{core.content_port()}"},
+            "no Sec-Fetch-Site": {"Sec-Fetch-Site": None},
+            "a same-site post": {"Sec-Fetch-Site": "same-site"},
+            "a cross-site post": {"Sec-Fetch-Site": "cross-site"},
+            "plain text": {"Content-Type": "text/plain"},
+            "a form's fields": {"Content-Type": "application/x-www-form-urlencoded"},
+            "no content type": {"Content-Type": None},
+        }
+        for what, header in not_from_the_shell.items():
+            for theme in ("light", ""):
+                assert choose(shell, theme, header) == 403, (what, host)
+        assert [served_theme(each) for each in two_pages] == ["dark", "dark"], host
+    # No route of the API takes a theme.
+    for route in ("/api/theme", f"/p/{two_pages[0][0]}/theme", "/theme"):
+        assert call(core.api_port(), route, {"theme": "light"})[0] in (403, 404), route
+    assert served_theme(two_pages[0]) == "dark"
+
+
+@pytest.mark.parametrize(
+    "theme",
+    ["sepia", "Light", "dark ", " ", 1, 0, None, True, ["light"], {"light": 1}, '"><script>alert(1)</script>', "light\ndark"],
+)
+def test_a_theme_that_is_neither_light_nor_dark_is_refused(two_pages, theme):
+    doc, report = two_pages
+    assert choose(doc, "light") == 200
+    for shell in two_pages:
+        assert choose(shell, theme) == 400
+    # So is a post that names no theme, and one that is no object.
+    assert page("POST", f"/p/{doc[0]}/theme", {}, doc[1])[0] == 400
+    assert page("POST", f"/p/{doc[0]}/theme", ["light"], doc[1])[0] == 400
+    assert [served_theme(shell) for shell in two_pages] == ["light", "light"]
+
+
+@pytest.mark.parametrize("held", ["sepia", "", "light dark", '"><script>alert(1)</script>', "LIGHT", b"\xff\xfe\x00", "a directory"])
+def test_a_theme_file_that_holds_anything_else_reads_as_no_choice(two_pages, held):
+    doc, report = two_pages
+    assert choose(doc, "light") == 200 and server.theme_path().read_text().strip() == "light"
+    if held == "a directory":
+        server.theme_path().unlink()
+        server.theme_path().mkdir()
+    else:
+        server.theme_path().write_bytes(held if isinstance(held, bytes) else held.encode())
+    for shell in two_pages:
+        signed, host = shell
+        assert served_theme(shell) == ""
+        assert b"alert(1)" not in page("GET", f"/p/{signed}/", host=host)[2]
+
+
+# --- a restart onto changed code: what holds it back --------------------------------
+
+
+def health() -> tuple[int, dict]:
+    c = http.client.HTTPConnection(core.HOST, core.api_port(), timeout=5)
+    c.request("GET", "/health", headers={"Authorization": f"Bearer {core.token()}"})
+    r = c.getresponse()
+    status, body = r.status, r.read()
+    return status, json.loads(body)
+
+
+def test_health_reports_the_code_version_the_process_runs(servers, monkeypatch):
+    assert api(servers, "GET", "/health") == 401
+    running = restart.version()
+    assert health() == (200, {"ok": True, "version": running})
+    # What is on disk now is another matter: the answer is what this process read when it started.
+    # contract: av/avlib/restart.py, version(root) -> str and on_disk() -> str | None: digests of the code.
+    monkeypatch.setattr(restart, "version", lambda *root: "later")
+    monkeypatch.setattr(restart, "on_disk", lambda: "later")
+    assert health() == (200, {"ok": True, "version": running})
+
+
+@pytest.fixture()
+def starts(monkeypatch):
+    """The starts of a next process, each as the ports of the listeners it was handed. None is started: the
+    one in a test fails, so the listeners of the test go on serving."""
+    made: list[list[int]] = []
+
+    def start(listening):
+        made.append([held.getsockname()[1] for held in listening])
+        return "a test starts no process"
+
+    # contract: av/avlib/restart.py, start(listening sockets) -> None once the next process serves, or why it failed.
+    monkeypatch.setattr(restart, "start", start)
+    monkeypatch.setattr(server, "_REFUSED", None)
+    return made
+
+
+@pytest.fixture()
+def changed(monkeypatch, starts):
+    """Code on disk that is not what this process runs, with `starts`."""
+    # contract: av/avlib/restart.py, on_disk() -> str | None: the version of the code on disk now.
+    monkeypatch.setattr(restart, "on_disk", lambda: "changed")
+    return starts
+
+
+def test_a_server_whose_code_did_not_change_starts_no_restart(servers, starts):
+    for _ in range(3):
+        server.restart_when_idle()
+    assert starts == []
+    assert health()[0] == 200
+
+
+def held_press(route, body, signed):
+    """A press posted to a board's shell on a thread of its own: (the thread, its answers)."""
+    answers: list[tuple] = []
+    press = threading.Thread(target=lambda: answers.append(page("POST", f"/p/{signed}/{route}", body, own_host(signed))))
+    press.start()
+    return press, answers
+
+
+def test_a_restart_waits_for_a_step_in_flight_and_its_answer(servers, tmp_path, monkeypatch, changed, capsys):
+    Bd(monkeypatch)
+    running, finish = threading.Event(), threading.Event()
+
+    def bd(project, argv):
+        running.set()
+        assert finish.wait(10)
+        return 0, "claimed p-1\n"
+
+    monkeypatch.setattr(act, "_bd", bd)
+    signed = open_page(board_page(tmp_path / "proj"))
+    server.restart_when_idle()
+    assert len(changed) == 1  # idle: the changed code is tried, and that version is not tried again
+    monkeypatch.setattr(server, "_REFUSED", None)
+    press, answers = held_press("act", STEP, signed)
+    assert running.wait(10)
+    server.restart_when_idle()
+    assert len(changed) == 1 and server.in_flight() == 1
+    finish.set()
+    press.join(10)
+    assert answers[0][0] == 200 and json.loads(answers[0][2]) == {"done": True, "said": "claimed p-1"}
+    server.restart_when_idle()
+    assert changed[1:] == [list(core.ports())]
+    # The start failed: the log says so once, and that version is left alone.
+    server.restart_when_idle()
+    assert len(changed) == 2
+    said = [line for line in capsys.readouterr().out.splitlines() if "failed" in line]
+    assert len(said) == 2 and "a test starts no process" in said[1] and server.VERSION in said[1]
+
+
+def test_a_restart_waits_for_a_merge_at_its_dialog(servers, tmp_path, monkeypatch, changed):
+    gh = Gh(monkeypatch)
+    asked, answer = threading.Event(), threading.Event()
+
+    def ask(argv, timeout):
+        asked.set()
+        assert answer.wait(10)
+        return 0, "Merge\n"
+
+    monkeypatch.setattr(act, "_ask", ask)
+    signed = open_page(board_page(tmp_path / "proj"))
+    press, answers = held_press("merge", CONFIRM, signed)
+    assert asked.wait(10)
+    server.restart_when_idle()
+    assert changed == [] and gh.merges() == []
+    answer.set()
+    press.join(10)
+    # The merge ran, and so did what follows it: the question of where the checkout to fast-forward is.
+    assert answers[0][0] == 200 and json.loads(answers[0][2])["done"] is True
+    assert gh.calls[-1][1] == ["git", "worktree", "list", "--porcelain"]
+    server.restart_when_idle()
+    assert len(changed) == 1
+
+
+def test_an_open_event_stream_does_not_hold_a_restart_back(servers, tmp_path, changed):
+    signed = open_page(board_page(tmp_path / "proj"))
+    sse = http.client.HTTPConnection(core.HOST, core.page_port(), timeout=5)
+    sse.request("GET", f"/p/{signed}/events", headers={"Host": own_host(signed)})
+    stream = sse.getresponse()
+    assert stream.status == 200 and stream.fp.readline().startswith(b"event: thread")
+    server.restart_when_idle()
+    assert len(changed) == 1
+    sse.close()

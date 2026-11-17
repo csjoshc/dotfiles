@@ -169,3 +169,31 @@ def test_the_panel_holds_a_hidden_merge_confirm_outside_the_frame():
     assert [tag for tag, _, _, tags in found if "iframe" in tags] == []
     # Every shell has the one panel, so the section is in each, and only a board's shell is told of a press.
     assert 'id="av-merge"' in pages.doc_page("t", "", "s.ig")
+
+
+def test_a_shell_carries_the_chosen_theme():
+    def roots(html: str) -> list[dict]:
+        found: list[dict] = []
+
+        class Tags(HTMLParser):
+            def handle_starttag(self, tag, attrs):
+                if tag == "html":
+                    found.append(dict(attrs))
+
+        Tags().feed(html)
+        return found
+
+    def shells(**named) -> list[str]:
+        framed = [pages.framed_page("report.html", ADDRESS, "s.ig", **named, **more) for more in ({}, {"app": True}, {"steps": act.CLIENT})]
+        return [pages.doc_page("t", "<p>hi</p>", "s.ig", **named), *framed]
+
+    # The palette's variables are set on the root, and read the choice there (colour_variables).
+    assert ':root[data-av-theme="light"]' in pages.colour_variables() and ':root:not([data-av-theme="dark"])' in pages.colour_variables()
+    for theme in ("light", "dark"):
+        for html in shells(theme=theme):
+            assert roots(html) == [{"data-av-theme": theme}]
+            # The page is otherwise the one served with no choice.
+            assert html.replace(f'<html data-av-theme="{theme}">\n', "") in shells()
+    # With no choice a shell says nothing of a theme, and the system's setting decides.
+    for html in [*shells(), *shells(theme="")]:
+        assert "data-av-theme=" not in html.split("</style>")[1] and all("data-av-theme" not in root for root in roots(html))

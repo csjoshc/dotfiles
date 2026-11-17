@@ -1883,6 +1883,46 @@ def test_the_theme_toggle_tells_a_framed_page_and_a_page_that_loads_later(page, 
     wait_for(lambda: passage_on(page, 0) == "theme system", "the framed page to follow the system again")
 
 
+@pytest.mark.skipif(not shutil.which("cmark-gfm"), reason="missing: cmark-gfm")
+def test_a_theme_chosen_on_one_page_shows_on_a_page_of_another_origin(show, page, tmp_path):
+    doc, site = tmp_path / "plan.md", tmp_path / "site"
+    doc.write_text("# Plan\n\nShip it.\n")
+    site.mkdir()
+    # A page av wrote takes its colours from `data-av-theme` on its root; this one shows what its root says.
+    says = """const say = () => { state.textContent = "theme " + (document.documentElement.dataset.avTheme ?? "system") }
+      new MutationObserver(say).observe(document.documentElement, { attributes: true })
+      say()"""
+    (site / "report.html").write_text(html_page(*shows(0, says)))
+    doc_url, report_url = show(doc), show(site / "report.html")
+    # Two origins, so no store of the browser is shared by the two pages.
+    assert urllib.parse.urlsplit(doc_url).hostname != urllib.parse.urlsplit(report_url).hostname
+
+    def shell_shows():
+        root = "document.documentElement.dataset"
+        frame = 'document.querySelector(".av-frame")?.style.colorScheme ?? ""'
+        return page("eval", f"[{root}.avTheme ?? '', {root}.avShown, {frame}, {GROUND}]")["result"]
+
+    page("open", doc_url)
+    page("set", "media", "dark")
+    _, _, _, dark_ground = start = shell_shows()
+    assert start[:3] == ["", "dark", ""]
+    page("click", "#av-theme")
+    chosen, showing, _, light_ground = shell_shows()
+    assert (chosen, showing) == ("light", "light") and light_ground != dark_ground
+    # The page on its own hostname, opened after the choice: its shell and its frame are light, with the system on dark.
+    page("open", report_url)
+    wait_for(lambda: passage_on(page, 0) == "theme light", "the framed page to be told the theme")
+    assert shell_shows() == ["light", "light", "light", light_ground]
+    page("reload")
+    wait_for(lambda: passage_on(page, 0) == "theme light", "the reloaded page to be told the theme")
+    assert shell_shows() == ["light", "light", "light", light_ground]
+    # Forgotten there, the choice is gone for the doc too: both follow the system again.
+    page("click", "#av-theme")
+    wait_for(lambda: passage_on(page, 0) == "theme system", "the framed page to follow the system again")
+    page("open", doc_url)
+    assert wait_for(lambda: shell_shows() == ["", "dark", "", dark_ground], "the doc to follow the system")
+
+
 def panel_width(page) -> float:
     return page("eval", 'document.querySelector("#av-panel").getBoundingClientRect().width')["result"]
 
@@ -2069,6 +2109,8 @@ def ask_button(button: str = "") -> tuple[str, ...]:
 # A `bd` for the server the test starts, which is a process of its own: first on its PATH. It holds two
 # beads, p-1 tracking pull 7 and p-2 tracking pull 8, and writes the directory and the arguments of every
 # call to a file. With a file `refuses` beside it, it refuses every call but `export` in that file's words.
+# It never says what is ready, and that question is not written down: the refresh a press makes finds no
+# tracker it can read, so the page a test wrote stays, and the calls are the writes alone.
 BD = """#!/bin/sh
 here=$(dirname "$0")
 if [ "$1" = export ]; then
@@ -2076,6 +2118,7 @@ if [ "$1" = export ]; then
   echo '{"_type": "issue", "id": "p-2", "status": "open", "external_ref": "gh-8"}'
   exit 0
 fi
+[ "$1" = ready ] && exit 1
 echo "$(pwd -P)|$*" >> "$here/calls"
 [ -f "$here/refuses" ] && { cat "$here/refuses" >&2; exit 1; }
 echo "done: $*"
@@ -2142,6 +2185,45 @@ def test_a_press_on_a_board_button_runs_its_bd_call(page, board_page, bd, tmp_pa
     assert drafts(page) == []
     assert page("get", "text", "#av-entries")["text"].strip() == ""
     assert page("is", "visible", "#av-failed")["visible"] is False
+
+
+# A `bd` a refresh can read: one task, p-1, open until `bd update p-1 --claim` starts it. It answers the two
+# reads of the board and that one write, and holds the task's state in a file beside it.
+LIVE_BD = """#!/bin/sh
+here=$(dirname "$0")
+status=$(cat "$here/status" 2>/dev/null || echo open)
+case "$1" in
+  export) printf '{"_type": "issue", "id": "p-1", "title": "One task", "status": "%s", "issue_type": "task", ' "$status"
+          echo '"priority": 2, "created_at": "STAMP", "updated_at": "STAMP", "dependencies": []}' ;;
+  ready) if [ "$status" = open ]; then echo '[{"id": "p-1"}]'; else echo '[]'; fi ;;
+  update) echo in_progress > "$here/status"; echo "claimed $2" ;;
+  *) exit 1 ;;
+esac
+"""
+
+
+def named_in_the_frame(page) -> set[tuple[str, str]]:
+    """What the window's accessibility tree names, the framed page's part included, as (role, name): the one
+    view a test has of a page whose rows it did not place, here the board the server wrote."""
+    return {(ref["role"], ref["name"]) for ref in page("snapshot")["refs"].values()}
+
+
+def test_a_press_shows_on_the_board_with_no_watcher_running(bd, show, page, tmp_path):
+    (tmp_path / "bin" / "bd").write_text(LIVE_BD.replace("STAMP", datetime.now(UTC).isoformat()))
+    project = tmp_path / "proj"
+    path = board.page_path(project)
+    path.parent.mkdir(parents=True)
+    # The board's own Start button on a row the test knows; no watcher was started, and none is.
+    path.write_text(html_page(*ask_button()))
+    page("open", show(path))
+    wait_for(lambda: passage_on(page, ASKED) == "Tasks", "the page to report a selection")
+    started = {("cell", "Running"), ("button", "Finish p-1: runs bd now")}
+    assert not started & named_in_the_frame(page)
+    click_at(page, at(0, 20))
+    # The press wrote the board anew, and the server's own watch of the directory reloaded the open page:
+    # it shows the task as running, with the step that follows.
+    wait_for(lambda: started <= named_in_the_frame(page), "the board to show the task as started", seconds=5)
+    assert ("button", "Start p-1: runs bd now") not in named_in_the_frame(page)
 
 
 def test_a_step_bd_refuses_says_so_on_the_button_and_in_the_panel(page, board_page, bd):
@@ -2302,11 +2384,12 @@ case "$2" in
 esac
 """.replace("HEAD_COMMIT", HEAD_COMMIT)
 # A `git` beside it: the fetch and the comparison a merge is checked by are written to a file and succeed,
-# so no test reaches a remote. Any other call goes to the real git, at %s.
+# so no test reaches a remote. So is a pull, which is never passed on: no test here can fast-forward a
+# checkout. Any other call goes to the real git, at %s.
 GIT = """#!/bin/sh
 here=$(dirname "$0")
 case "$1" in
-  fetch|merge-base) echo "$(pwd -P)|$*" >> "$here/git-calls" ;;
+  fetch|merge-base|pull) echo "$(pwd -P)|$*" >> "$here/git-calls" ;;
   *) exec %s "$@" ;;
 esac
 """
@@ -2412,6 +2495,11 @@ def test_a_press_on_merge_shows_the_pull_in_the_panel_and_merges_nothing(gh, sho
     assert merge_panel(page) == {} and gh.merges() == []
 
 
+# How the text of a done merge starts on a board whose project is no git checkout: gh's line, then that
+# the checkout was left alone, and git's own words for why after it.
+NO_CHECKOUT = "Merged pull request #7 <b>. The checkout was left alone: git could not name the project's primary checkout: fatal: not a git repository"
+
+
 def test_a_press_on_merge_opens_a_folded_panel_to_show_the_pull(gh, show, page, tmp_path):
     merge_board(show, page, tmp_path)
     page("click", "#av-fold")
@@ -2431,8 +2519,9 @@ def test_confirm_in_the_panel_merges_the_pull_it_showed(gh, show, page, tmp_path
     confirm_is_offered(page)
     page("click", "#av-merge .av-confirm")
     wait_for(lambda: merge_panel(page).get("buttons") == ["Close"], "the panel to show what came of the merge")
-    # gh's own line, as text, and no Confirm left to press.
-    assert merge_panel(page) == {**PULL_7, "said": "Merged pull request #7 <b>", "buttons": ["Close"]}
+    # gh's own line and what became of the checkout, as text, and no Confirm left to press.
+    shown = merge_panel(page)
+    assert shown.pop("said").startswith(NO_CHECKOUT) and shown == {**PULL_7, "buttons": ["Close"]}
     # The one merge call, for the number shown and the head commit that was checked, in the board's project,
     # after the fetch and the comparison.
     project = str((tmp_path / "proj").resolve())
@@ -2443,6 +2532,22 @@ def test_confirm_in_the_panel_merges_the_pull_it_showed(gh, show, page, tmp_path
     ]
     page("click", "#av-merge .av-cancel")
     assert merge_panel(page) == {} and len(gh.merges()) == 1
+
+
+def test_the_panel_says_what_became_of_the_checkout_after_a_merge(gh, show, page, tmp_path):
+    merge_board(show, page, tmp_path)
+    # The board's project is a directory and no git checkout: the real git says so.
+    assert not (tmp_path / "proj" / ".git").exists()
+    click_at(page, at(0, 20))
+    confirm_is_offered(page)
+    page("click", "#av-merge .av-confirm")
+    wait_for(lambda: merge_panel(page).get("buttons") == ["Close"], "the panel to show what came of the merge")
+    said = merge_panel(page)["said"]
+    # gh's line for the merge first, then the one sentence about the checkout, in the one text.
+    assert said.startswith(NO_CHECKOUT) and said.endswith(".") and merge_panel(page)["made"] == 0
+    assert len(gh.merges()) == 1
+    # No pull reached git: the stub writes down every one, and it got the two checks before the merge only.
+    assert [args.split()[0] for _, args in gh.git()] == ["fetch", "merge-base"]
 
 
 def test_the_panel_names_the_check_that_stopped_a_merge(gh, show, page, tmp_path):
@@ -2561,7 +2666,7 @@ def test_a_confirmed_merge_waits_for_the_owner_at_the_machine(gh, show, page, tm
     confirm_is_offered(page)
     page("click", "#av-merge .av-confirm")
     wait_for(lambda: merge_panel(page).get("buttons") == ["Close"], "the panel to show what came of the merge")
-    assert merge_panel(page)["said"] == "Merged pull request #7 <b>"
+    assert merge_panel(page)["said"].startswith(NO_CHECKOUT)
     assert gh.asked() == [("2", shown), ("4", shown)]
     assert [args for _, args in gh.calls()[4:]] == [MERGED_7]
 
