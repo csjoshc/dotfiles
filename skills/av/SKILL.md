@@ -30,6 +30,7 @@ The file on disk is the source of truth: the page re-renders when it changes, so
    A Devin session gets them with the user's next message, so ask the user to send any message in this pane once they have commented.
 
 Every page has a light/dark toggle at the top of the panel; with no choice made the page follows the system.
+The button at the panel's top left folds it to a rail, and its left edge drags to set its width; a window under 720px wide opens with the panel folded, and `c` still starts a comment there.
 A doc, a diff and the board follow it. An HTML page you write follows it when its dark and light colours hang on `:root[data-av-theme="dark"]` and `:root[data-av-theme="light"]` (no attribute: the system decides); an app is left as it is.
 
 ## Open a running app
