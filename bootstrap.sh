@@ -207,8 +207,8 @@ harness_args=(--profile mac --stamp "$STAMP")
 (( DRY )) && harness_args+=(--dry-run)
 python3 "$REPO/harness/apply.py" "${harness_args[@]}" || INCOMPLETE=1
 
-# Bootstrap starts local inference only when its files are present and no remote endpoint is selected.
-if (( DRY )); then echo "[dry-run] qwen-38 up when model files are present and the endpoint is local"
+# Bootstrap starts local inference when its files are present.
+if (( DRY )); then echo "[dry-run] qwen-38 up when model files are present"
 else "$HOME/.local/bin/qwen-38" auto-up || INCOMPLETE=1
 fi
 

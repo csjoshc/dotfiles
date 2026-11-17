@@ -120,7 +120,7 @@
    "mac": "~/.local/bin/wezterm-notify-codex"
   },
   "provider": {
-   "_why": "Codex reads OpenAI-compatible backends from model_providers in config.toml; wire_api is responses because current Codex rejects chat, and llama-server 0.9 serves /v1/responses. Provider id, default URL, model id and context derive from llm/provider.json, applied as opencode.provider; harnesslib can substitute the per-user private Tailscale endpoint. codex --profile <name> layers <name>.config.toml over the base config, so model and model_provider go in that file, not a [profiles.*] table (which makes -p error out). Every bootstrap keeps this inference profile available.",
+   "_why": "Codex reads OpenAI-compatible backends from model_providers in config.toml; wire_api is responses because current Codex rejects chat, and llama-server 0.9 serves /v1/responses. Provider id, default URL, model id and context derive from llm/provider.json; a configured Tailscale endpoint adds a separate remote provider. codex --profile <name> layers <name>.config.toml over the base config, so model and model_provider go in that file, not a [profiles.*] table. Every bootstrap keeps the local inference profile available.",
    "profile": "local-qwen",
    "table": {
     "name": "Qwen inference endpoint",
@@ -161,7 +161,7 @@
    "eval.tools.enabled": false
   },
   "provider": {
-   "_why": "omp's implicit llama.cpp discovery probes 127.0.0.1:8080; qwen-38 serves 8089, so an explicit providers.\"llama.cpp\" entry with discovery.type llama.cpp aims it at the server, and catalog rules then hand Qwen models openai-completions and the chat-template thinking controls. baseUrl is opencode.provider's baseURL minus /v1; harnesslib substitutes the private Tailscale endpoint when configured. No API key is sent; remote access is restricted by the tailnet. The default profile only, a pack owns its profiles' providers.",
+   "_why": "omp's implicit llama.cpp discovery probes 127.0.0.1:8080; qwen-38 serves 8089, so an explicit providers.\"llama.cpp\" entry with discovery.type llama.cpp aims it at the server. A configured Tailscale endpoint adds a separate llama.cpp-remote provider. No API key is sent; remote access is restricted by the tailnet. The default profile only, a pack owns its profiles' providers.",
    "id": "llama.cpp",
    "api": "openai-responses",
    "auth": "none",

@@ -38,7 +38,7 @@ if ((LOCAL_LLM)); then
   fi
 fi
 
-# Client providers are available on every WSL bootstrap; auto-up also checks the selected endpoint.
+# Client providers are available on every WSL bootstrap; auto-up starts an installed local model.
 args=(--profile wsl --stamp "$STAMP" opencode.provider codex.provider omp.provider)
 ((DRY)) && args+=(--dry-run)
 python3 "$REPO/harness/apply.py" "${args[@]}" || INCOMPLETE=1

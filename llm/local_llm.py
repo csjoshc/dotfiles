@@ -11,7 +11,7 @@
   qwen-38 check      print one problem line per missing piece (binary, files); exit 1 if any (dt)
   qwen-38 install-server  Linux/WSL only: install the pinned llama.cpp CUDA build (Mac uses Homebrew)
   qwen-38 connect URL    save a private Tailscale Serve endpoint and apply it to installed clients
-  qwen-38 disconnect     restore the local endpoint for installed clients
+  qwen-38 disconnect     remove the remote providers from installed clients
   qwen-38 endpoint       print the configured inference endpoint
   qwen-38 has-model      exit 0 only when this host has the model files for its hardware tier
 
@@ -338,7 +338,7 @@ def disconnect() -> int:
         path.unlink(missing_ok=True)
     except OSError as exc:
         return print(f"cannot remove endpoint: {exc}", file=sys.stderr) or 1
-    print(f"local    {URL}")
+    print(f"removed remote endpoint; local provider remains {URL}")
     return apply_endpoint(path)
 
 
@@ -371,11 +371,7 @@ def main(argv: list[str]) -> int:
     elif cmd == "disconnect" and len(argv) == 1:
         return disconnect()
     elif cmd == "auto-up" and len(argv) == 1:
-        try:
-            local = read_endpoint(Path.home(), URL) == URL
-        except ValueError as exc:
-            return print(exc, file=sys.stderr) or 1
-        if local and has_model():
+        if has_model():
             up()
     elif cmd == "status":
         return status()

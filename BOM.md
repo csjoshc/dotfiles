@@ -72,13 +72,13 @@ Normal bootstrap installs the small client profile and CLI, but not the model we
 Every normal bootstrap links the `qwen-38` inference CLI and reconciles its OpenCode, Codex and OMP profiles; this does not install model weights or create a remote development host.
 `dt setup --local-llm` (Mac, or Windows through WSL2 with an NVIDIA GPU) is the model-host opt-in; on a fresh Mac pass `--local-llm` to the bootstrap script, or use `bootstrap.ps1 -LocalLlm` on Windows.
 It installs the server (`brew install llama.cpp`; in WSL the pinned llama.cpp CUDA 12.8 release from `llm/models.json`, under `~/.local/share/local-llm/llama.cpp/`) and downloads the weights (about 17 GB).
-Normal bootstrap starts inference only when the host already has the model files and uses the local endpoint.
-An explicit `qwen-38 up` starts the local server even if clients are configured for a remote endpoint.
+Normal bootstrap starts local inference when the host already has the model files, including when a remote provider is configured.
 On an inference host, check `tailscale serve status`, then run `qwen-38 up` and `tailscale serve --bg --https=8443 8089` to publish the loopback-only API over private HTTPS to tailnet devices.
 Do not replace an existing 8443 Serve mapping; choose a free HTTPS port and configure that same port in the client endpoint.
 Before serving, verify the tailnet policy permits only intended clients to reach the inference host on TCP 8443 (or the selected port); a broad allow-all grant also permits access, and an additional narrow grant does not override it.
-On each client, run `qwen-38 connect https://<inference-host>.<tailnet>.ts.net:8443`; it saves the endpoint under `~/.config/local-llm/endpoint` and applies it to installed clients.
-Run `qwen-38 status` to check the selected endpoint, and `qwen-38 disconnect` to restore the local endpoint and reapply the client profiles.
+On each client, run `qwen-38 connect https://<inference-host>.<tailnet>.ts.net:8443`; it saves the endpoint under `~/.config/local-llm/endpoint` and adds remote providers to installed clients.
+Run `qwen-38 status` to check the remote endpoint, and `qwen-38 disconnect` to remove the remote providers.
+The existing local providers remain available alongside `llamacpp-remote` in OpenCode, `remote-qwen` in Codex, and `llama.cpp-remote` in OMP.
 If the remote endpoint is unavailable, clients report an error and do not fall back to the local model.
 The selected endpoint is restricted to HTTPS Tailscale hostnames, and the providers send no API key because Tailscale access policy is the network authorization boundary.
 Serve runs independently of `qwen-38 stop`; to remove the Qwen mapping, substitute the same port in `tailscale serve --bg --https=<port> 8089 off` after confirming it still points at Qwen.

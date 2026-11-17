@@ -170,7 +170,7 @@ def yq_eval(expr: str, text: str, out: str = "json") -> str:
 
 def provider_entry(ctx: Context) -> dict[str, Any]:
     """The providers."llama.cpp" block; port and model facts come from the one opencode.provider spec."""
-    return {"baseUrl": qwen_base_url(ctx, api=False),
+    return {"baseUrl": MANAGED["opencode"]["provider"]["settings"]["baseURL"].removesuffix("/v1"),
             "api": PROVIDER["api"], "auth": PROVIDER["auth"], "discovery": {"type": PROVIDER["discovery"]}}
 
 
@@ -192,9 +192,13 @@ def provider(ctx: Context, root: Path) -> Result:
         path = path.with_suffix(".yaml")
     wanted = provider_entry(ctx)
     expr = f".providers[{json.dumps(PROVIDER['id'])}]"
+    remote_expr = f".providers[{json.dumps(PROVIDER['id'] + '-remote')}]"
     try:
+        remote_url = qwen_base_url(ctx, api=False)
+        remote_wanted = {**wanted, "baseUrl": remote_url} if remote_url != wanted["baseUrl"] else None
         text, before = load_text(path)
         current = json.loads(yq_eval(expr, text))
+        remote_current = json.loads(yq_eval(remote_expr, text))
     except Conflict as exc:
         return Result(part, "conflict", str(exc))
     except (OSError, ValueError, subprocess.SubprocessError) as exc:
@@ -207,13 +211,15 @@ def provider(ctx: Context, root: Path) -> Result:
             providers = "unreadable"
         if providers is not None and not isinstance(providers, dict):
             return Result(part, "conflict", f"{path}: providers is not a mapping; left unchanged")
-    label = None if current == wanted else "MISSING" if current is None else "DRIFT"
+    label = None if current == wanted and remote_current == remote_wanted else "MISSING" if current is None else "DRIFT"
     if label is None:
         return Result(part, "ok", str(path))
     if ctx.check:
         return Result(part, label, f"{path} ({'not set' if label == 'MISSING' else 'differs'})")
     try:
-        new = yq_eval(f"{expr} = {json.dumps(wanted)}", text, out="yaml")
+        change = f"{expr} = {json.dumps(wanted)}"
+        change += f" | {remote_expr} = {json.dumps(remote_wanted)}" if remote_wanted else f" | del({remote_expr})"
+        new = yq_eval(change, text, out="yaml")
     except (OSError, subprocess.SubprocessError) as exc:
         return Result(part, "conflict", f"{path}: cannot write YAML; left unchanged ({exc})")
     if ctx.dry:
