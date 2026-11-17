@@ -4,7 +4,7 @@ from __future__ import annotations
 from pathlib import Path
 from typing import Any
 
-from harnesslib import ADAPTERS, MANAGED, REPO, Conflict, Context, Result, find_guard, link, merge_json
+from harnesslib import ADAPTERS, MANAGED, REPO, Conflict, Context, Result, find_guard, link, merge_json, qwen_base_url
 
 SPEC = MANAGED["opencode"]
 SKILLS = REPO / "skills"
@@ -35,12 +35,13 @@ def merge_permissions(data: dict[str, Any], wanted: list[dict[str, str]]) -> str
     return "MISSING" if len(kept) > len(rules) else "DRIFT"
 
 
-def merge_provider(data: dict[str, Any]) -> str | None:
+def merge_provider(ctx: Context, data: dict[str, Any]) -> str | None:
     providers = data.get("providers", {})
     if not isinstance(providers, dict):
         raise Conflict("providers is not an object; left unchanged")
     # Whole-entry ownership: a partly edited entry is drift, and the key is ours alone.
     wanted = {k: v for k, v in SPEC["provider"].items() if k not in ("id", "_why")}
+    wanted["settings"] = {**wanted["settings"], "baseURL": qwen_base_url(ctx)}
     if providers.get(SPEC["provider"]["id"]) == wanted:
         return None
     label = "DRIFT" if SPEC["provider"]["id"] in providers else "MISSING"
@@ -56,9 +57,9 @@ def run(ctx: Context, parts: set[str]) -> list[Result]:
     if "permissions" in parts:
         wanted = skills_rules() + deny_rules(ctx)
         edits.append(("opencode.permissions", lambda d: merge_permissions(d, wanted)))
-    # qwen-38 is a la carte: its link, made by `./bootstrap.sh --local-llm`, is the opt-in.
+    # Bootstrap links the lightweight client even when model weights are not installed.
     if "provider" in parts and (ctx.home / ".local/bin/qwen-38").is_symlink():
-        edits.append(("opencode.provider", merge_provider))
+        edits.append(("opencode.provider", lambda data: merge_provider(ctx, data)))
     if edits:
         results += merge_json(ctx, root / "opencode.json", edits)
     if "gate" in parts:

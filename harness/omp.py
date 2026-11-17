@@ -22,6 +22,7 @@ from harnesslib import (
     link,
     load_text,
     pack_profiles,
+    qwen_base_url,
     save_text,
     show_text_diff,
     strings,
@@ -68,8 +69,7 @@ def run(ctx: Context, parts: set[str]) -> list[Result]:
     if "av" in parts:
         results += [link(ctx, "omp.av", REPO / "av/adapters/omp/av-inbox.js",
                          profile_root / "extensions" / "av-inbox.js", profile_root) for profile_root in profiles]
-    # qwen-38 is a la carte: its link, made by `--local-llm`, is the opt-in, the same switch as
-    # opencode.provider and codex.provider. The default profile only: a pack owns its providers.
+    # The default profile only: a pack owns its providers.
     if "provider" in parts and (ctx.home / ".local/bin/qwen-38").is_symlink():
         results.append(provider(ctx, root))
     if "defaults" in parts:
@@ -168,10 +168,9 @@ def yq_eval(expr: str, text: str, out: str = "json") -> str:
     ).stdout
 
 
-def provider_entry() -> dict[str, Any]:
+def provider_entry(ctx: Context) -> dict[str, Any]:
     """The providers."llama.cpp" block; port and model facts come from the one opencode.provider spec."""
-    src = MANAGED["opencode"]["provider"]
-    return {"baseUrl": src["settings"]["baseURL"].removesuffix("/v1"),
+    return {"baseUrl": qwen_base_url(ctx, api=False),
             "api": PROVIDER["api"], "auth": PROVIDER["auth"], "discovery": {"type": PROVIDER["discovery"]}}
 
 
@@ -191,7 +190,7 @@ def provider(ctx: Context, root: Path) -> Result:
     path = root / "models.yml"
     if not path.exists() and (root / "models.yaml").exists():
         path = path.with_suffix(".yaml")
-    wanted = provider_entry()
+    wanted = provider_entry(ctx)
     expr = f".providers[{json.dumps(PROVIDER['id'])}]"
     try:
         text, before = load_text(path)
