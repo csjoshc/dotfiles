@@ -2,6 +2,7 @@
 import importlib.util
 import json
 from pathlib import Path
+from typing import Any
 
 import pytest
 
@@ -101,7 +102,7 @@ def test_a_corrupt_download_is_removed_and_reported(tmp_path, monkeypatch):
 
 
 def test_a_failed_curl_is_retried_and_a_hung_one_is_aborted(monkeypatch):
-    calls = []
+    calls: list[Any] = []
 
     def fake_run(cmd, check):
         calls.append(cmd)
@@ -159,10 +160,62 @@ def test_endpoint_accepts_tailscale_serve_https_port(tmp_path):
 
 
 def test_default_command_starts_only_the_inference_server(monkeypatch):
-    calls = []
+    calls: list[Any] = []
     monkeypatch.setattr(llm, "up", lambda: calls.append("up"))
     assert llm.main([]) == 0
     assert calls == ["up"]
+
+
+def test_default_windows_wsl_command_delegates_to_the_host(monkeypatch):
+    monkeypatch.setattr(llm.sys, "platform", "linux")
+    monkeypatch.setattr(llm.sys, "argv", ["/home/me/.local/bin/qwen-38"])
+    monkeypatch.setenv("WSL_INTEROP", "/run/WSL/1_interop")
+    monkeypatch.setattr(llm.subprocess, "check_output", lambda *args, **kwargs: "C:\\repo\\llm\\windows_local_llm.ps1\n")
+    calls: list[Any] = []
+
+    def run(args, **kwargs):
+        calls.append((args, kwargs))
+        return llm.subprocess.CompletedProcess(args, 7)
+
+    monkeypatch.setattr(llm.subprocess, "run", run)
+    assert llm.main(["status"]) == 7
+    assert calls[0][0] == ["pwsh.exe", "-NoProfile", "-ExecutionPolicy", "Bypass",
+                           "-File", "C:\\repo\\llm\\windows_local_llm.ps1", "status"]
+
+
+def test_default_windows_install_command_delegates_to_the_host(monkeypatch):
+    monkeypatch.setattr(llm.sys, "platform", "linux")
+    monkeypatch.setattr(llm.sys, "argv", ["/home/me/.local/bin/qwen-38"])
+    monkeypatch.setenv("WSL_INTEROP", "/run/WSL/1_interop")
+    calls: list[Any] = []
+
+    def windows_runtime(args):
+        calls.append(args)
+        return 0
+
+    monkeypatch.setattr(llm, "windows_runtime", windows_runtime)
+    assert llm.main(["install"]) == 0
+    assert calls == [["install"]]
+
+
+def test_llama_alias_keeps_the_wsl_runtime(monkeypatch):
+    monkeypatch.setattr(llm.sys, "platform", "linux")
+    monkeypatch.setattr(llm.sys, "argv", ["/home/me/.local/bin/qwen-38-llama"])
+    monkeypatch.setenv("WSL_INTEROP", "/run/WSL/1_interop")
+    calls: list[Any] = []
+
+    def status():
+        calls.append("status")
+        return 0
+
+    def windows_runtime(args):
+        calls.append(tuple(args))
+        return 0
+
+    monkeypatch.setattr(llm, "status", status)
+    monkeypatch.setattr(llm, "windows_runtime", windows_runtime)
+    assert llm.main(["status"]) == 0
+    assert calls == [("fallback-check", "status"), "status"]
 
 
 def test_disconnect_restores_local_provider_selection(tmp_path, monkeypatch):

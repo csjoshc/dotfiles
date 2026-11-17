@@ -83,6 +83,13 @@ Rejected:
 ## qwen-38 is an inference endpoint, not a remote development host (2026-11-16)
 
 `qwen-38` runs llama.cpp as an OpenAI-compatible model endpoint. Coding clients connect to that API; the server does not launch OpenCode or host remote development sessions.
+
+## Windows defaults to native PolyStrata (2026-11-17)
+
+On an RTX 4070 Ti SUPER, native PolyStrata measured 118 tok/s for short output, 3518 tok/s reading the long prompt and 8.4 s TTFT.
+PolyStrata in WSL measured 96 tok/s, 2894 tok/s and 10.2 s; WSL llama.cpp measured 71 tok/s, 2149 tok/s and 15.3 s.
+Windows uses native PolyStrata for `qwen-38` and retains WSL llama.cpp as `qwen-38-llama`; Mac and non-WSL Linux remain on llama.cpp.
+WSL mirrored networking keeps the server on loopback while allowing WSL clients to use the shared endpoint.
 Tailscale Serve publishes the loopback-bound API to the tailnet over HTTPS, and the client bootstrap stores a per-user HTTPS Tailscale hostname as the endpoint.
 The inference host's tailnet policy must grant only intended clients access to TCP 8443 (or the selected port); a broad allow-all grant must be removed or replaced because grants are additive.
 Model installation remains opt-in; all normal bootstraps reconcile the small client profile without downloading model weights.

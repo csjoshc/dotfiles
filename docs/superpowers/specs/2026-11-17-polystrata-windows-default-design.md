@@ -48,7 +48,8 @@ The Windows bootstrap and `dt setup --local-llm` path install the pinned PolyStr
 
 The install downloads the official Windows engine asset for the pinned PolyStrata tag and does not place third-party source or binaries in the dotfiles repository.
 
-The model stays outside the repository under user-local model data.
+The model stays outside the repository.
+If a verified Windows copy exists, the runtime hard-links it into user-local model data; if only the WSL copy exists, the Windows server reads that verified file through its WSL UNC path instead of making another 14.66 GB copy.
 
 The existing WSL llama.cpp model remains intact for the alternate runtime.
 

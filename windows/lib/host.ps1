@@ -6,6 +6,35 @@ function Assert-BootstrapDistro {
     }
 }
 
+function Ensure-BootstrapMirroredNetworking {
+    param([switch]$DryRun)
+    $path = Join-Path $env:USERPROFILE '.wslconfig'
+    if (-not (Test-Path -LiteralPath $path)) {
+        if ($DryRun) { Write-Host "DRY RUN create $path with WSL mirrored networking (restart required)"; return }
+        Set-Content -LiteralPath $path -Value "[wsl2]`r`nnetworkingMode=mirrored`r`n" -Encoding utf8NoBOM
+        Write-Host 'WSL mirrored networking configured; restart WSL to activate it.'
+        return
+    }
+    $content = Get-Content -LiteralPath $path -Raw
+    if ($content -match '(?im)^\s*networkingMode\s*=\s*mirrored\s*$') { return }
+    if ($content -match '(?im)^\s*networkingMode\s*=') {
+        Write-Host "WSL mirrored networking required for native qwen-38; preserved existing $path."
+        return
+    }
+    if ($DryRun) { Write-Host "DRY RUN add mirrored networking to $path (restart required); existing settings preserved"; return }
+    $newline = if ($content.Contains("`r`n")) { "`r`n" } else { "`n" }
+    $section = [regex]::Match($content, '(?im)^\[wsl2\][ \t]*$')
+    if ($section.Success) {
+        $insertAt = $section.Index + $section.Length
+        $updated = $content.Insert($insertAt, $newline + 'networkingMode=mirrored')
+    }
+    else {
+        $updated = $content.TrimEnd("`r", "`n") + $newline + $newline + '[wsl2]' + $newline + 'networkingMode=mirrored' + $newline
+    }
+    Set-Content -LiteralPath $path -Value $updated -Encoding utf8NoBOM
+    Write-Host 'WSL mirrored networking configured; restart WSL to activate it.'
+}
+
 function Assert-BootstrapPrimaryCheckout {
     param([string]$RepoRoot)
     if (-not (Test-Path -LiteralPath (Join-Path $RepoRoot '.git') -PathType Leaf)) { return }

@@ -9,7 +9,8 @@
   qwen-38 pull       download and verify the model files for this machine
   qwen-38 plan       print the tier chosen for this machine's memory
   qwen-38 check      print one problem line per missing piece (binary, files); exit 1 if any (dt)
-  qwen-38 install-server  Linux/WSL only: install the pinned llama.cpp CUDA build (Mac uses Homebrew)
+  qwen-38 install    Windows: install the pinned native PolyStrata runtime
+  qwen-38 install-server  Linux/WSL fallback: install the pinned llama.cpp CUDA build (Mac uses Homebrew)
   qwen-38 connect URL    save a private Tailscale Serve endpoint and apply it to installed clients
   qwen-38 disconnect     remove the remote providers from installed clients
   qwen-38 endpoint       print the configured inference endpoint
@@ -152,6 +153,33 @@ def probe(base: str) -> str | None:
 
 def healthy(base: str = URL) -> bool:
     return probe(base) is None
+
+
+def is_windows_wsl() -> bool:
+    return sys.platform == "linux" and bool(os.environ.get("WSL_INTEROP"))
+
+
+def is_llama_alias() -> bool:
+    return Path(sys.argv[0]).name == "qwen-38-llama"
+
+
+def windows_runtime(argv: list[str]) -> int:
+    try:
+        script = subprocess.check_output(["wslpath", "-w", str(REPO / "llm/windows_local_llm.ps1")],
+                                         text=True, timeout=10).strip()
+        if argv and argv[0] in {"install", "pull", "up", "check", "has-model", "auto-up"}:
+            tier = need_tier()
+            model = tier_dir(tier) / tier["model"]
+            if model.is_file():
+                windows_model = subprocess.check_output(["wslpath", "-w", str(model)], text=True, timeout=10).strip()
+                argv = [*argv, "-ModelPath", windows_model]
+        timeout = 1800 if argv and argv[0] in {"install", "pull", "install-server"} else 240
+        result = subprocess.run(["pwsh.exe", "-NoProfile", "-ExecutionPolicy", "Bypass",
+                                 "-File", script, *argv], check=False, timeout=timeout)
+        return result.returncode
+    except (OSError, subprocess.TimeoutExpired) as exc:
+        print(f"Windows local model command failed: {exc}", file=sys.stderr)
+        return 1
 
 
 def server_dir() -> Path | None:
@@ -343,7 +371,31 @@ def disconnect() -> int:
 
 
 def main(argv: list[str]) -> int:
+    windows_commands = {"", "up", "stop", "status", "install", "pull", "plan", "check", "has-model", "auto-up",
+                       "install-server"}
+    delegate = is_windows_wsl() and not is_llama_alias() and (not argv or argv[0] in windows_commands)
+    if delegate and argv and argv[0] in {"status", "auto-up"}:
+        try:
+            delegate = read_endpoint(Path.home(), URL) == URL
+        except ValueError:
+            pass
+    if delegate:
+        if argv and argv[0] == "install-server":
+            argv = ["install"]
+        return windows_runtime(argv)
+    if (is_windows_wsl() and is_llama_alias() and argv
+            and argv[0] in {"up", "status", "auto-up"}):
+        result = windows_runtime(["fallback-check", argv[0]])
+        if result:
+            return result
     cmd = argv[0] if argv else ""
+    if cmd == "model-path" and len(argv) == 1:
+        tier = need_tier()
+        model = tier_dir(tier) / tier["model"]
+        if not model.is_file():
+            return print("model file missing; run qwen-38-llama pull", file=sys.stderr) or 1
+        print(model)
+        return 0
     if cmd == "plan":
         tier = need_tier()
         print(f"{tier['name']}\n{tier['repo']}@{tier['revision']}")
@@ -377,7 +429,7 @@ def main(argv: list[str]) -> int:
         return status()
     else:
         if cmd not in ("", "up") or len(argv) > 1:
-            return print("usage: qwen-38 [up|stop|status|pull|plan|check|has-model|connect URL|disconnect|endpoint]",
+            return print("usage: qwen-38 [up|stop|status|install|pull|plan|check|has-model|connect URL|disconnect|endpoint]",
                          file=sys.stderr) or 2
         up()
     return 0
