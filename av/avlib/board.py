@@ -186,8 +186,12 @@ _ICONS = {
     "ready": _RING + '<circle cx="8" cy="8" r="1.4" fill="currentColor"/>',
     "blocked": _RING + '<path d="M6.6 6v4M9.4 6v4"/>',
     "queued": '<circle cx="8" cy="8" r="6.2" stroke-dasharray="2.4 2.5"/>',
-    "run": '<rect x="2" y="2" width="5" height="5" rx="1"/><rect x="9" y="9" width="5" height="5" rx="1"/>'
-    '<path d="M4.5 7v2.5a2 2 0 0 0 2 2H9"/>',
+    "more": '<path d="M3.5 8h.01M8 8h.01M12.5 8h.01" stroke-width="2.2"/>',
+    "keys": '<rect x="1.75" y="3.75" width="12.5" height="8.5" rx="1.5"/><path d="M4.6 6.7h.01M7 6.7h.01M9.4 6.7h.01M11.8 6.7h.01M5.5 9.5h5"/>',
+    "back": '<path d="M12.5 8h-9M7 4.5 3.5 8 7 11.5"/>',
+    "stale": '<path d="M8 2.6 14 13H2z"/><path d="M8 6.8v2.8M8 11.3h.01"/>',
+    "copy": '<rect x="5.5" y="5.5" width="8" height="8" rx="1.5"/><path d="M3.5 10.5h-.3A1.2 1.2 0 0 1 2 9.3V3.2A1.2 1.2 0 0 1 3.2 2h6.1a1.2 1.2 0 0 1 1.2 1.2v.3"/>',
+    "out": '<path d="M6 4.5h5.5V10M11.5 4.5l-7 7"/>',
 }
 
 
@@ -287,7 +291,9 @@ def _ago(stamp: str | None, running: bool = False) -> str:
     script flags one that has not moved for `sweep.STALE`."""
     if not stamp:
         return ""
-    return f'<time class="ago" datetime="{escape(stamp)}"{" data-running" if running else ""}>{escape(stamp[:10])}</time>'
+    # The mark the script shows on a held task that has gone quiet; its words are for a reader that sees no icon.
+    stale = f'<span class="orch-stale" hidden>{_icon("stale")}<span class="orch-sr">No update in {sweep.STALE.days} days or more. </span></span>' if running else ""
+    return f'{stale}<time class="ago" datetime="{escape(stamp)}"{" data-running" if running else ""}>{escape(stamp[:10])}</time>'
 
 
 def _code(bead: str, prefix: str = "") -> str:
@@ -332,28 +338,41 @@ def _graph(data: dict, run: str, ids: set[str]) -> str:
     )
 
 
-def _table(data: dict, run: str, rows: list[tuple[dict, int]]) -> str:
+def _said(name: str) -> str:
+    """A state's word for a reader that sees no icon."""
+    return f'<span class="orch-sr">{_STATES[name]}: </span>'
+
+
+def _rows(beads: list[str], prefix: str, items: list[str]) -> str:
+    """The rows of a view, with one column as wide as its longest id, so the titles line up."""
+    widest = max((len(b.removeprefix(prefix)) for b in beads), default=3)
+    return f'<ul class="orch-rows" style="--id-w:{widest}ch">{"".join(items)}</ul>'
+
+
+def _table(data: dict, run: str, rows: list[tuple[dict, int]], history: bool = False) -> str:
+    """A view's tasks as a list, in the order they can be done. A row ends in at most one thing: the
+    merge of its pull request, else what it still waits on, else when a held or a closed task last moved."""
     if not rows:
         return '<p class="orch-empty orch-small orch-muted">No tasks here. <code>bd create "title"</code> adds one.</p>'
-    out = []
+    prefix, out = data["prefix"], []
     for i, indent in rows:
-        bead, running = i["id"], i.get("status") == "in_progress"
-        needs = [a for a, b, k in data["edges"] if b == bead and k == "blocks"]
+        bead, running, mark = i["id"], i.get("status") == "in_progress", state(i, data)
+        if _mergeable(i, data):
+            # The row's one action sits at its end, so a pull that can be merged shows without opening the task.
+            side = _merge_button(bead)
+        elif needs := data["blocked"].get(bead):
+            side = f'<span class="orch-side-note">needs {", ".join(_code(n, prefix) for n in needs)}</span>'
+        elif running or history:
+            side = f'<span class="orch-side-note">{_ago((i.get("closed_at") if history else None) or i.get("updated_at"), running)}</span>'
+        else:
+            side = ""
         out.append(
-            f'<tr><td><button class="orch-row-task" type="button" id="r-{escape(run)}-{escape(bead)}" '
+            f'<li class="orch-row"><button class="orch-row-task" type="button" id="r-{escape(run)}-{escape(bead)}" '
             f'name="{escape(bead)}" data-task="{escape(bead)}" aria-pressed="false"'
             + (f' style="--indent:{indent}"' if indent else "")
-            + f'>{_code(bead, data["prefix"])}<span class="orch-row-title">{escape(i.get("title") or "(untitled)")}</span></button></td>'
-            # The row's one action sits beside its state, so a pull that can be merged shows without opening the task.
-            f"<td>{_mark(state(i, data), badge=True)}{_merge_button(bead) if _mergeable(i, data) else ''}</td>"
-            f'<td>{", ".join(_code(n, data["prefix"]) for n in needs) or "—"}</td>'
-            f"<td>{_ago(i.get('updated_at'), running)}</td></tr>"
+            + f'>{_mark(mark)}{_said(mark)}{_code(bead, prefix)}<span class="orch-row-title">{escape(i.get("title") or "(untitled)")}</span></button>{side}</li>'
         )
-    return (
-        '<table class="orch-table"><thead><tr><th scope="col">Task</th><th scope="col">Status</th>'
-        '<th scope="col">Depends on</th><th scope="col">Updated</th></tr></thead>'
-        f'<tbody>{"".join(out)}</tbody></table>'
-    )
+    return _rows([i["id"] for i, _ in rows], prefix, out)
 
 
 # What a step button's label calls its verb. The av server runs that verb's one bd call on a press
@@ -361,13 +380,14 @@ def _table(data: dict, run: str, rows: list[tuple[dict, int]]) -> str:
 _RUNS = {"claim": "Start", "close": "Finish", "unclaim": "Hand back", "reopen": "Reopen"}
 
 
-def _ask(verb: str, bead: str, detail: str) -> str:
-    """The button that runs one step on one bead. av's bridge reports the press to the shell, and the
-    shell has the av server run the verb's bd call, built from the verb and the bead alone: `detail`,
-    the command shown beside the button, is not what runs."""
+def _ask(verb: str, bead: str, detail: str, primary: bool = False) -> str:
+    """The button that runs one step on one bead, named by its verb. av's bridge reports the press to the
+    shell, and the shell has the av server run the verb's bd call, built from the verb and the bead alone:
+    `detail`, the command the task's menu copies, is not what runs. `primary` fills the one step that
+    moves the task on."""
     return (
-        f'<button class="orch-copy" type="button" data-av-ask="{escape(verb)}" data-bead="{escape(bead)}" '
-        f'data-detail="{escape(detail)}" aria-label="{escape(f"{_RUNS[verb]} {bead}: runs bd now")}">Run</button>'
+        f'<button class="orch-copy{" orch-primary" if primary else ""}" type="button" data-av-ask="{escape(verb)}" data-bead="{escape(bead)}" '
+        f'data-detail="{escape(detail)}" aria-label="{escape(f"{_RUNS[verb]} {bead}: runs bd now")}">{_RUNS[verb]}</button>'
     )
 
 
@@ -381,9 +401,6 @@ def _merge_button(bead: str) -> str:
         f'<button class="orch-copy orch-primary" type="button" data-av-ask="merge" data-bead="{escape(bead)}" '
         f'aria-label="{escape(label)}">Merge</button>'
     )
-
-
-_PULL_LEGEND = '<li><span class="orch-pull orch-pull-ready">PR · merge</span><span>has a pull request ready to merge</span></li>'
 
 
 def _pull_chip(i: dict, data: dict) -> str:
@@ -408,13 +425,9 @@ def _mergeable(i: dict, data: dict) -> bool:
     return bool(pull) and pull["state"] == "open" and i.get("status") in _LIVE
 
 
-def _command(command: str, ask: str = "") -> str:
-    """A command to run, with the button that copies it, and the one that runs or asks for it when it has one."""
-    return (
-        f'<span class="orch-command"><code>{escape(command)}</code><span class="orch-buttons">'
-        f'<button class="orch-copy" type="button" data-copy="{escape(command)}" aria-label="Copy command: {escape(command)}">Copy</button>'
-        f"{ask}</span></span>"
-    )
+def _copy(text: str, label: str, shown: str) -> str:
+    """A button that copies `text`: an id or a command to run by hand."""
+    return f'<button class="orch-copy" type="button" data-copy="{escape(text)}" aria-label="{escape(label)}">{shown}</button>'
 
 
 # The verb a finding's command runs, for the rules whose fix is one safe call on one bead. A missing
@@ -423,64 +436,57 @@ _FIXES = {"merged": "close", "stale-claim": "unclaim", "parent-done": "close"}
 
 
 def _attention(data: dict, title: str, hidden: bool) -> str:
-    """The sweep's findings as a view: the task, what is wrong with it, and the command that fixes it.
-    A finding about the tracker has no task, and one that needs a decision has no command."""
+    """The sweep's findings as a view: the task, what is wrong with it, and the step that fixes it, beside
+    the button that copies its command. A finding about the tracker has no task, and one that needs a
+    decision has no command."""
     by_id = {i["id"]: i for i in data["issues"]}
     found, out, seen = data["findings"], [], set()
     for f in found:
         bead = f["bead"]
-        task = "—"
+        task = ""
         if bead:
             # A task with two findings has two rows; the first is the one an address or a key lands on.
             anchor = "" if bead in seen else f' id="r-attention-{escape(bead)}"'
             seen.add(bead)
+            mark = state(by_id[bead], data)
             task = (
                 f'<button class="orch-row-task" type="button"{anchor} name="{escape(bead)}" data-task="{escape(bead)}" '
-                f'aria-pressed="false">{_code(bead, data["prefix"])}'
+                f'aria-pressed="false">{_mark(mark)}{_said(mark)}{_code(bead, data["prefix"])}'
                 f'<span class="orch-row-title">{escape(by_id[bead].get("title") or "(untitled)")}</span></button>'
             )
         verb = _FIXES.get(f["rule"])
-        fix = _command(f["command"], _ask(verb, bead, f["command"]) if verb else "") if f["command"] else "Needs a decision"
-        out.append(f'<tr><td>{task}</td><td>{escape(f["what"])}</td><td>{fix}</td></tr>')
+        # No command: nothing one press can do.
+        fix = '<span class="orch-side-note">Needs a decision</span>'
+        if f["command"]:
+            fix = _copy(f["command"], f"Copy command: {f['command']}", _icon("copy")) + (_ask(verb, bead, f["command"]) if verb else "")
+        out.append(f'<li class="orch-row orch-finding"><div>{task}<p class="orch-what">{escape(f["what"])}</p></div>{fix}</li>')
     first = next((f["bead"] for f in found if f["bead"]), "")
-    # The masthead's completion is the board's, as `All tasks` counts it: findings are not tasks done.
+    # The view's counts are the board's, as `All tasks` counts them: findings are not tasks done.
     states = [state(i, data) for i, _ in ordered(data, runs(data)[0][2])]
     return (
         f'<div class="orch-view" data-run="attention" data-title="{escape(title)}" data-initial="{escape(first)}" '
         f'data-done="{states.count("done")}" data-total="{len(states)}"{" hidden" if hidden else ""}>'
-        f'<section class="orch-panel"><div class="orch-section-bar"><h2>{escape(title)}</h2>'
-        f'<span class="orch-section-meta">{len(found)} finding{"" if len(found) == 1 else "s"}</span></div>'
-        '<table class="orch-table orch-sweep"><thead><tr><th scope="col">Task</th><th scope="col">What is wrong</th>'
-        f'<th scope="col">Fix</th></tr></thead><tbody>{"".join(out)}</tbody></table></section></div>'
+        f'<section class="orch-panel">{_rows([f["bead"] for f in found], data["prefix"], out)}</section></div>'
     )
 
 
 def _view(data: dict, run: str, title: str, ids: set[str], hidden: bool) -> str:
-    """One view: its graph and its table. The script shows the one the address names. `done` is a list
-    with no graph: what is finished has no order left to show."""
+    """One view: its tasks as a list, and as a graph the script shows in the list's place when the
+    address asks for it. The script shows the view the address names. `done` is a list with no graph:
+    what is finished has no order left to show."""
     if run == "attention":
         return _attention(data, title, hidden)
     history = run == "done"
     rows = [(i, 0) for i in _closed(data) if i["id"] in ids] if history else ordered(data, ids)
     states = [state(i, data) for i, _ in rows]
     first = next((i["id"] for want in _FIRST for i, _ in rows if state(i, data) == want), "")
-    legend = "".join(
-        f'<li class="{"" if states.count(name) else "orch-none"}">{_mark(name)}<span>{label}</span>'
-        f'<span class="orch-mono">{states.count(name)}</span></li>'
-        for name, label in _STATES.items()
-    )
     total = sum(i.get("status") not in _LIVE for i in data["issues"])
-    count = f"last {len(rows)} of {total}" if history and total > len(rows) else f"{len(rows)} task{'' if len(rows) == 1 else 's'}"
-    graph = "" if history else (
-        '<section class="orch-panel"><div class="orch-section-bar"><h2>Dependency graph</h2>'
-        f'<span class="orch-section-meta">{states.count("running")} running · {states.count("ready")} ready</span></div>'
-        f'{_graph(data, run, ids)}<ul class="orch-legend" aria-label="Task statuses">{legend}{_PULL_LEGEND if any(_mergeable(i, data) for i, _ in rows) else ""}</ul></section>'
-    )
+    cut = f'<p class="orch-empty orch-small orch-muted">last {len(rows)} of {total}</p>' if history and total > len(rows) else ""
+    graph = "" if history else f'<section class="orch-panel orch-graph" hidden>{_graph(data, run, ids)}</section>'
     return (
         f'<div class="orch-view" data-run="{escape(run)}" data-title="{escape(title)}" data-initial="{escape(first)}" '
-        f'data-done="{states.count("done")}" data-total="{len(states)}"{" hidden" if hidden else ""}>{graph}'
-        f'<section class="orch-panel"><div class="orch-section-bar"><h2>{"Done" if history else "Tasks"}</h2>'
-        f'<span class="orch-section-meta">{count}</span></div>{_table(data, run, rows)}</section></div>'
+        f'data-done="{states.count("done")}" data-total="{len(states)}"{" hidden" if hidden else ""}>'
+        f'<section class="orch-panel orch-list">{_table(data, run, rows, history)}{cut}</section>{graph}</div>'
     )
 
 
@@ -515,7 +521,7 @@ _STEPS = {"Start it": "claim", "Finish it": "close", "Hand it back": "unclaim", 
 
 def _detail(i: dict, data: dict) -> str:
     """What the side panel shows of one issue. Named by its bead, so a `c`-pick on it is a comment on that bead."""
-    bead, prefix = i["id"], data["prefix"]
+    bead, prefix, mark = i["id"], data["prefix"], state(i, data)
     needs = [a for a, b, k in data["edges"] if b == bead and k == "blocks"]
     wanted_by = [b for a, b, k in data["edges"] if a == bead and k == "blocks"]
     rows = []
@@ -529,17 +535,18 @@ def _detail(i: dict, data: dict) -> str:
              f'<span class="orch-mono">{done[0]} / {done[1]} done</span></span>')
         )
     if spec := i.get("spec_id"):
+        # A ticket that is a file of the project is linked by its name; any other is shown as the bead names it.
         shown = f"<code>{escape(spec)}</code>"
         if spec in data["specs"]:
-            shown = f'<a href="{spec_page_name(spec)}">{shown}</a>'
+            shown = f'<a href="{spec_page_name(spec)}" title="{escape(spec)}"><code translate="no">{escape(Path(spec).name)}</code></a>'
         rows.append(("Ticket", shown))
     if ref := i.get("external_ref"):
         shown = f"<code>{escape(ref)}</code>"
         if pull := data["pulls"].get(bead):
             # The URL is gh's own answer; the page is framed, so the pull request opens beside it.
-            shown = f'<a href="{escape(pull["url"])}" target="_blank" rel="noopener">PR #{pull["number"]}</a> {escape(pull["state"])}'
+            shown = f'<a href="{escape(pull["url"])}" target="_blank" rel="noopener">PR #{pull["number"]}{_icon("out")}</a> {escape(pull["state"])}'
         rows.append(("Tracks", shown))
-    facts = [f"{i.get('issue_type') or 'task'} · P{i.get('priority', '?')}"]
+    facts = ([i["issue_type"]] if i.get("issue_type") not in (None, "task") else []) + [f"P{i.get('priority', '?')}"]
     running = i.get("status") == "in_progress"
     if running:
         facts.append(f"held by {i.get('assignee') or 'no one'}")
@@ -547,32 +554,37 @@ def _detail(i: dict, data: dict) -> str:
         facts.append(i["assignee"])
     if i.get("comment_count"):
         facts.append(f"{i['comment_count']} comments")
-    # Its life so far, one step per time bd recorded.
-    life = [("Created", i.get("created_at")), ("Started", i.get("started_at") if i.get("status") != "open" else None),
-            ("Updated", i.get("updated_at") if i.get("status") in _LIVE else None), ("Closed", i.get("closed_at"))]
-    rows += [(label, _ago(stamp, running and label == "Updated")) for label, stamp in life if stamp]
+    # Its last move, of the times bd recorded: the one a reader acts on. A held task's is marked when it has gone quiet.
+    when = ("Closed", i.get("closed_at")) if i.get("status") not in _LIVE and i.get("closed_at") else ("Updated", i.get("updated_at"))
     fields = "".join(
-        f'<div class="orch-field"><h4>{k.replace("_", " ").capitalize()}</h4><p>{escape(i[k])}</p></div>' for k in _META[1:] if i.get(k)
+        f'<div class="orch-field"><h3>{k.replace("_", " ").capitalize()}</h3><p>{escape(i[k])}</p></div>' for k in _META[1:] if i.get(k)
     )
-    steps = "".join(
-        f"<li><span>{label}</span>{_command(command, _ask(_STEPS[label], bead, command) if label in _STEPS else '')}</li>"
-        for label, command in _next_steps(i, data)
+    steps = _next_steps(i, data)
+    # One filled button: the merge when there is one to make, else the step that moves the task on.
+    mergeable = _mergeable(i, data)
+    buttons = _merge_button(bead) if mergeable else ""
+    filled = mergeable
+    for label, command in steps:
+        if verb := _STEPS.get(label):
+            buttons += _ask(verb, bead, command, primary=not filled and verb in ("claim", "close"))
+            filled = filled or verb in ("claim", "close")
+    # Every command is still there to copy and run by hand: `Note progress` has no button, a note is its text.
+    copies = _copy(bead, f"Copy id {bead}", "Copy ID") + "".join(
+        _copy(command, f"Copy command: {command}", f"<code>{escape(command)}</code>") for _, command in steps
     )
-    if _mergeable(i, data):
-        pull = data["pulls"][bead]
-        steps += f'<li><span>Merge PR #{pull["number"]}</span><span class="orch-command"><span>Confirm in the panel</span>{_merge_button(bead)}</span></li>'
+    short = bead.removeprefix(prefix)
     return (
         f'<article class="orch-detail" id="b-{escape(bead)}" name="{escape(bead)}" data-task="{escape(bead)}" hidden>'
-        f'<div class="orch-detail-head"><span><code translate="no">{escape(bead)}</code>'
-        f'<button class="orch-copy" type="button" data-copy="{escape(bead)}" aria-label="Copy id {escape(bead)}">Copy</button></span>'
-        f"{_mark(state(i, data), badge=True)}</div>"
-        f'<h3>{escape(i.get("title") or "(untitled)")}</h3>'
+        f'<div class="orch-detail-head"><h2>{escape(i.get("title") or "(untitled)")}</h2>'
+        f'<details class="orch-menu"><summary class="orch-copy orch-icon-button" aria-label="{escape(f"More for {short}")}">{_icon("more")}</summary>'
+        f'<div class="orch-menu-list">{copies}</div></details></div>'
+        f'<p class="orch-facts">{_mark(mark, badge=True)}<code translate="no">{escape(short)}</code>'
+        f'<span class="orch-muted">{escape(" · ".join(facts))}</span></p>'
+        + (f'<div class="orch-buttons">{buttons}</div>' if buttons else "")
         + (f'<p class="orch-description">{escape(i["description"])}</p>' if i.get("description") else "")
-        + f'<p class="orch-facts orch-small orch-muted">{escape(" · ".join(facts))}</p>'
-        + '<dl class="orch-relations">'
-        + "".join(f'<div class="orch-relation"><dt>{k}</dt><dd>{v}</dd></div>' for k, v in rows)
-        + f"</dl>{fields}"
-        + (f'<div class="orch-field"><h4>Next step</h4><ul class="orch-steps">{steps}</ul></div>' if steps else "")
+        + ('<dl class="orch-relations">' + "".join(f'<div class="orch-relation"><dt>{k}</dt><dd>{v}</dd></div>' for k, v in rows) + "</dl>" if rows else "")
+        + fields
+        + (f'<p class="orch-when orch-small orch-muted">{when[0]} {_ago(when[1], running and when[0] == "Updated")}</p>' if when[1] else "")
         + "</article>"
     )
 
@@ -592,7 +604,7 @@ def _tab(data: dict, run: str, title: str, ids: set[str]) -> str:
     )
     return (
         f'<a class="orch-run" data-run="{escape(run)}" href="#run={escape(run)}" title="{escape(title)}">'
-        f'{_icon("run")}{name}<span class="orch-count orch-mono">{count}</span></a>'
+        f'{name}<span class="orch-count orch-mono">{count}</span></a>'
     )
 
 
@@ -604,6 +616,7 @@ def page(data: dict, project_name: str) -> str:
     stack = "".join(_view(data, run, title, ids, hidden=n > 0) for n, (run, title, ids) in enumerate(views))
     details = "".join(_detail(i, data) for i in data["issues"])
     return f"""<!doctype html>
+<html lang="en">
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>{escape(project_name)} board</title>
@@ -611,22 +624,31 @@ def page(data: dict, project_name: str) -> str:
 <body data-project="{escape(project_name)}">
 <main class="orch-main">
 <div class="orch-mast">
-<h1>Task orchestration <code class="orch-project" translate="no">{escape(project_name)}</code></h1>
-<div class="orch-progress"><div class="orch-progress-label"><span>Completion</span><span class="orch-mono" data-slot="done"></span></div>
-<progress max="1" value="0" aria-label="Tasks done"></progress></div>
+<h1><span translate="no">{escape(project_name)}</span> board</h1>
+<div class="orch-tools">
+<div class="orch-display" role="group" aria-label="Display">
+<button type="button" data-show="list" aria-pressed="true">List</button><button type="button" data-show="graph" aria-pressed="false">Graph</button>
+</div>
+<details class="orch-menu orch-keys"><summary class="orch-copy orch-icon-button" aria-label="Keyboard shortcuts">{_icon("keys")}</summary>
+<dl class="orch-menu-list">
+<div><dt><kbd>↑</kbd><kbd>↓</kbd></dt><dd>Move between tasks</dd></div>
+<div><dt><kbd>[</kbd><kbd>]</kbd></dt><dd>Switch views</dd></div>
+<div><dt><kbd>c</kbd></dt><dd>Comment</dd></div>
+</dl></details>
+</div>
 </div>
 {tabs}
 <div class="orch-layout">
 <div class="orch-stack">{stack}</div>
-<aside class="orch-panel orch-side" aria-label="Task details">
-<div class="orch-section-bar"><h2>Task details</h2></div>
+<aside class="orch-side" aria-label="Task details">
+<a class="orch-back orch-copy" href="#">{_icon("back")}<span></span></a>
 {details}
-<p class="orch-hint orch-small orch-muted">Read from <code>bd</code> every {POLL:g}s. <kbd>↑</kbd> <kbd>↓</kbd> move between tasks, <kbd>[</kbd> <kbd>]</kbd> between views. <kbd>c</kbd>, then a click on a task, comments on it.</p>
 </aside>
 </div>
 </main>
 <script>{_ago_js()}{_JS}</script>
 </body>
+</html>
 """
 
 
@@ -645,7 +667,7 @@ def spec_page(spec: str, path: Path, beads: list[str]) -> str:
 <style>{pages.colour_variables()}{_CSS}</style>
 <body>
 <main class="orch-main orch-spec">
-<nav class="orch-nav"><a class="orch-run" href="index.html">← Task orchestration</a></nav>
+<nav class="orch-nav"><a class="orch-back orch-copy" href="index.html">{_icon("back")}<span>Board</span></a></nav>
 <section class="orch-panel">
 <div class="orch-section-bar"><h2><code>{escape(spec)}</code></h2><span class="orch-relation"><dd>{back}</dd></span></div>
 <div class="orch-doc">{body}</div>
@@ -667,7 +689,8 @@ const ago = () => {
     t.title = new Date(t.dateTime).toLocaleString();
     // Held, and not moved for as long as the sweep waits: the next refresh releases the claim.
     const stale = t.hasAttribute("data-running") && s >= QUIET_SECONDS;
-    t.classList.toggle("orch-stale", stale);
+    // The mark before the time, which says so in words too.
+    if (t.previousElementSibling?.classList.contains("orch-stale")) t.previousElementSibling.hidden = !stale;
     if (stale) t.title += " · held, no update in QUIET_DAYS days or more";
   }
 };
@@ -682,159 +705,175 @@ def _ago_js() -> str:
 # Inlined at render: the page is one file that needs nothing beside it.
 _JS = (Path(__file__).resolve().parents[1] / "client" / "board.js").read_text()
 
-# The task-orchestration layout: tabs of views, a dependency graph on a dotted canvas, a table of tasks
-# and a side panel of the chosen task. Every colour is a palette variable or a mix of two.
+# The board's layout: tabs of views, a list of tasks or their dependency graph on a dotted canvas, and
+# a side panel of the chosen task. Every colour is a palette variable or a mix of two; the shapes are
+# the shell panel's (pages.py): one button shape, filled for the one action that matters.
 _CSS = """
 :root {
   --base: var(--bg2); --surface: var(--bg); --canvas: color-mix(in srgb, var(--bg) 55%, var(--bg2));
-  --node: color-mix(in srgb, var(--s0) 38%, var(--bg)); --hover: color-mix(in srgb, var(--s0) 70%, var(--bg));
-  --selected: color-mix(in srgb, var(--accent) 17%, var(--bg));
-  --line: var(--s0); --line-strong: var(--s1); --ink: var(--fg); --muted-ink: var(--dim);
+  --node: var(--bg); --hover: color-mix(in srgb, var(--s0) 45%, transparent);
+  --selected: color-mix(in srgb, var(--s0) 75%, var(--bg));
+  --line: var(--s0); --line-strong: var(--s1); --ink: var(--fg);
+  /* The palette's dim is under 4.5:1 on the surface in light; mixed with the text it is 5:1. */
+  --muted-ink: color-mix(in srgb, var(--dim) 55%, var(--fg));
   --edge: color-mix(in srgb, var(--dim) 70%, var(--bg)); --dot-grid: var(--s0);
   --done: color-mix(in srgb, var(--ok) 72%, var(--fg)); --running: color-mix(in srgb, var(--accent) 78%, var(--fg));
-  --blocked: color-mix(in srgb, var(--err) 76%, var(--fg)); --ready: color-mix(in srgb, var(--warn) 88%, var(--fg));
-  --queued: var(--dim);
-  --mono-font: ui-monospace, "SF Mono", Menlo, monospace; --radius: 7px; --panel-padding: 18px;
+  --blocked: color-mix(in srgb, var(--err) 76%, var(--fg)); --stale: color-mix(in srgb, var(--warn) 60%, var(--fg));
+  /* Ready is the text's own colour: most open tasks are ready, so the marks that stand out are the others. */
+  --ready: var(--fg); --queued: var(--muted-ink);
+  --mono-font: ui-monospace, "SF Mono", Menlo, monospace; --radius: 10px; --control: 8px; --panel-padding: 16px;
 }
 *, *::before, *::after { box-sizing: border-box; }
 [hidden] { display: none !important; }
 body { margin: 0; background: var(--base); color: var(--ink); font: 400 14px/1.45 system-ui, -apple-system, sans-serif; }
-h1, h2, h3, h4, p, ul, dl, dd { margin: 0; }
-h1, h2, h3 { font-weight: 600; text-wrap: balance; }
-h1 { font-size: 26px; line-height: 1.12; letter-spacing: -.035em; }
-h2 { font-size: 16px; line-height: 1.28; letter-spacing: -.01em; }
-a, button { font: inherit; color: inherit; }
-button { cursor: pointer; }
-:is(a, button):focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
-code, kbd, .orch-mono { font: 500 11px/1.3 var(--mono-font); font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
-kbd { border: 1px solid var(--line-strong); border-radius: 3px; padding: 0 .35em; }
+h1, h2, h3, p, ul, dl, dd { margin: 0; }
+h1, h2, h3 { font-weight: 600; }
+h1 { font-size: 18px; line-height: 1.3; letter-spacing: -.01em; }
+a, button, summary { font: inherit; color: inherit; }
+button, summary { cursor: pointer; }
+:is(a, button, summary):focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+code, kbd, .orch-mono { font: 500 12px/1.4 var(--mono-font); font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+kbd { display: inline-grid; place-items: center; min-width: 20px; height: 20px; padding: 0 4px; border-radius: 4px;
+  background: var(--hover); color: var(--muted-ink); }
 .orch-muted { color: var(--muted-ink); }
 .orch-small { font-size: 12px; }
-.orch-icon { flex: none; width: 14px; height: 14px; }
-.orch-main { max-width: 1400px; margin: 0 auto; padding: 23px 21px 22px; }
-.orch-mast { display: flex; align-items: center; justify-content: space-between; gap: 18px; margin-bottom: 17px; }
-.orch-project { margin-left: 10px; padding-left: 12px; border-left: 1px solid var(--line-strong);
-  color: var(--muted-ink); letter-spacing: 0; vertical-align: middle; }
-.orch-progress { width: 147px; flex: none; }
-.orch-progress-label { display: flex; align-items: center; justify-content: space-between; gap: 7px;
-  color: var(--muted-ink); margin-bottom: 5px; font-size: 12px; }
-progress { display: block; appearance: none; width: 100%; height: 4px; border: 0; border-radius: 4px; background: var(--line); }
-progress::-webkit-progress-bar { background: var(--line); border-radius: 4px; }
-progress::-webkit-progress-value { background: var(--done); border-radius: 4px; }
-progress::-moz-progress-bar { background: var(--done); border-radius: 4px; }
-.orch-nav { display: flex; align-items: stretch; gap: 0 17px; margin: 0 0 16px; overflow-x: auto;
-  scrollbar-width: thin; box-shadow: inset 0 -1px var(--line); }
-.orch-run { display: inline-flex; flex: none; align-items: center; gap: 7px; min-height: 41px; padding: 0 3px;
-  text-decoration: none; color: var(--muted-ink); border-bottom: 2px solid transparent; white-space: nowrap; }
-.orch-run-title { max-width: 22ch; overflow: hidden; text-overflow: ellipsis; }
-.orch-count { background: var(--hover); color: var(--muted-ink); border-radius: 4px; padding: 1px 5px; }
+.orch-icon { flex: none; width: 16px; height: 16px; }
+.orch-sr { position: absolute; width: 1px; height: 1px; margin: -1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+.orch-main { max-width: 1400px; margin: 0 auto; padding: 20px 20px 32px; }
+.orch-mast { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 32px; margin-bottom: 8px; }
+.orch-tools { display: flex; align-items: center; gap: 4px; }
+/* List or graph: the pressed one is the lighter of the two. */
+.orch-display { display: inline-flex; padding: 3px; border-radius: var(--control); background: var(--hover); }
+.orch-display button { height: 26px; padding: 0 10px; border: 0; border-radius: 6px; background: transparent;
+  color: var(--muted-ink); font-size: 13px; font-weight: 500; }
+.orch-display button[aria-pressed="true"] { background: var(--surface); color: var(--ink); }
+.orch-nav { display: flex; align-items: stretch; gap: 0 16px; margin: 0 0 12px; overflow-x: auto;
+  scrollbar-width: none; box-shadow: inset 0 -1px var(--line); }
+.orch-run { display: inline-flex; flex: none; align-items: center; gap: 6px; min-height: 36px; padding: 0 4px;
+  text-decoration: none; color: var(--muted-ink); border-bottom: 2px solid transparent; white-space: nowrap; font-weight: 500; }
+.orch-run code { color: var(--muted-ink); }
+.orch-run-title { max-width: 24ch; overflow: hidden; text-overflow: ellipsis; }
+.orch-count { color: var(--muted-ink); font-weight: 400; }
 .orch-run:hover { color: var(--ink); }
-.orch-run[aria-current="page"] { border-bottom-color: var(--accent); color: var(--ink); font-weight: 600; }
-.orch-run[aria-current="page"] .orch-icon { color: var(--accent); }
-.orch-layout { display: grid; grid-template-columns: minmax(0, 1fr) minmax(235px, .37fr); align-items: start; gap: 14px; }
-.orch-stack, .orch-view { min-width: 0; display: grid; gap: 14px; }
-.orch-panel { min-width: 0; background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius); }
-.orch-section-bar { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap;
-  gap: 5px 12px; min-height: 49px; padding: 9px var(--panel-padding); }
-.orch-section-meta { font-size: 12px; color: var(--muted-ink); }
-.orch-board { overflow-x: auto; border-block: 1px solid var(--line); background-color: var(--canvas);
-  background-image: radial-gradient(circle, var(--dot-grid) .8px, transparent 1px); background-size: 14px 14px; }
-.orch-board.orch-unavailable { display: grid; place-items: center; min-height: 96px; padding: 16px; text-align: center; }
-.orch-canvas { position: relative; min-height: 180px; }
+.orch-run[aria-current="page"] { border-bottom-color: var(--ink); color: var(--ink); }
+.orch-layout { display: grid; grid-template-columns: minmax(0, 1fr) clamp(300px, 34%, 420px); align-items: start; gap: 16px; }
+.orch-stack, .orch-view { min-width: 0; }
+.orch-panel, .orch-detail { min-width: 0; background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius); }
+.orch-rows { display: grid; gap: 1px; list-style: none; padding: 6px; }
+.orch-row { display: flex; align-items: center; gap: 8px; min-width: 0; border-radius: var(--control); }
+.orch-row:hover { background: var(--hover); }
+.orch-row.orch-current { background: var(--selected); }
+.orch-row-task { display: flex; flex: 1; align-items: flex-start; gap: 8px; min-width: 0;
+  padding: 8px 10px 8px calc(10px + var(--indent, 0) * 24px); background: transparent; border: 0;
+  border-radius: inherit; text-align: left; line-height: 20px; }
+.orch-row-task:focus-visible { outline-offset: -2px; }
+.orch-row-task .orch-mark { margin-top: 2px; }
+.orch-row-task code { flex: none; min-width: var(--id-w, 3ch); color: var(--muted-ink); line-height: 20px; white-space: nowrap; }
+.orch-row-title { min-width: 0; overflow-wrap: anywhere; }
+.orch-current .orch-row-title { font-weight: 500; }
+.orch-row > .orch-copy { flex: none; margin-right: 6px; }
+.orch-side-note { display: inline-flex; flex: none; align-items: center; gap: 4px; margin-right: 10px;
+  color: var(--muted-ink); font-size: 12px; white-space: nowrap; }
+/* A finding: its task, what is wrong under it, and the fix at the row's end. */
+.orch-finding > div { flex: 1; min-width: 0; }
+.orch-what { padding: 0 10px 8px calc(42px + var(--id-w, 3ch)); color: var(--muted-ink); font-size: 12px; overflow-wrap: anywhere; }
+.orch-finding .orch-row-task { padding-bottom: 2px; }
+.orch-finding .orch-what:first-child { padding-top: 8px; padding-left: 10px; }
+.orch-empty { padding: 14px var(--panel-padding) 16px; }
+/* One shape for every button with words: outlined, and filled for the one action that matters. */
+.orch-copy { display: inline-flex; align-items: center; justify-content: center; gap: 6px; height: 28px; padding: 0 10px;
+  border: 1px solid var(--line); border-radius: var(--control); background: var(--surface); color: var(--ink);
+  font-size: 12px; font-weight: 500; line-height: 1; white-space: nowrap; text-decoration: none; list-style: none; }
+.orch-copy::-webkit-details-marker { display: none; }
+.orch-copy:hover { background: var(--hover); }
+.orch-copy:disabled { opacity: .6; cursor: default; }
+/* The filled button: the one action of a row or a task that moves it on. */
+.orch-copy.orch-primary { background: var(--btn); border-color: var(--btn); color: var(--on-btn); font-weight: 600; }
+.orch-copy.orch-primary:hover { background: var(--btn); filter: brightness(.94); }
+.orch-icon-button { width: 28px; padding: 0; border-color: transparent; background: none; color: var(--muted-ink); }
+/* A step bd refused: the button holds bd's words, which wrap on a line of their own. */
+.orch-copy.orch-refused { flex: 1 1 100%; height: auto; padding: 6px 8px; border-color: var(--blocked); color: var(--blocked);
+  background: var(--surface); line-height: 1.4; white-space: normal; overflow-wrap: anywhere; text-align: left; justify-content: flex-start; }
+.orch-row:has(> .orch-refused) { flex-wrap: wrap; padding-bottom: 6px; }
+.orch-row > .orch-refused { margin: 0 6px; }
+/* A menu opens under its button. Lifted by its shadow in light and by a lighter ground in dark. */
+.orch-menu { position: relative; flex: none; }
+.orch-menu-list { position: absolute; z-index: 10; top: calc(100% + 4px); right: 0; display: grid; gap: 1px;
+  width: max-content; max-width: min(320px, 80vw); padding: 4px; border-radius: var(--radius);
+  background: var(--s0); background: light-dark(var(--bg), var(--s0)); box-shadow: 0 8px 24px rgba(0, 0, 0, .22); }
+.orch-menu-list .orch-copy { justify-content: flex-start; height: auto; min-height: 28px; padding: 4px 8px; border: 0;
+  background: none; font-size: 13px; font-weight: 400; line-height: 1.4; text-align: left; white-space: normal; }
+.orch-menu-list .orch-copy:hover { background: var(--hover); }
+.orch-keys .orch-menu-list { gap: 8px; padding: 10px; font-size: 13px; white-space: nowrap; }
+.orch-keys .orch-menu-list > div { display: grid; grid-template-columns: 52px auto; align-items: center; gap: 10px; }
+.orch-keys dt { display: flex; gap: 4px; }
+.orch-graph { overflow: hidden; }
+.orch-board { overflow-x: auto; background-image: radial-gradient(circle, var(--dot-grid) 1px, transparent 1.2px);
+  background-size: 16px 16px; }
+.orch-board.orch-unavailable { display: grid; place-items: center; min-height: 96px; padding: 16px; text-align: center;
+  background-image: none; }
+.orch-canvas { position: relative; min-height: 190px; }
 .orch-edge-board { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; }
 .orch-edge-board path { fill: none; stroke: var(--edge); stroke-width: 1.2; }
 .orch-edge-board .edge-part { stroke-dasharray: 3 4; }
-.orch-edge-board .edge-on { stroke: var(--accent); stroke-width: 1.6; }
-.orch-node { display: grid; align-content: center; gap: 5px; position: absolute; min-width: 0; text-align: left;
-  padding: 8px 9px; border: 1px solid var(--line-strong); border-radius: var(--radius); background: var(--node);
-  line-height: 1.18; overflow: hidden; }
-.orch-node:hover { background: var(--hover); }
-.orch-node[aria-pressed="true"] { border-color: var(--accent); background: var(--selected); }
-.orch-node-meta { display: flex; align-items: center; gap: 5px; color: var(--muted-ink); white-space: nowrap; }
-.orch-node-title { font-weight: 600; font-size: 12px; overflow: hidden; display: -webkit-box;
+.orch-edge-board .edge-on { stroke: var(--ink); stroke-width: 1.5; }
+.orch-node { display: grid; align-content: center; gap: 4px; position: absolute; min-width: 0; text-align: left;
+  padding: 8px 10px; border: 1px solid var(--line); border-radius: var(--control); background: var(--node);
+  line-height: 1.25; overflow: hidden; }
+.orch-node:hover { background: var(--selected); }
+.orch-node[aria-pressed="true"] { border-color: var(--ink); background: var(--selected); }
+.orch-node-meta { display: flex; align-items: center; gap: 6px; color: var(--muted-ink); white-space: nowrap; }
+.orch-node-meta .orch-icon { width: 14px; height: 14px; }
+.orch-node-title { font-weight: 500; font-size: 13px; overflow: hidden; display: -webkit-box;
   -webkit-box-orient: vertical; -webkit-line-clamp: 2; }
-.orch-legend { display: flex; flex-wrap: wrap; gap: 7px 16px; list-style: none;
-  padding: 11px var(--panel-padding); color: var(--muted-ink); font-size: 12px; }
-.orch-legend li { display: flex; align-items: center; gap: 5px; }
-.orch-mark { --mark-ink: var(--queued); display: inline-flex; color: var(--mark-ink); }
+.orch-mark { --mark-ink: var(--queued); display: inline-flex; flex: none; color: var(--mark-ink); }
 .orch-mark[data-state="done"] { --mark-ink: var(--done); }
 .orch-mark[data-state="running"] { --mark-ink: var(--running); }
 .orch-mark[data-state="blocked"] { --mark-ink: var(--blocked); }
 .orch-mark[data-state="ready"] { --mark-ink: var(--ready); }
-.orch-mark .orch-icon { width: 13px; height: 13px; }
-.orch-badge { align-items: center; gap: 4px; width: max-content; max-width: 100%; padding: 2px 6px; border-radius: 4px;
-  background: color-mix(in srgb, var(--mark-ink) 17%, var(--surface)); font-size: 11px; font-weight: 600; line-height: 1.45; }
-.orch-table { width: 100%; border-collapse: collapse; table-layout: fixed; }
-.orch-table :is(th, td) { min-width: 0; text-align: left; border-top: 1px solid var(--line); }
-.orch-table th { background: var(--canvas); padding: 7px 6px; font-size: 11px; font-weight: 600; color: var(--muted-ink); }
-.orch-table td { padding: 0 6px; height: 37px; }
-.orch-table :is(th, td):first-child { padding-left: var(--panel-padding); }
-.orch-table :is(th, td):last-child { padding-right: var(--panel-padding); text-align: right; }
-.orch-table th:nth-child(2) { width: 164px; }
-.orch-table td:nth-child(2) { white-space: nowrap; }
-.orch-table th:nth-child(3) { width: 110px; }
-.orch-table th:nth-child(4) { width: 88px; }
-.orch-table td:nth-child(n+3) { color: var(--muted-ink); font-size: 11px; }
-.orch-table tr.orch-current td { background: var(--selected); }
-.orch-table.orch-sweep :is(th, td):nth-child(n+2) { display: table-cell; width: auto; padding-block: 6px; text-align: left;
-  color: var(--ink); font-size: 12px; }
-.orch-table tr:last-child td:first-child { border-bottom-left-radius: var(--radius); }
-.orch-table tr:last-child td:last-child { border-bottom-right-radius: var(--radius); }
-.orch-row-task { display: flex; align-items: baseline; gap: 10px; width: 100%; min-height: 36px;
-  padding: 7px 0 7px calc(var(--indent, 0) * 18px); background: transparent; border: 0; border-radius: 2px; text-align: left; }
-.orch-row-task:hover .orch-row-title { text-decoration: underline; text-underline-offset: 3px; }
-.orch-row-task code { color: var(--muted-ink); white-space: nowrap; }
-.orch-row-title { min-width: 0; font-size: 13px; font-weight: 500; overflow-wrap: anywhere; }
-.orch-table tr.orch-current .orch-row-title { color: var(--accent); font-weight: 600; }
-.orch-side .orch-section-bar { border-bottom: 1px solid var(--line); }
-.orch-side { position: sticky; top: 14px; max-height: calc(100vh - 28px); overflow-y: auto; }
-.orch-empty { padding: 14px var(--panel-padding) 16px; border-top: 1px solid var(--line); }
-.orch-legend .orch-none { opacity: .55; }
-.orch-stale { color: var(--ready); }
-.orch-copy { margin-left: 6px; padding: 1px 6px; min-height: 22px; border: 1px solid var(--line-strong); border-radius: 4px;
-  background: transparent; color: var(--muted-ink); font-size: 11px; }
-.orch-copy:hover { background: var(--hover); color: var(--ink); }
-/* A step bd refused: the button holds bd's words, which wrap under the command. */
-.orch-copy:disabled { opacity: .6; }
-/* The filled button: the one action of a row or a step that changes more than the tracker. */
-.orch-copy.orch-primary { background: var(--btn); border-color: var(--btn); color: var(--on-btn); font-weight: 600;
-  padding: 2px 10px; }
+/* A state's word is in the text's colour; its colour is the icon's alone. */
+.orch-badge { align-items: center; gap: 4px; padding: 1px 8px 1px 6px; border: 1px solid var(--line); border-radius: 999px;
+  color: var(--ink); font-size: 12px; font-weight: 500; line-height: 1.5; }
+.orch-badge .orch-icon { width: 13px; height: 13px; color: var(--mark-ink); }
 .orch-pull { margin-left: auto; padding: 0 5px; border: 1px solid var(--line-strong); border-radius: 4px;
-  font: 500 10.5px/1.5 var(--mono-font); color: var(--muted-ink); }
+  font: 500 11px/1.5 var(--mono-font); color: var(--muted-ink); }
 .orch-pull-ready { background: var(--btn); border-color: var(--btn); color: var(--on-btn); font-weight: 600; }
-.orch-node:has(.orch-pull-ready) { border-color: var(--btn); }
-.orch-copy.orch-primary:hover { background: var(--btn); color: var(--on-btn); filter: brightness(.92); }
-.orch-copy.orch-refused { flex: 1 1 100%; margin: 4px 0 0; padding: 3px 6px; border-color: var(--blocked); color: var(--blocked);
-  white-space: normal; overflow-wrap: anywhere; text-align: left; }
-.orch-command:has(.orch-refused) { flex-wrap: wrap; }
-.orch-command:has(.orch-refused) .orch-buttons { flex: 1 1 100%; flex-wrap: wrap; justify-content: flex-end; min-width: 0; }
-.orch-steps { list-style: none; padding: 0; display: grid; gap: 8px; font-size: 12px; color: var(--muted-ink); }
-.orch-steps li { display: grid; gap: 2px; }
-.orch-command { display: flex; align-items: center; justify-content: space-between; gap: 6px; padding: 3px 4px 3px 8px;
-  background: var(--canvas); border: 1px solid var(--line); border-radius: 4px; }
-.orch-command code { color: var(--ink); min-width: 0; }
-.orch-buttons { display: flex; flex: none; }
-.orch-detail { padding: 14px var(--panel-padding) 15px; }
-.orch-detail-head { display: flex; justify-content: space-between; align-items: center; gap: 6px;
-  margin-bottom: 8px; color: var(--muted-ink); }
-.orch-detail h3 { font-size: 17px; line-height: 1.3; margin-bottom: 7px; }
-.orch-description, .orch-field p { color: var(--muted-ink); font-size: 13px; line-height: 1.5; max-width: 68ch;
-  white-space: pre-wrap; overflow-wrap: anywhere; }
-.orch-facts { margin-top: 6px; }
-.orch-field { margin-top: 14px; }
-.orch-field h4 { font-size: 12px; font-weight: 600; margin-bottom: 3px; }
-.orch-relations { display: grid; gap: 6px; margin-top: 14px; color: var(--muted-ink); font-size: 12px; }
-.orch-relation { display: grid; grid-template-columns: 74px minmax(0, 1fr); align-items: start; gap: 4px; }
-.orch-relation dt { padding-block: 4px; }
-.orch-relation dd { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; min-height: 24px; }
-.orch-relation dd a { color: var(--accent); text-underline-offset: 3px; }
-.orch-ref { border: 1px solid var(--line-strong); background: transparent; color: var(--ink); border-radius: 4px;
-  padding: 2px 6px; min-height: 24px; text-decoration: none; display: inline-flex; align-items: center; }
+.orch-side { position: sticky; top: 16px; min-width: 0; }
+.orch-back { display: none; margin-bottom: 8px; border-color: transparent; background: none; }
+.orch-detail { display: grid; gap: 12px; max-height: calc(100vh - 32px); padding: var(--panel-padding); overflow-y: auto; }
+.orch-detail-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 8px; }
+.orch-detail h2 { font-size: 16px; line-height: 1.35; overflow-wrap: anywhere; text-wrap: balance; }
+.orch-facts { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; margin-top: -6px; font-size: 13px; }
+.orch-buttons { display: flex; flex-wrap: wrap; gap: 8px; }
+.orch-description, .orch-field p { font-size: 13px; line-height: 1.5; max-width: 68ch; white-space: pre-wrap; overflow-wrap: anywhere; }
+.orch-field h3 { font-size: 13px; margin-bottom: 2px; }
+.orch-relations { display: grid; gap: 6px; font-size: 13px; }
+.orch-relation { display: grid; grid-template-columns: 96px minmax(0, 1fr); align-items: center; gap: 8px; min-height: 24px; }
+.orch-relation dt { color: var(--muted-ink); }
+.orch-relation dd { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; min-width: 0; }
+.orch-relation dd a { display: inline-flex; align-items: center; gap: 2px; text-underline-offset: 3px; overflow-wrap: anywhere; }
+.orch-relation dd a .orch-icon { width: 14px; height: 14px; }
+.orch-ref { display: inline-flex; align-items: center; height: 24px; padding: 0 8px; border: 1px solid var(--line);
+  border-radius: 999px; background: none; color: var(--ink); text-decoration: none; }
 .orch-ref:hover { background: var(--hover); }
 .orch-prog { display: inline-flex; align-items: center; gap: 8px; }
-.orch-prog progress { width: 64px; }
-.orch-hint { padding: 11px var(--panel-padding) 13px; border-top: 1px solid var(--line); }
+.orch-prog progress { width: 72px; }
+progress { display: block; appearance: none; height: 4px; border: 0; border-radius: 4px; background: var(--hover); }
+progress::-webkit-progress-bar { background: var(--hover); border-radius: 4px; }
+progress::-webkit-progress-value { background: var(--ink); border-radius: 4px; }
+progress::-moz-progress-bar { background: var(--ink); border-radius: 4px; }
+.orch-when { display: flex; align-items: center; gap: 4px; }
+/* A held task with no update for as long as the sweep waits: the next refresh releases the claim. */
+.orch-stale { display: inline-flex; color: var(--stale); }
+.orch-stale .orch-icon { width: 14px; height: 14px; }
+.orch-section-bar { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap;
+  gap: 6px 12px; min-height: 48px; padding: 8px var(--panel-padding); }
+.orch-section-bar h2 { font-size: 14px; }
+.orch-section-meta { font-size: 12px; color: var(--muted-ink); }
+.orch-hint { padding: 10px var(--panel-padding) 12px; border-top: 1px solid var(--line); }
 .orch-spec { max-width: 920px; }
+.orch-spec .orch-nav { box-shadow: none; }
+.orch-spec .orch-back { display: inline-flex; margin: 0; }
 .orch-spec .orch-relation { display: block; }
 .orch-doc { padding: 6px var(--panel-padding) 18px; border-top: 1px solid var(--line); font-size: 14px; line-height: 1.6; }
 .orch-doc :is(h1, h2, h3) { margin: 1.1em 0 .4em; letter-spacing: -.01em; }
@@ -842,39 +881,38 @@ progress::-moz-progress-bar { background: var(--done); border-radius: 4px; }
 .orch-doc :is(p, ul, ol) { margin: .6em 0; }
 .orch-doc ul, .orch-doc ol { padding-left: 1.4em; }
 .orch-doc a { color: var(--accent); }
-.orch-doc pre { background: var(--canvas); border: 1px solid var(--line); border-radius: var(--radius); padding: .7em; overflow-x: auto; }
+.orch-doc pre { background: var(--canvas); border: 1px solid var(--line); border-radius: var(--control); padding: .7em; overflow-x: auto; }
+/* The hub: one row a repo, its counts in columns. */
+.orch-table { width: 100%; border-collapse: collapse; }
+.orch-table :is(th, td) { min-width: 0; padding: 8px; text-align: left; border-top: 1px solid var(--line); }
+.orch-table th { font-size: 12px; font-weight: 600; color: var(--muted-ink); }
+.orch-table :is(th, td):first-child { padding-left: var(--panel-padding); }
+.orch-table :is(th, td):last-child { padding-right: var(--panel-padding); text-align: right; }
 .orch-hub-scroll { overflow-x: auto; }
-.orch-table.orch-hub { table-layout: auto; min-width: 760px; }
+.orch-table.orch-hub { min-width: 760px; }
 .orch-table.orch-hub th { white-space: nowrap; }
-.orch-table.orch-hub :is(th, td):nth-child(n+2) { display: table-cell; width: auto; text-align: right; font-size: 12px; }
+.orch-table.orch-hub :is(th, td):nth-child(n+2) { text-align: right; font-size: 12px; }
 .orch-table.orch-hub td[colspan] { text-align: left; }
-.orch-table.orch-hub th .orch-mark { margin-right: 4px; vertical-align: -2px; }
+.orch-table.orch-hub th .orch-mark { margin-right: 4px; vertical-align: -3px; }
 @media (max-width: 825px) {
+  .orch-main { padding: 16px 12px 24px; }
   .orch-layout { grid-template-columns: minmax(0, 1fr); }
-  .orch-side { position: static; max-height: none; }
+  .orch-side { position: static; display: none; }
+  .orch-opened .orch-side { display: block; }
+  .orch-opened .orch-stack { display: none; }
+  .orch-back { display: inline-flex; }
+  .orch-detail { max-height: none; }
 }
-@media (max-width: 639px) {
-  :root { --panel-padding: 12px; }
-  .orch-main { padding: 17px 12px 14px; }
-  .orch-nav { gap: 0 10px; }
-  .orch-run { font-size: 13px; }
-  .orch-table.orch-sweep thead { display: none; }
-  .orch-table.orch-sweep tr { display: block; padding-block: 6px; border-top: 1px solid var(--line); }
-  .orch-table.orch-sweep td:nth-child(n) { display: block; height: auto; padding: 3px var(--panel-padding); border-top: 0; }
-  .orch-progress { width: 106px; }
+@media (max-width: 520px) {
+  .orch-row { flex-wrap: wrap; }
+  .orch-side-note { flex-basis: 100%; margin: -6px 0 8px; padding-left: calc(42px + var(--id-w, 3ch)); }
 }
-@media (max-width: 440px) {
-  .orch-mast { align-items: start; flex-direction: column; gap: 11px; margin-bottom: 10px; }
-  .orch-progress { width: min(100%, 200px); }
-  .orch-table :is(th, td):nth-child(3) { display: none; }
-  .orch-table th:nth-child(2) { width: 81px; }
-  .orch-table td:nth-child(2) { white-space: normal; }
-  .orch-table th:nth-child(4) { width: 66px; }
-  .orch-row-task { flex-direction: column; align-items: start; gap: 1px; }
+@media (hover: none) {
+  .orch-keys { display: none; }
 }
 @media (pointer: coarse) {
-  :is(.orch-run, .orch-ref, .orch-row-task, .orch-copy) { min-height: 44px; }
-  .orch-ref { min-width: 44px; justify-content: center; }
+  :is(.orch-run, .orch-ref, .orch-row-task, .orch-copy, .orch-display button) { min-height: 44px; }
+  .orch-ref, .orch-icon-button { min-width: 44px; justify-content: center; }
 }
 """
 
