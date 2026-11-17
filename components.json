@@ -43,6 +43,26 @@
    "risk": "safe"
   },
   {
+   "id": "orca",
+   "title": "Orca host for the Herdr client (opt-in: dt setup --orca)",
+   "platforms": [
+    "mac"
+   ],
+   "installed": "app Orca.app",
+   "owns": [
+    "orca/**",
+    "utils/lib/orca.sh"
+   ],
+   "check": null,
+   "apply": null,
+   "activate": {
+    "kind": "reload",
+    "safe": false,
+    "hint": "opt-in: dt setup --orca, then the steps by hand in BOM.md, Orca"
+   },
+   "risk": "ask"
+  },
+  {
    "id": "skills",
    "title": "agent skill links (skillshare)",
    "platforms": [

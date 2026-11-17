@@ -17,11 +17,15 @@ from dtcase import ROOT, load_dt, real_manifest
 
 dt = load_dt()
 
-_impact_spec = importlib.util.spec_from_file_location("impact", ROOT / "skills/shared/scripts/impact.py")
-assert _impact_spec and _impact_spec.loader
-impact = importlib.util.module_from_spec(_impact_spec)
-_impact_spec.loader.exec_module(impact)
 
+def load_impact():
+    """test-impact's checkout copy helpers. impact.py imports fcntl, so only a Linux test may load it:
+    windows/tests/run.ps1 runs this file with native Windows Python."""
+    spec = importlib.util.spec_from_file_location("impact", ROOT / "skills/shared/scripts/impact.py")
+    assert spec and spec.loader
+    impact = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(impact)
+    return impact
 
 
 class HostIdentity(unittest.TestCase):
@@ -182,6 +186,7 @@ class WslReport(unittest.TestCase):
 
     def test_runtime_components_report_against_the_real_distro(self):
         """#293/#219 on Linux: python-tooling ok after apply, herdr prerequisite and reviewr opt-in named."""
+        impact = load_impact()
         with tempfile.TemporaryDirectory(prefix="dt Linux home ") as temporary:
             home = Path(temporary)
             repo = home / "checkout"

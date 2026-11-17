@@ -53,6 +53,7 @@ REX_THEMES = {
 ROLES = {
     "iterm2/lib/iterm_profile.py": ANSI | {"sky"} | LATTE_ANSI | {"ink.sky", "latte.overlay2"},
     "iterm2/lib/agent.py": TAB | TINT | TINT_LIGHT,
+    "orca/settings.json": {"latte.overlay2", "latte.mauve", "ink.green", "ink.yellow", "ink.teal"},
     "wezterm/lib/look.lua": {"blue", "crust", "mantle", "overlay0", "sky", "subtext0", "surface1", "surface2", "text", "yellow"}
     | {f"latte.{n}" for n in ("base", "blue", "mantle", "mauve", "overlay0", "overlay1", "overlay2", "subtext1", "surface2", "text")}
     | {f"ink.{n}" for n in ("green", "sky", "teal", "yellow")},
