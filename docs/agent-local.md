@@ -29,6 +29,7 @@ Everything below is safe to delete once it is old.
 ## Everything else
 
 `logs/` is managed by `longrun.sh` and the push gate reads it, so the prune leaves it alone.
+`archive/beads/` holds exports of the tracker: the board hands one over before each `bd prune` of old closed tasks, and `bd import <file>` brings the beads of one back.
 Any other entry is reported as unclassified and never removed.
 Decide those by hand, or add a rule to `utils/tools/agent_local_prune.py`.
 

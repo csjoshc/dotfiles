@@ -31,7 +31,7 @@ class World:
 
     def __init__(self, root: Path) -> None:
         self.root = root
-        self.bd = FakeBd(NOW)
+        self.bd = FakeBd(NOW, root=root)
         self.gh: dict[int, str] = {}  # number -> open | draft | merged | closed
 
     def listed(self, _project: Path) -> str:
@@ -202,6 +202,9 @@ def test_running_every_fix_the_sweep_hands_over_leaves_only_what_needs_a_decisio
     # them: the ticket path, and a merged pull on a task that still waits on an open one.
     assert sorted(world.findings()) == sorted([(a, "missing-ticket"), (b, "merged")])
     assert old not in world.bd.beads and world.state(a) == "ready"
+    # The bead was exported before it was pruned, and the export still holds it.
+    [export] = (world.root / ".agent-local" / "archive" / "beads").iterdir()
+    assert old in {json.loads(line)["id"] for line in export.read_text().splitlines()}
 
     # Once the task in its way is done, the merged one gets its close, and then its parent does.
     world.bd.run(f"bd update {a} --claim")

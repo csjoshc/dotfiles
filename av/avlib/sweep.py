@@ -5,6 +5,10 @@ whole), the rule that found it, one sentence saying what is wrong, and the comma
 the fix needs a decision). `findings` reports and runs nothing: the board shows the command to copy,
 and `av board sweep` prints it. `apply` runs the two fixes that follow from facts, through the runner
 it is given; nothing here starts a process.
+
+Old closed beads are handed over in two steps, each one bd call: an export of the tracker first, and
+the prune only once an export holds every bead of that age as the tracker has it. A prune deletes for
+good, so the board never hands one over for a bead no archive holds; `bd import <file>` brings one back.
 """
 
 from __future__ import annotations
@@ -18,6 +22,9 @@ STALE = timedelta(days=2)  # a claim with no update for this long may be dead
 OLD = timedelta(days=90)  # closed this long ago, a bead is only weight in the export
 # `bd prune` deletes for good, and only with --force; without it the same call is a preview.
 PRUNE = f"bd prune --older-than {OLD.days}d --force"
+# The same choice with nothing deleted, answered as JSON: how many beads PRUNE would take. That is not
+# every bead of that age: bd keeps a closed bead that the text of a live one names.
+PREVIEW = ("prune", "--older-than", f"{OLD.days}d", "--dry-run", "--json")
 # The rules whose fix needs no one's decision: the pull merged, or the claim went quiet. A finished
 # parent may get more children, a missing ticket has no one fix, and a prune deletes for good.
 APPLIED = ("merged", "stale-claim")
@@ -32,12 +39,34 @@ def _age(stamp: str | None, now: datetime) -> timedelta | None:
     return now - (then if then.tzinfo else then.replace(tzinfo=UTC))
 
 
+def aged(issues: list[dict], now: datetime) -> list[dict]:
+    """The beads closed `OLD` ago or more: the ones PRUNE chooses from."""
+    shut = ((i, _age(i.get("closed_at"), now)) for i in issues if i.get("status") not in LIVE)
+    return [i for i, age in shut if age is not None and age >= OLD]
+
+
 def in_the_way(bead: str, data: dict) -> list[str]:
     """What keeps bd from closing this bead: its live blockers, then its live children. bd refuses
     `bd close` while either is there (without --force), so no close is handed over until they are gone."""
     live = {i["id"] for i in data["issues"] if i.get("status") in LIVE}
     children = sorted(child for child, parent in data["parents"].items() if parent == bead and child in live)
     return [*data["blocked"].get(bead, []), *children]
+
+
+def _old_closed(data: dict, now: datetime) -> tuple[str, str] | None:
+    """(what is wrong, the command) for the old closed beads, or None when a prune would take none. It
+    counts `data["prunable"]`, bd's own count of what PRUNE would take, or every bead of that age when
+    bd gave none; `data["archive"]` says where an export goes (`path`) and which export holds those
+    beads now (`held`, "" for none)."""
+    takes = data.get("prunable")
+    old = len(aged(data["issues"], now)) if takes is None else takes
+    if not old:
+        return None
+    said = f"{old} task{' was' if old == 1 else 's were'} closed {OLD.days} days ago or more"
+    archive = data["archive"]
+    if archive["held"]:
+        return f"{said}, and {archive['held']} holds a copy of each.", PRUNE
+    return f"{said}, and no archive holds them yet.", f"bd export -o {shlex.quote(archive['path'])}"
 
 
 def findings(data: dict, now: datetime) -> list[dict]:
@@ -51,7 +80,6 @@ def findings(data: dict, now: datetime) -> list[dict]:
     children: dict[str, list[str]] = {}
     for child, parent in data["parents"].items():
         children.setdefault(parent, []).append(child)
-    old = 0
     for i in data["issues"]:
         bead, live = i["id"], i.get("status") in LIVE
         pull = data["pulls"].get(bead)
@@ -74,10 +102,8 @@ def findings(data: dict, now: datetime) -> list[dict]:
         # Live beads only: a closed one whose ticket left with its worktree is nothing to act on.
         if live and spec.endswith(".md") and spec not in data["specs"]:
             find(bead, "missing-ticket", f"Its ticket, {spec}, names no file in the project.")
-        shut = None if live else _age(i.get("closed_at"), now)
-        old += shut is not None and shut >= OLD
-    if old:
-        find("", "old-closed", f"{old} task{' was' if old == 1 else 's were'} closed {OLD.days} days ago or more.", PRUNE)
+    if old := _old_closed(data, now):
+        find("", "old-closed", *old)
     return out
 
 

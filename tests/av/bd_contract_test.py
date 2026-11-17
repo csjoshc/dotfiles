@@ -46,13 +46,18 @@ def record_real(root: Path) -> list[dict]:
 
     trace = [{"call": "scaffold", "status": 0, **seen()}]
     for call in fake_bd.SCRIPT:
-        done = bd(*(names.get(word, word) for word in call))
+        done = bd(*_words(call, names, root))
         trace.append({"call": " ".join(call), "status": min(done.returncode, 1), **seen()})
     return trace
 
 
+def _words(call: tuple[str, ...], names: dict[str, str], root: Path) -> list[str]:
+    """A call of the script as it is run: a name is its bead, and `@path` is that path under `root`."""
+    return [str(root / word[1:]) if word.startswith("@") else names.get(word, word) for word in call]
+
+
 @pytest.mark.pure
-def test_the_fake_tracker_answers_the_script_as_the_recorded_bd_did():
+def test_the_fake_tracker_answers_the_script_as_the_recorded_bd_did(tmp_path: Path):
     recorded = json.loads(TRACE.read_text())
     bd = fake_bd.FakeBd(datetime(2026, 11, 16, 12, 0, tzinfo=UTC))
     names = bd.scaffold()
@@ -63,7 +68,7 @@ def test_the_fake_tracker_answers_the_script_as_the_recorded_bd_did():
 
     trace = [{"call": "scaffold", "status": 0, **seen()}]
     for call in fake_bd.SCRIPT:
-        status = bd.run(["bd", *(names.get(word, word) for word in call)])
+        status = bd.run(["bd", *_words(call, names, tmp_path)])
         trace.append({"call": " ".join(call), "status": status, **seen()})
     assert [step["call"] for step in trace] == [step["call"] for step in recorded], "the recording is of another script: record again"
     for mine, theirs in zip(trace, recorded, strict=True):

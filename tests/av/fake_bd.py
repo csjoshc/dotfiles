@@ -1,14 +1,16 @@
 """FakeBd: the beads tracker in memory, for tests that walk a task through its life in-process.
 
-It answers the `bd` calls the board reads with (`export`, `ready --json`) and the ones the board hands
-over to move a task on (`update --claim`, `note`, `unclaim`, `close`, `reopen`, `prune`). A call it
-does not know raises, so a board that starts offering a new command fails its tests until the fake
-and its recording learn it.
+It answers the `bd` calls the board reads with (`export`, `ready --json`, the preview of a prune) and
+the ones the board hands over to move a task on (`update --claim`, `note`, `unclaim`, `close`, `reopen`,
+`export -o`, `prune`). A call it does not know raises, so a board that starts offering a new command
+fails its tests until the fake and its recording learn it.
 
 Contract: tests/av/fixtures/recorded-bd-trace.json, the real bd's answers to SCRIPT below
 (bd_contract_test.py holds this fake to that file, and the file to the installed bd).
 `prune` by age is not in the recording, since a real bead cannot be aged in a test: it follows
 `bd prune --help` (closed beads older than the duration are deleted; the duration must be positive).
+The preview's answer is bd 1.3.4's: `prune_count` when a prune would take some, `pruned_count` of 0 when none.
+A word of the script that starts with `@` is a path under the directory the script runs in.
 """
 
 from __future__ import annotations
@@ -17,6 +19,7 @@ import json
 import re
 import shlex
 from datetime import datetime, timedelta
+from pathlib import Path
 
 LIVE = ("open", "in_progress")
 
@@ -46,7 +49,12 @@ SCRIPT = [
     ("reopen", "epic"),
     ("prune", "--older-than", "90d", "--force"),  # nothing that old
     ("prune", "--older-than", "0d", "--force"),  # not a duration bd takes
+    ("prune", "--older-than", "90d", "--dry-run", "--json"),  # the preview: nothing is deleted
+    ("export", "-o", "@nowhere/tracker.jsonl"),  # bd makes no directory for the file
+    ("export", "-o", "@tracker.jsonl"),
 ]
+# The read that asks how many beads a prune would take (sweep.PREVIEW).
+PREVIEW = ("prune", "--older-than", "90d", "--dry-run", "--json")
 
 
 def summary(beads: list[dict], ready: list[dict], called: dict[str, str]) -> dict:
@@ -62,8 +70,9 @@ def summary(beads: list[dict], ready: list[dict], called: dict[str, str]) -> dic
 
 
 class FakeBd:
-    def __init__(self, now: datetime, prefix: str = "t") -> None:
+    def __init__(self, now: datetime, prefix: str = "t", root: Path | None = None) -> None:
         self.now, self.prefix = now, prefix
+        self.root = root or Path()  # the project bd runs in: a path it is given is said from there
         self.beads: dict[str, dict] = {}
 
     # Setting a tracker up: what `bd create`, `bd dep add` and `bd update --external-ref` do.
@@ -105,9 +114,19 @@ class FakeBd:
     def ready(self) -> str:
         return json.dumps([{"id": b["id"]} for b in self.beads.values() if b["status"] == "open" and not self._waits_on(b)])
 
+    def preview(self) -> str:
+        """What `bd prune --dry-run --json` answers: how many closed beads are 90 days old or more."""
+        count = len(self._old(timedelta(days=90)))
+        return json.dumps({"dry_run": True, "prune_count": count} if count else {"message": "No closed beads to prune", "pruned_count": 0})
+
+    def where(self) -> str:
+        """What `bd where --json` answers: the tracker's directory, in the project it runs in."""
+        return json.dumps({"path": str(self.root / ".beads")})
+
     def answer(self, _project: object, *args: str) -> str | None:
-        """In the place of board._bd: the two reads the board makes."""
-        return {("export",): self.export, ("ready", "--json"): self.ready}[args]()
+        """In the place of board._bd: the reads the board makes."""
+        reads = {("export",): self.export, ("ready", "--json"): self.ready, PREVIEW: self.preview, ("where", "--json"): self.where}
+        return reads[args]()
 
     # What the board hands over. 0 when bd does it (or has nothing to do), 1 when bd refuses.
 
@@ -121,6 +140,10 @@ class FakeBd:
             return self._claim(rest[0])
         if verb == "prune" and len(rest) == 3 and (rest[0], rest[2]) == ("--older-than", "--force"):
             return self._prune(rest[1])
+        if (verb, *rest) == PREVIEW:
+            return 0
+        if verb == "export" and len(rest) == 2 and rest[0] == "-o":
+            return self._export_to(Path(rest[1]))
         if call is None or not rest or rest[0] not in self.beads:
             raise ValueError(f"FakeBd does not know this call: {command!r}")
         return call(self.beads[rest[0]], rest[1:])
@@ -173,13 +196,23 @@ class FakeBd:
             self._touch(b)
         return 0
 
+    def _old(self, age: timedelta) -> list[str]:
+        cut = self.now - age
+        return [b["id"] for b in self.beads.values() if b["status"] == "closed" and datetime.fromisoformat(b["closed_at"]) <= cut]
+
     def _prune(self, older_than: str) -> int:
         days = re.fullmatch(r"(\d+)d", older_than)
         if not days or int(days[1]) <= 0:
             return 1
-        cut = self.now - timedelta(days=int(days[1]))
-        for bead in [b["id"] for b in self.beads.values() if b["status"] == "closed" and datetime.fromisoformat(b["closed_at"]) <= cut]:
+        for bead in self._old(timedelta(days=int(days[1]))):
             del self.beads[bead]
+        return 0
+
+    def _export_to(self, path: Path) -> int:
+        path = self.root / path
+        if not path.parent.is_dir():
+            return 1  # bd writes into a directory that is there, and makes none
+        path.write_text(self.export())
         return 0
 
     def _touch(self, b: dict) -> None:
