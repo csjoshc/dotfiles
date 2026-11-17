@@ -29,6 +29,9 @@ exit $LASTEXITCODE
             self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
             self.assertNotIn('winget missing', result.stdout)
             self.assertIn('WezTerm installed', result.stdout)
+            # The config junction's `..` is lexical on Windows; each folder the config climbs to needs its own.
+            self.assertIn(r'.config\herdr', result.stdout)
+            self.assertIn(r'.config\wsl', result.stdout)
 
 
 if __name__ == '__main__':

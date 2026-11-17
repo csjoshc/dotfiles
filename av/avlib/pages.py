@@ -127,10 +127,14 @@ def _css() -> str:
 .av-doc a {{ color: var(--accent); }}
 .av-doc .footnotes {{ font-size: 12px; border-top: 1px solid var(--s1); }}
 .av-doc .footnotes ol {{ padding-left: 16px; }}
+/* The ink of labels and times: the palette's dim is 4.1:1 on the panel in light,
+   and 5:1 mixed with the text. */
+#av-panel, #av-comment {{ --ink2: color-mix(in srgb, var(--dim) 55%, var(--fg));
+  --ghost: color-mix(in srgb, var(--s0) 55%, transparent); }}
 /* The width is the user's, set by dragging the panel's edge. The limits that leave panel and page
    each usable are here alone: the client sets the variable and reads the result. */
 #av-panel {{ width: clamp(240px, var(--av-panel-width, 320px), calc(100vw - 200px)); flex: none;
-  background: var(--bg2); border-left: 1px solid var(--s0);
+  background: var(--bg2); border-left: 1px solid var(--s0); font-size: 13px; line-height: 1.5;
   display: flex; flex-direction: column; height: 100vh; position: sticky; top: 0; }}
 /* The panel's edge, wider than the line it shows so a pointer can take hold of it. The line is
    drawn over the panel's border while the edge is pointed at, dragged, or has the keyboard. */
@@ -142,94 +146,99 @@ def _css() -> str:
 :root[data-av-panel="folded"] #av-panel {{ width: auto; }}
 :root[data-av-panel="folded"] #av-panel > :not(#av-head),
 :root[data-av-panel="folded"] #av-head > :not(#av-fold) {{ display: none; }}
-:root[data-av-panel="folded"] #av-head {{ padding: .4em; border-bottom: 0; }}
-:root[data-av-panel="folded"] #av-fold {{ margin-left: 0; }}
+:root[data-av-panel="folded"] #av-head {{ border-bottom: 0; }}
 /* The panel's first row: fold button, theme toggle, the session's state, Comment toggle. */
-#av-fold, #av-theme {{ display: grid; place-items: center; width: 26px; height: 26px; margin-left: .5em; padding: 0;
-  background: none; color: var(--dim); border: 1px solid transparent; border-radius: 4px; cursor: pointer; }}
-#av-fold:hover, #av-theme:hover {{ color: var(--fg); border-color: var(--s1); }}
+#av-head {{ display: flex; align-items: center; gap: 2px; padding: 6px 8px; border-bottom: 1px solid var(--s0); }}
+#av-fold, #av-theme {{ display: grid; place-items: center; flex: none; width: 28px; height: 28px; padding: 0;
+  background: none; color: var(--ink2); border: 0; border-radius: 8px; cursor: pointer; }}
+#av-fold:hover, #av-theme:hover {{ background: var(--ghost); color: var(--fg); }}
 /* A dot on the fold button: the agent answered while the panel was folded. */
 #av-fold {{ position: relative; }}
-#av-fold.av-unread::after {{ content: ""; position: absolute; top: 1px; right: 1px; width: 7px; height: 7px;
+#av-fold.av-unread::after {{ content: ""; position: absolute; top: 3px; right: 3px; width: 7px; height: 7px;
   border-radius: 50%; background: var(--accent); }}
-#av-fold svg, #av-theme svg {{ width: 15px; height: 15px; }}
+#av-fold svg, #av-theme svg {{ width: 16px; height: 16px; }}
 /* The mark is where a press leads: a sun while the page is dark, a moon while it is light. */
 #av-theme .av-moon, :root[data-av-shown="light"] #av-theme .av-sun {{ display: none; }}
 :root[data-av-shown="light"] #av-theme .av-moon {{ display: block; }}
-#av-head {{ display: flex; align-items: center; padding-right: .8em; border-bottom: 1px solid var(--s0); }}
-#av-status {{ flex: 1; padding: .5em .8em; font-size: 12px; color: var(--dim); }}
-#av-status.av-on {{ color: var(--ok); }}
+/* Connected is a dot before the words: the palette's green is under 3:1 as text
+   on the panel in light. */
+#av-status {{ flex: 1; min-width: 0; padding: 0 6px; font-size: 12px; line-height: 1.35; color: var(--ink2); }}
+#av-status.av-on::before {{ content: ""; display: inline-block; width: 6px; height: 6px; margin-right: 6px;
+  border-radius: 50%; background: var(--ok); vertical-align: 1px; }}
+/* One shape for every button with words: outlined, and filled for the one that sends,
+   adds or confirms. */
+:is(#av-form, #av-comment, #av-drafts, #av-merge) button, #av-pick {{ flex: none; height: 28px; padding: 0 10px;
+  background: var(--bg); color: var(--fg); border: 1px solid var(--s0); border-radius: 8px; cursor: pointer;
+  font: inherit; font-size: 12px; font-weight: 500; line-height: 1; white-space: nowrap; }}
+#av-form button, #av-comment .av-add, #av-drafts .av-send-all, #av-merge .av-confirm {{ background: var(--btn);
+  border-color: var(--btn); color: var(--on-btn); }}
 /* Filled while a click on the page points at an element, outlined while clicks are the page's own. */
-#av-pick {{ background: var(--bg); color: var(--fg); border: 1px solid var(--s1); border-radius: 4px;
-  padding: .1em .7em; cursor: pointer; font: inherit; font-size: 12px; font-weight: 600; }}
 #av-pick[aria-pressed="true"] {{ background: var(--btn); border-color: var(--btn); color: var(--on-btn); }}
-#av-unavailable {{ margin: 0; padding: .5em .8em; font-size: 12px; border-bottom: 1px solid var(--s0); }}
-#av-entries {{ flex: 1; overflow-y: auto; padding: .8em; }}
-.av-e {{ margin-bottom: .8em; font-size: 13px; }}
-.av-e .av-meta {{ color: var(--dim); font-size: 11px; margin-bottom: 2px; }}
+:is(#av-form, #av-comment, #av-drafts, #av-merge) button:hover:not(:disabled), #av-pick:hover {{ filter: brightness(.94); }}
+:is(#av-panel, #av-comment) button:disabled {{ opacity: .6; cursor: default; }}
+#av-unavailable {{ margin: 0; padding: 8px 12px; font-size: 12px; color: var(--ink2); border-bottom: 1px solid var(--s0); }}
+#av-entries {{ flex: 1; overflow-y: auto; padding: 12px; }}
+.av-e {{ font-size: 13px; overflow-wrap: anywhere; }}
+.av-e + .av-e {{ margin-top: 14px; }}
+.av-e .av-meta {{ display: flex; flex-wrap: wrap; align-items: center; gap: 2px 6px; margin-bottom: 2px;
+  color: var(--ink2); font-size: 12px; }}
 .av-e.av-phase .av-text {{ white-space: pre-wrap; }}
-.av-e .av-sel {{ border-left: 2px solid var(--hi); padding-left: .5em; color: var(--dim);
-  font-style: italic; margin: .2em 0; font-size: 12px; }}
-.av-e .av-tag {{ display: inline-block; font-size: 10px; padding: 0 .5em; border-radius: 8px;
-  background: var(--s0); color: var(--dim); margin-left: .5em; }}
-.av-e .av-tag.av-working {{ color: var(--accent); }}
-.av-e .av-tag.av-done {{ color: var(--ok); }}
-.av-e .av-tag.av-error, .av-e .av-tag.av-interrupted {{ color: var(--err); }}
-.av-e .av-tag.av-needs-reply {{ color: var(--hi); }}
-#av-form {{ display: flex; border-top: 1px solid var(--s0); }}
-#av-input {{ flex: 1; background: var(--bg); color: var(--fg); border: 0; padding: .7em .8em;
-  font: inherit; font-size: 13px; resize: none; }}
-#av-form button, #av-comment button {{ background: var(--btn); color: var(--on-btn); border: 0;
-  padding: 0 1em; cursor: pointer; font-weight: 600; }}
-#av-comment {{ position: fixed; z-index: 2147483647; background: var(--s0); border-radius: 6px;
-  padding: .5em; box-shadow: 0 4px 16px rgba(0,0,0,.4); display: none; width: 280px; }}
+.av-e .av-sel {{ margin: 4px 0; padding: 4px 8px; background: var(--ghost); border-radius: 6px;
+  font-size: 12px; }}
+/* A request's state is its word; the colour is a dot beside it, never the text's. */
+.av-e .av-tag {{ display: inline-flex; align-items: center; gap: 4px; padding: 0 6px; border: 1px solid var(--s0);
+  border-radius: 999px; color: var(--ink2); font-size: 11px; line-height: 1.5; }}
+.av-e .av-tag:empty {{ display: none; }}
+.av-e .av-tag::before {{ content: ""; width: 6px; height: 6px; border-radius: 50%; background: var(--dot, var(--ink2)); }}
+.av-e .av-tag.av-working {{ --dot: var(--accent); }}
+.av-e .av-tag.av-done {{ --dot: var(--ok); }}
+.av-e .av-tag.av-error, .av-e .av-tag.av-interrupted {{ --dot: var(--err); }}
+.av-e .av-tag.av-needs-reply {{ --dot: var(--hi); }}
+#av-form {{ display: flex; align-items: flex-end; gap: 6px; padding: 8px; border-top: 1px solid var(--s0); }}
+#av-input, #av-comment textarea {{ box-sizing: border-box; background: var(--bg); color: var(--fg);
+  border: 1px solid var(--s0); border-radius: 8px; padding: 6px 8px; font: inherit; font-size: 13px; line-height: 1.4; }}
+#av-input {{ flex: 1; min-width: 0; resize: none; }}
+/* Lifted by its shadow in light and by a lighter ground in dark, where a shadow does not show. */
+#av-comment {{ position: fixed; z-index: 2147483647; display: none; width: 280px; padding: 8px;
+  background: var(--s0); background: light-dark(var(--bg), var(--s0)); color: var(--fg); border-radius: 10px;
+  box-shadow: 0 8px 24px rgba(0,0,0,.22); font-size: 13px; line-height: 1.5; }}
 /* What the comment is about, on one line and cut where the box ends: a long passage leaves the box
    its size, and the buttons in the window. */
-#av-comment .av-about {{ margin-bottom: .4em; font-size: 12px; font-style: italic; white-space: nowrap;
+#av-comment .av-about {{ margin-bottom: 6px; color: var(--ink2); font-size: 12px; white-space: nowrap;
   overflow: hidden; text-overflow: ellipsis; }}
-#av-comment textarea {{ width: 100%; box-sizing: border-box; background: var(--bg); color: var(--fg);
-  border: 1px solid var(--s1); border-radius: 4px; font: inherit; font-size: 13px; padding: .4em; }}
-#av-comment .av-row {{ display: flex; gap: .4em; margin-top: .4em; justify-content: flex-end; }}
-#av-comment .av-row button {{ padding: .3em .8em; border-radius: 4px; }}
-#av-comment .av-cancel, #av-comment .av-now {{ background: var(--bg); color: var(--fg);
-  border: 1px solid var(--s1); }}
+#av-comment textarea {{ width: 100%; }}
+#av-comment .av-row {{ display: flex; gap: 6px; margin-top: 8px; justify-content: flex-end; }}
 /* Only the list scrolls: the line for what went wrong and Send stay in view below it, however long it is. */
-#av-drafts {{ border-top: 1px solid var(--s0); padding: .6em .8em; font-size: 13px; max-height: 40vh;
+#av-drafts {{ border-top: 1px solid var(--s0); padding: 10px 12px; max-height: 40vh;
   display: flex; flex-direction: column; }}
 #av-drafts[hidden] {{ display: none; }}
-#av-drafts h2 {{ font-size: 11px; font-weight: 600; margin: 0 0 .4em; }}
+#av-drafts h2, #av-merge h2 {{ margin: 0 0 6px; font-size: 12px; font-weight: 600; }}
 #av-drafts ul {{ list-style: none; margin: 0; padding: 0; overflow-y: auto; }}
-#av-drafts li {{ display: flex; gap: .5em; align-items: flex-start; padding: .4em 0;
+#av-drafts li {{ display: flex; gap: 8px; align-items: flex-start; padding: 6px 0;
   border-bottom: 1px solid var(--s0); }}
 #av-drafts li > div {{ flex: 1; min-width: 0; overflow-wrap: anywhere; }}
-#av-drafts .av-quote {{ font-size: 12px; font-style: italic; }}
-#av-drafts .av-drop {{ background: var(--bg); border: 1px solid var(--s1); color: var(--fg); border-radius: 4px;
-  padding: .1em .5em; cursor: pointer; font: inherit; font-size: 12px; }}
-#av-drafts .av-send-all {{ background: var(--btn); color: var(--on-btn); border: 0; border-radius: 4px;
-  padding: .45em .8em; margin-top: .6em; cursor: pointer; font-weight: 600; width: 100%; font-size: 13px; }}
-#av-drafts .av-send-all:disabled {{ opacity: .6; cursor: default; }}
+#av-drafts .av-quote {{ color: var(--ink2); font-size: 12px; }}
+#av-drafts .av-drop {{ height: 24px; padding: 0 8px; }}
+#av-drafts .av-send-all {{ width: 100%; margin-top: 8px; }}
 /* The one pull request a press on a board's Merge is about, and the Confirm that merges it. */
-#av-merge {{ border-top: 1px solid var(--s0); padding: .6em .8em; font-size: 13px; }}
+#av-merge {{ border-top: 1px solid var(--s0); padding: 10px 12px; }}
 #av-merge[hidden], #av-merge [hidden] {{ display: none; }}
-#av-merge h2 {{ font-size: 11px; font-weight: 600; margin: 0 0 .4em; }}
-#av-merge dl {{ display: grid; grid-template-columns: max-content 1fr; gap: .2em .8em; margin: 0; }}
-#av-merge dt {{ font-weight: 600; }}
+#av-merge dl {{ display: grid; grid-template-columns: max-content 1fr; gap: 4px 12px; margin: 0; }}
+#av-merge dt {{ color: var(--ink2); }}
 #av-merge dd {{ margin: 0; min-width: 0; overflow-wrap: anywhere; }}
-#av-merge .av-merge-said {{ margin: .6em 0 0; overflow-wrap: anywhere; }}
+#av-merge .av-merge-said {{ margin: 8px 0 0; overflow-wrap: anywhere; }}
 /* From the left, so Cancel, which reads Close once a merge is answered, stays where it is when Confirm
    comes and goes beside it: a click meant for Close never lands on a Confirm for another pull. */
-#av-merge .av-row {{ display: flex; gap: .4em; margin-top: .6em; justify-content: flex-start; }}
-#av-merge .av-row button {{ padding: .3em .8em; border-radius: 4px; cursor: pointer; font: inherit; font-size: 13px; }}
-#av-merge .av-cancel {{ background: var(--bg); color: var(--fg); border: 1px solid var(--s1); }}
-#av-merge .av-confirm {{ background: var(--btn); color: var(--on-btn); border: 0; font-weight: 600; }}
-#av-merge button:disabled {{ opacity: .6; cursor: default; }}
+#av-merge .av-row {{ display: flex; gap: 6px; margin-top: 8px; justify-content: flex-start; }}
 /* Its own colour is the one the shell's body already has: the rule is from when the panel was put
    into a page and took that page's text colour. */
-#av-failed {{ border: 1px solid var(--err); border-radius: 4px; padding: .4em .6em; margin: .5em .8em;
-  color: var(--fg); font-size: 13px; overflow-wrap: anywhere; }}
-#av-fold:focus-visible, #av-theme:focus-visible, #av-pick:focus-visible, #av-drafts button:focus-visible, #av-comment button:focus-visible,
-#av-merge button:focus-visible {{
-  outline: 2px solid var(--accent); outline-offset: 2px; }}
+#av-failed {{ border: 1px solid var(--err); border-radius: 8px; padding: 6px 8px; margin: 8px 12px;
+  color: var(--fg); overflow-wrap: anywhere; }}
+:is(#av-panel, #av-comment) :is(button, textarea):focus-visible {{ outline: 2px solid var(--accent); outline-offset: 2px; }}
+@media (pointer: coarse) {{
+  :is(#av-panel, #av-comment) button {{ min-height: 44px; }}
+  #av-fold, #av-theme {{ min-width: 44px; }}
+}}
 """
 
 

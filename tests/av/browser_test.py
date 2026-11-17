@@ -2173,7 +2173,7 @@ def board_page(bd, show, page, tmp_path):
 
 def test_a_press_on_a_board_button_runs_its_bd_call(page, board_page, bd, tmp_path):
     subject = deliver.canonical(str(board_page))
-    assert button_reads(page) == "Run"
+    assert button_reads(page) == "Start"
     click_at(page, at(0, 20))
     wait_for(bd.calls, "the bd call to run")
     # The button says what came of it.
@@ -2217,7 +2217,7 @@ def test_a_press_shows_on_the_board_with_no_watcher_running(bd, show, page, tmp_
     path.write_text(html_page(*ask_button()))
     page("open", show(path))
     wait_for(lambda: passage_on(page, ASKED) == "Tasks", "the page to report a selection")
-    started = {("cell", "Running"), ("button", "Finish p-1: runs bd now")}
+    started = {("button", "Finish p-1: runs bd now")}
     assert not started & named_in_the_frame(page)
     click_at(page, at(0, 20))
     # The press wrote the board anew, and the server's own watch of the directory reloaded the open page:
@@ -2241,7 +2241,7 @@ def test_a_step_bd_refuses_says_so_on_the_button_and_in_the_panel(page, board_pa
     # Written until the frame shows it: the watcher's first pass over a new page only records its directory.
     for change in range(8):
         board_page.write_text(board_page.read_text() + f"<!-- written {change} -->")
-        if wait_for(lambda: button_reads(page) == "Run", "the frame to reload", seconds=3, fail=False):
+        if wait_for(lambda: button_reads(page) == "Start", "the frame to reload", seconds=3, fail=False):
             break
     else:
         raise AssertionError("the frame never reloaded")
@@ -2329,9 +2329,9 @@ def test_in_comment_mode_a_click_on_an_ask_button_is_a_pick(page, board_page):
     comment_mode(page)
     click_at(page, at(0, 20))
     wait_for(lambda: box_is_open(page), "the comment box to open")
-    assert about(page) == "Run"
+    assert about(page) == "Start"
     add_comment(page, "what does this run?")
-    assert '"Run"' in drafts(page)[0]
+    assert '"Start"' in drafts(page)[0]
     assert stays_closed(page)
     assert threads.Thread(deliver.canonical(str(board_page))).requests == {}
 
