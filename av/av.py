@@ -34,6 +34,7 @@ from avlib import (  # noqa: E402
     harness,
     proxy,
     render,
+    restart,
     server,
     threads,
     transport,
@@ -428,8 +429,20 @@ def cmd_hook(args: argparse.Namespace) -> None:
 
 def cmd_server(args: argparse.Namespace) -> None:
     if args.action == "run":
-        (core.state_dir() / "server.pid").write_text(str(os.getpid()))
-        server.serve()
+        # --listening and --ready are what a server that restarts itself gives the next one
+        # (avlib/restart.py): its listening sockets, and the pipe it hears on whether this one serves.
+        def serving() -> None:
+            # Only now: until this process serves, server.pid names the one that does.
+            (core.state_dir() / "server.pid").write_text(str(os.getpid()))
+            if args.ready is not None:
+                restart.say(args.ready, restart.SERVING)
+
+        try:
+            server.serve(args.listening, serving)
+        except RuntimeError as e:
+            if args.ready is not None:
+                restart.say(args.ready, str(e))
+            raise
         return
     if args.action == "status":
         print("running" if healthy() else "stopped")
@@ -516,6 +529,8 @@ def main() -> None:
 
     srv = sub.add_parser("server")
     srv.add_argument("action", choices=["run", "status", "stop"])
+    srv.add_argument("--listening", type=int, nargs=3, default=(), help=argparse.SUPPRESS)
+    srv.add_argument("--ready", type=int, help=argparse.SUPPRESS)
     srv.set_defaults(fn=cmd_server)
 
     th = sub.add_parser("threads")

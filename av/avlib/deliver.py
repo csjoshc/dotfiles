@@ -16,7 +16,7 @@ from collections.abc import Mapping
 from pathlib import Path
 from typing import Any
 
-from avlib import content, core, harness, kinds, proxy, registry, render, subjects, threads
+from avlib import board, content, core, harness, kinds, proxy, registry, render, subjects, threads
 
 SUBSCRIBERS: dict[str, list[queue.Queue]] = {}
 LOCK = threading.Lock()
@@ -297,6 +297,14 @@ def pane_session(rex_block: str, agent: str | None) -> tuple[str | None, list[st
     return registry.resolve_pane(rex_block, agent)
 
 
+def _kept_page(row: str) -> str | None:
+    """The page a project's board already has, when `row` is one: a board has one page, so its address
+    is the same at every opening. Any other subject gets a page per opening."""
+    read = subjects.read(row)
+    project = board.project_of(Path(read.path)) if isinstance(read, subjects.File) else None
+    return board.registered().get(project) if project else None
+
+
 def show(
     row: str,
     name: str | None,
@@ -309,7 +317,7 @@ def show(
 ) -> dict[str, Any]:
     """Register a page, bind its thread to a session, return the signed URL. `row` is what the page
     shows, as it is stored: a file's path, or an app with its address as it was opened. `route` is
-    where in an app the page's frame opens."""
+    where in an app the page's frame opens. A board is registered once: an opening answers its page."""
     subject = thread_key(row)
     sid: str | None = None
     if session_id:
@@ -324,8 +332,10 @@ def show(
             return {"error": "ambiguous", "candidates": candidates}
     if sid:
         registry.bind(subject, sid)
-    page_id = secrets.token_hex(12)
-    registry.save_page(page_id, row)
+    page_id = _kept_page(row)
+    if page_id is None:
+        page_id = secrets.token_hex(12)
+        registry.save_page(page_id, row)
     journal = threads.journal_path(subject)
     journal.parent.mkdir(parents=True, exist_ok=True)
     journal.touch(exist_ok=True)
