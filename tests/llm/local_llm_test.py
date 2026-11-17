@@ -193,14 +193,14 @@ def test_remote_status_reports_the_configured_unreachable_endpoint(tmp_path, mon
     assert "down" in out and "https://qwen.tailnet.ts.net:8443" in out
 
 
-def test_auto_up_skips_local_server_when_remote_selected(tmp_path, monkeypatch):
+def test_auto_up_starts_local_server_when_remote_is_also_selected(tmp_path, monkeypatch):
     monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path))
     llm.write_endpoint(Path.home(), "https://qwen.tailnet.ts.net:8443")
     calls = []
     monkeypatch.setattr(llm, "has_model", lambda: True)
     monkeypatch.setattr(llm, "up", lambda: calls.append("up"))
     assert llm.main(["auto-up"]) == 0
-    assert calls == []
+    assert calls == ["up"]
 
 
 def test_auto_up_starts_local_server_when_model_is_present(tmp_path, monkeypatch):

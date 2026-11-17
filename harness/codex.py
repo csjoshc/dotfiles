@@ -107,9 +107,13 @@ _BARE = re.compile(r"[A-Za-z0-9_-]+")
 def provider_tables(ctx: Context) -> dict[str, dict[str, Any] | None]:
     """Owned config.toml tables: the provider, plus the legacy in-file profile that must be absent."""
     src = MANAGED["opencode"]["provider"]
-    table = {"name": SPEC["provider"]["table"]["name"], "base_url": qwen_base_url(ctx)}
+    local = src["settings"]["baseURL"]
+    remote = qwen_base_url(ctx)
+    table = {"name": SPEC["provider"]["table"]["name"], "base_url": local}
     table.update({k: v for k, v in SPEC["provider"]["table"].items() if k != "name"})
-    return {f"model_providers.{src['id']}": table, f"profiles.{SPEC['provider']['profile']}": None}
+    remote_table = {**table, "name": "Qwen Tailscale endpoint", "base_url": remote} if remote != local else None
+    return {f"model_providers.{src['id']}": table, f"model_providers.{src['id']}-remote": remote_table,
+            f"profiles.{SPEC['provider']['profile']}": None}
 
 
 def profile_table() -> dict[str, Any]:
@@ -243,6 +247,14 @@ def merge_provider(ctx: Context) -> Result:
         wanted = "".join(f"{key} = {toml_value(value)}\n" for key, value in profile_table().items())
         ptext, pbefore = load_text(profile)
         labels[profile] = None if ptext == wanted else "DRIFT" if pbefore is not None else "MISSING"
+        remote_profile = config.with_name("remote-qwen.config.toml")
+        rtext, rbefore = load_text(remote_profile)
+        remote_enabled = tables[f"model_providers.{MANAGED['opencode']['provider']['id']}-remote"] is not None
+        remote_id = MANAGED["opencode"]["provider"]["id"] + "-remote"
+        rwanted = "".join(f"{key} = {toml_value(value)}\n" for key, value in
+                          {**profile_table(), "model_provider": remote_id}.items())
+        labels[remote_profile] = (None if rtext == rwanted else "DRIFT" if rbefore is not None else "MISSING") \
+            if remote_enabled else ("DRIFT" if rbefore is not None else None)
         drift = worst(list(labels.values()))
         if drift is None:
             return Result(part, "ok", f"{config}, {profile}")
@@ -269,6 +281,14 @@ def merge_provider(ctx: Context) -> Result:
                 show_text_diff(profile, ptext, wanted, set())
             if not ctx.check and not ctx.dry:
                 save_text(profile, wanted, pbefore, ctx.stamp)
+        if labels[remote_profile]:
+            if ctx.dry:
+                show_text_diff(remote_profile, rtext, rwanted if remote_enabled else "", set())
+            if not ctx.check and not ctx.dry:
+                if remote_enabled:
+                    save_text(remote_profile, rwanted, rbefore, ctx.stamp)
+                else:
+                    remote_profile.unlink(missing_ok=True)
         paths = ", ".join(str(path) for path in touched)
         if ctx.check:
             return Result(part, drift, f"{paths} ({'not set' if drift == 'MISSING' else 'differs'})")

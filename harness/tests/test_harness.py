@@ -899,8 +899,12 @@ class DenyTests(HarnessCase):
         config.parent.mkdir(parents=True)
         config.write_text("{}")
         self.apply("opencode.provider")
-        provider = json.loads(config.read_text())["providers"]["llamacpp"]
-        self.assertEqual(provider["settings"]["baseURL"], "https://qwen.tailnet.ts.net/v1")
+        providers = json.loads(config.read_text())["providers"]
+        self.assertEqual(providers["llamacpp"]["settings"]["baseURL"], "http://127.0.0.1:8089/v1")
+        self.assertEqual(providers["llamacpp-remote"]["settings"]["baseURL"], "https://qwen.tailnet.ts.net/v1")
+        endpoint.unlink()
+        self.assertEqual(self.apply("opencode.provider").returncode, 0)
+        self.assertNotIn("llamacpp-remote", json.loads(config.read_text())["providers"])
 
 
 class CodexNotifyTests(HarnessCase):
@@ -1004,8 +1008,15 @@ class CodexProviderTests(HarnessCase):
         endpoint.write_text("https://qwen.tailnet.ts.net\n")
         self.config.parent.mkdir(parents=True, exist_ok=True)
         self.apply("codex.provider")
-        provider = tomllib.loads(self.config.read_text())["model_providers"]["llamacpp"]
-        self.assertEqual(provider["base_url"], "https://qwen.tailnet.ts.net/v1")
+        providers = tomllib.loads(self.config.read_text())["model_providers"]
+        self.assertEqual(providers["llamacpp"]["base_url"], "http://127.0.0.1:8089/v1")
+        self.assertEqual(providers["llamacpp-remote"]["base_url"], "https://qwen.tailnet.ts.net/v1")
+        self.assertEqual((self.codex / "remote-qwen.config.toml").read_text(),
+                         'model = "qwen-38"\nmodel_provider = "llamacpp-remote"\n')
+        endpoint.unlink()
+        self.assertEqual(self.apply("codex.provider").returncode, 0)
+        self.assertNotIn("llamacpp-remote", tomllib.loads(self.config.read_text())["model_providers"])
+        self.assertFalse((self.codex / "remote-qwen.config.toml").exists())
 
     def test_provider_keeps_user_tables_and_reports_drift(self):
         self.opt_in()
@@ -1092,7 +1103,12 @@ class OmpProviderTests(HarnessCase):
         endpoint.parent.mkdir(parents=True)
         endpoint.write_text("https://qwen.tailnet.ts.net\n")
         self.apply("omp.provider")
-        self.assertEqual(self.entry()["baseUrl"], "https://qwen.tailnet.ts.net")
+        self.assertEqual(self.entry()["baseUrl"], "http://127.0.0.1:8089")
+        self.assertEqual(json.loads(omp.yq_eval('.providers["llama.cpp-remote"]', self.models.read_text()))["baseUrl"],
+                         "https://qwen.tailnet.ts.net")
+        endpoint.unlink()
+        self.assertEqual(self.apply("omp.provider").returncode, 0)
+        self.assertIsNone(json.loads(omp.yq_eval('.providers["llama.cpp-remote"]', self.models.read_text())))
 
     def test_provider_keeps_user_providers_and_reports_drift(self):
         self.opt_in()
