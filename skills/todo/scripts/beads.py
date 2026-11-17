@@ -76,6 +76,12 @@ def ticket(run: Runner, epic_bead: str, ticket_file: str, title: str) -> Step:
     return _made(run(["create", title, "--parent", epic_bead, "--spec-id", ticket_file, "--silent"]))
 
 
+def depend(run: Runner, bead: str, on: str) -> Step:
+    """`bead` waits on `on`: the `blocks` edge the board reads. bd answers the same way for an edge
+    that already exists, so the step is idempotent."""
+    return _did(bead, run(["dep", "add", bead, on]))
+
+
 def claim(run: Runner, bead: str) -> Step:
     return _did(bead, run(["update", bead, "--claim"]))
 

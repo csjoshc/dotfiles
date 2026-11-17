@@ -35,6 +35,8 @@ class FakeBeads:
                 return self._create(title, "epic", None, spec)
             case ["create", title, "--parent", parent, "--spec-id", spec, "--silent"]:
                 return self._create(title, "task", parent, spec)
+            case ["dep", "add", bead, on]:
+                return self._depend(bead, on)
             case ["update" | "note" | "unclaim" | "close" | "reopen", bead, *_] if bead not in self.beads:
                 return False, f'no issue found matching "{bead}"'
             case ["update", bead, "--claim"]:
@@ -71,6 +73,18 @@ class FakeBeads:
         if parent:
             self.beads[bead]["dependencies"].append({"issue_id": bead, "depends_on_id": parent, "type": "parent-child"})
         return True, bead + "\n"
+
+    def _depend(self, bead: str, on: str) -> tuple[bool, str]:
+        if bead not in self.beads:
+            return False, f'Error: resolving issue ID {bead}: no issue found matching "{bead}"'
+        if on not in self.beads:
+            return False, f'Error: resolving dependency ID {on}: resolving issue ID {on}: no issue found matching "{on}"'
+        b = self.beads[bead]
+        edge = {"issue_id": bead, "depends_on_id": on, "type": "blocks"}
+        if edge not in b["dependencies"]:
+            b["dependencies"].append(edge)
+            b["updated_at"] = self.now.isoformat()
+        return True, f'✓ Added dependency: {bead} ({b["title"]}) depends on {on} ({self.beads[on]["title"]}) (blocks)\n'
 
     def _set(self, b: dict, **fields: object) -> tuple[bool, str]:
         """bd moves a bead's update time only when a field changes."""

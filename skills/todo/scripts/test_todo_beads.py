@@ -89,6 +89,60 @@ def test_a_dispatched_ticket_gets_a_claimed_bead_under_its_plans_epic(root, bd, 
     assert capsys.readouterr().err == ""
 
 
+def test_a_dispatch_gives_every_ticket_a_bead_and_wires_the_depends_on_edges(root, bd, capsys):
+    """A DAG whose B Depends-On A: dispatching A makes a bead for each ticket — B's open and
+    unclaimed — and a `blocks` edge from B's bead to A's, which is the edge the board draws."""
+    edit(ticket(root, "b"), "Depends-On: []", "Depends-On: [A]")
+    dispatch(root)
+    a, b = (beads(bd)[fields(root, name)["Bead"]] for name in ("a", "b"))
+    assert (a["status"], a["assignee"]) == ("in_progress", "tester")
+    assert (b["status"], b.get("assignee")) == ("open", None)
+    edge = {"issue_id": b["id"], "depends_on_id": a["id"], "type": "blocks"}
+    assert edge in b["dependencies"]
+    # Ticket C is on disk for no drive: only the DAG's tickets are projected.
+    assert "Bead" not in fields(root, "c") and capsys.readouterr().err == ""
+
+
+def test_a_second_dispatch_wires_again_and_claims_only_its_own_ticket(root, bd, capsys):
+    """A complete, B dispatched next: dep add is asked again — bd answers an edge that exists the
+    same way — and only B's bead gets the claim step."""
+    edit(ticket(root, "b"), "Depends-On: []", "Depends-On: [A]")
+    dispatch(root, "A")
+    before = dict(beads(bd)[fields(root)["Bead"]])
+    edit(ticket(root), 'Stage: "BUILD"', 'Stage: "COMPLETE"')
+    dispatch(root, "B")
+    b = beads(bd)[fields(root, "b")["Bead"]]
+    assert (b["status"], b["assignee"]) == ("in_progress", "tester")
+    assert sum(d["type"] == "blocks" for d in b["dependencies"]) == 1
+    assert beads(bd)[before["id"]] == before and capsys.readouterr().err == ""
+
+
+def test_a_bead_whose_create_was_refused_is_made_at_the_next_dispatch(root, bd, monkeypatch, capsys):
+    """B's create refuses once: dispatch of A warns of the bead and of the edge it could not wire,
+    and ends as it would have; with the refusal lifted, B's dispatch makes both."""
+    edit(ticket(root, "b"), "Depends-On: []", "Depends-On: [A]")
+
+    def refusing(args):
+        if args[:1] == ["create"] and args[-2].endswith("b.md"):
+            return False, "Error: the tracker is full"
+        return bd(args)
+
+    monkeypatch.setattr(todo, "tracker", lambda project: refusing)
+    dispatch(root, "A")
+    assert "Bead" not in fields(root, "b")
+    assert fields(root)["Stage"] == "BUILD" and beads(bd)[fields(root)["Bead"]]["assignee"]
+    assert capsys.readouterr().err.splitlines() == [
+        "todo: warning: B: bead step 'create' did not happen: Error: the tracker is full",
+        "todo: warning: B: bead step 'depend' did not happen: B records no Bead; retried at the next dispatch"]
+
+    monkeypatch.setattr(todo, "tracker", lambda project: bd)
+    edit(ticket(root), 'Stage: "BUILD"', 'Stage: "COMPLETE"')
+    dispatch(root, "B")
+    a, b = (beads(bd)[fields(root, name)["Bead"]] for name in ("a", "b"))
+    assert {"issue_id": b["id"], "depends_on_id": a["id"], "type": "blocks"} in b["dependencies"]
+    assert b["assignee"] and capsys.readouterr().err == ""
+
+
 def test_the_tickets_of_a_plan_share_one_epic(root, bd):
     dispatch(root, "A")
     dispatch(root, "B")
