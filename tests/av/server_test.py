@@ -7,12 +7,13 @@ import json
 import os
 import queue
 import socket
+import threading
 import urllib.parse
 from html.parser import HTMLParser
 from pathlib import Path
 
 import pytest
-from avlib import act, board, claude, core, deliver, kinds, pulls, registry, render, server, subjects, threads
+from avlib import act, board, claude, core, deliver, kinds, pulls, registry, render, restart, server, subjects, threads
 from opened import open_page
 
 pytestmark = pytest.mark.pure
@@ -1698,3 +1699,129 @@ def test_a_theme_file_that_holds_anything_else_reads_as_no_choice(two_pages, hel
         signed, host = shell
         assert served_theme(shell) == ""
         assert b"alert(1)" not in page("GET", f"/p/{signed}/", host=host)[2]
+
+
+# --- a restart onto changed code: what holds it back --------------------------------
+
+
+def health() -> tuple[int, dict]:
+    c = http.client.HTTPConnection(core.HOST, core.api_port(), timeout=5)
+    c.request("GET", "/health", headers={"Authorization": f"Bearer {core.token()}"})
+    r = c.getresponse()
+    status, body = r.status, r.read()
+    return status, json.loads(body)
+
+
+def test_health_reports_the_code_version_the_process_runs(servers, monkeypatch):
+    assert api(servers, "GET", "/health") == 401
+    running = restart.version()
+    assert health() == (200, {"ok": True, "version": running})
+    # What is on disk now is another matter: the answer is what this process read when it started.
+    # contract: av/avlib/restart.py, version(root) -> str and on_disk() -> str | None: digests of the code.
+    monkeypatch.setattr(restart, "version", lambda *root: "later")
+    monkeypatch.setattr(restart, "on_disk", lambda: "later")
+    assert health() == (200, {"ok": True, "version": running})
+
+
+@pytest.fixture()
+def starts(monkeypatch):
+    """The starts of a next process, each as the ports of the listeners it was handed. None is started: the
+    one in a test fails, so the listeners of the test go on serving."""
+    made: list[list[int]] = []
+
+    def start(listening):
+        made.append([held.getsockname()[1] for held in listening])
+        return "a test starts no process"
+
+    # contract: av/avlib/restart.py, start(listening sockets) -> None once the next process serves, or why it failed.
+    monkeypatch.setattr(restart, "start", start)
+    monkeypatch.setattr(server, "_REFUSED", None)
+    return made
+
+
+@pytest.fixture()
+def changed(monkeypatch, starts):
+    """Code on disk that is not what this process runs, with `starts`."""
+    # contract: av/avlib/restart.py, on_disk() -> str | None: the version of the code on disk now.
+    monkeypatch.setattr(restart, "on_disk", lambda: "changed")
+    return starts
+
+
+def test_a_server_whose_code_did_not_change_starts_no_restart(servers, starts):
+    for _ in range(3):
+        server.restart_when_idle()
+    assert starts == []
+    assert health()[0] == 200
+
+
+def held_press(route, body, signed):
+    """A press posted to a board's shell on a thread of its own: (the thread, its answers)."""
+    answers: list[tuple] = []
+    press = threading.Thread(target=lambda: answers.append(page("POST", f"/p/{signed}/{route}", body, own_host(signed))))
+    press.start()
+    return press, answers
+
+
+def test_a_restart_waits_for_a_step_in_flight_and_its_answer(servers, tmp_path, monkeypatch, changed, capsys):
+    Bd(monkeypatch)
+    running, finish = threading.Event(), threading.Event()
+
+    def bd(project, argv):
+        running.set()
+        assert finish.wait(10)
+        return 0, "claimed p-1\n"
+
+    monkeypatch.setattr(act, "_bd", bd)
+    signed = open_page(board_page(tmp_path / "proj"))
+    server.restart_when_idle()
+    assert len(changed) == 1  # idle: the changed code is tried, and that version is not tried again
+    monkeypatch.setattr(server, "_REFUSED", None)
+    press, answers = held_press("act", STEP, signed)
+    assert running.wait(10)
+    server.restart_when_idle()
+    assert len(changed) == 1 and server.in_flight() == 1
+    finish.set()
+    press.join(10)
+    assert answers[0][0] == 200 and json.loads(answers[0][2]) == {"done": True, "said": "claimed p-1"}
+    server.restart_when_idle()
+    assert changed[1:] == [list(core.ports())]
+    # The start failed: the log says so once, and that version is left alone.
+    server.restart_when_idle()
+    assert len(changed) == 2
+    said = [line for line in capsys.readouterr().out.splitlines() if "failed" in line]
+    assert len(said) == 2 and "a test starts no process" in said[1] and server.VERSION in said[1]
+
+
+def test_a_restart_waits_for_a_merge_at_its_dialog(servers, tmp_path, monkeypatch, changed):
+    gh = Gh(monkeypatch)
+    asked, answer = threading.Event(), threading.Event()
+
+    def ask(argv, timeout):
+        asked.set()
+        assert answer.wait(10)
+        return 0, "Merge\n"
+
+    monkeypatch.setattr(act, "_ask", ask)
+    signed = open_page(board_page(tmp_path / "proj"))
+    press, answers = held_press("merge", CONFIRM, signed)
+    assert asked.wait(10)
+    server.restart_when_idle()
+    assert changed == [] and gh.merges() == []
+    answer.set()
+    press.join(10)
+    # The merge ran, and so did what follows it: the question of where the checkout to fast-forward is.
+    assert answers[0][0] == 200 and json.loads(answers[0][2])["done"] is True
+    assert gh.calls[-1][1] == ["git", "worktree", "list", "--porcelain"]
+    server.restart_when_idle()
+    assert len(changed) == 1
+
+
+def test_an_open_event_stream_does_not_hold_a_restart_back(servers, tmp_path, changed):
+    signed = open_page(board_page(tmp_path / "proj"))
+    sse = http.client.HTTPConnection(core.HOST, core.page_port(), timeout=5)
+    sse.request("GET", f"/p/{signed}/events", headers={"Host": own_host(signed)})
+    stream = sse.getresponse()
+    assert stream.status == 200 and stream.fp.readline().startswith(b"event: thread")
+    server.restart_when_idle()
+    assert len(changed) == 1
+    sse.close()

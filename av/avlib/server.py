@@ -9,19 +9,24 @@ or a running app, each request sent on to it (transport.py).
 Client→server is POST; server→client is SSE (thread updates, doc re-renders, reloads).
 State is swept at start and hourly (sweep_stale): dead sessions, pages of removed files
 and quiet threads are reaped, and journals no page or binding names are deleted.
+When its code on disk changed and no request is in flight, the server hands its listening sockets to a
+process running the new code and leaves once that one serves (restart_when_idle).
 """
 
 from __future__ import annotations
 
+import io
 import json
 import queue
+import socket
 import threading
 import time
 import urllib.parse
 import urllib.request
+from collections.abc import Callable, Sequence
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
-from typing import Any
+from typing import Any, cast
 
 from avlib import (
     act,
@@ -35,6 +40,7 @@ from avlib import (
     proxy,
     registry,
     render,
+    restart,
     subjects,
     threads,
     transport,
@@ -69,8 +75,9 @@ SWEEP_EVERY = 3600
 
 def watch_loop() -> None:
     swept = 0.0
-    while True:
+    while not _RETIRED.is_set():
         time.sleep(1.0)
+        restart_when_idle(IDLE_WATCH)
         now = time.time()
         if now - swept >= SWEEP_EVERY:
             swept = now
@@ -266,12 +273,95 @@ def _file_in(root: Path, rel: str) -> Path | None:
     return target
 
 
+# --- a restart onto changed code ---------------------------------------------------
+
+# The version of the code this process runs: read once, here, as the code is loaded.
+VERSION = restart.version()
+# A version whose start failed. It is not tried again; a further change of the code is another version.
+_REFUSED: str | None = None
+# The listeners of this process, as listen() left them, and whether it has handed them over.
+_LISTENING: list[ThreadingHTTPServer] = []
+_RETIRED = threading.Event()
+# Requests in flight: read from their first byte, and not yet answered in full. An event stream and a
+# request forwarded to an app leave the count when they begin: they can last for hours.
+_FLYING = 0
+_FLIGHT = threading.Lock()
+# Seconds a listener waits in accept(). Two processes share each socket during a handover and both wake
+# for one connection; the one that loses must come back to its loop, where it hears that it is to stop.
+ACCEPT_WAIT = 0.1
+# Seconds a process that stopped accepting waits before it counts: a connection it accepted last has
+# sent its request by then, and is in the count.
+LAST_REQUEST = 0.3
+# Seconds of each look of the watch spent waiting for an idle moment, when a restart is wanted.
+IDLE_WATCH = 0.5
+
+
+def _flight(by: int) -> None:
+    global _FLYING
+    with _FLIGHT:
+        _FLYING += by
+
+
+def in_flight() -> int:
+    return _FLYING
+
+
+def restart_when_idle(wait: float = 0.0) -> None:
+    """Hand over to a process running the code on disk, when that is not the code this one runs and no
+    request is in flight; the watch asks every second. The next process is started on this one's
+    listening sockets, and this one serves until that one says it serves: then it accepts nothing more,
+    answers what it had taken, and leaves. A start that fails is said once in the log, and this
+    process stays as it was. With requests in flight it looks again for `wait` seconds, for the moment
+    between two of them: pages that ask without pause would otherwise hold a restart back for good."""
+    global _REFUSED
+    found = restart.on_disk()
+    if found in (None, VERSION, _REFUSED):
+        return
+    until = time.monotonic() + wait
+    while in_flight():
+        if time.monotonic() >= until:
+            return
+        time.sleep(0.005)
+    reason = restart.start([httpd.socket for httpd in _LISTENING])
+    if reason:
+        _REFUSED = found
+        print(f"av: restart onto {found} failed: {reason}; still serving {VERSION}", flush=True)
+        return
+    for httpd in _LISTENING:
+        httpd.shutdown()  # the socket stays open: what queues on it is the next process's to accept
+    time.sleep(LAST_REQUEST)
+    while in_flight():
+        time.sleep(0.02)
+    _RETIRED.set()
+
+
 class _Handler(BaseHTTPRequestHandler):
-    """What the three listeners share: no request log, av's marker on every answer, and a refusal in
-    plain text."""
+    """What the three listeners share: no request log, av's marker on every answer, a refusal in
+    plain text, and the count of requests in flight."""
+
+    _counted = False
 
     def log_message(self, *args: Any) -> None:
         pass
+
+    def handle_one_request(self) -> None:
+        # In flight from the first byte, not from the connection: a browser opens connections it sends
+        # nothing on. Until after the last write, not the handler's return: the threads are daemons, and
+        # a process that left with one mid-answer would cut it.
+        # peek, not a read of the socket: what a client sent ahead on a kept connection is in rfile already.
+        cast(io.BufferedReader, self.rfile).peek(1)
+        self._counted = True
+        _flight(1)
+        try:
+            super().handle_one_request()
+        finally:
+            self._uncount()
+
+    def _uncount(self) -> None:
+        """Take this request out of the count: it is answered, or it is one a restart does not wait for."""
+        if self._counted:
+            self._counted = False
+            _flight(-1)
 
     def end_headers(self) -> None:
         # Every answer passes here, a refusal of the base class included: an app page whose upstream
@@ -309,7 +399,7 @@ class Api(_Handler):
         qs = urllib.parse.parse_qs(parsed.query)
         try:
             if parsed.path == "/health":
-                return self._ok({"ok": True})
+                return self._ok({"ok": True, "version": VERSION})
             if parsed.path == "/api/pending":
                 return self._ok({"requests": deliver.pending(deliver.thread_of({name: values[0] for name, values in qs.items()}))})
             if parsed.path == "/api/agents":
@@ -586,6 +676,7 @@ class Page(_Handler):
             return self._reject(400, str(e))
 
     def _sse(self, signed: str, subject: str) -> None:
+        self._uncount()
         self.send_response(200)
         self.send_header("Content-Type", "text/event-stream")
         self.send_header("Cache-Control", "no-cache")
@@ -622,6 +713,7 @@ class Content(_Handler):
         return (page_id, known[page_id]) if page_id else None
 
     def _forward(self, page_id: str, spelling: str, app: subjects.App) -> None:
+        self._uncount()
         frame_host = f"{content.hostname(page_id)}:{core.content_port()}"
         transport.serve(self, frame_host, f"http://{deliver.shell_host(page_id, spelling)}", app.origin, core.ports())
 
@@ -673,32 +765,47 @@ class Content(_Handler):
         self.send_error(501, f"Unsupported method ({self.command!r})")
 
 
-def listen() -> list[ThreadingHTTPServer]:
-    """The three listeners, bound and not yet serving. A port that is taken stops the server before
-    it answers anything: what was bound is closed again, and the error names the port."""
+def listen(inherited: Sequence[int] = ()) -> list[ThreadingHTTPServer]:
+    """The three listeners, not yet serving: bound here, or on the listening sockets a server that hands
+    over left open for this process, named by their file descriptors in the order of the ports. A port
+    that is taken, or a descriptor that is no listener on its port, stops the server before it answers
+    anything: what was opened is closed again, and the error names the port."""
     bound: list[ThreadingHTTPServer] = []
-    for port, handler in zip(core.ports(), (Api, Page, Content), strict=True):
+    if inherited and len(inherited) != len(core.ports()):
+        raise RuntimeError(f"cannot listen on {core.HOST}:{core.api_port()}: {len(inherited)} sockets handed over")
+    for i, (port, handler) in enumerate(zip(core.ports(), (Api, Page, Content), strict=True)):
         try:
-            httpd = ThreadingHTTPServer((core.HOST, port), handler)
+            if inherited:
+                httpd = ThreadingHTTPServer((core.HOST, port), handler, bind_and_activate=False)
+                httpd.socket.close()
+                httpd.socket = socket.socket(fileno=inherited[i])
+                if httpd.socket.getsockname() != (core.HOST, port):
+                    raise OSError("the socket handed over is not on it")
+                httpd.server_name, httpd.server_port = core.HOST, port
+            else:
+                httpd = ThreadingHTTPServer((core.HOST, port), handler)
         except OSError as e:
             for earlier in bound:
                 earlier.server_close()
             raise RuntimeError(f"cannot listen on {core.HOST}:{port}: {e.strerror or e}") from e
+        httpd.socket.settimeout(ACCEPT_WAIT)
         httpd.daemon_threads = True
         bound.append(httpd)
+    _LISTENING[:] = bound
     return bound
 
 
-def serve() -> None:
-    for s in listen():
+def serve(inherited: Sequence[int] = (), serving: Callable[[], None] = lambda: None) -> None:
+    """Serve until stopped, or until a restart handed over. `serving` is called once the listeners answer."""
+    for s in listen(inherited):
         threading.Thread(target=s.serve_forever, daemon=True).start()
+    serving()
     threading.Thread(target=watch_loop, daemon=True).start()
     sweep_interrupted()
     reaped = sweep_stale(time.time())
     if any(reaped.values()):
         print(f"av: swept {reaped['sessions']} sessions, {reaped['pages']} pages, {reaped['journals']} journals")
     try:
-        while True:
-            time.sleep(3600)
+        _RETIRED.wait()
     except KeyboardInterrupt:
         pass
