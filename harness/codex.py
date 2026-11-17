@@ -224,6 +224,34 @@ def toml_value(value: Any) -> str:
     raise Conflict(f"unsupported TOML value {value!r}; left unchanged")
 
 
+def remote_profile_state(
+    config: Path, tables: dict[str, dict[str, Any] | None],
+) -> tuple[Path, str, bytes | None, bool, str, str | None]:
+    path = config.with_name("remote-qwen.config.toml")
+    text, before = load_text(path)
+    remote_id = MANAGED["opencode"]["provider"]["id"] + "-remote"
+    enabled = tables[f"model_providers.{remote_id}"] is not None
+    wanted = "".join(f"{key} = {toml_value(value)}\n" for key, value in
+                     {**profile_table(), "model_provider": remote_id}.items())
+    if before is not None and text != wanted:
+        raise Conflict(f"{path}: not a managed remote profile; left unchanged")
+    label = (None if text == wanted else "MISSING") if enabled else ("DRIFT" if before is not None else None)
+    return path, text, before, enabled, wanted, label
+
+
+def update_remote_profile(ctx: Context, path: Path, text: str, before: bytes | None,
+                          enabled: bool, wanted: str, label: str | None) -> None:
+    if label is None:
+        return
+    if ctx.dry:
+        show_text_diff(path, text, wanted if enabled else "", set())
+    if not ctx.check and not ctx.dry:
+        if enabled:
+            save_text(path, wanted, before, ctx.stamp)
+        else:
+            path.unlink(missing_ok=True)
+
+
 def merge_provider(ctx: Context) -> Result:
     """model_providers.<id> in config.toml and the <profile>.config.toml codex --profile layers on top."""
     part = "codex.provider"
@@ -247,16 +275,8 @@ def merge_provider(ctx: Context) -> Result:
         wanted = "".join(f"{key} = {toml_value(value)}\n" for key, value in profile_table().items())
         ptext, pbefore = load_text(profile)
         labels[profile] = None if ptext == wanted else "DRIFT" if pbefore is not None else "MISSING"
-        remote_profile = config.with_name("remote-qwen.config.toml")
-        rtext, rbefore = load_text(remote_profile)
-        remote_enabled = tables[f"model_providers.{MANAGED['opencode']['provider']['id']}-remote"] is not None
-        remote_id = MANAGED["opencode"]["provider"]["id"] + "-remote"
-        rwanted = "".join(f"{key} = {toml_value(value)}\n" for key, value in
-                          {**profile_table(), "model_provider": remote_id}.items())
-        if rbefore is not None and rtext != rwanted:
-            raise Conflict(f"{remote_profile}: not a managed remote profile; left unchanged")
-        labels[remote_profile] = (None if rtext == rwanted else "DRIFT" if rbefore is not None else "MISSING") \
-            if remote_enabled else ("DRIFT" if rbefore is not None else None)
+        remote_profile, rtext, rbefore, remote_enabled, rwanted, labels_remote = remote_profile_state(config, tables)
+        labels[remote_profile] = labels_remote
         drift = worst(list(labels.values()))
         if drift is None:
             return Result(part, "ok", f"{config}, {profile}")
@@ -283,14 +303,7 @@ def merge_provider(ctx: Context) -> Result:
                 show_text_diff(profile, ptext, wanted, set())
             if not ctx.check and not ctx.dry:
                 save_text(profile, wanted, pbefore, ctx.stamp)
-        if labels[remote_profile]:
-            if ctx.dry:
-                show_text_diff(remote_profile, rtext, rwanted if remote_enabled else "", set())
-            if not ctx.check and not ctx.dry:
-                if remote_enabled:
-                    save_text(remote_profile, rwanted, rbefore, ctx.stamp)
-                else:
-                    remote_profile.unlink(missing_ok=True)
+        update_remote_profile(ctx, remote_profile, rtext, rbefore, remote_enabled, rwanted, labels_remote)
         paths = ", ".join(str(path) for path in touched)
         if ctx.check:
             return Result(part, drift, f"{paths} ({'not set' if drift == 'MISSING' else 'differs'})")
