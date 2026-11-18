@@ -228,7 +228,10 @@ linux_install_packages() {
       uv) uv tool install pre-commit || return ;;
       npm)
         linux_command npm || { linux_package_error 'Linux npm is required; repair your Node installation'; return 1; }
-        npm install -g --prefix "$HOME/.local" --no-audit --no-fund --loglevel=error "$asset" || return
+        [[ ! -e $HOME/.local/bin/$name && ! -L $HOME/.local/bin/$name ]] || {
+          linux_package_error "refusing to replace $HOME/.local/bin/$name; repair/remove it then rerun"; return 1;
+        }
+        npm install -g --prefix "$HOME/.local" --no-audit --no-fund --ignore-scripts --loglevel=error "$asset" || return
         ;;
       *) linux_release_install "$name" "$minimum" "$repo" "$tag" "$asset" "$layout" || return ;;
     esac

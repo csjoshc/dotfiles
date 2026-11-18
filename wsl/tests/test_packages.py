@@ -100,7 +100,7 @@ chmod +x "$HOME/.local/bin/$name"
         self.assertEqual(installed.returncode, 0, installed.stderr)
         self.assertIn("ok codex\n", installed.stdout)
         self.assertIn("ok opencode\n", installed.stdout)
-        prefix = f"npm install -g --prefix {self.home}/.local --no-audit --no-fund --loglevel=error"
+        prefix = f"npm install -g --prefix {self.home}/.local --no-audit --no-fund --ignore-scripts --loglevel=error"
         self.assertEqual(self.log.read_text().splitlines(), [
             f"{prefix} @openai/codex",
             f"{prefix} @opencode/cli",
