@@ -1,7 +1,7 @@
 """The contract between FakeBd (fake_bd.py) and the real `bd`: one script of calls, run on both.
 
 `fixtures/recorded-bd-trace.json` is what the real `bd` answered to fake_bd.SCRIPT: each call's exit
-status, and after it every bead's status and the ready set. The pure test holds the fake to that
+status, and after it every bead's status, the ready set and each bead's metadata. The pure test holds the fake to that
 recording on every edit; the e2e test records again with the installed `bd` and fails when it has
 drifted from the file. To record again: `uv run python tests/av/bd_contract_test.py > tests/av/fixtures/recorded-bd-trace.json`.
 """

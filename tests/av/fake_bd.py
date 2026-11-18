@@ -2,7 +2,9 @@
 
 It answers the `bd` calls the board reads with (`export`, `ready --json`, the preview of a prune) and
 the ones the board hands over to move a task on (`update --claim`, `note`, `unclaim`, `close`, `reopen`,
-`reclaim --id`, `update --status open --assignee "" --force`, `defer`, `undefer`, `export -o`, `prune`).
+`reclaim --id`, `update --status open --assignee "" --force`, `defer`, `undefer`, `export -o`, `prune`),
+and the metadata a task's run is kept in: `update --set-metadata k=v` and `--unset-metadata k`, each
+repeatable in one call, with each bead's `metadata` exported as bd exports it.
 A call it does not know raises, so a board that starts offering a new command fails its tests until
 the fake and its recording learn it.
 
@@ -100,20 +102,48 @@ SCRIPT = [
     ("prune", "--older-than", "90d", "--dry-run", "--json"),  # the preview: nothing is deleted
     ("export", "-o", "@nowhere/tracker.jsonl"),  # bd makes no directory for the file
     ("export", "-o", "@tracker.jsonl"),
+    ("update", "a", "--set-metadata", "todo_touched=2026-11-18T10:00:00Z"),  # /todo's touch, a closed bead included
+    ("update", "a", "--set-metadata", "av_branch=task/a", "--set-metadata", "av_base=main"),  # merged per key: todo_touched stays
+    ("update", "a", "--set-metadata", "av_base=main"),  # the same value again: nothing changes
+    ("update", "a", "--set-metadata", "av_session=7", "--set-metadata", "av_harness=true"),  # bd types a number, true, false or null
+    ("update", "a", "--set-metadata", "av_worktree=/r/.worktrees/a=b", "--set-metadata", "av_worktree=01"),  # the last wins; 01 stays text
+    ("update", "a", "--unset-metadata", "av_session", "--set-metadata", "av_session=8"),  # an unset applies after every set
+    ("update", "a", "--unset-metadata", "av_session"),  # gone already: bd answers 0
+    ("update", "a", "--set-metadata", "av_base"),  # no `=`: refused
+    ("update", "a", "--set-metadata", "ok=1", "--set-metadata", "bad key=2"),  # one bad key refuses the whole call
+    ("update", "a", "--unset-metadata", "bad key"),
+    ("update", "b", "--set-metadata", "av_branch="),  # an empty value is kept
+    ("update", "b", "--unset-metadata", "av_branch"),  # the last key gone: bd exports no metadata
 ]
+# What bd takes as a metadata key; it refuses any other.
+META_KEY = re.compile(r"[a-zA-Z_][a-zA-Z0-9_./]*")
+
+
+def _typed(value: str) -> object:
+    """A metadata value as bd keeps it: one JSON reads as a number, true, false or null is kept as
+    that, any other as the text it was given."""
+    try:
+        read = json.loads(value)
+    except ValueError:
+        return value
+    return read if read is None or isinstance(read, bool | int | float) else value
+
+
 # The read that asks how many beads a prune would take (sweep.PREVIEW).
 PREVIEW = ("prune", "--older-than", "90d", "--dry-run", "--json")
 
 
 def summary(beads: list[dict], ready: list[dict], called: dict[str, str]) -> dict:
     """What a trace keeps of the tracker after a call: each bead's status, whether someone holds it, and
-    whether it has a start and a close time; and which beads bd calls ready. Ids become the script's names."""
+    whether it has a start and a close time; which beads bd calls ready; and the metadata of each bead that
+    exports one. Ids become the script's names."""
     return {
         "beads": {
             called[b["id"]]: [b["status"], bool(b.get("assignee")), bool(b.get("started_at")), bool(b.get("closed_at"))]
             for b in sorted(beads, key=lambda b: called[b["id"]])
         },
         "ready": sorted(called[r["id"]] for r in ready),
+        "metadata": {called[b["id"]]: b["metadata"] for b in sorted(beads, key=lambda b: called[b["id"]]) if "metadata" in b},
     }
 
 
@@ -193,6 +223,8 @@ class FakeBd:
         }.get(verb)
         if verb == "update" and rest[1:] == ["--claim"]:
             return self._claim(rest[0])
+        if verb == "update" and rest[1:2] in (["--set-metadata"], ["--unset-metadata"]) and rest[0] in self.beads:
+            return self._metadata(self.beads[rest[0]], rest[1:])
         if verb == "update" and rest[1:2] == ["--status"] and rest[0] in self.beads:
             return self._status(self.beads[rest[0]], rest[2:])
         if verb == "reclaim" and rest[:1] == ["--id"] and len(rest) == 2 and rest[1] in self.beads:
@@ -259,6 +291,41 @@ class FakeBd:
             b["status"] = "open"
             for field in ("assignee", "started_at", "lease_expires_at", "heartbeat_at"):
                 b.pop(field, None)
+            self._touch(b)
+        return 0
+
+    def _metadata(self, b: dict, rest: list[str]) -> int:
+        """`bd update --set-metadata k=v` and `--unset-metadata k`, each repeatable and mixed in one
+        call, on a bead in any state. Every key is checked before anything is written, and one bad key
+        or a set with no `=` refuses the whole call. Sets go in order, the last of a key winning, and
+        every unset after them. A value is typed as bd types it (`_typed`). The update time moves only
+        when the metadata changed, and a bead whose metadata is empty exports none."""
+        sets: list[tuple[str, str]] = []
+        unsets: list[str] = []
+        while rest:
+            flag, word = rest[0], rest[1] if len(rest) > 1 else None
+            if flag not in ("--set-metadata", "--unset-metadata") or word is None:
+                raise ValueError(f"FakeBd does not know update with {rest!r}")
+            rest = rest[2:]
+            if flag == "--unset-metadata":
+                unsets.append(word)
+                continue
+            key, eq, value = word.partition("=")
+            if not eq:
+                return 1
+            sets.append((key, value))
+        if any(not META_KEY.fullmatch(key) for key in [k for k, _ in sets] + unsets):
+            return 1
+        meta = dict(b.get("metadata", {}))
+        before = dict(meta)
+        meta.update((key, _typed(value)) for key, value in sets)
+        for key in unsets:
+            meta.pop(key, None)
+        if meta != before:
+            if meta:
+                b["metadata"] = meta
+            else:
+                b.pop("metadata", None)
             self._touch(b)
         return 0
 
