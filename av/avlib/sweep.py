@@ -31,8 +31,8 @@ PRUNE = f"bd prune --older-than {OLD.days}d --force"
 # every bead of that age: bd keeps a closed bead that the text of a live one names.
 PREVIEW = ("prune", "--older-than", f"{OLD.days}d", "--dry-run", "--json")
 # The rules whose fix needs no one's decision: the pull merged, the ticket landed, or the claim went
-# quiet. A finished parent may get more children, a missing ticket has no one fix, and a prune deletes
-# for good.
+# quiet. A finished parent may get more children, a pull closed unmerged may have moved to another, a
+# missing ticket has no one fix, and a prune deletes for good.
 APPLIED = ("merged", "landed", "stale-claim")
 
 
@@ -130,15 +130,20 @@ def findings(data: dict, now: datetime) -> list[dict]:
         bead, live = i["id"], i.get("status") in LIVE
         pull = data["pulls"].get(bead)
         closing = _closing(i, data) if live else None
-        if closing:
-            find(bead, *closing)
-        if stale := _stale(i, now):
-            find(bead, "stale-claim", *stale)
         kids = children.get(bead, [])
         # A parent whose pull request is open waits for the merge, and the merge closes it: `todo.py link`
         # opens a plan's epic again for that.
         waits = pull is not None and pull["state"] in ("open", "draft")
-        if live and kids and not waits and not any(status[k] in LIVE for k in kids):
+        done = live and kids and not waits and not any(status[k] in LIVE for k in kids)
+        if closing:
+            find(bead, *closing)
+        # A parent with every child closed gets parent-done's one close instead.
+        elif live and not done and pull and pull["state"] == "closed":
+            said = f"PR #{pull['number']} closed unmerged"
+            find(bead, "closed-pull", *_close(bead, data, said, said))
+        if stale := _stale(i, now):
+            find(bead, "stale-claim", *stale)
+        if done:
             count = "Its one child is" if len(kids) == 1 else f"All {len(kids)} of its children are"
             find(bead, "parent-done", f"{count} closed and the task is not.", f'bd close {bead} --reason "all children closed"')
         spec = i.get("spec_id") or ""
