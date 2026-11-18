@@ -20,7 +20,7 @@ def test_lua_and_manifest_name_the_same_interpreter_as_the_python_helper():
     assert f'"/.local/bin/python{python_runtime.VERSION}"' in (REPO / "rex/init.lua").read_text()
     component = next(c for c in json.loads((REPO / "lib/component.json").read_text())["components"]
                      if c["id"] == "python-tooling")
-    assert component["platforms"] == ["mac", "linux"], "dt in WSL checks the distro interpreter the same way"
+    assert component["platforms"] == ["mac", "wsl"], "dt in WSL checks the distro interpreter the same way"
     assert component["check"] == ["python3", "lib/python_runtime.py", "--check"]
     assert component["apply"] == ["python3", "lib/python_runtime.py", "--install"]
     assert component["risk"] == "ask", "it downloads an interpreter"

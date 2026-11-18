@@ -98,7 +98,7 @@
    "title": "agent command guard is installed and blocks",
    "platforms": [
     "mac",
-    "linux"
+    "wsl"
    ],
    "owns": [],
    "check": "guard",
@@ -142,7 +142,8 @@
    "title": "the gh guard is the first gh on PATH",
    "platforms": [
     "mac",
-    "linux"
+    "linux",
+    "wsl"
    ],
    "owns": [],
    "check": "gh-guard",
@@ -185,7 +186,7 @@
    "title": "registered packs",
    "platforms": [
     "mac",
-    "linux"
+    "wsl"
    ],
    "owns": [
     "linux/wsl/packs.sh",
@@ -203,7 +204,8 @@
    "title": "registered Obsidian vaults",
    "platforms": [
     "mac",
-    "linux"
+    "linux",
+    "wsl"
    ],
    "owns": [
     "utils/lib/vaults.sh"
@@ -220,7 +222,8 @@
    "title": "secrets (advisory)",
    "platforms": [
     "mac",
-    "linux"
+    "linux",
+    "wsl"
    ],
    "owns": [],
    "check": "secrets",

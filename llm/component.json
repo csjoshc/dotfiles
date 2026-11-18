@@ -5,7 +5,7 @@
    "title": "qwen-38 local model (opt-in: dt setup --local-llm)",
    "platforms": [
     "mac",
-    "linux"
+    "wsl"
    ],
    "installed": "local-llm-installed",
    "owns": [

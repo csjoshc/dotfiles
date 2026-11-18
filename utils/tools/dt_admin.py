@@ -82,8 +82,9 @@ def admin_argv(args: argparse.Namespace) -> list[str]:
 
 def main(argv: list[str], here: str, repo_root: Callable[[], str], is_primary: Callable[[str], bool]) -> int:
     if here not in dt_setup.SETUP_SCRIPTS:
-        print(f"dt {argv[0]}: no bash admin.sh here; on Windows use bootstrap.ps1 {WINDOWS_SWITCH[argv[0]]}",
-              file=sys.stderr)
+        message = ("no native Linux setup available yet" if here == "linux" else
+                   f"no bash admin.sh here; on Windows use bootstrap.ps1 {WINDOWS_SWITCH[argv[0]]}")
+        print(f"dt {argv[0]}: {message}", file=sys.stderr)
         return 2
     args = admin_parser(here).parse_args(argv)
     repo = repo_root()

@@ -16,7 +16,9 @@ from unittest import mock
 
 ROOT = Path(__file__).resolve().parents[2]
 DT = ROOT / "utils/tools/dt.py"
-THIS_PLATFORM = {"darwin": "mac", "linux": "linux"}.get(sys.platform, sys.platform)
+THIS_PLATFORM = {"darwin": "mac", "win32": "windows"}.get(sys.platform, sys.platform)
+if sys.platform == "linux" and any(tag in os.uname().release.lower() for tag in ("microsoft", "wsl")):
+    THIS_PLATFORM = "wsl"
 
 
 def component(cid, owns=None, **extra):

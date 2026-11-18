@@ -23,7 +23,9 @@ Each component is `ok`, `changed`, `unknown`, `drift`, `pending-activation` or `
 Every flag is listed in [dt flags](./cli/dt.md).
 
 `up` records a component in `~/.local/state/dotfiles/applied.json` only after the component's own check passes.
-`dt setup` reruns the full setup for this platform (`bootstrap.sh` on macOS, `bootstrap-wsl.sh` on Linux and WSL) from the primary checkout; native Windows uses `bootstrap.ps1`. Its flags are in [dt setup flags](./cli/dt-setup.md).
+`dt setup` reruns the full setup for this platform (`bootstrap.sh` on macOS, `bootstrap-wsl.sh` on WSL) from the primary checkout; native Windows uses `bootstrap.ps1`.
+Native Linux has no bootstrap yet.
+Its flags are in [dt setup flags](./cli/dt-setup.md).
 `dt pack add|remove`, `dt repo add|remove` (macOS), `dt vault add|capture|remove` and `dt hooks` replace the bootstrap admin flags; `dt pack add` registers the pack, then reruns the full setup.
 Their flags are in [dt pack](./cli/dt-pack.md) and [dt repo, vault and hooks](./cli/dt-repo-vault-hooks.md); on native Windows, `bootstrap.ps1 -AddPack`, `-RemovePack`, `-AddVault`, `-CaptureVault`, `-RemoveVault` and `-GitHooks` run them in WSL.
 `dt up --record` stamps the same way without running apply or activation; a full bootstrap runs it last, except as a `dt up` apply step.

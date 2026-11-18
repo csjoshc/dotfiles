@@ -18,7 +18,7 @@ CLIS = (
     ("dt", "utils/tools/dt.py", [("dt", "main_parser"), ("dt up", "up_parser"), ("dt lint", "lint_parser")]),
     ("dt-pack", "utils/tools/dt_admin.py", [
         ("dt pack add (macOS)", "action_parser", "mac", "pack", "add"),
-        ("dt pack add (Linux and WSL)", "action_parser", "linux", "pack", "add"),
+        ("dt pack add (WSL)", "action_parser", "wsl", "pack", "add"),
         ("dt pack remove", "action_parser", "mac", "pack", "remove"),
     ]),
     ("dt-repo-vault-hooks", "utils/tools/dt_admin.py", [
@@ -29,7 +29,7 @@ CLIS = (
         ("dt vault remove", "action_parser", "mac", "vault", "remove"),
         ("dt hooks", "action_parser", "mac", "hooks"),
     ]),
-    ("dt-setup", "utils/tools/dt_setup.py", [("dt setup", "setup_parser", "mac"), ("dt setup", "setup_parser", "linux")]),
+    ("dt-setup", "utils/tools/dt_setup.py", [("dt setup", "setup_parser", "mac"), ("dt setup", "setup_parser", "wsl")]),
     ("harness-apply", "harness/apply.py", [("harness/apply.py", "build_parser")]),
     ("harness-probe", "utils/tools/harness_probe.py", [("utils/tools/harness_probe.py", "build_parser")]),
     ("secrets", "bin/secrets.py", [("secrets", "build_parser"), ("secrets describe", "describe_parser"),
