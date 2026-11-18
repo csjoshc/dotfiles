@@ -180,6 +180,7 @@ function Invoke-BootstrapApps { param($RepoRoot,$Distro,[switch]$DryRun,[switch]
                        HOST_MISSING=str(int(missing)), HOST_VERSION=str(version),
                        HOST_FAIL=fail, HOST_INSTALLED=str(int(installed)), LOCALAPPDATA=str(repo / 'local'),
                        USERPROFILE=str(Path(tmp) / 'profile'))  # the git guard links land here, not in ~
+            Path(env['USERPROFILE']).mkdir()
             runner = FAKE_WINDOWS + r'''
 function global:wsl.exe {
     $a = @($args)
@@ -212,6 +213,8 @@ $global:hostInstalled = @{}
                                     env=env, text=True, capture_output=True)
             if before is not None:
                 self.assertEqual(before, fixture_state(), 'dry-run changed its source fixture')
+            if '-LocalLlm' in args and result.returncode == 0:
+                self.assertIn('networkingMode=mirrored', (Path(env['USERPROFILE']) / '.wslconfig').read_text())
             calls = [json.loads(s) for s in log.read_text(encoding="utf-8-sig").splitlines()] if log.exists() else []
             return result, calls
 

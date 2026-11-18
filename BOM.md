@@ -70,9 +70,14 @@ States, activation and platform limits: [drift detection](docs/dt.md).
 
 Normal bootstrap installs the small client profile and CLI, but not the model weights.
 Every normal bootstrap links the `qwen-38` inference CLI and reconciles its OpenCode, Codex and OMP profiles; this does not install model weights or create a remote development host.
-`dt setup --local-llm` (Mac, or Windows through WSL2 with an NVIDIA GPU) is the model-host opt-in; on a fresh Mac pass `--local-llm` to the bootstrap script, or use `bootstrap.ps1 -LocalLlm` on Windows.
-It installs the server (`brew install llama.cpp`; in WSL the pinned llama.cpp CUDA 12.8 release from `llm/models.json`, under `~/.local/share/local-llm/llama.cpp/`) and downloads the weights (about 17 GB).
+`dt setup --local-llm` is the model-host opt-in; on a fresh Mac pass `--local-llm` to the bootstrap script, or use `bootstrap.ps1 -LocalLlm` on Windows.
+Mac and non-WSL Linux use llama.cpp; Windows uses pinned native PolyStrata as `qwen-38` and keeps the WSL llama.cpp runtime as `qwen-38-llama`.
+Windows setup uses WSL mirrored networking so WSL clients can reach the native loopback server; when `.wslconfig` is absent, setup adds that setting and reports that WSL must restart before it takes effect.
+The native runtime lives under `%LOCALAPPDATA%\local-llm\`; it hard-links a verified model when possible and otherwise copies it to Windows storage.
+For the Windows procedure, see [PolyStrata setup](docs/windows/polystrata.md).
+The WSL fallback installs the pinned llama.cpp CUDA 12.8 release under `~/.local/share/local-llm/llama.cpp/`; its model remains available there for fallback use.
 Normal bootstrap starts local inference when the host already has the model files, including when a remote provider is configured.
+An explicit `qwen-38 up` starts the local server even if clients are configured for a remote endpoint.
 On an inference host, check `tailscale serve status`, then run `qwen-38 up` and `tailscale serve --bg --https=8443 8089` to publish the loopback-only API over private HTTPS to tailnet devices.
 Do not replace an existing 8443 Serve mapping; choose a free HTTPS port and configure that same port in the client endpoint.
 Before serving, verify the tailnet policy permits only intended clients to reach the inference host on TCP 8443 (or the selected port); a broad allow-all grant also permits access, and an additional narrow grant does not override it.
@@ -95,14 +100,18 @@ A tier names a host kind, the least memory it needs and the `llama-server` flags
 - `cuda` (Linux or WSL2): an NVIDIA GPU with 12 GB VRAM or more and 24 GB RAM visible to Linux (WSL2 defaults to half the host's RAM, so 64 GB hosts clear it); no `-ngl`, `--fit on --fit-target 512` and no MTP head, for the 24 GB Mac's reason: spilled experts cost more than the head gains.
   On an RTX 4070 Ti SUPER, a short-turn smoke test measured 107.3 tok/s and 15,504 MiB of VRAM after load (https://github.com/csjoshc/dotfiles/pull/294).
 Both run the same 128k context, so the opencode context limit stays one value.
-The Windows host runs the server inside WSL; local clients use `localhost`, and remote clients use the Tailscale Serve URL.
-Keep the weights on WSL's own disk (the default path does), never under `/mnt/c`.
+Windows uses native PolyStrata as the default because the RTX 4070 Ti SUPER measured 118 tok/s short output, 3518 tok/s long-prompt read and 8.4 s TTFT; the WSL PolyStrata run measured 96 tok/s, 2894 tok/s and 10.2 s, and WSL llama.cpp measured 71 tok/s, 2149 tok/s and 15.3 s.
+Mirrored networking lets WSL clients reach the native loopback listener without exposing a wildcard address.
+Windows keeps llama.cpp available as `qwen-38-llama`; Mac and non-WSL Linux keep llama.cpp as `qwen-38`.
+The native install pins PolyStrata v0.1.45-poly.8 and reuses the verified model through a hard link when it is on the same volume.
 Today's model is the IsValorum abliterated APEX-I MiniPlus V2.1 quant of the Qwen3.8-35B-A3B distill (14.7 GB, 3B active parameters) with its MTP draft head and chat template, under `~/.local/share/local-llm/`.
-`llm/provider.json` is the one place for the port (8089), model id (`qwen-38`) and context (131072); `harness/apply.py` merges it as `opencode.provider` (a `{"@file": ...}` leaf in `managed.json`) and writes it as `providers.llamacpp`, and `llm/local_llm.py` reads it for the server flags.
+`llm/provider.json` is the one place for the port (8089), model id (`qwen-38`) and context (131072); `harness/apply.py` merges it as `opencode.provider` (a `{"@file": ...}` leaf in `managed.json`) and writes it as `providers.llamacpp`.
 `codex.provider` derives from that same spec: `harness/apply.py` writes `model_providers.llamacpp` into `~/.codex/config.toml` (`wire_api = "responses"`: current Codex rejects `chat`, and llama-server serves `/v1/responses`) and `model`/`model_provider` into `~/.codex/local-qwen.config.toml`, the file `codex --profile local-qwen` layers over the base config.
 `omp.provider` derives from it too: omp's implicit llama.cpp discovery probes port 8080, so `harness/apply.py` writes a `providers."llama.cpp"` discovery entry in `~/.omp/agent/models.yml` pointed at 8089, and omp lists whatever the server aliases as `llama.cpp/qwen-38`.
-`qwen-38` starts `llama-server` in the background (log in `~/.local/state/local-llm/`) and waits for `/health`; OpenCode, Codex CLI and OMP call the OpenAI-compatible API as clients.
-Memory: one slot, q8_0 KV cache, and `--sleep-idle-seconds 900` unloads the weights after idle time, so a server left running holds none.
+On Windows, `qwen-38` starts native PolyStrata in the background; `qwen-38-llama` starts the WSL llama.cpp server.
+On Mac and non-WSL Linux, `qwen-38` starts `llama-server` in the background.
+Each runtime waits for `/health`; OpenCode, Codex CLI and OMP call the same OpenAI-compatible API as clients.
+The llama.cpp runtime uses one slot and a q8_0 KV cache; `--sleep-idle-seconds 900` unloads its weights after idle time.
 Docker Model Runner is not used: on a Mac it wraps the same llama.cpp but needs Docker Desktop, which the Tools section keeps off machines by license.
 Ollama stays for its own models; it has no MTP or per-flag control over this model.
 Loading the model and a chat turn are not exercised by bootstrap or automated tests.

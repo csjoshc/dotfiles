@@ -2,6 +2,7 @@
 import importlib.util
 import json
 from pathlib import Path
+from typing import Any
 
 import pytest
 
@@ -101,7 +102,7 @@ def test_a_corrupt_download_is_removed_and_reported(tmp_path, monkeypatch):
 
 
 def test_a_failed_curl_is_retried_and_a_hung_one_is_aborted(monkeypatch):
-    calls = []
+    calls: list[Any] = []
 
     def fake_run(cmd, check):
         calls.append(cmd)
@@ -159,10 +160,113 @@ def test_endpoint_accepts_tailscale_serve_https_port(tmp_path):
 
 
 def test_default_command_starts_only_the_inference_server(monkeypatch):
-    calls = []
+    calls: list[Any] = []
     monkeypatch.setattr(llm, "up", lambda: calls.append("up"))
     assert llm.main([]) == 0
     assert calls == ["up"]
+
+
+def test_default_windows_wsl_command_delegates_to_the_host(monkeypatch):
+    monkeypatch.setattr(llm.sys, "platform", "linux")
+    monkeypatch.setattr(llm.sys, "argv", ["/home/me/.local/bin/qwen-38"])
+    monkeypatch.setenv("WSL_INTEROP", "/run/WSL/1_interop")
+    monkeypatch.setattr(llm.subprocess, "check_output", lambda *args, **kwargs: "C:\\repo\\llm\\windows_local_llm.ps1\n")
+    calls: list[Any] = []
+
+    def run(args, **kwargs):
+        calls.append((args, kwargs))
+        return llm.subprocess.CompletedProcess(args, 7)
+
+    monkeypatch.setattr(llm.subprocess, "run", run)
+    assert llm.main(["status"]) == 7
+    assert calls[0][0] == ["pwsh.exe", "-NoProfile", "-ExecutionPolicy", "Bypass",
+                           "-File", "C:\\repo\\llm\\windows_local_llm.ps1", "status"]
+
+
+def test_bare_windows_wsl_command_starts_server(monkeypatch):
+    monkeypatch.setattr(llm, "is_windows_wsl", lambda: True)
+    monkeypatch.setattr(llm, "is_llama_alias", lambda: False)
+    calls = []
+    def run(args):
+        calls.append(args)
+        return 0
+    monkeypatch.setattr(llm, "windows_runtime", run)
+    assert llm.main([]) == 0
+    assert calls == [["up"]]
+
+
+@pytest.mark.parametrize("command", ["auto-up", "has-model", "check"])
+def test_windows_delegation_without_a_local_tier(monkeypatch, command):
+    monkeypatch.setattr(llm, "pick_tier", lambda host: None)
+    monkeypatch.setattr(llm, "host_info", lambda: {})
+    monkeypatch.setattr(llm.subprocess, "check_output", lambda *args, **kwargs: "script.ps1\n")
+    monkeypatch.setattr(llm, "healthy", lambda: False)
+    calls = []
+    def run(args, **kwargs):
+        calls.append(args)
+        return llm.subprocess.CompletedProcess(args, 0)
+    monkeypatch.setattr(llm.subprocess, "run", run)
+    assert llm.windows_runtime([command]) == 0
+    assert calls[0][-1] == command
+
+
+@pytest.mark.parametrize("command", ["up", "status"])
+def test_windows_start_reports_when_wsl_cannot_reach_server(monkeypatch, capsys, command):
+    monkeypatch.setattr(llm, "pick_tier", lambda host: None)
+    monkeypatch.setattr(llm, "host_info", lambda: {})
+    monkeypatch.setattr(llm.subprocess, "check_output", lambda *args, **kwargs: "script.ps1\n")
+    monkeypatch.setattr(llm.subprocess, "run", lambda args, **kwargs: llm.subprocess.CompletedProcess(args, 0))
+    monkeypatch.setattr(llm, "healthy", lambda: False)
+    assert llm.windows_runtime([command]) == 1
+    assert "mirrored networking" in capsys.readouterr().err
+
+
+def test_windows_auto_up_reports_when_started_server_is_unreachable(monkeypatch, capsys):
+    monkeypatch.setattr(llm, "pick_tier", lambda host: None)
+    monkeypatch.setattr(llm, "host_info", lambda: {})
+    monkeypatch.setattr(llm.subprocess, "check_output", lambda *args, **kwargs: "script.ps1\n")
+    def run(args, **kwargs):
+        output = "PolyStrata up\n" if args[-1] == "status" else None
+        return llm.subprocess.CompletedProcess(args, 0, stdout=output)
+    monkeypatch.setattr(llm.subprocess, "run", run)
+    monkeypatch.setattr(llm, "healthy", lambda: False)
+    assert llm.windows_runtime(["auto-up"]) == 1
+    assert "mirrored networking" in capsys.readouterr().err
+
+
+def test_default_windows_install_command_delegates_to_the_host(monkeypatch):
+    monkeypatch.setattr(llm.sys, "platform", "linux")
+    monkeypatch.setattr(llm.sys, "argv", ["/home/me/.local/bin/qwen-38"])
+    monkeypatch.setenv("WSL_INTEROP", "/run/WSL/1_interop")
+    calls: list[Any] = []
+
+    def windows_runtime(args):
+        calls.append(args)
+        return 0
+
+    monkeypatch.setattr(llm, "windows_runtime", windows_runtime)
+    assert llm.main(["install"]) == 0
+    assert calls == [["install"]]
+
+
+def test_llama_alias_keeps_the_wsl_runtime(monkeypatch):
+    monkeypatch.setattr(llm.sys, "platform", "linux")
+    monkeypatch.setattr(llm.sys, "argv", ["/home/me/.local/bin/qwen-38-llama"])
+    monkeypatch.setenv("WSL_INTEROP", "/run/WSL/1_interop")
+    calls: list[Any] = []
+
+    def status():
+        calls.append("status")
+        return 0
+
+    def windows_runtime(args):
+        calls.append(tuple(args))
+        return 0
+
+    monkeypatch.setattr(llm, "status", status)
+    monkeypatch.setattr(llm, "windows_runtime", windows_runtime)
+    assert llm.main(["status"]) == 0
+    assert calls == [("fallback-check", "status"), "status"]
 
 
 def test_disconnect_restores_local_provider_selection(tmp_path, monkeypatch):

@@ -42,6 +42,7 @@ try {
         throw 'RemovePack and vault actions run alone (with Distro and optional DryRun).'
     }
     if (-not $DryRun) { Assert-BootstrapPrimaryCheckout -RepoRoot $PSScriptRoot }
+    if ($LocalLlm) { Ensure-BootstrapMirroredNetworking -DryRun:$DryRun }
     $appsModule = Join-Path $PSScriptRoot 'windows/lib/apps.ps1'
     if (Test-Path -LiteralPath $appsModule) {
         . $appsModule

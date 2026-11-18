@@ -69,6 +69,13 @@ def test_base_links_is_silent_on_a_linked_home(world: World) -> None:
     assert (result.returncode, result.stdout + result.stderr) == (0, "")
 
 
+def test_local_llm_accepts_mac_home_without_linux_alias(world: World) -> None:
+    link = world.home / ".local/bin/qwen-38"
+    link.symlink_to(REPO / "llm/local_llm.py")
+    result = world.run("local-llm")
+    assert (result.returncode, result.stdout) == (0, ""), result.stderr
+
+
 # Three links take ~/AGENTS.md as their source, so removing it breaks them and is itself MISSING.
 BROKEN_HOME = {
     "BROKEN": [".AGENTS.md", ".codex/AGENTS.md", ".config/opencode/AGENTS.md"],
