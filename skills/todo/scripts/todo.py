@@ -1756,14 +1756,11 @@ def new_bead(facts: Facts, run: Any, epic: str, ticket: Ticket) -> str:
     return made.bead
 
 
-@after_the_verb
-def dispatch_beads(facts: Facts, changes: list[Change]) -> None:
-    """After dispatch wrote its tickets: the whole plan projected — the epic, a bead for every
-    non-gate ticket that names none, and each Depends-On pair as a `blocks` edge — then the
-    dispatched tickets' beads held. A reprinted brief changed nothing and gets no step."""
-    run, steps = tracker(facts.primary), projection()
-    held: dict[str, str] = {}  # ticket id -> its bead
-    epic: Any = None  # the plan's epic step, run at the first ticket that needs a bead
+def plan_beads(facts: Facts, run: Any) -> dict[str, str]:
+    """ticket id -> its bead, for every non-gate ticket of the plan: the one its ticket names, or one
+    made now under the plan's epic, which is found or made at the first ticket that needs it."""
+    held: dict[str, str] = {}
+    epic: Any = None
     for ticket in facts.tickets:
         if ticket.gate:
             continue
@@ -1771,26 +1768,41 @@ def dispatch_beads(facts: Facts, changes: list[Change]) -> None:
             held[ticket.id] = bead
             continue
         if epic is None:
-            epic = steps.epic(run, os.path.relpath(facts.dag, facts.primary),
-                              os.path.relpath(facts.dag.parent, facts.primary / ".agent-local/plan"))
+            epic = projection().epic(run, os.path.relpath(facts.dag, facts.primary),
+                                     os.path.relpath(facts.dag.parent, facts.primary / ".agent-local/plan"))
             if not epic.happened:
                 # No epic parents no bead: warn once for the ticket that asked, and let the
                 # Depends-On wiring still try what it can.
                 bead_warning(ticket.id, "epic", epic.reason)
         if epic.happened and (bead := new_bead(facts, run, epic.bead, ticket)):
             held[ticket.id] = bead
+    return held
+
+
+def wire_depends(facts: Facts, run: Any, held: dict[str, str]) -> None:
+    """Each Depends-On pair of the plan as a `blocks` edge between the two tickets' beads (`held`)."""
     by_id = {ticket.id: ticket for ticket in facts.tickets}
     for ticket in facts.tickets:
         for dep in ticket.fields.get("Depends-On", []):
             if ticket.gate or by_id[dep].gate:
                 continue  # a gate is never dispatched, so it never has a bead an edge could name
             if ticket.id in held and dep in held:
-                edge = steps.depend(run, held[ticket.id], held[dep])
+                edge = projection().depend(run, held[ticket.id], held[dep])
                 if not edge.happened:
                     bead_warning(ticket.id, "depend", edge.reason)
             else:
                 missing = ticket.id if ticket.id not in held else dep
                 bead_warning(ticket.id, "depend", f"{missing} records no Bead; retried at the next dispatch")
+
+
+@after_the_verb
+def dispatch_beads(facts: Facts, changes: list[Change]) -> None:
+    """After dispatch wrote its tickets: the whole plan projected — the epic, a bead for every
+    non-gate ticket that names none, and each Depends-On pair as a `blocks` edge — then the
+    dispatched tickets' beads held. A reprinted brief changed nothing and gets no step."""
+    run = tracker(facts.primary)
+    held = plan_beads(facts, run)
+    wire_depends(facts, run, held)
     for change in changes:
         if change.updates and (bead := held.get(change.ticket.id)):
             bead_steps(facts, change.ticket, bead, ("claim",))

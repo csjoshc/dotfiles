@@ -698,6 +698,24 @@ NOTE = "what is done, what is next"
 _STEPS = {"Start it": "claim", "Finish it": "close", "Hand it back": "unclaim", "Reopen it": "reopen"}
 
 
+def _facts(i: dict) -> list[str]:
+    """The line under a task's title in its side panel: its type when it is not a plain task, its
+    priority, who holds it, whether it is set aside and until when, and how many comments it has."""
+    facts = ([i["issue_type"]] if i.get("issue_type") not in (None, "task") else []) + [f"P{i.get('priority', '?')}"]
+    if i.get("status") == "in_progress":
+        facts.append(f"held by {i.get('assignee') or 'no one'}")
+    elif i.get("assignee"):
+        facts.append(i["assignee"])
+    if i.get("status") == "deferred":
+        # Set aside on purpose, not finished: bd keeps it out of ready until it is brought back.
+        facts.append("deferred")
+        if until := i.get("defer_until"):
+            facts.append(f"until {until[:10]}")
+    if i.get("comment_count"):
+        facts.append(f"{i['comment_count']} comments")
+    return facts
+
+
 def _detail(i: dict, data: dict, away: dict[str, str] | None = None, asks: bool = True) -> str:
     """What the side panel shows of one issue. Named by its bead, so a `c`-pick on it is a comment on that bead.
     `away` is `_refs`'s. A page that is not the board passes `asks` false and gets no button that runs a
@@ -730,19 +748,7 @@ def _detail(i: dict, data: dict, away: dict[str, str] | None = None, asks: bool 
             # The URL is gh's own answer; the page is framed, so the pull request opens beside it.
             shown = f'<a href="{escape(pull["url"])}" target="_blank" rel="noopener">PR #{pull["number"]}{_icon("out")}</a> {escape(pull["state"])}'
         rows.append(("Tracks", shown))
-    facts = ([i["issue_type"]] if i.get("issue_type") not in (None, "task") else []) + [f"P{i.get('priority', '?')}"]
-    running = i.get("status") == "in_progress"
-    if running:
-        facts.append(f"held by {i.get('assignee') or 'no one'}")
-    elif i.get("assignee"):
-        facts.append(i["assignee"])
-    if i.get("status") == "deferred":
-        # Set aside on purpose, not finished: bd keeps it out of ready until it is brought back.
-        facts.append("deferred")
-        if until := i.get("defer_until"):
-            facts.append(f"until {until[:10]}")
-    if i.get("comment_count"):
-        facts.append(f"{i['comment_count']} comments")
+    facts, running = _facts(i), i.get("status") == "in_progress"
     # Its last move, of the times bd recorded: the one a reader acts on. A held task's is marked when it has gone quiet.
     when = ("Closed", i.get("closed_at")) if i.get("status") not in _LIVE and i.get("closed_at") else ("Updated", i.get("updated_at"))
     fields = "".join(
