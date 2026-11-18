@@ -96,6 +96,17 @@ def test_each_verb_runs_its_one_fixed_call_on_the_bead(tracker: Tracker):
     assert sorted(act.CLIENT["verbs"]) == sorted(expected)
 
 
+def test_a_release_is_refused_on_a_claim_that_carries_a_lease(tracker: Tracker):
+    # The release sets a task back whoever is named on it: it is for one bd's reclaim never takes.
+    # A claim with a lease has that reaper, and a press may not take it from a worker that still holds it.
+    bead = tracker.bd.create("one task")
+    assert act.step(tracker.project, "claim", bead).done
+    before, calls = copy.deepcopy(tracker.bd.beads), list(tracker.calls)
+    with pytest.raises(act.Refused, match="lease"):
+        act.step(tracker.project, "release", bead)
+    assert tracker.calls == calls and tracker.bd.beads == before
+
+
 @pytest.mark.parametrize("verb", ["merge", "note", "prune", "", "Claim", "claim ", None, 5, ["claim"]])
 def test_a_verb_outside_the_table_runs_nothing(tracker: Tracker, verb):
     bead = tracker.bd.create("one task")
