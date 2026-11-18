@@ -310,8 +310,14 @@ def _client(signed_id: str, steps: dict | None = None) -> str:
 
 
 # What the frame of an HTML page may do: all a page could do as the top window, but navigate that window.
-# No allow-top-navigation, so a page cannot put itself where the shell is.
-_SANDBOX = "allow-scripts allow-same-origin allow-forms allow-modals allow-downloads allow-popups"
+# No allow-top-navigation, so a page cannot put itself where the shell is. A popup a page opens keeps
+# the frame's flags without allow-popups-to-escape-sandbox, so a shell a modified click opens is a
+# second sandbox in its tab; with it the popup is a plain tab, which a board's pull-request link to an
+# outside address means too.
+_SANDBOX = (
+    "allow-scripts allow-same-origin allow-forms allow-modals allow-downloads "
+    "allow-popups allow-popups-to-escape-sandbox"
+)
 
 
 def _shell(title: str, subject_html: str, signed_id: str, chat: bool, steps: dict | None = None, theme: str = "") -> str:

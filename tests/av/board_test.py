@@ -932,7 +932,8 @@ def test_the_hub_lists_each_repo_with_counts_and_a_link_to_its_board():
     assert 'datetime="2026-02-27T09:30:00Z"' in html and 'datetime="2026-02-28T08:00:00Z"' in html
     for row, url in ((north_row, NORTH_URL), (south_row, SOUTH_URL)):
         [link] = row["links"]
-        assert (link["href"], link["target"]) == (url, "_blank")
+        # A plain link to another of av's pages: a click is the shell's to follow in the same tab.
+        assert link["href"] == url and "target" not in link
     # When it was written, and no button that asks: the hub is no board page.
     assert f'datetime="{WRITTEN.isoformat()}"' in html
     assert "data-av-ask" not in html
@@ -989,6 +990,60 @@ def test_the_hub_escapes_repo_names():
     assert escape(str(Path("/work/a&b") / name)) in html
 
 
+def test_the_board_and_its_month_and_ticket_pages_link_back_to_the_hub(tmp_path: Path, monkeypatch):
+    """Each page a board holds carries a link to the hub's address when `refresh` has one to pass —
+    the hub is among av's pages — and no link when it is not."""
+    hub = "http://hub-id.localhost:7531/p/h.sig/"
+    data = _shape([_issue("p-1"), _issue("p-2", status="closed", closed_at="2026-11-05T00:00:00Z")])
+    boards = f'<a class="orch-run" href="{hub}">'
+    for html in (board.page(data, "proj", hub=hub), board.page(data, "proj", month="2026-11", hub=hub)):
+        assert boards in html and ">Boards</a>" in html
+    monkeypatch.setattr(board.render, "render_markdown", lambda path: "<h1>ticket</h1>")
+    spec = tmp_path / "spec.md"
+    spec.write_text("# t\n")
+    ticket = board.spec_page("spec.md", spec, ["p-1"], hub=hub)
+    assert f'href="{hub}"' in ticket and ">Boards</span></a>" in ticket
+    # No hub among av's pages: no link is drawn.
+    assert "Boards" not in board.page(data, "proj") and "Boards" not in board.page(data, "proj", month="2026-11")
+    assert "Boards" not in board.spec_page("spec.md", spec, ["p-1"])
+
+
+def test_the_hub_keeps_the_one_page_opening_gave_it(tmp_path: Path):
+    """The registry row the hub was opened under is its page, as a board's is: `_kept_page` answers
+    it for the hub's file, so the address a link back carries never changes."""
+    from avlib import content, registry
+
+    assert board.hub_page() is None
+    board.hub_path().parent.mkdir(parents=True)
+    board.hub_path().write_text("<p>Boards</p>")
+    registry.save_page("doc", str(tmp_path / "notes.html"))
+    registry.save_page("app", "app:http://localhost:5173 " + str(tmp_path))
+    # No row of the hub's file yet.
+    assert board.hub_page() is None
+    registry.save_page("hub", str(board.hub_path()))
+    assert board.hub_page() == "hub"
+    assert board._hub_url() == content.page_url("hub", str(board.hub_path()))
+    # A stale row of a hub file that is gone is no page.
+    board.hub_path().unlink()
+    assert board.hub_page() is None
+
+
+def test_write_hub_writes_the_page_of_every_board_among_avs_pages(tmp_path: Path, monkeypatch):
+    """`write_hub` is `av board --all` without the opening: the same rows over the boards av knows."""
+    from avlib import core, registry
+
+    _answers(monkeypatch, _issue("p-1", status="closed"))
+    board.page_path(tmp_path).parent.mkdir(parents=True)
+    board.page_path(tmp_path).write_text("<p>board</p>")
+    registry.save_page("b", str(board.page_path(tmp_path)))
+    written = board.write_hub()
+    assert written == board.hub_path()
+    [row] = _hub_rows(written.read_text())
+    assert row["cells"][0] == tmp_path.name
+    [link] = row["links"]
+    assert f"/p/{core.sign('b')}/" in link["href"] and "target" not in link
+
+
 def test_the_hub_is_no_board_page_and_has_a_directory_of_its_own(tmp_path: Path, monkeypatch):
     monkeypatch.setenv("AV_STATE", str(tmp_path / "state"))
     path = board.hub_path()
@@ -1042,7 +1097,7 @@ def test_a_refresh_that_failed_to_write_the_page_is_done_again(tmp_path: Path, m
     assert page is not None
     answers["export"] = json.dumps(_issue("p-1", title="second name"))
     with monkeypatch.context() as broken:
-        broken.setattr(board, "page", lambda data, name: 1 / 0)
+        broken.setattr(board, "page", lambda *args, **kwargs: 1 / 0)
         with pytest.raises(ZeroDivisionError):
             board.refresh(tmp_path)
     board.refresh(tmp_path)

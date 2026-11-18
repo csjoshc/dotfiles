@@ -57,11 +57,13 @@ def test_a_framed_page_has_the_panel_and_one_frame_that_cannot_move_the_top_wind
     # The address is not in src: the shell starts the load itself, once it listens for the frame's messages.
     assert frame["data-src"] == ADDRESS and "src" not in frame
     # Everything a page could do as the top window, but navigate that window: no allow-top-navigation.
+    # A popup the page opens is a plain tab of its own, not a window that keeps the frame's sandbox.
     assert sorted(frame["sandbox"].split()) == [
         "allow-downloads",
         "allow-forms",
         "allow-modals",
         "allow-popups",
+        "allow-popups-to-escape-sandbox",
         "allow-same-origin",
         "allow-scripts",
     ]

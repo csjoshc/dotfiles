@@ -419,8 +419,17 @@ def test_the_frame_is_sandboxed_without_top_navigation_and_sends_no_referrer(pag
     opened(*shows(0, 'state.textContent = document.referrer || "no referrer"'))
     frames = """[...document.querySelectorAll("iframe")].map(
       (frame) => [[...frame.sandbox].sort(), frame.getAttribute("referrerpolicy")])"""
-    # Everything a page could do as the top window, and no allow-top-navigation.
-    allowed = ["allow-downloads", "allow-forms", "allow-modals", "allow-popups", "allow-same-origin", "allow-scripts"]
+    # Everything a page could do as the top window, and no allow-top-navigation. A popup the page opens
+    # is a plain tab of its own, not a window that keeps the frame's sandbox.
+    allowed = [
+        "allow-downloads",
+        "allow-forms",
+        "allow-modals",
+        "allow-popups",
+        "allow-popups-to-escape-sandbox",
+        "allow-same-origin",
+        "allow-scripts",
+    ]
     assert page("eval", frames)["result"] == [[allowed, "no-referrer"]]
     # What the policy is for: the shell's address holds the signed id, and the page is told nothing of it.
     assert passage_on(page, 0) == "no referrer"
@@ -693,6 +702,81 @@ def test_a_page_cannot_navigate_the_shell_away(show, page, tmp_path):
     comment_mode(page)
     select_row_again(page, 0)
     assert send_comment(page, site / "report.html", "still here").args["selection"] == "tried"
+
+
+# The addresses an `open` message of a page can name that are no page of this server's: each fails one
+# of the shell's checks, and a shell that followed one would leave its page. Posted again and again so
+# that every one reaches the shell whatever the test's own listener was added under. %s: the list.
+FOREIGN = """
+const urls = %s
+setInterval(() => { for (const url of urls) parent.postMessage({ type: "open", url }, "*") }, 50)
+"""
+
+
+def test_a_page_cannot_move_the_shell_to_an_address_the_server_does_not_serve(show, page, tmp_path):
+    site = tmp_path / "site"
+    site.mkdir()
+    port = core.page_port()
+    foreign = [
+        f"http://evil.example:{port}/p/x/",  # a host that is not the loopback
+        f"https://a.localhost:{port}/p/x/",  # a scheme the page server does not answer
+        f"http://127.0.0.1:{core.content_port()}/p/x/",  # another port of this host
+        f"http://127.0.0.1:{port}/api/x/",  # a route that is not a page's
+        f"http://127.0.0.1:{port}/p/../api/x/",  # a /p/ the address's parse undoes
+        "javascript:alert(1)",  # no address of a page at all
+    ]
+    report = site / "report.html"
+    report.write_text(html_page(line(0, "Sales by month"), f"<script>{FOREIGN % json.dumps(foreign)}</script>"))
+    url = show(report)
+    page("open", url)
+    # Each address the page posts is kept here: the shell's own listener is ahead of this one, so an
+    # address seen has already met the shell's checks.
+    page("eval", """window.seen = {}
+      window.addEventListener("message", (e) => { if (e.data?.type === "open") window.seen[e.data.url] = true })""")
+    wait_for(
+        lambda: sorted(page("eval", "Object.keys(window.seen)")["result"]) == sorted(foreign),
+        "each of the page's addresses to reach the shell",
+    )
+    assert page("get", "url")["url"] == url
+    assert len(page("tab", "list")["tabs"]) == 1
+    # The shell is the page's own still: a comment made now is filed in the page's thread.
+    comment_mode(page)
+    select_row_again(page, 0)
+    assert send_comment(page, report, "still here").args["selection"] == "Sales by month"
+
+
+def test_a_shell_opened_in_a_popup_tab_follows_a_pages_link(show, page, tmp_path):
+    # A modified click or a target=_blank link opens a page's link in a new tab: a popup of the frame,
+    # which the sandbox lets escape. That shell must be any shell: it follows a framed page's link.
+    site = tmp_path / "site"
+    site.mkdir()
+    (site / "month.html").write_text(html_page(line(0, "Sales by month"), line(1, "March")))
+    month_url = show(site / "month.html")
+    (site / "index.html").write_text(html_page(line(0, "Boards"), f'<a {placed(1)} href="{month_url}">March</a>'))
+    index_url = show(site / "index.html")
+    (site / "report.html").write_text(
+        html_page(line(0, "Report"), f'<a {placed(1)} href="{index_url}" target="_blank">Boards</a>')
+    )
+    page("open", show(site / "report.html"))
+    wait_for(lambda: passage_on(page, 0) == "Report", "the page to report a selection")
+    click_at(page, at(1, 20))
+    popup = wait_for(
+        lambda: next((tab["tabId"] for tab in page("tab", "list")["tabs"] if tab["url"] == index_url), None),
+        "the popup tab to be on the boards page",
+    )
+    page("tab", popup)
+    # A plain tab, not one that kept the frame's sandbox: whatever the device answers an orientation
+    # lock, it is no sandbox refusal.
+    locked = """(async () => {
+      try { await screen.orientation.lock("portrait"); return "" }
+      catch (e) { return e.message }
+    })()"""
+    assert "sandboxed" not in page("eval", locked)["result"]
+    wait_for(lambda: passage_on(page, 0) == "Boards", "the popup's page to report a selection")
+    # And it works as any shell: a click the bridge reports is a link it follows in place of its page.
+    click_at(page, at(1, 20))
+    wait_for(lambda: page("get", "url")["url"] == month_url, "the popup's tab to become the month's page")
+    wait_for(lambda: passage_on(page, 0) == "Sales by month", "the month's page to report a selection")
 
 
 def test_a_server_restart_reloads_the_shell_and_keeps_the_draft_and_the_typed_comment(page, report_page, av_server):
@@ -2349,20 +2433,34 @@ def test_the_hub_link_opens_the_repos_board(bd, show, page, tmp_path):
     board.hub_path().parent.mkdir(parents=True)
     board.hub_path().write_text(html_page(f"<div {placed(0)}>{link[0]}</div>", line(1, "Boards")))
     hub_url = show(board.hub_path())
+    # The board's own link back, on the page's third row, as refresh draws it while the hub is among
+    # av's pages. The file is read again on each load: its address stays the one given above.
+    data = board.shape("", "[]")
+    data["findings"] = []
+    board_html = board.page(data, "proj", hub=hub_url)
+    back = re.search(re.escape(f'<a class="orch-run" href="{escape(hub_url)}">') + r".*?Boards</a>", board_html, re.DOTALL)
+    assert back
+    # The icon's own rule, so it stays its 16 pixels: a test page carries none of the board's styles.
+    path.write_text(html_page(*ask_button(), "<style>.orch-icon { width: 16px; height: 16px }</style>", f"<div {placed(3)}>{back[0]}</div>"))
     page("open", hub_url)
     wait_for(lambda: passage_on(page, 1) == "Boards", "the hub to report a selection")
     assert len(page("tab", "list")["tabs"]) == 1
     click_at(page, at(0, 20))
-    # The link opens a tab of its own, and the hub stays where it was.
-    tabs = wait_for(lambda: (found := page("tab", "list")["tabs"]) and len(found) == 2 and found, "a second tab")
-    assert [tab["url"] for tab in tabs] == [hub_url, board_url]
-    page("tab", tabs[1]["tabId"])
+    # The link names a page of av's, so a click is the shell's to follow itself: the tab is the
+    # board's now — a frame may not move the page around it — and no second tab opens.
+    wait_for(lambda: page("get", "url")["url"] == board_url, "the tab to become the board")
+    assert len(page("tab", "list")["tabs"]) == 1
     # There the board is a page of av like any other: its bridge reports a selection, and its button runs its step.
     wait_for(lambda: passage_on(page, ASKED) == "Tasks", "the board to report a selection")
     comment_mode(page, False)
     click_at(page, at(0, 20))
     wait_for(bd.calls, "the bd call to run")
     assert bd.calls() == [(str((tmp_path / "proj").resolve()), "update p-1 --claim")]
+    # And its Boards link walks the same way back: the one tab, on the hub's own page again.
+    click_at(page, at(3, 20))
+    wait_for(lambda: page("get", "url")["url"] == hub_url, "the tab to become the hub again")
+    assert len(page("tab", "list")["tabs"]) == 1
+    wait_for(lambda: passage_on(page, 1) == "Boards", "the hub to report a selection again")
 
 
 HEAD_COMMIT = "5f2c1e0d9b8a7c6d5e4f3a2b1c0d9e8f7a6b5c4d"

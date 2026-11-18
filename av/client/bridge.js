@@ -2,8 +2,10 @@
 // page's shell that it is here, which passage the user selected, which element they clicked while
 // picking, the route the page was on each time, and that Esc or the Comment key was pressed. In
 // normal use it reports a press on a board button and the route it was made on, which only a board
-// page's shell takes, and it passes the server's answer to a step on to the page, for the button to
-// show. A press on Merge is reported the same way and merges nothing: the shell's panel asks. It marks the targets the shell names, in an overlay of its own.
+// page's shell takes, and the address of a link to another of av's pages that a click met, which the
+// shell follows in place of its own page, and it passes the server's answer to a step on to the
+// page, for the button to show. A press on Merge is reported the same way and merges nothing: the
+// shell's panel asks. It marks the targets the shell names, in an overlay of its own.
 // That is all it can do: a frame has no way to file a request, and the shell treats each message as
 // page data.
 
@@ -26,6 +28,10 @@ document.documentElement.append(overlay);
 // What the frame's document holds that is never text the page shows: source the browser runs or
 // keeps aside, and the overlay.
 const NEVER_SHOWN = "script, style, noscript, template, av-overlay";
+
+// The address of one of av's pages: a shell's `/p/` route on a loopback host. The page server answers
+// http alone, so an https one is no page's: held here, the shell would drop it and the click do nothing.
+const SHELL_URL = /^http:\/\/(127\.0\.0\.1|[\w-]+\.localhost):\d+\/p\//;
 
 // Set by the shell's `init`: the origin it came from, where everything after `ready` goes, and the
 // caps what is captured is cut to. The bridge holds no number of its own.
@@ -131,6 +137,20 @@ window.addEventListener("mouseup", () => {
 // First of all the listeners a click meets, so that none of the page's hears a click made to point.
 window.addEventListener("click", (event) => {
   if (!picking) {
+    // A link to another of av's pages — a shell's address on a loopback host — is the reader's own
+    // move between pages, but the frame cannot make it: it has no top navigation, and a shell it
+    // loaded inside itself would refuse to show. A plain click on such a link is held here and the
+    // shell is told of it; it follows the link itself. Only the click the user made, and only the
+    // link's own move: a modifier or a target is the browser's to open at the top level.
+    const anchor = event.isTrusted && event.target instanceof Element && event.target.closest("a[href]");
+    if (
+      anchor && (!anchor.target || anchor.target === "_self") && SHELL_URL.test(anchor.href)
+      && !(event.metaKey || event.ctrlKey || event.altKey || event.shiftKey)
+    ) {
+      event.preventDefault();
+      tell({ type: "open", url: anchor.href });
+      return;
+    }
     // In normal use a press on a board button is reported, and still reaches the page. Only a click
     // the user made: one a script dispatched is not trusted. What is read is the button's three
     // attributes and nothing else of the page. A Merge button holds no detail.

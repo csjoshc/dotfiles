@@ -280,7 +280,7 @@ const routeOf = (data, cap) => {
 const ASK = ["verb", "bead", "detail"];
 
 // A message from a framed page as the shell takes it, or null for one it drops. Any script in the
-// frame can post one, so a message is page data: it is one of the six types the bridge sends, each
+// frame can post one, so a message is page data: it is one of the seven types the bridge sends, each
 // value it holds is a string within its cap, and only the fields of its shape come through. `caps`
 // is what the kinds registry allows each kind: {comment: {selection, prefix, suffix, route}, element: {...}}.
 // `press` is {verbs, caps}: the verbs a board button may hold and the caps of a press's fields, given
@@ -289,6 +289,11 @@ const ASK = ["verb", "bead", "detail"];
 export function bridgeMessage(data, caps, press) {
   if (!data || typeof data !== "object") return null;
   if (data.type === "ready" || data.type === "escape" || data.type === "pick-toggle") return { type: data.type };
+  if (data.type === "open") {
+    // The address of a page a link names, for the shell to follow itself. Held to a route's cap:
+    // it is what the shell checks against its own before it moves, not a destination it takes.
+    return typeof data.url === "string" && data.url.length <= caps.comment.route ? { type: "open", url: data.url } : null;
+  }
   if (data.type === "asked") {
     if (!press) return null;
     const ask = strings(data.ask, ASK, press.caps);

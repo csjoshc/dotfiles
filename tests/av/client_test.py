@@ -340,6 +340,13 @@ def test_a_bridge_message_of_the_wrong_shape_or_over_a_cap_is_dropped(answers):
             },
             PICKED,
         ),
+        "open": ({"type": "open", "url": "http://a.localhost:7531/p/x.y/"}, {"type": "open", "url": "http://a.localhost:7531/p/x.y/"}),
+        "open with a url at its cap": ({"type": "open", "url": "u" * 2048}, {"type": "open", "url": "u" * 2048}),
+        # Only the fields of the shape come through: a page cannot hand the shell anything else.
+        "open with more than its shape": (
+            {"type": "open", "url": "http://a.localhost:7531/p/x.y/", "text": "a comment the page wrote", "send": True},
+            {"type": "open", "url": "http://a.localhost:7531/p/x.y/"},
+        ),
     }
     dropped = {
         "an unknown type": {"type": "send"},
@@ -390,6 +397,9 @@ def test_a_bridge_message_of_the_wrong_shape_or_over_a_cap_is_dropped(answers):
         # Nothing the agent could find it by, and nothing the registry would file.
         "an element with neither a selector nor text": picked(selector="", text=""),
         "an element with no selector and text of white space": picked(selector="", text=" \n\t"),
+        "open with no url": {"type": "open"},
+        "open with a url that is a number": {"type": "open", "url": 5},
+        "open with a url over its cap": {"type": "open", "url": "/" + "u" * 2048},
     }
     sent = [message for message, _ in passed.values()] + list(dropped.values())
     checked = answers("bridgeMessage", [[message, ARGS] for message in sent])

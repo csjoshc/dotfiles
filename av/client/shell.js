@@ -559,6 +559,15 @@ if (frame) {
       setPicking(false);
     } else if (message.type === "pick-toggle") {
       setPicking(!picking);
+    } else if (message.type === "open") {
+      // A link in the page to another of av's pages, which a frame cannot follow itself: the shell
+      // follows it in place of its own page. But only the route this very server answers — what the
+      // frame posted is page data, not a destination it chooses for the reader.
+      const target = URL.canParse(message.url) ? new URL(message.url) : null;
+      const own = target && target.protocol === "http:" && target.port === location.port
+        && (target.hostname === "127.0.0.1" || target.hostname.endsWith(".localhost"))
+        && target.pathname.startsWith("/p/");
+      if (own) location.href = target.href;
     } else if (!pending) {
       // Taken only while the box is closed: an open box is about what it shows, so a page that names
       // another target after the user's click changes neither what is filed nor what was typed.
