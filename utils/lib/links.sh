@@ -2,9 +2,9 @@
 # The base layer's link tables and their path helper, shared by bootstrap.sh (install) and utils/lib/admin.sh (fix-links),
 # utils/lib/status.sh and linux/wsl/shell.sh. Needs REPO.
 
-# Every link the installs own, as source then target: SHARED_LINKS on both platforms, MAC_LINKS on the
-# Mac (bootstrap.sh) and WSL_LINKS on WSL (linux/wsl/shell.sh). The install and dt both read these
-# lists, so a new link is checked the moment it is added.
+# Every link the installs own, as source then target: SHARED_LINKS on all three (the Mac, WSL and native
+# Linux), MAC_LINKS on the Mac (bootstrap.sh) and WSL_LINKS on WSL (linux/wsl/shell.sh). The install and dt
+# both read these lists, so a new link is checked the moment it is added.
 # Each is sorted by source, then target (tests/repo/registry_format_test.py). Order carries no meaning:
 # link_to never needs its source to exist, so a link may point at one made later in the loop.
 # shellcheck disable=SC2034  # read by bootstrap.sh, utils/lib/status.sh and linux/wsl/shell.sh
@@ -14,6 +14,8 @@ SHARED_LINKS=(
   "$HOME/AGENTS.md"                 "$HOME/.AGENTS.md"
   "$HOME/AGENTS.md"                 "$HOME/.codex/AGENTS.md"
   "$HOME/AGENTS.md"                 "$HOME/.config/opencode/AGENTS.md"
+  # av: markdown/HTML pages that talk back to a running agent session (av/, BOM.md).
+  av/av.py                          "$HOME/.local/bin/av"
   # Every guard the template's hooks exec by name; a missing pre-push guard blocks every push.
   bin/guard/protect-branches.sh "$HOME/.config/git/protect-branches"
   bin/guard/protect-refs.sh "$HOME/.config/git/protect-refs"
@@ -48,8 +50,6 @@ SHARED_LINKS=(
 )
 # shellcheck disable=SC2034  # read through BASE_LINKS
 MAC_LINKS=(
-  # av: markdown/HTML pages that talk back to a running agent session (av/, BOM.md).
-  av/av.py                  "$HOME/.local/bin/av"
   # One notify router for every pane kind (bin/agent-notify.sh); WSL installs it as bootstrap-notify.
   bin/agent-notify.sh         "$HOME/.local/bin/wezterm-notify"
   bin/secrets.py              "$HOME/.local/bin/secrets"

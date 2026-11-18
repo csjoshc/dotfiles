@@ -183,7 +183,7 @@ Link targets are relative to each destination where the platform supports it.
 | `freebuff/agents/verifier.ts` | `~/.agents/verifier.ts` (runs checks and reports) | `bootstrap.sh` / `bootstrap-wsl.sh` |
 | `freebuff/launch.py` | `~/.local/bin/freebuff-worktree` (claims a worktree, then opens Freebuff with `--cwd`) | `bootstrap.sh` / `bootstrap-wsl.sh` |
 | `bin/memory-context.sh` | `~/.local/bin/agent-memory-context` | `bootstrap.sh` |
-| `av/av.py` | `~/.local/bin/av` (markdown/HTML pages that talk back to a running agent) | `bootstrap.sh` |
+| `av/av.py` | `~/.local/bin/av` (markdown/HTML pages that talk back to a running agent) | `bootstrap.sh` / `bootstrap-wsl.sh` |
 | `bin/notes-store-check.sh` | `~/.local/bin/notes-store-check` | `bootstrap.sh` |
 | `bin/secrets.py` | `~/.local/bin/secrets` (describe, lint, encrypt, edit and run with the credential stores) | `bootstrap.sh` |
 | `skills/hooks/coupling.py` | `~/.local/bin/coupling` (folder coupling of any checkout: CCD, NCCD, cycles, and what a change adds) | `bootstrap.sh` / `bootstrap-wsl.sh` |
