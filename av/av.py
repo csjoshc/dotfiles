@@ -79,6 +79,11 @@ def ensure() -> None:
     """Start the server detached when it isn't answering; hooks and CLI both call this."""
     if healthy():
         return
+    if os.environ.get("CODEX_SANDBOX") or os.environ.get("CODEX_SANDBOX_NETWORK_DISABLED"):
+        # Codex's sandbox blocks loopback and writes outside the workspace, so a running server
+        # looks stopped and starting one fails with a line about a log the agent cannot read.
+        raise RuntimeError("Codex's sandbox blocks the loopback port av talks to; run av outside the sandbox "
+                           '(sandbox_permissions "require_escalated", prefix_rule ["av"] so the user is asked once)')
     log = (core.state_dir() / "server.log").open("a")
     subprocess.Popen(
         [sys.executable, str(HERE / "av.py"), "server", "run"],
@@ -103,7 +108,7 @@ def _pid() -> int | None:
 
 
 def session_env() -> dict:
-    """The agent session this command runs in. Claude and opencode export a session id to
+    """The agent session this command runs in. Claude, Codex and opencode export a session id to
     the commands they spawn; Devin and omp export none, so the harness process above this
     one stands in: its hook or extension reported that pid with the session."""
     found = {"harness": None, "session_id": None, "rex_block": rex.block(), "pid": _pid()}
@@ -113,6 +118,12 @@ def session_env() -> dict:
     for name, var in (("claude", "CLAUDE_CODE_SESSION_ID"), ("opencode", "OPENCODE_SESSION_ID")):
         if os.environ.get(var):
             return {**found, "harness": name, "session_id": os.environ[var]}
+    if os.environ.get("CODEX_THREAD_ID"):
+        # The thread's queue is in its own CODEX_HOME; a Claude profile in the environment says nothing of it.
+        found.pop("config_dir", None)
+        if os.environ.get("CODEX_HOME"):
+            found["config_dir"] = os.environ["CODEX_HOME"]
+        return {**found, "harness": "codex", "session_id": os.environ["CODEX_THREAD_ID"]}
     process = harness_process()
     return {**found, "harness": process[0], "pid": process[1]} if process else found
 

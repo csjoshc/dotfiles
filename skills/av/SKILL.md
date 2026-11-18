@@ -10,6 +10,7 @@ The user presses `c`, selects text or clicks an element and comments, or writes 
 The file on disk is the source of truth: the page re-renders when it changes, so keep editing the file and keep revisions out of chat.
 
 `av` talks to a server on 127.0.0.1 and opens a browser, so run it outside any command sandbox.
+In Codex, ask for that with the prefix rule `av`, so the user approves once for every `av` command.
 
 ## Open a page
 
@@ -26,7 +27,7 @@ The file on disk is the source of truth: the page re-renders when it changes, so
    Every page opens in normal use: text selects and copies, links and buttons work.
    Say that `c`, or the **Comment** toggle in the panel, starts a comment: then a click points at an element and a selection at a passage; Esc or `c` again gives the page back.
    End the turn.
-   Claude Code, omp and opencode sessions get each request as a message of its own, which starts a turn.
+   Claude Code, Codex, omp and opencode sessions get each request as a message of its own, which starts a turn.
    A Devin session gets them with the user's next message, so ask the user to send any message in this pane once they have commented.
 
 Every page has a light/dark toggle at the top of the panel; with no choice made the page follows the system.

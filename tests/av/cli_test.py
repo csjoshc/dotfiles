@@ -86,6 +86,35 @@ def test_opencode_spawn_names_its_own_session(monkeypatch):
     assert av.session_env() == {"harness": "opencode", "session_id": "ses_9", "rex_block": "b1", "pid": None}
 
 
+def test_codex_spawn_names_its_own_thread(monkeypatch):
+    """Codex exports the thread id to the commands it runs, under its shared server too."""
+    for var in ("CLAUDE_CODE_SESSION_ID", "OPENCODE_SESSION_ID", "REX_BLOCK", "CLAUDE_PID", "CODEX_HOME"):
+        monkeypatch.delenv(var, raising=False)
+    monkeypatch.setenv("CODEX_THREAD_ID", "01a1-thread")
+    assert av.session_env() == {"harness": "codex", "session_id": "01a1-thread", "rex_block": None, "pid": None}
+
+
+def test_inside_codexs_sandbox_av_says_to_run_outside_it(monkeypatch):
+    """The sandbox blocks loopback, so a running server looks stopped and a new one cannot be started."""
+    monkeypatch.setenv("CODEX_SANDBOX", "seatbelt")
+    monkeypatch.setattr(av.subprocess, "Popen", lambda *args, **given: pytest.fail("started a server in the sandbox"))
+    monkeypatch.setattr(av, "healthy", lambda: False)
+    with pytest.raises(RuntimeError, match="outside the sandbox"):
+        av.ensure()
+    monkeypatch.setattr(av, "healthy", lambda: True)  # a sandbox that lets loopback through
+    av.ensure()
+
+
+def test_codex_spawn_names_its_launchers_home_and_no_claude_profile(monkeypatch):
+    for var in ("CLAUDE_CODE_SESSION_ID", "OPENCODE_SESSION_ID", "CODEX_HOME"):
+        monkeypatch.delenv(var, raising=False)
+    monkeypatch.setenv("CODEX_THREAD_ID", "01a1-thread")
+    monkeypatch.setenv("CLAUDE_CONFIG_DIR", "/profiles/gateway")
+    assert "config_dir" not in av.session_env()
+    monkeypatch.setenv("CODEX_HOME", "/profiles/work")
+    assert av.session_env()["config_dir"] == "/profiles/work"
+
+
 def test_devin_spawn_is_tied_to_its_harness_process(monkeypatch):
     """Devin exports no session id to the commands it runs; the devin process above them stands in."""
     for var in ("CLAUDE_CODE_SESSION_ID", "OPENCODE_SESSION_ID", "REX_BLOCK", "CLAUDE_PID"):
