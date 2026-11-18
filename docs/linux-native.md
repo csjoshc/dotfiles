@@ -30,6 +30,20 @@ Check `dt` after later pulls and run `dt up` to apply components that offer auto
 Run `dt setup` when `linux-base` needs a relink or package install.
 Sign in to each agent on the Pi after setup.
 
+## Paseo over Tailscale
+
+Native Ubuntu bootstrap installs the headless Paseo CLI from npm into `~/.local/bin`.
+Paseo uses the agent CLIs installed and signed in as the same account.
+Start it with `~/.local/bin` on `PATH` so Node and the agent CLIs are visible.
+Bootstrap installs the package only. Configure the daemon for remote access on the host where the agents should run.
+
+Set a daemon password with `paseo daemon set-password` before starting it.
+Set `daemon.listen` in `~/.paseo/config.json` to the Pi's Tailscale IPv4 address and port `6767`.
+Leave the relay off and run `paseo daemon start` as the SSH user.
+In Paseo for Android, add a direct connection using that address, port and password while connected to Tailscale.
+A plain SSH shell is still available using the Pi's Linux account, which may differ from the client machine's account.
+[Paseo Tailscale setup](https://paseo.sh/docs/connectivity#tailscale)
+
 ## Rex personal server
 
 Use the upstream Ubuntu package or the verified per-user arm64 tarball, putting the binary in `~/.local/bin/rex` for the SSH account.
