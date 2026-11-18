@@ -57,7 +57,6 @@ CHECK_TIMEOUT = 30.0
 # overlapped. Spawn throughput here stops scaling past 8 workers (docs/decisions.md, 2026-11-04).
 CHECK_WORKERS = 8
 HOOK_NAMES = ("post-merge", "post-rewrite")
-PLATFORMS = {"darwin": "mac", "linux": "linux", "win32": "windows"}
 
 
 def repo_root() -> str:
@@ -202,7 +201,7 @@ def check_timeout(entry: dict[str, Any]) -> float:
 
 def observe_entry(entry: dict[str, Any], repo: str, fast: bool, list_files: Any) -> dict[str, Any]:
     """Platform, installed probe, owned-file hash and, unless fast, this entry's check run on its own."""
-    here = PLATFORMS.get(sys.platform, sys.platform)
+    here = host_platform.current_host()["runtime"]
     obs: dict[str, Any] = {}
     if here not in entry["platforms"]:
         obs["skip"] = f"platform {here} is not in {entry['platforms']}"
@@ -567,7 +566,7 @@ def main(argv: list[str]) -> int:
         return up_main(argv[1:])
     if argv[:1] == ["lint"]:
         return lint_main(argv[1:])
-    here = PLATFORMS.get(sys.platform, sys.platform)
+    here = host_platform.current_host()["runtime"]
     if argv[:1] == ["setup"]:
         return dt_setup.main(argv[1:], here, repo_root, is_primary_checkout)
     if argv[:1] in (["pack"], ["repo"], ["vault"], ["hooks"]):

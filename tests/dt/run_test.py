@@ -49,7 +49,7 @@ class RunTests(unittest.TestCase):
     def test_interrupt_during_observe_kills_every_running_check(self):
         # Two checks in the pool, each a 30 s child; Ctrl-C must reach both, not just the one dt waits on.
         check = "['sh', '-c', 'echo $$ >> \"$1\"; sleep 30', 'sh', sys.argv[2]]"
-        body = ("entry = lambda cid: {'id': cid, 'title': cid, 'platforms': [dt.PLATFORMS[sys.platform]], 'owns': [], "
+        body = ("entry = lambda cid: {'id': cid, 'title': cid, 'platforms': [dt.host_platform.current_host()['runtime']], 'owns': [], "
                 f"'installed': None, 'check': {check} + [cid], 'apply': None, "
                 "'activate': {'kind': 'none', 'safe': True}, 'risk': 'safe'}; "
                 "dt.observe([entry('a'), entry('b')], '.', False)")

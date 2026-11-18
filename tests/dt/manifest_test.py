@@ -71,7 +71,7 @@ def test_runtime_files_a_component_ships_or_runs_are_owned_by_it():
 def test_reviewr_install_stays_a_reported_manual_step():
     """The install runs a networked third-party build, so dt up must never run it."""
     entry = next(e for e in manifest()["components"] if e["id"] == "herdr-reviewr")
-    assert (entry["owns"], entry["apply"], entry["platforms"]) == ([], None, ["mac", "linux"])
+    assert (entry["owns"], entry["apply"], entry["platforms"]) == ([], None, ["mac", "wsl"])
     assert entry["check"] == ["python3", "-B", "herdr/reviewr_plugin.py"]
 
 

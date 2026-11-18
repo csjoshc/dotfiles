@@ -68,6 +68,28 @@ class HostIdentity(unittest.TestCase):
         self.assertEqual(result["components"], [])
 
 
+class NativeLinuxRouting(unittest.TestCase):
+    def test_wsl_components_skip_on_native_linux(self):
+        entries = {e["id"]: e for e in dt.dt_core.validate_manifest(real_manifest())}
+        with mock.patch.object(dt.host_platform, "current_host", return_value={"host": "linux", "runtime": "linux"}):
+            for name in ("wsl-base", "herdr-runtime"):
+                with self.subTest(name=name):
+                    result = dt.observe_entry(entries[name], ".", True, lambda: [])
+                    self.assertIn("platform linux", result["skip"])
+
+    def test_shared_components_remain_available_on_native_linux(self):
+        entries = {e["id"]: e for e in dt.dt_core.validate_manifest(real_manifest())}
+        for name in ("skills", "gh-guard", "secrets", "vaults"):
+            with self.subTest(name=name):
+                self.assertIn("linux", entries[name]["platforms"])
+
+    def test_native_linux_setup_does_not_run_wsl_bootstrap(self):
+        with mock.patch.object(dt.host_platform, "current_host", return_value={"host": "linux", "runtime": "linux"}), \
+                mock.patch.object(dt.dt_setup.subprocess, "run") as run:
+            self.assertEqual(dt.main(["setup"]), 2)
+            run.assert_not_called()
+
+
 class ManifestConsistency(unittest.TestCase):
     def test_wsl_harness_check_and_apply_match_bootstrap_parts(self):
         registry = real_manifest()
@@ -156,12 +178,21 @@ class ProcessBoundary(unittest.TestCase):
 
 @unittest.skipUnless(sys.platform == "linux", "requires Linux; Windows gate uses real wsl.exe")
 class WslReport(unittest.TestCase):
+    def wsl_identity(self, home, env):
+        # The container has a native kernel but exercises the WSL adapter.
+        (home / "sitecustomize.py").write_text(
+            "import os; u = os.uname(); "
+            "os.uname = lambda: os.uname_result((u.sysname, u.nodename, 'microsoft-WSL2', "
+            "u.version, u.machine))\n")
+        env["PYTHONPATH"] = str(home)
+
     def test_linked_command_checks_linux_base_and_reports_missing_runtime_link(self):
         with tempfile.TemporaryDirectory(prefix="dt Linux home ") as temporary:
             home = Path(temporary)
             manifest = home / "dt-fixture.json"
             env = {k: v for k, v in os.environ.items() if not k.startswith("DT_")}
             env.update(HOME=str(home), DT_MANIFEST=str(manifest), GIT_CONFIG_GLOBAL=str(home / ".gitconfig"))
+            self.wsl_identity(home, env)
             registry = real_manifest()
             names = {"windows-host", "wsl-base", "wsl-harness"}
             manifest.write_text(json.dumps({"components": [c for c in registry["components"] if c["id"] in names]}),
@@ -200,6 +231,7 @@ class WslReport(unittest.TestCase):
             env = {k: v for k, v in os.environ.items() if not k.startswith("DT_")}
             env.update(HOME=str(home), DT_MANIFEST=str(manifest), GIT_CONFIG_GLOBAL=str(home / ".gitconfig"),
                        PATH="/usr/bin:/bin")
+            self.wsl_identity(home, env)
             registry = real_manifest()
             names = {"python-tooling", "herdr-runtime", "herdr-reviewr"}
             manifest.write_text(json.dumps({"components": [c for c in registry["components"] if c["id"] in names]}),

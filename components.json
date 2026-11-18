@@ -67,7 +67,8 @@
    "title": "agent skill links (skillshare)",
    "platforms": [
     "mac",
-    "linux"
+    "linux",
+    "wsl"
    ],
    "owns": [
     "skills/**",
@@ -88,7 +89,7 @@
    "id": "wsl-base",
    "title": "WSL shell, Git and terminal runtime",
    "platforms": [
-    "linux"
+    "wsl"
    ],
    "owns": [
     "bin/**",

@@ -20,7 +20,9 @@ class AdminTests(DtCase):
         self.folder.mkdir()
 
     def run_dt(self, *args, platform="darwin", **env):
-        with mock.patch.object(load_dt().sys, "platform", platform):
+        with mock.patch.object(load_dt().host_platform, "current_host",
+                               return_value=load_dt().host_platform.classify_host(
+                                   platform, "microsoft" if platform == "linux" else "")):
             return self.dt(*args, **env)
 
     def calls(self):

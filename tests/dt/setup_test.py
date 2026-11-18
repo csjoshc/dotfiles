@@ -9,7 +9,7 @@ import sys
 from unittest import mock
 
 import pytest
-from dtcase import DT, DtCase, load_dt
+from dtcase import DT, THIS_PLATFORM, DtCase, load_dt
 
 
 class SetupTests(DtCase):
@@ -21,7 +21,9 @@ class SetupTests(DtCase):
                              'echo "hello from bootstrap"\nexit "${FAKE_EXIT:-0}"\n', mode=0o755)
 
     def setup(self, platform, *args, **env):
-        with mock.patch.object(load_dt().sys, "platform", platform):
+        with mock.patch.object(load_dt().host_platform, "current_host",
+                               return_value=load_dt().host_platform.classify_host(
+                                   platform, "microsoft" if platform == "linux" else "")):
             return self.dt("setup", *args, **env)
 
     def calls(self):
@@ -66,7 +68,7 @@ class SetupTests(DtCase):
         self.setup("darwin", DT_PARENT="1")
         self.assertEqual(self.calls(), [f"bootstrap.sh||{self.repo}|unset"])
 
-    @pytest.mark.skipif(sys.platform not in ("darwin", "linux"), reason="needs a platform with a bash bootstrap")
+    @pytest.mark.skipif(THIS_PLATFORM not in ("mac", "wsl"), reason="needs a platform with a bash bootstrap")
     def test_bootstrap_output_reaches_the_terminal(self):
         result = subprocess.run([sys.executable, "-B", str(DT), "setup"], cwd=str(self.base), text=True,
                                 capture_output=True, timeout=30, env={**self.env, "PATH": os.environ["PATH"]})

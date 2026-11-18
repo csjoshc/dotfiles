@@ -5,7 +5,7 @@
    "title": "Freebuff build reports to Herdr (local patch)",
    "platforms": [
     "mac",
-    "linux"
+    "wsl"
    ],
    "owns": [
     "freebuff/build-herdr.sh",

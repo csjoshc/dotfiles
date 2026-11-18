@@ -25,7 +25,7 @@ dt setup [-h] [--dry-run] [--wezterm] [--rex] [--orca] [--local-llm] [--no-sync]
 
 ## dt setup
 
-Rerun the full Linux and WSL setup (bootstrap-wsl.sh), then record it in the ledger.
+Rerun the full WSL setup (bootstrap-wsl.sh), then record it in the ledger.
 
 ```text
 dt setup [-h] [--dry-run] [--no-packages] [--no-sync] [--agent-hooks] [--local-llm]

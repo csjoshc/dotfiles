@@ -49,7 +49,7 @@
    "title": "Herdr reviewr plugin (manual install)",
    "platforms": [
     "mac",
-    "linux"
+    "wsl"
    ],
    "installed": [
     "python3",

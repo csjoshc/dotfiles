@@ -21,7 +21,7 @@ SETUP_SCRIPTS = {
         "--local-llm": "install the local model (opt-in, about 17 GB)",
         "--no-sync": "skip the skill and MCP sync phase",
     }),
-    "linux": ("Linux and WSL", "bootstrap-wsl.sh", {
+    "wsl": ("WSL", "bootstrap-wsl.sh", {
         "--dry-run": "preview every step; change nothing",
         "--no-packages": "skip apt and tool installs",
         "--no-sync": "skip the skill and MCP sync phase",
@@ -64,7 +64,8 @@ def run_setup(repo: str, here: str, flags: list[str], extra: dict[str, str] | No
 
 def main(argv: list[str], here: str, repo_root: Callable[[], str], is_primary: Callable[[str], bool]) -> int:
     if here not in SETUP_SCRIPTS:
-        print("dt setup: no bash bootstrap here; on Windows run bootstrap.ps1 from the primary checkout",
+        print("dt setup: no native Linux bootstrap available yet" if here == "linux" else
+              "dt setup: no bash bootstrap here; on Windows run bootstrap.ps1 from the primary checkout",
               file=sys.stderr)
         return 2
     args = setup_parser(here).parse_args(argv)

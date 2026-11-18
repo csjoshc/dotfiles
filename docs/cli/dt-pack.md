@@ -25,12 +25,12 @@ dt pack add (macOS) [-h] [--dry-run] [--order NN] [--wezterm] [--rex] [--orca] [
 | `--local-llm` |  | setup: install the local model (opt-in, about 17 GB) |
 | `--no-sync` |  | setup: skip the skill and MCP sync phase |
 
-## dt pack add (Linux and WSL)
+## dt pack add (WSL)
 
 register a pack folder, then rerun the full setup to install it
 
 ```text
-dt pack add (Linux and WSL) [-h] [--dry-run] [--order NN] [--no-packages] [--no-sync] [--agent-hooks] [--local-llm] dir
+dt pack add (WSL) [-h] [--dry-run] [--order NN] [--no-packages] [--no-sync] [--agent-hooks] [--local-llm] dir
 ```
 
 | Flag | Argument | Meaning |

@@ -4,7 +4,7 @@
    "id": "wsl-packages",
    "title": "WSL package prerequisites and tools",
    "platforms": [
-    "linux"
+    "wsl"
    ],
    "owns": [],
    "check": "wsl-packages",
