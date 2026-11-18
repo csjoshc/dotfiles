@@ -54,9 +54,9 @@ Claude and OMP include pack-declared profiles; select an OMP profile with `OMP_P
 
 ## Harness checks
 
-The `harness` (Mac) and `wsl-harness` components check managed registrations and defaults through `harness/apply.py --check`.
+The `harness` (Mac), `wsl-harness` (WSL) and `linux-harness` (native Linux) components check managed registrations and defaults through `harness/apply.py --check`.
 These checks do not launch agents or verify effective execution.
-On drift, run `dt up harness` or `dt up wsl-harness`; `harness/apply.py` stays the only writer of managed registrations.
+On drift, run `dt up harness`, `dt up wsl-harness` or `dt up linux-harness`; `harness/apply.py` stays the only writer of managed registrations.
 
 ## MCP checks
 

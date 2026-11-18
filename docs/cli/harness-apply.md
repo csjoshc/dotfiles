@@ -18,6 +18,6 @@ harness/apply.py [-h] [--check | --dry-run] [--profile {mac,wsl,linux}] [--stamp
 |---|---|---|
 | `--check` |  | report drift; write nothing |
 | `--dry-run` |  | report changes without writing |
-| `--profile` | `{mac,wsl,linux}` | machine profile (default: mac on macOS, otherwise wsl) |
+| `--profile` | `{mac,wsl,linux}` | machine profile (default: the host's runtime: mac, wsl or linux) |
 | `--stamp` | `STAMP` | backup suffix (default: now) |
 | `parts` | positional | harnesses or parts to apply (default: every part) |

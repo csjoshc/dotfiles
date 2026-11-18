@@ -34,6 +34,15 @@ import omp  # noqa: E402
 import python_runtime  # noqa: E402  (harnesslib put lib/ on sys.path)
 
 
+class ProfileDefault(unittest.TestCase):
+    def test_profile_defaults_to_the_classified_runtime(self):
+        """A bare apply.py call writes this host's keys; native Linux must not fall back to wsl."""
+        for runtime, expected in (("mac", "mac"), ("wsl", "wsl"), ("linux", "linux"), ("windows", "wsl")):
+            with self.subTest(runtime=runtime), mock.patch.object(
+                    apply.host_platform, "current_host", return_value={"host": "x", "runtime": runtime}):
+                self.assertEqual(apply.build_parser().parse_args([]).profile, expected)
+
+
 class HarnessCase(unittest.TestCase):
     def setUp(self):
         tmp = tempfile.TemporaryDirectory(prefix="harness home ")
