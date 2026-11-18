@@ -83,13 +83,6 @@ class NativeLinuxRouting(unittest.TestCase):
             with self.subTest(name=name):
                 self.assertIn("linux", entries[name]["platforms"])
 
-    def test_native_linux_setup_does_not_run_wsl_bootstrap(self):
-        with mock.patch.object(dt.host_platform, "current_host", return_value={"host": "linux", "runtime": "linux"}), \
-                mock.patch.object(dt.dt_setup.subprocess, "run") as run:
-            self.assertEqual(dt.main(["setup"]), 2)
-            run.assert_not_called()
-
-
 class ManifestConsistency(unittest.TestCase):
     def test_wsl_harness_check_and_apply_match_bootstrap_parts(self):
         registry = real_manifest()

@@ -26,8 +26,7 @@ case $(uname -s) in
     have() { command -v "$1" >/dev/null; }
     ;;
   Linux)
-    # bootstrap-wsl.sh's library, which loads the shared Linux ones; WSL is the Linux setup this repo has.
-    . "$REPO/linux/wsl/config.sh"
+    . "$REPO/linux/lib/config.sh"
     # A Windows git or jq on the WSL PATH writes Windows paths into the vault, so only a Linux one counts.
     have() { linux_command "$1"; }
     ;;

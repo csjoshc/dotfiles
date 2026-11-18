@@ -3,8 +3,8 @@
 Herdr macros, WezTerm's GUI and agent hooks start with whatever PATH a login shell or Finder gives
 them, where `python3` is Apple's 3.9. Rendered commands name this interpreter instead, so the
 version is chosen here once; `wezterm/lib/platform.lua` names the same path for Lua (see the test).
-On Linux the distro's `/usr/bin/python3` is that interpreter (`wsl/packages.apt`), so `--install`
-downloads nothing there and only reports the check.
+On Linux the distro's `/usr/bin/python3` is that interpreter. It must meet the repository's Python
+3.12 floor, and `--install` checks it without downloading anything.
 
 Usage: python_runtime.py --path | --check | --install
 """
@@ -29,7 +29,7 @@ def remedy(platform: str = sys.platform) -> str:
     """What puts the right interpreter at tooling_python()."""
     if platform == "darwin":
         return f"uv python install {VERSION}"
-    return "apt owns it (wsl/packages.apt); use the Ubuntu release bootstrap-wsl.sh requires"
+    return "apt owns it; use a supported Ubuntu release"
 
 
 def check(path: str, platform: str = sys.platform) -> list[str]:
@@ -39,8 +39,16 @@ def check(path: str, platform: str = sys.platform) -> list[str]:
     probe = subprocess.run([path, "-c", "import sys; print('%d.%d' % sys.version_info[:2])"],
                            capture_output=True, text=True, timeout=20, check=False)
     found = probe.stdout.strip()
-    if probe.returncode != 0 or found != VERSION:
-        return [f"DRIFT    {path} is Python {found or 'unknown'}, want {VERSION} ({remedy(platform)})"]
+    wanted = VERSION if platform == "darwin" else f"{VERSION} or newer"
+    parts = found.split(".")
+    valid = len(parts) == 2 and all(part.isascii() and part.isdecimal() for part in parts)
+    if platform == "darwin":
+        compatible = found == VERSION
+    else:
+        minimum = tuple(int(part) for part in VERSION.split("."))
+        compatible = valid and tuple(int(part) for part in parts) >= minimum
+    if probe.returncode != 0 or not compatible:
+        return [f"DRIFT    {path} is Python {found or 'unknown'}, want {wanted} ({remedy(platform)})"]
     return []
 
 

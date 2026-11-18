@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Apply or check the keys this repo owns in each agent harness's native config.
 
-Usage: apply.py [--check | --dry-run] [--profile mac|wsl] [--stamp S] [PART ...]
+Usage: apply.py [--check | --dry-run] [--profile mac|wsl|linux] [--stamp S] [PART ...]
 A PART is a harness (claude, codex, devin, opencode, omp) or one of its parts (claude.notify,
 claude.gate, claude.safety, claude.deny, claude.background, claude.lint, claude.reply, claude.av, claude.inbound, codex.gate,
 codex.reply, codex.safety, codex.notify, codex.provider, devin.attribution, devin.imports, devin.gate, devin.safety, devin.lint, devin.unattended, devin.deny, devin.av, opencode.permissions, opencode.provider, opencode.gate,
@@ -50,7 +50,7 @@ def build_parser() -> argparse.ArgumentParser:
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument("--check", action="store_true", help="report drift; write nothing")
     mode.add_argument("--dry-run", action="store_true", help="report changes without writing")
-    parser.add_argument("--profile", choices=("mac", "wsl"),
+    parser.add_argument("--profile", choices=("mac", "wsl", "linux"),
                         default="mac" if platform.system() == "Darwin" else "wsl",
                         help="machine profile (default: mac on macOS, otherwise wsl)")
     parser.add_argument("--stamp", help="backup suffix (default: now)")

@@ -4,6 +4,7 @@ tags: [linux, planning]
 # Native Linux sequenced delivery
 
 Each step merges independently; acceptance must not depend on unfinished steps.
+The current headless Ubuntu workflow and terminal acceptance steps are in [headless Ubuntu setup](./linux-native.md).
 
 1. **Identify the host without changing installs.** Add read-only host identity to `dt --json`.
    Values: `mac`, `windows-wsl`, or `linux`.

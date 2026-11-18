@@ -1,6 +1,30 @@
 {
  "components": [
   {
+   "id": "linux-base",
+   "title": "Headless Ubuntu packages, shell and Git",
+   "platforms": [
+    "linux"
+   ],
+   "owns": [
+    "bootstrap-linux.sh",
+    "git/**",
+    "linux/lib/**",
+    "linux/native/**",
+    "utils/lib/links.sh",
+    "wsl/zshrc",
+    "zsh/appearance.zsh",
+    "zsh/paste-rejoin.zsh"
+   ],
+   "check": "linux-base",
+   "apply": null,
+   "activate": {
+    "kind": "none",
+    "safe": true,
+    "hint": "run dt setup from the primary checkout"
+   }
+  },
+  {
    "id": "herdr-runtime",
    "title": "Herdr Linux runtime (manual prerequisite)",
    "platforms": [

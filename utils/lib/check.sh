@@ -36,12 +36,16 @@ mcp_scoped_configs() {
 . "$REPO/utils/lib/links.sh"
 . "$REPO/utils/lib/status.sh"
 
-names="base-links wsl-base wsl-packages wezterm-shadow brew brew-shadow wezterm-build omp local-llm local-llm-installed rex rex-installed guard gh-guard defaults packs vaults secrets skills app <bundle> login-home"
+names="base-links linux-base wsl-base wsl-packages wezterm-shadow brew brew-shadow wezterm-build omp local-llm local-llm-installed rex rex-installed guard gh-guard defaults packs vaults secrets skills app <bundle> login-home"
 usage() { echo "usage: utils/lib/check.sh <$names>" >&2; exit 2; }
 [[ $# -ge 1 ]] || usage
 
 case $1 in
   base-links) base_links_status ;;
+  linux-base)
+    . "$REPO/linux/native/config.sh"
+    native_linux_status
+    ;;
   wsl-base)
     . "$REPO/linux/wsl/shell.sh"
     failed=0

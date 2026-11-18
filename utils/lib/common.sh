@@ -125,7 +125,9 @@ dt_record() {
 # `npm update -g --prefix ~/.local cc-safety-net`.
 guard_install() {
   PATH="$HOME/.local/bin:$PATH" command -v cc-safety-net >/dev/null && return 0
-  command -v npm >/dev/null || { echo "cc-safety-net: npm not found; install Node, then rerun"; return 1; }
+  (( DRY )) || command -v npm >/dev/null || {
+    echo "cc-safety-net: npm not found; install Node, then rerun"; return 1;
+  }
   echo "install  cc-safety-net into $HOME/.local"
   run npm install -g --prefix "$HOME/.local" --no-fund --no-audit --loglevel=error cc-safety-net
 }

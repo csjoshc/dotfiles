@@ -19,8 +19,12 @@ linux_agent_sync() {
   local args=()
   ((SYNC)) || { echo 'sync: skipped (--no-sync)'; return 0; }
   ((!DRY)) || args=(--dry-run)
-  # A missing skillshare binary is reported inside skills.sh (wsl/packages.tsv).
-  "$REPO/utils/lib/skills.sh" apply ${args[@]+"${args[@]}"} || { linux_layer_failure 'skills.sh apply failed'; return 1; }
+  if ((DRY)) && [[ ${1:-} == linux ]] &&
+    { ! linux_command skillshare || ! linux_command jq || [[ ! -r ${SKILLSHARE_CONFIG:-$HOME/.config/skillshare/config.yaml} ]]; }; then
+    echo '[dry-run] sync skills after setup installs skillshare and links its config'
+  else
+    "$REPO/utils/lib/skills.sh" apply ${args[@]+"${args[@]}"} || { linux_layer_failure 'skills.sh apply failed'; return 1; }
+  fi
   linux_mcp_seed || return 1
   echo "MCP bindings: reconcile native entries using docs/secrets-summary.md; no automatic rewrite"
 }
