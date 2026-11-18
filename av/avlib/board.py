@@ -33,7 +33,6 @@ from __future__ import annotations
 import fcntl
 import itertools
 import json
-import os
 import re
 import subprocess
 import sys
@@ -1285,7 +1284,7 @@ def hub_path() -> Path:
 def is_hub(path: Path) -> bool:
     """Whether a file is the hub page, in the one place `hub_path` puts it."""
     try:
-        return os.path.samefile(path, hub_path())
+        return path.samefile(hub_path())
     except OSError:  # one of the two is gone: it is no page of av's then
         return False
 

@@ -29,8 +29,9 @@ document.documentElement.append(overlay);
 // keeps aside, and the overlay.
 const NEVER_SHOWN = "script, style, noscript, template, av-overlay";
 
-// The address of one of av's pages: a shell's `/p/` route on a loopback host.
-const SHELL_URL = /^https?:\/\/(127\.0\.0\.1|[\w-]+\.localhost):\d+\/p\//;
+// The address of one of av's pages: a shell's `/p/` route on a loopback host. The page server answers
+// http alone, so an https one is no page's: held here, the shell would drop it and the click do nothing.
+const SHELL_URL = /^http:\/\/(127\.0\.0\.1|[\w-]+\.localhost):\d+\/p\//;
 
 // Set by the shell's `init`: the origin it came from, where everything after `ready` goes, and the
 // caps what is captured is cut to. The bridge holds no number of its own.
