@@ -4,6 +4,18 @@ On a 4 GiB host such as the Pi 400, run one heavy build or test suite at a time.
 Prune confirmed disposable data weekly and after large builds, starting with completed jobs and their artifacts.
 For installation and Paseo startup, see [native Linux setup](docs/linux-native.md).
 
+## When agents share a host
+
+Two or three agent sessions can share the Pi when most are idle or doing light work.
+Allow one heavy job across the host, including jobs launched by subagents or left running after disconnect.
+Agents should check the shared job list before starting a build and use the same host-wide queue for heavy jobs.
+With this repo's runner, use `longrun.sh status` to inspect jobs and `--serial ubuntu-heavy:1` when starting heavy work.
+
+Give each long-running job a name and keep its log path and stop command.
+Wait for jobs you start to finish, or report the exact job, log, and stop command if the user asks to leave it running.
+On reconnect, inspect existing jobs before retrying, and stop only your own stale jobs or jobs the user has identified for cleanup.
+After work completes, clean up your own disposable build output once no job is using it.
+
 ## Before large builds
 
 - Check `free -h`, `df -h /`, `df -i /`, and `systemd-cgtop -b -n 1`.
