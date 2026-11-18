@@ -274,7 +274,7 @@ def ticket_life(run: Any) -> list[bool]:
         beads.depend(run, "t-9", b.bead),   # an unknown dependent
         beads.claim(run, a.bead),
         beads.claim(run, a.bead),
-        look_at(run, {a.bead: "in_progress", b.bead: "open"}, "t-9"),  # one the tracker does not hold is left out
+        look_at(run, {a.bead: "in_progress", b.bead: "open"}, "t-9", under=epic.bead),  # one the tracker does not hold is left out
         beads.touch(run, a.bead, NOON),
         beads.touch(run, a.bead, LATER),
         beads.note(run, a.bead, "FAILED: the build broke"),
@@ -293,24 +293,26 @@ def ticket_life(run: Any) -> list[bool]:
         beads.close(run, epic.bead, "plan merged"),
         beads.reopen(run, epic.bead),
         beads.reopen(run, epic.bead),  # open already
-        look_at(run, {a.bead: "closed", b.bead: "closed", epic.bead: "open"}),  # a closed bead is seen too
+        look_at(run, {a.bead: "closed", b.bead: "closed"}, under=epic.bead),  # a closed bead is seen too
+        look_at(run, {epic.bead: "open"}),  # the epic is under nothing, and names the pull request it tracks
         beads.epic(run, DAG, "Example plan"),
     ]  # fmt: skip
     assert again.bead == steps[-1].bead == epic.bead and a.bead != b.bead
     return [step.happened for step in steps]
 
 
-def look_at(run: Any, statuses: dict[str, str], *unknown: str) -> Any:
-    """One look at these beads, held to what the tracker should say of each: its status, and for the
-    plan's epic the pull request it tracks."""
+def look_at(run: Any, statuses: dict[str, str], *unknown: str, under: str = "") -> Any:
+    """One look at these beads, held to what the tracker should say of each: its status and the bead
+    it is under, and for the plan's epic the pull request it tracks."""
     seen = beads.look(run, [*statuses, *unknown])
     assert {bead: row["status"] for bead, row in seen.beads.items()} == statuses
     assert all(row["id"] == bead and isinstance(row.get("notes", ""), str) for bead, row in seen.beads.items())
-    assert [row["external_ref"] for row in seen.beads.values() if row.get("external_ref")] in ([], ["gh-7"])
+    assert {row.get("parent") or "" for row in seen.beads.values()} == {under}
+    assert [row.get("external_ref") for row in seen.beads.values()] == (["gh-7"] if not under else [None] * len(statuses))
     return seen
 
 
-LIFE = [True] * 6 + [False] * 2 + [True] * 7 + [False, True, True, False, True, False, True, False] + [True] * 8
+LIFE = [True] * 6 + [False] * 2 + [True] * 7 + [False, True, True, False, True, False, True, False] + [True] * 9
 
 
 def shown(text: str) -> dict[str, dict]:

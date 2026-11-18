@@ -332,6 +332,14 @@ def test_status_changes_no_bead_that_agrees_with_its_ticket(root, bd, monkeypatc
     assert beads(bd) == before and len(asked) == 1 and capsys.readouterr().err == ""
 
 
+def test_status_says_nothing_of_a_finished_plan_whose_beads_a_prune_took(root, bd, capsys):
+    # `bd prune --older-than 90d` deletes old closed beads: a finished plan's tickets and its epic with them.
+    land_all(root, bd, "A", "B")
+    bd.beads.clear()
+    todo.settle_beads(drive(root))
+    assert bd.beads == {} and capsys.readouterr().err == ""
+
+
 def test_a_tracker_that_gives_no_answer_gets_one_warning_and_no_step(root, bd, monkeypatch, capsys):
     dispatch(root, "A")
     left_as(root, "a", "COMPLETE", Landed="abc on feature")

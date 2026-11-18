@@ -2733,15 +2733,19 @@ def reap(facts: Facts, ticket_id: str) -> str:
 NO_REASON = "the reason never reached this task; its ticket's Stage is FAILED"
 
 
-def owed(ticket: Ticket, held: dict[str, Any], now: str) -> tuple[tuple[str, ...], ...]:
+def owed(ticket: Ticket, held: dict[str, Any] | None, now: str) -> tuple[tuple[str, ...], ...]:
     """The bead steps that take a ticket's bead from where the tracker has it (`held`) to where the
     ticket's Stage says it is: closed once it landed, let go with the outcome as the last word of its
     notes once it failed or blocked, and claimed while it is in flight. A bead that agrees gets none,
     but for the touch of one in flight: a drive someone still looks at keeps its claims, and the board
     releases only one that went quiet. A failed or blocked bead someone holds again after that note
-    is their retry, and is left to them."""
-    fields, status = ticket.fields, held.get("status")
-    stage = fields.get("Stage")
+    is their retry, and is left to them. A bead the tracker no longer holds (`held` is None: a prune
+    takes a finished plan's old beads) has no step either; one in flight still gets its touch, whose
+    warning says the bead is gone."""
+    fields, stage = ticket.fields, ticket.fields.get("Stage")
+    if held is None:
+        return (("touch", now),) if stage == Stage.BUILD else ()
+    status = held.get("status")
     if stage == Stage.COMPLETE:
         return () if status == "closed" else (("close", f"landed {fields.get('Landed', '')}".strip()),)
     if stage in (Stage.FAILED, Stage.BLOCKED):
@@ -2755,18 +2759,17 @@ def owed(ticket: Ticket, held: dict[str, Any], now: str) -> tuple[tuple[str, ...
     return (*((("claim",),) if status == "open" else ()), ("touch", now))
 
 
-def settle_epic(facts: Facts, run: Any) -> None:
+def settle_epic(facts: Facts, run: Any, epic: str) -> None:
     """The plan's epic closes once every ticket landed, unless it tracks a pull request: `link` opened
     it again for that one, and its merge is what closes it."""
     spec = os.path.relpath(facts.dag, facts.primary)
-    epic = plan_epic(run, spec)
-    seen = projection().look(run, [epic.bead]) if epic.happened else epic
+    seen = projection().look(run, [epic])
     if not seen.happened:
         bead_warning(spec, "look", seen.reason)
         return
-    held = seen.beads.get(epic.bead, {})
-    if held.get("status") != "closed" and not held.get("external_ref"):
-        did = projection().close(run, epic.bead, "every ticket landed")
+    held = seen.beads.get(epic)
+    if held is not None and held["status"] != "closed" and not held.get("external_ref"):
+        did = projection().close(run, epic, "every ticket landed")
         if not did.happened:
             bead_warning(spec, "close", did.reason)
 
@@ -2788,11 +2791,12 @@ def settle_beads(facts: Facts) -> None:
         bead_warning(os.path.relpath(facts.dag, facts.primary), "look", seen.reason)
         return
     for bead, ticket in named.items():
-        # A bead the tracker does not hold has no step that could reach it: the first one says so.
-        if steps := owed(ticket, seen.beads.get(bead, {}), facts.now):
+        if steps := owed(ticket, seen.beads.get(bead), facts.now):
             bead_steps(facts, ticket, bead, *steps)
-    if all(ticket.fields.get("Stage") == Stage.COMPLETE for ticket in facts.tickets if not ticket.gate):
-        settle_epic(facts, run)
+    # The epic is the parent the tickets' beads name: with none of them left in the tracker, it is gone too.
+    epics = {held["parent"] for held in seen.beads.values() if held.get("parent")}
+    if len(epics) == 1 and all(ticket.fields.get("Stage") == Stage.COMPLETE for ticket in facts.tickets if not ticket.gate):
+        settle_epic(facts, run, epics.pop())
 
 
 def in_flight(facts: Facts) -> list[Ticket]:

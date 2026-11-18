@@ -56,8 +56,9 @@ class FakeBeads:
             case ["--spec", spec, "--all"]:
                 return True, json.dumps([b for b in self.beads.values() if b["spec_id"].startswith(spec)])
             case ["--id", ids, "--all", "--limit", "0"]:
-                # bd takes whole ids here, and leaves out one it does not hold.
-                return True, json.dumps([self.beads[bead] for bead in ids.split(",") if bead in self.beads])
+                # bd takes whole ids here, leaves out one it does not hold, and names a child's parent.
+                held = [self.beads[bead] for bead in ids.split(",") if bead in self.beads]
+                return True, json.dumps([{**b, "parent": _parent(b)} if _parent(b) else b for b in held])
         raise ValueError(f"FakeBeads does not know this call: bd list {which!r}")
 
     def _update(self, b: dict, change: list[str]) -> tuple[bool, str]:

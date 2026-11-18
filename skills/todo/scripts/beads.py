@@ -85,9 +85,9 @@ def ticket(run: Runner, epic_bead: str, ticket_file: str, title: str) -> Step:
 
 
 def look(run: Runner, ids: list[str]) -> Seen:
-    """What the tracker holds of these beads, in one read: each one's status, notes and the pull
-    request it tracks, closed ones included. An id the tracker does not hold is left out, and no id
-    is no call. --limit 0: bd lists 50 unless told, and a plan can have more tickets."""
+    """What the tracker holds of these beads, in one read: each one's status, notes, parent and the
+    pull request it tracks, closed ones included. An id the tracker does not hold is left out, and no
+    id is no call. --limit 0: bd lists 50 unless told, and a plan can have more tickets."""
     if not ids:
         return Seen(True)
     ok, text = run(["list", "--id", ",".join(ids), "--all", "--limit", "0", "--json"])
