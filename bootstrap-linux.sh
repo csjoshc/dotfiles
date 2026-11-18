@@ -34,6 +34,7 @@ if ((DRY)); then
 fi
 ((NO_PACKAGES)) || linux_install_packages
 native_linux_setup
+native_paseo_startup || INCOMPLETE=1
 linux_configure_shared linux
 native_freebuff_build || INCOMPLETE=1
 dt_record
