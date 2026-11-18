@@ -202,6 +202,27 @@ def test_no_step_raises_when_bd_is_missing_slow_or_refusing(
 
 
 @pytest.mark.pure
+@pytest.mark.parametrize("answer", ["", "not json", '{"id": "t-1"}', "[7]", '[{"status": "open"}]'])
+def test_a_look_that_cannot_be_read_did_not_happen(answer: str) -> None:
+    seen = beads.look(lambda _args: (True, answer), ["t-1"])
+
+    assert not seen.happened and seen.beads == {} and seen.reason
+
+
+@pytest.mark.pure
+def test_a_look_at_no_bead_asks_nothing() -> None:
+    asked: list[list[str]] = []
+
+    def run(args: list[str]) -> tuple[bool, str]:
+        asked.append(args)
+        return True, "[]"
+
+    seen = beads.look(run, [])
+
+    assert seen.happened and seen.beads == {} and asked == []
+
+
+@pytest.mark.pure
 def test_a_step_bd_refuses_did_not_happen(bd: Any) -> None:
     epic = beads.epic(bd, DAG, "Example plan").bead
     ticket = beads.ticket(bd, epic, TICKET_A, "Ticket a").bead
@@ -253,6 +274,7 @@ def ticket_life(run: Any) -> list[bool]:
         beads.depend(run, "t-9", b.bead),   # an unknown dependent
         beads.claim(run, a.bead),
         beads.claim(run, a.bead),
+        look_at(run, {a.bead: "in_progress", b.bead: "open"}, "t-9"),  # one the tracker does not hold is left out
         beads.touch(run, a.bead, NOON),
         beads.touch(run, a.bead, LATER),
         beads.note(run, a.bead, "FAILED: the build broke"),
@@ -271,13 +293,24 @@ def ticket_life(run: Any) -> list[bool]:
         beads.close(run, epic.bead, "plan merged"),
         beads.reopen(run, epic.bead),
         beads.reopen(run, epic.bead),  # open already
+        look_at(run, {a.bead: "closed", b.bead: "closed", epic.bead: "open"}),  # a closed bead is seen too
         beads.epic(run, DAG, "Example plan"),
     ]  # fmt: skip
     assert again.bead == steps[-1].bead == epic.bead and a.bead != b.bead
     return [step.happened for step in steps]
 
 
-LIFE = [True] * 6 + [False] * 2 + [True] * 6 + [False, True, True, False, True, False, True, False] + [True] * 7
+def look_at(run: Any, statuses: dict[str, str], *unknown: str) -> Any:
+    """One look at these beads, held to what the tracker should say of each: its status, and for the
+    plan's epic the pull request it tracks."""
+    seen = beads.look(run, [*statuses, *unknown])
+    assert {bead: row["status"] for bead, row in seen.beads.items()} == statuses
+    assert all(row["id"] == bead and isinstance(row.get("notes", ""), str) for bead, row in seen.beads.items())
+    assert [row["external_ref"] for row in seen.beads.values() if row.get("external_ref")] in ([], ["gh-7"])
+    return seen
+
+
+LIFE = [True] * 6 + [False] * 2 + [True] * 7 + [False, True, True, False, True, False, True, False] + [True] * 8
 
 
 def shown(text: str) -> dict[str, dict]:

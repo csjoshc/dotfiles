@@ -231,13 +231,121 @@ def test_status_touches_the_bead_of_each_ticket_in_flight(root, bd, capsys):
     bd.pass_time(hours=30)
     facts = drive(root)
     facts.now = bd.now.isoformat()
-    todo.touch_beads(facts)
+    todo.settle_beads(facts)
     after = beads(bd)
     assert {name for name in before if after[name] != before[name]} == {made["HELD"]}
     held = after[made["HELD"]]
     assert held["updated_at"] == bd.now.isoformat() and (held["status"], held["assignee"]) == ("in_progress", "tester")
     # BARE has no bead to touch; status says so on stdout, once, and the touch adds nothing.
     assert capsys.readouterr().err == ""
+
+
+def left_as(root, name, stage, **more):
+    """A ticket as a verb's write leaves it at `stage`, with none of that verb's bead steps run: what a
+    tracker that refused them, or a verb ended before them, leaves behind."""
+    text = ticket(root, name).read_text()
+    start = text.index("Stage: ")
+    fields = "".join(f"\n{key.replace('_', '-')}: {json.dumps(item)}" for key, item in more.items())
+    ticket(root, name).write_text(text[:start] + f'Stage: "{stage}"{fields}' + text[text.index("\n", start):])
+
+
+def test_status_closes_the_bead_of_a_landed_ticket_whose_close_did_not_happen(root, bd, capsys):
+    dispatch(root, "A")
+    dispatch(root, "B")
+    a, b = (fields(root, name)["Bead"] for name in ("a", "b"))
+    (epic,) = [item["id"] for item in beads(bd).values() if item["issue_type"] == "epic"]
+    left_as(root, "a", "COMPLETE", Landed="abc on feature")
+    todo.settle_beads(drive(root))
+    held = beads(bd)
+    assert (held[a]["status"], held[a]["close_reason"]) == ("closed", "landed abc on feature")
+    # B is still in flight and held: its bead and the plan's epic are as they were.
+    assert (held[b]["status"], held[epic]["status"]) == ("in_progress", "open")
+    # The last ticket lands the same way: its bead closes, and then the plan's epic does.
+    left_as(root, "b", "COMPLETE", Landed="def on feature")
+    todo.settle_beads(drive(root))
+    held = beads(bd)
+    assert (held[b]["status"], held[b]["close_reason"]) == ("closed", "landed def on feature")
+    assert (held[epic]["status"], held[epic]["close_reason"]) == ("closed", "every ticket landed")
+    assert capsys.readouterr().err == ""
+
+
+def test_status_closes_a_finished_plans_epic_unless_it_waits_for_its_pull_request(root, bd, capsys):
+    epic = land_all(root, bd, "A", "B")["id"]
+    # Open again with nothing to wait for (its close taken back by hand): status closes it.
+    assert todo.projection().reopen(bd, epic).happened
+    todo.settle_beads(drive(root))
+    assert (beads(bd)[epic]["status"], beads(bd)[epic]["close_reason"]) == ("closed", "every ticket landed")
+    # Opened again for its pull request: the merge is what closes it, so status leaves it open.
+    todo.link(root / hand_built.DAG, "7")
+    before = beads(bd)
+    todo.settle_beads(drive(root))
+    assert beads(bd) == before and before[epic]["status"] == "open" and capsys.readouterr().err == ""
+
+
+def test_status_takes_the_claim_again_on_a_ticket_in_flight_that_no_one_holds(root, bd, capsys):
+    edit(ticket(root, "b"), "Depends-On: []", "Depends-On: [A]")
+    dispatch(root, "A")
+    a, b = (fields(root, name)["Bead"] for name in ("a", "b"))
+    assert todo.projection().release(bd, a).happened  # the claim dispatch made is gone from the tracker
+    todo.settle_beads(drive(root))
+    held = beads(bd)
+    assert (held[a]["status"], held[a]["assignee"]) == ("in_progress", "tester")
+    # B was never dispatched: its bead waits, open and unheld.
+    assert (held[b]["status"], held[b].get("assignee")) == ("open", None)
+    assert capsys.readouterr().err == ""
+
+
+def test_status_lets_go_of_a_failed_or_blocked_tickets_bead_and_says_why_on_it(root, bd, capsys):
+    dispatch(root, "A")
+    dispatch(root, "B")
+    a, b = (fields(root, name)["Bead"] for name in ("a", "b"))
+    left_as(root, "a", "FAILED")
+    left_as(root, "b", "BLOCKED", Blocked_By="needs a decision", Unblock_Check="test -f decided")
+    todo.settle_beads(drive(root))
+    failed, blocked = beads(bd)[a], beads(bd)[b]
+    assert [(item["status"], "assignee" in item) for item in (failed, blocked)] == [("open", False)] * 2
+    # The marker the board reads: the outcome first. A blocked ticket keeps its reason; why one failed
+    # was only ever in the note bd did not take.
+    assert failed["notes"].startswith("FAILED: ") and "\n" not in failed["notes"]
+    assert blocked["notes"] == "BLOCKED: needs a decision UNBLOCK-CHECK test -f decided"
+    # A new claim on the failed task is someone's retry: the marker is its last word already, so the
+    # next status leaves the claim and writes no second note.
+    assert todo.projection().claim(bd, a).happened
+    before = beads(bd)
+    todo.settle_beads(drive(root))
+    assert beads(bd) == before and capsys.readouterr().err == ""
+
+
+def test_status_changes_no_bead_that_agrees_with_its_ticket(root, bd, monkeypatch, capsys):
+    land_all(root, bd, "B")
+    record(root, "STAGE A: FAILED the builder halted")
+    before = beads(bd)
+    asked: list[list[str]] = []
+
+    def watched(args):
+        asked.append(args)
+        return bd(args)
+
+    monkeypatch.setattr(todo, "tracker", lambda project: watched)
+    todo.settle_beads(drive(root))
+    # One look at the plan's beads, and nothing to make up: A is let go with its note, B is closed.
+    assert beads(bd) == before and len(asked) == 1 and capsys.readouterr().err == ""
+
+
+def test_a_tracker_that_gives_no_answer_gets_one_warning_and_no_step(root, bd, monkeypatch, capsys):
+    dispatch(root, "A")
+    left_as(root, "a", "COMPLETE", Landed="abc on feature")
+    asked: list[list[str]] = []
+
+    def silent(args):
+        asked.append(args)
+        return False, "bd gave no answer in 15 s"
+
+    monkeypatch.setattr(todo, "tracker", lambda project: silent)
+    todo.settle_beads(drive(root))
+    assert len(asked) == 1
+    assert capsys.readouterr().err.splitlines() == [
+        f"todo: warning: {DAG}: bead step 'look' did not happen: bd gave no answer in 15 s"]
 
 
 def land_all(root, bd, *done):

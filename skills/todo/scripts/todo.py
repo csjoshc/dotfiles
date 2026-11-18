@@ -14,7 +14,8 @@ them again just before mutating, and refuses if anything moved in between.
 
 A drive shows on the beads board with no step of its own: once a verb's work is done it writes the
 ticket's bead in the primary's tracker (beads.py). That is one-way and never decides anything here: a
-bead step that does not happen leaves the verb's output and exit status alone and warns on stderr.
+bead step that does not happen leaves the verb's output and exit status alone and warns on stderr,
+and the next status makes it up (settle_beads).
 """
 
 import argparse
@@ -40,7 +41,7 @@ from typing import Any, TypeVar
 # Agents run this file as a command, so main() is the one production entry point. The other names are
 # where the rule tests enter each area; a test that calls past them is tied to this file's layout.
 __all__ = ["dispatch_beads", "drive_facts", "landing_step", "main", "next_step", "plan_dispatch", "plan_record",
-           "record_beads", "touch_beads", "write_facts"]
+           "record_beads", "settle_beads", "write_facts"]
 
 
 class TodoError(ValueError):
@@ -2727,18 +2728,76 @@ def reap(facts: Facts, ticket_id: str) -> str:
     return "".join(ended)
 
 
-def in_flight(facts: Facts) -> list[Ticket]:
-    """The tickets a dispatch left with a builder: the ones whose beads a live drive holds."""
-    return [ticket for ticket in facts.tickets if ticket.fields.get("Stage") == Stage.BUILD and not ticket.gate]
+# The note a failed ticket's bead gets when the one `record` wrote did not reach it: the reason was
+# in that note alone, and the ticket keeps only its Stage.
+NO_REASON = "the reason never reached this task; its ticket's Stage is FAILED"
+
+
+def owed(ticket: Ticket, held: dict[str, Any], now: str) -> tuple[tuple[str, ...], ...]:
+    """The bead steps that take a ticket's bead from where the tracker has it (`held`) to where the
+    ticket's Stage says it is: closed once it landed, let go with the outcome as the last word of its
+    notes once it failed or blocked, and claimed while it is in flight. A bead that agrees gets none,
+    but for the touch of one in flight: a drive someone still looks at keeps its claims, and the board
+    releases only one that went quiet. A failed or blocked bead someone holds again after that note
+    is their retry, and is left to them."""
+    fields, status = ticket.fields, held.get("status")
+    stage = fields.get("Stage")
+    if stage == Stage.COMPLETE:
+        return () if status == "closed" else (("close", f"landed {fields.get('Landed', '')}".strip()),)
+    if stage in (Stage.FAILED, Stage.BLOCKED):
+        last = next((line for line in reversed((held.get("notes") or "").splitlines()) if line.strip()), "")
+        if status != "in_progress" or last.startswith(f"{stage}:"):
+            return ()
+        why = f"{fields.get('Blocked-By', '')} UNBLOCK-CHECK {fields.get('Unblock-Check', '')}" if stage == Stage.BLOCKED else NO_REASON
+        return (("note", f"{stage}: {why}"), ("release",))
+    if stage != Stage.BUILD:
+        return ()
+    return (*((("claim",),) if status == "open" else ()), ("touch", now))
+
+
+def settle_epic(facts: Facts, run: Any) -> None:
+    """The plan's epic closes once every ticket landed, unless it tracks a pull request: `link` opened
+    it again for that one, and its merge is what closes it."""
+    spec = os.path.relpath(facts.dag, facts.primary)
+    epic = plan_epic(run, spec)
+    seen = projection().look(run, [epic.bead]) if epic.happened else epic
+    if not seen.happened:
+        bead_warning(spec, "look", seen.reason)
+        return
+    held = seen.beads.get(epic.bead, {})
+    if held.get("status") != "closed" and not held.get("external_ref"):
+        did = projection().close(run, epic.bead, "every ticket landed")
+        if not did.happened:
+            bead_warning(spec, "close", did.reason)
 
 
 @after_the_verb
-def touch_beads(facts: Facts) -> None:
-    """After status: the bead of each ticket in flight is touched, so a drive someone still looks at
-    keeps its claims and the board releases only one that went quiet. One with no Bead is status's own line."""
-    for ticket in in_flight(facts):
-        if bead := ticket.fields.get("Bead"):
-            bead_steps(facts, ticket, bead, ("touch", facts.now))
+def settle_beads(facts: Facts) -> None:
+    """After status: each ticket's bead is left as its Stage says. A bead step is one `bd` call after
+    a verb's own work, and it can be refused or never made (bd busy, the verb ended first); the verb
+    is not run again for it, so this is where it is made up. One look at the plan's beads says which
+    differ from their tickets, and only those get a call, beside the touch of each one in flight.
+    A tracker that gives the look no answer gets that one warning. A ticket in flight with no Bead is
+    status's own line."""
+    named = {ticket.fields["Bead"]: ticket for ticket in facts.tickets if not ticket.gate and ticket.fields.get("Bead")}
+    if not named:
+        return
+    run = tracker(facts.primary)
+    seen = projection().look(run, list(named))
+    if not seen.happened:
+        bead_warning(os.path.relpath(facts.dag, facts.primary), "look", seen.reason)
+        return
+    for bead, ticket in named.items():
+        # A bead the tracker does not hold has no step that could reach it: the first one says so.
+        if steps := owed(ticket, seen.beads.get(bead, {}), facts.now):
+            bead_steps(facts, ticket, bead, *steps)
+    if all(ticket.fields.get("Stage") == Stage.COMPLETE for ticket in facts.tickets if not ticket.gate):
+        settle_epic(facts, run)
+
+
+def in_flight(facts: Facts) -> list[Ticket]:
+    """The tickets a dispatch left with a builder: the ones whose beads a live drive holds."""
+    return [ticket for ticket in facts.tickets if ticket.fields.get("Stage") == Stage.BUILD and not ticket.gate]
 
 
 def link(dag: Path, pull: str) -> None:
@@ -3044,7 +3103,7 @@ def main(argv: list[str] | None = None) -> int:
         facts = gather(args.dag)
         if args.verb == "status":
             output = status(facts, observe_baseline(facts))
-            touch_beads(facts)
+            settle_beads(facts)
         elif args.verb == "reap":
             output = reap(facts, args.id)
         elif args.verb == "land":

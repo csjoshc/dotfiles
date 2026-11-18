@@ -29,8 +29,8 @@ class FakeBeads:
 
     def __call__(self, args: list[str]) -> tuple[bool, str]:
         match args:
-            case ["list", "--spec", spec, "--all", "--json"]:
-                return True, json.dumps([b for b in self.beads.values() if b["spec_id"].startswith(spec)])
+            case ["list", *which, "--json"]:
+                return self._list(which)
             case ["create", title, "-t", "epic", "--spec-id", spec, "--silent"]:
                 return self._create(title, "epic", None, spec)
             case ["create", title, "--parent", parent, "--spec-id", spec, "--silent"]:
@@ -50,6 +50,15 @@ class FakeBeads:
             case ["reopen", bead]:
                 return self._reopen(self.beads[bead])
         raise ValueError(f"FakeBeads does not know this call: bd {args!r}")
+
+    def _list(self, which: list[str]) -> tuple[bool, str]:
+        match which:
+            case ["--spec", spec, "--all"]:
+                return True, json.dumps([b for b in self.beads.values() if b["spec_id"].startswith(spec)])
+            case ["--id", ids, "--all", "--limit", "0"]:
+                # bd takes whole ids here, and leaves out one it does not hold.
+                return True, json.dumps([self.beads[bead] for bead in ids.split(",") if bead in self.beads])
+        raise ValueError(f"FakeBeads does not know this call: bd list {which!r}")
 
     def _update(self, b: dict, change: list[str]) -> tuple[bool, str]:
         match change:
