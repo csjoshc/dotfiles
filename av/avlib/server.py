@@ -125,8 +125,11 @@ def sweep_boards() -> list[Path]:
         if _RETIRED.is_set():
             break
         try:
-            if not board.watch_running(project) and board.refresh(project) is not None:
-                done.append(project)
+            if board.watch_running(project):
+                continue
+            if board.refresh(project) is None:
+                raise OSError("bd gave no answer")
+            done.append(project)
         except Exception as e:  # noqa: BLE001 - whatever it is, the next round tries this board again
             print(f"av: the board of {project} was not refreshed: {e!r}", flush=True)
     return done

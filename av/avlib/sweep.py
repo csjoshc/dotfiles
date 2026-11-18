@@ -69,21 +69,34 @@ def _close(bead: str, data: dict, said: str, reason: str) -> tuple[str, str]:
     return f"{said} and the task is not closed.", f'bd close {bead} --reason "{reason}"'
 
 
+def _closing(i: dict, data: dict) -> tuple[str, str, str] | None:
+    """(rule, what is wrong, the close) for a live task whose work is in, else None: its pull request
+    merged, or its ticket says what landed, when the drive that built it says so (board.landed) and
+    the close a landing makes did not reach the tracker."""
+    bead, pull = i["id"], data["pulls"].get(i["id"])
+    if pull and pull["state"] == "merged":
+        return ("merged", *_close(bead, data, f"PR #{pull['number']} is merged", f"PR #{pull['number']} merged"))
+    landed = data["landed"].get(i.get("spec_id") or "")
+    if landed is not None:
+        return ("landed", *_close(bead, data, "Its ticket landed", f"landed {landed}".strip()))
+    return None
+
+
 def _stale(i: dict, now: datetime) -> tuple[str, str] | None:
     """(what is wrong, the call that lets it go) for a task in progress with no update for `STALE`, else
     None. A claim carries bd's lease, and `bd reclaim` is its reaper, whoever holds the claim: a lease
     that is live means a worker still heartbeats, and one dead for less than `GRACE` is one the reaper
     would leave, so neither is a finding yet. A task with no lease (its status set by hand, an old
     tracker) has no reaper: its status and assignee are set back, which bd takes from another actor
-    only with --force."""
+    only with --force. A lease whose time cannot be read is a lease still, and is left alone."""
     quiet = _age(i.get("updated_at"), now)
     if i.get("status") != "in_progress" or quiet is None or quiet < STALE:
         return None
     what = f"Claimed, with no update for {quiet.days} days."
-    dead = _age(i.get("lease_expires_at"), now)
-    if dead is None:
+    if not i.get("lease_expires_at"):
         return what, f'bd update {i["id"]} --status open --assignee "" --force'
-    return (what, f"bd reclaim --id {i['id']}") if dead >= GRACE else None
+    dead = _age(i["lease_expires_at"], now)
+    return (what, f"bd reclaim --id {i['id']}") if dead is not None and dead >= GRACE else None
 
 
 def _old_closed(data: dict, now: datetime) -> tuple[str, str] | None:
@@ -116,14 +129,12 @@ def findings(data: dict, now: datetime) -> list[dict]:
     for i in data["issues"]:
         bead, live = i["id"], i.get("status") in LIVE
         pull = data["pulls"].get(bead)
-        # What the task's ticket says landed, when the drive that built it says so (board.landed): the
-        # close a landing makes did not reach the tracker.
-        landed = data["landed"].get(i.get("spec_id") or "")
-        if live and pull and pull["state"] == "merged":
-            find(bead, "merged", *_close(bead, data, f"PR #{pull['number']} is merged", f"PR #{pull['number']} merged"))
-        elif live and landed is not None:
-            find(bead, "landed", *_close(bead, data, "Its ticket landed", f"landed {landed}".strip()))
-        if stale := _stale(i, now):
+        closing = _closing(i, data) if live else None
+        if closing:
+            find(bead, *closing)
+        # A task that gets its close is not also let go: a release after the close would be noted on a
+        # task no one released, and the one for a task with no lease sets its status back to open.
+        if not (closing and closing[2]) and (stale := _stale(i, now)):
             find(bead, "stale-claim", *stale)
         kids = children.get(bead, [])
         # A parent whose pull request is open waits for the merge, and the merge closes it: `todo.py link`
@@ -151,12 +162,12 @@ def apply(found: list[dict], run: Callable[[list[str]], bool]) -> list[dict]:
 
 def note_released(applied: list[dict], data: dict, run: Callable[[list[str]], bool]) -> bool:
     """Say on each bead a stale-claim fix let go that the board did it; whether any note was written.
-    `applied` is what `apply` returned and `data` the tracker read after it: a bead still in progress
-    there was not released, and gets no note. After the release, never before: a note moves the bead's
-    update time, so one written for a release that did not happen would hide the quiet claim from the
-    next sweep."""
-    held = {i["id"] for i in data["issues"] if i.get("status") == "in_progress"}
-    freed = [f["bead"] for f in applied if f["rule"] == "stale-claim" and f["bead"] not in held]
+    `applied` is what `apply` returned and `data` the tracker read after it: only a bead that is open
+    there was released; one still in progress, closed or gone gets no note. After the release, never
+    before: a note moves the bead's update time, so one written for a release that did not happen
+    would hide the quiet claim from the next sweep."""
+    opened = {i["id"] for i in data["issues"] if i.get("status") == "open"}
+    freed = [f["bead"] for f in applied if f["rule"] == "stale-claim" and f["bead"] in opened]
     for bead in freed:
         run(["bd", "note", bead, f"Released by the board: no update for {STALE.days} days."])
     return bool(freed)

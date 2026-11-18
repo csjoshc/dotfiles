@@ -108,6 +108,8 @@ def test_a_quiet_claim_is_handed_over_only_once_its_release_would_act():
         # No lease on the export (a status set by hand, an old tracker): bd's reaper never takes it,
         # so the call handed over is the one that sets its status and assignee back.
         _issue("p-none", **quiet),
+        # A lease whose time cannot be read is a lease still: not one to take by force.
+        _issue("p-odd", **quiet, lease_expires_at="soon"),
     ]
     found = sweep.findings(_data(issues), NOW)
     assert [(f["bead"], f["rule"], f["command"]) for f in found] == [
@@ -261,6 +263,9 @@ def test_a_release_is_noted_by_the_board_only_once_the_tracker_shows_it():
     # granted). Read again, the bead is still held: nothing was released, so nothing is noted.
     assert sweep.note_released([stale], _data([held]), run) is False
     assert len(calls) == 1
+    # Closed meanwhile, or gone from the tracker: not a release either.
+    assert sweep.note_released([stale], _data([_issue("p-1", status="closed")]), run) is False
+    assert sweep.note_released([stale], _data([]), run) is False and len(calls) == 1
     # Read again with the bead let go: the board says on it that it did.
     assert sweep.note_released([stale], _data([_issue("p-1")]), run) is True
     note = calls[1]

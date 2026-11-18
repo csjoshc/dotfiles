@@ -411,6 +411,22 @@ def test_a_refresh_closes_a_task_whose_ticket_landed(world: World, fixes, monkey
     assert world.findings() == [(epic, "parent-done")]
 
 
+def test_a_task_that_is_done_and_quiet_is_closed_and_not_released_as_well(world: World, fixes, monkeypatch: pytest.MonkeyPatch):
+    monkeypatch.setattr(board.render, "render_markdown", lambda path: "<h1>ticket</h1>")
+    (world.root / "a.md").write_text('---\nStage: "COMPLETE"\nLanded: "0a1b2c3 on feat/x"\n---\n')
+    landed, merged = world.bd.create("landed", spec_id="a.md"), world.bd.create("merged", external_ref="gh-7")
+    world.bd.run(f"bd update {landed} --claim")
+    world.bd.run(f"bd update {merged} --status in_progress")  # by hand: it carries no lease
+    world.gh[7] = "merged"
+    world.bd.pass_time(days=3)
+    assert sorted(world.findings()) == sorted([(landed, "landed"), (merged, "merged")])
+    _refreshed(world)
+    # One close each. A release after the close would be noted on a task no one let go, and the one
+    # for a task with no lease sets its status back to open.
+    assert fixes == [["bd", "close", landed, "--reason", "landed 0a1b2c3 on feat/x"], ["bd", "close", merged, "--reason", "PR #7 merged"]]
+    assert [(world.bd.beads[b]["status"], world.bd.beads[b].get("notes")) for b in (landed, merged)] == [("closed", None)] * 2
+
+
 def test_a_refresh_releases_a_claim_quiet_for_two_days(world: World, fixes):
     quiet, fresh = world.bd.create("quiet"), world.bd.create("fresh")
     world.bd.run(f"bd update {quiet} --claim")
@@ -534,6 +550,10 @@ def test_a_board_that_cannot_be_refreshed_does_not_stop_the_servers_sweep(world:
     assert server.sweep_boards() == [world.root] and world.bd.beads[task]["status"] == "closed"
     said = capsys.readouterr().out
     assert str(broken) in said and "went away" in said
+    # A tracker that gives no answer (bd missing, or out of time) is said too.
+    monkeypatch.setattr(board, "refresh", lambda project, path=None, now=None: None)
+    assert server.sweep_boards() == []
+    assert capsys.readouterr().out.count("bd gave no answer") == 2
 
 
 def test_the_server_sweeps_its_boards_on_a_timer_until_it_retires(monkeypatch: pytest.MonkeyPatch):

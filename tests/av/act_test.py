@@ -82,8 +82,6 @@ def test_each_verb_runs_its_one_fixed_call_on_the_bead(tracker: Tracker):
         "unclaim": ["bd", "unclaim", bead],
         "close": ["bd", "close", bead, "--reason", "Closed from the board"],
         "reopen": ["bd", "reopen", bead],
-        # The release of a task in progress that carries no lease; on an open one it sets nothing back.
-        "release": ["bd", "update", bead, "--status", "open", "--assignee", "", "--force"],
     }
     statuses = []
     for verb in expected:
@@ -91,9 +89,15 @@ def test_each_verb_runs_its_one_fixed_call_on_the_bead(tracker: Tracker):
         assert (answer.done, answer.said) == (True, f"did {expected[verb][1]}")
         statuses.append(tracker.bd.beads[bead]["status"])
     assert tracker.calls == [(tracker.project, argv) for argv in expected.values()]
-    assert statuses == ["in_progress", "in_progress", "open", "closed", "open", "open"]
+    assert statuses == ["in_progress", "in_progress", "open", "closed", "open"]
+    # red-first: exempt preservation; the release still runs its one fixed call, now on the only kind
+    # of task it is for: one in progress by hand, which carries no lease.
+    assert tracker.bd.run(f"bd update {bead} --status in_progress") == 0
+    release = ["bd", "update", bead, "--status", "open", "--assignee", "", "--force"]
+    assert act.step(tracker.project, "release", bead).done
+    assert tracker.calls[-1] == (tracker.project, release) and tracker.bd.beads[bead]["status"] == "open"
     # The table holds these six and no other.
-    assert sorted(act.CLIENT["verbs"]) == sorted(expected)
+    assert sorted(act.CLIENT["verbs"]) == sorted([*expected, "release"])
 
 
 def test_a_release_is_refused_on_a_claim_that_carries_a_lease(tracker: Tracker):
@@ -105,6 +109,13 @@ def test_a_release_is_refused_on_a_claim_that_carries_a_lease(tracker: Tracker):
     with pytest.raises(act.Refused, match="lease"):
         act.step(tracker.project, "release", bead)
     assert tracker.calls == calls and tracker.bd.beads == before
+    # Nor one that is not in progress: on a closed task the same call would open it again.
+    done = tracker.bd.create("done")
+    assert tracker.bd.run(f'bd close {done} --reason "done"') == 0
+    for other in (done, tracker.bd.create("open")):
+        with pytest.raises(act.Refused, match="in progress"):
+            act.step(tracker.project, "release", other)
+    assert tracker.calls == calls and tracker.bd.beads[done]["status"] == "closed"
 
 
 @pytest.mark.parametrize("verb", ["merge", "note", "prune", "", "Claim", "claim ", None, 5, ["claim"]])

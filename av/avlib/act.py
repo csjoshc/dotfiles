@@ -133,8 +133,9 @@ def step(project: Path, verb: Any, bead: Any) -> Answer:
     """Run the call of `verb` on `bead` in `project`, and answer what bd said. Raises Refused, having
     run nothing, for a verb outside the table and for a bead that is not, whole, an id the tracker
     holds: bd resolves part of an id and reads a leading dash as a flag, so it is handed neither.
-    A release is refused on a bead that carries a lease: it takes a task from whoever is named on it,
-    and a claim with a lease is bd's reaper's to take, once its worker is gone.
+    A release is refused on a bead that is not in progress or that carries a lease: it sets a task's
+    status back whoever is named on it, which would open a closed one again, and a claim with a lease
+    is bd's reaper's to take, once its worker is gone.
     A bd that refuses, is missing or runs out of time is an answer, not an exception. Once the call
     was made the board page is refreshed, before the answer."""
     if not isinstance(verb, str) or verb not in _CALLS:
@@ -142,6 +143,8 @@ def step(project: Path, verb: Any, bead: Any) -> Answer:
     held = _held(project)
     if not isinstance(bead, str) or bead not in held:
         raise Refused("the project's tracker holds no such bead")
+    if verb == "release" and held[bead].get("status") != "in_progress":
+        raise Refused(f"{bead} is not in progress: there is nothing to release")
     if verb == "release" and held[bead].get("lease_expires_at"):
         raise Refused(f"{bead} is claimed with a lease: bd reclaim takes it once the lease is dead")
     try:
