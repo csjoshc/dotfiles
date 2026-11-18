@@ -17,7 +17,7 @@ from pathlib import Path
 import pytest
 from avlib import core, restart
 
-# Every test but the first starts servers and waits on them.
+# Every test but the first two starts servers and waits on them.
 pytestmark = pytest.mark.slow
 
 REPO = Path(__file__).resolve().parents[2]
@@ -125,6 +125,35 @@ def copy(tmp_path, held_ports):
     made = Copy(tmp_path / "repo", held_ports)
     yield made
     made.stop()
+
+
+def test_a_running_turn_holds_a_restart_back(tmp_path, monkeypatch):
+    # In this process: the code on disk is said to have changed, and the next process's start is recorded.
+    from avlib import acp, server
+    from fake_acp import FakeAgent
+
+    fake = FakeAgent()
+    monkeypatch.setattr(acp, "_spawn", fake.spawn)
+    monkeypatch.setattr(server, "_REFUSED", None)
+    monkeypatch.setattr(server.restart, "on_disk", lambda: "changed")
+    started: list[int] = []
+    def start(listening):
+        started.append(1)
+        return "not started by the test"
+
+    monkeypatch.setattr(server.restart, "start", start)
+    try:
+        acp.start(tmp_path, "p-1", tmp_path, "WAIT on the tests", "devin")
+        until("the turn runs", lambda: acp.in_flight() == 1)
+        server.restart_when_idle(0.1)
+        assert started == []
+
+        fake.release()
+        until("the turn ends", lambda: acp.in_flight() == 0)
+        server.restart_when_idle(0.1)
+        assert started == [1]
+    finally:
+        acp.end_all(0.5)
 
 
 def test_the_code_version_follows_the_content_of_the_servers_code(tmp_path):

@@ -8,12 +8,29 @@ import os
 import queue
 import socket
 import threading
+import time
 import urllib.parse
 from html.parser import HTMLParser
 from pathlib import Path
 
 import pytest
-from avlib import act, board, claude, core, deliver, kinds, pulls, registry, render, restart, server, subjects, threads
+from avlib import (
+    acp,
+    act,
+    board,
+    claude,
+    core,
+    deliver,
+    kinds,
+    pulls,
+    registry,
+    render,
+    restart,
+    server,
+    subjects,
+    threads,
+)
+from fake_acp import FakeAgent
 from opened import open_page
 
 pytestmark = pytest.mark.pure
@@ -60,6 +77,51 @@ def test_health_requires_bearer(servers):
     assert api(servers, "GET", "/health") == 401
     assert api(servers, "GET", "/health", token="wrong") == 401
     assert api(servers, "GET", "/health", token=core.token()) == 200
+
+
+def test_task_statuses_need_the_api_token(servers, tmp_path, monkeypatch):
+    fake = FakeAgent(session="sess-secret")
+    monkeypatch.setattr(acp, "_spawn", fake.spawn)
+    path = "/api/tasks?" + urllib.parse.urlencode({"project": str(tmp_path)})
+
+    def get(token=None):
+        c = http.client.HTTPConnection(core.HOST, servers)
+        c.request("GET", path, headers={"Authorization": f"Bearer {token}"} if token else {})
+        r = c.getresponse()
+        return r.status, r.read().decode()
+
+    try:
+        acp.start(tmp_path, "p-1", tmp_path, "WAIT here", "devin")
+        for token in (None, "wrong"):
+            status, body = get(token)
+            assert status == 401 and "sess-secret" not in body and "p-1" not in body
+        status, body = get(core.token())
+        assert status == 200 and json.loads(body)["p-1"]["status"] in ("working", "starting")
+        assert "sess-secret" not in body
+    finally:
+        acp.end_all(0.5)
+
+
+def test_an_agents_change_refreshes_its_board_once_more_however_often_it_changes(tmp_path, monkeypatch):
+    refreshing, done = threading.Event(), threading.Event()
+    refreshed: list[Path] = []
+
+    def refresh(project):
+        refreshed.append(project)
+        refreshing.set()
+        done.wait(5)
+
+    monkeypatch.setattr(server.board, "refresh", refresh)
+    monkeypatch.setattr(server.board, "watch_running", lambda project: False)
+    server.board_changed(tmp_path)
+    assert refreshing.wait(5)
+    for _ in range(3):
+        server.board_changed(tmp_path)
+    done.set()
+    end = time.monotonic() + 5
+    while tmp_path in server._REFRESHING and time.monotonic() < end:
+        time.sleep(0.005)
+    assert refreshed == [tmp_path, tmp_path]
 
 
 def test_host_header_guard(servers):

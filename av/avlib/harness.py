@@ -4,13 +4,15 @@ claude and omp sessions hold an inbox socket, opencode's service takes prompts o
 and codex's CLI files them in a thread's queue; a post starts a turn when the session is idle.
 devin and freebuff have no inbox: devin's hooks, and the step handler of freebuff's root template,
 take held requests at turn boundaries instead (PULL).
+A session this server holds over ACP (a task the board started, acp.py) takes a post as a prompt
+through the ACP client instead, whatever its harness.
 """
 
 from __future__ import annotations
 
 from typing import Any
 
-from avlib import claude, codex, core, opencode
+from avlib import acp, claude, codex, core, opencode
 
 NAMES = ("claude", "codex", "devin", "freebuff", "omp", "opencode")
 PULL = ("devin", "freebuff")
@@ -24,6 +26,8 @@ def check(name: Any) -> str:
 
 def reachable(session_id: str, row: dict[str, Any]) -> bool:
     """Whether a request filed now gets to this session without a new bind."""
+    if acp.holds(session_id):
+        return True
     name = row.get("harness")
     if name == "claude":
         return claude.socket_for(session_id) is not None
@@ -37,6 +41,11 @@ def reachable(session_id: str, row: dict[str, Any]) -> bool:
 
 def post(session_id: str, row: dict[str, Any], text: str) -> None:
     """Raises OSError when the session can't take it; the caller leaves the request held."""
+    if acp.holds(session_id):
+        refused = acp.send(session_id, text)
+        if refused:
+            raise OSError(refused.said)
+        return None
     name = row.get("harness")
     if name == "opencode":
         return opencode.post(session_id, text)

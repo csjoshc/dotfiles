@@ -1327,8 +1327,13 @@ def test_a_board_has_one_watcher_and_a_live_pid_is_not_one(tmp_path: Path, monke
         second.join(5)
         assert not second.is_alive() and first.is_alive()
     finally:
-        page.unlink()
-        first.join(5)
+        # A refresh under way when the page goes writes it again, and the watcher goes on: the page goes
+        # until the watcher has seen it gone, and no later refresh writes it.
+        monkeypatch.setattr(board, "refresh", lambda project, path=None, now=None: path)
+        end = time.monotonic() + 5
+        while first.is_alive() and time.monotonic() < end:
+            page.unlink(missing_ok=True)
+            first.join(0.05)
     assert not board.watch_running(tmp_path)
 
 
@@ -1358,3 +1363,35 @@ def test_the_quiet_mark_and_the_sweep_share_one_threshold(monkeypatch):
     html = board.page(held, "proj")
     assert mark.format(3 * 86400) in html and "no update in 3 days or more" in html
     assert mark.format(2 * 86400) not in html and "2 days" not in html
+
+
+def test_the_watcher_reads_agent_status_from_the_server(tmp_path: Path, monkeypatch, listeners):
+    # This process stands for the watcher (acp is not hosting), and its listeners for the server holding the agent.
+    from avlib import acp, core
+    from fake_acp import FakeAgent
+
+    fake = FakeAgent()
+    monkeypatch.setattr(acp, "_spawn", fake.spawn)
+    answers = {"export": json.dumps(_issue("p-1", status="in_progress", **_started("task/p-1"))), "ready": "[]"}
+    monkeypatch.setattr(board, "_bd", lambda project, *args: answers[args[0]])
+    monkeypatch.setattr(board.pulls, "_gh", lambda project: "[]")
+    start_listeners, stop_listeners = listeners
+    start_listeners()
+    core.token()
+
+    def state() -> str:
+        page = board.refresh(tmp_path)
+        assert page is not None
+        found = re.search(r'id="r-all-p-1".*?data-state="([a-z_]+)"', page.read_text(), re.S)
+        return found[1] if found else ""
+
+    try:
+        acp.start(tmp_path, "p-1", tmp_path, "WAIT on the tests", "devin")
+        end = time.monotonic() + 5
+        while acp.held(tmp_path).get("p-1", {}).get("status") != "working" and time.monotonic() < end:
+            time.sleep(0.005)
+        assert state() == "working"
+        stop_listeners()
+        assert state() == "stopped"
+    finally:
+        acp.end_all(0.5)

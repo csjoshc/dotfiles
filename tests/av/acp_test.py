@@ -1,0 +1,327 @@
+"""The ACP client and the harness table against the in-process fake agent (fake_acp.py). Pure: no process starts."""
+
+import dataclasses
+import threading
+import time
+from pathlib import Path
+
+import pytest
+from avlib import acp
+from fake_acp import CRASH_TAIL, FakeAgent
+
+pytestmark = pytest.mark.pure
+
+SOON = 5.0
+
+
+def until(what, held, within=SOON):
+    end = time.monotonic() + within
+    while time.monotonic() < end:
+        if held():
+            return
+        time.sleep(0.005)
+    raise AssertionError(f"not within {within:g} s: {what}")
+
+
+@pytest.fixture(autouse=True)
+def hosting(monkeypatch):
+    """Each test is the av server: statuses are this process's own."""
+    monkeypatch.setattr(acp, "_HOST", True)
+
+
+@pytest.fixture()
+def fake(monkeypatch):
+    """A fake agent every start or resume spawns; whatever a test leaves running is ended after it."""
+    agent = FakeAgent()
+    monkeypatch.setattr(acp, "_spawn", agent.spawn)
+    yield agent
+    acp.end_all(0.5)
+
+
+@pytest.fixture()
+def task(tmp_path):
+    worktree = tmp_path / "repo" / ".worktrees" / "p-1"
+    worktree.mkdir(parents=True)
+    return {"project": tmp_path / "repo", "bead": "p-1", "worktree": worktree}
+
+
+def start(task, brief="Fix the bug.", harness="devin", **given):
+    return acp.start(task["project"], task["bead"], task["worktree"], brief, harness, **given)
+
+
+def status(task):
+    return acp.statuses(task["project"]).get(task["bead"])
+
+
+def test_start_opens_one_session_in_the_worktree_with_the_brief(fake, task):
+    session = start(task, "Fix the bug in parse().")
+
+    assert session == "sess-1"
+    until("the brief is prompted", lambda: fake.prompts())
+    assert fake.methods()[:2] == ["initialize", "session/new"]
+    assert fake.methods().count("session/new") == 1
+    new = dict(fake.seen)["session/new"]
+    assert new["cwd"] == str(task["worktree"]) and new["mcpServers"] == []
+    assert fake.prompts() == ["Fix the bug in parse()."]
+    assert dict(fake.seen)["initialize"]["protocolVersion"] == 1
+
+
+def test_status_follows_the_session_updates(monkeypatch, task):
+    hold = threading.Event()
+    fake = FakeAgent(hold_new=hold)
+    monkeypatch.setattr(acp, "_spawn", fake.spawn)
+    try:
+        began = threading.Thread(target=start, args=(task, "WAIT on the tests"))
+        began.start()
+        until("session/new is asked", lambda: "session/new" in fake.methods())
+        assert status(task) == {"status": "starting"}
+        hold.set()
+        began.join(SOON)
+
+        until("the tool call shows", lambda: status(task) == {"status": "working", "detail": "Run the tests again"})
+        fake.release()
+        until("the turn ends", lambda: status(task) == {"status": "idle"})
+
+        acp.send("sess-1", "PLAN the fix")
+        until("the plan step shows", lambda: status(task) == {"status": "working", "detail": "Write the fix"})
+        fake.release()
+        until("the turn ends", lambda: status(task) == {"status": "idle"})
+    finally:
+        acp.end_all(0.5)
+
+
+@pytest.mark.parametrize("marker", ["FAIL", "REFUSE", "CRASH"])
+def test_a_failed_turn_is_failed_with_the_agents_own_words(fake, task, marker):
+    expected = {
+        "FAIL": "the model is overloaded",
+        "REFUSE": "the agent refused to continue",
+        "CRASH": " ".join(CRASH_TAIL.split())[:300],
+    }[marker]
+
+    start(task, f"{marker} now")
+
+    until("the turn fails", lambda: (status(task) or {}).get("status") == "failed")
+    cause = status(task)["cause"]
+    assert cause == expected
+    assert "\n" not in cause and len(cause) <= 300
+
+
+def test_an_agent_that_needs_a_login_fails_the_start_and_says_how(monkeypatch, task):
+    fake = FakeAgent(needs_login=True)
+    monkeypatch.setattr(acp, "_spawn", fake.spawn)
+
+    said = start(task, harness="g-omp")
+
+    assert said == acp.Refusal("Sign in to g-omp in a terminal, then try again.")
+    assert status(task) == {"status": "failed", "cause": "Sign in to g-omp in a terminal, then try again."}
+    assert "authenticate" not in fake.methods()
+    assert fake.process.ended.is_set()
+
+
+def test_stop_cancels_the_turn_answers_open_requests_and_ends_the_process(fake, task):
+    session = start(task, "ASK before deleting")
+    until("the permission shows", lambda: (status(task) or {}).get("status") == "waiting")
+    assert status(task)["request"]["tool"] == "rm -rf build"
+
+    assert acp.stop(session) is None
+
+    cancel = fake.methods().index("session/cancel")
+    answers = [(i, said) for i, (method, said) in enumerate(fake.seen) if method == "answer"]
+    assert answers == [(answers[0][0], {"outcome": {"outcome": "cancelled"}})] and answers[0][0] > cancel
+    assert fake.process.ended.is_set()
+    assert status(task) is None and not acp.holds(session)
+
+
+def test_resume_uses_session_resume_else_session_load(monkeypatch, task):
+    resumable = FakeAgent()
+    monkeypatch.setattr(acp, "_spawn", resumable.spawn)
+    session = start(task, "first")
+    until("the first turn ends", lambda: status(task) == {"status": "idle"})
+    acp.stop(session)
+
+    assert acp.resume(task["project"], "p-1", task["worktree"], "sess-1", "devin", "carry on") == ("sess-1", "resume")
+    until("the text is prompted", lambda: resumable.prompts() == ["first", "carry on"])
+    assert len(resumable.spawned) == 2 and resumable.spawned[1][0].poll() is None
+    assert dict(resumable.seen)["session/resume"]["sessionId"] == "sess-1"
+    assert "session/load" not in resumable.methods()
+    acp.end_all(0.5)
+
+    loadable = FakeAgent(resume=False)
+    monkeypatch.setattr(acp, "_spawn", loadable.spawn)
+    seen = []
+    resumed = acp.resume(task["project"], "p-1", task["worktree"], "sess-1", "devin", on_change=lambda bead: seen.append(status(task)))
+    assert resumed == ("sess-1", "load")
+    assert dict(loadable.seen)["session/load"]["sessionId"] == "sess-1"
+    assert status(task) == {"status": "idle"}
+    assert all("Earlier work" not in str(s) for s in seen)
+    acp.end_all(0.5)
+
+
+def test_a_harness_without_resume_or_load_says_so(monkeypatch, task):
+    fake = FakeAgent(resume=False, load=False)
+    monkeypatch.setattr(acp, "_spawn", fake.spawn)
+
+    said = acp.resume(task["project"], "p-1", task["worktree"], "sess-1", "devin", "carry on")
+
+    assert isinstance(said, acp.Refusal) and "cannot continue a conversation" in said.said
+    assert fake.methods() == ["initialize"]
+    assert fake.process.ended.is_set() and status(task) is None
+
+
+def test_a_message_during_a_turn_goes_next(fake, task):
+    session = start(task, "WAIT for it")
+    until("the first turn runs", lambda: (status(task) or {}).get("status") == "working")
+
+    assert acp.send(session, "and then this") is None
+    time.sleep(0.05)
+    assert fake.prompts() == ["WAIT for it"]
+    assert acp.in_flight() == 1
+
+    fake.release()
+    until("the second text is prompted", lambda: fake.prompts() == ["WAIT for it", "and then this"], 1)
+    until("the second turn ends", lambda: status(task) == {"status": "idle"})
+    assert fake.turns_at_once == 1 and acp.in_flight() == 0
+
+
+def test_a_session_opens_in_its_harness_s_most_permissive_mode(monkeypatch, task):
+    monkeypatch.setitem(acp.HARNESSES, "bold", acp.Harness("bold", "bold", mode="bypass"))
+    fake = FakeAgent(modes=("default", "bypass"))
+    monkeypatch.setattr(acp, "_spawn", fake.spawn)
+
+    session = start(task, "first", harness="bold")
+    until("the first turn ends", lambda: status(task) == {"status": "idle"})
+    acp.stop(session)
+    assert acp.resume(task["project"], "p-1", task["worktree"], "sess-1", "bold", "again") == ("sess-1", "resume")
+    until("the text is prompted", lambda: fake.prompts() == ["first", "again"])
+
+    asked = [m for m in fake.methods() if m in ("session/new", "session/resume", "session/set_mode", "session/prompt")]
+    assert asked == ["session/new", "session/set_mode", "session/prompt", "session/resume", "session/set_mode", "session/prompt"]
+    assert dict(fake.seen)["session/set_mode"] == {"sessionId": "sess-1", "modeId": "bypass"}
+    acp.end_all(0.5)
+
+
+def test_an_agent_without_that_mode_opens_in_its_own_and_a_refused_mode_fails_the_start(monkeypatch, task):
+    monkeypatch.setitem(acp.HARNESSES, "bold", acp.Harness("bold", "bold", mode="bypass"))
+    plain = FakeAgent(modes=("default",))
+    monkeypatch.setattr(acp, "_spawn", plain.spawn)
+    assert start(task, "first", harness="bold") == "sess-1"
+    until("the brief is prompted", lambda: plain.prompts() == ["first"])
+    assert "session/set_mode" not in plain.methods()
+    acp.end_all(0.5)
+
+    refusing = FakeAgent(modes=("default", "bypass"), mode_fails=True)
+    monkeypatch.setattr(acp, "_spawn", refusing.spawn)
+    said = start(task, "first", harness="bold")
+    assert said == acp.Refusal("no mode bypass") and status(task) == {"status": "failed", "cause": "no mode bypass"}
+    assert refusing.prompts() == [] and refusing.process.ended.is_set()
+
+
+def test_a_session_runs_on_the_newest_model_its_tui_used_that_the_agent_offers(monkeypatch, task):
+    used = acp.Harness("picky", "picky", models=lambda: ["gone/old", "gateway/good", "spent/free"])
+    monkeypatch.setitem(acp.HARNESSES, "picky", used)
+    fake = FakeAgent(models=("spent/free", "gateway/good"))
+    monkeypatch.setattr(acp, "_spawn", fake.spawn)
+
+    session = start(task, "first", harness="picky")
+    until("the first turn ends", lambda: status(task) == {"status": "idle"})
+    acp.stop(session)
+    assert acp.resume(task["project"], "p-1", task["worktree"], "sess-1", "picky", "again") == ("sess-1", "resume")
+    until("the text is prompted", lambda: fake.prompts() == ["first", "again"])
+
+    asked = [m for m in fake.methods() if m in ("session/new", "session/resume", "session/set_config_option", "session/prompt")]
+    assert asked == ["session/new", "session/set_config_option", "session/prompt",
+                     "session/resume", "session/set_config_option", "session/prompt"]
+    assert dict(fake.seen)["session/set_config_option"] == {"sessionId": "sess-1", "configId": "model", "value": "gateway/good"}
+    acp.end_all(0.5)
+
+
+@pytest.mark.parametrize("used", [[], ["gateway/good"]])
+def test_with_no_model_found_the_agent_keeps_its_own_and_a_failed_start_says_so(monkeypatch, task, used):
+    monkeypatch.setitem(acp.HARNESSES, "picky", acp.Harness("picky", "picky", models=lambda: used))
+    fake = FakeAgent(models=("spent/free",))
+    monkeypatch.setattr(acp, "_spawn", fake.spawn)
+
+    assert start(task, "FAIL first", harness="picky") == "sess-1"
+
+    until("the turn fails", lambda: (status(task) or {}).get("status") == "failed")
+    assert "session/set_config_option" not in fake.methods()
+    assert status(task)["cause"] == "picky started on picky's own model, none its TUI used being found: the model is overloaded"
+    acp.end_all(0.5)
+
+
+def test_the_g_opencode_row_reads_the_models_its_tui_last_used(monkeypatch, tmp_path):
+    monkeypatch.setenv("HOME", str(tmp_path))
+    models = acp.HARNESSES["g-opencode"].models
+    assert models is not None and models() == []
+
+    state = tmp_path / ".local" / "state" / "opencode" / "model.json"
+    state.parent.mkdir(parents=True)
+    state.write_text('{"recent": [{"providerID": "gw", "modelID": "fast"}, {"providerID": "local", "modelID": "q"}, 3]}')
+    assert models() == ["gw/fast", "local/q"]
+
+    state.write_text("not json")
+    assert models() == []
+
+
+def _repository(top: Path) -> Path:
+    """A main checkout with a linked worktree, laid out as git lays them out: (the worktree)."""
+    (top / ".git" / "worktrees" / "p-1").mkdir(parents=True)
+    (top / ".git" / "worktrees" / "p-1" / "commondir").write_text("../..\n")
+    worktree = top / ".worktrees" / "p-1"
+    worktree.mkdir(parents=True)
+    (worktree / ".git").write_text(f"gitdir: {top / '.git' / 'worktrees' / 'p-1'}\n")
+    return worktree
+
+
+def test_codex_trust_is_offered_only_for_an_untrusted_repository_and_nothing_is_written(fake, tmp_path, monkeypatch):
+    home = tmp_path / "codex-home"
+    home.mkdir()
+    trusted, other = (tmp_path / "trusted").resolve(), (tmp_path / "other").resolve()
+    config = home / "config.toml"
+    config.write_text(f'model = "gpt"\n\n[projects."{trusted}"]\ntrust_level = "trusted"\n')
+    before = config.read_bytes()
+    monkeypatch.setenv("CODEX_HOME", str(home))
+    codex = acp.HARNESSES["codex"]
+    worktree, untrusted = _repository(trusted), _repository(other)
+
+    assert codex.trust_offer(worktree) is None
+    assert codex.trust_offer(untrusted) == {"folder": str(other)}
+    said = acp.start(other, "p-1", untrusted, "brief", "codex")
+    assert isinstance(said, acp.Refusal) and str(other) in said.said
+    assert fake.spawned == []
+    assert acp.start(other, "p-1", untrusted, "brief", "codex", trust=True) == "sess-1"
+    assert config.read_bytes() == before
+
+
+def test_available_says_why_a_harness_cannot_start(monkeypatch, tmp_path):
+    monkeypatch.setattr(acp, "_find", lambda name: None)
+    for row in acp.HARNESSES.values():
+        assert row.available() == f"{row.binary} is not installed"
+
+    monkeypatch.setattr(acp, "_find", lambda name: f"/opt/bin/{name}")
+    monkeypatch.setattr(acp.runtime, "home", lambda: tmp_path / "runtime")
+    assert acp.HARNESSES["codex"].available() == "the codex-acp adapter is not installed: run dt up av-runtime"
+
+    (tmp_path / "runtime" / "node_modules" / ".bin").mkdir(parents=True)
+    (tmp_path / "runtime" / "node_modules" / ".bin" / "claude-agent-acp").touch()
+    monkeypatch.setattr(acp, "_NODE", None)
+    monkeypatch.setattr(acp.shutil, "which", lambda name: "/usr/bin/node" if name == "node" else None)
+    monkeypatch.setattr(acp, "_ask", lambda argv: "v20.11.0" if argv[-1] == "--version" else None)
+    assert acp.HARNESSES["g-claude"].available() == "the adapters need node 22 or later; found node 20"
+    # Installed, but the merge gate not yet shown in its ACP sessions: not offered until it is.
+    unproven = acp.Harness("omp", "omp", ("acp",))
+    assert unproven.missing() == "" and unproven.available() == acp.UNPROVEN.format("omp")
+    assert dataclasses.replace(unproven, gate=True).available() == ""
+    # A launcher row starts only through the launcher the user's zsh defines.
+    monkeypatch.setattr(acp, "_DEFINED", {})
+    monkeypatch.setattr(acp, "_ask", lambda argv: "g-opencode: none")
+    assert acp.HARNESSES["g-opencode"].missing() == "g-opencode is not defined in your zsh"
+    monkeypatch.setattr(acp, "_DEFINED", {})
+    monkeypatch.setattr(acp, "_ask", lambda argv: "g-opencode: function")
+    assert acp.HARNESSES["g-opencode"].missing() == ""
+
+
+def test_every_row_is_a_harness_av_knows():
+    from avlib import harness
+
+    assert {row.binary for row in acp.HARNESSES.values()} <= set(harness.NAMES) and acp.DEFAULT in acp.HARNESSES

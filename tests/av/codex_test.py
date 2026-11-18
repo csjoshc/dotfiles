@@ -1,10 +1,12 @@
 """codex delivery against a stand-in for its CLI. In-process, pure."""
 
 import subprocess
+import time
 from typing import Any
 
 import pytest
-from avlib import codex, deliver, registry, threads
+from avlib import acp, codex, deliver, registry, threads
+from fake_acp import FakeAgent
 
 pytestmark = pytest.mark.pure
 
@@ -63,3 +65,25 @@ def test_no_cli_means_no_agent(tmp_path, monkeypatch):
 def test_a_codex_home_is_not_searched_for_claude_inboxes():
     registry.note_session("thread-1", "codex", config_dir="/profiles/work")
     assert registry.config_dirs() == []
+
+
+def test_a_session_held_over_acp_takes_a_post_through_the_client(cli, tmp_path, monkeypatch):
+    fake = FakeAgent(session="thread-1")
+    monkeypatch.setattr(acp, "_spawn", fake.spawn)
+    monkeypatch.setattr(acp, "_HOST", True)
+    (tmp_path / "wt").mkdir()
+    try:
+        assert acp.start(tmp_path, "p-1", tmp_path / "wt", "the brief", "codex", trust=True) == "thread-1"
+
+        assert file_request(tmp_path / "doc.md", "shorten this") == (True, "waiting")
+        end = time.monotonic() + 5
+        while len(fake.prompts()) < 2 and time.monotonic() < end:
+            time.sleep(0.005)
+        assert fake.prompts()[0] == "the brief" and "shorten this" in fake.prompts()[1]
+        assert cli["runs"] == []
+    finally:
+        acp.end_all(0.5)
+
+    assert file_request(tmp_path / "other.md", "and this") == (True, "waiting")
+    [(argv, _)] = cli["runs"]
+    assert argv[1:4] == ["queue", "--thread", "thread-1"] and "and this" in argv[5]

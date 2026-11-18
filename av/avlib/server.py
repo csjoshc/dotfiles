@@ -10,8 +10,10 @@ Client→server is POST; server→client is SSE (thread updates, doc re-renders,
 State is swept at start and hourly (sweep_stale): dead sessions, pages of removed files
 and quiet threads are reaped, and journals no page or binding names are deleted.
 Every board among the pages is refreshed every few minutes (sweep_boards), open or not.
-When its code on disk changed and no request is in flight, the server hands its listening sockets to a
-process running the new code and leaves once that one serves (restart_when_idle).
+When its code on disk changed and no request and no agent's turn is in flight, the server hands its
+listening sockets to a process running the new code and leaves once that one serves (restart_when_idle).
+It owns the agent process of each task it started (acp.py) for its life: leaving ends them, and their
+tasks show Stopped until resumed. GET /api/tasks answers their statuses to a board's watcher.
 """
 
 from __future__ import annotations
@@ -30,6 +32,7 @@ from pathlib import Path
 from typing import Any, cast
 
 from avlib import (
+    acp,
     act,
     board,
     content,
@@ -139,6 +142,38 @@ def sweep_boards() -> list[Path]:
         except Exception as e:  # whatever it is, the next round writes it again
             print(f"av: the hub was not refreshed: {e!r}", flush=True)
     return done
+
+
+# Projects whose board an agent's change is refreshing, and those changed again meanwhile.
+_REFRESHING: set[Path] = set()
+_AGAIN: set[Path] = set()
+_REFRESH = threading.Lock()
+
+
+def board_changed(project: Path) -> None:
+    """An agent's status in `project` changed (acp's on_change): refresh its board at once, on a thread of
+    its own, so the agent's messages are read meanwhile. Changes during a refresh make one more, not one
+    each. A board whose watcher runs is left to it: the watcher asks for statuses every two seconds."""
+    with _REFRESH:
+        if project in _REFRESHING:
+            _AGAIN.add(project)
+            return
+        _REFRESHING.add(project)
+    threading.Thread(target=_refresh_board, args=(project,), daemon=True).start()
+
+
+def _refresh_board(project: Path) -> None:
+    while True:
+        try:
+            if not board.watch_running(project):
+                board.refresh(project)
+        except Exception as e:  # whatever it is, the next change or round refreshes it again
+            print(f"av: the board of {project} was not refreshed: {e!r}", flush=True)
+        with _REFRESH:
+            if project not in _AGAIN:
+                _REFRESHING.discard(project)
+                return
+            _AGAIN.discard(project)
 
 
 def board_loop() -> None:
@@ -343,14 +378,15 @@ def _flight(by: int) -> None:
 
 
 def in_flight() -> int:
-    return _FLYING
+    """Requests in flight, and agents' turns running or queued: a restart would cut either."""
+    return _FLYING + acp.in_flight()
 
 
 def restart_when_idle(wait: float = 0.0) -> None:
     """Hand over to a process running the code on disk, when that is not the code this one runs and no
-    request is in flight; the watch asks every second. The next process is started on this one's
+    request and no agent's turn is in flight (`in_flight`); the watch asks every second. The next process is started on this one's
     listening sockets, and this one serves until that one says it serves: then it accepts nothing more,
-    answers what it had taken, and leaves. A start that fails is said once in the log, and this
+    answers what it had taken, and leaves, ending its agents (`serve`). A start that fails is said once in the log, and this
     process stays as it was. With requests in flight it looks again for `wait` seconds, for the moment
     between two of them: pages that ask without pause would otherwise hold a restart back for good."""
     global _REFUSED
@@ -370,7 +406,7 @@ def restart_when_idle(wait: float = 0.0) -> None:
     for httpd in _LISTENING:
         httpd.shutdown()  # the socket stays open: what queues on it is the next process's to accept
     time.sleep(LAST_REQUEST)
-    while in_flight():
+    while _FLYING:  # the requests it took; a turn begun since is cut as the agents end with this process
         time.sleep(0.02)
     _RETIRED.set()
 
@@ -459,6 +495,8 @@ class Api(_Handler):
                 )
             if parsed.path == "/api/threads":
                 return self._ok({"threads": deliver.thread_rows()})
+            if parsed.path == "/api/tasks":
+                return self._ok(acp.held(qs["project"][0]))
             return self._reject(404, "not found")
         except (KeyError, IndexError, ValueError) as e:
             return self._reject(400, str(e))
@@ -836,7 +874,9 @@ def listen(inherited: Sequence[int] = ()) -> list[ThreadingHTTPServer]:
 
 
 def serve(inherited: Sequence[int] = (), serving: Callable[[], None] = lambda: None) -> None:
-    """Serve until stopped, or until a restart handed over. `serving` is called once the listeners answer."""
+    """Serve until stopped, or until a restart handed over. `serving` is called once the listeners answer.
+    Leaving ends every agent this process started."""
+    acp.host()
     for s in listen(inherited):
         threading.Thread(target=s.serve_forever, daemon=True).start()
     serving()
@@ -850,3 +890,5 @@ def serve(inherited: Sequence[int] = (), serving: Callable[[], None] = lambda: N
         _RETIRED.wait()
     except KeyboardInterrupt:
         pass
+    finally:
+        acp.end_all()

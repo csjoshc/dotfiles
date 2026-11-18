@@ -49,7 +49,7 @@ from html import escape
 from pathlib import Path
 from typing import IO
 
-from avlib import content, core, pages, pulls, registry, render, subjects, sweep
+from avlib import acp, content, core, pages, pulls, registry, render, subjects, sweep
 
 POLL = 2.0  # seconds between bd reads in the watcher
 IDLE = 30 * 60.0  # seconds without a change or an `av board` before the watcher ends
@@ -220,8 +220,13 @@ def collect(project: Path, page: Path | None = None, now: datetime | None = None
     data["specs"] = spec_files(project, data["issues"])
     data["landed"] = landed(data["specs"], data["issues"])
     data["pulls"] = tracked_pulls(project, data["issues"], data["runs"], (page or page_path(project)).with_name(pulls.CACHE))
+    # Only a started task has an agent to ask after; the server answers from its own, a watcher asks it.
+    data["agents"] = acp.statuses(project) if data["runs"] else {}
+    data["trust"] = acp.offers(project)
     stamps = "".join(f"{spec} {path.stat().st_mtime_ns}\n" for spec, path in sorted(data["specs"].items()))
     stamps += "".join(f"{bead} {p['state']} {p['url']}\n" for bead, p in sorted(data["pulls"].items()))
+    stamps += "".join(f"{bead} {json.dumps(agent, sort_keys=True)}\n" for bead, agent in sorted(data["agents"].items()))
+    stamps += "".join(f"trust {name} {json.dumps(offer, sort_keys=True)}\n" for name, offer in sorted(data["trust"].items()))
     when = now or datetime.now(UTC)
     home = project
     old = sweep.aged(data["issues"], when)
@@ -258,7 +263,7 @@ def harness(i: dict) -> str:
 def shape(exported: str, ready: str) -> dict:
     """The board's data out of the two bd answers: issues, the ready set, open blockers, parents, and
     each started task's run record. `agents` (bead -> its live agent, or None) and `trust` (harness ->
-    its trust offer, empty when none is needed) start empty: the server's agent host fills them."""
+    its trust offer, empty when none is needed) start empty: `collect` fills them from acp."""
     issues = [
         i
         for i in (json.loads(line) for line in exported.splitlines() if line.strip())
