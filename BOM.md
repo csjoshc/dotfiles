@@ -295,8 +295,11 @@ Apps read these at launch; press-and-hold needs a logout.
   No Herdr hook installer competes with `harness/managed.json`.
   Herdr identifies `omp` but ships no screen manifest for it and loads no local one, so `harness/apply.py omp.herdr` links `wezterm/omp/herdr-state.js`, which reports OMP's state to its Herdr pane; do not also run `herdr integration install omp`.
 - Freebuff reports its own pane state to Herdr (idle, working, blocked, released on exit) and, in a Rex pane (`REX_BLOCK` or `TERM_PROGRAM=rex`), as OSC 7501 records written to `/dev/tty` (idle, working, blocked with kind question, done when a turn settles, cleared on exit); the `~/.agents` files only add agents, so no link carries this.
-  The published binary has no reporter, so `freebuff/build-herdr.sh` builds one: it clones the public mirror at `5d8bd24`, applies `freebuff/patches/herdr-agent-state.patch`, inlines the public client env, and installs the build next to the launcher's metadata, so plain `freebuff` reports with no wrapper or alias. `bootstrap.sh` and `bootstrap-wsl.sh` run it; bun comes from the Brewfile on Mac, and on WSL the script installs bun 1.3.14 if missing.
+  The published binary has no reporter, so `freebuff/build-herdr.sh` builds one: it clones the public mirror at `5d8bd24`, applies `freebuff/patches/herdr-agent-state.patch`, inlines the public client env, and installs the build next to the launcher's metadata, so plain `freebuff` reports with no wrapper or alias. `bootstrap.sh`, `bootstrap-wsl.sh` and `bootstrap-linux.sh` run it; bun comes from the Brewfile on Mac, and on WSL and native Linux the script installs bun 1.3.14 if missing. On native Linux the launcher installs under `~/.local` like the other npm tools, because npm's own prefix there is the Node tree, whose `bin` is not on `PATH`.
   It pins npm `freebuff@0.2.36`; a newer release needs a new mirror snapshot, a rebased patch and `RELEASE`/`BASE` bumped together, so dt reports the missing build until then.
+  A second patch, `freebuff/patches/token-in-file.patch`, keeps the sign-in token in `~/.config/manicode/credentials.json`, readable only by its owner, and out of the OS credential store.
+  The local build is ad-hoc signed, so to the macOS Keychain each rebuild is a new program: the item the build before it made prompted at every start, and a prompt left unanswered for 2 seconds read as signed out.
+  Sign in once per machine.
   `fbs` runs `freebuff-worktree`, which claims a treehouse lease (or a `.worktrees/` fallback) from the primary on main and opens Freebuff with `--cwd`; plain `freebuff` stays on the primary.
   The lease comes back through the clone-lease sweep once nothing runs in it; `fbs --continue` on the primary on main is refused, since it would go on there.
   Freebuff has no tool-call hook, so this launcher is its only worktree guard.
@@ -453,6 +456,7 @@ Inspired by github.com/david-crespo/ah's doc/page slice, reimplemented in stdlib
   Claude and Devin run a tool call whose guard hook failed to start, so their `safety` part also registers `skills/hooks/safety-check.sh` on SessionStart: it runs the guard once on a command it must block and, when it does not, tells the session to warn you (a warning by choice, not a block).
   Codex has no such check, because it skips a hook it has not been shown in `/hooks`.
   `config/cc-safety-net/policy.json` links to `~/.cc-safety-net/policy.json` and adds `~/.config/secrets`, `~/.config/sops` (the age key that unlocks the stores) and `~/.secrets` to its built-in `.env`, SSH and cloud-credential rules.
+  It also denies `~/.config/manicode/credentials.json`, where the local Freebuff build keeps its sign-in token.
   `config/cc-safety-net/rules/` holds two rulebooks.
   `gh-gate` blocks `gh pr merge` and `gh pr review --approve|-a`, a second layer behind `skills/hooks/merge-gate.py`, which stays the policy authority, and `gh gist create` and `gh repo delete`, which nothing else covers.
   Both guard agent tool calls, and both are unchanged by the board's Merge button: agents still cannot merge.

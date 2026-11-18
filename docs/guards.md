@@ -36,6 +36,7 @@ Codex, OpenCode and OMP have no such check.
 ### Harness denies
 
 Claude, OpenCode and Devin also deny their own file tools the secret stores (`~/.config/secrets`, `~/.config/sops`), so those hold when the guard is down.
+They deny Freebuff's sign-in token, `~/.config/manicode/credentials.json`, the same way.
 
 ## Update and verify
 

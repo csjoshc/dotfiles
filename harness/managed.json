@@ -69,6 +69,7 @@
    "timeout": 5
   },
   "deny": [
+   "Read(~/.config/manicode/credentials.json)",
    "Read(~/.config/secrets/**)",
    "Read(~/.config/sops/**)",
    "Edit(~/.config/secrets/**)",
@@ -131,6 +132,7 @@
  },
  "opencode": {
   "deny_read": [
+   "~/.config/manicode/credentials.json",
    "~/.config/secrets/*",
    "~/.config/sops/*"
   ],
@@ -210,6 +212,7 @@
    "timeout": 5
   },
   "deny": [
+   "Read(~/.config/manicode/credentials.json)",
    "Read(~/.config/secrets/**)",
    "Read(~/.config/sops/**)",
    "Write(~/.config/secrets/**)",

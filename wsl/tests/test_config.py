@@ -154,7 +154,7 @@ python3() {
 }
 linux_agent_sync() { echo skill-sync; }
 wsl_agent_hooks() { echo wsl-notifications; }
-wsl_freebuff_build() { echo freebuff; }
+linux_freebuff_build() { echo freebuff; }
 if [[ $2 == linux/lib/config.sh ]]; then
   linux_configure_shared wsl
 else
