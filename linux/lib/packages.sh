@@ -231,7 +231,8 @@ linux_install_packages() {
         [[ ! -e $HOME/.local/bin/$name && ! -L $HOME/.local/bin/$name ]] || {
           linux_package_error "refusing to replace $HOME/.local/bin/$name; repair/remove it then rerun"; return 1;
         }
-        npm install -g --prefix "$HOME/.local" --no-audit --no-fund --ignore-scripts --loglevel=error "$asset" || return
+        NPM_CONFIG_MINIMUM_RELEASE_AGE="${NPM_CONFIG_MINIMUM_RELEASE_AGE:-7}" \
+          npm install -g --prefix "$HOME/.local" --no-audit --no-fund --ignore-scripts --loglevel=error "$asset@>=$minimum" || return
         ;;
       *) linux_release_install "$name" "$minimum" "$repo" "$tag" "$asset" "$layout" || return ;;
     esac

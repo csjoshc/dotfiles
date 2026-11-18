@@ -80,9 +80,11 @@ class Packages(unittest.TestCase):
         self.exe("npm", """\
 if [[ $1 == --version ]]; then echo 11.0.0; exit 0; fi
 echo "npm $*" >> "$FIXTURE_LOG"
+[[ $NPM_CONFIG_MINIMUM_RELEASE_AGE == 7 ]] || exit 92
 case ${@: -1} in
-  @openai/codex) name=codex; version=0.170.0 ;;
-  @opencode/cli) name=opencode; version=2.3.2 ;;
+  '@getpaseo/cli@>='*) name=paseo; version=0.16.2 ;;
+  '@openai/codex@>='*) name=codex; version=0.170.0 ;;
+  '@opencode/cli@>='*) name=opencode; version=2.3.2 ;;
   *) exit 91 ;;
 esac
 printf '#!/bin/sh\\necho %s %s\\n' "$name" "$version" > "$HOME/.local/bin/$name"
@@ -100,10 +102,12 @@ chmod +x "$HOME/.local/bin/$name"
         self.assertEqual(installed.returncode, 0, installed.stderr)
         self.assertIn("ok codex\n", installed.stdout)
         self.assertIn("ok opencode\n", installed.stdout)
+        self.assertIn("ok paseo\n", installed.stdout)
         prefix = f"npm install -g --prefix {self.home}/.local --no-audit --no-fund --ignore-scripts --loglevel=error"
         self.assertEqual(self.log.read_text().splitlines(), [
-            f"{prefix} @openai/codex",
-            f"{prefix} @opencode/cli",
+            f"{prefix} @getpaseo/cli@>=0.15.0",
+            f"{prefix} @openai/codex@>=0.169.0",
+            f"{prefix} @opencode/cli@>=2.2.3",
         ])
 
     def test_compatible_existing_is_idempotent(self):
