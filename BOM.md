@@ -297,6 +297,9 @@ Apps read these at launch; press-and-hold needs a logout.
 - Freebuff reports its own pane state to Herdr (idle, working, blocked, released on exit) and, in a Rex pane (`REX_BLOCK` or `TERM_PROGRAM=rex`), as OSC 7501 records written to `/dev/tty` (idle, working, blocked with kind question, done when a turn settles, cleared on exit); the `~/.agents` files only add agents, so no link carries this.
   The published binary has no reporter, so `freebuff/build-herdr.sh` builds one: it clones the public mirror at `5d8bd24`, applies `freebuff/patches/herdr-agent-state.patch`, inlines the public client env, and installs the build next to the launcher's metadata, so plain `freebuff` reports with no wrapper or alias. `bootstrap.sh` and `bootstrap-wsl.sh` run it; bun comes from the Brewfile on Mac, and on WSL the script installs bun 1.3.14 if missing.
   It pins npm `freebuff@0.2.36`; a newer release needs a new mirror snapshot, a rebased patch and `RELEASE`/`BASE` bumped together, so dt reports the missing build until then.
+  A second patch, `freebuff/patches/token-in-file.patch`, keeps the sign-in token in `~/.config/manicode/credentials.json`, readable only by its owner, and out of the OS credential store.
+  The local build is ad-hoc signed, so to the macOS Keychain each rebuild is a new program: the item the build before it made prompted at every start, and a prompt left unanswered for 2 seconds read as signed out.
+  Sign in once per machine.
   `fbs` runs `freebuff-worktree`, which claims a treehouse lease (or a `.worktrees/` fallback) from the primary on main and opens Freebuff with `--cwd`; plain `freebuff` stays on the primary.
   The lease comes back through the clone-lease sweep once nothing runs in it; `fbs --continue` on the primary on main is refused, since it would go on there.
   Freebuff has no tool-call hook, so this launcher is its only worktree guard.

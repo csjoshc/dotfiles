@@ -6,11 +6,11 @@ import subprocess
 import sys
 from pathlib import Path
 
+import freebuff_stub
 import pytest
 
 REPO = Path(__file__).resolve().parents[2]
 SCRIPT = REPO / "freebuff/build-herdr.sh"
-PATCH = REPO / "freebuff/patches/herdr-agent-state.patch"
 DRY_LINE = "[dry-run] build Freebuff with the Herdr reporter"
 
 
@@ -37,8 +37,8 @@ def installed(env: dict[str, str]) -> subprocess.CompletedProcess[str]:
     return subprocess.run(["bash", str(SCRIPT), "--installed"], env=env, capture_output=True, text=True, timeout=60)
 
 
-def stamp(home: Path, target: str) -> None:
-    digest = hashlib.sha256(PATCH.read_bytes()).hexdigest()
+def stamp(home: Path, target: str, digest: str | None = None) -> None:
+    digest = digest or freebuff_stub.patches_digest()
     (home / ".config/manicode/freebuff-herdr.stamp").write_text(f"{release()} {target} {digest}\n")
 
 
@@ -87,6 +87,17 @@ def test_a_host_accepts_only_the_build_for_its_own_target(tmp_path, system, mach
     stamp(tmp_path, target)
     result = installed(env)
     assert result.returncode == 0, result.stdout + result.stderr
+
+
+def test_a_build_made_before_a_patch_was_added_is_not_installed(tmp_path):
+    env = host(tmp_path, "Darwin", "arm64")
+    config = tmp_path / ".config/manicode"
+    stub(config / "freebuff", "# report-agent 7501;\nexit 0")
+    (config / "freebuff-metadata.json").write_text(f'{{\n  "version": "{release()}",\n  "target": "darwin-arm64"\n}}\n')
+    reporters = hashlib.sha256((REPO / "freebuff/patches/herdr-agent-state.patch").read_bytes()).hexdigest()
+
+    stamp(tmp_path, "darwin-arm64", reporters)
+    assert installed(env).returncode == 1
 
 
 def test_an_unsupported_host_is_named(tmp_path):

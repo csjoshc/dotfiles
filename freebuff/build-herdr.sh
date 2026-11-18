@@ -1,10 +1,11 @@
 #!/usr/bin/env bash
-# Builds Freebuff with the Herdr and Rex reporters and installs it at the npm launcher's binary path,
-# so plain `freebuff` reports. A Freebuff release replaces it; rerun this (BOM.md, WezTerm).
+# Builds Freebuff with the patches in freebuff/patches (the Herdr and Rex reporters, the sign-in token
+# kept in its file) and installs it at the npm launcher's binary path, so plain `freebuff` has both.
+# A Freebuff release replaces it; rerun this (BOM.md, WezTerm).
 set -euo pipefail
 
-# Public mirror snapshot and npm release this patch was written for. A newer release needs a
-# new snapshot, a rebased patch, and both values bumped together.
+# Public mirror snapshot and npm release the patches were written for. A newer release needs a
+# new snapshot, rebased patches, and both values bumped together.
 RELEASE=0.2.36
 BASE=5d8bd24
 MIRROR=https://github.com/CodebuffAI/freebuff
@@ -17,7 +18,8 @@ CONFIG_DIR=${XDG_CONFIG_HOME:-$HOME/.config}/manicode
 BINARY=$CONFIG_DIR/freebuff
 METADATA=$CONFIG_DIR/freebuff-metadata.json
 STAMP=$CONFIG_DIR/freebuff-herdr.stamp
-PATCH=$REPO/freebuff/patches/herdr-agent-state.patch
+# Every patch goes into the build, in name order; no two touch the same file.
+PATCHES=("$REPO"/freebuff/patches/*.patch)
 case $(uname -s)-$(uname -m) in
   Linux-x86_64) TARGET=linux-x64 ;;
   Linux-aarch64|Linux-arm64) TARGET=linux-arm64 ;;
@@ -25,7 +27,7 @@ case $(uname -s)-$(uname -m) in
   Darwin-arm64) TARGET=darwin-arm64 ;;
   *) echo "error: unsupported host $(uname -s) $(uname -m); this build targets Linux and macOS on x64 and arm64" >&2; exit 1 ;;
 esac
-PATCH_SHA=$(python3 -c 'import hashlib,sys;print(hashlib.sha256(open(sys.argv[1], "rb").read()).hexdigest())' "$PATCH")
+PATCH_SHA=$(python3 -c 'import hashlib,sys;print(hashlib.sha256(b"".join(open(p, "rb").read() for p in sys.argv[1:])).hexdigest())' "${PATCHES[@]}")
 
 # The launcher spawns $BINARY and trusts $METADATA. The stamp catches a changed patch or release,
 # which the installed binary alone cannot show.
@@ -92,16 +94,19 @@ git -C "$SRC" cat-file -e "$BASE^{commit}" 2>/dev/null || {
   exit 1
 }
 
-# The build runs in a checkout of the snapshot made for this run. One patched in place keeps the patch
-# of its last build, and a changed patch neither applies over that nor reverses out of it.
+# The build runs in a checkout of the snapshot made for this run. One patched in place keeps the patches
+# of its last build, and a changed patch neither applies over those nor reverses out of them.
 work=$(mktemp -d "$(dirname -- "$SRC")/freebuff-build.XXXXXX")
 trap 'git -C "$SRC" worktree remove --force "$work/src" 2>/dev/null; rm -rf -- "$work"' EXIT
 git -C "$SRC" worktree prune
 git -C "$SRC" worktree add --quiet --detach "$work/src" "$BASE"
-git -C "$work/src" apply "$PATCH" || {
-  echo "error: the patch does not apply to the $BASE snapshot; rebase freebuff/patches/herdr-agent-state.patch" >&2
-  exit 1
-}
+for patch in "${PATCHES[@]}"; do
+  git -C "$work/src" apply "$patch" || {
+    echo "error: ${patch##*/} does not apply to the $BASE snapshot; rebase it" >&2
+    exit 1
+  }
+  echo "applied ${patch##*/}"
+done
 
 # The binary reads these as build-time constants (common/src/env-schema.ts), so without them it
 # dies on startup. Values follow freebuff/e2e/README.md, with analytics on a dead port.
