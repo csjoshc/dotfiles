@@ -5,7 +5,9 @@ import sys
 
 import pytest
 
-pytestmark = [pytest.mark.slow, pytest.mark.skipif(sys.platform == "win32", reason="needs Bash on Unix")]
+# A real bootstrap-linux.sh run end to end; the sandbox-fixture e2e auto-mark does not see `native`.
+pytestmark = [pytest.mark.slow, pytest.mark.e2e,
+              pytest.mark.skipif(sys.platform == "win32", reason="needs Bash on Unix")]
 
 
 @pytest.fixture

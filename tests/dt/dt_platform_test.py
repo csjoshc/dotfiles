@@ -3,7 +3,6 @@ import importlib.util
 import json
 import os
 import re
-import shlex
 import socket
 import subprocess
 import sys
@@ -84,22 +83,36 @@ class NativeLinuxRouting(unittest.TestCase):
                 self.assertIn("linux", entries[name]["platforms"])
 
 class ManifestConsistency(unittest.TestCase):
-    def test_wsl_harness_check_and_apply_match_bootstrap_parts(self):
-        registry = real_manifest()
-        harness = next(c for c in registry["components"] if c["id"] == "wsl-harness")
+    def bootstrap_parts(self, profile: str) -> list[str]:
+        """The harness parts linux_configure_shared applies for one profile."""
         config = (ROOT / "linux/lib/config.sh").read_text(encoding="utf-8")
-        command = re.search(r'python3 "\$REPO/harness/apply\.py" "\$\{args\[@\]\}" \\\n(.*?) \|\| return',
-                            config, re.DOTALL)
-        self.assertIsNotNone(command, "WSL bootstrap harness invocation not found")
-        assert command is not None
-        parts = shlex.split(command[1].replace("\\\n", ""))
+        part = re.compile(r"\b[a-z]+\.[a-z_]+\b")
+        base = re.search(r"local parts=\(([^)]*)\)", config, re.DOTALL)
+        self.assertIsNotNone(base, "bootstrap harness part list not found")
+        assert base is not None
+        parts = part.findall(base[1])
+        for excluded, names in re.findall(r"\[\[ \$profile == (\w+) \]\] \|\| parts\+=\(([^)]*)\)", config):
+            if profile != excluded:
+                parts += part.findall(names)
         self.assertTrue(parts)
         self.assertEqual(len(parts), len(set(parts)), "bootstrap repeats a harness part")
-        for action, prefix in (("check", ["python3", "-B", "harness/apply.py", "--check", "--profile", "wsl"]),
-                               ("apply", ["python3", "harness/apply.py", "--profile", "wsl"])):
+        return parts
+
+    def check_harness_component(self, cid: str, profile: str) -> None:
+        registry = real_manifest()
+        harness = next(c for c in registry["components"] if c["id"] == cid)
+        parts = self.bootstrap_parts(profile)
+        for action, prefix in (("check", ["python3", "-B", "harness/apply.py", "--check", "--profile", profile]),
+                               ("apply", ["python3", "harness/apply.py", "--profile", profile])):
             with self.subTest(action=action):
                 self.assertEqual(harness[action][:len(prefix)], prefix)
                 self.assertCountEqual(harness[action][len(prefix):], parts)
+
+    def test_wsl_harness_check_and_apply_match_bootstrap_parts(self):
+        self.check_harness_component("wsl-harness", "wsl")
+
+    def test_linux_harness_check_and_apply_match_bootstrap_parts(self):
+        self.check_harness_component("linux-harness", "linux")
 
 
 class CheckoutBoundary(unittest.TestCase):
@@ -125,7 +138,7 @@ class CheckoutBoundary(unittest.TestCase):
 
 class GuardPlatformReport(unittest.TestCase):
     def test_native_windows_guard_checks_use_the_generic_platform_reason(self):
-        for name in ("cc-safety-net", "harness", "wsl-harness"):
+        for name in ("cc-safety-net", "harness", "wsl-harness", "linux-harness"):
             with self.subTest(name=name), mock.patch.object(dt.sys, "platform", "win32"):
                 entry = {"id": name, "platforms": ["mac", "linux"]}
                 report = dt.observe_entry(entry, ".", False, lambda: [])

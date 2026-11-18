@@ -5,7 +5,8 @@
 
 LINUX_PACKAGE_DIR=$REPO/linux/native
 # The Linux zshrc uses native commands. WSL's tmux config and GUI helpers stay WSL-only.
-BASE_LINKS=("${SHARED_LINKS[@]}"
+# utils/lib/links.sh keeps the name BASE_LINKS for the Mac list; this one stays NATIVE_BASE_LINKS.
+NATIVE_BASE_LINKS=("${SHARED_LINKS[@]}"
   git/gh-guard.sh "$HOME/.local/bin/gh"
   wsl/zshrc "$HOME/.zshrc"
 )
@@ -21,27 +22,20 @@ native_linux_platform() {
 }
 
 native_linux_setup() {
-  local i
-  for ((i=0; i<${#BASE_LINKS[@]}; i+=2)); do
-    abs_src "${BASE_LINKS[i]}"
-    [[ $REPLY == "$HOME/AGENTS.md" || -e $REPLY ]] || {
-      printf 'base: missing %s; restore the checkout before configuring\n' "$REPLY" >&2
-      return 1
-    }
-  done
+  # base_links_install reads the name BASE_LINKS; hand it the native list for this call only.
+  local BASE_LINKS=("${NATIVE_BASE_LINKS[@]}")
+  linux_link_sources_check "${BASE_LINKS[@]}" || return
   linux_git_setup
   base_links_install
 }
 
 native_linux_status() {
   native_linux_platform || return
+  # base_links_status reads the name BASE_LINKS; hand it the native list for this call only.
+  local BASE_LINKS=("${NATIVE_BASE_LINKS[@]}")
   local failed=0
   base_links_status || failed=1
-  if [[ -L $HOME/.gitconfig ]] || ! git config --file "$HOME/.gitconfig" --get-all include.path 2>/dev/null |
-    grep -Fxq -- "$REPO/git/gitconfig"; then
-    echo 'DRIFT    ~/.gitconfig shared include missing or file is a symlink'
-    failed=1
-  fi
+  linux_git_include_status || failed=1
   linux_status_packages || failed=1
   return "$failed"
 }
