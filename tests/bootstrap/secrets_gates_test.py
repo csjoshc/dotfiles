@@ -19,6 +19,8 @@ POLICY = REPO / "config/cc-safety-net/policy.json"
 needs_safety_net = pytest.mark.skipif(not shutil.which("cc-safety-net"), reason="needs cc-safety-net")
 
 BLOCKED = [
+    # Freebuff's sign-in token: the local build keeps it in this file, not in the Keychain (BOM.md).
+    "cat ~/.config/manicode/credentials.json",
     "cat ~/.config/secrets/work.env", "cat $HOME/.config/secrets/work.env", "cat ${HOME}/.config/secrets/work.env",
     "cd ~/.config && cat secrets/work.env", "ls ~/.config/./secrets", "cp ~/.config/secrets/work.env /tmp/x",
     "cat ~/.config/secrets/bindings.toml", "sops decrypt ~/.config/secrets/work.env", "cat ~/.secrets/mcp.json",
