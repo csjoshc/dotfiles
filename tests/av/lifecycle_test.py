@@ -422,6 +422,60 @@ def test_a_refresh_releases_a_stale_claim_another_actor_holds(world: World, fixe
     assert world.findings() == [] and _attention(html) == "" and _shown(html, quiet) == "ready"
 
 
+def test_a_reclaim_that_released_nothing_is_not_noted_as_a_release(world: World, monkeypatch: pytest.MonkeyPatch):
+    quiet = world.bd.create("quiet")
+    world.bd.run(f"bd update {quiet} --claim")
+    world.bd.pass_time(days=3)
+    asked: list[list[str]] = []
+
+    def accept(_project: Path, argv: list[str]) -> bool:
+        # bd answers 0 to a reclaim that took nothing (a lease another replica granted, one renewed
+        # since the tracker was read): the call is accepted and the tracker is as it was.
+        asked.append(argv)
+        return True
+
+    monkeypatch.setattr(board, "_fix", accept)
+    html = _refreshed(world)
+    # The claim is still held, so the board says nothing on the bead: a note would move its update
+    # time and hide the quiet claim for two more days.
+    assert asked == [["bd", "reclaim", "--id", quiet]]
+    assert world.bd.beads[quiet]["status"] == "in_progress" and "notes" not in world.bd.beads[quiet]
+    assert world.findings() == [(quiet, "stale-claim")] and f'data-task="{quiet}"' in _attention(html)
+
+
+def test_a_refresh_releases_a_quiet_task_that_carries_no_lease(world: World, fixes):
+    # In progress by hand: `bd update --status in_progress` takes no lease, with or without a name on
+    # the task, and bd's reaper leaves such a task alone for good.
+    by_hand, named = world.bd.create("by hand"), world.bd.create("named")
+    world.bd.run(f"bd update {by_hand} --status in_progress")
+    world.bd.run(f"bd update {named} --status in_progress --assignee someone")
+    world.bd.pass_time(days=3)
+    assert world.bd.run(f"bd reclaim --id {by_hand}") == 0 and world.state(by_hand) == "running"
+    html = _refreshed(world)
+    release = [["bd", "update", bead, "--status", "open", "--assignee", "", "--force"] for bead in (by_hand, named)]
+    assert fixes[:2] == release and [argv[1:3] for argv in fixes[2:]] == [["note", by_hand], ["note", named]]
+    for bead in (by_hand, named):
+        assert (world.bd.beads[bead]["status"], world.bd.beads[bead].get("assignee")) == ("open", None)
+        assert "board" in world.bd.beads[bead]["notes"]
+    assert world.findings() == [] and _attention(html) == "" and _shown(html, by_hand) == "ready"
+
+
+def test_the_release_beside_a_quiet_task_with_no_lease_is_the_call_its_button_runs(world: World, monkeypatch: pytest.MonkeyPatch):
+    task = world.bd.create("by hand")
+    world.bd.run(f"bd update {task} --status in_progress --assignee someone")
+    world.bd.pass_time(days=3)
+    [offer] = [o for o in world.offers() if o["label"] == "sweep"]
+    assert (offer["bead"], offer["ask"]) == (task, "release")
+    assert offer["command"] == offer["detail"] == f'bd update {task} --status open --assignee "" --force'
+    # The press runs the verb's own call on the bead, and the tracker ends where the command leaves it.
+    by_hand = copy.deepcopy(world.bd)
+    assert by_hand.run(offer["command"]) == 0
+    monkeypatch.setattr(act, "_bd", lambda project, argv: (world.bd.run(argv), ""))
+    monkeypatch.setattr(board, "_fix", lambda project, argv: False)  # the press alone: its refresh applies no fix
+    assert act.step(world.root, offer["ask"], task).done
+    assert world.bd.beads == by_hand.beads and world.bd.beads[task]["status"] == "open"
+
+
 def test_a_refresh_leaves_a_merged_task_that_something_still_keeps_open(world: World, fixes):
     names = _thread(world)  # b waits on a and tracks pull 7; the parent tracks pull 8
     world.bd.beads[names["epic"]]["external_ref"] = "gh-8"

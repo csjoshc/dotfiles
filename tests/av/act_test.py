@@ -82,6 +82,8 @@ def test_each_verb_runs_its_one_fixed_call_on_the_bead(tracker: Tracker):
         "unclaim": ["bd", "unclaim", bead],
         "close": ["bd", "close", bead, "--reason", "Closed from the board"],
         "reopen": ["bd", "reopen", bead],
+        # The release of a task in progress that carries no lease; on an open one it sets nothing back.
+        "release": ["bd", "update", bead, "--status", "open", "--assignee", "", "--force"],
     }
     statuses = []
     for verb in expected:
@@ -89,19 +91,19 @@ def test_each_verb_runs_its_one_fixed_call_on_the_bead(tracker: Tracker):
         assert (answer.done, answer.said) == (True, f"did {expected[verb][1]}")
         statuses.append(tracker.bd.beads[bead]["status"])
     assert tracker.calls == [(tracker.project, argv) for argv in expected.values()]
-    assert statuses == ["in_progress", "in_progress", "open", "closed", "open"]
-    # The table holds these five and no other.
+    assert statuses == ["in_progress", "in_progress", "open", "closed", "open", "open"]
+    # The table holds these six and no other.
     assert sorted(act.CLIENT["verbs"]) == sorted(expected)
 
 
 @pytest.mark.parametrize("verb", ["merge", "note", "prune", "", "Claim", "claim ", None, 5, ["claim"]])
-def test_a_verb_outside_the_five_runs_nothing(tracker: Tracker, verb):
+def test_a_verb_outside_the_table_runs_nothing(tracker: Tracker, verb):
     bead = tracker.bd.create("one task")
     before = copy.deepcopy(tracker.bd.beads)
     with pytest.raises(act.Refused):
         act.step(tracker.project, verb, bead)
     assert tracker.calls == [] and tracker.bd.beads == before
-    assert len(act.CLIENT["verbs"]) == 5
+    assert len(act.CLIENT["verbs"]) == 6
 
 
 @pytest.mark.parametrize(

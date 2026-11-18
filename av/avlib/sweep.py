@@ -4,7 +4,7 @@ A finding is {bead, rule, what, command}: the bead it is about ("" when it is ab
 whole), the rule that found it, one sentence saying what is wrong, and the command to run ("" when
 the fix needs a decision). `findings` reports and runs nothing: the board shows the command to copy,
 and `av board sweep` prints it. `apply` runs the two fixes that follow from facts, through the runner
-it is given; nothing here starts a process.
+it is given, and `note_released` says on a bead that the board let it go; nothing here starts a process.
 
 Old closed beads are handed over in two steps, each one bd call: an export of the tracker first, and
 the prune only once an export holds every bead of that age as the tracker has it. A prune deletes for
@@ -21,6 +21,9 @@ from datetime import UTC, datetime, timedelta
 # `bd undefer` (or itself, once an --until snooze passes), so it is live, not done.
 LIVE = ("open", "in_progress", "deferred")
 STALE = timedelta(days=2)  # a claim with no update for this long may be dead
+# How long `bd reclaim` lets a dead lease be before it takes the claim (its --older-than default): a
+# reclaim asked for sooner answers 0 and releases nothing.
+GRACE = timedelta(minutes=10)
 OLD = timedelta(days=90)  # closed this long ago, a bead is only weight in the export
 # `bd prune` deletes for good, and only with --force; without it the same call is a preview.
 PRUNE = f"bd prune --older-than {OLD.days}d --force"
@@ -53,6 +56,23 @@ def in_the_way(bead: str, data: dict) -> list[str]:
     live = {i["id"] for i in data["issues"] if i.get("status") in LIVE}
     children = sorted(child for child, parent in data["parents"].items() if parent == bead and child in live)
     return [*data["blocked"].get(bead, []), *children]
+
+
+def _stale(i: dict, now: datetime) -> tuple[str, str] | None:
+    """(what is wrong, the call that lets it go) for a task in progress with no update for `STALE`, else
+    None. A claim carries bd's lease, and `bd reclaim` is its reaper, whoever holds the claim: a lease
+    that is live means a worker still heartbeats, and one dead for less than `GRACE` is one the reaper
+    would leave, so neither is a finding yet. A task with no lease (its status set by hand, an old
+    tracker) has no reaper: its status and assignee are set back, which bd takes from another actor
+    only with --force."""
+    quiet = _age(i.get("updated_at"), now)
+    if i.get("status") != "in_progress" or quiet is None or quiet < STALE:
+        return None
+    what = f"Claimed, with no update for {quiet.days} days."
+    dead = _age(i.get("lease_expires_at"), now)
+    if dead is None:
+        return what, f'bd update {i["id"]} --status open --assignee "" --force'
+    return (what, f"bd reclaim --id {i['id']}") if dead >= GRACE else None
 
 
 def _old_closed(data: dict, now: datetime) -> tuple[str, str] | None:
@@ -93,12 +113,8 @@ def findings(data: dict, now: datetime) -> list[dict]:
                 find(bead, "merged", f"PR #{number} is merged, and {', '.join(held_by)} still keeps the task open.")
             else:
                 find(bead, "merged", f"PR #{number} is merged and the task is not closed.", f'bd close {bead} --reason "PR #{number} merged"')
-        quiet = _age(i.get("updated_at"), now)
-        # A live lease means a worker still heartbeats: quiet is not abandoned then, and reclaim could
-        # not act on it. A claim whose export carries no lease (old tracker, hand-set status) is dead.
-        dead = _age(i.get("lease_expires_at"), now)
-        if i.get("status") == "in_progress" and quiet is not None and quiet >= STALE and (dead is None or dead >= timedelta(0)):
-            find(bead, "stale-claim", f"Claimed, with no update for {quiet.days} days.", f"bd reclaim --id {bead}")
+        if stale := _stale(i, now):
+            find(bead, "stale-claim", *stale)
         kids = children.get(bead, [])
         if live and kids and not any(status[k] in LIVE for k in kids):
             count = "Its one child is" if len(kids) == 1 else f"All {len(kids)} of its children are"
@@ -114,14 +130,20 @@ def findings(data: dict, now: datetime) -> list[dict]:
 
 def apply(found: list[dict], run: Callable[[list[str]], bool]) -> list[dict]:
     """Run the fix of each `merged` and `stale-claim` finding that has a command; the ones bd accepted.
-    `run` takes the call as argv and says whether bd did it. A refused fix stays a finding."""
-    applied = []
-    for f in found:
-        if f["rule"] not in APPLIED or not f["command"] or not run(shlex.split(f["command"])):
-            continue
-        if f["rule"] == "stale-claim":
-            # After the release, never before: a note moves the bead's update time, so one written
-            # ahead of a refused release would hide the quiet claim from the next sweep.
-            run(["bd", "note", f["bead"], f"Released by the board: no update for {STALE.days} days."])
-        applied.append(f)
-    return applied
+    `run` takes the call as argv and says whether bd took it. A refused fix stays a finding. Accepted
+    is not yet done: bd answers 0 to a reclaim that released nothing (a lease renewed since the tracker
+    was read, one another replica granted), which only the tracker read again tells (`note_released`)."""
+    return [f for f in found if f["rule"] in APPLIED and f["command"] and run(shlex.split(f["command"]))]
+
+
+def note_released(applied: list[dict], data: dict, run: Callable[[list[str]], bool]) -> bool:
+    """Say on each bead a stale-claim fix let go that the board did it; whether any note was written.
+    `applied` is what `apply` returned and `data` the tracker read after it: a bead still in progress
+    there was not released, and gets no note. After the release, never before: a note moves the bead's
+    update time, so one written for a release that did not happen would hide the quiet claim from the
+    next sweep."""
+    held = {i["id"] for i in data["issues"] if i.get("status") == "in_progress"}
+    freed = [f["bead"] for f in applied if f["rule"] == "stale-claim" and f["bead"] not in held]
+    for bead in freed:
+        run(["bd", "note", bead, f"Released by the board: no update for {STALE.days} days."])
+    return bool(freed)

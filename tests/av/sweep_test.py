@@ -46,11 +46,13 @@ def test_a_live_bead_whose_pull_merged_is_to_be_closed():
 
 
 def test_a_claim_quiet_for_two_days_is_stale():
+    # red-first: exempt preservation; each claim now carries the lease bd gave it, five minutes out and
+    # never renewed, and its fix is the reclaim as before.
     issues = [
-        _issue("p-old", status="in_progress", updated_at="2026-11-13T12:00:00Z"),
-        _issue("p-new", status="in_progress", updated_at="2026-11-15T12:00:00Z"),
+        _issue("p-old", status="in_progress", updated_at="2026-11-13T12:00:00Z", lease_expires_at="2026-11-13T12:05:00Z"),
+        _issue("p-new", status="in_progress", updated_at="2026-11-15T12:00:00Z", lease_expires_at="2026-11-15T12:05:00Z"),
         # Two days and a quarter second; bd also writes offsets and fractions of a second.
-        _issue("p-edge", status="in_progress", updated_at="2026-11-14T06:59:59.75-05:00"),
+        _issue("p-edge", status="in_progress", updated_at="2026-11-14T06:59:59.75-05:00", lease_expires_at="2026-11-14T07:04:59.75-05:00"),
         # Quiet as long, and held by no one: not a claim.
         _issue("p-open", updated_at="2026-11-01T12:00:00Z"),
     ]
@@ -61,22 +63,29 @@ def test_a_claim_quiet_for_two_days_is_stale():
     ]
 
 
-def test_a_quiet_claim_whose_lease_is_still_live_is_not_stale():
+def test_a_quiet_claim_is_handed_over_only_once_its_release_would_act():
+    quiet = {"status": "in_progress", "updated_at": "2026-11-10T12:00:00Z"}
     issues = [
         # Quiet for days but heartbeating: the lease is still ahead, so a worker holds it — quiet
         # is not abandoned, and its reclaim could not act.
-        _issue("p-live", status="in_progress", updated_at="2026-11-10T12:00:00Z", lease_expires_at="2026-11-17T12:00:00Z"),
+        _issue("p-live", **quiet, lease_expires_at="2026-11-17T12:00:00Z"),
         # As quiet, with the lease dead an hour: flagged. The claim's heartbeat moves it, so a stale
         # heartbeat_at beside a live lease still leaves it alone.
-        _issue("p-dead", status="in_progress", updated_at="2026-11-10T12:00:00Z", lease_expires_at="2026-11-16T11:00:00Z"),
-        _issue("p-beat", status="in_progress", updated_at="2026-11-10T12:00:00Z", heartbeat_at="2026-11-15T12:00:00Z", lease_expires_at="2026-11-17T12:00:00Z"),
-        # No lease on the export (an old tracker, a hand-set status) counts as dead.
-        _issue("p-none", status="in_progress", updated_at="2026-11-10T12:00:00Z"),
+        _issue("p-dead", **quiet, lease_expires_at="2026-11-16T11:00:00Z"),
+        _issue("p-beat", **quiet, heartbeat_at="2026-11-15T12:00:00Z", lease_expires_at="2026-11-17T12:00:00Z"),
+        # Dead for a second less than bd's ten-minute grace: `bd reclaim` answers 0 there and leaves
+        # the claim, so it is no finding until the reclaim would take it.
+        _issue("p-just", **quiet, lease_expires_at="2026-11-16T11:50:01Z"),
+        _issue("p-grace", **quiet, lease_expires_at="2026-11-16T11:50:00Z"),
+        # No lease on the export (a status set by hand, an old tracker): bd's reaper never takes it,
+        # so the call handed over is the one that sets its status and assignee back.
+        _issue("p-none", **quiet),
     ]
     found = sweep.findings(_data(issues), NOW)
     assert [(f["bead"], f["rule"], f["command"]) for f in found] == [
         ("p-dead", "stale-claim", "bd reclaim --id p-dead"),
-        ("p-none", "stale-claim", "bd reclaim --id p-none"),
+        ("p-grace", "stale-claim", "bd reclaim --id p-grace"),
+        ("p-none", "stale-claim", 'bd update p-none --status open --assignee "" --force'),
     ]
 
 
@@ -198,12 +207,19 @@ def test_a_merged_finding_with_a_command_is_applied():
     assert calls == [["bd", "close", "p-1", "--reason", "PR #417 merged"]]
 
 
-def test_a_stale_claim_is_released_with_a_note_from_the_board():
-    [stale] = sweep.findings(_data([_issue("p-1", status="in_progress", updated_at="2026-11-10T12:00:00Z")]), NOW)
+def test_a_release_is_noted_by_the_board_only_once_the_tracker_shows_it():
+    held = _issue("p-1", status="in_progress", updated_at="2026-11-10T12:00:00Z", lease_expires_at="2026-11-10T12:05:00Z")
+    [stale] = sweep.findings(_data([held]), NOW)
     calls, run = _runner()
     assert sweep.apply([stale], run) == [stale]
-    [release, note] = calls
-    assert release == ["bd", "reclaim", "--id", "p-1"]
+    assert calls == [["bd", "reclaim", "--id", "p-1"]]
+    # bd answers 0 to a reclaim that took nothing (a lease renewed since the read, one another replica
+    # granted). Read again, the bead is still held: nothing was released, so nothing is noted.
+    assert sweep.note_released([stale], _data([held]), run) is False
+    assert len(calls) == 1
+    # Read again with the bead let go: the board says on it that it did.
+    assert sweep.note_released([stale], _data([_issue("p-1")]), run) is True
+    note = calls[1]
     assert note[:3] == ["bd", "note", "p-1"] and len(note) == 4
     assert "board" in note[3] and "2 days" in note[3]
 
@@ -224,10 +240,11 @@ def test_only_the_two_safe_fixes_are_ever_run():
 def test_a_fix_bd_refuses_is_not_applied():
     issues = [
         _issue("p-1", external_ref="gh-417"),
-        _issue("p-2", status="in_progress", updated_at="2026-11-10T12:00:00Z"),
+        _issue("p-2", status="in_progress", updated_at="2026-11-10T12:00:00Z", lease_expires_at="2026-11-10T12:05:00Z"),
     ]
     found = sweep.findings(_data(issues, pulls={"p-1": _pull(417, "merged")}), NOW)
     calls, run = _runner(refuse=("close", "reclaim"))
     assert sweep.apply(found, run) == []
-    # Each fix was tried once, and the release that did not happen got no note.
+    # Each fix was tried once; a refused one is no fix, so there is no release to note.
     assert [argv[1] for argv in calls] == ["close", "reclaim"]
+    assert sweep.note_released([], _data(issues), run) is False and len(calls) == 2

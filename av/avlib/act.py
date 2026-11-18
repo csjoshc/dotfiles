@@ -46,6 +46,9 @@ _CALLS: dict[str, Callable[[str], list[str]]] = {
     "unclaim": lambda bead: ["bd", "unclaim", bead],
     "reopen": lambda bead: ["bd", "reopen", bead],
     "reclaim": lambda bead: ["bd", "reclaim", "--id", bead],
+    # A task in progress that carries no lease is one bd's reclaim never takes: its status and its
+    # assignee are set back, whoever is named on it.
+    "release": lambda bead: ["bd", "update", bead, "--status", "open", "--assignee", "", "--force"],
 }
 
 # The dialog a merge waits on, for macOS's osascript. The text is fixed: what it shows of a pull are

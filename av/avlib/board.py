@@ -507,7 +507,7 @@ def _table(data: dict, run: str, rows: list[tuple[dict, int]], history: bool = F
 
 # What a step button's label calls its verb. The av server runs that verb's one bd call on a press
 # (act.py has the calls).
-_RUNS = {"claim": "Start", "close": "Finish", "unclaim": "Hand back", "reopen": "Reopen", "reclaim": "Reclaim"}
+_RUNS = {"claim": "Start", "close": "Finish", "unclaim": "Hand back", "reopen": "Reopen", "reclaim": "Reclaim", "release": "Release"}
 
 
 def _ask(verb: str, bead: str, detail: str, primary: bool = False) -> str:
@@ -560,9 +560,11 @@ def _copy(text: str, label: str, shown: str) -> str:
     return f'<button class="orch-copy" type="button" data-copy="{escape(text)}" aria-label="{escape(label)}">{shown}</button>'
 
 
-# The verb a finding's command runs, for the rules whose fix is one safe call on one bead. A missing
-# ticket needs a decision, and pruning old beads deletes for good: neither is run by one press.
-_FIXES = {"merged": "close", "stale-claim": "reclaim", "parent-done": "close"}
+# The verb of the button beside a finding, by the bd call its command makes: one safe call on one bead,
+# which the av server runs on a press (act.py). An export and a prune are of the whole tracker, and a
+# prune deletes for good: neither is run by one press. `bd update` is the release of a task in progress
+# that carries no lease, the only update the sweep hands over.
+_FIXES = {"close": "close", "reclaim": "reclaim", "update": "release"}
 
 
 def _attention(data: dict, title: str, hidden: bool) -> str:
@@ -584,7 +586,7 @@ def _attention(data: dict, title: str, hidden: bool) -> str:
                 f'aria-pressed="false">{_mark(mark)}{_said(mark)}{_code(bead, data["prefix"])}'
                 f'<span class="orch-row-title">{escape(by_id[bead].get("title") or "(untitled)")}</span></button>'
             )
-        verb = _FIXES.get(f["rule"])
+        verb = _FIXES.get(f["command"].split(" ", 2)[1]) if f["command"] else None
         # No command: nothing one press can do.
         fix = '<span class="orch-side-note">Needs a decision</span>'
         if f["command"]:
@@ -1119,15 +1121,31 @@ def _write(path: Path, text: str) -> None:
         part.replace(path)
 
 
+def _fixed(project: Path, path: Path, now: datetime | None) -> tuple[str, dict] | None:
+    """`collect`, with the sweep's safe fixes applied first: the tracker as they left it. It is read
+    again after the fixes, which is what tells a release that happened from one bd only accepted, and
+    once more after the notes on what was released. A fix bd refuses stays a finding and is tried on
+    the next refresh."""
+
+    def run(argv: list[str]) -> bool:
+        return _fix(project, argv)
+
+    got = collect(project, path, now)
+    applied = sweep.apply(got[1]["findings"], run) if got is not None else []
+    if not applied:
+        return got
+    got = collect(project, path, now)
+    if got is not None and sweep.note_released(applied, got[1], run):
+        got = collect(project, path, now)
+    return got
+
+
 def refresh(project: Path, path: Path | None = None, now: datetime | None = None) -> Path | None:
     """Apply the sweep's two safe fixes, then regenerate the page when the snapshot moved; the dir
     watcher reloads the open page. `now` is `collect`'s."""
     path = path or page_path(project)
-    got = collect(project, path, now)
-    # Before the snapshot is compared, and read again after: the page and the snapshot are of the
-    # tracker as the fixes left it. A fix bd refuses stays a finding and is tried on the next refresh.
-    if got is not None and sweep.apply(got[1]["findings"], lambda argv: _fix(project, argv)):
-        got = collect(project, path, now)
+    # Before the snapshot is compared: the page and the snapshot are of the tracker as the fixes left it.
+    got = _fixed(project, path, now)
     if got is None:
         return None
     text, data = got

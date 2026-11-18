@@ -522,9 +522,10 @@ def test_a_board_with_nothing_to_sweep_has_no_attention_view(tmp_path: Path, mon
 
 
 def test_the_attention_view_lists_each_finding_with_its_fix(tmp_path: Path, monkeypatch):
+    # red-first: exempt preservation; the claim here now carries the lease bd gives one, and its fix is the reclaim as before.
     issues = [
         _issue("p-1", title="ship it", external_ref="gh-417"),
-        _issue("p-2", title="<held>", status="in_progress", updated_at="2026-11-10T00:00:00Z"),
+        _issue("p-2", title="<held>", status="in_progress", updated_at="2026-11-10T00:00:00Z", lease_expires_at="2026-11-10T00:05:00Z"),
         _issue("p-3"),
     ]
     _, data = _collected(tmp_path, monkeypatch, issues, _NOON, [_pull(417, "MERGED")])
@@ -703,9 +704,10 @@ def _buttons(html: str) -> list[tuple[str, str, str]]:
 
 
 def test_a_step_button_says_what_it_runs(tmp_path: Path, monkeypatch):
+    # red-first: exempt preservation; the claim here now carries the lease bd gives one, and its fix is the reclaim as before.
     issues = [
         _issue("p-go"),
-        _issue("p-run", status="in_progress", updated_at="2026-11-10T00:00:00Z", external_ref="gh-417"),
+        _issue("p-run", status="in_progress", updated_at="2026-11-10T00:00:00Z", lease_expires_at="2026-11-10T00:05:00Z", external_ref="gh-417"),
         _issue("p-done", status="closed", closed_at="2026-11-10T00:00:00Z"),
     ]
     _, data = _collected(tmp_path, monkeypatch, issues, _NOON, [_pull(417)])
@@ -768,18 +770,21 @@ def test_a_task_with_an_open_pull_has_a_filled_merge_button_in_its_row_and_its_d
 def test_only_findings_with_a_safe_fix_offer_an_ask(tmp_path: Path, monkeypatch):
     issues = [
         _issue("p-1", external_ref="gh-417"),
-        _issue("p-2", status="in_progress", updated_at="2026-11-10T00:00:00Z"),
+        _issue("p-2", status="in_progress", updated_at="2026-11-10T00:00:00Z", lease_expires_at="2026-11-10T00:05:00Z"),
         _issue("p-3"),
         _issue("p-3.1", status="closed", closed_at="2026-01-01T00:00:00Z", deps=[("p-3", "parent-child")]),
         _issue("p-4", spec_id="tickets/gone.md"),
+        # In progress with no lease on it: bd's reclaim never takes it, so its fix is another call and another verb.
+        _issue("p-5", status="in_progress", updated_at="2026-11-10T00:00:00Z"),
     ]
     _, data = _collected(tmp_path, monkeypatch, issues, _NOON, [_pull(417, "MERGED")])
-    assert [f["rule"] for f in data["findings"]] == ["merged", "stale-claim", "parent-done", "missing-ticket", "old-closed"]
+    assert [f["rule"] for f in data["findings"]] == ["merged", "stale-claim", "parent-done", "missing-ticket", "stale-claim", "old-closed"]
     view = board._view(data, "attention", "Needs attention", set(), hidden=False)
     assert _asks(view) == [
         ("close", "p-1", 'bd close p-1 --reason "PR #417 merged"'),
         ("reclaim", "p-2", "bd reclaim --id p-2"),
         ("close", "p-3", 'bd close p-3 --reason "all children closed"'),
+        ("release", "p-5", 'bd update p-5 --status open --assignee "" --force'),
     ]
 
 

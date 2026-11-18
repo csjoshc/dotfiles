@@ -270,8 +270,9 @@ def test_a_server_that_cannot_bind_a_port_names_it(held_ports, monkeypatch, caps
 
 
 def test_board_sweep_prints_findings_and_opens_nothing(surfaces, monkeypatch, capsys):
+    # red-first: exempt preservation; the claim here now carries the lease bd gives one, and its fix is the reclaim as before.
     cli, record, tmp = surfaces
-    held = {"id": "p-1", "title": "held", "status": "in_progress", "updated_at": "2020-01-01T00:00:00Z"}
+    held = {"id": "p-1", "title": "held", "status": "in_progress", "updated_at": "2020-01-01T00:00:00Z", "lease_expires_at": "2020-01-01T00:05:00Z"}
     answers = {"export": json.dumps(held), "ready": "[]"}
     monkeypatch.setattr(av.shutil, "which", lambda name: f"/bin/{name}")
     monkeypatch.setattr(av, "git_top", lambda: str(tmp))

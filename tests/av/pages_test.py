@@ -96,9 +96,9 @@ def test_a_page_tells_its_client_of_no_asks():
 
 def test_a_boards_client_is_told_the_steps_the_server_runs():
     on_board = _carried(pages.framed_page("index.html", ADDRESS, "s.ig", steps=act.CLIENT))
-    # The five verbs, and the caps a press is cut to: the table itself, written out.
+    # The six verbs, and the caps a press is cut to: the table itself, written out.
     assert on_board["steps"] == {
-        "verbs": ["claim", "close", "unclaim", "reopen", "reclaim"],
+        "verbs": ["claim", "close", "unclaim", "reopen", "reclaim", "release"],
         "caps": {"verb": 16, "bead": 200, "detail": 2048},
     }
     # No other page is told of any step.
