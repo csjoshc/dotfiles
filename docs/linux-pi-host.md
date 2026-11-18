@@ -1,0 +1,107 @@
+---
+tags: [linux, planning]
+---
+# Always-on Pi agent host
+
+**Status:** partly built.
+A Raspberry Pi 400 is the first native Linux host: a headless box that keeps agent sessions running after the Mac leaves.
+The platform split and the native bootstrap have merged, and [native Linux host](./linux-native.md) is now the setup page.
+What remains is the Rex configuration running on Linux, the `BOM.md` host steps with drift checks, and the acceptance run on the Pi.
+
+## Decisions
+
+| Area | Decision | Why |
+|---|---|---|
+| OS | Ubuntu Server arm64 on the Pi 400 | Passes `linux_platform` as it is, and matches the image the container suite runs |
+| Entry point | `bootstrap-linux.sh` over `linux/native/` beside `linux/wsl/` (merged) | The shared `linux/lib/` gets its second consumer |
+| Sessions | A Rex personal server; the repo's `rex/init.lua` still runs on macOS only | Agent-aware close, leased clone and agent status work as on the Mac |
+| Access | Tailscale; agents reach the Pi over `ssh://` through the tailnet. OpenSSH stays enabled as the tested recovery route, restricted to intended clients in the tailnet policy | Recovery must not depend on a Rex server that may not come back |
+| Agents | Codex and OpenCode, installed from npm by the bootstrap (merged) | Internet APIs, or the Windows model through `qwen-38 connect` |
+| Android | Paseo for Android connects directly to the Pi's daemon over the tailnet | Rex has no Android client |
+| Credentials | Issued for the Pi only: a fine-grained GitHub token, agent logins made on the Pi, no packs, no vault | No disk encryption, so the Pi can reboot unattended |
+| Host steps | An ordered `BOM.md` section with read-only `dt` checks, not a root script | Same as the Herdr and Rex prerequisites; one-time setup gets no tests |
+| Reboot | The Rex server returns; running agents are lost | No resume policy yet |
+| Tests on the Pi | Single test files and `test-impact run` are expected to work; one `tests/run.sh --fast` is timed and its failures listed | Four older cores and storage are the limit, not memory. Not measured yet |
+
+The Pi never hosts a model; `qwen-38 auto-up` does nothing without model files.
+
+## Done
+
+- `dt` platform tokens come from `host_platform.classify_host()`: `mac`, `wsl`, `linux`, `windows`.
+- `bootstrap-linux.sh` with `--dry-run` and the `linux/native/` layer install the links, packages and harness parts, and refuse a WSL kernel and unsupported distros.
+- Codex, OpenCode and the Paseo CLI install from npm into `~/.local/bin` under a minimum-release-age window.
+- `linux-base`, `linux-harness` and `python-tooling` are the `dt` components for the host.
+
+## Steps
+
+Each remaining step is one branch and merges on its own.
+
+1. **Rex on Linux.**
+   `rex/cli.sh` and `rex/init.lua` run `rex` from PATH on Linux; `cli.sh` looks under `~/Library` today.
+   `rex/watch.lua` registers neither the desktop notice nor the appearance timer there, so it never queues a theme switch to an attached Mac client.
+   `utils/lib/rex.sh` and `rex_status` write and check app settings only on macOS, behind an explicit check.
+   Acceptance: a Linux test beside `tests/bootstrap/rex_setup_test.py`; the watcher and notify-router tests with a Linux input; every Mac Rex test unchanged.
+2. **Host steps, drift checks and docs.**
+   The `BOM.md` section below, three `dt` components with no apply (Tailscale with SSH, linger, Rex server), `PARITY.md` and the native Linux pages.
+3. **Acceptance on the Pi**, with the output recorded in the pull request that marks the BOM section verified.
+
+## Host steps for `BOM.md`
+
+Each gets a command and a check when step 2 writes the section.
+
+1. Ubuntu Server arm64 (24.04 or newer) on the Pi 400.
+2. Tailscale, then `tailscale up --ssh`.
+3. OpenSSH stays enabled for recovery; port 22 must be closed from a LAN device off the tailnet and restricted to intended clients in the tailnet policy.
+4. Tailnet policy: the Macs and the Android device to the Pi on 22, the Pi to the Windows host on its Serve port, and no broad allow-all grant left in place.
+5. Clone, then `bootstrap-linux.sh`.
+6. The Rex package (`install.sh --channel preview`, after reading its `--dry-run`), `loginctl enable-linger`, `rex server install`.
+7. The Paseo daemon: `paseo daemon set-password`, `daemon.listen` on the Tailscale address at port 6767, `paseo daemon start` ([Paseo over Tailscale](./linux-native.md#paseo-over-tailscale)).
+8. zram.
+9. Sign in to Codex and OpenCode on the Pi.
+10. Pi-only credentials, and the list for a lost Pi: revoke the token, sign out the agent logins, remove the Tailscale node.
+11. `qwen-38 connect <Windows Serve URL>`, then `qwen-38 status`.
+12. Automatic updates: when reboots happen, and that running agents are lost.
+13. On each Mac: **Add Remote Host…** in Rex with `ssh://<user>@<pi-tailnet-name>`.
+
+## Acceptance on the Pi
+
+- BOM steps, then `bootstrap-linux.sh` reports no change on a rerun; `dt` shows no drift and no pack.
+- From a Mac, a Rex session opens over `ssh://`; Codex with the remote Qwen provider and OpenCode with its remote provider each complete a tool call.
+- The Mac disconnects for at least 30 minutes during a running task; on reconnect the task is running or finished, with its scrollback.
+- A blocked agent shows as blocked in the Mac client.
+- The Android device connects through the Paseo daemon over the tailnet.
+- After a power cut the Pi answers Tailscale SSH and `rex server status` is running, with no login.
+- A tailnet device outside the grant cannot reach port 22, and neither can a LAN device off the tailnet.
+- One bootstrap test file and `test-impact run` after a one-file edit both finish; one `tests/run.sh --fast` is timed.
+- Memory with two agents running is recorded, and `BOM.md` states the limit found.
+
+If one fails: fix that layer; do not widen credentials or add a second backend to pass.
+
+## Rex on arm64
+
+Run on 2026-11-17 in `ubuntu:24.04` on arm64 (Docker on an M-series Mac), as an unprivileged user, on a `git archive` copy of the repo.
+
+- `rex-linux-arm64.tar.gz` from the preview channel matched the sha256 in the release list (`https://blob.superlogical.com/api/releases/rex/preview`).
+- `install.sh --user --tarball-file` installed `rex` 0.1.0-preview.21, API revision 18 (supports 0 to 18). The Mac evidence in `PARITY.md` is from preview.14.
+- `rex config check` with the unmodified `rex/init.lua`: exit 0, 178 bindings, 20 actions.
+- `rex new` made a session and `rex run` a block.
+- `rex/cli.sh` found no CLI, because it looks under `~/Library`.
+- The archive install has no `xterm-rex` terminfo entry; the package ships it.
+
+Not tested: running the config's actions, `wsl/rex_commands.py` and the watcher on Linux; an agent-hook record; systemd, linger and logout; a Mac client over `ssh://`; a preview.14 client against a newer server; the apt package.
+
+## Risks
+
+- Rex is beta, and `PARITY.md` gives it a keep-or-remove date of 2026-12-11. If it goes, the Pi needs another backend.
+- Without linger, logging out ends every Rex session.
+- The Pi 400 has 4 GB of RAM; the number of agents it can run is measured, not assumed.
+- The package rows and agent CLIs ran in the arm64 container, not on the board.
+
+## Later
+
+- Wake the Windows PC over the LAN from the Pi.
+- Accept incoming traffic from Windows.
+- One command to hand a task from a Mac to the Pi.
+- A push notice to the phone when an agent blocks.
+
+*See also: [native Linux host](./linux-native.md) · [sequenced delivery](./linux-native-plan.md) · [Qwen endpoint](../BOM.md#qwen-inference-endpoint)*
