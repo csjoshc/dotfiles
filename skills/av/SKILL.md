@@ -73,8 +73,10 @@ Handle the comment as any other request, editing the source file, not the page.
 ## Open the beads board
 
 `av board` renders the repo's beads issues as a page and opens it; a watcher rewrites it on `bd` changes, so the page stays current while it's open.
+The watcher ends half an hour after the last change; from then on, and for a board no one has open, the av server refreshes every board among its pages every 5 minutes.
 
 A `Run` button beside a next step or a finding (start, finish, hand back, reopen) has the av server run that step's one `bd` call on the bead, at one press: `bd update <id> --claim`, `bd close <id> --reason "Closed from the board"`, `bd unclaim <id>` or `bd reopen <id>`.
+A finding's button runs its fix the same way: a close, `bd reclaim --id <id>` for a quiet claim, or `bd update <id> --status open --assignee "" --force` for a quiet task in progress that carries no lease.
 It reaches no agent: the button shows what `bd` answered, and what `bd` refused is also said in the panel. The opposite button, or the opposite `bd` call, undoes it.
 The `Merge` button beside an open pull request merges nothing at the press: av's panel, outside the page, shows the pull request as `gh` reads it (repository, base branch, number, title, state), and nothing merges without `Confirm merge` there.
 The av server then checks it again (open, not a draft, mergeable, containing its base), or says in the panel which check stopped it.
@@ -87,11 +89,11 @@ The graph and the table run in dependency order (`bd dep add <later> <earlier>`)
 A bead tracks a pull request through `bd update <id> --external-ref gh-<number>`: the details link it and say whether it is open, a draft, merged or closed.
 
 `av board sweep` prints what on the board needs attention, one finding per line as `<bead or ->`, the rule and `<bd command or ->`, separated by tabs (`--json` adds the sentence saying what is wrong); the board lists the same findings under Needs attention.
-The rules: a live bead whose pull request merged, a claim with no update for 2 days, a live parent whose children are all closed, a `spec_id` naming a `.md` file that is not there, and beads closed 90 days ago or more.
+The rules: a live bead whose pull request merged, a live bead whose `/todo` ticket landed (its file says `Stage: COMPLETE`), a claim with no update for 2 days, a live parent whose children are all closed (unless its pull request is still open), a `spec_id` naming a `.md` file that is not there, and beads closed 90 days ago or more.
 `av board sweep` runs nothing. For a finding with a command, run the command from the project's root; for one without (`-`), ask the user what to do.
 Old closed beads take two commands: first `bd export -o <file>` under `.agent-local/archive/beads/`, and `bd prune` only once that export holds each of them (`bd import <file>` brings them back). The `bd prune` command deletes beads for good: run it only when the user says so.
-The board applies two of the fixes on its own, each time it is refreshed (every `av board`, and the watcher while the page is open): it closes a live bead whose pull request merged and that nothing keeps open, and it releases a claim with no update for 2 days.
-The bead says so: the close reason names the pull request (`PR #<number> merged`), and a released bead gets a note that the board released it. `bd reopen <id>` undoes the close and a new claim (`bd update <id> --claim`) the release; a note on a bead you still hold keeps its claim.
+The board applies three of the fixes on its own, each time it is refreshed (every `av board`, the watcher, and the av server's round every 5 minutes): it closes a live bead whose pull request merged or whose ticket landed, when nothing keeps it open, and it releases a claim with no update for 2 days.
+The bead says so: the close reason names the pull request (`PR #<number> merged`) or what landed (`landed <commit> on <branch>`), and a released bead gets a note that the board released it, written only once the tracker shows the release. `bd reopen <id>` undoes the close and a new claim (`bd update <id> --claim`) the release; a note on a bead you still hold keeps its claim.
 A fix `bd` refuses stays a finding, and so does every other rule.
 
 `av board --all` opens the hub: one row for each repo whose board av has opened, with its task counts by state, its findings, its last update and a link to that board; it is written when the command runs, is not kept current, and has no `Run` or `Merge` buttons.
