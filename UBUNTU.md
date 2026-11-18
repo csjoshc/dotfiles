@@ -25,8 +25,9 @@ After work completes, clean up your own disposable build output once no job is u
 - Use the repository's long-running command workflow to record output and exit status.
   For a memory-heavy build, run the build command in a named user scope, for example with `systemd-run --user --scope --unit=project-build -p MemoryHigh=1536M -p MemoryMax=2G -- make -j1`.
   These are starting limits for a 4 GiB host.
-  A build unable to fit can be killed inside the scope.
-  Inspect the unit before retrying or moving the job to a larger box.
+  If a build hits its limit, stop the whole build scope, confirm its processes are gone, and keep the log.
+  Move the build to a larger host or reduce its memory use before another attempt.
+  The queue and limits apply only to jobs launched with those options.
   https://www.freedesktop.org/software/systemd/man/latest/systemd.resource-control.html
 
 ## After jobs and once a week
@@ -46,6 +47,18 @@ After work completes, clean up your own disposable build output once no job is u
   Use `journalctl --disk-usage` to check log growth and keep previous-boot evidence through incident review.
   Use package-manager or container-specific previews before removing packages or images.
   Exclude volumes and user data from routine pruning.
+
+## Planned automation
+
+Validate the shared build queue and hard memory limits on the Pi before enabling pane-close or stale-session cleanup.
+The canary should stop an over-limit build while SSH and Paseo remain responsive.
+Storage stalls need a separate check.
+
+There is no daily stale-session cleanup enabled.
+Start any future daily review in report-only mode.
+A managed session needs at least 48 hours of verified inactivity, with no attachment, active turn, running or queued job, or keep marker, to be eligible.
+Recheck those conditions just before closing and skip unknown state.
+Preserve session history, worktrees, and diagnostic logs.
 
 ## CLI tools
 
