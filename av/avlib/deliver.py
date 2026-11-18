@@ -298,10 +298,15 @@ def pane_session(rex_block: str, agent: str | None) -> tuple[str | None, list[st
 
 
 def _kept_page(row: str) -> str | None:
-    """The page a project's board already has, when `row` is one: a board has one page, so its address
+    """The page a board or the hub already has, when `row` is one: each is one page, so its address
     is the same at every opening. Any other subject gets a page per opening."""
     read = subjects.read(row)
-    project = board.project_of(Path(read.path)) if isinstance(read, subjects.File) else None
+    if not isinstance(read, subjects.File):
+        return None
+    path = Path(read.path)
+    if board.is_hub(path):
+        return board.hub_page()
+    project = board.project_of(path)
     return board.registered().get(project) if project else None
 
 
@@ -340,7 +345,7 @@ def show(
     journal.parent.mkdir(parents=True, exist_ok=True)
     journal.touch(exist_ok=True)
     signed = core.sign(page_id)
-    url = f"http://{shell_host(page_id, row)}/p/{signed}/"
+    url = f"http://{content.shell_host(page_id, row)}/p/{signed}/"
     if route != "/":
         # The shell's own URL says where its frame opens: a page's row holds its subject and no more.
         url += f"?route={urllib.parse.quote(route, safe='')}"
@@ -348,10 +353,3 @@ def show(
     if sid and try_flush(subject):
         publish_thread(subject)
     return {"url": url, "id": signed, "agent": sid}
-
-
-def shell_host(page_id: str, subject: str) -> str:
-    """host:port of a page's shell, the one address its routes on the shell port answer under: the
-    page's own hostname for an HTML page or an app, 127.0.0.1 for a markdown doc."""
-    host = content.hostname(page_id) if content.framed(subjects.read(subject)) else core.HOST
-    return f"{host}:{core.page_port()}"

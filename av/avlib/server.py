@@ -117,9 +117,10 @@ BOARDS_EVERY = 300.0
 
 def sweep_boards() -> list[Path]:
     """Refresh the board of each repo that has one among av's pages, as `av board` does: the sweep's
-    safe fixes, then the page, which reloads where it is open. The projects refreshed. A board whose
-    own watcher runs is left to it, which looks every two seconds. One that cannot be refreshed is
-    said in the log, and the others still are."""
+    safe fixes, then the page, which reloads where it is open. The hub goes with them: its counts are
+    of what the round left, so it is written again while it is among av's pages. The projects
+    refreshed. A board whose own watcher runs is left to it, which looks every two seconds. One that
+    cannot be refreshed is said in the log, and the others still are."""
     done = []
     for project in board.registered():
         if _RETIRED.is_set():
@@ -132,6 +133,11 @@ def sweep_boards() -> list[Path]:
             done.append(project)
         except Exception as e:  # noqa: BLE001 - whatever it is, the next round tries this board again
             print(f"av: the board of {project} was not refreshed: {e!r}", flush=True)
+    if board.hub_page() is not None:
+        try:
+            board.write_hub()
+        except Exception as e:  # whatever it is, the next round writes it again
+            print(f"av: the hub was not refreshed: {e!r}", flush=True)
     return done
 
 
@@ -588,7 +594,7 @@ class Page(_Handler):
         page_id = core.verify(signed)
         subject = registry.load_pages().get(page_id) if page_id else None
         loopback = f"{core.HOST}:{core.page_port()}"
-        own = deliver.shell_host(page_id, subject) if page_id and subject else loopback
+        own = content.shell_host(page_id, subject) if page_id and subject else loopback
         host = self.headers.get("Host", "")
         if host != own:
             # A tab opened before HTML pages had hostnames is at 127.0.0.1: its page is sent on to the
@@ -749,7 +755,7 @@ class Content(_Handler):
     def _forward(self, page_id: str, spelling: str, app: subjects.App) -> None:
         self._uncount()
         frame_host = f"{content.hostname(page_id)}:{core.content_port()}"
-        transport.serve(self, frame_host, f"http://{deliver.shell_host(page_id, spelling)}", app.origin, core.ports())
+        transport.serve(self, frame_host, f"http://{content.shell_host(page_id, spelling)}", app.origin, core.ports())
 
     def do_GET(self) -> None:
         page = self._page()
@@ -775,7 +781,7 @@ class Content(_Handler):
             # No charset: the document says which it is in.
             self.send_header("Content-Type", "text/html")
             # Only the page's own shell may put it in a frame.
-            shell = deliver.shell_host(page_id, spelling)
+            shell = content.shell_host(page_id, spelling)
             self.send_header("Content-Security-Policy", f"frame-ancestors http://{shell}")
         else:
             self.send_header("Content-Type", MIME.get(target.suffix.lower(), "application/octet-stream"))

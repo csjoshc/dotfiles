@@ -96,7 +96,8 @@ The board applies three of the fixes on its own, each time it is refreshed (ever
 The bead says so: the close reason names the pull request (`PR #<number> merged`) or what landed (`landed <commit> on <branch>`), and a released bead gets a note that the board released it, written only once the tracker shows the release. `bd reopen <id>` undoes the close and a new claim (`bd update <id> --claim`) the release; a note on a bead you still hold keeps its claim.
 A fix `bd` refuses stays a finding, and so does every other rule.
 
-`av board --all` opens the hub: one row for each repo whose board av has opened, with its task counts by state, its findings, its last update and a link to that board; it is written when the command runs, is not kept current, and has no `Run` or `Merge` buttons.
+`av board --all` opens the hub: one row for each repo whose board av has opened, with its task counts by state, its findings, its last update and a link to that board; the server's board round writes it again, and it has no `Run` or `Merge` buttons.
+A link between av's pages moves the one tab it is in: the shell follows it in place of the page it shows, so the board's `Boards` link and the hub's `Open board` are a walk back and forth (a modified click opens a new tab, as it does on any link).
 
 The board shows only what `bd` holds, and nothing writes a bead for you. When you work on one, say so in the tracker as you go:
 

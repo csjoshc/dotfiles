@@ -22,7 +22,10 @@ it closed in (`months`), written beside the board like a ticket's page. A month 
 when a task of its month does, and runs no step: its tasks' commands are there to copy.
 
 `av board --all` writes the hub: one row for each repo whose board is among av's pages, with its
-counts and a link to that board. It is written once per run, with no watcher, and has no button that runs a step or opens a merge.
+counts and a link to that board. The server's board sweep writes it again on its rounds, since its
+counts are of what the sweep leaves. Its link and each page's back to it are shell addresses: a click
+is the shell's to follow in the same tab, a framed page having no way to move the page around it, and
+a modified click opens a tab. The hub has no button that runs a step or opens a merge.
 """
 
 from __future__ import annotations
@@ -30,6 +33,7 @@ from __future__ import annotations
 import fcntl
 import itertools
 import json
+import os
 import re
 import subprocess
 import sys
@@ -39,7 +43,7 @@ from html import escape
 from pathlib import Path
 from typing import IO
 
-from avlib import core, pages, pulls, registry, render, subjects, sweep
+from avlib import content, core, pages, pulls, registry, render, subjects, sweep
 
 POLL = 2.0  # seconds between bd reads in the watcher
 IDLE = 30 * 60.0  # seconds without a change or an `av board` before the watcher ends
@@ -803,9 +807,9 @@ def _tab(data: dict, run: str, title: str, ids: set[str]) -> str:
     )
 
 
-def _month_tabs(data: dict, month: str) -> str:
+def _month_tabs(data: dict, month: str, hub: str = "") -> str:
     """A month page's tabs: every month with how many closed in it, beside the way back to the board's
-    Done view, which stays in sight while the months scroll."""
+    Done view and, when `hub` names it, the hub — all in sight while the months scroll."""
     tabs = ""
     for name, shut in months(data).items():
         current = ' aria-current="page"' if name == month else ""
@@ -815,22 +819,25 @@ def _month_tabs(data: dict, month: str) -> str:
         )
     return (
         f'<div class="orch-months"><a class="orch-run" href="{_INDEX}#run=done">{_icon("back")}Board</a>'
-        f'<nav class="orch-nav" aria-label="Closed tasks by month">{tabs}</nav></div>'
+        f'{_back_to_hub(hub)}<nav class="orch-nav" aria-label="Closed tasks by month">{tabs}</nav></div>'
     )
 
 
-def page(data: dict, project_name: str, month: str | None = None) -> str:
+def page(data: dict, project_name: str, month: str | None = None, hub: str = "") -> str:
     """The board's page, or with `month` the page of what closed in that month: the same list and side
-    panel over one view, with the months as its tabs and no button that runs a step."""
+    panel over one view, with the months as its tabs and no button that runs a step. `hub` is the
+    hub's address for the link back to it, when the hub is among av's pages."""
     title = f"{escape(project_name)} board"
     if month is None:
         views = runs(data)
         tabs = ""
         if len(views) > 1:
             tabs = '<nav class="orch-nav" aria-label="Views">' + "".join(_tab(data, *view) for view in views) + "</nav>"
+        if hub:
+            tabs = f'<div class="orch-months">{_back_to_hub(hub)}{tabs}</div>'
     else:
         views = [("done", f"Done, {_month_label(month)}", {i["id"] for i in months(data).get(month, [])})]
-        tabs = _month_tabs(data, month)
+        tabs = _month_tabs(data, month, hub)
         title = f"{escape(views[0][1])} · {title}"
     stack = "".join(_view(data, run, name, ids, hidden=n > 0, month=month) for n, (run, name, ids) in enumerate(views))
     # Only what a view lists: a row is the one way to a task's details, and a tracker keeps every task it closed.
@@ -874,14 +881,16 @@ def page(data: dict, project_name: str, month: str | None = None) -> str:
 """
 
 
-def spec_page(spec: str, path: Path, beads: list[str], home: dict[str, str] | None = None) -> str:
+def spec_page(spec: str, path: Path, beads: list[str], home: dict[str, str] | None = None, hub: str = "") -> str:
     """A ticket's markdown file as a page beside the board, so a card can link to it and a comment
-    on it reaches the same thread. Each of its tasks is linked on the page that lists it (`homes`)."""
+    on it reaches the same thread. Each of its tasks is linked on the page that lists it (`homes`),
+    and `hub` is the hub's address for a second way back, when the hub is among av's pages."""
     try:
         body = render.render_markdown(path)
     except (RuntimeError, subprocess.CalledProcessError):
         body = f"<pre>{escape(path.read_text(errors='replace'))}</pre>"
     back = "".join(f'<a class="orch-ref" href="{escape((home or {}).get(b, _INDEX))}#task={escape(b)}">{_code(b)}</a>' for b in beads)
+    boards = f'<a class="orch-back orch-copy" href="{escape(hub)}">{_icon("back")}<span>Boards</span></a>' if hub else ""
     return f"""<!doctype html>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -889,7 +898,7 @@ def spec_page(spec: str, path: Path, beads: list[str], home: dict[str, str] | No
 <style>{pages.colour_variables()}{_CSS}</style>
 <body>
 <main class="orch-main orch-spec">
-<nav class="orch-nav"><a class="orch-back orch-copy" href="{_INDEX}">{_icon("back")}<span>Board</span></a></nav>
+<nav class="orch-nav"><a class="orch-back orch-copy" href="{_INDEX}">{_icon("back")}<span>Board</span></a>{boards}</nav>
 <section class="orch-panel">
 <div class="orch-section-bar"><h2><code>{escape(spec)}</code></h2><span class="orch-relation"><dd>{back}</dd></span></div>
 <div class="orch-doc">{body}</div>
@@ -1188,18 +1197,20 @@ def refresh(project: Path, path: Path | None = None, now: datetime | None = None
         return path
     path.parent.mkdir(parents=True, exist_ok=True)
     wanted, home = set(), homes(data)
+    # The hub's address for the pages' links back to it, when it is among av's pages; "" when not.
+    hub = _hub_url()
     for spec, source in data["specs"].items():
         beads = sorted(i["id"] for i in data["issues"] if i.get("spec_id") == spec)
         wanted.add(spec_page_name(spec))
-        _write(path.with_name(spec_page_name(spec)), spec_page(spec, source, beads, home))
+        _write(path.with_name(spec_page_name(spec)), spec_page(spec, source, beads, home, hub))
     for month in months(data):
         wanted.add(month_page_name(month))
-        _write(path.with_name(month_page_name(month)), page(data, project.name, month))
+        _write(path.with_name(month_page_name(month)), page(data, project.name, month, hub))
     # A ticket no task names any more, and a month nothing closed in any more, lose their pages.
     for old in (*path.parent.glob("spec-*.html"), *path.parent.glob("done-*.html")):
         if old.name not in wanted:
             old.unlink()
-    _write(path, page(data, project.name))
+    _write(path, page(data, project.name, hub=hub))
     # Last: a snapshot says the page is current, so a write that failed above is done again.
     snapshot_path(path).write_text(text)
     return path
@@ -1271,6 +1282,51 @@ def hub_path() -> Path:
     return core.state_dir() / "hub" / "index.html"
 
 
+def is_hub(path: Path) -> bool:
+    """Whether a file is the hub page, in the one place `hub_path` puts it."""
+    try:
+        return os.path.samefile(path, hub_path())
+    except OSError:  # one of the two is gone: it is no page of av's then
+        return False
+
+
+def hub_page() -> str | None:
+    """The page id the hub was last opened under, when its file is still there: like a board, it is
+    one page, kept at one address by `_kept_page`, so a link back to it keeps its one target."""
+    found = None
+    for page_id, row in registry.load_pages().items():
+        subject = subjects.read(row)
+        if isinstance(subject, subjects.File) and is_hub(Path(subject.path)):
+            found = page_id  # a later row is a later opening
+    return found
+
+
+def _hub_url() -> str:
+    """The hub page's address, when the hub is among av's pages: the link the boards' pages carry
+    back to it. "" when it is not."""
+    page_id = hub_page()
+    return content.page_url(page_id, str(hub_path())) if page_id else ""
+
+
+def write_hub() -> Path:
+    """`av board --all` without the opening: write the hub page over every board among av's pages,
+    each linked by the page that board already has, and answer its path."""
+    repos = []
+    for project, page_id in registered().items():
+        got = collect(project)
+        url = content.page_url(page_id, str(page_path(project)))
+        repos.append({"project": project, "url": url, "data": got[1] if got else None})
+    path = hub_path()
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(hub(repos, datetime.now(UTC)))
+    return path
+
+
+def _back_to_hub(hub: str) -> str:
+    """A page's link back to the hub, when `hub` names it; "" when the hub is not among av's pages."""
+    return f'<a class="orch-run" href="{escape(hub)}">{_icon("back")}Boards</a>' if hub else ""
+
+
 def registered() -> dict[Path, str]:
     """project -> the page id its board was last opened under, for each board page among av's pages
     whose file is still there. The page registry is the list: no second one is kept."""
@@ -1297,11 +1353,9 @@ def hub(repos: list[dict], written: datetime) -> str:
             cells = "".join(f'<td class="orch-mono">{states.count(s)}</td>' for s in _STATES)
             last = max((i.get("updated_at") or "" for i in data["issues"]), default="")
             cells += f'<td class="orch-mono">{len(data["findings"])}</td><td>{_ago(last) or "—"}</td>'
-        # The page is framed: the board opens in a tab of its own, under the page it already has.
-        link = (
-            f'<a class="orch-ref" href="{escape(repo["url"])}" target="_blank" rel="noopener" '
-            f'aria-label="Open the board of {name}">Open board</a>'
-        )
+        # A link to another of av's pages: a click is the shell's to follow in the same tab — a
+        # framed page may not move the page around it — a modified one opens a tab of its own.
+        link = f'<a class="orch-ref" href="{escape(repo["url"])}" aria-label="Open the board of {name}">Open board</a>'
         out.append(f'<tr><td><code translate="no" title="{escape(str(project))}">{name}</code></td>{cells}<td>{link}</td></tr>')
     heads = "".join(f'<th scope="col">{_mark(s)}{_STATES[s]}</th>' for s in _STATES)
     return f"""<!doctype html>
@@ -1316,7 +1370,7 @@ def hub(repos: list[dict], written: datetime) -> str:
 <div class="orch-section-bar"><h2>Repos</h2><span class="orch-section-meta">{len(out)} repo{"" if len(out) == 1 else "s"}</span></div>
 <div class="orch-hub-scroll"><table class="orch-table orch-hub"><thead><tr><th scope="col">Repo</th>{heads}<th scope="col">Findings</th>
 <th scope="col">Updated</th><th scope="col">Board</th></tr></thead><tbody>{"".join(out)}</tbody></table></div>
-<p class="orch-hint orch-small orch-muted">Written {_ago(written.isoformat())}, and not kept current: <code>av board --all</code> writes it again.</p>
+<p class="orch-hint orch-small orch-muted">Written {_ago(written.isoformat())}; the server's board sweep writes it again, and so does <code>av board --all</code>.</p>
 </section>
 </main>
 <script>{_ago_js()}ago(); setInterval(ago, 60000);</script>

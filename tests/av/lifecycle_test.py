@@ -556,6 +556,36 @@ def test_a_board_that_cannot_be_refreshed_does_not_stop_the_servers_sweep(world:
     assert capsys.readouterr().out.count("bd gave no answer") == 2
 
 
+def _hub_counts(html: str) -> list[str]:
+    """The counts the hub's row shows, in the head's order: the states (Done first), then findings."""
+    row = re.search(r"<tbody><tr>(.*?)</tr>", html, re.DOTALL)
+    assert row
+    return re.findall(r"<td[^>]*>(\d+)</td>", row.group(1))
+
+
+def test_the_sweep_writes_the_hub_while_it_is_among_avs_pages(world: World, fixes):
+    """The round that refreshes the boards writes the hub again, so its counts move with them."""
+    from avlib import registry, server
+
+    world.bd.create("one task", external_ref="gh-7")
+    world.gh[7] = "open"
+    assert board.refresh(world.root) == board.page_path(world.root)
+    registry.save_page("b", str(board.page_path(world.root)))
+    # The hub as `av board --all` left it, with the task still open.
+    board.write_hub()
+    registry.save_page("h", str(board.hub_path()))
+    assert _hub_counts(board.hub_path().read_text())[0] == "0"
+    # The pull merges on GitHub: the sweep closes the task and the hub's Done column moves.
+    world.gh[7] = "merged"
+    assert server.sweep_boards() == [world.root]
+    assert _hub_counts(board.hub_path().read_text())[0] == "1"
+    # And one not among av's pages is left alone: a stale row of a file that is gone writes nothing.
+    board.hub_path().unlink()
+    registry.save_page("gone", str(board.hub_path()))
+    assert server.sweep_boards() == [world.root]
+    assert not board.hub_path().exists()
+
+
 def test_the_server_sweeps_its_boards_on_a_timer_until_it_retires(monkeypatch: pytest.MonkeyPatch):
     import threading
 

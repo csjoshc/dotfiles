@@ -19,7 +19,6 @@ import sys
 import time
 import urllib.parse
 import urllib.request
-from datetime import UTC, datetime
 from pathlib import Path
 from typing import NoReturn
 
@@ -29,7 +28,6 @@ sys.path.insert(0, str(HERE))
 from avlib import (  # noqa: E402
     board,
     core,
-    deliver,
     diff,
     harness,
     proxy,
@@ -314,18 +312,11 @@ def cmd_board(args: argparse.Namespace) -> None:
 def open_hub(args: argparse.Namespace) -> None:
     """`av board --all`: every repo with a board among av's pages, on one page written now. Each repo
     is read with the `bd` calls its own board makes, and linked by the page that board already has: a
-    new page for it would bind another repo's board to this session."""
-    boards = board.registered()
-    if not boards:
+    new page for it would bind another repo's board to this session. The page the hub keeps is the
+    link every board carries back to it."""
+    if not board.registered():
         die("no board is registered with av; run av board in a repo first")
-    repos = []
-    for project, page_id in boards.items():
-        got = board.collect(project)
-        host = deliver.shell_host(page_id, str(board.page_path(project)))
-        repos.append({"project": project, "url": f"http://{host}/p/{core.sign(page_id)}/", "data": got[1] if got else None})
-    path = board.hub_path()
-    path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(board.hub(repos, datetime.now(UTC)))
+    path = board.write_hub()
     # The file, for `av message respond`; stdout stays the page URL alone.
     print(f"av: hub page {path}", file=sys.stderr)
     open_surface(path, args)
