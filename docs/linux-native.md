@@ -22,12 +22,13 @@ dt
 
 Run as the login user with sudo available for apt.
 Ubuntu owns the system packages and Python; the distro's `/usr/bin/python3` must be 3.12 or newer.
-The package lists are in `linux/native/`. Upstream binaries are checked against the release's SHA256.
+The package lists are in `linux/native/`. Release archives are checked against the release's SHA256.
+Bootstrap installs Codex and OpenCode from their official npm packages into `~/.local/bin` and configures their hooks.
 Setup links the Linux shell and shared configuration, preserves the local Git identity and credentials, and backs up differing files before linking.
 Start `zsh -l` to use the shell setup. Changing the account's login shell is optional.
 Check `dt` after later pulls and run `dt up` to apply components that offer automatic reconciliation.
 Run `dt setup` when `linux-base` needs a relink or package install.
-If agent CLIs are installed later, run `dt setup --no-packages` to register their hooks. Sign in to each agent on the Pi.
+Sign in to each agent on the Pi after setup.
 
 ## Rex personal server
 

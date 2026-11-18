@@ -224,8 +224,17 @@ linux_install_packages() {
     [[ -n $name && $name != \#* ]] || continue
     if linux_probe "$name" "$minimum"; then continue; fi
     if ((DRY)); then printf 'would install %s (%s, minimum %s)\n' "$name" "$repo" "$minimum"; continue; fi
-    if [[ $repo == uv ]]; then uv tool install pre-commit || return;
-    else linux_release_install "$name" "$minimum" "$repo" "$tag" "$asset" "$layout" || return; fi
+    case $repo in
+      uv) uv tool install pre-commit || return ;;
+      npm)
+        linux_command npm || { linux_package_error 'Linux npm is required; repair your Node installation'; return 1; }
+        [[ ! -e $HOME/.local/bin/$name && ! -L $HOME/.local/bin/$name ]] || {
+          linux_package_error "refusing to replace $HOME/.local/bin/$name; repair/remove it then rerun"; return 1;
+        }
+        npm install -g --prefix "$HOME/.local" --no-audit --no-fund --ignore-scripts --loglevel=error "$asset" || return
+        ;;
+      *) linux_release_install "$name" "$minimum" "$repo" "$tag" "$asset" "$layout" || return ;;
+    esac
     hash -r
     linux_probe "$name" "$minimum" || { linux_package_error "$name installation did not provide a compatible command"; return 1; }
   done < "${LINUX_PACKAGE_DIR:-$REPO/wsl}/packages.tsv"

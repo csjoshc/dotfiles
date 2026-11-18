@@ -1,4 +1,4 @@
-# command|minimum|repository|tag|asset (arch substitutions)|layout
+# command|minimum|source|tag|release asset (arch substitutions) or package name|layout
 uv|0.6.0|astral-sh/uv|latest|uv-{rust}-unknown-linux-gnu.tar.gz|binary
 node|22.0.0|nodejs|lts|node-{tag}-linux-{node}.tar.xz|tree
 pre-commit|4.0.0|uv|latest|-|tool
@@ -8,3 +8,5 @@ starship|1.20.0|starship/starship|latest|starship-{rust}-unknown-linux-musl.tar.
 fresh|0.5.8|sinelaw/fresh|latest|fresh-editor-{rust}-unknown-linux-musl.tar.gz|binary
 gitleaks|8.20.0|gitleaks/gitleaks|latest|gitleaks_{version}_linux_{node}.tar.gz|binary
 skillshare|0.28.2|runkids/skillshare|latest|skillshare_{version}_linux_{go}.tar.gz|binary
+codex|0.169.0|npm|latest|@openai/codex|tool
+opencode|2.2.3|npm|latest|@opencode/cli|tool
