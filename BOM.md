@@ -178,7 +178,7 @@ Link targets are relative to each destination where the platform supports it.
 | `wezterm/omp/wezterm-notify.js` | `~/.omp/agent/extensions/wezterm-notify.js` | `harness/apply.py omp.notify` (Mac) |
 | `wezterm/omp/herdr-state.js` | `extensions/herdr-state.js` in `~/.omp/agent` and each pack OMP profile | `harness/apply.py omp.herdr` (Mac and WSL) |
 | `theme/claude-orange.json` | `~/.claude/themes/claude-orange.json` | `bootstrap.sh` |
-| `freebuff/agents/buffy-subagents.ts` | `~/.agents/buffy-subagents.ts` (overrides the bundled root template, adding `spawn_agents`) | `bootstrap.sh` / `bootstrap-wsl.sh` |
+| `freebuff/agents/buffy-subagents.ts` | `~/.agents/buffy-subagents.ts` (overrides the bundled root template, adding `spawn_agents` and the `av` check) | `bootstrap.sh` / `bootstrap-wsl.sh` |
 | `freebuff/agents/explorer.ts` | `~/.agents/explorer.ts` (read-only search subagent) | `bootstrap.sh` / `bootstrap-wsl.sh` |
 | `freebuff/agents/verifier.ts` | `~/.agents/verifier.ts` (runs checks and reports) | `bootstrap.sh` / `bootstrap-wsl.sh` |
 | `freebuff/launch.py` | `~/.local/bin/freebuff-worktree` (claims a worktree, then opens Freebuff with `--cwd`) | `bootstrap.sh` / `bootstrap-wsl.sh` |
@@ -413,11 +413,15 @@ Inspired by github.com/david-crespo/ah's doc/page slice, reimplemented in stdlib
     Codex's sandbox blocks the loopback port `av` talks to, so the agent asks to run `av` outside it; approving the prefix `av` once covers every later `av` command (`~/.codex/rules/default.rules`).
     Checked against codex-cli 0.169.0 on a Mac, with and without its shared server.
   - Devin: `devin.av` runs `av hook agent --harness devin` on SessionStart, UserPromptSubmit, Stop and SessionEnd. Devin has no inbox, so the hook hands over the held requests: with the next prompt, or by blocking a Stop when one was filed mid-turn. An idle Devin session gets nothing until the user sends it a message.
+  - Freebuff: it has no hooks, so the step handler of its root template (`freebuff/agents/buffy-subagents.ts`) runs `av hook agent --harness freebuff` before the first step of a turn and again each time the agent would stop.
+    What that prints enters the turn as a user message, so like Devin an idle session gets nothing until the user sends it a message.
+    One Freebuff process is one session, named by its pid; `freebuff --agent` skips the template and with it the check.
+    Checked against Freebuff's agent runtime at the pinned snapshot `5d8bd24`, not in a signed-in session.
   - omp: `omp.av` links `av/adapters/omp/av-inbox.js` into every profile's `extensions/`; it binds an inbox socket under `~/.local/state/av/inbox/` and reports the session through the same hook.
   - opencode: no setup. `av` posts to the background service named in `~/.local/state/opencode/service.json`. With no hooks, a request held while the service was down goes out with the next request or `av doc`.
 - `skills/av/SKILL.md` tells an agent in any harness when to open a page and how to answer its requests, and lists the limits of pages and of the app view.
 - The av server restarts itself onto changed code: about a second after `av/av.py` or a file of `av/avlib/` changes on disk (a pull, an edit), and once no request is in flight (a step, a merge with its dialog and fast-forward, any API call; an open page's event stream and a request forwarded to an app do not count), it starts a process running the new code on its own three listening sockets and exits when that one says it serves, so no request is refused; open pages reconnect and reload. A start that fails (the new code does not load, cannot listen, or says nothing in 10 seconds) leaves the old process serving its own code, with one `av: restart onto ... failed` line in `~/.local/state/av/server.log`, and that version is not tried again until the code changes once more. `/health` answers the version a process runs; `av server stop` still stops it.
-- Finding a shell's agent is Rex-only (`REX_BLOCK`). A page a Claude Code, Codex or opencode agent opens itself binds through the session id they export (`CLAUDE_CODE_SESSION_ID`, `CODEX_THREAD_ID`, `OPENCODE_SESSION_ID`) and works in any terminal; Devin and omp export none, so theirs binds through the harness process above the command, whose pid the hook or extension reported.
+- Finding a shell's agent is Rex-only (`REX_BLOCK`). A page a Claude Code, Codex or opencode agent opens itself binds through the session id they export (`CLAUDE_CODE_SESSION_ID`, `CODEX_THREAD_ID`, `OPENCODE_SESSION_ID`) and works in any terminal; Devin, Freebuff and omp export none, so theirs binds through the harness process above the command, whose pid the hook, template or extension reported.
 
 ## Tickets (beads)
 
