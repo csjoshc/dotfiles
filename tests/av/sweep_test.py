@@ -280,6 +280,19 @@ def test_a_landed_finding_with_a_command_is_applied():
     assert calls == [["bd", "close", "p-1", "--reason", "landed abc1234 on feat/x"]]
 
 
+def test_a_task_whose_close_was_taken_is_not_released_as_well():
+    close = _found("p-1", "merged", 'bd close p-1 --reason "PR #417 merged"')
+    release = _found("p-1", "stale-claim", 'bd update p-1 --status open --assignee "" --force')
+    calls, run = _runner()
+    assert sweep.apply([close, release], run) == [close] and [argv[1] for argv in calls] == ["close"]
+    # A close bd refused leaves the quiet claim to be let go.
+    calls, run = _runner(refuse=("close",))
+    assert sweep.apply([close, release], run) == [release] and [argv[1] for argv in calls] == ["close", "update"]
+    # A lease time that is no text is no time: read as a lease still, with no error.
+    odd = _issue("p-2", status="in_progress", updated_at="2026-11-10T12:00:00Z", lease_expires_at=1767000000)
+    assert sweep.findings(_data([odd]), NOW) == []
+
+
 def test_only_the_safe_fixes_are_ever_run():
     # red-first: exempt preservation; renamed now that three rules are applied: the others still run nothing.
     found = [

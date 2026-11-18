@@ -40,7 +40,7 @@ def _age(stamp: str | None, now: datetime) -> timedelta | None:
     """How long ago bd's timestamp was, or None when it is missing or not a time."""
     try:
         then = datetime.fromisoformat(stamp or "")
-    except ValueError:
+    except (ValueError, TypeError):
         return None
     return now - (then if then.tzinfo else then.replace(tzinfo=UTC))
 
@@ -132,9 +132,7 @@ def findings(data: dict, now: datetime) -> list[dict]:
         closing = _closing(i, data) if live else None
         if closing:
             find(bead, *closing)
-        # A task that gets its close is not also let go: a release after the close would be noted on a
-        # task no one released, and the one for a task with no lease sets its status back to open.
-        if not (closing and closing[2]) and (stale := _stale(i, now)):
+        if stale := _stale(i, now):
             find(bead, "stale-claim", *stale)
         kids = children.get(bead, [])
         # A parent whose pull request is open waits for the merge, and the merge closes it: `todo.py link`
@@ -156,8 +154,18 @@ def apply(found: list[dict], run: Callable[[list[str]], bool]) -> list[dict]:
     """Run the fix of each finding of an `APPLIED` rule that has a command; the ones bd accepted.
     `run` takes the call as argv and says whether bd took it. A refused fix stays a finding. Accepted
     is not yet done: bd answers 0 to a reclaim that released nothing (a lease renewed since the tracker
-    was read, one another replica granted), which only the tracker read again tells (`note_released`)."""
-    return [f for f in found if f["rule"] in APPLIED and f["command"] and run(shlex.split(f["command"]))]
+    was read, one another replica granted), which only the tracker read again tells (`note_released`).
+    A task whose close bd took is not also let go: its release would run on a closed task, where the
+    one for a task with no lease sets the status back to open. A close bd refused leaves the release."""
+    applied: list[dict] = []
+    closed: set[str] = set()
+    for f in found:
+        if f["rule"] not in APPLIED or not f["command"] or f["bead"] in closed or not run(shlex.split(f["command"])):
+            continue
+        applied.append(f)
+        if f["rule"] != "stale-claim":
+            closed.add(f["bead"])
+    return applied
 
 
 def note_released(applied: list[dict], data: dict, run: Callable[[list[str]], bool]) -> bool:

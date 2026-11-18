@@ -419,7 +419,7 @@ def test_a_task_that_is_done_and_quiet_is_closed_and_not_released_as_well(world:
     world.bd.run(f"bd update {merged} --status in_progress")  # by hand: it carries no lease
     world.gh[7] = "merged"
     world.bd.pass_time(days=3)
-    assert sorted(world.findings()) == sorted([(landed, "landed"), (merged, "merged")])
+    assert sorted(world.findings()) == sorted([(landed, "landed"), (landed, "stale-claim"), (merged, "merged"), (merged, "stale-claim")])
     _refreshed(world)
     # One close each. A release after the close would be noted on a task no one let go, and the one
     # for a task with no lease sets its status back to open.
