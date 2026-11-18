@@ -168,14 +168,17 @@ def windows_runtime(argv: list[str]) -> int:
         script = subprocess.check_output(["wslpath", "-w", str(REPO / "llm/windows_local_llm.ps1")],
                                          text=True, timeout=10).strip()
         if argv and argv[0] in {"install", "pull", "up", "check", "has-model", "auto-up"}:
-            tier = need_tier()
-            model = tier_dir(tier) / tier["model"]
-            if model.is_file():
+            tier = pick_tier(host_info())
+            model = tier_dir(tier) / tier["model"] if tier else None
+            if model and model.is_file():
                 windows_model = subprocess.check_output(["wslpath", "-w", str(model)], text=True, timeout=10).strip()
                 argv = [*argv, "-ModelPath", windows_model]
         timeout = 1800 if argv and argv[0] in {"install", "pull", "install-server"} else 240
         result = subprocess.run(["pwsh.exe", "-NoProfile", "-ExecutionPolicy", "Bypass",
                                  "-File", script, *argv], check=False, timeout=timeout)
+        if result.returncode == 0 and argv and argv[0] in {"up", "status"} and not healthy():
+            print("Windows server is unreachable from WSL; check that mirrored networking is active.", file=sys.stderr)
+            return 1
         return result.returncode
     except (OSError, subprocess.TimeoutExpired) as exc:
         print(f"Windows local model command failed: {exc}", file=sys.stderr)
@@ -382,7 +385,7 @@ def main(argv: list[str]) -> int:
     if delegate:
         if argv and argv[0] == "install-server":
             argv = ["install"]
-        return windows_runtime(argv)
+        return windows_runtime(argv or ["up"])
     if (is_windows_wsl() and is_llama_alias() and argv
             and argv[0] in {"up", "status", "auto-up"}):
         result = windows_runtime(["fallback-check", argv[0]])

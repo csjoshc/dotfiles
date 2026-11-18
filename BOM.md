@@ -73,7 +73,8 @@ Every normal bootstrap links the `qwen-38` inference CLI and reconciles its Open
 `dt setup --local-llm` is the model-host opt-in; on a fresh Mac pass `--local-llm` to the bootstrap script, or use `bootstrap.ps1 -LocalLlm` on Windows.
 Mac and non-WSL Linux use llama.cpp; Windows uses pinned native PolyStrata as `qwen-38` and keeps the WSL llama.cpp runtime as `qwen-38-llama`.
 Windows setup uses WSL mirrored networking so WSL clients can reach the native loopback server; when `.wslconfig` is absent, setup adds that setting and reports that WSL must restart before it takes effect.
-The native runtime lives under `%LOCALAPPDATA%\local-llm\`; it hard-links a verified Windows model when both files share a volume, or reads the verified WSL model through its UNC path when that is the only copy.
+The native runtime lives under `%LOCALAPPDATA%\local-llm\`; it hard-links a verified model when possible and otherwise copies it to Windows storage.
+For the Windows procedure, see [PolyStrata setup](docs/windows/polystrata.md).
 The WSL fallback installs the pinned llama.cpp CUDA 12.8 release under `~/.local/share/local-llm/llama.cpp/`; its model remains available there for fallback use.
 Normal bootstrap starts local inference when the host already has the model files, including when a remote provider is configured.
 An explicit `qwen-38 up` starts the local server even if clients are configured for a remote endpoint.

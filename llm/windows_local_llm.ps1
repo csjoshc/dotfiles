@@ -6,14 +6,16 @@ param([Parameter(Position = 0)][ValidateSet('install', 'install-server', 'pull',
 
 $ErrorActionPreference = 'Stop'
 $pin = Get-Content (Join-Path $PSScriptRoot 'models.json') -Raw | ConvertFrom-Json
+$provider = Get-Content (Join-Path $PSScriptRoot 'provider.json') -Raw | ConvertFrom-Json -AsHashtable
 $release = $pin.servers.polystrata
 $root = Join-Path $env:LOCALAPPDATA "local-llm/polystrata/$($release.tag)"
 $data = Join-Path $env:LOCALAPPDATA 'local-llm/models'
 $state = Join-Path $env:LOCALAPPDATA 'local-llm/state/polystrata'
 $pidFile = Join-Path $state 'server.pid'
-$logFile = Join-Path $state 'server.log'
-$errorLogFile = Join-Path $state 'server.stderr.log'
-$port = 8089
+$errorLogFile = Join-Path $root 'strata-qwen36-qwen3.6-35b-a3b-ud-q3_k_m.log'
+$port = ([Uri]$provider.settings.baseURL).Port
+$alias = @($provider.models.Keys)[0]
+$context = $provider.models[$alias].limit.context
 $modelName = 'Qwen3.6-35B-A3B-UD-Q3_K_M.gguf'
 
 function Get-ModelPath {
@@ -23,41 +25,31 @@ function Get-ModelPath {
         if (-not (Test-Path -LiteralPath $ModelPath -PathType Leaf)) { throw "Model path is missing: $ModelPath" }
         return $ModelPath
     }
-    $repo = (Resolve-Path (Join-Path $PSScriptRoot '..')).Path
-    $common = (& git -C $repo rev-parse --path-format=absolute --git-common-dir 2>$null | Select-Object -First 1)
-    if ($common) {
-        $primary = Split-Path -Parent $common.Trim()
-        $candidate = Join-Path $primary ".agent-local/issue-360/polystrata/models/$modelName"
-        if (Test-Path -LiteralPath $candidate -PathType Leaf) { return $candidate }
-    }
-    return $null
-}
-
-function Get-PrimaryArtifact([string]$name) {
-    $repo = (Resolve-Path (Join-Path $PSScriptRoot '..')).Path
-    $common = (& git -C $repo rev-parse --path-format=absolute --git-common-dir 2>$null | Select-Object -First 1)
-    if (-not $common) { return $null }
-    $primary = Split-Path -Parent $common.Trim()
-    $candidate = Join-Path $primary ".agent-local/issue-360/polystrata/$name"
-    if (Test-Path -LiteralPath $candidate -PathType Leaf) { return $candidate }
     return $null
 }
 
 function Get-VerifiedReleaseFile([string]$name, [string]$url, [string]$expected, [string]$destination) {
-    $cached = Get-PrimaryArtifact $name
-    if ($cached -and (Get-FileHash -LiteralPath $cached -Algorithm SHA256).Hash.ToLowerInvariant() -eq $expected) {
-        Copy-Item -LiteralPath $cached -Destination $destination
-    }
-    else { Invoke-WebRequest -Uri $url -OutFile $destination }
+    Invoke-WebRequest -Uri $url -OutFile $destination
     if ((Get-FileHash -LiteralPath $destination -Algorithm SHA256).Hash.ToLowerInvariant() -ne $expected) {
         throw "PolyStrata release file SHA-256 mismatch: $name"
     }
 }
 
 function Test-Installed {
-    (Test-Path -LiteralPath (Join-Path $root 'START-HERE.bat')) -and
+    $filesPresent = (Test-Path -LiteralPath (Join-Path $root 'START-HERE.bat')) -and
         (Test-Path -LiteralPath (Join-Path $root 'engine-poly/strata-poly.exe')) -and
+        (Test-Path -LiteralPath (Join-Path $root '.venv/Scripts/python.exe')) -and
+        (Test-Path -LiteralPath (Join-Path $root '.venv/Lib/site-packages/nvidia/cu13/bin/x86_64')) -and
+        (Test-Path -LiteralPath (Join-Path $root 'serve/server.py')) -and
         (Test-Path -LiteralPath (Join-Path $root 'strata-qwen36-qwen3.6-35b-a3b-ud-q3_k_m.json'))
+    if (-not $filesPresent) { return $false }
+    try {
+        $config = Get-Content (Join-Path $root 'strata-qwen36-qwen3.6-35b-a3b-ud-q3_k_m.json') -Raw | ConvertFrom-Json
+        return $config.host -eq '127.0.0.1' -and $config.port -eq $port -and $config.context -eq $context -and
+            $config.env.STRATA_ROUTE_TAIL_SKIP -eq '0' -and @($config.lib_dirs).Count -gt 0 -and
+            (Test-Path -LiteralPath $config.lib_dirs[0])
+    }
+    catch { return $false }
 }
 
 function Assert-Model {
@@ -66,13 +58,21 @@ function Assert-Model {
     if ((Get-FileHash -LiteralPath $source -Algorithm SHA256).Hash.ToLowerInvariant() -ne $release.model_sha256) {
         throw 'Qwen model SHA-256 mismatch; refusing to start PolyStrata.'
     }
-    if ($source.StartsWith('\\wsl.localhost\', [StringComparison]::OrdinalIgnoreCase) -or
-        $source.StartsWith('\\wsl$\', [StringComparison]::OrdinalIgnoreCase)) { return $source }
     New-Item -ItemType Directory -Path $data -Force | Out-Null
     $target = Join-Path $data $modelName
     if (-not (Test-Path -LiteralPath $target)) {
         try { New-Item -ItemType HardLink -Path $target -Target $source | Out-Null }
-        catch { throw "Could not link the verified model into user-local data without copying it: $($_.Exception.Message)" }
+        catch {
+            $partial = "$target.$([guid]::NewGuid().ToString('N')).partial"
+            try {
+                Copy-Item -LiteralPath $source -Destination $partial
+                if ((Get-FileHash -LiteralPath $partial -Algorithm SHA256).Hash.ToLowerInvariant() -ne $release.model_sha256) {
+                    throw 'Copied Qwen model SHA-256 mismatch.'
+                }
+                Move-Item -LiteralPath $partial -Destination $target
+            }
+            finally { Remove-Item -LiteralPath $partial -Force -ErrorAction SilentlyContinue }
+        }
     }
     return $target
 }
@@ -82,7 +82,28 @@ function Test-ModelPresent {
     return $model -and (Get-Item -LiteralPath $model).Length -eq $release.model_size
 }
 
+function Set-RuntimeSettings([string]$config) {
+    $settings = Get-Content $config -Raw | ConvertFrom-Json -AsHashtable
+    $settings.port = $port
+    $settings.host = '127.0.0.1'
+    $settings.context = $context
+    $settings.aliases = @($alias)
+    $settings.idle_unload_s = $pin.idle_seconds
+    if (-not $settings.ContainsKey('env')) { $settings.env = @{} }
+    $settings.env.STRATA_ROUTE_TAIL_SKIP = '0'
+    $settings.lib_dirs = @((Join-Path $root '.venv/Lib/site-packages/nvidia/cu13/bin/x86_64'))
+    $settings | ConvertTo-Json -Depth 20 | Set-Content -LiteralPath $config -Encoding utf8NoBOM
+}
+
 function Install-Runtime {
+    if (Test-Installed) {
+        $target = Join-Path $data $modelName
+        if ((Test-Path -LiteralPath $target -PathType Leaf) -and (Get-Item -LiteralPath $target).Length -eq $release.model_size) { return }
+        if (Test-OwnedRuntime) { throw 'Stop PolyStrata before repairing its model.' }
+        Assert-Model | Out-Null
+        return
+    }
+    if (Test-OwnedRuntime) { throw 'Stop PolyStrata before repairing its installation.' }
     $model = Assert-Model
     $stage = Join-Path $env:TEMP "polystrata-$([guid]::NewGuid().ToString('N'))"
     $archive = Join-Path $stage 'source.zip'
@@ -100,7 +121,7 @@ function Install-Runtime {
         Copy-Item (Join-Path $source.FullName '*') $root -Recurse -Force
         Expand-Archive -LiteralPath $engine -DestinationPath (Join-Path $root 'engine-poly') -Force
         $setup = Join-Path $root 'START-HERE.bat'
-        $args = @('--family', 'qwen36', '--model', 'UD-Q3_K_M', '--context', '131072', '--port', "$port",
+        $args = @('--family', 'qwen36', '--model', 'UD-Q3_K_M', '--context', "$context", '--port', "$port",
             '--host', '127.0.0.1', '--data-dir', (Join-Path $root 'PolyStrata-data'), '--models-dir', $data,
             '--yes', '--no-browser', '--no-start', '--custom-gguf', $model)
         $proc = Start-Process -FilePath $env:ComSpec -ArgumentList (@('/d', '/c', "`"$setup`"") + $args) `
@@ -114,16 +135,8 @@ function Install-Runtime {
         }
         $config = Join-Path $root 'strata-qwen36-qwen3.6-35b-a3b-ud-q3_k_m.json'
         if (-not (Test-Path $config)) { throw 'PolyStrata did not produce the expected model configuration.' }
-        $settings = Get-Content $config -Raw | ConvertFrom-Json -AsHashtable
-        $settings.port = $port
-        $settings.host = '127.0.0.1'
-        $settings.context = 131072
-        if (-not $settings.ContainsKey('env')) { $settings.env = @{} }
-        $settings.env.STRATA_ROUTE_TAIL_SKIP = '0'
-        $settings.lib_dirs = @($cudaLibs)
-        $settings | ConvertTo-Json -Depth 20 | Set-Content -LiteralPath $config -Encoding utf8NoBOM
-        if ($settings.port -ne $port -or $settings.host -ne '127.0.0.1' -or $settings.context -ne 131072 -or
-            -not (Test-Path $settings.lib_dirs[0])) {
+        Set-RuntimeSettings $config
+        if (-not (Test-Installed)) {
             throw 'Generated PolyStrata configuration does not match the pinned endpoint contract.'
         }
     }
@@ -131,7 +144,7 @@ function Install-Runtime {
 }
 
 function Test-Health {
-    try { (Invoke-WebRequest 'http://127.0.0.1:8089/health' -TimeoutSec 2).StatusCode -eq 200 }
+    try { (Invoke-WebRequest "http://127.0.0.1:$port/health" -TimeoutSec 2).StatusCode -eq 200 }
     catch { $false }
 }
 
@@ -167,21 +180,25 @@ function Test-MirroredConfigured {
 
 function Start-Runtime {
     if (-not (Test-Path $state)) { New-Item -ItemType Directory -Path $state -Force | Out-Null }
-    if (Test-OwnedRuntime -and (Test-Health)) { Write-Output 'PolyStrata is healthy on 127.0.0.1:8089'; return }
+    if (Test-OwnedRuntime) {
+        if (Test-Health) { Write-Output 'PolyStrata is healthy on 127.0.0.1:8089'; return }
+        throw "PolyStrata is running but not healthy; see $errorLogFile"
+    }
     if (Test-Health) { throw 'Port 8089 is already served by another runtime; stop it before starting native PolyStrata.' }
     if (Get-NetTCPConnection -LocalPort $port -State Listen -ErrorAction SilentlyContinue) {
         throw 'Port 8089 is already bound by another process; stop it before starting native PolyStrata.'
     }
-    if (-not (Test-Installed)) { Install-Runtime }
-    Assert-Model | Out-Null
+    if (-not (Test-Installed)) { throw 'PolyStrata installation is incomplete; run qwen-38 install.' }
+    if (-not (Test-ModelPresent)) { throw 'Qwen model missing or has the wrong size; run qwen-38 install.' }
     if (-not (Get-Command nvidia-smi -ErrorAction SilentlyContinue)) { throw 'NVIDIA GPU runtime unavailable: nvidia-smi was not found.' }
     $configPath = Join-Path $root 'strata-qwen36-qwen3.6-35b-a3b-ud-q3_k_m.json'
+    Set-RuntimeSettings $configPath
     $python = Join-Path $root '.venv/Scripts/python.exe'
     $server = Join-Path $root 'serve/server.py'
     if (-not (Test-Path $python) -or -not (Test-Path $server)) { throw 'PolyStrata runtime files are incomplete; run qwen-38 install.' }
+    # PowerShell's redirected process pipes keep WSL interop open until the server exits.
     $proc = Start-Process -FilePath $python -ArgumentList @($server, '--engine', 'strata', '--config', $configPath,
-        '--port', "$port", '--host', '127.0.0.1') -WorkingDirectory $root -PassThru -WindowStyle Hidden `
-        -RedirectStandardOutput $logFile -RedirectStandardError $errorLogFile
+        '--port', "$port", '--host', '127.0.0.1') -WorkingDirectory $root -PassThru -WindowStyle Hidden
     Set-Content -LiteralPath $pidFile -Value $proc.Id -NoNewline
     for ($i = 0; $i -lt 180; $i++) {
         if (Test-Health) { Write-Output "PolyStrata ready on 127.0.0.1:8089 (pid $($proc.Id))"; return }
@@ -210,9 +227,18 @@ function Stop-Runtime {
 
 try {
     switch ($Command) {
-        { $_ -in 'install', 'install-server', 'pull' } { Install-Runtime; Write-Output 'PolyStrata installed'; break }
+        { $_ -in 'install', 'install-server' } { Install-Runtime; Write-Output 'PolyStrata installed'; break }
+        'pull' {
+            $target = Join-Path $data $modelName
+            if (-not (Test-Installed) -or -not (Test-Path -LiteralPath $target -PathType Leaf) -or
+                (Get-Item -LiteralPath $target).Length -ne $release.model_size) {
+                throw 'PolyStrata or its model is missing; run qwen-38 install.'
+            }
+            Write-Output 'PolyStrata installed'; break
+        }
         'up' { Start-Runtime; break }
         'auto-up' {
+            if (-not (Test-ModelPresent)) { break }
             if (-not (Test-MirroredConfigured)) {
                 Write-Output 'Native PolyStrata is not configured; run bootstrap.ps1 -LocalLlm to set up mirrored networking.'
                 break
@@ -221,7 +247,7 @@ try {
             Start-Runtime; break
         }
         'fallback-check' {
-            if (Test-OwnedRuntime -and (Test-Health)) {
+            if (Test-OwnedRuntime) {
                 if ($Mode -eq 'status') { Write-Output 'llama.cpp fallback unavailable; native PolyStrata owns port 8089.' }
                 else { throw 'Native PolyStrata owns port 8089; run qwen-38 stop before starting qwen-38-llama.' }
                 exit 1

@@ -107,7 +107,7 @@ local_llm_status() {
   local_llm_installed || return 0
   qwen_cli_installed \
     || { echo "WRONG    $LOCAL_LLM_LINK does not link to $REPO/llm/local_llm.py"; return 1; }
-  qwen_llama_cli_installed \
+  [[ $(uname -s) != Linux ]] || qwen_llama_cli_installed \
     || { echo "WRONG    $LOCAL_LLM_LLAMA_LINK does not link to $REPO/llm/local_llm.py"; return 1; }
   python3 "$REPO/llm/local_llm.py" has-model || return 0
   out=$(python3 "$REPO/llm/local_llm.py" check) || rc=1
