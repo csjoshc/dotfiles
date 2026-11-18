@@ -166,6 +166,7 @@ Standing rules; the history behind each is in `docs/decisions.md`.
 | Edit `rex/` | `PARITY.md`, "Rex (opt-in)", and the header of `rex/init.lua` |
 | Edit `obsidian/` or `zsh/` | the header of the file you edit (`zsh/zshrc`) |
 | Change a shortcut | `PARITY.md`, `docs/terminal-bindings/index.md` |
+| Native Ubuntu builds, session cleanup, or disk pruning | `UBUNTU.md` |
 | Windows or WSL | `WINDOWS_FOOTGUNS.md`, `docs/windows.md` |
 | Set up or reconcile a machine | `BOM.md`, then `docs/setup.md` for bootstrap and drift checks |
 | After a pull, or find drift | `dt` (`dt --json` for agents); `docs/dt.md` for mode details |
