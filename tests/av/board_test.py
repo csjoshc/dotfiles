@@ -521,6 +521,33 @@ def test_a_board_with_nothing_to_sweep_has_no_attention_view(tmp_path: Path, mon
     assert "Needs attention" not in board.page(data, "proj")
 
 
+def test_a_ticket_has_landed_when_its_stage_says_complete(tmp_path: Path):
+    tickets = {
+        # As `todo.py land` leaves a ticket: both fields in its frontmatter, quoted.
+        "a.md": '---\nid: A\nStage: "COMPLETE"\nLanded: "0a1b2c3d4e5f60718293a4b5c6d7e8f901234567 on feat/x"\n---\n\n## Scope\n',
+        # Mid-landing: the commit is on the feature branch and the ticket is not complete yet.
+        "b.md": '---\nid: B\nStage: "BUILD"\nLanded: "0a1b2c3 on feat/x"\n---\n',
+        # Complete with nothing said to have landed (a gate's PASS), bare as spec writes a field.
+        "c.md": "---\nid: C\nStage: COMPLETE\n---\n",
+        # The words below the frontmatter are prose, not fields.
+        "d.md": '---\nid: D\nStage: "NEW"\n---\n\nStage: "COMPLETE"\nLanded: "0a1b2c3 on feat/x"\n',
+        "e.md": 'Stage: "COMPLETE"\n',
+        # What landed becomes part of a command a reader copies: only a commit and a branch name are taken.
+        "f.md": '---\nStage: "COMPLETE"\nLanded: "0a1b2c3 on feat/x`touch /tmp/owned`"\n---\n',
+        # Its task is closed: the file is not even read.
+        "g.md": '---\nStage: "COMPLETE"\nLanded: "0a1b2c3 on feat/x"\n---\n',
+    }
+    for name, text in tickets.items():
+        (tmp_path / name).write_text(text)
+    issues = [_issue(f"p-{name[0]}", spec_id=name, **({"status": "closed"} if name == "g.md" else {})) for name in tickets]
+    issues.append(_issue("p-gone", spec_id="gone.md"))
+    assert board.landed(board.spec_files(tmp_path, issues), issues) == {
+        "a.md": "0a1b2c3d4e5f60718293a4b5c6d7e8f901234567 on feat/x",
+        "c.md": "",
+        "f.md": "",
+    }
+
+
 def test_the_attention_view_lists_each_finding_with_its_fix(tmp_path: Path, monkeypatch):
     # red-first: exempt preservation; the claim here now carries the lease bd gives one, and its fix is the reclaim as before.
     issues = [

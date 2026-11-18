@@ -5,8 +5,8 @@ directory the server's mtime watcher already reloads on change, so "live" is a d
 --watch` that rewrites it when `bd export` output changes. A graph node, a table row and the
 side panel of a task are each named by bead id: the shell's `c`-pick lands that id in the request's
 attributes, so a comment on any of them is a comment on that bead. The page reads and never writes.
-A refresh writes two things to the tracker, the fixes that follow from facts (`sweep.apply`): it
-closes a task whose pull merged and releases a claim gone quiet. A press on a step button (start,
+A refresh writes to the tracker the fixes that follow from facts (`sweep.apply`): it closes a task
+whose pull merged or whose ticket landed, and releases a claim gone quiet. A press on a step button (start,
 finish, hand back, reopen) is run by the av server, not by the page (act.py). A press on Merge runs
 nothing: av's panel shows the pull and merges on its Confirm. Any other change to a bead is the
 agent's or `bd`'s job, not the board's.
@@ -94,6 +94,33 @@ def spec_files(project: Path, issues: list[dict]) -> dict[str, Path]:
     return found
 
 
+# Two fields of a /todo ticket's frontmatter (skills/shared/TICKET_CONTRACT.md, "Fields the orchestrator
+# writes"): `todo.py land` writes Landed once the commit is on the feature branch, then Stage COMPLETE.
+_TICKET_FIELD = re.compile(r'^(Stage|Landed): "?(.*?)"?[ \t]*$', re.M)
+# What landed becomes part of a command the board runs and a reader copies into a shell: a commit and
+# a branch name, and no other text a file could hold.
+_LANDED = re.compile(r"[0-9a-f]{7,64} on [A-Za-z0-9][A-Za-z0-9._/-]*")
+
+
+def landed(specs: dict[str, Path], issues: list[dict]) -> dict[str, str]:
+    """spec_id -> what its ticket says landed ("<commit> on <branch>", or "" when it says no more than
+    that it is complete), for each live task whose ticket's Stage is COMPLETE. That is the record of
+    the drive that built it: its work is on the feature branch, so a task still live missed the close
+    its landing makes (bd refused it, or the drive ended first). Only the frontmatter is read, and the
+    ticket of a closed task not at all."""
+    out: dict[str, str] = {}
+    for spec in {i["spec_id"] for i in issues if i.get("status") in _LIVE and i.get("spec_id") in specs}:
+        try:
+            text = specs[spec].read_text()
+        except (OSError, UnicodeDecodeError):
+            continue
+        fields = dict(_TICKET_FIELD.findall(text.split("\n---", 1)[0])) if text.startswith("---\n") else {}
+        if fields.get("Stage") == "COMPLETE":
+            what = fields.get("Landed", "")
+            out[spec] = what if _LANDED.fullmatch(what) else ""
+    return out
+
+
 def spec_page_name(spec: str) -> str:
     return "spec-" + re.sub(r"[^A-Za-z0-9]+", "-", spec.rsplit(".", 1)[0]).strip("-") + ".html"
 
@@ -166,6 +193,7 @@ def collect(project: Path, page: Path | None = None, now: datetime | None = None
         return None
     data = shape(exported, ready)
     data["specs"] = spec_files(project, data["issues"])
+    data["landed"] = landed(data["specs"], data["issues"])
     data["pulls"] = tracked_pulls(project, data["issues"], (page or page_path(project)).with_name(pulls.CACHE))
     stamps = "".join(f"{spec} {path.stat().st_mtime_ns}\n" for spec, path in sorted(data["specs"].items()))
     stamps += "".join(f"{bead} {p['state']} {p['url']}\n" for bead, p in sorted(data["pulls"].items()))
@@ -216,6 +244,7 @@ def shape(exported: str, ready: str) -> dict:
         "edges": edges,
         "layers": layers(known, edges),
         "specs": {},
+        "landed": {},
         "pulls": {},
         "prunable": None,
         "archive": {"path": "", "held": ""},
@@ -1141,7 +1170,7 @@ def _fixed(project: Path, path: Path, now: datetime | None) -> tuple[str, dict] 
 
 
 def refresh(project: Path, path: Path | None = None, now: datetime | None = None) -> Path | None:
-    """Apply the sweep's two safe fixes, then regenerate the page when the snapshot moved; the dir
+    """Apply the sweep's safe fixes, then regenerate the page when the snapshot moved; the dir
     watcher reloads the open page. `now` is `collect`'s."""
     path = path or page_path(project)
     # Before the snapshot is compared: the page and the snapshot are of the tracker as the fixes left it.

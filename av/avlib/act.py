@@ -117,7 +117,7 @@ def _held(project: Path) -> dict[str, dict]:
 
 def _show(project: Path, merged: bool = False) -> None:
     """Bring the project's board page up to date after a call that ran, whatever it answered: one
-    refresh, as the board's watcher makes it, the sweep's two fixes included. After a merge call the
+    refresh, as the board's watcher makes it, the sweep's fixes included. After a merge call the
     pulls the board keeps for a minute are dropped first, so gh is asked what became of the pull.
     The call is done by now and its answer is not this function's to change: a tracker that cannot be
     read, a page that cannot be written and anything a refresh raises all leave the page as it was."""

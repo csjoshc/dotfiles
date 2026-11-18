@@ -3,7 +3,7 @@
 A finding is {bead, rule, what, command}: the bead it is about ("" when it is about the tracker as a
 whole), the rule that found it, one sentence saying what is wrong, and the command to run ("" when
 the fix needs a decision). `findings` reports and runs nothing: the board shows the command to copy,
-and `av board sweep` prints it. `apply` runs the two fixes that follow from facts, through the runner
+and `av board sweep` prints it. `apply` runs the fixes that follow from facts, through the runner
 it is given, and `note_released` says on a bead that the board let it go; nothing here starts a process.
 
 Old closed beads are handed over in two steps, each one bd call: an export of the tracker first, and
@@ -30,9 +30,10 @@ PRUNE = f"bd prune --older-than {OLD.days}d --force"
 # The same choice with nothing deleted, answered as JSON: how many beads PRUNE would take. That is not
 # every bead of that age: bd keeps a closed bead that the text of a live one names.
 PREVIEW = ("prune", "--older-than", f"{OLD.days}d", "--dry-run", "--json")
-# The rules whose fix needs no one's decision: the pull merged, or the claim went quiet. A finished
-# parent may get more children, a missing ticket has no one fix, and a prune deletes for good.
-APPLIED = ("merged", "stale-claim")
+# The rules whose fix needs no one's decision: the pull merged, the ticket landed, or the claim went
+# quiet. A finished parent may get more children, a missing ticket has no one fix, and a prune deletes
+# for good.
+APPLIED = ("merged", "landed", "stale-claim")
 
 
 def _age(stamp: str | None, now: datetime) -> timedelta | None:
@@ -56,6 +57,16 @@ def in_the_way(bead: str, data: dict) -> list[str]:
     live = {i["id"] for i in data["issues"] if i.get("status") in LIVE}
     children = sorted(child for child, parent in data["parents"].items() if parent == bead and child in live)
     return [*data["blocked"].get(bead, []), *children]
+
+
+def _close(bead: str, data: dict, said: str, reason: str) -> tuple[str, str]:
+    """(what is wrong, the close) for a live task whose work is in; `said` and `reason` say how that is
+    known. With work still open under or before it bd would refuse the close, so none is handed over
+    then: closing is a decision, not one call."""
+    held_by = in_the_way(bead, data)
+    if held_by:
+        return f"{said}, and {', '.join(held_by)} still keeps the task open.", ""
+    return f"{said} and the task is not closed.", f'bd close {bead} --reason "{reason}"'
 
 
 def _stale(i: dict, now: datetime) -> tuple[str, str] | None:
@@ -105,14 +116,13 @@ def findings(data: dict, now: datetime) -> list[dict]:
     for i in data["issues"]:
         bead, live = i["id"], i.get("status") in LIVE
         pull = data["pulls"].get(bead)
+        # What the task's ticket says landed, when the drive that built it says so (board.landed): the
+        # close a landing makes did not reach the tracker.
+        landed = data["landed"].get(i.get("spec_id") or "")
         if live and pull and pull["state"] == "merged":
-            number = pull["number"]
-            held_by = in_the_way(bead, data)
-            if held_by:
-                # Merged with work still open under or before it: closing is a decision, not one call.
-                find(bead, "merged", f"PR #{number} is merged, and {', '.join(held_by)} still keeps the task open.")
-            else:
-                find(bead, "merged", f"PR #{number} is merged and the task is not closed.", f'bd close {bead} --reason "PR #{number} merged"')
+            find(bead, "merged", *_close(bead, data, f"PR #{pull['number']} is merged", f"PR #{pull['number']} merged"))
+        elif live and landed is not None:
+            find(bead, "landed", *_close(bead, data, "Its ticket landed", f"landed {landed}".strip()))
         if stale := _stale(i, now):
             find(bead, "stale-claim", *stale)
         kids = children.get(bead, [])
@@ -132,7 +142,7 @@ def findings(data: dict, now: datetime) -> list[dict]:
 
 
 def apply(found: list[dict], run: Callable[[list[str]], bool]) -> list[dict]:
-    """Run the fix of each `merged` and `stale-claim` finding that has a command; the ones bd accepted.
+    """Run the fix of each finding of an `APPLIED` rule that has a command; the ones bd accepted.
     `run` takes the call as argv and says whether bd took it. A refused fix stays a finding. Accepted
     is not yet done: bd answers 0 to a reclaim that released nothing (a lease renewed since the tracker
     was read, one another replica granted), which only the tracker read again tells (`note_released`)."""

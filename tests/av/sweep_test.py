@@ -45,6 +45,34 @@ def test_a_live_bead_whose_pull_merged_is_to_be_closed():
     assert "417" in found["what"]
 
 
+def test_a_live_task_whose_ticket_landed_is_to_be_closed():
+    issues = [
+        # The drive landed its ticket and the close that follows a landing did not reach the tracker.
+        _issue("p-1", status="in_progress", spec_id="tickets/a.md", updated_at="2026-11-16T09:00:00Z"),
+        # Its ticket has not landed.
+        _issue("p-2", spec_id="tickets/b.md"),
+        # Closed already: nothing to act on.
+        _issue("p-3", status="closed", spec_id="tickets/c.md", closed_at="2026-11-16T09:00:00Z"),
+        # Landed, and a task it waits on is still open: bd would refuse the close.
+        _issue("p-4", spec_id="tickets/d.md", dependencies=[{"depends_on_id": "p-2", "type": "blocks"}]),
+        # Landed with a merged pull as well: one close, and the pull names it.
+        _issue("p-5", spec_id="tickets/e.md", external_ref="gh-7"),
+        # A ticket that says it is complete and not what landed.
+        _issue("p-6", spec_id="tickets/f.md"),
+    ]
+    landed = {"tickets/a.md": "abc1234 on feat/x", "tickets/c.md": "abc1234 on feat/x", "tickets/d.md": "def5678 on feat/x",
+              "tickets/e.md": "def5678 on feat/x", "tickets/f.md": ""}
+    specs = {i["spec_id"]: Path(i["spec_id"]) for i in issues}  # every ticket is a file of the project
+    found = sweep.findings(_data(issues, specs=specs, landed=landed, pulls={"p-5": _pull(7, "merged")}), NOW)
+    assert [(f["bead"], f["rule"], f["command"]) for f in found] == [
+        ("p-1", "landed", 'bd close p-1 --reason "landed abc1234 on feat/x"'),
+        ("p-4", "landed", ""),
+        ("p-5", "merged", 'bd close p-5 --reason "PR #7 merged"'),
+        ("p-6", "landed", 'bd close p-6 --reason "landed"'),
+    ]
+    assert "landed" in found[0]["what"] and "p-2" in found[1]["what"]
+
+
 def test_a_claim_quiet_for_two_days_is_stale():
     # red-first: exempt preservation; each claim now carries the lease bd gave it, five minutes out and
     # never renewed, and its fix is the reclaim as before.
@@ -240,7 +268,15 @@ def test_a_release_is_noted_by_the_board_only_once_the_tracker_shows_it():
     assert "board" in note[3] and "2 days" in note[3]
 
 
-def test_only_the_two_safe_fixes_are_ever_run():
+def test_a_landed_finding_with_a_command_is_applied():
+    landed = _found("p-1", "landed", 'bd close p-1 --reason "landed abc1234 on feat/x"')
+    calls, run = _runner()
+    assert sweep.apply([landed, _found("p-2", "landed")], run) == [landed]
+    assert calls == [["bd", "close", "p-1", "--reason", "landed abc1234 on feat/x"]]
+
+
+def test_only_the_safe_fixes_are_ever_run():
+    # red-first: exempt preservation; renamed now that three rules are applied: the others still run nothing.
     found = [
         # Merged with something still in its way: a decision, so no command.
         _found("p-1", "merged"),

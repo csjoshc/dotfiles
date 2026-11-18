@@ -393,6 +393,24 @@ def test_a_refresh_closes_a_task_whose_pull_merged(world: World, fixes):
     assert world.state(task) == "done" and world.findings() == []
 
 
+def test_a_refresh_closes_a_task_whose_ticket_landed(world: World, fixes, monkeypatch: pytest.MonkeyPatch):
+    monkeypatch.setattr(board.render, "render_markdown", lambda path: "<h1>ticket</h1>")  # the ticket's own page
+    ticket = world.root / "tickets" / "a.md"
+    ticket.parent.mkdir()
+    ticket.write_text('---\nid: A\nStage: "BUILD"\n---\n')
+    epic = world.bd.create("the plan", "epic")
+    task = world.bd.create("A: one ticket", parent=epic, spec_id="tickets/a.md")
+    world.bd.run(f"bd update {task} --claim")
+    assert _shown(_refreshed(world), task) == "running" and fixes == []
+    # The drive lands the ticket, and the close its landing makes never reaches the tracker.
+    ticket.write_text('---\nid: A\nStage: "COMPLETE"\nLanded: "0a1b2c3 on feat/x"\n---\n')
+    html = _refreshed(world)
+    assert fixes == [["bd", "close", task, "--reason", "landed 0a1b2c3 on feat/x"]]
+    assert world.bd.beads[task]["status"] == "closed" and _shown(html, task) == "done"
+    # Its parent is the next finding, and stays one: a finished parent may get more children.
+    assert world.findings() == [(epic, "parent-done")]
+
+
 def test_a_refresh_releases_a_claim_quiet_for_two_days(world: World, fixes):
     quiet, fresh = world.bd.create("quiet"), world.bd.create("fresh")
     world.bd.run(f"bd update {quiet} --claim")
