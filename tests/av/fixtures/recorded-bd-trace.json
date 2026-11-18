@@ -28,7 +28,307 @@
   ]
  },
  {
+  "call": "update a --status in_progress",
+  "status": 0,
+  "beads": {
+   "a": [
+    "in_progress",
+    false,
+    true,
+    false
+   ],
+   "b": [
+    "open",
+    false,
+    false,
+    false
+   ],
+   "epic": [
+    "open",
+    false,
+    false,
+    false
+   ]
+  },
+  "ready": [
+   "epic"
+  ]
+ },
+ {
+  "call": "reclaim --id a",
+  "status": 0,
+  "beads": {
+   "a": [
+    "in_progress",
+    false,
+    true,
+    false
+   ],
+   "b": [
+    "open",
+    false,
+    false,
+    false
+   ],
+   "epic": [
+    "open",
+    false,
+    false,
+    false
+   ]
+  },
+  "ready": [
+   "epic"
+  ]
+ },
+ {
+  "call": "unclaim a",
+  "status": 1,
+  "beads": {
+   "a": [
+    "in_progress",
+    false,
+    true,
+    false
+   ],
+   "b": [
+    "open",
+    false,
+    false,
+    false
+   ],
+   "epic": [
+    "open",
+    false,
+    false,
+    false
+   ]
+  },
+  "ready": [
+   "epic"
+  ]
+ },
+ {
   "call": "update a --claim",
+  "status": 1,
+  "beads": {
+   "a": [
+    "in_progress",
+    false,
+    true,
+    false
+   ],
+   "b": [
+    "open",
+    false,
+    false,
+    false
+   ],
+   "epic": [
+    "open",
+    false,
+    false,
+    false
+   ]
+  },
+  "ready": [
+   "epic"
+  ]
+ },
+ {
+  "call": "update a --status open --assignee  --force",
+  "status": 0,
+  "beads": {
+   "a": [
+    "open",
+    false,
+    true,
+    false
+   ],
+   "b": [
+    "open",
+    false,
+    false,
+    false
+   ],
+   "epic": [
+    "open",
+    false,
+    false,
+    false
+   ]
+  },
+  "ready": [
+   "a",
+   "epic"
+  ]
+ },
+ {
+  "call": "update a --status open --assignee  --force",
+  "status": 0,
+  "beads": {
+   "a": [
+    "open",
+    false,
+    true,
+    false
+   ],
+   "b": [
+    "open",
+    false,
+    false,
+    false
+   ],
+   "epic": [
+    "open",
+    false,
+    false,
+    false
+   ]
+  },
+  "ready": [
+   "a",
+   "epic"
+  ]
+ },
+ {
+  "call": "update a --status in_progress --assignee someone",
+  "status": 0,
+  "beads": {
+   "a": [
+    "in_progress",
+    true,
+    true,
+    false
+   ],
+   "b": [
+    "open",
+    false,
+    false,
+    false
+   ],
+   "epic": [
+    "open",
+    false,
+    false,
+    false
+   ]
+  },
+  "ready": [
+   "epic"
+  ]
+ },
+ {
+  "call": "update a --claim",
+  "status": 1,
+  "beads": {
+   "a": [
+    "in_progress",
+    true,
+    true,
+    false
+   ],
+   "b": [
+    "open",
+    false,
+    false,
+    false
+   ],
+   "epic": [
+    "open",
+    false,
+    false,
+    false
+   ]
+  },
+  "ready": [
+   "epic"
+  ]
+ },
+ {
+  "call": "update a --status open --assignee  --force",
+  "status": 0,
+  "beads": {
+   "a": [
+    "open",
+    false,
+    true,
+    false
+   ],
+   "b": [
+    "open",
+    false,
+    false,
+    false
+   ],
+   "epic": [
+    "open",
+    false,
+    false,
+    false
+   ]
+  },
+  "ready": [
+   "a",
+   "epic"
+  ]
+ },
+ {
+  "call": "update a --claim",
+  "status": 0,
+  "beads": {
+   "a": [
+    "in_progress",
+    true,
+    true,
+    false
+   ],
+   "b": [
+    "open",
+    false,
+    false,
+    false
+   ],
+   "epic": [
+    "open",
+    false,
+    false,
+    false
+   ]
+  },
+  "ready": [
+   "epic"
+  ]
+ },
+ {
+  "call": "reclaim --id a",
+  "status": 0,
+  "beads": {
+   "a": [
+    "in_progress",
+    true,
+    true,
+    false
+   ],
+   "b": [
+    "open",
+    false,
+    false,
+    false
+   ],
+   "epic": [
+    "open",
+    false,
+    false,
+    false
+   ]
+  },
+  "ready": [
+   "epic"
+  ]
+ },
+ {
+  "call": "update a --status in_progress",
   "status": 0,
   "beads": {
    "a": [
@@ -177,6 +477,255 @@
     "open",
     false,
     false,
+    false
+   ],
+   "epic": [
+    "open",
+    false,
+    false,
+    false
+   ]
+  },
+  "ready": [
+   "a",
+   "epic"
+  ]
+ },
+ {
+  "call": "undefer a",
+  "status": 0,
+  "beads": {
+   "a": [
+    "open",
+    false,
+    false,
+    false
+   ],
+   "b": [
+    "open",
+    false,
+    false,
+    false
+   ],
+   "epic": [
+    "open",
+    false,
+    false,
+    false
+   ]
+  },
+  "ready": [
+   "a",
+   "epic"
+  ]
+ },
+ {
+  "call": "defer a",
+  "status": 0,
+  "beads": {
+   "a": [
+    "deferred",
+    false,
+    false,
+    false
+   ],
+   "b": [
+    "open",
+    false,
+    false,
+    false
+   ],
+   "epic": [
+    "open",
+    false,
+    false,
+    false
+   ]
+  },
+  "ready": [
+   "epic"
+  ]
+ },
+ {
+  "call": "defer a",
+  "status": 0,
+  "beads": {
+   "a": [
+    "deferred",
+    false,
+    false,
+    false
+   ],
+   "b": [
+    "open",
+    false,
+    false,
+    false
+   ],
+   "epic": [
+    "open",
+    false,
+    false,
+    false
+   ]
+  },
+  "ready": [
+   "epic"
+  ]
+ },
+ {
+  "call": "update a --claim",
+  "status": 1,
+  "beads": {
+   "a": [
+    "deferred",
+    false,
+    false,
+    false
+   ],
+   "b": [
+    "open",
+    false,
+    false,
+    false
+   ],
+   "epic": [
+    "open",
+    false,
+    false,
+    false
+   ]
+  },
+  "ready": [
+   "epic"
+  ]
+ },
+ {
+  "call": "undefer a",
+  "status": 0,
+  "beads": {
+   "a": [
+    "open",
+    false,
+    false,
+    false
+   ],
+   "b": [
+    "open",
+    false,
+    false,
+    false
+   ],
+   "epic": [
+    "open",
+    false,
+    false,
+    false
+   ]
+  },
+  "ready": [
+   "a",
+   "epic"
+  ]
+ },
+ {
+  "call": "reclaim --id a",
+  "status": 0,
+  "beads": {
+   "a": [
+    "open",
+    false,
+    false,
+    false
+   ],
+   "b": [
+    "open",
+    false,
+    false,
+    false
+   ],
+   "epic": [
+    "open",
+    false,
+    false,
+    false
+   ]
+  },
+  "ready": [
+   "a",
+   "epic"
+  ]
+ },
+ {
+  "call": "update b --claim",
+  "status": 0,
+  "beads": {
+   "a": [
+    "open",
+    false,
+    false,
+    false
+   ],
+   "b": [
+    "in_progress",
+    true,
+    true,
+    false
+   ],
+   "epic": [
+    "open",
+    false,
+    false,
+    false
+   ]
+  },
+  "ready": [
+   "a",
+   "epic"
+  ]
+ },
+ {
+  "call": "defer b",
+  "status": 0,
+  "beads": {
+   "a": [
+    "open",
+    false,
+    false,
+    false
+   ],
+   "b": [
+    "deferred",
+    true,
+    true,
+    false
+   ],
+   "epic": [
+    "open",
+    false,
+    false,
+    false
+   ]
+  },
+  "ready": [
+   "a",
+   "epic"
+  ]
+ },
+ {
+  "call": "undefer b",
+  "status": 0,
+  "beads": {
+   "a": [
+    "open",
+    false,
+    false,
+    false
+   ],
+   "b": [
+    "open",
+    true,
+    true,
     false
    ],
    "epic": [
@@ -467,6 +1016,87 @@
   ]
  },
  {
+  "call": "undefer a",
+  "status": 0,
+  "beads": {
+   "a": [
+    "closed",
+    true,
+    true,
+    true
+   ],
+   "b": [
+    "in_progress",
+    true,
+    true,
+    false
+   ],
+   "epic": [
+    "open",
+    false,
+    false,
+    false
+   ]
+  },
+  "ready": [
+   "epic"
+  ]
+ },
+ {
+  "call": "defer a",
+  "status": 0,
+  "beads": {
+   "a": [
+    "deferred",
+    true,
+    true,
+    false
+   ],
+   "b": [
+    "in_progress",
+    true,
+    true,
+    false
+   ],
+   "epic": [
+    "open",
+    false,
+    false,
+    false
+   ]
+  },
+  "ready": [
+   "epic"
+  ]
+ },
+ {
+  "call": "close a --reason done",
+  "status": 0,
+  "beads": {
+   "a": [
+    "closed",
+    true,
+    true,
+    true
+   ],
+   "b": [
+    "in_progress",
+    true,
+    true,
+    false
+   ],
+   "epic": [
+    "open",
+    false,
+    false,
+    false
+   ]
+  },
+  "ready": [
+   "epic"
+  ]
+ },
+ {
   "call": "close b --reason done",
   "status": 0,
   "beads": {
@@ -546,14 +1176,14 @@
   ]
  },
  {
-  "call": "prune --older-than 90d --force",
+  "call": "update a --status in_progress",
   "status": 0,
   "beads": {
    "a": [
-    "closed",
+    "in_progress",
     true,
     true,
-    true
+    false
    ],
    "b": [
     "closed",
@@ -569,6 +1199,116 @@
    ]
   },
   "ready": [
+   "epic"
+  ]
+ },
+ {
+  "call": "defer a",
+  "status": 0,
+  "beads": {
+   "a": [
+    "deferred",
+    true,
+    true,
+    false
+   ],
+   "b": [
+    "closed",
+    true,
+    true,
+    true
+   ],
+   "epic": [
+    "open",
+    false,
+    false,
+    false
+   ]
+  },
+  "ready": [
+   "epic"
+  ]
+ },
+ {
+  "call": "update a --status in_progress",
+  "status": 0,
+  "beads": {
+   "a": [
+    "in_progress",
+    true,
+    true,
+    false
+   ],
+   "b": [
+    "closed",
+    true,
+    true,
+    true
+   ],
+   "epic": [
+    "open",
+    false,
+    false,
+    false
+   ]
+  },
+  "ready": [
+   "epic"
+  ]
+ },
+ {
+  "call": "update a --status open --assignee  --force",
+  "status": 0,
+  "beads": {
+   "a": [
+    "open",
+    false,
+    true,
+    false
+   ],
+   "b": [
+    "closed",
+    true,
+    true,
+    true
+   ],
+   "epic": [
+    "open",
+    false,
+    false,
+    false
+   ]
+  },
+  "ready": [
+   "a",
+   "epic"
+  ]
+ },
+ {
+  "call": "prune --older-than 90d --force",
+  "status": 0,
+  "beads": {
+   "a": [
+    "open",
+    false,
+    true,
+    false
+   ],
+   "b": [
+    "closed",
+    true,
+    true,
+    true
+   ],
+   "epic": [
+    "open",
+    false,
+    false,
+    false
+   ]
+  },
+  "ready": [
+   "a",
    "epic"
   ]
  },
@@ -577,10 +1317,10 @@
   "status": 1,
   "beads": {
    "a": [
-    "closed",
+    "open",
+    false,
     true,
-    true,
-    true
+    false
    ],
    "b": [
     "closed",
@@ -596,6 +1336,7 @@
    ]
   },
   "ready": [
+   "a",
    "epic"
   ]
  },
@@ -604,10 +1345,10 @@
   "status": 0,
   "beads": {
    "a": [
-    "closed",
+    "open",
+    false,
     true,
-    true,
-    true
+    false
    ],
    "b": [
     "closed",
@@ -623,6 +1364,7 @@
    ]
   },
   "ready": [
+   "a",
    "epic"
   ]
  },
@@ -631,10 +1373,10 @@
   "status": 1,
   "beads": {
    "a": [
-    "closed",
+    "open",
+    false,
     true,
-    true,
-    true
+    false
    ],
    "b": [
     "closed",
@@ -650,6 +1392,7 @@
    ]
   },
   "ready": [
+   "a",
    "epic"
   ]
  },
@@ -658,10 +1401,10 @@
   "status": 0,
   "beads": {
    "a": [
-    "closed",
+    "open",
+    false,
     true,
-    true,
-    true
+    false
    ],
    "b": [
     "closed",
@@ -677,6 +1420,7 @@
    ]
   },
   "ready": [
+   "a",
    "epic"
   ]
  }

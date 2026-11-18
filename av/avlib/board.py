@@ -5,8 +5,8 @@ directory the server's mtime watcher already reloads on change, so "live" is a d
 --watch` that rewrites it when `bd export` output changes. A graph node, a table row and the
 side panel of a task are each named by bead id: the shell's `c`-pick lands that id in the request's
 attributes, so a comment on any of them is a comment on that bead. The page reads and never writes.
-A refresh writes two things to the tracker, the fixes that follow from facts (`sweep.apply`): it
-closes a task whose pull merged and releases a claim gone quiet. A press on a step button (start,
+A refresh writes to the tracker the fixes that follow from facts (`sweep.apply`): it closes a task
+whose pull merged or whose ticket landed, and releases a claim gone quiet. A press on a step button (start,
 finish, hand back, reopen) is run by the av server, not by the page (act.py). A press on Merge runs
 nothing: av's panel shows the pull and merges on its Confirm. Any other change to a bead is the
 agent's or `bd`'s job, not the board's.
@@ -94,6 +94,33 @@ def spec_files(project: Path, issues: list[dict]) -> dict[str, Path]:
     return found
 
 
+# Two fields of a /todo ticket's frontmatter (skills/shared/TICKET_CONTRACT.md, "Fields the orchestrator
+# writes"): `todo.py land` writes Landed once the commit is on the feature branch, then Stage COMPLETE.
+_TICKET_FIELD = re.compile(r'^(Stage|Landed): "?(.*?)"?[ \t]*$', re.M)
+# What landed becomes part of a command the board runs and a reader copies into a shell: a commit and
+# a branch name, and no other text a file could hold.
+_LANDED = re.compile(r"[0-9a-f]{7,64} on [A-Za-z0-9][A-Za-z0-9._/-]*")
+
+
+def landed(specs: dict[str, Path], issues: list[dict]) -> dict[str, str]:
+    """spec_id -> what its ticket says landed ("<commit> on <branch>", or "" when it says no more than
+    that it is complete), for each live task whose ticket's Stage is COMPLETE. That is the record of
+    the drive that built it: its work is on the feature branch, so a task still live missed the close
+    its landing makes (bd refused it, or the drive ended first). Only the frontmatter is read, and the
+    ticket of a closed task not at all."""
+    out: dict[str, str] = {}
+    for spec in {i["spec_id"] for i in issues if i.get("status") in _LIVE and i.get("spec_id") in specs}:
+        try:
+            text = specs[spec].read_text()
+        except (OSError, UnicodeDecodeError):
+            continue
+        fields = dict(_TICKET_FIELD.findall(text.split("\n---", 1)[0])) if text.startswith("---\n") else {}
+        if fields.get("Stage") == "COMPLETE":
+            what = fields.get("Landed", "")
+            out[spec] = what if _LANDED.fullmatch(what) else ""
+    return out
+
+
 def spec_page_name(spec: str) -> str:
     return "spec-" + re.sub(r"[^A-Za-z0-9]+", "-", spec.rsplit(".", 1)[0]).strip("-") + ".html"
 
@@ -166,6 +193,7 @@ def collect(project: Path, page: Path | None = None, now: datetime | None = None
         return None
     data = shape(exported, ready)
     data["specs"] = spec_files(project, data["issues"])
+    data["landed"] = landed(data["specs"], data["issues"])
     data["pulls"] = tracked_pulls(project, data["issues"], (page or page_path(project)).with_name(pulls.CACHE))
     stamps = "".join(f"{spec} {path.stat().st_mtime_ns}\n" for spec, path in sorted(data["specs"].items()))
     stamps += "".join(f"{bead} {p['state']} {p['url']}\n" for bead, p in sorted(data["pulls"].items()))
@@ -216,6 +244,7 @@ def shape(exported: str, ready: str) -> dict:
         "edges": edges,
         "layers": layers(known, edges),
         "specs": {},
+        "landed": {},
         "pulls": {},
         "prunable": None,
         "archive": {"path": "", "held": ""},
@@ -250,12 +279,13 @@ def layers(ids: set[str], edges: list[tuple[str, str, str]]) -> dict[str, int]:
 
 
 # What the dot and the badge say, in the order the legend lists them.
-_STATES = {"done": "Done", "running": "Running", "ready": "Ready", "blocked": "Blocked", "queued": "Queued"}
-# One 16px mark per state, drawn with the text colour: a tick, a play head, a dot, a pause, a dashed ring.
+_STATES = {"done": "Done", "running": "Running", "failed": "Failed", "ready": "Ready", "blocked": "Blocked", "queued": "Queued"}
+# One 16px mark per state, drawn with the text colour: a tick, a play head, an x, a dot, a pause, a dashed ring.
 _RING = '<circle cx="8" cy="8" r="6.2"/>'
 _ICONS = {
     "done": _RING + '<path d="m5.4 8.2 1.8 1.8 3.5-3.7"/>',
     "running": '<path d="M5 3.4v9.2a.6.6 0 0 0 .9.5l7.3-4.6a.6.6 0 0 0 0-1L5.9 2.9a.6.6 0 0 0-.9.5z"/>',
+    "failed": _RING + '<path d="M6 6l4 4m0-4-4 4"/>',
     "ready": _RING + '<circle cx="8" cy="8" r="1.4" fill="currentColor"/>',
     "blocked": _RING + '<path d="M6.6 6v4M9.4 6v4"/>',
     "queued": '<circle cx="8" cy="8" r="6.2" stroke-dasharray="2.4 2.5"/>',
@@ -281,14 +311,28 @@ def _mark(name: str, badge: bool = False) -> str:
     return f'<span class="orch-mark" data-state="{name}" title="{_STATES[name]}">{_icon(name)}</span>'
 
 
+def _attempt(i: dict) -> str:
+    """The marker line `todo.py record` leaves on a bead when it records a FAILED or BLOCKED outcome
+    and releases it (`<outcome>: <detail>`), else "". Only the last non-empty line of the bead's notes
+    speaks: a note written after the marker is the newer word."""
+    line = next((line for line in reversed((i.get("notes") or "").splitlines()) if line.strip()), "")
+    return line if line.startswith(("FAILED:", "BLOCKED:")) else ""
+
+
 def state(i: dict, data: dict) -> str:
-    """One word for the mark: what bd's status and the ready set say together. An open issue that is
-    neither ready nor blocked by a live one is queued: deferred, or waiting on something bd knows."""
+    """One word for the mark: what bd's status and the ready set say together. An open issue whose
+    last note is a failed or blocked attempt's marker is failed, whatever bd would still call it;
+    one that is neither ready nor blocked by a live one is queued: deferred, or waiting on something
+    bd knows."""
     status = i.get("status", "open")
     if status == "in_progress":
         return "running"
+    if status == "deferred":
+        return "queued"
     if status != "open":
         return "done"
+    if _attempt(i):
+        return "failed"
     if i["id"] in data["blocked"]:
         return "blocked"
     return "ready" if i["id"] in data["ready"] else "queued"
@@ -492,7 +536,7 @@ def _table(data: dict, run: str, rows: list[tuple[dict, int]], history: bool = F
 
 # What a step button's label calls its verb. The av server runs that verb's one bd call on a press
 # (act.py has the calls).
-_RUNS = {"claim": "Start", "close": "Finish", "unclaim": "Hand back", "reopen": "Reopen"}
+_RUNS = {"claim": "Start", "close": "Finish", "unclaim": "Hand back", "reopen": "Reopen", "reclaim": "Reclaim", "release": "Release"}
 
 
 def _ask(verb: str, bead: str, detail: str, primary: bool = False) -> str:
@@ -545,9 +589,11 @@ def _copy(text: str, label: str, shown: str) -> str:
     return f'<button class="orch-copy" type="button" data-copy="{escape(text)}" aria-label="{escape(label)}">{shown}</button>'
 
 
-# The verb a finding's command runs, for the rules whose fix is one safe call on one bead. A missing
-# ticket needs a decision, and pruning old beads deletes for good: neither is run by one press.
-_FIXES = {"merged": "close", "stale-claim": "unclaim", "parent-done": "close"}
+# The verb of the button beside a finding, by the bd call its command makes: one safe call on one bead,
+# which the av server runs on a press (act.py). An export and a prune are of the whole tracker, and a
+# prune deletes for good: neither is run by one press. `bd update` is the release of a task in progress
+# that carries no lease, the only update the sweep hands over.
+_FIXES = {"close": "close", "reclaim": "reclaim", "update": "release"}
 
 
 def _attention(data: dict, title: str, hidden: bool) -> str:
@@ -569,7 +615,7 @@ def _attention(data: dict, title: str, hidden: bool) -> str:
                 f'aria-pressed="false">{_mark(mark)}{_said(mark)}{_code(bead, data["prefix"])}'
                 f'<span class="orch-row-title">{escape(by_id[bead].get("title") or "(untitled)")}</span></button>'
             )
-        verb = _FIXES.get(f["rule"])
+        verb = _FIXES.get(f["command"].split(" ", 2)[1]) if f["command"] else None
         # No command: nothing one press can do.
         fix = '<span class="orch-side-note">Needs a decision</span>'
         if f["command"]:
@@ -610,8 +656,8 @@ def _view(data: dict, run: str, title: str, ids: set[str], hidden: bool, month: 
     )
 
 
-# The task a view opens on: what someone holds, then what can start, then what waits.
-_FIRST = ("running", "ready", "blocked", "queued", "done")
+# The task a view opens on: what someone holds, then what failed, then what can start, then what waits.
+_FIRST = ("running", "failed", "ready", "blocked", "queued", "done")
 
 
 def _refs(ids: list[str], prefix: str, away: dict[str, str] | None = None) -> str:
@@ -629,10 +675,16 @@ def _next_steps(i: dict, data: dict) -> list[tuple[str, str]]:
     """The bd calls that move this task on from where it stands, as (what it does, the command): the
     command to copy, beside the button that runs the same step."""
     bead = i["id"]
+    # bd refuses to claim a deferred issue, so its one step is bringing it back - and copy-only,
+    # like the note's text: whether the wait is over is a decision the page does not press.
+    if i.get("status") == "deferred":
+        return [("Bring it back", f"bd undefer {bead}")]
     # bd refuses to close a task that still waits on another or has open children: no Finish until then.
     finish = [] if sweep.in_the_way(bead, data) else [("Finish it", f'bd close {bead} --reason ""')]
     return {
         "ready": [("Start it", f"bd update {bead} --claim")],
+        # The retry of a failed attempt is an ordinary new claim.
+        "failed": [("Start it", f"bd update {bead} --claim")],
         # The note's text is a stand-in to write over; bd refuses a note with none.
         "running": [("Note progress", f'bd note {bead} "{NOTE}"'), *finish, ("Hand it back", f"bd unclaim {bead}")],
         "queued": [("Start it", f"bd update {bead} --claim")],
@@ -644,6 +696,24 @@ NOTE = "what is done, what is next"
 
 # The verb a next step's button runs. `Note progress` has none: a note is its text, which a press cannot give.
 _STEPS = {"Start it": "claim", "Finish it": "close", "Hand it back": "unclaim", "Reopen it": "reopen"}
+
+
+def _facts(i: dict) -> list[str]:
+    """The line under a task's title in its side panel: its type when it is not a plain task, its
+    priority, who holds it, whether it is set aside and until when, and how many comments it has."""
+    facts = ([i["issue_type"]] if i.get("issue_type") not in (None, "task") else []) + [f"P{i.get('priority', '?')}"]
+    if i.get("status") == "in_progress":
+        facts.append(f"held by {i.get('assignee') or 'no one'}")
+    elif i.get("assignee"):
+        facts.append(i["assignee"])
+    if i.get("status") == "deferred":
+        # Set aside on purpose, not finished: bd keeps it out of ready until it is brought back.
+        facts.append("deferred")
+        if until := i.get("defer_until"):
+            facts.append(f"until {until[:10]}")
+    if i.get("comment_count"):
+        facts.append(f"{i['comment_count']} comments")
+    return facts
 
 
 def _detail(i: dict, data: dict, away: dict[str, str] | None = None, asks: bool = True) -> str:
@@ -658,6 +728,9 @@ def _detail(i: dict, data: dict, away: dict[str, str] | None = None, asks: bool 
         rows.append(("Part of", _refs([parent], prefix, away)))
     # A relation with nothing in it is left out: "None" twice on every task is noise.
     rows += [(label, _refs(ids, prefix, away)) for label, ids in (("Depends on", needs), ("Required by", wanted_by)) if ids]
+    if mark == "failed":
+        # The marker line itself, so the panel says it failed and why; the full notes stay in Notes.
+        rows.append(("Last attempt", f"<code>{escape(_attempt(i))}</code>"))
     if done := progress(i, data):
         rows.append(
             ("Progress", f'<span class="orch-prog"><progress max="{done[1]}" value="{done[0]}"></progress>'
@@ -675,14 +748,7 @@ def _detail(i: dict, data: dict, away: dict[str, str] | None = None, asks: bool 
             # The URL is gh's own answer; the page is framed, so the pull request opens beside it.
             shown = f'<a href="{escape(pull["url"])}" target="_blank" rel="noopener">PR #{pull["number"]}{_icon("out")}</a> {escape(pull["state"])}'
         rows.append(("Tracks", shown))
-    facts = ([i["issue_type"]] if i.get("issue_type") not in (None, "task") else []) + [f"P{i.get('priority', '?')}"]
-    running = i.get("status") == "in_progress"
-    if running:
-        facts.append(f"held by {i.get('assignee') or 'no one'}")
-    elif i.get("assignee"):
-        facts.append(i["assignee"])
-    if i.get("comment_count"):
-        facts.append(f"{i['comment_count']} comments")
+    facts, running = _facts(i), i.get("status") == "in_progress"
     # Its last move, of the times bd recorded: the one a reader acts on. A held task's is marked when it has gone quiet.
     when = ("Closed", i.get("closed_at")) if i.get("status") not in _LIVE and i.get("closed_at") else ("Updated", i.get("updated_at"))
     fields = "".join(
@@ -989,7 +1055,8 @@ kbd { display: inline-grid; place-items: center; min-width: 20px; height: 20px; 
 .orch-mark { --mark-ink: var(--queued); display: inline-flex; flex: none; color: var(--mark-ink); }
 .orch-mark[data-state="done"] { --mark-ink: var(--done); }
 .orch-mark[data-state="running"] { --mark-ink: var(--running); }
-.orch-mark[data-state="blocked"] { --mark-ink: var(--blocked); }
+/* Failed is an error's colour: the blocked mark's mix. */
+.orch-mark[data-state="failed"], .orch-mark[data-state="blocked"] { --mark-ink: var(--blocked); }
 .orch-mark[data-state="ready"] { --mark-ink: var(--ready); }
 /* A state's word is in the text's colour; its colour is the icon's alone. */
 .orch-badge { align-items: center; gap: 4px; padding: 1px 8px 1px 6px; border: 1px solid var(--line); border-radius: 999px;
@@ -1089,15 +1156,31 @@ def _write(path: Path, text: str) -> None:
         part.replace(path)
 
 
+def _fixed(project: Path, path: Path, now: datetime | None) -> tuple[str, dict] | None:
+    """`collect`, with the sweep's safe fixes applied first: the tracker as they left it. It is read
+    again after the fixes, which is what tells a release that happened from one bd only accepted, and
+    once more after the notes on what was released. A fix bd refuses stays a finding and is tried on
+    the next refresh."""
+
+    def run(argv: list[str]) -> bool:
+        return _fix(project, argv)
+
+    got = collect(project, path, now)
+    applied = sweep.apply(got[1]["findings"], run) if got is not None else []
+    if not applied:
+        return got
+    got = collect(project, path, now)
+    if got is not None and sweep.note_released(applied, got[1], run):
+        got = collect(project, path, now)
+    return got
+
+
 def refresh(project: Path, path: Path | None = None, now: datetime | None = None) -> Path | None:
-    """Apply the sweep's two safe fixes, then regenerate the page when the snapshot moved; the dir
+    """Apply the sweep's safe fixes, then regenerate the page when the snapshot moved; the dir
     watcher reloads the open page. `now` is `collect`'s."""
     path = path or page_path(project)
-    got = collect(project, path, now)
-    # Before the snapshot is compared, and read again after: the page and the snapshot are of the
-    # tracker as the fixes left it. A fix bd refuses stays a finding and is tried on the next refresh.
-    if got is not None and sweep.apply(got[1]["findings"], lambda argv: _fix(project, argv)):
-        got = collect(project, path, now)
+    # Before the snapshot is compared: the page and the snapshot are of the tracker as the fixes left it.
+    got = _fixed(project, path, now)
     if got is None:
         return None
     text, data = got

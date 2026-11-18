@@ -9,6 +9,7 @@ or a running app, each request sent on to it (transport.py).
 Client→server is POST; server→client is SSE (thread updates, doc re-renders, reloads).
 State is swept at start and hourly (sweep_stale): dead sessions, pages of removed files
 and quiet threads are reaped, and journals no page or binding names are deleted.
+Every board among the pages is refreshed every few minutes (sweep_boards), open or not.
 When its code on disk changed and no request is in flight, the server hands its listening sockets to a
 process running the new code and leaves once that one serves (restart_when_idle).
 """
@@ -106,6 +107,39 @@ def watch_loop() -> None:
                         deliver.publish(core.sign(page_id), "reload", {})
             except OSError:
                 continue
+
+
+# Seconds between two refreshes of every board av knows. A board's own watcher ends half an hour
+# after its last change, and a board no one has open has none: this is what closes a task whose pull
+# request merged, or lets a quiet claim go, with no one looking.
+BOARDS_EVERY = 300.0
+
+
+def sweep_boards() -> list[Path]:
+    """Refresh the board of each repo that has one among av's pages, as `av board` does: the sweep's
+    safe fixes, then the page, which reloads where it is open. The projects refreshed. A board whose
+    own watcher runs is left to it, which looks every two seconds. One that cannot be refreshed is
+    said in the log, and the others still are."""
+    done = []
+    for project in board.registered():
+        if _RETIRED.is_set():
+            break
+        try:
+            if board.watch_running(project):
+                continue
+            if board.refresh(project) is None:
+                raise OSError("bd gave no answer")
+            done.append(project)
+        except Exception as e:  # noqa: BLE001 - whatever it is, the next round tries this board again
+            print(f"av: the board of {project} was not refreshed: {e!r}", flush=True)
+    return done
+
+
+def board_loop() -> None:
+    """On a thread of its own: a refresh waits on bd and, once a minute at most, on gh, and the watch
+    of the pages looks every second. It ends when the process hands over to the next one."""
+    while not _RETIRED.wait(BOARDS_EVERY):
+        sweep_boards()
 
 
 def sweep_interrupted() -> int:
@@ -801,6 +835,7 @@ def serve(inherited: Sequence[int] = (), serving: Callable[[], None] = lambda: N
         threading.Thread(target=s.serve_forever, daemon=True).start()
     serving()
     threading.Thread(target=watch_loop, daemon=True).start()
+    threading.Thread(target=board_loop, daemon=True).start()
     sweep_interrupted()
     reaped = sweep_stale(time.time())
     if any(reaped.values()):

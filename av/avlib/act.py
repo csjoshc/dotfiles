@@ -45,6 +45,10 @@ _CALLS: dict[str, Callable[[str], list[str]]] = {
     "close": lambda bead: ["bd", "close", bead, "--reason", REASON],
     "unclaim": lambda bead: ["bd", "unclaim", bead],
     "reopen": lambda bead: ["bd", "reopen", bead],
+    "reclaim": lambda bead: ["bd", "reclaim", "--id", bead],
+    # A task in progress that carries no lease is one bd's reclaim never takes: its status and its
+    # assignee are set back, whoever is named on it.
+    "release": lambda bead: ["bd", "update", bead, "--status", "open", "--assignee", "", "--force"],
 }
 
 # The dialog a merge waits on, for macOS's osascript. The text is fixed: what it shows of a pull are
@@ -113,7 +117,7 @@ def _held(project: Path) -> dict[str, dict]:
 
 def _show(project: Path, merged: bool = False) -> None:
     """Bring the project's board page up to date after a call that ran, whatever it answered: one
-    refresh, as the board's watcher makes it, the sweep's two fixes included. After a merge call the
+    refresh, as the board's watcher makes it, the sweep's fixes included. After a merge call the
     pulls the board keeps for a minute are dropped first, so gh is asked what became of the pull.
     The call is done by now and its answer is not this function's to change: a tracker that cannot be
     read, a page that cannot be written and anything a refresh raises all leave the page as it was."""
@@ -129,12 +133,20 @@ def step(project: Path, verb: Any, bead: Any) -> Answer:
     """Run the call of `verb` on `bead` in `project`, and answer what bd said. Raises Refused, having
     run nothing, for a verb outside the table and for a bead that is not, whole, an id the tracker
     holds: bd resolves part of an id and reads a leading dash as a flag, so it is handed neither.
+    A release is refused on a bead that is not in progress or that carries a lease: it sets a task's
+    status back whoever is named on it, which would open a closed one again, and a claim with a lease
+    is bd's reaper's to take, once its worker is gone.
     A bd that refuses, is missing or runs out of time is an answer, not an exception. Once the call
     was made the board page is refreshed, before the answer."""
     if not isinstance(verb, str) or verb not in _CALLS:
         raise Refused(f"a step is one of: {', '.join(_CALLS)}")
-    if not isinstance(bead, str) or bead not in _held(project):
+    held = _held(project)
+    if not isinstance(bead, str) or bead not in held:
         raise Refused("the project's tracker holds no such bead")
+    if verb == "release" and held[bead].get("status") != "in_progress":
+        raise Refused(f"{bead} is not in progress: there is nothing to release")
+    if verb == "release" and held[bead].get("lease_expires_at"):
+        raise Refused(f"{bead} is claimed with a lease: bd reclaim takes it once the lease is dead")
     try:
         status, printed = _bd(project, _CALLS[verb](bead))
     except subprocess.TimeoutExpired:

@@ -66,7 +66,7 @@ Use the helper's `Next:` commands for the selected tickets; a refusal is a bound
 `record` saves returned results and verdicts, read with `--file` from the result file each brief names; `brief` generates review and gate prompts.
 `land` prepares a scratch candidate, then validates the agent's external test log before advancing the feature branch.
 The helper never runs agents, suites or waits; wave selection, evidence judgment and escalation stay with the orchestrator.
-A drive shows on the beads board by itself; a failed bead step only warns.
+A drive shows on the beads board by itself; a failed bead step only warns; `status` redoes it.
 `link <dag> <pr>` puts its pull request on the epic.
 The [drive loop](references/auto-driver.md) owns the ordering and recovery rules.
 `stats <dag>|<plan-dir>... [--json]` reads every plan's tickets and archived attempts without Git: tickets complete, dispatches, retries, halts (attempts that returned without landing, and how many stopped on a file outside `Files`), landing attempts and failures, current verdicts, median attempt time and wall time, one row per plan plus a total.

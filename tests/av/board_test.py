@@ -83,6 +83,53 @@ def test_state_reads_status_the_ready_set_and_live_blockers():
     }
 
 
+def test_an_open_bead_whose_last_note_marks_a_failed_attempt_is_failed():
+    # The defect: `record` leaves `FAILED:`/`BLOCKED:` as the bead's last note and releases it,
+    # and the board read the released bead as ready. Only the last non-empty line speaks for it.
+    issues = [
+        _issue("p-fail", notes="ran the build\nFAILED: the lint gate stopped it"),
+        _issue("p-blocked-note", notes="BLOCKED: waiting on the queue slot"),
+        _issue("p-noted", notes="FAILED: old news\npicked it up again"),
+        _issue("p-stuck", deps=[("p-go", "blocks")], notes="FAILED: its wait failed"),
+        _issue("p-go"),
+        _issue("p-run", status="in_progress", notes="FAILED: held, so the marker does not speak"),
+        _issue("p-done", status="closed", notes="FAILED: closed is closed"),
+        _issue("p-blank-tail", notes="FAILED: ended with a blank line\n\n"),
+        _issue("p-mention", notes="it answered FAILED: no"),
+    ]
+    data = _shape(issues, ready=["p-fail", "p-blocked-note", "p-noted", "p-go", "p-blank-tail", "p-mention"])
+    assert {i["id"]: board.state(i, data) for i in data["issues"]} == {
+        "p-fail": "failed",
+        "p-blocked-note": "failed",
+        # A note after the marker is the newer word: the state is what the last line says.
+        "p-noted": "ready",
+        # Failed beats what bd calls blocked: the marker is the bead's last word either way.
+        "p-stuck": "failed",
+        "p-go": "ready",
+        "p-run": "running",
+        "p-done": "done",
+        "p-blank-tail": "failed",
+        # The word inside a note is no marker: it starts the line or it is not one.
+        "p-mention": "ready",
+    }
+
+
+def test_a_failed_task_is_marked_and_its_detail_says_why_the_last_attempt_failed():
+    why = "FAILED: the push gate found a stale unit"
+    issues = [_issue("p-fail", title="ship it", notes=f"ran it\n{why}")]
+    data = _shape(issues, ready=["p-fail"])
+    [i] = data["issues"]
+    table = board._table(data, "all", board.ordered(data, {"p-fail"}))
+    assert 'data-state="failed" title="Failed"' in table
+    detail = board._detail(i, data)
+    assert 'orch-badge" data-state="failed"' in detail and ">Failed</span>" in detail
+    assert f"<dt>Last attempt</dt><dd><code>{escape(why)}</code></dd>" in detail
+    # The full notes stay in the Notes field; the entry repeats only the marker line.
+    assert f"<h3>Notes</h3><p>ran it\n{escape(why)}</p>" in detail
+    # The retry is an ordinary new claim.
+    assert board._next_steps(i, data) == [("Start it", "bd update p-fail --claim")]
+
+
 def test_layers_count_the_longest_chain_before_an_issue():
     edges = [("a", "b", "blocks"), ("b", "c", "blocks"), ("a", "c", "blocks"), ("e", "e.1", "parent-child")]
     assert board.layers({"a", "b", "c", "e", "e.1", "z"}, edges) == {"a": 0, "b": 1, "c": 2, "e": 0, "e.1": 1, "z": 0}
@@ -474,10 +521,57 @@ def test_a_board_with_nothing_to_sweep_has_no_attention_view(tmp_path: Path, mon
     assert "Needs attention" not in board.page(data, "proj")
 
 
+def test_a_ticket_has_landed_when_its_stage_says_complete(tmp_path: Path):
+    tickets = {
+        # As `todo.py land` leaves a ticket: both fields in its frontmatter, quoted.
+        "a.md": '---\nid: A\nStage: "COMPLETE"\nLanded: "0a1b2c3d4e5f60718293a4b5c6d7e8f901234567 on feat/x"\n---\n\n## Scope\n',
+        # Mid-landing: the commit is on the feature branch and the ticket is not complete yet.
+        "b.md": '---\nid: B\nStage: "BUILD"\nLanded: "0a1b2c3 on feat/x"\n---\n',
+        # Complete with nothing said to have landed (a gate's PASS), bare as spec writes a field.
+        "c.md": "---\nid: C\nStage: COMPLETE\n---\n",
+        # The words below the frontmatter are prose, not fields.
+        "d.md": '---\nid: D\nStage: "NEW"\n---\n\nStage: "COMPLETE"\nLanded: "0a1b2c3 on feat/x"\n',
+        "e.md": 'Stage: "COMPLETE"\n',
+        # What landed becomes part of a command a reader copies: only a commit and a branch name are taken.
+        "f.md": '---\nStage: "COMPLETE"\nLanded: "0a1b2c3 on feat/x`touch /tmp/owned`"\n---\n',
+        # Its task is closed: the file is not even read.
+        "g.md": '---\nStage: "COMPLETE"\nLanded: "0a1b2c3 on feat/x"\n---\n',
+    }
+    for name, text in tickets.items():
+        (tmp_path / name).write_text(text)
+    issues = [_issue(f"p-{name[0]}", spec_id=name, **({"status": "closed"} if name == "g.md" else {})) for name in tickets]
+    issues.append(_issue("p-gone", spec_id="gone.md"))
+    assert board.landed(board.spec_files(tmp_path, issues), issues) == {
+        "a.md": "0a1b2c3d4e5f60718293a4b5c6d7e8f901234567 on feat/x",
+        "c.md": "",
+        "f.md": "",
+    }
+
+
+def test_the_board_reads_a_landing_as_todo_writes_it(tmp_path: Path):
+    # The two fields are todo.py's to write. Its own writer makes the ticket here, so a change to how
+    # it writes them fails this test before a landed ticket's task stops closing.
+    import importlib.util
+    import sys
+
+    spec = importlib.util.spec_from_file_location("todo_for_the_board", Path(__file__).resolve().parents[2] / "skills/todo/scripts/todo.py")
+    assert spec is not None and spec.loader is not None
+    todo = importlib.util.module_from_spec(spec)
+    sys.modules[spec.name] = todo
+    spec.loader.exec_module(todo)
+    source = "---\nid: A\ntitle: A\nStage: NEW\nDepends-On: []\nFiles:\n  - action: MODIFY\n    path: source.py\n---\n## Scope\nTest\n"
+    ticket = todo.Ticket("A", tmp_path / "a.md", todo.parse_ticket(source), text=source)
+    landed = "0a1b2c3d4e5f60718293a4b5c6d7e8f901234567 on feat/x"
+    ticket.path.write_text(todo.updated_text(ticket, {"Landed": landed, "Stage": todo.Stage.COMPLETE}))
+    issues = [_issue("p-1", spec_id="a.md")]
+    assert board.landed(board.spec_files(tmp_path, issues), issues) == {"a.md": landed}
+
+
 def test_the_attention_view_lists_each_finding_with_its_fix(tmp_path: Path, monkeypatch):
+    # red-first: exempt preservation; the claim here now carries the lease bd gives one, and its fix is the reclaim as before.
     issues = [
         _issue("p-1", title="ship it", external_ref="gh-417"),
-        _issue("p-2", title="<held>", status="in_progress", updated_at="2026-11-10T00:00:00Z"),
+        _issue("p-2", title="<held>", status="in_progress", updated_at="2026-11-10T00:00:00Z", lease_expires_at="2026-11-10T00:05:00Z"),
         _issue("p-3"),
     ]
     _, data = _collected(tmp_path, monkeypatch, issues, _NOON, [_pull(417, "MERGED")])
@@ -494,7 +588,7 @@ def test_the_attention_view_lists_each_finding_with_its_fix(tmp_path: Path, monk
     assert 'id="r-attention-p-1" name="p-1" data-task="p-1" aria-pressed="false"' in view
     assert '<span class="orch-row-title">&lt;held&gt;</span>' in view
     merged = 'bd close p-1 --reason "PR #417 merged"'
-    assert f'data-copy="{escape(merged)}"' in view and 'data-copy="bd unclaim p-2"' in view
+    assert f'data-copy="{escape(merged)}"' in view and 'data-copy="bd reclaim --id p-2"' in view
     assert "orch-board" not in view
 
 
@@ -656,9 +750,10 @@ def _buttons(html: str) -> list[tuple[str, str, str]]:
 
 
 def test_a_step_button_says_what_it_runs(tmp_path: Path, monkeypatch):
+    # red-first: exempt preservation; the claim here now carries the lease bd gives one, and its fix is the reclaim as before.
     issues = [
         _issue("p-go"),
-        _issue("p-run", status="in_progress", updated_at="2026-11-10T00:00:00Z", external_ref="gh-417"),
+        _issue("p-run", status="in_progress", updated_at="2026-11-10T00:00:00Z", lease_expires_at="2026-11-10T00:05:00Z", external_ref="gh-417"),
         _issue("p-done", status="closed", closed_at="2026-11-10T00:00:00Z"),
     ]
     _, data = _collected(tmp_path, monkeypatch, issues, _NOON, [_pull(417)])
@@ -673,9 +768,10 @@ def test_a_step_button_says_what_it_runs(tmp_path: Path, monkeypatch):
         ],
         "p-done": [("reopen", "Reopen", "Reopen p-done: runs bd now")],
     }
-    # A fix on a Needs attention row is the same step, run the same way.
+    # A fix on a Needs attention row runs its own verb the same way: a reclaim, not a hand-back,
+    # because only it releases a claim another actor holds.
     view = board._view(data, "attention", "Needs attention", set(), hidden=False)
-    assert _buttons(view) == [("unclaim", "Hand back", "Hand back p-run: runs bd now")]
+    assert _buttons(view) == [("reclaim", "Reclaim", "Reclaim p-run: runs bd now")]
 
 
 def test_a_merge_button_is_offered_for_an_open_pull_and_carries_the_bead_only(tmp_path: Path, monkeypatch):
@@ -720,18 +816,21 @@ def test_a_task_with_an_open_pull_has_a_filled_merge_button_in_its_row_and_its_d
 def test_only_findings_with_a_safe_fix_offer_an_ask(tmp_path: Path, monkeypatch):
     issues = [
         _issue("p-1", external_ref="gh-417"),
-        _issue("p-2", status="in_progress", updated_at="2026-11-10T00:00:00Z"),
+        _issue("p-2", status="in_progress", updated_at="2026-11-10T00:00:00Z", lease_expires_at="2026-11-10T00:05:00Z"),
         _issue("p-3"),
         _issue("p-3.1", status="closed", closed_at="2026-01-01T00:00:00Z", deps=[("p-3", "parent-child")]),
         _issue("p-4", spec_id="tickets/gone.md"),
+        # In progress with no lease on it: bd's reclaim never takes it, so its fix is another call and another verb.
+        _issue("p-5", status="in_progress", updated_at="2026-11-10T00:00:00Z"),
     ]
     _, data = _collected(tmp_path, monkeypatch, issues, _NOON, [_pull(417, "MERGED")])
-    assert [f["rule"] for f in data["findings"]] == ["merged", "stale-claim", "parent-done", "missing-ticket", "old-closed"]
+    assert [f["rule"] for f in data["findings"]] == ["merged", "stale-claim", "parent-done", "missing-ticket", "stale-claim", "old-closed"]
     view = board._view(data, "attention", "Needs attention", set(), hidden=False)
     assert _asks(view) == [
         ("close", "p-1", 'bd close p-1 --reason "PR #417 merged"'),
-        ("unclaim", "p-2", "bd unclaim p-2"),
+        ("reclaim", "p-2", "bd reclaim --id p-2"),
         ("close", "p-3", 'bd close p-3 --reason "all children closed"'),
+        ("release", "p-5", 'bd update p-5 --status open --assignee "" --force'),
     ]
 
 
@@ -801,15 +900,16 @@ def _north() -> dict:
     data = _shape(
         [
             _issue("n-run", status="in_progress", updated_at="2026-02-27T09:30:00Z"),
+            _issue("n-fail", notes="FAILED: its verify stopped it"),
             _issue("n-go", updated_at="2026-02-20T00:00:00Z"),
             _issue("n-stuck", deps=[("n-go", "blocks")]),
             _issue("n-later"),
             _issue("n-done", status="closed", updated_at="2026-01-05T00:00:00Z"),
             _issue("n-gone", status="closed"),
         ],
-        ready=["n-go"],
+        ready=["n-go", "n-fail"],
     )
-    data["findings"] = [{"bead": "n-run", "rule": "stale-claim", "what": "Claimed.", "command": "bd unclaim n-run"}]
+    data["findings"] = [{"bead": "n-run", "rule": "stale-claim", "what": "Claimed.", "command": "bd reclaim --id n-run"}]
     return data
 
 
@@ -824,9 +924,10 @@ def test_the_hub_lists_each_repo_with_counts_and_a_link_to_its_board():
     )
     north_row, south_row = _hub_rows(html)
     # Repo, then the states as the head names them, then findings.
-    assert [h.lower() for h in _texts(html, "th")[:7]] == ["repo", "done", "running", "ready", "blocked", "queued", "findings"]
-    assert north_row["cells"][:7] == ["north", "2", "1", "1", "1", "1", "1"]
-    assert south_row["cells"][:7] == ["south", "0", "0", "2", "0", "0", "0"]
+    heads = [h.lower() for h in _texts(html, "th")[:8]]
+    assert heads == ["repo", "done", "running", "failed", "ready", "blocked", "queued", "findings"]
+    assert north_row["cells"][:8] == ["north", "2", "1", "1", "1", "1", "1", "1"]
+    assert south_row["cells"][:8] == ["south", "0", "0", "0", "2", "0", "0", "0"]
     # The last update of any bead in the repo, as a time the page words.
     assert 'datetime="2026-02-27T09:30:00Z"' in html and 'datetime="2026-02-28T08:00:00Z"' in html
     for row, url in ((north_row, NORTH_URL), (south_row, SOUTH_URL)):
@@ -873,7 +974,7 @@ def test_the_hub_keeps_a_repo_whose_tracker_cannot_be_read():
     assert broken["cells"][0] == "broken"
     assert "could not be read" in broken["cells"][1]
     assert [link["href"] for link in broken["links"]] == [SOUTH_URL]
-    assert north_row["cells"][:7] == ["north", "2", "1", "1", "1", "1", "1"]
+    assert north_row["cells"][:8] == ["north", "2", "1", "1", "1", "1", "1", "1"]
     assert [link["href"] for link in north_row["links"]] == [NORTH_URL]
 
 

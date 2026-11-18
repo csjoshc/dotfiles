@@ -117,20 +117,32 @@ def _thread(world: World) -> dict[str, str]:
 
 def test_every_command_the_board_hands_over_is_one_bd_takes_in_every_state_the_thread_reaches(world: World):
     _thread(world)
-    # The moves the world makes on its own: the pull merges, and days pass with a claim held.
-    drift = {"the pull merges": lambda w: w.gh.update({7: "merged"}), "three days pass": lambda w: w.bd.pass_time(days=3)}
+    # The moves the world makes on its own: the pull merges, days pass with a claim held, and a
+    # task is set aside with `bd defer` (the board never offers a defer; bd or the agent does it).
+    drift = {
+        "the pull merges": lambda w: w.gh.update({7: "merged"}),
+        "three days pass": lambda w: w.bd.pass_time(days=3),
+        "a task is set aside": lambda w: w.bd.run(f"bd defer {next(iter(w.bd.beads))}"),
+    }
     seen, queue, refused = {world.key()}, [(world.bd, dict(world.gh), "the scaffold")], []
     while queue:
         tracker, listed, path = queue.pop(0)
         world.bd, world.gh = tracker, listed
-        moves = [(f"{o['label']} on {o['bead'] or 'the tracker'}", o["command"]) for o in world.offers() if o["command"]]
-        for what, command in [*moves, *((name, None) for name in drift)]:
+        moves = [
+            (f"{o['label']} on {o['bead'] or 'the tracker'}", o["command"], o["label"] != "sweep")
+            for o in world.offers()
+            if o["command"]
+        ]
+        for what, command, step in [*moves, *((name, None, False) for name in drift)]:
             world.bd, world.gh = copy.deepcopy(tracker), dict(listed)
             if command is None:
                 drift[what](world)
             elif world.bd.run(command) != 0:
                 refused.append(f"{path} -> {what}: bd refuses `{command}`")
                 continue
+            elif step:
+                # A step that changes nothing is no step: every one the board offers moves the bead.
+                assert world.bd.beads != tracker.beads, f"{path} -> {what}: `{command}` changed nothing"
             if world.key() not in seen and path.count("->") < 6:
                 seen.add(world.key())
                 queue.append((world.bd, dict(world.gh), f"{path} -> {what}"))
@@ -176,6 +188,58 @@ def test_a_task_that_waits_on_another_gets_no_step_until_the_other_is_done(world
     world.bd.run(f"bd reopen {a}")
     world.bd.run(f"bd update {b} --claim")
     assert (world.state(b), labels(b)) == ("running", ["Note progress", "Hand it back"])
+
+
+def test_a_deferred_task_is_queued_until_brought_back(world: World):
+    # `bd defer` sets a task aside: that is not finished, and only an undefer moves it.
+    task = world.bd.create("set aside")
+    world.bd.create("still live")
+    done = world.bd.create("shipped")
+    world.bd.run(f'bd close {done} --reason "done"')
+    assert world.bd.run(f"bd defer {task}") == 0
+    # Queued, never Done: it leaves the Done view and its mark, and stays in All tasks.
+    views = {run: ids for run, _, ids in board.runs(world.look())}
+    assert world.state(task) == "queued"
+    assert task in views["all"] and task not in views["done"] and done in views["done"]
+    # Its one step brings it back: a command to copy, with no button that presses it.
+    [offer] = [o for o in world.offers() if o["bead"] == task]
+    assert (offer["label"], offer["command"], offer["ask"]) == ("Bring it back", f"bd undefer {task}", "")
+    _press(world, task, "Bring it back")
+    assert world.state(task) == "ready"
+
+
+def test_a_deferred_task_s_detail_says_so_with_its_wake_date(world: World):
+    task = world.bd.create("set aside")
+    world.bd.run(f"bd defer {task} --until 2026-11-20T00:00:00Z")
+
+    def facts() -> str:
+        html = board.page(world.look(), "proj")
+        detail = re.search(rf'<article class="orch-detail" id="b-{re.escape(task)}".*?</article>', html, re.S)
+        assert detail is not None
+        facts = re.search(r'<p class="orch-facts">(.*?)</p>', detail[0], re.S)
+        assert facts is not None
+        return unescape(facts[1])
+
+    shown = facts()
+    assert "deferred" in shown and "2026-11-20" in shown
+    world.bd.run(f"bd undefer {task}")
+    assert "deferred" not in facts()
+
+
+def test_a_failed_attempt_marks_the_task_failed_until_it_is_claimed_again(world: World):
+    # `todo.py record`'s trace on the bead: the outcome as its last note, then the release.
+    task = world.bd.create("one task")
+    _press(world, task, "Start it")
+    world.bd.run(f'bd note {task} "FAILED: the verify run stopped it"')
+    _press(world, task, "Hand it back")
+    assert world.state(task) == "failed"
+    assert _shown(board.page(world.look(), "proj"), task) == "failed"
+    # Its one step is the retry: an ordinary new claim, which moves it to running, then done.
+    assert [o["label"] for o in world.offers() if o["bead"] == task] == ["Start it"]
+    _press(world, task, "Start it")
+    assert world.state(task) == "running"
+    _press(world, task, "Finish it")
+    assert world.state(task) == "done"
 
 
 def test_running_every_fix_the_sweep_hands_over_leaves_only_what_needs_a_decision(world: World):
@@ -244,7 +308,11 @@ def test_a_press_on_each_step_does_what_the_command_beside_it_does(world: World,
     # red-first: exempt preservation; a press did what its command does before it also refreshed the board.
     # The press alone is compared with the command: the refresh that follows it applies no fix here.
     monkeypatch.setattr(board, "_fix", lambda project, argv: False)
-    drift = {"the pull merges": lambda w: w.gh.update({7: "merged"}), "three days pass": lambda w: w.bd.pass_time(days=3)}
+    drift = {
+        "the pull merges": lambda w: w.gh.update({7: "merged"}),
+        "three days pass": lambda w: w.bd.pass_time(days=3),
+        "a task is set aside": lambda w: w.bd.run(f"bd defer {next(iter(w.bd.beads))}"),
+    }
     seen, queue, pressed = {world.key()}, [(world.bd, dict(world.gh), "the scaffold")], set()
     while queue:
         tracker, listed, path = queue.pop(0)
@@ -277,7 +345,7 @@ def test_a_press_on_each_step_does_what_the_command_beside_it_does(world: World,
         ("Hand it back", "unclaim"),
         ("Reopen it", "reopen"),
         ("sweep", "close"),
-        ("sweep", "unclaim"),
+        ("sweep", "reclaim"),
     }
 
 
@@ -325,6 +393,40 @@ def test_a_refresh_closes_a_task_whose_pull_merged(world: World, fixes):
     assert world.state(task) == "done" and world.findings() == []
 
 
+def test_a_refresh_closes_a_task_whose_ticket_landed(world: World, fixes, monkeypatch: pytest.MonkeyPatch):
+    monkeypatch.setattr(board.render, "render_markdown", lambda path: "<h1>ticket</h1>")  # the ticket's own page
+    ticket = world.root / "tickets" / "a.md"
+    ticket.parent.mkdir()
+    ticket.write_text('---\nid: A\nStage: "BUILD"\n---\n')
+    epic = world.bd.create("the plan", "epic")
+    task = world.bd.create("A: one ticket", parent=epic, spec_id="tickets/a.md")
+    world.bd.run(f"bd update {task} --claim")
+    assert _shown(_refreshed(world), task) == "running" and fixes == []
+    # The drive lands the ticket, and the close its landing makes never reaches the tracker.
+    ticket.write_text('---\nid: A\nStage: "COMPLETE"\nLanded: "0a1b2c3 on feat/x"\n---\n')
+    html = _refreshed(world)
+    assert fixes == [["bd", "close", task, "--reason", "landed 0a1b2c3 on feat/x"]]
+    assert world.bd.beads[task]["status"] == "closed" and _shown(html, task) == "done"
+    # Its parent is the next finding, and stays one: a finished parent may get more children.
+    assert world.findings() == [(epic, "parent-done")]
+
+
+def test_a_task_that_is_done_and_quiet_is_closed_and_not_released_as_well(world: World, fixes, monkeypatch: pytest.MonkeyPatch):
+    monkeypatch.setattr(board.render, "render_markdown", lambda path: "<h1>ticket</h1>")
+    (world.root / "a.md").write_text('---\nStage: "COMPLETE"\nLanded: "0a1b2c3 on feat/x"\n---\n')
+    landed, merged = world.bd.create("landed", spec_id="a.md"), world.bd.create("merged", external_ref="gh-7")
+    world.bd.run(f"bd update {landed} --claim")
+    world.bd.run(f"bd update {merged} --status in_progress")  # by hand: it carries no lease
+    world.gh[7] = "merged"
+    world.bd.pass_time(days=3)
+    assert sorted(world.findings()) == sorted([(landed, "landed"), (landed, "stale-claim"), (merged, "merged"), (merged, "stale-claim")])
+    _refreshed(world)
+    # One close each. A release after the close would be noted on a task no one let go, and the one
+    # for a task with no lease sets its status back to open.
+    assert fixes == [["bd", "close", landed, "--reason", "landed 0a1b2c3 on feat/x"], ["bd", "close", merged, "--reason", "PR #7 merged"]]
+    assert [(world.bd.beads[b]["status"], world.bd.beads[b].get("notes")) for b in (landed, merged)] == [("closed", None)] * 2
+
+
 def test_a_refresh_releases_a_claim_quiet_for_two_days(world: World, fixes):
     quiet, fresh = world.bd.create("quiet"), world.bd.create("fresh")
     world.bd.run(f"bd update {quiet} --claim")
@@ -332,10 +434,156 @@ def test_a_refresh_releases_a_claim_quiet_for_two_days(world: World, fixes):
     world.bd.run(f"bd update {fresh} --claim")
     world.bd.pass_time(days=1)
     html = _refreshed(world)
-    assert [argv[1:3] for argv in fixes] == [["unclaim", quiet], ["note", quiet]]
+    assert fixes[0] == ["bd", "reclaim", "--id", quiet]
+    assert [argv[1] for argv in fixes] == ["reclaim", "note"] and fixes[1][2] == quiet
     assert "board" in world.bd.beads[quiet]["notes"] and "notes" not in world.bd.beads[fresh]
     assert (world.state(quiet), world.state(fresh)) == ("ready", "running")
     assert (_shown(html, quiet), _shown(html, fresh)) == ("ready", "running") and _attention(html) == ""
+
+
+def test_a_refresh_releases_a_stale_claim_another_actor_holds(world: World, fixes):
+    # The defect: `bd unclaim` refuses a claim under another actor name; `bd reclaim --id` clears it.
+    quiet = world.bd.create("quiet")
+    world.bd.run(f"bd update {quiet} --claim")
+    world.bd.beads[quiet]["assignee"] = "another-actor"
+    world.bd.pass_time(days=3)  # quiet for STALE, and the claim's lease long dead
+    html = _refreshed(world)
+    assert fixes[0] == ["bd", "reclaim", "--id", quiet]
+    assert [argv[1] for argv in fixes] == ["reclaim", "note"] and fixes[1][2] == quiet
+    # Released whoever holds it: open with no assignee, and the finding is gone.
+    bead = world.bd.beads[quiet]
+    assert (bead["status"], bead.get("assignee")) == ("open", None)
+    assert world.findings() == [] and _attention(html) == "" and _shown(html, quiet) == "ready"
+
+
+def test_a_reclaim_that_released_nothing_is_not_noted_as_a_release(world: World, monkeypatch: pytest.MonkeyPatch):
+    quiet = world.bd.create("quiet")
+    world.bd.run(f"bd update {quiet} --claim")
+    world.bd.pass_time(days=3)
+    asked: list[list[str]] = []
+
+    def accept(_project: Path, argv: list[str]) -> bool:
+        # bd answers 0 to a reclaim that took nothing (a lease another replica granted, one renewed
+        # since the tracker was read): the call is accepted and the tracker is as it was.
+        asked.append(argv)
+        return True
+
+    monkeypatch.setattr(board, "_fix", accept)
+    html = _refreshed(world)
+    # The claim is still held, so the board says nothing on the bead: a note would move its update
+    # time and hide the quiet claim for two more days.
+    assert asked == [["bd", "reclaim", "--id", quiet]]
+    assert world.bd.beads[quiet]["status"] == "in_progress" and "notes" not in world.bd.beads[quiet]
+    assert world.findings() == [(quiet, "stale-claim")] and f'data-task="{quiet}"' in _attention(html)
+
+
+def test_a_refresh_releases_a_quiet_task_that_carries_no_lease(world: World, fixes):
+    # In progress by hand: `bd update --status in_progress` takes no lease, with or without a name on
+    # the task, and bd's reaper leaves such a task alone for good.
+    by_hand, named = world.bd.create("by hand"), world.bd.create("named")
+    world.bd.run(f"bd update {by_hand} --status in_progress")
+    world.bd.run(f"bd update {named} --status in_progress --assignee someone")
+    world.bd.pass_time(days=3)
+    assert world.bd.run(f"bd reclaim --id {by_hand}") == 0 and world.state(by_hand) == "running"
+    html = _refreshed(world)
+    release = [["bd", "update", bead, "--status", "open", "--assignee", "", "--force"] for bead in (by_hand, named)]
+    assert fixes[:2] == release and [argv[1:3] for argv in fixes[2:]] == [["note", by_hand], ["note", named]]
+    for bead in (by_hand, named):
+        assert (world.bd.beads[bead]["status"], world.bd.beads[bead].get("assignee")) == ("open", None)
+        assert "board" in world.bd.beads[bead]["notes"]
+    assert world.findings() == [] and _attention(html) == "" and _shown(html, by_hand) == "ready"
+
+
+def test_the_release_beside_a_quiet_task_with_no_lease_is_the_call_its_button_runs(world: World, monkeypatch: pytest.MonkeyPatch):
+    task = world.bd.create("by hand")
+    world.bd.run(f"bd update {task} --status in_progress --assignee someone")
+    world.bd.pass_time(days=3)
+    [offer] = [o for o in world.offers() if o["label"] == "sweep"]
+    assert (offer["bead"], offer["ask"]) == (task, "release")
+    assert offer["command"] == offer["detail"] == f'bd update {task} --status open --assignee "" --force'
+    # The press runs the verb's own call on the bead, and the tracker ends where the command leaves it.
+    by_hand = copy.deepcopy(world.bd)
+    assert by_hand.run(offer["command"]) == 0
+    monkeypatch.setattr(act, "_bd", lambda project, argv: (world.bd.run(argv), ""))
+    monkeypatch.setattr(board, "_fix", lambda project, argv: False)  # the press alone: its refresh applies no fix
+    assert act.step(world.root, offer["ask"], task).done
+    assert world.bd.beads == by_hand.beads and world.bd.beads[task]["status"] == "open"
+
+
+def test_the_server_refreshes_a_board_no_one_has_open(world: World, fixes, monkeypatch: pytest.MonkeyPatch):
+    from avlib import registry, server
+
+    task = world.bd.create("one task", external_ref="gh-7")
+    world.gh[7] = "open"
+    # `av board`, once: the board's page is among av's pages from then on.
+    assert board.refresh(world.root) == board.page_path(world.root) and fixes == []
+    registry.save_page("b", str(board.page_path(world.root)))
+    # The pull merges on GitHub: nothing on this machine hears of it, and no one runs `av board`.
+    world.gh[7] = "merged"
+    assert server.sweep_boards() == [world.root]
+    assert fixes == [["bd", "close", task, "--reason", "PR #7 merged"]]
+    assert _shown(board.page_path(world.root).read_text(), task) == "done"
+    # A board whose own watcher runs is left to it: that one looks every two seconds.
+    world.bd.run(f"bd reopen {task}")
+    monkeypatch.setattr(board, "watch_running", lambda top: True)
+    assert server.sweep_boards() == [] and world.bd.beads[task]["status"] == "open"
+
+
+def test_a_board_that_cannot_be_refreshed_does_not_stop_the_servers_sweep(world: World, fixes, monkeypatch: pytest.MonkeyPatch, capsys):
+    from avlib import registry, server
+
+    broken = world.root / "broken"
+    for project in (broken, world.root):
+        board.page_path(project).parent.mkdir(parents=True)
+        board.page_path(project).write_text("<p>board</p>")
+        registry.save_page(project.name, str(board.page_path(project)))
+    task = world.bd.create("one task", external_ref="gh-7")
+    world.gh[7] = "merged"
+    refresh = board.refresh
+
+    def failing(project: Path, path: Path | None = None, now: datetime | None = None) -> Path | None:
+        if project == broken:
+            raise OSError("its tracker is on a disk that went away")
+        return refresh(project, path, now)
+
+    monkeypatch.setattr(board, "refresh", failing)
+    assert server.sweep_boards() == [world.root] and world.bd.beads[task]["status"] == "closed"
+    said = capsys.readouterr().out
+    assert str(broken) in said and "went away" in said
+    # A tracker that gives no answer (bd missing, or out of time) is said too.
+    monkeypatch.setattr(board, "refresh", lambda project, path=None, now=None: None)
+    assert server.sweep_boards() == []
+    assert capsys.readouterr().out.count("bd gave no answer") == 2
+
+
+def test_the_server_sweeps_its_boards_on_a_timer_until_it_retires(monkeypatch: pytest.MonkeyPatch):
+    import threading
+
+    from avlib import server
+
+    retired = threading.Event()
+    swept: list[int] = []
+    monkeypatch.setattr(server, "_RETIRED", retired)
+    monkeypatch.setattr(server, "BOARDS_EVERY", 0.001)
+
+    def sweep() -> list[Path]:
+        swept.append(len(swept))
+        if len(swept) == 3:
+            retired.set()  # a restart handed over: the loop ends with the process's other loops
+        return []
+
+    monkeypatch.setattr(server, "sweep_boards", sweep)
+    server.board_loop()
+    assert swept == [0, 1, 2]
+    # serve() starts the loop on a thread of its own, beside the watch of the pages.
+    started = threading.Event()
+    monkeypatch.setattr(server, "board_loop", started.set)
+    monkeypatch.setattr(server, "watch_loop", lambda: None)
+    monkeypatch.setattr(server, "listen", lambda inherited=(): [])
+    monkeypatch.setattr(server, "sweep_interrupted", lambda: 0)
+    monkeypatch.setattr(server, "sweep_stale", lambda now: {})
+    server.serve()
+    assert started.wait(2)
 
 
 def test_a_refresh_leaves_a_merged_task_that_something_still_keeps_open(world: World, fixes):

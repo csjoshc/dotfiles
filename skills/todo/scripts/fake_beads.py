@@ -29,21 +29,18 @@ class FakeBeads:
 
     def __call__(self, args: list[str]) -> tuple[bool, str]:
         match args:
-            case ["list", "--spec", spec, "--all", "--json"]:
-                return True, json.dumps([b for b in self.beads.values() if b["spec_id"].startswith(spec)])
+            case ["list", *which, "--json"]:
+                return self._list(which)
             case ["create", title, "-t", "epic", "--spec-id", spec, "--silent"]:
                 return self._create(title, "epic", None, spec)
             case ["create", title, "--parent", parent, "--spec-id", spec, "--silent"]:
                 return self._create(title, "task", parent, spec)
+            case ["dep", "add", bead, on]:
+                return self._depend(bead, on)
             case ["update" | "note" | "unclaim" | "close" | "reopen", bead, *_] if bead not in self.beads:
                 return False, f'no issue found matching "{bead}"'
-            case ["update", bead, "--claim"]:
-                return self._claim(self.beads[bead])
-            case ["update", bead, "--external-ref", ref]:
-                return self._set(self.beads[bead], external_ref=ref)
-            case ["update", bead, "--set-metadata", pair]:
-                key, _, value = pair.partition("=")
-                return self._set(self.beads[bead], metadata={**self.beads[bead].get("metadata", {}), key: value})
+            case ["update", bead, *change]:
+                return self._update(self.beads[bead], change)
             case ["note", bead, text]:
                 return self._note(self.beads[bead], text)
             case ["unclaim", bead]:
@@ -53,6 +50,27 @@ class FakeBeads:
             case ["reopen", bead]:
                 return self._reopen(self.beads[bead])
         raise ValueError(f"FakeBeads does not know this call: bd {args!r}")
+
+    def _list(self, which: list[str]) -> tuple[bool, str]:
+        match which:
+            case ["--spec", spec, "--all"]:
+                return True, json.dumps([b for b in self.beads.values() if b["spec_id"].startswith(spec)])
+            case ["--id", ids, "--all", "--limit", "0"]:
+                # bd takes whole ids here, leaves out one it does not hold, and names a child's parent.
+                held = [self.beads[bead] for bead in ids.split(",") if bead in self.beads]
+                return True, json.dumps([{**b, "parent": _parent(b)} if _parent(b) else b for b in held])
+        raise ValueError(f"FakeBeads does not know this call: bd list {which!r}")
+
+    def _update(self, b: dict, change: list[str]) -> tuple[bool, str]:
+        match change:
+            case ["--claim"]:
+                return self._claim(b)
+            case ["--external-ref", ref]:
+                return self._set(b, external_ref=ref)
+            case ["--set-metadata", pair]:
+                key, _, value = pair.partition("=")
+                return self._set(b, metadata={**b.get("metadata", {}), key: value})
+        raise ValueError(f"FakeBeads does not know this call: bd update {b['id']} {change!r}")
 
     def _create(self, title: str, kind: str, parent: str | None, spec: str) -> tuple[bool, str]:
         if not title.strip():
@@ -71,6 +89,18 @@ class FakeBeads:
         if parent:
             self.beads[bead]["dependencies"].append({"issue_id": bead, "depends_on_id": parent, "type": "parent-child"})
         return True, bead + "\n"
+
+    def _depend(self, bead: str, on: str) -> tuple[bool, str]:
+        if bead not in self.beads:
+            return False, f'Error: resolving issue ID {bead}: no issue found matching "{bead}"'
+        if on not in self.beads:
+            return False, f'Error: resolving dependency ID {on}: resolving issue ID {on}: no issue found matching "{on}"'
+        b = self.beads[bead]
+        edge = {"issue_id": bead, "depends_on_id": on, "type": "blocks"}
+        if edge not in b["dependencies"]:
+            b["dependencies"].append(edge)
+            b["updated_at"] = self.now.isoformat()
+        return True, f'✓ Added dependency: {bead} ({b["title"]}) depends on {on} ({self.beads[on]["title"]}) (blocks)\n'
 
     def _set(self, b: dict, **fields: object) -> tuple[bool, str]:
         """bd moves a bead's update time only when a field changes."""

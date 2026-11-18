@@ -2,14 +2,31 @@
 
 It answers the `bd` calls the board reads with (`export`, `ready --json`, the preview of a prune) and
 the ones the board hands over to move a task on (`update --claim`, `note`, `unclaim`, `close`, `reopen`,
-`export -o`, `prune`). A call it does not know raises, so a board that starts offering a new command
-fails its tests until the fake and its recording learn it.
+`reclaim --id`, `update --status open --assignee "" --force`, `defer`, `undefer`, `export -o`, `prune`).
+A call it does not know raises, so a board that starts offering a new command fails its tests until
+the fake and its recording learn it.
+
+A claim takes bd's lease: `lease_expires_at` a TTL out and `heartbeat_at` stamped, renewed by claiming
+again, so `pass_time` expires it the way a dead worker's does. `reclaim` is the reaper: it releases an
+in-progress bead whose lease has been dead for bd's grace, whoever holds it, and answers 0 having
+changed nothing while the lease is live or just dead, and for a bead that carries none.
+`update --status in_progress` puts a bead in progress by hand: it takes no lease, so the reaper never
+takes it back, and `update --status open --assignee "" --force` is the call that does.
 
 Contract: tests/av/fixtures/recorded-bd-trace.json, the real bd's answers to SCRIPT below
 (bd_contract_test.py holds this fake to that file, and the file to the installed bd).
 `prune` by age is not in the recording, since a real bead cannot be aged in a test: it follows
 `bd prune --help` (closed beads older than the duration are deleted; the duration must be positive).
-The preview's answer is bd 1.3.4's: `prune_count` when a prune would take some, `pruned_count` of 0 when none.
+The reclaim that releases is not either, since a real lease cannot be expired in a test: it follows
+`bd reclaim --help` (a lease dead for --older-than, 10 minutes unless told, goes back to open with no
+assignee) and a timed run of bd 1.3.4 on 2026-11-17. The `reclaim --id` calls the script does record
+are the no-ops: a live lease, a bead no one holds, and one in progress with no lease. The preview's
+answer is bd 1.3.4's: `prune_count` when a prune would take some, `pruned_count` of 0 when none.
+`defer` and `undefer` are in the recording too: bd 1.3.4 defers any bead, even a closed one (taking
+its close back) or a held one (the lease is gone, the assignee stays), and answers 0 to `undefer`
+on a bead that is not deferred - the only refusal in the pair is `update --claim` on a deferred
+issue, which exits 1. A deferred bead still counts as live: it withholds what waits on it from
+`ready` and its parent from `close`.
 A word of the script that starts with `@` is a path under the directory the script runs in.
 """
 
@@ -21,20 +38,44 @@ import shlex
 from datetime import datetime, timedelta
 from pathlib import Path
 
-LIVE = ("open", "in_progress")
+LIVE = ("open", "in_progress", "deferred")
+LEASE = timedelta(minutes=5)  # bd's claim TTL, as 1.3.4 writes it; `pass_time` expires it
+GRACE = timedelta(minutes=10)  # how long bd's reaper lets a dead lease be: `bd reclaim`'s --older-than
+# The release of a bead in progress that carries no lease, after the bead: the board hands it over.
+RELEASE = ("--status", "open", "--assignee", "", "--force")
 
 # The tracker the script runs on: (name, type, parent), then (later, earlier) for "later waits on earlier".
 SCAFFOLD = [("epic", "epic", None), ("a", "task", "epic"), ("b", "task", "epic")]
 BLOCKS = [("b", "a")]
 # Every call the board hands over, on beads in each state that matters, refusals included.
 SCRIPT = [
+    ("update", "a", "--status", "in_progress"),  # in progress by hand: no one is named on it, and it takes no lease
+    ("reclaim", "--id", "a"),  # no lease: nothing for the reaper to take
+    ("unclaim", "a"),  # no one is named on it: bd has no claim to release
+    ("update", "a", "--claim"),  # nor does bd take a claim on a bead already in progress
+    ("update", "a", *RELEASE),  # the release of a bead with no lease
+    ("update", "a", *RELEASE),  # open already: nothing to set back
+    ("update", "a", "--status", "in_progress", "--assignee", "someone"),  # by hand again, with a name on it
+    ("update", "a", "--claim"),  # bd refuses a claim on a bead another is named on
+    ("update", "a", *RELEASE),  # the release takes it from whoever is named
     ("update", "a", "--claim"),
+    ("reclaim", "--id", "a"),  # the claim's lease is live: nothing to reclaim
+    ("update", "a", "--status", "in_progress"),  # held already: by hand changes nothing of the claim
     ("update", "a", "--claim"),  # held already: asked again
     ("note", "a", "half way"),
     ("note", "a", ""),  # a note with no text
     ("unclaim", "a"),
     ("unclaim", "a"),  # not held
+    ("undefer", "a"),  # not deferred: bd says so and changes nothing
+    ("defer", "a"),  # set aside: it leaves `bd ready`, and still blocks what waits on it
+    ("defer", "a"),  # deferred already
+    ("update", "a", "--claim"),  # bd refuses to claim a deferred issue
+    ("undefer", "a"),  # back to open and ready
+    ("reclaim", "--id", "a"),  # still not held: nothing to reclaim
     ("update", "b", "--claim"),  # a task that waits on another can still be claimed
+    ("defer", "b"),  # a held bead is set aside: its lease is gone, its assignee stays
+    ("undefer", "b"),  # back to open; the claim is not restored
+    ("update", "b", "--claim"),  # held again
     ("close", "b", "--reason", "x"),  # and cannot be closed while it waits
     ("close", "epic", "--reason", "x"),  # nor can a parent with open children
     ("update", "a", "--claim"),
@@ -44,9 +85,16 @@ SCRIPT = [
     ("reopen", "a"),
     ("reopen", "a"),  # open already
     ("close", "a", "--reason", "done"),
+    ("undefer", "a"),  # closed, not deferred: bd says so and changes nothing
+    ("defer", "a"),  # even a closed bead defers: the close is taken back
+    ("close", "a", "--reason", "done"),  # a deferred bead can still be closed
     ("close", "b", "--reason", "done"),  # held, and nothing in its way now
     ("close", "epic", "--reason", "all children closed"),
     ("reopen", "epic"),
+    ("update", "a", "--status", "in_progress"),  # by hand on a closed bead: its close is taken back
+    ("defer", "a"),
+    ("update", "a", "--status", "in_progress"),  # and on one set aside
+    ("update", "a", *RELEASE),
     ("prune", "--older-than", "90d", "--force"),  # nothing that old
     ("prune", "--older-than", "0d", "--force"),  # not a duration bd takes
     ("prune", "--older-than", "90d", "--dry-run", "--json"),  # the preview: nothing is deleted
@@ -135,9 +183,20 @@ class FakeBd:
         if argv[:1] != ["bd"] or len(argv) < 2:
             raise ValueError(f"not a bd call: {command!r}")
         verb, rest = argv[1], argv[2:]
-        call = {"note": self._note, "unclaim": self._unclaim, "close": self._close, "reopen": self._reopen}.get(verb)
+        call = {
+            "note": self._note,
+            "unclaim": self._unclaim,
+            "close": self._close,
+            "reopen": self._reopen,
+            "defer": self._defer,
+            "undefer": self._undefer,
+        }.get(verb)
         if verb == "update" and rest[1:] == ["--claim"]:
             return self._claim(rest[0])
+        if verb == "update" and rest[1:2] == ["--status"] and rest[0] in self.beads:
+            return self._status(self.beads[rest[0]], rest[2:])
+        if verb == "reclaim" and rest[:1] == ["--id"] and len(rest) == 2 and rest[1] in self.beads:
+            return self._reclaim(self.beads[rest[1]])
         if verb == "prune" and len(rest) == 3 and (rest[0], rest[2]) == ("--older-than", "--force"):
             return self._prune(rest[1])
         if (verb, *rest) == PREVIEW:
@@ -150,10 +209,56 @@ class FakeBd:
 
     def _claim(self, bead: str) -> int:
         b = self.beads[bead]
-        if b["status"] == "closed":
-            return 1
+        if b["status"] not in ("open", "in_progress"):
+            return 1  # bd refuses to claim a closed or deferred issue
+        if b["status"] == "in_progress" and b.get("assignee") != "tester":
+            return 1  # nor one in progress that it does not hold: by hand, or with another named on it
         if b["status"] == "open":
             b.update(status="in_progress", assignee="tester", started_at=self.now.isoformat())
+            self._touch(b)
+        # bd's claim carries a lease, renewed by claiming again: this is what goes stale.
+        b["lease_expires_at"] = (self.now + LEASE).isoformat()
+        b["heartbeat_at"] = self.now.isoformat()
+        return 0
+
+    def _status(self, b: dict, rest: list[str]) -> int:
+        """`bd update --status`, in the two forms the board's world has. `in_progress` puts a bead in
+        progress by hand, from any state: it takes no lease and leaves a claim that is there as it is;
+        with `--assignee` it names someone, which drops the lease of a claim it takes over.
+        `open --assignee "" --force` (RELEASE) sets a bead in progress back, whoever is named on it."""
+        if ("--status", *rest) == RELEASE:
+            return self._release(b)
+        named = rest[2:] if rest[1:2] == ["--assignee"] else []
+        if rest[:1] != ["in_progress"] or len(rest) != 1 + 2 * len(named):
+            raise ValueError(f"FakeBd does not know update --status with {rest!r}")
+        if b["status"] == "in_progress" and not named:
+            return 0
+        b.update(status="in_progress", started_at=b.get("started_at") or self.now.isoformat())
+        for field in ("closed_at", "defer_until"):
+            b.pop(field, None)
+        if named:
+            b["assignee"] = named[0]
+            b.pop("lease_expires_at", None)
+            b.pop("heartbeat_at", None)
+        self._touch(b)
+        return 0
+
+    def _release(self, b: dict) -> int:
+        if b["status"] not in ("open", "in_progress"):
+            raise ValueError(f"FakeBd does not know the release of a {b['status']} bead")
+        if b["status"] == "in_progress" or b.get("assignee"):
+            b["status"] = "open"
+            for field in ("assignee", "lease_expires_at", "heartbeat_at"):
+                b.pop(field, None)
+            self._touch(b)
+        return 0
+
+    def _reclaim(self, b: dict) -> int:
+        expires = b.get("lease_expires_at")
+        if b["status"] == "in_progress" and expires and datetime.fromisoformat(expires) + GRACE <= self.now:
+            b["status"] = "open"
+            for field in ("assignee", "started_at", "lease_expires_at", "heartbeat_at"):
+                b.pop(field, None)
             self._touch(b)
         return 0
 
@@ -168,11 +273,11 @@ class FakeBd:
     def _unclaim(self, b: dict, rest: list[str]) -> int:
         if rest:
             raise ValueError(f"FakeBd does not know unclaim with {rest!r}")
-        if b["status"] != "in_progress":
+        if b["status"] != "in_progress" or not b.get("assignee"):
             return 1  # bd refuses to release what no one holds
         b["status"] = "open"
-        b.pop("assignee", None)
-        b.pop("started_at", None)
+        for field in ("assignee", "started_at", "lease_expires_at", "heartbeat_at"):
+            b.pop(field, None)
         self._touch(b)
         return 0
 
@@ -193,6 +298,42 @@ class FakeBd:
         if b["status"] == "closed":
             b["status"] = "open"
             b.pop("closed_at", None)
+            self._touch(b)
+        return 0
+
+    def _defer(self, b: dict, rest: list[str]) -> int:
+        # bd defers any bead, closed or held included: a close is taken back, a held bead keeps its
+        # assignee but loses its lease. `--until` writes the snooze's wake date (real bd parses words
+        # like "+1h" into a time; the fake keeps what it is given), `--reason` appends a note.
+        until = reason = ""
+        rest = list(rest)
+        while rest:
+            name, eq, value = rest.pop(0).partition("=")
+            if name in ("--until", "--reason") and (eq or rest):
+                if name == "--until":
+                    until = value if eq else rest.pop(0)
+                else:
+                    reason = value if eq else rest.pop(0)
+            else:
+                raise ValueError(f"FakeBd does not know defer with {rest!r}")
+        b["status"] = "deferred"
+        for field in ("closed_at", "lease_expires_at", "heartbeat_at"):
+            b.pop(field, None)
+        if until:
+            b["defer_until"] = until
+        if reason:
+            self._note(b, [reason])
+        else:
+            self._touch(b)
+        return 0
+
+    def _undefer(self, b: dict, rest: list[str]) -> int:
+        if rest:
+            raise ValueError(f"FakeBd does not know undefer with {rest!r}")
+        # bd answers 0 on a bead that is not deferred and changes nothing; a deferred one opens again.
+        if b["status"] == "deferred":
+            b["status"] = "open"
+            b.pop("defer_until", None)
             self._touch(b)
         return 0
 

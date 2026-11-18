@@ -270,18 +270,19 @@ def test_a_server_that_cannot_bind_a_port_names_it(held_ports, monkeypatch, caps
 
 
 def test_board_sweep_prints_findings_and_opens_nothing(surfaces, monkeypatch, capsys):
+    # red-first: exempt preservation; the claim here now carries the lease bd gives one, and its fix is the reclaim as before.
     cli, record, tmp = surfaces
-    held = {"id": "p-1", "title": "held", "status": "in_progress", "updated_at": "2020-01-01T00:00:00Z"}
+    held = {"id": "p-1", "title": "held", "status": "in_progress", "updated_at": "2020-01-01T00:00:00Z", "lease_expires_at": "2020-01-01T00:05:00Z"}
     answers = {"export": json.dumps(held), "ready": "[]"}
     monkeypatch.setattr(av.shutil, "which", lambda name: f"/bin/{name}")
     monkeypatch.setattr(av, "git_top", lambda: str(tmp))
     monkeypatch.setattr(av.board, "_bd", lambda project, *args: answers[args[0]])
     monkeypatch.setattr(av.board, "ensure_watcher", lambda top: record["started"].append("watcher"))
     cli("board", "sweep")
-    assert capsys.readouterr().out == "p-1\tstale-claim\tbd unclaim p-1\n"
+    assert capsys.readouterr().out == "p-1\tstale-claim\tbd reclaim --id p-1\n"
     cli("board", "sweep", "--json")
     [found] = json.loads(capsys.readouterr().out)
-    assert found["bead"] == "p-1" and found["rule"] == "stale-claim" and found["command"] == "bd unclaim p-1"
+    assert found["bead"] == "p-1" and found["rule"] == "stale-claim" and found["command"] == "bd reclaim --id p-1"
     assert found["what"]
     # Both ran to the end (exit 0) with no server, watcher, page or browser.
     assert record == {"started": [], "bound": [], "browser": []}
