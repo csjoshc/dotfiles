@@ -334,7 +334,12 @@ def test_status_changes_no_bead_that_agrees_with_its_ticket(root, bd, monkeypatc
 
 def test_status_says_nothing_of_a_finished_plan_whose_beads_a_prune_took(root, bd, capsys):
     # `bd prune --older-than 90d` deletes old closed beads: a finished plan's tickets and its epic with them.
-    land_all(root, bd, "A", "B")
+    epic = land_all(root, bd, "A", "B")["id"]
+    # While the tracker still holds them, a close taken back is made again.
+    a = fields(root)["Bead"]
+    assert todo.projection().reopen(bd, a).happened and todo.projection().reopen(bd, epic).happened
+    todo.settle_beads(drive(root))
+    assert (beads(bd)[a]["status"], beads(bd)[epic]["status"]) == ("closed", "closed")
     bd.beads.clear()
     todo.settle_beads(drive(root))
     assert bd.beads == {} and capsys.readouterr().err == ""
