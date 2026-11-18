@@ -94,7 +94,7 @@ def test_a_claim_quiet_for_two_days_is_stale():
 def test_a_quiet_claim_is_handed_over_only_once_its_release_would_act():
     quiet = {"status": "in_progress", "updated_at": "2026-11-10T12:00:00Z"}
     issues = [
-        # Quiet for days but heartbeating: the lease is still ahead, so a worker holds it — quiet
+        # Quiet for days but heartbeating: the lease is still ahead, so a worker holds it - quiet
         # is not abandoned, and its reclaim could not act.
         _issue("p-live", **quiet, lease_expires_at="2026-11-17T12:00:00Z"),
         # As quiet, with the lease dead an hour: flagged. The claim's heartbeat moves it, so a stale

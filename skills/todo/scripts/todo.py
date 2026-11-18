@@ -1798,8 +1798,8 @@ def wire_depends(facts: Facts, run: Any, held: dict[str, str]) -> None:
 
 @after_the_verb
 def dispatch_beads(facts: Facts, changes: list[Change]) -> None:
-    """After dispatch wrote its tickets: the whole plan projected — the epic, a bead for every
-    non-gate ticket that names none, and each Depends-On pair as a `blocks` edge — then the
+    """After dispatch wrote its tickets: the whole plan projected - the epic, a bead for every
+    non-gate ticket that names none, and each Depends-On pair as a `blocks` edge - then the
     dispatched tickets' beads held. A reprinted brief changed nothing and gets no step."""
     run = tracker(facts.primary)
     held = plan_beads(facts, run)

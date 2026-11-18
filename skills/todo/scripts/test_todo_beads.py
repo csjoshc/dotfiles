@@ -90,8 +90,8 @@ def test_a_dispatched_ticket_gets_a_claimed_bead_under_its_plans_epic(root, bd, 
 
 
 def test_a_dispatch_gives_every_ticket_a_bead_and_wires_the_depends_on_edges(root, bd, capsys):
-    """A DAG whose B Depends-On A: dispatching A makes a bead for each ticket — B's open and
-    unclaimed — and a `blocks` edge from B's bead to A's, which is the edge the board draws."""
+    """A DAG whose B Depends-On A: dispatching A makes a bead for each ticket - B's open and
+    unclaimed - and a `blocks` edge from B's bead to A's, which is the edge the board draws."""
     edit(ticket(root, "b"), "Depends-On: []", "Depends-On: [A]")
     dispatch(root)
     a, b = (beads(bd)[fields(root, name)["Bead"]] for name in ("a", "b"))
@@ -104,8 +104,8 @@ def test_a_dispatch_gives_every_ticket_a_bead_and_wires_the_depends_on_edges(roo
 
 
 def test_a_second_dispatch_wires_again_and_claims_only_its_own_ticket(root, bd, capsys):
-    """A complete, B dispatched next: dep add is asked again — bd answers an edge that exists the
-    same way — and only B's bead gets the claim step."""
+    """A complete, B dispatched next: dep add is asked again - bd answers an edge that exists the
+    same way - and only B's bead gets the claim step."""
     edit(ticket(root, "b"), "Depends-On: []", "Depends-On: [A]")
     dispatch(root, "A")
     before = dict(beads(bd)[fields(root)["Bead"]])

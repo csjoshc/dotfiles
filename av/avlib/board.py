@@ -675,7 +675,7 @@ def _next_steps(i: dict, data: dict) -> list[tuple[str, str]]:
     """The bd calls that move this task on from where it stands, as (what it does, the command): the
     command to copy, beside the button that runs the same step."""
     bead = i["id"]
-    # bd refuses to claim a deferred issue, so its one step is bringing it back — and copy-only,
+    # bd refuses to claim a deferred issue, so its one step is bringing it back - and copy-only,
     # like the note's text: whether the wait is over is a decision the page does not press.
     if i.get("status") == "deferred":
         return [("Bring it back", f"bd undefer {bead}")]

@@ -24,7 +24,7 @@ are the no-ops: a live lease, a bead no one holds, and one in progress with no l
 answer is bd 1.3.4's: `prune_count` when a prune would take some, `pruned_count` of 0 when none.
 `defer` and `undefer` are in the recording too: bd 1.3.4 defers any bead, even a closed one (taking
 its close back) or a held one (the lease is gone, the assignee stays), and answers 0 to `undefer`
-on a bead that is not deferred — the only refusal in the pair is `update --claim` on a deferred
+on a bead that is not deferred - the only refusal in the pair is `update --claim` on a deferred
 issue, which exits 1. A deferred bead still counts as live: it withholds what waits on it from
 `ready` and its parent from `close`.
 A word of the script that starts with `@` is a path under the directory the script runs in.
