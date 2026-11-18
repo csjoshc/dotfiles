@@ -28,6 +28,10 @@ SHARED_LINKS=(
   config/global-agent-rules.md "$HOME/AGENTS.md"
   # skillshare's global config; the file says why it is hand-written and never `skillshare init`.
   config/skillshare.yaml      "$HOME/.config/skillshare/config.yaml"
+  # Freebuff reads agent definitions from ~/.agents; the root file there adds spawn_agents.
+  freebuff/agents/buffy-subagents.ts "$HOME/.agents/buffy-subagents.ts"
+  freebuff/agents/explorer.ts       "$HOME/.agents/explorer.ts"
+  freebuff/agents/verifier.ts       "$HOME/.agents/verifier.ts"
   # fbs: claim a worktree (treehouse, or .worktrees/ fallback) before Freebuff starts.
   freebuff/launch.py                "$HOME/.local/bin/freebuff-worktree"
   fresh/config.json                 "$HOME/.config/fresh/config.json"
@@ -55,10 +59,6 @@ MAC_LINKS=(
   bin/secrets.py              "$HOME/.local/bin/secrets"
   # `gh dash`'s sections, keys and diff pager; the extension itself is installed by bootstrap.sh.
   config/gh-dash/config.yml   "$HOME/.config/gh-dash/config.yml"
-  # Freebuff reads agent definitions from ~/.agents; the root file there adds spawn_agents.
-  freebuff/agents/buffy-subagents.ts "$HOME/.agents/buffy-subagents.ts"
-  freebuff/agents/explorer.ts       "$HOME/.agents/explorer.ts"
-  freebuff/agents/verifier.ts       "$HOME/.agents/verifier.ts"
   # Warm Claude orange, so a Claude pane does not look like the Catppuccin WezTerm around it.
   theme/claude-orange.json          "$HOME/.claude/themes/claude-orange.json"
   wezterm/codex-notify.sh           "$HOME/.local/bin/wezterm-notify-codex"

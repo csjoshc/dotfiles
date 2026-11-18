@@ -46,6 +46,9 @@ def test_native_setup_previews_then_links_a_headless_home(native):
     assert (home / ".zshrc").resolve() == repo / "wsl/zshrc"
     assert (home / ".local/bin/dt").resolve() == repo / "utils/tools/dt.py"
     assert (home / ".local/bin/gh").resolve() == repo / "git/gh-guard.sh"
+    # Freebuff on the host: its root template, and the build step, which fetches and so waits for packages.
+    assert (home / ".agents/buffy-subagents.ts").resolve() == repo / "freebuff/agents/buffy-subagents.ts"
+    assert "freebuff: skipped (--no-packages)" in result.stdout
     assert [path.read_text() for path in home.glob(".zshrc.pre-bootstrap.*")] == ["# local shell\n"]
     gitconfig = (home / ".gitconfig").read_text()
     assert gitconfig.count(str(repo / "git/gitconfig")) == 1
