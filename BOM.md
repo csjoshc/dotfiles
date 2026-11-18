@@ -202,7 +202,7 @@ Not links, on purpose:
 - `~/.zshrc.d/*.zsh` is the local overlay: work tools, proxies, accounts. Never in this repo.
 - `zsh/zshrc` caches `brew shellenv`, starship, fzf and zoxide init in `${XDG_CACHE_HOME:-~/.cache}/zsh-init/`, rebuilt when a binary moves or changes; delete the folder to force a rebuild.
   `mise activate` stays uncached because its output embeds the current `PATH`.
-- Windows: `wezterm/install.ps1` junctions `wezterm/`, `herdr/` and `wsl/` to `%USERPROFILE%\.config\wezterm`, `\herdr` and `\wsl`; it also finds WinGet's App Execution Alias when WindowsApps is absent from `PATH`.
+- Windows: `windows/install-wezterm.ps1` junctions `wezterm/`, `herdr/` and `wsl/` to `%USERPROFILE%\.config\wezterm`, `\herdr` and `\wsl`; it also finds WinGet's App Execution Alias when WindowsApps is absent from `PATH`.
   A junction's `..` is lexical on Windows, so the config reaches `herdr/bindings.json` and `wsl/program_clone_lease.py` only through their own junctions.
 - Native PowerShell: the agent adds `agent-memory-context` to the existing all-hosts profile, invoking `bin/memory-context.sh` from the primary checkout through Git Bash.
   The profile also adds `%USERPROFILE%\.local\bin` to its process PATH when missing, so shells launched by an existing app can find the installed tools.
@@ -463,7 +463,7 @@ Inspired by github.com/david-crespo/ah's doc/page slice, reimplemented in stdlib
   `dt` checks that it blocks a probe (`git reset --hard`, then one command per rulebook: `gh pr merge 1`, `security dump-keychain`), because a missing guard lets every command through silently.
   `python3 harness/apply.py --check` reports drift, `--dry-run` previews and no argument applies; `bootstrap.sh` applies every part on each run; WSL applies `omp.defaults` on every run and the notify parts with `--agent-hooks`.
   Codex `config.toml` `notify` is checked, never written.
-  `wezterm/install.ps1 -AgentHooks` reads the Windows entry of the same file.
+  `windows/install-wezterm.ps1 -AgentHooks` reads the Windows entry of the same file.
 - Devin's user config has top-level `attribution: false`, owned by `devin.attribution` in `harness/managed.json`.
   This suppresses generated attribution in commits and PRs, matching the repository's commit-message policy.
   To change only this setting, run `python3 harness/apply.py devin.attribution`; add `--check` to report drift without writing.

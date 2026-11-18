@@ -1,6 +1,6 @@
 """A path the WezTerm config builds with `..` is lexical on Windows: `..` is collapsed before the config junction
 is followed, so the path lands beside the junction, in %USERPROFILE%\\.config, and not in the checkout.
-wezterm/install.ps1 links each folder such a path names; herdr/ had no link and WezTerm refused to start."""
+windows/install-wezterm.ps1 links each folder such a path names; herdr/ had no link and WezTerm refused to start."""
 import re
 from pathlib import Path
 
@@ -28,8 +28,8 @@ def climbs() -> dict[str, str]:
 
 
 def linked() -> set[str]:
-    match = re.search(r"^\$siblings = (.+)$", (REPO / "wezterm/install.ps1").read_text(encoding="utf-8"), re.M)
-    assert match, "wezterm/install.ps1 no longer lists its sibling junctions in $siblings"
+    match = re.search(r"^\$siblings = (.+)$", (REPO / "windows/install-wezterm.ps1").read_text(encoding="utf-8"), re.M)
+    assert match, "windows/install-wezterm.ps1 no longer lists its sibling junctions in $siblings"
     return set(re.findall(r"'([^']+)'", match.group(1)))
 
 
@@ -38,6 +38,6 @@ def test_every_folder_the_config_climbs_to_has_a_junction_and_no_junction_is_unu
     found = climbs()
     assert "herdr" in found  # the scan still sees wezterm/lib/herdr_frontend.lua
     assert set(found) == linked(), (
-        "on Windows a `..` path lands in %USERPROFILE%\\.config\\<folder>: $siblings in wezterm/install.ps1 "
+        "on Windows a `..` path lands in %USERPROFILE%\\.config\\<folder>: $siblings in windows/install-wezterm.ps1 "
         f"lists exactly the folders the Lua climbs to, which are {found}")
     assert all((REPO / name).is_dir() for name in linked())

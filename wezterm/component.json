@@ -126,55 +126,6 @@
     "hint": "opencode service restart"
    },
    "risk": "safe"
-  },
-  {
-   "id": "windows-wezterm",
-   "title": "native Windows WezTerm",
-   "platforms": [
-    "windows"
-   ],
-   "owns": [
-    "harness/managed.json",
-    "herdr/**",
-    "lib/python_runtime.py",
-    "theme/palette.json",
-    "wezterm/herdr/**",
-    "wezterm/install.ps1",
-    "wezterm/lib/**",
-    "wezterm/notify.ps1",
-    "wezterm/tmux/**",
-    "wezterm/wezterm.lua",
-    "wezterm/wsl_bridge.py",
-    "windows/lib/host.ps1",
-    "wsl/*.py",
-    "wsl/*.sh",
-    "wsl/tmux.conf"
-   ],
-   "check": [
-    "pwsh",
-    "-NoProfile",
-    "-NonInteractive",
-    "-ExecutionPolicy",
-    "Bypass",
-    "-File",
-    "wezterm/install.ps1",
-    "-Check"
-   ],
-   "apply": [
-    "pwsh",
-    "-NoProfile",
-    "-NonInteractive",
-    "-ExecutionPolicy",
-    "Bypass",
-    "-File",
-    "wezterm/install.ps1"
-   ],
-   "activate": {
-    "kind": "restart",
-    "safe": false,
-    "hint": "open a fresh WezTerm window; for a running WezTerm tmux server run tmux -L wezterm source-file ~/dotfiles/wezterm/tmux/tmux.conf in WSL"
-   },
-   "risk": "ask"
   }
  ],
  "unowned": [
