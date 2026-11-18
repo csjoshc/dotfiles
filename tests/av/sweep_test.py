@@ -104,6 +104,22 @@ def test_a_parent_whose_children_are_all_closed_is_to_be_closed():
     assert found["command"] == 'bd close p-1 --reason "all children closed"'
 
 
+def test_a_finished_parent_is_left_alone_while_its_pull_request_is_open():
+    # `todo.py link` opens a plan's epic again for its pull request: the merge is what closes it.
+    issues = [
+        _issue("p-1", external_ref="gh-7"),
+        _issue("p-1.1", status="closed", deps=["p-1"]),
+        _issue("p-2", external_ref="gh-8"),
+        _issue("p-2.1", status="closed", deps=["p-2"]),
+        _issue("p-3", external_ref="gh-9"),
+        _issue("p-3.1", status="closed", deps=["p-3"]),
+    ]
+    pulls = {"p-1": _pull(7, "open"), "p-2": _pull(8, "draft"), "p-3": _pull(9, "closed")}
+    found = sweep.findings(_data(issues, pulls=pulls), NOW)
+    # Only the parent whose pull was closed unmerged has nothing left to wait for.
+    assert [(f["bead"], f["rule"]) for f in found] == [("p-3", "parent-done")]
+
+
 def test_a_parent_whose_children_are_deferred_is_not_done():
     # A deferred child is set aside, not finished: the parent still has live work under it.
     issues = [

@@ -116,7 +116,10 @@ def findings(data: dict, now: datetime) -> list[dict]:
         if stale := _stale(i, now):
             find(bead, "stale-claim", *stale)
         kids = children.get(bead, [])
-        if live and kids and not any(status[k] in LIVE for k in kids):
+        # A parent whose pull request is open waits for the merge, and the merge closes it: `todo.py link`
+        # opens a plan's epic again for that.
+        waits = pull is not None and pull["state"] in ("open", "draft")
+        if live and kids and not waits and not any(status[k] in LIVE for k in kids):
             count = "Its one child is" if len(kids) == 1 else f"All {len(kids)} of its children are"
             find(bead, "parent-done", f"{count} closed and the task is not.", f'bd close {bead} --reason "all children closed"')
         spec = i.get("spec_id") or ""
