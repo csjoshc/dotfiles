@@ -80,3 +80,14 @@ def test_on_a_machine_without_av_the_check_prints_nothing(tmp_path):
     ran = subprocess.run(["/bin/bash", "-c", check["input"]["command"]], env={"PATH": "/usr/bin:/bin"},
                          capture_output=True, text=True, timeout=10)
     assert (ran.stdout, ran.stderr) == ("", "")
+
+
+def test_the_template_keeps_the_no_progress_stop_the_local_build_reads():
+    """A step handler costs a root its stop for a stuck turn; the key that keeps it means nothing without the patch."""
+    read = "console.log(JSON.stringify(new Function(require('fs').readFileSync(process.argv[1], 'utf8').replace('export default', 'return'))().stopsOnNoProgress))"
+    assert NODE
+    ran = subprocess.run([NODE, "-e", read, str(TEMPLATE)], capture_output=True, text=True, timeout=20)
+    assert ran.stdout.strip() == "true", ran.stderr
+    patch = (TEMPLATE.parents[1] / "patches/no-progress-stop.patch").read_text()
+    assert "+  stopsOnNoProgress: z.boolean().optional()," in patch
+    assert "+    (agentTemplate.stopsOnNoProgress ?? !agentTemplate.handleSteps)" in patch

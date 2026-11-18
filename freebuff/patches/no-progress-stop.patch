@@ -1,0 +1,87 @@
+diff --git a/common/src/templates/initial-agents-dir/types/agent-definition.ts b/common/src/templates/initial-agents-dir/types/agent-definition.ts
+index 854c60252..d1c25f06e 100644
+--- a/common/src/templates/initial-agents-dir/types/agent-definition.ts
++++ b/common/src/templates/initial-agents-dir/types/agent-definition.ts
+@@ -203,6 +203,13 @@ export interface AgentDefinition {
+   /** One final verification opportunity after tool work, within the existing step budget. */
+   completionCheck?: boolean
+ 
++  /** End a root turn that has made no progress for a run of steps. Defaults
++   * to true, except for an agent with handleSteps, whose work may happen
++   * outside the steps counted. Set it on one whose work runs in STEP or
++   * STEP_ALL. Has no effect on a subagent.
++   */
++  stopsOnNoProgress?: boolean
++
+   /** List the agents this agent can spawn once, at the end of its system
+    * prompt, instead of in a message after every user prompt. Defaults to
+    * false. Has no effect with inheritParentSystemPrompt, whose system prompt
+diff --git a/common/src/types/agent-template.ts b/common/src/types/agent-template.ts
+index 4ea3addfd..71e2423cb 100644
+--- a/common/src/types/agent-template.ts
++++ b/common/src/types/agent-template.ts
+@@ -138,6 +138,8 @@ export type AgentTemplate<
+   windowedFileReads?: boolean
+   /** One final verification opportunity after tool work, within the existing step budget. */
+   completionCheck?: boolean
++  /** End a root turn that has made no progress; defaults to true unless the agent has handleSteps. */
++  stopsOnNoProgress?: boolean
+   /** List the spawnable agents once in the system prompt instead of after every user prompt. */
+   spawnableAgentsInSystemPrompt?: boolean
+   suppressCommitAttribution?: boolean
+diff --git a/common/src/types/dynamic-agent-template.ts b/common/src/types/dynamic-agent-template.ts
+index 403d9c805..1a119666f 100644
+--- a/common/src/types/dynamic-agent-template.ts
++++ b/common/src/types/dynamic-agent-template.ts
+@@ -198,6 +198,7 @@ export const DynamicAgentDefinitionSchema = z.object({
+   includeMessageHistory: z.boolean().default(false),
+   inheritParentSystemPrompt: z.boolean().default(false),
+   completionCheck: z.boolean().optional(),
++  stopsOnNoProgress: z.boolean().optional(),
+   spawnableAgentsInSystemPrompt: z.boolean().optional(),
+   windowedFileReads: z.boolean().optional(),
+   suppressCommitAttribution: z.boolean().optional(),
+diff --git a/packages/agent-runtime/src/__tests__/turn-step-budget.test.ts b/packages/agent-runtime/src/__tests__/turn-step-budget.test.ts
+index 90214d92f..f23d88f45 100644
+--- a/packages/agent-runtime/src/__tests__/turn-step-budget.test.ts
++++ b/packages/agent-runtime/src/__tests__/turn-step-budget.test.ts
+@@ -327,4 +327,21 @@ describe('the step budget of a turn', () => {
+     expect(calls).toBe(NO_PROGRESS_STOP_THRESHOLD + 5)
+     expect(chunks.join('')).not.toContain(NO_PROGRESS_STOP_MESSAGE)
+   })
++
++  it('applies to a programmatic root that says its work runs in these steps', async () => {
++    template.stopsOnNoProgress = true
++    template.handleSteps = function* () {
++      yield { toolName: 'run_terminal_command', input: { command: 'true' } }
++      yield 'STEP_ALL'
++    } as unknown as () => StepGenerator
++
++    let calls = 0
++    await loopAgentSteps({
++      ...params,
++      promptAiSdkStream: stuckStream(() => calls++),
++    })
++
++    expect(calls).toBe(NO_PROGRESS_STOP_THRESHOLD + 1)
++    expect(chunks.join('')).toContain(NO_PROGRESS_STOP_MESSAGE)
++  })
+ })
+diff --git a/packages/agent-runtime/src/run-agent-step.ts b/packages/agent-runtime/src/run-agent-step.ts
+index 46462950c..86a8112bf 100644
+--- a/packages/agent-runtime/src/run-agent-step.ts
++++ b/packages/agent-runtime/src/run-agent-step.ts
+@@ -1499,9 +1499,11 @@ export async function loopAgentSteps(
+   let llmStepNumber = 0
+   // Root turns only. A subagent keeps its own step ceiling, and most are
+   // read-only by design. A programmatic agent's work happens outside the steps
+-  // recorded here, so the count would miss it.
++  // recorded here, so the count would miss it, unless the template says its
++  // work runs in these steps.
+   const stopsOnNoProgress =
+-    !initialAgentState.parentId && !agentTemplate.handleSteps
++    !initialAgentState.parentId &&
++    (agentTemplate.stopsOnNoProgress ?? !agentTemplate.handleSteps)
+   const turnProgress = createTurnProgress()
+   let nResponses: string[] | undefined = undefined
+   let compactionWindow: CompactionWindow | undefined

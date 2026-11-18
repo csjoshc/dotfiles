@@ -298,6 +298,7 @@ Apps read these at launch; press-and-hold needs a logout.
   The published binary has no reporter, so `freebuff/build-herdr.sh` builds one: it clones the public mirror at `5d8bd24`, applies `freebuff/patches/herdr-agent-state.patch`, inlines the public client env, and installs the build next to the launcher's metadata, so plain `freebuff` reports with no wrapper or alias. `bootstrap.sh`, `bootstrap-wsl.sh` and `bootstrap-linux.sh` run it; bun comes from the Brewfile on Mac, and on WSL and native Linux the script installs bun 1.3.14 if missing. On native Linux the launcher installs under `~/.local` like the other npm tools, because npm's own prefix there is the Node tree, whose `bin` is not on `PATH`.
   It pins npm `freebuff@0.2.36`; a newer release needs a new mirror snapshot, a rebased patch and `RELEASE`/`BASE` bumped together, so dt reports the missing build until then.
   A second patch, `freebuff/patches/token-in-file.patch`, keeps the sign-in token in `~/.config/manicode/credentials.json`, readable only by its owner, and out of the OS credential store.
+  A third, `freebuff/patches/no-progress-stop.patch`, is for av's root template (av, below).
   The local build is ad-hoc signed, so to the macOS Keychain each rebuild is a new program: the item the build before it made prompted at every start, and a prompt left unanswered for 2 seconds read as signed out.
   Sign in once per machine.
   `fbs` runs `freebuff-worktree`, which claims a treehouse lease (or a `.worktrees/` fallback) from the primary on main and opens Freebuff with `--cwd`; plain `freebuff` stays on the primary.
@@ -419,6 +420,7 @@ Inspired by github.com/david-crespo/ah's doc/page slice, reimplemented in stdlib
   - Freebuff: it has no hooks, so the step handler of its root template (`freebuff/agents/buffy-subagents.ts`) runs `av hook agent --harness freebuff` before the first step of a turn and again each time the agent would stop.
     What that prints enters the turn as a user message, so like Devin an idle session gets nothing until the user sends it a message.
     One Freebuff process is one session, named by its pid; `freebuff --agent` skips the template and with it the check.
+    A root template with a step handler loses the runtime's stop for a turn that makes no progress (40 steps); `freebuff/patches/no-progress-stop.patch` lets it keep that stop with `stopsOnNoProgress: true`, which a stock build ignores.
     Checked against Freebuff's agent runtime at the pinned snapshot `5d8bd24`, not in a signed-in session.
   - omp: `omp.av` links `av/adapters/omp/av-inbox.js` into every profile's `extensions/`; it binds an inbox socket under `~/.local/state/av/inbox/` and reports the session through the same hook.
   - opencode: no setup. `av` posts to the background service named in `~/.local/state/opencode/service.json`. With no hooks, a request held while the service was down goes out with the next request or `av doc`.

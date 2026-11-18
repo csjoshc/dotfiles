@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Builds Freebuff with the patches in freebuff/patches (the Herdr and Rex reporters, the sign-in token
-# kept in its file) and installs it at the npm launcher's binary path, so plain `freebuff` has both.
+# kept in its file, the no-progress stop for the av root template) and installs it at the npm launcher's
+# binary path, so plain `freebuff` has them.
 # A Freebuff release replaces it; rerun this (BOM.md, WezTerm).
 set -euo pipefail
 

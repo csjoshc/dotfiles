@@ -57,6 +57,9 @@ Subagents:
   // Freebuff has no hooks, so av hands a session the comments on its pages here: before the first step
   // of a turn, and again each time the agent would stop (BOM.md, av). The runtime serializes this body
   // with toString() and evaluates it standalone, so nothing outside it is in scope.
+  // A root with handleSteps loses the runtime's stop for a turn that makes no progress; this one's work
+  // runs in STEP_ALL, so it keeps it (freebuff/patches/no-progress-stop.patch; a stock build ignores the key).
+  stopsOnNoProgress: true,
   handleSteps: function* () {
     const check = {
       toolName: "run_terminal_command",
