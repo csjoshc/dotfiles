@@ -598,5 +598,86 @@
   "ready": [
    "epic"
   ]
+ },
+ {
+  "call": "prune --older-than 90d --dry-run --json",
+  "status": 0,
+  "beads": {
+   "a": [
+    "closed",
+    true,
+    true,
+    true
+   ],
+   "b": [
+    "closed",
+    true,
+    true,
+    true
+   ],
+   "epic": [
+    "open",
+    false,
+    false,
+    false
+   ]
+  },
+  "ready": [
+   "epic"
+  ]
+ },
+ {
+  "call": "export -o @nowhere/tracker.jsonl",
+  "status": 1,
+  "beads": {
+   "a": [
+    "closed",
+    true,
+    true,
+    true
+   ],
+   "b": [
+    "closed",
+    true,
+    true,
+    true
+   ],
+   "epic": [
+    "open",
+    false,
+    false,
+    false
+   ]
+  },
+  "ready": [
+   "epic"
+  ]
+ },
+ {
+  "call": "export -o @tracker.jsonl",
+  "status": 0,
+  "beads": {
+   "a": [
+    "closed",
+    true,
+    true,
+    true
+   ],
+   "b": [
+    "closed",
+    true,
+    true,
+    true
+   ],
+   "epic": [
+    "open",
+    false,
+    false,
+    false
+   ]
+  },
+  "ready": [
+   "epic"
+  ]
  }
 ]

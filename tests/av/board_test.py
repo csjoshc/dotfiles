@@ -447,9 +447,12 @@ def test_a_ref_gh_does_not_know_is_shown_as_written(tmp_path: Path, monkeypatch)
     assert "<dt>Tracks</dt><dd><code>gh-999</code></dd>" in board._detail(bare["issues"][0], bare)
 
 
-def _collected(tmp_path: Path, monkeypatch, issues, now, listed=()):
-    """board.collect at `now` over these issues, gh answering `listed`: (snapshot text, data)."""
-    answers = {"export": "\n".join(json.dumps(i) for i in issues), "ready": "[]"}
+def _collected(tmp_path: Path, monkeypatch, issues, now, listed=(), takes=None):
+    """board.collect at `now` over these issues, gh answering `listed`: (snapshot text, data). `takes` is how
+    many beads bd says a prune would delete; with none given, bd has no answer to that."""
+    answers: dict[str, str | None] = {"export": "\n".join(json.dumps(i) for i in issues), "ready": "[]"}
+    answers["prune"] = None if takes is None else json.dumps({"prune_count": takes} if takes else {"pruned_count": 0})
+    answers["where"] = None  # bd names no tracker elsewhere: the project's own
     monkeypatch.setattr(board, "_bd", lambda project, *args: answers[args[0]])
     monkeypatch.setattr(board.pulls, "_gh", lambda project: json.dumps(list(listed)))
     got = board.collect(tmp_path, tmp_path / "out" / "index.html", now)
@@ -504,8 +507,84 @@ def test_a_finding_with_no_bead_or_no_command_still_gets_a_row(tmp_path: Path, m
     assert [(f["bead"], f["rule"]) for f in data["findings"]] == [("p-1", "missing-ticket"), ("", "old-closed")]
     view = board._view(data, "attention", "Needs attention", {"p-1"}, hidden=False)
     # One copy button: the missing ticket has no command, and the old beads have no task to select.
-    assert view.count("data-copy=") == 1 and 'data-copy="bd prune --older-than 90d --force"' in view
+    assert view.count("data-copy=") == 1 and 'data-copy="bd export -o .agent-local/archive/beads/2026-11-16.jsonl"' in view
     assert view.count('class="orch-row-task"') == 1
+
+
+def _old_closed(tmp_path: Path, monkeypatch, issues, takes=None) -> dict:
+    """The old-closed finding over these issues at noon, or {} when there is none."""
+    _, data = _collected(tmp_path, monkeypatch, issues, _NOON, takes=takes)
+    return next((f for f in data["findings"] if f["rule"] == "old-closed"), {})
+
+
+def test_old_beads_are_exported_to_a_file_before_their_prune_is_handed_over(tmp_path: Path, monkeypatch):
+    old = _issue("p-1", status="closed", closed_at="2026-01-01T00:00:00Z", comment_count=1)
+    issues = [_issue("p-live"), old]
+    archive = tmp_path / ".agent-local" / "archive" / "beads"
+    found = _old_closed(tmp_path, monkeypatch, issues, takes=1)
+    # The path is said from the project, where the command is run, and its directory is there: bd makes none.
+    assert found["command"] == "bd export -o .agent-local/archive/beads/2026-11-16.jsonl" and archive.is_dir()
+    assert sorted(archive.iterdir()) == []
+
+    # What `bd export -o` writes there holds the bead as the tracker has it: the prune is handed over.
+    (archive / "2026-11-16.jsonl").write_text("".join(json.dumps(i) + "\n" for i in issues))
+    found = _old_closed(tmp_path, monkeypatch, issues, takes=1)
+    assert found["command"] == "bd prune --older-than 90d --force" and "2026-11-16.jsonl" in found["what"]
+
+    # The bead changed since that export: it is exported again, to a file of its own. An export is never
+    # written over: an earlier one may hold beads a prune has deleted since.
+    found = _old_closed(tmp_path, monkeypatch, [_issue("p-live"), {**old, "comment_count": 2}], takes=1)
+    assert found["command"] == "bd export -o .agent-local/archive/beads/2026-11-16-2.jsonl"
+    # A file there that is no export of bd's holds nothing.
+    (archive / "2026-11-16-2.jsonl").write_text("not json\n")
+    found = _old_closed(tmp_path, monkeypatch, issues, takes=1)
+    assert found["command"] == "bd export -o .agent-local/archive/beads/2026-11-16-3.jsonl"
+
+
+def test_from_a_worktree_the_export_goes_to_the_checkout_that_holds_the_tracker(tmp_path: Path, monkeypatch):
+    # A linked worktree has no tracker of its own: bd reads the main checkout's. An export kept in the
+    # worktree would go when the worktree does, with the beads a prune had deleted since.
+    main, worktree = tmp_path / "main", tmp_path / "worktree"
+    (main / ".git").mkdir(parents=True)
+    # A repo that commits `.beads` has that directory in every worktree; bd still reads the main checkout's.
+    (worktree / ".beads").mkdir(parents=True)
+    issues = [_issue("p-live"), _issue("p-1", status="closed", closed_at="2026-01-01T00:00:00Z")]
+    answers = {"export": "\n".join(json.dumps(i) for i in issues), "ready": "[]", "prune": json.dumps({"prune_count": 1})}
+    answers["where"] = json.dumps({"path": str(main / ".agent-local" / "beads")})
+    monkeypatch.setattr(board, "_bd", lambda project, *args: answers[args[0]])
+    got = board.collect(worktree, worktree / "out" / "index.html", _NOON)
+    assert got is not None
+    [found] = got[1]["findings"]
+    kept = main / ".agent-local" / "archive" / "beads"
+    assert found["command"] == f"bd export -o {kept / '2026-11-16.jsonl'}" and kept.is_dir()
+    assert not (worktree / ".agent-local").exists()
+    # An export there holds the bead: the prune follows, as in the tracker's own checkout.
+    (kept / "2026-11-16.jsonl").write_text("".join(json.dumps(i) + "\n" for i in issues))
+    got = board.collect(worktree, worktree / "out" / "index.html", _NOON)
+    assert got is not None
+    [found] = got[1]["findings"]
+    assert found["command"] == "bd prune --older-than 90d --force"
+
+
+def test_bd_is_asked_what_a_prune_would_take_only_when_a_bead_is_old_enough(tmp_path: Path, monkeypatch):
+    calls: list[tuple[str, ...]] = []
+    old = _issue("p-1", status="closed", closed_at="2026-01-01T00:00:00Z")
+    answers = {"export": json.dumps(_issue("p-live")), "ready": "[]", "prune": json.dumps({"pruned_count": 0})}
+
+    def read(_project: Path, *args: str) -> str:
+        calls.append(args)
+        return answers[args[0]]
+
+    monkeypatch.setattr(board, "_bd", read)
+    assert board.collect(tmp_path, tmp_path / "out" / "index.html", _NOON) is not None
+    assert calls == [("export",), ("ready", "--json")]
+    # One bead of that age: bd says how many a prune would take, by the preview that deletes nothing.
+    answers["export"] = "\n".join(json.dumps(i) for i in (_issue("p-live"), old))
+    got = board.collect(tmp_path, tmp_path / "out" / "index.html", _NOON)
+    assert calls[2:] == [("export",), ("ready", "--json"), ("prune", "--older-than", "90d", "--dry-run", "--json")]
+    # None: a live bead names the old one, so bd keeps it, and there is nothing to hand over or to make.
+    assert got is not None and got[1]["findings"] == []
+    assert not (tmp_path / ".agent-local" / "archive").exists()
 
 
 def test_a_finding_that_time_creates_moves_the_snapshot(tmp_path: Path, monkeypatch):

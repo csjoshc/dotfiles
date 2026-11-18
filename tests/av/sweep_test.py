@@ -102,19 +102,46 @@ def test_a_closed_bead_with_a_missing_ticket_is_not_found():
     assert [(f["bead"], f["rule"]) for f in found] == [("p-1", "missing-ticket"), ("p-2", "missing-ticket")]
 
 
-def test_beads_closed_ninety_days_ago_are_counted_once():
+EXPORT = ".agent-local/archive/beads/2026-11-16.jsonl"
+
+
+def _old(issues, held="", **more):
+    """The findings over these issues, an export going to EXPORT and `held` naming the one that holds them."""
+    return sweep.findings(_data(issues, archive={"path": EXPORT, "held": held}, **more), NOW)
+
+
+def test_beads_closed_ninety_days_ago_are_counted_once_and_exported_first():
     issues = [
         _issue("p-1", status="closed", closed_at="2026-08-08T12:00:00Z"),
         _issue("p-2", status="closed", closed_at="2026-11-06T12:00:00Z"),
     ]
-    [found] = sweep.findings(_data(issues), NOW)
+    [found] = _old(issues)
     assert (found["bead"], found["rule"]) == ("", "old-closed")
-    assert found["what"].startswith("1 ")
-    assert found["command"] == "bd prune --older-than 90d --force"
+    assert found["what"].startswith("1 ") and "no archive" in found["what"]
+    # A prune deletes for good: with no export that holds the bead, the export is what is handed over.
+    assert found["command"] == f"bd export -o {EXPORT}"
     # A second old one is one more in the same finding.
     issues.append(_issue("p-3", status="closed", closed_at="2026-01-01T00:00:00Z"))
-    [found] = sweep.findings(_data(issues), NOW)
+    [found] = _old(issues)
     assert found["what"].startswith("2 ")
+
+
+def test_the_prune_is_handed_over_once_an_export_holds_the_old_beads():
+    issues = [_issue("p-1", status="closed", closed_at="2026-08-08T12:00:00Z")]
+    [found] = _old(issues, held="2026-11-16.jsonl")
+    assert found["command"] == "bd prune --older-than 90d --force" == sweep.PRUNE
+    assert "2026-11-16.jsonl" in found["what"]
+
+
+def test_old_beads_are_counted_as_bd_would_prune_them():
+    # bd keeps a closed bead that a live one names: a finding for it would hand over a prune that takes nothing.
+    issues = [_issue(f"p-{n}", status="closed", closed_at="2026-01-01T00:00:00Z") for n in (1, 2, 3)]
+    [found] = _old(issues, prunable=2)
+    assert found["what"].startswith("2 ")
+    assert _old(issues, prunable=0) == []
+    # bd gave no count to read: every bead of that age is counted, as before bd was asked.
+    [found] = _old(issues, prunable=None)
+    assert found["what"].startswith("3 ")
 
 
 def _found(bead, rule, command=""):

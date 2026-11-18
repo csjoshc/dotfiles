@@ -28,6 +28,7 @@ counts and a link to that board. It is written once per run, with no watcher, an
 from __future__ import annotations
 
 import fcntl
+import itertools
 import json
 import re
 import subprocess
@@ -104,10 +105,62 @@ def tracked_pulls(project: Path, issues: list[dict], cache: Path) -> dict[str, d
     return {bead: known[n] for bead, n in wanted.items() if n in known}
 
 
+# Where the exports of a tracker are kept, in the checkout that holds the tracker (`_tracker_home`):
+# outside the tracker's own directory, so they outlive it.
+_ARCHIVE = (".agent-local", "archive", "beads")
+
+
+def _tracker_home(project: Path) -> Path:
+    """The checkout that holds the tracker bd reads from `project`: the project, or, from a linked
+    worktree, the checkout bd goes to instead. bd is asked: a worktree can hold a `.beads` of its own
+    that bd does not read. An export kept in the worktree would be deleted with it, after a prune had
+    deleted the beads it held."""
+    try:
+        tracker = Path(json.loads(_bd(project, "where", "--json") or "")["path"])
+    except (ValueError, KeyError, TypeError):
+        return project
+    home = next((up for up in tracker.parents if (up / ".git").exists()), project)
+    return project if home.resolve() == project.resolve() else home
+
+
+def archive_path(home: Path, now: datetime) -> Path:
+    """The file the next export of the tracker goes to (`bd export -o`), named by the day and never one
+    that is there: bd writes over a file, and an earlier export may hold beads a prune has since deleted."""
+    folder, day = home.joinpath(*_ARCHIVE), f"{now:%Y-%m-%d}"
+    names = (f"{day}.jsonl" if n == 1 else f"{day}-{n}.jsonl" for n in itertools.count(1))
+    return next(folder / name for name in names if not (folder / name).exists())
+
+
+def _held(home: Path, beads: list[dict]) -> str:
+    """The name of the last export kept in `home` when it holds each of `beads` as the tracker has it
+    now, else "": an export from before a bead last changed is not a copy of it."""
+    try:
+        last = max(home.joinpath(*_ARCHIVE).glob("*.jsonl"), key=lambda export: export.stat().st_mtime)
+        rows = [json.loads(line) for line in last.read_text().splitlines() if line.strip()]
+    except (OSError, ValueError):  # no export, one that went away, or one that is not bd's
+        return ""
+    kept = {row["id"]: row for row in rows if isinstance(row, dict) and "id" in row}
+    return last.name if all(kept.get(i["id"]) == i for i in beads) else ""
+
+
+def _prunable(project: Path) -> int | None:
+    """How many beads `sweep.PRUNE` would delete, by bd's own preview; None when bd gave no answer to read."""
+    try:
+        said = json.loads(_bd(project, *sweep.PREVIEW) or "")
+    except ValueError:
+        return None
+    # bd names the count `pruned_count` when it is none.
+    count = said.get("prune_count", said.get("pruned_count")) if isinstance(said, dict) else None
+    return count if isinstance(count, int) else None
+
+
 def collect(project: Path, page: Path | None = None, now: datetime | None = None) -> tuple[str, dict] | None:
     """(raw snapshot, shaped data); the raw text is what a change is told from. `now` is the time the
     sweep measures from: the findings are in the text, so one that time alone creates (a claim going
-    stale) moves the snapshot with no change in bd."""
+    stale) moves the snapshot with no change in bd. It makes one thing: the directory of the export a
+    finding hands over, since `bd export -o` writes into a directory and makes none. That path is said
+    from the project's root, where every command the board hands over is run, or in full when the
+    tracker's checkout is another one."""
     exported, ready = _bd(project, "export"), _bd(project, "ready", "--json")
     if exported is None or ready is None:
         return None
@@ -116,7 +169,19 @@ def collect(project: Path, page: Path | None = None, now: datetime | None = None
     data["pulls"] = tracked_pulls(project, data["issues"], (page or page_path(project)).with_name(pulls.CACHE))
     stamps = "".join(f"{spec} {path.stat().st_mtime_ns}\n" for spec, path in sorted(data["specs"].items()))
     stamps += "".join(f"{bead} {p['state']} {p['url']}\n" for bead, p in sorted(data["pulls"].items()))
-    data["findings"] = sweep.findings(data, now or datetime.now(UTC))
+    when = now or datetime.now(UTC)
+    home = project
+    old = sweep.aged(data["issues"], when)
+    # Only once something is that old is bd asked a third time; only when a prune would take some of
+    # it is bd asked where its tracker is, and the last export read.
+    data["prunable"] = _prunable(project) if old else 0
+    if data["prunable"] != 0:
+        home = _tracker_home(project)
+        export = archive_path(home, when)
+        data["archive"] = {"path": str(export.relative_to(project) if home == project else export), "held": _held(home, old)}
+    data["findings"] = sweep.findings(data, when)
+    if any(found["command"].startswith("bd export ") for found in data["findings"]):
+        home.joinpath(*_ARCHIVE).mkdir(parents=True, exist_ok=True)
     stamps += "".join(json.dumps(found) + "\n" for found in data["findings"])
     return exported + ready + stamps, data
 
@@ -152,6 +217,8 @@ def shape(exported: str, ready: str) -> dict:
         "layers": layers(known, edges),
         "specs": {},
         "pulls": {},
+        "prunable": None,
+        "archive": {"path": "", "held": ""},
         "findings": [],
         "prefix": _shared_prefix(known),
     }

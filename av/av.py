@@ -292,7 +292,8 @@ def cmd_board(args: argparse.Namespace) -> None:
         return open_hub(args)
     root = Path(git_top() or die("not inside a git repository"))
     if args.action == "sweep":
-        # A report on stdout and nothing else: no page, no watcher, and no fix is run.
+        # A report on stdout: no page, no watcher, and no fix is run. All it makes is the directory an
+        # export it hands over is written to (board.collect).
         got = board.collect(root) or die(f"no beads database under {root} (bd init)")
         found = got[1]["findings"]
         if args.json:

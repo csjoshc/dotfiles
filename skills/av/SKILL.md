@@ -88,7 +88,8 @@ A bead tracks a pull request through `bd update <id> --external-ref gh-<number>`
 
 `av board sweep` prints what on the board needs attention, one finding per line as `<bead or ->`, the rule and `<bd command or ->`, separated by tabs (`--json` adds the sentence saying what is wrong); the board lists the same findings under Needs attention.
 The rules: a live bead whose pull request merged, a claim with no update for 2 days, a live parent whose children are all closed, a `spec_id` naming a `.md` file that is not there, and beads closed 90 days ago or more.
-`av board sweep` runs nothing. For a finding with a command, run the command; for one without (`-`), ask the user what to do. The `bd prune` command deletes beads for good: run it only when the user says so.
+`av board sweep` runs nothing. For a finding with a command, run the command from the project's root; for one without (`-`), ask the user what to do.
+Old closed beads take two commands: first `bd export -o <file>` under `.agent-local/archive/beads/`, and `bd prune` only once that export holds each of them (`bd import <file>` brings them back). The `bd prune` command deletes beads for good: run it only when the user says so.
 The board applies two of the fixes on its own, each time it is refreshed (every `av board`, and the watcher while the page is open): it closes a live bead whose pull request merged and that nothing keeps open, and it releases a claim with no update for 2 days.
 The bead says so: the close reason names the pull request (`PR #<number> merged`), and a released bead gets a note that the board released it. `bd reopen <id>` undoes the close and a new claim (`bd update <id> --claim`) the release; a note on a bead you still hold keeps its claim.
 A fix `bd` refuses stays a finding, and so does every other rule.
