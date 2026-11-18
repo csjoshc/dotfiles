@@ -144,9 +144,30 @@ def harness_process() -> tuple[str, int] | None:
     return None
 
 
+def browser() -> list[str] | None:
+    """The command that hands a URL to this machine's browser, or None where there is none. WSL goes
+    through wslview, so the page lands in the Windows browser rather than in a window WSL cannot show."""
+    if sys.platform == "darwin":
+        return ["open"] if sys.stdin.isatty() else ["open", "-g"]
+    found = shutil.which("wslview")
+    if found:
+        return [found]
+    if os.environ.get("DISPLAY") or os.environ.get("WAYLAND_DISPLAY"):
+        return ["xdg-open"]
+    return None
+
+
 def open_url(url: str) -> None:
-    """Foreground for a person at a shell, background for an agent's spawn."""
-    subprocess.run(["open", url] if sys.stdin.isatty() else ["open", "-g", url], check=False)
+    """Foreground for a person at a shell, background for an agent's spawn. A machine with no browser
+    keeps its one job: stdout carried the URL already, so say on stderr why nothing opened."""
+    command = browser()
+    if command is None:
+        print(f"av: no browser on this machine; open {url} yourself", file=sys.stderr)
+        return
+    try:
+        subprocess.run([*command, url], check=False)
+    except OSError as e:
+        print(f"av: no browser on this machine; open {url} yourself ({e.strerror or e})", file=sys.stderr)
 
 
 def pick_agent(block: str) -> str:

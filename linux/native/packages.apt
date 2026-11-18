@@ -2,6 +2,7 @@
 build-essential
 ca-certificates
 cmake
+cmark-gfm
 curl
 fd-find
 git

@@ -21,6 +21,6 @@ def kind_of(path: Path) -> str:
 def render_markdown(path: Path) -> str:
     cmark = shutil.which("cmark-gfm")
     if not cmark:
-        raise RuntimeError("cmark-gfm not found (brew install cmark-gfm)")
+        raise RuntimeError("cmark-gfm not found (brew install cmark-gfm on the Mac, apt install cmark-gfm on Linux)")
     args = [cmark, *(x for e in EXTENSIONS for x in ("-e", e)), str(path)]
     return subprocess.run(args, capture_output=True, text=True, check=True).stdout
