@@ -35,5 +35,6 @@ fi
 ((NO_PACKAGES)) || linux_install_packages
 native_linux_setup
 linux_configure_shared linux
+native_freebuff_build || INCOMPLETE=1
 dt_record
 ((INCOMPLETE == 0))

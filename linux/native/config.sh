@@ -29,6 +29,10 @@ native_linux_setup() {
   base_links_install
 }
 
+# npm tools go under ~/.local here (linux/lib/packages.sh), and so must Freebuff's launcher: npm's own
+# prefix is the Node tree, whose bin is not on PATH.
+native_freebuff_build() { NPM_CONFIG_PREFIX="$HOME/.local" linux_freebuff_build; }
+
 native_linux_status() {
   native_linux_platform || return
   # base_links_status reads the name BASE_LINKS; hand it the native list for this call only.

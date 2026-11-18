@@ -9,6 +9,19 @@
 . "$REPO/linux/lib/agents.sh"
 export PATH="$HOME/.local/bin:$PATH"
 
+# Freebuff has no hook host, so its Herdr and Rex reporting lives in a locally built binary (BOM.md).
+# A failed build leaves the launcher's own download in place, which reports nothing.
+linux_freebuff_build() {
+  # It fetches a checkout, bun and an npm package, so it belongs to the package phase.
+  # Defaulted: the bootstrap scripts set it, but a test sourcing this library under set -u may not.
+  if ((${NO_PACKAGES:-0})); then echo 'freebuff: skipped (--no-packages)'; return 0; fi
+  if ((DRY)); then echo '[dry-run] build Freebuff with the Herdr reporter'; return 0; fi
+  bash "$REPO/freebuff/build-herdr.sh" || {
+    echo 'freebuff: Herdr build failed; see the error above' >&2
+    return 1
+  }
+}
+
 # Run after platform-specific runtime/base setup. Caller owns optional hooks,
 # login-shell policy and final hints, keeping WSL's established operation order.
 linux_configure_shared() {
