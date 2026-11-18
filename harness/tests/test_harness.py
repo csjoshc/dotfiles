@@ -823,7 +823,8 @@ class DenyTests(HarnessCase):
         self.apply("claude.deny")
         self.apply("claude.deny", "--stamp", "again")
         permissions = json.loads(path.read_text())["permissions"]
-        self.assertEqual(permissions["deny"], ["Bash(rm:*)", "Read(~/.config/secrets/**)", "Read(~/.config/sops/**)",
+        self.assertEqual(permissions["deny"], ["Bash(rm:*)", "Read(~/.config/manicode/credentials.json)",
+                                               "Read(~/.config/secrets/**)", "Read(~/.config/sops/**)",
                                                "Edit(~/.config/secrets/**)", "Edit(~/.config/sops/**)"])
         self.assertEqual(permissions["allow"], ["Bash(ls)"])
 
@@ -842,7 +843,8 @@ class DenyTests(HarnessCase):
         self.apply("devin.deny")
         self.apply("devin.deny", "--stamp", "again")
         permissions = json.loads(config.read_text())["permissions"]
-        self.assertEqual(permissions["deny"], ["Exec(rm)", "Read(~/.config/secrets/**)", "Read(~/.config/sops/**)",
+        self.assertEqual(permissions["deny"], ["Exec(rm)", "Read(~/.config/manicode/credentials.json)",
+                                               "Read(~/.config/secrets/**)", "Read(~/.config/sops/**)",
                                                "Write(~/.config/secrets/**)", "Write(~/.config/sops/**)"])
         self.assertEqual(permissions["allow"], ["Exec(git)"])
 
@@ -862,6 +864,9 @@ class DenyTests(HarnessCase):
         self.apply("opencode.permissions")
         rules = json.loads(config.read_text())["permissions"]
         self.assertEqual(rules[0], user)
+        # Freebuff's sign-in token is one file, which its local build keeps out of the Keychain (BOM.md).
+        self.assertEqual(rules[-3], {"action": "read", "effect": "deny",
+                                     "resource": str(self.home / ".config/manicode/credentials.json")})
         # The age key unlocks every store, so it is denied beside them.
         self.assertEqual(rules[-2:], [{"action": "read", "resource": str(self.home / f".config/{name}/*"), "effect": "deny"}
                                       for name in ("secrets", "sops")])
