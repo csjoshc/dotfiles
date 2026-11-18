@@ -310,8 +310,6 @@ Apps read these at launch; press-and-hold needs a logout.
   An existing file or other link there is never replaced: a real file keeps your own settings but stops the light/dark switch, and `dt` reports it.
   On Mac and WSL the `herdr-reviewr` component of `dt` skips a machine without the plugin (an opt-in install, read from Herdr's `plugins.json`) and reports another commit or a missing or foreign config link.
   The chord opens reviewr's pane itself, split right on the focused pane's claimed worktree (`PARITY.md`, Diff review), so reviewr's `toggle_placement` and `toggle_direction` settings do not apply to it.
-  reviewr knows only literal forge hosts, so an `origin` on an SSH alias (`github-second`) reads as an unsupported host.
-  An `upstream` remote with the github.com URL (`git config remote.upstream.skipFetchAll true`) clears that error, but the PR tab still finds no PR: it matches the branch's head through its tracking remote, whose push and fetch URLs are the alias (`Remotes::resolve` in reviewr's `src/git.rs`). Matching needs `origin` itself on github.com, or reviewr resolving SSH aliases.
   To run the opt-in acceptance test, set `REVIEWR_HERDR_TEST_PLUGIN` to the install's `checkout` directory (`herdr plugin list --json`, `source.managed_path`); the test links it into a private server without the networked build.
   Move-to-window (Cmd+Shift+N) moves the pane into a new Herdr space in the same window; every window attaches to the same server, so no GUI is launched.
   Headless config inspection starts nothing.
