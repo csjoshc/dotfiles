@@ -80,27 +80,28 @@ export PATH="$bun_dir:$PATH"
 
 if ! git -C "$SRC" rev-parse --git-dir >/dev/null 2>&1; then
   # GitHub refuses a commit id as a ref, and a shallow clone of main loses the snapshot once
-  # main moves, so this takes the whole public history once and then pins the snapshot.
+  # main moves, so this takes the whole public history once.
   echo "cloning $MIRROR into $SRC"
   mkdir -p "$(dirname -- "$SRC")"
-  git clone --quiet "$MIRROR" "$SRC"
-  git -C "$SRC" checkout -q --detach "$BASE"
+  git clone --quiet --no-checkout "$MIRROR" "$SRC"
 fi
-head=$(git -C "$SRC" rev-parse HEAD)
-[[ $head == "$BASE"* ]] || {
-  echo "error: $SRC is at $head, not the $BASE snapshot; check that commit out or set FREEBUFF_SRC" >&2
+# A snapshot newer than the clone is in the mirror's history by now.
+git -C "$SRC" cat-file -e "$BASE^{commit}" 2>/dev/null || git -C "$SRC" fetch --quiet origin || true
+git -C "$SRC" cat-file -e "$BASE^{commit}" 2>/dev/null || {
+  echo "error: $SRC has no commit $BASE; set FREEBUFF_SRC to a clone of $MIRROR" >&2
   exit 1
 }
 
-if git -C "$SRC" apply --reverse --check "$PATCH" 2>/dev/null; then
-  echo "patch already applied in $SRC"
-elif git -C "$SRC" apply --check "$PATCH" 2>/dev/null; then
-  git -C "$SRC" apply "$PATCH"
-  echo "applied $PATCH"
-else
-  echo "error: the patch does not apply to $SRC; rebase freebuff/patches/herdr-agent-state.patch, written against $BASE" >&2
+# The build runs in a checkout of the snapshot made for this run. One patched in place keeps the patch
+# of its last build, and a changed patch neither applies over that nor reverses out of it.
+work=$(mktemp -d "$(dirname -- "$SRC")/freebuff-build.XXXXXX")
+trap 'git -C "$SRC" worktree remove --force "$work/src" 2>/dev/null; rm -rf -- "$work"' EXIT
+git -C "$SRC" worktree prune
+git -C "$SRC" worktree add --quiet --detach "$work/src" "$BASE"
+git -C "$work/src" apply "$PATCH" || {
+  echo "error: the patch does not apply to the $BASE snapshot; rebase freebuff/patches/herdr-agent-state.patch" >&2
   exit 1
-fi
+}
 
 # The binary reads these as build-time constants (common/src/env-schema.ts), so without them it
 # dies on startup. Values follow freebuff/e2e/README.md, with analytics on a dead port.
@@ -114,17 +115,17 @@ export NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY=test
 export NEXT_PUBLIC_STRIPE_CUSTOMER_PORTAL=http://127.0.0.1:9
 export NEXT_PUBLIC_WEB_PORT=3000
 
-# A fresh clone has no node_modules; the frozen lockfile keeps the build reproducible.
-(cd "$SRC" && "$bun_bin" install --frozen-lockfile && "$bun_bin" freebuff/cli/build.ts "$RELEASE")
-grep -qa report-agent "$SRC/cli/bin/freebuff" && grep -qa "7501;" "$SRC/cli/bin/freebuff" || {
+# A fresh checkout has no node_modules; the frozen lockfile keeps the build reproducible.
+(cd "$work/src" && "$bun_bin" install --frozen-lockfile && "$bun_bin" freebuff/cli/build.ts "$RELEASE")
+grep -qa report-agent "$work/src/cli/bin/freebuff" && grep -qa "7501;" "$work/src/cli/bin/freebuff" || {
   echo "error: the build does not contain the Herdr and Rex reporters" >&2
   exit 1
 }
 
 install -d "$CONFIG_DIR"
-install -m 0755 "$SRC/cli/bin/freebuff" "$BINARY"
-if [[ -f $SRC/cli/bin/tree-sitter.wasm ]]; then
-  install -m 0644 "$SRC/cli/bin/tree-sitter.wasm" "$CONFIG_DIR/tree-sitter.wasm"
+install -m 0755 "$work/src/cli/bin/freebuff" "$BINARY"
+if [[ -f $work/src/cli/bin/tree-sitter.wasm ]]; then
+  install -m 0644 "$work/src/cli/bin/tree-sitter.wasm" "$CONFIG_DIR/tree-sitter.wasm"
 fi
 printf '{\n  "version": "%s",\n  "target": "%s"\n}\n' "$RELEASE" "$TARGET" > "$METADATA"
 printf '%s %s %s\n' "$RELEASE" "$TARGET" "$PATCH_SHA" > "$STAMP"
