@@ -69,7 +69,7 @@ def shown(project: Path, bead: str) -> str:
     html = board.page_path(project).read_text()
     detail = re.search(rf'<article class="orch-detail" id="b-{re.escape(bead)}".*?</article>', html, re.S)
     assert detail is not None
-    return re.findall(r'data-state="([a-z]+)"', detail[0])[0]
+    return re.findall(r'data-state="([a-z_]+)"', detail[0])[0]
 
 
 def test_each_verb_runs_its_one_fixed_call_on_the_bead(tracker: Tracker):
@@ -175,7 +175,7 @@ def test_a_step_leaves_the_board_page_showing_what_it_did(tracker: Tracker, monk
     # No watcher and no page yet: the step itself writes it, before it answers.
     assert not board.page_path(tracker.project).exists()
     assert act.step(tracker.project, "claim", bead).done
-    assert shown(tracker.project, bead) == "running"
+    assert shown(tracker.project, bead) == "held"
     assert act.step(tracker.project, "close", bead).done
     assert shown(tracker.project, bead) == "done"
     # Whatever bd answered: a refusal is followed by a refresh too, here of a tracker that moved meanwhile.
@@ -190,7 +190,7 @@ def test_a_step_leaves_the_board_page_showing_what_it_did(tracker: Tracker, monk
 
     monkeypatch.setattr(act, "_bd", slow)
     assert not act.step(tracker.project, "claim", later).done
-    assert shown(tracker.project, later) == "running"
+    assert shown(tracker.project, later) == "held"
     assert tracker.refreshes() == 4
 
 
@@ -756,7 +756,7 @@ def test_a_merge_drops_the_kept_pulls_and_the_board_shows_what_gh_says_now(repo:
     repo.listed = "MERGED"  # what gh says from the merge on; the kept answer still says open
     # While the kept answer is young the board reads it and does not ask gh.
     board.refresh(repo.project)
-    assert repo.lists == 0 and shown(repo.project, repo.task) == "ready"
+    assert repo.lists == 0 and shown(repo.project, repo.task) == "in_review"
     kept_during: list[bool] = []
 
     def run(project: Path, argv: list[str], timeout: float) -> tuple[int, str]:
@@ -778,7 +778,7 @@ def test_a_merge_drops_the_kept_pulls_and_the_board_shows_what_gh_says_now(repo:
         repo.bd.run(["bd", "reopen", repo.task])
         repo.listed = "OPEN"
         assert not act.merge(repo.project, repo.task, 7).done
-        assert repo.lists == asked + 1 and shown(repo.project, repo.task) == "ready"
+        assert repo.lists == asked + 1 and shown(repo.project, repo.task) == "in_review"
 
 
 def ready_reads(repo: Repo, monkeypatch: pytest.MonkeyPatch, answer: str | None) -> None:

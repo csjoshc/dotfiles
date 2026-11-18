@@ -6,10 +6,17 @@ directory the server's mtime watcher already reloads on change, so "live" is a d
 side panel of a task are each named by bead id: the shell's `c`-pick lands that id in the request's
 attributes, so a comment on any of them is a comment on that bead. The page reads and never writes.
 A refresh writes to the tracker the fixes that follow from facts (`sweep.apply`): it closes a task
-whose pull merged or whose ticket landed, and releases a claim gone quiet. A press on a step button (start,
-finish, hand back, reopen) is run by the av server, not by the page (act.py). A press on Merge runs
-nothing: av's panel shows the pull and merges on its Confirm. Any other change to a bead is the
-agent's or `bd`'s job, not the board's.
+whose pull merged or whose ticket landed, and releases a claim gone quiet.
+
+Each task shows one state, worked out on every read and never stored (`task_state`): Ready, Starting,
+Waiting, Held, Working, Needs you, Failed, Stopped, In review, Done or Cancelled. It follows from the
+bead, the run record a start from the board leaves in its metadata (`RUN_KEYS`), its pull request (the
+one its ref names, else the one of its run's branch) and its live agent. The side panel offers only the
+actions that state allows (`actions`), each beside the sentence that says what it will change
+(`ACTIONS`). A press is reported to the av server, which runs a verb it knows and refuses any other
+(act.py); a press on Merge runs nothing: av's panel shows the pull and merges on its Confirm. A press
+on the fix beside a finding in Needs attention runs that fix's one bd call. Any other change to a bead
+is the agent's or `bd`'s job, not the board's.
 
 Order is the point of the page: `layers` puts every issue after what blocks it and after its
 parent, the graph draws that left to right, and the table lists the tasks in the same order with
@@ -19,7 +26,7 @@ and its tasks.
 The page holds what its views list, so it does not grow with what the tracker keeps. Its Done view is
 the last closed; once more is closed than it lists, every closed task is also on a page for the month
 it closed in (`months`), written beside the board like a ticket's page. A month page changes only
-when a task of its month does, and runs no step: its tasks' commands are there to copy.
+when a task of its month does, and offers no action.
 
 `av board --all` writes the hub: one row for each repo whose board is among av's pages, with its
 counts and a link to that board. The server's board sweep writes it again on its rounds, since its
@@ -52,6 +59,14 @@ _INDEX = "index.html"
 
 _META = ("description", "notes", "design", "acceptance_criteria")
 _LIVE = sweep.LIVE
+# A task's run record: the keys a start from the board writes into the bead's metadata, one at a time
+# so other keys there survive: its worktree, branch, base, harness and ACP session id. A bead has a run
+# when `av_branch` is set; `av_harness` may be set before one, to choose the task's harness.
+RUN_KEYS = ("av_worktree", "av_branch", "av_base", "av_harness", "av_session")
+DEFAULT_HARNESS = "codex"
+# The close reason the board's Cancel writes. It alone tells Cancelled from Done: every other close,
+# a landing, a merge, one made by hand, is Done.
+CANCEL_REASON = "Cancelled from the board"
 _CHECK = re.compile(r"^\s*[-*] \[([ xX])\]", re.M)
 
 
@@ -128,11 +143,18 @@ def spec_page_name(spec: str) -> str:
     return "spec-" + re.sub(r"[^A-Za-z0-9]+", "-", spec.rsplit(".", 1)[0]).strip("-") + ".html"
 
 
-def tracked_pulls(project: Path, issues: list[dict], cache: Path) -> dict[str, dict]:
-    """bead id -> the pull request its `gh-<number>` ref names, for the ones gh knows. No such ref, no gh call."""
+def tracked_pulls(project: Path, issues: list[dict], runs: dict[str, dict], cache: Path) -> dict[str, dict]:
+    """bead id -> its pull request, for the ones gh knows: the one its `gh-<number>` ref names, else the
+    one whose head branch is its run's branch, an open one (or a draft) before the rest, then the
+    newest. A ref wins even when gh does not know its pull. No ref and no run, no gh call."""
     wanted = {i["id"]: n for i in issues if (n := pulls.number(i.get("external_ref"))) is not None}
-    known = pulls.read(project, cache) if wanted else {}
-    return {bead: known[n] for bead, n in wanted.items() if n in known}
+    known = pulls.read(project, cache) if wanted or runs else {}
+    found = {bead: known[n] for bead, n in wanted.items() if n in known}
+    for bead, run in runs.items():
+        heads = [p for p in known.values() if p.get("branch") == run["av_branch"]]
+        if bead not in wanted and heads:
+            found[bead] = max(heads, key=lambda p: (p["state"] in ("open", "draft"), p["number"]))
+    return found
 
 
 # Where the exports of a tracker are kept, in the checkout that holds the tracker (`_tracker_home`):
@@ -197,7 +219,7 @@ def collect(project: Path, page: Path | None = None, now: datetime | None = None
     data = shape(exported, ready)
     data["specs"] = spec_files(project, data["issues"])
     data["landed"] = landed(data["specs"], data["issues"])
-    data["pulls"] = tracked_pulls(project, data["issues"], (page or page_path(project)).with_name(pulls.CACHE))
+    data["pulls"] = tracked_pulls(project, data["issues"], data["runs"], (page or page_path(project)).with_name(pulls.CACHE))
     stamps = "".join(f"{spec} {path.stat().st_mtime_ns}\n" for spec, path in sorted(data["specs"].items()))
     stamps += "".join(f"{bead} {p['state']} {p['url']}\n" for bead, p in sorted(data["pulls"].items()))
     when = now or datetime.now(UTC)
@@ -217,8 +239,26 @@ def collect(project: Path, page: Path | None = None, now: datetime | None = None
     return exported + ready + stamps, data
 
 
+def _run_of(i: dict) -> dict | None:
+    """The run record in a bead's metadata (`RUN_KEYS`, the ones set), or None when it has no branch:
+    then the task was never started from the board."""
+    meta = i.get("metadata")
+    if not isinstance(meta, dict) or not isinstance(meta.get("av_branch"), str) or not meta["av_branch"]:
+        return None
+    return {key: meta[key] for key in RUN_KEYS if isinstance(meta.get(key), str)}
+
+
+def harness(i: dict) -> str:
+    """The harness that runs this task: the one its metadata names, else the default."""
+    meta = i.get("metadata")
+    named = meta.get("av_harness") if isinstance(meta, dict) else None
+    return named if isinstance(named, str) and named else DEFAULT_HARNESS
+
+
 def shape(exported: str, ready: str) -> dict:
-    """The board's data out of the two bd answers: issues, the ready set, open blockers, parents."""
+    """The board's data out of the two bd answers: issues, the ready set, open blockers, parents, and
+    each started task's run record. `agents` (bead -> its live agent, or None) and `trust` (harness ->
+    its trust offer, empty when none is needed) start empty: the server's agent host fills them."""
     issues = [
         i
         for i in (json.loads(line) for line in exported.splitlines() if line.strip())
@@ -242,6 +282,9 @@ def shape(exported: str, ready: str) -> dict:
     return {
         "issues": issues,
         "ready": {r["id"] for r in json.loads(ready)},
+        "runs": {i["id"]: run for i in issues if (run := _run_of(i))},
+        "agents": {},
+        "trust": {},
         "blocked": blocked,
         "parents": parents,
         "edges": edges,
@@ -281,17 +324,36 @@ def layers(ids: set[str], edges: list[tuple[str, str, str]]) -> dict[str, int]:
     return depth
 
 
-# What the dot and the badge say, in the order the legend lists them.
-_STATES = {"done": "Done", "running": "Running", "failed": "Failed", "ready": "Ready", "blocked": "Blocked", "queued": "Queued"}
-# One 16px mark per state, drawn with the text colour: a tick, a play head, an x, a dot, a pause, a dashed ring.
+# A task's states and the word each one's chip starts with, in the order a task lives through them,
+# which is the order the hub's columns list them.
+_STATES = {
+    "ready": "Ready",
+    "starting": "Starting",
+    "waiting": "Waiting",
+    "held": "Held",
+    "working": "Working",
+    "needs_you": "Needs you",
+    "failed": "Failed",
+    "stopped": "Stopped",
+    "in_review": "In review",
+    "done": "Done",
+    "cancelled": "Cancelled",
+}
+# One 16px mark per state, drawn with the text colour.
 _RING = '<circle cx="8" cy="8" r="6.2"/>'
 _ICONS = {
-    "done": _RING + '<path d="m5.4 8.2 1.8 1.8 3.5-3.7"/>',
-    "running": '<path d="M5 3.4v9.2a.6.6 0 0 0 .9.5l7.3-4.6a.6.6 0 0 0 0-1L5.9 2.9a.6.6 0 0 0-.9.5z"/>',
-    "failed": _RING + '<path d="M6 6l4 4m0-4-4 4"/>',
     "ready": _RING + '<circle cx="8" cy="8" r="1.4" fill="currentColor"/>',
-    "blocked": _RING + '<path d="M6.6 6v4M9.4 6v4"/>',
-    "queued": '<circle cx="8" cy="8" r="6.2" stroke-dasharray="2.4 2.5"/>',
+    "starting": '<circle cx="8" cy="8" r="6.2" stroke-dasharray="2.4 2.5"/>',
+    "waiting": _RING + '<path d="M6.6 6v4M9.4 6v4"/>',
+    "held": '<rect x="3.5" y="7.2" width="9" height="6.3" rx="1.3"/><path d="M5.5 7.2V5.4a2.5 2.5 0 0 1 5 0v1.8"/>',
+    "working": '<path d="M5 3.4v9.2a.6.6 0 0 0 .9.5l7.3-4.6a.6.6 0 0 0 0-1L5.9 2.9a.6.6 0 0 0-.9.5z"/>',
+    "needs_you": _RING + '<path d="M8 4.8v3.8M8 11h.01"/>',
+    "failed": _RING + '<path d="M6 6l4 4m0-4-4 4"/>',
+    "stopped": _RING + '<rect x="5.9" y="5.9" width="4.2" height="4.2" rx=".6"/>',
+    "in_review": '<circle cx="4.5" cy="3.8" r="1.6"/><circle cx="4.5" cy="12.2" r="1.6"/><circle cx="11.5" cy="12.2" r="1.6"/>'
+    '<path d="M4.5 5.4v5.2M11.5 10.6V6.6a2 2 0 0 0-2-2H7.4"/>',
+    "done": _RING + '<path d="m5.4 8.2 1.8 1.8 3.5-3.7"/>',
+    "cancelled": _RING + '<path d="m3.7 12.3 8.6-8.6"/>',
     "more": '<path d="M3.5 8h.01M8 8h.01M12.5 8h.01" stroke-width="2.2"/>',
     "keys": '<rect x="1.75" y="3.75" width="12.5" height="8.5" rx="1.5"/><path d="M4.6 6.7h.01M7 6.7h.01M9.4 6.7h.01M11.8 6.7h.01M5.5 9.5h5"/>',
     "back": '<path d="M12.5 8h-9M7 4.5 3.5 8 7 11.5"/>',
@@ -308,10 +370,37 @@ def _icon(name: str, cls: str = "") -> str:
     )
 
 
-def _mark(name: str, badge: bool = False) -> str:
-    if badge:
-        return f'<span class="orch-mark orch-badge" data-state="{name}">{_icon(name)}{_STATES[name]}</span>'
+def _mark(name: str) -> str:
+    """A state's mark alone, its word in the title: the hub's column heads."""
     return f'<span class="orch-mark" data-state="{name}" title="{_STATES[name]}">{_icon(name)}</span>'
+
+
+def _chip(i: dict, data: dict) -> str:
+    """A task's state as its graph node, its table row, its side panel and its finding show it: the
+    mark and the words of `_label`."""
+    name = task_state(i, data)
+    said = escape(_label(i, data, name))
+    return f'<span class="orch-mark orch-badge" data-state="{name}" title="{said}">{_icon(name)}<span class="orch-chip-text">{said}</span></span>'
+
+
+def _label(i: dict, data: dict, name: str) -> str:
+    """What a task's chip says: its state's word, with what it waits on, who holds it, what its agent
+    is doing, or why the agent failed."""
+    agent = data["agents"].get(i["id"]) or {}
+    if name == "waiting":
+        if needs := data["blocked"].get(i["id"]):
+            return "Waiting on " + ", ".join(n.removeprefix(data["prefix"]) for n in needs)
+        until = (i.get("defer_until") or "")[:10]
+        return f"Waiting, deferred until {until}" if until else "Waiting, deferred"
+    if name == "held":
+        return f"Held by {i.get('assignee') or 'someone'}"
+    if name == "working" and agent.get("status") == "terminal":
+        return "Working in the terminal"
+    if name == "working" and agent.get("detail"):
+        return f"Working: {agent['detail']}"
+    if name == "failed" and agent.get("cause"):
+        return f"Failed: {agent['cause']}"
+    return _STATES[name]
 
 
 def _attempt(i: dict) -> str:
@@ -322,23 +411,121 @@ def _attempt(i: dict) -> str:
     return line if line.startswith(("FAILED:", "BLOCKED:")) else ""
 
 
-def state(i: dict, data: dict) -> str:
-    """One word for the mark: what bd's status and the ready set say together. An open issue whose
-    last note is a failed or blocked attempt's marker is failed, whatever bd would still call it;
-    one that is neither ready nor blocked by a live one is queued: deferred, or waiting on something
-    bd knows."""
-    status = i.get("status", "open")
+# A live agent's status (the agent host's word) -> the state of a task it runs. An agent idle between
+# turns waits for an answer, as one waiting on a permission does.
+_AGENT_STATES = {"starting": "starting", "working": "working", "terminal": "working", "waiting": "needs_you", "idle": "needs_you", "failed": "failed"}
+
+
+def task_state(i: dict, data: dict) -> str:
+    """The state of one task, out of the bead and the board's shaped `data` alone: its run record
+    (`data["runs"]`), its pull request (`data["pulls"]`) and its live agent (`data["agents"]`). The
+    first rule that holds decides: closed; a pull open or a draft; started from the board, where the
+    agent's status speaks, and no agent is Stopped (a run's state wins over what it waits on); held by
+    someone else; waiting on a live blocker or deferred; else ready. Starts no process."""
+    bead, status = i["id"], i.get("status", "open")
+    if status not in _LIVE:
+        return "cancelled" if i.get("close_reason") == CANCEL_REASON else "done"
+    pull = data["pulls"].get(bead)
+    if pull and pull["state"] in ("open", "draft"):
+        return "in_review"
+    if bead in data["runs"]:
+        agent = data["agents"].get(bead)
+        return _AGENT_STATES[agent["status"]] if agent else "stopped"
     if status == "in_progress":
-        return "running"
-    if status == "deferred":
-        return "queued"
-    if status != "open":
-        return "done"
-    if _attempt(i):
-        return "failed"
-    if i["id"] in data["blocked"]:
-        return "blocked"
-    return "ready" if i["id"] in data["ready"] else "queued"
+        return "held"
+    if bead in data["blocked"] or status == "deferred":
+        return "waiting"
+    return "ready"
+
+
+# What each action's button reads, and the sentence beside it saying what a press will change.
+ACTIONS = {
+    "start": (
+        "Start",
+        "Creates a worktree and branch for the task and starts the chosen agent (Codex unless the task says "
+        "otherwise) on it in the background, with the task's title, details and ticket. No terminal is needed.",
+    ),
+    "trust_start": (
+        "Trust and start",
+        "Lets the agent trust the task's worktree for this start, which it asks before working in a folder it "
+        "does not know, then does what Start does: a worktree and branch, and the agent on it in the background.",
+    ),
+    "reply": ("Reply", "Sends your text to the task's agent as a message; it starts a turn at once."),
+    "diff": (
+        "View changes",
+        "Opens the diff of the task's branch against its base as a page; comments on it go to the task's agent.",
+    ),
+    "allow": ("Allow", "Answers the agent's permission request: it may run the command or touch the file it named."),
+    "deny": ("Deny", "Answers the agent's permission request: it may not run that command or touch that file."),
+    "terminal": (
+        "Open in terminal",
+        "Hands the conversation to a terminal tab (Rex on Mac), where you can watch it and type; the board shows "
+        "it as running in the terminal.",
+    ),
+    "stop": ("Stop", "Interrupts the agent's turn and ends it. The worktree, branch and any PR stay. The task shows Stopped."),
+    "resume": (
+        "Resume",
+        "Continues the agent's own conversation, with its history, in the same worktree. Only when that "
+        "conversation is gone does a fresh agent start, briefed from the task's notes and diff.",
+    ),
+    "try_again": ("Try again", "Retries the failed start or turn; the message that failed is kept."),
+    "merge": (
+        "Merge",
+        "After a confirm panel and your passkey (Touch ID, Windows Hello or phone), merges the PR, stops the "
+        "agent, removes the worktree, deletes the branch locally and on GitHub, and updates main. Files in the "
+        "worktree that are not committed are kept and named, never deleted.",
+    ),
+    "cancel": (
+        "Cancel",
+        "After a confirm panel, stops the agent, closes any PR, removes the worktree and keeps the branch on "
+        "GitHub. Uncommitted files are kept and named.",
+    ),
+    "reopen": ("Reopen", "Puts the cancelled task back to Stopped (its branch exists) or Ready (it never started)."),
+}
+# What each state offers, primary first, where the state alone decides it (`actions` has the rest).
+_OFFERS = {
+    "starting": ("cancel",),
+    "waiting": ("cancel",),
+    "held": (),
+    "working": ("reply", "diff", "terminal", "stop", "cancel"),
+    "failed": ("try_again", "diff", "cancel"),
+    "stopped": ("resume", "reply", "diff", "terminal", "cancel"),
+    "done": (),
+    "cancelled": ("reopen",),
+}
+# The filled buttons of each state: what moves the task on. Starting, Waiting, Held and Done have none,
+# and a Reply is filled only where it is what the agent waits for.
+_PRIMARY = {
+    "ready": ("start", "trust_start"),
+    "working": ("reply",),
+    "needs_you": ("allow", "deny", "reply"),
+    "failed": ("try_again",),
+    "stopped": ("resume",),
+    "in_review": ("merge",),
+    "cancelled": ("reopen",),
+}
+
+
+def actions(i: dict, data: dict) -> tuple[str, ...]:
+    """The actions a task in its state allows, primary first, out of the bead and `data` alone.
+    Ready offers Trust and start in Start's place when the task's harness needs the folder trusted;
+    a plan (a task with live children) gets no Start of its own. Needs you offers Allow and Deny when
+    the agent asks a permission, else Reply. In review offers no Merge for a draft, which GitHub does
+    not merge, and the terminal while an agent runs, else Resume."""
+    name, bead = task_state(i, data), i["id"]
+    agent = data["agents"].get(bead)
+    if name == "ready":
+        live = {x["id"] for x in data["issues"] if x.get("status") in _LIVE}
+        plan = any(parent == bead and child in live for child, parent in data["parents"].items())
+        start = () if plan else ("trust_start" if data["trust"].get(harness(i)) else "start",)
+        return (*start, "cancel")
+    if name == "needs_you":
+        answer = ("allow", "deny") if agent and agent.get("request") else ("reply",)
+        return (*answer, "diff", "terminal", "stop", "cancel")
+    if name == "in_review":
+        merge = () if data["pulls"][bead]["state"] == "draft" else ("merge",)
+        return (*merge, "diff", "reply", "terminal" if agent else "resume", "cancel")
+    return _OFFERS[name]
 
 
 def _key(data: dict):
@@ -488,7 +675,7 @@ def _graph(data: dict, run: str, ids: set[str]) -> str:
     nodes = "".join(
         f'<button class="orch-node" type="button" id="n-{escape(run)}-{escape(n)}" name="{escape(n)}" '
         f'data-task="{escape(n)}" data-col="{c}" data-row="{r}" aria-pressed="false">'
-        f'<span class="orch-node-meta">{_mark(state(by_id[n], data))}{_code(n, data["prefix"])}{_pull_chip(by_id[n], data)}</span>'
+        f'<span class="orch-node-meta">{_chip(by_id[n], data)}{_code(n, data["prefix"])}{_pull_chip(by_id[n], data)}</span>'
         f'<span class="orch-node-title">{escape(by_id[n].get("title") or "")}</span></button>'
         for n, (c, r) in sorted(at.items(), key=lambda item: item[1])
     )
@@ -500,11 +687,6 @@ def _graph(data: dict, run: str, ids: set[str]) -> str:
     )
 
 
-def _said(name: str) -> str:
-    """A state's word for a reader that sees no icon."""
-    return f'<span class="orch-sr">{_STATES[name]}: </span>'
-
-
 def _rows(beads: list[str], prefix: str, items: list[str]) -> str:
     """The rows of a view, with one column as wide as its longest id, so the titles line up."""
     widest = max((len(b.removeprefix(prefix)) for b in beads), default=3)
@@ -513,17 +695,16 @@ def _rows(beads: list[str], prefix: str, items: list[str]) -> str:
 
 def _table(data: dict, run: str, rows: list[tuple[dict, int]], history: bool = False) -> str:
     """A view's tasks as a list, in the order they can be done. A row ends in at most one thing: the
-    merge of its pull request, else what it still waits on, else when a held or a closed task last moved."""
+    merge of its pull request, else when a held or a closed task last moved. What a task waits on is
+    in its chip."""
     if not rows:
         return '<p class="orch-empty orch-small orch-muted">No tasks here. <code>bd create "title"</code> adds one.</p>'
     prefix, out = data["prefix"], []
     for i, indent in rows:
-        bead, running, mark = i["id"], i.get("status") == "in_progress", state(i, data)
+        bead, running = i["id"], i.get("status") == "in_progress"
         if _mergeable(i, data):
             # The row's one action sits at its end, so a pull that can be merged shows without opening the task.
             side = _merge_button(bead)
-        elif needs := data["blocked"].get(bead):
-            side = f'<span class="orch-side-note">needs {", ".join(_code(n, prefix) for n in needs)}</span>'
         elif running or history:
             side = f'<span class="orch-side-note">{_ago((i.get("closed_at") if history else None) or i.get("updated_at"), running)}</span>'
         else:
@@ -532,23 +713,22 @@ def _table(data: dict, run: str, rows: list[tuple[dict, int]], history: bool = F
             f'<li class="orch-row"><button class="orch-row-task" type="button" id="r-{escape(run)}-{escape(bead)}" '
             f'name="{escape(bead)}" data-task="{escape(bead)}" aria-pressed="false"'
             + (f' style="--indent:{indent}"' if indent else "")
-            + f'>{_mark(mark)}{_said(mark)}{_code(bead, prefix)}<span class="orch-row-title">{escape(i.get("title") or "(untitled)")}</span></button>{side}</li>'
+            + f'>{_code(bead, prefix)}<span class="orch-row-title">{escape(i.get("title") or "(untitled)")}</span>{_chip(i, data)}</button>{side}</li>'
         )
     return _rows([i["id"] for i, _ in rows], prefix, out)
 
 
-# What a step button's label calls its verb. The av server runs that verb's one bd call on a press
+# What the button beside a finding calls its verb. The av server runs that verb's one bd call on a press
 # (act.py has the calls).
-_RUNS = {"claim": "Start", "close": "Finish", "unclaim": "Hand back", "reopen": "Reopen", "reclaim": "Reclaim", "release": "Release"}
+_RUNS = {"close": "Finish", "reclaim": "Reclaim", "release": "Release"}
 
 
-def _ask(verb: str, bead: str, detail: str, primary: bool = False) -> str:
-    """The button that runs one step on one bead, named by its verb. av's bridge reports the press to the
-    shell, and the shell has the av server run the verb's bd call, built from the verb and the bead alone:
-    `detail`, the command the task's menu copies, is not what runs. `primary` fills the one step that
-    moves the task on."""
+def _ask(verb: str, bead: str, detail: str) -> str:
+    """The button that runs a finding's fix on one bead, named by its verb. av's bridge reports the press
+    to the shell, and the shell has the av server run the verb's bd call, built from the verb and the bead
+    alone: `detail`, the command beside it to copy, is not what runs."""
     return (
-        f'<button class="orch-copy{" orch-primary" if primary else ""}" type="button" data-av-ask="{escape(verb)}" data-bead="{escape(bead)}" '
+        f'<button class="orch-copy" type="button" data-av-ask="{escape(verb)}" data-bead="{escape(bead)}" '
         f'data-detail="{escape(detail)}" aria-label="{escape(f"{_RUNS[verb]} {bead}: runs bd now")}">{_RUNS[verb]}</button>'
     )
 
@@ -612,11 +792,10 @@ def _attention(data: dict, title: str, hidden: bool) -> str:
             # A task with two findings has two rows; the first is the one an address or a key lands on.
             anchor = "" if bead in seen else f' id="r-attention-{escape(bead)}"'
             seen.add(bead)
-            mark = state(by_id[bead], data)
             task = (
                 f'<button class="orch-row-task" type="button"{anchor} name="{escape(bead)}" data-task="{escape(bead)}" '
-                f'aria-pressed="false">{_mark(mark)}{_said(mark)}{_code(bead, data["prefix"])}'
-                f'<span class="orch-row-title">{escape(by_id[bead].get("title") or "(untitled)")}</span></button>'
+                f'aria-pressed="false">{_code(bead, data["prefix"])}'
+                f'<span class="orch-row-title">{escape(by_id[bead].get("title") or "(untitled)")}</span>{_chip(by_id[bead], data)}</button>'
             )
         verb = _FIXES.get(f["command"].split(" ", 2)[1]) if f["command"] else None
         # No command: nothing one press can do.
@@ -626,10 +805,10 @@ def _attention(data: dict, title: str, hidden: bool) -> str:
         out.append(f'<li class="orch-row orch-finding"><div>{task}<p class="orch-what">{escape(f["what"])}</p></div>{fix}</li>')
     first = next((f["bead"] for f in found if f["bead"]), "")
     # The view's counts are the board's, as `All tasks` counts them: findings are not tasks done.
-    states = [state(i, data) for i, _ in ordered(data, runs(data)[0][2])]
+    states = [task_state(i, data) for i, _ in ordered(data, runs(data)[0][2])]
     return (
         f'<div class="orch-view" data-run="attention" data-title="{escape(title)}" data-initial="{escape(first)}" '
-        f'data-done="{states.count("done")}" data-total="{len(states)}"{" hidden" if hidden else ""}>'
+        f'data-done="{_finished(states)}" data-total="{len(states)}"{" hidden" if hidden else ""}>'
         f'<section class="orch-panel">{_rows([f["bead"] for f in found], data["prefix"], out)}</section></div>'
     )
 
@@ -643,8 +822,8 @@ def _view(data: dict, run: str, title: str, ids: set[str], hidden: bool, month: 
         return _attention(data, title, hidden)
     history = run == "done"
     rows = [(i, 0) for i in _closed(data) if i["id"] in ids] if history else ordered(data, ids)
-    states = [state(i, data) for i, _ in rows]
-    first = next((i["id"] for want in _FIRST for i, _ in rows if state(i, data) == want), "")
+    states = [task_state(i, data) for i, _ in rows]
+    first = next((i["id"] for want in _FIRST for (i, _), got in zip(rows, states, strict=True) if got == want), "")
     total = sum(i.get("status") not in _LIVE for i in data["issues"])
     cut = ""
     if history and month is None and total > len(rows):
@@ -654,13 +833,19 @@ def _view(data: dict, run: str, title: str, ids: set[str], hidden: bool, month: 
     graph = "" if history else f'<section class="orch-panel orch-graph" hidden>{_graph(data, run, ids)}</section>'
     return (
         f'<div class="orch-view" data-run="{escape(run)}" data-title="{escape(title)}" data-initial="{escape(first)}" '
-        f'data-done="{states.count("done")}" data-total="{len(states)}"{" hidden" if hidden else ""}>'
+        f'data-done="{_finished(states)}" data-total="{len(states)}"{" hidden" if hidden else ""}>'
         f'<section class="orch-panel orch-list">{_table(data, run, rows, history)}{cut}</section>{graph}</div>'
     )
 
 
-# The task a view opens on: what someone holds, then what failed, then what can start, then what waits.
-_FIRST = ("running", "failed", "ready", "blocked", "queued", "done")
+# The task a view opens on: what needs you, then what failed, what runs, what is in review, what can
+# start, then what waits on someone or something else, then what is closed.
+_FIRST = ("needs_you", "failed", "working", "starting", "stopped", "in_review", "ready", "held", "waiting", "done", "cancelled")
+
+
+def _finished(states: list[str]) -> int:
+    """How many of these tasks are closed: done or cancelled."""
+    return sum(name in ("done", "cancelled") for name in states)
 
 
 def _refs(ids: list[str], prefix: str, away: dict[str, str] | None = None) -> str:
@@ -674,46 +859,13 @@ def _refs(ids: list[str], prefix: str, away: dict[str, str] | None = None) -> st
     )
 
 
-def _next_steps(i: dict, data: dict) -> list[tuple[str, str]]:
-    """The bd calls that move this task on from where it stands, as (what it does, the command): the
-    command to copy, beside the button that runs the same step."""
-    bead = i["id"]
-    # bd refuses to claim a deferred issue, so its one step is bringing it back - and copy-only,
-    # like the note's text: whether the wait is over is a decision the page does not press.
-    if i.get("status") == "deferred":
-        return [("Bring it back", f"bd undefer {bead}")]
-    # bd refuses to close a task that still waits on another or has open children: no Finish until then.
-    finish = [] if sweep.in_the_way(bead, data) else [("Finish it", f'bd close {bead} --reason ""')]
-    return {
-        "ready": [("Start it", f"bd update {bead} --claim")],
-        # The retry of a failed attempt is an ordinary new claim.
-        "failed": [("Start it", f"bd update {bead} --claim")],
-        # The note's text is a stand-in to write over; bd refuses a note with none.
-        "running": [("Note progress", f'bd note {bead} "{NOTE}"'), *finish, ("Hand it back", f"bd unclaim {bead}")],
-        "queued": [("Start it", f"bd update {bead} --claim")],
-        "done": [("Reopen it", f"bd reopen {bead}")],
-    }.get(state(i, data), [])
-
-
-NOTE = "what is done, what is next"
-
-# The verb a next step's button runs. `Note progress` has none: a note is its text, which a press cannot give.
-_STEPS = {"Start it": "claim", "Finish it": "close", "Hand it back": "unclaim", "Reopen it": "reopen"}
-
-
 def _facts(i: dict) -> list[str]:
-    """The line under a task's title in its side panel: its type when it is not a plain task, its
-    priority, who holds it, whether it is set aside and until when, and how many comments it has."""
+    """The line under a task's title in its side panel, after its state's chip: its type when it is not
+    a plain task, its priority, who it is assigned to, and how many comments it has. Who holds a task
+    in progress, and until when one is deferred, is the chip's to say."""
     facts = ([i["issue_type"]] if i.get("issue_type") not in (None, "task") else []) + [f"P{i.get('priority', '?')}"]
-    if i.get("status") == "in_progress":
-        facts.append(f"held by {i.get('assignee') or 'no one'}")
-    elif i.get("assignee"):
+    if i.get("assignee") and i.get("status") != "in_progress":
         facts.append(i["assignee"])
-    if i.get("status") == "deferred":
-        # Set aside on purpose, not finished: bd keeps it out of ready until it is brought back.
-        facts.append("deferred")
-        if until := i.get("defer_until"):
-            facts.append(f"until {until[:10]}")
     if i.get("comment_count"):
         facts.append(f"{i['comment_count']} comments")
     return facts
@@ -721,9 +873,9 @@ def _facts(i: dict) -> list[str]:
 
 def _detail(i: dict, data: dict, away: dict[str, str] | None = None, asks: bool = True) -> str:
     """What the side panel shows of one issue. Named by its bead, so a `c`-pick on it is a comment on that bead.
-    `away` is `_refs`'s. A page that is not the board passes `asks` false and gets no button that runs a
-    step: the shell takes a press from the board's own file alone, so the commands are there to copy."""
-    bead, prefix, mark = i["id"], data["prefix"], state(i, data)
+    `away` is `_refs`'s. A page that is not the board passes `asks` false and gets no action: the shell
+    takes a press from the board's own file alone."""
+    bead, prefix = i["id"], data["prefix"]
     needs = [a for a, b, k in data["edges"] if b == bead and k == "blocks"]
     wanted_by = [b for a, b, k in data["edges"] if a == bead and k == "blocks"]
     rows = []
@@ -731,9 +883,10 @@ def _detail(i: dict, data: dict, away: dict[str, str] | None = None, asks: bool 
         rows.append(("Part of", _refs([parent], prefix, away)))
     # A relation with nothing in it is left out: "None" twice on every task is noise.
     rows += [(label, _refs(ids, prefix, away)) for label, ids in (("Depends on", needs), ("Required by", wanted_by)) if ids]
-    if mark == "failed":
-        # The marker line itself, so the panel says it failed and why; the full notes stay in Notes.
-        rows.append(("Last attempt", f"<code>{escape(_attempt(i))}</code>"))
+    if bead not in data["runs"] and i.get("status") == "open" and (attempt := _attempt(i)):
+        # A failed attempt of a drive leaves the task Ready; the panel says it failed and why with the
+        # marker line itself, and the full notes stay in Notes.
+        rows.append(("Last attempt", f"<code>{escape(attempt)}</code>"))
     if done := progress(i, data):
         rows.append(
             ("Progress", f'<span class="orch-prog"><progress max="{done[1]}" value="{done[0]}"></progress>'
@@ -745,46 +898,55 @@ def _detail(i: dict, data: dict, away: dict[str, str] | None = None, asks: bool 
         if spec in data["specs"]:
             shown = f'<a href="{spec_page_name(spec)}" title="{escape(spec)}"><code translate="no">{escape(Path(spec).name)}</code></a>'
         rows.append(("Ticket", shown))
+    pull = data["pulls"].get(bead)
+    # The URL is gh's own answer; the page is framed, so the pull request opens beside it.
+    link = f'<a href="{escape(pull["url"])}" target="_blank" rel="noopener">PR #{pull["number"]}{_icon("out")}</a> {escape(pull["state"])}' if pull else ""
     if ref := i.get("external_ref"):
-        shown = f"<code>{escape(ref)}</code>"
-        if pull := data["pulls"].get(bead):
-            # The URL is gh's own answer; the page is framed, so the pull request opens beside it.
-            shown = f'<a href="{escape(pull["url"])}" target="_blank" rel="noopener">PR #{pull["number"]}{_icon("out")}</a> {escape(pull["state"])}'
-        rows.append(("Tracks", shown))
+        rows.append(("Tracks", link or f"<code>{escape(ref)}</code>"))
+    elif pull:
+        # Found by its run's branch: no agent had to record it.
+        rows.append(("Pull request", link))
     facts, running = _facts(i), i.get("status") == "in_progress"
     # Its last move, of the times bd recorded: the one a reader acts on. A held task's is marked when it has gone quiet.
     when = ("Closed", i.get("closed_at")) if i.get("status") not in _LIVE and i.get("closed_at") else ("Updated", i.get("updated_at"))
     fields = "".join(
         f'<div class="orch-field"><h3>{k.replace("_", " ").capitalize()}</h3><p>{escape(i[k])}</p></div>' for k in _META[1:] if i.get(k)
     )
-    steps = _next_steps(i, data)
-    # One filled button: the merge when there is one to make, else the step that moves the task on.
-    mergeable = asks and _mergeable(i, data)
-    buttons = _merge_button(bead) if mergeable else ""
-    filled = mergeable
-    for label, command in steps if asks else []:
-        if verb := _STEPS.get(label):
-            buttons += _ask(verb, bead, command, primary=not filled and verb in ("claim", "close"))
-            filled = filled or verb in ("claim", "close")
-    # Every command is still there to copy and run by hand: `Note progress` has no button, a note is its text.
-    copies = _copy(bead, f"Copy id {bead}", "Copy ID") + "".join(
-        _copy(command, f"Copy command: {command}", f"<code>{escape(command)}</code>") for _, command in steps
-    )
+    copies = _copy(bead, f"Copy id {bead}", "Copy ID")
     short = bead.removeprefix(prefix)
     return (
         f'<article class="orch-detail" id="b-{escape(bead)}" name="{escape(bead)}" data-task="{escape(bead)}" hidden>'
         f'<div class="orch-detail-head"><h2>{escape(i.get("title") or "(untitled)")}</h2>'
         f'<details class="orch-menu"><summary class="orch-copy orch-icon-button" aria-label="{escape(f"More for {short}")}">{_icon("more")}</summary>'
         f'<div class="orch-menu-list">{copies}</div></details></div>'
-        f'<p class="orch-facts">{_mark(mark, badge=True)}<code translate="no">{escape(short)}</code>'
+        f'<p class="orch-facts">{_chip(i, data)}<code translate="no">{escape(short)}</code>'
         f'<span class="orch-muted">{escape(" · ".join(facts))}</span></p>'
-        + (f'<div class="orch-buttons">{buttons}</div>' if buttons else "")
+        + (_actions(i, data) if asks else "")
         + (f'<p class="orch-description">{escape(i["description"])}</p>' if i.get("description") else "")
         + ('<dl class="orch-relations">' + "".join(f'<div class="orch-relation"><dt>{k}</dt><dd>{v}</dd></div>' for k, v in rows) + "</dl>" if rows else "")
         + fields
         + (f'<p class="orch-when orch-small orch-muted">{when[0]} {_ago(when[1], running and when[0] == "Updated")}</p>' if when[1] else "")
         + "</article>"
     )
+
+
+def _actions(i: dict, data: dict) -> str:
+    """A task's one action bar: a button for each of `actions`, the primary ones filled, each beside the
+    sentence saying what a press will change. A button holds its action and the bead, and nothing else:
+    the server checks the action against the task's state as it reads it. Merge is its own button
+    (`_merge_button`): it opens av's panel. "" for a state that offers nothing."""
+    bead, name, out = i["id"], task_state(i, data), []
+    for action in actions(i, data):
+        label, effect = ACTIONS[action]
+        said = f"e-{bead}-{action}"
+        button = (
+            _merge_button(bead)
+            if action == "merge"
+            else f'<button class="orch-copy{" orch-primary" if action in _PRIMARY.get(name, ()) else ""}" type="button" '
+            f'data-av-ask="{action}" data-bead="{escape(bead)}" aria-describedby="{escape(said)}">{label}</button>'
+        )
+        out.append(f'<div class="orch-action">{button}<p class="orch-effect" id="{escape(said)}">{escape(effect)}</p></div>')
+    return f'<div class="orch-actions">{"".join(out)}</div>' if out else ""
 
 
 def _tab(data: dict, run: str, title: str, ids: set[str]) -> str:
@@ -794,7 +956,7 @@ def _tab(data: dict, run: str, title: str, ids: set[str]) -> str:
     if run == "attention":
         count = str(len(data["findings"]))  # the findings, not the tasks: one is about no task
     else:
-        count = str(len(members)) if plain else f"{sum(i.get('status') not in _LIVE for i in members)}/{len(members)}"
+        count = str(len(members)) if plain else f"{_finished([task_state(i, data) for i in members])}/{len(members)}"
     name = (
         f"<span>{escape(title)}</span>"
         if plain
@@ -1000,7 +1162,7 @@ kbd { display: inline-grid; place-items: center; min-width: 20px; height: 20px; 
   padding: 8px 10px 8px calc(10px + var(--indent, 0) * 24px); background: transparent; border: 0;
   border-radius: inherit; text-align: left; line-height: 20px; }
 .orch-row-task:focus-visible { outline-offset: -2px; }
-.orch-row-task .orch-mark { margin-top: 2px; }
+.orch-row-task .orch-badge { margin-left: auto; }
 .orch-row-task code { flex: none; min-width: var(--id-w, 3ch); color: var(--muted-ink); line-height: 20px; white-space: nowrap; }
 .orch-row-title { min-width: 0; overflow-wrap: anywhere; }
 .orch-current .orch-row-title { font-weight: 500; }
@@ -1062,14 +1224,19 @@ kbd { display: inline-grid; place-items: center; min-width: 20px; height: 20px; 
   -webkit-box-orient: vertical; -webkit-line-clamp: 2; }
 .orch-mark { --mark-ink: var(--queued); display: inline-flex; flex: none; color: var(--mark-ink); }
 .orch-mark[data-state="done"] { --mark-ink: var(--done); }
-.orch-mark[data-state="running"] { --mark-ink: var(--running); }
-/* Failed is an error's colour: the blocked mark's mix. */
-.orch-mark[data-state="failed"], .orch-mark[data-state="blocked"] { --mark-ink: var(--blocked); }
+.orch-mark:is([data-state="working"], [data-state="starting"], [data-state="in_review"]) { --mark-ink: var(--running); }
+.orch-mark[data-state="failed"] { --mark-ink: var(--blocked); }
+/* Needs you is a warning's colour, as a quiet claim is: it waits on the reader. */
+.orch-mark[data-state="needs_you"] { --mark-ink: var(--stale); }
 .orch-mark[data-state="ready"] { --mark-ink: var(--ready); }
 /* A state's word is in the text's colour; its colour is the icon's alone. */
 .orch-badge { align-items: center; gap: 4px; padding: 1px 8px 1px 6px; border: 1px solid var(--line); border-radius: 999px;
   color: var(--ink); font-size: 12px; font-weight: 500; line-height: 1.5; }
 .orch-badge .orch-icon { width: 13px; height: 13px; color: var(--mark-ink); }
+/* A chip in a row or a node gives way to the title: its words end in an ellipsis, whole in its title. */
+:is(.orch-row-task, .orch-node-meta) .orch-badge { min-width: 0; max-width: 45%; }
+.orch-node-meta .orch-badge { max-width: 58%; }
+.orch-chip-text { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .orch-pull { margin-left: auto; padding: 0 5px; border: 1px solid var(--line-strong); border-radius: 4px;
   font: 500 11px/1.5 var(--mono-font); color: var(--muted-ink); }
 .orch-pull-ready { background: var(--btn); border-color: var(--btn); color: var(--on-btn); font-weight: 600; }
@@ -1079,7 +1246,12 @@ kbd { display: inline-grid; place-items: center; min-width: 20px; height: 20px; 
 .orch-detail-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 8px; }
 .orch-detail h2 { font-size: 16px; line-height: 1.35; overflow-wrap: anywhere; text-wrap: balance; }
 .orch-facts { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; margin-top: -6px; font-size: 13px; }
-.orch-buttons { display: flex; flex-wrap: wrap; gap: 8px; }
+/* The action bar: each button beside the sentence that says what it changes. */
+.orch-actions { display: grid; gap: 8px; }
+.orch-action { display: grid; grid-template-columns: 128px minmax(0, 1fr); align-items: start; gap: 10px; }
+.orch-action:has(> .orch-refused) { grid-template-columns: minmax(0, 1fr); }
+.orch-action .orch-copy { width: 100%; }
+.orch-effect { padding-top: 5px; color: var(--muted-ink); font-size: 12px; line-height: 1.45; }
 .orch-description, .orch-field p { font-size: 13px; line-height: 1.5; max-width: 68ch; white-space: pre-wrap; overflow-wrap: anywhere; }
 .orch-field h3 { font-size: 13px; margin-bottom: 2px; }
 .orch-relations { display: grid; gap: 6px; font-size: 13px; }
@@ -1348,7 +1520,7 @@ def hub(repos: list[dict], written: datetime) -> str:
         if data is None:
             cells = f'<td colspan="{len(_STATES) + 2}">Its tracker could not be read (<code>bd export</code> failed there).</td>'
         else:
-            states = [state(i, data) for i in data["issues"]]
+            states = [task_state(i, data) for i in data["issues"]]
             cells = "".join(f'<td class="orch-mono">{states.count(s)}</td>' for s in _STATES)
             last = max((i.get("updated_at") or "" for i in data["issues"]), default="")
             cells += f'<td class="orch-mono">{len(data["findings"])}</td><td>{_ago(last) or "—"}</td>'

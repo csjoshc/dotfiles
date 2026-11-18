@@ -1,15 +1,17 @@
 """A task's life on the board, walked in-process: the board over a tracker in memory (fake_bd.py).
 
-The board reads the tracker and hands over the `bd` call for the next step; these tests run that call
-on the tracker and look at the board again, the way a state machine is tested. No `bd`, no `gh`, no
-process: the `pure` marker fails a test that starts one. What the fake does is held to a recording of
-the real bd (bd_contract_test.py).
+The board reads the tracker, its run records, the pulls and the live agents, and shows each task's state
+and the actions it allows; for a finding it hands over the `bd` call that fixes it. These tests change
+the tracker, or run that call on it, and look at the board again, the way a state machine is tested. No
+`bd`, no `gh`, no process: the `pure` marker fails a test that starts one. What the fake does is held to
+a recording of the real bd (bd_contract_test.py).
 """
 
 import copy
 import json
 import re
 import sys
+from collections.abc import Callable
 from datetime import UTC, datetime
 from html import escape, unescape
 from pathlib import Path
@@ -27,17 +29,21 @@ NOW = datetime(2026, 11, 16, 12, 0, tzinfo=UTC)
 
 
 class World:
-    """A tracker, the pull requests gh would list, and the board's view of both at the tracker's time."""
+    """A tracker, the pull requests gh would list, the live agents, and the board's view of them all at the
+    tracker's time."""
 
     def __init__(self, root: Path) -> None:
         self.root = root
         self.bd = FakeBd(NOW, root=root)
         self.gh: dict[int, str] = {}  # number -> open | draft | merged | closed
+        self.heads: dict[int, str] = {}  # number -> its head branch, for the pulls that name one
+        self.agents: dict[str, dict] = {}  # bead -> its live agent, as the server's agent host would say it
 
     def listed(self, _project: Path) -> str:
         return json.dumps(
             [
                 {"number": n, "state": "OPEN" if s == "draft" else s.upper(), "isDraft": s == "draft", "url": f"https://example.test/pull/{n}"}
+                | ({"headRefName": self.heads[n]} if n in self.heads else {})
                 for n, s in self.gh.items()
             ]
         )
@@ -45,35 +51,35 @@ class World:
     def look(self) -> dict:
         got = board.collect(self.root, self.root / "board" / "index.html", self.bd.now)
         assert got is not None
-        return got[1]
+        return {**got[1], "agents": dict(self.agents)}
 
     def offers(self) -> list[dict]:
-        """Every command and ask the page hands over, read from the page as a user would find them:
-        {bead, label, command, ask} for a task's next steps and for the findings."""
-        data = self.look()
-        html = board.page(data, "proj")
+        """Every action and command the page hands over, read from the page as a user would find them:
+        {bead, label, command, ask, detail}. A task's actions are buttons alone, labelled by their action;
+        a finding hands over its command, with the button that runs it when it has one."""
+        html = board.page(self.look(), "proj")
         out = []
-        steps = {i["id"]: board._next_steps(i, data) for i in data["issues"]}
         for bead, body in re.findall(r'<article class="orch-detail" id="b-([^"]+)"(.*?)</article>', html, re.S):
-            # A step is named by what it does; the page hands over its command to copy, and its button when it has one.
-            for label, command in steps[bead]:
-                copied = f'data-copy="{escape(command)}"'
-                assert copied in body, (bead, label)
-                asked = re.search(rf'data-av-ask="([^"]+)"[^>]*data-detail="{re.escape(escape(command))}"', body)
-                out.append({"bead": bead, "label": label, "command": command, "ask": asked[1] if asked else "", "detail": command if asked else ""})
-            if 'data-av-ask="merge"' in body:
-                pull = re.search(r"PR #\d+", body)
-                assert pull is not None, bead
-                out.append({"bead": bead, "label": f"Merge {pull[0]}", "command": "", "ask": "", "detail": ""})
+            assert "data-copy=" not in body.replace(f'data-copy="{escape(bead)}"', ""), bead  # the id is the one thing to copy
+            for action in re.findall(r'data-av-ask="([a-z_]+)"', body):
+                out.append({"bead": bead, "label": action, "command": "", "ask": action, "detail": ""})
         attention = re.search(r'<div class="orch-view" data-run="attention".*?</section>', html, re.S)
         for row in re.findall(r'<li class="orch-row orch-finding">(.*?)</li>', attention[0], re.S) if attention else []:
             task = re.search(r'data-task="([^"]+)"', row)
             out.append({"bead": task[1] if task else "", "label": "sweep", **_handed(row)})
         return out
 
+    def actions(self, bead: str) -> list[str]:
+        """The actions the page offers on one task."""
+        return [o["label"] for o in self.offers() if o["bead"] == bead and o["label"] != "sweep"]
+
     def state(self, bead: str) -> str:
         data = self.look()
-        return board.state(next(i for i in data["issues"] if i["id"] == bead), data)
+        return board.task_state(next(i for i in data["issues"] if i["id"] == bead), data)
+
+    def start(self, bead: str) -> None:
+        """What a start from the board leaves on the tracker: its run record in the bead's metadata."""
+        self.bd.beads[bead]["metadata"] = {"av_worktree": f"/work/{bead}", "av_branch": f"task/{bead}", "av_base": "main"}
 
     def findings(self) -> list[tuple[str, str]]:
         return [(f["bead"], f["rule"]) for f in self.look()["findings"]]
@@ -115,15 +121,27 @@ def _thread(world: World) -> dict[str, str]:
     return names
 
 
-def test_every_command_the_board_hands_over_is_one_bd_takes_in_every_state_the_thread_reaches(world: World):
-    _thread(world)
-    # The moves the world makes on its own: the pull merges, days pass with a claim held, and a
-    # task is set aside with `bd defer` (the board never offers a defer; bd or the agent does it).
-    drift = {
+def _drift(names: dict[str, str]) -> dict[str, Callable[[World], object]]:
+    """The moves the world makes on its own: the pull merges, days pass with a claim held, a task is set
+    aside with `bd defer` (the board never offers a defer; bd or the agent does it), and an agent using
+    bd claims a task or closes one. bd may refuse one; then nothing moved."""
+    drift: dict[str, Callable[[World], object]] = {
         "the pull merges": lambda w: w.gh.update({7: "merged"}),
         "three days pass": lambda w: w.bd.pass_time(days=3),
         "a task is set aside": lambda w: w.bd.run(f"bd defer {next(iter(w.bd.beads))}"),
     }
+
+    def by_hand(command: str) -> Callable[[World], object]:
+        return lambda w: w.bd.run(command)
+
+    for name, bead in names.items():
+        drift[f"{name} is claimed"] = by_hand(f"bd update {bead} --claim")
+        drift[f"{name} is closed"] = by_hand(f'bd close {bead} --reason "done"')
+    return drift
+
+
+def test_every_command_the_board_hands_over_is_one_bd_takes_in_every_state_the_thread_reaches(world: World):
+    drift = _drift(_thread(world))
     seen, queue, refused = {world.key()}, [(world.bd, dict(world.gh), "the scaffold")], []
     while queue:
         tracker, listed, path = queue.pop(0)
@@ -156,55 +174,63 @@ def _press(world: World, bead: str, label: str) -> None:
     assert world.bd.run(offer["command"]) == 0, offer["command"]
 
 
-@pytest.mark.parametrize(
-    ("before", "label", "after"),
-    [
-        ((), "Start it", "running"),
-        (("Start it",), "Note progress", "running"),
-        (("Start it",), "Hand it back", "ready"),
-        (("Start it",), "Finish it", "done"),
-        (("Start it", "Finish it"), "Reopen it", "ready"),
-        (("Start it", "Finish it", "Reopen it"), "Start it", "running"),
-    ],
-)
-def test_each_step_the_board_offers_moves_the_task_where_its_name_says(world: World, before, label, after):
+def test_a_tasks_state_follows_the_tracker_its_run_and_its_agent_through_its_life(world: World):
     task = world.bd.create("one task")
-    assert world.state(task) == "ready"
-    for earlier in before:
-        _press(world, task, earlier)
-    _press(world, task, label)
-    assert world.state(task) == after
+    life = [
+        ("nothing has happened", lambda: None, "ready", ["start", "cancel"]),
+        # An agent using bd, or a /todo drive, takes it: someone else holds it, and the board offers nothing.
+        ("a drive claims it", lambda: world.bd.run(f"bd update {task} --claim"), "held", []),
+        ("the drive lets it go", lambda: world.bd.run(f"bd unclaim {task}"), "ready", ["start", "cancel"]),
+        # Started from the board: the run record is there, and the agent is not yet.
+        ("the board starts it", lambda: world.start(task), "stopped", ["resume", "reply", "diff", "terminal", "cancel"]),
+        ("its agent starts", lambda: world.agents.update({task: {"status": "starting"}}), "starting", ["cancel"]),
+        ("its agent works", lambda: world.agents.update({task: {"status": "working"}}), "working", ["reply", "diff", "terminal", "stop", "cancel"]),
+        ("it asks a permission", lambda: world.agents.update({task: {"status": "waiting", "request": "git push"}}), "needs_you",
+         ["allow", "deny", "diff", "terminal", "stop", "cancel"]),
+        ("its turn fails", lambda: world.agents.update({task: {"status": "failed", "cause": "the login expired"}}), "failed",
+         ["try_again", "diff", "cancel"]),
+        ("its agent opens a pull", lambda: (world.heads.update({7: f"task/{task}"}), world.gh.update({7: "open"}), world.agents.update({task: {"status": "idle"}})),
+         "in_review", ["merge", "diff", "reply", "terminal", "cancel"]),
+        ("the agent ends", lambda: world.agents.pop(task), "in_review", ["merge", "diff", "reply", "resume", "cancel"]),
+    ]
+    for what, change, state, offered in life:
+        change()
+        assert (world.state(task), world.actions(task)) == (state, offered), what
 
 
-def test_a_task_that_waits_on_another_gets_no_step_until_the_other_is_done(world: World):
-    names = _thread(world)
+def test_a_task_that_waits_on_another_offers_start_once_the_other_is_done(world: World):
+    names = world.bd.scaffold()
     a, b = names["a"], names["b"]
-    labels = lambda bead: [o["label"] for o in world.offers() if o["bead"] == bead and o["label"] != "Merge PR #7"]  # noqa: E731
-    assert (world.state(b), labels(b)) == ("blocked", [])
-    _press(world, a, "Start it")
-    _press(world, a, "Finish it")
-    assert (world.state(b), labels(b)) == ("ready", ["Start it"])
-    # bd lets a waiting task be claimed; held, it can be noted on and handed back, and not finished.
+    assert (world.state(b), world.actions(b)) == ("waiting", ["cancel"])
+    world.bd.run(f"bd update {a} --claim")
+    world.bd.run(f'bd close {a} --reason "done"')
+    assert (world.state(b), world.actions(b)) == ("ready", ["start", "cancel"])
+    # The task it waits on is reopened. Taken by a drive, b is held, whatever it waits on.
     world.bd.run(f"bd reopen {a}")
     world.bd.run(f"bd update {b} --claim")
-    assert (world.state(b), labels(b)) == ("running", ["Note progress", "Hand it back"])
+    assert (world.state(b), world.actions(b)) == ("held", [])
+    # Started from the board, its run's state wins over the wait: Stop and Reply stay.
+    world.start(b)
+    world.agents[b] = {"status": "working"}
+    assert world.state(b) == "working" and {"stop", "reply"} <= set(world.actions(b))
+    # A plan, the parent of live tasks, gets no Start of its own.
+    assert world.actions(names["epic"]) == ["cancel"]
 
 
-def test_a_deferred_task_is_queued_until_brought_back(world: World):
+def test_a_deferred_task_waits_until_brought_back(world: World):
     # `bd defer` sets a task aside: that is not finished, and only an undefer moves it.
     task = world.bd.create("set aside")
     world.bd.create("still live")
     done = world.bd.create("shipped")
     world.bd.run(f'bd close {done} --reason "done"')
     assert world.bd.run(f"bd defer {task}") == 0
-    # Queued, never Done: it leaves the Done view and its mark, and stays in All tasks.
+    # Waiting, never Done: it leaves the Done view, and stays in All tasks.
     views = {run: ids for run, _, ids in board.runs(world.look())}
-    assert world.state(task) == "queued"
+    assert world.state(task) == "waiting"
     assert task in views["all"] and task not in views["done"] and done in views["done"]
-    # Its one step brings it back: a command to copy, with no button that presses it.
-    [offer] = [o for o in world.offers() if o["bead"] == task]
-    assert (offer["label"], offer["command"], offer["ask"]) == ("Bring it back", f"bd undefer {task}", "")
-    _press(world, task, "Bring it back")
+    # Nothing on the board brings it back: bd or an agent does, and it is Ready again.
+    assert world.actions(task) == ["cancel"]
+    world.bd.run(f"bd undefer {task}")
     assert world.state(task) == "ready"
 
 
@@ -221,25 +247,20 @@ def test_a_deferred_task_s_detail_says_so_with_its_wake_date(world: World):
         return unescape(facts[1])
 
     shown = facts()
-    assert "deferred" in shown and "2026-11-20" in shown
+    assert "Waiting, deferred until 2026-11-20" in shown
     world.bd.run(f"bd undefer {task}")
     assert "deferred" not in facts()
 
 
-def test_a_failed_attempt_marks_the_task_failed_until_it_is_claimed_again(world: World):
+def test_a_failed_attempt_leaves_the_task_ready_and_says_why(world: World):
     # `todo.py record`'s trace on the bead: the outcome as its last note, then the release.
     task = world.bd.create("one task")
-    _press(world, task, "Start it")
+    world.bd.run(f"bd update {task} --claim")
     world.bd.run(f'bd note {task} "FAILED: the verify run stopped it"')
-    _press(world, task, "Hand it back")
-    assert world.state(task) == "failed"
-    assert _shown(board.page(world.look(), "proj"), task) == "failed"
-    # Its one step is the retry: an ordinary new claim, which moves it to running, then done.
-    assert [o["label"] for o in world.offers() if o["bead"] == task] == ["Start it"]
-    _press(world, task, "Start it")
-    assert world.state(task) == "running"
-    _press(world, task, "Finish it")
-    assert world.state(task) == "done"
+    world.bd.run(f"bd unclaim {task}")
+    assert world.state(task) == "ready" and world.actions(task) == ["start", "cancel"]
+    html = board.page(world.look(), "proj")
+    assert _shown(html, task) == "ready" and "<dt>Last attempt</dt><dd><code>FAILED: the verify run stopped it</code></dd>" in html
 
 
 def test_running_every_fix_the_sweep_hands_over_leaves_only_what_needs_a_decision(world: World):
@@ -288,11 +309,11 @@ def test_a_thread_of_work_from_scaffold_to_done_shows_in_the_right_view_at_each_
         return {run: ids for run, _, ids in board.runs(world.look())}
 
     assert set(views()) == {"all", epic} and views()[epic] == {epic, a, b}
-    _press(world, a, "Start it")
-    _press(world, a, "Finish it")
+    world.bd.run(f"bd update {a} --claim")
+    world.bd.run(f'bd close {a} --reason "done"')
     # A finished task stays in its thread's view and is listed under Done.
     assert views()["done"] == {a} and a in views()[epic]
-    _press(world, b, "Start it")
+    world.bd.run(f"bd update {b} --claim")
     world.gh[7] = "merged"
     assert "attention" in views() and world.findings() == [(b, "merged")]
     _press(world, b, "sweep")
@@ -302,24 +323,19 @@ def test_a_thread_of_work_from_scaffold_to_done_shows_in_the_right_view_at_each_
     assert {world.state(bead) for bead in (a, b, epic)} == {"done"}
 
 
-def test_a_press_on_each_step_does_what_the_command_beside_it_does(world: World, monkeypatch: pytest.MonkeyPatch):
-    _thread(world)
+def test_a_press_on_each_fix_does_what_the_command_beside_it_does(world: World, monkeypatch: pytest.MonkeyPatch):
+    drift = _drift(_thread(world))
     monkeypatch.setattr(act, "_bd", lambda project, argv: (world.bd.run(argv), ""))
     # red-first: exempt preservation; a press did what its command does before it also refreshed the board.
     # The press alone is compared with the command: the refresh that follows it applies no fix here.
     monkeypatch.setattr(board, "_fix", lambda project, argv: False)
-    drift = {
-        "the pull merges": lambda w: w.gh.update({7: "merged"}),
-        "three days pass": lambda w: w.bd.pass_time(days=3),
-        "a task is set aside": lambda w: w.bd.run(f"bd defer {next(iter(w.bd.beads))}"),
-    }
     seen, queue, pressed = {world.key()}, [(world.bd, dict(world.gh), "the scaffold")], set()
     while queue:
         tracker, listed, path = queue.pop(0)
         world.bd, world.gh = tracker, listed
         offers = [o for o in world.offers() if o["command"]]
         for offer in offers:
-            if offer["ask"] in ("", "merge"):
+            if not offer["ask"]:
                 continue
             # Two copies of the tracker: the command beside the button on one, the press on the other.
             by_hand, world.bd = copy.deepcopy(tracker), copy.deepcopy(tracker)
@@ -338,15 +354,8 @@ def test_a_press_on_each_step_does_what_the_command_beside_it_does(world: World,
                 seen.add(world.key())
                 queue.append((world.bd, dict(world.gh), f"{path} -> {what}"))
     assert len(seen) > 20, "the walk should reach the thread's states, not stop at the first"
-    # Every step button and both fixes of the sweep were pressed somewhere on the way.
-    assert pressed == {
-        ("Start it", "claim"),
-        ("Finish it", "close"),
-        ("Hand it back", "unclaim"),
-        ("Reopen it", "reopen"),
-        ("sweep", "close"),
-        ("sweep", "reclaim"),
-    }
+    # Both fixes of the sweep a claim reaches were pressed somewhere on the way: a task's actions hand over no command.
+    assert pressed == {("sweep", "close"), ("sweep", "reclaim")}
 
 
 @pytest.fixture()
@@ -378,7 +387,7 @@ def _shown(html: str, bead: str) -> str:
     """The state the page's details give a task."""
     detail = re.search(rf'<article class="orch-detail" id="b-{re.escape(bead)}".*?</article>', html, re.S)
     assert detail is not None
-    return re.findall(r'data-state="([a-z]+)"', detail[0])[0]
+    return re.findall(r'data-state="([a-z_]+)"', detail[0])[0]
 
 
 def test_a_refresh_closes_a_task_whose_pull_merged(world: World, fixes):
@@ -393,6 +402,25 @@ def test_a_refresh_closes_a_task_whose_pull_merged(world: World, fixes):
     assert world.state(task) == "done" and world.findings() == []
 
 
+def test_a_refresh_closes_a_task_whose_branch_pull_merged(world: World, fixes):
+    # No ref on the bead: its pull is the one whose head branch its run names.
+    task = world.bd.create("one task")
+    world.bd.run(f"bd update {task} --claim")
+    world.start(task)
+    world.heads.update({6: "task/other", 7: f"task/{task}"})
+    world.gh.update({6: "merged", 7: "open"})
+    html = _refreshed(world)
+    assert fixes == [] and _shown(html, task) == "in_review"
+    world.gh[7] = "merged"
+    html = _refreshed(world)
+    assert fixes == [["bd", "close", task, "--reason", "PR #7 merged"]]
+    assert world.bd.beads[task]["status"] == "closed"
+    # Closed with the merged reason, not the board's cancel: Done, linked to its pull, and nothing to press.
+    assert _shown(html, task) == "done" and world.state(task) == "done" and world.findings() == []
+    detail = re.search(rf'<article class="orch-detail" id="b-{re.escape(task)}".*?</article>', html, re.S)
+    assert detail and "PR #7" in detail[0] and "data-av-ask" not in detail[0]
+
+
 def test_a_refresh_closes_a_task_whose_ticket_landed(world: World, fixes, monkeypatch: pytest.MonkeyPatch):
     monkeypatch.setattr(board.render, "render_markdown", lambda path: "<h1>ticket</h1>")  # the ticket's own page
     ticket = world.root / "tickets" / "a.md"
@@ -401,7 +429,7 @@ def test_a_refresh_closes_a_task_whose_ticket_landed(world: World, fixes, monkey
     epic = world.bd.create("the plan", "epic")
     task = world.bd.create("A: one ticket", parent=epic, spec_id="tickets/a.md")
     world.bd.run(f"bd update {task} --claim")
-    assert _shown(_refreshed(world), task) == "running" and fixes == []
+    assert _shown(_refreshed(world), task) == "held" and fixes == []
     # The drive lands the ticket, and the close its landing makes never reaches the tracker.
     ticket.write_text('---\nid: A\nStage: "COMPLETE"\nLanded: "0a1b2c3 on feat/x"\n---\n')
     html = _refreshed(world)
@@ -437,8 +465,8 @@ def test_a_refresh_releases_a_claim_quiet_for_two_days(world: World, fixes):
     assert fixes[0] == ["bd", "reclaim", "--id", quiet]
     assert [argv[1] for argv in fixes] == ["reclaim", "note"] and fixes[1][2] == quiet
     assert "board" in world.bd.beads[quiet]["notes"] and "notes" not in world.bd.beads[fresh]
-    assert (world.state(quiet), world.state(fresh)) == ("ready", "running")
-    assert (_shown(html, quiet), _shown(html, fresh)) == ("ready", "running") and _attention(html) == ""
+    assert (world.state(quiet), world.state(fresh)) == ("ready", "held")
+    assert (_shown(html, quiet), _shown(html, fresh)) == ("ready", "held") and _attention(html) == ""
 
 
 def test_a_refresh_releases_a_stale_claim_another_actor_holds(world: World, fixes):
@@ -484,7 +512,7 @@ def test_a_refresh_releases_a_quiet_task_that_carries_no_lease(world: World, fix
     world.bd.run(f"bd update {by_hand} --status in_progress")
     world.bd.run(f"bd update {named} --status in_progress --assignee someone")
     world.bd.pass_time(days=3)
-    assert world.bd.run(f"bd reclaim --id {by_hand}") == 0 and world.state(by_hand) == "running"
+    assert world.bd.run(f"bd reclaim --id {by_hand}") == 0 and world.state(by_hand) == "held"
     html = _refreshed(world)
     release = [["bd", "update", bead, "--status", "open", "--assignee", "", "--force"] for bead in (by_hand, named)]
     assert fixes[:2] == release and [argv[1:3] for argv in fixes[2:]] == [["note", by_hand], ["note", named]]
@@ -556,15 +584,17 @@ def test_a_board_that_cannot_be_refreshed_does_not_stop_the_servers_sweep(world:
     assert capsys.readouterr().out.count("bd gave no answer") == 2
 
 
-def _hub_counts(html: str) -> list[str]:
-    """The counts the hub's row shows, in the head's order: the states (Done first), then findings."""
+def _done_count(html: str) -> str:
+    """What the hub's row shows under its Done column."""
     row = re.search(r"<tbody><tr>(.*?)</tr>", html, re.DOTALL)
     assert row
-    return re.findall(r"<td[^>]*>(\d+)</td>", row.group(1))
+    heads = [re.sub(r"<[^>]+>", "", head) for head in re.findall(r'<th scope="col">(.*?)</th>', html, re.DOTALL)]
+    return re.findall(r"<td[^>]*>(.*?)</td>", row.group(1), re.DOTALL)[heads.index("Done")]
 
 
 def test_the_sweep_writes_the_hub_while_it_is_among_avs_pages(world: World, fixes):
     """The round that refreshes the boards writes the hub again, so its counts move with them."""
+    # red-first: exempt preservation; the hub's Done count moved with the sweep before, and is now found by its column's name.
     from avlib import registry, server
 
     world.bd.create("one task", external_ref="gh-7")
@@ -574,11 +604,11 @@ def test_the_sweep_writes_the_hub_while_it_is_among_avs_pages(world: World, fixe
     # The hub as `av board --all` left it, with the task still open.
     board.write_hub()
     registry.save_page("h", str(board.hub_path()))
-    assert _hub_counts(board.hub_path().read_text())[0] == "0"
+    assert _done_count(board.hub_path().read_text()) == "0"
     # The pull merges on GitHub: the sweep closes the task and the hub's Done column moves.
     world.gh[7] = "merged"
     assert server.sweep_boards() == [world.root]
-    assert _hub_counts(board.hub_path().read_text())[0] == "1"
+    assert _done_count(board.hub_path().read_text()) == "1"
     # And one not among av's pages is left alone: a stale row of a file that is gone writes nothing.
     board.hub_path().unlink()
     registry.save_page("gone", str(board.hub_path()))

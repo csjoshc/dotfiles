@@ -64,70 +64,303 @@ def _order(data, ids=None):
     return [(i["id"], indent) for i, indent in board.ordered(data, ids)]
 
 
-def test_state_reads_status_the_ready_set_and_live_blockers():
+def _started(branch: str, **meta: str) -> dict:
+    """The run record a start from the board leaves in a bead's metadata, as `bd export` carries it."""
+    return {"metadata": {"av_worktree": f"/work/{branch}", "av_branch": branch, "av_base": "main", "todo_touched": "x", **meta}}
+
+
+def _url(number: int) -> str:
+    return f"https://github.com/o/r/pull/{number}"
+
+
+def _every_state() -> dict:
+    """A board with one task in each row of the state table: bead id -> the state it is in."""
     issues = [
-        _issue("p-run", status="in_progress"),
-        _issue("p-go"),
-        _issue("p-stuck", deps=[("p-go", "blocks")]),
-        _issue("p-later"),
-        _issue("p-done", status="closed"),
+        _issue("p-ready"),
+        _issue("p-starting", status="in_progress", **_started("task/starting")),
+        _issue("p-blocked", deps=[("p-ready", "blocks")]),
+        _issue("p-deferred", status="deferred", defer_until="2026-12-01T00:00:00Z"),
+        _issue("p-held", status="in_progress", assignee="drive"),
+        _issue("p-working", status="in_progress", **_started("task/working")),
+        _issue("p-terminal", status="in_progress", **_started("task/terminal")),
+        _issue("p-asks", status="in_progress", **_started("task/asks")),
+        _issue("p-idle", status="in_progress", **_started("task/idle")),
+        _issue("p-failed", status="in_progress", **_started("task/failed")),
+        _issue("p-stopped", status="in_progress", **_started("task/stopped")),
+        _issue("p-review", status="in_progress", **_started("task/review")),
+        _issue("p-draft", status="in_progress", external_ref="gh-12", **_started("task/draft")),
+        _issue("p-landed", status="closed", close_reason="landed 0a1b2c3 on feat/x", closed_at="2026-11-10T00:00:00Z"),
+        _issue("p-closed", status="closed", close_reason="Closed from the board", closed_at="2026-11-10T00:00:00Z"),
+        _issue("p-cancelled", status="closed", close_reason=board.CANCEL_REASON, closed_at="2026-11-10T00:00:00Z"),
     ]
-    data = _shape(issues, ready=["p-go"])
-    assert {i["id"]: board.state(i, data) for i in data["issues"]} == {
-        "p-run": "running",
-        "p-go": "ready",
-        "p-stuck": "blocked",
-        # Open, not ready, and nothing live in its way: deferred, or waiting on what bd knows.
-        "p-later": "queued",
-        "p-done": "done",
+    data = _shape(issues, ready=["p-ready"])
+    data["agents"] = {
+        "p-starting": {"status": "starting"},
+        "p-working": {"status": "working", "detail": "running the tests"},
+        "p-terminal": {"status": "terminal"},
+        "p-asks": {"status": "waiting", "request": "rm -rf build"},
+        "p-idle": {"status": "idle"},
+        "p-failed": {"status": "failed", "cause": "the login expired"},
+        "p-review": {"status": "working"},
+    }
+    data["pulls"] = {
+        "p-review": {"number": 30, "state": "open", "url": _url(30), "branch": "task/review"},
+        "p-draft": {"number": 12, "state": "draft", "url": _url(12)},
+    }
+    return data
+
+
+def _states(data: dict) -> dict[str, str]:
+    return {i["id"]: board.task_state(i, data) for i in data["issues"]}
+
+
+def test_task_state_follows_the_state_table():
+    assert _states(_every_state()) == {
+        "p-ready": "ready",
+        "p-starting": "starting",
+        "p-blocked": "waiting",
+        "p-deferred": "waiting",
+        # In progress with no run record: a /todo drive or an agent using bd holds it.
+        "p-held": "held",
+        "p-working": "working",
+        # Handed to a terminal tab, the agent still works.
+        "p-terminal": "working",
+        "p-asks": "needs_you",
+        # Its turn ended and the process runs: it waits for an answer.
+        "p-idle": "needs_you",
+        "p-failed": "failed",
+        # Started from the board, no agent now: stopped, or the server restarted.
+        "p-stopped": "stopped",
+        # An open pull wins over the agent that still runs, and a draft is in review too.
+        "p-review": "in_review",
+        "p-draft": "in_review",
+        # Only the board's own cancel reads as cancelled: any other close is done.
+        "p-landed": "done",
+        "p-closed": "done",
+        "p-cancelled": "cancelled",
     }
 
 
-def test_an_open_bead_whose_last_note_marks_a_failed_attempt_is_failed():
-    # The defect: `record` leaves `FAILED:`/`BLOCKED:` as the bead's last note and releases it,
-    # and the board read the released bead as ready. Only the last non-empty line speaks for it.
-    issues = [
-        _issue("p-fail", notes="ran the build\nFAILED: the lint gate stopped it"),
-        _issue("p-blocked-note", notes="BLOCKED: waiting on the queue slot"),
-        _issue("p-noted", notes="FAILED: old news\npicked it up again"),
-        _issue("p-stuck", deps=[("p-go", "blocks")], notes="FAILED: its wait failed"),
-        _issue("p-go"),
-        _issue("p-run", status="in_progress", notes="FAILED: held, so the marker does not speak"),
-        _issue("p-done", status="closed", notes="FAILED: closed is closed"),
-        _issue("p-blank-tail", notes="FAILED: ended with a blank line\n\n"),
-        _issue("p-mention", notes="it answered FAILED: no"),
-    ]
-    data = _shape(issues, ready=["p-fail", "p-blocked-note", "p-noted", "p-go", "p-blank-tail", "p-mention"])
-    assert {i["id"]: board.state(i, data) for i in data["issues"]} == {
-        "p-fail": "failed",
-        "p-blocked-note": "failed",
-        # A note after the marker is the newer word: the state is what the last line says.
-        "p-noted": "ready",
-        # Failed beats what bd calls blocked: the marker is the bead's last word either way.
-        "p-stuck": "failed",
-        "p-go": "ready",
-        "p-run": "running",
-        "p-done": "done",
-        "p-blank-tail": "failed",
-        # The word inside a note is no marker: it starts the line or it is not one.
-        "p-mention": "ready",
+def _bar(html: str) -> list[tuple[str, bool, str, str]]:
+    """The action bar of a side panel as a reader meets it: (action, filled, what the button reads, the
+    sentence beside it), in order."""
+    found = re.findall(
+        r'<div class="orch-action"><button class="orch-copy( orch-primary)?" type="button" data-av-ask="([a-z_]+)" '
+        r'data-bead="[^"]+"[^>]*>([^<]+)</button><p class="orch-effect" id="[^"]+">([^<]+)</p></div>',
+        html,
+    )
+    return [(action, bool(filled), unescape(label), unescape(effect)) for filled, action, label, effect in found]
+
+
+def _detail_of(data: dict, bead: str) -> str:
+    return board._detail(next(i for i in data["issues"] if i["id"] == bead), data)
+
+
+# A few words of the PRD's sentence for each action, so a sentence beside the wrong button is caught.
+_SAYS = {
+    "start": "worktree and branch",
+    "trust_start": "trust",
+    "reply": "as a message",
+    "diff": "diff of the task's branch",
+    "allow": "permission request",
+    "deny": "permission request",
+    "terminal": "terminal tab",
+    "stop": "The worktree, branch and any PR stay",
+    "resume": "with its history",
+    "try_again": "the message that failed is kept",
+    "merge": "merges the PR",
+    "cancel": "keeps the branch",
+    "reopen": "back to Stopped",
+}
+
+
+def test_each_state_offers_only_its_actions_and_says_what_each_changes():
+    data = _every_state()
+    bars = {bead: _bar(_detail_of(data, bead)) for bead in _states(data)}
+    offered = {bead: [(action, filled, label) for action, filled, label, _ in bar] for bead, bar in bars.items()}
+    working = [("reply", True, "Reply"), ("diff", False, "View changes"), ("terminal", False, "Open in terminal"), ("stop", False, "Stop"), ("cancel", False, "Cancel")]
+    assert offered == {
+        "p-ready": [("start", True, "Start"), ("cancel", False, "Cancel")],
+        "p-starting": [("cancel", False, "Cancel")],
+        "p-blocked": [("cancel", False, "Cancel")],
+        "p-deferred": [("cancel", False, "Cancel")],
+        "p-held": [],
+        "p-working": working,
+        "p-terminal": working,
+        "p-asks": [("allow", True, "Allow"), ("deny", True, "Deny"), *working[1:]],
+        "p-idle": working,
+        "p-failed": [("try_again", True, "Try again"), ("diff", False, "View changes"), ("cancel", False, "Cancel")],
+        "p-stopped": [("resume", True, "Resume"), ("reply", False, "Reply"), ("diff", False, "View changes"), ("terminal", False, "Open in terminal"), ("cancel", False, "Cancel")],
+        # A draft has no Merge: GitHub does not merge one.
+        "p-review": [("merge", True, "Merge"), ("diff", False, "View changes"), ("reply", False, "Reply"), ("terminal", False, "Open in terminal"), ("cancel", False, "Cancel")],
+        "p-draft": [("diff", False, "View changes"), ("reply", False, "Reply"), ("resume", False, "Resume"), ("cancel", False, "Cancel")],
+        "p-landed": [],
+        "p-closed": [],
+        "p-cancelled": [("reopen", True, "Reopen")],
     }
+    # Merge is its own button, unchanged: it opens av's panel, and names the bead alone.
+    assert '<button class="orch-copy orch-primary" type="button" data-av-ask="merge" data-bead="p-review" aria-label="' in _detail_of(data, "p-review")
+    # Each button stands beside its own sentence, and no other button is in the panel.
+    for bead, bar in bars.items():
+        assert all(_SAYS[action] in effect for action, _, _, effect in bar), bead
+        assert _detail_of(data, bead).count("data-av-ask=") == len(bar), bead
+    # The sentence is the button's description to a reader that hears it.
+    assert 'data-av-ask="start" data-bead="p-ready" aria-describedby="e-p-ready-start">Start</button><p class="orch-effect" id="e-p-ready-start">' in _detail_of(data, "p-ready")
+    assert board.actions(next(i for i in data["issues"] if i["id"] == "p-review"), data) == ("merge", "diff", "reply", "terminal", "cancel")
 
 
-def test_a_failed_task_is_marked_and_its_detail_says_why_the_last_attempt_failed():
+def test_a_started_task_keeps_its_run_state_when_it_gains_a_blocker():
+    issues = [_issue("p-1", status="in_progress", **_started("task/p-1")), _issue("p-2", status="closed")]
+    data = _shape(issues)
+    data["agents"] = {"p-1": {"status": "working"}}
+    assert board.task_state(data["issues"][0], data) == "working"
+    # The task it depends on is reopened: p-1 now waits on a live blocker.
+    issues = [_issue("p-1", status="in_progress", deps=[("p-2", "blocks")], **_started("task/p-1")), _issue("p-2")]
+    data = _shape(issues)
+    data["agents"] = {"p-1": {"status": "working"}}
+    assert data["blocked"] == {"p-1": ["p-2"]}
+    [task, _] = data["issues"]
+    assert board.task_state(task, data) == "working"
+    assert {"stop", "reply"} <= set(board.actions(task, data))
+    assert "Waiting" not in _detail_of(data, "p-1")
+
+
+def test_a_task_whose_branch_has_an_open_pull_is_in_review(tmp_path: Path, monkeypatch):
+    issues = [_issue("p-1", status="in_progress", **_started("task/p-1")), _issue("p-2", **_started("task/p-2"))]
+    listed = [
+        _pull(29, "CLOSED", head="task/p-1"),
+        _pull(30, head="task/p-1"),
+        _pull(31, head="task/other"),
+        # Two closed pulls of one branch and no open one: the newest is the task's.
+        _pull(40, "CLOSED", head="task/p-2"),
+        _pull(41, "MERGED", head="task/p-2"),
+    ]
+    _, data, calls = _tracked(tmp_path, monkeypatch, issues, listed)
+    assert calls == [tmp_path]
+    assert {bead: pull["number"] for bead, pull in data["pulls"].items()} == {"p-1": 30, "p-2": 41}
+    task = data["issues"][0]
+    assert board.task_state(task, data) == "in_review"
+    link = f'<dt>Pull request</dt><dd><a href="{_url(30)}" target="_blank" rel="noopener">PR #30' + board._icon("out") + "</a> open</dd>"
+    assert link in _detail_of(data, "p-1")
+
+
+def test_an_external_ref_wins_over_the_branchs_pull(tmp_path: Path, monkeypatch):
+    # red-first: exempt preservation; a ref named the task's pull before a branch could, and it still wins over one.
+    issues = [
+        _issue("p-1", status="in_progress", external_ref="gh-417", **_started("task/p-1")),
+        # A ref gh does not know still wins: the branch's pull is not taken in its place.
+        _issue("p-2", status="in_progress", external_ref="gh-999", **_started("task/p-2")),
+    ]
+    _, data, _ = _tracked(tmp_path, monkeypatch, issues, [_pull(417, "MERGED"), _pull(30, head="task/p-1"), _pull(31, head="task/p-2")])
+    assert {bead: pull["number"] for bead, pull in data["pulls"].items()} == {"p-1": 417}
+    assert "PR #417" in _detail_of(data, "p-1") and "PR #30" not in _detail_of(data, "p-1")
+
+
+def test_only_the_boards_cancel_reason_reads_as_cancelled():
+    issues = [
+        _issue("p-cancelled", status="closed", close_reason=board.CANCEL_REASON),
+        _issue("p-landed", status="closed", close_reason="landed 0a1b2c3 on feat/x"),
+    ]
+    data = _shape(issues)
+    assert _states(data) == {"p-cancelled": "cancelled", "p-landed": "done"}
+    assert _bar(_detail_of(data, "p-cancelled")) == [("reopen", True, "Reopen", board.ACTIONS["reopen"][1])]
+    assert "<button" not in _detail_of(data, "p-landed").split('<p class="orch-facts">')[1]
+
+
+def test_a_done_task_with_a_merged_pull_links_it_and_offers_nothing():
+    data = _shape([_issue("p-1", status="closed", close_reason="PR #41 merged", **_started("task/p-1"))])
+    data["pulls"] = {"p-1": {"number": 41, "state": "merged", "url": _url(41), "branch": "task/p-1"}}
+    detail = _detail_of(data, "p-1")
+    assert board.task_state(data["issues"][0], data) == "done"
+    assert f'<a href="{_url(41)}" target="_blank" rel="noopener">PR #41' in detail
+    assert "data-av-ask" not in detail
+
+
+def test_a_task_held_outside_the_board_offers_nothing():
+    data = _shape([_issue("p-1", status="in_progress", assignee="todo-drive")])
+    [task] = data["issues"]
+    assert board.task_state(task, data) == "held" and board.actions(task, data) == ()
+    detail = _detail_of(data, "p-1")
+    assert '<span class="orch-chip-text">Held by todo-drive</span>' in detail
+    assert "data-av-ask" not in detail
+
+
+def test_needs_you_offers_allow_and_deny_only_for_a_permission():
+    data = _shape([_issue("p-1", status="in_progress", **_started("task/p-1"))])
+    [task] = data["issues"]
+    data["agents"] = {"p-1": {"status": "waiting", "request": "git push origin task/p-1"}}
+    asked = board.actions(task, data)
+    assert asked[:2] == ("allow", "deny") and "reply" not in asked
+    data["agents"] = {"p-1": {"status": "waiting"}}
+    assert board.actions(task, data)[0] == "reply"
+    assert [(action, filled) for action, filled, _, _ in _bar(_detail_of(data, "p-1"))][0] == ("reply", True)
+
+
+def test_start_reads_trust_and_start_when_the_folder_needs_trust():
+    data = _shape([_issue("p-1"), _issue("p-2", metadata={"av_harness": "claude"})])
+    one, two = data["issues"]
+    primary = lambda bead: _bar(_detail_of(data, bead))[0][:3]  # noqa: E731
+    assert primary("p-1") == ("start", True, "Start")
+    data["trust"] = {"codex": {"folder": "/work"}}
+    # The default harness is Codex: an offer for it is the task's.
+    assert primary("p-1") == ("trust_start", True, "Trust and start")
+    assert board.actions(one, data) == ("trust_start", "cancel")
+    # A task whose harness is another is offered Start: the offer is not for its harness.
+    assert primary("p-2") == ("start", True, "Start")
+    data["trust"] = {"claude": {"folder": "/work"}}
+    assert primary("p-1") == ("start", True, "Start") and board.actions(two, data)[0] == "trust_start"
+
+
+def test_the_board_offers_no_claim_close_or_unclaim_button():
+    data = _every_state()
+    html = board.page(data, "proj")
+    asked = {verb for verb, _, _ in _asks(html)}
+    # No finding on this board, so no fix's close either.
+    assert data["findings"] == [] and not asked & {"claim", "unclaim", "close"}
+    assert "--claim" not in html and "bd unclaim" not in html and "bd close" not in html and "bd reopen" not in html
+    assert "Open session" not in html
+    # Every action is one of the table's, and the copy menu keeps the id alone.
+    assert asked <= set(board.ACTIONS)
+    assert re.findall(r'data-copy="([^"]*)"', html) == [i["id"] for i in data["issues"] if f'id="b-{i["id"]}"' in html]
+
+
+def test_a_tasks_state_is_the_same_on_its_node_its_row_and_its_detail():
+    issues = [
+        _issue("p-1", title="first"),
+        _issue("p-2", deps=[("p-1", "blocks")]),
+        _issue("p-3", status="in_progress", deps=[("p-1", "blocks")], **_started("task/p-3")),
+    ]
+    data = _shape(issues, ready=["p-1"])
+    data["agents"] = {"p-3": {"status": "working", "detail": "editing board.py"}}
+    ids = {"p-1", "p-2", "p-3"}
+    graph, table = board._graph(data, "all", ids), board._table(data, "all", board.ordered(data, ids))
+    chip = r'data-state="([a-z_]+)" title="[^"]*">.*?<span class="orch-chip-text">([^<]+)</span>'
+
+    def said(html: str, opened: str) -> tuple[str, str]:
+        found = re.search(re.escape(opened) + ".*?" + chip, html, re.S)
+        assert found, opened
+        return found[1], unescape(found[2])
+
+    expected = {"p-1": ("ready", "Ready"), "p-2": ("waiting", "Waiting on 1"), "p-3": ("working", "Working: editing board.py")}
+    for bead, shown in expected.items():
+        assert said(graph, f'id="n-all-{bead}"') == shown
+        assert said(table, f'id="r-all-{bead}"') == shown
+        assert said(_detail_of(data, bead), '<p class="orch-facts">') == shown
+
+
+def test_a_failed_attempt_leaves_a_task_with_no_run_ready_and_its_detail_says_why():
+    # `todo.py record` leaves `FAILED:`/`BLOCKED:` as the bead's last note and releases it. The board's
+    # own Failed is its agent failing; a drive's failed attempt leaves the task Ready, and says so.
     why = "FAILED: the push gate found a stale unit"
-    issues = [_issue("p-fail", title="ship it", notes=f"ran it\n{why}")]
-    data = _shape(issues, ready=["p-fail"])
-    [i] = data["issues"]
-    table = board._table(data, "all", board.ordered(data, {"p-fail"}))
-    assert 'data-state="failed" title="Failed"' in table
-    detail = board._detail(i, data)
-    assert 'orch-badge" data-state="failed"' in detail and ">Failed</span>" in detail
+    issues = [_issue("p-fail", title="ship it", notes=f"ran it\n{why}"), _issue("p-noted", notes="FAILED: old news\npicked it up again")]
+    data = _shape(issues, ready=["p-fail", "p-noted"])
+    assert _states(data) == {"p-fail": "ready", "p-noted": "ready"}
+    detail = _detail_of(data, "p-fail")
     assert f"<dt>Last attempt</dt><dd><code>{escape(why)}</code></dd>" in detail
     # The full notes stay in the Notes field; the entry repeats only the marker line.
     assert f"<h3>Notes</h3><p>ran it\n{escape(why)}</p>" in detail
-    # The retry is an ordinary new claim.
-    assert board._next_steps(i, data) == [("Start it", "bd update p-fail --claim")]
+    # A note after the marker is the newer word.
+    assert "Last attempt" not in _detail_of(data, "p-noted")
 
 
 def test_layers_count_the_longest_chain_before_an_issue():
@@ -212,7 +445,7 @@ def test_graph_puts_what_runs_first_in_the_first_column_and_names_nodes_by_bead(
     # The script draws the edges: the page says which, and whether one blocks or is a part.
     edges = json.loads(unescape(html.split('data-edges="')[1].split('"')[0]))
     assert sorted(edges) == [["p-1", "p-2", "blocks"], ["p-1", "p-3", "blocks"], ["p-2", "p-2.1", "part"]]
-    assert 'data-state="ready"' in html and 'data-state="blocked"' in html
+    assert 'data-state="ready"' in html and 'data-state="waiting"' in html
 
 
 def test_graph_says_so_when_nothing_depends_on_anything():
@@ -276,10 +509,11 @@ def test_details_show_what_a_task_is_part_of_depends_on_and_is_required_by():
     child, blocker = board._detail(by_id["p-9.1"], data), board._detail(by_id["p-8"], data)
     ref = '<button class="orch-ref" type="button" data-task="{}">'
     assert "<dt>Part of</dt><dd>" + ref.format("p-9") in child
-    assert "<dt>Depends on</dt><dd>" + ref.format("p-8") in child and 'data-state="blocked"' in child
+    assert "<dt>Depends on</dt><dd>" + ref.format("p-8") in child and 'data-state="waiting"' in child
     assert "<dt>Required by</dt><dd>" + ref.format("p-9.1") in blocker
-    # The table's column names the blockers too.
-    assert '<span class="orch-side-note">needs <code translate="no" title="p-8">8</code></span>' in board.page(data, "proj")
+    # The row's chip names the blockers too, and nothing at the row's end repeats them.
+    page = board.page(data, "proj")
+    assert '<span class="orch-chip-text">Waiting on 8</span>' in page and "orch-side-note\">needs" not in page
     # A relation with nothing in it takes no row.
     assert "Depends on" not in blocker and "Required by" not in child
 
@@ -368,11 +602,11 @@ def test_with_nothing_live_the_board_lists_no_more_than_the_done_view_does(monke
     assert _panels(board.page(data, "proj")) == {"p-live", "p-5", "p-4"}
 
 
-def test_a_month_page_runs_no_step_and_still_hands_over_the_command(tmp_path: Path, monkeypatch):
+def test_a_month_page_offers_no_action_and_still_hands_over_the_id(tmp_path: Path, monkeypatch):
+    # red-first: exempt preservation; a month page never ran a step, and its id was always there to copy.
     # The shell takes a press from the board's own file alone (capture.js takesAsk): a button here would run nothing.
     october = _done_board(tmp_path, monkeypatch).with_name("done-2026-10.html").read_text()
-    assert 'data-av-ask="' not in october and 'data-copy="bd reopen p-1"' in october
-    assert 'data-av-ask="reopen"' in _done_board(tmp_path, monkeypatch).read_text()
+    assert 'data-av-ask="' not in october and 'data-copy="p-1"' in october
 
 
 def test_a_task_named_from_another_page_is_linked_where_it_is_listed(tmp_path: Path, monkeypatch):
@@ -398,26 +632,15 @@ def test_a_task_named_from_another_page_is_linked_where_it_is_listed(tmp_path: P
     assert 'href="index.html#task=p-5"' in page.with_name("spec-tickets-new.html").read_text()
 
 
-def test_details_hand_over_the_bd_call_that_moves_a_task_on():
+def test_details_say_when_a_task_last_moved():
+    # red-first: exempt preservation; the times were shown before the step commands left the panel.
     issues = [
-        _issue("p-go"),
         _issue("p-run", status="in_progress", started_at="2026-11-02T00:00:00Z", updated_at="2026-11-03T00:00:00Z"),
-        _issue("p-stuck", deps=[("p-go", "blocks")]),
         _issue("p-done", status="closed", closed_at="2026-11-04T00:00:00Z"),
     ]
-    data = _shape(issues, ready=["p-go"])
-    steps = {i["id"]: [command for _, command in board._next_steps(i, data)] for i in data["issues"]}
-    assert steps == {
-        "p-go": ["bd update p-go --claim"],
-        # bd refuses a note with no text, so the note comes with a stand-in to write over.
-        "p-run": ['bd note p-run "what is done, what is next"', 'bd close p-run --reason ""', "bd unclaim p-run"],
-        # Nothing moves a blocked task but its blockers.
-        "p-stuck": [],
-        "p-done": ["bd reopen p-done"],
-    }
+    data = _shape(issues)
     by_id = {i["id"]: i for i in data["issues"]}
     running = board._detail(by_id["p-run"], data)
-    assert 'data-copy="bd update p-go --claim"' in board._detail(by_id["p-go"], data)
     # The last move of a held task is marked, so the page can flag one that has gone quiet.
     assert 'Updated <span class="orch-stale" hidden>' in running
     assert '<time class="ago" datetime="2026-11-03T00:00:00Z" data-running>' in running
@@ -450,8 +673,9 @@ def _tracked(tmp_path: Path, monkeypatch, issues, listed):
     return got[0], got[1], calls
 
 
-def _pull(number, state="OPEN", draft=False):
-    return {"number": number, "state": state, "isDraft": draft, "url": f"https://github.com/o/r/pull/{number}", "title": "t"}
+def _pull(number, state="OPEN", draft=False, head=None):
+    listed = {"number": number, "state": state, "isDraft": draft, "url": f"https://github.com/o/r/pull/{number}", "title": "t"}
+    return listed | ({"headRefName": head} if head else {})
 
 
 def test_gh_is_not_asked_when_no_bead_tracks_a_pull(tmp_path: Path, monkeypatch):
@@ -706,70 +930,22 @@ def _asks(html: str) -> list[tuple[str, str, str]]:
     return found
 
 
-def test_details_offer_the_asks_for_a_task_in_its_state(tmp_path: Path, monkeypatch):
-    issues = [
-        _issue("p-go"),
-        _issue("p-run", status="in_progress", updated_at="2026-11-16T09:00:00Z"),
-        _issue("p-done", status="closed", closed_at="2026-11-10T00:00:00Z"),
-        _issue("p-stuck", deps=[("p-go", "blocks")]),
-        _issue("p-pull", status="in_progress", updated_at="2026-11-16T09:00:00Z", external_ref="gh-417"),
-        # A draft is not ready to merge, a merged pull has nothing left to merge, and a closed task is not live.
-        _issue("p-draft", status="in_progress", updated_at="2026-11-16T09:00:00Z", external_ref="gh-12"),
-        _issue("p-merged", status="in_progress", updated_at="2026-11-16T09:00:00Z", external_ref="gh-9"),
-        _issue("p-shut", status="closed", closed_at="2026-11-10T00:00:00Z", external_ref="gh-5"),
-    ]
-    listed = [_pull(417), _pull(12, draft=True), _pull(9, "MERGED"), _pull(5)]
-    _, data = _collected(tmp_path, monkeypatch, issues, _NOON, listed)
-    data["ready"] = {"p-go"}
-
-    def running(bead):
-        return [("close", bead, f'bd close {bead} --reason ""'), ("unclaim", bead, f"bd unclaim {bead}")]
-
-    assert {i["id"]: _asks(board._detail(i, data)) for i in data["issues"]} == {
-        "p-go": [("claim", "p-go", "bd update p-go --claim")],
-        # Note progress needs the note's text: it is no one-press ask.
-        "p-run": running("p-run"),
-        "p-done": [("reopen", "p-done", "bd reopen p-done")],
-        "p-stuck": [],
-        # A merge carries the bead alone: the server finds the pull by the tracker's ref.
-        "p-pull": [("merge", "p-pull", ""), *running("p-pull")],
-        "p-draft": running("p-draft"),
-        "p-merged": running("p-merged"),
-        "p-shut": [("reopen", "p-shut", "bd reopen p-shut")],
-    }
-    by_id = {i["id"]: i for i in data["issues"]}
-    assert "PR #417" in board._detail(by_id["p-pull"], data)
-    # Every command keeps its Copy, with the ask beside it.
-    assert board._detail(by_id["p-run"], data).count("data-copy=") == 4  # the id and three commands
-
-
 def _buttons(html: str) -> list[tuple[str, str, str]]:
     """The ask buttons of a piece of the page as a user meets them: (verb, what it reads, its label)."""
     found = re.findall(r'<button [^>]*data-av-ask="([^"]+)"[^>]*aria-label="([^"]*)">([^<]*)</button>', html)
     return [(verb, text, unescape(label)) for verb, label, text in found]
 
 
-def test_a_step_button_says_what_it_runs(tmp_path: Path, monkeypatch):
+def test_a_fix_button_says_what_it_runs(tmp_path: Path, monkeypatch):
     # red-first: exempt preservation; the claim here now carries the lease bd gives one, and its fix is the reclaim as before.
     issues = [
-        _issue("p-go"),
         _issue("p-run", status="in_progress", updated_at="2026-11-10T00:00:00Z", lease_expires_at="2026-11-10T00:05:00Z", external_ref="gh-417"),
-        _issue("p-done", status="closed", closed_at="2026-11-10T00:00:00Z"),
     ]
     _, data = _collected(tmp_path, monkeypatch, issues, _NOON, [_pull(417)])
-    data["ready"] = {"p-go"}
-    assert {i["id"]: _buttons(board._detail(i, data)) for i in data["issues"]} == {
-        "p-go": [("claim", "Start", "Start p-go: runs bd now")],
-        "p-run": [
-            # A merge runs nothing by itself: the panel shows the pull, and its Confirm merges.
-            ("merge", "Merge", "Merge the pull request of p-run: the panel asks you to confirm"),
-            ("close", "Finish", "Finish p-run: runs bd now"),
-            ("unclaim", "Hand back", "Hand back p-run: runs bd now"),
-        ],
-        "p-done": [("reopen", "Reopen", "Reopen p-done: runs bd now")],
-    }
-    # A fix on a Needs attention row runs its own verb the same way: a reclaim, not a hand-back,
-    # because only it releases a claim another actor holds.
+    # A merge runs nothing by itself: the panel shows the pull, and its Confirm merges.
+    assert _buttons(board._detail(data["issues"][0], data))[0] == ("merge", "Merge", "Merge the pull request of p-run: the panel asks you to confirm")
+    # A fix on a Needs attention row runs its own verb: a reclaim, because only it releases a claim
+    # another actor holds.
     view = board._view(data, "attention", "Needs attention", set(), hidden=False)
     assert _buttons(view) == [("reclaim", "Reclaim", "Reclaim p-run: runs bd now")]
 
@@ -896,21 +1072,28 @@ NORTH_URL, SOUTH_URL = "http://p-north.localhost:7531/p/n.sig/", "http://p-south
 
 
 def _north() -> dict:
-    """A repo with one task in each state but two done, and one finding."""
+    """A repo with a task in some of the states, two waiting and two done, and one finding."""
     data = _shape(
         [
             _issue("n-run", status="in_progress", updated_at="2026-02-27T09:30:00Z"),
-            _issue("n-fail", notes="FAILED: its verify stopped it"),
+            _issue("n-work", status="in_progress", **_started("task/work")),
+            _issue("n-stop", status="in_progress", **_started("task/stop")),
             _issue("n-go", updated_at="2026-02-20T00:00:00Z"),
             _issue("n-stuck", deps=[("n-go", "blocks")]),
-            _issue("n-later"),
+            _issue("n-later", status="deferred"),
             _issue("n-done", status="closed", updated_at="2026-01-05T00:00:00Z"),
             _issue("n-gone", status="closed"),
+            _issue("n-cancel", status="closed", close_reason=board.CANCEL_REASON),
         ],
-        ready=["n-go", "n-fail"],
+        ready=["n-go"],
     )
+    data["agents"] = {"n-work": {"status": "working"}}
     data["findings"] = [{"bead": "n-run", "rule": "stale-claim", "what": "Claimed.", "command": "bd reclaim --id n-run"}]
     return data
+
+
+_HEADS = ["repo", "ready", "starting", "waiting", "held", "working", "needs you", "failed", "stopped", "in review", "done", "cancelled", "findings"]
+_NORTH = ["north", "1", "0", "2", "1", "1", "0", "0", "1", "0", "2", "1", "1"]
 
 
 def test_the_hub_lists_each_repo_with_counts_and_a_link_to_its_board():
@@ -923,11 +1106,10 @@ def test_the_hub_lists_each_repo_with_counts_and_a_link_to_its_board():
         WRITTEN,
     )
     north_row, south_row = _hub_rows(html)
-    # Repo, then the states as the head names them, then findings.
-    heads = [h.lower() for h in _texts(html, "th")[:8]]
-    assert heads == ["repo", "done", "running", "failed", "ready", "blocked", "queued", "findings"]
-    assert north_row["cells"][:8] == ["north", "2", "1", "1", "1", "1", "1", "1"]
-    assert south_row["cells"][:8] == ["south", "0", "0", "0", "2", "0", "0", "0"]
+    # Repo, then the states as the head names them, in the order a task lives through them, then findings.
+    assert [h.lower() for h in _texts(html, "th")[:13]] == _HEADS
+    assert north_row["cells"][:13] == _NORTH
+    assert south_row["cells"][:13] == ["south", "2", *["0"] * 11]
     # The last update of any bead in the repo, as a time the page words.
     assert 'datetime="2026-02-27T09:30:00Z"' in html and 'datetime="2026-02-28T08:00:00Z"' in html
     for row, url in ((north_row, NORTH_URL), (south_row, SOUTH_URL)):
@@ -975,7 +1157,7 @@ def test_the_hub_keeps_a_repo_whose_tracker_cannot_be_read():
     assert broken["cells"][0] == "broken"
     assert "could not be read" in broken["cells"][1]
     assert [link["href"] for link in broken["links"]] == [SOUTH_URL]
-    assert north_row["cells"][:8] == ["north", "2", "1", "1", "1", "1", "1", "1"]
+    assert north_row["cells"][:13] == _NORTH
     assert [link["href"] for link in north_row["links"]] == [NORTH_URL]
 
 

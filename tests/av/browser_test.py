@@ -2181,24 +2181,30 @@ def test_the_panels_edge_is_dragged_over_a_framed_page(page, report_page):
 ASKED = 1  # the row of a page with an ask button that the test selects to learn the page's bridge is there
 
 
+# The release of p-1, in progress with no lease: the fix beside a quiet task in Needs attention, which the
+# av server runs on a press. What the stub `bd` below writes down for that call, its empty assignee included.
+RELEASE = 'bd update p-1 --status open --assignee "" --force'
+RELEASED = "update p-1 --status open --assignee  --force"
+
+
 def ask_button(button: str = "") -> tuple[str, ...]:
-    """The blocks of a test page with the board's own Start it button on its first row, or the `button` given,
-    sized to the row, a line of text below it, and the board's own script, which shows on the button what a
-    press came to."""
-    button = button or board._ask("claim", "p-1", "bd update p-1 --claim")
+    """The blocks of a test page with the board's own Release button (a finding's fix) on its first row, or the
+    `button` given, sized to the row, a line of text below it, and the board's own script, which shows on the
+    button what a press came to."""
+    button = button or board._ask("release", "p-1", RELEASE)
     sized = f"<style>button {{ width: 200px; height: {ROW}px; overflow: hidden }}</style>"
     return sized, f"<div {placed(0)}>{button}</div>", line(ASKED, "Tasks"), f"<script>{board._JS}</script>"
 
 
 # A `bd` for the server the test starts, which is a process of its own: first on its PATH. It holds two
-# beads, p-1 tracking pull 7 and p-2 tracking pull 8, and writes the directory and the arguments of every
+# beads, p-1 in progress with no lease and tracking pull 7, and p-2 tracking pull 8, and writes the directory and the arguments of every
 # call to a file. With a file `refuses` beside it, it refuses every call but `export` in that file's words.
 # It never says what is ready, and that question is not written down: the refresh a press makes finds no
 # tracker it can read, so the page a test wrote stays, and the calls are the writes alone.
 BD = """#!/bin/sh
 here=$(dirname "$0")
 if [ "$1" = export ]; then
-  echo '{"_type": "issue", "id": "p-1", "status": "open", "external_ref": "gh-7"}'
+  echo '{"_type": "issue", "id": "p-1", "status": "in_progress", "external_ref": "gh-7"}'
   echo '{"_type": "issue", "id": "p-2", "status": "open", "external_ref": "gh-8"}'
   exit 0
 fi
@@ -2256,14 +2262,15 @@ def board_page(bd, show, page, tmp_path):
 
 
 def test_a_press_on_a_board_button_runs_its_bd_call(page, board_page, bd, tmp_path):
+    # red-first: exempt preservation; the press route is unchanged, now pinned on a finding's release instead of Start.
     subject = deliver.canonical(str(board_page))
-    assert button_reads(page) == "Start"
+    assert button_reads(page) == "Release"
     click_at(page, at(0, 20))
     wait_for(bd.calls, "the bd call to run")
     # The button says what came of it.
     wait_for(lambda: button_reads(page) == "Done", "the button to show the answer")
     # One press, one call, in the board's project: its verb's own, whatever the button says beside it.
-    assert bd.calls() == [(str((tmp_path / "proj").resolve()), "update p-1 --claim")]
+    assert bd.calls() == [(str((tmp_path / "proj").resolve()), RELEASED)]
     # No agent is part of it: nothing is filed, nothing drafted, and nothing went wrong.
     assert threads.Thread(subject).requests == {}
     assert drafts(page) == []
@@ -2271,16 +2278,16 @@ def test_a_press_on_a_board_button_runs_its_bd_call(page, board_page, bd, tmp_pa
     assert page("is", "visible", "#av-failed")["visible"] is False
 
 
-# A `bd` a refresh can read: one task, p-1, open until `bd update p-1 --claim` starts it. It answers the two
-# reads of the board and that one write, and holds the task's state in a file beside it.
+# A `bd` a refresh can read: one task, p-1, in progress with no lease (set by hand) until its release sets it
+# open. It answers the two reads of the board and that one write, and holds the task's state in a file beside it.
 LIVE_BD = """#!/bin/sh
 here=$(dirname "$0")
-status=$(cat "$here/status" 2>/dev/null || echo open)
+status=$(cat "$here/status" 2>/dev/null || echo in_progress)
 case "$1" in
   export) printf '{"_type": "issue", "id": "p-1", "title": "One task", "status": "%s", "issue_type": "task", ' "$status"
-          echo '"priority": 2, "created_at": "STAMP", "updated_at": "STAMP", "dependencies": []}' ;;
+          echo '"assignee": "someone", "priority": 2, "created_at": "STAMP", "updated_at": "STAMP", "dependencies": []}' ;;
   ready) if [ "$status" = open ]; then echo '[{"id": "p-1"}]'; else echo '[]'; fi ;;
-  update) echo in_progress > "$here/status"; echo "claimed $2" ;;
+  update) echo open > "$here/status"; echo "released $2" ;;
   *) exit 1 ;;
 esac
 """
@@ -2297,44 +2304,45 @@ def test_a_press_shows_on_the_board_with_no_watcher_running(bd, show, page, tmp_
     project = tmp_path / "proj"
     path = board.page_path(project)
     path.parent.mkdir(parents=True)
-    # The board's own Start button on a row the test knows; no watcher was started, and none is.
+    # The board's own Release button on a row the test knows; no watcher was started, and none is.
     path.write_text(html_page(*ask_button()))
     page("open", show(path))
     wait_for(lambda: passage_on(page, ASKED) == "Tasks", "the page to report a selection")
-    started = {("button", "Finish p-1: runs bd now")}
-    assert not started & named_in_the_frame(page)
+    released = {("button", "Start"), ("button", "Cancel")}
+    assert not released & named_in_the_frame(page)
     click_at(page, at(0, 20))
     # The press wrote the board anew, and the server's own watch of the directory reloaded the open page:
-    # it shows the task as running, with the step that follows.
-    wait_for(lambda: started <= named_in_the_frame(page), "the board to show the task as started", seconds=5)
-    assert ("button", "Start p-1: runs bd now") not in named_in_the_frame(page)
+    # it shows the task Ready, with the actions that state allows.
+    wait_for(lambda: released <= named_in_the_frame(page), "the board to show the task as released", seconds=5)
+    assert ("button", "Release p-1: runs bd now") not in named_in_the_frame(page)
 
 
 def test_a_step_bd_refuses_says_so_on_the_button_and_in_the_panel(page, board_page, bd):
-    words = "cannot claim p-1: <b>held</b> by <img src=x onerror=alert(1)> & co"
+    # red-first: exempt preservation; a refusal is shown as before, now on a finding's release instead of Start.
+    words = "cannot release p-1: <b>held</b> by <img src=x onerror=alert(1)> & co"
     bd.refuse(words + "\n")
     click_at(page, at(0, 20))
     line_says = lambda: page("is", "visible", "#av-failed")["visible"] and page("get", "text", "#av-failed")["text"]  # noqa: E731
-    assert wait_for(line_says, "the panel to say bd refused") == f"Not done (claim p-1): {words}"
+    assert wait_for(line_says, "the panel to say bd refused") == f"Not done (release p-1): {words}"
     # As text: bd's words made no element, in the panel or on the button.
     assert page("eval", 'document.querySelectorAll("#av-failed *").length')["result"] == 0
     assert button_reads(page) == words
-    assert bd.calls() == [(str(board_page.parents[3].resolve()), "update p-1 --claim")]
+    assert bd.calls() == [(str(board_page.parents[3].resolve()), RELEASED)]
     assert threads.Thread(deliver.canonical(str(board_page))).requests == {}
     # A reload of the frame, as the watcher makes when the page is written again, leaves the panel's line.
     # Written until the frame shows it: the watcher's first pass over a new page only records its directory.
     for change in range(8):
         board_page.write_text(board_page.read_text() + f"<!-- written {change} -->")
-        if wait_for(lambda: button_reads(page) == "Start", "the frame to reload", seconds=3, fail=False):
+        if wait_for(lambda: button_reads(page) == "Release", "the frame to reload", seconds=3, fail=False):
             break
     else:
         raise AssertionError("the frame never reloaded")
-    assert line_says() == f"Not done (claim p-1): {words}"
+    assert line_says() == f"Not done (release p-1): {words}"
 
 
 # A page that says what the bridge of a board says when its button is pressed, over and over.
 ASKS = """
-const ask = { verb: "claim", bead: "p-1", detail: "bd update p-1 --claim" }
+const ask = { verb: "release", bead: "p-1", detail: "bd update p-1 --status open --assignee \\"\\" --force" }
 setInterval(() => { parent.postMessage({ type: "asked", ask }, "*") }, 20)
 """
 
@@ -2360,7 +2368,7 @@ def test_a_page_that_is_not_a_board_runs_no_bd_call(bd, page, opened):
 # A page that says what the bridge of a board says of a press, over and over: with no route, and with the
 # route it is on, as its own bridge would.
 ASKS_AS_ITSELF = """
-const ask = { verb: "claim", bead: "p-1", detail: "bd update p-1 --claim" }
+const ask = { verb: "release", bead: "p-1", detail: "bd update p-1 --status open --assignee \\"\\" --force" }
 const route = location.pathname
 setInterval(() => {
   parent.postMessage({ type: "asked", ask }, "*")
@@ -2399,28 +2407,31 @@ def test_a_file_beside_the_board_runs_no_bd_call_from_the_boards_frame(page, on_
 
 
 def test_the_board_runs_a_press_again_once_its_frame_is_back_on_it(page, on_a_ticket, bd):
+    # red-first: exempt preservation; unchanged route, now pinned on a finding's release instead of Start.
     click_at(page, at(0, 20))
     wait_for(lambda: passage_on(page, ASKED) == "Tasks", "the frame to show the board again")
     assert bd.calls() == []
     click_at(page, at(0, 20))
     wait_for(lambda: button_reads(page) == "Done", "the button to show the answer")
     # The one press, and nothing the ticket page said while the frame showed it.
-    assert [args for _, args in bd.calls()] == ["update p-1 --claim"]
+    assert [args for _, args in bd.calls()] == [RELEASED]
     assert threads.Thread(deliver.canonical(str(on_a_ticket))).requests == {}
 
 
 def test_in_comment_mode_a_click_on_an_ask_button_is_a_pick(page, board_page):
+    # red-first: exempt preservation; unchanged pick, now on a finding's release button instead of Start.
     comment_mode(page)
     click_at(page, at(0, 20))
     wait_for(lambda: box_is_open(page), "the comment box to open")
-    assert about(page) == "Start"
+    assert about(page) == "Release"
     add_comment(page, "what does this run?")
-    assert '"Start"' in drafts(page)[0]
+    assert '"Release"' in drafts(page)[0]
     assert stays_closed(page)
     assert threads.Thread(deliver.canonical(str(board_page))).requests == {}
 
 
 def test_the_hub_link_opens_the_repos_board(bd, show, page, tmp_path):
+    # red-first: exempt preservation; unchanged link and press, now on a finding's release instead of Start.
     # The board of a project, registered as `av board` leaves it, and the hub's own link to it on the first
     # row of a page at the hub's path: the test knows where that row is, and cannot read inside a frame.
     path = board.page_path(tmp_path / "proj")
@@ -2455,12 +2466,36 @@ def test_the_hub_link_opens_the_repos_board(bd, show, page, tmp_path):
     comment_mode(page, False)
     click_at(page, at(0, 20))
     wait_for(bd.calls, "the bd call to run")
-    assert bd.calls() == [(str((tmp_path / "proj").resolve()), "update p-1 --claim")]
+    assert bd.calls() == [(str((tmp_path / "proj").resolve()), RELEASED)]
     # And its Boards link walks the same way back: the one tab, on the hub's own page again.
     click_at(page, at(3, 20))
     wait_for(lambda: page("get", "url")["url"] == hub_url, "the tab to become the hub again")
     assert len(page("tab", "list")["tabs"]) == 1
     wait_for(lambda: passage_on(page, 1) == "Boards", "the hub to report a selection again")
+
+
+def test_a_ready_task_shows_start_and_what_it_will_change(show, page, tmp_path):
+    # The board as `av board` writes it, with one task that nothing waits on: the view opens on it.
+    task = {"_type": "issue", "id": "p-1", "title": "One task", "status": "open", "priority": 2, "issue_type": "task"}
+    path = board.page_path(tmp_path / "proj")
+    path.parent.mkdir(parents=True)
+    path.write_text(board.page(board.shape(json.dumps(task), '[{"id": "p-1"}]'), "proj"))
+    page("set", "viewport", "1800", "1000")  # wide enough for the list and the side panel side by side
+    page("open", show(path))
+
+    def panel() -> tuple[set[tuple[str, str]], str]:
+        seen = page("snapshot")
+        return {(ref["role"], ref["name"]) for ref in seen["refs"].values()}, seen["snapshot"]
+
+    def shows_its_actions() -> bool:
+        named, text = panel()
+        return {("button", "Start"), ("button", "Cancel")} <= named and "Creates a worktree and branch for the task" in text
+
+    wait_for(shows_its_actions, "the panel to show Start, what it will change, and Cancel")
+    named, text = panel()
+    # The two actions of a Ready task and no other, and Cancel says what it changes too.
+    assert "keeps the branch on GitHub" in text
+    assert not {name for role, name in named if role == "button"} & {"Finish", "Hand back", "Reopen", "Open session"}
 
 
 HEAD_COMMIT = "5f2c1e0d9b8a7c6d5e4f3a2b1c0d9e8f7a6b5c4d"
