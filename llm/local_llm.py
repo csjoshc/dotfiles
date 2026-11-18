@@ -174,9 +174,13 @@ def windows_runtime(argv: list[str]) -> int:
                 windows_model = subprocess.check_output(["wslpath", "-w", str(model)], text=True, timeout=10).strip()
                 argv = [*argv, "-ModelPath", windows_model]
         timeout = 1800 if argv and argv[0] in {"install", "pull", "install-server"} else 240
-        result = subprocess.run(["pwsh.exe", "-NoProfile", "-ExecutionPolicy", "Bypass",
-                                 "-File", script, *argv], check=False, timeout=timeout)
-        if result.returncode == 0 and argv and argv[0] in {"up", "status"} and not healthy():
+        command = ["pwsh.exe", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", script]
+        result = subprocess.run([*command, *argv], check=False, timeout=timeout)
+        unreachable = result.returncode == 0 and argv and argv[0] in {"up", "status", "auto-up"} and not healthy()
+        if unreachable and argv[0] == "auto-up":
+            status = subprocess.run([*command, "status"], check=False, timeout=10, capture_output=True, text=True)
+            unreachable = status.returncode == 0 and (status.stdout or "").startswith("PolyStrata up")
+        if unreachable:
             print("Windows server is unreachable from WSL; check that mirrored networking is active.", file=sys.stderr)
             return 1
         return result.returncode

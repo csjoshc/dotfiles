@@ -200,6 +200,7 @@ def test_windows_delegation_without_a_local_tier(monkeypatch, command):
     monkeypatch.setattr(llm, "pick_tier", lambda host: None)
     monkeypatch.setattr(llm, "host_info", lambda: {})
     monkeypatch.setattr(llm.subprocess, "check_output", lambda *args, **kwargs: "script.ps1\n")
+    monkeypatch.setattr(llm, "healthy", lambda: False)
     calls = []
     def run(args, **kwargs):
         calls.append(args)
@@ -217,6 +218,19 @@ def test_windows_start_reports_when_wsl_cannot_reach_server(monkeypatch, capsys,
     monkeypatch.setattr(llm.subprocess, "run", lambda args, **kwargs: llm.subprocess.CompletedProcess(args, 0))
     monkeypatch.setattr(llm, "healthy", lambda: False)
     assert llm.windows_runtime([command]) == 1
+    assert "mirrored networking" in capsys.readouterr().err
+
+
+def test_windows_auto_up_reports_when_started_server_is_unreachable(monkeypatch, capsys):
+    monkeypatch.setattr(llm, "pick_tier", lambda host: None)
+    monkeypatch.setattr(llm, "host_info", lambda: {})
+    monkeypatch.setattr(llm.subprocess, "check_output", lambda *args, **kwargs: "script.ps1\n")
+    def run(args, **kwargs):
+        output = "PolyStrata up\n" if args[-1] == "status" else None
+        return llm.subprocess.CompletedProcess(args, 0, stdout=output)
+    monkeypatch.setattr(llm.subprocess, "run", run)
+    monkeypatch.setattr(llm, "healthy", lambda: False)
+    assert llm.windows_runtime(["auto-up"]) == 1
     assert "mirrored networking" in capsys.readouterr().err
 
 
