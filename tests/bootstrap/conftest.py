@@ -253,12 +253,18 @@ def phase(tmp_path: Path) -> Callable[..., Phase]:
 
 
 @pytest.fixture(scope="session")
-def sandbox_base(build_once: Callable[[str, Callable[[Path], object]], Path]) -> Iterator[Sandbox]:
-    if sys.platform != "darwin":
-        pytest.skip("bootstrap.sh is macOS only")
+def sandbox_tree(build_once: Callable[[str, Callable[[Path], object]], Path]) -> Iterator[Sandbox]:
     base = Sandbox(build_once("sandbox", Sandbox.build))
     yield base
     impact.report_reads(REPO, base.repo)
+
+
+@pytest.fixture(scope="session")
+def sandbox_base(request: pytest.FixtureRequest) -> Sandbox:
+    if sys.platform != "darwin":
+        pytest.skip("bootstrap.sh is macOS only")
+    base: Sandbox = request.getfixturevalue("sandbox_tree")
+    return base
 
 
 # A test's clones go with its tmp_path, so test-impact is told what was read in them before the fixtures

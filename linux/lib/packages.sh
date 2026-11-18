@@ -8,7 +8,8 @@ linux_package_error() { printf 'packages: %s\n' "$*" >&2; }
 
 linux_platform() {
   local ID VERSION_ID
-  . /etc/os-release || return
+  # shellcheck source=/etc/os-release
+  . "${LINUX_OS_RELEASE:-/etc/os-release}" || return
   [[ $ID == ubuntu && ${VERSION_ID%%.*} -ge 24 ]] || {
     linux_package_error 'Ubuntu 24.04 or newer is required'; return 1;
   }

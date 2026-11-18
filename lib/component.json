@@ -4,6 +4,7 @@
    "id": "python-tooling",
    "title": "Python for tooling that starts outside a configured shell (Herdr macros, the WezTerm GUI, agent hooks)",
    "platforms": [
+    "linux",
     "mac",
     "wsl"
    ],

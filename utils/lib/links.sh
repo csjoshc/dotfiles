@@ -103,7 +103,7 @@ base_links_install() {
     link_to "$REPLY" "${BASE_LINKS[i + 1]}" backup
   done
   # Claude Code gets an @import line instead of a link, and an existing CLAUDE.md is left alone.
-  if [[ ! -e $HOME/.claude/CLAUDE.md ]]; then
+  if [[ ! -e $HOME/.claude/CLAUDE.md && ! -L $HOME/.claude/CLAUDE.md ]]; then
     echo "create   $HOME/.claude/CLAUDE.md -> @$HOME/AGENTS.md"
     run mkdir -p "$HOME/.claude"
     (( DRY )) || printf '@%s/AGENTS.md\n' "$HOME" > "$HOME/.claude/CLAUDE.md"

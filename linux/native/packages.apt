@@ -1,0 +1,24 @@
+# System packages for a headless Ubuntu development host.
+build-essential
+ca-certificates
+cmake
+curl
+fd-find
+git
+git-lfs
+gh
+gzip
+jq
+make
+ninja-build
+python3
+python3-venv
+ripgrep
+shellcheck
+tar
+tmux
+unzip
+xz-utils
+zsh
+zsh-autosuggestions
+zsh-syntax-highlighting

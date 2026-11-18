@@ -16,7 +16,7 @@ linux_configure_shared() {
   local args=(--profile "$profile" --stamp "$STAMP")
   (( ! DRY )) || args+=(--dry-run)
   packs_install_all || return
-  if ! linux_command cc-safety-net && ! linux_command npm; then
+  if (( ! DRY )) && ! linux_command cc-safety-net && ! linux_command npm; then
     echo 'cc-safety-net: Linux npm is required; initialize the existing Linux Node provider' >&2
     return 1
   fi
@@ -27,5 +27,5 @@ linux_configure_shared() {
   python3 "$REPO/harness/apply.py" "${args[@]}" \
     claude.gate claude.deny devin.deny codex.gate devin.gate opencode.gate opencode.permissions omp.gate omp.defaults omp.herdr \
     claude.safety codex.safety devin.safety opencode.safety omp.safety claude.lint devin.lint omp.lint opencode.lint || return
-  linux_agent_sync || return
+  linux_agent_sync "$profile" || return
 }

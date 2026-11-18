@@ -2,7 +2,7 @@
 
 What a machine needs, as facts.
 An agent reads this on a new machine or when asked what drifted, checks each line against the machine, and reconciles.
-Mac unless a line says Windows.
+Mac unless a line names another platform.
 "Why" notes are the only prose; everything else is a fact to check.
 
 ## Drift
@@ -22,6 +22,7 @@ States, activation and platform limits: [drift detection](docs/dt.md).
   macOS requires admin authorization to install or switch Apple developer tools, so prefer bottles when available.
   The OpenCode CLI uses its upstream per-user installer and does not need Xcode or Homebrew.
 - Windows prerequisites and frontend: [Windows](#windows).
+- Native Ubuntu Server prerequisites and remote sessions: [Headless Ubuntu development host](docs/linux-native.md).
 
 ## Tools
 
@@ -70,7 +71,7 @@ States, activation and platform limits: [drift detection](docs/dt.md).
 ## Qwen inference endpoint
 
 Normal bootstrap installs the small client profile and CLI, but not the model weights.
-Every normal bootstrap links the `qwen-38` inference CLI and reconciles its OpenCode, Codex and OMP profiles; this does not install model weights or create a remote development host.
+The Mac and WSL bootstraps link the `qwen-38` inference CLI and reconcile its OpenCode, Codex and OMP profiles.
 `dt setup --local-llm` is the model-host opt-in; on a fresh Mac pass `--local-llm` to the bootstrap script, or use `bootstrap.ps1 -LocalLlm` on Windows.
 Mac and non-WSL Linux use llama.cpp; Windows uses pinned native PolyStrata as `qwen-38` and keeps the WSL llama.cpp runtime as `qwen-38-llama`.
 Windows setup uses WSL mirrored networking so WSL clients can reach the native loopback server; when `.wslconfig` is absent, setup adds that setting and reports that WSL must restart before it takes effect.
