@@ -8,9 +8,11 @@ Schema for the emitted block: [`~/dotfiles/skills/reviews/SCHEMAS.md`](../review
 | Unused imports/vars        | `ruff check --select F401,F841`        | `npx eslint --rule 'no-unused-vars: error'` |
 | Unused exports             | `vulture --min-confidence 80`          | `npx ts-prune`, `npx knip`                  |
 | File size                  | `wc -l` vs 300/500 thresholds          | same                                        |
-| Cyclomatic complexity      | `radon cc -n C` (>10 = refactor)       | `npx complexity-report`                     |
+| Cyclomatic complexity      | `ruff check --select C901` (this repo) else `radon cc -n C` (>10 = refactor) | `npx complexity-report`                     |
 | Duplication                | `jscpd .` (>5% = consolidate)          | same                                        |
-| Import cycles              | `pycycle` / `importlinter`             | `npx madge --circular`                      |
+| Import cycles              | `python3 -B skills/hooks/coupling.py <folder>` (this repo) else `pycycle` / `importlinter` | `npx madge --circular` |
+| **Dependency topology**    | the `tree` pass ([TREE.md](TREE.md)): hubs, leaves, loops, hotspots — promote its HIGH rows here | same |
+| **Test blast radius**      | `python3 -B tests/scope.py --paths <paths>`; `test-impact radius` (this repo) else the repo's impact map — a hub nothing reads is HIGH | same |
 | **Layer boundaries**       | delegate to `LAYER_BOUNDARY_CRITIC.md` | same                                        |
 | **Dead code / redundancy** | delegate to `REDUNDANCY_WATCHER.md`    | same                                        |
 | Dead branches              | `# pragma: no cover` without reason    | `istanbul ignore` without reason            |

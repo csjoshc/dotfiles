@@ -1,6 +1,6 @@
 ---
 name: cleanup
-description: "Audits an existing repo, package or directory against a code-health rubric (mechanical checks, anti-patterns, layering, depth). Use when asked for a code-health or architecture audit of existing code rather than a branch diff, or `cleanup arch` to find deepening refactors."
+description: "Audits an existing repo, package or directory against a code-health rubric (mechanical checks, anti-patterns, layering, depth). Use when asked for a code-health or architecture audit of existing code rather than a branch diff, `cleanup tree` to print a scope's dependency graph with its hubs, leaves, loops, complexity hotspots and test blast radius, or `cleanup arch` to find deepening refactors."
 ---
 
 # cleanup
@@ -11,9 +11,21 @@ AI anti-patterns).
 Use this audit for cumulative complexity or explicitly scoped remediation, not after every edit.
 Separate current-change defects from pre-existing debt; findings alone do not authorize expanding an active PR.
 
-**`cleanup arch`** is a separate, lighter mode: it runs only the architecture depth lens, skips the
-gated workflow below, and ends in a browser report of deepening candidates for the user to pick from.
-Its steps: [ARCHITECTURE_DEPTH.md#arch-mode](ARCHITECTURE_DEPTH.md#arch-mode-cleanup-arch).
+## Verbs
+
+A verb names one stage of the audit and runs it alone, so a walk can go step by
+step instead of running everything at once; no verb runs the whole gated
+workflow below.
+
+| Verb | Runs |
+| ---- | ---- |
+| `cleanup` (no verb) | the full gated audit: scope → Phase 0 (with the tree pass) → Phase 1 lenses → ledger → validated report |
+| `cleanup tree <scope>` | the dependency graph of the scope: nodes, links, loops, hubs, leaves, complexity hotspots and the tests each hub reaches — [TREE.md](TREE.md) |
+| `cleanup lens <domain>` | one Phase-1 lens in isolation — `layer`, `redundancy`, `errors` or `security`, the matching row of the lens table in [PHASE1_LENSES.md](PHASE1_LENSES.md); emits its own `REVIEW-FINDINGS` block, no gate, no ledger |
+| `cleanup arch` | the architecture depth lens only; ends in a browser report of deepening candidates — [ARCHITECTURE_DEPTH.md#arch-mode](ARCHITECTURE_DEPTH.md#arch-mode-cleanup-arch) |
+
+A verb run answers its stage's question and stops: no findings are fixed, no
+files are edited, and nothing is posted.
 
 **Does NOT post GitHub comments.** For live PR review with inline GitHub
 comments, use the `pr-review` skill.
@@ -90,6 +102,7 @@ Load on demand:
 
 Run deterministic checks before any LLM-driven reasoning. A later subjective judgment cannot dismiss a Phase 0 row; only an explicit OVERRIDDEN with justification can.
 The full tool table (unused imports and exports, file size, complexity, duplication, import cycles, layer boundaries, redundancy, dead branches, commented-out blocks, scope-leak vocabulary, cycle-coupled paths, runtime-coupled names, tracked-but-ignored files, inline lookup tables): [PHASE0_CHECKS.md](PHASE0_CHECKS.md). Read it before running the pass.
+When the scope's files link into a graph, run the `tree` pass too ([TREE.md](TREE.md)) and fold its rows in: a loop or an uncovered hub is HIGH, hotspots and the rest are data.
 Two rules to remember: every tracked-but-ignored path (`git ls-files -ci --exclude-standard`, plus `git ls-files .agent-local/plan .agent-local/tickets .agent-local/handoff`) is HIGH, and scope-leak and cycle-coupled hits follow `~/dotfiles/skills/shared/SKILL_NOISE_TERMS.md`.
 
 Emit the output in the `REVIEW-PHASE-0` block (schema: [`~/dotfiles/skills/reviews/SCHEMAS.md`](../reviews/SCHEMAS.md)):
@@ -173,6 +186,7 @@ cross-cutting concern (logging, config, errors, file I/O).
 | [`../reviews/validate.py`](../reviews/validate.py)     | Pre-report validator (stdlib-only)                       | Final step, before reporting  |
 | [`../reviews/arch-violations/`](../reviews/arch-violations/) | Architectural-violation catalog (11 files; index in README.md) | When Phase 1 lenses run        |
 | [`PHASE0_CHECKS.md`](PHASE0_CHECKS.md) | Phase 0 tool table (all mechanical checks and commands) | Every Phase 0 |
+| [`TREE.md`](TREE.md) | `cleanup tree` verb: dependency graph, hubs, leaves, loops, complexity hotspots, test blast radius | Every `tree` run; Phase 0 when the scope links into a graph |
 | [`PHASE1_LENSES.md`](PHASE1_LENSES.md) | Lens table, thresholds, dedupe and ordering | Before launching Phase 1 lenses |
 | [`REDUNDANCY_WATCHER.md`](REDUNDANCY_WATCHER.md)       | Blocks duplicate implementations at write time           | Before any new file or export |
 | [`LAYER_BOUNDARY_CRITIC.md`](LAYER_BOUNDARY_CRITIC.md) | Enforces downward-only imports from AGENTS.md layer cake | Phase 0 when imports change   |
@@ -193,9 +207,11 @@ cross-cutting concern (logging, config, errors, file I/O).
 
 ## Decision Tree
 
-**Which mode?**
+**Which verb?**
 
-- `cleanup arch`, or "where should this codebase be deeper/simpler to change" → arch mode
+- `cleanup arch`, or "where should this codebase be deeper/simpler to change" → arch
+- `cleanup tree`, or "what depends on what / what does a change reach" → tree
+- `cleanup lens <domain>`, or a pass over one concern only → that lens
 - Anything else → the gated audit
 
 **What is the scope?**
