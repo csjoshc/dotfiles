@@ -76,6 +76,36 @@ class Packages(unittest.TestCase):
         self.assertFalse(list(self.home.iterdir()))
         self.assertFalse(self.log.exists())
 
+    def test_native_bootstrap_installs_agent_packages_once(self):
+        self.exe("npm", """\
+if [[ $1 == --version ]]; then echo 11.0.0; exit 0; fi
+echo "npm $*" >> "$FIXTURE_LOG"
+case ${@: -1} in
+  @openai/codex) name=codex; version=0.170.0 ;;
+  @opencode/cli) name=opencode; version=2.3.2 ;;
+  *) exit 91 ;;
+esac
+printf '#!/bin/sh\\necho %s %s\\n' "$name" "$version" > "$HOME/.local/bin/$name"
+chmod +x "$HOME/.local/bin/$name"
+""")
+        native = 'LINUX_PACKAGE_DIR="$REPO/linux/native"; '
+        preview = self.run_module(native + "DRY=1; linux_install_packages")
+        self.assertEqual(preview.returncode, 0, preview.stderr)
+        for name in ("codex", "opencode"):
+            self.assertIn(f"would install {name} ", preview.stdout)
+        self.assertFalse(self.log.exists())
+        self.assertFalse(list(self.home.iterdir()))
+
+        installed = self.run_module(native + "linux_install_packages; linux_install_packages; linux_status_packages")
+        self.assertEqual(installed.returncode, 0, installed.stderr)
+        self.assertIn("ok codex\n", installed.stdout)
+        self.assertIn("ok opencode\n", installed.stdout)
+        prefix = f"npm install -g --prefix {self.home}/.local --no-audit --no-fund --loglevel=error"
+        self.assertEqual(self.log.read_text().splitlines(), [
+            f"{prefix} @openai/codex",
+            f"{prefix} @opencode/cli",
+        ])
+
     def test_compatible_existing_is_idempotent(self):
         result = self.run_module("wsl_install_packages")
         self.assertEqual(result.returncode, 0, result.stderr)
