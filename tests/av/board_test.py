@@ -548,6 +548,25 @@ def test_a_ticket_has_landed_when_its_stage_says_complete(tmp_path: Path):
     }
 
 
+def test_the_board_reads_a_landing_as_todo_writes_it(tmp_path: Path):
+    # The two fields are todo.py's to write. Its own writer makes the ticket here, so a change to how
+    # it writes them fails this test before a landed ticket's task stops closing.
+    import importlib.util
+    import sys
+
+    spec = importlib.util.spec_from_file_location("todo_for_the_board", Path(__file__).resolve().parents[2] / "skills/todo/scripts/todo.py")
+    assert spec is not None and spec.loader is not None
+    todo = importlib.util.module_from_spec(spec)
+    sys.modules[spec.name] = todo
+    spec.loader.exec_module(todo)
+    source = "---\nid: A\ntitle: A\nStage: NEW\nDepends-On: []\nFiles:\n  - action: MODIFY\n    path: source.py\n---\n## Scope\nTest\n"
+    ticket = todo.Ticket("A", tmp_path / "a.md", todo.parse_ticket(source), text=source)
+    landed = "0a1b2c3d4e5f60718293a4b5c6d7e8f901234567 on feat/x"
+    ticket.path.write_text(todo.updated_text(ticket, {"Landed": landed, "Stage": todo.Stage.COMPLETE}))
+    issues = [_issue("p-1", spec_id="a.md")]
+    assert board.landed(board.spec_files(tmp_path, issues), issues) == {"a.md": landed}
+
+
 def test_the_attention_view_lists_each_finding_with_its_fix(tmp_path: Path, monkeypatch):
     # red-first: exempt preservation; the claim here now carries the lease bd gives one, and its fix is the reclaim as before.
     issues = [
