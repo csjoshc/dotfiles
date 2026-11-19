@@ -8,7 +8,9 @@ import getpass
 import html
 import http.client
 import json
+import os
 import re
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -62,7 +64,11 @@ def parser() -> argparse.ArgumentParser:
 
 def tailscale_json(*args: str) -> dict[str, Any]:
     command = "tailscale.exe" if sys.platform == "win32" else "tailscale"
-    return json.loads(subprocess.check_output([command, *args], timeout=5))
+    env = None
+    if sys.platform == "darwin":
+        command = shutil.which(command) or "/Applications/Tailscale.app/Contents/MacOS/Tailscale"
+        env = {**os.environ, "TAILSCALE_BE_CLI": "1"}
+    return json.loads(subprocess.check_output([command, *args], timeout=5, env=env))
 
 
 def known_hosts(status: dict[str, Any], host: str) -> str:

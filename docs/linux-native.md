@@ -93,7 +93,7 @@ The Rex setup needs no public port or additional Tailscale node.
 
 On the Mac, join the Pi's tailnet and run `dt remote` to install the verified `pi-av` SSH alias and start the browser tunnel.
 The repo's Mac Rex config declares **Pi 400** at `ssh://pi-av`.
-Reload Rex's config if it was already running and select **Pi 400**.
+Run `rex config reload` if Rex was already running, then select **Pi 400**.
 Use matching Rex preview builds that support `rex.host`.
 The official Rex CLI on Windows or Linux can list and control the same Rex sessions from a WezTerm or Herdr shell:
 

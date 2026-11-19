@@ -28,6 +28,20 @@ def test_only_the_configured_tailnet_peers_keys_are_used():
         known_hosts({"Peer": {"pi": {**peer, "sshHostKeys": ["ssh-ed25519 YWJj\n* ssh-rsa ZGVm"]}}}, dns)
 
 
+def test_mac_can_use_the_installed_app_cli_without_a_path_launcher(monkeypatch):
+    import dt_remote
+
+    def status(argv, *, timeout, env):
+        assert argv == ["/Applications/Tailscale.app/Contents/MacOS/Tailscale", "status", "--json"]
+        assert env["TAILSCALE_BE_CLI"] == "1"
+        return b'{"Peer": {}}'
+
+    monkeypatch.setattr(dt_remote.sys, "platform", "darwin")
+    monkeypatch.setattr("shutil.which", lambda name: None)
+    monkeypatch.setattr(dt_remote.subprocess, "check_output", status)
+    assert dt_remote.tailscale_json("status", "--json") == {"Peer": {}}
+
+
 def test_board_check_follows_the_real_iframe_and_checks_both_statuses(monkeypatch):
     import dt_remote
 
