@@ -3,15 +3,10 @@ tags: [linux, planning]
 ---
 # Always-on Pi agent host
 
-Tailscale, the Paseo systemd user service, and the Rex personal-server socket are running on the Pi 400, with user lingering enabled.
-For setup commands, see [headless Ubuntu development host](./linux-native.md).
-The repo's Rex configuration on Linux, the `BOM.md` host steps with drift checks, zram, and the Pi acceptance run are still open.
-
-## Pi spot check, 2026-11-19
-
-Tailscale, `paseo.service`, and `rex.socket` were active, and user lingering was enabled.
-The Pi had 1.8 GiB of available RAM, zero swap, and 43 GiB free on the microSD root filesystem.
-Reboot, restore, and client reconnect remain unverified.
+**Status:** partly built.
+A Raspberry Pi 400 is the first native Linux host: a headless box that keeps agent sessions running after the Mac leaves.
+The platform split and the native bootstrap have merged, and [native Linux host](./linux-native.md) is now the setup page.
+What remains is the Rex configuration running on Linux, the `BOM.md` host steps with drift checks, and the acceptance run on the Pi.
 
 ## Decisions
 
@@ -37,6 +32,8 @@ The Pi never hosts a model; `qwen-38 auto-up` does nothing without model files.
 - Codex, OpenCode and the Paseo CLI install from npm into `~/.local/bin` under a minimum-release-age window.
 - Freebuff builds from source in the bootstrap (`freebuff/build-herdr.sh`), with its launcher in `~/.local/bin` and its agent templates linked into `~/.agents`.
 - `linux-base`, `linux-harness` and `python-tooling` are the `dt` components for the host.
+- `dt setup` writes and enables `paseo.service` when configured.
+- `dt remote` opens the AV tunnel from a tailnet client.
 
 ## Steps
 
@@ -56,13 +53,13 @@ Each remaining step is one branch and merges on its own.
 Each gets a command and a check when step 2 writes the section.
 
 1. Ubuntu Server arm64 (24.04 or newer) on the Pi 400.
-2. **Done on the Pi, 2026-11-19.** Install Tailscale and run `dt remote --serve` to enable Tailscale SSH.
+2. Tailscale, then `tailscale up --ssh`.
 3. OpenSSH stays enabled for recovery; port 22 must be closed from a LAN device off the tailnet and restricted to intended clients in the tailnet policy.
 4. Tailnet policy: the Macs and the Android device to the Pi on 22, the Pi to the Windows host on its Serve port, and no broad allow-all grant left in place.
 5. Clone, then `bootstrap-linux.sh`.
-6. **Done on the Pi, 2026-11-19.** Install the Rex package and run `rex server install` as the SSH user.
+6. Install the Rex package and run `rex server install` as the SSH user.
    The command installs the personal socket (`rex.socket`) and enables user lingering.
-7. **Done on the Pi, 2026-11-19.** Run `paseo daemon set-password` and configure `daemon.listen` on the Tailscale address at port 6767.
+7. Run `paseo daemon set-password` and configure `daemon.listen` on the Tailscale address at port 6767.
    Run `dt setup --no-packages --no-sync` to write and enable `paseo.service`.
    See [Paseo over Tailscale](./linux-native.md#paseo-over-tailscale).
 8. zram.
@@ -70,12 +67,11 @@ Each gets a command and a check when step 2 writes the section.
 10. Pi-only credentials, and the list for a lost Pi: revoke the token, sign out the agent logins, remove the Tailscale node.
 11. `qwen-38 connect <Windows Serve URL>`, then `qwen-38 status`.
 12. Automatic updates: when reboots happen, and that running agents are lost.
-13. On each Mac, run `dt remote` to install the `pi-av` SSH alias.
-    The repo's Mac Rex config declares **Pi 400** at `ssh://pi-av`.
+13. On each Mac, run `dt remote` to install the Pi's SSH alias.
+    The repo's Mac Rex config declares **Pi 400** using that alias.
+    See [Rex personal server](./linux-native.md#rex-personal-server) for the endpoint.
 
 ## Acceptance on the Pi
-
-The power-cut and client reconnect checks are still pending.
 
 - BOM steps, then `bootstrap-linux.sh` reports no change on a rerun; `dt` shows no drift and no pack.
 - From a Mac, a Rex session opens over `ssh://`; Codex with the remote Qwen provider and OpenCode with its remote provider each complete a tool call.
