@@ -48,6 +48,15 @@ class StatusTests(DtCase):
         by_id, _ = self.plan()
         self.assertEqual(by_id['brew']['state'], 'ok')
 
+    def test_missing_brew_formula_is_visible_in_plain_scan_before_first_apply(self):
+        message = "→ Formula anomalyco/tap/opencode-v2 needs to be installed."
+        report = f"brew bundle can't satisfy your Brewfile's dependencies.\n{message}"
+        check = [sys.executable, '-c', f'print({report!r}); raise SystemExit(1)']
+        self.set_manifest(component('brew', check=check))
+        result = self.dt()
+        self.assertEqual(result.returncode, 1)
+        self.assertIn(message, result.stdout)
+
     def test_nested_secrets_advice_is_visible_in_native_host_check_output(self):
         message = 'secrets: empty in work.env: EXAMPLE_TOKEN; fill it in'
         self.set_manifest(component('windows-host', owns=[],
