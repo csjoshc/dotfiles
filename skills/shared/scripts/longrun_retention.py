@@ -13,13 +13,32 @@ from pathlib import Path
 RETENTION_SECONDS = 30 * 86400
 
 
+def git_common_dir(repo: Path) -> Path | None:
+    if not (repo / ".git").exists():
+        return None
+    result = subprocess.run(
+        ["git", "-C", str(repo), "rev-parse", "--path-format=absolute", "--git-common-dir"],
+        capture_output=True, check=False,
+    )
+    if result.returncode:
+        return None
+    return Path(os.fsdecode(result.stdout.removesuffix(b"\n"))).resolve()
+
+
 def worktree_log_dirs(repo: Path) -> list[Path]:
+    common_dir = git_common_dir(repo)
+    if common_dir is None:
+        raise SystemExit(f"Cannot find Git metadata for checkout {repo}.")
     listing = subprocess.check_output(["git", "-C", str(repo), "worktree", "list", "--porcelain", "-z"])
-    return [
-        Path(os.fsdecode(record.removeprefix(b"worktree "))) / ".agent-local" / "logs"
-        for record in listing.split(b"\0")
-        if record.startswith(b"worktree ")
-    ]
+    directories = []
+    for record in listing.split(b"\0"):
+        if record.startswith(b"worktree "):
+            worktree = Path(os.fsdecode(record.removeprefix(b"worktree ")))
+            logs = worktree / ".agent-local" / "logs"
+            # A stale registration can point to another checkout installed at the same path.
+            if logs.is_dir() and git_common_dir(worktree) == common_dir:
+                directories.append(logs)
+    return directories
 
 
 def expired_bundle(log: Path, cutoff: float) -> bool:
@@ -39,6 +58,9 @@ def expired_bundle(log: Path, cutoff: float) -> bool:
         with log.open("rb") as stream:
             return stream.readline(256).startswith(b"state=") and stream.readline(32).startswith(b"longrun: ")
     except FileNotFoundError:
+        return False
+    except OSError as error:
+        print(f"Skipped log bundle {log}: {error}", file=sys.stderr)
         return False
 
 
