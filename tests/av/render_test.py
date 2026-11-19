@@ -1,5 +1,7 @@
 """Checks that need a real process (an external renderer) — unmarked, so they can't be pure."""
 
+import json
+import re
 import shutil
 import subprocess
 from pathlib import Path
@@ -56,6 +58,26 @@ def test_a_block_after_front_matter_keeps_the_line_it_has_in_the_file(tmp_path):
     html = render.render_markdown(f)
     assert '<h1 data-sourcepos="4:1-4:7">Title</h1>' in html
     assert '<p data-sourcepos="6:1-6:4">text</p>' in html
+
+
+@pytest.mark.skipif(not (shutil.which("cmark-gfm") and shutil.which("node")), reason="missing: cmark-gfm or node")
+def test_the_client_reads_the_place_the_renderer_gives_each_block(tmp_path):
+    """The two sides of one contract, with no browser between them: what cmark-gfm writes for a block goes to
+    the function the page calls for it."""
+    f = tmp_path / "t.md"
+    f.write_text("---\ntags: [a]\n---\n# hi\n\nfirst line\nsecond line\n\n- a\n- b\n\nlast\n")
+    places = re.findall(r'<(?:h1|p|li) data-sourcepos="([^"]+)"', render.render_markdown(f))
+    driver = tmp_path / "driver.mjs"
+    driver.write_text(
+        f"import {{ sourceLines }} from {json.dumps(str(CLIENT / 'capture.js'))}\n"
+        "console.log(JSON.stringify(JSON.parse(process.argv[2]).map((place) => sourceLines(place, place))))\n"
+    )
+    read = subprocess.run(["node", str(driver), json.dumps(places)], capture_output=True, text=True, timeout=30)
+    assert read.returncode == 0, read.stderr
+    # The heading, the two-line paragraph, the two items and the last paragraph, by their lines in the file.
+    assert json.loads(read.stdout) == ["4", "6-7", "9", "10", "12"]
+    # The attribute's name is a literal on both sides: the page finds a block by it.
+    assert "[data-sourcepos]" in (CLIENT / "capture.js").read_text()
 
 
 @pytest.mark.skipif(not shutil.which("node"), reason="Node.js not installed")
