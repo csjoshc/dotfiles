@@ -732,6 +732,8 @@ class Agent:
 # --- the agents this process holds ----------------------------------------------------------------
 
 _TASKS: dict[tuple[str, str], Agent] = {}
+# The tasks whose agent is being spawned: found to have none, and not yet in the table.
+_OPENING: set[tuple[str, str]] = set()
 _TABLE = threading.Lock()
 _HOST = False
 
@@ -765,17 +767,23 @@ def _open(project: Path, bead: str, harness: str, worktree: Path, on_change: Cal
     if row is None:
         return Refusal(f"{harness!r} is no harness av starts over ACP")
     key = (_key(project), bead)
+    # The task is taken under the lock, before its process starts: of two presses that both found it with no
+    # agent, the second is refused rather than start a process on the same session that nothing would hold.
     with _TABLE:
         held = _TASKS.get(key)
-    if held and not held.ended.is_set():
-        return Refusal(f"an agent already runs {bead}")
+        if key in _OPENING or (held and not held.ended.is_set()):
+            return Refusal(f"an agent already runs {bead}")
+        _OPENING.add(key)
     try:
         process = _spawn(row, Path(worktree))
+        agent = Agent(key[0], bead, harness, str(worktree), process, on_change, on_alive)
+        with _TABLE:
+            _TASKS[key] = agent
     except OSError as e:
         return Refusal(f"{harness} could not start: {e.strerror or e}")
-    agent = Agent(key[0], bead, harness, str(worktree), process, on_change, on_alive)
-    with _TABLE:
-        _TASKS[key] = agent
+    finally:
+        with _TABLE:
+            _OPENING.discard(key)
     agent.begin()
     hello = {
         "protocolVersion": PROTOCOL,

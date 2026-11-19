@@ -594,7 +594,7 @@ _WANTS = {
     "fetch": "open a web page",
 }
 # The line of a card whose agent offers no Allow but one that always allows, which the board never sends.
-ONLY_ALWAYS = "This agent only offers to always allow; answer it in its terminal (Open in terminal)."
+ONLY_ALWAYS = "This agent only offers to always allow; answer it in its terminal (Copy attach command)."
 
 
 def _card(i: dict, data: dict) -> str:

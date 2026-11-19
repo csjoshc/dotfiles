@@ -211,7 +211,7 @@ def test_the_card_answers_once_only_and_never_always_allows(monkeypatch, task):
         assert (request["allow"], request["deny"]) == ("", "no")
         _, html = detail(task)
         assert 'data-av-ask="allow"' not in html and 'data-av-ask="deny"' in html
-        assert "This agent only offers to always allow; answer it in its terminal (Open in terminal)." in html
+        assert "This agent only offers to always allow; answer it in its terminal (Copy attach command)." in html
         acp.end_all(0.5)
 
         # No reject_once: Deny is the remembered refusal, still a refusal.
@@ -515,3 +515,27 @@ def test_a_reattach_the_agent_refuses_leaves_the_task_with_no_agent(monkeypatch,
     assert status(task) is None and acp.live() == []
     assert fake.process.ended.is_set() and "session/prompt" not in fake.methods()
     assert changes[-1] is None  # the board's last refresh shows the task Stopped, not Failed
+
+
+def test_a_second_agent_for_a_task_is_refused_while_its_first_is_still_being_spawned(fake, task, monkeypatch):
+    entered, go = threading.Event(), threading.Event()
+
+    def slow(row, cwd):
+        entered.set()
+        go.wait(SOON)
+        return fake.spawn(row, cwd)
+
+    monkeypatch.setattr(acp, "_spawn", slow)
+    answers = []
+    first = threading.Thread(target=lambda: answers.append(start(task)))
+    first.start()
+    assert entered.wait(SOON)
+
+    second = acp.resume(task["project"], task["bead"], task["worktree"], "sess-1", "devin")
+
+    go.set()
+    first.join(SOON)
+    # Two presses for one task (a Resume and a Reply, say) get one process: a second would write the same session
+    # with nothing holding the first.
+    assert isinstance(second, acp.Refusal) and second.said == "an agent already runs p-1"
+    assert answers == ["sess-1"] and len(fake.spawned) == 1

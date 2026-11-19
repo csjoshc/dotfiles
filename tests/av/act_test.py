@@ -15,6 +15,7 @@ import re
 import shlex
 import subprocess
 import sys
+import threading
 import time
 from collections.abc import Callable
 from datetime import UTC, datetime
@@ -1815,6 +1816,99 @@ def test_a_create_bd_cannot_answer_is_an_answer(tracker: Tracker, host: Host, mo
     assert said["slow"] == f"Nothing created: bd did not answer within {act.TIMEOUT} seconds"
     assert said["silent"].startswith("bd printed no bead id ('Created issue')")
     assert tracker.bd.beads == before
+
+
+# What bd refuses is said, and leaves no agent the board cannot reach.
+
+
+def test_a_session_bd_will_not_record_ends_its_agent_and_says_so(tracker: Tracker, host: Host, monkeypatch: pytest.MonkeyPatch, capsys):
+    bead = tracker.bd.create("one task")
+
+    def refuses_the_session(cwd: Path, argv: list[str], timeout: float) -> tuple[int, str]:
+        if any(word.startswith("av_session=") for word in argv):
+            return 1, "Error: database is locked"
+        return tracker.bd.run(argv), ""
+
+    monkeypatch.setattr(runs, "_run", refuses_the_session)
+
+    answer = act.step(tracker.project, "start", bead)
+
+    # Stop, Reply and Cancel find a task's agent by the session in its record: one with none there is not left running.
+    assert host.agents == {} and "av_session" not in meta(tracker, bead)
+    assert not answer.done and "bd would not record its session (bd update refused: Error: database is locked)" in answer.said
+    assert answer.said.endswith("Resume starts it again.") and shown(tracker.project, bead) == "stopped"
+    assert f"av: {bead}: its agent was stopped" in capsys.readouterr().out
+    # Once bd answers again, Resume starts a fresh agent, and its session is recorded.
+    monkeypatch.setattr(runs, "_run", lambda cwd, argv, timeout: (tracker.bd.run(argv), ""))
+    assert act.step(tracker.project, "resume", bead).done
+    assert meta(tracker, bead)["av_session"] == host.agent(bead)["session"] and shown(tracker.project, bead) == "working"
+
+
+def test_a_run_bd_will_not_record_says_what_became_of_the_task(tracker: Tracker, host: Host, monkeypatch: pytest.MonkeyPatch):
+    monkeypatch.setattr(runs, "_run", lambda cwd, argv, timeout: (1, "Error: database is locked"))
+    bead = tracker.bd.create("one task")
+
+    answer = act.step(tracker.project, "start", bead)
+
+    assert not answer.done and host.agents == {} and host.worktrees == {}
+    assert f"so nothing was started, and {bead} is open again." in answer.said and tracker.bd.beads[bead]["status"] == "open"
+    assert "was removed and its branch" in answer.said
+    # A bd that will not set the task back either: the answer says it is still in progress, as the tracker has it.
+    other, run = tracker.bd.create("other"), tracker.run
+    stuck = lambda project, argv: (1, "Error: database is locked") if argv[-2:] == ["--if-status", "in_progress"] else run(project, argv)  # noqa: E731
+    monkeypatch.setattr(act, "_bd", stuck)
+    answer = act.step(tracker.project, "start", other)
+    assert not answer.done and f"{other} is still in progress: bd could not set it back." in answer.said
+    assert tracker.bd.beads[other]["status"] == "in_progress"
+
+
+def test_a_hand_off_bd_will_not_forget_is_said(tracker: Tracker, host: Host, monkeypatch: pytest.MonkeyPatch):
+    bead = tracker.bd.create("one task")
+    assert act.step(tracker.project, "start", bead).done
+    assert act.step(tracker.project, "terminal", bead).done and meta(tracker, bead)["av_terminal"] == "copied"
+
+    def keeps_the_hand_off(cwd: Path, argv: list[str], timeout: float) -> tuple[int, str]:
+        return (1, "Error: database is locked") if "--unset-metadata" in argv else (tracker.bd.run(argv), "")
+
+    monkeypatch.setattr(runs, "_run", keeps_the_hand_off)
+
+    answer = act.step(tracker.project, "resume", bead)
+
+    # The agent is back, and the answer says the record still reads handed off, and what forgets it.
+    assert answer.done and host.agent(bead)["resumed"] and meta(tracker, bead)["av_terminal"] == "copied"
+    assert "could not be forgotten (bd update refused: Error: database is locked)" in answer.said
+
+
+def test_a_cancel_of_a_start_that_then_fails_stops_no_later_agent(tracker: Tracker, host: Host, monkeypatch: pytest.MonkeyPatch):
+    bead = tracker.bd.create("one task")
+    begun, over = threading.Event(), threading.Event()
+    start, statuses = host.start, host.statuses
+
+    def slow_then_refused(project, task, worktree, brief, harness, trust=False, on_change=None, on_alive=None):
+        begun.set()
+        over.wait(5)
+        return acp.Refusal("Sign in to codex in a terminal, then try again.")
+
+    monkeypatch.setattr(acp, "start", slow_then_refused)
+    monkeypatch.setattr(acp, "statuses", lambda project: statuses(project) | ({} if over.is_set() else {bead: {"status": "starting"}}))
+    answers: list[act.Answer] = []
+    # The Start press answers once its start is over, so when its thread ends the start has come to nothing.
+    press = threading.Thread(target=lambda: answers.append(act.step(tracker.project, "start", bead)))
+    press.start()
+    assert begun.wait(5)
+
+    cancelled = act.step(tracker.project, "cancel", bead)
+
+    assert cancelled.done and "Its agent was still starting: it is stopped once it has started." in cancelled.said
+    over.set()
+    press.join(5)
+    assert [a.done for a in answers] == [False] and "Sign in to codex" in answers[0].said and host.agents == {}
+    # The cancellation ended with the start it was for: the agent a later Resume starts keeps running.
+    monkeypatch.setattr(acp, "start", start)
+    assert act.step(tracker.project, "reopen", bead).done
+    resumed = act.step(tracker.project, "resume", bead)
+    assert resumed.done and "a fresh agent was briefed" in resumed.said
+    assert meta(tracker, bead)["av_session"] == host.agent(bead)["session"] and shown(tracker.project, bead) == "working"
 
 
 # Every test of this module starts no process but the two that read a real repository (its diff, and its origin) and

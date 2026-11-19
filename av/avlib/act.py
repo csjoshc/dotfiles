@@ -19,7 +19,8 @@ press the state does not offer is refused with the state named, so a stale page 
   brief to the task's subject and start its agent there in the background (acp). The session is
   recorded and the task's subject bound to it, so av requests on the task reach the agent. A worktree
   that cannot be made sets the task back to open; a start that fails leaves the worktree and the run,
-  and the task shows Failed.
+  and the task shows Failed. An agent whose session bd will not record is stopped at once, since no press
+  could reach it: the task shows Stopped, and Resume starts a fresh one.
 - Copy attach command hands the task's session over to the harness's own TUI in whatever terminal the
   user pastes it in: the server's agent is released before the answer, so one process writes the session
   at a time, and the answer is the command, `(cd '<worktree>' && <the row's resume command>)`, which the
@@ -299,14 +300,11 @@ def _start(project: Path, issue: dict, data: dict, press: _Press) -> Answer:
         return Answer(False, f"Nothing started: {said}")
     made = runs.make(project, bead)
     if isinstance(made, runs.Refusal):
-        back, _ = _said(project, ["bd", "update", bead, "--status", "open", "--if-status", "in_progress"])
-        again = "is open again" if back == 0 else "is still in progress: bd could not set it back"
-        return Answer(False, f"No worktree could be made, so {bead} {again}: {made.said}")
+        return Answer(False, f"No worktree could be made, so {bead} {_set_back(project, bead)}: {made.said}")
     run = replace(made, harness=name)
     if refused := runs.record(project, bead, run):
-        runs.teardown(project, run, delete_branch=True)
-        _said(project, ["bd", "update", bead, "--status", "open", "--if-status", "in_progress"])
-        return Answer(False, f"The run could not be recorded, so its worktree was removed and {bead} set back: {refused.said}")
+        gone = runs.teardown(project, run, delete_branch=True)
+        return Answer(False, f"The run could not be recorded ({refused.said}), so nothing was started, and {bead} {_set_back(project, bead)}. {gone.said}")
     brief = _brief(project, issue, run)
     subject = Path(board.task_subject(project, bead))
     try:
@@ -315,6 +313,12 @@ def _start(project: Path, issue: dict, data: dict, press: _Press) -> Answer:
     except OSError:  # the agent is given the brief all the same; the file is what requests are filed on
         pass
     return _launch(project, bead, run, brief, offer is not None, press.changed)
+
+
+def _set_back(project: Path, bead: str) -> str:
+    """Set a task whose start came to nothing back to open, and say which the tracker has it as now."""
+    back, _ = _said(project, ["bd", "update", bead, "--status", "open", "--if-status", "in_progress"])
+    return "is open again" if back == 0 else "is still in progress: bd could not set it back"
 
 
 def _brief(project: Path, issue: dict, run: runs.Run) -> str:
@@ -388,33 +392,49 @@ def reattach(project: Path, bead: str, harness: str, session: str, worktree: Pat
     return acp.reattach(project, bead, Path(worktree), session, harness, **_callbacks(project, changed))
 
 
-def _bound(project: Path, run: runs.Run, bead: str, session: str) -> None:
-    """A task's agent has its session: record it, and bind the task's subject to it, so av requests on the
-    task reach the agent. A task cancelled while its agent was starting has its agent stopped instead."""
+class _Unrecorded(acp.Refusal):
+    """A new session bd would not record: its agent was stopped, and the task shows Stopped."""
+
+
+def _bound(project: Path, run: runs.Run, bead: str, session: str | None) -> acp.Refusal | None:
+    """A start or a resume of a task's agent is over: `session` is the one it has, or None when it was refused.
+    A session is recorded, and the task's subject bound to it, so av requests on the task reach the agent. A task
+    cancelled while its agent was starting has its agent stopped instead; a start that was refused leaves no
+    agent to stop, and the cancellation ends with it, so it stops no agent started later. A new session bd will
+    not record is one no press could reach, since Stop and Cancel find a task's agent by the session in its
+    record: its agent is stopped, and that is the answer (`_Unrecorded`). A session continued is recorded already."""
     key = (str(project), bead)
     with _LOCK:
         cancelled = key in _CANCELLED
         _CANCELLED.discard(key)
-        _TOUCHED[key] = _now()
+        if session:
+            _TOUCHED[key] = _now()
+    if session is None:
+        return None
     if cancelled:
         acp.stop(session)
-        return
-    runs.record(project, bead, replace(run, session=session))
+        return None
+    refused = runs.record(project, bead, replace(run, session=session))
+    if refused and session != run.session:
+        acp.stop(session)
+        print(f"av: {bead}: its agent was stopped, since its session {session} could not be recorded: {refused.said}", flush=True)
+        return _Unrecorded(refused.said)
     registry.note_session(session, acp.HARNESSES[run.harness].binary, cwd=run.worktree)
     registry.bind(board.task_subject(project, bead), session)
+    return None
 
 
-def _background(begin: Callable[[], Any], then: Callable[[str], None]) -> Any:
-    """Run `begin` (acp.start or acp.resume) on a thread of its own, `then` given the session it answers,
-    and its answer within START_WAIT; None while it still starts."""
+def _background(begin: Callable[[], Any], then: Callable[[str | None], acp.Refusal | None]) -> Any:
+    """Run `begin` (acp.start or acp.resume) on a thread of its own, then `then` with the session it answers, or
+    with None when it was refused, and answer within START_WAIT: `then`'s refusal, else `begin`'s answer; None
+    while it still starts."""
     box: list[Any] = []
     done = threading.Event()
 
     def run() -> None:
         got = begin()
-        if not isinstance(got, acp.Refusal):
-            then(got if isinstance(got, str) else got[0])
-        box.append(got)
+        refused = then(None if isinstance(got, acp.Refusal) else got if isinstance(got, str) else got[0])
+        box.append(refused or got)
         done.set()
 
     threading.Thread(target=run, daemon=True).start()
@@ -433,6 +453,9 @@ def _launch(project: Path, bead: str, run: runs.Run, brief: str, trust: bool, ch
     )
     if got is None:
         return Answer(True, f"{run.harness} is starting on {bead} in {run.worktree}; the board shows Starting until it works.")
+    if isinstance(got, _Unrecorded):
+        return Answer(False, f"{run.harness} started on {bead} and was stopped again: bd would not record its session ({got.said}), and no press "
+                             f"reaches an agent the tracker does not name. The worktree at {run.worktree} and its run stay; Resume starts it again.")
     if isinstance(got, acp.Refusal):
         return Answer(False, f"{run.harness} did not start: {got.said}. The worktree at {run.worktree} and its run stay; Try again starts it again.")
     return Answer(True, f"{run.harness} is working on {bead} in {run.worktree}, on the branch {run.branch}.")
@@ -501,8 +524,9 @@ def _resume(project: Path, issue: dict, data: dict, press: _Press) -> Answer:
     if isinstance(run, Answer):
         return run
     back = _continue(project, issue, run, RESUME_TEXT, press.changed)
-    if back.done and board.handed(issue):
-        runs.forget(project, press.bead, [board.TERMINAL])
+    if back.done and board.handed(issue) and (refused := runs.forget(project, press.bead, [board.TERMINAL])):
+        kept = f"Its hand-off to a terminal could not be forgotten ({refused.said}), so it reads Handed to a terminal again once it stops; a Resume then forgets it."
+        return Answer(True, f"{back.said} {kept}")
     return back
 
 
