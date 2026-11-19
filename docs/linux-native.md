@@ -91,14 +91,16 @@ Restrict SSH to intended clients in the tailnet policy and keep the tested OpenS
 The Rex setup needs no public port or additional Tailscale node.
 [Upstream SSH access](https://www.superlogical.com/rex/docs/linux/remote-access#ssh)
 
-On the Mac, join the Pi's tailnet and run `dt remote` to install the verified `pi-av` SSH alias and start the browser tunnel.
-The repo's Mac Rex config declares **Pi 400** at `ssh://pi-av`.
+Join the Pi's tailnet and run `dt remote` to install the verified `pi-400` SSH alias and start the browser tunnel.
+From WSL, the command configures the alias for both Linux `ssh` and Windows `ssh.exe`.
+The repo's Mac Rex config declares **Pi 400** at `ssh://pi-400`.
+Run `dt remote` again to update a previous installation, and change any manually saved Rex endpoint to `ssh://pi-400`.
 Run `rex config reload` if Rex was already running, then select **Pi 400**.
 Use matching Rex preview builds that support `rex.host`.
 The official Rex CLI on Windows or Linux can list and control the same Rex sessions from a WezTerm or Herdr shell:
 
 ```sh
-rex -S ssh://user@pi-tailnet-name ls
+rex -S ssh://pi-400 ls
 ```
 
 Rex for Mac renders Rex blocks. The CLI exposes session and block operations.
