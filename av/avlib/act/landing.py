@@ -3,7 +3,7 @@ before a merge, `merge`, its clean-up (`_cleaned`) and `fast_forward`.
 
 A merge is not undone. `merge` runs gh's merge call only for the number of the pull the task tracks
 as the board finds it (the tracker's own ref, else the pull on its run's branch), after reading the
-pull again and checking it, and server.py reaches it only from the Confirm button of av's own panel.
+pull again and checking it, and routes/board_posts.py reaches it only from the Confirm button of av's own panel.
 Nothing a page says but a bead id is part of it. A local process can post what that button posts, so
 the Confirm is not proof of who pressed it: the last thing before the call is the owner's passkey
 (passkey.py), an assertion over a challenge issued for that pull's repo, number and head.

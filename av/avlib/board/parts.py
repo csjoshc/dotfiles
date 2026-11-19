@@ -98,7 +98,7 @@ def _merge_button(bead: str, why: str = "") -> str:
     """The button that opens the merge of the pull request a bead tracks. It merges nothing: av's
     bridge reports the press, and the shell's panel, outside this page, shows the pull as the server
     read it, with the Confirm that merges. The button holds the bead and no address or number: the
-    server finds the pull by the tracker's own ref (act.py), so nothing this page says names one.
+    server finds the pull by the tracker's own ref (act/landing.py), so nothing this page says names one.
     `why` is the reason no merge can run here (passkey.available): the button is disabled and says it."""
     label = f"Merge the pull request of {bead}: {why or 'the panel asks you to confirm'}"
     off = f' disabled title="{escape(why)}"' if why else ""

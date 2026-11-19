@@ -14,7 +14,7 @@ bead, the run record a start from the board leaves in its metadata (`RUN_KEYS`),
 one its ref names, else the one of its run's branch) and its live agent. The side panel offers only the
 actions that state allows (`actions`), each beside the sentence that says what it will change
 (`ACTIONS`). A press is reported to the av server, which runs the action from its verb and the bead,
-after checking the task's state offers it now (act.py). A press on Start, Trust and start, Cancel or
+after checking the task's state offers it now (the act package). A press on Start, Trust and start, Cancel or
 Merge runs nothing by itself: av's panel opens beside the page, where Start picks the agent's harness,
 Cancel lists what it will stop, close, remove and keep, and Merge shows the pull, each acting on its own
 button there. A press on the fix beside a finding in Needs attention runs that fix's one bd call. Any

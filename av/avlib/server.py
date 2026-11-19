@@ -15,7 +15,7 @@ and quiet threads are reaped, and journals no page or binding names are deleted.
 Every board among the pages is refreshed every few minutes (sweep_boards), open or not.
 When its code on disk changed and no request and no agent's turn is in flight, the server hands its
 listening sockets to a process running the new code and leaves once that one serves (restart_when_idle).
-It owns the agent process of each task it started (acp.py) for its life: leaving ends them, and their
+It owns the agent process of each task it started (the acp package) for its life: leaving ends them, and their
 tasks show Stopped until resumed. A handover first records the live ones, and the next process continues
 their sessions with no prompt (reattach_agents). GET /api/tasks answers their statuses to a board's watcher.
 """

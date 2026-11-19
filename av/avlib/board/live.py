@@ -1,7 +1,7 @@
 """Keeping a board's page live: `refresh` applies the sweep's safe fixes and writes the pages again
 when the tracker moved, `watch` is the loop that calls it, one per board, and `ensure_watcher` starts
 that loop as a process of its own unless one holds the board's lock (`watch_running`). The loop and
-`ensure_watcher` read `refresh` and `watch_running` here: replacing one on the package reaches act.py
+`ensure_watcher` read `refresh` and `watch_running` here: replacing one on the package reaches act/press.py
 and the server, not them. Of the board's modules it imports only paths, state, inputs, view and repos.
 """
 

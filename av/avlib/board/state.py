@@ -19,7 +19,7 @@ _LIVE = sweep.LIVE
 # so other keys there survive: its worktree, branch, base, harness and ACP session id. A bead has a run
 # when `av_branch` is set; `av_harness` may be set before one, to choose the task's harness.
 RUN_KEYS = ("av_worktree", "av_branch", "av_base", "av_harness", "av_session")
-# Set beside the run record when a task's conversation was handed to a terminal (Copy attach command, act.py),
+# Set beside the run record when a task's conversation was handed to a terminal (Copy attach command, act/handoff.py),
 # until Resume takes it back. Its value is "copied"; an older av kept the terminal tab it opened there.
 TERMINAL = "av_terminal"
 DEFAULT_HARNESS = "codex"

@@ -1,6 +1,6 @@
 """What a board is made from (`collect`): the tracker (`bd export`, `bd ready`), the ticket files its
 tasks name, their pull requests, their agents, and the exports kept of the tracker. Every bd call of
-the board goes through `_bd`, and act.py reads the tracker through it too, so a test replaces that one
+the board goes through `_bd`, and act/press.py reads the tracker through it too, so a test replaces that one
 binding for both. Of the board's modules it imports only paths and state.
 """
 

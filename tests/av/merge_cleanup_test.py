@@ -5,7 +5,7 @@ one as `origin`, a clone that stands in for GitHub's side of the merge, and the 
 task worktrees runs.make cuts. Only gh is replaced: its list and read of the pull (pulls._gh, pulls._view)
 and its merge call, which merges the pull's branch into origin's main from the other clone, as GitHub
 would. Every git call, the push that deletes the branch on origin included, is real and reaches only the
-bare repository here. The tracker is FakeBd, as in act_test.py.
+bare repository here. The tracker is FakeBd, as in act_support.py.
 """
 
 import json

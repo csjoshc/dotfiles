@@ -2,7 +2,7 @@
 attention runs, and the merge of a pull request a task tracks.
 
 Every write the server makes goes through this module (and the `runs` and `acp` modules it calls), and
-server.py only routes and checks who asks. A press names a verb and a bead id the project's tracker
+the routes package only routes and checks who asks. A press names a verb and a bead id the project's tracker
 holds, and nothing else a page wrote reaches a call: a Start may name a harness of acp's table, which is
 checked against it, a Trust and start the folder the panel showed, and an Allow or a Deny the permission
 request the card showed, each compared and never run. Two presses carry text the user typed in av's panel,

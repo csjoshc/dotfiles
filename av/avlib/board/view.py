@@ -109,7 +109,7 @@ def _table(data: dict, run: str, rows: list[tuple[dict, int]], history: bool = F
 
 
 # What the button beside a finding calls its verb. The av server runs that verb's one bd call on a press
-# (act.py has the calls).
+# (act/__init__.py has the calls).
 _RUNS = {"close": "Finish", "reclaim": "Reclaim", "release": "Release"}
 
 
@@ -134,7 +134,7 @@ def _new_task_button() -> str:
 
 
 # The verb of the button beside a finding, by the bd call its command makes: one safe call on one bead,
-# which the av server runs on a press (act.py). An export and a prune are of the whole tracker, and a
+# which the av server runs on a press (act/__init__.py). An export and a prune are of the whole tracker, and a
 # prune deletes for good: neither is run by one press. `bd update` is the release of a task in progress
 # that carries no lease, the only update the sweep hands over.
 _FIXES = {"close": "close", "reclaim": "reclaim", "update": "release"}

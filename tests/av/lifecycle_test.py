@@ -113,7 +113,7 @@ def world(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> World:
     monkeypatch.setattr(board.inputs, "_bd", lambda project, *args: made.bd.answer(project, *args))
     monkeypatch.setattr(pulls, "_gh", lambda project: made.listed(project))
     monkeypatch.setattr(pulls, "KEEP", 0.0)  # a walk changes the pulls between two looks
-    # A press refreshes the board (act.py): that refresh measures from the tracker's time, like every look here.
+    # A press refreshes the board (act/press.py): that refresh measures from the tracker's time, like every look here.
     refresh = board.refresh
     monkeypatch.setattr(board, "refresh", lambda project, path=None, now=None: refresh(project, path, now or made.bd.now))
     return made
