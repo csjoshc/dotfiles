@@ -921,8 +921,8 @@ class Host:
         monkeypatch.setattr(act.lifecycle, "_uncommitted", lambda worktree: list(self.dirty.get(str(worktree), [])))
         # contract: av/avlib/act/lifecycle.py, _on_origin(project, branch) -> bool: whether origin holds the branch.
         monkeypatch.setattr(act.lifecycle, "_on_origin", lambda project, branch: branch in self.origin)
-        # contract: av/avlib/act/__init__.py, _outlives(pid) -> bool: whether a process of the group the stopped agent led is there.
-        monkeypatch.setattr(act, "_outlives", lambda pid: pid in self.outliving)
+        # contract: av/avlib/act/landing.py, _outlives(pid) -> bool: whether a process of the group the stopped agent led is there.
+        monkeypatch.setattr(act.landing, "_outlives", lambda pid: pid in self.outliving)
         # contract: av/avlib/act/lifecycle.py, _using(worktree) -> [(name, pid)] | str: the processes whose cwd is in the worktree.
         monkeypatch.setattr(act.lifecycle, "_using", lambda worktree: list(self.users.get(str(worktree), [])))
         monkeypatch.setattr(pulls, "_gh", lambda project: json.dumps(self.pulls))
