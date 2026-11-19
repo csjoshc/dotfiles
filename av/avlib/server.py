@@ -1,5 +1,7 @@
-"""The three loopback listeners. What they do with a request for a thread is in deliver.py; what the
-three share is in routes/common.py, and what a board's shell posts in routes/board_posts.py.
+"""The three loopback listeners: their sweeps and watchers, the handover onto changed code, and `listen`,
+which pairs each port with its handler. The handlers are in routes/ (api.py, shell.py, frame.py), with
+what the three share in routes/common.py and what a board's shell posts in routes/board_posts.py. What
+they do with a request for a thread is in deliver.py.
 
 API (7530): bearer token on every request — the fix for ah's open control plane.
 Shell (7531): signed page ids are capabilities for their own thread only. A markdown doc is on
@@ -22,12 +24,9 @@ from __future__ import annotations
 
 import json
 import os
-import queue
 import socket
 import threading
 import time
-import urllib.parse
-import urllib.request
 from collections.abc import Callable, Sequence
 from http.server import ThreadingHTTPServer
 from pathlib import Path
@@ -37,44 +36,17 @@ from avlib import (
     acp,
     act,
     board,
-    content,
     core,
     deliver,
     harness,
-    pages,
-    passkey,
     registry,
     render,
     restart,
     subjects,
     threads,
-    transport,
 )
-from avlib.routes import board_posts, common
-from avlib.routes.board_posts import (
-    _changes,
-    _create,
-    _create_plan,
-    _is_board,
-    _merge,
-    _plan,
-    _pull,
-    _register,
-    _reply,
-    _step,
-)
-from avlib.routes.common import (
-    MIME,
-    VERSION,
-    _body,
-    _choose,
-    _file_in,
-    _frame_address,
-    _from_its_shell,
-    _Handler,
-    _host_ok,
-    theme,
-)
+from avlib.routes import api, board_posts, common, frame, shell
+from avlib.routes.common import VERSION
 
 # --- watchers: doc mtime -> re-render; page dir mtime -> reload -------------------
 
@@ -352,393 +324,7 @@ def reattach_agents(wait: float = 0.0) -> None:
         thread.join()
 
 
-# --- HTTP handlers ---------------------------------------------------------------
-
-
-class Api(_Handler):
-    def _ok(self, data: Any) -> None:
-        self.send_response(200)
-        self.send_header("Content-Type", "application/json")
-        self.end_headers()
-        self.wfile.write(json.dumps(data).encode())
-
-    def _guard(self) -> bool:
-        if not _host_ok(self, core.api_port()):
-            self._reject(403, "bad host")
-            return False
-        if not core.check_bearer(self.headers.get("Authorization")):
-            self._reject(401, "unauthorized")
-            return False
-        return True
-
-    def do_GET(self) -> None:
-        if not self._guard():
-            return
-        parsed = urllib.parse.urlparse(self.path)
-        qs = urllib.parse.parse_qs(parsed.query)
-        try:
-            if parsed.path == "/health":
-                return self._ok({"ok": True, "version": VERSION})
-            if parsed.path == "/api/pending":
-                return self._ok({"requests": deliver.pending(deliver.thread_of({name: values[0] for name, values in qs.items()}))})
-            if parsed.path == "/api/agents":
-                block = qs.get("block", [""])[0]
-                data = registry.load()
-                return self._ok(
-                    {
-                        "sessions": [
-                            {
-                                "id": sid,
-                                "cwd": data["sessions"].get(sid, {}).get("cwd"),
-                                "seen": data["sessions"].get(sid, {}).get("seen"),
-                            }
-                            for sid in registry.sessions_in(block)
-                        ]
-                    }
-                )
-            if parsed.path == "/api/threads":
-                return self._ok({"threads": deliver.thread_rows()})
-            if parsed.path == "/api/tasks":
-                return self._ok(acp.held(qs["project"][0]))
-            return self._reject(404, "not found")
-        except (KeyError, IndexError, ValueError) as e:
-            return self._reject(400, str(e))
-
-    def do_POST(self) -> None:
-        if not self._guard():
-            return
-        parsed = urllib.parse.urlparse(self.path)
-        try:
-            body = _body(self)
-            if parsed.path == "/api/show":
-                return self._ok(
-                    deliver.show(
-                        deliver.row_of(body),
-                        body.get("harness"),
-                        body.get("session_id"),
-                        body.get("rex_block"),
-                        body.get("pid"),
-                        body.get("agent"),
-                        body.get("config_dir"),
-                        deliver.route_of(body["url"]) if "url" in body else "/",
-                    )
-                )
-            if parsed.path == "/api/request":
-                return self._ok(
-                    deliver.submit_request(deliver.thread_of(body), body["kind"], body["text"], body.get("args"), body.get("replyTo"))
-                )
-            if parsed.path == "/api/respond":
-                deliver.respond(deliver.thread_of(body), body["phase"], body.get("ids") or [], body.get("text"))
-                return self._ok({})
-            if parsed.path == "/api/hook":
-                notices = deliver.handle_hook(
-                    body.get("event", ""),
-                    harness.check(body.get("harness")),
-                    body.get("session_id", ""),
-                    body.get("rex_block"),
-                    body.get("cwd"),
-                    body.get("pid"),
-                    body.get("socket"),
-                    body.get("config_dir"),
-                )
-                return self._ok({"notices": notices})
-            if parsed.path == "/api/send":
-                return self._ok(self._send(body))
-            return self._reject(404, "not found")
-        except (KeyError, ValueError) as e:
-            return self._reject(400, str(e))
-        except OSError as e:
-            return self._reject(502, str(e))
-
-    def _send(self, body: dict[str, Any]) -> dict[str, Any]:
-        """`av message send`: a comment into a file's thread, or a plain message to a
-        pane's agent (what a fresh plugin would call)."""
-        text = body.get("text", "")
-        if not text:
-            raise ValueError("send: empty text")
-        if body.get("file"):
-            path = str(Path(body["file"]).resolve())
-            kind = "comment" if (body.get("selection") or body.get("lines")) else "chat"
-            args = {k: body[k] for k in ("selection", "lines") if body.get(k)}
-            header = (
-                "From the user, through av: treat it as typed here and answer "
-                "in the terminal, not with SendMessage.\n\n"
-            )
-            return deliver.submit_request(path, kind, header + text, args)
-        block, agent = body.get("block"), body.get("agent")
-        if not block:
-            raise ValueError("send: --file or a Rex block is required")
-        sid, _ = deliver.pane_session(block, agent)
-        row = registry.session(sid) if sid else None
-        # A pull harness reads requests from a file's thread; a bare message has none to wait in.
-        if not sid or not row or row["harness"] in harness.PULL or not harness.reachable(sid, row):
-            return {"agentConnected": False}
-        header = "From the user, through av: treat it as typed here.\n\n"
-        harness.post(sid, row, header + text)
-        return {"agentConnected": True}
-
-
-# What a page's shell posts besides a request, by route: each reads the page's row and the post's body.
-_POSTS: dict[str, Callable[[str, dict[str, Any]], dict[str, Any]]] = {
-    "/act": _step,
-    "/cancel-plan": lambda row, body: _plan(row, body, act.cancel_plan),
-    "/create": _create,
-    "/create-plan": _create_plan,
-    "/diff": _changes,
-    "/merge": _merge,
-    "/pull": _pull,
-    "/register": _register,
-    "/reply": _reply,
-    "/start-plan": lambda row, body: _plan(row, body, act.start_plan),
-    "/theme": lambda row, body: _choose(body),
-}
-
-
-class Page(_Handler):
-    def _passkey(self) -> None:
-        """The passkey window, under `localhost` on the shell port and no other host: GET /passkey/<challenge>
-        is its page, while the challenge is good and unanswered, and its POST is the browser's answer, kept
-        for the panel's post that waits on it (passkey.deliver). The page's own script alone may post it,
-        as a shell's alone posts to its page (_from_its_shell). Nothing else answers under this host."""
-        path = self.path.split("?")[0]
-        ticket = path.removeprefix("/passkey/") if path.startswith("/passkey/") else ""
-        if not ticket or "/" in ticket:
-            return self._reject(404, "not found")
-        if self.command == "GET":
-            options, issued = passkey.options_of(ticket), passkey.bound(ticket)
-            if options is None or issued is None:
-                return self._reject(404, "no such passkey request: it was answered, or it expired; start again from the board")
-            return self._html(pages.passkey_page(issued[0], issued[1], options))
-        if not _from_its_shell(self):
-            return self._reject(403, "only the passkey window answers its challenge")
-        try:
-            refused = passkey.deliver(ticket, _body(self))
-        except ValueError as e:
-            return self._reject(400, str(e))
-        if refused:
-            return self._reject(400, refused)
-        self.send_response(200)
-        self.send_header("Content-Type", "application/json")
-        self.end_headers()
-        self.wfile.write(json.dumps({"done": True}).encode())
-
-    def _subject(self) -> tuple[str, str] | None:
-        """(signed, subject) if the URL carries a valid capability and the request came under its page's
-        own host: the page's hostname for an HTML page, 127.0.0.1 for a doc and for a URL that names no page."""
-        # A route starts /p/<signed id>. A request target need not start with a slash, and one that does not
-        # names no route: the redirect below is built from the target, and must lead to no other host.
-        routed = self.path.startswith("/p/")
-        signed = self.path.split("/")[2].split("?")[0] if routed else ""
-        page_id = core.verify(signed)
-        subject = registry.load_pages().get(page_id) if page_id else None
-        loopback = f"{core.HOST}:{core.page_port()}"
-        own = content.shell_host(page_id, subject) if page_id and subject else loopback
-        host = self.headers.get("Host", "")
-        if host != own:
-            # A tab opened before HTML pages had hostnames is at 127.0.0.1: its page is sent on to the
-            # hostname. No other route of the page answers there, and nothing answers under any other host.
-            if host == loopback and self.command == "GET" and self._rest(signed) in ("", "/"):
-                self.send_response(302)
-                self.send_header("Location", f"http://{own}{self.path}")
-                self.end_headers()
-            else:
-                self._reject(403, "bad host")
-            return None
-        if not routed:
-            self._reject(404, "not found")
-            return None
-        if not page_id:
-            self._reject(403, "bad page id")
-            return None
-        if not subject:
-            self._reject(404, "no such page")
-            return None
-        return signed, subject
-
-    def _rest(self, signed: str) -> str:
-        """What follows /p/<signed> in the URL's path: the route within the page."""
-        return self.path.split(f"/p/{signed}", 1)[1].split("?")[0]
-
-    def _html(self, html: str) -> None:
-        """Answer with a shell page. No page may put a shell in a frame, where it could lay its own
-        content over the panel and have the user's clicks land on Send. Its address holds the signed id,
-        so no other site is told it: a link or an image in a doc carries no referrer. `same-origin`, not
-        `no-referrer`, under which the shell's own POSTs would say `Origin: null` and be refused."""
-        self.send_response(200)
-        self.send_header("Content-Type", "text/html; charset=utf-8")
-        self.send_header("Content-Security-Policy", "frame-ancestors 'none'")
-        self.send_header("Referrer-Policy", "same-origin")
-        self.end_headers()
-        self.wfile.write(html.encode())
-
-    def do_GET(self) -> None:
-        if self.headers.get("Host", "") == f"{passkey.RP_ID}:{core.page_port()}":
-            return self._passkey()
-        resolved = self._subject()
-        if not resolved:
-            return
-        signed, row = resolved
-        subject = subjects.read(row)
-        rest = self._rest(signed)
-
-        if rest == "/events":
-            return self._sse(signed, deliver.thread_key(row))
-        # The files beside a file. An app has none: what its page loads, its frame host serves.
-        if rest.startswith("/asset/") and isinstance(subject, subjects.File):
-            return self._asset(Path(subject.path).parent, rest[len("/asset/") :])
-        if rest.startswith("/client/"):
-            return self._asset(common.CLIENT, rest[len("/client/") :])
-        if rest in ("", "/"):
-            query = urllib.parse.parse_qs(urllib.parse.urlparse(self.path).query)
-            chat = query.get("chat", ["on"])[0] != "off"
-            if isinstance(subject, subjects.App):
-                # Anyone can write the shell's URL. Only a route that starts with a slash is taken: what
-                # came before the first slash of the frame's address would be read as part of its host.
-                route = query.get("route", ["/"])[0]
-                at = route if route.startswith("/") else "/"
-                # The page is told it shows an app: it opens in normal use, and its comments keep their route.
-                address = _frame_address(signed, at)
-                return self._html(pages.framed_page(subjects.shown(subject), address, signed, chat, app=True, theme=theme()))
-            path = Path(subject.path)
-            try:
-                if render.kind_of(path) == "doc":
-                    return self._html(pages.doc_page(path.name, render.render_markdown(path), signed, chat, theme()))
-                address = _frame_address(signed, f"/{urllib.parse.quote(path.name)}")
-                steps = act.CLIENT if _is_board(row) else None
-                return self._html(pages.framed_page(path.name, address, signed, chat, steps=steps, theme=theme()))
-            except (OSError, RuntimeError, ValueError) as e:
-                return self._reject(500, str(e))
-        return self._reject(404, "not found")
-
-    def _asset(self, root: Path, rel: str) -> None:
-        target = _file_in(root, rel)
-        if target is None:
-            return self._reject(404, "not found")
-        self.send_response(200)
-        self.send_header("Content-Type", MIME.get(target.suffix.lower(), "application/octet-stream"))
-        # SVG can carry script; serve every asset as an unattached resource.
-        self.send_header("Content-Security-Policy", "sandbox")
-        self.end_headers()
-        self.wfile.write(target.read_bytes())
-
-    def do_POST(self) -> None:
-        if self.headers.get("Host", "") == f"{passkey.RP_ID}:{core.page_port()}":
-            return self._passkey()
-        resolved = self._subject()
-        if not resolved:
-            return
-        signed, row = resolved
-        rest = self._rest(signed)
-        if rest != "/request" and rest not in _POSTS:
-            return self._reject(404, "not found")
-        # Before anything is read or run. A merge is not undone, and this is all that tells the Confirm
-        # button of the shell's panel from a script of the framed page: see _from_its_shell.
-        if not _from_its_shell(self):
-            return self._reject(403, "only the page's own shell files a request, runs a step, merges or sets the theme")
-        subject = deliver.thread_key(row)
-        try:
-            body = _body(self)
-            if rest in _POSTS:
-                result = _POSTS[rest](row, body)
-            elif "requests" in body:
-                result = deliver.submit_requests(subject, body["requests"])
-            else:
-                result = deliver.submit_request(subject, body["kind"], body["text"], body.get("args"), body.get("replyTo"))
-            self.send_response(200)
-            self.send_header("Content-Type", "application/json")
-            self.end_headers()
-            self.wfile.write(json.dumps(result).encode())
-        except (KeyError, ValueError) as e:
-            return self._reject(400, str(e))
-
-    def _sse(self, signed: str, subject: str) -> None:
-        self._uncount()
-        self.send_response(200)
-        self.send_header("Content-Type", "text/event-stream")
-        self.send_header("Cache-Control", "no-cache")
-        self.send_header("Connection", "keep-alive")
-        self.end_headers()
-        q = deliver.subscribe(signed)
-        snap = deliver.thread_snapshot(subject)
-        snap["replay"] = True
-        q.put(("thread", snap))
-        try:
-            while q in deliver.SUBSCRIBERS.get(signed, []):
-                try:
-                    event, data = q.get(timeout=25)
-                    self.wfile.write(f"event: {event}\ndata: {json.dumps(data)}\n\n".encode())
-                except queue.Empty:
-                    self.wfile.write(b": ping\n\n")
-                self.wfile.flush()
-        except (BrokenPipeError, ConnectionResetError, OSError):
-            pass
-        finally:
-            deliver.unsubscribe(signed, q)
-
-
-class Content(_Handler):
-    """The content port: a framed page's content, under that page's own hostname and no other, for a
-    frame to load. An HTML file's directory is served by GET only, the file at /<its file name> like
-    any file beside it. An app page takes every method: each request goes on to the app. Under either
-    kind of page the reserved prefix is av's client files, by GET only."""
-
-    def _page(self) -> tuple[str, str] | None:
-        """(page id, stored subject) of the page the Host header names, when it names one."""
-        known = registry.load_pages()
-        page_id = content.named_page(self.headers.get("Host", ""), known, core.content_port())
-        return (page_id, known[page_id]) if page_id else None
-
-    def _forward(self, page_id: str, spelling: str, app: subjects.App) -> None:
-        self._uncount()
-        frame_host = f"{content.hostname(page_id)}:{core.content_port()}"
-        transport.serve(self, frame_host, f"http://{content.shell_host(page_id, spelling)}", app.origin, core.ports())
-
-    def do_GET(self) -> None:
-        page = self._page()
-        if page is None:
-            return self._reject(403, "bad host")
-        page_id, spelling = page
-        subject = subjects.read(spelling)
-        path = self.path.split("?")[0]
-        # The reserved prefix is the client's, whatever the page's directory holds under that name,
-        # and whatever its app answers there: the app is not asked.
-        if path.startswith(content.PREFIX):
-            target = _file_in(common.CLIENT, path[len(content.PREFIX) :])
-        elif isinstance(subject, subjects.App):
-            return self._forward(page_id, spelling, subject)
-        else:
-            target = _file_in(Path(subject.path).parent, path[1:])
-        if target is None:
-            return self._reject(404, "not found")
-        body = target.read_bytes()
-        self.send_response(200)
-        if content.is_html(target):
-            body = content.add_bridge(body)
-            # No charset: the document says which it is in.
-            self.send_header("Content-Type", "text/html")
-            # Only the page's own shell may put it in a frame.
-            shell = content.shell_host(page_id, spelling)
-            self.send_header("Content-Security-Policy", f"frame-ancestors http://{shell}")
-        else:
-            self.send_header("Content-Type", MIME.get(target.suffix.lower(), "application/octet-stream"))
-        self.end_headers()
-        self.wfile.write(body)
-
-    def __getattr__(self, name: str) -> Any:
-        # The base class asks for do_<METHOD> and answers 501 when there is none. This class has
-        # do_GET alone, and one answer to the lookup of any other.
-        if name.startswith("do_"):
-            return self._not_get
-        raise AttributeError(name)
-
-    def _not_get(self) -> None:
-        """Any method but GET: an app page takes it, and nothing else does, as before there were apps.
-        The reserved prefix is no part of an app: there it is refused as a file page refuses it."""
-        page = self._page()
-        subject = subjects.read(page[1]) if page else None
-        if page and isinstance(subject, subjects.App) and not self.path.startswith(content.PREFIX):
-            return self._forward(page[0], page[1], subject)
-        self.send_error(501, f"Unsupported method ({self.command!r})")
+# --- the listeners: each port and its handler -------------------------------------
 
 
 def listen(inherited: Sequence[int] = ()) -> list[ThreadingHTTPServer]:
@@ -749,7 +335,7 @@ def listen(inherited: Sequence[int] = ()) -> list[ThreadingHTTPServer]:
     bound: list[ThreadingHTTPServer] = []
     if inherited and len(inherited) != len(core.ports()):
         raise RuntimeError(f"cannot listen on {core.HOST}:{core.api_port()}: {len(inherited)} sockets handed over")
-    for i, (port, handler) in enumerate(zip(core.ports(), (Api, Page, Content), strict=True)):
+    for i, (port, handler) in enumerate(zip(core.ports(), (api.Api, shell.Page, frame.Content), strict=True)):
         try:
             if inherited:
                 httpd = ThreadingHTTPServer((core.HOST, port), handler, bind_and_activate=False)
