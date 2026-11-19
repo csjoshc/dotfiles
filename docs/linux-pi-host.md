@@ -45,7 +45,8 @@ Each remaining step is one branch and merges on its own.
    `utils/lib/rex.sh` and `rex_status` write and check app settings only on macOS, behind an explicit check.
    Acceptance: a Linux test beside `tests/bootstrap/rex_setup_test.py`; the watcher and notify-router tests with a Linux input; every Mac Rex test unchanged.
 2. **Host steps, drift checks and docs.**
-   The `BOM.md` section below, three `dt` components with no apply (Tailscale with SSH, linger, Rex server), `PARITY.md` and the native Linux pages.
+   `dt` has four read-only rows: `linux-tailscale`, `linux-rex`, `linux-paseo` and `linux-host`.
+   The `BOM.md` host section remains open.
 3. **Acceptance on the Pi**, with the output recorded in the pull request that marks the BOM section verified.
 
 ## Host steps for `BOM.md`

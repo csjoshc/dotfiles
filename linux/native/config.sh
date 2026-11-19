@@ -2,6 +2,7 @@
 . "$REPO/linux/lib/config.sh"
 . "$REPO/utils/lib/links.sh"
 . "$REPO/utils/lib/status.sh"
+. "$REPO/linux/native/host.sh"
 
 LINUX_PACKAGE_DIR=$REPO/linux/native
 # The Linux zshrc uses native commands. WSL's tmux config and GUI helpers stay WSL-only.
@@ -30,43 +31,22 @@ native_linux_setup() {
 }
 
 native_paseo_startup() {
-  local dir="${XDG_CONFIG_HOME:-$HOME/.config}/systemd/user"
-  local unit="$dir/paseo.service" marker='# Managed by dotfiles native Linux bootstrap'
-  local node_dir
-  # A saved daemon configuration opts this account into starting Paseo.
-  [[ -f $HOME/.paseo/config.json && -x $HOME/.local/bin/paseo ]] || return 0
+  local unit="$NATIVE_USER_UNIT_DIR/$NATIVE_PASEO_UNIT" text
+  native_paseo_installed || return 0
   if ((DRY)); then
     printf 'would enable and start Paseo through systemd --user\n'
     return 0
   fi
-  if [[ -L $unit || ( -e $unit && $(head -n 1 "$unit") != "$marker" ) ]]; then
+  if [[ -L $unit || ( -e $unit && $(head -n 1 "$unit") != "$NATIVE_PASEO_MARKER" ) ]]; then
     printf 'paseo: existing unit is managed separately: %s\n' "$unit" >&2
     return 1
   fi
   linux_runtime_path || return
-  node_dir=$(command -v node) || return
-  node_dir=${node_dir%/*}
-  node_dir=${node_dir//%/%%}
-  node_dir=${node_dir//\\/\\\\}
-  node_dir=${node_dir//\"/\\\"}
+  text=$(native_paseo_unit_text) || return
   loginctl enable-linger "$(id -un)" || return
-  mkdir -p -- "$dir" || return
-  cat > "$unit" <<EOF || return
-$marker
-[Unit]
-Description=Paseo daemon
-StartLimitIntervalSec=0
-
-[Service]
-Environment="PATH=%h/.local/bin:$node_dir:/usr/local/bin:/usr/bin:/bin"
-ExecStart=%h/.local/bin/paseo daemon run
-Restart=on-failure
-RestartSec=10s
-
-[Install]
-WantedBy=default.target
-EOF
-  systemctl --user daemon-reload && systemctl --user enable --now paseo.service
+  mkdir -p -- "$NATIVE_USER_UNIT_DIR" || return
+  printf '%s\n' "$text" > "$unit" || return
+  systemctl --user daemon-reload && systemctl --user enable --now "$NATIVE_PASEO_UNIT"
 }
 
 # npm tools go under ~/.local here (linux/lib/packages.sh), and so must Freebuff's launcher: npm's own

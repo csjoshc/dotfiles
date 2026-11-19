@@ -531,7 +531,7 @@ def lint_main(argv: list[str]) -> int:
 
 
 PROBLEM_LINES_SHOWN = 15  # per component in text mode
-ADVICE = ("secrets:", "outdated:")  # check lines shown even when the component is ok
+ADVICE = ("secrets:", "outdated:", "headroom:")  # check lines shown even when the component is ok
 
 
 def render_text(result: dict[str, Any]) -> str:

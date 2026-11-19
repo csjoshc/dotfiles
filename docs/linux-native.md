@@ -64,6 +64,7 @@ Leave the relay off.
 If you previously started Paseo by hand, run `paseo daemon stop` before switching to systemd.
 Run `dt setup --no-packages --no-sync` as the SSH user to enable and start the service once the configuration exists.
 On later boots, systemd runs Paseo before login and retries failed starts while the Tailscale address comes up.
+Run `dt` to see `linux-paseo` and the `linux-host` row for failed user units and headroom.
 Use `systemctl --user status paseo.service` and `journalctl --user -u paseo.service` to inspect it.
 In Paseo for Android, add a direct connection using that address, port and password while connected to Tailscale.
 A plain SSH shell is still available using the Pi's Linux account, which may differ from the client machine's account.
@@ -86,6 +87,7 @@ rex --timeout 30s server status
 ```
 
 Expect `Linger=yes` and an enabled, active socket.
+The `linux-rex` row in `dt` checks these settings.
 The personal UNIX socket is reached through the existing OpenSSH connection over the tailnet.
 Restrict SSH to intended clients in the tailnet policy and keep the tested OpenSSH route available for recovery.
 The Rex setup needs no public port or additional Tailscale node.
