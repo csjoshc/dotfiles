@@ -32,7 +32,8 @@ from fake_bd import FakeBd  # noqa: E402
 sys.path.insert(0, str(Path(__file__).resolve().parent / "fixtures" / "webauthn"))
 import make_fixtures  # noqa: E402
 
-# The module's tests are `pure` (marked at the end of the module), but the two that read a real git repository.
+# The module's tests are `pure` (marked at the end of the module), but the two that read a real git repository and
+# the one that leaves a real process in a worktree.
 
 NOW = datetime(2026, 11, 16, 12, 0, tzinfo=UTC)
 
@@ -901,12 +902,10 @@ class Host:
         self.stuck: set[str] = set()
         self.outliving: set[int] = set()
         self._sessions = itertools.count(1)
-        # The terminal: each tab that is there (tab -> {cwd, argv, label, opened}), the tab focused last, and
-        # `opened`, what a test reads at the moment a tab opens.
-        self.tabs: dict[str, dict] = {}
-        self.focused = ""
-        self.opened: Callable[[], Any] = lambda: None
-        self._tabs = itertools.count(1)
+        # The processes whose working directory is in a worktree (worktree -> [(name, pid)]), and every rex call
+        # made: Copy attach command opens no terminal tab.
+        self.users: dict[str, list[tuple[str, int]]] = {}
+        self.rex: list[tuple[str, ...]] = []
 
     def install(self, monkeypatch: pytest.MonkeyPatch) -> None:
         # contract: av/avlib/runs.py, _run(cwd, argv, timeout) -> (exit status, printed): its bd calls.
@@ -915,9 +914,7 @@ class Host:
             monkeypatch.setattr(runs, name, getattr(self, name))
         for name in ("start", "stop", "resume", "send", "release", "holds", "statuses", "offers"):
             monkeypatch.setattr(acp, name, getattr(self, name))
-        monkeypatch.setattr(terminal, "available", lambda: "")
-        for name in ("open", "focus", "close", "alive"):
-            monkeypatch.setattr(terminal, name, getattr(self, f"tab_{name}"))
+        monkeypatch.setattr(terminal, "_rex", self.rex_call)
         monkeypatch.setattr(acp, "HARNESSES", self.rows)
         monkeypatch.setattr(act, "_run", self.run)
         monkeypatch.setattr(act, "_uncommitted", lambda worktree: list(self.dirty.get(str(worktree), [])))
@@ -925,6 +922,8 @@ class Host:
         monkeypatch.setattr(act, "_on_origin", lambda project, branch: branch in self.origin)
         # contract: av/avlib/act.py, _outlives(pid) -> bool: whether a process of the group the stopped agent led is there.
         monkeypatch.setattr(act, "_outlives", lambda pid: pid in self.outliving)
+        # contract: av/avlib/act.py, _using(worktree) -> [(name, pid)] | str: the processes whose cwd is in the worktree.
+        monkeypatch.setattr(act, "_using", lambda worktree: list(self.users.get(str(worktree), [])))
         monkeypatch.setattr(pulls, "_gh", lambda project: json.dumps(self.pulls))
         monkeypatch.setattr(pulls, "KEEP", 0.0)
 
@@ -1018,28 +1017,9 @@ class Host:
         [found] = [dict(a, session=s) for s, a in self.agents.items() if a["bead"] == bead]
         return found
 
-    # terminal
-
-    def tab_open(self, cwd: Path, argv: list[str], label: str) -> str:
-        n = next(self._tabs)
-        tab = f"window:{n} block:{n}"
-        self.tabs[tab] = {"cwd": str(cwd), "argv": argv, "label": label, "opened": self.opened()}
-        return tab
-
-    def tab_focus(self, tab: str) -> terminal.Refusal | None:
-        if tab not in self.tabs:
-            return terminal.Refusal("rex refused: no such block")
-        self.focused = tab
-        return None
-
-    def tab_close(self, tab: str) -> terminal.Refusal | None:
-        if tab in self.stuck:
-            return terminal.Refusal("rex refused: the block did not close")
-        self.tabs.pop(tab, None)
-        return None
-
-    def tab_alive(self, tabs: set[str]) -> set[str]:
-        return tabs & set(self.tabs)
+    def rex_call(self, *args: str) -> terminal.Refusal:
+        self.rex.append(args)
+        return terminal.Refusal("no rex in tests")
 
     # gh and git, as act._run reaches them
 
@@ -1269,13 +1249,11 @@ def test_cancel_names_origin_only_when_it_has_the_branch(tracker: Tracker, host:
 # The task has no external_ref: the board finds its pull by the branch its run names.
 
 
-def opened(tracker: Tracker, host: Host, monkeypatch: pytest.MonkeyPatch, terminal_tab: bool = False) -> str:
-    """Start a task, its agent in a terminal tab when `terminal_tab`, and have its agent push its branch and open
-    pull 7 on it, open and mergeable at HEAD; the owner's passkey is registered. Answers the bead."""
+def opened(tracker: Tracker, host: Host, monkeypatch: pytest.MonkeyPatch) -> str:
+    """Start a task and have its agent push its branch and open pull 7 on it, open and mergeable at HEAD; the
+    owner's passkey is registered. Answers the bead."""
     bead = tracker.bd.create("one task")
     assert act.step(tracker.project, "start", bead).done
-    if terminal_tab:
-        assert act.step(tracker.project, "terminal", bead).done
     host.origin.add(f"task/{bead}")
     host.pulls.append({"number": 7, "state": "OPEN", "isDraft": False, "url": URL, "title": "t", "headRefName": f"task/{bead}"})
 
@@ -1353,13 +1331,14 @@ def test_a_merge_keeps_a_dirty_worktree_and_names_its_files(tracker: Tracker, ho
     assert branch not in host.origin and pushed_deletes(host) == [deleted(branch)]
 
 
-@pytest.mark.parametrize("will_not_end", ["tab", "process"])
+@pytest.mark.parametrize("will_not_end", ["handed over", "process"])
 def test_a_merge_whose_agent_will_not_end_keeps_the_worktree(tracker: Tracker, host: Host, monkeypatch: pytest.MonkeyPatch,
                                                              will_not_end: str):
-    bead = opened(tracker, host, monkeypatch, terminal_tab=will_not_end == "tab")
+    bead = opened(tracker, host, monkeypatch)
     worktree, branch = str(tracker.project / ".worktrees" / bead), f"task/{bead}"
-    if will_not_end == "tab":
-        host.stuck.update(host.tabs)
+    if will_not_end == "handed over":
+        assert act.step(tracker.project, "terminal", bead).done
+        host.users[worktree] = [("codex", 5150)]  # the agent's own TUI, resumed in the user's terminal
     else:
         host.outliving.add(4242)  # the pid Host's release answers
 
@@ -1369,6 +1348,34 @@ def test_a_merge_whose_agent_will_not_end_keeps_the_worktree(tracker: Tracker, h
     assert list(host.worktrees) == [worktree] and branch in host.branches
     assert f"still runs in {worktree}" in answer.said and "kept" in answer.said
     assert "was removed" not in answer.said
+
+
+@pytest.fixture()
+def real_using() -> Callable[[Path], Any]:
+    """act._using as it is, before the host fixture replaces it: ask for it ahead of `host`."""
+    return act._using
+
+
+@pytest.mark.parametrize("clean_up", ["merge", "cancel"])
+def test_clean_up_keeps_a_worktree_a_process_still_uses(real_using, tracker: Tracker, host: Host, monkeypatch: pytest.MonkeyPatch,
+                                                        clean_up: str):
+    monkeypatch.setattr(act, "_using", real_using)
+    bead = opened(tracker, host, monkeypatch)
+    worktree = tracker.project / ".worktrees" / bead
+    (worktree / "src").mkdir()
+    # A shell the user left in the worktree, as one is left after quitting the agent it ran.
+    user = subprocess.Popen(["sleep", "60"], cwd=worktree / "src")
+    try:
+        answer = act.merge(tracker.project, bead, 7, owners_passkey()) if clean_up == "merge" else act.step(tracker.project, "cancel", bead)
+    finally:
+        user.kill()
+        user.wait()
+
+    assert answer.done, answer.said
+    assert list(host.worktrees) == [str(worktree)] and worktree.is_dir() and "was removed" not in answer.said
+    assert f"sleep (pid {user.pid}) still runs in {worktree}" in answer.said
+    # With that process gone, nothing keeps it.
+    assert act._using(worktree) == []
 
 
 @pytest.mark.parametrize("not_done", ["a failed check", "a refused passkey", "gh's error"])
@@ -1552,77 +1559,73 @@ def test_a_reply_to_a_stopped_task_resumes_its_session_with_the_reply(tracker: T
     fake.release()
 
 
-# Open in terminal: the server lets go of the session and the harness's own TUI takes it up in a tab.
+# Copy attach command: the server lets go of the session and answers the command that takes it up in a terminal.
 
 
-def ran_in(tab: dict) -> list[list[str]]:
-    """The commands a tab's shell script runs, in order, each as its words."""
-    assert tab["argv"][:2] == ["/bin/sh", "-c"] and len(tab["argv"]) == 3
-    return [shlex.split(part) for part in re.split(r"; (?:do |done; )?", tab["argv"][2])]
-
-
-def test_open_in_terminal_hands_the_session_to_a_tab(tracker: Tracker, host: Host, agents: Agents):
+def test_copy_attach_command_hands_the_session_over(tracker: Tracker, host: Host, agents: Agents):
     bead = tracker.bd.create("WAIT on the parser tests")
     assert act.step(tracker.project, "start", bead).done
     session = meta(tracker, bead)["av_session"]
     agents.until("the brief's turn runs", lambda: agents.status(bead).get("status") == "working")
     fake = agents.fakes[bead]
-    host.opened = lambda: fake.process.ended.is_set()
 
     answer = act.step(tracker.project, "terminal", bead)
 
     assert answer.done, answer.said
-    assert "session/cancel" in fake.methods() and fake.process.ended.is_set() and not acp.holds(session)
-    [(tab, opened)] = host.tabs.items()
     worktree = str(tracker.project / ".worktrees" / bead)
-    assert opened["cwd"] == worktree and opened["label"] == "WAIT on the parser tests"
-    # The agent process had ended when the tab opened, and the tab waits on its pid all the same before the
-    # row's resume command takes the session in the worktree: one process writes the session at a time.
-    assert opened["opened"] is True
-    assert ran_in(opened) == [["cd", worktree, "||", "exit", "1"], ["while", "kill", "-0", str(fake.process.pid), "2>/dev/null"],
-                              ["sleep", "0.2"], ["exec", "codex", "resume", session]]
-    assert meta(tracker, bead)["av_terminal"] == tab
-    assert shown(tracker.project, bead) == "working" and "Working in the terminal" in board.page_path(tracker.project).read_text()
-    # No agent of the server came back for it.
-    assert len(fake.spawned) == 1
+    assert answer.said == f"cd '{worktree}' && codex resume {session}"
+    # The server's agent ended before the answer: one process writes the session at a time.
+    assert "session/cancel" in fake.methods() and fake.process.ended.is_set() and not acp.holds(session)
+    assert meta(tracker, bead)["av_terminal"] == "copied"
+    assert host.rex == [] and len(fake.spawned) == 1
+    assert shown(tracker.project, bead) != "working" and "Handed to a terminal" in board.page_path(tracker.project).read_text()
 
 
-def test_open_in_terminal_again_focuses_the_same_tab(tracker: Tracker, host: Host):
+def test_the_attach_command_quotes_the_worktree_for_a_shell(tracker: Tracker, host: Host, monkeypatch: pytest.MonkeyPatch):
     bead = tracker.bd.create("one task")
+    odd = tracker.project / "it's here; rm -rf ~"
+    odd.mkdir()
+    monkeypatch.setattr(runs, "make", lambda project, bead: runs.Run(str(odd), f"task/{bead}", "main"))
     assert act.step(tracker.project, "start", bead).done
-    assert act.step(tracker.project, "terminal", bead).done
-    [tab] = host.tabs
 
     answer = act.step(tracker.project, "terminal", bead)
 
-    assert answer.done and host.focused == tab and list(host.tabs) == [tab]
-    assert "Cmd+K" in answer.said and meta(tracker, bead)["av_terminal"] == tab and host.agents == {}
+    assert answer.done and shlex.split(answer.said) == ["cd", str(odd), "&&", "codex", "resume", meta(tracker, bead)["av_session"]]
 
 
-def test_stop_on_a_task_in_the_terminal_closes_its_tab(tracker: Tracker, host: Host):
+def test_a_session_id_a_shell_would_read_is_refused(tracker: Tracker, host: Host):
     bead = tracker.bd.create("one task")
     assert act.step(tracker.project, "start", bead).done
-    assert act.step(tracker.project, "terminal", bead).done
+    tracker.bd.beads[bead]["metadata"]["av_session"] = "s-1; rm -rf ~"
+    host.end_all()
 
-    answer = act.step(tracker.project, "stop", bead)
+    answer = act.step(tracker.project, "terminal", bead)
 
-    assert answer.done and host.tabs == {} and "av_terminal" not in meta(tracker, bead)
-    assert shown(tracker.project, bead) == "stopped"
+    assert not answer.done and "not one a shell can be given" in answer.said and "rm -rf" not in answer.said
+    assert "av_terminal" not in meta(tracker, bead)
 
 
-def test_a_closed_terminal_tab_leaves_the_task_stopped_and_resumable(tracker: Tracker, host: Host):
+def test_copy_attach_command_again_answers_the_same_command(tracker: Tracker, host: Host):
+    bead = tracker.bd.create("one task")
+    assert act.step(tracker.project, "start", bead).done
+    first = act.step(tracker.project, "terminal", bead)
+
+    again = act.step(tracker.project, "terminal", bead)
+
+    assert first.done and again.done and again.said == first.said and host.agents == {}
+    assert meta(tracker, bead)["av_terminal"] == "copied"
+
+
+def test_resume_takes_a_handed_off_task_back(tracker: Tracker, host: Host):
     bead = tracker.bd.create("one task")
     assert act.step(tracker.project, "start", bead).done
     session = meta(tracker, bead)["av_session"]
     assert act.step(tracker.project, "terminal", bead).done
-    host.tabs.clear()  # the user closed the tab in Rex, its codex with it
 
-    board.refresh(tracker.project)
-
-    assert shown(tracker.project, bead) == "stopped" and "av_terminal" not in meta(tracker, bead)
     answer = act.step(tracker.project, "resume", bead)
+
     assert answer.done and host.agent(bead)["session"] == session and host.agent(bead).get("resumed")
-    assert shown(tracker.project, bead) == "working"
+    assert "av_terminal" not in meta(tracker, bead) and shown(tracker.project, bead) == "working"
 
 
 # act._run as it is, before a fixture replaces it: View changes reads a real repository's diff.
@@ -1812,10 +1815,12 @@ def test_a_create_bd_cannot_answer_is_an_answer(tracker: Tracker, host: Host, mo
     assert tracker.bd.beads == before
 
 
-# Every test of this module starts no process but the two that read a real repository: its diff, and its origin.
+# Every test of this module starts no process but the two that read a real repository (its diff, and its origin) and
+# the one that leaves a real process in a worktree.
 for _name, _test in list(globals().items()):
     if _name.startswith("test_") and _name not in ("test_view_changes_shows_the_live_diff_bound_to_the_tasks_agent",
-                                                   "test_the_origin_check_asks_the_projects_real_origin"):
+                                                   "test_the_origin_check_asks_the_projects_real_origin",
+                                                   "test_clean_up_keeps_a_worktree_a_process_still_uses"):
         pytest.mark.pure(_test)
 
 

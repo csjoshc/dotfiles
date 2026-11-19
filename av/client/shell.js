@@ -465,6 +465,16 @@ if (frame) {
   // What a press on a board button may hold: a step the server runs, the merge the panel confirms, the
   // Reply its box sends, View changes, which opens the task's diff page, or New task, which opens its section.
   const press = board && steps ? { verbs: [...steps.verbs, MERGE, REPLY, DIFF, NEW_TASK], caps: steps.caps } : null;
+  // A Copy attach command answers the command alone: the panel puts it on the clipboard, and says so. Where the
+  // browser refuses, the panel shows the command to copy by hand.
+  const copyAttach = async (command) => {
+    try {
+      await navigator.clipboard.writeText(command);
+      say("Copied. Paste it in any terminal to continue this conversation.");
+    } catch {
+      say(`Not copied: the browser refused the clipboard. Paste this in any terminal to continue this conversation: ${command}`);
+    }
+  };
   // Has the server run the step of a press, and tells the frame what bd answered, for the pressed
   // button to show. No request is filed: no agent is part of a step. What bd refused is also said in
   // the panel's line, which a reload of the frame leaves where it is.
@@ -474,6 +484,7 @@ if (frame) {
     const told = answeredMessage(frameOrigin, step, got.ok ? got.answer : { done: false, said: got.said });
     if (frame.contentWindow) tellFrame(told);
     if (!told.message.done) say(`Not done (${step.verb} ${step.bead}): ${told.message.said || "bd gave no answer"}`);
+    else if (step.verb === "terminal" && told.message.said) await copyAttach(told.message.said);
   };
 
   // The merge section of the panel: the one place a pull request is merged from. It is in the shell,

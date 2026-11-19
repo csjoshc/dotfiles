@@ -1,7 +1,7 @@
 """What the av server writes: the actions of a board's tasks, the one `bd` call each fix in Needs
 attention runs, and the merge of a pull request a task tracks.
 
-Every write the server makes goes through this module (and the `runs`, `acp` and `terminal` modules it calls), and
+Every write the server makes goes through this module (and the `runs` and `acp` modules it calls), and
 server.py only routes and checks who asks. A press names a verb and a bead id the project's tracker
 holds, and nothing else a page wrote reaches a call: a Start may name a harness of acp's table, which is
 checked against it, a Trust and start the folder the panel showed, and an Allow or a Deny the permission
@@ -20,14 +20,15 @@ press the state does not offer is refused with the state named, so a stale page 
   recorded and the task's subject bound to it, so av requests on the task reach the agent. A worktree
   that cannot be made sets the task back to open; a start that fails leaves the worktree and the run,
   and the task shows Failed.
-- Open in terminal hands the task's session to the harness's own TUI in a terminal tab (terminal.py):
-  the server's agent is released first, and the tab's shell waits for that process to be gone before
-  it runs the harness row's resume command in the worktree, so one process writes the session at a
-  time. The tab is recorded (board.TERMINAL) and the board shows the task Working in the terminal while
-  it lives; a press then focuses it. A Reply reaches the TUI through the harness's own delivery (deliver,
-  harness.py), since no agent of the server holds the session. Where there is no terminal or the row has
-  no resume command, a press is refused with the reason the board shows (board.no_terminal).
-- Stop ends the agent, or closes the task's terminal tab; the task shows Stopped. Resume continues its session in its harness, the
+- Copy attach command hands the task's session over to the harness's own TUI in whatever terminal the
+  user pastes it in: the server's agent is released before the answer, so one process writes the session
+  at a time, and the answer is the command, `cd '<worktree>' && <the row's resume command>`, which the
+  panel puts on the clipboard. The hand-off is recorded (board.TERMINAL, "copied") and the task shows
+  Handed to a terminal until Resume takes it back. A Reply reaches the TUI through the harness's own
+  delivery (deliver, harness.py), since no agent of the server holds the session. Where the row has no
+  resume command, a press is refused with the reason the board shows (board.no_terminal). No terminal
+  tab is opened: terminal.py is kept for a later button.
+- Stop ends the agent; the task shows Stopped. Resume continues its session in its harness, the
   worktree brought back from its branch when it was removed; when the conversation cannot be
   continued a fresh agent is briefed from the task's notes and its changes, and the answer says so.
 - Try again starts a failed start again, or sends a failed turn's message again.
@@ -40,8 +41,8 @@ press the state does not offer is refused with the state named, so a stale page 
 - New task creates an open task from a title and details, with the harness the panel picked kept in its
   metadata (`av_harness`) when it is not the default, so Start preselects it; the task shows Ready.
 - Cancel, from the panel's Confirm alone, stops the agent, closes the task's open pull request, removes
-  its worktree unless files there are not committed, keeps its branch, and closes the task with
-  board.CANCEL_REASON. Reopen opens it again, its worktree brought back when it has a run.
+  its worktree unless files there are not committed or a process still works in it (`_using`), keeps its
+  branch, and closes the task with board.CANCEL_REASON. Reopen opens it again, its worktree brought back when it has a run.
 
 While an agent runs, its task's update time moves once an hour (`HEARTBEAT`), so the sweep's
 stale-claim rule never releases a task whose agent is alive.
@@ -57,7 +58,8 @@ the Confirm is not proof of who pressed it: the last thing before the call is th
 
 A merge that answered done is followed by its clean-up (`_cleaned`), each step a sentence and never an
 exception: the task's agent is ended; its worktree is torn down with its local branch (runs.teardown),
-unless the agent would not end or files there are not committed; its branch is deleted on origin, and
+unless the agent would not end, a process still works in it (`_using`) or files there are not committed;
+its branch is deleted on origin, and
 only a branch named for the task (`task/<bead>`); then `fast_forward`: one fast-forward-only pull in the
 project's primary checkout, or a sentence saying why that checkout was left alone. The pull moves a
 branch only forward to what origin holds, and the push deletes only the task's own branch.
@@ -68,10 +70,13 @@ the open board shows it with no watcher running: the server's directory watch re
 
 from __future__ import annotations
 
+import ctypes
 import json
 import os
+import re
 import shlex
 import subprocess
+import sys
 import threading
 import unicodedata
 from collections.abc import Callable
@@ -80,7 +85,7 @@ from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
 
-from avlib import acp, board, deliver, diff, kinds, passkey, pulls, registry, runs, terminal
+from avlib import acp, board, deliver, diff, kinds, passkey, pulls, registry, runs
 
 TIMEOUT = 15  # seconds bd is given, and git to compare two commits it holds
 FETCH_TIMEOUT = 30  # seconds a fetch is given: push_gate.py's, for the same network call
@@ -95,6 +100,11 @@ MISMATCH = 13  # what bd exits with when `update --if-status` found another stat
 REASON = "Closed from the board"
 # What a resumed agent is told: a Reply to a Stopped task resumes with the reply instead.
 RESUME_TEXT = "You were stopped. Continue the task where you left off."
+# A session id an attach command may name: the ids the harnesses give (UUIDs, `thread-...`), never a word a shell reads.
+_SESSION_ID = re.compile(r"[A-Za-z0-9][A-Za-z0-9._:-]*")
+# What a Copy attach command marks the run with, where an older av kept the terminal tab it opened.
+COPIED = "copied"
+USERS_SHOWN = 5  # processes a kept worktree's sentence names, at most
 # What a stale Allow or Deny is told: the card it was pressed on is gone.
 NOT_OPEN = "Nothing answered: the permission request you saw is no longer open"
 
@@ -479,8 +489,6 @@ def _stop(project: Path, issue: dict, data: dict, press: _Press) -> Answer:
     run = _run_of(issue)
     if isinstance(run, Answer):
         return run
-    if _in_terminal(data, press.bead):
-        return Answer(True, f"{_close_tab(project, issue)} {press.bead} shows Stopped; Resume continues it.")
     refused = acp.stop(run.session) if run.session else acp.Refusal("its agent has no session yet")
     if refused:
         return Answer(False, f"Nothing stopped: {refused.said}")
@@ -488,8 +496,14 @@ def _stop(project: Path, issue: dict, data: dict, press: _Press) -> Answer:
 
 
 def _resume(project: Path, issue: dict, data: dict, press: _Press) -> Answer:
+    """Continue the task's session; one handed to a terminal is taken back, its hand-off forgotten once it runs here."""
     run = _run_of(issue)
-    return run if isinstance(run, Answer) else _continue(project, issue, run, RESUME_TEXT, press.changed)
+    if isinstance(run, Answer):
+        return run
+    back = _continue(project, issue, run, RESUME_TEXT, press.changed)
+    if back.done and board.handed(issue):
+        runs.forget(project, press.bead, [board.TERMINAL])
+    return back
 
 
 def _try_again(project: Path, issue: dict, data: dict, press: _Press) -> Answer:
@@ -538,9 +552,7 @@ def _cancel(project: Path, issue: dict, data: dict, press: _Press) -> Answer:
     says the branch stays on origin only when origin has it: a branch never pushed is not there."""
     bead, run, said = press.bead, runs.read(issue), []
     agent = data["agents"].get(bead)
-    if _in_terminal(data, bead):
-        said.append(_close_tab(project, issue))
-    elif run and run.session and acp.holds(run.session):
+    if run and run.session and acp.holds(run.session):
         refused = acp.stop(run.session)
         said.append(f"Its agent was not stopped: {refused.said}." if refused else "Its agent was stopped.")
     elif agent and agent.get("status") == "starting":
@@ -552,7 +564,7 @@ def _cancel(project: Path, issue: dict, data: dict, press: _Press) -> Answer:
         status, out = _said(project, ["gh", "pr", "close", str(pull["number"])])
         said.append(f"Pull request #{pull['number']} was closed." if status == 0 else f"Pull request #{pull['number']} was not closed: {out}")
     if run:
-        said.append(runs.teardown(project, run, delete_branch=False).said)
+        said.append(_teardown(project, run, delete_branch=False))
         if _on_origin(project, run.branch):
             said.append(f"Nothing was deleted on origin: {run.branch} stays there too.")
     status, out = _said(project, ["bd", "close", bead, "--reason", board.CANCEL_REASON])
@@ -590,24 +602,18 @@ def _reopen(project: Path, issue: dict, data: dict, press: _Press) -> Answer:
     return Answer(True, f"{bead} is open again. {restored}It shows Stopped: Resume continues its agent.")
 
 
-def _in_terminal(data: dict, bead: str) -> bool:
-    return (data["agents"].get(bead) or {}).get("status") == "terminal"
-
-
-def _close_tab(project: Path, issue: dict) -> str:
-    """Close the task's terminal tab, which ends its TUI, and forget it: what was done. The tab is forgotten
-    even when the terminal cannot close it, so the press is not stuck; the answer says to close it by hand."""
-    tab = issue["metadata"][board.TERMINAL]
-    refused = terminal.close(tab)
-    runs.forget(project, issue["id"], [board.TERMINAL])
-    if refused:
-        return f"Its terminal tab could not be closed ({refused.said}): close it in Rex before Resume."
-    return "Its terminal tab was closed, and the agent in it with it."
+def _attach(run: runs.Run, row: acp.Harness) -> str:
+    """The command that takes the task's session up in a terminal: into the worktree, quoted for a POSIX shell,
+    then the row's resume command. "" when the session id is not one a shell would read as one word."""
+    if not _SESSION_ID.fullmatch(run.session):
+        return ""
+    resume = " ".join(shlex.quote(run.session if word == "{session}" else word) for word in row.resume or ())
+    return "cd '" + run.worktree.replace("'", "'\\''") + "' && " + resume
 
 
 def _terminal(project: Path, issue: dict, data: dict, press: _Press) -> Answer:
-    """Open in terminal: focus the task's tab while it lives; else release the server's agent and open a tab
-    whose shell waits for that process to end, then runs the row's resume command in the worktree."""
+    """Copy attach command: release the server's agent, record the hand-off, and answer the command alone,
+    which the panel puts on the clipboard. A task handed off already gets the same command again."""
     bead = press.bead
     why = board.no_terminal(issue, data)
     if why:
@@ -615,35 +621,22 @@ def _terminal(project: Path, issue: dict, data: dict, press: _Press) -> Answer:
     run = _run_of(issue)
     if isinstance(run, Answer):
         return run
-    if _in_terminal(data, bead):
-        refused = terminal.focus(issue["metadata"][board.TERMINAL])
-        if refused:
-            return Answer(False, f"Its terminal tab was not focused: {refused.said}.")
-        return Answer(True, f"The terminal tab of {bead} is focused in Rex's {terminal.SESSION} session: "
-                            "press Cmd+K in Rex to go to that session.")
     if not run.session:
-        return Answer(False, f"Nothing opened: the agent on {bead} has no session yet.")
-    row = acp.HARNESSES[run.harness or board.harness(issue)]
+        return Answer(False, f"Nothing to copy: the agent on {bead} has no session yet.")
+    command = _attach(run, acp.HARNESSES[run.harness or board.harness(issue)])
+    if not command:
+        return Answer(False, f"Nothing to copy: the session id of {bead} is not one a shell can be given.")
     restored = _worktree(project, run)
     if isinstance(restored, Answer):
         return restored
-    pid = acp.release(run.session) if acp.holds(run.session) else 0
-    if isinstance(pid, acp.Refusal):
-        return Answer(False, f"Nothing opened: its agent was not released: {pid.said}.")
-    resume = " ".join(shlex.quote(run.session if word == "{session}" else word) for word in row.resume or ())
-    wait = f"while kill -0 {pid} 2>/dev/null; do sleep 0.2; done; " if pid else ""
-    script = f"cd {shlex.quote(run.worktree)} || exit 1; {wait}exec {resume}"
-    tab = terminal.open(Path(run.worktree), ["/bin/sh", "-c", script], issue.get("title") or bead)
-    ended = "its agent was stopped, and Resume continues it" if pid else "Resume continues it"
-    if isinstance(tab, terminal.Refusal):
-        return Answer(False, f"{restored}No terminal tab opened ({tab.said}); {ended}.")
-    status, said = _said(project, ["bd", "update", bead, "--set-metadata", f"{board.TERMINAL}={tab}"])
-    if status:
-        # An unrecorded tab would leave the task Stopped while its TUI writes the session: Resume would add a second writer.
-        terminal.close(tab)
-        return Answer(False, f"{restored}The tab could not be recorded, so it was closed ({said}); {ended}.")
-    return Answer(True, f"{restored}{row.name} continues its conversation on {bead} in a Rex tab on this server's Mac, in "
-                        f"Rex's {terminal.SESSION} session; the board shows it Working in the terminal.")
+    if acp.holds(run.session) and isinstance(pid := acp.release(run.session), acp.Refusal):
+        return Answer(False, f"Nothing to copy: its agent was not released: {pid.said}.")
+    if not board.handed(issue):
+        status, said = _said(project, ["bd", "update", bead, "--set-metadata", f"{board.TERMINAL}={COPIED}"])
+        if status:
+            # An unrecorded hand-off would leave the task Stopped while a TUI may write the session: a Resume would add a second writer.
+            return Answer(False, f"The hand-off could not be recorded ({said}), so nothing was copied; Resume continues it.")
+    return Answer(True, command)
 
 
 _RUN: dict[str, Callable[[Path, dict, dict, _Press], Answer]] = {
@@ -704,7 +697,8 @@ def reply(project: Path, bead: Any, text: Any, changed: Callable[[Path], None] |
     issue, data = _offered(project, bead, "reply")
     run, resumed = runs.read(issue), ""
     try:
-        if run and not data["agents"].get(bead):
+        # A session handed to a terminal is the TUI's there: the reply reaches it through the harness's delivery.
+        if run and not data["agents"].get(bead) and not board.handed(issue):
             back = _continue(project, issue, run, "", changed or _show)
             if not back.done:
                 return {"done": False, "said": f"Nothing sent: {back.said}", "agentConnected": False}
@@ -1054,27 +1048,16 @@ def _cleaned(project: Path, issue: dict, head: str) -> list[str]:
     if run is None:
         return []
     said, ended = _ended(project, issue, run)
-    kept = runs.teardown(project, run, delete_branch=True).said if ended else ""
+    kept = _teardown(project, run, delete_branch=True) if ended else ""
     return [said, *([kept] if kept else []), _deleted_on_origin(project, issue["id"], run, head)]
 
 
 def _ended(project: Path, issue: dict, run: runs.Run) -> tuple[str, bool]:
-    """End the task's agent after its merge: close its terminal tab when it runs there, else stop the agent
-    this server holds. (what was done, whether no agent runs in the worktree now). A tab that is still
-    there after its close, or that the terminal cannot say is gone, and a process that outlives its stop,
-    each still run there. An agent still starting is stopped once it has started, as at a Cancel."""
+    """Stop the agent this server holds on the task after its merge. (what was done, whether no agent of this
+    server runs in the worktree now). A process that outlives its stop still runs there. An agent still
+    starting is stopped once it has started, as at a Cancel. A session handed to a terminal is not this
+    server's to end: what still runs in the worktree keeps it (`_teardown`)."""
     bead, worktree, kept = issue["id"], run.worktree, "so the worktree and its branch were kept"
-    tab = (issue.get("metadata") or {}).get(board.TERMINAL)
-    if isinstance(tab, str) and tab:
-        refused = terminal.close(tab)
-        live = terminal.alive({tab})
-        if isinstance(live, terminal.Refusal):
-            return f"Its agent may still run in {worktree}: the terminal could not say whether its tab closed ({live.said}), {kept}.", False
-        if tab in live:
-            why = f" ({refused.said})" if refused else ""
-            return f"Its agent still runs in {worktree}: its terminal tab did not close{why}, {kept}.", False
-        runs.forget(project, bead, [board.TERMINAL])
-        return "Its terminal tab was closed, and the agent in it with it.", True
     if run.session and acp.holds(run.session):
         pid = acp.release(run.session)
         if isinstance(pid, acp.Refusal):
@@ -1086,7 +1069,81 @@ def _ended(project: Path, issue: dict, run: runs.Run) -> tuple[str, bool]:
         with _LOCK:
             _CANCELLED.add((str(project), bead))
         return f"Its agent still runs in {worktree}: it was starting, and is stopped once it has started, {kept}.", False
+    if board.handed(issue):
+        return "Its conversation was handed to a terminal: no agent of this server ran it.", True
     return "No agent was running on it.", True
+
+
+def _teardown(project: Path, run: runs.Run, delete_branch: bool) -> str:
+    """runs.teardown's sentence, unless a process still has its working directory in the worktree: then the
+    worktree and its branch are kept, and the processes named. A worktree already gone is runs.teardown's to say."""
+    if Path(run.worktree).exists():
+        users = _using(Path(run.worktree))
+        if isinstance(users, str):
+            return f"The worktree at {run.worktree} and its branch were kept: {users}."
+        if users:
+            named = ", ".join(f"{name} (pid {pid})" for name, pid in users[:USERS_SHOWN])
+            more = f" and {len(users) - USERS_SHOWN} more" if len(users) > USERS_SHOWN else ""
+            runs_ = "runs" if len(users) == 1 else "run"
+            return f"The worktree and its branch were kept: {named}{more} still {runs_} in {run.worktree}."
+    return runs.teardown(project, run, delete_branch=delete_branch).said
+
+
+def _using(worktree: Path) -> list[tuple[str, int]] | str:
+    """The processes whose working directory is `worktree` or a directory in it, as (name, pid), this server
+    left out; or why they could not be listed. Only this user's processes can be read, which needs no root:
+    an agent av or the user started is one of them. Linux reads /proc, a Mac asks libproc what lsof's
+    `-d cwd` reads; neither starts a process. What tests replace."""
+    root = worktree.resolve()
+
+    def inside(path: str) -> bool:
+        where = Path(path)
+        return where == root or root in where.parents
+
+    if sys.platform.startswith("linux"):
+        found = []
+        for proc in Path("/proc").iterdir():
+            if not proc.name.isdigit() or int(proc.name) == os.getpid():
+                continue
+            try:
+                if inside(os.readlink(proc / "cwd")):
+                    found.append(((proc / "comm").read_text().strip(), int(proc.name)))
+            except OSError:  # gone, or another user's
+                continue
+        return found
+    if sys.platform != "darwin":
+        return f"av cannot see which processes work in it on {sys.platform}"
+    try:
+        listed = _mac_processes()
+    except OSError as e:  # no libproc to load
+        return f"av could not list the processes that work in it: {e}"
+    return [(name, pid) for pid, name, cwd in listed if pid != os.getpid() and inside(cwd)]
+
+
+# libproc (<sys/proc_info.h>): PROC_PIDVNODEPATHINFO answers a struct proc_vnodepathinfo, whose first member is the
+# working directory: a struct vnode_info (152 bytes) then its path (MAXPATHLEN bytes); the root directory follows.
+_VNODEPATHINFO, _VNODE_INFO, _MAXPATHLEN = 9, 152, 1024
+
+
+def _mac_processes() -> list[tuple[int, str, str]]:
+    """(pid, name, working directory) of each process libproc lets this user read: the others answer nothing."""
+    lib = ctypes.CDLL("/usr/lib/libproc.dylib")
+    lib.proc_listallpids.argtypes = [ctypes.c_void_p, ctypes.c_int]
+    lib.proc_pidinfo.argtypes = [ctypes.c_int, ctypes.c_int, ctypes.c_uint64, ctypes.c_void_p, ctypes.c_int]
+    lib.proc_name.argtypes = [ctypes.c_int, ctypes.c_void_p, ctypes.c_uint32]
+    count = lib.proc_listallpids(None, 0)
+    pids = (ctypes.c_int * (count + 64))()  # room for processes started since
+    count = lib.proc_listallpids(pids, ctypes.sizeof(pids))
+    info = ctypes.create_string_buffer(2 * (_VNODE_INFO + _MAXPATHLEN))
+    name = ctypes.create_string_buffer(256)
+    found = []
+    for pid in pids[:max(count, 0)]:
+        if pid <= 0 or lib.proc_pidinfo(pid, _VNODEPATHINFO, 0, info, len(info)) != len(info):
+            continue
+        cwd = info.raw[_VNODE_INFO:_VNODE_INFO + _MAXPATHLEN].split(b"\0", 1)[0].decode(errors="replace")
+        lib.proc_name(pid, name, len(name))
+        found.append((pid, name.value.decode(errors="replace") or "?", cwd))
+    return found
 
 
 def _outlives(pid: int) -> bool:

@@ -91,7 +91,7 @@ def _every_state() -> dict:
         _issue("p-deferred", status="deferred", defer_until="2026-12-01T00:00:00Z"),
         _issue("p-held", status="in_progress", assignee="drive"),
         _issue("p-working", status="in_progress", **_started("task/working")),
-        _issue("p-terminal", status="in_progress", **_started("task/terminal")),
+        _issue("p-terminal", status="in_progress", **_started("task/terminal", av_terminal="copied")),
         _issue("p-asks", status="in_progress", **_started("task/asks")),
         _issue("p-idle", status="in_progress", **_started("task/idle")),
         _issue("p-failed", status="in_progress", **_started("task/failed")),
@@ -106,7 +106,6 @@ def _every_state() -> dict:
     data["agents"] = {
         "p-starting": {"status": "starting"},
         "p-working": {"status": "working", "detail": "running the tests"},
-        "p-terminal": {"status": "terminal"},
         "p-asks": _asking(),
         "p-idle": {"status": "idle"},
         "p-failed": {"status": "failed", "cause": "the login expired"},
@@ -124,6 +123,7 @@ def _states(data: dict) -> dict[str, str]:
 
 
 def test_task_state_follows_the_state_table():
+    # red-first: exempt preservation; the hand-off is now a run record with no agent, which base reads as Stopped too: test_a_handed_off_task_shows_copy_and_resume pins the change.
     assert _states(_every_state()) == {
         "p-ready": "ready",
         "p-starting": "starting",
@@ -132,8 +132,8 @@ def test_task_state_follows_the_state_table():
         # In progress with no run record: a /todo drive or an agent using bd holds it.
         "p-held": "held",
         "p-working": "working",
-        # Handed to a terminal tab, the agent still works.
-        "p-terminal": "working",
+        # Handed to a terminal: no agent of the server runs it, whatever runs it there.
+        "p-terminal": "stopped",
         "p-asks": "needs_you",
         # Its turn ended and the process runs: it waits for an answer.
         "p-idle": "needs_you",
@@ -150,15 +150,25 @@ def test_task_state_follows_the_state_table():
     }
 
 
+def _named(attrs: str) -> str:
+    """A button's accessible name, from its attributes."""
+    found = re.search(r' aria-label="([^"]+)"', attrs)
+    assert found, attrs
+    return found[1]
+
+
 def _bar(html: str) -> list[tuple[str, bool, str, str]]:
     """The action bar of a side panel as a reader meets it: (action, filled, what the button reads, the
     sentence beside it), in order."""
     found = re.findall(
-        r'<div class="orch-action"><button class="orch-copy( orch-primary)?" type="button" data-av-ask="([a-z_]+)" '
-        r'data-bead="[^"]+"[^>]*>([^<]+)</button><p class="orch-effect" id="[^"]+">([^<]+)</p></div>',
+        r'<div class="orch-action"><button class="orch-copy( orch-primary)?" type="button" '
+        r'data-av-ask="([a-z_]+)" data-bead="[^"]+"([^>]*)>(<svg .*?</svg>|[^<]+)</button>'
+        r'<p class="orch-effect" id="[^"]+">([^<]+)</p></div>',
         html,
     )
-    return [(action, bool(filled), unescape(label), unescape(effect)) for filled, action, label, effect in found]
+    # An icon's button reads as its accessible name.
+    named = [(action, filled, _named(attrs) if inner.startswith("<svg") else inner, effect) for filled, action, attrs, inner, effect in found]
+    return [(action, bool(filled), unescape(label), unescape(effect)) for action, filled, label, effect in named]
 
 
 def _detail_of(data: dict, bead: str) -> str:
@@ -173,7 +183,7 @@ _SAYS = {
     "diff": "diff of the task's branch",
     "allow": "permission request",
     "deny": "permission request",
-    "terminal": "terminal tab",
+    "terminal": "Copies the command",
     "stop": "The worktree, branch and any PR stay",
     "resume": "with its history",
     "try_again": "the message that failed is kept",
@@ -187,7 +197,9 @@ def test_each_state_offers_only_its_actions_and_says_what_each_changes():
     data = _every_state()
     bars = {bead: _bar(_detail_of(data, bead)) for bead in _states(data)}
     offered = {bead: [(action, filled, label) for action, filled, label, _ in bar] for bead, bar in bars.items()}
-    working = [("reply", True, "Reply"), ("diff", False, "View changes"), ("terminal", False, "Open in terminal"), ("stop", False, "Stop"), ("cancel", False, "Cancel")]
+    copy = ("terminal", False, "Copy attach command")
+    working = [("reply", True, "Reply"), ("diff", False, "View changes"), copy, ("stop", False, "Stop"), ("cancel", False, "Cancel")]
+    stopped = [("resume", True, "Resume"), ("reply", False, "Reply"), ("diff", False, "View changes"), copy, ("cancel", False, "Cancel")]
     assert offered == {
         "p-ready": [("start", True, "Start"), ("cancel", False, "Cancel")],
         "p-starting": [("cancel", False, "Cancel")],
@@ -195,13 +207,13 @@ def test_each_state_offers_only_its_actions_and_says_what_each_changes():
         "p-deferred": [("cancel", False, "Cancel")],
         "p-held": [],
         "p-working": working,
-        "p-terminal": working,
+        "p-terminal": stopped,
         "p-asks": [("allow", True, "Allow"), ("deny", True, "Deny"), *working[1:]],
         "p-idle": working,
         "p-failed": [("try_again", True, "Try again"), ("diff", False, "View changes"), ("cancel", False, "Cancel")],
-        "p-stopped": [("resume", True, "Resume"), ("reply", False, "Reply"), ("diff", False, "View changes"), ("terminal", False, "Open in terminal"), ("cancel", False, "Cancel")],
+        "p-stopped": stopped,
         # A draft has no Merge: GitHub does not merge one.
-        "p-review": [("merge", True, "Merge"), ("diff", False, "View changes"), ("reply", False, "Reply"), ("terminal", False, "Open in terminal"), ("cancel", False, "Cancel")],
+        "p-review": [("merge", True, "Merge"), ("diff", False, "View changes"), ("reply", False, "Reply"), copy, ("cancel", False, "Cancel")],
         "p-draft": [("diff", False, "View changes"), ("reply", False, "Reply"), ("resume", False, "Resume"), ("cancel", False, "Cancel")],
         "p-landed": [],
         "p-closed": [],
@@ -306,19 +318,41 @@ def test_needs_you_offers_allow_and_deny_only_for_a_permission():
 
 
 def test_reply_is_offered_where_the_table_offers_it():
+    # red-first: exempt preservation; the hand-off is now a run record with no agent, which base reads as Stopped too: test_a_handed_off_task_shows_copy_and_resume pins the change.
     data = _every_state()
     bars = {bead: _bar(_detail_of(data, bead)) for bead in _states(data)}
     replies = {bead: filled for bead, bar in bars.items() for action, filled, _, _ in bar if action == "reply"}
     # Working, Needs you while no permission is asked, In review (a draft too) and Stopped: filled where the agent
     # waits for it, or works on, and outlined where something else moves the task on.
-    assert replies == {"p-working": True, "p-terminal": True, "p-idle": True, "p-stopped": False, "p-review": False,
+    assert replies == {"p-working": True, "p-terminal": False, "p-idle": True, "p-stopped": False, "p-review": False,
                        "p-draft": False}
     # A Stopped task's Resume says that a Reply resumes it too, with the reply as the agent's next message.
     [resume] = [effect for action, _, _, effect in bars["p-stopped"] if action == "resume"]
     assert "A Reply also resumes it" in resume and "next message" in resume
 
 
-def test_open_in_terminal_says_why_it_is_disabled(tmp_path: Path, monkeypatch):
+def test_a_handed_off_task_shows_copy_and_resume():
+    data = _shape([_issue("p-1", status="in_progress", **_started("task/p-1", av_session="s-1", av_terminal="copied"))])
+    [task] = data["issues"]
+
+    detail = _detail_of(data, "p-1")
+
+    assert board.task_state(task, data) != "working" and "Working" not in detail
+    assert 'title="Handed to a terminal"' in detail
+    bar = {action: (filled, label, effect) for action, filled, label, effect in _bar(detail)}
+    assert bar["terminal"][1] == "Copy attach command" and bar["resume"][:2] == (True, "Resume")
+    assert "stop" not in bar
+    # Resume takes the conversation back, which two writers would break.
+    assert "quit it in the terminal first" in bar["resume"][2]
+    # The copy action is a clipboard icon, named and titled for a reader and a pointer.
+    [button] = re.findall(r'<button [^>]*data-av-ask="terminal"[^>]*>.*?</button>', detail)
+    assert 'aria-label="Copy attach command"' in button and 'title="Copy attach command"' in button and "<svg" in button
+    # In review, it keeps both: the pull's Merge does not take the conversation back.
+    data["pulls"] = {"p-1": {"number": 30, "state": "open", "url": _url(30), "branch": "task/p-1"}}
+    assert board.actions(task, data) == ("merge", "diff", "reply", "resume", "terminal", "cancel")
+
+
+def test_copy_attach_command_says_why_it_is_disabled(tmp_path: Path, monkeypatch):
     bd = FakeBd(datetime(2026, 11, 16, 12, 0, tzinfo=UTC))
     run = {"av_worktree": str(tmp_path / ".worktrees" / "x"), "av_branch": "task/x", "av_base": "main", "av_session": "s-1"}
     codex = bd.create("on codex", metadata={**run, "av_harness": "codex"})
@@ -335,9 +369,8 @@ def test_open_in_terminal_says_why_it_is_disabled(tmp_path: Path, monkeypatch):
     monkeypatch.setattr(acp, "release", released.append)
     no_resume = "devin has no command that continues this conversation in a terminal"
 
-    def offered(rex: str) -> dict[str, tuple[bool, str]]:
-        """Each task's Open in terminal as the board draws it: (disabled, the sentence beside it)."""
-        monkeypatch.setattr(terminal, "available", lambda: rex)
+    def offered() -> dict[str, tuple[bool, str]]:
+        """Each task's Copy attach command as the board draws it: (disabled, the sentence beside it)."""
         got = board.collect(tmp_path)
         assert got is not None
         html = {i["id"]: board._detail(i, got[1]) for i in got[1]["issues"]}
@@ -348,15 +381,11 @@ def test_open_in_terminal_says_why_it_is_disabled(tmp_path: Path, monkeypatch):
             out[bead] = (" disabled" in button[0].split(">")[0], unescape(button[1]))
         return out
 
-    # A Mac with Rex: Codex continues its conversation in a terminal, and devin has no command for it.
-    assert offered("") == {codex: (False, board.ACTIONS["terminal"][1]), devin: (True, f"{no_resume}.")}
+    # Codex continues its conversation in any terminal, with no Rex; devin has no command for it.
+    monkeypatch.setattr(terminal, "available", lambda: terminal.NEEDS)
+    assert offered() == {codex: (False, board.ACTIONS["terminal"][1]), devin: (True, f"{no_resume}.")}
     with pytest.raises(act.Refused, match=f"^{no_resume}$"):
         act.step(tmp_path, "terminal", devin)
-    # No Rex here: neither can, and a press says so.
-    assert offered(terminal.NEEDS) == {codex: (True, f"{terminal.NEEDS}."), devin: (True, f"{terminal.NEEDS}.")}
-    for bead in (codex, devin):
-        with pytest.raises(act.Refused, match=f"^{terminal.NEEDS}$"):
-            act.step(tmp_path, "terminal", bead)
     assert released == []
 
 

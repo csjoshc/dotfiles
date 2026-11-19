@@ -2,11 +2,13 @@
 own ports and state directory. What is asserted is what the user and the session see: the panel,
 the thread's journal and the session's inbox."""
 
+import base64
 import http.client
 import json
 import os
 import re
 import shutil
+import socket
 import struct
 import subprocess
 import sys
@@ -2915,7 +2917,7 @@ def tasks(listeners, tmp_path, monkeypatch):
         assert got is not None
         issue = next(i for i in got[1]["issues"] if i["id"] == bead)
         bar = board._actions(issue, got[1])
-        button = re.search(rf'<button[^>]*data-av-ask="{action}"[^>]*>[^<]*</button>', bar)
+        button = re.search(rf'<button[^>]*data-av-ask="{action}"[^>]*>.*?</button>', bar)
         assert button, bar
         path = board.page_path(project)
         path.parent.mkdir(parents=True, exist_ok=True)
@@ -3047,6 +3049,49 @@ def test_reply_from_the_panel_reaches_the_tasks_thread(page, tasks, monkeypatch)
     assert host.agent(bead)["texts"][:-1] == brief and "comment: Use the second parser." in host.agent(bead)["texts"][-1]
     # The box is empty again, for the next reply.
     assert page("eval", "document.querySelector('#av-reply-task textarea').value")["result"] == ""
+
+
+def clipboard_text(page) -> str:
+    """What the test's Chrome holds on its clipboard, read by the shell's page with the leave a user would give: no
+    page reads it without one. agent-browser has no command for the leave, so it goes to Chrome's DevTools endpoint,
+    whose connection holds it: Chrome forgets the leave once that connection closes. Headless Chrome keeps a
+    clipboard of its own, so the user's is never read."""
+    address = urllib.parse.urlparse(page("get", "cdp-url")["cdpUrl"])
+    with socket.create_connection((address.hostname, address.port), timeout=5) as conn:
+        key = base64.b64encode(os.urandom(16)).decode()
+        conn.sendall((f"GET {address.path} HTTP/1.1\r\nHost: {address.netloc}\r\nUpgrade: websocket\r\nConnection: Upgrade\r\n"
+                      f"Sec-WebSocket-Key: {key}\r\nSec-WebSocket-Version: 13\r\n\r\n").encode())
+        stream = conn.makefile("rb")
+        assert stream.readline().startswith(b"HTTP/1.1 101")
+        while stream.readline() not in (b"\r\n", b""):
+            pass
+        grant = {"permissions": ["clipboardReadWrite"], "origin": page("eval", "location.origin")["result"]}
+        conn.sendall(fixture_upstream.frame(json.dumps({"id": 1, "method": "Browser.grantPermissions", "params": grant}).encode(),
+                                            mask=os.urandom(4)))
+        while got := fixture_upstream.read_frame(stream):
+            answer = json.loads(got[1])
+            if answer.get("id") == 1:
+                assert "error" not in answer, answer
+                return page("clipboard", "read")["text"]
+    raise AssertionError("Chrome closed its DevTools connection before it gave the leave")
+
+
+def test_copy_attach_command_fills_the_clipboard(page, tasks):
+    from avlib import act
+
+    tracker, host, opened = tasks
+    bead = tracker.create("one task")
+    assert act.step(tracker.root, "start", bead).done
+    session = tracker.beads[bead]["metadata"]["av_session"]
+    opened(page, "terminal", bead)
+
+    click_at(page, at(0, 20))
+
+    said = "Copied. Paste it in any terminal to continue this conversation."
+    wait_for(lambda: page("get", "text", "#av-failed")["text"] == said, "the panel to say the command was copied")
+    # The page wrote it with no leave but the press; reading it back takes one.
+    assert clipboard_text(page) == f"cd '{tracker.root / '.worktrees' / bead}' && codex resume {session}"
+    assert host.agents == {} and tracker.beads[bead]["metadata"]["av_terminal"] == "copied"
 
 
 def test_new_task_from_the_panel_creates_one_bead(page, tasks):

@@ -115,11 +115,11 @@ Each task shows one state, worked out on every read and never stored, and offers
 | Starting | Its agent is starting | Cancel |
 | Waiting on X | Not started, and a task it depends on is still open (or it is deferred) | Cancel |
 | Held by X | Someone else holds it, a `/todo` drive or an agent using `bd`; the board only shows it | none |
-| Working | Its agent runs in the task's own worktree; the chip names the step, or says Working in the terminal | Reply, View changes, Open in terminal, Stop, Cancel |
-| Needs you | Its agent asks permission to run something, or ended its turn and waits for an answer | Allow and Deny on a permission, else Reply; View changes, Open in terminal, Stop, Cancel |
+| Working | Its agent runs in the task's own worktree; the chip names the step | Reply, View changes, Copy attach command, Stop, Cancel |
+| Needs you | Its agent asks permission to run something, or ended its turn and waits for an answer | Allow and Deny on a permission, else Reply; View changes, Copy attach command, Stop, Cancel |
 | Failed | The agent did not start, or its turn ended in an error; the chip gives the cause in plain words | Try again, View changes, Cancel |
-| Stopped | Its work exists and no agent runs it (stopped, the server or machine went down, or a restart could not continue its conversation) | Resume, Reply, View changes, Open in terminal, Cancel |
-| In review | A pull request is open on its branch (or the one its `external_ref` names) | Merge (none for a draft), View changes, Reply, Open in terminal (Resume when no agent runs), Cancel |
+| Stopped | Its work exists and no agent of the server runs it (stopped, the server or machine went down, or a restart could not continue its conversation); the chip says Handed to a terminal after a Copy attach command | Resume, Reply, View changes, Copy attach command, Cancel |
+| In review | A pull request is open on its branch (or the one its `external_ref` names) | Merge (none for a draft), View changes, Reply, Resume when no agent runs, Copy attach command, Cancel |
 | Done | Closed any way but the board's Cancel: merged, landed, or closed by hand | none |
 | Cancelled | Cancelled from the board; its branch is kept | Reopen |
 
@@ -130,13 +130,13 @@ What each action changes, as the board says it beside the button:
 - Allow and Deny: answer the permission request shown on the card above the buttons, exactly as the agent sent it, with its once-only options; "always allow" is never sent, and a request the board cannot show whole is denied at once.
 - Reply: sends the typed text to the task's agent as its next message, and on a Stopped task resumes the agent first.
 - View changes: opens the diff of the task's branch against its base, uncommitted changes included, as a page beside the task; comments on it go to the task's agent.
-- Open in terminal: ends the server's hold on the conversation and opens a Rex tab on the server's Mac, in Rex's `av` session, running the harness's own TUI on the same conversation; the task shows Working in the terminal, a second press focuses the tab (Cmd+K in Rex reaches the session), and a closed tab leaves the task Stopped. Only Codex and g-claude have a command that continues the conversation; for the other harnesses, and without Rex, the button is disabled with the reason.
-- Stop: interrupts the turn and ends the agent, or closes its terminal tab. The worktree, branch and any pull request stay.
+- Copy attach command (a clipboard icon): ends the server's hold on the conversation and puts on the clipboard the command that continues it in the harness's own TUI, e.g. `cd '<worktree>' && codex resume <session>`; paste it in any terminal. The panel says Copied, and the task shows Handed to a terminal until Resume takes it back (quit the TUI first, so one process writes the conversation). A second press copies the same command. Only Codex and g-claude have a command that continues the conversation; for the other harnesses the icon is disabled with the reason. No terminal tab is opened.
+- Stop: interrupts the turn and ends the agent. The worktree, branch and any pull request stay.
 - Resume: continues the agent's own conversation, with its history, in the same worktree (brought back from the branch when it was removed). Only when the conversation cannot be continued does a fresh agent start, briefed from the task's notes and diff, and the answer says so.
 - Try again: retries the failed start, or sends the failed turn's message again.
 - New task: a title, details and optionally a harness other than Codex, from av's panel; the task lands in Ready, and Start offers that harness first.
-- Merge: av's panel shows the pull request as `gh` reads it; on `Confirm merge` the server checks it again (open, not a draft, mergeable, containing its base) and opens a small window on `http://localhost:<shell port>` that asks for the owner's passkey (Touch ID, Windows Hello or a phone), in Chrome. Only that assertion, over a challenge issued for that pull's repository, number and head, lets `gh` merge it. Then it cleans up: the agent ends (or its tab closes), the worktree and its local branch go, the branch `task/<id>` is deleted on origin, and the primary checkout fast-forwards its default branch. Uncommitted files keep their worktree and are named, an agent that will not end keeps it too, and a checkout that is off its default branch or has tracked changes is left alone; each step is a sentence in the panel.
-- Cancel: after the panel's Confirm, stops the agent, closes any open pull request, removes the worktree (kept, with the files named, when it holds uncommitted files), keeps the branch locally and on origin, and closes the task as Cancelled.
+- Merge: av's panel shows the pull request as `gh` reads it; on `Confirm merge` the server checks it again (open, not a draft, mergeable, containing its base) and opens a small window on `http://localhost:<shell port>` that asks for the owner's passkey (Touch ID, Windows Hello or a phone), in Chrome. Only that assertion, over a challenge issued for that pull's repository, number and head, lets `gh` merge it. Then it cleans up: the agent ends, the worktree and its local branch go, the branch `task/<id>` is deleted on origin, and the primary checkout fast-forwards its default branch. Uncommitted files keep their worktree and are named, an agent that will not end keeps it too, as does any process still working in it (a TUI the attach command started, a shell), named with its pid, and a checkout that is off its default branch or has tracked changes is left alone; each step is a sentence in the panel.
+- Cancel: after the panel's Confirm, stops the agent, closes any open pull request, removes the worktree (kept, with the files or processes named, when it holds uncommitted files or a process still works in it), keeps the branch locally and on origin, and closes the task as Cancelled.
 - Reopen: puts a cancelled task back to Stopped when it has a run (its worktree comes back from the branch) or to Ready when it never started.
 
 The first Merge needs a passkey: while none is registered, `Confirm merge` offers Register a passkey instead, in the same window. Register it before any agent runs, since the first one is trusted on first use; the one passkey serves every board on that server. Without `cryptography` in av's runtime (`dt up av-runtime`) Merge is disabled and says so.
@@ -146,7 +146,7 @@ A merge from the board is the user's own act, and the merge gate still stops you
 The av server is one ACP (Agent Client Protocol) client: it runs each started task's agent as a process it owns, in the task's worktree, and reads the states above from the session's updates.
 The harness is Codex by default; New task and Start offer another, kept in the run so Resume uses the same one:
 
-| Harness | Runs as | Open in terminal |
+| Harness | Runs as | Copy attach command |
 |---|---|---|
 | codex (default) | `@agentclientprotocol/codex-acp`, the repo's pin | `codex resume <session>` |
 | devin | `devin acp`, local (never `--cloud`) | none yet |
@@ -161,7 +161,7 @@ Freebuff has no ACP server; it is to join later as a row hosted in a Rex tab.
 
 A started agent is told the task, its worktree and branch, to change nothing outside them, and that when the work is complete and its tests pass it commits, pushes the branch and opens a pull request against the base; the task then shows In review.
 While it runs, the server moves the bead's update time once an hour, so the sweep never releases its claim.
-A Reply, a comment on its View changes page and a permission answer reach the agent's session: over ACP while the server holds it, and through the harness's own delivery (as for any av request) while it is open in a terminal.
+A Reply, a comment on its View changes page and a permission answer reach the agent's session: over ACP while the server holds it, and through the harness's own delivery (as for any av request) while it is handed to a terminal.
 A running turn holds back the av server's restart onto new code.
 A restart reattaches the agents: the new server process continues each conversation with no new message, so the board shows no change.
 A task shows Stopped after a restart only when its conversation could not be continued (the harness cannot, the agent refuses, or the worktree is gone); the server log names the task and why, and Resume continues it as usual.
