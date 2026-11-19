@@ -2,6 +2,7 @@
 the text Copy attach command copies, and the machine id and identity behind them. The links and the identity
 are in attach_support.py. Two tests hand what was built to a real sh; the rest start no process."""
 
+import dataclasses
 import os
 import re
 import shlex
@@ -9,6 +10,7 @@ import stat
 import subprocess
 import sys
 import threading
+import urllib.parse
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -50,7 +52,8 @@ def home(tmp_path, monkeypatch):
     return tmp_path
 
 
-def parsed(link: str) -> attach.Attach:
+def parsed(link: str | attach.Refusal) -> attach.Attach:
+    assert isinstance(link, str), link  # what link answers: text, or a Refusal of the folder
     answer = attach.parse(link)
     assert isinstance(answer, attach.Attach), answer
     return answer
@@ -82,8 +85,12 @@ def test_a_link_parses_back_to_what_was_written():
         machine="0123456789abcdef0123456789abcdef", host="mac.tail1.ts.net", user="josh", cwd="/tmp/wt it",
         harness="freebuff", action="start")
     # Whatever a folder is called comes back as it was: the link's own marks, a quote, a space, another script.
+    # red-first: exempt preservation; no link holds a quote now (attach_strict_test.py), so all but the quote
+    # comes back through a link, and all of it through the function that quotes a word for a shell.
     odd = "/Users/josh/it's_100% ~a&b=c#d+e ?/日本"
-    assert parsed(attach.link(IDENTITY, Path(odd), "codex", SESSION)).cwd == odd
+    rest = odd.replace("'", "")
+    assert parsed(attach.link(IDENTITY, Path(rest), "codex", SESSION)).cwd == rest
+    assert shlex.split(attach._quoted(odd)) == [odd]
 
 
 @pytest.mark.pure
@@ -103,18 +110,22 @@ def test_the_same_machine_runs_locally_and_another_through_ssh(home):
     asked = parsed(SESSION_LINK)
     assert attach.command(asked, IDENTITY.machine) == ["sh", "-c", LINE]
     assert attach.command(asked, ELSEWHERE) == ["ssh", "-t", "josh@mac.tail1.ts.net", LINE]
-    quoted = parsed(attach.link(IDENTITY, "/tmp/it's", "codex", SESSION))
+    # red-first: exempt preservation; no link holds a quote now (attach_strict_test.py), so command is given
+    # the parsed value itself.
+    quoted = dataclasses.replace(asked, cwd="/tmp/it's")
     assert attach.command(quoted, IDENTITY.machine) == ["sh", "-c", "cd '/tmp/it'\\''s' && codex resume " + SESSION]
 
 
 def test_a_folder_of_shell_characters_is_only_a_folder(tmp_path):
-    """The line a link stands for, run by a real sh with a stub codex on PATH: codex starts in the folder,
-    and nothing in the folder's name runs."""
+    """The line command makes of a parsed value, run by a real sh with a stub codex on PATH: codex starts in
+    the folder, and nothing in the folder's name runs."""
     folder = tmp_path / "it's $(touch hit) `touch hit`; touch hit \"x\" \\ # && touch hit"
     folder.mkdir()
     out = tmp_path / "out"
     stub(tmp_path / "bin" / "codex", '{ pwd; printf "%s\\n" "$@"; } >"$OUT"')
-    argv = attach.command(parsed(attach.link(IDENTITY, folder, "codex", SESSION)), IDENTITY.machine)
+    # red-first: exempt preservation; no link holds these characters now (attach_strict_test.py), so command
+    # is given the parsed value itself.
+    argv = attach.command(dataclasses.replace(parsed(SESSION_LINK), cwd=str(folder)), IDENTITY.machine)
     assert isinstance(argv, list), argv
     env = {"PATH": f"{tmp_path / 'bin'}:/bin:/usr/bin", "OUT": str(out)}
     subprocess.run(argv, env=env, cwd=tmp_path, check=True, timeout=30)
@@ -174,7 +185,9 @@ def test_the_copied_command_hands_the_link_over_as_one_argument(tmp_path):
     """What Copy attach command copies, run by a real sh with a stub av-attach on PATH."""
     out = tmp_path / "out"
     stub(tmp_path / "bin" / "av-attach", 'printf "%s\\n" "$#" "$@" >"$OUT"')
-    link = attach.link(IDENTITY, "/tmp/it's a task", "codex", SESSION)
+    # red-first: exempt preservation; link writes none for a folder with a quote now (attach_strict_test.py),
+    # so the text it wrote for this one is put together here.
+    link = changed(SESSION_LINK, "cwd", urllib.parse.quote("/tmp/it's a task"))
     assert attach.snippet(link) == f"av-attach '{link}'"
     # A link av writes holds no quote of its own; the text is quoted for one that does all the same.
     for text in (link, "av-attach://open?cwd=/tmp/it's a task"):

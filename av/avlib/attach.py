@@ -57,6 +57,11 @@ _PAIR = r"[a-z]{1,16}=(?:[A-Za-z0-9._~/-]|%[0-9A-Fa-f]{2})*"
 _WRITTEN = re.compile(rf"av-attach://open\?{_PAIR}(?:&{_PAIR})*")
 # An alias of an ssh config that ssh reads as one host: no pattern, and no option.
 _ALIAS = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]*")
+# The characters no folder of a link holds, each by the name a refusal gives its kind. `_quoted` makes any
+# folder one word of a POSIX shell, but the ssh form of a command runs under the server's login shell, and
+# fish reads a backslash before a quote differently: a folder named for that could run commands there. So
+# no shell is handed such a folder, and the quoting is the second guard.
+_MISREAD = {"'": "a quote", '"': "a quote", "\\": "a backslash", "$": "a dollar sign", "`": "a backtick"}
 _EVERY = ("v", "machine", "host", "user", "cwd", "harness")  # the parameters every link has
 _EITHER = ("session", "action", "prompt", "again")  # the ones only a session link or only a start link has
 
@@ -87,8 +92,8 @@ class Attach:
 
 @dataclass(frozen=True)
 class Refusal:
-    """Why a link is not acted on, in av's own words: a log or a notice can show both as they are. No value
-    a link brought is repeated in them, and a parameter it made up is at most 16 lowercase letters."""
+    """Why a link is not acted on, or not written, in av's own words: a log or a notice can show both as they
+    are. No value a link brought is repeated in them, and a parameter it made up is at most 16 lowercase letters."""
 
     field: str  # the part at fault: a parameter's name, `scheme`, or `link` for how the link is written
     said: str  # what is wrong with it
@@ -153,20 +158,40 @@ def identity(name: Callable[[], str] = _tailscale_name) -> Identity:
     return Identity(machine_id(), host, getpass.getuser())
 
 
-def _link(identity: Identity, worktree: str | os.PathLike[str], harness: str, rest: dict[str, str]) -> str:
+def _misread(cwd: str) -> str:
+    """What is wrong with a folder that holds a character a shell could misread, or "" for one that holds
+    none: a character of _MISREAD, a control character or a line break. The words name the kind of
+    character and hold nothing of `cwd`."""
+    for char in cwd:
+        control = unicodedata.category(char) in ("Cc", "Zl", "Zp")
+        if kind := _MISREAD.get(char, "a control character or a line break" if control else ""):
+            return f"it holds {kind}, which a shell could misread"
+    return ""
+
+
+def _link(identity: Identity, worktree: str | os.PathLike[str], harness: str, rest: dict[str, str]) -> str | Refusal:
+    cwd = os.fspath(worktree)
+    if misread := _misread(cwd):
+        return Refusal("cwd", misread)
     fields = {"v": "1", "machine": identity.machine, "host": identity.host, "user": identity.user,
-              "cwd": os.fspath(worktree), "harness": harness, **rest}
+              "cwd": cwd, "harness": harness, **rest}
     return "av-attach://open?" + urllib.parse.urlencode(fields, safe="/", quote_via=urllib.parse.quote)
 
 
-def link(identity: Identity, worktree: str | os.PathLike[str], harness: str, session: str, prompt: str = "") -> str:
+def link(
+    identity: Identity, worktree: str | os.PathLike[str], harness: str, session: str, prompt: str = ""
+) -> str | Refusal:
     """The link that resumes `session` of `harness` in `worktree` on the server `identity` names. `prompt` is
-    "" or a key of PROMPTS. Nothing is checked here: `parse` is the one check, for the server's links too."""
+    "" or a key of PROMPTS. A folder a shell could misread gets no link: the answer is the Refusal `parse`
+    gives it (`_misread`). Nothing else is checked here: `parse` is the one check, for the server's links too."""
     return _link(identity, worktree, harness, {"session": session} | ({"prompt": prompt} if prompt else {}))
 
 
-def link_start(identity: Identity, worktree: str | os.PathLike[str], harness: str, again: bool = False) -> str:
-    """The link that starts a terminal-hosted `harness` (a row of STARTS) in `worktree`; `again` is a Resume."""
+def link_start(
+    identity: Identity, worktree: str | os.PathLike[str], harness: str, again: bool = False
+) -> str | Refusal:
+    """The link that starts a terminal-hosted `harness` (a row of STARTS) in `worktree`; `again` is a Resume.
+    A folder a shell could misread gets the same Refusal as from `link`."""
     return _link(identity, worktree, harness, {"action": "start"} | ({"again": "1"} if again else {}))
 
 
@@ -188,11 +213,6 @@ def _parameters(url: str) -> dict[str, str] | Refusal:
     return found
 
 
-def _folder(cwd: str) -> bool:
-    """Whether `cwd` is an absolute path with no control character and no line break in it."""
-    return cwd.startswith("/") and not any(unicodedata.category(char) in ("Cc", "Zl", "Zp") for char in cwd)
-
-
 def _wrong(found: dict[str, str]) -> Refusal | None:
     """The first parameter that is not what version 1 of the link allows, or None. The version comes first:
     a later one may have parameters of its own, and the answer to it is its version."""
@@ -205,11 +225,14 @@ def _wrong(found: dict[str, str]) -> Refusal | None:
         if name not in found:
             return Refusal(name, "it is missing")
     row = acp.HARNESSES.get(found["harness"])
+    misread = _misread(found["cwd"])
     checks: list[tuple[str, object, str]] = [
         ("machine", _MACHINE.fullmatch(found["machine"]), "it is not a machine id: 32 lowercase hex characters"),
         ("host", not found["host"] or _HOST.fullmatch(found["host"]), "it is not a Tailscale name: one in .ts.net"),
         ("user", _LOGIN.fullmatch(found["user"]), "it is not a login name"),
-        ("cwd", _folder(found["cwd"]), "it is not an absolute path, or it holds a control character"),
+        # The characters before the path: `link` asks only this of a folder, and answers this Refusal.
+        ("cwd", not misread, misread),
+        ("cwd", found["cwd"].startswith("/"), "it is not an absolute path"),
     ]
     if "session" in found:
         checks += [
