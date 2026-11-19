@@ -2954,9 +2954,9 @@ def tasks(listeners, tmp_path, monkeypatch):
     tracker = FakeBd(datetime(2026, 11, 16, 12, 0, tzinfo=UTC), root=project)
     host = Host(tracker, project)
     host.install(monkeypatch)
-    monkeypatch.setattr(board, "_bd", tracker.answer)
+    monkeypatch.setattr(board.inputs, "_bd", tracker.answer)
     monkeypatch.setattr(act, "_bd", lambda where, argv: (tracker.run(argv), tracker.printed))
-    monkeypatch.setattr(board, "_fix", lambda where, argv: False)
+    monkeypatch.setattr(board.inputs, "_fix", lambda where, argv: False)
     start, _ = listeners
     start()
 

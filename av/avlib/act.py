@@ -147,13 +147,13 @@ def _run(project: Path, argv: list[str], timeout: float) -> tuple[int, str]:
 
 
 def _bd(project: Path, argv: list[str]) -> tuple[int, str]:
-    """One bd call of a step. Tests of the steps replace this, as they replace board._bd."""
+    """One bd call of a step. Tests of the steps replace this, as they replace board.inputs._bd."""
     return _run(project, argv, TIMEOUT)
 
 
 def _held(project: Path) -> dict[str, dict]:
     """The project's beads by id, from the tracker's export, read as the board reads it."""
-    exported = board._bd(project, "export")
+    exported = board.inputs._bd(project, "export")
     try:
         rows = [json.loads(line) for line in (exported or "").splitlines() if line.strip()]
         return {row["id"]: row for row in rows if row.get("_type", "issue") == "issue"}

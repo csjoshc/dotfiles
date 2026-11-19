@@ -381,8 +381,8 @@ def test_copy_attach_command_says_why_it_is_disabled(tmp_path: Path, monkeypatch
     devin = bd.create("on devin", metadata={**run, "av_harness": "devin"})
     for bead in (codex, devin):
         assert bd.run(f"bd update {bead} --status in_progress") == 0
-    monkeypatch.setattr(board, "_bd", lambda project, *args: bd.answer(project, *args))
-    monkeypatch.setattr(board, "_fix", lambda project, argv: bd.run(argv) == 0)
+    monkeypatch.setattr(board.inputs, "_bd", lambda project, *args: bd.answer(project, *args))
+    monkeypatch.setattr(board.inputs, "_fix", lambda project, argv: bd.run(argv) == 0)
     monkeypatch.setattr(act, "_bd", lambda project, argv: (bd.run(argv), ""))
     monkeypatch.setattr(pulls, "_gh", lambda project: "[]")
     monkeypatch.setattr(acp, "offers", lambda project: {})
@@ -598,7 +598,7 @@ def test_the_details_link_the_ticket_file_and_refresh_writes_that_page(tmp_path:
         _issue("p-3", spec_id="gh-9"),
     ]
     answers = {"export": "\n".join(json.dumps(i) for i in issues), "ready": "[]"}
-    monkeypatch.setattr(board, "_bd", lambda project, *args: answers[args[0]])
+    monkeypatch.setattr(board.inputs, "_bd", lambda project, *args: answers[args[0]])
     monkeypatch.setattr(board.render, "render_markdown", lambda path: "<h1>One</h1>")
     page = board.refresh(tmp_path, tmp_path / "out" / "index.html")
     assert page is not None
@@ -812,8 +812,8 @@ def _tracked(tmp_path: Path, monkeypatch, issues, listed):
         calls.append(project)
         return json.dumps(listed)
 
-    monkeypatch.setattr(board, "_bd", lambda project, *args: answers[args[0]])
-    monkeypatch.setattr(board.pulls, "_gh", gh)
+    monkeypatch.setattr(board.inputs, "_bd", lambda project, *args: answers[args[0]])
+    monkeypatch.setattr(pulls, "_gh", gh)
     got = board.collect(tmp_path, tmp_path / "out" / "index.html")
     assert got is not None
     return got[0], got[1], calls
@@ -870,8 +870,8 @@ def _collected(tmp_path: Path, monkeypatch, issues, now, listed=(), takes=None):
     answers: dict[str, str | None] = {"export": "\n".join(json.dumps(i) for i in issues), "ready": "[]"}
     answers["prune"] = None if takes is None else json.dumps({"prune_count": takes} if takes else {"pruned_count": 0})
     answers["where"] = None  # bd names no tracker elsewhere: the project's own
-    monkeypatch.setattr(board, "_bd", lambda project, *args: answers[args[0]])
-    monkeypatch.setattr(board.pulls, "_gh", lambda project: json.dumps(list(listed)))
+    monkeypatch.setattr(board.inputs, "_bd", lambda project, *args: answers[args[0]])
+    monkeypatch.setattr(pulls, "_gh", lambda project: json.dumps(list(listed)))
     got = board.collect(tmp_path, tmp_path / "out" / "index.html", now)
     assert got is not None
     return got
@@ -1015,7 +1015,7 @@ def test_from_a_worktree_the_export_goes_to_the_checkout_that_holds_the_tracker(
     issues = [_issue("p-live"), _issue("p-1", status="closed", closed_at="2026-01-01T00:00:00Z")]
     answers = {"export": "\n".join(json.dumps(i) for i in issues), "ready": "[]", "prune": json.dumps({"prune_count": 1})}
     answers["where"] = json.dumps({"path": str(main / ".agent-local" / "beads")})
-    monkeypatch.setattr(board, "_bd", lambda project, *args: answers[args[0]])
+    monkeypatch.setattr(board.inputs, "_bd", lambda project, *args: answers[args[0]])
     got = board.collect(worktree, worktree / "out" / "index.html", _NOON)
     assert got is not None
     [found] = got[1]["findings"]
@@ -1039,7 +1039,7 @@ def test_bd_is_asked_what_a_prune_would_take_only_when_a_bead_is_old_enough(tmp_
         calls.append(args)
         return answers[args[0]]
 
-    monkeypatch.setattr(board, "_bd", read)
+    monkeypatch.setattr(board.inputs, "_bd", read)
     assert board.collect(tmp_path, tmp_path / "out" / "index.html", _NOON) is not None
     assert calls == [("export",), ("ready", "--json")]
     # One bead of that age: bd says how many a prune would take, by the preview that deletes nothing.
@@ -1402,7 +1402,7 @@ def test_registered_boards_are_read_from_the_page_registry(tmp_path: Path, monke
 def _answers(monkeypatch, *issues):
     """bd's two answers, held in a dict a test changes to move the data on."""
     answers = {"export": "\n".join(json.dumps(i) for i in issues), "ready": "[]"}
-    monkeypatch.setattr(board, "_bd", lambda project, *args: answers[args[0]])
+    monkeypatch.setattr(board.inputs, "_bd", lambda project, *args: answers[args[0]])
     return answers
 
 
@@ -1448,7 +1448,7 @@ def test_the_watcher_outlives_a_read_it_cannot_use(tmp_path: Path, monkeypatch, 
     assert page is not None
     reads = iter(["not json\n", json.dumps({"title": "no id"}), json.dumps(_issue("p-1", title="second name"))])
     good = answers["ready"]
-    monkeypatch.setattr(board, "_bd", lambda project, *args: next(reads, None) if args[0] == "export" else good)
+    monkeypatch.setattr(board.inputs, "_bd", lambda project, *args: next(reads, None) if args[0] == "export" else good)
     board.watch(tmp_path, poll=0.01, idle=0.2)
     assert "second name" in page.read_text()
     assert capsys.readouterr().err.count("av board: refresh failed") == 2
@@ -1493,7 +1493,7 @@ def test_a_refresh_runs_no_fix_for_a_finding_that_needs_a_decision(tmp_path: Pat
         calls.append(args)
         return answers[args[0]]
 
-    monkeypatch.setattr(board, "_bd", read)
+    monkeypatch.setattr(board.inputs, "_bd", read)
     page = board.refresh(tmp_path)
     assert page is not None
     assert 'bd close p-1 --reason "all children closed"' in unescape(page.read_text())
@@ -1519,8 +1519,8 @@ def test_the_watcher_reads_agent_status_from_the_server(tmp_path: Path, monkeypa
     fake = FakeAgent()
     monkeypatch.setattr(acp, "_spawn", fake.spawn)
     answers = {"export": json.dumps(_issue("p-1", status="in_progress", **_started("task/p-1"))), "ready": "[]"}
-    monkeypatch.setattr(board, "_bd", lambda project, *args: answers[args[0]])
-    monkeypatch.setattr(board.pulls, "_gh", lambda project: "[]")
+    monkeypatch.setattr(board.inputs, "_bd", lambda project, *args: answers[args[0]])
+    monkeypatch.setattr(pulls, "_gh", lambda project: "[]")
     start_listeners, stop_listeners = listeners
     start_listeners()
     core.token()

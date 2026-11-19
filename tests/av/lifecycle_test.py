@@ -110,7 +110,7 @@ def _handed(markup: str) -> dict:
 def world(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> World:
     made = World(tmp_path)
     # Looked at through the functions the board itself calls: _bd for the tracker, _gh for the pulls.
-    monkeypatch.setattr(board, "_bd", lambda project, *args: made.bd.answer(project, *args))
+    monkeypatch.setattr(board.inputs, "_bd", lambda project, *args: made.bd.answer(project, *args))
     monkeypatch.setattr(pulls, "_gh", lambda project: made.listed(project))
     monkeypatch.setattr(pulls, "KEEP", 0.0)  # a walk changes the pulls between two looks
     # A press refreshes the board (act.py): that refresh measures from the tracker's time, like every look here.
@@ -335,7 +335,7 @@ def test_a_press_on_each_fix_does_what_the_command_beside_it_does(world: World, 
     monkeypatch.setattr(act, "_bd", lambda project, argv: (world.bd.run(argv), ""))
     # red-first: exempt preservation; a press did what its command does before it also refreshed the board.
     # The press alone is compared with the command: the refresh that follows it applies no fix here.
-    monkeypatch.setattr(board, "_fix", lambda project, argv: False)
+    monkeypatch.setattr(board.inputs, "_fix", lambda project, argv: False)
     seen, queue, pressed = {world.key()}, [(world.bd, dict(world.gh), "the scaffold")], set()
     while queue:
         tracker, listed, path = queue.pop(0)
@@ -379,7 +379,7 @@ def fixes(world: World, monkeypatch: pytest.MonkeyPatch) -> list[list[str]]:
         calls.append(argv)
         return world.bd.run(argv) == 0
 
-    monkeypatch.setattr(board, "_fix", fix)
+    monkeypatch.setattr(board.inputs, "_fix", fix)
     return calls
 
 
@@ -508,7 +508,7 @@ def test_a_reclaim_that_released_nothing_is_not_noted_as_a_release(world: World,
         asked.append(argv)
         return True
 
-    monkeypatch.setattr(board, "_fix", accept)
+    monkeypatch.setattr(board.inputs, "_fix", accept)
     html = _refreshed(world)
     # The claim is still held, so the board says nothing on the bead: a note would move its update
     # time and hide the quiet claim for two more days.
@@ -545,7 +545,7 @@ def test_the_release_beside_a_quiet_task_with_no_lease_is_the_call_its_button_ru
     by_hand = copy.deepcopy(world.bd)
     assert by_hand.run(offer["command"]) == 0
     monkeypatch.setattr(act, "_bd", lambda project, argv: (world.bd.run(argv), ""))
-    monkeypatch.setattr(board, "_fix", lambda project, argv: False)  # the press alone: its refresh applies no fix
+    monkeypatch.setattr(board.inputs, "_fix", lambda project, argv: False)  # the press alone: its refresh applies no fix
     assert act.step(world.root, offer["ask"], task).done
     assert world.bd.beads == by_hand.beads and world.bd.beads[task]["status"] == "open"
 
@@ -683,7 +683,7 @@ def test_a_fix_the_tracker_refuses_stays_a_finding(world: World, monkeypatch: py
         asked.append(argv)
         return False
 
-    monkeypatch.setattr(board, "_fix", refuse)
+    monkeypatch.setattr(board.inputs, "_fix", refuse)
     for _ in range(2):
         view = _attention(_refreshed(world))
         assert f'data-task="{task}"' in view and "PR #7 merged" in unescape(view)

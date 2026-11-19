@@ -101,9 +101,9 @@ def world(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> SimpleNamespace:
     monkeypatch.setattr(pulls, "_gh", gh_list)
     monkeypatch.setattr(pulls, "_view", gh_view)
     monkeypatch.setattr(act, "_run", run_call)
-    monkeypatch.setattr(board, "_bd", bd.answer)
+    monkeypatch.setattr(board.inputs, "_bd", bd.answer)
     monkeypatch.setattr(act, "_bd", lambda _project, argv: (bd.run(argv), ""))
-    monkeypatch.setattr(board, "_fix", lambda _project, argv: bd.run(argv) == 0)
+    monkeypatch.setattr(board.inputs, "_fix", lambda _project, argv: bd.run(argv) == 0)
     refresh = board.refresh
     monkeypatch.setattr(board, "refresh", lambda top: refresh(top, now=bd.now))
     registering = passkey.challenge("register")["publicKey"]["challenge"]

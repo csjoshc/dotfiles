@@ -66,11 +66,11 @@ class Tracker:
 @pytest.fixture()
 def tracker(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Tracker:
     made = Tracker(tmp_path)
-    monkeypatch.setattr(board, "_bd", made.read)
+    monkeypatch.setattr(board.inputs, "_bd", made.read)
     monkeypatch.setattr(act, "_bd", made.run)
     # The refresh a press makes: its fixes run on the tracker, and it measures from the tracker's time,
     # so no claim of a test goes stale as the days pass.
-    monkeypatch.setattr(board, "_fix", lambda project, argv: made.bd.run(argv) == 0)
+    monkeypatch.setattr(board.inputs, "_fix", lambda project, argv: made.bd.run(argv) == 0)
     refresh = board.refresh
     monkeypatch.setattr(board, "refresh", lambda project: refresh(project, now=made.bd.now))
     return made
@@ -176,7 +176,7 @@ def test_a_tracker_that_cannot_be_read_runs_nothing(tracker: Tracker, monkeypatc
     # red-first: exempt preservation; the behaviour is unchanged, its press now names a verb that is still in the table (claim and unclaim are gone).
     bead = tracker.bd.create("one task")
     for answer in (None, "not json\n", '["a list"]\n'):
-        monkeypatch.setattr(board, "_bd", lambda project, *args, answer=answer: answer)
+        monkeypatch.setattr(board.inputs, "_bd", lambda project, *args, answer=answer: answer)
         with pytest.raises(act.Refused):
             act.step(tracker.project, "reclaim", bead)
     assert tracker.calls == []
@@ -784,7 +784,7 @@ def ready_reads(repo: Repo, monkeypatch: pytest.MonkeyPatch, answer: str | None)
         held = read(project, *args)
         return answer if args[0] == "ready" else held
 
-    monkeypatch.setattr(board, "_bd", bd)
+    monkeypatch.setattr(board.inputs, "_bd", bd)
 
 
 def unreadable(repo: Repo, monkeypatch: pytest.MonkeyPatch) -> None:

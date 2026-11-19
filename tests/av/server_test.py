@@ -1077,10 +1077,10 @@ class Bd:
     def __init__(self, monkeypatch) -> None:
         self.calls: list[tuple[Path, list[str]]] = []
         self.answer = (0, "claimed p-1\n")
-        # contract: av/avlib/board.py, _bd(project, *args) -> str | None: bd's output, here of `bd export`.
+        # contract: av/avlib/board/inputs.py, _bd(project, *args) -> str | None: bd's output, here of `bd export`.
         # It answers nothing else, so the refresh a step makes finds no tracker and leaves the test's page.
         exported = json.dumps({"_type": "issue", "id": "p-1"}) + "\n"
-        monkeypatch.setattr(board, "_bd", lambda project, *args: exported if args == ("export",) else None)
+        monkeypatch.setattr(board.inputs, "_bd", lambda project, *args: exported if args == ("export",) else None)
         # contract: av/avlib/act.py, _bd(project, argv) -> (exit status, what bd printed).
         monkeypatch.setattr(act, "_bd", self.run)
 
@@ -1167,7 +1167,7 @@ def test_a_cancel_not_posted_by_the_pages_own_shell_cancels_nothing(servers, tmp
     # A tracker a press can read the task's state from: p-1, Ready, which a Cancel closes.
     task = json.dumps({"_type": "issue", "id": "p-1", "title": "One task", "status": "open", "dependencies": []}) + "\n"
     reads = {("export",): task, ("ready", "--json"): '[{"id": "p-1"}]'}
-    monkeypatch.setattr(board, "_bd", lambda project, *args: reads.get(args))
+    monkeypatch.setattr(board.inputs, "_bd", lambda project, *args: reads.get(args))
     monkeypatch.setattr(acp, "offers", lambda project: {})
     project = tmp_path / "proj"
     signed = open_page(board_page(project))
@@ -1252,9 +1252,9 @@ class Gh:
             monkeypatch.setattr(pulls, "_gh", lambda project: json.dumps(listed))
             # contract: av/avlib/runs.py, _run(cwd, argv, timeout) -> (exit status, what the call printed).
             monkeypatch.setattr(runs, "_run", self.run)
-        # contract: av/avlib/board.py, _bd(project, *args) -> str | None: bd's output, here of `bd export`.
+        # contract: av/avlib/board/inputs.py, _bd(project, *args) -> str | None: bd's output, here of `bd export`.
         # It answers nothing else, so the refresh a merge makes finds no tracker and asks gh for no list.
-        monkeypatch.setattr(board, "_bd", lambda project, *args: json.dumps(bead) + "\n" if args == ("export",) else None)
+        monkeypatch.setattr(board.inputs, "_bd", lambda project, *args: json.dumps(bead) + "\n" if args == ("export",) else None)
         # contract: av/avlib/pulls.py, _view(project, number) -> str | None: what `gh pr view` printed.
         monkeypatch.setattr(pulls, "_view", self.view)
         # contract: av/avlib/act.py, _run(project, argv, timeout) -> (exit status, what the call printed).
@@ -2099,9 +2099,9 @@ class TaskBoard:
         self.bd = FakeBd(datetime(2026, 11, 16, 12, 0, tzinfo=UTC), root=self.project)
         self.host = Host(self.bd, self.project)
         self.host.install(monkeypatch)
-        monkeypatch.setattr(board, "_bd", self.bd.answer)
+        monkeypatch.setattr(board.inputs, "_bd", self.bd.answer)
         monkeypatch.setattr(act, "_bd", lambda where, argv: (self.bd.run(argv), self.bd.printed))
-        monkeypatch.setattr(board, "_fix", lambda where, argv: False)
+        monkeypatch.setattr(board.inputs, "_fix", lambda where, argv: False)
         self.signed = open_page(board_page(self.project))
         self.at = own_host(self.signed)
 

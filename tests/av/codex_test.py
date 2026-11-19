@@ -99,8 +99,8 @@ def test_a_reply_to_a_session_in_the_terminal_goes_through_the_harness_delivery(
            "av_session": "thread-1", "av_terminal": tab}
     bead = bd.create("one task", metadata=run)
     assert bd.run(f"bd update {bead} --status in_progress") == 0
-    monkeypatch.setattr(board, "_bd", lambda project, *args: bd.answer(project, *args))
-    monkeypatch.setattr(board, "_fix", lambda project, argv: bd.run(argv) == 0)
+    monkeypatch.setattr(board.inputs, "_bd", lambda project, *args: bd.answer(project, *args))
+    monkeypatch.setattr(board.inputs, "_fix", lambda project, argv: bd.run(argv) == 0)
     monkeypatch.setattr(act, "_bd", lambda project, argv: (bd.run(argv), ""))
     monkeypatch.setattr(pulls, "_gh", lambda project: "[]")
     monkeypatch.setattr(acp, "offers", lambda project: {})
