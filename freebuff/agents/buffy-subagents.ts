@@ -54,4 +54,30 @@ Subagents:
 - Available subagents: explorer (read-only search), verifier (runs checks and reports).`,
   instructionsPrompt: `Work in the fewest steps the task allows, with every independent tool call in the same response. Once the request is done and checked, give the final message.`,
   stepPrompt: `You can start explorer and verifier subagents in the same response as your own tool calls. Do not spawn one for work you can finish in a single step.`,
+  // Freebuff has no hooks, so av hands a session the comments on its pages here: before the first step
+  // of a turn, and again each time the agent would stop (BOM.md, av). The runtime serializes this body
+  // with toString() and evaluates it standalone, so nothing outside it is in scope.
+  // A root with handleSteps loses the runtime's stop for a turn that makes no progress; this one's work
+  // runs in STEP_ALL, so it keeps it (freebuff/patches/no-progress-stop.patch; a stock build ignores the key).
+  stopsOnNoProgress: true,
+  handleSteps: function* () {
+    const check = {
+      toolName: "run_terminal_command",
+      input: {
+        command: `command -v av >/dev/null && echo '{"hook_event_name":"UserPromptSubmit"}' | av hook agent --harness freebuff`,
+        timeout_seconds: 10,
+      },
+      includeToolCall: false,
+    }
+    for (let turn = 0; ; turn++) {
+      const { toolResult } = yield check
+      const requests = (toolResult ?? []).map((part) => part?.value?.stdout ?? "").join("").trim()
+      if (requests) {
+        yield { toolName: "add_message", input: { role: "user", content: requests }, includeToolCall: false }
+      } else if (turn > 0) {
+        return
+      }
+      yield "STEP_ALL"
+    }
+  },
 }

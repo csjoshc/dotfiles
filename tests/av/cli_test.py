@@ -52,6 +52,32 @@ def test_devin_stop_hook_keeps_the_turn_going_with_the_requests(posted, monkeypa
     assert posted[0]["pid"] == 4242
 
 
+def test_freebuff_template_reads_its_requests_as_plain_text(posted, monkeypatch, capsys):
+    """Freebuff has no hooks: its root template runs this command and puts what it prints in the turn."""
+    monkeypatch.setattr(av, "harness_process", lambda: ("freebuff", 777))
+    monkeypatch.setattr("sys.stdin", io.StringIO(json.dumps({"hook_event_name": "UserPromptSubmit"})))
+    av.cmd_hook(Namespace(harness="freebuff"))
+    assert capsys.readouterr().out == "Doc requests ...\n"
+    # The payload names no session: the freebuff process above the command is one.
+    assert (posted[0]["harness"], posted[0]["session_id"], posted[0]["pid"]) == ("freebuff", "freebuff-777", 777)
+
+
+@pytest.mark.parametrize("above", [None, ("devin", 4242)], ids=["a plain shell", "another harness"])
+def test_freebuff_check_outside_freebuff_names_no_session(posted, monkeypatch, capsys, above):
+    monkeypatch.setattr(av, "harness_process", lambda: above)
+    monkeypatch.setattr("sys.stdin", io.StringIO(json.dumps({"hook_event_name": "UserPromptSubmit"})))
+    av.cmd_hook(Namespace(harness="freebuff"))
+    assert capsys.readouterr().out == "" and posted == []
+
+
+def test_a_command_under_freebuff_names_the_binary_not_its_launcher(monkeypatch):
+    """The npm launcher is a node process; the binary it starts is the session."""
+    table = "   10     1 /sbin/launchd\n  500    10 node\n  600   500 /Users/u/.config/manicode/freebuff\n  700   600 /bin/bash\n"
+    monkeypatch.setattr(av.subprocess, "run", lambda *args, **given: Namespace(stdout=table))
+    monkeypatch.setattr(av.os, "getppid", lambda: 700)
+    assert av.harness_process() == ("freebuff", 600)
+
+
 def test_prompt_hook_adds_the_requests_as_context(posted, monkeypatch, capsys):
     out = run_hook(monkeypatch, capsys, "claude", {"hook_event_name": "UserPromptSubmit", "session_id": "c1"})
     assert out == {
