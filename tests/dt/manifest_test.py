@@ -124,3 +124,13 @@ def test_no_hint_or_title_sends_the_user_to_a_bootstrap_script():
              for text in (e.get("title", ""), (e.get("activate") or {}).get("hint", ""))
              if re.search(r"bootstrap(-wsl)?\.sh|rerun bootstrap", text)]
     assert named == []
+
+
+def test_linux_host_rows_are_read_only():
+    ids = {"linux-host", "linux-paseo", "linux-rex", "linux-tailscale"}
+    rows = {row["id"]: row for row in manifest()["components"] if row["id"] in ids}
+    assert rows.keys() == ids
+    for row in rows.values():
+        assert row["platforms"] == ["linux"]
+        assert row["owns"] == []
+        assert row["apply"] is None
