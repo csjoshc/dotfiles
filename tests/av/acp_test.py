@@ -438,30 +438,30 @@ def test_codex_trust_is_offered_only_for_an_untrusted_repository_and_nothing_is_
 
 
 def test_available_says_why_a_harness_cannot_start(monkeypatch, tmp_path):
-    monkeypatch.setattr(acp, "_find", lambda name: None)
+    monkeypatch.setattr(acp.harnesses, "_find", lambda name: None)
     for row in acp.HARNESSES.values():
         assert row.available() == f"{row.binary} is not installed"
 
-    monkeypatch.setattr(acp, "_find", lambda name: f"/opt/bin/{name}")
-    monkeypatch.setattr(acp.runtime, "home", lambda: tmp_path / "runtime")
+    monkeypatch.setattr(acp.harnesses, "_find", lambda name: f"/opt/bin/{name}")
+    monkeypatch.setattr(acp.harnesses.runtime, "home", lambda: tmp_path / "runtime")
     assert acp.HARNESSES["codex"].available() == "the codex-acp adapter is not installed: run dt up av-runtime"
 
     (tmp_path / "runtime" / "node_modules" / ".bin").mkdir(parents=True)
     (tmp_path / "runtime" / "node_modules" / ".bin" / "claude-agent-acp").touch()
-    monkeypatch.setattr(acp, "_NODE", None)
-    monkeypatch.setattr(acp.shutil, "which", lambda name: "/usr/bin/node" if name == "node" else None)
-    monkeypatch.setattr(acp, "_ask", lambda argv: "v20.11.0" if argv[-1] == "--version" else None)
+    monkeypatch.setattr(acp.harnesses, "_NODE", None)
+    monkeypatch.setattr(acp.harnesses.shutil, "which", lambda name: "/usr/bin/node" if name == "node" else None)
+    monkeypatch.setattr(acp.harnesses, "_ask", lambda argv: "v20.11.0" if argv[-1] == "--version" else None)
     assert acp.HARNESSES["g-claude"].available() == "the adapters need node 22 or later; found node 20"
     # Installed, but the merge gate not yet shown in its ACP sessions: not offered until it is.
     unproven = acp.Harness("omp", "omp", ("acp",))
     assert unproven.missing() == "" and unproven.available() == acp.UNPROVEN.format("omp")
     assert dataclasses.replace(unproven, gate=True).available() == ""
     # A launcher row starts only through the launcher the user's zsh defines.
-    monkeypatch.setattr(acp, "_DEFINED", {})
-    monkeypatch.setattr(acp, "_ask", lambda argv: "g-opencode: none")
+    monkeypatch.setattr(acp.harnesses, "_DEFINED", {})
+    monkeypatch.setattr(acp.harnesses, "_ask", lambda argv: "g-opencode: none")
     assert acp.HARNESSES["g-opencode"].missing() == "g-opencode is not defined in your zsh"
-    monkeypatch.setattr(acp, "_DEFINED", {})
-    monkeypatch.setattr(acp, "_ask", lambda argv: "g-opencode: function")
+    monkeypatch.setattr(acp.harnesses, "_DEFINED", {})
+    monkeypatch.setattr(acp.harnesses, "_ask", lambda argv: "g-opencode: function")
     assert acp.HARNESSES["g-opencode"].missing() == ""
 
 
