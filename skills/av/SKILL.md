@@ -42,6 +42,13 @@ A doc, a diff and the board follow it. An HTML page you write follows it when it
 The `.localhost` in an AV board URL resolves on the browser machine.
 Run the tunnel on that machine and keep it open while you use the page.
 
+For the Pi profile, run `dt remote` on the browser machine (from WSL when using the Windows dotfiles).
+Run `av board` in the Pi repo and open the emitted URL as-is.
+On the viewer, `dt remote --check '<board-url>'` checks the board shell and its actual iframe.
+See [Pi setup](../../docs/linux-native.md#av-pages) for first-time setup and Tailscale sign-in.
+
+For another host:
+
 1. Use the destination that works from the viewer, such as an existing SSH alias or the full Tailscale MagicDNS name and the server's login.
    Run `ssh <destination> true` to check the route first, with `ssh.exe` for a native Windows browser.
    Verify an unknown host key through a trusted source before accepting it.

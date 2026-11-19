@@ -6,6 +6,21 @@ from avlib import core
 pytestmark = pytest.mark.pure
 
 
+def test_pi_profile_moves_ports_without_changing_other_hosts(monkeypatch, tmp_path):
+    monkeypatch.delenv("AV_PORT", raising=False)
+    monkeypatch.delenv("AV_STATE", raising=False)
+    monkeypatch.setattr(core.Path, "home", lambda: tmp_path)
+    monkeypatch.setattr("socket.gethostname", lambda: "pi400")
+    assert core.ports() == (28030, 28031, 28032)
+    assert core.state_dir().name == "av-remote"
+    monkeypatch.setenv("AV_PORT", "7530")
+    assert core.ports() == (7530, 7531, 7532)
+    assert core.state_dir().name == "av"
+    monkeypatch.delenv("AV_PORT")
+    monkeypatch.setattr("socket.gethostname", lambda: "other")
+    assert core.ports() == (7530, 7531, 7532)
+
+
 def test_token_created_0600(tmp_path):
     tok = core.token()
     assert len(tok) == 64

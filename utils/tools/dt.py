@@ -569,12 +569,12 @@ def main(argv: list[str]) -> int:
     here = host_platform.current_host()["runtime"]
     if argv[:1] == ["setup"]:
         return dt_setup.main(argv[1:], here, repo_root, is_primary_checkout)
-    if argv[:1] in (["pack"], ["repo"], ["vault"], ["hooks"]):
+    if argv[:1] in (["pack"], ["repo"], ["vault"], ["hooks"], ["remote"]):
         return dt_admin.main(argv, here, repo_root, is_primary_checkout)
     parser = main_parser()
     args = parser.parse_args(argv)
     if args.hook_args and not args.hook:  # only the git hook passes words, so this one is a mistyped command
-        parser.error(f"unexpected '{args.hook_args[0]}': the first word is up, lint, setup, pack, repo, vault or hooks")
+        parser.error(f"unexpected '{args.hook_args[0]}': the first word is up, lint, setup, pack, repo, vault, hooks or remote")
     if args.hook:
         try:
             silent = hook_is_silent(args.hook_args, repo_root())

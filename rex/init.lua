@@ -6,6 +6,9 @@
 -- has the ordered steps); PARITY.md's Rex section maps every behavior.
 -- Rex runs this as Lua 5.1 inside its server: no \x escapes, no rex.sleep, and a PATH of /usr/bin:/bin.
 
+-- dt remote supplies the SSH alias while the browser tunnel has its own lifetime.
+rex.host { label = "Pi 400", endpoint = "ssh://pi-av", id = "pi400" }
+
 -- iTerm2's stock Cmd+arrows switch tabs; Rex's defaults here are line start/end and split left/right.
 rex.bind("cmd+left", "client.tab.previous")
 rex.bind("cmd+right", "client.tab.next")
