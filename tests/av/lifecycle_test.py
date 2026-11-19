@@ -736,12 +736,12 @@ def test_a_task_merged_from_the_board_is_closed_by_the_refresh_the_merge_makes(w
 
 
 # A task started, stopped, resumed, cancelled and reopened from the board, through act's actions, with its
-# agents and worktrees in memory (act_test.Host).
+# agents and worktrees in memory (act_support.Host).
 
 
 @pytest.fixture()
 def host(world: World, monkeypatch: pytest.MonkeyPatch):
-    from act_test import Host
+    from act_support import Host
 
     made = Host(world.bd, world.root)
     made.install(monkeypatch)

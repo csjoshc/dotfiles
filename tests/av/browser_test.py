@@ -2937,7 +2937,7 @@ def test_a_click_meant_for_close_cannot_confirm_another_pull(gh, show, page, tmp
 
 
 # Start and Cancel from the panel, on a server whose listeners run in this process: its tracker is FakeBd, and
-# its worktrees, agents and gh are act_test.Host's, in memory. The board's own Start and Cancel buttons sit on
+# its worktrees, agents and gh are act_support.Host's, in memory. The board's own Start and Cancel buttons sit on
 # the first row of a test page written where the board's page goes.
 
 
@@ -2945,7 +2945,7 @@ def test_a_click_meant_for_close_cannot_confirm_another_pull(gh, show, page, tmp
 def tasks(listeners, tmp_path, monkeypatch):
     """A project whose tracker, worktrees, agents and pulls are in memory, and an av server in this process
     that reads them: (the tracker, the host, a function that opens the board page holding `button`)."""
-    from act_test import Host
+    from act_support import Host
     from avlib import act
     from fake_bd import FakeBd
 
@@ -3041,7 +3041,7 @@ def test_start_offers_the_harness_picker_with_codex_chosen(page, tasks):
 
 
 def test_allow_on_the_card_answers_the_agent(page, tasks, monkeypatch):
-    from act_test import _ACP, Agents
+    from act_support import _ACP, Agents
     from avlib import acp, act
 
     tracker, host, opened = tasks

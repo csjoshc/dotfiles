@@ -1230,7 +1230,7 @@ MERGE_CALL = ["gh", "pr", "merge", "7", "--merge", "--match-head-commit", HEAD]
 class Gh:
     """A project whose tracker holds `p-1`, tracking pull 7, with gh and git as act reaches them: `reads` is
     the numbers gh was asked to show, `calls` every call the runner got. Every check of a merge holds, and
-    the project is no git checkout, so nothing is fast-forwarded after one (act_test.py has the rest).
+    the project is no git checkout, so nothing is fast-forwarded after one (act_landing_test.py has the rest).
     Given a `run` (the bead's metadata), `p-1` was started from the board and has no ref: gh lists pull 7
     on its run's branch, and the git calls of its worktree's teardown reach the same runner."""
 
@@ -1262,7 +1262,7 @@ class Gh:
         # contract: av/avlib/act/press.py, _run(project, argv, timeout) -> (exit status, what the call printed).
         monkeypatch.setattr(act.press, "_run", self.run)
         # The owner's passkey is the fixtures' test key, registered for the passkey window's origin: what
-        # each check of a passkey decides is passkey_test.py's and act_test.py's.
+        # each check of a passkey decides is passkey_test.py's and act_landing_test.py's.
         self.count = 0
         ticket = passkey.challenge("register")["publicKey"]["challenge"]
         assert passkey.register(make_fixtures.registration(ticket, origin=passkey.origin()), passkey.origin()) == ""
@@ -2085,7 +2085,7 @@ def test_an_open_event_stream_does_not_hold_a_restart_back(servers, tmp_path, ch
     sse.close()
 
 
-# Reply and View changes, posted by a board's shell: its tracker, worktrees and agents are in memory (act_test's
+# Reply and View changes, posted by a board's shell: its tracker, worktrees and agents are in memory (act_support's
 # Host), and each started task's subject is bound to its agent's session.
 
 
@@ -2093,7 +2093,7 @@ class TaskBoard:
     def __init__(self, servers, tmp_path, monkeypatch) -> None:
         from datetime import UTC, datetime
 
-        from act_test import Host
+        from act_support import Host
         from fake_bd import FakeBd
 
         self.project = tmp_path / "proj"
@@ -2200,7 +2200,7 @@ index 1111111..2222222 100644
 
 
 def test_a_comment_on_a_tasks_diff_reaches_its_agent(task_board, monkeypatch):
-    # git answers as for a worktree with one change (act_test reads a real repository's diff).
+    # git answers as for a worktree with one change (act_messages_test reads a real repository's diff).
     def git(cwd, argv, timeout):
         assert argv[0] == "git", argv
         return (0, "abc1234\n") if "merge-base" in argv else (0, DIFF)
