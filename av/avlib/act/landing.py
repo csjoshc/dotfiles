@@ -16,8 +16,11 @@ only a branch named for the task (`task/<bead>`); then `fast_forward`: one fast-
 project's primary checkout, or a sentence saying why that checkout was left alone. The pull moves a
 branch only forward to what origin holds, and the push deletes only the task's own branch.
 
+A merge that merged tells its listeners last (hooks.ENDED), after the clean-up and the fast-forward, with
+why the worktree stayed; their sentences follow the fast-forward's.
+
 `_outlives` is read here by that name, so a test replaces it on this module. Of the act modules it
-imports press and lifecycle: the tasks cancelled while starting (`lifecycle._LOCK`, `lifecycle._CANCELLED`)
+imports press, hooks and lifecycle: the tasks cancelled while starting (`lifecycle._LOCK`, `lifecycle._CANCELLED`)
 and the teardown of a worktree (`_teardown`, which asks `_using`) are lifecycle's.
 """
 
@@ -29,7 +32,7 @@ from pathlib import Path
 from typing import Any
 
 from avlib import acp, board, passkey, pulls, runs
-from avlib.act import lifecycle, press
+from avlib.act import hooks, lifecycle, press
 from avlib.act.lifecycle import _teardown
 from avlib.act.press import FETCH_TIMEOUT, SAID_CAP, TIMEOUT, Answer, Refused, _held, _said, _show
 
@@ -225,7 +228,8 @@ def _unconfirmed(ticket: str, bound: tuple, shown: tuple) -> str:
 
 def _merged(project: Path, pull: dict, issue: dict) -> Answer:
     """Make gh's merge call for `pull` (pulls.one), which `merge` checked and the owner's passkey confirmed, and
-    answer what came of it, the clean-up of the task `issue` and the fast-forward included."""
+    answer what came of it, the clean-up of the task `issue` and the fast-forward included, then what the
+    listeners of a task's end say (hooks.ENDED): they are told only once gh merged."""
     number = pull["number"]
     try:
         call = ["gh", *pulls.MERGE, str(number), "--merge", "--match-head-commit", pull["head"]]
@@ -239,23 +243,27 @@ def _merged(project: Path, pull: dict, issue: dict) -> Answer:
     if status:
         return Answer(False, f"Not merged. gh said: {said or 'nothing'}")
     said = said or f"Merged pull request #{number}"
-    steps = [*_cleaned(project, issue, pull["head"]), fast_forward(project, pull["base"])]
+    cleaned, kept = _cleaned(project, issue, pull["head"])
+    steps = [*cleaned, fast_forward(project, pull["base"])]
+    steps += hooks.task_ended(project, issue, "merge", kept)
     return Answer(True, f"{said}{' ' if said.endswith('.') else '. '}{' '.join(steps)}")
 
 
-def _cleaned(project: Path, issue: dict, head: str) -> list[str]:
+def _cleaned(project: Path, issue: dict, head: str) -> tuple[list[str], str]:
     """What became of the task's agent, its worktree and local branch, and its branch on origin, after its
     pull request merged: one sentence each, in that order, the agent ended first. A worktree whose agent
     would not end is kept, with its branch; a task never started from the board has none of them, and
     nothing is said of them. The branch on origin goes even when the worktree stays: the pull merged, so
     it holds nothing its base lacks, and what kept the worktree is in the worktree. `head` is the commit
-    that merged: origin's branch is deleted only while it is still there."""
+    that merged: origin's branch is deleted only while it is still there. With the sentences comes why the
+    worktree stayed, for the listeners of the task's end (hooks.ENDED): "agent" when its agent would not
+    end, else `_teardown`'s word, and "" for a task with no run."""
     run = runs.read(issue)
     if run is None:
-        return []
+        return [], ""
     said, ended = _ended(project, issue, run)
-    kept = _teardown(project, run, delete_branch=True) if ended else ""
-    return [said, *([kept] if kept else []), _deleted_on_origin(project, issue["id"], run, head)]
+    torn, kept = _teardown(project, run, delete_branch=True) if ended else ("", "agent")
+    return [said, *([torn] if torn else []), _deleted_on_origin(project, issue["id"], run, head)], kept
 
 
 def _ended(project: Path, issue: dict, run: runs.Run) -> tuple[str, bool]:

@@ -1,12 +1,13 @@
 """A task's agent from Start to Cancel: Start and Trust and start, Stop, Resume, Try again, Cancel and
 Reopen, what the panel shows before a Start or a Cancel (`start_plan`, `cancel_plan`), and `reattach`
 for a server handing over. It holds what those steps share about a running agent, kept under `_LOCK`:
-the text last sent (`_SENT`), the tasks cancelled while starting (`_CANCELLED`) and the heartbeat times
-(`_TOUCHED`); and the teardown of a worktree no process still works in (`_teardown`, `_using`), which
-the clean-up after a merge runs too. `_now`, `_uncommitted`, `_on_origin` and `_using` are read here by
-those names, so a test replaces them on this module. A step's `press` argument hides the module of that
-name inside the step: `_fresh_brief`, which takes none, is the one that reads `press._run`. Of the act
-modules it imports only press.
+the tasks cancelled while starting (`_CANCELLED`) and the heartbeat times (`_TOUCHED`); the text last
+sent is sent.py's. It holds the teardown of a worktree no process still works in too (`_teardown`,
+`_using`, and `using` for other code), which the clean-up after a merge runs. `_now`, `_uncommitted`,
+`_on_origin` and `_using` are read here by those names, so a test replaces them on this module. A
+step's `press` argument hides the module of that name inside the step: `_fresh_brief`, which takes
+none, is the one that reads `press._run`. A status change, a Cancel that closed its task and a Reopen
+tell their listeners (hooks.py). Of the act modules it imports press, hooks and sent.
 """
 
 from __future__ import annotations
@@ -23,7 +24,7 @@ from pathlib import Path
 from typing import Any
 
 from avlib import acp, board, registry, runs
-from avlib.act import press
+from avlib.act import hooks, press, sent
 from avlib.act.press import (
     FETCH_TIMEOUT,
     MISMATCH,
@@ -129,9 +130,7 @@ def _fresh_brief(project: Path, issue: dict, run: runs.Run) -> str:
     return "\n".join(out) + "\n"
 
 
-# The text last sent to each task's agent, (project, bead) -> text, which Try again sends again; and the
-# tasks cancelled while their agent was still starting, whose agent ends once it has a session.
-_SENT: dict[tuple[str, str], str] = {}
+# The tasks cancelled while their agent was still starting, whose agent ends once it has a session.
 _CANCELLED: set[tuple[str, str]] = set()
 # When each running task's update time was last moved (`_alive`).
 _TOUCHED: dict[tuple[str, str], datetime] = {}
@@ -154,8 +153,15 @@ def _alive(project: Path, bead: str) -> None:
 
 
 def _callbacks(project: Path, changed: Callable[[Path], None]) -> dict[str, Callable[[str], None]]:
-    """What a task's agent tells the server: its status changed, and it is alive (`_alive`)."""
-    return {"on_change": lambda bead: changed(project), "on_alive": lambda bead: _alive(project, bead)}
+    """What a task's agent tells the server: its status changed, and it is alive (`_alive`). A change asks for
+    the board's refresh, then has the status listeners told (hooks.STATUS) the status acp holds for the agent
+    now, None when the task has none: acp names the agent and does not pass its status."""
+
+    def on_change(key: str) -> None:
+        changed(project)
+        hooks.status_changed(project, key, acp.statuses(project).get(key))
+
+    return {"on_change": on_change, "on_alive": lambda bead: _alive(project, bead)}
 
 
 def reattach(project: Path, bead: str, harness: str, session: str, worktree: Path,
@@ -220,8 +226,7 @@ def _background(begin: Callable[[], Any], then: Callable[[str | None], acp.Refus
 
 def _launch(project: Path, bead: str, run: runs.Run, brief: str, trust: bool, changed: Callable[[Path], None]) -> Answer:
     """Start the task's agent with `brief` in its worktree, and answer once it has a session or failed."""
-    with _LOCK:
-        _SENT[(str(project), bead)] = brief
+    sent.keep(project, bead, brief)
     calls = _callbacks(project, changed)
     got = _background(
         lambda: acp.start(project, bead, Path(run.worktree), brief, run.harness, trust, **calls),
@@ -250,8 +255,7 @@ def _continue(project: Path, issue: dict, run: runs.Run, text: str, changed: Cal
         return restored
     said = "the task has no session yet"
     if run.session:
-        with _LOCK:
-            _SENT[(str(project), bead)] = text
+        sent.keep(project, bead, text)
         calls = _callbacks(project, changed)
         got = _background(
             lambda: acp.resume(project, bead, Path(run.worktree), run.session, run.harness, text, **calls),
@@ -296,9 +300,7 @@ def _try_again(project: Path, issue: dict, data: dict, press: _Press) -> Answer:
     run = _run_of(issue)
     if isinstance(run, Answer):
         return run
-    key = (str(project), press.bead)
-    with _LOCK:
-        text = _SENT.get(key)
+    text = sent.last(project, press.bead)
     if not run.session:
         row, why = _row(run.harness or board.harness(issue))
         if row is None:
@@ -347,14 +349,16 @@ def _cancel(project: Path, issue: dict, data: dict, press: _Press) -> Answer:
     if pull and pull["state"] in ("open", "draft"):
         status, out = _said(project, ["gh", "pr", "close", str(pull["number"])])
         said.append(f"Pull request #{pull['number']} was closed." if status == 0 else f"Pull request #{pull['number']} was not closed: {out}")
+    kept = ""
     if run:
-        said.append(_teardown(project, run, delete_branch=False))
+        gone, kept = _teardown(project, run, delete_branch=False)
+        said.append(gone)
         if _on_origin(project, run.branch):
             said.append(f"Nothing was deleted on origin: {run.branch} stays there too.")
     status, out = _said(project, ["bd", "close", bead, "--reason", board.CANCEL_REASON])
     if status:
         return Answer(False, " ".join([*said, f"The task was not closed: {out}"]))
-    return Answer(True, " ".join([f"{bead} was cancelled.", *said]))
+    return Answer(True, " ".join([f"{bead} was cancelled.", *said, *hooks.task_ended(project, issue, "cancel", kept)]))
 
 
 def _reopen(project: Path, issue: dict, data: dict, press: _Press) -> Answer:
@@ -364,11 +368,12 @@ def _reopen(project: Path, issue: dict, data: dict, press: _Press) -> Answer:
         return Answer(False, f"Not reopened: {out}")
     run = runs.read(issue)
     if run is None:
-        return Answer(True, f"{bead} is open again and Ready: it never started.")
-    restored = _worktree(project, run)
-    if isinstance(restored, Answer):
-        return Answer(True, f"{bead} is open again, but {restored.said[0].lower()}{restored.said[1:]}. Resume tries again.")
-    return Answer(True, f"{bead} is open again. {restored}It shows Stopped: Resume continues its agent.")
+        said = f"{bead} is open again and Ready: it never started."
+    elif isinstance(restored := _worktree(project, run), Answer):
+        said = f"{bead} is open again, but {restored.said[0].lower()}{restored.said[1:]}. Resume tries again."
+    else:
+        said = f"{bead} is open again. {restored}It shows Stopped: Resume continues its agent."
+    return Answer(True, " ".join([said, *hooks.task_reopened(project, issue)]))
 
 
 def start_plan(project: Path, bead: Any) -> dict:
@@ -401,19 +406,29 @@ def cancel_plan(project: Path, bead: Any) -> dict:
     }
 
 
-def _teardown(project: Path, run: runs.Run, delete_branch: bool) -> str:
-    """runs.teardown's sentence, unless a process still has its working directory in the worktree: then the
-    worktree and its branch are kept, and the processes named. A worktree already gone is runs.teardown's to say."""
+def _teardown(project: Path, run: runs.Run, delete_branch: bool) -> tuple[str, str]:
+    """(runs.teardown's sentence, why the worktree stayed), unless a process still has its working directory in
+    the worktree: then the worktree and its branch are kept, and the processes named. Why it stayed is what an
+    end's listeners are told (hooks.ENDED): "process" for that, or when the processes could not be listed,
+    "files" when runs.teardown kept it for files that are not committed, else "". A worktree already gone is
+    runs.teardown's to say."""
     if Path(run.worktree).exists():
         users = _using(Path(run.worktree))
         if isinstance(users, str):
-            return f"The worktree at {run.worktree} and its branch were kept: {users}."
+            return f"The worktree at {run.worktree} and its branch were kept: {users}.", "process"
         if users:
             named = ", ".join(f"{name} (pid {pid})" for name, pid in users[:USERS_SHOWN])
             more = f" and {len(users) - USERS_SHOWN} more" if len(users) > USERS_SHOWN else ""
             runs_ = "runs" if len(users) == 1 else "run"
-            return f"The worktree and its branch were kept: {named}{more} still {runs_} in {run.worktree}."
-    return runs.teardown(project, run, delete_branch=delete_branch).said
+            return f"The worktree and its branch were kept: {named}{more} still {runs_} in {run.worktree}.", "process"
+    torn = runs.teardown(project, run, delete_branch=delete_branch)
+    return torn.said, "files" if torn.kept else ""
+
+
+def using(worktree: Path) -> list[tuple[str, int]] | str:
+    """The processes that work in `worktree`, or why they could not be listed: `_using`, by the name other
+    code calls. It reads `_using` when it is asked, so it answers what a test put in its place."""
+    return _using(worktree)
 
 
 def _using(worktree: Path) -> list[tuple[str, int]] | str:
