@@ -353,6 +353,34 @@ def test_two_comments_drafted_on_a_doc_reach_the_session_as_one_message(show, pa
         assert f"Request {request.id}" in message and request.text in message
 
 
+@pytest.mark.skipif(not shutil.which("cmark-gfm"), reason="missing: cmark-gfm")
+def test_a_comment_on_a_doc_names_the_lines_of_the_file_its_passage_is_in(show, page, inbox, tmp_path):
+    doc = tmp_path / "plan.md"
+    doc.write_text(
+        "---\ntitle: plan\n---\n# Plan\n\nShip the `alpha` step first,\nthen the rest.\n\nThen review the **beta** step.\n"
+    )
+    session, received = inbox
+    page("open", show(doc, **session))
+    comment_mode(page)
+    first, second = ".av-doc p", ".av-doc p + p"  # the paragraph on lines 6 and 7 of the file, and the one on line 9
+
+    comment_on(page, f"{first} code", "rename this step")
+    drag(page, after_characters(page, first, 4), after_characters(page, ".av-doc strong", 2))
+    add_comment(page, "merge these two")
+    # A selection that only reaches the start of the next paragraph holds none of its text.
+    drag(page, after_characters(page, first, 4), after_characters(page, second, 0))
+    add_comment(page, "shorten this")
+    filed = send_drafts(page, deliver.canonical(str(doc)))
+
+    assert [(request.text, request.args.get("lines")) for request in filed] == [
+        ("rename this step", "6-7"),
+        ("merge these two", "6-9"),
+        ("shorten this", "6-7"),
+    ]
+    [message] = received()
+    assert message.count('lines: "6-7"') == 2 and 'lines: "6-9"' in message
+
+
 MARCH, APRIL = 1, 2  # the rows of the report page that hold a month
 
 
@@ -1587,6 +1615,7 @@ def test_a_comment_on_the_second_occurrence_carries_its_own_context(page, marker
         "selection": "marker",
         "prefix": "Before one marker after one.\nBefore two ",
         "suffix": " after two.\n",
+        "lines": "3",
     }
 
 
@@ -1599,6 +1628,7 @@ def test_a_selection_across_two_paragraphs_carries_text_before_and_after(page, m
         "selection": "ker after one.\nBefore two mar",
         "prefix": "Before one mar",
         "suffix": "ker after two.\n",
+        "lines": "1-3",
     }
 
 

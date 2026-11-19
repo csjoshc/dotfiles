@@ -71,6 +71,38 @@ export function cutPassage(text, start, end, caps) {
   };
 }
 
+// The lines of its file two blocks of a doc span, as a comment carries them: "12", or "12-14". Each is
+// a block's `data-sourcepos`, which cmark-gfm writes as <line>:<column>-<line>:<column>; "" when
+// either is not one. A block that ends at column 0 ends with the line before.
+export function sourceLines(first, last) {
+  const from = /^(\d+):\d+-/.exec(first ?? "");
+  const to = /-(\d+):(\d+)$/.exec(last ?? "");
+  if (!from || !to) return "";
+  const end = to[2] === "0" ? String(to[1] - 1) : to[1];
+  return from[1] === end ? end : `${from[1]}-${end}`;
+}
+
+// The lines of its file a range of a doc covers: from the first line of the block its first text is
+// in to the last line of the block its last text is in. A text the range only touches is not in it:
+// a triple-click ends its range at the start of the next block, and names one block all the same.
+// "" when no text in the range is in a block that says where it is from.
+export function linesOf(root, range) {
+  const owner = root.ownerDocument || root;
+  const walker = owner.createTreeWalker(root, NodeFilter.SHOW_TEXT);
+  const held = owner.createRange();
+  let first = null, last = null;
+  for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+    if (!node.data.trim()) continue;
+    held.selectNodeContents(node);
+    // The text ends after the range starts, and starts before the range ends.
+    const inside = range.compareBoundaryPoints(Range.END_TO_START, held) < 0
+      && range.compareBoundaryPoints(Range.START_TO_END, held) > 0;
+    if (inside) { first ??= node; last = node; }
+  }
+  const from = (node) => node?.parentElement.closest("[data-sourcepos]")?.dataset.sourcepos;
+  return sourceLines(from(first), from(last));
+}
+
 // The attributes a page names an element by, for its tests first and then for itself.
 const IDENTITY = ["data-testid", "data-test-id", "data-test", "data-cy", "data-qa", "name"];
 
@@ -347,12 +379,14 @@ export const takesAsk = (route, opened) => typeof route === "string" && route.sp
 // The request a checked `selected` or `picked` message is about: its kind, and its arguments under
 // the names the kinds registry gives them. A value the page did not have is no argument, so an
 // element no selector finds alone is filed without one, and a message with no route makes a request
-// with none.
+// with none. `lines` is what a doc's shell adds to its own message once it is checked (linesOf): a
+// frame's message holds none, since only the fields of its shape come through the check.
 export function requestFor(message) {
   const { route } = message;
   if (message.type === "selected") {
     const { exact, prefix, suffix } = message.passage;
-    return { kind: "comment", args: { selection: exact, prefix, suffix, ...(route ? { route } : {}) } };
+    const lines = message.lines ? { lines: message.lines } : {};
+    return { kind: "comment", args: { selection: exact, prefix, suffix, ...lines, ...(route ? { route } : {}) } };
   }
   const held = Object.entries({ ...message.target, ...message.description, route }).filter(([, value]) => value);
   return { kind: "element", args: Object.fromEntries(held) };

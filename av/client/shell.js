@@ -7,7 +7,7 @@
 
 import {
   MERGE, answeredMessage, bridgeMessage, cancelBody, cancelPlanOf, cancelSays, confirmBody, cutPassage, drawMarks,
-  highlightMessage, initMessage, keepsRoute, mergeOf, modeMessage, onMoved, passkeyWindow, pickKey, pickTarget,
+  highlightMessage, initMessage, keepsRoute, linesOf, mergeOf, modeMessage, onMoved, passkeyWindow, pickKey, pickTarget,
   quoteRequest, readElement, requestFor, sectionOf, shownText, startBody, startPlanOf, stepBody, takesAsk, themeMessage,
 } from "./capture.js";
 
@@ -440,7 +440,8 @@ document.addEventListener("mouseup", (e) => {
   const message = bridgeMessage({ type: "selected", passage }, caps);
   if (!message) { clickedAway(e); return; }
   selecting = true;
-  point(message, range.cloneRange(), ...byThePointer(e));
+  // The lines of the file the passage is in are read here, after the check: only a doc has them.
+  point({ ...message, lines: linesOf(doc, range) }, range.cloneRange(), ...byThePointer(e));
 });
 
 if (doc) {
