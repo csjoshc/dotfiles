@@ -2,6 +2,7 @@ import json
 import os
 import shutil
 import subprocess
+import sys
 import tempfile
 import unittest
 from pathlib import Path
@@ -175,7 +176,11 @@ print("HEADLESS-HERDR:ok")
                     shutil.copytree(source, config / name)
                 else:
                     shutil.copy2(source, config / name)
-            self.assertIn(r'SendString("\u{2}v")', show_keys(config, None))
+            default_split = (
+                "SplitHorizontal" if sys.platform == "linux" and not WEZTERM.lower().endswith(".exe")
+                else r'SendString("\u{2}v")'
+            )
+            self.assertIn(default_split, show_keys(config, None))
             (config / "frontend").write_text("tmux\n")
             self.assertIn(r'\u{1b}[9000~', show_keys(config, None))
             self.assertIn(r'SendString("\u{2}v")', show_keys(config, "herdr"))
