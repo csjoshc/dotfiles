@@ -8,7 +8,7 @@
 
 -- dt remote supplies the SSH alias while the browser tunnel has its own lifetime.
 if rex.host then
-  rex.host { label = "Pi 400", endpoint = "ssh://pi-av", id = "host:566fea67-53ec-5d22-b43a-8d00c6752cb2" }
+  rex.host { label = "Pi 400", endpoint = "ssh://pi-400", id = "host:566fea67-53ec-5d22-b43a-8d00c6752cb2" }
 end
 
 -- iTerm2's stock Cmd+arrows switch tabs; Rex's defaults here are line start/end and split left/right.

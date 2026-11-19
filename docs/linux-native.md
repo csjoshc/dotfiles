@@ -4,8 +4,17 @@ tags: [linux, setup]
 # Headless Ubuntu development host
 
 The native bootstrap supports Ubuntu 24.04 or newer on arm64 and x86-64.
-The first host is a Raspberry Pi 400 with 4 GB RAM, Ubuntu Server 26.04.1 arm64 and a microSD boot disk.
+The first host is a Raspberry Pi 400 with 4 GB RAM, Ubuntu Server 26.04.1 arm64 and a USB SATA SSD boot disk.
 Keep the checkout and agent credentials on the Pi, and use remote terminals from the other machines.
+
+## Pi 400 boot disk
+
+Keep the original microSD card out of the Pi during normal use and retain it as a fallback boot disk.
+Keep the SSD's FAT boot volume labeled `SYSTEM-BOOT` so cloud-init's NoCloud datasource finds the Wi-Fi seed files.
+Ubuntu mounts `/boot/firmware` by UUID, so a successful mount alone does not confirm seed discovery.
+
+After changing the boot disk, cold boot with the card removed.
+Confirm both `/` and `/boot/firmware` are on the SSD, then reconnect over Tailscale SSH, Rex, and Paseo.
 
 ## Bootstrap
 
@@ -64,6 +73,7 @@ Leave the relay off.
 If you previously started Paseo by hand, run `paseo daemon stop` before switching to systemd.
 Run `dt setup --no-packages --no-sync` as the SSH user to enable and start the service once the configuration exists.
 On later boots, systemd runs Paseo before login and retries failed starts while the Tailscale address comes up.
+Run `dt` to see `linux-paseo` and the `linux-host` row for failed user units and headroom.
 Use `systemctl --user status paseo.service` and `journalctl --user -u paseo.service` to inspect it.
 In Paseo for Android, add a direct connection using that address, port and password while connected to Tailscale.
 A plain SSH shell is still available using the Pi's Linux account, which may differ from the client machine's account.
@@ -86,19 +96,22 @@ rex --timeout 30s server status
 ```
 
 Expect `Linger=yes` and an enabled, active socket.
+The `linux-rex` row in `dt` checks these settings.
 The personal UNIX socket is reached through the existing OpenSSH connection over the tailnet.
 Restrict SSH to intended clients in the tailnet policy and keep the tested OpenSSH route available for recovery.
 The Rex setup needs no public port or additional Tailscale node.
 [Upstream SSH access](https://www.superlogical.com/rex/docs/linux/remote-access#ssh)
 
-On the Mac, join the Pi's tailnet and run `dt remote` to install the verified `pi-av` SSH alias and start the browser tunnel.
-The repo's Mac Rex config declares **Pi 400** at `ssh://pi-av`.
+Join the Pi's tailnet and run `dt remote` to install the verified `pi-400` SSH alias and start the browser tunnel.
+From WSL, the command configures the alias for both Linux `ssh` and Windows `ssh.exe`.
+The repo's Mac Rex config declares **Pi 400** at `ssh://pi-400`.
+Run `dt remote` again to update a previous installation, and change any manually saved Rex endpoint to `ssh://pi-400`.
 Run `rex config reload` if Rex was already running, then select **Pi 400**.
 Use matching Rex preview builds that support `rex.host`.
 The official Rex CLI on Windows or Linux can list and control the same Rex sessions from a WezTerm or Herdr shell:
 
 ```sh
-rex -S ssh://user@pi-tailnet-name ls
+rex -S ssh://pi-400 ls
 ```
 
 Rex for Mac renders Rex blocks. The CLI exposes session and block operations.
