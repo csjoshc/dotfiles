@@ -33,6 +33,7 @@ from avlib import (
     subjects,
     threads,
 )
+from avlib.routes import board_posts, common
 from fake_acp import FakeAgent
 from opened import open_page
 
@@ -119,13 +120,13 @@ def test_an_agents_change_refreshes_its_board_once_more_however_often_it_changes
 
     monkeypatch.setattr(server.board, "refresh", refresh)
     monkeypatch.setattr(server.board, "watch_running", lambda project: False)
-    server.board_changed(tmp_path)
+    board_posts.board_changed(tmp_path)
     assert refreshing.wait(5)
     for _ in range(3):
-        server.board_changed(tmp_path)
+        board_posts.board_changed(tmp_path)
     done.set()
     end = time.monotonic() + 5
-    while tmp_path in server._REFRESHING and time.monotonic() < end:
+    while tmp_path in board_posts._REFRESHING and time.monotonic() < end:
         time.sleep(0.005)
     assert refreshed == [tmp_path, tmp_path]
 
@@ -566,6 +567,7 @@ def test_a_client_file_is_served_as_a_script(servers, tmp_path):
 
 
 def test_a_path_outside_the_client_directory_is_refused(servers, tmp_path, monkeypatch):
+    # red-first: exempt preservation; the handlers read CLIENT in routes.common now, so the test replaces it there.
     subject = tmp_path / "doc.md"
     subject.write_text("x")
     client = tmp_path / "av" / "client"
@@ -573,7 +575,7 @@ def test_a_path_outside_the_client_directory_is_refused(servers, tmp_path, monke
     for name in ("client/shell.js", "client/.hidden.js", "client/.git/config.js", "private.js"):
         (client.parent / name).parent.mkdir(exist_ok=True)
         (client.parent / name).write_text("// served only from inside the client directory")
-    monkeypatch.setattr(server, "CLIENT", client)
+    monkeypatch.setattr(common, "CLIENT", client)
     signed = open_page(subject)
     # a server that refused every client path would pass the rest of this test, so take one first
     assert page("GET", f"/p/{signed}/client/shell.js")[0] == 200
@@ -1020,7 +1022,7 @@ def test_a_body_longer_than_the_cap_is_refused_unread(servers):
     c.putrequest("POST", "/api/request")
     for name, value in (("Content-Type", "application/json"), ("Authorization", f"Bearer {core.token()}")):
         c.putheader(name, value)
-    c.putheader("Content-Length", str(server.BODY_CAP + 1))
+    c.putheader("Content-Length", str(common.BODY_CAP + 1))
     c.endheaders()  # no body is sent: an answer means none was waited for
     assert c.getresponse().status == 400
 
@@ -1942,12 +1944,12 @@ def test_a_theme_that_is_neither_light_nor_dark_is_refused(two_pages, theme):
 @pytest.mark.parametrize("held", ["sepia", "", "light dark", '"><script>alert(1)</script>', "LIGHT", b"\xff\xfe\x00", "a directory"])
 def test_a_theme_file_that_holds_anything_else_reads_as_no_choice(two_pages, held):
     doc, report = two_pages
-    assert choose(doc, "light") == 200 and server.theme_path().read_text().strip() == "light"
+    assert choose(doc, "light") == 200 and common.theme_path().read_text().strip() == "light"
     if held == "a directory":
-        server.theme_path().unlink()
-        server.theme_path().mkdir()
+        common.theme_path().unlink()
+        common.theme_path().mkdir()
     else:
-        server.theme_path().write_bytes(held if isinstance(held, bytes) else held.encode())
+        common.theme_path().write_bytes(held if isinstance(held, bytes) else held.encode())
     for shell in two_pages:
         signed, host = shell
         assert served_theme(shell) == ""

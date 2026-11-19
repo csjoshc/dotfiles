@@ -168,7 +168,7 @@ def fast_forward(project: Path, base: str) -> str:
 
 def merge(project: Path, bead: Any, number: Any, ticket: Any = None) -> Answer:
     """Merge the pull request `bead` tracks, for a Confirm in av's panel that showed pull request
-    `number`, with the passkey challenge `ticket` the panel's read of the pull answered (server._pull).
+    `number`, with the passkey challenge `ticket` the panel's read of the pull answered (_pull, routes/board_posts.py).
     Everything is read again now, and gh's merge call runs only when all of it holds: the bead's ref
     still names that number, the challenge was issued for a merge, `_stopped` finds nothing, the pull's
     head is the one the challenge was bound to, and the passkey window's answer to it, waited for until

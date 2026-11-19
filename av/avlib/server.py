@@ -1,4 +1,5 @@
-"""The three loopback listeners. What they do with a request for a thread is in deliver.py.
+"""The three loopback listeners. What they do with a request for a thread is in deliver.py; what the
+three share is in routes/common.py, and what a board's shell posts in routes/board_posts.py.
 
 API (7530): bearer token on every request — the fix for ah's open control plane.
 Shell (7531): signed page ids are capabilities for their own thread only. A markdown doc is on
@@ -19,7 +20,6 @@ their sessions with no prompt (reattach_agents). GET /api/tasks answers their st
 
 from __future__ import annotations
 
-import io
 import json
 import os
 import queue
@@ -29,9 +29,9 @@ import time
 import urllib.parse
 import urllib.request
 from collections.abc import Callable, Sequence
-from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from http.server import ThreadingHTTPServer
 from pathlib import Path
-from typing import Any, cast
+from typing import Any
 
 from avlib import (
     acp,
@@ -41,10 +41,8 @@ from avlib import (
     core,
     deliver,
     harness,
-    kinds,
     pages,
     passkey,
-    proxy,
     registry,
     render,
     restart,
@@ -52,10 +50,31 @@ from avlib import (
     threads,
     transport,
 )
-
-# The page client: plain files, served as they are under /p/<signed>/client/ on the shell port and
-# under content.PREFIX on the content port.
-CLIENT = Path(__file__).resolve().parents[1] / "client"
+from avlib.routes import board_posts, common
+from avlib.routes.board_posts import (
+    _changes,
+    _create,
+    _create_plan,
+    _is_board,
+    _merge,
+    _plan,
+    _pull,
+    _register,
+    _reply,
+    _step,
+)
+from avlib.routes.common import (
+    MIME,
+    VERSION,
+    _body,
+    _choose,
+    _file_in,
+    _frame_address,
+    _from_its_shell,
+    _Handler,
+    _host_ok,
+    theme,
+)
 
 # --- watchers: doc mtime -> re-render; page dir mtime -> reload -------------------
 
@@ -147,38 +166,6 @@ def sweep_boards() -> list[Path]:
     return done
 
 
-# Projects whose board an agent's change is refreshing, and those changed again meanwhile.
-_REFRESHING: set[Path] = set()
-_AGAIN: set[Path] = set()
-_REFRESH = threading.Lock()
-
-
-def board_changed(project: Path) -> None:
-    """An agent's status in `project` changed (acp's on_change): refresh its board at once, on a thread of
-    its own, so the agent's messages are read meanwhile. Changes during a refresh make one more, not one
-    each. A board whose watcher runs is left to it: the watcher asks for statuses every two seconds."""
-    with _REFRESH:
-        if project in _REFRESHING:
-            _AGAIN.add(project)
-            return
-        _REFRESHING.add(project)
-    threading.Thread(target=_refresh_board, args=(project,), daemon=True).start()
-
-
-def _refresh_board(project: Path) -> None:
-    while True:
-        try:
-            if not board.watch_running(project):
-                board.refresh(project)
-        except Exception as e:  # whatever it is, the next change or round refreshes it again
-            print(f"av: the board of {project} was not refreshed: {e!r}", flush=True)
-        with _REFRESH:
-            if project not in _AGAIN:
-                _REFRESHING.discard(project)
-                return
-            _AGAIN.discard(project)
-
-
 def board_loop() -> None:
     """On a thread of its own: a refresh waits on bd and, once a minute at most, on gh, and the watch
     of the pages looks every second. It ends when the process hands over to the next one."""
@@ -244,126 +231,13 @@ def sweep_stale(now: float) -> dict[str, int]:
     return {"sessions": len(dead), "pages": len(pages_dead), "journals": journals}
 
 
-# --- HTTP handlers ---------------------------------------------------------------
-
-
-def _host_ok(handler: BaseHTTPRequestHandler, port: int) -> bool:
-    return handler.headers.get("Host", "") == f"{core.HOST}:{port}"
-
-
-def _frame_address(signed: str, at: str) -> str:
-    """Where the shell of a framed page loads its frame from: the path `at` on the content port, under
-    the page's own hostname. For an HTML page that is its file, for an app the route it was opened at.
-    The same hostname keeps the page's cookies with it; the other port puts the frame on another
-    origin than its shell, so it cannot script the shell or post as it."""
-    page_id = signed.rpartition(".")[0]
-    return f"http://{content.hostname(page_id)}:{core.content_port()}{at}"
-
-
-def _from_its_shell(handler: BaseHTTPRequestHandler) -> bool:
-    """Whether a POST to a page's filing, step, merge or theme endpoint is one the page's own shell made.
-    Page.do_POST asks after the Host header was found to be the shell's own, so the shell's origin is
-    http://<that host>.
-    A browser sets Origin and Sec-Fetch-Site itself, and no script can change them: a page in a frame,
-    on the shell's hostname but another port, sends another Origin and `same-site`. A form or a beacon
-    can post to another origin unasked, but never as JSON. A missing header is a refusal, not a pass."""
-    headers = handler.headers
-    return (
-        headers.get_content_type() == "application/json"
-        and headers.get("Origin") == f"http://{headers.get('Host')}"
-        and headers.get("Sec-Fetch-Site") == "same-origin"
-    )
-
-
-# The theme the user chose with the panel's toggle, for every page: one word in a file of the state
-# directory. A doc is on 127.0.0.1 and each HTML page or app on a hostname of its own, so no store of
-# the browser is shared by all of them, and the server, which serves every shell, holds the choice.
-THEMES = ("light", "dark")
-
-
-def theme_path() -> Path:
-    return core.state_dir() / "theme"
-
-
-def theme() -> str:
-    """The chosen theme, light or dark, or "" when none is: no file, or one that holds anything else."""
-    try:
-        held = theme_path().read_text().strip()
-    except (OSError, ValueError):
-        return ""
-    return held if held in THEMES else ""
-
-
-def _choose(body: dict[str, Any]) -> dict[str, Any]:
-    """Keep the theme a shell posted, for every page served from now on; "" forgets the choice. Raises
-    ValueError, having changed nothing, for anything else. No page is told: an open one takes the
-    choice at its next load."""
-    chosen = body.get("theme")
-    if chosen == "":
-        theme_path().unlink(missing_ok=True)
-    elif isinstance(chosen, str) and chosen in THEMES:
-        theme_path().write_text(chosen)
-    else:
-        raise ValueError(f'a theme is one of: {", ".join(THEMES)}, or "" for none')
-    return {"theme": chosen}
-
-
-# Bytes of a POST body read into memory: a full turn of full-length requests in four-byte characters, and
-# room for their arguments.
-BODY_CAP = 4 * kinds.TURN_CAP * kinds.TEXT_CAP * 2
-
-
-def _body(handler: BaseHTTPRequestHandler) -> dict[str, Any]:
-    """The JSON object a POST carries; no body reads as an empty one. A list, a string or a number is
-    refused here, where both origins read a body, so no handler indexes a value that is not an object."""
-    length = int(handler.headers.get("Content-Length") or 0)
-    if not length:
-        return {}
-    if not 0 < length <= BODY_CAP:
-        raise ValueError(f"a body holds at most {BODY_CAP} bytes")
-    body = json.loads(handler.rfile.read(length))
-    if not isinstance(body, dict):
-        raise ValueError("the body must be a JSON object")
-    return body
-
-
-MIME = {
-    ".png": "image/png",
-    ".jpg": "image/jpeg",
-    ".jpeg": "image/jpeg",
-    ".gif": "image/gif",
-    ".svg": "image/svg+xml",
-    ".css": "text/css",
-    ".js": "text/javascript",
-    ".json": "application/json",
-    ".webp": "image/webp",
-}
-
-
-def _file_in(root: Path, rel: str) -> Path | None:
-    """The file a URL path names under `root`, for every listener that serves files: it must resolve
-    to inside the root, so a symlink that leaves it is refused, be a file, and have no dot-file in its path."""
-    target = (root / urllib.parse.unquote(rel)).resolve()
-    if not str(target).startswith(str(root.resolve()) + "/") or not target.is_file():
-        return None
-    if any(part.startswith(".") for part in target.relative_to(root.resolve()).parts):
-        return None
-    return target
-
-
 # --- a restart onto changed code ---------------------------------------------------
 
-# The version of the code this process runs: read once, here, as the code is loaded.
-VERSION = restart.version()
 # A version whose start failed. It is not tried again; a further change of the code is another version.
 _REFUSED: str | None = None
 # The listeners of this process, as listen() left them, and whether it has handed them over.
 _LISTENING: list[ThreadingHTTPServer] = []
 _RETIRED = threading.Event()
-# Requests in flight: read from their first byte, and not yet answered in full. An event stream and a
-# request forwarded to an app leave the count when they begin: they can last for hours.
-_FLYING = 0
-_FLIGHT = threading.Lock()
 # Seconds a listener waits in accept(). Two processes share each socket during a handover and both wake
 # for one connection; the one that loses must come back to its loop, where it hears that it is to stop.
 ACCEPT_WAIT = 0.1
@@ -374,15 +248,9 @@ LAST_REQUEST = 0.3
 IDLE_WATCH = 0.5
 
 
-def _flight(by: int) -> None:
-    global _FLYING
-    with _FLIGHT:
-        _FLYING += by
-
-
 def in_flight() -> int:
     """Requests in flight, and agents' turns running or queued: a restart would cut either."""
-    return _FLYING + acp.in_flight()
+    return common._FLYING + acp.in_flight()
 
 
 def restart_when_idle(wait: float = 0.0) -> None:
@@ -409,7 +277,7 @@ def restart_when_idle(wait: float = 0.0) -> None:
     for httpd in _LISTENING:
         httpd.shutdown()  # the socket stays open: what queues on it is the next process's to accept
     time.sleep(LAST_REQUEST)
-    while _FLYING:  # the requests it took; a turn begun since is cut as the agents end with this process
+    while common._FLYING:  # the requests it took; a turn begun since is cut as the agents end with this process
         time.sleep(0.02)
     _RETIRED.set()
 
@@ -462,7 +330,7 @@ def _held(path: Path) -> list[dict[str, str]]:
 
 def _reattach(agent: dict[str, str]) -> None:
     got = act.reattach(Path(agent["project"]), agent["bead"], agent["harness"], agent["session"],
-                       Path(agent["worktree"]), board_changed)
+                       Path(agent["worktree"]), board_posts.board_changed)
     if isinstance(got, acp.Refusal):
         print(f"av: {agent['bead']} was not reattached ({got.said}); it shows Stopped, and Resume continues it", flush=True)
 
@@ -484,45 +352,7 @@ def reattach_agents(wait: float = 0.0) -> None:
         thread.join()
 
 
-class _Handler(BaseHTTPRequestHandler):
-    """What the three listeners share: no request log, av's marker on every answer, a refusal in
-    plain text, and the count of requests in flight."""
-
-    _counted = False
-
-    def log_message(self, *args: Any) -> None:
-        pass
-
-    def handle_one_request(self) -> None:
-        # In flight from the first byte, not from the connection: a browser opens connections it sends
-        # nothing on. Until after the last write, not the handler's return: the threads are daemons, and
-        # a process that left with one mid-answer would cut it.
-        # peek, not a read of the socket: what a client sent ahead on a kept connection is in rfile already.
-        cast(io.BufferedReader, self.rfile).peek(1)
-        self._counted = True
-        _flight(1)
-        try:
-            super().handle_one_request()
-        finally:
-            self._uncount()
-
-    def _uncount(self) -> None:
-        """Take this request out of the count: it is answered, or it is one a restart does not wait for."""
-        if self._counted:
-            self._counted = False
-            _flight(-1)
-
-    def end_headers(self) -> None:
-        # Every answer passes here, a refusal of the base class included: an app page whose upstream
-        # turns out to be a listener of av is told so by this header, and is not forwarded.
-        self.send_header(proxy.MARKER, "1")
-        super().end_headers()
-
-    def _reject(self, code: int, msg: str) -> None:
-        self.send_response(code)
-        self.send_header("Content-Type", "text/plain")
-        self.end_headers()
-        self.wfile.write(msg.encode())
+# --- HTTP handlers ---------------------------------------------------------------
 
 
 class Api(_Handler):
@@ -648,132 +478,6 @@ class Api(_Handler):
         return {"agentConnected": True}
 
 
-def _board_project(row: str) -> Path | None:
-    """The project whose board page a page's row names, when it names one: the file `av board` writes
-    there. The server tells it by the page's subject, never by anything the page says."""
-    subject = subjects.read(row)
-    return board.project_of(Path(subject.path)) if isinstance(subject, subjects.File) else None
-
-
-def _is_board(row: str) -> bool:
-    return _board_project(row) is not None
-
-
-def _step(row: str, body: dict[str, Any]) -> dict[str, Any]:
-    """Have act run the step a board's shell posted, in that board's project, and answer what came of it:
-    a task's action or a fix. Raises ValueError when the page is no board, and when act refuses the verb,
-    the bead or the task's state. The verb, the bead, for a Start the harness and the folder shown, and for
-    an Allow or a Deny the request the card showed, are read: nothing else a post holds reaches act. A
-    Cancel is posted by the panel's Confirm alone."""
-    project = _board_project(row)
-    if project is None:
-        raise ValueError("only a board page runs a step")
-    answer = act.step(project, body.get("verb"), body.get("bead"), body.get("harness"), body.get("folder"), board_changed,
-                      body.get("request"))
-    return {"done": answer.done, "said": answer.said}
-
-
-def _plan(row: str, body: dict[str, Any], read: Callable[[Path, Any], dict]) -> dict[str, Any]:
-    """What a board's panel shows before a Start or a Cancel, read by act for the posted bead: nothing runs.
-    Raises ValueError when the page is no board, and when act refuses the bead or the task's state."""
-    project = _board_project(row)
-    if project is None:
-        raise ValueError("only a board page starts or cancels a task")
-    return read(project, body.get("bead"))
-
-
-def _merging(row: str) -> Path:
-    """The project of the board whose shell asks about a merge. Raises ValueError for any other page."""
-    project = _board_project(row)
-    if project is None:
-        raise ValueError("only a board page merges a pull request")
-    return project
-
-
-def _pull(row: str, body: dict[str, Any]) -> dict[str, Any]:
-    """What a board's panel shows before a merge: the pull request the posted bead tracks, as gh shows
-    it now, and the passkey step of its Confirm. Only the bead is read from the post. Raises ValueError
-    when the page is no board, and when act refuses the bead or gh cannot read the pull. Each value is
-    text for the panel, never markup. `passkey` holds why Merge cannot run here ("" when it can), whether
-    a passkey is registered, the challenge a Confirm's window answers, bound to the pull's repo, number
-    and head, and while none is registered the challenge of the window that registers one."""
-    pull = act.pull_of(_merging(row), body.get("bead"))
-    shown = {name: pull[name] for name in ("repo", "base", "number", "title", "state")}
-    held = passkey.registered()
-    step = {
-        "ready": passkey.available(),
-        "registered": held,
-        "ticket": passkey.challenge("merge", (pull["repo"], pull["number"], pull["head"]))["challenge"],
-        "register": "" if held else passkey.challenge("register")["publicKey"]["challenge"],
-    }
-    return shown | {"passkey": step}
-
-
-def _merge(row: str, body: dict[str, Any]) -> dict[str, Any]:
-    """Have act merge the pull request a board's panel showed, for its Confirm, and answer what came of
-    it. Only the bead, the number and the passkey challenge are read from the post; act reads everything
-    else again, and waits for the passkey window's answer. Raises ValueError when the page is no board,
-    and when act refuses the bead or the number."""
-    answer = act.merge(_merging(row), body.get("bead"), body.get("number"), body.get("ticket"))
-    return {"done": answer.done, "said": answer.said}
-
-
-def _register(row: str, body: dict[str, Any]) -> dict[str, Any]:
-    """Wait for the passkey window's answer to the posted registration challenge, and have passkey add
-    the passkey it made: what a board panel's Register a passkey waits on. Raises ValueError when the
-    page is no board."""
-    _merging(row)
-    answer = passkey.awaited(body.get("ticket"))
-    if answer is None:
-        return {"done": False, "said": f"No passkey was registered: the window did not answer within {passkey.TTL:g} seconds."}
-    if isinstance(cannot := answer.get("error"), str):
-        return {"done": False, "said": f"No passkey was registered: this browser cannot use a passkey here ({cannot[:act.SAID_CAP]})."}
-    refused = passkey.register(answer.get("credential"), passkey.origin(), answer.get("assertion"))
-    return {"done": not refused, "said": f"No passkey was registered: {refused}." if refused else "Passkey registered."}
-
-
-def _reply(row: str, body: dict[str, Any]) -> dict[str, Any]:
-    """Have act file the text of a board panel's Reply section on the posted bead's task, for its agent: the one
-    post that carries page text to an agent besides a request. Only the bead and the text are read; act checks
-    the bead and the task's state, and the kinds registry the text. Raises ValueError when the page is no board,
-    and when act refuses."""
-    project = _board_project(row)
-    if project is None:
-        raise ValueError("only a board page replies to a task's agent")
-    return act.reply(project, body.get("bead"), body.get("text"), board_changed)
-
-
-def _changes(row: str, body: dict[str, Any]) -> dict[str, Any]:
-    """Have act write the posted bead's changes as a diff page bound to its agent, and answer its address.
-    Raises ValueError when the page is no board, and when act refuses the bead or the task's state."""
-    project = _board_project(row)
-    if project is None:
-        raise ValueError("only a board page shows a task's changes")
-    return act.view_changes(project, body.get("bead"))
-
-
-def _creating(row: str) -> Path:
-    """The project of the board whose shell creates a task. Raises ValueError for any other page."""
-    project = _board_project(row)
-    if project is None:
-        raise ValueError("only a board page creates a task")
-    return project
-
-
-def _create(row: str, body: dict[str, Any]) -> dict[str, Any]:
-    """Have act create a task from what a board panel's New task section posted: the one post besides a Reply that
-    carries page text to a call. Only the title, the details and the harness are read; act checks each against
-    its rules and hands them to bd as option values. Raises ValueError when the page is no board, and when act
-    refuses."""
-    return act.create(_creating(row), body.get("title"), body.get("details"), body.get("harness"))
-
-
-def _create_plan(row: str, body: dict[str, Any]) -> dict[str, Any]:
-    """What a board's panel shows before a New task: the harnesses and the caps, read by act. Nothing runs."""
-    _creating(row)
-    return act.create_plan()
-
-
 # What a page's shell posts besides a request, by route: each reads the page's row and the post's body.
 _POSTS: dict[str, Callable[[str, dict[str, Any]], dict[str, Any]]] = {
     "/act": _step,
@@ -883,7 +587,7 @@ class Page(_Handler):
         if rest.startswith("/asset/") and isinstance(subject, subjects.File):
             return self._asset(Path(subject.path).parent, rest[len("/asset/") :])
         if rest.startswith("/client/"):
-            return self._asset(CLIENT, rest[len("/client/") :])
+            return self._asset(common.CLIENT, rest[len("/client/") :])
         if rest in ("", "/"):
             query = urllib.parse.parse_qs(urllib.parse.urlparse(self.path).query)
             chat = query.get("chat", ["on"])[0] != "off"
@@ -999,7 +703,7 @@ class Content(_Handler):
         # The reserved prefix is the client's, whatever the page's directory holds under that name,
         # and whatever its app answers there: the app is not asked.
         if path.startswith(content.PREFIX):
-            target = _file_in(CLIENT, path[len(content.PREFIX) :])
+            target = _file_in(common.CLIENT, path[len(content.PREFIX) :])
         elif isinstance(subject, subjects.App):
             return self._forward(page_id, spelling, subject)
         else:
