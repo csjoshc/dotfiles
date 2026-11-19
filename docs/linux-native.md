@@ -36,15 +36,7 @@ Over SSH, `freebuff login` prints a URL to open in a browser on another machine.
 ## av pages
 
 `av` runs on the Pi and opens nothing there: it prints the page URL and says on stderr that no browser opened.
-Forward its page ports from the machine with the browser and open that URL there:
-
-```sh
-ssh -N -L 7531:127.0.0.1:7531 -L 7532:127.0.0.1:7532 <user>@<pi-tailnet-name>
-```
-
-A page's hostname ends in `.localhost`, which the viewing machine resolves to its own loopback, so the tunnel carries it.
-When 7531 or 7532 is taken on the viewing machine, start `av` with `AV_PORT` set and forward that port and the two above it.
-The API port stays local: the agent's own `av` commands run on the Pi.
+Follow [View pages from another machine](../skills/av/SKILL.md#view-pages-from-another-machine) on the machine with the browser.
 `av board`'s merge button confirms through a macOS dialog, so the Pi runs every other board action and never that one.
 
 ## Paseo over Tailscale
