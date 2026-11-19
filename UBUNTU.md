@@ -83,6 +83,28 @@ Move the build to a larger host or reduce its memory use before another attempt.
   Use package-manager or container-specific previews before removing packages or images.
   Exclude volumes and user data from routine pruning.
 
+## Job log retention
+
+The optional user timer reports completed longrun jobs older than 30 days once a day.
+It scans default log directories in the primary checkout and linked worktrees.
+The report lists only paths and leaves every file in place.
+
+Enable it from the installed `~/dotfiles` checkout.
+
+```sh
+mkdir -p ~/.config/systemd/user
+ln -s ~/dotfiles/config/systemd/user/dotfiles-longrun-retention.service ~/.config/systemd/user/
+ln -s ~/dotfiles/config/systemd/user/dotfiles-longrun-retention.timer ~/.config/systemd/user/
+systemctl --user daemon-reload
+systemctl --user enable --now dotfiles-longrun-retention.timer
+```
+
+Read the report with `journalctl --user -u dotfiles-longrun-retention.service`.
+For a custom log directory, run `python3 ~/dotfiles/skills/shared/scripts/longrun_retention.py --dir <path>`.
+Before reviewing a report for manual cleanup, put an empty `<job>.log.keep` beside evidence for an open PR or incident.
+Keep the log, PID sidecar and exit sidecar together.
+Preserve session history and service journals under their own retention policies.
+
 ## Planned automation
 
 Validate the shared build queue and hard memory limits on the Pi before enabling pane-close or stale-session cleanup.
