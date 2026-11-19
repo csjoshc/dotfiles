@@ -48,15 +48,19 @@ stale-claim rule never releases a task whose agent is alive.
 
 A fix of Needs attention (`_CALLS`) is one bd call, undone by bd itself, which is why one press runs it.
 
-A merge is not undone. `merge` runs gh's merge call only for the number the tracker's own ref names,
-after reading the pull again and checking it, and server.py reaches it only from the Confirm button
-of av's own panel. Nothing a page says but a bead id is part of it. A local process can post what that
-button posts, so the Confirm is not proof of who pressed it: the last thing before the call is the
-owner's passkey (passkey.py), an assertion over a challenge issued for that pull's repo, number and head.
+A merge is not undone. `merge` runs gh's merge call only for the number of the pull the task tracks
+as the board finds it (the tracker's own ref, else the pull on its run's branch), after reading the
+pull again and checking it, and server.py reaches it only from the Confirm button of av's own panel.
+Nothing a page says but a bead id is part of it. A local process can post what that button posts, so
+the Confirm is not proof of who pressed it: the last thing before the call is the owner's passkey
+(passkey.py), an assertion over a challenge issued for that pull's repo, number and head.
 
-A merge that ran is followed by `fast_forward`: one fast-forward-only pull in the project's primary
-checkout, or a sentence saying why that checkout was left alone. It is the only git call here that
-moves a branch, and it moves one only forward to what origin holds.
+A merge that answered done is followed by its clean-up (`_cleaned`), each step a sentence and never an
+exception: the task's agent is ended; its worktree is torn down with its local branch (runs.teardown),
+unless the agent would not end or files there are not committed; its branch is deleted on origin, and
+only a branch named for the task (`task/<bead>`); then `fast_forward`: one fast-forward-only pull in the
+project's primary checkout, or a sentence saying why that checkout was left alone. The pull moves a
+branch only forward to what origin holds, and the push deletes only the task's own branch.
 
 A press whose call ran brings the project's board page up to date before it answers (`_show`), so
 the open board shows it with no watcher running: the server's directory watch reloads the page.
@@ -65,6 +69,7 @@ the open board shows it with no watcher running: the server's directory watch re
 from __future__ import annotations
 
 import json
+import os
 import shlex
 import subprocess
 import threading
@@ -812,23 +817,28 @@ def view_changes(project: Path, bead: Any) -> dict:
     return {"done": True, "said": f"The changes of {bead} ({len(files)} {noun}) open in a new tab; comments on them {goes}.", "url": url}
 
 
-def _tracked(project: Path, bead: Any) -> int:
-    """The number of the pull request `bead` tracks, as the tracker says it now. Raises Refused for a
-    bead that is not, whole, an id the tracker holds, and for one whose ref names no pull request."""
+def _tracked(project: Path, bead: Any) -> tuple[int, dict]:
+    """(the number of the pull request `bead` tracks, the bead's row), found as the board finds it
+    (board.tracked_pulls): the one its ref names, else the one whose head branch is its run's branch. Only
+    a bead with no ref asks gh's list. Raises Refused for a bead that is not, whole, an id the tracker
+    holds, and for one with neither a ref naming a pull request nor a pull on its run's branch."""
     held = _held(project)
     if not isinstance(bead, str) or bead not in held:
         raise Refused("the project's tracker holds no such bead")
-    ref = held[bead].get("external_ref")
+    issue, ref = held[bead], held[bead].get("external_ref")
     number = pulls.number(ref if isinstance(ref, str) else None)
+    if number is None and (run := board._run_of(issue)):
+        found = board.tracked_pulls(project, [issue], {bead: run}, board.page_path(project).with_name(pulls.CACHE))
+        number = found[bead]["number"] if bead in found else None
     if number is None:
         raise Refused(f"{bead} tracks no pull request")
-    return number
+    return number, issue
 
 
 def pull_of(project: Path, bead: Any) -> dict:
     """The pull request `bead` tracks, as gh shows it now (pulls.one): what the panel shows before a
     merge. Raises Refused for a bead `_tracked` refuses, and when gh cannot read the pull."""
-    number = _tracked(project, bead)
+    number, _ = _tracked(project, bead)
     pull = pulls.one(project, number)
     if pull is None:
         raise Refused(f"gh could not read pull request #{number}")
@@ -945,15 +955,16 @@ def merge(project: Path, bead: Any, number: Any, ticket: Any = None) -> Answer:
     head is the one the challenge was bound to, and the passkey window's answer to it, waited for until
     the challenge expires, is the owner's for that repo, number and head (passkey.verify). The call is for
     that number alone, as a merge commit, and pinned to the head commit the checks read: after a push in
-    between, gh merges nothing. Raises Refused, having read nothing from gh, for a bead `_tracked` refuses
+    between, gh merges nothing. Raises Refused, having read no pull from gh, for a bead `_tracked` refuses
     and a number that is not a positive whole number. Any other outcome is an answer that says what
     happened: the check that failed, gh's own error, or the result. A merge that ran is done whatever
-    follows: its answer is gh's line, then what `fast_forward` says became of the primary checkout.
+    follows: its answer is gh's line, then what its clean-up (`_cleaned`) and `fast_forward` say became of
+    the task's agent, worktree and branches and of the primary checkout, one sentence each.
     Once the merge call was made, and after the fast-forward, the board page is refreshed from a fresh
     answer of gh, before this answers."""
     if type(number) is not int or number < 1:
         raise Refused("a merge names the number of the pull request the panel showed")
-    tracked = _tracked(project, bead)
+    tracked, issue = _tracked(project, bead)
     if tracked != number:
         return Answer(False, f"Nothing merged: the task now tracks another pull request, #{tracked}, not #{number}.")
     if unready := passkey.available():
@@ -969,7 +980,7 @@ def merge(project: Path, bead: Any, number: Any, ticket: Any = None) -> Answer:
     if unconfirmed := _unconfirmed(ticket, issued[1], (pull["repo"], number, pull["head"])):
         return Answer(False, f"Nothing merged: {unconfirmed}")
     try:
-        return _merged(project, pull)
+        return _merged(project, pull, issue)
     finally:
         _show(project, merged=True)
 
@@ -993,9 +1004,9 @@ def _unconfirmed(ticket: str, bound: tuple, shown: tuple) -> str:
     return ""
 
 
-def _merged(project: Path, pull: dict) -> Answer:
+def _merged(project: Path, pull: dict, issue: dict) -> Answer:
     """Make gh's merge call for `pull` (pulls.one), which `merge` checked and the owner's passkey confirmed, and
-    answer what came of it, the fast-forward included."""
+    answer what came of it, the clean-up of the task `issue` and the fast-forward included."""
     number = pull["number"]
     try:
         call = ["gh", *pulls.MERGE, str(number), "--merge", "--match-head-commit", pull["head"]]
@@ -1009,4 +1020,83 @@ def _merged(project: Path, pull: dict) -> Answer:
     if status:
         return Answer(False, f"Not merged. gh said: {said or 'nothing'}")
     said = said or f"Merged pull request #{number}"
-    return Answer(True, f"{said}{' ' if said.endswith('.') else '. '}{fast_forward(project, pull['base'])}")
+    steps = [*_cleaned(project, issue, pull["head"]), fast_forward(project, pull["base"])]
+    return Answer(True, f"{said}{' ' if said.endswith('.') else '. '}{' '.join(steps)}")
+
+
+def _cleaned(project: Path, issue: dict, head: str) -> list[str]:
+    """What became of the task's agent, its worktree and local branch, and its branch on origin, after its
+    pull request merged: one sentence each, in that order, the agent ended first. A worktree whose agent
+    would not end is kept, with its branch; a task never started from the board has none of them, and
+    nothing is said of them. The branch on origin goes even when the worktree stays: the pull merged, so
+    it holds nothing its base lacks, and what kept the worktree is in the worktree. `head` is the commit
+    that merged: origin's branch is deleted only while it is still there."""
+    run = runs.read(issue)
+    if run is None:
+        return []
+    said, ended = _ended(project, issue, run)
+    kept = runs.teardown(project, run, delete_branch=True).said if ended else ""
+    return [said, *([kept] if kept else []), _deleted_on_origin(project, issue["id"], run, head)]
+
+
+def _ended(project: Path, issue: dict, run: runs.Run) -> tuple[str, bool]:
+    """End the task's agent after its merge: close its terminal tab when it runs there, else stop the agent
+    this server holds. (what was done, whether no agent runs in the worktree now). A tab that is still
+    there after its close, or that the terminal cannot say is gone, and a process that outlives its stop,
+    each still run there. An agent still starting is stopped once it has started, as at a Cancel."""
+    bead, worktree, kept = issue["id"], run.worktree, "so the worktree and its branch were kept"
+    tab = (issue.get("metadata") or {}).get(board.TERMINAL)
+    if isinstance(tab, str) and tab:
+        refused = terminal.close(tab)
+        live = terminal.alive({tab})
+        if isinstance(live, terminal.Refusal):
+            return f"Its agent may still run in {worktree}: the terminal could not say whether its tab closed ({live.said}), {kept}.", False
+        if tab in live:
+            why = f" ({refused.said})" if refused else ""
+            return f"Its agent still runs in {worktree}: its terminal tab did not close{why}, {kept}.", False
+        runs.forget(project, bead, [board.TERMINAL])
+        return "Its terminal tab was closed, and the agent in it with it.", True
+    if run.session and acp.holds(run.session):
+        pid = acp.release(run.session)
+        if isinstance(pid, acp.Refusal):
+            return f"Its agent still runs in {worktree}: it was not stopped ({pid.said}), {kept}.", False
+        if _outlives(pid):
+            return f"Its agent still runs in {worktree}: its process ({pid}) did not end when it was stopped, {kept}.", False
+        return "Its agent was stopped.", True
+    if (acp.statuses(project).get(bead) or {}).get("status") == "starting":
+        with _LOCK:
+            _CANCELLED.add((str(project), bead))
+        return f"Its agent still runs in {worktree}: it was starting, and is stopped once it has started, {kept}.", False
+    return "No agent was running on it.", True
+
+
+def _outlives(pid: int) -> bool:
+    """Whether a process of the group a stopped agent led (acp._Group) is still there. What tests replace."""
+    if pid <= 0:  # 0 would name this server's own group
+        return False
+    try:
+        os.killpg(pid, 0)
+    except ProcessLookupError:
+        return False
+    except OSError:  # there, or it cannot be told: either way the worktree is kept
+        return True
+    return True
+
+
+def _deleted_on_origin(project: Path, bead: str, run: runs.Run, head: str) -> str:
+    """Delete the task's branch on origin after its pull merged at `head`, and say what became of it. Only the
+    branch runs.make names for the task is deleted, checked as a branch name gh gives is (pulls._BRANCH): a run
+    record is metadata any local process can write, and it must not name origin's default branch here. The
+    lease deletes it only while origin's branch is at `head`: a commit pushed after the merge keeps it."""
+    branch = run.branch
+    if branch != runs.BRANCH + bead or not pulls._BRANCH.fullmatch(branch):
+        return f"Nothing was deleted on origin: {branch!r} is not the task's branch, {runs.BRANCH}{bead}."
+    push = ["git", "push", f"--force-with-lease=refs/heads/{branch}:{head}", "origin", "--delete", branch]
+    status, said = _said(project, push, FETCH_TIMEOUT)
+    if status == 0:
+        return f"The branch {branch} was deleted on origin."
+    if "remote ref does not exist" in said:  # GitHub deletes a merged pull's branch itself when the repo says so
+        return f"The branch {branch} was gone from origin already."
+    if "stale info" in said:  # the lease: origin's branch is no longer at the merged head
+        return f"The branch {branch} was not deleted on origin: it holds commits pushed after the merge."
+    return f"The branch {branch} was not deleted on origin: {_words(' '.join(said.split()))}."

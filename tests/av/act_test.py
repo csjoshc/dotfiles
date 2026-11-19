@@ -879,7 +879,9 @@ class Host:
     failed. A test sets `broken` (no worktree can be made, with why), `fails` (the next start fails, with
     why), `resumable` (whether a harness continues a session) and `lost` (sessions the agent no longer
     has); `dirty` lists, by worktree, the files not committed there; `pulls` what gh lists; `ran` every
-    call act._run got."""
+    call act._run got. A merge's calls are answered as GitHub and origin would: gh's merge call merges the
+    pull it names, and a push delete removes the branch from `origin`. `stuck` lists the tabs that will not
+    close, `outliving` the pids of agents whose process outlives their stop."""
 
     def __init__(self, bd: FakeBd, project: Path) -> None:
         self.bd, self.project = bd, project
@@ -896,6 +898,8 @@ class Host:
         self.dirty: dict[str, list[str]] = {}
         self.pulls: list[dict] = []
         self.ran: list[list[str]] = []
+        self.stuck: set[str] = set()
+        self.outliving: set[int] = set()
         self._sessions = itertools.count(1)
         # The terminal: each tab that is there (tab -> {cwd, argv, label, opened}), the tab focused last, and
         # `opened`, what a test reads at the moment a tab opens.
@@ -917,6 +921,8 @@ class Host:
         monkeypatch.setattr(acp, "HARNESSES", self.rows)
         monkeypatch.setattr(act, "_run", self.run)
         monkeypatch.setattr(act, "_uncommitted", lambda worktree: list(self.dirty.get(str(worktree), [])))
+        # contract: av/avlib/act.py, _outlives(pid) -> bool: whether a process of the group the stopped agent led is there.
+        monkeypatch.setattr(act, "_outlives", lambda pid: pid in self.outliving)
         monkeypatch.setattr(pulls, "_gh", lambda project: json.dumps(self.pulls))
         monkeypatch.setattr(pulls, "KEEP", 0.0)
 
@@ -949,7 +955,8 @@ class Host:
         del self.worktrees[run.worktree]
         if delete_branch:
             self.branches.discard(run.branch)
-        return runs.Teardown(True, delete_branch, (), f"The worktree at {run.worktree} was removed; its branch {run.branch} was kept.")
+            return runs.Teardown(True, True, (), f"The worktree at {run.worktree} was removed and its branch {run.branch} deleted.")
+        return runs.Teardown(True, False, (), f"The worktree at {run.worktree} was removed; its branch {run.branch} was kept.")
 
     # acp
 
@@ -1023,8 +1030,11 @@ class Host:
         self.focused = tab
         return None
 
-    def tab_close(self, tab: str) -> None:
+    def tab_close(self, tab: str) -> terminal.Refusal | None:
+        if tab in self.stuck:
+            return terminal.Refusal("rex refused: the block did not close")
         self.tabs.pop(tab, None)
+        return None
 
     def tab_alive(self, tabs: set[str]) -> set[str]:
         return tabs & set(self.tabs)
@@ -1040,6 +1050,25 @@ class Host:
             return 0, f"Closed pull request #{argv[3]}\n"
         if argv[:3] == ["git", "diff", "--stat"]:
             return 0, " lib/thing.py | 4 ++--\n 1 file changed\n"
+        return self._merging(argv)
+
+    def _merging(self, argv: list[str]) -> tuple[int, str]:
+        """A merge's calls: its two checks, gh's merge call, the push that deletes a branch on origin, and the
+        fast-forward's first question, which finds no checkout to move here."""
+        if argv[:2] == ["git", "fetch"] or argv[:3] == ["git", "merge-base", "--is-ancestor"]:
+            return 0, ""
+        if argv[:3] == ["gh", "pr", "merge"]:
+            for pull in self.pulls:
+                if pull["number"] == int(argv[3]):
+                    pull["state"] = "MERGED"
+            return 0, f"Merged pull request #{argv[3]}\n"
+        if argv[:2] == ["git", "push"] and argv[3:5] == ["origin", "--delete"]:
+            if argv[5] not in self.origin:
+                return 1, f"error: unable to delete '{argv[5]}': remote ref does not exist\n"
+            self.origin.discard(argv[5])
+            return 0, ""
+        if argv[:3] == ["git", "worktree", "list"]:
+            return 128, "fatal: not a git repository\n"
         raise AssertionError(f"no call expected: {argv}")
 
 
@@ -1219,6 +1248,132 @@ def test_cancel_keeps_a_dirty_worktree_and_names_its_files(tracker: Tracker, hos
     answer = act.step(tracker.project, "cancel", bead)
     assert answer.done and "lib/half.py, .agent-local/notes.md" in answer.said
     assert list(host.worktrees) == [worktree] and shown(tracker.project, bead) == "cancelled"
+
+
+# Merge with its clean-up: a task the board started, whose agent pushed its branch and opened pull 7 on it.
+# The task has no external_ref: the board finds its pull by the branch its run names.
+
+
+def opened(tracker: Tracker, host: Host, monkeypatch: pytest.MonkeyPatch, terminal_tab: bool = False) -> str:
+    """Start a task, its agent in a terminal tab when `terminal_tab`, and have its agent push its branch and open
+    pull 7 on it, open and mergeable at HEAD; the owner's passkey is registered. Answers the bead."""
+    bead = tracker.bd.create("one task")
+    assert act.step(tracker.project, "start", bead).done
+    if terminal_tab:
+        assert act.step(tracker.project, "terminal", bead).done
+    host.origin.add(f"task/{bead}")
+    host.pulls.append({"number": 7, "state": "OPEN", "isDraft": False, "url": URL, "title": "t", "headRefName": f"task/{bead}"})
+
+    def view(project: Path, number: int) -> str | None:
+        [pull] = [p for p in host.pulls if p["number"] == number]
+        return json.dumps(pull | {"mergeable": "MERGEABLE", "baseRefName": "main", "headRefOid": HEAD})
+
+    monkeypatch.setattr(pulls, "_view", view)
+    ticket = passkey.challenge("register")["publicKey"]["challenge"]
+    assert passkey.register(make_fixtures.registration(ticket, origin=passkey.origin()), passkey.origin()) == ""
+    return bead
+
+
+def owners_passkey(head: str = HEAD, answer: object = "owner") -> str:
+    """The challenge the panel's read of pull 7 at `head` answered, with the owner's assertion delivered to it,
+    or `answer` when it is another (None delivers nothing)."""
+    ticket = passkey.challenge("merge", ("o/r", 7, head))["challenge"]
+    if answer == "owner":
+        passkey.deliver(ticket, make_fixtures.assertion(ticket, origin=passkey.origin(), count=1))
+    elif answer is not None:
+        passkey.deliver(ticket, answer)
+    return ticket
+
+
+def deleted(branch: str) -> list[str]:
+    """The push that deletes `branch` on origin, while it is still at the head that merged."""
+    return ["git", "push", f"--force-with-lease=refs/heads/{branch}:{HEAD}", "origin", "--delete", branch]
+
+
+def pushed_deletes(host: Host) -> list[list[str]]:
+    return [argv for argv in host.ran if argv[:2] == ["git", "push"]]
+
+
+def test_a_task_merges_the_pull_its_branch_has(tracker: Tracker, host: Host, monkeypatch: pytest.MonkeyPatch):
+    bead = opened(tracker, host, monkeypatch)
+    assert "external_ref" not in tracker.bd.beads[bead]
+    assert act.pull_of(tracker.project, bead)["number"] == 7
+
+    answer = act.merge(tracker.project, bead, 7, owners_passkey())
+
+    assert answer.done and answer.said.startswith("Merged pull request #7. ")
+    assert [argv for argv in host.ran if argv[0] == "gh"] == [MERGE_CALL]
+
+
+def test_a_done_merge_ends_the_agent_and_removes_the_worktree_and_both_branches(tracker: Tracker, host: Host,
+                                                                               monkeypatch: pytest.MonkeyPatch):
+    bead = opened(tracker, host, monkeypatch)
+    worktree, branch = str(tracker.project / ".worktrees" / bead), f"task/{bead}"
+    assert len(host.agents) == 1 and list(host.worktrees) == [worktree]
+
+    answer = act.merge(tracker.project, bead, 7, owners_passkey())
+
+    assert answer.done
+    assert host.agents == {} and host.worktrees == {} and branch not in host.branches and branch not in host.origin
+    assert pushed_deletes(host) == [deleted(branch)]
+    said = answer.said
+    assert said.startswith("Merged pull request #7. Its agent was stopped. ")
+    assert f"The worktree at {worktree} was removed and its branch {branch} deleted. " in said
+    assert f"The branch {branch} was deleted on origin. " in said and said.endswith("not a git repository.")
+    # The refresh the merge makes closes the task through the sweep's merged rule.
+    assert shown(tracker.project, bead) == "done"
+
+
+def test_a_merge_keeps_a_dirty_worktree_and_names_its_files(tracker: Tracker, host: Host, monkeypatch: pytest.MonkeyPatch):
+    bead = opened(tracker, host, monkeypatch)
+    worktree, branch = str(tracker.project / ".worktrees" / bead), f"task/{bead}"
+    host.dirty[worktree] = ["lib/half.py", ".agent-local/notes.md"]
+
+    answer = act.merge(tracker.project, bead, 7, owners_passkey())
+
+    assert answer.done and host.agents == {}
+    assert list(host.worktrees) == [worktree] and branch in host.branches
+    assert "lib/half.py, .agent-local/notes.md" in answer.said
+    # Origin's branch holds nothing its base lacks once the pull merged: it goes all the same.
+    assert branch not in host.origin and pushed_deletes(host) == [deleted(branch)]
+
+
+@pytest.mark.parametrize("will_not_end", ["tab", "process"])
+def test_a_merge_whose_agent_will_not_end_keeps_the_worktree(tracker: Tracker, host: Host, monkeypatch: pytest.MonkeyPatch,
+                                                             will_not_end: str):
+    bead = opened(tracker, host, monkeypatch, terminal_tab=will_not_end == "tab")
+    worktree, branch = str(tracker.project / ".worktrees" / bead), f"task/{bead}"
+    if will_not_end == "tab":
+        host.stuck.update(host.tabs)
+    else:
+        host.outliving.add(4242)  # the pid Host's release answers
+
+    answer = act.merge(tracker.project, bead, 7, owners_passkey())
+
+    assert answer.done and answer.said.startswith("Merged pull request #7. ")
+    assert list(host.worktrees) == [worktree] and branch in host.branches
+    assert f"still runs in {worktree}" in answer.said and "kept" in answer.said
+    assert "was removed" not in answer.said
+
+
+@pytest.mark.parametrize("not_done", ["a failed check", "a refused passkey", "gh's error"])
+def test_a_merge_that_did_not_answer_done_cleans_up_nothing(tracker: Tracker, host: Host, monkeypatch: pytest.MonkeyPatch, not_done):
+    bead = opened(tracker, host, monkeypatch)
+    answer: object = "owner"
+    if not_done == "a failed check":
+        host.pulls[0]["isDraft"] = True
+    elif not_done == "a refused passkey":
+        answer = {}
+    else:
+        run = host.run
+        monkeypatch.setattr(act, "_run", lambda cwd, argv, timeout: (1, "X not mergeable\n") if argv[0] == "gh" else run(cwd, argv, timeout))
+    before = (copy.deepcopy(host.agents), dict(host.worktrees), set(host.branches), set(host.origin))
+
+    said = act.merge(tracker.project, bead, 7, owners_passkey(answer=answer))
+
+    assert not said.done
+    assert (host.agents, host.worktrees, host.branches, host.origin) == before
+    assert pushed_deletes(host) == [] and not any(argv[:2] == ["git", "worktree"] for argv in host.ran)
 
 
 # Allow and Deny: acp itself runs each task's agent, a fake one per bead (fake_acp.py), over Host's runs and gh.

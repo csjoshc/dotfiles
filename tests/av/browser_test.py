@@ -2521,12 +2521,12 @@ case "$2" in
 esac
 """.replace("HEAD_COMMIT", HEAD_COMMIT)
 # A `git` beside it: the fetch and the comparison a merge is checked by are written to a file and succeed,
-# so no test reaches a remote. So is a pull, which is never passed on: no test here can fast-forward a
-# checkout. Any other call goes to the real git, at %s.
+# so no test reaches a remote. So are a pull and a push, which are never passed on: no test here can
+# fast-forward a checkout or delete a branch on a remote. Any other call goes to the real git, at %s.
 GIT = """#!/bin/sh
 here=$(dirname "$0")
 case "$1" in
-  fetch|merge-base|pull) echo "$(pwd -P)|$*" >> "$here/git-calls" ;;
+  fetch|merge-base|pull|push) echo "$(pwd -P)|$*" >> "$here/git-calls" ;;
   *) exec %s "$@" ;;
 esac
 """

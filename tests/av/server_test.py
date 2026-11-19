@@ -28,6 +28,7 @@ from avlib import (
     registry,
     render,
     restart,
+    runs,
     server,
     subjects,
     threads,
@@ -1227,9 +1228,11 @@ MERGE_CALL = ["gh", "pr", "merge", "7", "--merge", "--match-head-commit", HEAD]
 class Gh:
     """A project whose tracker holds `p-1`, tracking pull 7, with gh and git as act reaches them: `reads` is
     the numbers gh was asked to show, `calls` every call the runner got. Every check of a merge holds, and
-    the project is no git checkout, so nothing is fast-forwarded after one (act_test.py has the rest)."""
+    the project is no git checkout, so nothing is fast-forwarded after one (act_test.py has the rest).
+    Given a `run` (the bead's metadata), `p-1` was started from the board and has no ref: gh lists pull 7
+    on its run's branch, and the git calls of its worktree's teardown reach the same runner."""
 
-    def __init__(self, monkeypatch) -> None:
+    def __init__(self, monkeypatch, run: dict | None = None) -> None:
         self.calls: list[tuple[Path, list[str]]] = []
         self.reads: list[int] = []
         self.pull = {
@@ -1242,7 +1245,13 @@ class Gh:
             "headRefOid": HEAD,
             "url": "https://github.com/o/r/pull/7",
         }
-        bead = {"_type": "issue", "id": "p-1", "external_ref": "gh-7"}
+        bead = {"_type": "issue", "id": "p-1", **({"metadata": run} if run else {"external_ref": "gh-7"})}
+        if run:
+            listed = [{"number": 7, "state": "OPEN", "isDraft": False, "url": self.pull["url"], "title": "t", "headRefName": run["av_branch"]}]
+            # contract: av/avlib/pulls.py, _gh(project) -> str | None: what `gh pr list` printed.
+            monkeypatch.setattr(pulls, "_gh", lambda project: json.dumps(listed))
+            # contract: av/avlib/runs.py, _run(cwd, argv, timeout) -> (exit status, what the call printed).
+            monkeypatch.setattr(runs, "_run", self.run)
         # contract: av/avlib/board.py, _bd(project, *args) -> str | None: bd's output, here of `bd export`.
         # It answers nothing else, so the refresh a merge makes finds no tracker and asks gh for no list.
         monkeypatch.setattr(board, "_bd", lambda project, *args: json.dumps(bead) + "\n" if args == ("export",) else None)
@@ -1273,7 +1282,7 @@ class Gh:
 
     def run(self, project: Path, argv: list[str], timeout: float) -> tuple[int, str]:
         self.calls.append((project, argv))
-        if argv[:2] == ["git", "worktree"]:
+        if argv[:3] == ["git", "worktree", "list"]:
             return 128, "fatal: not a git repository\n"
         return 0, "merged it\n" if argv[0] == "gh" else ""
 
@@ -1342,6 +1351,25 @@ def test_a_merge_posted_by_a_boards_shell_runs_once_in_its_project(servers, tmp_
     for body in ({"bead": "p-1"}, {"number": 7}, {"bead": "p-1", "number": "7"}, {"bead": "p", "number": 7}, [7], {}):
         assert page("POST", f"/p/{signed}/merge", body, own_host(signed))[0] == 400
     assert len(gh.merges()) == 1
+
+
+def test_a_merge_from_the_shell_says_what_it_cleaned_up(servers, tmp_path, monkeypatch):
+    project = tmp_path / "proj"
+    worktree = project / ".worktrees" / "p-1"
+    worktree.mkdir(parents=True)
+    gh = Gh(monkeypatch, run={"av_worktree": str(worktree), "av_branch": "task/p-1", "av_base": "main"})
+    signed = open_page(board_page(project))
+
+    status, _, body = page("POST", f"/p/{signed}/merge", gh.confirm(signed), own_host(signed))
+
+    answer = json.loads(body)
+    assert status == 200 and answer["done"] and gh.merges() == [(project, MERGE_CALL)]
+    said = answer["said"]
+    assert said.startswith("merged it. No agent was running on it. ")
+    assert f"The worktree at {worktree} was removed and its branch task/p-1 deleted." in said
+    assert "The branch task/p-1 was deleted on origin." in said
+    pushes = [argv for _, argv in gh.calls if argv[:2] == ["git", "push"]]
+    assert pushes == [["git", "push", f"--force-with-lease=refs/heads/task/p-1:{HEAD}", "origin", "--delete", "task/p-1"]]
 
 
 def test_a_merge_not_posted_by_the_pages_own_shell_merges_nothing(servers, tmp_path, monkeypatch):
