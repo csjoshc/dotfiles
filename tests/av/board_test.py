@@ -11,7 +11,7 @@ from html.parser import HTMLParser
 from pathlib import Path
 
 import pytest
-from avlib import acp, act, board, pulls, render, terminal
+from avlib import acp, act, board, pulls, render, sweep, terminal
 from fake_bd import FakeBd
 
 pytestmark = pytest.mark.pure
@@ -1352,7 +1352,7 @@ def test_the_hub_keeps_the_one_page_opening_gave_it(tmp_path: Path):
     assert board.hub_page() is None
     registry.save_page("hub", str(board.hub_path()))
     assert board.hub_page() == "hub"
-    assert board._hub_url() == content.page_url("hub", str(board.hub_path()))
+    assert board.repos._hub_url() == content.page_url("hub", str(board.hub_path()))
     # A stale row of a hub file that is gone is no page.
     board.hub_path().unlink()
     assert board.hub_page() is None
@@ -1457,6 +1457,7 @@ def test_the_watcher_outlives_a_read_it_cannot_use(tmp_path: Path, monkeypatch, 
 
 
 def test_a_board_has_one_watcher_and_a_live_pid_is_not_one(tmp_path: Path, monkeypatch):
+    # red-first: exempt preservation; the watcher reads refresh in board.live now, so the test replaces it there.
     _answers(monkeypatch, _issue("p-1"))
     page = board.refresh(tmp_path)
     assert page is not None
@@ -1477,12 +1478,27 @@ def test_a_board_has_one_watcher_and_a_live_pid_is_not_one(tmp_path: Path, monke
     finally:
         # A refresh under way when the page goes writes it again, and the watcher goes on: the page goes
         # until the watcher has seen it gone, and no later refresh writes it.
-        monkeypatch.setattr(board, "refresh", lambda project, path=None, now=None: path)
+        monkeypatch.setattr(board.live, "refresh", lambda project, path=None, now=None: path)
         end = time.monotonic() + 5
         while first.is_alive() and time.monotonic() < end:
             page.unlink(missing_ok=True)
             first.join(0.05)
     assert not board.watch_running(tmp_path)
+
+
+def test_the_watcher_runs_the_av_py_of_this_checkout(tmp_path: Path, monkeypatch):
+    """Every other test replaces `ensure_watcher`, so only this one would see it name a script that is not there."""
+    # red-first: exempt preservation; the watcher's command named this av.py before the move too, with no test to see it.
+    import runtime
+
+    started: list[list[str]] = []
+    monkeypatch.setattr(board.live.subprocess, "Popen", lambda argv, **given: started.append(argv))
+    monkeypatch.setattr(runtime, "interpreter", lambda: "/venv/bin/python")
+    board.ensure_watcher(tmp_path)
+    [[interpreter, script, *arguments]] = started
+    assert interpreter == "/venv/bin/python"
+    assert Path(script) == Path(__file__).resolve().parents[2] / "av" / "av.py" and Path(script).is_file()
+    assert arguments == ["board", "--watch", str(tmp_path)]
 
 
 def test_a_refresh_runs_no_fix_for_a_finding_that_needs_a_decision(tmp_path: Path, monkeypatch):
@@ -1503,11 +1519,12 @@ def test_a_refresh_runs_no_fix_for_a_finding_that_needs_a_decision(tmp_path: Pat
 
 
 def test_the_quiet_mark_and_the_sweep_share_one_threshold(monkeypatch):
+    # red-first: exempt preservation; the test imports sweep itself, which the board package no longer does.
     held = _shape([_issue("p-1", status="in_progress", updated_at="2026-11-16T09:00:00Z")])
     held["findings"] = []
     mark = 'hasAttribute("data-running") && s >= {}'
     assert mark.format(2 * 86400) in board.page(held, "proj") and "no update in 2 days or more" in board.page(held, "proj")
-    monkeypatch.setattr(board.sweep, "STALE", timedelta(days=3))
+    monkeypatch.setattr(sweep, "STALE", timedelta(days=3))
     html = board.page(held, "proj")
     assert mark.format(3 * 86400) in html and "no update in 3 days or more" in html
     assert mark.format(2 * 86400) not in html and "2 days" not in html
