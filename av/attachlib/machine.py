@@ -10,7 +10,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 # This checkout's helper, by its absolute path: the file every link handler runs.
-HELPER = str(Path(__file__).resolve().parents[1] / "attach.py")
+HELPER = str(Path(__file__).resolve().parents[1] / "av_attach.py")
 # The word every handler passes before the link, so its run opens a new window. Without it the helper runs
 # the command in place when its output is a terminal, and on Windows wsl.exe gives a handler's run a console.
 WINDOW = "--window"

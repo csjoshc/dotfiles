@@ -91,7 +91,7 @@ def test_kind_reads_the_platform_and_the_kernel_release():
 
 @pytest.mark.pure
 def test_every_handler_runs_this_checkouts_helper_with_the_window_word():
-    assert machine.HELPER == str(Path(__file__).resolve().parents[2] / "av" / "attach.py")
+    assert machine.HELPER == str(Path(__file__).resolve().parents[2] / "av" / "av_attach.py")
     assert machine.WINDOW == "--window"
 
 

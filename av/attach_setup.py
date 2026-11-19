@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""The link handler of this machine: what makes it open an av-attach:// link with the helper (av/attach.py).
+"""The link handler of this machine: what makes it open an av-attach:// link with the helper (av/av_attach.py).
 
 Each platform registers one its own way, in its module of attachlib (mac.py, wsl.py, linux.py); this only
 sends the two words to the handler of this machine's kind.
