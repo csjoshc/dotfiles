@@ -14,6 +14,9 @@ import pytest
 REPO = Path(__file__).resolve().parents[2]
 CHECK = REPO / "utils/lib/check.sh"
 SYSTEM_PATH = "/opt/homebrew/bin:/usr/bin:/bin:/usr/sbin:/sbin"
+# The release mwg_status wants (MWG_VERSION in utils/lib/common.sh).
+_MWG = re.search(r"^MWG_VERSION=(\S+)", (REPO / "utils/lib/common.sh").read_text(), re.M)
+MWG_VERSION = _MWG[1] if _MWG else "unset"
 # Each BASE_LINKS pair, source made absolute, then the gh-gate rulebook guard_status compares.
 LINKED_HOME = ('DRY=0 STAMP=test; . utils/lib/common.sh; . utils/lib/links.sh; guard_rules_sync >/dev/null\n'
                'for ((i=0; i<${#BASE_LINKS[@]}; i+=2)); do\n'
@@ -54,6 +57,7 @@ class World:
             Path(dst).symlink_to(src)
         stub(self.home / ".local/bin/omp", "echo omp/0.0.0")
         stub(self.home / ".local/bin/cc-safety-net", "echo '{\"permissionDecision\":\"deny\"}'")
+        stub(self.home / ".local/bin/modern-web-guidance", f"echo {MWG_VERSION}")
 
     def run(self, name: str, env: dict[str, str] | None = None) -> subprocess.CompletedProcess[str]:
         return run_check(self.check, self.home, name, path=f"{self.bin}:{SYSTEM_PATH}", env=env)
@@ -179,6 +183,10 @@ CASES = [
     pytest.param(stub_when_broken("home", ".local/bin/omp"), "omp", "DRIFT    omp is missing", id="omp-broken"),
     pytest.param(stub_when_broken("home", ".local/bin/cc-safety-net"), "guard",
                  "DRIFT    cc-safety-net is missing or does not block", id="guard-broken"),
+    pytest.param(stub_when_broken("home", ".local/bin/modern-web-guidance", "echo 0.0.1"), "mwg",
+                 "DRIFT    modern-web-guidance is 0.0.1, pinned", id="mwg-other-version"),
+    pytest.param(stub_when_broken("home", ".local/bin/modern-web-guidance"), "mwg",
+                 "DRIFT    modern-web-guidance is missing or will not run", id="mwg-missing"),
     pytest.param(defaults_not_false, "defaults", "DRIFT    defaults -g ", id="defaults-not-false"),
     pytest.param(rex("link"), "rex", "WRONG    {home}/.config/rex/init.lua", id="rex-linked-elsewhere"),
     pytest.param(rex("settings"), "rex", "DRIFT    defaults com.superlogical.rex Workspace.terminalCopyOnSelect",
