@@ -152,6 +152,14 @@ def test_devin_spawn_is_tied_to_its_harness_process(monkeypatch):
 PAGE_URL = "http://127.0.0.1:7531/p/abc.def/"
 
 
+def record_browser(monkeypatch, opened):
+    def open_url(url):
+        opened.append(url)
+        return True
+
+    monkeypatch.setattr(av, "open_url", open_url)
+
+
 @pytest.fixture()
 def surfaces(monkeypatch, tmp_path):
     """Run `av doc` / `av page` beside plan.md and report.html, with every outside effect recorded: (run, record)."""
@@ -165,7 +173,7 @@ def surfaces(monkeypatch, tmp_path):
         return {"url": PAGE_URL, "id": "abc.def", "agent": None}
 
     monkeypatch.setattr(av, "show", show)
-    monkeypatch.setattr(av, "open_url", lambda url: record["browser"].append(url))
+    record_browser(monkeypatch, record["browser"])
     (tmp_path / "plan.md").write_text("# plan\n")
     (tmp_path / "report.html").write_text("<h1>report</h1>")
     monkeypatch.chdir(tmp_path)
@@ -276,7 +284,7 @@ def test_a_server_that_does_not_answer_is_reported_as_unreachable(monkeypatch, c
 
 def test_av_page_prints_a_url_on_the_pages_hostname_and_av_doc_one_on_127_0_0_1(servers, monkeypatch, capsys, tmp_path):
     opened: list[str] = []
-    monkeypatch.setattr(av, "open_url", opened.append)  # the real one runs macOS `open`
+    record_browser(monkeypatch, opened)
     monkeypatch.setattr(av, "harness_process", lambda: None)  # the real one runs ps
     files = {"page": tmp_path / "report.html", "doc": tmp_path / "plan.md"}
     files["page"].write_text("<h1>report</h1>")
