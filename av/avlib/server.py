@@ -3,7 +3,7 @@
 API (7530): bearer token on every request — the fix for ah's open control plane.
 Shell (7531): signed page ids are capabilities for their own thread only. A markdown doc is on
 127.0.0.1; an HTML page or an app is on its own hostname, `<page id>.localhost`, and answers under
-no other.
+no other. Under `localhost` it answers the passkey window's two routes alone (passkey.py).
 Content (7532): what a frame loads, under that same hostname: an HTML page's directory (content.py),
 or a running app, each request sent on to it (transport.py).
 Client→server is POST; server→client is SSE (thread updates, doc re-renders, reloads).
@@ -41,6 +41,7 @@ from avlib import (
     harness,
     kinds,
     pages,
+    passkey,
     proxy,
     registry,
     render,
@@ -619,18 +620,44 @@ def _merging(row: str) -> Path:
 
 def _pull(row: str, body: dict[str, Any]) -> dict[str, Any]:
     """What a board's panel shows before a merge: the pull request the posted bead tracks, as gh shows
-    it now. Only the bead is read from the post. Raises ValueError when the page is no board, and when
-    act refuses the bead or gh cannot read the pull. Each value is text for the panel, never markup."""
+    it now, and the passkey step of its Confirm. Only the bead is read from the post. Raises ValueError
+    when the page is no board, and when act refuses the bead or gh cannot read the pull. Each value is
+    text for the panel, never markup. `passkey` holds why Merge cannot run here ("" when it can), whether
+    a passkey is registered, the challenge a Confirm's window answers, bound to the pull's repo, number
+    and head, and while none is registered the challenge of the window that registers one."""
     pull = act.pull_of(_merging(row), body.get("bead"))
-    return {name: pull[name] for name in ("repo", "base", "number", "title", "state")}
+    shown = {name: pull[name] for name in ("repo", "base", "number", "title", "state")}
+    held = passkey.registered()
+    step = {
+        "ready": passkey.available(),
+        "registered": held,
+        "ticket": passkey.challenge("merge", (pull["repo"], pull["number"], pull["head"]))["challenge"],
+        "register": "" if held else passkey.challenge("register")["publicKey"]["challenge"],
+    }
+    return shown | {"passkey": step}
 
 
 def _merge(row: str, body: dict[str, Any]) -> dict[str, Any]:
     """Have act merge the pull request a board's panel showed, for its Confirm, and answer what came of
-    it. Only the bead and the number are read from the post; act reads everything else again. Raises
-    ValueError when the page is no board, and when act refuses the bead or the number."""
-    answer = act.merge(_merging(row), body.get("bead"), body.get("number"))
+    it. Only the bead, the number and the passkey challenge are read from the post; act reads everything
+    else again, and waits for the passkey window's answer. Raises ValueError when the page is no board,
+    and when act refuses the bead or the number."""
+    answer = act.merge(_merging(row), body.get("bead"), body.get("number"), body.get("ticket"))
     return {"done": answer.done, "said": answer.said}
+
+
+def _register(row: str, body: dict[str, Any]) -> dict[str, Any]:
+    """Wait for the passkey window's answer to the posted registration challenge, and have passkey add
+    the passkey it made: what a board panel's Register a passkey waits on. Raises ValueError when the
+    page is no board."""
+    _merging(row)
+    answer = passkey.awaited(body.get("ticket"))
+    if answer is None:
+        return {"done": False, "said": f"No passkey was registered: the window did not answer within {passkey.TTL:g} seconds."}
+    if isinstance(cannot := answer.get("error"), str):
+        return {"done": False, "said": f"No passkey was registered: this browser cannot use a passkey here ({cannot[:act.SAID_CAP]})."}
+    refused = passkey.register(answer.get("credential"), passkey.origin(), answer.get("assertion"))
+    return {"done": not refused, "said": f"No passkey was registered: {refused}." if refused else "Passkey registered."}
 
 
 def _reply(row: str, body: dict[str, Any]) -> dict[str, Any]:
@@ -684,6 +711,7 @@ _POSTS: dict[str, Callable[[str, dict[str, Any]], dict[str, Any]]] = {
     "/diff": _changes,
     "/merge": _merge,
     "/pull": _pull,
+    "/register": _register,
     "/reply": _reply,
     "/start-plan": lambda row, body: _plan(row, body, act.start_plan),
     "/theme": lambda row, body: _choose(body),
@@ -691,6 +719,33 @@ _POSTS: dict[str, Callable[[str, dict[str, Any]], dict[str, Any]]] = {
 
 
 class Page(_Handler):
+    def _passkey(self) -> None:
+        """The passkey window, under `localhost` on the shell port and no other host: GET /passkey/<challenge>
+        is its page, while the challenge is good and unanswered, and its POST is the browser's answer, kept
+        for the panel's post that waits on it (passkey.deliver). The page's own script alone may post it,
+        as a shell's alone posts to its page (_from_its_shell). Nothing else answers under this host."""
+        path = self.path.split("?")[0]
+        ticket = path.removeprefix("/passkey/") if path.startswith("/passkey/") else ""
+        if not ticket or "/" in ticket:
+            return self._reject(404, "not found")
+        if self.command == "GET":
+            options, issued = passkey.options_of(ticket), passkey.bound(ticket)
+            if options is None or issued is None:
+                return self._reject(404, "no such passkey request: it was answered, or it expired; start again from the board")
+            return self._html(pages.passkey_page(issued[0], issued[1], options))
+        if not _from_its_shell(self):
+            return self._reject(403, "only the passkey window answers its challenge")
+        try:
+            refused = passkey.deliver(ticket, _body(self))
+        except ValueError as e:
+            return self._reject(400, str(e))
+        if refused:
+            return self._reject(400, refused)
+        self.send_response(200)
+        self.send_header("Content-Type", "application/json")
+        self.end_headers()
+        self.wfile.write(json.dumps({"done": True}).encode())
+
     def _subject(self) -> tuple[str, str] | None:
         """(signed, subject) if the URL carries a valid capability and the request came under its page's
         own host: the page's hostname for an HTML page, 127.0.0.1 for a doc and for a URL that names no page."""
@@ -741,6 +796,8 @@ class Page(_Handler):
         self.wfile.write(html.encode())
 
     def do_GET(self) -> None:
+        if self.headers.get("Host", "") == f"{passkey.RP_ID}:{core.page_port()}":
+            return self._passkey()
         resolved = self._subject()
         if not resolved:
             return
@@ -789,6 +846,8 @@ class Page(_Handler):
         self.wfile.write(target.read_bytes())
 
     def do_POST(self) -> None:
+        if self.headers.get("Host", "") == f"{passkey.RP_ID}:{core.page_port()}":
+            return self._passkey()
         resolved = self._subject()
         if not resolved:
             return

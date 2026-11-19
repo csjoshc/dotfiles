@@ -7,8 +7,8 @@
 
 import {
   MERGE, answeredMessage, bridgeMessage, cancelBody, cancelPlanOf, cancelSays, confirmBody, cutPassage, drawMarks,
-  highlightMessage, initMessage, keepsRoute, mergeOf, modeMessage, onMoved, pickKey, pickTarget, quoteRequest,
-  readElement, requestFor, sectionOf, shownText, startBody, startPlanOf, stepBody, takesAsk, themeMessage,
+  highlightMessage, initMessage, keepsRoute, mergeOf, modeMessage, onMoved, passkeyWindow, pickKey, pickTarget,
+  quoteRequest, readElement, requestFor, sectionOf, shownText, startBody, startPlanOf, stepBody, takesAsk, themeMessage,
 } from "./capture.js";
 
 // The verbs of a board's Reply, View changes and New task buttons: the shell opens the Reply section of its
@@ -480,12 +480,14 @@ if (frame) {
   // so no script of the framed page can read it or press in it. A press on the board's Merge button
   // only opens it, and gives it a bead: the pull shown is the one the server read for that bead, and
   // Confirm posts that bead and the number shown. The server checks that the post is the shell's own,
-  // and then asks the owner once more in a dialog of the machine, outside the browser.
+  // and then waits for the owner's passkey: Confirm opens a small window on localhost (passkey.py says
+  // why there), which asks the browser for it and hands the server the answer. The section learns what
+  // came of the merge from the server's answer to its own post, not from that window.
   const mergeEl = document.querySelector("#av-merge");
   const mergeSaid = mergeEl.querySelector(".av-merge-said");
   const confirm = mergeEl.querySelector(".av-confirm");
   const cancel = mergeEl.querySelector(".av-cancel");
-  // What the section is open for, {bead, pull, over}; `pull` is null until the server has answered,
+  // What the section is open for, {bead, pull, passkey, over}; `pull` is null until the server has answered,
   // and `over` is set once there is no Confirm left to press: the merge was answered, or no pull was
   // read. Until then the section is about that one pull, and a further report from the page changes
   // nothing in it, so a page cannot swap the pull under a Confirm about to be pressed.
@@ -520,28 +522,75 @@ if (frame) {
       return;
     }
     opened.pull = read.pull;
+    opened.passkey = read.passkey ?? null;
     showPull(read.pull);
-    mergeSaid.textContent = "Nothing merges until you press Confirm merge.";
+    // No passkey step, or a server that cannot check one: the pull is shown, and there is no Confirm.
+    if (!opened.passkey || opened.passkey.ready) {
+      mergeSaid.textContent = `Merge is disabled: ${opened.passkey?.ready || "the server did not say how a merge is confirmed."}`;
+      cancel.textContent = "Close";
+      opened.over = true;
+      return;
+    }
+    mergeSaid.textContent = "Nothing merges until you press Confirm merge and use your passkey.";
     confirm.disabled = true;
     confirm.hidden = false;
     setTimeout(() => { if (merging === opened) confirm.disabled = false; }, SETTLE_MS);
   };
+  // The window a passkey is used in: the shell's own port under localhost, with a challenge in its
+  // address and nothing else. noopener: it reaches back into no page.
+  const openPasskey = (ticket) => window.open(passkeyWindow(location.port, ticket), "av-passkey", "popup,width=440,height=320,noopener");
   cancel.addEventListener("click", () => { merging = null; mergeEl.hidden = true; });
   confirm.addEventListener("click", async () => {
     const confirmed = merging;
-    if (!confirmed?.pull || confirmed.over) return;
+    if (!confirmed?.pull || !confirmed.passkey || confirmed.over) return;
     // One Confirm, one post: the buttons take no press until the server has answered, and the
     // section then shows what came of it, with no Confirm left to press again.
     confirm.disabled = cancel.disabled = true;
-    mergeSaid.textContent = "Answer the dialog on this machine: nothing merges until you press Merge there.";
-    const got = await post("merge", confirmBody(confirmed));
-    const said = got.ok && typeof got.answer?.said === "string" ? got.answer.said : "";
-    // The result, the check that stopped it, or gh's own error: the server's words, as text.
-    mergeSaid.textContent = got.ok ? said || (got.answer?.done === true ? "Merged." : "Not merged.") : `Not merged: ${got.said}.`;
+    if (!confirmed.passkey.registered) {
+      // Nothing to answer a challenge with: the passkey section offers to register one, and nothing is posted.
+      mergeSaid.textContent = "Nothing merged: a merge needs your passkey, and none is registered. Register one, then press Merge again.";
+      offerPasskey(confirmed.passkey.register);
+    } else {
+      openPasskey(confirmed.passkey.ticket);
+      mergeSaid.textContent = "Use your passkey in the window that opened (allow pop-ups here if none did): nothing merges until you do.";
+      const got = await post("merge", confirmBody(confirmed));
+      const said = got.ok && typeof got.answer?.said === "string" ? got.answer.said : "";
+      // The result, the check that stopped it, or gh's own error: the server's words, as text.
+      mergeSaid.textContent = got.ok ? said || (got.answer?.done === true ? "Merged." : "Not merged.") : `Not merged: ${got.said}.`;
+    }
     confirm.hidden = true;
     cancel.disabled = false;
     cancel.textContent = "Close";
     confirmed.over = true;
+  });
+
+  // The passkey section: Register a passkey, offered when a Confirm found none registered. Its button opens
+  // the passkey window for the registration challenge the server answered with the pull, and its post waits
+  // for the server to check what that window handed over. One challenge, one try: a second needs Merge again.
+  const passkeyEl = document.querySelector("#av-passkey");
+  const passkeySaid = passkeyEl.querySelector(".av-said");
+  const register = passkeyEl.querySelector(".av-confirm");
+  let registering = "";
+  const offerPasskey = (ticket) => {
+    registering = ticket;
+    passkeySaid.textContent = "";
+    register.hidden = register.disabled = false;
+    passkeyEl.hidden = false;
+    unfold();
+  };
+  passkeyEl.querySelector(".av-close").addEventListener("click", () => { registering = ""; passkeyEl.hidden = true; });
+  register.addEventListener("click", async () => {
+    const ticket = registering;
+    if (!ticket) return;
+    registering = "";
+    register.disabled = true;
+    openPasskey(ticket);
+    passkeySaid.textContent = "Register your passkey in the window that opened (allow pop-ups here if none did).";
+    const got = await post("register", { ticket });
+    const done = got.ok && got.answer?.done === true;
+    const said = got.ok && typeof got.answer?.said === "string" ? got.answer.said : `No passkey was registered: ${got.said}.`;
+    passkeySaid.textContent = done ? `${said} Press Merge on the board again.` : said;
+    register.hidden = true;
   });
 
   // The Start and Cancel sections of the panel, beside the merge's and built as it is: a press on the

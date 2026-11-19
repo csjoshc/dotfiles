@@ -1,7 +1,9 @@
-"""av/runtime.py: the ACP adapters checked and installed at their pins, with npm stood in for. Pure."""
+"""av/runtime.py: the ACP adapters checked and installed at their pins, and the server's venv made with uv, with
+npm and uv stood in for. Pure."""
 
 import json
 import re
+import sys
 from pathlib import Path
 
 import pytest
@@ -11,6 +13,7 @@ pytestmark = pytest.mark.pure
 
 PINS = Path(__file__).resolve().parents[2] / "av" / "acp"
 ADAPTERS = {"@agentclientprotocol/claude-agent-acp", "@agentclientprotocol/codex-acp"}
+LOCKED = re.search(r'name = "cryptography"\nversion = "([^"]+)"', (PINS.parents[1] / "uv.lock").read_text())[1]  # type: ignore[index]
 
 
 @pytest.fixture()
@@ -32,12 +35,30 @@ def npm(tmp_path, monkeypatch):
     return runs
 
 
-def test_the_adapters_are_checked_and_installed_at_their_pins(npm, tmp_path, capsys):
+@pytest.fixture()
+def uv(tmp_path, monkeypatch):
+    """A venv under tmp_path and a uv whose sync installs the locked cryptography there for the tooling Python."""
+    monkeypatch.setattr(runtime, "venv", lambda: tmp_path / "venv")
+    syncs = []
+
+    def sync(args, env):
+        syncs.append((args, env))
+        venv = Path(env["UV_PROJECT_ENVIRONMENT"])
+        (venv / "bin").mkdir(parents=True, exist_ok=True)
+        (venv / "bin" / "python").write_text("")
+        (venv / "lib" / f"python{runtime._tooling().VERSION}" / "site-packages" / f"cryptography-{LOCKED}.dist-info").mkdir(parents=True)
+        return 0, ""
+
+    monkeypatch.setattr(runtime, "_uv", sync)
+    return syncs
+
+
+def test_the_adapters_are_checked_and_installed_at_their_pins(npm, uv, tmp_path, capsys):
     assert runtime.main(["--check"]) == 1
-    assert [line.split()[:2] for line in capsys.readouterr().out.splitlines()] == [["MISSING", name] for name in sorted(ADAPTERS)]
+    assert [line.split()[:2] for line in capsys.readouterr().out.splitlines()][:2] == [["MISSING", name] for name in sorted(ADAPTERS)]
 
     assert runtime.main(["--install"]) == 0
-    assert [line.split()[0] for line in capsys.readouterr().out.splitlines()] == ["ok", "ok"]
+    assert [line.split()[0] for line in capsys.readouterr().out.splitlines()] == ["ok", "ok", "ok"]
     [(args, cwd)] = npm
     assert args[0] == "ci" and "--ignore-scripts" in args and cwd == tmp_path / "acp"
     assert (cwd / "package-lock.json").read_bytes() == (PINS / "package-lock.json").read_bytes()
@@ -46,6 +67,35 @@ def test_the_adapters_are_checked_and_installed_at_their_pins(npm, tmp_path, cap
     codex.write_text(json.dumps({"version": "2.5.0"}))
     assert runtime.main(["--check"]) == 1
     assert "DRIFT @agentclientprotocol/codex-acp 2.5.0, pinned 2.6.0" in capsys.readouterr().out
+
+
+def test_the_server_venv_is_checked_and_installed_with_uv(npm, uv, tmp_path, capsys):
+    assert runtime.main(["--check"]) == 1
+    adapters, venv = (lines := capsys.readouterr().out.splitlines())[:2], lines[2]
+    assert venv == f"MISSING av server venv {tmp_path / 'venv'}: run dt up av-runtime"
+    # With none, the server runs on whichever interpreter started it.
+    assert runtime.interpreter() == sys.executable
+
+    assert runtime.main(["--install"]) == 0
+    out = capsys.readouterr().out.splitlines()
+    assert out[:2] == [line.replace("MISSING", "ok").split(":")[0] for line in adapters]
+    assert out[2] == f"ok av server venv {tmp_path / 'venv'} (cryptography {LOCKED})"
+    # One sync of the `av` group alone, into that venv, at the lock's pins, on the tooling Python.
+    [(args, env)] = uv
+    assert env["UV_PROJECT_ENVIRONMENT"] == str(tmp_path / "venv")
+    assert args[0] == "sync" and {"--frozen", "--only-group", "av", "--no-python-downloads"} <= set(args)
+    assert args[args.index("--python") + 1] == runtime._tooling().tooling_python()
+    assert runtime.interpreter() == str(tmp_path / "venv" / "bin" / "python")
+
+    capsys.readouterr()
+    assert runtime.main(["--path"]) == 0
+    assert capsys.readouterr().out.splitlines() == [str(tmp_path / "acp"), str(tmp_path / "venv" / "bin" / "python")]
+
+    # Another cryptography than the lock's is drift.
+    site = tmp_path / "venv" / "lib" / f"python{runtime._tooling().VERSION}" / "site-packages"
+    (site / f"cryptography-{LOCKED}.dist-info").rename(site / "cryptography-1.0.dist-info")
+    assert runtime.main(["--check"]) == 1
+    assert f"DRIFT av server venv: cryptography 1.0 for Python {runtime._tooling().VERSION}, pinned {LOCKED}" in capsys.readouterr().out
 
 
 def test_the_adapter_pins_are_exact_and_locked():

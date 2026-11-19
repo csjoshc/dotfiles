@@ -51,8 +51,8 @@ A fix of Needs attention (`_CALLS`) is one bd call, undone by bd itself, which i
 A merge is not undone. `merge` runs gh's merge call only for the number the tracker's own ref names,
 after reading the pull again and checking it, and server.py reaches it only from the Confirm button
 of av's own panel. Nothing a page says but a bead id is part of it. A local process can post what that
-button posts, so the Confirm is not proof of who pressed it: the last thing before the call is a
-dialog on the machine's own screen, and only its Merge button lets the call run.
+button posts, so the Confirm is not proof of who pressed it: the last thing before the call is the
+owner's passkey (passkey.py), an assertion over a challenge issued for that pull's repo, number and head.
 
 A merge that ran is followed by `fast_forward`: one fast-forward-only pull in the project's primary
 checkout, or a sentence saying why that checkout was left alone. It is the only git call here that
@@ -75,13 +75,11 @@ from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
 
-from avlib import acp, board, deliver, diff, kinds, pulls, registry, runs, terminal
+from avlib import acp, board, deliver, diff, kinds, passkey, pulls, registry, runs, terminal
 
 TIMEOUT = 15  # seconds bd is given, and git to compare two commits it holds
 FETCH_TIMEOUT = 30  # seconds a fetch is given: push_gate.py's, for the same network call
 MERGE_TIMEOUT = 60  # seconds gh is given to merge
-ASK_TIMEOUT = 120  # seconds the owner has to answer the dialog before it gives up
-ASK_GRACE = 10  # seconds more its process is given, for a dialog that did not give up by itself
 SAID_CAP = 500  # characters of bd's, git's or gh's answer that reach the page
 START_WAIT = 30.0  # seconds a Start waits for its agent's session before it answers that it is starting
 HEARTBEAT = timedelta(hours=1)  # how often a running agent moves its task's update time, at most
@@ -106,22 +104,6 @@ _CALLS: dict[str, Callable[[str], list[str]]] = {
 # A task's actions this module runs, by the board's action words (board.ACTIONS). Merge has its own route.
 ACTIONS = ("start", "trust_start", "stop", "resume", "try_again", "allow", "deny", "cancel", "reopen", "terminal")
 
-# The dialog a merge waits on, for macOS's osascript. The text is fixed: what it shows of a pull are
-# the arguments after it (repo, base, number, title), joined as text and never read as script.
-# Cancel is the button Return presses, and Esc presses it too. It prints the button pressed, or
-# "No answer" once it gave up.
-_DIALOG = f"""on run argv
-	set {{theRepo, theBase, theNumber, theTitle}} to argv
-	set theQuestion to "Merge pull request #" & theNumber & " into " & theBase & " of " & theRepo & "?" & return & return & theTitle
-	try
-		set theAnswer to display dialog theQuestion with title "av: merge a pull request" buttons {{"Cancel", "Merge"}} default button "Cancel" cancel button "Cancel" with icon caution giving up after {ASK_TIMEOUT}
-	on error number -128
-		return "Cancel"
-	end try
-	if gave up of theAnswer then return "No answer"
-	return button returned of theAnswer
-end run"""
-
 # What a board's shell is told (pages._client): the verbs a press may name, and the most characters
 # each field of a press may hold. `detail` is what the button shows beside it; no call is built from it.
 # `request` is the id of the permission request an Allow or a Deny answers, as the card showed it.
@@ -145,15 +127,6 @@ def _run(project: Path, argv: list[str], timeout: float) -> tuple[int, str]:
     does; `step` and `merge` answer that."""
     # errors="replace": a diff of a file that is not UTF-8 is shown, not an exception.
     out = subprocess.run(argv, cwd=project, capture_output=True, text=True, errors="replace", timeout=timeout)
-    return out.returncode, out.stdout if out.returncode == 0 else out.stderr or out.stdout
-
-
-def _ask(argv: list[str], timeout: float) -> tuple[int, str]:
-    """Show the dialog `argv` starts on this machine's screen and wait for its answer: its exit status
-    and what it printed, its errors when it failed. The one place this module asks the owner, and
-    what tests replace, so no test shows a dialog. It raises what subprocess does; `_unconfirmed`
-    answers that."""
-    out = subprocess.run(argv, stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=timeout)
     return out.returncode, out.stdout if out.returncode == 0 else out.stderr or out.stdout
 
 
@@ -964,36 +937,16 @@ def fast_forward(project: Path, base: str) -> str:
     return f"The checkout at {primary} was fast-forwarded{' to ' + commit if commit else ''}."
 
 
-def _unconfirmed(pull: dict) -> str:
-    """Why the owner did not confirm the merge of `pull` (pulls.one) at the machine, or "" when the
-    dialog's Merge button was pressed. Cancel, a dialog closed or left unanswered, and a machine that
-    cannot show one (no osascript, no one at its screen) are each a reason: only the word of the
-    Merge button is a confirmation."""
-    shown = [pull["repo"], pull["base"], str(pull["number"]), pull["title"]]
-    try:
-        status, printed = _ask(["osascript", "-e", _DIALOG, *shown], ASK_TIMEOUT + ASK_GRACE)
-    except subprocess.TimeoutExpired:
-        printed, status = "No answer", 0
-    except OSError as e:
-        return f"the owner could not be asked at the machine (osascript could not be started: {e.strerror or e})."
-    said = printed.strip()
-    if status == 0 and said == "Merge":
-        return ""
-    if status == 0 and said == "Cancel":
-        return "the dialog at the machine was cancelled or closed."
-    if status == 0 and said == "No answer":
-        return f"the dialog at the machine got no answer within {ASK_TIMEOUT} seconds."
-    return f"the owner could not be asked at the machine: osascript said {said[:SAID_CAP] or 'nothing'}."
-
-
-def merge(project: Path, bead: Any, number: Any) -> Answer:
+def merge(project: Path, bead: Any, number: Any, ticket: Any = None) -> Answer:
     """Merge the pull request `bead` tracks, for a Confirm in av's panel that showed pull request
-    `number`. Everything is read again now, and gh's merge call runs only when all of it holds: the
-    bead's ref still names that number, `_stopped` finds nothing, and then the owner, asked last and
-    only about a merge that would run, presses Merge in the dialog at the machine. The call is for that number
-    alone, as a merge commit, and pinned to the head commit the checks read: after a push in between,
-    gh merges nothing. Raises Refused, having read nothing from gh, for a bead `_tracked` refuses and a
-    number that is not a positive whole number. Any other outcome is an answer that says what
+    `number`, with the passkey challenge `ticket` the panel's read of the pull answered (server._pull).
+    Everything is read again now, and gh's merge call runs only when all of it holds: the bead's ref
+    still names that number, the challenge was issued for a merge, `_stopped` finds nothing, the pull's
+    head is the one the challenge was bound to, and the passkey window's answer to it, waited for until
+    the challenge expires, is the owner's for that repo, number and head (passkey.verify). The call is for
+    that number alone, as a merge commit, and pinned to the head commit the checks read: after a push in
+    between, gh merges nothing. Raises Refused, having read nothing from gh, for a bead `_tracked` refuses
+    and a number that is not a positive whole number. Any other outcome is an answer that says what
     happened: the check that failed, gh's own error, or the result. A merge that ran is done whatever
     follows: its answer is gh's line, then what `fast_forward` says became of the primary checkout.
     Once the merge call was made, and after the fast-forward, the board page is refreshed from a fresh
@@ -1003,12 +956,17 @@ def merge(project: Path, bead: Any, number: Any) -> Answer:
     tracked = _tracked(project, bead)
     if tracked != number:
         return Answer(False, f"Nothing merged: the task now tracks another pull request, #{tracked}, not #{number}.")
+    if unready := passkey.available():
+        return Answer(False, f"Nothing merged: {unready}")
+    issued = passkey.bound(ticket)
+    if issued is None or issued[0] != "merge" or not isinstance(issued[1], tuple):
+        return Answer(False, "Nothing merged: no passkey was asked for this merge; press Merge on the board again.")
     pull = pulls.one(project, number)
     if pull is None:
         return Answer(False, f"Nothing merged: gh could not read pull request #{number}, so it could not be checked.")
     if stopped := _stopped(project, pull):
         return Answer(False, f"Nothing merged: {stopped}")
-    if unconfirmed := _unconfirmed(pull):
+    if unconfirmed := _unconfirmed(ticket, issued[1], (pull["repo"], number, pull["head"])):
         return Answer(False, f"Nothing merged: {unconfirmed}")
     try:
         return _merged(project, pull)
@@ -1016,8 +974,27 @@ def merge(project: Path, bead: Any, number: Any) -> Answer:
         _show(project, merged=True)
 
 
+def _unconfirmed(ticket: str, bound: tuple, shown: tuple) -> str:
+    """Why the owner's passkey did not confirm the merge of the pull `shown` as (repo, number, head), or ""
+    when it did. The challenge `ticket` was bound to `bound` when the panel read the pull: a head that moved
+    since is refused before anything is waited for. Then the passkey window's answer is waited for until the
+    challenge expires, and checked (passkey.verify)."""
+    if bound[:2] == shown[:2] and bound[2] != shown[2]:
+        moved = f"{str(bound[2])[:7]} to {shown[2][:7]}"
+        return (f"pull request #{shown[1]}'s head moved since the passkey was asked for ({moved}); "
+                "press Merge on the board again to see it.")
+    assertion = passkey.awaited(ticket)
+    if assertion is None:
+        return f"no passkey answered within {passkey.TTL:g} seconds."
+    if isinstance(cannot := assertion.get("error"), str):
+        return f"this browser cannot use a passkey here ({cannot[:SAID_CAP]}); merge from one that can."
+    if refused := passkey.verify(assertion, passkey.origin(), shown):
+        return f"the passkey was refused: {refused}."
+    return ""
+
+
 def _merged(project: Path, pull: dict) -> Answer:
-    """Make gh's merge call for `pull` (pulls.one), which `merge` checked and the owner confirmed, and
+    """Make gh's merge call for `pull` (pulls.one), which `merge` checked and the owner's passkey confirmed, and
     answer what came of it, the fast-forward included."""
     number = pull["number"]
     try:

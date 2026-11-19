@@ -22,12 +22,15 @@ from pathlib import Path
 from typing import Any
 
 import pytest
-from avlib import acp, act, board, core, deliver, pulls, registry, runs, terminal, threads
+from avlib import acp, act, board, core, deliver, passkey, pulls, registry, runs, terminal, threads
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 from fake_acp import FakeAgent  # noqa: E402
 from fake_bd import FakeBd  # noqa: E402
+
+sys.path.insert(0, str(Path(__file__).resolve().parent / "fixtures" / "webauthn"))
+import make_fixtures  # noqa: E402
 
 # The module's tests are `pure` (marked at the end of the module), but the one that reads a real git repository.
 
@@ -269,10 +272,10 @@ class Repo:
     """A project whose tracker holds one task tracking pull 7, with gh and git as act reaches them: the
     read of a pull (pulls._view) and the runner (act._run). `calls` is every call the runner got, as
     (project, argv, timeout); `reads` the numbers gh was asked to show. A test changes `pull`, or what
-    a call of `outcomes` answers: an (exit status, printed) pair, or an exception to raise. The dialog
-    the owner is asked in is replaced too (act._ask): `asked` is every (argv, timeout) it got, `dialog`
-    what it answers, Merge unless a test says otherwise, and `order` the program of each call and "ask"
-    for the dialog, in the order they were made."""
+    a call of `outcomes` answers: an (exit status, printed) pair, or an exception to raise. The owner's
+    passkey is the fixtures' test key, registered for the passkey window's origin; `confirmed` stands for
+    the panel's read of the pull and the window: it issues the merge's challenge and delivers `answer` to
+    it, the owner's assertion unless a test says otherwise (None delivers nothing)."""
 
     def __init__(self, tracker: Tracker) -> None:
         self.tracker, self.project, self.bd = tracker, tracker.project, tracker.bd
@@ -304,9 +307,10 @@ class Repo:
         # What gh lists of the repo's pulls, for the board: `lists` counts how often it was asked.
         self.listed = "OPEN"
         self.lists = 0
-        self.dialog: object = (0, "Merge\n")
-        self.asked: list[tuple[list[str], float]] = []
-        self.order: list[str] = []
+        self.answer: object = "owner"
+        self.count = 0  # the signature count of the owner's last assertion
+        ticket = passkey.challenge("register")["publicKey"]["challenge"]
+        assert passkey.register(make_fixtures.registration(ticket, origin=passkey.origin()), passkey.origin()) == ""
 
     def view(self, project: Path, number: int) -> str | None:
         self.reads.append(number)
@@ -318,16 +322,21 @@ class Repo:
 
     def run(self, project: Path, argv: list[str], timeout: float) -> tuple[int, str]:
         self.calls.append((project, argv, timeout))
-        self.order.append(argv[0])
         named = argv[2] if argv[0] == "gh" else argv[1]
         if named == "symbolic-ref":
             named = "on" if argv[-1] == "HEAD" else "default"
         return self._answered(self.outcomes[named])
 
-    def ask(self, argv: list[str], timeout: float) -> tuple[int, str]:
-        self.asked.append((argv, timeout))
-        self.order.append("ask")
-        return self._answered(self.dialog)
+    def confirmed(self, head: str = HEAD) -> str:
+        """The challenge the panel's read of pull 7 at `head` answered, with `answer` delivered to it by
+        the passkey window."""
+        ticket = passkey.challenge("merge", ("o/r", 7, head))["challenge"]
+        if self.answer == "owner":
+            self.count += 1
+            passkey.deliver(ticket, make_fixtures.assertion(ticket, origin=passkey.origin(), count=self.count))
+        elif self.answer is not None:
+            passkey.deliver(ticket, self.answer)
+        return ticket
 
     @staticmethod
     def _answered(outcome: object) -> tuple[int, str]:
@@ -354,8 +363,6 @@ def repo(tracker: Tracker, monkeypatch: pytest.MonkeyPatch) -> Repo:
     monkeypatch.setattr(pulls, "_gh", made.gh_list)
     # contract: av/avlib/act.py, _run(project, argv, timeout) -> (exit status, what the call printed).
     monkeypatch.setattr(act, "_run", made.run)
-    # contract: av/avlib/act.py, _ask(argv, timeout) -> (exit status, what the dialog's script printed).
-    monkeypatch.setattr(act, "_ask", made.ask)
     return made
 
 
@@ -383,7 +390,7 @@ def test_the_pull_a_task_tracks_is_read_from_gh(repo: Repo):
 
 
 def test_a_confirmed_merge_runs_the_one_merge_call_for_the_shown_number(repo: Repo):
-    answer = act.merge(repo.project, repo.task, 7)
+    answer = act.merge(repo.project, repo.task, 7, repo.confirmed())
     assert answer.done and answer.said.startswith("merged it. ")
     # In the project, each under a timeout, the merge call once and after both checks.
     assert repo.calls[:3] == [(repo.project, FETCH, 30), (repo.project, CONTAINS, 15), (repo.project, MERGE_CALL, 60)]
@@ -393,13 +400,13 @@ def test_a_confirmed_merge_runs_the_one_merge_call_for_the_shown_number(repo: Re
     assert repo.bd.beads[repo.task]["status"] == "open"
     # A gh that merges and prints nothing still gets words.
     repo.outcomes["merge"] = (0, "")
-    assert act.merge(repo.project, repo.task, 7).said.startswith("Merged pull request #7. ")
+    assert act.merge(repo.project, repo.task, 7, repo.confirmed()).said.startswith("Merged pull request #7. ")
 
 
 def test_a_task_that_now_tracks_another_pull_merges_nothing(repo: Repo):
     # The panel showed 7; the ref was moved to 8 before Confirm.
     repo.bd.beads[repo.task]["external_ref"] = "gh-8"
-    answer = act.merge(repo.project, repo.task, 7)
+    answer = act.merge(repo.project, repo.task, 7, repo.confirmed())
     assert not answer.done and "the task now tracks another pull request, #8" in answer.said
     assert repo.calls == [] and repo.reads == []
 
@@ -419,7 +426,7 @@ def test_a_check_that_fails_at_confirm_merges_nothing_and_is_named(repo: Repo, c
     assert repo.pull is not None
     repo.pull.update(changed)
     repo.outcomes["merge-base"] = (contains, "")
-    answer = act.merge(repo.project, repo.task, 7)
+    answer = act.merge(repo.project, repo.task, 7, repo.confirmed())
     assert not answer.done and answer.said.startswith("Nothing merged: ") and named in answer.said
     assert repo.merges() == []
     # What gh already answered stops it before git is asked anything.
@@ -442,7 +449,7 @@ def test_a_check_that_cannot_be_made_merges_nothing(repo: Repo, call, outcome, n
         repo.pull = None
     else:
         repo.outcomes[call] = outcome
-    answer = act.merge(repo.project, repo.task, 7)
+    answer = act.merge(repo.project, repo.task, 7, repo.confirmed())
     assert not answer.done and answer.said.startswith("Nothing merged: ") and named in answer.said
     assert "could not be checked" in answer.said
     assert repo.merges() == []
@@ -451,20 +458,20 @@ def test_a_check_that_cannot_be_made_merges_nothing(repo: Repo, call, outcome, n
 def test_a_merge_gh_refuses_or_that_times_out_answers_with_ghs_error(repo: Repo):
     words = "X Pull request #7 is not mergeable: the base branch policy prohibits the merge. <b>"
     repo.outcomes["merge"] = (1, words + "\n")
-    answer = act.merge(repo.project, repo.task, 7)
+    answer = act.merge(repo.project, repo.task, 7, repo.confirmed())
     assert (answer.done, answer.said) == (False, f"Not merged. gh said: {words}")
     assert repo.merges() == [MERGE_CALL]
     # A long answer is cut, and a gh that refuses and prints nothing still gets words.
     repo.outcomes["merge"] = (1, "x" * 5000)
-    assert len(act.merge(repo.project, repo.task, 7).said) == len("Not merged. gh said: ") + act.SAID_CAP
+    assert len(act.merge(repo.project, repo.task, 7, repo.confirmed()).said) == len("Not merged. gh said: ") + act.SAID_CAP
     repo.outcomes["merge"] = (1, "")
-    assert act.merge(repo.project, repo.task, 7).said == "Not merged. gh said: nothing"
+    assert act.merge(repo.project, repo.task, 7, repo.confirmed()).said == "Not merged. gh said: nothing"
     repo.outcomes["merge"] = FileNotFoundError(2, "No such file or directory", "gh")
-    answer = act.merge(repo.project, repo.task, 7)
+    answer = act.merge(repo.project, repo.task, 7, repo.confirmed())
     assert not answer.done and answer.said.startswith("Not merged. gh could not be started")
     # Out of time, gh may have merged it or not: the answer does not claim either.
     repo.outcomes["merge"] = subprocess.TimeoutExpired(["gh"], 60)
-    answer = act.merge(repo.project, repo.task, 7)
+    answer = act.merge(repo.project, repo.task, 7, repo.confirmed())
     assert not answer.done and "gh did not answer within 60 seconds" in answer.said
     assert "not known whether pull request #7 merged" in answer.said
     # Each try made the one call, and never a second.
@@ -499,106 +506,79 @@ def test_a_merge_for_a_bead_or_number_that_is_not_valid_runs_nothing(repo: Repo,
         act.merge(repo.project, named, number)
     assert repo.calls == [] and repo.reads == []
     # The held task and the number it tracks are taken.
-    assert act.merge(repo.project, repo.task, 7).done
+    assert act.merge(repo.project, repo.task, 7, repo.confirmed()).done
 
 
-def test_the_owner_is_asked_at_the_machine_before_a_merge(repo: Repo):
-    assert act.merge(repo.project, repo.task, 7).done
-    # Once, with the repo, the base, the number and the title of the pull that was checked, each an argument.
-    [(argv, timeout)] = repo.asked
-    assert argv[:2] == ["osascript", "-e"] and argv[3:] == ["o/r", "main", "7", "Add the thing"]
-    # The dialog: Cancel is what Return presses, Merge is the other button, and it gives up after 120 seconds;
-    # the process is given a little longer than that.
-    script = argv[2]
-    assert 'buttons {"Cancel", "Merge"} default button "Cancel"' in script and "giving up after 120" in script
-    assert 120 < timeout <= 150
-    # red-first: exempt the order up to the merge call is unchanged; only what follows it is new.
-    # After every check, and before the one merge call.
-    assert repo.order[:4] == ["git", "git", "ask", "gh"] and repo.merges() == [MERGE_CALL]
+def answering(answer: object) -> Callable[[Repo], str]:
+    """A Confirm whose passkey window hands `answer` to the challenge."""
+    def confirm(repo: Repo) -> str:
+        repo.answer = answer
+        return repo.confirmed()
+
+    return confirm
 
 
 @pytest.mark.parametrize(
-    ("dialog", "named"),
+    ("confirm", "named"),
     [
-        # Cancel and Esc, which closes the dialog, are one answer of a macOS dialog.
-        ((0, "Cancel\n"), "the dialog at the machine was cancelled or closed"),
-        ((0, "No answer\n"), "the dialog at the machine got no answer within 120 seconds"),
-        # A dialog that did not give up by itself: the process ran out of time.
-        (subprocess.TimeoutExpired(["osascript"], 130), "the dialog at the machine got no answer within 120 seconds"),
+        # The window never answered: the challenge expired.
+        (answering(None), "no passkey answered within 0.2 seconds"),
+        # No challenge was asked for, or one that is no merge's.
+        (lambda repo: None, "no passkey was asked for this merge"),
+        (lambda repo: passkey.challenge("register")["publicKey"]["challenge"], "no passkey was asked for this merge"),
+        # Answers the server refuses: not an assertion, one without user verification, one from another page.
+        (answering({}), "the passkey was refused: "),
+        (lambda repo: signed_by_owner(repo, flags=make_fixtures.UP), "the passkey was refused: the passkey did not verify the user"),
+        (lambda repo: signed_by_owner(repo, origin="http://localhost:9"), "the passkey was refused: the passkey's answer came from another origin"),
+        # A browser that cannot use a passkey here says so through the window.
+        (answering({"error": "SecurityError: no"}),
+         "this browser cannot use a passkey here (SecurityError: no)"),
+        # Shown at one head, pushed to before Confirm.
+        (lambda repo: repo.confirmed(head="b" * 40), "pull request #7's head moved since the passkey was asked for (bbbbbbb to " + HEAD[:7]),
     ],
 )
-def test_a_merge_the_owner_does_not_confirm_at_the_machine_merges_nothing(repo: Repo, dialog, named):
-    repo.dialog = dialog
-    answer = act.merge(repo.project, repo.task, 7)
-    assert (answer.done, answer.said) == (False, f"Nothing merged: {named}.")
-    assert len(repo.asked) == 1 and repo.merges() == []
+def test_a_merge_without_a_valid_passkey_merges_nothing(repo: Repo, monkeypatch: pytest.MonkeyPatch, confirm, named):
+    monkeypatch.setattr(passkey, "TTL", 0.2)
+    answer = act.merge(repo.project, repo.task, 7, confirm(repo))
+    assert not answer.done and answer.said.startswith("Nothing merged: ") and named in answer.said
+    assert repo.merges() == []
 
 
-@pytest.mark.parametrize(
-    "dialog",
-    [
-        FileNotFoundError(2, "No such file or directory", "osascript"),  # not a Mac
-        PermissionError(13, "Permission denied", "osascript"),
-        (1, "execution error: No user interaction allowed. (-1713)\n"),  # no one is logged in at its screen
-        (1, ""),
-        # Anything but the one word of the Merge button is no confirmation.
-        (0, ""),
-        (0, "merge\n"),
-        (0, "Merge it\n"),
-        (0, "true\n"),
-    ],
-)
-def test_a_machine_that_cannot_ask_the_owner_merges_nothing(repo: Repo, dialog):
-    repo.dialog = dialog
-    answer = act.merge(repo.project, repo.task, 7)
-    assert not answer.done and answer.said.startswith("Nothing merged: the owner could not be asked at the machine")
-    assert len(answer.said) <= len("Nothing merged: the owner could not be asked at the machine (): .") + 200 + act.SAID_CAP
-    assert len(repo.asked) == 1 and repo.merges() == []
+def signed_by_owner(repo: Repo, **signed: Any) -> str:
+    """A challenge for the shown pull, answered by the owner's key with `signed` changed."""
+    ticket = passkey.challenge("merge", ("o/r", 7, HEAD))["challenge"]
+    repo.count += 1
+    passkey.deliver(ticket, make_fixtures.assertion(ticket, **{"origin": passkey.origin(), "count": repo.count, **signed}))
+    return ticket
 
 
-@pytest.mark.parametrize(
-    "refused",
-    [
-        lambda repo: repo.pull.update(state="CLOSED"),
-        lambda repo: repo.pull.update(isDraft=True),
-        lambda repo: repo.pull.update(mergeable="CONFLICTING"),
-        lambda repo: repo.pull.update(mergeable="UNKNOWN"),
-        lambda repo: repo.outcomes.update({"merge-base": (1, "")}),
-        lambda repo: repo.outcomes.update({"fetch": (128, "fatal: no remote")}),
-        lambda repo: repo.outcomes.update({"merge-base": subprocess.TimeoutExpired(["git"], 15)}),
-        lambda repo: setattr(repo, "pull", None),
-        lambda repo: repo.bd.beads[repo.task].update(external_ref="gh-8"),
-    ],
-)
-def test_the_owner_is_not_asked_about_a_merge_that_is_refused(repo: Repo, refused):
-    # While every check holds, the owner is asked, and their Cancel is the last word.
-    repo.dialog = (0, "Cancel\n")
-    assert not act.merge(repo.project, repo.task, 7).done and len(repo.asked) == 1
-    refused(repo)
-    assert not act.merge(repo.project, repo.task, 7).done
-    # Nor for a bead or a number that is refused outright.
-    for bead, number in ((repo.task[:-1], 7), (repo.task, "7"), (repo.task, 0)):
-        with pytest.raises(act.Refused):
-            act.merge(repo.project, bead, number)
-    assert len(repo.asked) == 1 and repo.merges() == []
+def test_a_merge_with_the_owners_passkey_runs_once(repo: Repo):
+    ticket = repo.confirmed()
+    answer = act.merge(repo.project, repo.task, 7, ticket)
+    assert answer.done
+    # After both checks, the one merge call for that number, pinned to the head the challenge was bound to.
+    assert [argv for _, argv, _ in repo.calls[:3]] == [FETCH, CONTAINS, MERGE_CALL] and repo.merges() == [MERGE_CALL]
+    assert MERGE_CALL[-2:] == ["--match-head-commit", HEAD]
+    # The challenge is spent: the same Confirm posted again merges nothing.
+    again = act.merge(repo.project, repo.task, 7, ticket)
+    assert not again.done and "no passkey was asked for this merge" in again.said and repo.merges() == [MERGE_CALL]
 
 
-def test_a_pulls_title_reaches_the_dialog_as_data(repo: Repo):
-    assert repo.pull is not None
-    assert act.merge(repo.project, repo.task, 7).done
-    title = 'Say "hi" \\ & return & (do shell script "id")\nend run -- \'x\''
-    repo.pull["title"] = title
-    assert act.merge(repo.project, repo.task, 7).done
-    (plain, _), (odd, _) = repo.asked
-    # The title whole, as the last of four arguments after the script.
-    assert odd[:2] == ["osascript", "-e"] and odd[3:] == ["o/r", "main", "7", title]
-    # The script is the same text whatever the pull is, and holds nothing of it.
-    assert odd[2] == plain[2]
-    assert not any(part in odd[2] for part in ("Add the thing", "hi", "do shell script", "o/r", "main"))
+def test_a_server_without_cryptography_merges_nothing(repo: Repo, monkeypatch: pytest.MonkeyPatch):
+    ticket = repo.confirmed()
+
+    def missing() -> None:
+        raise ImportError("No module named 'cryptography'")
+
+    # contract: av/avlib/passkey.py, _crypto() -> the cryptography parts a check uses; raises ImportError without it.
+    monkeypatch.setattr(passkey, "_crypto", missing)
+    answer = act.merge(repo.project, repo.task, 7, ticket)
+    assert (answer.done, answer.said) == (False, "Nothing merged: Merge needs av's runtime: run dt up av-runtime.")
+    assert repo.merges() == [] and repo.reads == []
 
 
 def test_a_merge_fast_forwards_a_clean_primary_checkout_on_its_default_branch(repo: Repo):
-    answer = act.merge(repo.project, repo.task, 7)
+    answer = act.merge(repo.project, repo.task, 7, repo.confirmed())
     # gh's line for the merge, then what became of the checkout, in one text.
     assert (answer.done, answer.said) == (True, f"merged it. {FORWARDED % repo.project}")
     # After the merge call: the reads, then the one pull of main in the checkout, each under a timeout.
@@ -606,10 +586,10 @@ def test_a_merge_fast_forwards_a_clean_primary_checkout_on_its_default_branch(re
     assert repo.calls[3:] == after_merge(repo.project, repo.project)
     # An origin that names no default branch has main for one.
     repo.outcomes["default"] = (128, "fatal: ref refs/remotes/origin/HEAD is not a symbolic ref\n")
-    assert act.merge(repo.project, repo.task, 7).said == f"merged it. {FORWARDED % repo.project}"
+    assert act.merge(repo.project, repo.task, 7, repo.confirmed()).said == f"merged it. {FORWARDED % repo.project}"
     # A line of gh's that ends its own sentence is not given a second full stop.
     repo.outcomes["merge"] = (0, "Merged it.\n")
-    assert act.merge(repo.project, repo.task, 7).said == f"Merged it. {FORWARDED % repo.project}"
+    assert act.merge(repo.project, repo.task, 7, repo.confirmed()).said == f"Merged it. {FORWARDED % repo.project}"
 
 
 def pulls_run(repo: Repo) -> list[list[str]]:
@@ -619,7 +599,7 @@ def pulls_run(repo: Repo) -> list[list[str]]:
 def test_a_checkout_with_changes_is_left_alone_and_the_answer_says_so(repo: Repo):
     # A tracked file changed in the work tree, and one staged.
     repo.outcomes["status"] = (0, " M av/avlib/act.py\nA  new.py\n")
-    answer = act.merge(repo.project, repo.task, 7)
+    answer = act.merge(repo.project, repo.task, 7, repo.confirmed())
     assert answer.done and pulls_run(repo) == []
     assert answer.said == f"merged it. The checkout at {repo.project} was left alone: it has uncommitted changes."
     # Only tracked files are asked about: a file git does not track is not a change (fast_forward_test.py
@@ -637,7 +617,7 @@ def test_a_checkout_with_changes_is_left_alone_and_the_answer_says_so(repo: Repo
 )
 def test_a_checkout_off_its_default_branch_is_left_alone_and_the_answer_says_so(repo: Repo, on, named):
     repo.outcomes["on"] = on
-    answer = act.merge(repo.project, repo.task, 7)
+    answer = act.merge(repo.project, repo.task, 7, repo.confirmed())
     assert answer.done and pulls_run(repo) == []
     assert answer.said == f"merged it. The checkout at {repo.project} was left alone: {named}"
 
@@ -646,13 +626,13 @@ def test_a_pull_merged_into_another_branch_fast_forwards_nothing(repo: Repo):
     assert repo.pull is not None
     repo.pull["baseRefName"] = "release"
     repo.outcomes["fetch"] = repo.outcomes["merge-base"] = (0, "")
-    answer = act.merge(repo.project, repo.task, 7)
+    answer = act.merge(repo.project, repo.task, 7, repo.confirmed())
     assert answer.done and pulls_run(repo) == []
     left = f"The checkout at {repo.project} was left alone: the pull request merged into release, not main."
     assert answer.said == f"merged it. {left}"
     # Nor when the checkout is on that branch: only the default branch is fast-forwarded.
     repo.outcomes["on"] = (0, "release\n")
-    answer = act.merge(repo.project, repo.task, 7)
+    answer = act.merge(repo.project, repo.task, 7, repo.confirmed())
     assert answer.done and pulls_run(repo) == [] and "it is on release, not main." in answer.said
 
 
@@ -661,7 +641,7 @@ def test_a_pull_merged_into_another_branch_fast_forwards_nothing(repo: Repo):
     [
         lambda repo: repo.pull.update(isDraft=True),
         lambda repo: repo.outcomes.update({"merge-base": (1, "")}),
-        lambda repo: setattr(repo, "dialog", (0, "Cancel\n")),
+        lambda repo: setattr(repo, "answer", {}),
         lambda repo: repo.outcomes.update({"merge": (1, "X not mergeable\n")}),
         lambda repo: repo.outcomes.update({"merge": subprocess.TimeoutExpired(["gh"], 60)}),
         lambda repo: repo.outcomes.update({"merge": FileNotFoundError(2, "No such file or directory", "gh")}),
@@ -670,7 +650,7 @@ def test_a_pull_merged_into_another_branch_fast_forwards_nothing(repo: Repo):
 def test_a_merge_that_did_not_answer_done_touches_no_checkout(repo: Repo, stopped):
     # red-first: exempt a guard on what must not happen; before the fast-forward existed nothing could follow.
     stopped(repo)
-    answer = act.merge(repo.project, repo.task, 7)
+    answer = act.merge(repo.project, repo.task, 7, repo.confirmed())
     assert not answer.done and "checkout" not in answer.said
     # Nothing but the two checks before the merge call was asked of git, and nothing after it.
     assert [argv[1] for _, argv, _ in repo.calls if argv[0] == "git"] in ([], ["fetch", "merge-base"])
@@ -701,7 +681,7 @@ def test_a_merge_that_did_not_answer_done_touches_no_checkout(repo: Repo, stoppe
 )
 def test_a_fast_forward_git_refuses_or_cannot_run_is_said_and_the_merge_stays_done(repo: Repo, call, outcome, named):
     repo.outcomes[call] = outcome
-    answer = act.merge(repo.project, repo.task, 7)
+    answer = act.merge(repo.project, repo.task, 7, repo.confirmed())
     assert answer.done and answer.said.startswith("merged it. The checkout") and answer.said.endswith(".")
     assert not answer.said.endswith("..")
     assert named in answer.said
@@ -731,7 +711,7 @@ def test_the_calls_after_a_merge_are_reads_and_one_fast_forward_only_pull(repo: 
     # A title and a base that read as options are no part of any call: the base is compared, never passed.
     assert repo.pull is not None
     repo.pull["title"] = "--rebase origin evil; reset --hard"
-    assert act.merge(repo.project, repo.task, 7).done
+    assert act.merge(repo.project, repo.task, 7, repo.confirmed()).done
     calls = [argv for _, argv, _ in repo.after()]
     full = [argv for _, argv, _ in after_merge(repo.project, repo.project)]
     # A leading run of the fixed calls, and nothing else.
@@ -748,7 +728,7 @@ def test_a_board_in_a_linked_worktree_fast_forwards_the_primary_checkout(repo: R
     listed = f"worktree {primary}\nHEAD {HEAD}\nbranch refs/heads/main\n\n"
     listed += f"worktree {repo.project}\nHEAD {HEAD}\nbranch refs/heads/a-feature\n"
     repo.outcomes["worktree"] = (0, listed)
-    answer = act.merge(repo.project, repo.task, 7)
+    answer = act.merge(repo.project, repo.task, 7, repo.confirmed())
     assert (answer.done, answer.said) == (True, f"merged it. {FORWARDED % primary}")
     assert repo.after() == after_merge(repo.project, primary)
     # Only the question of where the primary checkout is ran in the worktree.
@@ -776,7 +756,7 @@ def test_a_merge_drops_the_kept_pulls_and_the_board_shows_what_gh_says_now(repo:
         return repo.run(project, argv, timeout)
 
     monkeypatch.setattr(act, "_run", run)
-    answer = act.merge(repo.project, repo.task, 7)
+    answer = act.merge(repo.project, repo.task, 7, repo.confirmed())
     assert (answer.done, answer.said) == (True, f"merged it. {FORWARDED % repo.project}")
     # gh was asked again, and the page is of its answer: the task whose pull merged is closed and done.
     assert repo.lists == 1 and json.loads(cache.read_text())[0]["state"] == "merged"
@@ -789,7 +769,7 @@ def test_a_merge_drops_the_kept_pulls_and_the_board_shows_what_gh_says_now(repo:
         repo.outcomes["merge"], asked = outcome, repo.lists
         repo.bd.run(["bd", "reopen", repo.task])
         repo.listed = "OPEN"
-        assert not act.merge(repo.project, repo.task, 7).done
+        assert not act.merge(repo.project, repo.task, 7, repo.confirmed()).done
         assert repo.lists == asked + 1 and shown(repo.project, repo.task) == "in_review"
 
 
@@ -833,10 +813,10 @@ def test_a_board_that_cannot_be_refreshed_does_not_change_the_answer(repo: Repo,
     repo.bd.create("another task", parent=plain)
     answer = act.step(repo.project, "close", plain)
     assert (answer.done, answer.said) == (False, "cannot do that")
-    answer = act.merge(repo.project, repo.task, 7)
+    answer = act.merge(repo.project, repo.task, 7, repo.confirmed())
     assert (answer.done, answer.said) == (True, f"merged it. {FORWARDED % repo.project}")
     repo.outcomes["merge"] = (1, "no such pull\n")
-    answer = act.merge(repo.project, repo.task, 7)
+    answer = act.merge(repo.project, repo.task, 7, repo.confirmed())
     assert (answer.done, answer.said) == (False, "Not merged. gh said: no such pull")
     # Each of the five was followed by a try at the board, and none left a page. Where nothing can be
     # written the try after a merge ends at the kept pulls it cannot drop, before the tracker is read.
@@ -853,20 +833,20 @@ def test_a_press_that_ran_nothing_refreshes_nothing_and_keeps_the_pulls(repo: Re
     for bead, number in ((repo.task, 0), (repo.task[:-1], 7), (repo.bd.create("no pull"), 7)):
         with pytest.raises(act.Refused):
             act.merge(repo.project, bead, number)
-    # A merge stopped by a check, and one the owner did not confirm at the machine.
-    assert "another pull request" in act.merge(repo.project, repo.task, 8).said
+    # A merge stopped by a check, and one the owner's passkey did not confirm.
+    assert "another pull request" in act.merge(repo.project, repo.task, 8, repo.confirmed()).said
     assert repo.pull is not None
     repo.pull["state"] = "CLOSED"
-    assert act.merge(repo.project, repo.task, 7).said == "Nothing merged: pull request #7 is closed."
+    assert act.merge(repo.project, repo.task, 7, repo.confirmed()).said == "Nothing merged: pull request #7 is closed."
     repo.pull["state"], repo.outcomes["merge-base"] = "OPEN", (1, "")
-    assert "does not contain its base" in act.merge(repo.project, repo.task, 7).said
-    repo.outcomes["merge-base"], repo.dialog = (0, ""), (0, "Cancel\n")
-    assert "cancelled or closed" in act.merge(repo.project, repo.task, 7).said
+    assert "does not contain its base" in act.merge(repo.project, repo.task, 7, repo.confirmed()).said
+    repo.outcomes["merge-base"], repo.answer = (0, ""), {}
+    assert "the passkey was refused" in act.merge(repo.project, repo.task, 7, repo.confirmed()).said
     assert repo.merges() == [] and repo.tracker.refreshes() == 0
     assert cache.read_bytes() == kept and not board.page_path(repo.project).exists()
     # The same merge, confirmed: the pulls are dropped and the board is written.
-    repo.dialog = (0, "Merge\n")
-    assert act.merge(repo.project, repo.task, 7).done
+    repo.answer = "owner"
+    assert act.merge(repo.project, repo.task, 7, repo.confirmed()).done
     assert repo.tracker.refreshes() == 1 and repo.lists == 1 and board.page_path(repo.project).exists()
 
 

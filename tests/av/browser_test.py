@@ -2,6 +2,7 @@
 own ports and state directory. What is asserted is what the user and the session see: the panel,
 the thread's journal and the session's inbox."""
 
+import http.client
 import json
 import os
 import re
@@ -21,10 +22,13 @@ from types import SimpleNamespace
 
 import fixture_upstream
 import pytest
-from avlib import board, core, deliver, kinds, registry, threads
+from avlib import board, core, deliver, kinds, passkey, registry, threads
 from fixture_upstream import Answer
 
 import av
+
+sys.path.insert(0, str(Path(__file__).resolve().parent / "fixtures" / "webauthn"))
+import make_fixtures  # noqa: E402
 
 AV = Path(__file__).resolve().parents[2] / "av/av.py"
 AGENT_BROWSER = shutil.which("agent-browser")
@@ -2526,48 +2530,62 @@ case "$1" in
   *) exec %s "$@" ;;
 esac
 """
-# An `osascript` beside them, so no test shows a dialog: it stands for the owner at the machine. It prints what
-# the dialog's script prints for the button pressed, Merge unless a file `answer` says otherwise, and writes
-# to a file how many calls the stub gh had got by then and, after the script, the arguments it was given.
-OSASCRIPT = """#!/bin/sh
-here=$(dirname "$0")
-shift 2
-IFS='|'
-echo "$(grep -c . "$here/gh-calls")|$*" >> "$here/asked"
-cat "$here/answer" 2>/dev/null || echo Merge
-"""
 # The arguments of the one merge call a Confirm for pull 7 makes.
 MERGED_7 = f"pr merge 7 --merge --match-head-commit {HEAD_COMMIT}"
 
 
 @pytest.fixture()
 def gh(bd, tmp_path):
-    """Stubs of `gh`, `git` and `osascript` first on PATH, beside the stub `bd`; ask for it before the fixture
-    that starts the server. `calls()` is every call that reached the stub gh, as (directory, arguments);
-    `merges()` the merge calls among them, `git()` the calls of the stub git, and `draft()` makes every pull a
-    draft. `asked()` is every dialog the owner was asked in, as (the calls gh had got by then, what the dialog
-    was given to show), and `answer(text)` sets what the dialog prints from then on."""
+    """Stubs of `gh` and `git` first on PATH, beside the stub `bd`; ask for it before the fixture that starts
+    the server. `calls()` is every call that reached the stub gh, as (directory, arguments); `merges()` the
+    merge calls among them, `git()` the calls of the stub git, and `draft()` makes every pull a draft.
+    `owner()` registers the owner's passkey, the fixtures' test key, in the server's state directory: until
+    then none is registered."""
     bin = tmp_path / "bin"
     real_git = shutil.which("git")
     assert real_git
-    stubs = {"gh": GH, "git": GIT % real_git, "osascript": OSASCRIPT}
+    stubs = {"gh": GH, "git": GIT % real_git}
     for name, script in stubs.items():
         (bin / name).write_text(script)
         (bin / name).chmod(0o755)
-    # The server finds these three and no other: a test that would reach the real gh, or show a dialog, fails here.
+    # The server finds these two and no other: a test that would reach the real gh fails here.
     assert [shutil.which(name) for name in stubs] == [str(bin / name) for name in stubs]
 
     def calls(log="gh-calls") -> list[tuple[str, str]]:
         return [tuple(line.split("|", 1)) for line in (bin / log).read_text().splitlines()] if (bin / log).exists() else []
+
+    def owner() -> None:
+        ticket = passkey.challenge("register")["publicKey"]["challenge"]
+        assert passkey.register(make_fixtures.registration(ticket, origin=passkey.origin()), passkey.origin()) == ""
 
     return SimpleNamespace(
         calls=calls,
         merges=lambda: [(where, args) for where, args in calls() if not args.startswith("pr view ")],
         git=lambda: calls("git-calls"),
         draft=(bin / "draft").touch,
-        asked=lambda: calls("asked"),
-        answer=(bin / "answer").write_text,
+        owner=owner,
     )
+
+
+# The passkey window, as the shell opens it, is stood in for: no test shows a passkey prompt. The shell's
+# window.open records the address it was given and opens nothing; `use_passkey` then does what the window
+# would, posting the owner's assertion for the challenge in that address.
+NO_WINDOWS = "window.opened = []; window.open = (address) => { window.opened.push(address); return null }"
+
+
+def use_passkey(page, count: int = 1) -> None:
+    """Answer the challenge of the passkey window the shell opened last with the owner's assertion, as that
+    window posts it: under localhost on the shell port, from its own origin."""
+    address = wait_for(lambda: page("eval", "window.opened.shift()")["result"], "the shell to open the passkey window")
+    host = f"localhost:{core.page_port()}"
+    ticket = address.removeprefix(f"http://{host}/passkey/")
+    assert len(ticket) == 43, address
+    body = json.dumps(make_fixtures.assertion(ticket, origin=f"http://{host}", count=count)).encode()
+    conn = http.client.HTTPConnection(core.HOST, core.page_port(), timeout=5)
+    conn.request("POST", f"/passkey/{ticket}", body,
+                 {"Host": host, "Content-Type": "application/json", "Origin": f"http://{host}", "Sec-Fetch-Site": "same-origin"})
+    assert conn.getresponse().status == 200
+    conn.close()
 
 
 def merge_board(show, page, tmp_path, *more: str) -> Path:
@@ -2579,6 +2597,7 @@ def merge_board(show, page, tmp_path, *more: str) -> Path:
     page("open", show(path))
     wait_for(lambda: passage_on(page, ASKED) == "Tasks", "the page to report a selection")
     assert not picking(page)
+    page("eval", NO_WINDOWS)
     return path
 
 
@@ -2607,7 +2626,8 @@ def confirm_is_offered(page, pull=PULL_7) -> dict:
     """Wait until the panel shows `pull` with its Confirm, and return what it shows."""
     wait_for(lambda: "Confirm merge" in merge_panel(page).get("buttons", []), "the panel to offer Confirm")
     shown = merge_panel(page)
-    assert shown == {**pull, "said": "Nothing merges until you press Confirm merge.", "buttons": ["Cancel", "Confirm merge"]}
+    assert shown == {**pull, "said": "Nothing merges until you press Confirm merge and use your passkey.",
+                     "buttons": ["Cancel", "Confirm merge"]}
     return shown
 
 
@@ -2647,10 +2667,16 @@ def test_a_press_on_merge_opens_a_folded_panel_to_show_the_pull(gh, show, page, 
 
 
 def test_confirm_in_the_panel_merges_the_pull_it_showed(gh, show, page, tmp_path):
+    gh.owner()
     merge_board(show, page, tmp_path)
     click_at(page, at(0, 20))
     confirm_is_offered(page)
     page("click", "#av-merge .av-confirm")
+    # Nothing merges until the owner's passkey answers in the window Confirm opened.
+    wait_for(lambda: "passkey" in merge_panel(page)["said"], "the panel to ask for the passkey")
+    time.sleep(0.5)
+    assert gh.merges() == []
+    use_passkey(page)
     wait_for(lambda: merge_panel(page).get("buttons") == ["Close"], "the panel to show what came of the merge")
     # gh's own line and what became of the checkout, as text, and no Confirm left to press.
     shown = merge_panel(page)
@@ -2668,12 +2694,14 @@ def test_confirm_in_the_panel_merges_the_pull_it_showed(gh, show, page, tmp_path
 
 
 def test_the_panel_says_what_became_of_the_checkout_after_a_merge(gh, show, page, tmp_path):
+    gh.owner()
     merge_board(show, page, tmp_path)
     # The board's project is a directory and no git checkout: the real git says so.
     assert not (tmp_path / "proj" / ".git").exists()
     click_at(page, at(0, 20))
     confirm_is_offered(page)
     page("click", "#av-merge .av-confirm")
+    use_passkey(page)
     wait_for(lambda: merge_panel(page).get("buttons") == ["Close"], "the panel to show what came of the merge")
     said = merge_panel(page)["said"]
     # gh's line for the merge first, then the one sentence about the checkout, in the one text.
@@ -2684,6 +2712,7 @@ def test_the_panel_says_what_became_of_the_checkout_after_a_merge(gh, show, page
 
 
 def test_the_panel_names_the_check_that_stopped_a_merge(gh, show, page, tmp_path):
+    gh.owner()
     merge_board(show, page, tmp_path)
     click_at(page, at(0, 20))
     confirm_is_offered(page)
@@ -2760,6 +2789,7 @@ def test_a_file_beside_the_board_cannot_merge_from_the_boards_frame(gh, show, pa
 
 
 def test_a_report_from_the_page_does_not_change_the_pull_a_confirm_is_open_for(gh, show, page, tmp_path):
+    gh.owner()
     # A second Merge button, for the bead that tracks pull 8, on the third row.
     merge_board(show, page, tmp_path, f"<div {placed(2)}>{board._merge_button('p-2')}</div>")
     click_at(page, at(0, 20))
@@ -2770,6 +2800,7 @@ def test_a_report_from_the_page_does_not_change_the_pull_a_confirm_is_open_for(g
     confirm_is_offered(page)
     assert [args.split()[:3] for _, args in gh.calls()] == [["pr", "view", "7"]]
     page("click", "#av-merge .av-confirm")
+    use_passkey(page)
     wait_for(lambda: merge_panel(page).get("buttons") == ["Close"], "the panel to show what came of the merge")
     assert [args for _, args in gh.merges()] == [MERGED_7]
     # Once that merge is answered, a press on the other button is taken: the section is about pull 8.
@@ -2778,30 +2809,30 @@ def test_a_report_from_the_page_does_not_change_the_pull_a_confirm_is_open_for(g
     assert len(gh.merges()) == 1
 
 
-def test_a_confirmed_merge_waits_for_the_owner_at_the_machine(gh, show, page, tmp_path):
+def passkey_panel(page) -> dict:
+    """What the passkey section of the panel says, and which of its buttons can be pressed. {} while hidden."""
+    read = """(() => {
+      const section = document.querySelector("#av-passkey")
+      if (section.hidden) return {}
+      return { text: section.textContent.replace(/\\s+/g, " ").trim(),
+        buttons: [...section.querySelectorAll("button")].filter((b) => b.getClientRects().length && !b.disabled).map((b) => b.textContent) }
+    })()"""
+    return page("eval", read)["result"]
+
+
+def test_merge_asks_for_a_passkey_and_merges_nothing_without_one(gh, show, page, tmp_path):
     merge_board(show, page, tmp_path)
-    shown = "o/r|main|7|Add <b>the</b> thing"
-    # The owner presses Cancel in the dialog at the machine.
-    gh.answer("Cancel\n")
-    click_at(page, at(0, 20))
-    confirm_is_offered(page)
-    assert gh.asked() == []
-    page("click", "#av-merge .av-confirm")
-    wait_for(lambda: merge_panel(page).get("buttons") == ["Close"], "the panel to show what came of the merge")
-    assert merge_panel(page)["said"] == "Nothing merged: the dialog at the machine was cancelled or closed."
-    # The dialog was asked once, about the pull the panel showed, after gh showed it to the panel and to the
-    # checks; nothing merged.
-    assert gh.asked() == [("2", shown)] and gh.merges() == [] and len(gh.git()) == 2
-    # Asked again, the owner presses Merge: the one merge call is what gh gets next.
-    gh.answer("Merge\n")
-    page("click", "#av-merge .av-cancel")
     click_at(page, at(0, 20))
     confirm_is_offered(page)
     page("click", "#av-merge .av-confirm")
-    wait_for(lambda: merge_panel(page).get("buttons") == ["Close"], "the panel to show what came of the merge")
-    assert merge_panel(page)["said"].startswith(NO_CHECKOUT)
-    assert gh.asked() == [("2", shown), ("4", shown)]
-    assert [args for _, args in gh.calls()[4:]] == [MERGED_7]
+    wait_for(lambda: merge_panel(page).get("buttons") == ["Close"], "the panel to say why nothing merged")
+    assert merge_panel(page)["said"].startswith("Nothing merged: a merge needs your passkey, and none is registered.")
+    # The panel offers to register one, and says what it is for.
+    offered = wait_for(lambda: passkey_panel(page), "the panel to offer a passkey")
+    assert offered["buttons"] == ["Close", "Register a passkey"] and "no agent can merge for you" in offered["text"]
+    # No window was opened, no merge was posted, and gh merged nothing: it showed the pull once.
+    assert page("eval", "window.opened")["result"] == []
+    assert gh.merges() == [] and gh.git() == [] and [args.split()[:2] for _, args in gh.calls()] == [["pr", "view"]]
 
 
 # Notes each time the panel's Confirm comes into view: whether it took a press then, and how long until it
@@ -2825,14 +2856,16 @@ OFFERS = """(() => {
 
 
 def test_a_click_meant_for_close_cannot_confirm_another_pull(gh, show, page, tmp_path):
+    gh.owner()
     # A second Merge button, for the bead that tracks pull 8, on the third row.
     merge_board(show, page, tmp_path, f"<div {placed(2)}>{board._merge_button('p-2')}</div>")
     page("eval", OFFERS)
     click_at(page, at(0, 20))
     confirm_is_offered(page)
     page("click", "#av-merge .av-confirm")
+    use_passkey(page)
     wait_for(lambda: merge_panel(page).get("buttons") == ["Close"], "the panel to show what came of the merge")
-    assert [args for _, args in gh.merges()] == [MERGED_7] and len(gh.asked()) == 1
+    assert [args for _, args in gh.merges()] == [MERGED_7]
     middle = """(() => {
       const box = document.querySelector("#av-merge .av-cancel").getBoundingClientRect()
       return [Math.round(box.x + box.width / 2), Math.round(box.y + box.height / 2)]
@@ -2844,8 +2877,9 @@ def test_a_click_meant_for_close_cannot_confirm_another_pull(gh, show, page, tmp
     click_at(page, at(2, 20))
     wait_for(lambda: len(page("eval", "window.offered")["result"]) == 2, "the panel to show pull 8")
     click_at(page, close)
-    # Neither click confirmed anything, then or once the second was over: the owner was not even asked.
-    assert wait_for(lambda: len(gh.merges()) > 1 or len(gh.asked()) > 1, "a second merge", seconds=2, fail=False) is None
+    # Neither click confirmed anything, then or once the second was over: no passkey window was even opened.
+    assert wait_for(lambda: len(gh.merges()) > 1 or page("eval", "window.opened.length")["result"], "a second merge",
+                    seconds=2, fail=False) is None
     assert [args.split()[:3] for _, args in gh.calls()] == [["pr", "view", "7"]] * 2 + [["pr", "merge", "7"], ["pr", "view", "8"]]
     # Each time Confirm came into view it took no press, and the first time not for a second.
     first, second = page("eval", "window.offered")["result"]

@@ -54,7 +54,7 @@ from html import escape
 from pathlib import Path
 from typing import IO
 
-from avlib import acp, content, core, pages, pulls, registry, render, subjects, sweep, terminal
+from avlib import acp, content, core, pages, passkey, pulls, registry, render, subjects, sweep, terminal
 
 POLL = 2.0  # seconds between bd reads in the watcher
 IDLE = 30 * 60.0  # seconds without a change or an `av board` before the watcher ends
@@ -247,6 +247,7 @@ def collect(project: Path, page: Path | None = None, now: datetime | None = None
     # Only a started task has an agent to ask after; the server answers from its own, a watcher asks it.
     data["agents"] = acp.statuses(project) if data["runs"] else {}
     data["terminal"] = terminal.available()
+    data["merge"] = passkey.available()
     data["closed_tabs"] = _in_terminal(data)
     data["trust"] = acp.offers(project)
     stamps = "".join(f"{spec} {path.stat().st_mtime_ns}\n" for spec, path in sorted(data["specs"].items()))
@@ -802,7 +803,7 @@ def _table(data: dict, run: str, rows: list[tuple[dict, int]], history: bool = F
         bead, running = i["id"], i.get("status") == "in_progress"
         if _mergeable(i, data):
             # The row's one action sits at its end, so a pull that can be merged shows without opening the task.
-            side = _merge_button(bead)
+            side = _merge_button(bead, data.get("merge", ""))
         elif running or history:
             side = f'<span class="orch-side-note">{_ago((i.get("closed_at") if history else None) or i.get("updated_at"), running)}</span>'
         else:
@@ -831,14 +832,16 @@ def _ask(verb: str, bead: str, detail: str) -> str:
     )
 
 
-def _merge_button(bead: str) -> str:
+def _merge_button(bead: str, why: str = "") -> str:
     """The button that opens the merge of the pull request a bead tracks. It merges nothing: av's
     bridge reports the press, and the shell's panel, outside this page, shows the pull as the server
     read it, with the Confirm that merges. The button holds the bead and no address or number: the
-    server finds the pull by the tracker's own ref (act.py), so nothing this page says names one."""
-    label = f"Merge the pull request of {bead}: the panel asks you to confirm"
+    server finds the pull by the tracker's own ref (act.py), so nothing this page says names one.
+    `why` is the reason no merge can run here (passkey.available): the button is disabled and says it."""
+    label = f"Merge the pull request of {bead}: {why or 'the panel asks you to confirm'}"
+    off = f' disabled title="{escape(why)}"' if why else ""
     return (
-        f'<button class="orch-copy orch-primary" type="button" data-av-ask="merge" data-bead="{escape(bead)}" '
+        f'<button class="orch-copy orch-primary" type="button" data-av-ask="merge" data-bead="{escape(bead)}"{off} '
         f'aria-label="{escape(label)}">Merge</button>'
     )
 
@@ -1054,8 +1057,10 @@ def _actions(i: dict, data: dict) -> str:
         off = ""
         if action == "terminal" and (why := no_terminal(i, data)):
             off, effect = " disabled", f"{why}."
+        if action == "merge" and data.get("merge"):
+            effect = data["merge"]
         button = (
-            _merge_button(bead)
+            _merge_button(bead, data.get("merge", ""))
             if action == "merge"
             else f'<button class="orch-copy{" orch-primary" if action in _PRIMARY.get(name, ()) else ""}" type="button" '
             f'data-av-ask="{action}" data-bead="{escape(bead)}"{asked}{off} aria-describedby="{escape(said)}">{label}</button>'
@@ -1564,9 +1569,13 @@ def ensure_watcher(top: Path) -> None:
     lock_path(top).touch()
     if watch_running(top):
         return
+    import runtime  # av/runtime.py, beside av.py, which put av/ on the path
+
     with (top.joinpath(*_DIR) / "watch.log").open("a") as log:
+        # On the server's interpreter (runtime.interpreter), so the pages it writes say what the server can
+        # do: a Merge it cannot check a passkey for is disabled (passkey.available).
         subprocess.Popen(
-            [sys.executable, str(Path(__file__).resolve().parent.parent / "av.py"), "board", "--watch", str(top)],
+            [runtime.interpreter(), str(Path(__file__).resolve().parent.parent / "av.py"), "board", "--watch", str(top)],
             cwd=top,
             stdout=log,
             stderr=log,

@@ -17,11 +17,14 @@ from html import escape, unescape
 from pathlib import Path
 
 import pytest
-from avlib import act, board, pulls
+from avlib import act, board, passkey, pulls
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 from fake_bd import FakeBd  # noqa: E402
+
+sys.path.insert(0, str(Path(__file__).resolve().parent / "fixtures" / "webauthn"))
+import make_fixtures  # noqa: E402
 
 # A permission request as acp.card draws it: `git push`, answered once only.
 ASKING = {"id": 4, "kind": "execute", "title": "git push", "shown": "```\ngit push\n```", "allow": "y", "deny": "n"}
@@ -707,21 +710,21 @@ def test_a_task_merged_from_the_board_is_closed_by_the_refresh_the_merge_makes(w
             world.gh[int(argv[3])] = "merged"  # what GitHub does with the merge call
         return 0, ""
 
-    def ask(argv: list[str], _timeout: float) -> tuple[int, str]:
-        ran.append(argv)
-        return 0, "Merge\n"  # the owner, asked in the dialog at the machine, answers Merge
-
     monkeypatch.setattr(pulls, "_view", view)
     monkeypatch.setattr(act, "_run", run)
-    monkeypatch.setattr(act, "_ask", ask)
+    # The owner's passkey, the fixtures' test key, answers the challenge the panel's read of the pull got.
+    registering = passkey.challenge("register")["publicKey"]["challenge"]
+    assert passkey.register(make_fixtures.registration(registering, origin=passkey.origin()), passkey.origin()) == ""
+    ticket = passkey.challenge("merge", ("o/r", 7, head))["challenge"]
+    passkey.deliver(ticket, make_fixtures.assertion(ticket, origin=passkey.origin()))
     # The board offers the merge of the open pull, by the bead alone.
     assert 'data-av-ask="merge"' in _refreshed(world) and fixes == []
     # Confirmed in the panel: the server's own merge, for the number the panel showed.
-    assert act.merge(world.root, task, 7).done
-    assert ran[3] == ["gh", "pr", "merge", "7", "--merge", "--match-head-commit", head]
-    assert [argv[0] for argv in ran[:4]] == ["git", "git", "osascript", "gh"]
+    assert act.merge(world.root, task, 7, ticket).done
+    assert ran[2] == ["gh", "pr", "merge", "7", "--merge", "--match-head-commit", head]
+    assert [argv[0] for argv in ran[:3]] == ["git", "git", "gh"]
     # After it, the question of where the primary checkout is; this runner names none, so nothing is pulled.
-    assert ran[4:] == [["git", "worktree", "list", "--porcelain"]]
+    assert ran[3:] == [["git", "worktree", "list", "--porcelain"]]
     # The merge call leaves the tracker alone; the refresh the merge makes before it answers closes the
     # task, naming the pull, and writes the project's board page.
     assert fixes == [["bd", "close", task, "--reason", "PR #7 merged"]]

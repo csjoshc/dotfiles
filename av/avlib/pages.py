@@ -167,15 +167,15 @@ def _css() -> str:
   border-radius: 50%; background: var(--ok); vertical-align: 1px; }}
 /* One shape for every button with words: outlined, and filled for the one that sends,
    adds or confirms. */
-:is(#av-form, #av-comment, #av-drafts, #av-merge, #av-start-task, #av-cancel-task, #av-reply-task, #av-new-task) button, #av-pick {{ flex: none; height: 28px; padding: 0 10px;
+:is(#av-form, #av-comment, #av-drafts, #av-merge, #av-start-task, #av-cancel-task, #av-reply-task, #av-new-task, #av-passkey) button, #av-pick {{ flex: none; height: 28px; padding: 0 10px;
   background: var(--bg); color: var(--fg); border: 1px solid var(--s0); border-radius: 8px; cursor: pointer;
   font: inherit; font-size: 12px; font-weight: 500; line-height: 1; white-space: nowrap; }}
-#av-form button, #av-comment .av-add, #av-drafts .av-send-all, :is(#av-merge, #av-start-task, #av-cancel-task, #av-reply-task, #av-new-task) .av-confirm {{
+#av-form button, #av-comment .av-add, #av-drafts .av-send-all, :is(#av-merge, #av-start-task, #av-cancel-task, #av-reply-task, #av-new-task, #av-passkey) .av-confirm {{
   background: var(--btn);
   border-color: var(--btn); color: var(--on-btn); }}
 /* Filled while a click on the page points at an element, outlined while clicks are the page's own. */
 #av-pick[aria-pressed="true"] {{ background: var(--btn); border-color: var(--btn); color: var(--on-btn); }}
-:is(#av-form, #av-comment, #av-drafts, #av-merge, #av-start-task, #av-cancel-task, #av-reply-task, #av-new-task) button:hover:not(:disabled), #av-pick:hover {{ filter: brightness(.94); }}
+:is(#av-form, #av-comment, #av-drafts, #av-merge, #av-start-task, #av-cancel-task, #av-reply-task, #av-new-task, #av-passkey) button:hover:not(:disabled), #av-pick:hover {{ filter: brightness(.94); }}
 :is(#av-panel, #av-comment) button:disabled {{ opacity: .6; cursor: default; }}
 #av-unavailable {{ margin: 0; padding: 8px 12px; font-size: 12px; color: var(--ink2); border-bottom: 1px solid var(--s0); }}
 #av-entries {{ flex: 1; overflow-y: auto; padding: 12px; }}
@@ -213,7 +213,7 @@ def _css() -> str:
 #av-drafts {{ border-top: 1px solid var(--s0); padding: 10px 12px; max-height: 40vh;
   display: flex; flex-direction: column; }}
 #av-drafts[hidden] {{ display: none; }}
-#av-drafts h2, :is(#av-merge, #av-start-task, #av-cancel-task, #av-reply-task, #av-new-task) h2 {{ margin: 0 0 6px; font-size: 12px; font-weight: 600; }}
+#av-drafts h2, :is(#av-merge, #av-start-task, #av-cancel-task, #av-reply-task, #av-new-task, #av-passkey) h2 {{ margin: 0 0 6px; font-size: 12px; font-weight: 600; }}
 #av-drafts ul {{ list-style: none; margin: 0; padding: 0; overflow-y: auto; }}
 #av-drafts li {{ display: flex; gap: 8px; align-items: flex-start; padding: 6px 0;
   border-bottom: 1px solid var(--s0); }}
@@ -224,8 +224,8 @@ def _css() -> str:
 /* The one pull request a press on a board's Merge is about, and the Confirm that merges it; the same
    shape for the harness a Start picks, for what a Cancel will do, for the text a Reply sends and for the
    title, details and harness of a New task. */
-:is(#av-merge, #av-start-task, #av-cancel-task, #av-reply-task, #av-new-task) {{ border-top: 1px solid var(--s0); padding: 10px 12px; }}
-#av-merge[hidden], #av-start-task[hidden], #av-cancel-task[hidden], #av-reply-task[hidden], #av-new-task[hidden] {{ display: none; }}
+:is(#av-merge, #av-start-task, #av-cancel-task, #av-reply-task, #av-new-task, #av-passkey) {{ border-top: 1px solid var(--s0); padding: 10px 12px; }}
+#av-merge[hidden], #av-start-task[hidden], #av-cancel-task[hidden], #av-reply-task[hidden], #av-new-task[hidden], #av-passkey[hidden] {{ display: none; }}
 :is(#av-merge, #av-start-task, #av-cancel-task, #av-reply-task, #av-new-task) [hidden] {{ display: none; }}
 :is(#av-start-task, #av-new-task) select {{ width: 100%; height: 28px; font: inherit; font-size: 12px; color: var(--fg);
   background: var(--bg); border: 1px solid var(--s0); border-radius: 8px; }}
@@ -234,8 +234,9 @@ def _css() -> str:
 #av-new-task label {{ display: block; margin: 6px 0 2px; color: var(--ink2); }}
 #av-cancel-task ul {{ margin: 0; padding-left: 18px; }}
 #av-cancel-task li {{ overflow-wrap: anywhere; }}
-:is(#av-start-task, #av-cancel-task, #av-reply-task, #av-new-task) .av-said {{ margin: 8px 0 0; overflow-wrap: anywhere; }}
-:is(#av-start-task, #av-cancel-task, #av-reply-task, #av-new-task) .av-row {{ display: flex; gap: 6px; margin-top: 8px; justify-content: flex-start; }}
+#av-passkey p {{ margin: 0; overflow-wrap: anywhere; }}
+:is(#av-start-task, #av-cancel-task, #av-reply-task, #av-new-task, #av-passkey) .av-said {{ margin: 8px 0 0; overflow-wrap: anywhere; }}
+:is(#av-start-task, #av-cancel-task, #av-reply-task, #av-new-task, #av-passkey) .av-row {{ display: flex; gap: 6px; margin-top: 8px; justify-content: flex-start; }}
 #av-merge dl {{ display: grid; grid-template-columns: max-content 1fr; gap: 4px 12px; margin: 0; }}
 #av-merge dt {{ color: var(--ink2); }}
 #av-merge dd {{ margin: 0; min-width: 0; overflow-wrap: anywhere; }}
@@ -289,6 +290,16 @@ _PANEL_HTML = """
     <div class="av-row">
       <button class="av-cancel" type="button">Cancel</button>
       <button class="av-confirm" type="button" hidden>Confirm merge</button>
+    </div>
+  </section>
+  <section id="av-passkey" aria-labelledby="av-passkey-title" hidden>
+    <h2 id="av-passkey-title">Register a passkey</h2>
+    <p>A merge needs your passkey (Touch ID, Windows Hello or your phone), so no agent can merge for you.
+      Register one once in this browser: a small window opens on localhost for it.</p>
+    <p class="av-said" role="status"></p>
+    <div class="av-row">
+      <button class="av-close" type="button">Close</button>
+      <button class="av-confirm" type="button">Register a passkey</button>
     </div>
   </section>
   <section id="av-start-task" aria-labelledby="av-start-title" hidden>
@@ -416,3 +427,88 @@ def framed_page(
         f'data-src="{escape(address)}"{" data-app" if app else ""}{" data-board" if steps else ""}></iframe>'
     )
     return _shell(title, frame, signed_id, chat, steps, theme)
+
+
+# The passkey window's script: it runs the WebAuthn ceremony its challenge is for, once on load and again on
+# the button, and posts the browser's answer to the address it is at. A browser that cannot use a passkey
+# here posts why, so the board's panel says it instead of waiting the challenge out; a cancelled prompt
+# posts nothing and can be tried again while the challenge is good.
+_PASSKEY_JS = """
+const { purpose, options } = JSON.parse(document.body.dataset.avPasskey);
+const said = document.querySelector("#said");
+const go = document.querySelector("#go");
+const b64 = (buf) => btoa(String.fromCharCode(...new Uint8Array(buf))).replace(/\\+/g, "-").replace(/\\//g, "_").replace(/=+$/, "");
+const unb64 = (s) => Uint8Array.from(atob(s.replace(/-/g, "+").replace(/_/g, "/")), (c) => c.charCodeAt(0));
+const ids = (list) => list.map((c) => ({ ...c, id: unb64(c.id) }));
+const asserted = async (o) => {
+  const c = await navigator.credentials.get({ publicKey: { ...o, challenge: unb64(o.challenge), allowCredentials: ids(o.allowCredentials) } });
+  const r = c.response;
+  return { id: b64(c.rawId), clientDataJSON: b64(r.clientDataJSON), authenticatorData: b64(r.authenticatorData),
+    signature: b64(r.signature), userHandle: r.userHandle ? b64(r.userHandle) : null };
+};
+const created = async (o) => {
+  const c = await navigator.credentials.create({ publicKey: { ...o, challenge: unb64(o.challenge),
+    user: { ...o.user, id: unb64(o.user.id) }, excludeCredentials: ids(o.excludeCredentials) } });
+  const r = c.response;
+  return { id: b64(c.rawId), clientDataJSON: b64(r.clientDataJSON), authenticatorData: b64(r.getAuthenticatorData()),
+    publicKey: b64(r.getPublicKey()), publicKeyAlgorithm: r.getPublicKeyAlgorithm() };
+};
+const answer = async (body) => {
+  const r = await fetch(location.pathname, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+  if (!r.ok) throw new Error((await r.text()).trim() || `the server answered ${r.status}`);
+};
+const run = async () => {
+  go.disabled = true;
+  said.textContent = "Waiting for your passkey…";
+  let made;
+  try {
+    made = purpose === "register"
+      ? { assertion: options.enrol ? await asserted(options.enrol) : null, credential: await created(options.publicKey) }
+      : await asserted(options);
+  } catch (e) {
+    if (e.name === "NotAllowedError" || e.name === "AbortError") {
+      said.textContent = "No passkey was used. Try again, or close this window.";
+      go.disabled = false;
+      return;
+    }
+    made = { error: `${e.name}: ${e.message}` };
+  }
+  try {
+    await answer(made);
+    said.textContent = made.error ? `This browser cannot use a passkey here (${made.error}).` : "Done: the board says what came of it.";
+    if (!made.error) setTimeout(() => window.close(), 1500);
+  } catch (e) {
+    said.textContent = `The answer was not taken: ${e.message}`;
+  }
+};
+go.addEventListener("click", run);
+run();
+"""
+
+
+def passkey_page(purpose: str, binding: tuple | None, options: dict) -> str:
+    """The passkey window: what the passkey confirms, in words, and the script that asks for it. Served
+    top-level on http://localhost:<shell port>, the origin the RP ID allows (passkey.py). A merge's binding
+    is (repo, number, head): the window says which merge a touch confirms, so a prompt no Confirm of the
+    owner's opened is one they can recognise and refuse."""
+    if purpose == "merge" and binding:
+        repo, number, head = binding
+        what = f"Merge pull request #{number} of {repo} at {str(head)[:7]}"
+    else:
+        what = "Register a passkey for av: it confirms each merge from a board, and no agent can use it"
+    data = escape(json.dumps({"purpose": purpose, "options": options}))
+    return f"""<!doctype html>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>av: {escape(what)}</title>
+<style>{colour_variables()}
+body {{ background: var(--bg); color: var(--fg); font: 14px/1.5 -apple-system, sans-serif; margin: 24px; }}
+h1 {{ font-size: 16px; font-weight: 600; margin: 0 0 12px; overflow-wrap: anywhere; }}
+button {{ height: 28px; padding: 0 12px; border: 0; border-radius: 8px; background: var(--btn); color: var(--on-btn, var(--bg)); font: inherit; }}
+</style>
+<body data-av-passkey="{data}">
+<h1>{escape(what)}</h1>
+<p id="said" role="status"></p>
+<button id="go" type="button">Use passkey</button>
+<script type="module">{_PASSKEY_JS}</script>
+"""

@@ -429,18 +429,38 @@ export const cancelBody = (cancelling) => ({ verb: "cancel", bead: cancelling.be
 // What the merge section of the panel is open for: the bead a press named, and the pull request the
 // server answered for it, as {repo, base, number, title, state}. null for an answer of another shape.
 // Only the bead is the page's; the pull is what the server read from gh, and it is text to show.
+// `passkey` is the passkey step of its Confirm, when the server answered one (passkeyOf).
 const PULL_TEXT = ["repo", "base", "title", "state"];
 export function mergeOf(bead, answer) {
   if (!answer || typeof answer !== "object") return null;
   if (!Number.isInteger(answer.number) || answer.number < 1) return null;
   if (!PULL_TEXT.every((name) => typeof answer[name] === "string")) return null;
   const { repo, base, number, title, state } = answer;
-  return { bead, pull: { repo, base, number, title, state } };
+  const passkey = passkeyOf(answer.passkey);
+  return { bead, pull: { repo, base, number, title, state }, ...(passkey ? { passkey } : {}) };
 }
 
-// What Confirm posts: the bead, and the number of the pull request the panel showed. The server
-// merges that number only while the bead still tracks it, and reads everything else again.
-export const confirmBody = (merging) => ({ bead: merging.bead, number: merging.pull.number });
+// The passkey step the server answered with a pull (server._pull): why Merge cannot run here ("" when it
+// can), whether a passkey is registered, the challenge a Confirm's window answers, and while none is
+// registered the challenge of the window that registers one. Each challenge is base64url and goes into
+// the window's address. null for anything else.
+const TICKET = /^[A-Za-z0-9_-]{43}$/;
+export function passkeyOf(step) {
+  if (!step || typeof step !== "object" || typeof step.ready !== "string" || typeof step.registered !== "boolean") return null;
+  if (!TICKET.test(step.ticket) || !(step.registered ? step.register === "" : TICKET.test(step.register))) return null;
+  return { ready: step.ready, registered: step.registered, ticket: step.ticket, register: step.register };
+}
+
+// Where the passkey window for a challenge is: the shell port under localhost, the origin the RP ID
+// allows (passkey.py). The shell's own port, so no address a page wrote is opened.
+export const passkeyWindow = (shellPort, ticket) => `http://localhost:${shellPort}/passkey/${ticket}`;
+
+// What Confirm posts: the bead, the number of the pull request the panel showed, and the passkey
+// challenge its window answers. The server merges that number only while the bead still tracks it,
+// reads everything else again, and waits for the window's answer.
+export const confirmBody = (merging) => ({
+  bead: merging.bead, number: merging.pull.number, ...(merging.passkey ? { ticket: merging.passkey.ticket } : {}),
+});
 
 // What a phase quotes of the request it answers: the comment, cut to one line, then where it
 // pointed — the summary the panel gives the request and the region or route around it. A page

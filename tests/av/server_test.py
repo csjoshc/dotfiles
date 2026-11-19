@@ -7,6 +7,7 @@ import json
 import os
 import queue
 import socket
+import sys
 import threading
 import time
 import urllib.parse
@@ -22,6 +23,7 @@ from avlib import (
     core,
     deliver,
     kinds,
+    passkey,
     pulls,
     registry,
     render,
@@ -32,6 +34,9 @@ from avlib import (
 )
 from fake_acp import FakeAgent
 from opened import open_page
+
+sys.path.insert(0, str(Path(__file__).resolve().parent / "fixtures" / "webauthn"))
+import make_fixtures  # noqa: E402
 
 pytestmark = pytest.mark.pure
 
@@ -1245,9 +1250,22 @@ class Gh:
         monkeypatch.setattr(pulls, "_view", self.view)
         # contract: av/avlib/act.py, _run(project, argv, timeout) -> (exit status, what the call printed).
         monkeypatch.setattr(act, "_run", self.run)
-        # contract: av/avlib/act.py, _ask(argv, timeout) -> (exit status, what the dialog's script printed).
-        # The owner at the machine answers Merge: what the dialog decides is act_test.py's.
-        monkeypatch.setattr(act, "_ask", lambda argv, timeout: (0, "Merge\n"))
+        # The owner's passkey is the fixtures' test key, registered for the passkey window's origin: what
+        # each check of a passkey decides is passkey_test.py's and act_test.py's.
+        self.count = 0
+        ticket = passkey.challenge("register")["publicKey"]["challenge"]
+        assert passkey.register(make_fixtures.registration(ticket, origin=passkey.origin()), passkey.origin()) == ""
+
+    def confirm(self, signed: str, answer: object = "owner") -> dict:
+        """What the panel's Confirm posts after its read of the pull, with `answer` handed to the passkey
+        window's challenge first: the owner's assertion unless a test says otherwise (None hands nothing)."""
+        ticket = json.loads(page("POST", f"/p/{signed}/pull", {"bead": "p-1"}, own_host(signed))[2])["passkey"]["ticket"]
+        if answer == "owner":
+            self.count += 1
+            answer = make_fixtures.assertion(ticket, origin=passkey.origin(), count=self.count)
+        if answer is not None:
+            assert window("POST", ticket, answer)[0] == 200
+        return {**CONFIRM, "ticket": ticket}
 
     def view(self, project: Path, number: int) -> str:
         self.reads.append(number)
@@ -1267,14 +1285,27 @@ SHOWN = {"repo": "o/r", "base": "main", "number": 7, "title": "Add <b>the</b> th
 CONFIRM = {"bead": "p-1", "number": 7}
 
 
+def window(method: str, ticket: str, body: object = None, headers: dict | None = None):
+    """(status, content type, body) of a request the passkey window makes: under localhost on the shell
+    port, from that origin, as a browser sends it; `headers` replaces one of those, None leaves it out."""
+    host = f"localhost:{core.page_port()}"
+    sent = {"Content-Type": "application/json", "Origin": f"http://{host}", "Sec-Fetch-Site": "same-origin", **(headers or {})}
+    return send(core.page_port(), method, f"/passkey/{ticket}", host, sent, body)
+
+
 def test_the_pull_of_a_bead_is_read_for_a_boards_shell_and_merges_nothing(servers, tmp_path, monkeypatch):
     gh = Gh(monkeypatch)
     signed = open_page(board_page(tmp_path / "proj"))
     # Whatever else the post holds, the bead alone decides which pull is read.
     asked = {"bead": "p-1", "number": 8, "detail": "https://github.com/o/r/pull/8"}
     status, content_type, body = page("POST", f"/p/{signed}/pull", asked, own_host(signed))
-    assert (status, content_type, json.loads(body)) == (200, "application/json", SHOWN)
+    answered = json.loads(body)
+    step = answered.pop("passkey")
+    assert (status, content_type, answered) == (200, "application/json", SHOWN)
     assert gh.reads == [7] and gh.calls == []
+    # With it, the passkey step of its Confirm: a merge's challenge bound to the pull's repo, number and head.
+    assert {**step, "ticket": ""} == {"ready": "", "registered": True, "ticket": "", "register": ""}
+    assert passkey.bound(step["ticket"]) == ("merge", ("o/r", 7, HEAD))
     # A draft is shown as one: the panel says what the server read, and Confirm is where it is checked.
     gh.pull["isDraft"] = True
     assert json.loads(page("POST", f"/p/{signed}/pull", {"bead": "p-1"}, own_host(signed))[2])["state"] == "draft"
@@ -1290,7 +1321,7 @@ def test_a_merge_posted_by_a_boards_shell_runs_once_in_its_project(servers, tmp_
     path = board_page(project)
     signed = open_page(path)
     # Whatever else the post holds is no part of the call.
-    more = {**CONFIRM, "detail": "--admin", "repo": "evil/r", "base": "release"}
+    more = {**gh.confirm(signed), "detail": "--admin", "repo": "evil/r", "base": "release"}
     status, content_type, body = page("POST", f"/p/{signed}/merge", more, own_host(signed))
     left = "The checkout was left alone: git could not name the project's primary checkout: fatal: not a git repository."
     assert (status, content_type, json.loads(body)) == (200, "application/json", {"done": True, "said": f"merged it. {left}"})
@@ -1301,8 +1332,9 @@ def test_a_merge_posted_by_a_boards_shell_runs_once_in_its_project(servers, tmp_
     assert gh.calls[3][1] == ["git", "worktree", "list", "--porcelain"]
     assert not threads.Thread(deliver.canonical(str(path))).requests
     # A check that fails is an answer too, and merges nothing more.
+    confirmed = gh.confirm(signed)
     gh.pull["isDraft"] = True
-    status, _, body = page("POST", f"/p/{signed}/merge", CONFIRM, own_host(signed))
+    status, _, body = page("POST", f"/p/{signed}/merge", confirmed, own_host(signed))
     assert (status, json.loads(body)) == (200, {"done": False, "said": "Nothing merged: pull request #7 is a draft."})
     # So is a number the task does not track; a body of the wrong shape is refused.
     status, _, body = page("POST", f"/p/{signed}/merge", {"bead": "p-1", "number": 8}, own_host(signed))
@@ -1337,7 +1369,7 @@ def test_a_merge_not_posted_by_the_pages_own_shell_merges_nothing(servers, tmp_p
     assert page("POST", f"/p/{signed}/merge", CONFIRM)[0] == 403
     # Nothing was read and nothing ran: the sender is checked first.
     assert gh.reads == [] and gh.calls == []
-    assert page("POST", f"/p/{signed}/merge", CONFIRM, host)[0] == 200 and len(gh.merges()) == 1
+    assert page("POST", f"/p/{signed}/merge", gh.confirm(signed), host)[0] == 200 and len(gh.merges()) == 1
 
 
 def test_a_merge_is_refused_on_a_page_that_is_not_a_board(servers, tmp_path, monkeypatch):
@@ -1368,11 +1400,80 @@ def test_the_api_listener_runs_no_step_and_no_merge(servers, tmp_path, monkeypat
     gh = Gh(monkeypatch)
     path = board_page(tmp_path / "proj")
     signed = open_page(path)
-    posts: dict[str, dict] = {"act": STEP, "pull": {"bead": "p-1"}, "merge": CONFIRM}
+    issued = dict(passkey._ISSUED)
+    ticket = passkey.challenge("merge", ("o/r", 7, HEAD))["challenge"]
+    passkey.deliver(ticket, make_fixtures.assertion(ticket, origin=passkey.origin(), count=1))
+    posts: dict[str, dict] = {"act": STEP, "pull": {"bead": "p-1"}, "merge": {**CONFIRM, "ticket": ticket},
+                              "register": {"ticket": ticket}, f"passkey/{ticket}": {}}
     for name, body in posts.items():
         for route in (f"/api/{name}", f"/p/{signed}/{name}", f"/{name}"):
             assert call(servers, route, {"path": str(path), **body})[0] == 404, route
     assert gh.reads == [] and gh.calls == []
+    # No challenge was issued, and the one a merge waits on, answered, is still unspent.
+    assert set(passkey._ISSUED) - set(issued) == {ticket} and passkey.bound(ticket) == ("merge", ("o/r", 7, HEAD))
+
+
+def test_merge_is_disabled_without_avs_runtime(servers, tmp_path, monkeypatch):
+    gh = Gh(monkeypatch)
+    signed = open_page(board_page(tmp_path / "proj"))
+    confirmed = gh.confirm(signed)
+
+    def missing() -> None:
+        raise ImportError("No module named 'cryptography'")
+
+    # contract: av/avlib/passkey.py, _crypto() -> the cryptography parts a check uses; raises ImportError without it.
+    monkeypatch.setattr(passkey, "_crypto", missing)
+    reason = "Merge needs av's runtime: run dt up av-runtime."
+    # The panel is told why, and offers no Confirm (shell.js); a merge posted anyway is refused with it.
+    assert json.loads(page("POST", f"/p/{signed}/pull", {"bead": "p-1"}, own_host(signed))[2])["passkey"]["ready"] == reason
+    status, _, body = page("POST", f"/p/{signed}/merge", confirmed, own_host(signed))
+    assert (status, json.loads(body)) == (200, {"done": False, "said": f"Nothing merged: {reason}"})
+    assert gh.merges() == []
+    # The board's own Merge button is disabled with it.
+    html = board._merge_button("p-1", passkey.available())
+    assert " disabled " in html and f'title="{reason}"' in html.replace("&#x27;", "'")
+
+
+def test_the_passkey_window_answers_under_localhost_alone(servers, tmp_path, monkeypatch):
+    gh = Gh(monkeypatch)
+    signed = open_page(board_page(tmp_path / "proj"))
+    ticket = gh.confirm(signed, answer=None)["ticket"]
+    status, content_type, body = window("GET", ticket)
+    assert (status, content_type) == (200, "text/html; charset=utf-8")
+    # It says which merge a touch confirms, and carries the options its script asks the browser with.
+    assert b"Merge pull request #7 of o/r at 5f2c1e0" in body and ticket.encode() in body
+    # Only its own script posts the answer.
+    for header in ({"Origin": f"http://{own_host(signed)}"}, {"Sec-Fetch-Site": "cross-site"}, {"Content-Type": "text/plain"}):
+        assert window("POST", ticket, {"id": "x"}, header)[0] == 403
+    # The same routes under another host, and other routes under localhost, answer nothing.
+    assert send(core.page_port(), "GET", f"/passkey/{ticket}", own_host(signed), {})[0] == 403
+    assert send(core.page_port(), "GET", f"/p/{signed}/", f"localhost:{core.page_port()}", {})[0] == 404
+    assert window("GET", "nope")[0] == 404
+    # One answer per challenge; once answered, its page is gone.
+    assert window("POST", ticket, {"id": "x"})[0] == 200
+    assert window("POST", ticket, {"id": "y"})[0] == 400 and window("GET", ticket)[0] == 404
+
+
+def test_a_passkey_is_registered_from_the_window_for_the_panels_challenge(servers, tmp_path, monkeypatch):
+    Gh(monkeypatch)
+    passkey.store_path().unlink()
+    signed = open_page(board_page(tmp_path / "proj"))
+    step = json.loads(page("POST", f"/p/{signed}/pull", {"bead": "p-1"}, own_host(signed))[2])["passkey"]
+    assert step["registered"] is False and passkey.bound(step["register"]) == ("register", None)
+    answer = {"credential": make_fixtures.registration(step["register"], origin=passkey.origin()), "assertion": None}
+    assert window("POST", step["register"], answer)[0] == 200
+    status, _, body = page("POST", f"/p/{signed}/register", {"ticket": step["register"]}, own_host(signed))
+    assert (status, json.loads(body)) == (200, {"done": True, "said": "Passkey registered."})
+    assert passkey.registered()
+    # A browser that cannot use a passkey here says so through the window, and the panel is told.
+    ticket = passkey.challenge("register")["publicKey"]["challenge"]
+    assert window("POST", ticket, {"error": "SecurityError: no"})[0] == 200
+    said = json.loads(page("POST", f"/p/{signed}/register", {"ticket": ticket}, own_host(signed))[2])["said"]
+    assert said == "No passkey was registered: this browser cannot use a passkey here (SecurityError: no)."
+    # Registration is a board's: another page's shell is refused.
+    doc = tmp_path / "plan.md"
+    doc.write_text("# Plan\n")
+    assert page("POST", f"/p/{open_page(doc)}/register", {"ticket": ticket})[0] == 400
 
 
 def carried(html: str) -> dict:
@@ -1916,22 +2017,25 @@ def test_a_restart_waits_for_a_step_in_flight_and_its_answer(servers, tmp_path, 
     assert len(said) == 2 and "a test starts no process" in said[1] and server.VERSION in said[1]
 
 
-def test_a_restart_waits_for_a_merge_at_its_dialog(servers, tmp_path, monkeypatch, changed):
+def test_a_restart_waits_for_a_merge_at_its_passkey(servers, tmp_path, monkeypatch, changed):
     gh = Gh(monkeypatch)
-    asked, answer = threading.Event(), threading.Event()
+    waiting = threading.Event()
+    awaited = passkey.awaited
 
-    def ask(argv, timeout):
-        asked.set()
-        assert answer.wait(10)
-        return 0, "Merge\n"
+    def wait(ticket):
+        waiting.set()
+        return awaited(ticket)
 
-    monkeypatch.setattr(act, "_ask", ask)
+    # contract: av/avlib/passkey.py, awaited(ticket) -> the passkey window's answer, or None once the challenge expired.
+    monkeypatch.setattr(passkey, "awaited", wait)
     signed = open_page(board_page(tmp_path / "proj"))
-    press, answers = held_press("merge", CONFIRM, signed)
-    assert asked.wait(10)
+    confirmed = gh.confirm(signed, answer=None)
+    press, answers = held_press("merge", confirmed, signed)
+    assert waiting.wait(10)
     server.restart_when_idle()
     assert changed == [] and gh.merges() == []
-    answer.set()
+    # The owner uses their passkey in the window.
+    assert window("POST", confirmed["ticket"], make_fixtures.assertion(confirmed["ticket"], origin=passkey.origin(), count=1))[0] == 200
     press.join(10)
     # The merge ran, and so did what follows it: the question of where the checkout to fast-forward is.
     assert answers[0][0] == 200 and json.loads(answers[0][2])["done"] is True
