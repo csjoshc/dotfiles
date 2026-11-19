@@ -11,6 +11,9 @@ The file on disk is the source of truth: the page re-renders when it changes, so
 
 `av` talks to a server on 127.0.0.1 and opens a browser, so run it outside any command sandbox.
 In Codex, ask for that with the prefix rule `av`, so the user approves once for every `av` command.
+A machine with no browser still gets the page: the command prints its URL and says on stderr that nothing opened.
+Reach it from a machine that has one by forwarding av's page ports, `ssh -N -L 7531:127.0.0.1:7531 -L 7532:127.0.0.1:7532 <host>`, and opening the printed URL there; a page's hostname ends in `.localhost`, which resolves to the viewing machine's own loopback, so the tunnel carries it. `AV_PORT` on both ends moves the ports when those are taken.
+Say that to the user in place of step 2's line below.
 
 ## Open a page
 

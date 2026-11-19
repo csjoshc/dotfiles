@@ -33,16 +33,33 @@ Run `dt setup` when `linux-base` needs a relink or package install.
 Sign in to each agent on the Pi after setup.
 Over SSH, `freebuff login` prints a URL to open in a browser on another machine.
 
+## av pages
+
+`av` runs on the Pi and opens nothing there: it prints the page URL and says on stderr that no browser opened.
+Forward its page ports from the machine with the browser and open that URL there:
+
+```sh
+ssh -N -L 7531:127.0.0.1:7531 -L 7532:127.0.0.1:7532 <user>@<pi-tailnet-name>
+```
+
+A page's hostname ends in `.localhost`, which the viewing machine resolves to its own loopback, so the tunnel carries it.
+When 7531 or 7532 is taken on the viewing machine, start `av` with `AV_PORT` set and forward that port and the two above it.
+The API port stays local: the agent's own `av` commands run on the Pi.
+`av board`'s merge button confirms through a macOS dialog, so the Pi runs every other board action and never that one.
+
 ## Paseo over Tailscale
 
 Native Ubuntu bootstrap installs the headless Paseo CLI from npm into `~/.local/bin`.
 Paseo uses the agent CLIs installed and signed in as the same account.
-Start it with `~/.local/bin` on `PATH` so Node and the agent CLIs are visible.
-Bootstrap installs the package only. Configure the daemon for remote access on the host where the agents should run.
+Configure the daemon on the host where the agents should run.
 
 Set a daemon password with `paseo daemon set-password` before starting it.
 Set `daemon.listen` in `~/.paseo/config.json` to the Pi's Tailscale IPv4 address and port `6767`.
-Leave the relay off and run `paseo daemon start` as the SSH user.
+Leave the relay off.
+If you previously started Paseo by hand, run `paseo daemon stop` before switching to systemd.
+Run `dt setup --no-packages --no-sync` as the SSH user to enable and start the service once the configuration exists.
+On later boots, systemd runs Paseo before login and retries failed starts while the Tailscale address comes up.
+Use `systemctl --user status paseo.service` and `journalctl --user -u paseo.service` to inspect it.
 In Paseo for Android, add a direct connection using that address, port and password while connected to Tailscale.
 A plain SSH shell is still available using the Pi's Linux account, which may differ from the client machine's account.
 [Paseo Tailscale setup](https://paseo.sh/docs/connectivity#tailscale)
