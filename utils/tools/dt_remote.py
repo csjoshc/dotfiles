@@ -174,8 +174,6 @@ def worker(profile: Profile, state: Path, here: str) -> int:
     with tunnel_lock(state, create=True) as available:
         if not available:
             return 0
-        stop = state / "stop"
-        stop.unlink(missing_ok=True)
         client = "ssh.exe" if here == "windows" else "ssh"
         receipt_path = state / "ready"
         try:
@@ -247,6 +245,8 @@ def start_tunnel(profile: Profile, state: Path, here: str) -> None:
     prepare(profile, state, mac=here == "mac")
     with tunnel_lock(state, create=True) as available:
         if available:
+            # A stop requested after the worker takes its lock must survive startup.
+            (state / "stop").unlink(missing_ok=True)
             (state / "ready").unlink(missing_ok=True)
             (state / "ssh.log").unlink(missing_ok=True)
     if not available:

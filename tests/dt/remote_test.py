@@ -82,3 +82,24 @@ def test_tunnel_forwards_both_page_ports_and_uses_strict_peer_trust(tmp_path):
     assert "127.0.0.1:37531:127.0.0.1:37531" in argv
     assert "127.0.0.1:37532:127.0.0.1:37532" in argv
     assert all("37530" not in arg for arg in argv)
+
+
+def test_stop_requested_as_worker_takes_lock_is_preserved(monkeypatch, tmp_path):
+    from contextlib import contextmanager
+
+    import dt_remote
+
+    @contextmanager
+    def lock(state, create=False):
+        assert create
+        (state / "stop").touch()
+        yield True
+
+    def forward(profile, state, client, receipt, log):
+        assert (state / "stop").exists()
+        return 0
+
+    monkeypatch.setattr(dt_remote, "tunnel_lock", lock)
+    monkeypatch.setattr(dt_remote, "forward", forward)
+    profile = dt_remote.Profile("pi.example.ts.net", "josh", 37530)
+    assert dt_remote.worker(profile, tmp_path, "linux") == 0
