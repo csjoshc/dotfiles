@@ -70,7 +70,7 @@ def test_the_client_reads_the_place_the_renderer_gives_each_block(tmp_path):
     driver = tmp_path / "driver.mjs"
     driver.write_text(
         f"import {{ sourceLines }} from {json.dumps(str(CLIENT / 'capture.js'))}\n"
-        "console.log(JSON.stringify(JSON.parse(process.argv[2]).map((place) => sourceLines(place, place))))\n"
+        "console.log(JSON.stringify(JSON.parse(process.argv[2]).map((place) => sourceLines([place]))))\n"
     )
     read = subprocess.run(["node", str(driver), json.dumps(places)], capture_output=True, text=True, timeout=30)
     assert read.returncode == 0, read.stderr

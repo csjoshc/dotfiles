@@ -71,36 +71,41 @@ export function cutPassage(text, start, end, caps) {
   };
 }
 
-// The lines of its file two blocks of a doc span, as a comment carries them: "12", or "12-14". Each is
-// a block's `data-sourcepos`, which cmark-gfm writes as <line>:<column>-<line>:<column>; "" when
-// either is not one. A block that ends at column 0 ends with the line before.
-export function sourceLines(first, last) {
-  const from = /^(\d+):\d+-/.exec(first ?? "");
-  const to = /-(\d+):(\d+)$/.exec(last ?? "");
-  if (!from || !to) return "";
-  const end = to[2] === "0" ? String(to[1] - 1) : to[1];
-  return from[1] === end ? end : `${from[1]}-${end}`;
+// The lines of its file that blocks of a doc span together, as a comment carries them: "12", or "12-14",
+// from the block that starts first to the one that ends last. Each is a block's `data-sourcepos`, which
+// cmark-gfm writes as <line>:<column>-<line>:<column>; what is not one is left out, and "" is the answer
+// when none is. A block that ends at column 0 ends with the line before.
+export function sourceLines(places) {
+  let first = Infinity, last = 0;
+  for (const place of places) {
+    const found = /^(\d+):\d+-(\d+):(\d+)$/.exec(place ?? "");
+    if (!found) continue;
+    first = Math.min(first, Number(found[1]));
+    last = Math.max(last, Number(found[2]) - (found[3] === "0" ? 1 : 0));
+  }
+  if (last < first) return "";
+  return first === last ? `${first}` : `${first}-${last}`;
 }
 
-// The lines of its file a range of a doc covers: from the first line of the block its first text is
-// in to the last line of the block its last text is in. A text the range only touches is not in it:
-// a triple-click ends its range at the start of the next block, and names one block all the same.
-// "" when no text in the range is in a block that says where it is from.
+// The lines of its file a range of a doc covers: those of every block that holds text of the range,
+// taken together. Not from the range's first text to its last: the page shows a footnote at its end,
+// which the file has higher up. A text the range only touches is not in it: a triple-click ends its
+// range at the start of the next block, and names one block all the same. "" when no text in the
+// range is in a block that says where it is from.
 export function linesOf(root, range) {
   const owner = root.ownerDocument || root;
   const walker = owner.createTreeWalker(root, NodeFilter.SHOW_TEXT);
   const held = owner.createRange();
-  let first = null, last = null;
+  const places = new Set();
   for (let node = walker.nextNode(); node; node = walker.nextNode()) {
     if (!node.data.trim()) continue;
     held.selectNodeContents(node);
     // The text ends after the range starts, and starts before the range ends.
     const inside = range.compareBoundaryPoints(Range.END_TO_START, held) < 0
       && range.compareBoundaryPoints(Range.START_TO_END, held) > 0;
-    if (inside) { first ??= node; last = node; }
+    if (inside) places.add(node.parentElement.closest("[data-sourcepos]")?.dataset.sourcepos);
   }
-  const from = (node) => node?.parentElement.closest("[data-sourcepos]")?.dataset.sourcepos;
-  return sourceLines(from(first), from(last));
+  return sourceLines(places);
 }
 
 // The attributes a page names an element by, for its tests first and then for itself.
