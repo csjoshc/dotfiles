@@ -17,7 +17,7 @@ from pathlib import Path
 import pytest
 from avlib import core, restart
 
-# Every test but the first two starts servers and waits on them.
+# Every test but the first three starts servers and waits on them.
 pytestmark = pytest.mark.slow
 
 REPO = Path(__file__).resolve().parents[2]
@@ -177,6 +177,19 @@ def test_the_code_version_follows_the_content_of_the_servers_code(tmp_path):
     one.write_bytes(two.read_bytes())
     two.write_bytes(held)
     assert restart.version(av) not in seen
+
+
+@pytest.mark.pure
+def test_a_change_in_a_package_of_avlib_is_a_new_version(tmp_path):
+    av = tmp_path / "av"
+    shutil.copytree(REPO / "av", av, ignore=shutil.ignore_patterns("__pycache__"))
+    mod = av / "avlib" / "pkg" / "mod.py"
+    mod.parent.mkdir()
+    (mod.parent / "__init__.py").write_text("")
+    mod.write_text("HELD = 1\n")
+    before = restart.version(av)
+    mod.write_text("HELD = 2\n")
+    assert restart.version(av) != before
 
 
 
