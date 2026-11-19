@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import ast
+import functools
 import json
 import re
 import subprocess
@@ -47,6 +48,37 @@ def source(revision: str) -> str | None:
     return run.stdout if run.returncode == 0 else None
 
 
+def asts(source: str) -> dict[tuple[str, int], str]:
+    """Each function's AST without positions, under the key names() gives it."""
+    keys = names(source)
+    return {keys[node.lineno]: ast.dump(node) for node in ast.walk(ast.parse(source))
+            if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef))}
+
+
+@functools.cache
+def touched_scores() -> dict[tuple[tuple[str, int], str], int]:
+    """HEAD scores, by key and AST, from every Python file the staged commit changes or deletes.
+
+    Pre-commit names only the staged paths that still exist, so the deleted ones are listed here.
+    Without rename detection a rename is its source deleted, which is the path HEAD has.
+    """
+    command = ["git", "diff", "--cached", "--name-only", "--no-renames", "--diff-filter=DM", "-z"]
+    run = subprocess.run(command, capture_output=True, text=True, check=False)
+    if run.returncode != 0:
+        raise RuntimeError(f"cannot list staged changes: {run.stderr.strip()}")
+    result = {}
+    for path in run.stdout.split("\0"):
+        if not path.endswith(".py"):
+            continue
+        previous = source(f"HEAD:{path}")
+        if previous is None:
+            raise RuntimeError(f"cannot read HEAD file: {path}")
+        ast_of = asts(previous)
+        for key, score in scores(path, previous).items():
+            result[key, ast_of[key]] = score
+    return result
+
+
 def main(paths: list[str]) -> int:
     failed = False
     for path in paths:
@@ -56,7 +88,10 @@ def main(paths: list[str]) -> int:
         previous = source(f"HEAD:{path}")
         before = scores(path, previous) if previous is not None else {}
         for (name, ordinal), score in scores(path, staged).items():
-            old = before.get((name, ordinal), 10)
+            old = before.get((name, ordinal))
+            if old is None:
+                # No score here at HEAD: a function moved here unchanged keeps the one it had.
+                old = touched_scores().get(((name, ordinal), asts(staged)[name, ordinal]), 10)
             if score > old:
                 print(f"{path}: {name} complexity increased from {old} to {score} (limit 10)")
                 failed = True
