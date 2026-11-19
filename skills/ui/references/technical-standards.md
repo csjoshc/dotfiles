@@ -5,6 +5,7 @@ Forms, content and performance rules borrow from vercel-labs/web-interface-guide
 
 ## Contents
 
+- Web platform guides
 - Colors
 - Typography
 - Components
@@ -17,6 +18,20 @@ Forms, content and performance rules borrow from vercel-labs/web-interface-guide
 - Avoid AI aesthetic
 - WCAG 2.2 AA checklist
 - Operational Directives
+
+## Web platform guides
+
+`modern-web-guidance` holds about 200 guides on HTML, CSS, client-side JS, performance and accessibility from the Chrome, Edge, Firefox and MDN teams, with fallbacks keyed to Baseline browser support.
+`dt setup` installs it at a pinned version.
+
+1. `modern-web-guidance search "<query>"`: 2-5 words naming one capability or UI primitive (`light dismiss dialog`, `responsive data table`), with no framework or product names. Split a compound task into one search per capability; when the results miss, rephrase once with the component noun.
+2. `modern-web-guidance retrieve "<id>,<id>"` for the matching results, plus the discipline guide that applies (`css`, `forms`, `accessibility`, `performance`). Output over 9.5 KB goes to a temp file whose path it prints; read that file in full.
+3. Guides link to each other as `npx -y modern-web-guidance@latest retrieve "<id>"`; run the bare `modern-web-guidance retrieve "<id>"` instead, which stays on the pinned version.
+4. Adapt the guide's vanilla code to the stack and keep its platform feature. Apply its fallbacks unless the project's `.mwgrc` sets a browser target (`{"baseline": "widely"}`, `"newly"`, a year, or `"limited"`).
+
+Precedence: `DESIGN.md`, the project's installed libraries and the bans in [craft-floor.md](craft-floor.md) win over a guide; a guide wins over a default on this page.
+Done when each widget, feature or metric that prompted a search has its guide applied, or no guide matched.
+If `modern-web-guidance` is not on PATH, say so and use this page alone.
 
 ## Colors
 

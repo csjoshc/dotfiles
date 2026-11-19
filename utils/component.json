@@ -110,6 +110,21 @@
    }
   },
   {
+   "id": "modern-web-guidance",
+   "title": "web platform guide CLI the ui skill queries, at its pinned version",
+   "platforms": [
+    "mac",
+    "wsl"
+   ],
+   "owns": [],
+   "check": "mwg",
+   "activate": {
+    "kind": "none",
+    "safe": true,
+    "hint": "run dt setup"
+   }
+  },
+  {
    "id": "macos-defaults",
    "title": "macOS text-input defaults",
    "platforms": [
