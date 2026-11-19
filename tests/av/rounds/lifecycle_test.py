@@ -5,6 +5,9 @@ and the actions it allows; for a finding it hands over the `bd` call that fixes 
 the tracker, or run that call on it, and look at the board again, the way a state machine is tested. No
 `bd`, no `gh`, no process: the `pure` marker fails a test that starts one. What the fake does is held to
 a recording of the real bd (bd_contract_test.py).
+
+The world they walk is the class World (rounds_support.py); the fixtures that hand it over are in
+conftest.py.
 """
 
 import copy
@@ -12,111 +15,21 @@ import json
 import re
 import sys
 from collections.abc import Callable
-from datetime import UTC, datetime
-from html import escape, unescape
+from datetime import datetime
+from html import unescape
 from pathlib import Path
 
 import pytest
 from avlib import act, board, passkey, pulls, render
+from rounds_support import World
 
-sys.path.insert(0, str(Path(__file__).resolve().parent))
-
-from fake_bd import FakeBd  # noqa: E402
-
-sys.path.insert(0, str(Path(__file__).resolve().parent / "fixtures" / "webauthn"))
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "fixtures" / "webauthn"))
 import make_fixtures  # noqa: E402
 
 # A permission request as acp.card draws it: `git push`, answered once only.
 ASKING = {"id": 4, "kind": "execute", "title": "git push", "shown": "```\ngit push\n```", "allow": "y", "deny": "n"}
 
 pytestmark = pytest.mark.pure
-
-NOW = datetime(2026, 11, 16, 12, 0, tzinfo=UTC)
-
-
-class World:
-    """A tracker, the pull requests gh would list, the live agents, and the board's view of them all at the
-    tracker's time."""
-
-    def __init__(self, root: Path) -> None:
-        self.root = root
-        self.bd = FakeBd(NOW, root=root)
-        self.gh: dict[int, str] = {}  # number -> open | draft | merged | closed
-        self.heads: dict[int, str] = {}  # number -> its head branch, for the pulls that name one
-        self.agents: dict[str, dict] = {}  # bead -> its live agent, as the server's agent host would say it
-
-    def listed(self, _project: Path) -> str:
-        return json.dumps(
-            [
-                {"number": n, "state": "OPEN" if s == "draft" else s.upper(), "isDraft": s == "draft", "url": f"https://example.test/pull/{n}"}
-                | ({"headRefName": self.heads[n]} if n in self.heads else {})
-                for n, s in self.gh.items()
-            ]
-        )
-
-    def look(self) -> dict:
-        got = board.collect(self.root, self.root / "board" / "index.html", self.bd.now)
-        assert got is not None
-        return {**got[1], "agents": dict(self.agents)}
-
-    def offers(self) -> list[dict]:
-        """Every action and command the page hands over, read from the page as a user would find them:
-        {bead, label, command, ask, detail}. A task's actions are buttons alone, labelled by their action;
-        a finding hands over its command, with the button that runs it when it has one."""
-        html = board.page(self.look(), "proj")
-        out = []
-        for bead, body in re.findall(r'<article class="orch-detail" id="b-([^"]+)"(.*?)</article>', html, re.S):
-            assert "data-copy=" not in body.replace(f'data-copy="{escape(bead)}"', ""), bead  # the id is the one thing to copy
-            for action in re.findall(r'data-av-ask="([a-z_]+)"', body):
-                out.append({"bead": bead, "label": action, "command": "", "ask": action, "detail": ""})
-        attention = re.search(r'<div class="orch-view" data-run="attention".*?</section>', html, re.S)
-        for row in re.findall(r'<li class="orch-row orch-finding">(.*?)</li>', attention[0], re.S) if attention else []:
-            task = re.search(r'data-task="([^"]+)"', row)
-            out.append({"bead": task[1] if task else "", "label": "sweep", **_handed(row)})
-        return out
-
-    def actions(self, bead: str) -> list[str]:
-        """The actions the page offers on one task."""
-        return [o["label"] for o in self.offers() if o["bead"] == bead and o["label"] != "sweep"]
-
-    def state(self, bead: str) -> str:
-        data = self.look()
-        return board.task_state(next(i for i in data["issues"] if i["id"] == bead), data)
-
-    def start(self, bead: str) -> None:
-        """What a start from the board leaves on the tracker: its run record in the bead's metadata."""
-        self.bd.beads[bead]["metadata"] = {"av_worktree": f"/work/{bead}", "av_branch": f"task/{bead}", "av_base": "main"}
-
-    def findings(self) -> list[tuple[str, str]]:
-        return [(f["bead"], f["rule"]) for f in self.look()["findings"]]
-
-    def key(self) -> str:
-        """What tells one situation from another, for a walk that visits each once."""
-        beads = {b: (v["status"], bool(v.get("assignee"))) for b, v in self.bd.beads.items()}
-        return json.dumps([beads, self.gh, sorted(self.findings())], sort_keys=True)
-
-
-def _handed(markup: str) -> dict:
-    copied = re.search(r'data-copy="([^"]*)"', markup)
-    asked = re.search(r'data-av-ask="([^"]+)"[^>]*data-detail="([^"]*)"', markup)
-    return {
-        "command": unescape(copied[1]) if copied else "",
-        "ask": asked[1] if asked else "",
-        "detail": unescape(asked[2]) if asked else "",
-    }
-
-
-@pytest.fixture()
-def world(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> World:
-    made = World(tmp_path)
-    # Looked at through the functions the board itself calls: _bd for the tracker, _gh for the pulls.
-    monkeypatch.setattr(board.inputs, "_bd", lambda project, *args: made.bd.answer(project, *args))
-    monkeypatch.setattr(pulls, "_gh", lambda project: made.listed(project))
-    monkeypatch.setattr(pulls, "KEEP", 0.0)  # a walk changes the pulls between two looks
-    # A press refreshes the board (act/press.py): that refresh measures from the tracker's time, like every look here.
-    refresh = board.refresh
-    monkeypatch.setattr(board, "refresh", lambda project, path=None, now=None: refresh(project, path, now or made.bd.now))
-    return made
 
 
 def _thread(world: World) -> dict[str, str]:
@@ -368,19 +281,6 @@ def test_a_press_on_each_fix_does_what_the_command_beside_it_does(world: World, 
 
 def _unreasoned(beads: dict[str, dict]) -> dict[str, dict]:
     return {bead: {k: v for k, v in row.items() if k != "close_reason"} for bead, row in beads.items()}
-
-
-@pytest.fixture()
-def fixes(world: World, monkeypatch: pytest.MonkeyPatch) -> list[list[str]]:
-    """The board's own fixes run on the world's tracker; every call that reached it, in order."""
-    calls: list[list[str]] = []
-
-    def fix(_project: Path, argv: list[str]) -> bool:
-        calls.append(argv)
-        return world.bd.run(argv) == 0
-
-    monkeypatch.setattr(board.inputs, "_fix", fix)
-    return calls
 
 
 def _refreshed(world: World) -> str:
@@ -737,17 +637,6 @@ def test_a_task_merged_from_the_board_is_closed_by_the_refresh_the_merge_makes(w
 
 # A task started, stopped, resumed, cancelled and reopened from the board, through act's actions, with its
 # agents and worktrees in memory (act_support.Host).
-
-
-@pytest.fixture()
-def host(world: World, monkeypatch: pytest.MonkeyPatch):
-    from act_support import Host
-
-    made = Host(world.bd, world.root)
-    made.install(monkeypatch)
-    # contract: av/avlib/act/press.py, _bd(project, argv) -> (exit status, what bd printed).
-    monkeypatch.setattr(act.press, "_bd", lambda project, argv: (world.bd.run(argv), ""))
-    return made
 
 
 def _now_shows(world: World, bead: str) -> tuple[str, tuple[str, ...]]:
