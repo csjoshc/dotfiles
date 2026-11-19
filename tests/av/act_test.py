@@ -1461,6 +1461,33 @@ def test_allow_and_deny_answer_the_open_request(tracker: Tracker, agents: Agents
     assert agents.answers(bead)[1:] == [{"outcome": {"outcome": "selected", "optionId": "no"}}]
 
 
+def test_a_permission_asked_once_the_pull_is_open_is_still_answered(tracker: Tracker, host: Host, agents: Agents):
+    bead = tracker.bd.create("ASK before deleting the build")
+    assert act.step(tracker.project, "start", bead).done
+    request = agents.waiting(bead)
+    host.pulls.append({"number": 7, "state": "OPEN", "isDraft": False, "url": URL, "title": "t", "headRefName": f"task/{bead}"})
+
+    answer = act.step(tracker.project, "allow", bead, request=str(request["id"]))
+
+    assert answer.done and agents.answers(bead) == [{"outcome": {"outcome": "selected", "optionId": "yes"}}]
+    assert shown(tracker.project, bead) == "in_review"
+
+
+def test_a_failed_agent_of_a_task_in_review_is_tried_again(tracker: Tracker, host: Host):
+    bead = tracker.bd.create("one task")
+    assert act.step(tracker.project, "start", bead).done
+    sent = list(host.agent(bead)["texts"])
+    host.pulls.append({"number": 7, "state": "OPEN", "isDraft": False, "url": URL, "title": "t", "headRefName": f"task/{bead}"})
+    host.failed[bead] = "the model is overloaded"
+
+    answer = act.step(tracker.project, "try_again", bead)
+
+    assert answer.done and host.agent(bead)["texts"] == sent * 2 and shown(tracker.project, bead) == "in_review"
+    # A Reply is not offered while it is failed: Try again is what reaches the agent.
+    with pytest.raises(act.Refused, match=f"^{bead} is In review now; Reply is not one of its actions$"):
+        act.reply(tracker.project, bead, "Go on.")
+
+
 def test_a_stale_or_foreign_request_id_answers_nothing(tracker: Tracker, agents: Agents):
     one, other = tracker.bd.create("ASK one"), tracker.bd.create("ASK other")
     assert act.step(tracker.project, "start", one).done and act.step(tracker.project, "start", other).done

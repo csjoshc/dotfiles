@@ -369,7 +369,6 @@ export const stepBody = (message) => ({
 // The verb of a board's Merge button. A press on it runs nothing and files nothing: the shell opens
 // the merge section of its panel for the bead.
 export const MERGE = "merge";
-export const isMerge = (message) => message.ask.verb === MERGE;
 
 // The section of the panel a press on a board button opens for its bead, running nothing itself: the
 // merge's, the Start's (its harness picker) for Start and Trust and start, the Cancel's. "" for a step

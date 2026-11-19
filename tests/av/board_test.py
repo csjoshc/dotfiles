@@ -175,7 +175,7 @@ def _detail_of(data: dict, bead: str) -> str:
     return board._detail(next(i for i in data["issues"] if i["id"] == bead), data)
 
 
-# A few words of the PRD's sentence for each action, so a sentence beside the wrong button is caught.
+# A few words of each action's sentence (board.ACTIONS), so a sentence beside the wrong button is caught.
 _SAYS = {
     "start": "worktree and branch",
     "trust_start": "trust",
@@ -315,6 +315,28 @@ def test_needs_you_offers_allow_and_deny_only_for_a_permission():
     data["agents"] = {"p-1": {"status": "waiting"}}
     assert board.actions(task, data)[0] == "reply"
     assert [(action, filled) for action, filled, _, _ in _bar(_detail_of(data, "p-1"))][0] == ("reply", True)
+
+
+def test_in_review_still_offers_what_the_tasks_agent_needs():
+    data = _shape([_issue("p-1", status="in_progress", **_started("task/p-1", av_session="s-1"))])
+    [task] = data["issues"]
+    data["pulls"] = {"p-1": {"number": 30, "state": "open", "url": _url(30), "branch": "task/p-1"}}
+    # Its agent asks a permission after the pull opened: the card and its answers are there, and no Reply talks past it.
+    data["agents"] = {"p-1": _asking("git push origin task/p-1")}
+    assert board.task_state(task, data) == "in_review"
+    assert board.actions(task, data) == ("allow", "deny", "merge", "diff", "terminal", "cancel")
+    detail = _detail_of(data, "p-1")
+    assert 'aria-label="Permission request"' in detail and "git push origin task/p-1" in detail
+    assert [(action, filled) for action, filled, _, _ in _bar(detail)][:3] == [("allow", True), ("deny", True), ("merge", True)]
+    assert '<span class="orch-chip-text">In review, its agent asks a permission</span>' in detail
+    # Its agent failed: Try again is there, as on a Failed task, in place of a Reply nothing would read.
+    data["agents"] = {"p-1": {"status": "failed", "cause": "the login expired"}}
+    assert board.actions(task, data) == ("merge", "diff", "try_again", "cancel")
+    assert '<span class="orch-chip-text">In review, its agent failed: the login expired</span>' in _detail_of(data, "p-1")
+    # An agent that works, or none: as before.
+    data["agents"] = {"p-1": {"status": "working"}}
+    assert board.actions(task, data) == ("merge", "diff", "reply", "terminal", "cancel")
+    assert '<span class="orch-chip-text">In review</span>' in _detail_of(data, "p-1")
 
 
 def test_reply_is_offered_where_the_table_offers_it():

@@ -521,17 +521,25 @@ class Agent:
             if not line:
                 break
             if len(line) > LINE_CAP:
-                self._fail(f"the agent sent a message over {LINE_CAP} bytes")
-                self.stopping = True
-                self.process.kill()
+                self._drop(f"the agent sent a message over {LINE_CAP} bytes")
                 break
             try:
                 message = json.loads(line)
             except ValueError:
                 continue  # not a message: some agents log to stdout
             if isinstance(message, dict):
-                self._take(message)
+                try:
+                    self._take(message)
+                except Exception as e:  # a shape the protocol does not have: this thread ending would leave it Working, unread
+                    self._drop(f"the agent sent a message av could not read: {e!r}")
+                    break
         self._exited()
+
+    def _drop(self, cause: str) -> None:
+        """Fail the agent with `cause` and end its process: nothing it sends is read from here on."""
+        self._fail(cause)
+        self.stopping = True
+        self.process.kill()
 
     def _read_stderr(self) -> None:
         for line in iter(lambda: self.process.stderr.readline(4096), b""):

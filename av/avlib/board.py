@@ -435,6 +435,10 @@ def _label(i: dict, data: dict, name: str) -> str:
         return f"Working: {agent['detail']}"
     if name == "failed" and agent.get("cause"):
         return f"Failed: {agent['cause']}"
+    if name == "in_review" and _request(agent):
+        return "In review, its agent asks a permission"
+    if name == "in_review" and agent.get("status") == "failed":
+        return "In review, its agent failed" + (f": {agent['cause']}" if agent.get("cause") else "")
     return _STATES[name]
 
 
@@ -541,7 +545,7 @@ _PRIMARY = {
     "needs_you": ("allow", "deny", "reply"),
     "failed": ("try_again",),
     "stopped": ("resume",),
-    "in_review": ("merge",),
+    "in_review": ("allow", "deny", "merge"),
     "cancelled": ("reopen",),
 }
 
@@ -551,7 +555,9 @@ def actions(i: dict, data: dict) -> tuple[str, ...]:
     Ready offers Trust and start in Start's place when the task's harness needs the folder trusted;
     a plan (a task with live children) gets no Start of its own. Needs you offers Allow and Deny when
     the agent asks a permission, else Reply. In review offers no Merge for a draft, which GitHub does
-    not merge, and Copy attach command while an agent runs, else Resume, beside it when the task was handed to a terminal."""
+    not merge, and Copy attach command while an agent runs, else Resume, beside it when the task was handed to a terminal.
+    Its agent's own needs are offered there too, each in Reply's place, since the agent would not read one: Allow
+    and Deny when it asks a permission, Try again when it failed."""
     name, bead = task_state(i, data), i["id"]
     agent = data["agents"].get(bead)
     if name == "ready":
@@ -565,6 +571,10 @@ def actions(i: dict, data: dict) -> tuple[str, ...]:
         return (*answer, "diff", "terminal", "stop", "cancel")
     if name == "in_review":
         merge = () if data["pulls"][bead]["state"] == "draft" else ("merge",)
+        if request := _request(agent):
+            return (*(a for a in ("allow", "deny") if request[a]), *merge, "diff", "terminal", "cancel")
+        if agent and agent.get("status") == "failed":
+            return (*merge, "diff", "try_again", "cancel")
         return (*merge, "diff", "reply", *(("terminal",) if agent else ("resume", "terminal") if handed(i) else ("resume",)), "cancel")
     return _OFFERS[name]
 
@@ -598,11 +608,11 @@ ONLY_ALWAYS = "This agent only offers to always allow; answer it in its terminal
 
 
 def _card(i: dict, data: dict) -> str:
-    """The permission card of a task in Needs you whose agent asks one, above its action bar: what the
-    agent wants, the request exactly as acp drew it (`shown`), and the line for an agent that offers
-    no once-only Allow. "" for any other task."""
+    """The permission card of a task whose agent asks one, in Needs you or In review, above its action bar:
+    what the agent wants, the request exactly as acp drew it (`shown`), and the line for an agent that
+    offers no once-only Allow. "" for any other task."""
     request = _request(data["agents"].get(i["id"]))
-    if request is None or task_state(i, data) != "needs_you":
+    if request is None or task_state(i, data) not in ("needs_you", "in_review"):
         return ""
     wants = f"The agent wants to {_WANTS[request['kind']]}" if request["kind"] in _WANTS else f"The agent asks: {request['title']}"
     note = "" if request["allow"] else f'<p class="orch-ask-note">{escape(ONLY_ALWAYS)}</p>'

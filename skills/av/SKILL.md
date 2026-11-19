@@ -119,7 +119,7 @@ Each task shows one state, worked out on every read and never stored, and offers
 | Needs you | Its agent asks permission to run something, or ended its turn and waits for an answer | Allow and Deny on a permission, else Reply; View changes, Copy attach command, Stop, Cancel |
 | Failed | The agent did not start, or its turn ended in an error; the chip gives the cause in plain words | Try again, View changes, Cancel |
 | Stopped | Its work exists and no agent of the server runs it (stopped, the server or machine went down, or a restart could not continue its conversation); the chip says Handed to a terminal after a Copy attach command | Resume, Reply, View changes, Copy attach command, Cancel |
-| In review | A pull request is open on its branch (or the one its `external_ref` names) | Merge (none for a draft), View changes, Reply, Resume when no agent runs, Copy attach command, Cancel |
+| In review | A pull request is open on its branch (or the one its `external_ref` names); the chip says when its agent asks a permission or failed | Merge (none for a draft), View changes, Reply, Resume when no agent runs, Copy attach command, Cancel; Allow and Deny when its agent asks a permission, and Try again when its agent failed, each in Reply's place |
 | Done | Closed any way but the board's Cancel: merged, landed, or closed by hand | none |
 | Cancelled | Cancelled from the board; its branch is kept | Reopen |
 

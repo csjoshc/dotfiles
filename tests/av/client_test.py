@@ -543,8 +543,6 @@ def test_a_confirm_carries_the_bead_and_the_number_the_panel_showed(answers):
         None,
     ]
     assert answers("mergeOf", [["p-1", answer] for answer in odd]) == [None] * len(odd)
-    # The verb of that press is the one the shell opens the section for.
-    assert answers("isMerge", [[checked], [{**checked, "ask": {**said, "verb": "reclaim"}}]]) == [True, False]
 
 
 def test_start_trust_start_and_cancel_open_a_section_of_the_panel_and_a_step_opens_none(answers):

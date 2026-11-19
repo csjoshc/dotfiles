@@ -264,6 +264,18 @@ def test_a_turn_end_or_stop_withdraws_the_open_request(fake, task):
     assert status(task) is None and 'class="orch-ask"' not in detail(task)[1]
 
 
+def test_a_message_the_client_cannot_read_fails_the_agent_and_ends_it(fake, task):
+    start(task, "WAIT for the tests.")
+    until("the turn runs", lambda: (status(task) or {}).get("status") == "working")
+
+    # The protocol's params are an object: an agent that sends anything else is not left Working with nothing reading it.
+    fake.process.say({"jsonrpc": "2.0", "method": "session/update", "params": ["not", "an", "object"]})
+
+    until("the task is failed", lambda: (status(task) or {}).get("status") == "failed")
+    assert "sent a message av could not read" in status(task)["cause"] and "AttributeError" in status(task)["cause"]
+    until("its process is ended", lambda: fake.process.ended.is_set())
+
+
 def test_resume_uses_session_resume_else_session_load(monkeypatch, task):
     resumable = FakeAgent()
     monkeypatch.setattr(acp, "_spawn", resumable.spawn)
