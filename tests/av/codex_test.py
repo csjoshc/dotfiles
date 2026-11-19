@@ -2,11 +2,13 @@
 
 import subprocess
 import time
+from datetime import UTC, datetime
 from typing import Any
 
 import pytest
-from avlib import acp, codex, deliver, registry, threads
+from avlib import acp, act, board, codex, deliver, pulls, registry, terminal, threads
 from fake_acp import FakeAgent
+from fake_bd import FakeBd
 
 pytestmark = pytest.mark.pure
 
@@ -87,3 +89,33 @@ def test_a_session_held_over_acp_takes_a_post_through_the_client(cli, tmp_path, 
     assert file_request(tmp_path / "other.md", "and this") == (True, "waiting")
     [(argv, _)] = cli["runs"]
     assert argv[1:4] == ["queue", "--thread", "thread-1"] and "and this" in argv[5]
+
+
+def test_a_reply_to_a_session_in_the_terminal_goes_through_the_harness_delivery(cli, tmp_path, monkeypatch):
+    bd = FakeBd(datetime(2026, 11, 16, 12, 0, tzinfo=UTC))
+    worktree = tmp_path / ".worktrees" / "t-1"
+    tab = "window:1 block:1"
+    run = {"av_worktree": str(worktree), "av_branch": "task/t-1", "av_base": "main", "av_harness": "codex",
+           "av_session": "thread-1", "av_terminal": tab}
+    bead = bd.create("one task", metadata=run)
+    assert bd.run(f"bd update {bead} --status in_progress") == 0
+    monkeypatch.setattr(board, "_bd", lambda project, *args: bd.answer(project, *args))
+    monkeypatch.setattr(board, "_fix", lambda project, argv: bd.run(argv) == 0)
+    monkeypatch.setattr(act, "_bd", lambda project, argv: (bd.run(argv), ""))
+    monkeypatch.setattr(pulls, "_gh", lambda project: "[]")
+    monkeypatch.setattr(acp, "offers", lambda project: {})
+    monkeypatch.setattr(acp, "_HOST", True)
+    spawned = []
+    monkeypatch.setattr(acp, "_spawn", lambda row, cwd: spawned.append(cwd))
+    monkeypatch.setattr(terminal, "available", lambda: "")
+    monkeypatch.setattr(terminal, "alive", lambda tabs: tabs & {tab})  # the tab's codex runs
+    # The start bound the task's subject to its session, as act._bound does.
+    registry.note_session("thread-1", "codex", cwd=str(worktree))
+    registry.bind(board.task_subject(tmp_path, bead), "thread-1")
+
+    answer = act.reply(tmp_path, bead, "Use the second parser.")
+
+    assert answer["done"] and answer["agentConnected"], answer
+    [(argv, _)] = cli["runs"]
+    assert argv[1:4] == ["queue", "--thread", "thread-1"] and "Use the second parser." in argv[5]
+    assert spawned == [] and not acp.holds("thread-1")

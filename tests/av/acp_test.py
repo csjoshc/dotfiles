@@ -133,6 +133,19 @@ def test_stop_cancels_the_turn_answers_open_requests_and_ends_the_process(fake, 
     assert status(task) is None and not acp.holds(session)
 
 
+def test_release_ends_the_hold_before_the_terminal_takes_the_session(fake, task):
+    # red-first: exempt preservation; release came with Stop, and Open in terminal now relies on its order and its pid.
+    session = start(task, "WAIT on the tests")
+    until("the turn runs", lambda: (status(task) or {}).get("status") == "working")
+
+    pid = acp.release(session)
+
+    # By the time it answers, the turn was cancelled and the process that held the session has ended.
+    assert pid == fake.process.pid and fake.process.ended.is_set()
+    assert "session/cancel" in fake.methods() and not acp.holds(session) and status(task) is None
+    assert acp.release(session) == acp.Refusal(f"no agent of this server holds {session}")
+
+
 def answers(fake):
     return [said for method, said in fake.seen if method == "answer"]
 

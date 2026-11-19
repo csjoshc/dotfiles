@@ -11,7 +11,8 @@ from html.parser import HTMLParser
 from pathlib import Path
 
 import pytest
-from avlib import acp, board
+from avlib import acp, act, board, pulls, terminal
+from fake_bd import FakeBd
 
 pytestmark = pytest.mark.pure
 
@@ -315,6 +316,48 @@ def test_reply_is_offered_where_the_table_offers_it():
     # A Stopped task's Resume says that a Reply resumes it too, with the reply as the agent's next message.
     [resume] = [effect for action, _, _, effect in bars["p-stopped"] if action == "resume"]
     assert "A Reply also resumes it" in resume and "next message" in resume
+
+
+def test_open_in_terminal_says_why_it_is_disabled(tmp_path: Path, monkeypatch):
+    bd = FakeBd(datetime(2026, 11, 16, 12, 0, tzinfo=UTC))
+    run = {"av_worktree": str(tmp_path / ".worktrees" / "x"), "av_branch": "task/x", "av_base": "main", "av_session": "s-1"}
+    codex = bd.create("on codex", metadata={**run, "av_harness": "codex"})
+    devin = bd.create("on devin", metadata={**run, "av_harness": "devin"})
+    for bead in (codex, devin):
+        assert bd.run(f"bd update {bead} --status in_progress") == 0
+    monkeypatch.setattr(board, "_bd", lambda project, *args: bd.answer(project, *args))
+    monkeypatch.setattr(board, "_fix", lambda project, argv: bd.run(argv) == 0)
+    monkeypatch.setattr(act, "_bd", lambda project, argv: (bd.run(argv), ""))
+    monkeypatch.setattr(pulls, "_gh", lambda project: "[]")
+    monkeypatch.setattr(acp, "offers", lambda project: {})
+    monkeypatch.setattr(acp, "statuses", lambda project: {codex: {"status": "working"}, devin: {"status": "working"}})
+    released: list[str] = []
+    monkeypatch.setattr(acp, "release", released.append)
+    no_resume = "devin has no command that continues this conversation in a terminal"
+
+    def offered(rex: str) -> dict[str, tuple[bool, str]]:
+        """Each task's Open in terminal as the board draws it: (disabled, the sentence beside it)."""
+        monkeypatch.setattr(terminal, "available", lambda: rex)
+        got = board.collect(tmp_path)
+        assert got is not None
+        html = {i["id"]: board._detail(i, got[1]) for i in got[1]["issues"]}
+        out = {}
+        for bead, detail in html.items():
+            button = re.search(r'<button [^>]*data-av-ask="terminal"[^>]*>.*?<p class="orch-effect"[^>]*>([^<]+)</p>', detail)
+            assert button is not None
+            out[bead] = (" disabled" in button[0].split(">")[0], unescape(button[1]))
+        return out
+
+    # A Mac with Rex: Codex continues its conversation in a terminal, and devin has no command for it.
+    assert offered("") == {codex: (False, board.ACTIONS["terminal"][1]), devin: (True, f"{no_resume}.")}
+    with pytest.raises(act.Refused, match=f"^{no_resume}$"):
+        act.step(tmp_path, "terminal", devin)
+    # No Rex here: neither can, and a press says so.
+    assert offered(terminal.NEEDS) == {codex: (True, f"{terminal.NEEDS}."), devin: (True, f"{terminal.NEEDS}.")}
+    for bead in (codex, devin):
+        with pytest.raises(act.Refused, match=f"^{terminal.NEEDS}$"):
+            act.step(tmp_path, "terminal", bead)
+    assert released == []
 
 
 def test_the_card_shows_the_request_exactly_with_invisible_characters_named():

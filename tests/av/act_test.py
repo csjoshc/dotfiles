@@ -12,14 +12,17 @@ import copy
 import itertools
 import json
 import re
+import shlex
 import subprocess
 import sys
 import time
+from collections.abc import Callable
 from datetime import UTC, datetime
 from pathlib import Path
+from typing import Any
 
 import pytest
-from avlib import acp, act, board, core, deliver, pulls, registry, runs, threads
+from avlib import acp, act, board, core, deliver, pulls, registry, runs, terminal, threads
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
@@ -128,7 +131,7 @@ def test_a_verb_outside_the_table_runs_nothing(tracker: Tracker, verb):
     with pytest.raises(act.Refused):
         act.step(tracker.project, verb, bead)
     assert tracker.calls == [] and tracker.bd.beads == before
-    assert len(act.CLIENT["verbs"]) == 12
+    assert len(act.CLIENT["verbs"]) == 13
 
 
 @pytest.mark.parametrize(
@@ -877,8 +880,8 @@ class Row:
     mode = ""  # what acp's own start reads of a row: no mode to set and no model to pick
     models = None
 
-    def __init__(self, name: str, why: str = "") -> None:
-        self.name, self.binary, self.why = name, name.removeprefix("g-"), why
+    def __init__(self, name: str, why: str = "", resume: tuple[str, ...] | None = None) -> None:
+        self.name, self.binary, self.why, self.resume = name, name.removeprefix("g-"), why, resume
         self.offer: dict | None = None
 
     def available(self) -> str:
@@ -900,6 +903,7 @@ class Host:
     def __init__(self, bd: FakeBd, project: Path) -> None:
         self.bd, self.project = bd, project
         self.rows = {name: Row(name) for name in ("codex", "devin", "g-omp")}
+        self.rows["codex"].resume = ("codex", "resume", "{session}")
         self.worktrees: dict[str, str] = {}
         self.branches: set[str] = set()
         self.origin: set[str] = set()
@@ -912,14 +916,23 @@ class Host:
         self.pulls: list[dict] = []
         self.ran: list[list[str]] = []
         self._sessions = itertools.count(1)
+        # The terminal: each tab that is there (tab -> {cwd, argv, label, opened}), the tab focused last, and
+        # `opened`, what a test reads at the moment a tab opens.
+        self.tabs: dict[str, dict] = {}
+        self.focused = ""
+        self.opened: Callable[[], Any] = lambda: None
+        self._tabs = itertools.count(1)
 
     def install(self, monkeypatch: pytest.MonkeyPatch) -> None:
         # contract: av/avlib/runs.py, _run(cwd, argv, timeout) -> (exit status, printed): its bd calls.
         monkeypatch.setattr(runs, "_run", lambda cwd, argv, timeout: (self.bd.run(argv), ""))
         for name in ("make", "restore", "teardown"):
             monkeypatch.setattr(runs, name, getattr(self, name))
-        for name in ("start", "stop", "resume", "send", "holds", "statuses", "offers"):
+        for name in ("start", "stop", "resume", "send", "release", "holds", "statuses", "offers"):
             monkeypatch.setattr(acp, name, getattr(self, name))
+        monkeypatch.setattr(terminal, "available", lambda: "")
+        for name in ("open", "focus", "close", "alive"):
+            monkeypatch.setattr(terminal, name, getattr(self, f"tab_{name}"))
         monkeypatch.setattr(acp, "HARNESSES", self.rows)
         monkeypatch.setattr(act, "_run", self.run)
         monkeypatch.setattr(act, "_uncommitted", lambda worktree: list(self.dirty.get(str(worktree), [])))
@@ -991,6 +1004,12 @@ class Host:
         self.agents[session]["texts"].append(text)
         return None
 
+    def release(self, session: str) -> int | acp.Refusal:
+        if session not in self.agents:
+            return acp.Refusal(f"no agent of this server holds {session}")
+        del self.agents[session]
+        return 4242
+
     def holds(self, session: str) -> bool:
         return session in self.agents
 
@@ -1008,6 +1027,26 @@ class Host:
     def agent(self, bead: str) -> dict:
         [found] = [dict(a, session=s) for s, a in self.agents.items() if a["bead"] == bead]
         return found
+
+    # terminal
+
+    def tab_open(self, cwd: Path, argv: list[str], label: str) -> str:
+        n = next(self._tabs)
+        tab = f"window:{n} block:{n}"
+        self.tabs[tab] = {"cwd": str(cwd), "argv": argv, "label": label, "opened": self.opened()}
+        return tab
+
+    def tab_focus(self, tab: str) -> terminal.Refusal | None:
+        if tab not in self.tabs:
+            return terminal.Refusal("rex refused: no such block")
+        self.focused = tab
+        return None
+
+    def tab_close(self, tab: str) -> None:
+        self.tabs.pop(tab, None)
+
+    def tab_alive(self, tabs: set[str]) -> set[str]:
+        return tabs & set(self.tabs)
 
     # gh and git, as act._run reaches them
 
@@ -1202,7 +1241,7 @@ def test_cancel_keeps_a_dirty_worktree_and_names_its_files(tracker: Tracker, hos
 
 
 # Allow and Deny: acp itself runs each task's agent, a fake one per bead (fake_acp.py), over Host's runs and gh.
-_ACP = {name: getattr(acp, name) for name in ("start", "stop", "resume", "send", "holds", "statuses")}
+_ACP = {name: getattr(acp, name) for name in ("start", "stop", "resume", "send", "holds", "statuses", "release")}
 
 
 class Agents:
@@ -1360,6 +1399,79 @@ def test_a_reply_to_a_stopped_task_resumes_its_session_with_the_reply(tracker: T
     assert request.delivered
     agents.until("the board shows Working", lambda: shown(tracker.project, bead) == "working")
     fake.release()
+
+
+# Open in terminal: the server lets go of the session and the harness's own TUI takes it up in a tab.
+
+
+def ran_in(tab: dict) -> list[list[str]]:
+    """The commands a tab's shell script runs, in order, each as its words."""
+    assert tab["argv"][:2] == ["/bin/sh", "-c"] and len(tab["argv"]) == 3
+    return [shlex.split(part) for part in re.split(r"; (?:do |done; )?", tab["argv"][2])]
+
+
+def test_open_in_terminal_hands_the_session_to_a_tab(tracker: Tracker, host: Host, agents: Agents):
+    bead = tracker.bd.create("WAIT on the parser tests")
+    assert act.step(tracker.project, "start", bead).done
+    session = meta(tracker, bead)["av_session"]
+    agents.until("the brief's turn runs", lambda: agents.status(bead).get("status") == "working")
+    fake = agents.fakes[bead]
+    host.opened = lambda: fake.process.ended.is_set()
+
+    answer = act.step(tracker.project, "terminal", bead)
+
+    assert answer.done, answer.said
+    assert "session/cancel" in fake.methods() and fake.process.ended.is_set() and not acp.holds(session)
+    [(tab, opened)] = host.tabs.items()
+    worktree = str(tracker.project / ".worktrees" / bead)
+    assert opened["cwd"] == worktree and opened["label"] == "WAIT on the parser tests"
+    # The agent process had ended when the tab opened, and the tab waits on its pid all the same before the
+    # row's resume command takes the session in the worktree: one process writes the session at a time.
+    assert opened["opened"] is True
+    assert ran_in(opened) == [["cd", worktree, "||", "exit", "1"], ["while", "kill", "-0", str(fake.process.pid), "2>/dev/null"],
+                              ["sleep", "0.2"], ["exec", "codex", "resume", session]]
+    assert meta(tracker, bead)["av_terminal"] == tab
+    assert shown(tracker.project, bead) == "working" and "Working in the terminal" in board.page_path(tracker.project).read_text()
+    # No agent of the server came back for it.
+    assert len(fake.spawned) == 1
+
+
+def test_open_in_terminal_again_focuses_the_same_tab(tracker: Tracker, host: Host):
+    bead = tracker.bd.create("one task")
+    assert act.step(tracker.project, "start", bead).done
+    assert act.step(tracker.project, "terminal", bead).done
+    [tab] = host.tabs
+
+    answer = act.step(tracker.project, "terminal", bead)
+
+    assert answer.done and host.focused == tab and list(host.tabs) == [tab]
+    assert "Cmd+K" in answer.said and meta(tracker, bead)["av_terminal"] == tab and host.agents == {}
+
+
+def test_stop_on_a_task_in_the_terminal_closes_its_tab(tracker: Tracker, host: Host):
+    bead = tracker.bd.create("one task")
+    assert act.step(tracker.project, "start", bead).done
+    assert act.step(tracker.project, "terminal", bead).done
+
+    answer = act.step(tracker.project, "stop", bead)
+
+    assert answer.done and host.tabs == {} and "av_terminal" not in meta(tracker, bead)
+    assert shown(tracker.project, bead) == "stopped"
+
+
+def test_a_closed_terminal_tab_leaves_the_task_stopped_and_resumable(tracker: Tracker, host: Host):
+    bead = tracker.bd.create("one task")
+    assert act.step(tracker.project, "start", bead).done
+    session = meta(tracker, bead)["av_session"]
+    assert act.step(tracker.project, "terminal", bead).done
+    host.tabs.clear()  # the user closed the tab in Rex, its codex with it
+
+    board.refresh(tracker.project)
+
+    assert shown(tracker.project, bead) == "stopped" and "av_terminal" not in meta(tracker, bead)
+    answer = act.step(tracker.project, "resume", bead)
+    assert answer.done and host.agent(bead)["session"] == session and host.agent(bead).get("resumed")
+    assert shown(tracker.project, bead) == "working"
 
 
 # act._run as it is, before a fixture replaces it: View changes reads a real repository's diff.

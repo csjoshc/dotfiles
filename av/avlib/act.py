@@ -1,7 +1,7 @@
 """What the av server writes: the actions of a board's tasks, the one `bd` call each fix in Needs
 attention runs, and the merge of a pull request a task tracks.
 
-Every write the server makes goes through this module (and the `runs` and `acp` modules it calls), and
+Every write the server makes goes through this module (and the `runs`, `acp` and `terminal` modules it calls), and
 server.py only routes and checks who asks. A press names a verb and a bead id the project's tracker
 holds, and nothing else a page wrote reaches a call: a Start may name a harness of acp's table, which is
 checked against it, a Trust and start the folder the panel showed, and an Allow or a Deny the permission
@@ -18,7 +18,14 @@ press the state does not offer is refused with the state named, so a stale page 
   recorded and the task's subject bound to it, so av requests on the task reach the agent. A worktree
   that cannot be made sets the task back to open; a start that fails leaves the worktree and the run,
   and the task shows Failed.
-- Stop ends the agent; the task shows Stopped. Resume continues its session in its harness, the
+- Open in terminal hands the task's session to the harness's own TUI in a terminal tab (terminal.py):
+  the server's agent is released first, and the tab's shell waits for that process to be gone before
+  it runs the harness row's resume command in the worktree, so one process writes the session at a
+  time. The tab is recorded (board.TERMINAL) and the board shows the task Working in the terminal while
+  it lives; a press then focuses it. A Reply reaches the TUI through the harness's own delivery (deliver,
+  harness.py), since no agent of the server holds the session. Where there is no terminal or the row has
+  no resume command, a press is refused with the reason the board shows (board.no_terminal).
+- Stop ends the agent, or closes the task's terminal tab; the task shows Stopped. Resume continues its session in its harness, the
   worktree brought back from its branch when it was removed; when the conversation cannot be
   continued a fresh agent is briefed from the task's notes and its changes, and the answer says so.
 - Try again starts a failed start again, or sends a failed turn's message again.
@@ -54,6 +61,7 @@ the open board shows it with no watcher running: the server's directory watch re
 from __future__ import annotations
 
 import json
+import shlex
 import subprocess
 import threading
 from collections.abc import Callable
@@ -62,7 +70,7 @@ from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
 
-from avlib import acp, board, deliver, diff, kinds, pulls, registry, runs
+from avlib import acp, board, deliver, diff, kinds, pulls, registry, runs, terminal
 
 TIMEOUT = 15  # seconds bd is given, and git to compare two commits it holds
 FETCH_TIMEOUT = 30  # seconds a fetch is given: push_gate.py's, for the same network call
@@ -89,7 +97,7 @@ _CALLS: dict[str, Callable[[str], list[str]]] = {
     "release": lambda bead: ["bd", "update", bead, "--status", "open", "--assignee", "", "--force"],
 }
 # A task's actions this module runs, by the board's action words (board.ACTIONS). Merge has its own route.
-ACTIONS = ("start", "trust_start", "stop", "resume", "try_again", "allow", "deny", "cancel", "reopen")
+ACTIONS = ("start", "trust_start", "stop", "resume", "try_again", "allow", "deny", "cancel", "reopen", "terminal")
 
 # The dialog a merge waits on, for macOS's osascript. The text is fixed: what it shows of a pull are
 # the arguments after it (repo, base, number, title), joined as text and never read as script.
@@ -476,6 +484,8 @@ def _stop(project: Path, issue: dict, data: dict, press: _Press) -> Answer:
     run = _run_of(issue)
     if isinstance(run, Answer):
         return run
+    if _in_terminal(data, press.bead):
+        return Answer(True, f"{_close_tab(project, issue)} {press.bead} shows Stopped; Resume continues it.")
     refused = acp.stop(run.session) if run.session else acp.Refusal("its agent has no session yet")
     if refused:
         return Answer(False, f"Nothing stopped: {refused.said}")
@@ -525,7 +535,9 @@ def _cancel(project: Path, issue: dict, data: dict, press: _Press) -> Answer:
     named when it holds any not committed), keep its branch, and close the task as cancelled."""
     bead, run, said = press.bead, runs.read(issue), []
     agent = data["agents"].get(bead)
-    if run and run.session and acp.holds(run.session):
+    if _in_terminal(data, bead):
+        said.append(_close_tab(project, issue))
+    elif run and run.session and acp.holds(run.session):
         refused = acp.stop(run.session)
         said.append(f"Its agent was not stopped: {refused.said}." if refused else "Its agent was stopped.")
     elif agent and agent.get("status") == "starting":
@@ -574,6 +586,62 @@ def _reopen(project: Path, issue: dict, data: dict, press: _Press) -> Answer:
     return Answer(True, f"{bead} is open again. {restored}It shows Stopped: Resume continues its agent.")
 
 
+def _in_terminal(data: dict, bead: str) -> bool:
+    return (data["agents"].get(bead) or {}).get("status") == "terminal"
+
+
+def _close_tab(project: Path, issue: dict) -> str:
+    """Close the task's terminal tab, which ends its TUI, and forget it: what was done. The tab is forgotten
+    even when the terminal cannot close it, so the press is not stuck; the answer says to close it by hand."""
+    tab = issue["metadata"][board.TERMINAL]
+    refused = terminal.close(tab)
+    runs.forget(project, issue["id"], [board.TERMINAL])
+    if refused:
+        return f"Its terminal tab could not be closed ({refused.said}): close it in Rex before Resume."
+    return "Its terminal tab was closed, and the agent in it with it."
+
+
+def _terminal(project: Path, issue: dict, data: dict, press: _Press) -> Answer:
+    """Open in terminal: focus the task's tab while it lives; else release the server's agent and open a tab
+    whose shell waits for that process to end, then runs the row's resume command in the worktree."""
+    bead = press.bead
+    why = board.no_terminal(issue, data)
+    if why:
+        raise Refused(why)
+    run = _run_of(issue)
+    if isinstance(run, Answer):
+        return run
+    if _in_terminal(data, bead):
+        refused = terminal.focus(issue["metadata"][board.TERMINAL])
+        if refused:
+            return Answer(False, f"Its terminal tab was not focused: {refused.said}.")
+        return Answer(True, f"The terminal tab of {bead} is focused in Rex's {terminal.SESSION} session: "
+                            "press Cmd+K in Rex to go to that session.")
+    if not run.session:
+        return Answer(False, f"Nothing opened: the agent on {bead} has no session yet.")
+    row = acp.HARNESSES[run.harness or board.harness(issue)]
+    restored = _worktree(project, run)
+    if isinstance(restored, Answer):
+        return restored
+    pid = acp.release(run.session) if acp.holds(run.session) else 0
+    if isinstance(pid, acp.Refusal):
+        return Answer(False, f"Nothing opened: its agent was not released: {pid.said}.")
+    resume = " ".join(shlex.quote(run.session if word == "{session}" else word) for word in row.resume or ())
+    wait = f"while kill -0 {pid} 2>/dev/null; do sleep 0.2; done; " if pid else ""
+    script = f"cd {shlex.quote(run.worktree)} || exit 1; {wait}exec {resume}"
+    tab = terminal.open(Path(run.worktree), ["/bin/sh", "-c", script], issue.get("title") or bead)
+    ended = "its agent was stopped, and Resume continues it" if pid else "Resume continues it"
+    if isinstance(tab, terminal.Refusal):
+        return Answer(False, f"{restored}No terminal tab opened ({tab.said}); {ended}.")
+    status, said = _said(project, ["bd", "update", bead, "--set-metadata", f"{board.TERMINAL}={tab}"])
+    if status:
+        # An unrecorded tab would leave the task Stopped while its TUI writes the session: Resume would add a second writer.
+        terminal.close(tab)
+        return Answer(False, f"{restored}The tab could not be recorded, so it was closed ({said}); {ended}.")
+    return Answer(True, f"{restored}{row.name} continues its conversation on {bead} in a Rex tab on this server's Mac, in "
+                        f"Rex's {terminal.SESSION} session; the board shows it Working in the terminal.")
+
+
 _RUN: dict[str, Callable[[Path, dict, dict, _Press], Answer]] = {
     "start": _start,
     "trust_start": _start,
@@ -584,6 +652,7 @@ _RUN: dict[str, Callable[[Path, dict, dict, _Press], Answer]] = {
     "deny": _answer,
     "cancel": _cancel,
     "reopen": _reopen,
+    "terminal": _terminal,
 }
 
 

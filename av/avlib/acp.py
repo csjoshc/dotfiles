@@ -104,9 +104,10 @@ class Harness:
     # own setup: the session is put on the newest the agent offers (ACP config option `model`), where its
     # ACP server would pick another. None, or none offered, leaves the agent's own pick.
     models: Callable[[], list[str]] | None = None
-    # The terminal command that continues a session in the harness's own TUI, `{session}` filled in;
-    # None until confirmed per harness, and Open in terminal says so.
-    resume: str | None = None
+    # The words of the terminal command that continue a session in the harness's own TUI, in the session's
+    # worktree, the word `{session}` standing for its id. None where no command is shown to open the same
+    # conversation: Open in terminal is then disabled and says so.
+    resume: tuple[str, ...] | None = None
     trusts: bool = False  # whether the board asks before a start (Codex's folder trust)
     # Whether tests/live.sh tests/av/live has shown the user's merge gate refusing a merge inside an ACP
     # session of this harness, as in its TUI. Until it has, the board does not offer it: it must not be a
@@ -173,18 +174,21 @@ def _opencode_models() -> list[str]:
 HARNESSES = {
     row.name: row
     for row in (
-        # Unconfirmed resume commands: `codex resume {session}`, `claude --resume {session}` (in the
-        # worktree), `opencode --session {session}`, `omp --resume {session}`, `devin --resume {session}`.
+        # Resume: the ACP session id is Codex's thread id (codex-acp 2.6.0) and a Claude Code session id
+        # (claude-agent-acp 0.106.0), so their TUIs take it; g-claude's must start in its launcher, whose
+        # config dir holds the session. opencode, omp and devin take an id, but whether their ACP ids are
+        # those ids is not shown yet, so they have none.
         # Modes, from each agent's session/new answer: codex-acp's full access is approval "never" with
         # no sandbox; opencode's ACP server offers no bypass mode (--auto is its TUI's).
         # Gate shown in these modes (tests/live.sh logs): codex and devin (live-20261118-202614), g-claude
         # (live-20261118-213025), g-opencode and g-omp (live-20261118-214442; omp offers only "default").
-        Harness("codex", "codex", adapter="codex-acp", binary_env="CODEX_PATH", trusts=True, mode="agent-full-access", gate=True),
+        Harness("codex", "codex", adapter="codex-acp", binary_env="CODEX_PATH", trusts=True, mode="agent-full-access", gate=True,
+                resume=("codex", "resume", "{session}")),
         # `--process-model in-process` keeps the agent in the process av owns, so Stop ends it; the
         # default daemon would outlive it. Never `--cloud`: a cloud box cannot see the worktree.
         Harness("devin", "devin", ("acp", "--process-model", "in-process"), mode="bypass", gate=True),
         Harness("g-claude", "claude", adapter="claude-agent-acp", binary_env="CLAUDE_CODE_EXECUTABLE", launcher="g-claude",
-                mode="bypassPermissions", gate=True),
+                mode="bypassPermissions", gate=True, resume=("zsh", "-ic", 'g-claude --resume "$1"', "zsh", "{session}")),
         # opencode's ACP server picks its first configured model (a spent key here), not the one the
         # g-opencode TUI uses, so a session takes the model that TUI last used from opencode's own state
         # (_opencode_models). No model id is named here: it is the user's setup, not the repo's.

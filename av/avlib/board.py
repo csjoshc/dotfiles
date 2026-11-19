@@ -6,7 +6,8 @@ directory the server's mtime watcher already reloads on change, so "live" is a d
 side panel of a task are each named by bead id: the shell's `c`-pick lands that id in the request's
 attributes, so a comment on any of them is a comment on that bead. The page reads and never writes.
 A refresh writes to the tracker the fixes that follow from facts (`sweep.apply`): it closes a task
-whose pull merged or whose ticket landed, and releases a claim gone quiet.
+whose pull merged or whose ticket landed, and releases a claim gone quiet. It also forgets the terminal
+tab of a task (`TERMINAL`) once the tab is gone, and the task shows Stopped.
 
 Each task shows one state, worked out on every read and never stored (`task_state`): Ready, Starting,
 Waiting, Held, Working, Needs you, Failed, Stopped, In review, Done or Cancelled. It follows from the
@@ -53,7 +54,7 @@ from html import escape
 from pathlib import Path
 from typing import IO
 
-from avlib import acp, content, core, pages, pulls, registry, render, subjects, sweep
+from avlib import acp, content, core, pages, pulls, registry, render, subjects, sweep, terminal
 
 POLL = 2.0  # seconds between bd reads in the watcher
 IDLE = 30 * 60.0  # seconds without a change or an `av board` before the watcher ends
@@ -67,6 +68,9 @@ _LIVE = sweep.LIVE
 # so other keys there survive: its worktree, branch, base, harness and ACP session id. A bead has a run
 # when `av_branch` is set; `av_harness` may be set before one, to choose the task's harness.
 RUN_KEYS = ("av_worktree", "av_branch", "av_base", "av_harness", "av_session")
+# The terminal tab a task's conversation was handed to (Open in terminal, act.py), kept beside the run
+# record while the tab lives; a refresh forgets it once the tab is gone.
+TERMINAL = "av_terminal"
 DEFAULT_HARNESS = "codex"
 # The close reason the board's Cancel writes. It alone tells Cancelled from Done: every other close,
 # a landing, a merge, one made by hand, is Done.
@@ -237,6 +241,8 @@ def collect(project: Path, page: Path | None = None, now: datetime | None = None
     data["pulls"] = tracked_pulls(project, data["issues"], data["runs"], (page or page_path(project)).with_name(pulls.CACHE))
     # Only a started task has an agent to ask after; the server answers from its own, a watcher asks it.
     data["agents"] = acp.statuses(project) if data["runs"] else {}
+    data["terminal"] = terminal.available()
+    data["closed_tabs"] = _in_terminal(data)
     data["trust"] = acp.offers(project)
     stamps = "".join(f"{spec} {path.stat().st_mtime_ns}\n" for spec, path in sorted(data["specs"].items()))
     stamps += "".join(f"{bead} {p['state']} {p['url']}\n" for bead, p in sorted(data["pulls"].items()))
@@ -260,12 +266,27 @@ def collect(project: Path, page: Path | None = None, now: datetime | None = None
 
 
 def _run_of(i: dict) -> dict | None:
-    """The run record in a bead's metadata (`RUN_KEYS`, the ones set), or None when it has no branch:
-    then the task was never started from the board."""
+    """The run record in a bead's metadata (`RUN_KEYS` and `TERMINAL`, the ones set), or None when it has
+    no branch: then the task was never started from the board."""
     meta = i.get("metadata")
     if not isinstance(meta, dict) or not isinstance(meta.get("av_branch"), str) or not meta["av_branch"]:
         return None
-    return {key: meta[key] for key in RUN_KEYS if isinstance(meta.get(key), str)}
+    return {key: meta[key] for key in (*RUN_KEYS, TERMINAL) if isinstance(meta.get(key), str)}
+
+
+def _in_terminal(data: dict) -> list[str]:
+    """Give each task whose terminal tab is alive the status `terminal`, from one ask of the terminal, and
+    answer the tasks whose tab is gone. Each tab counts as alive while the terminal cannot say: a Resume
+    then would make a second process write the session the tab's TUI may still write."""
+    tabs = {bead: run[TERMINAL] for bead, run in data["runs"].items() if run.get(TERMINAL)}
+    live = terminal.alive(set(tabs.values())) if tabs else set()
+    gone = []
+    for bead, tab in tabs.items():
+        if isinstance(live, terminal.Refusal) or tab in live:
+            data["agents"][bead] = {"status": "terminal"}
+        else:
+            gone.append(bead)
+    return gone
 
 
 def harness(i: dict) -> str:
@@ -278,7 +299,8 @@ def harness(i: dict) -> str:
 def shape(exported: str, ready: str) -> dict:
     """The board's data out of the two bd answers: issues, the ready set, open blockers, parents, and
     each started task's run record. `agents` (bead -> its live agent, or None) and `trust` (harness ->
-    its trust offer, empty when none is needed) start empty: `collect` fills them from acp."""
+    its trust offer, empty when none is needed) start empty: `collect` fills them from acp, and `terminal`
+    (why Open in terminal cannot open a tab here, "" when it can) and `closed_tabs` from the terminal."""
     issues = [
         i
         for i in (json.loads(line) for line in exported.splitlines() if line.strip())
@@ -305,6 +327,8 @@ def shape(exported: str, ready: str) -> dict:
         "runs": {i["id"]: run for i in issues if (run := _run_of(i))},
         "agents": {},
         "trust": {},
+        "terminal": "",
+        "closed_tabs": [],
         "blocked": blocked,
         "parents": parents,
         "edges": edges,
@@ -479,8 +503,10 @@ ACTIONS = {
     "deny": ("Deny", "Answers the agent's permission request: it may not run that command or touch that file."),
     "terminal": (
         "Open in terminal",
-        "Hands the conversation to a terminal tab (Rex on Mac), where you can watch it and type; the board shows "
-        "it as running in the terminal.",
+        "Hands the conversation to a terminal tab: ends the board's hold on it and opens a Rex tab on this server's "
+        "Mac, in Rex's av session, running the agent's own TUI, where you can watch it and type; the board shows it "
+        "as running in the terminal. Pressed again, it focuses that tab inside the av session, which Cmd+K in Rex "
+        "goes to: switching Rex's session for you needs its Remote Control, which av does not use.",
     ),
     "stop": ("Stop", "Interrupts the agent's turn and ends it. The worktree, branch and any PR stay. The task shows Stopped."),
     "resume": (
@@ -548,6 +574,17 @@ def actions(i: dict, data: dict) -> tuple[str, ...]:
         merge = () if data["pulls"][bead]["state"] == "draft" else ("merge",)
         return (*merge, "diff", "reply", "terminal" if agent else "resume", "cancel")
     return _OFFERS[name]
+
+
+def no_terminal(i: dict, data: dict) -> str:
+    """"" when Open in terminal can hand this task's conversation to a tab, else why not: there is no
+    terminal here, or the task's harness has no command that continues a conversation in one. The board
+    shows the button disabled with it, and the server refuses a press with it."""
+    if data["terminal"]:
+        return data["terminal"]
+    name = (data["runs"].get(i["id"]) or {}).get("av_harness") or harness(i)
+    row = acp.HARNESSES.get(name)
+    return "" if row and row.resume else f"{name} has no command that continues this conversation in a terminal"
 
 
 def _request(agent: dict | None) -> dict | None:
@@ -998,11 +1035,15 @@ def _actions(i: dict, data: dict) -> str:
         label, effect = ACTIONS[action]
         said = f"e-{bead}-{action}"
         asked = f' data-request="{escape(str(request["id"]))}"' if request and action in ("allow", "deny") else ""
+        # Open in terminal where it cannot open one: disabled, its reason in place of what it would change.
+        off = ""
+        if action == "terminal" and (why := no_terminal(i, data)):
+            off, effect = " disabled", f"{why}."
         button = (
             _merge_button(bead)
             if action == "merge"
             else f'<button class="orch-copy{" orch-primary" if action in _PRIMARY.get(name, ()) else ""}" type="button" '
-            f'data-av-ask="{action}" data-bead="{escape(bead)}"{asked} aria-describedby="{escape(said)}">{label}</button>'
+            f'data-av-ask="{action}" data-bead="{escape(bead)}"{asked}{off} aria-describedby="{escape(said)}">{label}</button>'
         )
         out.append(f'<div class="orch-action">{button}<p class="orch-effect" id="{escape(said)}">{escape(effect)}</p></div>')
     return f'<div class="orch-actions">{"".join(out)}</div>' if out else ""
@@ -1411,6 +1452,11 @@ def _fixed(project: Path, path: Path, now: datetime | None) -> tuple[str, dict] 
         return _fix(project, argv)
 
     got = collect(project, path, now)
+    # A tab closed outside av leaves its task Stopped: the record of the tab goes, so Resume is not misled.
+    if got is not None and got[1]["closed_tabs"]:
+        for bead in got[1]["closed_tabs"]:
+            run(["bd", "update", bead, "--unset-metadata", TERMINAL])
+        got = collect(project, path, now)
     applied = sweep.apply(got[1]["findings"], run) if got is not None else []
     if not applied:
         return got
