@@ -65,6 +65,23 @@ def test_a_live_bead_whose_pull_closed_unmerged_is_flagged_and_never_closed_by_t
     assert sweep.apply(found, run) == [] and calls == []
 
 
+def test_a_live_task_whose_branch_pull_merged_is_to_be_closed(tmp_path: Path, monkeypatch):
+    # No ref on either bead: each pull is found by the branch its run record names (board.tracked_pulls).
+    issues = [
+        _issue("p-1", status="in_progress", metadata={"av_branch": "task/p-1"}),
+        _issue("p-2", status="in_progress", metadata={"av_branch": "task/p-2"}),
+    ]
+    listed = [
+        {"number": 30, "state": "MERGED", "isDraft": False, "url": "https://github.com/o/r/pull/30", "headRefName": "task/p-1"},
+        {"number": 31, "state": "OPEN", "isDraft": False, "url": "https://github.com/o/r/pull/31", "headRefName": "task/p-2"},
+    ]
+    monkeypatch.setattr(board.pulls, "_gh", lambda project: json.dumps(listed))
+    data = _data(issues)
+    data["pulls"] = board.tracked_pulls(tmp_path, data["issues"], data["runs"], tmp_path / ".pulls.json")
+    [found] = sweep.findings(data, NOW)
+    assert (found["bead"], found["rule"], found["command"]) == ("p-1", "merged", 'bd close p-1 --reason "PR #30 merged"')
+
+
 def test_a_live_task_whose_ticket_landed_is_to_be_closed():
     issues = [
         # The drive landed its ticket and the close that follows a landing did not reach the tracker.

@@ -50,6 +50,23 @@ def test_gh_is_asked_at_most_once_a_minute(tmp_path: Path):
     assert pulls.read(tmp_path, cache, _gh("[]", calls)) == {} and len(calls) == 2
 
 
+def test_the_list_keeps_each_pulls_head_branch(tmp_path: Path):
+    listed = [
+        {"number": 30, "state": "OPEN", "isDraft": False, "url": "https://github.com/o/r/pull/30", "headRefName": "task/p-1"},
+        # Not branch names: a leading dash, a space, a colon, not a string, none given. Each pull is kept by its number.
+        {"number": 31, "state": "OPEN", "isDraft": False, "url": "https://github.com/o/r/pull/31", "headRefName": "-x"},
+        {"number": 32, "state": "MERGED", "isDraft": False, "url": "https://github.com/o/r/pull/32", "headRefName": "a b"},
+        {"number": 33, "state": "CLOSED", "isDraft": False, "url": "https://github.com/o/r/pull/33", "headRefName": "a:b"},
+        {"number": 34, "state": "OPEN", "isDraft": True, "url": "https://github.com/o/r/pull/34", "headRefName": 7},
+        {"number": 35, "state": "OPEN", "isDraft": False, "url": "https://github.com/o/r/pull/35"},
+    ]
+    read = pulls.read(tmp_path, tmp_path / ".pulls.json", _gh(json.dumps(listed), []))
+    assert {n: p.get("branch") for n, p in read.items()} == {30: "task/p-1", 31: None, 32: None, 33: None, 34: None, 35: None}
+    assert read[30] == {"number": 30, "state": "open", "url": "https://github.com/o/r/pull/30", "branch": "task/p-1"}
+    # gh is asked for the head branch with the rest.
+    assert "headRefName" in pulls._LIST[-1].split(",")
+
+
 @pytest.mark.parametrize("answer", [None, "", "not json", '{"message": "no"}', '[{"number": "x"}]'])
 def test_a_gh_that_fails_gives_no_pulls(tmp_path: Path, answer):
     cache, calls = tmp_path / ".pulls.json", list[Path]()
