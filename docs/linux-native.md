@@ -4,8 +4,17 @@ tags: [linux, setup]
 # Headless Ubuntu development host
 
 The native bootstrap supports Ubuntu 24.04 or newer on arm64 and x86-64.
-The first host is a Raspberry Pi 400 with 4 GB RAM, Ubuntu Server 26.04.1 arm64 and a microSD boot disk.
+The first host is a Raspberry Pi 400 with 4 GB RAM, Ubuntu Server 26.04.1 arm64 and a USB SATA SSD boot disk.
 Keep the checkout and agent credentials on the Pi, and use remote terminals from the other machines.
+
+## Pi 400 boot disk
+
+Keep the original microSD card out of the Pi during normal use and retain it as a fallback boot disk.
+Keep the SSD's FAT boot volume labeled `SYSTEM-BOOT` so cloud-init's NoCloud datasource finds the Wi-Fi seed files.
+Ubuntu mounts `/boot/firmware` by UUID, so a successful mount alone does not confirm seed discovery.
+
+After changing the boot disk, cold boot with the card removed.
+Confirm both `/` and `/boot/firmware` are on the SSD, then reconnect over Tailscale SSH, Rex, and Paseo.
 
 ## Bootstrap
 
