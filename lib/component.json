@@ -9,7 +9,8 @@
     "wsl"
    ],
    "owns": [
-    "lib/python_runtime.py"
+    "lib/python_runtime.py",
+    "lib/tailscale.py"
    ],
    "check": [
     "python3",

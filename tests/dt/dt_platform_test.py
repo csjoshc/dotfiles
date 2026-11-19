@@ -167,7 +167,7 @@ class RemoteAlias(unittest.TestCase):
 
                 with mock.patch.object(remote.Profile, "read", return_value=profile), mock.patch.object(
                     remote.Path, "home", return_value=home
-                ), mock.patch.object(remote, "tailscale_json", return_value=tailnet) as status, mock.patch.object(
+                ), mock.patch.object(remote.tailscale, "status", return_value=tailnet) as status, mock.patch.object(
                     remote, "running", return_value=True
                 ), mock.patch.object(remote, "ready", return_value=True), mock.patch.object(
                     remote.subprocess, "check_output", return_value="C:/Repo/dt_remote.py\n"
@@ -177,7 +177,7 @@ class RemoteAlias(unittest.TestCase):
                 self.assertEqual(config.read_text(encoding="utf-8"), include + "\n" + user_config)
                 self.assertTrue((state / "ssh_config").read_text(encoding="utf-8").startswith("Host pi-400\n"))
                 self.assertEqual((state / "known_hosts").read_text(encoding="utf-8"), "pi.example.ts.net ssh-ed25519 AAAA\n")
-                status.assert_called_once_with("status", "--json", windows=runtime == "wsl")
+                status.assert_called_once_with()
                 if runtime == "wsl":
                     delegate.assert_called_once_with(["python.exe", "-B", "C:/Repo/dt_remote.py"])
                 else:
