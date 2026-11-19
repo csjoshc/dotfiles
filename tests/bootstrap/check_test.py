@@ -9,14 +9,13 @@ import subprocess
 import sys
 from pathlib import Path
 
+import mwg_stub
 import pytest
 
 REPO = Path(__file__).resolve().parents[2]
 CHECK = REPO / "utils/lib/check.sh"
 SYSTEM_PATH = "/opt/homebrew/bin:/usr/bin:/bin:/usr/sbin:/sbin"
-# The release mwg_status wants (MWG_VERSION in utils/lib/common.sh).
-_MWG = re.search(r"^MWG_VERSION=(\S+)", (REPO / "utils/lib/common.sh").read_text(), re.M)
-MWG_VERSION = _MWG[1] if _MWG else "unset"
+MWG_VERSION = mwg_stub.version()
 # Each BASE_LINKS pair, source made absolute, then the gh-gate rulebook guard_status compares.
 LINKED_HOME = ('DRY=0 STAMP=test; . utils/lib/common.sh; . utils/lib/links.sh; guard_rules_sync >/dev/null\n'
                'for ((i=0; i<${#BASE_LINKS[@]}; i+=2)); do\n'
