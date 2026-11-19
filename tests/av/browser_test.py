@@ -353,6 +353,52 @@ def test_two_comments_drafted_on_a_doc_reach_the_session_as_one_message(show, pa
         assert f"Request {request.id}" in message and request.text in message
 
 
+@pytest.mark.skipif(not shutil.which("cmark-gfm"), reason="missing: cmark-gfm")
+def test_a_comment_on_a_doc_names_the_lines_of_the_file_its_passage_is_in(show, page, inbox, tmp_path):
+    doc = tmp_path / "plan.md"
+    doc.write_text(
+        "---\ntitle: plan\n---\n# Plan\n\nShip the `alpha` step first,\nthen the rest.\n\nThen review the **beta** step.\n"
+    )
+    session, received = inbox
+    page("open", show(doc, **session))
+    comment_mode(page)
+    first, second = ".av-doc p", ".av-doc p + p"  # the paragraph on lines 6 and 7 of the file, and the one on line 9
+
+    comment_on(page, f"{first} code", "rename this step")
+    drag(page, after_characters(page, first, 4), after_characters(page, ".av-doc strong", 2))
+    add_comment(page, "merge these two")
+    # A selection that only reaches the start of the next paragraph holds none of its text.
+    drag(page, after_characters(page, first, 4), after_characters(page, second, 0))
+    add_comment(page, "shorten this")
+    # Nor does one that starts where the heading's text ends hold any of the heading, on line 4.
+    drag(page, after_characters(page, ".av-doc h1", 4), after_characters(page, first, 4))
+    add_comment(page, "start here")
+    filed = send_drafts(page, deliver.canonical(str(doc)))
+
+    assert [(request.text, request.args.get("lines")) for request in filed] == [
+        ("rename this step", "6-7"),
+        ("merge these two", "6-9"),
+        ("shorten this", "6-7"),
+        ("start here", "6-7"),
+    ]
+    [message] = received()
+    assert message.count('lines: "6-7"') == 3 and 'lines: "6-9"' in message
+
+
+@pytest.mark.skipif(not shutil.which("cmark-gfm"), reason="missing: cmark-gfm")
+def test_a_passage_that_runs_into_a_footnote_names_its_lines_in_the_order_of_the_file(show, page, tmp_path):
+    # A footnote is shown at the end of the page, below a paragraph that the file has after it.
+    doc = tmp_path / "notes.md"
+    doc.write_text("# Head\n\nFirst para with a note[^n].\n\n[^n]: The note text.\n\nLast para.\n")
+    page("open", show(doc))
+    comment_mode(page)
+
+    drag(page, after_characters(page, ".av-doc > p + p", 2), after_characters(page, ".av-doc .footnotes p", 6))
+    filed = send_comment(page, doc, "is the note still right")
+
+    assert filed.args["selection"].startswith("st para.") and filed.args.get("lines") == "5-7"
+
+
 MARCH, APRIL = 1, 2  # the rows of the report page that hold a month
 
 
@@ -1587,6 +1633,7 @@ def test_a_comment_on_the_second_occurrence_carries_its_own_context(page, marker
         "selection": "marker",
         "prefix": "Before one marker after one.\nBefore two ",
         "suffix": " after two.\n",
+        "lines": "3",
     }
 
 
@@ -1599,6 +1646,7 @@ def test_a_selection_across_two_paragraphs_carries_text_before_and_after(page, m
         "selection": "ker after one.\nBefore two mar",
         "prefix": "Before one mar",
         "suffix": "ker after two.\n",
+        "lines": "1-3",
     }
 
 
