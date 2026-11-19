@@ -28,7 +28,11 @@ def moved_from(root):
 
 
 def hook(root, *options):
-    """Run the hook as pre-commit does: its entry's options, then the staged paths that still exist."""
+    """Run the hook once with its entry's options and every staged path that still exists.
+
+    That is how pre-commit calls the hook for a commit it gives to one run; pre-commit splits
+    five or more staged files over several runs.
+    """
     staged = git(root, "diff", "--cached", "--name-only", "--diff-filter=d").stdout.split()
     return subprocess.run(["python3", str(HOOK), *options, *staged], cwd=root, capture_output=True, text=True)
 
@@ -106,6 +110,45 @@ def test_a_function_moved_unchanged_keeps_its_score(tmp_path, left):
 
 
 @pytest.mark.slow
+def test_a_copy_takes_no_score_from_a_changed_file_that_keeps_the_function(tmp_path):
+    moved_from(tmp_path)
+    (tmp_path / "a.py").write_text(function(10) + KEPT.replace("return 1", "return 2"))
+    (tmp_path / "b.py").write_text(function(10))
+    git(tmp_path, "add", "-A")
+    result = hook(tmp_path)
+    assert result.returncode == 1
+    assert "b.py: run complexity increased from 10 to 11 (limit 10)" in result.stdout
+
+
+@pytest.mark.slow
+def test_a_function_moved_to_two_files_keeps_its_score_once(tmp_path):
+    moved_from(tmp_path)
+    (tmp_path / "a.py").unlink()
+    for name in ("b.py", "c.py"):
+        (tmp_path / name).write_text(function(10))
+    git(tmp_path, "add", "-A")
+    result = hook(tmp_path)
+    assert result.returncode == 1
+    assert result.stdout.count("complexity increased from 10 to 11 (limit 10)") == 1
+
+
+@pytest.mark.slow
+def test_two_identical_functions_moved_from_two_files_keep_their_scores(tmp_path):
+    # red-first: exempt preservation; both copies already borrowed the one score under its key and AST
+    moved_from(tmp_path)
+    (tmp_path / "b.py").write_text(function(10))
+    git(tmp_path, "add", "b.py")
+    git(tmp_path, "-c", "core.hooksPath=/dev/null", "commit", "-qm", "second")
+    (tmp_path / "a.py").unlink()
+    (tmp_path / "b.py").unlink()
+    for name in ("c.py", "d.py"):
+        (tmp_path / name).write_text(function(10))
+    git(tmp_path, "add", "-A")
+    result = hook(tmp_path)
+    assert result.returncode == 0, result.stdout + result.stderr
+
+
+@pytest.mark.slow
 def test_a_function_changed_in_its_move_is_held_to_the_limit(tmp_path):
     # red-first: exempt preservation; a new path was already held to 10, and a changed body still is
     moved_from(tmp_path)
@@ -136,6 +179,14 @@ def test_a_new_module_over_the_line_limit_fails(tmp_path):
     assert "pkg/sub/a.py: 6 lines, over the limit of 5" in result.stdout
 
     stage(tmp_path, "pkg/sub/a.py", 5)
+    result = hook(tmp_path, *LINE_LIMIT)
+    assert result.returncode == 0, result.stdout + result.stderr
+
+
+@pytest.mark.slow
+def test_a_module_over_the_limit_may_keep_its_length(tmp_path):
+    # red-first: exempt preservation; an over-limit file could already keep its exact length
+    staged_module(tmp_path, "pkg/a.py", 8, at_head=8)
     result = hook(tmp_path, *LINE_LIMIT)
     assert result.returncode == 0, result.stdout + result.stderr
 
