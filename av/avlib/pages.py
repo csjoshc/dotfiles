@@ -248,6 +248,9 @@ def _css() -> str:
    into a page and took that page's text colour. */
 #av-failed {{ border: 1px solid var(--err); border-radius: 8px; padding: 6px 8px; margin: 8px 12px;
   color: var(--fg); overflow-wrap: anywhere; }}
+/* What went right (Copied.), in the panel's own quiet colours: the red line is for what went wrong. */
+#av-note {{ border: 1px solid var(--s0); border-radius: 8px; padding: 6px 8px; margin: 8px 12px;
+  color: var(--ink2); overflow-wrap: anywhere; }}
 :is(#av-panel, #av-comment) :is(button, textarea, input, select):focus-visible {{ outline: 2px solid var(--accent); outline-offset: 2px; }}
 @media (pointer: coarse) {{
   :is(#av-panel, #av-comment) button {{ min-height: 44px; }}
@@ -345,6 +348,7 @@ _PANEL_HTML = """
     </div>
   </section>
   <p id="av-failed" role="alert" hidden></p>
+  <p id="av-note" role="status" hidden></p>
   <form id="av-form" onsubmit="return false">
     <textarea id="av-input" rows="2" placeholder="Message the agent…"></textarea>
     <button type="submit">Send</button>

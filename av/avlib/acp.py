@@ -106,7 +106,7 @@ class Harness:
     models: Callable[[], list[str]] | None = None
     # The words of the terminal command that continue a session in the harness's own TUI, in the session's
     # worktree, the word `{session}` standing for its id. None where no command is shown to open the same
-    # conversation: Open in terminal is then disabled and says so.
+    # conversation: Copy attach command is then disabled and says so.
     resume: tuple[str, ...] | None = None
     trusts: bool = False  # whether the board asks before a start (Codex's folder trust)
     # Whether tests/live.sh tests/av/live has shown the user's merge gate refusing a merge inside an ACP

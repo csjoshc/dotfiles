@@ -1573,7 +1573,8 @@ def test_copy_attach_command_hands_the_session_over(tracker: Tracker, host: Host
 
     assert answer.done, answer.said
     worktree = str(tracker.project / ".worktrees" / bead)
-    assert answer.said == f"cd '{worktree}' && codex resume {session}"
+    # A subshell: the user's own shell never moves into the worktree, so clean-up does not find it there later.
+    assert answer.said == f"(cd '{worktree}' && codex resume {session})"
     # The server's agent ended before the answer: one process writes the session at a time.
     assert "session/cancel" in fake.methods() and fake.process.ended.is_set() and not acp.holds(session)
     assert meta(tracker, bead)["av_terminal"] == "copied"
@@ -1590,7 +1591,8 @@ def test_the_attach_command_quotes_the_worktree_for_a_shell(tracker: Tracker, ho
 
     answer = act.step(tracker.project, "terminal", bead)
 
-    assert answer.done and shlex.split(answer.said) == ["cd", str(odd), "&&", "codex", "resume", meta(tracker, bead)["av_session"]]
+    session = meta(tracker, bead)["av_session"]
+    assert answer.done and shlex.split(answer.said) == ["(cd", str(odd), "&&", "codex", "resume", f"{session})"]
 
 
 def test_a_session_id_a_shell_would_read_is_refused(tracker: Tracker, host: Host):

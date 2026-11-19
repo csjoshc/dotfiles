@@ -80,16 +80,25 @@ function refreshTags() {
 // The panel has one line for what went wrong. It sits above the form, outside the drafts list, so
 // a list longer than its box cannot scroll it away.
 const failedEl = document.querySelector("#av-failed");
+// And one, below it, for what went right: never in the red line, which is an alert.
+const noteEl = document.querySelector("#av-note");
 const say = (line) => {
+  noteEl.hidden = true;
   failedEl.textContent = line;
   failedEl.hidden = false;
+  unfold();
+};
+const note = (line) => {
+  failedEl.hidden = true;
+  noteEl.textContent = line;
+  noteEl.hidden = false;
   unfold();
 };
 
 // Files one turn of requests, and says so in the panel when the server did not take it. `kept` is
 // where the user still has what they wrote. Resolves to whether the server took the turn.
 const file = async (requests, kept) => {
-  failedEl.hidden = true;
+  failedEl.hidden = noteEl.hidden = true;
   let failed;
   try {
     const r = await fetch(`${base}/request`, {
@@ -470,7 +479,7 @@ if (frame) {
   const copyAttach = async (command) => {
     try {
       await navigator.clipboard.writeText(command);
-      say("Copied. Paste it in any terminal to continue this conversation.");
+      note("Copied. Paste it in any terminal to continue this conversation.");
     } catch {
       say(`Not copied: the browser refused the clipboard. Paste this in any terminal to continue this conversation: ${command}`);
     }
@@ -479,7 +488,7 @@ if (frame) {
   // button to show. No request is filed: no agent is part of a step. What bd refused is also said in
   // the panel's line, which a reload of the frame leaves where it is.
   const run = async (step) => {
-    failedEl.hidden = true;
+    failedEl.hidden = noteEl.hidden = true;
     const got = await post("act", step);
     const told = answeredMessage(frameOrigin, step, got.ok ? got.answer : { done: false, said: got.said });
     if (frame.contentWindow) tellFrame(told);

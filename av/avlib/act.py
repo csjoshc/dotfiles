@@ -22,7 +22,7 @@ press the state does not offer is refused with the state named, so a stale page 
   and the task shows Failed.
 - Copy attach command hands the task's session over to the harness's own TUI in whatever terminal the
   user pastes it in: the server's agent is released before the answer, so one process writes the session
-  at a time, and the answer is the command, `cd '<worktree>' && <the row's resume command>`, which the
+  at a time, and the answer is the command, `(cd '<worktree>' && <the row's resume command>)`, which the
   panel puts on the clipboard. The hand-off is recorded (board.TERMINAL, "copied") and the task shows
   Handed to a terminal until Resume takes it back. A Reply reaches the TUI through the harness's own
   delivery (deliver, harness.py), since no agent of the server holds the session. Where the row has no
@@ -604,11 +604,13 @@ def _reopen(project: Path, issue: dict, data: dict, press: _Press) -> Answer:
 
 def _attach(run: runs.Run, row: acp.Harness) -> str:
     """The command that takes the task's session up in a terminal: into the worktree, quoted for a POSIX shell,
-    then the row's resume command. "" when the session id is not one a shell would read as one word."""
+    then the row's resume command, in a subshell. "" when the session id is not one a shell would read as one word.
+    The subshell keeps the user's own shell out of the worktree once the TUI quits: a shell left there would make
+    the clean-up after Merge keep the worktree (_using)."""
     if not _SESSION_ID.fullmatch(run.session):
         return ""
     resume = " ".join(shlex.quote(run.session if word == "{session}" else word) for word in row.resume or ())
-    return "cd '" + run.worktree.replace("'", "'\\''") + "' && " + resume
+    return "(cd '" + run.worktree.replace("'", "'\\''") + "' && " + resume + ")"
 
 
 def _terminal(project: Path, issue: dict, data: dict, press: _Press) -> Answer:

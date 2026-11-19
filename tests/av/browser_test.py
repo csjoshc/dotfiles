@@ -3088,9 +3088,13 @@ def test_copy_attach_command_fills_the_clipboard(page, tasks):
     click_at(page, at(0, 20))
 
     said = "Copied. Paste it in any terminal to continue this conversation."
-    wait_for(lambda: page("get", "text", "#av-failed")["text"] == said, "the panel to say the command was copied")
+    wait_for(lambda: page("is", "visible", "#av-note")["visible"] and page("get", "text", "#av-note")["text"] == said,
+             "the panel's status line to say the command was copied")
+    # A success is not an alert: it is said in a status line, and the line for what went wrong stays hidden.
+    assert page("eval", 'document.querySelector("#av-note").getAttribute("role")')["result"] == "status"
+    assert page("is", "visible", PANEL_LINE)["visible"] is False
     # The page wrote it with no leave but the press; reading it back takes one.
-    assert clipboard_text(page) == f"cd '{tracker.root / '.worktrees' / bead}' && codex resume {session}"
+    assert clipboard_text(page) == f"(cd '{tracker.root / '.worktrees' / bead}' && codex resume {session})"
     assert host.agents == {} and tracker.beads[bead]["metadata"]["av_terminal"] == "copied"
 
 
