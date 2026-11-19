@@ -7,10 +7,11 @@
 #   status [--dir D]                    load against CPU count, each queue's holder, each running job
 #   stop <log>                          kills that job's process group and nothing else
 #   state                               prints state=<hash> of this tree, to compare with a log
-# --serial CLASS[:N]: at most N (default 1) jobs of that class per host at a time
-# (/tmp/longrun-CLASS-<uid>.lock.<slot> through gate_lock.py), so agents' full-suite runs queue
-# instead of inflating each other's timings; the log says whom it waits for, and the ETA history
-# counts the run, not the wait. `strict:2` is the class for tests/run.sh --strict (two fit on 16
+# --serial CLASS[:N]: at most N jobs (default 1) of that class per user on this host.
+# One slot uses blocking flock and serves queued waiters in arrival order on the tested kernels.
+# Wider classes poll their slot files and keep no order.
+# The log names the holder, and ETA history counts execution time.
+# `strict:2` is the class for tests/run.sh --strict (two fit on 16
 # cores once the suites are on their diet; drop to 1 if the timing tests start failing in queued
 # runs); --fast and edit-loop runs stay unqueued.
 # Log dir: --dir, else $LONGRUN_DIR, else <git toplevel>/.agent-local/logs.

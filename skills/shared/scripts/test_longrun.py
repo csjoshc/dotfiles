@@ -329,6 +329,61 @@ def test_serial_jobs_of_one_class_run_one_at_a_time_and_say_whom_they_wait_for(j
     assert f"queue {queue_class} slot 1: free" in longrun("status", "--dir", str(tmp_path / "logs")).stdout
 
 
+def test_one_slot_serves_waiters_in_arrival_order(jobs, tmp_path, queue_class) -> None:
+    logdir = tmp_path / "logs"
+    release = tmp_path / "release"
+    arrivals = tmp_path / "arrivals"
+    holder, _ = jobs("holder", HOLD, logdir, "--serial", f"{queue_class}:1", RELEASE=str(release))
+    assert wait_until(lambda: ran(holder))
+
+    waiters = []
+    for number in ("one", "two", "three"):
+        command = ["sh", "-c", 'printf "%s\n" "$1" >> "$2"', "sh", number, str(arrivals)]
+        log, _ = jobs(number, command, logdir, "--serial", f"{queue_class}:1")
+        assert wait_until(lambda log=log: f"waiting for the {queue_class} queue" in Path(log).read_text())
+        waiters.append(log)
+    assert not arrivals.exists()
+    release.touch()
+    for log in [holder, *waiters]:
+        assert longrun("wait", log, "--max", "10").returncode == 0
+    assert arrivals.read_text().splitlines() == ["one", "two", "three"]
+
+
+def test_cancelled_waiter_never_runs_and_next_job_acquires_slot(jobs, tmp_path, queue_class) -> None:
+    logdir = tmp_path / "logs"
+    release = tmp_path / "release"
+    holder, _ = jobs("holder", HOLD, logdir, "--serial", f"{queue_class}:1", RELEASE=str(release))
+    assert wait_until(lambda: ran(holder))
+
+    cancelled_output = tmp_path / "cancelled-ran"
+    cancelled, _ = jobs("cancelled", ["touch", str(cancelled_output)], logdir, "--serial", f"{queue_class}:1")
+    assert wait_until(lambda: f"waiting for the {queue_class} queue" in Path(cancelled).read_text())
+    next_job, _ = jobs("next", ["true"], logdir, "--serial", f"{queue_class}:1")
+    assert wait_until(lambda: f"waiting for the {queue_class} queue" in Path(next_job).read_text())
+
+    assert longrun("stop", cancelled).returncode == 0
+    release.touch()
+    assert longrun("wait", holder, "--max", "10").returncode == 0
+    assert longrun("wait", next_job, "--max", "10").returncode == 0
+    assert not cancelled_output.exists()
+    assert f"queue {queue_class} slot 1: free" in longrun("status", "--dir", str(logdir)).stdout
+
+
+def test_job_keeps_slot_when_its_child_closes_descriptors(jobs, tmp_path, queue_class) -> None:
+    logdir = tmp_path / "logs"
+    release = tmp_path / "release"
+    # Like sudo, the parent waits for a child launched without its inherited descriptors.
+    wrapper = ["python3", "-c", "import subprocess, sys; subprocess.run(sys.argv[1:], close_fds=True, check=True)", *HOLD]
+    holder, _ = jobs("holder", wrapper, logdir, "--serial", f"{queue_class}:1", RELEASE=str(release))
+    assert wait_until(lambda: ran(holder))
+
+    next_job, _ = jobs("next", ["true"], logdir, "--serial", f"{queue_class}:1")
+    assert wait_until(lambda: f"waiting for the {queue_class} queue" in Path(next_job).read_text())
+    release.touch()
+    assert longrun("wait", holder, "--max", "10").returncode == 0
+    assert longrun("wait", next_job, "--max", "10").returncode == 0
+
+
 def test_a_class_two_wide_runs_two_jobs_and_queues_the_third(jobs, tmp_path, queue_class):
     rels = [tmp_path / f"release-{i}" for i in range(3)]
     logs = [jobs("strict", HOLD, tmp_path / "logs", "--serial", f"{queue_class}:2", RELEASE=str(rel))[0] for rel in rels]

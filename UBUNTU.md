@@ -12,6 +12,20 @@ Agents should check the shared job list before starting a build and use the same
 Use `~/dotfiles/skills/shared/scripts/longrun.sh status` to inspect jobs.
 Run `~/dotfiles/skills/shared/scripts/longrun.sh` by its checkout path because it is outside the Pi shell's PATH.
 
+Start every Pi heavy job with `--serial ubuntu-heavy:1` as the same login user.
+The single-slot queue waits in the kernel and serves queued jobs in arrival order on the Pi.
+A job that polls `status` or `flock -n` can lose the slot each time it becomes free.
+Passing a larger slot count allows another job to run.
+
+For a privileged command, put `sudo -n` inside the queued command so it uses the login user's queue.
+Running longrun itself under sudo opens a separate root queue.
+If sudo needs a password, `-n` fails immediately.
+
+```sh
+lr=~/dotfiles/skills/shared/scripts/longrun.sh
+"$lr" start privileged-job --serial ubuntu-heavy:1 -- sudo -n sleep 8
+```
+
 Give each long-running job a name and keep its log path and stop command.
 Wait for jobs you start to finish, or report the exact job, log, and stop command if the user asks to leave it running.
 On reconnect, inspect existing jobs before retrying, and stop only your own stale jobs or jobs the user has identified for cleanup.
