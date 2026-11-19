@@ -13,15 +13,30 @@ from pathlib import Path
 RETENTION_SECONDS = 30 * 86400
 
 
+def git_output(repo: Path, *args: str) -> subprocess.CompletedProcess[bytes]:
+    env = {key: value for key, value in os.environ.items()
+           if key not in {"GIT_DIR", "GIT_COMMON_DIR", "GIT_WORK_TREE"}}
+    return subprocess.run(["git", "-C", str(repo), *args], capture_output=True, check=False, env=env)
+
+
 def git_common_dir(repo: Path) -> Path | None:
-    if not (repo / ".git").exists():
+    marker = repo / ".git"
+    if not marker.exists():
         return None
-    result = subprocess.run(
-        ["git", "-C", str(repo), "rev-parse", "--path-format=absolute", "--git-common-dir"],
-        capture_output=True, check=False,
-    )
+    result = git_output(repo, "rev-parse", "--path-format=absolute", "--git-common-dir")
     if result.returncode:
         return None
+    if not marker.is_dir():
+        result_link = git_output(repo, "rev-parse", "--path-format=absolute", "--git-path", "gitdir")
+        if result_link.returncode:
+            return None
+        backlink = Path(os.fsdecode(result_link.stdout.removesuffix(b"\n")))
+        try:
+            target = os.fsdecode(backlink.read_bytes().removesuffix(b"\n"))
+        except OSError:
+            return None
+        if (backlink.parent / target).resolve() != marker.resolve():
+            return None
     return Path(os.fsdecode(result.stdout.removesuffix(b"\n"))).resolve()
 
 
@@ -29,9 +44,11 @@ def worktree_log_dirs(repo: Path) -> list[Path]:
     common_dir = git_common_dir(repo)
     if common_dir is None:
         raise SystemExit(f"Cannot find Git metadata for checkout {repo}.")
-    listing = subprocess.check_output(["git", "-C", str(repo), "worktree", "list", "--porcelain", "-z"])
+    listing = git_output(repo, "worktree", "list", "--porcelain", "-z")
+    if listing.returncode:
+        raise SystemExit(os.fsdecode(listing.stderr).strip())
     directories = []
-    for record in listing.split(b"\0"):
+    for record in listing.stdout.split(b"\0"):
         if record.startswith(b"worktree "):
             worktree = Path(os.fsdecode(record.removeprefix(b"worktree ")))
             logs = worktree / ".agent-local" / "logs"

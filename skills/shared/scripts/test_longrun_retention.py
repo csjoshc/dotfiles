@@ -74,6 +74,16 @@ def test_repo_scans_default_log_dirs_in_linked_worktrees(tmp_path: Path) -> None
     )
     assert report.stdout == ""
 
+    other = tmp_path / "another linked worktree"
+    subprocess.run(["git", "-C", str(repo), "worktree", "add", "-q", "--detach", str(other)], check=True)
+    (linked / ".git").rename(tmp_path / "foreign Git metadata")
+    shutil.copy2(other / ".git", linked / ".git")
+    report = subprocess.run(
+        [sys.executable, str(SCRIPT), "--repo", str(repo)],
+        check=True, capture_output=True, text=True,
+    )
+    assert report.stdout == ""
+
 
 def test_unreadable_bundle_does_not_hide_later_candidates(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str],
