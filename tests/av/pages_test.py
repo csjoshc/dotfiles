@@ -6,7 +6,7 @@ from html import unescape
 from html.parser import HTMLParser
 
 import pytest
-from avlib import act, pages, render
+from avlib import act, board, pages, render
 
 pytestmark = pytest.mark.pure
 
@@ -200,3 +200,74 @@ def test_a_shell_carries_the_chosen_theme():
     # With no choice a shell says nothing of a theme, and the system's setting decides.
     for html in [*shells(), *shells(theme="")]:
         assert "data-av-theme=" not in html.split("</style>")[1] and all("data-av-theme" not in root for root in roots(html))
+
+
+# Tokyo Night under the names a page reads it by: each colour in Night (dark), then in Day (light).
+TOKYO = {
+    "--bg": ("#1a1b26", "#e1e2e7"), "--bg-sunk": ("#16161e", "#d5d6db"), "--bg-raised": ("#1f2335", "#e9e9ed"),
+    "--bg-hi": ("#292e42", "#c4c8da"), "--line": ("#2f334d", "#c8cad6"), "--line-strong": ("#3b4261", "#a8aecb"),
+    "--fg": ("#c0caf5", "#3760bf"), "--fg-soft": ("#a9b1d6", "#4c5a8a"), "--muted": ("#737aa2", "#6172b0"),
+    "--faint": ("#565f89", "#848cb5"), "--blue": ("#7aa2f7", "#2e7de9"), "--cyan": ("#7dcfff", "#007197"),
+    "--teal": ("#1abc9c", "#118c74"), "--green": ("#9ece6a", "#587539"), "--yellow": ("#e0af68", "#8c6c3e"),
+    "--orange": ("#ff9e64", "#b15c00"), "--red": ("#f7768e", "#c53b53"), "--magenta": ("#bb9af7", "#9854f1"),
+}
+
+
+def themes(css: str) -> list[dict[str, str]]:
+    """What the variables of a stylesheet of colour_variables come to, every var() followed: under its
+    dark rule, then under each of its two light rules (the system's scheme, the panel's toggle), laid
+    over the dark one as the cascade lays them on the one element all three name."""
+    dark, *lights = (dict(re.findall(r"(--[\w-]+):\s*([^;}]+)", body)) for body in re.findall(r"\{([^{}]*)\}", css))
+
+    def followed(variables: dict[str, str]) -> dict[str, str]:
+        def value(name: str) -> str:
+            named = re.fullmatch(r"var\((--[\w-]+)\)", variables[name])
+            return value(named[1]) if named else variables[name]
+
+        return {name: value(name) for name in variables}
+
+    return [followed(dark), *(followed(dark | light) for light in lights)]
+
+
+def test_pages_use_tokyo_night():
+    dark, system_light, chosen_light = themes(pages.colour_variables())
+    assert dark["--bg"] == "#1a1b26" and system_light["--bg"] == chosen_light["--bg"] == "#e1e2e7"
+    # Light is one set of colours, whichever of the two rules brings it.
+    assert system_light == chosen_light
+    # A page written before Tokyo Night reads these names, and changes colour with no edit of its own.
+    before = {"--bg2": "--bg-sunk", "--s0": "--line", "--s1": "--line-strong", "--dim": "--fg-soft", "--accent": "--blue",
+              "--hi": "--magenta", "--ok": "--green", "--err": "--red", "--warn": "--yellow"}
+    for at, theme in enumerate((dark, chosen_light)):
+        assert {name: theme.get(name) for name in TOKYO} == {name: colours[at] for name, colours in TOKYO.items()}
+        assert {name: theme.get(name) for name in before} == {name: TOKYO[now][at] for name, now in before.items()}
+    # A filled button is the accent in dark. Day's blue is too pale under a label, so light fills with the text colour.
+    assert (dark["--btn"], dark["--on-btn"]) == ("#7aa2f7", "#1a1b26")
+    assert (chosen_light["--btn"], chosen_light["--on-btn"]) == ("#3760bf", "#e1e2e7")
+
+
+def test_each_task_state_has_a_colour():
+    colour = {
+        "ready": "--blue", "starting": "--cyan", "waiting": "--faint", "held": "--faint", "working": "--teal",
+        "needs_you": "--orange", "failed": "--red", "stopped": "--yellow", "in_review": "--magenta",
+        "done": "--green", "cancelled": "--faint",
+    }
+    # A state the board gains fails here until it is given a colour.
+    assert set(colour) == set(board._STATES)
+    dark, system_light, chosen_light = themes(pages.colour_variables())
+    for at, theme in ((0, dark), (1, system_light), (1, chosen_light)):
+        assert {state: theme.get(f"--st-{state}") for state in colour} == {state: TOKYO[name][at] for state, name in colour.items()}
+
+
+def test_the_marks_overlay_uses_the_same_palette():
+    style = pages.colour_variables(":host")
+    # The overlay is a shadow tree in a page that is not av's. Its variables are set on its host and the
+    # theme is a condition of that host, so no rule reaches the page around it.
+    assert [selector.strip() for selector in re.findall(r"([^{}]+)\{[^{}]*\}", style)] == [
+        ":host", ':host(:not([data-av-theme="dark"]))', ':host([data-av-theme="light"])']
+    assert ":root" not in style
+    assert themes(style) == themes(pages.colour_variables())
+    # The two colours a mark is drawn in.
+    dark, _, light = themes(style)
+    assert (dark["--accent"], dark["--hi"]) == ("#7aa2f7", "#bb9af7")
+    assert (light["--accent"], light["--hi"]) == ("#2e7de9", "#9854f1")
+    assert pages.marks_style().startswith(style)

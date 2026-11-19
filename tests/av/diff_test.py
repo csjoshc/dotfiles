@@ -142,7 +142,7 @@ def test_the_diff_page_brings_its_own_palette_colours():
     dark = dict(re.findall(r"(--[\w-]+):\s*([^;}]+)", css.split("@media (prefers-color-scheme: light)")[0]))
     light = dict(re.findall(r"(--[\w-]+):\s*([^;}]+)", light_css))
     palette = json.loads(PALETTE.read_text())
-    mocha, latte = set(palette["catppuccin_mocha"].values()), set(palette["catppuccin_latte"].values())
-    assert {name: dark.get(name) for name in used if dark.get(name) not in mocha} == {}
-    assert {name: light.get(name) for name in used if light.get(name) not in latte} == {}
+    night, day = set(palette["tokyo_night"].values()), set(palette["tokyo_night_day"].values())
+    assert {name: dark.get(name) for name in used if dark.get(name) not in night} == {}
+    assert {name: light.get(name) for name in used if light.get(name) not in day} == {}
     assert "av-panel" not in html, "the panel is in the shell, and no rule of the page is about it"

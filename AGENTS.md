@@ -84,8 +84,8 @@ If requirements are ambiguous or conflict, state your assumption and ask before 
 - `lib/` holds what several folders load, and reads no other folder: a module there may not name a path outside `lib/` (`lib/python_runtime.py`, the interpreter rendered commands name).
 - Never commit third-party plugin code, themes, plists, sessions, secrets or planning dirs.
   One exception: `obsidian/snippets/AnuPpuccin-extended-colorschemes.css` (upstream copy, see `BOM.md`).
-- Each tool keeps its own theme on purpose (Catppuccin terminals, AnuPpuccin Obsidian, Monokai Dimmed VS Code, Claude orange): the color says which tool is in front.
-  Terminal, tmux and prompt colours come from `theme/palette.json`; `tests/repo/palette_test.py` rejects any other.
+- Each tool keeps its own theme on purpose (Catppuccin terminals, Tokyo Night av pages, AnuPpuccin Obsidian, Monokai Dimmed VS Code, Claude orange): the color says which tool is in front.
+  Terminal, tmux, prompt and av page colours come from `theme/palette.json`; `tests/repo/palette_test.py` rejects any other.
 - An agent config key this repo sets (hook, gate, permission) is a `harness/managed.json` entry applied by `harness/apply.py`; no second writer.
 - Footguns live next to the code they protect; read the doc for an area (table at the end) before editing it.
 - Line endings: `.gitattributes` and `.editorconfig` require LF, except CRLF for `.bat`/`.cmd`.
