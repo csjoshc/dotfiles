@@ -2,7 +2,12 @@
 
 It answers the `bd` calls the board reads with (`export`, `ready --json`, the preview of a prune) and
 the ones the board hands over to move a task on (`update --claim`, `note`, `unclaim`, `close`, `reopen`,
-`reclaim --id`, `update --status open --assignee "" --force`, `defer`, `undefer`, `export -o`, `prune`).
+`reclaim --id`, `update --status open --assignee "" --force`, `defer`, `undefer`, `export -o`, `prune`),
+the board's New task (`create --title <t> --description <d> --silent`, with `--metadata <json>` or not,
+printing the new id), the board's Start and its undo (`update --status <s> --if-status <s>`, exit 13 on another status), each
+close's reason as bd exports it (`close_reason`, dropped by whatever takes the close back),
+and the metadata a task's run is kept in: `update --set-metadata k=v` and `--unset-metadata k`, each
+repeatable in one call, with each bead's `metadata` exported as bd exports it.
 A call it does not know raises, so a board that starts offering a new command fails its tests until
 the fake and its recording learn it.
 
@@ -41,6 +46,8 @@ from pathlib import Path
 LIVE = ("open", "in_progress", "deferred")
 LEASE = timedelta(minutes=5)  # bd's claim TTL, as 1.3.4 writes it; `pass_time` expires it
 GRACE = timedelta(minutes=10)  # how long bd's reaper lets a dead lease be: `bd reclaim`'s --older-than
+# What bd exits with when `update --if-status` finds another status: it writes nothing.
+MISMATCH = 13
 # The release of a bead in progress that carries no lease, after the bead: the board hands it over.
 RELEASE = ("--status", "open", "--assignee", "", "--force")
 
@@ -100,20 +107,65 @@ SCRIPT = [
     ("prune", "--older-than", "90d", "--dry-run", "--json"),  # the preview: nothing is deleted
     ("export", "-o", "@nowhere/tracker.jsonl"),  # bd makes no directory for the file
     ("export", "-o", "@tracker.jsonl"),
+    ("update", "a", "--set-metadata", "todo_touched=2026-11-18T10:00:00Z"),  # /todo's touch, a closed bead included
+    ("update", "a", "--set-metadata", "av_branch=task/a", "--set-metadata", "av_base=main"),  # merged per key: todo_touched stays
+    ("update", "a", "--set-metadata", "av_base=main"),  # the same value again: nothing changes
+    ("update", "a", "--set-metadata", "av_session=7", "--set-metadata", "av_harness=true"),  # bd types a number, true, false or null
+    ("update", "a", "--set-metadata", "av_worktree=/r/.worktrees/a=b", "--set-metadata", "av_worktree=01"),  # the last wins; 01 stays text
+    ("update", "a", "--unset-metadata", "av_session", "--set-metadata", "av_session=8"),  # an unset applies after every set
+    ("update", "a", "--unset-metadata", "av_session"),  # gone already: bd answers 0
+    ("update", "a", "--set-metadata", "av_base"),  # no `=`: refused
+    ("update", "a", "--set-metadata", "ok=1", "--set-metadata", "bad key=2"),  # one bad key refuses the whole call
+    ("update", "a", "--unset-metadata", "bad key"),
+    ("update", "b", "--set-metadata", "av_branch="),  # an empty value is kept
+    ("update", "b", "--unset-metadata", "av_branch"),  # the last key gone: bd exports no metadata
+    ("update", "a", "--status", "in_progress", "--if-status", "open"),  # a Start from the board: open, so it takes
+    ("update", "a", "--status", "in_progress", "--if-status", "open"),  # a second Start: bd exits 13 and writes nothing
+    ("update", "a", "--status", "open", "--if-status", "in_progress"),  # a start that made no worktree sets it back
+    ("update", "a", "--status", "open", "--if-status", "in_progress"),  # not in progress now: 13 again
+    ("update", "b", "--status", "in_progress", "--if-status", "open"),  # closed is not open: 13, and it stays closed
+    ("close", "a", "--reason", "Cancelled from the board"),  # the board's Cancel: bd keeps the reason
+    ("reopen", "a"),  # and drops it with the close
+    ("create", "--title", "-rf", "--description", "two words", "--silent"),  # New task: a title like a flag is only the value
+    ("create", "--title", "--help", "--description", "", "--silent"),  # no details: bd exports no description
+    ("create", "--title", "--status=closed", "--description", "d", "--silent"),  # an option in a title sets nothing
+    ("create", "--title", "chosen", "--description", "d", "--silent", "--metadata", '{"av_harness": "omp"}'),  # a harness chosen
 ]
+# What bd takes as a metadata key; it refuses any other.
+META_KEY = re.compile(r"[a-zA-Z_][a-zA-Z0-9_./]*")
+
+
+def _typed(value: str) -> object:
+    """A metadata value as bd keeps it: one JSON reads as a number, true, false or null is kept as
+    that, any other as the text it was given."""
+    try:
+        read = json.loads(value)
+    except ValueError:
+        return value
+    return read if read is None or isinstance(read, bool | int | float) else value
+
+
+# What a trace names a bead the script created, before its title.
+MADE = "made "
 # The read that asks how many beads a prune would take (sweep.PREVIEW).
 PREVIEW = ("prune", "--older-than", "90d", "--dry-run", "--json")
 
 
 def summary(beads: list[dict], ready: list[dict], called: dict[str, str]) -> dict:
     """What a trace keeps of the tracker after a call: each bead's status, whether someone holds it, and
-    whether it has a start and a close time; and which beads bd calls ready. Ids become the script's names."""
+    whether it has a start and a close time; which beads bd calls ready; the metadata of each bead that
+    exports one; the close reason of each that exports one; and of each bead the script created, its
+    description (None when bd exports none), type and priority. Ids become the script's names, and a
+    bead the script created is named by its title (`made <title>`)."""
+    titles = {b["id"]: f"{MADE}{b['title']}" for b in beads if b["id"] not in called}
+    name = {**titles, **called}.__getitem__
+    beads = sorted(beads, key=lambda b: name(b["id"]))
     return {
-        "beads": {
-            called[b["id"]]: [b["status"], bool(b.get("assignee")), bool(b.get("started_at")), bool(b.get("closed_at"))]
-            for b in sorted(beads, key=lambda b: called[b["id"]])
-        },
-        "ready": sorted(called[r["id"]] for r in ready),
+        "beads": {name(b["id"]): [b["status"], bool(b.get("assignee")), bool(b.get("started_at")), bool(b.get("closed_at"))] for b in beads},
+        "ready": sorted(name(r["id"]) for r in ready),
+        "metadata": {name(b["id"]): b["metadata"] for b in beads if "metadata" in b},
+        "reasons": {name(b["id"]): b["close_reason"] for b in beads if b.get("close_reason")},
+        "made": {titles[b["id"]]: [b.get("description"), b["issue_type"], b["priority"]] for b in beads if b["id"] in titles},
     }
 
 
@@ -122,6 +174,7 @@ class FakeBd:
         self.now, self.prefix = now, prefix
         self.root = root or Path()  # the project bd runs in: a path it is given is said from there
         self.beads: dict[str, dict] = {}
+        self.printed = ""  # what the last call printed: a create with --silent prints the new bead's id
 
     # Setting a tracker up: what `bd create`, `bd dep add` and `bd update --external-ref` do.
 
@@ -182,7 +235,13 @@ class FakeBd:
         argv = shlex.split(command) if isinstance(command, str) else list(command)
         if argv[:1] != ["bd"] or len(argv) < 2:
             raise ValueError(f"not a bd call: {command!r}")
-        verb, rest = argv[1], argv[2:]
+        self.printed = ""
+        if argv[1] == "create":
+            return self._create(argv[2:])
+        return self._move(argv[1], argv[2:], command)
+
+    def _move(self, verb: str, rest: list[str], command: str | list[str]) -> int:
+        """A call that moves a bead on, or prunes or exports the tracker."""
         call = {
             "note": self._note,
             "unclaim": self._unclaim,
@@ -193,6 +252,8 @@ class FakeBd:
         }.get(verb)
         if verb == "update" and rest[1:] == ["--claim"]:
             return self._claim(rest[0])
+        if verb == "update" and rest[1:2] in (["--set-metadata"], ["--unset-metadata"]) and rest[0] in self.beads:
+            return self._metadata(self.beads[rest[0]], rest[1:])
         if verb == "update" and rest[1:2] == ["--status"] and rest[0] in self.beads:
             return self._status(self.beads[rest[0]], rest[2:])
         if verb == "reclaim" and rest[:1] == ["--id"] and len(rest) == 2 and rest[1] in self.beads:
@@ -206,6 +267,29 @@ class FakeBd:
         if call is None or not rest or rest[0] not in self.beads:
             raise ValueError(f"FakeBd does not know this call: {command!r}")
         return call(self.beads[rest[0]], rest[1:])
+
+    def _create(self, rest: list[str]) -> int:
+        """`bd create --title <t> --description <d> --silent`, with `--metadata <json>` or not, in any order:
+        each option takes the word after it as its value, whatever it starts with, so a title of `-rf` is a
+        title. An empty description is exported as none, as bd exports it. Prints the new bead's id."""
+        given: dict[str, str] = {}
+        rest = list(rest)
+        while rest:
+            flag = rest.pop(0)
+            if flag == "--silent":
+                given[flag] = ""
+            elif flag in ("--title", "--description", "--metadata") and rest and flag not in given:
+                given[flag] = rest.pop(0)
+            else:
+                raise ValueError(f"FakeBd does not know create with {flag!r}")
+        if "--silent" not in given or "--title" not in given:
+            raise ValueError(f"FakeBd does not know create with {sorted(given)}")
+        fields: dict = {"description": given["--description"]} if given.get("--description") else {}
+        if "--metadata" in given:
+            fields["metadata"] = json.loads(given["--metadata"])
+        bead = self.create(given["--title"], **fields)
+        self.printed = f"{bead}\n"
+        return 0
 
     def _claim(self, bead: str) -> int:
         b = self.beads[bead]
@@ -228,19 +312,36 @@ class FakeBd:
         `open --assignee "" --force` (RELEASE) sets a bead in progress back, whoever is named on it."""
         if ("--status", *rest) == RELEASE:
             return self._release(b)
+        if rest[1:2] == ["--if-status"] and len(rest) == 3:
+            return self._if_status(b, rest[0], rest[2])
         named = rest[2:] if rest[1:2] == ["--assignee"] else []
         if rest[:1] != ["in_progress"] or len(rest) != 1 + 2 * len(named):
             raise ValueError(f"FakeBd does not know update --status with {rest!r}")
         if b["status"] == "in_progress" and not named:
             return 0
         b.update(status="in_progress", started_at=b.get("started_at") or self.now.isoformat())
-        for field in ("closed_at", "defer_until"):
+        for field in ("closed_at", "close_reason", "defer_until"):
             b.pop(field, None)
         if named:
             b["assignee"] = named[0]
             b.pop("lease_expires_at", None)
             b.pop("heartbeat_at", None)
         self._touch(b)
+        return 0
+
+    def _if_status(self, b: dict, status: str, expected: str) -> int:
+        """`bd update --status <status> --if-status <expected>`, the board's Start and its undo: bd writes
+        nothing and exits MISMATCH unless the bead has `expected` now. In progress this way takes no lease
+        and names no one; back to open it keeps the start time, as the recording shows."""
+        if status not in ("open", "in_progress") or expected not in ("open", "in_progress"):
+            raise ValueError(f"FakeBd does not know update --status {status} --if-status {expected}")
+        if b["status"] != expected:
+            return MISMATCH
+        if status != expected:
+            b["status"] = status
+            if status == "in_progress":
+                b["started_at"] = b.get("started_at") or self.now.isoformat()
+            self._touch(b)
         return 0
 
     def _release(self, b: dict) -> int:
@@ -259,6 +360,41 @@ class FakeBd:
             b["status"] = "open"
             for field in ("assignee", "started_at", "lease_expires_at", "heartbeat_at"):
                 b.pop(field, None)
+            self._touch(b)
+        return 0
+
+    def _metadata(self, b: dict, rest: list[str]) -> int:
+        """`bd update --set-metadata k=v` and `--unset-metadata k`, each repeatable and mixed in one
+        call, on a bead in any state. Every key is checked before anything is written, and one bad key
+        or a set with no `=` refuses the whole call. Sets go in order, the last of a key winning, and
+        every unset after them. A value is typed as bd types it (`_typed`). The update time moves only
+        when the metadata changed, and a bead whose metadata is empty exports none."""
+        sets: list[tuple[str, str]] = []
+        unsets: list[str] = []
+        while rest:
+            flag, word = rest[0], rest[1] if len(rest) > 1 else None
+            if flag not in ("--set-metadata", "--unset-metadata") or word is None:
+                raise ValueError(f"FakeBd does not know update with {rest!r}")
+            rest = rest[2:]
+            if flag == "--unset-metadata":
+                unsets.append(word)
+                continue
+            key, eq, value = word.partition("=")
+            if not eq:
+                return 1
+            sets.append((key, value))
+        if any(not META_KEY.fullmatch(key) for key in [k for k, _ in sets] + unsets):
+            return 1
+        meta = dict(b.get("metadata", {}))
+        before = dict(meta)
+        meta.update((key, _typed(value)) for key, value in sets)
+        for key in unsets:
+            meta.pop(key, None)
+        if meta != before:
+            if meta:
+                b["metadata"] = meta
+            else:
+                b.pop("metadata", None)
             self._touch(b)
         return 0
 
@@ -288,7 +424,8 @@ class FakeBd:
         if b["status"] in LIVE and (children or self._waits_on(b)):
             return 1
         if b["status"] in LIVE:
-            b.update(status="closed", closed_at=self.now.isoformat())
+            # bd keeps the reason, and calls a close with none "Closed".
+            b.update(status="closed", closed_at=self.now.isoformat(), close_reason=rest[1] or "Closed")
             self._touch(b)
         return 0
 
@@ -298,6 +435,7 @@ class FakeBd:
         if b["status"] == "closed":
             b["status"] = "open"
             b.pop("closed_at", None)
+            b.pop("close_reason", None)
             self._touch(b)
         return 0
 
@@ -317,7 +455,7 @@ class FakeBd:
             else:
                 raise ValueError(f"FakeBd does not know defer with {rest!r}")
         b["status"] = "deferred"
-        for field in ("closed_at", "lease_expires_at", "heartbeat_at"):
+        for field in ("closed_at", "close_reason", "lease_expires_at", "heartbeat_at"):
             b.pop(field, None)
         if until:
             b["defer_until"] = until

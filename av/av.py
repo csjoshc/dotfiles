@@ -25,6 +25,7 @@ from typing import NoReturn
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 
+import runtime  # noqa: E402
 from avlib import (  # noqa: E402
     board,
     core,
@@ -85,8 +86,10 @@ def ensure() -> None:
         raise RuntimeError("Codex's sandbox blocks the loopback port av talks to; run av outside the sandbox "
                            '(sandbox_permissions "require_escalated", prefix_rule ["av"] so the user is asked once)')
     log = (core.state_dir() / "server.log").open("a")
+    # On av's runtime venv when it is there: the server checks a merge's passkey with cryptography,
+    # which the interpreter running this command (a hook's, maybe Apple's 3.9) need not have.
     subprocess.Popen(
-        [sys.executable, str(HERE / "av.py"), "server", "run"],
+        [runtime.interpreter(), str(HERE / "av.py"), "server", "run"],
         stdout=log,
         stderr=log,
         stdin=subprocess.DEVNULL,
