@@ -32,7 +32,7 @@ from fake_bd import FakeBd  # noqa: E402
 sys.path.insert(0, str(Path(__file__).resolve().parent / "fixtures" / "webauthn"))
 import make_fixtures  # noqa: E402
 
-# The module's tests are `pure` (marked at the end of the module), but the one that reads a real git repository.
+# The module's tests are `pure` (marked at the end of the module), but the two that read a real git repository.
 
 NOW = datetime(2026, 11, 16, 12, 0, tzinfo=UTC)
 
@@ -921,6 +921,8 @@ class Host:
         monkeypatch.setattr(acp, "HARNESSES", self.rows)
         monkeypatch.setattr(act, "_run", self.run)
         monkeypatch.setattr(act, "_uncommitted", lambda worktree: list(self.dirty.get(str(worktree), [])))
+        # contract: av/avlib/act.py, _on_origin(project, branch) -> bool: whether origin holds the branch.
+        monkeypatch.setattr(act, "_on_origin", lambda project, branch: branch in self.origin)
         # contract: av/avlib/act.py, _outlives(pid) -> bool: whether a process of the group the stopped agent led is there.
         monkeypatch.setattr(act, "_outlives", lambda pid: pid in self.outliving)
         monkeypatch.setattr(pulls, "_gh", lambda project: json.dumps(self.pulls))
@@ -1248,6 +1250,19 @@ def test_cancel_keeps_a_dirty_worktree_and_names_its_files(tracker: Tracker, hos
     answer = act.step(tracker.project, "cancel", bead)
     assert answer.done and "lib/half.py, .agent-local/notes.md" in answer.said
     assert list(host.worktrees) == [worktree] and shown(tracker.project, bead) == "cancelled"
+
+
+def test_cancel_names_origin_only_when_it_has_the_branch(tracker: Tracker, host: Host):
+    pushed, local = tracker.bd.create("pushed task"), tracker.bd.create("local task")
+    for bead in (pushed, local):
+        assert act.step(tracker.project, "start", bead).done
+    host.origin.add(f"task/{pushed}")  # its agent pushed the branch; the other never did
+
+    said = {bead: act.step(tracker.project, "cancel", bead).said for bead in (pushed, local)}
+
+    assert f"Nothing was deleted on origin: task/{pushed} stays there too." in said[pushed]
+    # The project's path is the test's directory, whose name holds the word: only the rest is read.
+    assert "origin" not in said[local].replace(str(tracker.project), "") and f"its branch task/{local} was kept." in said[local]
 
 
 # Merge with its clean-up: a task the board started, whose agent pushed its branch and opened pull 7 on it.
@@ -1657,6 +1672,23 @@ def test_view_changes_shows_the_live_diff_bound_to_the_tasks_agent(tracker: Trac
 
 
 
+def test_the_origin_check_asks_the_projects_real_origin(tmp_path: Path):
+    project, bare = tmp_path / "project", tmp_path / "origin.git"
+    project.mkdir()
+    git(project, "init", "--quiet", "-b", "main")
+    git(project, "commit", "--quiet", "--allow-empty", "-m", "start")
+    git(project, "branch", "task/p-1")
+    git(tmp_path, "clone", "--quiet", "--bare", str(project), str(bare))  # origin holds main and task/p-1
+    git(project, "branch", "task/p-2")  # made after the clone: origin never had it
+    git(project, "remote", "add", "origin", str(bare))
+
+    found = {branch: act._on_origin(project, branch) for branch in ("task/p-1", "task/p-2", "task/p")}
+
+    assert found == {"task/p-1": True, "task/p-2": False, "task/p": False}
+    git(project, "remote", "remove", "origin")
+    assert act._on_origin(project, "task/p-1") is False  # no origin to ask holds nothing
+
+
 # New task: the one press whose page text reaches a call, as the values of bd create's options.
 
 
@@ -1780,9 +1812,10 @@ def test_a_create_bd_cannot_answer_is_an_answer(tracker: Tracker, host: Host, mo
     assert tracker.bd.beads == before
 
 
-# Every test of this module starts no process but the one above, which reads a real repository's diff.
+# Every test of this module starts no process but the two that read a real repository: its diff, and its origin.
 for _name, _test in list(globals().items()):
-    if _name.startswith("test_") and _name != "test_view_changes_shows_the_live_diff_bound_to_the_tasks_agent":
+    if _name.startswith("test_") and _name not in ("test_view_changes_shows_the_live_diff_bound_to_the_tasks_agent",
+                                                   "test_the_origin_check_asks_the_projects_real_origin"):
         pytest.mark.pure(_test)
 
 

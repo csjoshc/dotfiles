@@ -525,9 +525,17 @@ def _uncommitted(worktree: Path) -> list[str]:
         return [f"(they could not be listed: {e})"]
 
 
+def _on_origin(project: Path, branch: str) -> bool:
+    """Whether origin holds `branch`, as `git ls-remote` finds it now. A remote that cannot be asked holds
+    none: Cancel then says nothing of origin rather than claim a branch stays there."""
+    status, said = _said(project, ["git", "ls-remote", "--heads", "origin", f"refs/heads/{branch}"], FETCH_TIMEOUT)
+    return status == 0 and any(line.split("\t")[-1] == f"refs/heads/{branch}" for line in said.splitlines())
+
+
 def _cancel(project: Path, issue: dict, data: dict, press: _Press) -> Answer:
     """Stop the agent, close the task's open pull request, remove its worktree (kept with its files
-    named when it holds any not committed), keep its branch, and close the task as cancelled."""
+    named when it holds any not committed), keep its branch, and close the task as cancelled. The answer
+    says the branch stays on origin only when origin has it: a branch never pushed is not there."""
     bead, run, said = press.bead, runs.read(issue), []
     agent = data["agents"].get(bead)
     if _in_terminal(data, bead):
@@ -545,7 +553,8 @@ def _cancel(project: Path, issue: dict, data: dict, press: _Press) -> Answer:
         said.append(f"Pull request #{pull['number']} was closed." if status == 0 else f"Pull request #{pull['number']} was not closed: {out}")
     if run:
         said.append(runs.teardown(project, run, delete_branch=False).said)
-        said.append(f"Nothing was deleted on origin: {run.branch} stays there too.")
+        if _on_origin(project, run.branch):
+            said.append(f"Nothing was deleted on origin: {run.branch} stays there too.")
     status, out = _said(project, ["bd", "close", bead, "--reason", board.CANCEL_REASON])
     if status:
         return Answer(False, " ".join([*said, f"The task was not closed: {out}"]))
