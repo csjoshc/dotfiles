@@ -633,12 +633,34 @@ def _merge(row: str, body: dict[str, Any]) -> dict[str, Any]:
     return {"done": answer.done, "said": answer.said}
 
 
+def _reply(row: str, body: dict[str, Any]) -> dict[str, Any]:
+    """Have act file the text of a board panel's Reply section on the posted bead's task, for its agent: the one
+    post that carries page text to an agent besides a request. Only the bead and the text are read; act checks
+    the bead and the task's state, and the kinds registry the text. Raises ValueError when the page is no board,
+    and when act refuses."""
+    project = _board_project(row)
+    if project is None:
+        raise ValueError("only a board page replies to a task's agent")
+    return act.reply(project, body.get("bead"), body.get("text"), board_changed)
+
+
+def _changes(row: str, body: dict[str, Any]) -> dict[str, Any]:
+    """Have act write the posted bead's changes as a diff page bound to its agent, and answer its address.
+    Raises ValueError when the page is no board, and when act refuses the bead or the task's state."""
+    project = _board_project(row)
+    if project is None:
+        raise ValueError("only a board page shows a task's changes")
+    return act.view_changes(project, body.get("bead"))
+
+
 # What a page's shell posts besides a request, by route: each reads the page's row and the post's body.
 _POSTS: dict[str, Callable[[str, dict[str, Any]], dict[str, Any]]] = {
     "/act": _step,
     "/cancel-plan": lambda row, body: _plan(row, body, act.cancel_plan),
+    "/diff": _changes,
     "/merge": _merge,
     "/pull": _pull,
+    "/reply": _reply,
     "/start-plan": lambda row, body: _plan(row, body, act.start_plan),
     "/theme": lambda row, body: _choose(body),
 }

@@ -2986,3 +2986,30 @@ def test_allow_on_the_card_answers_the_agent(page, tasks, monkeypatch):
         assert 'class="orch-ask"' not in written.read_text()
     finally:
         acp.end_all(0.5)
+
+
+def test_reply_from_the_panel_reaches_the_tasks_thread(page, tasks, monkeypatch):
+    from avlib import acp, act, threads
+
+    tracker, host, opened = tasks
+    bead = tracker.create("one task")
+    assert act.step(tracker.root, "start", bead).done
+    # Its agent's turn ended and it waits for an answer: the task is in Needs you, where a Reply is what it waits for.
+    monkeypatch.setattr(acp, "statuses", lambda project: {bead: {"status": "idle"}})
+    opened(page, "reply", bead)
+    thread = lambda: list(threads.Thread(board.task_subject(tracker.root, bead)).requests.values())  # noqa: E731
+    brief = list(host.agent(bead)["texts"])
+
+    click_at(page, at(0, 20))
+    wait_for(lambda: "Send" in task_section(page, "#av-reply-task").get("buttons", []), "the panel to offer the Reply box")
+    # The press opened the box and sent nothing.
+    assert thread() == [] and host.agent(bead)["texts"] == brief
+    page("fill", "#av-reply-task textarea", "Use the second parser.")
+    page("click", "#av-reply-task .av-confirm")
+
+    wait_for(lambda: task_section(page, "#av-reply-task")["said"].startswith("Sent"), "the panel to say the reply was sent")
+    [request] = thread()
+    assert (request.kind, request.text, request.delivered) == ("chat", "Use the second parser.", True)
+    assert host.agent(bead)["texts"][:-1] == brief and "comment: Use the second parser." in host.agent(bead)["texts"][-1]
+    # The box is empty again, for the next reply.
+    assert page("eval", "document.querySelector('#av-reply-task textarea').value")["result"] == ""

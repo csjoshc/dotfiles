@@ -5,7 +5,8 @@ Every write the server makes goes through this module (and the `runs` and `acp` 
 server.py only routes and checks who asks. A press names a verb and a bead id the project's tracker
 holds, and nothing else a page wrote reaches a call: a Start may name a harness of acp's table, which is
 checked against it, a Trust and start the folder the panel showed, and an Allow or a Deny the permission
-request the card showed, each compared and never run.
+request the card showed, each compared and never run. A Reply carries the text the user typed in av's
+panel: it reaches a call only as a request filed on the task's subject (deliver), the path a comment takes.
 
 A task's actions (`ACTIONS`) run only in the states that offer them: before anything runs, the task's
 state is read as the board computes it (board.collect, then board.task_state and board.actions), and a
@@ -23,6 +24,10 @@ press the state does not offer is refused with the state named, so a stale page 
 - Try again starts a failed start again, or sends a failed turn's message again.
 - Allow and Deny answer the permission request the task's agent waits on, the one the card showed and
   no newer one, with its once-only options (acp.card); a request no longer open answers nothing.
+- Reply files its text on the task's subject, bound to the task's session, so it reaches the agent as a
+  prompt (next, during a turn); a task with a run and no agent has its session resumed for it first, so the
+  reply is the agent's next message. View changes writes the task's diff, uncommitted changes included, as
+  a page beside its subject and bound to the same session, and answers its address.
 - Cancel, from the panel's Confirm alone, stops the agent, closes the task's open pull request, removes
   its worktree unless files there are not committed, keeps its branch, and closes the task with
   board.CANCEL_REASON. Reopen opens it again, its worktree brought back when it has a run.
@@ -57,7 +62,7 @@ from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
 
-from avlib import acp, board, pulls, registry, runs
+from avlib import acp, board, deliver, diff, kinds, pulls, registry, runs
 
 TIMEOUT = 15  # seconds bd is given, and git to compare two commits it holds
 FETCH_TIMEOUT = 30  # seconds a fetch is given: push_gate.py's, for the same network call
@@ -123,7 +128,8 @@ def _run(project: Path, argv: list[str], timeout: float) -> tuple[int, str]:
     """Run one call in the project: its exit status and what it printed, its errors when it refused.
     The one place this module starts a process, and what tests replace. It raises what subprocess
     does; `step` and `merge` answer that."""
-    out = subprocess.run(argv, cwd=project, capture_output=True, text=True, timeout=timeout)
+    # errors="replace": a diff of a file that is not UTF-8 is shown, not an exception.
+    out = subprocess.run(argv, cwd=project, capture_output=True, text=True, errors="replace", timeout=timeout)
     return out.returncode, out.stdout if out.returncode == 0 else out.stderr or out.stdout
 
 
@@ -609,6 +615,100 @@ def cancel_plan(project: Path, bead: Any) -> dict:
         "kept": kept,
         "branch": run.branch if run else "",
     }
+
+
+def reply(project: Path, bead: Any, text: Any, changed: Callable[[Path], None] | None = None) -> dict:
+    """File `text`, what the user typed in the panel's Reply section, as a chat request on the task's subject.
+    It reaches the agent the subject is bound to as any request does (deliver): a prompt to an agent this server
+    holds, next after a turn that runs, and held for one that cannot be reached. A task with a run and no agent
+    (Stopped, or In review with none) has its session resumed first, as Resume does but with no text of its own,
+    so the reply is the agent's next message. Answers {done, said, agentConnected}. Raises Refused, having filed
+    and run nothing, for a bead that is not one the tracker holds and a state that offers no Reply, and
+    ValueError for a text the kinds registry refuses (empty, or over its cap)."""
+    if not isinstance(bead, str) or bead not in _held(project):
+        raise Refused("the project's tracker holds no such bead")
+    kinds.check([{"kind": "chat", "text": text}])
+    issue, data = _offered(project, bead, "reply")
+    run, resumed = runs.read(issue), ""
+    try:
+        if run and not data["agents"].get(bead):
+            back = _continue(project, issue, run, "", changed or _show)
+            if not back.done:
+                return {"done": False, "said": f"Nothing sent: {back.said}", "agentConnected": False}
+            resumed = f"{back.said} "
+        sent = deliver.submit_request(board.task_subject(project, bead), "chat", text)
+    finally:
+        _show(project)
+    if sent["agentConnected"]:
+        said = f"Sent to the agent on {bead}: it reads it now, or next once its turn ends."
+    else:
+        said = f"Held: the agent on {bead} cannot be reached now, and gets the reply once it can."
+    return {"done": True, "said": resumed + said, "agentConnected": sent["agentConnected"]}
+
+
+# git's diff as `av diff` asks for it (av.py, cmd_diff): fixed prefixes and no colour or external tool, whatever
+# the user's git config says, so the output is the shape diff.parse reads.
+_DIFF = ["git", "-c", "core.quotePath=false", "-c", "diff.suppressBlankEmpty=false", "diff", "--no-color",
+         "--no-ext-diff", "--src-prefix=a/", "--dst-prefix=b/"]
+
+
+def _nothing(why: str) -> dict:
+    return {"done": False, "said": f"Nothing to show: {why}.", "url": ""}
+
+
+def _changed(run: runs.Run) -> list[diff.File] | str:
+    """The files the run's worktree changed against the merge base of its branch and origin's base, what is
+    not committed included, or why there are none to show."""
+    worktree = Path(run.worktree)
+    try:
+        status, said = _run(worktree, ["git", "merge-base", "HEAD", f"origin/{run.base}"], TIMEOUT)
+        if status == 0:
+            status, said = _run(worktree, [*_DIFF, said.strip()], TIMEOUT)
+    except subprocess.TimeoutExpired:
+        return f"git did not answer within {TIMEOUT} seconds"
+    except OSError as e:
+        return f"git could not be started: {e.strerror or e}"
+    if status:
+        return f"git could not diff {run.branch} against origin/{run.base}: {said.strip()[:SAID_CAP]}"
+    return diff.parse(said) or f"{run.branch} has no changes against origin/{run.base} yet"
+
+
+def view_changes(project: Path, bead: Any) -> dict:
+    """Write what the task's branch changed as a diff page, and answer {done, said, url}: the page's address,
+    which the shell opens in a new tab. The diff is of its worktree, uncommitted changes included, against the
+    merge base of its branch and origin's base. The page is written under the project beside the task's
+    subject, never in the worktree, where a file under .agent-local/ would keep it at a teardown; its thread is
+    bound to the session the task's subject is, so a comment on it reaches the task's agent. A task with no
+    run, a worktree that is gone, a git that refuses and a branch with no change answer that there is nothing
+    to show. Raises Refused for a bead the tracker does not hold and a state that offers no View changes."""
+    if not isinstance(bead, str) or bead not in _held(project):
+        raise Refused("the project's tracker holds no such bead")
+    issue, _ = _offered(project, bead, "diff")
+    run = runs.read(issue)
+    if run is None:
+        return _nothing(f"{bead} was not started from the board, so it has no worktree")
+    if not Path(run.worktree).is_dir():
+        return _nothing(f"the worktree of {bead} is gone; Resume brings it back from {run.branch}")
+    files = _changed(run)
+    if isinstance(files, str):
+        return _nothing(files)
+    subject = board.task_subject(project, bead)
+    page = Path(subject).with_name(f"{bead}-diff.html")
+    title = f"Changes of {bead}: {issue.get('title') or '(untitled)'}"
+    try:
+        page.parent.mkdir(parents=True, exist_ok=True)
+        page.write_text(diff.page(files, title, f"{run.branch} against origin/{run.base}, with what is not committed yet"))
+    except OSError as e:
+        return _nothing(f"the page could not be written: {e.strerror or e}")
+    # Bound here rather than through show's session_id, which notes the session again and drops what its
+    # row holds (its cwd, an omp inbox's socket).
+    session = registry.bound(subject)
+    if session:
+        registry.bind(deliver.thread_key(str(page)), session)
+    url = deliver.show(str(page), None, None, None, None, None)["url"]
+    goes = "go to its agent" if session else "wait for an agent: none was bound to it"
+    noun = "file" if len(files) == 1 else "files"
+    return {"done": True, "said": f"The changes of {bead} ({len(files)} {noun}) open in a new tab; comments on them {goes}.", "url": url}
 
 
 def _tracked(project: Path, bead: Any) -> int:

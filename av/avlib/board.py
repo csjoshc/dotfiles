@@ -486,7 +486,8 @@ ACTIONS = {
     "resume": (
         "Resume",
         "Continues the agent's own conversation, with its history, in the same worktree. Only when that "
-        "conversation is gone does a fresh agent start, briefed from the task's notes and diff.",
+        "conversation is gone does a fresh agent start, briefed from the task's notes and diff. A Reply also "
+        "resumes it, with your text as the agent's next message.",
     ),
     "try_again": ("Try again", "Retries the failed start or turn; the message that failed is kept."),
     "merge": (

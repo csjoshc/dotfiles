@@ -304,6 +304,19 @@ def test_needs_you_offers_allow_and_deny_only_for_a_permission():
     assert [(action, filled) for action, filled, _, _ in _bar(_detail_of(data, "p-1"))][0] == ("reply", True)
 
 
+def test_reply_is_offered_where_the_table_offers_it():
+    data = _every_state()
+    bars = {bead: _bar(_detail_of(data, bead)) for bead in _states(data)}
+    replies = {bead: filled for bead, bar in bars.items() for action, filled, _, _ in bar if action == "reply"}
+    # Working, Needs you while no permission is asked, In review (a draft too) and Stopped: filled where the agent
+    # waits for it, or works on, and outlined where something else moves the task on.
+    assert replies == {"p-working": True, "p-terminal": True, "p-idle": True, "p-stopped": False, "p-review": False,
+                       "p-draft": False}
+    # A Stopped task's Resume says that a Reply resumes it too, with the reply as the agent's next message.
+    [resume] = [effect for action, _, _, effect in bars["p-stopped"] if action == "resume"]
+    assert "A Reply also resumes it" in resume and "next message" in resume
+
+
 def test_the_card_shows_the_request_exactly_with_invisible_characters_named():
     data = _shape([_issue("p-1", status="in_progress", **_started("task/p-1"))])
     command = "echo safe\u202e ;rm -rf ~ \u200b ```` done"

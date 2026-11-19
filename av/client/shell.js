@@ -2,14 +2,19 @@
 // passage they select or an element they click. The shell of a markdown doc, of an HTML page and of
 // an app all load it. A doc's text is in the shell, and what is pointed at is read here; an HTML page
 // or an app runs in a frame on another origin, and its bridge (bridge.js) reports it from there. Only
-// this file files a request, and only it has the server run a step of a board, start or cancel a task
-// from the panel, or merge a pull request.
+// this file files a request, and only it has the server run a step of a board, start, cancel or reply
+// to a task from the panel, show a task's changes, or merge a pull request.
 
 import {
   MERGE, answeredMessage, bridgeMessage, cancelBody, cancelPlanOf, cancelSays, confirmBody, cutPassage, drawMarks,
   highlightMessage, initMessage, keepsRoute, mergeOf, modeMessage, onMoved, pickKey, pickTarget, quoteRequest,
   readElement, requestFor, sectionOf, shownText, startBody, startPlanOf, stepBody, takesAsk, themeMessage,
 } from "./capture.js";
+
+// The verbs of a board's Reply and View changes buttons: the shell opens the Reply section of its panel, or
+// the task's diff page, and neither press is a step.
+const REPLY = "reply";
+const DIFF = "diff";
 
 // The server serves this file from /p/<signed id>/client/, so its own URL names the page it
 // belongs to. The signed id is the page's whole capability: every call goes under it.
@@ -205,6 +210,15 @@ const point = (message, at, left, top) => {
 const frame = document.querySelector(".av-frame");
 const frameOrigin = frame && new URL(frame.dataset.src).origin;
 const tellFrame = ({ message, origin }) => frame.contentWindow.postMessage(message, origin);
+
+// Whether `url` is a page route this very server answers: a shell on its port, under 127.0.0.1 or a
+// page's own hostname. Only such an address is followed or opened from what a page or a post said.
+const servedHere = (url) => {
+  const target = typeof url === "string" && URL.canParse(url) ? new URL(url) : null;
+  return Boolean(target && target.protocol === "http:" && target.port === location.port
+    && (target.hostname === "127.0.0.1" || target.hostname.endsWith(".localhost"))
+    && target.pathname.startsWith("/p/"));
+};
 
 // One post of the shell to its server, as the page's own: {ok, answer} with what the server
 // answered, or {ok: false, said} with why there is none. An answer that is not 200 is the server's
@@ -445,8 +459,9 @@ if (frame) {
   // Whether the frame holds a project's board, the page av generates: the server says so on the
   // frame, and runs a step or a merge for no other page whatever a client does.
   const board = frame.hasAttribute("data-board");
-  // What a press on a board button may hold: a step the server runs, or the merge the panel confirms.
-  const press = board && steps ? { verbs: [...steps.verbs, MERGE], caps: steps.caps } : null;
+  // What a press on a board button may hold: a step the server runs, the merge the panel confirms, the
+  // Reply its box sends, or View changes, which opens the task's diff page.
+  const press = board && steps ? { verbs: [...steps.verbs, MERGE, REPLY, DIFF], caps: steps.caps } : null;
   // Has the server run the step of a press, and tells the frame what bd answered, for the pressed
   // button to show. No request is filed: no agent is part of a step. What bd refused is also said in
   // the panel's line, which a reload of the frame leaves where it is.
@@ -614,6 +629,64 @@ if (frame) {
     said.textContent = "Nothing is stopped, closed or removed until you press Confirm cancel.";
   });
 
+  // The Reply section, beside the others: a press on the board's Reply opens it for its bead, and its Send
+  // posts the bead and what was typed here, in the shell, where no script of the page can type or press. The
+  // server files it on the task's thread for its agent, and resumes a stopped agent for it.
+  const replyEl = document.querySelector("#av-reply-task");
+  const replyText = replyEl.querySelector("textarea");
+  const replySaid = replyEl.querySelector(".av-said");
+  const replySend = replyEl.querySelector(".av-confirm");
+  const replyClose = replyEl.querySelector(".av-close");
+  replyText.maxLength = limits.text;
+  // What the section is open for, {bead, sending}; a press for another bead while one is sent changes nothing.
+  let replying = null;
+  const openReply = (bead) => {
+    if (replying?.sending) return;
+    replying = { bead, sending: false };
+    // As text: the bead is what the page's button said.
+    replyEl.querySelector("h2").textContent = `Reply to the agent on ${bead}`;
+    replySaid.textContent = "Nothing is sent until you press Send.";
+    replySend.disabled = replyClose.disabled = false;
+    replyEl.hidden = false;
+    unfold();
+    replyText.focus();
+  };
+  replyClose.addEventListener("click", () => { replying = null; replyEl.hidden = true; });
+  replySend.addEventListener("click", async () => {
+    const pressed = replying;
+    const text = replyText.value;
+    if (!pressed || pressed.sending || !text.trim()) return;
+    pressed.sending = true;
+    replySend.disabled = replyClose.disabled = true;
+    replySaid.textContent = "Sending…";
+    const got = await post("reply", { bead: pressed.bead, text });
+    pressed.sending = false;
+    replySend.disabled = replyClose.disabled = false;
+    const answer = got.ok ? got.answer : { done: false, said: got.said };
+    const said = typeof answer?.said === "string" ? answer.said : "";
+    // Sent: the box is empty for the next one. Not sent: what was typed stays in it.
+    if (answer?.done === true) replyText.value = "";
+    replySaid.textContent = answer?.done === true ? said || "Sent." : `Not sent: ${said || "the server gave no answer"}`;
+    if (frame.contentWindow) tellFrame(answeredMessage(frameOrigin, { verb: REPLY, bead: pressed.bead }, answer));
+  });
+
+  // View changes: the server writes the task's diff as a page bound to its agent and answers its address,
+  // which opens in a tab of its own when it is one this server serves. The press in the frame lets the
+  // shell open it: a click activates the frames around the one clicked in.
+  const viewChanges = async (bead) => {
+    const got = await post("diff", { bead });
+    const answer = got.ok ? got.answer : { done: false, said: got.said };
+    if (frame.contentWindow) tellFrame(answeredMessage(frameOrigin, { verb: DIFF, bead }, answer));
+    const url = typeof answer?.url === "string" ? answer.url : "";
+    if (answer?.done !== true || !servedHere(url)) {
+      say(`Not shown (${bead}): ${typeof answer?.said === "string" && answer.said ? answer.said : "the server gave no address"}`);
+      return;
+    }
+    const tab = window.open(url, "_blank");
+    if (tab) tab.opener = null;
+    else say(`The browser kept the changes of ${bead} from opening in a tab: allow pop-ups here, or open ${url}`);
+  };
+
   const opened = new URL(address).pathname;
   const unavailable = document.querySelector("#av-unavailable");
   // Each document the frame loads says `ready` once, around the frame's load event. A load with no
@@ -638,7 +711,8 @@ if (frame) {
       // A step is run by the server, from its verb and its bead alone, and an Allow or a Deny with the
       // request its card showed. A press on Merge, Start, Trust and start or Cancel runs nothing: it opens
       // the panel's section for its bead, and nothing else it says is used.
-      const opens = { merge: openMerge, start: openStart, cancel: openCancel }[sectionOf(message)];
+      const opens = { merge: openMerge, start: openStart, cancel: openCancel }[sectionOf(message)]
+        ?? { [REPLY]: openReply, [DIFF]: viewChanges }[message.ask.verb];
       if (opens) opens(message.ask.bead);
       else run(stepBody(message));
     } else if (message.type === "ready") {
@@ -655,11 +729,7 @@ if (frame) {
       // A link in the page to another of av's pages, which a frame cannot follow itself: the shell
       // follows it in place of its own page. But only the route this very server answers — what the
       // frame posted is page data, not a destination it chooses for the reader.
-      const target = URL.canParse(message.url) ? new URL(message.url) : null;
-      const own = target && target.protocol === "http:" && target.port === location.port
-        && (target.hostname === "127.0.0.1" || target.hostname.endsWith(".localhost"))
-        && target.pathname.startsWith("/p/");
-      if (own) location.href = target.href;
+      if (servedHere(message.url)) location.href = new URL(message.url).href;
     } else if (!pending) {
       // Taken only while the box is closed: an open box is about what it shows, so a page that names
       // another target after the user's click changes neither what is filed nor what was typed.

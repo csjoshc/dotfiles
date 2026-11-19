@@ -16,7 +16,7 @@ from collections.abc import Mapping
 from pathlib import Path
 from typing import Any
 
-from avlib import board, content, core, harness, kinds, proxy, registry, render, subjects, threads
+from avlib import acp, board, content, core, harness, kinds, proxy, registry, render, subjects, threads
 
 SUBSCRIBERS: dict[str, list[queue.Queue]] = {}
 LOCK = threading.Lock()
@@ -81,10 +81,16 @@ def reach(subject: str) -> tuple[str, dict[str, Any]] | None:
     return (sid, row) if sid and row and harness.reachable(sid, row) else None
 
 
+def _pulls(target: tuple[str, dict[str, Any]] | None) -> bool:
+    """Whether the session `reach` found takes requests at its turn boundaries (a pull harness's hook) rather
+    than by a post. A session this server holds over ACP takes a post as a prompt, whatever its harness."""
+    return bool(target and target[1]["harness"] in harness.PULL and not acp.holds(target[0]))
+
+
 def thread_snapshot(subject: str) -> dict[str, Any]:
     target = reach(subject)
     snap = threads.Thread(subject).snapshot(bool(target))
-    snap["agentPulls"] = bool(target and target[1]["harness"] in harness.PULL)
+    snap["agentPulls"] = _pulls(target)
     return snap
 
 
@@ -97,15 +103,16 @@ def _label(subject: str) -> str:
 
 def try_flush(subject: str) -> bool:
     """Deliver every held request to the bound session. Returns whether the session can be
-    reached; a pull harness's requests stay held until its next hook takes them. The caller tells
-    the open pages (publish_thread), once, with whatever else it changed."""
+    reached; a pull harness's requests stay held until its next hook takes them, unless this server holds
+    its session over ACP. The caller tells the open pages (publish_thread), once, with whatever else it
+    changed."""
     target = reach(subject)
     # One flush at a time: a second one that read the journal between this one's post and its
     # `delivered` line would post the same requests again.
     with FLUSH:
         th = threads.Thread(subject)
         held = th.held()
-        if not target or not held or target[1]["harness"] in harness.PULL:
+        if not target or not held or _pulls(target):
             return bool(target)
         try:
             harness.post(*target, threads.outgoing(th, _label(subject)))

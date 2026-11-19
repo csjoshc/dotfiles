@@ -19,14 +19,14 @@ from datetime import UTC, datetime
 from pathlib import Path
 
 import pytest
-from avlib import acp, act, board, pulls, runs
+from avlib import acp, act, board, core, deliver, pulls, registry, runs, threads
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 from fake_acp import FakeAgent  # noqa: E402
 from fake_bd import FakeBd  # noqa: E402
 
-pytestmark = pytest.mark.pure
+# The module's tests are `pure` (marked at the end of the module), but the one that reads a real git repository.
 
 NOW = datetime(2026, 11, 16, 12, 0, tzinfo=UTC)
 
@@ -1292,3 +1292,123 @@ def test_a_stale_or_foreign_request_id_answers_nothing(tracker: Tracker, agents:
 
     assert agents.answers(one) == [{"outcome": {"outcome": "selected", "optionId": "yes"}}, {"outcome": {"outcome": "cancelled"}}]
     assert agents.answers(other) == [] and agents.status(other)["request"] == theirs
+
+
+# Reply and View changes. A Reply is page text: it reaches the task's agent only as a chat request filed on the
+# task's subject, the path a comment takes, and a Stopped task's agent is resumed for it.
+
+
+def filed(project: Path, bead: str) -> list:
+    """The requests filed on a task's thread, oldest first."""
+    return list(threads.Thread(board.task_subject(project, bead)).requests.values())
+
+
+def test_a_reply_reaches_its_tasks_session_and_no_other(tracker: Tracker, host: Host):
+    one, other = tracker.bd.create("one task"), tracker.bd.create("other task")
+    assert act.step(tracker.project, "start", one).done and act.step(tracker.project, "start", other).done
+    briefs = {bead: list(host.agent(bead)["texts"]) for bead in (one, other)}
+
+    answer = act.reply(tracker.project, one, "Use the second parser, not the first.")
+
+    assert answer["done"] and answer["agentConnected"]
+    [request] = filed(tracker.project, one)
+    assert (request.kind, request.text, request.delivered) == ("chat", "Use the second parser, not the first.", True)
+    assert filed(tracker.project, other) == []
+    assert threads.Thread(deliver.canonical(str(board.page_path(tracker.project)))).requests == {}
+    # The task's agent took it as its next prompt; the other agent was told nothing.
+    sent = host.agent(one)["texts"]
+    assert sent[:-1] == briefs[one] and "comment: Use the second parser, not the first." in sent[-1]
+    assert host.agent(other)["texts"] == briefs[other]
+
+
+def test_a_reply_outside_the_states_that_offer_it_files_nothing(tracker: Tracker, host: Host, monkeypatch: pytest.MonkeyPatch):
+    ready, held, done, asks = (tracker.bd.create(title) for title in ("ready", "held", "done", "asks"))
+    assert tracker.bd.run(f"bd update {held} --claim") == 0
+    assert tracker.bd.run(f'bd close {done} --reason "done"') == 0
+    assert act.step(tracker.project, "start", asks).done
+    # Its agent asks a permission: Allow and Deny answer it, and a Reply would talk past the open request.
+    options = [{"optionId": "y", "kind": "allow_once"}, {"optionId": "n", "kind": "reject_once"}]
+    card = acp.card(7, {"title": "Run it", "kind": "execute", "rawInput": {"command": "rm -rf build"}}, options)
+    live = acp.statuses
+    monkeypatch.setattr(acp, "statuses", lambda project: live(project) | {asks: {"status": "waiting", "request": card}})
+    sent = list(host.agent(asks)["texts"])
+
+    for bead, state in ((ready, "Ready"), (held, "Held"), (done, "Done"), (asks, "Needs you")):
+        with pytest.raises(act.Refused, match=f"^{bead} is {state} now; Reply is not one of its actions$"):
+            act.reply(tracker.project, bead, "Go on.")
+        assert filed(tracker.project, bead) == [], bead
+    assert host.agent(asks)["texts"] == sent
+
+
+def test_a_reply_to_a_stopped_task_resumes_its_session_with_the_reply(tracker: Tracker, agents: Agents):
+    bead = tracker.bd.create("one task")
+    assert act.step(tracker.project, "start", bead).done
+    session = meta(tracker, bead)["av_session"]
+    agents.until("the brief's turn ends", lambda: agents.status(bead).get("status") == "idle")
+    assert act.step(tracker.project, "stop", bead).done and shown(tracker.project, bead) == "stopped"
+    fake = agents.fakes[bead]
+
+    answer = act.reply(tracker.project, bead, "Please WAIT for the parser tests before you push.")
+
+    assert answer["done"] and answer["agentConnected"], answer
+    agents.until("the reply is prompted", lambda: len(fake.prompts()) == 2)
+    resumed = [params["sessionId"] for method, params in fake.seen if method in ("session/resume", "session/load")]
+    assert resumed == [session] and meta(tracker, bead)["av_session"] == session
+    # The reply is the resumed agent's next message: no other prompt came between.
+    assert "comment: Please WAIT for the parser tests before you push." in fake.prompts()[-1]
+    [request] = filed(tracker.project, bead)
+    assert request.delivered
+    agents.until("the board shows Working", lambda: shown(tracker.project, bead) == "working")
+    fake.release()
+
+
+# act._run as it is, before a fixture replaces it: View changes reads a real repository's diff.
+_REAL_RUN = act._run
+
+
+def git(where: Path, *args: str) -> str:
+    who = ["-c", "user.name=t", "-c", "user.email=t@example.test"]
+    return subprocess.run(["git", *who, *args], cwd=where, check=True, capture_output=True, text=True).stdout
+
+
+def files_of(tree: Path) -> dict[str, bytes]:
+    """The files of a worktree and what each holds, git's own directory left out: git status refreshes its index."""
+    return {str(f.relative_to(tree)): f.read_bytes() for f in sorted(tree.rglob("*")) if f.is_file() and ".git" not in f.relative_to(tree).parts}
+
+
+def test_view_changes_shows_the_live_diff_bound_to_the_tasks_agent(tracker: Tracker, host: Host, monkeypatch: pytest.MonkeyPatch):
+    bead = tracker.bd.create("one task")
+    assert act.step(tracker.project, "start", bead).done
+    worktree = Path(meta(tracker, bead)["av_worktree"])
+    # The task's worktree as runs makes one, on its branch cut from origin's main: one change committed, one not.
+    git(worktree, "init", "--quiet", "-b", f"task/{bead}")
+    (worktree / "parser.py").write_text("def parse():\n    return 'old parser'\n")
+    (worktree / "cli.py").write_text("def main():\n    return 'old cli'\n")
+    git(worktree, "add", ".")
+    git(worktree, "commit", "--quiet", "-m", "base")
+    git(worktree, "update-ref", "refs/remotes/origin/main", "HEAD")
+    (worktree / "parser.py").write_text("def parse():\n    return 'committed parser'\n")
+    git(worktree, "commit", "--quiet", "-am", "the agent's commit")
+    (worktree / "cli.py").write_text("def main():\n    return 'uncommitted cli'\n")
+    before, status = files_of(worktree), git(worktree, "status", "--porcelain", "--ignored")
+    monkeypatch.setattr(act, "_run", _REAL_RUN)
+
+    answer = act.view_changes(tracker.project, bead)
+
+    assert answer["done"], answer
+    page = Path(board.task_subject(tracker.project, bead)).with_name(f"{bead}-diff.html")
+    html = page.read_text()
+    assert "committed parser" in html and "uncommitted cli" in html and "old parser" in html
+    # The page answered is that file's, and its thread is bound to the session the task's subject is.
+    [page_id] = [pid for pid, row in registry.load_pages().items() if row == deliver.canonical(str(page))]
+    assert f"/p/{core.sign(page_id)}/" in answer["url"]
+    assert registry.bound(deliver.canonical(str(page))) == meta(tracker, bead)["av_session"]
+    assert registry.bound(deliver.canonical(str(page))) == registry.bound(board.task_subject(tracker.project, bead))
+    # Nothing was written in the worktree: a file there under .agent-local/ would keep it at a teardown.
+    assert files_of(worktree) == before and git(worktree, "status", "--porcelain", "--ignored") == status
+
+
+# Every test of this module starts no process but the one above, which reads a real repository's diff.
+for _name, _test in list(globals().items()):
+    if _name.startswith("test_") and _name != "test_view_changes_shows_the_live_diff_bound_to_the_tasks_agent":
+        pytest.mark.pure(_test)

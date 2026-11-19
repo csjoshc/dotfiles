@@ -1949,3 +1949,120 @@ def test_an_open_event_stream_does_not_hold_a_restart_back(servers, tmp_path, ch
     server.restart_when_idle()
     assert len(changed) == 1
     sse.close()
+
+
+# Reply and View changes, posted by a board's shell: its tracker, worktrees and agents are in memory (act_test's
+# Host), and each started task's subject is bound to its agent's session.
+
+
+class TaskBoard:
+    def __init__(self, servers, tmp_path, monkeypatch) -> None:
+        from datetime import UTC, datetime
+
+        from act_test import Host
+        from fake_bd import FakeBd
+
+        self.project = tmp_path / "proj"
+        self.project.mkdir()
+        self.bd = FakeBd(datetime(2026, 11, 16, 12, 0, tzinfo=UTC), root=self.project)
+        self.host = Host(self.bd, self.project)
+        self.host.install(monkeypatch)
+        monkeypatch.setattr(board, "_bd", self.bd.answer)
+        monkeypatch.setattr(act, "_bd", lambda where, argv: (self.bd.run(argv), ""))
+        monkeypatch.setattr(board, "_fix", lambda where, argv: False)
+        self.signed = open_page(board_page(self.project))
+        self.at = own_host(self.signed)
+
+    def started(self, title: str = "one task", harness: str = "codex") -> str:
+        bead = self.bd.create(title)
+        assert act.step(self.project, "start", bead, harness=harness).done
+        return bead
+
+    def filed(self, bead: str) -> list:
+        return list(threads.Thread(board.task_subject(self.project, bead)).requests.values())
+
+    def post(self, route: str, body: dict, headers=None, host=None):
+        return page("POST", f"/p/{self.signed}/{route}", body, host or self.at, headers)
+
+
+@pytest.fixture()
+def task_board(servers, tmp_path, monkeypatch) -> TaskBoard:
+    return TaskBoard(servers, tmp_path, monkeypatch)
+
+
+def test_a_reply_not_posted_by_the_pages_own_shell_files_nothing(task_board):
+    bead = task_board.started()
+    sent = list(task_board.host.agent(bead)["texts"])
+    name = task_board.at.partition(":")[0]
+    not_from_the_shell = {
+        "no Origin": {"Origin": None},
+        "the origin of another page": {"Origin": f"http://other.localhost:{core.page_port()}"},
+        # Where the board's own frame is: a script of the page cannot type or send a reply.
+        "the origin of its frame": {"Origin": f"http://{name}:{core.content_port()}"},
+        "a same-site post": {"Sec-Fetch-Site": "same-site"},
+        "no Sec-Fetch-Site": {"Sec-Fetch-Site": None},
+        "plain text": {"Content-Type": "text/plain"},
+        "no content type": {"Content-Type": None},
+    }
+    reply = {"bead": bead, "text": "Delete the build folder."}
+    for what, header in not_from_the_shell.items():
+        for route, body in (("reply", reply), ("diff", {"bead": bead})):
+            assert task_board.post(route, body, header)[0] == 403, (what, route)
+    assert page("POST", f"/p/{task_board.signed}/reply", reply)[0] == 403
+    assert task_board.filed(bead) == [] and task_board.host.agent(bead)["texts"] == sent
+    # The panel's own post files it, once.
+    status, _, body = task_board.post("reply", reply)
+    assert status == 200 and json.loads(body)["agentConnected"] is True
+    assert [r.text for r in task_board.filed(bead)] == ["Delete the build folder."]
+
+
+def test_a_reply_over_the_cap_is_refused(task_board):
+    bead = task_board.started()
+    sent = list(task_board.host.agent(bead)["texts"])
+
+    status, _, reason = task_board.post("reply", {"bead": bead, "text": "x" * (kinds.TEXT_CAP + 1)})
+
+    assert (status, reason.decode().strip()) == (400, f"a request's text holds at most {kinds.TEXT_CAP} characters")
+    assert task_board.filed(bead) == [] and task_board.host.agent(bead)["texts"] == sent
+    # A text of the cap exactly is filed.
+    assert task_board.post("reply", {"bead": bead, "text": "x" * kinds.TEXT_CAP})[0] == 200
+    assert len(task_board.filed(bead)) == 1
+
+
+DIFF = """diff --git a/parser.py b/parser.py
+index 1111111..2222222 100644
+--- a/parser.py
++++ b/parser.py
+@@ -1,2 +1,2 @@
+ def parse():
+-    return 'old parser'
++    return 'committed parser'
+"""
+
+
+def test_a_comment_on_a_tasks_diff_reaches_its_agent(task_board, monkeypatch):
+    # git answers as for a worktree with one change (act_test reads a real repository's diff).
+    def git(cwd, argv, timeout):
+        assert argv[0] == "git", argv
+        return (0, "abc1234\n") if "merge-base" in argv else (0, DIFF)
+
+    monkeypatch.setattr(act, "_run", git)
+    # Devin takes requests at its turn boundaries in a terminal; held by this server over ACP it takes a
+    # comment as a prompt, as Codex does.
+    for harness in ("codex", "devin"):
+        bead = task_board.started(f"a {harness} task", harness)
+        status, _, body = task_board.post("diff", {"bead": bead})
+        answer = json.loads(body)
+        assert status == 200 and answer["done"], answer
+        signed = answer["url"].split("/p/", 1)[1].rstrip("/")
+
+        status, _, body = page("POST", f"/p/{signed}/request", comment("Name it parse_tree", selection="committed parser"),
+                               own_host(signed))
+
+        assert status == 200 and json.loads(body)["agentConnected"] is True, harness
+        assert "comment: Name it parse_tree" in task_board.host.agent(bead)["texts"][-1], harness
+        diff_page = board.task_subject(task_board.project, bead).removesuffix(".md") + "-diff.html"
+        [request] = threads.Thread(diff_page).requests.values()
+        assert request.delivered, harness
+        # The task's own thread and the board's are not where it went.
+        assert task_board.filed(bead) == []
