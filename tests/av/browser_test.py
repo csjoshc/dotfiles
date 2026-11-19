@@ -2955,7 +2955,7 @@ def tasks(listeners, tmp_path, monkeypatch):
     host = Host(tracker, project)
     host.install(monkeypatch)
     monkeypatch.setattr(board.inputs, "_bd", tracker.answer)
-    monkeypatch.setattr(act, "_bd", lambda where, argv: (tracker.run(argv), tracker.printed))
+    monkeypatch.setattr(act.press, "_bd", lambda where, argv: (tracker.run(argv), tracker.printed))
     monkeypatch.setattr(board.inputs, "_fix", lambda where, argv: False)
     start, _ = listeners
     start()

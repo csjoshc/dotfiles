@@ -67,7 +67,7 @@ class Tracker:
 def tracker(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Tracker:
     made = Tracker(tmp_path)
     monkeypatch.setattr(board.inputs, "_bd", made.read)
-    monkeypatch.setattr(act, "_bd", made.run)
+    monkeypatch.setattr(act.press, "_bd", made.run)
     # The refresh a press makes: its fixes run on the tracker, and it measures from the tracker's time,
     # so no claim of a test goes stale as the days pass.
     monkeypatch.setattr(board.inputs, "_fix", lambda project, argv: made.bd.run(argv) == 0)
@@ -204,7 +204,7 @@ def test_a_step_leaves_the_board_page_showing_what_it_did(tracker: Tracker, monk
         tracker.bd.run(argv)
         raise subprocess.TimeoutExpired(argv, act.TIMEOUT)
 
-    monkeypatch.setattr(act, "_bd", slow)
+    monkeypatch.setattr(act.press, "_bd", slow)
     assert not act.step(tracker.project, "close", later).done
     assert shown(tracker.project, later) == "done"
     assert tracker.refreshes() == 4
@@ -235,10 +235,10 @@ def test_a_bd_that_is_missing_or_times_out_is_an_answer(tracker: Tracker, monkey
     def slow(project: Path, argv: list[str]) -> tuple[int, str]:
         raise subprocess.TimeoutExpired(argv, act.TIMEOUT)
 
-    monkeypatch.setattr(act, "_bd", missing)
+    monkeypatch.setattr(act.press, "_bd", missing)
     answer = act.step(tracker.project, "close", bead)
     assert not answer.done and "bd could not be started" in answer.said
-    monkeypatch.setattr(act, "_bd", slow)
+    monkeypatch.setattr(act.press, "_bd", slow)
     answer = act.step(tracker.project, "close", bead)
     assert (answer.done, answer.said) == (False, f"bd did not answer within {act.TIMEOUT} seconds")
     assert tracker.bd.beads[bead]["status"] == "open"
@@ -272,7 +272,7 @@ def after_merge(project: Path, primary: Path, branch: str = "main") -> list[tupl
 
 class Repo:
     """A project whose tracker holds one task tracking pull 7, with gh and git as act reaches them: the
-    read of a pull (pulls._view) and the runner (act._run). `calls` is every call the runner got, as
+    read of a pull (pulls._view) and the runner (act.press._run). `calls` is every call the runner got, as
     (project, argv, timeout); `reads` the numbers gh was asked to show. A test changes `pull`, or what
     a call of `outcomes` answers: an (exit status, printed) pair, or an exception to raise. The owner's
     passkey is the fixtures' test key, registered for the passkey window's origin; `confirmed` stands for
@@ -363,8 +363,8 @@ def repo(tracker: Tracker, monkeypatch: pytest.MonkeyPatch) -> Repo:
     monkeypatch.setattr(pulls, "_view", made.view)
     # contract: av/avlib/pulls.py, _gh(project) -> str | None: what `gh pr list` printed.
     monkeypatch.setattr(pulls, "_gh", made.gh_list)
-    # contract: av/avlib/act.py, _run(project, argv, timeout) -> (exit status, what the call printed).
-    monkeypatch.setattr(act, "_run", made.run)
+    # contract: av/avlib/act/press.py, _run(project, argv, timeout) -> (exit status, what the call printed).
+    monkeypatch.setattr(act.press, "_run", made.run)
     return made
 
 
@@ -757,7 +757,7 @@ def test_a_merge_drops_the_kept_pulls_and_the_board_shows_what_gh_says_now(repo:
         kept_during.append(cache.exists())
         return repo.run(project, argv, timeout)
 
-    monkeypatch.setattr(act, "_run", run)
+    monkeypatch.setattr(act.press, "_run", run)
     answer = act.merge(repo.project, repo.task, 7, repo.confirmed())
     assert (answer.done, answer.said) == (True, f"merged it. {FORWARDED % repo.project}")
     # gh was asked again, and the page is of its answer: the task whose pull merged is closed and done.
@@ -853,7 +853,7 @@ def test_a_press_that_ran_nothing_refreshes_nothing_and_keeps_the_pulls(repo: Re
 
 
 # A task's actions: Start, Trust and start, Stop, Resume, Try again, Cancel and Reopen. The agents and the
-# worktrees are kept in memory (Host), the tracker is FakeBd, and gh and git answer through act._run.
+# worktrees are kept in memory (Host), the tracker is FakeBd, and gh and git answer through act.press._run.
 
 
 class Row:
@@ -881,7 +881,7 @@ class Host:
     failed. A test sets `broken` (no worktree can be made, with why), `fails` (the next start fails, with
     why), `resumable` (whether a harness continues a session) and `lost` (sessions the agent no longer
     has); `dirty` lists, by worktree, the files not committed there; `pulls` what gh lists; `ran` every
-    call act._run got. A merge's calls are answered as GitHub and origin would: gh's merge call merges the
+    call act.press._run got. A merge's calls are answered as GitHub and origin would: gh's merge call merges the
     pull it names, and a push delete removes the branch from `origin`. `stuck` lists the tabs that will not
     close, `outliving` the pids of agents whose process outlives their stop."""
 
@@ -917,14 +917,14 @@ class Host:
             monkeypatch.setattr(acp, name, getattr(self, name))
         monkeypatch.setattr(terminal, "_rex", self.rex_call)
         monkeypatch.setattr(acp, "HARNESSES", self.rows)
-        monkeypatch.setattr(act, "_run", self.run)
-        monkeypatch.setattr(act, "_uncommitted", lambda worktree: list(self.dirty.get(str(worktree), [])))
-        # contract: av/avlib/act.py, _on_origin(project, branch) -> bool: whether origin holds the branch.
-        monkeypatch.setattr(act, "_on_origin", lambda project, branch: branch in self.origin)
-        # contract: av/avlib/act.py, _outlives(pid) -> bool: whether a process of the group the stopped agent led is there.
+        monkeypatch.setattr(act.press, "_run", self.run)
+        monkeypatch.setattr(act.lifecycle, "_uncommitted", lambda worktree: list(self.dirty.get(str(worktree), [])))
+        # contract: av/avlib/act/lifecycle.py, _on_origin(project, branch) -> bool: whether origin holds the branch.
+        monkeypatch.setattr(act.lifecycle, "_on_origin", lambda project, branch: branch in self.origin)
+        # contract: av/avlib/act/__init__.py, _outlives(pid) -> bool: whether a process of the group the stopped agent led is there.
         monkeypatch.setattr(act, "_outlives", lambda pid: pid in self.outliving)
-        # contract: av/avlib/act.py, _using(worktree) -> [(name, pid)] | str: the processes whose cwd is in the worktree.
-        monkeypatch.setattr(act, "_using", lambda worktree: list(self.users.get(str(worktree), [])))
+        # contract: av/avlib/act/lifecycle.py, _using(worktree) -> [(name, pid)] | str: the processes whose cwd is in the worktree.
+        monkeypatch.setattr(act.lifecycle, "_using", lambda worktree: list(self.users.get(str(worktree), [])))
         monkeypatch.setattr(pulls, "_gh", lambda project: json.dumps(self.pulls))
         monkeypatch.setattr(pulls, "KEEP", 0.0)
 
@@ -1022,7 +1022,7 @@ class Host:
         self.rex.append(args)
         return terminal.Refusal("no rex in tests")
 
-    # gh and git, as act._run reaches them
+    # gh and git, as act.press._run reaches them
 
     def run(self, cwd: Path, argv: list[str], timeout: float) -> tuple[int, str]:
         self.ran.append(argv)
@@ -1119,16 +1119,16 @@ def test_start_runs_the_chosen_harness_and_refuses_an_unknown_or_missing_one(tra
 def test_two_starts_make_one_worktree_and_one_agent(tracker: Tracker, host: Host, monkeypatch: pytest.MonkeyPatch):
     bead = tracker.bd.create("one task")
     answers: list[act.Answer] = []
-    run = act._bd
+    run = act.press._bd
 
     # Both presses read the task as Ready; the second gets to bd first, while the first is on its way.
     def racing(project: Path, argv: list[str]) -> tuple[int, str]:
         if "--if-status" in argv and not answers:
-            monkeypatch.setattr(act, "_bd", run)
+            monkeypatch.setattr(act.press, "_bd", run)
             answers.append(act.step(tracker.project, "start", bead))
         return run(project, argv)
 
-    monkeypatch.setattr(act, "_bd", racing)
+    monkeypatch.setattr(act.press, "_bd", racing)
     first = act.step(tracker.project, "start", bead)
     assert answers[0].done
     assert (first.done, first.said) == (False, f"{bead} already started: another press started it first.")
@@ -1353,14 +1353,14 @@ def test_a_merge_whose_agent_will_not_end_keeps_the_worktree(tracker: Tracker, h
 
 @pytest.fixture()
 def real_using() -> Callable[[Path], Any]:
-    """act._using as it is, before the host fixture replaces it: ask for it ahead of `host`."""
-    return act._using
+    """act.lifecycle._using as it is, before the host fixture replaces it: ask for it ahead of `host`."""
+    return act.lifecycle._using
 
 
 @pytest.mark.parametrize("clean_up", ["merge", "cancel"])
 def test_clean_up_keeps_a_worktree_a_process_still_uses(real_using, tracker: Tracker, host: Host, monkeypatch: pytest.MonkeyPatch,
                                                         clean_up: str):
-    monkeypatch.setattr(act, "_using", real_using)
+    monkeypatch.setattr(act.lifecycle, "_using", real_using)
     bead = opened(tracker, host, monkeypatch)
     worktree = tracker.project / ".worktrees" / bead
     (worktree / "src").mkdir()
@@ -1376,7 +1376,7 @@ def test_clean_up_keeps_a_worktree_a_process_still_uses(real_using, tracker: Tra
     assert list(host.worktrees) == [str(worktree)] and worktree.is_dir() and "was removed" not in answer.said
     assert f"sleep (pid {user.pid}) still runs in {worktree}" in answer.said
     # With that process gone, nothing keeps it.
-    assert act._using(worktree) == []
+    assert act.lifecycle._using(worktree) == []
 
 
 @pytest.mark.parametrize("not_done", ["a failed check", "a refused passkey", "gh's error"])
@@ -1389,7 +1389,7 @@ def test_a_merge_that_did_not_answer_done_cleans_up_nothing(tracker: Tracker, ho
         answer = {}
     else:
         run = host.run
-        monkeypatch.setattr(act, "_run", lambda cwd, argv, timeout: (1, "X not mergeable\n") if argv[0] == "gh" else run(cwd, argv, timeout))
+        monkeypatch.setattr(act.press, "_run", lambda cwd, argv, timeout: (1, "X not mergeable\n") if argv[0] == "gh" else run(cwd, argv, timeout))
     before = (copy.deepcopy(host.agents), dict(host.worktrees), set(host.branches), set(host.origin))
 
     said = act.merge(tracker.project, bead, 7, owners_passkey(answer=answer))
@@ -1658,8 +1658,8 @@ def test_resume_takes_a_handed_off_task_back(tracker: Tracker, host: Host):
     assert "av_terminal" not in meta(tracker, bead) and shown(tracker.project, bead) == "working"
 
 
-# act._run as it is, before a fixture replaces it: View changes reads a real repository's diff.
-_REAL_RUN = act._run
+# act.press._run as it is, before a fixture replaces it: View changes reads a real repository's diff.
+_REAL_RUN = act.press._run
 
 
 def git(where: Path, *args: str) -> str:
@@ -1687,7 +1687,7 @@ def test_view_changes_shows_the_live_diff_bound_to_the_tasks_agent(tracker: Trac
     git(worktree, "commit", "--quiet", "-am", "the agent's commit")
     (worktree / "cli.py").write_text("def main():\n    return 'uncommitted cli'\n")
     before, status = files_of(worktree), git(worktree, "status", "--porcelain", "--ignored")
-    monkeypatch.setattr(act, "_run", _REAL_RUN)
+    monkeypatch.setattr(act.press, "_run", _REAL_RUN)
 
     answer = act.view_changes(tracker.project, bead)
 
@@ -1715,11 +1715,11 @@ def test_the_origin_check_asks_the_projects_real_origin(tmp_path: Path):
     git(project, "branch", "task/p-2")  # made after the clone: origin never had it
     git(project, "remote", "add", "origin", str(bare))
 
-    found = {branch: act._on_origin(project, branch) for branch in ("task/p-1", "task/p-2", "task/p")}
+    found = {branch: act.lifecycle._on_origin(project, branch) for branch in ("task/p-1", "task/p-2", "task/p")}
 
     assert found == {"task/p-1": True, "task/p-2": False, "task/p": False}
     git(project, "remote", "remove", "origin")
-    assert act._on_origin(project, "task/p-1") is False  # no origin to ask holds nothing
+    assert act.lifecycle._on_origin(project, "task/p-1") is False  # no origin to ask holds nothing
 
 
 # New task: the one press whose page text reaches a call, as the values of bd create's options.
@@ -1793,7 +1793,7 @@ def test_a_title_or_details_outside_the_rules_create_nothing(tracker: Tracker, h
     assert answer["done"] and tracker.bd.beads[answer["bead"]]["title"] == "x" * 200
 
 
-REAL_BD, REAL_RUN = act._bd, act._run  # bd's own runner and the process it starts, before a fixture replaces them
+REAL_BD, REAL_RUN = act.press._bd, act.press._run  # bd's own runner and the process it starts, before a fixture replaces them
 
 
 def test_new_task_reaches_bd_as_argv_never_through_a_shell(tracker: Tracker, host: Host, monkeypatch: pytest.MonkeyPatch):
@@ -1803,8 +1803,8 @@ def test_new_task_reaches_bd_as_argv_never_through_a_shell(tracker: Tracker, hos
         started.append((argv, options))
         return subprocess.CompletedProcess(argv, 0, "t-9\n", "")
 
-    monkeypatch.setattr(act, "_bd", REAL_BD)
-    monkeypatch.setattr(act, "_run", REAL_RUN)
+    monkeypatch.setattr(act.press, "_bd", REAL_BD)
+    monkeypatch.setattr(act.press, "_run", REAL_RUN)
     monkeypatch.setattr(subprocess, "run", run)
     title, details = "a; rm -rf ~ && $(echo hi) `id`", "two words\n'quoted' \"and\" $HOME | cat"
 
@@ -1834,7 +1834,7 @@ def test_a_create_bd_cannot_answer_is_an_answer(tracker: Tracker, host: Host, mo
 
     said: dict[str, str] = {}
     for runner in (refuses, missing, slow, silent):
-        monkeypatch.setattr(act, "_bd", runner)
+        monkeypatch.setattr(act.press, "_bd", runner)
         answer = act.create(tracker.project, "a task", "details")
         assert not answer["done"] and answer["bead"] == "", runner.__name__
         said[runner.__name__] = answer["said"]
@@ -1883,7 +1883,7 @@ def test_a_run_bd_will_not_record_says_what_became_of_the_task(tracker: Tracker,
     # A bd that will not set the task back either: the answer says it is still in progress, as the tracker has it.
     other, run = tracker.bd.create("other"), tracker.run
     stuck = lambda project, argv: (1, "Error: database is locked") if argv[-2:] == ["--if-status", "in_progress"] else run(project, argv)  # noqa: E731
-    monkeypatch.setattr(act, "_bd", stuck)
+    monkeypatch.setattr(act.press, "_bd", stuck)
     answer = act.step(tracker.project, "start", other)
     assert not answer.done and f"{other} is still in progress: bd could not set it back." in answer.said
     assert tracker.bd.beads[other]["status"] == "in_progress"
@@ -1948,7 +1948,7 @@ for _name, _test in list(globals().items()):
 
 
 def test_a_reattached_agent_keeps_its_heartbeat(tracker: Tracker, host: Host, monkeypatch: pytest.MonkeyPatch):
-    monkeypatch.setattr(act, "_now", lambda: tracker.bd.now)
+    monkeypatch.setattr(act.lifecycle, "_now", lambda: tracker.bd.now)
     bead = tracker.bd.create("one task")
     assert act.step(tracker.project, "start", bead).done
     held = host.agent(bead)

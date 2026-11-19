@@ -332,7 +332,7 @@ def test_a_thread_of_work_from_scaffold_to_done_shows_in_the_right_view_at_each_
 
 def test_a_press_on_each_fix_does_what_the_command_beside_it_does(world: World, monkeypatch: pytest.MonkeyPatch):
     drift = _drift(_thread(world))
-    monkeypatch.setattr(act, "_bd", lambda project, argv: (world.bd.run(argv), ""))
+    monkeypatch.setattr(act.press, "_bd", lambda project, argv: (world.bd.run(argv), ""))
     # red-first: exempt preservation; a press did what its command does before it also refreshed the board.
     # The press alone is compared with the command: the refresh that follows it applies no fix here.
     monkeypatch.setattr(board.inputs, "_fix", lambda project, argv: False)
@@ -546,7 +546,7 @@ def test_the_release_beside_a_quiet_task_with_no_lease_is_the_call_its_button_ru
     # The press runs the verb's own call on the bead, and the tracker ends where the command leaves it.
     by_hand = copy.deepcopy(world.bd)
     assert by_hand.run(offer["command"]) == 0
-    monkeypatch.setattr(act, "_bd", lambda project, argv: (world.bd.run(argv), ""))
+    monkeypatch.setattr(act.press, "_bd", lambda project, argv: (world.bd.run(argv), ""))
     monkeypatch.setattr(board.inputs, "_fix", lambda project, argv: False)  # the press alone: its refresh applies no fix
     assert act.step(world.root, offer["ask"], task).done
     assert world.bd.beads == by_hand.beads and world.bd.beads[task]["status"] == "open"
@@ -713,7 +713,7 @@ def test_a_task_merged_from_the_board_is_closed_by_the_refresh_the_merge_makes(w
         return 0, ""
 
     monkeypatch.setattr(pulls, "_view", view)
-    monkeypatch.setattr(act, "_run", run)
+    monkeypatch.setattr(act.press, "_run", run)
     # The owner's passkey, the fixtures' test key, answers the challenge the panel's read of the pull got.
     registering = passkey.challenge("register")["publicKey"]["challenge"]
     assert passkey.register(make_fixtures.registration(registering, origin=passkey.origin()), passkey.origin()) == ""
@@ -745,8 +745,8 @@ def host(world: World, monkeypatch: pytest.MonkeyPatch):
 
     made = Host(world.bd, world.root)
     made.install(monkeypatch)
-    # contract: av/avlib/act.py, _bd(project, argv) -> (exit status, what bd printed).
-    monkeypatch.setattr(act, "_bd", lambda project, argv: (world.bd.run(argv), ""))
+    # contract: av/avlib/act/press.py, _bd(project, argv) -> (exit status, what bd printed).
+    monkeypatch.setattr(act.press, "_bd", lambda project, argv: (world.bd.run(argv), ""))
     return made
 
 
@@ -819,7 +819,7 @@ def test_a_task_whose_agent_ended_shows_stopped_with_resume(world: World, host):
 
 
 def test_a_running_agent_keeps_its_task_from_the_stale_claim_sweep(world: World, host, fixes, monkeypatch: pytest.MonkeyPatch):
-    monkeypatch.setattr(act, "_now", lambda: world.bd.now)
+    monkeypatch.setattr(act.lifecycle, "_now", lambda: world.bd.now)
     task = world.bd.create("one task")
     assert act.step(world.root, "start", task).done
     alive = host.agent(task)["alive"]

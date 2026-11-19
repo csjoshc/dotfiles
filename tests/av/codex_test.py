@@ -101,7 +101,7 @@ def test_a_reply_to_a_session_in_the_terminal_goes_through_the_harness_delivery(
     assert bd.run(f"bd update {bead} --status in_progress") == 0
     monkeypatch.setattr(board.inputs, "_bd", lambda project, *args: bd.answer(project, *args))
     monkeypatch.setattr(board.inputs, "_fix", lambda project, argv: bd.run(argv) == 0)
-    monkeypatch.setattr(act, "_bd", lambda project, argv: (bd.run(argv), ""))
+    monkeypatch.setattr(act.press, "_bd", lambda project, argv: (bd.run(argv), ""))
     monkeypatch.setattr(pulls, "_gh", lambda project: "[]")
     monkeypatch.setattr(acp, "offers", lambda project: {})
     monkeypatch.setattr(acp, "_HOST", True)
@@ -109,7 +109,7 @@ def test_a_reply_to_a_session_in_the_terminal_goes_through_the_harness_delivery(
     monkeypatch.setattr(acp, "_spawn", lambda row, cwd: spawned.append(cwd))
     monkeypatch.setattr(terminal, "available", lambda: "")
     monkeypatch.setattr(terminal, "alive", lambda tabs: tabs & {tab})  # the tab's codex runs
-    # The start bound the task's subject to its session, as act._bound does.
+    # The start bound the task's subject to its session, as act.lifecycle._bound does.
     registry.note_session("thread-1", "codex", cwd=str(worktree))
     registry.bind(board.task_subject(tmp_path, bead), "thread-1")
 

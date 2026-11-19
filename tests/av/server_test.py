@@ -1081,8 +1081,8 @@ class Bd:
         # It answers nothing else, so the refresh a step makes finds no tracker and leaves the test's page.
         exported = json.dumps({"_type": "issue", "id": "p-1"}) + "\n"
         monkeypatch.setattr(board.inputs, "_bd", lambda project, *args: exported if args == ("export",) else None)
-        # contract: av/avlib/act.py, _bd(project, argv) -> (exit status, what bd printed).
-        monkeypatch.setattr(act, "_bd", self.run)
+        # contract: av/avlib/act/press.py, _bd(project, argv) -> (exit status, what bd printed).
+        monkeypatch.setattr(act.press, "_bd", self.run)
 
     def run(self, project: Path, argv: list[str]) -> tuple[int, str]:
         self.calls.append((project, argv))
@@ -1257,8 +1257,8 @@ class Gh:
         monkeypatch.setattr(board.inputs, "_bd", lambda project, *args: json.dumps(bead) + "\n" if args == ("export",) else None)
         # contract: av/avlib/pulls.py, _view(project, number) -> str | None: what `gh pr view` printed.
         monkeypatch.setattr(pulls, "_view", self.view)
-        # contract: av/avlib/act.py, _run(project, argv, timeout) -> (exit status, what the call printed).
-        monkeypatch.setattr(act, "_run", self.run)
+        # contract: av/avlib/act/press.py, _run(project, argv, timeout) -> (exit status, what the call printed).
+        monkeypatch.setattr(act.press, "_run", self.run)
         # The owner's passkey is the fixtures' test key, registered for the passkey window's origin: what
         # each check of a passkey decides is passkey_test.py's and act_test.py's.
         self.count = 0
@@ -2024,7 +2024,7 @@ def test_a_restart_waits_for_a_step_in_flight_and_its_answer(servers, tmp_path, 
         assert finish.wait(10)
         return 0, "claimed p-1\n"
 
-    monkeypatch.setattr(act, "_bd", bd)
+    monkeypatch.setattr(act.press, "_bd", bd)
     signed = open_page(board_page(tmp_path / "proj"))
     server.restart_when_idle()
     assert len(changed) == 1  # idle: the changed code is tried, and that version is not tried again
@@ -2100,7 +2100,7 @@ class TaskBoard:
         self.host = Host(self.bd, self.project)
         self.host.install(monkeypatch)
         monkeypatch.setattr(board.inputs, "_bd", self.bd.answer)
-        monkeypatch.setattr(act, "_bd", lambda where, argv: (self.bd.run(argv), self.bd.printed))
+        monkeypatch.setattr(act.press, "_bd", lambda where, argv: (self.bd.run(argv), self.bd.printed))
         monkeypatch.setattr(board.inputs, "_fix", lambda where, argv: False)
         self.signed = open_page(board_page(self.project))
         self.at = own_host(self.signed)
@@ -2203,7 +2203,7 @@ def test_a_comment_on_a_tasks_diff_reaches_its_agent(task_board, monkeypatch):
         assert argv[0] == "git", argv
         return (0, "abc1234\n") if "merge-base" in argv else (0, DIFF)
 
-    monkeypatch.setattr(act, "_run", git)
+    monkeypatch.setattr(act.press, "_run", git)
     # Devin takes requests at its turn boundaries in a terminal; held by this server over ACP it takes a
     # comment as a prompt, as Codex does.
     for harness in ("codex", "devin"):

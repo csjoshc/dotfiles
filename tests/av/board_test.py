@@ -383,7 +383,7 @@ def test_copy_attach_command_says_why_it_is_disabled(tmp_path: Path, monkeypatch
         assert bd.run(f"bd update {bead} --status in_progress") == 0
     monkeypatch.setattr(board.inputs, "_bd", lambda project, *args: bd.answer(project, *args))
     monkeypatch.setattr(board.inputs, "_fix", lambda project, argv: bd.run(argv) == 0)
-    monkeypatch.setattr(act, "_bd", lambda project, argv: (bd.run(argv), ""))
+    monkeypatch.setattr(act.press, "_bd", lambda project, argv: (bd.run(argv), ""))
     monkeypatch.setattr(pulls, "_gh", lambda project: "[]")
     monkeypatch.setattr(acp, "offers", lambda project: {})
     monkeypatch.setattr(acp, "statuses", lambda project: {codex: {"status": "working"}, devin: {"status": "working"}})
