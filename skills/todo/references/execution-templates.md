@@ -44,7 +44,7 @@ If a skill tool is unavailable, read `~/dotfiles/skills/tdd/SKILL.md` and
    path, and never checkout, switch, reset, rebase, stash, merge, cherry-pick,
    push, delete a branch, or add or remove a worktree.
    If the change needs a file outside the ticket's Files, stop and report it:
-   parallel builds rely on disjoint Files.
+   parallel builds rely on disjoint written paths.
 3. Invoke tdd. Phase 0 writes `<Worktree>/.agent-local/tickets/tdd/toq-<id>.yaml`
    with Base as its diff_base; do not skip it. No user confirms the TOQ, so
    proceed with it. Then red-green against the ticket ACs; for a text-only AC,

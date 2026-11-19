@@ -1214,14 +1214,14 @@ def write_facts(facts: Facts, ids: list[str], records: list[Record] | None,
                 scope_seen: Callable[[Facts, Ticket], tuple[str, str] | None],
                 worker_seen: Callable[[Facts, Ticket], WorkerSeen],
                 work_seen: Callable[[Facts, Ticket, Worker, WorkerSeen], WorkerSeen]) -> None:
-    """Add to facts the drive-wide refusals, the declared Files and each selected worker, judged from what
+    """Add to facts the drive-wide refusals, each ticket's written paths and each selected worker, judged from what
     the observers return. With records, only workers a RESULT line names; a non-COMPLETE one needs only its report.
     A worker is read in two looks: work_seen reads inside its path only once the first look shows it is owned."""
     selected = selected_tickets(facts, ids)
     outcomes = {record.id: record.outcome for record in records or [] if record.role == "RESULT"}
     facts.write_errors.extend(drive_write_errors(facts, write_seen(facts)))
     if records is None:
-        facts.paths.update(declared_paths(facts))
+        facts.paths.update(written_paths(facts))
         facts.covering_gaps.update({t.id: covering_gaps(t, scope_seen(facts, t)) for t in selected
                                     if not t.gate and t.fields.get("Files") and not t.fields.get("Landed")})
     for ticket in selected:
@@ -1277,8 +1277,9 @@ def drive_write_errors(facts: Facts, seen: WriteSeen) -> list[str]:
     return errors
 
 
-def declared_paths(facts: Facts) -> dict[str, tuple[str, ...]]:
-    """Each ticket's Files as casefolded feature paths, for the overlap check that gates parallel work."""
+def written_paths(facts: Facts) -> dict[str, tuple[str, ...]]:
+    """The Files each ticket writes (every action but VERIFY) as casefolded feature paths, for the overlap
+    check that gates parallel work. A path the ticket only reads must stay inside the feature all the same."""
     feature = absolute(facts.header["Feature-Worktree"], "Feature-Worktree")
     result = {}
     for ticket in facts.tickets:
@@ -1287,7 +1288,9 @@ def declared_paths(facts: Facts) -> dict[str, tuple[str, ...]]:
             raw = Path(entry["path"])
             if raw.is_absolute() or ".." in raw.parts or not raw.parts or any(c in str(raw) for c in "*?[]\\"):
                 raise TodoError(f"{ticket.id}: unsafe Files path: {raw}")
-            paths.append(str(no_symlinks(feature / raw, feature)).casefold())
+            path = str(no_symlinks(feature / raw, feature)).casefold()
+            if entry["action"] != "VERIFY":
+                paths.append(path)
         result[ticket.id] = tuple(paths)
     return result
 
@@ -1530,8 +1533,9 @@ def build_brief(facts: Facts, ticket: Ticket, fields: dict[str, Any], resume: bo
 
 
 def check_wave(facts: Facts, ids: list[str], selected: list[Ticket]) -> None:
-    """Tickets run at the same time unless one is high Risk or two declare overlapping Files, counting
-    workers already out from an earlier dispatch. A high Risk ticket runs solo."""
+    """Tickets run at the same time unless one is high Risk or two write overlapping Files, counting
+    workers already out from an earlier dispatch. A high Risk ticket runs solo. A path a ticket only reads
+    (VERIFY) is no conflict in Git, and each landing tests the combination."""
     active = [ticket for ticket in facts.tickets if ticket.fields.get("Worktree")
               and not ticket.fields.get("Landed") and ticket.id not in ids]
     together = [*active, *selected]

@@ -169,7 +169,7 @@ def test_the_write_facts_hold_each_part_gather_write_composes(root):
             worker = facts.workers["A"]
             assert (worker.exists, worker.current_report, worker.errors) == (True, b"AC evidence\n", [])
             assert (facts.workers_seen, facts.paths, facts.covering_gaps) == ({}, {}, {})
-    # A dispatch holds the declared Files of every ticket of the drive, and of the selected tickets alone
+    # A dispatch holds the written Files of every ticket of the drive, and of the selected tickets alone
     # the worker, as read and as judged, and the tests that cover their Files.
     workers = {"A": hand_built.worker_state("fresh", root), "B": hand_built.worker_state("absent", root, "B")}
 
@@ -267,6 +267,48 @@ def test_a_wave_runs_together_unless_a_ticket_is_high_risk(root, risks):
             ("A", "create", "BUILD"), ("B", "create", "BUILD")]
 
 
+def reads(root, name, path):
+    """Add a VERIFY entry to the ticket's Files: a path it only reads and must keep green."""
+    edit(ticket(root, name), f"    path: {name}.py\n", f"    path: {name}.py\n  - action: VERIFY\n    path: {path}\n")
+
+
+@pytest.mark.parametrize("shared", ["a-test-both-read", "the-file-one-writes"])
+def test_a_wave_runs_together_when_no_path_is_written_by_two_of_its_tickets(root, shared):
+    # Two tickets that read one test file, or one that reads what the other writes, do not conflict in Git,
+    # and each landing tests the combination: only a path both write keeps them out of one wave.
+    new: dict[str, tuple[str, dict[str, Any]]] = {"A": ("absent", {}), "B": ("absent", {})}
+    if shared == "a-test-both-read":
+        reads(root, "a", "suite/shared_test.py")
+        reads(root, "b", "suite/shared_test.py")
+    else:
+        reads(root, "b", "a.py")
+    changes = plan(root, ["A", "B"], new)
+    assert [(change.ticket.id, change.operation, change.updates["Stage"]) for change in changes] == [
+        ("A", "create", "BUILD"), ("B", "create", "BUILD")]
+    # Reading is no way round the solo rule: with B high Risk the same wave is refused.
+    edit(ticket(root, "b"), "Risk: low", "Risk: high")
+    assert refusal(root, ["A", "B"], new) == "A, B: a high Risk ticket runs solo"
+
+
+def test_a_ticket_out_with_its_builder_blocks_a_new_one_that_writes_its_path_and_not_one_that_reads_it(root):
+    # A was dispatched earlier and is out with its builder on a.py; B alone is dispatched now.
+    dispatched(root)
+    workers: dict[str, tuple[str, dict[str, Any]]] = {"A": ("fresh", {}), "B": ("absent", {})}
+    reads(root, "b", "a.py")
+    (change,) = plan(root, ["B"], workers)
+    assert (change.ticket.id, change.operation, change.updates["Stage"]) == ("B", "create", "BUILD")
+    # Once B writes that path too, it waits for A to land.
+    edit(ticket(root, "b"), "action: VERIFY", "action: DELETE")
+    assert refusal(root, ["B"], workers) == "A, B: overlapping Files"
+
+
+def test_a_wave_refuses_a_ticket_that_deletes_the_file_another_creates(root):
+    # red-first: exempt preservation; every action but VERIFY wrote before reads stopped counting, and still does
+    edit(ticket(root), "action: MODIFY", "action: CREATE")
+    edit(ticket(root, "b"), "action: MODIFY\n    path: b.py", "action: DELETE\n    path: a.py")
+    assert refusal(root, ["A", "B"], {"A": ("absent", {}), "B": ("absent", {})}) == "A, B: overlapping Files"
+
+
 WITH_REPORT: dict[str, Any] = {"current_report": b"report"}
 # problem: the returned ticket's worker, the files read beside Git, and why --gone may not resume it.
 RESUMES: dict[str, tuple[str, dict[str, Any], str]] = {
@@ -333,6 +375,9 @@ def test_files_must_stay_inside_the_feature_and_name_their_covering_tests(root):
     (root / "feature/link.py").symlink_to(root / "feature/target.py")
     edit(ticket(root, "b"), "b.py", "link.py")
     assert refusal(root, ["A", "B"], new) == f"symlink in owned path: {root}/feature/link.py"
+    # A path that leaves the feature is refused whether the ticket writes it or only reads it.
+    edit(ticket(root, "b"), "action: MODIFY\n    path: link.py", "action: VERIFY\n    path: ../outside")
+    assert refusal(root, ["A", "B"], new) == "B: unsafe Files path: ../outside"
 
 
 def test_a_landing_failure_authorizes_only_the_unchanged_patch(root):
