@@ -6,7 +6,6 @@ The tree is built once per pytest run, shared by every xdist worker, and cloned 
 import contextlib
 import importlib.util
 import os
-import re
 import shutil
 import signal
 import subprocess
@@ -16,6 +15,7 @@ from pathlib import Path
 from typing import Any
 
 import freebuff_stub
+import mwg_stub
 import pytest
 from secrets_box import Box, load_cli
 from shared_tree import clone_renamed
@@ -28,13 +28,6 @@ impact = importlib.util.module_from_spec(_spec)
 _spec.loader.exec_module(impact)
 # A real run takes seconds; this only keeps a hung bootstrap from stalling the suite.
 TIMEOUT = 300
-
-
-def mwg_version() -> str:
-    """MWG_VERSION in utils/lib/common.sh, the modern-web-guidance release mwg_status wants."""
-    found = re.search(r"^MWG_VERSION=(\S+)", (REPO / "utils/lib/common.sh").read_text(), re.M)
-    assert found, "utils/lib/common.sh sets no MWG_VERSION"
-    return found[1]
 
 
 class Sandbox:
@@ -80,7 +73,7 @@ class Sandbox:
         (self.bin / "cc-safety-net").symlink_to(os.path.relpath(cli, self.bin))
         self.stub("npm", "exit 0")
         # Answers mwg_status with the pinned version, so mwg_install never reaches npm.
-        self.stub("modern-web-guidance", f"echo {mwg_version()}")
+        self.stub("modern-web-guidance", mwg_stub.body())
         # home() answers the python-tooling check, so this is only a guard against a download.
         self.stub("uv", "exit 0")
         # utils/lib/skills.sh drives skillshare; without this stub a run would call the real binary against

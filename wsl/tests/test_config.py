@@ -1,7 +1,6 @@
 """Run the actual Linux entry point against disposable homes and vaults."""
 import json
 import os
-import re
 import shlex
 import shutil
 import subprocess
@@ -14,6 +13,8 @@ from typing import cast
 import pytest
 
 ROOT = Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(ROOT / "tests"))
+import mwg_stub  # noqa: E402
 
 
 class ConfigTests(unittest.TestCase):
@@ -51,9 +52,7 @@ class ConfigTests(unittest.TestCase):
         (guard / "dist/bin/cc-safety-net.js").chmod(0o755)
         (tools / "cc-safety-net").symlink_to(guard / "dist/bin/cc-safety-net.js")
         # Answers mwg_status with the pinned version, so mwg_install never reaches npm.
-        pinned = re.search(r"^MWG_VERSION=(\S+)", (ROOT / "utils/lib/common.sh").read_text(), re.M)
-        assert pinned
-        (tools / "modern-web-guidance").write_text(f"#!/bin/sh\necho {pinned[1]}\n")
+        (tools / "modern-web-guidance").write_text(f"#!/bin/sh\n{mwg_stub.body()}\n")
         (tools / "modern-web-guidance").chmod(0o755)
         # DT_PARENT marks the run as dt's apply step, so bootstrap's final dt up --record is skipped:
         # it would hash every component-owned file (all of skills/) into the ledger, reads this test
