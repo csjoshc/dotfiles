@@ -9,7 +9,8 @@ For installation and Paseo startup, see [native Linux setup](docs/linux-native.m
 Two or three agent sessions can share the Pi when most are idle or doing light work.
 Allow one heavy job across the host, including jobs launched by subagents or left running after disconnect.
 Agents should check the shared job list before starting a build and use the same host-wide queue for heavy jobs.
-With this repo's runner, use `longrun.sh status` to inspect jobs and `--serial ubuntu-heavy:1` when starting heavy work.
+Use `~/dotfiles/skills/shared/scripts/longrun.sh status` to inspect jobs.
+Run `~/dotfiles/skills/shared/scripts/longrun.sh` by its checkout path because it is outside the Pi shell's PATH.
 
 Give each long-running job a name and keep its log path and stop command.
 Wait for jobs you start to finish, or report the exact job, log, and stop command if the user asks to leave it running.
@@ -22,13 +23,33 @@ After work completes, clean up your own disposable build output once no job is u
   Check for jobs already running in other sessions before starting another compiler, full test suite, or container build.
 - Prefer a larger host when the build cannot fit with headroom for SSH, Tailscale, and Paseo.
   On a 4 GiB host, treat less than 2 GiB available RAM or a root filesystem at 80% as a reason to investigate before starting.
-- Use the repository's long-running command workflow to record output and exit status.
-  For a memory-heavy build, run the build command in a named user scope, for example with `systemd-run --user --scope --unit=project-build -p MemoryHigh=1536M -p MemoryMax=2G -- make -j1`.
-  These are starting limits for a 4 GiB host.
-  If a build hits its limit, stop the whole build scope, confirm its processes are gone, and keep the log.
-  Move the build to a larger host or reduce its memory use before another attempt.
-  The queue and limits apply only to jobs launched with those options.
-  https://www.freedesktop.org/software/systemd/man/latest/systemd.resource-control.html
+
+Run the build in the shared queue and a named, memory-limited user scope.
+
+```sh
+lr=~/dotfiles/skills/shared/scripts/longrun.sh
+"$lr" start project-build --serial ubuntu-heavy:1 -- \
+  systemd-run --user --scope --unit=project-build -p MemoryHigh=256M -p MemoryMax=256M -- make -j1
+```
+
+On the Pi, use this 256 MiB cap only when `free -m` shows at least 1280 MiB available.
+That leaves at least 1 GiB available for SSH, Tailscale, Paseo, and other processes at launch.
+The limits require the systemd user manager's `cgroup.controllers` file at `/sys/fs/cgroup/user.slice/user-<uid>.slice/user@<uid>.service/cgroup.controllers` to list `memory`.
+The queue and limits apply only to jobs launched with those options.
+https://www.freedesktop.org/software/systemd/man/latest/systemd.resource-control.html
+
+Replace `/path/to/build.log` with the log path printed by the start command.
+Wait for the result, inspect the queue, or stop the job as needed.
+
+```sh
+lr=~/dotfiles/skills/shared/scripts/longrun.sh
+"$lr" wait /path/to/build.log
+"$lr" status
+"$lr" stop /path/to/build.log
+```
+
+If a build hits its limit, stop the whole build scope, confirm its processes are gone, and keep the log.
+Move the build to a larger host or reduce its memory use before another attempt.
 
 ## After jobs and once a week
 
