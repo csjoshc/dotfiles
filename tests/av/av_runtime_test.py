@@ -1,5 +1,5 @@
 """av/runtime.py: the ACP adapters checked and installed at their pins, and the server's venv made with uv, with
-npm and uv stood in for. Pure."""
+npm and uv stood in for. Pure. What install and check do for the board client is in av_runtime_web_test.py."""
 
 import json
 import re
@@ -18,8 +18,11 @@ LOCKED = re.search(r'name = "cryptography"\nversion = "([^"]+)"', (PINS.parents[
 
 @pytest.fixture()
 def npm(tmp_path, monkeypatch):
-    """A runtime under tmp_path and an npm that installs each package of the lock at its locked version."""
+    """A runtime under tmp_path and an npm that installs each package of the lock at its locked version. The
+    board client's packages go under tmp_path too, and its build is a node that builds nothing."""
     monkeypatch.setattr(runtime, "home", lambda: tmp_path / "acp")
+    monkeypatch.setattr(runtime, "web_home", lambda: tmp_path / "web")
+    monkeypatch.setattr(runtime, "_node", lambda args, cwd: (0, ""))
     runs = []
 
     def ci(args, cwd):
@@ -59,9 +62,11 @@ def test_the_adapters_are_checked_and_installed_at_their_pins(npm, uv, tmp_path,
     assert [line.split()[:2] for line in capsys.readouterr().out.splitlines()][:2] == [["MISSING", name] for name in sorted(ADAPTERS)]
 
     assert runtime.main(["--install"]) == 0
-    assert [line.split()[0] for line in capsys.readouterr().out.splitlines()] == ["ok", "ok", "ok"]
-    [(args, cwd)] = npm
+    assert [line.split()[0] for line in capsys.readouterr().out.splitlines()] == ["ok", "ok", "ok", "ok"]
+    # The adapters first, then the board client's packages the same way.
+    [(args, cwd), web] = npm
     assert args[0] == "ci" and "--ignore-scripts" in args and cwd == tmp_path / "acp"
+    assert web == (args, tmp_path / "web")
     assert (cwd / "package-lock.json").read_bytes() == (PINS / "package-lock.json").read_bytes()
 
     codex = tmp_path / "acp" / "node_modules" / "@agentclientprotocol" / "codex-acp" / "package.json"
