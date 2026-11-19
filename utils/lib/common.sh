@@ -82,6 +82,11 @@ repo_roots() {
   REPO_ROOTS=("$REPLY")
   # REPO's own .git only: a copy of the repo inside some other checkout must not list that one's worktrees.
   [[ -e $REPO/.git ]] || return 0
+  # A git that cannot list them leaves REPO alone, so a link into a worktree elsewhere is skipped, not adopted.
+  git -C "$REPO" worktree list >/dev/null 2>&1 || {
+    echo "WARN     git cannot list the worktrees of $REPO; links into them are left alone"
+    return 0
+  }
   # -z: NUL-separated and unquoted, so a path with a quote or a newline still reads as itself.
   while IFS= read -r -d '' line; do
     [[ $line == "worktree "* ]] || continue
@@ -89,16 +94,24 @@ repo_roots() {
   done < <(git -C "$REPO" worktree list --porcelain -z 2>/dev/null)
 }
 
-# Whether link $1 leads, physically, under one of REPO_ROOTS, whether or not that path still exists. A link
-# through a directory link of the user's own into the checkout counts too: where it ends is what is owned.
+# Whether link $1 is this repo's own: where it leads, physically and whether or not that path still exists, is in
+# a checkout that is one of REPO_ROOTS. That checkout is the nearest directory around the target holding a .git,
+# so a clone nested in a root, or a worktree registered above other clones, owns nothing of theirs; with no .git
+# around it (a copy of the repo) it is the root the path lies under. A link through a directory link of the
+# user's own into the checkout counts too: where it ends is what is owned.
 _repo_owned() {
-  local root target
+  local root target dir
   [[ ${REPO_ROOTS+set} ]] || repo_roots || return 1
   _link_target_path "$1" || return 1
   _realdir "$REPLY" || return 1
-  target=$REPLY
+  target=$REPLY dir=$REPLY
+  while [[ $dir && ! -e $dir/.git ]]; do dir=${dir%/*}; done
   for root in "${REPO_ROOTS[@]}"; do
-    [[ $target/ != "$root"/* ]] || return 0
+    if [[ $dir ]]; then
+      [[ $dir != "$root" ]] || return 0
+    else
+      [[ $target/ != "$root"/* ]] || return 0
+    fi
   done
   return 1
 }

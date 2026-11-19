@@ -112,14 +112,18 @@ base_links_install() {
 
 # Repairs missing base links, and relinks one that points into this checkout or one of its worktrees (a
 # moved source, or a run from a worktree; link_to's adopt). A real file or a link anywhere else, another
-# clone included, is reported and left alone. Every base link ok counts toward success.
+# clone included, is reported and left alone. Every base link ok counts toward success; a link link_to failed
+# to make (its own error said why) is counted apart from one it left alone.
 fix_links() {
-  local i ok=0 skip=0
+  local i rc ok=0 skip=0 fail=0 failed=
   repo_roots || return 1
   for (( i = 0; i < ${#BASE_LINKS[@]}; i += 2 )); do
     abs_src "${BASE_LINKS[i]}"
-    if link_to "$REPLY" "${BASE_LINKS[i + 1]}" adopt; then ok=$((ok + 1)); else skip=$((skip + 1)); fi
+    rc=0
+    link_to "$REPLY" "${BASE_LINKS[i + 1]}" adopt || rc=$?
+    case $rc in 0) ok=$((ok + 1)) ;; 3) skip=$((skip + 1)) ;; *) fail=$((fail + 1)) ;; esac
   done
-  echo "base links ok=$ok skip=$skip"
-  (( skip == 0 ))
+  (( fail == 0 )) || failed=" fail=$fail"
+  echo "base links ok=$ok skip=$skip$failed"
+  (( skip + fail == 0 ))
 }
