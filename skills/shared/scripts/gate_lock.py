@@ -4,8 +4,9 @@ Usage: gate_lock.py [--report] [--slots N] <lock file> <gate name> <holder label
 The kernel drops an fcntl lock when the last process holding its fd exits, so a killed holder leaves
 no stale lock and no queue state to repair. A waiter prints `waiting for the <gate name> (held by
 <labels>)` once; with --report it also prints `waited <n>s for the <gate name>` when its turn comes.
---slots N makes the gate N wide: the lock files are <lock file>.1 .. .N and the first free one wins;
-waiters poll them twice a second, so there is no fairness beyond arrival order at that granularity.
+A single slot uses blocking flock, which serves queued waiters in arrival order on the tested kernels.
+Wider gates poll <lock file>.1 .. .N twice a second and do not preserve order.
+Longrun gives each user a separate gate by including the UID in the lock path.
 Callers: tests/container/run.sh (one container run per host) and longrun.sh --serial (N jobs of a
 class per host). A holder's children keep the fd: the container can outlive a killed run, so run.sh
 removes leftover containers once it holds the gate.
