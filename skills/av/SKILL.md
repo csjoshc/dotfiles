@@ -118,7 +118,7 @@ Each task shows one state, worked out on every read and never stored, and offers
 | Working | Its agent runs in the task's own worktree; the chip names the step, or says Working in the terminal | Reply, View changes, Open in terminal, Stop, Cancel |
 | Needs you | Its agent asks permission to run something, or ended its turn and waits for an answer | Allow and Deny on a permission, else Reply; View changes, Open in terminal, Stop, Cancel |
 | Failed | The agent did not start, or its turn ended in an error; the chip gives the cause in plain words | Try again, View changes, Cancel |
-| Stopped | Its work exists and no agent runs it (stopped, or the server or machine restarted) | Resume, Reply, View changes, Open in terminal, Cancel |
+| Stopped | Its work exists and no agent runs it (stopped, the server or machine went down, or a restart could not continue its conversation) | Resume, Reply, View changes, Open in terminal, Cancel |
 | In review | A pull request is open on its branch (or the one its `external_ref` names) | Merge (none for a draft), View changes, Reply, Open in terminal (Resume when no agent runs), Cancel |
 | Done | Closed any way but the board's Cancel: merged, landed, or closed by hand | none |
 | Cancelled | Cancelled from the board; its branch is kept | Reopen |
@@ -162,7 +162,10 @@ Freebuff has no ACP server; it is to join later as a row hosted in a Rex tab.
 A started agent is told the task, its worktree and branch, to change nothing outside them, and that when the work is complete and its tests pass it commits, pushes the branch and opens a pull request against the base; the task then shows In review.
 While it runs, the server moves the bead's update time once an hour, so the sweep never releases its claim.
 A Reply, a comment on its View changes page and a permission answer reach the agent's session: over ACP while the server holds it, and through the harness's own delivery (as for any av request) while it is open in a terminal.
-A running turn holds back the av server's restart onto new code; a restart that happens anyway ends the agents, and their tasks show Stopped until Resume.
+A running turn holds back the av server's restart onto new code.
+A restart reattaches the agents: the new server process continues each conversation with no new message, so the board shows no change.
+A task shows Stopped after a restart only when its conversation could not be continued (the harness cannot, the agent refuses, or the worktree is gone); the server log names the task and why, and Resume continues it as usual.
+A server that stops for any other reason ends its agents, and their tasks show Stopped until Resume.
 A finding's button in Needs attention runs its one `bd` fix at one press: a close, `bd reclaim --id <id>` for a quiet claim, or `bd update <id> --status open --assignee "" --force` for a quiet task in progress that carries no lease.
 A `c`-pick on a graph node, a table row or the task details lands the bead id in the request (its `name`); answer it by acting on the bead with `bd`, not by editing the page.
 The graph and the table run in dependency order (`bd dep add <later> <earlier>`), a live parent gets a tab of its own, and the task details link the ticket file a bead names (`bd update <id> --spec-id <path.md>`).

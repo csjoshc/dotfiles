@@ -457,9 +457,9 @@ class Agent:
     """One agent process and its one session. Its reader thread takes every message the agent sends; its
     turn thread runs the prompts, one at a time."""
 
-    def __init__(self, project: str, bead: str, harness: str, process: Any, on_change: Callable[[str], None] | None,
-                 on_alive: Callable[[str], None] | None) -> None:
-        self.project, self.bead, self.harness, self.process = project, bead, harness, process
+    def __init__(self, project: str, bead: str, harness: str, worktree: str, process: Any,
+                 on_change: Callable[[str], None] | None, on_alive: Callable[[str], None] | None) -> None:
+        self.project, self.bead, self.harness, self.worktree, self.process = project, bead, harness, worktree, process
         self.on_change, self.on_alive = on_change, on_alive
         self.session = ""
         self.caps: dict[str, Any] = {}
@@ -773,7 +773,7 @@ def _open(project: Path, bead: str, harness: str, worktree: Path, on_change: Cal
         process = _spawn(row, Path(worktree))
     except OSError as e:
         return Refusal(f"{harness} could not start: {e.strerror or e}")
-    agent = Agent(key[0], bead, harness, process, on_change, on_alive)
+    agent = Agent(key[0], bead, harness, str(worktree), process, on_change, on_alive)
     with _TABLE:
         _TASKS[key] = agent
     agent.begin()
@@ -876,6 +876,23 @@ def resume(project: Path, bead: str, worktree: Path, session: str, harness: str,
     return session, how
 
 
+def reattach(project: Path, bead: str, worktree: Path, session: str, harness: str,
+             on_change: Callable[[str], None] | None = None,
+             on_alive: Callable[[str], None] | None = None) -> str | Refusal:
+    """Continue a session a server that handed over held (`live`), as `resume` does with no text: "resume"
+    or "load", or why not. A session that cannot be continued leaves its task with no agent, so it shows
+    Stopped, as it would have after the restart, and Resume continues it as before."""
+    got = resume(project, bead, worktree, session, harness, "", on_change, on_alive)
+    if not isinstance(got, Refusal):
+        return got[1]
+    with _TABLE:
+        agent = _TASKS.get((_key(project), bead))
+    if agent and agent.ended.is_set():
+        _forget(agent)
+        agent._call(on_change)
+    return got
+
+
 def send(session: str, text: str) -> Refusal | None:
     """Prompt a held session; during a turn the text goes next."""
     agent = _holding(session)
@@ -932,6 +949,15 @@ def end_all(grace: float = TERM_WAIT) -> None:
             agent.process.terminate()
             if not agent.ended.wait(TERM_WAIT):
                 agent.process.kill()
+
+
+def live() -> list[dict[str, str]]:
+    """The agents this process holds that run and have a session: what a server that hands over records,
+    for the next one to `reattach`."""
+    with _TABLE:
+        agents = list(_TASKS.values())
+    return [{"project": a.project, "bead": a.bead, "harness": a.harness, "session": a.session, "worktree": a.worktree}
+            for a in agents if a.session and not a.ended.is_set()]
 
 
 def holds(session: str) -> bool:

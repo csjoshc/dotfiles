@@ -1784,3 +1784,23 @@ def test_a_create_bd_cannot_answer_is_an_answer(tracker: Tracker, host: Host, mo
 for _name, _test in list(globals().items()):
     if _name.startswith("test_") and _name != "test_view_changes_shows_the_live_diff_bound_to_the_tasks_agent":
         pytest.mark.pure(_test)
+
+
+def test_a_reattached_agent_keeps_its_heartbeat(tracker: Tracker, host: Host, monkeypatch: pytest.MonkeyPatch):
+    monkeypatch.setattr(act, "_now", lambda: tracker.bd.now)
+    bead = tracker.bd.create("one task")
+    assert act.step(tracker.project, "start", bead).done
+    held = host.agent(bead)
+    host.end_all()  # the server hands over: every agent it held ends
+    changed: list[Path] = []
+
+    got = act.reattach(tracker.project, bead, held["harness"], held["session"], Path(held["worktree"]), changed.append)
+
+    assert got == "load"
+    back = host.agent(bead)
+    assert back["session"] == held["session"] and back["texts"] == [""]  # continued with no prompt
+    tracker.bd.pass_time(minutes=61)
+    before = tracker.bd.beads[bead]["updated_at"]
+    back["alive"](bead)
+    assert tracker.bd.beads[bead]["updated_at"] != before
+    assert meta(tracker, bead)["av_touched"] == tracker.bd.now.isoformat()

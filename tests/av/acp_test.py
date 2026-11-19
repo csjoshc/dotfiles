@@ -457,3 +457,61 @@ def test_every_row_is_a_harness_av_knows():
     from avlib import harness
 
     assert {row.binary for row in acp.HARNESSES.values()} <= set(harness.NAMES) and acp.DEFAULT in acp.HARNESSES
+
+
+def test_reattach_continues_a_session_with_no_prompt(monkeypatch, tmp_path):
+    project = tmp_path / "repo"
+    worktrees = {bead: project / ".worktrees" / bead for bead in ("p-1", "p-2", "p-3")}
+    fakes = {bead: FakeAgent(session=f"sess-{bead[-1]}") for bead in worktrees}
+    by_cwd = {str(worktrees[bead]): fakes[bead] for bead in worktrees}
+    monkeypatch.setattr(acp, "_spawn", lambda row, cwd: by_cwd[str(cwd)].spawn(row, cwd))
+    try:
+        for bead, worktree in worktrees.items():
+            worktree.mkdir(parents=True)
+            acp.start(project, bead, worktree, f"brief {bead}", "devin")
+        until("the briefs end", lambda: acp.statuses(project) == dict.fromkeys(worktrees, {"status": "idle"}))
+        assert acp.stop("sess-3") is None  # an agent that ended is not listed
+
+        listed = sorted(acp.live(), key=lambda held: held["bead"])
+        assert listed == [
+            {"project": str(project.resolve()), "bead": bead, "harness": "devin", "session": f"sess-{bead[-1]}",
+             "worktree": str(worktrees[bead])}
+            for bead in ("p-1", "p-2")
+        ]
+
+        acp.end_all(0.5)
+        assert acp.live() == [] and acp.statuses(project) == {}
+        assert acp.reattach(project, "p-1", worktrees["p-1"], "sess-1", "devin") == "resume"
+        fake = fakes["p-1"]
+        assert len(fake.spawned) == 2 and fake.spawned[1][0].poll() is None
+        assert fake.methods()[-2:] == ["initialize", "session/resume"]
+        assert dict(fake.seen)["session/resume"]["sessionId"] == "sess-1"
+        time.sleep(0.05)
+        assert fake.prompts() == ["brief p-1"]
+        assert acp.statuses(project) == {"p-1": {"status": "idle"}}
+        assert [held["bead"] for held in acp.live()] == ["p-1"]
+    finally:
+        acp.end_all(0.5)
+
+
+class Forgetful(FakeAgent):
+    """An agent that advertises resume but no longer has the session asked for."""
+
+    def _answer(self, process, rid, method, params):
+        if method == "session/resume":
+            return process.say({"jsonrpc": "2.0", "id": rid, "error": {"code": -32002, "message": "Session not found"}})
+        return super()._answer(process, rid, method, params)
+
+
+def test_a_reattach_the_agent_refuses_leaves_the_task_with_no_agent(monkeypatch, task):
+    fake = Forgetful()
+    monkeypatch.setattr(acp, "_spawn", fake.spawn)
+    changes = []
+
+    said = acp.reattach(task["project"], "p-1", task["worktree"], "sess-1", "devin",
+                        on_change=lambda bead: changes.append(status(task)))
+
+    assert isinstance(said, acp.Refusal) and "Session not found" in said.said
+    assert status(task) is None and acp.live() == []
+    assert fake.process.ended.is_set() and "session/prompt" not in fake.methods()
+    assert changes[-1] is None  # the board's last refresh shows the task Stopped, not Failed

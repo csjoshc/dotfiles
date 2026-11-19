@@ -13,13 +13,15 @@ Every board among the pages is refreshed every few minutes (sweep_boards), open 
 When its code on disk changed and no request and no agent's turn is in flight, the server hands its
 listening sockets to a process running the new code and leaves once that one serves (restart_when_idle).
 It owns the agent process of each task it started (acp.py) for its life: leaving ends them, and their
-tasks show Stopped until resumed. GET /api/tasks answers their statuses to a board's watcher.
+tasks show Stopped until resumed. A handover first records the live ones, and the next process continues
+their sessions with no prompt (reattach_agents). GET /api/tasks answers their statuses to a board's watcher.
 """
 
 from __future__ import annotations
 
 import io
 import json
+import os
 import queue
 import socket
 import threading
@@ -387,7 +389,7 @@ def restart_when_idle(wait: float = 0.0) -> None:
     """Hand over to a process running the code on disk, when that is not the code this one runs and no
     request and no agent's turn is in flight (`in_flight`); the watch asks every second. The next process is started on this one's
     listening sockets, and this one serves until that one says it serves: then it accepts nothing more,
-    answers what it had taken, and leaves, ending its agents (`serve`). A start that fails is said once in the log, and this
+    answers what it had taken, and leaves; that one continues its agents (`leave`). A start that fails is said once in the log, and this
     process stays as it was. With requests in flight it looks again for `wait` seconds, for the moment
     between two of them: pages that ask without pause would otherwise hold a restart back for good."""
     global _REFUSED
@@ -410,6 +412,76 @@ def restart_when_idle(wait: float = 0.0) -> None:
     while _FLYING:  # the requests it took; a turn begun since is cut as the agents end with this process
         time.sleep(0.02)
     _RETIRED.set()
+
+
+# The agents a process that handed over held, in av's state directory: {"at": epoch seconds, "agents": acp.live()}.
+RECORD = "agents.json"
+_HELD = ("project", "bead", "harness", "session", "worktree")
+
+
+def leave() -> None:
+    """End every agent this process holds, as it leaves. After a handover the live ones are noted first, and
+    their record is written once they have ended, so the next process never continues a session this one
+    still has open. Leaving any other way records nothing."""
+    held = acp.live() if _RETIRED.is_set() else []
+    acp.end_all()
+    if not held:
+        return
+    path = core.state_dir() / RECORD
+    try:
+        path.with_suffix(".tmp").write_text(json.dumps({"at": time.time(), "agents": held}))
+        os.replace(path.with_suffix(".tmp"), path)
+    except OSError as e:
+        print(f"av: the agents were not recorded for the next process: {e}", flush=True)
+
+
+def _held(path: Path) -> list[dict[str, str]]:
+    """The agents a record names, the record removed. A record older than a handover's patience, or one that
+    cannot be read, is said in the log and names none: it never starts an agent."""
+    try:
+        text = path.read_text()
+    except FileNotFoundError:
+        return []
+    except OSError as e:
+        text = f"unreadable: {e}"
+    path.unlink(missing_ok=True)
+    try:
+        said = json.loads(text)
+    except ValueError:
+        said = None
+    at, agents = (said.get("at"), said.get("agents")) if isinstance(said, dict) else (None, None)
+    if not isinstance(agents, list) or not isinstance(at, int | float) or not all(
+            isinstance(agent, dict) and all(isinstance(agent.get(k), str) and agent[k] for k in _HELD) for agent in agents):
+        print(f"av: {path} could not be read; no agent was reattached", flush=True)
+        return []
+    if time.time() - at > restart.PATIENCE:
+        print(f"av: {path} is older than a handover; no agent was reattached", flush=True)
+        return []
+    return agents
+
+
+def _reattach(agent: dict[str, str]) -> None:
+    got = act.reattach(Path(agent["project"]), agent["bead"], agent["harness"], agent["session"],
+                       Path(agent["worktree"]), board_changed)
+    if isinstance(got, acp.Refusal):
+        print(f"av: {agent['bead']} was not reattached ({got.said}); it shows Stopped, and Resume continues it", flush=True)
+
+
+def reattach_agents(wait: float = 0.0) -> None:
+    """Continue the agents the process that handed over to this one held (`leave`), each through act.reattach
+    on a thread of its own, and return once each is back or refused. That process writes its record after
+    this one serves, as it leaves, so a handover's next process waits up to `wait` seconds for it."""
+    path = core.state_dir() / RECORD
+    until = time.monotonic() + wait
+    while not (held := _held(path)):
+        if time.monotonic() >= until:
+            return
+        time.sleep(0.05)
+    started = [threading.Thread(target=_reattach, args=(agent,), daemon=True) for agent in held]
+    for thread in started:
+        thread.start()
+    for thread in started:
+        thread.join()
 
 
 class _Handler(BaseHTTPRequestHandler):
@@ -997,11 +1069,13 @@ def listen(inherited: Sequence[int] = ()) -> list[ThreadingHTTPServer]:
 
 def serve(inherited: Sequence[int] = (), serving: Callable[[], None] = lambda: None) -> None:
     """Serve until stopped, or until a restart handed over. `serving` is called once the listeners answer.
-    Leaving ends every agent this process started."""
+    Leaving ends every agent this process holds; a handover leaves them to the next process (`leave`)."""
     acp.host()
     for s in listen(inherited):
         threading.Thread(target=s.serve_forever, daemon=True).start()
     serving()
+    # Taken over from a process that is still leaving: its record of the agents comes within its patience.
+    threading.Thread(target=reattach_agents, args=(restart.PATIENCE if inherited else 0.0,), daemon=True).start()
     threading.Thread(target=watch_loop, daemon=True).start()
     threading.Thread(target=board_loop, daemon=True).start()
     sweep_interrupted()
@@ -1013,4 +1087,4 @@ def serve(inherited: Sequence[int] = (), serving: Callable[[], None] = lambda: N
     except KeyboardInterrupt:
         pass
     finally:
-        acp.end_all()
+        leave()

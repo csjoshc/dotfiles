@@ -368,6 +368,16 @@ def _callbacks(project: Path, changed: Callable[[Path], None]) -> dict[str, Call
     return {"on_change": lambda bead: changed(project), "on_alive": lambda bead: _alive(project, bead)}
 
 
+def reattach(project: Path, bead: str, harness: str, session: str, worktree: Path,
+             changed: Callable[[Path], None]) -> str | acp.Refusal:
+    """Continue a task's agent that a server handing over held, with no prompt and the callbacks a board start
+    gives: "resume" or "load", or why not. A worktree that is gone is not brought back here: the task shows
+    Stopped, and Resume brings it back as it continues the task."""
+    if not Path(worktree).is_dir():
+        return acp.Refusal(f"its worktree {worktree} is gone")
+    return acp.reattach(project, bead, Path(worktree), session, harness, **_callbacks(project, changed))
+
+
 def _bound(project: Path, run: runs.Run, bead: str, session: str) -> None:
     """A task's agent has its session: record it, and bind the task's subject to it, so av requests on the
     task reach the agent. A task cancelled while its agent was starting has its agent stopped instead."""
