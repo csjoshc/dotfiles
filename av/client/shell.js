@@ -2,12 +2,13 @@
 // passage they select or an element they click. The shell of a markdown doc, of an HTML page and of
 // an app all load it. A doc's text is in the shell, and what is pointed at is read here; an HTML page
 // or an app runs in a frame on another origin, and its bridge (bridge.js) reports it from there. Only
-// this file files a request, and only it has the server run a step of a board or merge a pull request.
+// this file files a request, and only it has the server run a step of a board, start or cancel a task
+// from the panel, or merge a pull request.
 
 import {
-  MERGE, answeredMessage, bridgeMessage, confirmBody, cutPassage, drawMarks, highlightMessage, initMessage, isMerge,
-  keepsRoute, mergeOf, modeMessage, onMoved, pickKey, pickTarget, quoteRequest, readElement, requestFor, shownText,
-  stepBody, takesAsk, themeMessage,
+  MERGE, answeredMessage, bridgeMessage, cancelBody, cancelPlanOf, cancelSays, confirmBody, cutPassage, drawMarks,
+  highlightMessage, initMessage, keepsRoute, mergeOf, modeMessage, onMoved, pickKey, pickTarget, quoteRequest,
+  readElement, requestFor, sectionOf, shownText, startBody, startPlanOf, stepBody, takesAsk, themeMessage,
 } from "./capture.js";
 
 // The server serves this file from /p/<signed id>/client/, so its own URL names the page it
@@ -524,6 +525,95 @@ if (frame) {
     cancel.textContent = "Close";
     confirmed.over = true;
   });
+
+  // The Start and Cancel sections of the panel, beside the merge's and built as it is: a press on the
+  // board's Start, Trust and start or Cancel only opens one for its bead, the section shows what the server
+  // read for it, and nothing runs until its own button is pressed, after SETTLE_MS. Start's section is
+  // where the harness is picked; Cancel's lists what a Cancel will stop, close, remove and keep.
+  const section = (selector, plan, show) => {
+    const el = document.querySelector(selector);
+    const said = el.querySelector(".av-said");
+    const go = el.querySelector(".av-confirm");
+    const close = el.querySelector(".av-close");
+    // What the section is open for, {bead, plan, over}, as `merging` is for the merge's.
+    let open = null;
+    close.addEventListener("click", () => { open = null; el.hidden = true; });
+    const opening = async (bead) => {
+      if (open && !open.over) return;
+      const opened = open = { bead, plan: null, over: false };
+      said.textContent = "Reading the task…";
+      go.hidden = true;
+      close.disabled = false;
+      el.hidden = false;
+      unfold();
+      const got = await post(plan.route, { bead });
+      if (open !== opened) return;
+      const read = got.ok ? plan.read(bead, got.answer) : null;
+      if (!read) {
+        said.textContent = `Nothing to do: ${got.ok ? "the server's answer was not what this section shows" : got.said}.`;
+        opened.over = true;
+        return;
+      }
+      opened.plan = read;
+      show(el, read, said, go);
+      go.disabled = true;
+      go.hidden = false;
+      setTimeout(() => { if (open === opened) go.disabled = false; }, SETTLE_MS);
+    };
+    go.addEventListener("click", async () => {
+      const pressed = open;
+      if (!pressed?.plan || pressed.over) return;
+      go.disabled = close.disabled = true;
+      const got = await post("act", plan.body(el, pressed.plan));
+      said.textContent = got.ok && typeof got.answer?.said === "string" ? got.answer.said || (got.answer.done ? "Done." : "Not done.")
+        : `Not done: ${got.said}.`;
+      go.hidden = true;
+      close.disabled = false;
+      pressed.over = true;
+    });
+    return opening;
+  };
+  const picker = document.querySelector("#av-harness");
+  // The button and the line under the picker follow the harness picked: Trust and start, naming the
+  // folder, for one that asks to trust it first.
+  const showPick = (starting, said, go) => {
+    const folder = Object.hasOwn(starting.trust, picker.value) ? starting.trust[picker.value] : null;
+    go.textContent = folder === null ? "Start" : "Trust and start";
+    said.textContent = folder === null ? "Nothing starts until you press Start."
+      : `${picker.value} does not trust ${folder} yet: Trust and start lets it work there.`;
+  };
+  let startFor = null;
+  picker.addEventListener("change", () => {
+    const el = picker.closest("section");
+    if (startFor) showPick(startFor, el.querySelector(".av-said"), el.querySelector(".av-confirm"));
+  });
+  const openStart = section("#av-start-task", {
+    route: "start-plan", read: startPlanOf, body: (el, starting) => startBody(starting, picker.value),
+  }, (el, starting, said, go) => {
+    // Each harness as an option, as text; one that cannot start here is shown disabled with why.
+    picker.replaceChildren(...starting.harnesses.map((row) => {
+      const option = document.createElement("option");
+      option.value = row.name;
+      option.textContent = row.available ? `${row.name}: ${row.available}` : row.name;
+      option.disabled = Boolean(row.available);
+      return option;
+    }));
+    const usable = starting.harnesses.filter((row) => !row.available).map((row) => row.name);
+    picker.value = usable.includes(starting.chosen) ? starting.chosen : usable[0] ?? "";
+    startFor = starting;
+    showPick(starting, said, go);
+  });
+  const openCancel = section("#av-cancel-task", {
+    route: "cancel-plan", read: cancelPlanOf, body: (el, cancelling) => cancelBody(cancelling),
+  }, (el, cancelling, said) => {
+    el.querySelector(".av-plan").replaceChildren(...cancelSays(cancelling).map((line) => {
+      const li = document.createElement("li");
+      li.textContent = line;
+      return li;
+    }));
+    said.textContent = "Nothing is stopped, closed or removed until you press Confirm cancel.";
+  });
+
   const opened = new URL(address).pathname;
   const unavailable = document.querySelector("#av-unavailable");
   // Each document the frame loads says `ready` once, around the frame's load event. A load with no
@@ -545,9 +635,10 @@ if (frame) {
       // With the toggle on, the bridge reports that click as a pick and never as an ask.
       // Only from the board itself: a file a link took the frame to runs and asks for nothing.
       if (picking || !takesAsk(message.route, opened)) return;
-      // A step is run by the server, from its verb and its bead alone. A press on Merge files nothing
-      // and merges nothing: it opens the panel's merge section for its bead, and nothing else it says is used.
-      if (isMerge(message)) openMerge(message.ask.bead);
+      // A step is run by the server, from its verb and its bead alone. A press on Merge, Start, Trust and
+      // start or Cancel runs nothing: it opens the panel's section for its bead, and nothing else it says is used.
+      const opens = { merge: openMerge, start: openStart, cancel: openCancel }[sectionOf(message)];
+      if (opens) opens(message.ask.bead);
       else run(stepBody(message));
     } else if (message.type === "ready") {
       if (waiting) { clearTimeout(waiting); waiting = 0; } else unmatched = true;

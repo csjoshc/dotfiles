@@ -26,7 +26,8 @@
    "a",
    "epic"
   ],
-  "metadata": {}
+  "metadata": {},
+  "reasons": {}
  },
  {
   "call": "update a --status in_progress",
@@ -54,7 +55,8 @@
   "ready": [
    "epic"
   ],
-  "metadata": {}
+  "metadata": {},
+  "reasons": {}
  },
  {
   "call": "reclaim --id a",
@@ -82,7 +84,8 @@
   "ready": [
    "epic"
   ],
-  "metadata": {}
+  "metadata": {},
+  "reasons": {}
  },
  {
   "call": "unclaim a",
@@ -110,7 +113,8 @@
   "ready": [
    "epic"
   ],
-  "metadata": {}
+  "metadata": {},
+  "reasons": {}
  },
  {
   "call": "update a --claim",
@@ -138,7 +142,8 @@
   "ready": [
    "epic"
   ],
-  "metadata": {}
+  "metadata": {},
+  "reasons": {}
  },
  {
   "call": "update a --status open --assignee  --force",
@@ -167,7 +172,8 @@
    "a",
    "epic"
   ],
-  "metadata": {}
+  "metadata": {},
+  "reasons": {}
  },
  {
   "call": "update a --status open --assignee  --force",
@@ -196,7 +202,8 @@
    "a",
    "epic"
   ],
-  "metadata": {}
+  "metadata": {},
+  "reasons": {}
  },
  {
   "call": "update a --status in_progress --assignee someone",
@@ -224,7 +231,8 @@
   "ready": [
    "epic"
   ],
-  "metadata": {}
+  "metadata": {},
+  "reasons": {}
  },
  {
   "call": "update a --claim",
@@ -252,7 +260,8 @@
   "ready": [
    "epic"
   ],
-  "metadata": {}
+  "metadata": {},
+  "reasons": {}
  },
  {
   "call": "update a --status open --assignee  --force",
@@ -281,7 +290,8 @@
    "a",
    "epic"
   ],
-  "metadata": {}
+  "metadata": {},
+  "reasons": {}
  },
  {
   "call": "update a --claim",
@@ -309,7 +319,8 @@
   "ready": [
    "epic"
   ],
-  "metadata": {}
+  "metadata": {},
+  "reasons": {}
  },
  {
   "call": "reclaim --id a",
@@ -337,7 +348,8 @@
   "ready": [
    "epic"
   ],
-  "metadata": {}
+  "metadata": {},
+  "reasons": {}
  },
  {
   "call": "update a --status in_progress",
@@ -365,7 +377,8 @@
   "ready": [
    "epic"
   ],
-  "metadata": {}
+  "metadata": {},
+  "reasons": {}
  },
  {
   "call": "update a --claim",
@@ -393,7 +406,8 @@
   "ready": [
    "epic"
   ],
-  "metadata": {}
+  "metadata": {},
+  "reasons": {}
  },
  {
   "call": "note a half way",
@@ -421,7 +435,8 @@
   "ready": [
    "epic"
   ],
-  "metadata": {}
+  "metadata": {},
+  "reasons": {}
  },
  {
   "call": "note a ",
@@ -449,7 +464,8 @@
   "ready": [
    "epic"
   ],
-  "metadata": {}
+  "metadata": {},
+  "reasons": {}
  },
  {
   "call": "unclaim a",
@@ -478,7 +494,8 @@
    "a",
    "epic"
   ],
-  "metadata": {}
+  "metadata": {},
+  "reasons": {}
  },
  {
   "call": "unclaim a",
@@ -507,7 +524,8 @@
    "a",
    "epic"
   ],
-  "metadata": {}
+  "metadata": {},
+  "reasons": {}
  },
  {
   "call": "undefer a",
@@ -536,7 +554,8 @@
    "a",
    "epic"
   ],
-  "metadata": {}
+  "metadata": {},
+  "reasons": {}
  },
  {
   "call": "defer a",
@@ -564,7 +583,8 @@
   "ready": [
    "epic"
   ],
-  "metadata": {}
+  "metadata": {},
+  "reasons": {}
  },
  {
   "call": "defer a",
@@ -592,7 +612,8 @@
   "ready": [
    "epic"
   ],
-  "metadata": {}
+  "metadata": {},
+  "reasons": {}
  },
  {
   "call": "update a --claim",
@@ -620,7 +641,8 @@
   "ready": [
    "epic"
   ],
-  "metadata": {}
+  "metadata": {},
+  "reasons": {}
  },
  {
   "call": "undefer a",
@@ -649,7 +671,8 @@
    "a",
    "epic"
   ],
-  "metadata": {}
+  "metadata": {},
+  "reasons": {}
  },
  {
   "call": "reclaim --id a",
@@ -678,7 +701,8 @@
    "a",
    "epic"
   ],
-  "metadata": {}
+  "metadata": {},
+  "reasons": {}
  },
  {
   "call": "update b --claim",
@@ -707,7 +731,8 @@
    "a",
    "epic"
   ],
-  "metadata": {}
+  "metadata": {},
+  "reasons": {}
  },
  {
   "call": "defer b",
@@ -736,7 +761,8 @@
    "a",
    "epic"
   ],
-  "metadata": {}
+  "metadata": {},
+  "reasons": {}
  },
  {
   "call": "undefer b",
@@ -765,7 +791,8 @@
    "a",
    "epic"
   ],
-  "metadata": {}
+  "metadata": {},
+  "reasons": {}
  },
  {
   "call": "update b --claim",
@@ -794,7 +821,8 @@
    "a",
    "epic"
   ],
-  "metadata": {}
+  "metadata": {},
+  "reasons": {}
  },
  {
   "call": "close b --reason x",
@@ -823,7 +851,8 @@
    "a",
    "epic"
   ],
-  "metadata": {}
+  "metadata": {},
+  "reasons": {}
  },
  {
   "call": "close epic --reason x",
@@ -852,7 +881,8 @@
    "a",
    "epic"
   ],
-  "metadata": {}
+  "metadata": {},
+  "reasons": {}
  },
  {
   "call": "update a --claim",
@@ -880,7 +910,8 @@
   "ready": [
    "epic"
   ],
-  "metadata": {}
+  "metadata": {},
+  "reasons": {}
  },
  {
   "call": "close a --reason ",
@@ -908,7 +939,10 @@
   "ready": [
    "epic"
   ],
-  "metadata": {}
+  "metadata": {},
+  "reasons": {
+   "a": "Closed"
+  }
  },
  {
   "call": "unclaim a",
@@ -936,7 +970,10 @@
   "ready": [
    "epic"
   ],
-  "metadata": {}
+  "metadata": {},
+  "reasons": {
+   "a": "Closed"
+  }
  },
  {
   "call": "update a --claim",
@@ -964,7 +1001,10 @@
   "ready": [
    "epic"
   ],
-  "metadata": {}
+  "metadata": {},
+  "reasons": {
+   "a": "Closed"
+  }
  },
  {
   "call": "reopen a",
@@ -993,7 +1033,8 @@
    "a",
    "epic"
   ],
-  "metadata": {}
+  "metadata": {},
+  "reasons": {}
  },
  {
   "call": "reopen a",
@@ -1022,7 +1063,8 @@
    "a",
    "epic"
   ],
-  "metadata": {}
+  "metadata": {},
+  "reasons": {}
  },
  {
   "call": "close a --reason done",
@@ -1050,7 +1092,10 @@
   "ready": [
    "epic"
   ],
-  "metadata": {}
+  "metadata": {},
+  "reasons": {
+   "a": "done"
+  }
  },
  {
   "call": "undefer a",
@@ -1078,7 +1123,10 @@
   "ready": [
    "epic"
   ],
-  "metadata": {}
+  "metadata": {},
+  "reasons": {
+   "a": "done"
+  }
  },
  {
   "call": "defer a",
@@ -1106,7 +1154,8 @@
   "ready": [
    "epic"
   ],
-  "metadata": {}
+  "metadata": {},
+  "reasons": {}
  },
  {
   "call": "close a --reason done",
@@ -1134,7 +1183,10 @@
   "ready": [
    "epic"
   ],
-  "metadata": {}
+  "metadata": {},
+  "reasons": {
+   "a": "done"
+  }
  },
  {
   "call": "close b --reason done",
@@ -1162,7 +1214,11 @@
   "ready": [
    "epic"
   ],
-  "metadata": {}
+  "metadata": {},
+  "reasons": {
+   "a": "done",
+   "b": "done"
+  }
  },
  {
   "call": "close epic --reason all children closed",
@@ -1188,7 +1244,12 @@
    ]
   },
   "ready": [],
-  "metadata": {}
+  "metadata": {},
+  "reasons": {
+   "a": "done",
+   "b": "done",
+   "epic": "all children closed"
+  }
  },
  {
   "call": "reopen epic",
@@ -1216,7 +1277,11 @@
   "ready": [
    "epic"
   ],
-  "metadata": {}
+  "metadata": {},
+  "reasons": {
+   "a": "done",
+   "b": "done"
+  }
  },
  {
   "call": "update a --status in_progress",
@@ -1244,7 +1309,10 @@
   "ready": [
    "epic"
   ],
-  "metadata": {}
+  "metadata": {},
+  "reasons": {
+   "b": "done"
+  }
  },
  {
   "call": "defer a",
@@ -1272,7 +1340,10 @@
   "ready": [
    "epic"
   ],
-  "metadata": {}
+  "metadata": {},
+  "reasons": {
+   "b": "done"
+  }
  },
  {
   "call": "update a --status in_progress",
@@ -1300,7 +1371,10 @@
   "ready": [
    "epic"
   ],
-  "metadata": {}
+  "metadata": {},
+  "reasons": {
+   "b": "done"
+  }
  },
  {
   "call": "update a --status open --assignee  --force",
@@ -1329,7 +1403,10 @@
    "a",
    "epic"
   ],
-  "metadata": {}
+  "metadata": {},
+  "reasons": {
+   "b": "done"
+  }
  },
  {
   "call": "prune --older-than 90d --force",
@@ -1358,7 +1435,10 @@
    "a",
    "epic"
   ],
-  "metadata": {}
+  "metadata": {},
+  "reasons": {
+   "b": "done"
+  }
  },
  {
   "call": "prune --older-than 0d --force",
@@ -1387,7 +1467,10 @@
    "a",
    "epic"
   ],
-  "metadata": {}
+  "metadata": {},
+  "reasons": {
+   "b": "done"
+  }
  },
  {
   "call": "prune --older-than 90d --dry-run --json",
@@ -1416,7 +1499,10 @@
    "a",
    "epic"
   ],
-  "metadata": {}
+  "metadata": {},
+  "reasons": {
+   "b": "done"
+  }
  },
  {
   "call": "export -o @nowhere/tracker.jsonl",
@@ -1445,7 +1531,10 @@
    "a",
    "epic"
   ],
-  "metadata": {}
+  "metadata": {},
+  "reasons": {
+   "b": "done"
+  }
  },
  {
   "call": "export -o @tracker.jsonl",
@@ -1474,7 +1563,10 @@
    "a",
    "epic"
   ],
-  "metadata": {}
+  "metadata": {},
+  "reasons": {
+   "b": "done"
+  }
  },
  {
   "call": "update a --set-metadata todo_touched=2026-11-18T10:00:00Z",
@@ -1507,6 +1599,9 @@
    "a": {
     "todo_touched": "2026-11-18T10:00:00Z"
    }
+  },
+  "reasons": {
+   "b": "done"
   }
  },
  {
@@ -1542,6 +1637,9 @@
     "av_branch": "task/a",
     "todo_touched": "2026-11-18T10:00:00Z"
    }
+  },
+  "reasons": {
+   "b": "done"
   }
  },
  {
@@ -1577,6 +1675,9 @@
     "av_branch": "task/a",
     "todo_touched": "2026-11-18T10:00:00Z"
    }
+  },
+  "reasons": {
+   "b": "done"
   }
  },
  {
@@ -1614,6 +1715,9 @@
     "av_session": 7,
     "todo_touched": "2026-11-18T10:00:00Z"
    }
+  },
+  "reasons": {
+   "b": "done"
   }
  },
  {
@@ -1652,6 +1756,9 @@
     "av_worktree": "01",
     "todo_touched": "2026-11-18T10:00:00Z"
    }
+  },
+  "reasons": {
+   "b": "done"
   }
  },
  {
@@ -1689,6 +1796,9 @@
     "av_worktree": "01",
     "todo_touched": "2026-11-18T10:00:00Z"
    }
+  },
+  "reasons": {
+   "b": "done"
   }
  },
  {
@@ -1726,6 +1836,9 @@
     "av_worktree": "01",
     "todo_touched": "2026-11-18T10:00:00Z"
    }
+  },
+  "reasons": {
+   "b": "done"
   }
  },
  {
@@ -1763,6 +1876,9 @@
     "av_worktree": "01",
     "todo_touched": "2026-11-18T10:00:00Z"
    }
+  },
+  "reasons": {
+   "b": "done"
   }
  },
  {
@@ -1800,6 +1916,9 @@
     "av_worktree": "01",
     "todo_touched": "2026-11-18T10:00:00Z"
    }
+  },
+  "reasons": {
+   "b": "done"
   }
  },
  {
@@ -1837,6 +1956,9 @@
     "av_worktree": "01",
     "todo_touched": "2026-11-18T10:00:00Z"
    }
+  },
+  "reasons": {
+   "b": "done"
   }
  },
  {
@@ -1877,6 +1999,9 @@
    "b": {
     "av_branch": ""
    }
+  },
+  "reasons": {
+   "b": "done"
   }
  },
  {
@@ -1914,6 +2039,287 @@
     "av_worktree": "01",
     "todo_touched": "2026-11-18T10:00:00Z"
    }
+  },
+  "reasons": {
+   "b": "done"
+  }
+ },
+ {
+  "call": "update a --status in_progress --if-status open",
+  "status": 0,
+  "beads": {
+   "a": [
+    "in_progress",
+    false,
+    true,
+    false
+   ],
+   "b": [
+    "closed",
+    true,
+    true,
+    true
+   ],
+   "epic": [
+    "open",
+    false,
+    false,
+    false
+   ]
+  },
+  "ready": [
+   "epic"
+  ],
+  "metadata": {
+   "a": {
+    "av_base": "main",
+    "av_branch": "task/a",
+    "av_harness": true,
+    "av_worktree": "01",
+    "todo_touched": "2026-11-18T10:00:00Z"
+   }
+  },
+  "reasons": {
+   "b": "done"
+  }
+ },
+ {
+  "call": "update a --status in_progress --if-status open",
+  "status": 13,
+  "beads": {
+   "a": [
+    "in_progress",
+    false,
+    true,
+    false
+   ],
+   "b": [
+    "closed",
+    true,
+    true,
+    true
+   ],
+   "epic": [
+    "open",
+    false,
+    false,
+    false
+   ]
+  },
+  "ready": [
+   "epic"
+  ],
+  "metadata": {
+   "a": {
+    "av_base": "main",
+    "av_branch": "task/a",
+    "av_harness": true,
+    "av_worktree": "01",
+    "todo_touched": "2026-11-18T10:00:00Z"
+   }
+  },
+  "reasons": {
+   "b": "done"
+  }
+ },
+ {
+  "call": "update a --status open --if-status in_progress",
+  "status": 0,
+  "beads": {
+   "a": [
+    "open",
+    false,
+    true,
+    false
+   ],
+   "b": [
+    "closed",
+    true,
+    true,
+    true
+   ],
+   "epic": [
+    "open",
+    false,
+    false,
+    false
+   ]
+  },
+  "ready": [
+   "a",
+   "epic"
+  ],
+  "metadata": {
+   "a": {
+    "av_base": "main",
+    "av_branch": "task/a",
+    "av_harness": true,
+    "av_worktree": "01",
+    "todo_touched": "2026-11-18T10:00:00Z"
+   }
+  },
+  "reasons": {
+   "b": "done"
+  }
+ },
+ {
+  "call": "update a --status open --if-status in_progress",
+  "status": 13,
+  "beads": {
+   "a": [
+    "open",
+    false,
+    true,
+    false
+   ],
+   "b": [
+    "closed",
+    true,
+    true,
+    true
+   ],
+   "epic": [
+    "open",
+    false,
+    false,
+    false
+   ]
+  },
+  "ready": [
+   "a",
+   "epic"
+  ],
+  "metadata": {
+   "a": {
+    "av_base": "main",
+    "av_branch": "task/a",
+    "av_harness": true,
+    "av_worktree": "01",
+    "todo_touched": "2026-11-18T10:00:00Z"
+   }
+  },
+  "reasons": {
+   "b": "done"
+  }
+ },
+ {
+  "call": "update b --status in_progress --if-status open",
+  "status": 13,
+  "beads": {
+   "a": [
+    "open",
+    false,
+    true,
+    false
+   ],
+   "b": [
+    "closed",
+    true,
+    true,
+    true
+   ],
+   "epic": [
+    "open",
+    false,
+    false,
+    false
+   ]
+  },
+  "ready": [
+   "a",
+   "epic"
+  ],
+  "metadata": {
+   "a": {
+    "av_base": "main",
+    "av_branch": "task/a",
+    "av_harness": true,
+    "av_worktree": "01",
+    "todo_touched": "2026-11-18T10:00:00Z"
+   }
+  },
+  "reasons": {
+   "b": "done"
+  }
+ },
+ {
+  "call": "close a --reason Cancelled from the board",
+  "status": 0,
+  "beads": {
+   "a": [
+    "closed",
+    false,
+    true,
+    true
+   ],
+   "b": [
+    "closed",
+    true,
+    true,
+    true
+   ],
+   "epic": [
+    "open",
+    false,
+    false,
+    false
+   ]
+  },
+  "ready": [
+   "epic"
+  ],
+  "metadata": {
+   "a": {
+    "av_base": "main",
+    "av_branch": "task/a",
+    "av_harness": true,
+    "av_worktree": "01",
+    "todo_touched": "2026-11-18T10:00:00Z"
+   }
+  },
+  "reasons": {
+   "a": "Cancelled from the board",
+   "b": "done"
+  }
+ },
+ {
+  "call": "reopen a",
+  "status": 0,
+  "beads": {
+   "a": [
+    "open",
+    false,
+    true,
+    false
+   ],
+   "b": [
+    "closed",
+    true,
+    true,
+    true
+   ],
+   "epic": [
+    "open",
+    false,
+    false,
+    false
+   ]
+  },
+  "ready": [
+   "a",
+   "epic"
+  ],
+  "metadata": {
+   "a": {
+    "av_base": "main",
+    "av_branch": "task/a",
+    "av_harness": true,
+    "av_worktree": "01",
+    "todo_touched": "2026-11-18T10:00:00Z"
+   }
+  },
+  "reasons": {
+   "b": "done"
   }
  }
 ]

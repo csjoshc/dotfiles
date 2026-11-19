@@ -13,10 +13,13 @@ Waiting, Held, Working, Needs you, Failed, Stopped, In review, Done or Cancelled
 bead, the run record a start from the board leaves in its metadata (`RUN_KEYS`), its pull request (the
 one its ref names, else the one of its run's branch) and its live agent. The side panel offers only the
 actions that state allows (`actions`), each beside the sentence that says what it will change
-(`ACTIONS`). A press is reported to the av server, which runs a verb it knows and refuses any other
-(act.py); a press on Merge runs nothing: av's panel shows the pull and merges on its Confirm. A press
-on the fix beside a finding in Needs attention runs that fix's one bd call. Any other change to a bead
-is the agent's or `bd`'s job, not the board's.
+(`ACTIONS`). A press is reported to the av server, which runs the action from its verb and the bead,
+after checking the task's state offers it now (act.py). A press on Start, Trust and start, Cancel or
+Merge runs nothing by itself: av's panel opens beside the page, where Start picks the agent's harness,
+Cancel lists what it will stop, close, remove and keep, and Merge shows the pull, each acting on its own
+button there. A press on the fix beside a finding in Needs attention runs that fix's one bd call. Any
+other change to a bead is the agent's or `bd`'s job, not the board's. A started task's brief is its av
+subject (`task_subject`), so a request on it reaches its agent.
 
 Order is the point of the page: `layers` puts every issue after what blocks it and after its
 parent, the graph draws that left to right, and the table lists the tasks in the same order with
@@ -40,6 +43,7 @@ from __future__ import annotations
 import fcntl
 import itertools
 import json
+import os
 import re
 import subprocess
 import sys
@@ -72,6 +76,17 @@ _CHECK = re.compile(r"^\s*[-*] \[([ xX])\]", re.M)
 
 def page_path(top: Path) -> Path:
     return top.joinpath(*_DIR, _INDEX)
+
+
+# Where a task's own file is kept: the brief its agent was started with, beside the board's directory.
+_TASKS = (".agent-local", "av", "tasks")
+
+
+def task_subject(project: Path, bead: str) -> str:
+    """The subject of a task's av requests, as deliver spells one: its brief, `<bead>.md` under the
+    project's `.agent-local/av/tasks/`. A start binds it to the task's session, so a request filed on
+    it (a Reply, a comment on its changes) reaches the task's agent."""
+    return os.path.realpath(project.joinpath(*_TASKS, f"{bead}.md"))
 
 
 def project_of(path: Path) -> Path | None:
@@ -447,8 +462,8 @@ def task_state(i: dict, data: dict) -> str:
 ACTIONS = {
     "start": (
         "Start",
-        "Creates a worktree and branch for the task and starts the chosen agent (Codex unless the task says "
-        "otherwise) on it in the background, with the task's title, details and ticket. No terminal is needed.",
+        "Creates a worktree and branch for the task and starts the agent you pick in the panel (Codex unless the "
+        "task says otherwise) on it in the background, with the task's title, details and ticket. No terminal is needed.",
     ),
     "trust_start": (
         "Trust and start",
@@ -482,8 +497,8 @@ ACTIONS = {
     ),
     "cancel": (
         "Cancel",
-        "After a confirm panel, stops the agent, closes any PR, removes the worktree and keeps the branch on "
-        "GitHub. Uncommitted files are kept and named.",
+        "After a confirm panel, stops the agent, closes any PR, removes the worktree and keeps the branch on GitHub and "
+        "on this machine. A worktree with uncommitted files is kept, and the files named. Reopen brings the task back.",
     ),
     "reopen": ("Reopen", "Puts the cancelled task back to Stopped (its branch exists) or Ready (it never started)."),
 }

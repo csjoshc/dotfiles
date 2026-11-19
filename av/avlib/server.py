@@ -587,14 +587,24 @@ def _is_board(row: str) -> bool:
 
 
 def _step(row: str, body: dict[str, Any]) -> dict[str, Any]:
-    """Have act run the step a board's shell posted, in that board's project, and answer what bd said.
-    Raises ValueError when the page is no board, and when act refuses the verb or the bead. Only the
-    verb and the bead are read: nothing else a post holds reaches act."""
+    """Have act run the step a board's shell posted, in that board's project, and answer what came of it:
+    a task's action or a fix. Raises ValueError when the page is no board, and when act refuses the verb,
+    the bead or the task's state. The verb, the bead, and for a Start the harness and the folder shown,
+    are read: nothing else a post holds reaches act. A Cancel is posted by the panel's Confirm alone."""
     project = _board_project(row)
     if project is None:
         raise ValueError("only a board page runs a step")
-    answer = act.step(project, body.get("verb"), body.get("bead"))
+    answer = act.step(project, body.get("verb"), body.get("bead"), body.get("harness"), body.get("folder"), board_changed)
     return {"done": answer.done, "said": answer.said}
+
+
+def _plan(row: str, body: dict[str, Any], read: Callable[[Path, Any], dict]) -> dict[str, Any]:
+    """What a board's panel shows before a Start or a Cancel, read by act for the posted bead: nothing runs.
+    Raises ValueError when the page is no board, and when act refuses the bead or the task's state."""
+    project = _board_project(row)
+    if project is None:
+        raise ValueError("only a board page starts or cancels a task")
+    return read(project, body.get("bead"))
 
 
 def _merging(row: str) -> Path:
@@ -619,6 +629,17 @@ def _merge(row: str, body: dict[str, Any]) -> dict[str, Any]:
     ValueError when the page is no board, and when act refuses the bead or the number."""
     answer = act.merge(_merging(row), body.get("bead"), body.get("number"))
     return {"done": answer.done, "said": answer.said}
+
+
+# What a page's shell posts besides a request, by route: each reads the page's row and the post's body.
+_POSTS: dict[str, Callable[[str, dict[str, Any]], dict[str, Any]]] = {
+    "/act": _step,
+    "/cancel-plan": lambda row, body: _plan(row, body, act.cancel_plan),
+    "/merge": _merge,
+    "/pull": _pull,
+    "/start-plan": lambda row, body: _plan(row, body, act.start_plan),
+    "/theme": lambda row, body: _choose(body),
+}
 
 
 class Page(_Handler):
@@ -725,7 +746,7 @@ class Page(_Handler):
             return
         signed, row = resolved
         rest = self._rest(signed)
-        if rest not in ("/request", "/act", "/pull", "/merge", "/theme"):
+        if rest != "/request" and rest not in _POSTS:
             return self._reject(404, "not found")
         # Before anything is read or run. A merge is not undone, and this is all that tells the Confirm
         # button of the shell's panel from a script of the framed page: see _from_its_shell.
@@ -734,14 +755,8 @@ class Page(_Handler):
         subject = deliver.thread_key(row)
         try:
             body = _body(self)
-            if rest == "/act":
-                result = _step(row, body)
-            elif rest == "/pull":
-                result = _pull(row, body)
-            elif rest == "/merge":
-                result = _merge(row, body)
-            elif rest == "/theme":
-                result = _choose(body)
+            if rest in _POSTS:
+                result = _POSTS[rest](row, body)
             elif "requests" in body:
                 result = deliver.submit_requests(subject, body["requests"])
             else:

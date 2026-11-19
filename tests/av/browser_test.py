@@ -2850,3 +2850,107 @@ def test_a_click_meant_for_close_cannot_confirm_another_pull(gh, show, page, tmp
     # Each time Confirm came into view it took no press, and the first time not for a second.
     first, second = page("eval", "window.offered")["result"]
     assert first["disabled"] and second["disabled"] and 950 <= first["after"] < 5000
+
+
+# Start and Cancel from the panel, on a server whose listeners run in this process: its tracker is FakeBd, and
+# its worktrees, agents and gh are act_test.Host's, in memory. The board's own Start and Cancel buttons sit on
+# the first row of a test page written where the board's page goes.
+
+
+@pytest.fixture()
+def tasks(listeners, tmp_path, monkeypatch):
+    """A project whose tracker, worktrees, agents and pulls are in memory, and an av server in this process
+    that reads them: (the tracker, the host, a function that opens the board page holding `button`)."""
+    from act_test import Host
+    from avlib import act
+    from fake_bd import FakeBd
+
+    project = tmp_path / "proj"
+    project.mkdir()
+    tracker = FakeBd(datetime(2026, 11, 16, 12, 0, tzinfo=UTC), root=project)
+    host = Host(tracker, project)
+    host.install(monkeypatch)
+    monkeypatch.setattr(board, "_bd", tracker.answer)
+    monkeypatch.setattr(act, "_bd", lambda where, argv: (tracker.run(argv), ""))
+    monkeypatch.setattr(board, "_fix", lambda where, argv: False)
+    start, _ = listeners
+    start()
+
+    def opened(page, action: str, bead: str) -> Path:
+        got = board.collect(project)
+        assert got is not None
+        issue = next(i for i in got[1]["issues"] if i["id"] == bead)
+        bar = board._actions(issue, got[1])
+        button = re.search(rf'<button[^>]*data-av-ask="{action}"[^>]*>[^<]*</button>', bar)
+        assert button, bar
+        path = board.page_path(project)
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(html_page(*ask_button(button[0])))
+        page("open", api_show(path=str(path)))
+        wait_for(lambda: passage_on(page, ASKED) == "Tasks", "the page to report a selection")
+        return path
+
+    return tracker, host, opened
+
+
+def task_section(page, selector: str) -> dict:
+    """What a Start or Cancel section of the panel shows: its lines, its options, the line under them, and the
+    buttons that can be pressed. {} while it is hidden."""
+    read = """((selector) => {
+      const section = document.querySelector(selector)
+      if (section.hidden) return {}
+      const shown = (el) => el.getClientRects().length > 0
+      return {
+        lines: [...section.querySelectorAll("li")].map((li) => li.textContent),
+        options: [...section.querySelectorAll("option")].map((o) => [o.textContent, o.disabled]),
+        chosen: section.querySelector("select")?.value ?? null,
+        said: section.querySelector(".av-said").textContent,
+        buttons: [...section.querySelectorAll("button")].filter((b) => shown(b) && !b.disabled).map((b) => b.textContent),
+      }
+    })(%s)""" % json.dumps(selector)
+    return page("eval", read)["result"]
+
+
+def test_cancel_shows_what_it_will_do_and_does_nothing_before_confirm(page, tasks):
+    tracker, host, opened = tasks
+    bead = tracker.create("one task")
+    from avlib import act
+
+    assert act.step(tracker.root, "start", bead).done
+    host.pulls.append({"number": 7, "state": "OPEN", "isDraft": False, "url": "https://example.test/pull/7", "headRefName": f"task/{bead}"})
+    opened(page, "cancel", bead)
+    click_at(page, at(0, 20))
+    wait_for(lambda: "Confirm cancel" in task_section(page, "#av-cancel-task").get("buttons", []), "the panel to offer Confirm cancel")
+    worktree = tracker.root / ".worktrees" / bead
+    assert task_section(page, "#av-cancel-task")["lines"] == [
+        "Its agent is stopped.",
+        "Pull request #7 is closed.",
+        f"Its worktree at {worktree} is removed.",
+        f"Its branch task/{bead} stays, here and on GitHub.",
+    ]
+    # Nothing was stopped, closed or removed by the press, nor by the panel showing it.
+    assert host.ran == [] and len(host.agents) == 1 and worktree.is_dir() and tracker.beads[bead]["status"] == "in_progress"
+    page("click", "#av-cancel-task .av-confirm")
+    wait_for(lambda: task_section(page, "#av-cancel-task").get("buttons") == ["Close"], "the panel to show what the cancel did")
+    assert task_section(page, "#av-cancel-task")["said"].startswith(f"{bead} was cancelled.")
+    assert host.ran == [["gh", "pr", "close", "7"]] and host.agents == {} and not worktree.exists()
+    assert tracker.beads[bead]["close_reason"] == board.CANCEL_REASON
+
+
+def test_start_offers_the_harness_picker_with_codex_chosen(page, tasks):
+    tracker, host, opened = tasks
+    host.rows["g-omp"].why = "omp is not installed"
+    bead = tracker.create("one task")
+    opened(page, "start", bead)
+    click_at(page, at(0, 20))
+    wait_for(lambda: "Start" in task_section(page, "#av-start-task").get("buttons", []), "the panel to offer Start")
+    shown = task_section(page, "#av-start-task")
+    assert shown["chosen"] == "codex"
+    assert shown["options"] == [["codex", False], ["devin", False], ["g-omp: omp is not installed", True]]
+    assert shown["said"] == "Nothing starts until you press Start."
+    # The press on the board's Start opened the section and started nothing.
+    assert host.agents == {} and host.worktrees == {} and tracker.beads[bead]["status"] == "open"
+    page("select", "#av-harness", "devin")
+    page("click", "#av-start-task .av-confirm")
+    wait_for(lambda: task_section(page, "#av-start-task").get("buttons") == ["Close"], "the panel to show what the start did")
+    assert host.agent(bead)["harness"] == "devin" and tracker.beads[bead]["metadata"]["av_harness"] == "devin"

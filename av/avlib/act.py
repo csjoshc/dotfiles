@@ -1,10 +1,33 @@
-"""What the av server writes: the one `bd` call each step button of a board runs, and the merge of a
-pull request a task tracks.
+"""What the av server writes: the actions of a board's tasks, the one `bd` call each fix in Needs
+attention runs, and the merge of a pull request a task tracks.
 
-Every write the server makes goes through this module, and server.py only routes and checks who
-asks. A call is built here from a verb of the table and a bead id the project's tracker holds, and
-from nothing else: no text a page wrote is ever part of one. Each bd call is undone by its opposite
-(claim by unclaim, close by reopen), which is why one press runs it with no confirmation.
+Every write the server makes goes through this module (and the `runs` and `acp` modules it calls), and
+server.py only routes and checks who asks. A press names a verb and a bead id the project's tracker
+holds, and nothing else a page wrote reaches a call: a Start may name a harness of acp's table, which is
+checked against it, and a Trust and start the folder the panel showed, which is compared and never run.
+
+A task's actions (`ACTIONS`) run only in the states that offer them: before anything runs, the task's
+state is read as the board computes it (board.collect, then board.task_state and board.actions), and a
+press the state does not offer is refused with the state named, so a stale page runs nothing.
+
+- Start and Trust and start set the task in progress only while it is open (`--if-status open`: a
+  second press finds it started and does nothing), make its worktree (runs), record the run, write the
+  brief to the task's subject and start its agent there in the background (acp). The session is
+  recorded and the task's subject bound to it, so av requests on the task reach the agent. A worktree
+  that cannot be made sets the task back to open; a start that fails leaves the worktree and the run,
+  and the task shows Failed.
+- Stop ends the agent; the task shows Stopped. Resume continues its session in its harness, the
+  worktree brought back from its branch when it was removed; when the conversation cannot be
+  continued a fresh agent is briefed from the task's notes and its changes, and the answer says so.
+- Try again starts a failed start again, or sends a failed turn's message again.
+- Cancel, from the panel's Confirm alone, stops the agent, closes the task's open pull request, removes
+  its worktree unless files there are not committed, keeps its branch, and closes the task with
+  board.CANCEL_REASON. Reopen opens it again, its worktree brought back when it has a run.
+
+While an agent runs, its task's update time moves once an hour (`HEARTBEAT`), so the sweep's
+stale-claim rule never releases a task whose agent is alive.
+
+A fix of Needs attention (`_CALLS`) is one bd call, undone by bd itself, which is why one press runs it.
 
 A merge is not undone. `merge` runs gh's merge call only for the number the tracker's own ref names,
 after reading the pull again and checking it, and server.py reaches it only from the Confirm button
@@ -24,12 +47,14 @@ from __future__ import annotations
 
 import json
 import subprocess
+import threading
 from collections.abc import Callable
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
 
-from avlib import board, pulls
+from avlib import acp, board, pulls, registry, runs
 
 TIMEOUT = 15  # seconds bd is given, and git to compare two commits it holds
 FETCH_TIMEOUT = 30  # seconds a fetch is given: push_gate.py's, for the same network call
@@ -37,19 +62,24 @@ MERGE_TIMEOUT = 60  # seconds gh is given to merge
 ASK_TIMEOUT = 120  # seconds the owner has to answer the dialog before it gives up
 ASK_GRACE = 10  # seconds more its process is given, for a dialog that did not give up by itself
 SAID_CAP = 500  # characters of bd's, git's or gh's answer that reach the page
+START_WAIT = 30.0  # seconds a Start waits for its agent's session before it answers that it is starting
+HEARTBEAT = timedelta(hours=1)  # how often a running agent moves its task's update time, at most
+MISMATCH = 13  # what bd exits with when `update --if-status` found another status, having written nothing
 # bd wants a reason with a close; a press types none.
 REASON = "Closed from the board"
+# What a resumed agent is told: a Reply to a Stopped task resumes with the reply instead.
+RESUME_TEXT = "You were stopped. Continue the task where you left off."
 
+# The fixes of Needs attention, each one bd call on one bead.
 _CALLS: dict[str, Callable[[str], list[str]]] = {
-    "claim": lambda bead: ["bd", "update", bead, "--claim"],
     "close": lambda bead: ["bd", "close", bead, "--reason", REASON],
-    "unclaim": lambda bead: ["bd", "unclaim", bead],
-    "reopen": lambda bead: ["bd", "reopen", bead],
     "reclaim": lambda bead: ["bd", "reclaim", "--id", bead],
     # A task in progress that carries no lease is one bd's reclaim never takes: its status and its
     # assignee are set back, whoever is named on it.
     "release": lambda bead: ["bd", "update", bead, "--status", "open", "--assignee", "", "--force"],
 }
+# A task's actions this module runs, by the board's action words (board.ACTIONS). Merge has its own route.
+ACTIONS = ("start", "trust_start", "stop", "resume", "try_again", "cancel", "reopen")
 
 # The dialog a merge waits on, for macOS's osascript. The text is fixed: what it shows of a pull are
 # the arguments after it (repo, base, number, title), joined as text and never read as script.
@@ -69,7 +99,7 @@ end run"""
 
 # What a board's shell is told (pages._client): the verbs a press may name, and the most characters
 # each field of a press may hold. `detail` is what the button shows beside it; no call is built from it.
-CLIENT = {"verbs": list(_CALLS), "caps": {"verb": 16, "bead": 200, "detail": 2048}}
+CLIENT = {"verbs": [*_CALLS, *ACTIONS], "caps": {"verb": 16, "bead": 200, "detail": 2048}}
 
 
 class Refused(ValueError):
@@ -129,34 +159,426 @@ def _show(project: Path, merged: bool = False) -> None:
         pass
 
 
-def step(project: Path, verb: Any, bead: Any) -> Answer:
-    """Run the call of `verb` on `bead` in `project`, and answer what bd said. Raises Refused, having
-    run nothing, for a verb outside the table and for a bead that is not, whole, an id the tracker
-    holds: bd resolves part of an id and reads a leading dash as a flag, so it is handed neither.
+def step(project: Path, verb: Any, bead: Any, harness: Any = None, folder: Any = None,
+         changed: Callable[[Path], None] | None = None) -> Answer:
+    """Run `verb` on `bead` in `project`, and answer what came of it. Raises Refused, having run
+    nothing, for a verb that is neither a task's action nor a fix, and for a bead that is not, whole,
+    an id the tracker holds: bd resolves part of an id and reads a leading dash as a flag, so it is
+    handed neither. A task's action is refused too when the task's state does not offer it now
+    (`_action`). `harness` is the one a Start chose (else the task's own), `folder` the one a Trust and
+    start showed; no other press reads them. `changed` is told the project when an agent's status
+    changes (the server refreshes the board on it).
     A release is refused on a bead that is not in progress or that carries a lease: it sets a task's
     status back whoever is named on it, which would open a closed one again, and a claim with a lease
     is bd's reaper's to take, once its worker is gone.
-    A bd that refuses, is missing or runs out of time is an answer, not an exception. Once the call
+    A tool that refuses, is missing or runs out of time is an answer, not an exception. Once a call
     was made the board page is refreshed, before the answer."""
-    if not isinstance(verb, str) or verb not in _CALLS:
-        raise Refused(f"a step is one of: {', '.join(_CALLS)}")
+    if not isinstance(verb, str) or (verb not in _CALLS and verb not in ACTIONS):
+        raise Refused(f"a step is one of: {', '.join(CLIENT['verbs'])}")
     held = _held(project)
     if not isinstance(bead, str) or bead not in held:
         raise Refused("the project's tracker holds no such bead")
+    if verb in ACTIONS:
+        if not all(value is None or isinstance(value, str) for value in (harness, folder)):
+            raise Refused("a harness and a folder are names")
+        return _action(project, _Press(verb, bead, harness or None, folder, changed or _show))
     if verb == "release" and held[bead].get("status") != "in_progress":
         raise Refused(f"{bead} is not in progress: there is nothing to release")
     if verb == "release" and held[bead].get("lease_expires_at"):
         raise Refused(f"{bead} is claimed with a lease: bd reclaim takes it once the lease is dead")
     try:
-        status, printed = _bd(project, _CALLS[verb](bead))
-    except subprocess.TimeoutExpired:
-        return Answer(False, f"bd did not answer within {TIMEOUT} seconds")
-    except OSError as e:
-        return Answer(False, f"bd could not be started: {e.strerror or e}")
+        status, said = _said(project, _CALLS[verb](bead))
     finally:
         _show(project)
+    return Answer(status == 0, said)
+
+
+@dataclass(frozen=True)
+class _Press:
+    verb: str
+    bead: str
+    harness: str | None  # the harness a Start chose
+    folder: str | None  # the folder a Trust and start showed
+    changed: Callable[[Path], None]
+
+
+def _said(project: Path, argv: list[str], timeout: float = TIMEOUT) -> tuple[int, str]:
+    """One bd or gh call of a press: its exit status and what it said, cut for the page. A tool that
+    cannot be started or does not answer is status -1 and says why."""
+    try:
+        status, printed = _bd(project, argv) if argv[0] == "bd" else _run(project, argv, timeout)
+    except subprocess.TimeoutExpired:
+        return -1, f"{argv[0]} did not answer within {timeout:g} seconds"
+    except OSError as e:
+        return -1, f"{argv[0]} could not be started: {e.strerror or e}"
     said = printed.strip()[:SAID_CAP]
-    return Answer(status == 0, said or ("" if status == 0 else "bd refused and said nothing"))
+    return status, said or ("" if status == 0 else f"{argv[0]} refused and said nothing")
+
+
+def _task(project: Path, bead: str) -> tuple[dict, dict]:
+    """(the bead's row, the board's data) as a refresh reads them now. Raises Refused when the tracker
+    cannot be read or no longer holds the bead."""
+    got = board.collect(project)
+    if got is None:
+        raise Refused("the project's tracker could not be read")
+    issue = next((i for i in got[1]["issues"] if i["id"] == bead), None)
+    if issue is None:
+        raise Refused("the project's tracker holds no such bead")
+    return issue, got[1]
+
+
+def _offered(project: Path, bead: str, verb: str) -> tuple[dict, dict]:
+    """`_task`, once the task's state is found to offer `verb`. Start and Trust and start are one press:
+    which of them runs is the chosen harness's trust to say. Raises Refused naming the state."""
+    issue, data = _task(project, bead)
+    asked = {"start", "trust_start"} if verb in ("start", "trust_start") else {verb}
+    if not asked & set(board.actions(issue, data)):
+        state = board._STATES[board.task_state(issue, data)]
+        raise Refused(f"{bead} is {state} now; {board.ACTIONS[verb][0]} is not one of its actions")
+    return issue, data
+
+
+def _action(project: Path, press: _Press) -> Answer:
+    issue, data = _offered(project, press.bead, press.verb)
+    try:
+        return _RUN[press.verb](project, issue, data, press)
+    finally:
+        _show(project)
+
+
+def _row(name: str | None) -> tuple[Any, str]:
+    """(the harness row named, "") or (None, why it cannot start here)."""
+    row = acp.HARNESSES.get(name) if isinstance(name, str) else None
+    if row is None:
+        return None, f"{name!r} is no harness av starts; one of {', '.join(acp.HARNESSES)}"
+    why = row.available()
+    return (None, f"{name} cannot start here: {why}") if why else (row, "")
+
+
+def _start(project: Path, issue: dict, data: dict, press: _Press) -> Answer:
+    """Start or Trust and start: the task in progress while it is open, its worktree, its run, its brief
+    and its agent. A harness that is not a row or not available, and a trust the folder now differs
+    from, start nothing and set nothing."""
+    bead = press.bead
+    name = press.harness or board.harness(issue)
+    row, why = _row(name)
+    if row is None:
+        return Answer(False, f"Nothing started: {why}.")
+    offer = row.trust_offer(project)
+    if offer and press.verb == "start":
+        return Answer(False, f"Nothing started: {name} does not trust {offer['folder']} yet: Trust and start asks first.")
+    if offer and press.folder != offer["folder"]:
+        return Answer(False, f"Nothing started: {name} now asks to trust {offer['folder']}, not the folder shown: "
+                             "look at it and press Trust and start again.")
+    status, said = _said(project, ["bd", "update", bead, "--status", "in_progress", "--if-status", "open"])
+    if status == MISMATCH:
+        return Answer(False, f"{bead} already started: another press started it first.")
+    if status:
+        return Answer(False, f"Nothing started: {said}")
+    made = runs.make(project, bead)
+    if isinstance(made, runs.Refusal):
+        back, _ = _said(project, ["bd", "update", bead, "--status", "open", "--if-status", "in_progress"])
+        again = "is open again" if back == 0 else "is still in progress: bd could not set it back"
+        return Answer(False, f"No worktree could be made, so {bead} {again}: {made.said}")
+    run = replace(made, harness=name)
+    if refused := runs.record(project, bead, run):
+        runs.teardown(project, run, delete_branch=True)
+        _said(project, ["bd", "update", bead, "--status", "open", "--if-status", "in_progress"])
+        return Answer(False, f"The run could not be recorded, so its worktree was removed and {bead} set back: {refused.said}")
+    brief = _brief(project, issue, run)
+    subject = Path(board.task_subject(project, bead))
+    try:
+        subject.parent.mkdir(parents=True, exist_ok=True)
+        subject.write_text(brief)
+    except OSError:  # the agent is given the brief all the same; the file is what requests are filed on
+        pass
+    return _launch(project, bead, run, brief, offer is not None, press.changed)
+
+
+def _brief(project: Path, issue: dict, run: runs.Run) -> str:
+    """What a started agent is told, from the tracker's fields alone: the same text for every harness."""
+    out = [f"Task {issue['id']}: {issue.get('title') or '(untitled)'}"]
+    if issue.get("description"):
+        out += ["", issue["description"]]
+    if issue.get("spec_id"):
+        out += ["", f"Ticket: {project / issue['spec_id']}"]
+    out += [
+        "",
+        f"Work in the worktree {run.worktree}, on the branch {run.branch}, cut from {run.base}. Change nothing outside it.",
+        "Your work is reviewed on the av task board, where the user follows this task and may send you messages.",
+        f"When the work is complete and its tests pass, commit it, push the branch and open a pull request against {run.base}.",
+    ]
+    return "\n".join(out) + "\n"
+
+
+def _fresh_brief(project: Path, issue: dict, run: runs.Run) -> str:
+    """The brief of a fresh agent on a task whose conversation is gone: the brief, then the task's notes
+    and what its branch changed against its base."""
+    out = [_brief(project, issue, run).rstrip(), "", "An agent worked on this task before you; its conversation could not be continued."]
+    if issue.get("notes"):
+        out += ["", "The task's notes:", issue["notes"]]
+    try:
+        status, stat = _run(Path(run.worktree), ["git", "diff", "--stat", f"origin/{run.base}...HEAD"], TIMEOUT)
+    except (subprocess.TimeoutExpired, OSError):
+        status, stat = 1, ""
+    if status == 0 and stat.strip():
+        out += ["", f"What the branch changed so far (git diff --stat origin/{run.base}...HEAD):", stat.rstrip()]
+    out += ["", "Continue from there."]
+    return "\n".join(out) + "\n"
+
+
+# The text last sent to each task's agent, (project, bead) -> text, which Try again sends again; and the
+# tasks cancelled while their agent was still starting, whose agent ends once it has a session.
+_SENT: dict[tuple[str, str], str] = {}
+_CANCELLED: set[tuple[str, str]] = set()
+# When each running task's update time was last moved (`_alive`).
+_TOUCHED: dict[tuple[str, str], datetime] = {}
+_LOCK = threading.Lock()
+
+
+def _now() -> datetime:
+    """The time a heartbeat writes. What tests replace."""
+    return datetime.now(UTC)
+
+
+def _alive(project: Path, bead: str) -> None:
+    """An agent of `bead` said something: move the task's update time, once an hour at most."""
+    now, key = _now(), (str(project), bead)
+    with _LOCK:
+        if key in _TOUCHED and now - _TOUCHED[key] < HEARTBEAT:
+            return
+        _TOUCHED[key] = now
+    runs.touch(project, bead, now.isoformat())
+
+
+def _callbacks(project: Path, changed: Callable[[Path], None]) -> dict[str, Callable[[str], None]]:
+    """What a task's agent tells the server: its status changed, and it is alive (`_alive`)."""
+    return {"on_change": lambda bead: changed(project), "on_alive": lambda bead: _alive(project, bead)}
+
+
+def _bound(project: Path, run: runs.Run, bead: str, session: str) -> None:
+    """A task's agent has its session: record it, and bind the task's subject to it, so av requests on the
+    task reach the agent. A task cancelled while its agent was starting has its agent stopped instead."""
+    key = (str(project), bead)
+    with _LOCK:
+        cancelled = key in _CANCELLED
+        _CANCELLED.discard(key)
+        _TOUCHED[key] = _now()
+    if cancelled:
+        acp.stop(session)
+        return
+    runs.record(project, bead, replace(run, session=session))
+    registry.note_session(session, acp.HARNESSES[run.harness].binary, cwd=run.worktree)
+    registry.bind(board.task_subject(project, bead), session)
+
+
+def _background(begin: Callable[[], Any], then: Callable[[str], None]) -> Any:
+    """Run `begin` (acp.start or acp.resume) on a thread of its own, `then` given the session it answers,
+    and its answer within START_WAIT; None while it still starts."""
+    box: list[Any] = []
+    done = threading.Event()
+
+    def run() -> None:
+        got = begin()
+        if not isinstance(got, acp.Refusal):
+            then(got if isinstance(got, str) else got[0])
+        box.append(got)
+        done.set()
+
+    threading.Thread(target=run, daemon=True).start()
+    done.wait(START_WAIT)
+    return box[0] if box else None
+
+
+def _launch(project: Path, bead: str, run: runs.Run, brief: str, trust: bool, changed: Callable[[Path], None]) -> Answer:
+    """Start the task's agent with `brief` in its worktree, and answer once it has a session or failed."""
+    with _LOCK:
+        _SENT[(str(project), bead)] = brief
+    calls = _callbacks(project, changed)
+    got = _background(
+        lambda: acp.start(project, bead, Path(run.worktree), brief, run.harness, trust, **calls),
+        lambda session: _bound(project, run, bead, session),
+    )
+    if got is None:
+        return Answer(True, f"{run.harness} is starting on {bead} in {run.worktree}; the board shows Starting until it works.")
+    if isinstance(got, acp.Refusal):
+        return Answer(False, f"{run.harness} did not start: {got.said}. The worktree at {run.worktree} and its run stay; Try again starts it again.")
+    return Answer(True, f"{run.harness} is working on {bead} in {run.worktree}, on the branch {run.branch}.")
+
+
+def _worktree(project: Path, run: runs.Run) -> str | Answer:
+    """The task's worktree brought back from its branch when it was removed: "" when it was there, a
+    sentence saying it was brought back, or the Answer that it could not be."""
+    if Path(run.worktree).exists():
+        return ""
+    back = runs.restore(project, run)
+    if isinstance(back, runs.Refusal):
+        return Answer(False, f"Its worktree could not be brought back from {run.branch}: {back.said}")
+    return f"Its worktree was brought back on {run.branch}. "
+
+
+def _continue(project: Path, issue: dict, run: runs.Run, text: str, changed: Callable[[Path], None]) -> Answer:
+    """Continue the task's session in its own harness with `text`; when that cannot be, a fresh agent
+    briefed from the task's notes and its changes. The worktree is brought back first when it is gone."""
+    bead = issue["id"]
+    row, why = _row(run.harness or board.harness(issue))
+    if row is None:
+        return Answer(False, f"Nothing resumed: {why}.")
+    run = replace(run, harness=row.name)
+    restored = _worktree(project, run)
+    if isinstance(restored, Answer):
+        return restored
+    said = "the task has no session yet"
+    if run.session:
+        with _LOCK:
+            _SENT[(str(project), bead)] = text
+        calls = _callbacks(project, changed)
+        got = _background(
+            lambda: acp.resume(project, bead, Path(run.worktree), run.session, run.harness, text, **calls),
+            lambda session: _bound(project, run, bead, session),
+        )
+        if got is None:
+            return Answer(True, f"{restored}{run.harness} is taking up its conversation on {bead}.")
+        if not isinstance(got, acp.Refusal):
+            return Answer(True, f"{restored}{run.harness} continues its own conversation on {bead} ({got[1]}).")
+        said = got.said
+    # A run exists only from a start the user pressed, trust included, so the fresh agent is trusted too.
+    fresh = _launch(project, bead, run, _fresh_brief(project, issue, run), True, changed)
+    lost = f"The conversation could not be continued ({said}), so a fresh agent was briefed from the task's notes and changes instead. "
+    return Answer(fresh.done, restored + lost + fresh.said)
+
+
+def _run_of(issue: dict) -> runs.Run | Answer:
+    run = runs.read(issue)
+    return run if run else Answer(False, f"{issue['id']} was not started from the board: it has no run to act on.")
+
+
+def _stop(project: Path, issue: dict, data: dict, press: _Press) -> Answer:
+    run = _run_of(issue)
+    if isinstance(run, Answer):
+        return run
+    refused = acp.stop(run.session) if run.session else acp.Refusal("its agent has no session yet")
+    if refused:
+        return Answer(False, f"Nothing stopped: {refused.said}")
+    return Answer(True, f"The agent on {press.bead} was stopped. Its worktree, branch and any pull request stay; Resume continues it.")
+
+
+def _resume(project: Path, issue: dict, data: dict, press: _Press) -> Answer:
+    run = _run_of(issue)
+    return run if isinstance(run, Answer) else _continue(project, issue, run, RESUME_TEXT, press.changed)
+
+
+def _try_again(project: Path, issue: dict, data: dict, press: _Press) -> Answer:
+    """A start that failed (no session was recorded) starts again with its brief; a turn that failed sends
+    its message again, to the agent when it still runs, else to its session resumed."""
+    run = _run_of(issue)
+    if isinstance(run, Answer):
+        return run
+    key = (str(project), press.bead)
+    with _LOCK:
+        text = _SENT.get(key)
+    if not run.session:
+        row, why = _row(run.harness or board.harness(issue))
+        if row is None:
+            return Answer(False, f"Nothing started: {why}.")
+        restored = _worktree(project, run)
+        if isinstance(restored, Answer):
+            return restored
+        started = _launch(project, press.bead, replace(run, harness=row.name), text or _brief(project, issue, run), True, press.changed)
+        return Answer(started.done, restored + started.said)
+    text = text or RESUME_TEXT
+    if acp.holds(run.session):
+        refused = acp.send(run.session, text)
+        return Answer(False, f"Nothing sent: {refused.said}") if refused else Answer(True, "The message that failed was sent again.")
+    return _continue(project, issue, run, text, press.changed)
+
+
+def _uncommitted(worktree: Path) -> list[str]:
+    """The files that would keep a task's worktree at a teardown, as runs.teardown finds them."""
+    try:
+        return runs._changes(worktree) + runs._local(worktree)
+    except runs._Stop as e:
+        return [f"(they could not be listed: {e})"]
+
+
+def _cancel(project: Path, issue: dict, data: dict, press: _Press) -> Answer:
+    """Stop the agent, close the task's open pull request, remove its worktree (kept with its files
+    named when it holds any not committed), keep its branch, and close the task as cancelled."""
+    bead, run, said = press.bead, runs.read(issue), []
+    agent = data["agents"].get(bead)
+    if run and run.session and acp.holds(run.session):
+        refused = acp.stop(run.session)
+        said.append(f"Its agent was not stopped: {refused.said}." if refused else "Its agent was stopped.")
+    elif agent and agent.get("status") == "starting":
+        with _LOCK:
+            _CANCELLED.add((str(project), bead))
+        said.append("Its agent was still starting: it is stopped once it has started.")
+    pull = data["pulls"].get(bead)
+    if pull and pull["state"] in ("open", "draft"):
+        status, out = _said(project, ["gh", "pr", "close", str(pull["number"])])
+        said.append(f"Pull request #{pull['number']} was closed." if status == 0 else f"Pull request #{pull['number']} was not closed: {out}")
+    if run:
+        said.append(runs.teardown(project, run, delete_branch=False).said)
+        said.append(f"Nothing was deleted on origin: {run.branch} stays there too.")
+    status, out = _said(project, ["bd", "close", bead, "--reason", board.CANCEL_REASON])
+    if status:
+        return Answer(False, " ".join([*said, f"The task was not closed: {out}"]))
+    return Answer(True, " ".join([f"{bead} was cancelled.", *said]))
+
+
+def _reopen(project: Path, issue: dict, data: dict, press: _Press) -> Answer:
+    bead = press.bead
+    status, out = _said(project, ["bd", "reopen", bead])
+    if status:
+        return Answer(False, f"Not reopened: {out}")
+    run = runs.read(issue)
+    if run is None:
+        return Answer(True, f"{bead} is open again and Ready: it never started.")
+    restored = _worktree(project, run)
+    if isinstance(restored, Answer):
+        return Answer(True, f"{bead} is open again, but {restored.said[0].lower()}{restored.said[1:]}. Resume tries again.")
+    return Answer(True, f"{bead} is open again. {restored}It shows Stopped: Resume continues its agent.")
+
+
+_RUN: dict[str, Callable[[Path, dict, dict, _Press], Answer]] = {
+    "start": _start,
+    "trust_start": _start,
+    "stop": _stop,
+    "resume": _resume,
+    "try_again": _try_again,
+    "cancel": _cancel,
+    "reopen": _reopen,
+}
+
+
+def start_plan(project: Path, bead: Any) -> dict:
+    """What the panel's Start section shows for `bead`: every harness of acp's table with why it cannot
+    start here ("" when it can), the one chosen first (the task's own, else the default), and the folder
+    each harness asks to trust first. Reads, and runs nothing. Raises Refused as a press would be."""
+    if not isinstance(bead, str) or bead not in _held(project):
+        raise Refused("the project's tracker holds no such bead")
+    issue, _ = _offered(project, bead, "start")
+    rows = {name: row.available() for name, row in acp.HARNESSES.items()}
+    trust = {name: offer["folder"] for name, row in acp.HARNESSES.items() if not rows[name] and (offer := row.trust_offer(project))}
+    return {"harnesses": [{"name": name, "available": why} for name, why in rows.items()], "chosen": board.harness(issue), "trust": trust}
+
+
+def cancel_plan(project: Path, bead: Any) -> dict:
+    """What a Cancel of `bead` would do, as the panel shows it before its Confirm: whether an agent is
+    stopped, the pull request closed, the worktree removed or kept with the files that keep it, and the
+    branch that stays. Reads, and runs nothing. Raises Refused as a press would be."""
+    if not isinstance(bead, str) or bead not in _held(project):
+        raise Refused("the project's tracker holds no such bead")
+    issue, data = _offered(project, bead, "cancel")
+    run, agent, pull = runs.read(issue), data["agents"].get(bead), data["pulls"].get(bead)
+    kept = _uncommitted(Path(run.worktree)) if run and Path(run.worktree).exists() else []
+    return {
+        "agent": bool(agent) and agent.get("status") != "failed",
+        "pull": {"number": pull["number"], "url": pull["url"]} if pull and pull["state"] in ("open", "draft") else None,
+        "worktree": run.worktree if run and Path(run.worktree).exists() else "",
+        "kept": kept,
+        "branch": run.branch if run else "",
+    }
 
 
 def _tracked(project: Path, bead: Any) -> int:

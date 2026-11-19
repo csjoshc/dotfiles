@@ -367,6 +367,61 @@ export const stepBody = (message) => ({ verb: message.ask.verb, bead: message.as
 export const MERGE = "merge";
 export const isMerge = (message) => message.ask.verb === MERGE;
 
+// The section of the panel a press on a board button opens for its bead, running nothing itself: the
+// merge's, the Start's (its harness picker) for Start and Trust and start, the Cancel's. "" for a step
+// the server runs at once.
+const SECTIONS = { merge: "merge", start: "start", trust_start: "start", cancel: "cancel" };
+export const sectionOf = (message) => SECTIONS[message.ask.verb] ?? "";
+
+const isText = (value) => typeof value === "string";
+
+// What the Start section is open for: the bead a press named, and what the server read for it
+// (act.start_plan): each harness with why it cannot start here ("" when it can), the one chosen first,
+// and the folder each asks to trust first. null for an answer of another shape. All of it is text to show.
+export function startPlanOf(bead, answer) {
+  if (!answer || typeof answer !== "object" || !Array.isArray(answer.harnesses) || !isText(answer.chosen)) return null;
+  const harnesses = answer.harnesses.map((row) => (row && isText(row.name) && isText(row.available)
+    ? { name: row.name, available: row.available } : null));
+  const trust = answer.trust && typeof answer.trust === "object" ? answer.trust : null;
+  if (!harnesses.length || harnesses.includes(null) || !trust || !Object.values(trust).every(isText)) return null;
+  return { bead, harnesses, chosen: answer.chosen, trust: { ...trust } };
+}
+
+// What the Start section's button posts for the harness picked: Trust and start, with the folder the
+// section showed, when that harness asks to trust one first, else Start. The server reads the trust
+// again, and refuses when the folder it names is not the one shown.
+export function startBody(starting, harness) {
+  const folder = Object.hasOwn(starting.trust, harness) ? starting.trust[harness] : null;
+  return folder === null
+    ? { verb: "start", bead: starting.bead, harness }
+    : { verb: "trust_start", bead: starting.bead, harness, folder };
+}
+
+// What the Cancel section is open for: the bead a press named, and what the server read a Cancel of it
+// would do (act.cancel_plan). null for an answer of another shape.
+export function cancelPlanOf(bead, answer) {
+  if (!answer || typeof answer !== "object" || typeof answer.agent !== "boolean") return null;
+  const pull = answer.pull;
+  const pullOk = pull === null || (pull && Number.isInteger(pull.number) && pull.number > 0 && isText(pull.url));
+  if (!pullOk || !isText(answer.worktree) || !isText(answer.branch) || !Array.isArray(answer.kept) || !answer.kept.every(isText)) return null;
+  return { bead, agent: answer.agent, pull: pull && { number: pull.number, url: pull.url }, worktree: answer.worktree,
+    kept: [...answer.kept], branch: answer.branch };
+}
+
+// What the Cancel section says a Cancel will do, one sentence a line, from what the server read.
+export function cancelSays(plan) {
+  const kept = plan.kept.length ? `is kept: it holds files that are not committed: ${plan.kept.join(", ")}.` : "is removed.";
+  return [
+    plan.agent ? "Its agent is stopped." : "No agent runs it.",
+    plan.pull ? `Pull request #${plan.pull.number} is closed.` : "It has no open pull request.",
+    plan.worktree ? `Its worktree at ${plan.worktree} ${kept}` : "It has no worktree.",
+    ...(plan.branch ? [`Its branch ${plan.branch} stays, here and on GitHub.`] : []),
+  ];
+}
+
+// What the Cancel section's Confirm posts: the verb and the bead. The server reads everything again.
+export const cancelBody = (cancelling) => ({ verb: "cancel", bead: cancelling.bead });
+
 // What the merge section of the panel is open for: the bead a press named, and the pull request the
 // server answered for it, as {repo, base, number, title, state}. null for an answer of another shape.
 // Only the bead is the page's; the pull is what the server read from gh, and it is text to show.

@@ -1,7 +1,7 @@
 """The contract between FakeBd (fake_bd.py) and the real `bd`: one script of calls, run on both.
 
 `fixtures/recorded-bd-trace.json` is what the real `bd` answered to fake_bd.SCRIPT: each call's exit
-status, and after it every bead's status, the ready set and each bead's metadata. The pure test holds the fake to that
+status, and after it every bead's status, the ready set, each bead's metadata and the reason of each closed one. The pure test holds the fake to that
 recording on every edit; the e2e test records again with the installed `bd` and fails when it has
 drifted from the file. To record again: `uv run python tests/av/bd_contract_test.py > tests/av/fixtures/recorded-bd-trace.json`.
 """
@@ -47,7 +47,9 @@ def record_real(root: Path) -> list[dict]:
     trace = [{"call": "scaffold", "status": 0, **seen()}]
     for call in fake_bd.SCRIPT:
         done = bd(*_words(call, names, root))
-        trace.append({"call": " ".join(call), "status": min(done.returncode, 1), **seen()})
+        # bd's refusals exit 1, but for 13: a status that did not match `--if-status`, which a Start reads.
+        status = done.returncode if done.returncode == fake_bd.MISMATCH else min(done.returncode, 1)
+        trace.append({"call": " ".join(call), "status": status, **seen()})
     return trace
 
 

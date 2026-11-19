@@ -1083,17 +1083,18 @@ class Bd:
         return self.answer
 
 
-STEP = {"verb": "claim", "bead": "p-1"}
+STEP = {"verb": "reclaim", "bead": "p-1"}
 
 
 def test_a_step_posted_by_a_boards_shell_runs_in_its_project(servers, tmp_path, monkeypatch):
+    # red-first: exempt preservation; the behaviour is unchanged, its press now names a verb that is still in the table (claim and unclaim are gone).
     bd = Bd(monkeypatch)
     project = tmp_path / "proj"
     path = board_page(project)
     signed = open_page(path)
     status, content_type, body = page("POST", f"/p/{signed}/act", STEP, own_host(signed))
     assert (status, content_type, json.loads(body)) == (200, "application/json", {"done": True, "said": "claimed p-1"})
-    assert bd.calls == [(project, ["bd", "update", "p-1", "--claim"])]
+    assert bd.calls == [(project, ["bd", "reclaim", "--id", "p-1"])]
     # What bd refuses is an answer too, in bd's words; whatever else the post held is no part of the call.
     bd.answer = (1, "cannot close p-1: <b>1 open child</b>\n")
     more = {"verb": "close", "bead": "p-1", "detail": "bd close p-1 --reason x --force", "text": "close them all"}
@@ -1155,21 +1156,56 @@ def test_a_step_not_posted_by_the_pages_own_shell_runs_nothing(servers, tmp_path
     assert page("POST", f"/p/{signed}/act", STEP, host)[0] == 200 and len(bd.calls) == 1
 
 
+def test_a_cancel_not_posted_by_the_pages_own_shell_cancels_nothing(servers, tmp_path, monkeypatch):
+    bd = Bd(monkeypatch)
+    # A tracker a press can read the task's state from: p-1, Ready, which a Cancel closes.
+    task = json.dumps({"_type": "issue", "id": "p-1", "title": "One task", "status": "open", "dependencies": []}) + "\n"
+    reads = {("export",): task, ("ready", "--json"): '[{"id": "p-1"}]'}
+    monkeypatch.setattr(board, "_bd", lambda project, *args: reads.get(args))
+    monkeypatch.setattr(acp, "offers", lambda project: {})
+    project = tmp_path / "proj"
+    signed = open_page(board_page(project))
+    host = own_host(signed)
+    name = host.partition(":")[0]
+    cancel = {"verb": "cancel", "bead": "p-1"}
+    not_from_the_shell = {
+        "no Origin": {"Origin": None},
+        "the origin of another page": {"Origin": f"http://other.localhost:{core.page_port()}"},
+        "the origin of its frame": {"Origin": f"http://{name}:{core.content_port()}"},
+        "a same-site post": {"Sec-Fetch-Site": "same-site"},
+        "no Sec-Fetch-Site": {"Sec-Fetch-Site": None},
+        "plain text": {"Content-Type": "text/plain"},
+        "no content type": {"Content-Type": None},
+    }
+    for what, header in not_from_the_shell.items():
+        for route, body in (("act", cancel), ("cancel-plan", {"bead": "p-1"})):
+            assert page("POST", f"/p/{signed}/{route}", body, host, header)[0] == 403, (what, route)
+    assert page("POST", f"/p/{signed}/act", cancel)[0] == 403
+    assert bd.calls == []
+    # The panel's own posts: the plan reads and closes nothing, and its Confirm cancels the task.
+    status, _, plan = page("POST", f"/p/{signed}/cancel-plan", {"bead": "p-1"}, host)
+    assert (status, json.loads(plan)) == (200, {"agent": False, "pull": None, "worktree": "", "kept": [], "branch": ""})
+    assert bd.calls == []
+    assert page("POST", f"/p/{signed}/act", cancel, host)[0] == 200
+    assert bd.calls == [(project, ["bd", "close", "p-1", "--reason", board.CANCEL_REASON])]
+
+
 @pytest.mark.parametrize(
     "body",
     [
         {"bead": "p-1"},
-        {"verb": "claim"},
-        {"verb": ["claim"], "bead": "p-1"},
-        {"verb": "claim", "bead": 1},
-        {"verb": "claim", "bead": ["p-1"]},
-        {"verb": "claim", "bead": {"id": "p-1"}},
-        ["claim", "p-1"],
+        {"verb": "reclaim"},
+        {"verb": ["reclaim"], "bead": "p-1"},
+        {"verb": "reclaim", "bead": 1},
+        {"verb": "reclaim", "bead": ["p-1"]},
+        {"verb": "reclaim", "bead": {"id": "p-1"}},
+        ["reclaim", "p-1"],
         {},
-        # Well formed, and refused by act: a verb outside the four, a bead the tracker does not hold.
+        # Well formed, and refused by act: a verb outside the table, one that is gone, a bead the tracker does not hold.
         {"verb": "merge", "bead": "p-1"},
-        {"verb": "claim", "bead": "p"},
-        {"verb": "claim", "bead": "p-1 --force"},
+        {"verb": "claim", "bead": "p-1"},
+        {"verb": "reclaim", "bead": "p"},
+        {"verb": "reclaim", "bead": "p-1 --force"},
     ],
 )
 def test_a_step_with_a_malformed_body_is_answered_400(servers, tmp_path, monkeypatch, body):

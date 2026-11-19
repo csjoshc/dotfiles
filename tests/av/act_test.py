@@ -9,6 +9,7 @@ on the same tracker, at the tracker's own time.
 """
 
 import copy
+import itertools
 import json
 import re
 import subprocess
@@ -17,7 +18,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 
 import pytest
-from avlib import act, board, pulls
+from avlib import acp, act, board, pulls, runs
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
@@ -72,16 +73,14 @@ def shown(project: Path, bead: str) -> str:
     return re.findall(r'data-state="([a-z_]+)"', detail[0])[0]
 
 
-def test_each_verb_runs_its_one_fixed_call_on_the_bead(tracker: Tracker):
+def test_each_fix_runs_its_one_fixed_call_on_the_bead(tracker: Tracker):
     bead = tracker.bd.create("one task")
+    assert tracker.bd.run(f"bd update {bead} --claim") == 0
     # In an order bd takes each in. The calls are the recording's (fake_bd.SCRIPT), written out here.
     expected = {
-        "claim": ["bd", "update", bead, "--claim"],
         # A reclaim on a live lease is a no-op that still answers done.
         "reclaim": ["bd", "reclaim", "--id", bead],
-        "unclaim": ["bd", "unclaim", bead],
         "close": ["bd", "close", bead, "--reason", "Closed from the board"],
-        "reopen": ["bd", "reopen", bead],
     }
     statuses = []
     for verb in expected:
@@ -89,22 +88,24 @@ def test_each_verb_runs_its_one_fixed_call_on_the_bead(tracker: Tracker):
         assert (answer.done, answer.said) == (True, f"did {expected[verb][1]}")
         statuses.append(tracker.bd.beads[bead]["status"])
     assert tracker.calls == [(tracker.project, argv) for argv in expected.values()]
-    assert statuses == ["in_progress", "in_progress", "open", "closed", "open"]
+    assert statuses == ["in_progress", "closed"]
     # red-first: exempt preservation; the release still runs its one fixed call, now on the only kind
     # of task it is for: one in progress by hand, which carries no lease.
-    assert tracker.bd.run(f"bd update {bead} --status in_progress") == 0
-    release = ["bd", "update", bead, "--status", "open", "--assignee", "", "--force"]
-    assert act.step(tracker.project, "release", bead).done
-    assert tracker.calls[-1] == (tracker.project, release) and tracker.bd.beads[bead]["status"] == "open"
-    # The table holds these six and no other.
-    assert sorted(act.CLIENT["verbs"]) == sorted([*expected, "release"])
+    by_hand = tracker.bd.create("by hand")
+    assert tracker.bd.run(f"bd update {by_hand} --status in_progress") == 0
+    release = ["bd", "update", by_hand, "--status", "open", "--assignee", "", "--force"]
+    assert act.step(tracker.project, "release", by_hand).done
+    assert tracker.calls[-1] == (tracker.project, release) and tracker.bd.beads[by_hand]["status"] == "open"
+    # The table holds the three fixes and the task's actions, and no other.
+    assert sorted(act.CLIENT["verbs"]) == sorted([*expected, "release", *act.ACTIONS])
 
 
 def test_a_release_is_refused_on_a_claim_that_carries_a_lease(tracker: Tracker):
+    # red-first: exempt preservation; the behaviour is unchanged, its press now names a verb that is still in the table (claim and unclaim are gone).
     # The release sets a task back whoever is named on it: it is for one bd's reclaim never takes.
     # A claim with a lease has that reaper, and a press may not take it from a worker that still holds it.
     bead = tracker.bd.create("one task")
-    assert act.step(tracker.project, "claim", bead).done
+    assert tracker.bd.run(f"bd update {bead} --claim") == 0
     before, calls = copy.deepcopy(tracker.bd.beads), list(tracker.calls)
     with pytest.raises(act.Refused, match="lease"):
         act.step(tracker.project, "release", bead)
@@ -125,7 +126,7 @@ def test_a_verb_outside_the_table_runs_nothing(tracker: Tracker, verb):
     with pytest.raises(act.Refused):
         act.step(tracker.project, verb, bead)
     assert tracker.calls == [] and tracker.bd.beads == before
-    assert len(act.CLIENT["verbs"]) == 6
+    assert len(act.CLIENT["verbs"]) == 10
 
 
 @pytest.mark.parametrize(
@@ -145,43 +146,47 @@ def test_a_verb_outside_the_table_runs_nothing(tracker: Tracker, verb):
     ],
 )
 def test_a_bead_the_tracker_does_not_hold_runs_nothing(tracker: Tracker, named):
+    # red-first: exempt preservation; the behaviour is unchanged, its press now names a verb that is still in the table (claim and unclaim are gone).
     tracker.bd.beads["t-10"] = {"_type": "issue", "id": "t-10", "status": "open", "dependencies": []}
     # What is not an issue is no bead to act on, whatever id it has.
     tracker.bd.beads["t-m"] = {"_type": "memory", "id": "t-m", "dependencies": []}
     before = copy.deepcopy(tracker.bd.beads)
     for bead in (named, "t-m"):
-        for verb in ("claim", "close", "unclaim", "reopen", "reclaim"):
+        for verb in ("close", "reclaim", "release", "start", "cancel"):
             with pytest.raises(act.Refused):
                 act.step(tracker.project, verb, bead)
     assert tracker.calls == [] and tracker.bd.beads == before
-    # The held id itself is taken.
-    assert act.step(tracker.project, "claim", "t-10").done
-    # Its claim's lease still lives, so the reclaim answers done having changed nothing.
+    # The held id itself is taken: no one holds it, so the reclaim answers done having changed nothing.
     assert act.step(tracker.project, "reclaim", "t-10").done
-    assert tracker.bd.beads["t-10"]["status"] == "in_progress"
+    assert tracker.bd.beads["t-10"]["status"] == "open"
 
 
 def test_a_tracker_that_cannot_be_read_runs_nothing(tracker: Tracker, monkeypatch: pytest.MonkeyPatch):
+    # red-first: exempt preservation; the behaviour is unchanged, its press now names a verb that is still in the table (claim and unclaim are gone).
     bead = tracker.bd.create("one task")
     for answer in (None, "not json\n", '["a list"]\n'):
         monkeypatch.setattr(board, "_bd", lambda project, *args, answer=answer: answer)
         with pytest.raises(act.Refused):
-            act.step(tracker.project, "claim", bead)
+            act.step(tracker.project, "reclaim", bead)
     assert tracker.calls == []
 
 
 def test_a_step_leaves_the_board_page_showing_what_it_did(tracker: Tracker, monkeypatch: pytest.MonkeyPatch):
+    # red-first: exempt preservation; the behaviour is unchanged, its press now names a verb that is still in the table (claim and unclaim are gone).
     bead = tracker.bd.create("one task")
+    assert tracker.bd.run(f"bd update {bead} --status in_progress") == 0
     # No watcher and no page yet: the step itself writes it, before it answers.
     assert not board.page_path(tracker.project).exists()
-    assert act.step(tracker.project, "claim", bead).done
-    assert shown(tracker.project, bead) == "held"
+    assert act.step(tracker.project, "release", bead).done
+    assert shown(tracker.project, bead) == "ready"
     assert act.step(tracker.project, "close", bead).done
     assert shown(tracker.project, bead) == "done"
     # Whatever bd answered: a refusal is followed by a refresh too, here of a tracker that moved meanwhile.
+    parent = tracker.bd.create("a plan", "epic")
+    tracker.bd.create("its task", parent=parent)
     later = tracker.bd.create("made meanwhile")
-    assert not act.step(tracker.project, "claim", bead).done
-    assert (shown(tracker.project, bead), shown(tracker.project, later)) == ("done", "ready")
+    assert not act.step(tracker.project, "close", parent).done
+    assert (shown(tracker.project, parent), shown(tracker.project, later)) == ("ready", "ready")
 
     # And a bd that ran out of time may have done it: the page shows what the tracker now holds.
     def slow(project: Path, argv: list[str]) -> tuple[int, str]:
@@ -189,8 +194,8 @@ def test_a_step_leaves_the_board_page_showing_what_it_did(tracker: Tracker, monk
         raise subprocess.TimeoutExpired(argv, act.TIMEOUT)
 
     monkeypatch.setattr(act, "_bd", slow)
-    assert not act.step(tracker.project, "claim", later).done
-    assert shown(tracker.project, later) == "held"
+    assert not act.step(tracker.project, "close", later).done
+    assert shown(tracker.project, later) == "done"
     assert tracker.refreshes() == 4
 
 
@@ -210,6 +215,7 @@ def test_a_call_bd_refuses_answers_with_what_bd_said(tracker: Tracker):
 
 
 def test_a_bd_that_is_missing_or_times_out_is_an_answer(tracker: Tracker, monkeypatch: pytest.MonkeyPatch):
+    # red-first: exempt preservation; the behaviour is unchanged, its press now names a verb that is still in the table (claim and unclaim are gone).
     bead = tracker.bd.create("one task")
 
     def missing(project: Path, argv: list[str]) -> tuple[int, str]:
@@ -219,10 +225,10 @@ def test_a_bd_that_is_missing_or_times_out_is_an_answer(tracker: Tracker, monkey
         raise subprocess.TimeoutExpired(argv, act.TIMEOUT)
 
     monkeypatch.setattr(act, "_bd", missing)
-    answer = act.step(tracker.project, "claim", bead)
+    answer = act.step(tracker.project, "close", bead)
     assert not answer.done and "bd could not be started" in answer.said
     monkeypatch.setattr(act, "_bd", slow)
-    answer = act.step(tracker.project, "claim", bead)
+    answer = act.step(tracker.project, "close", bead)
     assert (answer.done, answer.said) == (False, f"bd did not answer within {act.TIMEOUT} seconds")
     assert tracker.bd.beads[bead]["status"] == "open"
 
@@ -809,14 +815,17 @@ def unwritable(repo: Repo, monkeypatch: pytest.MonkeyPatch) -> None:
 
 @pytest.mark.parametrize("broken", [unreadable, garbled, unwritable])
 def test_a_board_that_cannot_be_refreshed_does_not_change_the_answer(repo: Repo, monkeypatch: pytest.MonkeyPatch, broken):
+    # red-first: exempt preservation; the behaviour is unchanged, its press now names a verb that is still in the table (claim and unclaim are gone).
     broken(repo, monkeypatch)
     plain = repo.bd.create("no pull")
-    answer = act.step(repo.project, "claim", plain)
-    assert (answer.done, answer.said) == (True, "did update")
-    # bd refuses to release what no one holds.
+    answer = act.step(repo.project, "reclaim", plain)
+    assert (answer.done, answer.said) == (True, "did reclaim")
+    # bd refuses to close a plan with an open task.
+    tracker_task = repo.bd.create("its task", parent=plain)
     repo.tracker.says = "cannot do that"
-    assert act.step(repo.project, "unclaim", plain).done
-    answer = act.step(repo.project, "unclaim", plain)
+    assert act.step(repo.project, "close", tracker_task).done
+    repo.bd.create("another task", parent=plain)
+    answer = act.step(repo.project, "close", plain)
     assert (answer.done, answer.said) == (False, "cannot do that")
     answer = act.merge(repo.project, repo.task, 7)
     assert (answer.done, answer.said) == (True, f"merged it. {FORWARDED % repo.project}")
@@ -829,9 +838,10 @@ def test_a_board_that_cannot_be_refreshed_does_not_change_the_answer(repo: Repo,
 
 
 def test_a_press_that_ran_nothing_refreshes_nothing_and_keeps_the_pulls(repo: Repo):
+    # red-first: exempt preservation; the behaviour is unchanged, its press now names a verb that is still in the table (claim and unclaim are gone).
     cache = kept_pulls(repo)
     kept = cache.read_bytes()
-    for verb, bead in (("merge", repo.task), ("claim", repo.task[:-1]), ("claim", None)):
+    for verb, bead in (("merge", repo.task), ("reclaim", repo.task[:-1]), ("reclaim", None)):
         with pytest.raises(act.Refused):
             act.step(repo.project, verb, bead)
     for bead, number in ((repo.task, 0), (repo.task[:-1], 7), (repo.bd.create("no pull"), 7)):
@@ -852,3 +862,335 @@ def test_a_press_that_ran_nothing_refreshes_nothing_and_keeps_the_pulls(repo: Re
     repo.dialog = (0, "Merge\n")
     assert act.merge(repo.project, repo.task, 7).done
     assert repo.tracker.refreshes() == 1 and repo.lists == 1 and board.page_path(repo.project).exists()
+
+
+# A task's actions: Start, Trust and start, Stop, Resume, Try again, Cancel and Reopen. The agents and the
+# worktrees are kept in memory (Host), the tracker is FakeBd, and gh and git answer through act._run.
+
+
+class Row:
+    """A row of acp's harness table as act reads it: why it cannot start here ("" when it can), and the
+    folder it asks to trust first."""
+
+    def __init__(self, name: str, why: str = "") -> None:
+        self.name, self.binary, self.why = name, name.removeprefix("g-"), why
+        self.offer: dict | None = None
+
+    def available(self) -> str:
+        return self.why
+
+    def trust_offer(self, worktree: Path) -> dict | None:
+        return self.offer
+
+
+class Host:
+    """runs and acp in memory, with gh and git as act reaches them. `worktrees` holds each worktree that is
+    there (path -> branch), `branches` the local branches and `origin` those origin holds; `agents` each live
+    agent by session ({bead, harness, worktree, texts, trust}), `failed` the cause of each task whose agent
+    failed. A test sets `broken` (no worktree can be made, with why), `fails` (the next start fails, with
+    why), `resumable` (whether a harness continues a session) and `lost` (sessions the agent no longer
+    has); `dirty` lists, by worktree, the files not committed there; `pulls` what gh lists; `ran` every
+    call act._run got."""
+
+    def __init__(self, bd: FakeBd, project: Path) -> None:
+        self.bd, self.project = bd, project
+        self.rows = {name: Row(name) for name in ("codex", "devin", "g-omp")}
+        self.worktrees: dict[str, str] = {}
+        self.branches: set[str] = set()
+        self.origin: set[str] = set()
+        self.agents: dict[str, dict] = {}
+        self.failed: dict[str, str] = {}
+        self.broken = self.fails = ""
+        self.resumable = True
+        self.lost: set[str] = set()
+        self.dirty: dict[str, list[str]] = {}
+        self.pulls: list[dict] = []
+        self.ran: list[list[str]] = []
+        self._sessions = itertools.count(1)
+
+    def install(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        # contract: av/avlib/runs.py, _run(cwd, argv, timeout) -> (exit status, printed): its bd calls.
+        monkeypatch.setattr(runs, "_run", lambda cwd, argv, timeout: (self.bd.run(argv), ""))
+        for name in ("make", "restore", "teardown"):
+            monkeypatch.setattr(runs, name, getattr(self, name))
+        for name in ("start", "stop", "resume", "send", "holds", "statuses", "offers"):
+            monkeypatch.setattr(acp, name, getattr(self, name))
+        monkeypatch.setattr(acp, "HARNESSES", self.rows)
+        monkeypatch.setattr(act, "_run", self.run)
+        monkeypatch.setattr(act, "_uncommitted", lambda worktree: list(self.dirty.get(str(worktree), [])))
+        monkeypatch.setattr(pulls, "_gh", lambda project: json.dumps(self.pulls))
+        monkeypatch.setattr(pulls, "KEEP", 0.0)
+
+    # runs
+
+    def make(self, project: Path, bead: str) -> runs.Run | runs.Refusal:
+        if self.broken:
+            return runs.Refusal(self.broken)
+        worktree = project / ".worktrees" / bead
+        if str(worktree) in self.worktrees:
+            return runs.Refusal(f"{worktree} is there already")
+        worktree.mkdir(parents=True)
+        self.worktrees[str(worktree)] = f"task/{bead}"
+        self.branches.add(f"task/{bead}")
+        return runs.Run(str(worktree), f"task/{bead}", "main")
+
+    def restore(self, project: Path, run: runs.Run) -> runs.Run | runs.Refusal:
+        if run.branch not in self.branches | self.origin:
+            return runs.Refusal(f"{run.branch} is neither a branch here nor one origin gave")
+        Path(run.worktree).mkdir(parents=True)
+        self.worktrees[run.worktree] = run.branch
+        self.branches.add(run.branch)
+        return run
+
+    def teardown(self, project: Path, run: runs.Run, delete_branch: bool) -> runs.Teardown:
+        kept = tuple(self.dirty.get(run.worktree, []))
+        if kept:
+            return runs.Teardown(False, False, kept, f"The worktree at {run.worktree} was kept: it holds files that are not committed: {', '.join(kept)}.")
+        Path(run.worktree).rmdir()
+        del self.worktrees[run.worktree]
+        if delete_branch:
+            self.branches.discard(run.branch)
+        return runs.Teardown(True, delete_branch, (), f"The worktree at {run.worktree} was removed; its branch {run.branch} was kept.")
+
+    # acp
+
+    def start(self, project, bead, worktree, brief, harness, trust=False, on_change=None, on_alive=None):
+        if self.rows[harness].offer and not trust:
+            return acp.Refusal(f"{harness} does not trust it yet")
+        if self.fails:
+            self.failed[bead], self.fails = self.fails, ""
+            return acp.Refusal(self.failed[bead])
+        self.failed.pop(bead, None)
+        session = f"s-{next(self._sessions)}"
+        self.agents[session] = {"bead": bead, "harness": harness, "worktree": str(worktree), "texts": [brief], "trust": trust,
+                                "alive": on_alive}
+        return session
+
+    def resume(self, project, bead, worktree, session, harness, text="", on_change=None, on_alive=None):
+        if not self.resumable:
+            return acp.Refusal(f"{harness} cannot continue a conversation: Resume starts a fresh agent")
+        if session in self.lost:
+            self.failed[bead] = "Session not found"
+            return acp.Refusal("Session not found")
+        self.agents[session] = {"bead": bead, "harness": harness, "worktree": str(worktree), "texts": [text], "resumed": True,
+                                "alive": on_alive}
+        return session, "load"
+
+    def stop(self, session: str) -> acp.Refusal | None:
+        if session not in self.agents:
+            return acp.Refusal(f"no agent of this server holds {session}")
+        del self.agents[session]
+        return None
+
+    def send(self, session: str, text: str) -> acp.Refusal | None:
+        self.agents[session]["texts"].append(text)
+        return None
+
+    def holds(self, session: str) -> bool:
+        return session in self.agents
+
+    def statuses(self, project) -> dict:
+        live = {a["bead"]: {"status": "working"} for a in self.agents.values()}
+        return live | {bead: {"status": "failed", "cause": cause} for bead, cause in self.failed.items()}
+
+    def offers(self, project) -> dict:
+        return {name: row.offer for name, row in self.rows.items() if row.offer}
+
+    def end_all(self) -> None:
+        """The server's processes end, as at a restart."""
+        self.agents.clear()
+
+    def agent(self, bead: str) -> dict:
+        [found] = [dict(a, session=s) for s, a in self.agents.items() if a["bead"] == bead]
+        return found
+
+    # gh and git, as act._run reaches them
+
+    def run(self, cwd: Path, argv: list[str], timeout: float) -> tuple[int, str]:
+        self.ran.append(argv)
+        if argv[:3] == ["gh", "pr", "close"]:
+            for pull in self.pulls:
+                if pull["number"] == int(argv[3]):
+                    pull["state"] = "CLOSED"
+            return 0, f"Closed pull request #{argv[3]}\n"
+        if argv[:3] == ["git", "diff", "--stat"]:
+            return 0, " lib/thing.py | 4 ++--\n 1 file changed\n"
+        raise AssertionError(f"no call expected: {argv}")
+
+
+@pytest.fixture()
+def host(tracker: Tracker, monkeypatch: pytest.MonkeyPatch) -> Host:
+    made = Host(tracker.bd, tracker.project)
+    made.install(monkeypatch)
+    return made
+
+
+def meta(tracker: Tracker, bead: str) -> dict:
+    return tracker.bd.beads[bead].get("metadata", {})
+
+
+def test_a_press_outside_the_tasks_state_runs_nothing_and_names_the_state(tracker: Tracker, host: Host):
+    bead = tracker.bd.create("one task")
+    assert act.step(tracker.project, "start", bead).done
+    before, worktrees, agents = copy.deepcopy(tracker.bd.beads), dict(host.worktrees), copy.deepcopy(list(host.agents))
+    calls = len(tracker.calls)
+    for verb, named in (("start", "Start"), ("resume", "Resume"), ("reopen", "Reopen"), ("try_again", "Try again")):
+        with pytest.raises(act.Refused, match=f"^{bead} is Working now; {named} is not one of its actions$"):
+            act.step(tracker.project, verb, bead)
+    # A Ready task is not stopped, and a closed one is not cancelled.
+    ready = tracker.bd.create("not started")
+    with pytest.raises(act.Refused, match="is Ready now; Stop is not one of its actions"):
+        act.step(tracker.project, "stop", ready)
+    assert tracker.bd.run(f'bd close {ready} --reason "done"') == 0
+    with pytest.raises(act.Refused, match="is Done now; Cancel is not one of its actions"):
+        act.step(tracker.project, "cancel", ready)
+    assert tracker.bd.beads[bead] == before[bead] and len(tracker.calls) == calls
+    assert host.worktrees == worktrees and list(host.agents) == agents and host.ran == []
+
+
+@pytest.mark.parametrize("verb", ["claim", "unclaim"])
+def test_claim_and_unclaim_are_no_longer_verbs(tracker: Tracker, verb):
+    bead = tracker.bd.create("one task")
+    before = copy.deepcopy(tracker.bd.beads)
+    with pytest.raises(act.Refused, match="a step is one of"):
+        act.step(tracker.project, verb, bead)
+    assert verb not in act.CLIENT["verbs"] and tracker.calls == [] and tracker.bd.beads == before
+
+
+def test_start_runs_the_chosen_harness_and_refuses_an_unknown_or_missing_one(tracker: Tracker, host: Host):
+    # New task chose omp: a Start that names no harness runs it, and the record says so.
+    chose = tracker.bd.create("one task", metadata={"av_harness": "g-omp"})
+    assert act.step(tracker.project, "start", chose).done
+    assert host.agent(chose)["harness"] == "g-omp" and meta(tracker, chose)["av_harness"] == "g-omp"
+    # A Start that names one runs that one instead, and a task that chose none runs the default.
+    named, plain = tracker.bd.create("named"), tracker.bd.create("plain")
+    assert act.step(tracker.project, "start", named, harness="devin").done
+    assert act.step(tracker.project, "start", plain).done
+    assert (host.agent(named)["harness"], host.agent(plain)["harness"]) == ("devin", "codex")
+    # A name that is not a row, and a row that cannot start here, are refused with why, and nothing is made.
+    host.rows["devin"].why = "devin is not installed"
+    other = tracker.bd.create("other")
+    before, worktrees = copy.deepcopy(tracker.bd.beads), dict(host.worktrees)
+    for harness, why in (("nope", "'nope' is no harness av starts; one of codex, devin, g-omp"), ("devin", "devin cannot start here: devin is not installed")):
+        answer = act.step(tracker.project, "start", other, harness=harness)
+        assert (answer.done, answer.said) == (False, f"Nothing started: {why}.")
+    assert tracker.bd.beads == before and host.worktrees == worktrees and len(host.agents) == 3
+    with pytest.raises(act.Refused):
+        act.step(tracker.project, "start", other, harness=["codex"])
+
+
+def test_two_starts_make_one_worktree_and_one_agent(tracker: Tracker, host: Host, monkeypatch: pytest.MonkeyPatch):
+    bead = tracker.bd.create("one task")
+    answers: list[act.Answer] = []
+    run = act._bd
+
+    # Both presses read the task as Ready; the second gets to bd first, while the first is on its way.
+    def racing(project: Path, argv: list[str]) -> tuple[int, str]:
+        if "--if-status" in argv and not answers:
+            monkeypatch.setattr(act, "_bd", run)
+            answers.append(act.step(tracker.project, "start", bead))
+        return run(project, argv)
+
+    monkeypatch.setattr(act, "_bd", racing)
+    first = act.step(tracker.project, "start", bead)
+    assert answers[0].done
+    assert (first.done, first.said) == (False, f"{bead} already started: another press started it first.")
+    assert list(host.worktrees) == [str(tracker.project / ".worktrees" / bead)] and len(host.agents) == 1
+    assert tracker.bd.beads[bead]["status"] == "in_progress"
+
+
+def test_a_start_whose_worktree_fails_puts_the_task_back(tracker: Tracker, host: Host):
+    bead = tracker.bd.create("one task")
+    host.broken = "git worktree refused: fatal: invalid reference: origin/main"
+    answer = act.step(tracker.project, "start", bead)
+    assert (answer.done, answer.said) == (False, f"No worktree could be made, so {bead} is open again: {host.broken}")
+    assert tracker.bd.beads[bead]["status"] == "open" and "av_branch" not in meta(tracker, bead)
+    assert host.agents == {} and shown(tracker.project, bead) == "ready"
+
+
+def test_a_failed_start_shows_its_cause_and_try_again_starts_it_again(tracker: Tracker, host: Host):
+    bead = tracker.bd.create("one task")
+    host.fails = "Sign in to codex in a terminal, then try again."
+    answer = act.step(tracker.project, "start", bead)
+    assert not answer.done and host.fails == "" and "Sign in to codex in a terminal, then try again." in answer.said
+    worktree = str(tracker.project / ".worktrees" / bead)
+    # The worktree and the run stay, and the board says why the agent failed.
+    assert list(host.worktrees) == [worktree] and meta(tracker, bead)["av_worktree"] == worktree
+    assert "av_session" not in meta(tracker, bead) and shown(tracker.project, bead) == "failed"
+    html = board.page_path(tracker.project).read_text()
+    assert "Failed: Sign in to codex in a terminal, then try again." in html
+    assert act.step(tracker.project, "try_again", bead).done
+    agent = host.agent(bead)
+    assert agent["worktree"] == worktree and agent["texts"][0].startswith(f"Task {bead}: one task")
+    assert meta(tracker, bead)["av_session"] == agent["session"] and shown(tracker.project, bead) == "working"
+    # A turn that failed later sends its message again to the agent that still runs.
+    host.failed[bead] = "the model is overloaded"
+    assert act.step(tracker.project, "try_again", bead).done
+    assert host.agent(bead)["texts"] == [agent["texts"][0]] * 2
+
+
+def test_only_trust_and_start_starts_an_untrusted_repository(tracker: Tracker, host: Host):
+    bead = tracker.bd.create("one task")
+    host.rows["codex"].offer = {"folder": str(tracker.project)}
+    answer = act.step(tracker.project, "start", bead)
+    assert (answer.done, answer.said) == (False, f"Nothing started: codex does not trust {tracker.project} yet: Trust and start asks first.")
+    # The folder changed since the page showed it: refused, naming the new one.
+    host.rows["codex"].offer = {"folder": "/elsewhere"}
+    answer = act.step(tracker.project, "trust_start", bead, folder=str(tracker.project))
+    assert not answer.done and "now asks to trust /elsewhere, not the folder shown" in answer.said
+    assert host.agents == {} and host.worktrees == {} and tracker.bd.beads[bead]["status"] == "open"
+    assert act.step(tracker.project, "trust_start", bead, folder="/elsewhere").done
+    assert host.agent(bead)["trust"] is True
+    # Another harness asks nothing: the task's Trust and start runs it with no trust passed.
+    other = tracker.bd.create("other")
+    assert act.step(tracker.project, "trust_start", other, harness="devin").done
+    assert host.agent(other)["trust"] is False
+
+
+def test_resume_without_the_session_starts_fresh_from_notes_and_diff_and_says_so(tracker: Tracker, host: Host):
+    bead = tracker.bd.create("one task", notes="Half way: the parser is done.")
+    assert act.step(tracker.project, "start", bead).done
+    first = host.agent(bead)["session"]
+    assert act.step(tracker.project, "stop", bead).done
+    for gone in ("cannot", "lost"):
+        if gone == "cannot":
+            host.resumable = False
+        else:
+            host.resumable, host.lost = True, {meta(tracker, bead)["av_session"]}
+            assert act.step(tracker.project, "stop", bead).done
+        answer = act.step(tracker.project, "resume", bead)
+        assert answer.done and "The conversation could not be continued" in answer.said and "a fresh agent was briefed" in answer.said
+        fresh = host.agent(bead)
+        assert fresh["session"] != first and meta(tracker, bead)["av_session"] == fresh["session"]
+        brief = fresh["texts"][0]
+        assert "Half way: the parser is done." in brief and "lib/thing.py | 4 ++--" in brief and "could not be continued" in brief
+        first = fresh["session"]
+
+
+def test_cancel_closes_the_pull_and_the_worktree_and_keeps_the_branch(tracker: Tracker, host: Host):
+    bead = tracker.bd.create("one task")
+    assert act.step(tracker.project, "start", bead).done
+    host.origin.add(f"task/{bead}")  # the agent pushed its branch and opened a pull request
+    host.pulls.append({"number": 7, "state": "OPEN", "isDraft": False, "url": "https://example.test/pull/7", "headRefName": f"task/{bead}"})
+    assert shown(tracker.project, bead) == "working"
+    plan = act.cancel_plan(tracker.project, bead)
+    worktree = str(tracker.project / ".worktrees" / bead)
+    assert plan == {"agent": True, "pull": {"number": 7, "url": "https://example.test/pull/7"}, "worktree": worktree, "kept": [],
+                    "branch": f"task/{bead}"}
+    assert host.ran == [] and len(host.agents) == 1  # the plan reads, and runs nothing
+    answer = act.step(tracker.project, "cancel", bead)
+    assert answer.done and "Pull request #7 was closed." in answer.said
+    assert host.agents == {} and host.ran == [["gh", "pr", "close", "7"]] and host.worktrees == {}
+    assert f"task/{bead}" in host.branches and f"task/{bead}" in host.origin
+    assert tracker.bd.beads[bead]["close_reason"] == board.CANCEL_REASON and shown(tracker.project, bead) == "cancelled"
+
+
+def test_cancel_keeps_a_dirty_worktree_and_names_its_files(tracker: Tracker, host: Host):
+    bead = tracker.bd.create("one task")
+    assert act.step(tracker.project, "start", bead).done
+    worktree = str(tracker.project / ".worktrees" / bead)
+    host.dirty[worktree] = ["lib/half.py", ".agent-local/notes.md"]
+    assert act.cancel_plan(tracker.project, bead)["kept"] == ["lib/half.py", ".agent-local/notes.md"]
+    answer = act.step(tracker.project, "cancel", bead)
+    assert answer.done and "lib/half.py, .agent-local/notes.md" in answer.said
+    assert list(host.worktrees) == [worktree] and shown(tracker.project, bead) == "cancelled"
