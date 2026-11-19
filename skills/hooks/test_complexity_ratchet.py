@@ -27,10 +27,35 @@ def moved_from(root):
     git(root, "-c", "core.hooksPath=/dev/null", "commit", "-qm", "base")
 
 
-def hook(root):
-    """Run the hook as pre-commit does: on the staged paths that still exist."""
+def hook(root, *options):
+    """Run the hook as pre-commit does: its entry's options, then the staged paths that still exist."""
     staged = git(root, "diff", "--cached", "--name-only", "--diff-filter=d").stdout.split()
-    return subprocess.run(["python3", str(HOOK), *staged], cwd=root, capture_output=True, text=True)
+    return subprocess.run(["python3", str(HOOK), *options, *staged], cwd=root, capture_output=True, text=True)
+
+
+LINE_LIMIT = ("--max-lines", "5", "--lines-path", "pkg/*.py")
+
+
+def module(lines):
+    return "".join(f"x{n} = {n}\n" for n in range(lines))
+
+
+def stage(root, path, lines):
+    (root / path).write_text(module(lines))
+    git(root, "add", path)
+    (root / path).write_text("")  # The hook must count the index, not the working tree.
+
+
+def staged_module(root, path, lines, at_head=None):
+    """A repository where `path` is staged with `lines` lines; HEAD has it with `at_head`, or not at all."""
+    git(root, "init", "-q")
+    git(root, "config", "user.name", "Test")
+    git(root, "config", "user.email", "test@example.invalid")
+    (root / path).parent.mkdir(parents=True)
+    if at_head is not None:
+        stage(root, path, at_head)
+    git(root, "-c", "core.hooksPath=/dev/null", "commit", "-qm", "base", "--allow-empty")
+    stage(root, path, lines)
 
 
 @pytest.mark.slow
@@ -101,3 +126,37 @@ def test_a_copy_takes_no_score_from_a_file_the_commit_leaves_alone(tmp_path):
     result = hook(tmp_path)
     assert result.returncode == 1
     assert "b.py: run complexity increased from 10 to 11 (limit 10)" in result.stdout
+
+
+@pytest.mark.slow
+def test_a_new_module_over_the_line_limit_fails(tmp_path):
+    staged_module(tmp_path, "pkg/sub/a.py", 6)
+    result = hook(tmp_path, *LINE_LIMIT)
+    assert result.returncode == 1
+    assert "pkg/sub/a.py: 6 lines, over the limit of 5" in result.stdout
+
+    stage(tmp_path, "pkg/sub/a.py", 5)
+    result = hook(tmp_path, *LINE_LIMIT)
+    assert result.returncode == 0, result.stdout + result.stderr
+
+
+@pytest.mark.slow
+def test_a_module_already_over_the_limit_may_shrink(tmp_path):
+    staged_module(tmp_path, "pkg/a.py", 7, at_head=8)
+    result = hook(tmp_path, *LINE_LIMIT)
+    assert result.returncode == 0, result.stdout + result.stderr
+
+
+@pytest.mark.slow
+def test_a_module_over_the_limit_may_not_grow(tmp_path):
+    staged_module(tmp_path, "pkg/a.py", 9, at_head=8)
+    result = hook(tmp_path, *LINE_LIMIT)
+    assert result.returncode == 1
+    assert "pkg/a.py: 9 lines, over the limit of 5" in result.stdout
+
+
+@pytest.mark.slow
+def test_a_path_outside_the_globs_has_no_line_limit(tmp_path):
+    staged_module(tmp_path, "other/a.py", 9)
+    result = hook(tmp_path, *LINE_LIMIT)
+    assert result.returncode == 0, result.stdout + result.stderr

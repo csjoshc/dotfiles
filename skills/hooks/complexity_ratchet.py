@@ -1,13 +1,19 @@
 #!/usr/bin/env python3
-"""Reject staged functions whose Ruff cyclomatic complexity exceeds their prior score."""
+"""Reject staged functions whose Ruff cyclomatic complexity exceeds their prior score.
+
+With --max-lines N and --lines-path GLOB, also reject a staged file matching a glob that has more than
+N lines and more than at HEAD: a file already over N may shrink or keep its length, never grow.
+"""
 from __future__ import annotations
 
+import argparse
 import ast
 import functools
 import json
 import re
 import subprocess
 import sys
+from fnmatch import fnmatchcase
 
 
 def names(source: str) -> dict[int, tuple[str, int]]:
@@ -79,13 +85,34 @@ def touched_scores() -> dict[tuple[tuple[str, int], str], int]:
     return result
 
 
-def main(paths: list[str]) -> int:
+def too_long(path: str, staged: str, previous: str | None, limit: int | None, globs: list[str]) -> bool:
+    """Whether a file matching a glob has more than `limit` lines and more than at HEAD; prints the failure.
+
+    A path new in this commit has no length at HEAD, so `limit` alone holds it.
+    """
+    if limit is None or not any(fnmatchcase(path, glob) for glob in globs):
+        return False
+    lines = len(staged.splitlines())
+    if lines <= max(limit, len((previous or "").splitlines())):
+        return False
+    print(f"{path}: {lines} lines, over the limit of {limit}")
+    return True
+
+
+def main(argv: list[str]) -> int:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--max-lines", type=int, metavar="N", help="the line limit of a --lines-path file")
+    parser.add_argument("--lines-path", action="append", default=[], metavar="GLOB",
+                        help="a path --max-lines holds; `*` crosses `/`; repeatable")
+    parser.add_argument("paths", nargs="*", help="the staged files, as pre-commit names them")
+    args = parser.parse_args(argv)
     failed = False
-    for path in paths:
+    for path in args.paths:
         staged = source(f":{path}")
         if staged is None:
             raise RuntimeError(f"cannot read staged file: {path}")
         previous = source(f"HEAD:{path}")
+        failed |= too_long(path, staged, previous, args.max_lines, args.lines_path)
         before = scores(path, previous) if previous is not None else {}
         for (name, ordinal), score in scores(path, staged).items():
             old = before.get((name, ordinal))
