@@ -396,6 +396,7 @@ def test_start_reads_trust_and_start_when_the_folder_needs_trust():
 
 
 def test_the_board_offers_no_claim_close_or_unclaim_button():
+    # red-first: exempt preservation; no task button outside the table, now beside the header's New task.
     data = _every_state()
     html = board.page(data, "proj")
     asked = {verb for verb, _, _ in _asks(html)}
@@ -403,8 +404,8 @@ def test_the_board_offers_no_claim_close_or_unclaim_button():
     assert data["findings"] == [] and not asked & {"claim", "unclaim", "close"}
     assert "--claim" not in html and "bd unclaim" not in html and "bd close" not in html and "bd reopen" not in html
     assert "Open session" not in html
-    # Every action is one of the table's, and the copy menu keeps the id alone.
-    assert asked <= set(board.ACTIONS)
+    # Every action is one of the table's, or the header's New task, and the copy menu keeps the id alone.
+    assert asked <= {*board.ACTIONS, board.NEW_TASK}
     assert re.findall(r'data-copy="([^"]*)"', html) == [i["id"] for i in data["issues"] if f'id="b-{i["id"]}"' in html]
 
 
@@ -685,6 +686,16 @@ def test_with_nothing_live_the_board_lists_no_more_than_the_done_view_does(monke
     assert [(run, sorted(ids)) for run, _, ids in board.runs(data)] == [("done", ["p-4", "p-5", "p-live"])]
     assert _panels(board.page(data, "proj")) == {"p-live", "p-5", "p-4"}
 
+
+
+def test_the_boards_header_offers_new_task_once():
+    data = _every_state()
+    html = board.page(data, "proj")
+    mast = html.split('<div class="orch-mast">', 1)[1].split('<div class="orch-layout">', 1)[0]
+    # One New task button, in the header, that opens the panel's New task section: it names no task.
+    assert [ask for ask in _asks(html) if ask[0] == board.NEW_TASK] == [(board.NEW_TASK, board.NEW_BEAD, "")]
+    assert _asks(mast) == [(board.NEW_TASK, board.NEW_BEAD, "")]
+    assert ">New task</button>" in mast
 
 def test_a_month_page_offers_no_action_and_still_hands_over_the_id(tmp_path: Path, monkeypatch):
     # red-first: exempt preservation; a month page never ran a step, and its id was always there to copy.

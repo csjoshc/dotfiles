@@ -2871,7 +2871,7 @@ def tasks(listeners, tmp_path, monkeypatch):
     host = Host(tracker, project)
     host.install(monkeypatch)
     monkeypatch.setattr(board, "_bd", tracker.answer)
-    monkeypatch.setattr(act, "_bd", lambda where, argv: (tracker.run(argv), ""))
+    monkeypatch.setattr(act, "_bd", lambda where, argv: (tracker.run(argv), tracker.printed))
     monkeypatch.setattr(board, "_fix", lambda where, argv: False)
     start, _ = listeners
     start()
@@ -3013,3 +3013,40 @@ def test_reply_from_the_panel_reaches_the_tasks_thread(page, tasks, monkeypatch)
     assert host.agent(bead)["texts"][:-1] == brief and "comment: Use the second parser." in host.agent(bead)["texts"][-1]
     # The box is empty again, for the next reply.
     assert page("eval", "document.querySelector('#av-reply-task textarea').value")["result"] == ""
+
+
+def test_new_task_from_the_panel_creates_one_bead(page, tasks):
+    tracker, host, _ = tasks
+    host.rows["g-omp"].why = "omp is not installed"
+    # The board's own header button, on the first row of a test page written where the board's page goes.
+    got = board.collect(tracker.root)
+    assert got is not None
+    button = re.search(r'<button[^>]*data-av-ask="new_task"[^>]*>New task</button>', board.page(got[1], "proj"))
+    assert button
+    path = board.page_path(tracker.root)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(html_page(*ask_button(button[0])))
+    page("open", api_show(path=str(path)))
+    wait_for(lambda: passage_on(page, ASKED) == "Tasks", "the page to report a selection")
+
+    click_at(page, at(0, 20))
+    wait_for(lambda: "Create" in task_section(page, "#av-new-task").get("buttons", []), "the panel to offer New task")
+    shown = task_section(page, "#av-new-task")
+    # Default (Codex) first, then every harness, one that cannot start here disabled with why.
+    assert shown["options"] == [["Default (Codex)", False], ["codex", False], ["devin", False], ["g-omp: omp is not installed", True]]
+    assert shown["chosen"] == "" and tracker.beads == {}
+    # Details with no title: refused, and what was typed stays.
+    page("fill", "#av-new-task textarea", "Read it from the file, then check it.")
+    page("click", "#av-new-task .av-confirm")
+    wait_for(lambda: task_section(page, "#av-new-task")["said"].startswith("Not created"), "the panel to refuse a task with no title")
+    assert "a new task needs a title" in task_section(page, "#av-new-task")["said"] and tracker.beads == {}
+    assert page("eval", "document.querySelector('#av-new-task textarea').value")["result"] == "Read it from the file, then check it."
+    page("fill", "#av-new-task input", "Parse the config")
+    page("click", "#av-new-task .av-confirm")
+
+    wait_for(lambda: task_section(page, "#av-new-task")["said"].startswith("Created"), "the panel to name the new task")
+    [bead] = tracker.beads.values()
+    assert (bead["title"], bead["description"], bead["status"]) == ("Parse the config", "Read it from the file, then check it.", "open")
+    assert bead["id"] in task_section(page, "#av-new-task")["said"]
+    # The boxes are empty again, for the next task.
+    assert page("eval", "document.querySelector('#av-new-task input').value")["result"] == ""

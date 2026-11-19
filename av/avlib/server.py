@@ -653,10 +653,34 @@ def _changes(row: str, body: dict[str, Any]) -> dict[str, Any]:
     return act.view_changes(project, body.get("bead"))
 
 
+def _creating(row: str) -> Path:
+    """The project of the board whose shell creates a task. Raises ValueError for any other page."""
+    project = _board_project(row)
+    if project is None:
+        raise ValueError("only a board page creates a task")
+    return project
+
+
+def _create(row: str, body: dict[str, Any]) -> dict[str, Any]:
+    """Have act create a task from what a board panel's New task section posted: the one post besides a Reply that
+    carries page text to a call. Only the title, the details and the harness are read; act checks each against
+    its rules and hands them to bd as option values. Raises ValueError when the page is no board, and when act
+    refuses."""
+    return act.create(_creating(row), body.get("title"), body.get("details"), body.get("harness"))
+
+
+def _create_plan(row: str, body: dict[str, Any]) -> dict[str, Any]:
+    """What a board's panel shows before a New task: the harnesses and the caps, read by act. Nothing runs."""
+    _creating(row)
+    return act.create_plan()
+
+
 # What a page's shell posts besides a request, by route: each reads the page's row and the post's body.
 _POSTS: dict[str, Callable[[str, dict[str, Any]], dict[str, Any]]] = {
     "/act": _step,
     "/cancel-plan": lambda row, body: _plan(row, body, act.cancel_plan),
+    "/create": _create,
+    "/create-plan": _create_plan,
     "/diff": _changes,
     "/merge": _merge,
     "/pull": _pull,

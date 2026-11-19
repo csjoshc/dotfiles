@@ -72,6 +72,11 @@ RUN_KEYS = ("av_worktree", "av_branch", "av_base", "av_harness", "av_session")
 # record while the tab lives; a refresh forgets it once the tab is gone.
 TERMINAL = "av_terminal"
 DEFAULT_HARNESS = "codex"
+# The header's New task button: its verb, and the word it holds where a task's button holds its bead. A New task
+# names no task, but the shell takes a press only with a bead (capture.js bridgeMessage), and finds the button
+# to tell what came of it by the two together.
+NEW_TASK = "new_task"
+NEW_BEAD = "new"
 # The close reason the board's Cancel writes. It alone tells Cancelled from Done: every other close,
 # a landing, a merge, one made by hand, is Done.
 CANCEL_REASON = "Cancelled from the board"
@@ -838,6 +843,16 @@ def _merge_button(bead: str) -> str:
     )
 
 
+def _new_task_button() -> str:
+    """The header's New task button. It creates nothing: av's bridge reports the press, and the shell's panel,
+    outside this page, holds the title, details and harness boxes, and the Create that posts them."""
+    effect = "Create a task from a title and details you type in the panel; it lands in Ready"
+    return (
+        f'<button class="orch-copy orch-primary" type="button" data-av-ask="{NEW_TASK}" data-bead="{NEW_BEAD}" '
+        f'title="{escape(effect)}">New task</button>'
+    )
+
+
 def _pull_chip(i: dict, data: dict) -> str:
     """The mark a graph node and a table row carry for the pull request a task tracks, so the task
     with something to merge is found without opening each one: filled when the pull can be merged
@@ -1096,9 +1111,10 @@ def page(data: dict, project_name: str, month: str | None = None, hub: str = "")
             tabs = '<nav class="orch-nav" aria-label="Views">' + "".join(_tab(data, *view) for view in views) + "</nav>"
         if hub:
             tabs = f'<div class="orch-months">{_back_to_hub(hub)}{tabs}</div>'
+        new = _new_task_button()
     else:
         views = [("done", f"Done, {_month_label(month)}", {i["id"] for i in months(data).get(month, [])})]
-        tabs = _month_tabs(data, month, hub)
+        tabs, new = _month_tabs(data, month, hub), ""
         title = f"{escape(views[0][1])} · {title}"
     stack = "".join(_view(data, run, name, ids, hidden=n > 0, month=month) for n, (run, name, ids) in enumerate(views))
     # Only what a view lists: a row is the one way to a task's details, and a tracker keeps every task it closed.
@@ -1116,7 +1132,7 @@ def page(data: dict, project_name: str, month: str | None = None, hub: str = "")
 <div class="orch-mast">
 <h1><span translate="no">{escape(project_name)}</span> board</h1>
 <div class="orch-tools">
-<div class="orch-display" role="group" aria-label="Display">
+{new}<div class="orch-display" role="group" aria-label="Display">
 <button type="button" data-show="list" aria-pressed="true">List</button><button type="button" data-show="graph" aria-pressed="false">Graph</button>
 </div>
 <details class="orch-menu orch-keys"><summary class="orch-copy orch-icon-button" aria-label="Keyboard shortcuts">{_icon("keys")}</summary>

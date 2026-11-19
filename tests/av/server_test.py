@@ -1968,7 +1968,7 @@ class TaskBoard:
         self.host = Host(self.bd, self.project)
         self.host.install(monkeypatch)
         monkeypatch.setattr(board, "_bd", self.bd.answer)
-        monkeypatch.setattr(act, "_bd", lambda where, argv: (self.bd.run(argv), ""))
+        monkeypatch.setattr(act, "_bd", lambda where, argv: (self.bd.run(argv), self.bd.printed))
         monkeypatch.setattr(board, "_fix", lambda where, argv: False)
         self.signed = open_page(board_page(self.project))
         self.at = own_host(self.signed)
@@ -2028,6 +2028,31 @@ def test_a_reply_over_the_cap_is_refused(task_board):
     assert task_board.post("reply", {"bead": bead, "text": "x" * kinds.TEXT_CAP})[0] == 200
     assert len(task_board.filed(bead)) == 1
 
+
+
+def test_a_create_not_posted_by_the_pages_own_shell_creates_nothing(task_board):
+    name = task_board.at.partition(":")[0]
+    not_from_the_shell = {
+        "no Origin": {"Origin": None},
+        "the origin of another page": {"Origin": f"http://other.localhost:{core.page_port()}"},
+        # Where the board's own frame is: a script of the page cannot type or press Create.
+        "the origin of its frame": {"Origin": f"http://{name}:{core.content_port()}"},
+        "a same-site post": {"Sec-Fetch-Site": "same-site"},
+        "no Sec-Fetch-Site": {"Sec-Fetch-Site": None},
+        "plain text": {"Content-Type": "text/plain"},
+        "no content type": {"Content-Type": None},
+    }
+    create = {"title": "Rename the parser", "details": "Call it parse_tree.", "harness": ""}
+    for what, header in not_from_the_shell.items():
+        for route, body in (("create", create), ("create-plan", {})):
+            assert task_board.post(route, body, header)[0] == 403, (what, route)
+    assert page("POST", f"/p/{task_board.signed}/create", create)[0] == 403
+    assert task_board.bd.beads == {}
+    # The panel's own post creates it, once.
+    status, _, body = task_board.post("create", create)
+    [bead] = task_board.bd.beads.values()
+    assert status == 200 and json.loads(body)["bead"] == bead["id"]
+    assert (bead["title"], bead["description"], bead["status"]) == ("Rename the parser", "Call it parse_tree.", "open")
 
 DIFF = """diff --git a/parser.py b/parser.py
 index 1111111..2222222 100644

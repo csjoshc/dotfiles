@@ -3,7 +3,8 @@
 It answers the `bd` calls the board reads with (`export`, `ready --json`, the preview of a prune) and
 the ones the board hands over to move a task on (`update --claim`, `note`, `unclaim`, `close`, `reopen`,
 `reclaim --id`, `update --status open --assignee "" --force`, `defer`, `undefer`, `export -o`, `prune`),
-the board's Start and its undo (`update --status <s> --if-status <s>`, exit 13 on another status), each
+the board's New task (`create --title <t> --description <d> --silent`, with `--metadata <json>` or not,
+printing the new id), the board's Start and its undo (`update --status <s> --if-status <s>`, exit 13 on another status), each
 close's reason as bd exports it (`close_reason`, dropped by whatever takes the close back),
 and the metadata a task's run is kept in: `update --set-metadata k=v` and `--unset-metadata k`, each
 repeatable in one call, with each bead's `metadata` exported as bd exports it.
@@ -125,6 +126,10 @@ SCRIPT = [
     ("update", "b", "--status", "in_progress", "--if-status", "open"),  # closed is not open: 13, and it stays closed
     ("close", "a", "--reason", "Cancelled from the board"),  # the board's Cancel: bd keeps the reason
     ("reopen", "a"),  # and drops it with the close
+    ("create", "--title", "-rf", "--description", "two words", "--silent"),  # New task: a title like a flag is only the value
+    ("create", "--title", "--help", "--description", "", "--silent"),  # no details: bd exports no description
+    ("create", "--title", "--status=closed", "--description", "d", "--silent"),  # an option in a title sets nothing
+    ("create", "--title", "chosen", "--description", "d", "--silent", "--metadata", '{"av_harness": "omp"}'),  # a harness chosen
 ]
 # What bd takes as a metadata key; it refuses any other.
 META_KEY = re.compile(r"[a-zA-Z_][a-zA-Z0-9_./]*")
@@ -140,6 +145,8 @@ def _typed(value: str) -> object:
     return read if read is None or isinstance(read, bool | int | float) else value
 
 
+# What a trace names a bead the script created, before its title.
+MADE = "made "
 # The read that asks how many beads a prune would take (sweep.PREVIEW).
 PREVIEW = ("prune", "--older-than", "90d", "--dry-run", "--json")
 
@@ -147,15 +154,18 @@ PREVIEW = ("prune", "--older-than", "90d", "--dry-run", "--json")
 def summary(beads: list[dict], ready: list[dict], called: dict[str, str]) -> dict:
     """What a trace keeps of the tracker after a call: each bead's status, whether someone holds it, and
     whether it has a start and a close time; which beads bd calls ready; the metadata of each bead that
-    exports one; and the close reason of each that exports one. Ids become the script's names."""
+    exports one; the close reason of each that exports one; and of each bead the script created, its
+    description (None when bd exports none), type and priority. Ids become the script's names, and a
+    bead the script created is named by its title (`made <title>`)."""
+    titles = {b["id"]: f"{MADE}{b['title']}" for b in beads if b["id"] not in called}
+    name = {**titles, **called}.__getitem__
+    beads = sorted(beads, key=lambda b: name(b["id"]))
     return {
-        "beads": {
-            called[b["id"]]: [b["status"], bool(b.get("assignee")), bool(b.get("started_at")), bool(b.get("closed_at"))]
-            for b in sorted(beads, key=lambda b: called[b["id"]])
-        },
-        "ready": sorted(called[r["id"]] for r in ready),
-        "metadata": {called[b["id"]]: b["metadata"] for b in sorted(beads, key=lambda b: called[b["id"]]) if "metadata" in b},
-        "reasons": {called[b["id"]]: b["close_reason"] for b in sorted(beads, key=lambda b: called[b["id"]]) if b.get("close_reason")},
+        "beads": {name(b["id"]): [b["status"], bool(b.get("assignee")), bool(b.get("started_at")), bool(b.get("closed_at"))] for b in beads},
+        "ready": sorted(name(r["id"]) for r in ready),
+        "metadata": {name(b["id"]): b["metadata"] for b in beads if "metadata" in b},
+        "reasons": {name(b["id"]): b["close_reason"] for b in beads if b.get("close_reason")},
+        "made": {titles[b["id"]]: [b.get("description"), b["issue_type"], b["priority"]] for b in beads if b["id"] in titles},
     }
 
 
@@ -164,6 +174,7 @@ class FakeBd:
         self.now, self.prefix = now, prefix
         self.root = root or Path()  # the project bd runs in: a path it is given is said from there
         self.beads: dict[str, dict] = {}
+        self.printed = ""  # what the last call printed: a create with --silent prints the new bead's id
 
     # Setting a tracker up: what `bd create`, `bd dep add` and `bd update --external-ref` do.
 
@@ -224,7 +235,13 @@ class FakeBd:
         argv = shlex.split(command) if isinstance(command, str) else list(command)
         if argv[:1] != ["bd"] or len(argv) < 2:
             raise ValueError(f"not a bd call: {command!r}")
-        verb, rest = argv[1], argv[2:]
+        self.printed = ""
+        if argv[1] == "create":
+            return self._create(argv[2:])
+        return self._move(argv[1], argv[2:], command)
+
+    def _move(self, verb: str, rest: list[str], command: str | list[str]) -> int:
+        """A call that moves a bead on, or prunes or exports the tracker."""
         call = {
             "note": self._note,
             "unclaim": self._unclaim,
@@ -250,6 +267,29 @@ class FakeBd:
         if call is None or not rest or rest[0] not in self.beads:
             raise ValueError(f"FakeBd does not know this call: {command!r}")
         return call(self.beads[rest[0]], rest[1:])
+
+    def _create(self, rest: list[str]) -> int:
+        """`bd create --title <t> --description <d> --silent`, with `--metadata <json>` or not, in any order:
+        each option takes the word after it as its value, whatever it starts with, so a title of `-rf` is a
+        title. An empty description is exported as none, as bd exports it. Prints the new bead's id."""
+        given: dict[str, str] = {}
+        rest = list(rest)
+        while rest:
+            flag = rest.pop(0)
+            if flag == "--silent":
+                given[flag] = ""
+            elif flag in ("--title", "--description", "--metadata") and rest and flag not in given:
+                given[flag] = rest.pop(0)
+            else:
+                raise ValueError(f"FakeBd does not know create with {flag!r}")
+        if "--silent" not in given or "--title" not in given:
+            raise ValueError(f"FakeBd does not know create with {sorted(given)}")
+        fields: dict = {"description": given["--description"]} if given.get("--description") else {}
+        if "--metadata" in given:
+            fields["metadata"] = json.loads(given["--metadata"])
+        bead = self.create(given["--title"], **fields)
+        self.printed = f"{bead}\n"
+        return 0
 
     def _claim(self, bead: str) -> int:
         b = self.beads[bead]

@@ -3,7 +3,7 @@
 // an app all load it. A doc's text is in the shell, and what is pointed at is read here; an HTML page
 // or an app runs in a frame on another origin, and its bridge (bridge.js) reports it from there. Only
 // this file files a request, and only it has the server run a step of a board, start, cancel or reply
-// to a task from the panel, show a task's changes, or merge a pull request.
+// to a task from the panel, create a task, show a task's changes, or merge a pull request.
 
 import {
   MERGE, answeredMessage, bridgeMessage, cancelBody, cancelPlanOf, cancelSays, confirmBody, cutPassage, drawMarks,
@@ -11,10 +11,13 @@ import {
   readElement, requestFor, sectionOf, shownText, startBody, startPlanOf, stepBody, takesAsk, themeMessage,
 } from "./capture.js";
 
-// The verbs of a board's Reply and View changes buttons: the shell opens the Reply section of its panel, or
-// the task's diff page, and neither press is a step.
+// The verbs of a board's Reply, View changes and New task buttons: the shell opens the Reply section of its
+// panel, the task's diff page, or the New task section, and no such press is a step. The New task button
+// holds NEW_BEAD where a task's button holds its bead (board.py NEW_TASK, NEW_BEAD).
 const REPLY = "reply";
 const DIFF = "diff";
+const NEW_TASK = "new_task";
+const NEW_BEAD = "new";
 
 // The server serves this file from /p/<signed id>/client/, so its own URL names the page it
 // belongs to. The signed id is the page's whole capability: every call goes under it.
@@ -460,8 +463,8 @@ if (frame) {
   // frame, and runs a step or a merge for no other page whatever a client does.
   const board = frame.hasAttribute("data-board");
   // What a press on a board button may hold: a step the server runs, the merge the panel confirms, the
-  // Reply its box sends, or View changes, which opens the task's diff page.
-  const press = board && steps ? { verbs: [...steps.verbs, MERGE, REPLY, DIFF], caps: steps.caps } : null;
+  // Reply its box sends, View changes, which opens the task's diff page, or New task, which opens its section.
+  const press = board && steps ? { verbs: [...steps.verbs, MERGE, REPLY, DIFF, NEW_TASK], caps: steps.caps } : null;
   // Has the server run the step of a press, and tells the frame what bd answered, for the pressed
   // button to show. No request is filed: no agent is part of a step. What bd refused is also said in
   // the panel's line, which a reload of the frame leaves where it is.
@@ -670,6 +673,59 @@ if (frame) {
     if (frame.contentWindow) tellFrame(answeredMessage(frameOrigin, { verb: REPLY, bead: pressed.bead }, answer));
   });
 
+  // The New task section, beside Reply's: the board's New task button opens it, and its Create posts the title,
+  // the details and the harness picked, each typed or chosen here in the shell, where no script of the page can
+  // type or press. The server checks them and hands them to bd as the values of its options. What was typed stays
+  // until a task was created from it, so a refusal costs nothing.
+  const newEl = document.querySelector("#av-new-task");
+  const newTitle = newEl.querySelector("input");
+  const newDetails = newEl.querySelector("textarea");
+  const newPicker = newEl.querySelector("select");
+  const newSaid = newEl.querySelector(".av-said");
+  const newCreate = newEl.querySelector(".av-confirm");
+  const newClose = newEl.querySelector(".av-close");
+  let creating = false; // a Create is on its way: no second one is posted until it is answered
+  const option = (value, text, disabled = false) => Object.assign(document.createElement("option"), { value, textContent: text, disabled });
+  const openNewTask = async () => {
+    if (!newEl.hidden) { newTitle.focus(); return; }
+    newEl.hidden = false;
+    unfold();
+    newCreate.disabled = true;
+    newSaid.textContent = "Reading the agents…";
+    const got = await post("create-plan", {});
+    const plan = got.ok ? got.answer : null;
+    const rows = Array.isArray(plan?.harnesses) ? plan.harnesses.filter((row) => typeof row?.name === "string" && typeof row.available === "string") : [];
+    const named = typeof plan?.default === "string" ? plan.default : "";
+    // The default first, by its name; then each harness as text, one that cannot start here disabled with why.
+    newPicker.replaceChildren(
+      option("", named ? `Default (${named[0].toUpperCase()}${named.slice(1)})` : "Default"),
+      ...rows.map((row) => option(row.name, row.available ? `${row.name}: ${row.available}` : row.name, Boolean(row.available))),
+    );
+    const caps = plan?.caps ?? {};
+    if (Number.isInteger(caps.title)) newTitle.maxLength = caps.title;
+    if (Number.isInteger(caps.details)) newDetails.maxLength = caps.details;
+    newSaid.textContent = got.ok ? "Nothing is created until you press Create." : `The agents could not be read (${got.said}); Create makes the task for the default one.`;
+    newCreate.disabled = false;
+    newTitle.focus();
+  };
+  newClose.addEventListener("click", () => { newEl.hidden = true; });
+  newCreate.addEventListener("click", async () => {
+    if (creating) return;
+    creating = true;
+    newCreate.disabled = newClose.disabled = true;
+    newSaid.textContent = "Creating…";
+    const got = await post("create", { title: newTitle.value, details: newDetails.value, harness: newPicker.value });
+    creating = false;
+    newCreate.disabled = newClose.disabled = false;
+    const answer = got.ok ? got.answer : { done: false, said: got.said };
+    const said = typeof answer?.said === "string" ? answer.said : "";
+    if (answer?.done === true) {
+      newTitle.value = newDetails.value = newPicker.value = "";
+    }
+    newSaid.textContent = answer?.done === true ? said || "Created." : `Not created: ${said || "the server gave no answer"}`;
+    if (frame.contentWindow) tellFrame(answeredMessage(frameOrigin, { verb: NEW_TASK, bead: NEW_BEAD }, answer));
+  });
+
   // View changes: the server writes the task's diff as a page bound to its agent and answers its address,
   // which opens in a tab of its own when it is one this server serves. The press in the frame lets the
   // shell open it: a click activates the frames around the one clicked in.
@@ -712,7 +768,7 @@ if (frame) {
       // request its card showed. A press on Merge, Start, Trust and start or Cancel runs nothing: it opens
       // the panel's section for its bead, and nothing else it says is used.
       const opens = { merge: openMerge, start: openStart, cancel: openCancel }[sectionOf(message)]
-        ?? { [REPLY]: openReply, [DIFF]: viewChanges }[message.ask.verb];
+        ?? { [REPLY]: openReply, [DIFF]: viewChanges, [NEW_TASK]: openNewTask }[message.ask.verb];
       if (opens) opens(message.ask.bead);
       else run(stepBody(message));
     } else if (message.type === "ready") {

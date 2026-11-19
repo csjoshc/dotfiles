@@ -54,7 +54,8 @@ class Tracker:
     def run(self, project: Path, argv: list[str]) -> tuple[int, str]:
         self.calls.append((project, argv))
         status = self.bd.run(argv)
-        return status, self.says if status else f"did {argv[1]}"
+        # A create prints the new bead's id, as bd does; any other call is said by its verb.
+        return status, self.says if status else self.bd.printed or f"did {argv[1]}"
 
 
 @pytest.fixture()
@@ -1518,6 +1519,130 @@ def test_view_changes_shows_the_live_diff_bound_to_the_tasks_agent(tracker: Trac
     assert registry.bound(deliver.canonical(str(page))) == registry.bound(board.task_subject(tracker.project, bead))
     # Nothing was written in the worktree: a file there under .agent-local/ would keep it at a teardown.
     assert files_of(worktree) == before and git(worktree, "status", "--porcelain", "--ignored") == status
+
+
+
+# New task: the one press whose page text reaches a call, as the values of bd create's options.
+
+
+def made(tracker: Tracker, before: set[str]) -> dict:
+    """The one bead the tracker holds now that it did not hold in `before`."""
+    [bead] = set(tracker.bd.beads) - before
+    return tracker.bd.beads[bead]
+
+
+def test_new_task_lands_in_ready_with_its_title_and_details(tracker: Tracker, host: Host):
+    tracker.bd.create("already there")
+    before = set(tracker.bd.beads)
+
+    answer = act.create(tracker.project, "Parse the config", "Read it from\n~/.config/x.toml, then check it.")
+
+    bead = made(tracker, before)
+    assert (bead["title"], bead["description"], bead["status"], bead["issue_type"]) == (
+        "Parse the config", "Read it from\n~/.config/x.toml, then check it.", "open", "task")
+    assert answer["done"] and answer["bead"] == bead["id"] and bead["id"] in answer["said"]
+    # The press refreshed the board, where the new task shows Ready.
+    assert shown(tracker.project, bead["id"]) == "ready"
+
+
+def test_new_task_keeps_a_chosen_harness_for_its_start(tracker: Tracker, host: Host):
+    chosen = act.create(tracker.project, "with omp", "", "g-omp")["bead"]
+    plain = act.create(tracker.project, "with the default", "", "")["bead"]
+    codex = act.create(tracker.project, "codex by name", "", "codex")["bead"]
+
+    assert meta(tracker, chosen) == {"av_harness": "g-omp"}
+    # The default, picked as Default or by its name, is no choice to keep.
+    assert meta(tracker, plain) == {} and meta(tracker, codex) == {}
+    # Start's picker preselects what New task kept.
+    assert act.start_plan(tracker.project, chosen)["chosen"] == "g-omp"
+    assert act.start_plan(tracker.project, plain)["chosen"] == "codex"
+
+
+@pytest.mark.parametrize("title", ["-rf", "--help", "--status=closed"])
+def test_a_title_that_looks_like_a_flag_is_only_a_title(tracker: Tracker, host: Host, title: str):
+    other = tracker.bd.create("already there")
+    before, kept = set(tracker.bd.beads), copy.deepcopy(tracker.bd.beads[other])
+
+    answer = act.create(tracker.project, title, "plain details")
+
+    bead = made(tracker, before)
+    assert answer["done"] and (bead["title"], bead["description"], bead["status"]) == (title, "plain details", "open")
+    assert "metadata" not in bead and tracker.bd.beads[other] == kept
+
+
+def test_a_title_or_details_outside_the_rules_create_nothing(tracker: Tracker, host: Host):
+    before = copy.deepcopy(tracker.bd.beads)
+    refused = [
+        ("", "d", None, "a new task needs a title"),
+        ("   ", "d", None, "a new task needs a title"),
+        (None, "d", None, "a new task needs a title"),
+        ("x" * 201, "d", None, "a task's title holds at most 200 characters"),
+        ("one\ntwo", "d", None, "a task's title is one line: no line break or other control character"),
+        ("tab\there", "d", None, "a task's title is one line: no line break or other control character"),
+        ("ok", "x" * 10_001, None, "a task's details hold at most 10000 characters"),
+        ("ok", ["d"], None, "a task's details are text"),
+        ("ok", "d", "nope", "'nope' is no harness av starts; one of codex, devin, g-omp"),
+        ("ok", "d", ["codex"], "is no harness av starts"),
+    ]
+    for title, details, harness, rule in refused:
+        with pytest.raises(act.Refused, match=re.escape(rule)):
+            act.create(tracker.project, title, details, harness)
+    assert tracker.calls == [] and tracker.bd.beads == before
+    # A title and details at their caps exactly are taken.
+    answer = act.create(tracker.project, "x" * 200, "y" * 10_000)
+    assert answer["done"] and tracker.bd.beads[answer["bead"]]["title"] == "x" * 200
+
+
+REAL_BD, REAL_RUN = act._bd, act._run  # bd's own runner and the process it starts, before a fixture replaces them
+
+
+def test_new_task_reaches_bd_as_argv_never_through_a_shell(tracker: Tracker, host: Host, monkeypatch: pytest.MonkeyPatch):
+    started: list[tuple[Any, dict]] = []
+
+    def run(argv: Any, **options: Any) -> subprocess.CompletedProcess:
+        started.append((argv, options))
+        return subprocess.CompletedProcess(argv, 0, "t-9\n", "")
+
+    monkeypatch.setattr(act, "_bd", REAL_BD)
+    monkeypatch.setattr(act, "_run", REAL_RUN)
+    monkeypatch.setattr(subprocess, "run", run)
+    title, details = "a; rm -rf ~ && $(echo hi) `id`", "two words\n'quoted' \"and\" $HOME | cat"
+
+    answer = act.create(tracker.project, title, details, "g-omp")
+
+    [(argv, options)] = started
+    assert isinstance(argv, list) and not options.get("shell") and argv[:2] == ["bd", "create"]
+    assert argv[argv.index("--title") + 1] == title and argv[argv.index("--description") + 1] == details
+    assert json.loads(argv[argv.index("--metadata") + 1]) == {"av_harness": "g-omp"}
+    assert options["cwd"] == tracker.project and answer["done"] and answer["bead"] == "t-9"
+
+
+def test_a_create_bd_cannot_answer_is_an_answer(tracker: Tracker, host: Host, monkeypatch: pytest.MonkeyPatch):
+    before = copy.deepcopy(tracker.bd.beads)
+
+    def refuses(project: Path, argv: list[str]) -> tuple[int, str]:
+        return 1, "Error: database is locked\n"
+
+    def missing(project: Path, argv: list[str]) -> tuple[int, str]:
+        raise FileNotFoundError(2, "No such file or directory", "bd")
+
+    def slow(project: Path, argv: list[str]) -> tuple[int, str]:
+        raise subprocess.TimeoutExpired(argv, act.TIMEOUT)
+
+    def silent(project: Path, argv: list[str]) -> tuple[int, str]:
+        return 0, "Created issue\n"
+
+    said: dict[str, str] = {}
+    for runner in (refuses, missing, slow, silent):
+        monkeypatch.setattr(act, "_bd", runner)
+        answer = act.create(tracker.project, "a task", "details")
+        assert not answer["done"] and answer["bead"] == "", runner.__name__
+        said[runner.__name__] = answer["said"]
+    assert said["refuses"] == "Nothing created: Error: database is locked"
+    assert said["missing"].startswith("Nothing created: bd could not be started")
+    assert said["slow"] == f"Nothing created: bd did not answer within {act.TIMEOUT} seconds"
+    assert said["silent"].startswith("bd printed no bead id ('Created issue')")
+    assert tracker.bd.beads == before
 
 
 # Every test of this module starts no process but the one above, which reads a real repository's diff.

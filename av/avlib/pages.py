@@ -167,15 +167,15 @@ def _css() -> str:
   border-radius: 50%; background: var(--ok); vertical-align: 1px; }}
 /* One shape for every button with words: outlined, and filled for the one that sends,
    adds or confirms. */
-:is(#av-form, #av-comment, #av-drafts, #av-merge, #av-start-task, #av-cancel-task, #av-reply-task) button, #av-pick {{ flex: none; height: 28px; padding: 0 10px;
+:is(#av-form, #av-comment, #av-drafts, #av-merge, #av-start-task, #av-cancel-task, #av-reply-task, #av-new-task) button, #av-pick {{ flex: none; height: 28px; padding: 0 10px;
   background: var(--bg); color: var(--fg); border: 1px solid var(--s0); border-radius: 8px; cursor: pointer;
   font: inherit; font-size: 12px; font-weight: 500; line-height: 1; white-space: nowrap; }}
-#av-form button, #av-comment .av-add, #av-drafts .av-send-all, :is(#av-merge, #av-start-task, #av-cancel-task, #av-reply-task) .av-confirm {{
+#av-form button, #av-comment .av-add, #av-drafts .av-send-all, :is(#av-merge, #av-start-task, #av-cancel-task, #av-reply-task, #av-new-task) .av-confirm {{
   background: var(--btn);
   border-color: var(--btn); color: var(--on-btn); }}
 /* Filled while a click on the page points at an element, outlined while clicks are the page's own. */
 #av-pick[aria-pressed="true"] {{ background: var(--btn); border-color: var(--btn); color: var(--on-btn); }}
-:is(#av-form, #av-comment, #av-drafts, #av-merge, #av-start-task, #av-cancel-task, #av-reply-task) button:hover:not(:disabled), #av-pick:hover {{ filter: brightness(.94); }}
+:is(#av-form, #av-comment, #av-drafts, #av-merge, #av-start-task, #av-cancel-task, #av-reply-task, #av-new-task) button:hover:not(:disabled), #av-pick:hover {{ filter: brightness(.94); }}
 :is(#av-panel, #av-comment) button:disabled {{ opacity: .6; cursor: default; }}
 #av-unavailable {{ margin: 0; padding: 8px 12px; font-size: 12px; color: var(--ink2); border-bottom: 1px solid var(--s0); }}
 #av-entries {{ flex: 1; overflow-y: auto; padding: 12px; }}
@@ -196,7 +196,7 @@ def _css() -> str:
 .av-e .av-tag.av-error, .av-e .av-tag.av-interrupted {{ --dot: var(--err); }}
 .av-e .av-tag.av-needs-reply {{ --dot: var(--hi); }}
 #av-form {{ display: flex; align-items: flex-end; gap: 6px; padding: 8px; border-top: 1px solid var(--s0); }}
-#av-input, #av-comment textarea, #av-reply-task textarea {{ box-sizing: border-box; background: var(--bg); color: var(--fg);
+#av-input, #av-comment textarea, #av-reply-task textarea, #av-new-task :is(input, textarea) {{ box-sizing: border-box; background: var(--bg); color: var(--fg);
   border: 1px solid var(--s0); border-radius: 8px; padding: 6px 8px; font: inherit; font-size: 13px; line-height: 1.4; }}
 #av-input {{ flex: 1; min-width: 0; resize: none; }}
 /* Lifted by its shadow in light and by a lighter ground in dark, where a shadow does not show. */
@@ -213,7 +213,7 @@ def _css() -> str:
 #av-drafts {{ border-top: 1px solid var(--s0); padding: 10px 12px; max-height: 40vh;
   display: flex; flex-direction: column; }}
 #av-drafts[hidden] {{ display: none; }}
-#av-drafts h2, :is(#av-merge, #av-start-task, #av-cancel-task, #av-reply-task) h2 {{ margin: 0 0 6px; font-size: 12px; font-weight: 600; }}
+#av-drafts h2, :is(#av-merge, #av-start-task, #av-cancel-task, #av-reply-task, #av-new-task) h2 {{ margin: 0 0 6px; font-size: 12px; font-weight: 600; }}
 #av-drafts ul {{ list-style: none; margin: 0; padding: 0; overflow-y: auto; }}
 #av-drafts li {{ display: flex; gap: 8px; align-items: flex-start; padding: 6px 0;
   border-bottom: 1px solid var(--s0); }}
@@ -222,17 +222,20 @@ def _css() -> str:
 #av-drafts .av-drop {{ height: 24px; padding: 0 8px; }}
 #av-drafts .av-send-all {{ width: 100%; margin-top: 8px; }}
 /* The one pull request a press on a board's Merge is about, and the Confirm that merges it; the same
-   shape for the harness a Start picks, for what a Cancel will do and for the text a Reply sends. */
-:is(#av-merge, #av-start-task, #av-cancel-task, #av-reply-task) {{ border-top: 1px solid var(--s0); padding: 10px 12px; }}
-#av-merge[hidden], #av-start-task[hidden], #av-cancel-task[hidden], #av-reply-task[hidden] {{ display: none; }}
-:is(#av-merge, #av-start-task, #av-cancel-task, #av-reply-task) [hidden] {{ display: none; }}
-#av-start-task select {{ width: 100%; height: 28px; font: inherit; font-size: 12px; color: var(--fg);
+   shape for the harness a Start picks, for what a Cancel will do, for the text a Reply sends and for the
+   title, details and harness of a New task. */
+:is(#av-merge, #av-start-task, #av-cancel-task, #av-reply-task, #av-new-task) {{ border-top: 1px solid var(--s0); padding: 10px 12px; }}
+#av-merge[hidden], #av-start-task[hidden], #av-cancel-task[hidden], #av-reply-task[hidden], #av-new-task[hidden] {{ display: none; }}
+:is(#av-merge, #av-start-task, #av-cancel-task, #av-reply-task, #av-new-task) [hidden] {{ display: none; }}
+:is(#av-start-task, #av-new-task) select {{ width: 100%; height: 28px; font: inherit; font-size: 12px; color: var(--fg);
   background: var(--bg); border: 1px solid var(--s0); border-radius: 8px; }}
-#av-reply-task textarea {{ width: 100%; resize: vertical; }}
+#av-reply-task textarea, #av-new-task :is(input, textarea) {{ width: 100%; }}
+:is(#av-reply-task, #av-new-task) textarea {{ resize: vertical; }}
+#av-new-task label {{ display: block; margin: 6px 0 2px; color: var(--ink2); }}
 #av-cancel-task ul {{ margin: 0; padding-left: 18px; }}
 #av-cancel-task li {{ overflow-wrap: anywhere; }}
-:is(#av-start-task, #av-cancel-task, #av-reply-task) .av-said {{ margin: 8px 0 0; overflow-wrap: anywhere; }}
-:is(#av-start-task, #av-cancel-task, #av-reply-task) .av-row {{ display: flex; gap: 6px; margin-top: 8px; justify-content: flex-start; }}
+:is(#av-start-task, #av-cancel-task, #av-reply-task, #av-new-task) .av-said {{ margin: 8px 0 0; overflow-wrap: anywhere; }}
+:is(#av-start-task, #av-cancel-task, #av-reply-task, #av-new-task) .av-row {{ display: flex; gap: 6px; margin-top: 8px; justify-content: flex-start; }}
 #av-merge dl {{ display: grid; grid-template-columns: max-content 1fr; gap: 4px 12px; margin: 0; }}
 #av-merge dt {{ color: var(--ink2); }}
 #av-merge dd {{ margin: 0; min-width: 0; overflow-wrap: anywhere; }}
@@ -244,7 +247,7 @@ def _css() -> str:
    into a page and took that page's text colour. */
 #av-failed {{ border: 1px solid var(--err); border-radius: 8px; padding: 6px 8px; margin: 8px 12px;
   color: var(--fg); overflow-wrap: anywhere; }}
-:is(#av-panel, #av-comment) :is(button, textarea):focus-visible {{ outline: 2px solid var(--accent); outline-offset: 2px; }}
+:is(#av-panel, #av-comment) :is(button, textarea, input, select):focus-visible {{ outline: 2px solid var(--accent); outline-offset: 2px; }}
 @media (pointer: coarse) {{
   :is(#av-panel, #av-comment) button {{ min-height: 44px; }}
   #av-fold, #av-theme {{ min-width: 44px; }}
@@ -314,6 +317,20 @@ _PANEL_HTML = """
     <div class="av-row">
       <button class="av-close" type="button">Close</button>
       <button class="av-confirm" type="button">Send</button>
+    </div>
+  </section>
+  <section id="av-new-task" aria-labelledby="av-new-title" hidden>
+    <h2 id="av-new-title">New task</h2>
+    <label for="av-new-name">Title</label>
+    <input id="av-new-name" type="text" autocomplete="off">
+    <label for="av-new-details">Details</label>
+    <textarea id="av-new-details" rows="4" placeholder="What the agent should do, and how to tell it is done…"></textarea>
+    <label for="av-new-harness">Agent</label>
+    <select id="av-new-harness"></select>
+    <p class="av-said" role="status"></p>
+    <div class="av-row">
+      <button class="av-close" type="button">Close</button>
+      <button class="av-confirm" type="button">Create</button>
     </div>
   </section>
   <p id="av-failed" role="alert" hidden></p>

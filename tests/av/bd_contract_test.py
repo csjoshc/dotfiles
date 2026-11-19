@@ -1,7 +1,8 @@
 """The contract between FakeBd (fake_bd.py) and the real `bd`: one script of calls, run on both.
 
 `fixtures/recorded-bd-trace.json` is what the real `bd` answered to fake_bd.SCRIPT: each call's exit
-status, and after it every bead's status, the ready set, each bead's metadata and the reason of each closed one. The pure test holds the fake to that
+status, and after it every bead's status, the ready set, each bead's metadata, the reason of each closed one, what
+each bead the script created holds, and whether a create printed the new bead's id alone. The pure test holds the fake to that
 recording on every edit; the e2e test records again with the installed `bd` and fails when it has
 drifted from the file. To record again: `uv run python tests/av/bd_contract_test.py > tests/av/fixtures/recorded-bd-trace.json`.
 """
@@ -39,18 +40,32 @@ def record_real(root: Path) -> list[dict]:
         assert bd("dep", "add", names[later], names[earlier]).returncode == 0
     called = {bead: name for name, bead in names.items()}
 
-    def seen() -> dict:
+    def held() -> list[dict]:
         beads = [json.loads(line) for line in bd("export").stdout.splitlines() if line.strip()]
-        ready = json.loads(bd("ready", "--json").stdout)
-        return fake_bd.summary([b for b in beads if b.get("_type", "issue") == "issue"], ready, called)
+        return [b for b in beads if b.get("_type", "issue") == "issue"]
 
-    trace = [{"call": "scaffold", "status": 0, **seen()}]
+    def seen(beads: list[dict]) -> dict:
+        return fake_bd.summary(beads, json.loads(bd("ready", "--json").stdout), called)
+
+    beads = held()
+    trace = [{"call": "scaffold", "status": 0, **seen(beads)}]
     for call in fake_bd.SCRIPT:
+        before = beads
         done = bd(*_words(call, names, root))
+        beads = held()
         # bd's refusals exit 1, but for 13: a status that did not match `--if-status`, which a Start reads.
         status = done.returncode if done.returncode == fake_bd.MISMATCH else min(done.returncode, 1)
-        trace.append({"call": " ".join(call), "status": status, **seen()})
+        trace.append({"call": " ".join(call), "status": status, **seen(beads), **_prints(call, done.stdout, before, beads)})
     return trace
+
+
+def _prints(call: tuple[str, ...], printed: str, before: list[dict], after: list[dict]) -> dict:
+    """What a create printed, as a trace keeps it: "its id" when that is the new bead's id and nothing else.
+    {} for any other call: what they print is not read."""
+    if call[0] != "create":
+        return {}
+    made = {b["id"] for b in after} - {b["id"] for b in before}
+    return {"prints": "its id" if {printed.strip()} == made else printed}
 
 
 def _words(call: tuple[str, ...], names: dict[str, str], root: Path) -> list[str]:
@@ -65,13 +80,17 @@ def test_the_fake_tracker_answers_the_script_as_the_recorded_bd_did(tmp_path: Pa
     names = bd.scaffold()
     called = {bead: name for name, bead in names.items()}
 
-    def seen() -> dict:
-        return fake_bd.summary([json.loads(line) for line in bd.export().splitlines()], json.loads(bd.ready()), called)
+    def held() -> list[dict]:
+        return [json.loads(line) for line in bd.export().splitlines()]
 
-    trace = [{"call": "scaffold", "status": 0, **seen()}]
+    beads = held()
+    trace = [{"call": "scaffold", "status": 0, **fake_bd.summary(beads, json.loads(bd.ready()), called)}]
     for call in fake_bd.SCRIPT:
+        before = beads
         status = bd.run(["bd", *_words(call, names, tmp_path)])
-        trace.append({"call": " ".join(call), "status": status, **seen()})
+        beads = held()
+        seen = fake_bd.summary(beads, json.loads(bd.ready()), called)
+        trace.append({"call": " ".join(call), "status": status, **seen, **_prints(call, bd.printed, before, beads)})
     assert [step["call"] for step in trace] == [step["call"] for step in recorded], "the recording is of another script: record again"
     for mine, theirs in zip(trace, recorded, strict=True):
         assert mine == theirs, f"after `bd {mine['call']}`"

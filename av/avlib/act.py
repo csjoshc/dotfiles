@@ -5,8 +5,10 @@ Every write the server makes goes through this module (and the `runs`, `acp` and
 server.py only routes and checks who asks. A press names a verb and a bead id the project's tracker
 holds, and nothing else a page wrote reaches a call: a Start may name a harness of acp's table, which is
 checked against it, a Trust and start the folder the panel showed, and an Allow or a Deny the permission
-request the card showed, each compared and never run. A Reply carries the text the user typed in av's
-panel: it reaches a call only as a request filed on the task's subject (deliver), the path a comment takes.
+request the card showed, each compared and never run. Two presses carry text the user typed in av's panel,
+and they alone: a Reply's reaches a call only as a request filed on the task's subject (deliver), the path a
+comment takes; a New task's title and details reach `bd create` as the values of its options, each one
+element of one argv and never read by a shell, after `create` checked them against their rules.
 
 A task's actions (`ACTIONS`) run only in the states that offer them: before anything runs, the task's
 state is read as the board computes it (board.collect, then board.task_state and board.actions), and a
@@ -35,6 +37,8 @@ press the state does not offer is refused with the state named, so a stale page 
   prompt (next, during a turn); a task with a run and no agent has its session resumed for it first, so the
   reply is the agent's next message. View changes writes the task's diff, uncommitted changes included, as
   a page beside its subject and bound to the same session, and answers its address.
+- New task creates an open task from a title and details, with the harness the panel picked kept in its
+  metadata (`av_harness`) when it is not the default, so Start preselects it; the task shows Ready.
 - Cancel, from the panel's Confirm alone, stops the agent, closes the task's open pull request, removes
   its worktree unless files there are not committed, keeps its branch, and closes the task with
   board.CANCEL_REASON. Reopen opens it again, its worktree brought back when it has a run.
@@ -64,6 +68,7 @@ import json
 import shlex
 import subprocess
 import threading
+import unicodedata
 from collections.abc import Callable
 from dataclasses import dataclass, replace
 from datetime import UTC, datetime, timedelta
@@ -80,6 +85,8 @@ ASK_GRACE = 10  # seconds more its process is given, for a dialog that did not g
 SAID_CAP = 500  # characters of bd's, git's or gh's answer that reach the page
 START_WAIT = 30.0  # seconds a Start waits for its agent's session before it answers that it is starting
 HEARTBEAT = timedelta(hours=1)  # how often a running agent moves its task's update time, at most
+TITLE_CAP = 200  # characters of a new task's title
+DETAILS_CAP = kinds.TEXT_CAP  # characters of a new task's details: as many as any text a page files
 MISMATCH = 13  # what bd exits with when `update --if-status` found another status, having written nothing
 # bd wants a reason with a close; a press types none.
 REASON = "Closed from the board"
@@ -714,6 +721,58 @@ def reply(project: Path, bead: Any, text: Any, changed: Callable[[Path], None] |
         said = f"Held: the agent on {bead} cannot be reached now, and gets the reply once it can."
     return {"done": True, "said": resumed + said, "agentConnected": sent["agentConnected"]}
 
+
+def create_plan() -> dict:
+    """What the panel's New task section shows: every harness of acp's table with why it cannot start here ("" when
+    it can), the default one, and the caps of the title and the details. Reads, and runs nothing."""
+    harnesses = [{"name": name, "available": row.available()} for name, row in acp.HARNESSES.items()]
+    return {"harnesses": harnesses, "default": board.DEFAULT_HARNESS, "caps": {"title": TITLE_CAP, "details": DETAILS_CAP}}
+
+
+def _new_task(title: Any, details: Any, harness: Any) -> list[str]:
+    """The one bd call a New task makes. Raises Refused naming the rule a title, the details or a harness broke."""
+    if not isinstance(title, str) or not title.strip():
+        raise Refused("a new task needs a title")
+    if len(title) > TITLE_CAP:
+        raise Refused(f"a task's title holds at most {TITLE_CAP} characters")
+    if any(unicodedata.category(c) == "Cc" for c in title):
+        raise Refused("a task's title is one line: no line break or other control character")
+    details = "" if details is None else details
+    if not isinstance(details, str):
+        raise Refused("a task's details are text")
+    if len(details) > DETAILS_CAP:
+        raise Refused(f"a task's details hold at most {DETAILS_CAP} characters")
+    if "\0" in details:  # no argv carries one
+        raise Refused("a task's details hold no NUL character")
+    if harness not in (None, "") and (not isinstance(harness, str) or harness not in acp.HARNESSES):
+        raise Refused(f"{harness!r} is no harness av starts; one of {', '.join(acp.HARNESSES)}")
+    argv = ["bd", "create", "--title", title, "--description", details, "--silent"]
+    # A new bead holds no metadata yet, so --metadata, which replaces all of it, loses nothing.
+    if harness and harness != board.DEFAULT_HARNESS:
+        argv += ["--metadata", json.dumps({"av_harness": harness})]
+    return argv
+
+
+def create(project: Path, title: Any, details: Any, harness: Any = None) -> dict:
+    """Create an open task in the project's tracker from what the user typed in the panel's New task section, and
+    answer {done, said, bead}: the new bead's id once bd printed one. `harness` is the one the panel picked; "" or
+    None is the default. The title and the details are each the value of an option of one `bd create` argv, so a
+    title that starts with a dash is text; no shell reads them. Raises Refused, having run nothing, for a title
+    that is empty, over its cap or holds a control character, details over their cap, and a harness that is not a
+    row of acp's table. A bd that refuses, is missing or runs out of time, and one that prints no bead id, are an
+    answer. The board page is refreshed before the answer, and shows the task Ready."""
+    argv = _new_task(title, details, harness)
+    try:
+        status, said = _said(project, argv)
+    finally:
+        _show(project)
+    if status:
+        return {"done": False, "said": f"Nothing created: {said}", "bead": ""}
+    bead = said.strip()
+    if not runs._BEAD.fullmatch(bead):
+        return {"done": False, "said": f"bd printed no bead id ({bead[:80]!r}): look at the board before you create it again.", "bead": ""}
+    chosen = f" Start runs {harness} on it." if harness and harness != board.DEFAULT_HARNESS else ""
+    return {"done": True, "said": f"Created {bead}: it shows Ready on the board.{chosen}", "bead": bead}
 
 # git's diff as `av diff` asks for it (av.py, cmd_diff): fixed prefixes and no colour or external tool, whatever
 # the user's git config says, so the output is the shape diff.parse reads.
