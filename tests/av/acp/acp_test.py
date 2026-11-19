@@ -1,57 +1,14 @@
-"""The ACP client and the harness table against the in-process fake agent (fake_acp.py). Pure: no process starts."""
+"""The supervisor (acp/__init__.py) against the in-process fake agent (fake_acp.py). Pure: no process starts."""
 
-import dataclasses
-import json
 import threading
 import time
-from pathlib import Path
 
 import pytest
-from avlib import acp, board
+from acp_support import SOON, start, status, until
+from avlib import acp
 from fake_acp import CRASH_TAIL, FakeAgent
 
 pytestmark = pytest.mark.pure
-
-SOON = 5.0
-
-
-def until(what, held, within=SOON):
-    end = time.monotonic() + within
-    while time.monotonic() < end:
-        if held():
-            return
-        time.sleep(0.005)
-    raise AssertionError(f"not within {within:g} s: {what}")
-
-
-@pytest.fixture(autouse=True)
-def hosting(monkeypatch):
-    """Each test is the av server: statuses are this process's own."""
-    monkeypatch.setattr(acp, "_HOST", True)
-
-
-@pytest.fixture()
-def fake(monkeypatch):
-    """A fake agent every start or resume spawns; whatever a test leaves running is ended after it."""
-    agent = FakeAgent()
-    monkeypatch.setattr(acp, "_spawn", agent.spawn)
-    yield agent
-    acp.end_all(0.5)
-
-
-@pytest.fixture()
-def task(tmp_path):
-    worktree = tmp_path / "repo" / ".worktrees" / "p-1"
-    worktree.mkdir(parents=True)
-    return {"project": tmp_path / "repo", "bead": "p-1", "worktree": worktree}
-
-
-def start(task, brief="Fix the bug.", harness="devin", **given):
-    return acp.start(task["project"], task["bead"], task["worktree"], brief, harness, **given)
-
-
-def status(task):
-    return acp.statuses(task["project"]).get(task["bead"])
 
 
 def test_start_opens_one_session_in_the_worktree_with_the_brief(fake, task):
@@ -144,136 +101,6 @@ def test_release_ends_the_hold_before_the_terminal_takes_the_session(fake, task)
     assert pid == fake.process.pid and fake.process.ended.is_set()
     assert "session/cancel" in fake.methods() and not acp.holds(session) and status(task) is None
     assert acp.release(session) == acp.Refusal(f"no agent of this server holds {session}")
-
-
-def answers(fake):
-    return [said for method, said in fake.seen if method == "answer"]
-
-
-def detail(task):
-    """The task's side panel on the board, its agent's status as this server holds it."""
-    run = {"av_worktree": str(task["worktree"]), "av_branch": "task/p-1", "av_base": "main"}
-    issue = {"id": "p-1", "title": "t", "status": "in_progress", "priority": 2, "issue_type": "task", "metadata": run}
-    data = board.shape(json.dumps(issue), "[]")
-    data["agents"] = acp.statuses(task["project"])
-    return board.task_state(data["issues"][0], data), board.panel._detail(data["issues"][0], data)
-
-
-def test_a_permission_request_puts_the_task_in_needs_you_with_the_request(fake, task):
-    start(task, "ASK before deleting")
-
-    until("the permission shows", lambda: (status(task) or {}).get("status") == "waiting")
-    assert status(task) == {"status": "waiting", "request": {
-        "id": 1001, "kind": "execute", "title": "Delete the build folder", "shown": "```\nrm -rf build\n```",
-        "allow": "yes", "deny": "no",
-    }}
-    state, html = detail(task)
-    assert state == "needs_you" and "Needs you" in html
-    card = html[html.index('class="orch-ask"'):html.index('class="orch-actions"')]
-    assert "The agent wants to run a command" in card and "<code>```\nrm -rf build\n```</code>" in card
-    assert 'data-av-ask="allow" data-bead="p-1" data-request="1001"' in html
-    assert 'data-av-ask="deny" data-bead="p-1" data-request="1001"' in html
-    assert answers(fake) == []
-
-
-OPTIONS = {
-    "allow_once": {"optionId": "once", "name": "Allow once", "kind": "allow_once"},
-    "allow_always": {"optionId": "always", "name": "Always allow", "kind": "allow_always"},
-    "reject_once": {"optionId": "no", "name": "Reject", "kind": "reject_once"},
-    "reject_always": {"optionId": "never", "name": "Always reject", "kind": "reject_always"},
-}
-
-
-def asking(monkeypatch, task, kinds):
-    """A task whose agent asks with the options of `kinds`, waiting: (its fake, the request)."""
-    fake = FakeAgent(options=[OPTIONS[k] for k in kinds])
-    monkeypatch.setattr(acp, "_spawn", fake.spawn)
-    start(task, "ASK first")
-    until("the permission shows", lambda: (status(task) or {}).get("status") == "waiting")
-    return fake, status(task)["request"]
-
-
-def test_the_card_answers_once_only_and_never_always_allows(monkeypatch, task):
-    try:
-        fake, request = asking(monkeypatch, task, ["allow_always", "allow_once", "reject_always", "reject_once"])
-        assert (request["allow"], request["deny"]) == ("once", "no")
-        _, html = detail(task)
-        assert [v for v in ("allow", "deny", "reply") if f'data-av-ask="{v}"' in html] == ["allow", "deny"]
-        said = acp.answer("sess-1", request["id"], "always")
-        assert isinstance(said, acp.Refusal) and "always" in said.said
-        assert answers(fake) == [] and status(task)["status"] == "waiting"
-        assert acp.answer("sess-1", request["id"], request["allow"]) is None
-        until("the answer arrives", lambda: answers(fake) == [{"outcome": {"outcome": "selected", "optionId": "once"}}])
-        acp.end_all(0.5)
-
-        # No allow_once: Deny alone, and the card says where to answer it.
-        fake, request = asking(monkeypatch, task, ["allow_always", "reject_once"])
-        assert (request["allow"], request["deny"]) == ("", "no")
-        _, html = detail(task)
-        assert 'data-av-ask="allow"' not in html and 'data-av-ask="deny"' in html
-        assert "This agent only offers to always allow; answer it in its terminal (Copy attach command)." in html
-        acp.end_all(0.5)
-
-        # No reject_once: Deny is the remembered refusal, still a refusal.
-        fake, request = asking(monkeypatch, task, ["allow_once", "allow_always", "reject_always"])
-        assert (request["allow"], request["deny"]) == ("once", "never")
-        assert acp.answer("sess-1", request["id"], request["deny"]) is None
-        until("the answer arrives", lambda: answers(fake) == [{"outcome": {"outcome": "selected", "optionId": "never"}}])
-    finally:
-        acp.end_all(0.5)
-
-
-@pytest.mark.parametrize("tool, why", [
-    ({"title": "Write it", "kind": "edit", "rawInput": {"text": "x" * 8001}}, "over 8000"),
-    ({"title": "Edit", "kind": "edit", "locations": [{"path": "/repo/a\nb.py"}]}, "line break or an invisible character"),
-    ({"title": "Edit", "kind": "edit", "locations": [{"path": "/repo/a\u202eyp.exe"}]}, "line break or an invisible character"),
-])
-def test_a_request_the_board_cannot_show_whole_is_denied(monkeypatch, task, capsys, tool, why):
-    fake = FakeAgent(tool={"toolCallId": "t9", **tool})
-    monkeypatch.setattr(acp, "_spawn", fake.spawn)
-    seen = []
-    try:
-        start(task, "ASK to write", on_change=lambda bead: seen.append(status(task)))
-
-        until("the agent is answered", lambda: answers(fake))
-        assert answers(fake) == [{"outcome": {"outcome": "selected", "optionId": "no"}}]
-        until("the turn ends", lambda: status(task) == {"status": "idle"})
-        assert seen and all(s.get("status") != "waiting" for s in seen if s)
-        log = capsys.readouterr().out
-        assert "p-1" in log and "denied" in log and why in log
-    finally:
-        acp.end_all(0.5)
-
-
-def test_a_turn_end_or_stop_withdraws_the_open_request(fake, task):
-    session = start(task, "ABANDON the request")
-    until("the permission shows", lambda: (status(task) or {}).get("status") == "waiting")
-    request = status(task)["request"]
-    assert detail(task)[0] == "needs_you" and 'class="orch-ask"' in detail(task)[1]
-
-    fake.release()  # the turn ends with the request never answered
-
-    until("the turn ends", lambda: status(task) == {"status": "idle"})
-    assert 'class="orch-ask"' not in detail(task)[1]
-    assert isinstance(acp.answer(session, request["id"], "yes"), acp.Refusal) and answers(fake) == []
-
-    acp.send(session, "ABANDON again")
-    until("the second permission shows", lambda: (status(task) or {}).get("status") == "waiting")
-    assert acp.stop(session) is None
-    assert answers(fake) == [{"outcome": {"outcome": "cancelled"}}]
-    assert status(task) is None and 'class="orch-ask"' not in detail(task)[1]
-
-
-def test_a_message_the_client_cannot_read_fails_the_agent_and_ends_it(fake, task):
-    start(task, "WAIT for the tests.")
-    until("the turn runs", lambda: (status(task) or {}).get("status") == "working")
-
-    # The protocol's params are an object: an agent that sends anything else is not left Working with nothing reading it.
-    fake.process.say({"jsonrpc": "2.0", "method": "session/update", "params": ["not", "an", "object"]})
-
-    until("the task is failed", lambda: (status(task) or {}).get("status") == "failed")
-    assert "sent a message av could not read" in status(task)["cause"] and "AttributeError" in status(task)["cause"]
-    until("its process is ended", lambda: fake.process.ended.is_set())
 
 
 def test_resume_uses_session_resume_else_session_load(monkeypatch, task):
@@ -391,84 +218,6 @@ def test_with_no_model_found_the_agent_keeps_its_own_and_a_failed_start_says_so(
     assert "session/set_config_option" not in fake.methods()
     assert status(task)["cause"] == "picky started on picky's own model, none its TUI used being found: the model is overloaded"
     acp.end_all(0.5)
-
-
-def test_the_g_opencode_row_reads_the_models_its_tui_last_used(monkeypatch, tmp_path):
-    monkeypatch.setenv("HOME", str(tmp_path))
-    models = acp.HARNESSES["g-opencode"].models
-    assert models is not None and models() == []
-
-    state = tmp_path / ".local" / "state" / "opencode" / "model.json"
-    state.parent.mkdir(parents=True)
-    state.write_text('{"recent": [{"providerID": "gw", "modelID": "fast"}, {"providerID": "local", "modelID": "q"}, 3]}')
-    assert models() == ["gw/fast", "local/q"]
-
-    state.write_text("not json")
-    assert models() == []
-
-
-def _repository(top: Path) -> Path:
-    """A main checkout with a linked worktree, laid out as git lays them out: (the worktree)."""
-    (top / ".git" / "worktrees" / "p-1").mkdir(parents=True)
-    (top / ".git" / "worktrees" / "p-1" / "commondir").write_text("../..\n")
-    worktree = top / ".worktrees" / "p-1"
-    worktree.mkdir(parents=True)
-    (worktree / ".git").write_text(f"gitdir: {top / '.git' / 'worktrees' / 'p-1'}\n")
-    return worktree
-
-
-def test_codex_trust_is_offered_only_for_an_untrusted_repository_and_nothing_is_written(fake, tmp_path, monkeypatch):
-    home = tmp_path / "codex-home"
-    home.mkdir()
-    trusted, other = (tmp_path / "trusted").resolve(), (tmp_path / "other").resolve()
-    config = home / "config.toml"
-    config.write_text(f'model = "gpt"\n\n[projects."{trusted}"]\ntrust_level = "trusted"\n')
-    before = config.read_bytes()
-    monkeypatch.setenv("CODEX_HOME", str(home))
-    codex = acp.HARNESSES["codex"]
-    worktree, untrusted = _repository(trusted), _repository(other)
-
-    assert codex.trust_offer(worktree) is None
-    assert codex.trust_offer(untrusted) == {"folder": str(other)}
-    said = acp.start(other, "p-1", untrusted, "brief", "codex")
-    assert isinstance(said, acp.Refusal) and str(other) in said.said
-    assert fake.spawned == []
-    assert acp.start(other, "p-1", untrusted, "brief", "codex", trust=True) == "sess-1"
-    assert config.read_bytes() == before
-
-
-def test_available_says_why_a_harness_cannot_start(monkeypatch, tmp_path):
-    monkeypatch.setattr(acp.harnesses, "_find", lambda name: None)
-    for row in acp.HARNESSES.values():
-        assert row.available() == f"{row.binary} is not installed"
-
-    monkeypatch.setattr(acp.harnesses, "_find", lambda name: f"/opt/bin/{name}")
-    monkeypatch.setattr(acp.harnesses.runtime, "home", lambda: tmp_path / "runtime")
-    assert acp.HARNESSES["codex"].available() == "the codex-acp adapter is not installed: run dt up av-runtime"
-
-    (tmp_path / "runtime" / "node_modules" / ".bin").mkdir(parents=True)
-    (tmp_path / "runtime" / "node_modules" / ".bin" / "claude-agent-acp").touch()
-    monkeypatch.setattr(acp.harnesses, "_NODE", None)
-    monkeypatch.setattr(acp.harnesses.shutil, "which", lambda name: "/usr/bin/node" if name == "node" else None)
-    monkeypatch.setattr(acp.harnesses, "_ask", lambda argv: "v20.11.0" if argv[-1] == "--version" else None)
-    assert acp.HARNESSES["g-claude"].available() == "the adapters need node 22 or later; found node 20"
-    # Installed, but the merge gate not yet shown in its ACP sessions: not offered until it is.
-    unproven = acp.Harness("omp", "omp", ("acp",))
-    assert unproven.missing() == "" and unproven.available() == acp.UNPROVEN.format("omp")
-    assert dataclasses.replace(unproven, gate=True).available() == ""
-    # A launcher row starts only through the launcher the user's zsh defines.
-    monkeypatch.setattr(acp.harnesses, "_DEFINED", {})
-    monkeypatch.setattr(acp.harnesses, "_ask", lambda argv: "g-opencode: none")
-    assert acp.HARNESSES["g-opencode"].missing() == "g-opencode is not defined in your zsh"
-    monkeypatch.setattr(acp.harnesses, "_DEFINED", {})
-    monkeypatch.setattr(acp.harnesses, "_ask", lambda argv: "g-opencode: function")
-    assert acp.HARNESSES["g-opencode"].missing() == ""
-
-
-def test_every_row_is_a_harness_av_knows():
-    from avlib import harness
-
-    assert {row.binary for row in acp.HARNESSES.values()} <= set(harness.NAMES) and acp.DEFAULT in acp.HARNESSES
 
 
 def test_reattach_continues_a_session_with_no_prompt(monkeypatch, tmp_path):
