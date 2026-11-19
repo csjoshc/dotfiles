@@ -8,6 +8,7 @@ Each page lists a command's usage and flags as its `--help` prints them.
 
 - [utils/tools/agent_local_prune.py](./agent-local-prune.md)
 - [dt](./dt.md)
+- [dt remote](./dt-remote.md)
 - [dt pack](./dt-pack.md)
 - [dt repo, vault and hooks](./dt-repo-vault-hooks.md)
 - [dt setup](./dt-setup.md)
