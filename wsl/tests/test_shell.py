@@ -54,8 +54,8 @@ class BaseTests(unittest.TestCase):
         for name in ["wsl", "linux", "utils", "git", "zsh", "bin", "config", "fresh", "freebuff",
                      "herdr"]:
             shutil.copytree(ROOT / name, self.repo / name)
-        # The two tools the base links take from skills/, without the rest of that tree.
-        for name in ["skills/hooks/coupling.py", "skills/shared/scripts/impact.py"]:
+        # The files the base links take from skills/ and av/, without the rest of those trees.
+        for name in ["skills/hooks/coupling.py", "skills/shared/scripts/impact.py", "av/av.py"]:
             (self.repo / name).parent.mkdir(parents=True, exist_ok=True)
             shutil.copy2(ROOT / name, self.repo / name)
         self.env = dict(os.environ, HOME=str(self.home), GIT_CONFIG_NOSYSTEM="1",
@@ -312,6 +312,7 @@ class BaseTests(unittest.TestCase):
                              capture_output=True, text=True, check=True).stdout.split("\0")[:-1]
         short = [s.replace(f"{self.repo}/", "").replace(f"{self.home}/", "~/") for s in out]
         self.assertEqual(sorted(zip(short[::2], short[1::2], strict=True)), sorted([
+            ("av/av.py", "~/.local/bin/av"),
             ("bin/agent-notify.sh", "~/.local/bin/bootstrap-notify"),
             ("bin/guard/protect-branches.sh", "~/.config/git/protect-branches"),
             ("bin/guard/protect-refs.sh", "~/.config/git/protect-refs"),
