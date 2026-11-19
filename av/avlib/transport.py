@@ -201,10 +201,12 @@ def _pass_on(
     handler: BaseHTTPRequestHandler, app: http.client.HTTPConnection, frame_host: str, shell: str, upstream: str
 ) -> None:
     """Pass the app's answer on to the client: the marker first, then the headers, then the body."""
+    # Held here: an answer that ends with Connection: close takes the socket, and app.sock is None.
+    sock = app.sock
     try:
-        app.sock.settimeout(ANSWER_TIMEOUT)
+        sock.settimeout(ANSWER_TIMEOUT)
         answer = app.getresponse()
-        app.sock.settimeout(None)  # the limit was for the head: a body can be a stream that stays open
+        sock.settimeout(None)  # the limit was for the head: a body can be a stream that stays open
     except (OSError, http.client.HTTPException) as e:
         raise _Down from e
     sent: proxy.Headers = answer.getheaders()
