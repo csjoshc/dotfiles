@@ -157,17 +157,21 @@ def browser() -> list[str] | None:
     return None
 
 
-def open_url(url: str) -> None:
+def open_url(url: str) -> bool:
     """Foreground for a person at a shell, background for an agent's spawn. A machine with no browser
     keeps its one job: stdout carried the URL already, so say on stderr why nothing opened."""
     command = browser()
     if command is None:
         print(f"av: no browser on this machine; open {url} yourself", file=sys.stderr)
-        return
+        return False
     try:
-        subprocess.run([*command, url], check=False)
+        result = subprocess.run([*command, url], check=False)
     except OSError as e:
         print(f"av: no browser on this machine; open {url} yourself ({e.strerror or e})", file=sys.stderr)
+        return False
+    if result.returncode:
+        print(f"av: browser opener exited {result.returncode}; open the URL yourself", file=sys.stderr)
+    return result.returncode == 0
 
 
 def pick_agent(block: str) -> str:
@@ -227,7 +231,9 @@ def open_shell(shown: dict, args: argparse.Namespace) -> None:
         url += ("&" if "?" in url else "?") + "chat=off"
     # stdout is the URL and nothing else, flushed so a reader has it before the browser starts.
     print(url, flush=True)
-    open_url(url)
+    if not open_url(url):
+        print("av: for remote access, use an SSH tunnel on the browser machine before opening this URL",
+              file=sys.stderr)
 
 
 def git_top() -> str | None:

@@ -2,6 +2,7 @@
 
 import io
 from argparse import Namespace
+from subprocess import CompletedProcess
 
 import pytest
 
@@ -25,7 +26,11 @@ class Shell(io.StringIO):
 def ran(monkeypatch):
     """The argv each attempt to open the URL ran; nothing is actually started."""
     calls = []
-    monkeypatch.setattr(av.subprocess, "run", lambda argv, check: calls.append(argv))
+    def run(argv, check):
+        calls.append(argv)
+        return CompletedProcess(argv, 0)
+
+    monkeypatch.setattr(av.subprocess, "run", run)
     return calls
 
 
@@ -81,3 +86,13 @@ def test_the_url_still_reaches_stdout_on_a_headless_machine(ran, linux, capsys):
     out, err = capsys.readouterr()
     assert out == "http://127.0.0.1:7531/p/abc?chat=off\n"
     assert "no browser" in err
+    assert "SSH tunnel on the browser machine" in err
+
+
+def test_a_failed_browser_opener_keeps_the_remote_hint(monkeypatch, linux, capsys):
+    monkeypatch.setenv("DISPLAY", ":0")
+    monkeypatch.setattr(av.subprocess, "run", lambda argv, check: CompletedProcess(argv, 1))
+    av.open_shell({"url": "http://abc.localhost:7531/p/abc/"}, Namespace(chat=True))
+    out, err = capsys.readouterr()
+    assert out == "http://abc.localhost:7531/p/abc/\n"
+    assert "SSH tunnel on the browser machine" in err
