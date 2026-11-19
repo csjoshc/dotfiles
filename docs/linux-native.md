@@ -50,7 +50,7 @@ Open the exact URL the Pi prints, or check an AV board with `dt remote --check '
 The tunnel lasts until `dt remote --stop`, a connection loss, or shutdown.
 Rerun `dt remote` to reconnect.
 See [View pages from another machine](../skills/av/SKILL.md#view-pages-from-another-machine) for other hosts.
-`av board`'s merge button confirms through a macOS dialog, so the Pi runs every other board action and never that one.
+`av board`'s merge button asks for the owner's passkey in a small window on `http://localhost:<shell port>`, which the tunnel forwards like the board itself.
 
 ## Paseo over Tailscale
 

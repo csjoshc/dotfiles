@@ -3,21 +3,25 @@
 API (7530): bearer token on every request — the fix for ah's open control plane.
 Shell (7531): signed page ids are capabilities for their own thread only. A markdown doc is on
 127.0.0.1; an HTML page or an app is on its own hostname, `<page id>.localhost`, and answers under
-no other.
+no other. Under `localhost` it answers the passkey window's two routes alone (passkey.py).
 Content (7532): what a frame loads, under that same hostname: an HTML page's directory (content.py),
 or a running app, each request sent on to it (transport.py).
 Client→server is POST; server→client is SSE (thread updates, doc re-renders, reloads).
 State is swept at start and hourly (sweep_stale): dead sessions, pages of removed files
 and quiet threads are reaped, and journals no page or binding names are deleted.
 Every board among the pages is refreshed every few minutes (sweep_boards), open or not.
-When its code on disk changed and no request is in flight, the server hands its listening sockets to a
-process running the new code and leaves once that one serves (restart_when_idle).
+When its code on disk changed and no request and no agent's turn is in flight, the server hands its
+listening sockets to a process running the new code and leaves once that one serves (restart_when_idle).
+It owns the agent process of each task it started (acp.py) for its life: leaving ends them, and their
+tasks show Stopped until resumed. A handover first records the live ones, and the next process continues
+their sessions with no prompt (reattach_agents). GET /api/tasks answers their statuses to a board's watcher.
 """
 
 from __future__ import annotations
 
 import io
 import json
+import os
 import queue
 import socket
 import threading
@@ -30,6 +34,7 @@ from pathlib import Path
 from typing import Any, cast
 
 from avlib import (
+    acp,
     act,
     board,
     content,
@@ -38,6 +43,7 @@ from avlib import (
     harness,
     kinds,
     pages,
+    passkey,
     proxy,
     registry,
     render,
@@ -139,6 +145,38 @@ def sweep_boards() -> list[Path]:
         except Exception as e:  # whatever it is, the next round writes it again
             print(f"av: the hub was not refreshed: {e!r}", flush=True)
     return done
+
+
+# Projects whose board an agent's change is refreshing, and those changed again meanwhile.
+_REFRESHING: set[Path] = set()
+_AGAIN: set[Path] = set()
+_REFRESH = threading.Lock()
+
+
+def board_changed(project: Path) -> None:
+    """An agent's status in `project` changed (acp's on_change): refresh its board at once, on a thread of
+    its own, so the agent's messages are read meanwhile. Changes during a refresh make one more, not one
+    each. A board whose watcher runs is left to it: the watcher asks for statuses every two seconds."""
+    with _REFRESH:
+        if project in _REFRESHING:
+            _AGAIN.add(project)
+            return
+        _REFRESHING.add(project)
+    threading.Thread(target=_refresh_board, args=(project,), daemon=True).start()
+
+
+def _refresh_board(project: Path) -> None:
+    while True:
+        try:
+            if not board.watch_running(project):
+                board.refresh(project)
+        except Exception as e:  # whatever it is, the next change or round refreshes it again
+            print(f"av: the board of {project} was not refreshed: {e!r}", flush=True)
+        with _REFRESH:
+            if project not in _AGAIN:
+                _REFRESHING.discard(project)
+                return
+            _AGAIN.discard(project)
 
 
 def board_loop() -> None:
@@ -343,14 +381,15 @@ def _flight(by: int) -> None:
 
 
 def in_flight() -> int:
-    return _FLYING
+    """Requests in flight, and agents' turns running or queued: a restart would cut either."""
+    return _FLYING + acp.in_flight()
 
 
 def restart_when_idle(wait: float = 0.0) -> None:
     """Hand over to a process running the code on disk, when that is not the code this one runs and no
-    request is in flight; the watch asks every second. The next process is started on this one's
+    request and no agent's turn is in flight (`in_flight`); the watch asks every second. The next process is started on this one's
     listening sockets, and this one serves until that one says it serves: then it accepts nothing more,
-    answers what it had taken, and leaves. A start that fails is said once in the log, and this
+    answers what it had taken, and leaves; that one continues its agents (`leave`). A start that fails is said once in the log, and this
     process stays as it was. With requests in flight it looks again for `wait` seconds, for the moment
     between two of them: pages that ask without pause would otherwise hold a restart back for good."""
     global _REFUSED
@@ -370,9 +409,79 @@ def restart_when_idle(wait: float = 0.0) -> None:
     for httpd in _LISTENING:
         httpd.shutdown()  # the socket stays open: what queues on it is the next process's to accept
     time.sleep(LAST_REQUEST)
-    while in_flight():
+    while _FLYING:  # the requests it took; a turn begun since is cut as the agents end with this process
         time.sleep(0.02)
     _RETIRED.set()
+
+
+# The agents a process that handed over held, in av's state directory: {"at": epoch seconds, "agents": acp.live()}.
+RECORD = "agents.json"
+_HELD = ("project", "bead", "harness", "session", "worktree")
+
+
+def leave() -> None:
+    """End every agent this process holds, as it leaves. After a handover the live ones are noted first, and
+    their record is written once they have ended, so the next process never continues a session this one
+    still has open. Leaving any other way records nothing."""
+    held = acp.live() if _RETIRED.is_set() else []
+    acp.end_all()
+    if not held:
+        return
+    path = core.state_dir() / RECORD
+    try:
+        path.with_suffix(".tmp").write_text(json.dumps({"at": time.time(), "agents": held}))
+        os.replace(path.with_suffix(".tmp"), path)
+    except OSError as e:
+        print(f"av: the agents were not recorded for the next process: {e}", flush=True)
+
+
+def _held(path: Path) -> list[dict[str, str]]:
+    """The agents a record names, the record removed. A record older than a handover's patience, or one that
+    cannot be read, is said in the log and names none: it never starts an agent."""
+    try:
+        text = path.read_text()
+    except FileNotFoundError:
+        return []
+    except OSError as e:
+        text = f"unreadable: {e}"
+    path.unlink(missing_ok=True)
+    try:
+        said = json.loads(text)
+    except ValueError:
+        said = None
+    at, agents = (said.get("at"), said.get("agents")) if isinstance(said, dict) else (None, None)
+    if not isinstance(agents, list) or not isinstance(at, int | float) or not all(
+            isinstance(agent, dict) and all(isinstance(agent.get(k), str) and agent[k] for k in _HELD) for agent in agents):
+        print(f"av: {path} could not be read; no agent was reattached", flush=True)
+        return []
+    if time.time() - at > restart.PATIENCE:
+        print(f"av: {path} is older than a handover; no agent was reattached", flush=True)
+        return []
+    return agents
+
+
+def _reattach(agent: dict[str, str]) -> None:
+    got = act.reattach(Path(agent["project"]), agent["bead"], agent["harness"], agent["session"],
+                       Path(agent["worktree"]), board_changed)
+    if isinstance(got, acp.Refusal):
+        print(f"av: {agent['bead']} was not reattached ({got.said}); it shows Stopped, and Resume continues it", flush=True)
+
+
+def reattach_agents(wait: float = 0.0) -> None:
+    """Continue the agents the process that handed over to this one held (`leave`), each through act.reattach
+    on a thread of its own, and return once each is back or refused. That process writes its record after
+    this one serves, as it leaves, so a handover's next process waits up to `wait` seconds for it."""
+    path = core.state_dir() / RECORD
+    until = time.monotonic() + wait
+    while not (held := _held(path)):
+        if time.monotonic() >= until:
+            return
+        time.sleep(0.05)
+    started = [threading.Thread(target=_reattach, args=(agent,), daemon=True) for agent in held]
+    for thread in started:
+        thread.start()
+    for thread in started:
+        thread.join()
 
 
 class _Handler(BaseHTTPRequestHandler):
@@ -459,6 +568,8 @@ class Api(_Handler):
                 )
             if parsed.path == "/api/threads":
                 return self._ok({"threads": deliver.thread_rows()})
+            if parsed.path == "/api/tasks":
+                return self._ok(acp.held(qs["project"][0]))
             return self._reject(404, "not found")
         except (KeyError, IndexError, ValueError) as e:
             return self._reject(400, str(e))
@@ -549,14 +660,26 @@ def _is_board(row: str) -> bool:
 
 
 def _step(row: str, body: dict[str, Any]) -> dict[str, Any]:
-    """Have act run the step a board's shell posted, in that board's project, and answer what bd said.
-    Raises ValueError when the page is no board, and when act refuses the verb or the bead. Only the
-    verb and the bead are read: nothing else a post holds reaches act."""
+    """Have act run the step a board's shell posted, in that board's project, and answer what came of it:
+    a task's action or a fix. Raises ValueError when the page is no board, and when act refuses the verb,
+    the bead or the task's state. The verb, the bead, for a Start the harness and the folder shown, and for
+    an Allow or a Deny the request the card showed, are read: nothing else a post holds reaches act. A
+    Cancel is posted by the panel's Confirm alone."""
     project = _board_project(row)
     if project is None:
         raise ValueError("only a board page runs a step")
-    answer = act.step(project, body.get("verb"), body.get("bead"))
+    answer = act.step(project, body.get("verb"), body.get("bead"), body.get("harness"), body.get("folder"), board_changed,
+                      body.get("request"))
     return {"done": answer.done, "said": answer.said}
+
+
+def _plan(row: str, body: dict[str, Any], read: Callable[[Path, Any], dict]) -> dict[str, Any]:
+    """What a board's panel shows before a Start or a Cancel, read by act for the posted bead: nothing runs.
+    Raises ValueError when the page is no board, and when act refuses the bead or the task's state."""
+    project = _board_project(row)
+    if project is None:
+        raise ValueError("only a board page starts or cancels a task")
+    return read(project, body.get("bead"))
 
 
 def _merging(row: str) -> Path:
@@ -569,21 +692,132 @@ def _merging(row: str) -> Path:
 
 def _pull(row: str, body: dict[str, Any]) -> dict[str, Any]:
     """What a board's panel shows before a merge: the pull request the posted bead tracks, as gh shows
-    it now. Only the bead is read from the post. Raises ValueError when the page is no board, and when
-    act refuses the bead or gh cannot read the pull. Each value is text for the panel, never markup."""
+    it now, and the passkey step of its Confirm. Only the bead is read from the post. Raises ValueError
+    when the page is no board, and when act refuses the bead or gh cannot read the pull. Each value is
+    text for the panel, never markup. `passkey` holds why Merge cannot run here ("" when it can), whether
+    a passkey is registered, the challenge a Confirm's window answers, bound to the pull's repo, number
+    and head, and while none is registered the challenge of the window that registers one."""
     pull = act.pull_of(_merging(row), body.get("bead"))
-    return {name: pull[name] for name in ("repo", "base", "number", "title", "state")}
+    shown = {name: pull[name] for name in ("repo", "base", "number", "title", "state")}
+    held = passkey.registered()
+    step = {
+        "ready": passkey.available(),
+        "registered": held,
+        "ticket": passkey.challenge("merge", (pull["repo"], pull["number"], pull["head"]))["challenge"],
+        "register": "" if held else passkey.challenge("register")["publicKey"]["challenge"],
+    }
+    return shown | {"passkey": step}
 
 
 def _merge(row: str, body: dict[str, Any]) -> dict[str, Any]:
     """Have act merge the pull request a board's panel showed, for its Confirm, and answer what came of
-    it. Only the bead and the number are read from the post; act reads everything else again. Raises
-    ValueError when the page is no board, and when act refuses the bead or the number."""
-    answer = act.merge(_merging(row), body.get("bead"), body.get("number"))
+    it. Only the bead, the number and the passkey challenge are read from the post; act reads everything
+    else again, and waits for the passkey window's answer. Raises ValueError when the page is no board,
+    and when act refuses the bead or the number."""
+    answer = act.merge(_merging(row), body.get("bead"), body.get("number"), body.get("ticket"))
     return {"done": answer.done, "said": answer.said}
 
 
+def _register(row: str, body: dict[str, Any]) -> dict[str, Any]:
+    """Wait for the passkey window's answer to the posted registration challenge, and have passkey add
+    the passkey it made: what a board panel's Register a passkey waits on. Raises ValueError when the
+    page is no board."""
+    _merging(row)
+    answer = passkey.awaited(body.get("ticket"))
+    if answer is None:
+        return {"done": False, "said": f"No passkey was registered: the window did not answer within {passkey.TTL:g} seconds."}
+    if isinstance(cannot := answer.get("error"), str):
+        return {"done": False, "said": f"No passkey was registered: this browser cannot use a passkey here ({cannot[:act.SAID_CAP]})."}
+    refused = passkey.register(answer.get("credential"), passkey.origin(), answer.get("assertion"))
+    return {"done": not refused, "said": f"No passkey was registered: {refused}." if refused else "Passkey registered."}
+
+
+def _reply(row: str, body: dict[str, Any]) -> dict[str, Any]:
+    """Have act file the text of a board panel's Reply section on the posted bead's task, for its agent: the one
+    post that carries page text to an agent besides a request. Only the bead and the text are read; act checks
+    the bead and the task's state, and the kinds registry the text. Raises ValueError when the page is no board,
+    and when act refuses."""
+    project = _board_project(row)
+    if project is None:
+        raise ValueError("only a board page replies to a task's agent")
+    return act.reply(project, body.get("bead"), body.get("text"), board_changed)
+
+
+def _changes(row: str, body: dict[str, Any]) -> dict[str, Any]:
+    """Have act write the posted bead's changes as a diff page bound to its agent, and answer its address.
+    Raises ValueError when the page is no board, and when act refuses the bead or the task's state."""
+    project = _board_project(row)
+    if project is None:
+        raise ValueError("only a board page shows a task's changes")
+    return act.view_changes(project, body.get("bead"))
+
+
+def _creating(row: str) -> Path:
+    """The project of the board whose shell creates a task. Raises ValueError for any other page."""
+    project = _board_project(row)
+    if project is None:
+        raise ValueError("only a board page creates a task")
+    return project
+
+
+def _create(row: str, body: dict[str, Any]) -> dict[str, Any]:
+    """Have act create a task from what a board panel's New task section posted: the one post besides a Reply that
+    carries page text to a call. Only the title, the details and the harness are read; act checks each against
+    its rules and hands them to bd as option values. Raises ValueError when the page is no board, and when act
+    refuses."""
+    return act.create(_creating(row), body.get("title"), body.get("details"), body.get("harness"))
+
+
+def _create_plan(row: str, body: dict[str, Any]) -> dict[str, Any]:
+    """What a board's panel shows before a New task: the harnesses and the caps, read by act. Nothing runs."""
+    _creating(row)
+    return act.create_plan()
+
+
+# What a page's shell posts besides a request, by route: each reads the page's row and the post's body.
+_POSTS: dict[str, Callable[[str, dict[str, Any]], dict[str, Any]]] = {
+    "/act": _step,
+    "/cancel-plan": lambda row, body: _plan(row, body, act.cancel_plan),
+    "/create": _create,
+    "/create-plan": _create_plan,
+    "/diff": _changes,
+    "/merge": _merge,
+    "/pull": _pull,
+    "/register": _register,
+    "/reply": _reply,
+    "/start-plan": lambda row, body: _plan(row, body, act.start_plan),
+    "/theme": lambda row, body: _choose(body),
+}
+
+
 class Page(_Handler):
+    def _passkey(self) -> None:
+        """The passkey window, under `localhost` on the shell port and no other host: GET /passkey/<challenge>
+        is its page, while the challenge is good and unanswered, and its POST is the browser's answer, kept
+        for the panel's post that waits on it (passkey.deliver). The page's own script alone may post it,
+        as a shell's alone posts to its page (_from_its_shell). Nothing else answers under this host."""
+        path = self.path.split("?")[0]
+        ticket = path.removeprefix("/passkey/") if path.startswith("/passkey/") else ""
+        if not ticket or "/" in ticket:
+            return self._reject(404, "not found")
+        if self.command == "GET":
+            options, issued = passkey.options_of(ticket), passkey.bound(ticket)
+            if options is None or issued is None:
+                return self._reject(404, "no such passkey request: it was answered, or it expired; start again from the board")
+            return self._html(pages.passkey_page(issued[0], issued[1], options))
+        if not _from_its_shell(self):
+            return self._reject(403, "only the passkey window answers its challenge")
+        try:
+            refused = passkey.deliver(ticket, _body(self))
+        except ValueError as e:
+            return self._reject(400, str(e))
+        if refused:
+            return self._reject(400, refused)
+        self.send_response(200)
+        self.send_header("Content-Type", "application/json")
+        self.end_headers()
+        self.wfile.write(json.dumps({"done": True}).encode())
+
     def _subject(self) -> tuple[str, str] | None:
         """(signed, subject) if the URL carries a valid capability and the request came under its page's
         own host: the page's hostname for an HTML page, 127.0.0.1 for a doc and for a URL that names no page."""
@@ -634,6 +868,8 @@ class Page(_Handler):
         self.wfile.write(html.encode())
 
     def do_GET(self) -> None:
+        if self.headers.get("Host", "") == f"{passkey.RP_ID}:{core.page_port()}":
+            return self._passkey()
         resolved = self._subject()
         if not resolved:
             return
@@ -682,12 +918,14 @@ class Page(_Handler):
         self.wfile.write(target.read_bytes())
 
     def do_POST(self) -> None:
+        if self.headers.get("Host", "") == f"{passkey.RP_ID}:{core.page_port()}":
+            return self._passkey()
         resolved = self._subject()
         if not resolved:
             return
         signed, row = resolved
         rest = self._rest(signed)
-        if rest not in ("/request", "/act", "/pull", "/merge", "/theme"):
+        if rest != "/request" and rest not in _POSTS:
             return self._reject(404, "not found")
         # Before anything is read or run. A merge is not undone, and this is all that tells the Confirm
         # button of the shell's panel from a script of the framed page: see _from_its_shell.
@@ -696,14 +934,8 @@ class Page(_Handler):
         subject = deliver.thread_key(row)
         try:
             body = _body(self)
-            if rest == "/act":
-                result = _step(row, body)
-            elif rest == "/pull":
-                result = _pull(row, body)
-            elif rest == "/merge":
-                result = _merge(row, body)
-            elif rest == "/theme":
-                result = _choose(body)
+            if rest in _POSTS:
+                result = _POSTS[rest](row, body)
             elif "requests" in body:
                 result = deliver.submit_requests(subject, body["requests"])
             else:
@@ -836,10 +1068,14 @@ def listen(inherited: Sequence[int] = ()) -> list[ThreadingHTTPServer]:
 
 
 def serve(inherited: Sequence[int] = (), serving: Callable[[], None] = lambda: None) -> None:
-    """Serve until stopped, or until a restart handed over. `serving` is called once the listeners answer."""
+    """Serve until stopped, or until a restart handed over. `serving` is called once the listeners answer.
+    Leaving ends every agent this process holds; a handover leaves them to the next process (`leave`)."""
+    acp.host()
     for s in listen(inherited):
         threading.Thread(target=s.serve_forever, daemon=True).start()
     serving()
+    # Taken over from a process that is still leaving: its record of the agents comes within its patience.
+    threading.Thread(target=reattach_agents, args=(restart.PATIENCE if inherited else 0.0,), daemon=True).start()
     threading.Thread(target=watch_loop, daemon=True).start()
     threading.Thread(target=board_loop, daemon=True).start()
     sweep_interrupted()
@@ -850,3 +1086,5 @@ def serve(inherited: Sequence[int] = (), serving: Callable[[], None] = lambda: N
         _RETIRED.wait()
     except KeyboardInterrupt:
         pass
+    finally:
+        leave()

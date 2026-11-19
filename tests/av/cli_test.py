@@ -131,6 +131,26 @@ def test_inside_codexs_sandbox_av_says_to_run_outside_it(monkeypatch):
     av.ensure()
 
 
+def test_ensure_starts_the_server_on_avs_runtime(monkeypatch, tmp_path):
+    """The server needs cryptography, which av's runtime venv holds: ensure starts it there when it exists."""
+    import runtime
+
+    for var in ("CODEX_SANDBOX", "CODEX_SANDBOX_NETWORK_DISABLED"):
+        monkeypatch.delenv(var, raising=False)
+    started: list[list[str]] = []
+    up = iter([False, True, False, True])
+    monkeypatch.setattr(av, "healthy", lambda: next(up))
+    monkeypatch.setattr(av.subprocess, "Popen", lambda argv, **given: started.append(argv))
+    monkeypatch.setattr(runtime, "venv", lambda: tmp_path / "venv")
+    av.ensure()
+    # No venv yet: the interpreter that runs av.
+    assert started[0][0] == av.sys.executable and started[0][1:] == [str(av.HERE / "av.py"), "server", "run"]
+    (tmp_path / "venv" / "bin").mkdir(parents=True)
+    (tmp_path / "venv" / "bin" / "python").write_text("")
+    av.ensure()
+    assert started[1] == [str(tmp_path / "venv" / "bin" / "python"), str(av.HERE / "av.py"), "server", "run"]
+
+
 def test_codex_spawn_names_its_launchers_home_and_no_claude_profile(monkeypatch):
     for var in ("CLAUDE_CODE_SESSION_ID", "OPENCODE_SESSION_ID", "CODEX_HOME"):
         monkeypatch.delenv(var, raising=False)
