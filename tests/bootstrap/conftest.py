@@ -73,7 +73,7 @@ class Sandbox:
         (self.bin / "cc-safety-net").symlink_to(os.path.relpath(cli, self.bin))
         self.stub("npm", "exit 0")
         # Answers mwg_status with the pinned version, so mwg_install never reaches npm.
-        self.stub("modern-web-guidance", f"echo {mwg_stub.version()}")
+        self.stub("modern-web-guidance", mwg_stub.body())
         # home() answers the python-tooling check, so this is only a guard against a download.
         self.stub("uv", "exit 0")
         # utils/lib/skills.sh drives skillshare; without this stub a run would call the real binary against

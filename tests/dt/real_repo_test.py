@@ -82,7 +82,7 @@ def build_seed(base: Path) -> None:
     stub(bin_dir, "code", "exit 0")
     stub(bin_dir, "defaults", "echo 0")
     stub(bin_dir, "dscl", 'echo "NFSHomeDirectory: $HOME"')
-    stub(bin_dir, "modern-web-guidance", f"echo {mwg_stub.version()}")
+    stub(bin_dir, "modern-web-guidance", mwg_stub.body())
     stub(bin_dir, "omp", f'[ "$1" = --version ] && {{ echo omp/0.0.0; exit 0; }}\n'
                          f"exec python3 '{ROOT}/harness/tests/fake_omp.py' \"$@\"")
     # utils/lib/skills.sh drives skillshare, which would link the seed home's roots; the stub reports every

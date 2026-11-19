@@ -15,7 +15,6 @@ import pytest
 REPO = Path(__file__).resolve().parents[2]
 CHECK = REPO / "utils/lib/check.sh"
 SYSTEM_PATH = "/opt/homebrew/bin:/usr/bin:/bin:/usr/sbin:/sbin"
-MWG_VERSION = mwg_stub.version()
 # Each BASE_LINKS pair, source made absolute, then the gh-gate rulebook guard_status compares.
 LINKED_HOME = ('DRY=0 STAMP=test; . utils/lib/common.sh; . utils/lib/links.sh; guard_rules_sync >/dev/null\n'
                'for ((i=0; i<${#BASE_LINKS[@]}; i+=2)); do\n'
@@ -56,7 +55,7 @@ class World:
             Path(dst).symlink_to(src)
         stub(self.home / ".local/bin/omp", "echo omp/0.0.0")
         stub(self.home / ".local/bin/cc-safety-net", "echo '{\"permissionDecision\":\"deny\"}'")
-        stub(self.home / ".local/bin/modern-web-guidance", f"echo {MWG_VERSION}")
+        stub(self.home / ".local/bin/modern-web-guidance", mwg_stub.body())
 
     def run(self, name: str, env: dict[str, str] | None = None) -> subprocess.CompletedProcess[str]:
         return run_check(self.check, self.home, name, path=f"{self.bin}:{SYSTEM_PATH}", env=env)

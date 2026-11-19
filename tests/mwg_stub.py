@@ -12,3 +12,8 @@ def version() -> str:
     found = re.search(r"^MWG_VERSION=(\S+)", (REPO / "utils/lib/common.sh").read_text(), re.M)
     assert found, "utils/lib/common.sh sets no MWG_VERSION"
     return found[1]
+
+
+def body() -> str:
+    """The stub's shell body: it answers mwg_status's `--version` with the pinned release."""
+    return f"echo {version()}"
