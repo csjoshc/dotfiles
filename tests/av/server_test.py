@@ -281,6 +281,23 @@ def test_pull_harness_takes_held_requests_from_its_hook_once(servers, tmp_path):
     assert json.loads(second)["notices"] == []
 
 
+def test_freebuff_session_binds_by_its_process_and_takes_requests_at_a_turn(servers, tmp_path):
+    """Freebuff's root template reports the session each turn; its `av doc` then finds it by the process."""
+    subject = tmp_path / "doc.md"
+    subject.write_text("x")
+    hook = {"harness": "freebuff", "session_id": f"freebuff-{os.getpid()}", "pid": os.getpid()}
+    call(servers, "/api/hook", {"event": "UserPromptSubmit", **hook})
+    _, shown = call(servers, "/api/show", {"path": str(subject), "harness": "freebuff", "pid": os.getpid()})
+    assert json.loads(shown)["agent"] == hook["session_id"]
+    _, filed = call(servers, "/api/request", {"path": str(subject), "kind": "chat", "text": "tighten the intro"})
+    filed = json.loads(filed)
+    assert (filed["agentConnected"], filed["request"]["status"]) == (True, "held")
+    _, taken = call(servers, "/api/hook", {"event": "UserPromptSubmit", **hook})
+    assert "tighten the intro" in json.loads(taken)["notices"][0]
+    _, again = call(servers, "/api/hook", {"event": "UserPromptSubmit", **hook})
+    assert json.loads(again)["notices"] == []
+
+
 def test_session_of_an_unknown_harness_is_refused(servers, tmp_path):
     subject = tmp_path / "doc.md"
     subject.write_text("x")

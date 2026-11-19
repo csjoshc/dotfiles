@@ -31,7 +31,7 @@ Say that to the user in place of step 2's line below.
    Say that `c`, or the **Comment** toggle in the panel, starts a comment: then a click points at an element and a selection at a passage; Esc or `c` again gives the page back.
    End the turn.
    Claude Code, Codex, omp and opencode sessions get each request as a message of its own, which starts a turn.
-   A Devin session gets them with the user's next message, so ask the user to send any message in this pane once they have commented.
+   A Devin or Freebuff session gets them with the user's next message, so ask the user to send any message in this pane once they have commented.
 
 Every page has a light/dark toggle at the top of the panel; with no choice made the page follows the system.
 The choice is one for every page: the av server keeps it, so a doc, an HTML page and the board all open in it, and a page that is already open takes it at its next load.
