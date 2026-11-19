@@ -33,6 +33,19 @@ MODULES = {
         "# live: linux-only (reads /proc)\nimport unittest\n"
         "class T(unittest.TestCase):\n    def test_runs(self): pass\n"
     ),
+    "login_probe_live.py": (
+        "import unittest\nclass T(unittest.TestCase):\n"
+        "    def setUp(self): self.skipTest('no login')\n    def test_runs(self): pass\n"
+    ),
+    "adapter_probe_live.py": (
+        "import unittest\nclass T(unittest.TestCase):\n"
+        "    @classmethod\n    def setUpClass(cls): raise unittest.SkipTest('no adapter')\n"
+        "    def test_runs(self): pass\n"
+    ),
+    "partial_probe_live.py": (
+        "import unittest\nclass T(unittest.TestCase):\n"
+        "    def test_runs(self): pass\n    def test_skips(self): self.skipTest('no login')\n"
+    ),
 }
 
 
@@ -97,6 +110,34 @@ def test_skips_alone_exit_0_and_strict_fails_them(tmp_path: Path, bin_dir: Path)
     assert plain.returncode == 0, plain.stdout
     strict = run_live(bin_dir, suite, "--strict")
     assert strict.returncode == 1, strict.stdout
+
+
+def test_a_module_whose_tests_all_skip_is_reported_skip(tmp_path: Path, bin_dir: Path):
+    # adapter_probe skips in setUpClass, so unittest exits 0 with no test counted as run.
+    suite = write_suite(tmp_path, "login_probe_live.py", "adapter_probe_live.py")
+    result = run_live(bin_dir, suite)
+    out = result.stdout.splitlines()
+    assert "skip login_probe_live: all 1 tests skipped: no login" in out, result.stdout
+    assert "skip adapter_probe_live: no test ran" in out, result.stdout
+    assert "0 passed, 0 failed, 2 skipped" in out, result.stdout
+    assert result.returncode == 0
+
+
+def test_strict_fails_a_module_whose_tests_all_skip(tmp_path: Path, bin_dir: Path):
+    suite = write_suite(tmp_path, "login_probe_live.py")
+    result = run_live(bin_dir, suite, "--strict")
+    assert "skip login_probe_live: all 1 tests skipped: no login" in result.stdout.splitlines(), result.stdout
+    assert result.returncode == 1
+
+
+def test_a_module_with_some_tests_run_passes(tmp_path: Path, bin_dir: Path):
+    # red-first: exempt preservation: a module that ran a test passed before the log was read
+    suite = write_suite(tmp_path, "partial_probe_live.py")
+    result = run_live(bin_dir, suite)
+    out = result.stdout.splitlines()
+    assert "pass partial_probe_live" in out, result.stdout
+    assert "1 passed, 0 failed, 0 skipped" in out, result.stdout
+    assert result.returncode == 0
 
 
 def test_an_empty_suite_cannot_report_success(tmp_path: Path, bin_dir: Path):
