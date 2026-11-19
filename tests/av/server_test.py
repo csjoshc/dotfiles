@@ -7,14 +7,37 @@ import json
 import os
 import queue
 import socket
+import sys
 import threading
+import time
 import urllib.parse
 from html.parser import HTMLParser
 from pathlib import Path
 
 import pytest
-from avlib import act, board, claude, core, deliver, kinds, pulls, registry, render, restart, server, subjects, threads
+from avlib import (
+    acp,
+    act,
+    board,
+    claude,
+    core,
+    deliver,
+    kinds,
+    passkey,
+    pulls,
+    registry,
+    render,
+    restart,
+    runs,
+    server,
+    subjects,
+    threads,
+)
+from fake_acp import FakeAgent
 from opened import open_page
+
+sys.path.insert(0, str(Path(__file__).resolve().parent / "fixtures" / "webauthn"))
+import make_fixtures  # noqa: E402
 
 pytestmark = pytest.mark.pure
 
@@ -60,6 +83,51 @@ def test_health_requires_bearer(servers):
     assert api(servers, "GET", "/health") == 401
     assert api(servers, "GET", "/health", token="wrong") == 401
     assert api(servers, "GET", "/health", token=core.token()) == 200
+
+
+def test_task_statuses_need_the_api_token(servers, tmp_path, monkeypatch):
+    fake = FakeAgent(session="sess-secret")
+    monkeypatch.setattr(acp, "_spawn", fake.spawn)
+    path = "/api/tasks?" + urllib.parse.urlencode({"project": str(tmp_path)})
+
+    def get(token=None):
+        c = http.client.HTTPConnection(core.HOST, servers)
+        c.request("GET", path, headers={"Authorization": f"Bearer {token}"} if token else {})
+        r = c.getresponse()
+        return r.status, r.read().decode()
+
+    try:
+        acp.start(tmp_path, "p-1", tmp_path, "WAIT here", "devin")
+        for token in (None, "wrong"):
+            status, body = get(token)
+            assert status == 401 and "sess-secret" not in body and "p-1" not in body
+        status, body = get(core.token())
+        assert status == 200 and json.loads(body)["p-1"]["status"] in ("working", "starting")
+        assert "sess-secret" not in body
+    finally:
+        acp.end_all(0.5)
+
+
+def test_an_agents_change_refreshes_its_board_once_more_however_often_it_changes(tmp_path, monkeypatch):
+    refreshing, done = threading.Event(), threading.Event()
+    refreshed: list[Path] = []
+
+    def refresh(project):
+        refreshed.append(project)
+        refreshing.set()
+        done.wait(5)
+
+    monkeypatch.setattr(server.board, "refresh", refresh)
+    monkeypatch.setattr(server.board, "watch_running", lambda project: False)
+    server.board_changed(tmp_path)
+    assert refreshing.wait(5)
+    for _ in range(3):
+        server.board_changed(tmp_path)
+    done.set()
+    end = time.monotonic() + 5
+    while tmp_path in server._REFRESHING and time.monotonic() < end:
+        time.sleep(0.005)
+    assert refreshed == [tmp_path, tmp_path]
 
 
 def test_host_header_guard(servers):
@@ -1021,17 +1089,18 @@ class Bd:
         return self.answer
 
 
-STEP = {"verb": "claim", "bead": "p-1"}
+STEP = {"verb": "reclaim", "bead": "p-1"}
 
 
 def test_a_step_posted_by_a_boards_shell_runs_in_its_project(servers, tmp_path, monkeypatch):
+    # red-first: exempt preservation; the behaviour is unchanged, its press now names a verb that is still in the table (claim and unclaim are gone).
     bd = Bd(monkeypatch)
     project = tmp_path / "proj"
     path = board_page(project)
     signed = open_page(path)
     status, content_type, body = page("POST", f"/p/{signed}/act", STEP, own_host(signed))
     assert (status, content_type, json.loads(body)) == (200, "application/json", {"done": True, "said": "claimed p-1"})
-    assert bd.calls == [(project, ["bd", "update", "p-1", "--claim"])]
+    assert bd.calls == [(project, ["bd", "reclaim", "--id", "p-1"])]
     # What bd refuses is an answer too, in bd's words; whatever else the post held is no part of the call.
     bd.answer = (1, "cannot close p-1: <b>1 open child</b>\n")
     more = {"verb": "close", "bead": "p-1", "detail": "bd close p-1 --reason x --force", "text": "close them all"}
@@ -1093,21 +1162,56 @@ def test_a_step_not_posted_by_the_pages_own_shell_runs_nothing(servers, tmp_path
     assert page("POST", f"/p/{signed}/act", STEP, host)[0] == 200 and len(bd.calls) == 1
 
 
+def test_a_cancel_not_posted_by_the_pages_own_shell_cancels_nothing(servers, tmp_path, monkeypatch):
+    bd = Bd(monkeypatch)
+    # A tracker a press can read the task's state from: p-1, Ready, which a Cancel closes.
+    task = json.dumps({"_type": "issue", "id": "p-1", "title": "One task", "status": "open", "dependencies": []}) + "\n"
+    reads = {("export",): task, ("ready", "--json"): '[{"id": "p-1"}]'}
+    monkeypatch.setattr(board, "_bd", lambda project, *args: reads.get(args))
+    monkeypatch.setattr(acp, "offers", lambda project: {})
+    project = tmp_path / "proj"
+    signed = open_page(board_page(project))
+    host = own_host(signed)
+    name = host.partition(":")[0]
+    cancel = {"verb": "cancel", "bead": "p-1"}
+    not_from_the_shell = {
+        "no Origin": {"Origin": None},
+        "the origin of another page": {"Origin": f"http://other.localhost:{core.page_port()}"},
+        "the origin of its frame": {"Origin": f"http://{name}:{core.content_port()}"},
+        "a same-site post": {"Sec-Fetch-Site": "same-site"},
+        "no Sec-Fetch-Site": {"Sec-Fetch-Site": None},
+        "plain text": {"Content-Type": "text/plain"},
+        "no content type": {"Content-Type": None},
+    }
+    for what, header in not_from_the_shell.items():
+        for route, body in (("act", cancel), ("cancel-plan", {"bead": "p-1"})):
+            assert page("POST", f"/p/{signed}/{route}", body, host, header)[0] == 403, (what, route)
+    assert page("POST", f"/p/{signed}/act", cancel)[0] == 403
+    assert bd.calls == []
+    # The panel's own posts: the plan reads and closes nothing, and its Confirm cancels the task.
+    status, _, plan = page("POST", f"/p/{signed}/cancel-plan", {"bead": "p-1"}, host)
+    assert (status, json.loads(plan)) == (200, {"agent": False, "pull": None, "worktree": "", "kept": [], "branch": ""})
+    assert bd.calls == []
+    assert page("POST", f"/p/{signed}/act", cancel, host)[0] == 200
+    assert bd.calls == [(project, ["bd", "close", "p-1", "--reason", board.CANCEL_REASON])]
+
+
 @pytest.mark.parametrize(
     "body",
     [
         {"bead": "p-1"},
-        {"verb": "claim"},
-        {"verb": ["claim"], "bead": "p-1"},
-        {"verb": "claim", "bead": 1},
-        {"verb": "claim", "bead": ["p-1"]},
-        {"verb": "claim", "bead": {"id": "p-1"}},
-        ["claim", "p-1"],
+        {"verb": "reclaim"},
+        {"verb": ["reclaim"], "bead": "p-1"},
+        {"verb": "reclaim", "bead": 1},
+        {"verb": "reclaim", "bead": ["p-1"]},
+        {"verb": "reclaim", "bead": {"id": "p-1"}},
+        ["reclaim", "p-1"],
         {},
-        # Well formed, and refused by act: a verb outside the four, a bead the tracker does not hold.
+        # Well formed, and refused by act: a verb outside the table, one that is gone, a bead the tracker does not hold.
         {"verb": "merge", "bead": "p-1"},
-        {"verb": "claim", "bead": "p"},
-        {"verb": "claim", "bead": "p-1 --force"},
+        {"verb": "claim", "bead": "p-1"},
+        {"verb": "reclaim", "bead": "p"},
+        {"verb": "reclaim", "bead": "p-1 --force"},
     ],
 )
 def test_a_step_with_a_malformed_body_is_answered_400(servers, tmp_path, monkeypatch, body):
@@ -1124,9 +1228,11 @@ MERGE_CALL = ["gh", "pr", "merge", "7", "--merge", "--match-head-commit", HEAD]
 class Gh:
     """A project whose tracker holds `p-1`, tracking pull 7, with gh and git as act reaches them: `reads` is
     the numbers gh was asked to show, `calls` every call the runner got. Every check of a merge holds, and
-    the project is no git checkout, so nothing is fast-forwarded after one (act_test.py has the rest)."""
+    the project is no git checkout, so nothing is fast-forwarded after one (act_test.py has the rest).
+    Given a `run` (the bead's metadata), `p-1` was started from the board and has no ref: gh lists pull 7
+    on its run's branch, and the git calls of its worktree's teardown reach the same runner."""
 
-    def __init__(self, monkeypatch) -> None:
+    def __init__(self, monkeypatch, run: dict | None = None) -> None:
         self.calls: list[tuple[Path, list[str]]] = []
         self.reads: list[int] = []
         self.pull = {
@@ -1139,7 +1245,13 @@ class Gh:
             "headRefOid": HEAD,
             "url": "https://github.com/o/r/pull/7",
         }
-        bead = {"_type": "issue", "id": "p-1", "external_ref": "gh-7"}
+        bead = {"_type": "issue", "id": "p-1", **({"metadata": run} if run else {"external_ref": "gh-7"})}
+        if run:
+            listed = [{"number": 7, "state": "OPEN", "isDraft": False, "url": self.pull["url"], "title": "t", "headRefName": run["av_branch"]}]
+            # contract: av/avlib/pulls.py, _gh(project) -> str | None: what `gh pr list` printed.
+            monkeypatch.setattr(pulls, "_gh", lambda project: json.dumps(listed))
+            # contract: av/avlib/runs.py, _run(cwd, argv, timeout) -> (exit status, what the call printed).
+            monkeypatch.setattr(runs, "_run", self.run)
         # contract: av/avlib/board.py, _bd(project, *args) -> str | None: bd's output, here of `bd export`.
         # It answers nothing else, so the refresh a merge makes finds no tracker and asks gh for no list.
         monkeypatch.setattr(board, "_bd", lambda project, *args: json.dumps(bead) + "\n" if args == ("export",) else None)
@@ -1147,9 +1259,22 @@ class Gh:
         monkeypatch.setattr(pulls, "_view", self.view)
         # contract: av/avlib/act.py, _run(project, argv, timeout) -> (exit status, what the call printed).
         monkeypatch.setattr(act, "_run", self.run)
-        # contract: av/avlib/act.py, _ask(argv, timeout) -> (exit status, what the dialog's script printed).
-        # The owner at the machine answers Merge: what the dialog decides is act_test.py's.
-        monkeypatch.setattr(act, "_ask", lambda argv, timeout: (0, "Merge\n"))
+        # The owner's passkey is the fixtures' test key, registered for the passkey window's origin: what
+        # each check of a passkey decides is passkey_test.py's and act_test.py's.
+        self.count = 0
+        ticket = passkey.challenge("register")["publicKey"]["challenge"]
+        assert passkey.register(make_fixtures.registration(ticket, origin=passkey.origin()), passkey.origin()) == ""
+
+    def confirm(self, signed: str, answer: object = "owner") -> dict:
+        """What the panel's Confirm posts after its read of the pull, with `answer` handed to the passkey
+        window's challenge first: the owner's assertion unless a test says otherwise (None hands nothing)."""
+        ticket = json.loads(page("POST", f"/p/{signed}/pull", {"bead": "p-1"}, own_host(signed))[2])["passkey"]["ticket"]
+        if answer == "owner":
+            self.count += 1
+            answer = make_fixtures.assertion(ticket, origin=passkey.origin(), count=self.count)
+        if answer is not None:
+            assert window("POST", ticket, answer)[0] == 200
+        return {**CONFIRM, "ticket": ticket}
 
     def view(self, project: Path, number: int) -> str:
         self.reads.append(number)
@@ -1157,7 +1282,7 @@ class Gh:
 
     def run(self, project: Path, argv: list[str], timeout: float) -> tuple[int, str]:
         self.calls.append((project, argv))
-        if argv[:2] == ["git", "worktree"]:
+        if argv[:3] == ["git", "worktree", "list"]:
             return 128, "fatal: not a git repository\n"
         return 0, "merged it\n" if argv[0] == "gh" else ""
 
@@ -1169,14 +1294,27 @@ SHOWN = {"repo": "o/r", "base": "main", "number": 7, "title": "Add <b>the</b> th
 CONFIRM = {"bead": "p-1", "number": 7}
 
 
+def window(method: str, ticket: str, body: object = None, headers: dict | None = None):
+    """(status, content type, body) of a request the passkey window makes: under localhost on the shell
+    port, from that origin, as a browser sends it; `headers` replaces one of those, None leaves it out."""
+    host = f"localhost:{core.page_port()}"
+    sent = {"Content-Type": "application/json", "Origin": f"http://{host}", "Sec-Fetch-Site": "same-origin", **(headers or {})}
+    return send(core.page_port(), method, f"/passkey/{ticket}", host, sent, body)
+
+
 def test_the_pull_of_a_bead_is_read_for_a_boards_shell_and_merges_nothing(servers, tmp_path, monkeypatch):
     gh = Gh(monkeypatch)
     signed = open_page(board_page(tmp_path / "proj"))
     # Whatever else the post holds, the bead alone decides which pull is read.
     asked = {"bead": "p-1", "number": 8, "detail": "https://github.com/o/r/pull/8"}
     status, content_type, body = page("POST", f"/p/{signed}/pull", asked, own_host(signed))
-    assert (status, content_type, json.loads(body)) == (200, "application/json", SHOWN)
+    answered = json.loads(body)
+    step = answered.pop("passkey")
+    assert (status, content_type, answered) == (200, "application/json", SHOWN)
     assert gh.reads == [7] and gh.calls == []
+    # With it, the passkey step of its Confirm: a merge's challenge bound to the pull's repo, number and head.
+    assert {**step, "ticket": ""} == {"ready": "", "registered": True, "ticket": "", "register": ""}
+    assert passkey.bound(step["ticket"]) == ("merge", ("o/r", 7, HEAD))
     # A draft is shown as one: the panel says what the server read, and Confirm is where it is checked.
     gh.pull["isDraft"] = True
     assert json.loads(page("POST", f"/p/{signed}/pull", {"bead": "p-1"}, own_host(signed))[2])["state"] == "draft"
@@ -1192,7 +1330,7 @@ def test_a_merge_posted_by_a_boards_shell_runs_once_in_its_project(servers, tmp_
     path = board_page(project)
     signed = open_page(path)
     # Whatever else the post holds is no part of the call.
-    more = {**CONFIRM, "detail": "--admin", "repo": "evil/r", "base": "release"}
+    more = {**gh.confirm(signed), "detail": "--admin", "repo": "evil/r", "base": "release"}
     status, content_type, body = page("POST", f"/p/{signed}/merge", more, own_host(signed))
     left = "The checkout was left alone: git could not name the project's primary checkout: fatal: not a git repository."
     assert (status, content_type, json.loads(body)) == (200, "application/json", {"done": True, "said": f"merged it. {left}"})
@@ -1203,8 +1341,9 @@ def test_a_merge_posted_by_a_boards_shell_runs_once_in_its_project(servers, tmp_
     assert gh.calls[3][1] == ["git", "worktree", "list", "--porcelain"]
     assert not threads.Thread(deliver.canonical(str(path))).requests
     # A check that fails is an answer too, and merges nothing more.
+    confirmed = gh.confirm(signed)
     gh.pull["isDraft"] = True
-    status, _, body = page("POST", f"/p/{signed}/merge", CONFIRM, own_host(signed))
+    status, _, body = page("POST", f"/p/{signed}/merge", confirmed, own_host(signed))
     assert (status, json.loads(body)) == (200, {"done": False, "said": "Nothing merged: pull request #7 is a draft."})
     # So is a number the task does not track; a body of the wrong shape is refused.
     status, _, body = page("POST", f"/p/{signed}/merge", {"bead": "p-1", "number": 8}, own_host(signed))
@@ -1212,6 +1351,25 @@ def test_a_merge_posted_by_a_boards_shell_runs_once_in_its_project(servers, tmp_
     for body in ({"bead": "p-1"}, {"number": 7}, {"bead": "p-1", "number": "7"}, {"bead": "p", "number": 7}, [7], {}):
         assert page("POST", f"/p/{signed}/merge", body, own_host(signed))[0] == 400
     assert len(gh.merges()) == 1
+
+
+def test_a_merge_from_the_shell_says_what_it_cleaned_up(servers, tmp_path, monkeypatch):
+    project = tmp_path / "proj"
+    worktree = project / ".worktrees" / "p-1"
+    worktree.mkdir(parents=True)
+    gh = Gh(monkeypatch, run={"av_worktree": str(worktree), "av_branch": "task/p-1", "av_base": "main"})
+    signed = open_page(board_page(project))
+
+    status, _, body = page("POST", f"/p/{signed}/merge", gh.confirm(signed), own_host(signed))
+
+    answer = json.loads(body)
+    assert status == 200 and answer["done"] and gh.merges() == [(project, MERGE_CALL)]
+    said = answer["said"]
+    assert said.startswith("merged it. No agent was running on it. ")
+    assert f"The worktree at {worktree} was removed and its branch task/p-1 deleted." in said
+    assert "The branch task/p-1 was deleted on origin." in said
+    pushes = [argv for _, argv in gh.calls if argv[:2] == ["git", "push"]]
+    assert pushes == [["git", "push", f"--force-with-lease=refs/heads/task/p-1:{HEAD}", "origin", "--delete", "task/p-1"]]
 
 
 def test_a_merge_not_posted_by_the_pages_own_shell_merges_nothing(servers, tmp_path, monkeypatch):
@@ -1239,7 +1397,7 @@ def test_a_merge_not_posted_by_the_pages_own_shell_merges_nothing(servers, tmp_p
     assert page("POST", f"/p/{signed}/merge", CONFIRM)[0] == 403
     # Nothing was read and nothing ran: the sender is checked first.
     assert gh.reads == [] and gh.calls == []
-    assert page("POST", f"/p/{signed}/merge", CONFIRM, host)[0] == 200 and len(gh.merges()) == 1
+    assert page("POST", f"/p/{signed}/merge", gh.confirm(signed), host)[0] == 200 and len(gh.merges()) == 1
 
 
 def test_a_merge_is_refused_on_a_page_that_is_not_a_board(servers, tmp_path, monkeypatch):
@@ -1270,11 +1428,80 @@ def test_the_api_listener_runs_no_step_and_no_merge(servers, tmp_path, monkeypat
     gh = Gh(monkeypatch)
     path = board_page(tmp_path / "proj")
     signed = open_page(path)
-    posts: dict[str, dict] = {"act": STEP, "pull": {"bead": "p-1"}, "merge": CONFIRM}
+    issued = dict(passkey._ISSUED)
+    ticket = passkey.challenge("merge", ("o/r", 7, HEAD))["challenge"]
+    passkey.deliver(ticket, make_fixtures.assertion(ticket, origin=passkey.origin(), count=1))
+    posts: dict[str, dict] = {"act": STEP, "pull": {"bead": "p-1"}, "merge": {**CONFIRM, "ticket": ticket},
+                              "register": {"ticket": ticket}, f"passkey/{ticket}": {}}
     for name, body in posts.items():
         for route in (f"/api/{name}", f"/p/{signed}/{name}", f"/{name}"):
             assert call(servers, route, {"path": str(path), **body})[0] == 404, route
     assert gh.reads == [] and gh.calls == []
+    # No challenge was issued, and the one a merge waits on, answered, is still unspent.
+    assert set(passkey._ISSUED) - set(issued) == {ticket} and passkey.bound(ticket) == ("merge", ("o/r", 7, HEAD))
+
+
+def test_merge_is_disabled_without_avs_runtime(servers, tmp_path, monkeypatch):
+    gh = Gh(monkeypatch)
+    signed = open_page(board_page(tmp_path / "proj"))
+    confirmed = gh.confirm(signed)
+
+    def missing() -> None:
+        raise ImportError("No module named 'cryptography'")
+
+    # contract: av/avlib/passkey.py, _crypto() -> the cryptography parts a check uses; raises ImportError without it.
+    monkeypatch.setattr(passkey, "_crypto", missing)
+    reason = "Merge needs av's runtime: run dt up av-runtime."
+    # The panel is told why, and offers no Confirm (shell.js); a merge posted anyway is refused with it.
+    assert json.loads(page("POST", f"/p/{signed}/pull", {"bead": "p-1"}, own_host(signed))[2])["passkey"]["ready"] == reason
+    status, _, body = page("POST", f"/p/{signed}/merge", confirmed, own_host(signed))
+    assert (status, json.loads(body)) == (200, {"done": False, "said": f"Nothing merged: {reason}"})
+    assert gh.merges() == []
+    # The board's own Merge button is disabled with it.
+    html = board._merge_button("p-1", passkey.available())
+    assert " disabled " in html and f'title="{reason}"' in html.replace("&#x27;", "'")
+
+
+def test_the_passkey_window_answers_under_localhost_alone(servers, tmp_path, monkeypatch):
+    gh = Gh(monkeypatch)
+    signed = open_page(board_page(tmp_path / "proj"))
+    ticket = gh.confirm(signed, answer=None)["ticket"]
+    status, content_type, body = window("GET", ticket)
+    assert (status, content_type) == (200, "text/html; charset=utf-8")
+    # It says which merge a touch confirms, and carries the options its script asks the browser with.
+    assert b"Merge pull request #7 of o/r at 5f2c1e0" in body and ticket.encode() in body
+    # Only its own script posts the answer.
+    for header in ({"Origin": f"http://{own_host(signed)}"}, {"Sec-Fetch-Site": "cross-site"}, {"Content-Type": "text/plain"}):
+        assert window("POST", ticket, {"id": "x"}, header)[0] == 403
+    # The same routes under another host, and other routes under localhost, answer nothing.
+    assert send(core.page_port(), "GET", f"/passkey/{ticket}", own_host(signed), {})[0] == 403
+    assert send(core.page_port(), "GET", f"/p/{signed}/", f"localhost:{core.page_port()}", {})[0] == 404
+    assert window("GET", "nope")[0] == 404
+    # One answer per challenge; once answered, its page is gone.
+    assert window("POST", ticket, {"id": "x"})[0] == 200
+    assert window("POST", ticket, {"id": "y"})[0] == 400 and window("GET", ticket)[0] == 404
+
+
+def test_a_passkey_is_registered_from_the_window_for_the_panels_challenge(servers, tmp_path, monkeypatch):
+    Gh(monkeypatch)
+    passkey.store_path().unlink()
+    signed = open_page(board_page(tmp_path / "proj"))
+    step = json.loads(page("POST", f"/p/{signed}/pull", {"bead": "p-1"}, own_host(signed))[2])["passkey"]
+    assert step["registered"] is False and passkey.bound(step["register"]) == ("register", None)
+    answer = {"credential": make_fixtures.registration(step["register"], origin=passkey.origin()), "assertion": None}
+    assert window("POST", step["register"], answer)[0] == 200
+    status, _, body = page("POST", f"/p/{signed}/register", {"ticket": step["register"]}, own_host(signed))
+    assert (status, json.loads(body)) == (200, {"done": True, "said": "Passkey registered."})
+    assert passkey.registered()
+    # A browser that cannot use a passkey here says so through the window, and the panel is told.
+    ticket = passkey.challenge("register")["publicKey"]["challenge"]
+    assert window("POST", ticket, {"error": "SecurityError: no"})[0] == 200
+    said = json.loads(page("POST", f"/p/{signed}/register", {"ticket": ticket}, own_host(signed))[2])["said"]
+    assert said == "No passkey was registered: this browser cannot use a passkey here (SecurityError: no)."
+    # Registration is a board's: another page's shell is refused.
+    doc = tmp_path / "plan.md"
+    doc.write_text("# Plan\n")
+    assert page("POST", f"/p/{open_page(doc)}/register", {"ticket": ticket})[0] == 400
 
 
 def carried(html: str) -> dict:
@@ -1818,22 +2045,25 @@ def test_a_restart_waits_for_a_step_in_flight_and_its_answer(servers, tmp_path, 
     assert len(said) == 2 and "a test starts no process" in said[1] and server.VERSION in said[1]
 
 
-def test_a_restart_waits_for_a_merge_at_its_dialog(servers, tmp_path, monkeypatch, changed):
+def test_a_restart_waits_for_a_merge_at_its_passkey(servers, tmp_path, monkeypatch, changed):
     gh = Gh(monkeypatch)
-    asked, answer = threading.Event(), threading.Event()
+    waiting = threading.Event()
+    awaited = passkey.awaited
 
-    def ask(argv, timeout):
-        asked.set()
-        assert answer.wait(10)
-        return 0, "Merge\n"
+    def wait(ticket):
+        waiting.set()
+        return awaited(ticket)
 
-    monkeypatch.setattr(act, "_ask", ask)
+    # contract: av/avlib/passkey.py, awaited(ticket) -> the passkey window's answer, or None once the challenge expired.
+    monkeypatch.setattr(passkey, "awaited", wait)
     signed = open_page(board_page(tmp_path / "proj"))
-    press, answers = held_press("merge", CONFIRM, signed)
-    assert asked.wait(10)
+    confirmed = gh.confirm(signed, answer=None)
+    press, answers = held_press("merge", confirmed, signed)
+    assert waiting.wait(10)
     server.restart_when_idle()
     assert changed == [] and gh.merges() == []
-    answer.set()
+    # The owner uses their passkey in the window.
+    assert window("POST", confirmed["ticket"], make_fixtures.assertion(confirmed["ticket"], origin=passkey.origin(), count=1))[0] == 200
     press.join(10)
     # The merge ran, and so did what follows it: the question of where the checkout to fast-forward is.
     assert answers[0][0] == 200 and json.loads(answers[0][2])["done"] is True
@@ -1851,3 +2081,145 @@ def test_an_open_event_stream_does_not_hold_a_restart_back(servers, tmp_path, ch
     server.restart_when_idle()
     assert len(changed) == 1
     sse.close()
+
+
+# Reply and View changes, posted by a board's shell: its tracker, worktrees and agents are in memory (act_test's
+# Host), and each started task's subject is bound to its agent's session.
+
+
+class TaskBoard:
+    def __init__(self, servers, tmp_path, monkeypatch) -> None:
+        from datetime import UTC, datetime
+
+        from act_test import Host
+        from fake_bd import FakeBd
+
+        self.project = tmp_path / "proj"
+        self.project.mkdir()
+        self.bd = FakeBd(datetime(2026, 11, 16, 12, 0, tzinfo=UTC), root=self.project)
+        self.host = Host(self.bd, self.project)
+        self.host.install(monkeypatch)
+        monkeypatch.setattr(board, "_bd", self.bd.answer)
+        monkeypatch.setattr(act, "_bd", lambda where, argv: (self.bd.run(argv), self.bd.printed))
+        monkeypatch.setattr(board, "_fix", lambda where, argv: False)
+        self.signed = open_page(board_page(self.project))
+        self.at = own_host(self.signed)
+
+    def started(self, title: str = "one task", harness: str = "codex") -> str:
+        bead = self.bd.create(title)
+        assert act.step(self.project, "start", bead, harness=harness).done
+        return bead
+
+    def filed(self, bead: str) -> list:
+        return list(threads.Thread(board.task_subject(self.project, bead)).requests.values())
+
+    def post(self, route: str, body: dict, headers=None, host=None):
+        return page("POST", f"/p/{self.signed}/{route}", body, host or self.at, headers)
+
+
+@pytest.fixture()
+def task_board(servers, tmp_path, monkeypatch) -> TaskBoard:
+    return TaskBoard(servers, tmp_path, monkeypatch)
+
+
+def test_a_reply_not_posted_by_the_pages_own_shell_files_nothing(task_board):
+    bead = task_board.started()
+    sent = list(task_board.host.agent(bead)["texts"])
+    name = task_board.at.partition(":")[0]
+    not_from_the_shell = {
+        "no Origin": {"Origin": None},
+        "the origin of another page": {"Origin": f"http://other.localhost:{core.page_port()}"},
+        # Where the board's own frame is: a script of the page cannot type or send a reply.
+        "the origin of its frame": {"Origin": f"http://{name}:{core.content_port()}"},
+        "a same-site post": {"Sec-Fetch-Site": "same-site"},
+        "no Sec-Fetch-Site": {"Sec-Fetch-Site": None},
+        "plain text": {"Content-Type": "text/plain"},
+        "no content type": {"Content-Type": None},
+    }
+    reply = {"bead": bead, "text": "Delete the build folder."}
+    for what, header in not_from_the_shell.items():
+        for route, body in (("reply", reply), ("diff", {"bead": bead})):
+            assert task_board.post(route, body, header)[0] == 403, (what, route)
+    assert page("POST", f"/p/{task_board.signed}/reply", reply)[0] == 403
+    assert task_board.filed(bead) == [] and task_board.host.agent(bead)["texts"] == sent
+    # The panel's own post files it, once.
+    status, _, body = task_board.post("reply", reply)
+    assert status == 200 and json.loads(body)["agentConnected"] is True
+    assert [r.text for r in task_board.filed(bead)] == ["Delete the build folder."]
+
+
+def test_a_reply_over_the_cap_is_refused(task_board):
+    bead = task_board.started()
+    sent = list(task_board.host.agent(bead)["texts"])
+
+    status, _, reason = task_board.post("reply", {"bead": bead, "text": "x" * (kinds.TEXT_CAP + 1)})
+
+    assert (status, reason.decode().strip()) == (400, f"a request's text holds at most {kinds.TEXT_CAP} characters")
+    assert task_board.filed(bead) == [] and task_board.host.agent(bead)["texts"] == sent
+    # A text of the cap exactly is filed.
+    assert task_board.post("reply", {"bead": bead, "text": "x" * kinds.TEXT_CAP})[0] == 200
+    assert len(task_board.filed(bead)) == 1
+
+
+
+def test_a_create_not_posted_by_the_pages_own_shell_creates_nothing(task_board):
+    name = task_board.at.partition(":")[0]
+    not_from_the_shell = {
+        "no Origin": {"Origin": None},
+        "the origin of another page": {"Origin": f"http://other.localhost:{core.page_port()}"},
+        # Where the board's own frame is: a script of the page cannot type or press Create.
+        "the origin of its frame": {"Origin": f"http://{name}:{core.content_port()}"},
+        "a same-site post": {"Sec-Fetch-Site": "same-site"},
+        "no Sec-Fetch-Site": {"Sec-Fetch-Site": None},
+        "plain text": {"Content-Type": "text/plain"},
+        "no content type": {"Content-Type": None},
+    }
+    create = {"title": "Rename the parser", "details": "Call it parse_tree.", "harness": ""}
+    for what, header in not_from_the_shell.items():
+        for route, body in (("create", create), ("create-plan", {})):
+            assert task_board.post(route, body, header)[0] == 403, (what, route)
+    assert page("POST", f"/p/{task_board.signed}/create", create)[0] == 403
+    assert task_board.bd.beads == {}
+    # The panel's own post creates it, once.
+    status, _, body = task_board.post("create", create)
+    [bead] = task_board.bd.beads.values()
+    assert status == 200 and json.loads(body)["bead"] == bead["id"]
+    assert (bead["title"], bead["description"], bead["status"]) == ("Rename the parser", "Call it parse_tree.", "open")
+
+DIFF = """diff --git a/parser.py b/parser.py
+index 1111111..2222222 100644
+--- a/parser.py
++++ b/parser.py
+@@ -1,2 +1,2 @@
+ def parse():
+-    return 'old parser'
++    return 'committed parser'
+"""
+
+
+def test_a_comment_on_a_tasks_diff_reaches_its_agent(task_board, monkeypatch):
+    # git answers as for a worktree with one change (act_test reads a real repository's diff).
+    def git(cwd, argv, timeout):
+        assert argv[0] == "git", argv
+        return (0, "abc1234\n") if "merge-base" in argv else (0, DIFF)
+
+    monkeypatch.setattr(act, "_run", git)
+    # Devin takes requests at its turn boundaries in a terminal; held by this server over ACP it takes a
+    # comment as a prompt, as Codex does.
+    for harness in ("codex", "devin"):
+        bead = task_board.started(f"a {harness} task", harness)
+        status, _, body = task_board.post("diff", {"bead": bead})
+        answer = json.loads(body)
+        assert status == 200 and answer["done"], answer
+        signed = answer["url"].split("/p/", 1)[1].rstrip("/")
+
+        status, _, body = page("POST", f"/p/{signed}/request", comment("Name it parse_tree", selection="committed parser"),
+                               own_host(signed))
+
+        assert status == 200 and json.loads(body)["agentConnected"] is True, harness
+        assert "comment: Name it parse_tree" in task_board.host.agent(bead)["texts"][-1], harness
+        diff_page = board.task_subject(task_board.project, bead).removesuffix(".md") + "-diff.html"
+        [request] = threads.Thread(diff_page).requests.values()
+        assert request.delivered, harness
+        # The task's own thread and the board's are not where it went.
+        assert task_board.filed(bead) == []

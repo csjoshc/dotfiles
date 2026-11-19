@@ -152,11 +152,15 @@ window.addEventListener("click", (event) => {
       return;
     }
     // In normal use a press on a board button is reported, and still reaches the page. Only a click
-    // the user made: one a script dispatched is not trusted. What is read is the button's three
-    // attributes and nothing else of the page. A Merge button holds no detail.
+    // the user made: one a script dispatched is not trusted. What is read is the button's four
+    // attributes and nothing else of the page. A Merge button holds no detail, and only an Allow or a
+    // Deny holds the request its card shows.
     const pressed = press && event.isTrusted && event.target instanceof Element && event.target.closest("[data-av-ask]");
     if (!pressed) return;
-    const held = { verb: pressed.dataset.avAsk, bead: pressed.dataset.bead ?? "", detail: pressed.dataset.detail ?? "" };
+    const held = {
+      verb: pressed.dataset.avAsk, bead: pressed.dataset.bead ?? "", detail: pressed.dataset.detail ?? "",
+      request: pressed.dataset.request ?? "",
+    };
     const ask = Object.fromEntries(Object.entries(held).map(([name, value]) => [name, value.slice(0, press[name])]));
     // With the route the page is on: the shell takes a press only from the file it opened.
     tell({ type: "asked", ask, route: route(caps.comment.route) });
