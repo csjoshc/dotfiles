@@ -110,7 +110,7 @@ def _new_task(title: Any, details: Any, harness: Any) -> list[str]:
     argv = ["bd", "create", "--title", title, "--description", details, "--silent"]
     # A new bead holds no metadata yet, so --metadata, which replaces all of it, loses nothing.
     if harness and harness != board.DEFAULT_HARNESS:
-        argv += ["--metadata", json.dumps({"av_harness": harness})]
+        argv += ["--metadata", json.dumps({runs.HARNESS: harness})]
     return argv
 
 
