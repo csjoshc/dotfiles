@@ -93,13 +93,15 @@ chmod +x "$HOME/.local/bin/$name"
         native = 'LINUX_PACKAGE_DIR="$REPO/linux/native"; '
         preview = self.run_module(native + "DRY=1; linux_install_packages")
         self.assertEqual(preview.returncode, 0, preview.stderr)
-        for name in ("codex", "opencode"):
+        for name in ("bd", "codex", "opencode"):
             self.assertIn(f"would install {name} ", preview.stdout)
         self.assertFalse(self.log.exists())
         self.assertFalse(list(self.home.iterdir()))
 
+        self.exe("bd", 'echo "bd version 1.3.4"')
         installed = self.run_module(native + "linux_install_packages; linux_install_packages; linux_status_packages")
         self.assertEqual(installed.returncode, 0, installed.stderr)
+        self.assertIn("ok bd\n", installed.stdout)
         self.assertIn("ok codex\n", installed.stdout)
         self.assertIn("ok opencode\n", installed.stdout)
         self.assertIn("ok paseo\n", installed.stdout)
