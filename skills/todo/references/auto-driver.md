@@ -61,12 +61,9 @@ The steps below are the orchestrator's part, the judgment and the runs the helpe
    Lite mode: one ticket at a time unless `Depends-On` is explicit.
    Ask mode: answer this wave's gate questions and record them before any
    subagent starts ([ask-mode.md](ask-mode.md)).
-3. **Parallel by default.** Put every ready ticket with pairwise disjoint `Files:` in one wave;
+3. **Parallel by default.** Put every ready ticket with pairwise disjoint written paths (`Files:` entries other than `VERIFY`) in one wave;
    only `Risk: high`, mutation hubs, and integration gates run solo.
-   When tickets overlap only through a test file, make them disjoint per the
-   [ticket template](../../spec/references/ticket-template.md) test-file rule,
-   moving existing tests there, rerunning their suite, and committing the move
-   on the feature branch so the wave's worktrees start from it.
+   When tickets overlap only through a test file, split it per the [ticket template](../../spec/references/ticket-template.md) test-file rule, rerun its suite, and commit the split on the feature branch so the wave's worktrees start from it.
    Run `python3 ~/dotfiles/skills/todo/scripts/todo.py dispatch <dag> <id>...` for the wave.
    It refuses the whole wave if any ticket may not start, and prints one brief per ticket
    (`--out <dir>`, on `brief` too: one file each).
