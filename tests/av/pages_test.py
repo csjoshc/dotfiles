@@ -206,10 +206,10 @@ def test_a_shell_carries_the_chosen_theme():
 TOKYO = {
     "--bg": ("#1a1b26", "#e1e2e7"), "--bg-sunk": ("#16161e", "#d5d6db"), "--bg-raised": ("#1f2335", "#e9e9ed"),
     "--bg-hi": ("#292e42", "#c4c8da"), "--line": ("#2f334d", "#c8cad6"), "--line-strong": ("#3b4261", "#a8aecb"),
-    "--fg": ("#c0caf5", "#3760bf"), "--fg-soft": ("#a9b1d6", "#4c5a8a"), "--muted": ("#737aa2", "#6172b0"),
-    "--faint": ("#565f89", "#848cb5"), "--blue": ("#7aa2f7", "#2e7de9"), "--cyan": ("#7dcfff", "#007197"),
-    "--teal": ("#1abc9c", "#118c74"), "--green": ("#9ece6a", "#587539"), "--yellow": ("#e0af68", "#8c6c3e"),
-    "--orange": ("#ff9e64", "#b15c00"), "--red": ("#f7768e", "#c53b53"), "--magenta": ("#bb9af7", "#9854f1"),
+    "--fg": ("#c0caf5", "#3359b2"), "--fg-soft": ("#a9b1d6", "#4c5a8a"), "--muted": ("#737aa2", "#4a5a95"),
+    "--faint": ("#565f89", "#525b88"), "--blue": ("#7aa2f7", "#145abb"), "--cyan": ("#7dcfff", "#006587"),
+    "--teal": ("#1abc9c", "#0d6957"), "--green": ("#9ece6a", "#4c6531"), "--yellow": ("#e0af68", "#735933"),
+    "--orange": ("#ff9e64", "#914b00"), "--red": ("#f7768e", "#a83246"), "--magenta": ("#bb9af7", "#781eed"),
 }
 
 
@@ -242,7 +242,7 @@ def test_pages_use_tokyo_night():
         assert {name: theme.get(name) for name in before} == {name: TOKYO[now][at] for name, now in before.items()}
     # A filled button is the accent in dark. Day's blue is too pale under a label, so light fills with the text colour.
     assert (dark["--btn"], dark["--on-btn"]) == ("#7aa2f7", "#1a1b26")
-    assert (chosen_light["--btn"], chosen_light["--on-btn"]) == ("#3760bf", "#e1e2e7")
+    assert (chosen_light["--btn"], chosen_light["--on-btn"]) == ("#3359b2", "#e1e2e7")
 
 
 def test_each_task_state_has_a_colour():
@@ -269,5 +269,5 @@ def test_the_marks_overlay_uses_the_same_palette():
     # The two colours a mark is drawn in.
     dark, _, light = themes(style)
     assert (dark["--accent"], dark["--hi"]) == ("#7aa2f7", "#bb9af7")
-    assert (light["--accent"], light["--hi"]) == ("#2e7de9", "#9854f1")
+    assert (light["--accent"], light["--hi"]) == ("#145abb", "#781eed")
     assert pages.marks_style().startswith(style)
