@@ -82,9 +82,38 @@ def _closing(i: dict, data: dict) -> tuple[str, str, str] | None:
     return None
 
 
-def _stale(i: dict, now: datetime) -> tuple[str, str] | None:
-    """(what is wrong, the call that lets it go) for a task in progress with no update for `STALE`, else
-    None. A claim carries bd's lease, and `bd reclaim` is its reaper, whoever holds the claim: a lease
+def _closed_pull(bead: str, data: dict) -> tuple[str, str, str] | None:
+    """(rule, what is wrong, the close) for a live task whose pull request closed unmerged, else None.
+    The close is shown, never applied: the work may have moved to another pull."""
+    pull = data["pulls"].get(bead)
+    if not pull or pull["state"] != "closed":
+        return None
+    said = f"PR #{pull['number']} closed unmerged"
+    return ("closed-pull", *_close(bead, data, said, said))
+
+
+def _parent_done(bead: str, data: dict, kids: list[str], live: set[str]) -> tuple[str, str, str] | None:
+    """(rule, what is wrong, the close) for a live parent whose children are all closed, else None."""
+    pull = data["pulls"].get(bead)
+    # A parent whose pull request is open waits for the merge, and the merge closes it: `todo.py link`
+    # opens a plan's epic again for that.
+    if not kids or (pull and pull["state"] in ("open", "draft")) or any(k in live for k in kids):
+        return None
+    count = "Its one child is" if len(kids) == 1 else f"All {len(kids)} of its children are"
+    return ("parent-done", f"{count} closed and the task is not.", f'bd close {bead} --reason "all children closed"')
+
+
+def _missing_ticket(i: dict, data: dict) -> tuple[str, str, str] | None:
+    """(rule, what is wrong, no command) for a `spec_id` naming a `.md` file the project lacks, else None."""
+    spec = i.get("spec_id") or ""
+    if spec.endswith(".md") and spec not in data["specs"]:
+        return ("missing-ticket", f"Its ticket, {spec}, names no file in the project.", "")
+    return None
+
+
+def _stale(i: dict, now: datetime) -> tuple[str, str, str] | None:
+    """(rule, what is wrong, the call that lets it go) for a task in progress with no update for `STALE`,
+    else None. A claim carries bd's lease, and `bd reclaim` is its reaper, whoever holds the claim: a lease
     that is live means a worker still heartbeats, and one dead for less than `GRACE` is one the reaper
     would leave, so neither is a finding yet. A task with no lease (its status set by hand, an old
     tracker) has no reaper: its status and assignee are set back, which bd takes from another actor
@@ -94,9 +123,17 @@ def _stale(i: dict, now: datetime) -> tuple[str, str] | None:
         return None
     what = f"Claimed, with no update for {quiet.days} days."
     if not i.get("lease_expires_at"):
-        return what, f'bd update {i["id"]} --status open --assignee "" --force'
+        return "stale-claim", what, f'bd update {i["id"]} --status open --assignee "" --force'
     dead = _age(i["lease_expires_at"], now)
-    return (what, f"bd reclaim --id {i['id']}") if dead is not None and dead >= GRACE else None
+    return ("stale-claim", what, f"bd reclaim --id {i['id']}") if dead is not None and dead >= GRACE else None
+
+
+def _bead(i: dict, data: dict, kids: list[str], live: set[str], now: datetime) -> list[tuple[str, str, str]]:
+    """The (rule, what is wrong, command) findings of one live bead, in the order the board lists them."""
+    done = _parent_done(i["id"], data, kids, live)
+    # A parent with every child closed gets parent-done's one close instead.
+    closing = _closing(i, data) or (None if done else _closed_pull(i["id"], data))
+    return [found for found in (closing, _stale(i, now), done, _missing_ticket(i, data)) if found]
 
 
 def _old_closed(data: dict, now: datetime) -> tuple[str, str] | None:
@@ -122,34 +159,18 @@ def findings(data: dict, now: datetime) -> list[dict]:
     def find(bead: str, rule: str, what: str, command: str = "") -> None:
         out.append({"bead": bead, "rule": rule, "what": what, "command": command})
 
-    status = {i["id"]: i.get("status") for i in data["issues"]}
+    live = {i["id"] for i in data["issues"] if i.get("status") in LIVE}
     children: dict[str, list[str]] = {}
     for child, parent in data["parents"].items():
         children.setdefault(parent, []).append(child)
     for i in data["issues"]:
-        bead, live = i["id"], i.get("status") in LIVE
-        pull = data["pulls"].get(bead)
-        closing = _closing(i, data) if live else None
-        kids = children.get(bead, [])
-        # A parent whose pull request is open waits for the merge, and the merge closes it: `todo.py link`
-        # opens a plan's epic again for that.
-        waits = pull is not None and pull["state"] in ("open", "draft")
-        done = live and bool(kids) and not waits and not any(status[k] in LIVE for k in kids)
-        if closing:
-            find(bead, *closing)
-        # A parent with every child closed gets parent-done's one close instead.
-        elif live and not done and pull and pull["state"] == "closed":
-            said = f"PR #{pull['number']} closed unmerged"
-            find(bead, "closed-pull", *_close(bead, data, said, said))
-        if stale := _stale(i, now):
-            find(bead, "stale-claim", *stale)
-        if done:
-            count = "Its one child is" if len(kids) == 1 else f"All {len(kids)} of its children are"
-            find(bead, "parent-done", f"{count} closed and the task is not.", f'bd close {bead} --reason "all children closed"')
-        spec = i.get("spec_id") or ""
-        # Live beads only: a closed one whose ticket left with its worktree is nothing to act on.
-        if live and spec.endswith(".md") and spec not in data["specs"]:
-            find(bead, "missing-ticket", f"Its ticket, {spec}, names no file in the project.")
+        bead = i["id"]
+        # Live beads only: a closed one whose pull merged or closed, whose ticket landed or left with its
+        # worktree, or whose children are all closed is nothing to act on.
+        if bead not in live:
+            continue
+        for found in _bead(i, data, children.get(bead, []), live, now):
+            find(bead, *found)
     if old := _old_closed(data, now):
         find("", "old-closed", *old)
     return out
