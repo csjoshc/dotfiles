@@ -666,7 +666,7 @@ def test_the_done_view_lists_the_last_closed_first_and_no_more_than_it_shows(mon
     issues = [_issue("p-live")] + [
         _issue(f"p-{n}", status="closed", closed_at=f"2026-11-{n:02d}T00:00:00Z") for n in range(1, 6)
     ]
-    monkeypatch.setattr(board, "DONE_SHOWN", 3)
+    monkeypatch.setattr(board.state, "DONE_SHOWN", 3)
     data = _shape(issues)
     assert board.runs(data)[-1] == ("done", "Done", {"p-5", "p-4", "p-3"})
     html = board._view(data, "done", "Done", {"p-5", "p-4", "p-3"}, hidden=False)
@@ -696,7 +696,7 @@ def _done_issues(**more):
 def _done_board(tmp_path: Path, monkeypatch, shown=3, **more) -> Path:
     """The board of `_done_issues` as refresh writes it in the November they closed in, its Done view
     listing `shown` of the five: the page."""
-    monkeypatch.setattr(board, "DONE_SHOWN", shown)
+    monkeypatch.setattr(board.state, "DONE_SHOWN", shown)
     monkeypatch.setattr(board.render, "render_markdown", lambda path: "<h1>ticket</h1>")
     _answers(monkeypatch, *_done_issues(**more))
     page = board.refresh(tmp_path, tmp_path / "out" / "index.html", _NOON)
@@ -732,7 +732,7 @@ def test_what_the_done_view_leaves_out_is_on_a_page_for_the_month_it_closed_in(t
 
 def test_with_nothing_live_the_board_lists_no_more_than_the_done_view_does(monkeypatch):
     # Every task closed: the one list of them all grew with every task the tracker ever held.
-    monkeypatch.setattr(board, "DONE_SHOWN", 3)
+    monkeypatch.setattr(board.state, "DONE_SHOWN", 3)
     data = _shape([{**i, "status": "closed", "closed_at": "2026-11-06T00:00:00Z"} if i["id"] == "p-live" else i for i in _done_issues()])
     assert [(run, sorted(ids)) for run, _, ids in board.runs(data)] == [("done", ["p-4", "p-5", "p-live"])]
     assert _panels(board.page(data, "proj")) == {"p-live", "p-5", "p-4"}

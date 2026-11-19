@@ -254,7 +254,7 @@ def _offered(project: Path, bead: str, verb: str) -> tuple[dict, dict]:
     issue, data = _task(project, bead)
     asked = {"start", "trust_start"} if verb in ("start", "trust_start") else {verb}
     if not asked & set(board.actions(issue, data)):
-        state = board._STATES[board.task_state(issue, data)]
+        state = board.state._STATES[board.task_state(issue, data)]
         if verb in ("allow", "deny"):
             raise Refused(f"{NOT_OPEN}; {bead} is {state} now")
         raise Refused(f"{bead} is {state} now; {board.ACTIONS[verb][0]} is not one of its actions")
@@ -866,7 +866,7 @@ def _tracked(project: Path, bead: Any) -> tuple[int, dict]:
         raise Refused("the project's tracker holds no such bead")
     issue, ref = held[bead], held[bead].get("external_ref")
     number = pulls.number(ref if isinstance(ref, str) else None)
-    if number is None and (run := board._run_of(issue)):
+    if number is None and (run := board.state._run_of(issue)):
         found = board.tracked_pulls(project, [issue], {bead: run}, board.page_path(project).with_name(pulls.CACHE))
         number = found[bead]["number"] if bead in found else None
     if number is None:
