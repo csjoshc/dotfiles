@@ -1,0 +1,57 @@
+// The address: the part of the store's state the page's hash holds, so a reload or a link shows the
+// same board. `encode` writes it and `decode` reads it back. The hash is the one input of the client
+// that anyone can type, so decode answers the default for what it does not know. It imports nothing.
+//
+//   view=list&group=epic&state=needs_you&repo=<key>&epic=<key>&agent=<harness>&time=created-7d
+//   &q=<text>&task=<uid>&part=permission
+//
+// A default is left out, so the plain board has an empty hash. The first of each list is its default.
+
+const VIEWS = ["board", "list", "graph"];
+const GROUPS = ["none", "epic"];
+// The state filter is a column of the board. The time filter is a date of the task and how far back:
+// the selectors read both, and a value they do not know must not reach them from a typed address.
+const COLUMNS = ["todo", "working", "needs_you", "in_review", "done"];
+const TIMES = ["created-today", "created-7d", "created-30d", "active-today", "active-7d", "active-30d"];
+// The parts the drawer draws, each one a place it can open at.
+const PARTS = ["head", "actions", "permission", "description", "ticket", "fields", "activity", "reply", "history"];
+// A filter's key is its field's name. null: any text is a value (a repo's key, an epic's, a harness).
+const FILTERS = { state: COLUMNS, repo: null, epic: null, agent: null, time: TIMES };
+
+const known = (value, among, otherwise) => (among.includes(value) ? value : otherwise);
+
+// A uid holds a slash and a search term a colon, and a hash may hold both, so they stay readable.
+const escaped = (text) => encodeURIComponent(text).replace(/%2F/g, "/").replace(/%3A/g, ":");
+
+export function encode(state) {
+  const pairs = [];
+  const put = (key, value) => {
+    if (value) pairs.push(`${key}=${escaped(value)}`);
+  };
+  if (state.view !== VIEWS[0]) put("view", state.view);
+  if (state.group !== GROUPS[0]) put("group", state.group);
+  for (const field of Object.keys(FILTERS)) put(field, state.filters[field]);
+  put("q", state.query);
+  put("task", state.drawer?.uid);
+  put("part", state.drawer?.part);
+  return pairs.join("&");
+}
+
+// Takes the hash with or without its #. A key it does not know is dropped.
+export function decode(hash) {
+  // URLSearchParams never throws on a cut escape, and reads only the keys asked of it.
+  const pairs = new URLSearchParams(hash.replace(/^#/, ""));
+  const text = (key) => pairs.get(key) ?? "";
+  const filters = {};
+  for (const [field, among] of Object.entries(FILTERS)) {
+    filters[field] = among ? known(text(field), among, "") : text(field);
+  }
+  const uid = text("task");
+  return {
+    view: known(text("view"), VIEWS, VIEWS[0]),
+    group: known(text("group"), GROUPS, GROUPS[0]),
+    filters,
+    query: text("q"),
+    drawer: uid ? { uid, part: known(text("part"), PARTS, null) } : null,
+  };
+}
