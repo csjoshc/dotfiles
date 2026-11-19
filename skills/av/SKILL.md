@@ -12,8 +12,7 @@ The file on disk is the source of truth: the page re-renders when it changes, so
 `av` talks to a server on 127.0.0.1 and opens a browser, so run it outside any command sandbox.
 In Codex, ask for that with the prefix rule `av`, so the user approves once for every `av` command.
 A machine with no browser still gets the page: the command prints its URL and says on stderr that nothing opened.
-Reach it from a machine that has one by forwarding av's page ports, `ssh -N -L 7531:127.0.0.1:7531 -L 7532:127.0.0.1:7532 <host>`, and opening the printed URL there; a page's hostname ends in `.localhost`, which resolves to the viewing machine's own loopback, so the tunnel carries it. `AV_PORT` on both ends moves the ports when those are taken.
-Say that to the user in place of step 2's line below.
+Follow [View pages from another machine](#view-pages-from-another-machine) in place of step 2 below.
 
 ## Open a page
 
@@ -37,6 +36,28 @@ Every page has a light/dark toggle at the top of the panel; with no choice made 
 The choice is one for every page: the av server keeps it, so a doc, an HTML page and the board all open in it, and a page that is already open takes it at its next load.
 The button at the panel's top left folds it to a rail, and its left edge drags to set its width; a window under 720px wide opens with the panel folded, and `c` still starts a comment there.
 A doc, a diff and the board follow it. An HTML page you write follows it when its dark and light colours hang on `:root[data-av-theme="dark"]` and `:root[data-av-theme="light"]` (no attribute: the system decides); an app is left as it is.
+
+## View pages from another machine
+
+The `.localhost` in an AV board URL resolves on the browser machine.
+Run the tunnel on that machine and keep it open while you use the page.
+
+1. Use the destination that works from the viewer, such as an existing SSH alias or the full Tailscale MagicDNS name and the server's login.
+   Run `ssh <destination> true` to check the route first, with `ssh.exe` for a native Windows browser.
+   Verify an unknown host key through a trusted source before accepting it.
+   For key-based OpenSSH, `ssh -v` shows whether the client offered a key and the server accepted it.
+   Windows OpenSSH and WSL OpenSSH read separate SSH configurations and key stores.
+2. Forward the two page ports and open the exact URL printed by AV.
+
+   ```sh
+   ssh -N -o ExitOnForwardFailure=yes -L 127.0.0.1:7531:127.0.0.1:7531 -L 127.0.0.1:7532:127.0.0.1:7532 <destination>
+   ```
+
+   When the host sets `AV_PORT`, use `AV_PORT+1` and `AV_PORT+2` on both sides, with the API port left on the host.
+   Keep the page's hostname, port and signed path intact.
+3. Check that the page and its content iframe both load in the browser.
+   In browser developer tools, expect HTTP 200 for both requests on an AV board.
+   A response on bare `localhost` does not prove that the signed page or iframe works.
 
 ## Open a running app
 

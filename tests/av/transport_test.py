@@ -131,6 +131,15 @@ def test_an_app_page_gets_the_bridge_tag_and_is_otherwise_the_upstreams(servers,
     assert [request.values("Accept-Encoding") for request in upstream.requests] == [["identity"], ["identity"]]
 
 
+def test_an_app_that_closes_its_connection_after_the_answer_is_still_proxied(servers, upstream):
+    # Python's http.server and other HTTP/1.0 servers say Connection: close; http.client then hands the
+    # socket to the answer and drops its own reference to it.
+    upstream.answers["/"] = Answer(headers=[HTML, ("Connection", "close")], body=PAGE)
+    status, headers, body = ask(open_app(upstream.origin), "/", headers=AS_A_FRAME)
+    assert status == 200
+    assert body.replace(content.BRIDGE_TAG, b"") == PAGE
+
+
 def test_a_client_file_under_the_reserved_prefix_is_avs_on_an_app_page(servers, upstream):
     app = open_app(upstream.origin)
     files = {f"{content.PREFIX}{file.name}": file.read_bytes() for file in server.CLIENT.glob("*.js")}
