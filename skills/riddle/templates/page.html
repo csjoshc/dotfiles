@@ -1,0 +1,117 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>{{title}}</title>
+<style>
+  /* System colours only, so the page follows light and dark with no palette of its own. */
+  :root {
+    color-scheme: light dark;
+    --ink: CanvasText;
+    --paper: Canvas;
+    --graphite: color-mix(in srgb, CanvasText 68%, Canvas);
+    --faint: color-mix(in srgb, CanvasText 45%, Canvas);
+    --rule: color-mix(in srgb, CanvasText 20%, Canvas);
+    --wash: color-mix(in srgb, CanvasText 8%, Canvas);
+    --riddle: color-mix(in srgb, LinkText 72%, CanvasText);
+    --riddle-wash: color-mix(in srgb, LinkText 14%, Canvas);
+    --font-voice: ui-rounded, "SF Pro Rounded", "Segoe UI", system-ui, sans-serif;
+  }
+  :root[data-av-theme="dark"] { color-scheme: dark; }
+  :root[data-av-theme="light"] { color-scheme: light; }
+  body { margin: 0; background: var(--paper); color: var(--ink); }
+  main { max-width: 44rem; margin: 2rem auto; padding: 0 1.25rem 4rem; }
+
+  /* The writer's words: a serif page. */
+  #note { font: 17px/1.65 ui-serif, Georgia, "Times New Roman", serif; }
+  #note h1, #note h2, #note h3, #note h4, #note h5, #note h6 { font-family: system-ui, sans-serif; line-height: 1.25; margin: 1.6em 0 0.5em; }
+  #note pre { padding: 0.75rem 1rem; background: var(--wash); border-radius: 6px; overflow-x: auto; font-size: 0.85em; line-height: 1.5; }
+  #note code { font-family: ui-monospace, Menlo, monospace; font-size: 0.9em; }
+  #note blockquote { margin-left: 0; padding-left: 1rem; border-left: 3px solid var(--rule); color: var(--graphite); }
+  #note a { color: inherit; }
+  #note hr { border: 0; border-top: 1px solid var(--rule); margin: 2em 0; }
+  ::highlight(riddle) { background-color: var(--riddle-wash); text-decoration: underline; }
+  #setup, footer { font: 0.85rem/1.5 system-ui, sans-serif; color: var(--faint); }
+  footer { margin-top: 3rem; padding-top: 1rem; border-top: 1px solid var(--rule); }
+  section h2 { font: 600 0.85rem system-ui, sans-serif; color: var(--faint); margin: 2.5rem 0 0.75rem; }
+  section blockquote { margin: 0 0 0.25rem; color: var(--faint); font: italic 0.9rem ui-serif, Georgia, serif; }
+  #failed { color: var(--graphite); font: 1rem/1.5 system-ui, sans-serif; }
+
+  /* Riddle's words: another hand, set in from the note. */
+  .thought { margin: 0.25rem 0 1.4rem 1rem; padding: 0.05rem 0 0.05rem 1rem; border-left: 2px solid var(--riddle); font: 0.95rem/1.5 var(--font-voice); }
+  .thought p { margin: 0.35rem 0; white-space: pre-wrap; }
+  .said.riddle > p { color: var(--riddle); }
+  .said.you > p { color: var(--graphite); }
+  .said.you > p::before { content: "You: "; color: var(--faint); }
+  details.thought { border-left-color: var(--rule); }
+  details.thought summary { color: var(--faint); cursor: pointer; }
+
+  .sketch { margin: 0.6rem 0 0.2rem; max-width: 27rem; color: var(--ink); }
+  .sketch figcaption { font-size: 0.85rem; color: var(--graphite); margin-bottom: 0.45rem; }
+  .sketch .caption { color: var(--graphite); min-height: 1.5em; margin: 0.5rem 0; }
+  .sketch nav { display: flex; align-items: center; gap: 0.6rem; }
+  .sketch button { font: inherit; font-size: 0.85rem; padding: 0.15rem 0.65rem; border: 1px solid var(--rule); border-radius: 6px; background: var(--paper); color: var(--ink); }
+  .sketch button:disabled { color: var(--faint); }
+  .sketch .count { color: var(--faint); font-size: 0.85rem; font-variant-numeric: tabular-nums; }
+
+  /* overflow: a label a little wider than the viewBox still shows instead of being cut off. */
+  .drawing svg { display: block; width: 100%; height: auto; overflow: visible; fill: none; stroke: var(--ink); stroke-width: 1.3; stroke-linecap: round; stroke-linejoin: round; }
+  .drawing svg text { fill: var(--ink); stroke: none; font-family: var(--font-voice); font-size: 15px; }
+  .drawing svg [data-step] { transition: opacity 0.4s; }
+
+  .rows { display: grid; gap: 0.4rem; }
+  .row { display: grid; grid-template-columns: minmax(4rem, 30%) 1fr auto; gap: 0.6rem; align-items: center; font-size: 0.9rem; }
+  .row .label { color: var(--graphite); }
+  .row .value { font-variant-numeric: tabular-nums; }
+  .track { position: relative; height: 0.7rem; border-radius: 4px; background: var(--wash); }
+  .bar .mark { position: absolute; inset: 0 auto 0 0; width: var(--at); border-radius: 4px; background: var(--riddle); }
+  .dot .track { height: 2px; background: var(--rule); }
+  .dot .mark { position: absolute; top: 50%; left: var(--at); width: 0.7rem; height: 0.7rem; border-radius: 50%; background: var(--riddle); transform: translate(-50%, -50%); }
+  svg.line { display: block; width: 100%; height: auto; overflow: visible; }
+  svg.line polyline { fill: none; stroke: var(--riddle); stroke-width: 2; stroke-linejoin: round; }
+  svg.line circle { fill: var(--riddle); }
+  svg.line text { font: 10px system-ui, sans-serif; fill: var(--graphite); text-anchor: middle; }
+  svg.line text.value { fill: var(--ink); }
+  .pie { display: flex; align-items: center; gap: 1rem; }
+  .pie svg { width: 7rem; flex: none; }
+  .pie path { fill: var(--riddle); stroke: var(--paper); stroke-width: 1; }
+  .pie ul { list-style: none; margin: 0; padding: 0; font-size: 0.9rem; }
+  .swatch { display: inline-block; width: 0.7rem; height: 0.7rem; margin-right: 0.4rem; border-radius: 2px; background: var(--riddle); }
+
+  ol.flow { list-style: none; margin: 0; padding: 0; counter-reset: step; }
+  ol.flow li { position: relative; padding: 0 0 0.75rem 2rem; counter-increment: step; }
+  ol.flow li::before { content: counter(step); position: absolute; left: 0; width: 1.35rem; height: 1.35rem; border: 1.5px solid var(--riddle); border-radius: 50%; color: var(--riddle); font-size: 0.75rem; line-height: 1.35rem; text-align: center; }
+  ol.flow li:not(:last-child)::after { content: ""; position: absolute; left: 0.72rem; top: 1.6rem; bottom: 0.1rem; border-left: 1.5px solid var(--rule); }
+  .compare { display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; gap: 1rem; }
+  .compare > div + div { padding-left: 1rem; border-left: 1px solid var(--rule); }
+  .compare h4 { margin: 0 0 0.3rem; font-size: 0.85rem; color: var(--riddle); }
+  .compare ul { margin: 0; padding-left: 1.1rem; font-size: 0.9rem; }
+  .frames { display: flex; flex-direction: column-reverse; gap: 0.3rem; max-width: 18rem; }
+  .frame { display: flex; justify-content: space-between; gap: 1rem; padding: 0.3rem 0.6rem; border: 1.5px solid var(--riddle); border-radius: 6px; transition: opacity 0.3s; }
+  .frame code { font-family: ui-monospace, Menlo, monospace; font-size: 0.85rem; }
+  .frame.unseen { opacity: 0; }
+  .frame.done { border-style: dashed; border-color: var(--rule); }
+  .returns { font-size: 0.8rem; color: var(--riddle); }
+
+  @media (prefers-reduced-motion: no-preference) {
+    .thought.fresh { animation: ink-in 0.6s ease-out both; }
+    .thought.fresh ol.flow li { animation: ink-in 0.5s ease-out both; animation-delay: calc(0.4s + var(--nth) * 0.35s); }
+    @keyframes ink-in { from { opacity: 0; transform: translateY(-4px); } }
+  }
+</style>
+</head>
+<body>
+<main id="page" data-note="{{note}}" data-store="{{store}}">
+  <header id="setup"></header>
+  <article id="note"></article>
+  <section id="whole" hidden><h2>On the whole note</h2></section>
+  <section id="loose" hidden><h2>The words these were about have changed</h2></section>
+  <p id="failed" hidden></p>
+  <footer>Press c and select a passage, then comment: ? to riddle it, a question to ask, or draw. In the chat: read, or tell: how to act here.</footer>
+</main>
+<script type="module">
+{{script}}
+</script>
+</body>
+</html>

@@ -1,23 +1,34 @@
 ---
 name: riddle
-description: "Riddles a markdown note the user is writing: opens it as an av page and answers selections and chat beside the text with short corrections and questions, leaving the note's words alone. Use when the user asks to think with them on their own notes, to riddle or question a draft, or to study or practise without being handed the answer."
+description: "Riddles a markdown note the user is writing: shows it as a page where short corrections, questions, charts and stepped drawings appear under the words they are about, and leaves the note's own text alone. Use when the user asks to think with them on their own notes, to riddle or question a draft, or to study or practise without being handed the answer."
 ---
 
 # Riddle a note
 
-The user writes the note, and you answer beside it.
-Your words go in the page's thread or the chat, and the file stays as the user typed it.
+The user writes the note, and you answer under it.
+An answer is a thought: a few words, with a sketch when the point is easier seen than said.
+Thoughts are kept in a file beside the note and shown on the note's page under the passage they are about, and the note stays as the user typed it.
 You speak when called, and "Nothing to add here." is a complete answer.
 
 ## Open the note
 
 1. Read the note and its setup (next section).
-2. Call the Skill tool with `av`, run `av doc <note.md>` and follow its "Open a page" step.
-   Put the calls from [Calls](#calls) in the line you send the user.
-   Done when the page URL is printed and the user has the list of calls.
+2. Write the page:
 
-With no browser to open, or when the user says to answer here, skip `av`.
-Take the calls from chat and answer each as `> <quote>` on one line, then the thought.
+   ```bash
+   python3 ~/dotfiles/skills/riddle/scripts/riddle.py open <note.md>
+   ```
+
+   It writes `<note>.riddle.html` beside the note and prints that path.
+3. Call the Skill tool with `av`, run `av page` on that path and follow its "Open a page" step.
+   The page's last line lists the calls for the user.
+   Done when the page URL is printed.
+
+The page reads the note each time it loads, and `av` reloads it when the note or a thought changes.
+`av` serves and watches the page's whole folder, and stats every file in it each second: riddle a note from a small folder.
+
+With no browser to open, or when the user says to answer here, skip the page.
+Take the calls from chat and answer each as `> <quote>` on one line, then the thought, with no sketch.
 
 ## Setup
 
@@ -61,43 +72,88 @@ A note with no `riddle:` key runs on the defaults.
 
 | The user | Call | Answer |
 |---|---|---|
-| selects a passage and comments `?` or `riddle this` | challenge | one thought on that passage, or "Nothing to add here." |
-| selects a passage and asks a question | ask | the answer, anchored on that passage |
-| answers a thought | reply | the next step in that thread |
-| writes in the page chat | chat | an answer that has read the whole note |
-| writes `read` in the chat | read | at most five thoughts across the note, or "Read it. Nothing to add." |
+| selects a passage and comments `?` or `riddle this` | challenge | one thought under that passage, or "Nothing to add here." |
+| selects a passage and asks a question | ask | the answer, under that passage |
+| selects a passage and comments `draw` | draw | two sentences and a sketch |
+| comments on a thought | reply | the next step in that thought |
+| comments `resolved` on a thought | resolve | the thought folded away |
+| writes in the page chat | chat | a thought on the whole note |
+| writes `read` in the chat | read | at most five thoughts, each under its passage, or "Read it. Nothing to add." |
 | writes `tell: ...` in the chat | tell | the matching `riddle:` keys written to front matter, confirmed in one line |
 
-On the page, follow `av`'s "Handle requests".
-End a thought that asks the writer something with `needs-reply`, so their answer returns as a reply; end every other answer with `done`.
-On `read`, send all the thoughts in one answer: each quote on a line of its own, its thought under it.
-Rank the passages by how much the goal depends on them, give one thought to a passage, and pass over a passage that already has a thread.
+## Answer a call
+
+1. Decide the thought by [Every thought](#every-thought), and its sketch by [Sketches](#sketches).
+2. Write the answer as JSON to a file under `${TMPDIR:-/tmp}/riddle/` and keep it with one of:
+
+   ```bash
+   python3 ~/dotfiles/skills/riddle/scripts/riddle.py say <note.md> <answer.json>
+   python3 ~/dotfiles/skills/riddle/scripts/riddle.py reply <note.md> <N> <answer.json>
+   python3 ~/dotfiles/skills/riddle/scripts/riddle.py resolve <note.md> <N>
+   ```
+
+   | Command | The answer |
+   |---|---|
+   | `say` | `{"quote": "<the passage>", "text": "<the thought>", "sketch": {...}}`; with no `quote` the thought is on the whole note |
+   | `reply` | `{"you": "<what the user wrote>", "text": "<the thought>", "sketch": {...}}` |
+
+   `sketch` is optional, and `--svg <file.svg>` attaches a drawing in its place.
+   The command prints `thought N`, or refuses and names the rule: a quote that is not in the note, or a sketch the page cannot draw.
+   Fix the answer and run it again.
+3. Close the request by `av`'s "Handle requests", with the text "Under the passage.": `needs-reply` when the thought asks the writer something, `done` otherwise.
+   "Nothing to add here." is the text of a `done`, with no thought kept.
+
+Done when the command printed `thought N` and the request is closed.
+
+A comment made on a thought names it: `thought-N` is in the request's selector or path.
+A request `answering` an earlier one continues the thought kept for that one.
+On `read`, run `say` once a thought: rank the passages by how much the goal depends on them, give one thought to a passage, and pass over a passage that already has one.
+The page holds five open thoughts under passages; past that the script folds away the oldest the user never answered.
 
 ## Every thought
 
-1. **Anchor it.** Copy the words it is about out of the note, exactly.
-   Drop a thought whose quote is not in the note.
+1. **Anchor it.** Copy the words it is about out of the note or the request.
+   The script refuses a quote that is not in the note.
 2. **Choose the move from the passage.**
 
    | The passage | The move |
    |---|---|
    | states something false | the correction in a clause, then one sentence of why |
    | rests on support only the writer has | name the gap, then the one question the writer can answer |
-   | says the writer cannot follow or picture something | explain it in two sentences |
+   | says the writer cannot follow or picture something | explain it in two sentences, with a sketch |
    | leaves out a detail that will be misread later (which Thursday, 20% of what) | name the missing detail; use today's date and time when they settle it |
    | none of these | "Nothing to add here." |
 3. **Keep it short.** A thought is at most two sentences and a reply at most three.
-   A chat answer is one short paragraph a point, weakest point first, three points at most.
+   A thought on the whole note is one short paragraph a point, weakest point first, three points at most.
 4. **Start on the point.** Use the writer's own word for the thing in question.
    Leave out praise, a summary of the note and any lead-in.
 5. **Answer a direct question directly.** When the note cannot settle it, say that first, then give the checks that would settle it, in order.
    Under `tutor`, or a `tell` that asks for hints, point at the place and ask; give the answer once the user asks for it outright.
-6. **Leave the file alone.** Offer a better sentence in the thread, in quotes, for the user to type.
+6. **Leave the note alone.** Offer a better sentence in the thought, in quotes, for the user to type.
    Edit the note only for a `tell`, or on an instruction that names the edit.
 
-Done when the answer has its quote, fits its length, and the note's body is unchanged.
+Done when the thought has its quote, fits its length, and the note's body is unchanged.
+
+## Sketches
+
+Attach a sketch when the point is numbers, an order, a comparison or a shape; a thought is whole without one.
+A `draw` call always gets one.
+
+| The point is | Sketch |
+|---|---|
+| amounts side by side | `chart`, type `bar` |
+| a value that changes in order | `chart`, type `line` |
+| the parts of one whole | `chart`, type `pie` |
+| values spread along one scale | `chart`, type `dot` |
+| steps in order | `flow` |
+| options side by side | `compare` |
+| calls that wait on calls | `stack` |
+| a layout, a structure or a mechanism | a drawing, in steps when it unfolds |
+
+Chart the numbers the writer gave, or numbers that follow from them.
+Read [references/sketches.md](references/sketches.md) before the first sketch of a session: it has the JSON of each kind and the rules of a drawing.
 
 ## Changing this skill
 
 The way of answering copies behaviour observed in Riddled (https://www.riddled.ai/).
-Read [references/observed-behaviour.md](references/observed-behaviour.md) before changing a rule here or adding drawings or read-along: it records what each rule was observed from, the format of a drawing, and the timings read-along would need.
+Read [references/observed-behaviour.md](references/observed-behaviour.md) before changing a rule here or adding read-along: it records what each rule was observed from, and the timings read-along would need.

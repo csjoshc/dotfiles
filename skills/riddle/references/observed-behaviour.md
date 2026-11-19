@@ -78,6 +78,6 @@ A later build would need these.
 ## Where this skill differs
 
 - Calls only: no read-along.
-- Answers are plain text in the `av` panel, beside the note.
-- No drawings or charts.
+- Thoughts show under their passage on a page of riddle's own, which `av` reloads; `av` carries the comments.
+- Sketch kinds: the stepped drawing, bar, line, pie and dot charts, a flow, a comparison and a call stack. No Mermaid kind.
 - Not built: the `riddle` voice, web lookup, speech, images.

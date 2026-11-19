@@ -1,13 +1,15 @@
 #!/usr/bin/env python3
-"""Keeps a note's riddle thoughts beside it, in `<note>.riddle.json`.
+"""Keeps a note's riddle thoughts beside it and writes the page that shows them under the note.
 
-The note stays as its writer typed it. A thought is refused unless its quote is in the note and its
-sketch is one a page can draw.
+The note stays as its writer typed it. `<note>.riddle.json` holds the thoughts and
+`<note>.riddle.html` is the page `av page` opens: it reads the note and the thoughts each time it
+loads, so an edit to either shows at the next reload.
 """
 
 from __future__ import annotations
 
 import argparse
+import html
 import json
 import math
 import os
@@ -18,6 +20,7 @@ from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
+TEMPLATES = Path(__file__).parent.parent / "templates"
 # Shapes and text only: the drawing is put into a page, so nothing that runs or loads may pass.
 TAGS = frozenset(
     "svg g path line polyline polygon rect circle ellipse text tspan title desc defs marker use".split()
@@ -352,6 +355,22 @@ def resolve(note: Path, thought_id: int) -> int:
     return thought_id
 
 
+def open_page(note: Path) -> Path:
+    """Write the page beside the note, from the template; the thoughts are left as they are."""
+    _load(note)
+    values = {
+        "title": html.escape(note.stem),
+        "note": html.escape(note.name),
+        "store": html.escape(_store(note).name),
+        "script": (TEMPLATES / "page.js").read_text(encoding="utf-8"),
+    }
+    # One pass, so nothing a value holds is read as a second placeholder.
+    shown = re.sub(r"\{\{(\w+)\}\}", lambda found: values[found[1]], (TEMPLATES / "page.html").read_text(encoding="utf-8"))
+    page = note.with_suffix(".riddle.html")
+    page.write_text(shown, encoding="utf-8")
+    return page
+
+
 # --- the command ---------------------------------------------------------------------------------
 
 
@@ -366,6 +385,8 @@ def _answer(path: Path, svg: Path | None) -> Any:
 
 
 def _run(args: argparse.Namespace) -> str:
+    if args.do == "open":
+        return str(open_page(args.note))
     if args.do == "resolve":
         return f"thought {resolve(args.note, args.thought)}"
     answer = _answer(args.answer, args.svg)
@@ -378,6 +399,7 @@ def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=(__doc__ or "").split("\n")[0])
     commands = parser.add_subparsers(dest="do", required=True)
     for name, about in (
+        ("open", "write <note>.riddle.html beside the note and print its path"),
         ("say", "keep a new thought: {quote?, text, sketch?}"),
         ("reply", "answer in a thought: {you?, text, sketch?}"),
         ("resolve", "fold a thought away"),

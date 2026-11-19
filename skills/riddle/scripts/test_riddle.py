@@ -54,6 +54,7 @@ def test_a_thought_is_kept_under_the_words_it_is_about(note):
     ]
 
 
+# The page finds a quote by the same rule (templates/page.js, locate); test_page.py runs this table there.
 QUOTES = [
     ("works on any list, sorted or not", True),  # the note marks "any list" bold
     ("binary SEARCH  works", True),
@@ -175,6 +176,16 @@ def test_a_marker_reference_inside_the_drawing_passes():
     assert "marker-end" in riddle.drawing(svg(body))
 
 
+def test_opening_writes_the_page_and_leaves_the_thoughts_alone(note):
+    riddle.say(note, {"quote": QUOTE, "text": "Only on a sorted list."})
+    page = riddle.open_page(note)
+    shown = page.read_text(encoding="utf-8")
+    assert page == note.with_suffix(".riddle.html")
+    assert 'data-note="search.md" data-store="search.riddle.json"' in shown
+    assert "{{" not in shown
+    assert len(stored(note)) == 1
+
+
 @pytest.mark.parametrize("planted", [
     {"id": 1, "quote": None, "resolved": False, "messages": [{"by": "riddle", "text": "x", "sketch": {"kind": "drawing", "svg": svg("<script/>")}}]},
     {"id": 1, "quote": 7, "resolved": False, "messages": [{"by": "riddle", "text": "x"}]},
@@ -187,10 +198,23 @@ def test_a_store_riddle_did_not_write_is_refused_and_left_as_it_is(note, planted
     store = note.with_suffix(".riddle.json")
     store.write_text(json.dumps({"thoughts": [planted]}), encoding="utf-8")
     before = store.read_text(encoding="utf-8")
-    for act in (lambda: riddle.say(note, {"text": "Hi"}), lambda: riddle.resolve(note, 1)):
+    for act in (lambda: riddle.open_page(note), lambda: riddle.say(note, {"text": "Hi"}), lambda: riddle.resolve(note, 1)):
         with pytest.raises(riddle.Rejected, match="search.riddle.json is not a file riddle wrote"):
             act()
     assert store.read_text(encoding="utf-8") == before
+    assert not note.with_suffix(".riddle.html").exists()
+
+
+def test_a_note_name_cannot_break_out_of_the_page(tmp_path):
+    odd = tmp_path / 'a"b<c>.md'
+    odd.write_text("x", encoding="utf-8")
+    shown = riddle.open_page(odd).read_text(encoding="utf-8")
+    assert 'data-note="a&quot;b&lt;c&gt;.md"' in shown
+    assert "<title>a&quot;b&lt;c&gt;</title>" in shown
+
+
+def test_the_page_script_cannot_end_its_own_tag():
+    assert "</script" not in (riddle.TEMPLATES / "page.js").read_text(encoding="utf-8").lower()
 
 
 def test_the_commands_say_reply_and_resolve(note, tmp_path, capsys):
@@ -202,7 +226,8 @@ def test_the_commands_say_reply_and_resolve(note, tmp_path, capsys):
     answer.write_text(json.dumps({"you": "Why?", "text": "Order names the half to drop."}), encoding="utf-8")
     assert riddle.main(["reply", str(note), "1", str(answer)]) == 0
     assert riddle.main(["resolve", str(note), "1"]) == 0
-    assert capsys.readouterr().out.split() == ["thought", "1", "thought", "1", "thought", "1"]
+    assert riddle.main(["open", str(note)]) == 0
+    assert capsys.readouterr().out.split("\n")[:4] == ["thought 1", "thought 1", "thought 1", str(note.with_suffix(".riddle.html"))]
     (thought,) = stored(note)
     assert thought["resolved"] is True
     assert thought["messages"][0]["sketch"]["kind"] == "drawing"
