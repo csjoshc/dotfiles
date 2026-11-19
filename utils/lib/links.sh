@@ -110,24 +110,15 @@ base_links_install() {
   fi
 }
 
-# Repairs missing base links. A real file or a
-# foreign link at a destination is reported and left alone. Every base link ok counts toward success.
+# Repairs missing base links, and relinks one that points into this checkout or one of its worktrees (a
+# moved source, or a run from a worktree; link_to's adopt). A real file or a link anywhere else, another
+# clone included, is reported and left alone. Every base link ok counts toward success.
 fix_links() {
-  local i src dst ok=0 skip=0
+  local i ok=0 skip=0
+  repo_roots || return 1
   for (( i = 0; i < ${#BASE_LINKS[@]}; i += 2 )); do
     abs_src "${BASE_LINKS[i]}"
-    src=$REPLY dst=${BASE_LINKS[i + 1]}
-    if [[ -L $dst ]] && link_target_matches "$dst" "$src"; then
-      link_to "$src" "$dst" backup
-      ok=$((ok + 1)); continue
-    fi
-    if [[ -e $dst || -L $dst ]]; then
-      echo "SKIP     $dst exists and is not a link to $src; fix it by hand"
-      skip=$((skip + 1))
-      continue
-    fi
-    link_to "$src" "$dst" backup
-    ok=$((ok + 1))
+    if link_to "$REPLY" "${BASE_LINKS[i + 1]}" adopt; then ok=$((ok + 1)); else skip=$((skip + 1)); fi
   done
   echo "base links ok=$ok skip=$skip"
   (( skip == 0 ))

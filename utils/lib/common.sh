@@ -6,9 +6,12 @@ run() {
   if (( DRY )); then echo "[dry-run] $*"; else "$@"; fi
 }
 
-# link_to <absolute source> <destination> <backup|skip>
+# link_to <absolute source> <destination> <backup|skip|adopt>
 # backup: this repo owns the destination, so a real file is moved aside.
 # skip:   a pack never replaces what it did not create, so it reports and leaves it.
+# adopt:  dt up's repair (fix_links). A link into this checkout or one of its worktrees (REPO_ROOTS, from
+#         repo_roots) is one this repo made, left by a moved source or a run from a worktree: it is relinked
+#         in place and its old target named. Anything else is reported and left, as skip, and returns 3.
 # The link helpers below are os.path in bash; tests/bootstrap/link_helpers_test.py holds the Python.
 # The _ helpers answer in REPLY, not on stdout: every $(...) forks, and the base-links check made
 # eight per link, most of its time. Read REPLY before the next helper call. The public ones print.
@@ -70,18 +73,50 @@ link_target_matches() {
   [[ $target == "$REPLY" ]]
 }
 
+# Sets REPO_ROOTS to the physical paths of REPO and of every worktree git lists for it (a linked
+# worktree can live outside REPO). A different clone of the repo is none of them, so its links stay foreign.
+# Once per run: link_to's adopt calls it when no caller has.
+repo_roots() {
+  local line
+  _realdir "$REPO" || return 1
+  REPO_ROOTS=("$REPLY")
+  # REPO's own .git only: a copy of the repo inside some other checkout must not list that one's worktrees.
+  [[ -e $REPO/.git ]] || return 0
+  # -z: NUL-separated and unquoted, so a path with a quote or a newline still reads as itself.
+  while IFS= read -r -d '' line; do
+    [[ $line == "worktree "* ]] || continue
+    _realdir "${line#worktree }" && REPO_ROOTS+=("$REPLY")
+  done < <(git -C "$REPO" worktree list --porcelain -z 2>/dev/null)
+}
+
+# Whether link $1 leads, physically, under one of REPO_ROOTS, whether or not that path still exists. A link
+# through a directory link of the user's own into the checkout counts too: where it ends is what is owned.
+_repo_owned() {
+  local root target
+  [[ ${REPO_ROOTS+set} ]] || repo_roots || return 1
+  _link_target_path "$1" || return 1
+  _realdir "$REPLY" || return 1
+  target=$REPLY
+  for root in "${REPO_ROOTS[@]}"; do
+    [[ $target/ != "$root"/* ]] || return 0
+  done
+  return 1
+}
+
 link_to() {
-  local src=$1 dst=$2 policy=$3 target tmp old managed=0
+  local src=$1 dst=$2 policy=$3 target tmp old was= managed=0
   target=$(relative_link_target "$src" "$dst") || return 1
   if [[ -L $dst ]] && link_target_matches "$dst" "$src"; then
     managed=1
+  elif [[ $policy == adopt && -L $dst ]] && _repo_owned "$dst"; then
+    managed=1 was=$(readlink "$dst")
   fi
   if (( managed )); then
     if [[ $(readlink "$dst") == "$target" ]]; then
       echo "ok       $dst"
       return
     fi
-    echo "relink   $dst -> $target"
+    echo "relink   $dst -> $target${was:+ (was $was)}"
     tmp="$dst.tmp-link.$$"
     run ln -s "$target" "$tmp" || return 1
     old="$dst.old-link.$$"
@@ -97,8 +132,9 @@ link_to() {
     return
   fi
   if [[ -e $dst || -L $dst ]]; then
-    if [[ $policy == skip ]]; then
+    if [[ $policy != backup ]]; then
       echo "SKIP     $dst exists and is not a link to $src; fix it by hand"
+      [[ $policy == skip ]] || return 3
       return
     fi
     run mkdir -p "$(dirname "$dst")"

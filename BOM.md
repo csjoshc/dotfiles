@@ -142,6 +142,7 @@ The links point into the primary checkout: `~/dotfiles` on macOS/Linux, or `%USE
 When Windows invokes WSL setup, WSL maintains `~/dotfiles` as a relative alias to that same Windows checkout so shell and skill references resolve through one source.
 Keep the primary checkout on the default branch and work on branches in `.worktrees/<slug>/` (gitignored).
 Never run `bootstrap.sh` or `bootstrap.ps1` for real from a worktree: they would relink config into the worktree.
+`dt up` relinks a destination that is a link into this checkout or one of its worktrees (a moved source, or a run from a worktree) and names its old target; a real file, or a link anywhere else (another clone included), it reports and leaves to reconcile here.
 Link targets are relative to each destination where the platform supports it.
 
 | Source | Destination | Created by |
