@@ -1458,7 +1458,7 @@ def test_merge_is_disabled_without_avs_runtime(servers, tmp_path, monkeypatch):
     assert (status, json.loads(body)) == (200, {"done": False, "said": f"Nothing merged: {reason}"})
     assert gh.merges() == []
     # The board's own Merge button is disabled with it.
-    html = board._merge_button("p-1", passkey.available())
+    html = board.parts._merge_button("p-1", passkey.available())
     assert " disabled " in html and f'title="{reason}"' in html.replace("&#x27;", "'")
 
 

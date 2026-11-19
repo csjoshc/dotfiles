@@ -41,21 +41,19 @@ a modified click opens a tab. The hub has no button that runs a step or opens a 
 from __future__ import annotations
 
 import fcntl
-import json
 import subprocess
 import sys
 import time
 from datetime import UTC, datetime
-from html import escape
 from pathlib import Path
 from typing import IO
 
-from avlib import content, pages, registry, render, subjects, sweep
-from avlib.board import inputs
+from avlib import content, registry, subjects, sweep
+from avlib.board import inputs, view
 from avlib.board.inputs import archive_path, collect, landed, spec_files, tracked_pulls
+from avlib.board.panel import ONLY_ALWAYS
 from avlib.board.paths import (
     _DIR,
-    _INDEX,
     hub_path,
     is_hub,
     is_page,
@@ -68,10 +66,6 @@ from avlib.board.paths import (
     task_subject,
 )
 from avlib.board.state import (
-    _LIVE,
-    _META,
-    _PRIMARY,
-    _STATES,
     ACTIONS,
     CANCEL_REASON,
     DEFAULT_HARNESS,
@@ -81,9 +75,6 @@ from avlib.board.state import (
     RUN_KEYS,
     TAKE_BACK,
     TERMINAL,
-    _closed,
-    _key,
-    _request,
     actions,
     handed,
     harness,
@@ -97,6 +88,7 @@ from avlib.board.state import (
     shape,
     task_state,
 )
+from avlib.board.view import hub, page, spec_page
 
 # Re-exported: what the modules of this package define that other code reads as `board.<name>`.
 __all__ = [
@@ -106,6 +98,7 @@ __all__ = [
     "DONE_SHOWN",
     "NEW_BEAD",
     "NEW_TASK",
+    "ONLY_ALWAYS",
     "RUN_KEYS",
     "TAKE_BACK",
     "TERMINAL",
@@ -115,6 +108,7 @@ __all__ = [
     "handed",
     "harness",
     "homes",
+    "hub",
     "hub_path",
     "is_hub",
     "is_page",
@@ -125,6 +119,7 @@ __all__ = [
     "months",
     "no_terminal",
     "ordered",
+    "page",
     "page_path",
     "progress",
     "project_of",
@@ -132,6 +127,7 @@ __all__ = [
     "shape",
     "snapshot_path",
     "spec_files",
+    "spec_page",
     "spec_page_name",
     "task_state",
     "task_subject",
@@ -140,840 +136,6 @@ __all__ = [
 
 POLL = 2.0  # seconds between bd reads in the watcher
 IDLE = 30 * 60.0  # seconds without a change or an `av board` before the watcher ends
-
-
-# One 16px mark per state, drawn with the text colour.
-_RING = '<circle cx="8" cy="8" r="6.2"/>'
-_ICONS = {
-    "ready": _RING + '<circle cx="8" cy="8" r="1.4" fill="currentColor"/>',
-    "starting": '<circle cx="8" cy="8" r="6.2" stroke-dasharray="2.4 2.5"/>',
-    "waiting": _RING + '<path d="M6.6 6v4M9.4 6v4"/>',
-    "held": '<rect x="3.5" y="7.2" width="9" height="6.3" rx="1.3"/><path d="M5.5 7.2V5.4a2.5 2.5 0 0 1 5 0v1.8"/>',
-    "working": '<path d="M5 3.4v9.2a.6.6 0 0 0 .9.5l7.3-4.6a.6.6 0 0 0 0-1L5.9 2.9a.6.6 0 0 0-.9.5z"/>',
-    "needs_you": _RING + '<path d="M8 4.8v3.8M8 11h.01"/>',
-    "failed": _RING + '<path d="M6 6l4 4m0-4-4 4"/>',
-    "stopped": _RING + '<rect x="5.9" y="5.9" width="4.2" height="4.2" rx=".6"/>',
-    "in_review": '<circle cx="4.5" cy="3.8" r="1.6"/><circle cx="4.5" cy="12.2" r="1.6"/><circle cx="11.5" cy="12.2" r="1.6"/>'
-    '<path d="M4.5 5.4v5.2M11.5 10.6V6.6a2 2 0 0 0-2-2H7.4"/>',
-    "done": _RING + '<path d="m5.4 8.2 1.8 1.8 3.5-3.7"/>',
-    "cancelled": _RING + '<path d="m3.7 12.3 8.6-8.6"/>',
-    "more": '<path d="M3.5 8h.01M8 8h.01M12.5 8h.01" stroke-width="2.2"/>',
-    "keys": '<rect x="1.75" y="3.75" width="12.5" height="8.5" rx="1.5"/><path d="M4.6 6.7h.01M7 6.7h.01M9.4 6.7h.01M11.8 6.7h.01M5.5 9.5h5"/>',
-    "back": '<path d="M12.5 8h-9M7 4.5 3.5 8 7 11.5"/>',
-    "stale": '<path d="M8 2.6 14 13H2z"/><path d="M8 6.8v2.8M8 11.3h.01"/>',
-    "copy": '<rect x="5.5" y="5.5" width="8" height="8" rx="1.5"/><path d="M3.5 10.5h-.3A1.2 1.2 0 0 1 2 9.3V3.2A1.2 1.2 0 0 1 3.2 2h6.1a1.2 1.2 0 0 1 1.2 1.2v.3"/>',
-    "out": '<path d="M6 4.5h5.5V10M11.5 4.5l-7 7"/>',
-}
-
-
-def _icon(name: str, cls: str = "") -> str:
-    return (
-        f'<svg class="orch-icon {cls}" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" '
-        f'stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">{_ICONS[name]}</svg>'
-    )
-
-
-def _mark(name: str) -> str:
-    """A state's mark alone, its word in the title: the hub's column heads."""
-    return f'<span class="orch-mark" data-state="{name}" title="{_STATES[name]}">{_icon(name)}</span>'
-
-
-def _chip(i: dict, data: dict) -> str:
-    """A task's state as its graph node, its table row, its side panel and its finding show it: the
-    mark and the words of `_label`."""
-    name = task_state(i, data)
-    said = escape(_label(i, data, name))
-    return f'<span class="orch-mark orch-badge" data-state="{name}" title="{said}">{_icon(name)}<span class="orch-chip-text">{said}</span></span>'
-
-
-def _label(i: dict, data: dict, name: str) -> str:
-    """What a task's chip says: its state's word, with what it waits on, who holds it, what its agent
-    is doing, or why the agent failed."""
-    agent = data["agents"].get(i["id"]) or {}
-    if name == "waiting":
-        if needs := data["blocked"].get(i["id"]):
-            return "Waiting on " + ", ".join(n.removeprefix(data["prefix"]) for n in needs)
-        until = (i.get("defer_until") or "")[:10]
-        return f"Waiting, deferred until {until}" if until else "Waiting, deferred"
-    if name == "held":
-        return f"Held by {i.get('assignee') or 'someone'}"
-    if name == "stopped" and handed(i):
-        return "Handed to a terminal"
-    if name == "working" and agent.get("detail"):
-        return f"Working: {agent['detail']}"
-    if name == "failed" and agent.get("cause"):
-        return f"Failed: {agent['cause']}"
-    if name == "in_review" and _request(agent):
-        return "In review, its agent asks a permission"
-    if name == "in_review" and agent.get("status") == "failed":
-        return "In review, its agent failed" + (f": {agent['cause']}" if agent.get("cause") else "")
-    return _STATES[name]
-
-
-def _attempt(i: dict) -> str:
-    """The marker line `todo.py record` leaves on a bead when it records a FAILED or BLOCKED outcome
-    and releases it (`<outcome>: <detail>`), else "". Only the last non-empty line of the bead's notes
-    speaks: a note written after the marker is the newer word."""
-    line = next((line for line in reversed((i.get("notes") or "").splitlines()) if line.strip()), "")
-    return line if line.startswith(("FAILED:", "BLOCKED:")) else ""
-
-
-# What the agent of a permission request wants, by the tool kind it names (ACP's ToolKind); any other
-# kind is said in the agent's own title.
-_WANTS = {
-    "execute": "run a command",
-    "edit": "change a file",
-    "delete": "delete a file",
-    "move": "move a file",
-    "fetch": "open a web page",
-}
-# The line of a card whose agent offers no Allow but one that always allows, which the board never sends.
-ONLY_ALWAYS = "This agent only offers to always allow; answer it in its terminal (Copy attach command)."
-
-
-def _card(i: dict, data: dict) -> str:
-    """The permission card of a task whose agent asks one, in Needs you or In review, above its action bar:
-    what the agent wants, the request exactly as acp drew it (`shown`), and the line for an agent that
-    offers no once-only Allow. "" for any other task."""
-    request = _request(data["agents"].get(i["id"]))
-    if request is None or task_state(i, data) not in ("needs_you", "in_review"):
-        return ""
-    wants = f"The agent wants to {_WANTS[request['kind']]}" if request["kind"] in _WANTS else f"The agent asks: {request['title']}"
-    note = "" if request["allow"] else f'<p class="orch-ask-note">{escape(ONLY_ALWAYS)}</p>'
-    return (
-        f'<section class="orch-ask" aria-label="Permission request"><h3>{escape(wants)}</h3>'
-        f'<pre class="orch-ask-shown"><code>{escape(request["shown"])}</code></pre>{note}</section>'
-    )
-
-
-def _month_label(month: str) -> str:
-    try:
-        return datetime.strptime(month, "%Y-%m").strftime("%b %Y")
-    except ValueError:
-        return "No date"
-
-
-def _ago(stamp: str | None, running: bool = False) -> str:
-    """A time the script words as "3h ago". `running` marks the last move of a task someone holds: the
-    script flags one that has not moved for `sweep.STALE`."""
-    if not stamp:
-        return ""
-    # The mark the script shows on a held task that has gone quiet; its words are for a reader that sees no icon.
-    stale = f'<span class="orch-stale" hidden>{_icon("stale")}<span class="orch-sr">No update in {sweep.STALE.days} days or more. </span></span>' if running else ""
-    return f'{stale}<time class="ago" datetime="{escape(stamp)}"{" data-running" if running else ""}>{escape(stamp[:10])}</time>'
-
-
-def _code(bead: str, prefix: str = "") -> str:
-    """A bead id as the board shows it: without the project prefix, the whole id in its title."""
-    return f'<code translate="no" title="{escape(bead)}">{escape(bead.removeprefix(prefix))}</code>'
-
-
-def _graph(data: dict, run: str, ids: set[str]) -> str:
-    """One view's issues, left to right in the order they can be done: each node says its column and its
-    row in it, and the page's script places them and draws the edges for the width it has. A message
-    stands in when nothing depends on anything: the table already says all there is."""
-    by_id = {i["id"]: i for i in data["issues"]}
-    edges = [(a, b, k) for a, b, k in data["edges"] if a in ids and b in ids]
-    if not edges:
-        return '<div class="orch-board orch-unavailable"><p class="orch-muted orch-small">No dependencies between these tasks.</p></div>'
-    # Layers again, over what is drawn: a chain outside the view takes no column.
-    col = layers(ids, edges)
-    before: dict[str, list[str]] = {}
-    for a, b, _ in edges:
-        before.setdefault(b, []).append(a)
-    at: dict[str, tuple[int, int]] = {}
-    for c in range(max(col.values()) + 1):
-        # Under what it follows, then by priority: an edge crosses as few rows as the order allows.
-        column = sorted(
-            (n for n in ids if col[n] == c),
-            key=lambda n: (min((at[b][1] for b in before.get(n, []) if b in at), default=0), *_key(data)(by_id[n])[1:]),
-        )
-        for row, n in enumerate(column):
-            at[n] = (c, row)
-    nodes = "".join(
-        f'<button class="orch-node" type="button" id="n-{escape(run)}-{escape(n)}" name="{escape(n)}" '
-        f'data-task="{escape(n)}" data-col="{c}" data-row="{r}" aria-pressed="false">'
-        f'<span class="orch-node-meta">{_chip(by_id[n], data)}{_code(n, data["prefix"])}{_pull_chip(by_id[n], data)}</span>'
-        f'<span class="orch-node-title">{escape(by_id[n].get("title") or "")}</span></button>'
-        for n, (c, r) in sorted(at.items(), key=lambda item: item[1])
-    )
-    wires = escape(json.dumps([[a, b, "part" if k == "parent-child" else "blocks"] for a, b, k in edges]))
-    return (
-        f'<div class="orch-board" role="group" aria-label="Task dependencies, from prerequisite to dependent" '
-        f'data-edges="{wires}"><div class="orch-canvas"><svg class="orch-edge-board" aria-hidden="true" '
-        f'focusable="false"></svg>{nodes}</div></div>'
-    )
-
-
-def _rows(beads: list[str], prefix: str, items: list[str]) -> str:
-    """The rows of a view, with one column as wide as its longest id, so the titles line up."""
-    widest = max((len(b.removeprefix(prefix)) for b in beads), default=3)
-    return f'<ul class="orch-rows" style="--id-w:{widest}ch">{"".join(items)}</ul>'
-
-
-def _table(data: dict, run: str, rows: list[tuple[dict, int]], history: bool = False) -> str:
-    """A view's tasks as a list, in the order they can be done. A row ends in at most one thing: the
-    merge of its pull request, else when a held or a closed task last moved. What a task waits on is
-    in its chip."""
-    if not rows:
-        return '<p class="orch-empty orch-small orch-muted">No tasks here. <code>bd create "title"</code> adds one.</p>'
-    prefix, out = data["prefix"], []
-    for i, indent in rows:
-        bead, running = i["id"], i.get("status") == "in_progress"
-        if _mergeable(i, data):
-            # The row's one action sits at its end, so a pull that can be merged shows without opening the task.
-            side = _merge_button(bead, data.get("merge", ""))
-        elif running or history:
-            side = f'<span class="orch-side-note">{_ago((i.get("closed_at") if history else None) or i.get("updated_at"), running)}</span>'
-        else:
-            side = ""
-        out.append(
-            f'<li class="orch-row"><button class="orch-row-task" type="button" id="r-{escape(run)}-{escape(bead)}" '
-            f'name="{escape(bead)}" data-task="{escape(bead)}" aria-pressed="false"'
-            + (f' style="--indent:{indent}"' if indent else "")
-            + f'>{_code(bead, prefix)}<span class="orch-row-title">{escape(i.get("title") or "(untitled)")}</span>{_chip(i, data)}</button>{side}</li>'
-        )
-    return _rows([i["id"] for i, _ in rows], prefix, out)
-
-
-# What the button beside a finding calls its verb. The av server runs that verb's one bd call on a press
-# (act.py has the calls).
-_RUNS = {"close": "Finish", "reclaim": "Reclaim", "release": "Release"}
-
-
-def _ask(verb: str, bead: str, detail: str) -> str:
-    """The button that runs a finding's fix on one bead, named by its verb. av's bridge reports the press
-    to the shell, and the shell has the av server run the verb's bd call, built from the verb and the bead
-    alone: `detail`, the command beside it to copy, is not what runs."""
-    return (
-        f'<button class="orch-copy" type="button" data-av-ask="{escape(verb)}" data-bead="{escape(bead)}" '
-        f'data-detail="{escape(detail)}" aria-label="{escape(f"{_RUNS[verb]} {bead}: runs bd now")}">{_RUNS[verb]}</button>'
-    )
-
-
-def _merge_button(bead: str, why: str = "") -> str:
-    """The button that opens the merge of the pull request a bead tracks. It merges nothing: av's
-    bridge reports the press, and the shell's panel, outside this page, shows the pull as the server
-    read it, with the Confirm that merges. The button holds the bead and no address or number: the
-    server finds the pull by the tracker's own ref (act.py), so nothing this page says names one.
-    `why` is the reason no merge can run here (passkey.available): the button is disabled and says it."""
-    label = f"Merge the pull request of {bead}: {why or 'the panel asks you to confirm'}"
-    off = f' disabled title="{escape(why)}"' if why else ""
-    return (
-        f'<button class="orch-copy orch-primary" type="button" data-av-ask="merge" data-bead="{escape(bead)}"{off} '
-        f'aria-label="{escape(label)}">Merge</button>'
-    )
-
-
-def _new_task_button() -> str:
-    """The header's New task button. It creates nothing: av's bridge reports the press, and the shell's panel,
-    outside this page, holds the title, details and harness boxes, and the Create that posts them."""
-    effect = "Create a task from a title and details you type in the panel; it lands in Ready"
-    return (
-        f'<button class="orch-copy orch-primary" type="button" data-av-ask="{NEW_TASK}" data-bead="{NEW_BEAD}" '
-        f'title="{escape(effect)}">New task</button>'
-    )
-
-
-def _pull_chip(i: dict, data: dict) -> str:
-    """The mark a graph node and a table row carry for the pull request a task tracks, so the task
-    with something to merge is found without opening each one: filled when the pull can be merged
-    now, plain while it is a draft. A merged or closed pull is the task's history and gets none."""
-    pull = data["pulls"].get(i["id"])
-    if not pull or pull["state"] not in ("open", "draft") or i.get("status") not in _LIVE:
-        return ""
-    ready = _mergeable(i, data)
-    says = "ready to merge" if ready else "a draft"
-    return (
-        f'<span class="orch-pull{" orch-pull-ready" if ready else ""}" title="PR #{pull["number"]}, {says}">'
-        f'PR #{pull["number"]}{" · merge" if ready else " · draft"}</span>'
-    )
-
-
-def _mergeable(i: dict, data: dict) -> bool:
-    """Whether the board offers to merge this task's pull request: the task is live and the pull is
-    open and not a draft (pulls.py tells those apart)."""
-    pull = data["pulls"].get(i["id"])
-    return bool(pull) and pull["state"] == "open" and i.get("status") in _LIVE
-
-
-def _copy(text: str, label: str, shown: str) -> str:
-    """A button that copies `text`: an id or a command to run by hand."""
-    return f'<button class="orch-copy" type="button" data-copy="{escape(text)}" aria-label="{escape(label)}">{shown}</button>'
-
-
-# The verb of the button beside a finding, by the bd call its command makes: one safe call on one bead,
-# which the av server runs on a press (act.py). An export and a prune are of the whole tracker, and a
-# prune deletes for good: neither is run by one press. `bd update` is the release of a task in progress
-# that carries no lease, the only update the sweep hands over.
-_FIXES = {"close": "close", "reclaim": "reclaim", "update": "release"}
-
-
-def _attention(data: dict, title: str, hidden: bool) -> str:
-    """The sweep's findings as a view: the task, what is wrong with it, and the step that fixes it, beside
-    the button that copies its command. A finding about the tracker has no task, and one that needs a
-    decision has no command."""
-    by_id = {i["id"]: i for i in data["issues"]}
-    found, out, seen = data["findings"], [], set()
-    for f in found:
-        bead = f["bead"]
-        task = ""
-        if bead:
-            # A task with two findings has two rows; the first is the one an address or a key lands on.
-            anchor = "" if bead in seen else f' id="r-attention-{escape(bead)}"'
-            seen.add(bead)
-            task = (
-                f'<button class="orch-row-task" type="button"{anchor} name="{escape(bead)}" data-task="{escape(bead)}" '
-                f'aria-pressed="false">{_code(bead, data["prefix"])}'
-                f'<span class="orch-row-title">{escape(by_id[bead].get("title") or "(untitled)")}</span>{_chip(by_id[bead], data)}</button>'
-            )
-        verb = _FIXES.get(f["command"].split(" ", 2)[1]) if f["command"] else None
-        # No command: nothing one press can do.
-        fix = '<span class="orch-side-note">Needs a decision</span>'
-        if f["command"]:
-            fix = _copy(f["command"], f"Copy command: {f['command']}", _icon("copy")) + (_ask(verb, bead, f["command"]) if verb else "")
-        out.append(f'<li class="orch-row orch-finding"><div>{task}<p class="orch-what">{escape(f["what"])}</p></div>{fix}</li>')
-    first = next((f["bead"] for f in found if f["bead"]), "")
-    # The view's counts are the board's, as `All tasks` counts them: findings are not tasks done.
-    states = [task_state(i, data) for i, _ in ordered(data, runs(data)[0][2])]
-    return (
-        f'<div class="orch-view" data-run="attention" data-title="{escape(title)}" data-initial="{escape(first)}" '
-        f'data-done="{_finished(states)}" data-total="{len(states)}"{" hidden" if hidden else ""}>'
-        f'<section class="orch-panel">{_rows([f["bead"] for f in found], data["prefix"], out)}</section></div>'
-    )
-
-
-def _view(data: dict, run: str, title: str, ids: set[str], hidden: bool, month: str | None = None) -> str:
-    """One view: its tasks as a list, and as a graph the script shows in the list's place when the
-    address asks for it. The script shows the view the address names. `done` is a list with no graph:
-    what is finished has no order left to show. The board's `done` says how much it leaves out and links
-    the pages that list it; the `done` of a month page (`month`) is that whole month."""
-    if run == "attention":
-        return _attention(data, title, hidden)
-    history = run == "done"
-    rows = [(i, 0) for i in _closed(data) if i["id"] in ids] if history else ordered(data, ids)
-    states = [task_state(i, data) for i, _ in rows]
-    first = next((i["id"] for want in _FIRST for (i, _), got in zip(rows, states, strict=True) if got == want), "")
-    total = sum(i.get("status") not in _LIVE for i in data["issues"])
-    cut = ""
-    if history and month is None and total > len(rows):
-        older = next(iter(months(data)), None)
-        browse = f'<a class="orch-copy" href="{month_page_name(older)}">Browse by month</a>' if older else ""
-        cut = f'<p class="orch-empty orch-more orch-small orch-muted"><span>last {len(rows)} of {total}</span>{browse}</p>'
-    graph = "" if history else f'<section class="orch-panel orch-graph" hidden>{_graph(data, run, ids)}</section>'
-    return (
-        f'<div class="orch-view" data-run="{escape(run)}" data-title="{escape(title)}" data-initial="{escape(first)}" '
-        f'data-done="{_finished(states)}" data-total="{len(states)}"{" hidden" if hidden else ""}>'
-        f'<section class="orch-panel orch-list">{_table(data, run, rows, history)}{cut}</section>{graph}</div>'
-    )
-
-
-# The task a view opens on: what needs you, then what failed, what runs, what is in review, what can
-# start, then what waits on someone or something else, then what is closed.
-_FIRST = ("needs_you", "failed", "working", "starting", "stopped", "in_review", "ready", "held", "waiting", "done", "cancelled")
-
-
-def _finished(states: list[str]) -> int:
-    """How many of these tasks are closed: done or cancelled."""
-    return sum(name in ("done", "cancelled") for name in states)
-
-
-def _refs(ids: list[str], prefix: str, away: dict[str, str] | None = None) -> str:
-    """Each task named as a button that chooses it here, or, for one this page does not list (`away`
-    has the file that does), as a link to it there."""
-    return "".join(
-        f'<a class="orch-ref" href="{escape(away[n])}#task={escape(n)}">{_code(n, prefix)}</a>'
-        if away and n in away
-        else f'<button class="orch-ref" type="button" data-task="{escape(n)}">{_code(n, prefix)}</button>'
-        for n in ids
-    )
-
-
-def _facts(i: dict) -> list[str]:
-    """The line under a task's title in its side panel, after its state's chip: its type when it is not
-    a plain task, its priority, who it is assigned to, and how many comments it has. Who holds a task
-    in progress, and until when one is deferred, is the chip's to say."""
-    facts = ([i["issue_type"]] if i.get("issue_type") not in (None, "task") else []) + [f"P{i.get('priority', '?')}"]
-    if i.get("assignee") and i.get("status") != "in_progress":
-        facts.append(i["assignee"])
-    if i.get("comment_count"):
-        facts.append(f"{i['comment_count']} comments")
-    return facts
-
-
-def _detail(i: dict, data: dict, away: dict[str, str] | None = None, asks: bool = True) -> str:
-    """What the side panel shows of one issue. Named by its bead, so a `c`-pick on it is a comment on that bead.
-    `away` is `_refs`'s. A page that is not the board passes `asks` false and gets no action: the shell
-    takes a press from the board's own file alone."""
-    bead, prefix = i["id"], data["prefix"]
-    needs = [a for a, b, k in data["edges"] if b == bead and k == "blocks"]
-    wanted_by = [b for a, b, k in data["edges"] if a == bead and k == "blocks"]
-    rows = []
-    if parent := data["parents"].get(bead):
-        rows.append(("Part of", _refs([parent], prefix, away)))
-    # A relation with nothing in it is left out: "None" twice on every task is noise.
-    rows += [(label, _refs(ids, prefix, away)) for label, ids in (("Depends on", needs), ("Required by", wanted_by)) if ids]
-    if bead not in data["runs"] and i.get("status") == "open" and (attempt := _attempt(i)):
-        # A failed attempt of a drive leaves the task Ready; the panel says it failed and why with the
-        # marker line itself, and the full notes stay in Notes.
-        rows.append(("Last attempt", f"<code>{escape(attempt)}</code>"))
-    if done := progress(i, data):
-        rows.append(
-            ("Progress", f'<span class="orch-prog"><progress max="{done[1]}" value="{done[0]}"></progress>'
-             f'<span class="orch-mono">{done[0]} / {done[1]} done</span></span>')
-        )
-    if spec := i.get("spec_id"):
-        # A ticket that is a file of the project is linked by its name; any other is shown as the bead names it.
-        shown = f"<code>{escape(spec)}</code>"
-        if spec in data["specs"]:
-            shown = f'<a href="{spec_page_name(spec)}" title="{escape(spec)}"><code translate="no">{escape(Path(spec).name)}</code></a>'
-        rows.append(("Ticket", shown))
-    pull = data["pulls"].get(bead)
-    # The URL is gh's own answer; the page is framed, so the pull request opens beside it.
-    link = f'<a href="{escape(pull["url"])}" target="_blank" rel="noopener">PR #{pull["number"]}{_icon("out")}</a> {escape(pull["state"])}' if pull else ""
-    if ref := i.get("external_ref"):
-        rows.append(("Tracks", link or f"<code>{escape(ref)}</code>"))
-    elif pull:
-        # Found by its run's branch: no agent had to record it.
-        rows.append(("Pull request", link))
-    facts, running = _facts(i), i.get("status") == "in_progress"
-    # Its last move, of the times bd recorded: the one a reader acts on. A held task's is marked when it has gone quiet.
-    when = ("Closed", i.get("closed_at")) if i.get("status") not in _LIVE and i.get("closed_at") else ("Updated", i.get("updated_at"))
-    fields = "".join(
-        f'<div class="orch-field"><h3>{k.replace("_", " ").capitalize()}</h3><p>{escape(i[k])}</p></div>' for k in _META[1:] if i.get(k)
-    )
-    copies = _copy(bead, f"Copy id {bead}", "Copy ID")
-    short = bead.removeprefix(prefix)
-    return (
-        f'<article class="orch-detail" id="b-{escape(bead)}" name="{escape(bead)}" data-task="{escape(bead)}" hidden>'
-        f'<div class="orch-detail-head"><h2>{escape(i.get("title") or "(untitled)")}</h2>'
-        f'<details class="orch-menu"><summary class="orch-copy orch-icon-button" aria-label="{escape(f"More for {short}")}">{_icon("more")}</summary>'
-        f'<div class="orch-menu-list">{copies}</div></details></div>'
-        f'<p class="orch-facts">{_chip(i, data)}<code translate="no">{escape(short)}</code>'
-        f'<span class="orch-muted">{escape(" · ".join(facts))}</span></p>'
-        + (_card(i, data) + _actions(i, data) if asks else "")
-        + (f'<p class="orch-description">{escape(i["description"])}</p>' if i.get("description") else "")
-        + ('<dl class="orch-relations">' + "".join(f'<div class="orch-relation"><dt>{k}</dt><dd>{v}</dd></div>' for k, v in rows) + "</dl>" if rows else "")
-        + fields
-        + (f'<p class="orch-when orch-small orch-muted">{when[0]} {_ago(when[1], running and when[0] == "Updated")}</p>' if when[1] else "")
-        + "</article>"
-    )
-
-
-def _actions(i: dict, data: dict) -> str:
-    """A task's one action bar: a button for each of `actions`, the primary ones filled, each beside the
-    sentence saying what a press will change. A button holds its action and the bead, and nothing else:
-    the server checks the action against the task's state as it reads it. Allow and Deny hold the id of the
-    request the card shows too, so a press answers that request and never a newer one. Merge is its own
-    button (`_merge_button`): it opens av's panel. "" for a state that offers nothing."""
-    bead, name, out = i["id"], task_state(i, data), []
-    request = _request(data["agents"].get(bead))
-    for action in actions(i, data):
-        label, effect = ACTIONS[action]
-        said = f"e-{bead}-{action}"
-        asked = f' data-request="{escape(str(request["id"]))}"' if request and action in ("allow", "deny") else ""
-        # Copy attach command where there is none: disabled, its reason in place of what it would change.
-        off = ""
-        if action == "terminal" and (why := no_terminal(i, data)):
-            off, effect = " disabled", f"{why}."
-        if action == "merge" and data.get("merge"):
-            effect = data["merge"]
-        if action == "resume" and handed(i):
-            effect = TAKE_BACK
-        # Copy attach command is a clipboard icon, its words its name and tooltip.
-        icon = action == "terminal"
-        shown = _icon("copy") if icon else label
-        named = f' aria-label="{label}" title="{label}"' if icon else ""
-        button = (
-            _merge_button(bead, data.get("merge", ""))
-            if action == "merge"
-            else f'<button class="orch-copy{" orch-primary" if action in _PRIMARY.get(name, ()) else ""}" type="button" '
-            f'data-av-ask="{action}" data-bead="{escape(bead)}"{asked}{off}{named} aria-describedby="{escape(said)}">{shown}</button>'
-        )
-        out.append(f'<div class="orch-action">{button}<p class="orch-effect" id="{escape(said)}">{escape(effect)}</p></div>')
-    return f'<div class="orch-actions">{"".join(out)}</div>' if out else ""
-
-
-def _tab(data: dict, run: str, title: str, ids: set[str]) -> str:
-    """A view's tab: its name cut to one line, with the whole of it in the title, and how far along it is."""
-    members = [i for i in data["issues"] if i["id"] in ids]
-    plain = run in ("all", "attention", "done")
-    if run == "attention":
-        count = str(len(data["findings"]))  # the findings, not the tasks: one is about no task
-    else:
-        count = str(len(members)) if plain else f"{_finished([task_state(i, data) for i in members])}/{len(members)}"
-    name = (
-        f"<span>{escape(title)}</span>"
-        if plain
-        else f'{_code(run, data["prefix"])}<span class="orch-run-title">{escape(title)}</span>'
-    )
-    return (
-        f'<a class="orch-run" data-run="{escape(run)}" href="#run={escape(run)}" title="{escape(title)}">'
-        f'{name}<span class="orch-count orch-mono">{count}</span></a>'
-    )
-
-
-def _month_tabs(data: dict, month: str, hub: str = "") -> str:
-    """A month page's tabs: every month with how many closed in it, beside the way back to the board's
-    Done view and, when `hub` names it, the hub — all in sight while the months scroll."""
-    tabs = ""
-    for name, shut in months(data).items():
-        current = ' aria-current="page"' if name == month else ""
-        tabs += (
-            f'<a class="orch-run" href="{month_page_name(name)}"{current}>{_month_label(name)}'
-            f'<span class="orch-count orch-mono">{len(shut)}</span></a>'
-        )
-    return (
-        f'<div class="orch-months"><a class="orch-run" href="{_INDEX}#run=done">{_icon("back")}Board</a>'
-        f'{_back_to_hub(hub)}<nav class="orch-nav" aria-label="Closed tasks by month">{tabs}</nav></div>'
-    )
-
-
-def page(data: dict, project_name: str, month: str | None = None, hub: str = "") -> str:
-    """The board's page, or with `month` the page of what closed in that month: the same list and side
-    panel over one view, with the months as its tabs and no button that runs a step. `hub` is the
-    hub's address for the link back to it, when the hub is among av's pages."""
-    title = f"{escape(project_name)} board"
-    if month is None:
-        views = runs(data)
-        tabs = ""
-        if len(views) > 1:
-            tabs = '<nav class="orch-nav" aria-label="Views">' + "".join(_tab(data, *view) for view in views) + "</nav>"
-        if hub:
-            tabs = f'<div class="orch-months">{_back_to_hub(hub)}{tabs}</div>'
-        new = _new_task_button()
-    else:
-        views = [("done", f"Done, {_month_label(month)}", {i["id"] for i in months(data).get(month, [])})]
-        tabs, new = _month_tabs(data, month, hub), ""
-        title = f"{escape(views[0][1])} · {title}"
-    stack = "".join(_view(data, run, name, ids, hidden=n > 0, month=month) for n, (run, name, ids) in enumerate(views))
-    # Only what a view lists: a row is the one way to a task's details, and a tracker keeps every task it closed.
-    listed = set().union(*(ids for _, _, ids in views))
-    away = {bead: file for bead, file in homes(data).items() if bead not in listed}
-    details = "".join(_detail(i, data, away, asks=month is None) for i in data["issues"] if i["id"] in listed)
-    return f"""<!doctype html>
-<html lang="en">
-<meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
-<title>{title}</title>
-<style>{pages.colour_variables()}{_CSS}</style>
-<body data-project="{escape(project_name)}">
-<main class="orch-main">
-<div class="orch-mast">
-<h1><span translate="no">{escape(project_name)}</span> board</h1>
-<div class="orch-tools">
-{new}<div class="orch-display" role="group" aria-label="Display">
-<button type="button" data-show="list" aria-pressed="true">List</button><button type="button" data-show="graph" aria-pressed="false">Graph</button>
-</div>
-<details class="orch-menu orch-keys"><summary class="orch-copy orch-icon-button" aria-label="Keyboard shortcuts">{_icon("keys")}</summary>
-<dl class="orch-menu-list">
-<div><dt><kbd>↑</kbd><kbd>↓</kbd></dt><dd>Move between tasks</dd></div>
-<div><dt><kbd>[</kbd><kbd>]</kbd></dt><dd>Switch views</dd></div>
-<div><dt><kbd>c</kbd></dt><dd>Comment</dd></div>
-</dl></details>
-</div>
-</div>
-{tabs}
-<div class="orch-layout">
-<div class="orch-stack">{stack}</div>
-<aside class="orch-side" aria-label="Task details">
-<a class="orch-back orch-copy" href="#">{_icon("back")}<span></span></a>
-{details}
-</aside>
-</div>
-</main>
-<script>{_ago_js()}{_JS}</script>
-</body>
-</html>
-"""
-
-
-def spec_page(spec: str, path: Path, beads: list[str], home: dict[str, str] | None = None, hub: str = "") -> str:
-    """A ticket's markdown file as a page beside the board, so a card can link to it and a comment
-    on it reaches the same thread. Each of its tasks is linked on the page that lists it (`homes`),
-    and `hub` is the hub's address for a second way back, when the hub is among av's pages."""
-    try:
-        body = render.render_markdown(path)
-    except (RuntimeError, subprocess.CalledProcessError):
-        body = f"<pre>{escape(path.read_text(errors='replace'))}</pre>"
-    back = "".join(f'<a class="orch-ref" href="{escape((home or {}).get(b, _INDEX))}#task={escape(b)}">{_code(b)}</a>' for b in beads)
-    boards = f'<a class="orch-back orch-copy" href="{escape(hub)}">{_icon("back")}<span>Boards</span></a>' if hub else ""
-    return f"""<!doctype html>
-<meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
-<title>{escape(spec)}</title>
-<style>{pages.colour_variables()}{_CSS}</style>
-<body>
-<main class="orch-main orch-spec">
-<nav class="orch-nav"><a class="orch-back orch-copy" href="{_INDEX}">{_icon("back")}<span>Board</span></a>{boards}</nav>
-<section class="orch-panel">
-<div class="orch-section-bar"><h2><code>{escape(spec)}</code></h2><span class="orch-relation"><dd>{back}</dd></span></div>
-<div class="orch-doc">{body}</div>
-</section>
-</main>
-</body>
-"""
-
-
-# Words each `_ago` time as "3h ago". Its own script: the board and the hub both run it. QUIET_SECONDS and QUIET_DAYS are
-# `sweep.STALE`, filled in by `_ago_js`: the mark and the sweep's release have one threshold.
-_AGO_JS = r"""
-const UNITS = [["d", 86400], ["h", 3600], ["m", 60]];
-const ago = () => {
-  for (const t of document.querySelectorAll("time.ago")) {
-    const s = (Date.now() - Date.parse(t.dateTime)) / 1000;
-    const [unit, size] = UNITS.find(([, size]) => s >= size) ?? ["m", 60];
-    t.textContent = s < 60 ? "just now" : Math.floor(s / size) + unit + " ago";
-    t.title = new Date(t.dateTime).toLocaleString();
-    // Held, and not moved for as long as the sweep waits: the next refresh releases the claim.
-    const stale = t.hasAttribute("data-running") && s >= QUIET_SECONDS;
-    // The mark before the time, which says so in words too.
-    if (t.previousElementSibling?.classList.contains("orch-stale")) t.previousElementSibling.hidden = !stale;
-    if (stale) t.title += " · held, no update in QUIET_DAYS days or more";
-  }
-};
-"""
-
-
-def _ago_js() -> str:
-    quiet = sweep.STALE
-    return _AGO_JS.replace("QUIET_SECONDS", str(int(quiet.total_seconds()))).replace("QUIET_DAYS", str(quiet.days))
-
-
-# Inlined at render: the page is one file that needs nothing beside it.
-_JS = (Path(__file__).resolve().parents[2] / "client" / "board.js").read_text()
-
-# The board's layout: tabs of views, a list of tasks or their dependency graph on a dotted canvas, and
-# a side panel of the chosen task. Every colour is a palette variable or a mix of two; the shapes are
-# the shell panel's (pages.py): one button shape, filled for the one action that matters.
-_CSS = """
-:root {
-  --base: var(--bg2); --surface: var(--bg); --canvas: color-mix(in srgb, var(--bg) 55%, var(--bg2));
-  --node: var(--bg); --hover: color-mix(in srgb, var(--s0) 45%, transparent);
-  --selected: color-mix(in srgb, var(--s0) 75%, var(--bg));
-  --line: var(--s0); --line-strong: var(--s1); --ink: var(--fg);
-  /* The palette's dim is under 4.5:1 on the surface in light; mixed with the text it is 5:1. */
-  --muted-ink: color-mix(in srgb, var(--dim) 55%, var(--fg));
-  --edge: color-mix(in srgb, var(--dim) 70%, var(--bg)); --dot-grid: var(--s0);
-  --done: color-mix(in srgb, var(--ok) 72%, var(--fg)); --running: color-mix(in srgb, var(--accent) 78%, var(--fg));
-  --blocked: color-mix(in srgb, var(--err) 76%, var(--fg)); --stale: color-mix(in srgb, var(--warn) 60%, var(--fg));
-  /* Ready is the text's own colour: most open tasks are ready, so the marks that stand out are the others. */
-  --ready: var(--fg); --queued: var(--muted-ink);
-  --mono-font: ui-monospace, "SF Mono", Menlo, monospace; --radius: 10px; --control: 8px; --panel-padding: 16px;
-}
-*, *::before, *::after { box-sizing: border-box; }
-[hidden] { display: none !important; }
-body { margin: 0; background: var(--base); color: var(--ink); font: 400 14px/1.45 system-ui, -apple-system, sans-serif; }
-h1, h2, h3, p, ul, dl, dd { margin: 0; }
-h1, h2, h3 { font-weight: 600; }
-h1 { font-size: 18px; line-height: 1.3; letter-spacing: -.01em; }
-a, button, summary { font: inherit; color: inherit; }
-button, summary { cursor: pointer; }
-:is(a, button, summary):focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
-code, kbd, .orch-mono { font: 500 12px/1.4 var(--mono-font); font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
-kbd { display: inline-grid; place-items: center; min-width: 20px; height: 20px; padding: 0 4px; border-radius: 4px;
-  background: var(--hover); color: var(--muted-ink); }
-.orch-muted { color: var(--muted-ink); }
-.orch-small { font-size: 12px; }
-.orch-icon { flex: none; width: 16px; height: 16px; }
-.orch-sr { position: absolute; width: 1px; height: 1px; margin: -1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
-.orch-main { max-width: 1400px; margin: 0 auto; padding: 20px 20px 32px; }
-.orch-mast { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 32px; margin-bottom: 8px; }
-.orch-tools { display: flex; align-items: center; gap: 4px; }
-/* List or graph: the pressed one is the lighter of the two. */
-.orch-display { display: inline-flex; padding: 3px; border-radius: var(--control); background: var(--hover); }
-.orch-display button { height: 26px; padding: 0 10px; border: 0; border-radius: 6px; background: transparent;
-  color: var(--muted-ink); font-size: 13px; font-weight: 500; }
-.orch-display button[aria-pressed="true"] { background: var(--surface); color: var(--ink); }
-.orch-nav { display: flex; align-items: stretch; gap: 0 16px; margin: 0 0 12px; overflow-x: auto;
-  scrollbar-width: none; box-shadow: inset 0 -1px var(--line); }
-.orch-run { display: inline-flex; flex: none; align-items: center; gap: 6px; min-height: 36px; padding: 0 4px;
-  text-decoration: none; color: var(--muted-ink); border-bottom: 2px solid transparent; white-space: nowrap; font-weight: 500; }
-.orch-run code { color: var(--muted-ink); }
-.orch-run-title { max-width: 24ch; overflow: hidden; text-overflow: ellipsis; }
-.orch-count { color: var(--muted-ink); font-weight: 400; }
-.orch-run:hover { color: var(--ink); }
-.orch-run[aria-current="page"] { border-bottom-color: var(--ink); color: var(--ink); }
-/* A month page: the way back to the board stays in sight while the months scroll. */
-.orch-months { display: flex; gap: 16px; margin: 0 0 12px; box-shadow: inset 0 -1px var(--line); }
-.orch-months .orch-nav { flex: 1; min-width: 0; margin: 0; box-shadow: none; }
-.orch-layout { display: grid; grid-template-columns: minmax(0, 1fr) clamp(300px, 34%, 420px); align-items: start; gap: 16px; }
-.orch-stack, .orch-view { min-width: 0; }
-.orch-panel, .orch-detail { min-width: 0; background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius); }
-.orch-rows { display: grid; gap: 1px; list-style: none; padding: 6px; }
-.orch-row { display: flex; align-items: center; gap: 8px; min-width: 0; border-radius: var(--control); }
-.orch-row:hover { background: var(--hover); }
-.orch-row.orch-current { background: var(--selected); }
-.orch-row-task { display: flex; flex: 1; align-items: flex-start; gap: 8px; min-width: 0;
-  padding: 8px 10px 8px calc(10px + var(--indent, 0) * 24px); background: transparent; border: 0;
-  border-radius: inherit; text-align: left; line-height: 20px; }
-.orch-row-task:focus-visible { outline-offset: -2px; }
-.orch-row-task .orch-badge { margin-left: auto; }
-.orch-row-task code { flex: none; min-width: var(--id-w, 3ch); color: var(--muted-ink); line-height: 20px; white-space: nowrap; }
-.orch-row-title { min-width: 0; overflow-wrap: anywhere; }
-.orch-current .orch-row-title { font-weight: 500; }
-.orch-row > .orch-copy { flex: none; margin-right: 6px; }
-.orch-side-note { display: inline-flex; flex: none; align-items: center; gap: 4px; margin-right: 10px;
-  color: var(--muted-ink); font-size: 12px; white-space: nowrap; }
-/* A finding: its task, what is wrong under it, and the fix at the row's end. */
-.orch-finding > div { flex: 1; min-width: 0; }
-.orch-what { padding: 0 10px 8px calc(42px + var(--id-w, 3ch)); color: var(--muted-ink); font-size: 12px; overflow-wrap: anywhere; }
-.orch-finding .orch-row-task { padding-bottom: 2px; }
-.orch-finding .orch-what:first-child { padding-top: 8px; padding-left: 10px; }
-.orch-empty { padding: 14px var(--panel-padding) 16px; }
-.orch-more { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
-/* One shape for every button with words: outlined, and filled for the one action that matters. */
-.orch-copy { display: inline-flex; align-items: center; justify-content: center; gap: 6px; height: 28px; padding: 0 10px;
-  border: 1px solid var(--line); border-radius: var(--control); background: var(--surface); color: var(--ink);
-  font-size: 12px; font-weight: 500; line-height: 1; white-space: nowrap; text-decoration: none; list-style: none; }
-.orch-copy::-webkit-details-marker { display: none; }
-.orch-copy:hover { background: var(--hover); }
-.orch-copy:disabled { opacity: .6; cursor: default; }
-/* The filled button: the one action of a row or a task that moves it on. */
-.orch-copy.orch-primary { background: var(--btn); border-color: var(--btn); color: var(--on-btn); font-weight: 600; }
-.orch-copy.orch-primary:hover { background: var(--btn); filter: brightness(.94); }
-.orch-icon-button { width: 28px; padding: 0; border-color: transparent; background: none; color: var(--muted-ink); }
-/* A step bd refused: the button holds bd's words, which wrap on a line of their own. */
-.orch-copy.orch-refused { flex: 1 1 100%; height: auto; padding: 6px 8px; border-color: var(--blocked); color: var(--blocked);
-  background: var(--surface); line-height: 1.4; white-space: normal; overflow-wrap: anywhere; text-align: left; justify-content: flex-start; }
-.orch-row:has(> .orch-refused) { flex-wrap: wrap; padding-bottom: 6px; }
-.orch-row > .orch-refused { margin: 0 6px; }
-/* A menu opens under its button. Lifted by its shadow in light and by a lighter ground in dark. */
-.orch-menu { position: relative; flex: none; }
-.orch-menu-list { position: absolute; z-index: 10; top: calc(100% + 4px); right: 0; display: grid; gap: 1px;
-  width: max-content; max-width: min(320px, 80vw); padding: 4px; border-radius: var(--radius);
-  background: var(--s0); background: light-dark(var(--bg), var(--s0)); box-shadow: 0 8px 24px rgba(0, 0, 0, .22); }
-.orch-menu-list .orch-copy { justify-content: flex-start; height: auto; min-height: 28px; padding: 4px 8px; border: 0;
-  background: none; font-size: 13px; font-weight: 400; line-height: 1.4; text-align: left; white-space: normal; }
-.orch-menu-list .orch-copy:hover { background: var(--hover); }
-.orch-keys .orch-menu-list { gap: 8px; padding: 10px; font-size: 13px; white-space: nowrap; }
-.orch-keys .orch-menu-list > div { display: grid; grid-template-columns: 52px auto; align-items: center; gap: 10px; }
-.orch-keys dt { display: flex; gap: 4px; }
-.orch-graph { overflow: hidden; }
-.orch-board { overflow-x: auto; background-image: radial-gradient(circle, var(--dot-grid) 1px, transparent 1.2px);
-  background-size: 16px 16px; }
-.orch-board.orch-unavailable { display: grid; place-items: center; min-height: 96px; padding: 16px; text-align: center;
-  background-image: none; }
-.orch-canvas { position: relative; min-height: 190px; }
-.orch-edge-board { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; }
-.orch-edge-board path { fill: none; stroke: var(--edge); stroke-width: 1.2; }
-.orch-edge-board .edge-part { stroke-dasharray: 3 4; }
-.orch-edge-board .edge-on { stroke: var(--ink); stroke-width: 1.5; }
-.orch-node { display: grid; align-content: center; gap: 4px; position: absolute; min-width: 0; text-align: left;
-  padding: 8px 10px; border: 1px solid var(--line); border-radius: var(--control); background: var(--node);
-  line-height: 1.25; overflow: hidden; }
-.orch-node:hover { background: var(--selected); }
-.orch-node[aria-pressed="true"] { border-color: var(--ink); background: var(--selected); }
-.orch-node-meta { display: flex; align-items: center; gap: 6px; color: var(--muted-ink); white-space: nowrap; }
-.orch-node-meta .orch-icon { width: 14px; height: 14px; }
-.orch-node-title { font-weight: 500; font-size: 13px; overflow: hidden; display: -webkit-box;
-  -webkit-box-orient: vertical; -webkit-line-clamp: 2; }
-.orch-mark { --mark-ink: var(--queued); display: inline-flex; flex: none; color: var(--mark-ink); }
-.orch-mark[data-state="done"] { --mark-ink: var(--done); }
-.orch-mark:is([data-state="working"], [data-state="starting"], [data-state="in_review"]) { --mark-ink: var(--running); }
-.orch-mark[data-state="failed"] { --mark-ink: var(--blocked); }
-/* Needs you is a warning's colour, as a quiet claim is: it waits on the reader. */
-.orch-mark[data-state="needs_you"] { --mark-ink: var(--stale); }
-.orch-mark[data-state="ready"] { --mark-ink: var(--ready); }
-/* A state's word is in the text's colour; its colour is the icon's alone. */
-.orch-badge { align-items: center; gap: 4px; padding: 1px 8px 1px 6px; border: 1px solid var(--line); border-radius: 999px;
-  color: var(--ink); font-size: 12px; font-weight: 500; line-height: 1.5; }
-.orch-badge .orch-icon { width: 13px; height: 13px; color: var(--mark-ink); }
-/* A chip in a row or a node gives way to the title: its words end in an ellipsis, whole in its title. */
-:is(.orch-row-task, .orch-node-meta) .orch-badge { min-width: 0; max-width: 45%; }
-.orch-node-meta .orch-badge { max-width: 58%; }
-.orch-chip-text { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.orch-pull { margin-left: auto; padding: 0 5px; border: 1px solid var(--line-strong); border-radius: 4px;
-  font: 500 11px/1.5 var(--mono-font); color: var(--muted-ink); }
-.orch-pull-ready { background: var(--btn); border-color: var(--btn); color: var(--on-btn); font-weight: 600; }
-.orch-side { position: sticky; top: 16px; min-width: 0; }
-.orch-back { display: none; margin-bottom: 8px; border-color: transparent; background: none; }
-.orch-detail { display: grid; gap: 12px; max-height: calc(100vh - 32px); padding: var(--panel-padding); overflow-y: auto; }
-.orch-detail-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 8px; }
-.orch-detail h2 { font-size: 16px; line-height: 1.35; overflow-wrap: anywhere; text-wrap: balance; }
-.orch-facts { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; margin-top: -6px; font-size: 13px; }
-/* The action bar: each button beside the sentence that says what it changes. */
-.orch-actions { display: grid; gap: 8px; }
-.orch-action { display: grid; grid-template-columns: 128px minmax(0, 1fr); align-items: start; gap: 10px; }
-.orch-action:has(> .orch-refused) { grid-template-columns: minmax(0, 1fr); }
-.orch-action .orch-copy { width: 100%; }
-.orch-effect { padding-top: 5px; color: var(--muted-ink); font-size: 12px; line-height: 1.45; }
-/* A permission card: what the agent asks, exactly, above the Allow and Deny it answers with. */
-.orch-ask { display: grid; gap: 6px; padding: 10px; border: 1px solid var(--line-strong); border-radius: var(--control); }
-.orch-ask h3 { font-size: 13px; overflow-wrap: anywhere; }
-.orch-ask-shown { margin: 0; max-height: 320px; overflow: auto; padding: .6em; background: var(--canvas); border: 1px solid var(--line);
-  border-radius: var(--control); font: 12px/1.45 var(--mono-font); white-space: pre-wrap; overflow-wrap: anywhere; }
-.orch-ask-note { color: var(--muted-ink); font-size: 12px; line-height: 1.45; }
-.orch-description, .orch-field p { font-size: 13px; line-height: 1.5; max-width: 68ch; white-space: pre-wrap; overflow-wrap: anywhere; }
-.orch-field h3 { font-size: 13px; margin-bottom: 2px; }
-.orch-relations { display: grid; gap: 6px; font-size: 13px; }
-.orch-relation { display: grid; grid-template-columns: 96px minmax(0, 1fr); align-items: center; gap: 8px; min-height: 24px; }
-.orch-relation dt { color: var(--muted-ink); }
-.orch-relation dd { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; min-width: 0; }
-.orch-relation dd a { display: inline-flex; align-items: center; gap: 2px; text-underline-offset: 3px; overflow-wrap: anywhere; }
-.orch-relation dd a .orch-icon { width: 14px; height: 14px; }
-.orch-ref { display: inline-flex; align-items: center; height: 24px; padding: 0 8px; border: 1px solid var(--line);
-  border-radius: 999px; background: none; color: var(--ink); text-decoration: none; }
-.orch-ref:hover { background: var(--hover); }
-.orch-prog { display: inline-flex; align-items: center; gap: 8px; }
-.orch-prog progress { width: 72px; }
-progress { display: block; appearance: none; height: 4px; border: 0; border-radius: 4px; background: var(--hover); }
-progress::-webkit-progress-bar { background: var(--hover); border-radius: 4px; }
-progress::-webkit-progress-value { background: var(--ink); border-radius: 4px; }
-progress::-moz-progress-bar { background: var(--ink); border-radius: 4px; }
-.orch-when { display: flex; align-items: center; gap: 4px; }
-/* A held task with no update for as long as the sweep waits: the next refresh releases the claim. */
-.orch-stale { display: inline-flex; color: var(--stale); }
-.orch-stale .orch-icon { width: 14px; height: 14px; }
-.orch-section-bar { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap;
-  gap: 6px 12px; min-height: 48px; padding: 8px var(--panel-padding); }
-.orch-section-bar h2 { font-size: 14px; }
-.orch-section-meta { font-size: 12px; color: var(--muted-ink); }
-.orch-hint { padding: 10px var(--panel-padding) 12px; border-top: 1px solid var(--line); }
-.orch-spec { max-width: 920px; }
-.orch-spec .orch-nav { box-shadow: none; }
-.orch-spec .orch-back { display: inline-flex; margin: 0; }
-.orch-spec .orch-relation { display: block; }
-.orch-doc { padding: 6px var(--panel-padding) 18px; border-top: 1px solid var(--line); font-size: 14px; line-height: 1.6; }
-.orch-doc :is(h1, h2, h3) { margin: 1.1em 0 .4em; letter-spacing: -.01em; }
-.orch-doc h1 { font-size: 19px; }
-.orch-doc :is(p, ul, ol) { margin: .6em 0; }
-.orch-doc ul, .orch-doc ol { padding-left: 1.4em; }
-.orch-doc a { color: var(--accent); }
-.orch-doc pre { background: var(--canvas); border: 1px solid var(--line); border-radius: var(--control); padding: .7em; overflow-x: auto; }
-/* The hub: one row a repo, its counts in columns. */
-.orch-table { width: 100%; border-collapse: collapse; }
-.orch-table :is(th, td) { min-width: 0; padding: 8px; text-align: left; border-top: 1px solid var(--line); }
-.orch-table th { font-size: 12px; font-weight: 600; color: var(--muted-ink); }
-.orch-table :is(th, td):first-child { padding-left: var(--panel-padding); }
-.orch-table :is(th, td):last-child { padding-right: var(--panel-padding); text-align: right; }
-.orch-hub-scroll { overflow-x: auto; }
-.orch-table.orch-hub { min-width: 760px; }
-.orch-table.orch-hub th { white-space: nowrap; }
-.orch-table.orch-hub :is(th, td):nth-child(n+2) { text-align: right; font-size: 12px; }
-.orch-table.orch-hub td[colspan] { text-align: left; }
-.orch-table.orch-hub th .orch-mark { margin-right: 4px; vertical-align: -3px; }
-@media (max-width: 825px) {
-  .orch-main { padding: 16px 12px 24px; }
-  .orch-layout { grid-template-columns: minmax(0, 1fr); }
-  .orch-side { position: static; display: none; }
-  .orch-opened .orch-side { display: block; }
-  .orch-opened .orch-stack { display: none; }
-  .orch-back { display: inline-flex; }
-  .orch-detail { max-height: none; }
-}
-@media (max-width: 520px) {
-  .orch-row { flex-wrap: wrap; }
-  .orch-side-note { flex-basis: 100%; margin: -6px 0 8px; padding-left: calc(42px + var(--id-w, 3ch)); }
-}
-@media (hover: none) {
-  .orch-keys { display: none; }
-}
-@media (pointer: coarse) {
-  :is(.orch-run, .orch-ref, .orch-row-task, .orch-copy, .orch-display button) { min-height: 44px; }
-  .orch-ref, .orch-icon-button { min-width: 44px; justify-content: center; }
-}
-"""
 
 
 def _write(path: Path, text: str) -> None:
@@ -1024,12 +186,12 @@ def refresh(project: Path, path: Path | None = None, now: datetime | None = None
         _write(path.with_name(spec_page_name(spec)), spec_page(spec, source, beads, home, hub))
     for month in months(data):
         wanted.add(month_page_name(month))
-        _write(path.with_name(month_page_name(month)), page(data, project.name, month, hub))
+        _write(path.with_name(month_page_name(month)), view.page(data, project.name, month, hub))
     # A ticket no task names any more, and a month nothing closed in any more, lose their pages.
     for old in (*path.parent.glob("spec-*.html"), *path.parent.glob("done-*.html")):
         if old.name not in wanted:
             old.unlink()
-    _write(path, page(data, project.name, hub=hub))
+    _write(path, view.page(data, project.name, hub=hub))
     # Last: a snapshot says the page is current, so a write that failed above is done again.
     snapshot_path(path).write_text(text)
     return path
@@ -1131,11 +293,6 @@ def write_hub() -> Path:
     return path
 
 
-def _back_to_hub(hub: str) -> str:
-    """A page's link back to the hub, when `hub` names it; "" when the hub is not among av's pages."""
-    return f'<a class="orch-run" href="{escape(hub)}">{_icon("back")}Boards</a>' if hub else ""
-
-
 def registered() -> dict[Path, str]:
     """project -> the page id its board was last opened under, for each board page among av's pages
     whose file is still there. The page registry is the list: no second one is kept."""
@@ -1145,43 +302,3 @@ def registered() -> dict[Path, str]:
         if isinstance(subject, subjects.File) and is_page(path := Path(subject.path)) and path.is_file():
             found[path.parents[len(_DIR)]] = page_id  # a later row is a later opening
     return found
-
-
-def hub(repos: list[dict], written: datetime) -> str:
-    """The hub page over `repos`, each {project, url, data}: the repo's directory, the address of its
-    board page, and what `collect` shaped for it, or None when its tracker could not be read. The
-    counts are of every task in the tracker, by state in the legend's order."""
-    out = []
-    for repo in sorted(repos, key=lambda r: (r["project"].name, str(r["project"]))):
-        project, data = repo["project"], repo["data"]
-        name = escape(project.name)
-        if data is None:
-            cells = f'<td colspan="{len(_STATES) + 2}">Its tracker could not be read (<code>bd export</code> failed there).</td>'
-        else:
-            states = [task_state(i, data) for i in data["issues"]]
-            cells = "".join(f'<td class="orch-mono">{states.count(s)}</td>' for s in _STATES)
-            last = max((i.get("updated_at") or "" for i in data["issues"]), default="")
-            cells += f'<td class="orch-mono">{len(data["findings"])}</td><td>{_ago(last) or "—"}</td>'
-        # A link to another of av's pages: a click is the shell's to follow in the same tab — a
-        # framed page may not move the page around it — a modified one opens a tab of its own.
-        link = f'<a class="orch-ref" href="{escape(repo["url"])}" aria-label="Open the board of {name}">Open board</a>'
-        out.append(f'<tr><td><code translate="no" title="{escape(str(project))}">{name}</code></td>{cells}<td>{link}</td></tr>')
-    heads = "".join(f'<th scope="col">{_mark(s)}{_STATES[s]}</th>' for s in _STATES)
-    return f"""<!doctype html>
-<meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Boards</title>
-<style>{pages.colour_variables()}{_CSS}</style>
-<body>
-<main class="orch-main">
-<div class="orch-mast"><h1>Boards</h1></div>
-<section class="orch-panel">
-<div class="orch-section-bar"><h2>Repos</h2><span class="orch-section-meta">{len(out)} repo{"" if len(out) == 1 else "s"}</span></div>
-<div class="orch-hub-scroll"><table class="orch-table orch-hub"><thead><tr><th scope="col">Repo</th>{heads}<th scope="col">Findings</th>
-<th scope="col">Updated</th><th scope="col">Board</th></tr></thead><tbody>{"".join(out)}</tbody></table></div>
-<p class="orch-hint orch-small orch-muted">Written {_ago(written.isoformat())}; the server's board sweep writes it again, and so does <code>av board --all</code>.</p>
-</section>
-</main>
-<script>{_ago_js()}ago(); setInterval(ago, 60000);</script>
-</body>
-"""

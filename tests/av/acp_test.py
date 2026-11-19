@@ -156,7 +156,7 @@ def detail(task):
     issue = {"id": "p-1", "title": "t", "status": "in_progress", "priority": 2, "issue_type": "task", "metadata": run}
     data = board.shape(json.dumps(issue), "[]")
     data["agents"] = acp.statuses(task["project"])
-    return board.task_state(data["issues"][0], data), board._detail(data["issues"][0], data)
+    return board.task_state(data["issues"][0], data), board.panel._detail(data["issues"][0], data)
 
 
 def test_a_permission_request_puts_the_task_in_needs_you_with_the_request(fake, task):

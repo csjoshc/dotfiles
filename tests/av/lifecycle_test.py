@@ -17,7 +17,7 @@ from html import escape, unescape
 from pathlib import Path
 
 import pytest
-from avlib import act, board, passkey, pulls
+from avlib import act, board, passkey, pulls, render
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
@@ -434,7 +434,8 @@ def test_a_refresh_closes_a_task_whose_branch_pull_merged(world: World, fixes):
 
 
 def test_a_refresh_closes_a_task_whose_ticket_landed(world: World, fixes, monkeypatch: pytest.MonkeyPatch):
-    monkeypatch.setattr(board.render, "render_markdown", lambda path: "<h1>ticket</h1>")  # the ticket's own page
+    # red-first: exempt preservation; the test imports render itself, which the board package no longer does.
+    monkeypatch.setattr(render, "render_markdown", lambda path: "<h1>ticket</h1>")  # the ticket's own page
     ticket = world.root / "tickets" / "a.md"
     ticket.parent.mkdir()
     ticket.write_text('---\nid: A\nStage: "BUILD"\n---\n')
@@ -452,7 +453,8 @@ def test_a_refresh_closes_a_task_whose_ticket_landed(world: World, fixes, monkey
 
 
 def test_a_task_that_is_done_and_quiet_is_closed_and_not_released_as_well(world: World, fixes, monkeypatch: pytest.MonkeyPatch):
-    monkeypatch.setattr(board.render, "render_markdown", lambda path: "<h1>ticket</h1>")
+    # red-first: exempt preservation; the test imports render itself, which the board package no longer does.
+    monkeypatch.setattr(render, "render_markdown", lambda path: "<h1>ticket</h1>")
     (world.root / "a.md").write_text('---\nStage: "COMPLETE"\nLanded: "0a1b2c3 on feat/x"\n---\n')
     landed, merged = world.bd.create("landed", spec_id="a.md"), world.bd.create("merged", external_ref="gh-7")
     world.bd.run(f"bd update {landed} --claim")

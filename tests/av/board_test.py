@@ -11,7 +11,7 @@ from html.parser import HTMLParser
 from pathlib import Path
 
 import pytest
-from avlib import acp, act, board, pulls, terminal
+from avlib import acp, act, board, pulls, render, terminal
 from fake_bd import FakeBd
 
 pytestmark = pytest.mark.pure
@@ -172,7 +172,7 @@ def _bar(html: str) -> list[tuple[str, bool, str, str]]:
 
 
 def _detail_of(data: dict, bead: str) -> str:
-    return board._detail(next(i for i in data["issues"] if i["id"] == bead), data)
+    return board.panel._detail(next(i for i in data["issues"] if i["id"] == bead), data)
 
 
 # A few words of each action's sentence (board.ACTIONS), so a sentence beside the wrong button is caught.
@@ -261,7 +261,7 @@ def test_a_task_whose_branch_has_an_open_pull_is_in_review(tmp_path: Path, monke
     assert {bead: pull["number"] for bead, pull in data["pulls"].items()} == {"p-1": 30, "p-2": 41}
     task = data["issues"][0]
     assert board.task_state(task, data) == "in_review"
-    link = f'<dt>Pull request</dt><dd><a href="{_url(30)}" target="_blank" rel="noopener">PR #30' + board._icon("out") + "</a> open</dd>"
+    link = f'<dt>Pull request</dt><dd><a href="{_url(30)}" target="_blank" rel="noopener">PR #30' + board.parts._icon("out") + "</a> open</dd>"
     assert link in _detail_of(data, "p-1")
 
 
@@ -395,7 +395,7 @@ def test_copy_attach_command_says_why_it_is_disabled(tmp_path: Path, monkeypatch
         """Each task's Copy attach command as the board draws it: (disabled, the sentence beside it)."""
         got = board.collect(tmp_path)
         assert got is not None
-        html = {i["id"]: board._detail(i, got[1]) for i in got[1]["issues"]}
+        html = {i["id"]: board.panel._detail(i, got[1]) for i in got[1]["issues"]}
         out = {}
         for bead, detail in html.items():
             button = re.search(r'<button [^>]*data-av-ask="terminal"[^>]*>.*?<p class="orch-effect"[^>]*>([^<]+)</p>', detail)
@@ -469,7 +469,7 @@ def test_a_tasks_state_is_the_same_on_its_node_its_row_and_its_detail():
     data = _shape(issues, ready=["p-1"])
     data["agents"] = {"p-3": {"status": "working", "detail": "editing board.py"}}
     ids = {"p-1", "p-2", "p-3"}
-    graph, table = board._graph(data, "all", ids), board._table(data, "all", board.ordered(data, ids))
+    graph, table = board.view._graph(data, "all", ids), board.view._table(data, "all", board.ordered(data, ids))
     chip = r'data-state="([a-z_]+)" title="[^"]*">.*?<span class="orch-chip-text">([^<]+)</span>'
 
     def said(html: str, opened: str) -> tuple[str, str]:
@@ -575,7 +575,7 @@ def test_graph_puts_what_runs_first_in_the_first_column_and_names_nodes_by_bead(
         _issue("p-3", deps=[("p-1", "blocks")]),
     ]
     data = _shape(issues, ready=["p-1"])
-    html = board._graph(data, "all", {"p-1", "p-2", "p-2.1", "p-3"})
+    html = board.view._graph(data, "all", {"p-1", "p-2", "p-2.1", "p-3"})
     for bead, column, row in (("p-1", 0, 0), ("p-2", 1, 0), ("p-3", 1, 1), ("p-2.1", 2, 0)):
         assert f'id="n-all-{bead}" name="{bead}" data-task="{bead}" data-col="{column}" data-row="{row}"' in html
     # The script draws the edges: the page says which, and whether one blocks or is a part.
@@ -585,11 +585,12 @@ def test_graph_puts_what_runs_first_in_the_first_column_and_names_nodes_by_bead(
 
 
 def test_graph_says_so_when_nothing_depends_on_anything():
-    html = board._graph(_shape([_issue("p-1"), _issue("p-2")]), "all", {"p-1", "p-2"})
+    html = board.view._graph(_shape([_issue("p-1"), _issue("p-2")]), "all", {"p-1", "p-2"})
     assert "orch-node" not in html and "No dependencies between these tasks." in html
 
 
 def test_the_details_link_the_ticket_file_and_refresh_writes_that_page(tmp_path: Path, monkeypatch):
+    # red-first: exempt preservation; the test imports render itself, which the board package no longer does.
     (tmp_path / "tickets").mkdir()
     (tmp_path / "tickets" / "one.md").write_text("# One\n\n<script>x</script>\n")
     issues = [
@@ -599,7 +600,7 @@ def test_the_details_link_the_ticket_file_and_refresh_writes_that_page(tmp_path:
     ]
     answers = {"export": "\n".join(json.dumps(i) for i in issues), "ready": "[]"}
     monkeypatch.setattr(board.inputs, "_bd", lambda project, *args: answers[args[0]])
-    monkeypatch.setattr(board.render, "render_markdown", lambda path: "<h1>One</h1>")
+    monkeypatch.setattr(render, "render_markdown", lambda path: "<h1>One</h1>")
     page = board.refresh(tmp_path, tmp_path / "out" / "index.html")
     assert page is not None
     html = page.read_text()
@@ -642,7 +643,7 @@ def test_details_show_what_a_task_is_part_of_depends_on_and_is_required_by():
     ]
     data = _shape(issues, ready=["p-9", "p-8"])
     by_id = {i["id"]: i for i in data["issues"]}
-    child, blocker = board._detail(by_id["p-9.1"], data), board._detail(by_id["p-8"], data)
+    child, blocker = board.panel._detail(by_id["p-9.1"], data), board.panel._detail(by_id["p-8"], data)
     ref = '<button class="orch-ref" type="button" data-task="{}">'
     assert "<dt>Part of</dt><dd>" + ref.format("p-9") in child
     assert "<dt>Depends on</dt><dd>" + ref.format("p-8") in child and 'data-state="waiting"' in child
@@ -659,7 +660,7 @@ def test_ids_are_shown_without_the_prefix_they_all_share():
     # Two prefixes, or an id with none: every id is shown whole.
     assert _shape([_issue("proj-a1"), _issue("other-b2")])["prefix"] == ""
     assert _shape([_issue("proj-a1"), _issue("plain")])["prefix"] == ""
-    assert board._code("proj-a1", "proj-") == '<code translate="no" title="proj-a1">a1</code>'
+    assert board.parts._code("proj-a1", "proj-") == '<code translate="no" title="proj-a1">a1</code>'
 
 
 def test_the_done_view_lists_the_last_closed_first_and_no_more_than_it_shows(monkeypatch):
@@ -669,7 +670,7 @@ def test_the_done_view_lists_the_last_closed_first_and_no_more_than_it_shows(mon
     monkeypatch.setattr(board.state, "DONE_SHOWN", 3)
     data = _shape(issues)
     assert board.runs(data)[-1] == ("done", "Done", {"p-5", "p-4", "p-3"})
-    html = board._view(data, "done", "Done", {"p-5", "p-4", "p-3"}, hidden=False)
+    html = board.view._view(data, "done", "Done", {"p-5", "p-4", "p-3"}, hidden=False)
     assert [html.index(f'data-task="p-{n}"') for n in (5, 4, 3)] == sorted(html.index(f'data-task="p-{n}"') for n in (5, 4, 3))
     assert "last 3 of 5" in html and "orch-board" not in html
     # Nothing closed, or nothing live: the one list there is says it all.
@@ -697,7 +698,7 @@ def _done_board(tmp_path: Path, monkeypatch, shown=3, **more) -> Path:
     """The board of `_done_issues` as refresh writes it in the November they closed in, its Done view
     listing `shown` of the five: the page."""
     monkeypatch.setattr(board.state, "DONE_SHOWN", shown)
-    monkeypatch.setattr(board.render, "render_markdown", lambda path: "<h1>ticket</h1>")
+    monkeypatch.setattr(render, "render_markdown", lambda path: "<h1>ticket</h1>")
     _answers(monkeypatch, *_done_issues(**more))
     page = board.refresh(tmp_path, tmp_path / "out" / "index.html", _NOON)
     assert page is not None
@@ -786,12 +787,12 @@ def test_details_say_when_a_task_last_moved():
     ]
     data = _shape(issues)
     by_id = {i["id"]: i for i in data["issues"]}
-    running = board._detail(by_id["p-run"], data)
+    running = board.panel._detail(by_id["p-run"], data)
     # The last move of a held task is marked, so the page can flag one that has gone quiet.
     assert 'Updated <span class="orch-stale" hidden>' in running
     assert '<time class="ago" datetime="2026-11-03T00:00:00Z" data-running>' in running
     # One time a task: its last move, which for a closed one is when it closed.
-    assert 'Closed <time class="ago" datetime="2026-11-04T00:00:00Z">' in board._detail(by_id["p-done"], data)
+    assert 'Closed <time class="ago" datetime="2026-11-04T00:00:00Z">' in board.panel._detail(by_id["p-done"], data)
 
 
 def test_a_view_with_no_tasks_says_how_to_add_one():
@@ -837,9 +838,9 @@ def test_details_link_the_pull_a_bead_tracks_and_say_its_state(tmp_path: Path, m
     assert calls == [tmp_path]
     assert data["pulls"]["p-1"] == {"number": 417, "state": "merged", "url": "https://github.com/o/r/pull/417"}
     by_id = {i["id"]: i for i in data["issues"]}
-    link = '<dt>Tracks</dt><dd><a href="https://github.com/o/r/pull/{0}" target="_blank" rel="noopener">PR #{0}' + board._icon("out") + "</a> {1}</dd>"
-    assert link.format(417, "merged") in board._detail(by_id["p-1"], data)
-    assert link.format(12, "draft") in board._detail(by_id["p-2"], data)
+    link = '<dt>Tracks</dt><dd><a href="https://github.com/o/r/pull/{0}" target="_blank" rel="noopener">PR #{0}' + board.parts._icon("out") + "</a> {1}</dd>"
+    assert link.format(417, "merged") in board.panel._detail(by_id["p-1"], data)
+    assert link.format(12, "draft") in board.panel._detail(by_id["p-2"], data)
 
 
 def test_a_pull_that_merges_moves_the_snapshot(tmp_path: Path, monkeypatch):
@@ -857,11 +858,11 @@ def test_a_ref_gh_does_not_know_is_shown_as_written(tmp_path: Path, monkeypatch)
     issues = [_issue("p-1", external_ref="gh-999"), _issue("p-2", external_ref="jira-9")]
     _, data, _ = _tracked(tmp_path, monkeypatch, issues, [_pull(417)])
     by_id = {i["id"]: i for i in data["issues"]}
-    assert "<dt>Tracks</dt><dd><code>gh-999</code></dd>" in board._detail(by_id["p-1"], data)
-    assert "<dt>Tracks</dt><dd><code>jira-9</code></dd>" in board._detail(by_id["p-2"], data)
+    assert "<dt>Tracks</dt><dd><code>gh-999</code></dd>" in board.panel._detail(by_id["p-1"], data)
+    assert "<dt>Tracks</dt><dd><code>jira-9</code></dd>" in board.panel._detail(by_id["p-2"], data)
     # Data shaped without collect (no gh answer at all) renders the same way.
     bare = _shape(issues)
-    assert "<dt>Tracks</dt><dd><code>gh-999</code></dd>" in board._detail(bare["issues"][0], bare)
+    assert "<dt>Tracks</dt><dd><code>gh-999</code></dd>" in board.panel._detail(bare["issues"][0], bare)
 
 
 def _collected(tmp_path: Path, monkeypatch, issues, now, listed=(), takes=None):
@@ -969,7 +970,7 @@ def test_a_finding_with_no_bead_or_no_command_still_gets_a_row(tmp_path: Path, m
     ]
     _, data = _collected(tmp_path, monkeypatch, issues, _NOON)
     assert [(f["bead"], f["rule"]) for f in data["findings"]] == [("p-1", "missing-ticket"), ("", "old-closed")]
-    view = board._view(data, "attention", "Needs attention", {"p-1"}, hidden=False)
+    view = board.view._view(data, "attention", "Needs attention", {"p-1"}, hidden=False)
     # One copy button: the missing ticket has no command, and the old beads have no task to select.
     assert view.count("data-copy=") == 1 and 'data-copy="bd export -o .agent-local/archive/beads/2026-11-16.jsonl"' in view
     assert view.count('class="orch-row-task"') == 1
@@ -1089,10 +1090,10 @@ def test_a_fix_button_says_what_it_runs(tmp_path: Path, monkeypatch):
     ]
     _, data = _collected(tmp_path, monkeypatch, issues, _NOON, [_pull(417)])
     # A merge runs nothing by itself: the panel shows the pull, and its Confirm merges.
-    assert _buttons(board._detail(data["issues"][0], data))[0] == ("merge", "Merge", "Merge the pull request of p-run: the panel asks you to confirm")
+    assert _buttons(board.panel._detail(data["issues"][0], data))[0] == ("merge", "Merge", "Merge the pull request of p-run: the panel asks you to confirm")
     # A fix on a Needs attention row runs its own verb: a reclaim, because only it releases a claim
     # another actor holds.
-    view = board._view(data, "attention", "Needs attention", set(), hidden=False)
+    view = board.view._view(data, "attention", "Needs attention", set(), hidden=False)
     assert _buttons(view) == [("reclaim", "Reclaim", "Reclaim p-run: runs bd now")]
 
 
@@ -1106,7 +1107,7 @@ def test_a_merge_button_is_offered_for_an_open_pull_and_carries_the_bead_only(tm
     _, data = _collected(tmp_path, monkeypatch, issues, _NOON, [_pull(417), _pull(12, draft=True), _pull(9, "MERGED")])
     merges: dict[str, list[tuple[dict, str]]] = {}
     for issue in data["issues"]:
-        found = re.findall(r'<button ([^>]*data-av-ask="merge"[^>]*)>([^<]*)</button>', board._detail(issue, data))
+        found = re.findall(r'<button ([^>]*data-av-ask="merge"[^>]*)>([^<]*)</button>', board.panel._detail(issue, data))
         merges[issue["id"]] = [(dict(re.findall(r'([\w-]+)="([^"]*)"', attributes)), text) for attributes, text in found]
     assert merges["p-draft"] == merges["p-merged"] == []
     [(held, text)] = merges["p-open"]
@@ -1120,17 +1121,17 @@ def test_a_task_with_an_open_pull_has_a_filled_merge_button_in_its_row_and_its_d
     live = {"status": "in_progress", "updated_at": "2026-11-16T09:00:00Z"}
     issues = [_issue("p-open", external_ref="gh-417", **live), _issue("p-draft", external_ref="gh-12", **live), _issue("p-none", **live)]
     _, data = _collected(tmp_path, monkeypatch, issues, _NOON, [_pull(417), _pull(12, draft=True)])
-    table = board._table(data, "all", board.ordered(data, {i["id"] for i in data["issues"]}))
+    table = board.view._table(data, "all", board.ordered(data, {i["id"] for i in data["issues"]}))
     rows = dict(re.findall(r'<li class="orch-row">.*?data-task="([^"]+)"(.*?)</li>', table, re.S))
     button = re.compile(r'<button class="orch-copy orch-primary" type="button" data-av-ask="merge" data-bead="([^"]+)"[^>]*>Merge</button>')
     # Only the row whose pull can be merged has the button, and it is the filled one: the action of the row.
     assert {bead: button.findall(row) for bead, row in rows.items()} == {"p-open": ["p-open"], "p-draft": [], "p-none": []}
     by_id = {i["id"]: i for i in data["issues"]}
-    assert button.findall(board._detail(by_id["p-open"], data)) == ["p-open"]
+    assert button.findall(board.panel._detail(by_id["p-open"], data)) == ["p-open"]
     # Still the bead and nothing that names a pull: the server finds it by the tracker's own ref.
     assert "417" not in button.findall(rows["p-open"])[0]
     # In the graph the task with something to merge is marked on its node, and a draft is marked as one.
-    graph = board._graph({**data, "edges": [("p-open", "p-none", "blocks"), ("p-draft", "p-none", "blocks")]}, "all", set(by_id))
+    graph = board.view._graph({**data, "edges": [("p-open", "p-none", "blocks"), ("p-draft", "p-none", "blocks")]}, "all", set(by_id))
     assert '<span class="orch-pull orch-pull-ready" title="PR #417, ready to merge">PR #417 · merge</span>' in graph
     assert '<span class="orch-pull" title="PR #12, a draft">PR #12 · draft</span>' in graph and graph.count('class="orch-pull') == 2
 
@@ -1147,7 +1148,7 @@ def test_only_findings_with_a_safe_fix_offer_an_ask(tmp_path: Path, monkeypatch)
     ]
     _, data = _collected(tmp_path, monkeypatch, issues, _NOON, [_pull(417, "MERGED")])
     assert [f["rule"] for f in data["findings"]] == ["merged", "stale-claim", "parent-done", "missing-ticket", "stale-claim", "old-closed"]
-    view = board._view(data, "attention", "Needs attention", set(), hidden=False)
+    view = board.view._view(data, "attention", "Needs attention", set(), hidden=False)
     assert _asks(view) == [
         ("close", "p-1", 'bd close p-1 --reason "PR #417 merged"'),
         ("reclaim", "p-2", "bd reclaim --id p-2"),
@@ -1321,12 +1322,13 @@ def test_the_hub_escapes_repo_names():
 def test_the_board_and_its_month_and_ticket_pages_link_back_to_the_hub(tmp_path: Path, monkeypatch):
     """Each page a board holds carries a link to the hub's address when `refresh` has one to pass —
     the hub is among av's pages — and no link when it is not."""
+    # red-first: exempt preservation; the test imports render itself, which the board package no longer does.
     hub = "http://hub-id.localhost:7531/p/h.sig/"
     data = _shape([_issue("p-1"), _issue("p-2", status="closed", closed_at="2026-11-05T00:00:00Z")])
     boards = f'<a class="orch-run" href="{hub}">'
     for html in (board.page(data, "proj", hub=hub), board.page(data, "proj", month="2026-11", hub=hub)):
         assert boards in html and ">Boards</a>" in html
-    monkeypatch.setattr(board.render, "render_markdown", lambda path: "<h1>ticket</h1>")
+    monkeypatch.setattr(render, "render_markdown", lambda path: "<h1>ticket</h1>")
     spec = tmp_path / "spec.md"
     spec.write_text("# t\n")
     ticket = board.spec_page("spec.md", spec, ["p-1"], hub=hub)
@@ -1425,7 +1427,7 @@ def test_a_refresh_that_failed_to_write_the_page_is_done_again(tmp_path: Path, m
     assert page is not None
     answers["export"] = json.dumps(_issue("p-1", title="second name"))
     with monkeypatch.context() as broken:
-        broken.setattr(board, "page", lambda *args, **kwargs: 1 / 0)
+        broken.setattr(board.view, "page", lambda *args, **kwargs: 1 / 0)
         with pytest.raises(ZeroDivisionError):
             board.refresh(tmp_path)
     board.refresh(tmp_path)
