@@ -560,6 +560,11 @@ Register it once with `dt vault add ~/notes`; a vault per project also registers
   WSL: run `agent-browser install` for Chrome for Testing; its NSS and audio dependencies are in `wsl/packages.apt`. Verify an actual `open` and `snapshot -i`; the quick doctor can miss missing shared libraries.
   WSLg supports `--headed`. The SSO path is a separate Linux profile, `--headed --profile <private-linux-directory>`, signed in by the owner when needed; it does not inherit Windows Chrome authentication.
   Native Windows public-page automation is verified. Named Windows profile copying timed out on 0.41.0, so Windows SSO reuse remains unverified (see `PARITY.md`); do not export cookies or open a remote-debugging port as an automatic fallback.
+- Web platform guidance for the `ui` skill is the `modern-web-guidance` CLI (https://github.com/GoogleChrome/modern-web-guidance, Apache-2.0): about 200 guides and a local search index, offline once installed.
+  It is one npm install under `~/.local`, pinned by `MWG_VERSION` in `utils/lib/common.sh` (`mwg_install`, run by `bootstrap.sh` and the Linux setup); `dt` reports a missing install or another version, and `dt setup` installs the pin.
+  A bump is an edit to `MWG_VERSION` in a PR, to a release at least 7 days old.
+  Its upstream skill and agent plugins are not installed: they run `npx modern-web-guidance@latest` on every query, so nothing stays pinned, and add a second always-on frontend skill beside `ui`.
+  It sends each search query, guide id and the detected agent to Google unless `DISABLE_TELEMETRY=1`, which `zsh/zshrc` and `wsl/zshrc` export; a harness started outside those shells does not get it.
 - `gh` has two accounts on the reference machine; details in `~/.agent-local/memory.md`, never here.
 
 ## Secrets
