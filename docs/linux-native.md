@@ -133,4 +133,4 @@ The Rex socket returns after reboot; live tmux and Rex jobs require a fresh star
 - On a headless host, verify new SSH logins before considering any change to network access or a reboot.
 
 The [native Linux roadmap](./linux-native-plan.md) covers future desktop and recovery work.
-The [always-on Pi agent host](./linux-pi-host.md) records this host's decisions and its open steps: Rex on Linux, the `BOM.md` host steps, and the acceptance run.
+The [always-on Pi agent host](./linux-pi-host.md) records the deployment status and tracks the Rex configuration on Linux, host drift checks, zram, and Pi acceptance.
