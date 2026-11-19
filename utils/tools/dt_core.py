@@ -14,8 +14,8 @@ ACTIVATE_KINDS = ("none", "reload", "rerun", "restart", "newshell")
 RISKS = ("safe", "ask")
 SHARED_SCRIPTS = ("utils/lib/check.sh",)  # the check dispatcher belongs to no single component
 OUTPUT_LIMIT = 2048  # bytes of non-problem check output kept in the plan
-# Keep nested WSL planner problems visible in native Windows dt.
-PROBLEM_LINE = re.compile(r"(FAIL|WARN|ERROR|DRIFT|MISSING|BROKEN|WRONG|conflict|SHADOW|REPLACED|BUILD|LONG|"
+# Keep Homebrew bundle diagnostics and nested WSL planner problems visible.
+PROBLEM_LINE = re.compile(r"(FAIL|WARN|ERROR|DRIFT|MISSING|BROKEN|WRONG|conflict|SHADOW|REPLACED|BUILD|LONG|→|"
                           r"unknown|changed|drift|pending-activation)(\s|$)")
 PROBLEM_CAP = 200  # problem lines kept per component
 MORE_LINE = re.compile(r"\.\.\. (\d+) more")

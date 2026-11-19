@@ -49,6 +49,18 @@ means `["utils/lib/check.sh", "base-links"]`.
 The `herdr-reviewr` component (Mac) is report only: it skips a machine without the reviewr plugin and prints the pinned reinstall command for an off-pin one.
 `dt up` never runs that command, because it is a networked third-party build.
 The `rex` component (Mac) is skipped until `dt setup --rex` has linked `~/.config/rex/init.lua`; then it checks the link, the app settings and `rex config check`, and `dt up rex` reloads the config after a pull changes `rex/`.
+On native Linux, four read-only rows report host health.
+
+- `linux-tailscale` checks that the daemon is running and Tailscale SSH is enabled.
+- `linux-rex` checks the Rex user socket and linger.
+- `linux-paseo` checks the Paseo user service, linger, and the Node path in the managed unit.
+- `linux-host` reports failed user units on systemd hosts and shows RAM, swap, disk and inode headroom.
+
+Service rows are skipped when the corresponding tool is absent or Paseo is yet to be configured.
+Headroom figures are informational.
+`dt` never repairs these four rows.
+Check an AV tunnel from its client with `dt remote --check '<board-url>'`.
+
 The `orca` component (Mac, with the app installed) has no check: `dt` lists it with its hint, and `dt setup --orca` applies it (`BOM.md`, Orca).
 Claude and OMP include pack-declared profiles; select an OMP profile with `OMP_PROFILE` or `omp --profile <name>`.
 

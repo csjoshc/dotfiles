@@ -25,6 +25,69 @@
    }
   },
   {
+   "id": "linux-host",
+   "title": "Native Linux host health",
+   "platforms": [
+    "linux"
+   ],
+   "owns": [],
+   "check": "linux-host",
+   "apply": null,
+   "activate": {
+    "kind": "none",
+    "safe": true,
+    "hint": "inspect failed user units with systemctl --user --failed"
+   }
+  },
+  {
+   "id": "linux-paseo",
+   "title": "Paseo user service",
+   "platforms": [
+    "linux"
+   ],
+   "owns": [],
+   "installed": "linux-paseo-installed",
+   "check": "linux-paseo",
+   "apply": null,
+   "activate": {
+    "kind": "none",
+    "safe": true,
+    "hint": "inspect with systemctl --user status paseo.service; run dt setup --no-packages --no-sync to refresh the unit"
+   }
+  },
+  {
+   "id": "linux-rex",
+   "title": "Rex personal server socket",
+   "platforms": [
+    "linux"
+   ],
+   "owns": [],
+   "installed": "linux-rex-installed",
+   "check": "linux-rex",
+   "apply": null,
+   "activate": {
+    "kind": "none",
+    "safe": true,
+    "hint": "run rex server install; inspect with systemctl --user status rex.socket"
+   }
+  },
+  {
+   "id": "linux-tailscale",
+   "title": "Tailscale SSH",
+   "platforms": [
+    "linux"
+   ],
+   "owns": [],
+   "installed": "linux-tailscale-installed",
+   "check": "linux-tailscale",
+   "apply": null,
+   "activate": {
+    "kind": "none",
+    "safe": true,
+    "hint": "inspect with tailscale status; run dt remote --serve to enable Tailscale SSH"
+   }
+  },
+  {
    "id": "herdr-runtime",
    "title": "Herdr Linux runtime (manual prerequisite)",
    "platforms": [

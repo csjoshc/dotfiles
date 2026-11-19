@@ -4,8 +4,17 @@ tags: [linux, setup]
 # Headless Ubuntu development host
 
 The native bootstrap supports Ubuntu 24.04 or newer on arm64 and x86-64.
-The first host is a Raspberry Pi 400 with 4 GB RAM, Ubuntu Server 26.04.1 arm64 and a microSD boot disk.
+The first host is a Raspberry Pi 400 with 4 GB RAM, Ubuntu Server 26.04.1 arm64 and a USB SATA SSD boot disk.
 Keep the checkout and agent credentials on the Pi, and use remote terminals from the other machines.
+
+## Pi 400 boot disk
+
+Keep the original microSD card out of the Pi during normal use and retain it as a fallback boot disk.
+Keep the SSD's FAT boot volume labeled `SYSTEM-BOOT` so cloud-init's NoCloud datasource finds the Wi-Fi seed files.
+Ubuntu mounts `/boot/firmware` by UUID, so a successful mount alone does not confirm seed discovery.
+
+After changing the boot disk, cold boot with the card removed.
+Confirm both `/` and `/boot/firmware` are on the SSD, then reconnect over Tailscale SSH, Rex, and Paseo.
 
 ## Bootstrap
 
@@ -64,6 +73,7 @@ Leave the relay off.
 If you previously started Paseo by hand, run `paseo daemon stop` before switching to systemd.
 Run `dt setup --no-packages --no-sync` as the SSH user to enable and start the service once the configuration exists.
 On later boots, systemd runs Paseo before login and retries failed starts while the Tailscale address comes up.
+Run `dt` to see `linux-paseo` and the `linux-host` row for failed user units and headroom.
 Use `systemctl --user status paseo.service` and `journalctl --user -u paseo.service` to inspect it.
 In Paseo for Android, add a direct connection using that address, port and password while connected to Tailscale.
 A plain SSH shell is still available using the Pi's Linux account, which may differ from the client machine's account.
@@ -86,19 +96,22 @@ rex --timeout 30s server status
 ```
 
 Expect `Linger=yes` and an enabled, active socket.
+The `linux-rex` row in `dt` checks these settings.
 The personal UNIX socket is reached through the existing OpenSSH connection over the tailnet.
 Restrict SSH to intended clients in the tailnet policy and keep the tested OpenSSH route available for recovery.
 The Rex setup needs no public port or additional Tailscale node.
 [Upstream SSH access](https://www.superlogical.com/rex/docs/linux/remote-access#ssh)
 
-On the Mac, join the Pi's tailnet and run `dt remote` to install the verified `pi-av` SSH alias and start the browser tunnel.
-The repo's Mac Rex config declares **Pi 400** at `ssh://pi-av`.
+Join the Pi's tailnet and run `dt remote` to install the verified `pi-400` SSH alias and start the browser tunnel.
+From WSL, the command configures the alias for both Linux `ssh` and Windows `ssh.exe`.
+The repo's Mac Rex config declares **Pi 400** at `ssh://pi-400`.
+Run `dt remote` again to update a previous installation, and change any manually saved Rex endpoint to `ssh://pi-400`.
 Run `rex config reload` if Rex was already running, then select **Pi 400**.
 Use matching Rex preview builds that support `rex.host`.
 The official Rex CLI on Windows or Linux can list and control the same Rex sessions from a WezTerm or Herdr shell:
 
 ```sh
-rex -S ssh://user@pi-tailnet-name ls
+rex -S ssh://pi-400 ls
 ```
 
 Rex for Mac renders Rex blocks. The CLI exposes session and block operations.
@@ -124,6 +137,35 @@ rex -S ssh://user@pi-tailnet-name new pi-dev -- tmux new-session -A -s dev
 Both frontends now show the same Pi tmux panes and processes.
 Use tmux's Ctrl+B, D to detach. Reopen either client and confirm the job and scrollback are still present.
 The Rex socket returns after reboot; live tmux and Rex jobs require a fresh start after a host restart.
+
+## Rebuild after a disk failure
+
+The Pi has no backup, so recovery from a failed boot disk is a rebuild from a blank disk.
+A disk failure destroys what exists only on the Pi: unpushed branches, dirty worktrees, `.agent-local/` files and agent session history.
+Push work that matters before you leave it there.
+
+1. Install Ubuntu Server arm64 on the new disk ([Pi 400 boot disk](#pi-400-boot-disk)).
+   Put the Wi-Fi seed files on a FAT boot volume labeled `SYSTEM-BOOT`.
+   Give the system the login account in `user` and the machine name that starts `host` in the [checked-in Pi profile](../av/remote-host.json).
+2. In the Tailscale admin console, remove the failed disk's node before the rebuilt Pi joins.
+   Then install Tailscale and run `tailscale up --ssh`.
+   A Pi that joins while the old node still holds its name gets a `-1` name, which `dt remote --serve` refuses.
+   [Tailscale machine names](https://tailscale.com/kb/1098/machine-names)
+3. Revoke the Pi's old GitHub token, issue a new fine-grained one, and clone this repo into `~/dotfiles`.
+4. Run `bash bootstrap-linux.sh`, then `dt` ([Bootstrap](#bootstrap)), then `dt remote --serve` ([av pages](#av-pages)).
+5. Install Rex and run `rex server install` ([Rex personal server](#rex-personal-server)).
+6. Run `paseo daemon set-password`, set `daemon.listen` to the rebuilt node's Tailscale IPv4 address, then run `dt setup --no-packages --no-sync` ([Paseo over Tailscale](#paseo-over-tailscale)).
+   That address can differ from the old one, so update the connection saved in Paseo for Android as well.
+7. Sign in to Codex, OpenCode and Freebuff on the Pi.
+8. Run `qwen-38 connect <Windows Serve URL>`, then `qwen-38 status` ([Qwen inference endpoint](../BOM.md#qwen-inference-endpoint)).
+9. On each client, run `dt remote` again, then `dt remote --check '<board-url>'`.
+   The rerun replaces the host keys pinned for `pi-400`; until then the client refuses the rebuilt Pi.
+10. On the Pi, run `dt` and expect no drift.
+
+The failed disk held its credentials unencrypted.
+Revoke the old GitHub token and remove the old Tailscale node.
+Sign out the old Codex, OpenCode and Freebuff logins, and replace the Paseo daemon password.
+Do this even when the rebuild reuses nothing from that disk.
 
 ## Acceptance
 

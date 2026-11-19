@@ -25,8 +25,9 @@ from urllib.parse import SplitResult, urlsplit
 import host_platform
 
 ROOT = Path(__file__).resolve().parents[2]
-ALIAS = "pi-av"
+ALIAS = "pi-400"
 INCLUDE = "Include ~/.ssh/dt-remote/ssh_config"
+WINDOWS_INCLUDE = "Include dt-remote/ssh_config"
 READY = b"dt-remote-ready"
 HOST_KEY = re.compile(r"(ssh-ed25519|ssh-rsa|ecdsa-sha2-nistp(?:256|384|521)) [A-Za-z0-9+/]+={0,2}")
 
@@ -62,8 +63,8 @@ def parser() -> argparse.ArgumentParser:
     return result
 
 
-def tailscale_json(*args: str) -> dict[str, Any]:
-    command = "tailscale.exe" if sys.platform == "win32" else "tailscale"
+def tailscale_json(*args: str, windows: bool = False) -> dict[str, Any]:
+    command = "tailscale.exe" if windows or sys.platform == "win32" else "tailscale"
     env = None
     if sys.platform == "darwin":
         command = shutil.which(command) or "/Applications/Tailscale.app/Contents/MacOS/Tailscale"
@@ -105,16 +106,17 @@ def write_config(path: Path, contents: str) -> None:
         temp.unlink(missing_ok=True)
 
 
-def prepare(profile: Profile, state: Path, mac: bool) -> None:
-    keys = known_hosts(tailscale_json("status", "--json"), profile.host)
+def prepare(profile: Profile, state: Path, here: str) -> None:
+    keys = known_hosts(tailscale_json("status", "--json", windows=here == "wsl"), profile.host)
     state.mkdir(mode=0o700, parents=True, exist_ok=True)
     write_config(state / "known_hosts", keys)
     write_config(state / "ssh_config", ssh_config(profile, state))
-    if mac:
+    if here in {"mac", "windows", "wsl"}:
+        include = WINDOWS_INCLUDE if here == "windows" else INCLUDE
         config = state.parent / "config"
         text = config.read_text(encoding="utf-8") if config.exists() else ""
-        if not text.startswith(INCLUDE + "\n"):
-            write_config(config.resolve(), INCLUDE + "\n" + text)
+        if not text.startswith(include + "\n"):
+            write_config(config.resolve(), include + "\n" + text)
 
 
 def ssh_tunnel(profile: Profile, state: Path, client: str) -> list[str]:
@@ -242,7 +244,6 @@ def start_tunnel(profile: Profile, state: Path, here: str) -> None:
         if not ready(state):
             wait_for_tunnel(state, None)
         return
-    prepare(profile, state, mac=here == "mac")
     with tunnel_lock(state, create=True) as available:
         if available:
             # A stop requested after the worker takes its lock must survive startup.
@@ -313,6 +314,7 @@ def viewer(args: argparse.Namespace, profile: Profile, state: Path, here: str) -
         stop_tunnel(state)
         print(f"{profile.host}: stopped")
     else:
+        prepare(profile, state, here)
         start_tunnel(profile, state, here)
         if args.check:
             check_board(profile, args.check)
@@ -332,6 +334,8 @@ def main(argv: list[str], here: str) -> int:
                 raise ValueError("--serve runs on the Linux AV host")
             serve(profile)
         elif here == "wsl":
+            if not (args.status or args.stop):
+                prepare(profile, Path.home() / ".ssh" / "dt-remote", here)
             script = subprocess.check_output(["wslpath", "-w", __file__], text=True, timeout=5).strip()
             return subprocess.call(["python.exe", "-B", script, *argv])
         else:

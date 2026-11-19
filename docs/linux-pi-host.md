@@ -21,6 +21,7 @@ What remains is the Rex configuration running on Linux, the `BOM.md` host steps 
 | Credentials | Issued for the Pi only: a fine-grained GitHub token, agent logins made on the Pi, no packs, no vault | No disk encryption, so the Pi can reboot unattended |
 | Host steps | An ordered `BOM.md` section with read-only `dt` checks, not a root script | Same as the Herdr and Rex prerequisites; one-time setup gets no tests |
 | Reboot | The Rex server returns; running agents are lost | No resume policy yet |
+| Disk failure | A [rebuild from a blank disk](./linux-native.md#rebuild-after-a-disk-failure); nothing on the Pi is backed up | Work that matters is pushed, and credentials are reissued, not restored |
 | Tests on the Pi | Single test files and `test-impact run` are expected to work; one `tests/run.sh --fast` is timed and its failures listed | Four older cores and storage are the limit, not memory. Not measured yet |
 
 The Pi never hosts a model; `qwen-38 auto-up` does nothing without model files.
@@ -32,6 +33,8 @@ The Pi never hosts a model; `qwen-38 auto-up` does nothing without model files.
 - Codex, OpenCode and the Paseo CLI install from npm into `~/.local/bin` under a minimum-release-age window.
 - Freebuff builds from source in the bootstrap (`freebuff/build-herdr.sh`), with its launcher in `~/.local/bin` and its agent templates linked into `~/.agents`.
 - `linux-base`, `linux-harness` and `python-tooling` are the `dt` components for the host.
+- `dt setup` writes and enables `paseo.service` when configured.
+- `dt remote` opens the AV tunnel from a tailnet client.
 
 ## Steps
 
@@ -43,7 +46,8 @@ Each remaining step is one branch and merges on its own.
    `utils/lib/rex.sh` and `rex_status` write and check app settings only on macOS, behind an explicit check.
    Acceptance: a Linux test beside `tests/bootstrap/rex_setup_test.py`; the watcher and notify-router tests with a Linux input; every Mac Rex test unchanged.
 2. **Host steps, drift checks and docs.**
-   The `BOM.md` section below, three `dt` components with no apply (Tailscale with SSH, linger, Rex server), `PARITY.md` and the native Linux pages.
+   `dt` has four read-only rows: `linux-tailscale`, `linux-rex`, `linux-paseo` and `linux-host`.
+   The `BOM.md` host section remains open.
 3. **Acceptance on the Pi**, with the output recorded in the pull request that marks the BOM section verified.
 
 ## Host steps for `BOM.md`
@@ -55,14 +59,20 @@ Each gets a command and a check when step 2 writes the section.
 3. OpenSSH stays enabled for recovery; port 22 must be closed from a LAN device off the tailnet and restricted to intended clients in the tailnet policy.
 4. Tailnet policy: the Macs and the Android device to the Pi on 22, the Pi to the Windows host on its Serve port, and no broad allow-all grant left in place.
 5. Clone, then `bootstrap-linux.sh`.
-6. The Rex package (`install.sh --channel preview`, after reading its `--dry-run`), `loginctl enable-linger`, `rex server install`.
-7. The Paseo daemon: `paseo daemon set-password`, `daemon.listen` on the Tailscale address at port 6767, `paseo daemon start` ([Paseo over Tailscale](./linux-native.md#paseo-over-tailscale)).
+6. Install the Rex package and run `rex server install` as the SSH user.
+   The command installs the personal socket (`rex.socket`) and enables user lingering.
+7. Run `paseo daemon set-password` and configure `daemon.listen` on the Tailscale address at port 6767.
+   Run `dt setup --no-packages --no-sync` to write and enable `paseo.service`.
+   See [Paseo over Tailscale](./linux-native.md#paseo-over-tailscale).
 8. zram.
 9. Sign in to Codex, OpenCode and Freebuff on the Pi; `freebuff login` prints a URL to open on another machine.
 10. Pi-only credentials, and the list for a lost Pi: revoke the token, sign out the agent logins, remove the Tailscale node.
+    See [Rebuild after a disk failure](./linux-native.md#rebuild-after-a-disk-failure).
 11. `qwen-38 connect <Windows Serve URL>`, then `qwen-38 status`.
 12. Automatic updates: when reboots happen, and that running agents are lost.
-13. On each Mac: **Add Remote Host…** in Rex with `ssh://<user>@<pi-tailnet-name>`.
+13. On each Mac, run `dt remote` to install the Pi's SSH alias.
+    The repo's Mac Rex config declares **Pi 400** using that alias.
+    See [Rex personal server](./linux-native.md#rex-personal-server) for the endpoint.
 
 ## Acceptance on the Pi
 
