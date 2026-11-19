@@ -134,7 +134,7 @@ def findings(data: dict, now: datetime) -> list[dict]:
         # A parent whose pull request is open waits for the merge, and the merge closes it: `todo.py link`
         # opens a plan's epic again for that.
         waits = pull is not None and pull["state"] in ("open", "draft")
-        done = live and kids and not waits and not any(status[k] in LIVE for k in kids)
+        done = live and bool(kids) and not waits and not any(status[k] in LIVE for k in kids)
         if closing:
             find(bead, *closing)
         # A parent with every child closed gets parent-done's one close instead.
