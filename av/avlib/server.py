@@ -589,12 +589,14 @@ def _is_board(row: str) -> bool:
 def _step(row: str, body: dict[str, Any]) -> dict[str, Any]:
     """Have act run the step a board's shell posted, in that board's project, and answer what came of it:
     a task's action or a fix. Raises ValueError when the page is no board, and when act refuses the verb,
-    the bead or the task's state. The verb, the bead, and for a Start the harness and the folder shown,
-    are read: nothing else a post holds reaches act. A Cancel is posted by the panel's Confirm alone."""
+    the bead or the task's state. The verb, the bead, for a Start the harness and the folder shown, and for
+    an Allow or a Deny the request the card showed, are read: nothing else a post holds reaches act. A
+    Cancel is posted by the panel's Confirm alone."""
     project = _board_project(row)
     if project is None:
         raise ValueError("only a board page runs a step")
-    answer = act.step(project, body.get("verb"), body.get("bead"), body.get("harness"), body.get("folder"), board_changed)
+    answer = act.step(project, body.get("verb"), body.get("bead"), body.get("harness"), body.get("folder"), board_changed,
+                      body.get("request"))
     return {"done": answer.done, "said": answer.said}
 
 

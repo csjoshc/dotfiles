@@ -10,7 +10,9 @@ tools. It never calls `authenticate`: an agent that wants a login fails the star
 A task's status is read from its session, never stored: `starting` until `session/new` answers,
 `working` while a prompt runs (with the tool call or plan step in progress), `waiting` while a
 permission request is open, `idle` after a turn ends, `failed` with the agent's own words. A process
-that exits between turns leaves the task with no agent. `statuses` answers from this process in the
+that exits between turns leaves the task with no agent. A permission request is drawn as the board's
+card (`card`) and answered once only (`answer`); one the board cannot show whole is denied at once,
+and a turn's end or a Stop withdraws one left open. `statuses` answers from this process in the
 server (`host`), and from the server's API in any other process, such as a board's watcher.
 
 One table, `HARNESSES`, has a row per harness with an ACP server: how it starts, what it needs, and
@@ -26,15 +28,18 @@ Every process starts through `_spawn`, which tests replace with a fake agent (te
 
 from __future__ import annotations
 
+import difflib
 import itertools
 import json
 import os
 import queue
+import re
 import shutil
 import subprocess
 import threading
 import time
 import tomllib
+import unicodedata
 import urllib.parse
 import urllib.request
 from collections import deque
@@ -51,6 +56,7 @@ DEFAULT = "codex"
 PROTOCOL = 1
 LINE_CAP = 16 * 1024 * 1024  # bytes of one message from an agent; a longer line ends it as failed
 CAUSE_CAP = 300  # characters of a failure's cause
+CARD_CAP = 8000  # characters of a permission request's detail the board shows; a longer one is denied unshown
 SETUP_WAIT = 120.0  # seconds initialize, session/new, session/load or session/resume are given
 CANCEL_WAIT = 5.0  # seconds a cancelled turn has to answer, then the process to end on its stdin closing
 TERM_WAIT = 2.0  # seconds after SIGTERM before SIGKILL
@@ -320,6 +326,98 @@ def offers(project: Path) -> dict[str, dict[str, str]]:
     return found
 
 
+# --- permission requests -------------------------------------------------------------------------
+
+# Characters that draw as nothing or as something else, past the control and format ones: Hangul
+# fillers, the combining grapheme joiner, the braille blank (Plannotator's list, inbox-launch.md).
+_INVISIBLE = frozenset("\u034f\u115f\u1160\u3164\uffa0\u2800")
+
+
+def invisible(ch: str) -> bool:
+    """Whether a character is a control or invisible one, which the board draws by its code point."""
+    if ch in _INVISIBLE or 0xFE00 <= ord(ch) <= 0xFE0F or 0xE0100 <= ord(ch) <= 0xE01EF:  # variation selectors
+        return True
+    category = unicodedata.category(ch)
+    return category in ("Cc", "Cf", "Co", "Cs", "Cn", "Zl", "Zp") or (category == "Zs" and ch != " ")
+
+
+def _named(text: str, keep: str = "\n\t") -> str:
+    """`text` with every control or invisible character but those of `keep` written as ⟨U+XXXX⟩."""
+    return "".join(f"⟨U+{ord(ch):04X}⟩" if ch not in keep and invisible(ch) else ch for ch in text)
+
+
+def _content(item: Any) -> str | None:
+    """What the card draws of one item of a tool call's content: a text block as it is, a diff as a
+    unified diff; None for any other (an image, a resource, a terminal), which it cannot draw."""
+    if not isinstance(item, dict):
+        return None
+    inner = item.get("content")
+    if item.get("type") == "content" and isinstance(inner, dict) and inner.get("type") == "text" and isinstance(inner.get("text"), str):
+        return str(inner["text"])
+    old, new, path = item.get("oldText"), item.get("newText"), item.get("path")
+    if item.get("type") == "diff" and isinstance(path, str) and isinstance(new, str) and (old is None or isinstance(old, str)):
+        lines = difflib.unified_diff((old or "").splitlines(), new.splitlines(), "/dev/null" if old is None else path, path, lineterm="")
+        return "\n".join(lines) or f"--- {path}\n+++ {path}"
+    return None
+
+
+def _option(options: list[dict[str, Any]], *kinds: str) -> str:
+    """The id of the first option of the first of `kinds` the agent offers, else ""."""
+    for kind in kinds:
+        for option in options:
+            if option.get("kind") == kind and isinstance(option.get("optionId"), str):
+                return str(option["optionId"])
+    return ""
+
+
+def card(request: Any, tool: dict[str, Any], options: list[dict[str, Any]]) -> dict[str, Any] | str:
+    """The card the board shows for a permission request, or why it cannot show it whole (it is then
+    denied, never shown cut or reshaped). `tool` is the tool call as the request and the turn's updates
+    left it. The card is {id, kind, title, shown, allow, deny}: `shown` is the exact text drawn, the
+    command, the rest of the tool's input as JSON, its content and its locations, in a fence longer
+    than any run of backticks in it, every control or invisible character named by its code point.
+    It answers once only: Allow is allow_once, Deny reject_once, else reject_always; "" when not offered.
+    allow_always is never offered: it would change the agent's rules for requests the board never shows."""
+    title = str(tool["title"]) if isinstance(tool.get("title"), str) else ""
+    blocks: list[str] = []
+    raw = tool.get("rawInput")
+    if isinstance(raw, dict) and isinstance(raw.get("command"), str):
+        blocks.append(raw["command"])
+        raw = {k: v for k, v in raw.items() if k != "command"} or None
+    if raw is not None:
+        blocks.append(json.dumps(raw, indent=2, ensure_ascii=False))
+    content, locations = tool.get("content"), tool.get("locations")
+    for item in content if isinstance(content, list) else []:
+        drawn = _content(item)
+        if drawn is None:
+            kind = item.get("type") if isinstance(item, dict) else None
+            return f"its content holds {kind if isinstance(kind, str) else 'something'} the board cannot draw as text"
+        blocks.append(drawn)
+    if not blocks and title:
+        blocks.append(title)
+    paths = []
+    for location in locations if isinstance(locations, list) else []:
+        path = location.get("path") if isinstance(location, dict) else None
+        if not isinstance(path, str) or any(ch in "\n\r" or invisible(ch) for ch in path):
+            return "a location holds a line break or an invisible character, or names no path"
+        line = location.get("line")
+        paths.append(f"{path}:{line}" if type(line) is int else path)
+    if paths:
+        blocks.append("\n".join(paths))
+    detail = "\n\n".join(blocks)
+    if max(len(detail), len(title)) > CARD_CAP:
+        return f"its detail is {max(len(detail), len(title))} characters, over {CARD_CAP}"
+    fence = "`" * max(3, 1 + max((len(run) for run in re.findall("`+", detail)), default=0))
+    return {
+        "id": request,
+        "kind": str(tool["kind"]) if isinstance(tool.get("kind"), str) else "",
+        "title": _named(title, keep=""),
+        "shown": f"{fence}\n{_named(detail)}\n{fence}",
+        "allow": _option(options, "allow_once"),
+        "deny": _option(options, "reject_once", "reject_always"),
+    }
+
+
 # --- one agent -----------------------------------------------------------------------------------
 
 
@@ -365,7 +463,8 @@ class Agent:
         self.detail = ""
         self.model = ""  # the model the session runs on, when the agent offers a choice and its row reads one
         self.note = ""  # what a failure's cause starts with: the row's model was not found
-        self.requests: dict[Any, dict[str, Any]] = {}  # open permission requests, by request id
+        self.requests: dict[Any, dict[str, Any]] = {}  # open permission requests by id: {card, options}
+        self.calls: dict[str, dict[str, Any]] = {}  # the turn's tool calls by id, as its updates left them
         self.texts: queue.Queue[str | None] = queue.Queue()
         self.turn = False
         self.between = threading.Event()  # set while no turn runs
@@ -450,16 +549,27 @@ class Agent:
             self._updated(message.get("params") or {})
 
     def _asked(self, message: dict[str, Any]) -> None:
-        """A request from the agent: a permission is shown as waiting; any other method is not offered."""
+        """A request from the agent: a permission is shown as waiting, or denied at once when the board
+        cannot show it whole (`card`); any other method is not offered."""
         params = message.get("params") or {}
         if message["method"] != "session/request_permission" or not isinstance(params, dict):
             return self._put({"id": message["id"], "error": {"code": -32601, "message": f"Method not found: {message['method']}"}})
         options = [o for o in params.get("options") or [] if isinstance(o, dict)]
-        tool: dict[str, Any] = params["toolCall"] if isinstance(params.get("toolCall"), dict) else {}
-        shown = {"id": message["id"], "tool": str(tool.get("title") or ""), "options": options}
+        update: dict[str, Any] = params["toolCall"] if isinstance(params.get("toolCall"), dict) else {}
         with self._lock:
-            self.requests[message["id"]] = shown
-        self._set({"status": "waiting", "request": shown})
+            call = update.get("toolCallId")
+            earlier = self.calls.get(call, {}) if isinstance(call, str) else {}
+            shown = card(message["id"], {**earlier, **{k: v for k, v in update.items() if v is not None}}, options)
+            if isinstance(shown, dict) and self.turn:
+                self.requests[message["id"]] = {"card": shown, "options": options}
+            elif isinstance(shown, dict):
+                shown = "it came with no turn running"
+        if isinstance(shown, str):
+            print(f"av: {self.bead}: a permission request was denied unshown: {shown}", flush=True)
+            deny = _option(options, "reject_once", "reject_always")
+            outcome = {"outcome": "selected", "optionId": deny} if deny else {"outcome": "cancelled"}
+            return self._put({"id": message["id"], "result": {"outcome": outcome}})
+        self._asking()
 
     def _updated(self, params: dict[str, Any]) -> None:
         self._call(self.on_alive)
@@ -468,6 +578,10 @@ class Agent:
             if self.replaying is not None:
                 return  # the history session/load replays is not what the agent does now
             kind = update.get("sessionUpdate")
+            if kind in ("tool_call", "tool_call_update") and isinstance(update.get("toolCallId"), str):
+                # A permission request names a tool call these reported; it is shown as they left it.
+                fields = {k: v for k, v in update.items() if v is not None and k != "sessionUpdate"}
+                self.calls[update["toolCallId"]] = {**self.calls.get(update["toolCallId"], {}), **fields}
             if kind in ("tool_call", "tool_call_update") and isinstance(update.get("title"), str):
                 self.detail = update["title"]
             elif kind == "plan":
@@ -546,12 +660,13 @@ class Agent:
             self._set({"status": "working"})
             prompt = {"sessionId": self.session, "prompt": [{"type": "text", "text": text}]}
             answer = self.request("session/prompt", prompt, None)
-            if not answer.get("exited") and not self.stopping:
-                self._ended_turn(answer)
-            with self._lock:
+            with self._lock:  # a request left open is withdrawn with its turn
                 self.turn = False
                 self.requests.clear()
-                self.between.set()
+                self.calls.clear()
+            if not answer.get("exited") and not self.stopping:
+                self._ended_turn(answer)
+            self.between.set()
 
     def _ended_turn(self, answer: dict[str, Any]) -> None:
         reason = (answer.get("result") or {}).get("stopReason")
@@ -564,14 +679,25 @@ class Agent:
 
     def answer(self, request: Any, outcome: dict[str, Any]) -> bool:
         with self._lock:
-            shown = self.requests.pop(request, None)
-            back = {"status": "working", **({"detail": self.detail} if self.detail else {})}
-        if shown is None:
+            held = self.requests.pop(request, None)
+        if held is None:
             return False
         self._put({"id": request, "result": {"outcome": outcome}})
-        if not self.requests and self.turn:
-            self._set(back)
+        self._asking()
         return True
+
+    def _asking(self) -> None:
+        """The status while a turn runs: waiting on its first open request, else working."""
+        with self._lock:
+            if not self.turn:
+                return  # the turn ended: its status is the end's
+            first = next(iter(self.requests.values()), None)
+            state = {"status": "waiting", "request": first["card"]} if first else {
+                "status": "working", **({"detail": self.detail} if self.detail else {})}
+            if state == self.state:
+                return
+            self.state = state
+        self._call(self.on_change)
 
     def end(self, cancel: bool = True) -> int:
         """Stop: cancel a running turn (every open permission request answered cancelled) and wait for it,
@@ -756,14 +882,18 @@ def send(session: str, text: str) -> Refusal | None:
 
 
 def answer(session: str, request: Any, option_id: str) -> Refusal | None:
-    """Answer an open permission request with one of the options it offered."""
+    """Answer an open permission request with one of the options it offered, never allow_always."""
     agent = _holding(session)
-    shown = agent.requests.get(request) if agent else None
-    if agent is None or shown is None:
-        return Refusal("no such permission request is open")
-    if option_id not in [o.get("optionId") for o in shown["options"]]:
+    held = agent.requests.get(request) if agent else None
+    if agent is None or held is None:
+        return Refusal("the permission request is no longer open")
+    option = next((o for o in held["options"] if o.get("optionId") == option_id), None)
+    if option is None:
         return Refusal(f"{option_id!r} is not an option of that request")
-    agent.answer(request, {"outcome": "selected", "optionId": option_id})
+    if option.get("kind") == "allow_always":
+        return Refusal("av never answers allow_always: answer it in the agent's terminal")
+    if not agent.answer(request, {"outcome": "selected", "optionId": option_id}):
+        return Refusal("the permission request is no longer open")
     return None
 
 

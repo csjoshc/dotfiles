@@ -540,12 +540,47 @@ def actions(i: dict, data: dict) -> tuple[str, ...]:
         start = () if plan else ("trust_start" if data["trust"].get(harness(i)) else "start",)
         return (*start, "cancel")
     if name == "needs_you":
-        answer = ("allow", "deny") if agent and agent.get("request") else ("reply",)
+        request = _request(agent)
+        answer = tuple(a for a in ("allow", "deny") if request[a]) if request else ("reply",)
         return (*answer, "diff", "terminal", "stop", "cancel")
     if name == "in_review":
         merge = () if data["pulls"][bead]["state"] == "draft" else ("merge",)
         return (*merge, "diff", "reply", "terminal" if agent else "resume", "cancel")
     return _OFFERS[name]
+
+
+def _request(agent: dict | None) -> dict | None:
+    """The permission request a live agent waits on (acp.card), or None."""
+    request = agent.get("request") if agent else None
+    return request if isinstance(request, dict) else None
+
+
+# What the agent of a permission request wants, by the tool kind it names (ACP's ToolKind); any other
+# kind is said in the agent's own title.
+_WANTS = {
+    "execute": "run a command",
+    "edit": "change a file",
+    "delete": "delete a file",
+    "move": "move a file",
+    "fetch": "open a web page",
+}
+# The line of a card whose agent offers no Allow but one that always allows, which the board never sends.
+ONLY_ALWAYS = "This agent only offers to always allow; answer it in its terminal (Open in terminal)."
+
+
+def _card(i: dict, data: dict) -> str:
+    """The permission card of a task in Needs you whose agent asks one, above its action bar: what the
+    agent wants, the request exactly as acp drew it (`shown`), and the line for an agent that offers
+    no once-only Allow. "" for any other task."""
+    request = _request(data["agents"].get(i["id"]))
+    if request is None or task_state(i, data) != "needs_you":
+        return ""
+    wants = f"The agent wants to {_WANTS[request['kind']]}" if request["kind"] in _WANTS else f"The agent asks: {request['title']}"
+    note = "" if request["allow"] else f'<p class="orch-ask-note">{escape(ONLY_ALWAYS)}</p>'
+    return (
+        f'<section class="orch-ask" aria-label="Permission request"><h3>{escape(wants)}</h3>'
+        f'<pre class="orch-ask-shown"><code>{escape(request["shown"])}</code></pre>{note}</section>'
+    )
 
 
 def _key(data: dict):
@@ -941,7 +976,7 @@ def _detail(i: dict, data: dict, away: dict[str, str] | None = None, asks: bool 
         f'<div class="orch-menu-list">{copies}</div></details></div>'
         f'<p class="orch-facts">{_chip(i, data)}<code translate="no">{escape(short)}</code>'
         f'<span class="orch-muted">{escape(" · ".join(facts))}</span></p>'
-        + (_actions(i, data) if asks else "")
+        + (_card(i, data) + _actions(i, data) if asks else "")
         + (f'<p class="orch-description">{escape(i["description"])}</p>' if i.get("description") else "")
         + ('<dl class="orch-relations">' + "".join(f'<div class="orch-relation"><dt>{k}</dt><dd>{v}</dd></div>' for k, v in rows) + "</dl>" if rows else "")
         + fields
@@ -953,17 +988,20 @@ def _detail(i: dict, data: dict, away: dict[str, str] | None = None, asks: bool 
 def _actions(i: dict, data: dict) -> str:
     """A task's one action bar: a button for each of `actions`, the primary ones filled, each beside the
     sentence saying what a press will change. A button holds its action and the bead, and nothing else:
-    the server checks the action against the task's state as it reads it. Merge is its own button
-    (`_merge_button`): it opens av's panel. "" for a state that offers nothing."""
+    the server checks the action against the task's state as it reads it. Allow and Deny hold the id of the
+    request the card shows too, so a press answers that request and never a newer one. Merge is its own
+    button (`_merge_button`): it opens av's panel. "" for a state that offers nothing."""
     bead, name, out = i["id"], task_state(i, data), []
+    request = _request(data["agents"].get(bead))
     for action in actions(i, data):
         label, effect = ACTIONS[action]
         said = f"e-{bead}-{action}"
+        asked = f' data-request="{escape(str(request["id"]))}"' if request and action in ("allow", "deny") else ""
         button = (
             _merge_button(bead)
             if action == "merge"
             else f'<button class="orch-copy{" orch-primary" if action in _PRIMARY.get(name, ()) else ""}" type="button" '
-            f'data-av-ask="{action}" data-bead="{escape(bead)}" aria-describedby="{escape(said)}">{label}</button>'
+            f'data-av-ask="{action}" data-bead="{escape(bead)}"{asked} aria-describedby="{escape(said)}">{label}</button>'
         )
         out.append(f'<div class="orch-action">{button}<p class="orch-effect" id="{escape(said)}">{escape(effect)}</p></div>')
     return f'<div class="orch-actions">{"".join(out)}</div>' if out else ""
@@ -1272,6 +1310,12 @@ kbd { display: inline-grid; place-items: center; min-width: 20px; height: 20px; 
 .orch-action:has(> .orch-refused) { grid-template-columns: minmax(0, 1fr); }
 .orch-action .orch-copy { width: 100%; }
 .orch-effect { padding-top: 5px; color: var(--muted-ink); font-size: 12px; line-height: 1.45; }
+/* A permission card: what the agent asks, exactly, above the Allow and Deny it answers with. */
+.orch-ask { display: grid; gap: 6px; padding: 10px; border: 1px solid var(--line-strong); border-radius: var(--control); }
+.orch-ask h3 { font-size: 13px; overflow-wrap: anywhere; }
+.orch-ask-shown { margin: 0; max-height: 320px; overflow: auto; padding: .6em; background: var(--canvas); border: 1px solid var(--line);
+  border-radius: var(--control); font: 12px/1.45 var(--mono-font); white-space: pre-wrap; overflow-wrap: anywhere; }
+.orch-ask-note { color: var(--muted-ink); font-size: 12px; line-height: 1.45; }
 .orch-description, .orch-field p { font-size: 13px; line-height: 1.5; max-width: 68ch; white-space: pre-wrap; overflow-wrap: anywhere; }
 .orch-field h3 { font-size: 13px; margin-bottom: 2px; }
 .orch-relations { display: grid; gap: 6px; font-size: 13px; }

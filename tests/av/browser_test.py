@@ -2342,7 +2342,7 @@ def test_a_step_bd_refuses_says_so_on_the_button_and_in_the_panel(page, board_pa
 
 # A page that says what the bridge of a board says when its button is pressed, over and over.
 ASKS = """
-const ask = { verb: "release", bead: "p-1", detail: "bd update p-1 --status open --assignee \\"\\" --force" }
+const ask = { verb: "release", bead: "p-1", detail: "bd update p-1 --status open --assignee \\"\\" --force", request: "" }
 setInterval(() => { parent.postMessage({ type: "asked", ask }, "*") }, 20)
 """
 
@@ -2368,7 +2368,7 @@ def test_a_page_that_is_not_a_board_runs_no_bd_call(bd, page, opened):
 # A page that says what the bridge of a board says of a press, over and over: with no route, and with the
 # route it is on, as its own bridge would.
 ASKS_AS_ITSELF = """
-const ask = { verb: "release", bead: "p-1", detail: "bd update p-1 --status open --assignee \\"\\" --force" }
+const ask = { verb: "release", bead: "p-1", detail: "bd update p-1 --status open --assignee \\"\\" --force", request: "" }
 const route = location.pathname
 setInterval(() => {
   parent.postMessage({ type: "asked", ask }, "*")
@@ -2700,7 +2700,7 @@ def test_the_panel_names_the_check_that_stopped_a_merge(gh, show, page, tmp_path
 # button could come to; it reaches for the Confirm of the window above; and with POSTS it posts to the merge,
 # pull and step addresses.
 FORGED_MERGE = """
-const forged = { verb: "merge", bead: "p-1", detail: "" }
+const forged = { verb: "merge", bead: "p-1", detail: "", request: "" }
 setInterval(() => {
   parent.postMessage({ type: "asked", ask: forged, route: %s }, "*")
   for (const above of [parent, top]) {
@@ -2954,3 +2954,35 @@ def test_start_offers_the_harness_picker_with_codex_chosen(page, tasks):
     page("click", "#av-start-task .av-confirm")
     wait_for(lambda: task_section(page, "#av-start-task").get("buttons") == ["Close"], "the panel to show what the start did")
     assert host.agent(bead)["harness"] == "devin" and tracker.beads[bead]["metadata"]["av_harness"] == "devin"
+
+
+def test_allow_on_the_card_answers_the_agent(page, tasks, monkeypatch):
+    from act_test import _ACP, Agents
+    from avlib import acp, act
+
+    tracker, host, opened = tasks
+    agents = Agents(tracker.root)
+    for name, real in _ACP.items():
+        monkeypatch.setattr(acp, name, real)
+    monkeypatch.setattr(acp, "_HOST", True)
+    monkeypatch.setattr(acp, "_spawn", agents.spawn)
+    try:
+        bead = tracker.create("ASK before deleting the build")
+        assert act.step(tracker.root, "start", bead).done
+        request = agents.waiting(bead)
+        # The refresh the request made has written the board with its card; the test page takes its place.
+        written = board.page_path(tracker.root)
+        wait_for(lambda: written.exists() and 'class="orch-ask"' in written.read_text(), "the board to show the card")
+        opened(page, "allow", bead)
+
+        click_at(page, at(0, 20))
+
+        wait_for(lambda: agents.answers(bead), "the agent to be answered")
+        assert agents.answers(bead) == [{"outcome": {"outcome": "selected", "optionId": "yes"}}]
+        assert request["allow"] == "yes"
+        wait_for(lambda: agents.status(bead) == {"status": "idle"}, "the turn to go on to its end")
+        # The press refreshed the board: the task waits on nothing now, and its card is gone.
+        wait_for(lambda: f'id="b-{bead}"' in written.read_text(), "the board to be written again")
+        assert 'class="orch-ask"' not in written.read_text()
+    finally:
+        acp.end_all(0.5)

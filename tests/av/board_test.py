@@ -11,7 +11,7 @@ from html.parser import HTMLParser
 from pathlib import Path
 
 import pytest
-from avlib import board
+from avlib import acp, board
 
 pytestmark = pytest.mark.pure
 
@@ -73,6 +73,14 @@ def _url(number: int) -> str:
     return f"https://github.com/o/r/pull/{number}"
 
 
+def _asking(command: str = "rm -rf build", **tool) -> dict:
+    """A live agent waiting on a permission request for an execute of `command`, as acp draws its card."""
+    options = [{"optionId": "y", "kind": "allow_once"}, {"optionId": "n", "kind": "reject_once"}]
+    request = acp.card(7, {"title": "Run it", "kind": "execute", "rawInput": {"command": command}, **tool}, options)
+    assert isinstance(request, dict)
+    return {"status": "waiting", "request": request}
+
+
 def _every_state() -> dict:
     """A board with one task in each row of the state table: bead id -> the state it is in."""
     issues = [
@@ -98,7 +106,7 @@ def _every_state() -> dict:
         "p-starting": {"status": "starting"},
         "p-working": {"status": "working", "detail": "running the tests"},
         "p-terminal": {"status": "terminal"},
-        "p-asks": {"status": "waiting", "request": "rm -rf build"},
+        "p-asks": _asking(),
         "p-idle": {"status": "idle"},
         "p-failed": {"status": "failed", "cause": "the login expired"},
         "p-review": {"status": "working"},
@@ -288,12 +296,32 @@ def test_a_task_held_outside_the_board_offers_nothing():
 def test_needs_you_offers_allow_and_deny_only_for_a_permission():
     data = _shape([_issue("p-1", status="in_progress", **_started("task/p-1"))])
     [task] = data["issues"]
-    data["agents"] = {"p-1": {"status": "waiting", "request": "git push origin task/p-1"}}
+    data["agents"] = {"p-1": _asking("git push origin task/p-1")}
     asked = board.actions(task, data)
     assert asked[:2] == ("allow", "deny") and "reply" not in asked
     data["agents"] = {"p-1": {"status": "waiting"}}
     assert board.actions(task, data)[0] == "reply"
     assert [(action, filled) for action, filled, _, _ in _bar(_detail_of(data, "p-1"))][0] == ("reply", True)
+
+
+def test_the_card_shows_the_request_exactly_with_invisible_characters_named():
+    data = _shape([_issue("p-1", status="in_progress", **_started("task/p-1"))])
+    command = "echo safe\u202e ;rm -rf ~ \u200b ```` done"
+    data["agents"] = {"p-1": _asking(command)}
+
+    detail = _detail_of(data, "p-1")
+
+    card = re.search(r'<section class="orch-ask" aria-label="Permission request">(.*?)</section>', detail, re.S)
+    assert card is not None and detail.index('class="orch-ask"') < detail.index('class="orch-actions"')
+    assert "<h3>The agent wants to run a command</h3>" in card[1]
+    drawn = re.search(r'<pre class="orch-ask-shown"><code>(.*?)</code></pre>', card[1], re.S)
+    assert drawn is not None
+    shown = unescape(drawn[1])
+    assert shown == "`````\necho safe⟨U+202E⟩ ;rm -rf ~ ⟨U+200B⟩ ```` done\n`````"
+    assert "\u202e" not in detail and "\u200b" not in detail
+    # An unknown kind is said in the agent's own title, its invisible characters named too.
+    data["agents"] = {"p-1": _asking("ls", kind="think", title="Look\u200baround")}
+    assert "<h3>The agent asks: Look⟨U+200B⟩around</h3>" in _detail_of(data, "p-1")
 
 
 def test_start_reads_trust_and_start_when_the_folder_needs_trust():

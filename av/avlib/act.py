@@ -4,7 +4,8 @@ attention runs, and the merge of a pull request a task tracks.
 Every write the server makes goes through this module (and the `runs` and `acp` modules it calls), and
 server.py only routes and checks who asks. A press names a verb and a bead id the project's tracker
 holds, and nothing else a page wrote reaches a call: a Start may name a harness of acp's table, which is
-checked against it, and a Trust and start the folder the panel showed, which is compared and never run.
+checked against it, a Trust and start the folder the panel showed, and an Allow or a Deny the permission
+request the card showed, each compared and never run.
 
 A task's actions (`ACTIONS`) run only in the states that offer them: before anything runs, the task's
 state is read as the board computes it (board.collect, then board.task_state and board.actions), and a
@@ -20,6 +21,8 @@ press the state does not offer is refused with the state named, so a stale page 
   worktree brought back from its branch when it was removed; when the conversation cannot be
   continued a fresh agent is briefed from the task's notes and its changes, and the answer says so.
 - Try again starts a failed start again, or sends a failed turn's message again.
+- Allow and Deny answer the permission request the task's agent waits on, the one the card showed and
+  no newer one, with its once-only options (acp.card); a request no longer open answers nothing.
 - Cancel, from the panel's Confirm alone, stops the agent, closes the task's open pull request, removes
   its worktree unless files there are not committed, keeps its branch, and closes the task with
   board.CANCEL_REASON. Reopen opens it again, its worktree brought back when it has a run.
@@ -69,6 +72,8 @@ MISMATCH = 13  # what bd exits with when `update --if-status` found another stat
 REASON = "Closed from the board"
 # What a resumed agent is told: a Reply to a Stopped task resumes with the reply instead.
 RESUME_TEXT = "You were stopped. Continue the task where you left off."
+# What a stale Allow or Deny is told: the card it was pressed on is gone.
+NOT_OPEN = "Nothing answered: the permission request you saw is no longer open"
 
 # The fixes of Needs attention, each one bd call on one bead.
 _CALLS: dict[str, Callable[[str], list[str]]] = {
@@ -79,7 +84,7 @@ _CALLS: dict[str, Callable[[str], list[str]]] = {
     "release": lambda bead: ["bd", "update", bead, "--status", "open", "--assignee", "", "--force"],
 }
 # A task's actions this module runs, by the board's action words (board.ACTIONS). Merge has its own route.
-ACTIONS = ("start", "trust_start", "stop", "resume", "try_again", "cancel", "reopen")
+ACTIONS = ("start", "trust_start", "stop", "resume", "try_again", "allow", "deny", "cancel", "reopen")
 
 # The dialog a merge waits on, for macOS's osascript. The text is fixed: what it shows of a pull are
 # the arguments after it (repo, base, number, title), joined as text and never read as script.
@@ -99,7 +104,8 @@ end run"""
 
 # What a board's shell is told (pages._client): the verbs a press may name, and the most characters
 # each field of a press may hold. `detail` is what the button shows beside it; no call is built from it.
-CLIENT = {"verbs": [*_CALLS, *ACTIONS], "caps": {"verb": 16, "bead": 200, "detail": 2048}}
+# `request` is the id of the permission request an Allow or a Deny answers, as the card showed it.
+CLIENT = {"verbs": [*_CALLS, *ACTIONS], "caps": {"verb": 16, "bead": 200, "detail": 2048, "request": 200}}
 
 
 class Refused(ValueError):
@@ -160,14 +166,15 @@ def _show(project: Path, merged: bool = False) -> None:
 
 
 def step(project: Path, verb: Any, bead: Any, harness: Any = None, folder: Any = None,
-         changed: Callable[[Path], None] | None = None) -> Answer:
+         changed: Callable[[Path], None] | None = None, request: Any = None) -> Answer:
     """Run `verb` on `bead` in `project`, and answer what came of it. Raises Refused, having run
     nothing, for a verb that is neither a task's action nor a fix, and for a bead that is not, whole,
     an id the tracker holds: bd resolves part of an id and reads a leading dash as a flag, so it is
     handed neither. A task's action is refused too when the task's state does not offer it now
     (`_action`). `harness` is the one a Start chose (else the task's own), `folder` the one a Trust and
-    start showed; no other press reads them. `changed` is told the project when an agent's status
-    changes (the server refreshes the board on it).
+    start showed, `request` the id of the permission request an Allow or a Deny answers; no other press
+    reads them. `changed` is told the project when an agent's status changes (the server refreshes the
+    board on it).
     A release is refused on a bead that is not in progress or that carries a lease: it sets a task's
     status back whoever is named on it, which would open a closed one again, and a claim with a lease
     is bd's reaper's to take, once its worker is gone.
@@ -181,7 +188,10 @@ def step(project: Path, verb: Any, bead: Any, harness: Any = None, folder: Any =
     if verb in ACTIONS:
         if not all(value is None or isinstance(value, str) for value in (harness, folder)):
             raise Refused("a harness and a folder are names")
-        return _action(project, _Press(verb, bead, harness or None, folder, changed or _show))
+        if verb in ("allow", "deny") and not (isinstance(request, str) and request):
+            raise Refused("an Allow or a Deny names the permission request the card showed")
+        asked = request if verb in ("allow", "deny") else None
+        return _action(project, _Press(verb, bead, harness or None, folder, changed or _show, asked))
     if verb == "release" and held[bead].get("status") != "in_progress":
         raise Refused(f"{bead} is not in progress: there is nothing to release")
     if verb == "release" and held[bead].get("lease_expires_at"):
@@ -200,6 +210,7 @@ class _Press:
     harness: str | None  # the harness a Start chose
     folder: str | None  # the folder a Trust and start showed
     changed: Callable[[Path], None]
+    request: str | None = None  # the id of the permission request an Allow or a Deny answers, as the card showed it
 
 
 def _said(project: Path, argv: list[str], timeout: float = TIMEOUT) -> tuple[int, str]:
@@ -234,6 +245,8 @@ def _offered(project: Path, bead: str, verb: str) -> tuple[dict, dict]:
     asked = {"start", "trust_start"} if verb in ("start", "trust_start") else {verb}
     if not asked & set(board.actions(issue, data)):
         state = board._STATES[board.task_state(issue, data)]
+        if verb in ("allow", "deny"):
+            raise Refused(f"{NOT_OPEN}; {bead} is {state} now")
         raise Refused(f"{bead} is {state} now; {board.ACTIONS[verb][0]} is not one of its actions")
     return issue, data
 
@@ -526,6 +539,21 @@ def _cancel(project: Path, issue: dict, data: dict, press: _Press) -> Answer:
     return Answer(True, " ".join([f"{bead} was cancelled.", *said]))
 
 
+def _answer(project: Path, issue: dict, data: dict, press: _Press) -> Answer:
+    """Allow or Deny: the request the card showed, when it is the one the agent waits on now, answered with
+    the card's option for the press. Raises Refused for any other id: answered, withdrawn or another."""
+    request = (data["agents"].get(press.bead) or {}).get("request")
+    run = runs.read(issue)
+    if not isinstance(request, dict) or str(request["id"]) != press.request or not run or not run.session:
+        raise Refused(f"{NOT_OPEN}: the agent waits on another one or none")
+    refused = acp.answer(run.session, request["id"], request[press.verb])
+    if refused:
+        return Answer(False, f"Nothing answered: {refused.said}.")
+    if press.verb == "allow":
+        return Answer(True, "Allowed once: the agent goes on with it.")
+    return Answer(True, "Denied: the agent was told no.")
+
+
 def _reopen(project: Path, issue: dict, data: dict, press: _Press) -> Answer:
     bead = press.bead
     status, out = _said(project, ["bd", "reopen", bead])
@@ -546,6 +574,8 @@ _RUN: dict[str, Callable[[Path, dict, dict, _Press], Answer]] = {
     "stop": _stop,
     "resume": _resume,
     "try_again": _try_again,
+    "allow": _answer,
+    "deny": _answer,
     "cancel": _cancel,
     "reopen": _reopen,
 }

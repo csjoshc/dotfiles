@@ -14,6 +14,7 @@ import json
 import re
 import subprocess
 import sys
+import time
 from datetime import UTC, datetime
 from pathlib import Path
 
@@ -22,6 +23,7 @@ from avlib import acp, act, board, pulls, runs
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
+from fake_acp import FakeAgent  # noqa: E402
 from fake_bd import FakeBd  # noqa: E402
 
 pytestmark = pytest.mark.pure
@@ -126,7 +128,7 @@ def test_a_verb_outside_the_table_runs_nothing(tracker: Tracker, verb):
     with pytest.raises(act.Refused):
         act.step(tracker.project, verb, bead)
     assert tracker.calls == [] and tracker.bd.beads == before
-    assert len(act.CLIENT["verbs"]) == 10
+    assert len(act.CLIENT["verbs"]) == 12
 
 
 @pytest.mark.parametrize(
@@ -872,6 +874,9 @@ class Row:
     """A row of acp's harness table as act reads it: why it cannot start here ("" when it can), and the
     folder it asks to trust first."""
 
+    mode = ""  # what acp's own start reads of a row: no mode to set and no model to pick
+    models = None
+
     def __init__(self, name: str, why: str = "") -> None:
         self.name, self.binary, self.why = name, name.removeprefix("g-"), why
         self.offer: dict | None = None
@@ -1194,3 +1199,96 @@ def test_cancel_keeps_a_dirty_worktree_and_names_its_files(tracker: Tracker, hos
     answer = act.step(tracker.project, "cancel", bead)
     assert answer.done and "lib/half.py, .agent-local/notes.md" in answer.said
     assert list(host.worktrees) == [worktree] and shown(tracker.project, bead) == "cancelled"
+
+
+# Allow and Deny: acp itself runs each task's agent, a fake one per bead (fake_acp.py), over Host's runs and gh.
+_ACP = {name: getattr(acp, name) for name in ("start", "stop", "resume", "send", "holds", "statuses")}
+
+
+class Agents:
+    """The fake agent of each bead, made at its start, each numbering its permission requests apart."""
+
+    def __init__(self, project: Path) -> None:
+        self.project = project
+        self.fakes: dict[str, FakeAgent] = {}
+
+    def spawn(self, row, cwd):
+        bead = Path(cwd).name
+        if bead not in self.fakes:
+            self.fakes[bead] = FakeAgent(session=f"sess-{bead}", first_request=1001 + 100 * len(self.fakes))
+        return self.fakes[bead].spawn(row, cwd)
+
+    def status(self, bead: str) -> dict:
+        return acp.statuses(self.project).get(bead) or {}
+
+    def until(self, what: str, held) -> None:
+        end = time.monotonic() + 5
+        while not held():
+            assert time.monotonic() < end, f"not within 5 s: {what}"
+            time.sleep(0.005)
+
+    def waiting(self, bead: str) -> dict:
+        """The permission request `bead`'s agent waits on, once it does."""
+        self.until(f"{bead} waits on a permission", lambda: self.status(bead).get("status") == "waiting")
+        return self.status(bead)["request"]
+
+    def answers(self, bead: str) -> list:
+        return [said for method, said in self.fakes[bead].seen if method == "answer"]
+
+
+@pytest.fixture()
+def agents(tracker: Tracker, host: Host, monkeypatch: pytest.MonkeyPatch):
+    made = Agents(tracker.project)
+    for name, real in _ACP.items():
+        monkeypatch.setattr(acp, name, real)
+    monkeypatch.setattr(acp, "_HOST", True)
+    monkeypatch.setattr(acp, "_spawn", made.spawn)
+    yield made
+    acp.end_all(0.5)
+
+
+def test_allow_and_deny_answer_the_open_request(tracker: Tracker, agents: Agents):
+    bead = tracker.bd.create("ASK before deleting the build")
+    assert act.step(tracker.project, "start", bead).done
+    request = agents.waiting(bead)
+    agents.until("the board shows Needs you", lambda: shown(tracker.project, bead) == "needs_you")
+
+    answer = act.step(tracker.project, "allow", bead, request=str(request["id"]))
+
+    assert answer.done and agents.answers(bead) == [{"outcome": {"outcome": "selected", "optionId": "yes"}}]
+    agents.until("the turn goes on to its end", lambda: agents.status(bead) == {"status": "idle"})
+    acp.send(meta(tracker, bead)["av_session"], "ASK again")
+    request = agents.waiting(bead)
+    assert act.step(tracker.project, "deny", bead, request=str(request["id"])).done
+    assert agents.answers(bead)[1:] == [{"outcome": {"outcome": "selected", "optionId": "no"}}]
+
+
+def test_a_stale_or_foreign_request_id_answers_nothing(tracker: Tracker, agents: Agents):
+    one, other = tracker.bd.create("ASK one"), tracker.bd.create("ASK other")
+    assert act.step(tracker.project, "start", one).done and act.step(tracker.project, "start", other).done
+    first, theirs = agents.waiting(one), agents.waiting(other)
+    assert str(first["id"]) != str(theirs["id"])
+
+    # Another task's request, and a press that names none.
+    with pytest.raises(act.Refused, match=f"^{act.NOT_OPEN}"):
+        act.step(tracker.project, "allow", one, request=str(theirs["id"]))
+    for named in (None, "", 1001, ["1001"]):
+        with pytest.raises(act.Refused, match="names the permission request the card showed"):
+            act.step(tracker.project, "allow", one, request=named)
+    # Answered: the same press again finds it gone.
+    assert act.step(tracker.project, "allow", one, request=str(first["id"])).done
+    agents.until("the turn ends", lambda: agents.status(one) == {"status": "idle"})
+    with pytest.raises(act.Refused, match=f"^{act.NOT_OPEN}; {one} is Needs you now$"):
+        act.step(tracker.project, "allow", one, request=str(first["id"]))
+    # A newer request: the card that was read named the old one.
+    acp.send(meta(tracker, one)["av_session"], "ASK again")
+    newer = agents.waiting(one)
+    with pytest.raises(act.Refused, match=f"^{act.NOT_OPEN}"):
+        act.step(tracker.project, "deny", one, request=str(first["id"]))
+    # Withdrawn by a Stop: the card's id answers nothing more.
+    assert act.step(tracker.project, "stop", one).done
+    with pytest.raises(act.Refused, match=f"^{act.NOT_OPEN}; {one} is Stopped now$"):
+        act.step(tracker.project, "allow", one, request=str(newer["id"]))
+
+    assert agents.answers(one) == [{"outcome": {"outcome": "selected", "optionId": "yes"}}, {"outcome": {"outcome": "cancelled"}}]
+    assert agents.answers(other) == [] and agents.status(other)["request"] == theirs

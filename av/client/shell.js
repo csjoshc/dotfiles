@@ -635,8 +635,9 @@ if (frame) {
       // With the toggle on, the bridge reports that click as a pick and never as an ask.
       // Only from the board itself: a file a link took the frame to runs and asks for nothing.
       if (picking || !takesAsk(message.route, opened)) return;
-      // A step is run by the server, from its verb and its bead alone. A press on Merge, Start, Trust and
-      // start or Cancel runs nothing: it opens the panel's section for its bead, and nothing else it says is used.
+      // A step is run by the server, from its verb and its bead alone, and an Allow or a Deny with the
+      // request its card showed. A press on Merge, Start, Trust and start or Cancel runs nothing: it opens
+      // the panel's section for its bead, and nothing else it says is used.
       const opens = { merge: openMerge, start: openStart, cancel: openCancel }[sectionOf(message)];
       if (opens) opens(message.ask.bead);
       else run(stepBody(message));

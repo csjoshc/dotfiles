@@ -408,10 +408,11 @@ def test_a_bridge_message_of_the_wrong_shape_or_over_a_cap_is_dropped(answers):
 
 
 # What a board's page carries for a press: the caps of its fields, and the verbs the server runs (act.py).
-STEPS = {"verbs": ["close", "reclaim", "release", "stop", "resume"], "caps": {"verb": 16, "bead": 200, "detail": 2048}}
+FIXES = ["close", "reclaim", "release", "stop", "resume"]
+STEPS = {"verbs": [*FIXES, "allow", "deny"], "caps": {"verb": 16, "bead": 200, "detail": 2048, "request": 200}}
 # What the shell of a board takes a press by: those caps, and every verb a button may hold, a step's or the merge.
 PRESS = {"verbs": [*STEPS["verbs"], "merge"], "caps": STEPS["caps"]}
-ASK = {"verb": "reclaim", "bead": "p-1", "detail": "bd reclaim --id p-1"}
+ASK = {"verb": "reclaim", "bead": "p-1", "detail": "bd reclaim --id p-1", "request": ""}
 
 
 def test_a_press_is_kept_in_its_shape_and_is_never_a_request(answers):
@@ -422,18 +423,21 @@ def test_a_press_is_kept_in_its_shape_and_is_never_a_request(answers):
         # What is said beside the ask does not come through: no text the page wrote.
         "asked with more beside it": {**kept, "text": "a comment the page wrote", "send": True},
         "an ask with no detail": {"type": "asked", "ask": {**ASK, "detail": ""}},
-        "an ask at its caps": {"type": "asked", "ask": {"verb": "merge", "bead": "b" * 200, "detail": "d" * 2048}},
+        "an ask at its caps": {"type": "asked", "ask": {"verb": "merge", "bead": "b" * 200, "detail": "d" * 2048, "request": "r" * 200}},
     }
     dropped = {
         "an unknown verb": {**ASK, "verb": "delete"},
         # A name every object has is no verb.
         "a verb every object holds": {**ASK, "verb": "constructor"},
         "a verb in capitals": {**ASK, "verb": "Reclaim"},
-        "no verb": {"bead": "p-1", "detail": ""},
-        "no bead": {"verb": "reclaim", "detail": ""},
+        "no verb": {"bead": "p-1", "detail": "", "request": ""},
+        "no bead": {"verb": "reclaim", "detail": "", "request": ""},
         "an empty bead": {**ASK, "bead": ""},
         "a bead of white space": {**ASK, "bead": " \n"},
-        "no detail": {"verb": "reclaim", "bead": "p-1"},
+        "no detail": {"verb": "reclaim", "bead": "p-1", "request": ""},
+        "no request": {"verb": "reclaim", "bead": "p-1", "detail": ""},
+        "a request that is a number": {**ASK, "request": 1001},
+        "a request over its cap": {**ASK, "request": "r" * 201},
         "a bead that is a number": {**ASK, "bead": 5},
         "a bead over its cap": {**ASK, "bead": "b" * 201},
         "a detail over its cap": {**ASK, "detail": "d" * 2049},
@@ -476,13 +480,13 @@ def test_a_press_on_a_step_is_posted_as_its_verb_and_bead_only(answers):
     # A checked report as the shell holds it: the page's route and the command beside the button are in it.
     forged = "bd close p-1 --reason x --force"
     reports = [
-        {"type": "asked", "ask": {"verb": verb, "bead": "p-1", "detail": forged}, "route": "/board/index.html?x=--force"}
-        for verb in STEPS["verbs"]
+        {"type": "asked", "ask": {"verb": verb, "bead": "p-1", "detail": forged, "request": ""}, "route": "/board/index.html?x=--force"}
+        for verb in FIXES
     ]
     checked = answers("bridgeMessage", [[report, ARGS, PRESS] for report in reports])
     assert checked == reports
     posted = answers("stepBody", [[report] for report in checked])
-    assert posted == [{"verb": verb, "bead": "p-1"} for verb in STEPS["verbs"]]
+    assert posted == [{"verb": verb, "bead": "p-1"} for verb in FIXES]
     # What the frame is told of the answer: which button, whether bd did it, and bd's words. No address.
     told = answers("answeredMessage", [[FRAME, posted[0], {"done": False, "said": "<b>no</b>", "more": "dropped"}]])[0]
     assert told == {
@@ -500,10 +504,24 @@ def test_a_press_on_a_step_is_posted_as_its_verb_and_bead_only(answers):
     ]
 
 
+def test_a_permission_press_is_posted_as_its_verb_bead_and_request_only(answers):
+    forged = "allow_always"
+    reports = [
+        {"type": "asked", "ask": {"verb": verb, "bead": "p-1", "detail": forged, "request": "1001"}, "route": "/board/index.html?option=always"}
+        for verb in ("allow", "deny")
+    ]
+    checked = answers("bridgeMessage", [[report, ARGS, PRESS] for report in reports])
+
+    posted = answers("stepBody", [[report] for report in checked])
+
+    assert checked == reports
+    assert posted == [{"verb": "allow", "bead": "p-1", "request": "1001"}, {"verb": "deny", "bead": "p-1", "request": "1001"}]
+
+
 def test_a_confirm_carries_the_bead_and_the_number_the_panel_showed(answers):
     # red-first: exempt preservation; the behaviour is unchanged, its press now names a verb that is still in the table (claim and unclaim are gone).
     # A press on Merge as the shell holds it, from a page that names another pull every way a report can.
-    said = {"verb": "merge", "bead": "p-1", "detail": "https://github.com/o/r/pull/8"}
+    said = {"verb": "merge", "bead": "p-1", "detail": "https://github.com/o/r/pull/8", "request": ""}
     report = {"type": "asked", "ask": said, "route": "/board/index.html?number=8"}
     [checked] = answers("bridgeMessage", [[report, ARGS, PRESS]])
     assert checked == report

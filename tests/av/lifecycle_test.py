@@ -23,6 +23,9 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 from fake_bd import FakeBd  # noqa: E402
 
+# A permission request as acp.card draws it: `git push`, answered once only.
+ASKING = {"id": 4, "kind": "execute", "title": "git push", "shown": "```\ngit push\n```", "allow": "y", "deny": "n"}
+
 pytestmark = pytest.mark.pure
 
 NOW = datetime(2026, 11, 16, 12, 0, tzinfo=UTC)
@@ -175,6 +178,7 @@ def _press(world: World, bead: str, label: str) -> None:
 
 
 def test_a_tasks_state_follows_the_tracker_its_run_and_its_agent_through_its_life(world: World):
+    # red-first: exempt preservation; the behaviour is unchanged, its agent's permission request now has the card's shape.
     task = world.bd.create("one task")
     life = [
         ("nothing has happened", lambda: None, "ready", ["start", "cancel"]),
@@ -185,7 +189,7 @@ def test_a_tasks_state_follows_the_tracker_its_run_and_its_agent_through_its_lif
         ("the board starts it", lambda: world.start(task), "stopped", ["resume", "reply", "diff", "terminal", "cancel"]),
         ("its agent starts", lambda: world.agents.update({task: {"status": "starting"}}), "starting", ["cancel"]),
         ("its agent works", lambda: world.agents.update({task: {"status": "working"}}), "working", ["reply", "diff", "terminal", "stop", "cancel"]),
-        ("it asks a permission", lambda: world.agents.update({task: {"status": "waiting", "request": "git push"}}), "needs_you",
+        ("it asks a permission", lambda: world.agents.update({task: {"status": "waiting", "request": ASKING}}), "needs_you",
          ["allow", "deny", "diff", "terminal", "stop", "cancel"]),
         ("its turn fails", lambda: world.agents.update({task: {"status": "failed", "cause": "the login expired"}}), "failed",
          ["try_again", "diff", "cancel"]),

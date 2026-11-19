@@ -19,8 +19,10 @@ The contract the client under test can rely on:
   WAIT reports a tool call "Run the tests", retitles it "Run the tests again", and holds the turn
   until `release()` (end_turn) or a `session/cancel` (cancelled);
   PLAN reports a plan whose step in progress is "Write the fix" and holds the turn as WAIT does;
-  ASK sends `session/request_permission` and ends the turn once answered: cancelled when the answer
-  was, else end_turn;
+  ASK sends `session/request_permission` (its `toolCall` and `options` as the fake was made with, else
+  an execute of `rm -rf build` offering allow_once "yes" and reject_once "no") and ends the turn once
+  answered: cancelled when the answer was, else end_turn;
+  ABANDON sends the same request and holds the turn as WAIT does, never waiting for the answer;
   HANG holds the turn until a `session/cancel`;
   FAIL answers a JSON-RPC error, "the model is overloaded";
   REFUSE answers stopReason refusal;
@@ -44,7 +46,13 @@ from typing import Any
 
 _PIDS = itertools.count(90001)
 REPLAYED = "Earlier work"
-MARKERS = ("WAIT", "PLAN", "ASK", "HANG", "FAIL", "REFUSE", "CRASH")
+MARKERS = ("WAIT", "PLAN", "ASK", "ABANDON", "HANG", "FAIL", "REFUSE", "CRASH")
+ASK_TOOL = {"toolCallId": "t2", "title": "Delete the build folder", "kind": "execute", "status": "pending",
+            "rawInput": {"command": "rm -rf build"}}
+ASK_OPTIONS = [
+    {"optionId": "yes", "name": "Allow once", "kind": "allow_once"},
+    {"optionId": "no", "name": "Reject", "kind": "reject_once"},
+]
 CRASH_TAIL = "fatal: lost the connection to the model " + "x" * 400
 
 
@@ -115,17 +123,20 @@ class FakeAgent:
 
     def __init__(self, session: str = "sess-1", load: bool = True, resume: bool = True, needs_login: bool = False,
                  hold_new: threading.Event | None = None, modes: tuple[str, ...] = (),
-                 mode_fails: bool = False, models: tuple[str, ...] = ()) -> None:
+                 mode_fails: bool = False, models: tuple[str, ...] = (), tool: dict[str, Any] | None = None,
+                 options: list[dict[str, Any]] | None = None, first_request: int = 1001) -> None:
         self.session, self.load, self.resume, self.needs_login = session, load, resume, needs_login
         self.hold_new = hold_new  # session/new is answered once this is set
         self.modes, self.mode_fails, self.models = modes, mode_fails, models
+        self.tool, self.options = tool or ASK_TOOL, ASK_OPTIONS if options is None else options  # what ASK asks
+        self.asked: list[int] = []  # the id of each permission request sent
         self.seen: list[tuple[str, Any]] = []
         self.spawned: list[tuple[Process, str]] = []  # each process, and the directory it was started in
         self._release = threading.Event()
         self._cancel = threading.Event()
         self._answers: dict[int, Any] = {}
         self._answered = threading.Condition()
-        self._ids = itertools.count(1)
+        self._ids = itertools.count(first_request)
         self.turns_at_once = 0
         self._turns = 0
         self._lock = threading.Lock()
@@ -261,19 +272,28 @@ class FakeAgent:
         self._update(process, {"sessionUpdate": "plan", "entries": entries})
         return self._held()
 
-    def _ask(self, process: Process) -> str:
-        rid = 1000 + next(self._ids)
-        options = [
-            {"optionId": "yes", "name": "Allow once", "kind": "allow_once"},
-            {"optionId": "no", "name": "Reject", "kind": "reject_once"},
-        ]
-        tool = {"toolCallId": "t2", "title": "rm -rf build", "kind": "execute", "status": "pending"}
-        params = {"sessionId": self.session, "toolCall": tool, "options": options}
+    def _request(self, process: Process) -> int:
+        rid = next(self._ids)
+        self.asked.append(rid)
+        params = {"sessionId": self.session, "toolCall": self.tool, "options": self.options}
         process.say({"jsonrpc": "2.0", "id": rid, "method": "session/request_permission", "params": params})
+        return rid
+
+    def answer_to(self, rid: int) -> Any:
+        """What the client answered request `rid`, or None while it has not."""
+        with self._answered:
+            return self._answers.get(rid)
+
+    def _ask(self, process: Process) -> str:
+        rid = self._request(process)
         with self._answered:
             self._answered.wait_for(lambda: rid in self._answers or process.ended.is_set(), timeout=10)
         answer = self._answers.get(rid) or {}
         return "cancelled" if answer.get("outcome", {}).get("outcome") == "cancelled" else "end_turn"
+
+    def _abandon(self, process: Process) -> str:
+        self._request(process)
+        return self._held()
 
     def _hang(self, process: Process) -> str:
         self._cancel.wait(10)

@@ -276,8 +276,9 @@ const routeOf = (data, cap) => {
   return typeof data.route === "string" && data.route.length <= cap ? { route: data.route } : null;
 };
 
-// The fields of an ask, as a board button holds them.
-const ASK = ["verb", "bead", "detail"];
+// The fields of an ask, as a board button holds them. `request` is the id of the permission request an
+// Allow or a Deny answers, as the card showed it, and "" on any other button.
+const ASK = ["verb", "bead", "detail", "request"];
 
 // A message from a framed page as the shell takes it, or null for one it drops. Any script in the
 // frame can post one, so a message is page data: it is one of the seven types the bridge sends, each
@@ -297,7 +298,7 @@ export function bridgeMessage(data, caps, press) {
   if (data.type === "asked") {
     if (!press) return null;
     const ask = strings(data.ask, ASK, press.caps);
-    // Its three fields and no other: a button holds nothing else, so more is not a button's press.
+    // Its four fields and no other: a button holds nothing else, so more is not a button's press.
     const known = ask && Object.keys(data.ask).length === ASK.length && press.verbs.includes(ask.verb);
     const route = routeOf(data, caps.comment.route);
     return known && ask.bead.trim() && route ? { type: "asked", ask, ...route } : null;
@@ -358,9 +359,12 @@ export function requestFor(message) {
 }
 
 // What the shell posts for a checked `asked` message whose verb is a step the server runs: the verb
-// and the bead. The server builds the call from those two, so the command the page shows beside the
-// button and the route it says it is on are never sent.
-export const stepBody = (message) => ({ verb: message.ask.verb, bead: message.ask.bead });
+// and the bead, and for an Allow or a Deny the request the card showed, so the press answers that one
+// and never a newer one. The server builds the call from those, so the command the page shows beside
+// the button and the route it says it is on are never sent.
+export const stepBody = (message) => ({
+  verb: message.ask.verb, bead: message.ask.bead, ...(message.ask.request ? { request: message.ask.request } : {}),
+});
 
 // The verb of a board's Merge button. A press on it runs nothing and files nothing: the shell opens
 // the merge section of its panel for the bead.
