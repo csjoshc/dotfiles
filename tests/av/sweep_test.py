@@ -45,6 +45,26 @@ def test_a_live_bead_whose_pull_merged_is_to_be_closed():
     assert "417" in found["what"]
 
 
+def test_a_live_bead_whose_pull_closed_unmerged_is_flagged_and_never_closed_by_the_sweep():
+    issues = [
+        _issue("p-1", external_ref="gh-455"),
+        # Closed already: its closed pull is nothing to act on.
+        _issue("p-2", status="closed", external_ref="gh-9"),
+        # A task it waits on is still open: bd would refuse the close.
+        _issue("p-3", external_ref="gh-8", dependencies=[{"depends_on_id": "p-1", "type": "blocks"}]),
+    ]
+    pulls = {"p-1": _pull(455, "closed"), "p-2": _pull(9, "closed"), "p-3": _pull(8, "closed")}
+    found = sweep.findings(_data(issues, pulls=pulls), NOW)
+    assert [(f["bead"], f["rule"], f["command"]) for f in found] == [
+        ("p-1", "closed-pull", 'bd close p-1 --reason "PR #455 closed unmerged"'),
+        ("p-3", "closed-pull", ""),
+    ]
+    assert "455" in found[0]["what"] and "p-1" in found[1]["what"]
+    # The work may have moved to another pull, so closing the task stays a decision.
+    calls, run = _runner()
+    assert sweep.apply(found, run) == [] and calls == []
+
+
 def test_a_live_task_whose_ticket_landed_is_to_be_closed():
     issues = [
         # The drive landed its ticket and the close that follows a landing did not reach the tracker.

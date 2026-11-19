@@ -2,20 +2,23 @@
 
 Library picks and motion rules for interactive UI.
 Read it before hand-building an interactive widget or adding motion.
-Distilled from emilkowalski/skills (MIT), Jakubantalik/transitions.dev (Transitions.dev License, ideas only, no snippets) and vercel-labs/web-interface-guidelines (MIT).
+Distilled from emilkowalski/skills (MIT), Jakubantalik/transitions.dev (Transitions.dev License, ideas only, no snippets) and vercel-labs/web-interface-guidelines (MIT); the native picks follow GoogleChrome/modern-web-guidance (Apache 2.0).
 
 Precedence: the project's `DESIGN.md`, its motion tokens and its installed libraries win over every pick and value below.
 
 ## Pick a library before building
 
 1. Use the component the project already has, including a shadcn/ui wrapper over Radix, Base UI, Sonner, Vaul or cmdk.
-2. Otherwise use the pick below instead of hand-building focus traps, dismissal, positioning or gesture physics.
+2. Otherwise use the pick below instead of hand-building focus traps, dismissal, positioning or gesture physics. Retrieve the guide for a native pick before writing its markup ([web platform guides](technical-standards.md#web-platform-guides)).
 3. A new dependency is a stack change: name the pick in one question unless the user already asked for it.
 4. If the project uses a competitor (Radix instead of Base UI, react-window instead of Virtuoso), keep it.
 
 | Need | Pick |
 |---|---|
-| Dialog, popover, menu, select, combobox, tooltip, tabs, accordion | Base UI (`@base-ui/react`); Radix where already installed |
+| Modal or non-modal dialog | Native `<dialog>`, opened with `showModal()` for modal |
+| Popover, toggletip, simple tooltip | Native `popover`, placed with CSS anchor positioning plus the guide's fallback |
+| Disclosure or accordion | Native `<details>` and `<summary>`; `name` makes a group exclusive |
+| Menu with submenus, select, combobox, tabs, anything with typeahead or roving focus | Base UI (`@base-ui/react`); Radix where already installed |
 | Focus, selection, popup, typeahead or drag-and-drop behavior outside React (Vue, Svelte, Solid, Web Components) | UI SDK (`@ui-sdk/core` plus the framework's adapter); beta, APIs may change |
 | Drawer or bottom sheet | Base UI Drawer; Vaul only where already installed (unmaintained) |
 | Toast | Sonner |

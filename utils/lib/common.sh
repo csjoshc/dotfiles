@@ -132,6 +132,28 @@ guard_install() {
   run npm install -g --prefix "$HOME/.local" --no-fund --no-audit --loglevel=error cc-safety-net
 }
 
+# modern-web-guidance, the web platform guide CLI the ui skill names (BOM.md). Pinned because
+# upstream's own skill runs `npx ...@latest`: a bump is an edit here, in a PR, to a release at
+# least 7 days old. Under ~/.local like cc-safety-net, so a Node switch does not lose it.
+MWG_VERSION=1.0.0
+mwg_status() {
+  local have
+  # || true: under check.sh's set -e a missing command would end the script before the DRIFT line.
+  have=$(PATH="$HOME/.local/bin:$PATH" modern-web-guidance --version 2>/dev/null) || true
+  [[ $have == "$MWG_VERSION" ]] && return 0
+  echo "DRIFT    modern-web-guidance is ${have:-missing or will not run}, pinned $MWG_VERSION (run dt setup)"
+  return 1
+}
+mwg_install() {
+  mwg_status >/dev/null && return 0
+  (( DRY )) || command -v npm >/dev/null || {
+    echo "modern-web-guidance: npm not found; install Node, then rerun"; return 1;
+  }
+  echo "install  modern-web-guidance@$MWG_VERSION into $HOME/.local"
+  run npm install -g --prefix "$HOME/.local" --no-fund --no-audit --ignore-scripts --loglevel=error \
+    "modern-web-guidance@$MWG_VERSION"
+}
+
 # cc-safety-net reads rule files only as real files: it treats a symlink as an unsafe path and then
 # applies no custom rules, without a word. So config/cc-safety-net/rules is copied, never linked.
 # Each <book>/rulebook.json is this repo's and is refreshed. rule.json also lists the user's own

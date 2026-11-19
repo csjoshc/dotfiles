@@ -36,6 +36,8 @@ linux_configure_shared() {
   # shellcheck disable=SC2034  # read by the bootstrap caller
   guard_install || INCOMPLETE=1
   # shellcheck disable=SC2034  # read by the bootstrap caller
+  mwg_install || INCOMPLETE=1
+  # shellcheck disable=SC2034  # read by the bootstrap caller
   guard_rules_sync || INCOMPLETE=1
   # omp.herdr links the Herdr state reporter into a WezTerm pane; native Linux has no
   # frontend for it (harness/omp.py gates it to mac and wsl), so it stays off the linux list.
