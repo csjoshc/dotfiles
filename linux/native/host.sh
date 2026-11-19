@@ -140,7 +140,7 @@ native_host_headroom() {
     $1 == "MemAvailable:" { available = $2 }
     $1 == "SwapTotal:" { swap = $2 }
     END {
-      printf "%s of %s RAM available, swap %s", size(available), size(total), swap == "0" ? "none" : size(swap)
+      printf "%s of %s RAM available, swap %s", size(available), size(total), (swap == "0" ? "none" : size(swap))
     }
   ' "${LINUX_MEMINFO:-/proc/meminfo}" 2>/dev/null) || ram='unknown RAM available, swap unknown'
   disk=$(LC_ALL=C df -P / 2>/dev/null | awk 'NR == 2 && $5 ~ /^[0-9]+%$/ { print $5 }') || disk=
