@@ -138,6 +138,35 @@ Both frontends now show the same Pi tmux panes and processes.
 Use tmux's Ctrl+B, D to detach. Reopen either client and confirm the job and scrollback are still present.
 The Rex socket returns after reboot; live tmux and Rex jobs require a fresh start after a host restart.
 
+## Rebuild after a disk failure
+
+The Pi has no backup, so recovery from a failed boot disk is a rebuild from a blank disk.
+A disk failure destroys what exists only on the Pi: unpushed branches, dirty worktrees, `.agent-local/` files and agent session history.
+Push work that matters before you leave it there.
+
+1. Install Ubuntu Server arm64 on the new disk ([Pi 400 boot disk](#pi-400-boot-disk)).
+   Put the Wi-Fi seed files on a FAT boot volume labeled `SYSTEM-BOOT`.
+   Give the system the login account in `user` and the machine name that starts `host` in the [checked-in Pi profile](../av/remote-host.json).
+2. In the Tailscale admin console, remove the failed disk's node before the rebuilt Pi joins.
+   Then install Tailscale and run `tailscale up --ssh`.
+   A Pi that joins while the old node still holds its name gets a `-1` name, which `dt remote --serve` refuses.
+   [Tailscale machine names](https://tailscale.com/kb/1098/machine-names)
+3. Revoke the Pi's old GitHub token, issue a new fine-grained one, and clone this repo into `~/dotfiles`.
+4. Run `bash bootstrap-linux.sh`, then `dt` ([Bootstrap](#bootstrap)), then `dt remote --serve` ([av pages](#av-pages)).
+5. Install Rex and run `rex server install` ([Rex personal server](#rex-personal-server)).
+6. Run `paseo daemon set-password`, set `daemon.listen` to the rebuilt node's Tailscale IPv4 address, then run `dt setup --no-packages --no-sync` ([Paseo over Tailscale](#paseo-over-tailscale)).
+   That address can differ from the old one, so update the connection saved in Paseo for Android as well.
+7. Sign in to Codex, OpenCode and Freebuff on the Pi.
+8. Run `qwen-38 connect <Windows Serve URL>`, then `qwen-38 status` ([Qwen inference endpoint](../BOM.md#qwen-inference-endpoint)).
+9. On each client, run `dt remote` again, then `dt remote --check '<board-url>'`.
+   The rerun replaces the host keys pinned for `pi-400`; until then the client refuses the rebuilt Pi.
+10. On the Pi, run `dt` and expect no drift.
+
+The failed disk held its credentials unencrypted.
+Revoke the old GitHub token and remove the old Tailscale node.
+Sign out the old Codex, OpenCode and Freebuff logins, and replace the Paseo daemon password.
+Do this even when the rebuild reuses nothing from that disk.
+
 ## Acceptance
 
 - From Windows or WSL, open SSH to the Pi and run `dt`. Expect native Linux with a clean `linux-base` and `python-tooling` after setup.

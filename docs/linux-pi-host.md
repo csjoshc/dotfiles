@@ -21,6 +21,7 @@ What remains is the Rex configuration running on Linux, the `BOM.md` host steps 
 | Credentials | Issued for the Pi only: a fine-grained GitHub token, agent logins made on the Pi, no packs, no vault | No disk encryption, so the Pi can reboot unattended |
 | Host steps | An ordered `BOM.md` section with read-only `dt` checks, not a root script | Same as the Herdr and Rex prerequisites; one-time setup gets no tests |
 | Reboot | The Rex server returns; running agents are lost | No resume policy yet |
+| Disk failure | A [rebuild from a blank disk](./linux-native.md#rebuild-after-a-disk-failure); nothing on the Pi is backed up | Work that matters is pushed, and credentials are reissued, not restored |
 | Tests on the Pi | Single test files and `test-impact run` are expected to work; one `tests/run.sh --fast` is timed and its failures listed | Four older cores and storage are the limit, not memory. Not measured yet |
 
 The Pi never hosts a model; `qwen-38 auto-up` does nothing without model files.
@@ -66,6 +67,7 @@ Each gets a command and a check when step 2 writes the section.
 8. zram.
 9. Sign in to Codex, OpenCode and Freebuff on the Pi; `freebuff login` prints a URL to open on another machine.
 10. Pi-only credentials, and the list for a lost Pi: revoke the token, sign out the agent logins, remove the Tailscale node.
+    See [Rebuild after a disk failure](./linux-native.md#rebuild-after-a-disk-failure).
 11. `qwen-38 connect <Windows Serve URL>`, then `qwen-38 status`.
 12. Automatic updates: when reboots happen, and that running agents are lost.
 13. On each Mac, run `dt remote` to install the Pi's SSH alias.
