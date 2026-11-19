@@ -28,6 +28,19 @@ The contract the client under test can rely on:
   REFUSE answers stopReason refusal;
   CRASH writes two lines on stderr, the last over 300 characters, and exits with status 1 mid-turn;
   any other text reports a tool call "Read the brief" and answers end_turn.
+- A fake made with `turns={WORD: script}` has WORD as a marker word too, and `script(fake, process)` runs
+  the turn of a prompt whose first marker word it is, in the built-in turn's place when WORD has one.
+  What the script answers ends the turn as a built-in turn's answer does: a str is the stop reason, a
+  dict a JSON-RPC error, and None no answer at all, for a script that ended the process itself.
+  A script sends a `session/update` with `fake.update(process, update)` and any other message with
+  `process.say(message)`, reads what the client sent in `fake.seen`, and waits with `fake.held()`:
+  end_turn after `release()`, cancelled after a `session/cancel`. A turn's start forgets an earlier
+  release and cancel, so a test calls `release()` once it has seen something the script sent.
+- A fake made with `answers={method: answer}` asks `answer(fake, process, rid, params)` first for a
+  request of that method. True says it took the request: it answered it with `process.say(...)`, or left
+  it unanswered on purpose, and the fake says nothing more. False lets the fake answer as above.
+  The fake reads nothing more from the client until `answer` returns. A prompt is a turn, not a request:
+  `session/prompt` goes to `turns`.
 - Its stdin closing ends it with status 0; `terminate()` and `kill()` end it at once.
 
 What it saw is kept for the test: `seen` holds (method, params) for every message the client sent,
@@ -42,6 +55,7 @@ import os
 import select
 import threading
 import time
+from collections.abc import Callable
 from typing import Any
 
 _PIDS = itertools.count(90001)
@@ -124,11 +138,14 @@ class FakeAgent:
     def __init__(self, session: str = "sess-1", load: bool = True, resume: bool = True, needs_login: bool = False,
                  hold_new: threading.Event | None = None, modes: tuple[str, ...] = (),
                  mode_fails: bool = False, models: tuple[str, ...] = (), tool: dict[str, Any] | None = None,
-                 options: list[dict[str, Any]] | None = None, first_request: int = 1001) -> None:
+                 options: list[dict[str, Any]] | None = None, first_request: int = 1001,
+                 turns: dict[str, Callable[[FakeAgent, Process], str | dict[str, Any] | None]] | None = None,
+                 answers: dict[str, Callable[[FakeAgent, Process, int, Any], bool]] | None = None) -> None:
         self.session, self.load, self.resume, self.needs_login = session, load, resume, needs_login
         self.hold_new = hold_new  # session/new is answered once this is set
         self.modes, self.mode_fails, self.models = modes, mode_fails, models
         self.tool, self.options = tool or ASK_TOOL, ASK_OPTIONS if options is None else options  # what ASK asks
+        self._turn_of, self._answer_of = turns or {}, answers or {}  # from the test: a word's turn, a method's answer
         self.asked: list[int] = []  # the id of each permission request sent
         self.seen: list[tuple[str, Any]] = []
         self.spawned: list[tuple[Process, str]] = []  # each process, and the directory it was started in
@@ -193,6 +210,9 @@ class FakeAgent:
             self._answer(process, rid, method, params)
 
     def _answer(self, process: Process, rid: int, method: str, params: Any) -> None:
+        answer = self._answer_of.get(method)
+        if answer and answer(self, process, rid, params):
+            return  # the test's answer took the request
         if method == "initialize":
             caps: dict[str, Any] = {"loadSession": self.load, "sessionCapabilities": {"resume": {}} if self.resume else {}}
             return process.say({"jsonrpc": "2.0", "id": rid, "result": {"protocolVersion": 1, "agentCapabilities": caps, "authMethods": []}})
@@ -208,7 +228,7 @@ class FakeAgent:
         if method == "session/new":
             return process.say({"jsonrpc": "2.0", "id": rid, "result": {"sessionId": self.session, **listed}})
         if method == "session/load" and self.load:
-            self._update(process, {"sessionUpdate": "tool_call", "toolCallId": "old", "title": REPLAYED, "status": "completed"})
+            self.update(process, {"sessionUpdate": "tool_call", "toolCallId": "old", "title": REPLAYED, "status": "completed"})
             return process.say({"jsonrpc": "2.0", "id": rid, "result": listed or None})
         if method == "session/resume" and self.resume:
             return process.say({"jsonrpc": "2.0", "id": rid, "result": listed})
@@ -225,7 +245,8 @@ class FakeAgent:
             return {"result": {"configOptions": listed["configOptions"]}}
         return {"error": {"code": -32602, "message": f"no model {params.get('value')}"}}
 
-    def _update(self, process: Process, update: dict[str, Any]) -> None:
+    def update(self, process: Process, update: dict[str, Any]) -> None:
+        """Send one `session/update` of this session."""
         process.say({"jsonrpc": "2.0", "method": "session/update", "params": {"sessionId": self.session, "update": update}})
 
     def _turn(self, process: Process, rid: int, params: dict[str, Any]) -> None:
@@ -234,10 +255,11 @@ class FakeAgent:
             self.turns_at_once = max(self.turns_at_once, self._turns)
         try:
             text = "".join(block.get("text", "") for block in params["prompt"])
-            marker = next((word for word in text.split() if word in MARKERS), "")
+            marker = next((word for word in text.split() if word in MARKERS or word in self._turn_of), "")
             self._release.clear()
             self._cancel.clear()
-            outcome = getattr(self, f"_{marker.lower()}", self._plain)(process)
+            script = self._turn_of.get(marker)
+            outcome = script(self, process) if script else getattr(self, f"_{marker.lower()}", self._plain)(process)
         finally:
             with self._lock:
                 self._turns -= 1
@@ -246,7 +268,8 @@ class FakeAgent:
         elif outcome is not None:
             process.say({"jsonrpc": "2.0", "id": rid, "result": {"stopReason": outcome}})
 
-    def _held(self) -> str:
+    def held(self) -> str:
+        """Hold the turn: its stop reason, end_turn once `release()` is called or cancelled once the client cancels."""
         while not self._release.is_set():
             if self._cancel.is_set():
                 return "cancelled"
@@ -254,14 +277,14 @@ class FakeAgent:
         return "end_turn"
 
     def _plain(self, process: Process) -> str:
-        self._update(process, {"sessionUpdate": "tool_call", "toolCallId": "t0", "title": "Read the brief", "status": "completed"})
+        self.update(process, {"sessionUpdate": "tool_call", "toolCallId": "t0", "title": "Read the brief", "status": "completed"})
         return "end_turn"
 
     def _wait(self, process: Process) -> str:
-        self._update(process, {"sessionUpdate": "tool_call", "toolCallId": "t1", "title": "Run the tests", "status": "in_progress"})
-        self._update(process, {"sessionUpdate": "tool_call_update", "toolCallId": "t1", "title": "Run the tests again"})
-        self._update(process, {"sessionUpdate": "agent_message_chunk", "content": {"type": "text", "text": "running"}})
-        return self._held()
+        self.update(process, {"sessionUpdate": "tool_call", "toolCallId": "t1", "title": "Run the tests", "status": "in_progress"})
+        self.update(process, {"sessionUpdate": "tool_call_update", "toolCallId": "t1", "title": "Run the tests again"})
+        self.update(process, {"sessionUpdate": "agent_message_chunk", "content": {"type": "text", "text": "running"}})
+        return self.held()
 
     def _plan(self, process: Process) -> str:
         entries = [
@@ -269,8 +292,8 @@ class FakeAgent:
             {"content": "Write the fix", "priority": "high", "status": "in_progress"},
             {"content": "Run the tests", "priority": "medium", "status": "pending"},
         ]
-        self._update(process, {"sessionUpdate": "plan", "entries": entries})
-        return self._held()
+        self.update(process, {"sessionUpdate": "plan", "entries": entries})
+        return self.held()
 
     def _request(self, process: Process) -> int:
         rid = next(self._ids)
@@ -293,7 +316,7 @@ class FakeAgent:
 
     def _abandon(self, process: Process) -> str:
         self._request(process)
-        return self._held()
+        return self.held()
 
     def _hang(self, process: Process) -> str:
         self._cancel.wait(10)
