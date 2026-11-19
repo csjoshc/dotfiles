@@ -146,6 +146,7 @@ if ! bash "$REPO/freebuff/build-herdr.sh" --installed >/dev/null; then
 fi
 
 guard_install || INCOMPLETE=1
+mwg_install || INCOMPLETE=1
 guard_rules_sync || INCOMPLETE=1
 
 if (( DRY )); then "$REPO/iterm2/install.sh" --dry-run; else "$REPO/iterm2/install.sh"; fi
