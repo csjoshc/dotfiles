@@ -5,7 +5,8 @@ A read is a tracked path the code anchors: a whole string or a bare word, or a p
 `/` or a `..` (`$REPO/wsl/notify.sh`, `REPO .. "/wsl/notify.sh"`, `../harness/managed.json`). A path inside
 a sentence, a comment or a docstring is a mention and is left out. A Python import is a read too: of the
 module beside the source, as on sys.path, else of the one file in the checkout of that name, alone (`lease`)
-or with its package (`avlib.core`).
+or with its package (`avlib.core`). A package is its `__init__.py`, named the same two ways (`board`,
+`avlib.board`).
 Read this way: Python, shell (a shebang or an rc name marks a file with no suffix), Lua, PowerShell,
 JavaScript and TypeScript, and the JSON, TOML, YAML and tmux files that name paths as data.
 Not seen: a path built at run time, a file reached through an installed link (`~/.local/bin/...`), a glob
@@ -87,7 +88,8 @@ Finding = tuple[str, int, str, str]  # path, line, code, message
 class Checkout:
     """A checkout's tracked files, the directories that hold them, and each Python module one file alone names
     (two files share `conftest` or `run`, so those name neither). A file is named with its directory too
-    (`avlib.core`, and `avlib` for its `__init__.py`) when one directory of that name holds Python."""
+    (`avlib.core`, and `avlib` for its `__init__.py`) when one directory of that name holds Python, and so is
+    the `__init__.py` of a package in that directory (`avlib.board`)."""
     root: Path
     files: frozenset[str]
     dirs: frozenset[str]
@@ -153,10 +155,16 @@ def listed(root: Path, paths: Iterable[str]) -> Checkout:
     tracked = sorted(set(paths))
     python = [Path(p) for p in tracked if p.endswith(".py")]
     stems = collections.Counter(p.stem for p in python)
-    homes = collections.Counter(d.name for d in {p.parent for p in python})
-    packaged = {f"{p.parent.name}.{p.stem}".removesuffix(".__init__"): p.as_posix() for p in python if p.parent.name and homes[p.parent.name] == 1}
+    holds = {p.parent for p in python}
+    homes = collections.Counter(d.name for d in holds)
+    alone = {d for d in holds if d.name and homes[d.name] == 1}  # the one directory of its name that holds Python
+    packaged = {f"{p.parent.name}.{p.stem}".removesuffix(".__init__"): p.as_posix() for p in python if p.parent in alone}
+    # A package in such a directory is named as a module there is; where both exist the module keeps the name,
+    # as it does in module_file.
+    nested = {f"{p.parent.parent.name}.{p.parent.name}": p.as_posix() for p in python
+              if p.stem == "__init__" and p.parent.parent in alone}
     return Checkout(root, frozenset(tracked), frozenset(d.as_posix() for p in tracked for d in Path(p).parents) - {"."},
-                    packaged | {p.stem: p.as_posix() for p in python if stems[p.stem] == 1})
+                    nested | packaged | {p.stem: p.as_posix() for p in python if stems[p.stem] == 1})
 
 
 def checkout(root: Path, ref: str | None = None, extra: Iterable[str] = ()) -> Checkout:

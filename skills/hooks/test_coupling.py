@@ -142,6 +142,38 @@ def test_an_import_that_names_no_one_tracked_file_is_not_a_read(src, text):
     assert coupling.reads("from pkg import store\n", "other/main.py", coupling.listed(Path("."), TWICE)) == {"other/pkg/store.py"}
 
 
+# A package inside a package: no module of the outer one has the inner one beside it.
+NESTED = {
+    "app/pkg/__init__.py": "",
+    "app/pkg/act.py": "from pkg import board\n",
+    "app/pkg/board/__init__.py": "from pkg.board import state\n",
+    "app/pkg/board/state.py": "RUN_KEYS = ()\n",
+}
+
+
+@pytest.mark.pure
+def test_an_import_of_a_package_reads_its_init():
+    repo = coupling.listed(Path("."), NESTED)
+    assert coupling.reads(NESTED["app/pkg/act.py"], "app/pkg/act.py", repo) == {"app/pkg/board/__init__.py"}
+    assert coupling.reads("import pkg.board\n", "lib/util.py", repo) == {"app/pkg/board/__init__.py"}
+    # The rule for a module holds: app/pkg is the one directory named pkg that holds Python, so a package
+    # under another pkg does not take the name, and with Python in both the name means neither.
+    stray = coupling.listed(Path("."), [*NESTED, "other/pkg/board/__init__.py"])
+    assert coupling.reads("from pkg import board\n", "lib/util.py", stray) == {"app/pkg/board/__init__.py"}
+    twice = coupling.listed(Path("."), [*stray.files, "other/pkg/store.py"])
+    assert coupling.reads("from pkg import board\n", "lib/util.py", twice) == set()
+
+
+@pytest.mark.pure
+def test_a_name_imported_from_a_package_reads_its_init():
+    repo = coupling.listed(Path("."), NESTED)
+    assert coupling.reads("from pkg.board import task_state\n", "app/pkg/act.py", repo) == {"app/pkg/board/__init__.py"}
+    # A module of the package still wins its name; without that file the name is one the package holds itself.
+    assert coupling.reads("from pkg.board import state\n", "app/pkg/act.py", repo) == {"app/pkg/board/state.py"}
+    bare = coupling.listed(Path("."), set(NESTED) - {"app/pkg/board/state.py"})
+    assert coupling.reads("from pkg.board import state\n", "app/pkg/act.py", bare) == {"app/pkg/board/__init__.py"}
+
+
 @pytest.mark.pure
 def test_a_test_or_an_eval_fixture_is_named_and_is_still_a_source():
     tests = ["core/tests/helper.py", "apps/evals/cases.json", "apps/run_test.py", "apps/test_run.py",
@@ -373,6 +405,16 @@ def test_a_staged_import_that_closes_a_loop_between_two_files_of_one_folder_fail
 def test_a_staged_import_inside_a_folder_that_closes_no_new_loop_or_gives_its_reason_passes_in_silence(packaged, edits, monkeypatch, capsys):
     # red-first: exempt these are the edits the loop rule must leave alone, so code without the rule passes them too
     assert staged(packaged, edits, monkeypatch, capsys) == (0, [])
+
+
+def test_a_staged_import_of_its_own_package_closes_a_loop(tmp_path, monkeypatch, capsys):
+    # The package's file reads its module already; the module now imports the package back.
+    back = {"app/pkg/board/state.py": "RUN_KEYS = ()\nfrom pkg import board\n"}
+    status, lines = staged(committed(tmp_path / "repo", NESTED), back, monkeypatch, capsys)
+    assert status == 1
+    assert [line.split(";")[0] for line in lines] == [
+        "app/pkg/board/state.py:2: loop this file now reads app/pkg/board/__init__.py, which already reaches it "
+        "(app/pkg/board/__init__.py -> app/pkg/board/state.py)"]
 
 
 def test_a_file_renamed_on_a_loop_inside_a_folder_adds_none_and_a_file_that_joins_it_does(packaged, monkeypatch, capsys):
