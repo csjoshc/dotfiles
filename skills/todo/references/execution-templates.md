@@ -43,7 +43,7 @@ If a skill tool is unavailable, read `~/dotfiles/skills/tdd/SKILL.md` and
    Run git only in Worktree and commit only to Branch: never `git -C` another
    path, and never checkout, switch, reset, rebase, stash, merge, cherry-pick,
    push, delete a branch, or add or remove a worktree.
-   If the change needs a file outside the ticket's Files, stop and report it:
+   If the change must write a `VERIFY` path or a file outside the ticket's Files, stop and report it:
    parallel builds rely on disjoint written paths.
 3. Invoke tdd. Phase 0 writes `<Worktree>/.agent-local/tickets/tdd/toq-<id>.yaml`
    with Base as its diff_base; do not skip it. No user confirms the TOQ, so
@@ -119,7 +119,7 @@ used. The ticket is read only to you.
 2. In Worktree, check `git diff <Base>` and untracked files against the
    ticket ACs: which are green, which are still red. A Landing failure's
    failing tests are red too: your commit fails them together with the
-   tickets now in Base. Fix them within the ticket's Files, and add that
+   tickets now in Base. Fix them within the ticket's written paths, and add that
    log's suites to the runs in build-ticket step 4.
 3. If Re-scope is yes or the TOQ's diff_base is not Base, re-scope.
    The orchestrator's field writes are not a scope change.

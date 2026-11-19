@@ -375,8 +375,12 @@ def test_files_must_stay_inside_the_feature_and_name_their_covering_tests(root):
     (root / "feature/link.py").symlink_to(root / "feature/target.py")
     edit(ticket(root, "b"), "b.py", "link.py")
     assert refusal(root, ["A", "B"], new) == f"symlink in owned path: {root}/feature/link.py"
-    # A path that leaves the feature is refused whether the ticket writes it or only reads it.
-    edit(ticket(root, "b"), "action: MODIFY\n    path: link.py", "action: VERIFY\n    path: ../outside")
+    # A path that leaves the feature is refused whether the ticket writes it or only reads it: through a
+    # linked directory, and by its own name.
+    (root / "feature/escape").symlink_to(root / "other")
+    edit(ticket(root, "b"), "action: MODIFY\n    path: link.py", "action: VERIFY\n    path: escape/b.py")
+    assert refusal(root, ["A", "B"], new) == f"owned path must stay under {root}/feature: {root}/feature/escape/b.py"
+    edit(ticket(root, "b"), "escape/b.py", "../outside")
     assert refusal(root, ["A", "B"], new) == "B: unsafe Files path: ../outside"
 
 
