@@ -36,7 +36,20 @@ Over SSH, `freebuff login` prints a URL to open in a browser on another machine.
 ## av pages
 
 `av` runs on the Pi and opens nothing there: it prints the page URL and says on stderr that no browser opened.
-Follow [View pages from another machine](../skills/av/SKILL.md#view-pages-from-another-machine) on the machine with the browser.
+Run `dt remote --serve` as the Pi account once to enable Tailscale SSH.
+Tailnet policy must authorize the viewer to SSH to this account, including TCP forwarding.
+The [checked-in Pi profile](../av/remote-host.json) sets AV's port for all the Pi's sessions, including Freebuff and Rex.
+Once any old default-port pages are out of use, stop the old AV server from the Pi with `AV_PORT=7530 av server stop`.
+The new port has its own signing key and state, so open a fresh board after the change.
+
+Run `dt remote` on the browser machine.
+On Windows, run it from WSL or run `python utils/tools/dt.py remote` from the Windows checkout.
+WSL invokes Windows Python and Windows OpenSSH for the browser tunnel.
+Complete any Tailscale sign-in the command prints.
+Open the exact URL the Pi prints, or check an AV board with `dt remote --check '<board-url>'`.
+The tunnel lasts until `dt remote --stop`, a connection loss, or shutdown.
+Rerun `dt remote` to reconnect.
+See [View pages from another machine](../skills/av/SKILL.md#view-pages-from-another-machine) for other hosts.
 `av board`'s merge button confirms through a macOS dialog, so the Pi runs every other board action and never that one.
 
 ## Paseo over Tailscale
@@ -78,8 +91,10 @@ Restrict SSH to intended clients in the tailnet policy and keep the tested OpenS
 The Rex setup needs no public port or additional Tailscale node.
 [Upstream SSH access](https://www.superlogical.com/rex/docs/linux/remote-access#ssh)
 
-On the Mac, join the Pi's tailnet, verify key-based SSH to the same account and use **Add Remote Host…** in Rex with `ssh://<user>@<pi-tailnet-name>`.
-Use matching Rex preview builds for the initial test.
+On the Mac, join the Pi's tailnet and run `dt remote` to install the verified `pi-av` SSH alias and start the browser tunnel.
+The repo's Mac Rex config declares **Pi 400** at `ssh://pi-av`.
+Run `rex config reload` if Rex was already running, then select **Pi 400**.
+Use matching Rex preview builds that support `rex.host`.
 The official Rex CLI on Windows or Linux can list and control the same Rex sessions from a WezTerm or Herdr shell:
 
 ```sh
