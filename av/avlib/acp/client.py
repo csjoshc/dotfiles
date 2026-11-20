@@ -337,17 +337,21 @@ class Agent:
 
     def _logged_said(self, update: dict[str, Any]) -> dict[str, Any] | None:
         """The agent's message: consecutive chunks join into the one entry until another kind arrives,
-        and into `_saying`, the message the turn's end keeps."""
+        and into `_saying`, the message the turn's end keeps. None for a chunk that leaves the entry as
+        it was (an empty one, or any past `ENTRY_CAP`): the listener is told of no entry that did not change."""
         content = update.get("content")
         text = content.get("text") if isinstance(content, dict) and isinstance(content.get("text"), str) else None
         if text is None:
             return None  # a chunk without text says nothing
+        before = None  # a new entry is told whatever it holds
         if not self.log or self.log[-1] is not self._spoken:
             self._spoken = _entry("agent")
             self.log.append(self._spoken)
+        else:
+            before = self._spoken["text"]
         self._spoken["text"] = (self._spoken["text"] + text)[:ENTRY_CAP]
         self._saying = (self._saying + text)[-ENTRY_CAP:]
-        return self._spoken
+        return self._spoken if self._spoken["text"] != before else None
 
     def failure(self, answer: dict[str, Any]) -> str:
         """The cause an answer of the agent carries: how to sign in for auth_required, else its own words."""
