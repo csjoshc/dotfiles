@@ -24,6 +24,14 @@ def check(name: Any) -> str:
     return name
 
 
+def session_id(name: str, pid: int | None, reported: str | None) -> str | None:
+    """The id a session is registered under. Freebuff exports no id of its own, so its process is the
+    session; a page and its hook must spell that the same way, or the page binds nothing."""
+    if reported:
+        return reported
+    return f"freebuff-{pid}" if name == "freebuff" and pid else None
+
+
 def reachable(session_id: str, row: dict[str, Any]) -> bool:
     """Whether a request filed now gets to this session without a new bind."""
     if acp.holds(session_id):

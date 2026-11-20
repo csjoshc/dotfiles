@@ -63,11 +63,27 @@ def test_freebuff_template_reads_its_requests_as_plain_text(posted, monkeypatch,
 
 
 @pytest.mark.parametrize("above", [None, ("devin", 4242)], ids=["a plain shell", "another harness"])
-def test_freebuff_check_outside_freebuff_names_no_session(posted, monkeypatch, capsys, above):
+def test_freebuff_check_outside_freebuff_names_no_session_and_says_so(posted, monkeypatch, capsys, above):
     monkeypatch.setattr(av, "harness_process", lambda: above)
     monkeypatch.setattr("sys.stdin", io.StringIO(json.dumps({"hook_event_name": "UserPromptSubmit"})))
     av.cmd_hook(Namespace(harness="freebuff"))
-    assert capsys.readouterr().out == "" and posted == []
+    out, err = capsys.readouterr()
+    assert out == "" and posted == []
+    # Not a turn with nothing to do: the requests it could not take are named as held.
+    assert err == "av: no freebuff process above this hook; requests stay held until one runs it\n"
+
+
+def test_freebuff_names_one_session_whichever_command_runs(posted, monkeypatch, capsys):
+    """The page binds what the hook will deliver to: freebuff is its process, spelled the same by both.
+    Otherwise a page opens with no session and every request on it stays held for good."""
+    monkeypatch.setattr(av, "harness_process", lambda: ("freebuff", 777))
+    monkeypatch.setenv("REX_BLOCK", "b1")
+    for var in ("CLAUDE_CODE_SESSION_ID", "OPENCODE_SESSION_ID", "CODEX_THREAD_ID", "CLAUDE_PID"):
+        monkeypatch.delenv(var, raising=False)
+    assert av.session_env() == {"harness": "freebuff", "session_id": "freebuff-777", "rex_block": "b1", "pid": 777}
+    monkeypatch.setattr("sys.stdin", io.StringIO(json.dumps({"hook_event_name": "UserPromptSubmit"})))
+    av.cmd_hook(Namespace(harness="freebuff"))
+    assert posted[0]["session_id"] == av.session_env()["session_id"] == "freebuff-777"
 
 
 def test_a_command_under_freebuff_names_the_binary_not_its_launcher(monkeypatch):
@@ -75,6 +91,22 @@ def test_a_command_under_freebuff_names_the_binary_not_its_launcher(monkeypatch)
     table = "   10     1 /sbin/launchd\n  500    10 node\n  600   500 /Users/u/.config/manicode/freebuff\n  700   600 /bin/bash\n"
     monkeypatch.setattr(av.subprocess, "run", lambda *args, **given: Namespace(stdout=table))
     monkeypatch.setattr(av.os, "getppid", lambda: 700)
+    assert av.harness_process() == ("freebuff", 600)
+
+
+@pytest.mark.parametrize("launcher", ["MainThread", "devin", "omp"])
+def test_the_session_is_the_outermost_freebuff_not_the_child_it_runs_a_command_in(monkeypatch, launcher):
+    """Every command it runs is a freebuff process of its own: the one the session started lasts, and a
+    page bound to a child's pid would be bound to a session that is gone by its next turn."""
+    table = (
+        "   10     1 /sbin/launchd\n"
+        f"  500    10 {launcher}\n"
+        "  600   500 /Users/u/.config/manicode/freebuff\n"
+        "  700   600 /Users/u/.config/manicode/freebuff\n"
+        "  800   700 /bin/bash\n"
+    )
+    monkeypatch.setattr(av.subprocess, "run", lambda *args, **given: Namespace(stdout=table))
+    monkeypatch.setattr(av.os, "getppid", lambda: 800)
     assert av.harness_process() == ("freebuff", 600)
 
 
