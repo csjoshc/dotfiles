@@ -121,8 +121,12 @@ def _moved[K](seen: dict[K, float], key: K, mtime: float) -> bool:
 
 def _watch_snapshots() -> None:
     """One watch round over every registered repo's snapshot.txt: a moved mtime means a watcher
-    process or a press rewrote it, the board page's cue to collect that repo (board_events.watched)."""
-    for project in board.registered():
+    process or a press rewrote it, the board page's cue to collect that repo (board_events.watched).
+    What the watch kept of a repo that is no longer registered goes with it."""
+    found = board.registered()
+    for gone in _SNAPSHOTS.keys() - found.keys():
+        _SNAPSHOTS.pop(gone)
+    for project in found:
         try:
             mtime = board.snapshot_path(board.page_path(project)).stat().st_mtime
         except OSError:
@@ -410,4 +414,8 @@ def serve(inherited: Sequence[int] = (), serving: Callable[[], None] = lambda: N
     except KeyboardInterrupt:
         pass
     finally:
+        # The look listener leaves with the server: it is this process's, and nothing that looks
+        # after it should find it still wired in.
+        while board_events.looked in act.hooks.LOOKED:
+            act.hooks.LOOKED.remove(board_events.looked)
         leave()
