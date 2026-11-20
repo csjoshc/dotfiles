@@ -7,7 +7,6 @@ one a request names, and it is read and written through edit.py alone.
 
 from __future__ import annotations
 
-import contextlib
 import re
 import threading
 from pathlib import Path
@@ -20,8 +19,9 @@ from avlib import core, deliver, edit, registry, render, subjects
 _SPAN = re.compile(r"([1-9][0-9]{0,8})(?:-([1-9][0-9]{0,8}))?")
 _REV = re.compile(r"[0-9a-fA-F]{64}")
 
-# The revision each page was last sent, by page id, while this process runs. The lock is held from a draw to
-# its send, so a save's publish and the watcher's are one event for one write, sent in the order drawn.
+# The revision of the render each page was last sent, by page id, while this process runs: "" for a render
+# that is of no revision. The lock is held from a draw to its send, so a save's publish and the watcher's are
+# one event for one write, sent in the order drawn.
 _SENT: dict[str, str] = {}
 _SENDING = threading.Lock()
 
@@ -69,39 +69,47 @@ def save(row: str, body: dict[str, Any]) -> dict[str, Any]:
     """`POST save`: put one block of the doc that the page's row names, and answer what edit.put_block
     answers, unchanged. The body is {lines, was, text, rev}, with an empty `was` and one line number to
     add text before that line; nothing else in it is read, and nothing in it names the file. Raises
-    ValueError, before the file is looked at, for a row that is no markdown doc and for a malformed body."""
+    ValueError, before the file is looked at, for a row that is no markdown doc and for a malformed body.
+    The answer does not wait on the open pages: a publish that fails is the watcher's to make again."""
     path = _doc(row)
     answer = edit.put_block(path, *_block(body))
-    # A file that is gone, is a folder now or is not UTF-8 has no render. Its pages are sent nothing, and
-    # the answer, which says so, still reaches the page that saved.
-    with contextlib.suppress(OSError, UnicodeDecodeError):
+    try:
         for page_id, held in registry.load_pages().items():
             if held == row:
                 publish(page_id, path)
+    except (OSError, UnicodeDecodeError):
+        # A file that is gone, is a folder now or is not UTF-8 has no render. Its pages are sent nothing, and
+        # the answer, which says so, still reaches the page that saved.
+        pass
+    except Exception as error:  # whatever it is, the file is as the answer says, and the watcher publishes it
+        print(f"av: the pages of {path} were not sent it after a save: {error!r}", flush=True)
     return answer
 
 
-def drawn(path: Path) -> dict[str, Any]:
-    """What a `doc` event holds: the doc's render, and its text, its revision, whether it may be edited and
-    why not, all of the same bytes. The render reads the file itself, so the file is read before and after
-    it, and the render stands when both reads have one revision. A file written at every try is not waited
-    out: the third render is answered with the read that followed it. Raises what the render raises."""
+def drawn(path: Path) -> tuple[dict[str, Any], str]:
+    """What a `doc` event holds, and the revision its render is of. The event holds the doc's render, and
+    its text, its revision, whether it may be edited and why not. The render reads the file itself, so the
+    file is read before and after it, and the render is of a revision when both reads have that one. A file
+    written at every try is not waited out: the third render is answered with the read that followed it,
+    and is of no revision, "", as is the render of a doc that has none. Raises what the render raises."""
     read = edit.read(path)
     for _ in range(3):
         before = read
         html = render.render_markdown(path)
         read = edit.read(path)
         if read["rev"] == before["rev"]:
-            break
-    return {"html": html, **read}
+            return {"html": html, **read}, read["rev"]
+    return {"html": html, **read}, ""
 
 
 def publish(page_id: str, path: Path) -> None:
-    """Send a page one `doc` event for the doc at `path`, unless it was last sent the revision the file has
-    now: a save's route and the watcher both call this for one write, and a file's time can change with
-    its bytes as they were."""
+    """Send a page one `doc` event for the doc at `path`, unless it was last sent the render of the revision
+    the file has now: a save's route and the watcher both call this for one write, and a file's time can
+    change with its bytes as they were. A render that is of no revision is sent at every call: nothing says
+    that the page has it, so a doc with no revision is drawn at each change the watcher sees, and a render
+    that never settled is made again at the next."""
     with _SENDING:
-        shown = drawn(path)
-        if _SENT.get(page_id) != shown["rev"]:
-            _SENT[page_id] = shown["rev"]
+        shown, rendered = drawn(path)
+        if not rendered or _SENT.get(page_id) != rendered:
+            _SENT[page_id] = rendered
             deliver.publish(core.sign(page_id), "doc", shown)
