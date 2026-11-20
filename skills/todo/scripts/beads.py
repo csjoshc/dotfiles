@@ -99,6 +99,18 @@ def look(run: Runner, ids: list[str]) -> Seen:
         return Seen(False, reason="bd list printed no list of beads")
 
 
+def children(run: Runner, epic: str) -> Seen:
+    """The beads under the plan's epic, closed ones included: each one's title, type, status, spec,
+    metadata and links. --limit 0 as in look: a plan can have more tickets than bd lists."""
+    ok, text = run(["list", "--parent", epic, "--all", "--limit", "0", "--json"])
+    if not ok:
+        return Seen(False, reason=text)
+    try:
+        return Seen(True, {row["id"]: row for row in json.loads(text) if row["status"]})
+    except (ValueError, TypeError, KeyError):
+        return Seen(False, reason="bd list printed no list of beads")
+
+
 def depend(run: Runner, bead: str, on: str) -> Step:
     """`bead` waits on `on`: the `blocks` edge the board reads. bd answers the same way for an edge
     that already exists, so the step is idempotent."""
@@ -129,6 +141,26 @@ def reopen(run: Runner, bead: str) -> Step:
 def link(run: Runner, bead: str, pull: int) -> Step:
     """The pull request the bead tracks, as the `gh-<n>` the board reads."""
     return _did(bead, run(["update", bead, "--external-ref", f"gh-{pull}"]))
+
+
+def retitle(run: Runner, bead: str, title: str) -> Step:
+    return _did(bead, run(["update", bead, "--title", title]))
+
+
+def retype(run: Runner, bead: str, kind: str) -> Step:
+    return _did(bead, run(["update", bead, "--type", kind]))
+
+
+def undepend(run: Runner, bead: str, on: str) -> Step:
+    """Drop the `blocks` edge from `bead` to `on`; bd answers a missing edge the same way, so the
+    step is idempotent like `depend`."""
+    return _did(bead, run(["dep", "remove", bead, on]))
+
+
+def mark(run: Runner, bead: str, pairs: list[tuple[str, str]]) -> Step:
+    """Each key=value pair of bead metadata in one update, one --set-metadata per pair."""
+    args = [part for key, value in pairs for part in ("--set-metadata", f"{key}={value}")]
+    return _did(bead, run(["update", bead, *args]))
 
 
 def touch(run: Runner, bead: str, at: str) -> Step:

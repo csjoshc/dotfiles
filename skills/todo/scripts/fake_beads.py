@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import json
 from datetime import datetime, timedelta
+from typing import Any
 
 LIVE = ("open", "in_progress")
 
@@ -35,8 +36,8 @@ class FakeBeads:
                 return self._create(title, "epic", None, spec)
             case ["create", title, "--parent", parent, "--spec-id", spec, "--silent"]:
                 return self._create(title, "task", parent, spec)
-            case ["dep", "add", bead, on]:
-                return self._depend(bead, on)
+            case ["dep", *which]:
+                return self._dep(which)
             case ["update" | "note" | "unclaim" | "close" | "reopen", bead, *_] if bead not in self.beads:
                 return False, f'no issue found matching "{bead}"'
             case ["update", bead, *change]:
@@ -59,6 +60,10 @@ class FakeBeads:
                 # bd takes whole ids here, leaves out one it does not hold, and names a child's parent.
                 held = [self.beads[bead] for bead in ids.split(",") if bead in self.beads]
                 return True, json.dumps([{**b, "parent": _parent(b)} if _parent(b) else b for b in held])
+            case ["--parent", parent, "--all", "--limit", "0"]:
+                # The beads under one parent, closed ones included, each naming that parent.
+                held = [b for b in self.beads.values() if _parent(b) == parent]
+                return True, json.dumps([{**b, "parent": parent} for b in held])
         raise ValueError(f"FakeBeads does not know this call: bd list {which!r}")
 
     def _update(self, b: dict, change: list[str]) -> tuple[bool, str]:
@@ -67,9 +72,15 @@ class FakeBeads:
                 return self._claim(b)
             case ["--external-ref", ref]:
                 return self._set(b, external_ref=ref)
-            case ["--set-metadata", pair]:
-                key, _, value = pair.partition("=")
-                return self._set(b, metadata={**b.get("metadata", {}), key: value})
+            case ["--title", title]:
+                return self._set(b, title=title)
+            case ["--type", kind]:
+                return self._set(b, issue_type=kind)
+            case ["--set-metadata", *rest] if all(rest[i] == "--set-metadata" for i in range(1, len(rest), 2)):
+                # One pair per --set-metadata, the bead's other keys kept; bd types a value that
+                # reads as a JSON scalar as one (todo_added: 2, not "2").
+                given = {key: _meta_value(value) for pair in rest[::2] for key, _, value in [pair.partition("=")]}
+                return self._set(b, metadata={**b.get("metadata", {}), **given})
         raise ValueError(f"FakeBeads does not know this call: bd update {b['id']} {change!r}")
 
     def _create(self, title: str, kind: str, parent: str | None, spec: str) -> tuple[bool, str]:
@@ -90,6 +101,14 @@ class FakeBeads:
             self.beads[bead]["dependencies"].append({"issue_id": bead, "depends_on_id": parent, "type": "parent-child"})
         return True, bead + "\n"
 
+    def _dep(self, which: list[str]) -> tuple[bool, str]:
+        match which:
+            case ["add", bead, on]:
+                return self._depend(bead, on)
+            case ["remove", bead, on]:
+                return self._undepend(bead, on)
+        raise ValueError(f"FakeBeads does not know this call: bd dep {which!r}")
+
     def _depend(self, bead: str, on: str) -> tuple[bool, str]:
         if bead not in self.beads:
             return False, f'Error: resolving issue ID {bead}: no issue found matching "{bead}"'
@@ -101,6 +120,18 @@ class FakeBeads:
             b["dependencies"].append(edge)
             b["updated_at"] = self.now.isoformat()
         return True, f'✓ Added dependency: {bead} ({b["title"]}) depends on {on} ({self.beads[on]["title"]}) (blocks)\n'
+
+    def _undepend(self, bead: str, on: str) -> tuple[bool, str]:
+        if bead not in self.beads:
+            return False, f'Error: resolving issue ID {bead}: no issue found matching "{bead}"'
+        if on not in self.beads:
+            return False, f'Error: resolving dependency ID {on}: resolving issue ID {on}: no issue found matching "{on}"'
+        b = self.beads[bead]
+        edge = {"issue_id": bead, "depends_on_id": on, "type": "blocks"}
+        if edge in b["dependencies"]:  # a missing edge answers the same as a dropped one
+            b["dependencies"].remove(edge)
+            b["updated_at"] = self.now.isoformat()
+        return True, f'✓ Removed dependency: {bead} ({b["title"]}) → {on} ({self.beads[on]["title"]})\n'
 
     def _set(self, b: dict, **fields: object) -> tuple[bool, str]:
         """bd moves a bead's update time only when a field changes."""
@@ -149,3 +180,11 @@ class FakeBeads:
 
 def _parent(b: dict) -> str | None:
     return next((d["depends_on_id"] for d in b["dependencies"] if d["type"] == "parent-child"), None)
+
+
+def _meta_value(text: str) -> Any:
+    """bd types a metadata value that reads as a JSON scalar as one; anything else stays text."""
+    try:
+        return json.loads(text)
+    except ValueError:
+        return text
