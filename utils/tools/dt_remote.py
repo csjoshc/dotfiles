@@ -106,9 +106,16 @@ def write_config(path: Path, contents: str) -> None:
         temp.unlink(missing_ok=True)
 
 
+def reset_windows_acl(state: Path) -> None:
+    # mkdir(mode=...) leaves a DACL that names OWNER RIGHTS, which Windows OpenSSH rejects.
+    subprocess.run(["icacls", str(state), "/reset", "/T", "/C"], check=True, capture_output=True, timeout=30)
+
+
 def prepare(profile: Profile, state: Path, here: str) -> None:
     keys = known_hosts(tailscale_json("status", "--json", windows=here == "wsl"), profile.host)
     state.mkdir(mode=0o700, parents=True, exist_ok=True)
+    if here == "windows":
+        reset_windows_acl(state)
     write_config(state / "known_hosts", keys)
     write_config(state / "ssh_config", ssh_config(profile, state))
     if here in {"mac", "windows", "wsl"}:

@@ -103,3 +103,20 @@ def test_stop_requested_as_worker_takes_lock_is_preserved(monkeypatch, tmp_path)
     monkeypatch.setattr(dt_remote, "forward", forward)
     profile = dt_remote.Profile("pi.example.ts.net", "josh", 37530)
     assert dt_remote.worker(profile, tmp_path, "linux") == 0
+
+
+def test_windows_install_restores_the_inherited_acl(monkeypatch, tmp_path):
+    import dt_remote
+
+    calls = []
+    peer = {"DNSName": "pi.example.ts.net.", "sshHostKeys": ["ssh-ed25519 YWJj"]}
+    monkeypatch.setattr(dt_remote, "tailscale_json", lambda *args, **kwargs: {"Peer": {"pi": peer}})
+    monkeypatch.setattr(dt_remote.subprocess, "run", lambda argv, **kwargs: calls.append(argv))
+    profile = dt_remote.Profile("pi.example.ts.net", "josh", 37530)
+    state = tmp_path / ".ssh" / "dt-remote"
+
+    dt_remote.prepare(profile, state, "windows")
+    assert calls == [["icacls", str(state), "/reset", "/T", "/C"]]
+    calls.clear()
+    dt_remote.prepare(profile, state, "linux")
+    assert calls == []
