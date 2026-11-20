@@ -34,7 +34,7 @@ Bare `/todo` and `/todo auto` use this loop. `/todo auto <N>` caps tickets;
 | `landing-failed` | Run `todo.py land <dag> <id>` to finish retaining evidence and disposing of the failed scratch; after the wave, rebase externally and use `dispatch --gone` |
 | `landing` | Run `todo.py land <dag> <id>` to finish report archival and guarded cleanup after the fast-forward; never pick or test it again |
 | `all-complete` | Apply the aggregate PR size/scope checkpoint in Build waves step 7 unless the last gate already did, then take the requested endpoint: print the delivery handoff, then stop (`build`) or continue into `pr-create` (`through PR`, `through merge-ready`) |
-| `complete` | No ticket action; when every ticket and gate is complete, use the all-complete endpoint |
+| `complete` / `cancelled` | No ticket action; when every ticket and gate is complete or cancelled, use the all-complete endpoint |
 
 ticket-review is optional. Do not wait on a critic report.
 

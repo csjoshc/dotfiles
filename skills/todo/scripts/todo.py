@@ -40,8 +40,8 @@ from typing import Any, TypeVar
 
 # Agents run this file as a command, so main() is the one production entry point. The other names are
 # where the rule tests enter each area; a test that calls past them is tied to this file's layout.
-__all__ = ["dispatch_beads", "drive_facts", "landing_step", "main", "next_step", "plan_dispatch", "plan_record",
-           "record_beads", "settle_beads", "write_facts"]
+__all__ = ["check_form", "dispatch_beads", "drive_facts", "growth", "landing_step", "main", "next_step",
+           "plan_dispatch", "plan_record", "record_beads", "settle_beads", "verb_file", "write_facts"]
 
 
 class TodoError(ValueError):
@@ -274,6 +274,7 @@ class Stage(StrEnum):
     COMPLETE = "COMPLETE"
     FAILED = "FAILED"
     BLOCKED = "BLOCKED"
+    CANCELLED = "CANCELLED"
 
 
 class Result(StrEnum):
@@ -317,6 +318,7 @@ class TicketState(StrEnum):
     COMPLETE = "complete"
     FAILED = "failed"
     BLOCKED = "blocked"
+    CANCELLED = "cancelled"
     UNKNOWN = "unknown"
 
 
@@ -346,6 +348,7 @@ ACTIONS: dict[TicketState, Action] = {
     TicketState.COMPLETE: Action(halt="already COMPLETE; no action"),
     TicketState.FAILED: Action(halt="FAILED; user's decision required"),
     TicketState.BLOCKED: Action(halt="BLOCKED; satisfy Unblock-Check"),
+    TicketState.CANCELLED: Action(halt="CANCELLED; no action"),
     TicketState.UNKNOWN: Action(halt="unsupported or missing ticket facts"),
 }
 REVIEWABLE = frozenset({TicketState.AWAITING_REVIEW, TicketState.REVIEW_FAILED, TicketState.VERIFIED})
@@ -552,10 +555,13 @@ class State:
 def ticket_state(ticket: Ticket, stages: dict[str, str | None]) -> TicketState:
     fields = ticket.fields
     stage = fields.get("Stage")
-    if stage in {Stage.COMPLETE, Stage.FAILED, Stage.BLOCKED}:
+    if stage in {Stage.COMPLETE, Stage.FAILED, Stage.BLOCKED, Stage.CANCELLED}:
         return TicketState(stage.lower())
     if stage == Stage.NEW and "Depends-On" in fields:
-        if not all(stages.get(dep) == Stage.COMPLETE for dep in fields["Depends-On"]):
+        # A gate waits only on live dependencies: a cancelled one releases it instead of holding it.
+        if not all((dep_stage := stages.get(dep)) == Stage.COMPLETE
+                   or ticket.gate and dep_stage == Stage.CANCELLED
+                   for dep in fields["Depends-On"]):
             return TicketState.WAITING
         if not ticket.gate:
             return TicketState.READY
@@ -586,6 +592,15 @@ def ticket_state(ticket: Ticket, stages: dict[str, str | None]) -> TicketState:
 def plan(facts: Facts) -> list[State]:
     stages = {ticket.id: ticket.fields.get("Stage") for ticket in facts.tickets}
     return [State(ticket.id, ticket_state(ticket, stages)) for ticket in facts.tickets]
+
+
+def growth(tickets: list[Ticket]) -> dict[str, int]:
+    """The plan's three counts: original tickets have no Added-At, added ones have it, cancelled ones
+    hold Stage CANCELLED. Gates count in none, and a ticket written before Added-At is original."""
+    return {"original": sum("Added-At" not in ticket.fields for ticket in tickets if not ticket.gate),
+            "added": sum("Added-At" in ticket.fields for ticket in tickets if not ticket.gate),
+            "cancelled": sum(ticket.fields.get("Stage") == Stage.CANCELLED
+                             for ticket in tickets if not ticket.gate)}
 
 
 # The **Label:** lines each brief template in references/execution-templates.md must carry. A template
@@ -709,7 +724,8 @@ def briefs(facts: Facts, kind: str, ids: list[str]) -> list[tuple[str, str]]:
             raise TodoError(f"{ticket.id}: missing Depends-On for Slice tickets")
         values = {
             "Gate ticket": str(ticket.path),
-            "Slice tickets": ", ".join(str(item.path) for item in facts.tickets if item.id in dependencies),
+            "Slice tickets": ", ".join(str(item.path) for item in facts.tickets
+                                       if item.id in dependencies and item.fields.get("Stage") != Stage.CANCELLED),
             "Feature worktree": f"{required(facts.header, 'Feature-Worktree')} at "
                                 f"{commit_sha(facts.feature_tip, 'Feature tip')}",
             "PRD parity / demo policy": str(facts.prd) if facts.prd else None,
@@ -892,6 +908,23 @@ def tracker(project: Path) -> Any:
     return projection().runner(project)
 
 
+@cache
+def verb_file(name: str) -> Any:
+    """A verb in a file of its own beside this one - append.py, cancel.py or the sync hook - loaded by
+    path as beads.py is, so the file imports nothing from here: run() gets this module handed in.
+    Tests replace this name."""
+    path = Path(__file__).resolve().parent / f"{name}.py"
+    if not path.is_file():
+        raise TodoError(f"missing verb file: {path}")
+    spec = importlib.util.spec_from_file_location(f"todo_{name}", path)
+    if spec is None or spec.loader is None:
+        raise TodoError(f"cannot import {path}")
+    module = importlib.util.module_from_spec(spec)
+    sys.modules[spec.name] = module
+    spec.loader.exec_module(module)
+    return module
+
+
 def contained(path: Path, root: Path, label: str) -> Path:
     resolved = path.resolve()
     if not resolved.is_relative_to(root.resolve()):
@@ -1065,19 +1098,25 @@ OWNED_KEYS = {
     "Stage", "Worktree", "Branch", "Base", "Dispatched-At", "Dispatches", "Ticket-Hash",
     "Builder-Result", "Report", "Review", "Completed-At", "Blocked-By", "Unblock-Check",
     "Landed", "Landing-Log", "Bead",
+    "Added-At", "Added-Reason", "Cancelled-At", "Cancelled-Reason",
 }
 
 
-def ticket_hash(ticket: Ticket) -> str:
-    """The ticket's scope as dispatched: a change after dispatch means the builder built something else."""
+def ticket_sections(ticket: Ticket) -> dict[str, str]:
+    """The ticket's three definition sections, each found exactly once."""
     sections = {}
     for name in ("Scope", "Acceptance Criteria → Tests", "Verify"):
         matches = re.findall(rf"^## {re.escape(name)}\n(.*?)(?=^## |\Z)", ticket.text, re.M | re.S)
         if len(matches) != 1:
             raise TodoError(f"{ticket.id}: expected one ## {name} section")
         sections[name] = matches[0].rstrip()
+    return sections
+
+
+def ticket_hash(ticket: Ticket) -> str:
+    """The ticket's scope as dispatched: a change after dispatch means the builder built something else."""
     definition = {key: ticket.fields.get(key) for key in ("Files", "Depends-On")}
-    return hashlib.sha256(json.dumps([definition, sections], sort_keys=True).encode()).hexdigest()
+    return hashlib.sha256(json.dumps([definition, ticket_sections(ticket)], sort_keys=True).encode()).hexdigest()
 
 
 def updated_text(ticket: Ticket, updates: dict[str, str | None]) -> str:
@@ -1277,6 +1316,13 @@ def drive_write_errors(facts: Facts, seen: WriteSeen) -> list[str]:
     return errors
 
 
+def safe_files_path(ticket: Ticket, raw: Path) -> Path:
+    """A Files path is relative, has no '..' parts and holds no glob characters."""
+    if raw.is_absolute() or ".." in raw.parts or not raw.parts or any(c in str(raw) for c in "*?[]\\"):
+        raise TodoError(f"{ticket.id}: unsafe Files path: {raw}")
+    return raw
+
+
 def written_paths(facts: Facts) -> dict[str, tuple[str, ...]]:
     """The Files each ticket writes (every action but VERIFY) as casefolded feature paths, for the overlap
     check that gates parallel work. A path the ticket only reads must stay inside the feature all the same."""
@@ -1285,9 +1331,7 @@ def written_paths(facts: Facts) -> dict[str, tuple[str, ...]]:
     for ticket in facts.tickets:
         paths = []
         for entry in ticket.fields.get("Files", []):
-            raw = Path(entry["path"])
-            if raw.is_absolute() or ".." in raw.parts or not raw.parts or any(c in str(raw) for c in "*?[]\\"):
-                raise TodoError(f"{ticket.id}: unsafe Files path: {raw}")
+            raw = safe_files_path(ticket, Path(entry["path"]))
             path = str(no_symlinks(feature / raw, feature)).casefold()
             if entry["action"] != "VERIFY":
                 paths.append(path)
@@ -1537,7 +1581,8 @@ def check_wave(facts: Facts, ids: list[str], selected: list[Ticket]) -> None:
     workers already out from an earlier dispatch. A high Risk ticket runs solo. A path a ticket only reads
     (VERIFY) is no conflict in Git, and each landing tests the combination."""
     active = [ticket for ticket in facts.tickets if ticket.fields.get("Worktree")
-              and not ticket.fields.get("Landed") and ticket.id not in ids]
+              and not ticket.fields.get("Landed") and ticket.fields.get("Stage") != Stage.CANCELLED
+              and ticket.id not in ids]
     together = [*active, *selected]
     for i, left in enumerate(together):
         for right in together[i + 1:]:
@@ -1550,6 +1595,19 @@ def check_wave(facts: Facts, ids: list[str], selected: list[Ticket]) -> None:
                 raise TodoError(f"{left.id}, {right.id}: overlapping Files")
 
 
+def check_form(ticket: Ticket) -> None:
+    """What a ticket's form must hold before it can join a wave: Depends-On present, Files and Risk,
+    each of the three sections once, and Files paths that are safe. dispatch and append both ask it."""
+    fields = ticket.fields
+    if "Depends-On" not in fields:
+        raise TodoError(f"{ticket.id}: Depends-On is required")
+    if not fields.get("Files") or fields.get("Risk", "").lower() not in {"low", "medium", "high"}:
+        raise TodoError(f"{ticket.id}: Files and Risk are required")
+    ticket_sections(ticket)
+    for entry in fields["Files"]:
+        safe_files_path(ticket, Path(entry["path"]))
+
+
 def check_dispatchable(facts: Facts, ticket: Ticket, worker: Worker) -> None:
     fields = ticket.fields
     stages = {item.id: item.fields.get("Stage") for item in facts.tickets}
@@ -1557,10 +1615,12 @@ def check_dispatchable(facts: Facts, ticket: Ticket, worker: Worker) -> None:
         raise TodoError(f"{ticket.id}: a gate is reviewed with brief gate, not dispatched")
     if fields.get("Landed") or fields.get("Stage") not in {Stage.NEW, Stage.BUILD}:
         raise TodoError(f"{ticket.id}: dispatch requires NEW or unlanded BUILD")
+    if cancelled := [dep for dep in fields.get("Depends-On", []) if stages.get(dep) == Stage.CANCELLED]:
+        raise TodoError(f"{ticket.id}: depends on cancelled {', '.join(cancelled)}; "
+                        "change its Depends-On or cancel it")
     if "Depends-On" not in fields or any(stages.get(dep) != Stage.COMPLETE for dep in fields["Depends-On"]):
         raise TodoError(f"{ticket.id}: Depends-On must be COMPLETE")
-    if not fields.get("Files") or fields.get("Risk", "").lower() not in {"low", "medium", "high"}:
-        raise TodoError(f"{ticket.id}: Files and Risk are required")
+    check_form(ticket)
     if worker.errors:
         raise TodoError(f"{ticket.id}: " + "; ".join(worker.errors))
     if worker.current_failure and worker.base != facts.feature_tip:
@@ -1767,7 +1827,7 @@ def plan_beads(facts: Facts, run: Any) -> dict[str, str]:
     held: dict[str, str] = {}
     epic: Any = None
     for ticket in facts.tickets:
-        if ticket.gate:
+        if ticket.gate or ticket.fields.get("Stage") == Stage.CANCELLED:
             continue
         if bead := ticket.fields.get("Bead"):
             held[ticket.id] = bead
@@ -1789,8 +1849,9 @@ def wire_depends(facts: Facts, run: Any, held: dict[str, str]) -> None:
     by_id = {ticket.id: ticket for ticket in facts.tickets}
     for ticket in facts.tickets:
         for dep in ticket.fields.get("Depends-On", []):
-            if ticket.gate or by_id[dep].gate:
-                continue  # a gate is never dispatched, so it never has a bead an edge could name
+            if (ticket.gate or by_id[dep].gate
+                    or Stage.CANCELLED in {ticket.fields.get("Stage"), by_id[dep].fields.get("Stage")}):
+                continue  # a gate is never dispatched, and a cancelled ticket is out of the drive
             if ticket.id in held and dep in held:
                 edge = projection().depend(run, held[ticket.id], held[dep])
                 if not edge.happened:
@@ -1907,7 +1968,7 @@ def review_updates(facts: Facts, ticket: Ticket, record: Record) -> dict[str, st
         if not ticket.gate:
             raise TodoError(f"{ticket.id}: GATE needs a gate ticket")
         stages = {item.id: item.fields.get("Stage") for item in facts.tickets}
-        deps = fields.get("Depends-On")
+        deps = [dep for dep in fields.get("Depends-On") or [] if stages[dep] != Stage.CANCELLED]
         if not deps or any(stages[dep] != Stage.COMPLETE for dep in deps):
             raise TodoError(f"{ticket.id}: gate needs COMPLETE dependencies")
         if fields.get("Stage") not in {Stage.NEW, Stage.COMPLETE}:
@@ -1926,6 +1987,8 @@ def review_updates(facts: Facts, ticket: Ticket, record: Record) -> dict[str, st
 def stage_updates(ticket: Ticket, record: Record) -> dict[str, str | None]:
     """The orchestrator's own FAILED or BLOCKED decision; BLOCKED carries the command that unblocks it."""
     fields = ticket.fields
+    if fields.get("Stage") == Stage.CANCELLED:
+        raise TodoError(f"{ticket.id}: cannot change a cancelled ticket")
     if fields.get("Stage") == Stage.COMPLETE or fields.get("Landed"):
         raise TodoError(f"{ticket.id}: cannot change a completed or landed ticket")
     updates: dict[str, str | None] = {"Stage": record.outcome, "Blocked-By": None, "Unblock-Check": None}
@@ -2690,7 +2753,7 @@ def landed_bead(facts: Facts, ticket_id: str) -> None:
     if ticket.fields.get("Stage") != Stage.COMPLETE or not bead_steps(
             facts, ticket, ticket.fields.get("Bead", ""), ("close", f"landed {ticket.fields.get('Landed', '')}".strip())):
         return
-    if all(other.fields.get("Stage") == Stage.COMPLETE for other in facts.tickets if not other.gate):
+    if all(other.fields.get("Stage") in {Stage.COMPLETE, Stage.CANCELLED} for other in facts.tickets if not other.gate):
         steps, run, spec = projection(), tracker(facts.primary), os.path.relpath(facts.dag, facts.primary)
         epic = plan_epic(run, spec)
         did = steps.close(run, epic.bead, "every ticket landed") if epic.happened else epic
@@ -2735,6 +2798,8 @@ def reap(facts: Facts, ticket_id: str) -> str:
 # The note a failed ticket's bead gets when the one `record` wrote did not reach it: the reason was
 # in that note alone, and the ticket keeps only its Stage.
 NO_REASON = "the reason never reached this task; its ticket's Stage is FAILED"
+# The close reason a cancelled ticket's bead is left with; its ticket's Cancelled-Reason follows it.
+PLAN_CANCEL = "Cancelled by the plan: "
 
 
 def owed(ticket: Ticket, held: dict[str, Any] | None, now: str) -> tuple[tuple[str, ...], ...]:
@@ -2752,6 +2817,8 @@ def owed(ticket: Ticket, held: dict[str, Any] | None, now: str) -> tuple[tuple[s
     status = held.get("status")
     if stage == Stage.COMPLETE:
         return () if status == "closed" else (("close", f"landed {fields.get('Landed', '')}".strip()),)
+    if stage == Stage.CANCELLED:
+        return () if status == "closed" else (("close", f"{PLAN_CANCEL}{fields.get('Cancelled-Reason', '')}"),)
     if stage in (Stage.FAILED, Stage.BLOCKED):
         last = next((line for line in reversed((held.get("notes") or "").splitlines()) if line.strip()), "")
         if status != "in_progress" or last.startswith(f"{stage}:"):
@@ -2799,8 +2866,11 @@ def settle_beads(facts: Facts) -> None:
             bead_steps(facts, ticket, bead, *steps)
     # The epic is the parent the tickets' beads name: with none of them left in the tracker, it is gone too.
     epics = {held["parent"] for held in seen.beads.values() if held.get("parent")}
-    if len(epics) == 1 and all(ticket.fields.get("Stage") == Stage.COMPLETE for ticket in facts.tickets if not ticket.gate):
+    if len(epics) == 1 and all(ticket.fields.get("Stage") in {Stage.COMPLETE, Stage.CANCELLED}
+                               for ticket in facts.tickets if not ticket.gate):
         settle_epic(facts, run, epics.pop())
+    # What the tracker still owes the plan beyond the tickets' own beads: sync.py's to settle.
+    verb_file("sync").settle(sys.modules[__name__], facts, run, seen)
 
 
 def in_flight(facts: Facts) -> list[Ticket]:
@@ -2888,7 +2958,16 @@ def status(facts: Facts, baseline: BaselineSeen | None = None) -> str:
         lines.append(f"WARNING: {warning}")
     lines.extend(f"WARNING: {ticket.id}: dispatched with no Bead, so it is not on the board; a dispatch gives it one "
                  "(dispatch --gone once its builder is gone)" for ticket in in_flight(facts) if not ticket.fields.get("Bead"))
-    for ticket, state in zip(facts.tickets, plan(facts), strict=True):
+    stages = {ticket.id: ticket.fields.get("Stage") for ticket in facts.tickets}
+    states = plan(facts)
+    lines.extend(
+        f"WARNING: {ticket.id}: depends on cancelled {dep}; change its Depends-On or cancel it"
+        for ticket, state in zip(facts.tickets, states, strict=True)
+        if not ticket.gate and state.state == TicketState.WAITING
+        for dep in ticket.fields.get("Depends-On", []) if stages.get(dep) == Stage.CANCELLED)
+    counts = growth(facts.tickets)
+    lines.append(f"Growth: original={counts['original']} added={counts['added']} cancelled={counts['cancelled']}")
+    for ticket, state in zip(facts.tickets, states, strict=True):
         fields = ticket.fields
         lines.append(
             f"{ticket.id}\tStage={fields.get('Stage', '-')}\tstate={state.state}"
@@ -2906,7 +2985,8 @@ ATTEMPT_REPORT = re.compile(r"([A-Za-z0-9][A-Za-z0-9_-]*-\d+)-report\.md\Z")
 # The build brief's stop rule, as builders write it: "the change needs a file outside the ticket's Files".
 FILES_HALT = re.compile(r"\boutside\b[^\n.]{0,40}\bFiles\b")
 STAT_KEYS = ("implementation", "complete", "gates", "gates_complete", "failed", "blocked",
-             "dispatches", "retries", "halts", "files_halts", "landings", "landing_failures", "times_unread")
+             "dispatches", "retries", "halts", "files_halts", "landings", "landing_failures", "times_unread",
+             "original", "added", "cancelled")
 
 
 def plan_primary(dag: Path) -> Path:
@@ -2938,10 +3018,12 @@ def plan_stats(dag: Path) -> dict[str, Any]:
                              "verdicts": {}, "attempt_seconds": [], "wall_seconds": None}
     started: list[datetime] = []
     finished: list[datetime] = []
-    for ticket in load_tickets(primary, entries):
+    loaded = load_tickets(primary, entries)
+    for ticket in loaded:
         fields = ticket.fields
-        stats["gates" if ticket.gate else "implementation"] += 1
         stage = fields.get("Stage")
+        # A cancelled ticket counts in neither pool; growth() tallies it under "cancelled".
+        stats["gates" if ticket.gate else "implementation"] += stage != Stage.CANCELLED
         if stage == Stage.COMPLETE:
             stats["gates_complete" if ticket.gate else "complete"] += 1
         elif stage in {Stage.FAILED, Stage.BLOCKED}:
@@ -2960,6 +3042,7 @@ def plan_stats(dag: Path) -> dict[str, Any]:
         finished.extend([end] if end else [])
         if start and end and end >= start and not ticket.gate:
             stats["attempt_seconds"].append((end - start).total_seconds())
+    stats.update(growth(loaded))
     reports = dag.parent / "reports"
     landed_attempts = set()
     for log in sorted(reports.glob("*.log")):
@@ -2990,6 +3073,7 @@ def stats_row(label: str, stats: dict[str, Any], wall: str = "wall") -> str:
             f"\tgates={stats['gates_complete']}/{stats['gates']}\tdispatches={stats['dispatches']}"
             f"\tretries={stats['retries']}\thalts={stats['halts']}\tfiles-halts={stats['files_halts']}"
             f"\tlandings={stats['landings']}\tlanding-failures={stats['landing_failures']}"
+            f"\toriginal={stats['original']}\tadded={stats['added']}\tcancelled={stats['cancelled']}"
             f"\tverdicts={verdicts}\tattempt-median={duration(median)}\t{wall}={duration(stats['wall_seconds'])}"
             + (f"\ttimes-unread={stats['times_unread']}" if stats["times_unread"] else ""))
 
@@ -3064,7 +3148,9 @@ def record(facts: Facts, message: str) -> str:
     return output
 
 
-def main(argv: list[str] | None = None) -> int:
+def build_parser() -> tuple[argparse.ArgumentParser, argparse.ArgumentParser]:
+    """The verb parser, and `record`'s own parser beside it: that verb's lines would swallow a
+    subparser's arguments, so main parses it apart."""
     parser = argparse.ArgumentParser(description="/todo bookkeeping and execution briefs")
     commands = parser.add_subparsers(dest="verb", required=True)
     commands.add_parser("status").add_argument("dag", type=Path)
@@ -3095,6 +3181,21 @@ def main(argv: list[str] | None = None) -> int:
     stats_parser = commands.add_parser("stats")
     stats_parser.add_argument("paths", nargs="+", type=Path, metavar="DAG|PLAN-DIR")
     stats_parser.add_argument("--json", action="store_true")
+    append_parser = commands.add_parser("append")
+    append_parser.add_argument("dag", type=Path)
+    append_parser.add_argument("ticket", type=Path, help="the written ticket file that joins the plan")
+    append_parser.add_argument("--reason", required=True)
+    append_parser.add_argument("--after")
+    cancel_parser = commands.add_parser("cancel")
+    cancel_parser.add_argument("dag", type=Path)
+    cancel_parser.add_argument("id")
+    cancel_parser.add_argument("--reason", required=True)
+    cancel_parser.add_argument("--with-dependents", action="store_true")
+    return parser, record_parser
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser, record_parser = build_parser()
     items = sys.argv[1:] if argv is None else argv
     if items and items[0] == "record":
         args = record_parser.parse_intermixed_args(items[1:])
@@ -3108,8 +3209,12 @@ def main(argv: list[str] | None = None) -> int:
         if args.verb == "link":
             link(args.dag, args.pr)
             return 0
+        if args.verb in {"append", "cancel"}:
+            print(verb_file(args.verb).run(sys.modules[__name__], args), end="")
+            return 0
         facts = gather(args.dag)
         if args.verb == "status":
+            facts.now = datetime.now(UTC).isoformat(timespec="microseconds")
             output = status(facts, observe_baseline(facts))
             settle_beads(facts)
         elif args.verb == "reap":
