@@ -153,6 +153,11 @@ def check(items: Any) -> None:
         raise ValueError(f"one turn holds at most {TURN_CAP} requests")
     for item in items:
         _check_request(item)
+    # A retry sends a turn again, never one item of it twice. Filed, the second of two that share
+    # an id would count as a repeat of the first: dropped, and the call a success.
+    ids = [item["id"] for item in items if "id" in item]
+    if len(set(ids)) < len(ids):
+        raise ValueError("two requests of one turn must not carry the same id")
 
 
 def _check_request(item: Any) -> None:

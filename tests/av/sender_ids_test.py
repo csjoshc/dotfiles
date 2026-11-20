@@ -123,3 +123,12 @@ def test_a_malformed_id_refuses_the_whole_turn(subject):
     with pytest.raises(ValueError, match="a request's id must be 24 lower-case hex characters"):
         deliver.submit_requests(subject, upper_case)
     assert threads.Thread(subject).requests == {}
+
+
+def test_a_turn_that_names_an_id_twice_files_nothing(subject, posted):
+    # Filed one by one, the second would count as a repeat of the first: dropped, and the call a success.
+    twice = [request | {"id": FIRST} for request in turn()]
+    with pytest.raises(ValueError, match="two requests of one turn must not carry the same id"):
+        deliver.submit_requests(subject, twice)
+    assert not threads.journal_path(subject).exists()
+    assert posted == []
