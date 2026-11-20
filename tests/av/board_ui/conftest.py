@@ -11,6 +11,7 @@ from pathlib import Path
 
 import pytest
 from avlib import acp, board
+from avlib.routes import board_events, board_repos
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))  # tests/av, for the shared helpers
 
@@ -50,14 +51,28 @@ def _end_agents():
     acp.end_all(0.5)
 
 
+def _drop_kept_boards() -> None:
+    """What the server keeps of a board lives as long as its process does: the views last published
+    for each repo key and the moves recorded while no page listened (board_events), and a collect
+    per repo (board_repos). These tests run in one process and every seed reuses the same repo keys,
+    so without this a test's event stream would open with the board of the test before it."""
+    with board_events._LOCK:
+        board_events._LAST.clear()
+        board_events._STALE.clear()
+    board_repos._KEPT.clear()
+
+
 @pytest.fixture()
 def seeded(listeners, web_dist, tmp_path, monkeypatch):
     """The seeded board served for this test, built once — with the arguments the first ask gives it
     — by `board_seed.build`, on the held ports and the temporary AV_STATE, the three listeners
     answering in this process and `web_dist` served at the board's /web/ route. Its attributes are
     the Seed's (`seeded.task("ready")`); called, it builds with those arguments (`seeded(tasks=1000)`)
-    and answers the Seed, to the test and to `board_at` alike."""
+    and answers the Seed, to the test and to `board_at` alike. What the server kept of a board is
+    dropped before this test's board is seeded and again after the test, so a test's stream opens
+    with its own board alone."""
     monkeypatch.setenv("AV_WEB_DIST", str(web_dist))
+    _drop_kept_boards()
     start, _ = listeners
     built: list = []
 
@@ -71,7 +86,8 @@ def seeded(listeners, web_dist, tmp_path, monkeypatch):
         def __getattr__(self, name):
             return getattr(self(), name)
 
-    return Seeded()
+    yield Seeded()
+    _drop_kept_boards()
 
 
 @pytest.fixture()
