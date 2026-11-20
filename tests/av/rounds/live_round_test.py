@@ -1,0 +1,233 @@
+"""The server's live round: a board its last look found attended is refreshed every minute, beside
+the five-minute round every board keeps. Pure: the tracker, gh and the agents are in memory, the
+refreshes are threads of this process, and the two intervals and the pulls cache's clock are
+replaced, so nothing sleeps a minute."""
+
+import os
+import re
+import threading
+import time
+from collections.abc import Callable
+from datetime import datetime
+from pathlib import Path
+
+import pytest
+from avlib import acp, act, board, pulls, registry, server
+from avlib.routes import board_posts
+from rounds_support import World
+
+pytestmark = pytest.mark.pure
+
+
+@pytest.fixture()
+def world(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> World:
+    """The rounds' world, but `pulls.KEEP` keeps its own value: the interval it bounds is this
+    file's subject, so a pulls answer must be able to go stale between two looks."""
+    made = World(tmp_path)
+    monkeypatch.setattr(board.inputs, "_bd", lambda project, *args: made.bd.answer(project, *args))
+    monkeypatch.setattr(pulls, "_gh", lambda project: made.listed(project))
+    refresh = board.refresh
+    monkeypatch.setattr(board, "refresh",
+                        lambda project, path=None, now=None, **more: refresh(project, path, now or made.bd.now, **more))
+    return made
+
+
+@pytest.fixture()
+def kept(monkeypatch: pytest.MonkeyPatch) -> None:
+    """The server's look listener keeping what each look read, over a fresh table, and a _RETIRED
+    of this test's own for the loops that read it."""
+    monkeypatch.setattr(board_posts, "_SEEN", {})
+    monkeypatch.setattr(act.hooks, "LOOKED", [board_posts.looked])
+    monkeypatch.setattr(server, "_RETIRED", threading.Event())
+
+
+def _done_refreshing() -> None:
+    """Wait for the refreshes `board_changed` started on their own threads to finish."""
+    end = time.monotonic() + 5
+    while board_posts._REFRESHING and time.monotonic() < end:
+        time.sleep(0.005)
+
+
+def _shown(html: str, bead: str) -> str:
+    """The state the page's details give a task."""
+    detail = re.search(rf'<article class="orch-detail" id="b-{re.escape(bead)}".*?</article>', html, re.S)
+    assert detail is not None
+    return re.findall(r'data-state="([a-z_]+)"', detail[0])[0]
+
+
+def _registered(*projects: Path) -> None:
+    """Give each project a written board page among av's pages, as `av board` leaves it."""
+    for project in projects:
+        assert board.refresh(project) == board.page_path(project)
+        registry.save_page(f"b-{project.name}", str(board.page_path(project)))
+
+
+def _counted_refresh(monkeypatch: pytest.MonkeyPatch) -> list[Path]:
+    """Replace the board's refresh with one that records each project it is asked for, then runs."""
+    calls: list[Path] = []
+    refresh = board.refresh
+
+    def counted(project: Path, path: Path | None = None, now: datetime | None = None,
+                seen: Callable[[dict], None] | None = None) -> Path | None:
+        calls.append(project)
+        return refresh(project, path, now, seen=seen)
+
+    monkeypatch.setattr(board, "refresh", counted)
+    return calls
+
+
+def test_a_board_is_attended_while_a_task_has_an_agent_or_a_terminal():
+    run = {"branch": "task/t"}
+    handed_off = {"id": "t-1", "metadata": {"av_branch": "task/t-1", "av_terminal": "wezterm"}}
+    held = {"id": "t-2", "metadata": {"av_branch": "task/t-2"}}
+    quiet = {"id": "t-3", "metadata": {"av_branch": "task/t-3"}}
+    # A task with a run is attended while its conversation is handed to a terminal, with no agent
+    # at all, or while this server holds its agent; a run with neither attends nothing.
+    data = {"issues": [handed_off], "runs": {"t-1": run}, "agents": {}}
+    assert board.attended(data) is True
+    data = {"issues": [held], "runs": {"t-2": run}, "agents": {"t-2": {"status": "working"}}}
+    assert board.attended(data) is True
+    data = {"issues": [quiet], "runs": {"t-3": run}, "agents": {}}
+    assert board.attended(data) is False
+
+
+def test_the_live_round_refreshes_only_attended_boards(
+        world: World, fixes, kept, tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
+    other = tmp_path / "other"
+    task = world.bd.create("one task")
+    world.start(task)
+    # The server holds an agent on this board's task and none on the other's.
+    monkeypatch.setattr(acp, "statuses", lambda project: {task: {"status": "working"}} if project == world.root else {})
+    _registered(world.root, other)
+    # The first full round looks at every board and keeps what each look read.
+    assert server.sweep_boards() == [world.root, other]
+    calls = _counted_refresh(monkeypatch)
+
+    server.live_round()
+    _done_refreshing()
+
+    assert calls == [world.root]
+
+
+def test_the_round_forgets_what_it_read_of_a_board_no_longer_registered(
+        world: World, fixes, kept, tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
+    gone = tmp_path / "gone"
+    task = world.bd.create("one task")
+    world.start(task)
+    monkeypatch.setattr(acp, "statuses", lambda project: {task: {"status": "working"}})
+    _registered(world.root, gone)
+    assert server.sweep_boards() == [world.root, gone]
+    assert set(board_posts._SEEN) == {world.root, gone}
+    # The other's page leaves av's registry: no round looks at the board again, and what a look
+    # read of it goes with the page.
+    registry.reap(set(), set(), {"b-gone"})
+    calls = _counted_refresh(monkeypatch)
+
+    server.live_round()
+    _done_refreshing()
+
+    assert calls == [world.root]
+    assert set(board_posts._SEEN) == {world.root}
+
+
+def test_a_pull_opened_during_a_turn_shows_at_the_next_live_round(
+        world: World, fixes, kept, monkeypatch: pytest.MonkeyPatch):
+    task = world.bd.create("one task")
+    world.start(task)
+    monkeypatch.setattr(acp, "statuses", lambda project: {task: {"status": "working"}})
+    _registered(world.root)
+    assert server.sweep_boards() == [world.root]
+
+    # The pull opens on the task's branch between two rounds. The answer the last look wrote is a
+    # round old almost — it was written inside it — so this round's read asks gh again, not the
+    # cache it wrote LIVE_EVERY ago.
+    world.heads[7] = f"task/{task}"
+    world.gh[7] = "open"
+    cache = board.page_path(world.root).with_name(pulls.CACHE)
+    aged = cache.stat().st_mtime - (server.LIVE_EVERY - 2)
+    os.utime(cache, (aged, aged))
+    asked: list[Path] = []
+    listed = pulls._gh
+
+    def listing(project: Path) -> str | None:
+        asked.append(project)
+        return listed(project)
+
+    monkeypatch.setattr(pulls, "_gh", listing)
+
+    server.live_round()
+    _done_refreshing()
+
+    assert asked == [world.root]
+    assert _shown(board.page_path(world.root).read_text(), task) == "in_review"
+
+
+def test_quiet_boards_keep_the_five_minute_round(
+        world: World, fixes, kept, monkeypatch: pytest.MonkeyPatch):
+    world.bd.create("one task")
+    _registered(world.root)
+    changed: list[Path] = []
+    swept: list[int] = []
+    calls = _counted_refresh(monkeypatch)
+    monkeypatch.setattr(server, "LIVE_EVERY", 0.005)
+    monkeypatch.setattr(server, "BOARDS_EVERY", 0.02)
+    monkeypatch.setattr(board_posts, "board_changed", changed.append)
+    sweep = server.sweep_boards
+
+    def swept_once() -> list[Path]:
+        done = sweep()
+        swept.append(len(swept))
+        if len(swept) == 3:
+            server._RETIRED.set()
+        return done
+
+    monkeypatch.setattr(server, "sweep_boards", swept_once)
+
+    server.board_loop()
+
+    assert swept == [0, 1, 2]
+    assert calls == [world.root, world.root, world.root]
+    # No board is attended: the rounds between two sweeps refresh nothing.
+    assert changed == []
+
+
+def test_the_live_round_leaves_a_watched_board_to_its_watcher(
+        world: World, fixes, kept, tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
+    other = tmp_path / "other"
+    task = world.bd.create("one task")
+    world.start(task)
+    monkeypatch.setattr(acp, "statuses", lambda project: {task: {"status": "working"}})
+    _registered(world.root, other)
+    assert server.sweep_boards() == [world.root, other]
+    # The other's own watcher holds it now: the live round leaves it to the watcher.
+    monkeypatch.setattr(board, "watch_running", lambda project: project == other)
+    calls = _counted_refresh(monkeypatch)
+
+    server.live_round()
+    _done_refreshing()
+
+    assert calls == [world.root]
+
+
+def test_a_live_round_goes_on_past_a_board_it_cannot_refresh(
+        world: World, fixes, kept, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys):
+    broken = tmp_path / "broken"
+    task = world.bd.create("one task")
+    world.start(task)
+    monkeypatch.setattr(acp, "statuses", lambda project: {task: {"status": "working"}})
+    _registered(world.root, broken)
+    assert server.sweep_boards() == [world.root, broken]
+    # bd stops answering for one board; the other is still looked at, and this one is tried again.
+    monkeypatch.setattr(board.inputs, "_bd",
+                        lambda project, *args: None if project == broken else world.bd.answer(project, *args))
+    calls = _counted_refresh(monkeypatch)
+
+    server.live_round()
+    _done_refreshing()
+
+    assert sorted(calls) == sorted([world.root, broken])
+    out = capsys.readouterr().out
+    assert str(broken) in out and "was not refreshed" in out
+    server.live_round()
+    _done_refreshing()
+    assert calls.count(broken) == 2
