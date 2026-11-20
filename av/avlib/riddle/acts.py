@@ -60,10 +60,13 @@ def _words(note: Path, to_write: bool = True) -> anchor.Blocks:
 def _found(blocks: anchor.Blocks, given: Any) -> anchor.Found | None:
     """Where the quote of an answer or a call stands in the note, or None when it is not there.
 
-    None too when what was sent has no quote that is text: `thoughts` refuses that by name.
+    None too, with nothing looked for, when what was sent has no quote that is text, or one longer
+    than a quote may be: `thoughts` refuses each by name. The cap bounds the search: its time grows
+    with the square of a run of `[` in the quote (`anchor._UNSHOWN`), and a body av takes can hold
+    a million of them.
     """
     quote = given.get("quote") if isinstance(given, dict) else None
-    if not isinstance(quote, str):
+    if not isinstance(quote, str) or len(quote) > thoughts.LONGEST_QUOTE:
         return None
     lines = given.get("lines")
     return anchor.find(blocks, quote, lines if isinstance(lines, str) else "")
@@ -131,7 +134,8 @@ def say(note: Path, answer: Any, request: str = "", *, at: str | None = None, ag
 
     `at` is when the answer was written, None or "" for now, and `agent` the harness that wrote it, "" for
     none named. The quote is looked for before the write takes the note's lock, so a slow one holds
-    no other writer.
+    no other writer. One longer than a quote may be is not looked for, whatever the note holds:
+    `thoughts` refuses the answer that has it.
     """
     blocks = _words(note)
     found = _found(blocks, answer)
@@ -167,6 +171,8 @@ def file_turn(note: Path, calls: list[Any], *, at: str | None = None) -> dict[st
     lost over it.
 
     The calls are handed to `thoughts` as they came, so each is checked whatever was found for it.
+    A turn that is no list, or that lists more calls than a turn may, is refused whole by
+    `thoughts`: no quote of it is looked for, so a turn costs at most `thoughts.MOST_CALLS` searches.
     """
     blocks = _words(note)
 
@@ -174,7 +180,8 @@ def file_turn(note: Path, calls: list[Any], *, at: str | None = None) -> dict[st
         found = _found(blocks, call)
         return None if _too_long(found) else found
 
-    found = [place(call) for call in calls] if isinstance(calls, list) else None
+    searched = isinstance(calls, list) and len(calls) <= thoughts.MOST_CALLS
+    found = [place(call) for call in calls] if searched else None
     return _write(note, blocks, lambda data: thoughts.filed(data, calls, found, at=_when(at)))
 
 

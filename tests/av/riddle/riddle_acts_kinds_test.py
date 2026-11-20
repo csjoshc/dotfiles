@@ -1,6 +1,7 @@
 """riddle/acts.py: what a refusal carries when it leaves an act (its kind, and the file its sentence names
-first), the time and the agent on each message an act writes, and which notes take thoughts. These render with
-the real cmark-gfm and write files under tmp_path, so they are not pure."""
+first), the time and the agent on each message an act writes, which notes take thoughts, and how often an act
+looks through the note. These render with the real cmark-gfm and write files under tmp_path, so they are not
+pure."""
 
 import calendar
 import shutil
@@ -8,7 +9,7 @@ import time
 
 import pytest
 from avlib import render
-from avlib.riddle import acts, store, thoughts
+from avlib.riddle import acts, anchor, store, thoughts
 from riddle_acts_support import (
     ACTS,
     ASKS,
@@ -337,3 +338,80 @@ def test_found_words_past_the_cap_do_not_lose_a_turn(note):
     answered = acts.say(note, {"text": ASKS, "quote": "ab"}, "r1")
     assert [message["by"] for message in answered["thoughts"][0]["messages"]] == ["you", "riddle"]
     assert acts.say(note, {"text": ASKS, "quote": "cd"})["thoughts"][4]["quote"] == full
+
+
+@pytest.fixture()
+def searched(monkeypatch):
+    """Each quote `anchor.find` was asked for, in order: the real function, with its calls kept."""
+    find, quotes = anchor.find, []
+
+    def kept(blocks, quote, lines=""):
+        quotes.append(quote)
+        return find(blocks, quote, lines)
+
+    monkeypatch.setattr(anchor, "find", kept)
+    return quotes
+
+
+def test_a_quote_past_its_cap_is_refused_unsearched(note, searched):
+    # One character more than a quote holds, twice. The note's own words, which a search would find: they are
+    # refused for the quote's length all the same. And a run of `[`, which a search is slowest for: its time
+    # grows with the square of the run.
+    over = "e" + "." * 2999 + "f"
+    note.write_bytes(f"{SETUP}\n{over}\n".encode())
+    assert len(over) == 3001
+
+    for long in (over, "[" * 3001):
+        assert refused(acts.say, note, {"text": ASKS, "quote": long}) == (
+            "invalid", "launch.md: an answer's quote holds at most 3000 characters",
+        )
+        assert refused(acts.file_turn, note, [call("ask", "r1", "Which one?", quote=long, lines="5")]) == (
+            "invalid", "launch.md: a call's quote holds at most 3000 characters",
+        )
+    assert searched == []
+    assert names(note.parent) == ["launch.md"]
+
+    # As many characters as a quote holds are looked for.
+    full = "[" * 3000
+    assert refused(acts.say, note, {"text": ASKS, "quote": full}) == (
+        "invalid", "launch.md: the quote is not in the note: copy the words from the note",
+    )
+    assert searched == [full]
+    assert names(note.parent) == ["launch.md"]
+
+
+def test_a_turn_past_its_cap_is_refused_unsearched(note, searched):
+    # One call more than a turn lists, each with words the note has.
+    calls = [call("ask", f"r{each}", "Which one?", quote="FASTER   because", lines="8") for each in range(51)]
+
+    assert refused(acts.file_turn, note, calls) == ("invalid", "launch.md: a turn lists at most 50 calls")
+    # No list: an object that holds one, calls that came as a tuple, a word, nothing.
+    for turn in ({"calls": calls[:2]}, tuple(calls[:2]), "ask", None):
+        assert refused(acts.file_turn, note, turn) == ("invalid", "launch.md: a turn must list one call or more")
+    assert searched == []
+    assert names(note.parent) == ["launch.md"]
+
+    # As many calls as a turn lists are each looked for, and filed under the words as the note has them.
+    filed = acts.file_turn(note, calls[:50])
+    assert [one["quote"] for one in filed["thoughts"]] == ["faster because"] * 50
+
+
+def test_an_act_letters_the_note_once(note, monkeypatch):
+    # red-first: exempt the Base hands the letters on and no test holds it: `_words` answering a plain list is its red
+    quotes = ["rewrite", "new search", "faster because", "p50 latency", "latency dropped"]
+    for quote in quotes:
+        acts.say(note, {"text": ASKS, "quote": quote})
+    lettered, texts = anchor._lettered, []
+
+    def kept(text):
+        texts.append(text)
+        return lettered(text)
+
+    monkeypatch.setattr(anchor, "_lettered", kept)
+
+    shown = acts.show(note)
+
+    assert [(one["quote"], one["here"]) for one in shown["thoughts"]] == [(quote, True) for quote in quotes]
+    # The note's two blocks, each lettered when the note was read and for none of the five quotes after.
+    blocks = ["Search rewrite", "The new search is faster because p50 latency dropped."]
+    assert [text for text in texts if text in blocks] == blocks

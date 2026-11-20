@@ -44,7 +44,8 @@ riddle's; a message may lack either.
 `acts` writes `at` on every message it stores: the time now, unless its caller hands one.
 It writes `agent` on a message of riddle's when its caller hands a name.
 Caps: text 10,000 characters, quote 3,000, request and agent 64; a turn 50 calls; an id 2**53 - 1;
-a line number nine digits.
+a line number nine digits; a string of a sketch 200 characters; a drawing 65,536 bytes, 12 steps
+and 32 levels deep.
 
 A write is whole or not at all, and holds the note's lock from its read to its write.
 The lock is one a note under any spelling of the note's name, and two av processes share it.

@@ -296,12 +296,12 @@ def test_two_unicode_forms_of_one_name_lose_nothing(tmp_path):
     assert store.read(forms[0])[0] == {"count": 200}
 
 
-@pytest.mark.parametrize("linked", [False, True], ids=["two notes", "a note and a link to it"])
-def test_two_notes_do_not_wait_on_each_other(tmp_path, linked):
-    first, second = tmp_path / "first.md", tmp_path / "second.md"
-    if linked:  # the link is a note of its own name: its own thoughts file, so its own lock
-        first.touch()
-        second.symlink_to(first)
+def written_while_held(first: Path, second: Path) -> None:
+    """Holds a write of `first` inside its change and checks that a write of `second` ends meanwhile.
+
+    Both writes run in daemon threads and are waited for with a bound. With a lock that makes each
+    wait on the other for good, the test then fails and the run goes on.
+    """
     running, done = threading.Event(), threading.Event()
 
     def held(stored):
@@ -309,7 +309,7 @@ def test_two_notes_do_not_wait_on_each_other(tmp_path, linked):
         done.wait()
         return {"note": "first"}
 
-    slow = threading.Thread(target=store.write, args=(first, held))
+    slow = threading.Thread(target=store.write, args=(first, held), daemon=True)
     quick = threading.Thread(target=store.write, args=(second, lambda stored: {"note": "second"}), daemon=True)
     slow.start()
     try:
@@ -320,32 +320,32 @@ def test_two_notes_do_not_wait_on_each_other(tmp_path, linked):
         assert store.read(first) == (None, "")  # the first change was still running
     finally:
         done.set()
-        slow.join()
+        slow.join(5)  # it ends at once; with a lock it waits on for good, never
     assert store.read(first)[0] == {"note": "first"}
+
+
+@pytest.mark.parametrize("linked", [False, True], ids=["two notes", "a note and a link to it"])
+def test_two_notes_do_not_wait_on_each_other(tmp_path, linked):
+    # red-first: exempt its checks are the ones it had; the new bound is for a lock that has the writes wait for good
+    first, second = tmp_path / "first.md", tmp_path / "second.md"
+    if linked:  # the link is a note of its own name: its own thoughts file, so its own lock
+        first.touch()
+        second.symlink_to(first)
+    written_while_held(first, second)
 
 
 def test_two_notes_of_one_folder_do_not_wait_on_each_other(tmp_path):
     # red-first: exempt two notes of one folder had two locks before as well; this holds it for the new key
     # Names an accent apart are two files even where case and Unicode form are ignored: a lock that
     # folds the accent away, or one lock a folder, has the second write wait.
-    first, second = tmp_path / "r\u00e9sum\u00e9.md", tmp_path / "resume.md"
-    running, done = threading.Event(), threading.Event()
+    written_while_held(tmp_path / "r\u00e9sum\u00e9.md", tmp_path / "resume.md")
 
-    def held(stored):
-        running.set()
-        done.wait()
-        return {"note": "first"}
 
-    slow = threading.Thread(target=store.write, args=(first, held))
-    quick = threading.Thread(target=store.write, args=(second, lambda stored: {"note": "second"}), daemon=True)
-    slow.start()
-    try:
-        assert running.wait(5)
-        quick.start()
-        quick.join(5)  # a wait only when the second write is stuck behind the first
-        assert store.read(second)[0] == {"note": "second"}
-        assert store.read(first) == (None, "")  # the first change was still running
-    finally:
-        done.set()
-        slow.join()
-    assert store.read(first)[0] == {"note": "first"}
+def test_two_notes_do_not_wait_through_a_link_to_their_folder(tmp_path):
+    # red-first: exempt the Base holds a folder's lock once under every path to it; once a spelling is its red
+    folder, link = tmp_path / "notes", tmp_path / "linked"
+    folder.mkdir()
+    link.symlink_to(folder, target_is_directory=True)
+    # Two notes of one folder, the second named through the link: this process holds the folder's lock once
+    # for both. Held once a spelling of the folder, the second write would wait for the first to let go of it.
+    written_while_held(folder / "first.md", link / "second.md")

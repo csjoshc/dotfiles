@@ -90,6 +90,7 @@ def test_a_failed_write_lets_go_of_the_lock(tmp_path):
 
 
 def test_a_write_under_way_keeps_a_second_process_waiting(tmp_path):
+    # red-first: exempt the Base passes it; the new bounds are for a lock taken once a write, which had it wait for good
     first, second = tmp_path / "first.md", tmp_path / "second.md"
     running, done = threading.Event(), threading.Event()
 
@@ -98,23 +99,28 @@ def test_a_write_under_way_keeps_a_second_process_waiting(tmp_path):
         done.wait()
         return {"items": [*(stored or {"items": []})["items"], "first"]}
 
-    slow = threading.Thread(target=store.write, args=(first, held))
+    # Both writes of this process run in daemon threads and are waited for with a bound. With a lock
+    # taken once a write, each waits on the other for good: the test then fails, and the run goes on.
+    slow = threading.Thread(target=store.write, args=(first, held), daemon=True)
+    quick = threading.Thread(target=store.write, args=(second, lambda stored: {"items": []}), daemon=True)
     other = writer(first, "second", 1)
     slow.start()
     try:
         assert running.wait(5)
         # Another note of the folder, written whole by this process meanwhile: the two writes share the
         # folder's lock, and the one that ends first leaves it held.
-        store.write(second, lambda stored: {"items": []})
+        quick.start()
+        quick.join(5)  # a wait only when this write is stuck behind the first
+        assert store.read(second)[0] == {"items": []}
         begin(other)
         with pytest.raises(subprocess.TimeoutExpired):
             other.wait(timeout=0.3)
         done.set()
-        slow.join()
+        slow.join(5)
         ended = other.communicate(timeout=20)[1], other.returncode
     finally:
         done.set()
-        slow.join()
+        slow.join(2)  # it has ended already, or ends at once; with the lock broken, never
         other.kill()
         other.communicate()
 

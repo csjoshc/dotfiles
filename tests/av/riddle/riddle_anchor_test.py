@@ -249,6 +249,15 @@ def test_lines_that_cannot_be_read_find_the_first_match():
     assert anchor.find(DRAWN, LINK, "x") == Found("4", "Write label for a link")
 
 
+def test_a_line_number_of_ten_digits_is_not_read():
+    # red-first: exempt the Base reads nine digits and no tenth, and no test holds where it stops: `{1,10}` is its red
+    twice = [Block("5", "The trial showed it in 2023."), Block("30", "As the trial showed.")]
+    # Ten digits are the line of no note: the first match wins, as with no lines given.
+    assert anchor.find(twice, "trial showed", "1234567890") == Found("5", "trial showed")
+    # Nine are read, and of the two matches line 30 is the nearer.
+    assert anchor.find(twice, "trial showed", "999999999") == Found("30", "trial showed")
+
+
 def test_the_notes_letters_are_built_once():
     # A note of 2,000 paragraphs of one line each, and a quote of every tenth one with its line.
     passages = [f"Part {n}: entry {n} of the cache serves every user, so a miss is paid once" for n in range(1, 2001)]
