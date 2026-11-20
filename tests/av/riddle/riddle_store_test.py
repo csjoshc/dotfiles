@@ -78,6 +78,18 @@ def test_a_change_that_raises_leaves_the_file(tmp_path):
     assert [found.name for found in tmp_path.iterdir()] == ["plan.md.riddle.json"]
 
 
+def test_a_change_must_answer_something_to_store(tmp_path):
+    file = tmp_path / "plan.md.riddle.json"
+    file.write_bytes(b'{"count": 1}\n')
+
+    for note in (tmp_path / "plan.md", tmp_path / "other.md"):  # a note with a file, and one without
+        with pytest.raises(TypeError, match="None"):
+            store.write(note, lambda stored: None)
+
+    assert file.read_bytes() == b'{"count": 1}\n'
+    assert [found.name for found in tmp_path.iterdir()] == ["plan.md.riddle.json"]
+
+
 def test_failed_replace_leaves_only_the_previous_revision(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     note = tmp_path / "plan.md"
     previous = store.write(note, lambda _: {"count": 1})
@@ -239,12 +251,84 @@ def test_writes_from_several_threads_lose_nothing(tmp_path):
     assert store.read(spellings[0])[0] == {"count": 100}
 
 
+def count_up(notes: list[Path], times: int) -> None:
+    """One thread a path of `notes`, started together: each adds 1 to its note's count, `times` times."""
+    together = threading.Barrier(len(notes))
+
+    def add(stored):
+        stored["count"] += 1
+        return stored
+
+    def adds(note):
+        together.wait()
+        for _ in range(times):
+            store.write(note, add)
+
+    threads = [threading.Thread(target=adds, args=(note,)) for note in notes]
+    for thread in threads:
+        thread.start()
+    for thread in threads:
+        thread.join()
+
+
+def test_two_spellings_of_one_note_lose_nothing(tmp_path):
+    spellings = [tmp_path / "plan.md", tmp_path / "Plan.md"]
+    spellings[0].touch()
+    if not spellings[1].exists():
+        pytest.skip("this volume tells case apart: plan.md and Plan.md are two notes on it")
+    store.write(spellings[0], lambda stored: {"count": 0})
+
+    count_up([spellings[each % 2] for each in range(4)], 300)
+
+    assert store.read(spellings[0])[0] == {"count": 1200}
+
+
+def test_two_unicode_forms_of_one_name_lose_nothing(tmp_path):
+    # The e with its accent as one letter, and as an e with the accent after it.
+    forms = [tmp_path / "caf\u00e9.md", tmp_path / "cafe\u0301.md"]
+    forms[0].touch()
+    if not forms[1].exists():
+        pytest.skip("this volume takes the two Unicode forms of a name for two files: two notes on it")
+    store.write(forms[0], lambda stored: {"count": 0})
+
+    count_up(forms, 100)
+
+    assert store.read(forms[0])[0] == {"count": 200}
+
+
 @pytest.mark.parametrize("linked", [False, True], ids=["two notes", "a note and a link to it"])
 def test_two_notes_do_not_wait_on_each_other(tmp_path, linked):
     first, second = tmp_path / "first.md", tmp_path / "second.md"
     if linked:  # the link is a note of its own name: its own thoughts file, so its own lock
         first.touch()
         second.symlink_to(first)
+    running, done = threading.Event(), threading.Event()
+
+    def held(stored):
+        running.set()
+        done.wait()
+        return {"note": "first"}
+
+    slow = threading.Thread(target=store.write, args=(first, held))
+    quick = threading.Thread(target=store.write, args=(second, lambda stored: {"note": "second"}), daemon=True)
+    slow.start()
+    try:
+        assert running.wait(5)
+        quick.start()
+        quick.join(5)  # a wait only when the second write is stuck behind the first
+        assert store.read(second)[0] == {"note": "second"}
+        assert store.read(first) == (None, "")  # the first change was still running
+    finally:
+        done.set()
+        slow.join()
+    assert store.read(first)[0] == {"note": "first"}
+
+
+def test_two_notes_of_one_folder_do_not_wait_on_each_other(tmp_path):
+    # red-first: exempt two notes of one folder had two locks before as well; this holds it for the new key
+    # Names an accent apart are two files even where case and Unicode form are ignored: a lock that
+    # folds the accent away, or one lock a folder, has the second write wait.
+    first, second = tmp_path / "r\u00e9sum\u00e9.md", tmp_path / "resume.md"
     running, done = threading.Event(), threading.Event()
 
     def held(stored):

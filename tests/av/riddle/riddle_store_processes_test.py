@@ -120,3 +120,39 @@ def test_a_write_under_way_keeps_a_second_process_waiting(tmp_path):
 
     assert ended == ("", 0)
     assert store.read(first)[0] == {"items": ["first", "second 0"]}  # it read what the first write stored
+
+
+def test_one_busy_note_does_not_keep_another_process_out(tmp_path):
+    # red-first: exempt the code before took the note's lock outside the folder's as well; this holds that order
+    note = tmp_path / "plan.md"
+    store.write(note, lambda stored: {"items": []})
+    # Eight threads, not two: a busy machine keeps a thread off the CPU for a whole write of another,
+    # so two threads that took the folder's lock first would let go of it now and again and pass.
+    writing, stop = [threading.Event() for _ in range(8)], threading.Event()
+
+    def busy(mine):
+        while not stop.is_set():
+            store.write(note, lambda stored: {"items": stored["items"], "turns": stored.get("turns", 0) + 1})
+            writing[mine].set()
+
+    threads = [threading.Thread(target=busy, args=(each,)) for each in range(len(writing))]
+    other = writer(note, "other", 1)
+    for thread in threads:
+        thread.start()
+    try:
+        assert all(each.wait(5) for each in writing)
+        begin(other)
+        # With the folder's lock outside the note's, one of the threads always holds it: the
+        # other process then waits for as long as they write.
+        ended = other.communicate(timeout=1)[1], other.returncode
+        busy_to_the_end = [thread.is_alive() for thread in threads]
+    finally:
+        stop.set()
+        for thread in threads:
+            thread.join()
+        other.kill()
+        other.communicate()
+
+    assert ended == ("", 0)
+    assert busy_to_the_end == [True] * len(threads)
+    assert store.read(note)[0]["items"] == ["other 0"]

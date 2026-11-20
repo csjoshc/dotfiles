@@ -12,6 +12,7 @@ import json
 import os
 import tempfile
 import threading
+import unicodedata
 from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 from pathlib import Path
@@ -19,17 +20,25 @@ from typing import Any
 
 from avlib.riddle import checks
 
-# One lock a thoughts file, by the file's resolved path: what is written is what is locked.
+# One lock a thoughts file, by what a volume takes for one file, not by how its path is spelled:
+# the folder's device and inode, and the file's name folded for case and for Unicode form. A volume
+# that ignores case has `plan.md` and `Plan.md` for one file, and a resolved path keeps them two.
+# On a volume that tells case apart, two files whose names differ only by case share a lock, which
+# costs a wait and nothing else.
 # It keeps the threads of one process apart, and one process is not every writer: a server whose
 # code changed serves until the next one says it serves (avlib/restart.py), so two av processes
 # may write one note. A write holds the lock on the note's folder too, which they share.
-_LOCKS: dict[Path, threading.Lock] = {}
+_LOCKS: dict[tuple[int, int, str], threading.Lock] = {}
 _MAKING = threading.Lock()  # held only while a lock is looked up or made
 
 
 def _lock(file: Path) -> threading.Lock:
+    folder = os.stat(file.parent)  # with no folder this raises, as taking the folder's lock would
+    # Unicode's match without case: one form, the case folded, and the form again, since folding
+    # takes a few letters out of it.
+    name = unicodedata.normalize("NFD", unicodedata.normalize("NFD", file.name).casefold())
     with _MAKING:
-        return _LOCKS.setdefault(file.resolve(), threading.Lock())
+        return _LOCKS.setdefault((folder.st_dev, folder.st_ino, name), threading.Lock())
 
 
 class _Folder:
@@ -38,9 +47,8 @@ class _Folder:
 
     This process holds it once for all the writes it has under way in the folder, since flock keeps
     two descriptors of one process apart as well: with a descriptor a write, two notes of one folder
-    would wait on each other. So between processes a note is one lock however its name is spelled;
-    between threads, two spellings that `resolve` leaves apart (a volume that ignores case) are
-    still two.
+    would wait on each other. So between processes a note is one lock however its name is spelled,
+    as it is between threads (`_lock`).
     """
 
     def __init__(self) -> None:
@@ -109,11 +117,17 @@ def write(note: Path, change: Callable[[Any], Any], rev: str | None = None) -> t
     means there is no file, and what it answers is stored. Answers what is stored and its revision.
 
     With `rev`, a file that is not at that revision is refused: a page's press is on what the
-    owner saw. The note's lock and its folder's are held from the read to the write, so `change`
-    must not write the same note.
+    owner saw. A `change` that answers None is the caller's mistake, a TypeError, and nothing is
+    written: stored, it would be a file the next read refuses.
 
-    The file a write leaves is its owner's alone to read and write (0600), whatever mode a file of
-    that name had.
+    The note's lock and its folder's are held from the read to the write, so `change` must not
+    write any note through this module. The same note would wait on itself, and a note of another
+    folder can make two processes wait on each other for good: each holds one folder's lock and
+    waits for the other's.
+
+    A write that puts a file in place leaves it its owner's alone to read and write (0600),
+    whatever mode a file of that name had. One that changes nothing writes nothing, and the file
+    keeps its mode.
     """
     file = path(note)
     # The folder's lock inside the note's: a write that waits for a thread of its own process
@@ -123,6 +137,8 @@ def write(note: Path, change: Callable[[Any], Any], rev: str | None = None) -> t
         if rev is not None and rev != at:
             raise checks.Refused("the thoughts changed since the page read them", checks.STALE)
         answer = change(stored)
+        if answer is None:
+            raise TypeError("a change must answer what to store, and None says there is no file")
         new = (json.dumps(answer, indent=1, ensure_ascii=False, allow_nan=False) + "\n").encode()
         now = hashlib.sha256(new).hexdigest()
         # The bytes decide, not `answer == stored`: a change may edit what it was handed.
