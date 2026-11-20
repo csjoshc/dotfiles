@@ -45,12 +45,15 @@ from avlib import (
     subjects,
     threads,
 )
-from avlib.routes import api, board_posts, common, frame, shell
+from avlib.routes import api, board_events, board_posts, common, frame, shell
 from avlib.routes.common import VERSION
 
-# --- watchers: doc mtime -> re-render; page dir mtime -> reload -------------------
+# --- watchers: doc mtime -> re-render; page dir mtime -> reload; a board's snapshot.txt -> events ---
 
 _WATCHED: dict[str, float] = {}
+# Each registered repo's snapshot.txt mtime as the watch last saw it: a watcher process or a press
+# writes it, and its move is the board page's cue to collect that repo (board_events.watched).
+_SNAPSHOTS: dict[Path, float] = {}
 
 
 def _dir_mtime(path: Path) -> float:
@@ -84,26 +87,48 @@ def watch_loop() -> None:
             subject = subjects.read(row)
             if isinstance(subject, subjects.App):
                 continue  # no file to watch: an app's reloads are its own
-            path = Path(subject.path)
-            if not path.exists():
-                continue
-            try:
-                if render.kind_of(path) == "doc":
-                    mtime = path.stat().st_mtime
-                    if _WATCHED.get(page_id) is None:
-                        _WATCHED[page_id] = mtime
-                    elif _WATCHED[page_id] != mtime:
-                        _WATCHED[page_id] = mtime
-                        deliver.publish(core.sign(page_id), "doc", {"html": render.render_markdown(path)})
-                else:
-                    mtime = _dir_mtime(path.parent)
-                    if _WATCHED.get(page_id) is None:
-                        _WATCHED[page_id] = mtime
-                    elif _WATCHED[page_id] != mtime:
-                        _WATCHED[page_id] = mtime
-                        deliver.publish(core.sign(page_id), "reload", {})
-            except OSError:
-                continue
+            _watch_page(page_id, Path(subject.path))
+        _watch_snapshots()
+
+
+def _watch_page(page_id: str, path: Path) -> None:
+    """One watch round over a page's file: a moved doc mtime re-renders the page, any other moved
+    directory reloads it — but never the board page, whose changes arrive as events; every other
+    page, a repo's own board included, still reloads until the retirement tickets."""
+    if not path.exists():
+        return
+    try:
+        if render.kind_of(path) == "doc":
+            if _moved(_WATCHED, page_id, path.stat().st_mtime):
+                deliver.publish(core.sign(page_id), "doc", {"html": render.render_markdown(path)})
+        elif _moved(_WATCHED, page_id, _dir_mtime(path.parent)) and not board.is_hub(path):
+            deliver.publish(core.sign(page_id), "reload", {})
+    except OSError:
+        pass
+
+
+def _moved[K](seen: dict[K, float], key: K, mtime: float) -> bool:
+    """Whether `key`'s watched mtime moved since the watch last recorded it in `seen`: the first
+    sight only records it — a page still being learned is no change to tell of."""
+    if seen.get(key) is None:
+        seen[key] = mtime
+        return False
+    if seen[key] == mtime:
+        return False
+    seen[key] = mtime
+    return True
+
+
+def _watch_snapshots() -> None:
+    """One watch round over every registered repo's snapshot.txt: a moved mtime means a watcher
+    process or a press rewrote it, the board page's cue to collect that repo (board_events.watched)."""
+    for project in board.registered():
+        try:
+            mtime = board.snapshot_path(board.page_path(project)).stat().st_mtime
+        except OSError:
+            continue
+        if _moved(_SNAPSHOTS, project, mtime):
+            board_events.watched(project)
 
 
 # Seconds between two refreshes of every board av knows. A board's own watcher ends half an hour
@@ -364,6 +389,11 @@ def serve(inherited: Sequence[int] = (), serving: Callable[[], None] = lambda: N
     """Serve until stopped, or until a restart handed over. `serving` is called once the listeners answer.
     Leaving ends every agent this process holds; a handover leaves them to the next process (`leave`)."""
     acp.host()
+    # The board page's listeners: every agent's activity entries, and the diff of every look. The
+    # look listener is appended once avlib.act is imported whole: an earlier one is wiped by
+    # act/__init__.py's wiring of LOOKED.
+    acp.listen(board_events.activity)
+    act.hooks.LOOKED.append(board_events.looked)
     for s in listen(inherited):
         threading.Thread(target=s.serve_forever, daemon=True).start()
     serving()

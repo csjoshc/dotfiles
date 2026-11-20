@@ -21,7 +21,7 @@ from pathlib import Path
 from typing import Any
 
 from avlib import act, content, core, deliver, pages, passkey, registry, render, subjects
-from avlib.routes import board_api, board_repos, board_web, common
+from avlib.routes import board_api, board_events, board_repos, board_web, common
 from avlib.routes.board_posts import (
     _changes,
     _create,
@@ -248,6 +248,9 @@ class Page(_Handler):
         self.send_header("Connection", "keep-alive")
         self.end_headers()
         q = deliver.subscribe(signed)
+        if board_repos.is_board(subject):
+            # The board's stream opens with the whole board: every event after it is a diff on top.
+            q.put(("snapshot", board_events.snapshot()))
         snap = deliver.thread_snapshot(subject)
         snap["replay"] = True
         q.put(("thread", snap))

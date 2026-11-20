@@ -16,7 +16,7 @@ from collections.abc import Mapping
 from pathlib import Path
 from typing import Any
 
-from avlib import acp, board, content, core, harness, kinds, proxy, registry, render, subjects, threads
+from avlib import acp, board, content, core, harness, kinds, proxy, registry, render, subjects, threads, views
 
 SUBSCRIBERS: dict[str, list[queue.Queue]] = {}
 LOCK = threading.Lock()
@@ -29,12 +29,13 @@ BACKLOG = 64
 
 
 # The events a page is sent. Its client (client/shell.js) listens for each by name, and
-# tests/av/contract_test.py holds the two lists equal.
+# tests/av/contract_test.py holds the two lists equal. The board page's client listens for
+# views.EVENTS instead: publish takes them too, and no other name.
 EVENTS = ("thread", "doc", "reload")
 
 
 def publish(signed: str, event: str, data: dict[str, Any]) -> None:
-    if event not in EVENTS:
+    if event not in EVENTS and event not in views.EVENTS:
         raise ValueError(f"no page listens for {event}")
     with LOCK:
         subs = list(SUBSCRIBERS.get(signed, []))
