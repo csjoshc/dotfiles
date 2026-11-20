@@ -145,9 +145,11 @@ es.addEventListener("doc", (ev) => {
 // The stream reconnects by itself. An `open` after an `error` means the server was away and is back:
 // the shell reloads, so it shows what the server serves now. The drafts and the comment being typed
 // come back from the page's own store.
+// Not the board's page: its client rides a drop out, catches up from the stream's snapshot and
+// offers a newer build itself; the thread's replay brings the panel up to date.
 let lost = false;
 es.addEventListener("error", () => { lost = true; });
-es.addEventListener("open", () => { if (lost) location.reload(); });
+es.addEventListener("open", () => { if (lost && !document.querySelector("#board-root")) location.reload(); });
 
 const send = async () => {
   const text = input.value.trim();

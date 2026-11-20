@@ -1,5 +1,7 @@
-// A stub that shows the toolchain works end to end; the board's app frame replaces it.
+// The board client's entry: the layout and tokens every component reads, then App.
 import { createRoot } from "react-dom/client";
+import "./board.css";
+import { App } from "./App.jsx";
 
 // The shell page carries the board's one #board-root: the client mounts into it, never beside it.
-createRoot(document.getElementById("board-root")).render(<div>Board</div>);
+createRoot(document.getElementById("board-root")).render(<App />);

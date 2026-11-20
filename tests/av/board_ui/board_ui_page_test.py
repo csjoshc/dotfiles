@@ -1,4 +1,4 @@
-"""The one board's page in a real Chrome driven by agent-browser: the built client's stub shows in
+"""The one board's page in a real Chrome driven by agent-browser: the built client shows in
 the shell document itself, under the page's CSP, with av's panel folded and `c` naming board
 elements; and the address rules of `board_at`, the fixture every board browser test opens it with.
 The seeded board and the page come from this directory's conftest; agent-browser and the runtime's
@@ -31,16 +31,13 @@ def _url_fragment(page) -> str:
 
 
 def _board_drawn(page) -> bool:
-    return page(
-        "eval",
-        "[...document.querySelectorAll('#board-root')].some((el) => el.textContent === 'Board' && el.checkVisibility())",
-    )["result"]
+    return page("eval", "!!document.querySelector('#board-root #app-header')?.checkVisibility()")["result"]
 
 
 def test_the_board_page_loads_the_client(board_at):
     page, _ = board_at()
     page("eval", WATCH_CSP)
-    # The toolchain's stub client renders "Board" in the shell's own #board-root, in the page itself.
+    # The client draws the board in the shell's own #board-root, in the page itself.
     wait_for(lambda: _board_drawn(page), "the built client to render")
     assert page("eval", "document.querySelectorAll('#board-root').length")["result"] == 1
     # av's panel is there, folded: the rail holds the fold button alone.
@@ -67,13 +64,7 @@ def test_send_in_the_panel_stays_on_the_board(board_at):
 
 def test_a_comment_names_the_board_element(board_at):
     page, _ = board_at()
-    wait_for(
-        lambda: page(
-            "eval",
-            "[...document.querySelectorAll('#board-root')].some((el) => el.textContent === 'Board')",
-        )["result"],
-        "the built client to render",
-    )
+    wait_for(lambda: _board_drawn(page), "the built client to render")
     # `c` turns the Comment toggle on, and a click points at the board's own element.
     page("press", "c")
     page("click", "#board-root")
@@ -111,8 +102,9 @@ def test_the_fixture_opens_the_board_ungrouped_unless_asked(board_at, page):
     # A fragment that names its grouping is opened as given.
     board_at("group=epic&view=list")
     assert "group=epic" in _url_fragment(page).split("&") and "group=none" not in _url_fragment(page).split("&")
-    # A first visit adds no grouping, and keeps nothing of the board origin's localStorage.
+    # A first visit is opened with no grouping, so the client writes the one it shows; it keeps
+    # nothing of the board origin's localStorage.
     page("eval", "localStorage.setItem('av-board-test', 'kept')")
     board_at(first_visit=True)
-    assert "group" not in [part.split("=", 1)[0] for part in _url_fragment(page).split("&")]
+    wait_for(lambda: "group=epic" in _url_fragment(page).split("&"), "the client to name the grouping it shows")
     assert page("eval", "localStorage.getItem('av-board-test')")["result"] is None

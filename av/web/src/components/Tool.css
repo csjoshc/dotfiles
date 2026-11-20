@@ -1,0 +1,67 @@
+/* The header tool and its tooltip. Sizes come from board.css's tokens and colours from the palette. */
+.tool {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  padding: var(--space-1) var(--space-2);
+  border: 1px solid transparent;
+  border-radius: var(--radius-1);
+  background: none;
+  color: var(--fg-soft);
+  font: inherit;
+  font-size: calc(var(--type-small) * var(--quiet-scale, 1));
+  font-weight: var(--quiet-weight);
+  line-height: var(--line-tight);
+  white-space: nowrap;
+  cursor: pointer;
+}
+.tool:hover,
+.tool[data-popup-open] {
+  background: var(--bg-hi);
+  color: var(--fg);
+}
+.tool:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+.tool[aria-disabled="true"] {
+  border-color: var(--line);
+  border-style: dashed;
+  background: none;
+  cursor: not-allowed;
+}
+.tool-icon {
+  flex: none;
+  width: 1rem;
+  height: 1rem;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.4;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.tool-count {
+  min-width: 1.25rem;
+  padding: 0 var(--space-1);
+  border-radius: var(--radius-pill);
+  background: var(--bg-hi);
+  font-variant-numeric: tabular-nums;
+  text-align: center;
+}
+/* A count above 0 is what the tool is there to say, so it is the one filled part of the toolbar. */
+.tool[data-count]:not([data-count="0"]) .tool-count {
+  background: var(--orange);
+  color: var(--bg);
+  font-weight: 700;
+}
+.tool-tip {
+  box-sizing: border-box;
+  max-width: 20rem;
+  padding: var(--space-1) var(--space-2);
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius-1);
+  background: var(--bg-raised);
+  color: var(--fg);
+  font-size: var(--type-small);
+  line-height: var(--line-body);
+}
