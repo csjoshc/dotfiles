@@ -118,15 +118,20 @@ native_rex_restart_status() {
 
 native_watchdog_installed() {
   # Installing the timer's unit file opts this host into the watchdog row.
-  [[ -f $NATIVE_SYSTEM_UNIT_DIR/$NATIVE_WATCHDOG.timer ]]
+  [[ -f $NATIVE_SYSTEM_UNIT_DIR/$NATIVE_WATCHDOG.timer || -L $NATIVE_SYSTEM_UNIT_DIR/$NATIVE_WATCHDOG.timer ]]
 }
 
 # Root runs the installed copy, never the checkout: a pull leaves it stale until it is installed again.
 native_watchdog_copy_status() {
-  local mode=$1 source=$2 copy=$3 after=${4:-}
-  cmp -s -- "$REPO/$source" "$copy" && return 0
-  printf 'DRIFT    %s is not a copy of %s; run sudo install -m %s %s %s%s\n' \
-    "$copy" "$source" "$mode" "$REPO/$source" "$copy" "$after"
+  local mode=$1 source=$2 copy=$3 after=${4:-} problem="is not a copy of $2"
+  # cmp follows a link, and a link into the checkout is a file the login account can write.
+  if [[ -L $copy ]]; then
+    problem='is a link, and root must run a copy the login account cannot write'
+  elif cmp -s -- "$REPO/$source" "$copy"; then
+    return 0
+  fi
+  printf 'DRIFT    %s %s; run sudo install -m %s %s %s%s\n' \
+    "$copy" "$problem" "$mode" "$REPO/$source" "$copy" "$after"
   return 1
 }
 

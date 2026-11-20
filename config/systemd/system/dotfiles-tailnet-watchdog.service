@@ -4,6 +4,8 @@ Description=Restart tailscaled, then this machine, when the tailnet stays down
 [Service]
 Type=oneshot
 ExecStart=/usr/local/sbin/dotfiles-tailnet-watchdog
+# A run that hangs is ended, so the timer can start the next one.
+TimeoutStartSec=5min
 # /run holds the outage, kept between runs and gone after a reboot; /var/lib holds the reboot count.
 RuntimeDirectory=dotfiles-tailnet-watchdog
 RuntimeDirectoryPreserve=yes

@@ -298,6 +298,31 @@ def test_watchdog_names_a_unit_copy_older_than_the_repo(host: Host, kind: str) -
            f"run sudo install -m 0644 {REPO}/{source} {copy} && sudo systemctl daemon-reload\n", "")
 
 
+@pytest.mark.parametrize("source", WATCHDOG_COPIES)
+def test_watchdog_names_a_copy_that_is_a_link_into_the_checkout(host: Host, source: str) -> None:
+    host.install_watchdog()
+    copy = host.root / WATCHDOG_COPIES[source]
+    copy.unlink()
+    copy.symlink_to(REPO / source)
+    assert host.run("linux-watchdog-installed").returncode == 0
+    result = host.run("linux-watchdog")
+    assert (result.returncode, result.stderr) == (1, "")
+    assert result.stdout.startswith(
+        f"DRIFT    {copy} is a link, and root must run a copy the login account cannot write; "
+        f"run sudo install -m {'0755' if source.startswith('bin/') else '0644'} {REPO}/{source} {copy}")
+    assert len(result.stdout.splitlines()) == 1
+
+
+def test_the_watchdog_unit_runs_the_installed_copy_and_keeps_its_record_between_runs() -> None:
+    installed = "/" + WATCHDOG_COPIES["bin/tailnet-watchdog.sh"]
+    unit = (REPO / f"config/systemd/system/{WATCHDOG}.service").read_text().splitlines()
+    # Without Preserve systemd empties the runtime directory after every run and no outage ever grows.
+    for line in (f"ExecStart={installed}", "RuntimeDirectoryPreserve=yes", "TimeoutStartSec=5min"):
+        assert line in unit
+    documented = (REPO / "docs/linux-native.md").read_text().splitlines()
+    assert f"sudo install -m 0755 ~/dotfiles/bin/tailnet-watchdog.sh {installed}" in documented
+
+
 def test_watchdog_names_a_missing_script_copy(host: Host) -> None:
     host.install_watchdog()
     (host.sbin / WATCHDOG).unlink()

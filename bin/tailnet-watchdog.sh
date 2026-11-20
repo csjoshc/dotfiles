@@ -6,6 +6,8 @@ set -u
 RESTART_AFTER=300      # seconds down before tailscaled is restarted, once per outage
 REBOOT_AFTER=900       # seconds down before a reboot; doubles with each watchdog reboot in a row
 REBOOT_AFTER_MAX=21600 # six hours
+# What bash arithmetic reads as written: no leading zero (octal), nothing past 64 bits (it wraps).
+number='^(0|[1-9][0-9]{0,9})$'
 
 runtime=${RUNTIME_DIRECTORY:?is set by dotfiles-tailnet-watchdog.service} # the outage ends with the boot
 state=${STATE_DIRECTORY:?is set by dotfiles-tailnet-watchdog.service}     # the reboot count outlives it
@@ -20,23 +22,23 @@ uptime=${LINUX_UPTIME:-/proc/uptime}
 now=
 [[ -r $uptime ]] && read -r now _ < "$uptime"
 now=${now%%.*}
-[[ $now =~ ^[0-9]+$ ]] || { echo 'cannot read the uptime clock: nothing checked'; exit 0; }
+[[ $now =~ $number ]] || { echo 'cannot read the uptime clock: nothing checked'; exit 0; }
 
 # The time limit makes a tailscaled that hangs count as one that does not answer.
-answer=$(timeout 20 tailscale status --json 2> /dev/null |
+answer=$(timeout -k 5 20 tailscale status --json 2> /dev/null |
   jq -r '"\(.BackendState) \(.Self.Online == true)"' 2> /dev/null)
 read -r backend online <<< "$answer"
 
 case $backend in
   Stopped | NeedsLogin | NeedsMachineAuth)
     # Someone ran `tailscale down`, or the node is signed out: the owner's to fix, not a reboot's.
-    rm -f -- "$runtime/down-since" "$runtime/restarted"
+    rm -f -- "$runtime/outage"
     echo "Tailscale is $backend: left alone, a reboot does not fix that"
     exit 0
     ;;
   Running)
     if [[ $online == true ]]; then
-      rm -f -- "$runtime/down-since" "$runtime/restarted" "$state/reboots"
+      rm -f -- "$runtime/outage" "$state/reboots"
       exit 0
     fi
     why='no connection to the control plane'
@@ -45,17 +47,20 @@ case $backend in
   *) why="Tailscale is $backend" ;;
 esac
 
-since=
-[[ -r $runtime/down-since ]] && read -r since < "$runtime/down-since"
-if ! [[ $since =~ ^[0-9]+$ ]] || ((since > now)); then
-  since=$now
-  echo "$since" > "$runtime/down-since"
+# The record: when the outage was first and last seen, and "yes" once tailscaled was restarted.
+since= seen= restarted=
+[[ -r $runtime/outage ]] && read -r since seen restarted < "$runtime/outage"
+# One outage is checks in a row that find the tailnet down. Time no check saw (the timer was stopped)
+# is not outage time, so a gap longer than the restart wait, or a clock that went back, starts it over.
+if ! [[ $since =~ $number && $seen =~ $number ]] ||
+  ((since > seen || seen > now || now - seen > RESTART_AFTER)); then
+  since=$now restarted=
 fi
 down=$((now - since))
 
 reboots=
 [[ -r $state/reboots ]] && read -r reboots < "$state/reboots"
-[[ $reboots =~ ^[0-9]+$ ]] || reboots=0
+[[ $reboots =~ $number ]] || reboots=0
 # 15, 30, 60 minutes and so on: a host that cannot get back online must not reboot in a loop.
 wait=$REBOOT_AFTER
 for ((i = 0; i < reboots && wait < REBOOT_AFTER_MAX; i++)); do
@@ -63,18 +68,28 @@ for ((i = 0; i < reboots && wait < REBOOT_AFTER_MAX; i++)); do
 done
 ((wait <= REBOOT_AFTER_MAX)) || wait=$REBOOT_AFTER_MAX
 
-line="tailnet down for $((down / 60)) min ($why)"
+action=
+next="reboot at $((wait / 60)) min"
 if ((down >= wait)); then
-  echo "$line; rebooting"
-  # The reboot matters more than the count: a write that fails must not stop it.
-  echo $((reboots + 1)) > "$state/reboots"
-  systemctl reboot
+  action=reboot next=rebooting
 elif ((down < RESTART_AFTER)); then
-  echo "$line; tailscaled restarts at $((RESTART_AFTER / 60)) min, reboot at $((wait / 60)) min"
-elif [[ -e $runtime/restarted ]]; then
-  echo "$line; tailscaled was restarted, reboot at $((wait / 60)) min"
+  next="tailscaled restarts at $((RESTART_AFTER / 60)) min, $next"
+elif [[ $restarted == yes ]]; then
+  next="tailscaled was restarted, $next"
 else
-  echo "$line; restarting tailscaled, reboot at $((wait / 60)) min"
-  : > "$runtime/restarted"
-  systemctl restart tailscaled
+  action=restart restarted=yes next="restarting tailscaled, $next"
 fi
+echo "tailnet down for $((down / 60)) min ($why); $next"
+# Saved before acting, so a restart that fails is still the one restart of this outage.
+echo "$since $now $restarted" > "$runtime/outage" ||
+  echo "cannot save the outage in $runtime: every check starts it over, so nothing restarts or reboots"
+
+case $action in
+  reboot)
+    # The reboot matters more than the count: a write that fails must not stop it.
+    echo $((reboots + 1)) > "$state/reboots"
+    systemctl reboot
+    ;;
+  # --no-block: a slow restart must not hold up the next checks and open a gap in the outage.
+  restart) systemctl --no-block restart tailscaled ;;
+esac

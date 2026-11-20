@@ -105,7 +105,8 @@ rex --timeout 30s server status
 
 Expect `Linger=yes` and an enabled, active socket.
 The `linux-rex` row in `dt` checks these settings.
-Rex writes its own units, and `rex.service` restarts after a failure (`Restart=on-failure`), while `rex.socket` starts the server again on the next connection.
+Rex writes its own units.
+In the unit text embedded in the Rex preview.22 binary, `rex.service` restarts after a failure (`Restart=on-failure`) and `rex.socket` starts the server again on the next connection.
 The row reports a loaded `rex.service` with a weaker restart policy; `rex server install` writes the units again.
 The personal UNIX socket is reached through the existing OpenSSH connection over the tailnet.
 Restrict SSH to intended clients in the tailnet policy and keep the tested OpenSSH route available for recovery.
@@ -144,21 +145,27 @@ sudo systemctl enable --now dotfiles-tailnet-watchdog.timer
 The timer runs the check three minutes after boot and then every minute.
 The tailnet is up when `tailscale status --json` reports `BackendState` `Running` and `Self.Online` true.
 Anything else is down, including a `tailscaled` that does not answer within 20 seconds.
+systemd ends a check that runs longer than 5 minutes.
 
-- Down for 5 minutes: `systemctl restart tailscaled`, once per outage.
+- Down for 5 minutes: `systemctl --no-block restart tailscaled`, once per outage.
 - Down for 15 minutes: `systemctl reboot`.
 - Each watchdog reboot in a row doubles the wait before the next one (15, 30, 60 minutes and so on), up to 6 hours.
   The wait is 15 minutes again once the tailnet was up.
 - `Stopped` (someone ran `tailscale down`), `NeedsLogin` and `NeedsMachineAuth` are left alone, because a reboot fixes none of them.
 - A host without `tailscale`, `jq` or `timeout` is left alone as well.
 
+An outage is checks in a row that find the tailnet down.
+Time that no check saw is not outage time: when the last check that found it down is more than 5 minutes old, the next one begins a fresh outage.
 Outage time is counted on the uptime clock, because the Pi has no clock battery and its date jumps when time sync lands.
 The count of reboots is kept in `/var/lib/dotfiles-tailnet-watchdog` and the current outage in `/run/dotfiles-tailnet-watchdog`, so an outage is timed from the first check after each boot.
 A reboot ends every running agent and terminal on the host.
 
 Each check that finds the tailnet down writes one line saying how long and what happens next; read them with `journalctl -u dotfiles-tailnet-watchdog.service`.
 Before network maintenance, turn it off with `sudo systemctl stop dotfiles-tailnet-watchdog.timer`, and turn it on again with `sudo systemctl start dotfiles-tailnet-watchdog.timer`.
-The stopped timer keeps the outage it had already seen until the next reboot, so stop it before the network goes down, not during the outage.
+A stopped timer stays enabled and runs again after the next boot.
+To keep it off across a reboot, run `sudo systemctl disable --now dotfiles-tailnet-watchdog.timer`, and `sudo systemctl enable --now dotfiles-tailnet-watchdog.timer` to turn it on again.
+Starting or enabling the timer runs a check at once, or three minutes after boot when the host has only just started.
+After more than 5 minutes off, that check begins a fresh outage, so `tailscaled` is restarted 5 minutes later and the reboot waits its full time again.
 The `linux-watchdog` row in `dt` appears once the timer's unit file is installed.
 It reports a copy that differs from the repo after a pull and a timer that is not enabled and active, each with the command that repairs it.
 
