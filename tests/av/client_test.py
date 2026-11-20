@@ -630,6 +630,47 @@ def test_a_checked_message_becomes_the_request_the_comment_box_is_about(answers)
     ]
 
 
+def test_the_lines_blocks_span_together_are_named_as_a_comment_carries_them(answers):
+    # A block's place in its file is cmark-gfm's `data-sourcepos`: <line>:<column>-<line>:<column>.
+    blocks = [
+        ["3:1-4:12"],  # one paragraph written on two lines
+        ["1:1-1:3"],  # a heading
+        ["3:1-4:12", "9:1-11:3"],  # from a paragraph to the code block after it
+        ["7:1-8:0"],  # the last item of a list: it ends before line 8 begins
+        # A footnote is shown at the end of the page and written higher in the file: the lines run from
+        # the block that starts first to the one that ends last, whatever order the page shows them in.
+        ["7:1-7:10", "5:7-5:20"],
+        ["1:1-1:6", "3:1-3:27", "7:1-7:10", "5:7-5:20"],
+        ["1:1-1:3", None, "not a place"],  # what is no place is left out
+        [None, "the start", "3:1"],
+        [],
+    ]
+    assert answers("sourceLines", [[given] for given in blocks]) == [
+        "3-4",
+        "1",
+        "3-11",
+        "7",
+        "5-7",
+        "1-7",
+        "1",
+        "",
+        "",
+    ]
+
+
+def test_only_a_docs_own_capture_names_the_lines_a_comment_is_about(answers):
+    # A doc's shell reads the lines after its message is checked. A framed page has no source lines, and
+    # whatever its message says of them is dropped with the rest that is not of its shape.
+    [from_a_frame] = answers("bridgeMessage", [[{**SELECTED, "lines": "1-9"}, ARGS]])
+    passage = {"selection": "the passage", "prefix": "before ", "suffix": " after"}
+    asked = [from_a_frame, {**SELECTED, "lines": "3-4"}, {**SELECTED, "lines": ""}]
+    assert answers("requestFor", [[message] for message in asked]) == [
+        {"kind": "comment", "args": passage},
+        {"kind": "comment", "args": {**passage, "lines": "3-4"}},
+        {"kind": "comment", "args": passage},
+    ]
+
+
 # Where in an app the user pointed: the path, query and fragment of its page, as the bridge reads them.
 ROUTE = "/settings?tab=2#billing"
 
