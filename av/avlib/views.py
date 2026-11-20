@@ -1,0 +1,296 @@
+"""The board's shaped data (`board.collect`) as the JSON views the board client reads.
+
+Every value a view holds is JSON-safe, and every state, label and action still comes from
+`board.task_state`, `board.label` and `board.actions`: this module serialises what the board computes
+and holds no copy of a rule. The event names the server's publisher and the client's listener share
+are `EVENTS`; `snapshot` is the answer to the `snapshot` event, `task`, `agent` and `permission` carry
+`{"task": <a task's view>}`, `removed` is `{"uid": uid}`, `repo` is `{"repo": <a snapshot repo entry>}`
+and `activity` is `{"uid": uid, "entry": {at, kind, text}}` with `tool: {id, kind, status}` in the
+entry of a tool call.
+"""
+
+from __future__ import annotations
+
+from avlib import board
+from avlib.board import panel, state
+from avlib.board import view as board_view
+
+EVENTS = ("snapshot", "task", "agent", "permission", "removed", "repo", "activity")
+
+# The column each state lists under. A task handed to a terminal is the one exception: its state is
+# stopped but its column is working, because its conversation still runs.
+COLUMNS = {
+    "ready": "todo",
+    "starting": "working",
+    "waiting": "todo",
+    "held": "todo",
+    "working": "working",
+    "needs_you": "needs_you",
+    "failed": "needs_you",
+    "stopped": "needs_you",
+    "in_review": "in_review",
+    "done": "done",
+    "cancelled": "done",
+}
+
+
+# `release` is a fix verb of act, not a state action, so the board's ACTIONS has no row for it. A held
+# task offers it beside its state's own, and its claim's lease is the one thing that disables it.
+_RELEASE = ("Release", "Gives the claim back: the task returns to Ready. Its holder is not told.")
+
+_LINE = 60  # the activity line's most characters, the last an ellipsis when it is cut
+# What the activity line says while a tool call of each ACP kind runs, before its target (the call's
+# title). `execute` is missing on purpose: an execute call's title is the raw command, which the line
+# never shows. A kind not here falls back to the detail alone, as a status with no kind does.
+_DOING = {
+    "delete": "Deleting",
+    "edit": "Editing",
+    "fetch": "Opening",
+    "move": "Moving",
+    "read": "Reading",
+    "search": "Searching",
+    "think": "Thinking",
+    "switch_mode": "Switching mode",
+}
+
+
+def _cut(text: str) -> str:
+    """`text` on one line, at most _LINE characters, ending in an ellipsis when cut."""
+    text = " ".join(str(text).split())
+    return text if len(text) <= _LINE else text[: _LINE - 1] + "…"
+
+
+def line(agent: dict | None) -> str:
+    """The short activity line of a working agent: its tool call's kind and target, or the plan step
+    or other detail it carries, never the raw command of an execute call. "" for anything else."""
+    if not agent or agent.get("status") != "working":
+        return ""
+    if agent.get("kind") == "execute":
+        return "Running a command"
+    detail = agent.get("detail")
+    text = " ".join(str(detail).split()) if isinstance(detail, str) else ""
+    verb = _DOING.get(str(agent.get("kind") or ""))
+    return _cut(f"{verb} {text}".rstrip() if verb else text)
+
+
+def task_view(i: dict, data: dict, repo_key: str) -> dict:
+    """One task's view: every field the client needs of a bead, JSON-safe."""
+    bead = i["id"]
+    name = board.task_state(i, data)
+    column = "working" if name == "stopped" and board.handed(i) else COLUMNS[name]
+    offered = [*board.actions(i, data), *(("release",) if name == "held" else ())]
+    # `answer` names no board action: the card's hover button opens the permission request.
+    request = _card(data["agents"].get(bead)) if name in ("needs_you", "in_review") else None
+    primary = "answer" if request else next((verb for verb in state._PRIMARY.get(name, ()) if verb in offered), "")
+    if name == "held":
+        primary = "release"
+    by_id = {x["id"]: x for x in data["issues"]}
+    return {
+        "uid": f"{repo_key}/{bead}",
+        "repo": repo_key,
+        "id": bead,
+        "short": bead.removeprefix(data["prefix"]).replace(".", "-"),
+        "title": i.get("title") or "",
+        "state": name,
+        "column": column,
+        # A claim with no run record: the holder is no agent of this board.
+        "label": "Claimed outside the board" if name == "held" else board.label(i, data, name),
+        "line": _task_line(i, data, name, data["agents"].get(bead)),
+        "agent": _agent(i, data, bead),
+        "harness": board.harness(i),
+        "actions": [_action(i, data, name, verb, primary) for verb in offered],
+        "primary": primary,
+        "request": request,
+        "epic": _epic(bead, data, by_id),
+        "is_epic": bead in data["parents"].values(),
+        # The blocks edges run prerequisite -> dependent, closed ones included.
+        "needs": [f"{repo_key}/{a}" for a, b, k in data["edges"] if b == bead and k == "blocks"],
+        "dependents": [f"{repo_key}/{b}" for a, b, k in data["edges"] if a == bead and k == "blocks"],
+        "pr": _pull(data["pulls"].get(bead)),
+        "summary": _summary(i),
+        "ticket": bool(i.get("spec_id") and i["spec_id"] in data["specs"]),
+        "created": i.get("created_at"),
+        "updated": i.get("updated_at"),
+        "closed": i.get("closed_at"),
+        "close_reason": i.get("close_reason"),
+    }
+
+
+def _action(i: dict, data: dict, name: str, verb: str, primary: str) -> dict:
+    """One offered action: its words from the board's table, and why a press would be refused."""
+    label, tip = board.ACTIONS.get(verb, _RELEASE)
+    disabled = ""
+    if verb == "terminal":
+        disabled = board.no_terminal(i, data)
+    elif verb == "merge":
+        disabled = data.get("merge") or ""
+    elif verb == "release" and i.get("lease_expires_at"):
+        disabled = "Its claim carries a lease: bd reclaim takes it once the lease is dead"
+    return {
+        "verb": verb,
+        "label": label,
+        "primary": verb in state._PRIMARY.get(name, ()) or verb == primary,
+        "disabled": disabled,
+        "tip": tip,
+    }
+
+
+def _task_line(i: dict, data: dict, name: str, agent: dict | None) -> str:
+    """The card's short line: the agent's activity, its failure's cause, or what a waiting task waits
+    on; "" when there is none."""
+    if agent and agent.get("status") == "failed":
+        return " ".join(str(agent.get("cause") or "").split())
+    if text := line(agent):
+        return text
+    if name == "waiting" and (needs := data["blocked"].get(i["id"])):
+        return "Waiting on " + ", ".join(n.removeprefix(data["prefix"]) for n in needs)
+    return ""
+
+
+def _pull(pull: dict | None) -> dict | None:
+    """The pull request the task tracks as the card shows it, or None."""
+    return {"number": pull["number"], "url": pull["url"], "state": pull["state"]} if pull else None
+
+
+def _summary(i: dict) -> str:
+    """The description's first lines as plain text, at most 280 characters."""
+    out: list[str] = []
+    total = 0
+    for row in (i.get("description") or "").strip().splitlines():
+        added = len(row) + bool(out)
+        if total + added > 280:
+            return ("\n".join(out) or row)[:280]
+        out.append(row)
+        total += added
+    return "\n".join(out)
+
+
+def _card(agent: dict | None) -> dict | None:
+    """The permission card a waiting agent asks, as the client draws it; None for any other task."""
+    card = state._request(agent)
+    if card is None:
+        return None
+    wants = (
+        f"The agent wants to {panel._WANTS[card['kind']]}"
+        if card["kind"] in panel._WANTS
+        else f"The agent asks: {card['title']}"
+    )
+    return {
+        "id": card["id"],
+        "wants": wants,
+        "shown": card["shown"],
+        "allow": card["allow"],
+        "deny": card["deny"],
+        "note": "" if card["allow"] else board.ONLY_ALWAYS,
+    }
+
+
+def _key_of(title: str) -> str:
+    """The join key of an epic's title: trimmed and case-insensitive, so two repos' "the same epic"
+    name one lane."""
+    return " ".join(str(title or "").split()).lower()
+
+
+def _epic(bead: str, data: dict, by_id: dict) -> str | None:
+    """The epic key of the task's top live parent, or None: the bead at the head of its parent chain,
+    when that bead is still live."""
+    top, seen = None, {bead}
+    while (up := data["parents"].get(bead)) and up not in seen:
+        seen.add(up)
+        top = bead = up
+    if top is None or by_id[top].get("status") not in state._LIVE:
+        return None
+    return _key_of(by_id[top].get("title") or "")
+
+
+def epics(views: list[dict]) -> list[dict]:
+    """One entry per epic across the repos, joined by title: `uids` and `repos` run in the order the
+    epic's own beads were met, one per repo, and `done` counts the Done and Cancelled of `total`
+    children named on the tasks."""
+    lanes: dict[str, dict] = {}
+    order: list[str] = []
+    for v in views:
+        if not v["is_epic"]:
+            continue
+        key = _key_of(v["title"])
+        if key not in lanes:
+            lanes[key] = {
+                "key": key,
+                "title": " ".join(str(v["title"]).split()),
+                "repos": [],
+                "uids": [],
+                "done": 0,
+                "total": 0,
+            }
+            order.append(key)
+        lanes[key]["repos"].append(v["repo"])
+        lanes[key]["uids"].append(v["uid"])
+    counts: dict[str, list[int]] = {}
+    for v in views:
+        if v["epic"]:
+            slot = counts.setdefault(v["epic"], [0, 0])
+            slot[1] += 1
+            if v["state"] in ("done", "cancelled"):
+                slot[0] += 1
+    for key in order:
+        lanes[key]["done"], lanes[key]["total"] = counts.get(key, [0, 0])
+    return [lanes[key] for key in order]
+
+
+def shorts(views: list[dict]) -> None:
+    """Set each view's `short` so it names one card on the board: the bead id without the repo's
+    prefix, dots as hyphens. A short two repos' beads share keeps its full id on both."""
+    groups: dict[str, list[dict]] = {}
+    for v in views:
+        groups.setdefault(v["short"], []).append(v)
+    for group in groups.values():
+        if len(group) < 2:
+            continue
+        for v in group:
+            v["short"] = v["id"].replace(".", "-")
+        # Two repos can carry the same bead id: the uid is the last thing still unique.
+        for v in group:
+            if sum(w["short"] == v["short"] for w in group) > 1:
+                v["short"] = v["uid"]
+
+
+def _verb(f: dict) -> str:
+    """The fix verb of a finding's command (the board's `_FIXES` table), else ""."""
+    words = (f.get("command") or "").split(" ", 2)
+    return board_view._FIXES.get(words[1], "") if len(words) > 1 else ""
+
+
+def snapshot(repos: list[tuple[str, str, dict | None]]) -> dict:
+    """The board as one snapshot: `repos` is (key, name, data) per repo, data None when its tracker
+    could not be read — the repo then says its error and holds no findings, and the rest still stand."""
+    out: dict = {"version": 1, "repos": [], "tasks": [], "epics": []}
+    views: list[dict] = []
+    for key, name, data in repos:
+        if data is None:
+            out["repos"].append({"key": key, "name": name, "error": "Its tracker could not be read", "findings": []})
+            continue
+        findings = [
+            {
+                "uid": f"{key}/{f['bead']}" if f["bead"] else "",
+                "rule": f["rule"],
+                "what": f["what"],
+                "command": f["command"],
+                "verb": _verb(f),
+            }
+            for f in data["findings"]
+        ]
+        out["repos"].append({"key": key, "name": name, "error": "", "findings": findings})
+        views.extend(task_view(i, data, key) for i in data["issues"])
+    shorts(views)
+    out["tasks"] = views
+    out["epics"] = epics(views)
+    return out
+
+
+def _agent(i: dict, data: dict, bead: str) -> dict | None:
+    """The task's agent as the run record names it, or None with no session to point at."""
+    run = data["runs"].get(bead)
+    if not run or not run.get("av_session"):
+        return None
+    harness = run.get("av_harness") or board.harness(i)
+    return {"harness": harness, "session": run["av_session"], "label": f"{harness} · {run['av_session'][:4]}"}
