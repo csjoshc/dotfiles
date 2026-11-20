@@ -4,7 +4,8 @@ A URL under /p/<signed id> is a capability for that page's thread alone, and ans
 own host only (`Page._subject`): 127.0.0.1 for a markdown doc, the page's hostname for an HTML page or
 an app. Under `localhost` the listener answers the passkey window's two routes and nothing else
 (`Page._passkey`, passkey.py). A GET is the shell page, a file beside the page's file, a client file,
-the event stream or a note's thoughts (riddle.py). A POST is taken from the page's own shell alone
+the event stream, or what a note's page reads: its thoughts, one step of a drawing as an image, or the
+note's export (riddle.py). A POST is taken from the page's own shell alone
 (`_from_its_shell`): a request for the thread, or a route of `_POSTS`, which are a board's POSTs
 (board_posts.py), the choice of theme (common.py), and a note's turn and a press on a thought (riddle.py).
 """
@@ -178,20 +179,23 @@ class Page(_Handler):
         return self._riddle(row, rest)
 
     def _riddle(self, row: str, rest: str) -> None:
-        """The last of a page's GETs: what a note's page reads of its thoughts (riddle.py), as JSON. A page
-        that is no note's has no such route, and any other path is not found."""
-        if rest != "/thoughts":
-            return self._reject(404, "not found")
+        """The last of a page's GETs: what a note's page reads of its note (riddle.py), answered with the
+        status, the headers and the body that module says. A page that is no note's has no such route, and
+        any other path is not found."""
         try:
-            answer = riddle.thoughts(row)
+            answer = riddle.get(row, rest, urllib.parse.urlparse(self.path).query)
         except ValueError as e:
             return self._reject(400, str(e))
         except (OSError, RuntimeError) as e:
             return self._reject(500, str(e))
-        self.send_response(200)
-        self.send_header("Content-Type", "application/json")
+        if answer is None:
+            return self._reject(404, "not found")
+        status, headers, body = answer
+        self.send_response(status)
+        for name, value in headers.items():
+            self.send_header(name, value)
         self.end_headers()
-        self.wfile.write(json.dumps(answer).encode())
+        self.wfile.write(body)
 
     def _asset(self, root: Path, rel: str) -> None:
         target = _file_in(root, rel)
