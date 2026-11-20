@@ -40,6 +40,10 @@ function start() {
   const key = `av-riddle:${base}`;
   const page = { store: store(reduce, initial()), api: api(base, (...sent) => fetch(...sent)), limits, key, keptText: "" };
 
+  // The page's store and requests, by name, for the browser tests and the console. It can do nothing
+  // the page's own script cannot.
+  window.riddlePage = page;
+
   // The listeners come first: an event that arrives while the first read is under way is newer than it.
   document.addEventListener("av:thoughts", (event) => page.store.send({ type: "thoughts", thoughts: event.detail.thoughts, rev: event.detail.rev }));
   document.addEventListener("av:doc", (event) => page.store.send({ type: "doc", thoughts: event.detail.thoughts, thoughtsRev: event.detail.thoughtsRev, said: event.detail.said }));
