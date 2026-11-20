@@ -47,7 +47,8 @@ Over SSH, `freebuff login` prints a URL to open in a browser on another machine.
 `av` runs on the Pi and opens nothing there: it prints the page URL and says on stderr that no browser opened.
 Run `dt remote --serve` as the Pi account once to enable Tailscale SSH.
 Tailnet policy must authorize the viewer to SSH to this account, including TCP forwarding.
-The [checked-in Pi profile](../av/remote-host.json) sets AV's port for all the Pi's sessions, including Freebuff and Rex.
+The [checked-in Pi profile](../av/remote-host.json) holds the `pi-400` tailnet alias and AV's port for all the Pi's sessions, including Freebuff and Rex.
+`dt remote` resolves that alias to the peer's MagicDNS name, so the repo carries no hostname and each client resolves it against its own tailnet view.
 Once any old default-port pages are out of use, stop the old AV server from the Pi with `AV_PORT=7530 av server stop`.
 The new port has its own signing key and state, so open a fresh board after the change.
 
@@ -146,7 +147,7 @@ Push work that matters before you leave it there.
 
 1. Install Ubuntu Server arm64 on the new disk ([Pi 400 boot disk](#pi-400-boot-disk)).
    Put the Wi-Fi seed files on a FAT boot volume labeled `SYSTEM-BOOT`.
-   Give the system the login account in `user` and the machine name that starts `host` in the [checked-in Pi profile](../av/remote-host.json).
+   Give the system the login account in `user` and a machine name that resolves to the `host` alias in the [checked-in Pi profile](../av/remote-host.json).
 2. In the Tailscale admin console, remove the failed disk's node before the rebuilt Pi joins.
    Then install Tailscale and run `tailscale up --ssh`.
    A Pi that joins while the old node still holds its name gets a `-1` name, which `dt remote --serve` refuses.

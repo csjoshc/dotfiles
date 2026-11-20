@@ -28,6 +28,19 @@ def test_only_the_configured_tailnet_peers_keys_are_used():
         known_hosts({"Peer": {"pi": {**peer, "sshHostKeys": ["ssh-ed25519 YWJj\n* ssh-rsa ZGVm"]}}}, dns)
 
 
+def test_alias_resolves_to_the_one_tailnet_peer():
+    from dt_remote import Profile, resolve
+
+    profile = Profile("pi-400", "josh", 37530)
+    status = {"Peer": {"mac": {"DNSName": "macbook-pro.example.ts.net."}, "pi": {"DNSName": "pi400.example.ts.net."}}}
+    assert resolve(profile, status) == "pi400.example.ts.net"
+    with pytest.raises(ValueError, match="one tailnet peer"):
+        resolve(profile, {"Peer": {"mac": {"DNSName": "macbook-pro.example.ts.net."}}})
+    doubled = {"Peer": {"pi": {"DNSName": "pi400.example.ts.net."}, "gone": {"DNSName": "pi-400.example.ts.net."}}}
+    with pytest.raises(ValueError, match="one tailnet peer"):
+        resolve(profile, doubled)
+
+
 def test_mac_can_use_the_installed_app_cli_without_a_path_launcher(monkeypatch):
     import dt_remote
 
@@ -45,7 +58,7 @@ def test_mac_can_use_the_installed_app_cli_without_a_path_launcher(monkeypatch):
 def test_board_check_follows_the_real_iframe_and_checks_both_statuses(monkeypatch):
     import dt_remote
 
-    profile = dt_remote.Profile("pi.example.ts.net", "josh", 37530)
+    profile = dt_remote.Profile("pi-400", "josh", 37530)
     page = "http://abc.localhost:37531/p/abc.def/"
     frame = "http://abc.localhost:37532/board.html"
     answers = {
@@ -71,8 +84,8 @@ def test_board_check_follows_the_real_iframe_and_checks_both_statuses(monkeypatc
 def test_tunnel_forwards_both_page_ports_and_uses_strict_peer_trust(tmp_path):
     from dt_remote import Profile, ssh_config, ssh_tunnel
 
-    profile = Profile("pi.example.ts.net", "josh", 37530)
-    config = ssh_config(profile, tmp_path)
+    profile = Profile("pi-400", "josh", 37530)
+    config = ssh_config(profile, "pi400.example.ts.net", tmp_path)
     assert "StrictHostKeyChecking yes" in config
     assert "GlobalKnownHostsFile none" in config
     assert "PubkeyAuthentication no" in config
@@ -101,7 +114,7 @@ def test_stop_requested_as_worker_takes_lock_is_preserved(monkeypatch, tmp_path)
 
     monkeypatch.setattr(dt_remote, "tunnel_lock", lock)
     monkeypatch.setattr(dt_remote, "forward", forward)
-    profile = dt_remote.Profile("pi.example.ts.net", "josh", 37530)
+    profile = dt_remote.Profile("pi-400", "josh", 37530)
     assert dt_remote.worker(profile, tmp_path, "linux") == 0
 
 
@@ -109,10 +122,10 @@ def test_windows_install_restores_the_inherited_acl(monkeypatch, tmp_path):
     import dt_remote
 
     calls = []
-    peer = {"DNSName": "pi.example.ts.net.", "sshHostKeys": ["ssh-ed25519 YWJj"]}
+    peer = {"DNSName": "pi400.example.ts.net.", "sshHostKeys": ["ssh-ed25519 YWJj"]}
     monkeypatch.setattr(dt_remote, "tailscale_json", lambda *args, **kwargs: {"Peer": {"pi": peer}})
     monkeypatch.setattr(dt_remote.subprocess, "run", lambda argv, **kwargs: calls.append(argv))
-    profile = dt_remote.Profile("pi.example.ts.net", "josh", 37530)
+    profile = dt_remote.Profile("pi-400", "josh", 37530)
     state = tmp_path / ".ssh" / "dt-remote"
 
     dt_remote.prepare(profile, state, "windows")

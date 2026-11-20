@@ -149,8 +149,8 @@ class RemoteAlias(unittest.TestCase):
     def test_dt_remote_installs_pi_400_even_with_a_ready_tunnel(self):
         with mock.patch.object(sys, "path", [str(ROOT / "utils/tools"), *sys.path]):
             remote = importlib.import_module("dt_remote")
-        profile = remote.Profile("pi.example.ts.net", "pi", 28030)
-        tailnet = {"Peer": {"pi": {"DNSName": profile.host + ".", "sshHostKeys": ["ssh-ed25519 AAAA"]}}}
+        profile = remote.Profile("pi-400", "pi", 28030)
+        tailnet = {"Peer": {"pi": {"DNSName": "pi400.example.ts.net.", "sshHostKeys": ["ssh-ed25519 AAAA"]}}}
         for runtime, include in (
             ("mac", "Include ~/.ssh/dt-remote/ssh_config"),
             ("windows", "Include dt-remote/ssh_config"),
@@ -168,6 +168,8 @@ class RemoteAlias(unittest.TestCase):
                 with mock.patch.object(remote.Profile, "read", return_value=profile), mock.patch.object(
                     remote.Path, "home", return_value=home
                 ), mock.patch.object(remote, "tailscale_json", return_value=tailnet) as status, mock.patch.object(
+                    remote, "reset_windows_acl"
+                ), mock.patch.object(
                     remote, "running", return_value=True
                 ), mock.patch.object(remote, "ready", return_value=True), mock.patch.object(
                     remote.subprocess, "check_output", return_value="C:/Repo/dt_remote.py\n"
@@ -176,7 +178,7 @@ class RemoteAlias(unittest.TestCase):
 
                 self.assertEqual(config.read_text(encoding="utf-8"), include + "\n" + user_config)
                 self.assertTrue((state / "ssh_config").read_text(encoding="utf-8").startswith("Host pi-400\n"))
-                self.assertEqual((state / "known_hosts").read_text(encoding="utf-8"), "pi.example.ts.net ssh-ed25519 AAAA\n")
+                self.assertEqual((state / "known_hosts").read_text(encoding="utf-8"), "pi400.example.ts.net ssh-ed25519 AAAA\n")
                 status.assert_called_once_with("status", "--json", windows=runtime == "wsl")
                 if runtime == "wsl":
                     delegate.assert_called_once_with(["python.exe", "-B", "C:/Repo/dt_remote.py"])
