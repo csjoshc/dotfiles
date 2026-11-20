@@ -39,6 +39,35 @@ def test_alias_resolves_to_the_one_tailnet_peer():
     doubled = {"Peer": {"pi": {"DNSName": "pi400.example.ts.net."}, "gone": {"DNSName": "pi-400.example.ts.net."}}}
     with pytest.raises(ValueError, match="one tailnet peer"):
         resolve(profile, doubled)
+    for invalid in ("pi400.", "pi400.example.ts.net\n    ProxyCommand evil.ts.net."):
+        with pytest.raises(ValueError, match="MagicDNS"):
+            resolve(profile, {"Peer": {"pi": {"DNSName": invalid}}})
+
+
+def test_serve_requires_matching_alias_and_user(monkeypatch, capsys):
+    import dt_remote
+
+    profile = dt_remote.Profile("pi-400", "josh", 37530)
+    ran = []
+    monkeypatch.setattr(dt_remote.getpass, "getuser", lambda: "josh")
+    monkeypatch.setattr(
+        dt_remote,
+        "tailscale_json",
+        lambda *args: {"Self": {"DNSName": "pi400.example.ts.net."}} if args == ("status", "--json") else {"RunSSH": False},
+    )
+    monkeypatch.setattr(dt_remote.subprocess, "run", lambda argv, **kwargs: ran.append(argv))
+    dt_remote.serve(profile)
+    assert ran == [["sudo", "tailscale", "set", "--ssh=true"]]
+    assert "pi-400" in capsys.readouterr().out
+
+    monkeypatch.setattr(dt_remote, "tailscale_json", lambda *args: {"Self": {"DNSName": "pi400-1.example.ts.net."}})
+    with pytest.raises(ValueError, match="run --serve on pi-400 as josh"):
+        dt_remote.serve(profile)
+
+    monkeypatch.setattr(dt_remote, "tailscale_json", lambda *args: {"Self": {"DNSName": "pi400.example.ts.net."}})
+    monkeypatch.setattr(dt_remote.getpass, "getuser", lambda: "other")
+    with pytest.raises(ValueError, match="run --serve on pi-400 as josh"):
+        dt_remote.serve(profile)
 
 
 def test_mac_can_use_the_installed_app_cli_without_a_path_launcher(monkeypatch):
@@ -56,6 +85,7 @@ def test_mac_can_use_the_installed_app_cli_without_a_path_launcher(monkeypatch):
 
 
 def test_board_check_follows_the_real_iframe_and_checks_both_statuses(monkeypatch):
+    # red-first: exempt preservation; only the Profile host fixture updated to the logical alias
     import dt_remote
 
     profile = dt_remote.Profile("pi-400", "josh", 37530)
@@ -98,6 +128,7 @@ def test_tunnel_forwards_both_page_ports_and_uses_strict_peer_trust(tmp_path):
 
 
 def test_stop_requested_as_worker_takes_lock_is_preserved(monkeypatch, tmp_path):
+    # red-first: exempt preservation; only the Profile host fixture updated to the logical alias
     from contextlib import contextmanager
 
     import dt_remote
@@ -124,7 +155,13 @@ def test_windows_install_restores_the_inherited_acl(monkeypatch, tmp_path):
     calls = []
     peer = {"DNSName": "pi400.example.ts.net.", "sshHostKeys": ["ssh-ed25519 YWJj"]}
     monkeypatch.setattr(dt_remote, "tailscale_json", lambda *args, **kwargs: {"Peer": {"pi": peer}})
-    monkeypatch.setattr(dt_remote.subprocess, "run", lambda argv, **kwargs: calls.append(argv))
+
+    def record_acl(argv, **kwargs):
+        assert (Path(argv[1]) / "ssh_config").is_file()
+        assert (Path(argv[1]) / "known_hosts").is_file()
+        calls.append(argv)
+
+    monkeypatch.setattr(dt_remote.subprocess, "run", record_acl)
     profile = dt_remote.Profile("pi-400", "josh", 37530)
     state = tmp_path / ".ssh" / "dt-remote"
 

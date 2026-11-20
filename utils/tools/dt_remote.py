@@ -30,6 +30,7 @@ INCLUDE = "Include ~/.ssh/dt-remote/ssh_config"
 WINDOWS_INCLUDE = "Include dt-remote/ssh_config"
 READY = b"dt-remote-ready"
 HOST_KEY = re.compile(r"(ssh-ed25519|ssh-rsa|ecdsa-sha2-nistp(?:256|384|521)) [A-Za-z0-9+/]+={0,2}")
+MAGIC_DNS = re.compile(r"[a-z0-9][a-z0-9.-]*\.ts\.net")
 
 
 @dataclass(frozen=True)
@@ -92,6 +93,8 @@ def resolve(profile: Profile, status: dict[str, Any]) -> str:
     if len(matches) != 1:
         names = ", ".join(sorted(p.get("DNSName", "?").rstrip(".") for p in peers)) or "none"
         raise ValueError(f"expected one tailnet peer named {profile.host}; peers: {names}")
+    if not MAGIC_DNS.fullmatch(matches[0]):
+        raise ValueError(f"peer {profile.host} needs a Tailscale MagicDNS name, got {matches[0]!r}")
     return matches[0]
 
 
@@ -128,11 +131,14 @@ def reset_windows_acl(state: Path) -> None:
 def prepare(profile: Profile, state: Path, here: str) -> None:
     status = tailscale_json("status", "--json", windows=here == "wsl")
     host = resolve(profile, status)
-    state.mkdir(mode=0o700, parents=True, exist_ok=True)
     if here == "windows":
-        reset_windows_acl(state)
+        state.mkdir(parents=True, exist_ok=True)
+    else:
+        state.mkdir(mode=0o700, parents=True, exist_ok=True)
     write_config(state / "known_hosts", known_hosts(status, host))
     write_config(state / "ssh_config", ssh_config(profile, host, state))
+    if here == "windows":
+        reset_windows_acl(state)
     if here in {"mac", "windows", "wsl"}:
         include = WINDOWS_INCLUDE if here == "windows" else INCLUDE
         config = state.parent / "config"
