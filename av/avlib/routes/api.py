@@ -15,6 +15,7 @@ from pathlib import Path
 from typing import Any
 
 from avlib import acp, core, deliver, harness, registry
+from avlib.routes import riddle
 from avlib.routes.common import VERSION, _body, _Handler, _host_ok
 
 
@@ -107,6 +108,8 @@ class Api(_Handler):
                 return self._ok({"notices": notices})
             if parsed.path == "/api/send":
                 return self._ok(self._send(body))
+            if parsed.path == "/api/thought":
+                return self._ok(riddle.thought(body))
             return self._reject(404, "not found")
         except (KeyError, ValueError) as e:
             return self._reject(400, str(e))

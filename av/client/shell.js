@@ -142,6 +142,11 @@ es.addEventListener("doc", (ev) => {
   // The text the marks were on is gone with the old render.
   mark();
 });
+// A note's thoughts, handed on as they came. The page has this one stream, so what shows them listens on the
+// document for `av:thoughts`.
+es.addEventListener("thoughts", (ev) => {
+  document.dispatchEvent(new CustomEvent("av:thoughts", { detail: JSON.parse(ev.data) }));
+});
 // The stream reconnects by itself. An `open` after an `error` means the server was away and is back:
 // the shell reloads, so it shows what the server serves now. The drafts and the comment being typed
 // come back from the page's own store.
