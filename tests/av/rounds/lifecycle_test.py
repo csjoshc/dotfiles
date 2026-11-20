@@ -145,7 +145,7 @@ def test_a_deferred_task_waits_until_brought_back(world: World):
     world.bd.run(f'bd close {done} --reason "done"')
     assert world.bd.run(f"bd defer {task}") == 0
     # Waiting, never Done: it leaves the Done view, and stays in All tasks.
-    views = {run: ids for run, _, ids in board.runs(world.look())}
+    views = {run: ids for run, _, ids in board.tabs(world.look())}
     assert world.state(task) == "waiting"
     assert task in views["all"] and task not in views["done"] and done in views["done"]
     # Nothing on the board brings it back: bd or an agent does, and it is Ready again.
@@ -226,7 +226,7 @@ def test_a_thread_of_work_from_scaffold_to_done_shows_in_the_right_view_at_each_
     a, b, epic = names["a"], names["b"], names["epic"]
 
     def views() -> dict[str, set[str]]:
-        return {run: ids for run, _, ids in board.runs(world.look())}
+        return {run: ids for run, _, ids in board.tabs(world.look())}
 
     assert set(views()) == {"all", epic} and views()[epic] == {epic, a, b}
     world.bd.run(f"bd update {a} --claim")

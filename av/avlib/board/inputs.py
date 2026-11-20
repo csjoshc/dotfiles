@@ -75,14 +75,14 @@ def landed(specs: dict[str, Path], issues: list[dict]) -> dict[str, str]:
     return out
 
 
-def tracked_pulls(project: Path, issues: list[dict], runs: dict[str, dict], cache: Path) -> dict[str, dict]:
+def tracked_pulls(project: Path, issues: list[dict], records: dict[str, dict], cache: Path) -> dict[str, dict]:
     """bead id -> its pull request, for the ones gh knows: the one its `gh-<number>` ref names, else the
     one whose head branch is its run's branch, an open one (or a draft) before the rest, then the
     newest. A ref wins even when gh does not know its pull. No ref and no run, no gh call."""
     wanted = {i["id"]: n for i in issues if (n := pulls.number(i.get("external_ref"))) is not None}
-    known = pulls.read(project, cache) if wanted or runs else {}
+    known = pulls.read(project, cache) if wanted or records else {}
     found = {bead: known[n] for bead, n in wanted.items() if n in known}
-    for bead, run in runs.items():
+    for bead, run in records.items():
         heads = [p for p in known.values() if p.get("branch") == run["av_branch"]]
         if bead not in wanted and heads:
             found[bead] = max(heads, key=lambda p: (p["state"] in ("open", "draft"), p["number"]))

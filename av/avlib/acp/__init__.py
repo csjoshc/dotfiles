@@ -488,10 +488,10 @@ def last_message(project: Path | str, bead: str) -> str:
 def statuses(project: Path | str) -> dict[str, dict[str, Any]]:
     """{bead: status} for a project's tasks: this process's own in the server, else the server's, asked
     over its API. No answer means no agent."""
-    return held(project) if _HOST else _asked(project)
+    return held(project) if _HOST else _from_server(project)
 
 
-def _asked(project: Path | str) -> dict[str, dict[str, Any]]:
+def _from_server(project: Path | str) -> dict[str, dict[str, Any]]:
     # No token means no server ever ran with this state: nothing to ask.
     if not (core.state_dir() / "token").exists():
         return {}
