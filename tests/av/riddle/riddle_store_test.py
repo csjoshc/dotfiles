@@ -2,6 +2,7 @@
 one lock a note. In-process: files under tmp_path and threads."""
 
 import math
+import stat
 import threading
 from pathlib import Path
 
@@ -112,6 +113,17 @@ def test_a_stale_revision_is_refused(tmp_path):
     assert file.read_bytes() == b'{\n "count": 2\n}\n'
 
 
+def test_a_stale_revision_has_the_kind_stale(tmp_path):
+    note, file = tmp_path / "plan.md", tmp_path / "plan.md.riddle.json"
+    file.write_bytes(b'{"count": 1}\n')
+
+    with pytest.raises(checks.Refused) as refused:
+        store.write(note, lambda stored: {"count": 2}, rev="0" * 64)
+
+    assert (str(refused.value), refused.value.kind) == ("the thoughts changed since the page read them", "stale")
+    assert file.read_bytes() == b'{"count": 1}\n'
+
+
 @pytest.mark.parametrize("raw", [b"thoughts: []\n", b"\x80\x81"], ids=["yaml", "binary"])
 def test_a_file_that_is_not_json_is_refused_and_left(tmp_path, raw):
     note, file = tmp_path / "plan.md", tmp_path / "plan.md.riddle.json"
@@ -146,6 +158,37 @@ def test_a_file_nested_too_deep_is_refused_and_left(tmp_path):
     assert [found.name for found in tmp_path.iterdir()] == ["plan.md.riddle.json"]
 
 
+@pytest.mark.parametrize("raw", [b"thoughts: []\n", b"[" * 200_000 + b"]" * 200_000], ids=["not JSON", "nested too deep"])
+def test_a_file_av_did_not_write_has_the_kind_foreign(tmp_path, raw):
+    note = tmp_path / "plan.md"
+    (tmp_path / "plan.md.riddle.json").write_bytes(raw)
+    sentence = r"^plan\.md\.riddle\.json is not a file av wrote \(.+\): move it aside$"
+
+    with pytest.raises(checks.Refused, match=sentence) as read:
+        store.read(note)
+    with pytest.raises(checks.Refused, match=sentence) as written:
+        store.write(note, lambda stored: {})
+
+    assert (read.value.kind, written.value.kind) == ("foreign", "foreign")
+
+
+def test_a_file_that_holds_null_is_not_one_av_wrote(tmp_path):
+    note, file = tmp_path / "plan.md", tmp_path / "plan.md.riddle.json"
+    file.write_bytes(b"null\n")  # handed on, it would read as None, which is how no file reads
+    sentence = "plan.md.riddle.json is not a file av wrote (a thoughts file must be an object): move it aside"
+    handed: list[object] = []
+
+    with pytest.raises(checks.Refused) as read:
+        store.read(note)
+    with pytest.raises(checks.Refused) as written:
+        store.write(note, handed.append)
+
+    assert (str(read.value), read.value.kind) == (sentence, "foreign")
+    assert (str(written.value), written.value.kind) == (sentence, "foreign")
+    assert handed == []
+    assert file.read_bytes() == b"null\n"
+
+
 def test_a_write_that_changes_nothing_writes_nothing(tmp_path):
     note, file = tmp_path / "plan.md", tmp_path / "plan.md.riddle.json"
     _, rev = store.write(note, lambda stored: {"count": 1})
@@ -157,6 +200,18 @@ def test_a_write_that_changes_nothing_writes_nothing(tmp_path):
     # A write that does change it puts a new file in its place, never into the one a page may read.
     store.write(note, lambda stored: {"count": 2})
     assert file.stat().st_ino != inode
+
+
+def test_the_file_is_its_owners_alone(tmp_path):
+    # red-first: exempt the mode is what a write leaves today; this holds it
+    note, file = tmp_path / "plan.md", tmp_path / "plan.md.riddle.json"
+
+    store.write(note, lambda stored: {"count": 1})
+    assert stat.S_IMODE(file.stat().st_mode) == 0o600
+
+    file.chmod(0o644)  # a file of that name with another mode: the write puts a new one in its place
+    store.write(note, lambda stored: {"count": 2})
+    assert stat.S_IMODE(file.stat().st_mode) == 0o600
 
 
 def test_writes_from_several_threads_lose_nothing(tmp_path):
