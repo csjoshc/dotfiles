@@ -8,7 +8,8 @@ quote is looked for in what the page shows now.
 Only a riddle note takes thoughts: a write on a note whose front matter has no `riddle:` key is
 refused, while `show` and `exported` answer for any note. Every write answers what `show` answers
 after it. A message it stores carries when it was written: the `at` the act was handed, or with
-None or "" the time now.
+None or "" the time now. `frames` alone reads no note: the images of a drawing are made from the
+stored thoughts.
 
 A refusal (`checks.Refused`) leaves with the kind it was raised with, and nothing is written. Its
 sentence names the file it is about first: the thoughts file when that is one av did not write
@@ -18,14 +19,14 @@ so no sentence is read here to tell two refusals apart. An error that is no refu
 
 from __future__ import annotations
 
-from collections.abc import Callable, Iterator
+from collections.abc import Callable, Iterator, Mapping
 from contextlib import contextmanager
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
 from avlib import render
-from avlib.riddle import anchor, checks, export, setup, store, thoughts
+from avlib.riddle import anchor, checks, drawing, export, setup, store, thoughts
 
 
 @contextmanager
@@ -200,3 +201,23 @@ def exported(note: Path, with_thoughts: bool) -> str:
     with _reading(note):
         text = note.read_bytes().decode()
     return export.markdown(text, _kept(note, store.read(note)[0])["thoughts"], with_thoughts)
+
+
+def frames(note: Path, thought_id: int, message: int, inks: Mapping[str, str]) -> list[drawing.Frame]:
+    """The frames of the drawing that the message at index `message` (from 0) of that thought
+    carries: one image a step, in the colours of `inks` (`drawing.frames`).
+
+    The stored thoughts are read and checked as every act does. The note is not read, so nothing
+    is rendered. A thought that is not there, an index with no message and a message with no
+    drawing are each refused.
+    """
+    held = _kept(note, store.read(note)[0])["thoughts"]
+    thought = next((one for one in held if one["id"] == thought_id), None)
+    if thought is None:
+        raise checks.Refused(f"{note.name}: no thought {thought_id}")
+    if not 0 <= message < len(thought["messages"]):
+        raise checks.Refused(f"{note.name}: thought {thought_id} has no message {message}")
+    sketch = thought["messages"][message].get("sketch")
+    if sketch is None or sketch["kind"] != "drawing":
+        raise checks.Refused(f"{note.name}: message {message} of thought {thought_id} carries no drawing")
+    return drawing.frames(sketch["svg"], inks)

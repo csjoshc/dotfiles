@@ -28,6 +28,27 @@ def _palette() -> tuple[dict[str, str], dict[str, str]]:
     return data["catppuccin_mocha"], data["catppuccin_latte"]
 
 
+# The palette's colour for each ink a note's drawing may name (riddle/drawing.py), by the role
+# closest to the ink's name. They are the roles the shell's stylesheet gives its own variables
+# (`colour_variables`), and one more for `faint`.
+_INKS = {
+    "ink": "text",  # the text colour, the pages' --fg
+    "graphite": "subtext0",  # a dimmer text, the pages' --dim
+    "faint": "overlay1",  # fainter than either text; no variable of the pages has it
+    "rule": "surface1",  # the line of a doc's tables and rules, the pages' --s1
+    "wash": "surface0",  # the surface under a doc's code, the pages' --s0
+}
+
+
+def inks(theme: str) -> dict[str, str]:
+    """The five inks of a drawing as #rrggbb, in the palette's colours for `theme`: mocha for
+    "dark" and latte for "light". A drawing is served as an image, which reads no variable of the
+    page, so its colours are written into it. No other theme has inks: a KeyError."""
+    dark, light = _palette()
+    palette = {"dark": dark, "light": light}[theme]
+    return {ink: palette[role] for ink, role in _INKS.items()}
+
+
 def colour_variables(scope: str = ":root") -> str:
     """The palette as CSS variables, dark and light: the one place a page av writes gets its colours.
     The shell's stylesheet starts with it, and so does a page av writes for a frame (diff.py), where

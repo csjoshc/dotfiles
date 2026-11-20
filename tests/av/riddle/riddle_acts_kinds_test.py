@@ -1,7 +1,7 @@
 """riddle/acts.py: what a refusal carries when it leaves an act (its kind, and the file its sentence names
-first), the time and the agent on each message an act writes, which notes take thoughts, and how often an act
-looks through the note. These render with the real cmark-gfm and write files under tmp_path, so they are not
-pure."""
+first), the time and the agent on each message an act writes, which notes take thoughts, how often an act
+looks through the note, and the frames of a stored drawing. These render with the real cmark-gfm and write
+files under tmp_path, so they are not pure."""
 
 import calendar
 import shutil
@@ -415,3 +415,37 @@ def test_an_act_letters_the_note_once(note, monkeypatch):
     # The note's two blocks, each lettered when the note was read and for none of the five quotes after.
     blocks = ["Search rewrite", "The new search is faster because p50 latency dropped."]
     assert [text for text in texts if text in blocks] == blocks
+
+
+def test_the_frames_of_a_stored_drawing(note, monkeypatch):
+    # Two steps, each one part in an ink of its own. The second message of the thought carries a chart.
+    svg = (
+        '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 320 200">'
+        '<g id="one" data-step="1" data-caption="One list a word."><rect width="80" height="30" fill="var(--wash)" /></g>'
+        '<g id="two" data-step="2" data-caption="Then the lists merge."><path d="M20 100 H300" stroke="var(--ink)" /></g>'
+        "</svg>"
+    )
+    chart = {"kind": "chart", "type": "bar", "points": [{"label": "p50", "value": 12}, {"label": "p99", "value": 80}]}
+    acts.say(note, {"text": ASKS, "quote": SHOWN, "sketch": {"kind": "drawing", "svg": svg}})
+    acts.reply(note, 1, {"text": "The same as a chart.", "sketch": chart})
+    kept = stored(note)
+    inks = {"ink": "#111111", "graphite": "#222222", "faint": "#333333", "rule": "#444444", "wash": "#555555"}
+
+    def no_render(raw):
+        raise AssertionError("a drawing's frames need no render of the note")
+
+    monkeypatch.setattr(render, "render_bytes", no_render)
+
+    first, second = acts.frames(note, 1, 0, inks)
+
+    assert (first.caption, second.caption) == ("One list a word.", "Then the lists merge.")
+    # Each frame is the drawing up to its step, in the inks handed in: the second holds the first step's part.
+    assert 'id="one"' in first.svg and 'id="two"' not in first.svg and 'fill="#555555"' in first.svg
+    assert 'id="one"' in second.svg and 'id="two"' in second.svg and 'stroke="#111111"' in second.svg
+    assert "var(" not in first.svg + second.svg
+
+    # A thought that is not there, an index past the last message, and a message that carries a chart.
+    assert refused(acts.frames, note, 7, 0, inks) == ("invalid", "launch.md: no thought 7")
+    assert refused(acts.frames, note, 1, 2, inks) == ("invalid", "launch.md: thought 1 has no message 2")
+    assert refused(acts.frames, note, 1, 1, inks) == ("invalid", "launch.md: message 1 of thought 1 carries no drawing")
+    assert stored(note) == kept

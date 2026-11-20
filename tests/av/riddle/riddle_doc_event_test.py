@@ -1,8 +1,9 @@
 """The `doc` event of a riddle note and the lock a page's writes share with it (routes/riddle.py): thoughts that
-cannot be read do not hold the text back, a `doc` event never brings thoughts older than the page has, and a
-page's write tells its pages before the next write starts. The requests are sent as a page's own shell sends
-them to the in-process listeners (`servers`, in tests/av/conftest.py), and the watch is the server's own, one
-look at a time. The acts render with the real cmark-gfm and write files under tmp_path, so these are not pure."""
+cannot be read do not hold the text back, a `doc` event never brings thoughts older than the page has, a plain
+doc's event waits for no write, and a page's write tells its pages before the next write starts. The requests
+are sent as a page's own shell sends them to the in-process listeners (`servers`, in tests/av/conftest.py), and
+the watch is the server's own, one look at a time. The acts render with the real cmark-gfm and write files
+under tmp_path, so these are not pure."""
 
 import queue
 import shutil
@@ -46,13 +47,15 @@ def held(
     name: str,
     meanwhile: Callable[[], Any],
     when: Callable[..., bool] = lambda *args: True,
+    within: float = 0.3,
 ) -> Iterator[None]:
     """From here on, the first call of `owner.name` that `when` takes is held: `meanwhile` is started on a thread
-    of its own and given a third of a second to end, and then the call goes on. The block's end waits for
+    of its own and given `within` seconds to end, and then the call goes on. The block's end waits for
     `meanwhile` and raises what it raised.
 
-    A test holds a call that is made under the lock of the writes, and `meanwhile` is what must wait for that
-    lock: it cannot end in the time it is given, however long that is."""
+    A test holds a call that is made under the lock of the writes. A `meanwhile` that must wait for that lock
+    cannot end in the time it is given, however long that is, so a third of a second will do. One that must not
+    wait is given more than it takes under any load: the call goes on as soon as it has ended."""
     real = getattr(owner, name)
     started: list[Future] = []
     with ThreadPoolExecutor(max_workers=1) as another:
@@ -61,7 +64,7 @@ def held(
             if when(*args):
                 patch.setattr(owner, name, real)
                 started.append(another.submit(meanwhile))
-                wait(started, timeout=0.3)
+                wait(started, timeout=within)
             return real(*args)
 
         patch.setattr(owner, name, holds)
@@ -126,6 +129,38 @@ def test_a_doc_event_never_brings_older_thoughts(note, its_page, monkeypatch):
         look()
     states = [(name, [one["state"] for one in event["thoughts"]]) for name, event in sent(told)]
     assert states == [("doc", ["resolved"]), ("thoughts", ["open"])]
+
+
+def test_a_plain_docs_event_waits_for_no_write(servers, note, its_page, tmp_path, monkeypatch):
+    signed, _ = its_page
+    acts.say(note, {"text": ASKS, "quote": SHOWN})
+    plain = tmp_path / "plain.md"
+    plain.write_text("# Search rewrite\n")
+    beside = show(servers, plain)["id"]
+    look()  # the watch has seen both files as they are
+    # Each event in the order it was sent, with the page it was sent to.
+    order: list[tuple[str, str]] = []
+    publish = deliver.publish
+
+    def noted(page: str, name: str, data: dict[str, Any]) -> None:
+        order.append((name, page))
+        publish(page, name, data)
+
+    monkeypatch.setattr(deliver, "publish", noted)
+
+    # My press on the note is written and its event is not sent yet, so the press has the lock, when the watch
+    # sees that the plain doc changed. That doc's event brings no thoughts, and is sent while the press waits.
+    rewrite(plain, "# Search rewrite\n\nNow with a paragraph.\n")
+    with held(monkeypatch, deliver, "publish", look, when=sends("thoughts"), within=10):
+        assert asked(signed, "POST", "thought", PRESS)[0] == 200
+    assert order == [("doc", beside), ("thoughts", signed)]
+
+    # The note's own event still waits for a write: it brings the thoughts.
+    del order[:]
+    rewrite(note, NOTE + "\nA line more.\n")
+    with held(monkeypatch, deliver, "publish", look, when=sends("thoughts")):
+        assert asked(signed, "POST", "thought", {"id": 1, "act": "reopen"})[0] == 200
+    assert order == [("thoughts", signed), ("doc", signed)]
 
 
 WRITES = {"thought": PRESS, "turn": TURN}
