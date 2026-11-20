@@ -11,6 +11,7 @@ on the same tracker, at the tracker's own time.
 import copy
 import itertools
 import json
+import os
 import re
 import shlex
 import subprocess
@@ -1377,6 +1378,34 @@ def test_clean_up_keeps_a_worktree_a_process_still_uses(real_using, tracker: Tra
     assert f"sleep (pid {user.pid}) still runs in {worktree}" in answer.said
     # With that process gone, nothing keeps it.
     assert act._using(worktree) == []
+
+
+def test_a_mac_is_asked_libproc_for_the_processes_in_a_worktree(monkeypatch: pytest.MonkeyPatch, tmp_path: Path):
+    """The Mac reads what lsof's `-d cwd` reads, through libproc: only this machine's suites can run it."""
+    worktree = (tmp_path / "one").resolve()
+    (worktree / "src").mkdir(parents=True)
+    monkeypatch.setattr(act.sys, "platform", "darwin")
+    monkeypatch.setattr(act, "_mac_processes", lambda: [
+        (os.getpid(), "python", str(worktree)),  # this server itself, which never keeps its own worktree
+        (5150, "codex", str(worktree / "src")),  # a TUI an attach command left running in it
+        (5151, "vim", str(tmp_path.resolve())),  # beside it, not in it
+        (5152, "sleep", str(worktree) + "sibling"),  # a name that shares its prefix
+    ])
+    assert act._using(worktree) == [("codex", 5150)]
+
+
+def test_a_mac_that_cannot_load_libproc_says_so(monkeypatch: pytest.MonkeyPatch, tmp_path: Path):
+    def missing() -> list[tuple[int, str, str]]:
+        raise OSError("dlopen(libproc.dylib): no such file")
+
+    monkeypatch.setattr(act.sys, "platform", "darwin")
+    monkeypatch.setattr(act, "_mac_processes", missing)
+    assert act._using(tmp_path) == "av could not list the processes that work in it: dlopen(libproc.dylib): no such file"
+
+
+def test_a_platform_with_no_process_scan_names_itself(monkeypatch: pytest.MonkeyPatch, tmp_path: Path):
+    monkeypatch.setattr(act.sys, "platform", "win32")
+    assert act._using(tmp_path) == "av cannot see which processes work in it on win32"
 
 
 @pytest.mark.parametrize("not_done", ["a failed check", "a refused passkey", "gh's error"])
