@@ -30,6 +30,12 @@ def task_subject(project: Path, bead: str) -> str:
     return os.path.realpath(project.joinpath(*_TASKS, f"{bead}.md"))
 
 
+def task_kept(project: Path, bead: str) -> Path:
+    """The file a task's kept work is recorded in, `<bead>.kept.json` beside its brief
+    (`task_subject`): in the project's tasks folder, never in its worktree."""
+    return Path(task_subject(project, bead)).with_name(f"{bead}.kept.json")
+
+
 def project_of(path: Path) -> Path | None:
     """The project a file is the board page of, when it is one: the one place `page_path` puts one."""
     top = path.parents[len(_DIR)] if len(path.parents) > len(_DIR) else None

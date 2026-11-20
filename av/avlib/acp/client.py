@@ -20,14 +20,17 @@ import subprocess
 import threading
 from collections import deque
 from collections.abc import Callable
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
+from uuid import uuid4
 
 from avlib.acp.permissions import _option, card
 
 PROTOCOL = 1
 LINE_CAP = 16 * 1024 * 1024  # bytes of one message from an agent; a longer line ends it as failed
 CAUSE_CAP = 300  # characters of a failure's cause
+ENTRY_CAP = 2000  # characters of one activity entry's text, and of the message a turn ended on
 CANCEL_WAIT = 5.0  # seconds a cancelled turn has to answer, then the process to end on its stdin closing
 TERM_WAIT = 2.0  # seconds after SIGTERM before SIGKILL
 AUTH_REQUIRED = -32000
@@ -38,6 +41,11 @@ REFUSED = "the agent refused to continue"
 
 def _one_line(text: str) -> str:
     return " ".join(text.split())[:CAUSE_CAP]
+
+
+def _entry(kind: str, text: str = "") -> dict[str, Any]:
+    return {"id": str(uuid4()), "at": datetime.now(UTC).isoformat(timespec="seconds"),
+            "kind": kind, "text": text[:ENTRY_CAP]}
 
 
 class Agent:
@@ -56,6 +64,12 @@ class Agent:
         self.note = ""  # what a failure's cause starts with: the row's model was not found
         self.requests: dict[Any, dict[str, Any]] = {}  # open permission requests by id: {card, options}
         self.calls: dict[str, dict[str, Any]] = {}  # the turn's tool calls by id, as its updates left them
+        self._current_call: str | None = None
+        self.kind = ""  # the current tool call's ACP ToolKind, carried on a working status beside detail
+        self.log: deque[dict[str, Any]] = deque(maxlen=200)  # the last entries of what the agent did
+        self.message = ""  # the message the last finished turn ended on
+        self._spoken: dict[str, Any] | None = None  # the agent entry message chunks still join into
+        self._saying = ""  # the turn's message since its last tool call, plan update or permission request
         self.texts: queue.Queue[str | None] = queue.Queue()
         self.turn = False
         self.between = threading.Event()  # set while no turn runs
@@ -158,39 +172,71 @@ class Agent:
         with self._lock:
             call = update.get("toolCallId")
             earlier = self.calls.get(call, {}) if isinstance(call, str) else {}
-            shown = card(message["id"], {**earlier, **{k: v for k, v in update.items() if v is not None}}, options)
+            merged = {**earlier, **{k: v for k, v in update.items() if v is not None}}
+            shown = card(message["id"], merged, options)
             if isinstance(shown, dict) and self.turn:
                 self.requests[message["id"]] = {"card": shown, "options": options}
             elif isinstance(shown, dict):
                 shown = "it came with no turn running"
+        title = merged.get("title")
+        self._tell(self._note("permission", title if isinstance(title, str) else ""))
         if isinstance(shown, str):
             print(f"av: {self.bead}: a permission request was denied unshown: {shown}", flush=True)
             deny = _option(options, "reject_once", "reject_always")
             outcome = {"outcome": "selected", "optionId": deny} if deny else {"outcome": "cancelled"}
+            self._tell(self._note("permission", "denied" if deny else "withdrawn"))
             return self._put({"id": message["id"], "result": {"outcome": outcome}})
         self._asking()
 
     def _updated(self, params: dict[str, Any]) -> None:
         self._call(self.on_alive)
         update: dict[str, Any] = params["update"] if isinstance(params.get("update"), dict) else {}
+        told: dict[str, Any] | None = None
+        working = False
         with self._lock:
             if self.replaying is not None:
                 return  # the history session/load replays is not what the agent does now
             kind = update.get("sessionUpdate")
-            if kind in ("tool_call", "tool_call_update") and isinstance(update.get("toolCallId"), str):
-                # A permission request names a tool call these reported; it is shown as they left it.
-                fields = {k: v for k, v in update.items() if v is not None and k != "sessionUpdate"}
-                self.calls[update["toolCallId"]] = {**self.calls.get(update["toolCallId"], {}), **fields}
-            if kind in ("tool_call", "tool_call_update") and isinstance(update.get("title"), str):
-                self.detail = update["title"]
+            fresh = False
+            if kind in ("tool_call", "tool_call_update"):
+                told, fresh = self._update_call(update)
+            elif kind == "agent_message_chunk":
+                told = self._logged_said(update)
             elif kind == "plan":
                 steps = [e.get("content") for e in update.get("entries") or [] if isinstance(e, dict) and e.get("status") == "in_progress"]
-                self.detail = str(steps[0]) if steps else self.detail
-            else:
-                return
-            if self.state["status"] != "working":
-                return
-        self._set({"status": "working", **({"detail": self.detail} if self.detail else {})})
+                # A plan update ends the turn's message even when it leaves no entry.
+                self._spoken, self._saying = None, ""
+                if steps:
+                    self.detail = str(steps[0])
+                    self._current_call, self.kind = None, ""
+                    fresh = True
+                    told = self._note("plan", str(steps[0]))
+            working = fresh and self.state["status"] == "working"
+        self._tell(told)
+        if working:
+            self._set({"status": "working", **({"detail": self.detail} if self.detail else {}),
+                       **({"kind": self.kind} if self.kind else {})})
+
+    def _update_call(self, update: dict[str, Any]) -> tuple[dict[str, Any] | None, bool]:
+        """Log every tool update, but only the current call sets the working detail."""
+        cid = update.get("toolCallId")
+        if not isinstance(cid, str):
+            if not isinstance(update.get("title"), str):
+                return None, False
+            # A tool call whose id cannot be read leaves no entry but still ends the message.
+            self._spoken, self._saying = None, ""
+            self._current_call, self.detail, self.kind = None, update["title"], ""
+            return None, True
+        fields = {k: v for k, v in update.items() if v is not None and k != "sessionUpdate"}
+        call = self.calls[cid] = {**self.calls.get(cid, {}), **fields}
+        entry = self._logged_call(update)
+        if update["sessionUpdate"] == "tool_call":
+            self._current_call = cid
+        if cid != self._current_call:
+            return entry, False
+        self.detail = call["title"] if isinstance(call.get("title"), str) else ""
+        self.kind = str(call.get("kind") or "")
+        return entry, True
 
     def _exited(self) -> None:
         self._stderr.join(1.0)
@@ -230,6 +276,10 @@ class Agent:
 
     def _fail(self, cause: str) -> None:
         cause = _one_line(cause) or "the agent failed"
+        with self._lock:
+            if self.turn:  # a turn this ends: fix its last message before the buffer is emptied
+                self.message = self._saying[-ENTRY_CAP:]
+        self._tell(self._note("turn", f"failed: {cause}"))
         self._set({"status": "failed", "cause": _one_line(f"{self.note}: {cause}" if self.note else cause)})
 
     def _call(self, callback: Callable[[str], None] | None) -> None:
@@ -238,6 +288,66 @@ class Agent:
                 callback(self.bead)
             except Exception as e:  # the agent's messages are read whatever a listener does
                 print(f"av: a callback for {self.bead} failed: {e!r}", flush=True)
+
+    # Activity.
+
+    def _note(self, kind: str, text: str) -> dict[str, Any]:
+        """One entry appended under the lock; the caller tells the listener of it outside it."""
+        entry = _entry(kind, text)
+        with self._lock:
+            self._spoken, self._saying = None, ""
+            self.log.append(entry)
+        return entry
+
+    def _tell(self, entry: dict[str, Any] | None) -> None:
+        """Tell the one listener of a new or updated entry, a copy of it (a consumer may keep it past a
+        later update); a listener that raises is logged, and the agent's messages are still read, as
+        `_call` does for `on_change`."""
+        if _LISTENER is None or entry is None:
+            return
+        entry = dict(entry)
+        if isinstance(entry.get("tool"), dict):
+            entry["tool"] = dict(entry["tool"])
+        try:
+            _LISTENER(self.project, self.bead, entry)
+        except Exception as e:
+            print(f"av: a listener for {self.bead} failed: {e!r}", flush=True)
+
+    def _logged_call(self, update: dict[str, Any]) -> dict[str, Any]:
+        """The call's tool entry: a new one for `tool_call`; the same id's, updated in place, for
+        `tool_call_update` (or a new one when none is held), so an update adds nothing to the log."""
+        cid = update["toolCallId"]
+        call = self.calls[cid]
+        entry = None
+        if update["sessionUpdate"] == "tool_call_update":
+            entry = next((e for e in reversed(self.log)
+                          if e.get("kind") == "tool" and isinstance(e.get("tool"), dict) and e["tool"].get("id") == cid), None)
+        if entry is None:
+            entry = _entry("tool")
+            entry["tool"] = {"id": cid, "kind": "", "status": ""}
+            self.log.append(entry)
+        tool = entry["tool"]
+        for name in ("kind", "status"):
+            if isinstance(call.get(name), str):
+                tool[name] = call[name]
+        if isinstance(call.get("title"), str):
+            entry["text"] = str(call["title"])[:ENTRY_CAP]
+        self._spoken, self._saying = None, ""
+        return entry
+
+    def _logged_said(self, update: dict[str, Any]) -> dict[str, Any] | None:
+        """The agent's message: consecutive chunks join into the one entry until another kind arrives,
+        and into `_saying`, the message the turn's end keeps."""
+        content = update.get("content")
+        text = content.get("text") if isinstance(content, dict) and isinstance(content.get("text"), str) else None
+        if text is None:
+            return None  # a chunk without text says nothing
+        if not self.log or self.log[-1] is not self._spoken:
+            self._spoken = _entry("agent")
+            self.log.append(self._spoken)
+        self._spoken["text"] = (self._spoken["text"] + text)[:ENTRY_CAP]
+        self._saying = (self._saying + text)[-ENTRY_CAP:]
+        return self._spoken
 
     def failure(self, answer: dict[str, Any]) -> str:
         """The cause an answer of the agent carries: how to sign in for auth_required, else its own words."""
@@ -254,15 +364,23 @@ class Agent:
     def _turns(self) -> None:
         while (text := self.texts.get()) is not None:
             with self._lock:
-                self.turn, self.detail = True, ""
+                self.turn, self._current_call, self.detail, self.kind = True, None, "", ""
                 self.between.clear()
+            self._tell(self._note("you", text))
             self._set({"status": "working"})
             prompt = {"sessionId": self.session, "prompt": [{"type": "text", "text": text}]}
             answer = self.request("session/prompt", prompt, None)
             with self._lock:  # a request left open is withdrawn with its turn
                 self.turn = False
+                withdrawn = len(self.requests)
                 self.requests.clear()
                 self.calls.clear()
+                # The last message is set before the status is told - here, or in `_fail` when the agent's end ended the turn.
+                if not answer.get("exited"):
+                    self.message = self._saying[-ENTRY_CAP:]
+                self._saying, self._spoken = "", None
+            for _ in range(withdrawn):
+                self._tell(self._note("permission", "withdrawn"))
             if not answer.get("exited") and not self.stopping:
                 self._ended_turn(answer)
             self.between.set()
@@ -274,6 +392,7 @@ class Agent:
         elif reason == "refusal":
             self._fail(REFUSED)
         else:  # end_turn, max_tokens, max_turn_requests, or a cancel av did not ask for
+            self._tell(self._note("turn", str(reason or "ended")))
             self._set({"status": "idle"})
 
     def answer(self, request: Any, outcome: dict[str, Any]) -> bool:
@@ -281,6 +400,13 @@ class Agent:
             held = self.requests.pop(request, None)
         if held is None:
             return False
+        if outcome.get("outcome") == "cancelled":
+            said = "withdrawn"
+        else:
+            option: dict[str, Any] = next(
+                (o for o in held["options"] if o.get("optionId") == outcome.get("optionId")), {})
+            said = "allowed" if str(option.get("kind") or "").startswith("allow") else "denied"
+        self._tell(self._note("permission", said))
         self._put({"id": request, "result": {"outcome": outcome}})
         self._asking()
         return True
@@ -292,7 +418,8 @@ class Agent:
                 return  # the turn ended: its status is the end's
             first = next(iter(self.requests.values()), None)
             state = {"status": "waiting", "request": first["card"]} if first else {
-                "status": "working", **({"detail": self.detail} if self.detail else {})}
+                "status": "working", **({"detail": self.detail} if self.detail else {}),
+                **({"kind": self.kind} if self.kind else {})}
             if state == self.state:
                 return
             self.state = state
@@ -330,6 +457,12 @@ _TASKS: dict[tuple[str, str], Agent] = {}
 # The tasks whose agent is being spawned: found to have none, and not yet in the table.
 _OPENING: set[tuple[str, str]] = set()
 _TABLE = threading.Lock()
+_LISTENER: Callable[[str, str, dict[str, Any]], None] | None = None  # the one activity listener acp.listen sets
+
+
+def _listen(listener: Callable[[str, str, dict[str, Any]], None] | None) -> None:
+    global _LISTENER
+    _LISTENER = listener
 
 
 def _key(project: Path | str) -> str:

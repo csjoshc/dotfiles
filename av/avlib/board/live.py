@@ -11,6 +11,7 @@ import fcntl
 import subprocess
 import sys
 import time
+from collections.abc import Callable
 from datetime import datetime
 from pathlib import Path
 from typing import IO
@@ -54,17 +55,28 @@ def _fixed(project: Path, path: Path, now: datetime | None) -> tuple[str, dict] 
     return got
 
 
-def refresh(project: Path, path: Path | None = None, now: datetime | None = None) -> Path | None:
+def refresh(project: Path, path: Path | None = None, now: datetime | None = None,
+            seen: Callable[[dict], None] | None = None) -> Path | None:
     """Apply the sweep's safe fixes, then regenerate the page when the snapshot moved; the dir
-    watcher reloads the open page. `now` is `collect`'s."""
+    watcher reloads the open page. `now` is `collect`'s. `seen` is handed the shaped data of a refresh
+    that read the tracker, whether the snapshot moved or not, and never when bd gave no answer. It is
+    called last, once the pages and the snapshot are written: it may refresh the board again, and this
+    refresh must not write over that. What it raises is the caller's."""
     path = path or page_path(project)
     # Before the snapshot is compared: the page and the snapshot are of the tracker as the fixes left it.
     got = _fixed(project, path, now)
     if got is None:
         return None
     text, data = got
-    if path.exists() and text == (snapshot_path(path).read_text() if snapshot_path(path).exists() else ""):
-        return path
+    if not path.exists() or text != (snapshot_path(path).read_text() if snapshot_path(path).exists() else ""):
+        _pages(project, path, text, data)
+    if seen:
+        seen(data)
+    return path
+
+
+def _pages(project: Path, path: Path, text: str, data: dict) -> None:
+    """Write the board's pages from `data`, then the snapshot `text` that says they are current."""
     path.parent.mkdir(parents=True, exist_ok=True)
     wanted, home = set(), homes(data)
     # The hub's address for the pages' links back to it, when it is among av's pages; "" when not.
@@ -83,7 +95,11 @@ def refresh(project: Path, path: Path | None = None, now: datetime | None = None
     _write(path, view.page(data, project.name, hub=hub))
     # Last: a snapshot says the page is current, so a write that failed above is done again.
     snapshot_path(path).write_text(text)
-    return path
+
+
+def attended(data: dict) -> bool:
+    """Whether the board a look shaped `data` of is attended. No rule says one is yet, so none is."""
+    return False
 
 
 def _mtime(path: Path) -> float:

@@ -40,8 +40,8 @@ a modified click opens a tab. The hub has no button that runs a step or opens a 
 
 from __future__ import annotations
 
-from avlib.board.inputs import archive_path, collect, landed, spec_files, tracked_pulls
-from avlib.board.live import IDLE, POLL, ensure_watcher, refresh, watch, watch_running
+from avlib.board.inputs import archive_path, collect, export, landed, spec_files, tracked_pulls
+from avlib.board.live import IDLE, POLL, attended, ensure_watcher, refresh, watch, watch_running
 from avlib.board.panel import ONLY_ALWAYS
 from avlib.board.paths import (
     hub_path,
@@ -53,8 +53,10 @@ from avlib.board.paths import (
     project_of,
     snapshot_path,
     spec_page_name,
+    task_kept,
     task_subject,
 )
+from avlib.board.plans import plan_of
 from avlib.board.repos import hub_page, registered, write_hub
 from avlib.board.state import (
     ACTIONS,
@@ -70,6 +72,7 @@ from avlib.board.state import (
     handed,
     harness,
     homes,
+    label,
     layers,
     months,
     no_terminal,
@@ -77,6 +80,7 @@ from avlib.board.state import (
     progress,
     runs,
     shape,
+    state_word,
     task_state,
 )
 from avlib.board.view import hub, page, spec_page
@@ -97,8 +101,10 @@ __all__ = [
     "TERMINAL",
     "actions",
     "archive_path",
+    "attended",
     "collect",
     "ensure_watcher",
+    "export",
     "handed",
     "harness",
     "homes",
@@ -107,6 +113,7 @@ __all__ = [
     "hub_path",
     "is_hub",
     "is_page",
+    "label",
     "landed",
     "layers",
     "lock_path",
@@ -116,6 +123,7 @@ __all__ = [
     "ordered",
     "page",
     "page_path",
+    "plan_of",
     "progress",
     "project_of",
     "refresh",
@@ -126,6 +134,8 @@ __all__ = [
     "spec_files",
     "spec_page",
     "spec_page_name",
+    "state_word",
+    "task_kept",
     "task_state",
     "task_subject",
     "tracked_pulls",

@@ -6,26 +6,12 @@ and it cannot find a repository above the temp directory, so no test reaches a r
 """
 
 import shutil
-import subprocess
 from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
 from avlib import act
-
-# What git reads of its caller that would point it at another repository (a hook's environment).
-POINTERS = ("GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE", "GIT_COMMON_DIR", "GIT_OBJECT_DIRECTORY", "GIT_NAMESPACE", "GIT_PREFIX")
-
-
-def git(where: Path, *args: str) -> str:
-    return subprocess.run(["git", *args], cwd=where, check=True, capture_output=True, text=True).stdout.strip()
-
-
-def commit(where: Path, name: str, text: str) -> str:
-    (where / name).write_text(text)
-    git(where, "add", name)
-    git(where, "commit", "--quiet", "-m", f"write {name}")
-    return git(where, "rev-parse", "HEAD")
+from git_support import commit, git, kept_to
 
 
 def state(where: Path) -> dict:
@@ -40,17 +26,6 @@ def state(where: Path) -> dict:
         "files": files,
         "half done": half_done,
     }
-
-
-def kept_to(root: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    """Keep git to `root`: no config of the user's, no repository above it, and a fixed author."""
-    for name in POINTERS:
-        monkeypatch.delenv(name, raising=False)
-    fixed = {"GIT_CONFIG_GLOBAL": "/dev/null", "GIT_CONFIG_NOSYSTEM": "1", "GIT_CEILING_DIRECTORIES": str(root), "HOME": str(root)}
-    fixed |= {"GIT_AUTHOR_NAME": "A Writer", "GIT_AUTHOR_EMAIL": "writer@example.com", "GIT_AUTHOR_DATE": "2026-11-16T12:00:00Z"}
-    fixed |= {"GIT_COMMITTER_NAME": "A Writer", "GIT_COMMITTER_EMAIL": "writer@example.com", "GIT_COMMITTER_DATE": "2026-11-16T12:00:00Z"}
-    for name, value in fixed.items():
-        monkeypatch.setenv(name, value)
 
 
 @pytest.fixture(scope="module")

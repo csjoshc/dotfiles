@@ -46,6 +46,11 @@ and what is cleaned up after it.
 
 A press whose call ran brings the project's board page up to date before it answers (`_show`), so
 the open board shows it with no watcher running: the server's directory watch reloads the page.
+
+Four moments of a task's life are told to listeners (hooks.py): an agent's status change, a task's end
+at a Cancel or a merge, a Reopen, and a look at the board, which the code that looks hands to `settle`.
+Each feature keeps its listeners in a module of its own, and the lists are filled once, at the end of
+this module.
 """
 
 from __future__ import annotations
@@ -54,7 +59,9 @@ from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
+from avlib.act import autocontinue, behind, hooks, owed, plans, review, sent, takeback
 from avlib.act.handoff import COPIED, _terminal
+from avlib.act.hooks import settle
 from avlib.act.landing import MERGE_TIMEOUT, fast_forward, merge, pull_of
 from avlib.act.lifecycle import (
     HEARTBEAT,
@@ -70,6 +77,7 @@ from avlib.act.lifecycle import (
     cancel_plan,
     reattach,
     start_plan,
+    using,
 )
 from avlib.act.messages import DETAILS_CAP, TITLE_CAP, _answer, create, create_plan, reply, view_changes
 from avlib.act.press import (
@@ -116,8 +124,10 @@ __all__ = [
     "pull_of",
     "reattach",
     "reply",
+    "settle",
     "start_plan",
     "step",
+    "using",
     "view_changes",
 ]
 
@@ -199,3 +209,10 @@ _RUN: dict[str, Callable[[Path, dict, dict, _Press], Answer]] = {
     "reopen": _reopen,
     "terminal": _terminal,
 }
+
+# The listeners of each moment hooks.py tells, in the order they are told. Each list is filled in place: hooks
+# tells whatever its list holds when the moment comes.
+hooks.STATUS[:] = [sent.status, review.status, autocontinue.status]
+hooks.ENDED[:] = [review.ended, behind.ended, plans.ended, owed.ended]
+hooks.REOPENED[:] = [plans.reopened, owed.reopened]
+hooks.LOOKED[:] = [takeback.looked, owed.looked]

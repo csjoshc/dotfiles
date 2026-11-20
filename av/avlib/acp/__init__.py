@@ -62,6 +62,7 @@ from avlib.acp.client import (
     Agent,
     _forget,
     _key,
+    _listen,
 )
 from avlib.acp.harnesses import (
     DEFAULT,
@@ -101,6 +102,7 @@ __all__ = [
     "STATUSES",
     "TERM_WAIT",
     "UNPROVEN",
+    "activity",
     "answer",
     "card",
     "end_all",
@@ -109,6 +111,8 @@ __all__ = [
     "host",
     "in_flight",
     "invisible",
+    "last_message",
+    "listen",
     "live",
     "offers",
     "reattach",
@@ -412,6 +416,38 @@ def held(project: Path | str) -> dict[str, dict[str, Any]]:
     with _TABLE:
         agents = [a for (p, _), a in _TASKS.items() if p == key]
     return {a.bead: dict(a.state) for a in agents if not a.ended.is_set() or a.state["status"] == "failed"}
+
+
+def activity(project: Path | str, bead: str) -> list[dict[str, Any]]:
+    """A copy of the agent's recent activity entries, oldest first; [] when this process holds no agent
+    for the task. Entries are kept in memory only: a server restart loses them."""
+    with _TABLE:
+        agent = _TASKS.get((_key(project), bead))
+    if agent is None:
+        return []
+    entries = []
+    with agent._lock:
+        for each in agent.log:
+            entry = dict(each)
+            if isinstance(entry.get("tool"), dict):
+                entry["tool"] = dict(entry["tool"])
+            entries.append(entry)
+    return entries
+
+
+def listen(listener: Callable[[str, str, dict[str, Any]], None] | None) -> None:
+    """Set the one listener told of every agent's activity entries: `listener(project, bead, entry)`,
+    after each new or updated entry, outside the agent's lock. None stops it."""
+    _listen(listener)
+
+
+def last_message(project: Path | str, bead: str) -> str:
+    """The message the agent's last finished turn ended on: the chunks it sent after the turn's last tool
+    call, plan update or permission request, joined, its last 2000 characters. "" when the turn ended on
+    something else, when no turn has ended, or this process holds no agent for the task."""
+    with _TABLE:
+        agent = _TASKS.get((_key(project), bead))
+    return agent.message if agent is not None else ""
 
 
 def statuses(project: Path | str) -> dict[str, dict[str, Any]]:

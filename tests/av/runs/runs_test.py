@@ -3,7 +3,8 @@
 The bd half runs over FakeBd in-process (`pure`). The git half runs real git on repositories made
 under the test's own temp directory, as fast_forward_test.py makes them: a bare `origin`, a clone
 that pushes to it, and the clone under test, with git kept from the user's config and from any
-repository above the temp directory, so no test reaches a real checkout.
+repository above the temp directory, so no test reaches a real checkout. The fixture that makes them,
+`repos`, is in conftest.py, and git as the tests call it in tests/av/git_support.py.
 """
 
 import errno
@@ -12,42 +13,17 @@ import subprocess
 import sys
 from datetime import UTC, datetime
 from pathlib import Path
-from types import SimpleNamespace
 
 import pytest
 from avlib import runs
 
-sys.path.insert(0, str(Path(__file__).resolve().parent))
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 import fake_bd  # noqa: E402
+from git_support import commit, git  # noqa: E402
 
-# What git reads of its caller that would point it at another repository (a hook's environment).
-POINTERS = ("GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE", "GIT_COMMON_DIR", "GIT_OBJECT_DIRECTORY", "GIT_NAMESPACE", "GIT_PREFIX")
 TODO = "2026-11-18T10:00:00Z"  # the time /todo's touch left on a bead
 RUN = runs.Run("/repo/.worktrees/t-1", "task/t-1", "main", "codex", "019a-session")
-
-
-def git(where: Path, *args: str) -> str:
-    return subprocess.run(["git", *args], cwd=where, check=True, capture_output=True, text=True).stdout.strip()
-
-
-def commit(where: Path, name: str, text: str) -> str:
-    (where / name).write_text(text)
-    git(where, "add", name)
-    git(where, "commit", "--quiet", "-m", f"write {name}")
-    return git(where, "rev-parse", "HEAD")
-
-
-def kept_to(root: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    """Keep git to `root`: no config or excludes of the user's, no repository above it, a fixed author."""
-    for name in POINTERS:
-        monkeypatch.delenv(name, raising=False)
-    fixed = {"GIT_CONFIG_GLOBAL": "/dev/null", "GIT_CONFIG_NOSYSTEM": "1", "GIT_CEILING_DIRECTORIES": str(root), "HOME": str(root)}
-    fixed |= {"XDG_CONFIG_HOME": str(root / ".config")}
-    fixed |= {"GIT_AUTHOR_NAME": "A Writer", "GIT_AUTHOR_EMAIL": "writer@example.com", "GIT_AUTHOR_DATE": "2026-11-16T12:00:00Z"}
-    fixed |= {"GIT_COMMITTER_NAME": "A Writer", "GIT_COMMITTER_EMAIL": "writer@example.com", "GIT_COMMITTER_DATE": "2026-11-16T12:00:00Z"}
-    for name, value in fixed.items():
-        monkeypatch.setenv(name, value)
 
 
 def checkout(where: Path) -> dict:
@@ -143,34 +119,6 @@ def test_a_name_that_is_not_a_bead_id_runs_nothing(monkeypatch, tmp_path):
 
 
 # The git half, on real git under tmp_path.
-
-
-@pytest.fixture(scope="module")
-def built(tmp_path_factory: pytest.TempPathFactory) -> tuple[Path, str, str]:
-    """The repositories, made once: each test works in its own copy. `work` is on main one commit
-    behind its origin, which is at `ahead`; they name their origin by a path from the checkout."""
-    root = tmp_path_factory.mktemp("built")
-    origin, other, work = root / "origin.git", root / "other", root / "work"
-    with pytest.MonkeyPatch.context() as monkeypatch:
-        kept_to(root, monkeypatch)
-        git(root, "init", "--quiet", "--bare", "--initial-branch=main", str(origin))
-        git(root, "clone", "--quiet", str(origin), str(other))
-        behind = commit(other, "page.txt", "first\n")
-        git(other, "push", "--quiet", "origin", "main")
-        git(root, "clone", "--quiet", str(origin), str(work))
-        ahead = commit(other, "page.txt", "second\n")
-        git(other, "push", "--quiet", "origin", "main")
-        for clone in (other, work):
-            git(clone, "remote", "set-url", "origin", "../origin.git")
-    return root, behind, ahead
-
-
-@pytest.fixture()
-def repos(built: tuple[Path, str, str], tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> SimpleNamespace:
-    root, behind, ahead = built
-    kept_to(tmp_path, monkeypatch)
-    shutil.copytree(root, tmp_path / "repos", symlinks=True)
-    return SimpleNamespace(work=tmp_path / "repos" / "work", other=tmp_path / "repos" / "other", behind=behind, ahead=ahead)
 
 
 def made(project: Path, bead: str) -> runs.Run:
