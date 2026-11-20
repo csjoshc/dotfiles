@@ -158,7 +158,12 @@ def web_check() -> str:
     if moved:
         return f"DRIFT av board client: {'; '.join(moved)}: run dt up av-runtime"
     stamp = web_dist() / "stamp"
-    if not stamp.is_file():
+    try:
+        manifest = json.loads((stamp.parent / ".vite/manifest.json").read_text())
+        entry = stamp.parent / manifest["src/main.jsx"]["file"]
+    except (OSError, ValueError, TypeError, KeyError):
+        entry = None
+    if not stamp.is_file() or entry is None or not entry.is_file():
         return f"MISSING av board client {web_dist()}: run dt up av-runtime"
     if stamp.read_text().strip() != source_hash():
         return f"DRIFT av board client {web_dist()}: built from other source than this checkout's: run dt up av-runtime"
@@ -184,7 +189,7 @@ def _npm(args: tuple[str, ...], cwd: Path) -> tuple[int, str]:
     """Run npm in `cwd`: its status and what it said. What tests replace."""
     npm = shutil.which("npm")
     if npm is None:
-        return 127, "npm is not installed: install node 22 or later (mise use -g node@24)"
+        return 127, "npm is not installed: install node 24 (mise use -g node@24)"
     try:
         done = subprocess.run([npm, *args], cwd=cwd, capture_output=True, text=True, timeout=NPM_TIMEOUT)
     except subprocess.TimeoutExpired:
@@ -208,7 +213,7 @@ def _node(args: tuple[str, ...], cwd: Path) -> tuple[int, str]:
     """Run node in `cwd`: its status and what it said. What tests replace."""
     node = shutil.which("node")
     if node is None:
-        return 127, "node is not installed: install node 22 or later (mise use -g node@24)"
+        return 127, "node is not installed: install node 24 (mise use -g node@24)"
     try:
         done = subprocess.run([node, *args], cwd=cwd, capture_output=True, text=True, timeout=BUILD_TIMEOUT)
     except subprocess.TimeoutExpired:
@@ -234,6 +239,8 @@ def build_web(out: Path) -> str | None:
     if installed("vite", web_home()) is None:
         return f"the board client's packages are not installed in {web_home()}: run dt up av-runtime"
     vite = web_home() / "node_modules" / "vite" / "bin" / "vite.js"
+    if (out.exists() or out.is_symlink()) and not out.is_dir():
+        return f"build output is not a directory: {out}"
     out.parent.mkdir(parents=True, exist_ok=True)
     # `beside` is on out's filesystem, so each rename below is one step. Leaving the block removes it,
     # and with it the dist that was replaced or what a failed build wrote.
