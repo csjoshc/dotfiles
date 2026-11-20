@@ -1,0 +1,134 @@
+// Where a quote's words sit in the texts the page shows: matched by letters and digits alone,
+// so case, spacing and marks never decide, and what a quote is stored as is what is looked for.
+import assert from "node:assert/strict";
+import { describe, it } from "node:test";
+
+import { lettersOf, locate } from "../../../../av/client/riddle/lib/quote.js";
+
+// The texts the page shows, in reading order.
+const TEXTS = [
+  "The new search is faster because p50 latency dropped & held.",
+  "First item with code",
+  "Second item",
+  "A naïve café plan cut 180 ms to 120 ms.",
+];
+
+// The words each part of a find cuts out of its own text.
+const cut = (found, texts = TEXTS) => found.map(({ leaf, start, end }) => texts[leaf].slice(start, end));
+
+describe("a quote's place in the texts", () => {
+  it("finds each quote by its letters", () => {
+    const cases = [
+      { quote: "p50 latency dropped", leaves: [0], words: ["p50 latency dropped"] },
+      { quote: "P50 Latency, dropped!", leaves: [0], words: ["p50 latency dropped"] },
+      { quote: "search is faster because p50", leaves: [0], words: ["search is faster because p50"] },
+      { quote: "held. First item", leaves: [0, 1], words: ["held", "First item"] },
+      { quote: "naïve café", leaves: [3], words: ["naïve café"] },
+      { quote: "180 ms to 120 ms", leaves: [3], words: ["180 ms to 120 ms"] },
+      { quote: "p99 latency", leaves: null },
+      { quote: "...!?", leaves: null },
+    ];
+    for (const { quote, leaves, words } of cases) {
+      const found = locate(TEXTS, quote);
+      if (leaves === null) {
+        assert.equal(found, null, quote);
+        continue;
+      }
+      assert.deepEqual(found.map(({ leaf }) => leaf), leaves, quote);
+      assert.deepEqual(cut(found), words, quote);
+    }
+    // One case pinned as numbers too, so an off-by-one in an offset is not hidden by the slices.
+    assert.deepEqual(locate(TEXTS, "p50 latency dropped"), [{ leaf: 0, start: 33, end: 52 }]);
+  });
+
+  it("follows a quote from one text into the next", () => {
+    // "held" ends the first text and "First item" starts the second; the join has no seam.
+    assert.deepEqual(locate(TEXTS, "held. First item"), [
+      { leaf: 0, start: 55, end: 59 },
+      { leaf: 1, start: 0, end: 10 },
+    ]);
+  });
+
+  it("keeps where each letter stands", () => {
+    const text = "A naïve Café, 2 cups";
+    const held = lettersOf(text);
+    assert.equal(held.string, "anaïvecafé2cups");
+    assert.deepEqual(held.from, [0, 2, 3, 4, 5, 6, 8, 9, 10, 11, 14, 16, 17, 18, 19]);
+    assert.deepEqual(held.to, [1, 3, 4, 5, 6, 7, 9, 10, 11, 12, 15, 17, 18, 19, 20]);
+    for (let i = 0; i < held.string.length; i++) {
+      assert.equal(text.slice(held.from[i], held.to[i]).toLowerCase(), held.string[i]);
+    }
+  });
+
+  it("counts a wide letter as it stands in the text", () => {
+    // U+20000 is one letter in two code units, so it stands twice in the letter string and both
+    // halves keep its whole span; what follows it still indexes the text.
+    const text = "x\u{20000} tail";
+    assert.deepEqual(lettersOf(text), {
+      string: "x\u{20000}tail",
+      from: [0, 1, 1, 4, 5, 6, 7],
+      to: [1, 3, 3, 5, 6, 7, 8],
+    });
+    assert.deepEqual(locate([text], "tail"), [{ leaf: 0, start: 4, end: 8 }]);
+  });
+
+  it("answers null for words that are not there", () => {
+    assert.equal(locate(TEXTS, "...!?"), null);
+    assert.equal(locate(TEXTS, ""), null);
+    assert.equal(locate(TEXTS, "p99 latency"), null);
+    assert.equal(locate([], "p50"), null);
+  });
+
+  it("holds no markdown rule", () => {
+    // A quote stored as the page shows it is found; the same words written as a markdown link are not.
+    assert.equal(locate(TEXTS, "[p50 latency](https://x.test/p50) dropped"), null);
+    assert.notEqual(locate(TEXTS, "p50 latency dropped"), null);
+  });
+
+  it("finds the first of a quote that occurs twice", () => {
+    // In one text: the second "The cache" starts at 19.
+    assert.deepEqual(locate(["The cache is warm. The cache is cold."], "the cache"), [{ leaf: 0, start: 0, end: 9 }]);
+    // And in two texts.
+    assert.deepEqual(locate(["Set the marker.", "Move the marker."], "the marker"), [{ leaf: 0, start: 4, end: 14 }]);
+  });
+
+  it("finds a quote in a script other than Latin, whatever its case", () => {
+    const texts = ["Поиск стал быстрее."];
+    const found = locate(texts, "СТАЛ, быстрее");
+    assert.deepEqual(found, [{ leaf: 0, start: 6, end: 18 }]);
+    assert.deepEqual(cut(found, texts), ["стал быстрее"]);
+    assert.equal(lettersOf("Το ΠΡΏΤΟ βήμα").string, "τοπρώτοβήμα");
+  });
+
+  it("reads the capital I with a dot above as the server does: one i", () => {
+    // Its lower-case form is an i and a combining dot. The dot is no letter, so it is left out, and
+    // the letter keeps the place of the one character it came from.
+    assert.deepEqual(lettersOf("İs"), { string: "is", from: [0, 1], to: [1, 2] });
+    assert.deepEqual(locate(["İstanbul is far."], "istanbul"), [{ leaf: 0, start: 0, end: 8 }]);
+    // And the other way: the note has the plain letters and the quote the dotted capital.
+    assert.deepEqual(locate(["To istanbul by train."], "İSTANBUL"), [{ leaf: 0, start: 3, end: 11 }]);
+  });
+
+  it("leaves a combining accent out, and joins no letter to it", () => {
+    // "é" written as e and a combining acute: the mark is no letter, and nothing here composes
+    // the two. So it is found where the note writes it the same way, and its span ends before the mark.
+    const decomposed = "cafe\u0301";
+    assert.deepEqual(lettersOf(`${decomposed} au`), { string: "cafeau", from: [0, 1, 2, 3, 6, 7], to: [1, 2, 3, 4, 7, 8] });
+    assert.deepEqual(locate([`A ${decomposed} plan`], decomposed), [{ leaf: 0, start: 2, end: 6 }]);
+    // A note that writes it as the one letter "é" does not hold those letters, either way round.
+    assert.equal(locate(["A caf\u00e9 plan"], decomposed), null);
+    assert.equal(locate([`A ${decomposed} plan`], "caf\u00e9"), null);
+  });
+
+  it("counts an emoji as no letter, and as the two places it takes in the text", () => {
+    assert.deepEqual(lettersOf("go 🚀 now"), { string: "gonow", from: [0, 1, 6, 7, 8], to: [1, 2, 7, 8, 9] });
+    // A thumb with a skin tone is two characters of two places each, and neither is a letter.
+    assert.equal(lettersOf("ok 👍🏽").string, "ok");
+    const texts = ["Ship it 🚀 today"];
+    const found = locate(texts, "it 🚀 today");
+    assert.deepEqual(found, [{ leaf: 0, start: 5, end: 16 }]);
+    assert.deepEqual(cut(found, texts), ["it 🚀 today"]);
+    // The quote without the emoji has the same letters.
+    assert.deepEqual(locate(texts, "it today"), found);
+  });
+});
