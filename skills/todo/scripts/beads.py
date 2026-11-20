@@ -19,12 +19,19 @@ import subprocess
 from collections.abc import Callable
 from dataclasses import dataclass, field
 from pathlib import Path
+from typing import Any
 
 Runner = Callable[[list[str]], tuple[bool, str]]
 
 TIMEOUT = 15
 # The metadata key a touch writes its time to.
 TOUCHED = "todo_touched"
+# The run record's names are av's, owned by av/avlib/runs.py (RUN_KEYS, DRIVER, TODO_DRIVE). link-ok:
+# skills/ may not import av, so /todo copies the names it writes; test_run_record.py holds the copy
+# equal to its owner.
+RUN_KEYS = ("av_worktree", "av_branch", "av_base", "av_harness", "av_session")
+DRIVER = "av_driver"
+TODO_DRIVE = "todo"
 # What `bd create --silent` prints: the tracker's prefix, a hash or number, and one `.n` per parent above.
 BEAD_ID = re.compile(r"[A-Za-z0-9_]+(-[A-Za-z0-9]+)+(\.\d+)*")
 
@@ -176,6 +183,41 @@ def touch(run: Runner, bead: str, at: str) -> Step:
     """Moves the bead's update time, which is how a claim shows it is alive. bd moves it only when a
     field changes (a claim repeated by its holder changes none), so `at` must differ from the last touch."""
     return _did(bead, run(["update", bead, "--set-metadata", f"{TOUCHED}={at}"]))
+
+
+def run_pairs(worktree: str, branch: str, base: str, harness: str, session: str) -> list[tuple[str, str]]:
+    """A run's key=value pairs, in the record's order: worktree, branch and the branch the work was
+    cut from; the harness and its session only when the caller knows them (a status run outside an
+    agent session writes the run without them); and `av_driver=todo`, which names the drive the
+    bead's holder on the board."""
+    pairs = [pair for pair in zip(RUN_KEYS, (worktree, branch, base, harness, session), strict=True) if pair[1]]
+    return [*pairs, (DRIVER, TODO_DRIVE)]
+
+
+def record_run(run: Runner, bead: str, worktree: str, branch: str, base: str, harness: str, session: str) -> Step:
+    """The one record of who holds this ticket: the worktree and branch its builder works in, the
+    feature branch they were cut from, and the drive's session when its environment names one. A key
+    at a time beside what others keep on the bead (todo_touched), never --metadata, which would wipe
+    them. The record stays when the bead is let go: the board reads it only of a bead in progress."""
+    return mark(run, bead, run_pairs(worktree, branch, base, harness, session))
+
+
+def record_differs(held: dict | None, worktree: str, branch: str, base: str, harness: str, session: str) -> bool:
+    """Whether the bead `look` read (`held`, its row or None when the tracker holds none) disagrees
+    with this run: a pair record_run would write that the bead's metadata does not hold as written.
+    A harness or session unknown here is never a disagreement: a status outside an agent's session
+    cannot say who holds the bead, so it leaves the record's word on it."""
+    meta = held.get("metadata") if isinstance(held, dict) else {}
+    kept = {key: _meta_text(value) for key, value in meta.items()} if isinstance(meta, dict) else {}
+    return any(kept.get(key) != value for key, value in run_pairs(worktree, branch, base, harness, session))
+
+
+def _meta_text(value: Any) -> str:
+    """A metadata value as the text it was written as: bd types a value that reads as a JSON scalar
+    as one (a session id of digits comes back a number), so the comparison takes it back to text."""
+    if value is None:
+        return ""
+    return value if isinstance(value, str) else json.dumps(value)
 
 
 def _did(bead: str, answer: tuple[bool, str]) -> Step:
