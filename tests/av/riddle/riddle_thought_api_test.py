@@ -17,7 +17,7 @@ from avlib import core, deliver, registry, render, threads
 from avlib.riddle import acts, thoughts
 from riddle_acts_support import ASKS, NOTE, SHOWN, mine, riddles, stored, thought
 from riddle_acts_support import call as asks
-from server_support import call, send, show
+from server_support import call, page, send, show
 
 pytestmark = pytest.mark.skipif(not shutil.which("cmark-gfm"), reason="missing: cmark-gfm")
 
@@ -286,6 +286,28 @@ def test_events_arrive_in_the_order_of_the_writes(servers, note, one_render, ope
     assert events == [["The first to write."], ["The first to write.", "The second to write."]]
     assert told.queue[-1] == ("thoughts", acts.show(note))
     assert told.queue[-1][1]["rev"] == stored(note)[1]
+
+
+def test_an_event_is_sent_before_the_next_write_starts(servers, note, one_render, opened, monkeypatch):
+    told = opened(note)
+    pressing = show(servers, note)["id"]  # a second page of the note: the one I press a thought on
+    publish = deliver.publish
+
+    with ThreadPoolExecutor(max_workers=1) as another:
+        def sends_late(signed, event, data):
+            # riddle's thought is in the file, and its event is not sent yet. My press on it is sent now and
+            # given time to end, which it must not: the page would be sent the thought resolved, then open.
+            monkeypatch.setattr(deliver, "publish", publish)
+            press = another.submit(page, "POST", f"/p/{pressing}/thought", {"id": 1, "act": "resolve"})
+            wait([press], timeout=0.5)
+            publish(signed, event, data)
+
+        monkeypatch.setattr(deliver, "publish", sends_late)
+        post(servers, note, "say", answer={"text": ASKS, "quote": SHOWN})
+
+    events = [[one["state"] for one in sent["thoughts"]] for name, sent in told.queue if name == "thoughts"]
+    assert events == [["open"], ["resolved"]]
+    assert stored(note)[0]["thoughts"][0]["state"] == "resolved"
 
 
 # Runs the shell's listener for `thoughts` as the page does, on a stream and a document that record: prints

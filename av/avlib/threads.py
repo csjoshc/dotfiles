@@ -184,13 +184,17 @@ class Thread:
 
 
 def _is_riddle_note(subject: str) -> bool:
-    """The subject is a file whose front matter has a `riddle:` key. One that cannot be read is no
-    riddle note."""
+    """The subject is a file of UTF-8 text whose front matter has a `riddle:` key. One that cannot be
+    read is no riddle note, and neither is one of other bytes: every thought act refuses it."""
     read = subjects.read(subject)
-    try:
-        return isinstance(read, subjects.File) and setup.is_riddle(Path(read.path).read_bytes())
-    except OSError:
+    if not isinstance(read, subjects.File):
         return False
+    try:
+        raw = Path(read.path).read_bytes()
+        raw.decode()
+    except (OSError, UnicodeDecodeError):
+        return False
+    return setup.is_riddle(raw)
 
 
 def outgoing(th: Thread, label: str) -> str:
