@@ -331,7 +331,16 @@ def _spliced(bare: list[bytes], ends: list[bytes], at: int, count: int, text: li
         # no final newline, the file is the same bytes.
         bare, ends = bare + [b""], ends + [b""]
     rows = zip(bare[:at] + text + bare[at + count :], _endings(ends, at, count, len(text)), strict=True)
-    return b"".join(line + end for line, end in rows)
+    joined = bytearray()
+    previous = b""
+    for line, end in rows:
+        # Without this separator the two surviving endings reparse as a single CRLF.
+        if previous == b"\r" and not line and end == b"\n":
+            joined.extend(b"\n")
+        joined.extend(line)
+        joined.extend(end)
+        previous = end
+    return bytes(joined)
 
 
 def _endings(ends: list[bytes], at: int, count: int, new: int) -> list[bytes]:
@@ -386,7 +395,11 @@ def _copy_kept(path: Path, old: bytes) -> Iterator[None]:
         return
     copy = _copy_path(path)
     try:
-        earlier: bytes | None = copy.read_bytes()  # an earlier run's copy, which this one replaces
+        with open(copy, "rb", opener=_open_copy) as previous:
+            metadata = os.fstat(previous.fileno())
+            if not stat.S_ISREG(metadata.st_mode):
+                raise OSError(errno.EINVAL, "previous backup is not a regular file")
+            earlier: bytes | None = previous.read()
     except FileNotFoundError:
         earlier = None
     _put(copy, old)
@@ -398,9 +411,13 @@ def _copy_kept(path: Path, old: bytes) -> Iterator[None]:
         else:
             # Whatever stops the return of the earlier copy must not hide why the save was refused.
             with contextlib.suppress(OSError):
-                _put(copy, earlier)
+                _put(copy, earlier, times=(metadata.st_atime_ns, metadata.st_mtime_ns))
         raise
     _COPIED.add(path)
+
+
+def _open_copy(name: str, flags: int) -> int:
+    return os.open(name, flags | os.O_NOFOLLOW | os.O_NONBLOCK)
 
 
 def _copies() -> Path:
@@ -419,10 +436,12 @@ def _copy_path(path: Path) -> Path:
     return copies / f"{hashlib.sha256(os.fsencode(path)).hexdigest()[:16]}-{path.name}"
 
 
-def _put(copy: Path, data: bytes) -> None:
+def _put(copy: Path, data: bytes, *, times: tuple[int, int] | None = None) -> None:
     """Put `data` at a copy's name, whole, with mode 0600."""
     staged = _staged(copy, data, 0o600)
     try:
+        if times is not None:
+            os.utime(staged, ns=times)
         with _GUARD:
             os.replace(staged, copy)
     except BaseException:
