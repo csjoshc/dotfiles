@@ -104,6 +104,24 @@ def test_a_boolean_is_not_a_chart_value():
         sketches.check(sketch)
 
 
+def test_a_pie_must_add_up_to_a_finite_number():
+    big = 17 * 10**307  # a whole number a float can hold; two of them add up to one it cannot
+
+    def pie(*values):
+        return {"kind": "chart", "type": "pie",
+                "points": [{"label": str(at), "value": value} for at, value in enumerate(values)]}
+
+    # Whole numbers that add up past a float with a float after them, floats that add up to
+    # infinity, and whole numbers alone that add up past a float.
+    for values in ((big, big, 0.5), (1e308, 1e308), (big, big)):
+        with pytest.raises(checks.Refused) as refused:
+            sketches.check(pie(*values))
+        assert str(refused.value) == "a pie's values must add up to a finite number"
+
+    kept = pie(1, 1)
+    assert sketches.check(kept) is kept
+
+
 def test_a_check_changes_nothing():
     sketch = {"kind": "chart", "type": "bar", "unit": "ms", "title": "p50",
               "points": [{"label": "before", "value": 180}, {"label": "after", "value": 120}]}

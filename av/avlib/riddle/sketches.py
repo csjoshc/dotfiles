@@ -8,6 +8,7 @@ and `thoughts.py` sends each kind to its checker.
 
 from __future__ import annotations
 
+import math
 from typing import Any
 
 from avlib.riddle.checks import Refused, keys, listed, number, text
@@ -29,6 +30,15 @@ def _titled(given: dict[str, Any], what: str) -> None:
         text(given["title"], f"{what}'s title")
 
 
+def _sum_is_finite(values: list[float]) -> bool:
+    """The values add up to a number a float can hold."""
+    try:
+        return math.isfinite(sum(values))
+    except OverflowError:
+        # Whole numbers that add up past a float: `sum` raises when a float follows them, `isfinite` when none does.
+        return False
+
+
 def _chart(given: Any) -> dict[str, Any]:
     keys(given, "a chart", ("kind", "type", "points"), ("unit", "title"))
     kind = given["type"]
@@ -42,6 +52,8 @@ def _chart(given: Any) -> dict[str, Any]:
         raise Refused(f"a {kind}'s values must not be negative")
     if kind == "pie" and not 2 <= len(values) <= 6:
         raise Refused("a pie holds 2 to 6 slices")
+    if kind == "pie" and not _sum_is_finite(values):
+        raise Refused("a pie's values must add up to a finite number")
     if kind == "pie" and sum(values) <= 0:
         raise Refused("a pie's values must add up to above zero")
     if "unit" in given:

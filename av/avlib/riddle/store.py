@@ -41,7 +41,8 @@ def read(note: Path) -> tuple[Any, str]:
         return None, ""
     try:
         return json.loads(raw), hashlib.sha256(raw).hexdigest()
-    except ValueError as err:  # bytes that are not text raise a ValueError too
+    except (ValueError, RecursionError) as err:
+        # Bytes that are not text raise a ValueError too; JSON nested deeper than the parser goes, a RecursionError.
         raise checks.Refused(f"{file.name} is not a file av wrote ({err}): move it aside") from err
 
 

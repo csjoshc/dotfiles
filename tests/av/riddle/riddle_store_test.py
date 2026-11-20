@@ -114,6 +114,23 @@ def test_a_file_that_is_not_json_is_refused_and_left(tmp_path, raw):
     assert [found.name for found in tmp_path.iterdir()] == ["plan.md.riddle.json"]
 
 
+def test_a_file_nested_too_deep_is_refused_and_left(tmp_path):
+    note, file = tmp_path / "plan.md", tmp_path / "plan.md.riddle.json"
+    raw = b"[" * 200_000 + b"]" * 200_000  # JSON by its grammar, and deeper than the parser goes
+    file.write_bytes(raw)
+    sentence = r"^plan\.md\.riddle\.json is not a file av wrote \(.+\): move it aside$"
+    handed: list[object] = []
+
+    with pytest.raises(checks.Refused, match=sentence):
+        store.read(note)
+    with pytest.raises(checks.Refused, match=sentence):
+        store.write(note, handed.append)
+
+    assert handed == []
+    assert file.read_bytes() == raw
+    assert [found.name for found in tmp_path.iterdir()] == ["plan.md.riddle.json"]
+
+
 def test_a_write_that_changes_nothing_writes_nothing(tmp_path):
     note, file = tmp_path / "plan.md", tmp_path / "plan.md.riddle.json"
     _, rev = store.write(note, lambda stored: {"count": 1})
