@@ -32,6 +32,9 @@ dt
 Run as the login user with sudo available for apt.
 Ubuntu owns the system packages and Python; the distro's `/usr/bin/python3` must be 3.12 or newer.
 The package lists are in `linux/native/`. Release archives are checked against the release's SHA256.
+On an arm64 CPU without LSE atomics, such as the Pi 400's Cortex-A72, the bootstrap builds Gitleaks from source, because the release binary takes tens of seconds to start there ([decision](./decisions/setup-packs.md#gitleaks-is-built-from-source-on-arm64-cpus-without-lse-atomics-2026-11-20)).
+That build downloads a Go toolchain into `~/.cache`, compiles for a few minutes, and removes the toolchain when it ends.
+A host that already holds the release binary shows it as incompatible in `dt`: remove `~/.local/bin/gitleaks`, then run `dt setup`.
 Bootstrap installs Codex and OpenCode from their official npm packages into `~/.local/bin` and configures their hooks.
 It also builds Freebuff from source with its status reporters ([BOM](../BOM.md), `freebuff/build-herdr.sh`) and links its agent templates into `~/.agents`.
 The first build clones the public mirror, downloads bun and compiles; `--no-packages` skips it.
