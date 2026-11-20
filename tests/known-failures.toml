@@ -52,3 +52,9 @@ match = "tests/av/board_live_test.py::test_a_board_has_one_watcher_and_a_live_pi
 why = "load flake seen twice in five fast runs while the skills suite ran beside it: one watcher-thread assertion failed, cause not diagnosed; the test passed eight times straight under a bare CPU load"
 follow_up = "run it under two concurrent xdist suites to catch the traceback, then event-drive the watcher waits; remove this entry in that fix"
 review_by = 2026-12-15
+[[failure]]
+kind = "test"
+match = "tests/av/browser_test.py::test_a_press_shows_on_the_board_with_no_watcher_running"
+why = "The test presses once, about 0.4 s after the page is shown. When the press's write lands before the server's one-second watch loop first sees the page, that write becomes the loop's baseline and no reload is ever published, so the frame never shows the released task. It fails about one run in three on main too; no change here touches the loop or the test."
+follow_up = "Make the test wait for a watch pass before it presses, as its sibling test does, or have the server record the page's directory when the page is shown; the board redesign retires this page. Remove this entry with the fix."
+review_by = 2026-12-19
