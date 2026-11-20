@@ -66,8 +66,9 @@ def test_the_board_page_reaches_each_route_function(servers, tmp_path, monkeypat
         monkeypatch.setitem(shell._BOARD_GETS, key, wrap(key, real))
     host = own_host(signed)
     for route in ("/board.json", "/task.json", "/web/x"):
-        # Each stub answers 404, as its route does today on every page.
-        assert page("GET", f"/p/{signed}{route}", host=host)[0] == 404
+        # Whatever it answers — board.json is the board's JSON, task.json is not found without its
+        # query, and web/ still names no file — the route's own function was asked.
+        assert page("GET", f"/p/{signed}{route}", host=host)[0] == (200 if route == "/board.json" else 404)
     row = registry.load_pages()[signed.partition(".")[0]]
     assert [(key, s, r, rest) for key, _, s, r, rest in calls] == [
         ("board.json", signed, row, "/board.json"),

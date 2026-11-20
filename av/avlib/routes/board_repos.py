@@ -22,13 +22,39 @@ def gather() -> list[tuple[str, str, dict | None]]:
     """One (key, name, data) for each repo of `board.registered()`: the rows the one board's snapshot
     is built from. The key is the page id the repo's own board is registered under. The name is the
     repo directory's name, with its parent's name in front when two repos share one (`work/app` and
-    `home/app`). The data is what `board.collect` shaped, or None when the tracker cannot be read."""
+    `home/app`). The data is what `board.collect` shaped, or None when the tracker cannot be read —
+    and, while the snapshot file the refresh keeps says the same text, the data of the collect that
+    text is of: a gather whose repos have not moved costs no bd call."""
     found = board.registered()
     names = _names(found)
     return [
-        (key, names[project], got[1] if (got := board.collect(project)) else None)
+        (key, names[project], got[1] if (got := _collected(project)) else None)
         for project, key in found.items()
     ]
+
+
+# Each repo's collected data while its snapshot file still says the same text: the refresh writes the
+# file with the raw text of the collect the page is of, so the file's text is the version of the data.
+_KEPT: dict[Path, tuple[str, dict]] = {}
+
+
+def _collected(project: Path) -> tuple[str, dict] | None:
+    """`board.collect` for `project`, or the collect the snapshot file already names. A read that fails
+    keeps nothing, so a tracker that comes back is read again."""
+    try:
+        text = board.snapshot_path(board.page_path(project)).read_text()
+    except OSError:
+        text = None
+    kept = _KEPT.get(project)
+    if text is not None and kept is not None and kept[0] == text:
+        return kept
+    got = board.collect(project)
+    if got is None:
+        _KEPT.pop(project, None)
+        return None
+    if text is not None:
+        _KEPT[project] = (text, got[1])
+    return got
 
 
 def _names(projects: dict[Path, str]) -> dict[Path, str]:
@@ -42,6 +68,13 @@ def _names(projects: dict[Path, str]) -> dict[Path, str]:
 
 
 def project(body: dict[str, Any]) -> Path | None:
-    """The project a post on the one board names, when its body can name one. A stub: it answers None
-    until the board's API reads the repo's key, so a post on the one board is refused as it is today."""
-    return None
+    """The project a post on the one board names: `repo` in its body is the key `registered` gave the
+    repo's board page. A post that names none answers None, refused as a post on no board is; a key
+    that names no registered repo raises ValueError, which the listener answers as 400."""
+    key = body.get("repo")
+    if key is None:
+        return None
+    for path, page_id in board.registered().items():
+        if key == page_id:
+            return path
+    raise ValueError("no such repo on this board")
