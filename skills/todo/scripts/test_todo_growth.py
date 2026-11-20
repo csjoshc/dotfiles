@@ -126,11 +126,14 @@ def test_a_gate_does_not_wait_for_a_cancelled_ticket(root):
 
 
 def test_a_gate_with_nothing_left_to_prove_cannot_pass(root):
-    # red-first: exempt at base a cancelled dependency already read as not COMPLETE, so the same refusal
-    # fired with the same words; what is new is the path through the live-dependency rule.
     gate(root, ["A"])
     edit(ticket(root), "Stage: NEW", 'Stage: "CANCELLED"')
     before = ticket(root, "g").read_text()
+    facts = drive(root)
+    facts.templates = hand_built.TEMPLATES
+    assert "Next: G: HALT:" in todo.status(facts)
+    with pytest.raises(todo.TodoError, match="COMPLETE dependencies"):
+        todo.briefs(facts, "gate", ["G"])
     records = todo.parse_records("GATE G: PASS")
     facts = hand_built.write_facts(root, ["G"], {}, records=records)
     with pytest.raises(todo.TodoError, match="gate needs COMPLETE dependencies"):
@@ -322,7 +325,7 @@ def test_status_hands_the_plan_to_sync_once(root, bd, monkeypatch):
     helper, handed, run, seen, status_when_called = calls[0]
     # After the helper's own bead steps: the cancelled ticket's bead was already closed.
     assert helper is todo and handed is facts and run is bd and status_when_called == "closed"
-    assert seen.happened and bead in seen.beads
+    assert seen["spec_id"] == str(facts.dag.relative_to(facts.primary)) and seen["issue_type"] == "epic"
 
 
 def test_status_touches_a_bead_in_flight_with_the_time(root, bd, monkeypatch):

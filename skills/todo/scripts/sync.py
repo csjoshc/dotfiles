@@ -1,7 +1,7 @@
 """The sync hook: what the tracker still owes the plan after status settles each ticket's bead.
 
 todo.py's settle_beads loads this file by path and calls settle() once, handed the helper module, the
-plan's facts, the tracker's runner and what its one look read. Nothing here is imported from todo:
+plan's facts, the tracker's runner and the verified epic. Nothing here is imported from todo:
 names come through `helper` (projection, bead_warning, new_bead, growth, PLAN_CANCEL, Stage).
 One read of the epic's children answers the ticket rules, and one look at the epic itself - which
 is also what shows it this plan's - the epic's own; a settle on a tracker that agrees owes no
@@ -18,36 +18,17 @@ REMOVED = "removed from the task sequence"
 TICKETS = ".agent-local/tickets/"
 
 
-def settle(helper: Any, facts: Any, run: Any, seen: Any) -> None:
+def settle(helper: Any, facts: Any, run: Any, held_epic: dict) -> None:
     """The tracker's copy of the plan made equal to the tickets', one rule at a time: a bead for every
     live ticket, plan-closed beads opened again, removed tickets' beads closed, titles, kinds, links,
     added marks and epic counts made equal, and the epic open while a live ticket remains."""
     spec = os.path.relpath(facts.dag, facts.primary)
-    # The epic is the parent the plan's beads name; with more than one there is no one epic to work from.
-    epics = {held["parent"] for held in seen.beads.values() if held.get("parent")}
-    if len(epics) > 1:
-        helper.bead_warning(spec, "children", "the plan's beads name more than one parent")
-        return
-    if not epics:
-        return  # a plan that was never dispatched owes nothing
-    epic = epics.pop()
-    steps = helper.projection()
-    got = steps.children(run, epic)
+    epic = held_epic["id"]
+    got = helper.projection().children(run, epic)
     if not got.happened:
         helper.bead_warning(spec, "children", got.reason)
         return
     held = got.beads
-    # The rules work on this plan's epic alone, which is the one whose spec is this plan's task
-    # sequence: tickets recut from another plan can name that plan's beads and epic, and none of
-    # them is this settle's to move. The same look later answers the epic's own rules.
-    seen_epic = steps.look(run, [epic])
-    if not seen_epic.happened:
-        helper.bead_warning(spec, "look", seen_epic.reason)
-        return
-    held_epic = seen_epic.beads.get(epic)
-    if held_epic is None or str(held_epic.get("spec_id", "")) != spec:
-        helper.bead_warning(spec, "epic", "the beads' parent is not this plan's epic")
-        return
     made = _new_beads(helper, facts, run, epic, held)
     bead_of = {ticket.id: ticket.fields.get("Bead") or made.get(ticket.id)
                for ticket in facts.tickets if not ticket.gate}
@@ -81,6 +62,15 @@ def _new_beads(helper: Any, facts: Any, run: Any, epic: str, held: dict) -> dict
     made = {}
     for ticket in facts.tickets:
         if not _live(helper, ticket) or ticket.fields.get("Bead"):
+            continue
+        spec = os.path.relpath(ticket.path, facts.primary)
+        matches = [key for key, row in held.items() if row.get("spec_id") == spec]
+        if matches:
+            # A create can succeed before the ticket records its id. Never allocate a second id on retry.
+            if len(matches) != 1:
+                helper.bead_warning(ticket.id, "Bead field", "more than one bead names this ticket")
+            elif helper.record_bead(ticket, matches[0]):
+                made[ticket.id] = matches[0]
             continue
         bead = helper.new_bead(facts, run, epic, ticket)
         if bead:

@@ -92,6 +92,29 @@ def grow_dag(root, *rows):
 
 
 @pytest.mark.pure
+def test_status_names_a_missing_live_bead_without_replacing_its_id(root, bd, capsys):
+    dispatch(root)
+    bead = fields(root, "b")["Bead"]
+    del bd.beads[bead]
+    todo.settle_beads(drive(root))
+    assert fields(root, "b")["Bead"] == bead
+    assert bead not in beads(bd)
+    assert f"recorded Bead {bead} is missing" in capsys.readouterr().err
+
+
+@pytest.mark.pure
+def test_status_recovers_the_existing_bead_after_an_interrupted_append(root, bd):
+    dispatch(root)
+    grow_dag(root, "C")
+    epic = epic_of(bd)
+    spec = f"{TICKETS}c.md"
+    first = beads_steps.ticket(bd, epic, spec, "C: C").bead
+    todo.settle_beads(drive(root))
+    assert fields(root, "c")["Bead"] == first
+    assert [key for key, row in beads(bd).items() if row.get("spec_id") == spec] == [first]
+
+
+@pytest.mark.pure
 def test_status_makes_the_bead_a_new_ticket_lacks(root, bd, capsys):
     dispatch(root)
     grow_dag(root, "C")
@@ -269,7 +292,7 @@ def test_another_plans_epic_gets_none_of_this_settles_writes(root, bd, capsys):
     made = {name: beads_steps.ticket(bd, other, f"{TICKETS}{name}.md", f"Other {name}").bead
             for name in ("a", "b", "c")}
     for name in ("a", "b"):
-        edit(ticket(root, name), "Stage: NEW", f"Stage: NEW\nBead: {made[name]}")
+        edit(ticket(root, name), "Stage: NEW", f"Stage: CANCELLED\nBead: {made[name]}")
     before = bd.export()
     todo.settle_beads(drive(root))
     err = capsys.readouterr().err
