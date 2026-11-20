@@ -119,6 +119,8 @@ A test that works in a copy of the checkout takes it with `impact.copy_checkout(
 `test-impact prove` runs each unit with every file it is not recorded to read scrambled and fails one that notices; run it after changing how a test reaches its files.
 Push gate: a pre-push hook (`utils/tools/push_gate.py`) fetches origin/main and requires a non-main pushed commit to contain it (offline it warns and uses the local origin/main), then lets it through when no test-impact unit is stale for the pushed commit; otherwise it wants a finished longrun log for the pushed tree in this checkout's `.agent-local/logs`, by the rules that follow.
 A second pre-push hook prints CCD and NCCD against `origin/main` (`coupling --against origin/main`) and fails a new loop, or a rise in NCCD that comes with a new link carrying no `link-ok:` reason.
+`dt hooks` installs the pre-push hooks on macOS and on native Linux (there it needs `pre-commit` and a working `gitleaks`); a `pre-push` hook already in place is kept as `pre-push.legacy` and runs first.
+In WSL it installs none, so a WSL push is not gated: Git for Windows can share the hooks directory, and the hook records its installer's Python (`docs/windows/commits.md`).
 That log is of `tests/run.sh --fast` (`longrun.sh start fast -- tests/run.sh --fast`) or of `--strict`.
 A failing log counts only when every test failure is listed, with a reason, follow-up and a `review_by` date at most 30 days ahead, in `tests/known-failures.toml`; past its date an entry excuses nothing (unused, it only warns), so renew it after a re-check or remove it.
 Staged `gh pr merge` commands also require the PR head to contain its base; merges clicked in the GitHub web UI are not checked.

@@ -29,7 +29,11 @@ linux_agent_sync() {
   echo "MCP bindings: reconcile native entries using docs/secrets-summary.md; no automatic rewrite"
 }
 
-linux_git_hooks() { # dt hooks, through utils/lib/admin.sh
+linux_git_hooks() { # dt hooks, through utils/lib/admin.sh, which names the profile (linux or wsl)
+  local push=()
+  # Only native Linux gets the pre-push hook. A WSL checkout can share its hooks directory with Git for
+  # Windows, and the hook records this Python's path (docs/windows/commits.md).
+  [[ ${1:-} != linux ]] || push=(--hook-type pre-push)
   command -v pre-commit >/dev/null || { linux_layer_failure 'pre-commit is required for dt hooks'; return 1; }
   command -v gitleaks >/dev/null && gitleaks version >/dev/null || {
     linux_layer_failure 'working Linux gitleaks is required for dt hooks'; return 1;
@@ -38,7 +42,9 @@ linux_git_hooks() { # dt hooks, through utils/lib/admin.sh
   # that holds this script, so its existence is not probed here.
   [[ -e $REPO/.git ]] || return 0
   if ((DRY)); then echo "[dry-run] pre-commit install in $REPO";
-  elif ! (cd "$REPO" && pre-commit install --hook-type pre-commit --hook-type post-merge --hook-type post-rewrite); then
+  # No --overwrite: pre-commit keeps a hook it did not write as <hook>.legacy and runs it first.
+  elif ! (cd "$REPO" && pre-commit install --hook-type pre-commit ${push[@]+"${push[@]}"} \
+      --hook-type post-merge --hook-type post-rewrite); then
     linux_layer_failure "pre-commit install failed in $REPO"; return 1
   fi
 }

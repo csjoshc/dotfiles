@@ -196,26 +196,51 @@ class LayersTests(unittest.TestCase):
         self.assertNotEqual(self.run_layer("HOOKS=1; wsl_agent_hooks").returncode, 0)
         self.assertEqual(settings.read_text(), "invalid")
 
-    def test_git_hooks_require_gitleaks_and_propagate_installer_failure(self):
+    def hook_tools(self, gitleaks="echo 8.30.1"):
+        """A pre-commit that logs its arguments to the returned file, and a gitleaks, alone on PATH."""
         tools = self.base / "bin"
         tools.mkdir()
         marker = self.base / "hook-calls"
-        precommit = tools / "pre-commit"
-        precommit.write_text('#!/bin/bash\nprintf "%s\\n" "$@" >> "$HOOK_MARKER"\nexit "${HOOK_FAIL:-0}"\n')
-        precommit.chmod(0o755)
-        gitleaks = tools / "gitleaks"
-        gitleaks.write_text('#!/bin/bash\nexit 127\n')
-        gitleaks.chmod(0o755)
+        (tools / "pre-commit").write_text('#!/bin/bash\nprintf "%s\\n" "$@" >> "$HOOK_MARKER"\nexit "${HOOK_FAIL:-0}"\n')
+        (tools / "gitleaks").write_text(f'#!/bin/bash\n{gitleaks}\n')
+        for tool in tools.iterdir():
+            tool.chmod(0o755)
         self.env.update(PATH=str(tools) + ":/usr/bin:/bin", HOOK_MARKER=str(marker))
+        return marker
+
+    def test_git_hooks_require_gitleaks_and_propagate_installer_failure(self):
+        marker = self.hook_tools(gitleaks="exit 127")
         self.assertNotEqual(self.run_layer("linux_git_hooks").returncode, 0)
         self.assertFalse(marker.exists())
-        gitleaks.write_text('#!/bin/bash\necho 8.30.1\n')
-        gitleaks.chmod(0o755)
+        (self.base / "bin/gitleaks").write_text('#!/bin/bash\necho 8.30.1\n')
         self.assertEqual(self.run_layer("linux_git_hooks").returncode, 0)
         self.assertEqual(marker.read_text().splitlines(), ["install", "--hook-type", "pre-commit", "--hook-type",
                                                            "post-merge", "--hook-type", "post-rewrite"])
         self.env["HOOK_FAIL"] = "9"
         self.assertNotEqual(self.run_layer("linux_git_hooks").returncode, 0)
+
+    def test_dt_hooks_adds_the_push_gate_on_native_linux_and_leaves_wsl_as_it_was(self):
+        marker = self.hook_tools()
+        # The kernel release is what tells WSL from native Linux; every other uname question goes to the real one.
+        uname = self.base / "bin/uname"
+        uname.write_text(f'#!/bin/sh\n[ "$1" = -r ] && exec echo "$KERNEL"\nexec {shutil.which("uname")} "$@"\n')
+        uname.chmod(0o755)
+        wsl = ["install", "--hook-type", "pre-commit", "--hook-type", "post-merge", "--hook-type", "post-rewrite"]
+        native = ["install", "--hook-type", "pre-commit", "--hook-type", "pre-push", "--hook-type", "post-merge",
+                  "--hook-type", "post-rewrite"]
+
+        def dt_hooks(kernel, *flags):
+            marker.unlink(missing_ok=True)
+            result = subprocess.run(["bash", str(self.repo / "utils/lib/admin.sh"), *flags, "hooks"],
+                                    env=dict(self.env, KERNEL=kernel), capture_output=True, text=True)
+            self.assertEqual(result.returncode, 0, result.stderr)
+            return marker.read_text().splitlines() if marker.exists() else []
+
+        for kernel, expected in (("6.8.0-45-generic", native), ("6.6.87.2-microsoft-standard-WSL2", wsl),
+                                 ("4.4.0-19041-Microsoft", wsl)):
+            with self.subTest(kernel=kernel):
+                self.assertEqual(dt_hooks(kernel), expected)
+                self.assertEqual(dt_hooks(kernel, "--dry-run"), [], "a dry run installs nothing")
 
 
 if __name__ == "__main__":
