@@ -1,17 +1,20 @@
 """The three loopback listeners: their sweeps and watchers, the handover onto changed code, and `listen`,
 which pairs each port with its handler. The handlers are in routes/ (api.py, shell.py, frame.py), with
-what the three share in routes/common.py and what a board's shell posts in routes/board_posts.py. What
-they do with a request for a thread is in deliver.py.
+what the three share in routes/common.py, what a board's shell posts in routes/board_posts.py, and what a
+doc's shell reads and saves, with the `doc` event, in routes/doc_edit.py. What they do with a request for
+a thread is in deliver.py.
 
 API (7530): bearer token on every request — the fix for ah's open control plane.
-Shell (7531): signed page ids are capabilities for their own thread only. A markdown doc is on
-127.0.0.1; an HTML page or an app is on its own hostname, `<page id>.localhost`, and answers under
-no other. Under `localhost` it answers the passkey window's two routes alone (passkey.py).
+Shell (7531): signed page ids are capabilities for their own thread only, and a markdown doc's for
+its one file as well. A markdown doc is on 127.0.0.1; an HTML page or an app is on its own hostname,
+`<page id>.localhost`, and answers under no other. Under `localhost` it answers the passkey window's
+two routes alone (passkey.py).
 Content (7532): what a frame loads, under that same hostname: an HTML page's directory (content.py),
 or a running app, each request sent on to it (transport.py).
 Client→server is POST; server→client is SSE (thread updates, doc re-renders, reloads).
 State is swept at start and hourly (sweep_stale): dead sessions, pages of removed files
-and quiet threads are reaped, and journals no page or binding names are deleted.
+and quiet threads are reaped, and journals no page or binding names are deleted, as are the copies
+edit.py kept of a doc before its first save, once older than 30 days.
 Every board among the pages is refreshed every few minutes (sweep_boards), open or not.
 When its code on disk changed and no request and no agent's turn is in flight, the server hands its
 listening sockets to a process running the new code and leaves once that one serves (restart_when_idle).
@@ -38,6 +41,7 @@ from avlib import (
     board,
     core,
     deliver,
+    edit,
     harness,
     registry,
     render,
@@ -45,7 +49,7 @@ from avlib import (
     subjects,
     threads,
 )
-from avlib.routes import api, board_posts, common, frame, shell
+from avlib.routes import api, board_posts, common, doc_edit, frame, shell
 from avlib.routes.common import VERSION
 
 # --- watchers: doc mtime -> re-render; page dir mtime -> reload -------------------
@@ -94,7 +98,7 @@ def watch_loop() -> None:
                         _WATCHED[page_id] = mtime
                     elif _WATCHED[page_id] != mtime:
                         _WATCHED[page_id] = mtime
-                        deliver.publish(core.sign(page_id), "doc", {"html": render.render_markdown(path)})
+                        doc_edit.publish(page_id, path)
                 else:
                     mtime = _dir_mtime(path.parent)
                     if _WATCHED.get(page_id) is None:
@@ -166,8 +170,8 @@ def _session_gone(session_id: str, row: dict[str, Any]) -> bool:
 
 def sweep_stale(now: float) -> dict[str, int]:
     """Reap state nothing live uses: sessions gone past STALE_SECONDS, pages whose file
-    is gone or whose thread went quiet past it, and journals no page or binding names that
-    went quiet past it too.
+    is gone or whose thread went quiet past it, journals no page or binding names that
+    went quiet past it too, and the copies kept before a doc's first save that are older than it.
     deliver.show() touches the journal when a page opens, so its mtime is the thread's last
     activity — its birth when no one has spoken on it."""
     stale = now - STALE_SECONDS
@@ -200,7 +204,8 @@ def sweep_stale(now: float) -> dict[str, int]:
             if f.is_file() and f.suffix == ".jsonl" and f.name not in names and f.stat().st_mtime < stale:
                 f.unlink()
                 journals += 1
-    return {"sessions": len(dead), "pages": len(pages_dead), "journals": journals}
+    copies = edit.sweep_copies(stale)
+    return {"sessions": len(dead), "pages": len(pages_dead), "journals": journals, "copies": copies}
 
 
 # --- a restart onto changed code ---------------------------------------------------
@@ -371,7 +376,10 @@ def serve(inherited: Sequence[int] = (), serving: Callable[[], None] = lambda: N
     sweep_interrupted()
     reaped = sweep_stale(time.time())
     if any(reaped.values()):
-        print(f"av: swept {reaped['sessions']} sessions, {reaped['pages']} pages, {reaped['journals']} journals")
+        print(
+            f"av: swept {reaped['sessions']} sessions, {reaped['pages']} pages, {reaped['journals']} journals, "
+            f"{reaped['copies']} copies"
+        )
     try:
         _RETIRED.wait()
     except KeyboardInterrupt:

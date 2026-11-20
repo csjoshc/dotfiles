@@ -2,11 +2,13 @@
 
 A URL under /p/<signed id> is a capability for that page's thread alone, and answers under the page's
 own host only (`Page._subject`): 127.0.0.1 for a markdown doc, the page's hostname for an HTML page or
-an app. Under `localhost` the listener answers the passkey window's two routes and nothing else
-(`Page._passkey`, passkey.py). A GET is the shell page, a file beside the page's file, a client file
-or the event stream. A POST is taken from the page's own shell alone (`_from_its_shell`): a request for
-the thread, or a route of `_POSTS`, which are a board's POSTs (board_posts.py) and the choice of theme
-(common.py).
+an app. A markdown doc's URL is a capability for its one file as well: whoever holds it can read and
+change that file (doc_edit.py). Under `localhost` the listener answers the passkey window's two routes
+and nothing else (`Page._passkey`, passkey.py). A GET is the shell page, a file beside the page's file,
+a client file, the event stream, or a doc's text and revision (`/source`), answered to the page's own
+shell alone. A POST is taken from the page's own shell alone (`_from_its_shell`): a request for the
+thread, or a route of `_POSTS`, which are a board's POSTs (board_posts.py), a save of one block of a
+doc (`/save`, doc_edit.py) and the choice of theme (common.py).
 """
 
 from __future__ import annotations
@@ -19,7 +21,7 @@ from pathlib import Path
 from typing import Any
 
 from avlib import act, content, core, deliver, pages, passkey, registry, render, subjects
-from avlib.routes import common
+from avlib.routes import common, doc_edit
 from avlib.routes.board_posts import (
     _changes,
     _create,
@@ -54,6 +56,7 @@ _POSTS: dict[str, Callable[[str, dict[str, Any]], dict[str, Any]]] = {
     "/pull": _pull,
     "/register": _register,
     "/reply": _reply,
+    "/save": doc_edit.save,
     "/start-plan": lambda row, body: _plan(row, body, act.start_plan),
     "/theme": lambda row, body: _choose(body),
 }
@@ -153,6 +156,8 @@ class Page(_Handler):
             return self._asset(Path(subject.path).parent, rest[len("/asset/") :])
         if rest.startswith("/client/"):
             return self._asset(common.CLIENT, rest[len("/client/") :])
+        if rest == "/source":
+            return self._source(row)
         if rest in ("", "/"):
             query = urllib.parse.parse_qs(urllib.parse.urlparse(self.path).query)
             chat = query.get("chat", ["on"])[0] != "off"
@@ -164,16 +169,35 @@ class Page(_Handler):
                 # The page is told it shows an app: it opens in normal use, and its comments keep their route.
                 address = _frame_address(signed, at)
                 return self._html(pages.framed_page(subjects.shown(subject), address, signed, chat, app=True, theme=theme()))
-            path = Path(subject.path)
-            try:
-                if render.kind_of(path) == "doc":
-                    return self._html(pages.doc_page(path.name, render.render_markdown(path), signed, chat, theme()))
-                address = _frame_address(signed, f"/{urllib.parse.quote(path.name)}")
-                steps = act.CLIENT if _is_board(row) else None
-                return self._html(pages.framed_page(path.name, address, signed, chat, steps=steps, theme=theme()))
-            except (OSError, RuntimeError, ValueError) as e:
-                return self._reject(500, str(e))
+            return self._file_page(signed, row, Path(subject.path), chat)
         return self._reject(404, "not found")
+
+    def _file_page(self, signed: str, row: str, path: Path, chat: bool) -> None:
+        """The shell page of a file: a markdown doc rendered, or the frame of an HTML page."""
+        try:
+            if render.kind_of(path) == "doc":
+                return self._html(pages.doc_page(path.name, render.render_markdown(path), signed, chat, theme()))
+            address = _frame_address(signed, f"/{urllib.parse.quote(path.name)}")
+            steps = act.CLIENT if _is_board(row) else None
+            return self._html(pages.framed_page(path.name, address, signed, chat, steps=steps, theme=theme()))
+        except (OSError, RuntimeError, ValueError) as e:
+            return self._reject(500, str(e))
+
+    def _source(self, row: str) -> None:
+        """GET /source: a markdown doc's text and revision, for its page's own shell alone. A GET to its own
+        origin carries no Origin and no JSON body for _from_its_shell to read, so what the browser says of
+        the request is the check: a page of another origin cannot ask as this one. No header of the answer
+        lets one read it."""
+        if self.headers.get("Sec-Fetch-Site") != "same-origin":
+            return self._reject(403, "only the page's own shell reads its source")
+        try:
+            answer = doc_edit.source(row)
+        except ValueError as e:
+            return self._reject(404, str(e))
+        self.send_response(200)
+        self.send_header("Content-Type", "application/json")
+        self.end_headers()
+        self.wfile.write(json.dumps(answer).encode())
 
     def _asset(self, root: Path, rel: str) -> None:
         target = _file_in(root, rel)

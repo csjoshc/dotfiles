@@ -259,7 +259,7 @@ The user drafts comments and sends them together, so expect several requests in 
 
 ## Limits
 
-Known limits, an app's first and then a file's.
+Known limits: an app's first, then a file's, then those of a markdown doc edited from its page.
 When one applies, tell the user which.
 
 - An app on `https` or on another machine opens without comments.
@@ -274,3 +274,8 @@ When one applies, tell the user which.
 - An HTML page cannot show an HTML file of its own directory in an `iframe`.
 - A file beside an HTML page is at `<name>`.
 - A file beside a markdown doc is at `asset/<name>`: `![chart](chart.png)` shows a broken image and `![chart](asset/chart.png)` works.
+- A doc page's URL can write its file: whoever holds the URL can change that markdown file through the page.
+- A save from the page keeps the file's byte-order mark, its final newline or the lack of one, its line endings and its mode.
+- A save writes a new file over the old one, so the file gets a new inode: a hard link elsewhere keeps the old bytes, the owner becomes the server's user, and extended attributes are not carried over.
+- Before the first save of a file in a server run, its bytes are copied to `backups/` in av's state directory (`~/.local/state/av`): one copy a file, deleted once it is older than 30 days, and no page shows it.
+- The page's VS Code link names a path on the server's machine: on a page viewed from another machine, the viewer's own VS Code is asked for that path and opens no file of the server's.
