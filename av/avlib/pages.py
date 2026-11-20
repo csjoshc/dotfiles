@@ -411,31 +411,80 @@ _SANDBOX = (
 )
 
 
-def _shell(title: str, subject_html: str, signed_id: str, chat: bool, steps: dict | None = None, theme: str = "") -> str:
+# What a riddle note's page adds to the shell's stylesheet; every other rule of the layout is the built
+# client's. The body is a block there, not the row it is on other pages, so the regions follow each other
+# down the page in the document's order: in a row the thoughts' region takes its width from the note, and
+# with no client built its one sentence left the note 159 px of a 600 px window. The panel and the comment
+# box stay in the document, since the client reads their elements, and are not shown: the layout has its
+# own bar for a message and its own menu for a selection. !important, because the client opens the comment
+# box by its style attribute when a reload brings back a comment that was being typed, and no plain rule is
+# above that.
+_RIDDLE_CSS = """.av-riddle { display: block; }
+.av-riddle :is(#av-panel, #av-comment) { display: none !important; }
+"""
+# What the thoughts' region says on a riddle note's page when no client is built to draw them.
+_NOT_BUILT = "The riddle layout is not built: run dt up av-runtime."
+
+
+def _built(signed_id: str, client: dict) -> str:
+    """The tags that load the built client's layout: a stylesheet link for each name under `css` of its entry
+    in the build's manifest, and one module script for its `file`, each under the page's /web/
+    (routes/riddle_web.py). The page id is quoted as the shell's own tag quotes it. A name is quoted with its
+    slashes kept: a built file loads the ones beside it by addresses relative to its own."""
+    web = f"/p/{urllib.parse.quote(signed_id, safe='')}/web/"
+    links = "".join(f'<link rel="stylesheet" href="{web}{urllib.parse.quote(name)}">\n' for name in client.get("css", []))
+    return f'{links}<script type="module" src="{web}{urllib.parse.quote(client["file"])}"></script>\n'
+
+
+def _shell(
+    title: str, subject_html: str, signed_id: str, chat: bool, steps: dict | None = None, theme: str = "",
+    riddle: str | None = None,
+) -> str:
     """The shell page around what it shows. The title is a file's name or an app's URL: text, never markup.
     Every page opens with the Comment toggle off: reading, selecting to copy and clicking are the
     page's own until `c` or the toggle says a comment is meant.
     `theme` is the choice the server holds for every page, light or dark, or "" for none. It is on the
     root, where the palette reads it (colour_variables), so the page is in it from its first paint and
-    the client finds it there."""
+    the client finds it there.
+    `riddle` is given for a riddle note's page alone: the tags of the layout's built client, "" with none
+    built. They are in the head: the layout's styles are there at the first paint, and its module runs
+    ahead of the shell's client, so it listens before that opens the page's event stream."""
     panel = _PANEL_HTML.format(hidden="" if chat else ' class="av-hidden"')
     root = f'<html data-av-theme="{escape(theme)}">\n' if theme else ""
+    style, tags, body = (_css(), "", "av-body") if riddle is None else (_css() + _RIDDLE_CSS, riddle, "av-body av-riddle")
     return f"""<!doctype html>
 {root}<meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>{escape(title)}</title>
-<style>{_css()}</style>
-<body class="av-body">
+<style>{style}</style>
+{tags}<body class="{body}">
 {subject_html}
 {panel}
 {_client(signed_id, steps)}
 """
 
 
-def doc_page(title: str, body_html: str, signed_id: str, chat: bool = True, theme: str = "") -> str:
-    """The shell of a markdown doc, with the doc's rendered text in it and the layer its marks are drawn in."""
+def doc_page(
+    title: str, body_html: str, signed_id: str, chat: bool = True, theme: str = "", riddle: bool = False,
+    client: dict | None = None,
+) -> str:
+    """The shell of a markdown doc, with the doc's rendered text in it and the layer its marks are drawn in.
+
+    `riddle` says the doc is a riddle note, whose page has the layout's frame: five empty regions around the
+    note, for the setup bar, the thoughts, the marks of their passages, the menu and the message bar. The
+    shell's client rewrites the note's own region on every `doc` event, so nothing of the layout is in it.
+    `client` is the layout's entry of the build's manifest, which names the files that draw into the
+    regions, or None when no client is built: the thoughts' region then says so, and the note still reads."""
     subject = f'<main class="av-doc">{body_html}</main><div class="av-marks"></div>'
-    return _shell(title, subject, signed_id, chat, theme=theme)
+    if not riddle:
+        return _shell(title, subject, signed_id, chat, theme=theme)
+    frame = f"""<header id="rd-setup" aria-label="Setup"></header>
+{subject}
+<aside id="rd-margin" aria-label="Thoughts">{"" if client else _NOT_BUILT}</aside>
+<div id="rd-marks" aria-hidden="true"></div>
+<div id="rd-menu"></div>
+<footer id="rd-bar" aria-label="Message"></footer>"""
+    return _shell(title, frame, signed_id, chat, theme=theme, riddle=_built(signed_id, client) if client else "")
 
 
 def framed_page(
