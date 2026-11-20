@@ -282,6 +282,33 @@ return {
     assert out["saved"] == ["f" * 64, "e" * 64]
 
 
+def test_a_4xx_answer_forgets_the_revision(run_node):
+    out = run_node(
+        PRELUDE
+        + """
+const MOVED = "e".repeat(64);
+// A first post answered with a 4xx; then "Try again" after file.rev moved.
+const run = async (status) => {
+  const page = await open();
+  page.set(stateWith(REV, { ...saving }));
+  await flush();
+  const first = JSON.parse(page.requests[1].options.body).rev;
+  page.requests[1].resolve(response(status, null, "the route's own answer"));
+  await flush();
+  page.set(stateWith(MOVED, { ...saving }));
+  await flush();
+  return [first, JSON.parse(page.requests[2].options.body).rev];
+};
+return { badBody: await run(400), forbidden: await run(403), missing: await run(404) };
+"""
+    )
+    # The route answers a 4xx before it looks at the file, so no landed save can hide
+    # behind one: the next post of that save carries the revision the page drew by then.
+    assert out["badBody"] == ["f" * 64, "e" * 64]
+    assert out["forbidden"] == ["f" * 64, "e" * 64]
+    assert out["missing"] == ["f" * 64, "e" * 64]
+
+
 def test_a_gone_box_forgets_its_revision(run_node):
     # red-first: exempt pins a rule the module already keeps (the kept revision is forgotten
     # when the box is gone); it is here so a change cannot drop it.

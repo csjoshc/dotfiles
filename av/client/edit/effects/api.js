@@ -6,8 +6,9 @@
 // id) and `io.drawn` (the revision the page had drawn at load) are handed in.
 //
 // The state keeps no revision for a box, so this module keeps the `file.rev` of a save's first post
-// and sends it with every later post of that save. It is forgotten when the route answers, with ok
-// or with a refusal, and when the box is gone: only a post that got no answer is sent again with
+// and sends it with every later post of that save. It is forgotten when the route answers — ok, a
+// refusal, or a 4xx, which the route sends before it looks at the file — and when the box is gone:
+// only a post with no answer (nothing back, a 5xx, a 200 the page cannot read) is sent again with
 // it, so a "Try again" after a lost answer still names the revision the page drew, and the route
 // tells a save that landed from a fresh one.
 
@@ -53,8 +54,9 @@ export function start(store, io) {
   };
 
   // A response read: its status decides how it is read further, and `settle` gets the one action it
-  // makes and whether the route answered the save — with ok or with a refusal. Every other end of a
-  // post (a 5xx, a 4xx, a body the page cannot read, no server at all) is a post with no answer.
+  // makes and whether the route answered the save — ok or a refusal out of a 200, or a 4xx, which
+  // the route sends before it looks at the file, so no landed save can hide behind one. Every other
+  // end of a post (a 5xx, a body the page cannot read, no server at all) is a post with no answer.
   const read = (r, settle) => {
     if (r.status === 200) {
       r.json().then(
@@ -68,8 +70,8 @@ export function start(store, io) {
     }
     if (r.status >= 400 && r.status < 500) {
       r.text().then(
-        (text) => settle(failed(text.trim() || `the server answered ${r.status}`), false),
-        () => settle(failed(`the server answered ${r.status}`), false),
+        (text) => settle(failed(text.trim() || `the server answered ${r.status}`), true),
+        () => settle(failed(`the server answered ${r.status}`), true),
       );
       return;
     }
