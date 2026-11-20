@@ -206,14 +206,27 @@ class LayersTests(unittest.TestCase):
         gitleaks = tools / "gitleaks"
         gitleaks.write_text('#!/bin/bash\nexit 127\n')
         gitleaks.chmod(0o755)
-        self.env.update(PATH=str(tools) + ":/usr/bin:/bin", HOOK_MARKER=str(marker))
+        uname = tools / "uname"
+        uname.write_text('#!/bin/bash\necho 6.12.0-generic\n')
+        uname.chmod(0o755)
+        self.env.update(PATH=str(tools) + ":/usr/bin:/bin", HOOK_MARKER=str(marker),
+                        WSL_DISTRO_NAME="", WSL_INTEROP="", BOOTSTRAP_WSL_WINDOWS_HOST="")
         self.assertNotEqual(self.run_layer("linux_git_hooks").returncode, 0)
         self.assertFalse(marker.exists())
         gitleaks.write_text('#!/bin/bash\necho 8.30.1\n')
         gitleaks.chmod(0o755)
         self.assertEqual(self.run_layer("linux_git_hooks").returncode, 0)
-        self.assertEqual(marker.read_text().splitlines(), ["install", "--hook-type", "pre-commit", "--hook-type",
-                                                           "post-merge", "--hook-type", "post-rewrite"])
+        self.assertEqual(marker.read_text().splitlines(), [
+            "install", "--hook-type", "pre-commit", "--hook-type", "pre-push",
+            "--hook-type", "post-merge", "--hook-type", "post-rewrite",
+        ])
+        marker.unlink()
+        uname.write_text('#!/bin/bash\necho 6.6.87.2-microsoft-standard-WSL2\n')
+        self.assertEqual(self.run_layer("linux_git_hooks").returncode, 0)
+        self.assertEqual(marker.read_text().splitlines(), [
+            "install", "--hook-type", "pre-commit",
+            "--hook-type", "post-merge", "--hook-type", "post-rewrite",
+        ])
         self.env["HOOK_FAIL"] = "9"
         self.assertNotEqual(self.run_layer("linux_git_hooks").returncode, 0)
 

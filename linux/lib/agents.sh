@@ -37,8 +37,24 @@ linux_git_hooks() { # dt hooks, through utils/lib/admin.sh
   # A tar export has files but no .git and gets no hooks; the pre-commit config ships in every checkout
   # that holds this script, so its existence is not probed here.
   [[ -e $REPO/.git ]] || return 0
-  if ((DRY)); then echo "[dry-run] pre-commit install in $REPO";
-  elif ! (cd "$REPO" && pre-commit install --hook-type pre-commit --hook-type post-merge --hook-type post-rewrite); then
+  if ((DRY)); then
+    echo "[dry-run] pre-commit install in $REPO"
+    return
+  fi
+
+  local release
+  local hooks=(--hook-type pre-commit)
+  release=$(uname -r) || return
+  # WSL and Windows Git may share the hook directory and use different Python interpreters.
+  case ${release,,} in
+    *microsoft*|*wsl*) ;;
+    *)
+      if [[ -z ${WSL_DISTRO_NAME:-}${WSL_INTEROP:-}${BOOTSTRAP_WSL_WINDOWS_HOST:-} ]]; then
+        hooks+=(--hook-type pre-push)
+      fi ;;
+  esac
+  hooks+=(--hook-type post-merge --hook-type post-rewrite)
+  if ! (cd "$REPO" && pre-commit install "${hooks[@]}"); then
     linux_layer_failure "pre-commit install failed in $REPO"; return 1
   fi
 }
