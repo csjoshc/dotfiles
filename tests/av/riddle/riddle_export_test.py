@@ -51,6 +51,58 @@ def test_with_thoughts_each_quote_and_its_messages_follow_a_rule():
     assert export.markdown(NOTE, THOUGHTS, True) == EXPORTED
 
 
+def test_the_note_itself_is_exported_as_it_is():
+    # red-first: exempt the note went out as it is before a thought's text was escaped, and still must
+    note = ("---\ntitle: a *note*\n---\n\n# Heading\n\n- [x] done & <b>dusted</b>\n1. `code`, ~~gone~~\n\n"
+            "> [a link](https://host/?q=1) \\* ![x](y.png)\n")
+    assert export.markdown(note, THOUGHTS, True).startswith(f"{note}\n---\n\n> The new search is faster\n\n")
+    assert export.markdown(note, THOUGHTS, False) == note
+
+
+@pytest.mark.parametrize(("text", "written"), [
+    pytest.param("*slanted*, **bold** and _so_", r"\*slanted\*, \*\*bold\*\* and \_so\_", id="emphasis"),
+    pytest.param("`code`", r"\`code\`", id="code span"),
+    pytest.param("```sh", r"\`\`\`sh", id="fence"),
+    pytest.param("~~~", r"\~\~\~", id="fence of tildes"),
+    pytest.param("[the plan](plan.md)", r"\[the plan\](plan.md)", id="link"),
+    pytest.param("![x](y.png)", r"!\[x\](y.png)", id="image"),
+    pytest.param("<script>alert(1)</script>", r"\<script>alert(1)\</script>", id="raw HTML"),
+    pytest.param("&amp; &#35;", r"\&amp; \&#35;", id="entity"),
+    pytest.param("# Heading", r"\# Heading", id="heading"),
+    pytest.param("> quote", r"\> quote", id="block quote"),
+    pytest.param("- item", r"\- item", id="list of dashes"),
+    pytest.param("+ item", r"\+ item", id="list of pluses"),
+    pytest.param("* item", r"\* item", id="list of stars"),
+    pytest.param("1. item", r"1\. item", id="numbered list"),
+    pytest.param("2) item", r"2\) item", id="numbered list with a bracket"),
+    pytest.param("---", r"\---", id="rule"),
+    pytest.param("***", r"\*\*\*", id="rule of stars"),
+    pytest.param("===", r"\===", id="setext underline"),
+    pytest.param("| a | b |", r"\| a \| b \|", id="table row"),
+    pytest.param(":-:", r"\:-:", id="second row of a table"),
+    pytest.param("~~gone~~", r"\~\~gone\~\~", id="strikethrough"),
+    pytest.param(r"a \* b", r"a \\\* b", id="backslash"),
+    # cmark-gfm links these two from the source and would show a backslash inside one, so neither stays a link.
+    pytest.param("https://host/a_b", r"https\://host/a\_b", id="address"),
+    pytest.param("www.host.test, WWW.HOST.TEST", r"www\.host.test, WWW\.HOST.TEST", id="address with no scheme"),
+    pytest.param("    code", "&#32;   code", id="indented"),
+    pytest.param("\tcode", "&#9;code", id="indented by a tab"),
+    # cmark-gfm takes these two for blanks before the second row of a table.
+    pytest.param("\v-", "&#11;-", id="behind a vertical tab"),
+    pytest.param("\f:-:", "&#12;:-:", id="behind a form feed"),
+    pytest.param("one\ntwo", "one\\\ntwo", id="two lines"),
+    pytest.param("one\r\n\r\n \n# two\n", "one\\\n\\# two", id="a run of line ends"),
+    pytest.param('3.5 ms - or 40% (about) - at a+b=c: "more"; yes!',
+                 '3.5 ms - or 40% (about) - at a+b=c: "more"; yes!', id="no mark"),
+])
+def test_each_mark_is_written_so_it_shows_as_text(text: str, written: str) -> None:
+    thoughts = [{"id": 1, "quote": None, "lines": "", "state": "open",
+                 "messages": [{"by": "you", "text": text}, {"by": "riddle", "text": text}]}]
+    assert export.markdown("the note\n", thoughts, True) == (
+        f"the note\n\n---\n\n**You:** {written}\n\n**riddle:** {written}\n"
+    )
+
+
 def test_a_dismissed_thought_is_left_out():
     thoughts: list[dict] = [
         {"id": 1, "quote": "old words", "lines": "1", "state": "dismissed",
@@ -65,7 +117,7 @@ def test_a_dismissed_thought_is_left_out():
         "the note\n\n---\n\n"
         "> settled words\n\n"
         "**riddle:** resolved stays\n\n"
-        "**You:** about it all\nover two lines\n\n"
+        "**You:** about it all\\\nover two lines\n\n"
         "**riddle:** the whole note\n"
     )
 
