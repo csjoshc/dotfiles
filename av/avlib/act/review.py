@@ -5,11 +5,11 @@ status (`status`) and the task's end (`ended`), put in their lists (hooks.py) by
 The reviewer runs the default harness in `.worktrees/review-<bead>`, a worktree detached at the pull
 request's head: it is on no branch, so nothing it commits lands on the task's, and it is not the
 task's worktree. When its turn ends idle the reviewer is ended, its worktree removed, and the task's
-agent told, once, to fix the findings with pr-fix (`_finish`). A reviewer that fails leaves the task's
-`data["reviews"]` failed with the cause, and Request review is offered again. A Cancel or a merge
-while a review runs ends the reviewer and removes its worktree. Of the act modules it imports hooks,
-lifecycle (the heartbeat and the bounded start), messages (the path a message to the agent takes) and
-press.
+agent told, once, to fix the findings with pr-fix (`_finish`). A reviewer whose turn fails is ended
+too, its worktree removed or kept and named as a finished review's, so the next press starts a
+reviewer again. A Cancel or a merge ends the reviewer the client holds, the record's or one no
+record names, and removes its worktree. Of the act modules it imports hooks, lifecycle (the heartbeat
+and the bounded start), messages (the path a message to the agent takes) and press.
 """
 
 from __future__ import annotations
@@ -123,11 +123,15 @@ def _callbacks(project: Path, changed: Callable[[Path], None]) -> dict[str, Call
 
 def _holding(record: dict, session: str | None) -> acp.Refusal | None:
     """A reviewer's start answered: its session is recorded, or the record of a refused start is
-    dropped. `started` is set either way, so an end that found the record first does not wait on it."""
+    dropped. When the record is already gone — the task's end, or the review's own, took it while the
+    start ran — the reviewer the start opened is ended at once, or nothing would hold it. `started` is
+    set either way, so an end that found the record first does not wait on it."""
     if session is None:
         _REVIEWS.pop(record["key"], None)
-    else:
+    elif record["key"] in _REVIEWS:
         record["session"] = session
+    else:
+        acp.stop(session)
     record["started"].set()
     return None
 
@@ -135,9 +139,9 @@ def _holding(record: dict, session: str | None) -> acp.Refusal | None:
 def status(project: Path, key: str, status: dict | None) -> None:
     """An agent's status changed: a reviewer's turn that ended idle ends the review — the reviewer is
     ended, its worktree removed and the task's agent told, once, on a thread of its own, so this
-    teller's thread waits on neither an end nor a resume. A failure leaves the status to the board,
-    which offers Request review again; an agent that is gone leaves a worktree to remove. Another key,
-    or a reviewer still working, follows nothing."""
+    teller's thread waits on neither an end nor a resume. A turn that failed ends the reviewer the
+    same way but for the tell, so a later press is not refused by an agent still held; an agent that
+    is gone leaves a worktree to remove. Another key, or a reviewer still working, follows nothing."""
     record = _REVIEWS.get((str(project), key))
     if record is None:
         return
@@ -149,7 +153,8 @@ def status(project: Path, key: str, status: dict | None) -> None:
         _REVIEWS.pop((str(project), key), None)
         _clear(project, Path(record["worktree"]))
     elif state == "failed":
-        _REVIEWS.pop((str(project), key), None)
+        if _REVIEWS.pop((str(project), key), None) is not None:
+            threading.Thread(target=_failed, args=(project, record), daemon=True).start()
 
 
 def _finish(project: Path, record: dict) -> None:
@@ -177,17 +182,50 @@ def _finish(project: Path, record: dict) -> None:
     )
 
 
+def _failed(project: Path, record: dict) -> None:
+    """The end of a failed reviewer's turn, on a thread of its own as a finish is: the reviewer is
+    ended once its session is recorded (its start may still be answering it) and its worktree removed
+    as a finished review's is — kept, and named by the next press, when it holds uncommitted work.
+    There is nothing to fix, so the task's agent is not told."""
+    record["started"].wait(lifecycle.START_WAIT)
+    if record["session"]:
+        refused = acp.stop(record["session"])
+        if refused:
+            print(f"av: the reviewer of {record['bead']} was not ended: {refused.said}", flush=True)
+    _clear(project, Path(record["worktree"]))
+
+
 def ended(project: Path, issue: dict, how: str, kept: str) -> list[str]:
     """A Cancel or a merge ended the task: a review of it that still runs ends with it — the reviewer is
     stopped and its worktree removed as a teardown removes one, kept and named when it holds changes.
-    The sentences join the press's answer."""
-    record = _REVIEWS.pop((str(project), f"{issue['id']}{REVIEW}"), None)
-    if record is None:
+    The reviewer is found by the record a press wrote, else by what the client still holds: a record
+    dropped by a failure, or a start still answering, leaves one nothing names. The sentences join the
+    press's answer."""
+    key = f"{issue['id']}{REVIEW}"
+    record = _REVIEWS.pop((str(project), key), None)
+    session = None
+    if record is not None:
+        record["started"].wait(lifecycle.START_WAIT)
+        session = record["session"]
+    held = None
+    if session is None:
+        held = next((a for a in acp.live() if a["bead"] == key and a["project"] == acp._key(project)), None)
+        session = held["session"] if held else None
+    if record is not None:
+        worktree = Path(record["worktree"])
+    elif held is not None:
+        worktree = Path(held["worktree"])
+    else:
         return []
-    record["started"].wait(lifecycle.START_WAIT)
-    refused = acp.stop(record["session"]) if record["session"] else None
-    said = ["Its reviewer was stopped." if refused is None else f"Its reviewer was not stopped: {refused.said}."]
-    why = _clear(project, Path(record["worktree"]))
-    said.append(f"The review worktree at {record['worktree']} was kept: {why}." if why
-                else f"The review worktree at {record['worktree']} was removed.")
+    if session is not None:
+        refused = acp.stop(session)
+        said = ["Its reviewer was stopped." if refused is None else f"Its reviewer was not stopped: {refused.said}."]
+    elif record is not None and not record["started"].is_set():
+        # Its start still answers: the session is ended once it is recorded (_holding).
+        said = ["Its reviewer was still starting: it is stopped once it has started."]
+    else:
+        said = ["Its reviewer was stopped."]
+    why = _clear(project, worktree)
+    said.append(f"The review worktree at {worktree} was kept: {why}." if why
+                else f"The review worktree at {worktree} was removed.")
     return said

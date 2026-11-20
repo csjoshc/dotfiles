@@ -6,13 +6,26 @@ a start that fails. git's review-worktree calls go through act.press._run, which
 """
 
 import shutil
+import threading
 from pathlib import Path
 
 import pytest
-from act_support import URL, Agents, Host, Tracker, meta, opened
+from act_support import URL, Agents, Host, Tracker, meta, opened, owners_passkey
 from avlib import act, board, threads
+from fake_acp import FakeAgent
 
 pytestmark = pytest.mark.pure
+
+
+def _fails(fake: FakeAgent, process) -> dict:
+    """A turn's script that fails the reviewer's turn: what an agent that lost its model answers."""
+    return {"code": -32603, "message": "the model is overloaded"}
+
+
+def _reviewer(agents: Agents, bead: str, **kwargs) -> FakeAgent:
+    """The fake the next reviewer's spawn uses: `agents` makes one per worktree, named for it."""
+    agents.fakes[f"review-{bead}"] = FakeAgent(session=f"sess-review-{bead}", **kwargs)
+    return agents.fakes[f"review-{bead}"]
 
 
 def _git(host: Host, calls: list[list[str]]):
@@ -138,3 +151,85 @@ def test_review_outside_in_review_is_refused(tracker: Tracker, host: Host):
         act.step(tracker.project, "review", bead)
 
     assert len(host.agents) == 1 and list(host.worktrees) == [str(tracker.project / ".worktrees" / bead)]
+
+
+def test_a_review_whose_turn_fails_can_be_asked_again(tracker: Tracker, host: Host, agents: Agents,
+                                                    monkeypatch: pytest.MonkeyPatch):
+    bead = opened(tracker, host, monkeypatch)
+    calls: list[list[str]] = []
+    monkeypatch.setattr(act.press, "_run", _git(host, calls))
+    worktree = tracker.project / ".worktrees" / f"review-{bead}"
+    fake = _reviewer(agents, bead, turns={"Review": _fails})
+    assert act.step(tracker.project, "review", bead).done
+
+    # The failed turn ends the reviewer: the client holds nothing for it, its worktree is gone and
+    # the task offers Request review again.
+    agents.until("the failed reviewer is ended", lambda: agents.status(f"{bead}:review") == {})
+    agents.until("the review worktree is removed", lambda: not worktree.exists())
+    got = board.collect(tracker.project)
+    assert got is not None
+    issue, data = next(i for i in got[1]["issues"] if i["id"] == bead), got[1]
+    assert "review" in board.actions(issue, data)
+
+    answer = act.step(tracker.project, "review", bead)
+
+    assert answer.done and len(fake.spawned) == 2
+
+
+def test_a_failed_review_keeps_a_worktree_with_work_in_it(tracker: Tracker, host: Host, agents: Agents,
+                                                        monkeypatch: pytest.MonkeyPatch):
+    bead = opened(tracker, host, monkeypatch)
+    calls: list[list[str]] = []
+    monkeypatch.setattr(act.press, "_run", _git(host, calls))
+    worktree = tracker.project / ".worktrees" / f"review-{bead}"
+    _reviewer(agents, bead, turns={"Review": _fails})
+    host.dirty[str(worktree)] = ["notes.md"]
+    assert act.step(tracker.project, "review", bead).done
+
+    agents.until("the failed reviewer is ended", lambda: agents.status(f"{bead}:review") == {})
+
+    # Its worktree holds files that are not committed: it stays, and the next press's answer names them.
+    assert worktree.exists()
+    answer = act.step(tracker.project, "review", bead)
+    assert not answer.done and str(worktree) in answer.said and "notes.md" in answer.said
+
+
+def test_cancel_ends_a_reviewer_no_record_names(tracker: Tracker, host: Host, agents: Agents,
+                                                monkeypatch: pytest.MonkeyPatch):
+    bead = opened(tracker, host, monkeypatch)
+    calls: list[list[str]] = []
+    monkeypatch.setattr(act.press, "_run", _git(host, calls))
+    monkeypatch.setattr(act.lifecycle, "START_WAIT", 0.05)
+    # A start that outlasts the wait: the press answered "starting" and the reviewer has no session yet.
+    worktree = tracker.project / ".worktrees" / f"review-{bead}"
+    hold = threading.Event()
+    _reviewer(agents, bead, hold_new=hold)
+    assert act.step(tracker.project, "review", bead).done
+
+    answer = act.step(tracker.project, "cancel", bead)
+
+    assert answer.done and "Its reviewer" in answer.said and f"{worktree} was removed" in answer.said
+    hold.set()
+    agents.until("the reviewer the start left is ended", lambda: agents.status(f"{bead}:review") == {})
+    assert not worktree.exists()
+
+    # A record a failure dropped: the reviewer runs, nothing names it — the same on a merge.
+    host.pulls.clear()
+    bead = tracker.bd.create("one task")
+    assert act.step(tracker.project, "start", bead).done
+    host.origin.add(f"task/{bead}")
+    host.pulls.append({"number": 7, "state": "OPEN", "isDraft": False, "url": URL, "title": "t",
+                       "headRefName": f"task/{bead}"})
+    worktree = tracker.project / ".worktrees" / f"review-{bead}"
+    fake = _reviewer(agents, bead, turns={"Review": lambda fake, process: fake.held()})
+    assert act.step(tracker.project, "review", bead).done
+    agents.until("the reviewer is briefed", lambda: bool(fake.prompts()))
+    agents.until("the review's session is recorded",
+                 lambda: bool(act.review._REVIEWS.get((str(tracker.project), f"{bead}:review"), {}).get("session")))
+    act.review._REVIEWS.pop((str(tracker.project), f"{bead}:review"), None)
+
+    answer = act.merge(tracker.project, bead, 7, owners_passkey())
+
+    assert answer.done and "Its reviewer was stopped." in answer.said
+    assert f"The review worktree at {worktree} was removed." in answer.said
+    assert agents.status(f"{bead}:review") == {} and not worktree.exists()
