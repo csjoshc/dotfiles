@@ -31,11 +31,14 @@ the last closed; once more is closed than it lists, every closed task is also on
 it closed in (`months`), written beside the board like a ticket's page. A month page changes only
 when a task of its month does, and offers no action.
 
-`av board --all` writes the hub: one row for each repo whose board is among av's pages, with its
-counts and a link to that board. The server's board sweep writes it again on its rounds, since its
-counts are of what the sweep leaves. Its link and each page's back to it are shell addresses: a click
-is the shell's to follow in the same tab, a framed page having no way to move the page around it, and
-a modified click opens a tab. The hub has no button that runs a step or opens a merge.
+`av board` and `av board --all` open the one board: the page whose subject is the file the hub
+writes, kept at one address, filtered to a repo's key or whole. A per-repo board's own page redirects
+to it, and its POSTs keep answering where they are. `--all` writes the hub: one row for each repo
+whose board is among av's pages, with its counts and a link to that board, and the server's board
+sweep writes it again on its rounds, since its counts are of what the sweep leaves. Its link and each
+page's back to it are shell addresses: a click is the shell's to follow in the same tab, a framed
+page having no way to move the page around it, and a modified click opens a tab. The hub has no
+button that runs a step or opens a merge.
 """
 
 from __future__ import annotations

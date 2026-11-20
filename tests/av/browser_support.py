@@ -1,25 +1,19 @@
 """The plain helpers, constants and stub scripts the browser test files share (a fixture is shared through
 conftest.py, never through an import)."""
 
-import base64
-import http.client
 import json
-import os
 import shutil
-import socket
 import sys
 import time
-import urllib.parse
 import urllib.request
 from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
-import fixture_upstream
-from avlib import board, core
+from avlib import core
 
 sys.path.insert(0, str(Path(__file__).resolve().parent / "fixtures" / "webauthn"))
-import make_fixtures
+import make_fixtures as make_fixtures  # re-exported: conftest's passkey fixtures read it here
 
 AGENT_BROWSER = shutil.which("agent-browser")
 
@@ -223,24 +217,6 @@ def fold_button(page: Callable) -> tuple[str, ...]:
     return tuple(page("get", "attr", "#av-fold", name)["value"] for name in ("aria-expanded", "aria-label"))
 
 
-ASKED = 1  # the row of a page with an ask button that the test selects to learn the page's bridge is there
-
-
-# The release of p-1, in progress with no lease: the fix beside a quiet task in Needs attention, which the
-# av server runs on a press. What the stub `bd` below writes down for that call, its empty assignee included.
-RELEASE = 'bd update p-1 --status open --assignee "" --force'
-RELEASED = "update p-1 --status open --assignee  --force"
-
-
-def ask_button(button: str = "") -> tuple[str, ...]:
-    """The blocks of a test page with the board's own Release button (a finding's fix) on its first row, or the
-    `button` given, sized to the row, a line of text below it, and the board's own script, which shows on the
-    button what a press came to."""
-    button = button or board.view._ask("release", "p-1", RELEASE)
-    sized = f"<style>button {{ width: 200px; height: {ROW}px; overflow: hidden }}</style>"
-    return sized, f"<div {placed(0)}>{button}</div>", line(ASKED, "Tasks"), f"<script>{board.assets._JS}</script>"
-
-
 # A `bd` for the server the test starts, which is a process of its own: first on its PATH. It holds two
 # beads, p-1 in progress with no lease and tracking pull 7, and p-2 tracking pull 8, and writes the directory and the arguments of every
 # call to a file. With a file `refuses` beside it, it refuses every call but `export` in that file's words.
@@ -288,43 +264,3 @@ case "$1" in
   *) exec %s "$@" ;;
 esac
 """
-
-
-def use_passkey(page: Callable, count: int = 1) -> None:
-    """Answer the challenge of the passkey window the shell opened last with the owner's assertion, as that
-    window posts it: under localhost on the shell port, from its own origin."""
-    address = wait_for(lambda: page("eval", "window.opened.shift()")["result"], "the shell to open the passkey window")
-    host = f"localhost:{core.page_port()}"
-    ticket = address.removeprefix(f"http://{host}/passkey/")
-    assert len(ticket) == 43, address
-    body = json.dumps(make_fixtures.assertion(ticket, origin=f"http://{host}", count=count)).encode()
-    conn = http.client.HTTPConnection(core.HOST, core.page_port(), timeout=5)
-    conn.request("POST", f"/passkey/{ticket}", body,
-                 {"Host": host, "Content-Type": "application/json", "Origin": f"http://{host}", "Sec-Fetch-Site": "same-origin"})
-    assert conn.getresponse().status == 200
-    conn.close()
-
-
-def clipboard_text(page: Callable) -> str:
-    """What the test's Chrome holds on its clipboard, read by the shell's page with the leave a user would give: no
-    page reads it without one. agent-browser has no command for the leave, so it goes to Chrome's DevTools endpoint,
-    whose connection holds it: Chrome forgets the leave once that connection closes. Headless Chrome keeps a
-    clipboard of its own, so the user's is never read."""
-    address = urllib.parse.urlparse(page("get", "cdp-url")["cdpUrl"])
-    with socket.create_connection((address.hostname, address.port), timeout=5) as conn:
-        key = base64.b64encode(os.urandom(16)).decode()
-        conn.sendall((f"GET {address.path} HTTP/1.1\r\nHost: {address.netloc}\r\nUpgrade: websocket\r\nConnection: Upgrade\r\n"
-                      f"Sec-WebSocket-Key: {key}\r\nSec-WebSocket-Version: 13\r\n\r\n").encode())
-        stream = conn.makefile("rb")
-        assert stream.readline().startswith(b"HTTP/1.1 101")
-        while stream.readline() not in (b"\r\n", b""):
-            pass
-        grant = {"permissions": ["clipboardReadWrite"], "origin": page("eval", "location.origin")["result"]}
-        conn.sendall(fixture_upstream.frame(json.dumps({"id": 1, "method": "Browser.grantPermissions", "params": grant}).encode(),
-                                            mask=os.urandom(4)))
-        while got := fixture_upstream.read_frame(stream):
-            answer = json.loads(got[1])
-            if answer.get("id") == 1:
-                assert "error" not in answer, answer
-                return page("clipboard", "read")["text"]
-    raise AssertionError("Chrome closed its DevTools connection before it gave the leave")

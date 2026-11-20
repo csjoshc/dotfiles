@@ -9,7 +9,7 @@ import sys
 from pathlib import Path
 
 import pytest
-from avlib import claude, core, deliver, kinds, passkey, render, threads
+from avlib import board, claude, core, deliver, kinds, passkey, render, threads
 from avlib.routes import common
 from opened import open_page
 from server_support import (
@@ -534,7 +534,10 @@ def ask(verb="claim", bead="p-1", detail="bd update p-1 --claim") -> dict:
     return {"kind": "ask", "text": "Start it", "args": {"verb": verb, "bead": bead, "detail": detail}}
 
 
-def test_an_ask_is_refused_as_an_unknown_kind_on_a_board_too(servers, tmp_path):
+def test_an_ask_is_refused_as_an_unknown_kind_on_a_board_too(servers, tmp_path, monkeypatch):
+    # contract: av/avlib/board/inputs.py, _bd(project, *args) -> str | None: the redirect the board's
+    # page answers makes the one board, whose write reads each repo's tracker; none answers here.
+    monkeypatch.setattr(board.inputs, "_bd", lambda project, *args: None)
     report = tmp_path / "report.html"
     report.write_text("<html><body><p>Sales rose.</p></body></html>")
     for subject in (board_page(tmp_path / "proj"), report):
@@ -550,9 +553,12 @@ def test_an_ask_is_refused_as_an_unknown_kind_on_a_board_too(servers, tmp_path):
         assert page("POST", f"/p/{signed}/request", {"requests": [comment("fine", selection="x"), ask()]}, host)[0] == 400
         assert call(servers, "/api/request", {"path": str(subject), **ask()})[0] == 400
         assert journal.read_bytes() == written
-        # Only the frame of the board says it holds one: the shell takes a press on a board button from no other.
-        _, _, shell = page("GET", f"/p/{signed}/", host=host)
-        assert [("data-board" in frame) for frame in tags(shell.decode(), "iframe")] == [subject != report]
+        # The board's own page now redirects to the one board; a framed page is another file's, and
+        # no frame of one says it holds a board.
+        status, _, shell = page("GET", f"/p/{signed}/", host=host)
+        assert (status, [("data-board" in frame) for frame in tags(shell.decode(), "iframe")]) == (
+            (302, []) if subject != report else (200, [False])
+        )
 
 
 def test_the_passkey_window_answers_under_localhost_alone(servers, tmp_path, monkeypatch):
@@ -674,14 +680,22 @@ def choose(shell: tuple[str, str], theme, headers=None) -> int:
     return page("POST", f"/p/{signed}/theme", {"theme": theme}, host, headers)[0]
 
 
-def test_a_theme_chosen_on_one_page_is_served_to_every_page(two_pages, listeners, tmp_path):
+def test_a_theme_chosen_on_one_page_is_served_to_every_page(two_pages, listeners, tmp_path, monkeypatch):
+    # contract: av/avlib/board/inputs.py, _bd(project, *args) -> str | None: the redirect the board's
+    # page answers makes the one board, whose write reads each repo's tracker; none answers here.
+    monkeypatch.setattr(board.inputs, "_bd", lambda project, *args: None)
     doc, report = two_pages
     assert [served_theme(shell) for shell in two_pages] == ["", ""]
     assert choose(doc, "light") == 200
     assert [served_theme(shell) for shell in two_pages] == ["light", "light"]
-    # A page opened after the choice has it too, and so does the board, a framed page like the report.
-    later = open_page(board_page(tmp_path / "proj"))
-    assert served_theme((later, own_host(later))) == "light"
+    # A page opened after the choice has it too: another framed page, a board's own page being a
+    # redirect to the one board now and no shell to serve a theme in.
+    later = tmp_path / "later.html"
+    later.write_text("<p>Later.</p>")
+    signed_later = open_page(later)
+    assert served_theme((signed_later, own_host(signed_later))) == "light"
+    signed = open_page(board_page(tmp_path / "proj"))
+    assert page("GET", f"/p/{signed}/", host=own_host(signed))[0] == 302
     # The shell of an HTML page chooses for the doc as well, and the last choice is the one.
     assert choose(report, "dark") == 200
     assert [served_theme(shell) for shell in two_pages] == ["dark", "dark"]

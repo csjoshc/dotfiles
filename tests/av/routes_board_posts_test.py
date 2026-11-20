@@ -12,7 +12,7 @@ import pytest
 from avlib import acp, act, board, core, deliver, kinds, passkey, server, threads
 from avlib.routes import board_posts
 from opened import open_page
-from server_support import CONFIRM, HEAD, STEP, Bd, Gh, board_page, call, carried, comment, own_host, page
+from server_support import CONFIRM, HEAD, STEP, Bd, Gh, board_page, call, comment, own_host, page
 
 pytestmark = pytest.mark.pure
 
@@ -54,10 +54,10 @@ def test_a_step_posted_by_a_boards_shell_runs_in_its_project(servers, tmp_path, 
     status, _, body = page("POST", f"/p/{signed}/act", more, own_host(signed))
     assert (status, json.loads(body)) == (200, {"done": False, "said": "cannot close p-1: <b>1 open child</b>"})
     assert bd.calls[1:] == [(project, ["bd", "close", "p-1", "--reason", "Closed from the board"])]
-    # A step files no request, and the board's client is told the steps the server runs.
+    # A step files no request, and the board's own page redirects to the one board its client runs on.
     assert not threads.Thread(deliver.canonical(str(path))).requests
-    _, _, shell = page("GET", f"/p/{signed}/", host=own_host(signed))
-    assert carried(shell.decode())["steps"] == act.CLIENT
+    status, _, _ = page("GET", f"/p/{signed}/", host=own_host(signed))
+    assert status == 302
     # No route of the API runs one.
     for route in ("/api/act", f"/p/{signed}/act", "/act"):
         assert call(servers, route, {"path": str(path), **STEP})[0] in (403, 404), route

@@ -32,7 +32,6 @@ from server_support import (
     own_host,
     page,
     show,
-    tags,
 )
 
 sys.path.insert(0, str(Path(__file__).resolve().parent / "fixtures" / "webauthn"))
@@ -556,15 +555,24 @@ def test_the_hub_opened_again_keeps_its_address(servers):
     assert address(show(servers, board.hub_path())) == address(first)
 
 
-def test_a_board_keeps_its_address_across_a_server_restart(servers, listeners, tmp_path):
+def test_a_board_keeps_its_address_across_a_server_restart(servers, listeners, tmp_path, monkeypatch):
+    # contract: av/avlib/board/inputs.py, _bd(project, *args) -> str | None: the redirect's making of
+    # the one board reads each repo's tracker; none answers here.
+    monkeypatch.setattr(board.inputs, "_bd", lambda project, *args: None)
     path = board_page(tmp_path / "proj")
     first = show(servers, path)
     start, stop = listeners
     stop()
     start()
     assert address(show(servers, path)) == address(first)
-    status, _, shell = page("GET", f"/p/{first['id']}/", host=own_host(first["id"]))
-    assert status == 200 and "data-board" in tags(shell.decode(), "iframe")[0]
+    # The page's own address still answers: it redirects to the one board, filtered to its page id.
+    conn = http.client.HTTPConnection(core.HOST, core.page_port(), timeout=5)
+    conn.request("GET", f"/p/{first['id']}/", headers={"Host": own_host(first["id"])})
+    answer = conn.getresponse()
+    assert answer.status == 302 and answer.getheader("Location", "").endswith(
+        f"#repo={first['id'].partition('.')[0]}"
+    )
+    answer.read()
 
 
 def test_the_boards_of_two_repos_keep_an_address_each(servers, tmp_path):

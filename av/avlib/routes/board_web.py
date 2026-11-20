@@ -1,4 +1,5 @@
-"""The one board's page: the files of its built client (`asset`) and the page itself (`shell`).
+"""The one board's page: the files of its built client (`asset`), the page itself (`shell`), and the
+302 a per-repo board's page now answers with (`_moved`, ahead of the framed page it would draw).
 
 Each function takes the shell listener's handler, the page's signed id and the page's row; `asset`
 also takes the rest of the route. The page is the shell document itself, holding the built client —
@@ -10,10 +11,11 @@ modules it imports only common and board_repos.
 from __future__ import annotations
 
 import json
+from pathlib import Path
 
 import runtime
 
-from avlib import pages
+from avlib import board, content, deliver, pages, subjects
 from avlib.routes import board_repos
 from avlib.routes.common import MIME, _file_in, _Handler, theme
 
@@ -64,8 +66,11 @@ def asset(handler: _Handler, signed: str, row: str, rest: str) -> None:
 
 
 def shell(handler: _Handler, signed: str, row: str) -> bool:
-    """Answer the page's GET when the page is the one board's; whether it was answered. With no built
-    client — no dist, or a manifest without the entry — the page says how to build it."""
+    """Answer the page's GET when the page is the one board's or a per-repo board's; whether it was
+    answered. With no built client — no dist, or a manifest without the entry — the page says how to
+    build it."""
+    if _moved(handler, row):
+        return True
     if not board_repos.is_board(row):
         return False
     entry = _entry()
@@ -78,4 +83,29 @@ def shell(handler: _Handler, signed: str, row: str) -> bool:
     handler.send_header("Referrer-Policy", "same-origin")
     handler.end_headers()
     handler.wfile.write(pages.board_page(signed, theme(), entry).encode())
+    return True
+
+
+def _moved(handler: _Handler, row: str) -> bool:
+    """302 a per-repo board's page to the one board, filtered to the repo's key — the page id this
+    page's own row is registered under, which `board.json` names the repo by. With no page of the one
+    board yet, this GET makes it first, as `av board --all` does: the hub's file is written, then its
+    page registered. The posts a page already open can file keep answering under its own routes."""
+    subject = subjects.read(row)
+    if not isinstance(subject, subjects.File):
+        return False
+    project = board.project_of(Path(subject.path))
+    if project is None:
+        return False
+    page_id = board.hub_page()
+    if page_id is None:
+        board.write_hub()
+        url = deliver.show(deliver.canonical(str(board.hub_path())), None, None, None, None, None)["url"]
+    else:
+        url = content.page_url(page_id, str(board.hub_path()))
+    # A repo no longer registered — its board file is gone — lands on the one board whole.
+    key = board.registered().get(project)
+    handler.send_response(302)
+    handler.send_header("Location", f"{url}#repo={key}" if key else url)
+    handler.end_headers()
     return True
