@@ -1,0 +1,52 @@
+"""The fixtures the act tests share: a tracker in memory (tracker), and over it a project whose task tracks a pull
+request (repo), runs and acp in memory (host), and acp itself over a fake agent per bead (agents). Their classes
+are in tests/av/act_support.py."""
+
+from pathlib import Path
+
+import pytest
+from act_support import _ACP, Agents, Host, Repo, Tracker
+from avlib import acp, act, board, pulls
+
+
+@pytest.fixture()
+def tracker(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Tracker:
+    made = Tracker(tmp_path)
+    monkeypatch.setattr(board.inputs, "_bd", made.read)
+    monkeypatch.setattr(act.press, "_bd", made.run)
+    # The refresh a press makes: its fixes run on the tracker, and it measures from the tracker's time,
+    # so no claim of a test goes stale as the days pass.
+    monkeypatch.setattr(board.inputs, "_fix", lambda project, argv: made.bd.run(argv) == 0)
+    refresh = board.refresh
+    monkeypatch.setattr(board, "refresh", lambda project: refresh(project, now=made.bd.now))
+    return made
+
+
+@pytest.fixture()
+def repo(tracker: Tracker, monkeypatch: pytest.MonkeyPatch) -> Repo:
+    made = Repo(tracker)
+    # contract: av/avlib/pulls.py, _view(project, number) -> str | None: what `gh pr view` printed.
+    monkeypatch.setattr(pulls, "_view", made.view)
+    # contract: av/avlib/pulls.py, _gh(project) -> str | None: what `gh pr list` printed.
+    monkeypatch.setattr(pulls, "_gh", made.gh_list)
+    # contract: av/avlib/act/press.py, _run(project, argv, timeout) -> (exit status, what the call printed).
+    monkeypatch.setattr(act.press, "_run", made.run)
+    return made
+
+
+@pytest.fixture()
+def host(tracker: Tracker, monkeypatch: pytest.MonkeyPatch) -> Host:
+    made = Host(tracker.bd, tracker.project)
+    made.install(monkeypatch)
+    return made
+
+
+@pytest.fixture()
+def agents(tracker: Tracker, host: Host, monkeypatch: pytest.MonkeyPatch):
+    made = Agents(tracker.project)
+    for name, real in _ACP.items():
+        monkeypatch.setattr(acp, name, real)
+    monkeypatch.setattr(acp, "_HOST", True)
+    monkeypatch.setattr(acp, "_spawn", made.spawn)
+    yield made
+    acp.end_all(0.5)

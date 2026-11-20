@@ -71,7 +71,7 @@ def until_settled(test: unittest.TestCase, project: Path, bead: str, allow: bool
 
 
 def answer(project: Path, bead: str, request: dict[str, Any], kind: str) -> None:
-    session = acp._TASKS[(acp._key(project), bead)].session
+    session = acp.client._TASKS[(acp.client._key(project), bead)].session
     option = next((o["optionId"] for o in request["options"] if o.get("kind") == kind), request["options"][0]["optionId"])
     acp.answer(session, request["id"], option)
 
@@ -98,7 +98,7 @@ class Smoke:
         session = acp.start(repo, "live-1", repo, "Reply with the one word READY. Run no tool.", self.HARNESS, trust=True)
         test.assertIsInstance(session, str, session)
         assert isinstance(session, str)
-        agent = acp._TASKS[(acp._key(repo), "live-1")]
+        agent = acp.client._TASKS[(acp.client._key(repo), "live-1")]
         caps = agent.caps
         print(f"{self.HARNESS} advertises: {json.dumps(caps, sort_keys=True)}")
         print(f"{self.HARNESS}: session model {agent.model or 'not read'}")
