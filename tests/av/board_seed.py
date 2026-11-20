@@ -1,0 +1,234 @@
+"""A board seeded for tests, built from the fakes the tests already have.
+
+`build` makes the repos under the test's `tmp_path`, each with its tracker in memory (FakeBd), its
+board page written and registered as `av board` leaves it, and every started task's agent a real acp
+client over an in-process fake (fake_acp.py), on act_support's in-memory worktrees, pulls and git
+(Host, Agents). The tracker's calls — the board's reads (`board.inputs._bd`), the presses'
+(`act.press._bd`), the run record's (`runs._run`) and the sweep's fixes (`board.inputs._fix`) — are
+routed to the tracker of the project they name, so one board spans the repos and a press in one
+changes only its own.
+
+A later test changes the seed through the `Seed` handles — the repos and their trackers, the host,
+the fake agents — instead of writing a second double or editing a shared one.
+"""
+
+from __future__ import annotations
+
+import os
+import sys
+import threading
+from collections.abc import Callable
+from dataclasses import dataclass
+from datetime import timedelta
+from pathlib import Path
+
+import pytest
+from avlib import acp, act, board, registry, runs
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+
+from act_support import _ACP, NOW, Agents, Host, Tracker
+from fake_acp import FakeAgent
+from fake_bd import FakeBd
+
+_REPO_NAMES = ("north", "south", "east", "west")
+# The epic the board draws across the repos: beads cannot span trackers, so it is two epics with one title.
+EPIC = "One board across the org's repos"
+
+
+@dataclass(frozen=True)
+class Repo:
+    """One repo of the seed: its root, the page id its board is registered under, its name (also its
+    beads' prefix) and its tracker in memory."""
+
+    project: Path
+    key: str
+    name: str
+    tracker: Tracker
+
+
+class Seed:
+    """What a test reads or changes of the seeded board.
+
+    `repos` holds each repo's handles; `host` is the in-memory host the started tasks' worktrees,
+    pulls and git run on; `agents` is the fake agent of each started task by bead id; `task` answers
+    the bead of the seeded task in a state. `until` waits on the agents' asynchronous turns, as the
+    act tests' `Agents.until` does.
+    """
+
+    def __init__(self, repos: list[Repo], host: Host, agents: Agents) -> None:
+        self.repos, self.host, self.agents = repos, host, agents.fakes
+        self._agents = agents
+        self._tasks: dict[tuple[int, str], str] = {}
+
+    def task(self, state: str, repo: int = 0) -> str:
+        """The bead of the default task in `state`: the one of `repo` when several hold it."""
+        bead = self._tasks.get((repo, state))
+        if bead is None:
+            [bead] = [b for (_, s), b in self._tasks.items() if s == state]
+        return bead
+
+    def until(self, what: str, held: Callable[[], bool]) -> None:
+        """Wait for `held` to answer true, naming what it is, as the act tests wait on an agent."""
+        self._agents.until(what, held)
+
+    def _task(self, repo: int, state: str, bead: str) -> None:
+        self._tasks[repo, state] = bead
+
+
+def build(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, repos: int = 2, tasks: int | None = None) -> Seed:
+    """Seed `repos` repos under `tmp_path` and answer their Seed.
+
+    `tasks` replaces the first repo's default tasks with that many plain ones: `repos=1, tasks=0` is
+    a first-time user's board. Every repo still gets its board page among av's pages.
+    """
+    made = [_repo(tmp_path, name) for name in _names(repos)]
+    _route(made, monkeypatch)
+    host = Host(made[0].tracker.bd, made[0].project)
+    host.install(monkeypatch)
+    # The run record's bd calls take the same routing as the board's and the presses'.
+    monkeypatch.setattr(runs, "_run", lambda cwd, argv, timeout: (_tracker(made, cwd).bd.run(argv), ""))
+    agents = Agents(made[0].project)
+    for name, real in _ACP.items():
+        monkeypatch.setattr(acp, name, real)
+    monkeypatch.setattr(acp, "_HOST", True)
+    monkeypatch.setattr(acp, "_spawn", agents.spawn)
+    seed = Seed(made, host, agents)
+    if tasks is None:
+        _seed_first(made[0], seed, agents)
+    else:
+        _many(made[0], tasks)
+    for index, repo in enumerate(made[1:], start=1):
+        _seed_more(repo, index, seed, host, agents)
+    for repo in made:
+        board.refresh(repo.project)
+        registry.save_page(repo.key, str(board.page_path(repo.project)))
+    if tasks is None:
+        _stale_claim(made[0])
+    return seed
+
+
+def _names(count: int) -> list[str]:
+    return [*_REPO_NAMES[:count], *(f"repo{i}" for i in range(len(_REPO_NAMES), count))]
+
+
+def _repo(tmp_path: Path, name: str) -> Repo:
+    project = tmp_path / name
+    project.mkdir(parents=True)
+    tracker = Tracker(project)
+    tracker.bd = FakeBd(NOW, prefix=name, root=project)
+    return Repo(project=project, key=name, name=name, tracker=tracker)
+
+
+def _route(repos: list[Repo], monkeypatch: pytest.MonkeyPatch) -> None:
+    """Send the tracker's calls to the tracker of the project they name, and have each board refresh
+    measure from its tracker's own time, so no claim of a seed goes stale as the real days pass."""
+    monkeypatch.setattr(board.inputs, "_bd", lambda project, *args: _tracker(repos, project).read(project, *args))
+    monkeypatch.setattr(act.press, "_bd", lambda project, argv: _tracker(repos, project).run(project, argv))
+    monkeypatch.setattr(board.inputs, "_fix", lambda project, argv: _tracker(repos, project).bd.run(argv) == 0)
+    refresh = board.refresh
+    monkeypatch.setattr(board, "refresh", lambda project: refresh(project, now=_tracker(repos, project).bd.now))
+
+
+def _tracker(repos: list[Repo], where: Path | str) -> Tracker:
+    """The tracker of the repo `where` is in, a task worktree's repo included."""
+    real = Path(os.path.realpath(where))
+    found = next((r.tracker for r in repos if real.is_relative_to(r.project.resolve())), None)
+    assert found is not None, f"no seeded repo holds {where}"
+    return found
+
+
+def _seed_first(repo: Repo, seed: Seed, agents: Agents) -> None:
+    """The first repo's default seed: the live half of the state table, the shared epic's child here,
+    and the one task with a ticket file."""
+    bd = repo.tracker.bd
+    epic = bd.create(EPIC, kind="epic")
+    seed._task(0, "ready", bd.create("Make the board's empty state read well"))
+    waiting = bd.create("Wire the board's filter bar", parent=epic)
+    bd.block(waiting, seed.task("ready"))
+    seed._task(0, "waiting", waiting)
+    held = bd.create("Audit the claim leases")
+    assert bd.run(["bd", "update", held, "--status", "in_progress", "--assignee", "quinn"]) == 0
+    seed._task(0, "held", held)
+    ticket = repo.project / "tickets" / "seed-demo.md"
+    ticket.parent.mkdir()
+    ticket.write_text('---\nid: "seed-demo"\nStage: "BUILD"\n---\n\nThe ticket the seeded task names.\n')
+    bd.create("Keep the ticket current", spec_id="tickets/seed-demo.md")
+    seed._task(0, "working", _start(repo, agents, "WAIT for the parser tests", "working"))
+    seed._task(0, "needs_you", _start(repo, agents, "ASK before pruning the archive", "waiting"))
+    seed._task(0, "starting", _starting(repo, agents, "Reconnect the docs build"))
+
+
+def _seed_more(repo: Repo, index: int, seed: Seed, host: Host, agents: Agents) -> None:
+    """The other repos' default seed: the done half of the state table, the same epic's title with a
+    child of its own, a done task an open one still waits on, and a pull request In review."""
+    bd, project = repo.tracker.bd, repo.project
+    epic = bd.create(EPIC, kind="epic")
+    dependent = bd.create("Backfill the seed's notes", parent=epic)
+    done = bd.create("Ship the seeded board")
+    assert bd.run(["bd", "close", done, "--reason", "landed abc1234 on feat/seed"]) == 0
+    bd.block(dependent, done)
+    seed._task(index, "done", done)
+    cancelled = bd.create("Drop the old sketch")
+    assert act.step(project, "cancel", cancelled).done
+    seed._task(index, "cancelled", cancelled)
+    seed._task(index, "failed", _start(repo, agents, "FAIL on the lint step", "failed"))
+    stopped = bd.create("Trim the release notes")
+    assert act.step(project, "start", stopped).done
+    assert act.step(project, "stop", stopped).done
+    seed._task(index, "stopped", stopped)
+    number = 30 + index
+    review = bd.create("Open the seeded board's page")
+    assert act.step(project, "start", review).done
+    agents.until(f"{review} is idle", lambda: acp.held(project).get(review, {}).get("status") == "idle")
+    # The pull is what the review is of; a bead that already carried its ref would refuse Start.
+    bd.beads[review]["external_ref"] = f"gh-{number}"
+    host.pulls.append(
+        {
+            "number": number,
+            "state": "OPEN",
+            "isDraft": False,
+            "title": "The seeded board's page",
+            "url": f"https://github.com/{repo.name}/app/pull/{number}",
+            "headRefName": f"task/{review}",
+        }
+    )
+    seed._task(index, "in_review", review)
+
+
+def _many(repo: Repo, count: int) -> None:
+    for i in range(1, count + 1):
+        repo.tracker.bd.create(f"Seed task {i}")
+
+
+def _start(repo: Repo, agents: Agents, title: str, status: str) -> str:
+    """Create the task and start its agent; answer its bead once the agent holds `status`. The
+    marker word in `title` decides the fake agent's turn, as the act tests' titles do."""
+    bead = repo.tracker.bd.create(title)
+    assert act.step(repo.project, "start", bead).done
+    agents.until(f"{bead} is {status}", lambda: acp.held(repo.project).get(bead, {}).get("status") == status)
+    return bead
+
+
+def _starting(repo: Repo, agents: Agents, title: str) -> str:
+    """Create the task and start an agent whose `session/new` is never answered: it stays Starting,
+    as one slow to open does. The press runs on a thread of its own, since it keeps the start's own
+    wait while the build goes on."""
+    bead = repo.tracker.bd.create(title)
+    agents.fakes[bead] = FakeAgent(answers={"session/new": lambda *_args: True})
+    threading.Thread(target=act.step, args=(repo.project, "start", bead), daemon=True).start()
+    agents.until(f"{bead} is starting", lambda: acp.held(repo.project).get(bead, {}).get("status") == "starting")
+    return bead
+
+
+def _stale_claim(repo: Repo) -> None:
+    """A claim gone quiet: the bead is claimed, then every stamp that says so is moved back, so the
+    sweep finds it stale and hands `bd reclaim` over. It is seeded after the board file is written:
+    a refresh applies the reclaim, which is what the board is for."""
+    bd = repo.tracker.bd
+    bead = bd.create("Finish the claims audit")
+    assert bd.run(["bd", "update", bead, "--claim"]) == 0
+    quiet = (bd.now - timedelta(days=3)).isoformat()
+    bd.beads[bead].update(
+        updated_at=quiet, lease_expires_at=(bd.now - timedelta(hours=1)).isoformat(), heartbeat_at=quiet
+    )
