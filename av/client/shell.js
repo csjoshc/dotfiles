@@ -149,18 +149,31 @@ let lost = false;
 es.addEventListener("error", () => { lost = true; });
 es.addEventListener("open", () => { if (lost) location.reload(); });
 
+// Send is pending while its request is out: `aria-busy`, the hook .av-button's style reads (pages.py), and a
+// label that says so. No press and no Enter sends again until the answer; not disabled, so focus stays on it.
+const sendButton = document.querySelector("#av-form .av-button");
+const sendLabel = sendButton.textContent;
+// The words wait this long: a send is answered in about 5 ms, and words set at once would show for a
+// frame at most, as a blink of a wider button and a narrower box.
+const SAYS_AFTER_MS = 150;
 const send = async () => {
   const text = input.value.trim();
-  if (!text) return;
+  if (!text || sendButton.getAttribute("aria-busy") === "true") return;
   input.value = "";
-  if (await file([{ kind: "chat", text }], "Your message is back in its box")) return;
+  sendButton.setAttribute("aria-busy", "true");
+  const says = setTimeout(() => { sendButton.textContent = "Sending…"; }, SAYS_AFTER_MS);
+  const taken = await file([{ kind: "chat", text }], "Your message is back in its box");
+  clearTimeout(says);
+  sendButton.removeAttribute("aria-busy");
+  sendButton.textContent = sendLabel;
+  if (taken) return;
   // Ahead of whatever was typed while the request was out.
   input.value = input.value ? `${text}\n${input.value}` : text;
 };
 input.addEventListener("keydown", (e) => {
   if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); send(); }
 });
-document.querySelector("#av-form button").addEventListener("click", send);
+sendButton.addEventListener("click", send);
 
 // Comments on what the user points at: a passage with the text on each side of it, or an element
 // with what the page says of it, each value cut to its cap.
