@@ -1,9 +1,12 @@
 import subprocess
+import sys
 from pathlib import Path
 
 import pytest
 
 HOOK = Path(__file__).with_name("complexity_ratchet.py")
+sys.path.insert(0, str(HOOK.parent))
+import complexity_ratchet  # noqa: E402
 
 
 def git(root, *args):
@@ -30,8 +33,8 @@ def moved_from(root):
 def hook(root, *options):
     """Run the hook once with its entry's options and every staged path that still exists.
 
-    That is how pre-commit calls the hook for a commit it gives to one run; pre-commit splits
-    five or more staged files over several runs.
+    With `require_serial: true` on its pre-commit entry, pre-commit hands all staged Python files
+    to one run.
     """
     staged = git(root, "diff", "--cached", "--name-only", "--diff-filter=d").stdout.split()
     return subprocess.run(["python3", str(HOOK), *options, *staged], cwd=root, capture_output=True, text=True)
@@ -118,6 +121,33 @@ def test_a_copy_takes_no_score_from_a_changed_file_that_keeps_the_function(tmp_p
     result = hook(tmp_path)
     assert result.returncode == 1
     assert "b.py: run complexity increased from 10 to 11 (limit 10)" in result.stdout
+
+
+@pytest.mark.slow
+def test_an_edited_complex_function_lends_nothing_to_a_copy_of_its_old_body(tmp_path):
+    moved_from(tmp_path)
+    (tmp_path / "a.py").write_text(function(10).replace("return 0", "return -1") + KEPT)
+    (tmp_path / "b.py").write_text(function(10))
+    git(tmp_path, "add", "-A")
+    result = hook(tmp_path)
+    assert result.returncode == 1
+    assert "b.py: run complexity increased from 10 to 11 (limit 10)" in result.stdout
+
+
+@pytest.mark.slow
+def test_main_is_reentrant_and_ignores_duplicate_paths(tmp_path, monkeypatch, capsys):
+    moved_from(tmp_path)
+    (tmp_path / "a.py").unlink()
+    (tmp_path / "b.py").write_text(function(10))
+    git(tmp_path, "add", "-A")
+    monkeypatch.chdir(tmp_path)
+    assert complexity_ratchet.main(["b.py", "b.py"]) == 0
+    capsys.readouterr()
+
+    (tmp_path / "c.py").write_text(function(10))
+    git(tmp_path, "add", "c.py")
+    assert complexity_ratchet.main(["b.py", "c.py"]) == 1
+    assert capsys.readouterr().out.count("complexity increased from 10 to 11 (limit 10)") == 1
 
 
 @pytest.mark.slow
