@@ -4,16 +4,18 @@ literal rows, one cell a case, and each state is a literal of the four slices. A
 file is an action of the `file` slice, written here as a literal."""
 
 # Each case is a state and the calls sent to it one after the other; each call answers the box
-# and whether it is the very object the reducer was handed.
+# and whether it is the very object the reducer was handed. The calls after an arrival meet its
+# text and revision as the file the page holds, which is the `file` slice's part of an arrival.
 BLOCK = """
 const { actions, reducer } = await load("state/block.js");
 return given.map(({ state, calls }) => {
-  let { block } = state;
+  let { file, block } = state;
   return calls.map((call) => {
     const action = call[0] === "raw" ? call[1] : actions[call[0]](...call.slice(1));
-    const next = reducer({ ...state, block }, action);
+    const next = reducer({ ...state, file, block }, action);
     const seen = { same: next === block, block: next };
     block = next;
+    if (action.type === "fileArrived") file = { ...file, text: action.text, rev: action.rev };
     return seen;
   });
 });
@@ -45,6 +47,12 @@ def one(run_node, cases):
     """What one call answers in each `(state, call)` of `cases`."""
     seen = run_node(BLOCK, [{"state": given, "calls": [call]} for given, call in cases])
     return [calls[0] for calls in seen]
+
+
+def boxes(run_node, cases):
+    """The box after each call of each `(state, calls)` of `cases`."""
+    seen = run_node(BLOCK, [{"state": given, "calls": calls} for given, calls in cases])
+    return [[call["block"] for call in calls] for calls in seen]
 
 
 # The text of most cases, and the same text with the box's line 3 changed on disk and deleted.
@@ -215,6 +223,15 @@ UNTAKEN = (
         for column, given in COLUMNS.items()
     ]
 )
+
+
+def arrivals(column):
+    """The table's four arrivals, each with the box its row leaves under `column`."""
+    return [
+        (call, dict(zip(COLUMNS, row_cells, strict=True))[column])
+        for row, _, call, row_cells in TABLE
+        if row.startswith("fileArrived")
+    ]
 
 
 def restored(stored):
@@ -548,3 +565,99 @@ def test_every_cell_of_the_block_table_lands_in_its_phase(run_node):
     landed = {name: seen["block"] for (name, *_), seen in zip(named, answers, strict=True)}
     assert len(landed) == len(named), "two cases share a name"
     assert landed == {name: cell for name, _, _, cell in named}
+
+
+# A save's answer when the file changed while the save was on its way. The box's lines number the
+# text the save was asked on, so it is placed from that text onto the one the page now holds.
+
+
+def test_a_refused_save_is_placed_on_the_newest_text(run_node):
+    asked = state(MINE)
+    both = "X\na\nb\ny\nd\ne\n"
+    table = arrivals("stale")
+    answers = boxes(
+        run_node,
+        [
+            # A line is added at the top and the box's line changes. The two texts share no first
+            # line and end alike in `d e`, so lines 1 to 4 are what the file's change left of line 3.
+            (asked, [["blockSaveAsked"], arrival(both), ["blockRefused"]]),
+            # The refusal and the arrival settle alike in either order.
+            (asked, [["blockSaveAsked"], ["blockRefused"], arrival(both)]),
+            # A box that answered a click on another block while it was saving is placed the same.
+            (asked, [["blockSaveAsked"], ["blockOpened", "5"], arrival(both), ["blockRefused"]]),
+            # No arrival: the box is stale at its own line, as the table says of a refusal.
+            (asked, [["blockSaveAsked"], ["blockRefused"]]),
+            # Each arrival of the table: the box is where its row puts a stale box.
+            *[(asked, [["blockSaveAsked"], call, ["blockRefused"]]) for call, _ in table],
+            # A save that replaces the text on disk is placed the same: its line is deleted.
+            (state(STALE, CHANGED), [["diskTextReplaced"], arrival(DELETED), ["blockRefused"]]),
+            (state(STALE, CHANGED), [["diskTextReplaced"], ["blockRefused"]]),
+        ],
+    )
+    over_both = box("1-4", "c", "C", "stale", disk="X\na\nb\ny")
+    assert [calls[-1] for calls in answers] == [
+        over_both,
+        over_both,
+        over_both,
+        box("3", "c", "C", "stale", disk="c"),
+        *[cell for _, cell in table],
+        box("3", "x", "C", "gone"),
+        box("3", "x", "C", "stale", disk="x"),
+    ]
+
+
+def test_a_failed_save_is_placed_on_the_newest_text(run_node):
+    lost = ["blockFailed", NOT_SAVED]
+    asked = state(MINE)
+    short = state(MINE, text="a\nb\nc\n")
+    table = arrivals("failed")
+    answers = boxes(
+        run_node,
+        [
+            # `b c` are deleted while the save is on its way and the save fails; a line is then
+            # added at the top.
+            (short, [["blockSaveAsked"], arrival("a\n"), lost, arrival("X\na\n", rev="r3")]),
+            # Both changes come while the save is on its way. The box is placed once, from the
+            # text the save was asked on: that text and `X a` share no line at either end, so
+            # the whole file is what the change left of line 3.
+            (short, [["blockSaveAsked"], arrival("a\n"), arrival("X\na\n", rev="r3"), lost]),
+            # No arrival: the box is failed at its own line.
+            (asked, [["blockSaveAsked"], lost]),
+            # Each arrival of the table: the box is where its row puts a failed box.
+            *[(asked, [["blockSaveAsked"], call, lost]) for call, _ in table],
+        ],
+    )
+    # Gone at the line after `a`, and it stays there as the file goes on changing.
+    assert answers[0][2:] == [box("2", "c", "C", "gone"), box("3", "c", "C", "gone")]
+    assert [calls[-1] for calls in answers[1:]] == [
+        box("1-2", "c", "C", "stale", disk="X\na"),
+        FAILED,
+        *[cell for _, cell in table],
+    ]
+
+
+def test_refused_lines_to_add_do_not_sit_on_text(run_node):
+    blank = state(box("3", "", "C"), "a\nb\n\nd\n")
+    back = state(GONE, DELETED)
+    ended = state(box("3", "c", "C", "gone"), "a\nb\n")
+    answers = boxes(
+        run_node,
+        [
+            # Lines to add on a blank line, and the arrival puts text on that line.
+            (blank, [["blockSaveAsked"], arrival("a\nb\nq\nd\n"), ["blockRefused"]]),
+            # A deleted block put back before `d`, and a line is added above `d`: the lines are
+            # still to be added before `d`, which is line 4.
+            (back, [["diskTextReplaced"], arrival("a\nb\nq\nd\ne\n"), ["blockRefused"]]),
+            # A deleted block put back at the end of the file, and a line is added at the end: no
+            # text stands one past it, so the lines are to be added there.
+            (ended, [["diskTextReplaced"], arrival("a\nb\nq\n"), ["blockRefused"]]),
+            # No arrival: as the table says of a refusal, with the text at that line.
+            (back, [["diskTextReplaced"], ["blockRefused"]]),
+        ],
+    )
+    assert [calls[-1] for calls in answers] == [
+        box("3", "", "C", "gone"),
+        box("4", "", "C", "gone"),
+        box("4", "", "C"),
+        box("3", "", "C", "stale", disk="d"),
+    ]

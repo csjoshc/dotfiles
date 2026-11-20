@@ -3,6 +3,8 @@
 // field, one of open, asking, saving, failed, stale and gone, the phase Cancel was asked in, the
 // box's own message, and the text on disk a stale box shows. The reducer is the phase table: what
 // a box becomes on each action in each phase, the very object it was handed when nothing changes.
+// A box in `saving` also holds the file's text its save was asked on, under a key of this module's
+// own: it is none of the box's seven keys, so it is never written out with them or stored.
 // Pure: no DOM, and no import but `place`.
 
 import { place } from "../lib/place.js";
@@ -81,12 +83,23 @@ function cut(text, lines) {
 
 const clean = (box) => box.phase === "open" && box.draft === box.was;
 
-// A box on its way to the server against the old text `was`; white space alone is empty text.
-// A save that would change nothing closes the box instead: nothing is written.
-function saving(box, was) {
+// The key of the text a saving box's lines number: an arrival leaves the box as it is, so they
+// go on numbering the text its save was asked on, whatever the file becomes meanwhile.
+const ASKED_ON = Symbol("the text a save was asked on");
+
+// Whether the file changed while a box's save was on its way. A box read back from its seven
+// keys holds no such text, and is taken as asked on the text the page holds.
+const outrun = (box, file) => ASKED_ON in box && box[ASKED_ON] !== file.text;
+
+// A box on its way to the server against the old text `was`, asked on the file's `text`; white
+// space alone is empty text. A save that would change nothing closes the box instead: nothing
+// is written.
+function saving(box, was, text) {
   const draft = /\S/.test(box.draft) ? box.draft : "";
   if (draft === was || box.draft === was) return null;
-  return { ...box, was, draft, phase: "saving", from: null, said: null, disk: null };
+  return {
+    ...box, was, draft, phase: "saving", from: null, said: null, disk: null, [ASKED_ON]: text,
+  };
 }
 
 // A box in `asking` back in the phase the question was asked in. `disk` is null while the box
@@ -185,20 +198,31 @@ export function reducer(state, action) {
     case "blockSaveAsked": {
       // In `stale` and `gone` Save waits for my choice, and so it does under their question.
       const rests = phase === "asking" ? box.from : phase;
-      return rests === "open" || rests === "failed" ? saving(box, box.was) : box;
+      return rests === "open" || rests === "failed" ? saving(box, box.was, state.file.text) : box;
     }
     case "blockSaved":
       return phase === "saving" ? null : box;
     case "blockRefused": {
       if (phase !== "saving") return box;
-      const row = place(text, box);
-      if (row.placed === "gone") return { ...box, lines: row.lines, phase: "gone", said: null };
+      const { [ASKED_ON]: before, ...sent } = box;
+      // The lines the save was sent with number an older text: the box is placed from that
+      // text, as an arrival places a stale box, so it never rests on a line by its number alone.
+      if (outrun(box, state.file)) {
+        return land({ ...sent, phase: "stale", said: null }, text, before);
+      }
+      const row = place(text, sent);
+      if (row.placed === "gone") return { ...sent, lines: row.lines, phase: "gone", said: null };
       // Refused as changed, wherever the old text stands: the box shows the text on disk.
-      const lines = row.lines ?? box.lines;
-      return { ...box, lines, phase: "stale", said: null, disk: cut(text, lines) };
+      const lines = row.lines ?? sent.lines;
+      return { ...sent, lines, phase: "stale", said: null, disk: cut(text, lines) };
     }
-    case "blockFailed":
-      return phase === "saving" ? { ...box, phase: "failed", said: action.said } : box;
+    case "blockFailed": {
+      if (phase !== "saving") return box;
+      const { [ASKED_ON]: before, ...sent } = box;
+      const failed = { ...sent, phase: "failed", said: action.said };
+      // As above: the failed box is placed from the text its save was asked on.
+      return outrun(box, state.file) ? land(failed, text, before) : failed;
+    }
     case "cancelAsked":
       if (!RESTS.includes(phase)) return box;
       return clean(box) ? null : { ...box, phase: "asking", from: phase, disk: null };
@@ -212,8 +236,8 @@ export function reducer(state, action) {
     case "diskTextReplaced":
       // Against the text on disk, or as lines added where they were: an empty old text and
       // one line number is the form that adds text before that line.
-      if (phase === "stale") return saving(box, box.disk);
-      return phase === "gone" ? saving(box, "") : box;
+      if (phase === "stale") return saving(box, box.disk, state.file.text);
+      return phase === "gone" ? saving(box, "", state.file.text) : box;
     case "fileArrived":
       // An arrival of the revision the page holds is no arrival, and a box whose save is on
       // its way stays as it is: the save's own answer decides.
