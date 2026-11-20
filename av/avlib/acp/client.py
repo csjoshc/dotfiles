@@ -23,6 +23,7 @@ from collections.abc import Callable
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
+from uuid import uuid4
 
 from avlib.acp.permissions import _option, card
 
@@ -42,9 +43,9 @@ def _one_line(text: str) -> str:
     return " ".join(text.split())[:CAUSE_CAP]
 
 
-def _now() -> str:
-    """UTC now as ISO 8601 with seconds: one activity entry's `at`."""
-    return datetime.now(UTC).isoformat(timespec="seconds")
+def _entry(kind: str, text: str = "") -> dict[str, Any]:
+    return {"id": str(uuid4()), "at": datetime.now(UTC).isoformat(timespec="seconds"),
+            "kind": kind, "text": text[:ENTRY_CAP]}
 
 
 class Agent:
@@ -63,6 +64,7 @@ class Agent:
         self.note = ""  # what a failure's cause starts with: the row's model was not found
         self.requests: dict[Any, dict[str, Any]] = {}  # open permission requests by id: {card, options}
         self.calls: dict[str, dict[str, Any]] = {}  # the turn's tool calls by id, as its updates left them
+        self._current_call: str | None = None
         self.kind = ""  # the current tool call's ACP ToolKind, carried on a working status beside detail
         self.log: deque[dict[str, Any]] = deque(maxlen=200)  # the last entries of what the agent did
         self.message = ""  # the message the last finished turn ended on
@@ -195,37 +197,46 @@ class Agent:
             if self.replaying is not None:
                 return  # the history session/load replays is not what the agent does now
             kind = update.get("sessionUpdate")
-            if kind in ("tool_call", "tool_call_update") and isinstance(update.get("toolCallId"), str):
-                # A permission request names a tool call these reported; it is shown as they left it.
-                fields = {k: v for k, v in update.items() if v is not None and k != "sessionUpdate"}
-                self.calls[update["toolCallId"]] = {**self.calls.get(update["toolCallId"], {}), **fields}
-                told = self._logged_call(update)
+            fresh = False
+            if kind in ("tool_call", "tool_call_update"):
+                told, fresh = self._update_call(update)
             elif kind == "agent_message_chunk":
                 told = self._logged_said(update)
-            fresh = True
-            if kind in ("tool_call", "tool_call_update") and isinstance(update.get("title"), str):
-                self.detail = update["title"]
-                cid = update.get("toolCallId")
-                call = self.calls.get(cid, {}) if isinstance(cid, str) else {}
-                self.kind = str(call.get("kind") or "")
-                if not isinstance(cid, str):
-                    # A tool call whose id cannot be read leaves no entry but still ends the message.
-                    self._spoken, self._saying = None, ""
             elif kind == "plan":
                 steps = [e.get("content") for e in update.get("entries") or [] if isinstance(e, dict) and e.get("status") == "in_progress"]
                 # A plan update ends the turn's message even when it leaves no entry.
                 self._spoken, self._saying = None, ""
                 if steps:
                     self.detail = str(steps[0])
-                    self.kind = ""
+                    self._current_call, self.kind = None, ""
+                    fresh = True
                     told = self._note("plan", str(steps[0]))
-            else:
-                fresh = False
             working = fresh and self.state["status"] == "working"
         self._tell(told)
         if working:
             self._set({"status": "working", **({"detail": self.detail} if self.detail else {}),
                        **({"kind": self.kind} if self.kind else {})})
+
+    def _update_call(self, update: dict[str, Any]) -> tuple[dict[str, Any] | None, bool]:
+        """Log every tool update, but only the current call sets the working detail."""
+        cid = update.get("toolCallId")
+        if not isinstance(cid, str):
+            if not isinstance(update.get("title"), str):
+                return None, False
+            # A tool call whose id cannot be read leaves no entry but still ends the message.
+            self._spoken, self._saying = None, ""
+            self._current_call, self.detail, self.kind = None, update["title"], ""
+            return None, True
+        fields = {k: v for k, v in update.items() if v is not None and k != "sessionUpdate"}
+        call = self.calls[cid] = {**self.calls.get(cid, {}), **fields}
+        entry = self._logged_call(update)
+        if update["sessionUpdate"] == "tool_call":
+            self._current_call = cid
+        if cid != self._current_call:
+            return entry, False
+        self.detail = call["title"] if isinstance(call.get("title"), str) else ""
+        self.kind = str(call.get("kind") or "")
+        return entry, True
 
     def _exited(self) -> None:
         self._stderr.join(1.0)
@@ -281,8 +292,8 @@ class Agent:
     # Activity.
 
     def _note(self, kind: str, text: str) -> dict[str, Any]:
-        """One entry {at, kind, text} appended under the lock; the caller tells the listener of it outside it."""
-        entry = {"at": _now(), "kind": kind, "text": text[:ENTRY_CAP]}
+        """One entry appended under the lock; the caller tells the listener of it outside it."""
+        entry = _entry(kind, text)
         with self._lock:
             self._spoken, self._saying = None, ""
             self.log.append(entry)
@@ -312,7 +323,8 @@ class Agent:
             entry = next((e for e in reversed(self.log)
                           if e.get("kind") == "tool" and isinstance(e.get("tool"), dict) and e["tool"].get("id") == cid), None)
         if entry is None:
-            entry = {"at": _now(), "kind": "tool", "text": "", "tool": {"id": cid, "kind": "", "status": ""}}
+            entry = _entry("tool")
+            entry["tool"] = {"id": cid, "kind": "", "status": ""}
             self.log.append(entry)
         tool = entry["tool"]
         for name in ("kind", "status"):
@@ -331,7 +343,7 @@ class Agent:
         if text is None:
             return None  # a chunk without text says nothing
         if not self.log or self.log[-1] is not self._spoken:
-            self._spoken = {"at": _now(), "kind": "agent", "text": ""}
+            self._spoken = _entry("agent")
             self.log.append(self._spoken)
         self._spoken["text"] = (self._spoken["text"] + text)[:ENTRY_CAP]
         self._saying = (self._saying + text)[-ENTRY_CAP:]
@@ -352,7 +364,7 @@ class Agent:
     def _turns(self) -> None:
         while (text := self.texts.get()) is not None:
             with self._lock:
-                self.turn, self.detail, self.kind = True, "", ""
+                self.turn, self._current_call, self.detail, self.kind = True, None, "", ""
                 self.between.clear()
             self._tell(self._note("you", text))
             self._set({"status": "working"})
@@ -388,7 +400,6 @@ class Agent:
             held = self.requests.pop(request, None)
         if held is None:
             return False
-        self._put({"id": request, "result": {"outcome": outcome}})
         if outcome.get("outcome") == "cancelled":
             said = "withdrawn"
         else:
@@ -396,6 +407,7 @@ class Agent:
                 (o for o in held["options"] if o.get("optionId") == outcome.get("optionId")), {})
             said = "allowed" if str(option.get("kind") or "").startswith("allow") else "denied"
         self._tell(self._note("permission", said))
+        self._put({"id": request, "result": {"outcome": outcome}})
         self._asking()
         return True
 
