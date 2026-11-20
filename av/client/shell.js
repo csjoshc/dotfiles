@@ -28,6 +28,9 @@ const pageId = base.slice(base.lastIndexOf("/") + 1);
 // a request of each kind points at. A board's page carries `steps` as well: the verbs the server
 // runs on a press, and the caps of a press's fields. None is defined here.
 const { limits, labels, summaries, steps } = JSON.parse(document.querySelector("script[data-av-kinds]").dataset.avKinds);
+// Whether the page is a riddle note's: the server says so on the body, and sends the layout's frame with it
+// (pages.py). The built client draws that layout; this file only keeps out of its way.
+const riddlePage = document.body.classList.contains("av-riddle");
 const statusEl = document.querySelector("#av-status");
 const entriesEl = document.querySelector("#av-entries");
 const input = document.querySelector("#av-input");
@@ -134,6 +137,8 @@ es.addEventListener("thread", (ev) => {
   statusEl.textContent = !snap.agentConnected ? "waiting for an agent"
     : snap.agentPulls ? "agent reads requests at its next turn" : "agent connected";
   statusEl.classList.toggle("av-on", snap.agentConnected);
+  // Handed on as `doc` and `thoughts` are, for what else on the page shows whether an agent is connected.
+  document.dispatchEvent(new CustomEvent("av:thread", { detail: snap }));
 });
 es.addEventListener("doc", (ev) => {
   const doc = document.querySelector(".av-doc");
@@ -143,6 +148,12 @@ es.addEventListener("doc", (ev) => {
   mark();
   // The new text is in place: what draws on the doc hears of it here, with the event's payload as it came.
   document.dispatchEvent(new CustomEvent("av:doc", { detail: JSON.parse(ev.data) }));
+});
+// The layout comes with the page: when the doc became a riddle note, or is one no longer, the page is loaded
+// again and the server sends the other layout. An event that names no layout changes none. This hears the
+// event as it is handed on above, once the doc's new text is in place.
+document.addEventListener("av:doc", (e) => {
+  if (e.detail.layout === (riddlePage ? "plain" : "riddle")) location.reload();
 });
 // A note's thoughts, handed on as they came. The page has this one stream, so what shows them listens on the
 // document for `av:thoughts`.
@@ -405,6 +416,8 @@ const mark = () => {
 const toggle = document.querySelector("#av-pick");
 let picking = toggle.getAttribute("aria-pressed") === "true";
 const setPicking = (on) => {
+  // A riddle note's page has its own menu for a selection, so nothing there turns picking on.
+  if (on && riddlePage) return;
   picking = on;
   toggle.setAttribute("aria-pressed", String(on));
   hovered = null;
