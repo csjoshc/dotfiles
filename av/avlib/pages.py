@@ -109,6 +109,8 @@ def _css() -> str:
 /* The frame an HTML page runs in fills what the panel leaves. A page that sets no background shows the
    frame's own, so that is the browser's page colour, as it was when the page was the top window. */
 .av-frame {{ flex: 1; min-width: 0; height: 100vh; border: 0; background: Canvas; }}
+/* The one board's client fills the same space, in the shell's own document. */
+#board-root {{ flex: 1; min-width: 0; height: 100vh; }}
 /* Doc rules: sizes and spacing as in GitHub's rendered markdown, colours from the palette. */
 .av-doc {{ box-sizing: border-box; max-width: 980px; margin: 0 auto; padding: 45px 45px 6rem; flex: 1; min-width: 0;
   line-height: 1.5; overflow-wrap: break-word; }}
@@ -379,7 +381,7 @@ _PANEL_HTML = """
   </section>
   <p id="av-failed" role="alert" hidden></p>
   <p id="av-note" role="status" hidden></p>
-  <form id="av-form" onsubmit="return false">
+  <form id="av-form">
     <textarea id="av-input" rows="2" placeholder="Message the agent…"></textarea>
     <button type="submit">Send</button>
   </form>
@@ -420,20 +422,33 @@ _SANDBOX = (
 )
 
 
-def _shell(title: str, subject_html: str, signed_id: str, chat: bool, steps: dict | None = None, theme: str = "") -> str:
+def _shell(
+    title: str,
+    subject_html: str,
+    signed_id: str,
+    chat: bool,
+    steps: dict | None = None,
+    theme: str = "",
+    folded: bool = False,
+    head: str = "",
+) -> str:
     """The shell page around what it shows. The title is a file's name or an app's URL: text, never markup.
     Every page opens with the Comment toggle off: reading, selecting to copy and clicking are the
     page's own until `c` or the toggle says a comment is meant.
     `theme` is the choice the server holds for every page, light or dark, or "" for none. It is on the
     root, where the palette reads it (colour_variables), so the page is in it from its first paint and
-    the client finds it there."""
+    the client finds it there. `folded` marks the root the same way for the panel, which starts as a
+    rail until the client reads the mark; `head` is further markup for the head (a page's own
+    stylesheet or script), already safe as markup."""
     panel = _PANEL_HTML.format(hidden="" if chat else ' class="av-hidden"')
-    root = f'<html data-av-theme="{escape(theme)}">\n' if theme else ""
+    attrs = f' data-av-theme="{escape(theme)}"' if theme else ""
+    attrs += ' data-av-panel="folded"' if folded else ""
+    root = f"<html{attrs}>\n" if attrs else ""
     return f"""<!doctype html>
 {root}<meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>{escape(title)}</title>
-<style>{_css()}</style>
+{head}<style>{_css()}</style>
 <body class="av-body">
 {subject_html}
 {panel}
@@ -461,6 +476,22 @@ def framed_page(
         f'data-src="{escape(address)}"{" data-app" if app else ""}{" data-board" if steps else ""}></iframe>'
     )
     return _shell(title, frame, signed_id, chat, steps, theme)
+
+
+def board_page(signed_id: str, theme: str, entry: dict) -> str:
+    """The one board's page: the built client runs in the shell document itself, in `#board-root`,
+    where a framed page's frame stands — so `c` and the Comment toggle point at its elements as a
+    doc's. `entry` is the client's entry of the dist's Vite manifest: its `file`, and its `css` when
+    the build emits one, each served from the page's /web/ route. The panel starts folded: the board
+    fills the page until the rail's button opens it."""
+    base = f"/p/{urllib.parse.quote(signed_id, safe='')}/web"
+    head = "".join(
+        f'<link rel="stylesheet" href="{base}/{escape(urllib.parse.quote(name, safe="/"))}">\n'
+        for name in entry.get("css", [])
+    )
+    head += f'<script type="module" src="{base}/{escape(urllib.parse.quote(entry["file"], safe="/"))}"></script>\n'
+    subject = '<div id="board-root"></div><div class="av-marks"></div>'
+    return _shell("Board", subject, signed_id, True, theme=theme, folded=True, head=head)
 
 
 # The passkey window's script: it runs the WebAuthn ceremony its challenge is for, once on load and again on

@@ -160,15 +160,25 @@ const send = async () => {
 input.addEventListener("keydown", (e) => {
   if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); send(); }
 });
+// The form's submit never navigates: Send is the fetch above. Stopping it is the client's, not an
+// inline handler's — the board's policy refuses inline script, and a submit that ran would reload
+// the page.
+document.querySelector("#av-form").addEventListener("submit", (e) => e.preventDefault());
 document.querySelector("#av-form button").addEventListener("click", send);
 
 // Comments on what the user points at: a passage with the text on each side of it, or an element
 // with what the page says of it, each value cut to its cap.
 const caps = limits.args;
-// A doc's rendered text. The shell of an HTML page has none: that page's text is in the frame.
-const doc = document.querySelector(".av-doc");
+// A doc's rendered text. The shell of an HTML page has none: that page's text is in the frame. The
+// board's page has none either, but the board's own elements fill the shell's document, so that is
+// read here as a doc's is — minus the panel, the comment box and the marks, which are the shell's
+// chrome, never the page's.
+const doc = document.querySelector(".av-doc") || (document.querySelector("#board-root") ? document.body : null);
 const panel = document.querySelector("#av-panel");
 const box = document.querySelector("#av-comment");
+// Whether `target` is the shell's own chrome and never the page's: it can be only on the board's
+// page, where the document read for picking is the body's.
+const chrome = (target) => Boolean(target) && doc === document.body && (panel.contains(target) || box.contains(target));
 const ctext = box.querySelector("textarea");
 ctext.maxLength = limits.text;
 const aboutEl = box.querySelector(".av-about");
@@ -325,7 +335,9 @@ const fold = document.querySelector("#av-fold");
 // Narrower than the panel's 320px and a page of 400px beside it.
 const narrow = matchMedia("(max-width: 719px)");
 let folding = FOLDS.find((name) => name === localStorage.getItem(foldKey)) ?? "";
-let folded = folding ? folding === "folded" : narrow.matches;
+// With no kept choice a page that serves the panel folded — the board's, which gives the page the
+// room — starts folded whatever the window's width; every other starts folded only in a narrow one.
+let folded = folding ? folding === "folded" : document.documentElement.dataset.avPanel === "folded" || narrow.matches;
 // The agent answered while the panel was folded, and the panel has not been opened since.
 let unread = false;
 const showPanel = () => {
@@ -428,7 +440,10 @@ document.addEventListener("mousedown", () => { selecting = false; }, true);
 document.addEventListener("mouseup", (e) => {
   if (box.contains(e.target)) return;
   const sel = window.getSelection();
-  if (!picking || !doc || !sel || sel.isCollapsed || !doc.contains(sel.anchorNode)) { clickedAway(e); return; }
+  if (!picking || !doc || !sel || sel.isCollapsed || !doc.contains(sel.anchorNode) || chrome(sel.anchorNode)) {
+    clickedAway(e);
+    return;
+  }
   // Cut at the two ends of the selection's range: the place selected, not the first place with
   // the same words. Not sel.toString(): it adds line breaks between blocks that the text lacks.
   const range = sel.getRangeAt(0);
@@ -447,7 +462,9 @@ document.addEventListener("mouseup", (e) => {
 if (doc) {
   doc.addEventListener("click", (e) => {
     if (!picking) return;
-    // A click made to point follows no link.
+    // A click on the shell's own chrome stays the panel's and the box's; one made to point follows
+    // no link and presses nothing of the page.
+    if (chrome(e.target)) return;
     e.preventDefault();
     const target = pickTarget(e.target, doc);
     if (selecting || !target) return;
@@ -456,7 +473,8 @@ if (doc) {
   });
   doc.addEventListener("mouseover", (e) => {
     if (!picking) return;
-    hovered = pickTarget(e.target, doc);
+    const target = pickTarget(e.target, doc);
+    hovered = chrome(target) ? null : target;
     mark();
   });
   doc.addEventListener("mouseleave", () => { hovered = null; mark(); });
