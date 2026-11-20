@@ -256,13 +256,14 @@ class Host:
         self.branches.add(run.branch)
         return run
 
-    def teardown(self, project: Path, run: runs.Run, delete_branch: bool) -> runs.Teardown:
+    def teardown(self, project: Path, run: runs.Run, delete_branch: bool, own: str | None = None) -> runs.Teardown:
         kept = tuple(self.dirty.get(run.worktree, []))
         if kept:
             return runs.Teardown(False, False, kept, f"The worktree at {run.worktree} was kept: it holds files that are not committed: {', '.join(kept)}.")
         Path(run.worktree).rmdir()
         del self.worktrees[run.worktree]
-        if delete_branch:
+        # As runs.teardown: the one branch deleted is the one `own` vouches for, the task's own when it names none.
+        if delete_branch and run.branch == (own or f"task/{Path(run.worktree).name}"):
             self.branches.discard(run.branch)
             return runs.Teardown(True, True, (), f"The worktree at {run.worktree} was removed and its branch {run.branch} deleted.")
         return runs.Teardown(True, False, (), f"The worktree at {run.worktree} was removed; its branch {run.branch} was kept.")

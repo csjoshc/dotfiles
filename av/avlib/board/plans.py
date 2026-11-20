@@ -1,8 +1,10 @@
 """The plan feature's rules for the board's `LABELS` and `OFFERS` (`board/state.py`): a task a /todo
-drive runs says Working by the drive's agent (`label`), a task with live children is a plan and a
-child of a plan is moved by the drive, so neither is started itself (`offers`), and `plan_of` names
-the plan a bead is the epic of. `ACTIONS` holds the action entries the feature adds; there are none
-yet. A rule module imports no `state`: `state` lists it. It imports no other board module.
+drive runs says Working by the drive's agent (`label`); a plan's epic offers the one Start of its
+plan, which runs the drive, unless a drive runs it outside the board, and the epic says so; a child
+of a plan is moved by the drive, and any other task with live children by them, so neither is
+started itself (`offers`); and `plan_of` names the plan a bead is the epic of. `ACTIONS` holds the
+action entries the feature adds; there are none yet. A rule module imports no `state`: `state` lists
+it. It imports no other board module.
 """
 
 from __future__ import annotations
@@ -14,11 +16,16 @@ from avlib import runs, sweep
 # The action entries the feature adds, as `board/state.py`'s ACTIONS has them: a button word and the
 # sentence beside it. They join the board's table when `state` loads; there are none yet.
 ACTIONS: dict[str, tuple[str, str]] = {}
+# Where a project keeps its /todo plans, from its root.
+PLANS = (".agent-local", "plan")
 
 
 def label(i: dict, data: dict, name: str) -> str:
     """The plan words of a task's chip, or nothing when it has none: a task a /todo drive holds
-    (`DRIVER`) is Working by the drive's agent, which the run record names - harness and session."""
+    (`DRIVER`) is Working by the drive's agent, which the run record names - harness and session;
+    a Ready epic of a plan a drive runs outside the board (`_driven_outside`) says that."""
+    if name == "ready" and _driven_outside(i, data):
+        return "Ready: a /todo drive runs it outside the board"
     held = data["runs"].get(i["id"]) or {}
     if name != "working" or held.get(runs.DRIVER) != runs.TODO_DRIVE:
         return ""
@@ -29,13 +36,25 @@ def label(i: dict, data: dict, name: str) -> str:
 
 def offers(i: dict, data: dict, name: str, so_far: tuple[str, ...]) -> tuple[str, ...]:
     """The actions a task is offered: nothing for a child of a plan, which the drive moves in every
-    state; and, of a task with live children, no start: a plan is moved by its children, never started
-    itself. The built-in answer for Ready is a start and then Cancel, so the first is dropped."""
+    state. A Ready epic of a plan keeps its start, which runs the plan's drive, with live tickets
+    under it or none, unless a drive runs the plan outside the board. Any other task with live
+    children offers no start: it is moved by its children, never started itself. The built-in answer
+    for Ready is a start and then Cancel, so the first is dropped."""
     if _child_of_plan(i, data):
         return ()
-    if name != "ready" or not _has_live_child(i, data):
+    if name != "ready":
         return so_far
-    return so_far[1:]
+    held = _driven_outside(i, data) if plan_of(i, data) else _has_live_child(i, data)
+    return so_far[1:] if held else so_far
+
+
+def _driven_outside(i: dict, data: dict) -> bool:
+    """Whether a drive nobody started from the board runs the plan `i` is the epic of, asked of a
+    Ready epic, which the board has not started: a ticket under it is in progress."""
+    if not plan_of(i, data):
+        return False
+    working = {x["id"] for x in data["issues"] if x.get("status") == "in_progress"}
+    return any(parent == i["id"] and child in working for child, parent in data["parents"].items())
 
 
 def _has_live_child(i: dict, data: dict) -> bool:
@@ -53,11 +72,16 @@ def _child_of_plan(i: dict, data: dict) -> bool:
     return epic is not None and bool(plan_of(epic, data))
 
 
+def plan_path(i: dict) -> tuple[str, ...]:
+    """The parts of the path a bead names a plan by: the `spec_id` of an epic, when it is written as a
+    path under the project's plan directory (`PLANS`). None for any other bead."""
+    parts = Path(i.get("spec_id") or "").parts
+    return parts if i.get("issue_type") == "epic" and len(parts) > 2 and parts[:2] == PLANS else ()
+
+
 def plan_of(i: dict, data: dict) -> str:
     """The plan a bead is the epic of, or nothing when it is none: an epic's `spec_id` names its DAG,
-    a path under `.agent-local/plan/` the project holds (`data["specs"]`)."""
-    spec = i.get("spec_id") or ""
-    parts = Path(spec).parts
-    if i.get("issue_type") != "epic" or len(parts) < 3 or parts[:2] != (".agent-local", "plan"):
-        return ""
-    return spec if spec in data["specs"] else ""
+    a path under `.agent-local/plan/` the project holds (`data["specs"]`). A path with `..` in it
+    leaves that directory, and names no plan."""
+    parts = plan_path(i)
+    return i["spec_id"] if parts and ".." not in parts and i["spec_id"] in data["specs"] else ""
