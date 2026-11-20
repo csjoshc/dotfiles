@@ -164,7 +164,7 @@ Each check that finds the tailnet down writes one line saying how long and what 
 Before network maintenance, turn it off with `sudo systemctl stop dotfiles-tailnet-watchdog.timer`, and turn it on again with `sudo systemctl start dotfiles-tailnet-watchdog.timer`.
 A stopped timer stays enabled and runs again after the next boot.
 To keep it off across a reboot, run `sudo systemctl disable --now dotfiles-tailnet-watchdog.timer`, and `sudo systemctl enable --now dotfiles-tailnet-watchdog.timer` to turn it on again.
-Starting or enabling the timer runs a check at once, or three minutes after boot when the host has only just started.
+After the timer is started or enabled, a check runs at once when the last one is more than a minute old, and a host that has just booted waits until it has been up for three minutes.
 After more than 5 minutes off, that check begins a fresh outage, so `tailscaled` is restarted 5 minutes later and the reboot waits its full time again.
 The `linux-watchdog` row in `dt` appears once the timer's unit file is installed.
 It reports a copy that differs from the repo after a pull and a timer that is not enabled and active, each with the command that repairs it.

@@ -176,7 +176,9 @@ def test_an_uptime_clock_that_starts_over_starts_the_outage_over(dog: Dog) -> No
 # What the runtime directory's record and the count of reboots are replaced with.
 UNTRUSTED = {
     "words": ("soon after", "many"),
-    "numbers bash takes for octal": ("08 08 yes", "08"),
+    "an outage start bash takes for octal": ("08 200 yes", "08"),
+    "a last check bash takes for octal": ("200 08 yes", "08"),
+    "an outage start in words": ("soon 200 yes", "many"),
     "numbers past 64 bits": ("18446744073709551617 18446744073709551617 yes", "18446744073709551617"),
     "an outage that starts after its last check": ("99999 100 yes", "-3"),
     "nothing": ("", ""),
