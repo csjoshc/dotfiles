@@ -43,8 +43,9 @@ class HostIdentity(unittest.TestCase):
                                  {"host": host, "runtime": expected_runtime})
 
     def test_live_detection_reads_the_linux_kernel(self):
+        # red-first: exempt fixes the Windows mock; host detection behavior is unchanged
         with mock.patch.object(dt.host_platform.sys, "platform", "linux"), mock.patch.object(
-            dt.host_platform.os, "uname", return_value=SimpleNamespace(release="6.6.0-microsoft-standard-WSL2")
+            dt.host_platform.os, "uname", return_value=SimpleNamespace(release="6.6.0-microsoft-standard-WSL2"), create=True
         ):
             self.assertEqual(dt.host_platform.current_host(), {"host": "windows-wsl", "runtime": "wsl"})
 

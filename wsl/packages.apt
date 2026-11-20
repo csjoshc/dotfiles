@@ -14,6 +14,7 @@ tar
 xz-utils
 gzip
 ca-certificates
+cmark-gfm
 curl
 git
 git-lfs
