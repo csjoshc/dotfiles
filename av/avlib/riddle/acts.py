@@ -5,15 +5,22 @@ An act reads the note, renders it, changes the thoughts through `thoughts` and w
 note's words are av's own render of it without the front matter, read again for every act, so a
 quote is looked for in what the page shows now.
 
-Every write answers what `show` answers after it. A refusal (`checks.Refused`) names the file it is
-about and nothing is written: the note's name stands before the sentence of an act that was
-refused, and a thoughts file av did not write is refused by its own name.
+Only a riddle note takes thoughts: a write on a note whose front matter has no `riddle:` key is
+refused, while `show` and `exported` answer for any note. Every write answers what `show` answers
+after it. A message it stores carries when it was written: the `at` the act was handed, or with
+None the time now.
+
+A refusal (`checks.Refused`) leaves with the kind it was raised with, and nothing is written. Its
+sentence names the file it is about first: the thoughts file when that is one av did not write
+(`FOREIGN`) or one a newer av wrote (`NEWER`), and the note for every other. The kind says which,
+so no sentence is read here to tell two refusals apart. An error that is no refusal leaves as itself.
 """
 
 from __future__ import annotations
 
 from collections.abc import Callable, Iterator
 from contextlib import contextmanager
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
@@ -30,21 +37,27 @@ def _reading(note: Path) -> Iterator[None]:
     except OSError as err:
         if note.is_file():  # it is there: av may not read it, or the system is short of something
             raise
-        raise checks.Refused(f"{note.name} is not there") from err
+        raise checks.Refused(f"{note.name} is not there", checks.MISSING) from err
     except UnicodeDecodeError as err:
         raise checks.Refused(f"{note.name} is not UTF-8 text") from err
 
 
-def _words(note: Path) -> list[anchor.Block]:
-    """The note's words as the page shows them: av's own render, without the front matter."""
+def _words(note: Path, to_write: bool = True) -> anchor.Blocks:
+    """The note's words as the page shows them: av's own render, without the front matter.
+
+    Only a riddle note takes thoughts: for a write (`to_write`), any other is refused before it is
+    rendered. The answer holds the note's letters, so every quote of the act is looked for in it as it is.
+    """
     with _reading(note):
         raw = note.read_bytes()
         raw.decode()  # a renderer may hand such bytes on or replace them: the note is refused either way
+        if to_write and not setup.is_riddle(raw):
+            raise checks.Refused(f"{note.name} is not a riddle note: its front matter has no riddle: key")
         html = render.render_bytes(raw)
     return anchor.shown(html, setup.body_line(raw))
 
 
-def _found(blocks: list[anchor.Block], given: Any) -> anchor.Found | None:
+def _found(blocks: anchor.Blocks, given: Any) -> anchor.Found | None:
     """Where the quote of an answer or a call stands in the note, or None when it is not there.
 
     None too when what was sent has no quote that is text: `thoughts` refuses that by name.
@@ -56,78 +69,89 @@ def _found(blocks: list[anchor.Block], given: Any) -> anchor.Found | None:
     return anchor.find(blocks, quote, lines if isinstance(lines, str) else "")
 
 
-def _placed(blocks: list[anchor.Block], call: Any) -> Any:
-    """The call with the quote and lines the note has for its words, or as it came."""
-    found = _found(blocks, call)
-    return call if found is None else {**call, "quote": found.words, "lines": found.lines}
+def _too_long(found: anchor.Found | None) -> bool:
+    """The words found are more than a stored quote holds. A quote is matched by its letters, so two
+    of them can match thousands of the note's characters: a run of marks between two words."""
+    return found is not None and len(found.words) > thoughts.LONGEST_QUOTE
 
 
-def _kept(note: Path, stored: Any, there: bool) -> dict[str, Any]:
+def _when(at: str | None) -> str:
+    """When a message is written: `at` as the act was handed it, or with None the time now, in UTC
+    to the second. `thoughts` reads no clock and checks the form of whatever it is handed; to it ""
+    is a time not given, so a message written with that carries none."""
+    return datetime.now(UTC).strftime("%Y-%m-%dT%H:%M:%SZ") if at is None else at
+
+
+def _kept(note: Path, stored: Any) -> dict[str, Any]:
     """`thoughts.kept` of what `store` read, with a refusal that names the thoughts file.
 
-    `there` says a file was read. One that holds null reads as None, which is how no file reads,
-    and av did not write it.
+    A file a newer av wrote is refused in the sentence `thoughts` has for it: nothing is wrong with
+    that file. Any other one `kept` refuses is a file av did not write, as the store says of one
+    that is no JSON.
     """
     try:
-        if stored is None and there:
-            checks.keys(stored, "a thoughts file", ())  # null is no object
         return thoughts.kept(stored)
     except checks.Refused as refusal:
         file = store.path(note).name
-        raise checks.Refused(f"{file} is not a file av wrote ({refusal}): move it aside") from refusal
+        if refusal.kind == checks.NEWER:
+            raise checks.Refused(f"{file}: {refusal}", checks.NEWER) from refusal
+        raise checks.Refused(f"{file} is not a file av wrote ({refusal}): move it aside", checks.FOREIGN) from refusal
 
 
 def _write(
-    note: Path, blocks: list[anchor.Block], act: Callable[[dict[str, Any]], dict[str, Any]], rev: str | None = None
+    note: Path, blocks: anchor.Blocks, act: Callable[[dict[str, Any]], dict[str, Any]], rev: str | None = None
 ) -> dict[str, Any]:
     """One act, written whole or not at all. Answers what `show` answers after it, against `blocks`.
 
     What is stored is checked, changed and written inside one `store.write`, so under the note's
     lock: the act changes the thoughts as they are when it is written.
     """
-    checked = False  # `change` ran: a refusal from there names its file already
-
-    def change(stored: Any) -> dict[str, Any]:
-        nonlocal checked
-        checked = True
-        data = _kept(note, stored, stored is not None or store.read(note)[1] != "")
-        try:
-            return act(data)
-        except checks.Refused as refusal:
-            raise checks.Refused(f"{note.name}: {refusal}") from refusal
-
     try:
-        stored, at = store.write(note, change, rev)
+        stored, at = store.write(note, lambda held: act(_kept(note, held)), rev)
     except checks.Refused as refusal:
-        # Before `change` runs, the refusal is store's own: of a file that is not JSON, which
-        # names that file first, or of a revision that is not the file's, which names nothing.
-        if checked or str(refusal).startswith(store.path(note).name):
+        # A refusal of the thoughts file names that file already, the store's own and `_kept`'s.
+        # Every other is of the act: what it was sent, or a revision that is not the file's.
+        if refusal.kind in (checks.FOREIGN, checks.NEWER):
             raise
-        raise checks.Refused(f"{note.name}: {refusal}") from refusal
+        raise checks.Refused(f"{note.name}: {refusal}", refusal.kind) from refusal
     return {"thoughts": thoughts.shown(stored, blocks), "rev": at}
 
 
 def show(note: Path) -> dict[str, Any]:
     """Every thought as the page shows it against the note's words now, and the thoughts file's revision."""
-    blocks = _words(note)
+    blocks = _words(note, to_write=False)
     stored, rev = store.read(note)
-    return {"thoughts": thoughts.shown(_kept(note, stored, rev != ""), blocks), "rev": rev}
+    return {"thoughts": thoughts.shown(_kept(note, stored), blocks), "rev": rev}
 
 
-def say(note: Path, answer: Any, request: str = "") -> dict[str, Any]:
+def say(note: Path, answer: Any, request: str = "", *, at: str | None = None, agent: str = "") -> dict[str, Any]:
     """riddle says a thought: under the answer's quote as the note has it, on the whole note with no
     quote, or in the thought of the request it answers.
 
-    The quote is looked for before the write takes the note's lock, so a slow one holds no other writer.
+    `at` is when the answer was written, None for now, and `agent` the harness that wrote it, "" for
+    none named. The quote is looked for before the write takes the note's lock, so a slow one holds
+    no other writer.
     """
     blocks = _words(note)
     found = _found(blocks, answer)
-    return _write(note, blocks, lambda data: thoughts.say(data, answer, found, request)[0])
+
+    def said(data: dict[str, Any]) -> dict[str, Any]:
+        # With a request the answer joins that thought and its own quote is not used, however much it matches.
+        if request == "" and _too_long(found):
+            most = thoughts.LONGEST_QUOTE
+            raise checks.Refused(f"the quote matches more than {most} characters of the note: quote fewer words")
+        return thoughts.say(data, answer, found, request, at=_when(at), agent=agent)[0]
+
+    return _write(note, blocks, said)
 
 
-def reply(note: Path, thought_id: int, answer: Any, request: str = "") -> dict[str, Any]:
-    """riddle adds to a thought, which is open again."""
-    return _write(note, _words(note), lambda data: thoughts.reply(data, thought_id, answer, request))
+def reply(
+    note: Path, thought_id: int, answer: Any, request: str = "", *, at: str | None = None, agent: str = ""
+) -> dict[str, Any]:
+    """riddle adds to a thought, which is open again. `at` and `agent` are stored as `say` stores them."""
+    return _write(
+        note, _words(note), lambda data: thoughts.reply(data, thought_id, answer, request, at=_when(at), agent=agent)
+    )
 
 
 def none(note: Path, request: str) -> dict[str, Any]:
@@ -135,19 +159,22 @@ def none(note: Path, request: str) -> dict[str, Any]:
     return _write(note, _words(note), lambda data: thoughts.none(data, request))
 
 
-def file_turn(note: Path, calls: list[Any]) -> dict[str, Any]:
-    """A turn of mine. A quote that is in the note is filed as the note has it, with its lines there;
-    one that is not, with the quote and lines the call came with."""
+def file_turn(note: Path, calls: list[Any], *, at: str | None = None) -> dict[str, Any]:
+    """A turn of mine, sent at `at`, None for now. A quote that is in the note is filed as the note
+    has it, with its lines there. One that is not is filed with the quote and lines the call came
+    with, and so is one whose words in the note are more than a stored quote holds: the turn is not
+    lost over it.
+
+    The calls are handed to `thoughts` as they came, so each is checked whatever was found for it.
+    """
     blocks = _words(note)
-    placed = [_placed(blocks, call) for call in calls] if isinstance(calls, list) else calls
 
-    def filed(data: dict[str, Any]) -> dict[str, Any]:
-        # The turn is checked as it came first: the note's words and lines take the place of a
-        # call's own, which would then be filed unread whatever they hold.
-        thoughts.filed(data, calls)
-        return thoughts.filed(data, placed)
+    def place(call: Any) -> anchor.Found | None:
+        found = _found(blocks, call)
+        return None if _too_long(found) else found
 
-    return _write(note, blocks, filed)
+    found = [place(call) for call in calls] if isinstance(calls, list) else None
+    return _write(note, blocks, lambda data: thoughts.filed(data, calls, found, at=_when(at)))
 
 
 def press(note: Path, thought_id: int, act: str, rev: str | None = None) -> dict[str, Any]:
@@ -159,10 +186,9 @@ def press(note: Path, thought_id: int, act: str, rev: str | None = None) -> dict
 def exported(note: Path, with_thoughts: bool) -> str:
     """The note as Markdown for the owner to take out of av, with its thoughts under it when asked for.
 
-    The text is the note's bytes as they are, line ends too. The stored thoughts are read and
-    checked either way.
+    The text is the note's bytes as they are, line ends and a byte-order mark too. The stored
+    thoughts are read and checked either way.
     """
     with _reading(note):
         text = note.read_bytes().decode()
-    stored, rev = store.read(note)
-    return export.markdown(text, _kept(note, stored, rev != "")["thoughts"], with_thoughts)
+    return export.markdown(text, _kept(note, store.read(note)[0])["thoughts"], with_thoughts)

@@ -1,0 +1,286 @@
+"""riddle/acts.py: what a refusal carries when it leaves an act (its kind, and the file its sentence names
+first), the time and the agent on each message an act writes, and which notes take thoughts. These render with
+the real cmark-gfm and write files under tmp_path, so they are not pure."""
+
+import calendar
+import shutil
+import time
+
+import pytest
+from avlib import render
+from avlib.riddle import acts, store, thoughts
+from riddle_acts_support import (
+    ACTS,
+    ASKS,
+    NOTE,
+    SETUP,
+    SHOWN,
+    call,
+    challenge,
+    mine,
+    names,
+    refusal,
+    refused,
+    riddles,
+    stored,
+    thought,
+)
+
+pytestmark = pytest.mark.skipif(not shutil.which("cmark-gfm"), reason="missing: cmark-gfm")
+
+NEWER = "launch.md.riddle.json: a thoughts file of version 2 was written by a newer av: update av"
+# The five acts that write, each with arguments that a note with thought 1 and a waiting request r1 takes.
+WRITES = [row.values for row in ACTS if row.values[0] not in (acts.show, acts.exported)]
+SAYS = ({"text": ASKS, "quote": SHOWN},)
+
+
+def test_each_refusal_leaves_with_its_kind_and_its_files_name(note, one_render):
+    challenge(note)
+    acts.say(note, {"text": ASKS}, "r1")
+    file = note.with_name("launch.md.riddle.json")
+    kept = file.read_bytes()
+
+    # A refusal of an act names the note first.
+    assert refused(acts.press, note, 1, "resolve", rev="0" * 64) == (
+        "stale", "launch.md: the thoughts changed since the page read them",
+    )
+    assert refused(acts.say, note, {"text": "Once more."}, "r1") == (
+        "answered", "launch.md: request r1 is already answered",
+    )
+    assert refused(acts.say, note, {"text": " "}) == ("invalid", "launch.md: an answer's text must be text")
+    assert file.read_bytes() == kept
+
+    # A refusal of the thoughts file names that file first: one that is no JSON, one of another shape, a newer one.
+    foreign = "launch.md.riddle.json is not a file av wrote ({}): move it aside"
+    file.write_bytes(b"thoughts: []\n")
+    assert refused(acts.press, note, 1, "resolve") == (
+        "foreign", foreign.format("Expecting value: line 1 column 1 (char 0)"),
+    )
+    file.write_bytes(b'{"notes": []}\n')
+    assert refused(acts.press, note, 1, "resolve") == ("foreign", foreign.format("a thoughts file needs version"))
+    assert refused(acts.show, note) == ("foreign", foreign.format("a thoughts file needs version"))
+    file.write_bytes(b'{"version": 2, "thoughts": []}\n')
+    assert refused(acts.press, note, 1, "resolve") == ("newer", NEWER)
+
+    note.unlink()
+    assert refused(acts.press, note, 1, "resolve") == ("missing", "launch.md is not there")
+    assert refused(acts.exported, note, False) == ("missing", "launch.md is not there")
+
+
+@pytest.mark.parametrize(("act", "args"), ACTS)
+def test_a_newer_file_is_never_called_foreign(note, one_render, act, args):
+    # A key version 1 does not have: the version is read before any rule of version 1.
+    raw = b'{"version": 2, "thoughts": [], "seen": {}}\n'
+    file = note.with_name("launch.md.riddle.json")
+    file.write_bytes(raw)
+
+    kind, sentence = refused(act, note, *args)
+
+    assert (kind, sentence) == ("newer", NEWER)
+    assert "move it aside" not in sentence
+    assert "not a file av wrote" not in sentence
+    assert file.read_bytes() == raw
+    assert names(note.parent) == ["launch.md", "launch.md.riddle.json"]
+
+
+@pytest.fixture()
+def far_from_utc(monkeypatch):
+    """The process in a zone hours from UTC, so a local time written as UTC would show on any machine."""
+    with monkeypatch.context() as patch:
+        patch.setenv("TZ", "Asia/Kolkata")
+        time.tzset()
+        yield
+    time.tzset()
+
+
+def test_every_message_written_has_its_time(note, one_render, far_from_utc):
+    # With no time handed in, each act writes the time now, and names no agent it was not handed.
+    turn = [call("challenge", "r1", "Riddle this", quote=SHOWN, lines="8"), call("chat", "r2", "Anything else?")]
+    before = int(time.time())
+    acts.file_turn(note, turn)
+    acts.say(note, {"text": ASKS}, "r1")
+    acts.say(note, {"text": "Of what?", "quote": "Search rewrite"})
+    acts.reply(note, 1, {"text": "The tail, I would guess."})
+    after = time.time()
+
+    messages = [message for held in stored(note)[0]["thoughts"] for message in held["messages"]]
+    assert [(message["by"], "agent" in message) for message in messages] == [
+        ("you", False), ("riddle", False), ("riddle", False), ("you", False), ("riddle", False),
+    ]
+    for message in messages:
+        # The one form, read as UTC: `strptime` takes no other, and `timegm` reads its answer as UTC.
+        written = calendar.timegm(time.strptime(message["at"], "%Y-%m-%dT%H:%M:%SZ"))
+        assert before <= written <= after, message
+        assert len(message["at"]) == len("2026-11-20T05:00:00Z")
+
+    # A time and an agent handed in are the ones stored: one time for every call of a turn.
+    fresh = note.with_name("fresh.md")
+    fresh.write_bytes(NOTE.encode())
+    acts.file_turn(fresh, turn, at="2026-11-20T05:00:00Z")
+    acts.say(fresh, {"text": ASKS}, "r1", at="2026-11-20T05:00:09Z", agent="claude")
+    acts.say(fresh, {"text": "Of what?", "quote": "Search rewrite"}, at="2026-11-20T05:00:10Z", agent="codex")
+    acts.reply(fresh, 1, {"text": "The tail, I would guess."}, at="2026-11-20T05:00:11Z", agent="claude")
+
+    assert stored(fresh)[0]["thoughts"] == [
+        thought(1, SHOWN, "8", "open", mine("Riddle this", "r1", "challenge", at="2026-11-20T05:00:00Z"),
+                riddles(ASKS, at="2026-11-20T05:00:09Z", agent="claude", request="r1"),
+                riddles("The tail, I would guess.", at="2026-11-20T05:00:11Z", agent="claude")),
+        thought(2, None, "", "open", mine("Anything else?", "r2", "chat", at="2026-11-20T05:00:00Z", waiting=True)),
+        thought(3, "Search rewrite", "6", "open", riddles("Of what?", at="2026-11-20T05:00:10Z", agent="codex")),
+    ]
+
+
+@pytest.mark.parametrize("text", [
+    pytest.param("# Search rewrite\n\nThe new search is faster because p50 latency dropped.\n", id="no front matter"),
+    pytest.param("---\ntitle: Search rewrite\nriddles: none\n---\n\nIt is faster because p50 latency dropped.\n",
+                 id="front matter with no riddle key"),
+])
+def test_only_a_riddle_note_takes_thoughts(tmp_path, text):
+    note = tmp_path / "plan.md"
+    note.write_bytes(text.encode())
+    sentence = "plan.md is not a riddle note: its front matter has no riddle: key"
+
+    for act, args in WRITES:
+        assert refusal(act, note, *args) == sentence, act
+    assert names(tmp_path) == ["plan.md"]
+    assert acts.show(note) == {"thoughts": [], "rev": ""}
+    assert acts.exported(note, True) == text
+    assert names(tmp_path) == ["plan.md"]
+
+    # A note that lost its setup keeps the thoughts it has: they are shown and exported, and no act changes them.
+    note.write_bytes((SETUP + text).encode())
+    challenge(note)
+    kept = stored(note)
+    note.write_bytes(text.encode())
+
+    for act, args in WRITES:
+        assert refusal(act, note, *args) == sentence, act
+    assert stored(note) == kept
+    shown = acts.show(note)
+    assert [(one["id"], one["here"], one["waiting"]) for one in shown["thoughts"]] == [(1, True, True)]
+    assert shown["rev"] == kept[1]
+    assert acts.exported(note, True) == f"{text}\n---\n\n> {SHOWN}\n\n**You:** Riddle this\n"
+
+
+@pytest.mark.parametrize(("module", "name", "kind", "act", "args"), [
+    pytest.param(render, "render_bytes", ValueError, acts.say, SAYS, id="the renderer"),
+    pytest.param(store, "read", ValueError, acts.show, (), id="the store's read"),
+    pytest.param(store, "read", ValueError, acts.say, SAYS, id="the store's read inside a write"),
+    pytest.param(store, "write", ValueError, acts.say, SAYS, id="the store's write"),
+    pytest.param(store, "write", OSError, acts.say, SAYS, id="the system under the store's write"),
+    pytest.param(thoughts, "kept", ValueError, acts.exported, (True,), id="the check of what is stored"),
+    pytest.param(thoughts, "kept", ValueError, acts.say, SAYS, id="the check of what is stored inside a write"),
+    pytest.param(thoughts, "say", ValueError, acts.say, SAYS, id="an act of thoughts"),
+])
+def test_an_error_that_is_no_refusal_leaves_as_itself(note, monkeypatch, module, name, kind, act, args):
+    # red-first: exempt the Base has the rule and no test of it: a widened except clause in acts.py is its red
+    challenge(note)
+    kept = stored(note)
+    error = kind("boom")
+
+    def fails(*args, **more):
+        raise error
+
+    with monkeypatch.context() as patch:
+        patch.setattr(module, name, fails)
+        with pytest.raises(kind) as caught:
+            act(note, *args)
+
+    assert caught.value is error  # the error itself: of its own type, and no `Refused` made of it
+    assert stored(note) == kept
+
+
+def test_nothing_to_add_answers_what_show_answers(note):
+    challenge(note)
+    # The words stand two lines lower than where they were filed: the answer has them where they are now.
+    note.write_bytes(NOTE.replace("# Search rewrite\n", "# Search rewrite\n\nTwo lines more.\n").encode())
+
+    answered = acts.none(note, "r1")
+
+    kept, rev = stored(note)
+    declined = thought(1, SHOWN, "8", "dismissed", mine("Riddle this", "r1", "challenge", none=True))
+    assert kept == {"version": 1, "thoughts": [declined]}
+    assert answered == {"thoughts": [{**declined, "lines": "10", "here": True, "waiting": False}], "rev": rev}
+    assert answered == acts.show(note)
+
+
+def test_an_export_keeps_a_byte_order_mark(tmp_path):
+    # red-first: exempt the Base exports the mark and no test holds it: a decode that drops the mark is its red
+    note = tmp_path / "marked.md"
+    note.write_bytes(b"\xef\xbb\xbf# Search rewrite\r\n\r\nThe new search is faster.\r\n")  # as an editor on Windows saves it
+    text = "\ufeff# Search rewrite\r\n\r\nThe new search is faster.\r\n"
+
+    assert acts.exported(note, False) == text
+    assert acts.exported(note, True) == text
+
+    store.write(note, lambda held: thoughts.say(held, {"text": ASKS}, None)[0])
+    assert acts.exported(note, True) == f"\ufeff# Search rewrite\r\n\r\nThe new search is faster.\n\n---\n\n**riddle:** {ASKS}\n"
+
+
+def test_a_turn_is_checked_and_filed_once(note, monkeypatch):
+    filed = thoughts.filed
+    turns = []
+
+    def counted(data, calls, *more, **named):
+        turns.append(calls)
+        return filed(data, calls, *more, **named)
+
+    monkeypatch.setattr(thoughts, "filed", counted)
+    turn = [call("ask", "r1", "Which one?", quote="FASTER   because\nP50 latency", lines="3"),
+            call("chat", "r2", "Anything else?")]
+
+    acts.file_turn(note, turn)
+
+    assert len(turns) == 1
+    assert turns[0] is turn  # the calls as they came, with the place found for each beside them
+    assert stored(note)[0]["thoughts"] == [
+        thought(1, SHOWN, "8", "open", mine("Which one?", "r1", "ask", waiting=True)),
+        thought(2, None, "", "open", mine("Anything else?", "r2", "chat", waiting=True)),
+    ]
+
+    # The call's own lines are checked in that one filing, though the note has its quote and its lines are not filed.
+    kept = stored(note)
+    malformed = [call("ask", "r3", "Since when?", quote=SHOWN, lines="8 to 9")]
+    assert refusal(acts.file_turn, note, malformed) == "launch.md: a call's lines must be like 12 or 12-14, or empty"
+    assert len(turns) == 2
+    assert stored(note) == kept
+
+
+def test_found_words_past_the_cap_do_not_lose_a_turn(note):
+    # A quote is matched by its letters: `a` and `b` stand 4,000 marks apart, so the words found for "ab" are
+    # 4,002 characters. Those for "cd" are as many as a quote holds, and those for "ef" one more.
+    far, full, over = "a" + "." * 4000 + "b", "c" + "." * 2998 + "d", "e" + "." * 2999 + "f"
+    note.write_bytes(f"{SETUP}\n{far}\n\n{full}\n\n{over}\n\nA short line.\n".encode())
+    assert (len(full), len(over)) == (3000, 3001)
+
+    # riddle is told to quote fewer words, and nothing is written.
+    cap = "launch.md: the quote matches more than 3000 characters of the note: quote fewer words"
+    assert refusal(acts.say, note, {"text": ASKS, "quote": "ab"}) == cap
+    assert refusal(acts.say, note, {"text": ASKS, "quote": "ef"}) == cap
+    assert names(note.parent) == ["launch.md"]
+
+    # My call is filed under the quote and lines it came with: the turn is not lost over one quote.
+    filed = acts.file_turn(note, [call("ask", "r1", "Which?", quote="ab", lines="5"),
+                                  call("ask", "r2", "How short?", quote="a SHORT line", lines="5"),
+                                  call("ask", "r3", "And this?", quote="ef", lines="9"),
+                                  call("ask", "r4", "This too?", quote="cd")])
+
+    assert stored(note)[0]["thoughts"] == [
+        thought(1, "ab", "5", "open", mine("Which?", "r1", "ask", waiting=True)),
+        thought(2, "A short line", "11", "open", mine("How short?", "r2", "ask", waiting=True)),
+        thought(3, "ef", "9", "open", mine("And this?", "r3", "ask", waiting=True)),
+        thought(4, full, "7", "open", mine("This too?", "r4", "ask", waiting=True)),
+    ]
+    assert [(one["here"], one["lines"]) for one in filed["thoughts"]] == [
+        (True, "5"), (True, "11"), (True, "9"), (True, "7"),
+    ]
+    assert filed == acts.show(note)
+
+    # An answer to my request joins its thought whatever it quotes, since its own quote is not used. One that
+    # would open a thought under those words is still refused, and one under as many as a quote holds is taken.
+    kept = stored(note)
+    assert refusal(acts.say, note, {"text": ASKS, "quote": "ab"}) == cap
+    assert stored(note) == kept
+    answered = acts.say(note, {"text": ASKS, "quote": "ab"}, "r1")
+    assert [message["by"] for message in answered["thoughts"][0]["messages"]] == ["you", "riddle"]
+    assert acts.say(note, {"text": ASKS, "quote": "cd"})["thoughts"][4]["quote"] == full

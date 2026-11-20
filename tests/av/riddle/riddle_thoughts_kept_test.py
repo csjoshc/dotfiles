@@ -220,6 +220,24 @@ def test_an_id_is_at_most_the_greatest_a_page_can_hold():
         thought(last, None, "", "open", riddles("The last."), mine("And then?", "r1", "reply", waiting=True)))
 
 
+@pytest.mark.parametrize(("lines", "over"), rows([
+    ("one number", "123456789", "1234567890"),
+    ("the second of two", "12-123456789", "12-1234567890"),
+    ("the first of two", "123456789-12", "1234567890-12"),
+]))
+def test_a_line_number_has_at_most_nine_digits(lines, over):
+    # A line number is a note's, and no note has a thousand million lines: `anchor` reads none that long.
+    full = broken(put((*FIRST, "lines"), lines))
+    assert thoughts.kept(full) == full
+    assert refusal(thoughts.kept, broken(put((*FIRST, "lines"), over))) == f"a thought's {LINES}"
+
+    # A call's own lines are filed when no place was found for its quote, and are checked either way.
+    asks = call("ask", "r1", "Why?", quote=P50.words, lines=lines)
+    assert thoughts.filed(None, [asks])["thoughts"][0]["lines"] == lines
+    assert refusal(thoughts.filed, None, [{**asks, "lines": over}]) == f"a call's {LINES}"
+    assert refusal(thoughts.filed, None, [{**asks, "lines": over}], [P50]) == f"a call's {LINES}"
+
+
 @pytest.mark.parametrize(("change", "sentence"), rows([
     ("a time with no T and no seconds", put((*MINE, "at"), "2026-11-20 05:00"), AT),
     ("a month and a day the calendar has not", put((*MINE, "at"), "2026-13-40T05:00:00Z"), AT),

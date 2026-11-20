@@ -54,7 +54,8 @@ _SIDES = {
 # When a message was written, as it carries it: UTC, to the second.
 _AT = re.compile(r"([0-9]{4})-([0-9]{2})-([0-9]{2})T([0-9]{2}):([0-9]{2}):([0-9]{2})Z")
 # Source lines as a block names them, "12" or "12-14" (`anchor.Block`, and `sourceLines` of the page).
-_LINES = re.compile(r"[0-9]+(?:-[0-9]+)?")
+# A number has at most 9 digits: `anchor` reads a longer one as the line of no note.
+_LINES = re.compile(r"[0-9]{1,9}(?:-[0-9]{1,9})?")
 
 
 def empty() -> dict[str, Any]:

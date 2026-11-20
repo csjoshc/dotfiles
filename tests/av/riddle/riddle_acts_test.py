@@ -10,7 +10,22 @@ from pathlib import Path
 
 import pytest
 from avlib.riddle import acts, store, thoughts
-from riddle_acts_support import ACTS, ASKS, NOTE, SHOWN, call, challenge, mine, names, refusal, riddles, stored, thought
+from riddle_acts_support import (
+    ACTS,
+    ASKS,
+    NOTE,
+    SETUP,
+    SHOWN,
+    call,
+    challenge,
+    mine,
+    names,
+    refusal,
+    refused,
+    riddles,
+    stored,
+    thought,
+)
 
 pytestmark = pytest.mark.skipif(not shutil.which("cmark-gfm"), reason="missing: cmark-gfm")
 
@@ -96,8 +111,7 @@ FOREIGN = [
     pytest.param(b'{"notes": []}\n', "a thoughts file needs version", id="another shape"),
     pytest.param(b"thoughts: []\n", "Expecting value: line 1 column 1 (char 0)", id="not JSON"),
     pytest.param(b"\x80\x81", None, id="not text"),
-    pytest.param(b'{"version": 2, "thoughts": []}\n',
-                 "a thoughts file of version 2 was written by a newer av: update av", id="another version"),
+    pytest.param(b'{"version": 0, "thoughts": []}\n', "a thoughts file must be of version 1", id="another version"),
     pytest.param(b"[]\n", "a thoughts file must be an object", id="a list"),
     pytest.param(b"null\n", "a thoughts file must be an object", id="null"),
 ]
@@ -114,17 +128,19 @@ def test_a_foreign_thoughts_file_is_refused_and_left(note, one_render, raw, wron
     else:
         sentence = f"launch.md.riddle.json is not a file av wrote ({wrong}): move it aside"
 
-    assert refusal(acts.show, note) == sentence
-    assert refusal(acts.say, note, {"text": "And the tail?"}) == sentence
-    assert refusal(acts.say, note, {"text": ASKS, "quote": SHOWN}) == sentence
-    assert refusal(acts.say, note, {"text": ASKS, "quote": "p99 latency rose"}) == sentence
-    assert refusal(acts.reply, note, 1, {"text": "The tail, I would guess."}) == sentence
-    assert refusal(acts.none, note, "r1") == sentence
-    assert refusal(acts.file_turn, note, [call("chat", "r1", "Anything else?")]) == sentence
-    assert refusal(acts.press, note, 1, "resolve") == sentence
-    assert refusal(acts.press, note, 1, "resolve", rev=hashlib.sha256(raw).hexdigest()) == sentence
-    assert refusal(acts.exported, note, True) == sentence
-    assert refusal(acts.exported, note, False) == sentence
+    # Whichever of the two says so, the store or the check of what is stored, the refusal is of one kind.
+    foreign = ("foreign", sentence)
+    assert refused(acts.show, note) == foreign
+    assert refused(acts.say, note, {"text": "And the tail?"}) == foreign
+    assert refused(acts.say, note, {"text": ASKS, "quote": SHOWN}) == foreign
+    assert refused(acts.say, note, {"text": ASKS, "quote": "p99 latency rose"}) == foreign
+    assert refused(acts.reply, note, 1, {"text": "The tail, I would guess."}) == foreign
+    assert refused(acts.none, note, "r1") == foreign
+    assert refused(acts.file_turn, note, [call("chat", "r1", "Anything else?")]) == foreign
+    assert refused(acts.press, note, 1, "resolve") == foreign
+    assert refused(acts.press, note, 1, "resolve", rev=hashlib.sha256(raw).hexdigest()) == foreign
+    assert refused(acts.exported, note, True) == foreign
+    assert refused(acts.exported, note, False) == foreign
 
     assert file.read_bytes() == raw
     assert names(note.parent) == ["launch.md", "launch.md.riddle.json"]
@@ -170,19 +186,19 @@ def test_a_filed_quote_is_kept_as_the_note_has_it(note):
 
 
 def test_filing_and_showing_prefer_the_selected_duplicate(note):
-    earlier = "First WORDS\n\nnext paragraph.\n"
+    earlier = SETUP + "First WORDS\n\nnext paragraph.\n"
     note.write_text(earlier + "\nFirst words\n\nNEXT paragraph.\n")
-    selected = call("ask", "r1", ASKS, quote="words next", lines="5-7")
-    assert refusal(acts.file_turn, note, [{**selected, "lines": [5, 7]}]) == (
+    selected = call("ask", "r1", ASKS, quote="words next", lines="8-10")
+    assert refusal(acts.file_turn, note, [{**selected, "lines": [8, 10]}]) == (
         "launch.md: a call's lines must be like 12 or 12-14, or empty"
     )
     filed = acts.file_turn(note, [selected])
     kept = stored(note)[0]["thoughts"][0]
-    assert (kept["quote"], kept["lines"]) == ("words NEXT", "5-7")
-    assert filed["thoughts"][0]["lines"] == acts.show(note)["thoughts"][0]["lines"] == "5-7"
+    assert (kept["quote"], kept["lines"]) == ("words NEXT", "8-10")
+    assert filed["thoughts"][0]["lines"] == acts.show(note)["thoughts"][0]["lines"] == "8-10"
 
     note.write_text(earlier)
-    assert acts.show(note)["thoughts"][0]["lines"] == "1-3"
+    assert acts.show(note)["thoughts"][0]["lines"] == "4-6"
 
 
 def test_a_press_on_what_changed_is_refused(note):
@@ -255,9 +271,9 @@ def test_two_writers_lose_no_thought(note, monkeypatch):
     broke = []
     say = thoughts.say
 
-    def say_in_a_moment(*args):  # an act takes a moment, as one on a long file does: two writers then meet
+    def say_in_a_moment(*args, **more):  # an act takes a moment, as one on a long file does: two writers then meet
         time.sleep(0.005)
-        return say(*args)
+        return say(*args, **more)
 
     def says(who):
         try:
