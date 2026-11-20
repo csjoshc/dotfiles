@@ -138,9 +138,14 @@ es.addEventListener("thread", (ev) => {
 es.addEventListener("doc", (ev) => {
   const doc = document.querySelector(".av-doc");
   if (!doc) return;
-  doc.innerHTML = JSON.parse(ev.data).html;
+  const drawn = JSON.parse(ev.data);
+  doc.innerHTML = drawn.html;
+  // The revision drawn, so a doc page's client can tell which file this render is of.
+  doc.dataset.rev = drawn.rev;
   // The text the marks were on is gone with the old render.
   mark();
+  // The draw is done: the client hears of it here, with the event's payload as it came.
+  document.dispatchEvent(new CustomEvent("av:doc", { detail: drawn }));
 });
 // The stream reconnects by itself. An `open` after an `error` means the server was away and is back:
 // the shell reloads, so it shows what the server serves now. The drafts and the comment being typed
@@ -403,6 +408,8 @@ const setPicking = (on) => {
   hovered = null;
   if (frame) tellFrame(modeMessage(frameOrigin, on ? "pick" : "interact"));
   else mark();
+  // The client mirrors the toggle from this event; it cannot turn it on or off itself.
+  document.dispatchEvent(new CustomEvent("av:picking", { detail: { on } }));
 };
 toggle.addEventListener("click", () => setPicking(!picking));
 // Esc pressed in the shell, where the keyboard is after a click, closes the comment box as well.
@@ -411,6 +418,8 @@ document.addEventListener("keydown", (e) => {
   if (e.key === "Escape") { hide(); setPicking(false); }
   else if (pickKey(e)) setPicking(!picking);
 });
+// The client turns Comment off through the seam alone: the toggle is the shell's.
+document.addEventListener("av:edit", () => setPicking(false));
 
 // What `doc` holds that is never text the page shows: source the browser runs or keeps aside.
 const NEVER_SHOWN = "script, style, noscript, template";
