@@ -26,10 +26,11 @@ def test_tb_routes_need_the_token(servers, monkeypatch):
 
     monkeypatch.setattr(pickup, "tasks", tasks)
     monkeypatch.setattr(pickup, "take", take)
-    body = {"project": "/x", "bead": "t-1", "harness": "codex", "session": "s-1", "pid": 1}
-    for method, path, data in (("GET", "/api/tb?project=/x", None), ("POST", "/api/tb/take", body)):
-        assert api(servers, method, path, data) == 401
-        assert api(servers, method, path, data, token="wrong") == 401
+    # A refused request is answered unread, so the probe sends no body: one the guard never reads
+    # could still be on the wire when the answer's close resets the connection.
+    for method, path in (("GET", "/api/tb?project=/x"), ("POST", "/api/tb/take")):
+        assert api(servers, method, path) == 401
+        assert api(servers, method, path, token="wrong") == 401
     assert calls == []
 
 
