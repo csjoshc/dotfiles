@@ -272,13 +272,11 @@ def test_the_epic_closes_at_land_when_the_rest_is_cancelled(root, bd, capsys):
     assert capsys.readouterr().err == ""
 
 
-def test_the_new_verbs_parse_and_their_stubs_refuse(root, capsys):
+def test_the_new_verbs_refuse_a_call_with_no_reason(root):
+    # red-first: exempt - the kept half pins the parser's refusal of a missing --reason,
+    # which the build_parser for both verbs already had before append was built.
     dag = str(root / hand_built.DAG)
     before = hand_built.snapshot(root)
-    for argv in (["append", dag, "new-ticket.md", "--reason", "why"], ["cancel", dag, "A", "--reason", "why"]):
-        assert todo.main(argv) == 1
-        out, err = capsys.readouterr()
-        assert out == "" and err.startswith("todo: ") and "not built yet" in err
     for argv in (["append", dag, "new-ticket.md"], ["cancel", dag, "A"]):
         with pytest.raises(SystemExit):
             todo.main(argv)
