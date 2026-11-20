@@ -31,6 +31,12 @@ def _fix(project: Path, argv: list[str]) -> bool:
     return _bd(project, *argv[1:]) is not None
 
 
+def export(project: Path) -> str | None:
+    """The tracker's export, read as `collect` reads it: through `_bd`, the one binding a test
+    replaces for every bd call of the board."""
+    return _bd(project, "export")
+
+
 def spec_files(project: Path, issues: list[dict]) -> dict[str, Path]:
     """spec_id -> the markdown file it names, for the ones that name a file inside the project."""
     root, found = project.resolve(), {}

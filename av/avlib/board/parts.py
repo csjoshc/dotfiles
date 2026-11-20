@@ -9,7 +9,8 @@ from __future__ import annotations
 from html import escape
 
 from avlib import sweep
-from avlib.board.state import _LIVE, _STATES, _request, handed, task_state
+from avlib.board import state
+from avlib.board.state import _LIVE, _STATES
 
 # One 16px mark per state, drawn with the text colour.
 _RING = '<circle cx="8" cy="8" r="6.2"/>'
@@ -49,34 +50,10 @@ def _mark(name: str) -> str:
 
 def _chip(i: dict, data: dict) -> str:
     """A task's state as its graph node, its table row, its side panel and its finding show it: the
-    mark and the words of `_label`."""
-    name = task_state(i, data)
-    said = escape(_label(i, data, name))
+    mark and the words of `state.label`."""
+    name = state.task_state(i, data)
+    said = escape(state.label(i, data, name))
     return f'<span class="orch-mark orch-badge" data-state="{name}" title="{said}">{_icon(name)}<span class="orch-chip-text">{said}</span></span>'
-
-
-def _label(i: dict, data: dict, name: str) -> str:
-    """What a task's chip says: its state's word, with what it waits on, who holds it, what its agent
-    is doing, or why the agent failed."""
-    agent = data["agents"].get(i["id"]) or {}
-    if name == "waiting":
-        if needs := data["blocked"].get(i["id"]):
-            return "Waiting on " + ", ".join(n.removeprefix(data["prefix"]) for n in needs)
-        until = (i.get("defer_until") or "")[:10]
-        return f"Waiting, deferred until {until}" if until else "Waiting, deferred"
-    if name == "held":
-        return f"Held by {i.get('assignee') or 'someone'}"
-    if name == "stopped" and handed(i):
-        return "Handed to a terminal"
-    if name == "working" and agent.get("detail"):
-        return f"Working: {agent['detail']}"
-    if name == "failed" and agent.get("cause"):
-        return f"Failed: {agent['cause']}"
-    if name == "in_review" and _request(agent):
-        return "In review, its agent asks a permission"
-    if name == "in_review" and agent.get("status") == "failed":
-        return "In review, its agent failed" + (f": {agent['cause']}" if agent.get("cause") else "")
-    return _STATES[name]
 
 
 def _ago(stamp: str | None, running: bool = False) -> str:

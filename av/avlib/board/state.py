@@ -1,7 +1,9 @@
 """The board's state model: bd's answers shaped into the board's data (`shape`), the one state a task
-is in (`task_state`), the actions that state offers (`actions`), and the order and views tasks are
-listed in (`layers`, `ordered`, `runs`, `months`). It follows from a bead and that data alone: nothing
-here starts a process or reads a file. Of the board's modules it imports only paths.
+is in (`task_state`), what its chip says (`label`), the actions that state offers (`actions`), and the
+order and views tasks are listed in (`layers`, `ordered`, `runs`, `months`). It follows from a bead and
+that data alone: nothing here starts a process or reads a file. `label` and `actions` end by asking the
+rules of `LABELS` and `OFFERS`, which the rule modules plans.py and reviews.py hold. Of the board's
+modules it imports only paths, plans and reviews.
 """
 
 from __future__ import annotations
@@ -11,6 +13,7 @@ import re
 from collections.abc import Callable
 
 from avlib import acp, sweep
+from avlib.board import plans, reviews
 from avlib.board.paths import _INDEX, month_page_name
 
 _META = ("description", "notes", "design", "acceptance_criteria")
@@ -93,6 +96,7 @@ def shape(exported: str, ready: str) -> dict:
         "specs": {},
         "landed": {},
         "pulls": {},
+        "reviews": {},
         "prunable": None,
         "archive": {"path": "", "held": ""},
         "findings": [],
@@ -167,6 +171,51 @@ def task_state(i: dict, data: dict) -> str:
     return "ready"
 
 
+def state_word(state: str) -> str:
+    """The word of a state, as `_STATES` has it ("ready" is "Ready")."""
+    return _STATES[state]
+
+
+# The rules of `label` and `actions`, one per rule module, in the order they are asked: a label rule
+# is handed `(i, data, name)` and its words are said when it answers any; an offer rule is handed
+# `(i, data, name, so_far)` and what the last rule answers is the answer.
+LABELS: tuple[Callable[[dict, dict, str], str], ...] = (plans.label, reviews.label)
+OFFERS: tuple[Callable[[dict, dict, str, tuple[str, ...]], tuple[str, ...]], ...] = (plans.offers, reviews.offers)
+
+
+def label(i: dict, data: dict, name: str) -> str:
+    """What a task's chip says: its state's word, with what it waits on, who holds it, what its agent
+    is doing, or why the agent failed. The built-in rules speak first; when none did, each rule of
+    `LABELS` is asked in order and the first words one answers are said."""
+    for rule in (_builtin_label, *LABELS):
+        if said := rule(i, data, name):
+            return said
+    return _STATES[name]
+
+
+def _builtin_label(i: dict, data: dict, name: str) -> str:
+    """The built-in label rules, or "" when none speaks: `label` asks `LABELS` then."""
+    agent = data["agents"].get(i["id"]) or {}
+    if name == "waiting":
+        if needs := data["blocked"].get(i["id"]):
+            return "Waiting on " + ", ".join(n.removeprefix(data["prefix"]) for n in needs)
+        until = (i.get("defer_until") or "")[:10]
+        return f"Waiting, deferred until {until}" if until else "Waiting, deferred"
+    if name == "held":
+        return f"Held by {i.get('assignee') or 'someone'}"
+    if name == "stopped" and handed(i):
+        return "Handed to a terminal"
+    if name == "working" and agent.get("detail"):
+        return f"Working: {agent['detail']}"
+    if name == "failed" and agent.get("cause"):
+        return f"Failed: {agent['cause']}"
+    if name == "in_review" and _request(agent):
+        return "In review, its agent asks a permission"
+    if name == "in_review" and agent.get("status") == "failed":
+        return "In review, its agent failed" + (f": {agent['cause']}" if agent.get("cause") else "")
+    return ""
+
+
 # What each action's button reads, and the sentence beside it saying what a press will change.
 ACTIONS = {
     "start": (
@@ -212,7 +261,8 @@ ACTIONS = {
         "on this machine. A worktree with uncommitted files is kept, and the files named. Reopen brings the task back.",
     ),
     "reopen": ("Reopen", "Puts the cancelled task back to Stopped (its branch exists) or Ready (it never started)."),
-}
+} | plans.ACTIONS | reviews.ACTIONS
+# One plain dict, built when the module loads: a rule module holds the entries of the actions it adds.
 # What Resume says on a task handed to a terminal, in place of its own sentence.
 TAKE_BACK = ("Takes the conversation back from the terminal: quit it in the terminal first, so only the board's agent "
              "writes it. It continues here with its history.")
@@ -241,32 +291,36 @@ _PRIMARY = {
 
 
 def actions(i: dict, data: dict) -> tuple[str, ...]:
-    """The actions a task in its state allows, primary first, out of the bead and `data` alone.
-    Ready offers Trust and start in Start's place when the task's harness needs the folder trusted;
-    a plan (a task with live children) gets no Start of its own. Needs you offers Allow and Deny when
-    the agent asks a permission, else Reply. In review offers no Merge for a draft, which GitHub does
-    not merge, and Copy attach command while an agent runs, else Resume, beside it when the task was handed to a terminal.
+    """The actions a task in its state allows, primary first, out of the bead and `data` alone, then
+    each rule of `OFFERS` in order. Ready offers Trust and start in Start's place when the task's
+    harness needs the folder trusted. Needs you offers Allow and Deny when the agent asks a
+    permission, else Reply. In review offers no Merge for a draft, which GitHub does not merge, and
+    Copy attach command while an agent runs, else Resume, beside it when the task was handed to a terminal.
     Its agent's own needs are offered there too, each in Reply's place, since the agent would not read one: Allow
     and Deny when it asks a permission, Try again when it failed."""
     name, bead = task_state(i, data), i["id"]
     agent = data["agents"].get(bead)
+    so_far: tuple[str, ...]
     if name == "ready":
-        live = {x["id"] for x in data["issues"] if x.get("status") in _LIVE}
-        plan = any(parent == bead and child in live for child, parent in data["parents"].items())
-        start = () if plan else ("trust_start" if data["trust"].get(harness(i)) else "start",)
-        return (*start, "cancel")
-    if name == "needs_you":
+        start = "trust_start" if data["trust"].get(harness(i)) else "start"
+        so_far = (start, "cancel")
+    elif name == "needs_you":
         request = _request(agent)
         answer = tuple(a for a in ("allow", "deny") if request[a]) if request else ("reply",)
-        return (*answer, "diff", "terminal", "stop", "cancel")
-    if name == "in_review":
+        so_far = (*answer, "diff", "terminal", "stop", "cancel")
+    elif name == "in_review":
         merge = () if data["pulls"][bead]["state"] == "draft" else ("merge",)
         if request := _request(agent):
-            return (*(a for a in ("allow", "deny") if request[a]), *merge, "diff", "terminal", "cancel")
-        if agent and agent.get("status") == "failed":
-            return (*merge, "diff", "try_again", "cancel")
-        return (*merge, "diff", "reply", *(("terminal",) if agent else ("resume", "terminal") if handed(i) else ("resume",)), "cancel")
-    return _OFFERS[name]
+            so_far = (*(a for a in ("allow", "deny") if request[a]), *merge, "diff", "terminal", "cancel")
+        elif agent and agent.get("status") == "failed":
+            so_far = (*merge, "diff", "try_again", "cancel")
+        else:
+            so_far = (*merge, "diff", "reply", *(("terminal",) if agent else ("resume", "terminal") if handed(i) else ("resume",)), "cancel")
+    else:
+        so_far = _OFFERS[name]
+    for rule in OFFERS:
+        so_far = rule(i, data, name, so_far)
+    return so_far
 
 
 def no_terminal(i: dict, data: dict) -> str:
