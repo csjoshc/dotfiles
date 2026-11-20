@@ -23,11 +23,14 @@ def kind_of(path: Path) -> str:
 
 
 def render_markdown(path: Path) -> str:
+    return render_bytes(path.read_bytes())
+
+
+def render_bytes(text: bytes) -> str:
     cmark = shutil.which("cmark-gfm")
     if not cmark:
         raise RuntimeError("cmark-gfm not found (brew install cmark-gfm on the Mac, apt install cmark-gfm on Linux)")
     args = [cmark, "--sourcepos", *(x for e in EXTENSIONS for x in ("-e", e))]
-    text = path.read_bytes()
     if front := FRONT_MATTER.match(text):
         # A fence longer than any run of backticks in the block, so none of them can close it.
         fence = b"`" * max([3, *(len(run) + 1 for run in re.findall(rb"`+", front[1]))])
