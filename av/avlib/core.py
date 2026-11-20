@@ -13,6 +13,7 @@ import hashlib
 import hmac
 import json
 import os
+import re
 import secrets
 import socket
 from functools import cache
@@ -25,7 +26,11 @@ DEFAULT_PORT = 7530
 @cache
 def _remote_port(hostname: str) -> int | None:
     profile = json.loads(Path(__file__).resolve().parents[1].joinpath("remote-host.json").read_text())
-    return int(profile["port"]) if hostname.partition(".")[0] == profile["host"].partition(".")[0] else None
+    return int(profile["port"]) if _alias(hostname) == _alias(profile["host"]) else None
+
+
+def _alias(name: str) -> str:
+    return re.sub(r"[^a-z0-9]", "", name.partition(".")[0].lower())
 
 
 def api_port() -> int:

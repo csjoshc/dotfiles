@@ -5,7 +5,7 @@ import re
 import sys
 
 import pytest
-from dtcase import ROOT, real_manifest
+from dtcase import ROOT, load_dt, real_manifest
 
 sys.path.insert(0, str(ROOT / "utils" / "tools"))
 import dt_core  # noqa: E402
@@ -24,6 +24,17 @@ def entries() -> list[dict]:
 
 def test_real_manifest_validates():
     assert len(entries()) >= 20
+
+
+@pytest.mark.parametrize("platform,supported", [("mac", True), ("linux", True), ("wsl", True), ("windows", False)])
+def test_av_runtime_can_be_checked_and_repaired_on_its_supported_hosts(monkeypatch, platform, supported):
+    dt = load_dt()
+    monkeypatch.setattr(dt.host_platform, "current_host", lambda: {"runtime": platform})
+    by_id = {entry["id"]: entry for entry in entries()}
+    for name in ("av", "av-runtime"):
+        result = dt.observe_entry(by_id[name], str(ROOT), True, lambda: [])
+        assert ("skip" not in result) == supported
+    assert by_id["av-runtime"]["apply"] == ["python3", "-B", "av/runtime.py", "--install"]
 
 
 def test_real_manifest_argv_scripts_inside_owns():

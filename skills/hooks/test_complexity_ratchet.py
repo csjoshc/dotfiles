@@ -1,9 +1,12 @@
 import subprocess
+import sys
 from pathlib import Path
 
 import pytest
 
 HOOK = Path(__file__).with_name("complexity_ratchet.py")
+sys.path.insert(0, str(HOOK.parent))
+import complexity_ratchet  # noqa: E402
 
 
 def git(root, *args):
@@ -12,6 +15,54 @@ def git(root, *args):
 
 def function(branches):
     return "def run(value):\n" + "".join(f"    if value == {n}: return {n}\n" for n in range(branches)) + "    return 0\n"
+
+
+KEPT = "\n\ndef kept():\n    return 1\n"
+
+
+def moved_from(root):
+    """A repository whose one commit is a.py: run() at complexity 11, and kept()."""
+    git(root, "init", "-q")
+    git(root, "config", "user.name", "Test")
+    git(root, "config", "user.email", "test@example.invalid")
+    (root / "a.py").write_text(function(10) + KEPT)
+    git(root, "add", "a.py")
+    git(root, "-c", "core.hooksPath=/dev/null", "commit", "-qm", "base")
+
+
+def hook(root, *options):
+    """Run the hook once with its entry's options and every staged path that still exists.
+
+    With `require_serial: true` on its pre-commit entry, pre-commit hands all staged Python files
+    to one run.
+    """
+    staged = git(root, "diff", "--cached", "--name-only", "--diff-filter=d").stdout.split()
+    return subprocess.run(["python3", str(HOOK), *options, *staged], cwd=root, capture_output=True, text=True)
+
+
+LINE_LIMIT = ("--max-lines", "5", "--lines-path", "pkg/*.py")
+
+
+def module(lines):
+    return "".join(f"x{n} = {n}\n" for n in range(lines))
+
+
+def stage(root, path, lines):
+    (root / path).write_text(module(lines))
+    git(root, "add", path)
+    (root / path).write_text("")  # The hook must count the index, not the working tree.
+
+
+def staged_module(root, path, lines, at_head=None):
+    """A repository where `path` is staged with `lines` lines; HEAD has it with `at_head`, or not at all."""
+    git(root, "init", "-q")
+    git(root, "config", "user.name", "Test")
+    git(root, "config", "user.email", "test@example.invalid")
+    (root / path).parent.mkdir(parents=True)
+    if at_head is not None:
+        stage(root, path, at_head)
+    git(root, "-c", "core.hooksPath=/dev/null", "commit", "-qm", "base", "--allow-empty")
+    stage(root, path, lines)
 
 
 @pytest.mark.slow
@@ -45,3 +96,148 @@ def test_new_complex_function_is_blocked(tmp_path):
     result = subprocess.run(["python3", str(HOOK), "new.py"], cwd=tmp_path, capture_output=True, text=True)
     assert result.returncode == 1
     assert "complexity increased from 10 to 11" in result.stdout
+
+
+@pytest.mark.slow
+@pytest.mark.parametrize("left", [None, KEPT], ids=["deleted", "changed"])
+def test_a_function_moved_unchanged_keeps_its_score(tmp_path, left):
+    moved_from(tmp_path)
+    (tmp_path / "b.py").write_text(function(10))
+    if left is None:
+        (tmp_path / "a.py").unlink()
+    else:
+        (tmp_path / "a.py").write_text(left)
+    git(tmp_path, "add", "-A")
+    result = hook(tmp_path)
+    assert result.returncode == 0, result.stdout + result.stderr
+
+
+@pytest.mark.slow
+def test_a_copy_takes_no_score_from_a_changed_file_that_keeps_the_function(tmp_path):
+    moved_from(tmp_path)
+    (tmp_path / "a.py").write_text(function(10) + KEPT.replace("return 1", "return 2"))
+    (tmp_path / "b.py").write_text(function(10))
+    git(tmp_path, "add", "-A")
+    result = hook(tmp_path)
+    assert result.returncode == 1
+    assert "b.py: run complexity increased from 10 to 11 (limit 10)" in result.stdout
+
+
+@pytest.mark.slow
+def test_an_edited_complex_function_lends_nothing_to_a_copy_of_its_old_body(tmp_path):
+    moved_from(tmp_path)
+    (tmp_path / "a.py").write_text(function(10).replace("return 0", "return -1") + KEPT)
+    (tmp_path / "b.py").write_text(function(10))
+    git(tmp_path, "add", "-A")
+    result = hook(tmp_path)
+    assert result.returncode == 1
+    assert "b.py: run complexity increased from 10 to 11 (limit 10)" in result.stdout
+
+
+@pytest.mark.slow
+def test_main_is_reentrant_and_ignores_duplicate_paths(tmp_path, monkeypatch, capsys):
+    moved_from(tmp_path)
+    (tmp_path / "a.py").unlink()
+    (tmp_path / "b.py").write_text(function(10))
+    git(tmp_path, "add", "-A")
+    monkeypatch.chdir(tmp_path)
+    assert complexity_ratchet.main(["b.py", "b.py"]) == 0
+    capsys.readouterr()
+
+    (tmp_path / "c.py").write_text(function(10))
+    git(tmp_path, "add", "c.py")
+    assert complexity_ratchet.main(["b.py", "c.py"]) == 1
+    assert capsys.readouterr().out.count("complexity increased from 10 to 11 (limit 10)") == 1
+
+
+@pytest.mark.slow
+def test_a_function_moved_to_two_files_keeps_its_score_once(tmp_path):
+    moved_from(tmp_path)
+    (tmp_path / "a.py").unlink()
+    for name in ("b.py", "c.py"):
+        (tmp_path / name).write_text(function(10))
+    git(tmp_path, "add", "-A")
+    result = hook(tmp_path)
+    assert result.returncode == 1
+    assert result.stdout.count("complexity increased from 10 to 11 (limit 10)") == 1
+
+
+@pytest.mark.slow
+def test_two_identical_functions_moved_from_two_files_keep_their_scores(tmp_path):
+    # red-first: exempt preservation; both copies already borrowed the one score under its key and AST
+    moved_from(tmp_path)
+    (tmp_path / "b.py").write_text(function(10))
+    git(tmp_path, "add", "b.py")
+    git(tmp_path, "-c", "core.hooksPath=/dev/null", "commit", "-qm", "second")
+    (tmp_path / "a.py").unlink()
+    (tmp_path / "b.py").unlink()
+    for name in ("c.py", "d.py"):
+        (tmp_path / name).write_text(function(10))
+    git(tmp_path, "add", "-A")
+    result = hook(tmp_path)
+    assert result.returncode == 0, result.stdout + result.stderr
+
+
+@pytest.mark.slow
+def test_a_function_changed_in_its_move_is_held_to_the_limit(tmp_path):
+    # red-first: exempt preservation; a new path was already held to 10, and a changed body still is
+    moved_from(tmp_path)
+    (tmp_path / "a.py").unlink()
+    (tmp_path / "b.py").write_text(function(11))
+    git(tmp_path, "add", "-A")
+    result = hook(tmp_path)
+    assert result.returncode == 1
+    assert "b.py: run complexity increased from 10 to 12 (limit 10)" in result.stdout
+
+
+@pytest.mark.slow
+def test_a_copy_takes_no_score_from_a_file_the_commit_leaves_alone(tmp_path):
+    # red-first: exempt preservation; a new path was already held to 10, and a copy still is
+    moved_from(tmp_path)
+    (tmp_path / "b.py").write_text(function(10))
+    git(tmp_path, "add", "-A")
+    result = hook(tmp_path)
+    assert result.returncode == 1
+    assert "b.py: run complexity increased from 10 to 11 (limit 10)" in result.stdout
+
+
+@pytest.mark.slow
+def test_a_new_module_over_the_line_limit_fails(tmp_path):
+    staged_module(tmp_path, "pkg/sub/a.py", 6)
+    result = hook(tmp_path, *LINE_LIMIT)
+    assert result.returncode == 1
+    assert "pkg/sub/a.py: 6 lines, over the limit of 5" in result.stdout
+
+    stage(tmp_path, "pkg/sub/a.py", 5)
+    result = hook(tmp_path, *LINE_LIMIT)
+    assert result.returncode == 0, result.stdout + result.stderr
+
+
+@pytest.mark.slow
+def test_a_module_over_the_limit_may_keep_its_length(tmp_path):
+    # red-first: exempt preservation; an over-limit file could already keep its exact length
+    staged_module(tmp_path, "pkg/a.py", 8, at_head=8)
+    result = hook(tmp_path, *LINE_LIMIT)
+    assert result.returncode == 0, result.stdout + result.stderr
+
+
+@pytest.mark.slow
+def test_a_module_already_over_the_limit_may_shrink(tmp_path):
+    staged_module(tmp_path, "pkg/a.py", 7, at_head=8)
+    result = hook(tmp_path, *LINE_LIMIT)
+    assert result.returncode == 0, result.stdout + result.stderr
+
+
+@pytest.mark.slow
+def test_a_module_over_the_limit_may_not_grow(tmp_path):
+    staged_module(tmp_path, "pkg/a.py", 9, at_head=8)
+    result = hook(tmp_path, *LINE_LIMIT)
+    assert result.returncode == 1
+    assert "pkg/a.py: 9 lines, over the limit of 5" in result.stdout
+
+
+@pytest.mark.slow
+def test_a_path_outside_the_globs_has_no_line_limit(tmp_path):
+    staged_module(tmp_path, "other/a.py", 9)
+    result = hook(tmp_path, *LINE_LIMIT)
+    assert result.returncode == 0, result.stdout + result.stderr
