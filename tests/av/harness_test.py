@@ -27,10 +27,6 @@ def sent(monkeypatch):
     return recorded
 
 
-def alive(monkeypatch, name: str, answer: bool) -> None:
-    monkeypatch.setattr((codex if name == "codex" else opencode).alive, lambda: answer)
-
-
 def codex_and_opencode(monkeypatch, answer: bool) -> None:
     monkeypatch.setattr(codex, "alive", lambda: answer)
     monkeypatch.setattr(opencode, "alive", lambda: answer)
