@@ -307,11 +307,20 @@ def test_a_kind_the_registry_does_not_know_renders_as_plain_text(tmp_path):
 
 
 def test_ask_is_no_request_kind():
-    assert kinds.NAMES == ("chat", "comment", "element")
+    assert kinds.NAMES == ("chat", "comment", "element", "riddle")
     for carried in (kinds.KINDS, kinds.LABELS, kinds.SUMMARIES):
-        assert set(carried) == {"chat", "comment", "element"}
+        assert set(carried) == {"chat", "comment", "element", "riddle"}
     comment_args = {arg: cap for arg, cap in COMMENT_CAPS.items() if arg != "text"}
-    assert kinds.LIMITS == {"text": 10_000, "requests": 50, "args": {"chat": {}, "comment": comment_args, "element": ELEMENT_CAPS}}
+    assert kinds.LIMITS == {
+        "text": 10_000,
+        "requests": 50,
+        "args": {
+            "chat": {},
+            "comment": comment_args,
+            "element": ELEMENT_CAPS,
+            "riddle": {"call": 16, "selection": 3000, "prefix": 60, "suffix": 60, "lines": 32, "thought": 16},
+        },
+    }
     # What a press on a board button once filed is refused like any kind the registry never had.
     pressed = {"kind": "ask", "text": "Start it", "args": {"verb": "claim", "bead": "p-1"}}
     for turn in ([pressed], [{"kind": "chat", "text": "fine"}, pressed], [{**pressed, "args": {}}]):
