@@ -6,7 +6,9 @@ the session the app shows: an app is attached to several and the server keeps no
 `session.select`, which it refuses unless its Remote Control setting is on. With the setting off the launcher is
 not found, so the next terminal of ORDER opens the command: a tab nobody sees is not opened.
 
-Terminal.app: AppleScript's `do script`, which types one line into the shell of a new window.
+Terminal.app: AppleScript's `do script`, which types one line into the shell of a new window. That shell is
+interactive, and a control character typed into it is a key (a tab is completion's): a command that holds one is
+not typed.
 
 The handler: `~/Applications/av-attach.app`, an applet whose `open location` handler runs the helper with the
 link, on the tooling Python (lib/python_runtime.py). It is built on this machine by `install` and never committed.
@@ -21,6 +23,7 @@ import re
 import shlex
 import shutil
 import sys
+import unicodedata
 from pathlib import Path
 from typing import Any
 
@@ -112,7 +115,14 @@ def _terminal_app() -> str | None:
 
 def _terminal_app_open(binary: str, command: list[str]) -> str:
     """A new Terminal window, in front. `do script` types one line, so the command's words are joined into a
-    line that a shell splits back into them."""
+    line that a shell splits back into them. It types into an interactive shell, where a control character
+    is a key (a tab is completion's) and nothing shows what the line editor makes of one: the words that ran
+    might not be the command's. So a command with a control character or a line break in any word is not
+    typed, and the answer holds nothing of the word. The three categories are the ones avlib.attach refuses
+    in a link's folder, named again here: attachlib loads no avlib."""
+    if any(unicodedata.category(char) in ("Cc", "Zl", "Zp") for word in command for char in word):
+        return ("Terminal opened no window, because a word of the command holds a control character, which "
+                "Terminal would type as a key")
     script = [word for line in DO_SCRIPT for word in ("-e", line)]
     status, said = launchers._run([binary, *script, "--", shlex.join(command)], CONSENT)
     return launchers._opened(status, said, "Terminal")

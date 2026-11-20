@@ -47,12 +47,14 @@ PROMPT = "Type y and Enter to run it, anything else to leave it: "
 # What a window runs for a link that is not known: it shows the question, and only a `y` runs the command.
 # The script is the same for every link. What a link brought reaches it as arguments and is only ever read
 # as "$1" to "$@", so no word of a link is text a shell reads. $1 to $3 are the lines shown and $4 the
-# prompt; $5 is STAMP, $6 the rest of the line attach.log gets after any other answer, $7 that log; the
-# command is every argument after those. One line, so a launcher that types its command has no line break.
+# prompt; $5 is STAMP, $6 to $9 the four fields that follow the time on the line attach.log gets after any
+# other answer, ${10} that log; the command is every argument after those. The tabs between the fields are
+# printf's, written here as a backslash and a t, and the script is one line: a launcher that types its
+# command (attachlib's mac.py) types no tab, which is the completion key, and no line break.
 ASK = (
     r'''printf '%s\n' "$1" "$2" "$3"; printf '%s' "$4"; read -r answer; '''
-    r'''if [ "$answer" = y ]; then shift 7; exec "$@"; fi; '''
-    r'''printf '%s\t%s\n' "$(date "+$5")" "$6" >>"$7"'''
+    r'''if [ "$answer" = y ]; then shift 10; exec "$@"; fi; '''
+    r'''printf '%s\t%s\t%s\t%s\t%s\n' "$(date "+$5")" "$6" "$7" "$8" "$9" >>"${10}"'''
 )
 USAGE = attach.Refusal("link", "av-attach takes one link, with --window before it for a new window")
 # What shows one line to a person with no terminal in front of them, on each kind of machine. The line is
@@ -193,9 +195,10 @@ def _agreed(question: tuple[str, str, str]) -> bool:
 
 
 def _asking(run: Run, question: tuple[str, str, str]) -> list[str]:
-    """What a window runs to ask first: ASK, with what it shows, what it logs and the command as its arguments."""
-    declined = "\t".join((run.where, "declined", run.harness, run.session))
-    return ["sh", "-c", ASK, "av-attach", *question, PROMPT, STAMP, declined, str(_logged()), *run.command]
+    """What a window runs to ask first: ASK, with what it shows, what it logs and the command as its arguments.
+    The fields of the `declined` line are four words, and ASK writes the tabs between them."""
+    declined = (run.where, "declined", run.harness, run.session)
+    return ["sh", "-c", ASK, "av-attach", *question, PROMPT, STAMP, *declined, str(_logged()), *run.command]
 
 
 def _here(run: Run) -> int:
