@@ -3,8 +3,8 @@
 Every request carries the bearer token and names the API port as its Host (`Api._guard`). A GET reads:
 the server's health and version, a thread's pending requests, the sessions of a block, the threads,
 and the statuses of a project's agents (acp). A POST opens a page for a subject, files a request, takes
-an agent's phases back, hears a harness hook, or sends a message (`Api._send`); what each does with a
-thread is in deliver.py.
+an agent's phases back, hears a harness hook, sends a message (`Api._send`), or does one act on a note's
+thoughts (riddle.py); what each of the others does with a thread is in deliver.py.
 """
 
 from __future__ import annotations

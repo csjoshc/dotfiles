@@ -141,6 +141,8 @@ es.addEventListener("doc", (ev) => {
   doc.innerHTML = JSON.parse(ev.data).html;
   // The text the marks were on is gone with the old render.
   mark();
+  // The new text is in place: what draws on the doc hears of it here, with the event's payload as it came.
+  document.dispatchEvent(new CustomEvent("av:doc", { detail: JSON.parse(ev.data) }));
 });
 // A note's thoughts, handed on as they came. The page has this one stream, so what shows them listens on the
 // document for `av:thoughts`.

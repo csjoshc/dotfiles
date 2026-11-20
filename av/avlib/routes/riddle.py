@@ -1,17 +1,23 @@
 """What a route asks of a note's thoughts: the one module that turns it into calls of `avlib.riddle.acts`.
 
 `thought` is `POST /api/thought`, which an agent's `av thought` posts to, so the av server stays the
-one writer of a thoughts file. What it answers is for a caller to branch on:
+one writer of a thoughts file. A note's page asks three things under its signed id (routes/shell.py):
+`thoughts` reads them, `turn` files the owner's calls, and `press` changes one thought's state. Each
+acts on the note the page was opened for (`_note`): no path is read from what a page sends.
+`tell_doc` is what the server's watch calls when a doc's file changed: it sends the page `doc_event`.
+
+What a route answers is for a caller to branch on:
 
     it worked    {"ok": True, "thoughts": [...], "rev": "..."}, what `acts` answered
     a refusal    {"ok": False, "kind": ..., "said": ...}: the kind of a `checks.Refused` and its sentence
 
-A refusal is caught by its name. It is a ValueError, and so is a malformed body, which the API
+A refusal is caught by its name. It is a ValueError, and so is a malformed body, which a listener
 answers 400 with the sentence alone. An error that is neither leaves as itself.
 
 Every write that worked is told to the note's open pages: a `thoughts` event that holds what `show`
 answers. The act and its event are done under one lock, so two writes cannot reach a page in the
-other order.
+other order. A `doc` event is built and sent under that lock too, so the thoughts it brings are
+never older than the ones a page already has.
 """
 
 from __future__ import annotations
@@ -20,13 +26,24 @@ import threading
 from pathlib import Path
 from typing import Any
 
-from avlib import core, deliver, registry, threads
-from avlib.riddle import acts, checks
+from avlib import core, deliver, kinds, registry, render, subjects, threads
+from avlib.riddle import acts, checks, setup
 
 # What `thought` takes as its `act`.
 ACTS = ("say", "reply", "none", "resolve", "show")
-# Held around a write and the event that tells the pages of it. One for every note is enough: an
-# act takes about 30 ms.
+# What a call of a page's turn may name beside its id and its text, each with the argument of a
+# riddle request it is filed as.
+_ARGS = {
+    "call": "call",
+    "quote": "selection",
+    "prefix": "prefix",
+    "suffix": "suffix",
+    "lines": "lines",
+    "thought": "thought",
+}
+# Held around a write and the event that tells the pages of it, and around the building and the
+# sending of a `doc` event. One for every note is enough: an act takes about 30 ms. A turn holds
+# it while its requests are posted to the note's session too.
 _LOCK = threading.Lock()
 
 
@@ -46,6 +63,11 @@ def _said_in(shown: list[dict[str, Any]], request: str) -> int:
     return next(
         one["id"] for one in shown if any(m["by"] == "you" and m.get("request") == request for m in one["messages"])
     )
+
+
+def _refusal(refusal: checks.Refused) -> dict[str, Any]:
+    """A refusal as every route answers it."""
+    return {"ok": False, "kind": refusal.kind, "said": str(refusal)}
 
 
 def _tell(subject: str, shown: dict[str, Any]) -> None:
@@ -122,4 +144,132 @@ def thought(body: dict[str, Any]) -> dict[str, Any]:
         with _LOCK:
             return {"ok": True, **_written(subject, act, body)}
     except checks.Refused as refusal:
-        return {"ok": False, "kind": refusal.kind, "said": str(refusal)}
+        return _refusal(refusal)
+
+
+def _note(row: str) -> Path:
+    """The note a page was opened for: a file av shows as a doc. It is told by the page's row, never
+    by anything the page says. Any other page (an HTML page, a board, an app) has no riddle routes:
+    ValueError."""
+    subject = subjects.read(row)
+    if not isinstance(subject, subjects.File) or render.kind_of(Path(subject.path)) != "doc":
+        raise ValueError("only a note's page has thoughts")
+    return Path(subject.path)
+
+
+def _layout(raw: bytes) -> str:
+    """How a page lays a note of these bytes out: `riddle` when its front matter has a `riddle:` key."""
+    return "riddle" if setup.is_riddle(raw) else "plain"
+
+
+def thoughts(row: str) -> dict[str, Any]:
+    """`GET /p/<signed>/thoughts`: the thoughts of the page's note as `show` answers them, with the
+    note's `layout` and its `setup`: the values, whether the block is one av edits, and why not.
+    A plain note has no setup, None, and is shown the thoughts it has."""
+    note = _note(row)
+    try:
+        shown = acts.show(note)
+    except checks.Refused as refusal:
+        return _refusal(refusal)
+    raw = note.read_bytes()
+    found = setup.read(raw)
+    said = None if found is None else {"values": found.values, "editable": found.editable, "why": found.why}
+    return {"ok": True, "layout": _layout(raw), **shown, "setup": said}
+
+
+def _request(call: Any) -> dict[str, Any]:
+    """One call of a page's turn as the av request it is filed as: of kind `riddle`, under the id
+    the page made for it, with the call's text and, as its arguments, what else the call names. A
+    null value is one not given, and the thought a reply names goes as text, as every argument does.
+
+    `kinds.check` checks what this answers. Only the call's keys are checked here: one that is not
+    a call's would otherwise be dropped unseen."""
+    if not isinstance(call, dict) or not call.keys() <= {"id", "text", *_ARGS}:
+        raise ValueError(f"a call is an object of id, text, {', '.join(_ARGS)}")
+    args = {arg: call[key] for key, arg in _ARGS.items() if call.get(key) is not None}
+    number = args.get("thought")
+    if isinstance(number, int) and not isinstance(number, bool):
+        args["thought"] = str(number)
+    return {"id": call.get("id"), "kind": "riddle", "text": call.get("text"), "args": args}
+
+
+def _asked(call: dict[str, Any]) -> dict[str, Any]:
+    """That call as `acts.file_turn` takes it: the page's id is the request its message waits under.
+    What stands around the quote is for the agent to find it by, and no part of a thought."""
+    named = {key: call[key] for key in ("call", "text", "quote", "lines", "thought") if key in call}
+    return {"request": call["id"], **named}
+
+
+def turn(row: str, body: dict[str, Any]) -> dict[str, Any]:
+    """`POST /p/<signed>/turn`: the owner's calls on the page's note, `{"calls": [...]}`, filed once.
+
+    A call holds `id` (24 lower-case hex characters the page made for its draft), `call`, `text`,
+    and by call `quote`, `lines`, `prefix`, `suffix` and `thought`. The order matters: the turn is
+    checked as av requests, then each call's message is written into the thoughts file as waiting
+    under the call's id, then the turn is filed with av's delivery under the same ids, then the
+    pages are told. Only a riddle note takes the write, so a call is filed for no other page. Both
+    stores skip an id they have: when the delivery fails the page sends the turn again, and a turn
+    sent twice is one turn.
+
+    Answers the thoughts with what the delivery answers (`requests`, `agentConnected`). A body or a
+    call of another shape, and a turn `kinds.check` does not take, is a ValueError; nothing is
+    written then, nor on a refusal."""
+    note, subject = _note(row), deliver.thread_key(row)
+    if list(body) != ["calls"] or not isinstance(body["calls"], list):
+        raise ValueError("a turn is calls, a list, and nothing else")
+    requests = [_request(call) for call in body["calls"]]
+    with _LOCK:
+        kinds.check(requests)
+        try:
+            shown = acts.file_turn(note, [_asked(call) for call in body["calls"]])
+        except checks.Refused as refusal:
+            return _refusal(refusal)
+        filed = deliver.submit_requests(subject, requests)
+        _tell(subject, shown)
+    return {"ok": True, **shown, **filed}
+
+
+def press(row: str, body: dict[str, Any]) -> dict[str, Any]:
+    """`POST /p/<signed>/thought`: the owner's press on one thought of the page's note, `{"id": <a
+    whole number>, "act": "resolve" | "reopen" | "dismiss" | "restore"}`. It sends no revision: a
+    press is on the thought as it is now. Answers the thoughts. What the two may hold is `acts`'s
+    to refuse; a body of other keys is a ValueError."""
+    note, subject = _note(row), deliver.thread_key(row)
+    if sorted(body) != ["act", "id"]:
+        raise ValueError("a press is id and act, and nothing else")
+    try:
+        with _LOCK:
+            shown = acts.press(note, body["id"], body["act"])
+            _tell(subject, shown)
+    except checks.Refused as refusal:
+        return _refusal(refusal)
+    return {"ok": True, **shown}
+
+
+def doc_event(path: Path) -> dict[str, Any]:
+    """What a page is sent when its doc's file changed: the doc's render (`html`) and its `layout`.
+    For a riddle note also its `thoughts` and their revision, `thoughtsRev`, shown against the note
+    as it is after that change, so the text and where each thought stands in it arrive together.
+    The revision is not under `rev`, which a doc's event keeps for the note's own.
+
+    Thoughts that cannot be read do not hold the text back: `thoughts` is None and `said` holds the
+    sentence of the refusal, or of the OSError of a thoughts file that cannot be opened. Raises
+    what the note's own read and its render raise."""
+    raw = path.read_bytes()
+    event: dict[str, Any] = {"html": render.render_bytes(raw), "layout": _layout(raw)}
+    if event["layout"] == "riddle":
+        try:
+            shown = acts.show(path)
+        except (checks.Refused, OSError) as unread:
+            event.update(thoughts=None, said=str(unread))
+        else:
+            event.update(thoughts=shown["thoughts"], thoughtsRev=shown["rev"])
+    return event
+
+
+def tell_doc(signed: str, path: Path) -> None:
+    """Sends the page `signed` names the `doc` event of its file, `path`. The event is built and sent
+    under the lock of the writes, so no write lands between the two: its `thoughts` event would
+    reach the page first, and this event would then bring the page older thoughts."""
+    with _LOCK:
+        deliver.publish(signed, "doc", doc_event(path))
