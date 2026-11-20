@@ -28,13 +28,12 @@ THREE = svg(
     '<g id="two" data-step="2" data-caption="Two." data-dim="1"><rect/></g>'
     '<g id="three" data-step="3" data-caption="Three." data-hide="1"><rect/></g>'
 )
-# Drawings that pass: one with no step, one with references of its own, one with every ink.
+# Drawings that pass: one with no step, one whose arrowhead is one use of a shape, one with every ink.
 PLAIN = svg('<rect x="1"/><g><circle r="2"/><text>words</text></g>')
-MARKED = svg(
-    '<defs><marker id="tip"><path d="M0 0 L4 2 L0 4"/></marker><circle id="dot" r="2"/></defs>'
-    '<line x1="0" y1="0" x2="9" y2="9" marker-end="url(#tip)"/>'
-    "<path d=\"M0 0 L9 9\" style=\"marker-end:url('#tip')\"/>"
-    '<use href="#dot" x="9" y="9"/>'
+ARROWED = svg(
+    '<defs><path id="tip" d="M0 0 L4 2 L0 4"/></defs>'
+    '<line x1="0" y1="0" x2="9" y2="9"/>'
+    '<use href="#tip" x="9" y="9"/>'
 )
 INKED = svg(
     '<rect style="fill: var(--wash); stroke: var(--rule)"/>'
@@ -242,11 +241,39 @@ def test_frames_checks_the_drawing_first():
             drawing.frames(bad, inks)
 
 
-def test_a_reference_inside_the_drawing_passes():
-    kept = drawing.check(MARKED)
-    assert '<line x1="0" y1="0" x2="9" y2="9" marker-end="url(#tip)" />' in kept
-    assert "style=\"marker-end:url('#tip')\"" in kept
-    assert '<use href="#dot" x="9" y="9" />' in kept
+def test_an_arrowhead_is_a_shape_or_one_use_of_one():
+    # red-first: exempt preservation; refusing a marker must not refuse what draws an arrowhead without one
+    for given in (
+        svg('<line x1="0" y1="0" x2="9" y2="9"/><path d="M9 9 L5 8 L8 5 Z"/>'),
+        ARROWED,
+        # A marker property names a marker to draw, and a drawing has none for it to name.
+        svg(
+            '<path d="M0 0 L9 9" marker-end="url(#gone)"/>'
+            "<path d=\"M0 0 L9 9\" style=\"marker-end:url('#gone')\"/>"
+        ),
+    ):
+        assert shapes(drawing.check(given)) == shapes(given)
+        (only,) = drawing.frames(given, INKS)
+        assert shapes(only.svg) == shapes(given)
+
+
+def test_a_drawing_holds_no_marker():
+    tip = '<marker id="tip"><path d="M0 0 L4 2 L0 4"/></marker>'
+    arrow = '<line x1="0" y1="0" x2="9" y2="9" marker-end="url(#tip)"/>'
+    # A browser draws a marker at each point of a path that names it, so eight that each name the
+    # next multiply as uses of uses do: with ten points between a path's ends, the eighth is drawn
+    # ten million times.
+    points = "M0 0 " + " ".join(f"L{x} 0" for x in range(1, 12))
+    chain = "".join(
+        f'<marker id="m{level}"><path d="{points}" marker-mid="url(#m{level + 1})"/></marker>'
+        for level in range(1, 9)
+    )
+    for body in (
+        tip + arrow,
+        chain + '<path d="M10 10 L20 20 L30 10" marker-mid="url(#m1)"/>',
+        f"<defs>{tip}</defs>{arrow}",
+    ):
+        assert refused_with(svg(body)) == "<marker> is not allowed: shapes and text only"
 
 
 def test_a_use_points_at_no_part_that_holds_a_use():
@@ -258,13 +285,22 @@ def test_a_use_points_at_no_part_that_holds_a_use():
         '<use id="twin" href="#dot"/><use href="#twin"/>',
         # One inside the part it points at, which would draw itself.
         '<g id="loop"><rect/><use href="#loop"/></g>',
+        # The use that a part holds may lie two levels down in it: in a part another use points at,
+        # and in the part it points at itself.
+        '<g id="far"><g><use href="#dot"/></g></g><use href="#far"/>',
+        '<g id="far"><g><rect/><use href="#far"/></g></g>',
         # href as SVG 1.1 wrote it.
         pair + '<use xlink:href="#pair"/>',
+        # With both on one use, a browser of SVG 2 reads href and an older one xlink:href.
+        pair + '<use href="#pair" xlink:href="#dot"/>',
+        pair + '<use href="#dot" xlink:href="#pair"/>',
         # Chrome reads an href as an address, so each of these points at pair too: %70 is p, the
-        # space at the end is dropped, and so is a tab.
+        # space at the end is dropped, and so are a tab, a carriage return and a line feed.
         pair + '<use href="#%70air"/>',
         pair + '<use href="#pair "/>',
         pair + '<use href="#pa&#9;ir"/>',
+        pair + '<use href="#pa&#13;ir"/>',
+        pair + '<use href="#pa&#10;ir"/>',
         # There %xx is a byte of UTF-8 or, where the bytes are not UTF-8, of Latin-1.
         '<g id="é"><use href="#dot"/></g><use href="#%C3%A9"/>',
         '<g id="é"><use href="#dot"/></g><use href="#%E9"/>',
@@ -272,6 +308,8 @@ def test_a_use_points_at_no_part_that_holds_a_use():
         '<g id="a%20b"><use href="#dot"/></g><use href="#a%20b"/>',
         # Two parts of one id, of which a browser takes the first.
         pair + '<g id="pair"><rect/></g><use href="#pair"/>',
+        # The second counts as well: a frame that leaves the first out has it alone.
+        '<g id="pair"><rect/></g>' + pair + '<use href="#pair"/>',
     ):
         assert refused_with(svg(dot + body, root=LINKED)) == "a use must not point at a part that holds a use"
     for body in (
@@ -307,7 +345,7 @@ def test_an_attribute_in_a_namespace_is_refused():
 
 def test_what_check_answers_checks_the_same():
     for given in (
-        STAGED, THREE, PLAIN, MARKED, INKED, nested(32),
+        STAGED, THREE, PLAIN, ARROWED, INKED, nested(32),
         svg('<use xlink:href="#dot"/>', root=LINKED),
         # Every element under a prefix, which is written back without it.
         '<s:svg xmlns:s="http://www.w3.org/2000/svg" viewBox="0 0 320 200"><s:rect/></s:svg>',

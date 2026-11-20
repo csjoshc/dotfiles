@@ -36,8 +36,9 @@ DEEPEST = 32
 LARGEST = 65536
 MOST_STEPS = 12
 # Shapes and text only: nothing that runs or loads may pass.
+# No marker: a browser draws one at each point of a path, so a chain of them multiplies as uses of uses do.
 TAGS = frozenset(
-    "svg g path line polyline polygon rect circle ellipse text tspan title desc defs marker use".split()
+    "svg g path line polyline polygon rect circle ellipse text tspan title desc defs use".split()
 )
 # A value that could reach outside the drawing: a CSS escape (it can spell url( or //), an absolute
 # or protocol-relative address, a script address, or a url() that is not a #fragment.
