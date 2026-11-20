@@ -140,17 +140,33 @@ describe("server events", () => {
     expect(reducer(shown, store.permission({ task: asking("r1/a", "req-2") })).notices).toEqual(shown.notices);
   });
 
+  it("converges on the log as a message streams and an earlier tool call finishes", () => {
+    const at = "2026-11-20T09:00:00Z";
+    const call = {
+      id: "row-1", at, kind: "tool", text: "Read file", tool: { id: "call-1", kind: "read", status: "pending" },
+    };
+    const chunk = { id: "row-2", at, kind: "agent", text: "Read" };
+    const message = { ...chunk, text: "Read it." };
+    const done = { ...call, tool: { ...call.tool, status: "completed" } };
+    const another = { ...message, id: "row-3" };
+    const heard = (entry) => store.activity({ uid: "r1/a", entry });
+
+    const before = after(heard(call), heard(chunk));
+    const streamed = reducer(before, heard(message));
+    const finished = reducer(streamed, heard(done));
+    expect(before.activity["r1/a"]).toEqual([call, chunk]);
+    expect(streamed.activity["r1/a"]).toEqual([call, message]);
+    expect(reducer(finished, heard(another)).activity["r1/a"]).toEqual([done, message, another]);
+  });
+
   it("keeps the last 200 activity entries", () => {
-    const entry = (n) => ({ at: 1000 + n, kind: "message", text: `entry ${n}` });
+    const entry = (n) => ({ id: `row-${n}`, at: 1000 + n, kind: "agent", text: `entry ${n}` });
     let state = after(store.snapshot(board("r1/a", "r1/b")));
     for (let n = 1; n <= 205; n += 1) state = reducer(state, store.activity({ uid: "r1/a", entry: entry(n) }));
     state = reducer(state, store.activity({ uid: "r1/b", entry: entry(1) }));
 
-    expect(state.activity["r1/a"]).toHaveLength(200);
-    expect(state.activity["r1/a"][0]).toEqual({ at: 1006, kind: "message", text: "entry 6" });
-    expect(state.activity["r1/a"][199]).toEqual({ at: 1205, kind: "message", text: "entry 205" });
-    expect(state.activity["r1/a"].map((each) => each.at)).toEqual(Array.from({ length: 200 }, (_, at) => 1006 + at));
-    expect(state.activity["r1/b"]).toEqual([{ at: 1001, kind: "message", text: "entry 1" }]);
+    expect(state.activity["r1/a"]).toEqual(Array.from({ length: 200 }, (_, at) => entry(6 + at)));
+    expect(state.activity["r1/b"]).toEqual([entry(1)]);
   });
 
   it("every server event has an action under its own name", () => {
@@ -164,7 +180,7 @@ describe("server events", () => {
       permission: { task: view("r1/a", { request: { id: "req-1" } }) },
       removed: { uid: "r1/a" },
       repo: { repo },
-      activity: { uid: "r1/a", entry: { at: 1, kind: "message", text: "hello" } },
+      activity: { uid: "r1/a", entry: { id: "row-1", at: 1, kind: "agent", text: "hello" } },
     };
     for (const [name, payload] of Object.entries(payloads)) {
       const action = store[name](payload);

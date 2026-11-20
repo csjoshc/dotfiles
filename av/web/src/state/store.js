@@ -91,8 +91,10 @@ export function reducer(state, action) {
     }
     case "activity": {
       const { uid, entry } = action.payload;
-      const entries = [...(state.activity[uid] ?? []), entry].slice(-KEPT);
-      return { ...state, activity: { ...state.activity, [uid]: entries } };
+      const entries = state.activity[uid] ?? [];
+      const at = entries.findIndex((each) => each.id === entry.id);
+      const next = at < 0 ? [...entries, entry].slice(-KEPT) : entries.with(at, entry);
+      return { ...state, activity: { ...state.activity, [uid]: next } };
     }
     case "detail":
       // An answer that comes back after the drawer closed or moved to another task is dropped.
