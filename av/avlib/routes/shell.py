@@ -5,8 +5,10 @@ own host only (`Page._subject`): 127.0.0.1 for a markdown doc, the page's hostna
 an app. Under `localhost` the listener answers the passkey window's two routes and nothing else
 (`Page._passkey`, passkey.py). A GET is the shell page, a file beside the page's file, a client file
 or the event stream. A POST is taken from the page's own shell alone (`_from_its_shell`): a request for
-the thread, or a route of `_POSTS`, which are a board's POSTs (board_posts.py) and the choice of theme
-(common.py).
+the thread, or a route of `_POSTS` or of `board_api.POSTS`, which are a board's POSTs (board_posts.py)
+and the one board's (board_api.py), and the choice of theme (common.py). The one board's GETs are
+routes of `_BOARD_GETS`, asked only of the page whose row is the one board's (board_repos.is_board),
+and `board_web.shell` may answer a page's GET before any shell is drawn.
 """
 
 from __future__ import annotations
@@ -19,7 +21,7 @@ from pathlib import Path
 from typing import Any
 
 from avlib import act, content, core, deliver, pages, passkey, registry, render, subjects
-from avlib.routes import common
+from avlib.routes import board_api, board_repos, board_web, common
 from avlib.routes.board_posts import (
     _changes,
     _create,
@@ -56,6 +58,15 @@ _POSTS: dict[str, Callable[[str, dict[str, Any]], dict[str, Any]]] = {
     "/reply": _reply,
     "/start-plan": lambda row, body: _plan(row, body, act.start_plan),
     "/theme": lambda row, body: _choose(body),
+}
+
+# The one board's GETs, by the route's first part: the route is asked of the entry only when the
+# page's row is the one board's (board_repos.is_board). Each takes the handler, the signed id, the
+# row and the rest of the route; each answers 404 until the module that owns it fills it.
+_BOARD_GETS: dict[str, Callable[[Page, str, str, str], None]] = {
+    "board.json": board_api.board_json,
+    "task.json": board_api.task_json,
+    "web": board_web.asset,
 }
 
 
@@ -153,27 +164,38 @@ class Page(_Handler):
             return self._asset(Path(subject.path).parent, rest[len("/asset/") :])
         if rest.startswith("/client/"):
             return self._asset(common.CLIENT, rest[len("/client/") :])
+        entry = _BOARD_GETS.get(rest[1:].split("/", 1)[0])
+        if entry is not None and board_repos.is_board(row):
+            return entry(self, signed, row, rest)
         if rest in ("", "/"):
-            query = urllib.parse.parse_qs(urllib.parse.urlparse(self.path).query)
-            chat = query.get("chat", ["on"])[0] != "off"
-            if isinstance(subject, subjects.App):
-                # Anyone can write the shell's URL. Only a route that starts with a slash is taken: what
-                # came before the first slash of the frame's address would be read as part of its host.
-                route = query.get("route", ["/"])[0]
-                at = route if route.startswith("/") else "/"
-                # The page is told it shows an app: it opens in normal use, and its comments keep their route.
-                address = _frame_address(signed, at)
-                return self._html(pages.framed_page(subjects.shown(subject), address, signed, chat, app=True, theme=theme()))
-            path = Path(subject.path)
-            try:
-                if render.kind_of(path) == "doc":
-                    return self._html(pages.doc_page(path.name, render.render_markdown(path), signed, chat, theme()))
-                address = _frame_address(signed, f"/{urllib.parse.quote(path.name)}")
-                steps = act.CLIENT if _is_board(row) else None
-                return self._html(pages.framed_page(path.name, address, signed, chat, steps=steps, theme=theme()))
-            except (OSError, RuntimeError, ValueError) as e:
-                return self._reject(500, str(e))
+            # The board's page answers for itself before any shell is drawn; on every other page, and
+            # on its own until it does, the shell below is drawn as it is today.
+            if board_web.shell(self, signed, row):
+                return
+            return self._draw(signed, row, subject)
         return self._reject(404, "not found")
+
+    def _draw(self, signed: str, row: str, subject: subjects.Subject) -> None:
+        """The shell of a page's root route: the frame of an app or an HTML page, the rendered doc."""
+        query = urllib.parse.parse_qs(urllib.parse.urlparse(self.path).query)
+        chat = query.get("chat", ["on"])[0] != "off"
+        if isinstance(subject, subjects.App):
+            # Anyone can write the shell's URL. Only a route that starts with a slash is taken: what
+            # came before the first slash of the frame's address would be read as part of its host.
+            route = query.get("route", ["/"])[0]
+            at = route if route.startswith("/") else "/"
+            # The page is told it shows an app: it opens in normal use, and its comments keep their route.
+            address = _frame_address(signed, at)
+            return self._html(pages.framed_page(subjects.shown(subject), address, signed, chat, app=True, theme=theme()))
+        path = Path(subject.path)
+        try:
+            if render.kind_of(path) == "doc":
+                return self._html(pages.doc_page(path.name, render.render_markdown(path), signed, chat, theme()))
+            address = _frame_address(signed, f"/{urllib.parse.quote(path.name)}")
+            steps = act.CLIENT if _is_board(row) else None
+            return self._html(pages.framed_page(path.name, address, signed, chat, steps=steps, theme=theme()))
+        except (OSError, RuntimeError, ValueError) as e:
+            return self._reject(500, str(e))
 
     def _asset(self, root: Path, rel: str) -> None:
         target = _file_in(root, rel)
@@ -194,7 +216,9 @@ class Page(_Handler):
             return
         signed, row = resolved
         rest = self._rest(signed)
-        if rest != "/request" and rest not in _POSTS:
+        # Read when the request arrives: a route the one board adds to board_api.POSTS is found here.
+        posts = _POSTS | board_api.POSTS
+        if rest != "/request" and rest not in posts:
             return self._reject(404, "not found")
         # Before anything is read or run. A merge is not undone, and this is all that tells the Confirm
         # button of the shell's panel from a script of the framed page: see _from_its_shell.
@@ -203,8 +227,8 @@ class Page(_Handler):
         subject = deliver.thread_key(row)
         try:
             body = _body(self)
-            if rest in _POSTS:
-                result = _POSTS[rest](row, body)
+            if rest in posts:
+                result = posts[rest](row, body)
             elif "requests" in body:
                 result = deliver.submit_requests(subject, body["requests"])
             else:
