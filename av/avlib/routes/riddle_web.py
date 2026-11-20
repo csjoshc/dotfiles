@@ -22,13 +22,18 @@ ENTRY = "src/riddle/main.jsx"
 
 def entry() -> dict | None:
     """The layout's entry of the build's manifest: its `file`, and its `css` when the build wrote one.
-    None with no dist, no manifest, a manifest that cannot be read, no such entry or one that names no file:
-    no client is built then, and a note's page says so."""
+    None with no dist, no manifest, a manifest that cannot be read, no such entry, one that names no file or
+    one whose `css` is not a list of names: no client is built then, and a note's page says so. The page
+    makes its tags from what is answered here as it is (pages.doc_page), so a manifest no build writes
+    must not reach it."""
     try:
         found = json.loads((runtime.web_dist() / ".vite" / "manifest.json").read_text())[ENTRY]
     except (OSError, ValueError, KeyError, TypeError):
         return None
-    return found if isinstance(found, dict) and isinstance(found.get("file"), str) and found["file"] else None
+    if not (isinstance(found, dict) and isinstance(found.get("file"), str) and found["file"]):
+        return None
+    css = found.get("css", [])
+    return found if isinstance(css, list) and all(isinstance(name, str) for name in css) else None
 
 
 def file(rel: str) -> Path | None:

@@ -184,13 +184,37 @@ def test_with_no_built_client_the_note_still_reads():
     assert '<main class="av-doc"><p>The new search is faster.</p></main>' in html
 
 
+def got(path: str) -> tuple[int, dict[str, str], bytes]:
+    """(status, headers but the date, body) of a GET on the shell port, under the host a doc's page is at."""
+    asked = http.client.HTTPConnection(core.HOST, core.page_port(), timeout=5)
+    asked.request("GET", path)
+    answer = asked.getresponse()
+    return answer.status, {name: value for name, value in answer.getheaders() if name != "Date"}, answer.read()
+
+
 @pytest.mark.pure
-def test_the_layouts_entry_is_read_from_the_builds_manifest(tmp_path, monkeypatch):
+def test_the_layouts_entry_is_read_from_the_builds_manifest(servers, tmp_path, monkeypatch):
     from avlib.routes import riddle_web
 
+    # contract: av/avlib/render.py, render_markdown(path) -> str: the body HTML cmark-gfm prints.
+    # cmark-gfm is a process, which a pure test may not start.
+    monkeypatch.setattr(render, "render_markdown", lambda path: "<h1>Search rewrite</h1>\n")
     board_alone = {"src/main.jsx": {"file": "assets/main-A0w.js", "isEntry": True}}
+    # A build that emits no stylesheet for the layout writes no `css`: that entry is whole.
+    no_css = {"file": "assets/riddle-B1x.js", "isEntry": True}
+    # The layout's entry with one field of a kind no build writes: a `file` that is no text, a `css` that is
+    # no list of texts.
+    odd: dict[str, dict[str, object]] = {
+        "a file that is a number": {"file": 7},
+        "a css that is a number": {"css": 7},
+        "a css that is null": {"css": None},
+        "a css that is true": {"css": True},
+        "a css that is a text": {"css": "assets/riddle-C2y.css"},
+        "a css that holds a number": {"css": ["assets/riddle-C2y.css", 7]},
+    }
     dists = {
         "both entries": built(tmp_path / "both"),
+        "an entry with no css": built(tmp_path / "plain", board_alone | {"src/riddle/main.jsx": no_css}),
         "no such entry": built(tmp_path / "lacks", board_alone),
         "an entry with no file": built(tmp_path / "fileless", board_alone | {"src/riddle/main.jsx": {"isEntry": True}}),
         "a manifest that is a list": built(tmp_path / "list", ["src/riddle/main.jsx"]),
@@ -198,6 +222,7 @@ def test_the_layouts_entry_is_read_from_the_builds_manifest(tmp_path, monkeypatc
         "no manifest": built(tmp_path / "bare"),
         "no dist": tmp_path / "none",
     }
+    dists |= {what: built(tmp_path / what, board_alone | {"src/riddle/main.jsx": ENTRY | field}) for what, field in odd.items()}
     (dists["a manifest that is no JSON"] / ".vite/manifest.json").write_text("<!doctype html>")
     (dists["no manifest"] / ".vite/manifest.json").unlink()
 
@@ -206,7 +231,17 @@ def test_the_layouts_entry_is_read_from_the_builds_manifest(tmp_path, monkeypatc
         return riddle_web.entry()
 
     assert riddle_web.ENTRY == "src/riddle/main.jsx"
-    assert {what: read(dist) for what, dist in dists.items()} == {"both entries": ENTRY} | dict.fromkeys(list(dists)[1:])
+    whole = {"both entries": ENTRY, "an entry with no css": no_css}
+    assert {what: read(dist) for what, dist in dists.items()} == dict.fromkeys(dists) | whole
+
+    # A note's page is answered with each of them: a manifest av did not expect leaves the note to be read.
+    note = tmp_path / "note.md"
+    note.write_text("---\nriddle:\n  goal: Decide by Friday\n---\n\n# Search rewrite\n")
+    signed = open_page(note)
+    for what, dist in dists.items():
+        monkeypatch.setenv("AV_WEB_DIST", str(dist))
+        status, _, body = got(f"/p/{signed}/")
+        assert (status, b"<h1>Search rewrite</h1>" in body) == (200, True), what
 
 
 @needs_cmark
@@ -244,14 +279,6 @@ def test_the_server_sends_the_layout_for_a_riddle_note_alone(servers, tmp_path, 
     monkeypatch.setenv("AV_WEB_DIST", str(tmp_path / "none"))
     signed, html = served(note)
     assert Page(html).held["rd-margin"] == NOT_BUILT and "/web/" not in html and ">Search rewrite</h1>" in html
-
-
-def got(path: str) -> tuple[int, dict[str, str], bytes]:
-    """(status, headers but the date, body) of a GET on the shell port, under the host a doc's page is at."""
-    asked = http.client.HTTPConnection(core.HOST, core.page_port(), timeout=5)
-    asked.request("GET", path)
-    answer = asked.getresponse()
-    return answer.status, {name: value for name, value in answer.getheaders() if name != "Date"}, answer.read()
 
 
 @pytest.mark.pure
