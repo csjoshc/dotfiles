@@ -1,7 +1,9 @@
 """The thoughts of a note as data: what a thoughts file may hold, and what each act does to it.
 
 Every function takes the data of a thoughts file, version 1 (`avlib.riddle`'s overview has its
-shape), and answers new data. None changes what it was handed, reads a file or starts a process.
+shape). An act answers new data, `say` in a pair with the id of the thought its message is in,
+and `shown` answers a list, each thought as the page shows it. None changes what it was handed,
+reads a file or a clock, or starts a process.
 
 The file is one anyone can put beside a note, and an answer or a turn is whatever an agent or a
 page sent. So each act reads its data through `kept`, and what was sent is refused (`Refused`)
@@ -17,6 +19,7 @@ from __future__ import annotations
 import copy
 import json
 import re
+from datetime import datetime
 from typing import Any
 
 from avlib.riddle import anchor, checks, drawing, sketches
@@ -25,15 +28,31 @@ from avlib.riddle import anchor, checks, drawing, sketches
 OPEN = 5
 # What the owner may ask for in a turn.
 CALLS = ("challenge", "ask", "draw", "reply", "chat")
+# The most characters a file holds and an act takes: of a text, as many as av takes in a request's
+# (`avlib.kinds.TEXT_CAP`); of a quote, as many as the page takes in a selection; of a request and
+# of an agent's name, which are names, 64. A lower cap would refuse files av has written, which
+# takes a new version of the file (the overview has the rule).
+LONGEST_TEXT = 10_000
+LONGEST_QUOTE = 3_000
+LONGEST_REQUEST = 64
+LONGEST_AGENT = 64
+# The most calls of one turn, as many as av takes requests in one (`avlib.kinds.TURN_CAP`).
+MOST_CALLS = 50
+# The greatest id: the greatest whole number a page's JSON keeps exactly.
+GREATEST_ID = 2**53 - 1
 
 _STATES = ("open", "resolved", "dismissed")
+# Every kind of sketch: `sketches` checks the first four and `drawing` the last.
+_SKETCHES = (*sketches.KINDS, "drawing")
 # What a press of the page makes of a thought's state.
 _PRESSES = {"resolve": "resolved", "reopen": "open", "dismiss": "dismissed", "restore": "open"}
 # The keys a message may carry past `by` and `text`, by who spoke.
 _SIDES = {
-    "riddle": ("a message of riddle's", ("request", "sketch")),
-    "you": ("a message of mine", ("request", "call", "waiting", "none")),
+    "riddle": ("a message of riddle's", ("at", "agent", "request", "sketch")),
+    "you": ("a message of the owner's", ("at", "request", "call", "waiting", "none")),
 }
+# When a message was written, as it carries it: UTC, to the second.
+_AT = re.compile(r"([0-9]{4})-([0-9]{2})-([0-9]{2})T([0-9]{2}):([0-9]{2}):([0-9]{2})Z")
 # Source lines as a block names them, "12" or "12-14" (`anchor.Block`, and `sourceLines` of the page).
 _LINES = re.compile(r"[0-9]+(?:-[0-9]+)?")
 
@@ -74,6 +93,37 @@ def _lines(value: Any, what: str) -> str:
     return value
 
 
+def _at(value: Any) -> str:
+    """`value` is a time in the one form a message carries, and a time there is."""
+    form = _AT.fullmatch(value) if isinstance(value, str) else None
+    try:
+        if form is not None:
+            year, month, day, hour, minute, second = map(int, form.groups())
+            datetime(year, month, day, hour, minute, second)
+    except ValueError:  # the 30th of February, hour 24, year 0
+        form = None
+    if form is None:
+        raise checks.Refused("a message's at must be a UTC time like 2026-11-20T05:00:00Z")
+    return value
+
+
+def _stamp(given: dict[str, Any]) -> dict[str, Any]:
+    """The `at` and the `agent` of `given`, each checked if it is there: when a message was
+    written, and the harness that answered. An agent's name is text a file can hold."""
+    stamp = {}
+    if "at" in given:
+        stamp["at"] = _at(given["at"])
+    if "agent" in given:
+        _writable(checks.text(given["agent"], "a message's agent", LONGEST_AGENT), "a message's agent")
+        stamp["agent"] = given["agent"]
+    return stamp
+
+
+def _new_stamp(at: Any, agent: Any = "") -> dict[str, Any]:
+    """The stamp of a new message. "" is a time or an agent the caller did not give, and no key."""
+    return _stamp({key: value for key, value in (("at", at), ("agent", agent)) if value != ""})
+
+
 def _called(value: Any) -> str:
     """`value` is one of CALLS."""
     if value not in CALLS:
@@ -83,7 +133,9 @@ def _called(value: Any) -> str:
 
 def _sketch(given: Any) -> dict[str, Any]:
     """The sketch as it is stored: a drawing as `drawing.check` wrote it back, any other kind a copy as given."""
-    if isinstance(given, dict) and given.get("kind") == "drawing":
+    if not isinstance(given, dict) or given.get("kind") not in _SKETCHES:
+        raise checks.Refused(f"a sketch's kind must be one of {', '.join(_SKETCHES)}")
+    if given["kind"] == "drawing":
         checks.keys(given, "a drawing", ("kind", "svg"))
         return {"kind": "drawing", "svg": drawing.check(given["svg"])}
     return copy.deepcopy(sketches.check(given))
@@ -95,9 +147,10 @@ def _message(given: Any) -> dict[str, Any]:
         raise checks.Refused("a message must be by riddle or you")
     what, takes = _SIDES[given["by"]]
     checks.keys(given, what, ("by", "text"), takes)
-    message = {"by": given["by"], "text": checks.text(given["text"], "a message's text")}
+    text = checks.text(given["text"], "a message's text", LONGEST_TEXT)
+    message = {"by": given["by"], "text": text, **_stamp(given)}
     if "request" in given:
-        message["request"] = checks.text(given["request"], "a message's request")
+        message["request"] = checks.text(given["request"], "a message's request", LONGEST_REQUEST)
     if "call" in given:
         message["call"] = _called(given["call"])
     for mark in ("waiting", "none"):
@@ -117,10 +170,10 @@ def _message(given: Any) -> dict[str, Any]:
 def _thought(given: Any) -> dict[str, Any]:
     """A stored thought, checked and copied, its keys in the order they are written."""
     checks.keys(given, "a thought", ("id", "quote", "lines", "state", "messages"))
-    if not _whole(given["id"]) or given["id"] < 1:
-        raise checks.Refused("a thought's id must be a whole number from 1")
+    if not _whole(given["id"]) or not 1 <= given["id"] <= GREATEST_ID:
+        raise checks.Refused(f"a thought's id must be a whole number from 1 to {GREATEST_ID}")
     if given["quote"] is not None:
-        checks.text(given["quote"], "a thought's quote")
+        checks.text(given["quote"], "a thought's quote", LONGEST_QUOTE)
     lines = _lines(given["lines"], "a thought")
     if lines and given["quote"] is None:
         raise checks.Refused("a thought on the whole note takes no lines")
@@ -141,11 +194,17 @@ def kept(data: Any) -> dict[str, Any]:
     """Stored data as new data, checked like a new answer. None, which is no file yet, is `empty()`.
 
     Anything that is not a thoughts file of version 1 is refused with the sentence that says what
-    is wrong, and a key that version does not have is one such thing. A sketch is answered as
-    `say` stores one, so a drawing is the one `drawing.check` wrote back, whatever the file held.
+    is wrong, and a key that version does not have is one such thing. A file of a later version
+    is refused by its own kind, whatever else it holds: a newer av wrote it, and nothing is wrong
+    with it. A sketch is answered as `say` stores one, so a drawing is the one `drawing.check`
+    wrote back, whatever the file held.
     """
     if data is None:
         return empty()
+    # Before any rule of version 1: what a newer av wrote may break them, with a key this one does not know.
+    if isinstance(data, dict) and _whole(data.get("version")) and data["version"] > 1:
+        newer = f"a thoughts file of version {data['version']} was written by a newer av: update av"
+        raise checks.Refused(newer, checks.NEWER)
     _writable(data, "a thoughts file")
     checks.keys(data, "a thoughts file", ("version", "thoughts"))
     if not _whole(data["version"]) or data["version"] != 1:
@@ -162,9 +221,19 @@ def kept(data: Any) -> dict[str, Any]:
 
 
 def _opened(data: dict[str, Any], quote: str | None, lines: str, message: dict[str, Any]) -> dict[str, Any]:
-    """A new open thought at the end of `data` that holds `message`. Its id is one more than the greatest."""
+    """A new open thought at the end of `data` that holds `message`. Its id is one more than the greatest.
+
+    It is refused where `kept` would refuse the file that holds it: past the greatest id, and under
+    words found that are longer than a quote may be. Those are the note's, and the match is by
+    letters, so they may be longer than the quote that was sent.
+    """
+    greatest = max((held["id"] for held in data["thoughts"]), default=0)
+    if greatest == GREATEST_ID:
+        raise checks.Refused("the thoughts file's ids are used up")
+    if quote is not None:
+        checks.text(quote, "a thought's quote", LONGEST_QUOTE)
     thought = {
-        "id": max((held["id"] for held in data["thoughts"]), default=0) + 1,
+        "id": greatest + 1,
         "quote": quote,
         "lines": lines,
         "state": "open",
@@ -199,29 +268,37 @@ def _there(data: dict[str, Any], thought_id: Any) -> dict[str, Any]:
 
 def _request(value: Any) -> str:
     """A request as an act names it: text that can be written, since a refusal names it."""
-    _writable(checks.text(value, "a request"), "a request")
+    _writable(checks.text(value, "a request", LONGEST_REQUEST), "a request")
     return value
 
 
 def _answered(thoughts: list[dict[str, Any]], request: str) -> tuple[dict[str, Any], dict[str, Any]]:
-    """My first message among `thoughts` that waits with that request, and its thought. It waits no more."""
+    """The owner's message among `thoughts` that waits with that request, and its thought. It waits no more.
+
+    One that carries the request and does not wait was answered or declined before. That refusal
+    has a kind of its own, so a caller can tell an answer sent twice from a request nobody filed.
+    """
     for thought in thoughts:
         for message in thought["messages"]:
-            if message.get("waiting") and message.get("request") == request:
+            if message["by"] == "you" and message.get("request") == request:
+                if "waiting" not in message:
+                    raise checks.Refused(f"request {request} is already answered", checks.ANSWERED)
                 del message["waiting"]
                 return thought, message
     raise checks.Refused(f"no waiting request {request}")
 
 
-def _said(answer: Any, takes: tuple[str, ...], request: Any) -> dict[str, Any]:
-    """riddle's message of an answer: its text, the request it answers ("" is none), and its sketch as stored.
+def _said(answer: Any, takes: tuple[str, ...], request: Any, stamp: dict[str, Any]) -> dict[str, Any]:
+    """riddle's message of an answer: its text, `stamp`, the request it answers ("" is none), and its
+    sketch as stored.
 
     First the whole answer is checked for what cannot be written, down to a quote the act will
     not use. So no sentence below names a key that cannot be written.
     """
     _writable(answer, "an answer")
     checks.keys(answer, "an answer", ("text",), takes)
-    message: dict[str, Any] = {"by": "riddle", "text": checks.text(answer["text"], "an answer's text")}
+    text = checks.text(answer["text"], "an answer's text", LONGEST_TEXT)
+    message: dict[str, Any] = {"by": "riddle", "text": text, **stamp}
     if request != "":
         message["request"] = _request(request)
     if "sketch" in answer:
@@ -230,7 +307,7 @@ def _said(answer: Any, takes: tuple[str, ...], request: Any) -> dict[str, Any]:
 
 
 def _retire(thoughts: list[dict[str, Any]]) -> None:
-    """Past OPEN open thoughts under quotes, resolves the oldest that hold no message of mine.
+    """Past OPEN open thoughts under quotes, resolves the oldest that hold no message of the owner's.
 
     The oldest is the first in the file. The last is the one `say` just opened, and it is never resolved.
     """
@@ -240,19 +317,24 @@ def _retire(thoughts: list[dict[str, Any]]) -> None:
         thought["state"] = "resolved"
 
 
-def say(data: Any, answer: Any, found: anchor.Found | None, request: Any = "") -> tuple[dict[str, Any], int]:
+def say(
+    data: Any, answer: Any, found: anchor.Found | None, request: Any = "", *, at: Any = "", agent: Any = ""
+) -> tuple[dict[str, Any], int]:
     """riddle says a thought. Answers the new data and the id of the thought that holds the message.
 
-    With a request, the answer joins the thought of my waiting message that carries it, and its own
-    quote is not used. With none (""), it opens a thought: under the words `found` names, which is
-    what `anchor.find` answered for the answer's quote, or on the whole note when it has no quote
-    or a null one. A new thought under a quote is the one that makes the cap hold.
+    With a request, the answer joins the thought of the owner's waiting message that carries it, and
+    its own quote is not used. With none (""), it opens a thought: under the words `found` names,
+    which is what `anchor.find` answered for the answer's quote, or on the whole note when it has no
+    quote or a null one. A new thought under a quote is the one that makes the cap of `OPEN` hold.
+
+    `at` is when the answer was written and `agent` the harness that answered. The message carries
+    each that is not "". The caller reads the clock: no function here does.
     """
     data = kept(data)
-    message = _said(answer, ("quote", "sketch"), request)
+    message = _said(answer, ("quote", "sketch"), request, _new_stamp(at, agent))
     quote = answer.get("quote")
     if quote is not None:
-        checks.text(quote, "an answer's quote")
+        checks.text(quote, "an answer's quote", LONGEST_QUOTE)
     if request != "":
         thought = _joined(_answered(data["thoughts"], request)[0], message)
     elif quote is None:
@@ -265,14 +347,16 @@ def say(data: Any, answer: Any, found: anchor.Found | None, request: Any = "") -
     return data, thought["id"]
 
 
-def reply(data: Any, thought_id: Any, answer: Any, request: Any = "") -> dict[str, Any]:
-    """riddle adds to a thought, which is open again.
+def reply(
+    data: Any, thought_id: Any, answer: Any, request: Any = "", *, at: Any = "", agent: Any = ""
+) -> dict[str, Any]:
+    """riddle adds to a thought, which is open again. `at` and `agent` are stored as `say` stores them.
 
-    A request names my message in that thought that this answers. One that does not wait there is
-    refused as it is for `say`, so an answer sent twice is stored once.
+    A request names the owner's message in that thought that this answers. One that does not wait
+    there is refused as it is for `say`, so an answer sent twice is stored once.
     """
     data = kept(data)
-    message = _said(answer, ("sketch",), request)
+    message = _said(answer, ("sketch",), request, _new_stamp(at, agent))
     thought = _there(data, thought_id)
     if request != "":
         _answered([thought], request)
@@ -290,8 +374,9 @@ def none(data: Any, request: Any) -> dict[str, Any]:
     return data
 
 
-def _asked(call: Any) -> tuple[dict[str, Any], str | None, str, int | None]:
-    """A call, checked: my message of it, which waits, and the quote, lines and thought it names.
+def _asked(call: Any, stamp: dict[str, Any]) -> tuple[dict[str, Any], str | None, str, int | None]:
+    """A call, checked: the owner's message of it, which waits and carries `stamp`, and the quote,
+    lines and thought the call names.
 
     A call may carry all three whatever it asks for, so each is checked when it is there, read or
     not. One that is null is one not given, and lines not given are "".
@@ -299,34 +384,52 @@ def _asked(call: Any) -> tuple[dict[str, Any], str | None, str, int | None]:
     checks.keys(call, "a call", ("request", "call", "text"), ("quote", "lines", "thought"))
     message = {
         "by": "you",
-        "text": checks.text(call["text"], "a call's text"),
-        "request": checks.text(call["request"], "a call's request"),
+        "text": checks.text(call["text"], "a call's text", LONGEST_TEXT),
+        **stamp,
+        "request": checks.text(call["request"], "a call's request", LONGEST_REQUEST),
         "call": _called(call["call"]),
         "waiting": True,
     }
     quote, lines, thought_id = call.get("quote"), call.get("lines"), call.get("thought")
     if quote is not None:
-        checks.text(quote, "a call's quote")
+        checks.text(quote, "a call's quote", LONGEST_QUOTE)
     if thought_id is not None:
         _id(thought_id)
     return message, quote, "" if lines is None else _lines(lines, "a call"), thought_id
 
 
-def filed(data: Any, calls: Any) -> dict[str, Any]:
-    """A turn of mine: each call is a message of mine that waits, in the thought it replies to or in a new one.
+def _places(calls: Any, found: list[anchor.Found | None] | None) -> list[anchor.Found | None]:
+    """The place found for each call of a turn, None where none was, once the turn is checked as a whole."""
+    if not isinstance(calls, list) or not calls:
+        raise checks.Refused("a turn must list one call or more")
+    if len(calls) > MOST_CALLS:
+        raise checks.Refused(f"a turn lists at most {MOST_CALLS} calls")
+    if found is None:
+        return [None] * len(calls)
+    if len(found) != len(calls):  # the caller's mistake, which no route should answer as a refusal
+        raise TypeError("found must hold one entry for each call")
+    return found
+
+
+def filed(data: Any, calls: Any, found: list[anchor.Found | None] | None = None, *, at: Any = "") -> dict[str, Any]:
+    """A turn of the owner's: each call is their message, which waits, in the thought it replies to or in a new one.
 
     A reply joins its thought, which is open again. A chat opens a thought on the whole note, and a
     challenge, an ask and a draw one under their quote. A call whose request a message already
     carries is left out once it is checked, so a turn filed twice is filed once. One call refused
     is the turn refused.
+
+    `found` holds for each call what `anchor.find` answered for its quote, or None. A thought under
+    a quote is filed with the words and lines found, and with the call's own when none were. The
+    call's own are checked either way. `at` is when the turn was sent, stored as `say` stores it.
     """
     data = kept(data)
     _writable(calls, "a call")
-    if not isinstance(calls, list) or not calls:
-        raise checks.Refused("a turn must list one call or more")
+    places = _places(calls, found)
+    stamp = _new_stamp(at)
     carried = {message.get("request") for thought in data["thoughts"] for message in thought["messages"]}
-    for call in calls:
-        message, quote, lines, thought_id = _asked(call)
+    for call, place in zip(calls, places, strict=True):
+        message, quote, lines, thought_id = _asked(call, stamp)
         kind = message["call"]
         if kind == "reply" and thought_id is None:
             raise checks.Refused("a reply needs a thought")
@@ -340,8 +443,10 @@ def filed(data: Any, calls: Any) -> dict[str, Any]:
             _joined(into, message)
         elif kind == "chat":
             _opened(data, None, "", message)
-        else:
+        elif place is None:
             _opened(data, quote, lines, message)
+        else:
+            _opened(data, place.words, place.lines, message)
     return data
 
 

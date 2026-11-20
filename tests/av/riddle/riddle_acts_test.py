@@ -96,7 +96,8 @@ FOREIGN = [
     pytest.param(b'{"notes": []}\n', "a thoughts file needs version", id="another shape"),
     pytest.param(b"thoughts: []\n", "Expecting value: line 1 column 1 (char 0)", id="not JSON"),
     pytest.param(b"\x80\x81", None, id="not text"),
-    pytest.param(b'{"version": 2, "thoughts": []}\n', "a thoughts file must be of version 1", id="another version"),
+    pytest.param(b'{"version": 2, "thoughts": []}\n',
+                 "a thoughts file of version 2 was written by a newer av: update av", id="another version"),
     pytest.param(b"[]\n", "a thoughts file must be an object", id="a list"),
     pytest.param(b"null\n", "a thoughts file must be an object", id="null"),
 ]
