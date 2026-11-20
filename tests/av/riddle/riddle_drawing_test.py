@@ -62,6 +62,17 @@ def opacities(frame: drawing.Frame) -> dict[str | None, str | None]:
     return {el.get("id"): el.get("opacity") for el in ET.fromstring(frame.svg).iter() if el.get("id")}
 
 
+def refused_with(given: str) -> str:
+    """The sentence `check` refuses the drawing with, which `frames` refuses it with as well."""
+    said = []
+    for refuses in (drawing.check, lambda given: drawing.frames(given, INKS)):
+        with pytest.raises(checks.Refused) as refusal:
+            refuses(given)
+        said.append(str(refusal.value))
+    assert said[0] == said[1]
+    return said[0]
+
+
 def test_a_drawing_is_kept_as_what_was_checked():
     # One comment to the XML parser that checks it; an HTML parser ends it at "<!-->" and runs the script.
     given = STAGED.replace("</svg>", "<!--><script>alert(1)</script>--><text><![CDATA[a < b]]></text></svg>")
@@ -77,9 +88,17 @@ def test_a_drawing_is_kept_as_what_was_checked():
     (svg("<script>alert(1)</script>"), "^<script> is not allowed: shapes and text only$"),
     (svg('<foreignObject><p xmlns="http://www.w3.org/1999/xhtml">x</p></foreignObject>'), "^<foreignObject> is not allowed"),
     (svg('<rect onclick="x()" width="1" height="1"/>'), "^event handler onclick is not allowed$"),
+    # The name of an attribute is read in lower case.
+    (svg('<rect ONCLICK="x()"/>'), "^event handler onclick is not allowed$"),
     (svg('<use href="https://example.test/a.svg#b"/>'), "^href must point inside the drawing, got 'https://example.test/a.svg#b'$"),
     (svg('<rect style="fill:url(https://example.test/p.png)"/>'), "^style must not load anything from outside the drawing$"),
     (svg('<rect style="fill:u\\72l(https://example.test/p.png)"/>'), "^style must not load anything from outside the drawing$"),
+    # Each breaks one rule of loading and no other: a CSS escape, a script address, an address that
+    # starts with two slashes, and a url( that is seen once the value is read in lower case.
+    (svg('<rect style="fill:u\\72l(p.png)"/>'), "^style must not load anything from outside the drawing$"),
+    (svg('<rect fill="javascript:x()"/>'), "^fill must not load anything from outside the drawing$"),
+    (svg("<rect style=\"background:image-set('//example.test/p.png' 1x)\"/>"), "^style must not load anything from outside the drawing$"),
+    (svg('<rect style="fill:URL(p.png)"/>'), "^style must not load anything from outside the drawing$"),
     ("<!DOCTYPE svg>" + svg("<rect/>"), "^a DOCTYPE or entity declaration is not allowed$"),
     (svg('<!ENTITY a "b"><rect/>'), "^a DOCTYPE or entity declaration is not allowed$"),
     (svg("<rect>"), "^not well-formed XML: "),
@@ -151,6 +170,43 @@ def test_a_drawing_without_steps_is_one_frame():
     assert only.caption == ""
 
 
+def test_a_drawing_has_a_longest_size():
+    def sized(size: int, letter: str = "a") -> str:
+        """A drawing of `size` bytes, most of them `letter`, as `check` writes one back."""
+        wide = len(letter.encode())
+        room = size - len(svg("<text></text>"))
+        return svg(f"<text>{'a' * (room % wide)}{letter * (room // wide)}</text>")
+
+    for full in (sized(65536), sized(65536, "é")):
+        assert len(full.encode()) == 65536
+        assert drawing.check(full) == full
+        assert len(drawing.frames(full, INKS)) == 1
+    for over in (
+        sized(65537),
+        # The size is in bytes: this one has about half the characters of the largest that is kept.
+        sized(65537, "é"),
+        # Refused before it is parsed: this one is not well-formed.
+        sized(65537).replace("<text>", "<rect>"),
+        # What is kept is the drawing as written back, and <rect/> is written a byte longer.
+        sized(65536 - len("<rect/>")).replace("</svg>", "<rect/></svg>"),
+    ):
+        assert refused_with(over) == "a drawing holds at most 65536 bytes"
+
+
+def test_a_drawing_has_at_most_twelve_steps():
+    def stepped(count: int) -> str:
+        # Two parts a step: what is counted is the steps, not the parts that carry one.
+        return svg("".join(
+            f'<g data-step="{step}" data-caption="Step {step}."/><rect data-step="{step}"/>'
+            for step in range(1, count + 1)
+        ))
+
+    assert shapes(drawing.check(stepped(12))) == shapes(stepped(12))
+    captions = [frame.caption for frame in drawing.frames(stepped(12), INKS)]
+    assert captions == [f"Step {step}." for step in range(1, 13)]
+    assert refused_with(stepped(13)) == "a drawing has at most 12 steps"
+
+
 def test_a_frame_is_a_drawing_of_its_own():
     # The second drawing has a carriage return in its text, which a frame keeps as check does.
     returned = svg('<text data-step="1" data-caption="a">one&#13;two</text>')
@@ -191,6 +247,41 @@ def test_a_reference_inside_the_drawing_passes():
     assert '<line x1="0" y1="0" x2="9" y2="9" marker-end="url(#tip)" />' in kept
     assert "style=\"marker-end:url('#tip')\"" in kept
     assert '<use href="#dot" x="9" y="9" />' in kept
+
+
+def test_a_use_points_at_no_part_that_holds_a_use():
+    dot = '<defs><circle id="dot" r="2"/></defs>'
+    pair = '<g id="pair"><use href="#dot"/><use href="#dot" x="9"/></g>'
+    for body in (
+        pair + '<use href="#pair"/>',
+        # A use is such a part itself.
+        '<use id="twin" href="#dot"/><use href="#twin"/>',
+        # One inside the part it points at, which would draw itself.
+        '<g id="loop"><rect/><use href="#loop"/></g>',
+        # href as SVG 1.1 wrote it.
+        pair + '<use xlink:href="#pair"/>',
+        # Chrome reads an href as an address, so each of these points at pair too: %70 is p, the
+        # space at the end is dropped, and so is a tab.
+        pair + '<use href="#%70air"/>',
+        pair + '<use href="#pair "/>',
+        pair + '<use href="#pa&#9;ir"/>',
+        # There %xx is a byte of UTF-8 or, where the bytes are not UTF-8, of Latin-1.
+        '<g id="é"><use href="#dot"/></g><use href="#%C3%A9"/>',
+        '<g id="é"><use href="#dot"/></g><use href="#%E9"/>',
+        # A browser that takes an href as it is written finds this part.
+        '<g id="a%20b"><use href="#dot"/></g><use href="#a%20b"/>',
+        # Two parts of one id, of which a browser takes the first.
+        pair + '<g id="pair"><rect/></g><use href="#pair"/>',
+    ):
+        assert refused_with(svg(dot + body, root=LINKED)) == "a use must not point at a part that holds a use"
+    for body in (
+        '<g id="pair"><circle r="2"/><rect/></g><use href="#pair"/><use href="#pair" x="9"/>',
+        '<use href="#nowhere"/>',
+        # A part beside a use holds none.
+        '<g><use href="#dot"/><g id="beside"><rect/></g></g><use href="#beside"/>',
+    ):
+        given = svg(dot + body)
+        assert shapes(drawing.check(given)) == shapes(given)
 
 
 def test_an_attribute_in_a_namespace_is_refused():
