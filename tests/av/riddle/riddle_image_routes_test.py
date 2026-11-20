@@ -16,7 +16,7 @@ from typing import Any
 
 import pytest
 from avlib import core, deliver, pages
-from avlib.riddle import acts
+from avlib.riddle import acts, drawing
 from riddle_acts_support import ASKS, NOTE, SHOWN, stored
 from riddle_routes_test import CHAT, PRESS, asked, look, rewrite
 from server_support import call, show
@@ -206,6 +206,29 @@ def test_every_address_sent_is_served(note, its_page):
         images.append(image)
     # Each address names an image of its own: no step and no theme is served for another.
     assert len(set(images)) == 6
+
+
+def test_a_frame_larger_than_a_drawing_may_be_is_served(note, its_page):
+    # red-first: exempt the Base serves this frame and no test holds it: a route that checks a frame is its red
+    signed, _ = its_page
+    # Step 1 is as many parts as a drawing holds, and step 2 fades them all. A faded part is one byte longer in
+    # the frame than it is stored: it gains `opacity="0.25"` and loses its `data-step="1"`. Every character
+    # here is ASCII, so a length is a count of bytes.
+    root = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 320 200">'
+    captioned = f'<circle data-step="1" data-caption="{FIRST}" r="4" />'
+    last = f'<circle data-step="2" data-caption="{SECOND}" data-dim="1" r="9" /></svg>'
+    part = '<circle data-step="1" r="4" />'
+    parts = (drawing.LARGEST - len(root + captioned + last)) // len(part)
+    svg = root + captioned + part * parts + last
+    frame = root + '<circle r="4" opacity="0.25" />' * (parts + 1) + '<circle r="9" /></svg>'
+    assert drawing.LARGEST - len(part) < len(svg) <= drawing.LARGEST < len(frame)
+    acts.say(note, {"text": ASKS, "sketch": {"kind": "drawing", "svg": svg}})
+    assert sketches(stored(note)[0]) == [{"kind": "drawing", "svg": svg}]  # kept as it was sent, under the cap
+
+    status, headers, image = got(signed, "drawing/1/0/2.dark.svg")
+
+    assert (status, headers["Content-Type"], len(image)) == (200, "image/svg+xml", len(frame))
+    assert image == frame.encode()
 
 
 def test_the_note_is_exported_with_and_without_its_thoughts(servers, note, its_page, tmp_path):

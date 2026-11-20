@@ -57,8 +57,10 @@ refuses data version 1 accepted, or that adds a key, therefore takes a new versi
 file of a later version is refused as one a newer av wrote.
 
 `checks` imports no other module of the package, and any of them may import it. `thoughts` also
-imports `anchor`, `drawing` and `sketches`: it is where a sketch is sent to its checker. `acts` puts
-an act together from `anchor`, `checks`, `export`, `setup`, `store` and `thoughts`, and imports
-neither checker of a sketch. This file is the overview: it holds no code and re-exports nothing, so
-a caller imports the module it needs (`from avlib.riddle import checks`).
+imports `anchor`, `drawing` and `sketches`: it is where a sketch is sent to its checker, and a
+stored drawing is checked again when its frames are made (`drawing.frames`). `acts` puts an act
+together from `anchor`, `checks`, `drawing`, `export`, `setup`, `store` and `thoughts`: it reads a
+drawing's frames through `drawing`, and does not import `sketches`. This file is the overview: it
+holds no code and re-exports nothing, so a caller imports the module it needs
+(`from avlib.riddle import checks`).
 """
