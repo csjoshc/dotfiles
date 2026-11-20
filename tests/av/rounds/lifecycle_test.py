@@ -483,7 +483,7 @@ def test_a_board_that_cannot_be_refreshed_does_not_stop_the_servers_sweep(world:
     world.gh[7] = "merged"
     refresh = board.refresh
 
-    def failing(project: Path, path: Path | None = None, now: datetime | None = None) -> Path | None:
+    def failing(project: Path, path: Path | None = None, now: datetime | None = None, seen=None) -> Path | None:
         if project == broken:
             raise OSError("its tracker is on a disk that went away")
         return refresh(project, path, now)
@@ -493,7 +493,7 @@ def test_a_board_that_cannot_be_refreshed_does_not_stop_the_servers_sweep(world:
     said = capsys.readouterr().out
     assert str(broken) in said and "went away" in said
     # A tracker that gives no answer (bd missing, or out of time) is said too.
-    monkeypatch.setattr(board, "refresh", lambda project, path=None, now=None: None)
+    monkeypatch.setattr(board, "refresh", lambda project, path=None, now=None, seen=None: None)
     assert server.sweep_boards() == []
     assert capsys.readouterr().out.count("bd gave no answer") == 2
 

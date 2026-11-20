@@ -21,7 +21,7 @@ def test_an_agents_change_refreshes_its_board_once_more_however_often_it_changes
     refreshing, done = threading.Event(), threading.Event()
     refreshed: list[Path] = []
 
-    def refresh(project):
+    def refresh(project, seen=None):
         refreshed.append(project)
         refreshing.set()
         done.wait(5)
