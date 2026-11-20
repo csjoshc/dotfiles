@@ -130,6 +130,21 @@ def test_every_message_written_has_its_time(note, one_render, far_from_utc):
     ]
 
 
+def test_an_empty_time_means_now(note, one_render, far_from_utc):
+    # "" is a time not given, as "" is an agent not named: each act writes the time now for it, as for None.
+    before = int(time.time())
+    acts.file_turn(note, [call("challenge", "r1", "Riddle this", quote=SHOWN, lines="8")], at="")
+    acts.say(note, {"text": ASKS}, "r1", at="")
+    acts.reply(note, 1, {"text": "The tail, I would guess."}, at="")
+    after = time.time()
+
+    messages = stored(note)[0]["thoughts"][0]["messages"]
+    assert [message["by"] for message in messages] == ["you", "riddle", "riddle"]
+    for message in messages:
+        assert before <= calendar.timegm(time.strptime(message["at"], "%Y-%m-%dT%H:%M:%SZ")) <= after, message
+        assert len(message["at"]) == len("2026-11-20T05:00:00Z")
+
+
 @pytest.mark.parametrize("text", [
     pytest.param("# Search rewrite\n\nThe new search is faster because p50 latency dropped.\n", id="no front matter"),
     pytest.param("---\ntitle: Search rewrite\nriddles: none\n---\n\nIt is faster because p50 latency dropped.\n",
@@ -162,6 +177,28 @@ def test_only_a_riddle_note_takes_thoughts(tmp_path, text):
     assert acts.exported(note, True) == f"{text}\n---\n\n> {SHOWN}\n\n**You:** Riddle this\n"
 
 
+def test_the_refusals_acts_makes_itself_are_invalid(note):
+    # red-first: exempt the Base has each kind and no test of it: another kind on one of these in acts.py is its red
+    # A write on a note that is no riddle note.
+    note.write_bytes(b"# Search rewrite\n\nThe new search is faster.\n")
+    for act, args in WRITES:
+        assert refused(act, note, *args) == (
+            "invalid", "launch.md is not a riddle note: its front matter has no riddle: key",
+        ), act
+
+    # An answer whose words in the note are more than a quote holds: `a` and `b` stand 3,000 marks apart.
+    note.write_bytes(f"{SETUP}\na{'.' * 3000}b\n".encode())
+    assert refused(acts.say, note, {"text": ASKS, "quote": "ab"}) == (
+        "invalid", "launch.md: the quote matches more than 3000 characters of the note: quote fewer words",
+    )
+
+    # Any act on a note that is not UTF-8 text: Latin-1, as an old editor saves it.
+    note.write_bytes(NOTE.encode().replace(b"faster", b"plus l\xe9ger"))
+    for act, args in (row.values for row in ACTS):
+        assert refused(act, note, *args) == ("invalid", "launch.md is not UTF-8 text"), act
+    assert names(note.parent) == ["launch.md"]
+
+
 @pytest.mark.parametrize(("module", "name", "kind", "act", "args"), [
     pytest.param(render, "render_bytes", ValueError, acts.say, SAYS, id="the renderer"),
     pytest.param(store, "read", ValueError, acts.show, (), id="the store's read"),
@@ -188,6 +225,22 @@ def test_an_error_that_is_no_refusal_leaves_as_itself(note, monkeypatch, module,
 
     assert caught.value is error  # the error itself: of its own type, and no `Refused` made of it
     assert stored(note) == kept
+
+
+def test_a_renderers_error_is_not_a_missing_note(note, monkeypatch):
+    # red-first: exempt the Base has the rule and no test of it: a wider clause for the missing note is its red
+    error = ValueError("boom")
+
+    def fails(raw):
+        note.unlink()  # taken away between its read and the render
+        raise error
+
+    monkeypatch.setattr(render, "render_bytes", fails)
+    with pytest.raises(ValueError) as caught:
+        acts.say(note, *SAYS)
+
+    assert caught.value is error  # the renderer's own: only what the system refuses reads as a note not there
+    assert names(note.parent) == []
 
 
 def test_nothing_to_add_answers_what_show_answers(note):

@@ -8,7 +8,7 @@ quote is looked for in what the page shows now.
 Only a riddle note takes thoughts: a write on a note whose front matter has no `riddle:` key is
 refused, while `show` and `exported` answer for any note. Every write answers what `show` answers
 after it. A message it stores carries when it was written: the `at` the act was handed, or with
-None the time now.
+None or "" the time now.
 
 A refusal (`checks.Refused`) leaves with the kind it was raised with, and nothing is written. Its
 sentence names the file it is about first: the thoughts file when that is one av did not write
@@ -76,10 +76,11 @@ def _too_long(found: anchor.Found | None) -> bool:
 
 
 def _when(at: str | None) -> str:
-    """When a message is written: `at` as the act was handed it, or with None the time now, in UTC
-    to the second. `thoughts` reads no clock and checks the form of whatever it is handed; to it ""
-    is a time not given, so a message written with that carries none."""
-    return datetime.now(UTC).strftime("%Y-%m-%dT%H:%M:%SZ") if at is None else at
+    """When a message is written: `at` as the act was handed it, or with None or "" the time now,
+    in UTC to the second. "" is a time not given, as an empty `agent` is none named. `thoughts`
+    reads no clock and checks the form of whatever it is handed. To it "" is a time not given too,
+    and it would write a message with none, so "" is never handed on."""
+    return datetime.now(UTC).strftime("%Y-%m-%dT%H:%M:%SZ") if at is None or at == "" else at
 
 
 def _kept(note: Path, stored: Any) -> dict[str, Any]:
@@ -128,7 +129,7 @@ def say(note: Path, answer: Any, request: str = "", *, at: str | None = None, ag
     """riddle says a thought: under the answer's quote as the note has it, on the whole note with no
     quote, or in the thought of the request it answers.
 
-    `at` is when the answer was written, None for now, and `agent` the harness that wrote it, "" for
+    `at` is when the answer was written, None or "" for now, and `agent` the harness that wrote it, "" for
     none named. The quote is looked for before the write takes the note's lock, so a slow one holds
     no other writer.
     """
@@ -160,7 +161,7 @@ def none(note: Path, request: str) -> dict[str, Any]:
 
 
 def file_turn(note: Path, calls: list[Any], *, at: str | None = None) -> dict[str, Any]:
-    """A turn of mine, sent at `at`, None for now. A quote that is in the note is filed as the note
+    """A turn of mine, sent at `at`, None or "" for now. A quote that is in the note is filed as the note
     has it, with its lines there. One that is not is filed with the quote and lines the call came
     with, and so is one whose words in the note are more than a stored quote holds: the turn is not
     lost over it.

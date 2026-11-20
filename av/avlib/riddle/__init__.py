@@ -8,7 +8,26 @@ the owner asks for (challenge, ask, draw, reply or chat), a turn the calls sent 
 is one conversation about one quote, or about the whole note: an id, a state (open, resolved,
 dismissed) and messages, each by `riddle` or by `you`. A message of riddle's may carry a sketch (a
 chart, flow, compare or stack) or a drawing, an SVG in steps that names only the five inks (`ink`,
-`graphite`, `faint`, `rule`, `wash`). A refusal is an act that changed nothing, in one sentence.
+`graphite`, `faint`, `rule`, `wash`). A drawing holds no `marker`, and a `use` in it points at no
+part that holds a `use`: a chain of either multiplies what a browser draws.
+
+`acts` writes thoughts only beside a riddle note: one whose front matter has a `riddle:` key.
+Any other note is shown and exported all the same, with the thoughts it has.
+An export is the note as it is, with the thoughts that are not dismissed under it when asked for.
+It writes every text of those thoughts so that a Markdown reader shows it as plain text.
+
+A refusal is an act that changed nothing, in one sentence.
+Its kind is what a caller branches on, so nobody reads a sentence to tell two refusals apart:
+
+    invalid   what was sent breaks a rule, or the note is not one the act takes
+    stale     the thoughts file is not at the revision the caller read
+    answered  the request named was answered or declined before
+    newer     a newer av wrote the thoughts file
+    foreign   the thoughts file is not one av wrote
+    missing   the note is not there
+
+A stored file that breaks a rule is `invalid` when `thoughts` checks it.
+`acts` refuses it as `foreign`, the kind of a file that is no JSON, and names the file.
 
 The thoughts file is `<note>.riddle.json`, written by the av server alone. Version 1:
 
@@ -22,7 +41,14 @@ The thoughts file is `<note>.riddle.json`, written by the av server alone. Versi
 message came from or answers; `waiting` and `none` mark answers still due or declined. `at` is when
 a message was written, in UTC to the second, and `agent` the harness that wrote a message of
 riddle's; a message may lack either.
-Caps: text 10,000 characters, quote 3,000, request and agent 64; a turn 50 calls; an id 2**53 - 1.
+`acts` writes `at` on every message it stores: the time now, unless its caller hands one.
+It writes `agent` on a message of riddle's when its caller hands a name.
+Caps: text 10,000 characters, quote 3,000, request and agent 64; a turn 50 calls; an id 2**53 - 1;
+a line number nine digits.
+
+A write is whole or not at all, and holds the note's lock from its read to its write.
+The lock is one a note under any spelling of the note's name, and two av processes share it.
+There are two while a server whose code changed hands over to the next (`avlib.restart`).
 
 Version 1 is frozen once av writes a file. Every act reads what is stored by the rules of new data
 (`thoughts.kept`), so a rule added later would refuse the files already written. A change that
