@@ -62,16 +62,17 @@ describe("the state of the page", () => {
 
   it("counts each time the note is drawn again, though the thoughts it came with are the ones held", () => {
     const state = frozen({ ...initial(), thoughts: [thought(1)], rev: "r1", gen: 3, drawn: 7, said: "not read" });
-    // A passage may stand elsewhere now, so a view is told: the state is a new one each time. No
-    // thought was replaced, so `gen` is as it was. Beside each action: what `said` holds after it.
+    // A passage may stand elsewhere now, so a view is told: the state is a new one each time.
+    // Thoughts it came with are counted in `gen` though they are the ones held; one that came with
+    // none leaves it. Beside each action: what `said` and `gen` hold after it.
     const again = {
-      "the thoughts held": [{ type: "doc", thoughts: [thought(1)], thoughtsRev: "r1" }, ""],
-      "no thoughts": [{ type: "doc", thoughts: null, said: "not a file av wrote" }, "not a file av wrote"],
-      "a note that is no riddle note": [{ type: "doc" }, "not read"],
+      "the thoughts held": [{ type: "doc", thoughts: [thought(1)], thoughtsRev: "r1" }, "", 4],
+      "no thoughts": [{ type: "doc", thoughts: null, said: "not a file av wrote" }, "not a file av wrote", 3],
+      "a note that is no riddle note": [{ type: "doc" }, "not read", 3],
     };
-    for (const [what, [action, said]] of Object.entries(again)) {
+    for (const [what, [action, said, gen]] of Object.entries(again)) {
       const next = reduce(state, frozen(action));
-      assert.deepEqual(next, { ...state, drawn: 8, said }, what);
+      assert.deepEqual(next, { ...state, drawn: 8, said, gen }, what);
       assert.equal(next.thoughts, state.thoughts, what);
     }
   });
@@ -215,7 +216,6 @@ describe("the state of the page", () => {
     const again = () => [thought(1), thought(3)];
     const nothing = {
       loaded: [held, { type: "loaded", layout: "riddle", thoughts: again(), rev: "r1", gen: 0, setup: { goal: "Ship" } }],
-      thoughts: [held, { type: "thoughts", thoughts: again(), rev: "r1" }],
       thread: [held, { type: "thread", agentConnected: true }],
       target: [held, { type: "target", target: { ...PASSAGE } }],
       untarget: [{ ...held, target: NOTE }, { type: "untarget" }],
@@ -312,6 +312,19 @@ describe("an answer to a request of the page's own", () => {
     assert.deepEqual(after(live, { ...sent, thoughts: A, rev: "A" }), settled);
   });
 
+  it("keeps a thought open that another page reopened while its press was under way", () => {
+    // The press that resolves thought 1 began here. Another page then reopened the thought, so the
+    // event that says so comes with thoughts as the ones shown before the press: no byte differs.
+    const shown = frozen({ ...initial(), thoughts: A, rev: "A", gen: 3 });
+    const reopened = frozen(reduce(shown, frozen({ type: "thoughts", thoughts: [thought(1)], rev: "A" })));
+    const resolved = [thought(1, { state: "resolved" })];
+    const late = reduce(reopened, frozen({ type: "pressed", thoughts: resolved, rev: "A1", gen: 3, undo: null }));
+    assert.deepEqual(late, { ...shown, gen: 4 });
+    // The event was counted, so it answered a new state; the thoughts in it are the ones held.
+    assert.notEqual(reopened, shown);
+    assert.equal(reopened.thoughts, shown.thoughts);
+  });
+
   it("removes the drafts its turn sent and no other: one made while the turn was under way stays", () => {
     const made = after(turn, { type: "draft", draft: reply(3, 1), limit: 50 });
     const next = after(made, { ...sent, thoughts: B, rev: "B" });
@@ -336,8 +349,8 @@ describe("an answer to a request of the page's own", () => {
       // One that does not say when its request began is taken for late.
       assert.equal(after(held, { ...answer, thoughts: B, rev: "B" }).rev, "A", what);
     }
-    // Another revision of the same thoughts replaces them too: an answer from before it is late.
-    const moved = after(held, { type: "thoughts", thoughts: [thought(1)], rev: "C" });
+    // An answer of another revision of the same thoughts is counted too: one from before it is late.
+    const moved = after(held, { type: "pressed", thoughts: [thought(1)], rev: "C", gen: 3, undo: null });
     assert.deepEqual([moved.rev, moved.gen], ["C", 4]);
   });
 

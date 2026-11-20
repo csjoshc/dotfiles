@@ -6,7 +6,8 @@
 // The state:
 //   layout          the layout the server named when the page loaded
 //   thoughts, rev   the newest thoughts the server sent, and the revision of their file
-//   gen             how many times the thoughts were replaced: what tells an answer that is late
+//   gen             how many times thoughts arrived by a live event or an answer's replaced them:
+//                   what tells an answer that is late
 //   drawn           how many times the note's text was drawn again: a view places its marks at each
 //   setup           the note's setup values, or null
 //   said            why the thoughts could not be read, "" when they were
@@ -26,6 +27,8 @@
 // which is newer. So a caller reads `store.get().gen` just before it sends a request and puts that
 // number in the answer's action as `gen`. An answer whose `gen` is no longer the state's replaces
 // no thought, and the rest of it is taken. `sent` names in `ids` the drafts its turn posted.
+// A live event counts though its thoughts are as the ones held, so `thoughts` and `doc` always
+// answer a new state.
 
 import { isDraft } from "./turn.js";
 import * as words from "./words.js";
@@ -86,7 +89,7 @@ function arrived(state, thoughts, rev, changes = {}) {
   const there = thereIn(thoughts);
   const filed = filedIn(thoughts);
   const lost = state.target.kind === "thought" && !there.has(state.target.id);
-  const next = put(state, {
+  return put(state, {
     ...changes,
     thoughts,
     rev,
@@ -94,17 +97,25 @@ function arrived(state, thoughts, rev, changes = {}) {
     drafts: marked((changes.drafts ?? state.drafts).filter((draft) => !filed.has(draft.id)), there),
     ...(lost && { target: NOTE, status: [changes.status, words.targetGone()].filter(Boolean).join(" ") }),
   });
-  // Counted only when the thoughts or their revision are other than the ones held: an answer whose
-  // request began before is then of an older note. Thoughts as the ones held replace nothing, so
-  // they count nothing and no listener is told.
-  return next.thoughts === state.thoughts && next.rev === state.rev ? next : { ...next, gen: state.gen + 1 };
+}
+
+// The state after a live event brought thoughts. It is counted though they are as the ones held:
+// the page presses Resolve, another page reopens the thought, and the event of the reopen comes
+// with the thoughts shown before the press. Were it not counted, the answer to the press, which
+// comes after it, would show the thought resolved while the note has it open.
+function live(state, thoughts, rev, changes) {
+  return { ...arrived(state, thoughts, rev, changes), gen: state.gen + 1 };
 }
 
 // The state after the answer to a request of the page's own, with the `changes` it makes whether
-// or not its thoughts are taken. They are taken when nothing replaced the thoughts since the
-// request began: the answer's `gen` is still the state's. One that names no `gen` is late.
+// or not its thoughts are taken. They are taken when nothing was counted since the request began:
+// the answer's `gen` is still the state's. One that names no `gen` is late. Taken, they are
+// counted when they or their revision are other than the ones held; an answer that changes
+// nothing answers the state given, and no listener is told.
 function answered(state, action, changes) {
-  return action.gen === state.gen ? arrived(state, action.thoughts, action.rev, changes) : put(state, changes);
+  if (action.gen !== state.gen) return put(state, changes);
+  const next = arrived(state, action.thoughts, action.rev, changes);
+  return next.thoughts === state.thoughts && next.rev === state.rev ? next : { ...next, gen: state.gen + 1 };
 }
 
 /** The state after an action {type, ...}. One of a type it does not know, or that changes nothing, answers the state given. */
@@ -113,7 +124,7 @@ export function reduce(state, action) {
     case "loaded":
       return answered(state, action, { layout: action.layout, setup: action.setup ?? null });
     case "thoughts":
-      return arrived(state, action.thoughts, action.rev);
+      return live(state, action.thoughts, action.rev);
     case "doc": {
       // A re-render of the note comes with its thoughts, or with null and why they could not be
       // read: the ones shown then stay. One that comes with neither is of no riddle note. Each is
@@ -121,7 +132,7 @@ export function reduce(state, action) {
       // no byte of the thoughts changed, and a view that places marks has to be told.
       const drawn = { drawn: state.drawn + 1 };
       if (action.thoughts === null) return put(state, { ...drawn, said: action.said });
-      return Array.isArray(action.thoughts) ? arrived(state, action.thoughts, action.thoughtsRev, drawn) : put(state, drawn);
+      return Array.isArray(action.thoughts) ? live(state, action.thoughts, action.thoughtsRev, drawn) : put(state, drawn);
     }
     case "thread":
       return put(state, { agentConnected: action.agentConnected ?? null });
