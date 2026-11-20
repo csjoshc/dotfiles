@@ -1,0 +1,52 @@
+"""The refusal and the four small checks every module of the package words its refusals with.
+
+Each check answers the value it was handed, or raises Refused with the one sentence the owner or
+the agent reads. The sentence names what was checked ("an answer"), never the caller.
+"""
+
+from __future__ import annotations
+
+import math
+from typing import Any
+
+
+class Refused(ValueError):
+    """An act that changed nothing. str() of it is the sentence the owner or the agent reads."""
+
+
+def keys(given: Any, what: str, needs: tuple[str, ...], takes: tuple[str, ...] = ()) -> dict[str, Any]:
+    """`given` has every key of `needs` and no key outside `needs + takes`."""
+    if not isinstance(given, dict):
+        raise Refused(f"{what} must be an object")
+    for key in needs:
+        if key not in given:
+            raise Refused(f"{what} needs {key}")
+    for key in given:
+        if key not in needs + takes:
+            raise Refused(f"{what} does not take {key}")
+    return given
+
+
+def text(value: Any, what: str) -> str:
+    """`value` is a string with something other than white space in it; it is returned unchanged."""
+    if not isinstance(value, str) or not value.strip():
+        raise Refused(f"{what} must be text")
+    return value
+
+
+def listed(value: Any, what: str, least: int, most: int) -> list[Any]:
+    """`value` is a list of `least` to `most` items."""
+    if not isinstance(value, list) or not least <= len(value) <= most:
+        raise Refused(f"{what} must list {least} to {most}")
+    return value
+
+
+def number(value: Any, what: str) -> float:
+    """`value` is an int or a float, finite, and not a bool."""
+    try:
+        finite = not isinstance(value, bool) and isinstance(value, (int, float)) and math.isfinite(value)
+    except OverflowError:  # a whole number too large to be a float, which isfinite makes first
+        finite = False
+    if not finite:
+        raise Refused(f"{what} must be a finite number")
+    return value

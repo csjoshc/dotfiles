@@ -7,13 +7,13 @@
 
 import {
   MERGE, answeredMessage, bridgeMessage, cancelBody, cancelPlanOf, cancelSays, confirmBody, cutPassage, drawMarks,
-  highlightMessage, initMessage, keepsRoute, mergeOf, modeMessage, onMoved, passkeyWindow, pickKey, pickTarget,
+  highlightMessage, initMessage, keepsRoute, linesOf, mergeOf, modeMessage, onMoved, passkeyWindow, pickKey, pickTarget,
   quoteRequest, readElement, requestFor, sectionOf, shownText, startBody, startPlanOf, stepBody, takesAsk, themeMessage,
 } from "./capture.js";
 
 // The verbs of a board's Reply, View changes and New task buttons: the shell opens the Reply section of its
 // panel, the task's diff page, or the New task section, and no such press is a step. The New task button
-// holds NEW_BEAD where a task's button holds its bead (board.py NEW_TASK, NEW_BEAD).
+// holds NEW_BEAD where a task's button holds its bead (board/state.py NEW_TASK, NEW_BEAD).
 const REPLY = "reply";
 const DIFF = "diff";
 const NEW_TASK = "new_task";
@@ -440,7 +440,8 @@ document.addEventListener("mouseup", (e) => {
   const message = bridgeMessage({ type: "selected", passage }, caps);
   if (!message) { clickedAway(e); return; }
   selecting = true;
-  point(message, range.cloneRange(), ...byThePointer(e));
+  // The lines of the file the passage is in are read here, after the check: only a doc has them.
+  point({ ...message, lines: linesOf(doc, range) }, range.cloneRange(), ...byThePointer(e));
 });
 
 if (doc) {

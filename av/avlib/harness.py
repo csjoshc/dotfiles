@@ -4,7 +4,7 @@ claude and omp sessions hold an inbox socket, opencode's service takes prompts o
 and codex's CLI files them in a thread's queue; a post starts a turn when the session is idle.
 devin and freebuff have no inbox: devin's hooks, and the step handler of freebuff's root template,
 take held requests at turn boundaries instead (PULL).
-A session this server holds over ACP (a task the board started, acp.py) takes a post as a prompt
+A session this server holds over ACP (a task the board started, the acp package) takes a post as a prompt
 through the ACP client instead, whatever its harness.
 """
 
@@ -22,6 +22,14 @@ def check(name: Any) -> str:
     if name not in NAMES:
         raise ValueError(f"harness must be one of {NAMES}")
     return name
+
+
+def session_id(name: str, pid: int | None, reported: str | None) -> str | None:
+    """The id a session is registered under. Freebuff exports no id of its own, so its process is the
+    session; a page and its hook must spell that the same way, or the page binds nothing."""
+    if reported:
+        return reported
+    return f"freebuff-{pid}" if name == "freebuff" and pid else None
 
 
 def reachable(session_id: str, row: dict[str, Any]) -> bool:

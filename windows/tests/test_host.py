@@ -228,10 +228,11 @@ $global:hostInstalled = @{}
 
     @drive_letters
     def test_add_vault_also_selects_native_startup_after_successful_seed(self):
+        # red-first: exempt corrects argument matching; vault startup ordering is unchanged
         result, calls = self.run_host("-AddVault 'C:\\Notes\\My Vault'", apps=True)
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertIn(['vault-startup', 'C:\\Notes\\My Vault', True], calls)
-        seed_index = next(i for i, c in enumerate(calls) if c[-4:-2] == ['vault', 'add'])
+        seed_index = next(i for i, c in enumerate(calls) if c[-3:-1] == ['vault', 'add'])
         self.assertLess(calls.index(['closed']), seed_index)
         self.assertLess(seed_index, next(i for i, c in enumerate(calls) if c[0] == 'vault-startup'))
         self.assertFalse(any(c[0] == 'winget' for c in calls))

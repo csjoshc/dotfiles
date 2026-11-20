@@ -372,7 +372,7 @@ def _client(signed_id: str, steps: dict | None = None) -> str:
     requests, which only the kinds registry defines: the caps, the panel's labels, and the
     arguments that sum up what a request points at.
     A board's page carries `steps` too: the verbs the server runs on a press and the caps of a press,
-    as act.py defines them and the server hands them over."""
+    as act/__init__.py defines them and the server hands them over."""
     src = f"/p/{urllib.parse.quote(signed_id, safe='')}/client/shell.js"
     carried = {"limits": kinds.LIMITS, "labels": kinds.LABELS, "summaries": kinds.SUMMARIES}
     data = escape(json.dumps(carried | ({"steps": steps} if steps else {})))
@@ -425,7 +425,7 @@ def framed_page(
     frame says. No referrer goes with the load: the shell's address holds the signed id.
     An app's frame says it holds an app, whose comments keep the route they were made on. A board's says
     it holds a board: the one page whose buttons run a step or open the panel's merge. The server decides which page
-    that is, and gives `steps` for it and no other: what act.py tells a board's client."""
+    that is, and gives `steps` for it and no other: what act/__init__.py tells a board's client."""
     frame = (
         f'<iframe class="av-frame" title="{escape(title)}" sandbox="{_SANDBOX}" referrerpolicy="no-referrer" '
         f'data-src="{escape(address)}"{" data-app" if app else ""}{" data-board" if steps else ""}></iframe>'

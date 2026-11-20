@@ -31,6 +31,7 @@ INCLUDE = "Include ~/.ssh/dt-remote/ssh_config"
 WINDOWS_INCLUDE = "Include dt-remote/ssh_config"
 READY = b"dt-remote-ready"
 HOST_KEY = re.compile(r"(ssh-ed25519|ssh-rsa|ecdsa-sha2-nistp(?:256|384|521)) [A-Za-z0-9+/]+={0,2}")
+MAGIC_DNS = re.compile(r"[a-z0-9][a-z0-9.-]*\.ts\.net")
 
 
 @dataclass(frozen=True)
@@ -43,8 +44,8 @@ class Profile:
     def read(cls) -> Profile:
         data = json.loads((ROOT / "av" / "remote-host.json").read_text(encoding="utf-8"))  # link-ok: AV owns page ports
         profile = cls(**data)
-        if not re.fullmatch(r"[a-z0-9][a-z0-9.-]*\.ts\.net", profile.host):
-            raise ValueError("remote-host.json needs a Tailscale MagicDNS name")
+        if not re.fullmatch(r"[a-z0-9][a-z0-9-]*", profile.host):
+            raise ValueError("remote-host.json needs the tailnet machine name, such as pi-400")
         if not re.fullmatch(r"[a-z_][a-z0-9_-]*", profile.user) or not 1024 <= profile.port <= 65533:
             raise ValueError("invalid login or AV port in remote-host.json")
         return profile
@@ -80,12 +81,28 @@ def known_hosts(status: dict[str, Any], host: str) -> str:
     return "".join(f"{host} {key}\n" for key in keys)
 
 
-def ssh_config(profile: Profile, state: Path) -> str:
+def short_name(dns: str) -> str:
+    return re.sub(r"[^a-z0-9]", "", dns.partition(".")[0].lower())
+
+
+def resolve(profile: Profile, status: dict[str, Any]) -> str:
+    """Turn the checked-in alias into the peer's MagicDNS name, so the repo holds no hostname."""
+    peers = list((status.get("Peer") or {}).values())
+    matches = [p.get("DNSName", "").rstrip(".") for p in peers if short_name(p.get("DNSName", "")) == short_name(profile.host)]
+    if len(matches) != 1:
+        names = ", ".join(sorted(p.get("DNSName", "?").rstrip(".") for p in peers)) or "none"
+        raise ValueError(f"expected one tailnet peer named {profile.host}; peers: {names}")
+    if not MAGIC_DNS.fullmatch(matches[0]):
+        raise ValueError(f"peer {profile.host} needs a Tailscale MagicDNS name, got {matches[0]!r}")
+    return matches[0]
+
+
+def ssh_config(profile: Profile, host: str, state: Path) -> str:
     return (
         f"Host {ALIAS}\n"
-        f"    HostName {profile.host}\n"
+        f"    HostName {host}\n"
         f"    User {profile.user}\n"
-        f"    HostKeyAlias {profile.host}\n"
+        f"    HostKeyAlias {host}\n"
         f'    UserKnownHostsFile "{(state / "known_hosts").as_posix()}"\n'
         "    GlobalKnownHostsFile none\n"
         "    StrictHostKeyChecking yes\n"
@@ -105,11 +122,22 @@ def write_config(path: Path, contents: str) -> None:
         temp.unlink(missing_ok=True)
 
 
+def reset_windows_acl(state: Path) -> None:
+    # mkdir(mode=...) leaves a DACL that names OWNER RIGHTS, which Windows OpenSSH rejects.
+    subprocess.run(["icacls", str(state), "/reset", "/T", "/C"], check=True, capture_output=True, timeout=30)
+
+
 def prepare(profile: Profile, state: Path, here: str) -> None:
-    keys = known_hosts(required(tailscale.status()), profile.host)
-    state.mkdir(mode=0o700, parents=True, exist_ok=True)
-    write_config(state / "known_hosts", keys)
-    write_config(state / "ssh_config", ssh_config(profile, state))
+    status = required(tailscale.status())
+    host = resolve(profile, status)
+    if here == "windows":
+        state.mkdir(parents=True, exist_ok=True)
+    else:
+        state.mkdir(mode=0o700, parents=True, exist_ok=True)
+    write_config(state / "known_hosts", known_hosts(status, host))
+    write_config(state / "ssh_config", ssh_config(profile, host, state))
+    if here == "windows":
+        reset_windows_acl(state)
     if here in {"mac", "windows", "wsl"}:
         include = WINDOWS_INCLUDE if here == "windows" else INCLUDE
         config = state.parent / "config"
@@ -298,7 +326,7 @@ def check_board(profile: Profile, url: str) -> None:
 
 def serve(profile: Profile) -> None:
     status = required(tailscale.status())
-    if status["Self"]["DNSName"].rstrip(".") != profile.host or getpass.getuser() != profile.user:
+    if short_name(status["Self"]["DNSName"]) != short_name(profile.host) or getpass.getuser() != profile.user:
         raise ValueError(f"run --serve on {profile.host} as {profile.user}")
     if not required(tailscale.ask("debug", "prefs")).get("RunSSH"):
         subprocess.run(["sudo", "tailscale", "set", "--ssh=true"], check=True, timeout=60)

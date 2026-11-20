@@ -353,6 +353,52 @@ def test_two_comments_drafted_on_a_doc_reach_the_session_as_one_message(show, pa
         assert f"Request {request.id}" in message and request.text in message
 
 
+@pytest.mark.skipif(not shutil.which("cmark-gfm"), reason="missing: cmark-gfm")
+def test_a_comment_on_a_doc_names_the_lines_of_the_file_its_passage_is_in(show, page, inbox, tmp_path):
+    doc = tmp_path / "plan.md"
+    doc.write_text(
+        "---\ntitle: plan\n---\n# Plan\n\nShip the `alpha` step first,\nthen the rest.\n\nThen review the **beta** step.\n"
+    )
+    session, received = inbox
+    page("open", show(doc, **session))
+    comment_mode(page)
+    first, second = ".av-doc p", ".av-doc p + p"  # the paragraph on lines 6 and 7 of the file, and the one on line 9
+
+    comment_on(page, f"{first} code", "rename this step")
+    drag(page, after_characters(page, first, 4), after_characters(page, ".av-doc strong", 2))
+    add_comment(page, "merge these two")
+    # A selection that only reaches the start of the next paragraph holds none of its text.
+    drag(page, after_characters(page, first, 4), after_characters(page, second, 0))
+    add_comment(page, "shorten this")
+    # Nor does one that starts where the heading's text ends hold any of the heading, on line 4.
+    drag(page, after_characters(page, ".av-doc h1", 4), after_characters(page, first, 4))
+    add_comment(page, "start here")
+    filed = send_drafts(page, deliver.canonical(str(doc)))
+
+    assert [(request.text, request.args.get("lines")) for request in filed] == [
+        ("rename this step", "6-7"),
+        ("merge these two", "6-9"),
+        ("shorten this", "6-7"),
+        ("start here", "6-7"),
+    ]
+    [message] = received()
+    assert message.count('lines: "6-7"') == 3 and 'lines: "6-9"' in message
+
+
+@pytest.mark.skipif(not shutil.which("cmark-gfm"), reason="missing: cmark-gfm")
+def test_a_passage_that_runs_into_a_footnote_names_its_lines_in_the_order_of_the_file(show, page, tmp_path):
+    # A footnote is shown at the end of the page, below a paragraph that the file has after it.
+    doc = tmp_path / "notes.md"
+    doc.write_text("# Head\n\nFirst para with a note[^n].\n\n[^n]: The note text.\n\nLast para.\n")
+    page("open", show(doc))
+    comment_mode(page)
+
+    drag(page, after_characters(page, ".av-doc > p + p", 2), after_characters(page, ".av-doc .footnotes p", 6))
+    filed = send_comment(page, doc, "is the note still right")
+
+    assert filed.args["selection"].startswith("st para.") and filed.args.get("lines") == "5-7"
+
+
 MARCH, APRIL = 1, 2  # the rows of the report page that hold a month
 
 
@@ -1587,6 +1633,7 @@ def test_a_comment_on_the_second_occurrence_carries_its_own_context(page, marker
         "selection": "marker",
         "prefix": "Before one marker after one.\nBefore two ",
         "suffix": " after two.\n",
+        "lines": "3",
     }
 
 
@@ -1599,6 +1646,7 @@ def test_a_selection_across_two_paragraphs_carries_text_before_and_after(page, m
         "selection": "ker after one.\nBefore two mar",
         "prefix": "Before one mar",
         "suffix": "ker after two.\n",
+        "lines": "1-3",
     }
 
 
@@ -2197,9 +2245,9 @@ def ask_button(button: str = "") -> tuple[str, ...]:
     """The blocks of a test page with the board's own Release button (a finding's fix) on its first row, or the
     `button` given, sized to the row, a line of text below it, and the board's own script, which shows on the
     button what a press came to."""
-    button = button or board._ask("release", "p-1", RELEASE)
+    button = button or board.view._ask("release", "p-1", RELEASE)
     sized = f"<style>button {{ width: 200px; height: {ROW}px; overflow: hidden }}</style>"
-    return sized, f"<div {placed(0)}>{button}</div>", line(ASKED, "Tasks"), f"<script>{board._JS}</script>"
+    return sized, f"<div {placed(0)}>{button}</div>", line(ASKED, "Tasks"), f"<script>{board.assets._JS}</script>"
 
 
 # A `bd` for the server the test starts, which is a process of its own: first on its PATH. It holds two
@@ -2595,7 +2643,7 @@ def merge_board(show, page, tmp_path, *more: str) -> Path:
     `more`, open in normal use with its bridge there."""
     path = board.page_path(tmp_path / "proj")
     path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(html_page(*ask_button(board._merge_button("p-1")), *more))
+    path.write_text(html_page(*ask_button(board.parts._merge_button("p-1")), *more))
     page("open", show(path))
     wait_for(lambda: passage_on(page, ASKED) == "Tasks", "the page to report a selection")
     assert not picking(page)
@@ -2793,7 +2841,7 @@ def test_a_file_beside_the_board_cannot_merge_from_the_boards_frame(gh, show, pa
 def test_a_report_from_the_page_does_not_change_the_pull_a_confirm_is_open_for(gh, show, page, tmp_path):
     gh.owner()
     # A second Merge button, for the bead that tracks pull 8, on the third row.
-    merge_board(show, page, tmp_path, f"<div {placed(2)}>{board._merge_button('p-2')}</div>")
+    merge_board(show, page, tmp_path, f"<div {placed(2)}>{board.parts._merge_button('p-2')}</div>")
     click_at(page, at(0, 20))
     confirm_is_offered(page)
     # A press reported for the other bead, while the Confirm for pull 7 waits.
@@ -2860,7 +2908,7 @@ OFFERS = """(() => {
 def test_a_click_meant_for_close_cannot_confirm_another_pull(gh, show, page, tmp_path):
     gh.owner()
     # A second Merge button, for the bead that tracks pull 8, on the third row.
-    merge_board(show, page, tmp_path, f"<div {placed(2)}>{board._merge_button('p-2')}</div>")
+    merge_board(show, page, tmp_path, f"<div {placed(2)}>{board.parts._merge_button('p-2')}</div>")
     page("eval", OFFERS)
     click_at(page, at(0, 20))
     confirm_is_offered(page)
@@ -2889,7 +2937,7 @@ def test_a_click_meant_for_close_cannot_confirm_another_pull(gh, show, page, tmp
 
 
 # Start and Cancel from the panel, on a server whose listeners run in this process: its tracker is FakeBd, and
-# its worktrees, agents and gh are act_test.Host's, in memory. The board's own Start and Cancel buttons sit on
+# its worktrees, agents and gh are act_support.Host's, in memory. The board's own Start and Cancel buttons sit on
 # the first row of a test page written where the board's page goes.
 
 
@@ -2897,7 +2945,7 @@ def test_a_click_meant_for_close_cannot_confirm_another_pull(gh, show, page, tmp
 def tasks(listeners, tmp_path, monkeypatch):
     """A project whose tracker, worktrees, agents and pulls are in memory, and an av server in this process
     that reads them: (the tracker, the host, a function that opens the board page holding `button`)."""
-    from act_test import Host
+    from act_support import Host
     from avlib import act
     from fake_bd import FakeBd
 
@@ -2906,9 +2954,9 @@ def tasks(listeners, tmp_path, monkeypatch):
     tracker = FakeBd(datetime(2026, 11, 16, 12, 0, tzinfo=UTC), root=project)
     host = Host(tracker, project)
     host.install(monkeypatch)
-    monkeypatch.setattr(board, "_bd", tracker.answer)
-    monkeypatch.setattr(act, "_bd", lambda where, argv: (tracker.run(argv), tracker.printed))
-    monkeypatch.setattr(board, "_fix", lambda where, argv: False)
+    monkeypatch.setattr(board.inputs, "_bd", tracker.answer)
+    monkeypatch.setattr(act.press, "_bd", lambda where, argv: (tracker.run(argv), tracker.printed))
+    monkeypatch.setattr(board.inputs, "_fix", lambda where, argv: False)
     start, _ = listeners
     start()
 
@@ -2916,7 +2964,7 @@ def tasks(listeners, tmp_path, monkeypatch):
         got = board.collect(project)
         assert got is not None
         issue = next(i for i in got[1]["issues"] if i["id"] == bead)
-        bar = board._actions(issue, got[1])
+        bar = board.panel._actions(issue, got[1])
         button = re.search(rf'<button[^>]*data-av-ask="{action}"[^>]*>.*?</button>', bar)
         assert button, bar
         path = board.page_path(project)
@@ -2993,7 +3041,7 @@ def test_start_offers_the_harness_picker_with_codex_chosen(page, tasks):
 
 
 def test_allow_on_the_card_answers_the_agent(page, tasks, monkeypatch):
-    from act_test import _ACP, Agents
+    from act_support import _ACP, Agents
     from avlib import acp, act
 
     tracker, host, opened = tasks
