@@ -5,7 +5,7 @@ one as `origin`, a clone that stands in for GitHub's side of the merge, and the 
 task worktrees runs.make cuts. Only gh is replaced: its list and read of the pull (pulls._gh, pulls._view)
 and its merge call, which merges the pull's branch into origin's main from the other clone, as GitHub
 would. Every git call, the push that deletes the branch on origin included, is real and reaches only the
-bare repository here. The tracker is FakeBd, as in act_test.py.
+bare repository here. The tracker is FakeBd, as in act_support.py.
 """
 
 import json
@@ -78,7 +78,7 @@ def world(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> SimpleNamespace:
     made = SimpleNamespace(origin=origin, github=github, project=project, bd=bd, task=task, worktree=worktree, branch=branch,
                            beside=Path(beside.worktree), beside_branch=beside.branch, head=head, after_merge=lambda: None)
     listed = {"state": "OPEN"}
-    real_run = act._run
+    real_run = act.press._run
 
     def gh_list(_project: Path) -> str:
         return json.dumps([{"number": 7, "state": listed["state"], "isDraft": False, "url": URL, "title": "t", "headRefName": branch}])
@@ -100,10 +100,10 @@ def world(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> SimpleNamespace:
 
     monkeypatch.setattr(pulls, "_gh", gh_list)
     monkeypatch.setattr(pulls, "_view", gh_view)
-    monkeypatch.setattr(act, "_run", run_call)
-    monkeypatch.setattr(board, "_bd", bd.answer)
-    monkeypatch.setattr(act, "_bd", lambda _project, argv: (bd.run(argv), ""))
-    monkeypatch.setattr(board, "_fix", lambda _project, argv: bd.run(argv) == 0)
+    monkeypatch.setattr(act.press, "_run", run_call)
+    monkeypatch.setattr(board.inputs, "_bd", bd.answer)
+    monkeypatch.setattr(act.press, "_bd", lambda _project, argv: (bd.run(argv), ""))
+    monkeypatch.setattr(board.inputs, "_fix", lambda _project, argv: bd.run(argv) == 0)
     refresh = board.refresh
     monkeypatch.setattr(board, "refresh", lambda top: refresh(top, now=bd.now))
     registering = passkey.challenge("register")["publicKey"]["challenge"]

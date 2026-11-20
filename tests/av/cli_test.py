@@ -359,7 +359,7 @@ def test_board_sweep_prints_findings_and_opens_nothing(surfaces, monkeypatch, ca
     answers = {"export": json.dumps(held), "ready": "[]"}
     monkeypatch.setattr(av.shutil, "which", lambda name: f"/bin/{name}")
     monkeypatch.setattr(av, "git_top", lambda: str(tmp))
-    monkeypatch.setattr(av.board, "_bd", lambda project, *args: answers[args[0]])
+    monkeypatch.setattr(av.board.inputs, "_bd", lambda project, *args: answers[args[0]])
     monkeypatch.setattr(av.board, "ensure_watcher", lambda top: record["started"].append("watcher"))
     cli("board", "sweep")
     assert capsys.readouterr().out == "p-1\tstale-claim\tbd reclaim --id p-1\n"
@@ -404,7 +404,7 @@ def test_board_all_writes_the_hub_and_opens_it(surfaces, monkeypatch, capsys):
         read.append((project, args[0]))
         return None if project.name == "broken" else answers[args[0]]
 
-    monkeypatch.setattr(av.board, "_bd", bd)
+    monkeypatch.setattr(av.board.inputs, "_bd", bd)
     monkeypatch.setattr(av.board, "ensure_watcher", lambda top: record["started"].append("watcher"))
     projects = [tmp.resolve() / name for name in ("alpha", "broken")]
     for project in projects:

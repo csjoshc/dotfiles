@@ -4,7 +4,9 @@
    "id": "av",
    "title": "agent view: markdown/HTML pages that talk back to agent sessions",
    "platforms": [
-    "mac"
+    "linux",
+    "mac",
+    "wsl"
    ],
    "owns": [
     "av/**"
@@ -21,7 +23,9 @@
    "id": "av-runtime",
    "title": "av's runtime outside the repo: the ACP adapters for Codex and Claude Code at their pins",
    "platforms": [
-    "mac"
+    "linux",
+    "mac",
+    "wsl"
    ],
    "owns": [
     "av/acp/**",
