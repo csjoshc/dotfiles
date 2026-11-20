@@ -57,13 +57,19 @@ def colour_variables(scope: str = ":root") -> str:
 
     # A state names a variable, not a colour, so the one rule holds in both themes.
     states = " ".join(f"--st-{state}: var(--{colour});" for state, colour in _STATE_COLOURS.items())
+    # How secondary text is told from body text: in Night by its paler colour, and in Day by a
+    # lighter weight and a smaller size, since Day's quiet colours sit at the body's own contrast
+    # (theme/palette.json holds each at AA). Night's scale is 1 and its quiet weight the body's,
+    # so every page in dark draws as it did.
     light = f"""{colours(day)}
+    --text-weight: 400; --quiet-weight: 300; --quiet-scale: 0.9;
     /* A button label on Day's blue is 3.1:1; the text colour as the fill is 4.5:1. */
     --btn: var(--fg); color-scheme: light;"""
     return f"""
 {scope} {{
   {colours(night)}
   {states}
+  --text-weight: 400; --quiet-weight: var(--text-weight); --quiet-scale: 1;
   --btn: var(--accent); --on-btn: var(--bg); color-scheme: dark;
 }}
 @media (prefers-color-scheme: light) {{
@@ -99,7 +105,7 @@ def marks_style() -> str:
 def _css() -> str:
     return f"""{colour_variables()}{_MARKS}
 .av-body {{ background: var(--bg); color: var(--fg); font: 16px/1.6 -apple-system, sans-serif;
-  margin: 0; display: flex; }}
+  font-weight: var(--text-weight); margin: 0; display: flex; }}
 /* The frame an HTML page runs in fills what the panel leaves. A page that sets no background shows the
    frame's own, so that is the browser's page colour, as it was when the page was the top window. */
 .av-frame {{ flex: 1; min-width: 0; height: 100vh; border: 0; background: Canvas; }}
@@ -133,7 +139,8 @@ def _css() -> str:
 .av-doc pre {{ background: var(--bg2); padding: 16px; border-radius: 6px; overflow: auto; line-height: 1.45; }}
 .av-doc code {{ font-family: ui-monospace, monospace; font-size: 85%; }}
 .av-doc :not(pre) > code {{ background: var(--s0); padding: .2em .4em; border-radius: 6px; }}
-.av-doc blockquote {{ margin: 0 0 16px; padding: 0 1em; border-left: .25em solid var(--s1); color: var(--dim); }}
+.av-doc blockquote {{ margin: 0 0 16px; padding: 0 1em; border-left: .25em solid var(--s1); color: var(--dim);
+  font-weight: var(--quiet-weight); font-size: calc(1em * var(--quiet-scale)); }}
 .av-doc blockquote > :last-child {{ margin-bottom: 0; }}
 .av-doc img {{ max-width: 100%; }}
 .av-doc table {{ display: block; width: max-content; max-width: 100%; overflow: auto; border-collapse: collapse; }}
@@ -166,7 +173,8 @@ def _css() -> str:
 /* The panel's first row: fold button, theme toggle, the session's state, Comment toggle. */
 #av-head {{ display: flex; align-items: center; gap: 2px; padding: 6px 8px; border-bottom: 1px solid var(--s0); }}
 #av-fold, #av-theme {{ display: grid; place-items: center; flex: none; width: 28px; height: 28px; padding: 0;
-  background: none; color: var(--ink2); border: 0; border-radius: 8px; cursor: pointer; }}
+  background: none; color: var(--ink2); border: 0; border-radius: 8px; cursor: pointer;
+  font-weight: var(--quiet-weight); font-size: calc(1em * var(--quiet-scale)); }}
 #av-fold:hover, #av-theme:hover {{ background: var(--ghost); color: var(--fg); }}
 /* A dot on the fold button: the agent answered while the panel was folded. */
 #av-fold {{ position: relative; }}
@@ -178,7 +186,8 @@ def _css() -> str:
 :root[data-av-shown="light"] #av-theme .av-moon {{ display: block; }}
 /* Connected is a dot before the words: the palette's green is under 3:1 as text
    on the panel in light. */
-#av-status {{ flex: 1; min-width: 0; padding: 0 6px; font-size: 12px; line-height: 1.35; color: var(--ink2); }}
+#av-status {{ flex: 1; min-width: 0; padding: 0 6px; font-size: calc(12px * var(--quiet-scale)); line-height: 1.35;
+  color: var(--ink2); font-weight: var(--quiet-weight); }}
 #av-status.av-on::before {{ content: ""; display: inline-block; width: 6px; height: 6px; margin-right: 6px;
   border-radius: 50%; background: var(--ok); vertical-align: 1px; }}
 /* One shape for every button with words: outlined, and filled for the one that sends,
@@ -193,18 +202,20 @@ def _css() -> str:
 #av-pick[aria-pressed="true"] {{ background: var(--btn); border-color: var(--btn); color: var(--on-btn); }}
 :is(#av-form, #av-comment, #av-drafts, #av-merge, #av-start-task, #av-cancel-task, #av-reply-task, #av-new-task, #av-passkey) button:hover:not(:disabled), #av-pick:hover {{ filter: brightness(.94); }}
 :is(#av-panel, #av-comment) button:disabled {{ opacity: .6; cursor: default; }}
-#av-unavailable {{ margin: 0; padding: 8px 12px; font-size: 12px; color: var(--ink2); border-bottom: 1px solid var(--s0); }}
+#av-unavailable {{ margin: 0; padding: 8px 12px; font-size: calc(12px * var(--quiet-scale)); color: var(--ink2);
+  font-weight: var(--quiet-weight); border-bottom: 1px solid var(--s0); }}
 #av-entries {{ flex: 1; overflow-y: auto; padding: 12px; }}
 .av-e {{ font-size: 13px; overflow-wrap: anywhere; }}
 .av-e + .av-e {{ margin-top: 14px; }}
 .av-e .av-meta {{ display: flex; flex-wrap: wrap; align-items: center; gap: 2px 6px; margin-bottom: 2px;
-  color: var(--ink2); font-size: 12px; }}
+  color: var(--ink2); font-size: calc(12px * var(--quiet-scale)); font-weight: var(--quiet-weight); }}
 .av-e.av-phase .av-text {{ white-space: pre-wrap; }}
 .av-e .av-sel {{ margin: 4px 0; padding: 4px 8px; background: var(--ghost); border-radius: 6px;
   font-size: 12px; }}
 /* A request's state is its word; the colour is a dot beside it, never the text's. */
 .av-e .av-tag {{ display: inline-flex; align-items: center; gap: 4px; padding: 0 6px; border: 1px solid var(--s0);
-  border-radius: 999px; color: var(--ink2); font-size: 11px; line-height: 1.5; }}
+  border-radius: 999px; color: var(--ink2); font-size: calc(11px * var(--quiet-scale)); line-height: 1.5;
+  font-weight: var(--quiet-weight); }}
 .av-e .av-tag:empty {{ display: none; }}
 .av-e .av-tag::before {{ content: ""; width: 6px; height: 6px; border-radius: 50%; background: var(--dot, var(--ink2)); }}
 .av-e .av-tag.av-working {{ --dot: var(--accent); }}
@@ -221,7 +232,8 @@ def _css() -> str:
   box-shadow: 0 8px 24px rgba(0,0,0,.22); font-size: 13px; line-height: 1.5; }}
 /* What the comment is about, on one line and cut where the box ends: a long passage leaves the box
    its size, and the buttons in the window. */
-#av-comment .av-about {{ margin-bottom: 6px; color: var(--ink2); font-size: 12px; white-space: nowrap;
+#av-comment .av-about {{ margin-bottom: 6px; color: var(--ink2); font-size: calc(12px * var(--quiet-scale));
+  font-weight: var(--quiet-weight); white-space: nowrap;
   overflow: hidden; text-overflow: ellipsis; }}
 #av-comment textarea {{ width: 100%; }}
 #av-comment .av-row {{ display: flex; gap: 6px; margin-top: 8px; justify-content: flex-end; }}
@@ -234,7 +246,7 @@ def _css() -> str:
 #av-drafts li {{ display: flex; gap: 8px; align-items: flex-start; padding: 6px 0;
   border-bottom: 1px solid var(--s0); }}
 #av-drafts li > div {{ flex: 1; min-width: 0; overflow-wrap: anywhere; }}
-#av-drafts .av-quote {{ color: var(--ink2); font-size: 12px; }}
+#av-drafts .av-quote {{ color: var(--ink2); font-size: calc(12px * var(--quiet-scale)); font-weight: var(--quiet-weight); }}
 #av-drafts .av-drop {{ height: 24px; padding: 0 8px; }}
 #av-drafts .av-send-all {{ width: 100%; margin-top: 8px; }}
 /* The one pull request a press on a board's Merge is about, and the Confirm that merges it; the same
@@ -247,14 +259,15 @@ def _css() -> str:
   background: var(--bg); border: 1px solid var(--s0); border-radius: 8px; }}
 #av-reply-task textarea, #av-new-task :is(input, textarea) {{ width: 100%; }}
 :is(#av-reply-task, #av-new-task) textarea {{ resize: vertical; }}
-#av-new-task label {{ display: block; margin: 6px 0 2px; color: var(--ink2); }}
+#av-new-task label {{ display: block; margin: 6px 0 2px; color: var(--ink2);
+  font-weight: var(--quiet-weight); font-size: calc(1em * var(--quiet-scale)); }}
 #av-cancel-task ul {{ margin: 0; padding-left: 18px; }}
 #av-cancel-task li {{ overflow-wrap: anywhere; }}
 #av-passkey p {{ margin: 0; overflow-wrap: anywhere; }}
 :is(#av-start-task, #av-cancel-task, #av-reply-task, #av-new-task, #av-passkey) .av-said {{ margin: 8px 0 0; overflow-wrap: anywhere; }}
 :is(#av-start-task, #av-cancel-task, #av-reply-task, #av-new-task, #av-passkey) .av-row {{ display: flex; gap: 6px; margin-top: 8px; justify-content: flex-start; }}
 #av-merge dl {{ display: grid; grid-template-columns: max-content 1fr; gap: 4px 12px; margin: 0; }}
-#av-merge dt {{ color: var(--ink2); }}
+#av-merge dt {{ color: var(--ink2); font-weight: var(--quiet-weight); font-size: calc(1em * var(--quiet-scale)); }}
 #av-merge dd {{ margin: 0; min-width: 0; overflow-wrap: anywhere; }}
 #av-merge .av-merge-said {{ margin: 8px 0 0; overflow-wrap: anywhere; }}
 /* From the left, so Cancel, which reads Close once a merge is answered, stays where it is when Confirm
@@ -266,7 +279,8 @@ def _css() -> str:
   color: var(--fg); overflow-wrap: anywhere; }}
 /* What went right (Copied.), in the panel's own quiet colours: the red line is for what went wrong. */
 #av-note {{ border: 1px solid var(--s0); border-radius: 8px; padding: 6px 8px; margin: 8px 12px;
-  color: var(--ink2); overflow-wrap: anywhere; }}
+  color: var(--ink2); font-weight: var(--quiet-weight); font-size: calc(1em * var(--quiet-scale));
+  overflow-wrap: anywhere; }}
 :is(#av-panel, #av-comment) :is(button, textarea, input, select):focus-visible {{ outline: 2px solid var(--accent); outline-offset: 2px; }}
 @media (pointer: coarse) {{
   :is(#av-panel, #av-comment) button {{ min-height: 44px; }}
@@ -522,7 +536,8 @@ def passkey_page(purpose: str, binding: tuple | None, options: dict) -> str:
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>av: {escape(what)}</title>
 <style>{colour_variables()}
-body {{ background: var(--bg); color: var(--fg); font: 14px/1.5 -apple-system, sans-serif; margin: 24px; }}
+body {{ background: var(--bg); color: var(--fg); font: 14px/1.5 -apple-system, sans-serif;
+  font-weight: var(--text-weight); margin: 24px; }}
 h1 {{ font-size: 16px; font-weight: 600; margin: 0 0 12px; overflow-wrap: anywhere; }}
 button {{ height: 28px; padding: 0 12px; border: 0; border-radius: 8px; background: var(--btn); color: var(--on-btn, var(--bg)); font: inherit; }}
 </style>
