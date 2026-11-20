@@ -13,6 +13,9 @@ import attach_setup
 import pytest
 from attachlib import launchers, mac, machine
 
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "lib"))
+import python_runtime  # noqa: E402
+
 # What a link's command is on the machine of the server, and from another one.
 LOCAL = ["sh", "-c", "cd '/Users/o/src/my repo' && codex resume 0199-ab12"]
 REMOTE = ["ssh", "-t", "josh@pi.tail1234.ts.net", "cd '/home/josh/src/my repo' && codex resume 0199-ab12"]
@@ -121,10 +124,16 @@ def a_mac(monkeypatch):
 
 @pytest.fixture()
 def applet(tmp_path, monkeypatch):
-    """This is a Mac with an empty home folder; the path of the applet there."""
+    """This is a Mac whose home folder holds a stand-in for the tooling Python and nothing else; the path of
+    the applet there."""
     monkeypatch.setenv("HOME", str(tmp_path))
     monkeypatch.setattr(machine, "kind", lambda: "mac")
     monkeypatch.setattr(mac, "APP", tmp_path / "Applications" / "av-attach.app")
+    # The stand-in is sh, at the path the applet's script names (lib/python_runtime.py): a helper that is a sh
+    # script runs under it.
+    python = Path(python_runtime.tooling_python("darwin", tmp_path))
+    python.parent.mkdir(parents=True)
+    python.symlink_to("/bin/sh")
     return mac.APP
 
 
@@ -278,7 +287,8 @@ def test_a_foreign_mac_handler_is_drift(a_mac, applet, capsys):
     (applet / "Contents").mkdir(parents=True)
     a_mac.script, a_mac.keys, a_mac.opener = THEIRS, ["Add :CFBundleURLTypes array"], str(applet)
     assert said("--check", 1)[0] == (
-        "DRIFT ~/Applications/av-attach.app runs /Users/o/old checkout/av/attach.py: run dt up av-client\n")
+        "DRIFT ~/Applications/av-attach.app runs /Users/o/old checkout/av/attach.py by its shebang: "
+        "run dt up av-client\n")
     assert said("--install", 0) == ("ok\n", "")
     assert f'quoted form of "{machine.HELPER}"' in a_mac.script
 
@@ -307,20 +317,22 @@ def test_a_foreign_mac_handler_is_drift(a_mac, applet, capsys):
 
 
 @pytest.mark.pure
-def test_the_applet_hands_the_url_over_as_one_argument(a_mac, applet, monkeypatch):
+def test_the_applet_hands_the_url_over_as_one_argument(a_mac, applet, tmp_path, monkeypatch):
     monkeypatch.setattr(machine, "HELPER", '/Users/o/my "dot" files\\av/attach.py')
     assert attach_setup.main(["--install"]) == 0
     # The link is one word to the shell whatever it holds: AppleScript's `quoted form of` makes it one, and
-    # the helper's own path another. The path is a string of the script, its quotes and backslashes escaped.
+    # one each of the interpreter's path, the helper's own and the window word. Those three are strings of the
+    # script, their quotes and backslashes escaped.
     assert a_mac.ran("osacompile")[0][3::2] == [
         "on open location link",
         "\ttry",
-        '\t\tdo shell script quoted form of "/Users/o/my \\"dot\\" files\\\\av/attach.py" & " --window " '
+        f'\t\tdo shell script quoted form of "{python_runtime.tooling_python("darwin", tmp_path)}" & " " '
+        '& quoted form of "/Users/o/my \\"dot\\" files\\\\av/attach.py" & " " & quoted form of "--window" & " " '
         "& quoted form of link",
         "\tend try",
         "end open location",
     ]
-    # The check reads that path back out of the script.
+    # The check reads those words back out of the script.
     assert attach_setup.main(["--check"]) == 0
 
 

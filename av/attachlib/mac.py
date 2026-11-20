@@ -9,7 +9,7 @@ not found, so the next terminal of ORDER opens the command: a tab nobody sees is
 Terminal.app: AppleScript's `do script`, which types one line into the shell of a new window.
 
 The handler: `~/Applications/av-attach.app`, an applet whose `open location` handler runs the helper with the
-link. It is built on this machine by `install` and never committed.
+link, on the tooling Python (lib/python_runtime.py). It is built on this machine by `install` and never committed.
 
 Every process starts through `launchers._run`, which tests replace.
 """
@@ -22,6 +22,7 @@ import shlex
 import shutil
 import sys
 from pathlib import Path
+from typing import Any
 
 from attachlib import launchers, machine
 from attachlib.launchers import Launcher
@@ -117,25 +118,56 @@ def _terminal_app_open(binary: str, command: list[str]) -> str:
     return launchers._opened(status, said, "Terminal")
 
 
-def _script(helper: str) -> list[str]:
+def _tooling() -> Any:
+    """lib/python_runtime.py, which names the tooling Python. Imported when the handler is checked or installed,
+    not when this module is loaded: the helper loads this module for its launchers at every link and never asks
+    for the name."""
+    lib = str(Path(__file__).resolve().parents[2] / "lib")
+    if lib not in sys.path:
+        sys.path.insert(0, lib)
+    import python_runtime
+
+    return python_runtime
+
+
+def _words() -> list[str]:
+    """What the applet runs before the link: the tooling Python by its path, the helper and the window word.
+    The interpreter is named so that sh looks nothing up: on the PATH `do shell script` gives it, python3 is
+    Apple's 3.9, and the helper started there by its shebang ends at an import and says nothing."""
+    return [_tooling().tooling_python("darwin"), machine.HELPER, machine.WINDOW]
+
+
+def _script(words: list[str], between: str = " ") -> list[str]:
     """The applet's script, line by line: a link the system opens is handed to the helper as one argument.
     `quoted form of` makes one word of the link, whatever it holds, for the sh that `do shell script` starts,
-    and one of the helper's path. The helper says itself why it opened nothing, so its exit status is not an
-    error of the applet's, which would be a dialog."""
-    literal = '"' + helper.replace("\\", "\\\\").replace('"', '\\"') + '"'
+    and one of each of `words`, which it holds as strings. Between two of them sh reads `between`: a blank in
+    every script an install writes, and the unquoted window word in the one it wrote before, which `_runs`
+    rebuilds. The helper says itself why it opened nothing, so its exit status is not an error of the
+    applet's, which would be a dialog."""
+    strings = ('"' + word.replace("\\", "\\\\").replace('"', '\\"') + '"' for word in words)
+    line = f' & "{between}" & '.join(f"quoted form of {operand}" for operand in (*strings, "link"))
     return [
         "on open location link",
         "\ttry",
-        f'\t\tdo shell script quoted form of {literal} & " {machine.WINDOW} " & quoted form of link',
+        f"\t\tdo shell script {line}",
         "\tend try",
         "end open location",
     ]
 
 
-def _runs(script: str) -> str:
-    """The path of the program an applet's script runs, "" for a script that is not `_script`'s."""
-    found = re.search(r'do shell script quoted form of "((?:[^"\\]|\\.)*)"', script)
-    return re.sub(r"\\(.)", r"\1", found.group(1)) if found else ""
+def _runs(script: str) -> list[str]:
+    """The words an applet's script runs before the link, in order, when the script is line for line the one
+    `_script` writes for them: the strings its `do shell script` line quotes. The helper alone for the script
+    an install wrote before it named the interpreter, whose window word stood unquoted before the link. None
+    for any other script, whatever it quotes: one that runs something else as well, or hands sh the link
+    unquoted, is not read as an install's."""
+    line = re.search(r"do shell script (.*)", script)
+    strings = re.findall(r'(quoted form of )?"((?:[^"\\]|\\.)*)"', line.group(1)) if line else []
+    words = [re.sub(r"\\(.)", r"\1", text) for quoted, text in strings if quoted]
+    written = script.splitlines()
+    if written == _script(words):
+        return words
+    return words[:1] if written == _script(words[:1], f" {machine.WINDOW} ") else []
 
 
 def _short(path: Path) -> str:
@@ -145,15 +177,23 @@ def _short(path: Path) -> str:
 
 
 def check() -> list[str]:
-    """MISSING with no applet or no program for the scheme, DRIFT for an applet that runs another path and
-    for a scheme another program opens, each naming it; nothing when links reach this checkout's helper."""
+    """MISSING with no applet, no program for the scheme or no executable file at the tooling Python's path;
+    DRIFT for an applet whose script is not line for line the one an install writes and for a scheme another
+    program opens, each naming it; nothing when links reach this checkout's helper on the tooling Python."""
     if not APP.exists():
         return [f"MISSING {SCHEME} link handler {_short(APP)}: {FIX}"]
     lines = []
+    words = _words()
     status, said = launchers._run([OSADECOMPILE, str(APP)], launchers.TIMEOUT)
-    runs = _runs(said) if status == 0 else ""
-    if runs != machine.HELPER:
-        lines.append(f"DRIFT {_short(APP)} runs {runs or 'a script that names no helper'}: {FIX}")
+    runs = _runs(said) if status == 0 else []
+    if runs != words:
+        # One word before the link is a program sh starts by its shebang: the helper, in the script an install
+        # wrote before it named the interpreter.
+        what = f"{runs[0]} by its shebang" if len(runs) == 1 else (" ".join(runs) or "a script that names no helper")
+        lines.append(f"DRIFT {_short(APP)} runs {what}: {FIX}")
+    if shutil.which(words[0]) is None:  # no executable file at that path; nothing is started to find out
+        lines.append(f"MISSING {_short(Path(words[0]))}, the Python {APP.name} starts the helper with: "
+                     f"{_tooling().remedy('darwin')}")
     status, said = launchers._run([OSASCRIPT, "-l", "JavaScript", "-e", OPENER], launchers.TIMEOUT)
     opener = said.strip() if status == 0 else ""
     if not opener:
@@ -165,7 +205,8 @@ def check() -> list[str]:
 
 def install() -> None:
     """Build the applet, give it the scheme and a bundle id, and register it. A step that fails is said and
-    ends it; the check that follows says what is missing."""
+    ends it; the check that follows says what is missing. The applet is built whether or not the interpreter
+    is there: its script names a path."""
     # A fresh applet: osacompile keeps the Info.plist of one that is there, and adding a key it has fails.
     shutil.rmtree(APP, ignore_errors=True)
     APP.parent.mkdir(parents=True, exist_ok=True)
@@ -177,7 +218,7 @@ def install() -> None:
         f"Add :CFBundleURLTypes:0:CFBundleURLSchemes:0 string {SCHEME}",
     ]
     steps = (
-        [OSACOMPILE, "-o", str(APP), *(word for line in _script(machine.HELPER) for word in ("-e", line))],
+        [OSACOMPILE, "-o", str(APP), *(word for line in _script(_words()) for word in ("-e", line))],
         [PLISTBUDDY, *(word for change in plist for word in ("-c", change)), str(APP / "Contents" / "Info.plist")],
         [LSREGISTER, "-f", str(APP)],
     )
