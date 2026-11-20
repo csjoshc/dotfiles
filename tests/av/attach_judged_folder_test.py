@@ -154,7 +154,6 @@ def test_the_shown_the_judged_and_the_run_folder_are_one(desk, disk, env, tmp_pa
         (f"{disk.clone}/first", disk.task, False),
         (f"{disk.clone}/task/..", disk.task.parent, True),
         (f"{disk.task}/../../.worktrees//task-1/./", disk.task, False),
-        (f"{disk.clone}/odd", odd, True),
     )
     for count, (spelled, there, asked) in enumerate(rows, 1):
         assert helper.main(["--window", written(spelled)]) == 0, spelled
@@ -170,6 +169,11 @@ def test_the_shown_the_judged_and_the_run_folder_are_one(desk, disk, env, tmp_pa
         for shell in SHELLS:
             assert run([shell, "-c", command[2]], env)[1] == folder, (spelled, shell)
         assert folder == str(there), spelled
+    # A symlink to the folder no link names: the folder it resolves to is held to the parser's rule, so the
+    # link is refused in the parser's words. No folder is judged, and no window opens to ask or to run.
+    assert helper.main(["--window", written(disk.clone / "odd")]) == 2
+    assert len(judged) == len(rows) and logged(desk)[-1] == ["refused", "-", "cwd", A_QUOTE.said]
+    assert [call[0] for call in desk.runner.calls[len(rows):]] == ["notify-send"]  # it shows the refusal
     assert desk.replaced == [] and not list(tmp_path.rglob("hit"))
 
 

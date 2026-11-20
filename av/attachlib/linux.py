@@ -8,8 +8,11 @@ there the check says the handler is not applicable, and an install does nothing.
 
 from __future__ import annotations
 
+import os
 import re
 import shutil
+import stat
+import tempfile
 from pathlib import Path
 
 from attachlib import launchers, machine
@@ -46,11 +49,22 @@ def _command() -> str:
 
 
 def _runs(entry: Path) -> str | None:
-    """The command line `entry` runs, as written there: "" when it has none, None when there is no entry."""
+    """The command line `entry` runs, as written there: "" when it has none, None when no regular file is
+    at that path to read. The path is opened as itself: a link there is not followed, so no other file is
+    read under the entry's name. O_NONBLOCK: a pipe at the path would otherwise wait for a writer."""
     try:
-        lines = entry.read_text(encoding="utf-8", errors="replace").split("\n")
+        held = os.open(entry, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
     except OSError:
         return None
+    try:
+        if not stat.S_ISREG(os.fstat(held).st_mode):
+            return None
+        with open(held, encoding="utf-8", errors="replace", closefd=False) as text:
+            lines = text.read().split("\n")
+    except OSError:
+        return None
+    finally:
+        os.close(held)
     return next((line.removeprefix("Exec=") for line in lines if line.startswith("Exec=")), "")
 
 
@@ -63,7 +77,10 @@ def _check() -> list[str]:
     lines = []
     entry = _entry()
     runs = _runs(entry)
-    if runs is None:
+    if runs is None and os.path.lexists(entry):
+        # An install replaces a link with a file of the entry's own, so the fix is the same.
+        lines.append(f"DRIFT av-attach link handler {entry} is a link, or no regular file that can be read: {FIX}")
+    elif runs is None:
         lines.append(f"MISSING av-attach link handler {entry}: {FIX}")
     elif runs != _command():
         lines.append(f"DRIFT av-attach link handler {entry} runs {runs or 'nothing'}, not {_command()}: {FIX}")
@@ -89,7 +106,15 @@ def _install() -> None:
     entry.parent.mkdir(parents=True, exist_ok=True)
     # NoDisplay: it opens links, and is no application for a menu to list.
     keys = ("Type=Application", "Name=av-attach", f"Exec={_command()}", f"MimeType={SCHEME};", "NoDisplay=true")
-    entry.write_text("\n".join(("[Desktop Entry]", *keys, "")), encoding="utf-8")
+    # A new file beside the entry, renamed over it. The entry's path is never opened to write: a link there
+    # would take the text to the file it names, and the rename replaces the link itself.
+    made, part = tempfile.mkstemp(dir=entry.parent, prefix=f".{ENTRY}.")
+    try:
+        with open(made, "w", encoding="utf-8") as text:
+            text.write("\n".join(("[Desktop Entry]", *keys, "")))
+        os.replace(part, entry)
+    finally:
+        Path(part).unlink(missing_ok=True)  # still there when the write or the rename failed
     launchers._run([xdg_mime, "default", ENTRY, SCHEME], launchers.TIMEOUT)
 
 

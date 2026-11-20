@@ -258,17 +258,21 @@ def test_the_line_typed_for_an_asked_link_holds_no_control_character(desk, a_mac
 
 @pytest.mark.pure
 def test_a_control_character_past_the_parser_is_not_typed(desk, a_mac, tmp_path, monkeypatch):
-    # A folder that is asked about, and a task's worktree, whose link is known and runs with no question.
+    # A folder that is not there is asked about, and the launcher that types refuses its words. A task's
+    # worktree is there: the helper holds the folder it resolved to the parser's rule and refuses the link.
     task = tmp_path / "repo" / ".worktrees" / "task\t1"
     (task / ".git").mkdir(parents=True)
-    for count, (folder, known) in enumerate(((tmp_path / "a\trepo", False), (task, True)), 1):
+    refusal = attach.Refusal("cwd", "it holds a control character or a line break, which a shell could misread")
+    assert attach.parse(changed(SESSION_LINK, "cwd", "/tmp/task%091")) == refusal  # a link that names a tab
+    rows = ((tmp_path / "a\trepo", False, 1, UNTYPED), (task, True, 2, f"the link is refused (cwd): {refusal.said}"))
+    for count, (folder, known, code, said) in enumerate(rows, 1):
         with monkeypatch.context() as unchecked:
             assert helper.known(hand_on(unchecked, str(folder)), True) is known
-            assert helper.main(["--window", SESSION_LINK]) == 1, folder
-        # Terminal is told to type nothing: the one program started shows the launcher's sentence.
-        assert a_mac.typed() == [] and a_mac.said == [UNTYPED] * count and len(a_mac.calls) == count, folder
+            assert helper.main(["--window", SESSION_LINK]) == code, folder
+        # Terminal is told to type nothing: the one program started shows the sentence.
+        assert a_mac.typed() == [] and a_mac.said[count - 1:] == [said] and len(a_mac.calls) == count, folder
     assert desk.replaced == []
-    assert logged(desk) == [["local", "-", "codex", "0199aaaa"]] * 2
+    assert logged(desk) == [["local", "-", "codex", "0199aaaa"], ["refused", "-", "cwd", refusal.said]]
 
 
 @pytest.mark.pure

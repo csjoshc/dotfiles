@@ -124,7 +124,7 @@ def test_an_unknown_link_asks_first(desk, tmp_path, monkeypatch, capsys):
 def test_a_window_for_an_unknown_link_asks_inside_it(desk, tmp_path, monkeypatch):
     """What the launcher is given for a link that is not known, run by a real sh as the window would, with
     a stub codex and a stub ssh on PATH that write down how they were run."""
-    folder = tmp_path / "it's $(touch hit) `touch hit`; touch hit \"x\" \\ # && touch hit"
+    folder = tmp_path / "it; touch hit # && touch hit (x) | touch hit"
     folder.mkdir()
     out = tmp_path / "out"
     stub(tmp_path / "stubs" / "codex", '{ pwd; printf "%s\\n" "$@"; } >"$OUT"')
@@ -138,14 +138,7 @@ def test_a_window_for_an_unknown_link_asks_inside_it(desk, tmp_path, monkeypatch
         assert done.stderr == "", done.stderr
         return done.stdout
 
-    # No link reaches the helper with this folder now: attach.parse refuses its quotes, `$`, backticks and
-    # backslash (attach_strict_test.py). What a window is given is the second guard and has to hold without
-    # the first, so for this one run the helper gets the folder as parse would hand it on.
-    asked = attach.parse(SESSION_LINK)
-    assert isinstance(asked, attach.Attach), asked
-    with monkeypatch.context() as unchecked:
-        unchecked.setattr(attach, "parse", lambda link: dataclasses.replace(asked, cwd=str(folder)))
-        assert helper.main(["--window", SESSION_LINK]) == 0
+    assert helper.main(["--window", attach.link(IDENTITY, folder, "codex", SESSION)]) == 0
     # The helper itself ran nothing: one window, on a script that is the same whatever the link.
     assert desk.replaced == [] and len(desk.runner.calls) == 1
     assert desk.runner.calls[0][:5] == [desk.emulator, "-e", "sh", "-c", helper.ASK]
@@ -164,11 +157,23 @@ def test_a_window_for_an_unknown_link_asks_inside_it(desk, tmp_path, monkeypatch
     for line in (desk.home / ".local/state/av/attach.log").read_text().splitlines():
         time.strptime(line.split("\t")[0], "%Y-%m-%dT%H:%M:%S%z")  # sh writes the time as the helper does
 
+    # A folder of quotes, `$`, backticks and a backslash, handed on as attach.parse would hand a folder on:
+    # the helper holds the folder it resolved to the parser's rule, so it refuses and opens no window.
+    odd = tmp_path / "it's $(touch hit) `touch hit`; touch hit \"x\" \\ # && touch hit"
+    odd.mkdir()
+    asked = attach.parse(SESSION_LINK)
+    assert isinstance(asked, attach.Attach), asked
+    with monkeypatch.context() as unchecked:
+        unchecked.setattr(attach, "parse", lambda link: dataclasses.replace(asked, cwd=str(odd)))
+        assert helper.main(["--window", SESSION_LINK]) == 2
+    assert desk.replaced == [] and [call[0] for call in desk.runner.calls] == [desk.emulator, "notify-send"]
+    assert logged(desk)[5:] == [["refused", "-", "cwd", "it holds a quote, which a shell could misread"]]
+
     # The same for a host that is not known: ssh starts only on y, with the line as one argument.
     out.unlink()
     elsewhere(desk)
     assert helper.main(["--window", SESSION_LINK]) == 0
-    assert desk.runner.calls[1][:5] == desk.runner.calls[0][:5] and desk.replaced == []
+    assert desk.runner.calls[2][:5] == desk.runner.calls[0][:5] and desk.replaced == []
     shown = window("n\n")
     assert "  host     mac.tail1.ts.net\n" in shown and f'  command  ssh -t josh@mac.tail1.ts.net "{LINE}"\n' in shown
     assert not out.exists()

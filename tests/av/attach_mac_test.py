@@ -164,8 +164,9 @@ def picked() -> str | None:
 def test_the_mac_launchers_build_their_argv(a_mac):
     rows = launchers.table("mac")
     for command, line in (
-        (LOCAL, """sh -c 'cd '"'"'/Users/o/src/my repo'"'"' && codex resume 0199-ab12'"""),
-        (REMOTE, """ssh -t josh@pi.tail1234.ts.net 'cd '"'"'/home/josh/src/my repo'"'"' && codex resume 0199-ab12'"""),
+        (LOCAL, """'sh' '-c' 'cd '"'"'/Users/o/src/my repo'"'"' && codex resume 0199-ab12'"""),
+        (REMOTE,
+         """'ssh' '-t' 'josh@pi.tail1234.ts.net' 'cd '"'"'/home/josh/src/my repo'"'"' && codex resume 0199-ab12'"""),
     ):
         a_mac.calls.clear()
         assert rows["rex"].open(REX, command) == ""

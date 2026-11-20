@@ -207,8 +207,11 @@ def test_windows_programs_are_found_on_path_then_where_windows_keeps_them(drive,
     assert registry.calls[-1][0] == "reg.exe"
 
     # A link handler's PATH may name no Windows folder: each program is then where Windows or its installer
-    # put it. Windows Terminal is an alias in the Windows user's own folder.
+    # put it. Windows Terminal is an alias in the Windows user's own folder, and is looked for in the
+    # profile Windows names as the caller's (the other profiles: attach_own_places_test.py).
     alias = drive("Users/josh/AppData/Local/Microsoft/WindowsApps/wt.exe")
+    assert rows["windows-terminal"].found() is None
+    registry.keys[r"HKCU\Volatile Environment"] = {"USERPROFILE": r"C:\Users\josh"}
     assert rows["windows-terminal"].found() == alias
     assert launchers.pick("wsl", "") == (rows["windows-terminal"], "")
     system = drive("Windows/System32/reg.exe")

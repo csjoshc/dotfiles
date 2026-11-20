@@ -11,20 +11,24 @@ import os
 import shutil
 import subprocess
 import sys
-from pathlib import Path
+from pathlib import Path, PureWindowsPath
 
 from attachlib import launchers, machine
 
-# The Windows drive as WSL mounts it. PATH holds the Windows folders unless wsl.conf turns appendWindowsPath
-# off, so a program PATH does not give is looked for here, where Windows or its installer puts it.
+# The Windows drive as WSL mounts it, C:. PATH holds the Windows folders unless wsl.conf turns
+# appendWindowsPath off, so a program PATH does not give is looked for here, where Windows or its installer
+# puts it: a place every user has, under the drive, or one of the caller's own, under their profile.
 DRIVE = Path("/mnt/c")
 REG = "Windows/System32/reg.exe"
-# WezTerm: the folder its own installer uses, then the newest nightly unpacked under a user's Programs, where
-# wezterm/tests/run.ps1 looks. windows/install-wezterm.ps1 installs through winget and names no folder.
-WEZTERM = ("Program Files/WezTerm/wezterm.exe", "Users/*/AppData/Local/Programs/WezTerm-nightly-*/*/wezterm.exe")
-WINDOWS_TERMINAL = "Users/*/AppData/Local/Microsoft/WindowsApps/wt.exe"  # its alias, in each user's folder
+# WezTerm: the folder its own installer uses, then the newest nightly unpacked under the caller's Programs,
+# where wezterm/tests/run.ps1 looks. windows/install-wezterm.ps1 installs through winget and names no folder.
+WEZTERM = "Program Files/WezTerm/wezterm.exe"
+WEZTERM_NIGHTLY = "AppData/Local/Programs/WezTerm-nightly-*/*/wezterm.exe"
+WINDOWS_TERMINAL = "AppData/Local/Microsoft/WindowsApps/wt.exe"  # its alias, which each user has their own of
 KEY = r"HKCU\Software\Classes\av-attach"  # the current user's, so writing it asks for no elevation
 COMMAND = KEY + r"\shell\open\command"
+# What Windows sets at logon for the user who asks: USERPROFILE there is that user's profile folder.
+ENVIRONMENT = r"HKCU\Volatile Environment"
 # What a Windows Terminal tab runs under wsl.exe: Python that takes a command's words, each written as x and
 # its bytes in hex, and becomes that command. The words do not go as they are: `;` in any word parts
 # wt.exe's own commands, and a link's folder may hold one. Neither this program nor such a word has a blank,
@@ -38,17 +42,22 @@ def _distro() -> str:
     return os.environ.get("WEZTERM_WSL_DISTRO") or "Ubuntu-24.04"
 
 
-def _windows(name: str, *places: str) -> str | None:
-    """A Windows program as WSL starts it: `name` on PATH, else the last match of the first of `places`
-    that has one. A place is a glob under DRIVE."""
-    found = shutil.which(name)
-    if found:
+def _newest(under: Path, place: str) -> str | None:
+    """The last match of the glob `place` under a folder, when it is a program."""
+    matches = sorted(str(match) for match in under.glob(place))
+    return matches[-1] if matches and shutil.which(matches[-1]) else None
+
+
+def _windows(name: str, system: str = "", own: str = "") -> str | None:
+    """A Windows program as WSL starts it: `name` on PATH, else at `system`, a place under DRIVE that every
+    user has, else at `own`, a place under the caller's Windows profile. Each place is a glob, and its last
+    match is taken. No other user's profile is looked in: what is found starts as the caller, and another
+    user can put a file in their own profile. With no profile to name, `own` finds nothing."""
+    found = shutil.which(name) or (_newest(DRIVE, system) if system else None)
+    if found or not own:
         return found
-    for place in places:
-        matches = sorted(str(match) for match in DRIVE.glob(place))
-        if matches and shutil.which(matches[-1]):
-            return matches[-1]
-    return None
+    profile = _profile()
+    return _newest(profile, own) if profile else None
 
 
 def _wezterm_open(binary: str, command: list[str]) -> str:
@@ -81,6 +90,24 @@ def _reg(*words: str) -> tuple[int, str]:
     return launchers._run([_windows("reg.exe", REG) or "reg.exe", *words], launchers.TIMEOUT)
 
 
+def _value(said: str) -> str:
+    """The one value in what `reg.exe query` printed, "" when it printed none. reg.exe prints a value as
+    `    <name>    REG_SZ    <value>`, the name of a key's default value in Windows' language."""
+    values = (line.split("    ", 3) for line in said.splitlines())
+    return next((fields[3].strip() for fields in values if len(fields) == 4 and not fields[0]), "")
+
+
+def _profile() -> Path | None:
+    """The caller's Windows profile folder as WSL names it: what Windows keeps as USERPROFILE for the user
+    reg.exe runs as, who is the caller. None when reg.exe does not answer or the value is no folder on
+    DRIVE: no profile is guessed from the folders that are there."""
+    status, said = _reg("query", ENVIRONMENT, "/v", "USERPROFILE")
+    profile = PureWindowsPath("" if status else _value(said))
+    if profile.anchor.casefold() != "c:\\" or len(profile.parts) < 2:
+        return None
+    return DRIVE.joinpath(*profile.parts[1:])
+
+
 def _install() -> None:
     # No /d: the value is empty, and its name alone is what makes the key a link's.
     _reg("add", KEY, "/v", "URL Protocol", "/t", "REG_SZ", "/f")
@@ -91,16 +118,14 @@ def _check() -> list[str]:
     status, said = _reg("query", COMMAND, "/ve")
     if status:
         return [f"MISSING av-attach link handler {KEY}: run dt up av-client"]
-    # reg.exe prints the one value as `    (Default)    REG_SZ    <command>`, the name in Windows' language.
-    values = (line.split("    ", 3) for line in said.splitlines())
-    registered = next((fields[3].strip() for fields in values if len(fields) == 4 and not fields[0]), "")
+    registered = _value(said)
     if registered != _command():
         return [f"DRIFT av-attach links open with {registered}: run dt up av-client"]
     return []
 
 
 LAUNCHERS: tuple[launchers.Launcher, ...] = (
-    launchers.Launcher("wezterm", lambda: _windows("wezterm.exe", *WEZTERM), _wezterm_open),
-    launchers.Launcher("windows-terminal", lambda: _windows("wt.exe", WINDOWS_TERMINAL), _terminal_open),
+    launchers.Launcher("wezterm", lambda: _windows("wezterm.exe", WEZTERM, WEZTERM_NIGHTLY), _wezterm_open),
+    launchers.Launcher("windows-terminal", lambda: _windows("wt.exe", own=WINDOWS_TERMINAL), _terminal_open),
 )
 HANDLER: machine.Handler | None = machine.Handler(_check, _install)

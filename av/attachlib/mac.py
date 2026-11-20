@@ -22,7 +22,6 @@ from __future__ import annotations
 
 import json
 import re
-import shlex
 import shutil
 import sys
 import unicodedata
@@ -115,6 +114,13 @@ def _terminal_app() -> str | None:
     return shutil.which(OSASCRIPT)
 
 
+def _typed(command: list[str]) -> str:
+    """The line Terminal types for `command`: every word in single quotes, where sh, bash and zsh read
+    nothing, and a quote inside a word as shlex writes one. shlex.join leaves a word bare when sh reads
+    nothing in it, and the shell that is typed into is the user's: zsh makes the path of sh of a bare `=sh`."""
+    return " ".join("'" + word.replace("'", "'\"'\"'") + "'" for word in command)
+
+
 def _terminal_app_open(binary: str, command: list[str]) -> str:
     """A new Terminal window, in front. `do script` types one line, so the command's words are joined into a
     line that a shell splits back into them. It types into an interactive shell, where a control character
@@ -135,7 +141,7 @@ def _terminal_app_open(binary: str, command: list[str]) -> str:
         return ("Terminal opened no window, because a word of the command holds a character outside printable "
                 "ASCII, which a shell without a UTF-8 locale would read as a key")
     script = [word for line in DO_SCRIPT for word in ("-e", line)]
-    status, said = launchers._run([binary, *script, "--", shlex.join(command)], CONSENT)
+    status, said = launchers._run([binary, *script, "--", _typed(command)], CONSENT)
     return launchers._opened(status, said, "Terminal")
 
 

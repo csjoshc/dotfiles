@@ -17,7 +17,7 @@ runs at once only when the link is known (`known`). Any other link is asked abou
 the exact command are shown, and only a `y` runs it, typed in this terminal or in the window that opened to
 ask (ASK), which closes on any other answer. The helper asks, never the page: a page controls the link, not
 the terminal. The folder of a link for this machine is resolved once, and that one path is the folder
-judged, shown and entered (`_judged`).
+judged, shown and entered (`_judged`); a path the parser would refuse in a link is refused there too.
 
 Every run adds one line to ~/.local/state/av/attach.log, its fields separated by a tab: the time; `local`,
 `remote <host>` or `refused`; the launcher that opened a window, `here` for a run in place, `-` when
@@ -156,20 +156,26 @@ def known(asked: attach.Attach, local: bool) -> bool:
     return ".worktrees" in folder.parts[:-1] and (folder / ".git").exists()
 
 
-def _judged(asked: attach.Attach, local: bool) -> tuple[attach.Attach, bool]:
+def _judged(asked: attach.Attach, local: bool) -> tuple[attach.Attach, bool] | attach.Refusal:
     """The link as it runs, and whether it is known. On this machine its folder is resolved here, once:
     every symlink and `..` followed, so the path that comes back holds neither, and that path is the one
     `known` judges, the command enters and the question shows. A shell's `cd` cancels `name/..` in the text
     before it follows a symlink, so a folder left as the link spelled it could be judged in one place and
     entered in another. A folder that does not resolve (it is not there, or a part of it cannot be read) is
     not known and stays as the link spelled it. The folder of a link for another machine is on the server
-    and is not resolved here."""
+    and is not resolved here.
+
+    The parser held the folder to its rule as the link spelled it, and a symlink can resolve to a name that
+    rule refuses. So the resolved folder is held to the same rule before it is judged: the answer is then
+    the parser's own Refusal, and nothing is asked or run."""
     if not local:
         return asked, known(asked, local)
     try:
         there = dataclasses.replace(asked, cwd=os.path.realpath(asked.cwd, strict=True))
     except OSError:
         return asked, False
+    if misread := attach._misread(there.cwd):
+        return attach.Refusal("cwd", misread)
     return there, known(there, local)
 
 
@@ -260,7 +266,10 @@ def main(argv: list[str]) -> int:
         _say(f"this machine's id could not be read or made: {e}")
         return 1
     local = asked.machine == own
-    asked, sure = _judged(asked, local)  # every later step reads the folder that was judged
+    judged = _judged(asked, local)
+    if isinstance(judged, attach.Refusal):
+        return _refused(judged)
+    asked, sure = judged  # every later step reads the folder that was judged
     command = attach.command(asked, own)
     if isinstance(command, attach.Refusal):
         return _refused(command)
