@@ -6,7 +6,8 @@ from html import unescape
 from html.parser import HTMLParser
 
 import pytest
-from avlib import act, board, pages, render
+from avlib import act, pages, render
+from avlib.board import state
 
 pytestmark = pytest.mark.pure
 
@@ -251,8 +252,9 @@ def test_each_task_state_has_a_colour():
         "needs_you": "--orange", "failed": "--red", "stopped": "--yellow", "in_review": "--magenta",
         "done": "--green", "cancelled": "--faint",
     }
-    # A state the board gains fails here until it is given a colour.
-    assert set(colour) == set(board._STATES)
+    # A state the board gains fails here until it is given a colour. The states table lives in
+    # board.state and no public name gives the set, so the test reads the table where it is kept.
+    assert set(colour) == set(state._STATES)
     dark, system_light, chosen_light = themes(pages.colour_variables())
     for at, theme in ((0, dark), (1, system_light), (1, chosen_light)):
         assert {state: theme.get(f"--st-{state}") for state in colour} == {state: TOKYO[name][at] for state, name in colour.items()}
