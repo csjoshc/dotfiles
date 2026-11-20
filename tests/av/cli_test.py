@@ -94,12 +94,13 @@ def test_a_command_under_freebuff_names_the_binary_not_its_launcher(monkeypatch)
     assert av.harness_process() == ("freebuff", 600)
 
 
-def test_the_session_is_the_outermost_freebuff_not_the_child_it_runs_a_command_in(monkeypatch):
+@pytest.mark.parametrize("launcher", ["MainThread", "devin", "omp"])
+def test_the_session_is_the_outermost_freebuff_not_the_child_it_runs_a_command_in(monkeypatch, launcher):
     """Every command it runs is a freebuff process of its own: the one the session started lasts, and a
     page bound to a child's pid would be bound to a session that is gone by its next turn."""
     table = (
         "   10     1 /sbin/launchd\n"
-        "  500    10 MainThread\n"
+        f"  500    10 {launcher}\n"
         "  600   500 /Users/u/.config/manicode/freebuff\n"
         "  700   600 /Users/u/.config/manicode/freebuff\n"
         "  800   700 /bin/bash\n"
@@ -390,7 +391,7 @@ def test_board_sweep_prints_findings_and_opens_nothing(surfaces, monkeypatch, ca
     answers = {"export": json.dumps(held), "ready": "[]"}
     monkeypatch.setattr(av.shutil, "which", lambda name: f"/bin/{name}")
     monkeypatch.setattr(av, "git_top", lambda: str(tmp))
-    monkeypatch.setattr(av.board, "_bd", lambda project, *args: answers[args[0]])
+    monkeypatch.setattr(av.board.inputs, "_bd", lambda project, *args: answers[args[0]])
     monkeypatch.setattr(av.board, "ensure_watcher", lambda top: record["started"].append("watcher"))
     cli("board", "sweep")
     assert capsys.readouterr().out == "p-1\tstale-claim\tbd reclaim --id p-1\n"
@@ -435,7 +436,7 @@ def test_board_all_writes_the_hub_and_opens_it(surfaces, monkeypatch, capsys):
         read.append((project, args[0]))
         return None if project.name == "broken" else answers[args[0]]
 
-    monkeypatch.setattr(av.board, "_bd", bd)
+    monkeypatch.setattr(av.board.inputs, "_bd", bd)
     monkeypatch.setattr(av.board, "ensure_watcher", lambda top: record["started"].append("watcher"))
     projects = [tmp.resolve() / name for name in ("alpha", "broken")]
     for project in projects:

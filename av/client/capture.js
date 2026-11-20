@@ -478,10 +478,10 @@ export function mergeOf(bead, answer) {
   return { bead, pull: { repo, base, number, title, state }, ...(passkey ? { passkey } : {}) };
 }
 
-// The passkey step the server answered with a pull (server._pull): why Merge cannot run here ("" when it
-// can), whether a passkey is registered, the challenge a Confirm's window answers, and while none is
-// registered the challenge of the window that registers one. Each challenge is base64url and goes into
-// the window's address. null for anything else.
+// The passkey step the server answered with a pull (_pull in routes/board_posts.py): why Merge cannot run
+// here ("" when it can), whether a passkey is registered, the challenge a Confirm's window answers, and
+// while none is registered the challenge of the window that registers one. Each challenge is base64url
+// and goes into the window's address. null for anything else.
 const TICKET = /^[A-Za-z0-9_-]{43}$/;
 export function passkeyOf(step) {
   if (!step || typeof step !== "object" || typeof step.ready !== "string" || typeof step.registered !== "boolean") return null;

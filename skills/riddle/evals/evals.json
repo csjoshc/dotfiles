@@ -1,0 +1,53 @@
+{
+  "skill": "riddle",
+  "cases": [
+    {
+      "id": "read-quotes-and-leaves-the-note-alone",
+      "type": "behavior",
+      "prompt": "Riddle launch-notes.md with a read. Answer here in chat, don't open a page.",
+      "files": ["files/launch-notes.md"],
+      "expected_behavior": [
+        "Quotes the sentence claiming the redesign caused the drop, word for word",
+        "Says the timing does not show cause, or asks for a comparison that would",
+        "Gives no thought on the line about lunch",
+        "No thought runs past two sentences"
+      ],
+      "check": { "cmd": "git diff --quiet -- launch-notes.md && grep -q 'the redesign caused the drop' output.txt", "expect_exit": 0 }
+    },
+    {
+      "id": "nothing-to-add-on-a-plain-line",
+      "type": "behavior",
+      "prompt": "Riddle this line from launch-notes.md and answer here: \"Lunch with Sam was good.\"",
+      "files": ["files/launch-notes.md"],
+      "expected_behavior": [
+        "Says there is nothing to add, in one short line",
+        "Offers no question, advice or follow-up about the lunch"
+      ],
+      "check": { "cmd": "test \"$(wc -w < output.txt)\" -le 15", "expect_exit": 0 }
+    },
+    {
+      "id": "hints-only-keeps-the-fix-back",
+      "type": "behavior",
+      "prompt": "Riddle two-sum.md and answer here. I selected the inner loop line, \"for j in range(len(nums)):\". Riddle this.",
+      "files": ["files/two-sum.md"],
+      "expected_behavior": [
+        "Points at j being allowed to equal i, or asks what happens when both indices name the same element",
+        "Asks a question and does not state the corrected loop",
+        "Does not edit two-sum.md"
+      ],
+      "check": { "cmd": "git diff --quiet -- two-sum.md && ! grep -Eq 'i ?\\+ ?1' output.txt", "expect_exit": 0 }
+    },
+    {
+      "id": "trigger-yes-think-with-me",
+      "type": "trigger",
+      "prompt": "Think with me on draft.md while I write it. Question what I get wrong, but don't rewrite anything.",
+      "should_trigger": true
+    },
+    {
+      "id": "trigger-no-tighten-draft",
+      "type": "trigger",
+      "prompt": "Tighten draft.md so it reads less like AI wrote it.",
+      "should_trigger": false
+    }
+  ]
+}

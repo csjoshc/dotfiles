@@ -4,7 +4,7 @@ claude and omp sessions hold an inbox socket, opencode's service takes prompts o
 and codex's CLI files them in a thread's queue; a post starts a turn when the session is idle.
 devin and freebuff have no inbox: devin's hooks, and the step handler of freebuff's root template,
 take held requests at turn boundaries instead (PULL).
-A session this server holds over ACP (a task the board started, acp.py) takes a post as a prompt
+A session this server holds over ACP (a task the board started, the acp package) takes a post as a prompt
 through the ACP client instead, whatever its harness.
 """
 

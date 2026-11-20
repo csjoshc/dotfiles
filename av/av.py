@@ -137,7 +137,7 @@ def session_env() -> dict:
 
 def harness_process() -> tuple[str, int] | None:
     """The Devin, Freebuff or omp process this command belongs to, as (harness, pid). Devin's and omp's
-    is the nearest one above it. Freebuff's is the outermost: every command it runs is a freebuff
+    is the nearest one above it. Freebuff's is the outermost before a different harness: every command it runs is a freebuff
     process of its own, and only the process the session started lasts from turn to turn, so the
     nearest one would name a different session at every call."""
     ps = subprocess.run(["ps", "-Ao", "pid=,ppid=,comm="], capture_output=True, text=True)
@@ -150,7 +150,7 @@ def harness_process() -> tuple[str, int] | None:
     while pid in table:
         above, name = table[pid]
         if name in ("devin", "omp"):
-            return name, pid
+            return outermost or (name, pid)
         if name == "freebuff":
             outermost = ("freebuff", pid)
         pid = above

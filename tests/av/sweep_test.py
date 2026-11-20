@@ -5,7 +5,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 
 import pytest
-from avlib import board, sweep
+from avlib import board, pulls, sweep
 
 pytestmark = pytest.mark.pure
 
@@ -66,6 +66,7 @@ def test_a_live_bead_whose_pull_closed_unmerged_is_flagged_and_never_closed_by_t
 
 
 def test_a_live_task_whose_branch_pull_merged_is_to_be_closed(tmp_path: Path, monkeypatch):
+    # red-first: exempt preservation; the test imports pulls itself, which the board package no longer does.
     # No ref on either bead: each pull is found by the branch its run record names (board.tracked_pulls).
     issues = [
         _issue("p-1", status="in_progress", metadata={"av_branch": "task/p-1"}),
@@ -75,7 +76,7 @@ def test_a_live_task_whose_branch_pull_merged_is_to_be_closed(tmp_path: Path, mo
         {"number": 30, "state": "MERGED", "isDraft": False, "url": "https://github.com/o/r/pull/30", "headRefName": "task/p-1"},
         {"number": 31, "state": "OPEN", "isDraft": False, "url": "https://github.com/o/r/pull/31", "headRefName": "task/p-2"},
     ]
-    monkeypatch.setattr(board.pulls, "_gh", lambda project: json.dumps(listed))
+    monkeypatch.setattr(pulls, "_gh", lambda project: json.dumps(listed))
     data = _data(issues)
     data["pulls"] = board.tracked_pulls(tmp_path, data["issues"], data["runs"], tmp_path / ".pulls.json")
     [found] = sweep.findings(data, NOW)
