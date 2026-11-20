@@ -5,7 +5,7 @@ by av/acp/package-lock.json; and the av server's interpreter, a uv venv at ~/.lo
 the tooling Python (lib/python_runtime.py) holding the repo's `av` dependency group at its lock's pins.
 
 Not the Brewfile, which has neither, and not a global npm install, which `npm update` floats past the
-pins; only the av server runs them (avlib/acp.py). The venv is the server's own because `av` starts as
+pins; only the av server runs them (avlib/acp/harnesses.py). The venv is the server's own because `av` starts as
 `#!/usr/bin/env python3`, so a hook or the WezTerm GUI can run it on Apple's 3.9, and only the server
 needs `cryptography` (avlib/passkey.py): av.ensure() starts the server on the venv's interpreter.
 

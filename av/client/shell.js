@@ -13,7 +13,7 @@ import {
 
 // The verbs of a board's Reply, View changes and New task buttons: the shell opens the Reply section of its
 // panel, the task's diff page, or the New task section, and no such press is a step. The New task button
-// holds NEW_BEAD where a task's button holds its bead (board.py NEW_TASK, NEW_BEAD).
+// holds NEW_BEAD where a task's button holds its bead (board/state.py NEW_TASK, NEW_BEAD).
 const REPLY = "reply";
 const DIFF = "diff";
 const NEW_TASK = "new_task";
