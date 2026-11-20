@@ -209,6 +209,103 @@ return cases;
     assert out["inTime"] == [ARRIVED, saved]
 
 
+def test_a_late_answer_belongs_to_its_own_post(run_node):
+    out = run_node(
+        PRELUDE
+        + """
+const page = await open();
+page.set(stateWith(REV, { ...saving }));
+await flush();
+// Post 1 gets nothing by 10,000 ms: its one action is the failure.
+await page.io.clock.advance(10000);
+// "Try again" posts 2; post 1's late ok is post 1's, already ended, so it is dropped.
+page.set(stateWith(REV, { ...saving }));
+await flush();
+page.requests[1].resolve(response(200, { ok: true, lines: "1", rev: "a".repeat(64) }));
+await flush();
+// Post 2's ok is the second action, and it is post 2's own.
+page.requests[2].resolve(response(200, { ok: true, lines: "3", rev: "b".repeat(64) }));
+await flush();
+// A third save posted 3,000 ms later must not be failed by the timer of an ended post:
+// post 2's timer was armed at 20,000 ms and is cleared when post 2's answer is read.
+await page.io.clock.advance(3000);
+page.set(stateWith(REV, { ...saving }));
+await flush();
+await page.io.clock.advance(9999); // 22,999 ms: past post 2's timer, short of post 3's at 23,000
+page.requests[3].resolve(response(200, { ok: true, lines: "7", rev: "c".repeat(64) }));
+await flush();
+return { sent: page.sent, requests: page.requests.length };
+"""
+    )
+    assert out["requests"] == 4  # the source GET and one post per save
+    assert out["sent"] == [
+        ARRIVED,
+        failed("the page server did not answer"),
+        {"creator": "blockSaved", "args": ["3"]},
+        {"creator": "blockSaved", "args": ["7"]},
+    ]
+
+
+def test_the_revision_is_kept_until_ok_or_a_refusal(run_node):
+    out = run_node(
+        PRELUDE
+        + """
+const MOVED = "e".repeat(64);
+// A first post, ended as `settle` says; then "Try again" after file.rev moved. The
+// revision each post's body carried is returned.
+const run = async (settle) => {
+  const page = await open();
+  page.set(stateWith(REV, { ...saving }));
+  await flush();
+  const first = JSON.parse(page.requests[1].options.body).rev;
+  settle(page.requests[1]);
+  await flush();
+  page.set(stateWith(MOVED, { ...saving }));
+  await flush();
+  return [first, JSON.parse(page.requests[2].options.body).rev];
+};
+return {
+  fiveHundred: await run((r) => r.resolve(response(503, null, "busy"))),
+  notAnswer: await run((r) => r.resolve(response(200, { ok: "later" }))),
+  refused: await run((r) =>
+    r.resolve(response(200, { ok: false, changed: true, said: "the lines changed on disk" }))),
+  saved: await run((r) => r.resolve(response(200, { ok: true, lines: "3", rev: "b".repeat(64) }))),
+};
+"""
+    )
+    # A 5xx and a 200 that is not the route's object are a post with no answer: the same
+    # save is sent again with its first revision. An ok and a refusal answer the save, so
+    # the next post is a new save and takes the revision the page drew by then.
+    assert out["fiveHundred"] == ["f" * 64, "f" * 64]
+    assert out["notAnswer"] == ["f" * 64, "f" * 64]
+    assert out["refused"] == ["f" * 64, "e" * 64]
+    assert out["saved"] == ["f" * 64, "e" * 64]
+
+
+def test_a_gone_box_forgets_its_revision(run_node):
+    # red-first: exempt pins a rule the module already keeps (the kept revision is forgotten
+    # when the box is gone); it is here so a change cannot drop it.
+    out = run_node(
+        PRELUDE
+        + """
+const MOVED = "e".repeat(64);
+const page = await open();
+page.set(stateWith(REV, { ...saving }));
+await flush();
+// The post gets no answer; then the box is gone, and the kept revision goes with it.
+page.requests[1].reject(new Error("connection lost"));
+await flush();
+page.set(stateWith(REV, null));
+await flush();
+// The next save is a new save: its first post takes the revision the page has drawn by then.
+page.set(stateWith(MOVED, { ...saving }));
+await flush();
+return page.requests.map((r) => (r.options?.body ? JSON.parse(r.options.body).rev : null));
+"""
+    )
+    assert out == [None, "f" * 64, "e" * 64]
+
+
 PLAN = b"# Plan\n\nOne.\n\nTwo.\n"
 WRITTEN = b"# Plan\n\nWritten.\n\nTwo.\n"
 INSERTED = b"New.\n# Plan\n\nWritten.\n\nTwo.\n"

@@ -37,38 +37,43 @@ export function start(store, io) {
   }, () => {});
 
   // What a save's answer becomes, whichever of section 6's two it is; anything else the page
-  // cannot read is told as a server that did not answer.
+  // cannot read is told as a server that did not answer. `answered` says whether the body was
+  // one of the route's own answers: only then is the kept revision forgotten.
   const actionOf = (body) => {
     if (body !== null && typeof body === "object" && !Array.isArray(body)) {
       if (body.ok === true && typeof body.lines === "string" && typeof body.rev === "string") {
-        return store.actions.blockSaved(body.lines);
+        return { action: store.actions.blockSaved(body.lines), answered: true };
       }
       if (body.ok === false && typeof body.said === "string") {
-        if (body.changed === true) return store.actions.blockRefused();
-        if (body.changed === false) return failed(body.said);
+        if (body.changed === true) return { action: store.actions.blockRefused(), answered: true };
+        if (body.changed === false) return { action: failed(body.said), answered: true };
       }
     }
-    return failed("the page server did not answer");
+    return { action: failed("the page server did not answer"), answered: false };
   };
 
   // A response read: its status decides how it is read further, and `settle` gets the one action it
-  // makes. `answered` is true for every status the route returned, so the kept revision is dropped.
+  // makes and whether the route answered the save — with ok or with a refusal. Every other end of a
+  // post (a 5xx, a 4xx, a body the page cannot read, no server at all) is a post with no answer.
   const read = (r, settle) => {
     if (r.status === 200) {
       r.json().then(
-        (body) => settle(actionOf(body), true),
-        () => settle(failed("the page server did not answer"), true),
+        (body) => {
+          const { action, answered } = actionOf(body);
+          settle(action, answered);
+        },
+        () => settle(failed("the page server did not answer"), false),
       );
       return;
     }
     if (r.status >= 400 && r.status < 500) {
       r.text().then(
-        (text) => settle(failed(text.trim() || `the server answered ${r.status}`), true),
-        () => settle(failed(`the server answered ${r.status}`), true),
+        (text) => settle(failed(text.trim() || `the server answered ${r.status}`), false),
+        () => settle(failed(`the server answered ${r.status}`), false),
       );
       return;
     }
-    settle(failed(`the server answered ${r.status}`), true);
+    settle(failed(`the server answered ${r.status}`), false);
   };
 
   let rev = null; // the revision this save's first post carried, until it is answered or the box is gone
@@ -81,8 +86,12 @@ export function start(store, io) {
     if (rev === null) rev = state.file.rev;
     const body = JSON.stringify({ lines: state.block.lines, was: state.block.was, text: state.block.draft, rev });
     // The save's one action comes of whichever ends it first; the timer's 10,000 ms or the answer.
+    // The flag is this post's own: an end that comes after it — a late answer, another timer's
+    // turn — is dropped, not told as the next post's.
+    let ended = false;
     const settle = (action, answered) => {
-      if (!flying) return;
+      if (ended) return;
+      ended = true;
       flying = false;
       io.clock.clearTimeout(timer);
       if (answered) rev = null;
