@@ -211,9 +211,14 @@ def test_the_launcher_that_types_refuses_a_control_character(monkeypatch):
     assert a_mac.calls == []
     assert UNTYPED.isascii() and UNTYPED.isprintable()
 
-    # A command with none is typed as before: a blank, a letter outside ASCII and a right-to-left override
-    # are no keys, and a link's folder may hold them.
-    plain = ["sh", "-c", "cd '/home/josé/日本 語/\u202egpj.elif' && codex resume 0199-ab12"]
+    # Letters outside ASCII and a right-to-left override are no control characters, and are refused all the
+    # same, with a sentence of their own: bash without a UTF-8 locale reads a byte above 0x7F as ESC and a key.
+    beyond = ["sh", "-c", "cd '/home/josé/日本 語/\u202egpj.elif' && codex resume 0199-ab12"]
+    refused = terminal.open(mac.OSASCRIPT, beyond)
+    assert "outside printable ASCII" in refused and refused != UNTYPED
+    assert a_mac.calls == []
+    # A command of printable ASCII is typed as before, the blank in its folder too.
+    plain = ["sh", "-c", "cd '/home/jose/My Projects/gpj.elif' && codex resume 0199-ab12"]
     assert terminal.open(mac.OSASCRIPT, plain) == ""
     ((argv, _),) = a_mac.calls
     assert shlex.split(argv[-1]) == plain

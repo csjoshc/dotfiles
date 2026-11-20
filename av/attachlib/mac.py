@@ -8,7 +8,9 @@ not found, so the next terminal of ORDER opens the command: a tab nobody sees is
 
 Terminal.app: AppleScript's `do script`, which types one line into the shell of a new window. That shell is
 interactive, and a control character typed into it is a key (a tab is completion's): a command that holds one is
-not typed.
+not typed. Nor is one that holds any other character outside printable ASCII (below U+0020 or above U+007E):
+bash without a UTF-8 locale reads a byte above 0x7F as ESC and a key. Such a command is refused, never
+stripped, escaped or encoded: what is typed is the command's own words, in printable ASCII, or nothing.
 
 The handler: `~/Applications/av-attach.app`, an applet whose `open location` handler runs the helper with the
 link, on the tooling Python (lib/python_runtime.py). It is built on this machine by `install` and never committed.
@@ -119,10 +121,19 @@ def _terminal_app_open(binary: str, command: list[str]) -> str:
     is a key (a tab is completion's) and nothing shows what the line editor makes of one: the words that ran
     might not be the command's. So a command with a control character or a line break in any word is not
     typed, and the answer holds nothing of the word. The three categories are the ones avlib.attach refuses
-    in a link's folder, named again here: attachlib loads no avlib."""
+    in a link's folder, named again here: attachlib loads no avlib.
+
+    A byte above 0x7F is a key too, in bash without a UTF-8 locale, where readline reads it as ESC and a
+    key: typed there, the line for a folder whose name was three accented capitals and then `; touch hit #`
+    ran `touch hit` after an `n` (tests/av/attach_typed_ascii_test.py). A link's folder may hold such a
+    letter. So a command with any other character outside printable ASCII is not typed either, and gets a
+    sentence of its own: every byte of a line that is typed is between 0x20 and 0x7E."""
     if any(unicodedata.category(char) in ("Cc", "Zl", "Zp") for word in command for char in word):
         return ("Terminal opened no window, because a word of the command holds a control character, which "
                 "Terminal would type as a key")
+    if any(not " " <= char <= "~" for word in command for char in word):
+        return ("Terminal opened no window, because a word of the command holds a character outside printable "
+                "ASCII, which a shell without a UTF-8 locale would read as a key")
     script = [word for line in DO_SCRIPT for word in ("-e", line)]
     status, said = launchers._run([binary, *script, "--", shlex.join(command)], CONSENT)
     return launchers._opened(status, said, "Terminal")
