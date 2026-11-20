@@ -1,6 +1,6 @@
 ---
 name: av
-description: "Opens a markdown file, HTML page, git diff or running web app in a browser page whose comments come back to this session, and answers those comments on the page. Use when the user should review a doc, plan, generated page, diff or an app running on localhost, or a message starts with `Doc requests for` or `Page requests for`."
+description: "Opens a markdown file, HTML page, git diff or running web app in a browser page whose comments come back to this session, and answers those comments on the page. Use when the user should review a doc, plan, generated page, diff or an app running on localhost, a message starts with `Doc requests for` or `Page requests for`, or the user mentions `av tb`."
 ---
 
 # Agent view pages
@@ -188,6 +188,21 @@ The board shows only what `bd` holds, and nothing writes a bead for you. When yo
 - Progress: `bd note <id> "<what is done, what is next>"`; `- [ ]` boxes in the description or acceptance criteria count in the task details as they are ticked.
 - Waiting on another bead: `bd dep add <id> <blocker>`; hand it back with `bd unclaim <id>`.
 - Done: `bd close <id> --reason "<what shipped>"`.
+
+## Pick up a task (`av tb`)
+
+Act on this only when the user's message mentions `av tb`.
+
+1. Run `av tb --json`, show the tasks as a short list (id, title, state, agent), and ask which one to take.
+2. Run `av tb take <id> --json`.
+   On `"ok": true`, work only in the worktree and on the branch it prints, continuing from the task's notes and diff.
+   On exit 3, say which agent runs it and do nothing else.
+
+`av tb` lists the live tasks of the repository the command runs in; run outside one, it lists those of every repository with a board registered with av.
+`av tb` answers `{"ok": true, "tasks": [...]}`; each task is `{id, title, state, label, updated, worktree, branch, agent, take}` — `agent` is `null` or `{harness, session, where}` with `where` one of `board`, `terminal` or `drive`, and `take` is "" when a take would go through, else the reason it would not.
+`av tb take` answers `{"ok": true, "bead", "worktree", "branch"}` or `{"ok": false, "kind", "error", "agent"}` with `kind` `missing` or `refused`.
+With `--json`, stdout is exactly that one object — on exit 1 `{"ok": false, "kind": "failure", "said": <why>}` — and anything else goes to stderr.
+Exit codes: 0 done, 1 failure (the server, bd or git could not answer), 2 usage, 3 refused (the state, or an agent runs it), 4 no such task.
 
 ## Handle requests
 
