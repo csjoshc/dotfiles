@@ -41,6 +41,7 @@ Git LFS and ShellCheck are in the Linux package base.
 The WSL installer also enables the read-only `dt` report after merges and rebases.
 It installs no pre-push hook, unlike macOS and native Linux, so the push gate and the pre-push syntax and coupling checks do not run on a WSL push.
 Git for Windows can share the hooks directory, and the hook records its installer's Python path (`docs/windows/commits.md`).
+WSL is recognised by `microsoft` or `wsl` in the kernel release, the test the rest of the repo uses, so a WSL distro on a custom kernel without those strings is treated as native Linux and gets the pre-push hook.
 Installation failures fail setup.
 
 ### Guards and templates

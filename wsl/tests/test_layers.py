@@ -236,8 +236,9 @@ class LayersTests(unittest.TestCase):
             self.assertEqual(result.returncode, 0, result.stderr)
             return marker.read_text().splitlines() if marker.exists() else []
 
+        # The last release has only "wsl" in it, the one before only "microsoft": each arm of the test is held.
         for kernel, expected in (("6.8.0-45-generic", native), ("6.6.87.2-microsoft-standard-WSL2", wsl),
-                                 ("4.4.0-19041-Microsoft", wsl)):
+                                 ("4.4.0-19041-Microsoft", wsl), ("6.1.0-custom-WSL2", wsl)):
             with self.subTest(kernel=kernel):
                 self.assertEqual(dt_hooks(kernel), expected)
                 self.assertEqual(dt_hooks(kernel, "--dry-run"), [], "a dry run installs nothing")

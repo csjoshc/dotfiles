@@ -42,7 +42,8 @@ linux_git_hooks() { # dt hooks, through utils/lib/admin.sh, which names the prof
   # that holds this script, so its existence is not probed here.
   [[ -e $REPO/.git ]] || return 0
   if ((DRY)); then echo "[dry-run] pre-commit install in $REPO";
-  # No --overwrite: pre-commit keeps a hook it did not write as <hook>.legacy and runs it first.
+  # No --overwrite: pre-commit moves a hook it did not write to <hook>.legacy and runs it first.
+  # A later hand-written hook moved there replaces that copy, so only the latest one survives.
   elif ! (cd "$REPO" && pre-commit install --hook-type pre-commit ${push[@]+"${push[@]}"} \
       --hook-type post-merge --hook-type post-rewrite); then
     linux_layer_failure "pre-commit install failed in $REPO"; return 1
