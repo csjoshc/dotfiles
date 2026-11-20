@@ -407,7 +407,7 @@ def test_a_bridge_message_of_the_wrong_shape_or_over_a_cap_is_dropped(answers):
     assert dict(zip(dropped, checked[len(passed) :], strict=True)) == dict.fromkeys(dropped)
 
 
-# What a board's page carries for a press: the caps of its fields, and the verbs the server runs (act.py).
+# What a board's page carries for a press: the caps of its fields, and the verbs the server runs (act/__init__.py).
 FIXES = ["close", "reclaim", "release", "stop", "resume"]
 STEPS = {"verbs": [*FIXES, "allow", "deny"], "caps": {"verb": 16, "bead": 200, "detail": 2048, "request": 200}}
 # What the shell of a board takes a press by: those caps, and every verb a button may hold, a step's or the merge.

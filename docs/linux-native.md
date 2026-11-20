@@ -44,6 +44,7 @@ Over SSH, `freebuff login` prints a URL to open in a browser on another machine.
 
 ## av pages
 
+Run `dt up av-runtime` on the Linux host to install AV's pinned agent adapters and passkey dependencies.
 `av` runs on the Pi and opens nothing there: it prints the page URL and says on stderr that no browser opened.
 Run `dt remote --serve` as the Pi account once to enable Tailscale SSH.
 Tailnet policy must authorize the viewer to SSH to this account, including TCP forwarding.

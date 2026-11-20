@@ -5,7 +5,7 @@ by av/acp/package-lock.json; and the av server's interpreter, a uv venv at ~/.lo
 the tooling Python (lib/python_runtime.py) holding the repo's `av` dependency group at its lock's pins.
 
 Not the Brewfile, which has neither, and not a global npm install, which `npm update` floats past the
-pins; only the av server runs them (avlib/acp.py). The venv is the server's own because `av` starts as
+pins; only the av server runs them (avlib/acp/harnesses.py). The venv is the server's own because `av` starts as
 `#!/usr/bin/env python3`, so a hook or the WezTerm GUI can run it on Apple's 3.9, and only the server
 needs `cryptography` (avlib/passkey.py): av.ensure() starts the server on the venv's interpreter.
 
@@ -73,7 +73,15 @@ def _tooling() -> Any:
 
 def _venv_version() -> str | None:
     """The version of cryptography installed in the venv for the tooling Python, read from its metadata."""
-    site = venv() / "lib" / f"python{_tooling().VERSION}" / "site-packages"
+    try:
+        config = (venv() / "pyvenv.cfg").read_text()
+    except OSError:
+        return None
+    version = re.search(r"^version_info = (\d+\.\d+)\.", config, re.M)
+    if not version:
+        return None
+    # Ubuntu's tooling Python may be newer than the Mac pin; uv records the venv's actual version.
+    site = venv() / "lib" / f"python{version[1]}" / "site-packages"
     found = sorted(site.glob("cryptography-*.dist-info"))
     return found[-1].name.removeprefix("cryptography-").removesuffix(".dist-info") if found else None
 
@@ -84,8 +92,7 @@ def venv_check() -> str:
         return f"MISSING av server venv {venv()}: run dt up av-runtime"
     found, pin = _venv_version(), locked()
     if found != pin:
-        version = _tooling().VERSION
-        return f"DRIFT av server venv: cryptography {found or 'missing'} for Python {version}, pinned {pin}: run dt up av-runtime"
+        return f"DRIFT av server venv: cryptography {found or 'missing'} for tooling Python, pinned {pin}: run dt up av-runtime"
     return f"ok av server venv {venv()} (cryptography {pin})"
 
 
@@ -131,7 +138,7 @@ def _uv(args: tuple[str, ...], env: dict[str, str]) -> tuple[int, str]:
     """Run uv for the repo's project with `env`: its status and what it said. What tests replace."""
     uv = shutil.which("uv")
     if uv is None:
-        return 127, "uv is not installed: brew install uv"
+        return 127, "uv is not installed: install this host's uv package"
     try:
         done = subprocess.run([uv, *args], cwd=REPO, env=env, capture_output=True, text=True, timeout=UV_TIMEOUT)
     except subprocess.TimeoutExpired:

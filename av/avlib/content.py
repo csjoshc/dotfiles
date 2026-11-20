@@ -1,6 +1,6 @@
 """The content host's decisions, as plain functions: which page a Host header names, and where the
 bridge tag goes in a document. No socket and no registry read here; the listener that calls them is
-in server.py.
+in routes/frame.py.
 
 An HTML page runs scripts of its own, and so does a running app, so each gets a hostname of its own,
 `<page id>.localhost`: an origin and a cookie jar no other page shares. Its shell is that hostname on

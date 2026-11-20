@@ -225,7 +225,7 @@ class FakeBd:
         return json.dumps({"path": str(self.root / ".beads")})
 
     def answer(self, _project: object, *args: str) -> str | None:
-        """In the place of board._bd: the reads the board makes."""
+        """In the place of board.inputs._bd: the reads the board makes."""
         reads = {("export",): self.export, ("ready", "--json"): self.ready, PREVIEW: self.preview, ("where", "--json"): self.where}
         return reads[args]()
 

@@ -1,0 +1,342 @@
+"""One agent process over ACP (`Agent`), and the table of the agents this process holds.
+
+An `Agent` owns one process and its one session: its reader thread takes every message the agent sends
+(an answer, a `session/update`, a permission request, drawn by permissions.card), its turn thread runs
+the prompts one at a time, and its status is what those leave in `state`. It knows nothing of a harness
+row: the supervisor (avlib.acp) starts the process, enters the agent in the table and opens the session.
+
+The table (`_TASKS`, with `_OPENING` and its lock `_TABLE`) lives here because an agent that exits
+between turns takes itself out of it (`_forget`). It is changed in place and never rebound, so the
+supervisor imports those names. Of the acp modules it imports permissions only.
+"""
+
+from __future__ import annotations
+
+import itertools
+import json
+import os
+import queue
+import subprocess
+import threading
+from collections import deque
+from collections.abc import Callable
+from pathlib import Path
+from typing import Any
+
+from avlib.acp.permissions import _option, card
+
+PROTOCOL = 1
+LINE_CAP = 16 * 1024 * 1024  # bytes of one message from an agent; a longer line ends it as failed
+CAUSE_CAP = 300  # characters of a failure's cause
+CANCEL_WAIT = 5.0  # seconds a cancelled turn has to answer, then the process to end on its stdin closing
+TERM_WAIT = 2.0  # seconds after SIGTERM before SIGKILL
+AUTH_REQUIRED = -32000
+FINISHED = ("end_turn", "max_tokens", "max_turn_requests")
+SIGN_IN = "Sign in to {} in a terminal, then try again."
+REFUSED = "the agent refused to continue"
+
+
+def _one_line(text: str) -> str:
+    return " ".join(text.split())[:CAUSE_CAP]
+
+
+class Agent:
+    """One agent process and its one session. Its reader thread takes every message the agent sends; its
+    turn thread runs the prompts, one at a time."""
+
+    def __init__(self, project: str, bead: str, harness: str, worktree: str, process: Any,
+                 on_change: Callable[[str], None] | None, on_alive: Callable[[str], None] | None) -> None:
+        self.project, self.bead, self.harness, self.worktree, self.process = project, bead, harness, worktree, process
+        self.on_change, self.on_alive = on_change, on_alive
+        self.session = ""
+        self.caps: dict[str, Any] = {}
+        self.state: dict[str, Any] = {"status": "starting"}
+        self.detail = ""
+        self.model = ""  # the model the session runs on, when the agent offers a choice and its row reads one
+        self.note = ""  # what a failure's cause starts with: the row's model was not found
+        self.requests: dict[Any, dict[str, Any]] = {}  # open permission requests by id: {card, options}
+        self.calls: dict[str, dict[str, Any]] = {}  # the turn's tool calls by id, as its updates left them
+        self.texts: queue.Queue[str | None] = queue.Queue()
+        self.turn = False
+        self.between = threading.Event()  # set while no turn runs
+        self.between.set()
+        self.stopping = False  # an exit from now on is av's doing, and changes no status
+        self.ended = threading.Event()
+        self.replaying: int | None = None  # the session/load whose replayed history is dropped
+        self._ids = itertools.count(1)
+        self._waiting: dict[int, tuple[threading.Event, list[dict[str, Any]]]] = {}
+        self._lock = threading.RLock()
+        self._write = threading.Lock()
+        self._said: deque[str] = deque(maxlen=20)  # the last lines of its stderr
+        self._stderr = threading.Thread(target=self._read_stderr, daemon=True)
+
+    def begin(self) -> None:
+        self._stderr.start()
+        threading.Thread(target=self._read, daemon=True).start()
+        threading.Thread(target=self._turns, daemon=True).start()
+
+    # The wire.
+
+    def _put(self, message: dict[str, Any]) -> None:
+        try:
+            with self._write:
+                self.process.stdin.write(json.dumps({"jsonrpc": "2.0", **message}).encode() + b"\n")
+                self.process.stdin.flush()
+        except (OSError, ValueError):
+            pass  # it is gone; the reader sees the end
+
+    def request(self, method: str, params: dict[str, Any], timeout: float | None, replay: bool = False) -> dict[str, Any]:
+        """The agent's answer: a message with `result` or `error`; `{"exited": True}` when it ended first."""
+        rid = next(self._ids)
+        done: tuple[threading.Event, list[dict[str, Any]]] = (threading.Event(), [])
+        with self._lock:
+            if self.ended.is_set():
+                return {"exited": True}
+            self._waiting[rid] = done
+            if replay:
+                self.replaying = rid
+        self._put({"id": rid, "method": method, "params": params})
+        if not done[0].wait(timeout):
+            with self._lock:
+                self._waiting.pop(rid, None)
+            return {"error": {"message": f"{method} had no answer in {timeout:g} s"}}
+        return done[1][0]
+
+    def _read(self) -> None:
+        while True:
+            line = self.process.stdout.readline(LINE_CAP + 1)
+            if not line:
+                break
+            if len(line) > LINE_CAP:
+                self._drop(f"the agent sent a message over {LINE_CAP} bytes")
+                break
+            try:
+                message = json.loads(line)
+            except ValueError:
+                continue  # not a message: some agents log to stdout
+            if isinstance(message, dict):
+                try:
+                    self._take(message)
+                except Exception as e:  # a shape the protocol does not have: this thread ending would leave it Working, unread
+                    self._drop(f"the agent sent a message av could not read: {e!r}")
+                    break
+        self._exited()
+
+    def _drop(self, cause: str) -> None:
+        """Fail the agent with `cause` and end its process: nothing it sends is read from here on."""
+        self._fail(cause)
+        self.stopping = True
+        self.process.kill()
+
+    def _read_stderr(self) -> None:
+        for line in iter(lambda: self.process.stderr.readline(4096), b""):
+            if text := line.decode(errors="replace").strip():
+                self._said.append(text)
+
+    def _take(self, message: dict[str, Any]) -> None:
+        if "method" not in message:
+            with self._lock:
+                if message.get("id") == self.replaying:
+                    self.replaying = None
+                done = self._waiting.pop(message.get("id"), None)  # type: ignore[arg-type]
+            if done:
+                done[1].append(message)
+                done[0].set()
+        elif "id" in message:
+            self._asked(message)
+        elif message["method"] == "session/update":
+            self._updated(message.get("params") or {})
+
+    def _asked(self, message: dict[str, Any]) -> None:
+        """A request from the agent: a permission is shown as waiting, or denied at once when the board
+        cannot show it whole (`card`); any other method is not offered."""
+        params = message.get("params") or {}
+        if message["method"] != "session/request_permission" or not isinstance(params, dict):
+            return self._put({"id": message["id"], "error": {"code": -32601, "message": f"Method not found: {message['method']}"}})
+        options = [o for o in params.get("options") or [] if isinstance(o, dict)]
+        update: dict[str, Any] = params["toolCall"] if isinstance(params.get("toolCall"), dict) else {}
+        with self._lock:
+            call = update.get("toolCallId")
+            earlier = self.calls.get(call, {}) if isinstance(call, str) else {}
+            shown = card(message["id"], {**earlier, **{k: v for k, v in update.items() if v is not None}}, options)
+            if isinstance(shown, dict) and self.turn:
+                self.requests[message["id"]] = {"card": shown, "options": options}
+            elif isinstance(shown, dict):
+                shown = "it came with no turn running"
+        if isinstance(shown, str):
+            print(f"av: {self.bead}: a permission request was denied unshown: {shown}", flush=True)
+            deny = _option(options, "reject_once", "reject_always")
+            outcome = {"outcome": "selected", "optionId": deny} if deny else {"outcome": "cancelled"}
+            return self._put({"id": message["id"], "result": {"outcome": outcome}})
+        self._asking()
+
+    def _updated(self, params: dict[str, Any]) -> None:
+        self._call(self.on_alive)
+        update: dict[str, Any] = params["update"] if isinstance(params.get("update"), dict) else {}
+        with self._lock:
+            if self.replaying is not None:
+                return  # the history session/load replays is not what the agent does now
+            kind = update.get("sessionUpdate")
+            if kind in ("tool_call", "tool_call_update") and isinstance(update.get("toolCallId"), str):
+                # A permission request names a tool call these reported; it is shown as they left it.
+                fields = {k: v for k, v in update.items() if v is not None and k != "sessionUpdate"}
+                self.calls[update["toolCallId"]] = {**self.calls.get(update["toolCallId"], {}), **fields}
+            if kind in ("tool_call", "tool_call_update") and isinstance(update.get("title"), str):
+                self.detail = update["title"]
+            elif kind == "plan":
+                steps = [e.get("content") for e in update.get("entries") or [] if isinstance(e, dict) and e.get("status") == "in_progress"]
+                self.detail = str(steps[0]) if steps else self.detail
+            else:
+                return
+            if self.state["status"] != "working":
+                return
+        self._set({"status": "working", **({"detail": self.detail} if self.detail else {})})
+
+    def _exited(self) -> None:
+        self._stderr.join(1.0)
+        try:
+            code: int | None = self.process.wait(1.0)
+        except subprocess.TimeoutExpired:
+            code = None
+        with self._lock:
+            mid = not self.stopping and (self.turn or self.state["status"] == "starting")
+            quiet = not self.stopping and not mid and self.state["status"] != "failed"
+            waiting, self._waiting = self._waiting, {}
+            self.ended.set()
+        if mid:
+            self._fail(self._said[-1] if self._said else f"the agent exited with status {code}")
+        for done in waiting.values():
+            done[1].append({"exited": True})
+            done[0].set()
+        self.texts.put(None)
+        with self._write:  # what it read from and wrote to; stderr only once its reader is done with it
+            for pipe in (self.process.stdin, self.process.stdout, *(() if self._stderr.is_alive() else (self.process.stderr,))):
+                try:
+                    pipe.close()
+                except OSError:
+                    pass
+        if quiet:
+            _forget(self)  # between turns: the task has no agent now
+            self._call(self.on_change)
+
+    # Status.
+
+    def _set(self, state: dict[str, Any]) -> None:
+        with self._lock:
+            if state == self.state:
+                return
+            self.state = state
+        self._call(self.on_change)
+
+    def _fail(self, cause: str) -> None:
+        cause = _one_line(cause) or "the agent failed"
+        self._set({"status": "failed", "cause": _one_line(f"{self.note}: {cause}" if self.note else cause)})
+
+    def _call(self, callback: Callable[[str], None] | None) -> None:
+        if callback:
+            try:
+                callback(self.bead)
+            except Exception as e:  # the agent's messages are read whatever a listener does
+                print(f"av: a callback for {self.bead} failed: {e!r}", flush=True)
+
+    def failure(self, answer: dict[str, Any]) -> str:
+        """The cause an answer of the agent carries: how to sign in for auth_required, else its own words."""
+        error = answer.get("error") or {}
+        if error.get("code") == AUTH_REQUIRED:
+            return SIGN_IN.format(self.harness)
+        said = error.get("message") or ""
+        if isinstance(error.get("data"), str | dict):
+            said = f"{said}: {error['data']}" if said else str(error["data"])
+        return _one_line(str(said)) or "the agent answered an error"
+
+    # Turns.
+
+    def _turns(self) -> None:
+        while (text := self.texts.get()) is not None:
+            with self._lock:
+                self.turn, self.detail = True, ""
+                self.between.clear()
+            self._set({"status": "working"})
+            prompt = {"sessionId": self.session, "prompt": [{"type": "text", "text": text}]}
+            answer = self.request("session/prompt", prompt, None)
+            with self._lock:  # a request left open is withdrawn with its turn
+                self.turn = False
+                self.requests.clear()
+                self.calls.clear()
+            if not answer.get("exited") and not self.stopping:
+                self._ended_turn(answer)
+            self.between.set()
+
+    def _ended_turn(self, answer: dict[str, Any]) -> None:
+        reason = (answer.get("result") or {}).get("stopReason")
+        if "error" in answer:
+            self._fail(self.failure(answer))
+        elif reason == "refusal":
+            self._fail(REFUSED)
+        else:  # end_turn, max_tokens, max_turn_requests, or a cancel av did not ask for
+            self._set({"status": "idle"})
+
+    def answer(self, request: Any, outcome: dict[str, Any]) -> bool:
+        with self._lock:
+            held = self.requests.pop(request, None)
+        if held is None:
+            return False
+        self._put({"id": request, "result": {"outcome": outcome}})
+        self._asking()
+        return True
+
+    def _asking(self) -> None:
+        """The status while a turn runs: waiting on its first open request, else working."""
+        with self._lock:
+            if not self.turn:
+                return  # the turn ended: its status is the end's
+            first = next(iter(self.requests.values()), None)
+            state = {"status": "waiting", "request": first["card"]} if first else {
+                "status": "working", **({"detail": self.detail} if self.detail else {})}
+            if state == self.state:
+                return
+            self.state = state
+        self._call(self.on_change)
+
+    def end(self, cancel: bool = True) -> int:
+        """Stop: cancel a running turn (every open permission request answered cancelled) and wait for it,
+        then close stdin; SIGTERM when it has not ended, SIGKILL after that. Answers its pid."""
+        self.stopping = True
+        if cancel and not self.between.is_set():
+            self._put({"method": "session/cancel", "params": {"sessionId": self.session}})
+            for request in list(self.requests):
+                self.answer(request, {"outcome": "cancelled"})
+            self.between.wait(CANCEL_WAIT)
+        self.close()
+        for wait, signal in ((CANCEL_WAIT, self.process.terminate), (TERM_WAIT, self.process.kill)):
+            if self.ended.wait(wait):
+                break
+            signal()
+        self.ended.wait(TERM_WAIT)
+        return int(self.process.pid)
+
+    def close(self) -> None:
+        self.texts.put(None)
+        try:
+            with self._write:
+                self.process.stdin.close()
+        except OSError:
+            pass
+
+
+# --- the agents this process holds ----------------------------------------------------------------
+
+_TASKS: dict[tuple[str, str], Agent] = {}
+# The tasks whose agent is being spawned: found to have none, and not yet in the table.
+_OPENING: set[tuple[str, str]] = set()
+_TABLE = threading.Lock()
+
+
+def _key(project: Path | str) -> str:
+    return os.path.realpath(project)
+
+
+def _forget(agent: Agent) -> None:
+    with _TABLE:
+        if _TASKS.get((agent.project, agent.bead)) is agent:
+            del _TASKS[(agent.project, agent.bead)]
