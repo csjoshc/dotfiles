@@ -160,8 +160,10 @@ def exported(note: Path, with_thoughts: bool) -> str:
     """The note as Markdown for the owner to take out of av, with its thoughts under it when asked for.
 
     The text is the note's bytes as they are, line ends too. The stored thoughts are read and
-    checked either way.
+    checked either way. Anything but True or False is refused: a route's query hands text, and "0" is true.
     """
+    if not isinstance(with_thoughts, bool):
+        raise checks.Refused(f"{note.name}: an export is with its thoughts (true) or without (false)")
     with _reading(note):
         text = note.read_bytes().decode()
     stored, rev = store.read(note)
