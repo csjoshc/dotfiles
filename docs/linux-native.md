@@ -78,6 +78,9 @@ Leave the relay off.
 If you previously started Paseo by hand, run `paseo daemon stop` before switching to systemd.
 Run `dt setup --no-packages --no-sync` as the SSH user to enable and start the service once the configuration exists.
 On later boots, systemd runs Paseo before login and retries failed starts while the Tailscale address comes up.
+systemd starts the daemon again 10 seconds after any exit, clean or not, and keeps it running when the kernel kills one process in the service for memory.
+To stop it on purpose, run `systemctl --user stop paseo.service`; after `paseo daemon stop` the daemon exits cleanly and systemd starts it again.
+A host set up before this policy shows `linux-paseo` as drift until `dt setup --no-packages --no-sync` rewrites the unit.
 Run `dt` to see `linux-paseo` and the `linux-host` row for failed user units and headroom.
 Use `systemctl --user status paseo.service` and `journalctl --user -u paseo.service` to inspect it.
 In Paseo for Android, add a direct connection using that address, port and password while connected to Tailscale.
@@ -102,6 +105,8 @@ rex --timeout 30s server status
 
 Expect `Linger=yes` and an enabled, active socket.
 The `linux-rex` row in `dt` checks these settings.
+Rex writes its own units, and `rex.service` restarts after a failure (`Restart=on-failure`), while `rex.socket` starts the server again on the next connection.
+The row reports a loaded `rex.service` with a weaker restart policy; `rex server install` writes the units again.
 The personal UNIX socket is reached through the existing OpenSSH connection over the tailnet.
 Restrict SSH to intended clients in the tailnet policy and keep the tested OpenSSH route available for recovery.
 The Rex setup needs no public port or additional Tailscale node.
@@ -121,6 +126,51 @@ rex -S ssh://pi-400 ls
 
 Rex for Mac renders Rex blocks. The CLI exposes session and block operations.
 Herdr's `--remote` attaches to a Herdr server and requires Herdr on the Linux side. [Herdr remote attach](https://github.com/herdrdev/herdr/blob/master/docs/versions/0.9.5/website/src/content/docs/persistence-remote.mdx)
+
+## Tailnet watchdog
+
+A headless host that leaves the tailnet cannot be reached to fix it.
+The watchdog is an opt-in root timer that restarts `tailscaled`, then the machine, when the tailnet stays down.
+Root must not run a file the login account can write, so install root-owned copies and never link into the checkout:
+
+```sh
+sudo install -m 0755 ~/dotfiles/bin/tailnet-watchdog.sh /usr/local/sbin/dotfiles-tailnet-watchdog
+sudo install -m 0644 ~/dotfiles/config/systemd/system/dotfiles-tailnet-watchdog.service /etc/systemd/system/
+sudo install -m 0644 ~/dotfiles/config/systemd/system/dotfiles-tailnet-watchdog.timer /etc/systemd/system/
+sudo systemctl daemon-reload
+sudo systemctl enable --now dotfiles-tailnet-watchdog.timer
+```
+
+The timer runs the check three minutes after boot and then every minute.
+The tailnet is up when `tailscale status --json` reports `BackendState` `Running` and `Self.Online` true.
+Anything else is down, including a `tailscaled` that does not answer within 20 seconds.
+
+- Down for 5 minutes: `systemctl restart tailscaled`, once per outage.
+- Down for 15 minutes: `systemctl reboot`.
+- Each watchdog reboot in a row doubles the wait before the next one (15, 30, 60 minutes and so on), up to 6 hours.
+  The wait is 15 minutes again once the tailnet was up.
+- `Stopped` (someone ran `tailscale down`), `NeedsLogin` and `NeedsMachineAuth` are left alone, because a reboot fixes none of them.
+- A host without `tailscale`, `jq` or `timeout` is left alone as well.
+
+Outage time is counted on the uptime clock, because the Pi has no clock battery and its date jumps when time sync lands.
+The count of reboots is kept in `/var/lib/dotfiles-tailnet-watchdog` and the current outage in `/run/dotfiles-tailnet-watchdog`, so an outage is timed from the first check after each boot.
+A reboot ends every running agent and terminal on the host.
+
+Each check that finds the tailnet down writes one line saying how long and what happens next; read them with `journalctl -u dotfiles-tailnet-watchdog.service`.
+Before network maintenance, turn it off with `sudo systemctl stop dotfiles-tailnet-watchdog.timer`, and turn it on again with `sudo systemctl start dotfiles-tailnet-watchdog.timer`.
+The stopped timer keeps the outage it had already seen until the next reboot, so stop it before the network goes down, not during the outage.
+The `linux-watchdog` row in `dt` appears once the timer's unit file is installed.
+It reports a copy that differs from the repo after a pull and a timer that is not enabled and active, each with the command that repairs it.
+
+Limits:
+
+- An outage of the Tailscale control plane, the router or the uplink looks the same as a fault on the host, so the host restarts at the intervals above until the tailnet is back.
+- A machine that hangs hard does not run the timer.
+  A hardware watchdog (`RuntimeWatchdogSec=` in systemd) covers that case and is not set up here.
+- A root filesystem that cannot be written keeps the wait at 15 minutes, because the count of reboots is not saved.
+- The watchdog was added after a crash was reported when a new Freebuff terminal was started through Paseo.
+  What crashed and why is not known: the Pi could not be reached to read its journal.
+  If the cause was memory, swap or zram (host step 8 in [always-on Pi agent host](./linux-pi-host.md#host-steps-for-bommd)) is the fix for the cause; the watchdog and the restart policies only bring services back.
 
 ## Resume the same interactive job in both frontends
 

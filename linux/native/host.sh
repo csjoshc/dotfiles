@@ -3,12 +3,18 @@
 NATIVE_USER_UNIT_DIR=${XDG_CONFIG_HOME:-$HOME/.config}/systemd/user
 NATIVE_PASEO_UNIT=paseo.service
 NATIVE_PASEO_MARKER='# Managed by dotfiles native Linux bootstrap'
+# Root-owned copies installed by hand (docs/linux-native.md, Tailnet watchdog); tests move the root.
+NATIVE_WATCHDOG=dotfiles-tailnet-watchdog
+NATIVE_WATCHDOG_BIN=${LINUX_ROOT:-}/usr/local/sbin/$NATIVE_WATCHDOG
+NATIVE_SYSTEM_UNIT_DIR=${LINUX_ROOT:-}/etc/systemd/system
 
 native_paseo_installed() {
   # A saved daemon configuration opts this account into starting Paseo.
   [[ -f $HOME/.paseo/config.json && -x $HOME/.local/bin/paseo ]]
 }
 
+# Restart=always: the daemon also exits 0 (`paseo daemon stop`, a worker that ends cleanly).
+# OOMPolicy=continue: one agent killed for memory must not stop the daemon and its other terminals.
 native_paseo_unit_text() {
   local node_dir
   node_dir=$(command -v node) || return
@@ -25,8 +31,9 @@ StartLimitIntervalSec=0
 [Service]
 Environment="PATH=%h/.local/bin:$node_dir:/usr/local/bin:/usr/bin:/bin"
 ExecStart=%h/.local/bin/paseo daemon run
-Restart=on-failure
+Restart=always
 RestartSec=10s
+OOMPolicy=continue
 
 [Install]
 WantedBy=default.target
@@ -89,7 +96,52 @@ native_rex_status() {
   native_has_systemd || return 0
   local failed=0
   native_user_unit_status rex.socket || failed=1
+  native_rex_restart_status || failed=1
   native_linger_status || failed=1
+  return "$failed"
+}
+
+# Rex writes rex.service itself, so this only reports a policy that leaves a failed server down.
+native_rex_restart_status() {
+  local props restart
+  props=$'\n'$(systemctl --user show rex.service -p LoadState -p Restart 2>/dev/null)$'\n' || return 0
+  # systemd answers Restart=no for a unit it has not loaded.
+  [[ $props == *$'\n'LoadState=loaded$'\n'* && $props == *$'\n'Restart=* ]] || return 0
+  restart=${props#*$'\n'Restart=}
+  restart=${restart%%$'\n'*}
+  case $restart in
+    on-failure|always) return 0 ;;
+  esac
+  printf 'DRIFT    rex.service has Restart=%s and stays down after a failure; run rex server install\n' "$restart"
+  return 1
+}
+
+native_watchdog_installed() {
+  # Installing the timer's unit file opts this host into the watchdog row.
+  [[ -f $NATIVE_SYSTEM_UNIT_DIR/$NATIVE_WATCHDOG.timer ]]
+}
+
+# Root runs the installed copy, never the checkout: a pull leaves it stale until it is installed again.
+native_watchdog_copy_status() {
+  local mode=$1 source=$2 copy=$3 after=${4:-}
+  cmp -s -- "$REPO/$source" "$copy" && return 0
+  printf 'DRIFT    %s is not a copy of %s; run sudo install -m %s %s %s%s\n' \
+    "$copy" "$source" "$mode" "$REPO/$source" "$copy" "$after"
+  return 1
+}
+
+native_watchdog_status() {
+  native_has_systemd || return 0
+  local unit timer=$NATIVE_WATCHDOG.timer failed=0
+  native_watchdog_copy_status 0755 bin/tailnet-watchdog.sh "$NATIVE_WATCHDOG_BIN" || failed=1
+  for unit in "$NATIVE_WATCHDOG.service" "$timer"; do
+    native_watchdog_copy_status 0644 "config/systemd/system/$unit" "$NATIVE_SYSTEM_UNIT_DIR/$unit" \
+      ' && sudo systemctl daemon-reload' || failed=1
+  done
+  if [[ $(systemctl is-enabled "$timer" 2>/dev/null) != enabled || $(systemctl is-active "$timer" 2>/dev/null) != active ]]; then
+    printf 'DRIFT    %s is not enabled and active; run sudo systemctl enable --now %s\n' "$timer" "$timer"
+    failed=1
+  fi
   return "$failed"
 }
 

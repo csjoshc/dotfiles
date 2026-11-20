@@ -21,6 +21,7 @@ What remains is the Rex configuration running on Linux, the `BOM.md` host steps 
 | Credentials | Issued for the Pi only: a fine-grained GitHub token, agent logins made on the Pi, no packs, no vault | No disk encryption, so the Pi can reboot unattended |
 | Host steps | An ordered `BOM.md` section with read-only `dt` checks, not a root script | Same as the Herdr and Rex prerequisites; one-time setup gets no tests |
 | Reboot | The Rex server returns; running agents are lost | No resume policy yet |
+| Self-recovery | Paseo and Rex restart through their user units; an opt-in root timer restarts `tailscaled`, then the Pi, when the tailnet stays down | A headless Pi that leaves the tailnet has no other way back in. See [Tailnet watchdog](./linux-native.md#tailnet-watchdog) |
 | Disk failure | A [rebuild from a blank disk](./linux-native.md#rebuild-after-a-disk-failure); nothing on the Pi is backed up | Work that matters is pushed, and credentials are reissued, not restored |
 | Tests on the Pi | Single test files and `test-impact run` are expected to work; one `tests/run.sh --fast` is timed and its failures listed | Four older cores and storage are the limit, not memory. Not measured yet |
 
@@ -46,7 +47,7 @@ Each remaining step is one branch and merges on its own.
    `utils/lib/rex.sh` and `rex_status` write and check app settings only on macOS, behind an explicit check.
    Acceptance: a Linux test beside `tests/bootstrap/rex_setup_test.py`; the watcher and notify-router tests with a Linux input; every Mac Rex test unchanged.
 2. **Host steps, drift checks and docs.**
-   `dt` has four read-only rows: `linux-tailscale`, `linux-rex`, `linux-paseo` and `linux-host`.
+   `dt` has five read-only rows: `linux-tailscale`, `linux-rex`, `linux-paseo`, `linux-watchdog` and `linux-host`.
    The `BOM.md` host section remains open.
 3. **Acceptance on the Pi**, with the output recorded in the pull request that marks the BOM section verified.
 
@@ -70,6 +71,7 @@ Each gets a command and a check when step 2 writes the section.
     See [Rebuild after a disk failure](./linux-native.md#rebuild-after-a-disk-failure).
 11. `qwen-38 connect <Windows Serve URL>`, then `qwen-38 status`.
 12. Automatic updates: when reboots happen, and that running agents are lost.
+    The [tailnet watchdog](./linux-native.md#tailnet-watchdog) is the other source of unattended reboots; install it with its `sudo install` commands.
 13. On each Mac, run `dt remote` to install the Pi's SSH alias.
     The repo's Mac Rex config declares **Pi 400** using that alias.
     See [Rex personal server](./linux-native.md#rex-personal-server) for the endpoint.

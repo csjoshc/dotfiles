@@ -36,13 +36,13 @@ mcp_scoped_configs() {
 . "$REPO/utils/lib/links.sh"
 . "$REPO/utils/lib/status.sh"
 
-names="base-links linux-base linux-host linux-paseo linux-paseo-installed linux-rex linux-rex-installed linux-tailscale linux-tailscale-installed wsl-base wsl-packages wezterm-shadow brew brew-shadow wezterm-build omp local-llm local-llm-installed rex rex-installed guard mwg gh-guard defaults packs vaults secrets skills app <bundle> login-home"
+names="base-links linux-base linux-host linux-paseo linux-paseo-installed linux-rex linux-rex-installed linux-tailscale linux-tailscale-installed linux-watchdog linux-watchdog-installed wsl-base wsl-packages wezterm-shadow brew brew-shadow wezterm-build omp local-llm local-llm-installed rex rex-installed guard mwg gh-guard defaults packs vaults secrets skills app <bundle> login-home"
 usage() { echo "usage: utils/lib/check.sh <$names>" >&2; exit 2; }
 [[ $# -ge 1 ]] || usage
 
 case $1 in
   base-links) base_links_status ;;
-  linux-base|linux-host|linux-paseo|linux-paseo-installed|linux-rex|linux-rex-installed|linux-tailscale|linux-tailscale-installed)
+  linux-base|linux-host|linux-paseo|linux-paseo-installed|linux-rex|linux-rex-installed|linux-tailscale|linux-tailscale-installed|linux-watchdog|linux-watchdog-installed)
     . "$REPO/linux/native/config.sh"
     case $1 in
       linux-base) native_linux_status ;;
@@ -53,6 +53,8 @@ case $1 in
       linux-rex-installed) linux_command rex ;;
       linux-tailscale) native_tailscale_status ;;
       linux-tailscale-installed) linux_command tailscale ;;
+      linux-watchdog) native_watchdog_status ;;
+      linux-watchdog-installed) native_watchdog_installed ;;
     esac
     ;;
   wsl-base)

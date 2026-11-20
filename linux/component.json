@@ -88,6 +88,22 @@
    }
   },
   {
+   "id": "linux-watchdog",
+   "title": "Tailnet watchdog timer",
+   "platforms": [
+    "linux"
+   ],
+   "owns": [],
+   "installed": "linux-watchdog-installed",
+   "check": "linux-watchdog",
+   "apply": null,
+   "activate": {
+    "kind": "none",
+    "safe": true,
+    "hint": "run the sudo command the row prints; inspect with journalctl -u dotfiles-tailnet-watchdog.service"
+   }
+  },
+  {
    "id": "herdr-runtime",
    "title": "Herdr Linux runtime (manual prerequisite)",
    "platforms": [
