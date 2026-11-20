@@ -23,17 +23,22 @@ _WATCHED = ("status", "assignee", "close_reason")
 _CAP = 50
 
 
-def detail(project: Path, issue: dict, data: dict) -> dict[str, Any]:
-    """The JSON of `task.json` for `issue` of `project`, `data` the collect it is read from."""
+def detail(project: Path, issue: dict, data: dict) -> dict[str, Any] | None:
+    """The JSON of `task.json` for `issue` of `project`, `data` the collect it is read from. None
+    when the ticket file the issue's `spec_id` names cannot be read."""
     bead = issue["id"]
     run = data["runs"].get(bead) or {}
     spec = data["specs"].get(issue.get("spec_id") or "")
+    try:
+        ticket = spec.read_bytes() if spec else b""
+    except OSError:
+        return None
     return {
         "id": bead,
         "title": issue.get("title") or "",
         "description_html": render.render_text(issue.get("description") or ""),
         "notes_html": render.render_text(issue.get("notes") or ""),
-        "ticket": {"path": str(spec), "html": render.render_markdown(spec)} if spec else None,
+        "ticket": {"path": str(spec), "html": render.render_bytes(ticket)} if spec else None,
         "fields": {
             "priority": issue.get("priority"),
             "type": issue.get("issue_type"),

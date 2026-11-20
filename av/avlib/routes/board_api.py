@@ -59,7 +59,13 @@ def task_json(handler: _Handler, signed: str, row: str, rest: str) -> None:
     issue = next((i for i in (data or {}).get("issues", ()) if i["id"] == bead), None)
     if issue is None or data is None:
         return handler._reject(404, "not found")
-    return _answer(handler, view_detail.detail(project, issue, data))
+    try:
+        answer = view_detail.detail(project, issue, data)
+    except (OSError, RuntimeError) as e:  # the renderer's process cannot run, as _draw answers a doc's
+        return handler._reject(500, str(e))
+    if answer is None:  # the task's ticket file, gone or unreadable since the kept collect named it
+        return handler._reject(404, "not found")
+    return _answer(handler, answer)
 
 
 def _ticket(row: str, body: dict[str, Any]) -> dict[str, Any]:

@@ -127,7 +127,12 @@ def _route(repos: list[Repo], monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(act.press, "_bd", lambda project, argv: _tracker(repos, project).run(project, argv))
     monkeypatch.setattr(board.inputs, "_fix", lambda project, argv: _tracker(repos, project).bd.run(argv) == 0)
     refresh = board.refresh
-    monkeypatch.setattr(board, "refresh", lambda project: refresh(project, now=_tracker(repos, project).bd.now))
+    # `seen` is handed to the refresh, as the real one's caller passes it: a look after a press
+    # reaches the settle hooks here too.
+    monkeypatch.setattr(
+        board, "refresh",
+        lambda project, seen=None: refresh(project, now=_tracker(repos, project).bd.now, seen=seen),
+    )
 
 
 def _tracker(repos: list[Repo], where: Path | str) -> Tracker:

@@ -24,9 +24,12 @@ def gather() -> list[tuple[str, str, dict | None]]:
     repo directory's name, with its parent's name in front when two repos share one (`work/app` and
     `home/app`). The data is what `board.collect` shaped, or None when the tracker cannot be read —
     and, while the snapshot file the refresh keeps says the same text, the data of the collect that
-    text is of: a gather whose repos have not moved costs no bd call."""
+    text is of: a gather whose repos have not moved costs no bd call. A repo whose board left the
+    page registry keeps nothing: its entry is dropped here."""
     found = board.registered()
     names = _names(found)
+    for gone in _KEPT.keys() - found.keys():
+        _KEPT.pop(gone, None)  # a second gather can see the same repo gone
     return [
         (key, names[project], got[1] if (got := _collected(project)) else None)
         for project, key in found.items()
