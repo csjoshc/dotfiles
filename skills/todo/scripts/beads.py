@@ -129,8 +129,17 @@ def release(run: Runner, bead: str) -> Step:
     return _did(bead, run(["unclaim", bead]))
 
 
+# The refusal bd 1.3.4 prints for a close of a bead that an open bead still blocks: the one
+# refusal a second ask with --force answers. Any other refusal (open children, a locked
+# tracker) stands as printed.
+BLOCKED_CLOSE = re.compile(r"cannot close blocked issue: .+ is blocked by \[")
+
+
 def close(run: Runner, bead: str, reason: str) -> Step:
-    return _did(bead, run(["close", bead, "--reason", reason]))
+    did = _did(bead, run(["close", bead, "--reason", reason]))
+    if not did.happened and BLOCKED_CLOSE.search(did.reason):
+        did = _did(bead, run(["close", bead, "--reason", reason, "--force"]))
+    return did
 
 
 def reopen(run: Runner, bead: str) -> Step:

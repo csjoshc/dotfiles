@@ -46,8 +46,8 @@ class FakeBeads:
                 return self._note(self.beads[bead], text)
             case ["unclaim", bead]:
                 return self._unclaim(self.beads[bead])
-            case ["close", bead, "--reason", reason]:
-                return self._close(self.beads[bead], reason)
+            case ["close", bead, "--reason", reason, *force]:
+                return self._close(self.beads[bead], reason, force)
             case ["reopen", bead]:
                 return self._reopen(self.beads[bead])
         raise ValueError(f"FakeBeads does not know this call: bd {args!r}")
@@ -162,10 +162,18 @@ class FakeBeads:
         self._set(b, status="open")
         return True, f"✓ Unclaimed {b['id']}\n"
 
-    def _close(self, b: dict, reason: str) -> tuple[bool, str]:
-        children = sum(_parent(c) == b["id"] and c["status"] in LIVE for c in self.beads.values())
-        if b["status"] in LIVE and children:
-            return False, f"cannot close {b['id']}: {children} open child issue(s); close children first or use --force to override"
+    def _close(self, b: dict, reason: str, force: list[str]) -> tuple[bool, str]:
+        if force not in ([], ["--force"]):
+            raise ValueError(f"FakeBeads does not know this call: bd close {b['id']} {force!r}")
+        if b["status"] in LIVE and not force:
+            children = sum(_parent(c) == b["id"] and c["status"] in LIVE for c in self.beads.values())
+            if children:
+                return False, f"cannot close {b['id']}: {children} open child issue(s); close children first or use --force to override"
+            # bd 1.3.4 refuses the close of a bead that an open bead still blocks, in these words.
+            blockers = sorted(dep for dep in (d["depends_on_id"] for d in b["dependencies"] if d["type"] == "blocks")
+                              if self.beads.get(dep, {}).get("status") != "closed")
+            if blockers:
+                return False, f"cannot close blocked issue: {b['id']} is blocked by [{', '.join(blockers)}] (use --force to override)"
         if b["status"] in LIVE:  # a closed bead keeps its first reason
             self._set(b, status="closed", closed_at=self.now.isoformat(), close_reason=reason)
         return True, f"✓ Closed {b['id']} — {b['title']}: {reason}\n"
