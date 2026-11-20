@@ -1,8 +1,9 @@
 """`api.js` is the one client module that talks to the server: it asks `source` once, posts a save
 each time the box enters `saving` with none in flight, and makes exactly one action of every answer
-and of every way a post can fail. A save carries the revision of its first post until the route
-answers or the box is gone. The module runs in node through `run_node`, with the fetch and the clock
-as fakes the bodies below write; the last test posts the bodies it builds to the real route."""
+and of every way a post can fail. An answer of `source` that a draw overtook brings the path alone.
+A save carries the revision of its first post until the route answers or the box is gone. The module
+runs in node through `run_node`, with the fetch and the clock as fakes the bodies below write; the
+last test posts the bodies it builds to the real route."""
 
 import hashlib
 import json
@@ -109,6 +110,51 @@ ARRIVED = {
 
 def failed(reason: str) -> dict:
     return {"creator": "blockFailed", "args": [f"Not saved: {reason}. Your text is kept."]}
+
+
+# The whole way a file reaches the page: the seam and this module on one store of the real file,
+# mode and block slices. `draw` fires the shell's event and `source` is the read for the test to
+# answer; `first` is a draw made before the read begins, `atAsk` one at the moment it is made.
+CLIENT = """
+const A = { text: "# Plan\\n\\nOne.\\n\\nTwo.\\n", rev: "a".repeat(64) };
+const B = { text: "# Plan\\n\\nOne, rewritten.\\n\\nTwo.\\n", rev: "b".repeat(64) };
+const slices = {
+  file: await load("state/file.js"),
+  mode: await load("state/mode.js"),
+  block: await load("state/block.js"),
+};
+const seam = await load("effects/seam.js");
+const makeClient = (drawn, { first = null, atAsk = null } = {}) => {
+  let state = { file: slices.file.initial, mode: slices.mode.initial, block: slices.block.initial, notice: null };
+  const listeners = [];
+  const heard = [];
+  const requests = [];
+  const store = {
+    getState: () => state,
+    subscribe: (listener) => listeners.push(listener),
+    actions: { ...slices.file.actions, ...slices.mode.actions, ...slices.block.actions },
+    dispatch: (action) => {
+      const next = { ...state };
+      for (const [name, slice] of Object.entries(slices)) next[name] = slice.reducer(state, action);
+      state = next;
+      listeners.forEach((listener) => listener());
+    },
+  };
+  const draw = (detail) => heard.forEach((listener) => listener(new CustomEvent("av:doc", { detail })));
+  const document = {
+    addEventListener: (type, listener) => type === "av:doc" && heard.push(listener),
+    dispatchEvent: () => true,
+  };
+  seam.start(store, { document });
+  if (first) draw(first);
+  const fetch = (url) => {
+    if (atAsk) draw(atAsk);
+    return new Promise((resolve) => requests.push({ url, resolve }));
+  };
+  start(store, { fetch, clock: makeClock(), page: "PAGEID.signature", drawn });
+  return { store, draw, source: requests[0] };
+};
+"""
 
 
 def test_a_second_save_while_one_is_in_flight_sends_no_request(run_node):
@@ -331,6 +377,98 @@ return page.requests.map((r) => (r.options?.body ? JSON.parse(r.options.body).re
 """
     )
     assert out == [None, "f" * 64, "e" * 64]
+
+
+def test_a_late_read_does_not_replace_a_newer_draw(run_node):
+    out = run_node(
+        PRELUDE
+        + CLIENT
+        + """
+const run = async ({ permits, atAsk }) => {
+  const drawB = { html: "<h1>Plan</h1>", ...B, editable: permits, why: permits ? "" : "read-only on disk" };
+  // The page loads showing A and reads `source`; the answer, for A, is held back.
+  const client = makeClient(A.rev, { atAsk: atAsk ? drawB : null });
+  await flush();
+  // The shell draws B. Where that draw permits it, Edit is turned on and the changed block opened.
+  if (!atAsk) client.draw(drawB);
+  client.store.dispatch(client.store.actions.modeChosen(true));
+  client.store.dispatch(client.store.actions.blockOpened("3"));
+  // Then A's answer is released, and it says the file may be edited.
+  client.source.resolve(response(200, { path: "/work/plan.md", ...A, editable: true, why: "" }));
+  await flush();
+  return client.store.getState();
+};
+return {
+  permitted: await run({ permits: true, atAsk: false }),
+  refused: await run({ permits: false, atAsk: false }),
+  atAsk: await run({ permits: true, atAsk: true }),
+};
+"""
+    )
+    # The page shows B, so the store holds B: of the late answer only the path is taken.
+    shown = {
+        "path": "/work/plan.md",
+        "name": "plan.md",
+        "text": "# Plan\n\nOne, rewritten.\n\nTwo.\n",
+        "rev": "b" * 64,
+        "drawn": "b" * 64,
+    }
+    box = {
+        "lines": "3",
+        "was": "One, rewritten.",
+        "draft": "One, rewritten.",
+        "phase": "open",
+        "from": None,
+        "said": None,
+        "disk": None,
+    }
+    # Edit stays on and the open box stays on the text the page shows: no slice took the older text.
+    editing = {"file": {**shown, "editable": True, "why": ""}, "mode": {"name": "edit"}, "block": box, "notice": None}
+    assert out["permitted"] == editing
+    # Edit is as B's draw permits, whatever the answer for A said.
+    assert out["refused"] == {
+        "file": {**shown, "editable": False, "why": "read-only on disk"},
+        "mode": {"name": "none"},
+        "block": None,
+        "notice": None,
+    }
+    # A draw at the very moment the read is made came after the read began, and wins as well.
+    assert out["atAsk"] == editing
+
+
+def test_the_shell_shows_its_last_draw_not_the_revision_at_load(run_node):
+    out = run_node(
+        PRELUDE
+        + CLIENT
+        + """
+// The page loaded showing A and the shell drew B before `source` was read; no draw comes after.
+const run = async (answer) => {
+  const client = makeClient(A.rev, { first: { html: "<h1>Plan</h1>", ...B, editable: true, why: "" } });
+  await flush();
+  client.source.resolve(response(200, { path: "/work/plan.md", ...answer, editable: true, why: "" }));
+  await flush();
+  return client.store.getState().file;
+};
+return { drawn: await run(B), putBack: await run(A) };
+"""
+    )
+    named = {"path": "/work/plan.md", "name": "plan.md", "drawn": "b" * 64}
+    # `source` answers the revision the shell drew: Edit stays on, and the path is filled.
+    assert out["drawn"] == {
+        **named,
+        "text": "# Plan\n\nOne, rewritten.\n\nTwo.\n",
+        "rev": "b" * 64,
+        "editable": True,
+        "why": "",
+    }
+    # The file was put back to the text the page loaded with, but the page shows B: it is behind.
+    assert out["putBack"] == {
+        **named,
+        "text": "# Plan\n\nOne.\n\nTwo.\n",
+        "rev": "a" * 64,
+        "editable": False,
+        "why": "This page is behind the file. Reload it.",
+    }
 
 
 PLAN = b"# Plan\n\nOne.\n\nTwo.\n"

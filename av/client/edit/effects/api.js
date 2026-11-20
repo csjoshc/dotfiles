@@ -5,6 +5,10 @@
 // `json()` and `text()`), `io.clock` (`setTimeout` and `clearTimeout`), `io.page` (the page's signed
 // id) and `io.drawn` (the revision the page had drawn at load) are handed in.
 //
+// The shell may draw while `source` is on its way, and a draw wins over a read that began before
+// it: such an answer brings the file's path and nothing else. The store must hear of every draw
+// from the start of the read, so the page starts the seam before this module.
+//
 // The state keeps no revision for a box, so this module keeps the `file.rev` of a save's first post
 // and sends it with every later post of that save. It is forgotten when the route answers — ok, a
 // refusal, or a 4xx, which the route sends before it looks at the file — and when the box is gone:
@@ -25,15 +29,22 @@ const arrived = (answer) =>
 export function start(store, io) {
   const failed = (reason) => store.actions.blockFailed(`Not saved: ${reason}. Your text is kept.`);
 
-  // The doc's source, once: it becomes the first fileArrived. A source that fails — no server, a
-  // status that is not 200, a body that is not that object — sends no action, and the page stays
-  // as it loaded.
+  // The doc's source, once: it becomes one fileArrived. A source that fails — no server, a status
+  // that is not 200, a body that is not that object — sends no action, and the page stays as it
+  // loaded.
+  // Noted before the read is made: a draw the store hears later makes another object of it.
+  const before = store.getState().file;
   io.fetch(`/p/${io.page}/source`).then((r) => {
     if (r.status !== 200) return;
     r.json().then((answer) => {
       if (!arrived(answer)) return;
-      const { path, text, rev, editable, why } = answer;
-      store.dispatch(store.actions.fileArrived({ path, text, rev, editable, why, drawn: io.drawn }));
+      // After such a draw the answer may be of an older file, and revisions never say which is
+      // newer: it tells its path alone, as an arrival of the revision the store already holds.
+      const held = store.getState().file;
+      const { text, rev, editable, why } = held === before ? answer : held;
+      // The shell shows its last draw's revision, and the page's at load until the store hears one.
+      const drawn = held.drawn ?? io.drawn;
+      store.dispatch(store.actions.fileArrived({ path: answer.path, text, rev, editable, why, drawn }));
     }, () => {});
   }, () => {});
 

@@ -17,18 +17,33 @@ export const initial = {
 };
 
 export const actions = {
-  // `path` rides only on the arrival `source` makes; `drawn` is the revision the shell had drawn.
+  // `path` rides only on the arrival `source` makes; `drawn` is the revision the shell shows as
+  // the arrival comes, which for a draw is its own.
   fileArrived({ path, text, rev, editable, why, drawn }) {
     return { type: "fileArrived", path, text, rev, editable, why, drawn };
   },
 };
 
+// The last part of a path, or null while the path is not known.
+const nameOf = (path) => (path === null ? null : path.slice(path.lastIndexOf("/") + 1));
+
 export function reducer(state, action) {
-  // An arrival of the revision the page already holds changes nothing, its path included: the file
-  // may have changed while the page loaded, and `source` then answers what `av:doc` already drew.
-  if (action.type !== "fileArrived" || action.rev === state.file.rev) return state.file;
+  if (action.type !== "fileArrived") return state.file;
+  const held = state.file;
+  const same = action.rev === held.rev;
+  // The page is behind the file unless the arrival's revision is the one it says the shell drew.
   const behind = action.rev !== action.drawn;
-  const blank = typeof action.text !== "string" || action.text.trim() === "";
+  // A page that was behind catches up when the shell draws the revision the slice holds.
+  const caughtUp = same && !behind && held.drawn !== held.rev;
+  if (same && !caughtUp) {
+    // A revision brings its text and its permission once. `source` may answer the one the shell
+    // drew first, and then only its path is news, when the slice has none.
+    const path = held.path ?? action.path ?? null;
+    return path === held.path ? held : { ...held, path, name: nameOf(path) };
+  }
+  // The text changes with the revision alone, which is when the block slice places its box anew.
+  const text = same ? held.text : action.text;
+  const blank = typeof text !== "string" || text.trim() === "";
   let why = action.why;
   if (behind) {
     // A reload is what brings the server's own reason into view, so these words win over it
@@ -38,11 +53,11 @@ export function reducer(state, action) {
     // The server classes no file as empty, so the slice does: an empty file has no block to edit.
     why = "This file is empty: there is no block to edit.";
   }
-  const path = action.path ?? state.file.path;
+  const path = action.path ?? held.path;
   return {
     path,
-    name: path === null ? null : path.slice(path.lastIndexOf("/") + 1),
-    text: action.text,
+    name: nameOf(path),
+    text,
     rev: action.rev,
     drawn: action.drawn,
     editable: action.editable === true && !behind && !blank,
