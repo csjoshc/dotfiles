@@ -156,9 +156,10 @@ def _css() -> str:
    and 5:1 mixed with the text. */
 #av-panel, #av-comment {{ --ink2: color-mix(in srgb, var(--dim) 55%, var(--fg));
   --ghost: color-mix(in srgb, var(--s0) 55%, transparent); }}
-/* The width is the user's, set by dragging the panel's edge. The limits that leave panel and page
-   each usable are here alone: the client sets the variable and reads the result. */
-#av-panel {{ width: clamp(240px, var(--av-panel-width, 320px), calc(100vw - 200px)); flex: none;
+/* The width is the user's, set by dragging the panel's edge; with none kept it follows the window,
+   30vw between 320 and 640px. The limits that leave panel and page each usable are here alone:
+   the client sets the variable and reads the result. */
+#av-panel {{ width: clamp(240px, var(--av-panel-width, clamp(320px, 30vw, 640px)), calc(100vw - 200px)); flex: none;
   background: var(--bg2); border-left: 1px solid var(--s0); font-size: 13px; line-height: 1.5;
   display: flex; flex-direction: column; height: 100vh; position: sticky; top: 0; }}
 /* The panel's edge, wider than the line it shows so a pointer can take hold of it. The line is
@@ -228,6 +229,9 @@ def _css() -> str:
 #av-input, #av-comment textarea, #av-reply-task textarea, #av-new-task :is(input, textarea) {{ box-sizing: border-box; background: var(--bg); color: var(--fg);
   border: 1px solid var(--s0); border-radius: 8px; padding: 6px 8px; font: inherit; font-size: 13px; line-height: 1.4; }}
 #av-input {{ flex: 1; min-width: 0; resize: none; }}
+/* The two boxes a message or a comment is typed in grow with the text, from two rows to 40% of
+   the window's height, and shrink as it goes; past the cap the text scrolls inside the box. */
+#av-input, #av-comment textarea {{ field-sizing: content; min-height: calc(2lh + 14px); max-height: 40vh; }}
 /* Lifted by its shadow in light and by a lighter ground in dark, where a shadow does not show. */
 #av-comment {{ position: fixed; z-index: 2147483647; display: none; width: 280px; padding: 8px;
   background: var(--s0); background: light-dark(var(--bg), var(--s0)); color: var(--fg); border-radius: 10px;

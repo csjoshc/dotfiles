@@ -160,6 +160,8 @@ const send = async () => {
   input.value = input.value ? `${text}\n${input.value}` : text;
 };
 input.addEventListener("keydown", (e) => {
+  // An Enter pressed while an IME composes ends the candidate, it sends nothing.
+  if (e.isComposing) return;
   if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); send(); }
 });
 // The form's submit never navigates: Send is the fetch above. Stopping it is the client's, not an
