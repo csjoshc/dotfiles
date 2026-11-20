@@ -68,9 +68,28 @@ def _runs(entry: Path) -> str | None:
     return next((line.removeprefix("Exec=") for line in lines if line.startswith("Exec=")), "")
 
 
+def _shared(folder: Path) -> list[str]:
+    """A line for each way the entry's folder lets another user put their own file at the entry's name,
+    whatever the entry's mode: the folder is theirs, or its group or everyone can write in it. No mode is
+    changed here or by an install: a folder that was there may be shared on purpose, so the line names the
+    command and the user runs it. The folders above this one are not looked at."""
+    try:
+        held = folder.stat()
+    except OSError:
+        return []  # no folder, so no entry, which the check says itself
+    lines = []
+    if held.st_uid != os.getuid():
+        lines.append(f"DRIFT av-attach link handler folder {folder} is not owned by you, so its owner can "
+                     f"replace the entry: chown $USER {folder}")
+    if held.st_mode & (stat.S_IWGRP | stat.S_IWOTH):
+        lines.append(f"DRIFT av-attach link handler folder {folder} is mode {stat.S_IMODE(held.st_mode):o}, "
+                     f"which lets other users write there and replace the entry: chmod go-w {folder}")
+    return lines
+
+
 def _check() -> list[str]:
-    """A line for each piece that is not as an install leaves it: the entry and what it runs, then the default
-    as xdg-mime tells it."""
+    """A line for each piece that is not as an install leaves it: the entry and what it runs, who else can
+    write in its folder, then the default as xdg-mime tells it."""
     xdg_mime = shutil.which("xdg-mime")
     if xdg_mime is None:
         return ["not applicable: no xdg-mime on this machine"]
@@ -84,6 +103,7 @@ def _check() -> list[str]:
         lines.append(f"MISSING av-attach link handler {entry}: {FIX}")
     elif runs != _command():
         lines.append(f"DRIFT av-attach link handler {entry} runs {runs or 'nothing'}, not {_command()}: {FIX}")
+    lines += _shared(entry.parent)
     status, said = launchers._run([xdg_mime, "query", "default", SCHEME], launchers.TIMEOUT)
     default = said.strip()
     if status:
@@ -103,7 +123,11 @@ def _install() -> None:
     if xdg_mime is None:
         return
     entry = _entry()
-    entry.parent.mkdir(parents=True, exist_ok=True)
+    # Each folder made on the way to the entry is its owner's alone, whatever the umask, which only takes
+    # bits from a mode. mkdir(parents=True) gives the folders above the last one the umask's own mode, so
+    # each is made by itself, from the top. One that is there keeps its mode.
+    for folder in reversed((entry.parent, *entry.parent.parents)):
+        folder.mkdir(mode=0o700, exist_ok=True)
     # NoDisplay: it opens links, and is no application for a menu to list.
     keys = ("Type=Application", "Name=av-attach", f"Exec={_command()}", f"MimeType={SCHEME};", "NoDisplay=true")
     # A new file beside the entry, renamed over it. The entry's path is never opened to write: a link there

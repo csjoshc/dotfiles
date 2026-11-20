@@ -108,13 +108,30 @@ def _profile() -> Path | None:
     return DRIVE.joinpath(*profile.parts[1:])
 
 
+def _refused() -> str | None:
+    """Why no handler is registered for this checkout's helper, None when one can be. The registered command
+    is a template: Windows writes the link wherever it says %1, and a percent sign starts the other places
+    it fills in. list2cmdline quotes a word for a Windows command line and leaves a percent sign as it is,
+    so under a checkout named build%1 the link would be written into the helper's own path as well."""
+    if "%" not in machine.HELPER:
+        return None
+    return (f"DRIFT av-attach link handler cannot be registered for {machine.HELPER}, whose path holds a percent "
+            "sign, which Windows reads in the command as a place to fill in, as it fills %1 with the link: "
+            "move the checkout to a path with no percent sign")
+
+
 def _install() -> None:
+    if _refused():
+        return  # nothing is written, and the check that follows says why
     # No /d: the value is empty, and its name alone is what makes the key a link's.
     _reg("add", KEY, "/v", "URL Protocol", "/t", "REG_SZ", "/f")
     _reg("add", COMMAND, "/ve", "/t", "REG_SZ", "/d", _command(), "/f")
 
 
 def _check() -> list[str]:
+    refused = _refused()
+    if refused:  # whatever is registered: an earlier install wrote the command for such a path too
+        return [refused]
     status, said = _reg("query", COMMAND, "/ve")
     if status:
         return [f"MISSING av-attach link handler {KEY}: run dt up av-client"]
