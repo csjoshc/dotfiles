@@ -40,10 +40,10 @@ function standsAtSpan(file, parts, first, last) {
 
 // What became of the span first-last once the lines two texts share at their start and at their
 // end are set aside: p shared at the start (counted first), s at the end (p + s within the shorter
-// text's count), d the change in length. A line in the shared end moves by d, a line before it
-// keeps its place, and a line of the changed part becomes the changed text's span. When the new
-// end comes before the new start no line is left, and the start is the line the text would be
-// added before.
+// text's count), d the change in length. A line in the shared end moves by d, and so does the line
+// one past the last line, which moves with the lines above it; a line before it keeps its place,
+// and a line of the changed part becomes the changed text's span. When the new end comes before
+// the new start no line is left, and the start is the line the text would be added before.
 function movedSpan(first, last, before, after) {
   const shorter = Math.min(before.length, after.length);
   let p = 0;
@@ -52,7 +52,7 @@ function movedSpan(first, last, before, after) {
   while (s < shorter - p && before[before.length - 1 - s] === after[after.length - 1 - s]) s++;
   const d = after.length - before.length;
   const sharedEnd = before.length - s + 1;
-  const insideEnd = (line) => line >= sharedEnd && line <= before.length;
+  const insideEnd = (line) => line >= sharedEnd && line <= before.length + 1;
   return [
     first <= p ? first : insideEnd(first) ? first + d : p + 1,
     last <= p ? last : insideEnd(last) ? last + d : after.length - s,

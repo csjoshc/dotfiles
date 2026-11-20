@@ -47,6 +47,42 @@ def test_a_block_is_placed_in_a_new_text_by_its_old_text_and_the_text_the_page_h
     ]
 
 
+def test_a_line_past_the_end_stays_past_the_end(run_node):
+    before = "a\nb\n"
+    placed = run_node(
+        BODY,
+        [
+            # An insert point one past the last line moves with the lines above it.
+            ["X\na\nb\n", {"lines": "3", "was": "", "draft": ""}, before],
+            # A box already gone at one past the last line keeps that place.
+            ["X\na\nb\n", {"lines": "3", "was": "c", "draft": "c"}, before],
+        ],
+    )
+    assert placed == [
+        {"placed": "at", "lines": "4"},
+        {"placed": "stale", "lines": "4"},
+    ]
+
+
+def test_a_line_past_the_end_follows_a_shorter_text(run_node):
+    # red-first: exempt the old numbers reach these lines through p + 1; the cases pin the
+    # boundary a fix that sends the line anywhere but old + d would move.
+    before = "a\nb\nc\n"
+    placed = run_node(
+        BODY,
+        [
+            # A shorter text: one past the old end moves to one past the new end.
+            ["a\n", {"lines": "4", "was": "", "draft": ""}, before],
+            # An unchanged text keeps the line where it was.
+            ["a\nb\nc\n", {"lines": "4", "was": "", "draft": ""}, before],
+        ],
+    )
+    assert placed == [
+        {"placed": "at", "lines": "2"},
+        {"placed": "at", "lines": "4"},
+    ]
+
+
 def test_after_a_reload_a_block_is_placed_by_its_old_text_and_its_line_numbers(run_node):
     placed = run_node(
         BODY,
