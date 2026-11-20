@@ -14,7 +14,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 
 from avlib import acp, passkey, pulls, sweep
-from avlib.board.paths import page_path
+from avlib.board.paths import page_path, task_kept
 from avlib.board.reviews import REVIEW
 from avlib.board.state import _LIVE, shape
 
@@ -138,6 +138,17 @@ def _prunable(project: Path) -> int | None:
     return count if isinstance(count, int) else None
 
 
+def _kept_failure(project: Path, bead: str) -> str:
+    """The cause kept for `bead`'s agent in its kept file (`board.task_kept`), "" when none was kept:
+    read as the status listener writes it."""
+    try:
+        kept = json.loads(task_kept(project, bead).read_text())
+    except (OSError, ValueError):
+        return ""
+    cause = kept.get("failed") if isinstance(kept, dict) else ""
+    return cause if isinstance(cause, str) else ""
+
+
 def collect(project: Path, page: Path | None = None, now: datetime | None = None) -> tuple[str, dict] | None:
     """(raw snapshot, shaped data); the raw text is what a change is told from. `now` is the time the
     sweep measures from: the findings are in the text, so one that time alone creates (a claim going
@@ -157,11 +168,16 @@ def collect(project: Path, page: Path | None = None, now: datetime | None = None
     # A reviewer's status, held under <bead>:review, is the review's, in `reviews`, not the task's agent's.
     data["agents"] = {key: agent for key, agent in agents.items() if not key.endswith(REVIEW)}
     data["reviews"] = {key[: -len(REVIEW)]: agent for key, agent in agents.items() if key.endswith(REVIEW)}
+    # A failure the status listener kept on disk stands in for the status a restart no longer holds:
+    # the task shows Failed with its cause and offers Try again, as before the restart.
+    kept = {bead: {"status": "failed", "cause": cause, "kept": True} for bead in data["runs"]
+            if bead not in data["agents"] and (cause := _kept_failure(project, bead))}
+    data["agents"] |= kept
     data["merge"] = passkey.available()
     data["trust"] = acp.offers(project)
     stamps = "".join(f"{spec} {path.stat().st_mtime_ns}\n" for spec, path in sorted(data["specs"].items()))
     stamps += "".join(f"{bead} {p['state']} {p['url']}\n" for bead, p in sorted(data["pulls"].items()))
-    stamps += "".join(f"{bead} {json.dumps(agent, sort_keys=True)}\n" for bead, agent in sorted(agents.items()))
+    stamps += "".join(f"{bead} {json.dumps(agent, sort_keys=True)}\n" for bead, agent in sorted((agents | kept).items()))
     stamps += "".join(f"trust {name} {json.dumps(offer, sort_keys=True)}\n" for name, offer in sorted(data["trust"].items()))
     when = now or datetime.now(UTC)
     home = project
