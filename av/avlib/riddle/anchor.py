@@ -104,25 +104,31 @@ def letters(text: str) -> str:
     return "".join(low for low, _ in _lettered(text))
 
 
-def find(blocks: list[Block], quote: str) -> Found | None:
+def find(blocks: list[Block], quote: str, lines: str = "") -> Found | None:
     """Where the quote stands in the blocks, or None when it is not there.
 
     The match is by letters alone over the blocks in order: case, spacing and marks never decide, a
-    quote may run from one block into the next, and the first match wins. A quote that is not there
-    as it stands is read as copied from the markdown source and looked for again. As it stands comes
-    first, so words the note shows are found as they are, and the words answered are found again
-    on the same lines.
+    quote may run from one block into the next. Prefer a match on the given lines, otherwise the
+    first match. In either case prefer the quote as shown to one copied from markdown source.
     """
     # Each letter of the note in order: the block it is in, and where its character stands there.
     held = [(low, index, at) for index, block in enumerate(blocks) for low, at in _lettered(block.text)]
     note = "".join(low for low, _, _ in held)
-    want = letters(quote)
-    if want not in note:
-        want = letters(_UNSHOWN.sub(lambda found: found[1] or "", quote))
-    first = note.find(want) if want else -1
-    if first < 0:
-        return None
-    (_, start_block, start), (_, end_block, end) = held[first], held[first + len(want) - 1]
+    fallback = None
+    for want in dict.fromkeys((letters(quote), letters(_UNSHOWN.sub(lambda found: found[1] or "", quote)))):
+        first = note.find(want) if want else -1
+        while first >= 0:
+            match = _match(blocks, held, first, first + len(want) - 1)
+            if not lines or match.lines == lines:
+                return match
+            if fallback is None:
+                fallback = match
+            first = note.find(want, first + 1)
+    return fallback
+
+
+def _match(blocks: list[Block], held: list[tuple[str, int, int]], first: int, last: int) -> Found:
+    (_, start_block, start), (_, end_block, end) = held[first], held[last]
     touched = blocks[start_block : end_block + 1]
     # The note's own text from the first matched character to the last. Where the match crosses
     # blocks, one space stands between their parts, in place of any white space at their ends.

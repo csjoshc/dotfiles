@@ -6,6 +6,7 @@ import hashlib
 import shutil
 import threading
 import time
+from pathlib import Path
 
 import pytest
 from avlib.riddle import acts, store, thoughts
@@ -46,6 +47,21 @@ def test_the_setup_is_not_the_notes_words(note):
 
     # Words after the front matter are the note's, from its first line on.
     assert acts.say(note, {"text": "Of what?", "quote": "Search rewrite"})["thoughts"][0]["lines"] == "6"
+
+
+def test_anchoring_uses_the_note_as_first_read(note, monkeypatch):
+    read = Path.read_bytes
+
+    def read_before_edit(path):
+        raw = read(path)
+        if path == note:
+            note.write_text("---\n" + "# extra line\n" * 8 + f"goal: {SHOWN}\n---\n")
+        return raw
+
+    monkeypatch.setattr(Path, "read_bytes", read_before_edit)
+    placed = acts.say(note, {"text": ASKS, "quote": SHOWN})["thoughts"][0]
+    assert (placed["here"], placed["lines"]) == (True, "8")
+    assert not acts.show(note)["thoughts"][0]["here"]
 
 
 def test_no_act_changes_the_note(note):
@@ -150,6 +166,22 @@ def test_a_filed_quote_is_kept_as_the_note_has_it(note):
     ]
     assert filed == acts.show(note)
     assert calls == sent  # the turn it was handed is as it was
+
+
+def test_filing_and_showing_prefer_the_selected_duplicate(note):
+    earlier = "First WORDS\n\nnext paragraph.\n"
+    note.write_text(earlier + "\nFirst words\n\nNEXT paragraph.\n")
+    selected = call("ask", "r1", ASKS, quote="words next", lines="5-7")
+    assert refusal(acts.file_turn, note, [{**selected, "lines": [5, 7]}]) == (
+        "launch.md: a call's lines must be like 12 or 12-14, or empty"
+    )
+    filed = acts.file_turn(note, [selected])
+    kept = stored(note)[0]["thoughts"][0]
+    assert (kept["quote"], kept["lines"]) == ("words NEXT", "5-7")
+    assert filed["thoughts"][0]["lines"] == acts.show(note)["thoughts"][0]["lines"] == "5-7"
+
+    note.write_text(earlier)
+    assert acts.show(note)["thoughts"][0]["lines"] == "1-3"
 
 
 def test_a_press_on_what_changed_is_refused(note):

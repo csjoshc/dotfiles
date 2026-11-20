@@ -40,7 +40,7 @@ def _words(note: Path) -> list[anchor.Block]:
     with _reading(note):
         raw = note.read_bytes()
         raw.decode()  # a renderer may hand such bytes on or replace them: the note is refused either way
-        html = render.render_markdown(note)  # reads the file itself
+        html = render.render_bytes(raw)
     return anchor.shown(html, setup.body_line(raw))
 
 
@@ -50,7 +50,10 @@ def _found(blocks: list[anchor.Block], given: Any) -> anchor.Found | None:
     None too when what was sent has no quote that is text: `thoughts` refuses that by name.
     """
     quote = given.get("quote") if isinstance(given, dict) else None
-    return anchor.find(blocks, quote) if isinstance(quote, str) else None
+    if not isinstance(quote, str):
+        return None
+    lines = given.get("lines")
+    return anchor.find(blocks, quote, lines if isinstance(lines, str) else "")
 
 
 def _placed(blocks: list[anchor.Block], call: Any) -> Any:

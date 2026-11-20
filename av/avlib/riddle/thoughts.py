@@ -356,7 +356,7 @@ def shown(data: Any, blocks: list[anchor.Block]) -> list[dict[str, Any]]:
     """
     answer = []
     for thought in kept(data)["thoughts"]:
-        found = None if thought["quote"] is None else anchor.find(blocks, thought["quote"])
+        found = None if thought["quote"] is None else anchor.find(blocks, thought["quote"], thought["lines"])
         answer.append({
             **thought,
             "here": thought["quote"] is None or found is not None,

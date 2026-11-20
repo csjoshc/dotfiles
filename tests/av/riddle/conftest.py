@@ -14,4 +14,4 @@ def one_render(note, monkeypatch):
     """The note rendered once, for a test that sends it many acts and leaves it as it is: a render starts a process."""
     from avlib import render
     html = render.render_markdown(note)
-    monkeypatch.setattr(render, "render_markdown", lambda path: html)
+    monkeypatch.setattr(render, "render_bytes", lambda raw: html)
