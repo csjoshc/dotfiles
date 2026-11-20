@@ -58,21 +58,31 @@ body.av-riddle {
   padding: 0 45px calc(var(--rd-bar, 0px) + 4rem);
 }
 
-/* Wide: the note keeps to the left of the middle and the thoughts stand beside it. */
+/* Wide: the note keeps to the left of the middle and the thoughts stand beside it. The bar's row
+   starts where the note does. The margin gives way first when the window is only just wide. */
 @media (min-width: 1000px) {
+  body.av-riddle {
+    --rd-note-left: max(24px, calc(50% - 520px));
+  }
+
   .av-riddle .av-doc {
-    margin-left: max(24px, calc(50% - 520px));
+    margin-left: var(--rd-note-left);
     margin-right: 0;
   }
 
   #rd-margin {
     position: absolute;
     top: 0;
-    left: calc(max(24px, 50% - 520px) + 680px + 32px);
-    width: 300px;
+    left: calc(var(--rd-note-left) + 712px);
+    width: min(300px, calc(100vw - var(--rd-note-left) - 730px));
     max-width: none;
     margin: 0;
     padding: 0;
+  }
+
+  #rd-bar .rd-bar {
+    margin-left: var(--rd-note-left);
+    margin-right: 0;
   }
 }
 
