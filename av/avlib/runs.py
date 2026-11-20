@@ -334,10 +334,12 @@ def uncommitted(worktree: Path) -> list[str] | Refusal:
         return Refusal(str(e))
 
 
-def teardown(project: Path, run: Run, delete_branch: bool) -> Teardown:
-    """Remove the worktree of `run`, and its local branch only when `delete_branch` (and git finds it
-    merged). A worktree holding a change git reports or any file under `.agent-local/` is kept whole,
-    its branch too, and the answer names those files."""
+def teardown(project: Path, run: Run, delete_branch: bool, own: str | None = None) -> Teardown:
+    """Remove the worktree of `run`, and its local branch only when `delete_branch`, it is the branch
+    `own` vouches for, and git finds it merged. `own` defaults to the branch `make` names for the
+    worktree: a run record is metadata any local process can write, so one naming another branch keeps
+    it. A worktree holding a change git reports or any file under `.agent-local/` is kept whole, its
+    branch too, and the answer names those files."""
     removed = False
     try:
         worktree = _own(project, run)
@@ -351,6 +353,9 @@ def teardown(project: Path, run: Run, delete_branch: bool) -> Teardown:
         removed = True
         if not delete_branch:
             return Teardown(True, False, (), f"The worktree at {worktree} was removed; its branch {run.branch} was kept.")
+        task = BRANCH + worktree.name if own is None else own
+        if run.branch != task:
+            return Teardown(True, False, (), f"The worktree at {worktree} was removed; its branch {run.branch} was kept: it is not the task's branch, {task}.")
         _must(project, ["git", "branch", "--delete", run.branch])
     except _Stop as e:
         done = f"The worktree at {run.worktree} was removed, but its branch {run.branch} was not deleted: " if removed else "Nothing was removed: "
