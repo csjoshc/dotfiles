@@ -177,6 +177,38 @@ def test_a_batch_that_is_not_a_list_of_requests_is_refused(servers, tmp_path, mo
     assert post_batch(signed, requests) == 400
 
 
+# Two ids in the form av makes, as a sender gives them.
+FIRST, SECOND = "0123456789abcdef01234567", "89abcdef0123456789abcdef"
+
+
+def test_a_batch_posted_twice_with_its_ids_is_filed_and_sent_once(servers, tmp_path, monkeypatch):
+    subject = tmp_path / "doc.md"
+    subject.write_text("x")
+    sent = []
+    monkeypatch.setattr(claude, "socket_for", lambda sid: "/tmp/fake.sock")
+    monkeypatch.setattr(claude, "post", lambda sock, text: sent.append(text))
+    _, shown = call(servers, "/api/show", {"path": str(subject), "harness": "claude", "session_id": "s1"})
+    signed = json.loads(shown)["id"]
+    turn = [{"kind": "chat", "text": "one", "id": FIRST}, comment("two", selection="a word") | {"id": SECOND}]
+    answers = [page("POST", f"/p/{signed}/request", {"requests": turn}) for _ in range(2)]
+    assert [status for status, _, _ in answers] == [200, 200]
+    answered = [[request["id"] for request in json.loads(body)["requests"]] for _, _, body in answers]
+    assert answered == [[FIRST, SECOND]] * 2
+    assert list(threads.Thread(deliver.canonical(str(subject))).requests) == [FIRST, SECOND]
+    assert len(sent) == 1
+
+
+def test_a_batch_that_names_an_id_twice_is_refused_whole(servers, tmp_path):
+    subject = tmp_path / "doc.md"
+    subject.write_text("x")
+    signed = open_page(subject)
+    # a server that refused every batch would pass the rest of this test, so take one first
+    assert post_batch(signed, [{"kind": "chat", "text": "kept", "id": FIRST}]) == 200
+    twice = [{"kind": "chat", "text": "one", "id": SECOND}, {"kind": "chat", "text": "two", "id": SECOND}]
+    assert post_batch(signed, twice) == 400
+    assert [r.text for r in threads.Thread(deliver.canonical(str(subject))).requests.values()] == ["kept"]
+
+
 def test_no_page_route_answers_a_badly_signed_id(servers, tmp_path):
     from avlib import threads
 

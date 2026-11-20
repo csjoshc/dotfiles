@@ -98,8 +98,10 @@ def test_a_turn_names_an_id_once():
         """A chat message for each of `ids`; None is one sent with no id."""
         return [{"kind": "chat", "text": "hi"} | ({"id": sent} if sent else {}) for sent in ids]
 
-    with pytest.raises(ValueError, match="two requests of one turn must not carry the same id"):
-        kinds.check(turn(first, second, first))
+    # One turn repeats its first id, one does not: a check of the first id alone passes the second.
+    for repeated in (turn(first, second, first), turn(first, second, second)):
+        with pytest.raises(ValueError, match="two requests of one turn must not carry the same id"):
+            kinds.check(repeated)
     kinds.check(turn(first, second, third))
     kinds.check(turn(None, None, None))
 
