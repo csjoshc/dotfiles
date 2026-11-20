@@ -43,6 +43,10 @@ def listed(value: Any, what: str, least: int, most: int) -> list[Any]:
 
 def number(value: Any, what: str) -> float:
     """`value` is an int or a float, finite, and not a bool."""
-    if isinstance(value, bool) or not isinstance(value, (int, float)) or not math.isfinite(value):
+    try:
+        finite = not isinstance(value, bool) and isinstance(value, (int, float)) and math.isfinite(value)
+    except OverflowError:  # a whole number too large to be a float, which isfinite makes first
+        finite = False
+    if not finite:
         raise Refused(f"{what} must be a finite number")
     return value

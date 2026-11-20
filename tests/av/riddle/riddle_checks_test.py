@@ -42,6 +42,13 @@ def test_number_takes_only_finite_numbers():
     assert checks.number(2.5, "a value") == 2.5
 
 
+def test_a_whole_number_past_a_floats_range_is_refused():
+    for bad in (10**400, -(10**400)):
+        with pytest.raises(checks.Refused, match="^a value must be a finite number$"):
+            checks.number(bad, "a value")
+    assert checks.number(10**300, "a value") == 10**300
+
+
 def test_a_refusal_is_its_sentence():
     with pytest.raises(ValueError) as refusal:
         checks.text("", "a label")
