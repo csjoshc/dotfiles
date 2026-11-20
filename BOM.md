@@ -399,7 +399,7 @@ elements, and chat, that post back to the bound agent session.
 Inspired by github.com/david-crespo/ah's doc/page slice, reimplemented in stdlib Python
 (av/); the differences and what was deliberately dropped are in `.agent-local/plan/av.md`.
 
-- The one dep is a Brewfile entry: `cmark-gfm` (page render).
+- Markdown rendering needs `cmark-gfm`: Brewfile on Mac, apt package lists on native Ubuntu and WSL.
 - `av doc` and `av page` open the browser page and print its URL (`--in tab`, the default). `--in split`, `--in float` and `--in here` open nothing and fail with a one-line hint.
   - On the browser page, comments are drafted and sent together; the agent gets them as one message. "Send now" sends a single comment at once.
 - `av diff [<git diff args>]` renders `git diff` as a page under the repo's `.agent-local/av/` (`av diff main...`, `av diff -- --staged`); the same arguments rewrite the file, so an open page re-renders. Untracked files need `git add -N` first.
@@ -425,7 +425,7 @@ Inspired by github.com/david-crespo/ah's doc/page slice, reimplemented in stdlib
     Checked against Freebuff's agent runtime at the pinned snapshot `5d8bd24`, not in a signed-in session.
   - omp: `omp.av` links `av/adapters/omp/av-inbox.js` into every profile's `extensions/`; it binds an inbox socket under `~/.local/state/av/inbox/` and reports the session through the same hook.
   - opencode: no setup. `av` posts to the background service named in `~/.local/state/opencode/service.json`. With no hooks, a request held while the service was down goes out with the next request or `av doc`.
-- The av runtime, outside the repo (`dt up av-runtime`, `av/runtime.py`; Mac): the two ACP adapters the board runs, `@agentclientprotocol/codex-acp` and `@agentclientprotocol/claude-agent-acp`, installed under `~/.local/share/av/acp` with `npm ci --ignore-scripts` from `av/acp/package-lock.json`, on node 22 or later; and the av server's venv, `~/.local/share/av/venv`, holding the repo's `av` dependency group (`cryptography`, which checks the passkey) at `uv.lock`'s pins on the tooling Python.
+- The av runtime, outside the repo (`dt up av-runtime`, `av/runtime.py`; Mac, native Ubuntu and WSL): the two ACP adapters the board runs, `@agentclientprotocol/codex-acp` and `@agentclientprotocol/claude-agent-acp`, installed under `~/.local/share/av/acp` with `npm ci --ignore-scripts` from `av/acp/package-lock.json`, on node 22 or later; and the av server's venv, `~/.local/share/av/venv`, holding the repo's `av` dependency group (`cryptography`, which checks the passkey) at `uv.lock`'s pins on the tooling Python.
   To move an adapter pin, set its exact version in `av/acp/package.json` to a release at least 7 days old, regenerate `av/acp/package-lock.json` in that folder, commit both, and run `dt up av-runtime`; `dt` shows the adapter as DRIFT until then.
   A missing adapter leaves its harness unavailable on the board, with the command to run; without the venv's `cryptography`, Merge is disabled and says to run `dt up av-runtime`.
   Devin runs locally on the board (`devin acp --process-model in-process`, never `--cloud`, whose box cannot see the worktree).
