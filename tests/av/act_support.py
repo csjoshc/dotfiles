@@ -287,10 +287,10 @@ class Host:
                on_change: Callable[[str], None] | None = None,
                on_alive: Callable[[str], None] | None = None) -> tuple[str, str] | acp.Refusal:
         if not self.resumable:
-            return acp.Refusal(f"{harness} cannot continue a conversation: Resume starts a fresh agent")
+            return acp.Refusal(f"{harness} cannot continue a conversation: Resume starts a fresh agent", gone=True)
         if session in self.lost:
             self.failed[bead] = "Session not found"
-            return acp.Refusal("Session not found")
+            return acp.Refusal("Session not found", gone=True)
         self.agents[session] = {"bead": bead, "harness": harness, "worktree": str(worktree), "texts": [text], "resumed": True,
                                 "alive": on_alive}
         return session, "load"

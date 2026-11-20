@@ -41,7 +41,7 @@ import time
 import urllib.parse
 import urllib.request
 from collections.abc import Callable
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
@@ -133,6 +133,9 @@ STATUSES = ("starting", "working", "waiting", "idle", "failed")
 @dataclass(frozen=True)
 class Refusal:
     said: str  # why nothing was done
+    # resume only: the conversation itself cannot be continued, so the caller starts fresh. Left out of
+    # equality: it is what a refusal means, not what was said.
+    gone: bool = field(default=False, compare=False)
 
 
 def offers(project: Path) -> dict[str, dict[str, str]]:
@@ -223,12 +226,12 @@ def _open(project: Path, bead: str, harness: str, worktree: Path, on_change: Cal
     return agent
 
 
-def _failed(agent: Agent, answer: dict[str, Any]) -> Refusal:
+def _failed(agent: Agent, answer: dict[str, Any], gone: bool = False) -> Refusal:
     """A start that did not get a session: the task is failed with why, and the process ended."""
     if not answer.get("exited"):
         agent._fail(agent.failure(answer))
     agent.end(cancel=False)
-    return Refusal(agent.state.get("cause") or "the agent did not start")
+    return Refusal(agent.state.get("cause") or "the agent did not start", gone)
 
 
 def _permissive(agent: Agent, opened: Any) -> dict[str, Any] | None:
@@ -281,12 +284,44 @@ def start(project: Path, bead: str, worktree: Path, brief: str, harness: str, tr
     return session
 
 
+# ACP's resource-not-found: the session an agent was asked to resume or load is one it does not have.
+SESSION_GONE = -32002
+
+
+def _codex_gone(error: dict[str, Any], session: str) -> bool:
+    """What codex-acp (2.6.0) answers to a resume of a session it does not have: an internal error whose
+    data.details names the thread it found no rollout for."""
+    data = error.get("data")
+    if not isinstance(data, dict):
+        data = {}
+    return error.get("code") == -32603 and data.get("details") == f"no rollout found for thread id {session}"
+
+
+# Each harness's own answer for a session it does not have, as a predicate on the error, never on free
+# text alone. SESSION_GONE is the protocol default for every harness.
+_GONE_BY: dict[str, Callable[[dict[str, Any], str], bool]] = {
+    "codex": _codex_gone,
+}
+
+
+def _gone(harness: str, session: str, answer: dict[str, Any]) -> bool:
+    """Whether the agent's answer to session/resume or session/load says the conversation is gone."""
+    error = answer.get("error")
+    if not isinstance(error, dict):
+        return False
+    if error.get("code") == SESSION_GONE:
+        return True
+    predicate = _GONE_BY.get(harness)
+    return predicate(error, session) if predicate is not None else False
+
+
 def resume(project: Path, bead: str, worktree: Path, session: str, harness: str, text: str = "",
            on_change: Callable[[str], None] | None = None,
            on_alive: Callable[[str], None] | None = None) -> tuple[str, str] | Refusal:
-    """Continue a task's session in a new process: (session, "resume" or "load"), or why not. With
-    neither advertised nothing is left running, and the caller starts fresh. `text`, when given, is
-    prompted once the session is back."""
+    """Continue a task's session in a new process: (session, "resume" or "load"), or why not. The
+    refusal's `gone` says the conversation cannot be continued — the harness offers no way, or the
+    agent answered it has no such session — so the caller starts fresh; any other refusal keeps it.
+    `text`, when given, is prompted once the session is back."""
     agent = _open(project, bead, harness, Path(worktree), on_change, on_alive)
     if isinstance(agent, Refusal):
         return agent
@@ -295,11 +330,11 @@ def resume(project: Path, bead: str, worktree: Path, session: str, harness: str,
     if not how:
         agent.end(cancel=False)
         _forget(agent)
-        return Refusal(f"{harness} cannot continue a conversation: Resume starts a fresh agent")
+        return Refusal(f"{harness} cannot continue a conversation: Resume starts a fresh agent", gone=True)
     params = {"sessionId": session, "cwd": str(worktree), "mcpServers": []}
     answer = agent.request(f"session/{how}", params, SETUP_WAIT, replay=how == "load")
     if "error" in answer or answer.get("exited"):
-        return _failed(agent, answer)
+        return _failed(agent, answer, gone=_gone(harness, session, answer))
     agent.session = session
     refused = _permissive(agent, answer.get("result"))
     if refused:

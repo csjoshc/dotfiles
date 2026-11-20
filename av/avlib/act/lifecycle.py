@@ -243,8 +243,10 @@ def _launch(project: Path, bead: str, run: runs.Run, brief: str, trust: bool, ch
 
 
 def _continue(project: Path, issue: dict, run: runs.Run, text: str, changed: Callable[[Path], None]) -> Answer:
-    """Continue the task's session in its own harness with `text`; when that cannot be, a fresh agent
-    briefed from the task's notes and its changes. The worktree is brought back first when it is gone."""
+    """Continue the task's session in its own harness with `text`; when the conversation is gone, a
+    fresh agent briefed from the task's notes and its changes. While a process outside this server
+    works in the worktree, or the resume is refused and the conversation kept, nothing new starts.
+    The worktree is brought back first when it is gone."""
     bead = issue["id"]
     row, why = _row(run.harness or board.harness(issue))
     if row is None:
@@ -253,6 +255,16 @@ def _continue(project: Path, issue: dict, run: runs.Run, text: str, changed: Cal
     restored = _worktree(project, run)
     if isinstance(restored, Answer):
         return restored
+    # A TUI the task was handed to, or one a take runs, writes the session in the worktree while the
+    # board holds no agent: a second process on it would write the same conversation.
+    users = _using(Path(run.worktree))
+    if isinstance(users, str):
+        return Answer(False, f"{restored}Nothing resumed: {users}.")
+    if users:
+        named = ", ".join(f"{name} (pid {pid})" for name, pid in users[:USERS_SHOWN])
+        more = f" and {len(users) - USERS_SHOWN} more" if len(users) > USERS_SHOWN else ""
+        verb = "runs" if len(users) == 1 else "run"
+        return Answer(False, f"{restored}Nothing resumed: {named}{more} still {verb} in {run.worktree}: quit it there, then Resume.")
     said = "the task has no session yet"
     if run.session:
         sent.keep(project, bead, text)
@@ -265,6 +277,11 @@ def _continue(project: Path, issue: dict, run: runs.Run, text: str, changed: Cal
             return Answer(True, f"{restored}{run.harness} is taking up its conversation on {bead}.")
         if not isinstance(got, acp.Refusal):
             return Answer(True, f"{restored}{run.harness} continues its own conversation on {bead} ({got[1]}).")
+        if not got.gone:
+            # A refusal that is not gone keeps the conversation and starts nothing new. The press the
+            # board shows next is named: Try again when the refusal left the task failed, else Resume.
+            again = "Try again" if (acp.statuses(project).get(bead) or {}).get("status") == "failed" else "Resume"
+            return Answer(False, f"{restored}Nothing resumed: {got.said}. Its conversation is kept; {again} resumes it.")
         said = got.said
     # A run exists only from a start the user pressed, trust included, so the fresh agent is trusted too.
     fresh = _launch(project, bead, run, _fresh_brief(project, issue, run), True, changed)
