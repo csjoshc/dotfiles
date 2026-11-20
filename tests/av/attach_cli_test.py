@@ -8,6 +8,7 @@ import importlib.util
 import io
 import os
 import pty
+import shlex
 import stat
 import subprocess
 import sys
@@ -30,6 +31,7 @@ def load():
     spec = importlib.util.spec_from_file_location("av_attach_helper", HELPER)
     assert spec and spec.loader
     module = importlib.util.module_from_spec(spec)
+    sys.modules[spec.name] = module
     spec.loader.exec_module(module)
     return module
 
@@ -120,6 +122,23 @@ def test_a_local_link_opens_its_command(desk, tmp_path):
     # The launcher's own words, then the link's command, each word an argument of its own.
     assert desk.runner.calls == [[desk.emulator, "-e", "sh", "-c", f"cd '{folder}' && codex resume {SESSION}"]]
     assert desk.replaced == []
+
+
+@pytest.mark.pure
+def test_a_copied_hosted_resume_link_reaches_the_remote_launcher(desk, tmp_path):
+    folder = worktree(tmp_path)
+    folder = folder.rename(folder.with_name("task with spaces"))
+    link = attach.link_start(IDENTITY, folder, "freebuff", again=True)
+    assert isinstance(link, str)
+    program, *args = shlex.split(attach.snippet(link))
+    assert program == "av-attach"
+
+    elsewhere(desk)
+    dt_remote(desk.home, "pi-av", IDENTITY.host)
+    assert helper.main(args) == 0
+    assert desk.runner.calls == [
+        [desk.emulator, "-e", "ssh", "-t", "pi-av", f"cd '{folder}' && freebuff-worktree --continue"],
+    ]
 
 
 @pytest.mark.pure
