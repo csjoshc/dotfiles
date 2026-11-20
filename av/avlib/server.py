@@ -125,7 +125,10 @@ def sweep_boards() -> list[Path]:
         try:
             if board.watch_running(project):
                 continue
-            if board.refresh(project) is None:
+            def looked(data: dict, project: Path = project) -> None:
+                act.settle(project, data, board_posts.board_changed)
+
+            if board.refresh(project, seen=looked) is None:
                 raise OSError("bd gave no answer")
             done.append(project)
         except Exception as e:  # noqa: BLE001 - whatever it is, the next round tries this board again

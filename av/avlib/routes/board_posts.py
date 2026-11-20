@@ -44,7 +44,7 @@ def _refresh_board(project: Path) -> None:
     while True:
         try:
             if not board.watch_running(project):
-                board.refresh(project)
+                board.refresh(project, seen=lambda data: act.settle(project, data, board_changed))
         except Exception as e:  # whatever it is, the next change or round refreshes it again
             print(f"av: the board of {project} was not refreshed: {e!r}", flush=True)
         with _REFRESH:
