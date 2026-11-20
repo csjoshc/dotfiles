@@ -5,7 +5,9 @@
 //
 // The state:
 //   layout          the layout the server named when the page loaded
-//   thoughts, rev   the thoughts as the server sent them last, and the revision of their file
+//   thoughts, rev   the newest thoughts the server sent, and the revision of their file
+//   gen             how many times the thoughts were replaced: what tells an answer that is late
+//   drawn           how many times the note's text was drawn again: a view places its marks at each
 //   setup           the note's setup values, or null
 //   said            why the thoughts could not be read, "" when they were
 //   agentConnected  whether an agent has the note open; null while not known
@@ -17,6 +19,13 @@
 //   status          everything else av says; the two never share a line
 //   undo            {id} of the thought a dismiss can still be undone for, or null
 //   lit             the id of the thought whose passage is lit, or null
+//
+// Thoughts come from live events (`thoughts`, `doc`) and from the answers to the page's own requests
+// (`loaded`, `sent`, `pressed`). A live event that arrives while a request is under way is newer
+// than its answer, and a revision cannot tell: it is a hash, which says equal or not and never
+// which is newer. So a caller reads `store.get().gen` just before it sends a request and puts that
+// number in the answer's action as `gen`. An answer whose `gen` is no longer the state's replaces
+// no thought, and the rest of it is taken. `sent` names in `ids` the drafts its turn posted.
 
 import { isDraft } from "./turn.js";
 import * as words from "./words.js";
@@ -26,7 +35,7 @@ const NOTE = Object.freeze({ kind: "note" });
 /** The state of a page that has loaded nothing yet. */
 export function initial() {
   return {
-    layout: "riddle", thoughts: [], rev: "", setup: null, said: "", agentConnected: null,
+    layout: "riddle", thoughts: [], rev: "", gen: 0, drawn: 0, setup: null, said: "", agentConnected: null,
     target: NOTE, drafts: [], sending: false, alert: "", status: "", undo: null, lit: null,
   };
 }
@@ -62,35 +71,58 @@ function marked(drafts, there) {
   });
 }
 
+// The ids the note holds a message under: a call is filed as a message whose `request` is the id of
+// its draft, and the answer to it names the same.
+function filedIn(thoughts) {
+  return new Set(thoughts.flatMap((thought) => thought.messages.map((message) => message.request)));
+}
+
 // The state when thoughts arrive, with the `changes` their action makes beside them. They were
 // read, so nothing says they could not be. A bar that pointed at a thought that is not there
-// points at the whole note, and the status says so after what the action itself says.
+// points at the whole note, and the status says so after what the action itself says. A draft the
+// note holds a message of was filed, though its answer never reached the page (a reload, a dropped
+// connection), so it is not listed to be sent again.
 function arrived(state, thoughts, rev, changes = {}) {
   const there = thereIn(thoughts);
-  const target = changes.target ?? state.target;
-  const lost = target.kind === "thought" && !there.has(target.id);
-  return put(state, {
+  const filed = filedIn(thoughts);
+  const lost = state.target.kind === "thought" && !there.has(state.target.id);
+  const next = put(state, {
     ...changes,
     thoughts,
     rev,
     said: "",
-    drafts: marked(changes.drafts ?? state.drafts, there),
+    drafts: marked((changes.drafts ?? state.drafts).filter((draft) => !filed.has(draft.id)), there),
     ...(lost && { target: NOTE, status: [changes.status, words.targetGone()].filter(Boolean).join(" ") }),
   });
+  // Counted only when the thoughts or their revision are other than the ones held: an answer whose
+  // request began before is then of an older note. Thoughts as the ones held replace nothing, so
+  // they count nothing and no listener is told.
+  return next.thoughts === state.thoughts && next.rev === state.rev ? next : { ...next, gen: state.gen + 1 };
+}
+
+// The state after the answer to a request of the page's own, with the `changes` it makes whether
+// or not its thoughts are taken. They are taken when nothing replaced the thoughts since the
+// request began: the answer's `gen` is still the state's. One that names no `gen` is late.
+function answered(state, action, changes) {
+  return action.gen === state.gen ? arrived(state, action.thoughts, action.rev, changes) : put(state, changes);
 }
 
 /** The state after an action {type, ...}. One of a type it does not know, or that changes nothing, answers the state given. */
 export function reduce(state, action) {
   switch (action.type) {
     case "loaded":
-      return arrived(state, action.thoughts, action.rev, { layout: action.layout, setup: action.setup ?? null });
+      return answered(state, action, { layout: action.layout, setup: action.setup ?? null });
     case "thoughts":
       return arrived(state, action.thoughts, action.rev);
-    case "doc":
+    case "doc": {
       // A re-render of the note comes with its thoughts, or with null and why they could not be
-      // read: the ones shown then stay. One that comes with neither is of no riddle note.
-      if (action.thoughts === null) return put(state, { said: action.said });
-      return Array.isArray(action.thoughts) ? arrived(state, action.thoughts, action.thoughtsRev) : state;
+      // read: the ones shown then stay. One that comes with neither is of no riddle note. Each is
+      // counted whatever it came with: a passage may stand elsewhere in the text drawn now, though
+      // no byte of the thoughts changed, and a view that places marks has to be told.
+      const drawn = { drawn: state.drawn + 1 };
+      if (action.thoughts === null) return put(state, { ...drawn, said: action.said });
+      return Array.isArray(action.thoughts) ? arrived(state, action.thoughts, action.thoughtsRev, drawn) : put(state, drawn);
+    }
     case "thread":
       return put(state, { agentConnected: action.agentConnected ?? null });
     case "target":
@@ -109,22 +141,25 @@ export function reduce(state, action) {
       return put(state, { drafts: marked(held, thereIn(state.thoughts)) });
     }
     case "sending":
-      return put(state, { sending: true, alert: "" });
-    case "sent":
-      return arrived(state, action.thoughts, action.rev, {
+      // The bar goes back to the whole note here and not when the answer comes: what the owner
+      // points at while the turn is under way is theirs to keep.
+      return put(state, { sending: true, alert: "", target: NOTE });
+    case "sent": {
+      const ids = new Set(action.ids);
+      return answered(state, action, {
         agentConnected: action.agentConnected ?? null,
-        drafts: [],
+        drafts: state.drafts.filter((draft) => !ids.has(draft.id)),
         sending: false,
-        target: NOTE,
-        status: words.sent(action.count, action.agentConnected),
+        status: words.sent(action.ids.length, action.agentConnected),
       });
+    }
     case "refused":
       return put(state, { sending: false, alert: action.said });
     case "unanswered":
       return put(state, { sending: false, alert: words.unanswered() });
     case "pressed":
       // The status is this press's: "Dismissed." stays until the next press and no longer.
-      return arrived(state, action.thoughts, action.rev, {
+      return answered(state, action, {
         undo: action.undo ?? null,
         status: action.undo ? words.dismissed() : "",
       });
