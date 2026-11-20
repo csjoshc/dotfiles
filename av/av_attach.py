@@ -16,7 +16,8 @@ Ask unless known. Any web page can open an av-attach link, so a link is untruste
 runs at once only when the link is known (`known`). Any other link is asked about: its folder or host and
 the exact command are shown, and only a `y` runs it, typed in this terminal or in the window that opened to
 ask (ASK), which closes on any other answer. The helper asks, never the page: a page controls the link, not
-the terminal.
+the terminal. The folder of a link for this machine is resolved once, and that one path is the folder
+judged, shown and entered (`_judged`).
 
 Every run adds one line to ~/.local/state/av/attach.log, its fields separated by a tab: the time; `local`,
 `remote <host>` or `refused`; the launcher that opened a window, `here` for a run in place, `-` when
@@ -29,12 +30,12 @@ ran for another reason. It loads the link's module and attachlib only: no server
 
 from __future__ import annotations
 
+import dataclasses
 import json
 import os
 import shlex
 import sys
 import time
-from dataclasses import dataclass
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
@@ -67,7 +68,7 @@ NOTIFY: dict[str, tuple[str, ...]] = {
 }
 
 
-@dataclass(frozen=True)
+@dataclasses.dataclass(frozen=True)
 class Run:
     """What an accepted link comes to on this machine."""
 
@@ -145,16 +146,31 @@ def _override() -> str:
 
 def known(asked: attach.Attach, local: bool) -> bool:
     """Whether a link's command may run with no question. On this machine, when its folder is a task's
-    worktree: it exists, a `.worktrees` directory is among its parents and it holds a `.git` entry. The
-    folder is resolved first, so a symlink is judged by where it points. From another machine, when its
-    host is one dt remote set up: the alias avlib.attach.command runs ssh under."""
+    worktree: a `.worktrees` directory is among its parents and it holds a `.git` entry. `asked` is the
+    link as `_judged` hands it over, its folder already resolved: nothing is resolved here, so the path
+    judged is the path the command enters, and a symlink is judged by where it points. From another
+    machine, when its host is one dt remote set up: the alias avlib.attach.command runs ssh under."""
     if not local:
         return bool(attach._alias(asked.host))
-    try:
-        folder = Path(os.path.realpath(asked.cwd, strict=True))
-    except OSError:
-        return False
+    folder = Path(asked.cwd)
     return ".worktrees" in folder.parts[:-1] and (folder / ".git").exists()
+
+
+def _judged(asked: attach.Attach, local: bool) -> tuple[attach.Attach, bool]:
+    """The link as it runs, and whether it is known. On this machine its folder is resolved here, once:
+    every symlink and `..` followed, so the path that comes back holds neither, and that path is the one
+    `known` judges, the command enters and the question shows. A shell's `cd` cancels `name/..` in the text
+    before it follows a symlink, so a folder left as the link spelled it could be judged in one place and
+    entered in another. A folder that does not resolve (it is not there, or a part of it cannot be read) is
+    not known and stays as the link spelled it. The folder of a link for another machine is on the server
+    and is not resolved here."""
+    if not local:
+        return asked, known(asked, local)
+    try:
+        there = dataclasses.replace(asked, cwd=os.path.realpath(asked.cwd, strict=True))
+    except OSError:
+        return asked, False
+    return there, known(there, local)
 
 
 def _plain(text: str) -> str:
@@ -243,12 +259,13 @@ def main(argv: list[str]) -> int:
     except OSError as e:
         _say(f"this machine's id could not be read or made: {e}")
         return 1
+    local = asked.machine == own
+    asked, sure = _judged(asked, local)  # every later step reads the folder that was judged
     command = attach.command(asked, own)
     if isinstance(command, attach.Refusal):
         return _refused(command)
-    local = asked.machine == own
     where = "local" if local else f"remote {asked.host}"
-    question = None if known(asked, local) else _question(asked, command, local)
+    question = None if sure else _question(asked, command, local)
     run = Run(command, where, asked.harness, asked.session[:8] or "start", question)
     return _window(run) if window or not _terminal() else _here(run)
 

@@ -44,11 +44,11 @@ def test_a_known_link_runs_at_once(desk, tmp_path, capsys):
     desk.terminal = True
     assert helper.main([attach.link(IDENTITY, folder, "codex", SESSION)]) == 0
     assert desk.replaced == [["sh", "-c", f"cd '{folder}' && codex resume {SESSION}"]]
-    # A link to a worktree is judged by where it points, and the command names the folder as the link did.
+    # A link to a worktree is judged by where it points, and the command names the folder that was judged.
     current = tmp_path / "current"
     current.symlink_to(folder)
     assert helper.main([attach.link(IDENTITY, current, "codex", SESSION)]) == 0
-    assert desk.replaced[-1] == ["sh", "-c", f"cd '{current}' && codex resume {SESSION}"]
+    assert desk.replaced == [["sh", "-c", f"cd '{folder}' && codex resume {SESSION}"]] * 2
 
     # From another machine, a host dt remote set up: ssh checks its keys under the alias.
     elsewhere(desk)

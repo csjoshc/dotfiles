@@ -60,8 +60,11 @@ _ALIAS = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]*")
 # The characters no folder of a link holds, each by the name a refusal gives its kind. `_quoted` makes any
 # folder one word of a POSIX shell, but the ssh form of a command runs under the server's login shell, and
 # fish reads a backslash before a quote differently: a folder named for that could run commands there. So
-# no shell is handed such a folder, and the quoting is the second guard.
-_MISREAD = {"'": "a quote", '"': "a quote", "\\": "a backslash", "$": "a dollar sign", "`": "a backtick"}
+# no shell is handed such a folder, and the quoting is the second guard. PowerShell reads the curly quotes
+# U+2018 to U+201B as a single quote and U+201C to U+201E as a double quote, so one of them would end the
+# quoted folder there: each is a quote here too.
+_MISREAD = {"'": "a quote", '"': "a quote", "\\": "a backslash", "$": "a dollar sign", "`": "a backtick",
+            **dict.fromkeys("\u2018\u2019\u201a\u201b" + "\u201c\u201d\u201e", "a quote")}
 _EVERY = ("v", "machine", "host", "user", "cwd", "harness")  # the parameters every link has
 _EITHER = ("session", "action", "prompt", "again")  # the ones only a session link or only a start link has
 

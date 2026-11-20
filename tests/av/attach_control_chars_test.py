@@ -300,7 +300,6 @@ def test_an_encoded_control_character_leaves_one_log_line_a_run(desk):
 
 @pytest.mark.pure
 def test_a_path_that_leaves_the_worktrees_folder_by_dots_is_asked_about(desk, tmp_path, capsys):
-    # red-first: exempt preservation; the folder was resolved before it was judged, with no row to hold it
     folder = worktree(tmp_path)
     (tmp_path / "repo" / ".git").mkdir()  # the checkout the worktree belongs to
     (tmp_path / "a repo" / ".git").mkdir(parents=True)  # and another one
@@ -314,7 +313,8 @@ def test_a_path_that_leaves_the_worktrees_folder_by_dots_is_asked_about(desk, tm
         desk.terminal = True
         desk.answer("n\n")
         assert helper.main([link]) == 1, dotted
-        assert f"  folder   {dotted}\n" in capsys.readouterr().out
+        # The question names the checkout the dots lead to: the folder that was judged.
+        assert f"  folder   {tmp_path / checkout}\n" in capsys.readouterr().out
         # Opened by a handler, its window gets the script that asks, not the command.
         desk.terminal = False
         assert helper.main(["--window", link]) == 0, dotted
