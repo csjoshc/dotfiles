@@ -277,6 +277,7 @@ describe("the owner's presses", () => {
 
   it("opens one dialog at a time, and holds the zoom and the alert switch it is given", () => {
     const fresh = initialState();
+    expect(fresh.group).toBe("epic");
     expect(fresh.dialog).toBeNull();
     expect(fresh.zoom).toBe(100);
     expect(fresh.alerts).toBe(true);

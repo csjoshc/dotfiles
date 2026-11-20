@@ -5,9 +5,9 @@ import { decode, encode } from "./url.js";
 const { initialState, reducer } = store;
 
 // What decode answers for an empty hash: the store's own defaults for what the address holds.
+// An address that names no grouping yields no `group` key at all, so the store's default stands.
 const DEFAULTS = {
   view: "board",
-  group: "none",
   filters: { state: "", repo: "", epic: "", agent: "", time: "" },
   query: "",
   drawer: null,
@@ -80,11 +80,11 @@ describe("the address", () => {
       state = reducer(state, press);
       expect(decode(encode(state)), JSON.stringify(press)).toEqual(held(state));
     }
-    expect(encode(state)).toBe("view=graph&repo=r2&epic=tour&agent=claude&q=state:review");
+    expect(encode(state)).toBe("view=graph&group=none&repo=r2&epic=tour&agent=claude&q=state:review");
   });
 
-  it("writes nothing for the default state, and a fresh store starts from what the address holds", () => {
-    expect(encode(initialState())).toBe("");
+  it("writes the grouping for the default state, and a fresh store starts from what the address holds", () => {
+    expect(encode(initialState())).toBe("group=epic");
     expect(initialState(decode(""))).toEqual(initialState());
 
     const state = initialState(decode("#view=graph&repo=r1&task=r1/a"));
@@ -95,6 +95,6 @@ describe("the address", () => {
     // Nothing but the address's own keys is written: no selection, no zoom, no dialog.
     const presses = [store.select("r1/a"), store.setZoom(120), store.openDialog("help"), store.hover("r1/a")];
     const busy = presses.reduce(reducer, state);
-    expect(encode(busy)).toBe("view=graph&repo=r1&task=r1/a");
+    expect(encode(busy)).toBe("view=graph&group=epic&repo=r1&task=r1/a");
   });
 });

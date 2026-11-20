@@ -15,7 +15,7 @@ export const initialState = (fromUrl = {}) => ({
   activity: {}, // uid -> the entries heard since the page loaded, the last 200
   detail: null, // task.json of the open drawer's task, and of no other
   view: "board", // board, list or graph
-  group: "none", // none or epic
+  group: "epic", // none or epic; a first visit groups by epic
   filters: { state: "", repo: "", epic: "", agent: "", time: "" }, // "" filters nothing
   query: "",
   selected: null, // a uid

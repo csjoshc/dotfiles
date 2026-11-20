@@ -5,7 +5,9 @@
 //   view=list&group=epic&state=needs_you&repo=<key>&epic=<key>&agent=<harness>&time=created-7d
 //   &q=<text>&task=<uid>&part=permission
 //
-// A default is left out, so the plain board has an empty hash. The first of each list is its default.
+// A default is left out; the first of each list is its default. The grouping is the one exception:
+// the address always names it, so a pick is kept and a link shows the grouping its sender saw. An
+// address that names none decodes to no `group` key at all, and the store's default stands.
 
 const VIEWS = ["board", "list", "graph"];
 const GROUPS = ["none", "epic"];
@@ -29,7 +31,7 @@ export function encode(state) {
     if (value) pairs.push(`${key}=${escaped(value)}`);
   };
   if (state.view !== VIEWS[0]) put("view", state.view);
-  if (state.group !== GROUPS[0]) put("group", state.group);
+  put("group", state.group);
   for (const field of Object.keys(FILTERS)) put(field, state.filters[field]);
   put("q", state.query);
   put("task", state.drawer?.uid);
@@ -47,9 +49,13 @@ export function decode(hash) {
     filters[field] = among ? known(text(field), among, "") : text(field);
   }
   const uid = text("task");
+  const group = text("group");
   return {
     view: known(text("view"), VIEWS, VIEWS[0]),
-    group: known(text("group"), GROUPS, GROUPS[0]),
+    // Only an address that names one of the two groupings carries the key: a hash with none, or with
+    // a word the board does not know, leaves it out so the store's default stands. Never undefined:
+    // initialState spreads this answer over its defaults.
+    ...(GROUPS.includes(group) ? { group } : {}),
     filters,
     query: text("q"),
     drawer: uid ? { uid, part: known(text("part"), PARTS, null) } : null,
