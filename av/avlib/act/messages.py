@@ -1,5 +1,6 @@
 """Reply, Allow and Deny, View changes and New task: `reply`, the step `_answer`, `view_changes`, and
-`create` with what its panel shows first (`create_plan`).
+`create` with what its panel shows first (`create_plan`); and `tell`, the one message the server itself
+files for a task's agent on the same path.
 
 Two presses carry text the user typed in av's panel, and they alone: a Reply's reaches a call only as a
 request filed on the task's subject (deliver), the path a comment takes; a New task's title and details reach
@@ -81,6 +82,23 @@ def reply(project: Path, bead: Any, text: Any, changed: Callable[[Path], None] |
     else:
         said = f"Held: the agent on {bead} cannot be reached now, and gets the reply once it can."
     return {"done": True, "said": resumed + said, "agentConnected": sent["agentConnected"]}
+
+
+def tell(project: Path, issue: dict, data: dict, text: str) -> None:
+    """File `text`, one message the server sends a task's agent, as a chat request on the task's subject:
+    a Reply's path, with no press and no page's words behind it. It reaches the held session as a prompt,
+    a task in a terminal through its harness's own delivery, and a task with a run and no agent has its
+    session resumed for it first, the message its next turn's text; an agent that cannot be reached has
+    it held, as a reply is, until it can."""
+    bead = issue["id"]
+    run = runs.read(issue)
+    try:
+        # A session handed to a terminal is the TUI's there: the message reaches it through the delivery.
+        if run and not data["agents"].get(bead) and not board.handed(issue):
+            _continue(project, issue, run, "", _show)
+        deliver.submit_request(board.task_subject(project, bead), "chat", text)
+    finally:
+        _show(project)
 
 
 def create_plan() -> dict:
