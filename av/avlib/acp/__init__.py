@@ -424,8 +424,8 @@ def activity(project: Path | str, bead: str) -> list[dict[str, Any]]:
 
     An entry is `{id, at, kind, text}`. `kind` is one of you (a prompt sent), agent (its message, the
     chunks joined), tool (the call's title), plan (the step in progress), permission (the asked call's
-    title, and in an entry of its own allowed, denied or withdrawn) and turn (the stop reason, or
-    `failed: <cause>`). A tool entry also holds `tool`: `{id, kind, status}`, the call's id and the
+    title, and in an entry of its own allowed, denied or withdrawn) and turn (the stop reason, `ended`
+    when it has none, or `failed: <cause>`). A tool entry also holds `tool`: `{id, kind, status}`, the call's id and the
     agent's own words for its kind and status, neither checked. An update changes an entry in place:
     `id` and `at` stay as first given, so a reader replaces the entry of that `id`. `text` is the
     first `client.ENTRY_CAP` characters."""
