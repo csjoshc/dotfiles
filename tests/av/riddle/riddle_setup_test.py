@@ -104,6 +104,17 @@ def test_a_block_that_is_not_plain_reads_as_not_editable():
     assert half.values == {"persona": "engineer"}
 
 
+@pytest.mark.parametrize("body", [
+    "riddle:\n  goal: first\n  goal: second",
+    "riddle:\n  goal: first\nriddle:\n  goal: second",
+])
+def test_ambiguous_setup_must_be_edited_in_the_note(body: str) -> None:
+    found = read(f"---\n{body}\n---".encode())
+    assert not found.editable
+    with pytest.raises(checks.Refused):
+        setup.with_key(found.front, "goal", "")
+
+
 def test_setting_a_key_changes_only_its_line():
     before = [
         "---",

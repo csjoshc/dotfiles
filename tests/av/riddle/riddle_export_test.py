@@ -125,8 +125,9 @@ def test_a_sketch_exports_as_its_title_and_data():
     assert "data-caption" not in result
 
 
-def test_a_quote_of_several_lines_is_quoted_on_each():
-    thoughts = [{"id": 1, "quote": "first line\nsecond line", "lines": "1-2", "state": "open",
+@pytest.mark.parametrize("line_end", ["\n", "\r\n", "\r"])
+def test_a_quote_of_several_lines_is_quoted_on_each(line_end: str) -> None:
+    thoughts = [{"id": 1, "quote": f"first line{line_end}second line", "lines": "1-2", "state": "open",
                  "messages": [{"by": "you", "text": "Riddle this"}]}]
     assert "> first line\n> second line" in export.markdown("the note\n", thoughts, True)
 

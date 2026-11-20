@@ -197,6 +197,15 @@ def test_nothing_to_add_closes_the_request():
     )
 
 
+def test_declining_one_request_keeps_the_other_request_visible() -> None:
+    data = thoughts.filed(None, [call("chat", "r1", "What is missing?")])
+    data = thoughts.filed(data, [call("reply", "r2", "What else?", thought=1)])
+    declined = thoughts.none(data, "r1")
+    shown, = thoughts.shown(declined, [])
+    assert (shown["state"], shown["waiting"]) == ("open", True)
+    assert thoughts.none(declined, "r2")["thoughts"][0]["state"] == "dismissed"
+
+
 def states(data):
     """The state of each thought in the file's order, which here is the order of the ids from 1."""
     assert [held["id"] for held in data["thoughts"]] == list(range(1, len(data["thoughts"]) + 1))

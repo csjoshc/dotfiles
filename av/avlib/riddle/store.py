@@ -9,6 +9,7 @@ from __future__ import annotations
 import hashlib
 import json
 import os
+import tempfile
 import threading
 from collections.abc import Callable
 from pathlib import Path
@@ -66,7 +67,11 @@ def write(note: Path, change: Callable[[Any], Any], rev: str | None = None) -> t
         if now != at:
             # A reader sees the old file or the new one. The part is a dot-file: av neither
             # serves nor watches one, so no page sees it.
-            part = file.with_name(f".{file.name}.part")
-            part.write_bytes(new)
-            os.replace(part, file)
+            fd, part = tempfile.mkstemp(prefix=".riddle-", dir=file.parent)
+            try:
+                with os.fdopen(fd, "wb") as stream:
+                    stream.write(new)
+                os.replace(part, file)
+            finally:
+                Path(part).unlink(missing_ok=True)
         return answer, now

@@ -11,6 +11,7 @@ Nothing is escaped and nothing is mutated: `markdown` reads plain dicts of a tho
 version 1, and answers a string.
 """
 
+import re
 import xml.etree.ElementTree as ET
 from typing import Any
 
@@ -27,7 +28,7 @@ def markdown(note: str, thoughts: list[dict], with_thoughts: bool) -> str:
             continue
         quote = thought.get("quote")
         if quote:
-            parts.append("\n".join(f"> {line}" for line in quote.split("\n")))
+            parts.append("\n".join(f"> {line}" for line in re.split(r"\r\n?|\n", quote)))
         for message in thought.get("messages", []):
             by = "riddle" if message.get("by") == "riddle" else "You"
             parts.append(f"**{by}:** {message['text']}")

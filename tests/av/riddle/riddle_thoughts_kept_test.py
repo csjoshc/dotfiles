@@ -1,8 +1,10 @@
 """More tests of riddle/thoughts.py: what a stored thoughts file may hold. They are of `kept`, and of every
 act on a file av did not write. Pure."""
 
+from collections.abc import Callable
+
 import pytest
-from avlib.riddle import drawing, thoughts
+from avlib.riddle import checks, drawing, thoughts
 from riddle_thoughts_support import (
     CACHE,
     CALL,
@@ -174,6 +176,16 @@ def test_every_rule_of_a_stored_file_refuses_its_case(change, sentence):
 @pytest.mark.parametrize("data", [[], "thoughts", 1, True], ids=["a list", "text", "a number", "true"])
 def test_stored_data_that_is_no_object_is_refused(data):
     assert refusal(thoughts.kept, data) == "a thoughts file must be an object"
+
+
+@pytest.mark.parametrize("change", [
+    drop((*WAITS, "request")),
+    put((*WAITS, "none"), True),
+    put((*WAITS, "request"), "r1"),
+], ids=["no request", "already declined", "another call has this request"])
+def test_a_wait_must_identify_one_outstanding_call(change: Callable) -> None:
+    with pytest.raises(checks.Refused, match="request|waiting"):
+        thoughts.shown(broken(change), [])
 
 
 def test_a_stored_drawing_is_answered_as_checked():

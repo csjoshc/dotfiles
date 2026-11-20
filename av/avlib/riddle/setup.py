@@ -110,13 +110,15 @@ def _front(note: bytes) -> str | None:
 
 def _block(lines: list[str]) -> _Block | None:
     """The block in the front matter's `lines`, or None when no line is the `riddle:` key."""
-    start = next((at for at, line in enumerate(lines) if _RIDDLE.fullmatch(line)), None)
-    if start is None:
+    starts = [at for at, line in enumerate(lines) if _RIDDLE.fullmatch(line)]
+    if not starts:
         return None
-    last = start
+    start = last = starts[0]
     at_key: dict[str, int] = {}
     values: dict[str, str] = {}
     wrong = [] if lines[start].rstrip(" \t") == "riddle:" else ["something follows riddle: on its line"]
+    if len(starts) > 1:
+        wrong.append("the front matter has more than one riddle: block")
     for at, line in _inside(lines, start):
         last = at
         if line.lstrip(" \t").startswith("#"):
@@ -127,6 +129,8 @@ def _block(lines: list[str]) -> _Block | None:
             wrong.append(str(refusal))
             continue
         if key in KEYS:  # any other key is left alone
+            if key in at_key:
+                wrong.append(f"the setup has more than one {key} line")
             at_key[key], values[key] = at, value
     return _Block(last, at_key, values, wrong[0] if wrong else "")
 

@@ -105,6 +105,10 @@ def _message(given: Any) -> dict[str, Any]:
             if given[mark] is not True:
                 raise checks.Refused(f"a message's {mark} must be true")
             message[mark] = True
+    if ("waiting" in message or "none" in message) and "request" not in message:
+        raise checks.Refused("a waiting or declined message must name a request")
+    if "waiting" in message and "none" in message:
+        raise checks.Refused("a declined message cannot be waiting")
     if "sketch" in given:
         message["sketch"] = _sketch(given["sketch"])
     return message
@@ -151,6 +155,9 @@ def kept(data: Any) -> dict[str, Any]:
     thoughts = [_thought(given) for given in data["thoughts"]]
     if len({thought["id"] for thought in thoughts}) != len(thoughts):
         raise checks.Refused("a thought's id must not be used twice")
+    requests = [m["request"] for thought in thoughts for m in thought["messages"] if m["by"] == "you" and "request" in m]
+    if len(set(requests)) != len(requests):
+        raise checks.Refused("two calls must not name the same request")
     return {"version": 1, "thoughts": thoughts}
 
 
@@ -274,11 +281,11 @@ def reply(data: Any, thought_id: Any, answer: Any, request: Any = "") -> dict[st
 
 
 def none(data: Any, request: Any) -> dict[str, Any]:
-    """riddle has nothing to add to a request. A thought riddle never spoke in is dismissed with it."""
+    """riddle has nothing to add to a request. Dismiss the thought only if riddle never spoke and no request still waits."""
     data = kept(data)
     thought, mine = _answered(data["thoughts"], _request(request))
     mine["none"] = True
-    if all(message["by"] != "riddle" for message in thought["messages"]):
+    if all(message["by"] != "riddle" and not message.get("waiting") for message in thought["messages"]):
         thought["state"] = "dismissed"
     return data
 

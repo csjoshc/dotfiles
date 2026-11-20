@@ -3,6 +3,7 @@ one lock a note. In-process: files under tmp_path and threads."""
 
 import math
 import threading
+from pathlib import Path
 
 import pytest
 from avlib.riddle import checks, store
@@ -74,6 +75,20 @@ def test_a_change_that_raises_leaves_the_file(tmp_path):
 
     assert file.read_bytes() == b'{"count": 1}\n'
     assert [found.name for found in tmp_path.iterdir()] == ["plan.md.riddle.json"]
+
+
+def test_failed_replace_leaves_only_the_previous_revision(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    note = tmp_path / "plan.md"
+    previous = store.write(note, lambda _: {"count": 1})
+
+    def unavailable(*args: object) -> None:
+        raise OSError("replace unavailable")
+
+    monkeypatch.setattr(store.os, "replace", unavailable)
+    with pytest.raises(OSError, match="replace unavailable"):
+        store.write(note, lambda _: {"count": 2})
+    assert store.read(note) == previous
+    assert list(tmp_path.iterdir()) == [store.path(note)]
 
 
 def test_a_stale_revision_is_refused(tmp_path):
