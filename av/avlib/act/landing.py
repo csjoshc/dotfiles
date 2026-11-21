@@ -15,15 +15,17 @@ its branch is deleted on origin, and
 only a branch named for the task (`task/<bead>`), or for a plan's epic the branch its DAG names now
 (plans.branch), which is never origin's default branch; then `fast_forward`: one fast-forward-only pull in the
 project's primary checkout, or a sentence saying why that checkout was left alone. The pull moves a
-branch only forward to what origin holds, and the push deletes only the task's own branch.
+branch only forward to what origin holds, and the push deletes only the task's own branch, named by its full
+ref as its lease is.
 
 A merge that merged tells its listeners last (hooks.ENDED), after the clean-up and the fast-forward, with
 why the worktree stayed; their sentences follow the fast-forward's.
 
 `_outlives` is read here by that name, so a test replaces it on this module. Of the act modules it
-imports press, hooks, plans and lifecycle: the tasks cancelled while starting (`lifecycle._LOCK`, `lifecycle._CANCELLED`)
-and the teardown of a worktree (`_teardown`, which asks `_using`) are lifecycle's, and the branch a plan's
-clean-up may delete is plans'.
+imports press, hooks, plans and lifecycle: the tasks cancelled while starting (`lifecycle._LOCK`, `lifecycle._CANCELLED`),
+the teardown of a worktree (`_teardown`, which asks `_using`) and whether origin still holds a branch
+(`_on_origin`) are lifecycle's, and the branch a plan's clean-up may delete and the rule for a plain branch name
+(`_other_ref`) are plans'.
 """
 
 from __future__ import annotations
@@ -310,17 +312,26 @@ def _deleted_on_origin(project: Path, bead: str, run: runs.Run, head: str, own: 
     """Delete the task's branch on origin after its pull merged at `head`, and say what became of it. Only the
     branch runs.make names for the task is deleted, or `own`, the branch the caller vouches for in its place (a
     plan's, plans.branch), checked as a branch name gh gives is (pulls._BRANCH): a run record is metadata any
-    local process can write, and it must not name origin's default branch here. The lease deletes it only while
-    origin's branch is at `head`: a commit pushed after the merge keeps it."""
+    local process can write, and it must not name origin's default branch here. A name vouched for is asked
+    plans' rule again (plans._other_ref): one git could read as another ref, as `heads/main` or `origin/main`,
+    is no plain branch, and nothing is deleted for it. The push names the branch's full ref and its lease the
+    same one, so the lease guards the one ref the push can delete: a short name is whatever ref git fits it
+    to, a tag or a notes ref where origin holds no branch of it. The lease deletes the branch only while
+    origin has it at `head`: a commit pushed after the merge keeps it."""
     branch, task = run.branch, own or runs.BRANCH + bead
     if branch != task or not pulls._BRANCH.fullmatch(branch):
         return f"Nothing was deleted on origin: {branch!r} is not the task's branch, {task}."
-    push = ["git", "push", f"--force-with-lease=refs/heads/{branch}:{head}", "origin", "--delete", branch]
+    if own and (why := plans._other_ref(project, branch)):
+        return f"Nothing was deleted on origin: the branch {branch} {why}."
+    ref = f"refs/heads/{branch}"
+    push = ["git", "push", f"--force-with-lease={ref}:{head}", "origin", "--delete", ref]
     status, said = _said(project, push, FETCH_TIMEOUT)
     if status == 0:
         return f"The branch {branch} was deleted on origin."
-    if "remote ref does not exist" in said:  # GitHub deletes a merged pull's branch itself when the repo says so
-        return f"The branch {branch} was gone from origin already."
-    if "stale info" in said:  # the lease: origin's branch is no longer at the merged head
+    if "stale info" not in said:
+        return f"The branch {branch} was not deleted on origin: {_words(' '.join(said.split()))}."
+    # The lease refused: origin's branch is not at the merged head. Of a ref named in full git says that of one
+    # that is gone too, as when GitHub deletes a merged pull's branch itself, so origin is asked which it is.
+    if lifecycle._on_origin(project, branch):
         return f"The branch {branch} was not deleted on origin: it holds commits pushed after the merge."
-    return f"The branch {branch} was not deleted on origin: {_words(' '.join(said.split()))}."
+    return f"The branch {branch} was gone from origin already."

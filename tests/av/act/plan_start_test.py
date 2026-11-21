@@ -399,7 +399,7 @@ def test_a_merged_plan_loses_its_branch_here_and_on_origin(tracker: Tracker, hos
     assert f"The worktree at {feature.worktree} was removed and its branch {BRANCH} deleted." in answer.said
     assert f"The branch {BRANCH} was deleted on origin." in answer.said
     assert host.agents == {} and host.worktrees == {} and BRANCH not in host.branches and BRANCH not in host.origin
-    assert deletes(host) == [["git", "push", f"--force-with-lease=refs/heads/{BRANCH}:{HEAD}", "origin", "--delete", BRANCH]]
+    assert deletes(host) == [["git", "push", f"--force-with-lease=refs/heads/{BRANCH}:{HEAD}", "origin", "--delete", f"refs/heads/{BRANCH}"]]
 
 
 @pytest.mark.parametrize(("names_main", "main"), [("the run", "main"), ("the run and the DAG", "main"), ("the run and the DAG", "Main")],

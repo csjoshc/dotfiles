@@ -239,7 +239,7 @@ def test_a_merge_from_the_shell_says_what_it_cleaned_up(servers, tmp_path, monke
     assert f"The worktree at {worktree} was removed and its branch task/p-1 deleted." in said
     assert "The branch task/p-1 was deleted on origin." in said
     pushes = [argv for _, argv in gh.calls if argv[:2] == ["git", "push"]]
-    assert pushes == [["git", "push", f"--force-with-lease=refs/heads/task/p-1:{HEAD}", "origin", "--delete", "task/p-1"]]
+    assert pushes == [["git", "push", f"--force-with-lease=refs/heads/task/p-1:{HEAD}", "origin", "--delete", "refs/heads/task/p-1"]]
 
 
 def test_a_merge_not_posted_by_the_pages_own_shell_merges_nothing(servers, tmp_path, monkeypatch):
