@@ -9,12 +9,10 @@ import { el, on, watch } from "./dom.js";
 // The toggle's `title` while the file may be edited. It names the key, as Comment's names `c`.
 const TITLE = "Edit a block of the doc in place (e)";
 
-// Where the two nodes sit, and no more: their look is the shell's shared button and status line.
-// The one state the shared button has no hook for is a disabled control that stays in the Tab
-// order, so that state takes the shared look of a disabled button here.
+// Where the two nodes sit, and no more: their look is the shell's shared button and status line,
+// which styles aria-disabled as it styles :disabled.
 const RULES = `
 #av-edit { margin-left: var(--space-1); }
-#av-edit[aria-disabled="true"] { opacity: .6; cursor: default; filter: none; }
 #av-edit-status { margin: var(--space-2) var(--space-3); }
 `;
 

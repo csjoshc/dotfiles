@@ -103,7 +103,7 @@ def _css() -> str:
   background: var(--bg); color: var(--fg); border: 1px solid var(--s0); border-radius: var(--radius-2); cursor: pointer;
   font: inherit; font-size: var(--type-small); font-weight: 500; line-height: 1; white-space: nowrap; }}
 .av-button[data-variant="primary"] {{ background: var(--btn); border-color: var(--btn); color: var(--on-btn); }}
-.av-button:hover:not(:disabled) {{ filter: brightness(.94); }}
+.av-button:hover:not(:disabled):not([aria-disabled="true"]) {{ filter: brightness(.94); }}
 /* Pending: the page sets aria-busy="true", says so in words, as the label ("Sending…") and in its status line,
    which a screen reader reads out, and takes no press until it is over. Not disabled, so the keyboard's focus stays. */
 .av-button[aria-busy="true"] {{ cursor: progress; }}
@@ -112,7 +112,8 @@ def _css() -> str:
   border: 1px solid var(--s0); border-radius: var(--radius-2);
   font: inherit; font-size: var(--type-body); line-height: var(--line-body); }}
 .av-button:focus-visible, .av-field:focus-visible {{ outline: 2px solid var(--accent); outline-offset: 2px; }}
-.av-button:disabled, .av-field:disabled {{ opacity: .6; cursor: default; }}
+/* aria-disabled is the same look on a button that must keep its place in the Tab order. */
+.av-button:disabled, .av-button[aria-disabled="true"], .av-field:disabled {{ opacity: .6; cursor: default; }}
 /* A line of status: role="status" for progress and what went right, role="alert" for a refusal, which is
    data-state="error" and says in words what to do next: the red border is never its only sign. */
 .av-status {{ margin: 0; padding: var(--space-2); border: 1px solid var(--s0); border-radius: var(--radius-2);
@@ -203,6 +204,10 @@ def _css() -> str:
 #av-status {{ flex: 1; min-width: 0; padding: 0 6px; font-size: 12px; line-height: 1.35; color: var(--ink2); }}
 #av-status.av-on::before {{ content: ""; display: inline-block; width: 6px; height: 6px; margin-right: 6px;
   border-radius: 50%; background: var(--ok); vertical-align: 1px; }}
+/* With the Edit toggle beside Comment the row can be too narrow for the status's words: they stand on
+   the row under the buttons then, on one line. A head that holds no Edit toggle is the row it was. */
+#av-head:has(#av-edit) {{ flex-wrap: wrap; }}
+#av-head:has(#av-edit) #av-status {{ order: 1; flex-basis: 12em; }}
 /* One shape for every button with words that is not the shared one yet (.av-button, which Send is):
    outlined, and filled for the one that sends, adds or confirms. */
 :is(#av-comment, #av-drafts, #av-merge, #av-start-task, #av-cancel-task, #av-reply-task, #av-new-task, #av-passkey) button, #av-pick {{ flex: none; height: 28px; padding: 0 10px;
