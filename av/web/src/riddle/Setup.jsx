@@ -4,7 +4,7 @@
 import "./Setup.css";
 
 import { Menu } from "@base-ui/react/menu";
-import { useSyncExternalStore } from "react";
+import { useLayoutEffect, useSyncExternalStore } from "react";
 
 import * as words from "../../../client/riddle/words.js";
 import { Help } from "./Help.jsx";
@@ -148,8 +148,35 @@ function pressedHere(pressed) {
   if (name === "Enter" || name === " ") pressed.stopPropagation();
 }
 
+// The region the server sends for the setup bar.
+const REGION = "rd-setup";
+
+// The setup bar is fixed at the window's top, so the page is told how tall it is: the page's text
+// starts under it, and a control that takes the keys is scrolled clear of it.
+function useHeightTold() {
+  useLayoutEffect(() => {
+    const region = document.getElementById(REGION);
+    if (!region) return undefined;
+    const root = document.documentElement;
+    const measure = () => {
+      const height = `${region.getBoundingClientRect().height}px`;
+      root.style.setProperty("--rd-setup", height);
+      root.style.scrollPaddingTop = height;
+    };
+    measure();
+    const watched = new ResizeObserver(measure);
+    watched.observe(region);
+    return () => {
+      watched.disconnect();
+      root.style.removeProperty("--rd-setup");
+      root.style.scrollPaddingTop = "";
+    };
+  }, []);
+}
+
 export function Setup() {
   const state = useRiddle();
+  useHeightTold();
   return (
     <div className="rd-setup">
       <div className="rd-setup-what">

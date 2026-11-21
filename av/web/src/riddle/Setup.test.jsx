@@ -340,3 +340,24 @@ describe("the keyboard on the setup bar's controls", () => {
     expect(heard).toEqual(["/", "x", "ArrowLeft"]);
   });
 });
+
+describe("how tall the setup bar is", () => {
+  it("tells the page while it is drawn, so text starts under it and a focused control is scrolled clear, and no longer after", () => {
+    vi.spyOn(Element.prototype, "getBoundingClientRect").mockReturnValue({ height: 48 });
+    const root = document.documentElement;
+
+    const { unmount } = renderView(Setup, { region: "rd-setup" });
+    expect(root.style.getPropertyValue("--rd-setup")).toBe("48px");
+    expect(root.style.scrollPaddingTop).toBe("48px");
+
+    unmount();
+    expect(root.style.getPropertyValue("--rd-setup")).toBe("");
+    expect(root.style.scrollPaddingTop).toBe("");
+  });
+
+  it("tells nothing on a page that has no region for it", () => {
+    renderView(Setup);
+
+    expect(document.documentElement.style.getPropertyValue("--rd-setup")).toBe("");
+  });
+});
