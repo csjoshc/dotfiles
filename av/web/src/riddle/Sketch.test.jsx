@@ -235,10 +235,10 @@ describe("a drawing", () => {
     expect([queryByRole("button"), queryByText(/^Step/)]).toEqual([null, null]);
   });
 
-  it("shows a step with no caption as an image with an empty name and no line under it", () => {
+  it("names a step with no caption as a drawing, with no line under it", () => {
     const { container } = draw(drawing(""));
 
-    expect(container.querySelector("img")).toHaveAttribute("alt", "");
+    expect(container.querySelector("img")).toHaveAttribute("alt", "A drawing by riddle");
     expect(container.querySelector("figcaption")).toBeNull();
   });
 

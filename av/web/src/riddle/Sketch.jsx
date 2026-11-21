@@ -204,6 +204,9 @@ function followTheme(changed) {
 
 // A drawing is one image a step, made by the server in each theme's inks: the page shows the step's
 // image in the theme it is in, and asks for the other one's when the theme changes.
+// What a drawing with no caption is called, so its image is never one with nothing said of it.
+const DRAWING = "A drawing by riddle";
+
 function Drawing({ sketch }) {
   const { api } = usePage();
   const theme = useSyncExternalStore(followTheme, themeNow);
@@ -214,7 +217,7 @@ function Drawing({ sketch }) {
   return (
     <div className="rd-sketch">
       <figure className="rd-figure">
-        <img className="rd-drawing" src={api.drawingUrl(step.src[theme])} alt={step.caption} loading="lazy" decoding="async" />
+        <img className="rd-drawing" src={api.drawingUrl(step.src[theme])} alt={step.caption || DRAWING} loading="lazy" decoding="async" />
         {step.caption && <figcaption aria-live="polite">{step.caption}</figcaption>}
       </figure>
       {steps.length > 1 && <Steps at={at} count={steps.length} go={setAt} />}

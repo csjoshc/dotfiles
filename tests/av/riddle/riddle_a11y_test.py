@@ -53,18 +53,6 @@ STRUCTURE = r"""(() => {
 HEADINGS = '[...document.querySelectorAll("h1, h2, h3, h4, h5, h6")].filter((h) => rq.shown(h) && !h.closest("[aria-hidden=true]")).map((h) => Number(h.tagName[1]))'
 # What was read, by the window's width.
 READ: dict[int, dict] = {}
-FAINT_IN_LIGHT = (
-    "bug: in the light theme a card's dim words are fainter than 4.5:1 against what is behind them: Resolved, Waiting"
-    " for riddle and the dismissed list's summary at 4.37:1, Step n of m under a sketch at 4.06:1; text needs 4.5:1"
-)
-LOW_BUTTONS = (
-    "bug: every button of a card is 21 px high (Show passage, Reply, Resolve, Reopen, Dismiss, Show, and Back and"
-    " Next under a sketch); a control should be 24 px each way, as the bar's and the setup's are"
-)
-NO_ALT = (
-    "bug: a drawing with no steps is shown as an image whose alt is empty and with no caption, so a reader's software"
-    " is told nothing is there; the image should say what it is (the drawing's title, or that it is a drawing)"
-)
 
 def in_each_theme(riddle, question):
     """What the page answers `question` in the light theme and in the dark one: the page is left light."""
@@ -222,7 +210,7 @@ def test_who_spoke_a_line_is_a_word_of_the_line(page_at, width):
         assert line["made"] == ["none", "none", "none"], line
 
 
-@pytest.mark.parametrize("media", [pytest.param("light", marks=pytest.mark.xfail(strict=True, reason=FAINT_IN_LIGHT)), "dark"])
+@pytest.mark.parametrize("media", ["light", "dark"])
 @pytest.mark.parametrize("width", WIDTHS)
 def test_the_pages_words_stand_out_from_what_is_behind_them(page_at, width, media):
     faint = too_faint(page_at(width), media, shared=False)
@@ -238,7 +226,6 @@ def test_the_controls_av_has_not_styled_yet_stand_out_too(page_at, width, media)
     assert not faint, "\n".join(faint)
 
 
-@pytest.mark.xfail(strict=True, reason=LOW_BUTTONS)
 @pytest.mark.parametrize("width", WIDTHS)
 def test_every_control_is_24_px_wide_and_high_at_least(page_at, width):
     found = [one for state in page_at(width)["controls"].values() for one in state]
@@ -246,7 +233,6 @@ def test_every_control_is_24_px_wide_and_high_at_least(page_at, width):
     assert not small, "\n".join(small)
 
 
-@pytest.mark.xfail(strict=True, reason=NO_ALT)
 def test_a_drawing_with_no_steps_says_in_words_that_it_is_there(riddle):
     drawing = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 200 80"><title>Two lists crossed</title><rect x="10" y="10" width="60" height="20" fill="var(--wash)"/></svg>'
     riddle.say({"text": "As a picture.", "quote": INDEX, "sketch": {"kind": "drawing", "svg": drawing}})
@@ -254,7 +240,8 @@ def test_a_drawing_with_no_steps_says_in_words_that_it_is_there(riddle):
     riddle.wait('document.querySelector("#rd-margin .rd-card img")?.naturalWidth > 0', "the drawing's image")
     alt, words = riddle.js('[document.querySelector("#rd-margin img").getAttribute("alt"), document.querySelector("#rd-margin .rd-sketch").innerText.trim()]')
     assert (alt or "").strip() or words, "the image has no alt and no words beside it"
-    assert "image" in [role for role, _ in tree(riddle)]
+    # An image has no number in the snapshot's list of what can be acted on, so the tree's own text is read.
+    assert f'image "{alt}"' in riddle.page("snapshot")["snapshot"]
 
 
 def test_two_amounts_of_a_chart_that_differ_are_written_differently(riddle):
