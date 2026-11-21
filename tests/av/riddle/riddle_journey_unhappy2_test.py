@@ -108,8 +108,14 @@ def test_a_passage_at_the_cap_is_called_on_and_one_character_past_it_is_refused_
     riddle.note.write_text(f"{NOTE}\n{at_cap}\n\n{at_cap}s\n")
     opened(riddle)
     add(riddle, "A draft that waits")
-    # By the keys: End goes to the note's last block, which is one character too long, and Enter calls on it.
+    # By the keys. After the click on Add the note's keys are the page's own until Enter starts them:
+    # Enter opens the calls of the first block and Esc puts them away. Then End goes to the note's
+    # last block, which is one character too long, and Enter calls on it.
     riddle.js('document.querySelector(".av-doc").focus()')
+    riddle.page("press", "Enter")
+    riddle.wait(MENU_OPEN, "the calls of the first block")
+    riddle.page("press", "Escape")
+    riddle.wait(f"!({MENU_OPEN})", "the calls put away")
     riddle.page("press", "End")
     riddle.page("press", "Enter")
     riddle.wait(f'{STORE}.status === {json.dumps(QUOTE_OVER)}', "the page to say the passage is too long")
