@@ -16,9 +16,12 @@
 //                   {kind: "passage", quote, prefix, suffix, lines} or {kind: "thought", id}
 //   drafts          the calls that wait for Send, as turn.js makes them
 //   sending         a turn is under way
-//   alert           what went wrong, "" when nothing did
-//   alertOf         what the alert is of: "turn" (a Send), "press" (a press on a thought) or "draft"
-//                   (a draft the turn had no room for); "" with no alert
+//   alerts          what went wrong and still stands, oldest first, one of a kind at most:
+//                   {of, said}, where `of` is "turn" (a Send, with the `ids` of the drafts it
+//                   posted), "press" (a press on a thought, or an export) or "draft" (a draft the
+//                   turn had no room for)
+//   alert           the sentence the bar shows: the newest of `alerts`, "" with none. When that
+//                   one is taken back, the one before it shows again
 //   status          everything else av says; the two never share a line
 //   saidAt          how many sentences the status has said: one said twice in a row is counted
 //                   twice, so a view can tell it was said again
@@ -34,29 +37,31 @@
 // than its answer, and a revision cannot tell: it is a hash, which says equal or not and never
 // which is newer. So a caller reads `store.get().gen` just before it sends a request and puts that
 // number in the answer's action as `gen`. An answer whose `gen` is no longer the state's replaces
-// no thought, and the rest of it is taken. `sent` and `unanswered` name in `ids` the drafts their
-// turn posted.
+// no thought, and the rest of it is taken. `sent`, `refused` and `unanswered` name in `ids` the
+// drafts their turn posted.
 // A live event counts though its thoughts are as the ones held, so `thoughts` and `doc` always
 // answer a new state.
 //
-// An alert goes with the next Send, and before that when what it is of went right after all: a
-// press's when a press works, a draft's when a draft is taken, a turn's when thoughts arrive that
-// hold a draft of it as filed. The one alert a Send leaves is its own: `sending` says in `left`
-// that its turn was full and goes without the text typed, and the alert that says so stays while
-// the turn is under way. Sent, the turn is full no longer: `sent` takes the alert back and, with
-// `left`, says in the status that the text in the field was left out.
+// An alert goes with the next Send, and before that when what it is of stands no longer: a
+// press's when a press works, a draft's when a draft is taken or the turn holds fewer than it did,
+// a turn's when no draft of that turn waits any more (each was filed, as thoughts that arrive
+// show, or removed). Alerts of different kinds are held apart, so one that goes takes no other
+// with it: what a Send was answered with shows again once the press that was refused over it
+// works. The one alert a Send leaves is its own: `sending` says in `left` that its turn was full
+// and goes without the text typed, and the alert that says so stays while the turn is under way.
+// Sent, the turn is full no longer: the alert goes with its drafts and, with `left`, `sent` says
+// in the status that the text in the field was left out.
 
 import { isDraft } from "./turn.js";
 import * as words from "./words.js";
 
 const NOTE = Object.freeze({ kind: "note" });
-const NO_ALERT = Object.freeze({ alert: "", alertOf: "" });
 
 /** The state of a page that has loaded nothing yet. */
 export function initial() {
   return {
     layout: "riddle", thoughts: [], rev: "", gen: 0, drawn: 0, setup: null, said: "", agentConnected: null,
-    target: NOTE, drafts: [], sending: false, ...NO_ALERT, status: "", saidAt: 0, undo: null, lit: null, shown: [], fresh: [],
+    target: NOTE, drafts: [], sending: false, alert: "", alerts: [], status: "", saidAt: 0, undo: null, lit: null, shown: [], fresh: [],
   };
 }
 
@@ -71,12 +76,39 @@ function same(one, other) {
   return keys.every((key) => Object.hasOwn(other, key) && same(one[key], other[key]));
 }
 
+// The alerts but for the one of a kind.
+const without = (alerts, of) => alerts.filter((one) => one.of !== of);
+
+// The alerts with one more, {of, said} and for a turn's its `ids`: it is the newest, and takes the
+// place of the one of its kind. One with no sentence only takes that one back.
+function alerting(alerts, alert) {
+  return alert.said ? [...without(alerts, alert.of), alert] : without(alerts, alert.of);
+}
+
+// The alerts that still stand when the drafts were `before` and are `drafts`. That a turn is full
+// stands while it holds as many drafts as it did. What a Send was answered with stands while a
+// draft of its turn waits: with each one filed or removed, nothing is left to send again.
+function standing(alerts, before, drafts) {
+  const waiting = new Set(drafts.map((draft) => draft.id));
+  return alerts.filter((one) => {
+    if (one.of === "draft") return drafts.length >= before.length;
+    return one.of !== "turn" || one.ids.some((id) => waiting.has(id));
+  });
+}
+
 // The state with `changes`. A value that is as the one held is no change, and with none the answer
-// is the state it was given: a listener is told of a change and of nothing else. A sentence for the
-// status is counted here, whichever action said it, so the one held said again is a change too.
+// is the state it was given: a listener is told of a change and of nothing else. What follows
+// from a change is set here, so no action can forget it: the alerts are those that still stand
+// with the drafts as they are now, the bar shows the newest of them, and a sentence for the
+// status is counted, so the one held said again is a change too.
 function put(state, changes) {
-  const said = changes.status ? { ...changes, saidAt: state.saidAt + 1 } : changes;
-  const differing = Object.entries(said).filter(([key, value]) => !same(state[key], value));
+  const next = { ...changes };
+  if (changes.alerts || changes.drafts) {
+    next.alerts = standing(changes.alerts ?? state.alerts, state.drafts, changes.drafts ?? state.drafts);
+    next.alert = next.alerts.at(-1)?.said ?? "";
+  }
+  if (changes.status) next.saidAt = state.saidAt + 1;
+  const differing = Object.entries(next).filter(([key, value]) => !same(state[key], value));
   return differing.length ? { ...state, ...Object.fromEntries(differing) } : state;
 }
 
@@ -144,22 +176,13 @@ function leftBy(state, there, drafts = state.drafts, said = "") {
 // The state when thoughts arrive, with the `changes` their action makes beside them. They were
 // read, so nothing says they could not be. What pointed at a thought that is not there any more
 // is left as `leftBy` says. A draft the note holds a message of was filed, though its answer never
-// reached the page (a reload, a dropped connection), so it is not listed to be sent again, and the
-// alert that told the owner to send its turn again is taken back.
+// reached the page (a reload, a dropped connection), so it is not listed to be sent again. With
+// the last draft of a turn gone that way, the alert that told the owner to send it again goes too.
 function arrived(state, thoughts, rev, changes = {}) {
   const shown = shownIn(state, thoughts);
   const filed = filedIn(thoughts);
-  const waiting = changes.drafts ?? state.drafts;
-  const unfiled = waiting.filter((draft) => !filed.has(draft.id));
-  return put(state, {
-    ...changes,
-    thoughts,
-    rev,
-    said: "",
-    shown,
-    ...(unfiled.length < waiting.length && state.alertOf === "turn" && NO_ALERT),
-    ...leftBy(state, thereIn(thoughts, shown), unfiled, changes.status),
-  });
+  const unfiled = (changes.drafts ?? state.drafts).filter((draft) => !filed.has(draft.id));
+  return put(state, { ...changes, thoughts, rev, said: "", shown, ...leftBy(state, thereIn(thoughts, shown), unfiled, changes.status) });
 }
 
 // The state after a live event brought thoughts. It is counted though they are as the ones held:
@@ -212,13 +235,15 @@ export function reduce(state, action) {
       return put(state, { target: NOTE });
     case "draft":
       // The most drafts of a turn is the caller's number: this file holds no cap of its own.
-      if (state.drafts.length >= action.limit) return put(state, { alert: words.full(action.limit), alertOf: "draft" });
+      if (state.drafts.length >= action.limit) return put(state, { alerts: alerting(state.alerts, { of: "draft", said: words.full(action.limit) }) });
       // One that is taken answers the alert of one that found no room.
       return put(state, {
         drafts: marked([...state.drafts, action.draft], thereIn(state.thoughts, state.shown)),
-        ...(state.alertOf === "draft" && NO_ALERT),
+        alerts: without(state.alerts, "draft"),
       });
     case "undraft":
+      // With one draft fewer the turn has room, and a turn none of whose drafts is left has
+      // nothing to send again: `put` takes back the alert that said otherwise.
       return put(state, { drafts: state.drafts.filter((draft) => draft.id !== action.id) });
     case "drafts": {
       // What storage held may be anything: only what is a draft is taken, and the bar is put back
@@ -234,10 +259,13 @@ export function reduce(state, action) {
       // typed (`left`): the bar stays on what that text is on, for it is still in the field. What
       // went wrong before this Send is cleared; what this Send itself left out was said just now,
       // and stays.
-      return put(state, { sending: true, ...(action.left ? null : { target: NOTE, ...NO_ALERT }) });
+      return put(state, {
+        sending: true,
+        ...(action.left ? { alerts: state.alerts.filter((one) => one.of === "draft") } : { target: NOTE, alerts: [] }),
+      });
     case "sent": {
       // The turn's drafts are gone from the list, so a turn that was full is full no longer and
-      // the alert that said so is taken back. When this Send itself went without the text typed
+      // `put` takes back the alert that said so. When this Send itself went without the text typed
       // (`left`), what is true now is said with what was sent: the text is still in the field.
       const ids = new Set(action.ids);
       const says = action.left ? words.sentWithout : words.sent;
@@ -246,29 +274,22 @@ export function reduce(state, action) {
         drafts: state.drafts.filter((draft) => !ids.has(draft.id)),
         sending: false,
         status: says(action.ids.length, action.agentConnected),
-        ...(state.alertOf === "draft" && NO_ALERT),
       });
     }
+    // What a Send was answered with is said while a draft of its turn still waits to be sent
+    // again (`put`). Thoughts that arrived while the turn was under way may hold every one as
+    // filed: the answer was lost and the turn was not.
     case "refused":
-      return put(state, { sending: false, alert: action.said, alertOf: "turn" });
-    case "unanswered": {
-      // Said while a draft of the turn still waits to be sent again. Thoughts that arrived while
-      // the turn was under way may hold every one as filed: the answer was lost and the turn was not.
-      const ids = new Set(action.ids);
-      const kept = state.drafts.some((draft) => ids.has(draft.id));
-      return put(state, { sending: false, ...(kept && { alert: words.unanswered(), alertOf: "turn" }) });
-    }
+      return put(state, { sending: false, alerts: alerting(state.alerts, { of: "turn", said: action.said, ids: action.ids }) });
+    case "unanswered":
+      return put(state, { sending: false, alerts: alerting(state.alerts, { of: "turn", said: words.unanswered(), ids: action.ids }) });
     case "pressed":
       // A press says nothing in the status and takes back what was there. That a thought was
       // dismissed is said once, by the margin, beside the Undo that `undo` is for. What a press
       // before it was refused with goes too: the alert of a turn or of a draft is not its to take.
-      return answered(state, action, {
-        undo: action.undo ?? null,
-        status: "",
-        ...(state.alertOf === "press" && NO_ALERT),
-      });
+      return answered(state, action, { undo: action.undo ?? null, status: "", alerts: without(state.alerts, "press") });
     case "press-refused":
-      return put(state, { alert: action.said, alertOf: "press" });
+      return put(state, { alerts: alerting(state.alerts, { of: "press", said: action.said }) });
     case "lit":
       return put(state, { lit: action.id ?? null });
     case "unshow": {

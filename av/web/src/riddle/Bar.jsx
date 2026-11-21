@@ -213,7 +213,7 @@ export function Bar() {
     const answer = await api.turn(turn.bodyOf(going).calls);
     const ids = going.map((draft) => draft.id);
     if (answer.ok) store.send({ type: "sent", gen, ids, left, thoughts: answer.thoughts, rev: answer.rev, agentConnected: answer.agentConnected });
-    else if (answer.said) store.send({ type: "refused", said: answer.said });
+    else if (answer.said) store.send({ type: "refused", said: answer.said, ids });
     else store.send({ type: "unanswered", ids });
   };
 
