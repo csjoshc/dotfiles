@@ -1,4 +1,4 @@
-// The board client's entry: the layout and tokens every component reads, then App.
+// The board client's entry: the board's layout, then App. The tokens every component reads are the shell's.
 import { createRoot } from "react-dom/client";
 import "./board.css";
 import { App } from "./App.jsx";

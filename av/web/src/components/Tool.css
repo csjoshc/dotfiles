@@ -1,4 +1,4 @@
-/* The header tool and its tooltip. Sizes come from board.css's tokens and colours from the palette. */
+/* The header tool and its tooltip. Sizes come from the shell's scale and colours from the palette. */
 .tool {
   display: inline-flex;
   align-items: center;
