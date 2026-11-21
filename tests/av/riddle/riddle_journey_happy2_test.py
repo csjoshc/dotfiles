@@ -220,7 +220,6 @@ def test_a_question_typed_on_a_passage_is_still_on_that_passage_after_a_reload(r
     assert owner.said(riddle) == [(P50, "you", question, "ask", True)]
 
 
-@pytest.mark.xfail(strict=True, reason="bug: Esc in the bar's field leaves the keyboard in the field; it should go back to where it was before / took it to the bar")
 def test_esc_in_the_bar_gives_the_keyboard_back_to_where_slash_took_it_from_and_keeps_what_was_typed(riddle):
     owner.start(riddle)
     keys_until(riddle, "Tab", "the note")

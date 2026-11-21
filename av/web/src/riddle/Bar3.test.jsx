@@ -135,3 +135,61 @@ describe("what the bar takes back", () => {
     expect(queryAllByRole("listitem")).toEqual([]);
   });
 });
+
+describe("Esc in the field", () => {
+  // A control of the page that is not the bar's, as the note or a card's button is.
+  function elsewhere() {
+    const other = document.body.appendChild(document.createElement("button"));
+    other.textContent = "Elsewhere";
+    return other;
+  }
+
+  it("gives the keyboard back to where / took it from, and keeps what was typed", async () => {
+    const { user, field } = bar();
+    const other = elsewhere();
+    other.focus();
+
+    await user.keyboard("/");
+    expect(field).toHaveFocus();
+    await user.keyboard("Kept for later{Escape}");
+
+    expect(other).toHaveFocus();
+    expect(field).toHaveValue("Kept for later");
+  });
+
+  it("leaves the keyboard in the field when a click put it there", async () => {
+    const { user, field } = bar();
+    elsewhere();
+
+    await user.click(field);
+    await user.keyboard("typed{Escape}");
+
+    expect(field).toHaveFocus();
+    expect(field).toHaveValue("typed");
+  });
+
+  it("forgets where / came from once the field has lost the keyboard", async () => {
+    const { user, field } = bar();
+    const other = elsewhere();
+    other.focus();
+    await user.keyboard("/");
+    await user.click(other);
+
+    await user.click(field);
+    await user.keyboard("{Escape}");
+
+    expect(field).toHaveFocus();
+  });
+
+  it("stays in the field when what / came from is gone from the page", async () => {
+    const { user, field } = bar();
+    const other = elsewhere();
+    other.focus();
+    await user.keyboard("/");
+    other.remove();
+
+    await user.keyboard("{Escape}");
+
+    expect(field).toHaveFocus();
+  });
+});

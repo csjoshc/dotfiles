@@ -87,6 +87,7 @@ export function Bar() {
   const { store, api, limits, key, keptText } = usePage();
   const state = useRiddle();
   const field = useRef(null);
+  const cameFrom = useRef(null); // what had the keyboard when `/` took it to the field
 
   // The drafts, the field's text and what the bar is on as they are now, kept for a reload. Read
   // from the store and the field when it runs, so a write that was put off keeps what is there then.
@@ -155,6 +156,8 @@ export function Bar() {
       if (at.closest?.("input, textarea, select") || at.isContentEditable) return;
       // Prevented, or the key would be typed into the field it just reached.
       event.preventDefault();
+      // Where the keyboard was, so Esc in the field can give it back.
+      cameFrom.current = document.activeElement;
       field.current?.focus();
     };
     document.addEventListener("keydown", slash);
@@ -220,7 +223,13 @@ export function Bar() {
 
   const keyed = (event) => {
     // Esc is the page's, wherever focus is. Every other key typed here is the field's alone.
-    if (event.key === "Escape") return;
+    if (event.key === "Escape") {
+      // The keyboard goes back to where `/` took it from, if that is still on the page; what was typed stays.
+      const back = cameFrom.current;
+      cameFrom.current = null;
+      if (back?.isConnected && back !== document.body) back.focus();
+      return;
+    }
     event.stopPropagation();
     if (event.key === "Enter" && (event.metaKey || event.ctrlKey)) {
       event.preventDefault();
@@ -256,6 +265,9 @@ export function Bar() {
           rows={1}
           defaultValue={keptText}
           onKeyDown={keyed}
+          onBlur={() => {
+            cameFrom.current = null;
+          }}
         />
         <button
           type="button"
