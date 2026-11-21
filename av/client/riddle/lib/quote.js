@@ -6,6 +6,15 @@
 // blocks a thought's lines name.
 
 const WORD = /[\p{L}\p{N}]/u;
+// Combining marks, read from where a match ends: an accent written after its letter is no letter.
+const MARKS = /\p{M}*/uy;
+
+// Where what ends at `end` in text ends once the combining marks that follow it are taken, as the
+// server's rule takes them (`_with_marks` in av/avlib/riddle/anchor.py).
+function withMarks(text, end) {
+  MARKS.lastIndex = end;
+  return end + MARKS.exec(text)[0].length;
+}
 
 /** The letters and digits of text, lower-cased, with where each one starts and ends in the text. */
 export function lettersOf(text) {
@@ -28,7 +37,10 @@ export function lettersOf(text) {
   return out;
 }
 
-/** Where a quote sits in the page's texts, as [{leaf, start, end}] in reading order; null when it is not there. */
+/**
+ * Where a quote sits in the page's texts, as [{leaf, start, end}] in reading order; null when it is
+ * not there. A part ends after the combining marks that follow its last letter.
+ */
 export function locate(texts, quote) {
   const want = lettersOf(quote).string;
   const all = texts.map(lettersOf);
@@ -39,7 +51,7 @@ export function locate(texts, quote) {
   all.forEach((one, leaf) => {
     const low = Math.max(first, base);
     const high = Math.min(first + want.length, base + one.string.length);
-    if (low < high) found.push({ leaf, start: one.from[low - base], end: one.to[high - 1 - base] });
+    if (low < high) found.push({ leaf, start: one.from[low - base], end: withMarks(texts[leaf], one.to[high - 1 - base]) });
     base += one.string.length;
   });
   return found;

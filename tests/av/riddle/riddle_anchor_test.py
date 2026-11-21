@@ -1,7 +1,9 @@
 """riddle/anchor.py: the note's words as av's page shows them, and where a quote stands in them.
 Pure: the HTML is what cmark-gfm renders the sample note to, kept here as a string."""
 
+import json
 import time
+from pathlib import Path
 
 import pytest
 from avlib.riddle import anchor
@@ -103,7 +105,7 @@ BLOCKS = [
     Block("14", "A naïve café plan cut 180 ms to 120 ms."),
 ]
 # Each quote and the lines it is found on, None when it is not found. The page's unit carries the
-# same cases (av/web/src/riddle/lib/quote.test.js): a change here is a change there.
+# same cases (tests/av/riddle/client/quote.test.mjs): a change here is a change there.
 CASES = {
     "p50 latency dropped": "9",
     "P50 Latency, dropped!": "9",
@@ -133,6 +135,35 @@ def test_a_quote_across_blocks_names_all_their_lines():
 
 def test_found_words_are_the_notes_own():
     assert anchor.find(BLOCKS, "P50 LATENCY, dropped") == Found("9", "p50 latency dropped")
+
+
+def test_found_words_end_with_the_combining_marks_of_their_last_letter():
+    # "é" written as e and a combining acute: the mark is no letter, and it is part of the one before it.
+    blocks = anchor.shown(
+        '<p data-sourcepos="3:1-3:40">Over cafe\u0301 man\u0303ana, then.</p>\n'
+        '<p data-sourcepos="5:1-5:17">सब को नमस्ते कहा।</p>'
+    )
+    for quote in ("Over cafe\u0301", "cafe\u0301 man\u0303ana", "को नमस्ते"):
+        found = anchor.find(blocks, quote)
+        assert found is not None and found.words == quote, ascii(quote)
+        assert anchor.find(blocks, found.words) == found, ascii(quote)
+    # The marks never decide, and the note's own are answered: here the quote has none.
+    assert anchor.find(blocks, "OVER CAFE", "3") == Found("3", "Over cafe\u0301")
+    # The last letter ends its block, and a mark of the block after it is not taken.
+    ends = [Block("7", "A cafe"), Block("8", "\u0301 plan")]
+    assert anchor.find(ends, "cafe") == Found("7", "cafe")
+
+
+# The cases the page's rule is held to as well: tests/av/riddle/client/quote.test.mjs reads the same
+# file. Each text is one block, on the line of its number.
+SHARED = json.loads((Path(__file__).parent / "client" / "quote_cases.json").read_text())
+
+
+@pytest.mark.parametrize("case", SHARED, ids=[case["why"] for case in SHARED])
+def test_the_server_finds_what_the_page_finds(case):
+    blocks = [Block(f"{line}", text) for line, text in enumerate(case["texts"], 1)]
+    found = anchor.find(blocks, case["quote"])
+    assert (found and [found.lines, found.words]) == case["found"]
 
 
 def test_a_quote_copied_from_the_source_is_found():

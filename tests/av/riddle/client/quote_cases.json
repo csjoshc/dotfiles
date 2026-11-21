@@ -1,0 +1,62 @@
+[
+  {
+    "why": "a quote is matched by its letters and digits, whatever its case, spacing and punctuation",
+    "texts": ["The new search is faster because p50 latency dropped & held.", "First item with code"],
+    "quote": "P50  Latency, dropped!",
+    "found": ["1", "p50 latency dropped"]
+  },
+  {
+    "why": "a quote runs from one text into the next",
+    "texts": ["The new search is faster because p50 latency dropped & held.", "First item with code"],
+    "quote": "held. First item",
+    "found": ["1-2", "held. First item"]
+  },
+  {
+    "why": "letters the texts do not hold are found nowhere",
+    "texts": ["The new search is faster because p50 latency dropped & held.", "First item with code"],
+    "quote": "p99 latency",
+    "found": null
+  },
+  {
+    "why": "a combining mark after the last letter is part of that letter",
+    "texts": ["A cafe\u0301 plan"],
+    "quote": "cafe\u0301",
+    "found": ["1", "cafe\u0301"]
+  },
+  {
+    "why": "a quote written without the mark finds the letter with its mark",
+    "texts": ["A cafe\u0301 plan"],
+    "quote": "a CAFE",
+    "found": ["1", "A cafe\u0301"]
+  },
+  {
+    "why": "a letter written as one character is not the letter and a mark",
+    "texts": ["A caf\u00e9 plan"],
+    "quote": "cafe\u0301",
+    "found": null
+  },
+  {
+    "why": "the marks inside the words are kept, and every mark after the last letter",
+    "texts": ["Over man\u0303ana o\u0302\u0301, then."],
+    "quote": "manana o",
+    "found": ["1", "man\u0303ana o\u0302\u0301"]
+  },
+  {
+    "why": "a vowel sign that ends a word of Devanagari is a combining mark",
+    "texts": ["सब को नमस्ते कहा।"],
+    "quote": "को नमस्ते",
+    "found": ["1", "को नमस्ते"]
+  },
+  {
+    "why": "a mark ends the first text and the match goes on into the next",
+    "texts": ["Au cafe\u0301", "du coin."],
+    "quote": "cafe du coin",
+    "found": ["1-2", "cafe\u0301 du coin"]
+  },
+  {
+    "why": "a mark that follows what is no letter of the match is not taken",
+    "texts": ["A cafe.\u0301 plan"],
+    "quote": "cafe",
+    "found": ["1", "cafe"]
+  }
+]

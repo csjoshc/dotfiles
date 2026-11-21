@@ -8,6 +8,7 @@ answered. Both are pure: the caller renders and hands the HTML in as a string.
 from __future__ import annotations
 
 import re
+import unicodedata
 from collections.abc import Iterable
 from dataclasses import dataclass
 from html.parser import HTMLParser
@@ -156,14 +157,25 @@ def _nearest(matches: list[Found], line: int) -> Found:
     return min(matches, key=lambda match: abs(int(match.lines.partition("-")[0]) - line))
 
 
+def _with_marks(text: str, end: int) -> int:
+    """Where what ends at `end` in `text` ends once the combining marks that follow it are taken.
+
+    The page's rule takes the same ones (`withMarks` in av/client/riddle/lib/quote.js).
+    """
+    while end < len(text) and unicodedata.category(text[end]).startswith("M"):
+        end += 1
+    return end
+
+
 def _match(note: Blocks, first: int, last: int) -> Found:
     (_, start_block, start), (_, end_block, end) = note.held[first], note.held[last]
     touched = note[start_block : end_block + 1]
-    # The note's own text from the first matched character to the last. Where the match crosses
-    # blocks, one space stands between their parts, in place of any white space at their ends.
-    # The end is cut first: with one block both cuts are of the same text.
+    # The note's own text from the first matched character to the last, with the combining marks
+    # that follow the last one: an accent written after its letter is no letter, and is part of it.
+    # Where the match crosses blocks, one space stands between their parts, in place of any white
+    # space at their ends. The end is cut first: with one block both cuts are of the same text.
     parts = [block.text for block in touched]
-    parts[-1] = parts[-1][: end + 1]
+    parts[-1] = parts[-1][: _with_marks(parts[-1], end + 1)]
     parts[0] = parts[0][start:]
     # From the block that starts first to the one that ends last, as the page names the lines of a
     # selection (sourceLines in av/client/capture.js): it shows a footnote at its end, and the file
