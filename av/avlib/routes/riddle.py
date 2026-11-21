@@ -408,6 +408,14 @@ def _asked(call: dict[str, Any]) -> dict[str, Any]:
     return {"request": call["id"], **named}
 
 
+def no_call(requests: list[Any]) -> None:
+    """What every route that files requests but a note's turn asks first: ValueError when one of
+    them is a riddle call. A note's turn alone files one (`turn`), after writing the thought it
+    waits in, and one filed by another route would wait in no thought."""
+    if any(isinstance(one, dict) and one.get("kind") == "riddle" for one in requests):
+        raise ValueError("a riddle call is filed by a note's turn")
+
+
 def turn(row: str, body: dict[str, Any]) -> dict[str, Any]:
     """`POST /p/<signed>/turn`: the owner's calls on the page's note, `{"calls": [...]}`, filed once.
 

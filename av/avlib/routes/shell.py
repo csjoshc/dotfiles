@@ -63,11 +63,8 @@ _POSTS: dict[str, Callable[[str, dict[str, Any]], dict[str, Any]]] = {
 
 def _filed(subject: str, body: dict[str, Any]) -> dict[str, Any]:
     """The thread after what a page's shell posts to /request is filed: one request, or a list under
-    `requests`. A riddle call is not filed here: a note's turn files it (riddle.turn), after writing the
-    thought it waits in, and one filed here would wait in no thought."""
-    asked = body["requests"] if isinstance(body.get("requests"), list) else [body]
-    if any(isinstance(one, dict) and one.get("kind") == "riddle" for one in asked):
-        raise ValueError("a riddle call is filed by a note's turn")
+    `requests`. A riddle call is not filed here: a note's turn alone files one (riddle.no_call)."""
+    riddle.no_call(body["requests"] if isinstance(body.get("requests"), list) else [body])
     if "requests" in body:
         return deliver.submit_requests(subject, body["requests"])
     return deliver.submit_request(subject, body["kind"], body["text"], body.get("args"), body.get("replyTo"))
