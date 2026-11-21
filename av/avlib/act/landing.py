@@ -12,7 +12,8 @@ A merge that answered done is followed by its clean-up (`_cleaned`), each step a
 exception: the task's agent is ended; its worktree is torn down with its local branch (runs.teardown),
 unless the agent would not end, a process still works in it (`_using`) or files there are not committed;
 its branch is deleted on origin, and
-only a branch named for the task (`task/<bead>`); then `fast_forward`: one fast-forward-only pull in the
+only a branch named for the task (`task/<bead>`), or for a plan's epic the branch its DAG names now
+(plans.branch), which is never origin's default branch; then `fast_forward`: one fast-forward-only pull in the
 project's primary checkout, or a sentence saying why that checkout was left alone. The pull moves a
 branch only forward to what origin holds, and the push deletes only the task's own branch.
 
@@ -20,8 +21,9 @@ A merge that merged tells its listeners last (hooks.ENDED), after the clean-up a
 why the worktree stayed; their sentences follow the fast-forward's.
 
 `_outlives` is read here by that name, so a test replaces it on this module. Of the act modules it
-imports press, hooks and lifecycle: the tasks cancelled while starting (`lifecycle._LOCK`, `lifecycle._CANCELLED`)
-and the teardown of a worktree (`_teardown`, which asks `_using`) are lifecycle's.
+imports press, hooks, plans and lifecycle: the tasks cancelled while starting (`lifecycle._LOCK`, `lifecycle._CANCELLED`)
+and the teardown of a worktree (`_teardown`, which asks `_using`) are lifecycle's, and the branch a plan's
+clean-up may delete is plans'.
 """
 
 from __future__ import annotations
@@ -32,7 +34,7 @@ from pathlib import Path
 from typing import Any
 
 from avlib import acp, board, passkey, pulls, runs
-from avlib.act import hooks, lifecycle, press
+from avlib.act import hooks, lifecycle, plans, press
 from avlib.act.lifecycle import _teardown
 from avlib.act.press import FETCH_TIMEOUT, SAID_CAP, TIMEOUT, Answer, Refused, _held, _said, _show
 
@@ -257,13 +259,16 @@ def _cleaned(project: Path, issue: dict, head: str) -> tuple[list[str], str]:
     it holds nothing its base lacks, and what kept the worktree is in the worktree. `head` is the commit
     that merged: origin's branch is deleted only while it is still there. With the sentences comes why the
     worktree stayed, for the listeners of the task's end (hooks.ENDED): "agent" when its agent would not
-    end, else `_teardown`'s word, and "" for a task with no run."""
+    end, else `_teardown`'s word, and "" for a task with no run. The one branch deleted, here and on origin, is
+    the task's own, or for a plan's epic the one its DAG names now (plans.branch): never the one a run record
+    alone names."""
     run = runs.read(issue)
     if run is None:
         return [], ""
+    own = plans.branch(project, issue)
     said, ended = _ended(project, issue, run)
-    torn, kept = _teardown(project, run, delete_branch=True) if ended else ("", "agent")
-    return [said, *([torn] if torn else []), _deleted_on_origin(project, issue["id"], run, head)], kept
+    torn, kept = _teardown(project, run, delete_branch=True, own=own) if ended else ("", "agent")
+    return [said, *([torn] if torn else []), _deleted_on_origin(project, issue["id"], run, head, own)], kept
 
 
 def _ended(project: Path, issue: dict, run: runs.Run) -> tuple[str, bool]:
@@ -301,14 +306,15 @@ def _outlives(pid: int) -> bool:
     return True
 
 
-def _deleted_on_origin(project: Path, bead: str, run: runs.Run, head: str) -> str:
+def _deleted_on_origin(project: Path, bead: str, run: runs.Run, head: str, own: str | None = None) -> str:
     """Delete the task's branch on origin after its pull merged at `head`, and say what became of it. Only the
-    branch runs.make names for the task is deleted, checked as a branch name gh gives is (pulls._BRANCH): a run
-    record is metadata any local process can write, and it must not name origin's default branch here. The
-    lease deletes it only while origin's branch is at `head`: a commit pushed after the merge keeps it."""
-    branch = run.branch
-    if branch != runs.BRANCH + bead or not pulls._BRANCH.fullmatch(branch):
-        return f"Nothing was deleted on origin: {branch!r} is not the task's branch, {runs.BRANCH}{bead}."
+    branch runs.make names for the task is deleted, or `own`, the branch the caller vouches for in its place (a
+    plan's, plans.branch), checked as a branch name gh gives is (pulls._BRANCH): a run record is metadata any
+    local process can write, and it must not name origin's default branch here. The lease deletes it only while
+    origin's branch is at `head`: a commit pushed after the merge keeps it."""
+    branch, task = run.branch, own or runs.BRANCH + bead
+    if branch != task or not pulls._BRANCH.fullmatch(branch):
+        return f"Nothing was deleted on origin: {branch!r} is not the task's branch, {task}."
     push = ["git", "push", f"--force-with-lease=refs/heads/{branch}:{head}", "origin", "--delete", branch]
     status, said = _said(project, push, FETCH_TIMEOUT)
     if status == 0:

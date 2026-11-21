@@ -54,14 +54,14 @@ def api_get(path: str) -> dict:
         return json.loads(r.read())
 
 
-def api_post(path: str, body: dict) -> dict:
+def api_post(path: str, body: dict, timeout: float = 5) -> dict:
     req = urllib.request.Request(
         f"http://{core.HOST}:{core.api_port()}{path}",
         data=json.dumps(body).encode(),
         headers={"Authorization": f"Bearer {core.token()}", "Content-Type": "application/json"},
         method="POST",
     )
-    with urllib.request.urlopen(req, timeout=5) as r:
+    with urllib.request.urlopen(req, timeout=timeout) as r:
         return json.loads(r.read())
 
 
@@ -447,6 +447,95 @@ def cmd_threads(_args: argparse.Namespace) -> None:
         print(f"{r['subject']:{width}}  {agent:18}  {r['pane'] or '-':7}  {req.get('held', 0):>4}  {open_:>4}  {done_:>4}  {last}")
 
 
+def _tb_end(args: argparse.Namespace, code: int, answer: dict) -> NoReturn:
+    """End an `av tb` call: under --json the one object on stdout is the server's answer, whatever it
+    said — a failure keeping the one shape {"ok", "kind", "said"}, its reason under `said` whatever
+    key the server worded it under; otherwise stderr carries the error."""
+    if code == 1:
+        answer = {"ok": False, "kind": "failure",
+                  "said": answer.get("said") or answer.get("error") or "failed"}
+    if args.json:
+        print(json.dumps(answer))
+    else:
+        print(f"av: {answer.get('said') or answer.get('error') or 'failed'}", file=sys.stderr)
+    raise SystemExit(code)
+
+
+def _tb_down(e: Exception) -> dict:
+    """The failure object an `av tb` call prints when the request failed: the server unreachable, did
+    not start, timed out or dropped the connection, an error status whose body is the reason it gave,
+    or an answer that is not JSON."""
+    if isinstance(e, urllib.error.HTTPError):
+        said = e.read().decode(errors="replace").strip() or str(e)
+    elif isinstance(e, urllib.error.URLError):
+        said = f"server unreachable: {e}"
+    else:
+        said = str(e)
+    return {"ok": False, "kind": "failure", "said": said}
+
+
+def _tb_projects() -> list[Path]:
+    """The checkouts `av tb` reads: the caller's repository, else every repository whose board is
+    registered with av."""
+    top = git_top()
+    return [Path(top)] if top else sorted(board.registered())
+
+
+def _tb_agent(agent: dict | None) -> str:
+    if not agent:
+        return "-"
+    who = f"{agent['harness']} {str(agent.get('session') or '')[:8]}".rstrip()
+    return f"{who} ({agent['where']})"
+
+
+def cmd_tb(args: argparse.Namespace) -> None:
+    """`av tb` lists the live tasks; `av tb take <id>` binds this session to one."""
+    if args.action == "take":
+        return _tb_take(args)
+    try:
+        ensure()
+        projects = _tb_projects()
+        tasks = []
+        for project in projects:
+            answer = api_get("/api/tb?" + urllib.parse.urlencode({"project": str(project)}))
+            if not answer.get("ok"):
+                _tb_end(args, 1, answer)
+            tasks += [{**t, "project": str(project)} if len(projects) > 1 else t for t in answer["tasks"]]
+    except (OSError, ValueError, RuntimeError) as e:
+        _tb_end(args, 1, _tb_down(e))
+    if args.json:
+        print(json.dumps({"ok": True, "tasks": tasks}))
+        return
+    for t in tasks:
+        print(f"{t['id']}\t{t['state']}\t{_tb_agent(t['agent'])}\t{t['title']}")
+
+
+def _tb_take(args: argparse.Namespace) -> None:
+    env = session_env()
+    if not env.get("harness") or not env.get("session_id"):
+        _tb_end(args, 3, {"ok": False, "kind": "refused", "agent": None,
+                          "error": "av tb take binds the agent session it runs in, and this command is not in one"})
+    try:
+        ensure()
+        answer: dict = {"ok": False, "kind": "missing", "error": f"no live task {args.id} is held", "agent": None}
+        for project in _tb_projects():
+            # This process's own pid, not the session's: its ancestors are the session's whole tree,
+            # so the server's worktree check leaves out the shell it runs under, and itself.
+            # The 60 s: a take may restore a worktree, whose fetch may take 30.
+            answer = api_post("/api/tb/take", {"project": str(project), "bead": args.id, "harness": env["harness"],
+                                               "session": env["session_id"], "pid": os.getpid()}, timeout=60)
+            if answer.get("kind") != "missing":
+                break
+    except (OSError, ValueError, RuntimeError) as e:
+        _tb_end(args, 1, _tb_down(e))
+    if not answer.get("ok"):
+        _tb_end(args, {"missing": 4, "refused": 3}.get(str(answer.get("kind")), 1), answer)
+    if args.json:
+        print(json.dumps(answer))
+    else:
+        print(answer["worktree"])
+
+
 def cmd_hook(args: argparse.Namespace) -> None:
     try:
         payload = json.load(sys.stdin)
@@ -602,6 +691,16 @@ def main() -> None:
 
     th = sub.add_parser("threads")
     th.set_defaults(fn=cmd_threads)
+
+    tb = sub.add_parser("tb", help="list the repo's live tasks; `av tb take <id>` binds this session to one")
+    tb.add_argument("--json", action="store_true", help="one JSON object on stdout")
+    tsub = tb.add_subparsers(dest="action")
+    take = tsub.add_parser("take", help="bind this session to a task, printing its worktree")
+    take.add_argument("id")
+    # SUPPRESS so `--json` before `take` (parsed on tb) is not reset by the subparser's default.
+    take.add_argument("--json", action="store_true", default=argparse.SUPPRESS, help="one JSON object on stdout")
+    tb.set_defaults(fn=cmd_tb)
+    take.set_defaults(fn=cmd_tb)
 
     args = parser.parse_args()
     try:

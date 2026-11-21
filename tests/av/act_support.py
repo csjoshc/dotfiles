@@ -234,6 +234,8 @@ class Host:
         monkeypatch.setattr(act.lifecycle, "_using", lambda worktree: list(self.users.get(str(worktree), [])))
         monkeypatch.setattr(pulls, "_gh", lambda project: json.dumps(self.pulls))
         monkeypatch.setattr(pulls, "KEEP", 0.0)
+        # The continue is off for every test but the ones that raise its cap back (autocontinue_test.py).
+        monkeypatch.setattr(act.autocontinue, "AUTO_CONTINUES", 0)
 
     # runs
 
@@ -256,13 +258,14 @@ class Host:
         self.branches.add(run.branch)
         return run
 
-    def teardown(self, project: Path, run: runs.Run, delete_branch: bool) -> runs.Teardown:
+    def teardown(self, project: Path, run: runs.Run, delete_branch: bool, own: str | None = None) -> runs.Teardown:
         kept = tuple(self.dirty.get(run.worktree, []))
         if kept:
             return runs.Teardown(False, False, kept, f"The worktree at {run.worktree} was kept: it holds files that are not committed: {', '.join(kept)}.")
         Path(run.worktree).rmdir()
         del self.worktrees[run.worktree]
-        if delete_branch:
+        # As runs.teardown: the one branch deleted is the one `own` vouches for, the task's own when it names none.
+        if delete_branch and run.branch == (own or f"task/{Path(run.worktree).name}"):
             self.branches.discard(run.branch)
             return runs.Teardown(True, True, (), f"The worktree at {run.worktree} was removed and its branch {run.branch} deleted.")
         return runs.Teardown(True, False, (), f"The worktree at {run.worktree} was removed; its branch {run.branch} was kept.")
@@ -287,10 +290,10 @@ class Host:
                on_change: Callable[[str], None] | None = None,
                on_alive: Callable[[str], None] | None = None) -> tuple[str, str] | acp.Refusal:
         if not self.resumable:
-            return acp.Refusal(f"{harness} cannot continue a conversation: Resume starts a fresh agent")
+            return acp.Refusal(f"{harness} cannot continue a conversation: Resume starts a fresh agent", gone=True)
         if session in self.lost:
             self.failed[bead] = "Session not found"
-            return acp.Refusal("Session not found")
+            return acp.Refusal("Session not found", gone=True)
         self.agents[session] = {"bead": bead, "harness": harness, "worktree": str(worktree), "texts": [text], "resumed": True,
                                 "alive": on_alive}
         return session, "load"

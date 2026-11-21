@@ -10,7 +10,9 @@ is no board. act does the work and checks the bead and the task's state; a regis
 
 `board_changed` is what an agent's status change calls (acp's on_change): it is handed to act with a
 step, a Reply and a reattach. Code outside this module reads it as `board_posts.board_changed`, since
-a test replaces it here.
+a test replaces it here. `_refresh_board` is the server's one look at a board: its rounds look
+through it too, and what a look read is kept (`_SEEN`), so `attended_boards` names the boards a look
+of this server's found attended.
 """
 
 from __future__ import annotations
@@ -38,21 +40,52 @@ def board_changed(project: Path) -> None:
             _AGAIN.add(project)
             return
         _REFRESHING.add(project)
-    threading.Thread(target=_refresh_board, args=(project,), daemon=True).start()
+    threading.Thread(target=_refreshes, args=(project,), daemon=True).start()
 
 
-def _refresh_board(project: Path) -> None:
+def _refreshes(project: Path) -> None:
     while True:
-        try:
-            if not board.watch_running(project):
-                board.refresh(project, seen=lambda data: act.settle(project, data, board_changed))
-        except Exception as e:  # whatever it is, the next change or round refreshes it again
-            print(f"av: the board of {project} was not refreshed: {e!r}", flush=True)
+        _refresh_board(project)
         with _REFRESH:
             if project not in _AGAIN:
                 _REFRESHING.discard(project)
                 return
             _AGAIN.discard(project)
+
+
+def _refresh_board(project: Path) -> bool:
+    """The server's one look at a board: a refresh as `av board` does — bd, the sweep's safe fixes,
+    the pages — unless the board's own watcher runs, which asks for statuses every two seconds. What
+    the look read is told to the LOOKED listeners. Whether it was refreshed; one that cannot be is
+    said in the log."""
+    try:
+        if board.watch_running(project):
+            return False
+        if board.refresh(project, seen=lambda data: act.settle(project, data, board_changed)) is None:
+            raise OSError("bd gave no answer")
+        return True
+    except Exception as e:  # whatever it is, the next change or round refreshes it again
+        print(f"av: the board of {project} was not refreshed: {e!r}", flush=True)
+        return False
+
+
+# What the server's last look at each board read, kept by `looked`: whether a board is attended is
+# said of the last one, and a board it has not refreshed yet is not attended.
+_SEEN: dict[Path, dict] = {}
+
+
+def looked(project: Path, data: dict, changed: Callable[[Path], None]) -> None:
+    """A `LOOKED` listener: keep what the server's look at `project`'s board read."""
+    _SEEN[project] = data
+
+
+def attended_boards() -> list[Path]:
+    """The boards among av's pages a look of this server's found attended. What a look read of a
+    board no longer registered is dropped: no round looks at it again, so nothing keeps it."""
+    registered = board.registered()
+    for project in [project for project in _SEEN if project not in registered]:
+        del _SEEN[project]
+    return [project for project in registered if project in _SEEN and board.attended(_SEEN[project])]
 
 
 def _board_project(row: str, body: dict[str, Any]) -> Path | None:

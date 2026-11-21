@@ -7,7 +7,9 @@ sent is sent.py's. It holds the teardown of a worktree no process still works in
 `_on_origin` and `_using` are read here by those names, so a test replaces them on this module. A
 step's `press` argument hides the module of that name inside the step: `_fresh_brief`, which takes
 none, is the one that reads `press._run`. A status change, a Cancel that closed its task and a Reopen
-tell their listeners (hooks.py). Of the act modules it imports press, hooks and sent.
+tell their listeners (hooks.py). A /todo plan's epic is handed to plans.py where it differs from a task:
+the worktree its Start works in, its brief, and its tickets at a Cancel. Of the act modules it imports
+press, hooks, plans and sent.
 """
 
 from __future__ import annotations
@@ -24,7 +26,7 @@ from pathlib import Path
 from typing import Any
 
 from avlib import acp, board, registry, runs
-from avlib.act import hooks, press, sent
+from avlib.act import hooks, plans, press, sent
 from avlib.act.press import (
     FETCH_TIMEOUT,
     MISMATCH,
@@ -58,7 +60,8 @@ def _row(name: str | None) -> tuple[Any, str]:
 def _start(project: Path, issue: dict, data: dict, press: _Press) -> Answer:
     """Start or Trust and start: the task in progress while it is open, its worktree, its run, its brief
     and its agent. A harness that is not a row or not available, and a trust the folder now differs
-    from, start nothing and set nothing."""
+    from, start nothing and set nothing. A plan's epic starts its drive: in the worktree and on the
+    branch its DAG names (`_made`), and nothing at all when `_place` refuses."""
     bead = press.bead
     name = press.harness or board.harness(issue)
     row, why = _row(name)
@@ -70,18 +73,21 @@ def _start(project: Path, issue: dict, data: dict, press: _Press) -> Answer:
     if offer and press.folder != offer["folder"]:
         return Answer(False, f"Nothing started: {name} now asks to trust {offer['folder']}, not the folder shown: "
                              "look at it and press Trust and start again.")
+    plan = _place(project, issue)
+    if isinstance(plan, runs.Refusal):
+        return Answer(False, f"Nothing started: {plan.said}")
     status, said = _said(project, ["bd", "update", bead, "--status", "in_progress", "--if-status", "open"])
     if status == MISMATCH:
         return Answer(False, f"{bead} already started: another press started it first.")
     if status:
         return Answer(False, f"Nothing started: {said}")
-    made = runs.make(project, bead)
+    made = _made(project, bead, plan)
     if isinstance(made, runs.Refusal):
         return Answer(False, f"No worktree could be made, so {bead} {_set_back(project, bead)}: {made.said}")
     run = replace(made, harness=name)
     if refused := runs.record(project, bead, run):
-        gone = runs.teardown(project, run, delete_branch=True)
-        return Answer(False, f"The run could not be recorded ({refused.said}), so nothing was started, and {bead} {_set_back(project, bead)}. {gone.said}")
+        gone = _unmade(project, run, plan)
+        return Answer(False, f"The run could not be recorded ({refused.said}), so nothing was started, and {bead} {_set_back(project, bead)}. {gone}")
     brief = _brief(project, issue, run)
     subject = Path(board.task_subject(project, bead))
     try:
@@ -92,6 +98,33 @@ def _start(project: Path, issue: dict, data: dict, press: _Press) -> Answer:
     return _launch(project, bead, run, brief, offer is not None, press.changed)
 
 
+def _place(project: Path, issue: dict) -> plans.Plan | runs.Refusal | None:
+    """Where a plan's epic starts its drive (plans.named), None for a task, or why it starts nothing: plans.py
+    refuses what the bead or its DAG names, or the plan's worktree is there already and another process works
+    in it. A Resume asks that too (`_using`): a drive somebody runs by hand there writes the same worktree."""
+    plan = plans.named(project, issue)
+    if not isinstance(plan, plans.Plan) or not plan.worktree.exists():
+        return plan
+    users = _using(plan.worktree)
+    if isinstance(users, str):
+        return runs.Refusal(f"{users}.")
+    return runs.Refusal(f"{_still(users, plan.worktree)}: quit it there, then Start.") if users else plan
+
+
+def _made(project: Path, bead: str, plan: plans.Plan | None) -> runs.Run | runs.Refusal:
+    """The worktree a start works in: the task's own, made new, or for a plan's epic the feature worktree
+    its DAG names, used when it is there on its branch and made when it is not (runs.make_at)."""
+    return runs.make_at(project, plan.worktree, plan.branch) if plan else runs.make(project, bead)
+
+
+def _unmade(project: Path, run: runs.Run, plan: plans.Plan | None) -> str:
+    """What became of the worktree of a start whose run bd would not record: a task's own is torn down
+    with its branch. A plan's is the plan's, not this start's, and may hold what a drive landed: it stays."""
+    if plan:
+        return f"The plan's worktree at {run.worktree} stays as it is."
+    return runs.teardown(project, run, delete_branch=True).said
+
+
 def _set_back(project: Path, bead: str) -> str:
     """Set a task whose start came to nothing back to open, and say which the tracker has it as now."""
     back, _ = _said(project, ["bd", "update", bead, "--status", "open", "--if-status", "in_progress"])
@@ -99,7 +132,10 @@ def _set_back(project: Path, bead: str) -> str:
 
 
 def _brief(project: Path, issue: dict, run: runs.Run) -> str:
-    """What a started agent is told, from the tracker's fields alone: the same text for every harness."""
+    """What a started agent is told, from the tracker's fields alone: the same text for every harness.
+    The agent of a plan's epic is told to drive its plan instead (plans.brief)."""
+    if (drive := plans.brief(project, issue, run)) is not None:
+        return drive
     out = [f"Task {issue['id']}: {issue.get('title') or '(untitled)'}"]
     if issue.get("description"):
         out += ["", issue["description"]]
@@ -243,8 +279,10 @@ def _launch(project: Path, bead: str, run: runs.Run, brief: str, trust: bool, ch
 
 
 def _continue(project: Path, issue: dict, run: runs.Run, text: str, changed: Callable[[Path], None]) -> Answer:
-    """Continue the task's session in its own harness with `text`; when that cannot be, a fresh agent
-    briefed from the task's notes and its changes. The worktree is brought back first when it is gone."""
+    """Continue the task's session in its own harness with `text`; when the conversation is gone, a
+    fresh agent briefed from the task's notes and its changes. While a process outside this server
+    works in the worktree, or the resume is refused and the conversation kept, nothing new starts.
+    The worktree is brought back first when it is gone."""
     bead = issue["id"]
     row, why = _row(run.harness or board.harness(issue))
     if row is None:
@@ -253,6 +291,13 @@ def _continue(project: Path, issue: dict, run: runs.Run, text: str, changed: Cal
     restored = _worktree(project, run)
     if isinstance(restored, Answer):
         return restored
+    # A TUI the task was handed to, or one a take runs, writes the session in the worktree while the
+    # board holds no agent: a second process on it would write the same conversation.
+    users = _using(Path(run.worktree))
+    if isinstance(users, str):
+        return Answer(False, f"{restored}Nothing resumed: {users}.")
+    if users:
+        return Answer(False, f"{restored}Nothing resumed: {_still(users, run.worktree)}: quit it there, then Resume.")
     said = "the task has no session yet"
     if run.session:
         sent.keep(project, bead, text)
@@ -265,6 +310,11 @@ def _continue(project: Path, issue: dict, run: runs.Run, text: str, changed: Cal
             return Answer(True, f"{restored}{run.harness} is taking up its conversation on {bead}.")
         if not isinstance(got, acp.Refusal):
             return Answer(True, f"{restored}{run.harness} continues its own conversation on {bead} ({got[1]}).")
+        if not got.gone:
+            # A refusal that is not gone keeps the conversation and starts nothing new. The press the
+            # board shows next is named: Try again when the refusal left the task failed, else Resume.
+            again = "Try again" if (acp.statuses(project).get(bead) or {}).get("status") == "failed" else "Resume"
+            return Answer(False, f"{restored}Nothing resumed: {got.said}. Its conversation is kept; {again} resumes it.")
         said = got.said
     # A run exists only from a start the user pressed, trust included, so the fresh agent is trusted too.
     fresh = _launch(project, bead, run, _fresh_brief(project, issue, run), True, changed)
@@ -355,6 +405,8 @@ def _cancel(project: Path, issue: dict, data: dict, press: _Press) -> Answer:
         said.append(gone)
         if _on_origin(project, run.branch):
             said.append(f"Nothing was deleted on origin: {run.branch} stays there too.")
+    # A plan's live tickets are closed before its epic: bd closes no parent over a live child.
+    said += plans.cancelling(project, issue, data)
     status, out = _said(project, ["bd", "close", bead, "--reason", board.CANCEL_REASON])
     if status:
         return Answer(False, " ".join([*said, f"The task was not closed: {out}"]))
@@ -406,23 +458,28 @@ def cancel_plan(project: Path, bead: Any) -> dict:
     }
 
 
-def _teardown(project: Path, run: runs.Run, delete_branch: bool) -> tuple[str, str]:
+def _teardown(project: Path, run: runs.Run, delete_branch: bool, own: str | None = None) -> tuple[str, str]:
     """(runs.teardown's sentence, why the worktree stayed), unless a process still has its working directory in
     the worktree: then the worktree and its branch are kept, and the processes named. Why it stayed is what an
     end's listeners are told (hooks.ENDED): "process" for that, or when the processes could not be listed,
     "files" when runs.teardown kept it for files that are not committed, else "". A worktree already gone is
-    runs.teardown's to say."""
+    runs.teardown's to say. `own` is the branch the caller vouches for, handed to runs.teardown as it is: None
+    for the task's own."""
     if Path(run.worktree).exists():
         users = _using(Path(run.worktree))
         if isinstance(users, str):
             return f"The worktree at {run.worktree} and its branch were kept: {users}.", "process"
         if users:
-            named = ", ".join(f"{name} (pid {pid})" for name, pid in users[:USERS_SHOWN])
-            more = f" and {len(users) - USERS_SHOWN} more" if len(users) > USERS_SHOWN else ""
-            runs_ = "runs" if len(users) == 1 else "run"
-            return f"The worktree and its branch were kept: {named}{more} still {runs_} in {run.worktree}.", "process"
-    torn = runs.teardown(project, run, delete_branch=delete_branch)
+            return f"The worktree and its branch were kept: {_still(users, run.worktree)}.", "process"
+    torn = runs.teardown(project, run, delete_branch=delete_branch, own=own)
     return torn.said, "files" if torn.kept else ""
+
+
+def _still(users: list[tuple[str, int]], worktree: Path | str) -> str:
+    """The processes that work in `worktree`, as a refusal names them: the first USERS_SHOWN, and how many more."""
+    named = ", ".join(f"{name} (pid {pid})" for name, pid in users[:USERS_SHOWN])
+    more = f" and {len(users) - USERS_SHOWN} more" if len(users) > USERS_SHOWN else ""
+    return f"{named}{more} still {'runs' if len(users) == 1 else 'run'} in {worktree}"
 
 
 def using(worktree: Path) -> list[tuple[str, int]] | str:

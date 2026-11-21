@@ -16,6 +16,7 @@ import os
 import re
 import secrets
 import socket
+import subprocess
 from functools import cache
 from pathlib import Path
 
@@ -132,3 +133,12 @@ def pid_alive(pid: int) -> bool:
 def page_ids_path() -> Path:
     """page id -> subject file, so a signed id resolves to its file across restarts."""
     return state_dir() / "pages.json"
+
+
+def run(argv: list[str], timeout: float, cwd: Path | None = None) -> tuple[int, str]:
+    """Run one call: its exit status, and its stdout on success, else its stderr or stdout. The one
+    process helper a module that is not runs, act or terminal goes through (`pickup` is the first);
+    it takes no input, and bytes that are not text are replaced, never raised."""
+    out = subprocess.run(argv, cwd=cwd, stdin=subprocess.DEVNULL, capture_output=True, timeout=timeout)
+    printed = out.stdout if out.returncode == 0 else out.stderr or out.stdout
+    return out.returncode, printed.decode(errors="replace")

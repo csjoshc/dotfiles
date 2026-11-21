@@ -12,7 +12,8 @@ or a running app, each request sent on to it (transport.py).
 Client→server is POST; server→client is SSE (thread updates, doc re-renders, reloads).
 State is swept at start and hourly (sweep_stale): dead sessions, pages of removed files
 and quiet threads are reaped, and journals no page or binding names are deleted.
-Every board among the pages is refreshed every few minutes (sweep_boards), open or not.
+Every board among the pages is refreshed every few minutes (sweep_boards), open or not, and one a
+look found attended every minute (live_round).
 When its code on disk changed and no request and no agent's turn is in flight, the server hands its
 listening sockets to a process running the new code and leaves once that one serves (restart_when_idle).
 It owns the agent process of each task it started (the acp package) for its life: leaving ends them, and their
@@ -139,6 +140,10 @@ def _watch_snapshots() -> None:
 # after its last change, and a board no one has open has none: this is what closes a task whose pull
 # request merged, or lets a quiet claim go, with no one looking.
 BOARDS_EVERY = 300.0
+# Seconds between two refreshes of the boards a look found attended: a board with a task whose agent
+# this server holds, or whose conversation was handed to a terminal, shows a new pull request within
+# the minute. `pulls.KEEP` is under this, so each round asks gh again.
+LIVE_EVERY = 60.0
 
 
 def sweep_boards() -> list[Path]:
@@ -151,17 +156,8 @@ def sweep_boards() -> list[Path]:
     for project in board.registered():
         if _RETIRED.is_set():
             break
-        try:
-            if board.watch_running(project):
-                continue
-            def looked(data: dict, project: Path = project) -> None:
-                act.settle(project, data, board_posts.board_changed)
-
-            if board.refresh(project, seen=looked) is None:
-                raise OSError("bd gave no answer")
+        if board_posts._refresh_board(project):
             done.append(project)
-        except Exception as e:  # noqa: BLE001 - whatever it is, the next round tries this board again
-            print(f"av: the board of {project} was not refreshed: {e!r}", flush=True)
     if board.hub_page() is not None:
         try:
             board.write_hub()
@@ -170,11 +166,29 @@ def sweep_boards() -> list[Path]:
     return done
 
 
+def live_round() -> None:
+    """The minute round: refresh each board this server's looks found attended, as the five-minute
+    round does — a board the last look read a live or a handed-off agent of. One that cannot be
+    refreshed is said in the log and tried again at the next round."""
+    for project in board_posts.attended_boards():
+        if _RETIRED.is_set():
+            break
+        board_posts._refresh_board(project)
+
+
 def board_loop() -> None:
     """On a thread of its own: a refresh waits on bd and, once a minute at most, on gh, and the watch
-    of the pages looks every second. It ends when the process hands over to the next one."""
-    while not _RETIRED.wait(BOARDS_EVERY):
-        sweep_boards()
+    of the pages looks every second. It refreshes the boards its looks found attended every
+    LIVE_EVERY, and every board every BOARDS_EVERY (sweep_boards). It ends when the process hands
+    over to the next one."""
+    boards = time.monotonic() + BOARDS_EVERY
+    # The wake is the shorter of the two rounds: whichever a caller shortens still comes due.
+    while not _RETIRED.wait(min(LIVE_EVERY, BOARDS_EVERY)):
+        if time.monotonic() >= boards:
+            boards = time.monotonic() + BOARDS_EVERY
+            sweep_boards()
+        else:
+            live_round()
 
 
 def sweep_interrupted() -> int:
@@ -393,11 +407,13 @@ def serve(inherited: Sequence[int] = (), serving: Callable[[], None] = lambda: N
     """Serve until stopped, or until a restart handed over. `serving` is called once the listeners answer.
     Leaving ends every agent this process holds; a handover leaves them to the next process (`leave`)."""
     acp.host()
-    # The board page's listeners: every agent's activity entries, and the diff of every look. The
-    # look listener is appended once avlib.act is imported whole: an earlier one is wiped by
+    # The board page's listeners: every agent's activity entries, and the diff of every look. A
+    # second look listener keeps what each look at a board read, for the live round's attended
+    # boards. Both are appended once avlib.act is imported whole: an earlier one is wiped by
     # act/__init__.py's wiring of LOOKED.
     acp.listen(board_events.activity)
     act.hooks.LOOKED.append(board_events.looked)
+    act.hooks.LOOKED.append(board_posts.looked)
     for s in listen(inherited):
         threading.Thread(target=s.serve_forever, daemon=True).start()
     serving()
@@ -414,8 +430,10 @@ def serve(inherited: Sequence[int] = (), serving: Callable[[], None] = lambda: N
     except KeyboardInterrupt:
         pass
     finally:
-        # The look listener leaves with the server: it is this process's, and nothing that looks
-        # after it should find it still wired in.
+        # The look listeners leave with the server: they are this process's, and nothing that looks
+        # after it should find them still wired in.
         while board_events.looked in act.hooks.LOOKED:
             act.hooks.LOOKED.remove(board_events.looked)
+        while board_posts.looked in act.hooks.LOOKED:
+            act.hooks.LOOKED.remove(board_posts.looked)
         leave()

@@ -31,6 +31,9 @@ press the state does not offer is refused with the state named, so a stale page 
   worktree brought back from its branch when it was removed; when the conversation cannot be
   continued a fresh agent is briefed from the task's notes and its changes, and the answer says so.
 - Try again starts a failed start again, or sends a failed turn's message again.
+- Request review starts a reviewer agent of the default harness on the task's pull request, in a
+  worktree of its own detached at the pull's head; when its turn ends the reviewer is ended, the
+  worktree removed and the task's agent told to fix the findings (act/review.py).
 - Allow and Deny, Reply, View changes and New task: messages.py says what each does.
 - Cancel, from the panel's Confirm alone, stops the agent, closes the task's open pull request, removes
   its worktree unless files there are not committed or a process still works in it (`_using`), keeps its
@@ -143,7 +146,7 @@ _CALLS: dict[str, Callable[[str], list[str]]] = {
     "release": lambda bead: ["bd", "update", bead, "--status", "open", "--assignee", "", "--force"],
 }
 # A task's actions this module runs, by the board's action words (board.ACTIONS). Merge has its own route.
-ACTIONS = ("start", "trust_start", "stop", "resume", "try_again", "allow", "deny", "cancel", "reopen", "terminal")
+ACTIONS = ("start", "trust_start", "stop", "resume", "try_again", "allow", "deny", "cancel", "reopen", "terminal", "review")
 
 # What a board's shell is told (pages._client): the verbs a press may name, and the most characters
 # each field of a press may hold. `detail` is what the button shows beside it; no call is built from it.
@@ -189,12 +192,19 @@ def step(project: Path, verb: Any, bead: Any, harness: Any = None, folder: Any =
     return Answer(status == 0, said)
 
 
+# The presses that send the task something: each starts the continue's count again.
+_SENDS = ("resume", "try_again", "allow", "deny")
+
+
 def _action(project: Path, press: _Press) -> Answer:
     issue, data = _offered(project, press.bead, press.verb)
     try:
-        return _RUN[press.verb](project, issue, data, press)
+        answer = _RUN[press.verb](project, issue, data, press)
     finally:
         _show(project)
+    if answer.done and press.verb in _SENDS:
+        autocontinue.reset(project, press.bead)
+    return answer
 
 
 _RUN: dict[str, Callable[[Path, dict, dict, _Press], Answer]] = {
@@ -208,6 +218,7 @@ _RUN: dict[str, Callable[[Path, dict, dict, _Press], Answer]] = {
     "cancel": _cancel,
     "reopen": _reopen,
     "terminal": _terminal,
+    "review": review._review,
 }
 
 # The listeners of each moment hooks.py tells, in the order they are told. Each list is filled in place: hooks
