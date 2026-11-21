@@ -1,7 +1,8 @@
 // The menu by a passage of the note, drawn alone: a passage and the text around it where a cut falls
-// inside an emoji, and where the menu stands when there is no room under its passage. What a
-// selection opens and what a call makes of a passage are in Menu.test.jsx, the keys and where the
-// menu stands by a passage that has room under it in Menu2.test.jsx.
+// inside an emoji, where the menu stands when there is no room under its passage, and what a reader's
+// software is told when the keys move the place. What a selection opens and what a call makes of a
+// passage are in Menu.test.jsx, the keys and where the menu stands by a passage that has room under
+// it in Menu2.test.jsx.
 import { act, fireEvent, screen } from "@testing-library/react";
 
 import { Menu } from "./Menu.jsx";
@@ -149,5 +150,111 @@ describe("where the menu stands when there is no room under its passage", () => 
     high.mockReturnValue(560);
     act(() => window.happyDOM.setViewport({ width: 1024, height: 560 }));
     expect(placed(getByRole("toolbar"))).toEqual(["300px", "358px"]);
+  });
+});
+
+describe("what a reader's software is told when the keys move the place", () => {
+  // Five places. The words of the second are in three pieces and on two lines of the page's source,
+  // two items of the list say the same, and the last shows no words.
+  const NOTE = [
+    '<h1 data-sourcepos="1:1-1:12">The search</h1>',
+    '<p data-sourcepos="3:1-4:20">The new search is faster: see <a href="#bench">the benchmark</a>\n   for   more.</p>',
+    '<ul data-sourcepos="6:1-7:10"><li data-sourcepos="6:1-6:10">Shard it</li><li data-sourcepos="7:1-7:10">Shard it</li></ul>',
+    '<hr data-sourcepos="9:1-9:3">',
+  ].join("");
+  const SECOND = "The new search is faster: see the benchmark for more.";
+  const told = () => document.querySelector("[aria-live=polite]");
+
+  // Draws the view by a note and goes to the note as Tab does.
+  async function walk(note = NOTE) {
+    const drawn = renderView(Menu, { note });
+    await drawn.user.tab();
+    return drawn;
+  }
+
+  it("has a polite region while the place is shown, empty until the place moves, and none once focus has left the note", async () => {
+    const { container } = await walk();
+    expect(region()).toHaveFocus();
+    expect(container).toContainElement(told());
+    // The class keeps it out of sight: it is for a reader's software alone.
+    expect([told().className, told().textContent]).toEqual(["rd-said", ""]);
+
+    act(() => region().blur());
+    expect(told()).toBeNull();
+  });
+
+  it("says the words of the block each move takes the place to, on one line, and nothing for a block that shows no words", async () => {
+    const { user } = await walk();
+    const heard = [];
+    for (const key of ["{ArrowDown}", "{End}", "{ArrowUp}", "{Home}"]) {
+      await user.keyboard(key);
+      heard.push(told().textContent);
+    }
+
+    expect(heard).toEqual([SECOND, "", "Shard it", "The search"]);
+  });
+
+  it("says a block's words once a move: again for the next block though it says the same, and not for a key that leaves the place where it is", async () => {
+    const { user } = await walk();
+    await user.keyboard("{ArrowDown}{ArrowDown}");
+    const first = told().firstChild;
+    await user.keyboard("{ArrowDown}");
+    const second = told().firstChild;
+
+    // The same words in a new element are read again.
+    expect([first.textContent, second.textContent, second === first]).toEqual(["Shard it", "Shard it", false]);
+
+    await user.keyboard("{Home}");
+    const top = told().firstChild;
+    await user.keyboard("{Home}{ArrowUp}");
+    expect([top.textContent, told().firstChild === top]).toEqual(["The search", true]);
+  });
+
+  it.each([
+    ["all of a block of 80 characters", "🚀".repeat(80), "🚀".repeat(80)],
+    ["the first 80 characters of a longer block and an ellipsis, and never half of a character", `${"🚀".repeat(80)}a`, `${"🚀".repeat(80)}…`],
+    ["right-to-left words as they are written", "مرحبا بالعالم שלום", "مرحبا بالعالم שלום"],
+  ])("says %s", async (_, written, heard) => {
+    const { user } = await walk(`<p data-sourcepos="1:1-1:9">First.</p><p data-sourcepos="3:1-3:99">${written}</p>`);
+    await user.keyboard("{ArrowDown}");
+
+    expect(told().textContent).toBe(heard);
+  });
+
+  it("says the markup characters of a block as text", async () => {
+    const written = '<b>bold</b> & "quoted" <script>x</script>';
+    const { user } = await walk('<p data-sourcepos="1:1-1:9">First.</p><p data-sourcepos="3:1-3:40"></p>');
+    // Set as one text: the parser here splits a text at each ">", which no browser does.
+    region().lastChild.textContent = written;
+    await user.keyboard("{ArrowDown}");
+
+    expect([told().textContent, told().querySelector("b, script")]).toEqual([written, null]);
+  });
+
+  it("says nothing new when a press of the mouse moves the place, and nothing at the keyboard's next visit until the place moves", async () => {
+    const { user } = await walk();
+    await user.keyboard("{ArrowDown}");
+    const said = told().firstChild;
+    fireEvent.mouseDown(region().querySelector("li"));
+    expect(told().firstChild).toBe(said);
+
+    act(() => region().blur());
+    await user.tab();
+    expect(told().textContent).toBe("");
+    // The keys go on from the block the mouse was pressed in.
+    await user.keyboard("{ArrowDown}");
+    expect(told().textContent).toBe("Shard it");
+  });
+
+  it("keeps its region while the menu the keys opened has the keyboard, and says nothing when the keyboard is back in the note", async () => {
+    const { user } = await walk();
+    await user.keyboard("{ArrowDown}{Enter}");
+    await wait();
+    expect(screen.getByRole("button", { name: "Riddle this" })).toHaveFocus();
+    expect(told().textContent).toBe("");
+
+    await user.keyboard("{Escape}");
+    expect(region()).toHaveFocus();
+    expect(told().textContent).toBe("");
   });
 });

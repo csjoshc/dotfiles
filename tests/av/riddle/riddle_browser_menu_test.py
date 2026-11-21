@@ -212,6 +212,11 @@ def test_the_keys_alone_open_the_menu_for_a_block_and_press_ask(riddle):
     riddle.page("press", "ArrowDown")
     riddle.page("press", "ArrowDown")
     riddle.wait(f"{PLACE} === 2", "the place to be the third block")
+    # A screen reader is told the first 80 characters of the block the place moved to, in a region that is out of sight.
+    said = 'document.querySelector("#rd-menu [aria-live=polite]")'
+    riddle.wait(f"({said}).textContent === {json.dumps(THIRD[:80] + '…')}", "the place's block to be said")
+    left, top, right, bottom = box(riddle, said)
+    assert right - left <= 1 and bottom - top <= 1
     riddle.page("press", "Enter")
     riddle.wait(MENU_OPEN, "the menu to open")
     riddle.wait(f'{FOCUSED} === "Riddle this"', "focus on the first button")
