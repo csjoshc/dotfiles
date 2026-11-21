@@ -74,15 +74,17 @@ def test_a_card_that_grows_moves_the_cards_under_it_and_the_window_raises_no_err
     riddle.js('(window.errors = [], addEventListener("error", (event) => { window.errors.push(event.message); }), true)')
     before = tops(riddle)
     high = riddle.js("document.body.getBoundingClientRect().height")
-    riddle.js(FRAMES)
     press(riddle, "Show")
     riddle.wait(f'!!document.querySelector(\'{CARD}[data-thought="{folded}"] .rd-line\')', "the folded card's messages")
-    riddle.wait("window.frames >= 5", "the page to draw the cards where they stand now")
+    next_top = f'document.querySelector(\'{CARD}[data-thought="{under[0]}"]\').getBoundingClientRect().top + scrollY'
+    riddle.wait(f"{next_top} > {before[str(under[0])] + 40}", "the card under the one that grew to move down")
+    # Some frames more: a loop of the size watcher would be told to the window in one of them.
+    riddle.js(FRAMES)
+    riddle.wait("window.frames >= 5", "five frames of the page")
     after = tops(riddle)
     assert after[str(folded)] == before[str(folded)]
     grown = after[str(under[0])] - before[str(under[0])]
-    assert grown > 40, "the card under the one that grew moved down"
-    assert [after[str(one)] - before[str(one)] for one in under] == [grown] * 3, "and so did each card under that"
+    assert [after[str(one)] - before[str(one)] for one in under] == [grown] * 3, "each card under the one that grew moved down as far"
     assert riddle.js("document.body.getBoundingClientRect().height") == high + grown, "the page is as much longer as its column"
     # A loop of the size watcher is told to the window as an error, not thrown.
     assert riddle.js("window.errors") == []
