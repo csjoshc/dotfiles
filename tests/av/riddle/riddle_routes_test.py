@@ -217,11 +217,10 @@ def test_a_turn_posted_twice_is_one_turn(note, tmp_path, opened, posted):
         f"Request {FIRST}: a riddle call",
         f"Request {SECOND}: a riddle call",
     ]
-    # The repeat reads as the first answer, with each request as it stands by now: the first post sent both.
-    assert (status, first["agentConnected"]) == (200, True)
-    assert [(one["id"], one["kind"]) for one in first["requests"]] == [(FIRST, "riddle"), (SECOND, "riddle")]
+    # The first post sent both, so each is waiting in its answer, and the repeat reads as the first answer.
     waiting = [{"id": sent, "kind": "riddle", "status": "waiting"} for sent in (FIRST, SECOND)]
-    assert again == (200, first | {"requests": waiting})
+    assert (status, first["agentConnected"], first["requests"]) == (200, True, waiting)
+    assert again == (200, first)
 
     # A turn whose thoughts were written and whose delivery then failed is sent again: the delivery files it,
     # and the thoughts stay as they were written.

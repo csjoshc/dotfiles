@@ -87,10 +87,22 @@ def _doc(path: Path, signed: str, chat: bool) -> str:
     built; any other doc's is the page a doc always had. The file is read here for its layout and again by
     the render. A change between the two is, like any change after a page was made, the watch's to tell the
     page of: its `doc` event brings the text and the layout as they are, and the client loads a page of the
-    other layout again."""
+    other layout again.
+
+    The build's manifest is a file anyone can edit. One whose entry cannot be read, or cannot be made the
+    page's tags, never ends the note's page: the page is made with no client, as with no build."""
     noted = riddle._layout(path.read_bytes()) == "riddle"
-    client = riddle_web.entry() if noted else None
-    return pages.doc_page(path.name, render.render_markdown(path), signed, chat, theme(), riddle=noted, client=client)
+    body = render.render_markdown(path)
+
+    def page(client: dict | None) -> str:
+        return pages.doc_page(path.name, body, signed, chat, theme(), riddle=noted, client=client)
+
+    if noted:
+        try:
+            return page(riddle_web.entry())
+        except Exception:  # whatever a manifest no build wrote makes of the entry or of its tags
+            pass
+    return page(None)
 
 
 class Page(_Handler):
