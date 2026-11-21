@@ -6,7 +6,7 @@ import { Component } from "react";
 import { createPortal } from "react-dom";
 import { createRoot } from "react-dom/client";
 
-import { api } from "../../../client/riddle/api.js";
+import { api, areThoughts } from "../../../client/riddle/api.js";
 import { kept } from "../../../client/riddle/drafts.js";
 import { initial, reduce, store } from "../../../client/riddle/state.js";
 import * as words from "../../../client/riddle/words.js";
@@ -26,16 +26,24 @@ const WAITS = [1000, 3000, 9000];
  * Makes the page's first read: the note's thoughts, its layout and its setup, which nothing else
  * brings. A read that fails is made again after each of WAITS, and when the function this answers
  * is called: the page calls it at every live event, which shows that the server answers. Once a
- * read was answered, no other is made.
+ * read was answered and the store took its answer, no other is made, until that function is called
+ * with true: thoughts came that the store could not be handed, so the ones it holds are not the
+ * newest, and neither is the answer of a read that was under way.
  */
 export function reading({ store, api }) {
   let answered = false;
   let under = false; // a read is under way
   let heard = false; // one was asked for meanwhile
+  let owed = false; // and is made whatever this one answers
   let waited = 0; // how many of WAITS are used up
   let timer = 0;
-  const read = async () => {
+  const read = async (anew = false) => {
     clearTimeout(timer);
+    if (anew) {
+      answered = false;
+      waited = 0;
+      owed = under;
+    }
     if (answered) return;
     if (under) {
       heard = true;
@@ -47,20 +55,64 @@ export function reading({ store, api }) {
     const { gen } = store.get();
     const answer = await api.thoughts();
     under = false;
-    if (answer.ok) {
+    let taken = false;
+    try {
+      if (answer.ok) store.send({ type: "loaded", gen, layout: answer.layout, thoughts: answer.thoughts, rev: answer.rev, setup: answer.setup });
+      taken = answer.ok;
+    } catch {
+      // The store could not take the answer: it was not read, and the read is made again as one that failed.
+    }
+    if (taken && !owed) {
       answered = true;
-      store.send({ type: "loaded", gen, layout: answer.layout, thoughts: answer.thoughts, rev: answer.rev, setup: answer.setup });
       return;
     }
+    owed = false;
     // Said while the page has no thoughts: ones a live event or a turn brought were read, and stay
     // as they are shown.
     const said = answer.said ?? words.unread();
-    if (store.get().gen === 0 && store.get().said !== said) store.send({ type: "doc", thoughts: null, said });
+    if (!taken && store.get().gen === 0 && store.get().said !== said) store.send({ type: "doc", thoughts: null, said });
     if (heard) read();
     else if (waited < WAITS.length) timer = setTimeout(read, WAITS[waited++]);
   };
   read();
   return read;
+}
+
+/**
+ * Hands the page's store what the shell hears on `shell`, and makes the page's first read
+ * (`reading`), again at each live event for as long as it has failed. Thoughts the store cannot
+ * take (`areThoughts`) are kept from it, and the page reads the note's thoughts itself.
+ */
+export function hearing(page, shell = document) {
+  let read = () => {};
+  // The store hears an event before the read is asked for, so a read begins at the `gen` its event
+  // left. `took` answers whether the event's thoughts were handed on; a throw of the store is a no.
+  const hear = (name, took) => shell.addEventListener(name, (event) => {
+    let fit = false;
+    try {
+      fit = took(event.detail ?? {});
+    } finally {
+      read(!fit);
+    }
+  });
+  hear("av:thoughts", ({ thoughts, rev }) => {
+    const fit = areThoughts(thoughts);
+    if (fit) page.store.send({ type: "thoughts", thoughts, rev });
+    return fit;
+  });
+  hear("av:doc", ({ thoughts, thoughtsRev, said }) => {
+    // A re-render may come with no thoughts, or with null and why they could not be read. The text
+    // was drawn again whatever came with it, so the views are told though its thoughts are left out.
+    const fit = thoughts === undefined || thoughts === null || areThoughts(thoughts);
+    page.store.send({ type: "doc", thoughts: fit ? thoughts : undefined, thoughtsRev, said });
+    return fit;
+  });
+  hear("av:thread", ({ agentConnected }) => {
+    page.store.send({ type: "thread", agentConnected });
+    return true;
+  });
+  // The listeners come first: an event that arrives while the first read is under way is newer than it.
+  read = reading(page);
 }
 
 // One view that cannot be drawn says so in its place, and the others still show.
@@ -89,21 +141,12 @@ function start() {
   // the page's own script cannot.
   window.riddlePage = page;
 
-  // The listeners come first: an event that arrives while the first read is under way is newer than it.
-  document.addEventListener("av:thoughts", (event) => page.store.send({ type: "thoughts", thoughts: event.detail.thoughts, rev: event.detail.rev }));
-  document.addEventListener("av:doc", (event) => page.store.send({ type: "doc", thoughts: event.detail.thoughts, thoughtsRev: event.detail.thoughtsRev, said: event.detail.said }));
-  document.addEventListener("av:thread", (event) => page.store.send({ type: "thread", agentConnected: event.detail.agentConnected }));
-
-  // What the page kept comes before the read too: a draft the note already holds is dropped as the
+  // What the page kept comes before the read: a draft the note already holds is dropped as the
   // thoughts arrive, and the bar is back on what the kept text was typed on before it can be sent.
   const held = kept(localStorage, key);
   page.keptText = held.text;
   page.store.send({ type: "drafts", drafts: held.drafts, target: held.target });
-
-  // The first read, made again at each live event for as long as it has failed. These listeners
-  // come after the store's, so a read begins at the `gen` its event left.
-  const read = reading(page);
-  for (const heard of ["av:thoughts", "av:doc", "av:thread"]) document.addEventListener(heard, () => read());
+  hearing(page);
 
   const view = (name, View) => createPortal(<Whole><View /></Whole>, regions[name]);
   const root = document.body.appendChild(document.createElement("div"));

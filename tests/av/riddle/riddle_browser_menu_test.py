@@ -188,6 +188,24 @@ def test_riddle_this_and_draw_each_make_a_draft_and_draw_takes_what_was_typed(ri
     assert riddle.js(f'{STORE}.target.kind') == "note"
 
 
+def test_a_reply_being_typed_stays_in_the_field_when_a_call_is_made_on_other_words(riddle):
+    made = riddle.say({"text": "By how much at p99?", "quote": WORDS})["thought"]
+    riddle.open()
+    riddle.wait('!!document.querySelector("#rd-margin .rd-card")', "the thought's card")
+    riddle.js('[...document.querySelectorAll("#rd-margin button")].find((button) => button.textContent === "Reply").click()')
+    riddle.wait(f'{STORE}.target.kind === "thought"', "the bar to be on the thought")
+    add_field(riddle, "No: the cache is warm by then.")
+    select(riddle, "inverted index")
+    press(riddle, "Riddle this")
+    riddle.wait(f"{STORE}.drafts.length === 1", "the draft")
+    draft = riddle.js(f"{STORE}.drafts[0]")
+    # The call goes with its own words: what is typed is the reply's.
+    assert {key: draft[key] for key in ("call", "text", "quote")} == {"call": "challenge", "text": "Riddle this", "quote": "inverted index"}
+    assert riddle.js('document.querySelector("#rd-field").value') == "No: the cache is warm by then."
+    assert riddle.js("window.inputs") == 0
+    assert riddle.js(f"{STORE}.target") == {"kind": "thought", "id": made}
+
+
 def test_a_passage_over_the_cap_opens_no_menu_and_says_to_select_less(riddle):
     riddle.note.write_text(NOTE + "\n" + "word " * 700 + "\n")
     riddle.open()
@@ -269,6 +287,32 @@ def test_after_the_mouse_the_keys_go_on_from_where_it_was(riddle):
     # The place is the block the mouse was pressed in, so a key does not take the page back to its top.
     riddle.page("press", "ArrowDown")
     riddle.wait(f"{PLACE} === 3", "the place to be the block after the one pressed")
+
+
+def test_after_a_click_in_the_note_space_pages_down_and_enter_opens_the_calls_for_the_block_clicked(riddle):
+    riddle.note.write_text(NOTE + "".join(f"\nParagraph {n} of a note longer than its window.\n" for n in range(60)))
+    riddle.open(1280, 600)
+    # The keys were in use in the note just before, so the place is shown and the note has the focus.
+    focus_note(riddle)
+    riddle.page("press", "ArrowDown")
+    riddle.wait(f"{PLACE} === 1", "the place to be the second block")
+    at, _ = ends_of(riddle, WORDS)
+    drag(riddle.page, at, at)
+    riddle.wait(f"{PLACE} === null", "the place to be shown no more")
+    assert riddle.js('document.activeElement === document.querySelector(".av-doc")')
+    # Space pages down as in any document, twice, and opens nothing: two of them made a draft once.
+    for paged in (0, 1):
+        before = riddle.js("scrollY")
+        riddle.page("press", "Space")
+        riddle.wait(f"scrollY > {before}", f"the page to scroll down at Space {paged + 1}")
+    riddle.page("press", "ArrowUp")
+    assert riddle.js(MENU_OPEN) is False and riddle.js(PLACE) is None
+    assert riddle.js(f"{STORE}.drafts") == []
+    # Enter begins the keys' visit, at the block the mouse was pressed in.
+    riddle.page("press", "Enter")
+    riddle.wait(f'{FOCUSED} === "Riddle this"', "focus on the first button")
+    assert riddle.js('document.querySelector("#rd-menu [role=toolbar]").getAttribute("aria-label")').startswith("On: “The new search is faster")
+    assert riddle.js(PLACE) == 2
 
 
 def test_a_block_removed_from_the_note_leaves_the_place_on_its_last_block(riddle):
