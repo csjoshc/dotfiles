@@ -49,10 +49,11 @@ function start() {
   document.addEventListener("av:doc", (event) => page.store.send({ type: "doc", thoughts: event.detail.thoughts, thoughtsRev: event.detail.thoughtsRev, said: event.detail.said }));
   document.addEventListener("av:thread", (event) => page.store.send({ type: "thread", agentConnected: event.detail.agentConnected }));
 
-  // What the page kept comes before the read too: a draft the note already holds is dropped as the thoughts arrive.
+  // What the page kept comes before the read too: a draft the note already holds is dropped as the
+  // thoughts arrive, and the bar is back on what the kept text was typed on before it can be sent.
   const held = kept(localStorage, key);
   page.keptText = held.text;
-  page.store.send({ type: "drafts", drafts: held.drafts });
+  page.store.send({ type: "drafts", drafts: held.drafts, target: held.target });
 
   const gen = page.store.get().gen;
   page.api.thoughts().then((answer) => {

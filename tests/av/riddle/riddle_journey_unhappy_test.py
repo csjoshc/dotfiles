@@ -313,7 +313,6 @@ def test_a_drawing_whose_image_cannot_be_fetched_shows_its_caption_and_the_card_
     assert riddle.stored()["thoughts"][0]["state"] == "resolved"
 
 
-@pytest.mark.xfail(strict=True, reason="bug: a page that loads again keeps what is being typed and forgets what it was about, so a question on a passage is on the whole note; the bar should point where it did")
 def test_a_question_being_typed_on_a_passage_is_still_on_it_after_the_page_loads_again(riddle):
     opened(riddle)
     select(riddle, "p50 latency dropped")

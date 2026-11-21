@@ -84,16 +84,18 @@ export function Bar() {
   const state = useRiddle();
   const field = useRef(null);
 
-  // The drafts and the field's text as they are now, kept for a reload. Read from the store and the
-  // field when it runs, so a write that was put off keeps what is there then.
+  // The drafts, the field's text and what the bar is on as they are now, kept for a reload. Read
+  // from the store and the field when it runs, so a write that was put off keeps what is there then.
   const remember = useCallback(() => {
-    if (field.current) keep(localStorage, key, store.get().drafts, field.current.value);
+    const { drafts, target } = store.get();
+    if (field.current) keep(localStorage, key, drafts, field.current.value, target);
   }, [store, key]);
 
-  // A change of the drafts is kept at once; the field's text, below, a moment after the last key.
+  // A change of the drafts or of what the bar is on is kept at once; the field's text, below, a
+  // moment after the last key.
   useEffect(() => {
     remember();
-  }, [remember, state.drafts]);
+  }, [remember, state.drafts, state.target]);
 
   // What follows the field's text: its height and the kept copy. The listener is the DOM's own,
   // since another view empties the field and says so by an `input` event.

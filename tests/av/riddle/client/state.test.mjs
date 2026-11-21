@@ -127,6 +127,29 @@ describe("the state of the page", () => {
     }
   });
 
+  it("puts the bar back on what storage held it on, a passage or a thought, with the keys of a target and no other", () => {
+    const onPassage = after({}, { type: "drafts", drafts: [chat(1)], target: { ...PASSAGE, drafts: "x", id: 3 } });
+    assert.deepEqual(onPassage, { ...initial(), drafts: [chat(1)], target: PASSAGE });
+    // Before the first read the page holds no thought: one that is named stays named until thoughts arrive.
+    const onThought = after({}, { type: "drafts", drafts: [], target: { kind: "thought", id: 3, quote: "x" } });
+    assert.deepEqual(onThought, { ...initial(), target: { kind: "thought", id: 3 } });
+    assert.deepEqual(after(onThought, { type: "thoughts", thoughts: [thought(3)], rev: "r1" }).target, { kind: "thought", id: 3 });
+    const gone = after(onThought, { type: "loaded", layout: "riddle", setup: null, thoughts: [thought(1)], rev: "r1", gen: 0 });
+    assert.deepEqual([gone.target, gone.status], [NOTE, GONE]);
+  });
+
+  it("leaves the bar where it is when what storage held it on is no target", () => {
+    const none = [
+      undefined, null, "passage", 7, [], {}, NOTE, { kind: "sketch", id: 1 }, { kind: "thought" }, { kind: "thought", id: "3" },
+      { kind: "thought", id: 1.5 }, { ...PASSAGE, quote: " " }, { ...PASSAGE, quote: 3 }, { ...PASSAGE, lines: 12 },
+      { kind: "passage", quote: "any list" }, { ...PASSAGE, kind: "constructor" },
+    ];
+    for (const target of none) {
+      const state = frozen({ ...initial(), target: PASSAGE });
+      assert.equal(reduce(state, frozen({ type: "drafts", drafts: [], target })), state, JSON.stringify(target));
+    }
+  });
+
   it("holds that a turn is under way, clears what went wrong with the last one, and puts the bar on the whole note", () => {
     const next = after({ drafts: [chat(1)], alert: "No answer came.", target: PASSAGE }, { type: "sending" });
     assert.deepEqual(next, { ...initial(), drafts: [chat(1)], sending: true });

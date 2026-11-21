@@ -80,6 +80,17 @@ function filedIn(thoughts) {
   return new Set(thoughts.flatMap((thought) => thought.messages.map((message) => message.request)));
 }
 
+// What storage held as the bar's target, as a target of the store's, or null when it is none: a
+// passage with its words around it and its lines, or a thought by its id. The whole note is where
+// the bar is anyway.
+function targetKept(held) {
+  if (held === null || typeof held !== "object") return null;
+  if (held.kind === "thought") return Number.isSafeInteger(held.id) ? { kind: "thought", id: held.id } : null;
+  const { quote, prefix, suffix, lines } = held;
+  const texts = [quote, prefix, suffix, lines].every((part) => typeof part === "string");
+  return held.kind === "passage" && texts && quote.trim() !== "" ? { kind: "passage", quote, prefix, suffix, lines } : null;
+}
+
 // The state when thoughts arrive, with the `changes` their action makes beside them. They were
 // read, so nothing says they could not be. A bar that pointed at a thought that is not there
 // points at the whole note, and the status says so after what the action itself says. A draft the
@@ -147,9 +158,12 @@ export function reduce(state, action) {
     case "undraft":
       return put(state, { drafts: state.drafts.filter((draft) => draft.id !== action.id) });
     case "drafts": {
-      // What storage held may be anything: only what is a draft is taken.
+      // What storage held may be anything: only what is a draft is taken, and the bar is put back
+      // on what it was on only when that is a target. A thought it names may be gone: the thoughts
+      // that arrive next say so, as for any target.
       const held = Array.isArray(action.drafts) ? action.drafts.filter(isDraft) : [];
-      return put(state, { drafts: marked(held, thereIn(state.thoughts)) });
+      const target = targetKept(action.target);
+      return put(state, { drafts: marked(held, thereIn(state.thoughts)), ...(target && { target }) });
     }
     case "sending":
       // The bar goes back to the whole note here and not when the answer comes: what the owner
