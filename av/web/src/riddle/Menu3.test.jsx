@@ -1,6 +1,7 @@
 // The menu by a passage of the note, drawn alone: a passage and the text around it where a cut falls
-// inside an emoji. What a selection opens and what a call makes of a passage are in Menu.test.jsx,
-// the keys and where the menu stands in Menu2.test.jsx.
+// inside an emoji, and where the menu stands when there is no room under its passage. What a
+// selection opens and what a call makes of a passage are in Menu.test.jsx, the keys and where the
+// menu stands by a passage that has room under it in Menu2.test.jsx.
 import { act, fireEvent, screen } from "@testing-library/react";
 
 import { Menu } from "./Menu.jsx";
@@ -9,8 +10,15 @@ import { LIMITS, renderView } from "./testing.jsx";
 const region = () => document.querySelector(".av-doc");
 // The page's caps with some of a passage's changed.
 const caps = (riddle) => ({ ...LIMITS, args: { riddle: { ...LIMITS.args.riddle, ...riddle } } });
-// Lets the moment pass that the page waits before it reads a selection.
-const wait = (time = 0) => act(() => vi.advanceTimersByTime(time));
+// Lets the moment pass that the page waits before it reads a selection or moves focus, and React draw what that changed.
+const wait = (time = 0) => act(async () => void vi.advanceTimersByTime(time));
+
+// Selects a text of the note from one place in it to another, and releases the mouse over the note.
+async function select(text, from, to) {
+  act(() => getSelection().setBaseAndExtent(text, from, text, to));
+  fireEvent.mouseUp(region());
+  await wait();
+}
 
 beforeEach(() => void vi.useFakeTimers());
 
@@ -19,18 +27,15 @@ describe("a passage and the text around it, where a cut falls inside an emoji", 
 
   // Draws a note of one paragraph and selects its text from one place to another, each counted in
   // the units a string holds the text in: an emoji is two, and a place may be between them.
-  function chosen(text, from, to, limits = LIMITS) {
+  async function chosen(text, from, to, limits = LIMITS) {
     const drawn = renderView(Menu, { note: `<p data-sourcepos="1:1-1:99">${text}</p>`, limits });
-    const words = region().querySelector("p").firstChild;
-    act(() => getSelection().setBaseAndExtent(words, from, words, to));
-    fireEvent.mouseUp(region());
-    wait();
+    await select(region().querySelector("p").firstChild, from, to);
     return drawn;
   }
 
   // The passage the bar points at once Ask is pressed for that selection.
   async function asked(...selection) {
-    const { user, store } = chosen(...selection);
+    const { user, store } = await chosen(...selection);
     await user.click(screen.getByRole("button", { name: "Ask" }));
     return store.get().target;
   }
@@ -58,8 +63,91 @@ describe("a passage and the text around it, where a cut falls inside an emoji", 
     expect([target.quote, target.suffix]).toEqual(["abcd", ""]);
   });
 
-  it("opens no menu for half of an emoji alone, and says nothing", () => {
-    const { store, queryByRole } = chosen(`abcd${ROCKET}`, 4, 5);
+  it("opens no menu for half of an emoji alone, and says nothing", async () => {
+    const { store, queryByRole } = await chosen(`abcd${ROCKET}`, 4, 5);
     expect([queryByRole("toolbar"), store.get().status]).toEqual([null, ""]);
+  });
+});
+
+describe("where the menu stands when there is no room under its passage", () => {
+  const NOTE = [
+    '<h1 data-sourcepos="1:1-1:12">The search</h1>',
+    '<p data-sourcepos="3:1-4:20">The new search is faster because p50 latency dropped by half.</p>',
+    '<p data-sourcepos="6:1-6:25">We could cache the index.</p>',
+  ].join("");
+  const box = (left, top, width, height) => ({ left, top, width, height, right: left + width, bottom: top + height });
+  const placed = (element) => [element.style.left, element.style.top];
+
+  // Nothing is laid out here: a window of 1024 by 768 is stood in, a menu of 200 by 36, and block n
+  // of the note at 300n. The bar, when the page has one, is 120 high: what the window shows ends at 648.
+  // Answers the spy that says how high the window is.
+  function layOut(bar = true) {
+    vi.spyOn(Element.prototype, "getBoundingClientRect").mockImplementation(function measured() {
+      return box(40, 300 * [...region().children].indexOf(this), 600, 20);
+    });
+    vi.spyOn(document.documentElement, "clientWidth", "get").mockReturnValue(1024);
+    vi.spyOn(HTMLElement.prototype, "offsetWidth", "get").mockReturnValue(200);
+    vi.spyOn(HTMLElement.prototype, "offsetHeight", "get").mockReturnValue(36);
+    if (bar) document.documentElement.style.setProperty("--rd-bar", "120px");
+    return vi.spyOn(document.documentElement, "clientHeight", "get").mockReturnValue(768);
+  }
+
+  // Draws the note with a selection in it whose lines the window measures as `lines`, the first to the last.
+  async function chosen(lines) {
+    const whole = box(40, lines[0].top, 600, lines.at(-1).bottom - lines[0].top);
+    vi.spyOn(Range.prototype, "getClientRects").mockReturnValue(lines);
+    vi.spyOn(Range.prototype, "getBoundingClientRect").mockReturnValue(whole);
+    const drawn = renderView(Menu, { note: NOTE });
+    await select(region().querySelector("p").firstChild, 4, 14);
+    return drawn;
+  }
+
+  // What a test set on the root and the window's scroll outlive it.
+  afterEach(() => {
+    document.documentElement.style.removeProperty("--rd-bar");
+    window.scrollTo(0, 0);
+  });
+
+  it.each([
+    // A menu 36 high stands 6 from its passage.
+    ["under a selection when it ends at the bar's top edge", true, [box(40, 586, 260, 20)], ["300px", "612px"]],
+    ["above a selection when under it the menu would reach under the bar's top edge", true, [box(40, 587, 260, 20)], ["300px", "545px"]],
+    ["above the first line of a selection of three lines, and still by the end of its last", true, [box(240, 580, 400, 20), box(40, 600, 600, 20), box(40, 620, 260, 20)], ["300px", "538px"]],
+    ["under a selection that starts too near the window's top for a menu above it", true, [box(240, 41, 400, 20), box(40, 620, 260, 20)], ["300px", "646px"]],
+    ["above a selection that starts just far enough from the window's top", true, [box(240, 42, 400, 20), box(40, 620, 260, 20)], ["300px", "0px"]],
+    ["under a selection when it ends at the window's end, on a page with no bar", false, [box(40, 706, 260, 20)], ["300px", "732px"]],
+    ["above a selection when under it the menu would pass the window's end, on a page with no bar", false, [box(40, 707, 260, 20)], ["300px", "665px"]],
+  ])("puts the menu %s", async (_, bar, lines, where) => {
+    layOut(bar);
+    const { getByRole } = await chosen(lines);
+
+    expect(placed(getByRole("toolbar"))).toEqual(where);
+  });
+
+  it("puts the keys' menu above a block by the bar and under a block higher up, in the page's own coordinates", async () => {
+    layOut();
+    window.scrollTo(30, 500);
+    const { user, getByRole } = renderView(Menu, { note: NOTE });
+    await user.tab();
+
+    // The last block is at 600 in the window: a menu under it would end at 662.
+    await user.keyboard("{End}{Enter}");
+    await wait();
+    expect(placed(getByRole("toolbar"))).toEqual(["70px", "1058px"]);
+
+    await user.keyboard("{Escape}{ArrowUp}{Enter}");
+    await wait();
+    expect(placed(getByRole("toolbar"))).toEqual(["70px", "826px"]);
+  });
+
+  it("moves the menu above its selection when the window is made too short for it to stand under", async () => {
+    const high = layOut();
+    const { getByRole } = await chosen([box(40, 400, 260, 20)]);
+    expect(placed(getByRole("toolbar"))).toEqual(["300px", "426px"]);
+
+    // The window now shows what is above 440.
+    high.mockReturnValue(560);
+    act(() => window.happyDOM.setViewport({ width: 1024, height: 560 }));
+    expect(placed(getByRole("toolbar"))).toEqual(["300px", "358px"]);
   });
 });

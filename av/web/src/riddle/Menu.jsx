@@ -224,8 +224,9 @@ export function Menu() {
 
   const shown = walking || byKeys;
 
-  // Where the two boxes stand is read from the page once they are drawn: the menu's width is not
-  // known before, and it is kept inside the window's.
+  // Where the two boxes stand is read from the page once they are drawn: the menu's size is not
+  // known before. Its width is kept inside the window's, and it stands under its passage's end, or
+  // above the passage where under it there is no room.
   useLayoutEffect(() => {
     const block = blocks()[place]?.getBoundingClientRect();
     // A note with no block has no place to show.
@@ -238,9 +239,15 @@ export function Menu() {
     }
     const by = open?.range ? endOf(open.range) : block;
     if (!menu.current || !by) return;
-    const room = document.documentElement.clientWidth - menu.current.offsetWidth - EDGE;
-    const left = Math.max(EDGE, Math.min(open.range ? by.right : by.left, room));
-    Object.assign(menu.current.style, { left: `${left + scrollX}px`, top: `${by.bottom + scrollY + GAP}px` });
+    const page = document.documentElement;
+    const { offsetWidth: width, offsetHeight: height } = menu.current;
+    const left = Math.max(EDGE, Math.min(open.range ? by.right : by.left, page.clientWidth - width - EDGE));
+    // The bar is fixed over the window's bottom, as high as the root's --rd-bar says: a menu that
+    // would reach under the bar's top edge stands above its passage, when that is inside the window.
+    const floor = page.clientHeight - (Number.parseFloat(getComputedStyle(page).getPropertyValue("--rd-bar")) || 0);
+    const above = (open.range?.getBoundingClientRect() ?? by).top - GAP - height;
+    const top = by.bottom + GAP + height > floor && above >= 0 ? above : by.bottom + GAP;
+    Object.assign(menu.current.style, { left: `${left + scrollX}px`, top: `${top + scrollY}px` });
   }, [open, place, shown, drawn, moved]);
 
   // Opened from the keys, the menu takes focus; opened by the mouse it leaves focus, and so the
