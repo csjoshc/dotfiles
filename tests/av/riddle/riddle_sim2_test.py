@@ -1,0 +1,341 @@
+"""Whole conversations on a riddle note in one process (sim_support.py), where the scripted agent's answer
+is not the plain one, or its session is not there to be posted to: a call it declines, one it leaves
+waiting, an answer sent twice, a turn posted twice, an answer the server refuses; a turn with no session, a
+session new to the note, one that pulls, and an answer that spells the note's path another way.
+riddle_sim_test.py has each call answered by its policy. The first render of a note starts cmark-gfm, so
+these are not pure."""
+
+import os
+import shutil
+import unicodedata
+
+import pytest
+from avlib import deliver
+from riddle_acts_support import mine, thought
+from sim_support2 import BINARY, P50, Call, read, said, shows
+
+pytestmark = pytest.mark.skipif(not shutil.which("cmark-gfm"), reason="missing: cmark-gfm")
+pytest_plugins = ("sim_support",)  # the fixtures: a note with its page, its owner, a bound session and its agent
+
+
+def test_a_declined_call_waits_no_more_and_riddle_is_silent_in_its_thought(world):
+    owner, agent = world.owner, world.agent
+    agent.policy |= {"challenge": "none", "reply": "none"}
+    asked = owner.call("challenge", "Riddle this", P50)
+    owner.turn(asked)
+    world.sent()
+
+    [answer] = agent.works()
+
+    # riddle never spoke in the thought and nothing waits there, so it is dismissed.
+    declined = thought(1, P50.quote, "8", "dismissed", mine("Riddle this", asked["id"], "challenge", none=True))
+    assert world.stored() == [declined]
+    assert agent.sent == [({"path": str(world.note), "act": "none", "request": asked["id"]}, answer)]
+    assert answer == {"ok": True, "thoughts": shows(declined), "rev": owner.now()["rev"]}
+    assert world.heard() == [owner.now()]
+    assert (world.statuses(), agent.due) == ({asked["id"]: "done"}, {})
+
+    # A thought riddle spoke in stays open when a reply to it is declined. So does one where another call
+    # still waits, which is dismissed with the last of them declined.
+    agent.speaks(BINARY.quote)
+    again, also, more = (owner.call("reply", text, on) for text, on in (("Why here?", 1), ("And the tail?", 1), ("Sorted only?", 2)))
+    owner.turn(again, also, more)
+    agent.reads()
+    agent.answers(more["id"])
+    agent.answers(again["id"])
+    assert [(one["state"], one["waiting"]) for one in owner.now()["thoughts"]] == [("open", True), ("open", False)]
+    assert world.stored()[1]["messages"][1:] == [mine("Sorted only?", more["id"], "reply", none=True)]
+    agent.answers(also["id"])
+    assert [one["state"] for one in world.stored()] == ["dismissed", "open"]
+    assert set(world.statuses().values()) == {"done"}
+
+
+def test_an_ignored_call_waits_across_later_turns_and_is_answered_later(world):
+    owner, agent = world.owner, world.agent
+    agent.policy["challenge"] = "ignore"
+    left = owner.call("challenge", "Riddle this", P50)
+    owner.turn(left)
+    assert agent.works() == [] and agent.sent == []
+
+    later = owner.call("chat", "Anything else?")
+    owner.turn(later)
+    agent.works()
+
+    # The second delivery brings the new call alone: the first was sent once, and still waits.
+    assert [[call.id for call in read(delivery)[1]] for delivery in world.deliveries] == [[left["id"]], [later["id"]]]
+    assert [sent.body["request"] for sent in agent.sent] == [later["id"]]
+    assert world.statuses() == {left["id"]: "waiting", later["id"]: "done"}
+    assert [one["waiting"] for one in owner.now()["thoughts"]] == [True, False]
+    assert world.stored()[0] == thought(1, P50.quote, "8", "open", mine("Riddle this", left["id"], "challenge", waiting=True))
+    assert list(agent.due) == [left["id"]]
+
+    world.sent()
+    [answer] = agent.answers(left["id"], "text")
+
+    assert answer["thought"] == 1
+    assert world.stored()[0]["messages"] == [mine("Riddle this", left["id"], "challenge"), said("riddle 2: challenge", left["id"])]
+    assert world.statuses() == {left["id"]: "done", later["id"]: "done"}
+    assert world.heard() == [owner.now()] and len(world.deliveries) == 2
+
+
+def test_the_same_answer_twice_is_stored_once_and_says_already(world):
+    owner, agent = world.owner, world.agent
+    agent.policy |= {"challenge": "twice", "chat": "none"}
+    asked, chat = owner.call("challenge", "Riddle this", P50), owner.call("chat", "Anything else?")
+    owner.turn(asked, chat)
+    world.sent()
+
+    first, second = agent.answers(agent.reads()[0].id)
+
+    assert agent.sent[0].body == agent.sent[1].body
+    assert first["thought"] == 1 and "already" not in first
+    # The second is a success told twice: the thoughts as they are, with `already`, and no thought named.
+    assert second == {"ok": True, "thoughts": first["thoughts"], "rev": first["rev"], "already": True}
+    assert [m["text"] for m in world.stored()[0]["messages"]] == ["Riddle this", "riddle 1: challenge"]
+    assert len(world.heard()) == 1
+    assert world.statuses() == {asked["id"]: "done", chat["id"]: "waiting"}
+
+    # Any later answer to that request says the same and changes nothing: another text, or a decline.
+    before = world.snap()
+    other = agent.send("say", request=asked["id"], answer={"text": "Another answer."})
+    declined = agent.send("none", request=asked["id"])
+    assert other == declined == second
+    assert world.unchanged(before)
+    # A decline sent twice is told the same way.
+    agent.answers(chat["id"])
+    before = world.snap()
+    world.sent()
+    assert agent.send("none", request=chat["id"]) == {**owner.now(), "ok": True, "already": True}
+    assert world.unchanged(before)
+
+
+def test_a_turn_posted_twice_is_one_turn_and_one_delivery(world):
+    owner, agent = world.owner, world.agent
+    first = owner.turn(owner.call("challenge", "Riddle this", P50), owner.call("chat", "Anything else?"))
+    before = world.snap()
+
+    again = owner.retry()
+
+    assert world.snap() == before
+    assert (again["thoughts"], again["rev"]) == (first["thoughts"], first["rev"])
+    assert [(one["id"], one["status"]) for one in again["requests"]] == [(f"{1:024x}", "waiting"), (f"{2:024x}", "waiting")]
+    assert len(world.deliveries) == 1 and len(agent.reads()) == 2
+
+    # Posted again once its calls are answered, it is still that one turn: no second message of the
+    # owner's, no call that waits again, and nothing more for the session.
+    agent.works()
+    before = world.snap()
+    late = owner.retry()
+    assert world.snap() == before
+    assert [one["status"] for one in late["requests"]] == ["done", "done"]
+    assert [len(one["messages"]) for one in world.stored()] == [2, 2]
+    assert len(world.deliveries) == 1 and agent.reads() == []
+
+
+def test_a_misquoted_thought_is_refused_whole_and_lands_once_its_words_are_the_notes(world):
+    owner, agent = world.owner, world.agent
+    asked = owner.call("chat", "read")
+    owner.turn(asked)
+    agent.reads()
+    before = world.snap()
+    world.sent()
+    not_there = {"ok": False, "kind": "invalid", "said": "launch.md: the quote is not in the note: copy the words from the note"}
+
+    # A thought of riddle's own under words the note does not have: nothing is written, and the call still waits.
+    assert agent.speaks("faster because p99 latency") == not_there
+    assert world.unchanged(before)
+    assert world.statuses() == {asked["id"]: "waiting"}
+
+    # The skill's rule for a refusal: fix what the sentence names and send again. Then the call is answered.
+    answers = agent.answers(asked["id"], "bad-quote")
+
+    acts = [(sent.body["act"], sent.body.get("answer", {}).get("quote")) for sent in agent.sent[1:]]
+    assert acts == [("show", None), ("say", "faster because p50 latency, as I recall it"), ("say", P50.quote), ("say", None)]
+    assert [answer.get("thought") for answer in answers] == [None, None, 2, 1] and answers[1] == not_there
+    assert world.stored() == [
+        thought(1, None, "", "open", mine("read", asked["id"], "chat"), said("riddle 3: chat", asked["id"])),
+        thought(2, P50.quote, "8", "open", said("riddle 2: on its own")),
+    ]
+    assert world.statuses() == {asked["id"]: "done"}
+    assert len(world.heard()) == 2
+
+
+REFUSED = [
+    pytest.param({"text": "The tail.", "quote": P50.quote}, "an answer does not take quote", id="a-reply-with-a-quote"),
+    pytest.param({"text": "The tail.", "tone": "warm"}, "an answer does not take tone", id="a-key-no-answer-has"),
+    pytest.param({"text": " \n"}, "an answer's text must be text", id="no-text"),
+    pytest.param({"text": "x" * 10_001}, "an answer's text holds at most 10000 characters", id="one-past-the-longest-text"),
+    pytest.param({"text": "The tail.", "sketch": {"kind": "flow", "steps": ["one"]}}, "flow steps must list 2 to 7", id="a-flow-of-one-step"),
+]
+
+
+@pytest.mark.parametrize(("wrong", "sentence"), REFUSED)
+def test_a_refused_answer_leaves_its_request_open_for_the_corrected_one(wrong, sentence, world):
+    owner, agent = world.owner, world.agent
+    agent.speaks(P50.quote)
+    asked = owner.call("reply", "The tail, I would guess.", 1)
+    owner.turn(asked)
+    agent.reads()
+    before = world.snap()
+    world.sent()
+
+    refused = agent.send("reply", thought=1, request=asked["id"], answer=wrong)
+
+    assert refused == {"ok": False, "kind": "invalid", "said": f"launch.md: {sentence}"}
+    assert world.unchanged(before)
+    assert world.statuses() == {asked["id"]: "waiting"} and owner.now()["thoughts"][0]["waiting"] is True
+
+    # The longest text an answer holds lands, and closes the request.
+    longest = "x" * 10_000
+    assert agent.send("reply", thought=1, request=asked["id"], answer={"text": longest})["ok"] is True
+    assert world.stored()[0]["messages"][2] == said(longest, asked["id"])
+    assert world.statuses() == {asked["id"]: "done"} and len(world.heard()) == 1
+
+
+def test_an_answer_to_a_request_lands_whatever_it_quotes(world):
+    owner, agent = world.owner, world.agent
+    asked = owner.call("challenge", "Riddle this", P50)
+    owner.turn(asked)
+
+    # With a request the answer joins that request's thought, and its quote is not looked for.
+    answer = agent.send("say", request=asked["id"], answer={"text": "The tail.", "quote": "words the note never had"})
+
+    assert (answer["ok"], answer["thought"]) == (True, 1)
+    assert world.stored() == [
+        thought(1, P50.quote, "8", "open", mine("Riddle this", asked["id"], "challenge"), said("The tail.", asked["id"]))
+    ]
+    assert world.statuses() == {asked["id"]: "done"}
+
+
+def test_a_turn_with_no_session_is_held_and_delivered_when_one_binds(worlds):
+    world = worlds(bound=False)
+    owner, agent = world.owner, world.agent
+    first, second = owner.call("challenge", "Riddle this", P50), owner.call("chat", "Anything else?")
+
+    filed = owner.turn(first)
+    owner.turn(second)
+
+    # Each call is written and filed, and waits with nobody to take it: the page is told so.
+    assert (filed["agentConnected"], filed["requests"]) == (False, [{"id": first["id"], "kind": "riddle", "status": "held"}])
+    assert world.statuses() == {first["id"]: "held", second["id"]: "held"}
+    assert [one["waiting"] for one in owner.now()["thoughts"]] == [True, True]
+    assert world.deliveries == []
+    connected = [data["agentConnected"] for name, data in world.sent() if name == "thread"]
+    assert connected == [False, False]
+
+    world.binds()
+
+    # The session that opens the note is sent both turns in one message, oldest first, and the page hears of it.
+    assert [[call.id for call in read(delivery)[1]] for delivery in world.deliveries] == [[first["id"], second["id"]]]
+    assert world.statuses() == {first["id"]: "waiting", second["id"]: "waiting"}
+    [(name, thread)] = world.sent()
+    assert (name, thread["agentConnected"]) == ("thread", True)
+    agent.works()
+    assert world.stored() == [
+        thought(1, P50.quote, "8", "open", mine("Riddle this", first["id"], "challenge"), said("riddle 1: challenge", first["id"])),
+        thought(2, None, "", "open", mine("Anything else?", second["id"], "chat"), said("riddle 2: chat", second["id"])),
+    ]
+    assert set(world.statuses().values()) == {"done"} and len(world.deliveries) == 1
+
+
+@pytest.mark.xfail(strict=True, reason="bug: the answer to a turn the bound session was just sent lists each request as held; "
+                   "it should say waiting, as the thread does and as the same turn posted again is answered")
+def test_a_turn_the_session_was_sent_is_answered_with_its_requests_waiting(world):
+    owner = world.owner
+    asked = owner.call("challenge", "Riddle this", P50)
+
+    filed = owner.turn(asked)
+
+    assert len(world.deliveries) == 1 and world.statuses() == {asked["id"]: "waiting"}
+    assert owner.retry()["requests"] == [{"id": asked["id"], "kind": "riddle", "status": "waiting"}]
+    assert filed["requests"] == [{"id": asked["id"], "kind": "riddle", "status": "waiting"}]
+
+
+def test_a_session_new_to_the_note_finds_the_call_that_still_waits_and_answers_it(world):
+    owner, first = world.owner, world.agent
+    first.policy["challenge"] = "ignore"
+    left, done = owner.call("challenge", "Riddle this", P50), owner.call("chat", "Anything else?")
+    owner.turn(left, done)
+    first.works()
+
+    second = world.binds("a later session")
+
+    # The call was posted once, to the first session, so the new one is posted nothing. It asks what still
+    # waits, as the skill's "Resume a note" says to, and is told the call with its data.
+    assert second.inbox == [] and second.reads() == []
+    assert second.resumes() == [Call(left["id"], "challenge", "Riddle this", P50.quote, P50.prefix, P50.suffix, "8")]
+    [answer] = second.works()
+
+    assert answer["thought"] == 1
+    assert world.stored()[0]["messages"] == [mine("Riddle this", left["id"], "challenge"), said("riddle 1: challenge", left["id"])]
+    assert world.statuses() == {left["id"]: "done", done["id"]: "done"} and second.resumes() == []
+    # The next turn goes to the session the note is bound to now, and to no other.
+    owner.turn(owner.call("chat", "And now?"))
+    assert (len(second.inbox), len(world.deliveries)) == (1, 1)
+
+
+def test_a_session_that_pulls_is_handed_the_turn_at_its_next_hook(worlds):
+    world = worlds(bound=False)
+    owner, agent = world.owner, world.agent
+    # Devin takes its requests at the boundaries of its turns: av posts it nothing.
+    deliver.show(world.subject, "devin", "a devin session", None, os.getpid(), None)
+    world.sent()
+    asked = owner.call("challenge", "Riddle this", P50)
+
+    filed = owner.turn(asked)
+
+    assert filed["agentConnected"] is True and world.statuses() == {asked["id"]: "held"}
+    assert [(data["agentConnected"], data["agentPulls"]) for name, data in world.sent() if name == "thread"] == [(True, True)]
+    # Its hook is handed the turn, which reads as a posted delivery does, and counts as delivered from then on.
+    world.deliveries += deliver.handle_hook("UserPromptSubmit", "devin", "a devin session", None, None, os.getpid(), None, None)
+    assert [call.id for call in agent.reads()] == [asked["id"]] and world.statuses() == {asked["id"]: "waiting"}
+    agent.works()
+    assert world.stored()[0]["messages"][1] == said("riddle 1: challenge", asked["id"]) | {"agent": "devin"}
+    assert world.statuses() == {asked["id"]: "done"}
+    # The hook after that has nothing more to hand over.
+    assert deliver.handle_hook("Stop", "devin", "a devin session", None, None, os.getpid(), None, None) == []
+
+
+def test_an_answer_that_reaches_the_note_through_a_link_is_the_notes_own(world, tmp_path):
+    owner, agent = world.owner, world.agent
+    asked = owner.call("challenge", "Riddle this", P50)
+    owner.turn(asked)
+    agent.reads()
+    world.sent()
+    (tmp_path / "linked").symlink_to(tmp_path, target_is_directory=True)
+
+    agent.note = tmp_path / "linked" / "launch.md"
+    [answer] = agent.answers(asked["id"])
+
+    assert answer["thought"] == 1
+    assert world.stored()[0]["messages"][1] == said("riddle 1: challenge", asked["id"])
+    assert world.statuses() == {asked["id"]: "done"} and world.heard() == [owner.now()]
+    assert [found.name for found in tmp_path.glob("*.riddle.json")] == ["launch.md.riddle.json"]
+
+
+@pytest.mark.parametrize(
+    "spelled", [str.upper, lambda name: unicodedata.normalize("NFD", name)], ids=["another-case", "another-unicode-form"]
+)
+@pytest.mark.xfail(strict=True, reason="bug: an answer that names the note in another case or Unicode form of its name, on a volume "
+                   "that takes both for one file, is written while the page is told nothing and the request stays open; "
+                   "it should be told and closed as under the name the page was opened with")
+def test_an_answer_that_spells_the_notes_name_another_way_is_told_and_closed(spelled, worlds):
+    world = worlds("caf\u00e9.md")
+    owner, agent = world.owner, world.agent
+    other = world.note.with_name(spelled(world.note.name))
+    if str(other) == str(world.note) or not other.exists():
+        pytest.skip("this volume tells the two names apart")
+    asked = owner.call("challenge", "Riddle this", P50)
+    owner.turn(asked)
+    agent.reads()
+    world.sent()
+
+    agent.note = other
+    [answer] = agent.answers(asked["id"])
+
+    # The answer is written beside the one note there is. So its page is told, its request is closed, and
+    # the message is under the harness of the session the note is bound to.
+    assert answer["ok"] is True and len(world.stored()[0]["messages"]) == 2
+    assert world.heard() == [owner.now()]
+    assert world.statuses() == {asked["id"]: "done"}
+    assert world.stored()[0]["messages"][1] == said("riddle 1: challenge", asked["id"])
