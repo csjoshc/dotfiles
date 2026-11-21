@@ -4,9 +4,10 @@
 // that are made once and updated in place; what it sends is the block slice's action for a press,
 // for typing, and for the keys the selectors name.
 //
-// The box stands in the doc's own tree, and the shell replaces that tree whole at every draw. The
-// view then puts the same box back at the lines the store gives, so the field keeps its text, its
-// caret and its undo history, and the keyboard when it had it.
+// The box stands in the doc's own tree, which the shell draws anew at every change of the file. The
+// view asks the shell to keep the box through each draw (`av:beforedoc`) and then has the new render
+// take its place around the box, at the lines the store gives: the field never leaves the page, so
+// it keeps its text, its caret, the keyboard and the browser's undo history.
 
 import { boxView, forKey } from "../state/derive.js";
 import { vscodeLink } from "../state/file.js";
@@ -98,8 +99,8 @@ export function mount(store, io) {
     return buttons.get(spec.name);
   };
 
-  // The control of the box that has the keyboard, kept to hand it back: a draw of the doc takes the
-  // box out of the page and the keyboard with it. The browser says the keyboard left before it
+  // The control of the box that has the keyboard, kept to hand it back: a box that is moved leaves
+  // the page for a moment, and the keyboard with it. The browser says the keyboard left before it
   // takes the box out, so whether it left for good is read once the script that took it is done:
   // not when the box is out of the page, and not when the keyboard is in the box again or still
   // with its element, as it is while another window has it.
@@ -113,10 +114,31 @@ export function mount(store, io) {
     });
   });
 
+  // A draw the box asked to be kept through leaves it displaced: in the page, but not at its place
+  // in the new render. Until it has taken that place, the elements it stands in are what is left
+  // of the old render.
+  let displaced = false;
+  on(page, "av:beforedoc", (event) => {
+    if (box.dataset.stands === undefined || !root.contains(box)) return;
+    event.detail.keep(box);
+    displaced = true;
+  });
+
+  // The elements a node stands in, from its parent up to the doc's root, the root left out.
+  const above = (node) => {
+    const chain = [];
+    for (let up = node.parentNode; up !== root; up = up.parentNode) chain.push(up);
+    return chain;
+  };
+
+  // What is left of the old render around a displaced box: the outermost element it stands in.
+  const remains = () => (displaced ? above(box).at(-1) : undefined);
+
   // The blocks of the doc in its order: each element that opens as itself, with its lines.
   const blocks = () => {
     const found = [];
     for (const node of root.querySelectorAll("[data-sourcepos]")) {
+      if (displaced && node.contains(box)) continue;
       const chain = [];
       for (let up = node; up !== null && up !== root; up = up.parentElement) {
         chain.push({ tag: up.localName, sourcepos: up.getAttribute("data-sourcepos") });
@@ -144,17 +166,53 @@ export function mount(store, io) {
     for (const node of root.querySelectorAll(".editing")) node.classList.remove("editing");
   };
 
-  // Put the box where its lines say, unless it stands there: "back" for a box that was out of the
-  // page, "moved" for one that stood elsewhere, null for one left where it was. Where it stands is
+  // The children of `from` go around `keeper`, which stays where it is: those ahead of `pivot`
+  // before it and the rest after it, in their order; all of them before it when `pivot` is null.
+  const surround = (keeper, from, pivot) => {
+    const nodes = [...from.childNodes].filter((node) => node !== keeper);
+    const at = pivot === null ? nodes.length : nodes.indexOf(pivot);
+    keeper.before(...nodes.slice(0, at));
+    keeper.after(...nodes.slice(at));
+  };
+
+  // After a draw the box was kept through, the new render takes its place around the box, so that
+  // the box stands before `before` (at the doc's end for null) and never left the page. Each
+  // element the box stands in becomes the new render's element at its depth: it takes that one's
+  // attributes, its children and its place, and that one goes. False when the two are not elements
+  // of the same kinds, depth for depth: the box is then moved as any other.
+  const settle = (before) => {
+    const olds = above(box);
+    const news = before === null ? [] : above(before);
+    if (olds.length !== news.length || olds.some((old, depth) => old.localName !== news[depth].localName)) return false;
+    surround(box, before === null ? root : before.parentNode, before);
+    olds.forEach((old, depth) => {
+      const fresh = news[depth];
+      for (const name of old.getAttributeNames()) old.removeAttribute(name);
+      for (const name of fresh.getAttributeNames()) old.setAttribute(name, fresh.getAttribute(name));
+      surround(old, fresh.parentNode, fresh);
+      fresh.remove();
+    });
+    return true;
+  };
+
+  // Put the box where its lines say, unless it stands there: "back" for a box a draw of the doc
+  // took out of the page, "moved" for one that stood elsewhere, null for one left where it was,
+  // as a displaced box is when the new render can take its place around it. Where it stands is
   // kept on the box itself.
   const stand = (lines, inPlace) => {
     const stands = `${inPlace ? "on" : "at"} ${lines}`;
-    if (box.isConnected && box.dataset.stands === stands) return null;
-    const did = box.isConnected ? "moved" : "back";
+    if (box.isConnected && !displaced && box.dataset.stands === stands) return null;
     unhide();
     const { block, before } = placeOf(lines, inPlace);
-    if (before === null) root.append(box);
-    else before.before(box);
+    let did = null;
+    if (!displaced || !settle(before)) {
+      did = box.isConnected && !displaced ? "moved" : "back";
+      const left = remains();
+      if (before === null) root.append(box);
+      else before.before(box);
+      left?.remove();
+    }
+    displaced = false;
     if (block !== null) block.classList.add("editing");
     box.dataset.stands = stands;
     return did;
@@ -180,7 +238,8 @@ export function mount(store, io) {
     if (stood === undefined) return;
     const had = keyboard !== null;
     unhide();
-    box.remove();
+    (remains() ?? box).remove();
+    displaced = false;
     delete box.dataset.stands;
     keyboard = null;
     if (!had) return;
@@ -275,10 +334,11 @@ export function mount(store, io) {
 
   watch(store, (state) => state.block, draw);
   watch(store, (state) => state.file, draw);
-  // The shell tells the store of a draw only when the file's revision is another, and it drops the
-  // box at every draw: one that left the store as it was is seen here, in the doc itself.
+  // The shell tells the store of a draw only when the file's revision is another, and every draw
+  // leaves the box out of its place: one that left the store as it was is seen here, in the doc
+  // itself.
   new MutationObserver(() => {
-    if (box.dataset.stands !== undefined && !box.isConnected) draw();
+    if (box.dataset.stands !== undefined && (displaced || !box.isConnected)) draw();
   }).observe(root, { childList: true });
   draw();
 }

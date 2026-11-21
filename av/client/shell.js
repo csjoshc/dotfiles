@@ -144,11 +144,33 @@ es.addEventListener("thread", (ev) => {
     : snap.agentPulls ? "agent reads requests at its next turn" : "agent connected";
   statusEl.classList.toggle("av-on", snap.agentConnected);
 });
+// A doc's new render in the place of its old one, drawn around the nodes of the doc in `kept`. With none,
+// the old render is replaced whole. A kept node is never taken out of the page, and neither is an element
+// it stands in: a field loses its undo history as it leaves the page, even when the same field is put back
+// (so does one moved with `moveBefore`, in Chrome 157). All else of the old render goes, and the new render
+// stands whole ahead of what was kept. Where a kept node belongs in it the shell does not know: whoever
+// kept the node arranges the new render around it once the draw is told.
+const redraw = (doc, html, kept) => {
+  if (!kept.length) { doc.innerHTML = html; return; }
+  const clear = (parent) => {
+    for (const node of [...parent.childNodes]) {
+      if (kept.includes(node)) continue;
+      if (kept.some((keeper) => node.contains(keeper))) clear(node);
+      else node.remove();
+    }
+  };
+  clear(doc);
+  doc.insertAdjacentHTML("afterbegin", html);
+};
 es.addEventListener("doc", (ev) => {
   const doc = document.querySelector(".av-doc");
   if (!doc) return;
   const drawn = JSON.parse(ev.data);
-  doc.innerHTML = drawn.html;
+  // The draw is about to be made: a listener hears of it here, as `av:beforedoc`, with the event's payload
+  // as `drawn` and with `keep(node)`, which it calls for a node of the doc that must not leave the page.
+  const kept = [];
+  document.dispatchEvent(new CustomEvent("av:beforedoc", { detail: { drawn, keep: (node) => kept.push(node) } }));
+  redraw(doc, drawn.html, kept.filter((node) => node instanceof Node && node !== doc && doc.contains(node)));
   // The revision drawn, so a doc page's client can tell which file this render is of.
   doc.dataset.rev = drawn.rev;
   // The text the marks were on is gone with the old render.
