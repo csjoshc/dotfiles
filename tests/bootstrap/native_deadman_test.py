@@ -1,12 +1,13 @@
 """The linux-deadman row against stub commands and an isolated root (docs/linux-native.md, Deadman switch)."""
 
 import os
+import shutil
 import subprocess
 from collections.abc import Callable
 from pathlib import Path
 
 import pytest
-from check_test import REPO, SYSTEM_PATH, stub
+from check_test import REPO, SYSTEM_PATH, run_check, stub
 from native_host_test import Host
 
 NAME = "dotfiles-deadman"
@@ -251,12 +252,23 @@ def test_a_node_key_with_the_zero_date_does_not_expire(host: Deadman) -> None:
 @pytest.mark.parametrize("arrange", [
     lambda host: host.system(pid="0"),
     lambda host: host.command("tailscale", "echo 'client error' >&2; exit 1"),
-    lambda host: (host.bin / "tailscale").unlink(),
-], ids=["tailscaled-not-running", "tailscaled-does-not-answer", "no-tailscale"])
+], ids=["tailscaled-not-running", "tailscaled-does-not-answer"])
 def test_row_leaves_a_tailscale_that_is_down_to_its_own_row(host: Deadman, arrange: Callable[[Deadman], None]) -> None:
     # linux-tailscale reports these; a second line here would say the same thing twice.
     arrange(host)
     result = host.run("linux-deadman")
+    assert (result.returncode, result.stdout, result.stderr) == (0, "", "")
+
+
+def test_row_skips_the_node_key_on_a_host_without_tailscale(host: Deadman) -> None:
+    # Only the stub directory is on PATH, so a tailscale installed on the test machine is never asked.
+    (host.bin / "tailscale").unlink()
+    for name in ("bash", "cat", "cmp", "dirname", "grep", "id", "uname"):
+        executable = shutil.which(name, path=SYSTEM_PATH)
+        assert executable
+        (host.bin / name).symlink_to(executable)
+    result = run_check(REPO / "utils/lib/check.sh", host.home, "linux-deadman",
+                       env={**host.env(), "PATH": str(host.bin)})
     assert (result.returncode, result.stdout, result.stderr) == (0, "", "")
 
 
