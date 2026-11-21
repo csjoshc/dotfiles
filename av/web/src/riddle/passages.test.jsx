@@ -1,7 +1,7 @@
 // Where a thought's passage stands in the note: the note's blocks and their lines (blocks.js), and
 // the range, the boxes and the top of a thought's words in them, and the scroll to them (passages.js).
 // No view is drawn: the note is put on the page as the shell draws it, and a spy gives the boxes.
-import { blocks, blocksOn, linesOf, note } from "./blocks.js";
+import { blocks, blocksOn, linesOf, note, starts } from "./blocks.js";
 import { boxesOf, rangeOf, showIn, topOf } from "./passages.js";
 import { thought } from "./testing.jsx";
 
@@ -97,8 +97,8 @@ describe("the note's blocks", () => {
     other.innerHTML = '<p>No lines.</p><div data-sourcepos="2:1-4:9">\n<p data-sourcepos="2:1-2:9">Two</p>\n<p data-sourcepos="4:1-4:9">Four</p>\n</div>';
 
     expect(said(blocks(other))).toEqual(["Two", "Four"]);
-    expect(said(blocksOn("4", other))).toEqual(["Four"]);
-    expect(said(blocksOn("21", other))).toEqual([]);
+    expect(said(blocksOn("4", starts(other)))).toEqual(["Four"]);
+    expect(said(blocksOn("21", starts(other)))).toEqual([]);
   });
 
   it("takes an element that holds blocks when words of its own stand beside them, as the server reads them", () => {

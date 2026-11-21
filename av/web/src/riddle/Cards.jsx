@@ -6,14 +6,14 @@
 // the owner's and reach the page as text children; who spoke is the word a line starts with.
 import "./Cards.css";
 
-import { memo, useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { flushSync } from "react-dom";
 
 import { place } from "../../../client/riddle/lib/margin.js";
 import * as words from "../../../client/riddle/words.js";
-import { note } from "./blocks.js";
+import { note, starts } from "./blocks.js";
 import { focusField, showPassage, usePage, useRiddle } from "./page.jsx";
-import { topOf } from "./passages.js";
+import { framed, topOf } from "./passages.js";
 import { Sketch } from "./Sketch.jsx";
 
 // av's words in the margin that words.js does not hold.
@@ -33,6 +33,12 @@ const SETUP = "rd-setup";
 const BAR = "rd-bar";
 
 const cardOf = (list, id) => list.querySelector(`:scope > .rd-card[data-thought="${id}"]`);
+
+// Keeps an element at least so long, written only when it changes: the page's body is watched for
+// its size, and a length written again as it was is not to tell its watchers anything.
+function long(el, length) {
+  if (el.style.minHeight !== length) el.style.minHeight = length;
+}
 
 // The part of the window no bar covers, as its top and bottom edge: a card is read under the setup
 // bar and over the message bar.
@@ -193,15 +199,17 @@ const Card = memo(function Card({ thought, lit, watch, declined }) {
 // what stands higher.
 function arranged(list, thoughts) {
   const drawn = new Map([...list.querySelectorAll(":scope > .rd-card")].map((el) => [el.dataset.thought, el]));
+  // The note's blocks are read once for all the thoughts, and not at all for none.
+  const held = thoughts.length ? starts() : [];
   const cards = thoughts
-    .map((thought) => ({ el: drawn.get(String(thought.id)), id: thought.id, top: topOf(thought) }))
+    .map((thought) => ({ el: drawn.get(String(thought.id)), id: thought.id, top: topOf(thought, held) }))
     .sort((one, other) => (one.top ?? Infinity) - (other.top ?? Infinity) || one.id - other.id);
   const ids = cards.map((card) => card.id);
   const region = list.parentElement;
   if (!matchMedia(WIDE).matches) {
     for (const el of list.children) el.style.top = "";
-    region.style.minHeight = "";
-    document.body.style.minHeight = "";
+    long(region, "");
+    long(document.body, "");
     return ids;
   }
   const doc = note();
@@ -223,10 +231,10 @@ function arranged(list, thoughts) {
   placed.cards.forEach((card, at) => {
     parts[at].el.style.top = `${card.top}px`;
   });
-  region.style.minHeight = `${placed.bottom + room}px`;
+  long(region, `${placed.bottom + room}px`);
   // The column stands outside the page's own box, which ends where the note does. The box is kept
   // as long as the column, so the setup bar, sticky in that box, stays in view to the last card.
-  document.body.style.minHeight = region.style.minHeight;
+  long(document.body, region.style.minHeight);
   return ids;
 }
 
@@ -257,8 +265,11 @@ export function Cards() {
     setOrder((was) => (was.join() === ids.join() ? was : ids));
   }, [store]);
   // One observer for every part of the margin: a card that grows (a fold, a step, an image that
-  // loads) moves the ones under it before the next paint.
-  const [observer] = useState(() => new ResizeObserver(() => arrange()));
+  // loads) moves the ones under it. Many parts may tell of one change, and the page's own length is
+  // set by the placing, so the parts are placed once, at the page's next frame, and never inside
+  // the observer's own call: a size changed there is one the observer would have to tell of again.
+  const soon = useMemo(() => framed(arrange), [arrange]);
+  const observer = useMemo(() => new ResizeObserver(soon), [soon]);
   const watch = useCallback((el) => {
     observer.observe(el);
     return () => observer.unobserve(el);
@@ -268,16 +279,15 @@ export function Cards() {
   // And again when that changed the order: a card that is new is drawn then, and takes its room.
   useLayoutEffect(arrange, [arrange, thoughts, shown, state.drawn, order]);
 
-  // A resized window wraps the note's text anew, and a page that grew (the note's own images, the
-  // bar above the note) moved every passage under what grew.
+  // A window of another width wraps the note's text anew, and a page that grew (the note's own
+  // images, the bar above the note) moved every passage under what grew: the page's size tells both.
   useEffect(() => {
-    addEventListener("resize", arrange);
     observer.observe(document.body);
     return () => {
-      removeEventListener("resize", arrange);
       observer.unobserve(document.body);
+      soon.forget();
     };
-  }, [arrange, observer]);
+  }, [observer, soon]);
 
   // An answer of riddle's is said in words, once, and the focus stays where it is. The first
   // thoughts the page is given are no answer, so the thoughts are compared from those on.

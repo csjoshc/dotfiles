@@ -33,6 +33,18 @@ describe("where the cards stand", () => {
     document.body.appendChild(document.createElement("style")).textContent = ".av-doc { padding: 20px 0 60px } .rd-cards { row-gap: 12px }";
   };
   const tops = (container) => [...container.querySelector(".rd-cards").children].map((part) => part.style.top);
+  // A size is never told of here, so an observer the test can tell stands in for the browser's.
+  function watcher() {
+    const made = { watched: new Set(), told: () => {}, tell: () => made.told([]) };
+    vi.stubGlobal("ResizeObserver", class {
+      constructor(told) { made.told = told; }
+      observe(part) { made.watched.add(part); }
+      unobserve(part) { made.watched.delete(part); }
+    });
+    return made;
+  }
+  // The page's next frame: what the margin put off until then is done.
+  const frame = () => act(() => new Promise((done) => { requestAnimationFrame(done); }));
 
   it("is the order of their passages down the note, then the thoughts with no passage to stand by", () => {
     measured(NOTE_AT);
@@ -131,28 +143,30 @@ describe("where the cards stand", () => {
     expect(container.style.minHeight).toBe("310px");
   });
 
-  it("is set by nothing on a narrow window, where the parts follow each other, and again by the window's width", () => {
+  it("is set by nothing on a narrow window, where the parts follow each other, and again by the window's width", async () => {
+    const { watched, tell } = watcher();
     measured(SIZES);
     window.happyDOM.setViewport({ width: 600, height: 800 });
     const { container } = draw({ thoughts: [HELD[0], HELD[2], { ...DISMISSED, id: 9 }] });
     expect([ids(container), tops(container), container.style.minHeight]).toEqual([[3, 1], ["", "", "", ""], ""]);
     expect(document.body.style.minHeight).toBe("");
 
-    act(() => window.happyDOM.setViewport({ width: 1280, height: 800 }));
+    // A window of another width gives the page's body another width, which its watcher tells of.
+    expect(watched).toContain(document.body);
+    const widened = async (width) => {
+      window.happyDOM.setViewport({ width, height: 800 });
+      tell();
+      await frame();
+    };
+    await widened(1280);
     expect([tops(container), container.style.minHeight]).toEqual([["", "150px", "400px", "480px"], "504px"]);
-    act(() => window.happyDOM.setViewport({ width: 999, height: 800 }));
+    await widened(999);
     expect([tops(container), container.style.minHeight]).toEqual([["", "", "", ""], ""]);
   });
 
-  it("moves the cards under one that grew, and watches no part once it is gone", () => {
-    // A size is never told of here, so an observer the test can tell stands in for the browser's.
-    const watched = new Set();
-    let tell;
-    vi.stubGlobal("ResizeObserver", class {
-      constructor(told) { tell = told; }
-      observe(part) { watched.add(part); }
-      unobserve(part) { watched.delete(part); }
-    });
+  it("moves the cards under one that grew at the page's next frame, and watches no part once it is gone", async () => {
+    const made = watcher();
+    const { watched } = made;
     const boxes = { "[data-thought='3']": { height: 80 }, ...SIZES };
     measured(boxes);
     const { store, container, unmount } = draw({ thoughts: [HELD[2], HELD[3], HELD[0], { ...DISMISSED, id: 9 }] });
@@ -162,15 +176,49 @@ describe("where the cards stand", () => {
 
     // The first card unfolds a long answer: the browser tells of its new height.
     boxes["[data-thought='3']"].height = 300;
-    act(() => tell());
+    made.tell();
+    await frame();
     expect(tops(container)).toEqual(["", "150px", "450px", "530px", "610px"]);
 
     act(() => store.send({ type: "thoughts", thoughts: [HELD[2]], rev: "r2" }));
     expect([...watched]).toEqual(expect.arrayContaining([parts[0], parts[1], document.body]));
     expect(watched.size).toBe(3);
+    // A size told of as the margin goes, and one told of late, after it is gone, place nothing.
+    const measurings = Element.prototype.getBoundingClientRect.mock.calls.length;
+    made.tell();
     unmount();
     expect(watched.size).toBe(0);
-    // A size told of late, after the margin is gone, places nothing.
-    expect(() => tell()).not.toThrow();
+    made.tell();
+    await frame();
+    expect(Element.prototype.getBoundingClientRect).toHaveBeenCalledTimes(measurings);
+  });
+
+  it("reads the whole note once a placing, however many thoughts there are, and places once a frame, however many sizes changed", async () => {
+    const { tell } = watcher();
+    const lines = Array.from({ length: 60 }, (_, at) => at + 1);
+    const note = lines.map((line) => `<p data-sourcepos="${line}:1-${line}:30">Paragraph ${line} of the note.</p>`).join("");
+    const thoughts = lines.map((line) => thought({ id: line, lines: String(line), quote: `Paragraph ${line} of` }));
+    const walked = vi.spyOn(document, "createTreeWalker");
+    // The walks that begin at the note itself: each reads every text of it.
+    const walks = () => walked.mock.calls.filter(([from]) => from === document.querySelector(".av-doc")).length;
+
+    const { store, container } = renderView(Cards, { note, state: { setup: SETUP, thoughts } });
+    expect(cards(container)).toHaveLength(60);
+    // Two placings draw the margin: the first finds the order, and the second places the cards drawn in it.
+    expect(walks()).toBe(2);
+
+    // Three cards changed their size in one frame.
+    walked.mockClear();
+    tell();
+    tell();
+    tell();
+    expect(walks()).toBe(0);
+    await frame();
+    expect(walks()).toBe(1);
+
+    // A thought resolved: one placing, since no card is new.
+    walked.mockClear();
+    act(() => store.send({ type: "thoughts", thoughts: thoughts.map((one) => (one.id === 7 ? { ...one, state: "resolved" } : one)), rev: "r2" }));
+    expect(walks()).toBe(1);
   });
 });
