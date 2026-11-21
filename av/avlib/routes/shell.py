@@ -89,20 +89,13 @@ def _doc(path: Path, signed: str, chat: bool) -> str:
     page of: its `doc` event brings the text and the layout as they are, and the client loads a page of the
     other layout again.
 
-    The build's manifest is a file anyone can edit. One whose entry cannot be read, or cannot be made the
-    page's tags, never ends the note's page: the page is made with no client, as with no build."""
+    The build's manifest is a file anyone can edit. One the page's tags cannot be made of is no entry
+    (riddle_web.entry), so it never ends the note's page: the page is made with no client, as with no
+    build. Any other error of page making is av's own and leaves as itself: a page that said "not built"
+    would hide it."""
     noted = riddle._layout(path.read_bytes()) == "riddle"
-    body = render.render_markdown(path)
-
-    def page(client: dict | None) -> str:
-        return pages.doc_page(path.name, body, signed, chat, theme(), riddle=noted, client=client)
-
-    if noted:
-        try:
-            return page(riddle_web.entry())
-        except Exception:  # whatever a manifest no build wrote makes of the entry or of its tags
-            pass
-    return page(None)
+    client = riddle_web.entry() if noted else None
+    return pages.doc_page(path.name, render.render_markdown(path), signed, chat, theme(), riddle=noted, client=client)
 
 
 class Page(_Handler):
