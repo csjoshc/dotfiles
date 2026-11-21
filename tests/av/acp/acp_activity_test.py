@@ -126,6 +126,26 @@ def test_a_chunk_that_adds_nothing_is_not_told(scripted, task, listen):
     assert [entry["text"] for entry in heard if entry["kind"] == "agent"] == ["hi ", "hi there"]
 
 
+def test_a_tool_update_that_changes_nothing_shown_is_not_told(scripted, task, listen):
+    def work(fake, process):
+        fake.update(process, {"sessionUpdate": "tool_call", "toolCallId": "t1", "title": "Run it",
+                              "kind": "execute", "status": "in_progress"})
+        for output in ("one", "two", "three"):  # output alone: the entry's text, kind and status stay
+            fake.update(process, {"sessionUpdate": "tool_call_update", "toolCallId": "t1",
+                                  "content": [{"type": "content", "content": {"type": "text", "text": output}}]})
+        fake.update(process, {"sessionUpdate": "tool_call_update", "toolCallId": "t1", "status": "completed"})
+        return "end_turn"
+
+    scripted(turns={"WORK": work})
+    heard = []
+    listen(lambda project, bead, entry: heard.append(entry))
+
+    start(task, "WORK on it")
+    until("the turn ends", lambda: (status(task) or {}).get("status") == "idle")
+
+    assert [entry["tool"]["status"] for entry in heard if entry["kind"] == "tool"] == ["in_progress", "completed"]
+
+
 def test_a_listener_gets_a_copy_and_a_long_message_is_cut_as_it_grows(scripted, task, listen):
     def work(fake, process):
         fake.update(process, {"sessionUpdate": "tool_call", "toolCallId": "t1", "title": "Run it",
