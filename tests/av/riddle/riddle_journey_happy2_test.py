@@ -207,7 +207,6 @@ def test_a_reload_brings_back_drafts_and_typed_text_and_a_turn_whose_answer_was_
     riddle.wait(f"{KEPT}.drafts === undefined", "the browser to keep no draft")
 
 
-@pytest.mark.xfail(strict=True, reason="bug: after a reload a question typed on a passage is back in the field but the bar points at the whole note, so Send files it as a message on the note; the bar should still point at the passage")
 def test_a_question_typed_on_a_passage_is_still_on_that_passage_after_a_reload(riddle):
     question = "Under what load?"
     owner.start(riddle)

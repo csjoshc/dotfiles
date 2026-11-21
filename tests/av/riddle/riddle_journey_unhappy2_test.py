@@ -142,12 +142,14 @@ def test_the_fifty_first_draft_is_refused_in_words_and_goes_once_the_turn_is_sen
     assert typed(riddle) == "The fifty-first" and len(listed(riddle)) == 50
     assert each(riddle, SEND, "part.textContent") == ["Send 50"]
 
-    # Send takes the fifty that fit; the one refused is still in the field, and goes with the next press.
+    # Send takes the fifty that fit and still says that the one refused found no room: it is in the field,
+    # and goes with the next press, which takes the alert with it.
     riddle.page("click", SEND)
     sent(riddle, 50)
-    assert typed(riddle) == "The fifty-first" and listed(riddle) == [] and line(riddle, "alert") == ""
+    assert typed(riddle) == "The fifty-first" and listed(riddle) == [] and line(riddle, "alert") == FULL
     riddle.page("click", SEND)
     sent(riddle, 1)
+    assert line(riddle, "alert") == ""
     texts = [f"Draft {number}" for number in range(1, 51)] + ["The fifty-first"]
     assert [text for _, text, _, _ in filed(riddle)] == texts
     assert [len(body["calls"]) for _, body in riddle.js("window.posts")] == [50, 1] and len(asked(riddle)) == 51
@@ -172,7 +174,6 @@ def test_a_press_on_a_thoughts_file_av_did_not_write_is_refused_in_the_servers_w
     assert riddle.stored()["thoughts"][0]["state"] == "resolved"
 
 
-@pytest.mark.xfail(strict=True, reason="bug: the alert of a refused press stays after the same press worked; it should go with the press that works")
 def test_the_alert_of_a_refused_press_goes_once_the_same_press_works(riddle):
     thought_shown(riddle)
     good = riddle.kept.read_bytes()
