@@ -104,6 +104,11 @@ describe("the words of the page", () => {
     assert.equal(words.quoteOver(3000), "This passage is over 3,000 characters. Select less.");
   });
 
+  it("says in the margin that the thoughts could not be read, in words of its own and none of Send's", () => {
+    assert.equal(words.unread(), "No answer came. This note's thoughts could not be read: the page tries again, or reload it.");
+    assert.ok(!/draft|send/i.test(words.unread()));
+  });
+
   it("says how to use the page in one sentence of 15 to 25 words", () => {
     const help = words.help();
     const count = help.split(/\s+/).length;

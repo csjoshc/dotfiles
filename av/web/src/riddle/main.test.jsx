@@ -9,7 +9,7 @@ import { thought } from "./testing.jsx";
 const SETUP = { values: { goal: "Decide by Friday" }, editable: true, why: "" };
 const READ = { ok: true, layout: "riddle", thoughts: [thought()], rev: "r1", setup: SETUP };
 const NO_ANSWER = { ok: false, kind: "unanswered" };
-const UNANSWERED = "No answer came. Your drafts are kept: send again, and nothing is filed twice.";
+const UNREAD = "No answer came. This note's thoughts could not be read: the page tries again, or reload it.";
 
 // A page whose server answers each read with the next of `answers`, and with no answer once they
 // are used up. An answer that is a promise comes when the test resolves it.
@@ -49,14 +49,14 @@ describe("the page's first read", () => {
     again();
     await pass(0);
     expect(api.thoughts).toHaveBeenCalledTimes(5);
-    expect(store.get()).toMatchObject({ setup: null, thoughts: [], said: UNANSWERED });
+    expect(store.get()).toMatchObject({ setup: null, thoughts: [], said: UNREAD });
   });
 
   it("shows the setup and the thoughts of the first read that is answered, and asks no more", async () => {
     const { store, api } = page(NO_ANSWER, { ok: false, kind: "invalid", said: "search.md.riddle.json is not a file av wrote" }, READ);
     reading({ store, api });
     await pass(0);
-    expect(store.get()).toMatchObject({ said: UNANSWERED, setup: null });
+    expect(store.get()).toMatchObject({ said: UNREAD, setup: null });
     await pass(1000);
     // Why it failed this time is another sentence, and the newer one is said.
     expect(store.get()).toMatchObject({ said: "search.md.riddle.json is not a file av wrote", setup: null });
@@ -99,7 +99,7 @@ describe("the page's first read", () => {
     const again = reading({ store, api });
     await pass(0);
     const unread = store.get();
-    expect(unread).toMatchObject({ said: UNANSWERED, drawn: 1 });
+    expect(unread).toMatchObject({ said: UNREAD, drawn: 1 });
     await pass(1000);
     // The same sentence again is nothing new: no view is told.
     expect(api.thoughts).toHaveBeenCalledTimes(2);

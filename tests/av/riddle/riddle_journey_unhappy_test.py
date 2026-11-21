@@ -209,7 +209,6 @@ def test_a_first_read_that_failed_is_made_again_so_the_setup_shows_without_a_rel
     assert "Decide by Friday" in riddle.js('document.querySelector("#rd-setup").innerText')
 
 
-@pytest.mark.xfail(strict=True, reason="bug: thoughts that could not be read are said in Send's sentence, 'Your drafts are kept: send again'; the margin should say the thoughts were not read")
 def test_the_margin_of_thoughts_that_could_not_be_read_speaks_of_no_drafts_and_no_sending(riddle):
     riddle.page("network", "route", "**/thoughts", "--abort")
     riddle.open()
