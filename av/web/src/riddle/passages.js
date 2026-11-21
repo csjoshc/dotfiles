@@ -32,7 +32,8 @@ const paged = (rect) => ({ left: rect.left + scrollX, top: rect.top + scrollY, w
 export function rangeOf(thought, held) {
   if (thought.quote === null || thought.quote === undefined || !thought.here) return null;
   const nodes = textsOf(blocksOn(thought.lines, held));
-  const found = locate(nodes.map((node) => node.data), thought.quote, thought.prefix);
+  // Each text's block is handed over too: the rest of a match's last character is looked for in its own block alone, as the server looks.
+  const found = locate(nodes.map((node) => node.data), thought.quote, thought.prefix, nodes.map(blockOf));
   if (!found?.length) return null;
   const range = document.createRange();
   range.setStart(nodes[found[0].leaf], found[0].start);

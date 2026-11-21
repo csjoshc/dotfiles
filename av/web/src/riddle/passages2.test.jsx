@@ -123,3 +123,21 @@ describe("what is put off to the next frame", () => {
     expect(done).toHaveBeenCalledTimes(1);
   });
 });
+
+describe("a passage whose last letter ends its block", () => {
+  it("ends there, though the next block starts with a mark that would go on a letter before it", () => {
+    note().innerHTML = '<p data-sourcepos="1:1-1:4">cafe</p><p data-sourcepos="2:1-2:6">\u0301 next</p>';
+    const first = note().querySelector("p").firstChild;
+
+    const range = rangeOf(on("cafe", "1-2"));
+
+    expect([range.endContainer, range.endOffset]).toEqual([first, 4]);
+    expect(range.toString()).toBe("cafe");
+  });
+
+  it("takes the mark when it stands in the same block, behind markup", () => {
+    note().innerHTML = '<p data-sourcepos="1:1-1:12"><em>cafe</em>\u0301 next</p>';
+
+    expect(rangeOf(on("cafe", "1")).toString()).toBe("cafe\u0301");
+  });
+});
