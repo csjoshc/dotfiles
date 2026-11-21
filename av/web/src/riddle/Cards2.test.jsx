@@ -9,7 +9,7 @@ import { message, renderView, thought } from "./testing.jsx";
 // The note as the shell draws it: a block a paragraph, each naming its line.
 const NOTE = '<p data-sourcepos="3:1-3:60">The inverted index answers a two-word query.</p><p data-sourcepos="9:1-9:60">After the rewrite p50 latency dropped by a third.</p>';
 const SETUP = { values: {}, editable: true, why: "" };
-const UNANSWERED = "No answer came. Press again.";
+const UNANSWERED = "No answer came. If the thought is as it was, press again.";
 const REFUSAL = { ok: false, kind: "invalid", said: "There is no thought 1." };
 const DISMISSED = thought({ state: "dismissed" });
 const WHOLE = thought({ id: 2, quote: null });
