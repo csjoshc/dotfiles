@@ -304,6 +304,66 @@ MARKED = """(() => {
 })()"""
 
 
+def test_a_keeper_that_takes_the_box_away_does_not_lose_it(doc, page, agent_writes, wait_for_rev):
+    open_box(page, wait_for_rev, "6-7", OLD)
+    page("keyboard", "type", "ab")
+    typed = "ab" + OLD
+    # A keeper asked before the box's, whose way of placing its node empties the doc's root: its
+    # listener is on the capture side, so the shell asks its place first. At the second draw the
+    # heading is gone with the emptied root, so that draw keeps nothing but the box. Errors no
+    # script caught are counted.
+    page("eval", """(() => {
+      window.errors = []
+      window.addEventListener("error", (e) => { window.errors.push(e.message) })
+      document.addEventListener("av:beforedoc", (e) => {
+        e.detail.keep(document.querySelector(".av-doc h1"), () => {
+          document.querySelector(".av-doc").replaceChildren()
+        })
+      }, true)
+      return true
+    })()""")
+
+    text = doc.read_text()
+    wait_for_rev(agent_writes(text.replace("**beta**", "**delta**")))
+    wait_for_rev(agent_writes(text.replace("**beta**", "**zeta**")))
+
+    # Neither draw reported an error, and the box stands in its block's place with what was typed.
+    assert page("eval", "window.errors")["result"] == []
+
+    def placed():
+        return page("eval", """(() => {
+          const box = document.querySelector("#av-edit-box"), next = box?.nextElementSibling
+          return box && next && [next.getAttribute("data-sourcepos"), next.classList.contains("editing")]
+        })()""")["result"]
+
+    wait_for(lambda: placed() == ["6:1-7:14", True], "the box to stand in its block's place")
+    assert page("get", "value", "#av-edit-field")["value"] == typed
+
+
+def test_closing_a_box_leaves_the_blocks_tab_stops_alone(doc, page):
+    page("click", "#av-edit")
+    wait_for(lambda: page("get", "attr", "#av-edit", "aria-pressed")["value"] == "true", "Edit to turn on")
+    wait_for(lambda: page("get", "count", ".av-doc [tabindex='0']")["count"] == 4, "the blocks to be Tab stops")
+    # A click on the paragraph of lines 6 and 7 opens its box. Edit off leaves the box open but
+    # takes every block's Tab stop, and Esc closes the clean box: the keyboard goes to the block,
+    # which takes a plain tabindex to hold it.
+    page("click", ".av-doc [data-sourcepos='6:1-7:14']")
+    wait_for(lambda: page("is", "visible", "#av-edit-box")["visible"], "the box to open")
+    page("click", "#av-edit")
+    wait_for(lambda: page("get", "attr", "#av-edit", "aria-pressed")["value"] == "false", "Edit to turn off")
+    page("click", "#av-edit-field")
+    page("press", "Escape")
+    wait_for(lambda: page("get", "count", "#av-edit-box")["count"] == 0, "the box to close")
+    # `e` turns Edit on again while the keyboard is on that block, so its Tab stop comes back as
+    # the box's own -1, and Tab then takes the keyboard off it.
+    page("press", "e")
+    wait_for(lambda: page("get", "attr", "#av-edit", "aria-pressed")["value"] == "true", "Edit to turn on again")
+    page("press", "Tab")
+
+    wait_for(lambda: page("get", "count", ".av-doc [tabindex='0']")["count"] == 4, "every block to be a Tab stop")
+    assert page("get", "attr", ".av-doc [data-sourcepos='6:1-7:14']", "tabindex")["value"] == "0"
+
+
 def test_a_mark_is_right_after_a_draw_around_a_box(doc, page, agent_writes, wait_for_rev):
     wait_for_rev(agent_writes(listed(0, 0)))
     open_box(page, wait_for_rev, "7", ITEM)

@@ -185,10 +185,12 @@ KEYS = [
     ("Esc at the page, Edit off", state(), key("Escape"), None),
     ("Esc at the page, Comment on", state("comment"), key("Escape"), None),
     ("Esc in a panel field, Comment on", state("comment"), key("Escape", at="field"), None),
-    # While a composition is under way every key is the composition's.
+    # While a composition is under way every key is the composition's, the save chord too: the
+    # view sets `isComposing` for the flag or for key code 229, and the chord saves neither way.
     ("e at the page, composing", state(), key("e", composing=True), None),
     ("Enter on a block, composing", state("edit"), key("Enter", at="block", composing=True), None),
     ("Esc in the box's field, composing", state("edit", block=ASKING), key("Escape", at="box-field", composing=True), None),
+    ("Cmd+Enter in the box's field, composing", state("edit", block=CHANGED), key("Enter", at="box-field", metaKey=True, composing=True), None),
 ]
 
 # Each cell of the pointer table as (name, state, press, the word it answers — None where the

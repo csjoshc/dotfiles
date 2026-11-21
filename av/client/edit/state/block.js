@@ -79,7 +79,7 @@ function span(lines) {
 }
 
 // The text of `lines` in a file's text, as a block's text: joined by LF, none after the last.
-// The slice holds its own cut, since a slice imports no other slice.
+// The slice holds its own cut: `place` counts a file's lines but answers no part of one.
 function cut(text, lines) {
   const [first, last] = span(lines);
   return fileLines(text).slice(first - 1, last).join("\n");

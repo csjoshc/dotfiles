@@ -5,7 +5,9 @@ asks the shell to turn Comment off. The document and the store are fakes the tes
 state the test sets, listeners it calls, `dispatch` that keeps what it was sent, and creators that
 answer their own name and arguments."""
 
+import re
 import shutil
+from pathlib import Path
 
 import pytest
 from avlib.routes import doc_edit
@@ -112,6 +114,37 @@ def test_a_draw_becomes_one_arrival_with_the_text_and_the_revision_together(run_
         ],
         "events": [],
     }
+
+
+def test_the_seam_dispatches_the_arrival_the_box_reduces(run_node):
+    # A draw's payload becomes the arrival action in one place: the function the seam exports
+    # answers it, the `av:doc` listener dispatches its answer, and the box reduces the same
+    # answer ahead of the draw the store then hears.
+    detail = {"html": "<p>x</p>", "text": "x\n", "rev": "0" * 64, "editable": True, "why": None}
+    answered = run_node(
+        """
+        const seam = await load("effects/seam.js");
+        const heard = {};
+        const doc = { addEventListener(type, listener) { heard[type] = listener; } };
+        const sent = [];
+        const store = {
+          actions: { fileArrived: (args) => ({ creator: "fileArrived", args }) },
+          getState() { return { mode: { name: "none" } }; },
+          subscribe() {},
+          dispatch(action) { sent.push(action); },
+        };
+        seam.start(store, { document: doc });
+        heard["av:doc"](new CustomEvent("av:doc", { detail: given }));
+        return { sent, answer: seam.arrival(store, given) };
+        """,
+        detail,
+    )
+    assert answered["sent"] == [answered["answer"]]
+    # The box builds no arrival of its own: it imports the seam's function and reduces its answer.
+    box = (
+        Path(__file__).resolve().parents[3] / "av/client/edit/views/box.js"
+    ).read_text()  # link-ok: the test pins the box's one use of the seam's export, which a source line alone shows
+    assert re.search(r'import\s*\{[^}]*\barrival\b[^}]*\}\s*from\s*"../effects/seam\.js"', box)
 
 
 def test_a_draw_that_lacks_its_revision_or_holds_a_number_for_text_is_no_arrival(run_node):

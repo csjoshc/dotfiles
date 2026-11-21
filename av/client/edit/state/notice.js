@@ -4,7 +4,7 @@
 // handed the whole state as it was and answers this slice's next value, the very value it was
 // handed when nothing changes.
 // Pure: no DOM, and no import but `block`: whether a refused save leaves the box open is the
-// block slice's call, so the notice asks it what the same action leaves — a box it leaves
+// block slice's call, so the notice asks it what the same action leaves; a box it leaves
 // open is never called saved.
 
 import { reducer as nextBlock } from "./block.js";
@@ -24,7 +24,7 @@ export const actions = {
 };
 
 // The lines of a whole file's text: each ended by LF, a final LF starting none, so "" has no
-// line — as `lib/place.js` counts them, kept here because a slice takes nothing from `lib`.
+// line, counted as `lib/place.js` counts them and kept here because a slice takes nothing from `lib`.
 function fileLines(text) {
   if (typeof text !== "string" || text === "") return [];
   const lines = text.split("\n");
@@ -87,7 +87,7 @@ export function reducer(state, action) {
           lines: afterRemoved(state.file, box.lines, box.was),
         };
       }
-      // A save of lines to add — its old text empty — is sent parted by blank lines the
+      // A save of lines to add, whose old text is empty, is sent parted by blank lines the
       // answer counts in its span; the notice names the lines of the text alone.
       const [first] = span(action.lines);
       const lines = box.was === "" ? textLines(first, box.draft.split("\n")) : action.lines;
@@ -98,7 +98,7 @@ export function reducer(state, action) {
       const box = state.block;
       if (box === null || box.phase !== "saving") return state.notice;
       const draft = box.draft === "" ? [] : box.draft.split("\n");
-      // The refusal ends as a save that landed — the box closes — when the newest text
+      // The refusal ends as a save that landed, so the box closes, when the newest text
       // already holds the whole draft at the box's lines; the notice is the save's own.
       // The block slice answers what the same action leaves of the box, so the two slices
       // decide by the one rule: a box it leaves open is never called saved.

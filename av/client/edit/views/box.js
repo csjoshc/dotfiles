@@ -14,6 +14,7 @@ import { boxView, forKey } from "../state/derive.js";
 import { vscodeLink } from "../state/file.js";
 import { reducer } from "../state/store.js";
 import { blockOf } from "../lib/pick.js";
+import { arrival } from "../effects/seam.js";
 import { el, on, watch } from "./dom.js";
 
 // Where the box and its parts sit. The field, the buttons and the message look as the shell's
@@ -120,10 +121,8 @@ export function mount(store, io) {
   // the draw (effects/seam.js), which is after the box must stand in its place: the arrival the
   // seam makes is reduced here and not sent, and what it takes for none leaves the state as it is.
   const heard = (drawn) => {
-    const state = store.getState();
-    const { text, rev, editable, why } = drawn;
-    if (typeof rev !== "string" || (typeof text !== "string" && text !== null)) return state;
-    return reducer(state, store.actions.fileArrived({ text, rev, editable, why, drawn: rev }));
+    const action = arrival(store, drawn ?? {});
+    return action === null ? store.getState() : reducer(store.getState(), action);
   };
 
   // A draw the box asked to be kept through leaves it displaced: in the page, but not at its place
@@ -146,7 +145,8 @@ export function mount(store, io) {
   };
 
   // What is left of the old render around a displaced box: the outermost element it stands in.
-  const remains = () => (displaced ? above(box).at(-1) : undefined);
+  // One already out of the page stands in nothing, so there is nothing to read.
+  const remains = () => (displaced && root.contains(box) ? above(box).at(-1) : undefined);
 
   // The blocks of the doc in its order: each element that opens as itself, with its lines.
   const blocks = () => {
@@ -219,7 +219,9 @@ export function mount(store, io) {
     unhide();
     const { block, before } = placeOf(lines, inPlace);
     let did = null;
-    if (!displaced || !settle(before)) {
+    // Settling is only for a box still in the doc: one another keeper's place took out of it has
+    // no chain of old elements to match the new render's, and is put back like any other.
+    if (!(displaced && root.contains(box)) || !settle(before)) {
       did = box.isConnected && !displaced ? "moved" : "back";
       const left = remains();
       if (before === null) root.append(box);
@@ -233,13 +235,14 @@ export function mount(store, io) {
   };
 
   // The keyboard goes to a block of the doc, which takes it only with a tabindex: one the view
-  // adds is taken off again as the keyboard leaves. The scroll stays.
+  // adds is taken off again as the keyboard leaves, unless Edit has made the block a Tab stop
+  // since, which is the read view's own and stays. The scroll stays.
   const hand = (block) => {
     if (!block.hasAttribute("tabindex")) {
       block.setAttribute("tabindex", "-1");
       const off = on(block, "blur", () => {
         off();
-        block.removeAttribute("tabindex");
+        if (block.getAttribute("tabindex") === "-1") block.removeAttribute("tabindex");
       });
     }
     block.focus({ preventScroll: true });
