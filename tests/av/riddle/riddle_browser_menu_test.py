@@ -72,11 +72,11 @@ def press(riddle, name):
 
 
 def add_field(riddle, text=""):
-    """The bar's field, which the bar's own view would draw: a test makes it to see what a call does with it."""
+    """Puts `text` in the bar's one field, as typing does, and counts the input events it hears after."""
     riddle.js(f"""(() => {{
-      const field = document.body.appendChild(document.createElement("textarea"))
-      field.id = "rd-field"
+      const field = document.querySelector("#rd-field")
       field.value = {json.dumps(text)}
+      field.dispatchEvent(new Event("input", {{ bubbles: true }}))
       window.inputs = 0
       field.addEventListener("input", () => {{ window.inputs += 1 }})
     }})()""")
@@ -148,7 +148,7 @@ def test_ask_points_the_bar_at_the_passage_and_closes_the_menu(riddle):
 def test_riddle_this_and_draw_each_make_a_draft_and_draw_takes_what_was_typed(riddle):
     riddle.open()
     select(riddle, WORDS)
-    press(riddle, "Riddle this")  # with no bar on the page, so no field
+    press(riddle, "Riddle this")  # nothing is typed in the field
     riddle.wait(f"{STORE}.drafts.length === 1", "the first draft")
     add_field(riddle, "show the index")
     select(riddle, "inverted index")
