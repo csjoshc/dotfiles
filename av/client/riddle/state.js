@@ -80,6 +80,8 @@ function filedIn(thoughts) {
   return new Set(thoughts.flatMap((thought) => thought.messages.map((message) => message.request)));
 }
 
+const stillDismissed = (thoughts, undo) => thoughts.some((thought) => thought.id === undo.id && thought.state === "dismissed");
+
 // The state when thoughts arrive, with the `changes` their action makes beside them. They were
 // read, so nothing says they could not be. A bar that pointed at a thought that is not there
 // points at the whole note, and the status says so after what the action itself says. A draft the
@@ -89,7 +91,9 @@ function arrived(state, thoughts, rev, changes = {}) {
   const there = thereIn(thoughts);
   const filed = filedIn(thoughts);
   const lost = state.target.kind === "thought" && !there.has(state.target.id);
+  const restored = state.undo && !stillDismissed(thoughts, state.undo);
   return put(state, {
+    ...(restored && { undo: null, ...(state.status === words.dismissed() && { status: "" }) }),
     ...changes,
     thoughts,
     rev,
@@ -158,10 +162,9 @@ export function reduce(state, action) {
     case "sent": {
       const ids = new Set(action.ids);
       return answered(state, action, {
-        agentConnected: action.agentConnected ?? null,
         drafts: state.drafts.filter((draft) => !ids.has(draft.id)),
         sending: false,
-        status: words.sent(action.ids.length, action.agentConnected),
+        status: words.sent(action.ids.length, state.agentConnected ?? action.agentConnected),
       });
     }
     case "refused":
@@ -169,6 +172,8 @@ export function reduce(state, action) {
     case "unanswered":
       return put(state, { sending: false, alert: words.unanswered() });
     case "pressed":
+      // A restore can reach this page before its own dismiss receipt.
+      if (action.undo && action.gen !== state.gen && !stillDismissed(state.thoughts, action.undo)) return state;
       // The status is this press's: "Dismissed." stays until the next press and no longer.
       return answered(state, action, {
         undo: action.undo ?? null,
