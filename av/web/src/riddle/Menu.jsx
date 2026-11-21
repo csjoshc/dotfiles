@@ -265,6 +265,8 @@ export function Menu() {
         store.send({ type: "say", status: refused });
         return;
       }
+      // The sentence was about the text before this one.
+      if (store.get().status === words.textOver(limits.text)) store.send({ type: "say", status: "" });
       store.send({ type: "draft", draft, limit: limits.requests });
       // A turn that is full takes no draft and says so: what was typed stays in the field.
       if (typed && store.get().drafts.some((one) => one.id === draft.id)) {
