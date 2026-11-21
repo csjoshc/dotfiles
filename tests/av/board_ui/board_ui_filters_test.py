@@ -84,7 +84,28 @@ def _all(kind: str, tasks: list[dict]) -> list[str]:
 
 
 def _loaded(page, tasks: list[dict]) -> None:
-    wait_for(lambda: _shown(page, "card", tasks) == _all("card", tasks), "a card for every task")
+    """Wait for a card for every task that draws one: Done starts folded — open each folded
+    column head — and a column longer than the virtualising count draws only the cards in view,
+    so its first card is enough for it."""
+    counts: dict[str, int] = {}
+    for view in tasks:
+        counts[view["column"]] = counts.get(view["column"], 0) + 1
+    want = sorted(f"card-{v['short']}" for v in tasks if counts[v["column"]] <= 100)
+    firsts: dict[str, str] = {}
+    for view in tasks:
+        if counts[view["column"]] > 100:
+            firsts.setdefault(view["column"], f"card-{view['short']}")
+
+    def ready() -> bool:
+        for fold in _js(
+            page,
+            "[...document.querySelectorAll('.col-fold[aria-expanded=\"false\"]')].map((el) => el.id)",
+        ):
+            _js(page, f"document.getElementById({json.dumps(fold)}).click()")
+        shown = set(_shown(page, "card", tasks))
+        return all(card in shown for card in [*want, *firsts.values()])
+
+    wait_for(ready, "a card for every task")
 
 
 def _choose(page, field: str, value: str) -> None:

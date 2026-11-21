@@ -1,0 +1,372 @@
+/* The Board view: the lanes and their five columns, the cards, the heads, the summary popover, the
+   selection bar and the quick-add. Colours come from the palette and the --st-<state> tokens, sizes
+   and spacing from the tokens board.css sets on the root. */
+
+.board-canvas {
+  min-width: min-content;
+}
+
+/* A lane: its head over one grid row of the five columns. The loose lane's head is a plain title. */
+.lane {
+  margin-bottom: var(--space-4);
+}
+.lane-head {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  padding: var(--space-1) var(--space-1) var(--space-2);
+}
+.lane-title,
+.lane-open {
+  margin: 0;
+  font-size: var(--type-body);
+  font-weight: 600;
+}
+.lane-open {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--fg);
+  font: inherit;
+  cursor: pointer;
+}
+.lane-open:hover {
+  color: var(--accent);
+}
+.lane-open:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+.lane-progress {
+  flex: none;
+  width: 8rem;
+  height: 0.375rem;
+  border-radius: var(--radius-pill);
+  background: var(--bg-hi);
+  overflow: hidden;
+}
+.lane-progress i {
+  display: block;
+  height: 100%;
+  border-radius: inherit;
+  background: var(--accent);
+}
+.lane-meta {
+  color: var(--fg-soft);
+  font-size: var(--type-small);
+  font-weight: var(--quiet-weight);
+}
+
+/* The five columns of a lane. A column can grow long, so the canvas is as wide as they need and the
+   view scrolls sideways on a narrow window. */
+.lane-cols {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(12rem, 1fr));
+  gap: var(--space-3);
+  align-items: start;
+}
+.col-head {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  padding: var(--space-1) var(--space-1) var(--space-2);
+  color: var(--fg-soft);
+  font-size: var(--type-small);
+  font-weight: 600;
+}
+.col-bar {
+  width: 3px;
+  height: 0.875rem;
+  border-radius: var(--radius-pill);
+}
+.col-head[data-col="todo"] .col-bar {
+  background: var(--st-ready);
+}
+.col-head[data-col="working"] .col-bar {
+  background: var(--st-working);
+}
+.col-head[data-col="needs_you"] .col-bar {
+  background: var(--st-needs_you);
+}
+.col-head[data-col="in_review"] .col-bar {
+  background: var(--st-in_review);
+}
+.col-head[data-col="done"] .col-bar {
+  background: var(--st-done);
+}
+.col-count {
+  color: var(--fg-soft);
+  font-weight: var(--quiet-weight);
+}
+.col-info {
+  box-sizing: content-box;
+  display: inline-grid;
+  place-items: center;
+  width: 1rem;
+  height: 1rem;
+  margin-left: auto;
+  padding: 0;
+  border: 1px solid var(--line);
+  border-radius: 50%;
+  background: none;
+  color: var(--fg-soft);
+  font: inherit;
+  font-size: 0.625rem;
+  cursor: help;
+}
+/* A column's tip, drawn by the library in the page's top layer: never wider than the window. */
+.col-tip {
+  box-sizing: border-box;
+  max-width: min(15rem, calc(100vw - var(--space-4)));
+  padding: var(--space-1) var(--space-2);
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius-1);
+  background: var(--bg-raised);
+  color: var(--fg);
+  font-size: var(--type-small);
+  line-height: var(--line-body);
+}
+/* An (i) scrolled out of the view takes its tip with it, as it did when the tip was a box inside
+   the view. */
+[data-anchor-hidden] > .col-tip {
+  visibility: hidden;
+}
+.col-fold {
+  padding: 0 var(--space-1);
+  border: 0;
+  background: none;
+  color: var(--accent);
+  font: inherit;
+  font-size: var(--type-small);
+  cursor: pointer;
+}
+.col {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  min-height: var(--space-4);
+}
+/* A virtual column wraps each card in .virt-item; the padding is the gap the plain columns get
+   from `gap`, which does not reach inside Virtuoso's own element. */
+.virt-item {
+  padding-bottom: var(--space-2);
+}
+.fold-note {
+  margin: 0;
+  color: var(--fg-soft);
+  font-size: var(--type-small);
+  font-weight: var(--quiet-weight);
+}
+
+/* A card: the state dot, the id and the title, the chain tag. The id cuts with an ellipsis when it
+   does not fit; its `title` attribute keeps the whole of it. */
+.card {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  padding: var(--space-2) var(--space-2);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-1);
+  background: var(--bg-raised);
+  cursor: pointer;
+  user-select: none;
+}
+.card:hover {
+  border-color: var(--line-strong);
+}
+.card:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+.card.selected {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 1px var(--accent);
+}
+.board-canvas.selecting .card:not(.related) {
+  opacity: 0.35;
+}
+.card-dot {
+  flex: none;
+  width: 0.5rem;
+  height: 0.5rem;
+  border-radius: 50%;
+}
+.card[data-state="ready"] .card-dot {
+  background: var(--st-ready);
+}
+.card[data-state="starting"] .card-dot {
+  background: var(--st-starting);
+}
+/* The quiet states' dots: --st-<state> is --faint, too dim on a card in dark; --muted keeps them
+   at the quiet end and still clears 3:1. */
+.card[data-state="waiting"] .card-dot,
+.card[data-state="held"] .card-dot,
+.card[data-state="cancelled"] .card-dot {
+  background: var(--muted);
+}
+.card[data-state="working"] .card-dot {
+  background: var(--st-working);
+}
+.card[data-state="needs_you"] .card-dot {
+  background: var(--st-needs_you);
+}
+.card[data-state="failed"] .card-dot {
+  background: var(--st-failed);
+}
+.card[data-state="stopped"] .card-dot {
+  background: var(--st-stopped);
+}
+.card[data-state="in_review"] .card-dot {
+  background: var(--st-in_review);
+}
+.card[data-state="done"] .card-dot {
+  background: var(--st-done);
+}
+.card-id {
+  flex: none;
+  max-width: 7.5em;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-family: ui-monospace, monospace;
+  font-size: var(--type-small);
+  color: var(--fg-soft);
+}
+.card-title {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+/* The tag keeps the card's own ground: on Day's --bg-hi nothing of the palette reaches AA. */
+.card-relation:not(:empty) {
+  flex: none;
+  padding: 0 var(--space-1);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-1);
+  color: var(--accent);
+  font-size: var(--type-small);
+}
+
+/* The hover summary: the id in full, the state, the agent and its line, the first of the summary,
+   then the primary action. */
+.card-summary {
+  width: 19rem;
+  padding: var(--space-3);
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius-2);
+  background: var(--bg-raised);
+  color: var(--fg);
+  font-size: var(--type-small);
+  line-height: var(--line-tight);
+  box-shadow: 0 8px 24px color-mix(in srgb, var(--bg-sunk) 45%, transparent);
+}
+.summary-head {
+  display: flex;
+  align-items: baseline;
+  gap: var(--space-2);
+}
+.summary-id {
+  font-family: ui-monospace, monospace;
+  color: var(--fg-soft);
+  overflow-wrap: anywhere;
+}
+.summary-label {
+  margin-left: auto;
+  font-weight: 600;
+  white-space: nowrap;
+}
+.summary-label[data-state="ready"] { color: var(--st-ready); }
+.summary-label[data-state="starting"] { color: var(--st-starting); }
+/* The quiet states' labels: --st-<state> is --faint, under AA on the raised ground; --fg-soft is
+   the palette's next-quiet text and holds 4.5:1 in both themes. */
+.summary-label[data-state="waiting"],
+.summary-label[data-state="held"],
+.summary-label[data-state="cancelled"] { color: var(--fg-soft); }
+.summary-label[data-state="working"] { color: var(--st-working); }
+.summary-label[data-state="needs_you"] { color: var(--st-needs_you); }
+.summary-label[data-state="failed"] { color: var(--st-failed); }
+.summary-label[data-state="stopped"] { color: var(--st-stopped); }
+.summary-label[data-state="in_review"] { color: var(--st-in_review); }
+.summary-label[data-state="done"] { color: var(--st-done); }
+.summary-agent,
+.summary-line,
+.summary-text {
+  margin: var(--space-1) 0 0;
+  color: var(--fg-soft);
+}
+.summary-action {
+  margin-top: var(--space-2);
+  padding: var(--space-1) var(--space-3);
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius-1);
+  background: var(--bg-raised);
+  color: var(--fg);
+  font: inherit;
+  cursor: pointer;
+}
+.summary-action:hover {
+  border-color: var(--accent);
+}
+
+/* The selection bar: over the board, clear of the columns. */
+#selection-bar {
+  position: fixed;
+  left: 50%;
+  bottom: var(--space-4);
+  transform: translateX(-50%);
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  padding: var(--space-2) var(--space-4);
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius-2);
+  background: var(--bg-raised);
+  box-shadow: 0 4px 16px color-mix(in srgb, var(--bg-sunk) 35%, transparent);
+  font-size: var(--type-small);
+  z-index: 10;
+}
+#selection-bar code {
+  color: var(--accent);
+  font-family: ui-monospace, monospace;
+}
+#selection-bar-clear {
+  padding: var(--space-1) var(--space-3);
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius-1);
+  background: var(--bg-raised);
+  color: var(--fg);
+  font: inherit;
+  cursor: pointer;
+}
+#selection-bar-clear:hover {
+  border-color: var(--accent);
+}
+
+/* The quick-add at the top of the loose lane's To do. */
+.quick-add {
+  margin-bottom: var(--space-1);
+}
+.quick-add input {
+  box-sizing: border-box;
+  width: 100%;
+  padding: var(--space-1) var(--space-2);
+  border: 1px dashed var(--line-strong);
+  border-radius: var(--radius-1);
+  background: var(--bg);
+  color: var(--fg);
+  font: inherit;
+}
+.quick-add input::placeholder {
+  color: var(--fg-soft);
+}
+.quick-add input:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+#col-todo-quickadd-error {
+  margin: var(--space-1) 0 0;
+  color: var(--err);
+  font-size: var(--type-small);
+}
