@@ -132,6 +132,8 @@ Herdr's `--remote` attaches to a Herdr server and requires Herdr on the Linux si
 
 A headless host that leaves the tailnet cannot be reached to fix it.
 The watchdog is an opt-in root timer that restarts `tailscaled`, then the machine, when the tailnet stays down.
+Before installing, run `tailscale status --json | jq '.BackendState, .Self.Online'` while the host is on the tailnet and expect `"Running"` and `true`.
+The watchdog reads those two fields and was tested against a stand-in for that output, not the real command, so a host that prints anything else would be rebooted while healthy.
 Root must not run a file the login account can write, so install root-owned copies and never link into the checkout:
 
 ```sh
@@ -172,6 +174,7 @@ It reports a copy that differs from the repo after a pull and a timer that is no
 Limits:
 
 - An outage of the Tailscale control plane, the router or the uplink looks the same as a fault on the host, so the host restarts at the intervals above until the tailnet is back.
+- A machine so starved that its checks come more than 5 minutes apart begins a fresh outage at each one and is never rebooted.
 - A machine that hangs hard does not run the timer.
   A hardware watchdog (`RuntimeWatchdogSec=` in systemd) covers that case and is not set up here.
 - A root filesystem that cannot be written keeps the wait at 15 minutes, because the count of reboots is not saved.
