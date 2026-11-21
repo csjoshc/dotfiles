@@ -50,7 +50,7 @@ None of these statuses proves GUI functionality.
 Regenerate: `python utils/tools/terminal_bindings.py`.
 Check without writing: `python utils/tools/terminal_bindings.py --check`.
 Pass `--wezterm PATH` or set `WEZTERM_TEST_BIN` if WezTerm is not on PATH (the standard Mac app bundle is also detected).
-Missing native inspection fails rather than silently using stale records.
+On native Linux, the check verifies source fingerprints and generated Markdown. Regeneration uses WezTerm.
 Source fingerprints also detect action-only definition changes; behavioral tests establish their meaning.
 Run contract checks: `python -X utf8 -B -I tests/terminal_bindings_test.py`.
 Existing behavioral suites remain under `iterm2/tests/` and `wezterm/tests/`.

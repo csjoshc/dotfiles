@@ -15,6 +15,7 @@ from pathlib import Path
 from typing import Any
 
 import freebuff_stub
+import mwg_stub
 import pytest
 from secrets_box import Box, load_cli
 from shared_tree import clone_renamed
@@ -71,6 +72,8 @@ class Sandbox:
         # Relative, so each clone's harness/ resolves its own package, not the base's.
         (self.bin / "cc-safety-net").symlink_to(os.path.relpath(cli, self.bin))
         self.stub("npm", "exit 0")
+        # Answers mwg_status with the pinned version, so mwg_install never reaches npm.
+        self.stub("modern-web-guidance", mwg_stub.body())
         # home() answers the python-tooling check, so this is only a guard against a download.
         self.stub("uv", "exit 0")
         # utils/lib/skills.sh drives skillshare; without this stub a run would call the real binary against
@@ -253,12 +256,18 @@ def phase(tmp_path: Path) -> Callable[..., Phase]:
 
 
 @pytest.fixture(scope="session")
-def sandbox_base(build_once: Callable[[str, Callable[[Path], object]], Path]) -> Iterator[Sandbox]:
-    if sys.platform != "darwin":
-        pytest.skip("bootstrap.sh is macOS only")
+def sandbox_tree(build_once: Callable[[str, Callable[[Path], object]], Path]) -> Iterator[Sandbox]:
     base = Sandbox(build_once("sandbox", Sandbox.build))
     yield base
     impact.report_reads(REPO, base.repo)
+
+
+@pytest.fixture(scope="session")
+def sandbox_base(request: pytest.FixtureRequest) -> Sandbox:
+    if sys.platform != "darwin":
+        pytest.skip("bootstrap.sh is macOS only")
+    base: Sandbox = request.getfixturevalue("sandbox_tree")
+    return base
 
 
 # A test's clones go with its tmp_path, so test-impact is told what was read in them before the fixtures

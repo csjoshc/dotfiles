@@ -38,7 +38,26 @@ class StaticAnalysisCoverageTest(unittest.TestCase):
         entry = re.search(r"- id: shellcheck\n(?:.*\n)*?\s+entry: (.+)", config)
         self.assertIn("-x", entry.group(1).split() if entry else [])
 
+    def test_a_hook_that_starts_python_runs_in_pre_commits_environment(self):
+        # macOS has no `python` on PATH: under `language: system` the hook fails every commit there.
+        # pre-commit's own environment has one on every platform.
+        config = (ROOT / ".pre-commit-config.yaml").read_text(encoding="utf-8")
+        hooks = dict(re.findall(r"- id: ([\w-]+)\n(.*?)(?=\n      - id: |\Z)", config, re.S))
+        for name, body in hooks.items():
+            if re.search(r"^\s+entry: python ", body, re.M):
+                self.assertIn("language: python", body, name)
+
     def test_mypy_config_covers_skills(self):
         # red-first: exempt preservation check; the vendor exclude it also asserted went with the vendored tree
         config = tomllib.loads((ROOT / "pyproject.toml").read_text(encoding="utf-8"))
         self.assertIn("skills", config["tool"]["mypy"]["files"])
+
+    def test_complexity_ratchet_runs_serially_without_a_folder_tangle_in_its_name(self):
+        # Without require_serial, pre-commit splits five or more staged Python files across parallel runs,
+        # each lending a moved function's score for itself; and a path in `name:` creates a root-to-av link.
+        config = (ROOT / ".pre-commit-config.yaml").read_text(encoding="utf-8")
+        hooks = dict(re.findall(r"- id: ([\w-]+)\n(.*?)(?=\n      - id: |\Z)", config, re.S))
+        self.assertIn("require_serial: true", hooks["complexity-ratchet"])
+        name = re.search(r"^\s+name: (.+)$", hooks["complexity-ratchet"], re.M)
+        self.assertIsNotNone(name)
+        self.assertNotIn("av/avlib", name.group(1) if name else "")

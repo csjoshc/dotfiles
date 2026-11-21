@@ -1,13 +1,17 @@
 """Markdown rendering via cmark-gfm (Brewfile). Raw HTML stays escaped — a rendered
-doc can be read by the agent's audience but its markup never runs in the page."""
+doc can be read by the agent's audience but its markup never runs in the page. Each block says which
+lines of the file it is from (`data-sourcepos`), and a comment on it names them (av/client/capture.js)."""
 
 from __future__ import annotations
 
+import re
 import shutil
 import subprocess
 from pathlib import Path
 
 EXTENSIONS = ("table", "strikethrough", "autolink", "tasklist", "footnotes")
+# YAML front matter (docs/, SKILL.md): markdown alone reads its closing --- as a heading underline.
+FRONT_MATTER = re.compile(rb"\A---[ \t]*\r?\n(.*?)^---[ \t]*(?:\r?\n|\Z)", re.S | re.M)
 
 
 def kind_of(path: Path) -> str:
@@ -19,8 +23,17 @@ def kind_of(path: Path) -> str:
 
 
 def render_markdown(path: Path) -> str:
+    return render_bytes(path.read_bytes())
+
+
+def render_bytes(text: bytes) -> str:
     cmark = shutil.which("cmark-gfm")
     if not cmark:
-        raise RuntimeError("cmark-gfm not found (brew install cmark-gfm)")
-    args = [cmark, *(x for e in EXTENSIONS for x in ("-e", e)), str(path)]
-    return subprocess.run(args, capture_output=True, text=True, check=True).stdout
+        raise RuntimeError("cmark-gfm not found (brew install cmark-gfm on the Mac, apt install cmark-gfm on Linux)")
+    args = [cmark, "--sourcepos", *(x for e in EXTENSIONS for x in ("-e", e))]
+    if front := FRONT_MATTER.match(text):
+        # A fence longer than any run of backticks in the block, so none of them can close it.
+        fence = b"`" * max([3, *(len(run) + 1 for run in re.findall(rb"`+", front[1]))])
+        # The block takes the lines the front matter had, so every line after it keeps its number.
+        text = b"%s yaml\n%s%s\n%s" % (fence, front[1], fence, text[front.end():])
+    return subprocess.run(args, input=text, capture_output=True, check=True).stdout.decode()

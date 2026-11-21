@@ -28,17 +28,25 @@ wsl_platform
 wsl_configure
 # Keep the inference endpoint profile available on every WSL machine; model files remain opt-in.
 link_to "$REPO/llm/local_llm.py" "$HOME/.local/bin/qwen-38" backup
+link_to "$REPO/llm/local_llm.py" "$HOME/.local/bin/qwen-38-llama" backup
 
 # A la carte (BOM.md, Local model): only an inference host installs the CUDA server and large weights.
 if ((LOCAL_LLM)); then
-  if ((DRY)); then echo '[dry-run] qwen-38: install llama.cpp CUDA, pull weights, configure OpenCode, OMP and Codex, start the server'
+  if ((DRY)); then echo '[dry-run] qwen-38: install llama.cpp fallback and native Windows PolyStrata, configure clients, start the default server'
   else
-    llm=$REPO/llm/local_llm.py
-    { python3 "$llm" install-server && python3 "$llm" pull; } || INCOMPLETE=1
+    fallback=$HOME/.local/bin/qwen-38-llama
+    { "$fallback" install-server && "$fallback" pull; } || INCOMPLETE=1
+    if [[ -n ${WSL_INTEROP:-} ]]; then
+      model_path=$($fallback model-path) || INCOMPLETE=1
+      if [[ -n ${model_path:-} ]]; then
+        model_windows=$(wslpath -w "$model_path")
+        pwsh.exe -NoProfile -ExecutionPolicy Bypass -File "$(wslpath -w "$REPO/llm/windows_local_llm.ps1")" install -ModelPath "$model_windows" || INCOMPLETE=1
+      fi
+    fi
   fi
 fi
 
-# Client providers are available on every WSL bootstrap; auto-up also checks the selected endpoint.
+# Client providers are available on every WSL bootstrap; auto-up starts an installed local model.
 args=(--profile wsl --stamp "$STAMP" opencode.provider codex.provider omp.provider)
 ((DRY)) && args+=(--dry-run)
 python3 "$REPO/harness/apply.py" "${args[@]}" || INCOMPLETE=1

@@ -127,10 +127,14 @@ def _css() -> str:
 .av-doc a {{ color: var(--accent); }}
 .av-doc .footnotes {{ font-size: 12px; border-top: 1px solid var(--s1); }}
 .av-doc .footnotes ol {{ padding-left: 16px; }}
+/* The ink of labels and times: the palette's dim is 4.1:1 on the panel in light,
+   and 5:1 mixed with the text. */
+#av-panel, #av-comment {{ --ink2: color-mix(in srgb, var(--dim) 55%, var(--fg));
+  --ghost: color-mix(in srgb, var(--s0) 55%, transparent); }}
 /* The width is the user's, set by dragging the panel's edge. The limits that leave panel and page
    each usable are here alone: the client sets the variable and reads the result. */
 #av-panel {{ width: clamp(240px, var(--av-panel-width, 320px), calc(100vw - 200px)); flex: none;
-  background: var(--bg2); border-left: 1px solid var(--s0);
+  background: var(--bg2); border-left: 1px solid var(--s0); font-size: 13px; line-height: 1.5;
   display: flex; flex-direction: column; height: 100vh; position: sticky; top: 0; }}
 /* The panel's edge, wider than the line it shows so a pointer can take hold of it. The line is
    drawn over the panel's border while the edge is pointed at, dragged, or has the keyboard. */
@@ -142,94 +146,116 @@ def _css() -> str:
 :root[data-av-panel="folded"] #av-panel {{ width: auto; }}
 :root[data-av-panel="folded"] #av-panel > :not(#av-head),
 :root[data-av-panel="folded"] #av-head > :not(#av-fold) {{ display: none; }}
-:root[data-av-panel="folded"] #av-head {{ padding: .4em; border-bottom: 0; }}
-:root[data-av-panel="folded"] #av-fold {{ margin-left: 0; }}
+:root[data-av-panel="folded"] #av-head {{ border-bottom: 0; }}
 /* The panel's first row: fold button, theme toggle, the session's state, Comment toggle. */
-#av-fold, #av-theme {{ display: grid; place-items: center; width: 26px; height: 26px; margin-left: .5em; padding: 0;
-  background: none; color: var(--dim); border: 1px solid transparent; border-radius: 4px; cursor: pointer; }}
-#av-fold:hover, #av-theme:hover {{ color: var(--fg); border-color: var(--s1); }}
+#av-head {{ display: flex; align-items: center; gap: 2px; padding: 6px 8px; border-bottom: 1px solid var(--s0); }}
+#av-fold, #av-theme {{ display: grid; place-items: center; flex: none; width: 28px; height: 28px; padding: 0;
+  background: none; color: var(--ink2); border: 0; border-radius: 8px; cursor: pointer; }}
+#av-fold:hover, #av-theme:hover {{ background: var(--ghost); color: var(--fg); }}
 /* A dot on the fold button: the agent answered while the panel was folded. */
 #av-fold {{ position: relative; }}
-#av-fold.av-unread::after {{ content: ""; position: absolute; top: 1px; right: 1px; width: 7px; height: 7px;
+#av-fold.av-unread::after {{ content: ""; position: absolute; top: 3px; right: 3px; width: 7px; height: 7px;
   border-radius: 50%; background: var(--accent); }}
-#av-fold svg, #av-theme svg {{ width: 15px; height: 15px; }}
+#av-fold svg, #av-theme svg {{ width: 16px; height: 16px; }}
 /* The mark is where a press leads: a sun while the page is dark, a moon while it is light. */
 #av-theme .av-moon, :root[data-av-shown="light"] #av-theme .av-sun {{ display: none; }}
 :root[data-av-shown="light"] #av-theme .av-moon {{ display: block; }}
-#av-head {{ display: flex; align-items: center; padding-right: .8em; border-bottom: 1px solid var(--s0); }}
-#av-status {{ flex: 1; padding: .5em .8em; font-size: 12px; color: var(--dim); }}
-#av-status.av-on {{ color: var(--ok); }}
+/* Connected is a dot before the words: the palette's green is under 3:1 as text
+   on the panel in light. */
+#av-status {{ flex: 1; min-width: 0; padding: 0 6px; font-size: 12px; line-height: 1.35; color: var(--ink2); }}
+#av-status.av-on::before {{ content: ""; display: inline-block; width: 6px; height: 6px; margin-right: 6px;
+  border-radius: 50%; background: var(--ok); vertical-align: 1px; }}
+/* One shape for every button with words: outlined, and filled for the one that sends,
+   adds or confirms. */
+:is(#av-form, #av-comment, #av-drafts, #av-merge, #av-start-task, #av-cancel-task, #av-reply-task, #av-new-task, #av-passkey) button, #av-pick {{ flex: none; height: 28px; padding: 0 10px;
+  background: var(--bg); color: var(--fg); border: 1px solid var(--s0); border-radius: 8px; cursor: pointer;
+  font: inherit; font-size: 12px; font-weight: 500; line-height: 1; white-space: nowrap; }}
+#av-form button, #av-comment .av-add, #av-drafts .av-send-all, :is(#av-merge, #av-start-task, #av-cancel-task, #av-reply-task, #av-new-task, #av-passkey) .av-confirm {{
+  background: var(--btn);
+  border-color: var(--btn); color: var(--on-btn); }}
 /* Filled while a click on the page points at an element, outlined while clicks are the page's own. */
-#av-pick {{ background: var(--bg); color: var(--fg); border: 1px solid var(--s1); border-radius: 4px;
-  padding: .1em .7em; cursor: pointer; font: inherit; font-size: 12px; font-weight: 600; }}
 #av-pick[aria-pressed="true"] {{ background: var(--btn); border-color: var(--btn); color: var(--on-btn); }}
-#av-unavailable {{ margin: 0; padding: .5em .8em; font-size: 12px; border-bottom: 1px solid var(--s0); }}
-#av-entries {{ flex: 1; overflow-y: auto; padding: .8em; }}
-.av-e {{ margin-bottom: .8em; font-size: 13px; }}
-.av-e .av-meta {{ color: var(--dim); font-size: 11px; margin-bottom: 2px; }}
+:is(#av-form, #av-comment, #av-drafts, #av-merge, #av-start-task, #av-cancel-task, #av-reply-task, #av-new-task, #av-passkey) button:hover:not(:disabled), #av-pick:hover {{ filter: brightness(.94); }}
+:is(#av-panel, #av-comment) button:disabled {{ opacity: .6; cursor: default; }}
+#av-unavailable {{ margin: 0; padding: 8px 12px; font-size: 12px; color: var(--ink2); border-bottom: 1px solid var(--s0); }}
+#av-entries {{ flex: 1; overflow-y: auto; padding: 12px; }}
+.av-e {{ font-size: 13px; overflow-wrap: anywhere; }}
+.av-e + .av-e {{ margin-top: 14px; }}
+.av-e .av-meta {{ display: flex; flex-wrap: wrap; align-items: center; gap: 2px 6px; margin-bottom: 2px;
+  color: var(--ink2); font-size: 12px; }}
 .av-e.av-phase .av-text {{ white-space: pre-wrap; }}
-.av-e .av-sel {{ border-left: 2px solid var(--hi); padding-left: .5em; color: var(--dim);
-  font-style: italic; margin: .2em 0; font-size: 12px; }}
-.av-e .av-tag {{ display: inline-block; font-size: 10px; padding: 0 .5em; border-radius: 8px;
-  background: var(--s0); color: var(--dim); margin-left: .5em; }}
-.av-e .av-tag.av-working {{ color: var(--accent); }}
-.av-e .av-tag.av-done {{ color: var(--ok); }}
-.av-e .av-tag.av-error, .av-e .av-tag.av-interrupted {{ color: var(--err); }}
-.av-e .av-tag.av-needs-reply {{ color: var(--hi); }}
-#av-form {{ display: flex; border-top: 1px solid var(--s0); }}
-#av-input {{ flex: 1; background: var(--bg); color: var(--fg); border: 0; padding: .7em .8em;
-  font: inherit; font-size: 13px; resize: none; }}
-#av-form button, #av-comment button {{ background: var(--btn); color: var(--on-btn); border: 0;
-  padding: 0 1em; cursor: pointer; font-weight: 600; }}
-#av-comment {{ position: fixed; z-index: 2147483647; background: var(--s0); border-radius: 6px;
-  padding: .5em; box-shadow: 0 4px 16px rgba(0,0,0,.4); display: none; width: 280px; }}
+.av-e .av-sel {{ margin: 4px 0; padding: 4px 8px; background: var(--ghost); border-radius: 6px;
+  font-size: 12px; }}
+/* A request's state is its word; the colour is a dot beside it, never the text's. */
+.av-e .av-tag {{ display: inline-flex; align-items: center; gap: 4px; padding: 0 6px; border: 1px solid var(--s0);
+  border-radius: 999px; color: var(--ink2); font-size: 11px; line-height: 1.5; }}
+.av-e .av-tag:empty {{ display: none; }}
+.av-e .av-tag::before {{ content: ""; width: 6px; height: 6px; border-radius: 50%; background: var(--dot, var(--ink2)); }}
+.av-e .av-tag.av-working {{ --dot: var(--accent); }}
+.av-e .av-tag.av-done {{ --dot: var(--ok); }}
+.av-e .av-tag.av-error, .av-e .av-tag.av-interrupted {{ --dot: var(--err); }}
+.av-e .av-tag.av-needs-reply {{ --dot: var(--hi); }}
+#av-form {{ display: flex; align-items: flex-end; gap: 6px; padding: 8px; border-top: 1px solid var(--s0); }}
+#av-input, #av-comment textarea, #av-reply-task textarea, #av-new-task :is(input, textarea) {{ box-sizing: border-box; background: var(--bg); color: var(--fg);
+  border: 1px solid var(--s0); border-radius: 8px; padding: 6px 8px; font: inherit; font-size: 13px; line-height: 1.4; }}
+#av-input {{ flex: 1; min-width: 0; resize: none; }}
+/* Lifted by its shadow in light and by a lighter ground in dark, where a shadow does not show. */
+#av-comment {{ position: fixed; z-index: 2147483647; display: none; width: 280px; padding: 8px;
+  background: var(--s0); background: light-dark(var(--bg), var(--s0)); color: var(--fg); border-radius: 10px;
+  box-shadow: 0 8px 24px rgba(0,0,0,.22); font-size: 13px; line-height: 1.5; }}
 /* What the comment is about, on one line and cut where the box ends: a long passage leaves the box
    its size, and the buttons in the window. */
-#av-comment .av-about {{ margin-bottom: .4em; font-size: 12px; font-style: italic; white-space: nowrap;
+#av-comment .av-about {{ margin-bottom: 6px; color: var(--ink2); font-size: 12px; white-space: nowrap;
   overflow: hidden; text-overflow: ellipsis; }}
-#av-comment textarea {{ width: 100%; box-sizing: border-box; background: var(--bg); color: var(--fg);
-  border: 1px solid var(--s1); border-radius: 4px; font: inherit; font-size: 13px; padding: .4em; }}
-#av-comment .av-row {{ display: flex; gap: .4em; margin-top: .4em; justify-content: flex-end; }}
-#av-comment .av-row button {{ padding: .3em .8em; border-radius: 4px; }}
-#av-comment .av-cancel, #av-comment .av-now {{ background: var(--bg); color: var(--fg);
-  border: 1px solid var(--s1); }}
+#av-comment textarea {{ width: 100%; }}
+#av-comment .av-row {{ display: flex; gap: 6px; margin-top: 8px; justify-content: flex-end; }}
 /* Only the list scrolls: the line for what went wrong and Send stay in view below it, however long it is. */
-#av-drafts {{ border-top: 1px solid var(--s0); padding: .6em .8em; font-size: 13px; max-height: 40vh;
+#av-drafts {{ border-top: 1px solid var(--s0); padding: 10px 12px; max-height: 40vh;
   display: flex; flex-direction: column; }}
 #av-drafts[hidden] {{ display: none; }}
-#av-drafts h2 {{ font-size: 11px; font-weight: 600; margin: 0 0 .4em; }}
+#av-drafts h2, :is(#av-merge, #av-start-task, #av-cancel-task, #av-reply-task, #av-new-task, #av-passkey) h2 {{ margin: 0 0 6px; font-size: 12px; font-weight: 600; }}
 #av-drafts ul {{ list-style: none; margin: 0; padding: 0; overflow-y: auto; }}
-#av-drafts li {{ display: flex; gap: .5em; align-items: flex-start; padding: .4em 0;
+#av-drafts li {{ display: flex; gap: 8px; align-items: flex-start; padding: 6px 0;
   border-bottom: 1px solid var(--s0); }}
 #av-drafts li > div {{ flex: 1; min-width: 0; overflow-wrap: anywhere; }}
-#av-drafts .av-quote {{ font-size: 12px; font-style: italic; }}
-#av-drafts .av-drop {{ background: var(--bg); border: 1px solid var(--s1); color: var(--fg); border-radius: 4px;
-  padding: .1em .5em; cursor: pointer; font: inherit; font-size: 12px; }}
-#av-drafts .av-send-all {{ background: var(--btn); color: var(--on-btn); border: 0; border-radius: 4px;
-  padding: .45em .8em; margin-top: .6em; cursor: pointer; font-weight: 600; width: 100%; font-size: 13px; }}
-#av-drafts .av-send-all:disabled {{ opacity: .6; cursor: default; }}
-/* The one pull request a press on a board's Merge is about, and the Confirm that merges it. */
-#av-merge {{ border-top: 1px solid var(--s0); padding: .6em .8em; font-size: 13px; }}
-#av-merge[hidden], #av-merge [hidden] {{ display: none; }}
-#av-merge h2 {{ font-size: 11px; font-weight: 600; margin: 0 0 .4em; }}
-#av-merge dl {{ display: grid; grid-template-columns: max-content 1fr; gap: .2em .8em; margin: 0; }}
-#av-merge dt {{ font-weight: 600; }}
+#av-drafts .av-quote {{ color: var(--ink2); font-size: 12px; }}
+#av-drafts .av-drop {{ height: 24px; padding: 0 8px; }}
+#av-drafts .av-send-all {{ width: 100%; margin-top: 8px; }}
+/* The one pull request a press on a board's Merge is about, and the Confirm that merges it; the same
+   shape for the harness a Start picks, for what a Cancel will do, for the text a Reply sends and for the
+   title, details and harness of a New task. */
+:is(#av-merge, #av-start-task, #av-cancel-task, #av-reply-task, #av-new-task, #av-passkey) {{ border-top: 1px solid var(--s0); padding: 10px 12px; }}
+#av-merge[hidden], #av-start-task[hidden], #av-cancel-task[hidden], #av-reply-task[hidden], #av-new-task[hidden], #av-passkey[hidden] {{ display: none; }}
+:is(#av-merge, #av-start-task, #av-cancel-task, #av-reply-task, #av-new-task) [hidden] {{ display: none; }}
+:is(#av-start-task, #av-new-task) select {{ width: 100%; height: 28px; font: inherit; font-size: 12px; color: var(--fg);
+  background: var(--bg); border: 1px solid var(--s0); border-radius: 8px; }}
+#av-reply-task textarea, #av-new-task :is(input, textarea) {{ width: 100%; }}
+:is(#av-reply-task, #av-new-task) textarea {{ resize: vertical; }}
+#av-new-task label {{ display: block; margin: 6px 0 2px; color: var(--ink2); }}
+#av-cancel-task ul {{ margin: 0; padding-left: 18px; }}
+#av-cancel-task li {{ overflow-wrap: anywhere; }}
+#av-passkey p {{ margin: 0; overflow-wrap: anywhere; }}
+:is(#av-start-task, #av-cancel-task, #av-reply-task, #av-new-task, #av-passkey) .av-said {{ margin: 8px 0 0; overflow-wrap: anywhere; }}
+:is(#av-start-task, #av-cancel-task, #av-reply-task, #av-new-task, #av-passkey) .av-row {{ display: flex; gap: 6px; margin-top: 8px; justify-content: flex-start; }}
+#av-merge dl {{ display: grid; grid-template-columns: max-content 1fr; gap: 4px 12px; margin: 0; }}
+#av-merge dt {{ color: var(--ink2); }}
 #av-merge dd {{ margin: 0; min-width: 0; overflow-wrap: anywhere; }}
-#av-merge .av-merge-said {{ margin: .6em 0 0; overflow-wrap: anywhere; }}
+#av-merge .av-merge-said {{ margin: 8px 0 0; overflow-wrap: anywhere; }}
 /* From the left, so Cancel, which reads Close once a merge is answered, stays where it is when Confirm
    comes and goes beside it: a click meant for Close never lands on a Confirm for another pull. */
-#av-merge .av-row {{ display: flex; gap: .4em; margin-top: .6em; justify-content: flex-start; }}
-#av-merge .av-row button {{ padding: .3em .8em; border-radius: 4px; cursor: pointer; font: inherit; font-size: 13px; }}
-#av-merge .av-cancel {{ background: var(--bg); color: var(--fg); border: 1px solid var(--s1); }}
-#av-merge .av-confirm {{ background: var(--btn); color: var(--on-btn); border: 0; font-weight: 600; }}
-#av-merge button:disabled {{ opacity: .6; cursor: default; }}
+#av-merge .av-row {{ display: flex; gap: 6px; margin-top: 8px; justify-content: flex-start; }}
 /* Its own colour is the one the shell's body already has: the rule is from when the panel was put
    into a page and took that page's text colour. */
-#av-failed {{ border: 1px solid var(--err); border-radius: 4px; padding: .4em .6em; margin: .5em .8em;
-  color: var(--fg); font-size: 13px; overflow-wrap: anywhere; }}
-#av-fold:focus-visible, #av-theme:focus-visible, #av-pick:focus-visible, #av-drafts button:focus-visible, #av-comment button:focus-visible,
-#av-merge button:focus-visible {{
-  outline: 2px solid var(--accent); outline-offset: 2px; }}
+#av-failed {{ border: 1px solid var(--err); border-radius: 8px; padding: 6px 8px; margin: 8px 12px;
+  color: var(--fg); overflow-wrap: anywhere; }}
+/* What went right (Copied.), in the panel's own quiet colours: the red line is for what went wrong. */
+#av-note {{ border: 1px solid var(--s0); border-radius: 8px; padding: 6px 8px; margin: 8px 12px;
+  color: var(--ink2); overflow-wrap: anywhere; }}
+:is(#av-panel, #av-comment) :is(button, textarea, input, select):focus-visible {{ outline: 2px solid var(--accent); outline-offset: 2px; }}
+@media (pointer: coarse) {{
+  :is(#av-panel, #av-comment) button {{ min-height: 44px; }}
+  #av-fold, #av-theme {{ min-width: 44px; }}
+}}
 """
 
 
@@ -269,7 +295,60 @@ _PANEL_HTML = """
       <button class="av-confirm" type="button" hidden>Confirm merge</button>
     </div>
   </section>
+  <section id="av-passkey" aria-labelledby="av-passkey-title" hidden>
+    <h2 id="av-passkey-title">Register a passkey</h2>
+    <p>A merge needs your passkey (Touch ID, Windows Hello or your phone), so no agent can merge for you.
+      Register one once in this browser: a small window opens on localhost for it.</p>
+    <p class="av-said" role="status"></p>
+    <div class="av-row">
+      <button class="av-close" type="button">Close</button>
+      <button class="av-confirm" type="button">Register a passkey</button>
+    </div>
+  </section>
+  <section id="av-start-task" aria-labelledby="av-start-title" hidden>
+    <h2 id="av-start-title">Start task</h2>
+    <label for="av-harness">Agent</label>
+    <select id="av-harness"></select>
+    <p class="av-said" role="status"></p>
+    <div class="av-row">
+      <button class="av-close" type="button">Close</button>
+      <button class="av-confirm" type="button" hidden>Start</button>
+    </div>
+  </section>
+  <section id="av-cancel-task" aria-labelledby="av-cancel-title" hidden>
+    <h2 id="av-cancel-title">Cancel task</h2>
+    <ul class="av-plan"></ul>
+    <p class="av-said" role="status"></p>
+    <div class="av-row">
+      <button class="av-close" type="button">Close</button>
+      <button class="av-confirm" type="button" hidden>Confirm cancel</button>
+    </div>
+  </section>
+  <section id="av-reply-task" aria-labelledby="av-reply-title" hidden>
+    <h2 id="av-reply-title">Reply to the task's agent</h2>
+    <textarea rows="3" aria-labelledby="av-reply-title" placeholder="Your message to the agent…"></textarea>
+    <p class="av-said" role="status"></p>
+    <div class="av-row">
+      <button class="av-close" type="button">Close</button>
+      <button class="av-confirm" type="button">Send</button>
+    </div>
+  </section>
+  <section id="av-new-task" aria-labelledby="av-new-title" hidden>
+    <h2 id="av-new-title">New task</h2>
+    <label for="av-new-name">Title</label>
+    <input id="av-new-name" type="text" autocomplete="off">
+    <label for="av-new-details">Details</label>
+    <textarea id="av-new-details" rows="4" placeholder="What the agent should do, and how to tell it is done…"></textarea>
+    <label for="av-new-harness">Agent</label>
+    <select id="av-new-harness"></select>
+    <p class="av-said" role="status"></p>
+    <div class="av-row">
+      <button class="av-close" type="button">Close</button>
+      <button class="av-confirm" type="button">Create</button>
+    </div>
+  </section>
   <p id="av-failed" role="alert" hidden></p>
+  <p id="av-note" role="status" hidden></p>
   <form id="av-form" onsubmit="return false">
     <textarea id="av-input" rows="2" placeholder="Message the agent…"></textarea>
     <button type="submit">Send</button>
@@ -293,7 +372,7 @@ def _client(signed_id: str, steps: dict | None = None) -> str:
     requests, which only the kinds registry defines: the caps, the panel's labels, and the
     arguments that sum up what a request points at.
     A board's page carries `steps` too: the verbs the server runs on a press and the caps of a press,
-    as act.py defines them and the server hands them over."""
+    as act/__init__.py defines them and the server hands them over."""
     src = f"/p/{urllib.parse.quote(signed_id, safe='')}/client/shell.js"
     carried = {"limits": kinds.LIMITS, "labels": kinds.LABELS, "summaries": kinds.SUMMARIES}
     data = escape(json.dumps(carried | ({"steps": steps} if steps else {})))
@@ -301,8 +380,14 @@ def _client(signed_id: str, steps: dict | None = None) -> str:
 
 
 # What the frame of an HTML page may do: all a page could do as the top window, but navigate that window.
-# No allow-top-navigation, so a page cannot put itself where the shell is.
-_SANDBOX = "allow-scripts allow-same-origin allow-forms allow-modals allow-downloads allow-popups"
+# No allow-top-navigation, so a page cannot put itself where the shell is. A popup a page opens keeps
+# the frame's flags without allow-popups-to-escape-sandbox, so a shell a modified click opens is a
+# second sandbox in its tab; with it the popup is a plain tab, which a board's pull-request link to an
+# outside address means too.
+_SANDBOX = (
+    "allow-scripts allow-same-origin allow-forms allow-modals allow-downloads "
+    "allow-popups allow-popups-to-escape-sandbox"
+)
 
 
 def _shell(title: str, subject_html: str, signed_id: str, chat: bool, steps: dict | None = None, theme: str = "") -> str:
@@ -340,9 +425,94 @@ def framed_page(
     frame says. No referrer goes with the load: the shell's address holds the signed id.
     An app's frame says it holds an app, whose comments keep the route they were made on. A board's says
     it holds a board: the one page whose buttons run a step or open the panel's merge. The server decides which page
-    that is, and gives `steps` for it and no other: what act.py tells a board's client."""
+    that is, and gives `steps` for it and no other: what act/__init__.py tells a board's client."""
     frame = (
         f'<iframe class="av-frame" title="{escape(title)}" sandbox="{_SANDBOX}" referrerpolicy="no-referrer" '
         f'data-src="{escape(address)}"{" data-app" if app else ""}{" data-board" if steps else ""}></iframe>'
     )
     return _shell(title, frame, signed_id, chat, steps, theme)
+
+
+# The passkey window's script: it runs the WebAuthn ceremony its challenge is for, once on load and again on
+# the button, and posts the browser's answer to the address it is at. A browser that cannot use a passkey
+# here posts why, so the board's panel says it instead of waiting the challenge out; a cancelled prompt
+# posts nothing and can be tried again while the challenge is good.
+_PASSKEY_JS = """
+const { purpose, options } = JSON.parse(document.body.dataset.avPasskey);
+const said = document.querySelector("#said");
+const go = document.querySelector("#go");
+const b64 = (buf) => btoa(String.fromCharCode(...new Uint8Array(buf))).replace(/\\+/g, "-").replace(/\\//g, "_").replace(/=+$/, "");
+const unb64 = (s) => Uint8Array.from(atob(s.replace(/-/g, "+").replace(/_/g, "/")), (c) => c.charCodeAt(0));
+const ids = (list) => list.map((c) => ({ ...c, id: unb64(c.id) }));
+const asserted = async (o) => {
+  const c = await navigator.credentials.get({ publicKey: { ...o, challenge: unb64(o.challenge), allowCredentials: ids(o.allowCredentials) } });
+  const r = c.response;
+  return { id: b64(c.rawId), clientDataJSON: b64(r.clientDataJSON), authenticatorData: b64(r.authenticatorData),
+    signature: b64(r.signature), userHandle: r.userHandle ? b64(r.userHandle) : null };
+};
+const created = async (o) => {
+  const c = await navigator.credentials.create({ publicKey: { ...o, challenge: unb64(o.challenge),
+    user: { ...o.user, id: unb64(o.user.id) }, excludeCredentials: ids(o.excludeCredentials) } });
+  const r = c.response;
+  return { id: b64(c.rawId), clientDataJSON: b64(r.clientDataJSON), authenticatorData: b64(r.getAuthenticatorData()),
+    publicKey: b64(r.getPublicKey()), publicKeyAlgorithm: r.getPublicKeyAlgorithm() };
+};
+const answer = async (body) => {
+  const r = await fetch(location.pathname, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+  if (!r.ok) throw new Error((await r.text()).trim() || `the server answered ${r.status}`);
+};
+const run = async () => {
+  go.disabled = true;
+  said.textContent = "Waiting for your passkey…";
+  let made;
+  try {
+    made = purpose === "register"
+      ? { assertion: options.enrol ? await asserted(options.enrol) : null, credential: await created(options.publicKey) }
+      : await asserted(options);
+  } catch (e) {
+    if (e.name === "NotAllowedError" || e.name === "AbortError") {
+      said.textContent = "No passkey was used. Try again, or close this window.";
+      go.disabled = false;
+      return;
+    }
+    made = { error: `${e.name}: ${e.message}` };
+  }
+  try {
+    await answer(made);
+    said.textContent = made.error ? `This browser cannot use a passkey here (${made.error}).` : "Done: the board says what came of it.";
+    if (!made.error) setTimeout(() => window.close(), 1500);
+  } catch (e) {
+    said.textContent = `The answer was not taken: ${e.message}`;
+  }
+};
+go.addEventListener("click", run);
+run();
+"""
+
+
+def passkey_page(purpose: str, binding: tuple | None, options: dict) -> str:
+    """The passkey window: what the passkey confirms, in words, and the script that asks for it. Served
+    top-level on http://localhost:<shell port>, the origin the RP ID allows (passkey.py). A merge's binding
+    is (repo, number, head): the window says which merge a touch confirms, so a prompt no Confirm of the
+    owner's opened is one they can recognise and refuse."""
+    if purpose == "merge" and binding:
+        repo, number, head = binding
+        what = f"Merge pull request #{number} of {repo} at {str(head)[:7]}"
+    else:
+        what = "Register a passkey for av: it confirms each merge from a board, and no agent can use it"
+    data = escape(json.dumps({"purpose": purpose, "options": options}))
+    return f"""<!doctype html>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>av: {escape(what)}</title>
+<style>{colour_variables()}
+body {{ background: var(--bg); color: var(--fg); font: 14px/1.5 -apple-system, sans-serif; margin: 24px; }}
+h1 {{ font-size: 16px; font-weight: 600; margin: 0 0 12px; overflow-wrap: anywhere; }}
+button {{ height: 28px; padding: 0 12px; border: 0; border-radius: 8px; background: var(--btn); color: var(--on-btn, var(--bg)); font: inherit; }}
+</style>
+<body data-av-passkey="{data}">
+<h1>{escape(what)}</h1>
+<p id="said" role="status"></p>
+<button id="go" type="button">Use passkey</button>
+<script type="module">{_PASSKEY_JS}</script>
+"""

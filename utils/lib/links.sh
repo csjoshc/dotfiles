@@ -2,9 +2,9 @@
 # The base layer's link tables and their path helper, shared by bootstrap.sh (install) and utils/lib/admin.sh (fix-links),
 # utils/lib/status.sh and linux/wsl/shell.sh. Needs REPO.
 
-# Every link the installs own, as source then target: SHARED_LINKS on both platforms, MAC_LINKS on the
-# Mac (bootstrap.sh) and WSL_LINKS on WSL (linux/wsl/shell.sh). The install and dt both read these
-# lists, so a new link is checked the moment it is added.
+# Every link the installs own, as source then target: SHARED_LINKS on all three (the Mac, WSL and native
+# Linux), MAC_LINKS on the Mac (bootstrap.sh) and WSL_LINKS on WSL (linux/wsl/shell.sh). The install and dt
+# both read these lists, so a new link is checked the moment it is added.
 # Each is sorted by source, then target (tests/repo/registry_format_test.py). Order carries no meaning:
 # link_to never needs its source to exist, so a link may point at one made later in the loop.
 # shellcheck disable=SC2034  # read by bootstrap.sh, utils/lib/status.sh and linux/wsl/shell.sh
@@ -14,6 +14,8 @@ SHARED_LINKS=(
   "$HOME/AGENTS.md"                 "$HOME/.AGENTS.md"
   "$HOME/AGENTS.md"                 "$HOME/.codex/AGENTS.md"
   "$HOME/AGENTS.md"                 "$HOME/.config/opencode/AGENTS.md"
+  # av: markdown/HTML pages that talk back to a running agent session (av/, BOM.md).
+  av/av.py                          "$HOME/.local/bin/av"
   # Every guard the template's hooks exec by name; a missing pre-push guard blocks every push.
   bin/guard/protect-branches.sh "$HOME/.config/git/protect-branches"
   bin/guard/protect-refs.sh "$HOME/.config/git/protect-refs"
@@ -28,6 +30,10 @@ SHARED_LINKS=(
   config/global-agent-rules.md "$HOME/AGENTS.md"
   # skillshare's global config; the file says why it is hand-written and never `skillshare init`.
   config/skillshare.yaml      "$HOME/.config/skillshare/config.yaml"
+  # Freebuff reads agent definitions from ~/.agents; the root file there adds spawn_agents.
+  freebuff/agents/buffy-subagents.ts "$HOME/.agents/buffy-subagents.ts"
+  freebuff/agents/explorer.ts       "$HOME/.agents/explorer.ts"
+  freebuff/agents/verifier.ts       "$HOME/.agents/verifier.ts"
   # fbs: claim a worktree (treehouse, or .worktrees/ fallback) before Freebuff starts.
   freebuff/launch.py                "$HOME/.local/bin/freebuff-worktree"
   fresh/config.json                 "$HOME/.config/fresh/config.json"
@@ -48,17 +54,11 @@ SHARED_LINKS=(
 )
 # shellcheck disable=SC2034  # read through BASE_LINKS
 MAC_LINKS=(
-  # av: markdown/HTML pages that talk back to a running agent session (av/, BOM.md).
-  av/av.py                  "$HOME/.local/bin/av"
   # One notify router for every pane kind (bin/agent-notify.sh); WSL installs it as bootstrap-notify.
   bin/agent-notify.sh         "$HOME/.local/bin/wezterm-notify"
   bin/secrets.py              "$HOME/.local/bin/secrets"
   # `gh dash`'s sections, keys and diff pager; the extension itself is installed by bootstrap.sh.
   config/gh-dash/config.yml   "$HOME/.config/gh-dash/config.yml"
-  # Freebuff reads agent definitions from ~/.agents; the root file there adds spawn_agents.
-  freebuff/agents/buffy-subagents.ts "$HOME/.agents/buffy-subagents.ts"
-  freebuff/agents/explorer.ts       "$HOME/.agents/explorer.ts"
-  freebuff/agents/verifier.ts       "$HOME/.agents/verifier.ts"
   # Warm Claude orange, so a Claude pane does not look like the Catppuccin WezTerm around it.
   theme/claude-orange.json          "$HOME/.claude/themes/claude-orange.json"
   wezterm/codex-notify.sh           "$HOME/.local/bin/wezterm-notify-codex"
@@ -103,32 +103,27 @@ base_links_install() {
     link_to "$REPLY" "${BASE_LINKS[i + 1]}" backup
   done
   # Claude Code gets an @import line instead of a link, and an existing CLAUDE.md is left alone.
-  if [[ ! -e $HOME/.claude/CLAUDE.md ]]; then
+  if [[ ! -e $HOME/.claude/CLAUDE.md && ! -L $HOME/.claude/CLAUDE.md ]]; then
     echo "create   $HOME/.claude/CLAUDE.md -> @$HOME/AGENTS.md"
     run mkdir -p "$HOME/.claude"
     (( DRY )) || printf '@%s/AGENTS.md\n' "$HOME" > "$HOME/.claude/CLAUDE.md"
   fi
 }
 
-# Repairs missing base links. A real file or a
-# foreign link at a destination is reported and left alone. Every base link ok counts toward success.
+# Repairs missing base links, and relinks one that points into this checkout or one of its worktrees (a
+# moved source, or a run from a worktree; link_to's adopt). A real file or a link anywhere else, another
+# clone included, is reported and left alone. Every base link ok counts toward success; a link link_to failed
+# to make (its own error said why) is counted apart from one it left alone.
 fix_links() {
-  local i src dst ok=0 skip=0
+  local i rc ok=0 skip=0 fail=0 failed=
+  repo_roots || return 1
   for (( i = 0; i < ${#BASE_LINKS[@]}; i += 2 )); do
     abs_src "${BASE_LINKS[i]}"
-    src=$REPLY dst=${BASE_LINKS[i + 1]}
-    if [[ -L $dst ]] && link_target_matches "$dst" "$src"; then
-      link_to "$src" "$dst" backup
-      ok=$((ok + 1)); continue
-    fi
-    if [[ -e $dst || -L $dst ]]; then
-      echo "SKIP     $dst exists and is not a link to $src; fix it by hand"
-      skip=$((skip + 1))
-      continue
-    fi
-    link_to "$src" "$dst" backup
-    ok=$((ok + 1))
+    rc=0
+    link_to "$REPLY" "${BASE_LINKS[i + 1]}" adopt || rc=$?
+    case $rc in 0) ok=$((ok + 1)) ;; 3) skip=$((skip + 1)) ;; *) fail=$((fail + 1)) ;; esac
   done
-  echo "base links ok=$ok skip=$skip"
-  (( skip == 0 ))
+  (( fail == 0 )) || failed=" fail=$fail"
+  echo "base links ok=$ok skip=$skip$failed"
+  (( skip + fail == 0 ))
 }

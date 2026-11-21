@@ -117,17 +117,18 @@ def merge_inbound(data: dict[str, Any]) -> str | None:
 
 
 def run(ctx: Context, parts: set[str]) -> list[Result]:
-    notify = SPEC["notify"][ctx.profile]
+    notify = SPEC["notify"].get(ctx.profile)
     guard, results = find_guard(ctx, "claude.safety") if "safety" in parts else (None, [])
     status = ctx.expand(SPEC["background"]["command"])
-    owned = [("claude.notify", lambda d: merge_notify(d, ctx.expand(notify["command"]), notify["events"])),
-             ("claude.gate", merge_gate), ("claude.deny", lambda d: merge_deny(d, SPEC["deny"])),
+    owned = [("claude.gate", merge_gate), ("claude.deny", lambda d: merge_deny(d, SPEC["deny"])),
              ("claude.background", lambda d: merge_background(d, status)),
              ("claude.av", lambda d: merge_av(d, command(ctx.expand(SPEC["av"]["command"]), "hook", "agent"),
                                               SPEC["av"]["events"])),
              ("claude.inbound", merge_inbound),
              ("claude.lint", lambda d: merge_lint(d, SPEC["lint"])),
              ("claude.reply", lambda d: merge_reply(d, SPEC["reply"]))]
+    if notify:
+        owned.insert(0, ("claude.notify", lambda d: merge_notify(d, ctx.expand(notify["command"]), notify["events"])))
     if guard:
         owned.append(("claude.safety", lambda d: merge_safety(d, guard, SPEC["safety"])))
     chosen = [(name, mutate) for name, mutate in owned if name.split(".")[1] in parts]

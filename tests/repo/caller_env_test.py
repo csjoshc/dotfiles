@@ -33,6 +33,7 @@ SKIP = re.compile(r"(^|/)tests?/|_test\.py$|(^|/)test_[^/]*\.py$|(^|/)conftest\.
 NOT_A_LOCATION: dict[str, str] = {
     "TEST_IMPACT_ROOT": "the clone a test-impact unit runs in, set by test-impact for that unit alone; "
                         "the sandbox fixture needs it to tell that clone from a repository a test made",
+    "SYNTAX_CHECK_PATH": "the file the syntax hook hands its PowerShell parser, made beside the file it reads",
 }
 
 

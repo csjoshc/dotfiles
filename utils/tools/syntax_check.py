@@ -2,6 +2,7 @@
 """Parse-only check of every config the repo ships, per language, so a Mac push catches
 Windows/WSL breakage. Missing optional tools are reported as SKIP; they never fail the run."""
 import json
+import os
 import plistlib
 import re
 import shutil
@@ -13,18 +14,21 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[2]
 # Vendored skills carry their own checks; obsidian plugin data is third-party output.
 IGNORED = ("skills/", "obsidian/plugins/")
+# The path arrives in the environment: -Command takes everything after it as script text, not as $args.
 PWSH_PARSE = (
-    "$e=$null;[void][System.Management.Automation.Language.Parser]::ParseFile($args[0],[ref]$null,[ref]$e);"
+    "$e=$null;[void][System.Management.Automation.Language.Parser]::ParseFile($env:SYNTAX_CHECK_PATH,[ref]$null,[ref]$e);"
     "if($e){$e|ForEach-Object{$_.ToString()};exit 1}"
 )
 skipped: set[str] = set()
 
 
-def run(tool: str, args: list[str], path: str, why: str, stdin: str | None = None) -> str | None:
+def run(tool: str, args: list[str], path: str, why: str, stdin: str | None = None,
+        env: dict[str, str] | None = None) -> str | None:
     if not shutil.which(tool):
         skipped.add(f"{tool} not installed: {why} not checked")
         return None
-    done = subprocess.run([tool, *args], capture_output=True, text=True, cwd=ROOT, input=stdin)
+    done = subprocess.run([tool, *args], capture_output=True, text=True, cwd=ROOT, input=stdin,
+                          env={**os.environ, **(env or {})})
     return "" if done.returncode == 0 else (done.stderr + done.stdout).strip() or "failed"
 
 
@@ -43,7 +47,8 @@ def check(path: str) -> str | None:
     if ext == ".lua":
         return run("luac", ["-p", path], path, "Lua")
     if ext == ".ps1":
-        return run("pwsh", ["-NoProfile", "-Command", PWSH_PARSE, str(file)], path, "PowerShell")
+        return run("pwsh", ["-NoProfile", "-Command", PWSH_PARSE], path, "PowerShell",
+                   env={"SYNTAX_CHECK_PATH": str(file)})
     if ext == ".zsh" or path.endswith("zshrc"):
         return run("zsh", ["-n", path], path, "zsh")
     if ext == ".sh" or file.read_bytes()[:64].startswith((b"#!/bin/sh", b"#!/usr/bin/env bash", b"#!/bin/bash")):

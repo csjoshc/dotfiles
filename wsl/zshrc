@@ -26,6 +26,9 @@ if [[ -s $NVM_DIR/nvm.sh ]]; then
   }
 fi
 [[ -x /usr/bin/zsh ]] && export SHELL=/usr/bin/zsh
+# modern-web-guidance (the ui skill's guide CLI) sends each search query to Google unless this is set;
+# other tools that read the same generic name opt out too.
+export DISABLE_TELEMETRY=1
 HISTFILE=$HOME/.zsh_history
 HISTSIZE=100000
 SAVEHIST=100000

@@ -1,8 +1,9 @@
 """The beads a /todo drive leaves behind: one function per step, each saying whether it happened.
 
 The only place /todo builds a `bd` call. The projection is one-way: markdown tickets stay the record
-of a drive, and nothing here reads a bead to learn a ticket's state. A step that did not happen is
-an answer, never an exception, so a drive goes on without its beads when `bd` is missing or refuses.
+of a drive, and nothing here reads a bead to learn a ticket's state. `look` reads beads for the other
+question only: which of them a step did not reach. A step that did not happen is an answer, never an
+exception, so a drive goes on without its beads when `bd` is missing or refuses.
 
 Every step takes its runner first: the arguments after `bd` in, (True, what bd printed) or
 (False, why not) out. `runner` is the real one; fake_beads.py is a tracker in memory that is one too.
@@ -16,7 +17,7 @@ import json
 import re
 import subprocess
 from collections.abc import Callable
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 
 Runner = Callable[[list[str]], tuple[bool, str]]
@@ -33,6 +34,13 @@ class Step:
     happened: bool
     bead: str = ""  # the bead the step made, found or changed
     reason: str = ""  # why it did not happen, in one line: bd's own words where it gave any
+
+
+@dataclass(frozen=True)
+class Seen:
+    happened: bool
+    beads: dict[str, dict] = field(default_factory=dict)  # bead id -> what the tracker holds of it
+    reason: str = ""
 
 
 def runner(project: Path) -> Runner:
@@ -74,6 +82,27 @@ def epic(run: Runner, dag: str, title: str) -> Step:
 def ticket(run: Runner, epic_bead: str, ticket_file: str, title: str) -> Step:
     """A new bead under the epic that names the ticket file as its `spec_id`."""
     return _made(run(["create", title, "--parent", epic_bead, "--spec-id", ticket_file, "--silent"]))
+
+
+def look(run: Runner, ids: list[str]) -> Seen:
+    """What the tracker holds of these beads, in one read: each one's status, notes, parent and the
+    pull request it tracks, closed ones included. An id the tracker does not hold is left out, and no
+    id is no call. --limit 0: bd lists 50 unless told, and a plan can have more tickets."""
+    if not ids:
+        return Seen(True)
+    ok, text = run(["list", "--id", ",".join(ids), "--all", "--limit", "0", "--json"])
+    if not ok:
+        return Seen(False, reason=text)
+    try:
+        return Seen(True, {row["id"]: row for row in json.loads(text) if row["status"]})
+    except (ValueError, TypeError, KeyError):
+        return Seen(False, reason="bd list printed no list of beads")
+
+
+def depend(run: Runner, bead: str, on: str) -> Step:
+    """`bead` waits on `on`: the `blocks` edge the board reads. bd answers the same way for an edge
+    that already exists, so the step is idempotent."""
+    return _did(bead, run(["dep", "add", bead, on]))
 
 
 def claim(run: Runner, bead: str) -> Step:

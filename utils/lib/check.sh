@@ -36,12 +36,25 @@ mcp_scoped_configs() {
 . "$REPO/utils/lib/links.sh"
 . "$REPO/utils/lib/status.sh"
 
-names="base-links wsl-base wsl-packages wezterm-shadow brew brew-shadow wezterm-build omp local-llm local-llm-installed rex rex-installed guard gh-guard defaults packs vaults secrets skills app <bundle> login-home"
+names="base-links linux-base linux-host linux-paseo linux-paseo-installed linux-rex linux-rex-installed linux-tailscale linux-tailscale-installed wsl-base wsl-packages wezterm-shadow brew brew-shadow wezterm-build omp local-llm local-llm-installed rex rex-installed guard mwg gh-guard defaults packs vaults secrets skills app <bundle> login-home"
 usage() { echo "usage: utils/lib/check.sh <$names>" >&2; exit 2; }
 [[ $# -ge 1 ]] || usage
 
 case $1 in
   base-links) base_links_status ;;
+  linux-base|linux-host|linux-paseo|linux-paseo-installed|linux-rex|linux-rex-installed|linux-tailscale|linux-tailscale-installed)
+    . "$REPO/linux/native/config.sh"
+    case $1 in
+      linux-base) native_linux_status ;;
+      linux-host) native_host_status ;;
+      linux-paseo) native_paseo_status ;;
+      linux-paseo-installed) native_paseo_installed ;;
+      linux-rex) native_rex_status ;;
+      linux-rex-installed) linux_command rex ;;
+      linux-tailscale) native_tailscale_status ;;
+      linux-tailscale-installed) linux_command tailscale ;;
+    esac
+    ;;
   wsl-base)
     . "$REPO/linux/wsl/shell.sh"
     failed=0
@@ -69,6 +82,13 @@ case $1 in
       wsl_runtime_path
     fi
     guard_status
+    ;;
+  mwg)
+    if [[ $(uname -s) == Linux ]]; then
+      . "$REPO/linux/wsl/packages.sh"
+      wsl_runtime_path
+    fi
+    mwg_status
     ;;
   gh-guard) gh_guard_status ;;
   defaults) macos_defaults_status ;;

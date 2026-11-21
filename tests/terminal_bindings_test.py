@@ -6,30 +6,29 @@ import sys
 import tempfile
 import unittest
 from pathlib import Path
-from types import ModuleType
+from typing import Any
 from unittest import mock
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "iterm2" / "lib"))
 import iterm_profile as profile  # noqa: E402
 
+sys.path.insert(0, str(ROOT / "utils" / "tools"))
+import terminal_bindings as matrix  # noqa: E402
+
 
 class NativeExportTests(unittest.TestCase):
     @unittest.skipUnless(sys.platform == 'win32', 'requires native Windows')
     def test_native_windows_export_ignores_an_inherited_wsl_marker(self):
-        sys.path.insert(0, str(ROOT / "utils" / "tools"))
-        import terminal_bindings
         with mock.patch.dict(os.environ, WSL_DISTRO_NAME='Ubuntu-24.04'):
-            data = terminal_bindings.wezterm_records()
+            data = matrix.wezterm_records()
         rows = {row['id']: row for row in data['wezterm-windows']}
         self.assertEqual(rows['pane.split_right']['chord'], 'Alt+D')
 
     @unittest.skipUnless(sys.platform == 'linux' and os.environ.get('WSL_DISTRO_NAME') and shutil.which('wezterm.exe'),
                          'requires WSL and native Windows WezTerm')
     def test_wsl_inspects_native_windows_wezterm_with_a_windows_config_path(self):
-        sys.path.insert(0, str(ROOT / "utils" / "tools"))
-        import terminal_bindings
-        data = terminal_bindings.wezterm_records(shutil.which('wezterm.exe'))
+        data = matrix.wezterm_records(shutil.which('wezterm.exe'))
         rows = {row['id']: row for row in data['wezterm-windows']}
         self.assertEqual(rows['pane.split_right']['chord'], 'Alt+D')
         self.assertEqual(rows['tab.rename']['chord'], 'Alt+Shift+L')
@@ -44,11 +43,10 @@ class NativeExportTests(unittest.TestCase):
         self.assertEqual(len(rows), len(profile.BINDINGS) + len(profile.HELP_ONLY) + len(profile.GAPS))
 
 
+@unittest.skipIf(matrix.headless_check(), "native export requires a desktop WezTerm target")
 class WezTermExportTests(unittest.TestCase):
     def test_herdr_default_records_name_attention_and_broadcast_differences(self):
-        sys.path.insert(0, str(ROOT / "utils" / "tools"))
-        import terminal_bindings
-        for records in terminal_bindings.wezterm_records().values():
+        for records in matrix.wezterm_records().values():
             rows = {row["id"]: row for row in records}
             self.assertEqual(rows["pane.broadcast"]["status"], "configured")
             self.assertIn("Herdr popup", rows["pane.broadcast"]["description"])
@@ -57,9 +55,7 @@ class WezTermExportTests(unittest.TestCase):
             self.assertEqual(rows["tab.new"]["status"], "configured")
 
     def test_platform_exports_use_real_binding_chords_and_ids(self):
-        sys.path.insert(0, str(ROOT / "utils" / "tools"))
-        import terminal_bindings
-        data = terminal_bindings.wezterm_records()
+        data = matrix.wezterm_records()
         mac = {r["id"]: r for r in data["wezterm-mac"]}
         win = {r["id"]: r for r in data["wezterm-windows"]}
         self.assertEqual(mac["pane.split_right"]["chord"], "⌘D")
@@ -82,46 +78,54 @@ class WezTermExportTests(unittest.TestCase):
 
 
 class MatrixTests(unittest.TestCase):
-    matrix: ModuleType
+    @staticmethod
+    def data() -> dict[str, Any]:
+        return matrix.checked_reference() if matrix.headless_check() else matrix.build_matrix()
 
-    @classmethod
-    def setUpClass(cls):
-        sys.path.insert(0, str(ROOT / "utils" / "tools"))
-        import terminal_bindings
-        cls.matrix = terminal_bindings
+    def test_headless_check_is_specific_to_native_linux(self) -> None:
+        with mock.patch.dict(os.environ, {"WEZTERM_TEST_BIN": ""}):
+            for runtime in ("linux", "wsl", "windows", "mac"):
+                with self.subTest(runtime=runtime), mock.patch.object(matrix, "current_host", return_value={"runtime": runtime}):
+                    self.assertEqual(matrix.headless_check(), runtime == "linux")
+                    self.assertFalse(matrix.headless_check("/path/to/wezterm"))
+
+    def test_headless_reference_rejects_stale_binding_definitions(self) -> None:
+        with mock.patch.object(matrix, "definition_fingerprints", return_value={}):
+            with self.assertRaisesRegex(ValueError, "Stale terminal binding definitions"):
+                matrix.checked_reference()
 
     def test_duplicate_ids_collisions_and_missing_targets_fail_closed(self):
         row = {"id": "pane.close", "status": "configured", "chord": "⌘W"}
         with self.assertRaisesRegex(ValueError, "duplicate.*id"):
-            self.matrix.validate_records([row, dict(row)])
+            matrix.validate_records([row, dict(row)])
         with self.assertRaisesRegex(ValueError, "collision"):
-            self.matrix.validate_records([row, dict(row, id="tab.close")])
+            matrix.validate_records([row, dict(row, id="tab.close")])
         alias = dict(row, id="font.size", chord="Alt+= / Alt+C", bindings=[{"mods": "ALT", "key": "c"}])
         copy = dict(row, id="clipboard.copy_paste", chord="Alt+C / Alt+V", bindings=[{"mods": "ALT", "key": "c"}])
         with self.assertRaisesRegex(ValueError, "collision"):
-            self.matrix.validate_records([alias, copy])
+            matrix.validate_records([alias, copy])
         with self.assertRaisesRegex(ValueError, "missing"):
-            self.matrix.validate_targets({"iterm2-mac": [row]}, {})
+            matrix.validate_targets({"iterm2-mac": [row]}, {})
         # Windows Terminal was retired as a target; neither records nor gaps may bring it back.
-        targets = {target: [row] for target in self.matrix.TARGETS}
-        gaps: dict[str, dict] = {target: {} for target in self.matrix.TARGETS}
+        targets = {target: [row] for target in matrix.TARGETS}
+        gaps: dict[str, dict] = {target: {} for target in matrix.TARGETS}
         with self.assertRaisesRegex(ValueError, "unexpected terminal targets"):
-            self.matrix.validate_targets({**targets, "windows-terminal": [row]}, gaps)
+            matrix.validate_targets({**targets, "windows-terminal": [row]}, gaps)
         with self.assertRaisesRegex(ValueError, "unexpected gap targets"):
-            self.matrix.validate_targets(targets, {**gaps, "windows-terminal": {}})
+            matrix.validate_targets(targets, {**gaps, "windows-terminal": {}})
 
     def test_matrix_includes_explicit_gaps_and_preserves_close_difference(self):
-        data = self.matrix.build_matrix()
+        data = self.data()
         rows = {r["id"]: r for r in data["behaviors"]}
-        self.assertEqual(set(rows["pane.close"]["targets"]), set(self.matrix.TARGETS))
+        self.assertEqual(set(rows["pane.close"]["targets"]), set(matrix.TARGETS))
         self.assertEqual(rows["pane.pick"]["targets"]["iterm2-mac"]["status"], "unsupported")
         self.assertIn("asks first", rows["pane.close"]["targets"]["iterm2-mac"]["description"])
         self.assertIn("agent exits first", rows["pane.close"]["targets"]["wezterm-windows"]["description"])
-        self.assertEqual(set(data["sources"]), set(self.matrix.TARGETS))
+        self.assertEqual(set(data["sources"]), set(matrix.TARGETS))
         self.assertEqual(data["verification"], "Configuration inspection only; no live GUI behavior verified.")
         # Every allowed status is in use, so a retired target cannot leave an orphan in the legend.
         used = {cell["status"] for row in data["behaviors"] for cell in row["targets"].values()}
-        self.assertEqual(used, self.matrix.STATUSES)
+        self.assertEqual(used, matrix.STATUSES)
         # Only Herdr has spaces and an agent order; iTerm2 names each gap instead of reusing the chord.
         for behavior, word in (("space.previous", "space"), ("space.next", "space"), ("agent.previous", "attention")):
             cell = rows[behavior]["targets"]["iterm2-mac"]
@@ -141,15 +145,15 @@ class MatrixTests(unittest.TestCase):
             pages.mkdir()
             artifact = pages / "index.md"
             artifact.write_text("old", encoding="utf-8")
-            self.assertFalse(self.matrix.artifacts_current({artifact: "new"}, pages))
-            self.assertTrue(self.matrix.artifacts_current({artifact: "old"}, pages))
+            self.assertFalse(matrix.artifacts_current({artifact: "new"}, pages))
+            self.assertTrue(matrix.artifacts_current({artifact: "old"}, pages))
             # A page the generator stopped writing is stale output.
             orphan = pages / "gone.md"
             orphan.write_text("x", encoding="utf-8")
-            self.assertFalse(self.matrix.artifacts_current({artifact: "old"}, pages))
+            self.assertFalse(matrix.artifacts_current({artifact: "old"}, pages))
 
     def test_scrollback_path_contract_covers_every_terminal_target(self):
-        rows = {row["id"]: row for row in self.matrix.build_matrix()["behaviors"]}
+        rows = {row["id"]: row for row in self.data()["behaviors"]}
         targets = rows["scrollback.save_handoff"]["targets"]
         for target, chord in (("iterm2-mac", "⇧⌘S"), ("wezterm-mac", "⇧⌘S"),
                               ("wezterm-windows", "Alt+Shift+S")):

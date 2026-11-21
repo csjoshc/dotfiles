@@ -1,6 +1,7 @@
 """utils/lib/admin.sh fix-links (the git and agent-links apply step), and a full bootstrap's second run on a fresh home.
 
-Missing links are repaired; a real file or a foreign link at a destination is reported and left alone.
+Missing links are repaired, and a link into this checkout or one of its worktrees is relinked; a real file or a
+link anywhere else at a destination, another clone included, is reported and left alone.
 Every case runs conftest.py's committed repo copy against a throwaway HOME and conftest.py's stubs;
 nothing real is touched.
 """
@@ -228,6 +229,96 @@ def test_links_into_another_checkout_are_foreign_and_left_alone(sandbox):
     assert str(sandbox.repo / "git/gitconfig") in git_global(home, "--includes", "--get-all", "include.path")
     assert git_global(home, "--get", "user.name") == ["Preserve"]
     assert str(old) not in (home / ".gitconfig").read_text()
+
+
+LIBS = ("utils/lib/common.sh", "utils/lib/links.sh")
+
+
+def installed(box) -> dict[str, Path]:
+    """Every base link installed in `box`, as {repo-relative source: destination}; only repo sources."""
+    table = box.run('printf "%s\\n" "${BASE_LINKS[@]}"').stdout.splitlines()
+    assert box.run("base_links_install").returncode == 0
+    return {src: Path(dst) for src, dst in zip(table[::2], table[1::2], strict=True) if not src.startswith("/")}
+
+
+def test_a_link_into_this_checkout_or_a_worktree_in_it_is_relinked_and_anything_else_is_left(phase):
+    box = phase(libs=LIBS)
+    links = installed(box)
+    moved, worktree = links["git/tidy.sh"], links["zsh/zshrc"]
+    real, outside, clone = links["bin/guard/protect-refs.sh"], links["wezterm/codex-notify.sh"], links["bin/notes-store-check.sh"]
+    sibling, nested = links["bin/memory-context.sh"], links["bin/guard/warn-leave-main.sh"]
+    foreign = (real, outside, clone, sibling, nested)
+    for dst in (moved, worktree, *foreign):
+        dst.unlink()
+    # A source that moved since: the old path names nothing now, through the relative target the install wrote.
+    moved.symlink_to(os.path.relpath(box.repo / "old/tidy.sh", moved.parent))
+    # A run from a worktree under .worktrees/ linked to its copy.
+    (box.repo / ".worktrees/w/zsh").mkdir(parents=True)
+    (box.repo / ".worktrees/w/zsh/zshrc").write_text("# worktree\n")
+    worktree.symlink_to(box.repo / ".worktrees/w/zsh/zshrc")
+    real.write_text("# mine\n")
+    outside.symlink_to("/elsewhere.sh")
+    (box.root / "clone/bin").mkdir(parents=True)
+    (box.root / "clone/bin/notes-store-check.sh").write_text("# another clone\n")
+    clone.symlink_to(box.root / "clone/bin/notes-store-check.sh")
+    # A clone beside the checkout whose name starts with the checkout's, and one nested inside it.
+    (box.root / "repo2/bin").mkdir(parents=True)
+    sibling.symlink_to(box.root / "repo2/bin/memory-context.sh")
+    (box.repo / "vendor/other/.git").mkdir(parents=True)
+    nested.symlink_to(box.repo / "vendor/other/warn-leave-main.sh")
+
+    result = box.run("fix_links")
+    assert result.returncode == 1, result.stdout
+    assert named("relink", result.stdout) == sorted([str(moved), str(worktree)]), result.stdout
+    assert has_line(rf"^relink +{re.escape(str(moved))} -> \S+ \(was \S+/old/tidy\.sh\)$", result.stdout), result.stdout
+    assert box.points_at(str(moved.relative_to(box.home))) == str(box.repo / "git/tidy.sh") and is_relative(moved)
+    assert box.points_at(str(worktree.relative_to(box.home))) == str(box.repo / "zsh/zshrc")
+    assert named("SKIP", result.stdout) == sorted(map(str, foreign)), result.stdout
+    assert has_line(rf"^base links ok={N - len(foreign)} skip={len(foreign)}$", result.stdout), result.stdout
+    assert real.read_text() == "# mine\n" and not real.is_symlink()
+    assert os.readlink(outside) == "/elsewhere.sh"
+    assert os.readlink(clone) == str(box.root / "clone/bin/notes-store-check.sh")
+    assert os.readlink(sibling) == str(box.root / "repo2/bin/memory-context.sh")
+    assert os.readlink(nested) == str(box.repo / "vendor/other/warn-leave-main.sh")
+    assert [p for p in walk(box.home) if ".pre-bootstrap." in p.name or ".tmp-link." in p.name] == []
+    assert not has_line(r"^relink ", box.run("fix_links").stdout), "the second run finds nothing to relink"
+
+
+def test_a_git_that_cannot_list_worktrees_is_named_and_a_relink_that_fails_is_counted_apart(phase):
+    box = phase(libs=LIBS)
+    tidy = installed(box)["git/tidy.sh"]
+    (box.repo / ".git").write_text("gitdir: /nonexistent\n")
+    tidy.unlink()
+    tidy.symlink_to(box.repo / "old/tidy.sh")
+    tidy.parent.chmod(0o500)
+    try:
+        result = box.run("fix_links")
+    finally:
+        tidy.parent.chmod(0o755)
+    assert result.returncode == 1, result.stdout
+    assert has_line(rf"^WARN +git cannot list the worktrees of {re.escape(str(box.repo))};", result.stdout), result.stdout
+    assert has_line(rf"^base links ok={N - 1} skip=0 fail=1$", result.stdout), result.stdout
+    assert os.readlink(tidy) == str(box.repo / "old/tidy.sh"), "a failed relink leaves the link as it was"
+
+
+def test_a_link_into_a_worktree_git_lists_outside_the_checkout_is_relinked_and_a_dry_run_changes_nothing(phase):
+    box = phase("zsh/zshrc", libs=LIBS)
+    git = ("git", "-c", "user.name=t", "-c", "user.email=t@t", "-C", str(box.repo))
+    subprocess.run([*git, "init", "-q"], check=True)
+    subprocess.run([*git, "add", "-A"], check=True)
+    subprocess.run([*git, "commit", "-qm", "init"], check=True)
+    lease = box.root / "leases/w"
+    subprocess.run([*git, "worktree", "add", "-q", "--detach", str(lease)], check=True)
+    zshrc = installed(box)["zsh/zshrc"]
+    zshrc.unlink()
+    zshrc.symlink_to(lease / "zsh/zshrc")
+
+    dry = box.run("fix_links", dry=True)
+    assert named("relink", dry.stdout) == [str(zshrc)] and has_line(r"^\[dry-run\] ", dry.stdout), dry.stdout
+    assert os.readlink(zshrc) == str(lease / "zsh/zshrc")
+    result = box.run("fix_links")
+    assert result.returncode == 0 and named("relink", result.stdout) == [str(zshrc)], result.stdout
+    assert zshrc.samefile(box.repo / "zsh/zshrc")
 
 
 def test_a_second_full_run_on_a_fresh_home_changes_nothing_and_the_install_works(sandbox):

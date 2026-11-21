@@ -9,6 +9,7 @@ import subprocess
 import sys
 from pathlib import Path
 
+import mwg_stub
 import pytest
 
 REPO = Path(__file__).resolve().parents[2]
@@ -54,6 +55,7 @@ class World:
             Path(dst).symlink_to(src)
         stub(self.home / ".local/bin/omp", "echo omp/0.0.0")
         stub(self.home / ".local/bin/cc-safety-net", "echo '{\"permissionDecision\":\"deny\"}'")
+        stub(self.home / ".local/bin/modern-web-guidance", mwg_stub.body())
 
     def run(self, name: str, env: dict[str, str] | None = None) -> subprocess.CompletedProcess[str]:
         return run_check(self.check, self.home, name, path=f"{self.bin}:{SYSTEM_PATH}", env=env)
@@ -67,6 +69,13 @@ def world(tmp_path: Path) -> World:
 def test_base_links_is_silent_on_a_linked_home(world: World) -> None:
     result = world.run("base-links")
     assert (result.returncode, result.stdout + result.stderr) == (0, "")
+
+
+def test_local_llm_accepts_mac_home_without_linux_alias(world: World) -> None:
+    link = world.home / ".local/bin/qwen-38"
+    link.symlink_to(REPO / "llm/local_llm.py")
+    result = world.run("local-llm")
+    assert (result.returncode, result.stdout) == (0, ""), result.stderr
 
 
 # Three links take ~/AGENTS.md as their source, so removing it breaks them and is itself MISSING.
@@ -172,6 +181,10 @@ CASES = [
     pytest.param(stub_when_broken("home", ".local/bin/omp"), "omp", "DRIFT    omp is missing", id="omp-broken"),
     pytest.param(stub_when_broken("home", ".local/bin/cc-safety-net"), "guard",
                  "DRIFT    cc-safety-net is missing or does not block", id="guard-broken"),
+    pytest.param(stub_when_broken("home", ".local/bin/modern-web-guidance", "echo 0.0.1"), "mwg",
+                 "DRIFT    modern-web-guidance is 0.0.1, pinned", id="mwg-other-version"),
+    pytest.param(stub_when_broken("home", ".local/bin/modern-web-guidance"), "mwg",
+                 "DRIFT    modern-web-guidance is missing or will not run", id="mwg-missing"),
     pytest.param(defaults_not_false, "defaults", "DRIFT    defaults -g ", id="defaults-not-false"),
     pytest.param(rex("link"), "rex", "WRONG    {home}/.config/rex/init.lua", id="rex-linked-elsewhere"),
     pytest.param(rex("settings"), "rex", "DRIFT    defaults com.superlogical.rex Workspace.terminalCopyOnSelect",

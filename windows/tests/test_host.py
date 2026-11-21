@@ -152,8 +152,7 @@ class HostTests(unittest.TestCase):
             for name in ['bootstrap.ps1', 'windows/check.ps1', 'windows/lib/host.ps1', 'windows/packages.json']:
                 shutil.copy2(ROOT / name, repo / name)
             # Exercise the host's invocation contract without installing native WezTerm.
-            (repo / 'wezterm').mkdir()
-            (repo / 'wezterm/install.ps1').write_text(
+            (repo / 'windows/install-wezterm.ps1').write_text(
                 '[CmdletBinding()]\nparam([switch]$DryRun)\n'
                 'Add-Content -LiteralPath $env:HOST_LOG -Value '
                 '(ConvertTo-Json -Compress -InputObject @(\'wezterm-installer\',[bool]$DryRun))\n'
@@ -180,6 +179,7 @@ function Invoke-BootstrapApps { param($RepoRoot,$Distro,[switch]$DryRun,[switch]
                        HOST_MISSING=str(int(missing)), HOST_VERSION=str(version),
                        HOST_FAIL=fail, HOST_INSTALLED=str(int(installed)), LOCALAPPDATA=str(repo / 'local'),
                        USERPROFILE=str(Path(tmp) / 'profile'))  # the git guard links land here, not in ~
+            Path(env['USERPROFILE']).mkdir()
             runner = FAKE_WINDOWS + r'''
 function global:wsl.exe {
     $a = @($args)
@@ -212,6 +212,8 @@ $global:hostInstalled = @{}
                                     env=env, text=True, capture_output=True)
             if before is not None:
                 self.assertEqual(before, fixture_state(), 'dry-run changed its source fixture')
+            if '-LocalLlm' in args and result.returncode == 0:
+                self.assertIn('networkingMode=mirrored', (Path(env['USERPROFILE']) / '.wslconfig').read_text())
             calls = [json.loads(s) for s in log.read_text(encoding="utf-8-sig").splitlines()] if log.exists() else []
             return result, calls
 
@@ -226,10 +228,11 @@ $global:hostInstalled = @{}
 
     @drive_letters
     def test_add_vault_also_selects_native_startup_after_successful_seed(self):
+        # red-first: exempt corrects argument matching; vault startup ordering is unchanged
         result, calls = self.run_host("-AddVault 'C:\\Notes\\My Vault'", apps=True)
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertIn(['vault-startup', 'C:\\Notes\\My Vault', True], calls)
-        seed_index = next(i for i, c in enumerate(calls) if c[-4:-2] == ['vault', 'add'])
+        seed_index = next(i for i, c in enumerate(calls) if c[-3:-1] == ['vault', 'add'])
         self.assertLess(calls.index(['closed']), seed_index)
         self.assertLess(seed_index, next(i for i, c in enumerate(calls) if c[0] == 'vault-startup'))
         self.assertFalse(any(c[0] == 'winget' for c in calls))

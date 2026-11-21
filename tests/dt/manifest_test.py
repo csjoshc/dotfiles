@@ -5,7 +5,7 @@ import re
 import sys
 
 import pytest
-from dtcase import ROOT, real_manifest
+from dtcase import ROOT, load_dt, real_manifest
 
 sys.path.insert(0, str(ROOT / "utils" / "tools"))
 import dt_core  # noqa: E402
@@ -24,6 +24,17 @@ def entries() -> list[dict]:
 
 def test_real_manifest_validates():
     assert len(entries()) >= 20
+
+
+@pytest.mark.parametrize("platform,supported", [("mac", True), ("linux", True), ("wsl", True), ("windows", False)])
+def test_av_runtime_can_be_checked_and_repaired_on_its_supported_hosts(monkeypatch, platform, supported):
+    dt = load_dt()
+    monkeypatch.setattr(dt.host_platform, "current_host", lambda: {"runtime": platform})
+    by_id = {entry["id"]: entry for entry in entries()}
+    for name in ("av", "av-runtime"):
+        result = dt.observe_entry(by_id[name], str(ROOT), True, lambda: [])
+        assert ("skip" not in result) == supported
+    assert by_id["av-runtime"]["apply"] == ["python3", "-B", "av/runtime.py", "--install"]
 
 
 def test_real_manifest_argv_scripts_inside_owns():
@@ -71,23 +82,36 @@ def test_runtime_files_a_component_ships_or_runs_are_owned_by_it():
 def test_reviewr_install_stays_a_reported_manual_step():
     """The install runs a networked third-party build, so dt up must never run it."""
     entry = next(e for e in manifest()["components"] if e["id"] == "herdr-reviewr")
-    assert (entry["owns"], entry["apply"], entry["platforms"]) == ([], None, ["mac", "linux"])
+    assert (entry["owns"], entry["apply"], entry["platforms"]) == ([], None, ["mac", "wsl"])
     assert entry["check"] == ["python3", "-B", "herdr/reviewr_plugin.py"]
 
 
-def test_wsl_harness_parts_match_wsl_config():
-    """The 19 parts dt checks on WSL are the 19 linux/lib/config.sh applies, or run-down hides one."""
+def bootstrap_parts(profile: str) -> list[str]:
+    """The harness parts linux_configure_shared applies for one profile: the base list plus
+    the extras each `[[ $profile == <not-this> ]] || parts+=(...)` line keeps out."""
+    config = (ROOT / "linux/lib/config.sh").read_text()
     part = re.compile(r"\b[a-z]+\.[a-z_]+\b")
-    entry = next(e for e in manifest()["components"] if e["id"] == "wsl-harness")
+    base = re.search(r"local parts=\(([^)]*)\)", config)
+    assert base, "linux_configure_shared part list not found"
+    applied = part.findall(base[1])
+    for excluded, names in re.findall(r"\[\[ \$profile == (\w+) \]\] \|\| parts\+=\(([^)]*)\)", config):
+        if profile != excluded:
+            applied += part.findall(names)
+    return applied
+
+
+@pytest.mark.parametrize("profile,cid,count", [("wsl", "wsl-harness", 19), ("linux", "linux-harness", 18)])
+def test_harness_parts_match_bootstrap(profile, cid, count):
+    """The parts dt checks for a profile are the ones linux_configure_shared applies there."""
+    part = re.compile(r"\b[a-z]+\.[a-z_]+\b")
+    entry = next(e for e in manifest()["components"] if e["id"] == cid)
     listed = []
     for cmd in (entry["check"], entry["apply"]):
         found = part.findall(" ".join(cmd))
         found.remove("apply.py")
         listed.append(found)
-    apply_inv = ((ROOT / "linux/lib/config.sh").read_text()
-                 .split("harness/apply.py", 1)[1].split("|| return", 1)[0])
-    applied = part.findall(apply_inv)
-    assert len(set(applied)) == 19
+    applied = bootstrap_parts(profile)
+    assert len(set(applied)) == count
     # Order already differs between check and apply inside components.json, so compare sorted.
     assert [sorted(l) for l in listed] == [sorted(applied)] * 2
 
@@ -111,3 +135,13 @@ def test_no_hint_or_title_sends_the_user_to_a_bootstrap_script():
              for text in (e.get("title", ""), (e.get("activate") or {}).get("hint", ""))
              if re.search(r"bootstrap(-wsl)?\.sh|rerun bootstrap", text)]
     assert named == []
+
+
+def test_linux_host_rows_are_read_only():
+    ids = {"linux-host", "linux-paseo", "linux-rex", "linux-tailscale"}
+    rows = {row["id"]: row for row in manifest()["components"] if row["id"] in ids}
+    assert rows.keys() == ids
+    for row in rows.values():
+        assert row["platforms"] == ["linux"]
+        assert row["owns"] == []
+        assert row["apply"] is None

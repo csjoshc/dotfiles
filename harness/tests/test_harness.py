@@ -34,6 +34,15 @@ import omp  # noqa: E402
 import python_runtime  # noqa: E402  (harnesslib put lib/ on sys.path)
 
 
+class ProfileDefault(unittest.TestCase):
+    def test_profile_defaults_to_the_classified_runtime(self):
+        """A bare apply.py call writes this host's keys; native Linux must not fall back to wsl."""
+        for runtime, expected in (("mac", "mac"), ("wsl", "wsl"), ("linux", "linux"), ("windows", "wsl")):
+            with self.subTest(runtime=runtime), mock.patch.object(
+                    apply.host_platform, "current_host", return_value={"host": "x", "runtime": runtime}):
+                self.assertEqual(apply.build_parser().parse_args([]).profile, expected)
+
+
 class HarnessCase(unittest.TestCase):
     def setUp(self):
         tmp = tempfile.TemporaryDirectory(prefix="harness home ")
@@ -814,7 +823,8 @@ class DenyTests(HarnessCase):
         self.apply("claude.deny")
         self.apply("claude.deny", "--stamp", "again")
         permissions = json.loads(path.read_text())["permissions"]
-        self.assertEqual(permissions["deny"], ["Bash(rm:*)", "Read(~/.config/secrets/**)", "Read(~/.config/sops/**)",
+        self.assertEqual(permissions["deny"], ["Bash(rm:*)", "Read(~/.config/manicode/credentials.json)",
+                                               "Read(~/.config/secrets/**)", "Read(~/.config/sops/**)",
                                                "Edit(~/.config/secrets/**)", "Edit(~/.config/sops/**)"])
         self.assertEqual(permissions["allow"], ["Bash(ls)"])
 
@@ -833,7 +843,8 @@ class DenyTests(HarnessCase):
         self.apply("devin.deny")
         self.apply("devin.deny", "--stamp", "again")
         permissions = json.loads(config.read_text())["permissions"]
-        self.assertEqual(permissions["deny"], ["Exec(rm)", "Read(~/.config/secrets/**)", "Read(~/.config/sops/**)",
+        self.assertEqual(permissions["deny"], ["Exec(rm)", "Read(~/.config/manicode/credentials.json)",
+                                               "Read(~/.config/secrets/**)", "Read(~/.config/sops/**)",
                                                "Write(~/.config/secrets/**)", "Write(~/.config/sops/**)"])
         self.assertEqual(permissions["allow"], ["Exec(git)"])
 
@@ -853,6 +864,9 @@ class DenyTests(HarnessCase):
         self.apply("opencode.permissions")
         rules = json.loads(config.read_text())["permissions"]
         self.assertEqual(rules[0], user)
+        # Freebuff's sign-in token is one file, which its local build keeps out of the Keychain (BOM.md).
+        self.assertEqual(rules[-3], {"action": "read", "effect": "deny",
+                                     "resource": str(self.home / ".config/manicode/credentials.json")})
         # The age key unlocks every store, so it is denied beside them.
         self.assertEqual(rules[-2:], [{"action": "read", "resource": str(self.home / f".config/{name}/*"), "effect": "deny"}
                                       for name in ("secrets", "sops")])
@@ -899,8 +913,12 @@ class DenyTests(HarnessCase):
         config.parent.mkdir(parents=True)
         config.write_text("{}")
         self.apply("opencode.provider")
-        provider = json.loads(config.read_text())["providers"]["llamacpp"]
-        self.assertEqual(provider["settings"]["baseURL"], "https://qwen.tailnet.ts.net/v1")
+        providers = json.loads(config.read_text())["providers"]
+        self.assertEqual(providers["llamacpp"]["settings"]["baseURL"], "http://127.0.0.1:8089/v1")
+        self.assertEqual(providers["llamacpp-remote"]["settings"]["baseURL"], "https://qwen.tailnet.ts.net/v1")
+        endpoint.unlink()
+        self.assertEqual(self.apply("opencode.provider").returncode, 0)
+        self.assertNotIn("llamacpp-remote", json.loads(config.read_text())["providers"])
 
 
 class CodexNotifyTests(HarnessCase):
@@ -1004,8 +1022,15 @@ class CodexProviderTests(HarnessCase):
         endpoint.write_text("https://qwen.tailnet.ts.net\n")
         self.config.parent.mkdir(parents=True, exist_ok=True)
         self.apply("codex.provider")
-        provider = tomllib.loads(self.config.read_text())["model_providers"]["llamacpp"]
-        self.assertEqual(provider["base_url"], "https://qwen.tailnet.ts.net/v1")
+        providers = tomllib.loads(self.config.read_text())["model_providers"]
+        self.assertEqual(providers["llamacpp"]["base_url"], "http://127.0.0.1:8089/v1")
+        self.assertEqual(providers["llamacpp-remote"]["base_url"], "https://qwen.tailnet.ts.net/v1")
+        self.assertEqual((self.codex / "remote-qwen.config.toml").read_text(),
+                         'model = "qwen-38"\nmodel_provider = "llamacpp-remote"\n')
+        endpoint.unlink()
+        self.assertEqual(self.apply("codex.provider").returncode, 0)
+        self.assertNotIn("llamacpp-remote", tomllib.loads(self.config.read_text())["model_providers"])
+        self.assertFalse((self.codex / "remote-qwen.config.toml").exists())
 
     def test_provider_keeps_user_tables_and_reports_drift(self):
         self.opt_in()
@@ -1021,6 +1046,14 @@ class CodexProviderTests(HarnessCase):
         data = tomllib.loads(self.config.read_text())
         self.assertEqual(data["model_providers"]["llamacpp"]["base_url"], "http://127.0.0.1:8089/v1")
         self.assertEqual(self.apply("--check", "codex.provider").returncode, 0)
+
+    def test_provider_keeps_an_unowned_remote_profile(self):
+        self.opt_in()
+        remote = self.codex / "remote-qwen.config.toml"
+        remote.write_text('model = "mine"\n')
+        result = self.apply("codex.provider")
+        self.assertIn("conflict", result.stdout)
+        self.assertEqual(remote.read_text(), 'model = "mine"\n')
 
     def test_provider_replaces_its_own_block_without_duplicating(self):
         self.opt_in()
@@ -1092,7 +1125,12 @@ class OmpProviderTests(HarnessCase):
         endpoint.parent.mkdir(parents=True)
         endpoint.write_text("https://qwen.tailnet.ts.net\n")
         self.apply("omp.provider")
-        self.assertEqual(self.entry()["baseUrl"], "https://qwen.tailnet.ts.net")
+        self.assertEqual(self.entry()["baseUrl"], "http://127.0.0.1:8089")
+        self.assertEqual(json.loads(omp.yq_eval('.providers["llama.cpp-remote"]', self.models.read_text()))["baseUrl"],
+                         "https://qwen.tailnet.ts.net")
+        endpoint.unlink()
+        self.assertEqual(self.apply("omp.provider").returncode, 0)
+        self.assertIsNone(json.loads(omp.yq_eval('.providers["llama.cpp-remote"]', self.models.read_text())))
 
     def test_provider_keeps_user_providers_and_reports_drift(self):
         self.opt_in()

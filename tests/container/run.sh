@@ -108,7 +108,8 @@ if [[ -n $traced ]]; then
   lost=$({ docker cp "$name:/tmp/test-impact-reads" - | tar -xO >>"$TEST_IMPACT_READS"; } 2>&1) || {
     # Only a pass is recorded, with these reads as its inputs: short of some, a later change would rerun nothing.
     if ((status == 0)); then
-      echo "container: the files read in $name could not be copied out, so this run does not pass: $(tail -1 <<<"$lost")" >&2
+      # The first failure names the cause; a second tool on the empty stream would hide it.
+      echo "container: the files read in $name could not be copied out, so this run does not pass: $(head -1 <<<"$lost")" >&2
       status=1
     fi
   }

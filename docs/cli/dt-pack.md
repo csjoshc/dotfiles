@@ -11,7 +11,7 @@ Source: `utils/tools/dt_admin.py`.
 register a pack folder, then rerun the full setup to install it
 
 ```text
-dt pack add (macOS) [-h] [--dry-run] [--order NN] [--wezterm] [--rex] [--local-llm] [--no-sync] dir
+dt pack add (macOS) [-h] [--dry-run] [--order NN] [--wezterm] [--rex] [--orca] [--local-llm] [--no-sync] dir
 ```
 
 | Flag | Argument | Meaning |
@@ -21,15 +21,16 @@ dt pack add (macOS) [-h] [--dry-run] [--order NN] [--wezterm] [--rex] [--local-l
 | `--order` | `NN` | two-digit install order (default 50) |
 | `--wezterm` |  | setup: also install WezTerm nightly |
 | `--rex` |  | setup: set up the Rex frontend (opt-in) |
+| `--orca` |  | setup: set up Orca as a host for Herdr (opt-in) |
 | `--local-llm` |  | setup: install the local model (opt-in, about 17 GB) |
 | `--no-sync` |  | setup: skip the skill and MCP sync phase |
 
-## dt pack add (Linux and WSL)
+## dt pack add (WSL)
 
 register a pack folder, then rerun the full setup to install it
 
 ```text
-dt pack add (Linux and WSL) [-h] [--dry-run] [--order NN] [--no-packages] [--no-sync] [--agent-hooks] [--local-llm] dir
+dt pack add (WSL) [-h] [--dry-run] [--order NN] [--no-packages] [--no-sync] [--agent-hooks] [--local-llm] dir
 ```
 
 | Flag | Argument | Meaning |

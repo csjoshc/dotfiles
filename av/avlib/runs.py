@@ -1,0 +1,358 @@
+"""A task's run: the record of it in its bead's metadata, and the one worktree it works in.
+
+The one place either is written. A task the board starts gets a worktree of its own,
+`<project>/.worktrees/<bead>`, on a new branch `task/<bead>` cut from what origin's default branch
+holds, and the bead keeps where that is (`RUN_KEYS`), so the board can read a run back from the
+tracker alone. Both names come from the bead id the tracker holds, never from a title.
+
+The record is written one key at a time with `bd update --set-metadata`, never `--metadata`, which
+replaces every key and would wipe what others keep there (/todo's `todo_touched`). The one write made
+elsewhere is a New task's harness (`HARNESS`), which `bd create` takes with the bead (act/messages.py):
+a new bead has no metadata to lose. Beside the run the record holds marks (`MARKS`), each written with
+`mark` and read with `marks`; every key, and every value a mark takes, has its name here. `touch` is
+the heartbeat of a running agent: it moves the bead's update time, which the sweep reads to tell a
+live claim from a stale one.
+
+A worktree is torn down only when nothing in it would be lost: a change git reports, or any file
+under `.agent-local/` (which the user's global gitignore hides from git status), keeps it whole, and
+the answer names those files. Nothing here passes git `--force`, touches another worktree or prunes
+the repository's worktrees.
+
+Every process starts through `_run`, which tests replace. A tool that refuses, is missing or runs out
+of time is an answer (`Refusal`, or a `Teardown` that says so), never an exception.
+"""
+
+from __future__ import annotations
+
+import json
+import os
+import re
+import subprocess
+from dataclasses import dataclass
+from pathlib import Path
+
+TIMEOUT = 15  # seconds bd or git is given for a local call
+FETCH_TIMEOUT = 30  # seconds a fetch is given, as act's
+SAID_CAP = 500  # characters of a tool's answer that are kept
+TOUCHED = "av_touched"  # the heartbeat's metadata key
+WORKTREES = ".worktrees"  # the directory of a project its tasks' worktrees live in
+BRANCH = "task/"  # what a task's branch name starts with, before its bead id
+# A bead id as bd prints one (beads.BEAD_ID in the todo skill): a path and a branch are named from it,
+# so a name that is not one, whole, is refused before any call.
+_BEAD = re.compile(r"[A-Za-z0-9_]+(-[A-Za-z0-9]+)+(\.\d+)*")
+
+# The record's keys, and the values a mark takes. They are declared together, some ahead of the code
+# that writes them, so every writer and reader spells a name one way.
+
+# A run's five fields, each under `av_<field>`. A bead has a run when `av_branch` is set; `av_harness`
+# may be set before one, by a New task, to choose the task's harness.
+HARNESS = "av_harness"
+RUN_KEYS = ("av_worktree", "av_branch", "av_base", HARNESS, "av_session")
+# The hand-off marker: set beside a run while its conversation is held outside the board's agent, until
+# it is taken back. A Copy attach command writes `COPIED`, where an older av kept the terminal tab it opened.
+TERMINAL = "av_terminal"
+COPIED = "copied"
+CUT = "cut"
+ATTACHED = "attached"
+TAKEN = "taken"
+DRIVER = "av_driver"  # what drives the task when the board does not
+TODO_DRIVE = "todo"
+BEHIND = "av_behind"  # the number of the pull request that moved main
+CLEANUP = "av_cleanup"  # how the task ended, one of CLEANUPS
+CLEANUPS = ("merge", "cancel")
+MARKS = (TERMINAL, DRIVER, BEHIND, CLEANUP)  # the keys `marks` reads
+
+
+@dataclass(frozen=True)
+class Run:
+    """A task's run. Each field is kept under `av_<field>` (RUN_KEYS)."""
+
+    worktree: str  # its absolute path
+    branch: str
+    base: str  # the default branch it was cut from
+    harness: str = ""
+    session: str = ""  # the ACP session id
+
+
+@dataclass(frozen=True)
+class Refusal:
+    said: str  # why nothing, or not all, was done
+
+
+@dataclass(frozen=True)
+class Teardown:
+    removed: bool  # the worktree is gone
+    branch_deleted: bool
+    kept: tuple[str, ...]  # the files that kept it, relative to it
+    said: str  # what was done, or why not
+
+
+class _Stop(Exception):
+    """Why a step could not go on; the public function catches it and answers it."""
+
+
+def _run(cwd: Path, argv: list[str], timeout: float) -> tuple[int, str]:
+    """Run one call in `cwd`: its exit status and what it printed, its errors when it refused. The one
+    place this module starts a process, and what tests replace. It raises what subprocess does."""
+    out = subprocess.run(argv, cwd=cwd, capture_output=True, text=True, timeout=timeout)
+    return out.returncode, out.stdout if out.returncode == 0 else out.stderr or out.stdout
+
+
+def _call(cwd: Path, argv: list[str], timeout: float = TIMEOUT) -> tuple[int, str]:
+    """`_run`, with a tool that cannot be started, gives no text or runs out of time made a `_Stop`.
+    What it printed is kept whole: git status's first column may be a space."""
+    try:
+        status, printed = _run(cwd, argv, timeout)
+    except subprocess.TimeoutExpired:
+        raise _Stop(f"{argv[0]} did not answer within {timeout:g} seconds") from None
+    except OSError as e:
+        raise _Stop(f"{argv[0]} could not be started: {e.strerror or e}") from None
+    except UnicodeDecodeError:
+        raise _Stop(f"{argv[0]}'s answer was not text") from None
+    return status, printed
+
+
+def _must(cwd: Path, argv: list[str], timeout: float = TIMEOUT) -> str:
+    """`_call`, with a refusal made a `_Stop` too."""
+    status, printed = _call(cwd, argv, timeout)
+    if status:
+        raise _Stop(f"{argv[0]} {argv[1]} refused: {_cut(printed)}")
+    return printed
+
+
+def _cut(printed: str) -> str:
+    return printed.strip()[:SAID_CAP] or "it said nothing"
+
+
+def is_bead(text: object) -> bool:
+    """Whether `text` is, whole, a bead id as bd prints one."""
+    return isinstance(text, str) and _BEAD.fullmatch(text) is not None
+
+
+# The record, in the bead's metadata.
+
+
+def _update(project: Path, bead: str, flags: list[str]) -> Refusal | None:
+    if not isinstance(bead, str) or not _BEAD.fullmatch(bead):
+        return Refusal(f"{bead!r} is not a bead id")
+    try:
+        _must(project, ["bd", "update", bead, *flags])
+    except _Stop as e:
+        return Refusal(str(e))
+    return None
+
+
+def record(project: Path, bead: str, run: Run) -> Refusal | None:
+    """Write `run` into the metadata of `bead`, each field that is set under its own key. Other keys
+    are left as they are. None when bd did it."""
+    pairs = [(f"av_{name}", value) for name, value in vars(run).items() if value]
+    return _update(project, bead, [word for key, value in pairs for word in ("--set-metadata", f"{key}={value}")])
+
+
+def forget(project: Path, bead: str, keys: list[str]) -> Refusal | None:
+    """Remove `keys` from the metadata of `bead`, and nothing else. Only av's own keys (`av_`) are
+    removed: what others keep there is not this module's. None when bd did it."""
+    if not keys:
+        return None
+    if not all(isinstance(key, str) and key.startswith("av_") for key in keys):
+        return Refusal("only av's own keys (av_...) are forgotten")
+    return _update(project, bead, [word for key in keys for word in ("--unset-metadata", key)])
+
+
+def mark(project: Path, bead: str, key: str, value: str) -> Refusal | None:
+    """Write `key` as `value` into the metadata of `bead`, and nothing else. Only av's own keys (`av_`)
+    are written: what others keep there is not this module's. None when bd did it."""
+    if not isinstance(key, str) or not key.startswith("av_"):
+        return Refusal("only av's own keys (av_...) are written")
+    return _update(project, bead, ["--set-metadata", f"{key}={value}"])
+
+
+def touch(project: Path, bead: str, at: str) -> Refusal | None:
+    """Move the update time of `bead` while its agent runs, as /todo's touch does for a drive. bd moves
+    it only when a field changes, so `at` must differ from the last touch. None when bd did it."""
+    return _update(project, bead, ["--set-metadata", f"{TOUCHED}={at}"])
+
+
+def _text(value: object) -> str:
+    """A metadata value as the text it was written as: bd types one it can read as a number, true,
+    false or null, and JSON writes that back as it was given."""
+    if value is None:
+        return ""
+    return value if isinstance(value, str) else json.dumps(value)
+
+
+def read(issue: dict) -> Run | None:
+    """The run of a bead row of `bd export`, or None when its metadata names no branch."""
+    meta = issue.get("metadata")
+    if not isinstance(meta, dict):
+        return None
+    fields = {key.removeprefix("av_"): _text(meta.get(key)) for key in RUN_KEYS}
+    return Run(**fields) if fields["branch"] else None
+
+
+def marks(issue: dict) -> dict[str, str]:
+    """The marks (`MARKS`) that are set on a bead row of `bd export`, each as the text it was written as.
+    A key kept with no value is not set, as a run with no branch is no run."""
+    meta = issue.get("metadata")
+    if not isinstance(meta, dict):
+        return {}
+    return {key: text for key in MARKS if (text := _text(meta.get(key)))}
+
+
+def marker(issue: dict) -> str:
+    """The hand-off marker (`TERMINAL`) of a bead row of `bd export`, "" when it has none."""
+    return marks(issue).get(TERMINAL, "")
+
+
+# The worktree.
+
+
+def _default(project: Path) -> str:
+    """origin's default branch, as origin/HEAD names it, else main."""
+    status, said = _call(project, ["git", "symbolic-ref", "--short", "refs/remotes/origin/HEAD"])
+    said = said.strip()
+    return said.removeprefix("origin/") if status == 0 and said.startswith("origin/") else "main"
+
+
+def _fetch(project: Path, branch: str) -> None:
+    _must(project, ["git", "fetch", "--quiet", "--no-tags", "origin", f"+refs/heads/{branch}:refs/remotes/origin/{branch}"], FETCH_TIMEOUT)
+
+
+def _exclude(project: Path) -> None:
+    """Make git ignore the worktrees directory in this repository alone, through its own
+    `info/exclude`, when nothing ignores it yet: no commit and no shared file changes."""
+    status, said = _call(project, ["git", "check-ignore", "--quiet", f"{WORKTREES}/"])
+    if status == 0:
+        return
+    if status != 1:
+        raise _Stop(f"git check-ignore refused: {_cut(said)}")
+    common = Path(_must(project, ["git", "rev-parse", "--path-format=absolute", "--git-common-dir"]).strip())
+    exclude = common / "info" / "exclude"
+    try:
+        exclude.parent.mkdir(exist_ok=True)
+        held = exclude.read_text() if exclude.exists() else ""
+        with exclude.open("a") as out:
+            out.write(("\n" if held and not held.endswith("\n") else "") + f"{WORKTREES}/\n")
+    except OSError as e:
+        raise _Stop(f"git's exclude file {exclude} could not be written: {e.strerror or e}") from None
+
+
+def make(project: Path, bead: str) -> Run | Refusal:
+    """Make `bead` its worktree, `<project>/.worktrees/<bead>`, on a new branch `task/<bead>` at what
+    origin's default branch holds, fetched first. The primary checkout's branch and files stay as
+    they are. The run has no harness or session yet."""
+    if not isinstance(bead, str) or not _BEAD.fullmatch(bead):
+        return Refusal(f"{bead!r} is not a bead id")
+    worktree, branch = project.absolute() / WORKTREES / bead, BRANCH + bead
+    if worktree.exists():
+        return Refusal(f"{worktree} is there already")
+    try:
+        default = _default(project)
+        _fetch(project, default)
+        _exclude(project)
+        # --no-track: the task's branch is pushed as its own, never to the default branch.
+        _must(project, ["git", "worktree", "add", "--quiet", "--no-track", "-b", branch, str(worktree), f"origin/{default}"])
+    except _Stop as e:
+        return Refusal(str(e))
+    return Run(str(worktree), branch, default)
+
+
+def _own(project: Path, run: Run) -> Path:
+    """The worktree of `run`, once it is found to be one of the project's task worktrees and its
+    branch a name git cannot read as a flag."""
+    worktree = Path(run.worktree)
+    if not worktree.is_absolute() or worktree.name in ("", ".", "..") or worktree.parent.resolve() != (project / WORKTREES).resolve():
+        raise _Stop(f"{run.worktree} is not a task worktree of {project}")
+    if not run.branch or run.branch.startswith("-"):
+        raise _Stop(f"{run.branch!r} is not a branch name")
+    return worktree
+
+
+def _registered(project: Path, worktree: Path) -> bool:
+    """Whether git lists `worktree` as one of the project's, its directory there or not."""
+    listed = _must(project, ["git", "worktree", "list", "--porcelain"])
+    return any(Path(line.removeprefix("worktree ")).resolve() == worktree.resolve() for line in listed.splitlines() if line.startswith("worktree "))
+
+
+def restore(project: Path, run: Run) -> Run | Refusal:
+    """Bring back the worktree of `run`, removed, on its branch at its tip: the local branch when
+    there is one, else origin's, fetched."""
+    try:
+        worktree = _own(project, run)
+        if worktree.exists():
+            return Refusal(f"{worktree} is there already")
+        if _registered(project, worktree):  # its directory was deleted by hand: git still lists it
+            _must(project, ["git", "worktree", "remove", str(worktree)])
+        status, said = _call(project, ["git", "show-ref", "--verify", "--quiet", f"refs/heads/{run.branch}"])
+        if status not in (0, 1):
+            raise _Stop(f"git show-ref refused: {_cut(said)}")
+        if status == 0:
+            _must(project, ["git", "worktree", "add", "--quiet", str(worktree), run.branch])
+        else:
+            try:
+                _fetch(project, run.branch)
+            except _Stop as e:
+                raise _Stop(f"{e}; {run.branch} is neither a branch here nor one origin gave") from None
+            _must(project, ["git", "worktree", "add", "--quiet", "--track", "-b", run.branch, str(worktree), f"origin/{run.branch}"])
+    except _Stop as e:
+        return Refusal(str(e))
+    return run
+
+
+def _changes(worktree: Path) -> list[str]:
+    """The files git reports a change of in `worktree`: modified, staged or untracked."""
+    said = _must(worktree, ["git", "status", "--porcelain=v1", "-z", "--untracked-files=all"])
+    entries, names = said.split("\0"), []
+    while entries:
+        entry = entries.pop(0)
+        if len(entry) > 3:
+            names.append(entry[3:])
+            if entry[0] in "RC" and entries:  # a rename or copy: the name it had follows
+                entries.pop(0)
+    return names
+
+
+def _local(worktree: Path) -> list[str]:
+    """The files under `.agent-local/` in `worktree`, which git status does not show."""
+    found = []
+    for top, _dirs, files in os.walk(worktree / ".agent-local", onerror=_unreadable):
+        found += [str((Path(top) / name).relative_to(worktree)) for name in files]
+    return sorted(found)
+
+
+def _unreadable(e: OSError) -> None:
+    if not isinstance(e, FileNotFoundError):
+        raise _Stop(f"{e.filename} could not be read: {e.strerror or e}")
+
+
+def uncommitted(worktree: Path) -> list[str] | Refusal:
+    """The files that would keep `worktree` at a teardown, as `teardown` finds them: those git reports a
+    change of, then those under `.agent-local/`. A Refusal says why they could not be listed."""
+    try:
+        return _changes(worktree) + _local(worktree)
+    except _Stop as e:
+        return Refusal(str(e))
+
+
+def teardown(project: Path, run: Run, delete_branch: bool) -> Teardown:
+    """Remove the worktree of `run`, and its local branch only when `delete_branch` (and git finds it
+    merged). A worktree holding a change git reports or any file under `.agent-local/` is kept whole,
+    its branch too, and the answer names those files."""
+    removed = False
+    try:
+        worktree = _own(project, run)
+        if worktree.exists():
+            kept = tuple(_changes(worktree) + _local(worktree))
+            if kept:
+                said = f"The worktree at {worktree} was kept, with its branch: it holds files that are not committed: {', '.join(kept)}."
+                return Teardown(False, False, kept, said)
+        if worktree.exists() or _registered(project, worktree):
+            _must(project, ["git", "worktree", "remove", str(worktree)])
+        removed = True
+        if not delete_branch:
+            return Teardown(True, False, (), f"The worktree at {worktree} was removed; its branch {run.branch} was kept.")
+        _must(project, ["git", "branch", "--delete", run.branch])
+    except _Stop as e:
+        done = f"The worktree at {run.worktree} was removed, but its branch {run.branch} was not deleted: " if removed else "Nothing was removed: "
+        return Teardown(removed, False, (), f"{done}{e}.")
+    return Teardown(True, True, (), f"The worktree at {worktree} was removed and its branch {run.branch} deleted.")

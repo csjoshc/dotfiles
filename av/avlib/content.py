@@ -1,6 +1,6 @@
 """The content host's decisions, as plain functions: which page a Host header names, and where the
 bridge tag goes in a document. No socket and no registry read here; the listener that calls them is
-in server.py.
+in routes/frame.py.
 
 An HTML page runs scripts of its own, and so does a running app, so each gets a hostname of its own,
 `<page id>.localhost`: an origin and a cookie jar no other page shares. Its shell is that hostname on
@@ -14,7 +14,7 @@ import re
 from html import escape
 from pathlib import Path
 
-from avlib import pages, render, subjects
+from avlib import core, pages, render, subjects
 
 # The path prefix the content port keeps for av's client files. It wins over a file of the same name
 # in a page's directory.
@@ -66,6 +66,18 @@ def named_page(host: str, pages: dict[str, str], port: int) -> str | None:
     if subject is None or not framed(subjects.read(subject)) or host != f"{hostname(page_id)}:{port}":
         return None
     return page_id
+
+
+def shell_host(page_id: str, subject: str) -> str:
+    """host:port of a page's shell, the one address its routes on the shell port answer under: the
+    page's own hostname for an HTML page or an app, 127.0.0.1 for a markdown doc."""
+    host = hostname(page_id) if framed(subjects.read(subject)) else core.HOST
+    return f"{host}:{core.page_port()}"
+
+
+def page_url(page_id: str, subject: str) -> str:
+    """The address a link to `page_id`'s page carries: its shell's own route."""
+    return f"http://{shell_host(page_id, subject)}/p/{core.sign(page_id)}/"
 
 
 def add_bridge(document: bytes) -> bytes:

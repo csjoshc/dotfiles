@@ -11,15 +11,31 @@ from __future__ import annotations
 
 import hashlib
 import hmac
+import json
 import os
+import re
 import secrets
+import socket
+from functools import cache
 from pathlib import Path
 
 HOST = "127.0.0.1"
+DEFAULT_PORT = 7530
+
+
+@cache
+def _remote_port(hostname: str) -> int | None:
+    profile = json.loads(Path(__file__).resolve().parents[1].joinpath("remote-host.json").read_text())
+    return int(profile["port"]) if _alias(hostname) == _alias(profile["host"]) else None
+
+
+def _alias(name: str) -> str:
+    return re.sub(r"[^a-z0-9]", "", name.partition(".")[0].lower())
 
 
 def api_port() -> int:
-    return int(os.environ.get("AV_PORT", "7530"))
+    override = os.environ.get("AV_PORT")
+    return int(override) if override is not None else _remote_port(socket.gethostname()) or DEFAULT_PORT
 
 
 def page_port() -> int:
@@ -37,7 +53,12 @@ def ports() -> tuple[int, int, int]:
 
 
 def _state() -> Path:
-    return Path(os.environ.get("AV_STATE", Path.home() / ".local" / "state" / "av"))
+    override = os.environ.get("AV_STATE")
+    if override is not None:
+        return Path(override)
+    # An old listener on the Pi must keep its own PID, signing key and page registry.
+    name = "av-remote" if api_port() == _remote_port(socket.gethostname()) else "av"
+    return Path.home() / ".local" / "state" / name
 
 
 # Env vars a process inherits from the agent session or pane that spawned it. The server

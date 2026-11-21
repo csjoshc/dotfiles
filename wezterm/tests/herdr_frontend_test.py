@@ -2,6 +2,7 @@ import json
 import os
 import shutil
 import subprocess
+import sys
 import tempfile
 import unittest
 from pathlib import Path
@@ -166,10 +167,20 @@ print("HEADLESS-HERDR:ok")
     @pytest.mark.slow
     def test_default_and_persistent_backup_selection(self):
         with tempfile.TemporaryDirectory() as directory:
-            config = Path(directory)
+            config = Path(directory) / "wezterm"
+            config.mkdir()
+            shutil.copytree(WEZ.parent / "herdr", config.parent / "herdr")
             for name in ("wezterm.lua", "lib", "tmux", "herdr"):
-                (config / name).symlink_to(WEZ / name)
-            self.assertIn(r'SendString("\u{2}v")', show_keys(config, None))
+                source = WEZ / name
+                if source.is_dir():
+                    shutil.copytree(source, config / name)
+                else:
+                    shutil.copy2(source, config / name)
+            default_split = (
+                "SplitHorizontal" if sys.platform == "linux" and not WEZTERM.lower().endswith(".exe")
+                else r'SendString("\u{2}v")'
+            )
+            self.assertIn(default_split, show_keys(config, None))
             (config / "frontend").write_text("tmux\n")
             self.assertIn(r'\u{1b}[9000~', show_keys(config, None))
             self.assertIn(r'SendString("\u{2}v")', show_keys(config, "herdr"))

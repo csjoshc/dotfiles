@@ -1,8 +1,8 @@
 """dt's process and checkout boundaries, exercised with real native commands."""
+import importlib.util
 import json
 import os
 import re
-import shlex
 import socket
 import subprocess
 import sys
@@ -16,6 +16,15 @@ from dtcase import ROOT, load_dt, real_manifest
 
 dt = load_dt()
 
+
+def load_impact():
+    """test-impact's checkout copy helpers. impact.py imports fcntl, so only a Linux test may load it:
+    windows/tests/run.ps1 runs this file with native Windows Python."""
+    spec = importlib.util.spec_from_file_location("impact", ROOT / "skills/shared/scripts/impact.py")
+    assert spec and spec.loader
+    impact = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(impact)
+    return impact
 
 
 class HostIdentity(unittest.TestCase):
@@ -34,8 +43,9 @@ class HostIdentity(unittest.TestCase):
                                  {"host": host, "runtime": expected_runtime})
 
     def test_live_detection_reads_the_linux_kernel(self):
+        # red-first: exempt fixes the Windows mock; host detection behavior is unchanged
         with mock.patch.object(dt.host_platform.sys, "platform", "linux"), mock.patch.object(
-            dt.host_platform.os, "uname", return_value=SimpleNamespace(release="6.6.0-microsoft-standard-WSL2")
+            dt.host_platform.os, "uname", return_value=SimpleNamespace(release="6.6.0-microsoft-standard-WSL2"), create=True
         ):
             self.assertEqual(dt.host_platform.current_host(), {"host": "windows-wsl", "runtime": "wsl"})
 
@@ -58,23 +68,52 @@ class HostIdentity(unittest.TestCase):
         self.assertEqual(result["components"], [])
 
 
+class NativeLinuxRouting(unittest.TestCase):
+    def test_wsl_components_skip_on_native_linux(self):
+        entries = {e["id"]: e for e in dt.dt_core.validate_manifest(real_manifest())}
+        with mock.patch.object(dt.host_platform, "current_host", return_value={"host": "linux", "runtime": "linux"}):
+            for name in ("wsl-base", "herdr-runtime"):
+                with self.subTest(name=name):
+                    result = dt.observe_entry(entries[name], ".", True, lambda: [])
+                    self.assertIn("platform linux", result["skip"])
+
+    def test_shared_components_remain_available_on_native_linux(self):
+        entries = {e["id"]: e for e in dt.dt_core.validate_manifest(real_manifest())}
+        for name in ("skills", "gh-guard", "secrets", "vaults"):
+            with self.subTest(name=name):
+                self.assertIn("linux", entries[name]["platforms"])
+
 class ManifestConsistency(unittest.TestCase):
-    def test_wsl_harness_check_and_apply_match_bootstrap_parts(self):
-        registry = real_manifest()
-        harness = next(c for c in registry["components"] if c["id"] == "wsl-harness")
+    def bootstrap_parts(self, profile: str) -> list[str]:
+        """The harness parts linux_configure_shared applies for one profile."""
         config = (ROOT / "linux/lib/config.sh").read_text(encoding="utf-8")
-        command = re.search(r'python3 "\$REPO/harness/apply\.py" "\$\{args\[@\]\}" \\\n(.*?) \|\| return',
-                            config, re.DOTALL)
-        self.assertIsNotNone(command, "WSL bootstrap harness invocation not found")
-        assert command is not None
-        parts = shlex.split(command[1].replace("\\\n", ""))
+        part = re.compile(r"\b[a-z]+\.[a-z_]+\b")
+        base = re.search(r"local parts=\(([^)]*)\)", config, re.DOTALL)
+        self.assertIsNotNone(base, "bootstrap harness part list not found")
+        assert base is not None
+        parts = part.findall(base[1])
+        for excluded, names in re.findall(r"\[\[ \$profile == (\w+) \]\] \|\| parts\+=\(([^)]*)\)", config):
+            if profile != excluded:
+                parts += part.findall(names)
         self.assertTrue(parts)
         self.assertEqual(len(parts), len(set(parts)), "bootstrap repeats a harness part")
-        for action, prefix in (("check", ["python3", "-B", "harness/apply.py", "--check", "--profile", "wsl"]),
-                               ("apply", ["python3", "harness/apply.py", "--profile", "wsl"])):
+        return parts
+
+    def check_harness_component(self, cid: str, profile: str) -> None:
+        registry = real_manifest()
+        harness = next(c for c in registry["components"] if c["id"] == cid)
+        parts = self.bootstrap_parts(profile)
+        for action, prefix in (("check", ["python3", "-B", "harness/apply.py", "--check", "--profile", profile]),
+                               ("apply", ["python3", "harness/apply.py", "--profile", profile])):
             with self.subTest(action=action):
                 self.assertEqual(harness[action][:len(prefix)], prefix)
                 self.assertCountEqual(harness[action][len(prefix):], parts)
+
+    def test_wsl_harness_check_and_apply_match_bootstrap_parts(self):
+        self.check_harness_component("wsl-harness", "wsl")
+
+    def test_linux_harness_check_and_apply_match_bootstrap_parts(self):
+        self.check_harness_component("linux-harness", "linux")
 
 
 class CheckoutBoundary(unittest.TestCase):
@@ -100,11 +139,52 @@ class CheckoutBoundary(unittest.TestCase):
 
 class GuardPlatformReport(unittest.TestCase):
     def test_native_windows_guard_checks_use_the_generic_platform_reason(self):
-        for name in ("cc-safety-net", "harness", "wsl-harness"):
+        for name in ("cc-safety-net", "harness", "wsl-harness", "linux-harness"):
             with self.subTest(name=name), mock.patch.object(dt.sys, "platform", "win32"):
                 entry = {"id": name, "platforms": ["mac", "linux"]}
                 report = dt.observe_entry(entry, ".", False, lambda: [])
                 self.assertEqual(report["skip"], "platform windows is not in ['mac', 'linux']")
+
+
+class RemoteAlias(unittest.TestCase):
+    def test_dt_remote_installs_pi_400_even_with_a_ready_tunnel(self):
+        with mock.patch.object(sys, "path", [str(ROOT / "utils/tools"), *sys.path]):
+            remote = importlib.import_module("dt_remote")
+        profile = remote.Profile("pi-400", "pi", 28030)
+        tailnet = {"Peer": {"pi": {"DNSName": "pi400.example.ts.net.", "sshHostKeys": ["ssh-ed25519 AAAA"]}}}
+        for runtime, include in (
+            ("mac", "Include ~/.ssh/dt-remote/ssh_config"),
+            ("windows", "Include dt-remote/ssh_config"),
+            ("wsl", "Include ~/.ssh/dt-remote/ssh_config"),
+        ):
+            with self.subTest(runtime=runtime), tempfile.TemporaryDirectory() as temp:
+                home = Path(temp)
+                state = home / ".ssh" / "dt-remote"
+                state.mkdir(parents=True)
+                (state / "ssh_config").write_text("Host pi-av\n", encoding="utf-8")
+                config = state.parent / "config"
+                user_config = "Host elsewhere\n    User user\n"
+                config.write_text(user_config, encoding="utf-8")
+
+                with mock.patch.object(remote.Profile, "read", return_value=profile), mock.patch.object(
+                    remote.Path, "home", return_value=home
+                ), mock.patch.object(remote, "tailscale_json", return_value=tailnet) as status, mock.patch.object(
+                    remote, "reset_windows_acl"
+                ), mock.patch.object(
+                    remote, "running", return_value=True
+                ), mock.patch.object(remote, "ready", return_value=True), mock.patch.object(
+                    remote.subprocess, "check_output", return_value="C:/Repo/dt_remote.py\n"
+                ), mock.patch.object(remote.subprocess, "call", return_value=0) as delegate:
+                    self.assertEqual(remote.main([], runtime), 0)
+
+                self.assertEqual(config.read_text(encoding="utf-8"), include + "\n" + user_config)
+                self.assertTrue((state / "ssh_config").read_text(encoding="utf-8").startswith("Host pi-400\n"))
+                self.assertEqual((state / "known_hosts").read_text(encoding="utf-8"), "pi400.example.ts.net ssh-ed25519 AAAA\n")
+                status.assert_called_once_with("status", "--json", windows=runtime == "wsl")
+                if runtime == "wsl":
+                    delegate.assert_called_once_with(["python.exe", "-B", "C:/Repo/dt_remote.py"])
+                else:
+                    delegate.assert_not_called()
 
 
 class ProcessBoundary(unittest.TestCase):
@@ -146,12 +226,21 @@ class ProcessBoundary(unittest.TestCase):
 
 @unittest.skipUnless(sys.platform == "linux", "requires Linux; Windows gate uses real wsl.exe")
 class WslReport(unittest.TestCase):
+    def wsl_identity(self, home, env):
+        # The container has a native kernel but exercises the WSL adapter.
+        (home / "sitecustomize.py").write_text(
+            "import os; u = os.uname(); "
+            "os.uname = lambda: os.uname_result((u.sysname, u.nodename, 'microsoft-WSL2', "
+            "u.version, u.machine))\n")
+        env["PYTHONPATH"] = str(home)
+
     def test_linked_command_checks_linux_base_and_reports_missing_runtime_link(self):
         with tempfile.TemporaryDirectory(prefix="dt Linux home ") as temporary:
             home = Path(temporary)
             manifest = home / "dt-fixture.json"
             env = {k: v for k, v in os.environ.items() if not k.startswith("DT_")}
             env.update(HOME=str(home), DT_MANIFEST=str(manifest), GIT_CONFIG_GLOBAL=str(home / ".gitconfig"))
+            self.wsl_identity(home, env)
             registry = real_manifest()
             names = {"windows-host", "wsl-base", "wsl-harness"}
             manifest.write_text(json.dumps({"components": [c for c in registry["components"] if c["id"] in names]}),
@@ -176,18 +265,28 @@ class WslReport(unittest.TestCase):
 
     def test_runtime_components_report_against_the_real_distro(self):
         """#293/#219 on Linux: python-tooling ok after apply, herdr prerequisite and reviewr opt-in named."""
+        impact = load_impact()
         with tempfile.TemporaryDirectory(prefix="dt Linux home ") as temporary:
             home = Path(temporary)
+            repo = home / "checkout"
+            impact.copy_checkout(ROOT, repo)
+            subprocess.run(["git", "init", "-q", "-b", "main", str(repo)], check=True, capture_output=True)
+            subprocess.run(["git", "-C", str(repo), "add", "-Af"], check=True, capture_output=True)
+            subprocess.run(["git", "-C", str(repo), "-c", "user.name=test", "-c", "user.email=test@localhost",
+                            "-c", "core.hooksPath=/dev/null", "commit", "-qm", "fixture"], check=True, capture_output=True)
+            impact.mark_unread(ROOT, repo)
             manifest = home / "dt-fixture.json"
             env = {k: v for k, v in os.environ.items() if not k.startswith("DT_")}
-            env.update(HOME=str(home), DT_MANIFEST=str(manifest), GIT_CONFIG_GLOBAL=str(home / ".gitconfig"))
+            env.update(HOME=str(home), DT_MANIFEST=str(manifest), GIT_CONFIG_GLOBAL=str(home / ".gitconfig"),
+                       PATH="/usr/bin:/bin")
+            self.wsl_identity(home, env)
             registry = real_manifest()
             names = {"python-tooling", "herdr-runtime", "herdr-reviewr"}
             manifest.write_text(json.dumps({"components": [c for c in registry["components"] if c["id"] in names]}),
                                 encoding="utf-8")
             install = ('set -euo pipefail; REPO=$1; DRY=0; STAMP=test; INCOMPLETE=0; '
                        'source "$REPO/utils/lib/common.sh"; source "$REPO/linux/wsl/shell.sh"; wsl_configure_base')
-            subprocess.run(["bash", "-c", install, "dt", str(ROOT)], env=env, check=True, capture_output=True)
+            subprocess.run(["bash", "-c", install, "dt", str(repo)], env=env, check=True, capture_output=True)
             dt_link = home / ".local/bin/dt"
             env["PYTHONDONTWRITEBYTECODE"] = "1"
 
@@ -220,6 +319,7 @@ class WslReport(unittest.TestCase):
             reviewr = plan()["herdr-reviewr"]
             self.assertEqual(reviewr["state"], "drift")
             self.assertIn("herdr plugin install", reviewr["check_output"])
+            impact.report_reads(ROOT, repo)
 
 
 @unittest.skipUnless(os.name == "nt", "requires native Windows")

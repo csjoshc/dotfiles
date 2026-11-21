@@ -16,6 +16,7 @@ DOTFILES_HERDR_*
 
 # The agent session and pane a test process is notionally inside: av's registry and hook
 # paths read these, and a test inherits whatever pane ran pytest.
+WSL_INTEROP
 REX_*
 CLAUDE_CODE_*
 CLAUDE_PID
@@ -42,6 +43,8 @@ XDG_DATA_HOME
 XDG_CACHE_HOME
 WEZTERM_AGENT_STATUS_DIR
 LONGRUN_DIR
+LINUX_SYSTEMD_DIR
+LINUX_MEMINFO
 NVM_DIR
 LINUX_PACKAGE_DIR
 BOOTSTRAP_APPS_DIR
