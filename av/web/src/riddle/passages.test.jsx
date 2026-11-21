@@ -128,13 +128,14 @@ describe("the note's blocks", () => {
     expect(linesOf(document.createElement("p"))).toBe("");
   });
 
-  // bug: a block that ends at column 0 ("6:1-7:0", a list's last item) is named "6-7". It ends with
-  // the line before, so a thought names it "6", as the server (anchor.py) and capture.js do.
-  it.fails("names a block that ends at column 0 by the line before, as a thought does", () => {
+  it("names a block that ends at column 0 by the line before, as a thought does", () => {
+    // A list's last item: the server (anchor.py) and a selection's lines (capture.js) end it there too.
     const last = blocks().find((block) => block.textContent === "Outer two");
 
     expect(last.dataset.sourcepos).toBe("6:1-7:0");
     expect(linesOf(last)).toBe("6");
+    last.dataset.sourcepos = "6:1-9:0";
+    expect(linesOf(last)).toBe("6-8");
   });
 
   it("finds the blocks that start on one line: a paragraph, and each cell of a table's row", () => {

@@ -2,6 +2,7 @@
 // (data-sourcepos) and holds words of its own, or no other such element. The shell replaces the
 // region's children on every change, so a caller reads them again each time and keeps a block by
 // its number, not its node.
+import { sourceLines } from "../../../client/capture.js";
 
 const NAMED = "[data-sourcepos]";
 
@@ -25,12 +26,11 @@ export function blocks(root = note()) {
   return [...root.querySelectorAll(NAMED)].filter((el) => worded.has(el) || !el.querySelector(NAMED));
 }
 
-/** The lines a block is on, as a thought names them: "12" or "12-14". */
-export function linesOf(block) {
-  const found = /^(\d+):\d+-(\d+):\d+$/.exec(block.dataset.sourcepos ?? "");
-  if (!found) return "";
-  return found[1] === found[2] ? found[1] : `${found[1]}-${found[2]}`;
-}
+/**
+ * The lines a block is on, as a thought names them: "12" or "12-14", and "" when it names none. A
+ * block that ends at column 0 ends with the line before, by the one rule a selection's lines have.
+ */
+export const linesOf = (block) => sourceLines([block.dataset.sourcepos]);
 
 /** The blocks whose first line is within `lines` ("12" or "12-14"); all of them when it names none. */
 export function blocksOn(lines, root = note()) {
