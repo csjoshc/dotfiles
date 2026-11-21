@@ -13,9 +13,10 @@ What a route answers is for a caller to branch on:
     a refusal    {"ok": False, "kind": ..., "said": ...}: the kind of a `checks.Refused` and its sentence
 
 A refusal is caught by its name. It is a ValueError, and so is a malformed body, which a listener
-answers 400 with the sentence alone. A note or a thoughts file the system would not read or write
-is a refusal too, of the kind `system` (`_refusal`): the owner and the agent are told in words, as
-the `doc` event tells a page. An error that is none of these leaves as itself.
+answers 400 with the sentence alone. An error of the system's under an act (a note or a thoughts
+file it would not read or write, a render it would not start) is a refusal too, of the kind
+`system` (`_refusal`): the owner and the agent are told in words, as the `doc` event tells a page.
+An error that is none of these leaves as itself.
 
 A drawing is SVG an agent wrote, and nothing of it may run or load in the owner's page. So the
 thoughts a page is sent, in an answer or an event, hold the addresses of images in a drawing's place
@@ -35,6 +36,7 @@ import json
 import os
 import re
 import threading
+import traceback
 import unicodedata
 import urllib.parse
 from pathlib import Path
@@ -149,19 +151,34 @@ def _said_in(shown: list[dict[str, Any]], request: str) -> int:
 
 def _refusal(note: Path, refused: checks.Refused | OSError) -> dict[str, Any]:
     """A refusal of an act on `note` as every route answers it: the kind of a `checks.Refused` and
-    its sentence. An OSError under the act is one of the kind `system`: the note is there and the
-    system would not read it, or would not read or write its thoughts file, and nothing was written.
+    its sentence. An OSError under the act is one of the kind `system`: the system would not go on,
+    and nothing was written.
 
-    Its sentence names the file by its name and says what the system said: the error's own holds
-    the whole path. A read's error names its file, the note or the thoughts file. Any other is of
-    the thoughts file's write, since an act writes nothing else: it names the part the store
-    writes, the folder or no file."""
+    Its sentence says what the system said (`strerror`) and never the error's own text, which holds
+    the whole path: an error the system gave no reason for is "a system error". A file is named by
+    its name, and only the one the error is of. A read's error names its file, the note or the
+    thoughts file: nothing else opens either by its name. One out of the store's write is of the
+    thoughts file, whatever part of the write it names: the folder, the new file or none. Any
+    other is of no file of the note's (the render starts a process), so the note is named as what
+    the act was on."""
     if isinstance(refused, checks.Refused):
         return {"ok": False, "kind": refused.kind, "said": str(refused)}
-    why, kept = refused.strerror or str(refused), store.path(note)
+    why, kept = refused.strerror or "a system error", store.path(note)
     read = next((file for file in (note, kept) if refused.filename == str(file)), None)
-    said = f"{read.name} cannot be read: {why}" if read else f"{kept.name} cannot be written: {why}"
+    if read:
+        said = f"{read.name} cannot be read: {why}"
+    elif _in_the_write(refused):
+        said = f"{kept.name} cannot be written: {why}"
+    else:
+        said = f"{note.name}: the system said: {why}" if refused.strerror else f"{note.name}: {why}"
     return {"ok": False, "kind": SYSTEM, "said": said}
+
+
+def _in_the_write(refused: OSError) -> bool:
+    """The error was raised under `store.write`. The change that is handed reads no file, so the
+    error is of the write itself."""
+    write = store.write.__code__
+    return any(frame.f_code is write for frame, _ in traceback.walk_tb(refused.__traceback__))
 
 
 def _steps(frames: list[drawing.Frame]) -> dict[int, drawing.Frame]:
