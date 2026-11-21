@@ -162,4 +162,20 @@ describe("a quote's place in the texts", () => {
     // The quote without the emoji has the same letters.
     assert.deepEqual(locate(texts, "it today"), found);
   });
+
+  it("finds a quote of no letter or digit by its characters, white space aside", () => {
+    // A passage of emoji alone has no letter to be matched by. Each emoji here is two places, and
+    // the thumb's skin is a character of its own.
+    const texts = ["Ship it 🚀 today, 👍🏿 over."];
+    assert.deepEqual(locate(texts, "👍🏿"), [{ leaf: 0, start: 18, end: 22 }]);
+    assert.deepEqual(locate(texts, " 🚀\n"), [{ leaf: 0, start: 8, end: 10 }]);
+    // As they are: another skin, or the thumb the other way up, is not there.
+    assert.equal(locate(texts, "👍🏽"), null);
+    assert.equal(locate(texts, "👎"), null);
+    // From one text into the next, as letters are followed: the two texts of one paragraph.
+    assert.deepEqual(locate(["Done ✓ ", "✗ not done"], "✓ ✗"), [
+      { leaf: 0, start: 5, end: 6 },
+      { leaf: 1, start: 0, end: 1 },
+    ]);
+  });
 });

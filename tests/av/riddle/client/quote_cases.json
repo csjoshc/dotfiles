@@ -58,5 +58,83 @@
     "texts": ["A cafe.\u0301 plan"],
     "quote": "cafe",
     "found": ["1", "cafe"]
+  },
+  {
+    "why": "a quote with no letter or digit, a passage of emoji, is matched by its characters",
+    "texts": ["Ship it 🚀 today, 👍🏿 over."],
+    "quote": "👍🏿",
+    "found": ["1", "👍🏿"]
+  },
+  {
+    "why": "white space around such a quote and inside it never decides",
+    "texts": ["Ship 🚀  🎉 now"],
+    "quote": " 🚀\n🎉\t",
+    "found": ["1", "🚀  🎉"]
+  },
+  {
+    "why": "such a quote runs from one text into the next",
+    "texts": ["Done ✓", "✗ not done"],
+    "quote": "✓ ✗",
+    "found": ["1-2", "✓ ✗"]
+  },
+  {
+    "why": "its characters are matched as they are: a thumb of another skin is another passage",
+    "texts": ["Fine 👍🏽 then"],
+    "quote": "👍🏿",
+    "found": null
+  },
+  {
+    "why": "punctuation alone is found where the texts write it",
+    "texts": ["Wait... what?!"],
+    "quote": "?!",
+    "found": ["1", "?!"]
+  },
+  {
+    "why": "and nowhere when the texts write other punctuation",
+    "texts": ["Wait... what?!"],
+    "quote": "...!?",
+    "found": null
+  },
+  {
+    "why": "a quote of white space alone is found nowhere",
+    "texts": ["Ship it 🚀 today"],
+    "quote": " \n\t\u00a0",
+    "found": null
+  },
+  {
+    "why": "a quote of nothing is found nowhere",
+    "texts": ["Ship it 🚀 today"],
+    "quote": "",
+    "found": null
+  },
+  {
+    "why": "one letter makes a quote matched by its letters, and its emoji never decide",
+    "texts": ["Ship it 🚀 today"],
+    "quote": "it 🎉 today",
+    "found": ["1", "it 🚀 today"]
+  },
+  {
+    "why": "the combining marks after the last character of such a quote are taken, as after a letter",
+    "texts": ["I ❤\ufe0f it"],
+    "quote": "❤",
+    "found": ["1", "❤\ufe0f"]
+  },
+  {
+    "why": "a no-break space and a next-line character are white space",
+    "texts": ["a ✓\u00a0\u0085✗ b"],
+    "quote": "✓✗",
+    "found": ["1", "✓\u00a0\u0085✗"]
+  },
+  {
+    "why": "a zero-width no-break space is a character, not white space",
+    "texts": ["a ✓\ufeff✗ b"],
+    "quote": "✓✗",
+    "found": null
+  },
+  {
+    "why": "a control that separates files is a character, not white space",
+    "texts": ["a ✓\u001c✗ b"],
+    "quote": "✓✗",
+    "found": null
   }
 ]

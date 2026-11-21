@@ -154,6 +154,22 @@ def test_found_words_end_with_the_combining_marks_of_their_last_letter():
     assert anchor.find(ends, "cafe") == Found("7", "cafe")
 
 
+def test_a_quote_with_no_letter_is_found_by_its_characters():
+    # A passage of emoji alone has no letter to be matched by: it is matched by what is written.
+    thumbs = [Block("3", "Good 👍🏿 so far ✓"), Block("9", "👍🏿 also here, done ✓.")]
+    assert anchor.find(thumbs, " 👍🏿\n") == Found("3", "👍🏿")
+    assert anchor.find(thumbs, "👎") is None
+    # Where it stands twice the lines decide, as they do for words.
+    assert anchor.find(thumbs, "👍🏿", "9") == Found("9", "👍🏿")
+    assert anchor.find(thumbs, "👍🏿", "7") == Found("9", "👍🏿")
+    # Copied from the source as a link, it is the link's text, which is what the page shows.
+    assert anchor.find(thumbs, "[✓](https://x.test/done)") == Found("3", "✓")
+    # From one block into the next, with nothing but white space between, and what was found is found again.
+    across = anchor.find(thumbs, "✓👍🏿")
+    assert across == Found("3-9", "✓ 👍🏿")
+    assert anchor.find(thumbs, across.words) == across
+
+
 # The cases the page's rule is held to as well: tests/av/riddle/client/quote.test.mjs reads the same
 # file. Each text is one block, on the line of its number.
 SHARED = json.loads((Path(__file__).parent / "client" / "quote_cases.json").read_text())

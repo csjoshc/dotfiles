@@ -192,6 +192,8 @@ describe("the range of a thought's words", () => {
     // An emoji is no letter: the quote is found by its letters, and the range holds what stands between them.
     expect(rangeOf(on("ship it", "25")).toString()).toBe("ship 🚀 it");
     expect(rangeOf(on("ship 🚀 it.", "25")).toString()).toBe("ship 🚀 it");
+    // The emoji alone has no letter to be found by: it is found by its characters, white space aside.
+    expect(rangeOf(on(" 🚀 ", "25")).toString()).toBe("🚀");
   });
 
   it("looks in the blocks the thought's lines name, so the same words further down are another passage", () => {
@@ -208,7 +210,8 @@ describe("the range of a thought's words", () => {
     ["words that stand on other lines than the thought names", on("from 180 ms to 120 ms", "23")],
     ["lines that name no block", on("from 180 ms to 120 ms", "99")],
     ["no lines", on("from 180 ms to 120 ms", "")],
-    ["a quote of no letter or digit", on("🚀 —!?", "25")],
+    ["a quote of no letter or digit whose characters the note does not write", on("🚀 —!?", "25")],
+    ["a quote of white space alone", on(" \n ", "21")],
     ["an empty quote", on("", "21")],
     ["words cut off mid-way by the end of the named blocks", on("120 ms. We could cache", "21")],
   ])("is null for %s", (_, asked) => {
