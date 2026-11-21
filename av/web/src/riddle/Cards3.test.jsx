@@ -73,6 +73,18 @@ describe("where the cards stand", () => {
     expect(container.style.minHeight).toBe("1116px");
   });
 
+  it.each([
+    ["alone", {}, ["", "120px"], "204px"],
+    ["under the Undo of the dismiss that left none", { undo: { id: 1 }, status: "Dismissed." }, ["120px", "162px"], "246px"],
+  ])("starts the dismissed list level with the note's text when no card is left, %s", (_, state, places, height) => {
+    measured(SIZES);
+    styled();
+    const { container } = draw({ thoughts: [DISMISSED], ...state });
+
+    // Where the note's text starts (100 + 20), not at the page's top, which the setup bar is over.
+    expect([tops(container), container.style.minHeight]).toEqual([places, height]);
+  });
+
   it("leaves a line that says nothing out of the places, and needs no stylesheet's numbers", () => {
     measured(SIZES);
     const { container } = draw({ thoughts: [HELD[2], HELD[3]] });

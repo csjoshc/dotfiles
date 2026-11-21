@@ -154,7 +154,8 @@ const Card = memo(function Card({ thought, lit, watch }) {
 // passages in the note; a card with no passage to stand by (a thought on the whole note, or words
 // that are gone with their lines) comes last. Narrow, the parts follow each other and nothing is
 // set. Wide, what is said above the cards starts level with the note's text, each card is at its
-// passage or under the part before it, and the dismissed list comes under the last card.
+// passage or under the part before it, and the dismissed list comes under the last card, or level
+// with the note's text when no part is before it: the setup bar is over what stands higher.
 function arranged(list, thoughts) {
   const byId = new Map(thoughts.map((thought) => [String(thought.id), thought]));
   const cards = [...list.querySelectorAll(":scope > .rd-card")]
@@ -176,10 +177,11 @@ function arranged(list, thoughts) {
   const room = parseFloat(frame.paddingBottom) || 0;
   const head = list.querySelector(":scope > .rd-head:not(.rd-idle)");
   const foot = list.querySelector(":scope > .rd-gone");
+  const start = box.top + scrollY + (parseFloat(frame.paddingTop) || 0);
   const parts = [
-    ...(head ? [{ el: head, top: box.top + scrollY + (parseFloat(frame.paddingTop) || 0) }] : []),
+    ...(head ? [{ el: head, top: start }] : []),
     ...cards.map((card) => ({ el: card.el, top: card.top ?? box.bottom + scrollY - room })),
-    ...(foot ? [{ el: foot, top: 0 }] : []),
+    ...(foot ? [{ el: foot, top: start }] : []),
   ];
   const gap = parseFloat(getComputedStyle(list).rowGap) || 0;
   const placed = place(parts.map((part, at) => ({ id: at, top: part.top, height: part.el.getBoundingClientRect().height })), gap);
