@@ -132,9 +132,9 @@
     "found": null
   },
   {
-    "why": "a control that separates files is a character, not white space",
+    "why": "a control that separates files is white space, as the server strips it from the ends of words",
     "texts": ["a ✓\u001c✗ b"],
-    "quote": "✓✗",
-    "found": null
+    "quote": "✓ \u001f✗",
+    "found": ["1", "✓\u001c✗"]
   }
 ]

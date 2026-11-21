@@ -23,9 +23,6 @@ _UNSHOWN = re.compile(r"^[ \t]*(?:```|~~~).*$|^[ \t]*\d+[.)][ \t]+|!?\[([^\]]*)\
 # The first number of lines as a thought has them, "12" or "12-14". One of ten digits or more is the
 # line of no note and is not read: `int` refuses a number of thousands of digits.
 _FIRST_LINE = re.compile(r"[0-9]{1,9}(?![0-9])")
-# White space as Unicode lists it (White_Space), written out so that the page's rule names the same
-# characters (SPACE in av/client/riddle/lib/quote.js): `str.isspace` takes four controls more.
-_SPACE = re.compile(r"[\t-\r \x85\xa0\u1680\u2000-\u200a\u2028\u2029\u202f\u205f\u3000]")
 
 
 @dataclass(frozen=True)
@@ -110,8 +107,13 @@ def _lettered(text: str) -> list[tuple[str, int]]:
 
 
 def _written(text: str) -> list[tuple[str, int]]:
-    """Each character of `text` that is no white space, as it is, with where it stands in `text`."""
-    return [(char, at) for at, char in enumerate(text) if not _SPACE.match(char)]
+    """Each character of `text` that is no white space, as it is, with where it stands in `text`.
+
+    White space is what `str.strip` takes from the ends of the words found, so none of those is a
+    character matched. The page's rule writes the same characters out (SPACE in
+    av/client/riddle/lib/quote.js).
+    """
+    return [(char, at) for at, char in enumerate(text) if not char.isspace()]
 
 
 def letters(text: str) -> str:

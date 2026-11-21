@@ -7,9 +7,10 @@
 // the texts of the blocks a thought's lines name.
 
 const WORD = /[\p{L}\p{N}]/u;
-// White space as Unicode lists it (White_Space), written out as the server's rule has it (`_SPACE`
-// in av/avlib/riddle/anchor.py): \s takes U+FEFF too, and leaves U+0085 out.
-const SPACE = /[\t-\r \x85\xa0\u1680\u2000-\u200a\u2028\u2029\u202f\u205f\u3000]/;
+// White space as the server's rule has it (`_written` in av/avlib/riddle/anchor.py, which asks
+// Python's `str.isspace`), written out: \s takes U+FEFF too, and leaves out U+0085 and the four
+// separators from U+001C.
+const SPACE = /[\t-\r\x1c-\x20\x85\xa0\u1680\u2000-\u200a\u2028\u2029\u202f\u205f\u3000]/;
 // Combining marks, read from where a match ends: an accent written after its letter is no letter.
 const MARKS = /\p{M}*/uy;
 
