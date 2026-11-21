@@ -40,7 +40,11 @@ function usePress() {
     if (pressed.current.isConnected && document.activeElement === document.body) pressed.current.focus();
     pressed.current = null;
   }, [busy]);
-  async function press(id, act) {
+  // The second click of a double click is no press: the first one took its button away, and the
+  // one that moved under the pointer is another thought's. A click counts 2 or more only when it
+  // follows another at once and at the same place, so a press a moment later, or by a key, is taken.
+  async function press(event, id, act) {
+    if (event.detail > 1) return;
     pressed.current = document.activeElement;
     // Read before the request: thoughts a live event brings meanwhile are newer than its answer.
     const gen = store.get().gen;
@@ -118,8 +122,8 @@ const Card = memo(function Card({ thought, lit, watch }) {
       <div className="rd-acts">
         {whole && thought.here && thought.quote !== null && button(LABELS.passage, () => showPassage(id))}
         {whole && button(LABELS.reply, reply)}
-        {button(resolved ? LABELS.reopen : LABELS.resolve, () => press(id, resolved ? "reopen" : "resolve"))}
-        {whole && button(LABELS.dismiss, () => press(id, "dismiss"))}
+        {button(resolved ? LABELS.reopen : LABELS.resolve, (event) => press(event, id, resolved ? "reopen" : "resolve"))}
+        {whole && button(LABELS.dismiss, (event) => press(event, id, "dismiss"))}
         {resolved && button(unfolded ? LABELS.hide : LABELS.show, () => setUnfolded(!unfolded), { "aria-expanded": unfolded })}
       </div>
     </article>
@@ -234,7 +238,7 @@ export function Cards() {
   const undoable = undo !== null && gone.some((thought) => thought.id === undo.id);
   const quiet = read && !state.said && thoughts.length === 0;
   const restore = (id, label) => (
-    <button type="button" className="av-button" disabled={busy} onClick={() => press(id, "restore")}>{label}</button>
+    <button type="button" className="av-button" disabled={busy} onClick={(event) => press(event, id, "restore")}>{label}</button>
   );
 
   return (

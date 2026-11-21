@@ -128,6 +128,34 @@ describe("a press under way", () => {
   });
 });
 
+describe("a double click", () => {
+  const dismiss = (card) => within(card).getByRole("button", { name: "Dismiss" });
+
+  it("is one press, though its second click lands on the next card's button, and a press after it is taken", async () => {
+    const drawn = draw({ thoughts: [thought(), WHOLE] }, { press: { ok: true, thoughts: [DISMISSED, WHOLE], rev: "r2" } });
+    const [first, second] = cards(drawn.container);
+
+    // The answer to the first click is in before the second: the next card stands where the first one did.
+    await drawn.user.pointer([{ keys: "[MouseLeft]", target: dismiss(first) }, { keys: "[MouseLeft]", target: dismiss(second) }]);
+    expect([ids(drawn.container), drawn.api.press.mock.calls]).toEqual([[2], [[1, "dismiss"]]]);
+
+    // A click of its own a moment later, and a press by a key, which counts no clicks.
+    await drawn.user.click(dismiss(second));
+    dismiss(second).focus();
+    await drawn.user.keyboard("{Enter}");
+    expect(drawn.api.press.mock.calls).toEqual([[1, "dismiss"], [2, "dismiss"], [2, "dismiss"]]);
+  });
+
+  it.each([["Resolve", PRESSES[0][1]], ["Reopen", PRESSES[1][1]], ["Restore", PRESSES[3][1]], ["Undo", PRESSES[4][1]]])("takes no press of %s from its second click", async (name, held) => {
+    const drawn = draw(held, { press: REFUSAL });
+    if (name === "Restore") await drawn.user.click(drawn.getByText(/ dismissed$/));
+
+    await drawn.user.dblClick(drawn.getByRole("button", { name }));
+
+    expect(drawn.api.press).toHaveBeenCalledTimes(1);
+  });
+});
+
 describe("the focus after a press", () => {
   const RESOLVED = { ok: true, thoughts: [thought({ state: "resolved" }), WHOLE], rev: "r2" };
 

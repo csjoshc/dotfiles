@@ -336,7 +336,6 @@ def test_a_double_click_on_a_button_that_writes_writes_once(riddle, label):
     assert line(riddle, "alert") == ""
 
 
-@pytest.mark.xfail(strict=True, reason="bug: the second click of a double click on Dismiss lands on the card that moved into the first one's place and dismisses it too; a double click should write once")
 def test_a_double_click_on_dismiss_takes_one_card_though_the_next_moves_under_the_pointer(riddle):
     for text in ("Only on a sorted list.", "Sort it first, then."):
         riddle.say({"text": text, "quote": BINARY})
@@ -346,8 +345,12 @@ def test_a_double_click_on_dismiss_takes_one_card_though_the_next_moves_under_th
     press(riddle, "Dismiss", f'{CARD}[data-thought="1"]')
     # The answer is in before a hand has clicked twice: the second card stands where the first one did.
     riddle.wait(f"{SHOWN} === 1", "the first card to go")
-    riddle.page("mouse", "down")
-    riddle.page("mouse", "up")
+    # A browser counts the second click of a double click as 2. The driver's `mouse down` counts every
+    # click as a first one, which is a press of its own, so the second click is its `dblclick`: one click
+    # that counts 2, on the button that now stands under the pointer.
+    riddle.js('(document.addEventListener("click", (click) => { window.second = [click.detail, click.target.textContent]; }, true), true)')
+    riddle.page("dblclick", f'{CARD}[data-thought="2"] button:nth-of-type(4)')
+    assert riddle.js("window.second") == [2, "Dismiss"]
     states = lambda: [one["state"] for one in riddle.stored()["thoughts"]]
     posted = riddle.js("window.posts.length")
     wait_for(lambda: states().count("dismissed") == posted, "every press that was posted to be written")
