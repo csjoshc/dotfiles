@@ -1,8 +1,9 @@
 // The thought cards of a riddle note, in the margin's region: one card a thought, in the order of
 // their passages in the note. Narrow, the cards follow each other under the note. Wide, each
 // stands beside its passage, and is moved, never drawn anew, when the note's text or a card's own
-// height changes, so the focus inside a card stays where it is. A thought's words are riddle's
-// or the owner's and reach the page as text children; who spoke is the word a line starts with.
+// height changes. A card that arrives is drawn at its place among the others and no other card is
+// moved for it, so the keyboard stays on the button it is on. A thought's words are riddle's or
+// the owner's and reach the page as text children; who spoke is the word a line starts with.
 import "./Cards.css";
 
 import { memo, useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
@@ -182,17 +183,18 @@ const Card = memo(function Card({ thought, lit, watch, declined }) {
   );
 });
 
-// Puts each part of the margin where it stands and answers the cards' ids in the order of their
-// passages in the note; a card with no passage to stand by (a thought on the whole note, or words
-// that are gone with their lines) comes last. Narrow, the parts follow each other and nothing is
-// set. Wide, what is said above the cards starts level with the note's text, each card is at its
-// passage or under the part before it, and the dismissed list comes under the last card, or level
-// with the note's text when no part is before it: the setup bar is over what stands higher.
+// Puts each part of the margin where it stands and answers the ids of `thoughts`, the ones that
+// have a card, in the order of their passages in the note; one with no passage to stand by (a
+// thought on the whole note, or words that are gone with their lines) comes last. A thought whose
+// card is not drawn yet has its place in that order, and no part to put. Narrow, the parts follow
+// each other and nothing is set. Wide, what is said above the cards starts level with the note's
+// text, each card is at its passage or under the part before it, and the dismissed list comes under
+// the last card, or level with the note's text when no part is before it: the setup bar is over
+// what stands higher.
 function arranged(list, thoughts) {
-  const byId = new Map(thoughts.map((thought) => [String(thought.id), thought]));
-  const cards = [...list.querySelectorAll(":scope > .rd-card")]
-    .filter((el) => byId.has(el.dataset.thought))
-    .map((el) => ({ el, id: Number(el.dataset.thought), top: topOf(byId.get(el.dataset.thought)) }))
+  const drawn = new Map([...list.querySelectorAll(":scope > .rd-card")].map((el) => [el.dataset.thought, el]));
+  const cards = thoughts
+    .map((thought) => ({ el: drawn.get(String(thought.id)), id: thought.id, top: topOf(thought) }))
     .sort((one, other) => (one.top ?? Infinity) - (other.top ?? Infinity) || one.id - other.id);
   const ids = cards.map((card) => card.id);
   const region = list.parentElement;
@@ -213,7 +215,7 @@ function arranged(list, thoughts) {
   const start = box.top + scrollY + (parseFloat(frame.paddingTop) || 0);
   const parts = [
     ...(head ? [{ el: head, top: start }] : []),
-    ...cards.map((card) => ({ el: card.el, top: card.top ?? box.bottom + scrollY - room })),
+    ...cards.filter((card) => card.el).map((card) => ({ el: card.el, top: card.top ?? box.bottom + scrollY - room })),
     ...(foot ? [{ el: foot, top: start }] : []),
   ];
   const gap = parseFloat(getComputedStyle(list).rowGap) || 0;
@@ -250,8 +252,9 @@ export function Cards() {
 
   const arrange = useCallback(() => {
     if (!list.current) return;
-    const ids = arranged(list.current, store.get().thoughts);
-    setOrder((held) => (held.join() === ids.join() ? held : ids));
+    const held = store.get();
+    const ids = arranged(list.current, held.thoughts.filter((thought) => carded(thought, held.shown)));
+    setOrder((was) => (was.join() === ids.join() ? was : ids));
   }, [store]);
   // One observer for every part of the margin: a card that grows (a fold, a step, an image that
   // loads) moves the ones under it before the next paint.
@@ -262,7 +265,8 @@ export function Cards() {
   }, [observer]);
 
   // The thoughts changed, or the note's text was drawn again: placed before the page is painted.
-  useLayoutEffect(arrange, [arrange, thoughts, state.drawn]);
+  // And again when that changed the order: a card that is new is drawn then, and takes its room.
+  useLayoutEffect(arrange, [arrange, thoughts, shown, state.drawn, order]);
 
   // A resized window wraps the note's text anew, and a page that grew (the note's own images, the
   // bar above the note) moved every passage under what grew.
@@ -296,8 +300,8 @@ export function Cards() {
 
   // An answer whose card stands outside the window is fresh: the bar, which is always in view,
   // tells of it. Where its card stands is read once the card is in its place among the others
-  // (`order` has it): a new card is first drawn after them all, which may be where the owner
-  // reads, and the next drawing sorts it. An answer that has no card is not waited for.
+  // (`order` has it): a new card is drawn a drawing after its thought arrives. An answer that has
+  // no card is not waited for.
   useEffect(() => {
     if (!unplaced.current.length) return;
     const { top, bottom } = uncovered();
@@ -330,10 +334,13 @@ export function Cards() {
     return () => seen.disconnect();
   }, [store, fresh]);
 
+  // A card is drawn once its place among the others is known (`order` has it): it is put there, and
+  // no card is moved for it. An element that is moved in the page loses the focus, and though it is
+  // given back when the page is drawn, a screen reader says the button a second time.
   const rank = new Map(order.map((id, at) => [id, at]));
   const cards = thoughts
-    .filter((thought) => carded(thought, shown))
-    .sort((one, other) => (rank.get(one.id) ?? Infinity) - (rank.get(other.id) ?? Infinity) || one.id - other.id);
+    .filter((thought) => carded(thought, shown) && rank.has(thought.id))
+    .sort((one, other) => rank.get(one.id) - rank.get(other.id));
   const gone = thoughts.filter((thought) => !carded(thought, shown));
   // Undo is offered while the thought it would bring back is still dismissed.
   const undoable = undo !== null && gone.some((thought) => thought.id === undo.id);

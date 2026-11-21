@@ -1,6 +1,6 @@
 // The thought cards of a riddle note's margin, drawn alone: where the cards and the parts around them
 // stand, narrow and wide. What a card shows is in Cards.test.jsx, and what a press does in Cards2.test.jsx.
-import { act } from "@testing-library/react";
+import { act, within } from "@testing-library/react";
 
 import { Cards } from "./Cards.jsx";
 import { renderView, thought } from "./testing.jsx";
@@ -56,6 +56,42 @@ describe("where the cards stand", () => {
     act(() => store.send({ type: "doc", thoughts: [HELD[0], HELD[2]], thoughtsRev: "r1" }));
 
     expect(cards(container)).toEqual([second, first]);
+  });
+
+  it("has the keyboard on the button it was on after its card was moved, when the note's text swaps two passages", () => {
+    const boxes = structuredClone(NOTE_AT);
+    measured(boxes);
+    const { store, container } = draw({ thoughts: [HELD[0], HELD[2]] });
+    // The card that is moved is the one that stood first.
+    const resolve = within(cards(container)[0]).getByRole("button", { name: "Resolve" });
+    act(() => resolve.focus());
+
+    boxes["[data-sourcepos^='9:']"].top = 120;
+    act(() => store.send({ type: "doc", thoughts: [HELD[0], HELD[2]], thoughtsRev: "r1" }));
+
+    expect(ids(container)).toEqual([1, 3]);
+    expect(resolve).toHaveFocus();
+  });
+
+  // An element that is moved in the page loses the focus, in a browser and here, and React gives it
+  // back when it has drawn: the button is then focused a second time, which a screen reader says again.
+  it.each([["wide", 1024], ["narrow", 600]])("leaves the keyboard on its button when a thought arrives on a passage above that card: no card is moved for the new one (%s)", (_, width) => {
+    window.happyDOM.setViewport({ width, height: 768 });
+    measured(NOTE_AT);
+    const { store, container } = draw({ thoughts: [HELD[2], HELD[0]] });
+    const lower = cards(container)[1];
+    const reply = within(lower).getByRole("button", { name: "Reply" });
+    act(() => reply.focus());
+    let again = 0;
+    reply.addEventListener("focus", () => { again += 1; });
+
+    // riddle says a thought on words between the two passages: its card goes between the two cards.
+    act(() => store.send({ type: "thoughts", thoughts: [HELD[2], HELD[0], HELD[3]], rev: "r2" }));
+
+    expect(ids(container)).toEqual([3, 4, 1]);
+    expect(cards(container)[2]).toBe(lower);
+    expect(reply).toHaveFocus();
+    expect(again).toBe(0);
   });
 
   it("is beside its passage on a wide window, or under the part before it, with the dismissed under the last card", () => {

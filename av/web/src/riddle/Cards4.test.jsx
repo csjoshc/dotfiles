@@ -191,8 +191,8 @@ describe("an answer whose card is outside the window", () => {
     const held = thought();
     const { store, container } = draw([held]);
 
-    // riddle says a thought of its own on the paragraph above: its card is first drawn after the
-    // others, and then stands before them.
+    // riddle says a thought of its own on the paragraph above: its card stands before the other,
+    // and is drawn a drawing after the thought arrives.
     arrive(store, [held, thought({ id: 3, lines: "3", quote: "two-word query" })]);
 
     expect(ids(container)).toEqual([3, 1]);
