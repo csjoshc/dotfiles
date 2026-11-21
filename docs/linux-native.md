@@ -204,7 +204,7 @@ Each slice stands alone: the files the host gets, the commands that install them
 Install them in the order of the sections.
 Slices 1, 2 and 4 can be installed over the tailnet; the hardware watchdog is installed last, with someone at the board, and never remotely.
 Root must not load a file the login account can write, so every file is a root-owned copy made with `sudo install`, never a link into the checkout.
-Every install block ends with `sync`: in the emulated machine a reset half a minute after an install left the two files installed last empty.
+Every install block ends with `sync`: on the emulated machine described below a reset half a minute after an install left the two files installed last empty.
 The `linux-deadman` row in `dt` appears once any one of these files is installed, so a host with half of them shows what is left, in install order.
 For each file it reports a missing copy, a copy that differs from the repo after a pull or is a link, and a setting that is not in effect, each with the command that repairs it.
 
@@ -252,7 +252,7 @@ Two files, each useful without the other.
 The size is a ceiling on what is stored before compression, and an empty device costs nothing.
 The file is a drop-in: the generator's manual page in the package, `zram-generator.conf(5)`, lists `/etc/systemd/zram-generator.conf.d/*.conf` in 24.04 (1.1.2-3) and 26.04 (1.2.1-2).
 The package's own file stays untouched: in 24.04 it is the conffile `/etc/systemd/zram-generator.conf`, in 26.04 it is `/usr/lib/systemd/zram-generator.conf`.
-Installing the package can already turn on a device of its default size, which is also half of the RAM on this host: on the emulated machine (26.04) it was on right after the install in one of two tries.
+Installing the package can already turn on a device of its default size, which is also half of the RAM on this host: on the emulated machine (26.04, generic kernel, not the Pi's) it was on right after the install in one of two tries.
 A drop-in that set a quarter of the RAM took effect there after the restart, so the directory is read.
 The restart is what makes the device follow the file: on the emulated machine (26.04, generic kernel) a changed size took effect after `restart` and not after `start`, and swap was on again afterwards.
 The restart swaps the device off first, so everything that was swapped out returns to RAM: run it when memory is not tight.
@@ -351,7 +351,7 @@ Ubuntu Server runs unattended upgrades by default.
 - Firmware: `linux-firmware`, which covers `linux-firmware-raspi`, and the Pi's bootloader EEPROM, `rpi-eeprom`.
 - What writes or loads the boot files: `flash-kernel`, `piboot-try`, `u-boot-`, `grub`, `shim`, `initramfs-tools` and `dracut`.
 
-Every name exists in the Ubuntu 26.04 arm64 package index, and all but `piboot-try`, which was not looked up there, in the 24.04 one.
+Every name exists in the Ubuntu 26.04 arm64 package index; the 24.04 index has all of them except `piboot-try`.
 That the `raspi` names are the ones installed on the board is not verified: `dpkg -l 'linux-*' flash-kernel rpi-eeprom` there shows them.
 The file takes effect when it is installed: apt reads it on the next run, and the name sorts after `50unattended-upgrades`.
 The row reads `apt-config dump` and reports an `Automatic-Reboot` that is not `false` or a held name that is missing, either of which means another apt file overrides this one.
@@ -409,7 +409,7 @@ PID 1 blocks without pinging in two places: at boot, where the watchdog is armed
 There is no backoff.
 A boot whose generators and unit load take longer than the margin, for example on a USB SSD that is failing, is reset and tried again forever, where without the watchdog it would have come up slowly.
 This is the one way this change can make the machine less reachable than doing nothing.
-The emulated machine, which runs several times slower than a real one, needed 15 seconds for one `daemon-reload` while idle; the board's own figure is what [the drill](#7-the-drill) measures before the watchdog goes in.
+The emulated machine (generic kernel, not the Pi's), which runs several times slower than a real one, needed 15 seconds for one `daemon-reload` while idle; the board's own figure is what [the drill](#7-the-drill) measures before the watchdog goes in.
 
 Do not change the 15 seconds without a test on the board.
 The Pi's chip counts 20 bits of 1/65536 second, just under 16 seconds.
@@ -445,7 +445,7 @@ Boot, remove the drop-in as above, and take the option out again.
 
 Run this on the Pi before a trip, with someone next to it, in this order.
 Start with `dt` showing no problem in `linux-deadman`, `linux-watchdog`, `linux-tailscale`, `linux-paseo` and `linux-rex`, then run `sync`.
-A file written less than a minute before a reset can come back empty: on the emulated machine that happened to the two files installed last, and `dt` reported them as copies that differ.
+A file written less than a minute before a reset can come back empty: on the emulated machine (generic kernel, not the Pi's) that happened to the two files installed last, and `dt` reported them as copies that differ.
 After each step wait for the host to answer `ssh pi-400 uptime` from another machine before the next one.
 No step has been run on the board yet; the times are what the settings say, not measurements.
 Steps 1 to 6 run before the hardware watchdog is installed.
@@ -484,11 +484,11 @@ Steps 1 to 6 run before the hardware watchdog is installed.
 8. **Install the hardware watchdog and reboot once.** Not yet run on the board.
    Run the [install block](#6-hardware-watchdog), then `sudo reboot`, and stay at the board.
    The Pi must come back and stay up.
-   Confirm with `journalctl -b -g 'hardware watchdog'`, which must show `Using hardware watchdog /dev/watchdog0` (the text is from `watchdog.c` in systemd's source, and the emulated machine logged it), with `cat /sys/class/watchdog/watchdog0/state` (`active`), and with `dt`.
+   Confirm with `journalctl -b -g 'hardware watchdog'`, which must show `Using hardware watchdog /dev/watchdog0` (the text is from `watchdog.c` in systemd's source, and the emulated machine, on its generic kernel, logged it for its own, different watchdog device), with `cat /sys/class/watchdog/watchdog0/state` (`active`), and with `dt`.
    Do not leave until one clean boot with the watchdog armed has been seen; if the Pi resets in a loop, turn the watchdog off as [that section](#6-hardware-watchdog) says.
 9. **PID 1 frozen.** Not yet run on the board.
    Run `echo 1 | sudo tee /sys/fs/cgroup/init.scope/cgroup.freeze`, which stops PID 1 so that nothing pings the watchdog.
-   The board must reset 7.5 to 15 seconds later with no shutdown (16 seconds from the command on the emulated machine, a different watchdog device), boot, and answer Tailscale SSH.
+   The board must reset 7.5 to 15 seconds later with no shutdown (16 seconds from the command on the emulated machine: generic kernel, a different watchdog device from the Pi's chip), boot, and answer Tailscale SSH.
    Confirm with `uptime`; a board that is still up after a minute has no working watchdog, and `echo 0 | sudo tee /sys/fs/cgroup/init.scope/cgroup.freeze` lets PID 1 run again.
 
 What still cannot be recovered from afar: a boot that fails every time, a dead disk, a node key that expired unseen, and a home network or power that stays down.

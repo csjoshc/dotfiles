@@ -120,6 +120,14 @@ def test_row_appears_once_any_one_file_is_installed(host: Deadman, only: str) ->
     assert (result.returncode, result.stdout, result.stderr) == (0, "", "")
 
 
+def test_row_appears_when_the_only_installed_file_is_a_link_to_nothing(host: Deadman) -> None:
+    for source in FILES:
+        host.copy(source).unlink()
+    host.copy(PANIC).symlink_to(host.root / "gone")
+    result = host.run("linux-deadman-installed")
+    assert (result.returncode, result.stdout, result.stderr) == (0, "", "")
+
+
 def test_a_half_applied_host_lists_every_file_that_is_left_in_install_order(host: Deadman) -> None:
     for source in FILES:
         if source != PANIC:
