@@ -303,6 +303,22 @@ def test_another_plans_epic_gets_none_of_this_settles_writes(root, bd, capsys):
 
 
 @pytest.mark.pure
+def test_a_step_on_another_plans_bead_does_not_happen(root, bd, capsys):
+    """A ticket file copied from a recut plan names that plan's bead. A dispatch's claim, a record's
+    note and a land's close all go through `bead_steps`, which writes only under this plan's epic."""
+    other = beads_steps.epic(bd, ".agent-local/plan/other/task-sequence.md", "Other plan").bead
+    foreign = beads_steps.ticket(bd, other, f"{TICKETS}a.md", "Other a").bead
+    edit(ticket(root, "a"), "Stage: NEW", f"Stage: NEW\nBead: {foreign}")
+    facts = drive(root)
+    named = next(one for one in facts.tickets if one.fields.get("Bead") == foreign)
+    before = bd.export()
+    for step in (("claim",), ("note", "FAILED: no"), ("close", "landed abc on feature")):
+        assert not todo.bead_steps(facts, named, foreign, step)
+    assert bd.export() == before
+    assert capsys.readouterr().err.count("the bead is not under this plan's epic") == 3
+
+
+@pytest.mark.pure
 def test_beads_under_two_parents_stop_the_sync(root, bd, capsys):
     """One bead under this plan's epic and one under another's: there is no one epic to work from,
     so the settle warns once and writes nothing."""

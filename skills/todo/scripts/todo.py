@@ -1908,12 +1908,25 @@ def bead_steps(facts: Facts, ticket: Ticket, bead: str, *steps: tuple[str, ...])
         bead_warning(ticket.id, steps[0][0], "the ticket records no Bead")
         return False
     run = tracker(facts.primary)
+    if not_this_plans(facts, run, bead):
+        bead_warning(ticket.id, steps[0][0], "the bead is not under this plan's epic")
+        return False
     for name, *texts in steps:
         did = getattr(projection(), name)(run, bead, *texts)
         if not did.happened:
             bead_warning(ticket.id, name, did.reason)
             return False
     return True
+
+
+def not_this_plans(facts: Facts, run: Any, bead: str) -> bool:
+    """Whether the tracker holds `bead` under another plan's epic: a ticket file copied from a recut plan
+    still names that plan's bead, and no verb writes to it. A bead the tracker does not hold, or one with
+    no parent, is the step's own to answer for."""
+    parent = projection().look(run, [bead]).beads.get(bead, {}).get("parent")
+    held = projection().look(run, [parent]).beads.get(parent) if parent else None
+    spec = os.path.relpath(facts.dag, facts.primary)
+    return held is not None and (held.get("spec_id") != spec or held.get("issue_type") != "epic")
 
 
 def plan_epic(run: Any, spec: str) -> Any:
