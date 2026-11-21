@@ -1,6 +1,144 @@
-// The Board view. A stub: one card for each task the filter leaves, in board order.
-import { Card } from "./Card.jsx";
+// The Board view: five state columns of the tasks the filter leaves, split into epic lanes when the
+// grouping asks, with the loose lane last and always drawn, a quick-add at the top of its To do, a
+// selection bar while a task is selected, and a no-match line when the filter leaves nothing.
+import { useLayoutEffect, useMemo, useRef, useState } from "react";
+import * as api from "../api.js";
+import { NONE, lanes, related } from "../state/selectors.js";
+import { select, taskOf } from "../state/store.js";
+import { Lane } from "./Lane.jsx";
+import "./BoardView.css";
 
-export function BoardView({ tasks, dispatch }) {
-  return tasks.map((task) => <Card key={task.uid} task={task} dispatch={dispatch} />);
+const EMPTY_CHAIN = { needs: new Set(), dependents: new Set() };
+// The loose lane when no task is loose: it is drawn even empty, so the columns and the quick-add
+// stand on an empty board too.
+const LOOSE = { key: NONE, title: "No epic", done: 0, total: 0, fraction: 0, tasks: [] };
+
+function QuickAdd({ repos, filter }) {
+  const [text, setText] = useState("");
+  const [error, setError] = useState("");
+  const sending = useRef(false);
+  // The repo filter's repo, else the board's first: the repo the create posts to.
+  const repo = filter || repos[0]?.key || "";
+  const name = repos.find((each) => each.key === repo)?.name ?? repo;
+  const submit = async () => {
+    const title = text.trim();
+    if (!title || sending.current) return;
+    sending.current = true;
+    const answer = await api.post("/create", { repo, title });
+    sending.current = false;
+    if (answer.done) {
+      setText("");
+      setError("");
+    } else {
+      setError(answer.said || "Nothing was created");
+    }
+  };
+  return (
+    <div className="quick-add">
+      <input
+        id="col-todo-quickadd-input"
+        type="text"
+        value={text}
+        placeholder={`Add a task to ${name}`}
+        aria-label={`Add a task to ${name}`}
+        onChange={(event) => setText(event.target.value)}
+        onKeyDown={(event) => {
+          if (event.key === "Enter" && !event.nativeEvent.isComposing) {
+            event.preventDefault();
+            void submit();
+          }
+        }}
+      />
+      {error && (
+        <p id="col-todo-quickadd-error" role="alert">
+          {error}
+        </p>
+      )}
+    </div>
+  );
+}
+
+function SelectionBar({ task, chain, dispatch }) {
+  const needs = chain.needs.size;
+  const dependents = chain.dependents.size;
+  return (
+    <div id="selection-bar">
+      <code>{task.id}</code>
+      <span>
+        {needs} prerequisite{needs === 1 ? "" : "s"} · {dependents} dependent{dependents === 1 ? "" : "s"}
+      </span>
+      <button type="button" id="selection-bar-clear" onClick={() => dispatch(select(null))}>
+        Clear
+      </button>
+    </div>
+  );
+}
+
+export function BoardView({ state, dispatch, tasks, now }) {
+  const canvas = useRef(null);
+  // The scroller the virtual columns render against: the board view's own element.
+  const [scrollParent, setScrollParent] = useState(null);
+  useLayoutEffect(() => {
+    setScrollParent(canvas.current?.closest(".board-view") ?? null);
+  }, []);
+
+  const all = state.tasks;
+  const { group, selected, epics, repos, filters } = state;
+  const chain = useMemo(() => (selected ? related(all, selected) : EMPTY_CHAIN), [all, selected]);
+  const linked = useMemo(() => new Set([...chain.needs, ...chain.dependents]), [chain]);
+  const entries = useMemo(() => new Map(epics.map((entry) => [entry.key, entry])), [epics]);
+  const repoNames = useMemo(() => new Map(repos.map((repo) => [repo.key, repo.name])), [repos]);
+  const rows = useMemo(() => {
+    if (group !== "epic") return [{ key: "", title: "", done: 0, total: 0, fraction: 0, tasks }];
+    const found = lanes(tasks, epics, all);
+    if (!found.some((lane) => lane.key === NONE)) found.push(LOOSE);
+    return found;
+  }, [group, tasks, epics, all]);
+  const selectedTask = selected ? taskOf(state, selected) : null;
+
+  return (
+    <div
+      className={`board-canvas${selected ? " selecting" : ""}`}
+      ref={canvas}
+      onKeyDown={(event) => {
+        // Esc removes the selection, as Clear does; the drawer stays open.
+        if (event.key === "Escape" && selected) dispatch(select(null));
+      }}
+    >
+      {rows.map((lane) => {
+        const entry = entries.get(lane.key);
+        // The repo filter's bead of the epic when it has one there, else the first of its uids.
+        const at = entry ? entry.repos.indexOf(filters.repo) : -1;
+        const epicUid = entry ? (entry.uids[at >= 0 ? at : 0] ?? null) : null;
+        // The lane's ids come from the epic's own bead: the first of its uids, whatever the filter.
+        const epicShort = entry ? taskOf(state, entry.uids[0])?.short : undefined;
+        return (
+          <Lane
+            key={lane.key || "flat"}
+            lane={lane}
+            grouped={group === "epic"}
+            entry={entry}
+            epicUid={epicUid}
+            epicShort={epicShort}
+            repoNames={repoNames}
+            dispatch={dispatch}
+            now={now}
+            chain={chain}
+            linked={linked}
+            selected={selected}
+            scrollParent={scrollParent}
+            quickAdd={
+              lane.key === "" || lane.key === NONE ? <QuickAdd repos={repos} filter={filters.repo} /> : null
+            }
+          />
+        );
+      })}
+      {tasks.length === 0 && all.length > 0 && (
+        <p id="board-no-match" className="board-state">
+          No task matches the filter.
+        </p>
+      )}
+      {selectedTask && <SelectionBar task={selectedTask} chain={chain} dispatch={dispatch} />}
+    </div>
+  );
 }
