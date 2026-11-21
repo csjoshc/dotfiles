@@ -180,6 +180,10 @@ export function Bar() {
     // A turn that is full takes no more and says so: the text stays, to be added once there is room.
     if (!store.get().drafts.some((one) => one.id === id)) return FULL;
     empty(field.current);
+    // What the status says of a text or a passage over av's cap was about the one before this.
+    const { status } = store.get();
+    const over = [words.textOver(limits.text), words.quoteOver(limits.args.riddle.selection)];
+    if (over.includes(status)) store.send({ type: "say", status: "" });
     return "";
   };
 

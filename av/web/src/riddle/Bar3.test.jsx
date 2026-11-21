@@ -81,6 +81,37 @@ describe("what the bar takes back", () => {
     expect(queryByRole("alert")).not.toHaveTextContent("This turn is full");
   });
 
+  it.each([
+    ["a text", { ...LIMITS, text: 5 }, { kind: "note" }, "123456", "This message is over 5 characters. Shorten it."],
+    ["a passage", { ...LIMITS, args: { riddle: { ...LIMITS.args.riddle, selection: 18 } } }, PASSAGE, "Why?", "This passage is over 18 characters. Select less."],
+  ])("takes back that %s was over av's cap once Add takes the text, and leaves what another view said", async (_what, limits, target, text, sentence) => {
+    const { store, user, field, add, getByRole } = bar({ limits, state: { target }, keptText: text });
+    await user.click(add);
+    expect(getByRole("status")).toHaveTextContent(sentence);
+    // Shortened by a character, and on the whole note: now av would take it.
+    act(() => store.send({ type: "untarget" }));
+    await user.type(field, "{Backspace}");
+    await user.click(add);
+
+    expect(store.get().drafts.map((one) => one.text)).toEqual([text.slice(0, -1)]);
+    expect(getByRole("status")).toBeEmptyDOMElement();
+    act(() => store.send({ type: "say", status: "Copied." }));
+    await user.type(field, "more");
+    await user.click(add);
+    expect(getByRole("status")).toHaveTextContent("Copied.");
+  });
+
+  it("takes back that a text was over av's cap when Send takes the shortened text, though its turn gets no answer", async () => {
+    const { user, field, send, getByRole } = bar({ limits: { ...LIMITS, text: 5 }, keptText: "123456" });
+    await user.click(send());
+    expect(getByRole("status")).toHaveTextContent("This message is over 5 characters. Shorten it.");
+    await user.type(field, "{Backspace}");
+    await user.click(send());
+
+    expect(getByRole("status")).toBeEmptyDOMElement();
+    expect(getByRole("alert")).toHaveTextContent(UNANSWERED);
+  });
+
   it("says nothing of a lost answer when the page heard, while the turn was under way, that it was filed", async () => {
     const server = later();
     const { store, user, send, queryByRole, queryAllByRole } = bar({ state: { drafts: [draft(1)] }, api: { turn: server.asked } });
