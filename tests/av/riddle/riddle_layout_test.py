@@ -269,8 +269,8 @@ def test_a_manifest_no_build_wrote_never_ends_a_notes_page(what, servers, tmp_pa
     made = Page(body.decode())
     assert (status, made.frame()) == (200, FRAME) and b"<h1>Search rewrite</h1>" in body
     assert made.held["rd-margin"] == NOT_BUILT and made.named("link") == [] and b"/web/" not in body
-    # The deep one is no entry whether this Python's parser gives up on it or reads it, as a list.
-    assert what != "nested too deep" or riddle_web.entry() is None
+    # None is an entry: a name no address carries, and the deep one whether this Python's parser gives up on it or reads it, as a list.
+    assert riddle_web.entry() is None
 
 
 @needs_cmark

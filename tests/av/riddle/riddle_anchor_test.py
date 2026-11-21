@@ -170,15 +170,48 @@ def test_a_quote_with_no_letter_is_found_by_its_characters():
     assert anchor.find(thumbs, across.words) == across
 
 
+# A note of signs. Each sign of SIGNS stands in it, and none shows by itself as a picture or a symbol:
+# punctuation, a soft hyphen, a zero-width space, a combining accent, the selector of the heart, the
+# joiner of the coder, the tone of the thumb, and a key cap whose base is punctuation.
+SIGNED = [
+    Block("3", "Ship it 👍🏽 on Friday. We ❤\ufe0f speed, the team 👩\u200d💻 agrees... cafe\u0301 first;"),
+    Block("5", "soft\u00adhyphen and zero\u200bwidth (see above). Press #\ufe0f\u20e3 to end."),
+]
+SIGNS = [".", "...", ").", ";", "\u00ad", "\u200b", "\u0301", "\ufe0f", "\u200d", "\U0001f3fd", "#\ufe0f\u20e3", ". \u200d\ufe0f", " \n\t"]
+
+
+@pytest.mark.parametrize("quote", SIGNS, ids=[ascii(sign) for sign in SIGNS])
+def test_a_quote_of_signs_that_show_nothing_by_themselves_stands_nowhere(quote):
+    assert all(sign in SIGNED[0].text + SIGNED[1].text for sign in quote if not sign.isspace())  # each is in the note
+    assert anchor.find(SIGNED, quote) is None
+    assert anchor.find(SIGNED, quote, "3") is None
+
+
+def test_an_emoji_is_found_with_the_rest_of_its_character():
+    # Quoted as its base alone, each is found as the note has it: with its tone, its selector, and what it is joined to.
+    assert anchor.find(SIGNED, "👍") == Found("3", "👍🏽")
+    assert anchor.find(SIGNED, "❤") == Found("3", "❤\ufe0f")
+    assert anchor.find(SIGNED, "👩") == Found("3", "👩\u200d💻")
+    # What was found is found again, on its lines.
+    for quote in ("👍", "❤", "👩"):
+        found = anchor.find(SIGNED, quote)
+        assert found is not None and anchor.find(SIGNED, found.words, found.lines) == found, quote
+    # The rest of a character is looked for in its own block alone.
+    ends = [Block("7", "Fine 👍"), Block("8", "🏽 then")]
+    assert anchor.find(ends, "👍") == Found("7", "👍")
+
+
 # The cases the page's rule is held to as well: tests/av/riddle/client/quote.test.mjs reads the same
-# file. Each text is one block, on the line of its number. A case with a `prefix` has the text that
-# stood before the quote when it was selected, and both sides look in all the texts.
+# file. Each text is one block, on the line of its number. One given as a list is a block that markup
+# cuts into text nodes: the page looks in the nodes, and the server reads the block's text whole. A
+# case with a `prefix` has the text that stood before the quote when it was selected, and both sides
+# look in all the texts.
 SHARED = json.loads((Path(__file__).parent / "client" / "quote_cases.json").read_text())
 
 
 @pytest.mark.parametrize("case", SHARED, ids=[case["why"] for case in SHARED])
 def test_the_server_finds_what_the_page_finds(case):
-    blocks = [Block(f"{line}", text) for line, text in enumerate(case["texts"], 1)]
+    blocks = [Block(f"{line}", text if isinstance(text, str) else "".join(text)) for line, text in enumerate(case["texts"], 1)]
     found = anchor.find(blocks, case["quote"], prefix=case.get("prefix", ""))
     assert (found and [found.lines, found.words]) == case["found"]
 

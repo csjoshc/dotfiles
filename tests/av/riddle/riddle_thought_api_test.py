@@ -121,6 +121,37 @@ def test_a_refusal_is_an_answer_with_its_kind(servers, note, tmp_path, monkeypat
     assert list(tmp_path.glob("*.riddle.json")) == []
 
 
+# A note that writes each of SIGNS: punctuation, a soft hyphen, a zero-width space, a combining accent, the
+# selector of the heart, the joiner of the coder and the tone of the thumb. None shows by itself as a picture
+# or a symbol, so a quote of them alone marks no passage (riddle/anchor.py).
+SIGNED = (
+    "---\nriddle:\n  goal: Decide by Friday\n---\n\n# Plan\n\n"
+    "Ship it 👍🏽 on Friday. We ❤\ufe0f speed, the team 👩\u200d💻 agrees... cafe\u0301 first;\n"
+    "soft\u00adhyphen and zero\u200bwidth (see above).\n"
+)
+SIGNS = [".", "...", ").", "\u00ad", "\u200b", "\u0301", "\ufe0f", "\u200d", "\U0001f3fd"]
+
+
+def test_a_thought_under_signs_alone_is_refused_and_an_emoji_is_stored_whole(servers, note, opened):
+    note.write_text(SIGNED)
+    told = opened(note)
+    assert all(sign in SIGNED for sign in SIGNS)
+
+    refusals = {sign: post(servers, note, "say", answer={"text": ASKS, "quote": sign}) for sign in SIGNS}
+
+    # Each would stand at its first place in the note: the first full stop, or inside the thumb. It is refused
+    # as words the note does not hold are, nothing is stored, and the page is told nothing.
+    not_there = {"ok": False, "kind": "invalid", "said": "launch.md: the quote is not in the note: copy the words from the note"}
+    assert refusals == dict.fromkeys(SIGNS, not_there)
+    assert list(note.parent.glob("*.riddle.json")) == [] and list(told.queue) == []
+
+    # An emoji quoted as its base alone is stored as the note has it, tone and joined picture too: a mark on
+    # it ends after the character, not inside it.
+    for base in ("👍", "👩"):
+        assert post(servers, note, "say", answer={"text": ASKS, "quote": base})["ok"] is True
+    assert [(one["quote"], one["lines"]) for one in stored(note)[0]["thoughts"]] == [("👍🏽", "8-9"), ("👩\u200d💻", "8-9")]
+
+
 def test_a_malformed_call_is_refused_before_any_act(servers, note, monkeypatch):
     post(servers, note, "say", answer={"text": ASKS, "quote": SHOWN})  # thought 1, for a reply to reach
     before = kept_file(note)
