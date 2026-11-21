@@ -8,10 +8,13 @@ skips.
 """
 
 import json
+import threading
+import time
+from types import SimpleNamespace
 
 import pytest
 from avlib import act, views
-from avlib.routes import board_events, board_repos
+from avlib.routes import board_events, board_repos, shell
 from browser_support import AGENT_BROWSER, wait_for
 
 pytestmark = [pytest.mark.e2e, pytest.mark.skipif(not AGENT_BROWSER, reason="missing: agent-browser")]
@@ -22,6 +25,28 @@ def _looked(monkeypatch):
     """The look listener `serve` appends to act's LOOKED hooks. The listeners this file runs under
     never call `serve`, so a create's refresh would settle to LOOKED with no one publishing it."""
     monkeypatch.setattr(act.hooks, "LOOKED", [*act.hooks.LOOKED, board_events.looked])
+
+
+@pytest.fixture()
+def held_create():
+    """The /create route's answer held back until `release()`: `seen` is each body the page posted,
+    in order. A create held this way is out while the test drives the dialog."""
+    seen: list[dict] = []
+    gate = threading.Event()
+    route = shell._POSTS["/create"]
+
+    def answer(row, body):
+        seen.append(body)
+        gate.wait(30)
+        return route(row, body)
+
+    # A straight swap with its own restore: monkeypatch's undo would undo the seed's patches too.
+    shell._POSTS["/create"] = answer
+    try:
+        yield SimpleNamespace(seen=seen, release=gate.set)
+    finally:
+        gate.set()
+        shell._POSTS["/create"] = route
 
 
 def _js(page, script: str):
@@ -63,7 +88,13 @@ def _note(page, element_id: str) -> str:
 
 
 def _open_dialog(page) -> None:
-    """Open New task from the header and wait for its title field, which focus starts in."""
+    """Open New task from the header once the board's repos are in — the tool is off until the board's
+    first answer, and a press before it opens nothing — and wait for its title field, which focus
+    starts in."""
+    wait_for(
+        lambda: _js(page, "window.__board ? window.__board.getState().repos.length > 0 : false"),
+        "the board's repos",
+    )
     page("click", "#header-new-task")
     wait_for(lambda: _in_page(page, "new-task-title"), "the dialog's title")
 
@@ -289,3 +320,80 @@ def test_focus_returns_to_new_task(board_at):
             page("press", "Escape")
         wait_for(lambda: not _in_page(page, "new-task-dialog"), f"{how} to close the dialog")
         wait_for(lambda: _focused(page) == "header-new-task", f"focus back on New task after {how}")
+
+
+def test_a_reopened_dialog_does_not_create_twice(board_at, seeded, held_create):
+    seed = seeded()
+    page, _ = board_at()
+    _open_dialog(page)
+    page("fill", "#new-task-title", "Once, across a closed dialog")
+    page("focus", "#new-task-title")
+    page("press", "Enter")
+    wait_for(lambda: len(held_create.seen) == 1, "the create to reach the server")
+    page("press", "Escape")
+    wait_for(lambda: not _in_page(page, "new-task-dialog"), "Esc to close the dialog")
+
+    _open_dialog(page)
+    button = "document.getElementById('new-task-create')"
+    # A create is still out: the reopened dialog reads pending, and its Enter files no second.
+    assert _js(page, f"{button}.getAttribute('aria-busy')") == "true"
+    assert "Creating" in _js(page, f"{button}.textContent")
+    page("focus", "#new-task-title")
+    page("press", "Enter")
+    _beat(page)
+    assert len(held_create.seen) == 1
+
+    held_create.release()
+    made = lambda: [v for v in _tasks() if v["title"] == "Once, across a closed dialog"]
+    wait_for(lambda: made(), "the task in the tracker")
+    assert len(made()) == 1 and len(_creates(seed)) == 1
+    # The draft is filed: the next open starts blank.
+    _open_dialog(page)
+    assert _field(page, "new-task-title") == ""
+
+
+def test_a_composition_key_never_creates(board_at, seeded):
+    seed = seeded()
+    page, _ = board_at()
+    _open_dialog(page)
+    page("fill", "#new-task-title", "a key of a composition")
+    # Safari ends a composition with a keydown of the key code 229, whatever isComposing says.
+    _js(
+        page,
+        "document.getElementById('new-task-title').dispatchEvent("
+        "new KeyboardEvent('keydown', {key: 'Enter', keyCode: 229, isComposing: false, bubbles: true})); 'sent'",
+    )
+    _beat(page)
+    assert _creates(seed) == []
+    assert _field(page, "new-task-title") == "a key of a composition"
+    assert _in_page(page, "new-task-dialog")
+
+
+def test_a_cut_title_says_so(board_at):
+    page, _seed = board_at()
+    _open_dialog(page)
+    _plan_landed(page)
+    page("fill", "#new-task-title", "x" * (act.TITLE_CAP + 20))
+    assert len(_field(page, "new-task-title")) == act.TITLE_CAP
+    assert _js(page, "document.getElementById('new-task-title').getAttribute('maxlength')") == str(act.TITLE_CAP)
+    note = wait_for(lambda: _note(page, "new-task-title-cap"), "the line under the title naming the limit")
+    assert str(act.TITLE_CAP) in note and "characters" in note
+
+
+def test_the_helper_waits_for_the_board(board_at, monkeypatch):
+    """The board's first answer held six seconds — the read both the stream's snapshot and board.json
+    make waits from the first ask — and the helper that opens the dialog still opens it: it waits
+    for the repos before it presses New task."""
+    collected = board_repos._collected
+    until: list[float] = []
+
+    def held(project):
+        if not until:
+            until.append(time.monotonic() + 6)
+        time.sleep(max(0, until[0] - time.monotonic()))
+        return collected(project)
+
+    monkeypatch.setattr(board_repos, "_collected", held)
+    page, _seed = board_at()
+    _open_dialog(page)
+    assert _in_page(page, "new-task-dialog")

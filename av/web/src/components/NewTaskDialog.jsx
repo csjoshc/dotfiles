@@ -13,6 +13,11 @@ import "./NewTaskDialog.css";
 // again each time: they follow the filter and the plan, never a stale choice.
 const draft = { title: "", details: "" };
 
+// A create is out of whichever open of the dialog sent it — the guard belongs to the create, not to
+// the dialog instance, so a reopened dialog reads it as pending and files no second. `told` keeps
+// the open dialog's pending sign in step when the create lands or is refused.
+const out = { create: false, told: new Set() };
+
 // Scroll a new card into view once it is drawn: it lands through the board's live event after the
 // dialog has closed, so a mutation observer is the place that sees it. Nothing scrolls if the card
 // never arrives — a create the board loses still leaves the card where it would have been seen.
@@ -39,7 +44,6 @@ const bringIntoView = (bead) => {
 
 export function NewTaskDialog({ state, dispatch }) {
   const titleRef = useRef(null);
-  const busy = useRef(false); // a create is out: a second press files nothing
   const [repo, setRepo] = useState(() => state.filters.repo || state.repos[0]?.key || "");
   const [title, setTitle] = useState(draft.title);
   const [details, setDetails] = useState(draft.details);
@@ -47,7 +51,15 @@ export function NewTaskDialog({ state, dispatch }) {
   const [harness, setHarness] = useState("");
   const [titleNote, setTitleNote] = useState("");
   const [said, setSaid] = useState(""); // the server's sentence, on a refusal or no answer
-  const [sending, setSending] = useState(false);
+  const [sending, setSending] = useState(out.create);
+
+  // The pending sign follows the create, which a reopen may not have sent: `out` tells the opens
+  // when a create goes out and when it lands.
+  useEffect(() => {
+    const tell = () => setSending(out.create);
+    out.told.add(tell);
+    return () => out.told.delete(tell);
+  }, []);
 
   // The plan — the agents and the caps — once, as the dialog opens: the repo the ask names is the
   // one the dialog opened on, and its offers do not change while the dialog is open.
@@ -72,11 +84,13 @@ export function NewTaskDialog({ state, dispatch }) {
     return () => {
       live = false;
     };
-    // `repo` at open is the ask; a change of it asks nothing again, so it is not a dep.
+    // `repo` is the ask, and a change of it asks for that repo's plan again: it is a dep.
   }, [repo]);
 
   const titleCap = plan?.caps.title;
   const detailsCap = plan?.caps.details;
+  // The title is cut at the cap; at it a line under the field says what it is.
+  const atCap = titleCap !== undefined && title.length >= titleCap;
   // The details keep every character; over the cap they say so and Create waits.
   const overCap = detailsCap !== undefined && details.length > detailsCap;
 
@@ -94,12 +108,12 @@ export function NewTaskDialog({ state, dispatch }) {
       titleRef.current?.focus();
       return;
     }
-    if (busy.current || overCap) return;
-    busy.current = true;
-    setSending(true);
+    if (out.create || overCap) return;
+    out.create = true;
+    out.told.forEach((tell) => tell());
     const answer = await api.post("/create", { repo, title: name, details, harness });
-    busy.current = false;
-    setSending(false);
+    out.create = false;
+    out.told.forEach((tell) => tell());
     if (!answer.done) {
       setSaid(answer.said || "Nothing was created");
       return;
@@ -110,16 +124,22 @@ export function NewTaskDialog({ state, dispatch }) {
     close();
   };
 
-  // Enter in the title is Create, unless an IME is still composing the half-typed text.
+  // Enter in the title is Create, unless an IME is still composing the half-typed text — a keydown
+  // some browsers mark by the key code 229 rather than isComposing creates nothing either.
   const enterCreates = (event) => {
-    if (event.key === "Enter" && !event.nativeEvent.isComposing) {
+    if (event.key === "Enter" && !event.nativeEvent.isComposing && event.nativeEvent.keyCode !== 229) {
       event.preventDefault();
       void submit();
     }
   };
   // Enter in the details is another line; Cmd or Ctrl+Enter is Create. An IME's Enter is neither.
   const chordCreates = (event) => {
-    if (event.key === "Enter" && (event.metaKey || event.ctrlKey) && !event.nativeEvent.isComposing) {
+    if (
+      event.key === "Enter" &&
+      (event.metaKey || event.ctrlKey) &&
+      !event.nativeEvent.isComposing &&
+      event.nativeEvent.keyCode !== 229
+    ) {
       event.preventDefault();
       void submit();
     }
@@ -180,13 +200,22 @@ export function NewTaskDialog({ state, dispatch }) {
                 type="text"
                 value={title}
                 maxLength={titleCap}
-                aria-describedby={titleNote ? "new-task-title-note" : undefined}
+                aria-describedby={
+                  [titleNote && "new-task-title-note", atCap && "new-task-title-cap"]
+                    .filter(Boolean)
+                    .join(" ") || undefined
+                }
                 onChange={titleChanged}
                 onKeyDown={enterCreates}
               />
               {titleNote && (
                 <span id="new-task-title-note" className="av-status" data-state="error" role="alert">
                   {titleNote}
+                </span>
+              )}
+              {atCap && (
+                <span id="new-task-title-cap" className="av-status" role="status">
+                  The title holds at most {titleCap} characters.
                 </span>
               )}
             </label>
