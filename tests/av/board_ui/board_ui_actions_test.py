@@ -8,6 +8,7 @@ packages or the file skips.
 import json
 import threading
 import time
+from datetime import datetime
 from types import SimpleNamespace
 
 import pytest
@@ -58,6 +59,15 @@ def posts():
     finally:
         gate.set()
         shell._POSTS.update(routes)
+
+
+@pytest.fixture()
+def heard():
+    """An agent's activity entries reach the page as they are made: `server.serve` sets the one
+    listener that publishes them, which the listeners this file runs under leave unset."""
+    acp.listen(board_events.activity)
+    yield
+    acp.listen(None)
 
 
 def _js(page, script: str):
@@ -198,6 +208,51 @@ def test_trust_and_start_takes_one_press(board_at, seeded, posts):
     ]
     assert bead in seed.agents, "no agent was started"
     assert _js(page, "window.__board.getState().dialog") is None
+
+
+def test_start_says_when_it_trusts_a_folder(board_at, seeded, posts):
+    """Before any press the button reads the words the board gives the verb its press will post:
+    Trust and start, its tip naming the folder, for an agent that asks to trust the folder first,
+    and Start for one that does not."""
+    seed = seeded()
+    repo = seed.repos[0]
+    folder = str(repo.project)
+    # devin asks to trust the folder first; codex, the tasks' own agent, does not.
+    seed.host.rows["devin"].offer = {"folder": folder}
+    # A task whose own agent is devin: the board offers it Trust and start, in the server's words.
+    other = repo.tracker.bd.create("Run the importer on devin")
+    assert repo.tracker.bd.run(["bd", "update", other, "--set-metadata", "av_harness=devin"]) == 0
+    _refresh(repo)
+    bead = seed.task("ready")
+    words = {action["verb"]: action for task in (bead, other) for action in _view(task)["actions"]}
+    assert {"start", "trust_start"} <= set(words)
+    page, view, drawer = _open(board_at, bead)
+    assert view["primary"] == "start"
+    button, picker = f"{drawer}-action-start", f"{drawer}-harness"
+    label = lambda: _js(page, f"document.querySelector('#{button} .action-label').textContent")  # noqa: E731
+    wait_for(lambda: _js(page, f"document.getElementById('{picker}')?.options.length") == 3, "the agents to pick from")
+    assert page("get", "value", f"#{picker}")["value"] == "codex"
+    assert label() == "Start" and _tip(page, button) == words["start"]["tip"]
+
+    page("select", f"#{picker}", "devin")
+    wait_for(lambda: label() == words["trust_start"]["label"], "the button to say it trusts a folder", seconds=5)
+    assert label() == "Trust and start"
+    said = _tip(page, button)
+    assert said == f"{words['trust_start']['tip']}\n{folder}"
+    assert _attr(page, button, "aria-description") == said
+    # An agent that asks no trust: Start again, and no folder in its tip.
+    page("select", f"#{picker}", "g-omp")
+    wait_for(lambda: label() == "Start", "the button to read Start again")
+    assert _tip(page, button) == words["start"]["tip"]
+    # All of it was read: nothing was posted yet. The press then posts the verb the button named.
+    assert posts.made("/act") == []
+    page("select", f"#{picker}", "devin")
+    wait_for(lambda: label() == "Trust and start", "the button to say it trusts a folder")
+    page("click", f"#{button}")
+    wait_for(lambda: _task(page, view["uid"], "task.state") not in (None, "ready"), "the task to leave Ready")
+    assert posts.made("/act") == [
+        {"repo": view["repo"], "bead": bead, "verb": "trust_start", "harness": "devin", "folder": folder}
+    ]
 
 
 def test_a_double_press_posts_once(board_at, posts):
@@ -515,6 +570,13 @@ def _shown(page, drawer: str) -> str:
     return _text(page, f"{drawer}-permission-shown")
 
 
+def _unfenced(shown: str) -> str:
+    """What the server's `shown` holds between its two fence lines: the request itself."""
+    first, *lines, last = shown.split("\n")
+    assert first == last and len(first) >= 3 and set(first) == {"`"}, shown
+    return "\n".join(lines)
+
+
 def test_answer_opens_the_card_and_allow_once_answers_it(board_at, seeded, posts):
     seed = seeded()
     bead = _asking(seed)
@@ -537,7 +599,7 @@ def test_answer_opens_the_card_and_allow_once_answers_it(board_at, seeded, posts
         f" return [document.getElementById('{drawer}-permission').getBoundingClientRect().top, box.top, box.bottom]; }})()",
     )
     assert box_top - 1 <= top < box_bottom
-    assert _shown(page, drawer) == view["request"]["shown"] and "rm -rf build" in _shown(page, drawer)
+    assert _shown(page, drawer) == _unfenced(view["request"]["shown"]) == "rm -rf build"
     assert view["request"]["wants"] in _text(page, f"{drawer}-permission")
     assert view["agent"]["label"] in _text(page, f"{drawer}-permission")
     assert _js(page, f"document.querySelector('#{drawer}-action-allow .action-label').textContent") == "Allow once"
@@ -592,8 +654,7 @@ def test_the_whole_command_is_shown(board_at, seeded):
     page, view, drawer = _open(board_at, bead, "permission")
     block = f"{drawer}-permission-shown"
     wait_for(lambda: _in_page(page, block), "the permission card")
-    assert _text(page, block) == view["request"]["shown"]
-    assert all(line in _text(page, block) for line in lines)
+    assert _text(page, block) == _unfenced(view["request"]["shown"]) == command
     high, held, overflow = _js(
         page,
         f"(() => {{ const el = document.getElementById('{block}');"
@@ -602,6 +663,28 @@ def test_the_whole_command_is_shown(board_at, seeded):
     assert high > held and overflow == "auto", "the block does not scroll"
     part = _js(page, f"(() => {{ const el = document.getElementById('{drawer}-permission'); return [el.scrollWidth, el.clientWidth]; }})()")
     assert part[0] <= part[1], "a long command made the card wider than the drawer"
+
+
+def test_the_card_shows_no_fences(board_at, seeded):
+    seed = seeded()
+    # A command with backticks of its own: the server's fence around it is then longer than three.
+    command = "echo ```three``` && echo `one`\ngit status"
+    tool = {"toolCallId": "t7", "title": "Echo the marks", "kind": "execute", "rawInput": {"command": command, "cwd": "/tmp"}}
+    bead = _asking(seed, tool=tool)
+    page, view, drawer = _open(board_at, bead, "permission")
+    shown = view["request"]["shown"]
+    assert shown.split("\n")[0] == shown.split("\n")[-1] == "````"
+    block = f"{drawer}-permission-shown"
+    wait_for(lambda: _in_page(page, block), "the permission card")
+    # One code block that holds the request and nothing else: the command, then the rest of its input.
+    drawn = _js(
+        page,
+        f"(() => {{ const el = document.getElementById('{block}');"
+        " return [el.tagName, [...el.children].map((child) => child.tagName), el.textContent]; })()",
+    )
+    assert [line for line in drawn[2].split("\n") if line and set(line) == {"`"}] == [], "a line of backticks is drawn"
+    assert drawn == ["PRE", ["CODE"], _unfenced(shown)]
+    assert drawn[2].startswith(command + "\n\n") and '"cwd": "/tmp"' in drawn[2]
 
 
 def test_a_withdrawn_request_takes_its_card_away(board_at, seeded):
@@ -638,6 +721,112 @@ def test_a_new_request_replaces_the_card(board_at, seeded, posts):
     wait_for(lambda: fake.answer_to(second), "the second request to be answered")
     assert fake.answer_to(second) == ALLOWED and fake.answer_to(first) == DENIED
     assert [body["request"] for body in posts.made("/act")] == [str(second)]
+
+
+SECOND_TOOL = {"toolCallId": "t3", "title": "Prune the archive", "kind": "execute", "rawInput": {"command": "git gc --prune=now"}}
+
+
+def _second_request(seed, bead: str) -> int:
+    """A second request of the asking agent, open beside its first: its id."""
+    fake, repo = seed.agents[bead], seed.repos[0]
+    fake.tool = SECOND_TOOL
+    second = fake._request(fake.process)
+    seed.until("the second request is open", lambda: second in acp._TASKS[(acp._key(repo.project), bead)].requests)
+    return second
+
+
+# Run in the page the moment `WHEN` first holds, with `allow` and `deny` the card's two buttons: what
+# each button says of itself then and what the card says changed, kept in window.avSeen, and one
+# press of the button that holds the focus, or of Allow once. It takes the place of an earlier one.
+EARLY_PRESS = (
+    "(() => { window.avSeen = null; window.avWatch?.disconnect(); window.avWatch = new MutationObserver(() => {"
+    " const allow = document.getElementById('ALLOW'), deny = document.getElementById('DENY');"
+    " if (window.avSeen || !allow || !deny || !(WHEN)) return;"
+    " window.avSeen = { off: [allow, deny].map((el) => el.getAttribute('aria-disabled')),"
+    " dashed: [allow, deny].map((el) => getComputedStyle(el).borderTopStyle),"
+    " changed: document.getElementById('CHANGED')?.textContent ?? null, focus: document.activeElement?.id };"
+    " (allow.contains(document.activeElement) || deny.contains(document.activeElement) ? document.activeElement : allow).click(); });"
+    " window.avWatch.observe(document.body, { childList: true, subtree: true, characterData: true }); return 1; })()"
+)
+
+
+def test_a_guard_tells_a_dropped_press(board_at, seeded, posts):
+    """While the card's guard holds, Allow once and Deny say they are off and look it, and a press
+    posts nothing: when the card first shows, and when a new request takes the card under the
+    focus, which the card then says in words. After the guard one press answers once."""
+    seed = seeded()
+    bead, repo = _asking(seed), seed.repos[0]
+    view, fake = _view(bead), seed.agents[bead]
+    [first] = fake.asked
+    page, _ = board_at()
+    wait_for(lambda: _in_page(page, f"card-{view['short']}"), "the board")
+    drawer = f"drawer-{view['short']}"
+    allow, deny, changed = f"{drawer}-action-allow", f"{drawer}-action-deny", f"{drawer}-permission-changed"
+    early = EARLY_PRESS.replace("ALLOW", allow).replace("DENY", deny).replace("CHANGED", changed)
+
+    # The card just shown: a press that lands on Allow once the moment it is drawn.
+    _js(page, early.replace("WHEN", "true"))
+    _dispatch(page, {"type": "openDrawer", "uid": view["uid"], "part": "permission"})
+    seen = wait_for(lambda: _js(page, "window.avSeen"), "the early press")
+    assert seen["off"] == ["true", "true"] and seen["dashed"] == ["dashed", "dashed"], seen
+    assert seen["changed"] is None, "a first request is no changed one"
+    # Off, not disabled: both still take the focus. The guard over, neither says it is off.
+    assert _js(page, f"['{allow}', '{deny}'].map((id) => document.getElementById(id).disabled)") == [False, False]
+    wait_for(lambda: _attr(page, allow, "aria-disabled") is None and _attr(page, deny, "aria-disabled") is None, "the guard to end")
+    time.sleep(0.5)
+    assert posts.made("/act") == [] and fake.answer_to(first) is None
+
+    # A new request takes the card while the focus is on Allow once: the press made there is dropped.
+    page("focus", f"#{allow}")
+    _js(page, early.replace("WHEN", f"document.getElementById('{drawer}-permission-shown')?.textContent.includes('git gc')"))
+    second = _second_request(seed, bead)
+    assert act.step(repo.project, "deny", bead, request=str(first)).done
+    seen = wait_for(lambda: _js(page, "window.avSeen"), "the press under the new request")
+    assert seen["off"] == ["true", "true"] and seen["dashed"] == ["dashed", "dashed"], seen
+    assert seen["focus"] == allow, "the new request took the focus off the button"
+    said = wait_for(lambda: _text(page, changed), "the card to say the request changed")
+    assert "changed" in said and _attr(page, changed, "role") == "alert"
+    wait_for(lambda: _attr(page, allow, "aria-disabled") is None and _attr(page, deny, "aria-disabled") is None, "the guard to end")
+    time.sleep(0.5)
+    assert posts.made("/act") == [] and fake.answer_to(second) is None
+    assert _focused(page) == allow and _text(page, changed) == said
+
+    # The guard over, one press answers the request the card shows, once.
+    page("press", "Enter")
+    wait_for(lambda: fake.answer_to(second), "the second request to be answered")
+    assert fake.answer_to(second) == ALLOWED
+    assert posts.made("/act") == [{"repo": view["repo"], "bead": bead, "verb": "allow", "request": str(second)}]
+
+
+def _asked_at(repo, bead: str, title: str) -> str:
+    """When the agent's log says the request titled `title` was asked, as a `<time>` holds a moment."""
+    [entry] = [e for e in acp.activity(repo.project, bead) if e["kind"] == "permission" and e["text"] == title]
+    return datetime.fromisoformat(entry["at"]).strftime("%Y-%m-%dT%H:%M:%S.000Z")
+
+
+def test_when_is_the_requests_own(board_at, seeded, heard):
+    seed = seeded()
+    bead, repo = _asking(seed), seed.repos[0]
+    [first] = seed.agents[bead].asked
+    page, _, drawer = _open(board_at, bead, "permission")
+    when = lambda: _js(page, f"document.querySelector('#{drawer}-permission time')?.dateTime ?? null")  # noqa: E731
+    asked = _asked_at(repo, bead, "Delete the build folder")
+    wait_for(lambda: when() == asked, "the first request's time")
+
+    # A second request, a second of the clock later: the card still shows the first, and its time.
+    time.sleep(1.1)
+    _second_request(seed, bead)
+    later = _asked_at(repo, bead, "Prune the archive")
+    assert later > asked
+    told = f"window.__board.getState().activity[{json.dumps(_view(bead)['uid'])}]?.some((entry) => entry.text === 'Prune the archive')"
+    wait_for(lambda: _js(page, told), "the page to hear of the second request")
+    assert "rm -rf build" in _shown(page, drawer) and when() == asked
+
+    # The first answered, another second later: the card shows the second, with the time it was asked.
+    time.sleep(1.1)
+    assert act.step(repo.project, "deny", bead, request=str(first)).done
+    wait_for(lambda: "git gc --prune=now" in _shown(page, drawer), "the second request to take the card")
+    wait_for(lambda: when() == later, "the second request's time", seconds=5)
 
 
 def test_allow_ignores_a_click_already_on_its_way(board_at, seeded, posts):
@@ -731,17 +920,22 @@ def test_tab_walks_the_actions_and_leaves_them(board_at, seeded):
 
 
 def _resting_box(page, tip: str) -> dict:
-    """The tip's box once two reads a frame apart agree, with the window's size and whether the
-    element at the box's centre is the tip itself."""
+    """The tip's box once two reads a frame apart agree, with the window's size, whether the tip
+    takes pointer events, and whether it is what is drawn at the box's centre. A tip takes none, and
+    the page's hit test leaves such an element out: it is asked while the tip's layer takes them."""
     read = (
         "new Promise((done) => requestAnimationFrame(() => {"
         f" const tip = document.getElementById({json.dumps(tip)});"
         " if (!tip) return done(null);"
         " const box = tip.getBoundingClientRect();"
+        " const layer = tip.parentElement, was = layer.style.pointerEvents;"
+        " const takes = getComputedStyle(tip).pointerEvents;"
+        " layer.style.pointerEvents = 'auto';"
         " const at = document.elementFromPoint(box.left + box.width / 2, box.top + box.height / 2);"
+        " layer.style.pointerEvents = was;"
         " done({ left: box.left, top: box.top, right: box.right, bottom: box.bottom,"
         " wide: document.documentElement.clientWidth, high: document.documentElement.clientHeight,"
-        " onTop: tip.contains(at) }); }))"
+        " onTop: tip.contains(at), takes }); }))"
     )
     seen: list = []
 
@@ -750,6 +944,91 @@ def _resting_box(page, tip: str) -> dict:
         return seen[-1] if len(seen) > 1 and seen[-1] is not None and seen[-1] == seen[-2] else None
 
     return wait_for(rests, f"{tip} to rest")
+
+
+def _covered(page, button: str, box: dict) -> list[str]:
+    """The other buttons of `button`'s group, the bar's select among them, that `box` lies over."""
+    return _js(
+        page,
+        f"(() => {{ const own = document.getElementById({json.dumps(button)}), box = {json.dumps(box)};"
+        " return [...own.closest('.action-bar, .permission-answers').querySelectorAll('button, select')]"
+        ".filter((el) => el !== own).filter((el) => { const at = el.getBoundingClientRect();"
+        " return at.left < box.right && box.left < at.right && at.top < box.bottom && box.top < at.bottom; })"
+        ".map((el) => el.id); })()",
+    )
+
+
+def _ran(page, posts, verb: str) -> int:
+    """How often `verb`'s action has run: its posts, or for a verb that posts nothing whether the
+    dialog or the part of the drawer it opens is open."""
+    if verb == "cancel":
+        return int(_js(page, "window.__board.getState().dialog?.name === 'cancel'"))
+    if verb == "reply":
+        return int(_js(page, "window.__board.getState().drawer?.part === 'reply'"))
+    if verb == "diff":
+        return len(posts.made("/diff"))
+    return len([body for body in posts.made("/act") if body["verb"] == verb])
+
+
+# Run in the page on every frame from then on: each tip that is drawn, with each other button of
+# its group that its box lies over, kept in window.avOver.
+EVERY_FRAME = (
+    "(() => { window.avOver = []; const look = () => {"
+    " for (const tip of document.querySelectorAll('.action-tip')) {"
+    " const own = document.getElementById(tip.id.slice(0, -'-tip'.length)), box = tip.getBoundingClientRect();"
+    " for (const el of own?.closest('.action-bar, .permission-answers').querySelectorAll('button, select') ?? []) {"
+    " const at = el.getBoundingClientRect();"
+    " if (el !== own && at.left < box.right && box.left < at.right && at.top < box.bottom && box.top < at.bottom)"
+    " window.avOver.push([tip.id, el.id]); } }"
+    " requestAnimationFrame(look); }; requestAnimationFrame(look); return 1; })()"
+)
+
+
+@pytest.mark.parametrize("width", [375, 1280])
+def test_a_tip_never_takes_another_buttons_press(board_at, seeded, posts, width):
+    """The pointer rests on each button of the bar until its tip shows, then moves to the next
+    button and presses. No tip lies over another button of the bar or takes a pointer event, a tip
+    is gone once the pointer left its own button, and the press runs the next button's action once."""
+    seed = seeded()
+    page, view, drawer = _open(board_at, seed.task("working"))
+    page("set", "viewport", str(width), "800")
+    verbs = [action["verb"] for action in view["actions"]]
+    assert verbs == ["reply", "diff", "terminal", "stop", "cancel"]
+    wait_for(lambda: _in_page(page, f"{drawer}-action-cancel"), "the bar")
+    # Each press's answer is held, so the bar keeps its buttons while the pointer goes round it.
+    posts.hold("/act")
+    posts.hold("/diff")
+    centre = "(() => {{ const at = document.getElementById('{0}').getBoundingClientRect();"
+    centre += " return [Math.round(at.left + at.width / 2), Math.round(at.top + at.height / 2)]; }})()"
+    _js(page, EVERY_FRAME)
+    # Cancel's dialog covers the bar, so Cancel is pressed last: the round starts with the pointer on it.
+    for rested, pressed in zip([verbs[-1], *verbs[:-1]], verbs, strict=True):
+        resting, pressing = f"{drawer}-action-{rested}", f"{drawer}-action-{pressed}"
+        # A Reply scrolled the drawer to its box, and the pointer lies where it last pressed: the
+        # bar is brought back, and the pointer comes to the button from outside it.
+        _js(page, f"document.getElementById('{drawer}-actions').scrollIntoView()")
+        page("mouse", "move", "1", "1")
+        page("hover", f"#{resting}")
+        box = _resting_box(page, f"{resting}-tip")
+        where = (width, rested, pressed, box)
+        assert _covered(page, resting, box) == [], where
+        assert box["takes"] == "none", where
+
+        # The pointer goes to the next button in steps, as a hand moves it, and presses there.
+        (x0, y0), (x1, y1) = (_js(page, centre.format(button)) for button in (resting, pressing))
+        for step in range(1, 5):
+            page("mouse", "move", str(x0 + (x1 - x0) * step // 4), str(y0 + (y1 - y0) * step // 4))
+        wait_for(lambda resting=resting: not _in_page(page, f"{resting}-tip"), f"the tip of {rested} to close", seconds=5)
+        under = f"document.getElementById('{pressing}').contains(document.elementFromPoint({x1}, {y1}))"
+        assert _js(page, under), where
+        after = {verb: _ran(page, posts, verb) + (verb == pressed) for verb in verbs}
+        page("mouse", "down")
+        page("mouse", "up")
+        wait_for(lambda pressed=pressed: _ran(page, posts, pressed), f"the press on {pressed} to run it")
+        time.sleep(0.3)
+        assert {verb: _ran(page, posts, verb) for verb in verbs} == after, where
+    assert {verb: _ran(page, posts, verb) for verb in verbs} == dict.fromkeys(verbs, 1)
+    assert _js(page, "window.avOver") == [], "a tip lay over another button for a frame"
 
 
 @pytest.mark.parametrize("width", [375, 1280])
@@ -781,6 +1060,7 @@ def test_a_tip_lies_inside_the_window(board_at, seeded, width):
             assert box["left"] >= 0 and box["right"] <= box["wide"], where
             assert box["top"] >= 0 and box["bottom"] <= box["high"], where
             assert box["onTop"], where
+            assert _covered(page, button, box) == [], where
             assert _js(page, scroll) == idle, where
             page("mouse", "move", "1", "1")
             _js(page, "document.activeElement?.blur()")
@@ -817,7 +1097,8 @@ CONTRAST = """(() => {
 })()"""
 TEXTS = (
     ".action-label, .action-busy, .action-info, .action-harness, .action-tip,"
-    " .permission-wants, .permission-who, .permission-shown, .permission-note, .toast-said, .toast-close"
+    " .permission-wants, .permission-who, .permission-shown, .permission-changed, .permission-note,"
+    " .toast-said, .toast-close"
 )
 
 
@@ -826,9 +1107,15 @@ def test_every_text_keeps_its_contrast(board_at, seeded):
     each state a button has: filled, plain, off, running, and with its tip open."""
     seed = seeded()
     bead = _asking(seed, options=[{"optionId": "no", "name": "Reject", "kind": "reject_once"}])
-    page, view, drawer = _open(board_at, bead)
+    page, _, drawer = _open(board_at, bead)
     ready = _view(seed.task("ready"))
     wait_for(lambda: _in_page(page, f"{drawer}-action-deny"), "the permission card")
+    # A second request takes the card, which then says that the request changed.
+    [first] = seed.agents[bead].asked
+    _second_request(seed, bead)
+    assert act.step(seed.repos[0].project, "deny", bead, request=str(first)).done
+    wait_for(lambda: _in_page(page, f"{drawer}-permission-changed"), "the card to say the request changed")
+    view = _view(bead)
     # One drawer that holds every state at once: a filled Start with its select, a button that is
     # off, one that runs, the card with its note, and a toast.
     start = next(action for action in ready["actions"] if action["verb"] == "start")
@@ -844,7 +1131,8 @@ def test_every_text_keeps_its_contrast(board_at, seeded):
         wait_for(lambda: _in_page(page, f"{drawer}-action-start-tip"), "a tip")
         found = _js(page, CONTRAST.replace("SELECTOR", json.dumps(TEXTS)))
         kinds = {kind for name, _ in found for kind in name.split(":")[0].split()}
-        assert len(found) >= 20 and {"action-tip", "toast-said", "permission-note", "action-busy"} <= kinds, found
+        shown = {"action-tip", "toast-said", "permission-note", "permission-changed", "action-busy"}
+        assert len(found) >= 20 and shown <= kinds, found
         low += [f"{theme} {name} {ratio:.2f}" for name, ratio in found if ratio < 4.5]
         page("mouse", "move", "1", "1")
         wait_for(lambda: not _in_page(page, f"{drawer}-action-start-tip"), "the tip to close")

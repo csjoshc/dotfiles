@@ -23,15 +23,22 @@ const plain = (text) => ({ text, error: false });
 const refusal = (text) => ({ text, error: true });
 const answered = (answer) => ({ text: saidBy(answer), error: answer?.done !== true });
 
-/** When a dialog's content showed (`arm`), and whether it has been there long enough to confirm. */
+/**
+ * A dialog's guard: `held` from `arm`, when its content showed, until it has been shown long enough
+ * to confirm. While it is held the Confirm says that it is off.
+ */
 function useGuard() {
-  const shown = useRef(Infinity);
-  return useRef({
-    arm: () => {
-      shown.current = performance.now();
+  const [held, setHeld] = useState(true);
+  const wait = useRef(0);
+  useEffect(() => () => clearTimeout(wait.current), []);
+  return {
+    held,
+    arm() {
+      clearTimeout(wait.current);
+      setHeld(true);
+      wait.current = setTimeout(() => setHeld(false), GUARD);
     },
-    passed: () => performance.now() - shown.current >= GUARD,
-  }).current;
+  };
 }
 
 /** Whether the component is still in the page: an answer that comes after it left is not drawn. */
@@ -47,12 +54,34 @@ function useMounted() {
 }
 
 /**
- * The passkey window for one challenge at a time. The window is the server's own page on another
- * origin and tells this page nothing, so the server is asked: `/register` answers once the window
- * has answered the challenge it is posted, whatever the challenge is for, and stores nothing unless
- * the window made a passkey. That one post stays out while the owner opens the window again.
- * `phase` is idle, window (open, or just closed), or unanswered (closed, and the server heard
- * nothing): nothing was posted that merges, and the window can be opened again.
+ * Ask the server whether the passkey window answered `ticket`. The window is the server's own page
+ * on another origin and tells this page nothing, so the server is asked: `/register` answers once
+ * the window has answered the challenge it is posted, whatever the challenge is for, or once the
+ * challenge ran out, and stores nothing unless the window made a passkey. That is `{heard: true,
+ * answer}`. A post the server refused, or one that never reached it, says nothing of the window:
+ * `{heard: false, said}`. `api.post` gives the two one shape, so this post is made here.
+ */
+async function windowAnswer(task, ticket) {
+  try {
+    const answer = await fetch(`${api.base}/register`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ repo: task.repo, bead: task.id, ticket }),
+    });
+    if (answer.ok) return { heard: true, answer: await answer.json() };
+    return { heard: false, said: (await answer.text()).trim() || `the server answered ${answer.status}` };
+  } catch {
+    return { heard: false, said: "the server did not answer" };
+  }
+}
+
+/**
+ * The passkey window for one challenge at a time, and the question that waits on it (`windowAnswer`).
+ * One question stays out while the owner opens the window again. A question that failed is no
+ * answer: it is asked again when the window closes, and nothing is told before the server answered
+ * one, unless it could not be asked at all.
+ * `phase` is idle, window (open, or just closed), or unanswered (closed, and the server, asked,
+ * heard nothing): nothing was posted that merges, and the window can be opened again.
  */
 function usePasskey(task) {
   const [phase, setPhase] = useState("idle");
@@ -62,31 +91,63 @@ function usePasskey(task) {
     setPhase(next);
   };
   const mounted = useMounted();
-  const held = useRef({ ticket: "", win: null }); // the challenge whose answer is waited for
+  // The challenge whose answer is waited for: its window, who is told what came of it, whether
+  // the question is out now, and what the last one that failed said.
+  const held = useRef({ ticket: "", win: null });
+  // The wait on the challenge is over: its `heard` is told what came of it.
+  const over = (came) => {
+    const { heard, win } = held.current;
+    held.current = { ticket: "", win };
+    move("idle");
+    heard(came);
+  };
+  const ask = async () => {
+    const waited = held.current;
+    waited.out = true;
+    const got = await windowAnswer(task, waited.ticket);
+    if (held.current !== waited) return;
+    waited.out = false;
+    if (!mounted.current) return;
+    if (got.heard) return void over({ answer: got.answer, lapsed: now.current === "unanswered" });
+    waited.failed = got.said;
+    // Asked after the window closed and its moment passed: there is nothing left to wait for.
+    if (now.current === "unanswered") over({ unasked: got.said });
+  };
   useEffect(() => {
     if (phase !== "window") return undefined;
-    let grace;
+    let closed = 0; // when the window was first seen closed
     const watch = setInterval(() => {
-      if (!held.current.win?.closed) return;
-      clearInterval(watch);
-      // The window posts its answer before it closes: a moment later the server has said so, or
-      // no passkey was given.
-      grace = setTimeout(() => move("unanswered"), GRACE);
+      const waited = held.current;
+      if (!waited.ticket) return;
+      if (!waited.win?.closed) {
+        closed = 0;
+        return;
+      }
+      if (!closed) {
+        closed = performance.now();
+        // The window posts its answer before it closes: a question that failed while it was
+        // open is asked again now.
+        if (!waited.out) ask();
+        return;
+      }
+      if (performance.now() - closed < GRACE) return;
+      // A moment later the server has said that the window answered, or it still waits and no
+      // passkey was given, or it could not be asked.
+      if (waited.out) move("unanswered");
+      else over({ unasked: waited.failed });
     }, WATCH);
-    return () => {
-      clearInterval(watch);
-      clearTimeout(grace);
-    };
+    return () => clearInterval(watch);
   }, [phase]);
   // A dialog that closes takes its passkey window with it.
   useEffect(() => () => held.current.win?.close(), []);
   return {
     phase,
     /**
-     * Open the window for `ticket`. `heard` is told what the server said once the window answered
-     * or the challenge ran out, while the dialog is still open, and whether the window had been
-     * closed with no answer by then: the challenge then ran out with no passkey given.
-     * False when the browser opened no window.
+     * Open the window for `ticket`. While the dialog is still open `heard` is told what came of
+     * it, once: `{answer, lapsed}`, what the server said when the window answered or the challenge
+     * ran out, and whether the window had been closed with no answer by then (the challenge then
+     * ran out with no passkey given); or `{unasked}`, why the server could not be asked once the
+     * window had closed. False when the browser opened no window.
      */
     open(ticket, heard) {
       const waiting = held.current.ticket === ticket;
@@ -99,18 +160,10 @@ function usePasskey(task) {
       if (!win) return false;
       // The window needs no way back to the board, and gets none.
       win.opener = null;
-      held.current = { ticket, win };
+      if (waiting) Object.assign(held.current, { win, heard });
+      else held.current = { ticket, win, heard, out: false, failed: "" };
       move("window");
-      if (!waiting) {
-        api.post("/register", { task, ticket }).then((answer) => {
-          if (held.current.ticket !== ticket) return;
-          held.current = { ticket: "", win: held.current.win };
-          if (!mounted.current) return;
-          const lapsed = now.current === "unanswered";
-          move("idle");
-          heard(answer, lapsed);
-        });
-      }
+      if (!held.current.out) ask();
       return true;
     },
   };
@@ -123,6 +176,16 @@ function usePasskey(task) {
 function Frame({ name, title, task, dispatch, safe, said, confirm, children }) {
   const keep = useRef(null);
   const opener = useRef(document.activeElement);
+  const inDrawer = useRef(Boolean(opener.current?.closest?.(".drawer")));
+  // Where the focus goes when the dialog closes and the button that opened it is gone: to what
+  // still stands for the task where that button was. The drawer, when the task's new state took
+  // the button out of its bar; the task's card, when the button was in the card's summary, which
+  // closed as the dialog took the focus.
+  const stands = () => {
+    const drawer = document.querySelector(".drawer");
+    const card = task && document.getElementById(`card-${task.short}`);
+    return (inDrawer.current ? (drawer ?? card) : (card ?? drawer)) ?? true;
+  };
   // The Confirm leaves once the server answered it, or gives way to another step's. React detaches
   // its ref while it still holds the focus: the choice that runs nothing takes it then.
   const watch = useCallback(
@@ -139,9 +202,8 @@ function Frame({ name, title, task, dispatch, safe, said, confirm, children }) {
           id={`confirm-${name}`}
           className="confirm"
           initialFocus={keep}
-          // Back to the button that opened the dialog; when the task's new state took that button
-          // away, to the drawer, so the focus is never dropped to the page.
-          finalFocus={() => (opener.current?.isConnected ? opener.current : (document.querySelector(".drawer") ?? true))}
+          // Back to the button that opened the dialog, so the focus is never dropped to the page.
+          finalFocus={() => (opener.current?.isConnected ? opener.current : stands())}
         >
           <Dialog.Title className="confirm-title">{title}</Dialog.Title>
           {task && (
@@ -218,7 +280,7 @@ function Cancel({ task, dispatch }) {
   }, []);
 
   const confirm = async () => {
-    if (phase !== "ready" || sent.current || !guard.passed()) return;
+    if (phase !== "ready" || sent.current || guard.held) return;
     sent.current = true;
     setPhase("posting");
     setSaid(plain(""));
@@ -241,6 +303,7 @@ function Cancel({ task, dispatch }) {
           id: "confirm-cancel-go",
           label: "Confirm cancel",
           busy: phase === "posting" ? "Cancelling…" : "",
+          off: phase === "ready" && guard.held,
           danger: true,
           describedBy: "confirm-cancel-effects",
           press: confirm,
@@ -299,6 +362,9 @@ function Merge({ task, dispatch }) {
   const off = !step || Boolean(step.ready);
   const registers = !off && !step.registered;
   const label = registers ? "Register a passkey" : "Confirm merge";
+  const nothing = registers ? "nothing was registered" : "nothing was merged";
+  // The window may be opened again at once: only a first press waits for the dialog to be read.
+  const held = passkey.phase === "idle" && guard.held;
 
   const merge = async () => {
     setPhase("posting");
@@ -314,12 +380,16 @@ function Merge({ task, dispatch }) {
     setPhase("again");
     load(after);
   };
-  const registered = (answer) => again(answered(answer));
-  const given = (answer, lapsed) =>
-    lapsed ? again(plain("No passkey was given before its time ran out: nothing was merged.")) : merge();
+  // The window closed and the server could not be asked what it did: the dialog cannot say either.
+  const unasked = (why) => refusal(`The server could not be asked whether your passkey was given (${why}): ${nothing}.`);
+  const registered = (came) => again("unasked" in came ? unasked(came.unasked) : answered(came.answer));
+  const given = (came) => {
+    if ("unasked" in came) return again(unasked(came.unasked));
+    if (came.lapsed) return again(plain("No passkey was given before its time ran out: nothing was merged."));
+    return merge();
+  };
   const confirm = () => {
-    // The window may be opened again at once: only a first press waits for the dialog to be read.
-    if (phase !== "ready" || (passkey.phase === "idle" && !guard.passed())) return;
+    if (phase !== "ready" || held) return;
     const opened = registers ? passkey.open(step.register, registered) : passkey.open(step.ticket, given);
     setSaid(
       opened
@@ -329,7 +399,6 @@ function Merge({ task, dispatch }) {
   };
   const unanswered = passkey.phase === "unanswered" && phase === "ready";
   const busy = { again: "Reading the pull request…", posting: "Merging…" };
-  const nothing = registers ? "nothing was registered" : "nothing was merged";
   return (
     <Frame
       name="merge"
@@ -343,7 +412,7 @@ function Merge({ task, dispatch }) {
           id: registers ? "confirm-merge-register" : "confirm-merge-go",
           label,
           busy: busy[phase] ?? (passkey.phase === "window" ? "Waiting for your passkey…" : ""),
-          off,
+          off: off || (phase === "ready" && held),
           describedBy: off ? "confirm-merge-said" : "confirm-merge-pull",
           press: confirm,
         }

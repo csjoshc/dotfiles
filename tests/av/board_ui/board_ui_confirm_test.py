@@ -41,7 +41,7 @@ def _looked(monkeypatch):
 def posts():
     """What the page posts to the routes a dialog uses: `made(route)` is each body in order.
     `hold(route)` keeps that route's answers back until `release()`, and `refuse(route, said)` has
-    the route refuse in those words."""
+    the route refuse in those words until `allow(route)`."""
     seen: list[tuple[str, dict]] = []
     held: set[str] = set()
     refused: dict[str, str] = {}
@@ -67,6 +67,7 @@ def posts():
             hold=held.add,
             release=gate.set,
             refuse=refused.__setitem__,
+            allow=refused.pop,
         )
     finally:
         gate.set()
@@ -274,14 +275,17 @@ def test_confirm_ignores_a_click_already_on_its_way(board_at, seeded, posts):
         page,
         "(() => { window.avClicked = 0; new MutationObserver(() => {"
         " const el = document.getElementById('confirm-cancel-go');"
-        " if (el && !window.avClicked) { window.avClicked = 1; el.click(); } })"
+        " if (el && !window.avClicked) { window.avClicked = [el.getAttribute('aria-disabled'), el.disabled,"
+        " getComputedStyle(el).borderTopStyle]; el.click(); } })"
         ".observe(document.body, { childList: true, subtree: true }); return 1; })()",
     )
     page("click", f"#{button}")
-    wait_for(lambda: _js(page, "window.avClicked") == 1, "the early click")
+    # The press found Confirm marked off and drawn so, and still a stop of the keyboard.
+    assert wait_for(lambda: _js(page, "window.avClicked"), "the early click") == ["true", False, "dashed"]
     time.sleep(1)
     assert posts.made("/act") == [] and _state(page, view["uid"]) == "working"
     assert _attr(page, "confirm-cancel-go", "aria-busy") is None
+    assert _attr(page, "confirm-cancel-go", "aria-disabled") is None, "the guard is over and Confirm still says it is off"
 
     # The same button, pressed once the list has been there to read, cancels.
     page("click", "#confirm-cancel-go")
@@ -503,6 +507,54 @@ def test_a_closed_passkey_window_merges_nothing(board_at, seeded, posts, gh):
     assert len(posts.made("/merge")) == 1 and len(_merges(seed)) == 1
 
 
+def test_a_refused_check_is_not_an_answer(board_at, seeded, posts, gh):
+    """The dialog asks the server whether the passkey window answered. That question refused is no
+    answer: with the window still open nothing that merges is posted and nothing says it merges.
+    Refused again once the window closed, the dialog says that it could not ask; and when the
+    question gets through after the window answered, the merge is posted once."""
+    seed = seeded()
+    _owner()
+    page, view, _ = _dialog(board_at, seed.task("in_review"), "merge")
+    _ready(page, "confirm-merge-go")
+    posts.refuse("/register", "the board is too busy to wait on a passkey")
+
+    def waits() -> None:
+        """The window is open and unanswered, and the dialog still waits on it: nothing merges."""
+        assert _windows(page)[-1]["closed"] is False
+        assert posts.made("/merge") == [] and _merges(seed) == [] and _state(page, view["uid"]) == "in_review"
+        assert _attr(page, "confirm-merge-go", "aria-busy") == "true"
+        assert _text(page, "confirm-merge-go") == "Waiting for your passkey…"
+        assert "Merging" not in _text(page, "confirm-merge")
+
+    page("click", "#confirm-merge-go")
+    wait_for(lambda: posts.made("/register"), "the dialog to ask whether the window answered")
+    time.sleep(1.5)
+    waits()
+
+    # The owner closes the window. The dialog asks once more, is refused again, and says so.
+    _js(page, "window.opened.at(-1).close(); 1")
+    wait_for(lambda: "could not be asked" in _text(page, "confirm-merge-said"), "the dialog to say it could not ask")
+    assert "the board is too busy to wait on a passkey" in _text(page, "confirm-merge-said")
+    assert "nothing was merged" in _text(page, "confirm-merge-said").lower()
+    assert _attr(page, "confirm-merge-said", "role") == "alert"
+    assert len(posts.made("/register")) == 2 and posts.made("/merge") == [] and _merges(seed) == []
+
+    # The pull request was read again: Confirm merge asks for the passkey over a new challenge.
+    wait_for(lambda: _attr(page, "confirm-merge-go", "aria-busy") is None, "Confirm merge to be offered again")
+    time.sleep(GUARD + 0.2)
+    page("click", "#confirm-merge-go")
+    wait_for(lambda: len(_windows(page)) == 2, "the passkey window for the new challenge")
+    wait_for(lambda: len(posts.made("/register")) == 3, "the dialog to ask about the new window")
+    time.sleep(1)
+    waits()
+    # The window answers and closes, and now the question gets through: one merge.
+    posts.allow("/register")
+    _use_passkey(page)
+    wait_for(lambda: _state(page, view["uid"]) == "done", "the task to show Done")
+    assert len(posts.made("/merge")) == 1 and len(_merges(seed)) == 1
+    assert _windows(page)[1]["address"].endswith(posts.made("/merge")[0]["ticket"])
+
+
 def test_a_passkey_that_runs_out_merges_nothing(board_at, seeded, posts, gh):
     seed = seeded()
     _owner()
@@ -572,6 +624,28 @@ def test_tab_stays_inside_the_dialog(board_at, seeded, posts):
     wait_for(lambda: not _in_page(page, "confirm-cancel"), "the dialog to close")
     wait_for(lambda: _focused(page) == opener, "the focus to return to the opener")
     assert posts.made("/act") == []
+
+
+def test_a_dialog_from_a_summary_returns_focus_to_the_card(board_at, seeded, posts, gh):
+    """Merge pressed with the pointer in a card's summary: the summary closes when the dialog takes
+    the focus, so the button that opened the dialog is gone. Esc and Close then leave the focus on
+    the task's card, not on the page."""
+    seed = seeded()
+    view = _view(seed.task("in_review"))
+    page, _ = board_at()
+    card = f"card-{view['short']}"
+    opener = f"{card}-action-merge"
+    for how, close in (("Esc", ("press", "Escape")), ("Close", ("click", "#confirm-merge-keep"))):
+        wait_for(lambda: _in_page(page, card), "the card")
+        page("hover", f"#{card}")
+        wait_for(lambda: _in_page(page, opener), "the summary's Merge")
+        page("click", f"#{opener}")
+        wait_for(lambda: _in_page(page, "confirm-merge-keep"), "the merge dialog")
+        wait_for(lambda: not _in_page(page, opener), "the summary to close under the dialog")
+        page(*close)
+        wait_for(lambda: not _in_page(page, "confirm-merge"), "the dialog to close")
+        assert _focused(page) == card, how
+    assert posts.made("/merge") == [] and posts.made("/register") == []
 
 
 def test_the_dialog_lies_inside_the_window(board_at, seeded, gh):
