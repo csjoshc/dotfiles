@@ -83,7 +83,8 @@
   cursor: help;
   user-select: none;
 }
-/* The tip, drawn by the library in the page's top layer: never wider than the window. */
+/* The tip, drawn by the library in the page's top layer: never wider than the window. A folder it
+   names keeps a line of its own. */
 .action-tip {
   box-sizing: border-box;
   max-width: min(20rem, calc(100vw - var(--space-4)));
@@ -94,7 +95,13 @@
   color: var(--fg);
   font-size: var(--type-small);
   line-height: var(--line-body);
+  white-space: pre-line;
   overflow-wrap: anywhere;
+}
+/* A tip that closes is gone at once: the library keeps it for one more frame, in which the buttons
+   it was placed clear of may have moved under it. */
+.action-tip[data-closed] {
+  display: none;
 }
 /* Start's select, as high as the button beside it, and one width whatever its list holds: the bar
    keeps its rows when the list arrives, and a long reason in it widens nothing. */
@@ -150,6 +157,15 @@
   line-height: var(--line-body);
   white-space: pre-wrap;
   overflow-wrap: anywhere;
+}
+/* The block is the request's one face: the code in it takes the block's own. */
+.permission-shown code {
+  font: inherit;
+}
+/* A request that took the place of the one shown: said as strongly as what the agent wants. */
+.permission-changed {
+  font-size: var(--type-small);
+  font-weight: 600;
 }
 .permission-shown:focus-visible,
 .toast-close:focus-visible {

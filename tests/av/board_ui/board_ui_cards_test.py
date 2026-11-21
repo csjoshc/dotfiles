@@ -7,11 +7,12 @@ packages or the file skips.
 
 import json
 import re
+import threading
 from datetime import UTC, datetime, timedelta
 
 import pytest
 from avlib import act, board, views
-from avlib.routes import board_events, board_repos
+from avlib.routes import board_events, board_repos, shell
 from browser_support import AGENT_BROWSER, wait_for
 
 pytestmark = [pytest.mark.e2e, pytest.mark.skipif(not AGENT_BROWSER, reason="missing: agent-browser")]
@@ -592,7 +593,7 @@ def test_each_column_head_carries_its_columns_id(board_at):
         assert _card_column(page, view), view["id"]
 
 
-def test_a_summary_press_opens_no_drawer(board_at):
+def test_a_summary_press_opens_no_drawer(board_at, monkeypatch):
     page, seed = board_at()
     view = _view(seed, "ready")
     card = f"card-{view['short']}"
@@ -600,11 +601,28 @@ def test_a_summary_press_opens_no_drawer(board_at):
     page("hover", f"#{card}")
     button = f"card-{view['short']}-action-start"
     wait_for(lambda: _in_page(page, button), "the summary's button")
-    page("click", f"#{button}")
-    # The press ran on the summary alone: no drawer, no selection, and the summary stays.
-    assert _state(page, "state.drawer") is None
-    assert _state(page, "state.selected") is None
-    assert _in_page(page, f"summary-{view['short']}")
+    # red-first: exempt the press is the same; it passed before only when the server answered late
+    # The press starts the task, and its card then leaves this column with its summary: the
+    # server's answer is held back until the summary has been looked at.
+    act_route, posted, answer = shell._POSTS["/act"], threading.Event(), threading.Event()
+
+    def held(row, body):
+        posted.set()
+        answer.wait(30)
+        return act_route(row, body)
+
+    monkeypatch.setitem(shell._POSTS, "/act", held)
+    try:
+        page("click", f"#{button}")
+        assert posted.wait(20), "the press did not reach the server"
+        # The press ran on the summary alone: no drawer, no selection, and the summary stays.
+        assert _state(page, "state.drawer") is None
+        assert _state(page, "state.selected") is None
+        assert _in_page(page, f"summary-{view['short']}")
+    finally:
+        answer.set()
+    find = f"state.tasks.find((each) => each.uid === {json.dumps(view['uid'])})?.state"
+    wait_for(lambda: _state(page, find) != "ready", "the held Start to run")
 
 
 def test_a_shared_epics_head_opens_the_repo_in_view(board_at):

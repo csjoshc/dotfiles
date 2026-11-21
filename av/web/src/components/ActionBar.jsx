@@ -4,6 +4,7 @@
 // request, so the permission card draws them, with the same button.
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { Tooltip } from "@base-ui/react/tooltip";
+import { startBody } from "../../../client/capture.js";
 import { runAction, startPlan, startable } from "../actions.js";
 import "./ActionBar.css";
 
@@ -38,25 +39,35 @@ const COPIED = 1600;
 /**
  * One action's button with its tooltip. A button that is off keeps the focus and says why in the
  * tooltip and in its description; one whose press is out says so in words and takes no other.
+ * The tip is shown while the pointer or the focus is on its own button and takes no press itself.
  * @param {object} props
  * @param {{short: string}} props.task
  * @param {{verb: string, label: string, primary: boolean, disabled: string, tip: string}} props.action
  * @param {string} [props.label] the words on the button, the action's own unless given
+ * @param {string} [props.says] what the tip says a press changes, the action's own `tip` unless given
  * @param {boolean} [props.filled] whether the button is the filled one, the action's `primary` unless given
  * @param {string} [props.off] why the button takes no press, beyond the action's own `disabled`
  * @param {boolean} props.busy the press is out and not yet answered
  * @param {() => void} props.press
  * @param {(element: Element) => () => void} props.watch the button's ref (useFocusKept)
+ * @param {{current: Element | null}} props.group the element that holds the button and the other buttons beside it
  */
-export function Action({ task, action, label = action.label, filled = action.primary, off = "", busy, press, watch }) {
+export function Action({ task, action, label = action.label, says = action.tip, filled = action.primary, off = "", busy, press, watch, group }) {
   const [open, setOpen] = useState(false);
+  const own = useRef(null);
   const id = `drawer-${task.short}-action-${action.verb}`;
   const reason = action.disabled || off;
-  const tip = reason || action.tip;
+  const tip = reason || says;
+  // The tip is placed against the whole group, so it lies under the group, or over it, and never
+  // over another button of it, also when the group takes another row; and it starts where its own
+  // button does.
+  const along = () => own.current.getBoundingClientRect().left - group.current.getBoundingClientRect().left;
   return (
-    <Tooltip.Root open={open} onOpenChange={setOpen}>
+    // Not a popup to point at: the tip closes when the pointer leaves its button, and a press on a
+    // place it is drawn over goes to what is under it.
+    <Tooltip.Root open={open} onOpenChange={setOpen} disableHoverablePopup>
       {/* The button and its (i) are one place to point at: the tip opens over either. */}
-      <Tooltip.Trigger render={<span className="action" />}>
+      <Tooltip.Trigger ref={own} render={<span className="action" />}>
         <button
           ref={watch}
           type="button"
@@ -94,7 +105,7 @@ export function Action({ task, action, label = action.label, filled = action.pri
         </span>
       </Tooltip.Trigger>
       <Tooltip.Portal>
-        <Tooltip.Positioner side="bottom" align="start" sideOffset={6} collisionPadding={8}>
+        <Tooltip.Positioner anchor={group} side="bottom" align="start" alignOffset={along} sideOffset={6} collisionPadding={8}>
           <Tooltip.Popup className="action-tip" id={`${id}-tip`}>
             {tip}
           </Tooltip.Popup>
@@ -123,6 +134,16 @@ export function useFocusKept(root) {
     },
     [],
   );
+}
+
+// The board's own words for `verb`: this task's action, else the same action of another task. The
+// start plan names the verb a press will post, and no words for it.
+function wordsOf(state, task, verb) {
+  for (const each of [task, ...state.tasks]) {
+    const found = each.actions.find((action) => action.verb === verb);
+    if (found) return found;
+  }
+  return undefined;
 }
 
 export function ActionBar({ state, task }) {
@@ -156,6 +177,9 @@ export function ActionBar({ state, task }) {
   const none = plan && !able.length
     ? `No agent is installed that can start here: ${plan.harnesses.map((row) => row.available).join("; ")}`
     : "";
+  // What a press of Start posts for the agent picked: the verb, and the folder it trusts first. The
+  // button says that verb's words, where the board gives them, and its tip names the folder.
+  const posted = plan ? startBody(plan, harness) : null;
   const press = (verb) => {
     const extra = STARTS.includes(verb) && plan ? { harness, plan } : undefined;
     runAction(task, verb, extra).then((answer) => {
@@ -173,16 +197,19 @@ export function ActionBar({ state, task }) {
       <div className="action-bar" ref={root} tabIndex={-1} role="group" aria-label="Actions">
         {actions.map((action) => {
           const starts = action.verb === starting;
+          const said = (starts && posted && wordsOf(state, task, posted.verb)) || action;
           return (
             <span className="action-slot" key={action.verb}>
               <Action
                 task={task}
                 action={action}
-                label={copied && action.verb === "terminal" ? "Copied" : action.label}
+                label={copied && action.verb === "terminal" ? "Copied" : said.label}
+                says={starts && posted?.folder ? `${said.tip}\n${posted.folder}` : said.tip}
                 off={starts ? none : ""}
                 busy={running.includes(action.verb)}
                 press={() => press(action.verb)}
                 watch={watch}
+                group={root}
               />
               {starts && (
                 <select
