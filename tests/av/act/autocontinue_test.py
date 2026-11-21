@@ -445,3 +445,33 @@ def test_a_queued_reply_goes_before_any_continue(tracker: Tracker, host: Host, a
     # The end the reply waited behind earned no continue at all; the reply's own end earns the one.
     agents.until("the continue follows the reply's end", lambda: len(fake.prompts()) == 3)
     assert act.autocontinue.AUTO_CONTINUE_TEXT in fake.prompts()[2]
+
+
+def test_a_slow_tracker_read_holds_up_no_other_task(tracker: Tracker, host: Host, agents: Agents,
+                                                    continues: int, monkeypatch: pytest.MonkeyPatch):
+    # The tracker read the continue makes before it sends takes a moment: held under the lock it made
+    # the one status teller thread wait as long as the read, for every task.
+    delay = 1.0
+    reading = threading.Event()
+    real_held = act.press._held
+
+    def held(project: Path) -> dict:
+        reading.set()
+        time.sleep(delay)
+        return real_held(project)
+
+    monkeypatch.setattr(act.press, "_held", held)
+    bead = tracker.bd.create("REPORT progress")
+    agents.fakes[bead] = FakeAgent(session=f"sess-{bead}", turns={"REPORT": _said("Half of it is done.")})
+    assert act.step(tracker.project, "start", bead).done
+    fake = agents.fakes[bead]
+
+    # An asks status for another task takes the same lock through `reset`: it answers at once, well
+    # under the read's own delay, the lock covering memory reads alone.
+    agents.until("the quiet end's check is reading the tracker", reading.is_set)
+    began = time.monotonic()
+    act.autocontinue.status(tracker.project, "other-bead", {"status": "idle", "asks": True})
+    told = time.monotonic() - began
+
+    agents.until("the continue is prompted", lambda: len(fake.prompts()) == 2)
+    assert told < delay / 2

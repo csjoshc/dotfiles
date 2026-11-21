@@ -34,6 +34,8 @@ import subprocess
 from dataclasses import dataclass
 from pathlib import Path
 
+from avlib import core
+
 TIMEOUT = 15  # seconds bd or git is given for a local call
 FETCH_TIMEOUT = 30  # seconds a fetch is given, as act's
 SAID_CAP = 500  # characters of a tool's answer that are kept
@@ -77,9 +79,7 @@ class Run:
     session: str = ""  # the ACP session id
 
 
-@dataclass(frozen=True)
-class Refusal:
-    said: str  # why nothing, or not all, was done
+Refusal = core.Refusal  # why nothing, or not all, was done
 
 
 @dataclass(frozen=True)
@@ -97,12 +97,11 @@ class _Stop(Exception):
 def _run(cwd: Path, argv: list[str], timeout: float) -> tuple[int, str]:
     """Run one call in `cwd`: its exit status and what it printed, its errors when it refused. The one
     place this module starts a process, and what tests replace. It raises what subprocess does."""
-    out = subprocess.run(argv, cwd=cwd, capture_output=True, text=True, timeout=timeout)
-    return out.returncode, out.stdout if out.returncode == 0 else out.stderr or out.stdout
+    return core.run(argv, timeout, cwd=cwd)
 
 
 def _call(cwd: Path, argv: list[str], timeout: float = TIMEOUT) -> tuple[int, str]:
-    """`_run`, with a tool that cannot be started, gives no text or runs out of time made a `_Stop`.
+    """`_run`, with a tool that cannot be started or runs out of time made a `_Stop`.
     What it printed is kept whole: git status's first column may be a space."""
     try:
         status, printed = _run(cwd, argv, timeout)
@@ -110,8 +109,6 @@ def _call(cwd: Path, argv: list[str], timeout: float = TIMEOUT) -> tuple[int, st
         raise _Stop(f"{argv[0]} did not answer within {timeout:g} seconds") from None
     except OSError as e:
         raise _Stop(f"{argv[0]} could not be started: {e.strerror or e}") from None
-    except UnicodeDecodeError:
-        raise _Stop(f"{argv[0]}'s answer was not text") from None
     return status, printed
 
 

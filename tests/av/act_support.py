@@ -360,9 +360,11 @@ class Host:
                     pull["state"] = "MERGED"
             return 0, f"Merged pull request #{argv[3]}\n"
         if argv[:2] == ["git", "push"] and argv[3:5] == ["origin", "--delete"]:
-            if argv[5] not in self.origin:
-                return 1, f"error: unable to delete '{argv[5]}': remote ref does not exist\n"
-            self.origin.discard(argv[5])
+            # The delete names the branch's full ref. Of one origin does not hold, the lease says what it says of one that moved.
+            branch = argv[5].removeprefix("refs/heads/")
+            if branch not in self.origin:
+                return 1, f" ! [rejected]        {argv[5]} (stale info)\n"
+            self.origin.discard(branch)
             return 0, ""
         if argv[:3] == ["git", "worktree", "list"]:
             return 128, "fatal: not a git repository\n"

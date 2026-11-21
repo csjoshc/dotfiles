@@ -1,10 +1,11 @@
 """A task's agent from Start to Cancel: Start and Trust and start, Stop, Resume, Try again, Cancel and
 Reopen, what the panel shows before a Start or a Cancel (`start_plan`, `cancel_plan`), and `reattach`
 for a server handing over. It holds what those steps share about a running agent, kept under `_LOCK`:
-the tasks cancelled while starting (`_CANCELLED`) and the heartbeat times (`_TOUCHED`); the text last
-sent is sent.py's. It holds the teardown of a worktree no process still works in too (`_teardown`,
-`_using`, and `using` for other code), which the clean-up after a merge runs. `_now`, `_uncommitted`,
-`_on_origin` and `_using` are read here by those names, so a test replaces them on this module. A
+the tasks cancelled while starting (`_CANCELLED`), the heartbeat times (`_TOUCHED`) and the Try again
+sends already taken (`_RETRIED`); the text last sent is sent.py's. It holds the teardown of a
+worktree no process still works in too (`_teardown`, `_using`, and `using` for other code), which the
+clean-up after a merge runs. `_now`, `_uncommitted`, `_on_origin` and `_using` are read here by those
+names, so a test replaces them on this module. A
 step's `press` argument hides the module of that name inside the step: `_fresh_brief`, which takes
 none, is the one that reads `press._run`. A status change, a Cancel that closed its task and a Reopen
 tell their listeners (hooks.py). A /todo plan's epic is handed to plans.py where it differs from a task:
@@ -170,6 +171,9 @@ def _fresh_brief(project: Path, issue: dict, run: runs.Run) -> str:
 _CANCELLED: set[tuple[str, str]] = set()
 # When each running task's update time was last moved (`_alive`).
 _TOUCHED: dict[tuple[str, str], datetime] = {}
+# The tasks whose one Try again send is taken (`_try_again`): a second press is refused, as a second
+# press after a restart is, until the agent is seen to be failed no longer (`_callbacks`).
+_RETRIED: set[tuple[str, str]] = set()
 _LOCK = threading.Lock()
 
 
@@ -191,11 +195,17 @@ def _alive(project: Path, bead: str) -> None:
 def _callbacks(project: Path, changed: Callable[[Path], None]) -> dict[str, Callable[[str], None]]:
     """What a task's agent tells the server: its status changed, and it is alive (`_alive`). A change asks for
     the board's refresh, then has the status listeners told (hooks.STATUS) the status acp holds for the agent
-    now, None when the task has none: acp names the agent and does not pass its status."""
+    now, None when the task has none: acp names the agent and does not pass its status. A status that is
+    not `failed` frees the task's Try again (`_RETRIED`): the retried turn took up, or the agent is gone."""
 
     def on_change(key: str) -> None:
         changed(project)
-        hooks.status_changed(project, key, acp.statuses(project).get(key))
+        with _LOCK:
+            status = acp.statuses(project).get(key)
+            # Read under the lock: a failure told late, after a press took its send, frees nothing.
+            if (status or {}).get("status") != "failed":
+                _RETRIED.discard((str(project), key))
+        hooks.status_changed(project, key, status)
 
     return {"on_change": on_change, "on_alive": lambda bead: _alive(project, bead)}
 
@@ -204,10 +214,17 @@ def reattach(project: Path, bead: str, harness: str, session: str, worktree: Pat
              changed: Callable[[Path], None]) -> str | acp.Refusal:
     """Continue a task's agent that a server handing over held, with no prompt and the callbacks a board start
     gives: "resume" or "load", or why not. A worktree that is gone is not brought back here: the task shows
-    Stopped, and Resume brings it back as it continues the task."""
+    Stopped, and Resume brings it back as it continues the task. A turn that failed stays failed over the
+    handover: the record the leaving server wrote names no status, so the failure the kept file holds is
+    put back on the agent, and the task shows Failed and offers Try again, as it did before."""
     if not Path(worktree).is_dir():
         return acp.Refusal(f"its worktree {worktree} is gone")
-    return acp.reattach(project, bead, Path(worktree), session, harness, **_callbacks(project, changed))
+    got = acp.reattach(project, bead, Path(worktree), session, harness, **_callbacks(project, changed))
+    if not isinstance(got, acp.Refusal) and (cause := sent.cause(project, bead)):
+        agent = acp._holding(session)
+        if agent is not None:
+            agent._fail(cause)
+    return got
 
 
 class _Unrecorded(acp.Refusal):
@@ -362,8 +379,20 @@ def _try_again(project: Path, issue: dict, data: dict, press: _Press) -> Answer:
         return Answer(started.done, restored + started.said)
     text = text or RESUME_TEXT
     if acp.holds(run.session):
+        # One send for a failure, decided under the lock: a press is refused, as a second press after a restart
+        # is, while a send is taken, and when the agent is failed no longer: its turn took up since the press read it.
+        key = (str(project), press.bead)
+        with _LOCK:
+            failed = (acp.statuses(project).get(press.bead) or {}).get("status") == "failed"
+            if key in _RETRIED or not failed:
+                return Answer(False, f"Nothing sent: an agent already runs {press.bead}")
+            _RETRIED.add(key)
         refused = acp.send(run.session, text)
-        return Answer(False, f"Nothing sent: {refused.said}") if refused else Answer(True, "The message that failed was sent again.")
+        if refused:
+            with _LOCK:
+                _RETRIED.discard(key)
+            return Answer(False, f"Nothing sent: {refused.said}")
+        return Answer(True, "The message that failed was sent again.")
     return _continue(project, issue, run, text, press.changed)
 
 
@@ -410,6 +439,7 @@ def _cancel(project: Path, issue: dict, data: dict, press: _Press) -> Answer:
     status, out = _said(project, ["bd", "close", bead, "--reason", board.CANCEL_REASON])
     if status:
         return Answer(False, " ".join([*said, f"The task was not closed: {out}"]))
+    sent.drop(project, bead)  # the task ended: nothing is left to retry
     return Answer(True, " ".join([f"{bead} was cancelled.", *said, *hooks.task_ended(project, issue, "cancel", kept)]))
 
 

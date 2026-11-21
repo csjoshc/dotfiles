@@ -17,6 +17,7 @@ import re
 import secrets
 import socket
 import subprocess
+from dataclasses import dataclass
 from functools import cache
 from pathlib import Path
 
@@ -143,3 +144,11 @@ def run(argv: list[str], timeout: float, cwd: Path | None = None) -> tuple[int, 
     out = subprocess.run(argv, cwd=cwd, stdin=subprocess.DEVNULL, capture_output=True, timeout=timeout)
     printed = out.stdout if out.returncode == 0 else out.stderr or out.stdout
     return out.returncode, printed.decode(errors="replace")
+
+
+@dataclass(frozen=True)
+class Refusal:
+    """Why nothing was done: the one refusal every module answers with, where runs, terminal and acp
+    each defined a look-alike of their own. acp's is a subclass of this, adding `gone`."""
+
+    said: str

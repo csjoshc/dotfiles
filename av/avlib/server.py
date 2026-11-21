@@ -13,7 +13,7 @@ Client→server is POST; server→client is SSE (thread updates, doc re-renders,
 State is swept at start and hourly (sweep_stale): dead sessions, pages of removed files
 and quiet threads are reaped, and journals no page or binding names are deleted.
 Every board among the pages is refreshed every few minutes (sweep_boards), open or not, and one a
-look found attended every minute (live_round).
+look found attended every minute (live_round), where one its own watcher refreshes is still read.
 When its code on disk changed and no request and no agent's turn is in flight, the server hands its
 listening sockets to a process running the new code and leaves once that one serves (restart_when_idle).
 It owns the agent process of each task it started (the acp package) for its life: leaving ends them, and their
@@ -168,12 +168,27 @@ def sweep_boards() -> list[Path]:
 
 def live_round() -> None:
     """The minute round: refresh each board this server's looks found attended, as the five-minute
-    round does — a board the last look read a live or a handed-off agent of. One that cannot be
-    refreshed is said in the log and tried again at the next round."""
+    round does — a board the last look read a live or a handed-off agent of. One whose own watcher
+    runs keeps its pages and is looked at all the same (`_look`), so a task handed to a terminal is
+    watched once a round there too. One that cannot be refreshed is said in the log and tried again
+    at the next round."""
     for project in board_posts.attended_boards():
         if _RETIRED.is_set():
             break
-        board_posts._refresh_board(project)
+        if not board_posts._refresh_board(project) and board.watch_running(project):
+            _look(project)
+
+
+def _look(project: Path) -> None:
+    """Look at a board whose own watcher writes its pages: read what a refresh reads, write no page,
+    and tell the look listeners. One that cannot be read is said in the log, and tells no one."""
+    try:
+        got = board.collect(project)
+        if got is None:
+            raise OSError("bd gave no answer")
+        act.settle(project, got[1], board_posts.board_changed)
+    except Exception as e:  # whatever it is, the next round looks again
+        print(f"av: the board of {project} was not looked at: {e!r}", flush=True)
 
 
 def board_loop() -> None:
