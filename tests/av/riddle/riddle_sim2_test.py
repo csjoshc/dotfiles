@@ -316,9 +316,6 @@ def test_an_answer_that_reaches_the_note_through_a_link_is_the_notes_own(world, 
 @pytest.mark.parametrize(
     "spelled", [str.upper, lambda name: unicodedata.normalize("NFD", name)], ids=["another-case", "another-unicode-form"]
 )
-@pytest.mark.xfail(strict=True, reason="bug: an answer that names the note in another case or Unicode form of its name, on a volume "
-                   "that takes both for one file, is written while the page is told nothing and the request stays open; "
-                   "it should be told and closed as under the name the page was opened with")
 def test_an_answer_that_spells_the_notes_name_another_way_is_told_and_closed(spelled, worlds):
     world = worlds("caf\u00e9.md")
     owner, agent = world.owner, world.agent
@@ -339,3 +336,17 @@ def test_an_answer_that_spells_the_notes_name_another_way_is_told_and_closed(spe
     assert world.heard() == [owner.now()]
     assert world.statuses() == {asked["id"]: "done"}
     assert world.stored()[0]["messages"][1] == said("riddle 1: challenge", asked["id"])
+
+
+def test_another_name_of_the_notes_file_is_a_note_of_its_own(world, tmp_path):
+    agent = world.agent
+    # A hard link: the same file under a name that is no spelling of the note's.
+    (tmp_path / "copy.md").hardlink_to(world.note)
+    before = world.snap()
+
+    agent.note = tmp_path / "copy.md"
+    answer = agent.speaks(P50.quote)
+
+    # Its thoughts are kept beside its own name, and the note's page, file and thread hear nothing of them.
+    assert answer["ok"] is True and world.unchanged(before)
+    assert [found.name for found in tmp_path.glob("*.riddle.json")] == ["copy.md.riddle.json"]

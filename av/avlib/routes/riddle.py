@@ -30,8 +30,10 @@ brings none, and takes no lock.
 from __future__ import annotations
 
 import json
+import os
 import re
 import threading
+import unicodedata
 import urllib.parse
 from pathlib import Path
 from typing import Any
@@ -67,6 +69,33 @@ _FRAME = re.compile(rf"/drawing/{_NUMBER}/{_NUMBER}/{_NUMBER}\.({'|'.join(common
 # nothing. `sandbox` alone would still let an address in a style load, and a drawing's `style` may
 # hold one the check lets through (`image-set()`). The styles of its own parts still apply.
 _LOADS_NOTHING = "default-src 'none'; style-src 'unsafe-inline'; sandbox"
+
+
+def _folded(path: str) -> str:
+    """A path as a volume that ignores case and Unicode form compares it: `store._lock` folds a name
+    the same way."""
+    return unicodedata.normalize("NFD", unicodedata.normalize("NFD", path).casefold())
+
+
+def _subject(path: str) -> str:
+    """The note `path` names, under the one spelling av keeps it by: its thread, its binding and the
+    row of its pages. That is `deliver.canonical` of the path a page was opened with, which keeps a
+    name as it was given, while a volume that folds case or Unicode form finds the one file under
+    every spelling of its name. So a path av has no subject for is looked for among the subjects it
+    has, and one that is the same file under another spelling of the same path is the answer. A note
+    av has under no spelling is new to it, and is spelled as `canonical` spells the path."""
+    spelled = deliver.canonical(path)
+    known = {deliver.thread_key(row) for row in registry.load_pages().values()} | set(registry.load()["files"])
+    if spelled in known:
+        return spelled
+    folded = _folded(spelled)
+    for other in sorted(known):  # in one order, so two spellings av has are answered the same each time
+        try:
+            if _folded(other) == folded and os.path.samefile(other, spelled):
+                return other
+        except OSError:  # one of the two is not there: no file is the same as it
+            continue
+    return spelled
 
 
 def _agent(subject: str) -> str:
@@ -181,7 +210,7 @@ def _written(subject: str, act: str, body: dict[str, Any]) -> dict[str, Any]:
 
 
 def thought(body: dict[str, Any]) -> dict[str, Any]:
-    """One act on the thoughts of the note `path` names, as the caller spells it.
+    """One act on the thoughts of the note `path` names, however the caller spells it (`_subject`).
 
     `act` is one of ACTS. By act the body also holds `answer` (an object; say, reply), `thought` (a
     whole number; reply, resolve) and `request` (text; say and reply may name one, none must).
@@ -200,7 +229,7 @@ def thought(body: dict[str, Any]) -> dict[str, Any]:
         raise ValueError(f"{act} needs thought, a whole number")
     if act == "none" and "request" not in body:
         raise ValueError("none needs a request")
-    subject = deliver.canonical(path)  # a file's thread is kept under its one spelling, as deliver.row_of makes it
+    subject = _subject(path)
     try:
         if act == "show":
             return {"ok": True, **acts.show(Path(subject))}
