@@ -59,7 +59,7 @@ const HELD = "Save or cancel this edit first";
 
 // What a refused save says when the newest text leaves its box open: the file changed while
 // saving, the draft is kept, and Save is live.
-const OUTRAN = "Not saved: the file changed while saving. Your text is kept — save again.";
+const OUTRAN = "Not saved: the file changed while saving. Your text is kept; save again.";
 
 // The phases a box rests in, which are also the phases Cancel can be asked in.
 const RESTS = ["open", "failed", "stale", "gone"];

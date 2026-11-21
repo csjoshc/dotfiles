@@ -355,7 +355,7 @@ SAVE, CANCEL = ["save", "Save", "press"], ["cancel", "Cancel", "press"]
 SAVE_WAITS, CANCEL_OFF = ["save", "Save", "disabled"], ["cancel", "Cancel", "disabled"]
 ASKED = [["keep", "Keep editing", "press"], ["discard", "Discard changes", "press"]]
 NOT_SAVED = "Not saved: the page server did not answer. Your text is kept."
-OUTRUN = "Not saved: the file changed while saving. Your text is kept — save again."
+OUTRUN = "Not saved: the file changed while saving. Your text is kept; save again."
 REFUSED = "Save or cancel this edit first"
 
 # Each phase of the box as (name, state, what the box shows).

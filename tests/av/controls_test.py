@@ -88,7 +88,10 @@ def test_the_edit_toggle_and_the_boxs_save_take_their_look_from_the_roots_tokens
     kept = json.dumps({"mode": {"name": "edit"}, "block": block})
     page("eval", f"(() => {{ sessionStorage.setItem({json.dumps('av-edit:' + signed)}, {json.dumps(kept)}); return true }})()")
     page("reload")
-    wait_for(lambda: page("is", "visible", "#av-edit-box")["visible"], "the box to return after the reload")
+    # `is visible` on a box that is not in the page yet raises instead of answering False:
+    # wait for the box first, as doc_edit_ui does.
+    wait_for(lambda: page("get", "count", "#av-edit-box")["count"] == 1, "the box to return after the reload")
+    wait_for(lambda: page("is", "visible", "#av-edit-box")["visible"], "the box to show")
     wait_for(lambda: page("is", "visible", "#av-edit-save")["visible"], "the box's Save to show")
     for view in each_view(page):
         follows(page, "#av-edit", PRIMARY, view)

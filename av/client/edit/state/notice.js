@@ -3,7 +3,11 @@
 // before. A slice is `name`, `initial`, `actions` and `reducer(state, action)`; the reducer is
 // handed the whole state as it was and answers this slice's next value, the very value it was
 // handed when nothing changes.
-// Pure: no DOM, no imports.
+// Pure: no DOM, and no import but `block`: whether a refused save leaves the box open is the
+// block slice's call, so the notice asks it what the same action leaves — a box it leaves
+// open is never called saved.
+
+import { reducer as nextBlock } from "./block.js";
 
 export const name = "notice";
 
@@ -20,7 +24,7 @@ export const actions = {
 };
 
 // The lines of a whole file's text: each ended by LF, a final LF starting none, so "" has no
-// line — as `lib/place.js` counts them, kept here because a slice imports nothing.
+// line — as `lib/place.js` counts them, kept here because a slice takes nothing from `lib`.
 function fileLines(text) {
   if (typeof text !== "string" || text === "") return [];
   const lines = text.split("\n");
@@ -36,6 +40,21 @@ function words(verb, lines) {
 function span(lines) {
   const [first, last] = lines.split("-");
   return [Number(first), Number(last ?? first)];
+}
+
+function spanName(first, last) {
+  return first === last ? `${first}` : `${first}-${last}`;
+}
+
+// The lines of a draft's own text, counted from `first`: lines put back are sent parted from
+// the text around them by a blank line on each side that needs one, and a blank line stands
+// no text of its own.
+function textLines(first, draft) {
+  let lead = 0;
+  while (lead < draft.length && draft[lead].trim() === "") lead++;
+  let tail = 0;
+  while (tail < draft.length - lead && draft[draft.length - 1 - tail].trim() === "") tail++;
+  return spanName(first + lead, first + draft.length - 1 - tail);
 }
 
 // The one line the block after removed lines now starts on: the first line that is not blank
@@ -59,27 +78,33 @@ export function reducer(state, action) {
   switch (action.type) {
     case "blockSaved": {
       // A box not in saving is not waiting on an answer, as the block slice ignores it.
-      if (state.block === null || state.block.phase !== "saving") return state.notice;
+      const box = state.block;
+      if (box === null || box.phase !== "saving") return state.notice;
       if (action.lines === "") {
         return {
           tone: "ok",
-          text: words("Removed", state.block.lines),
-          lines: afterRemoved(state.file, state.block.lines, state.block.was),
+          text: words("Removed", box.lines),
+          lines: afterRemoved(state.file, box.lines, box.was),
         };
       }
-      return { tone: "ok", text: words("Saved", action.lines), lines: action.lines };
+      // A save of lines to add — its old text empty — is sent parted by blank lines the
+      // answer counts in its span; the notice names the lines of the text alone.
+      const [first] = span(action.lines);
+      const lines = box.was === "" ? textLines(first, box.draft.split("\n")) : action.lines;
+      return { tone: "ok", text: words("Saved", lines), lines };
     }
     case "blockRefused": {
       // A box not in saving is not waiting on an answer, as the block slice ignores it.
       const box = state.block;
       if (box === null || box.phase !== "saving") return state.notice;
-      // The refusal ends as a save that landed — the box closes — when the newest text
-      // already holds the draft at the box's first line; the notice is the save's own.
-      const [first] = span(box.lines);
       const draft = box.draft === "" ? [] : box.draft.split("\n");
-      const held = fileLines(state.file.text).slice(first - 1, first - 1 + draft.length);
-      if (draft.length === 0 || held.join("\n") !== box.draft) return state.notice;
-      const lines = first === first + draft.length - 1 ? `${first}` : `${first}-${first + draft.length - 1}`;
+      // The refusal ends as a save that landed — the box closes — when the newest text
+      // already holds the whole draft at the box's lines; the notice is the save's own.
+      // The block slice answers what the same action leaves of the box, so the two slices
+      // decide by the one rule: a box it leaves open is never called saved.
+      if (draft.length === 0 || nextBlock(state, action) !== null) return state.notice;
+      const [first] = span(box.lines);
+      const lines = box.was === "" ? textLines(first, draft) : spanName(first, first + draft.length - 1);
       return { tone: "ok", text: words("Saved", lines), lines };
     }
     case "modeChosen":

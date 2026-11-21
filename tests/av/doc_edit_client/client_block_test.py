@@ -26,7 +26,7 @@ HELD = "Save or cancel this edit first"
 NOT_SAVED = "Not saved: the page server did not answer. Your text is kept."
 # What a save says when the file changed while it was on its way and the refusal leaves
 # the box open: it was not saved, the draft is kept, and Save is live.
-OUTRUN = "Not saved: the file changed while saving. Your text is kept — save again."
+OUTRUN = "Not saved: the file changed while saving. Your text is kept; save again."
 
 
 def box(lines, was, draft, phase="open", asked=None, said=None, disk=None):
@@ -732,7 +732,7 @@ def test_a_save_that_ends_closed_is_told(run_node):
                 "state": state(box("3-4", "c\nd", "C\nD")),
                 "calls": [["blockSaveAsked"], arrival("a\nb\nC\nD\ne\n"), ["blockRefused"]],
             },
-            # The lines of a text put back hold it with the blank line that parts it.
+            # The notice names the lines of the text alone, not the blank line that parts it.
             {
                 "state": state(box("1", "a", "C", "gone"), "a\nb\nd\ne\n"),
                 "calls": [["diskTextReplaced"], arrival("C\n\na\nb\nd\ne\n"), ["blockRefused"]],
@@ -747,7 +747,7 @@ def test_a_save_that_ends_closed_is_told(run_node):
     assert [calls[-1] for calls in answers] == [
         {"block": None, "notice": {"tone": "ok", "text": "Saved line 3", "lines": "3"}},
         {"block": None, "notice": {"tone": "ok", "text": "Saved lines 3-4", "lines": "3-4"}},
-        {"block": None, "notice": {"tone": "ok", "text": "Saved lines 1-2", "lines": "1-2"}},
+        {"block": None, "notice": {"tone": "ok", "text": "Saved line 1", "lines": "1"}},
         {"block": box("3", "c", "C", "stale", disk="x"), "notice": None},
     ]
 
