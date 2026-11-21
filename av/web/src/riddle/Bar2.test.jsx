@@ -175,7 +175,8 @@ describe("Send", () => {
     await user.click(send());
 
     expect(api.turn.mock.calls).toEqual([[[draft(1), draft(2)]], [[draft(1), draft(2)]]]);
-    expect(actions.mock.calls.map(([action]) => action)).toEqual([{ type: "sending" }, { type: "unanswered" }, { type: "sending" }, { type: "unanswered" }]);
+    const unanswered = { type: "unanswered", ids: [draft(1).id, draft(2).id] };
+    expect(actions.mock.calls.map(([action]) => action)).toEqual([{ type: "sending" }, unanswered, { type: "sending" }, unanswered]);
   });
 
   it("is disabled, busy and named Sending… while its turn is under way, and a second press or Cmd+Enter asks nothing more", async () => {

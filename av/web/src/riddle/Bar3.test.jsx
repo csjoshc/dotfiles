@@ -4,9 +4,12 @@
 import { act } from "@testing-library/react";
 
 import { Bar } from "./Bar.jsx";
-import { renderView } from "./testing.jsx";
+import { message, renderView, thought } from "./testing.jsx";
 
 const PASSAGE = { kind: "passage", quote: "p50 latency dropped", prefix: "The ", suffix: " by 40%", lines: "9" };
+// A draft as the store holds one: a message on the whole note.
+const draft = (number) => ({ id: String(number).padStart(24, "0"), call: "chat", text: `Draft ${number}` });
+const UNANSWERED = "No answer came. Your drafts are kept: send again, and nothing is filed twice.";
 
 // The bar in the region the server sends for it, and its parts by the names a reader hears.
 function bar(given = {}) {
@@ -18,6 +21,13 @@ function bar(given = {}) {
     // Looked for at each use: its name is how many drafts go, or that they are going.
     send: () => drawn.getByRole("button", { name: /^Send/ }),
   };
+}
+
+// A server that answers a turn when the test says so: `answer(value)` is the answer coming.
+function later() {
+  let come;
+  const waited = new Promise((resolve) => (come = resolve));
+  return { asked: () => waited, answer: (value) => act(async () => come(value)) };
 }
 
 describe("what the bar keeps of what it is on", () => {
@@ -38,5 +48,34 @@ describe("what the bar keeps of what it is on", () => {
     await user.click(add);
 
     expect(kept()).toEqual({ drafts: [expect.objectContaining({ call: "ask", text: "Why?", quote: PASSAGE.quote })], text: "" });
+  });
+});
+
+describe("what the bar takes back", () => {
+  // The note as it is once the server filed draft 1: the message it became is under the draft's id.
+  const FILED = [thought({ id: 4, quote: null, messages: [message({ by: "you", text: "Draft 1", request: draft(1).id })] })];
+  const NO_ANSWER = { ok: false, kind: "unanswered" };
+
+  it("says nothing of a lost answer when the page heard, while the turn was under way, that it was filed", async () => {
+    const server = later();
+    const { store, user, send, queryByRole, queryAllByRole } = bar({ state: { drafts: [draft(1)] }, api: { turn: server.asked } });
+    await user.click(send());
+    act(() => store.send({ type: "thoughts", thoughts: FILED, rev: "r2" }));
+    await server.answer(NO_ANSWER);
+
+    expect(queryByRole("alert")).toBeNull();
+    expect(queryAllByRole("listitem")).toEqual([]);
+    expect(send()).toBeEnabled();
+    expect(send()).toHaveTextContent(/^Send$/);
+  });
+
+  it("takes back that no answer came once the page hears that the turn was filed", async () => {
+    const { store, user, send, getByRole, queryByRole, queryAllByRole } = bar({ state: { drafts: [draft(1)] }, api: { turn: NO_ANSWER } });
+    await user.click(send());
+    expect(getByRole("alert")).toHaveTextContent(UNANSWERED);
+    act(() => store.send({ type: "thoughts", thoughts: FILED, rev: "r2" }));
+
+    expect(queryByRole("alert")).toBeNull();
+    expect(queryAllByRole("listitem")).toEqual([]);
   });
 });

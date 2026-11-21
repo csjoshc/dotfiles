@@ -28,12 +28,13 @@
 // than its answer, and a revision cannot tell: it is a hash, which says equal or not and never
 // which is newer. So a caller reads `store.get().gen` just before it sends a request and puts that
 // number in the answer's action as `gen`. An answer whose `gen` is no longer the state's replaces
-// no thought, and the rest of it is taken. `sent` names in `ids` the drafts its turn posted.
+// no thought, and the rest of it is taken. `sent` and `unanswered` name in `ids` the drafts their
+// turn posted.
 // A live event counts though its thoughts are as the ones held, so `thoughts` and `doc` always
 // answer a new state.
 //
 // An alert goes with the next Send, and before that when what it is of went right after all: a
-// press's when a press works.
+// press's when a press works, a turn's when thoughts arrive that hold a draft of it as filed.
 
 import { isDraft } from "./turn.js";
 import * as words from "./words.js";
@@ -101,17 +102,21 @@ function targetKept(held) {
 // read, so nothing says they could not be. A bar that pointed at a thought that is not there
 // points at the whole note, and the status says so after what the action itself says. A draft the
 // note holds a message of was filed, though its answer never reached the page (a reload, a dropped
-// connection), so it is not listed to be sent again.
+// connection), so it is not listed to be sent again, and the alert that told the owner to send its
+// turn again is taken back.
 function arrived(state, thoughts, rev, changes = {}) {
   const there = thereIn(thoughts);
   const filed = filedIn(thoughts);
   const lost = state.target.kind === "thought" && !there.has(state.target.id);
+  const waiting = changes.drafts ?? state.drafts;
+  const unfiled = waiting.filter((draft) => !filed.has(draft.id));
   return put(state, {
     ...changes,
     thoughts,
     rev,
     said: "",
-    drafts: marked((changes.drafts ?? state.drafts).filter((draft) => !filed.has(draft.id)), there),
+    drafts: marked(unfiled, there),
+    ...(unfiled.length < waiting.length && state.alertOf === "turn" && NO_ALERT),
     ...(lost && { target: NOTE, status: [changes.status, words.targetGone()].filter(Boolean).join(" ") }),
   });
 }
@@ -186,8 +191,13 @@ export function reduce(state, action) {
     }
     case "refused":
       return put(state, { sending: false, alert: action.said, alertOf: "turn" });
-    case "unanswered":
-      return put(state, { sending: false, alert: words.unanswered(), alertOf: "turn" });
+    case "unanswered": {
+      // Said while a draft of the turn still waits to be sent again. Thoughts that arrived while
+      // the turn was under way may hold every one as filed: the answer was lost and the turn was not.
+      const ids = new Set(action.ids);
+      const kept = state.drafts.some((draft) => ids.has(draft.id));
+      return put(state, { sending: false, ...(kept && { alert: words.unanswered(), alertOf: "turn" }) });
+    }
     case "pressed":
       // The status is this press's: "Dismissed." stays until the next press and no longer. So does
       // what a press before it was refused with: the alert of a turn or of a draft is not its to take.

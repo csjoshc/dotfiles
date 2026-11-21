@@ -189,11 +189,10 @@ export function Bar() {
     const { gen } = store.get();
     store.send({ type: "sending" });
     const answer = await api.turn(turn.bodyOf(going).calls);
-    if (answer.ok) {
-      const ids = going.map((draft) => draft.id);
-      store.send({ type: "sent", gen, ids, thoughts: answer.thoughts, rev: answer.rev, agentConnected: answer.agentConnected });
-    } else if (answer.said) store.send({ type: "refused", said: answer.said });
-    else store.send({ type: "unanswered" });
+    const ids = going.map((draft) => draft.id);
+    if (answer.ok) store.send({ type: "sent", gen, ids, thoughts: answer.thoughts, rev: answer.rev, agentConnected: answer.agentConnected });
+    else if (answer.said) store.send({ type: "refused", said: answer.said });
+    else store.send({ type: "unanswered", ids });
   };
 
   // A press on a control of the bar leaves focus in the field, where the next words go. Send is

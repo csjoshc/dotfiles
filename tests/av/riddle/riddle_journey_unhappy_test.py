@@ -84,18 +84,16 @@ def test_a_server_that_stops_keeps_the_drafts_and_once_it_is_back_send_files_eac
     assert listed(riddle) == [] and typed(riddle) == ""
 
 
-def test_an_answer_lost_on_its_way_back_is_said_and_its_message_shows_once(riddle):
+def test_a_message_whose_answer_was_lost_on_its_way_back_shows_once_and_is_not_sent_again(riddle):
     opened(riddle)
     add(riddle, "Will this arrive?")
     ids = held(riddle, IDS)
     riddle.js(WATCH_POSTS)
     riddle.js(LOSE_ANSWER % '"/turn"')
     riddle.page("click", SEND)
-    riddle.wait(f'{STORE}.alert !== ""', "the page to say no answer came")
-    assert line(riddle, "alert") == UNANSWERED and held(riddle, "sending") is False
 
     # The server took the turn, and the page hears of it over its stream: one card, and no draft left to send.
-    riddle.wait(f"{SHOWN} === 1", "the owner's message to show")
+    riddle.wait(f"window.lost === 1 && !{STORE}.sending && {SHOWN} === 1", "the answer to be lost and the owner's message to show")
     assert cards(riddle) == [["You: Will this arrive?"]] and listed(riddle) == []
     assert filed(riddle) == [("you", "Will this arrive?", ids[0], "open")] and asked(riddle) == ids
     riddle.page("click", SEND)
@@ -103,14 +101,15 @@ def test_an_answer_lost_on_its_way_back_is_said_and_its_message_shows_once(riddl
     assert filed(riddle) == [("you", "Will this arrive?", ids[0], "open")] and riddle.js(SHOWN) == 1
 
 
-@pytest.mark.xfail(strict=True, reason="bug: the alert stays after the stream showed the turn was filed; it should go, since no draft is kept")
 def test_the_alert_of_a_lost_answer_goes_once_the_page_shows_the_message_was_filed(riddle):
     opened(riddle)
     add(riddle, "Will this arrive?")
     riddle.js(LOSE_ANSWER % '"/turn"')
     riddle.page("click", SEND)
-    riddle.wait(f'{STORE}.alert !== "" && {SHOWN} === 1 && {STORE}.drafts.length === 0', "the alert, then the filed message")
-    # Nothing is kept and nothing is left to send again, so a second press is the owner's answer to the alert.
+    # The alert and the filed message come in either order, and the alert does not outlast the message.
+    riddle.wait(f"window.lost === 1 && !{STORE}.sending && {SHOWN} === 1 && {STORE}.drafts.length === 0", "the answer to be lost and the filed message to show")
+    assert line(riddle, "alert") == ""
+    # Nothing is kept and nothing is left to send again: a second press says nothing either.
     riddle.page("click", SEND)
     assert line(riddle, "alert") == ""
 
