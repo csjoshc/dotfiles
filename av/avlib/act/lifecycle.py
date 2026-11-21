@@ -579,12 +579,16 @@ def _mac_processes() -> list[tuple[int, str, str]]:
     lib.proc_pidinfo.argtypes = [ctypes.c_int, ctypes.c_int, ctypes.c_uint64, ctypes.c_void_p, ctypes.c_int]
     lib.proc_name.argtypes = [ctypes.c_int, ctypes.c_void_p, ctypes.c_uint32]
     count = lib.proc_listallpids(None, 0)
+    if count <= 0:
+        raise OSError("libproc could not count processes")
     pids = (ctypes.c_int * (count + 64))()  # room for processes started since
     count = lib.proc_listallpids(pids, ctypes.sizeof(pids))
+    if count <= 0 or count >= len(pids):
+        raise OSError("libproc did not return a complete process list")
     info = ctypes.create_string_buffer(2 * (_VNODE_INFO + _MAXPATHLEN))
     name = ctypes.create_string_buffer(256)
     found = []
-    for pid in pids[:max(count, 0)]:
+    for pid in pids[:count]:
         if pid <= 0 or lib.proc_pidinfo(pid, _VNODEPATHINFO, 0, info, len(info)) != len(info):
             continue
         cwd = info.raw[_VNODE_INFO:_VNODE_INFO + _MAXPATHLEN].split(b"\0", 1)[0].decode(errors="replace")

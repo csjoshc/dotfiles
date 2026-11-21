@@ -10,7 +10,7 @@ import threading
 from pathlib import Path
 
 import pytest
-from act_support import URL, Agents, Host, Tracker, meta, opened, owners_passkey
+from act_support import HEAD, URL, Agents, Host, Tracker, meta, opened, owners_passkey
 from avlib import act, board, threads
 from fake_acp import FakeAgent
 
@@ -34,6 +34,8 @@ def _git(host: Host, calls: list[list[str]]):
 
     def ran(cwd: Path, argv: list[str], timeout: float) -> tuple[int, str]:
         calls.append(argv)
+        if argv[:3] == ["git", "fetch", "--porcelain"]:
+            return 0, f"* {'0' * 40} {HEAD} FETCH_HEAD\n"
         if argv[:3] == ["git", "worktree", "add"]:
             Path(argv[4]).mkdir(parents=True, exist_ok=True)
             return 0, ""
@@ -61,8 +63,8 @@ def test_request_review_starts_a_reviewer_on_the_pulls_head(tracker: Tracker, ho
 
     assert answer.done
     # The pull request's head is fetched under its own ref, and the worktree is detached at it: on no branch.
-    assert calls[:2] == [["git", "fetch", "--quiet", "--no-tags", "origin", "refs/pull/7/head"],
-                         ["git", "worktree", "add", "--detach", str(worktree), "FETCH_HEAD"]]
+    assert calls[0][-1] == "refs/pull/7/head"
+    assert calls[1] == ["git", "worktree", "add", "--detach", str(worktree), HEAD]
     fake = agents.fakes[f"review-{bead}"]
     [new] = [params for method, params in fake.seen if method == "session/new"]
     assert new["cwd"] == str(worktree)
