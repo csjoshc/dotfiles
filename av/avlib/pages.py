@@ -104,8 +104,8 @@ def _css() -> str:
   font: inherit; font-size: var(--type-small); font-weight: 500; line-height: 1; white-space: nowrap; }}
 .av-button[data-variant="primary"] {{ background: var(--btn); border-color: var(--btn); color: var(--on-btn); }}
 .av-button:hover:not(:disabled) {{ filter: brightness(.94); }}
-/* Pending: the page sets aria-busy="true", writes a label that says so ("Sending…") and takes no press
-   until it is over. Not disabled, so the keyboard's focus stays. */
+/* Pending: the page sets aria-busy="true", says so in words, as the label ("Sending…") and in its status line,
+   which a screen reader reads out, and takes no press until it is over. Not disabled, so the keyboard's focus stays. */
 .av-button[aria-busy="true"] {{ cursor: progress; }}
 /* A field keeps one look under the pointer: the text cursor says it takes typing. */
 .av-field {{ box-sizing: border-box; padding: var(--space-1) var(--space-2); background: var(--bg); color: var(--fg);

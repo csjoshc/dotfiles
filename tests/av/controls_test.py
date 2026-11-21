@@ -30,6 +30,18 @@ HOLD = """(() => {
   window.heldPosts = () => held.length
   window.release = () => { window.fetch = real; held.splice(0).forEach((go) => go()) }
 })()"""
+# Leaves the page's posts of a request without an answer, as a server that hangs does: one ends only when the
+# page gives it up. The page's wait for an answer is cut to `ms`, and `waits` is how long it meant to wait.
+# `answer` gives the page its server back.
+STALL = """((ms) => {
+  const real = window.fetch
+  const timeout = AbortSignal.timeout.bind(AbortSignal)
+  AbortSignal.timeout = (meant) => { window.waits = meant; return timeout(ms) }
+  window.fetch = (url, init) => String(url).endsWith("/request")
+    ? new Promise((_, reject) => init.signal?.addEventListener("abort", () => reject(init.signal.reason)))
+    : real(url, init)
+  window.answer = () => { window.fetch = real; AbortSignal.timeout = timeout }
+})"""
 
 
 @pytest.fixture()
@@ -98,6 +110,51 @@ def test_a_send_under_way_says_so_and_takes_no_second_press(page, shell):
     wait_for(lambda: len(threads.Thread(subject).requests) == 2, "the message that waited to be filed")
     assert [request.text for request in threads.Thread(subject).requests.values()] == ["add the totals", "and the averages"]
     assert send_state(page) == ("Send", None) and page("get", "value", ITS_FIELD)["value"] == ""
+
+
+def test_a_send_under_way_is_said_in_the_status_line(page, shell):
+    page("eval", HOLD)
+    page("fill", ITS_FIELD, "add the totals")
+    page("click", SEND)
+    # A screen reader reads out a status line's new words, and not a button's new name: the line says what
+    # Send says, where it can be read, and nothing is alerted.
+    wait_for(lambda: page("is", "visible", SAID)["visible"], "the status line to say the message is being sent")
+    assert page("get", "text", SAID)["text"] == page("get", "text", SEND)["text"] == "Sending…"
+    assert page("get", "attr", SAID, "role")["value"] == "status"
+    assert page("is", "visible", REFUSED)["visible"] is False
+    readable(page, SAID, "while a send is under way")
+
+    # Answered, the line goes: nothing says a send is under way once it is over.
+    page("eval", "release()")
+    wait_for(lambda: send_state(page) == ("Send", None), "Send to be itself again")
+    assert page("is", "visible", SAID)["visible"] is False
+
+
+def test_a_send_that_is_never_answered_ends_in_words_and_can_be_sent_again(page, shell):
+    subject = deliver.canonical(str(shell))
+    page("eval", f"{STALL}(600)")
+    page("fill", ITS_FIELD, "add the totals")
+    page("click", SEND)
+    # No answer comes. Past the wait the send is over: an alert says what may have become of the message
+    # and what to do, and the line that said it was being sent is gone.
+    wait_for(lambda: page("is", "visible", REFUSED)["visible"], "the line that says no answer came")
+    assert page("get", "text", REFUSED)["text"] == (
+        "May not have been sent: the page server did not answer within 30 seconds. Your message is back in its box; send again."
+    )
+    assert page("get", "attr", REFUSED, "role")["value"] == "alert"
+    readable(page, REFUSED, "after a send that was never answered")
+    assert page("is", "visible", SAID)["visible"] is False
+    assert page("eval", "waits")["result"] == 30_000, "the wait this test cut short is the one the line names"
+
+    # Send is itself again with the message back in its field, and the same press sends it.
+    assert send_state(page) == ("Send", None)
+    assert page("get", "value", ITS_FIELD)["value"] == "add the totals"
+    page("eval", "answer()")
+    page("click", SEND)
+    wait_for(lambda: len(threads.Thread(subject).requests) == 1, "the message to be filed")
+    assert [request.text for request in threads.Thread(subject).requests.values()] == ["add the totals"]
+    wait_for(lambda: send_state(page) == ("Send", None), "Send to be itself again")
+    assert page("is", "visible", REFUSED)["visible"] is False and page("get", "value", ITS_FIELD)["value"] == ""
 
 
 def test_a_refused_send_is_an_alert_in_words_that_can_be_read(page, shell):
