@@ -7,16 +7,16 @@ NATIVE_PASEO_MARKER='# Managed by dotfiles native Linux bootstrap'
 NATIVE_WATCHDOG=dotfiles-tailnet-watchdog
 NATIVE_WATCHDOG_BIN=${LINUX_ROOT:-}/usr/local/sbin/$NATIVE_WATCHDOG
 NATIVE_SYSTEM_UNIT_DIR=${LINUX_ROOT:-}/etc/systemd/system
-# The deadman switch (docs/linux-native.md): repo file|root-owned copy|what puts the copy in effect.
-# The row prints these commands, and a test holds the documented install blocks to the same list.
+# The deadman switch (docs/linux-native.md), in install order: repo file|root-owned copy|what puts
+# the copy in effect|a warning about that. The row prints these commands, and a test holds the
+# documented install blocks to the same list. The watchdog is last: it is installed at the board.
 NATIVE_DEADMAN=dotfiles-deadman
 NATIVE_DEADMAN_FILES=(
-  "config/systemd/system.conf.d/$NATIVE_DEADMAN.conf|/etc/systemd/system.conf.d/$NATIVE_DEADMAN.conf|sudo systemctl daemon-reexec"
-  "config/sysctl.d/90-$NATIVE_DEADMAN.conf|/etc/sysctl.d/90-$NATIVE_DEADMAN.conf|sudo sysctl --system"
-  "config/systemd/zram-generator.conf|/etc/systemd/zram-generator.conf|sudo systemctl daemon-reload && sudo systemctl restart systemd-zram-setup@zram0.service"
-  "config/systemd/system/user-.slice.d/$NATIVE_DEADMAN.conf|/etc/systemd/system/user-.slice.d/$NATIVE_DEADMAN.conf|sudo systemctl daemon-reload"
-  "config/systemd/system/tailscaled.service.d/$NATIVE_DEADMAN.conf|/etc/systemd/system/tailscaled.service.d/$NATIVE_DEADMAN.conf|sudo systemctl daemon-reload && sudo systemctl restart tailscaled"
-  "config/apt/apt.conf.d/52$NATIVE_DEADMAN|/etc/apt/apt.conf.d/52$NATIVE_DEADMAN|"
+  "config/sysctl.d/90-$NATIVE_DEADMAN.conf|/etc/sysctl.d/90-$NATIVE_DEADMAN.conf|sudo sysctl --system|"
+  "config/systemd/zram-generator.conf.d/$NATIVE_DEADMAN.conf|/etc/systemd/zram-generator.conf.d/$NATIVE_DEADMAN.conf|sudo systemctl daemon-reload && sudo systemctl restart systemd-zram-setup@zram0.service|the restart empties the device first, so what was swapped out returns to RAM"
+  "config/systemd/system/user-.slice.d/$NATIVE_DEADMAN.conf|/etc/systemd/system/user-.slice.d/$NATIVE_DEADMAN.conf|sudo systemctl daemon-reload|"
+  "config/apt/apt.conf.d/52$NATIVE_DEADMAN|/etc/apt/apt.conf.d/52$NATIVE_DEADMAN||"
+  "config/systemd/system.conf.d/$NATIVE_DEADMAN.conf|/etc/systemd/system.conf.d/$NATIVE_DEADMAN.conf|sudo systemctl daemon-reexec|"
 )
 
 native_paseo_installed() {
@@ -172,9 +172,15 @@ native_deadman_installed() {
   return 1
 }
 
+native_deadman_zram_generator() {
+  [[ -x ${LINUX_ROOT:-}/usr/lib/systemd/system-generators/zram-generator ]] && return 0
+  printf 'MISSING  systemd-zram-generator; run sudo apt-get install -y systemd-zram-generator\n'
+  return 1
+}
+
 # What an installed file must have changed on the running system; $2 is the command that applies it.
 native_deadman_effect() {
-  local source=$1 apply=$2 root=${LINUX_ROOT:-} value other missing=
+  local source=$1 apply=$2 root=${LINUX_ROOT:-} value other slice missing=
   case $source in
     */system.conf.d/*)
       value=$(systemctl show -p RuntimeWatchdogUSec --value 2>/dev/null) || value=
@@ -184,10 +190,17 @@ native_deadman_effect() {
           return 1
           ;;
       esac
-      # systemd reports the interval it was given even when there is no device to ping.
-      [[ -e $root/dev/watchdog0 ]] && return 0
-      printf 'FAIL     no watchdog device at %s, so a hang does not reset this machine; inspect with journalctl -k -b -g watchdog\n' \
-        "$root/dev/watchdog0"
+      # systemd reports the interval it was given even when there is no device, or none it could arm.
+      if [[ ! -e $root/dev/watchdog0 ]]; then
+        printf 'FAIL     no watchdog device at %s, so a hang does not reset this machine; inspect with journalctl -k -b -g watchdog\n' \
+          "$root/dev/watchdog0"
+        return 1
+      fi
+      value=
+      [[ -r $root/sys/class/watchdog/watchdog0/state ]] && read -r value < "$root/sys/class/watchdog/watchdog0/state"
+      [[ $value == active ]] && return 0
+      printf "FAIL     the watchdog at %s is %s, so a hang does not reset this machine; inspect with journalctl -b -g 'hardware watchdog'\n" \
+        "$root/dev/watchdog0" "${value:-in an unknown state}"
       ;;
     */sysctl.d/*)
       value= other=
@@ -197,27 +210,28 @@ native_deadman_effect() {
       printf 'DRIFT    a kernel panic or oops does not reboot this machine (kernel.panic=%s, kernel.panic_on_oops=%s); run %s\n' \
         "${value:-unknown}" "${other:-unknown}" "$apply"
       ;;
-    */zram-generator.conf)
-      if [[ ! -x $root/usr/lib/systemd/system-generators/zram-generator ]]; then
-        printf 'MISSING  systemd-zram-generator; run sudo apt-get install -y systemd-zram-generator\n'
-        return 1
-      fi
+    */zram-generator.conf.d/*)
+      native_deadman_zram_generator || return 1
       grep -q '^/dev/zram0[[:space:]]' "$root/proc/swaps" 2>/dev/null && return 0
       printf 'DRIFT    /dev/zram0 is not active swap; run %s\n' "$apply"
       ;;
     */user-.slice.d/*)
-      other=user-$(id -u).slice
-      value=$(systemctl show "$other" -p MemoryMax --value 2>/dev/null) || value=
-      [[ $value =~ ^[0-9]+$ ]] && return 0
-      printf 'DRIFT    %s has no memory cap (MemoryMax=%s); run %s\n' "$other" "${value:-unknown}" "$apply"
-      ;;
-    */tailscaled.service.d/*)
-      value=$(systemctl show tailscaled.service -p MainPID --value 2>/dev/null) || value=
-      # The score is set when the process starts. With no process, linux-tailscale reports it.
-      [[ $value =~ ^[1-9][0-9]*$ && -r $root/proc/$value/oom_score_adj ]] || return 0
-      read -r other < "$root/proc/$value/oom_score_adj"
-      grep -qx "OOMScoreAdjust=$other" "$REPO/$source" && return 0
-      printf 'DRIFT    tailscaled runs with oom_score_adj %s: its drop-in applies when it starts; run %s\n' "$other" "$apply"
+      # The cgroup, not what systemd was told: a kernel without the memory controller has no such file.
+      # PID 1 sits in init.scope at the top of systemd's tree, which is below the top in some containers.
+      slice=
+      [[ -r $root/proc/1/cgroup ]] && IFS=: read -r _ _ slice < "$root/proc/1/cgroup"
+      slice=$root/sys/fs/cgroup${slice%/init.scope}/user.slice/user-$(id -u).slice
+      value= other=
+      [[ -r $slice/memory.max ]] && read -r value < "$slice/memory.max"
+      [[ -r $slice/memory.swap.max ]] && read -r other < "$slice/memory.swap.max"
+      [[ $value =~ ^[0-9]+$ && $other =~ ^[0-9]+$ ]] && return 0
+      if [[ -z $value ]]; then
+        printf 'FAIL     %s has no memory controller, so its cap does nothing; inspect with cat /sys/fs/cgroup/cgroup.controllers /proc/cmdline\n' \
+          "${slice##*/}"
+        return 1
+      fi
+      printf 'DRIFT    %s has no memory cap (memory.max=%s, memory.swap.max=%s); run %s\n' \
+        "${slice##*/}" "$value" "${other:-unknown}" "$apply"
       ;;
     */apt.conf.d/*)
       # A file that sorts later can override the setting or clear the list: read apt's result.
@@ -257,13 +271,16 @@ native_deadman_key_status() {
 
 native_deadman_status() {
   native_has_systemd || return 0
-  local entry source copy apply failed=0
+  local entry source copy apply note failed=0
   for entry in "${NATIVE_DEADMAN_FILES[@]}"; do
-    IFS='|' read -r source copy apply <<< "$entry"
+    IFS='|' read -r source copy apply note <<< "$entry"
     copy=${LINUX_ROOT:-}$copy
+    apply+=${note:+ ($note)}
     if [[ ! -e $copy && ! -L $copy ]]; then
-      printf 'MISSING  %s; run sudo install -D -m 0644 %s %s%s\n' "$copy" "$REPO/$source" "$copy" "${apply:+ && $apply}"
       failed=1
+      # The package comes first: until it is installed, the unit the zram repair restarts does not exist.
+      [[ $source == */zram-generator.conf.d/* ]] && ! native_deadman_zram_generator && continue
+      printf 'MISSING  %s; run sudo install -D -m 0644 %s %s%s\n' "$copy" "$REPO/$source" "$copy" "${apply:+ && $apply}"
     elif ! native_root_copy_status '-D -m 0644' "$source" "$copy" "${apply:+ && $apply}"; then
       failed=1
     else

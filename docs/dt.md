@@ -55,7 +55,7 @@ On native Linux, six read-only rows report host health.
 - `linux-rex` checks the Rex user socket, linger, and that `rex.service` restarts after a failure.
 - `linux-paseo` checks the Paseo user service, linger, and that the managed unit is the text setup writes.
 - `linux-watchdog` checks the root-owned copies of the [tailnet watchdog](./linux-native.md#tailnet-watchdog) against the repo and that its timer is enabled and active.
-- `linux-deadman` checks the root-owned copies of the [deadman switch](./linux-native.md#deadman-switch) against the repo, that each setting is in effect (hardware watchdog, panic reboot, zram swap, the user slice's memory cap, `tailscaled`'s kill order, the apt hold on the boot chain), and that the Tailscale node key has no expiry date.
+- `linux-deadman` checks the root-owned copies of the [deadman switch](./linux-native.md#deadman-switch) against the repo, that each setting is in effect (panic reboot, zram swap, the user slice's memory cap, the apt hold on the boot chain, an armed hardware watchdog), and that the Tailscale node key has no expiry date.
 - `linux-host` reports failed user units on systemd hosts and shows RAM, swap, disk and inode headroom.
 
 Service rows are skipped when the corresponding tool is absent, Paseo is yet to be configured, the watchdog's timer unit is not installed or no deadman file is installed.

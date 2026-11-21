@@ -67,14 +67,15 @@ Each gets a command and a check when step 2 writes the section.
    See [Paseo over Tailscale](./linux-native.md#paseo-over-tailscale).
 8. Memory: zram swap, a memory cap on the login user's slice, and `tailscaled` killed last.
    Install the [memory guard](./linux-native.md#2-memory-guard) with its `sudo install` commands; `linux-deadman` checks it.
-   Install the [hardware watchdog and panic reboot](./linux-native.md#1-hardware-watchdog-and-panic-reboot) in the same step.
+   Install the [panic reboot](./linux-native.md#1-panic-reboot) in the same step.
+   The [hardware watchdog](./linux-native.md#6-hardware-watchdog) is installed last, at the board, after the drill steps before it.
 9. Sign in to Codex, OpenCode and Freebuff on the Pi; `freebuff login` prints a URL to open on another machine.
 10. Pi-only credentials, and the list for a lost Pi: revoke the token, sign out the agent logins, remove the Tailscale node.
     See [Rebuild after a disk failure](./linux-native.md#rebuild-after-a-disk-failure).
 11. `qwen-38 connect <Windows Serve URL>`, then `qwen-38 status`.
 12. Automatic updates: unattended upgrades never reboot the Pi and never install a kernel, firmware or bootloader; those wait for an upgrade and reboot by hand ([no reboot into an untested boot chain](./linux-native.md#4-no-reboot-into-an-untested-boot-chain)).
     The unattended reboots that remain come from the [tailnet watchdog](./linux-native.md#tailnet-watchdog), the hardware watchdog and a kernel panic; each ends every running agent.
-    Install both with their `sudo install` commands, disable key expiry for the Pi's [node key](./linux-native.md#3-tailscale-node-key), and run [the drill](./linux-native.md#6-the-drill) before leaving the Pi alone.
+    Install both with their `sudo install` commands, disable key expiry for the Pi's [node key](./linux-native.md#3-tailscale-node-key), and run [the drill](./linux-native.md#7-the-drill) before leaving the Pi alone.
 13. On each Mac, run `dt remote` to install the Pi's SSH alias.
     The repo's Mac Rex config declares **Pi 400** using that alias.
     See [Rex personal server](./linux-native.md#rex-personal-server) for the endpoint.
