@@ -193,7 +193,8 @@ OFFERS: tuple[Callable[[dict, dict, str, tuple[str, ...]], tuple[str, ...]], ...
 
 def label(i: dict, data: dict, name: str) -> str:
     """What a task's chip says: its state's word, with what it waits on, who holds it, what its agent
-    is doing, or why the agent failed. The built-in rules speak first; when none did, each rule of
+    is doing, why the agent failed, or that a merge left a Stopped task behind main (the run's mark
+    `runs.BEHIND`). The built-in rules speak first; when none did, each rule of
     `LABELS` is asked in order and the first words one answers are said."""
     for rule in (_builtin_label, *LABELS):
         if said := rule(i, data, name):
@@ -213,6 +214,8 @@ def _builtin_label(i: dict, data: dict, name: str) -> str:
         return f"Held by {i.get('assignee') or 'someone'}"
     if name == "stopped" and handed(i):
         return "Handed to a terminal"
+    if name == "stopped" and (data["runs"].get(i["id"]) or {}).get(runs.BEHIND):
+        return "Stopped, behind main"
     if name == "working" and agent.get("detail"):
         return f"Working: {agent['detail']}"
     if name == "failed" and agent.get("cause"):
