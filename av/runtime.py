@@ -160,10 +160,11 @@ def web_check() -> str:
     stamp = web_dist() / "stamp"
     try:
         manifest = json.loads((stamp.parent / ".vite/manifest.json").read_text())
-        entry = stamp.parent / manifest["src/main.jsx"]["file"]
-    except (OSError, ValueError, TypeError, KeyError):
-        entry = None
-    if not stamp.is_file() or entry is None or not entry.is_file():
+        # Every entry the build made, whichever pages it was built for: no entry's name is repeated here.
+        entries = [stamp.parent / chunk["file"] for chunk in manifest.values() if chunk.get("isEntry")]
+    except (OSError, ValueError, TypeError, KeyError, AttributeError):
+        entries = []
+    if not stamp.is_file() or not entries or not all(entry.is_file() for entry in entries):
         return f"MISSING av board client {web_dist()}: run dt up av-runtime"
     if stamp.read_text().strip() != source_hash():
         return f"DRIFT av board client {web_dist()}: built from other source than this checkout's: run dt up av-runtime"

@@ -137,6 +137,24 @@ def test_install_builds_the_board_client(machine, capsys):
 
 
 @pytest.mark.pure
+def test_check_asks_for_every_entry_the_build_made(machine, capsys):
+    assert runtime.main(["--install"]) == 0
+    capsys.readouterr()
+    manifest = machine.dist / ".vite/manifest.json"
+    entries = json.loads(manifest.read_text())
+    # A second page's entry whose file is gone. The check names no entry of its own, so it sees this one too.
+    manifest.write_text(json.dumps(entries | {"src/riddle/main.jsx": {"isEntry": True, "file": "assets/riddle.js"}}))
+    runtime.main(["--check"])
+    assert "MISSING av board client" in capsys.readouterr().out
+    (machine.dist / "assets/riddle.js").write_text("riddle")
+    runtime.main(["--check"])
+    assert f"ok av board client {machine.dist}" in capsys.readouterr().out
+    # A manifest that names no entry is no build.
+    manifest.write_text(json.dumps({"src/part.js": {"file": "assets/main.js"}}))
+    runtime.main(["--check"])
+    assert "MISSING av board client" in capsys.readouterr().out
+
+
 def test_check_reports_a_stale_board_client(machine, capsys):
     def board():
         """--check's status, and its line for the board client."""
