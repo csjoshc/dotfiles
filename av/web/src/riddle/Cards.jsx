@@ -22,6 +22,7 @@ const LABELS = {
 const NOTHING = "Nothing to add."; // riddle's line under a call it declined
 const NO_THOUGHTS = "No thoughts yet. Select a passage, or write below.";
 const ANSWERED = "riddle answered: ";
+const PRESS_UNANSWERED = "No answer came. Press again."; // a press on a thought that got no answer
 const dismissedCount = (count) => `${count} dismissed`;
 
 // From this width the margin stands beside the note, as the frame's stylesheet has it.
@@ -47,7 +48,7 @@ function usePress() {
     const answer = await api.press(id, act);
     setBusy(false);
     if (answer.ok) store.send({ type: "pressed", gen, thoughts: answer.thoughts, rev: answer.rev, undo: act === "dismiss" ? { id } : null });
-    else store.send({ type: "press-refused", said: answer.kind === "unanswered" ? words.unanswered() : answer.said });
+    else store.send({ type: "press-refused", said: answer.kind === "unanswered" ? PRESS_UNANSWERED : answer.said });
   }
   return [busy, press];
 }
