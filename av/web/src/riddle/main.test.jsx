@@ -3,7 +3,7 @@
 // answers what the test lines up, on a clock the test moves. The page as a whole, drawn in its
 // regions, is the browser tests'.
 import { initial, reduce, store as makeStore } from "../../../client/riddle/state.js";
-import { reading } from "./main.jsx";
+import { hearing, reading } from "./main.jsx";
 import { thought } from "./testing.jsx";
 
 const SETUP = { values: { goal: "Decide by Friday" }, editable: true, why: "" };
@@ -125,5 +125,107 @@ describe("the page's first read", () => {
 
     expect(api.thoughts).toHaveBeenCalledTimes(2);
     expect(store.get()).toMatchObject({ setup: SETUP, said: "" });
+  });
+});
+
+// What the store reads of every thought with no check of its own is checked where thoughts come in.
+// These are not lists of thoughts that each hold a list of messages.
+const UNFIT = [undefined, "none", [null], [{ id: 1 }], [thought(), { id: 2, messages: [null] }]];
+
+describe("thoughts the store cannot take", () => {
+  beforeEach(() => vi.useFakeTimers());
+
+  // The page as it listens: `hear` is an event of the shell's, on a stand-in for the document.
+  function listening(...answers) {
+    const { store, api } = page(...answers);
+    const shell = new EventTarget();
+    hearing({ store, api }, shell);
+    return { store, api, hear: (name, detail) => shell.dispatchEvent(new CustomEvent(name, { detail })) };
+  }
+
+  it("in the answer to the first read: the page says it could not read them, and reads again", async () => {
+    // The page's own requests are checked before they answer (api.js); this is a throw of the store whatever let it through.
+    const { store, api } = page({ ok: true, layout: "riddle", rev: "r1", setup: SETUP }, READ);
+    reading({ store, api });
+    await pass(0);
+    expect(store.get()).toMatchObject({ said: UNREAD, thoughts: [], setup: null });
+
+    await pass(1000);
+    expect(api.thoughts).toHaveBeenCalledTimes(2);
+    expect(store.get()).toMatchObject({ said: "", thoughts: READ.thoughts, setup: SETUP });
+  });
+
+  it.each(UNFIT.map((unfit) => [unfit]))("in a live event (%j): the thoughts shown stay, and the page reads the note's again", async (unfit) => {
+    const now = { ...READ, thoughts: [thought({ id: 7 })], rev: "r7" };
+    const { store, api, hear } = listening(READ, now);
+    await pass(0);
+    const before = store.get();
+
+    hear("av:thoughts", { thoughts: unfit, rev: "r9" });
+    expect(store.get()).toBe(before);
+    await pass(0);
+    expect(api.thoughts).toHaveBeenCalledTimes(2);
+    expect(store.get()).toMatchObject({ thoughts: now.thoughts, rev: "r7" });
+
+    // A later event whose thoughts are a list is taken as ever, and asks for no read.
+    hear("av:thoughts", { thoughts: READ.thoughts, rev: "r1" });
+    await pass(60000);
+    expect(store.get()).toMatchObject({ thoughts: READ.thoughts, rev: "r1" });
+    expect(api.thoughts).toHaveBeenCalledTimes(2);
+  });
+
+  it("in an event that carries nothing at all: nothing changes, and the page reads again", async () => {
+    const { store, api, hear } = listening(READ, READ);
+    await pass(0);
+    const before = store.get();
+
+    hear("av:thoughts", null);
+    await pass(0);
+    expect(store.get()).toBe(before);
+    expect(api.thoughts).toHaveBeenCalledTimes(2);
+  });
+
+  it("in a re-render of the note: the views are told the text was drawn again, the thoughts stay, and the page reads again", async () => {
+    const now = { ...READ, thoughts: [thought({ id: 7 })], rev: "r7" };
+    const { store, api, hear } = listening(READ, now);
+    await pass(0);
+
+    hear("av:doc", { html: "<p>new</p>", layout: "riddle", thoughts: [{ id: 2 }], thoughtsRev: "r9" });
+    expect(store.get()).toMatchObject({ drawn: 1, thoughts: READ.thoughts, rev: "r1" });
+    await pass(0);
+    expect(api.thoughts).toHaveBeenCalledTimes(2);
+    expect(store.get()).toMatchObject({ drawn: 1, thoughts: now.thoughts, rev: "r7" });
+  });
+
+  it("in an event that comes while a read is under way: the read's answer is taken, and the page reads once more", async () => {
+    let come;
+    const now = { ...READ, thoughts: [thought({ id: 7 })], rev: "r7" };
+    const { store, api, hear } = listening(new Promise((resolve) => (come = resolve)), now);
+
+    hear("av:thoughts", { thoughts: [{ id: 2 }], rev: "r9" });
+    come(READ);
+    await pass(0);
+    expect(api.thoughts).toHaveBeenCalledTimes(2);
+    expect(store.get()).toMatchObject({ thoughts: now.thoughts, rev: "r7", setup: SETUP });
+    await pass(60000);
+    expect(api.thoughts).toHaveBeenCalledTimes(2);
+  });
+
+  it("takes the events it can as before: thoughts, a re-render with thoughts, with none and with why they could not be read, and who answers", async () => {
+    const { store, api, hear } = listening(READ);
+    await pass(0);
+
+    hear("av:thoughts", { thoughts: [thought({ id: 7 })], rev: "r7" });
+    expect(store.get()).toMatchObject({ thoughts: [{ id: 7 }], rev: "r7", gen: 2 });
+    hear("av:doc", { thoughts: [thought({ id: 8 })], thoughtsRev: "r8" });
+    expect(store.get()).toMatchObject({ thoughts: [{ id: 8 }], rev: "r8", gen: 3, drawn: 1 });
+    hear("av:doc", { thoughts: null, said: "plan.md.riddle.json is not a file av wrote" });
+    expect(store.get()).toMatchObject({ thoughts: [{ id: 8 }], said: "plan.md.riddle.json is not a file av wrote", gen: 3, drawn: 2 });
+    hear("av:doc", { html: "<p>plain</p>" });
+    expect(store.get()).toMatchObject({ thoughts: [{ id: 8 }], gen: 3, drawn: 3 });
+    hear("av:thread", { agentConnected: true });
+    expect(store.get()).toMatchObject({ agentConnected: true });
+    await pass(60000);
+    expect(api.thoughts).toHaveBeenCalledTimes(1);
   });
 });
