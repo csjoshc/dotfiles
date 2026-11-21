@@ -391,7 +391,8 @@ def turn(row: str, body: dict[str, Any]) -> dict[str, Any]:
     stores skip an id they have: when the delivery fails the page sends the turn again, and a turn
     sent twice is one turn.
 
-    Answers the thoughts with what the delivery answers (`requests`, `agentConnected`). A body or a
+    Answers the thoughts with what the delivery answers (`requests`, `agentConnected`), each
+    request with its status as the thread has it once the turn was posted. A body or a
     call of another shape, and a turn `kinds.check` does not take, is a ValueError; nothing is
     written then, nor on a refusal."""
     note, subject = _note(row), deliver.thread_key(row)
@@ -405,6 +406,10 @@ def turn(row: str, body: dict[str, Any]) -> dict[str, Any]:
         except (checks.Refused, OSError) as refused:
             return _refusal(note, refused)
         filed = deliver.submit_requests(subject, requests)
+        # The delivery answers each request as it was filed, before the flush that posts it to the
+        # session: one the session was just sent would read as held. The thread is read again.
+        now = threads.Thread(subject).requests
+        filed["requests"] = [{**one, "status": now[one["id"]].status} for one in filed["requests"]]
         sent = _tell(subject, shown)
     return {"ok": True, **sent, **filed}
 

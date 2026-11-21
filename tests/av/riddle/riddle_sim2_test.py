@@ -238,8 +238,6 @@ def test_a_turn_with_no_session_is_held_and_delivered_when_one_binds(worlds):
     assert set(world.statuses().values()) == {"done"} and len(world.deliveries) == 1
 
 
-@pytest.mark.xfail(strict=True, reason="bug: the answer to a turn the bound session was just sent lists each request as held; "
-                   "it should say waiting, as the thread does and as the same turn posted again is answered")
 def test_a_turn_the_session_was_sent_is_answered_with_its_requests_waiting(world):
     owner = world.owner
     asked = owner.call("challenge", "Riddle this", P50)
