@@ -228,9 +228,11 @@ export function reduce(state, action) {
     }
     case "sending":
       // The bar goes back to the whole note here and not when the answer comes: what the owner
-      // points at while the turn is under way is theirs to keep. What went wrong before this Send
-      // is cleared; what this Send itself left out of a full turn was said just now, and stays.
-      return put(state, { sending: true, target: NOTE, ...(action.left ? null : NO_ALERT) });
+      // points at while the turn is under way is theirs to keep. A full turn went without the text
+      // typed (`left`): the bar stays on what that text is on, for it is still in the field. What
+      // went wrong before this Send is cleared; what this Send itself left out was said just now,
+      // and stays.
+      return put(state, { sending: true, ...(action.left ? null : { target: NOTE, ...NO_ALERT }) });
     case "sent": {
       const ids = new Set(action.ids);
       return answered(state, action, {

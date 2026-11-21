@@ -52,6 +52,19 @@ describe("what the bar keeps of what it is on", () => {
   });
 });
 
+describe("the text a full turn went without", () => {
+  it("is still on what it was typed on once the turn is sent: Add makes it a question on that passage", async () => {
+    const turn = { ok: true, thoughts: [], rev: "r2", agentConnected: true };
+    const { store, user, field, add, send } = bar({ limits: { ...LIMITS, requests: 2 }, state: { drafts: [draft(1), draft(2)], target: PASSAGE }, keptText: "a third", api: { turn } });
+    await user.click(send());
+
+    expect(field).toHaveValue("a third");
+    expect(field).toHaveAccessibleDescription("On: “p50 latency dropped”");
+    await user.click(add);
+    expect(store.get().drafts).toEqual([expect.objectContaining({ call: "ask", text: "a third", quote: PASSAGE.quote })]);
+  });
+});
+
 describe("what the bar takes back", () => {
   // The note as it is once the server filed draft 1: the message it became is under the draft's id.
   const FILED = [thought({ id: 4, quote: null, messages: [message({ by: "you", text: "Draft 1", request: draft(1).id })] })];
