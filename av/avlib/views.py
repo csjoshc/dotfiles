@@ -6,7 +6,7 @@ and holds no copy of a rule. The event names the server's publisher and the clie
 are `EVENTS`; `snapshot` is the answer to the `snapshot` event, `task`, `agent` and `permission` carry
 `{"task": <a task's view>}`, `removed` is `{"uid": uid}`, `repo` is `{"repo": <a snapshot repo entry>}`
 and `activity` is `{"uid": uid, "entry": {at, kind, text}}` with `tool: {id, kind, status}` in the
-entry of a tool call.
+entry of a tool call and `who: "reviewer"` in an entry of the task's reviewer.
 """
 
 from __future__ import annotations

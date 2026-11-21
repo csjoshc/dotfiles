@@ -9,6 +9,7 @@ import http.client
 import json
 import os
 import queue
+import shutil
 import time
 from pathlib import Path
 
@@ -215,6 +216,50 @@ def test_agent_activity_reaches_the_board(tmp_path: Path, monkeypatch: pytest.Mo
     assert entry["kind"] == "tool"
     assert entry["tool"] == {"id": "c-1", "kind": "execute", "status": "in_progress"}
     assert entry["text"] == "Run the tests"
+
+
+def test_a_reviewers_activity_reaches_its_tasks_card(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
+    seed = build(tmp_path, monkeypatch)
+    signed = _board_page()
+    project, bead = seed.repos[1].project, seed.task("in_review")
+    # The uid of the task's card, as the board's own snapshot names it.
+    [card] = [view["uid"] for view in board_events.snapshot()["tasks"] if view["id"] == bead]
+    ran = act.press._run
+
+    def git(cwd: Path, argv: list[str], timeout: float) -> tuple[int, str]:
+        # A review's worktree is the folder its agent starts in: made and removed here, where the seed has no git.
+        if argv[:3] == ["git", "worktree", "add"]:
+            Path(argv[4]).mkdir(parents=True, exist_ok=True)
+            return 0, ""
+        if argv[:3] == ["git", "worktree", "remove"]:
+            shutil.rmtree(argv[3], ignore_errors=True)
+            return 0, ""
+        return ran(cwd, argv, timeout)
+
+    monkeypatch.setattr(act.press, "_run", git)
+    q = deliver.subscribe(signed)
+    acp.listen(board_events.activity)
+    told: list[tuple] = []
+
+    def fixing() -> bool:
+        told.extend(_events(q))
+        return any("Run pr-fix" in payload["entry"]["text"] for _, payload in told)
+
+    # Request review: acp holds the reviewer under `<bead>:review`, a name no card of the board has.
+    assert act.step(project, "review", bead).done
+    seed.until("the reviewer's turn ended and the task's agent was told of the review", fixing)
+
+    assert {event for event, _ in told} == {"activity"}
+    # Every entry is under the task's own uid: the client drops one under a uid it has no card for.
+    assert {payload["uid"] for _, payload in told} == {card}
+    reviewers = [payload["entry"] for _, payload in told if payload["entry"].get("who") == "reviewer"]
+    own = [payload["entry"] for _, payload in told if "who" not in payload["entry"]]
+    assert len(reviewers) + len(own) == len(told)
+    # The reviewer's turn, from its brief to its end, is marked as the reviewer's, each entry whole.
+    assert (reviewers[0]["kind"], reviewers[-1]["kind"]) == ("you", "turn")
+    assert "Review pull request #31" in reviewers[0]["text"] and all(entry["id"] and entry["at"] for entry in reviewers)
+    # What the task's own agent is then told is its own entry, as it was.
+    assert [entry["kind"] for entry in own if "Run pr-fix" in entry["text"]] == ["you"]
 
 
 def test_one_failing_repo_does_not_stop_the_others(
