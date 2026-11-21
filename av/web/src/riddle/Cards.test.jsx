@@ -345,10 +345,7 @@ describe("the sentence said when riddle answers", () => {
     expect(second).not.toBe(first);
   });
 
-  // bug: when the page's first read fails (it is told so with no thoughts and no setup) and a live
-  // event then brings the thoughts, the cards show and an answer changes its card, and the live
-  // region stays empty for as long as the page is open; it should say "riddle answered: ...".
-  it.fails("says an answer that arrives after the first read failed", () => {
+  it("says an answer that arrives after the first read failed", () => {
     const { store, container } = renderView(Cards, { note: NOTE });
     act(() => store.send({ type: "doc", thoughts: null, said: "No answer came." }));
     arrive(store, [WAITING]);
@@ -357,5 +354,14 @@ describe("the sentence said when riddle answers", () => {
     arrive(store, [thought({ messages: [mine(), message()] })], "r3");
 
     expect(told(container).textContent).toBe(ANSWERED);
+  });
+
+  it("says nothing of the first thoughts to arrive after the first read failed, though riddle wrote in them", () => {
+    const { store, container } = renderView(Cards, { note: NOTE });
+    act(() => store.send({ type: "doc", thoughts: null, said: "No answer came." }));
+
+    arrive(store, [TWICE]);
+
+    expect([ids(container), told(container).textContent]).toEqual([[1], ""]);
   });
 });

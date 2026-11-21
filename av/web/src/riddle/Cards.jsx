@@ -176,8 +176,11 @@ export function Cards() {
   // The cards' ids in the order of their passages: measured on the page, so held from one drawing to the next.
   const [order, setOrder] = useState([]);
   const [told, setTold] = useState({ count: 0, said: "" });
-  // Whether the page's first read of the thoughts has come: a riddle note's setup is null until it has.
-  const read = state.setup !== null;
+  // Whether the page was given the note's thoughts: by its first read (a riddle note's setup is null
+  // until that read has come) or, when that read failed, by what arrived after the page said so.
+  const [failed, setFailed] = useState(false);
+  if (state.said && !failed) setFailed(true);
+  const read = state.setup !== null || (failed && !state.said);
 
   const arrange = useCallback(() => {
     if (!list.current) return;
@@ -206,12 +209,12 @@ export function Cards() {
     };
   }, [arrange, observer]);
 
-  // An answer of riddle's is said in words, once, and the focus stays where it is. What the first
-  // read brings is no answer, so the thoughts are compared from that read on.
+  // An answer of riddle's is said in words, once, and the focus stays where it is. The first
+  // thoughts the page is given are no answer, so the thoughts are compared from those on.
   const before = useRef(null);
   useEffect(() => {
     const held = before.current;
-    before.current = read ? thoughts : null;
+    if (held || read) before.current = thoughts;
     if (!held) return;
     const was = new Map(held.map((thought) => [thought.id, thought]));
     const answered = thoughts.find((thought) => {
