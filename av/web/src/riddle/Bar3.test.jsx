@@ -1,7 +1,8 @@
-// The bar of a riddle note's page, drawn alone in its region: what it keeps of what it is on, and
-// the words it takes back once they no longer hold. Its field, Add and the drafts are in
-// Bar.test.jsx; Send and the rest of what is kept for a reload are in Bar2.test.jsx.
-import { act } from "@testing-library/react";
+// The bar of a riddle note's page, drawn alone in its region: what it keeps of what it is on, the
+// words it takes back once they no longer hold, and the line that counts the thoughts riddle
+// answered outside the window. Its field, Add and the drafts are in Bar.test.jsx; Send and the
+// rest of what is kept for a reload are in Bar2.test.jsx.
+import { act, within } from "@testing-library/react";
 
 import { Bar } from "./Bar.jsx";
 import { LIMITS, message, renderView, thought } from "./testing.jsx";
@@ -191,5 +192,111 @@ describe("Esc in the field", () => {
     await user.keyboard("{Escape}");
 
     expect(field).toHaveFocus();
+  });
+});
+
+describe("the thoughts riddle answered outside the window", () => {
+  const ON_PASSAGE = thought({ id: 3 });
+  const WHOLE = thought({ id: 4, quote: null });
+  const KEY = "av-riddle:/p/kept";
+  // What the view that holds the note's marks hears when the bar asks for a thought's passage.
+  function asked() {
+    const heard = vi.fn();
+    const hear = (event) => heard(event.detail);
+    document.addEventListener("rd:show", hear);
+    onTestFinished(() => document.removeEventListener("rd:show", hear));
+    return heard;
+  }
+  // A card of the margin as the cards view draws one, with a sketch's button before its own: the
+  // bar finds it on the page by its thought.
+  function cardOf(id) {
+    const card = document.body.appendChild(document.createElement("article"));
+    card.className = "rd-card";
+    card.dataset.thought = id;
+    card.innerHTML = '<button type="button">Next</button><div class="rd-acts"><button type="button">Reply</button></div>';
+    card.scrollIntoView = vi.fn();
+    return card;
+  }
+
+  it("are not told of while there are none", () => {
+    const { queryByText, queryByRole } = bar({ state: { thoughts: [ON_PASSAGE] } });
+
+    expect([queryByText(/new thought/), queryByRole("button", { name: /^Show/ })]).toEqual([null, null]);
+  });
+
+  it("are counted in a line beside the status, with a button named for what it shows", () => {
+    const { store, getByText, getByRole } = bar({ state: { thoughts: [ON_PASSAGE, WHOLE], fresh: [3], status: "Copied." } });
+
+    const line = getByText("1 new thought").parentElement;
+    expect(getByRole("button", { name: "Show 1 new thought" })).toHaveTextContent(/^Show$/);
+    expect(line.previousElementSibling).toBe(getByRole("status"));
+    expect(getByRole("status")).toHaveTextContent(/^Copied\.$/);
+
+    act(() => store.send({ type: "fresh", id: 4 }));
+    expect(getByText("2 new thoughts")).toBeVisible();
+    expect(getByRole("button", { name: "Show 2 new thoughts" })).toHaveClass("av-button");
+  });
+
+  it("are read out by the margin alone: the line is no alert and no live region", () => {
+    const { getByText } = bar({ state: { thoughts: [ON_PASSAGE], fresh: [3], alert: "No answer came." } });
+
+    expect(getByText("1 new thought").closest("[role], [aria-live]")).toBeNull();
+  });
+
+  it("are shown one a press, the first first: its passage is asked for, and it is counted no more", async () => {
+    const heard = asked();
+    const { store, user, getByRole } = bar({ state: { thoughts: [ON_PASSAGE, WHOLE], fresh: [3, 4] } });
+
+    await user.click(getByRole("button", { name: "Show 2 new thoughts" }));
+
+    expect(heard.mock.calls).toEqual([[{ id: 3 }]]);
+    expect(store.get().fresh).toEqual([4]);
+    expect(getByRole("button", { name: "Show 1 new thought" })).toBeVisible();
+  });
+
+  it("are shown by a press on the words as by one on the button", async () => {
+    const heard = asked();
+    const { store, user, getByText } = bar({ state: { thoughts: [ON_PASSAGE], fresh: [3] } });
+
+    await user.click(getByText("1 new thought"));
+
+    expect([heard.mock.calls, store.get().fresh]).toEqual([[[{ id: 3 }]], []]);
+  });
+
+  it.each([
+    ["on the whole note", WHOLE],
+    ["whose words are no longer in the note", thought({ id: 4, here: false })],
+  ])("are shown by their card when it is one %s: the page scrolls to the card, and the keyboard goes to it", async (_, held) => {
+    const heard = asked();
+    const card = cardOf(4);
+    const { store, user, getByRole, queryByText } = bar({ state: { thoughts: [held], fresh: [4] } });
+
+    await user.click(getByRole("button", { name: "Show 1 new thought" }));
+
+    expect(card.scrollIntoView.mock.calls).toEqual([[{ block: "nearest" }]]);
+    expect(heard).not.toHaveBeenCalled();
+    // The line went with the last one, and its button with it: the keyboard is in the card shown,
+    // on the first button of the card's own.
+    expect([store.get().fresh, queryByText(/new thought/)]).toEqual([[], null]);
+    expect(within(card).getByRole("button", { name: "Reply" })).toHaveFocus();
+  });
+
+  it("leave the keyboard in the field after a press when the page holds no card of the one shown", async () => {
+    const { user, field, getByRole } = bar({ state: { thoughts: [ON_PASSAGE], fresh: [3] } });
+
+    getByRole("button", { name: "Show 1 new thought" }).focus();
+    await user.keyboard("{Enter}");
+
+    expect(field).toHaveFocus();
+  });
+
+  it("are not kept for a reload, and neither are the cards the page still shows", () => {
+    const { store } = bar({ key: KEY, state: { thoughts: [ON_PASSAGE], drafts: [draft(1)], fresh: [3], shown: [5] } });
+    expect(JSON.parse(localStorage.getItem(KEY))).toEqual({ drafts: [draft(1)], text: "" });
+
+    act(() => store.send({ type: "seen", id: 3 }));
+    act(() => store.send({ type: "unshow", id: 5 }));
+
+    expect([localStorage.length, JSON.parse(localStorage.getItem(KEY))]).toEqual([1, { drafts: [draft(1)], text: "" }]);
   });
 });

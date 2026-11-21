@@ -224,7 +224,6 @@ def test_three_drafts_go_as_one_turn_and_wait_in_the_order_of_their_passages_unt
     assert [(one["id"], one["states"]) for one in owner.cards(riddle)] == [(on_p50, []), (on_note, [WAITING])]
 
 
-@pytest.mark.xfail(strict=True, reason="bug: the card of a call riddle declines leaves the margin at once without a word; it should say riddle has nothing to add and go at the next load")
 def test_a_call_riddle_declines_says_so_on_its_card_until_the_next_load(riddle):
     owner.start(riddle)
     owner.drag_over(riddle, INDEX)
@@ -262,7 +261,6 @@ def test_a_thought_riddle_says_unasked_shows_with_no_reload_and_show_passage_scr
     assert owner.marked(riddle, one, INDEX)
 
 
-@pytest.mark.xfail(strict=True, reason="bug: a thought that arrives outside the window is said only to a screen reader; a line at the bar should say '1 new thought' and a press on it scroll to the card")
 def test_a_thought_that_arrives_outside_the_window_is_told_at_the_bar_and_a_press_scrolls_to_it(riddle):
     riddle.note.write_text(LONG_NOTE)
     owner.start(riddle)

@@ -27,6 +27,19 @@ const dismissedCount = (count) => `${count} dismissed`;
 
 // From this width the margin stands beside the note, as the frame's stylesheet has it.
 const WIDE = "(min-width: 1000px)";
+// The two bars that stand over the page, by the ids of their regions.
+const SETUP = "rd-setup";
+const BAR = "rd-bar";
+
+const cardOf = (list, id) => list.querySelector(`:scope > .rd-card[data-thought="${id}"]`);
+
+// The part of the window no bar covers, as its top and bottom edge: a card is read under the setup
+// bar and over the message bar.
+function uncovered() {
+  const top = document.getElementById(SETUP)?.getBoundingClientRect().bottom ?? 0;
+  const bottom = document.getElementById(BAR)?.getBoundingClientRect().top ?? innerHeight;
+  return { top: Math.max(0, top), bottom: Math.min(innerHeight, bottom) };
+}
 
 // Where the keyboard goes when a press is over and the focus was left on the page's body: a button
 // gives up the focus while it is disabled, and for good when it is taken away. `from` is what the
@@ -43,6 +56,20 @@ function standsFor(from, id) {
   return part?.querySelector(".rd-acts button, summary");
 }
 
+// What the page shows around a button as it is pressed, when the button has the focus: a key
+// pressed it, or a pointer in a browser that focuses what it presses.
+function placeOf(button) {
+  return document.activeElement === button && {
+    button, margin: button.closest(".rd-cards"), followed: button.closest(".rd-card")?.nextElementSibling, listed: Boolean(button.closest(".rd-gone")),
+  };
+}
+
+// The focus a press left on the page's body goes to what stands for its button. `still`: the page
+// is not scrolled for it.
+function refocus(from, id, still) {
+  if (from && document.activeElement === document.body) standsFor(from, id)?.focus({ preventScroll: still });
+}
+
 /** A press on a thought (resolve, reopen, dismiss or restore), and whether one is under way. */
 function usePress() {
   const { store, api } = usePage();
@@ -52,13 +79,9 @@ function usePress() {
   // follows another at once and at the same place, so a press a moment later, or by a key, is taken.
   async function press(event, id, act) {
     if (event.detail > 1) return;
-    // Where the focus is seen to after the press, when the button has it: a key pressed it, or a
-    // pointer in a browser that focuses what it presses. Read now: a live event may bring what the
-    // press did before its answer comes.
-    const button = event.currentTarget;
-    const from = document.activeElement === button && {
-      button, margin: button.closest(".rd-cards"), followed: button.closest(".rd-card")?.nextElementSibling, listed: Boolean(button.closest(".rd-gone")),
-    };
+    // Where the focus is seen to after the press. Read now: a live event may bring what the press
+    // did before its answer comes.
+    const from = placeOf(event.currentTarget);
     // A pointer rests where it pressed, so the page is not scrolled away from under it.
     const still = event.detail > 0;
     // Read before the request: thoughts a live event brings meanwhile are newer than its answer.
@@ -71,7 +94,7 @@ function usePress() {
       if (answer.ok) store.send({ type: "pressed", gen, thoughts: answer.thoughts, rev: answer.rev, undo: act === "dismiss" ? { id } : null });
       else store.send({ type: "press-refused", said: answer.kind === "unanswered" ? words.pressUnanswered() : answer.said });
     });
-    if (from && document.activeElement === document.body) standsFor(from, id)?.focus({ preventScroll: still });
+    refocus(from, id, still);
   }
   return [busy, press];
 }
@@ -95,7 +118,10 @@ function Said({ message }) {
 }
 
 // Not drawn again while another card is hovered: `lit` changes with every card the pointer crosses.
-const Card = memo(function Card({ thought, lit, watch }) {
+// `declined`: riddle had nothing to add to the call, which dismissed the thought in the note. Its
+// card stays until the next load, so the owner reads that answer: it says nothing of a state, and
+// has Reply, which opens the thought again, and Hide, which puts the card away.
+const Card = memo(function Card({ thought, lit, watch, declined }) {
   const { store } = usePage();
   const [busy, press] = usePress();
   const { id } = thought;
@@ -108,7 +134,7 @@ const Card = memo(function Card({ thought, lit, watch }) {
     setUnfolded(false);
   }
   const whole = !resolved || unfolded;
-  const states = words.states(thought);
+  const states = words.states(declined ? { ...thought, state: "open" } : thought);
 
   // The card's passage is lit while the pointer or the focus is in the card. Leaving puts out only
   // this card's own light: another card may hold the focus meanwhile. A card that is taken away
@@ -123,6 +149,12 @@ const Card = memo(function Card({ thought, lit, watch }) {
   const reply = () => {
     store.send({ type: "target", target: { kind: "thought", id } });
     focusField();
+  };
+  // The card is gone at once, and the keyboard goes where it does after a dismiss.
+  const hide = (event) => {
+    const from = placeOf(event.currentTarget);
+    flushSync(() => store.send({ type: "unshow", id }));
+    refocus(from, id, event.detail > 0);
   };
   const button = (label, act, more) => (
     <button type="button" className="av-button" disabled={busy} onClick={act} {...more}>{label}</button>
@@ -139,11 +171,12 @@ const Card = memo(function Card({ thought, lit, watch }) {
       {whole && thought.messages.map((message, at) => <Said key={at} message={message} />)}
       {/* Resolve and Reopen are one button at one place, so the focus stays on it as the card folds. */}
       <div className="rd-acts">
-        {whole && thought.here && thought.quote !== null && button(LABELS.passage, () => showPassage(id))}
+        {whole && !declined && thought.here && thought.quote !== null && button(LABELS.passage, () => showPassage(id))}
         {whole && button(LABELS.reply, reply)}
-        {button(resolved ? LABELS.reopen : LABELS.resolve, (event) => press(event, id, resolved ? "reopen" : "resolve"))}
-        {whole && button(LABELS.dismiss, (event) => press(event, id, "dismiss"))}
+        {!declined && button(resolved ? LABELS.reopen : LABELS.resolve, (event) => press(event, id, resolved ? "reopen" : "resolve"))}
+        {whole && !declined && button(LABELS.dismiss, (event) => press(event, id, "dismiss"))}
         {resolved && button(unfolded ? LABELS.hide : LABELS.show, () => setUnfolded(!unfolded), { "aria-expanded": unfolded })}
+        {declined && button(LABELS.hide, hide)}
       </div>
     </article>
   );
@@ -200,7 +233,7 @@ const byRiddle = (thought) => thought.messages.filter((message) => message.by ==
 export function Cards() {
   const { store } = usePage();
   const state = useRiddle();
-  const { thoughts, undo } = state;
+  const { thoughts, undo, fresh } = state;
   const [busy, press] = usePress();
   const list = useRef(null);
   // The cards' ids in the order of their passages: measured on the page, so held from one drawing to the next.
@@ -240,25 +273,49 @@ export function Cards() {
   }, [arrange, observer]);
 
   // An answer of riddle's is said in words, once, and the focus stays where it is. The first
-  // thoughts the page is given are no answer, so the thoughts are compared from those on.
+  // thoughts the page is given are no answer, so the thoughts are compared from those on. One
+  // whose card stands outside the window is fresh: the bar, which is always in view, tells of it.
   const before = useRef(null);
   useEffect(() => {
     const held = before.current;
     if (held || read) before.current = thoughts;
     if (!held) return;
     const was = new Map(held.map((thought) => [thought.id, thought]));
-    const answered = thoughts.find((thought) => {
+    const answered = thoughts.filter((thought) => {
       const old = was.get(thought.id);
       return (old?.waiting && !thought.waiting) || byRiddle(thought) > (old ? byRiddle(old) : 0);
     });
-    if (answered) setTold((last) => ({ count: last.count + 1, said: ANSWERED + words.about(answered) }));
-  }, [thoughts, read]);
+    if (!answered.length) return;
+    setTold((last) => ({ count: last.count + 1, said: ANSWERED + words.about(answered[0]) }));
+    const { top, bottom } = uncovered();
+    for (const { id } of answered) {
+      const box = cardOf(list.current, id)?.getBoundingClientRect();
+      if (box && (box.bottom < top || box.top > bottom)) store.send({ type: "fresh", id });
+    }
+  }, [store, thoughts, read]);
 
+  // A fresh card that comes into the window was seen: the page was scrolled to it, or what stood
+  // over it left. The bars are measured as each list of fresh cards begins to be watched.
+  useEffect(() => {
+    if (!fresh.length) return undefined;
+    const { top, bottom } = uncovered();
+    const seen = new IntersectionObserver((entries) => {
+      for (const entry of entries) if (entry.isIntersecting) store.send({ type: "seen", id: Number(entry.target.dataset.thought) });
+    }, { rootMargin: `${-top}px 0px ${bottom - innerHeight}px 0px` });
+    for (const id of fresh) {
+      const card = cardOf(list.current, id);
+      if (card) seen.observe(card);
+    }
+    return () => seen.disconnect();
+  }, [store, fresh]);
+
+  // A dismissed thought the page still shows is a card, and is not among the dismissed.
+  const carded = (thought) => thought.state !== "dismissed" || state.shown.includes(thought.id);
   const rank = new Map(order.map((id, at) => [id, at]));
-  const shown = thoughts
-    .filter((thought) => thought.state !== "dismissed")
+  const cards = thoughts
+    .filter(carded)
     .sort((one, other) => (rank.get(one.id) ?? Infinity) - (rank.get(other.id) ?? Infinity) || one.id - other.id);
-  const gone = thoughts.filter((thought) => thought.state === "dismissed");
+  const gone = thoughts.filter((thought) => !carded(thought));
   // Undo is offered while the thought it would bring back is still dismissed.
   const undoable = undo !== null && gone.some((thought) => thought.id === undo.id);
   const quiet = read && !state.said && thoughts.length === 0;
@@ -278,7 +335,9 @@ export function Cards() {
           <p role="status" className="av-status">{undoable && <>{words.dismissed()} {restore(undo.id, LABELS.undo)}</>}</p>
           {quiet && <p className="av-status">{NO_THOUGHTS}</p>}
         </div>
-        {shown.map((thought) => <Card key={thought.id} thought={thought} lit={state.lit === thought.id} watch={watch} />)}
+        {cards.map((thought) => (
+          <Card key={thought.id} thought={thought} lit={state.lit === thought.id} watch={watch} declined={thought.state === "dismissed"} />
+        ))}
         {gone.length > 0 && (
           <details className="rd-gone" ref={watch}>
             <summary>{dismissedCount(gone.length)}</summary>

@@ -104,6 +104,13 @@ describe("the words of the page", () => {
     assert.equal(words.quoteOver(3000), "This passage is over 3,000 characters. Select less.");
   });
 
+  it("counts the thoughts riddle answered outside the window, one or many", () => {
+    assert.equal(words.fresh(1), "1 new thought");
+    assert.equal(words.fresh(2), "2 new thoughts");
+    assert.equal(words.fresh(3), "3 new thoughts");
+    assert.equal(words.fresh(1200), "1,200 new thoughts");
+  });
+
   it("says that a press on a thought got no answer, in words of its own and none of Send's", () => {
     assert.equal(words.pressUnanswered(), "No answer came. If the thought is as it was, press again.");
     assert.ok(!/draft|send|filed/i.test(words.pressUnanswered()));

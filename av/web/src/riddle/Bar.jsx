@@ -1,7 +1,8 @@
 // The one place on a riddle note's page where the owner types and sends: what the next message is
 // about, one field, the drafts that wait, and Send. Every other view points the bar at something or
 // hands it a draft through the store, and reads or empties the field through the DOM. No other
-// view posts a turn.
+// view posts a turn. The bar is always in view, so it also tells of the thoughts riddle answered
+// outside the window.
 import "./Bar.css";
 
 import { useCallback, useEffect, useLayoutEffect, useRef } from "react";
@@ -9,7 +10,7 @@ import { useCallback, useEffect, useLayoutEffect, useRef } from "react";
 import { keep } from "../../../client/riddle/drafts.js";
 import * as turn from "../../../client/riddle/turn.js";
 import * as words from "../../../client/riddle/words.js";
-import { FIELD, usePage, useRiddle } from "./page.jsx";
+import { FIELD, showPassage, usePage, useRiddle } from "./page.jsx";
 
 // av's words for the bar's own controls, which words.js does not hold.
 const MESSAGE = "Message";
@@ -18,10 +19,14 @@ const DRAFTS = "Drafts";
 const WHOLE_NOTE = "Back to the whole note";
 const REMOVE = "Remove draft";
 const GONE = "its thought is gone";
+const SHOW = "Show";
 
 // The region the server sends for the bar, and the id of the words that say what a message is about.
 const REGION = "rd-bar";
 const ABOUT = "rd-bar-about";
+// The id of the button that shows a new thought: the words beside it are its label, so a press on
+// them is one on the button.
+const SHOWS = "rd-bar-show";
 // What keeps a typed text in the field when a draft would be made of it: av would refuse the text,
 // or the turn has no room for one more draft.
 const REFUSED = "refused";
@@ -221,6 +226,21 @@ export function Bar() {
     (next ?? field.current).focus();
   };
 
+  // Shows the first thought the owner has not seen, which is then seen: its passage, lit, or its
+  // card when it stands by none (it is on the whole note, or its words are gone).
+  const showFresh = (event) => {
+    const { fresh: [id], thoughts } = store.get();
+    const thought = thoughts.find((one) => one.id === id);
+    const card = document.querySelector(`.rd-card[data-thought="${id}"]`);
+    if (thought?.here && thought.quote !== null) showPassage(id);
+    else card?.scrollIntoView({ block: "nearest" });
+    store.send({ type: "seen", id });
+    // The keyboard, when the button has it, goes on to the card, where the answer is, at the first
+    // button of the card's own: this button leaves with the last new thought. The page stays where
+    // the press scrolled it.
+    if (document.activeElement === event.currentTarget) (card?.querySelector(".rd-acts button") ?? field.current).focus({ preventScroll: true });
+  };
+
   const keyed = (event) => {
     // Esc is the page's, wherever focus is. Every other key typed here is the field's alone.
     if (event.key === "Escape") {
@@ -236,6 +256,9 @@ export function Bar() {
       send();
     }
   };
+
+  // How many thoughts riddle answered outside the window, "" when none.
+  const fresh = state.fresh.length ? words.fresh(state.fresh.length) : "";
 
   return (
     <div className="rd-bar">
@@ -306,8 +329,19 @@ export function Bar() {
           {state.alert}
         </div>
       )}
-      <div role="status" className="av-status rd-bar-line">
-        {state.status}
+      <div className="rd-bar-lines">
+        <div role="status" className="av-status rd-bar-line">
+          {state.status}
+        </div>
+        {/* No live region: the margin's own says each answer once. */}
+        {fresh && (
+          <div className="av-status rd-bar-line rd-bar-fresh">
+            <label htmlFor={SHOWS}>{fresh}</label>
+            <button type="button" id={SHOWS} className="av-button rd-bar-small" aria-label={`${SHOW} ${fresh}`} onClick={showFresh}>
+              {SHOW}
+            </button>
+          </div>
+        )}
       </div>
     </div>
   );

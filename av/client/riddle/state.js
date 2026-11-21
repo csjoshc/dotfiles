@@ -22,6 +22,10 @@
 //   status          everything else av says; the two never share a line
 //   undo            {id} of the thought a dismiss can still be undone for, or null
 //   lit             the id of the thought whose passage is lit, or null
+//   shown           the ids of the dismissed thoughts still drawn as cards: those riddle declined
+//                   while this page watched. Never kept: at the next load they are dismissed only
+//   fresh           the ids of the thoughts riddle answered while their card was outside the
+//                   window, in the order they came, until the owner has seen each. Never kept
 //
 // Thoughts come from live events (`thoughts`, `doc`) and from the answers to the page's own requests
 // (`loaded`, `sent`, `pressed`). A live event that arrives while a request is under way is newer
@@ -48,7 +52,7 @@ const NO_ALERT = Object.freeze({ alert: "", alertOf: "" });
 export function initial() {
   return {
     layout: "riddle", thoughts: [], rev: "", gen: 0, drawn: 0, setup: null, said: "", agentConnected: null,
-    target: NOTE, drafts: [], sending: false, ...NO_ALERT, status: "", undo: null, lit: null,
+    target: NOTE, drafts: [], sending: false, ...NO_ALERT, status: "", undo: null, lit: null, shown: [], fresh: [],
   };
 }
 
@@ -70,9 +74,28 @@ function put(state, changes) {
   return differing.length ? { ...state, ...Object.fromEntries(differing) } : state;
 }
 
-// The ids of the thoughts a reply can join: those the page holds that are not dismissed.
-function thereIn(thoughts) {
-  return new Set(thoughts.filter((thought) => thought.state !== "dismissed").map((thought) => thought.id));
+// The ids of the thoughts a reply can join: those the page holds that are not dismissed, and the
+// dismissed ones it still draws as cards (`shown`).
+function thereIn(thoughts, shown) {
+  return new Set(thoughts.filter((thought) => thought.state !== "dismissed" || shown.includes(thought.id)).map((thought) => thought.id));
+}
+
+// Whether riddle declined a thought between `old`, as the page held it, and `now`: a message of it
+// waited while it was not dismissed, and is marked `none`. The server dismisses such a thought at
+// once. A press of the owner's dismisses one too, and leaves its message waiting.
+function declined(old, now) {
+  if (!old || old.state === "dismissed") return false;
+  const waited = new Set(old.messages.filter((message) => message.waiting).map((message) => message.request));
+  return now.messages.some((message) => message.none && waited.has(message.request));
+}
+
+// The dismissed thoughts that stay drawn as cards once `thoughts` arrive: the ones that were, and
+// the ones riddle declined just now, so the owner sees the answer to their call. One that is open
+// again, or that the first thoughts brought as dismissed already, is not among them.
+function shownIn(state, thoughts) {
+  const held = new Map(state.thoughts.map((thought) => [thought.id, thought]));
+  const stays = (thought) => state.shown.includes(thought.id) || declined(held.get(thought.id), thought);
+  return thoughts.filter((thought) => thought.state === "dismissed" && stays(thought)).map((thought) => thought.id);
 }
 
 // The drafts as the thoughts leave them. A reply to a thought that is not there is `gone`, so it is
@@ -100,16 +123,26 @@ function targetKept(held) {
   return held.kind === "passage" && texts && quote.trim() !== "" ? { kind: "passage", quote, prefix, suffix, lines } : null;
 }
 
-// The state when thoughts arrive, with the `changes` their action makes beside them. They were
-// read, so nothing says they could not be. A bar that pointed at a thought that is not there
-// points at the whole note, and the status says so after what the action itself says. A draft the
-// note holds a message of was filed, though its answer never reached the page (a reload, a dropped
-// connection), so it is not listed to be sent again, and the alert that told the owner to send its
-// turn again is taken back.
-function arrived(state, thoughts, rev, changes = {}) {
-  const there = thereIn(thoughts);
-  const filed = filedIn(thoughts);
+// What is left of the fresh ids, the drafts and the bar's target when only the thoughts in `there`
+// can be replied to. A bar that pointed at a thought that is not there points at the whole note,
+// and the status says so after what the action itself `said`.
+function leftBy(state, there, drafts = state.drafts, said = "") {
   const lost = state.target.kind === "thought" && !there.has(state.target.id);
+  return {
+    fresh: state.fresh.filter((id) => there.has(id)),
+    drafts: marked(drafts, there),
+    ...(lost && { target: NOTE, status: [said, words.targetGone()].filter(Boolean).join(" ") }),
+  };
+}
+
+// The state when thoughts arrive, with the `changes` their action makes beside them. They were
+// read, so nothing says they could not be. What pointed at a thought that is not there any more
+// is left as `leftBy` says. A draft the note holds a message of was filed, though its answer never
+// reached the page (a reload, a dropped connection), so it is not listed to be sent again, and the
+// alert that told the owner to send its turn again is taken back.
+function arrived(state, thoughts, rev, changes = {}) {
+  const shown = shownIn(state, thoughts);
+  const filed = filedIn(thoughts);
   const waiting = changes.drafts ?? state.drafts;
   const unfiled = waiting.filter((draft) => !filed.has(draft.id));
   return put(state, {
@@ -117,9 +150,9 @@ function arrived(state, thoughts, rev, changes = {}) {
     thoughts,
     rev,
     said: "",
-    drafts: marked(unfiled, there),
+    shown,
     ...(unfiled.length < waiting.length && state.alertOf === "turn" && NO_ALERT),
-    ...(lost && { target: NOTE, status: [changes.status, words.targetGone()].filter(Boolean).join(" ") }),
+    ...leftBy(state, thereIn(thoughts, shown), unfiled, changes.status),
   });
 }
 
@@ -176,7 +209,7 @@ export function reduce(state, action) {
       if (state.drafts.length >= action.limit) return put(state, { alert: words.full(action.limit), alertOf: "draft" });
       // One that is taken answers the alert of one that found no room.
       return put(state, {
-        drafts: marked([...state.drafts, action.draft], thereIn(state.thoughts)),
+        drafts: marked([...state.drafts, action.draft], thereIn(state.thoughts, state.shown)),
         ...(state.alertOf === "draft" && NO_ALERT),
       });
     case "undraft":
@@ -187,7 +220,7 @@ export function reduce(state, action) {
       // that arrive next say so, as for any target.
       const held = Array.isArray(action.drafts) ? action.drafts.filter(isDraft) : [];
       const target = targetKept(action.target);
-      return put(state, { drafts: marked(held, thereIn(state.thoughts)), ...(target && { target }) });
+      return put(state, { drafts: marked(held, thereIn(state.thoughts, state.shown)), ...(target && { target }) });
     }
     case "sending":
       // The bar goes back to the whole note here and not when the answer comes: what the owner
@@ -224,6 +257,18 @@ export function reduce(state, action) {
       return put(state, { alert: action.said, alertOf: "press" });
     case "lit":
       return put(state, { lit: action.id ?? null });
+    case "unshow": {
+      // The owner put away the card of a call riddle declined: it is dismissed and nothing more,
+      // so what pointed at it is left as for any thought that is gone.
+      const shown = state.shown.filter((id) => id !== action.id);
+      return put(state, { shown, ...leftBy(state, thereIn(state.thoughts, shown)) });
+    }
+    case "fresh":
+      // Once, and only of a thought that has a card.
+      if (state.fresh.includes(action.id) || !thereIn(state.thoughts, state.shown).has(action.id)) return state;
+      return put(state, { fresh: [...state.fresh, action.id] });
+    case "seen":
+      return put(state, { fresh: state.fresh.filter((id) => id !== action.id) });
     case "say":
       return put(state, { status: action.status });
     default:
