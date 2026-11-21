@@ -15,10 +15,11 @@ thread is never held (hooks.py); the status is read again before the send, since
 one at the change and the task may have moved on. The pull requests are read as gh lists them now
 (`pulls.now`), never the cache: a pull request the turn opened is there already. An end is continued
 once: the last "turn" entry of the agent's activity names it, and the send is marked against it under
-the lock, so two workers told of ends near one another send at most once. The mark reads the task's
-state once more first, in the tracker too: the send goes only while the judged end is still the last
-one, the status the idle one judged and the task still live, so a Reply, a newer turn, a question or
-a close that came meanwhile stops it.
+the lock, so two workers told of ends near one another send at most once. The task's state is read once
+more in the tracker first, before the lock so the lock holds memory reads alone: the send goes only
+while the judged end is still the last one, the status the idle one judged and the task still live at
+that read, so a Reply, a newer turn, a question or a close that came meanwhile stops it. A close in
+the instant between that read and the send may still get one continue.
 
 Of the act modules it imports press alone.
 """
@@ -92,21 +93,26 @@ def _continue(project: Path, bead: str) -> None:
     known = pulls.now(project)
     if known is None or _pull(issue, run, known):
         return  # gh gave no answer, or the task has its pull request: send nothing
+    # The tracker is read once more now that gh answered, before the lock is taken: a task closed
+    # while the pull requests were asked sends nothing. One closed in the instant between this read
+    # and the send may still get one continue; that is accepted, so the lock covers memory alone.
+    still = press._held(project).get(bead) or {}
+    if still.get("status") not in sweep.LIVE:
+        return
     # The agent itself is last: a turn that took up, or a text still queued for it, is the user's.
     agent = acp._holding(run.session) if run is not None and run.session else None
     if agent is None or agent.turn or not agent.texts.empty():
         return
     # Everything that waited is asked; under the lock the end is sent only while it is still the
-    # task's last end, the status still the idle one judged and the task still live in the tracker,
-    # the agent's queue still empty: a Reply, a newer turn, a question or a close that came meanwhile
-    # stops it, as do an end continued already and the cap reached.
+    # task's last end and the status still the idle one judged, the agent's queue still empty:
+    # a Reply, a newer turn or a question that came meanwhile stops it, as do an end continued
+    # already and the cap reached.
     with _LOCK:
         key = (str(project), bead)
         last = next((e["id"] for e in reversed(acp.activity(project, bead)) if e.get("kind") == "turn"), None)
-        still = press._held(project).get(bead) or {}
         agent = acp._holding(run.session) if run is not None and run.session else None
-        if (last != ended or still.get("status") not in sweep.LIVE or acp.statuses(project).get(bead) != now
-                or agent is None or agent.turn or not agent.texts.empty()
+        if (last != ended or acp.statuses(project).get(bead) != now or agent is None
+                or agent.turn or not agent.texts.empty()
                 or _ENDED.get(key) == ended or _COUNT.get(key, 0) >= AUTO_CONTINUES):
             return
         _ENDED[key] = ended
