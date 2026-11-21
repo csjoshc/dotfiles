@@ -316,12 +316,12 @@ def test_the_riddle_key_taken_out_of_the_note_and_put_back_changes_the_layout_an
     before = riddle.kept.read_bytes()
 
     # Without the key the note is a plain doc: the page loads itself again with the side panel and no margin.
-    owner.on_disk(riddle, NOTE.replace("riddle:\n", "review:\n"), '!document.body.classList.contains("av-riddle") && !!document.querySelector("#av-panel")')
+    owner.on_disk(riddle, NOTE.replace("riddle:\n", "review:\n"), '!document.body?.classList.contains("av-riddle") && !!document.querySelector("#av-panel")')
     assert riddle.js('[!!document.querySelector("#rd-root"), getComputedStyle(document.querySelector("#av-panel")).display !== "none"]') == [False, True]
     assert P50 in riddle.js('document.querySelector(".av-doc").innerText') and riddle.kept.read_bytes() == before
 
     # With the key back the riddle layout returns, and the thought stands by its passage as it did.
-    owner.on_disk(riddle, NOTE, 'document.body.classList.contains("av-riddle") && !!document.querySelector("#rd-root")')
+    owner.on_disk(riddle, NOTE, 'document.body?.classList.contains("av-riddle") && !!document.querySelector("#rd-root")')
     owner.settle(riddle)
     back = owner.card_says(riddle, one, f"riddle: {spoke}")
     assert (back["about"], back["states"], back["buttons"]) == (f"About “{P50}”", [], ON_A_PASSAGE)
