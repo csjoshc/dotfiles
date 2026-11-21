@@ -1,46 +1,398 @@
-// The open task, beside the board. A stub: the nine parts in order, the four that are components
-// of their own mounted in theirs, and task.json fetched once for the task and handed to the store.
-import { useEffect } from "react";
+// The open task, beside the board. The nine parts in order — head, actions, permission, description,
+// ticket, fields, activity, reply, history — with the four that are components of their own mounted
+// in theirs, and task.json fetched once for the task and handed to the store. The drawer reads like
+// a page and is not a modal: the board beside it stays usable, Esc closes it, and the arrows step it
+// through the tasks the view's order shows. It follows the task's live changes; one that leaves the
+// board closes it with a notice.
+import { useCallback, useEffect, useRef, useState } from "react";
 import * as api from "../api.js";
-import { detail, taskOf } from "../state/store.js";
+import { order } from "../state/selectors.js";
+import { closeDrawer, detail, openDrawer, settled, taskOf } from "../state/store.js";
 import { ActionBar } from "./ActionBar.jsx";
 import { ActivityFeed } from "./ActivityFeed.jsx";
 import { PermissionCard } from "./PermissionCard.jsx";
 import { ReplyBox } from "./ReplyBox.jsx";
+import "./Drawer.css";
 
-export function Drawer({ state, dispatch }) {
-  const task = taskOf(state, state.drawer.uid);
-  const uid = task?.uid;
-  // Once for a task, when its view is there: the address can name a task before the board has
-  // loaded, and a live change of the view fetches nothing again.
+// The element a view draws for a task, by view: where focus returns when the drawer closes, and the
+// element whose staying in the page tells the drawer's own close from the task leaving the board.
+const ELEMENT = { board: "card", list: "row", graph: "node" };
+
+// A key press inside one of these is the owner's typing, not the drawer's keys.
+const TYPED = 'input, textarea, select, [contenteditable="true"]';
+
+// The detail's fields that read plainly, in their order: the name shown, its key, whether a stamp.
+const FIELDS = [
+  ["Priority", "priority"],
+  ["Type", "type"],
+  ["Assignee", "assignee"],
+  ["Labels", "labels"],
+  ["Created", "created", true],
+  ["Updated", "updated", true],
+  ["Closed", "closed", true],
+  ["Close reason", "close_reason"],
+  ["Worktree", "worktree"],
+  ["Branch", "branch"],
+  ["Harness", "harness"],
+  ["Session", "session"],
+];
+
+const WEEK = 7 * 24 * 60 * 60 * 1000;
+
+// `2026-11-20T19:04:55Z` reads `2026-11-20 19:04`.
+const stamp = (value) => String(value).replace("T", " ").slice(0, 16);
+
+/**
+ * The element the board view draws for `task`, or "" when the view draws none: an epic heads its
+ * lane under the epic grouping, a done task older than a week the Done column folds away, and a
+ * filtered-out task is in no view at all.
+ */
+function elementOf(state, tasks, task, now) {
+  if (!task || !tasks.some((one) => one.uid === task.uid)) return "";
+  const board = state.view === "board";
+  if (board && state.group === "epic" && task.is_epic) return "";
+  const folded = board && task.column === "done" && Date.parse(task.closed || "") < now - WEEK;
+  return folded ? "" : `${ELEMENT[state.view]}-${task.short}`;
+}
+
+export function Drawer({ state, dispatch, tasks, now }) {
+  const uid = state.drawer.uid;
+  const task = taskOf(state, uid);
+  const data = state.detail;
+  const [failed, setFailed] = useState(false); // task.json answered with an error; Retry shows
+  const [doc, setDoc] = useState(""); // what a refused Open as doc said, in the ticket part
+  const [copied, setCopied] = useState(false);
+  const box = useRef(null);
+  const inside = useRef(false); // whether focus is in the drawer: the ref is detached before cleanup
+  const opener = useRef(null); // the element focus returns to when the drawer closes
+  const run = useRef(0); // the fetch in flight; a late answer of an older one is dropped
+  const held = useRef(""); // the uid whose task the board last held: it can be gone since
+  const last = useRef({ uid, name: "", element: "" }); // what the last draw knew of the task
+
+  const root = `drawer-${(task?.short ?? uid.split("/").pop() ?? "task").replace(/[^\w-]/g, "-")}`;
+
+  // Once for a task, when its view is there. An answer the store drops — the drawer moved on —
+  // costs nothing; one that fails offers Retry.
+  const fetchDetail = useCallback(() => {
+    if (!task) return;
+    const at = ++run.current;
+    api.task(task).then(
+      (json) => dispatch(detail(uid, json)),
+      () => {
+        if (run.current === at) setFailed(true);
+      },
+    );
+  }, [task?.repo, task?.id, uid, dispatch]);
   useEffect(() => {
-    if (!uid) return;
-    // The store drops an answer that comes after the drawer moved on. One that fails shows nothing here.
-    api.task(task).then((json) => dispatch(detail(uid, json)), () => {});
-  }, [uid, dispatch]);
-  if (!task) return null;
+    setFailed(false);
+    setDoc("");
+    setCopied(false);
+    fetchDetail();
+  }, [fetchDetail]);
 
-  const root = `drawer-${task.short}`;
+  // Esc closes, the arrows step through the tasks the view's order shows. A press in a text field
+  // or while a dialog is open is not the drawer's; a task outside the order moves nothing.
+  const moving = { ArrowDown: 1, j: 1, ArrowUp: -1, k: -1 };
+  useEffect(() => {
+    const pressed = (event) => {
+      if (state.dialog || event.target.closest?.(TYPED) || event.target.isContentEditable) return;
+      if (event.key === "Escape") {
+        dispatch(closeDrawer());
+        return;
+      }
+      const step = moving[event.key];
+      if (!step) return;
+      const uids = order(state.view, state.group, tasks, state.epics, now);
+      const at = uids.indexOf(uid);
+      const next = uids[at + step];
+      if (at < 0 || next === undefined) return;
+      event.preventDefault();
+      dispatch(openDrawer(next));
+    };
+    document.addEventListener("keydown", pressed);
+    return () => document.removeEventListener("keydown", pressed);
+  });
+
+  // Focus enters the drawer when it opens and returns to what opened it when it closes. The opener
+  // is kept while focus stays outside the drawer, so the last place clicked is where focus lands.
+  useEffect(() => {
+    // `box` is empty when the draw is nothing — the address's task ahead of the board's load.
+    if (!box.current) return;
+    if (opener.current === null && !box.current.contains(document.activeElement)) {
+      opener.current = document.activeElement === document.body ? null : document.activeElement;
+    }
+    box.current.focus();
+  }, [uid]);
+  useEffect(() => {
+    if (!box.current?.contains(document.activeElement)) {
+      opener.current = document.activeElement === document.body ? null : document.activeElement;
+    }
+    last.current = { uid, name: task?.title || task?.id || uid, element: elementOf(state, tasks, task, now) };
+  });
+  useEffect(
+    () => () => {
+      // The task's element is still in the page at an owner's close; a close that left nothing
+      // behind — the task's element is gone too — is the task leaving the board, and it says why.
+      const { uid: gone, name, element } = last.current;
+      if (element && !document.getElementById(element)) {
+        dispatch(settled(gone, "removed", `${name} was removed from the board`, false));
+      }
+      if (inside.current) {
+        (opener.current ?? document.getElementById(element))?.focus?.();
+      }
+    },
+    [dispatch],
+  );
+
+  // The task left the snapshot with no removal event: the drawer's close is the board's, and the
+  // board says why. A task the board never held is an address that names nothing — it stays and
+  // says so instead.
+  useEffect(() => {
+    if (task) {
+      held.current = uid;
+    } else if (held.current === uid && state.tasks.length > 0) {
+      held.current = "";
+      dispatch(settled(uid, "removed", `${last.current.name} was removed from the board`, false));
+      dispatch(closeDrawer());
+    }
+  }, [task, uid, state.tasks, dispatch]);
+
+  // Each open starts at the top, or at the part the address names.
+  useEffect(() => {
+    const part = state.drawer.part && document.getElementById(`${root}-${state.drawer.part}`);
+    (part ?? box.current)?.scrollIntoView();
+  }, [state.drawer]);
+
+  const close = () => dispatch(closeDrawer());
+  const copy = () => {
+    navigator.clipboard?.writeText(task.id).then(() => {
+      setCopied(true);
+      setTimeout(() => setCopied(false), 1600);
+    }, () => {});
+  };
+  const openDoc = () => {
+    api.post("/ticket", { task }).then((answer) => {
+      if (answer?.url) window.open(answer.url, "_blank", "noopener");
+      else setDoc(answer?.said || "The ticket could not be opened");
+    });
+  };
+  // A link a rendered document carries opens in a tab of its own, never in place of the board.
+  const follow = (event) => {
+    const link = event.target.closest?.("a[href]");
+    if (!link || !box.current.contains(link)) return;
+    event.preventDefault();
+    window.open(link.href, "_blank", "noopener");
+  };
+  const relatedTo = (uids, name) =>
+    uids.length > 0 && (
+      <>
+        <dt>{name}</dt>
+        <dd>
+          {uids.map((other, at) => {
+            const view = taskOf(state, other);
+            return (
+              <span key={other}>
+                {at > 0 && ", "}
+                <button type="button" className="drawer-link" data-uid={other} onClick={() => dispatch(openDrawer(other))}>
+                  {view?.id ?? other}
+                </button>
+              </span>
+            );
+          })}
+        </dd>
+      </>
+    );
+
+  const repoName = state.repos.find((repo) => repo.key === task?.repo)?.name ?? task?.repo;
+  const epic = task?.epic && state.epics.find((each) => each.key === task.epic)?.title;
   const part = { state, dispatch, task };
+
+  if (!task) {
+    // Before the board has loaded there is nothing to say of the address's task; after it has, a
+    // task it does not hold is named, and the drawer's Close works like any close.
+    if (!state.repos.length) return null;
+    return (
+      <aside
+        id={root}
+        className="drawer"
+        role="complementary"
+        aria-label={`Task ${uid}`}
+        ref={box}
+        tabIndex={-1}
+        onFocus={() => (inside.current = true)}
+        onBlur={(event) => (inside.current = box.current?.contains(event.relatedTarget) ?? false)}
+      >
+        <section id={`${root}-head`} className="drawer-head">
+          <div className="drawer-top">
+            <code className="drawer-id">{uid}</code>
+            <span className="drawer-space" />
+            <button type="button" id={`${root}-close`} className="drawer-close" aria-label="Close" title="Close (Esc)" onClick={close}>
+              ×
+            </button>
+          </div>
+          <p className="drawer-note">The task {uid} is not on the board.</p>
+          <p>
+            <button type="button" className="drawer-btn" onClick={close}>
+              Close
+            </button>
+          </p>
+        </section>
+      </aside>
+    );
+  }
+
   return (
-    <aside id={root} aria-label={`Task ${task.id}`}>
-      <section id={`${root}-head`}>
-        {task.id} {task.title}
+    <aside
+      id={root}
+      className="drawer"
+      role="complementary"
+      aria-label={`Task ${task.id}`}
+      ref={box}
+      tabIndex={-1}
+      onClick={follow}
+      onFocus={() => (inside.current = true)}
+      onBlur={(event) => (inside.current = box.current?.contains(event.relatedTarget) ?? false)}
+    >
+      <section id={`${root}-head`} className="drawer-head">
+        <div className="drawer-top">
+          <code className="drawer-id" title={task.id}>
+            {task.id}
+          </code>
+          <button type="button" className="drawer-mini" onClick={copy}>
+            {copied ? "Copied" : "Copy"}
+          </button>
+          <span className="drawer-chip" data-state={task.state}>
+            {task.label}
+          </span>
+          <span className="drawer-space" />
+          <button type="button" id={`${root}-close`} className="drawer-close" aria-label="Close" title="Close (Esc)" onClick={close}>
+            ×
+          </button>
+        </div>
+        <h2 className="drawer-title">{task.title}</h2>
+        {task.agent && <p className="drawer-note">{task.agent.label}</p>}
       </section>
-      <section id={`${root}-actions`}>
+      <section id={`${root}-actions`} className="drawer-actions">
         <ActionBar {...part} />
       </section>
       <section id={`${root}-permission`}>{task.request && <PermissionCard {...part} />}</section>
-      <section id={`${root}-description`} />
-      <section id={`${root}-ticket`} />
-      <section id={`${root}-fields`} />
-      <section id={`${root}-activity`}>
+      <section id={`${root}-description`} className="drawer-part drawer-md">
+        <h3 className="drawer-name">Description</h3>
+        {data ? (
+          <>
+            {data.description_html && <div className="drawer-render" dangerouslySetInnerHTML={{ __html: data.description_html }} />}
+            {data.notes_html && <div className="drawer-render drawer-notes" dangerouslySetInnerHTML={{ __html: data.notes_html }} />}
+            {!data.description_html && !data.notes_html && <p className="drawer-note">No description.</p>}
+          </>
+        ) : failed ? (
+          <p className="drawer-note">
+            The task’s details could not be loaded.{" "}
+            <button type="button" className="drawer-btn" onClick={fetchDetail}>
+              Retry
+            </button>
+          </p>
+        ) : (
+          <p className="drawer-note">Loading the description…</p>
+        )}
+      </section>
+      {(data ? Boolean(data.ticket) : task.ticket) && (
+        <section id={`${root}-ticket`} className="drawer-part drawer-md">
+          <div className="drawer-ticket-top">
+            <h3 className="drawer-name">
+              Ticket
+              {data?.ticket?.path && (
+                <code className="drawer-ticket-path" title={data.ticket.path}>
+                  {" · "}
+                  {data.ticket.path.split("/").pop()}
+                </code>
+              )}
+            </h3>
+            <button type="button" className="drawer-btn" onClick={openDoc}>
+              Open as doc
+            </button>
+          </div>
+          {doc && (
+            <p className="drawer-note" role="alert">
+              {doc}
+            </p>
+          )}
+          {data?.ticket ? (
+            <div className="drawer-render" dangerouslySetInnerHTML={{ __html: data.ticket.html }} />
+          ) : (
+            <p className="drawer-note">{failed ? "The ticket could not be loaded." : "Loading the ticket…"}</p>
+          )}
+        </section>
+      )}
+      <section id={`${root}-fields`} className="drawer-part">
+        <h3 className="drawer-name">Fields</h3>
+        <dl className="drawer-fields">
+          <dt>Repo</dt>
+          <dd>{repoName}</dd>
+          {task.agent && (
+            <>
+              <dt>Agent</dt>
+              <dd>{task.agent.label}</dd>
+            </>
+          )}
+          {epic && (
+            <>
+              <dt>Epic</dt>
+              <dd>{epic}</dd>
+            </>
+          )}
+          {task.pr && (
+            <>
+              <dt>Pull request</dt>
+              <dd>
+                <a href={task.pr.url}>#{task.pr.number}</a>
+              </dd>
+            </>
+          )}
+          {relatedTo(task.needs, "Needs")}
+          {relatedTo(task.dependents, "Blocks")}
+          {data &&
+            FIELDS.map(([name, key, isStamp]) => {
+              const value = data.fields?.[key];
+              const text = Array.isArray(value) ? value.join(", ") : value;
+              return (
+                text != null &&
+                text !== "" && (
+                  <div key={key} className="drawer-field">
+                    <dt>{name}</dt>
+                    <dd>{isStamp ? stamp(text) : text}</dd>
+                  </div>
+                )
+              );
+            })}
+        </dl>
+      </section>
+      <section id={`${root}-activity`} className="drawer-part">
+        <h3 className="drawer-name">Activity</h3>
         <ActivityFeed {...part} />
       </section>
-      <section id={`${root}-reply`}>
+      <section id={`${root}-reply`} className="drawer-part">
+        <h3 className="drawer-name">Reply</h3>
         <ReplyBox {...part} />
       </section>
-      <section id={`${root}-history`} />
+      <section id={`${root}-history`} className="drawer-part">
+        <h3 className="drawer-name">History</h3>
+        {data ? (
+          data.history?.length ? (
+            <ol className="drawer-history">
+              {data.history.map((entry, at) => (
+                <li key={at}>
+                  {entry.at && <time className="drawer-note">{stamp(entry.at)}</time>} {entry.field}:{" "}
+                  {entry.from ?? "—"} → {entry.to ?? "—"}
+                </li>
+              ))}
+            </ol>
+          ) : (
+            <p className="drawer-note">No history yet.</p>
+          )
+        ) : (
+          <p className="drawer-note">{failed ? "The history could not be loaded." : "Loading the history…"}</p>
+        )}
+      </section>
     </aside>
   );
 }
