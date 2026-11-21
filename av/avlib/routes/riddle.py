@@ -82,25 +82,51 @@ def _folded(path: str) -> str:
     return unicodedata.normalize("NFD", unicodedata.normalize("NFD", path).casefold())
 
 
-def _subject(path: str) -> str:
-    """The note `path` names, under the one spelling av keeps it by: its thread, its binding and the
-    row of its pages. That is `deliver.canonical` of the path a page was opened with, which keeps a
-    name as it was given, while a volume that folds case or Unicode form finds the one file under
-    every spelling of its name. So a path av has no subject for is looked for among the subjects it
-    has, and one that is the same file under another spelling of the same path is the answer. A note
-    av has under no spelling is new to it, and is spelled as `canonical` spells the path."""
+def _spellings(path: str) -> list[str]:
+    """Every spelling av keeps the note `path` names by: the thread, the binding and the rows of its
+    pages are each under one. That is `deliver.canonical` of the path a page was opened with, which
+    keeps a name as it was given, while a volume that folds case or Unicode form finds the one file
+    under every spelling of its name. So av can hold several for one note: two pages opened under
+    two, or the row a page opened long ago left. Each subject av has that is the same file under
+    another spelling of the same path is one of them.
+
+    The path's own spelling is the first when av has it, and the others follow in one order, so two
+    calls answer the same. A note av has under no spelling is new to it, and is spelled as
+    `canonical` spells the path."""
     spelled = deliver.canonical(path)
     known = {deliver.thread_key(row) for row in registry.load_pages().values()} | set(registry.load()["files"])
-    if spelled in known:
-        return spelled
     folded = _folded(spelled)
-    for other in sorted(known):  # in one order, so two spellings av has are answered the same each time
-        try:
-            if _folded(other) == folded and os.path.samefile(other, spelled):
-                return other
-        except OSError:  # one of the two is not there: no file is the same as it
-            continue
-    return spelled
+    others = [other for other in sorted(known - {spelled}) if _folded(other) == folded and _same_file(other, spelled)]
+    return [spelled, *others] if spelled in known or not others else others
+
+
+def _same_file(one: str, other: str) -> bool:
+    try:
+        return os.path.samefile(one, other)
+    except OSError:  # one of the two is not there: no file is the same as it
+        return False
+
+
+def _pages(spellings: list[str]) -> dict[str, str]:
+    """Each page opened for a note under one of those spellings: its signed id, and that spelling."""
+    rows = ((page, deliver.thread_key(row)) for page, row in registry.load_pages().items())
+    return {core.sign(page): spelled for page, spelled in rows if spelled in spellings}
+
+
+def _subject(path: str, request: Any = None) -> str:
+    """The note `path` names, under the one of its spellings (`_spellings`) the owner's page uses:
+    an act reads the thread and the binding there. With a request the act answers, that is the
+    spelling whose thread holds it, since the owner's page filed it there. With none, or one no
+    thread holds, it is a spelling a page listens under now. With no such page it is the first."""
+    spellings = _spellings(path)
+    if len(spellings) == 1:
+        return spellings[0]
+    if isinstance(request, str) and request:
+        for spelled in spellings:
+            if request in threads.Thread(spelled).requests:
+                return spelled
+    heard = {spelled for signed, spelled in _pages(spellings).items() if deliver.SUBSCRIBERS.get(signed)}
+    return next((spelled for spelled in spellings if spelled in heard), spellings[0])
 
 
 def _agent(subject: str) -> str:
@@ -178,11 +204,12 @@ def _sent(shown: dict[str, Any]) -> dict[str, Any]:
 
 def _tell(subject: str, shown: dict[str, Any]) -> dict[str, Any]:
     """Sends each open page of the note its thoughts, which are what `show` answered, as a page is
-    sent them (`_sent`). Answers what it sent, for a route that answers its page the same."""
+    sent them (`_sent`). A page opened under another spelling of the note's path shows the same
+    thoughts file, and is sent them too (`_spellings`). Answers what it sent, for a route that
+    answers its page the same."""
     sent = _sent(shown)
-    for page, row in registry.load_pages().items():
-        if deliver.thread_key(row) == subject:
-            deliver.publish(core.sign(page), "thoughts", sent)
+    for signed in _pages(_spellings(subject)):
+        deliver.publish(signed, "thoughts", sent)
     return sent
 
 
@@ -258,7 +285,7 @@ def thought(body: dict[str, Any]) -> dict[str, Any]:
         raise ValueError(f"{act} needs thought, a whole number")
     if act == "none" and "request" not in body:
         raise ValueError("none needs a request")
-    subject = _subject(path)
+    subject = _subject(path, None if act == "resolve" else body.get("request"))
     if act != "show":
         with _LOCK:
             return _written(subject, act, body)
