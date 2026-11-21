@@ -52,7 +52,7 @@
 // Sent, the turn is full no longer: the alert goes with its drafts and, with `left`, `sent` says
 // in the status that the text in the field was left out.
 
-import { isDraft } from "./turn.js";
+import { fits, isDraft } from "./turn.js";
 import * as words from "./words.js";
 
 const NOTE = Object.freeze({ kind: "note" });
@@ -248,8 +248,11 @@ export function reduce(state, action) {
     case "drafts": {
       // What storage held may be anything: only what is a draft is taken, and the bar is put back
       // on what it was on only when that is a target. A thought it names may be gone: the thoughts
-      // that arrive next say so, as for any target.
-      const held = Array.isArray(action.drafts) ? action.drafts.filter(isDraft) : [];
+      // that arrive next say so, as for any target. A draft over one of av's caps would have its
+      // whole turn refused, so it is left out and nothing is said. The caps are the caller's
+      // (`limits`): this file holds none of its own.
+      const taken = (one) => isDraft(one) && !(action.limits && fits(one, action.limits));
+      const held = Array.isArray(action.drafts) ? action.drafts.filter(taken) : [];
       const target = targetKept(action.target);
       return put(state, { drafts: marked(held, thereIn(state.thoughts, state.shown)), ...(target && { target }) });
     }
