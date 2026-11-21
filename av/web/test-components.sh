@@ -21,20 +21,24 @@ done
 # vitest takes a file by its physical path, and a relative one would be read against the config's root.
 # Every other argument is one of vitest's options and reaches it unchanged, in its place.
 args=()
-coverage=""
 for arg in "$@"; do
   if [[ -f $arg ]]; then
     arg="$(cd "$(dirname "$arg")" && pwd -P)/$(basename "$arg")"
-  elif [[ $arg == --coverage ]]; then
-    scratch="${TMPDIR:-/tmp}"
-    coverage="${AV_WEB_COVERAGE:-$(mktemp -d "${scratch%/}/av-web-coverage-XXXXXX")}"
   fi
   args+=("$arg")
 done
 
 # The native loader imports the config as it is: the default one writes a bundle of it beside it first.
+# Vitest cleans its reports directory before running, including for dotted coverage options.
+scratch="${TMPDIR:-/tmp}"
+coverage="$(mktemp -d "${scratch%/}/av-web-coverage-XXXXXX")"
+trap 'if [[ -d $coverage ]] && ! rmdir "$coverage" 2>/dev/null; then echo "coverage output: $coverage"; fi' EXIT
 status=0
 AV_WEB_RUNTIME="$runtime" AV_WEB_COVERAGE="$coverage" "$runtime/node_modules/.bin/vitest" run \
   --config "$web/vitest.components.config.js" --configLoader native ${args[@]+"${args[@]}"} || status=$?
-[[ -z $coverage ]] || echo "coverage: $coverage/coverage.txt and $coverage/coverage-summary.json"
+if [[ -n ${AV_WEB_COVERAGE:-} && -f $coverage/coverage-summary.json && -f $coverage/coverage.txt ]]; then
+  mkdir -p -- "$AV_WEB_COVERAGE"
+  mv -- "$coverage/coverage.txt" "$coverage/coverage-summary.json" "$AV_WEB_COVERAGE/"
+  echo "coverage: $AV_WEB_COVERAGE/coverage.txt and $AV_WEB_COVERAGE/coverage-summary.json"
+fi
 exit "$status"
