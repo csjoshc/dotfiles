@@ -80,8 +80,48 @@ def marks_style() -> str:
     return colour_variables(":host") + _MARKS
 
 
+# The spacing, radius, type and line-height scale of every page the shell draws, in rem so the root's text size
+# scales it. Set on the root, where a popup reads it too; no other style declares one (tests/av/styles_test.py).
+SCALE = {
+    "space-1": "0.25rem", "space-2": "0.5rem", "space-3": "0.75rem", "space-4": "1rem", "space-6": "1.5rem",
+    "radius-1": "0.375rem", "radius-2": "0.5rem", "radius-3": "0.75rem", "radius-pill": "999px",
+    "type-small": "0.75rem", "type-body": "0.875rem", "type-title": "1rem",
+    "line-tight": "1.3", "line-body": "1.45",
+}
+
+# The ink of labels, times and a line of status: the palette's dim is 4.1:1 on the panel in light,
+# and 5:1 mixed with the text.
+_QUIET_INK = "color-mix(in srgb, var(--dim) 55%, var(--fg))"
+
+
 def _css() -> str:
-    return f"""{colour_variables()}{_MARKS}
+    scale = " ".join(f"--{name}: {value};" for name, value in SCALE.items())
+    return f"""{colour_variables()}:root {{ {scale} }}
+/* The shared controls of every page the shell draws: colours from the palette, sizes from the scale, and
+   where one sits left to its page. A button is outlined, and filled with data-variant="primary". */
+.av-button {{ box-sizing: border-box; flex: none; height: calc(var(--space-6) + var(--space-1)); padding: 0 var(--space-3);
+  background: var(--bg); color: var(--fg); border: 1px solid var(--s0); border-radius: var(--radius-2); cursor: pointer;
+  font: inherit; font-size: var(--type-small); font-weight: 500; line-height: 1; white-space: nowrap; }}
+.av-button[data-variant="primary"] {{ background: var(--btn); border-color: var(--btn); color: var(--on-btn); }}
+.av-button:hover:not(:disabled) {{ filter: brightness(.94); }}
+/* Pending: the page sets aria-busy="true", says so in words, as the label ("Sending…") and in its status line,
+   which a screen reader reads out, and takes no press until it is over. Not disabled, so the keyboard's focus stays. */
+.av-button[aria-busy="true"] {{ cursor: progress; }}
+/* A field keeps one look under the pointer: the text cursor says it takes typing. */
+.av-field {{ box-sizing: border-box; padding: var(--space-1) var(--space-2); background: var(--bg); color: var(--fg);
+  border: 1px solid var(--s0); border-radius: var(--radius-2);
+  font: inherit; font-size: var(--type-body); line-height: var(--line-body); }}
+.av-button:focus-visible, .av-field:focus-visible {{ outline: 2px solid var(--accent); outline-offset: 2px; }}
+.av-button:disabled, .av-field:disabled {{ opacity: .6; cursor: default; }}
+/* A line of status: role="status" for progress and what went right, role="alert" for a refusal, which is
+   data-state="error" and says in words what to do next: the red border is never its only sign. */
+.av-status {{ margin: 0; padding: var(--space-2); border: 1px solid var(--s0); border-radius: var(--radius-2);
+  color: {_QUIET_INK}; font-size: var(--type-small); line-height: var(--line-body); overflow-wrap: anywhere; }}
+.av-status[data-state="error"] {{ border-color: var(--err); color: var(--fg); }}
+@media (pointer: coarse) {{
+  .av-button {{ min-height: 2.75rem; }}
+}}
+{_MARKS}
 .av-body {{ background: var(--bg); color: var(--fg); font: 16px/1.6 -apple-system, sans-serif;
   margin: 0; display: flex; }}
 /* The frame an HTML page runs in fills what the panel leaves. A page that sets no background shows the
@@ -127,9 +167,7 @@ def _css() -> str:
 .av-doc a {{ color: var(--accent); }}
 .av-doc .footnotes {{ font-size: 12px; border-top: 1px solid var(--s1); }}
 .av-doc .footnotes ol {{ padding-left: 16px; }}
-/* The ink of labels and times: the palette's dim is 4.1:1 on the panel in light,
-   and 5:1 mixed with the text. */
-#av-panel, #av-comment {{ --ink2: color-mix(in srgb, var(--dim) 55%, var(--fg));
+#av-panel, #av-comment {{ --ink2: {_QUIET_INK};
   --ghost: color-mix(in srgb, var(--s0) 55%, transparent); }}
 /* The width is the user's, set by dragging the panel's edge. The limits that leave panel and page
    each usable are here alone: the client sets the variable and reads the result. */
@@ -165,18 +203,18 @@ def _css() -> str:
 #av-status {{ flex: 1; min-width: 0; padding: 0 6px; font-size: 12px; line-height: 1.35; color: var(--ink2); }}
 #av-status.av-on::before {{ content: ""; display: inline-block; width: 6px; height: 6px; margin-right: 6px;
   border-radius: 50%; background: var(--ok); vertical-align: 1px; }}
-/* One shape for every button with words: outlined, and filled for the one that sends,
-   adds or confirms. */
-:is(#av-form, #av-comment, #av-drafts, #av-merge, #av-start-task, #av-cancel-task, #av-reply-task, #av-new-task, #av-passkey) button, #av-pick {{ flex: none; height: 28px; padding: 0 10px;
+/* One shape for every button with words that is not the shared one yet (.av-button, which Send is):
+   outlined, and filled for the one that sends, adds or confirms. */
+:is(#av-comment, #av-drafts, #av-merge, #av-start-task, #av-cancel-task, #av-reply-task, #av-new-task, #av-passkey) button, #av-pick {{ flex: none; height: 28px; padding: 0 10px;
   background: var(--bg); color: var(--fg); border: 1px solid var(--s0); border-radius: 8px; cursor: pointer;
   font: inherit; font-size: 12px; font-weight: 500; line-height: 1; white-space: nowrap; }}
-#av-form button, #av-comment .av-add, #av-drafts .av-send-all, :is(#av-merge, #av-start-task, #av-cancel-task, #av-reply-task, #av-new-task, #av-passkey) .av-confirm {{
+#av-comment .av-add, #av-drafts .av-send-all, :is(#av-merge, #av-start-task, #av-cancel-task, #av-reply-task, #av-new-task, #av-passkey) .av-confirm {{
   background: var(--btn);
   border-color: var(--btn); color: var(--on-btn); }}
 /* Filled while a click on the page points at an element, outlined while clicks are the page's own. */
 #av-pick[aria-pressed="true"] {{ background: var(--btn); border-color: var(--btn); color: var(--on-btn); }}
-:is(#av-form, #av-comment, #av-drafts, #av-merge, #av-start-task, #av-cancel-task, #av-reply-task, #av-new-task, #av-passkey) button:hover:not(:disabled), #av-pick:hover {{ filter: brightness(.94); }}
-:is(#av-panel, #av-comment) button:disabled {{ opacity: .6; cursor: default; }}
+:is(#av-comment, #av-drafts, #av-merge, #av-start-task, #av-cancel-task, #av-reply-task, #av-new-task, #av-passkey) button:hover:not(:disabled), #av-pick:hover {{ filter: brightness(.94); }}
+:is(#av-panel, #av-comment) button:not(.av-button):disabled {{ opacity: .6; cursor: default; }}
 #av-unavailable {{ margin: 0; padding: 8px 12px; font-size: 12px; color: var(--ink2); border-bottom: 1px solid var(--s0); }}
 #av-entries {{ flex: 1; overflow-y: auto; padding: 12px; }}
 .av-e {{ font-size: 13px; overflow-wrap: anywhere; }}
@@ -196,8 +234,9 @@ def _css() -> str:
 .av-e .av-tag.av-error, .av-e .av-tag.av-interrupted {{ --dot: var(--err); }}
 .av-e .av-tag.av-needs-reply {{ --dot: var(--hi); }}
 #av-form {{ display: flex; align-items: flex-end; gap: 6px; padding: 8px; border-top: 1px solid var(--s0); }}
-#av-input, #av-comment textarea, #av-reply-task textarea, #av-new-task :is(input, textarea) {{ box-sizing: border-box; background: var(--bg); color: var(--fg);
+#av-comment textarea, #av-reply-task textarea, #av-new-task :is(input, textarea) {{ box-sizing: border-box; background: var(--bg); color: var(--fg);
   border: 1px solid var(--s0); border-radius: 8px; padding: 6px 8px; font: inherit; font-size: 13px; line-height: 1.4; }}
+/* Send and its field are the shared button and field: the form says where they sit, and no more. */
 #av-input {{ flex: 1; min-width: 0; resize: none; }}
 /* Lifted by its shadow in light and by a lighter ground in dark, where a shadow does not show. */
 #av-comment {{ position: fixed; z-index: 2147483647; display: none; width: 280px; padding: 8px;
@@ -244,16 +283,12 @@ def _css() -> str:
 /* From the left, so Cancel, which reads Close once a merge is answered, stays where it is when Confirm
    comes and goes beside it: a click meant for Close never lands on a Confirm for another pull. */
 #av-merge .av-row {{ display: flex; gap: 6px; margin-top: 8px; justify-content: flex-start; }}
-/* Its own colour is the one the shell's body already has: the rule is from when the panel was put
-   into a page and took that page's text colour. */
-#av-failed {{ border: 1px solid var(--err); border-radius: 8px; padding: 6px 8px; margin: 8px 12px;
-  color: var(--fg); overflow-wrap: anywhere; }}
-/* What went right (Copied.), in the panel's own quiet colours: the red line is for what went wrong. */
-#av-note {{ border: 1px solid var(--s0); border-radius: 8px; padding: 6px 8px; margin: 8px 12px;
-  color: var(--ink2); overflow-wrap: anywhere; }}
-:is(#av-panel, #av-comment) :is(button, textarea, input, select):focus-visible {{ outline: 2px solid var(--accent); outline-offset: 2px; }}
+/* The line for what went wrong and, below it, the one for what went right (Copied.) are the shared
+   line of status (.av-status), the first in its error state: here is only where they sit. */
+#av-failed, #av-note {{ margin: var(--space-2) var(--space-3); }}
+:is(#av-panel, #av-comment) :is(button, textarea, input, select):not(.av-button, .av-field):focus-visible {{ outline: 2px solid var(--accent); outline-offset: 2px; }}
 @media (pointer: coarse) {{
-  :is(#av-panel, #av-comment) button {{ min-height: 44px; }}
+  :is(#av-panel, #av-comment) button:not(.av-button) {{ min-height: 44px; }}
   #av-fold, #av-theme {{ min-width: 44px; }}
 }}
 """
@@ -347,11 +382,11 @@ _PANEL_HTML = """
       <button class="av-confirm" type="button">Create</button>
     </div>
   </section>
-  <p id="av-failed" role="alert" hidden></p>
-  <p id="av-note" role="status" hidden></p>
+  <p id="av-failed" class="av-status" data-state="error" role="alert" hidden></p>
+  <p id="av-note" class="av-status" role="status" hidden></p>
   <form id="av-form" onsubmit="return false">
-    <textarea id="av-input" rows="2" placeholder="Message the agent…"></textarea>
-    <button type="submit">Send</button>
+    <textarea id="av-input" class="av-field" rows="2" placeholder="Message the agent…"></textarea>
+    <button class="av-button" data-variant="primary" type="submit">Send</button>
   </form>
 </aside>
 <div id="av-comment">
