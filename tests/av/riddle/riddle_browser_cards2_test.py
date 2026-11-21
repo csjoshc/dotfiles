@@ -1,10 +1,11 @@
 """The thought cards of a riddle note in a real Chrome, while the page changes under the owner: the
-keyboard stays where it is as cards arrive, and a card that grows moves the others without an error."""
+keyboard stays where it is as cards arrive, a card that grows moves the others without an error, the
+cards follow a note that grows, and a second click on one button is a press."""
 
 import json
 
 import pytest
-from browser_support import AGENT_BROWSER
+from browser_support import AGENT_BROWSER, wait_for
 
 pytest_plugins = ("browser_support",)  # the fixtures: the built client, the server, the note in a browser
 pytestmark = [pytest.mark.e2e, pytest.mark.skipif(not AGENT_BROWSER, reason="missing: agent-browser")]
@@ -117,3 +118,20 @@ def test_the_cards_move_with_their_passage_when_the_note_grows_beside_a_longer_c
     after = tops(riddle)
     assert [round(after[str(one)] - before[str(one)] - lower) for one in made] == [0] * 4, "each card moved as far as the passage"
     assert abs(riddle.js("document.body.getBoundingClientRect().height") - high - lower) < 1, "the page is as much longer as its column"
+
+
+def test_resolve_and_then_reopen_of_one_card_at_once_are_two_presses(riddle):
+    riddle.say({"text": "Only on a sorted list.", "quote": BINARY})
+    riddle.open()
+    shown(riddle, 1)
+    state = lambda: riddle.stored()["thoughts"][0]["state"]
+    riddle.js('(window.clicks = [], document.addEventListener("click", (click) => window.clicks.push([click.detail, click.target.textContent]), true), true)')
+    press(riddle, "Resolve")
+    riddle.wait(f'document.querySelector("{CARD} button").textContent === "Reopen"', "the card to fold, its button named Reopen")
+    assert state() == "resolved"
+    # The driver's `dblclick` is one click that the browser counts 2, as it does the second click of a
+    # double click: here on the same button, which the first click gave its other name.
+    riddle.page("dblclick", f"{CARD} button:nth-of-type(1)")
+    wait_for(lambda: state() == "open", "the second click to reopen the thought")
+    assert riddle.js("window.clicks") == [[1, "Resolve"], [2, "Reopen"]]
+    riddle.wait(f'[...document.querySelectorAll("{CARD} button")].map((button) => button.textContent).join() === "Show passage,Reply,Resolve,Dismiss"', "the card open again")

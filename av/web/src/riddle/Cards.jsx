@@ -81,15 +81,34 @@ function refocus(from, id, still) {
   if (from && document.activeElement === document.body) standsFor(from, id)?.focus({ preventScroll: still });
 }
 
-/** A press on a thought (resolve, reopen, dismiss or restore), and whether one is under way. */
-function usePress() {
+// Resolve and Reopen are one button, which has the name of what it does next.
+const SAME_BUTTON = { resolve: "reopen", reopen: "resolve" };
+
+/**
+ * A press on a thought (resolve, reopen, dismiss or restore), and whether one is under way.
+ * `clicks` holds the page's two newest clicks, the one being handled (`last`) and the one `before`
+ * it: each is {id, act} when it pressed a thought's button, and {} when it did anything else.
+ */
+function usePress(clicks) {
   const { store, api } = usePage();
   const [busy, setBusy] = useState(false);
-  // The second click of a double click is no press: the first one took its button away, and the
-  // one that moved under the pointer is another thought's. A click counts 2 or more only when it
-  // follows another at once and at the same place, so a press a moment later, or by a key, is taken.
+  // A double click is one press, unless both its clicks are on one button. The browser counts a
+  // click 2 or more (`detail`) when it follows another at once and at the same place, whatever
+  // stands there by then: the first click may have taken its own button away (a dismiss, a
+  // restore, a card folded or hidden), and the button of another thought, or another button of
+  // the same one (Undo for Dismiss), moved under the pointer. Such a click is aimed at nothing it
+  // lands on, and is no press. It is a press when the click before it, anywhere on the page,
+  // pressed this same button, which the owner then aimed at twice: the same thought, and the same
+  // act (a refused press made again) or the button's other name (Resolve, then Reopen). The
+  // thought and the act say which button it is, not the element: the Undo and the Restore of one
+  // thought are two elements, and Resolve and Reopen are one. A click that counts 1 (a moment
+  // later, or elsewhere) or 0 (a key) is always a press.
   async function press(event, id, act) {
-    if (event.detail > 1) return;
+    const { before, last } = clicks.current;
+    const again = before?.id === id && (before.act === act || SAME_BUTTON[before.act] === act);
+    if (event.detail > 1 && !again) return;
+    // This click pressed: said for the click that may follow it at once.
+    if (last) Object.assign(last, { id, act });
     // Where the focus is seen to after the press. Read now: a live event may bring what the press
     // did before its answer comes.
     const from = placeOf(event.currentTarget);
@@ -137,9 +156,9 @@ function Said({ message }) {
 // `declined`: riddle had nothing to add to the call, which dismissed the thought in the note. Its
 // card stays until the next load, so the owner reads that answer: it says nothing of a state, and
 // has Reply, which opens the thought again, and Hide, which puts the card away.
-const Card = memo(function Card({ thought, lit, watch, declined }) {
+const Card = memo(function Card({ thought, lit, watch, declined, clicks }) {
   const { store } = usePage();
-  const [busy, press] = usePress();
+  const [busy, press] = usePress(clicks);
   const { id } = thought;
   const resolved = thought.state === "resolved";
   // A resolved card is folded until Show, and one that is resolved again is folded again.
@@ -266,7 +285,17 @@ export function Cards() {
   const { store } = usePage();
   const state = useRiddle();
   const { thoughts, undo, fresh, shown } = state;
-  const [busy, press] = usePress();
+  // Every click on the page as it begins, the newest and the one before it: what a press that
+  // the browser counts as a later click of a double click is held against (`usePress`).
+  const clicks = useRef({ before: null, last: null });
+  useEffect(() => {
+    const hear = () => {
+      clicks.current = { before: clicks.current.last, last: {} };
+    };
+    document.addEventListener("click", hear, true);
+    return () => document.removeEventListener("click", hear, true);
+  }, []);
+  const [busy, press] = usePress(clicks);
   const list = useRef(null);
   // The cards' ids in the order of their passages: measured on the page, so held from one drawing to the next.
   const [order, setOrder] = useState([]);
@@ -397,7 +426,7 @@ export function Cards() {
         {/* A card that cannot be drawn says so in its place, and is tried when its thought arrives anew. */}
         {cards.map((thought) => (
           <Whole key={thought.id} of={thought} instead={<Undrawn id={thought.id} watch={watch} />}>
-            <Card thought={thought} lit={state.lit === thought.id} watch={watch} declined={thought.state === "dismissed"} />
+            <Card thought={thought} lit={state.lit === thought.id} watch={watch} declined={thought.state === "dismissed"} clicks={clicks} />
           </Whole>
         ))}
         {gone.length > 0 && (
