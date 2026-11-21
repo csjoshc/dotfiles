@@ -136,6 +136,13 @@ function live(state, thoughts, rev, changes) {
 // the answer's `gen` is still the state's. One that names no `gen` is late. Taken, they are
 // counted when they or their revision are other than the ones held; an answer that changes
 // nothing answers the state given, and no listener is told.
+//
+// Such an answer is not counted though the answer of a request begun with it may still come.
+// Counted, it would make that one late when its request was handled after: a turn sent before the
+// first read of a note with no thoughts came back, a press after a read made again. Not counted,
+// it lets that one in when its request was handled before, and the two cases are the same actions
+// in the same order: no rule here can tell them apart. So a view offers no press that changes
+// nothing: Undo is drawn only for a thought that is still dismissed.
 function answered(state, action, changes) {
   if (action.gen !== state.gen) return put(state, changes);
   const next = arrived(state, action.thoughts, action.rev, changes);

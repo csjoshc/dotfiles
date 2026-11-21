@@ -406,6 +406,21 @@ describe("an answer to a request of the page's own", () => {
     assert.deepEqual([moved.rev, moved.gen], ["C", 4]);
   });
 
+  it("takes the answer of a request begun with one whose answer changed nothing and handled after it", () => {
+    // The first read of a note with no thoughts answers what the first state holds. A turn sent
+    // before that answer came is handled after it: its thoughts are the note's, and are shown.
+    const going = after({ drafts: [chat(1)] }, { type: "sending" });
+    const read = after(going, { type: "loaded", layout: "riddle", setup: null, thoughts: [], rev: "", gen: 0 });
+    const filed = [thought(1, { quote: null, messages: [{ by: "you", text: "read it all", request: id(1), call: "chat" }] })];
+    const sentAfter = after(read, { type: "sent", ids: [id(1)], agentConnected: true, thoughts: filed, rev: "B", gen: 0 });
+    assert.deepEqual([sentAfter.thoughts, sentAfter.rev, sentAfter.gen, sentAfter.drafts], [filed, "B", 1, []]);
+    // A read made again, then a press, begun at one count and answered in the order they were handled.
+    const again = after({ thoughts: A, rev: "A", gen: 3 }, { type: "loaded", layout: "riddle", setup: null, thoughts: [thought(1)], rev: "A", gen: 3 });
+    const resolved = [thought(1, { state: "resolved" })];
+    const pressed = after(again, { type: "pressed", thoughts: resolved, rev: "A1", gen: 3, undo: null });
+    assert.deepEqual([pressed.thoughts, pressed.rev, pressed.gen], [resolved, "A1", 4]);
+  });
+
   it("takes the rest of a late answer all the same", () => {
     // What is shown came by a live event, and a re-render after it could not read the thoughts.
     const shown = { thoughts: B, rev: "B", gen: 4, said: "The thoughts could not be read.", status: "Copied." };
