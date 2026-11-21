@@ -25,6 +25,12 @@ _UNSHOWN = re.compile(r"^[ \t]*(?:```|~~~).*$|^[ \t]*\d+[.)][ \t]+|!?\[([^\]]*)\
 # The first number of lines as a thought has them, "12" or "12-14". One of ten digits or more is the
 # line of no note and is not read: `int` refuses a number of thousands of digits.
 _FIRST_LINE = re.compile(r"[0-9]{1,9}(?![0-9])")
+# The general categories of a symbol: other symbols, which most emoji are, and those of mathematics,
+# of money and the modifiers (a caret, a backtick).
+_SYMBOLS = frozenset(("So", "Sm", "Sc", "Sk"))
+# A skin tone, which is a modifier symbol by its category, and the joiner of two emoji.
+_TONES = range(0x1F3FB, 0x1F400)
+_JOINER = "\u200d"
 
 
 @dataclass(frozen=True)
@@ -123,14 +129,27 @@ def letters(text: str) -> str:
     return "".join(low for low, _ in _lettered(text))
 
 
+def _shows(char: str) -> bool:
+    """Whether a character shows by itself as a picture or a symbol: an emoji or a symbol. A skin
+    tone shows only on the emoji before it. The page's rule asks the same (SHOWS in
+    av/client/riddle/lib/quote.js)."""
+    return unicodedata.category(char) in _SYMBOLS and ord(char) not in _TONES
+
+
 def _wanted(quote: str) -> tuple[str, bool]:
     """What a quote is matched by, and whether that is its letters.
 
     A quote with no letter or digit (a passage of emoji, a line of symbols) is matched by every
-    character of it that is no white space, each as it is.
+    character of it that is no white space, each as it is, when one of them shows by itself
+    (`_shows`). One of nothing but punctuation, marks, joiners, selectors, characters that show
+    nothing, or white space is matched by nothing, "": it would stand at the first full stop of the
+    note, or inside the first emoji that has its selector.
     """
     lettered = letters(quote)
-    return (lettered, True) if lettered else ("".join(char for char, _ in _written(quote)), False)
+    if lettered:
+        return lettered, True
+    written = "".join(char for char, _ in _written(quote))
+    return (written if any(map(_shows, written)) else ""), False
 
 
 class Blocks(list[Block]):
@@ -161,7 +180,8 @@ def find(blocks: list[Block], quote: str, lines: str = "", prefix: str = "") -> 
 
     The match is by letters alone over the blocks in order: case, spacing and marks never decide, a
     quote may run from one block into the next. A quote with no letter is matched by its characters
-    that are no white space (`_wanted`). A match on exactly the given lines wins, for the
+    that are no white space, and one that holds no picture or symbol either stands nowhere
+    (`_wanted`). A match on exactly the given lines wins, for the
     quote as shown and then for the quote read as markdown source. With none there, the match whose
     first line is nearest the first line given wins, and the earlier one in the note when two are as
     near: among the matches of the quote as shown, and among those of the quote read as source only
@@ -181,7 +201,7 @@ def find(blocks: list[Block], quote: str, lines: str = "", prefix: str = "") -> 
     nearest = None
     readings = (quote, _UNSHOWN.sub(lambda found: found[1] or "", quote))
     for want, by_letters in dict.fromkeys(_wanted(reading) for reading in readings):
-        if not want:  # a reading of white space alone, or of nothing, stands nowhere
+        if not want:  # a reading of nothing a quote is matched by stands nowhere
             continue
         on, others = _best(_places(note, want, by_letters, end), lines if given else "", len(end))
         if on:
@@ -236,13 +256,21 @@ def _nearest(places: list[tuple[int, Found]], line: int) -> Found:
     return min(places, key=lambda place: (abs(int(place[1].lines.partition("-")[0]) - line), -place[0]))[1]
 
 
-def _with_marks(text: str, end: int) -> int:
-    """Where what ends at `end` in `text` ends once the combining marks that follow it are taken.
+def _whole(text: str, end: int) -> int:
+    """Where what ends at `end` in `text` ends once the rest of its character is taken: the
+    combining marks that follow it (a variation selector is one), a skin tone, and a joiner with
+    the picture it joins on, each as often as it follows. A joiner before anything else joins no
+    picture on, and is not taken.
 
-    The page's rule takes the same ones (`withMarks` in av/client/riddle/lib/quote.js).
+    The page's rule takes the same (`whole` in av/client/riddle/lib/quote.js).
     """
-    while end < len(text) and unicodedata.category(text[end]).startswith("M"):
-        end += 1
+    while end < len(text):
+        if unicodedata.category(text[end]).startswith("M") or ord(text[end]) in _TONES:
+            end += 1
+        elif text[end] == _JOINER and end + 1 < len(text) and _shows(text[end + 1]):
+            end += 2
+        else:
+            break
     return end
 
 
@@ -250,12 +278,12 @@ def _match(note: Blocks, first: tuple[str, int, int], last: tuple[str, int, int]
     """The words from one matched character to another, each as `Blocks` holds it, and their lines."""
     (_, start_block, start), (_, end_block, end) = first, last
     touched = note[start_block : end_block + 1]
-    # The note's own text from the first matched character to the last, with the combining marks
-    # that follow the last one: an accent written after its letter is no letter, and is part of it.
-    # Where the match crosses blocks, one space stands between their parts, in place of any white
-    # space at their ends. The end is cut first: with one block both cuts are of the same text.
+    # The note's own text from the first matched character to the last, with the rest of the last
+    # one: an accent written after its letter is no letter, and is part of it, as a skin tone is of
+    # its emoji. Where the match crosses blocks, one space stands between their parts, in place of
+    # any white space at their ends. The end is cut first: with one block both cuts are of the same text.
     parts = [block.text for block in touched]
-    parts[-1] = parts[-1][: _with_marks(parts[-1], end + 1)]
+    parts[-1] = parts[-1][: _whole(parts[-1], end + 1)]
     parts[0] = parts[0][start:]
     # From the block that starts first to the one that ends last, as the page names the lines of a
     # selection (sourceLines in av/client/capture.js): it shows a footnote at its end, and the file

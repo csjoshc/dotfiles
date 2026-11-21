@@ -84,16 +84,88 @@
     "found": null
   },
   {
-    "why": "punctuation alone is found where the texts write it",
+    "why": "punctuation alone marks no passage: it is found nowhere, though the texts write it",
     "texts": ["Wait... what?!"],
     "quote": "?!",
-    "found": ["1", "?!"]
+    "found": null
   },
   {
-    "why": "and nowhere when the texts write other punctuation",
-    "texts": ["Wait... what?!"],
-    "quote": "...!?",
+    "why": "a full stop alone is found nowhere",
+    "texts": ["One. Two (see above). Three..."],
+    "quote": ".",
     "found": null
+  },
+  {
+    "why": "nor is a row of them",
+    "texts": ["One. Two (see above). Three..."],
+    "quote": "...",
+    "found": null
+  },
+  {
+    "why": "nor a bracket and a full stop",
+    "texts": ["One. Two (see above). Three..."],
+    "quote": ").",
+    "found": null
+  },
+  {
+    "why": "a soft hyphen alone shows nothing, and is found nowhere",
+    "texts": ["A soft\u00adhyphen and a zero\u200bwidth space."],
+    "quote": "\u00ad",
+    "found": null
+  },
+  {
+    "why": "nor is a zero-width space",
+    "texts": ["A soft\u00adhyphen and a zero\u200bwidth space."],
+    "quote": "\u200b",
+    "found": null
+  },
+  {
+    "why": "a combining accent alone is part of no quote's own character",
+    "texts": ["A cafe\u0301 plan"],
+    "quote": "\u0301",
+    "found": null
+  },
+  {
+    "why": "a variation selector alone is found nowhere, though an emoji of the texts holds one",
+    "texts": ["I ❤\ufe0f it"],
+    "quote": "\ufe0f",
+    "found": null
+  },
+  {
+    "why": "a joiner alone is found nowhere, though an emoji of the texts holds one",
+    "texts": ["The team 👩\u200d💻 agrees"],
+    "quote": "\u200d",
+    "found": null
+  },
+  {
+    "why": "a skin tone alone shows only on the emoji before it, and is found nowhere",
+    "texts": ["Fine 👍🏽 then"],
+    "quote": "🏽",
+    "found": null
+  },
+  {
+    "why": "a key cap of a punctuation sign has no symbol for its base",
+    "texts": ["Press #\ufe0f\u20e3 to end"],
+    "quote": "#\ufe0f\u20e3",
+    "found": null
+  },
+  {
+    "why": "one symbol makes a quote of no letter one that is matched, by every character of it",
+    "texts": ["Done ✓. Not done ✗."],
+    "quote": "✗.",
+    "found": ["1", "✗."]
+  },
+  {
+    "why": "a sign of mathematics is a symbol",
+    "texts": ["a → b, then b → c"],
+    "quote": "→",
+    "found": ["1", "→"]
+  },
+  {
+    "why": "and so is a sign of money",
+    "texts": ["It costs $ or €."],
+    "quote": "€.",
+    "found": ["1", "€."]
   },
   {
     "why": "a quote of white space alone is found nowhere",
@@ -262,5 +334,89 @@
     "quote": "👍🏿",
     "prefix": "Fine ",
     "found": ["1", "👍🏿"]
+  },
+  {
+    "why": "an emoji quoted without its skin tone is found with it: the tone is part of the character",
+    "texts": ["Fine 👍🏽 then"],
+    "quote": "👍",
+    "found": ["1", "👍🏽"]
+  },
+  {
+    "why": "an emoji quoted without what it is joined to is found whole",
+    "texts": ["The team 👩\u200d💻 agrees"],
+    "quote": "👩",
+    "found": ["1", "👩\u200d💻"]
+  },
+  {
+    "why": "each joined picture is taken, with its own selector and tone",
+    "texts": ["On ❤\ufe0f\u200d🔥 and 👩🏽\u200d🚀\u200d👧 too"],
+    "quote": "❤",
+    "found": ["1", "❤\ufe0f\u200d🔥"]
+  },
+  {
+    "why": "a tone and two joined pictures after the last character are all of that character",
+    "texts": ["On ❤\ufe0f\u200d🔥 and 👩🏽\u200d🚀\u200d👧 too"],
+    "quote": "👩",
+    "found": ["1", "👩🏽\u200d🚀\u200d👧"]
+  },
+  {
+    "why": "a joiner before a letter joins no picture on, and is not taken",
+    "texts": ["Done ✓\u200dx"],
+    "quote": "✓",
+    "found": ["1", "✓"]
+  },
+  {
+    "why": "nor is a joiner that ends the text",
+    "texts": ["Done ✓\u200d"],
+    "quote": "✓",
+    "found": ["1", "✓"]
+  },
+  {
+    "why": "a tone after a letter of the match is taken as a mark is",
+    "texts": ["See p\u0301🏽 here"],
+    "quote": "see p",
+    "found": ["1", "See p\u0301🏽"]
+  },
+  {
+    "why": "markup between a letter and its accent cuts the block's text in two, and the accent is still the letter's",
+    "texts": [["A caf", "e", "\u0301 plan"]],
+    "quote": "cafe",
+    "found": ["1", "cafe\u0301"]
+  },
+  {
+    "why": "every mark is taken across as many texts of the block as they stand in",
+    "texts": [["no", "\u0302", "", "\u0301\u0308", ". x"], "Next"],
+    "quote": "NO",
+    "found": ["1", "no\u0302\u0301\u0308"]
+  },
+  {
+    "why": "a skin tone in the next text of the block is taken",
+    "texts": [["Fine 👍", "🏽 then"]],
+    "quote": "👍",
+    "found": ["1", "👍🏽"]
+  },
+  {
+    "why": "a joiner ends one text of the block and its picture starts the next",
+    "texts": [["The team 👩\u200d", "💻", " agrees"]],
+    "quote": "👩",
+    "found": ["1", "👩\u200d💻"]
+  },
+  {
+    "why": "the rest of a character is looked for in its own block alone: an accent that starts the next block is not the letter's",
+    "texts": ["A cafe", "\u0301 plan"],
+    "quote": "cafe",
+    "found": ["1", "cafe"]
+  },
+  {
+    "why": "nor is a skin tone that starts the next block the emoji's",
+    "texts": [["Fine ", "👍"], ["🏽", " then"]],
+    "quote": "👍",
+    "found": ["1", "👍"]
+  },
+  {
+    "why": "a quote that runs on from a block of two texts into the next block",
+    "texts": [["Au caf", "e\u0301"], ["d", "u\u0308 coin."]],
+    "quote": "cafe du",
+    "found": ["1-2", "cafe\u0301 du\u0308"]
   }
 ]

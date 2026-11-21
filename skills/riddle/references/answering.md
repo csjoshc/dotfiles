@@ -53,6 +53,7 @@ The `av` server checks every answer against the rules here, and one that breaks 
 
 Any other key is refused.
 A quote is matched by its letters and digits, so case, spacing and markdown marks do not decide.
+A quote with no letter or digit is matched by its characters as they are, white space aside, and only when one of them is an emoji or a symbol: a quote of punctuation alone is refused.
 The first place the words stand in the note is the one taken: quote enough words to name one place.
 With `--request` the quote is not used, since the answer joins the thought of that request.
 A note keeps five thoughts you started under quotes open: a sixth you start resolves the oldest one the user never answered.
