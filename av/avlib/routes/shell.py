@@ -176,7 +176,9 @@ class Page(_Handler):
         """The shell page of a file: a markdown doc rendered, or the frame of an HTML page."""
         try:
             if render.kind_of(path) == "doc":
-                return self._html(pages.doc_page(path.name, render.render_markdown(path), signed, chat, theme()))
+                # The body and its revision come of one draw: the client edits against what the page shows.
+                shown, rev = doc_edit.drawn(path)
+                return self._html(pages.doc_page(path.name, shown["html"], signed, chat, theme(), rev=rev))
             address = _frame_address(signed, f"/{urllib.parse.quote(path.name)}")
             steps = act.CLIENT if _is_board(row) else None
             return self._html(pages.framed_page(path.name, address, signed, chat, steps=steps, theme=theme()))

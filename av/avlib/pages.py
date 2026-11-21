@@ -411,10 +411,21 @@ def _shell(title: str, subject_html: str, signed_id: str, chat: bool, steps: dic
 """
 
 
-def doc_page(title: str, body_html: str, signed_id: str, chat: bool = True, theme: str = "") -> str:
-    """The shell of a markdown doc, with the doc's rendered text in it and the layer its marks are drawn in."""
-    subject = f'<main class="av-doc">{body_html}</main><div class="av-marks"></div>'
-    return _shell(title, subject, signed_id, chat, theme=theme)
+def doc_page(
+    title: str, body_html: str, signed_id: str, chat: bool = True, theme: str = "", rev: str | None = None
+) -> str:
+    """The shell of a markdown doc, with the doc's rendered text in it and the layer its marks are drawn in.
+    `rev` is the revision of the bytes `body_html` was rendered from, "" for a render that is of none. With
+    it the doc's root says so in `data-rev`, and the page loads the edit client, which edits against the
+    revision the page shows. Its tag follows the shell's, so the shell has run when the client starts.
+    A page built with no `rev` carries neither."""
+    marked = "" if rev is None else f' data-rev="{escape(rev)}"'
+    subject = f'<main class="av-doc"{marked}>{body_html}</main><div class="av-marks"></div>'
+    shell = _shell(title, subject, signed_id, chat, theme=theme)
+    if rev is None:
+        return shell
+    src = f"/p/{urllib.parse.quote(signed_id, safe='')}/client/edit/main.js"
+    return f'{shell}<script type="module" src="{src}"></script>\n'
 
 
 def framed_page(

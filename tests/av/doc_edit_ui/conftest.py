@@ -51,18 +51,24 @@ def doc(show, page, tmp_path):
     """The doc's path, its page open in the browser. It answers once the watcher follows the file:
     the watcher takes the first modification time it sees as its start, up to a second after the
     page is registered, and a change of the file's time alone then sends one `doc` event, which
-    the shell draws as `data-rev` on the doc's root. A write made after this fixture answers is
-    never missed."""
+    the shell draws and tells of as `av:doc`. A write made after this fixture answers is never
+    missed."""
     path = tmp_path / "plan.md"
     path.write_text(TEXT)
     page("open", show(path))
+    # The page carries `data-rev` from its load, so only a draw tells that the watcher has started.
+    page("eval", """(() => {
+      window.docFollowed = false
+      document.addEventListener("av:doc", () => { window.docFollowed = true }, { once: true })
+      return true
+    })()""")
 
     def followed():
         # One more mtime: no event is sent until the watcher's first pass has seen the file.
         os.utime(path, None)
-        return page("get", "attr", ".av-doc", "data-rev")["value"] == _rev(path)
+        return page("eval", "window.docFollowed")["result"]
 
-    wait_for(followed, "the doc's root to carry the file's revision")
+    wait_for(followed, "the shell to tell of its first draw of the doc")
     return path
 
 
