@@ -62,6 +62,11 @@ function passageOf(region, range, caps) {
   return { kind: "passage", quote, prefix: whole(cut.prefix), suffix: whole(cut.suffix), lines: linesOf(region, range) };
 }
 
+// Whether what the bar is on is the whole note, where a text is about nothing yet, or this passage.
+function isAbout(target, passage) {
+  return target.kind === "note" || (target.kind === "passage" && ["quote", "prefix", "suffix", "lines"].every((part) => target[part] === passage[part]));
+}
+
 // The range over the whole of a block.
 function rangeOf(block) {
   const range = document.createRange();
@@ -333,7 +338,11 @@ export function Menu() {
       store.send({ type: "target", target: passage });
     } else {
       const field = document.getElementById(FIELD);
-      const typed = field?.value ?? "";
+      // What is typed is this call's while the bar is on the whole note or on these same words. A
+      // reply being typed in a thought, or a question on other words, stays where it is, and the
+      // call goes with its own words.
+      const mine = isAbout(store.get().target, passage);
+      const typed = mine ? (field?.value ?? "") : "";
       const draft = turn.draftOf(turn.newId(crypto.getRandomValues(new Uint8Array(12))), name, typed, passage);
       const refused = turn.fits(draft, limits);
       if (refused) {
@@ -341,7 +350,7 @@ export function Menu() {
         return;
       }
       // The sentence was about the text before this one.
-      if (store.get().status === words.textOver(limits.text)) store.send({ type: "say", status: "" });
+      if (mine && store.get().status === words.textOver(limits.text)) store.send({ type: "say", status: "" });
       store.send({ type: "draft", draft, limit: limits.requests });
       // A turn that is full takes no draft and says so: what was typed stays in the field.
       if (typed && store.get().drafts.some((one) => one.id === draft.id)) {

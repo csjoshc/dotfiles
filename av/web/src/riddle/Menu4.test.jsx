@@ -1,11 +1,12 @@
 // The menu by a passage of the note, drawn alone: whose the keys are in the note after the mouse was
-// used there, a press on the menu that outlasts its selection, and a press of the mouse whose release
-// the page never hears. The keys of a visit the keyboard began are in Menu2.test.jsx, and what a
-// selection opens in Menu.test.jsx.
+// used there, a press on the menu that outlasts its selection, a press of the mouse whose release
+// the page never hears, and whose the text typed in the bar is when a call is made. The keys of a
+// visit the keyboard began are in Menu2.test.jsx; what a selection opens, and a call made with the
+// bar on the whole note, in Menu.test.jsx.
 import { act, fireEvent, screen } from "@testing-library/react";
 
 import { Menu } from "./Menu.jsx";
-import { renderView } from "./testing.jsx";
+import { LIMITS, renderView, thought } from "./testing.jsx";
 
 const NOTE = [
   '<h1 data-sourcepos="1:1-1:12">The search</h1>',
@@ -214,5 +215,62 @@ describe("a press of the mouse whose release the page never hears", () => {
     fireEvent.mouseUp(document.body);
     await wait(SETTLED);
     expect(menu()).toBe("On: “inverted index”");
+  });
+});
+
+describe("whose the text typed in the bar is when a call is made on a passage", () => {
+  const REPLY = "No: the cache is warm by then.";
+  const press = (name) => fireEvent.click(screen.getByRole("button", { name }));
+
+  // The bar's one field, which this view finds by its id and never draws. `told` hears its input events.
+  function field(text, told) {
+    const typedIn = document.body.appendChild(document.createElement("textarea"));
+    typedIn.id = "rd-field";
+    typedIn.value = text;
+    typedIn.addEventListener("input", () => told(typedIn.value));
+    return typedIn;
+  }
+
+  it.each([
+    ["Riddle this", "a reply in a thought", "challenge", { kind: "thought", id: 1 }],
+    ["Draw", "a reply in a thought", "draw", { kind: "thought", id: 1 }],
+    ["Draw", "a question on other words", "draw", { kind: "passage", quote: "cache", prefix: "We could ", suffix: " the index.", lines: "6" }],
+  ])("%s goes with its own words and leaves the field as it is while the bar is on %s", async (name, _, call, target) => {
+    const told = vi.fn();
+    const { store } = renderView(Menu, { note: NOTE, state: { thoughts: [thought({ quote: "cache", lines: "6" })], target } });
+    const typedIn = field(REPLY, told);
+    await choose("inverted index");
+    press(name);
+
+    expect(store.get().drafts).toEqual([expect.objectContaining({ call, text: name, quote: "inverted index", lines: "3" })]);
+    expect([typedIn.value, told.mock.calls]).toEqual([REPLY, []]);
+    expect(store.get().target).toEqual(target);
+    expect(menu()).toBeNull();
+  });
+
+  it("takes what was typed while the bar is on the same words, and empties the field", async () => {
+    const told = vi.fn();
+    const { store } = renderView(Menu, { note: NOTE });
+    const typedIn = field("", told);
+    await choose("inverted index");
+    press("Ask");
+    expect(store.get().target).toMatchObject({ kind: "passage", quote: "inverted index" });
+
+    typedIn.value = "show the two lists";
+    await choose("inverted index");
+    press("Draw");
+    expect(store.get().drafts).toEqual([expect.objectContaining({ call: "draw", text: "show the two lists", quote: "inverted index" })]);
+    expect([typedIn.value, told.mock.calls]).toEqual(["", [[""]]]);
+  });
+
+  it("makes its draft beside a reply that is over the cap, and leaves the sentence about that reply", async () => {
+    const over = "This message is over 12 characters. Shorten it.";
+    const state = { thoughts: [thought()], target: { kind: "thought", id: 1 }, status: over };
+    const { store } = renderView(Menu, { note: NOTE, limits: { ...LIMITS, text: 12 }, state });
+    field(REPLY, vi.fn());
+    await choose("inverted index");
+    press("Riddle this");
+
+    expect(store.get()).toMatchObject({ drafts: [{ call: "challenge", text: "Riddle this" }], status: over });
   });
 });
