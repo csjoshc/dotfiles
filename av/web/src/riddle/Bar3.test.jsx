@@ -52,22 +52,39 @@ describe("what the bar keeps of what it is on", () => {
   });
 });
 
+describe("the text a full turn went without", () => {
+  it("is still on what it was typed on once the turn is sent: Add makes it a question on that passage", async () => {
+    const turn = { ok: true, thoughts: [], rev: "r2", agentConnected: true };
+    const { store, user, field, add, send } = bar({ limits: { ...LIMITS, requests: 2 }, state: { drafts: [draft(1), draft(2)], target: PASSAGE }, keptText: "a third", api: { turn } });
+    await user.click(send());
+
+    expect(field).toHaveValue("a third");
+    expect(field).toHaveAccessibleDescription("On: “p50 latency dropped”");
+    await user.click(add);
+    expect(store.get().drafts).toEqual([expect.objectContaining({ call: "ask", text: "a third", quote: PASSAGE.quote })]);
+  });
+});
+
 describe("what the bar takes back", () => {
   // The note as it is once the server filed draft 1: the message it became is under the draft's id.
   const FILED = [thought({ id: 4, quote: null, messages: [message({ by: "you", text: "Draft 1", request: draft(1).id })] })];
   const NO_ANSWER = { ok: false, kind: "unanswered" };
 
-  it("says that the turn was full beside what a Send sent without the typed text, until that text is added", async () => {
-    const turn = { ok: true, thoughts: FILED, rev: "r2", agentConnected: true };
-    const { user, field, add, send, getByRole, queryByRole } = bar({ limits: { ...LIMITS, requests: 2 }, state: { drafts: [draft(1), draft(2)] }, keptText: "a third", api: { turn } });
+  it("says that a turn is full while it goes without the typed text, and once it is sent says instead that the text was left out", async () => {
+    const server = later();
+    const { user, field, add, send, getByRole, queryByRole } = bar({ limits: { ...LIMITS, requests: 2 }, state: { drafts: [draft(1), draft(2)] }, keptText: "a third", api: { turn: server.asked } });
     await user.click(send());
-
+    // Under way, the turn still holds its two drafts: that is why the text stayed.
     expect(getByRole("alert")).toHaveTextContent("This turn is full: it holds 2 drafts. Send them or remove one, then add this one.");
-    expect(getByRole("status")).toHaveTextContent("Sent 2. riddle answers at its next turn.");
+    await server.answer({ ok: true, thoughts: FILED, rev: "r2", agentConnected: true });
+
+    // Sent, the list is empty: that the turn is full would be false beside it.
+    expect(queryByRole("alert")).toBeNull();
+    expect(queryByRole("list")).toBeNull();
+    expect(getByRole("status")).toHaveTextContent(/^Sent 2\. riddle answers at its next turn\. The text in the field was left out: add it now\.$/);
     expect(field).toHaveValue("a third");
     await user.click(add);
 
-    expect(queryByRole("alert")).toBeNull();
     expect(send()).toHaveTextContent("Send 1");
   });
 
@@ -298,5 +315,37 @@ describe("the thoughts riddle answered outside the window", () => {
     act(() => store.send({ type: "unshow", id: 5 }));
 
     expect([localStorage.length, JSON.parse(localStorage.getItem(KEY))]).toEqual([1, { drafts: [draft(1)], text: "" }]);
+  });
+});
+
+describe("what the bar says in its status line", () => {
+  it("draws a sentence that is said again as a new element, so it is read out and seen again", () => {
+    const { store, getByRole } = bar();
+    act(() => store.send({ type: "say", status: "Copied." }));
+    const first = getByRole("status").firstElementChild;
+    expect(first).toHaveTextContent(/^Copied\.$/);
+    act(() => store.send({ type: "say", status: "Copied." }));
+
+    const again = getByRole("status").firstElementChild;
+    expect([again === first, first.isConnected, again.textContent, getByRole("status").childElementCount]).toEqual([false, false, "Copied.", 1]);
+  });
+
+  it("keeps the element of a sentence while the page changes and nothing is said", () => {
+    const { store, getByRole } = bar({ state: { thoughts: [thought({ id: 3 })] } });
+    act(() => store.send({ type: "say", status: "Copied." }));
+    const first = getByRole("status").firstElementChild;
+    expect(first).toHaveTextContent(/^Copied\.$/);
+    act(() => store.send({ type: "lit", id: 3 }));
+    act(() => store.send({ type: "target", target: PASSAGE }));
+
+    expect(getByRole("status").firstElementChild).toBe(first);
+  });
+
+  it("says nothing of a dismiss, which the margin says beside its Undo", () => {
+    const { store, getByRole } = bar({ state: { thoughts: [thought({ id: 1 })], status: "Copied." } });
+    act(() => store.send({ type: "pressed", gen: 0, thoughts: [thought({ id: 1, state: "dismissed" })], rev: "r2", undo: { id: 1 } }));
+
+    expect(store.get().undo).toEqual({ id: 1 });
+    expect(getByRole("status")).toBeEmptyDOMElement();
   });
 });

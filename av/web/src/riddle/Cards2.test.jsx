@@ -57,7 +57,8 @@ describe.each(PRESSES)("a press of %s", (name, held, asks, left) => {
     const undo = asks === "dismiss" ? { id: 1 } : null;
     expect(drawn.api.press.mock.calls).toEqual([[1, asks]]);
     expect(sent).toHaveBeenCalledWith({ type: "pressed", gen: 4, thoughts: after, rev: "r2", undo });
-    expect(drawn.store.get()).toMatchObject({ thoughts: after, rev: "r2", gen: 5, undo, status: undo ? "Dismissed." : "", alert: "" });
+    // The page's status says nothing of a dismiss: it is said once, in the margin's own line below.
+    expect(drawn.store.get()).toMatchObject({ thoughts: after, rev: "r2", gen: 5, undo, status: "", alert: "" });
     // The button did its work: its name is no longer on the page.
     expect(drawn.queryByRole("button", { name })).toBeNull();
     expect(drawn.getByRole("status").textContent).toBe(undo ? "Dismissed. Undo" : "");
@@ -91,7 +92,7 @@ describe("a press under way", () => {
     await answer({ ok: true, thoughts: [DISMISSED], rev: "r2" });
 
     expect(sent).toHaveBeenLastCalledWith({ type: "pressed", gen: 4, thoughts: [DISMISSED], rev: "r2", undo: { id: 1 } });
-    expect(drawn.store.get()).toMatchObject({ thoughts: newer, rev: "r3", gen: 5, undo: { id: 1 }, status: "Dismissed." });
+    expect(drawn.store.get()).toMatchObject({ thoughts: newer, rev: "r3", gen: 5, undo: { id: 1 }, status: "" });
     expect(drawn.getByRole("status").textContent).toBe("Dismissed. Undo");
   });
 
