@@ -135,3 +135,28 @@ describe("a click that the browser counts as one of its own", () => {
     expect(drawn.api.press.mock.calls).toEqual([[1, "dismiss"], [2, "dismiss"], [4, "dismiss"]]);
   });
 });
+
+describe("the light of a card's passage, when the pointer and the focus part", () => {
+  it("stays on when the pointer leaves the card the focus is in, as when Show passage scrolls the card away", async () => {
+    const { user, store, container } = draw({ thoughts: [OPEN, WHOLE] });
+    const [first] = cards(container);
+
+    await user.click(named(first, "Show passage"));
+    expect(store.get().lit).toBe(1);
+    await user.unhover(first);
+
+    expect(store.get().lit).toBe(1);
+  });
+
+  it("stays on when the focus leaves the card the pointer is over, and goes out once both have left", async () => {
+    const { user, store, container } = draw({ thoughts: [OPEN, WHOLE] });
+    const [first] = cards(container);
+
+    await user.click(named(first, "Show passage"));
+    act(() => document.activeElement.blur());
+    expect(store.get().lit).toBe(1);
+
+    await user.unhover(first);
+    expect(store.get().lit).toBeNull();
+  });
+});

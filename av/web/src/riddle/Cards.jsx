@@ -171,9 +171,12 @@ const Card = memo(function Card({ thought, lit, watch, declined, clicks }) {
   const whole = !resolved || unfolded;
   const states = words.states(declined ? { ...thought, state: "open" } : thought);
 
-  // The card's passage is lit while the pointer or the focus is in the card. Leaving puts out only
+  // The card's passage is lit while the pointer or the focus is in the card: the one leaving does
+  // not put the light out while the other is still there. So a passage stays lit after Show
+  // passage, though the page scrolls the card out from under the pointer. Leaving puts out only
   // this card's own light: another card may hold the focus meanwhile. A card that is taken away
   // (a dismiss) is left too, though no pointer or focus says so.
+  const over = useRef(false);
   const light = (on) => {
     if (on) store.send({ type: "lit", id });
     else if (store.get().lit === id) store.send({ type: "lit", id: null });
@@ -198,8 +201,18 @@ const Card = memo(function Card({ thought, lit, watch, declined, clicks }) {
   return (
     <article
       className={lit ? "rd-card rd-lit" : "rd-card"} data-thought={id} aria-label={words.about(thought)} ref={watch}
-      onMouseEnter={() => light(true)} onMouseLeave={() => light(false)}
-      onFocus={() => light(true)} onBlur={(event) => event.currentTarget.contains(event.relatedTarget) || light(false)}
+      onMouseEnter={() => {
+        over.current = true;
+        light(true);
+      }}
+      onMouseLeave={(event) => {
+        over.current = false;
+        if (!event.currentTarget.contains(document.activeElement)) light(false);
+      }}
+      onFocus={() => light(true)}
+      onBlur={(event) => {
+        if (!event.currentTarget.contains(event.relatedTarget) && !over.current) light(false);
+      }}
     >
       <h2 className="rd-about">{words.about(thought)}</h2>
       {states.length > 0 && <p className="rd-states">{states.map((state) => <span key={state}>{state}</span>)}</p>}
