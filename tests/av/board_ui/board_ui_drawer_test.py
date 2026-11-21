@@ -682,3 +682,30 @@ def test_the_seed_holds_the_tasks_these_checks_need(seeded):
     assert len(working) >= 2, "the next-task scroll check needs two working tasks"
     assert any(view["ticket"] for view in tasks), "the ticket checks need a ticketed task"
     assert any(view["is_epic"] for view in tasks), "the off-order check needs an epic"
+
+
+def test_an_older_detail_cannot_replace_the_new_description(board_at):
+    page, seed = board_at()
+    view = _view(seed, "ready")
+    # Hold the first decoded response, not the connection: Chrome can serialize identical GETs.
+    _js(page, """(() => {
+        const json = Response.prototype.json;
+        Response.prototype.json = async function () {
+            const data = await json.call(this);
+            if (this.url.includes('/task.json?') && !window.releaseDetail) {
+                await new Promise(resolve => { window.releaseDetail = resolve; });
+            }
+            return data;
+        };
+    })()""")
+    page("click", f"#card-{view['short']}")
+    root = _drawer(page, view)
+    wait_for(lambda: _js(page, "!!window.releaseDetail"), "the first detail to arrive")
+    repo = seed.repos[0]
+    repo.tracker.bd.beads[view["id"]].update(description="Revised description")
+    assert repo.tracker.bd.run(["bd", "update", view["id"], "--status", "in_progress"]) == 0
+    _refresh(repo)
+    part = f"{root}-description"
+    wait_for(lambda: "Revised description" in _text(page, part), "the newer answer to arrive")
+    _js(page, "window.releaseDetail(); new Promise(done => requestAnimationFrame(() => requestAnimationFrame(done)))")
+    assert "Revised description" in _text(page, part)

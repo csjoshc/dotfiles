@@ -117,9 +117,11 @@ def _fill(found: dict[Path, str]) -> None:
             got = board_repos._collected(project)
         except Exception as e:  # whatever it is, the next connection tries this repo again
             print(f"av: the board of {project} was not collected: {e!r}", flush=True)
-            continue
-        if got is not None:
-            with _LOCK:
+            got = None
+        with _LOCK:
+            if got is None:
+                _STALE.add(key)
+            else:
                 _keep(key, name, got[1])
 
 

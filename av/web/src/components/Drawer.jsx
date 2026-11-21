@@ -66,7 +66,6 @@ export function Drawer({ state, dispatch, tasks, now }) {
   const inside = useRef(false); // whether focus is in the drawer: the ref is detached before cleanup
   const opener = useRef(null); // the element focus returns to when the drawer closes
   const run = useRef(0); // the fetch in flight; a late answer of an older one is dropped
-  const held = useRef(""); // the uid whose task the board last held: it can be gone since
   const last = useRef({ uid, name: "", element: "" }); // what the last draw knew of the task
 
   const root = `drawer-${(task?.short ?? uid.split("/").pop() ?? "task").replace(/[^\w-]/g, "-")}`;
@@ -78,7 +77,9 @@ export function Drawer({ state, dispatch, tasks, now }) {
     if (!task) return;
     const at = ++run.current;
     api.task(task).then(
-      (json) => dispatch(detail(uid, json)),
+      (json) => {
+        if (run.current === at) dispatch(detail(uid, json));
+      },
       () => {
         if (run.current === at) setFailed(true);
       },
@@ -89,6 +90,7 @@ export function Drawer({ state, dispatch, tasks, now }) {
     setDoc("");
     setCopied(false);
     fetchDetail();
+    return () => { run.current++; };
   }, [fetchDetail]);
 
   // Esc closes, the arrows step through the tasks the view's order shows. A press in a text field
@@ -160,19 +162,6 @@ export function Drawer({ state, dispatch, tasks, now }) {
     },
     [dispatch],
   );
-
-  // The task left the snapshot with no removal event: the drawer's close is the board's, and the
-  // board says why. A task the board never held is an address that names nothing — it stays and
-  // says so instead.
-  useEffect(() => {
-    if (task) {
-      held.current = uid;
-    } else if (held.current === uid && state.tasks.length > 0) {
-      held.current = "";
-      dispatch(settled(uid, "removed", `${last.current.name} was removed from the board`, false));
-      dispatch(closeDrawer());
-    }
-  }, [task, uid, state.tasks, dispatch]);
 
   // Each open starts at the top, or at the part the address names.
   useEffect(() => {
