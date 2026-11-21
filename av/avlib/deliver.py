@@ -134,6 +134,8 @@ def row_of(named: Mapping[str, Any]) -> str:
     looked for: its address is the origin proxy.upstream_origin built from what it checked, never
     the URL as it was typed. ValueError for an app av may not forward to, or one with no project."""
     if "url" not in named:
+        if not isinstance(named["path"], str):
+            raise ValueError("path must be the path of a file")
         return canonical(named["path"])
     url, project = named["url"], named.get("project")
     origin = proxy.upstream_origin(url, core.ports()) if isinstance(url, str) else None
@@ -201,6 +203,9 @@ def submit_request(
 
 
 def respond(subject: str, phase: str, ids: list[str], text: str | None) -> None:
+    # What the API hands over is whatever a body held: checked before the journal is written.
+    if not isinstance(ids, list) or not all(isinstance(i, str) for i in ids) or not isinstance(text, str | None):
+        raise ValueError("a response names its requests as a list of ids, and its text is text")
     th = threads.Thread(subject)
     unknown = [i for i in ids if i not in th.requests]
     if unknown:

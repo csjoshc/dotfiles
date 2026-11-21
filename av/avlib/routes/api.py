@@ -133,11 +133,13 @@ class Api(_Handler):
     def _send(self, body: dict[str, Any]) -> dict[str, Any]:
         """`av message send`: a comment into a file's thread, or a plain message to a
         pane's agent (what a fresh plugin would call)."""
-        text = body.get("text", "")
-        if not text:
+        text, file = body.get("text", ""), body.get("file")
+        if not isinstance(text, str) or not text:
             raise ValueError("send: empty text")
-        if body.get("file"):
-            path = str(Path(body["file"]).resolve())
+        if not isinstance(file, str | None):
+            raise ValueError("send: --file is the path of a file")
+        if file:
+            path = str(Path(file).resolve())
             kind = "comment" if (body.get("selection") or body.get("lines")) else "chat"
             args = {k: body[k] for k in ("selection", "lines") if body.get(k)}
             header = (
