@@ -9,8 +9,9 @@ names, so a test replaces them on this module. A
 step's `press` argument hides the module of that name inside the step: `_fresh_brief`, which takes
 none, is the one that reads `press._run`. A status change, a Cancel that closed its task and a Reopen
 tell their listeners (hooks.py). A /todo plan's epic is handed to plans.py where it differs from a task:
-the worktree its Start works in, its brief, and its tickets at a Cancel. Of the act modules it imports
-press, hooks, plans and sent.
+the worktree its Start works in, its brief, and its tickets at a Cancel. A task a merge left behind main
+(behind.py) is told so with what its agent is continued with (`_continue`). Of the act modules it imports
+behind, press, hooks, plans and sent.
 """
 
 from __future__ import annotations
@@ -27,7 +28,7 @@ from pathlib import Path
 from typing import Any
 
 from avlib import acp, board, registry, runs
-from avlib.act import hooks, plans, press, sent
+from avlib.act import behind, hooks, plans, press, sent
 from avlib.act.press import (
     FETCH_TIMEOUT,
     MISMATCH,
@@ -151,9 +152,9 @@ def _brief(project: Path, issue: dict, run: runs.Run) -> str:
     return "\n".join(out) + "\n"
 
 
-def _fresh_brief(project: Path, issue: dict, run: runs.Run) -> str:
+def _fresh_brief(project: Path, issue: dict, run: runs.Run, update: str = "") -> str:
     """The brief of a fresh agent on a task whose conversation is gone: the brief, then the task's notes
-    and what its branch changed against its base."""
+    and what its branch changed against its base, and `update`, what a task behind main is owed (behind.owed)."""
     out = [_brief(project, issue, run).rstrip(), "", "An agent worked on this task before you; its conversation could not be continued."]
     if issue.get("notes"):
         out += ["", "The task's notes:", issue["notes"]]
@@ -163,6 +164,8 @@ def _fresh_brief(project: Path, issue: dict, run: runs.Run) -> str:
         status, stat = 1, ""
     if status == 0 and stat.strip():
         out += ["", f"What the branch changed so far (git diff --stat origin/{run.base}...HEAD):", stat.rstrip()]
+    if update:
+        out += ["", update]
     out += ["", "Continue from there."]
     return "\n".join(out) + "\n"
 
@@ -299,7 +302,9 @@ def _continue(project: Path, issue: dict, run: runs.Run, text: str, changed: Cal
     """Continue the task's session in its own harness with `text`; when the conversation is gone, a
     fresh agent briefed from the task's notes and its changes. While a process outside this server
     works in the worktree, or the resume is refused and the conversation kept, nothing new starts.
-    The worktree is brought back first when it is gone."""
+    The worktree is brought back first when it is gone. A task a merge left behind main is sent what
+    it is owed (behind.owed) after `text`, or alone when there is none, and in a fresh agent's brief;
+    once its session is back the mark goes (`_caught_up`), so it is told once."""
     bead = issue["id"]
     row, why = _row(run.harness or board.harness(issue))
     if row is None:
@@ -315,13 +320,15 @@ def _continue(project: Path, issue: dict, run: runs.Run, text: str, changed: Cal
         return Answer(False, f"{restored}Nothing resumed: {users}.")
     if users:
         return Answer(False, f"{restored}Nothing resumed: {_still(users, run.worktree)}: quit it there, then Resume.")
+    update = behind.owed(project, issue)
+    text = behind.after(text, update)
     said = "the task has no session yet"
     if run.session:
         sent.keep(project, bead, text)
         calls = _callbacks(project, changed)
         got = _background(
             lambda: acp.resume(project, bead, Path(run.worktree), run.session, run.harness, text, **calls),
-            lambda session: _bound(project, run, bead, session),
+            lambda session: _caught_up(project, bead, update, session, _bound(project, run, bead, session)),
         )
         if got is None:
             return Answer(True, f"{restored}{run.harness} is taking up its conversation on {bead}.")
@@ -334,9 +341,19 @@ def _continue(project: Path, issue: dict, run: runs.Run, text: str, changed: Cal
             return Answer(False, f"{restored}Nothing resumed: {got.said}. Its conversation is kept; {again} resumes it.")
         said = got.said
     # A run exists only from a start the user pressed, trust included, so the fresh agent is trusted too.
-    fresh = _launch(project, bead, run, _fresh_brief(project, issue, run), True, changed)
+    fresh = _launch(project, bead, run, _fresh_brief(project, issue, run, update), True, changed)
+    _caught_up(project, bead, update, fresh.done, None)
     lost = f"The conversation could not be continued ({said}), so a fresh agent was briefed from the task's notes and changes instead. "
     return Answer(fresh.done, restored + lost + fresh.said)
+
+
+def _caught_up(project: Path, bead: str, update: str, back: object, refused: acp.Refusal | None) -> acp.Refusal | None:
+    """A task that was behind main was sent `update` (behind.owed), and its agent is `back`: its session, or
+    a fresh start that took. Unless `_bound` `refused` the session, the mark goes (runs.BEHIND), so the chip
+    says so no longer and nothing sends the text again. Answers `refused`, for the resume that asked."""
+    if update and back and not refused and (kept := runs.forget(project, bead, [runs.BEHIND])):
+        print(f"av: {bead}: its mark of being behind main was not removed ({kept.said}): its next Resume tells it again", flush=True)
+    return refused
 
 
 def _stop(project: Path, issue: dict, data: dict, press: _Press) -> Answer:
