@@ -197,10 +197,7 @@ describe("the marks", () => {
     expect(marks(container)).toEqual(boxes[long].map((box) => [7, 20, box.top, 640, 20]));
   });
 
-  // bug: the words of a list item that holds another list get no mark, and asking for them says they
-  // are gone. They are in no leaf block (blocks.js), so the page never finds them, though the server
-  // does and sends the thought with `here: true` and the item's lines.
-  it.fails("marks the words of a list item that holds another list", () => {
+  it("marks the words of a list item that holds another list", () => {
     measured.mockReturnValue([rect(60, 80, 70, 20)]);
     const { container } = draw([thought({ quote: "Outer one", lines: "3-5" })]);
 
