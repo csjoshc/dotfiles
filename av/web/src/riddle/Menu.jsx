@@ -170,7 +170,7 @@ export function Menu() {
       if (menu.current?.contains(event.target)) return;
       setOpen(null);
       // The place follows a press in the note, so the keys go on from where the owner reads.
-      const at = blocks().findIndex((block) => block.contains(event.target));
+      const at = blocks().findLastIndex((block) => block.contains(event.target));
       if (at >= 0) setPlace(at);
     };
     const up = () => {
