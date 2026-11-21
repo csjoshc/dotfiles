@@ -47,7 +47,7 @@ describe("a passage and the text around it, where a cut falls inside an emoji", 
     ["drops the half an emoji leaves where the text after a passage is cut", `WORDS${"b".repeat(59)}${ROCKET}`, 0, { prefix: "", suffix: "b".repeat(59) }],
     ["keeps an emoji whole that ends where the text after a passage is cut", `WORDS${"b".repeat(58)}${ROCKET}x`, 0, { prefix: "", suffix: "b".repeat(58) + ROCKET }],
   ])("%s", async (_, text, from, around) => {
-    // Both caps are 60, and the emoji is one unit too far from the words to be taken whole.
+    // Both caps are 60: an emoji one unit too far from the words is cut in half, and one unit nearer it is taken whole.
     expect(await asked(text, from, from + 5)).toEqual({ kind: "passage", quote: "WORDS", lines: "1", ...around });
   });
 
