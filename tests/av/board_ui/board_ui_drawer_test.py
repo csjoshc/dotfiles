@@ -455,3 +455,17 @@ def test_the_seed_holds_the_tasks_these_checks_need(seeded):
     assert len(working) >= 2, "the next-task scroll check needs two working tasks"
     assert any(view["ticket"] for view in tasks), "the ticket checks need a ticketed task"
     assert any(view["is_epic"] for view in tasks), "the off-order check needs an epic"
+
+
+def test_reviewer_activity_names_its_author_in_the_drawer(board_at):
+    page, seed = board_at()
+    view = _view(seed, "in_review")
+    page("click", f"#card-{view['short']}")
+    part = _drawer(page, view) + "-activity"
+    project = str(_repo(seed, view).project)
+    entry = {"kind": "said", "text": "Checked the change", "at": "2026-11-16T12:00:00Z"}
+    board_events.activity(project, view["id"], {**entry, "id": "author-line"})
+    board_events.activity(project, view["id"] + ":review", {**entry, "id": "review-line"})
+    wait_for(lambda: _text(page, part).count(entry["text"]) == 2, "both agents' entries to arrive")
+    lines = _js(page, f"Array.from(document.querySelectorAll('#{part} li'), row => row.textContent)")
+    assert entry["text"] in lines and "Reviewer: Checked the change" in lines

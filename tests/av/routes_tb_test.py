@@ -100,3 +100,18 @@ def test_tb_take_refuses_a_harness_av_does_not_know(servers, tmp_path, monkeypat
         {"project": str(tmp_path), "bead": "t-1", "harness": "nope", "session": "s-1"},
     )
     assert status == 400 and calls == []
+
+
+def test_take_refuses_non_integer_pids_before_binding_a_session(servers, monkeypatch):
+    taken = []
+
+    def take(*args):
+        taken.append(args)
+        return {"ok": True}
+
+    monkeypatch.setattr(pickup, "take", take)
+    body = {"project": "/example", "bead": "t-1", "harness": "codex", "session": "s-1"}
+    invalid: list[object] = [True, False, [], {}, "", 0.0]
+    statuses = [call(servers, "/api/tb/take", {**body, "pid": pid})[0] for pid in invalid]
+    assert statuses == [400] * len(statuses)
+    assert taken == []

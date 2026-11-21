@@ -9,7 +9,7 @@ export function ActivityFeed({ state, task }) {
   return (
     <ol>
       {[...entries.values()].map((entry) => (
-        <li key={entry.id}>{entry.text}</li>
+        <li key={entry.id}>{entry.who === "reviewer" ? "Reviewer: " : ""}{entry.text}</li>
       ))}
     </ol>
   );

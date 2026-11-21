@@ -137,9 +137,8 @@ class Api(_Handler):
 
     def _take(self, body: dict[str, Any]) -> dict[str, Any]:
         """`av tb take`: bind the caller's agent session to one of the project's tasks."""
+        _of_a_session(body, "pid")
         pid = body.get("pid") or 0
-        if not isinstance(pid, int):
-            raise ValueError("a take's pid is a number")
         if not isinstance(body.get("project"), str):
             raise ValueError("a take names the project the task is in")
         if not isinstance(body.get("bead"), str) or not isinstance(body.get("session"), str) or not body["session"]:
