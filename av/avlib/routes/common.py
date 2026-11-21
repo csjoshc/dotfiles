@@ -13,6 +13,7 @@ from __future__ import annotations
 import io
 import json
 import threading
+import time
 import traceback
 import urllib.parse
 from http.server import BaseHTTPRequestHandler
@@ -59,24 +60,59 @@ def _file_in(root: Path, rel: str) -> Path | None:
 # Bytes of a POST body read into memory: a full turn of full-length requests in four-byte characters, and
 # room for their arguments.
 BODY_CAP = 4 * kinds.TURN_CAP * kinds.TEXT_CAP * 2
+# Seconds the whole of a POST body is given to arrive, from when its head was read.
+BODY_WAIT = 10.0
+_BLOCK = 1 << 16  # bytes of a body asked of the connection at a time
 
 
 def _body(handler: BaseHTTPRequestHandler) -> dict[str, Any]:
     """The JSON object a POST carries; no body reads as an empty one. A list, a string or a number is
     refused here, where both origins read a body, so no handler indexes a value that is not an object.
-    So is a body that ends before the length it declared: what came is a part, whatever it parses as."""
+    So is a body that ends before the length it declared: what came is a part, whatever it parses as.
+    One that has not come whole within BODY_WAIT raises `_Late`, which the shared handler answers."""
     length = int(handler.headers.get("Content-Length") or 0)
     if not length:
         return {}
     if not 0 < length <= BODY_CAP:
         raise ValueError(f"a body holds at most {BODY_CAP} bytes")
-    sent = handler.rfile.read(length)
+    sent = _sent(handler, length)
     if len(sent) != length:
         raise ValueError("the body ended before its Content-Length")
     body = json.loads(sent)
     if not isinstance(body, dict):
         raise ValueError("the body must be a JSON object")
     return body
+
+
+class _Late(Exception):
+    """A body did not arrive within BODY_WAIT. No ValueError and no OSError: no route answers it as a body it
+    refuses or a tool that failed, and the shared handler answers 408."""
+
+
+def _sent(handler: BaseHTTPRequestHandler, length: int) -> bytes:
+    """Up to `length` bytes of a request's body: fewer when the client closed first. BODY_WAIT is for the
+    whole of it, so each read waits only for what is left: a client that sends a byte now and then gets
+    no longer than one that sends nothing. Without it the handler, and the count of requests in flight a
+    restart waits on, were held for as long as the client kept the connection."""
+    conn, parts, missing = handler.connection, [], length
+    waited, end = conn.gettimeout(), time.monotonic() + BODY_WAIT
+    try:
+        while missing:
+            left = end - time.monotonic()
+            if left <= 0:
+                raise _Late
+            conn.settimeout(left)
+            try:
+                part = cast(io.BufferedReader, handler.rfile).read1(min(missing, _BLOCK))
+            except TimeoutError:
+                raise _Late from None
+            if not part:
+                break
+            parts.append(part)
+            missing -= len(part)
+    finally:
+        conn.settimeout(waited)
+    return b"".join(parts)
 
 
 def _host_ok(handler: BaseHTTPRequestHandler, port: int) -> bool:
@@ -154,7 +190,8 @@ def _flight(by: int) -> None:
 
 class _Handler(BaseHTTPRequestHandler):
     """What the three listeners share: no request log, av's marker on every answer, a refusal in
-    plain text, the count of requests in flight, and the answer to a route that raised."""
+    plain text, the count of requests in flight, and the answer to a route that raised and to a body
+    that did not come."""
 
     _counted = False
     _begun = False  # whether the head of an answer went out
@@ -174,6 +211,10 @@ class _Handler(BaseHTTPRequestHandler):
             super().handle_one_request()
         except ConnectionError:
             raise  # the client hung up: no one is left to answer
+        except _Late:
+            # What comes later on this connection would be read as the next request: it is closed.
+            self.close_connection = True
+            self._reject(408, "the request's body did not arrive in time")
         except Exception:
             self._failed()
         finally:

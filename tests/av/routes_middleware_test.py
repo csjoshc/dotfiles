@@ -13,7 +13,7 @@ from avlib import content, core, deliver, registry, threads
 from avlib.routes import board_web, common, shell
 from fixture_upstream import Upstream
 from routes_matrix_specs import Route
-from routes_matrix_support import WAIT, Got, Request, World, ask, exchange, wire, wrong
+from routes_matrix_support import WAIT, Got, Request, World, ask, exchange, read, wire, wrong
 
 pytestmark = pytest.mark.pure
 
@@ -176,29 +176,68 @@ def test_a_body_over_the_limit_is_refused_unread(world, route):
     assert len(at) == common.BODY_CAP and world.refuses(world.valid(Route("shell", "POST", "/theme")).but(body=at), 400) == ""
 
 
-NO_TIMEOUT = (
-    "a handler waits for a body for as long as the client holds the connection: no read has a timeout, "
-    "and how long one should be is a decision"
-)
+def held_open(port: int, sent: bytes, drip: bytes = b"") -> Got:
+    """What a listener answers a client that sends `sent` and then keeps the connection open, read until the
+    listener closes it. With a `drip` the client goes on sending that, every 20 ms, until an answer begins."""
+    raw, end = b"", time.monotonic() + WAIT
+    with socket.create_connection((core.HOST, port), timeout=WAIT) as conn:
+        conn.sendall(sent)
+        conn.settimeout(0.02 if drip else WAIT)
+        while time.monotonic() < end:
+            try:
+                if drip and not raw:
+                    conn.sendall(drip)
+                more = conn.recv(65536)
+            except TimeoutError:
+                continue
+            except OSError:
+                break  # closed under a client that was still sending
+            if not more:
+                return read(raw)
+            raw += more
+    return read(raw, "" if drip and raw else f"the connection was not closed within {WAIT:g} s")
 
 
-@pytest.mark.xfail(strict=True, raises=TimeoutError, reason=NO_TIMEOUT)
 @pytest.mark.parametrize("route", READERS, ids=str)
-def test_a_body_that_never_comes_is_given_up_on(world, route):
+def test_a_body_that_never_comes_is_given_up_on(world, monkeypatch, route):
+    # Ten seconds in use: the test stands the limit at a fraction of one.
+    monkeypatch.setattr(common, "BODY_WAIT", 0.2)
     part = wire(world.valid(route).but({"Content-Length": 10_000}, body=b'{"theme": '))
-    with socket.create_connection((core.HOST, world.shell if route.listener != "api" else world.api), timeout=0.5) as conn:
-        conn.sendall(part)
-        try:
-            early = conn.recv(65536)
-        except TimeoutError:
-            early = b""
-        # The client gives up: the handler sees the body end short of its length, and answers that.
-        conn.shutdown(socket.SHUT_WR)
-        conn.settimeout(WAIT)
-        late = early or conn.recv(65536)
-    assert late.split()[1] == b"400", late
-    if not early:
-        raise TimeoutError("no answer in half a second, while the client held the connection open")
+    before, began = world.state(), time.monotonic()
+    got = held_open(world.shell if route.listener != "api" else world.api, part)
+    # Answered while the client still held the connection, not before the limit, and in a few words.
+    assert wrong(got, 408) == "" and len(got.body) < 100, got
+    assert time.monotonic() - began >= 0.2
+    assert world.changed_since(before) == ""
+    # The request is over: a restart, which waits for the requests in flight, does not wait on it.
+    end = time.monotonic() + 2
+    while common._FLYING and time.monotonic() < end:
+        time.sleep(0.005)
+    assert common._FLYING == 0
+
+
+def test_a_body_that_comes_a_byte_at_a_time_has_the_same_limit(world, monkeypatch):
+    # The limit is on the whole body: a client that sends a byte now and then is not given a new one each time.
+    monkeypatch.setattr(common, "BODY_WAIT", 0.3)
+    part = wire(world.valid(Route("api", "POST", "/api/show")).but({"Content-Length": 10_000}, body=b"{"))
+    before = world.state()
+    assert wrong(held_open(world.api, part, drip=b" "), 408) == ""
+    assert world.changed_since(before) == ""
+
+
+def test_a_body_that_comes_within_the_limit_is_read(world, monkeypatch):
+    # red-first: exempt preservation; a body in two parts was read whole before, and still is under the limit.
+    monkeypatch.setattr(common, "BODY_WAIT", 2.0)
+    request = world.valid(Route("shell", "POST", "/theme"))
+    sent = wire(request)
+    with socket.create_connection((core.HOST, world.shell), timeout=WAIT) as conn:
+        conn.sendall(sent[:-4])
+        time.sleep(0.1)
+        conn.sendall(sent[-4:])
+        raw = b""
+        while more := conn.recv(65536):
+            raw += more
+    assert wrong(read(raw), 200) == "" and common.theme() == "dark"
 
 
 def together(requests: list[Request]) -> list[Got]:

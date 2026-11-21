@@ -105,6 +105,11 @@ def exchange(port: int, sent: bytes, cut: bool = False, wait: float = WAIT) -> G
             why = f"nothing more came within {wait:g} s"
         except ConnectionError:
             pass  # the reset behind an answer whose request body the server left unread
+    return read(raw, why)
+
+
+def read(raw: bytes, why: str = "") -> Got:
+    """The answer in the bytes a listener sent, or the lack of one."""
     top, _, rest = raw.partition(b"\r\n\r\n")
     if not top.startswith(b"HTTP/"):
         return Got(why=why or "the connection was dropped with no answer")
