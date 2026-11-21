@@ -1,5 +1,7 @@
-// Every sentence av says on a riddle note's page, each made from what the page holds. A view writes
-// no sentence of its own, so a wording is changed here alone and a test reads it word for word.
+// The sentences av says on a riddle note's page that more than one view says, or that name a state
+// of the page: what a card is in, what a turn came to, what went wrong. Each is made from what the
+// page holds, so such a wording is changed here alone and a test reads it word for word. The names
+// of a view's own controls, and what only that view says, are constants at the top of its file.
 // These are av's words. A line of riddle's or of the owner's reaches the page as the text it is and
 // is never put into one of these, but for a quote, which is shown inside quotation marks.
 // It touches no page and imports nothing.

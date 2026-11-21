@@ -34,7 +34,7 @@ const alerted = (...alerts) => ({ alerts, alert: alerts.at(-1)?.said ?? "" });
 describe("the state of the page", () => {
   it("starts with nothing loaded and the bar on the whole note", () => {
     assert.deepEqual(initial(), {
-      layout: "riddle", thoughts: [], rev: "", gen: 0, drawn: 0, setup: null, said: "", agentConnected: null,
+      thoughts: [], rev: "", gen: 0, drawn: 0, setup: null, said: "", agentConnected: null,
       target: { kind: "note" }, drafts: [], sending: false, alert: "", alerts: [], status: "", saidAt: 0, undo: null, lit: null, shown: [], fresh: [],
     });
   });
@@ -43,7 +43,9 @@ describe("the state of the page", () => {
     const setup = { goal: "Ship login by Friday", persona: "engineer" };
     const loaded = { type: "loaded", layout: "doc", thoughts: [thought(1)], rev: "r1", gen: 0, setup };
     const next = after({ said: "The thoughts could not be read." }, loaded);
-    assert.deepEqual(next, { ...initial(), layout: "doc", thoughts: [thought(1)], rev: "r1", gen: 1, setup, said: "" });
+    // The read names the layout as well. The store keeps none of it: no view draws by it, and the
+    // shell loads the page again when the layout changes.
+    assert.deepEqual(next, { ...initial(), thoughts: [thought(1)], rev: "r1", gen: 1, setup, said: "" });
   });
 
   it("replaces the thoughts when they arrive", () => {
@@ -431,7 +433,7 @@ describe("an answer to a request of the page's own", () => {
     const shown = { thoughts: B, rev: "B", gen: 4, said: "The thoughts could not be read.", status: "Copied." };
     const setup = { goal: "Ship login by Friday" };
     const loaded = after(shown, { type: "loaded", layout: "doc", thoughts: A, rev: "A", gen: 3, setup });
-    assert.deepEqual(loaded, { ...initial(), ...shown, layout: "doc", setup });
+    assert.deepEqual(loaded, { ...initial(), ...shown, setup });
     const dismissed = [thought(1, { state: "dismissed" })];
     const pressed = after(shown, { type: "pressed", thoughts: dismissed, rev: "A2", gen: 3, undo: { id: 1 } });
     assert.deepEqual(pressed, { ...initial(), ...shown, undo: { id: 1 }, status: "" });

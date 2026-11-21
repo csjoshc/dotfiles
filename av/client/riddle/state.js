@@ -4,7 +4,6 @@
 // It touches no page, so node runs it. A sentence it sets is one of words.js.
 //
 // The state:
-//   layout          the layout the server named when the page loaded
 //   thoughts, rev   the newest thoughts the server sent, and the revision of their file
 //   gen             how many times thoughts arrived by a live event or an answer's replaced them:
 //                   what tells an answer that is late
@@ -60,7 +59,7 @@ const NOTE = Object.freeze({ kind: "note" });
 /** The state of a page that has loaded nothing yet. */
 export function initial() {
   return {
-    layout: "riddle", thoughts: [], rev: "", gen: 0, drawn: 0, setup: null, said: "", agentConnected: null,
+    thoughts: [], rev: "", gen: 0, drawn: 0, setup: null, said: "", agentConnected: null,
     target: NOTE, drafts: [], sending: false, alert: "", alerts: [], status: "", saidAt: 0, undo: null, lit: null, shown: [], fresh: [],
   };
 }
@@ -227,7 +226,9 @@ function answered(state, action, changes) {
 export function reduce(state, action) {
   switch (action.type) {
     case "loaded":
-      return answered(state, action, { layout: action.layout, setup: action.setup ?? null });
+      // The read names the note's layout too. None of it is kept: the shell loads the page again
+      // when the layout changes, and no view draws by it.
+      return answered(state, action, { setup: action.setup ?? null });
     case "thoughts":
       return live(state, action.thoughts, action.rev);
     case "doc": {

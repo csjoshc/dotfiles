@@ -1,5 +1,6 @@
-// Every sentence av says on a riddle note's page, word for word: a view holds none of its own, so
-// what is pinned here is what the owner reads.
+// The sentences of words.js, word for word: those more than one view of a riddle note's page says,
+// or that name a state of the page. What is pinned here is what the owner reads. A view's own
+// control names are constants of the view, and its component test pins them.
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 

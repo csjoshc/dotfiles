@@ -29,7 +29,7 @@ describe("the page's first read", () => {
     const again = reading({ store, api });
     await pass(0);
 
-    expect(store.get()).toMatchObject({ layout: "riddle", thoughts: READ.thoughts, rev: "r1", gen: 1, setup: SETUP, said: "" });
+    expect(store.get()).toMatchObject({ thoughts: READ.thoughts, rev: "r1", gen: 1, setup: SETUP, said: "" });
     await pass(60000);
     again();
     await pass(60000);
@@ -91,7 +91,7 @@ describe("the page's first read", () => {
     come(READ);
     await pass(0);
 
-    expect(store.get()).toMatchObject({ thoughts: live, rev: "r7", gen: 1, setup: SETUP, layout: "riddle" });
+    expect(store.get()).toMatchObject({ thoughts: live, rev: "r7", gen: 1, setup: SETUP });
   });
 
   it("says once that the thoughts could not be read, and never over thoughts that were", async () => {
