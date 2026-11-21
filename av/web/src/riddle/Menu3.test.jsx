@@ -246,6 +246,21 @@ describe("what a reader's software is told when the keys move the place", () => 
     expect(told().textContent).toBe("Shard it");
   });
 
+  it("goes on from the inner item of a list in a list when the mouse was pressed in it, not from the item around it", async () => {
+    // Four places: the outer item's own words, then the two inner items, then the paragraph.
+    const nested = [
+      '<ul data-sourcepos="1:1-3:10"><li data-sourcepos="1:1-3:10">Outer one',
+      '<ul data-sourcepos="2:3-3:10"><li data-sourcepos="2:3-2:11">Inner a</li><li data-sourcepos="3:3-3:11">Inner b</li></ul></li></ul>',
+      '<p data-sourcepos="5:1-5:9">After it</p>',
+    ].join("");
+    const { user } = await walk(nested);
+
+    fireEvent.mouseDown(region().querySelectorAll("li li")[1]);
+    await user.keyboard("{ArrowDown}");
+
+    expect(told().textContent).toBe("After it");
+  });
+
   it("keeps its region while the menu the keys opened has the keyboard, and says nothing when the keyboard is back in the note", async () => {
     const { user } = await walk();
     await user.keyboard("{ArrowDown}{Enter}");
