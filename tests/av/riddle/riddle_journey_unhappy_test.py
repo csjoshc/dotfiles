@@ -198,7 +198,6 @@ def test_thoughts_that_cannot_be_read_on_load_are_said_in_the_margin_and_the_not
     assert [text for _, text, _, _ in filed(riddle)] == ["By how much at p99?", "Only on a sorted list."]
 
 
-@pytest.mark.xfail(strict=True, reason="bug: after a first read that failed the setup bar stays empty for good; the read should be made again when thoughts next arrive")
 def test_a_first_read_that_failed_is_made_again_so_the_setup_shows_without_a_reload(riddle):
     riddle.page("network", "route", "**/thoughts", "--abort")
     riddle.open()
