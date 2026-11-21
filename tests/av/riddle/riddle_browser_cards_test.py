@@ -258,3 +258,38 @@ def test_a_card_lights_its_passage_and_points_the_bar_at_its_thought(riddle):
     assert riddle.js("window.asked") == made
     press(riddle, "Reply")
     assert riddle.js("riddlePage.store.get().target") == {"kind": "thought", "id": made}
+
+
+def test_the_keyboard_stays_in_the_margin_when_the_button_it_pressed_is_gone(riddle):
+    first = riddle.say({"text": "By how much at p99?", "quote": P50})["thought"]
+    second = riddle.say({"text": "Only on a sorted list.", "quote": BINARY})["thought"]
+    riddle.open()
+    shown(riddle, 2)
+
+    def keyed(label, within="#rd-margin"):
+        """Enter on the first button of that name, which the keyboard is put on."""
+        riddle.js(f'[...document.querySelectorAll({json.dumps(within + " button")})].find((button) => button.textContent === "{label}").focus() ?? true')
+        riddle.page("press", "Enter")
+
+    def focused(thought, text, what):
+        riddle.wait(f'document.activeElement.textContent === "{text}" && (document.activeElement.closest("[data-thought]")?.dataset.thought ?? "") === "{thought}"', what)
+
+    keyed("Dismiss", f'{CARD}[data-thought="{first}"]')
+    focused(second, "Show passage", "the focus on the first button of the card that followed")
+    keyed("Dismiss")
+    focused("", "2 dismissed", "the focus on the count of the dismissed, after the last card")
+    # The list is opened and its first Restore pressed, by the keys alone.
+    riddle.page("press", "Enter")
+    riddle.page("press", "Tab")
+    riddle.page("press", "Enter")
+    focused("", "1 dismissed", "the focus still on the list, which is there")
+    shown(riddle, 1)
+    riddle.page("press", "Tab")
+    riddle.page("press", "Enter")
+    focused(second, "Show passage", "the focus on the card the last Restore brought back")
+    shown(riddle, 2)
+    keyed("Dismiss", f'{CARD}[data-thought="{second}"]')
+    focused("", "1 dismissed", "the focus on the count of the dismissed")
+    keyed("Undo")
+    focused(second, "Show passage", "the focus on the card Undo brought back")
+    assert [one["state"] for one in riddle.stored()["thoughts"]] == ["open", "open"]

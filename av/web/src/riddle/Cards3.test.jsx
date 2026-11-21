@@ -1,0 +1,137 @@
+// The thought cards of a riddle note's margin, drawn alone: where the cards and the parts around them
+// stand, narrow and wide. What a card shows is in Cards.test.jsx, and what a press does in Cards2.test.jsx.
+import { act } from "@testing-library/react";
+
+import { Cards } from "./Cards.jsx";
+import { renderView, thought } from "./testing.jsx";
+
+// The note as the shell draws it: a block a paragraph, each naming its line.
+const NOTE = '<p data-sourcepos="3:1-3:60">The inverted index answers a two-word query.</p><p data-sourcepos="9:1-9:60">After the rewrite p50 latency dropped by a third.</p>';
+const SETUP = { values: {}, editable: true, why: "" };
+const DISMISSED = thought({ state: "dismissed" });
+const WHOLE = thought({ id: 2, quote: null });
+
+// The margin of a page whose first read has come, holding `state`.
+const draw = (state) => renderView(Cards, { note: NOTE, state: { setup: SETUP, ...state } });
+const cards = (container) => [...container.querySelectorAll("article")];
+const ids = (container) => cards(container).map((card) => Number(card.dataset.thought));
+
+describe("where the cards stand", () => {
+  const HELD = [
+    thought(), WHOLE, thought({ id: 3, lines: "3", quote: "inverted index" }),
+    thought({ id: 4, lines: "3", quote: "two-word query" }), thought({ id: 5, lines: "40", quote: "words on a line the page has not" }),
+  ];
+  // Nothing is laid out here: the test says where each box is, by the first selector an element matches.
+  const measured = (boxes) => vi.spyOn(Element.prototype, "getBoundingClientRect").mockImplementation(function measure() {
+    const { top = 0, height = 0 } = Object.entries(boxes).find(([selector]) => this.matches(selector))?.[1] ?? {};
+    return { top, height, bottom: top + height, left: 0, right: 0, width: 0 };
+  });
+  const NOTE_AT = { ".av-doc": { top: 100, height: 900 }, "[data-sourcepos^='3:']": { top: 150 }, "[data-sourcepos^='9:']": { top: 400 } };
+  const SIZES = { ...NOTE_AT, ".rd-head": { height: 30 }, ".rd-card": { height: 80 }, ".rd-gone": { height: 24 } };
+  // What the stylesheets give a real page: the room the note leaves for the bar, and the gap between two cards.
+  const styled = () => {
+    document.body.appendChild(document.createElement("style")).textContent = ".av-doc { padding: 20px 0 60px } .rd-cards { row-gap: 12px }";
+  };
+  const tops = (container) => [...container.querySelector(".rd-cards").children].map((part) => part.style.top);
+
+  it("is the order of their passages down the note, then the thoughts with no passage to stand by", () => {
+    measured(NOTE_AT);
+
+    expect(ids(draw({ thoughts: HELD }).container)).toEqual([3, 4, 1, 2, 5]);
+  });
+
+  it("is by number where no place tells two passages apart", () => {
+    expect(ids(draw({ thoughts: [...HELD].reverse() }).container)).toEqual([1, 3, 4, 2, 5]);
+  });
+
+  it("changes when the note is drawn again with a passage elsewhere, the card moved and not drawn anew", () => {
+    const boxes = structuredClone(NOTE_AT);
+    measured(boxes);
+    const { store, container } = draw({ thoughts: [HELD[0], HELD[2]] });
+    const [first, second] = cards(container);
+    expect(ids(container)).toEqual([3, 1]);
+
+    // The owner moved the p50 paragraph above the other: the shell drew the note again and said so.
+    boxes["[data-sourcepos^='9:']"].top = 120;
+    act(() => store.send({ type: "doc", thoughts: [HELD[0], HELD[2]], thoughtsRev: "r1" }));
+
+    expect(cards(container)).toEqual([second, first]);
+  });
+
+  it("is beside its passage on a wide window, or under the part before it, with the dismissed under the last card", () => {
+    measured(SIZES);
+    styled();
+    const { container } = draw({ thoughts: [...HELD.slice(0, 4), thought({ id: 6, state: "dismissed" })], said: "The thoughts file is not JSON." });
+
+    expect(ids(container)).toEqual([3, 4, 1, 2]);
+    // What is said starts level with the note's text (100 + 20) and is 30 high: the first card, whose
+    // passage is at 150, goes under it and a gap (162), and the card on the same passage under that
+    // one (162 + 80 + 12). The third is at its passage. The card on the whole note stands where the
+    // note's text ends (1000 - 60), and the dismissed list under it.
+    expect(tops(container)).toEqual(["120px", "162px", "254px", "400px", "940px", "1032px"]);
+    // The margin is as tall as its last part and the room the note leaves for the bar: 1032 + 24 + 60.
+    expect(container.style.minHeight).toBe("1116px");
+  });
+
+  it.each([
+    ["alone", {}, ["", "120px"], "204px"],
+    ["under the Undo of the dismiss that left none", { undo: { id: 1 }, status: "Dismissed." }, ["120px", "162px"], "246px"],
+  ])("starts the dismissed list level with the note's text when no card is left, %s", (_, state, places, height) => {
+    measured(SIZES);
+    styled();
+    const { container } = draw({ thoughts: [DISMISSED], ...state });
+
+    // Where the note's text starts (100 + 20), not at the page's top, which the setup bar is over.
+    expect([tops(container), container.style.minHeight]).toEqual([places, height]);
+  });
+
+  it("leaves a line that says nothing out of the places, and needs no stylesheet's numbers", () => {
+    measured(SIZES);
+    const { container } = draw({ thoughts: [HELD[2], HELD[3]] });
+
+    expect(tops(container)).toEqual(["", "150px", "230px"]);
+    expect(container.style.minHeight).toBe("310px");
+  });
+
+  it("is set by nothing on a narrow window, where the parts follow each other, and again by the window's width", () => {
+    measured(SIZES);
+    window.happyDOM.setViewport({ width: 600, height: 800 });
+    const { container } = draw({ thoughts: [HELD[0], HELD[2], { ...DISMISSED, id: 9 }] });
+    expect([ids(container), tops(container), container.style.minHeight]).toEqual([[3, 1], ["", "", "", ""], ""]);
+
+    act(() => window.happyDOM.setViewport({ width: 1280, height: 800 }));
+    expect([tops(container), container.style.minHeight]).toEqual([["", "150px", "400px", "480px"], "504px"]);
+    act(() => window.happyDOM.setViewport({ width: 999, height: 800 }));
+    expect([tops(container), container.style.minHeight]).toEqual([["", "", "", ""], ""]);
+  });
+
+  it("moves the cards under one that grew, and watches no part once it is gone", () => {
+    // A size is never told of here, so an observer the test can tell stands in for the browser's.
+    const watched = new Set();
+    let tell;
+    vi.stubGlobal("ResizeObserver", class {
+      constructor(told) { tell = told; }
+      observe(part) { watched.add(part); }
+      unobserve(part) { watched.delete(part); }
+    });
+    const boxes = { "[data-thought='3']": { height: 80 }, ...SIZES };
+    measured(boxes);
+    const { store, container, unmount } = draw({ thoughts: [HELD[2], HELD[3], HELD[0], { ...DISMISSED, id: 9 }] });
+    const parts = [...container.querySelector(".rd-cards").children];
+    expect(tops(container)).toEqual(["", "150px", "230px", "400px", "480px"]);
+    expect([...watched]).toEqual(expect.arrayContaining([...parts, document.body]));
+
+    // The first card unfolds a long answer: the browser tells of its new height.
+    boxes["[data-thought='3']"].height = 300;
+    act(() => tell());
+    expect(tops(container)).toEqual(["", "150px", "450px", "530px", "610px"]);
+
+    act(() => store.send({ type: "thoughts", thoughts: [HELD[2]], rev: "r2" }));
+    expect([...watched]).toEqual(expect.arrayContaining([parts[0], parts[1], document.body]));
+    expect(watched.size).toBe(3);
+    unmount();
+    expect(watched.size).toBe(0);
+    // A size told of late, after the margin is gone, places nothing.
+    expect(() => tell()).not.toThrow();
+  });
+});

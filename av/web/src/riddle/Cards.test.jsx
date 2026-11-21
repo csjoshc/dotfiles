@@ -1,6 +1,6 @@
 // The thought cards of a riddle note's margin, drawn alone: what a card shows for each kind of
 // thought, what is said above the cards and listed under them, and the sentence said when riddle
-// answers. What a press does, and where the cards stand, is in Cards2.test.jsx.
+// answers. What a press does is in Cards2.test.jsx, and where the cards stand in Cards3.test.jsx.
 import { act, within } from "@testing-library/react";
 
 import { Cards } from "./Cards.jsx";
@@ -270,15 +270,12 @@ describe("the dismissed thoughts", () => {
     expect(container.querySelector(".rd-head")).toHaveClass("rd-idle");
   });
 
-  // bug: after a dismiss, a sentence another view puts in the page's one status (Export's "Copied.",
-  // a Send's "Sent 1. ...") stands beside Undo in the margin, which then reads "Copied. Undo"; it
-  // should keep "Dismissed." beside Undo, or offer no Undo.
-  it.fails("keeps Undo with the sentence of its dismiss when another view says something", () => {
+  it("keeps Undo with the sentence of its dismiss when another view says something", () => {
     const { store, getByRole } = draw(HELD, { undo: { id: 2 }, status: "Dismissed." });
 
     act(() => store.send({ type: "say", status: "Copied." }));
 
-    expect(["Dismissed. Undo", ""]).toContain(getByRole("status").textContent);
+    expect(getByRole("status").textContent).toBe("Dismissed. Undo");
   });
 });
 
@@ -348,10 +345,7 @@ describe("the sentence said when riddle answers", () => {
     expect(second).not.toBe(first);
   });
 
-  // bug: when the page's first read fails (it is told so with no thoughts and no setup) and a live
-  // event then brings the thoughts, the cards show and an answer changes its card, and the live
-  // region stays empty for as long as the page is open; it should say "riddle answered: ...".
-  it.fails("says an answer that arrives after the first read failed", () => {
+  it("says an answer that arrives after the first read failed", () => {
     const { store, container } = renderView(Cards, { note: NOTE });
     act(() => store.send({ type: "doc", thoughts: null, said: "No answer came." }));
     arrive(store, [WAITING]);
@@ -360,5 +354,14 @@ describe("the sentence said when riddle answers", () => {
     arrive(store, [thought({ messages: [mine(), message()] })], "r3");
 
     expect(told(container).textContent).toBe(ANSWERED);
+  });
+
+  it("says nothing of the first thoughts to arrive after the first read failed, though riddle wrote in them", () => {
+    const { store, container } = renderView(Cards, { note: NOTE });
+    act(() => store.send({ type: "doc", thoughts: null, said: "No answer came." }));
+
+    arrive(store, [TWICE]);
+
+    expect([ids(container), told(container).textContent]).toEqual([[1], ""]);
   });
 });

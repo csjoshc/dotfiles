@@ -264,7 +264,6 @@ def test_sixty_thoughts_load_stand_clear_of_each_other_and_a_press_still_answers
     assert riddle.js(OVERLAPS) == [] and riddle.js("document.documentElement.scrollWidth <= innerWidth") is True
 
 
-@pytest.mark.xfail(strict=True, reason="bug: on a wide window with every thought dismissed, the list of the dismissed is drawn under the setup bar and cannot be pressed; it should stand beside the note")
 def test_the_list_of_the_dismissed_stands_clear_of_the_setup_bar_when_no_card_is_left(riddle):
     made = thought_shown(riddle)
     assert elsewhere(riddle, made, "dismiss")["ok"] is True

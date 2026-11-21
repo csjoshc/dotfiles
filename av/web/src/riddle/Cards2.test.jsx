@@ -1,7 +1,7 @@
 // The thought cards of a riddle note's margin, drawn alone: what each press asks of the server and
-// makes of its answer, where the focus is after it, what a card points the bar and the note's light
-// at, and where the cards stand. What a card shows is in Cards.test.jsx.
-import { act, within } from "@testing-library/react";
+// makes of its answer, where the focus is after it, and what a card points the bar and the note's
+// light at. What a card shows is in Cards.test.jsx, and where the cards stand in Cards3.test.jsx.
+import { act, fireEvent, within } from "@testing-library/react";
 
 import { Cards } from "./Cards.jsx";
 import { message, renderView, thought } from "./testing.jsx";
@@ -9,7 +9,7 @@ import { message, renderView, thought } from "./testing.jsx";
 // The note as the shell draws it: a block a paragraph, each naming its line.
 const NOTE = '<p data-sourcepos="3:1-3:60">The inverted index answers a two-word query.</p><p data-sourcepos="9:1-9:60">After the rewrite p50 latency dropped by a third.</p>';
 const SETUP = { values: {}, editable: true, why: "" };
-const UNANSWERED = "No answer came. Your drafts are kept: send again, and nothing is filed twice.";
+const UNANSWERED = "No answer came. Press again.";
 const REFUSAL = { ok: false, kind: "invalid", said: "There is no thought 1." };
 const DISMISSED = thought({ state: "dismissed" });
 const WHOLE = thought({ id: 2, quote: null });
@@ -128,8 +128,38 @@ describe("a press under way", () => {
   });
 });
 
+describe("a double click", () => {
+  const dismiss = (card) => within(card).getByRole("button", { name: "Dismiss" });
+
+  it("is one press, though its second click lands on the next card's button, and a press after it is taken", async () => {
+    const drawn = draw({ thoughts: [thought(), WHOLE] }, { press: { ok: true, thoughts: [DISMISSED, WHOLE], rev: "r2" } });
+    const [first, second] = cards(drawn.container);
+
+    // The answer to the first click is in before the second: the next card stands where the first one did.
+    await drawn.user.pointer([{ keys: "[MouseLeft]", target: dismiss(first) }, { keys: "[MouseLeft]", target: dismiss(second) }]);
+    expect([ids(drawn.container), drawn.api.press.mock.calls]).toEqual([[2], [[1, "dismiss"]]]);
+
+    // A click of its own a moment later, and a press by a key, which counts no clicks.
+    await drawn.user.click(dismiss(second));
+    dismiss(second).focus();
+    await drawn.user.keyboard("{Enter}");
+    expect(drawn.api.press.mock.calls).toEqual([[1, "dismiss"], [2, "dismiss"], [2, "dismiss"]]);
+  });
+
+  it.each([["Resolve", PRESSES[0][1]], ["Reopen", PRESSES[1][1]], ["Restore", PRESSES[3][1]], ["Undo", PRESSES[4][1]]])("takes no press of %s from its second click", async (name, held) => {
+    const drawn = draw(held, { press: REFUSAL });
+    if (name === "Restore") await drawn.user.click(drawn.getByText(/ dismissed$/));
+
+    await drawn.user.dblClick(drawn.getByRole("button", { name }));
+
+    expect(drawn.api.press).toHaveBeenCalledTimes(1);
+  });
+});
+
 describe("the focus after a press", () => {
   const RESOLVED = { ok: true, thoughts: [thought({ state: "resolved" }), WHOLE], rev: "r2" };
+  // A card with a sketch read in steps: Back and Next come before the card's own buttons.
+  const STEPPED = thought({ id: 3, lines: "3", quote: "inverted index", messages: [message({ sketch: { kind: "stack", frames: [{ call: "a()" }, { call: "b()" }] } })] });
 
   it.each([
     ["Resolve", PRESSES[0][1], RESOLVED, "Reopen"],
@@ -163,14 +193,96 @@ describe("the focus after a press", () => {
     expect(reply).toHaveFocus();
   });
 
-  it.each([["Dismiss", 2], ["Restore", 3], ["Undo", 4]])("is on no button once the pressed %s is gone with its work done", async (name, at) => {
-    const [, held, , left] = PRESSES[at];
-    const drawn = draw(held, { press: { ok: true, thoughts: [thought({ state: left })], rev: "r2" } });
+  it("goes to the first button of the card that followed a dismissed one, past the buttons of its sketch", async () => {
+    const drawn = draw({ thoughts: [thought(), STEPPED, WHOLE] }, { press: { ok: true, thoughts: [DISMISSED, STEPPED, WHOLE], rev: "r2" } });
+    const [first, second] = cards(drawn.container);
 
-    await press(drawn, name);
+    await drawn.user.click(within(first).getByRole("button", { name: "Dismiss" }));
 
-    expect(drawn.queryByRole("button", { name })).toBeNull();
-    expect(drawn.container.contains(document.activeElement)).toBe(false);
+    expect([ids(drawn.container), within(second).getAllByRole("button")[0].textContent]).toEqual([[3, 2], "Back"]);
+    expect(within(second).getByRole("button", { name: "Show passage" })).toHaveFocus();
+  });
+
+  it.each([
+    ["the last of several", [thought(), WHOLE]],
+    ["the only one", [WHOLE]],
+    ["the last over a list of the dismissed", [WHOLE, thought({ id: 5, state: "dismissed" })]],
+  ])("goes to the count of the dismissed after a dismiss of a card that was %s", async (_, held) => {
+    const after = held.map((one) => (one.id === 2 ? { ...one, state: "dismissed" } : one));
+    const drawn = draw({ thoughts: held }, { press: { ok: true, thoughts: after, rev: "r2" } });
+
+    await drawn.user.click(within(drawn.getByRole("article", { name: "About the whole note" })).getByRole("button", { name: "Dismiss" }));
+
+    expect(drawn.getByText(/ dismissed$/)).toHaveFocus();
+  });
+
+  it("stays on the count of the dismissed after a Restore while others are listed, and goes to the card that is back after the last", async () => {
+    const other = thought({ id: 3, state: "dismissed", quote: null });
+    const { asked, answer } = later();
+    const drawn = draw({ thoughts: [DISMISSED, other] }, { press: asked });
+    await drawn.user.click(drawn.getByText("2 dismissed"));
+
+    await drawn.user.click(drawn.getAllByRole("button", { name: "Restore" })[0]);
+    await answer({ ok: true, thoughts: [thought(), other], rev: "r2" });
+    expect(drawn.getByText("1 dismissed")).toHaveFocus();
+
+    await drawn.user.click(drawn.getByRole("button", { name: "Restore" }));
+    await answer({ ok: true, thoughts: [thought(), { ...other, state: "open" }], rev: "r3" });
+    expect(within(drawn.getByRole("article", { name: "About the whole note" })).getByRole("button", { name: "Reply" })).toHaveFocus();
+  });
+
+  it("goes to the card that is back after Undo, though others are still listed", async () => {
+    const held = { thoughts: [DISMISSED, thought({ id: 3, state: "dismissed", quote: null })], undo: { id: 1 }, status: "Dismissed." };
+    const drawn = draw(held, { press: { ok: true, thoughts: [thought(), held.thoughts[1]], rev: "r2" } });
+
+    drawn.getByRole("button", { name: "Undo" }).focus();
+    await drawn.user.keyboard("{Enter}");
+
+    expect(drawn.getByRole("button", { name: "Show passage" })).toHaveFocus();
+  });
+
+  it("goes to the card that followed though a live event took the dismissed one before the answer came", async () => {
+    const { asked, answer } = later();
+    const drawn = draw({ thoughts: [thought(), WHOLE] }, { press: asked });
+    await drawn.user.click(drawn.getAllByRole("button", { name: "Dismiss" })[0]);
+
+    act(() => drawn.store.send({ type: "thoughts", thoughts: [DISMISSED, WHOLE], rev: "r2" }));
+    expect(document.body).toHaveFocus();
+    await answer({ ok: true, thoughts: [DISMISSED, WHOLE], rev: "r2" });
+
+    expect(drawn.getByRole("button", { name: "Reply" })).toHaveFocus();
+  });
+
+  it("is left where it was when the pressed button never had it, or the owner moved it meanwhile", async () => {
+    const { asked, answer } = later();
+    const drawn = draw({ thoughts: [thought(), WHOLE] }, { press: asked });
+    const [first, second] = cards(drawn.container);
+
+    // A browser that does not focus a button a pointer presses.
+    fireEvent.click(within(first).getByRole("button", { name: "Dismiss" }));
+    await answer({ ok: true, thoughts: [DISMISSED, WHOLE], rev: "r2" });
+    expect(document.body).toHaveFocus();
+
+    await drawn.user.click(within(second).getByRole("button", { name: "Dismiss" }));
+    act(() => drawn.getByText("1 dismissed").focus());
+    await answer({ ok: true, thoughts: [DISMISSED, { ...WHOLE, state: "dismissed" }], rev: "r3" });
+    expect(drawn.getByText("2 dismissed")).toHaveFocus();
+  });
+
+  it.each([["a pointer", true], ["a key", false]])("is moved after a press by %s with the page scrolled to it or not (%#)", async (_, still) => {
+    const drawn = draw({ thoughts: [thought(), WHOLE] }, { press: { ok: true, thoughts: [DISMISSED, WHOLE], rev: "r2" } });
+    const dismiss = within(cards(drawn.container)[0]).getByRole("button", { name: "Dismiss" });
+    const reply = drawn.getAllByRole("button", { name: "Reply" })[1];
+    const focused = vi.spyOn(reply, "focus");
+
+    // A pointer rests where it pressed, and the page stays under it; a key's press is followed to where it went.
+    if (still) await drawn.user.click(dismiss);
+    else {
+      act(() => dismiss.focus());
+      await drawn.user.keyboard("{Enter}");
+    }
+
+    expect(focused.mock.calls).toEqual([[{ preventScroll: still }]]);
   });
 
   it("is moved by the keyboard, whose Enter and Space press the button it is on", async () => {
@@ -279,113 +391,5 @@ describe("a card's pointing", () => {
     await user.hover(cards(container)[0]);
     act(() => store.send({ type: "thoughts", thoughts: [WHOLE, thought({ id: 3, state: "dismissed" })], rev: "r3" }));
     expect(store.get().lit).toBe(2);
-  });
-});
-
-describe("where the cards stand", () => {
-  const HELD = [
-    thought(), WHOLE, thought({ id: 3, lines: "3", quote: "inverted index" }),
-    thought({ id: 4, lines: "3", quote: "two-word query" }), thought({ id: 5, lines: "40", quote: "words on a line the page has not" }),
-  ];
-  // Nothing is laid out here: the test says where each box is, by the first selector an element matches.
-  const measured = (boxes) => vi.spyOn(Element.prototype, "getBoundingClientRect").mockImplementation(function measure() {
-    const { top = 0, height = 0 } = Object.entries(boxes).find(([selector]) => this.matches(selector))?.[1] ?? {};
-    return { top, height, bottom: top + height, left: 0, right: 0, width: 0 };
-  });
-  const NOTE_AT = { ".av-doc": { top: 100, height: 900 }, "[data-sourcepos^='3:']": { top: 150 }, "[data-sourcepos^='9:']": { top: 400 } };
-  const SIZES = { ...NOTE_AT, ".rd-head": { height: 30 }, ".rd-card": { height: 80 }, ".rd-gone": { height: 24 } };
-  // What the stylesheets give a real page: the room the note leaves for the bar, and the gap between two cards.
-  const styled = () => {
-    document.body.appendChild(document.createElement("style")).textContent = ".av-doc { padding: 20px 0 60px } .rd-cards { row-gap: 12px }";
-  };
-  const tops = (container) => [...container.querySelector(".rd-cards").children].map((part) => part.style.top);
-
-  it("is the order of their passages down the note, then the thoughts with no passage to stand by", () => {
-    measured(NOTE_AT);
-
-    expect(ids(draw({ thoughts: HELD }).container)).toEqual([3, 4, 1, 2, 5]);
-  });
-
-  it("is by number where no place tells two passages apart", () => {
-    expect(ids(draw({ thoughts: [...HELD].reverse() }).container)).toEqual([1, 3, 4, 2, 5]);
-  });
-
-  it("changes when the note is drawn again with a passage elsewhere, the card moved and not drawn anew", () => {
-    const boxes = structuredClone(NOTE_AT);
-    measured(boxes);
-    const { store, container } = draw({ thoughts: [HELD[0], HELD[2]] });
-    const [first, second] = cards(container);
-    expect(ids(container)).toEqual([3, 1]);
-
-    // The owner moved the p50 paragraph above the other: the shell drew the note again and said so.
-    boxes["[data-sourcepos^='9:']"].top = 120;
-    act(() => store.send({ type: "doc", thoughts: [HELD[0], HELD[2]], thoughtsRev: "r1" }));
-
-    expect(cards(container)).toEqual([second, first]);
-  });
-
-  it("is beside its passage on a wide window, or under the part before it, with the dismissed under the last card", () => {
-    measured(SIZES);
-    styled();
-    const { container } = draw({ thoughts: [...HELD.slice(0, 4), thought({ id: 6, state: "dismissed" })], said: "The thoughts file is not JSON." });
-
-    expect(ids(container)).toEqual([3, 4, 1, 2]);
-    // What is said starts level with the note's text (100 + 20) and is 30 high: the first card, whose
-    // passage is at 150, goes under it and a gap (162), and the card on the same passage under that
-    // one (162 + 80 + 12). The third is at its passage. The card on the whole note stands where the
-    // note's text ends (1000 - 60), and the dismissed list under it.
-    expect(tops(container)).toEqual(["120px", "162px", "254px", "400px", "940px", "1032px"]);
-    // The margin is as tall as its last part and the room the note leaves for the bar: 1032 + 24 + 60.
-    expect(container.style.minHeight).toBe("1116px");
-  });
-
-  it("leaves a line that says nothing out of the places, and needs no stylesheet's numbers", () => {
-    measured(SIZES);
-    const { container } = draw({ thoughts: [HELD[2], HELD[3]] });
-
-    expect(tops(container)).toEqual(["", "150px", "230px"]);
-    expect(container.style.minHeight).toBe("310px");
-  });
-
-  it("is set by nothing on a narrow window, where the parts follow each other, and again by the window's width", () => {
-    measured(SIZES);
-    window.happyDOM.setViewport({ width: 600, height: 800 });
-    const { container } = draw({ thoughts: [HELD[0], HELD[2], { ...DISMISSED, id: 9 }] });
-    expect([ids(container), tops(container), container.style.minHeight]).toEqual([[3, 1], ["", "", "", ""], ""]);
-
-    act(() => window.happyDOM.setViewport({ width: 1280, height: 800 }));
-    expect([tops(container), container.style.minHeight]).toEqual([["", "150px", "400px", "480px"], "504px"]);
-    act(() => window.happyDOM.setViewport({ width: 999, height: 800 }));
-    expect([tops(container), container.style.minHeight]).toEqual([["", "", "", ""], ""]);
-  });
-
-  it("moves the cards under one that grew, and watches no part once it is gone", () => {
-    // A size is never told of here, so an observer the test can tell stands in for the browser's.
-    const watched = new Set();
-    let tell;
-    vi.stubGlobal("ResizeObserver", class {
-      constructor(told) { tell = told; }
-      observe(part) { watched.add(part); }
-      unobserve(part) { watched.delete(part); }
-    });
-    const boxes = { "[data-thought='3']": { height: 80 }, ...SIZES };
-    measured(boxes);
-    const { store, container, unmount } = draw({ thoughts: [HELD[2], HELD[3], HELD[0], { ...DISMISSED, id: 9 }] });
-    const parts = [...container.querySelector(".rd-cards").children];
-    expect(tops(container)).toEqual(["", "150px", "230px", "400px", "480px"]);
-    expect([...watched]).toEqual(expect.arrayContaining([...parts, document.body]));
-
-    // The first card unfolds a long answer: the browser tells of its new height.
-    boxes["[data-thought='3']"].height = 300;
-    act(() => tell());
-    expect(tops(container)).toEqual(["", "150px", "450px", "530px", "610px"]);
-
-    act(() => store.send({ type: "thoughts", thoughts: [HELD[2]], rev: "r2" }));
-    expect([...watched]).toEqual(expect.arrayContaining([parts[0], parts[1], document.body]));
-    expect(watched.size).toBe(3);
-    unmount();
-    expect(watched.size).toBe(0);
-    // A size told of late, after the margin is gone, places nothing.
-    expect(() => tell()).not.toThrow();
   });
 });

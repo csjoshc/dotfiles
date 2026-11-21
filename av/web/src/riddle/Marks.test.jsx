@@ -380,10 +380,7 @@ describe("a passage that is asked for", () => {
     expect(scrolled).not.toHaveBeenCalled();
   });
 
-  // bug: after a passage that could not be found, the bar goes on saying "These words are no longer in
-  // the note." while the next passage asked for is scrolled to and lit. Showing a passage should take
-  // that sentence back.
-  it.fails("takes back that the words are gone once a passage is shown", () => {
+  it("takes back that the words are gone once a passage is shown", () => {
     scrolls();
     const { store } = draw([P50]);
     ask({ id: 99 });
@@ -393,5 +390,9 @@ describe("a passage that is asked for", () => {
 
     expect(store.get().lit).toBe(1);
     expect(store.get().status).toBe("");
+    // What another view says is not this one's to take back.
+    act(() => store.send({ type: "say", status: "Copied." }));
+    ask({ id: 1 });
+    expect(store.get().status).toBe("Copied.");
   });
 });
