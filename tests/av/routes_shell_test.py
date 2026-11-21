@@ -306,8 +306,8 @@ def test_a_shell_page_may_not_be_framed(servers, tmp_path, monkeypatch):
         c.request("GET", f"/p/{signed}/", headers={"Host": host})
         answer = c.getresponse()
         assert answer.status == 200 and b"av-panel" in answer.read()
-        # One policy, and no one is in it: not the page's own origin either.
-        assert answer.headers.get_all("Content-Security-Policy") == ["frame-ancestors 'none'"]
+        # One policy, and no one is in it: not the page's own origin either. No form of it posts anywhere.
+        assert answer.headers.get_all("Content-Security-Policy") == ["frame-ancestors 'none'; form-action 'none'"]
         # The address holds the signed id: no other site a doc links to is told it.
         assert answer.headers.get_all("Referrer-Policy") == ["same-origin"]
 

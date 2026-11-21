@@ -1,6 +1,7 @@
 """What every route of the av server passes through, once and not per route (routes_matrix_test.py has the
-routes): the headers of each kind of answer, a request the base handler cannot read, a route that raises, a
-body over the limit and one that never comes, posts that arrive together, and what guards the API's posts.
+routes): the headers of each kind of answer and the type of each file a page loads, a request the base handler
+cannot read, a route that raises, a body over the limit and one that never comes, posts that arrive together,
+and what guards the API's posts.
 In-process servers (the `servers` fixture in conftest.py) on routes_matrix_support.World.
 """
 
@@ -34,13 +35,14 @@ def get(world: World, listener: str, path: str, page: str = "") -> Request:
 
 
 # Every header a browser acts on for safety or caching. The test holds each answer to exactly the ones named
-# for it, so one the server starts or stops sending fails here. ABSENT, below, has what it sends on no answer.
+# for it, so one the server starts or stops sending fails here.
 ACTED_ON = (
     "Content-Security-Policy", "Referrer-Policy", "Cache-Control", "X-Content-Type-Options", "X-Frame-Options",
     "Cross-Origin-Opener-Policy", "Cross-Origin-Resource-Policy", "Permissions-Policy", "Access-Control-Allow-Origin",
     "Strict-Transport-Security", "Set-Cookie", "Location",
 )  # fmt: skip
-NO_FRAME = {"Content-Security-Policy": "frame-ancestors 'none'", "Referrer-Policy": "same-origin"}
+# A page of the shell's own is put in no frame and posts no form: its panel's one form is sent by script.
+NO_FRAME = {"Content-Security-Policy": "frame-ancestors 'none'; form-action 'none'", "Referrer-Policy": "same-origin"}
 UNATTACHED = {"Content-Security-Policy": "sandbox"}
 HTML = "text/html; charset=utf-8"
 
@@ -80,31 +82,45 @@ def test_each_kind_of_answer_carries_its_own_headers(world):
     for what, (request, status, content_type, carried) in answers.items():
         got = ask(request)
         assert wrong(got, status) == "", what
+        # Every answer says its type is not to be guessed, a refusal of the base handler's and an app's own too.
+        carried = {**carried, "X-Content-Type-Options": "nosniff"}
         assert (got.headers["Content-Type"], {name: got.headers.get_all(name) for name in ACTED_ON if name in got.headers}) == (
             content_type, {name: [value] for name, value in carried.items()}
         ), what  # fmt: skip
+        # The shell's own five pages, the board's among them, and no page's content in its frame.
+        assert ("form-action 'none'" in (got.headers["Content-Security-Policy"] or "").split("; ")) == (content_type == HTML), what
 
 
-# What a server a browser talks to would send besides, and this one does not: each is a header that could
-# break a page, so adding it is a decision.
-ABSENT = {
-    "the one board's policy says where a form may post": ("/", "hub", "Content-Security-Policy", "form-action"),
-    "a shell's policy says where a form may post": ("/", "doc", "Content-Security-Policy", "form-action"),
-    "a file beside a page is not to be sniffed for another type": ("/asset/", "", "X-Content-Type-Options", "nosniff"),
-}
+# What a browser is told each file is that a page loads beside it. No answer may be read as another type than
+# it declares, so a script or a style under a wrong one would not run.
+TYPES = {
+    "script.js": "text/javascript", "module.mjs": "text/javascript", "style.css": "text/css", "data.json": "application/json",
+    "pic.svg": "image/svg+xml", "pic.png": "image/png", "pic.jpg": "image/jpeg", "pic.jpeg": "image/jpeg",
+    "pic.gif": "image/gif", "pic.webp": "image/webp",
+}  # fmt: skip
 
 
-NOT_SENT = "a header a browser-facing server would set and this one does not: it could break a page, so it is a decision"
-
-
-@pytest.mark.xfail(strict=True, raises=AssertionError, reason=NOT_SENT)
-@pytest.mark.parametrize("what", ABSENT)
-def test_a_header_a_browser_acts_on_is_sent(world, what):
-    path, page, header, holds = ABSENT[what]
-    got = ask(get(world, "shell", path, page))
-    if got.status != 200:
-        pytest.fail(f"{what}: the answer that would carry it is a {got.status}")
-    assert holds in (got.headers[header] or "")
+def test_each_file_a_page_loads_is_served_under_its_own_type(world):
+    for name in TYPES:
+        (world.tmp / "site" / name).write_bytes(b"x")
+    (world.tmp / "dist" / "assets" / "main.css").write_text("body {}")
+    beside, framed = get(world, "shell", "/asset/"), get(world, "content", "/")
+    client, built = get(world, "shell", "/client/"), get(world, "shell", "/web")
+    asked = {
+        **{f"{name} beside a page": (beside.but(path=beside.path.replace("pic.svg", name)), kind) for name, kind in TYPES.items()},
+        **{f"{name} in a frame": (framed.but(path=f"/{name}"), kind) for name, kind in TYPES.items()},
+        "the script of the board's client": (built, "text/javascript"),
+        "the style of the board's client": (built.but(path=built.path.replace("main.js", "main.css")), "text/css"),
+    }
+    # The client's files as the repository has them: each is a script, under a page and in a frame.
+    names = sorted(file.name for file in common.CLIENT.iterdir())
+    assert names and all(name.endswith(".js") for name in names), names
+    for name in names:
+        asked[f"the client's {name}"] = (client.but(path=client.path.replace("shell.js", name)), "text/javascript")
+        asked[f"the client's {name}, in a frame"] = (framed.but(path=content.PREFIX + name), "text/javascript")
+    for what, (request, kind) in asked.items():
+        got = ask(request)
+        assert wrong(got, 200) == "" and got.headers["Content-Type"] == kind, (what, got.headers["Content-Type"])
 
 
 def test_a_request_the_base_handler_cannot_read_is_answered(world):

@@ -130,12 +130,15 @@ def _whole(raw: bytes) -> bool:
 
 
 def wrong(got: Got, *statuses: int, shows: tuple[str, ...] = ()) -> str:
-    """What is wrong with an answer, or "" when it is one: it came whole, with one of `statuses` and av's
-    marker once, and its body is no traceback and holds none of `shows`."""
+    """What is wrong with an answer, or "" when it is one: it came whole, with one of `statuses`, av's
+    marker once and the word that its type is not to be guessed, and its body is no traceback and holds
+    none of `shows`."""
     if got.why or got.status not in statuses:
         return f"answered {got.status or 'nothing'}, not {' or '.join(map(str, statuses))}: {got.why or got.body[:200]!r}"
     if len(got.headers.get_all(proxy.MARKER) or []) != 1:
         return "the answer does not carry av's marker once"
+    if got.headers.get_all("X-Content-Type-Options") != ["nosniff"]:
+        return "the answer does not say nosniff once"
     text = got.body.decode(errors="replace")
     leaked = [word for word in ("Traceback (most recent call last)", 'File "', *shows) if word in text]
     return f"the body holds {leaked}: {text[:300]!r}" if leaked else ""

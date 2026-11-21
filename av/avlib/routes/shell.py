@@ -137,12 +137,14 @@ class Page(_Handler):
 
     def _html(self, html: str) -> None:
         """Answer with a shell page. No page may put a shell in a frame, where it could lay its own
-        content over the panel and have the user's clicks land on Send. Its address holds the signed id,
+        content over the panel and have the user's clicks land on Send. No form of it posts anywhere: the
+        panel's one form is sent by script, and a form a doc's own HTML brings would post what the user
+        typed to an address of the doc's choosing. Its address holds the signed id,
         so no other site is told it: a link or an image in a doc carries no referrer. `same-origin`, not
         `no-referrer`, under which the shell's own POSTs would say `Origin: null` and be refused."""
         self.send_response(200)
         self.send_header("Content-Type", "text/html; charset=utf-8")
-        self.send_header("Content-Security-Policy", "frame-ancestors 'none'")
+        self.send_header("Content-Security-Policy", "frame-ancestors 'none'; form-action 'none'")
         self.send_header("Referrer-Policy", "same-origin")
         self.end_headers()
         self.wfile.write(html.encode())

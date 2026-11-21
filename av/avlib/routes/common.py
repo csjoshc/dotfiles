@@ -37,6 +37,7 @@ MIME = {
     ".svg": "image/svg+xml",
     ".css": "text/css",
     ".js": "text/javascript",
+    ".mjs": "text/javascript",
     ".json": "application/json",
     ".webp": "image/webp",
 }
@@ -239,6 +240,9 @@ class _Handler(BaseHTTPRequestHandler):
         # Every answer passes here, a refusal of the base class included: an app page whose upstream
         # turns out to be a listener of av is told so by this header, and is not forwarded.
         self.send_header(proxy.MARKER, "1")
+        # No answer is read as another type than it declares: a file a page may write is never run as a
+        # script or a style for what its bytes look like. MIME has the type of each file a page loads.
+        self.send_header("X-Content-Type-Options", "nosniff")
         super().end_headers()
         self._begun = True
 
