@@ -1,8 +1,9 @@
-"""The selectors of `state/derive.js`: why Edit is off, and what each key and pointer input
-means, answered as one word of a fixed list or nothing. The tables of the interaction model are
-copied below as literal cases — a state, a press and the cell's word — and a view holds no rule
-of its own. Each key case runs `forKey`, each pointer case `forPointer`; the last test makes
-each cause's state with the `file` slice's own reducer and `fileArrived`."""
+"""The selectors of `state/derive.js`: why Edit is off, what each key and pointer input means,
+answered as one word of a fixed list or nothing, and what the open box shows in each phase. The
+tables of the interaction model are copied below as literal cases — a state, a press and the
+cell's word — and a view holds no rule of its own. Each key case runs `forKey`, each pointer
+case `forPointer`; one test makes each cause's state with the `file` slice's own reducer and
+`fileArrived`; the last three run `boxView` on a box in each phase."""
 
 import pytest
 
@@ -310,3 +311,175 @@ def test_edit_is_disabled_with_the_reason_of_each_cause(run_node):
     empty = "This file is empty: there is no block to edit."
     behind = "This page is behind the file. Reload it."
     assert answers == [None, None, "not UTF-8", "read-only on disk", "gone from disk", "a link or a folder now", empty, empty, behind]
+
+
+# What `boxView` answers for each state, as the box's view copies it: the message, the text on
+# disk, whether the field takes no typing, and each button that is shown with its words and
+# whether it takes a press, is disabled, or is busy.
+SHOWN = """
+const derive = await load("state/derive.js");
+return given.map((state) => {
+  const view = derive.boxView(state);
+  const takes = (button) => (button.busy ? "busy" : button.disabled ? "disabled" : "press");
+  const shown = (buttons) => buttons.filter((button) => button.shown).map((button) => [button.name, button.label, takes(button)]);
+  return { said: view.said, disk: view.disk, readOnly: view.readOnly, buttons: shown(view.buttons), choices: shown(view.choices) };
+});
+"""
+
+# What stays the same in every phase: the creator each button sends, the key its title names, and
+# the one choice the keyboard goes to as it comes into view.
+SENDS = """
+const derive = await load("state/derive.js");
+return given.map((state) => {
+  const view = derive.boxView(state);
+  return [...view.buttons, ...view.choices].map((button) => [button.name, button.sends, button.title, button.focus]);
+});
+"""
+
+NAMES = """
+const derive = await load("state/derive.js");
+return given.map((state) => {
+  const view = derive.boxView(state);
+  return view === null ? null : [view.head, view.label, view.first, view.inPlace, view.draft];
+});
+"""
+
+
+def held(phase, said=None, disk=None, asked=None, lines="6-7", was="Ship it,\nthen rest.", draft="Ship it today."):
+    """A state whose box holds a change of mine in `phase`, on a file named plan.md."""
+    block = {"lines": lines, "was": was, "draft": draft, "phase": phase, "from": asked, "said": said, "disk": disk}
+    return {"file": {"name": "plan.md", "editable": True}, "mode": {"name": "edit"}, "block": block, "notice": None}
+
+
+SAVE, CANCEL = ["save", "Save", "press"], ["cancel", "Cancel", "press"]
+SAVE_WAITS, CANCEL_OFF = ["save", "Save", "disabled"], ["cancel", "Cancel", "disabled"]
+ASKED = [["keep", "Keep editing", "press"], ["discard", "Discard changes", "press"]]
+NOT_SAVED = "Not saved: the page server did not answer. Your text is kept."
+REFUSED = "Save or cancel this edit first"
+
+# Each phase of the box as (name, state, what the box shows).
+PHASES = [
+    ("open", held("open"), {"said": None, "disk": None, "readOnly": False, "buttons": [SAVE, CANCEL], "choices": []}),
+    (
+        "open, after a click on another block was refused",
+        held("open", said=REFUSED),
+        {"said": REFUSED, "disk": None, "readOnly": False, "buttons": [SAVE, CANCEL], "choices": []},
+    ),
+    (
+        "saving",
+        held("saving"),
+        {"said": None, "disk": None, "readOnly": True, "buttons": [["save", "Saving", "busy"], CANCEL_OFF], "choices": []},
+    ),
+    (
+        "failed",
+        held("failed", said=NOT_SAVED),
+        {"said": NOT_SAVED, "disk": None, "readOnly": False, "buttons": [SAVE, CANCEL], "choices": [["retry", "Try again", "press"]]},
+    ),
+    (
+        "stale",
+        held("stale", disk="Ship it,\nthen review."),
+        {
+            "said": "These lines changed on disk",
+            "disk": "Ship it,\nthen review.",
+            "readOnly": False,
+            "buttons": [SAVE_WAITS, CANCEL],
+            "choices": [["replace", "Replace the text on disk", "press"], ["use-disk", "Use the text on disk", "press"]],
+        },
+    ),
+    (
+        "stale, after a click on another block was refused",
+        held("stale", said=REFUSED, disk=""),
+        {
+            "said": REFUSED,
+            "disk": "",
+            "readOnly": False,
+            "buttons": [SAVE_WAITS, CANCEL],
+            "choices": [["replace", "Replace the text on disk", "press"], ["use-disk", "Use the text on disk", "press"]],
+        },
+    ),
+    (
+        "gone",
+        held("gone", lines="6"),
+        {
+            "said": "These lines are gone from the file",
+            "disk": None,
+            "readOnly": False,
+            "buttons": [SAVE_WAITS, CANCEL],
+            "choices": [["put-back", "Put my text back", "press"], ["discard", "Discard changes", "press"]],
+        },
+    ),
+    # While it asks, Save goes ahead where it could before the question, and Cancel waits for the answer.
+    ("asking, asked in open", held("asking", asked="open"), {"said": None, "disk": None, "readOnly": False, "buttons": [SAVE, CANCEL_OFF], "choices": ASKED}),
+    (
+        "asking, asked in failed",
+        held("asking", asked="failed", said=NOT_SAVED),
+        {"said": NOT_SAVED, "disk": None, "readOnly": False, "buttons": [SAVE, CANCEL_OFF], "choices": ASKED},
+    ),
+    (
+        "asking, asked in stale",
+        held("asking", asked="stale"),
+        {"said": None, "disk": None, "readOnly": False, "buttons": [SAVE_WAITS, CANCEL_OFF], "choices": ASKED},
+    ),
+    (
+        "asking, asked in gone",
+        held("asking", asked="gone", lines="6"),
+        {"said": None, "disk": None, "readOnly": False, "buttons": [SAVE_WAITS, CANCEL_OFF], "choices": ASKED},
+    ),
+]
+
+
+@pytest.mark.parametrize(("given", "want"), [(s, w) for _, s, w in PHASES], ids=[name for name, _, _ in PHASES])
+def test_the_box_shows_what_its_phase_needs(run_node, given, want):
+    assert run_node(SHOWN, [given]) == [want]
+
+
+def test_each_button_of_the_box_sends_its_one_action(run_node):
+    answers = run_node(SENDS, [given for _, given, _ in PHASES])
+    # The buttons in the order they stand in, with the key of each one that has a key.
+    buttons = [
+        ["save", "blockSaveAsked", "Save these lines (Cmd+Enter or Ctrl+Enter)", False],
+        ["cancel", "cancelAsked", "Cancel this edit (Esc)", False],
+        ["retry", "blockSaveAsked", None, False],
+        ["replace", "diskTextReplaced", None, False],
+        ["use-disk", "diskTextTaken", None, False],
+        ["put-back", "diskTextReplaced", None, False],
+        # The answer that loses nothing takes the keyboard as the question comes up.
+        ["keep", "keepChosen", "Keep editing (Esc)", True],
+        ["discard", "discardChosen", None, False],
+    ]
+    assert answers == [buttons] * len(PHASES)
+
+
+def test_the_box_names_its_lines_and_whether_it_stands_for_a_block(run_node):
+    unnamed = held("open")
+    unnamed["file"]["name"] = None
+    states = [
+        # No box shows nothing.
+        {"file": {"name": "plan.md", "editable": True}, "mode": {"name": "edit"}, "block": None, "notice": None},
+        held("open"),
+        # One line is named in the singular.
+        held("open", lines="9", was="Then rest.", draft="Then rest."),
+        # Before the file's path is known the box has no name to give.
+        unnamed,
+        # A stale box stands for the block that now holds its lines.
+        held("stale", disk="Ship it,\nthen review."),
+        # A gone box's line only says where its text would be added, asked about or not.
+        held("gone", lines="6"),
+        held("asking", asked="gone", lines="6"),
+        # So does the line of a save that puts text back, on its way or failed.
+        held("saving", lines="6", was=""),
+        held("failed", said=NOT_SAVED, lines="6", was=""),
+    ]
+    span = ["plan.md · lines 6-7", "Source of lines 6-7 of plan.md", "6", True, "Ship it today."]
+    line = ["plan.md · line 6", "Source of line 6 of plan.md", "6", False, "Ship it today."]
+    assert run_node(NAMES, states) == [
+        None,
+        span,
+        ["plan.md · line 9", "Source of line 9 of plan.md", "9", True, "Then rest."],
+        ["lines 6-7", "Source of lines 6-7", "6", True, "Ship it today."],
+        span,
+        line,
+        line,
+        line,
+        line,
+    ]

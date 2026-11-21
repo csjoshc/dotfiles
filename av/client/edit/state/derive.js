@@ -1,7 +1,7 @@
-// The selectors: why Edit is off, and what each key and pointer input means, read out of the
-// state's plain data. Each answers one word of the fixed list — "open", "move", "refuse",
-// "save", "cancel", "keep", "toggle" — or null, and sends nothing: the view that asked sends
-// the word's action. Pure: no DOM, no imports.
+// The selectors: why Edit is off, what each key and pointer input means, and what the open box
+// shows, read out of the state's plain data. A key or a pointer input answers one word of the
+// fixed list — "open", "move", "refuse", "save", "cancel", "keep", "toggle" — or null, and sends
+// nothing: the view that asked sends the word's action. Pure: no DOM, no imports.
 //
 // The words of the box a press meets: "no box" is `block` null, "clean" an `open` box whose
 // draft is its old text, "held" any other (`open` changed, `asking`, `failed`, `stale` or
@@ -81,4 +81,72 @@ export function forPointer(state, press) {
     return overBox(state.block);
   }
   return null;
+}
+
+// What the open box shows, or null while none is open. The box's view copies the answer into its
+// elements and holds no rule of its own for a phase:
+//   head      the file's name and the box's lines, "plan.md · lines 6-7"; one line is "line 6"
+//   label     the field's name
+//   first     the box's first line, which its VS Code link opens
+//   draft     the field's text
+//   readOnly  whether the field takes no typing: while a save is on its way
+//   inPlace   whether the box stands for the block on its lines, which is hidden meanwhile; not
+//             when its lines only say where text would be added
+//   said      the box's message or null: the block slice's own words, else what `gone` and
+//             `stale` say
+//   disk      the text on disk a stale box shows, else null
+//   buttons   Save and Cancel, which stand in every phase
+//   choices   what a phase offers beside them
+// A button is { name, label, title, sends, shown, disabled, busy, focus }: `sends` names the
+// creator of its one action, `title` its key or null, `busy` a save on its way, which takes no
+// press, and `focus` the choice the keyboard goes to as it comes into view.
+export function boxView(state) {
+  const box = state.block;
+  if (box === null) return null;
+  const { phase } = box;
+  // Where the box rests: under the question, the phase it was asked in.
+  const rests = phase === "asking" ? box.from : phase;
+  const saving = phase === "saving";
+  const lines = box.lines.includes("-") ? `lines ${box.lines}` : `line ${box.lines}`;
+  const file = state.file.name;
+  const button = (name, label, sends, shown, more) => ({
+    name, label, title: null, sends, shown, disabled: false, busy: false, focus: false, ...more,
+  });
+  let said = box.said;
+  if (said === null && phase === "gone") said = "These lines are gone from the file";
+  if (said === null && phase === "stale") said = "These lines changed on disk";
+  return {
+    // Before the file's path is known there is no name to give.
+    head: file === null ? lines : `${file} · ${lines}`,
+    label: file === null ? `Source of ${lines}` : `Source of ${lines} of ${file}`,
+    first: box.lines.split("-")[0],
+    draft: box.draft,
+    readOnly: saving,
+    // A gone box's line is where its text would be added, and so is the line of a box with no
+    // old text: a save that puts text back.
+    inPlace: rests !== "gone" && box.was !== "",
+    said,
+    disk: box.disk,
+    buttons: [
+      button("save", saving ? "Saving" : "Save", "blockSaveAsked", true, {
+        title: "Save these lines (Cmd+Enter or Ctrl+Enter)",
+        // In `stale` and `gone` Save waits for my choice, and so it does under their question.
+        disabled: rests === "stale" || rests === "gone",
+        busy: saving,
+      }),
+      button("cancel", "Cancel", "cancelAsked", true, {
+        title: "Cancel this edit (Esc)",
+        disabled: saving || phase === "asking",
+      }),
+    ],
+    choices: [
+      button("retry", "Try again", "blockSaveAsked", phase === "failed"),
+      button("replace", "Replace the text on disk", "diskTextReplaced", phase === "stale"),
+      button("use-disk", "Use the text on disk", "diskTextTaken", phase === "stale"),
+      button("put-back", "Put my text back", "diskTextReplaced", phase === "gone"),
+      // The answer that loses nothing: Esc gives it too.
+      button("keep", "Keep editing", "keepChosen", phase === "asking", { title: "Keep editing (Esc)", focus: true }),
+      button("discard", "Discard changes", "discardChosen", phase === "asking" || phase === "gone"),
+    ],
+  };
 }
