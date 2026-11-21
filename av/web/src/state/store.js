@@ -49,12 +49,22 @@ const upsert = (state, view) => {
   return { ...state, tasks: [...state.tasks, view], index };
 };
 
+// Clear references to tasks the board lost, not a deep link it has never seen.
+const forget = (state, gone) => ({
+  selected: gone(state.selected) ? null : state.selected,
+  hovered: gone(state.hovered) ? null : state.hovered,
+  drawer: gone(state.drawer?.uid) ? null : state.drawer,
+  detail: gone(state.drawer?.uid) ? null : state.detail,
+  dialog: gone(state.dialog?.uid) ? null : state.dialog,
+});
+
 export function reducer(state, action) {
   switch (action.type) {
     case "snapshot": {
       // Only what the server holds is replaced: a reconnect replays this, and the owner's place stays.
       const { repos, tasks, epics } = action.payload;
-      return { ...state, repos, tasks, epics, index: places(tasks) };
+      const index = places(tasks);
+      return { ...state, repos, tasks, epics, index, ...forget(state, (uid) => state.index.has(uid) && !index.has(uid)) };
     }
     case "task":
     case "agent":
@@ -71,18 +81,7 @@ export function reducer(state, action) {
       const { uid } = action.payload;
       if (!state.index.has(uid)) return state;
       const tasks = state.tasks.filter((view) => view.uid !== uid);
-      // Nothing may still point at the task: a drawer or a dialog would open on nothing.
-      const drawer = state.drawer?.uid === uid ? null : state.drawer;
-      return {
-        ...state,
-        tasks,
-        index: places(tasks),
-        selected: state.selected === uid ? null : state.selected,
-        hovered: state.hovered === uid ? null : state.hovered,
-        drawer,
-        detail: drawer ? state.detail : null,
-        dialog: state.dialog?.uid === uid ? null : state.dialog,
-      };
+      return { ...state, tasks, index: places(tasks), ...forget(state, (ref) => ref === uid) };
     }
     case "repo": {
       const entry = action.payload.repo;
