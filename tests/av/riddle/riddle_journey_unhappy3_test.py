@@ -204,7 +204,6 @@ def test_a_quote_and_a_message_in_other_scripts_are_marked_and_stored_as_they_we
     assert all(said.encode() in raw for said in (QUOTED, ANSWER, question)), "written as the characters, not as escapes"
 
 
-@pytest.mark.xfail(strict=True, reason="bug: a quote whose last letter carries a combining mark is stored and shown without the mark (café as cafe); it should be kept as the note has it")
 def test_a_quote_that_ends_in_a_letter_with_a_combining_mark_keeps_the_mark(riddle):
     riddle.note.write_text(f"{NOTE}\n{UNICODE_LINE}\n\nसब को नमस्ते कहा।\n")
     opened(riddle)
@@ -216,7 +215,6 @@ def test_a_quote_that_ends_in_a_letter_with_a_combining_mark_keeps_the_mark(ridd
     assert each(riddle, f"{CARD} .rd-about", "part.textContent") == [f"About “{quote}”" for quote in quotes]
 
 
-@pytest.mark.xfail(strict=True, reason="bug: a passage of emoji alone, called on from the page, gets a card that says its words are no longer in the note, and no mark; the emoji stands in the note")
 def test_a_passage_of_emoji_alone_is_marked_and_its_card_does_not_say_the_words_are_gone(riddle):
     riddle.note.write_text(f"{NOTE}\n{UNICODE_LINE}\n")
     opened(riddle)
