@@ -230,10 +230,13 @@ function arranged(list, thoughts) {
 
 const byRiddle = (thought) => thought.messages.filter((message) => message.by === "riddle").length;
 
+// A dismissed thought the page still shows (`shown`) is a card, and is not among the dismissed.
+const carded = (thought, shown) => thought.state !== "dismissed" || shown.includes(thought.id);
+
 export function Cards() {
   const { store } = usePage();
   const state = useRiddle();
-  const { thoughts, undo, fresh } = state;
+  const { thoughts, undo, fresh, shown } = state;
   const [busy, press] = usePress();
   const list = useRef(null);
   // The cards' ids in the order of their passages: measured on the page, so held from one drawing to the next.
@@ -273,9 +276,10 @@ export function Cards() {
   }, [arrange, observer]);
 
   // An answer of riddle's is said in words, once, and the focus stays where it is. The first
-  // thoughts the page is given are no answer, so the thoughts are compared from those on. One
-  // whose card stands outside the window is fresh: the bar, which is always in view, tells of it.
+  // thoughts the page is given are no answer, so the thoughts are compared from those on.
   const before = useRef(null);
+  // The answers whose cards are not yet known to stand in the window or outside it.
+  const unplaced = useRef([]);
   useEffect(() => {
     const held = before.current;
     if (held || read) before.current = thoughts;
@@ -287,12 +291,29 @@ export function Cards() {
     });
     if (!answered.length) return;
     setTold((last) => ({ count: last.count + 1, said: ANSWERED + words.about(answered[0]) }));
+    unplaced.current = [...new Set([...unplaced.current, ...answered.map((thought) => thought.id)])];
+  }, [thoughts, read]);
+
+  // An answer whose card stands outside the window is fresh: the bar, which is always in view,
+  // tells of it. Where its card stands is read once the card is in its place among the others
+  // (`order` has it): a new card is first drawn after them all, which may be where the owner
+  // reads, and the next drawing sorts it. An answer that has no card is not waited for.
+  useEffect(() => {
+    if (!unplaced.current.length) return;
     const { top, bottom } = uncovered();
-    for (const { id } of answered) {
+    const waits = [];
+    for (const id of unplaced.current) {
+      const thought = thoughts.find((one) => one.id === id);
+      if (!thought || !carded(thought, shown)) continue;
+      if (!order.includes(id)) {
+        waits.push(id);
+        continue;
+      }
       const box = cardOf(list.current, id)?.getBoundingClientRect();
       if (box && (box.bottom < top || box.top > bottom)) store.send({ type: "fresh", id });
     }
-  }, [store, thoughts, read]);
+    unplaced.current = waits;
+  }, [store, thoughts, shown, order]);
 
   // A fresh card that comes into the window was seen: the page was scrolled to it, or what stood
   // over it left. The bars are measured as each list of fresh cards begins to be watched.
@@ -309,13 +330,11 @@ export function Cards() {
     return () => seen.disconnect();
   }, [store, fresh]);
 
-  // A dismissed thought the page still shows is a card, and is not among the dismissed.
-  const carded = (thought) => thought.state !== "dismissed" || state.shown.includes(thought.id);
   const rank = new Map(order.map((id, at) => [id, at]));
   const cards = thoughts
-    .filter(carded)
+    .filter((thought) => carded(thought, shown))
     .sort((one, other) => (rank.get(one.id) ?? Infinity) - (rank.get(other.id) ?? Infinity) || one.id - other.id);
-  const gone = thoughts.filter((thought) => !carded(thought));
+  const gone = thoughts.filter((thought) => !carded(thought, shown));
   // Undo is offered while the thought it would bring back is still dismissed.
   const undoable = undo !== null && gone.some((thought) => thought.id === undo.id);
   const quiet = read && !state.said && thoughts.length === 0;

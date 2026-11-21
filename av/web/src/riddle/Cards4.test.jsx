@@ -172,6 +172,33 @@ describe("an answer whose card is outside the window", () => {
     expect(store.get().fresh).toEqual(fresh);
   });
 
+  it.each([
+    ["at the end of the column, and the new card goes above the window", 300, -1000, [3]],
+    ["at the start of the column, and the new card goes into the window", 100, 1000, []],
+  ])("is judged where its card stands once it is sorted among the others: the owner reads %s", (_, read, apart, fresh) => {
+    watchers();
+    // Narrow, the cards follow each other down the page. The window shows the card at `read`, and
+    // the others stand `apart` from each other: where a card is depends on its place among them.
+    window.happyDOM.setViewport({ width: 600, height: 768 });
+    const places = { "[data-sourcepos^='3:']": 150, "[data-sourcepos^='9:']": 400 };
+    vi.spyOn(Element.prototype, "getBoundingClientRect").mockImplementation(function measure() {
+      const all = cards(this.parentElement ?? document.body);
+      const reading = apart < 0 ? all.length - 1 : 0;
+      const top = this.matches(".rd-card") ? read + Math.abs(apart) * (all.indexOf(this) - reading) : places[Object.keys(places).find((selector) => this.matches(selector))] ?? 0;
+      const height = this.matches(".rd-card") ? 400 : 0;
+      return { top, height, bottom: top + height, left: 0, right: 0, width: 0 };
+    });
+    const held = thought();
+    const { store, container } = draw([held]);
+
+    // riddle says a thought of its own on the paragraph above: its card is first drawn after the
+    // others, and then stands before them.
+    arrive(store, [held, thought({ id: 3, lines: "3", quote: "two-word query" })]);
+
+    expect(ids(container)).toEqual([3, 1]);
+    expect(store.get().fresh).toEqual(fresh);
+  });
+
   it("is not said of what is no answer: the thoughts a load brought, and a call of the owner's own", () => {
     watchers();
     measured({ ".rd-card": BELOW });
