@@ -140,8 +140,9 @@ SPECS: dict[str, Spec] = {
     "api GET /api/tasks": Spec(query={"project": "@project"}),
     "api GET /api/tb": Spec(query={"project": "@project"}),
     "api GET /api/threads": Spec(),
+    # A hook of a harness that reports no session id sends null for it, and is taken.
     "api POST /api/hook": Spec(
-        body={"event": "SessionStart", "harness": "claude", "session_id": "s-9"}, writes=True, free=("event",),
+        body={"event": "SessionStart", "harness": "claude", "session_id": "s-9"}, writes=True, free=("event", "session_id"),
         also=({"rex_block": "b1", "cwd": "@project", "pid": 4242, "socket": "/tmp/av-9.sock", "config_dir": "@claude_dir"},),
     ),
     "api POST /api/request": Spec(body={"path": "@plan", "kind": "chat", "text": "Tighten it."}, writes=True, also=(_ANSWER,)),

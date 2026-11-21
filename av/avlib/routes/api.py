@@ -17,6 +17,22 @@ from typing import Any
 from avlib import acp, core, deliver, harness, pickup, registry
 from avlib.routes.common import VERSION, _body, _Handler, _host_ok
 
+# What a body says of the caller's session that `av` sends as null when it does not know it: a hook of a
+# harness that reports no session id, a shell outside Rex, a command given no --agent.
+_UNKNOWN = ("session_id", "rex_block", "cwd", "pid", "socket", "agent")
+
+
+def _of_a_session(body: dict[str, Any], *names: str) -> None:
+    """Hold what a body says of the caller's session and its pane to its type, before any of it is stored
+    in the registry or looked up there: a process id is a whole number, every other field text. One left
+    out is not there to check, and null says the same for a field of `_UNKNOWN`. Raises ValueError naming
+    the field: a pid stored as text raised much later, where the sweep asks whether it is alive."""
+    for name in names:
+        if name not in body or (body[name] is None and name in _UNKNOWN):
+            continue
+        if type(body[name]) is not (int if name == "pid" else str):
+            raise ValueError(f"{name} must be {'a whole number' if name == 'pid' else 'text'}")
+
 
 class Api(_Handler):
     def _ok(self, data: Any) -> None:
@@ -76,6 +92,7 @@ class Api(_Handler):
         try:
             body = _body(self)
             if parsed.path == "/api/show":
+                _of_a_session(body, "session_id", "rex_block", "pid", "agent")
                 return self._ok(
                     deliver.show(
                         deliver.row_of(body),
@@ -96,6 +113,7 @@ class Api(_Handler):
                 deliver.respond(deliver.thread_of(body), body["phase"], body.get("ids") or [], body.get("text"))
                 return self._ok({})
             if parsed.path == "/api/hook":
+                _of_a_session(body, "event", "session_id", "rex_block", "cwd", "pid", "socket")
                 notices = deliver.handle_hook(
                     body.get("event", ""),
                     harness.check(body.get("harness")),
@@ -133,6 +151,7 @@ class Api(_Handler):
     def _send(self, body: dict[str, Any]) -> dict[str, Any]:
         """`av message send`: a comment into a file's thread, or a plain message to a
         pane's agent (what a fresh plugin would call)."""
+        _of_a_session(body, "block", "agent")
         text, file = body.get("text", ""), body.get("file")
         if not isinstance(text, str) or not text:
             raise ValueError("send: empty text")

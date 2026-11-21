@@ -34,19 +34,6 @@ FILES = [r for r in ROUTES if (r.path.endswith("/") or r.path == "/web") and r.l
 NO_METHOD = ("HEAD", "PUT", "DELETE", "OPTIONS", "PATCH", "TRACE")
 # Body fields the matrix does not ask: each is read under conditions another test file sets up.
 NOT_ASKED = {"request": "an Allow or a Deny answers an agent that waits on a permission (tests/av/act/)"}
-# Fields the API takes whatever their type, into the registry of sessions or to look a pane up by. What each
-# harness's hook and the command really send (a hook with no session id sends null) decides what may be
-# refused, so the check is a decision and no guard of one line.
-_AS_SENT = "the API takes this field as it was sent, whatever its type: checking it is a decision"
-UNCHECKED = {
-    (f"api POST /api/{route}", name): _AS_SENT
-    for route, names in {
-        "hook": ("event", "session_id", "rex_block", "cwd", "pid", "socket"),
-        "show": ("session_id", "pid", "rex_block", "agent"),
-        "send": ("block", "agent"),
-    }.items()
-    for name in names
-}
 
 Case = tuple[str, Request, tuple[int, ...]]
 
@@ -59,10 +46,7 @@ def _fields() -> list:
         spec = spec_of(route)
         named: list[tuple[str, int | None]] = [(name, None) for name in spec.body or {}] if route.listener != "window" else []
         named += [(name, i) for i, group in enumerate(spec.also) for name, value in group.items() if value is not None]
-        for name, group in named:
-            reason = UNCHECKED.get((str(route), name))
-            marks = [pytest.mark.xfail(strict=True, raises=AssertionError, reason=reason)] if reason else []
-            found.append(pytest.param(route, name, group, id=f"{route}: {name}", marks=marks))
+        found += [pytest.param(route, name, group, id=f"{route}: {name}") for name, group in named]
     return found
 
 
