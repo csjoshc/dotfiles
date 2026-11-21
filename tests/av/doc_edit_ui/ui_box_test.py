@@ -95,9 +95,11 @@ FIELD = """(() => {
   const next = document.querySelector("#av-edit-box")?.nextElementSibling ?? null
   const shown = root.cloneNode(true)
   shown.querySelector("#av-edit-box")?.remove()
-  for (const block of shown.querySelectorAll(".editing")) {
+  for (const block of shown.querySelectorAll(".editing, [tabindex], [aria-describedby]")) {
     block.classList.remove("editing")
     if (block.getAttribute("class") === "") block.removeAttribute("class")
+    block.removeAttribute("tabindex")
+    block.removeAttribute("aria-describedby")
   }
   const plain = root.cloneNode(false)
   plain.innerHTML = window.drawn ?? ""
