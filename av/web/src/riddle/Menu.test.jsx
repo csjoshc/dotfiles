@@ -303,10 +303,7 @@ describe("a call from the menu", () => {
     expect(store.get().target).toEqual({ kind: "passage", quote: written, prefix: "قبل ", suffix: " بعد", lines: "2" });
   });
 
-  // bug: the text around a passage is cut by the units a string holds it in, so a cut that falls inside
-  // an emoji leaves half of it, and av refuses the whole turn of a call that holds such text ("a call
-  // holds text that cannot be written"). The cut should fall between characters.
-  it.fails("never cuts the text around a passage inside an emoji", async () => {
+  it("never cuts the text around a passage inside an emoji", async () => {
     const { user, store } = draw({ note: `<p data-sourcepos="1:1-1:99">🚀${"a".repeat(59)}WORDS${"b".repeat(59)}🚀</p>` });
     choose("WORDS");
     await press(user, "Ask");

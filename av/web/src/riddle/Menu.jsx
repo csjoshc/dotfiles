@@ -41,12 +41,19 @@ function chosen(region) {
   return range;
 }
 
+// A text with no half of a character at either end. A string holds an emoji as a pair of units, and
+// the shell cuts the text around a passage by units: a cut inside a pair leaves one half, which av
+// cannot write, and it refuses the whole turn of a call that holds one.
+const whole = (text) => text.replace(/^[\uDC00-\uDFFF]/, "").replace(/[\uD800-\uDBFF]$/, "");
+
 // The passage a range of the note covers, as a call carries it, or null when it shows no words.
 function passageOf(region, range, caps) {
   const { text, start, end } = shownText(region, NEVER_SHOWN, range);
   // Nothing of the passage is cut here: one over the cap is refused whole, not sent short.
-  const { exact, prefix, suffix } = cutPassage(text, start, end, { ...caps, selection: Infinity });
-  return exact.trim() ? { kind: "passage", quote: exact, prefix, suffix, lines: linesOf(region, range) } : null;
+  const cut = cutPassage(text, start, end, { ...caps, selection: Infinity });
+  const quote = whole(cut.exact);
+  if (!quote.trim()) return null;
+  return { kind: "passage", quote, prefix: whole(cut.prefix), suffix: whole(cut.suffix), lines: linesOf(region, range) };
 }
 
 // The last line of text a range covers, in the window's coordinates.
