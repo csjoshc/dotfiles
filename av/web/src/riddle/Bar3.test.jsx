@@ -4,7 +4,7 @@
 import { act } from "@testing-library/react";
 
 import { Bar } from "./Bar.jsx";
-import { message, renderView, thought } from "./testing.jsx";
+import { LIMITS, message, renderView, thought } from "./testing.jsx";
 
 const PASSAGE = { kind: "passage", quote: "p50 latency dropped", prefix: "The ", suffix: " by 40%", lines: "9" };
 // A draft as the store holds one: a message on the whole note.
@@ -55,6 +55,31 @@ describe("what the bar takes back", () => {
   // The note as it is once the server filed draft 1: the message it became is under the draft's id.
   const FILED = [thought({ id: 4, quote: null, messages: [message({ by: "you", text: "Draft 1", request: draft(1).id })] })];
   const NO_ANSWER = { ok: false, kind: "unanswered" };
+
+  it("says that the turn was full beside what a Send sent without the typed text, until that text is added", async () => {
+    const turn = { ok: true, thoughts: FILED, rev: "r2", agentConnected: true };
+    const { user, field, add, send, getByRole, queryByRole } = bar({ limits: { ...LIMITS, requests: 2 }, state: { drafts: [draft(1), draft(2)] }, keptText: "a third", api: { turn } });
+    await user.click(send());
+
+    expect(getByRole("alert")).toHaveTextContent("This turn is full: it holds 2 drafts. Send them or remove one, then add this one.");
+    expect(getByRole("status")).toHaveTextContent("Sent 2. riddle answers at its next turn.");
+    expect(field).toHaveValue("a third");
+    await user.click(add);
+
+    expect(queryByRole("alert")).toBeNull();
+    expect(send()).toHaveTextContent("Send 1");
+  });
+
+  it("takes back that the turn was full when a later Send leaves nothing out", async () => {
+    const { user, field, add, send, getByRole, queryByRole } = bar({ limits: { ...LIMITS, requests: 2 }, state: { drafts: [draft(1), draft(2)] }, keptText: "a third" });
+    await user.click(add);
+    expect(getByRole("alert")).toHaveTextContent("This turn is full: it holds 2 drafts.");
+    await user.clear(field);
+    await user.click(send());
+
+    expect(queryByRole("alert")).toHaveTextContent("No answer came.");
+    expect(queryByRole("alert")).not.toHaveTextContent("This turn is full");
+  });
 
   it("says nothing of a lost answer when the page heard, while the turn was under way, that it was filed", async () => {
     const server = later();

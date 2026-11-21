@@ -22,6 +22,10 @@ const GONE = "its thought is gone";
 // The region the server sends for the bar, and the id of the words that say what a message is about.
 const REGION = "rd-bar";
 const ABOUT = "rd-bar-about";
+// What keeps a typed text in the field when a draft would be made of it: av would refuse the text,
+// or the turn has no room for one more draft.
+const REFUSED = "refused";
+const FULL = "full";
 // How long the field's text is still before it is kept: a write a pause, not a write a key.
 const PAUSE = 250;
 // The most characters of a draft's text its row shows.
@@ -157,37 +161,41 @@ export function Bar() {
     return () => document.removeEventListener("keydown", slash);
   }, []);
 
-  // Makes a draft of what the field holds, on what the bar points at. Answers false when av would
-  // refuse the text, which then stays in the field with the reason said. Answers true otherwise,
-  // with the field emptied when the draft was taken.
+  // Makes a draft of what the field holds, on what the bar points at, and answers what kept the
+  // text in the field: REFUSED or FULL, each with its reason said, or "" when nothing did. The
+  // draft was then taken and the field is empty, or there was nothing to make a draft of.
   const add = () => {
     const typed = field.current.value;
-    if (!typed.trim()) return true;
+    if (!typed.trim()) return "";
     const { target } = store.get();
     const id = turn.newId(crypto.getRandomValues(new Uint8Array(12)));
     const draft = turn.draftOf(id, turn.callFor(target), typed, target);
-    if (!draft) return true;
+    if (!draft) return "";
     const refused = turn.fits(draft, limits);
     if (refused) {
       store.send({ type: "say", status: refused });
-      return false;
+      return REFUSED;
     }
     store.send({ type: "draft", draft, limit: limits.requests });
     // A turn that is full takes no more and says so: the text stays, to be added once there is room.
-    if (store.get().drafts.some((one) => one.id === id)) empty(field.current);
-    return true;
+    if (!store.get().drafts.some((one) => one.id === id)) return FULL;
+    empty(field.current);
+    return "";
   };
 
   // One turn of every draft there is now. The ids go with it, so a turn that was refused or got no
   // answer is sent again under the same ids and the server files nothing twice.
   const send = async () => {
     // Asked of the store, not of what is drawn: a second press lands before the button is drawn disabled.
-    if (store.get().sending || !add()) return;
+    if (store.get().sending) return;
+    const kept = add();
+    if (kept === REFUSED) return;
     const going = store.get().drafts.filter((draft) => !draft.gone);
     if (!going.length) return;
     // Read before the request: an answer that comes after newer thoughts must not replace them.
     const { gen } = store.get();
-    store.send({ type: "sending" });
+    // A full turn goes without the text typed: the alert that says so is this press's own, and stays.
+    store.send({ type: "sending", left: kept === FULL });
     const answer = await api.turn(turn.bodyOf(going).calls);
     const ids = going.map((draft) => draft.id);
     if (answer.ok) store.send({ type: "sent", gen, ids, thoughts: answer.thoughts, rev: answer.rev, agentConnected: answer.agentConnected });

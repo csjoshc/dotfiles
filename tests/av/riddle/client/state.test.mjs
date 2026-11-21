@@ -100,8 +100,9 @@ describe("the state of the page", () => {
     const full = after(two, { type: "draft", draft: chat(3), limit: 2 });
     const said = "This turn is full: it holds 2 drafts. Send them or remove one, then add this one.";
     assert.deepEqual(full, { ...two, alert: said, alertOf: "draft" });
-    // The limit is the one the action names: the same list takes a third draft under a limit of 3.
-    assert.deepEqual(after(two, { type: "draft", draft: chat(3), limit: 3 }).drafts, [chat(1), ask(2), chat(3)]);
+    // The limit is the one the action names: the same list takes a third draft under a limit of 3,
+    // and a draft that is taken answers the alert of the one that found no room.
+    assert.deepEqual(after(full, { type: "draft", draft: chat(3), limit: 3 }), { ...two, drafts: [chat(1), ask(2), chat(3)] });
   });
 
   it("removes a draft by its id", () => {
@@ -157,6 +158,18 @@ describe("the state of the page", () => {
     // From a thought too, and nothing says that thought is gone.
     const replying = after({ thoughts: [thought(3)], target: { kind: "thought", id: 3 } }, { type: "sending" });
     assert.deepEqual([replying.target, replying.status], [NOTE, ""]);
+  });
+
+  it("keeps through a Send what that Send itself left out of a full turn, and no alert from before it", () => {
+    const full = { drafts: [chat(1), ask(2)], alert: "This turn is full: it holds 2 drafts.", alertOf: "draft" };
+    const going = after(full, { type: "sending", left: true });
+    assert.deepEqual(going, { ...initial(), ...full, sending: true });
+    // It is still said once the turn is filed, beside what was sent.
+    const filed = after(going, { type: "sent", thoughts: [thought(1)], rev: "r1", gen: 0, ids: [id(1), id(2)], agentConnected: true });
+    assert.deepEqual([filed.drafts, filed.alert, filed.alertOf, filed.status], [[], full.alert, "draft", "Sent 2. riddle answers at its next turn."]);
+    // A Send that left nothing out takes it, as it takes any alert.
+    assert.deepEqual(after(full, { type: "sending", left: false }), { ...initial(), drafts: full.drafts, sending: true });
+    assert.deepEqual(after(full, { type: "sending" }), { ...initial(), drafts: full.drafts, sending: true });
   });
 
   it("clears the drafts once a turn is filed, and says what was sent", () => {

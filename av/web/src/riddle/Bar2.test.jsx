@@ -118,7 +118,7 @@ describe("Send", () => {
     expect(ids).toEqual([draft(1).id, expect.stringMatching(ID)]);
     expect(actions.mock.calls.map(([action]) => action)).toEqual([
       { type: "draft", draft: typed("and this"), limit: 50 },
-      { type: "sending" },
+      { type: "sending", left: false },
       { type: "thoughts", thoughts: newer, rev: "r9" },
       { type: "sent", gen: 3, ids, thoughts: FILED, rev: "r2", agentConnected: true },
     ]);
@@ -176,7 +176,7 @@ describe("Send", () => {
 
     expect(api.turn.mock.calls).toEqual([[[draft(1), draft(2)]], [[draft(1), draft(2)]]]);
     const unanswered = { type: "unanswered", ids: [draft(1).id, draft(2).id] };
-    expect(actions.mock.calls.map(([action]) => action)).toEqual([{ type: "sending" }, unanswered, { type: "sending" }, unanswered]);
+    expect(actions.mock.calls.map(([action]) => action)).toEqual([{ type: "sending", left: false }, unanswered, { type: "sending", left: false }, unanswered]);
   });
 
   it("is disabled, busy and named Sending… while its turn is under way, and a second press or Cmd+Enter asks nothing more", async () => {
@@ -237,10 +237,7 @@ describe("Send", () => {
     expect(said()).toEqual([]);
   });
 
-  // bug: Send with a full turn and a text typed sends the drafts and leaves the text in the field, and the
-  // alert that the turn is full is taken down by the same press, so the bar says only "Sent 2." and nothing
-  // of the text it left out. It should say that the turn was full, as Add does.
-  it.fails("says that the turn was full when Send left the typed text out of it", async () => {
+  it("says that the turn was full when Send left the typed text out of it", async () => {
     const { user, send, container } = bar(FULL);
     await user.click(send());
 

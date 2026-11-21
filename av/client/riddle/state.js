@@ -34,7 +34,9 @@
 // answer a new state.
 //
 // An alert goes with the next Send, and before that when what it is of went right after all: a
-// press's when a press works, a turn's when thoughts arrive that hold a draft of it as filed.
+// press's when a press works, a draft's when a draft is taken, a turn's when thoughts arrive that
+// hold a draft of it as filed. The one alert a Send leaves is its own: `sending` says in `left`
+// that its turn was full and goes without the text typed, and the alert that says so stays.
 
 import { isDraft } from "./turn.js";
 import * as words from "./words.js";
@@ -165,7 +167,11 @@ export function reduce(state, action) {
     case "draft":
       // The most drafts of a turn is the caller's number: this file holds no cap of its own.
       if (state.drafts.length >= action.limit) return put(state, { alert: words.full(action.limit), alertOf: "draft" });
-      return put(state, { drafts: marked([...state.drafts, action.draft], thereIn(state.thoughts)) });
+      // One that is taken answers the alert of one that found no room.
+      return put(state, {
+        drafts: marked([...state.drafts, action.draft], thereIn(state.thoughts)),
+        ...(state.alertOf === "draft" && NO_ALERT),
+      });
     case "undraft":
       return put(state, { drafts: state.drafts.filter((draft) => draft.id !== action.id) });
     case "drafts": {
@@ -178,8 +184,9 @@ export function reduce(state, action) {
     }
     case "sending":
       // The bar goes back to the whole note here and not when the answer comes: what the owner
-      // points at while the turn is under way is theirs to keep.
-      return put(state, { sending: true, ...NO_ALERT, target: NOTE });
+      // points at while the turn is under way is theirs to keep. What went wrong before this Send
+      // is cleared; what this Send itself left out of a full turn was said just now, and stays.
+      return put(state, { sending: true, target: NOTE, ...(action.left ? null : NO_ALERT) });
     case "sent": {
       const ids = new Set(action.ids);
       return answered(state, action, {

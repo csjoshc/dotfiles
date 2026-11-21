@@ -142,12 +142,14 @@ def test_the_fifty_first_draft_is_refused_in_words_and_goes_once_the_turn_is_sen
     assert typed(riddle) == "The fifty-first" and len(listed(riddle)) == 50
     assert each(riddle, SEND, "part.textContent") == ["Send 50"]
 
-    # Send takes the fifty that fit; the one refused is still in the field, and goes with the next press.
+    # Send takes the fifty that fit and still says that the one refused found no room: it is in the field,
+    # and goes with the next press, which takes the alert with it.
     riddle.page("click", SEND)
     sent(riddle, 50)
-    assert typed(riddle) == "The fifty-first" and listed(riddle) == [] and line(riddle, "alert") == ""
+    assert typed(riddle) == "The fifty-first" and listed(riddle) == [] and line(riddle, "alert") == FULL
     riddle.page("click", SEND)
     sent(riddle, 1)
+    assert line(riddle, "alert") == ""
     texts = [f"Draft {number}" for number in range(1, 51)] + ["The fifty-first"]
     assert [text for _, text, _, _ in filed(riddle)] == texts
     assert [len(body["calls"]) for _, body in riddle.js("window.posts")] == [50, 1] and len(asked(riddle)) == 51
