@@ -224,7 +224,6 @@ def test_three_drafts_go_as_one_turn_and_wait_in_the_order_of_their_passages_unt
     assert [(one["id"], one["states"]) for one in owner.cards(riddle)] == [(on_p50, []), (on_note, [WAITING])]
 
 
-@pytest.mark.xfail(strict=True, reason="bug: the card of a call riddle declines leaves the margin at once without a word; it should say riddle has nothing to add and go at the next load")
 def test_a_call_riddle_declines_says_so_on_its_card_until_the_next_load(riddle):
     owner.start(riddle)
     owner.drag_over(riddle, INDEX)

@@ -33,7 +33,7 @@ describe("the state of the page", () => {
   it("starts with nothing loaded and the bar on the whole note", () => {
     assert.deepEqual(initial(), {
       layout: "riddle", thoughts: [], rev: "", gen: 0, drawn: 0, setup: null, said: "", agentConnected: null,
-      target: { kind: "note" }, drafts: [], sending: false, alert: "", alertOf: "", status: "", undo: null, lit: null,
+      target: { kind: "note" }, drafts: [], sending: false, alert: "", alertOf: "", status: "", undo: null, lit: null, shown: [],
     });
   });
 
