@@ -206,11 +206,13 @@ export function Bar() {
     if (!going.length) return;
     // Read before the request: an answer that comes after newer thoughts must not replace them.
     const { gen } = store.get();
-    // A full turn goes without the text typed: the alert that says so is this press's own, and stays.
-    store.send({ type: "sending", left: kept === FULL });
+    // A full turn goes without the text typed: the alert that says so is this press's own, and
+    // stays while the turn is under way. Once it is sent, the store says the text was left out.
+    const left = kept === FULL;
+    store.send({ type: "sending", left });
     const answer = await api.turn(turn.bodyOf(going).calls);
     const ids = going.map((draft) => draft.id);
-    if (answer.ok) store.send({ type: "sent", gen, ids, thoughts: answer.thoughts, rev: answer.rev, agentConnected: answer.agentConnected });
+    if (answer.ok) store.send({ type: "sent", gen, ids, left, thoughts: answer.thoughts, rev: answer.rev, agentConnected: answer.agentConnected });
     else if (answer.said) store.send({ type: "refused", said: answer.said });
     else store.send({ type: "unanswered", ids });
   };

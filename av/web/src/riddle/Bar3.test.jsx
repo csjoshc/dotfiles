@@ -70,17 +70,21 @@ describe("what the bar takes back", () => {
   const FILED = [thought({ id: 4, quote: null, messages: [message({ by: "you", text: "Draft 1", request: draft(1).id })] })];
   const NO_ANSWER = { ok: false, kind: "unanswered" };
 
-  it("says that the turn was full beside what a Send sent without the typed text, until that text is added", async () => {
-    const turn = { ok: true, thoughts: FILED, rev: "r2", agentConnected: true };
-    const { user, field, add, send, getByRole, queryByRole } = bar({ limits: { ...LIMITS, requests: 2 }, state: { drafts: [draft(1), draft(2)] }, keptText: "a third", api: { turn } });
+  it("says that a turn is full while it goes without the typed text, and once it is sent says instead that the text was left out", async () => {
+    const server = later();
+    const { user, field, add, send, getByRole, queryByRole } = bar({ limits: { ...LIMITS, requests: 2 }, state: { drafts: [draft(1), draft(2)] }, keptText: "a third", api: { turn: server.asked } });
     await user.click(send());
-
+    // Under way, the turn still holds its two drafts: that is why the text stayed.
     expect(getByRole("alert")).toHaveTextContent("This turn is full: it holds 2 drafts. Send them or remove one, then add this one.");
-    expect(getByRole("status")).toHaveTextContent("Sent 2. riddle answers at its next turn.");
+    await server.answer({ ok: true, thoughts: FILED, rev: "r2", agentConnected: true });
+
+    // Sent, the list is empty: that the turn is full would be false beside it.
+    expect(queryByRole("alert")).toBeNull();
+    expect(queryByRole("list")).toBeNull();
+    expect(getByRole("status")).toHaveTextContent(/^Sent 2\. riddle answers at its next turn\. The text in the field was left out: add it now\.$/);
     expect(field).toHaveValue("a third");
     await user.click(add);
 
-    expect(queryByRole("alert")).toBeNull();
     expect(send()).toHaveTextContent("Send 1");
   });
 

@@ -42,7 +42,9 @@
 // An alert goes with the next Send, and before that when what it is of went right after all: a
 // press's when a press works, a draft's when a draft is taken, a turn's when thoughts arrive that
 // hold a draft of it as filed. The one alert a Send leaves is its own: `sending` says in `left`
-// that its turn was full and goes without the text typed, and the alert that says so stays.
+// that its turn was full and goes without the text typed, and the alert that says so stays while
+// the turn is under way. Sent, the turn is full no longer: `sent` takes the alert back and, with
+// `left`, says in the status that the text in the field was left out.
 
 import { isDraft } from "./turn.js";
 import * as words from "./words.js";
@@ -234,12 +236,17 @@ export function reduce(state, action) {
       // and stays.
       return put(state, { sending: true, ...(action.left ? null : { target: NOTE, ...NO_ALERT }) });
     case "sent": {
+      // The turn's drafts are gone from the list, so a turn that was full is full no longer and
+      // the alert that said so is taken back. When this Send itself went without the text typed
+      // (`left`), what is true now is said with what was sent: the text is still in the field.
       const ids = new Set(action.ids);
+      const says = action.left ? words.sentWithout : words.sent;
       return answered(state, action, {
         agentConnected: action.agentConnected ?? null,
         drafts: state.drafts.filter((draft) => !ids.has(draft.id)),
         sending: false,
-        status: words.sent(action.ids.length, action.agentConnected),
+        status: says(action.ids.length, action.agentConnected),
+        ...(state.alertOf === "draft" && NO_ALERT),
       });
     }
     case "refused":

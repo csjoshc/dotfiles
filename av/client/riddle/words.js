@@ -60,6 +60,11 @@ export function sent(count, agentConnected) {
   return agentConnected ? `Sent ${count}. riddle answers at its next turn.` : `Sent ${count}.`;
 }
 
+/** What a full turn that was filed says: it went without the text typed, which is still in the field and has room now. */
+export function sentWithout(count, agentConnected) {
+  return `${sent(count, agentConnected)} The text in the field was left out: add it now.`;
+}
+
 /** Who answers, for the setup bar: "" while the page does not know. */
 export function answers(agentConnected) {
   if (agentConnected === true) return "Answers: at the agent's next turn";

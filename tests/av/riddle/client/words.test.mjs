@@ -83,6 +83,13 @@ describe("the words of the page", () => {
     assert.equal(words.sent(2, null), "Sent 2.");
   });
 
+  it("says of a full turn that was sent that the text in the field was left out", () => {
+    const left = "The text in the field was left out: add it now.";
+    assert.equal(words.sentWithout(50, true), `Sent 50. riddle answers at its next turn. ${left}`);
+    assert.equal(words.sentWithout(50, false), `Filed 50. No agent has this note open; it is answered when one does. ${left}`);
+    assert.equal(words.sentWithout(2, null), `Sent 2. ${left}`);
+  });
+
   it("says who answers, for the setup bar", () => {
     assert.equal(words.answers(true), "Answers: at the agent's next turn");
     assert.equal(words.answers(false), "Answers: no agent has this note open");
