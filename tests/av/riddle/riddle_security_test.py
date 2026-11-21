@@ -210,7 +210,8 @@ def test_a_page_that_is_no_notes_has_no_image_and_no_export(its_page, tmp_path):
 
 
 CALL = {"kind": "riddle", "text": "Riddle this", "args": {"call": "chat"}}
-COMMENT = {"kind": "comment", "text": "say more", "args": {}}
+# A comment that is filed when it is sent alone: one with no lines and no selection is refused as itself.
+COMMENT = {"kind": "comment", "text": "say more", "args": {"lines": "5"}}
 
 
 @pytest.mark.parametrize("layout", ["riddle", "plain"])
@@ -224,9 +225,11 @@ def test_a_riddle_call_is_filed_by_a_notes_turn_and_by_no_other_post(servers, no
     # The post every page files a comment with, asked to file a riddle call.
     status, _, answer = page("POST", f"/p/{signed}/request", body)
 
-    assert status == 400, answer
+    assert (status, answer) == (400, b"a riddle call is filed by a note's turn")
     assert [one.kind for one in threads.Thread(str(file)).requests.values()] == []
     assert not list(tmp_path.glob("*.riddle.json"))
+    # The comment beside the call is one the same post files when the call is not there.
+    assert page("POST", f"/p/{signed}/request", {"requests": [COMMENT]})[0] == 200
 
 
 def reaching(other: Path) -> dict[str, tuple[str, str, Any]]:
