@@ -1,6 +1,7 @@
 """A note or a thoughts file the system will not read or write (routes/riddle.py): each route of the note's page
 and the agent's POST /api/thought answer a refusal of the kind `system`, in a sentence that names the file by
-its name and never by its path, and nothing is written, filed or told. The requests are sent to the in-process
+its name and never by its path, and nothing is written, filed or told. And a turn whose thread is read back
+without a request it just filed is answered and told all the same. The requests are sent to the in-process
 listeners (`servers`, in tests/av/conftest.py). The acts render with the real cmark-gfm and write files under
 tmp_path, so these are not pure."""
 
@@ -19,7 +20,7 @@ from avlib import deliver, render, threads
 from avlib.riddle import acts
 from riddle_acts_support import ASKS, SHOWN
 from riddle_image_routes_test import DRAWN, got
-from riddle_routes_test import PRESS, TURN, asked
+from riddle_routes_test import FIRST, PRESS, SECOND, TURN, WAITING, asked, shows
 from riddle_thought_api_test import post
 from server_support import show
 
@@ -170,3 +171,28 @@ def test_an_error_out_of_the_thoughts_files_write_is_said_of_that_file(error, wh
     assert answers == [refusal, refusal]
     assert not note.with_name("launch.md.riddle.json").exists()
     assert threads.journal_path(str(note)).read_bytes() == b"" and list(told.queue) == []
+
+
+def test_a_turn_whose_thread_is_read_back_without_its_request_is_answered_and_told(note, its_page, monkeypatch):
+    servers, signed, told = its_page
+    filing = deliver.submit_requests
+
+    def torn(subject: str, items: list[dict[str, Any]]) -> dict[str, Any]:
+        """Files the turn, then the line of its first request is cut short in the journal: what a second
+        server that writes during a restart can leave. A read skips such a line."""
+        filed = filing(subject, items)
+        journal = threads.journal_path(subject)
+        first, rest = journal.read_bytes().split(b"\n", 1)
+        journal.write_bytes(first[: len(first) // 2] + b"\n" + rest)
+        return filed
+
+    monkeypatch.setattr(deliver, "submit_requests", torn)
+    status, answer = asked(signed, "POST", "turn", TURN)
+
+    # The thoughts were written by then: the turn is answered, with each request as the delivery filed it
+    # where the thread no longer has it, and the page is told its thoughts.
+    held = [{"id": sent, "kind": "riddle", "status": "held"} for sent in (FIRST, SECOND)]
+    assert status == 200, answer
+    assert (answer["ok"], answer["requests"], answer["thoughts"]) == (True, held, shows(*WAITING))
+    assert list(told.queue)[-1] == ("thoughts", {"thoughts": answer["thoughts"], "rev": answer["rev"]})
+    assert list(threads.Thread(str(note)).requests) == [SECOND]

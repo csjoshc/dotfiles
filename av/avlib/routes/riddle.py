@@ -460,9 +460,14 @@ def turn(row: str, body: dict[str, Any]) -> dict[str, Any]:
             return _refusal(note, refused)
         filed = deliver.submit_requests(subject, requests)
         # The delivery answers each request as it was filed, before the flush that posts it to the
-        # session: one the session was just sent would read as held. The thread is read again.
+        # session: one the session was just sent would read as held. The thread is read again. A
+        # request that read lacks (a second server that writes during a restart can cut its line
+        # short) keeps the status it was filed with: the thoughts are written, and the pages are
+        # still to be told.
         now = threads.Thread(subject).requests
-        filed["requests"] = [{**one, "status": now[one["id"]].status} for one in filed["requests"]]
+        filed["requests"] = [
+            {**one, "status": now[one["id"]].status if one["id"] in now else one["status"]} for one in filed["requests"]
+        ]
         sent = _tell(subject, shown)
     return {"ok": True, **sent, **filed}
 
