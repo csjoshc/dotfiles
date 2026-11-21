@@ -308,7 +308,7 @@ def test_watchdog_names_a_copy_that_is_a_link_into_the_checkout(host: Host, sour
     result = host.run("linux-watchdog")
     assert (result.returncode, result.stderr) == (1, "")
     assert result.stdout.startswith(
-        f"DRIFT    {copy} is a link, and root must run a copy the login account cannot write; "
+        f"DRIFT    {copy} is a link, and root must use a copy the login account cannot write; "
         f"run sudo install -m {'0755' if source.startswith('bin/') else '0644'} {REPO}/{source} {copy}")
     assert len(result.stdout.splitlines()) == 1
 

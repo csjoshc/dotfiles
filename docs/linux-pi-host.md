@@ -21,7 +21,7 @@ What remains is the Rex configuration running on Linux, the `BOM.md` host steps 
 | Credentials | Issued for the Pi only: a fine-grained GitHub token, agent logins made on the Pi, no packs, no vault | No disk encryption, so the Pi can reboot unattended |
 | Host steps | An ordered `BOM.md` section with read-only `dt` checks, not a root script | Same as the Herdr and Rex prerequisites; one-time setup gets no tests |
 | Reboot | The Rex server returns; running agents are lost | No resume policy yet |
-| Self-recovery | Paseo and Rex restart through their user units; an opt-in root timer restarts `tailscaled`, then the Pi, when the tailnet stays down | A headless Pi that leaves the tailnet has no other way back in. See [Tailnet watchdog](./linux-native.md#tailnet-watchdog) |
+| Self-recovery | Paseo and Rex restart through their user units; an opt-in root timer restarts `tailscaled`, then the Pi, when the tailnet stays down; the deadman switch resets a hung or panicked Pi, caps the login user's memory and holds the boot chain back from unattended upgrades | A headless Pi that leaves the tailnet has no other way back in. See [Tailnet watchdog](./linux-native.md#tailnet-watchdog) and [Deadman switch](./linux-native.md#deadman-switch) |
 | Disk failure | A [rebuild from a blank disk](./linux-native.md#rebuild-after-a-disk-failure); nothing on the Pi is backed up | Work that matters is pushed, and credentials are reissued, not restored |
 | Tests on the Pi | Single test files and `test-impact run` are expected to work; one `tests/run.sh --fast` is timed and its failures listed | Four older cores and storage are the limit, not memory. Not measured yet |
 
@@ -47,7 +47,7 @@ Each remaining step is one branch and merges on its own.
    `utils/lib/rex.sh` and `rex_status` write and check app settings only on macOS, behind an explicit check.
    Acceptance: a Linux test beside `tests/bootstrap/rex_setup_test.py`; the watcher and notify-router tests with a Linux input; every Mac Rex test unchanged.
 2. **Host steps, drift checks and docs.**
-   `dt` has five read-only rows: `linux-tailscale`, `linux-rex`, `linux-paseo`, `linux-watchdog` and `linux-host`.
+   `dt` has six read-only rows: `linux-tailscale`, `linux-rex`, `linux-paseo`, `linux-watchdog`, `linux-deadman` and `linux-host`.
    The `BOM.md` host section remains open.
 3. **Acceptance on the Pi**, with the output recorded in the pull request that marks the BOM section verified.
 
@@ -65,13 +65,16 @@ Each gets a command and a check when step 2 writes the section.
 7. Run `paseo daemon set-password` and configure `daemon.listen` on the Tailscale address at port 6767.
    Run `dt setup --no-packages --no-sync` to write and enable `paseo.service`.
    See [Paseo over Tailscale](./linux-native.md#paseo-over-tailscale).
-8. zram.
+8. Memory: zram swap, a memory cap on the login user's slice, and `tailscaled` killed last.
+   Install the [memory guard](./linux-native.md#2-memory-guard) with its `sudo install` commands; `linux-deadman` checks it.
+   Install the [hardware watchdog and panic reboot](./linux-native.md#1-hardware-watchdog-and-panic-reboot) in the same step.
 9. Sign in to Codex, OpenCode and Freebuff on the Pi; `freebuff login` prints a URL to open on another machine.
 10. Pi-only credentials, and the list for a lost Pi: revoke the token, sign out the agent logins, remove the Tailscale node.
     See [Rebuild after a disk failure](./linux-native.md#rebuild-after-a-disk-failure).
 11. `qwen-38 connect <Windows Serve URL>`, then `qwen-38 status`.
-12. Automatic updates: when reboots happen, and that running agents are lost.
-    The [tailnet watchdog](./linux-native.md#tailnet-watchdog) is the other source of unattended reboots; install it with its `sudo install` commands.
+12. Automatic updates: unattended upgrades never reboot the Pi and never install a kernel, firmware or bootloader; those wait for an upgrade and reboot by hand ([no reboot into an untested boot chain](./linux-native.md#4-no-reboot-into-an-untested-boot-chain)).
+    The unattended reboots that remain come from the [tailnet watchdog](./linux-native.md#tailnet-watchdog), the hardware watchdog and a kernel panic; each ends every running agent.
+    Install both with their `sudo install` commands, disable key expiry for the Pi's [node key](./linux-native.md#3-tailscale-node-key), and run [the drill](./linux-native.md#6-the-drill) before leaving the Pi alone.
 13. On each Mac, run `dt remote` to install the Pi's SSH alias.
     The repo's Mac Rex config declares **Pi 400** using that alias.
     See [Rex personal server](./linux-native.md#rex-personal-server) for the endpoint.

@@ -176,11 +176,225 @@ Limits:
 - An outage of the Tailscale control plane, the router or the uplink looks the same as a fault on the host, so the host restarts at the intervals above until the tailnet is back.
 - A machine so starved that its checks come more than 5 minutes apart begins a fresh outage at each one and is never rebooted.
 - A machine that hangs hard does not run the timer.
-  A hardware watchdog (`RuntimeWatchdogSec=` in systemd) covers that case and is not set up here.
+  The hardware watchdog in the [deadman switch](#deadman-switch) covers that case.
 - A root filesystem that cannot be written keeps the wait at 15 minutes, because the count of reboots is not saved.
 - The watchdog was added after a crash was reported when a new Freebuff terminal was started through Paseo.
   What crashed and why is not known: the Pi could not be reached to read its journal.
-  If the cause was memory, swap or zram (host step 8 in [always-on Pi agent host](./linux-pi-host.md#host-steps-for-bommd)) is the fix for the cause; the watchdog and the restart policies only bring services back.
+  If the cause was memory, the [memory guard](#2-memory-guard) is the fix for the cause; the watchdog and the restart policies only bring services back.
+
+## Deadman switch
+
+The restart policies and the [tailnet watchdog](#tailnet-watchdog) need a system that still runs.
+The deadman switch covers the rest: a host that hangs, panics, runs out of memory, loses its node key, or reboots into a kernel nobody has booted.
+These are standing settings for an always-on headless host; there is no mode to switch on before a trip.
+
+| Failure | What recovers from it | Slice |
+|---|---|---|
+| Paseo or Rex exits | systemd starts it again | [Paseo](#paseo-over-tailscale), [Rex](#rex-personal-server) |
+| The tailnet stays down while the system runs | `tailscaled` is restarted after 5 minutes and the machine after 15 | [Tailnet watchdog](#tailnet-watchdog) |
+| PID 1 or the kernel stops running | The hardware watchdog resets the board within 15 seconds | [1](#1-hardware-watchdog-and-panic-reboot) |
+| The kernel panics or hits an oops | The kernel reboots after 10 seconds | [1](#1-hardware-watchdog-and-panic-reboot) |
+| A runaway agent takes all the memory | The kernel kills it inside the login user's slice; system services and `tailscaled` keep their memory | [2](#2-memory-guard) |
+| The Tailscale node key expires | Nothing remote: `dt` reports a key that has an expiry date while it can still be turned off | [3](#3-tailscale-node-key) |
+| An unattended upgrade installs a kernel that does not boot | It installs none: the kernel and the boot chain wait for an upgrade by hand | [4](#4-no-reboot-into-an-untested-boot-chain) |
+| Boot hangs before systemd, or Tailscale itself is broken | A power cycle through a smart plug | [5](#5-a-way-in-that-is-not-tailscale) |
+| The boot disk dies, or what is on it no longer boots | Nothing remote: [rebuild](#rebuild-after-a-disk-failure) | none |
+
+Each slice stands alone: the files the host gets, the commands that install them, what `dt` checks, and its limits.
+Root must not load a file the login account can write, so every file is a root-owned copy made with `sudo install`, never a link into the checkout.
+The `linux-deadman` row in `dt` appears once any one of these files is installed, so a host with half of them shows what is left.
+For each file it reports a missing copy, a copy that differs from the repo after a pull or is a link, and a setting that is not in effect, each with the command that repairs it.
+None of this has run on the Pi.
+Real systemd in a container showed what a container can: the watchdog interval PID 1 reports, the memory cap killing a runaway process, the apt configuration and `tailscaled`'s score.
+A container has no watchdog device, no zram and no kernel of its own to panic, so [the drill](#6-the-drill) is the list of what to prove on the board.
+
+### 1. Hardware watchdog and panic reboot
+
+```sh
+sudo install -D -m 0644 ~/dotfiles/config/systemd/system.conf.d/dotfiles-deadman.conf /etc/systemd/system.conf.d/dotfiles-deadman.conf
+sudo systemctl daemon-reexec
+sudo install -D -m 0644 ~/dotfiles/config/sysctl.d/90-dotfiles-deadman.conf /etc/sysctl.d/90-dotfiles-deadman.conf
+sudo sysctl --system
+```
+
+`RuntimeWatchdogSec=15s` makes PID 1 open `/dev/watchdog0` and ping it at least every 7.5 seconds.
+When the pings stop, because PID 1 or the kernel under it no longer runs, the watchdog chip resets the board.
+The Pi's chip counts 20 bits of 1/65536 second, just under 16 seconds.
+The kernel driver (`drivers/watchdog/bcm2835_wdt.c`, read in Linux 6.8, in the Raspberry Pi 6.12 tree and in mainline) declares that as the longest hardware heartbeat and 15 seconds as the default timeout.
+A longer interval would be accepted too, with the kernel pinging the chip in between; 15 seconds keeps the whole interval in the chip and the reset quick.
+The driver is built into Ubuntu's Raspberry Pi kernels (`CONFIG_BCM2835_WDT=y` in 6.8.0-1068-raspi and 7.0.0-1023-raspi), so the device is expected to exist with no further setup.
+
+`kernel.panic = 10` makes a kernel that panics reboot after 10 seconds, and `kernel.panic_on_oops = 1` makes an oops count as a panic.
+Ubuntu's kernels are built to halt on a panic until someone pulls the plug (`CONFIG_PANIC_TIMEOUT=0`) and to carry on after an oops.
+
+`systemctl daemon-reexec` starts PID 1 again in place, with every service left running, and makes it read `system.conf.d`; on systemd 255 and 259 it reported the interval right after.
+`sysctl --system` applies every sysctl file at once; at boot `systemd-sysctl` does the same.
+The row reports a PID 1 with no watchdog interval, a missing `/dev/watchdog0`, and a `kernel.panic` of 0 or a `kernel.panic_on_oops` that is off.
+
+Limits:
+
+- A watchdog reset is a power cut for everything that runs: agents and terminals are lost and nothing is shut down cleanly.
+- A boot that hangs before systemd starts is not covered, because nothing pings the watchdog yet and nothing has armed it.
+- A PID 1 that load alone stalls for 15 seconds is reset as well. If that happens, a longer interval is possible, because the kernel pings the chip itself in between.
+- systemd reports the interval it was given even on a machine with no watchdog device, which is why the row also looks for the device.
+
+### 2. Memory guard
+
+```sh
+sudo apt-get install -y systemd-zram-generator
+sudo install -D -m 0644 ~/dotfiles/config/systemd/zram-generator.conf /etc/systemd/zram-generator.conf
+sudo systemctl daemon-reload
+sudo systemctl start systemd-zram-setup@zram0.service
+sudo install -D -m 0644 ~/dotfiles/config/systemd/system/user-.slice.d/dotfiles-deadman.conf /etc/systemd/system/user-.slice.d/dotfiles-deadman.conf
+sudo systemctl daemon-reload
+sudo install -D -m 0644 ~/dotfiles/config/systemd/system/tailscaled.service.d/dotfiles-deadman.conf /etc/systemd/system/tailscaled.service.d/dotfiles-deadman.conf
+sudo systemctl daemon-reload
+sudo systemctl restart tailscaled
+```
+
+Three files, each useful without the others.
+
+`zram-size = ram / 2` gives the host compressed swap in RAM through `systemd-zram-generator`, so idle memory is squeezed before anything is killed.
+The size is a ceiling on what is stored before compression, and an empty device costs nothing.
+The `zram` module is in `linux-modules-<version>-raspi`, which the kernel image depends on, in Ubuntu 24.04 (6.8.0-1068-raspi) and 26.04 (7.0.0-1023-raspi); neither release has a `linux-modules-extra` package for the Raspberry Pi kernel.
+On a generic arm64 kernel in 24.04 the module is in `linux-modules-extra-<version>-generic`.
+If the start fails with a missing module, `journalctl -u systemd-zram-setup@zram0.service` says so.
+
+The drop-in for `user-.slice` caps every login user's slice: all of that user's sessions, `tmux`, Paseo, Rex and every agent together.
+With `MemoryMax=75%` the kernel kills the largest process inside the slice once the slice holds three quarters of the RAM and cannot give any back.
+`MemorySwapMax=400M` bounds how much of the slice may sit in swap.
+The kill happens inside the slice, so system services, `sshd` and `tailscaled` are never candidates.
+`daemon-reload` puts the cap on slices that already exist, with no logout.
+There is no `MemoryHigh` on purpose.
+Above that line the kernel slows every process in the slice instead of killing one, and the kernel's own documentation wants a second program watching the slice to act on that; none runs here.
+Measured in a container on Linux 7.0 with 2 GiB as the RAM and a process that takes memory as fast as it can: with `MemoryHigh` at 65% it was killed after 243 seconds, and until then another process in the same slice needed up to 7.5 seconds to start a command; without it the process was killed after 6 seconds and nothing else in the slice slowed down.
+A system service outside the slice kept its half-second beat in both runs.
+
+`OOMScoreAdjust=-900` makes `tailscaled` the last process the kernel kills when the whole machine, not one slice, is out of memory.
+The score is set when the process starts, so the drop-in needs the restart.
+The restart ends every Tailscale SSH session, including the one it is typed in; systemd finishes it anyway and the host is back on the tailnet a few seconds later.
+
+The sums, for the 3.7 GiB (3789 MiB) a 4 GB Pi 400 has to use:
+
+| What | MiB |
+|---|---|
+| The user slice at `MemoryMax=75%` | 2842 |
+| Its swap at `MemorySwapMax=400M`, held in zram, if none of it compresses | 400 |
+| Left for the kernel and the system services | 547 |
+
+Swapped pages live in zram, which is RAM outside the slice's cap, so the slice can take up its cap plus the compressed size of its swap.
+At 3 to 1, a usual ratio for process memory, the 400 MiB cost 133 MiB and 814 MiB are left.
+With a swap bound of 1 GiB the same sums leave 606 MiB at 3 to 1, 435 MiB at 2 to 1 and nothing when the memory does not compress, which is why the bound is 400 MiB: the floor must not depend on what a runaway process holds.
+
+The row reports a host without the generator package, a `/dev/zram0` that is not active swap, a user slice without a memory cap, and a running `tailscaled` whose score is not the one in the drop-in.
+
+Limits:
+
+- The cap is per login user, so two users logged in at once can take twice as much. The Pi has one.
+- Everything the user runs shares the cap. The kernel kills the process that holds the most memory in the slice, which is the runaway one, but an agent doing honest work can be the largest.
+- System services have no cap. One of them running away ends with the kernel's machine-wide killer, which takes `tailscaled` last.
+- The percentages are of installed RAM, so the same file fits a host with more memory.
+
+### 3. Tailscale node key
+
+A node whose key expires drops off the tailnet until someone signs it in again, and the tailnet watchdog leaves a signed-out node alone on purpose, because a reboot does not fix it.
+There is nothing to install.
+The row reports a node key that has an expiry date, with the date; the repair is to disable key expiry for this machine at https://login.tailscale.com/admin/machines.
+It reads `.Self.KeyExpiry` in `tailscale status --json`, which the Tailscale client leaves out for a key that does not expire (`ipn/ipnstate/ipnstate.go` and `ipn/ipnlocal/local.go` in its source).
+The check was tested against a stand-in for that output, not the real command, so confirm the field on the host:
+
+```sh
+tailscale status --json | jq '.Self.KeyExpiry'
+```
+
+Expect a date in quotes while the key can expire and `null` once expiry is disabled.
+
+Limits:
+
+- The row shows only when a deadman file is installed and someone runs `dt`; nothing sends a notice.
+- A key that already expired cannot be fixed from afar: the host needs `tailscale up` typed on it.
+
+### 4. No reboot into an untested boot chain
+
+```sh
+sudo install -D -m 0644 ~/dotfiles/config/apt/apt.conf.d/52dotfiles-deadman /etc/apt/apt.conf.d/52dotfiles-deadman
+```
+
+A reboot by a watchdog must come back on the kernel and firmware the owner last booted by hand.
+`Unattended-Upgrade::Automatic-Reboot "false";` keeps unattended upgrades from rebooting the machine.
+`Unattended-Upgrade::Package-Blacklist` holds back every package whose name starts with one of these, and any upgrade that would pull one in:
+
+- Kernel images, modules and headers: `linux-image-`, `linux-modules-`, `linux-main-modules-`, `linux-headers-`, and the packages that pull in a new kernel, `linux-raspi`, `linux-generic` and `linux-virtual`.
+- Firmware: `linux-firmware`, which covers `linux-firmware-raspi`, and the Pi's bootloader EEPROM, `rpi-eeprom`.
+- What writes or loads the boot files: `flash-kernel`, `piboot-try`, `u-boot-`, `grub`, `shim`, `initramfs-tools` and `dracut`.
+
+The names are from the Ubuntu 24.04 and 26.04 arm64 package indexes.
+The file takes effect when it is installed: apt reads it on the next run, and the name sorts after `50unattended-upgrades`.
+The row reads `apt-config dump` and reports an `Automatic-Reboot` that is not `false` or a held name that is missing, either of which means another apt file overrides this one.
+`sudo unattended-upgrade --dry-run -d` lists what the next run would upgrade and what it skips.
+
+The cost is that kernel and firmware security fixes wait until the owner installs them, near the machine:
+
+```sh
+sudo apt update
+sudo apt full-upgrade
+sudo reboot
+```
+
+Then confirm from another machine that the host is back on the tailnet before leaving it.
+
+Limits:
+
+- Only unattended upgrades are held. `apt upgrade` typed by a person or an agent installs a new kernel, which the next reboot uses.
+- Other packages still rebuild the initramfs of the installed kernel when they are upgraded, so a reboot can load a rebuilt initramfs around the same kernel.
+
+### 5. A way in that is not Tailscale
+
+Every slice above is software on the Pi.
+Put the Pi's power supply on a smart plug that a phone can switch from outside the house, and set the plug to come back on after its own power cut.
+Switching it off and on power-cycles the board, and the Pi starts by itself when power returns.
+That covers what nothing else here does: a boot that hangs before systemd starts, a kernel hang the watchdog missed, a shutdown that never finishes, and a `tailscaled` that is broken while the rest runs.
+It does not cover a boot disk that no longer boots, an expired node key, or a home network that is down, since the plug needs that network too.
+A power cut by plug is as unclean as a watchdog reset, so it is the last resort after the tailnet watchdog had its 15 minutes.
+
+### 6. The drill
+
+Run this on the Pi before a trip, with someone next to it, in this order.
+Start with `dt` showing no problem in `linux-deadman`, `linux-watchdog`, `linux-tailscale`, `linux-paseo` and `linux-rex`.
+After each step wait for the host to answer `ssh pi-400 uptime` from another machine before the next one.
+No step has been run on the board yet; the times are what the settings say, not measurements.
+
+1. **Power cut.** Not yet run on the board.
+   Switch the smart plug off, wait 10 seconds, switch it on.
+   The Pi must boot with no key pressed and answer Tailscale SSH within a few minutes.
+   Confirm with `uptime` (up for minutes), `systemctl --user is-active paseo.service rex.socket`, and `dt` with no problem.
+2. **`tailscaled` killed.** Not yet run on the board.
+   Run `sudo systemctl kill -s KILL tailscaled`.
+   The SSH session drops; systemd starts `tailscaled` again and a new session opens within a minute.
+   Confirm with `systemctl show tailscaled -p NRestarts` (one more than before) and `cat /proc/$(systemctl show tailscaled -p MainPID --value)/oom_score_adj` (prints `-900`).
+3. **The tailnet down for 15 minutes.** Not yet run on the board.
+   Run `sudo systemctl mask --runtime --now tailscaled`, which stops it and keeps the watchdog's restart from bringing it back; the mask is gone after a reboot.
+   The host is unreachable, so watch from the console or wait: the tailnet watchdog must reboot the Pi 15 to 16 minutes later, and it must answer Tailscale SSH again after that boot.
+   Confirm with `journalctl -b -1 -u dotfiles-tailnet-watchdog.service | tail -n 3` (the last line ends in `rebooting`).
+4. **Paseo killed.** Not yet run on the board.
+   Run `systemctl --user kill -s KILL paseo.service`.
+   systemd must start it again 10 seconds later.
+   Confirm with `systemctl --user show paseo.service -p ActiveState -p NRestarts` and by reconnecting from the phone.
+5. **Memory exhausted inside the user slice.** Not yet run on the board.
+   Run `systemd-run --user --unit=deadman-hog python3 -c 'import os, itertools; held = [os.urandom(8 << 20) for _ in itertools.count()]'`, which holds memory that does not compress.
+   Open a second SSH session while it runs: it must answer.
+   The kernel must kill the hog within two minutes, and Paseo, Rex and `tailscaled` must still run.
+   Confirm with `systemctl --user show deadman-hog.service -p Result` (`oom-kill`), `systemctl is-active tailscaled`, and `systemctl --user reset-failed deadman-hog.service` to clear it.
+6. **Kernel panic.** Not yet run on the board.
+   Run `echo c | sudo tee /proc/sysrq-trigger`.
+   The session freezes, the kernel reboots 10 seconds later, and the host must answer Tailscale SSH after the boot.
+   Confirm with `uptime` and `journalctl --list-boots | tail -n 2` (a new boot that the old one did not shut down for).
+7. **PID 1 frozen.** Not yet run on the board.
+   Run `echo 1 | sudo tee /sys/fs/cgroup/init.scope/cgroup.freeze`, which stops PID 1 so that nothing pings the watchdog.
+   The board must reset within 15 seconds with no shutdown, boot, and answer Tailscale SSH.
+   Confirm with `uptime`; a board that is still up after a minute has no working watchdog, and `echo 0 | sudo tee /sys/fs/cgroup/init.scope/cgroup.freeze` lets PID 1 run again.
+
+What still cannot be recovered from afar: a boot that fails every time, a dead disk, a node key that expired unseen, and a home network or power that stays down.
 
 ## Resume the same interactive job in both frontends
 

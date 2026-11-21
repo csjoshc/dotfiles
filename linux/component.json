@@ -104,6 +104,22 @@
    }
   },
   {
+   "id": "linux-deadman",
+   "title": "Deadman switch: watchdog, memory guard, node key, upgrades",
+   "platforms": [
+    "linux"
+   ],
+   "owns": [],
+   "installed": "linux-deadman-installed",
+   "check": "linux-deadman",
+   "apply": null,
+   "activate": {
+    "kind": "none",
+    "safe": true,
+    "hint": "run the command each line prints; the slices are in docs/linux-native.md, Deadman switch"
+   }
+  },
+  {
    "id": "herdr-runtime",
    "title": "Herdr Linux runtime (manual prerequisite)",
    "platforms": [
