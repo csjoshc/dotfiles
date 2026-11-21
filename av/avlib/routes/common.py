@@ -42,8 +42,12 @@ MIME = {
 
 def _file_in(root: Path, rel: str) -> Path | None:
     """The file a URL path names under `root`, for every listener that serves files: it must resolve
-    to inside the root, so a symlink that leaves it is refused, be a file, and have no dot-file in its path."""
-    target = (root / urllib.parse.unquote(rel)).resolve()
+    to inside the root, so a symlink that leaves it is refused, be a file, and have no dot-file in its path.
+    A NUL byte names no file, and resolving a path that holds one raises."""
+    name = urllib.parse.unquote(rel)
+    if "\0" in name:
+        return None
+    target = (root / name).resolve()
     if not str(target).startswith(str(root.resolve()) + "/") or not target.is_file():
         return None
     if any(part.startswith(".") for part in target.relative_to(root.resolve()).parts):
