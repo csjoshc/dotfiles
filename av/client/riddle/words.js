@@ -101,6 +101,11 @@ export function targetGone() {
   return "The thought you were replying to is gone. Your next message is on the whole note.";
 }
 
+/** What the bar says of the thoughts riddle answered outside the window: how many the owner has not seen yet. */
+export function fresh(count) {
+  return count === 1 ? "1 new thought" : `${counted(count)} new thoughts`;
+}
+
 /** Why av would refuse a draft's text. */
 export function textOver(limit) {
   return `This message is over ${counted(limit)} characters. Shorten it.`;

@@ -1,6 +1,6 @@
-// The list of the page's store that lives only as long as the page: `shown`, the dismissed thoughts
-// still drawn as cards because riddle declined them while the page watched. The rest of the store
-// is in state.test.mjs.
+// The two lists of the page's store that live only as long as the page: `shown`, the dismissed
+// thoughts still drawn as cards because riddle declined them while the page watched, and `fresh`,
+// the thoughts riddle answered outside the window. The rest of the store is in state.test.mjs.
 // Every state and action handed to the reducer here is frozen all the way down, so a reducer that
 // wrote into either would throw.
 import assert from "node:assert/strict";
@@ -123,5 +123,45 @@ describe("the calls riddle declined while the page watched", () => {
 
     assert.deepEqual(told, [[[1], []]]);
     assert.deepEqual(first.shown, []);
+  });
+});
+
+describe("the thoughts riddle answered outside the window", () => {
+  const HELD = { thoughts: [thought(1), thought(2), thought(3)] };
+
+  it("are listed once each, in the order they came", () => {
+    const first = after(HELD, { type: "fresh", id: 2 });
+    const second = reduce(first, frozen({ type: "fresh", id: 1 }));
+
+    assert.deepEqual([first.fresh, second.fresh], [[2], [2, 1]]);
+    // Said again of one that is listed, the state is the one given.
+    assert.equal(reduce(second, frozen({ type: "fresh", id: 2 })), second);
+  });
+
+  it("are only thoughts that have a card: one the page holds, not dismissed unless it is still shown", () => {
+    const pressed = thought(4, [], { state: "dismissed" });
+    const state = frozen({ ...initial(), thoughts: [thought(1), pressed, declined(5)], shown: [5] });
+
+    assert.equal(reduce(state, { type: "fresh", id: 9 }), state);
+    assert.equal(reduce(state, { type: "fresh", id: 4 }), state);
+    assert.deepEqual(reduce(state, { type: "fresh", id: 5 }).fresh, [5]);
+  });
+
+  it("leave the list when the owner has seen them", () => {
+    const state = frozen({ ...initial(), ...HELD, fresh: [2, 1] });
+
+    assert.deepEqual(reduce(state, { type: "seen", id: 2 }).fresh, [1]);
+    assert.equal(reduce(state, { type: "seen", id: 3 }), state);
+  });
+
+  it("leave the list when thoughts arrive without them, or with them dismissed", () => {
+    const held = { thoughts: [thought(1), waiting(2), thought(3), waiting(4)], fresh: [1, 2, 3, 4] };
+    // The first left the file, the owner dismissed the second by a press, riddle declined the fourth.
+    const pressed = thought(2, [asked("r2")], { state: "dismissed" });
+    const next = after(held, { type: "thoughts", thoughts: [pressed, thought(3), declined(4)], rev: "r2" });
+
+    assert.deepEqual([next.fresh, next.shown], [[3, 4], [4]]);
+    // The declined one is fresh while its card stays, and no longer once the card is put away.
+    assert.deepEqual(reduce(next, frozen({ type: "unshow", id: 4 })).fresh, [3]);
   });
 });

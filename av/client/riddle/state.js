@@ -24,6 +24,8 @@
 //   lit             the id of the thought whose passage is lit, or null
 //   shown           the ids of the dismissed thoughts still drawn as cards: those riddle declined
 //                   while this page watched. Never kept: at the next load they are dismissed only
+//   fresh           the ids of the thoughts riddle answered while their card was outside the
+//                   window, in the order they came, until the owner has seen each. Never kept
 //
 // Thoughts come from live events (`thoughts`, `doc`) and from the answers to the page's own requests
 // (`loaded`, `sent`, `pressed`). A live event that arrives while a request is under way is newer
@@ -50,7 +52,7 @@ const NO_ALERT = Object.freeze({ alert: "", alertOf: "" });
 export function initial() {
   return {
     layout: "riddle", thoughts: [], rev: "", gen: 0, drawn: 0, setup: null, said: "", agentConnected: null,
-    target: NOTE, drafts: [], sending: false, ...NO_ALERT, status: "", undo: null, lit: null, shown: [],
+    target: NOTE, drafts: [], sending: false, ...NO_ALERT, status: "", undo: null, lit: null, shown: [], fresh: [],
   };
 }
 
@@ -121,12 +123,13 @@ function targetKept(held) {
   return held.kind === "passage" && texts && quote.trim() !== "" ? { kind: "passage", quote, prefix, suffix, lines } : null;
 }
 
-// What is left of the drafts and the bar's target when only the thoughts in `there` can be replied
-// to. A bar that pointed at a thought that is not there points at the whole note, and the status
-// says so after what the action itself `said`.
+// What is left of the fresh ids, the drafts and the bar's target when only the thoughts in `there`
+// can be replied to. A bar that pointed at a thought that is not there points at the whole note,
+// and the status says so after what the action itself `said`.
 function leftBy(state, there, drafts = state.drafts, said = "") {
   const lost = state.target.kind === "thought" && !there.has(state.target.id);
   return {
+    fresh: state.fresh.filter((id) => there.has(id)),
     drafts: marked(drafts, there),
     ...(lost && { target: NOTE, status: [said, words.targetGone()].filter(Boolean).join(" ") }),
   };
@@ -260,6 +263,12 @@ export function reduce(state, action) {
       const shown = state.shown.filter((id) => id !== action.id);
       return put(state, { shown, ...leftBy(state, thereIn(state.thoughts, shown)) });
     }
+    case "fresh":
+      // Once, and only of a thought that has a card.
+      if (state.fresh.includes(action.id) || !thereIn(state.thoughts, state.shown).has(action.id)) return state;
+      return put(state, { fresh: [...state.fresh, action.id] });
+    case "seen":
+      return put(state, { fresh: state.fresh.filter((id) => id !== action.id) });
     case "say":
       return put(state, { status: action.status });
     default:

@@ -1,6 +1,7 @@
 // The thought cards of a riddle note's margin, drawn alone: the card of a call riddle declined, which
-// stays in the margin until the next load. What every other card shows is in Cards.test.jsx, what a
-// press does in Cards2.test.jsx, and where the cards stand in Cards3.test.jsx.
+// stays in the margin until the next load, and what the margin tells the page of an answer whose card
+// stands outside the window. What every other card shows is in Cards.test.jsx, what a press does in
+// Cards2.test.jsx, and where the cards stand in Cards3.test.jsx.
 import { act, within } from "@testing-library/react";
 
 import { Cards } from "./Cards.jsx";
@@ -106,5 +107,110 @@ describe("the card of a call riddle declined", () => {
     const [card] = cards(container);
     expect([lines(card), states(card), buttons(card)]).toEqual([["You: Draw", "riddle: Nothing to add.", "You: Draw it anyway"], ["Waiting for riddle"], OPEN]);
     expect(store.get().shown).toEqual([]);
+  });
+});
+
+describe("an answer whose card is outside the window", () => {
+  const ANSWER = message({ text: "Which list is crossed?" });
+  const OTHER = thought({ id: 3, lines: "3", quote: "two-word query", messages: [call({ request: "r3", waiting: true })] });
+  const answered = (waiting) => ({ ...waiting, waiting: false, messages: [{ ...waiting.messages[0], waiting: undefined }, ANSWER] });
+  // Nothing is laid out here: the test says where each box is, by the first selector an element matches.
+  // The window is 768 high.
+  const measured = (boxes) => vi.spyOn(Element.prototype, "getBoundingClientRect").mockImplementation(function measure() {
+    const { top = 0, height = 0 } = Object.entries(boxes).find(([selector]) => this.matches(selector))?.[1] ?? {};
+    return { top, height, bottom: top + height, left: 0, right: 0, width: 0 };
+  });
+  const BELOW = { top: 900, height: 80 };
+  // The two bars that stand over the page: the setup bar down to 40, the message bar from 700.
+  const bars = () => {
+    for (const id of ["rd-setup", "rd-bar"]) document.body.appendChild(document.createElement("div")).id = id;
+    return { "#rd-setup": { top: 0, height: 40 }, "#rd-bar": { top: 700, height: 68 } };
+  };
+  // The browser's watcher of what is in the window, stood in for: the test says what came into it.
+  function watchers() {
+    const made = [];
+    vi.stubGlobal("IntersectionObserver", class {
+      constructor(told, options) {
+        Object.assign(this, { told, options, watched: [], stopped: false });
+        made.push(this);
+      }
+
+      observe(target) {
+        this.watched.push(target);
+      }
+
+      disconnect() {
+        this.stopped = true;
+      }
+    });
+    return made;
+  }
+
+  it("is told to the page as fresh, in the order of the thoughts, and one whose card is in the window is not", () => {
+    watchers();
+    measured({ '[data-thought="1"]': BELOW, '[data-thought="2"]': { top: 300, height: 80 }, '[data-thought="3"]': BELOW });
+    const { store } = draw([WAITING, WHOLE, OTHER]);
+
+    // riddle answers the two calls and adds to the thought on the whole note, all in one arrival.
+    arrive(store, [answered(WAITING), { ...WHOLE, messages: [...WHOLE.messages, ANSWER] }, answered(OTHER)]);
+
+    expect(store.get().fresh).toEqual([1, 3]);
+  });
+
+  it.each([
+    ["under the message bar", { top: 710, height: 50 }, [1]],
+    ["behind the setup bar", { top: -50, height: 80 }, [1]],
+    ["partly over the message bar", { top: 690, height: 80 }, []],
+    ["partly under the setup bar", { top: -50, height: 100 }, []],
+  ])("counts the bars: a card %s is fresh or not as it shows between them", (_, box, fresh) => {
+    watchers();
+    measured({ ...bars(), '[data-thought="1"]': box });
+    const { store } = draw([WAITING]);
+
+    arrive(store, [answered(WAITING)]);
+
+    expect(store.get().fresh).toEqual(fresh);
+  });
+
+  it("is not said of what is no answer: the thoughts a load brought, and a call of the owner's own", () => {
+    watchers();
+    measured({ ".rd-card": BELOW });
+    const { store } = renderView(Cards, { note: NOTE });
+
+    act(() => store.send({ type: "loaded", gen: 0, layout: "riddle", thoughts: [thought()], rev: "r1", setup: SETUP }));
+    arrive(store, [thought(), OTHER]);
+
+    expect(store.get().fresh).toEqual([]);
+  });
+
+  it("is fresh too when riddle declined the call: its card is still there", async () => {
+    watchers();
+    measured({ ".rd-card": BELOW });
+    const { store, user, getByRole } = draw([WAITING]);
+
+    arrive(store, [DECLINED]);
+    expect(store.get().fresh).toEqual([1]);
+
+    await user.click(getByRole("button", { name: "Hide" }));
+    expect(store.get().fresh).toEqual([]);
+  });
+
+  it("is seen when its card comes between the bars: the fresh cards are watched until then", () => {
+    const made = watchers();
+    measured({ ...bars(), ".rd-card": BELOW });
+    const { store, container } = draw([WAITING, OTHER]);
+    expect(made).toEqual([]);
+
+    arrive(store, [answered(WAITING), OTHER]);
+    const [card] = cards(container).filter((one) => one.dataset.thought === "1");
+    // One watcher of the one fresh card, in the window less the room the two bars take.
+    expect(made.map((watcher) => [watcher.watched, watcher.options, watcher.stopped])).toEqual([[[card], { rootMargin: "-40px 0px -68px 0px" }, false]]);
+
+    act(() => made[0].told([{ target: card, isIntersecting: false }]));
+    expect(store.get().fresh).toEqual([1]);
+    act(() => made[0].told([{ target: card, isIntersecting: true }]));
+
+    expect(store.get().fresh).toEqual([]);
+    expect([made.length, made[0].stopped]).toEqual([1, true]);
   });
 });

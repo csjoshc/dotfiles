@@ -27,6 +27,19 @@ const dismissedCount = (count) => `${count} dismissed`;
 
 // From this width the margin stands beside the note, as the frame's stylesheet has it.
 const WIDE = "(min-width: 1000px)";
+// The two bars that stand over the page, by the ids of their regions.
+const SETUP = "rd-setup";
+const BAR = "rd-bar";
+
+const cardOf = (list, id) => list.querySelector(`:scope > .rd-card[data-thought="${id}"]`);
+
+// The part of the window no bar covers, as its top and bottom edge: a card is read under the setup
+// bar and over the message bar.
+function uncovered() {
+  const top = document.getElementById(SETUP)?.getBoundingClientRect().bottom ?? 0;
+  const bottom = document.getElementById(BAR)?.getBoundingClientRect().top ?? innerHeight;
+  return { top: Math.max(0, top), bottom: Math.min(innerHeight, bottom) };
+}
 
 // Where the keyboard goes when a press is over and the focus was left on the page's body: a button
 // gives up the focus while it is disabled, and for good when it is taken away. `from` is what the
@@ -220,7 +233,7 @@ const byRiddle = (thought) => thought.messages.filter((message) => message.by ==
 export function Cards() {
   const { store } = usePage();
   const state = useRiddle();
-  const { thoughts, undo } = state;
+  const { thoughts, undo, fresh } = state;
   const [busy, press] = usePress();
   const list = useRef(null);
   // The cards' ids in the order of their passages: measured on the page, so held from one drawing to the next.
@@ -260,19 +273,41 @@ export function Cards() {
   }, [arrange, observer]);
 
   // An answer of riddle's is said in words, once, and the focus stays where it is. The first
-  // thoughts the page is given are no answer, so the thoughts are compared from those on.
+  // thoughts the page is given are no answer, so the thoughts are compared from those on. One
+  // whose card stands outside the window is fresh: the bar, which is always in view, tells of it.
   const before = useRef(null);
   useEffect(() => {
     const held = before.current;
     if (held || read) before.current = thoughts;
     if (!held) return;
     const was = new Map(held.map((thought) => [thought.id, thought]));
-    const answered = thoughts.find((thought) => {
+    const answered = thoughts.filter((thought) => {
       const old = was.get(thought.id);
       return (old?.waiting && !thought.waiting) || byRiddle(thought) > (old ? byRiddle(old) : 0);
     });
-    if (answered) setTold((last) => ({ count: last.count + 1, said: ANSWERED + words.about(answered) }));
-  }, [thoughts, read]);
+    if (!answered.length) return;
+    setTold((last) => ({ count: last.count + 1, said: ANSWERED + words.about(answered[0]) }));
+    const { top, bottom } = uncovered();
+    for (const { id } of answered) {
+      const box = cardOf(list.current, id)?.getBoundingClientRect();
+      if (box && (box.bottom < top || box.top > bottom)) store.send({ type: "fresh", id });
+    }
+  }, [store, thoughts, read]);
+
+  // A fresh card that comes into the window was seen: the page was scrolled to it, or what stood
+  // over it left. The bars are measured as each list of fresh cards begins to be watched.
+  useEffect(() => {
+    if (!fresh.length) return undefined;
+    const { top, bottom } = uncovered();
+    const seen = new IntersectionObserver((entries) => {
+      for (const entry of entries) if (entry.isIntersecting) store.send({ type: "seen", id: Number(entry.target.dataset.thought) });
+    }, { rootMargin: `${-top}px 0px ${bottom - innerHeight}px 0px` });
+    for (const id of fresh) {
+      const card = cardOf(list.current, id);
+      if (card) seen.observe(card);
+    }
+    return () => seen.disconnect();
+  }, [store, fresh]);
 
   // A dismissed thought the page still shows is a card, and is not among the dismissed.
   const carded = (thought) => thought.state !== "dismissed" || state.shown.includes(thought.id);

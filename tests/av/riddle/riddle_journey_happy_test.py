@@ -261,7 +261,6 @@ def test_a_thought_riddle_says_unasked_shows_with_no_reload_and_show_passage_scr
     assert owner.marked(riddle, one, INDEX)
 
 
-@pytest.mark.xfail(strict=True, reason="bug: a thought that arrives outside the window is said only to a screen reader; a line at the bar should say '1 new thought' and a press on it scroll to the card")
 def test_a_thought_that_arrives_outside_the_window_is_told_at_the_bar_and_a_press_scrolls_to_it(riddle):
     riddle.note.write_text(LONG_NOTE)
     owner.start(riddle)
