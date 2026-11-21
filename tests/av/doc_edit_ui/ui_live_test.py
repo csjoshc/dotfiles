@@ -175,6 +175,44 @@ def test_a_box_whose_lines_change_on_disk_shows_both_texts_and_writes_nothing_un
     assert on_disk() == written.encode()
 
 
+def test_use_the_text_on_disk_writes_nothing(doc, page, agent_writes, on_disk, wait_for_rev):
+    watch_saves(page)
+    edit_on(page)
+    change_the_first_paragraph(page)
+
+    # An agent rewrites lines 6 and 7 while my box is open on them: the box shows the text on
+    # disk beside mine and offers the two choices.
+    written = plan(THEIRS, LAST)
+    wait_for_rev(agent_writes(written))
+    wait_for(lambda: box(page).get("disk") == THEIRS, "the box to show the text on disk")
+    assert box(page)["choices"] == {
+        "av-edit-replace": "Replace the text on disk",
+        "av-edit-use-disk": "Use the text on disk",
+    }
+
+    # I take the text on disk: the box goes on open holding the disk's text as my draft (a clean
+    # box, Save live, no choices), and no save was ever posted.
+    page("click", "#av-edit-use-disk")
+    wait_for(
+        lambda: box(page).get("mine") == THEIRS and not box(page).get("said"),
+        "the box to hold the text on disk",
+    )
+    assert seen(page) == {
+        "notice": None,
+        "box": {
+            "names": "Source of lines 6-7 of plan.md",
+            "mine": THEIRS,
+            "said": None,
+            "disk": None,
+            "save": "Save",
+            "saveDisabled": False,
+            "choices": {},
+        },
+    }
+    assert saves(page) == [0, 0]
+    assert on_disk() == written.encode()
+
+
 # The id of the element that has the keyboard, and where the caret of the box's field is.
 TYPING = """(() => {
   const field = document.querySelector("#av-edit-field")
@@ -382,6 +420,8 @@ def test_a_refused_save_closes_as_saved_when_the_file_has_come_to_hold_my_text(
     agent_writes(plan(THEIRS, LAST))
     let_go(page, "leave")
     wait_for(lambda: saves(page) == [1, 1], "the server to answer the save")
+    # The server refused: the file is the agent's write alone, before its second write below.
+    assert on_disk() == plan(THEIRS, LAST).encode()
     # Before the page hears that, the agent puts the very text I typed on my lines and changes the
     # last paragraph, and the shell draws it.
     written = plan(MINE, LATER)
@@ -393,6 +433,45 @@ def test_a_refused_save_closes_as_saved_when_the_file_has_come_to_hold_my_text(
     # save. The server wrote nothing: the file is the agent's, its change of the last paragraph too.
     let_go(page, "hear")
     wait_for(lambda: seen(page) == {"notice": "Saved lines 6-7", "box": None}, "the box to close as saved")
+    assert saves(page) == [1, 1]
+    assert on_disk() == written.encode()
+
+
+def test_a_refused_save_that_ends_gone_can_be_discarded(doc, page, agent_writes, on_disk, wait_for_rev):
+    watch_saves(page, "leave")
+    edit_on(page)
+    change_the_first_paragraph(page)
+    save_and_hold(page)
+
+    # While the save is on its way an agent takes my paragraph away with the blank lines around
+    # it: the heading and the last paragraph are left, and the box waits on.
+    written = TOP + LAST + "\n"
+    wait_for_rev(agent_writes(written))
+    wait_for(lambda: page("get", "count", ".av-doc p")["count"] == 1, "the doc to show the agent's text")
+    assert box(page)["save"] == "Saving"
+
+    # The save is refused where nothing of my block is left: the box says its lines are gone and
+    # offers to put my text back or to discard it; Save waits for my choice.
+    let_go(page, "leave")
+    wait_for(lambda: box(page).get("said") == "These lines are gone from the file", "the box to say its lines are gone")
+    assert seen(page) == {
+        "notice": None,
+        "box": {
+            "names": "Source of line 5 of plan.md",
+            "mine": MINE,
+            "said": "These lines are gone from the file",
+            "disk": None,
+            "save": "Save",
+            "saveDisabled": True,
+            "choices": {"av-edit-put-back": "Put my text back", "av-edit-discard": "Discard changes"},
+        },
+    }
+    assert saves(page) == [1, 1]
+    assert on_disk() == written.encode()
+
+    # Discard closes the box: no second save is posted, and the file is the agent's.
+    page("click", "#av-edit-discard")
+    wait_for(lambda: seen(page) == {"notice": None, "box": None}, "the box to close")
     assert saves(page) == [1, 1]
     assert on_disk() == written.encode()
 
