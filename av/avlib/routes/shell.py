@@ -23,7 +23,6 @@ from avlib.routes.board_posts import (
     _changes,
     _create,
     _create_plan,
-    _is_board,
     _merge,
     _plan,
     _pull,
@@ -108,7 +107,7 @@ class Page(_Handler):
     def _passkey(self) -> None:
         """The passkey window, under `localhost` on the shell port and no other host: GET /passkey/<challenge>
         is its page, while the challenge is good and unanswered, and its POST is the browser's answer, kept
-        for the panel's post that waits on it (passkey.deliver). The page's own script alone may post it,
+        for the board's post that waits on it (passkey.deliver). The page's own script alone may post it,
         as a shell's alone posts to its page (_from_its_shell). Nothing else answers under this host."""
         path = self.path.split("?")[0]
         ticket = path.removeprefix("/passkey/") if path.startswith("/passkey/") else ""
@@ -232,8 +231,7 @@ class Page(_Handler):
             if render.kind_of(path) == "doc":
                 return self._doc(path, signed, chat, rest)
             address = _frame_address(signed, f"/{urllib.parse.quote(path.name)}")
-            steps = act.CLIENT if _is_board(row) else None
-            return self._html(pages.framed_page(path.name, address, signed, chat, steps=steps, theme=theme()))
+            return self._html(pages.framed_page(path.name, address, signed, chat, theme=theme()))
         except (OSError, RuntimeError, ValueError) as e:
             return self._reject(500, str(e))
 
@@ -308,8 +306,8 @@ class Page(_Handler):
         posts = _POSTS | board_api.POSTS
         if rest != "/request" and rest not in posts:
             return self._reject(404, "not found")
-        # Before anything is read or run. A merge is not undone, and this is all that tells the Confirm
-        # button of the shell's panel from a script of the framed page: see _from_its_shell.
+        # Before anything is read or run. A merge is not undone, and this is all that tells the board's
+        # own Confirm from a script of a framed page: see _from_its_shell.
         if not _from_its_shell(self):
             return self._reject(403, "only the page's own shell files a request, runs a step, merges or sets the theme")
         subject = deliver.thread_key(row)

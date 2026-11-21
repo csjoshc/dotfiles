@@ -218,16 +218,16 @@ def _css() -> str:
 #av-head:has(#av-edit) {{ flex-wrap: wrap; }}
 #av-head:has(#av-edit) #av-status {{ order: 1; flex-basis: 12em; }}
 /* One shape for every button with words that is not the shared one yet (.av-button, which Send is):
-   outlined, and filled for the one that sends, adds or confirms. */
-:is(#av-comment, #av-drafts, #av-merge, #av-start-task, #av-cancel-task, #av-reply-task, #av-new-task, #av-passkey) button, #av-pick {{ flex: none; height: 28px; padding: 0 10px;
+   outlined, and filled for the one that sends or adds. */
+:is(#av-comment, #av-drafts) button, #av-pick {{ flex: none; height: 28px; padding: 0 10px;
   background: var(--bg); color: var(--fg); border: 1px solid var(--s0); border-radius: 8px; cursor: pointer;
   font: inherit; font-size: 12px; font-weight: 500; line-height: 1; white-space: nowrap; }}
-#av-comment .av-add, #av-drafts .av-send-all, :is(#av-merge, #av-start-task, #av-cancel-task, #av-reply-task, #av-new-task, #av-passkey) .av-confirm {{
+#av-comment .av-add, #av-drafts .av-send-all {{
   background: var(--btn);
   border-color: var(--btn); color: var(--on-btn); }}
 /* Filled while a click on the page points at an element, outlined while clicks are the page's own. */
 #av-pick[aria-pressed="true"] {{ background: var(--btn); border-color: var(--btn); color: var(--on-btn); }}
-:is(#av-comment, #av-drafts, #av-merge, #av-start-task, #av-cancel-task, #av-reply-task, #av-new-task, #av-passkey) button:hover:not(:disabled), #av-pick:hover {{ filter: brightness(.94); }}
+:is(#av-comment, #av-drafts) button:hover:not(:disabled), #av-pick:hover {{ filter: brightness(.94); }}
 :is(#av-panel, #av-comment) button:not(.av-button):disabled {{ opacity: .6; cursor: default; }}
 #av-unavailable {{ margin: 0; padding: 8px 12px; font-size: calc(12px * var(--quiet-scale)); color: var(--ink2);
   font-weight: var(--quiet-weight); border-bottom: 1px solid var(--s0); }}
@@ -250,7 +250,7 @@ def _css() -> str:
 .av-e .av-tag.av-error, .av-e .av-tag.av-interrupted {{ --dot: var(--err); }}
 .av-e .av-tag.av-needs-reply {{ --dot: var(--hi); }}
 #av-form {{ display: flex; align-items: flex-end; gap: 6px; padding: 8px; border-top: 1px solid var(--s0); }}
-#av-comment textarea, #av-reply-task textarea, #av-new-task :is(input, textarea) {{ box-sizing: border-box; background: var(--bg); color: var(--fg);
+#av-comment textarea {{ box-sizing: border-box; background: var(--bg); color: var(--fg);
   border: 1px solid var(--s0); border-radius: 8px; padding: 6px 8px; font: inherit; font-size: 13px; line-height: 1.4; }}
 /* Send and its field are the shared button and field: the form says where they sit, and no more. */
 #av-input {{ flex: 1; min-width: 0; resize: none; }}
@@ -274,7 +274,7 @@ def _css() -> str:
 #av-drafts {{ border-top: 1px solid var(--s0); padding: 10px 12px; max-height: 40vh;
   display: flex; flex-direction: column; }}
 #av-drafts[hidden] {{ display: none; }}
-#av-drafts h2, :is(#av-merge, #av-start-task, #av-cancel-task, #av-reply-task, #av-new-task, #av-passkey) h2 {{ margin: 0 0 6px; font-size: 12px; font-weight: 600; }}
+#av-drafts h2 {{ margin: 0 0 6px; font-size: 12px; font-weight: 600; }}
 #av-drafts ul {{ list-style: none; margin: 0; padding: 0; overflow-y: auto; }}
 #av-drafts li {{ display: flex; gap: 8px; align-items: flex-start; padding: 6px 0;
   border-bottom: 1px solid var(--s0); }}
@@ -282,34 +282,10 @@ def _css() -> str:
 #av-drafts .av-quote {{ color: var(--ink2); font-size: calc(12px * var(--quiet-scale)); font-weight: var(--quiet-weight); }}
 #av-drafts .av-drop {{ height: 24px; padding: 0 8px; }}
 #av-drafts .av-send-all {{ width: 100%; margin-top: 8px; }}
-/* The one pull request a press on a board's Merge is about, and the Confirm that merges it; the same
-   shape for the harness a Start picks, for what a Cancel will do, for the text a Reply sends and for the
-   title, details and harness of a New task. */
-:is(#av-merge, #av-start-task, #av-cancel-task, #av-reply-task, #av-new-task, #av-passkey) {{ border-top: 1px solid var(--s0); padding: 10px 12px; }}
-#av-merge[hidden], #av-start-task[hidden], #av-cancel-task[hidden], #av-reply-task[hidden], #av-new-task[hidden], #av-passkey[hidden] {{ display: none; }}
-:is(#av-merge, #av-start-task, #av-cancel-task, #av-reply-task, #av-new-task) [hidden] {{ display: none; }}
-:is(#av-start-task, #av-new-task) select {{ width: 100%; height: 28px; font: inherit; font-size: 12px; color: var(--fg);
-  background: var(--bg); border: 1px solid var(--s0); border-radius: 8px; }}
-#av-reply-task textarea, #av-new-task :is(input, textarea) {{ width: 100%; }}
-:is(#av-reply-task, #av-new-task) textarea {{ resize: vertical; }}
-#av-new-task label {{ display: block; margin: 6px 0 2px; color: var(--ink2);
-  font-weight: var(--quiet-weight); font-size: calc(1em * var(--quiet-scale)); }}
-#av-cancel-task ul {{ margin: 0; padding-left: 18px; }}
-#av-cancel-task li {{ overflow-wrap: anywhere; }}
-#av-passkey p {{ margin: 0; overflow-wrap: anywhere; }}
-:is(#av-start-task, #av-cancel-task, #av-reply-task, #av-new-task, #av-passkey) .av-said {{ margin: 8px 0 0; overflow-wrap: anywhere; }}
-:is(#av-start-task, #av-cancel-task, #av-reply-task, #av-new-task, #av-passkey) .av-row {{ display: flex; gap: 6px; margin-top: 8px; justify-content: flex-start; }}
-#av-merge dl {{ display: grid; grid-template-columns: max-content 1fr; gap: 4px 12px; margin: 0; }}
-#av-merge dt {{ color: var(--ink2); font-weight: var(--quiet-weight); font-size: calc(1em * var(--quiet-scale)); }}
-#av-merge dd {{ margin: 0; min-width: 0; overflow-wrap: anywhere; }}
-#av-merge .av-merge-said {{ margin: 8px 0 0; overflow-wrap: anywhere; }}
-/* From the left, so Cancel, which reads Close once a merge is answered, stays where it is when Confirm
-   comes and goes beside it: a click meant for Close never lands on a Confirm for another pull. */
-#av-merge .av-row {{ display: flex; gap: 6px; margin-top: 8px; justify-content: flex-start; }}
-/* The line for what went wrong and, below it, the one for what went right (Copied.) are the shared
+/* The line for what went wrong and, below it, the one for what is under way (Sending…) are the shared
    line of status (.av-status), the first in its error state: here is only where they sit. */
 #av-failed, #av-note {{ margin: var(--space-2) var(--space-3); }}
-:is(#av-panel, #av-comment) :is(button, textarea, input, select):not(.av-button, .av-field):focus-visible {{ outline: 2px solid var(--accent); outline-offset: 2px; }}
+:is(#av-panel, #av-comment) :is(button, textarea):not(.av-button, .av-field):focus-visible {{ outline: 2px solid var(--accent); outline-offset: 2px; }}
 @media (pointer: coarse) {{
   :is(#av-panel, #av-comment) button:not(.av-button) {{ min-height: 44px; }}
   #av-fold, #av-theme {{ min-width: 44px; }}
@@ -338,73 +314,6 @@ _PANEL_HTML = """
     <ul></ul>
     <button class="av-send-all" type="button">Send comments</button>
   </section>
-  <section id="av-merge" aria-labelledby="av-merge-title" hidden>
-    <h2 id="av-merge-title">Merge pull request</h2>
-    <dl>
-      <dt>Repo</dt><dd data-pull="repo"></dd>
-      <dt>Base</dt><dd data-pull="base"></dd>
-      <dt>Number</dt><dd data-pull="number"></dd>
-      <dt>Title</dt><dd data-pull="title"></dd>
-      <dt>State</dt><dd data-pull="state"></dd>
-    </dl>
-    <p class="av-merge-said" role="status"></p>
-    <div class="av-row">
-      <button class="av-cancel" type="button">Cancel</button>
-      <button class="av-confirm" type="button" hidden>Confirm merge</button>
-    </div>
-  </section>
-  <section id="av-passkey" aria-labelledby="av-passkey-title" hidden>
-    <h2 id="av-passkey-title">Register a passkey</h2>
-    <p>A merge needs your passkey (Touch ID, Windows Hello or your phone), so no agent can merge for you.
-      Register one once in this browser: a small window opens on localhost for it.</p>
-    <p class="av-said" role="status"></p>
-    <div class="av-row">
-      <button class="av-close" type="button">Close</button>
-      <button class="av-confirm" type="button">Register a passkey</button>
-    </div>
-  </section>
-  <section id="av-start-task" aria-labelledby="av-start-title" hidden>
-    <h2 id="av-start-title">Start task</h2>
-    <label for="av-harness">Agent</label>
-    <select id="av-harness"></select>
-    <p class="av-said" role="status"></p>
-    <div class="av-row">
-      <button class="av-close" type="button">Close</button>
-      <button class="av-confirm" type="button" hidden>Start</button>
-    </div>
-  </section>
-  <section id="av-cancel-task" aria-labelledby="av-cancel-title" hidden>
-    <h2 id="av-cancel-title">Cancel task</h2>
-    <ul class="av-plan"></ul>
-    <p class="av-said" role="status"></p>
-    <div class="av-row">
-      <button class="av-close" type="button">Close</button>
-      <button class="av-confirm" type="button" hidden>Confirm cancel</button>
-    </div>
-  </section>
-  <section id="av-reply-task" aria-labelledby="av-reply-title" hidden>
-    <h2 id="av-reply-title">Reply to the task's agent</h2>
-    <textarea rows="3" aria-labelledby="av-reply-title" placeholder="Your message to the agent…"></textarea>
-    <p class="av-said" role="status"></p>
-    <div class="av-row">
-      <button class="av-close" type="button">Close</button>
-      <button class="av-confirm" type="button">Send</button>
-    </div>
-  </section>
-  <section id="av-new-task" aria-labelledby="av-new-title" hidden>
-    <h2 id="av-new-title">New task</h2>
-    <label for="av-new-name">Title</label>
-    <input id="av-new-name" type="text" autocomplete="off">
-    <label for="av-new-details">Details</label>
-    <textarea id="av-new-details" rows="4" placeholder="What the agent should do, and how to tell it is done…"></textarea>
-    <label for="av-new-harness">Agent</label>
-    <select id="av-new-harness"></select>
-    <p class="av-said" role="status"></p>
-    <div class="av-row">
-      <button class="av-close" type="button">Close</button>
-      <button class="av-confirm" type="button">Create</button>
-    </div>
-  </section>
   <p id="av-failed" class="av-status" data-state="error" role="alert" hidden></p>
   <p id="av-note" class="av-status" role="status" hidden></p>
   <form id="av-form">
@@ -424,24 +333,21 @@ _PANEL_HTML = """
 """
 
 
-def _client(signed_id: str, steps: dict | None = None) -> str:
+def _client(signed_id: str) -> str:
     """The script tag for the client. A module, so it runs once the panel is parsed and
     can read the URL it was loaded from. The tag also carries what the client must know about
     requests, which only the kinds registry defines: the caps, the panel's labels, and the
-    arguments that sum up what a request points at.
-    A board's page carries `steps` too: the verbs the server runs on a press and the caps of a press,
-    as act/__init__.py defines them and the server hands them over."""
+    arguments that sum up what a request points at."""
     src = f"/p/{urllib.parse.quote(signed_id, safe='')}/client/shell.js"
-    carried = {"limits": kinds.LIMITS, "labels": kinds.LABELS, "summaries": kinds.SUMMARIES}
-    data = escape(json.dumps(carried | ({"steps": steps} if steps else {})))
+    data = escape(json.dumps({"limits": kinds.LIMITS, "labels": kinds.LABELS, "summaries": kinds.SUMMARIES}))
     return f'<script type="module" src="{src}" data-av-kinds="{data}"></script>'
 
 
 # What the frame of an HTML page may do: all a page could do as the top window, but navigate that window.
 # No allow-top-navigation, so a page cannot put itself where the shell is. A popup a page opens keeps
 # the frame's flags without allow-popups-to-escape-sandbox, so a shell a modified click opens is a
-# second sandbox in its tab; with it the popup is a plain tab, which a board's pull-request link to an
-# outside address means too.
+# second sandbox in its tab; with it the popup is a plain tab, which a page's link to an outside
+# address means too.
 _SANDBOX = (
     "allow-scripts allow-same-origin allow-forms allow-modals allow-downloads "
     "allow-popups allow-popups-to-escape-sandbox"
@@ -477,7 +383,6 @@ def _shell(
     subject_html: str,
     signed_id: str,
     chat: bool,
-    steps: dict | None = None,
     theme: str = "",
     folded: bool = False,
     head: str = "",
@@ -505,7 +410,7 @@ def _shell(
 {tags}<body class="{body}">
 {subject_html}
 {panel}
-{_client(signed_id, steps)}
+{_client(signed_id)}
 """
 
 
@@ -538,20 +443,17 @@ def doc_page(
     return _shell(title, frame, signed_id, chat, theme=theme, riddle=_built(signed_id, client) if client else "")
 
 
-def framed_page(
-    title: str, address: str, signed_id: str, chat: bool = True, app: bool = False, steps: dict | None = None, theme: str = ""
-) -> str:
+def framed_page(title: str, address: str, signed_id: str, chat: bool = True, app: bool = False, theme: str = "") -> str:
     """The shell of an HTML page or an app, with it in one frame. `address` is the page on the content port.
     It is in data-src, not src: the client starts the load once it listens, so it misses nothing the
     frame says. No referrer goes with the load: the shell's address holds the signed id.
-    An app's frame says it holds an app, whose comments keep the route they were made on. A board's says
-    it holds a board: the one page whose buttons run a step or open the panel's merge. The server decides which page
-    that is, and gives `steps` for it and no other: what act/__init__.py tells a board's client."""
+    An app's frame says it holds an app, whose comments keep the route they were made on. No frame holds
+    a board: the board's client runs in the shell's own document (board_page)."""
     frame = (
         f'<iframe class="av-frame" title="{escape(title)}" sandbox="{_SANDBOX}" referrerpolicy="no-referrer" '
-        f'data-src="{escape(address)}"{" data-app" if app else ""}{" data-board" if steps else ""}></iframe>'
+        f'data-src="{escape(address)}"{" data-app" if app else ""}></iframe>'
     )
-    return _shell(title, frame, signed_id, chat, steps, theme)
+    return _shell(title, frame, signed_id, chat, theme)
 
 
 def board_page(signed_id: str, theme: str, entry: dict) -> str:

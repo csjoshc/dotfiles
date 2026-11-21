@@ -2,22 +2,13 @@
 // passage they select or an element they click. The shell of a markdown doc, of an HTML page and of
 // an app all load it. A doc's text is in the shell, and what is pointed at is read here; an HTML page
 // or an app runs in a frame on another origin, and its bridge (bridge.js) reports it from there. Only
-// this file files a request, and only it has the server run a step of a board, start, cancel or reply
-// to a task from the panel, create a task, show a task's changes, or merge a pull request.
+// this file files a request, and nothing a frame says has the server run anything: the board's own
+// client (av/web/src), which runs in the shell's document, posts a task's actions itself.
 
 import {
-  MERGE, answeredMessage, bridgeMessage, cancelBody, cancelPlanOf, cancelSays, confirmBody, cutPassage, drawMarks,
-  highlightMessage, initMessage, keepsRoute, linesOf, mergeOf, modeMessage, onMoved, passkeyWindow, pickKey, pickTarget,
-  quoteRequest, readElement, requestFor, sectionOf, shownText, startBody, startPlanOf, stepBody, takesAsk, themeMessage,
+  bridgeMessage, cutPassage, drawMarks, highlightMessage, initMessage, keepsRoute, linesOf, modeMessage, onMoved,
+  pickKey, pickTarget, quoteRequest, readElement, requestFor, shownText, themeMessage,
 } from "./capture.js";
-
-// The verbs of a board's Reply, View changes and New task buttons: the shell opens the Reply section of its
-// panel, the task's diff page, or the New task section, and no such press is a step. The New task button
-// holds NEW_BEAD where a task's button holds its bead (board/state.py NEW_TASK, NEW_BEAD).
-const REPLY = "reply";
-const DIFF = "diff";
-const NEW_TASK = "new_task";
-const NEW_BEAD = "new";
 
 // The server serves this file from /p/<signed id>/client/, so its own URL names the page it
 // belongs to. The signed id is the page's whole capability: every call goes under it.
@@ -25,9 +16,8 @@ const base = new URL("..", import.meta.url).href.replace(/\/$/, "");
 const pageId = base.slice(base.lastIndexOf("/") + 1);
 // What the server's kinds registry says about requests, carried on the tag that loads this file:
 // the caps a request is cut to, the panel's label for each kind, and the arguments that sum up what
-// a request of each kind points at. A board's page carries `steps` as well: the verbs the server
-// runs on a press, and the caps of a press's fields. None is defined here.
-const { limits, labels, summaries, steps } = JSON.parse(document.querySelector("script[data-av-kinds]").dataset.avKinds);
+// a request of each kind points at. None is defined here.
+const { limits, labels, summaries } = JSON.parse(document.querySelector("script[data-av-kinds]").dataset.avKinds);
 // Whether the page is a riddle note's: the server says so on the body, and sends the layout's frame with it
 // (pages.py). The built client draws that layout; this file only keeps out of its way.
 const riddlePage = document.body.classList.contains("av-riddle");
@@ -327,28 +317,12 @@ const frameOrigin = frame && new URL(frame.dataset.src).origin;
 const tellFrame = ({ message, origin }) => frame.contentWindow.postMessage(message, origin);
 
 // Whether `url` is a page route this very server answers: a shell on its port, under 127.0.0.1 or a
-// page's own hostname. Only such an address is followed or opened from what a page or a post said.
+// page's own hostname. Only such an address is followed from what a page said.
 const servedHere = (url) => {
   const target = typeof url === "string" && URL.canParse(url) ? new URL(url) : null;
   return Boolean(target && target.protocol === "http:" && target.port === location.port
     && (target.hostname === "127.0.0.1" || target.hostname.endsWith(".localhost"))
     && target.pathname.startsWith("/p/"));
-};
-
-// One post of the shell to its server, as the page's own: {ok, answer} with what the server
-// answered, or {ok: false, said} with why there is none. An answer that is not 200 is the server's
-// refusal, and its body the reason.
-const post = async (route, body) => {
-  try {
-    const r = await fetch(`${base}/${route}`, {
-      method: "POST", headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(body),
-    });
-    if (r.ok) return { ok: true, answer: await r.json() };
-    return { ok: false, said: (await r.text()).trim() || `the server answered ${r.status}` };
-  } catch {
-    return { ok: false, said: "the page server did not answer" };
-  }
 };
 
 // The theme toggle: light or dark, whatever the system says. The choice is one for every page: the
@@ -375,7 +349,9 @@ document.querySelector("#av-theme").addEventListener("click", () => {
   theme = next === (systemDark.matches ? "dark" : "light") ? "" : next;
   showTheme();
   // A choice the server did not take holds on this page until its next load.
-  post("theme", { theme });
+  fetch(`${base}/theme`, {
+    method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ theme }),
+  }).catch(() => {});
 });
 systemDark.addEventListener("change", showTheme);
 showTheme();
@@ -456,8 +432,8 @@ narrow.addEventListener("change", () => {
   folded = narrow.matches;
   showPanel();
 });
-// A folded panel opens for what only it shows and the user must act on: a draft to send, a pull
-// to confirm, the line that says what went wrong. The kept choice stays for the next page.
+// A folded panel opens for what only it shows and the user must act on: a draft to send, the line
+// that says what went wrong. The kept choice stays for the next page.
 const unfold = () => {
   if (!folded) return;
   folded = false;
@@ -586,350 +562,6 @@ if (frame) {
   // route it was made on, which tells the app's screens apart. One on an HTML file carries none,
   // unless a link took the frame to another file than the one it opened at.
   const app = frame.hasAttribute("data-app");
-  // Whether the frame holds a project's board, the page av generates: the server says so on the
-  // frame, and runs a step or a merge for no other page whatever a client does.
-  const board = frame.hasAttribute("data-board");
-  // What a press on a board button may hold: a step the server runs, the merge the panel confirms, the
-  // Reply its box sends, View changes, which opens the task's diff page, or New task, which opens its section.
-  const press = board && steps ? { verbs: [...steps.verbs, MERGE, REPLY, DIFF, NEW_TASK], caps: steps.caps } : null;
-  // A Copy attach command answers the command alone: the panel puts it on the clipboard, and says so. Where the
-  // browser refuses, the panel shows the command to copy by hand.
-  const copyAttach = async (command) => {
-    try {
-      await navigator.clipboard.writeText(command);
-      note("Copied. Paste it in any terminal to continue this conversation.");
-    } catch {
-      say(`Not copied: the browser refused the clipboard. Paste this in any terminal to continue this conversation: ${command}`);
-    }
-  };
-  // Has the server run the step of a press, and tells the frame what bd answered, for the pressed
-  // button to show. No request is filed: no agent is part of a step. What bd refused is also said in
-  // the panel's line, which a reload of the frame leaves where it is.
-  const run = async (step) => {
-    failedEl.hidden = noteEl.hidden = true;
-    const got = await post("act", step);
-    const told = answeredMessage(frameOrigin, step, got.ok ? got.answer : { done: false, said: got.said });
-    if (frame.contentWindow) tellFrame(told);
-    if (!told.message.done) say(`Not done (${step.verb} ${step.bead}): ${told.message.said || "bd gave no answer"}`);
-    else if (step.verb === "terminal" && told.message.said) await copyAttach(told.message.said);
-  };
-
-  // The merge section of the panel: the one place a pull request is merged from. It is in the shell,
-  // so no script of the framed page can read it or press in it. A press on the board's Merge button
-  // only opens it, and gives it a bead: the pull shown is the one the server read for that bead, and
-  // Confirm posts that bead and the number shown. The server checks that the post is the shell's own,
-  // and then waits for the owner's passkey: Confirm opens a small window on localhost (passkey.py says
-  // why there), which asks the browser for it and hands the server the answer. The section learns what
-  // came of the merge from the server's answer to its own post, not from that window.
-  const mergeEl = document.querySelector("#av-merge");
-  const mergeSaid = mergeEl.querySelector(".av-merge-said");
-  const confirm = mergeEl.querySelector(".av-confirm");
-  const cancel = mergeEl.querySelector(".av-cancel");
-  // What the section is open for, {bead, pull, passkey, over}; `pull` is null until the server has answered,
-  // and `over` is set once there is no Confirm left to press: the merge was answered, or no pull was
-  // read. Until then the section is about that one pull, and a further report from the page changes
-  // nothing in it, so a page cannot swap the pull under a Confirm about to be pressed.
-  let merging = null;
-  // How long Confirm takes no press after it shows a pull: a click already on its way to something
-  // else when the section opened, or changed to another pull, confirms nothing.
-  const SETTLE_MS = 1000;
-  const showPull = (pull) => {
-    for (const el of mergeEl.querySelectorAll("[data-pull]")) {
-      // As text: each value is what gh said, and a title is whatever its author wrote.
-      const value = pull?.[el.dataset.pull] ?? "";
-      el.textContent = el.dataset.pull === "number" && pull ? `#${value}` : value;
-    }
-  };
-  const openMerge = async (bead) => {
-    if (merging && !merging.over) return;
-    const opened = merging = { bead, pull: null, over: false };
-    showPull(null);
-    mergeSaid.textContent = "Reading the pull request…";
-    confirm.hidden = true;
-    cancel.textContent = "Cancel";
-    mergeEl.hidden = false;
-    unfold();
-    const got = await post("pull", { bead });
-    // Cancelled while gh was asked: the answer is for a section that is no longer open.
-    if (merging !== opened) return;
-    const read = got.ok ? mergeOf(bead, got.answer) : null;
-    if (!read) {
-      mergeSaid.textContent = `Nothing to merge: ${got.ok ? "the server's answer was not a pull request" : got.said}.`;
-      cancel.textContent = "Close";
-      opened.over = true;
-      return;
-    }
-    opened.pull = read.pull;
-    opened.passkey = read.passkey ?? null;
-    showPull(read.pull);
-    // No passkey step, or a server that cannot check one: the pull is shown, and there is no Confirm.
-    if (!opened.passkey || opened.passkey.ready) {
-      mergeSaid.textContent = `Merge is disabled: ${opened.passkey?.ready || "the server did not say how a merge is confirmed."}`;
-      cancel.textContent = "Close";
-      opened.over = true;
-      return;
-    }
-    mergeSaid.textContent = "Nothing merges until you press Confirm merge and use your passkey.";
-    confirm.disabled = true;
-    confirm.hidden = false;
-    setTimeout(() => { if (merging === opened) confirm.disabled = false; }, SETTLE_MS);
-  };
-  // The window a passkey is used in: the shell's own port under localhost, with a challenge in its
-  // address and nothing else. noopener: it reaches back into no page.
-  const openPasskey = (ticket) => window.open(passkeyWindow(location.port, ticket), "av-passkey", "popup,width=440,height=320,noopener");
-  cancel.addEventListener("click", () => { merging = null; mergeEl.hidden = true; });
-  confirm.addEventListener("click", async () => {
-    const confirmed = merging;
-    if (!confirmed?.pull || !confirmed.passkey || confirmed.over) return;
-    // One Confirm, one post: the buttons take no press until the server has answered, and the
-    // section then shows what came of it, with no Confirm left to press again.
-    confirm.disabled = cancel.disabled = true;
-    if (!confirmed.passkey.registered) {
-      // Nothing to answer a challenge with: the passkey section offers to register one, and nothing is posted.
-      mergeSaid.textContent = "Nothing merged: a merge needs your passkey, and none is registered. Register one, then press Merge again.";
-      offerPasskey(confirmed.passkey.register);
-    } else {
-      openPasskey(confirmed.passkey.ticket);
-      mergeSaid.textContent = "Use your passkey in the window that opened (allow pop-ups here if none did): nothing merges until you do.";
-      const got = await post("merge", confirmBody(confirmed));
-      const said = got.ok && typeof got.answer?.said === "string" ? got.answer.said : "";
-      // The result, the check that stopped it, or gh's own error: the server's words, as text.
-      mergeSaid.textContent = got.ok ? said || (got.answer?.done === true ? "Merged." : "Not merged.") : `Not merged: ${got.said}.`;
-    }
-    confirm.hidden = true;
-    cancel.disabled = false;
-    cancel.textContent = "Close";
-    confirmed.over = true;
-  });
-
-  // The passkey section: Register a passkey, offered when a Confirm found none registered. Its button opens
-  // the passkey window for the registration challenge the server answered with the pull, and its post waits
-  // for the server to check what that window handed over. One challenge, one try: a second needs Merge again.
-  const passkeyEl = document.querySelector("#av-passkey");
-  const passkeySaid = passkeyEl.querySelector(".av-said");
-  const register = passkeyEl.querySelector(".av-confirm");
-  let registering = "";
-  const offerPasskey = (ticket) => {
-    registering = ticket;
-    passkeySaid.textContent = "";
-    register.hidden = register.disabled = false;
-    passkeyEl.hidden = false;
-    unfold();
-  };
-  passkeyEl.querySelector(".av-close").addEventListener("click", () => { registering = ""; passkeyEl.hidden = true; });
-  register.addEventListener("click", async () => {
-    const ticket = registering;
-    if (!ticket) return;
-    registering = "";
-    register.disabled = true;
-    openPasskey(ticket);
-    passkeySaid.textContent = "Register your passkey in the window that opened (allow pop-ups here if none did).";
-    const got = await post("register", { ticket });
-    const done = got.ok && got.answer?.done === true;
-    const said = got.ok && typeof got.answer?.said === "string" ? got.answer.said : `No passkey was registered: ${got.said}.`;
-    passkeySaid.textContent = done ? `${said} Press Merge on the board again.` : said;
-    register.hidden = true;
-  });
-
-  // The Start and Cancel sections of the panel, beside the merge's and built as it is: a press on the
-  // board's Start, Trust and start or Cancel only opens one for its bead, the section shows what the server
-  // read for it, and nothing runs until its own button is pressed, after SETTLE_MS. Start's section is
-  // where the harness is picked; Cancel's lists what a Cancel will stop, close, remove and keep.
-  const section = (selector, plan, show) => {
-    const el = document.querySelector(selector);
-    const said = el.querySelector(".av-said");
-    const go = el.querySelector(".av-confirm");
-    const close = el.querySelector(".av-close");
-    // What the section is open for, {bead, plan, over}, as `merging` is for the merge's.
-    let open = null;
-    close.addEventListener("click", () => { open = null; el.hidden = true; });
-    const opening = async (bead) => {
-      if (open && !open.over) return;
-      const opened = open = { bead, plan: null, over: false };
-      said.textContent = "Reading the task…";
-      go.hidden = true;
-      close.disabled = false;
-      el.hidden = false;
-      unfold();
-      const got = await post(plan.route, { bead });
-      if (open !== opened) return;
-      const read = got.ok ? plan.read(bead, got.answer) : null;
-      if (!read) {
-        said.textContent = `Nothing to do: ${got.ok ? "the server's answer was not what this section shows" : got.said}.`;
-        opened.over = true;
-        return;
-      }
-      opened.plan = read;
-      show(el, read, said, go);
-      go.disabled = true;
-      go.hidden = false;
-      setTimeout(() => { if (open === opened) go.disabled = false; }, SETTLE_MS);
-    };
-    go.addEventListener("click", async () => {
-      const pressed = open;
-      if (!pressed?.plan || pressed.over) return;
-      go.disabled = close.disabled = true;
-      const got = await post("act", plan.body(el, pressed.plan));
-      said.textContent = got.ok && typeof got.answer?.said === "string" ? got.answer.said || (got.answer.done ? "Done." : "Not done.")
-        : `Not done: ${got.said}.`;
-      go.hidden = true;
-      close.disabled = false;
-      pressed.over = true;
-    });
-    return opening;
-  };
-  const picker = document.querySelector("#av-harness");
-  // The button and the line under the picker follow the harness picked: Trust and start, naming the
-  // folder, for one that asks to trust it first.
-  const showPick = (starting, said, go) => {
-    const folder = Object.hasOwn(starting.trust, picker.value) ? starting.trust[picker.value] : null;
-    go.textContent = folder === null ? "Start" : "Trust and start";
-    said.textContent = folder === null ? "Nothing starts until you press Start."
-      : `${picker.value} does not trust ${folder} yet: Trust and start lets it work there.`;
-  };
-  let startFor = null;
-  picker.addEventListener("change", () => {
-    const el = picker.closest("section");
-    if (startFor) showPick(startFor, el.querySelector(".av-said"), el.querySelector(".av-confirm"));
-  });
-  const openStart = section("#av-start-task", {
-    route: "start-plan", read: startPlanOf, body: (el, starting) => startBody(starting, picker.value),
-  }, (el, starting, said, go) => {
-    // Each harness as an option, as text; one that cannot start here is shown disabled with why.
-    picker.replaceChildren(...starting.harnesses.map((row) => {
-      const option = document.createElement("option");
-      option.value = row.name;
-      option.textContent = row.available ? `${row.name}: ${row.available}` : row.name;
-      option.disabled = Boolean(row.available);
-      return option;
-    }));
-    const usable = starting.harnesses.filter((row) => !row.available).map((row) => row.name);
-    picker.value = usable.includes(starting.chosen) ? starting.chosen : usable[0] ?? "";
-    startFor = starting;
-    showPick(starting, said, go);
-  });
-  const openCancel = section("#av-cancel-task", {
-    route: "cancel-plan", read: cancelPlanOf, body: (el, cancelling) => cancelBody(cancelling),
-  }, (el, cancelling, said) => {
-    el.querySelector(".av-plan").replaceChildren(...cancelSays(cancelling).map((line) => {
-      const li = document.createElement("li");
-      li.textContent = line;
-      return li;
-    }));
-    said.textContent = "Nothing is stopped, closed or removed until you press Confirm cancel.";
-  });
-
-  // The Reply section, beside the others: a press on the board's Reply opens it for its bead, and its Send
-  // posts the bead and what was typed here, in the shell, where no script of the page can type or press. The
-  // server files it on the task's thread for its agent, and resumes a stopped agent for it.
-  const replyEl = document.querySelector("#av-reply-task");
-  const replyText = replyEl.querySelector("textarea");
-  const replySaid = replyEl.querySelector(".av-said");
-  const replySend = replyEl.querySelector(".av-confirm");
-  const replyClose = replyEl.querySelector(".av-close");
-  replyText.maxLength = limits.text;
-  // What the section is open for, {bead, sending}; a press for another bead while one is sent changes nothing.
-  let replying = null;
-  const openReply = (bead) => {
-    if (replying?.sending) return;
-    replying = { bead, sending: false };
-    // As text: the bead is what the page's button said.
-    replyEl.querySelector("h2").textContent = `Reply to the agent on ${bead}`;
-    replySaid.textContent = "Nothing is sent until you press Send.";
-    replySend.disabled = replyClose.disabled = false;
-    replyEl.hidden = false;
-    unfold();
-    replyText.focus();
-  };
-  replyClose.addEventListener("click", () => { replying = null; replyEl.hidden = true; });
-  replySend.addEventListener("click", async () => {
-    const pressed = replying;
-    const text = replyText.value;
-    if (!pressed || pressed.sending || !text.trim()) return;
-    pressed.sending = true;
-    replySend.disabled = replyClose.disabled = true;
-    replySaid.textContent = "Sending…";
-    const got = await post("reply", { bead: pressed.bead, text });
-    pressed.sending = false;
-    replySend.disabled = replyClose.disabled = false;
-    const answer = got.ok ? got.answer : { done: false, said: got.said };
-    const said = typeof answer?.said === "string" ? answer.said : "";
-    // Sent: the box is empty for the next one. Not sent: what was typed stays in it.
-    if (answer?.done === true) replyText.value = "";
-    replySaid.textContent = answer?.done === true ? said || "Sent." : `Not sent: ${said || "the server gave no answer"}`;
-    if (frame.contentWindow) tellFrame(answeredMessage(frameOrigin, { verb: REPLY, bead: pressed.bead }, answer));
-  });
-
-  // The New task section, beside Reply's: the board's New task button opens it, and its Create posts the title,
-  // the details and the harness picked, each typed or chosen here in the shell, where no script of the page can
-  // type or press. The server checks them and hands them to bd as the values of its options. What was typed stays
-  // until a task was created from it, so a refusal costs nothing.
-  const newEl = document.querySelector("#av-new-task");
-  const newTitle = newEl.querySelector("input");
-  const newDetails = newEl.querySelector("textarea");
-  const newPicker = newEl.querySelector("select");
-  const newSaid = newEl.querySelector(".av-said");
-  const newCreate = newEl.querySelector(".av-confirm");
-  const newClose = newEl.querySelector(".av-close");
-  let creating = false; // a Create is on its way: no second one is posted until it is answered
-  const option = (value, text, disabled = false) => Object.assign(document.createElement("option"), { value, textContent: text, disabled });
-  const openNewTask = async () => {
-    if (!newEl.hidden) { newTitle.focus(); return; }
-    newEl.hidden = false;
-    unfold();
-    newCreate.disabled = true;
-    newSaid.textContent = "Reading the agents…";
-    const got = await post("create-plan", {});
-    const plan = got.ok ? got.answer : null;
-    const rows = Array.isArray(plan?.harnesses) ? plan.harnesses.filter((row) => typeof row?.name === "string" && typeof row.available === "string") : [];
-    const named = typeof plan?.default === "string" ? plan.default : "";
-    // The default first, by its name; then each harness as text, one that cannot start here disabled with why.
-    newPicker.replaceChildren(
-      option("", named ? `Default (${named[0].toUpperCase()}${named.slice(1)})` : "Default"),
-      ...rows.map((row) => option(row.name, row.available ? `${row.name}: ${row.available}` : row.name, Boolean(row.available))),
-    );
-    const caps = plan?.caps ?? {};
-    if (Number.isInteger(caps.title)) newTitle.maxLength = caps.title;
-    if (Number.isInteger(caps.details)) newDetails.maxLength = caps.details;
-    newSaid.textContent = got.ok ? "Nothing is created until you press Create." : `The agents could not be read (${got.said}); Create makes the task for the default one.`;
-    newCreate.disabled = false;
-    newTitle.focus();
-  };
-  newClose.addEventListener("click", () => { newEl.hidden = true; });
-  newCreate.addEventListener("click", async () => {
-    if (creating) return;
-    creating = true;
-    newCreate.disabled = newClose.disabled = true;
-    newSaid.textContent = "Creating…";
-    const got = await post("create", { title: newTitle.value, details: newDetails.value, harness: newPicker.value });
-    creating = false;
-    newCreate.disabled = newClose.disabled = false;
-    const answer = got.ok ? got.answer : { done: false, said: got.said };
-    const said = typeof answer?.said === "string" ? answer.said : "";
-    if (answer?.done === true) {
-      newTitle.value = newDetails.value = newPicker.value = "";
-    }
-    newSaid.textContent = answer?.done === true ? said || "Created." : `Not created: ${said || "the server gave no answer"}`;
-    if (frame.contentWindow) tellFrame(answeredMessage(frameOrigin, { verb: NEW_TASK, bead: NEW_BEAD }, answer));
-  });
-
-  // View changes: the server writes the task's diff as a page bound to its agent and answers its address,
-  // which opens in a tab of its own when it is one this server serves. The press in the frame lets the
-  // shell open it: a click activates the frames around the one clicked in.
-  const viewChanges = async (bead) => {
-    const got = await post("diff", { bead });
-    const answer = got.ok ? got.answer : { done: false, said: got.said };
-    if (frame.contentWindow) tellFrame(answeredMessage(frameOrigin, { verb: DIFF, bead }, answer));
-    const url = typeof answer?.url === "string" ? answer.url : "";
-    if (answer?.done !== true || !servedHere(url)) {
-      say(`Not shown (${bead}): ${typeof answer?.said === "string" && answer.said ? answer.said : "the server gave no address"}`);
-      return;
-    }
-    const tab = window.open(url, "_blank");
-    if (tab) tab.opener = null;
-    else say(`The browser kept the changes of ${bead} from opening in a tab: allow pop-ups here, or open ${url}`);
-  };
-
   const opened = new URL(address).pathname;
   const unavailable = document.querySelector("#av-unavailable");
   // Each document the frame loads says `ready` once, around the frame's load event. A load with no
@@ -944,24 +576,12 @@ if (frame) {
     // Any window can post here. Only the frame's own window, while it holds a document of the frame's
     // origin, is the page; what it says is still page data, so bridgeMessage checks it.
     if (event.source !== frame.contentWindow || event.origin !== frameOrigin) return;
-    const message = bridgeMessage(event.data, caps, press);
+    const message = bridgeMessage(event.data, caps);
     if (!message) return;
-    if (message.type === "asked") {
-      // A press on a button of the board, in normal use: taken at once, with no box and no draft.
-      // With the toggle on, the bridge reports that click as a pick and never as an ask.
-      // Only from the board itself: a file a link took the frame to runs and asks for nothing.
-      if (picking || !takesAsk(message.route, opened)) return;
-      // A step is run by the server, from its verb and its bead alone, and an Allow or a Deny with the
-      // request its card showed. A press on Merge, Start, Trust and start or Cancel runs nothing: it opens
-      // the panel's section for its bead, and nothing else it says is used.
-      const opens = { merge: openMerge, start: openStart, cancel: openCancel }[sectionOf(message)]
-        ?? { [REPLY]: openReply, [DIFF]: viewChanges, [NEW_TASK]: openNewTask }[message.ask.verb];
-      if (opens) opens(message.ask.bead);
-      else run(stepBody(message));
-    } else if (message.type === "ready") {
+    if (message.type === "ready") {
       if (waiting) { clearTimeout(waiting); waiting = 0; } else unmatched = true;
       unavailable.hidden = true;
-      tellFrame(initMessage(frameOrigin, limits, picking ? "pick" : "interact", press?.caps));
+      tellFrame(initMessage(frameOrigin, limits, picking ? "pick" : "interact"));
       tellFrame(themeMessage(frameOrigin, theme));
     } else if (message.type === "escape") {
       // Esc in the page turns the toggle off and closes no box: nothing a page says discards a comment.

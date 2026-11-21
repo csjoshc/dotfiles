@@ -2,7 +2,7 @@
 
 # The passkey window's script: it runs the WebAuthn ceremony its challenge is for, once on load and again on
 # the button, and posts the browser's answer to the address it is at. A browser that cannot use a passkey
-# here posts why, so the board's panel says it instead of waiting the challenge out; a cancelled prompt
+# here posts why, so the board's dialog says it instead of waiting the challenge out; a cancelled prompt
 # posts nothing and can be tried again while the challenge is good.
 PASSKEY_JS = """
 const { purpose, options } = JSON.parse(document.body.dataset.avPasskey);
