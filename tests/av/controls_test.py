@@ -8,12 +8,13 @@ the root, `shows_keyboard_focus` and `readable`, in each view `each_view` gives.
 import browser_test
 import pytest
 from avlib import deliver, threads
-from browser_test import AGENT_BROWSER, wait_for
+from browser_test import AGENT_BROWSER, MARCH, comment_on_row, wait_for
 from controls_support import FIELD, FOCUS, PRIMARY, REFUSAL, STATUS, each_view, follows, readable, shows_keyboard_focus
 
 pytestmark = [pytest.mark.e2e, pytest.mark.skipif(not AGENT_BROWSER, reason="missing: agent-browser")]
 # The server a test starts, the page it binds there and the browser that drives it: browser_test's fixtures.
 av_server, page, show = browser_test.av_server, browser_test.page, browser_test.show
+report_page = browser_test.report_page
 
 SEND = "#av-form .av-button"
 ITS_FIELD = "#av-form .av-field"
@@ -130,6 +131,32 @@ def test_a_send_under_way_is_said_in_the_status_line(page, shell):
     assert page("is", "visible", SAID)["visible"] is False
 
 
+def test_send_progress_keeps_the_panel_folded(page, shell):
+    page("eval", HOLD)
+    page("fill", ITS_FIELD, "add the totals")
+    # Both presses precede the delayed announcement, even on a busy machine.
+    page("eval", f"document.querySelector({SEND!r}).click(); document.querySelector('#av-fold').click()")
+    wait_for(lambda: send_state(page) == ("Sending…", "true"), "the delayed announcement")
+    assert page("get", "attr", "#av-fold", "aria-expanded")["value"] == "false"
+
+
+def test_send_progress_preserves_a_newer_draft_refusal(page, report_page):
+    comment_on_row(page, MARCH, "a draft")
+    page("fill", ITS_FIELD, "add the totals")
+    # Hold the chat response; refuse the second POST before the pending announcement.
+    page("eval", HOLD)
+    page("eval", """(() => {
+      document.querySelector('#av-form button').click();
+      const held = window.fetch;
+      window.fetch = () => Promise.resolve(new Response('draft refused', {status: 400}));
+      document.querySelector('.av-send-all').click();
+      window.fetch = held;
+    })()""")
+    wait_for(lambda: send_state(page) == ("Sending…", "true"), "the delayed announcement")
+    assert page("is", "visible", REFUSED)["visible"]
+    assert "draft refused" in page("get", "text", REFUSED)["text"]
+
+
 def test_a_send_that_is_never_answered_ends_in_words_and_can_be_sent_again(page, shell):
     subject = deliver.canonical(str(shell))
     page("eval", f"{STALL}(600)")
@@ -139,7 +166,8 @@ def test_a_send_that_is_never_answered_ends_in_words_and_can_be_sent_again(page,
     # and what to do, and the line that said it was being sent is gone.
     wait_for(lambda: page("is", "visible", REFUSED)["visible"], "the line that says no answer came")
     assert page("get", "text", REFUSED)["text"] == (
-        "May not have been sent: the page server did not answer within 30 seconds. Your message is back in its box; send again."
+        "May not have been sent: the page server did not answer within 30 seconds. Your message is back in its box. "
+        "Check the conversation before retrying: sending again can create a duplicate."
     )
     assert page("get", "attr", REFUSED, "role")["value"] == "alert"
     readable(page, REFUSED, "after a send that was never answered")
