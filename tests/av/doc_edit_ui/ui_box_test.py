@@ -1,7 +1,8 @@
 """The box a block is edited in (`av/client/edit/views/box.js`), in a real Chrome: a box open on a
 block takes new text in its field and saves it with the keyboard, and then exactly its lines of the
-file hold the new text and the doc shows it with no page load; and a draw of the doc in the middle
-of typing never takes the field out of the page, so the browser's own undo still works after it.
+file hold the new text and the doc shows it with no page load; a draw of the doc in the middle
+of typing never takes the field out of the page, so the browser's own undo still works after it;
+and right after such a draw a comment's mark on an element the box stands in is where that element is.
 The page is put where a click on the block with Edit on leaves it through the client's own session
 storage and a reload, so the tests need neither the Edit toggle nor the click."""
 
@@ -15,7 +16,7 @@ import urllib.parse
 
 import fixture_upstream
 import pytest
-from browser_test import wait_for
+from browser_test import add_comment, click_at, comment_mode, wait_for
 
 pytestmark = [
     pytest.mark.e2e,
@@ -288,3 +289,39 @@ def test_a_draw_that_moves_the_block_out_of_its_list_moves_the_box_and_leaves_no
     wait_for(lambda: page("get", "count", "#av-edit-box")["count"] == 0, "the box to close once its item is gone")
     assert page("get", "count", ".av-doc ul")["count"] == 1
     assert page("get", "text", ".av-doc ul")["text"].split() == ["last", "nested", "third", "item"]
+
+
+# The box of each draft's mark and of the doc's first outer list item, as the window shows them:
+# left, top, width and height in whole pixels.
+MARKED = """(() => {
+  const box = (node) => { const r = node.getBoundingClientRect(); return [r.left, r.top, r.width, r.height].map(Math.round) }
+  return {
+    marks: [...document.querySelectorAll(".av-marks .av-draft")].map(box),
+    item: box(document.querySelector(".av-doc > ul > li")),
+  }
+})()"""
+
+
+def test_a_mark_is_right_after_a_draw_around_a_box(doc, page, agent_writes, wait_for_rev):
+    wait_for_rev(agent_writes(listed(0, 0)))
+    open_box(page, wait_for_rev, "7", ITEM)
+    # A comment on the outer item, which the box stands in: Comment on, a click on the item's own
+    # words, and Edit on again, which turns Comment off, so the draft's mark is the only one.
+    comment_mode(page)
+    left, top = page("eval", MARKED)["result"]["item"][:2]
+    click_at(page, (left + 30, top + 8))
+    add_comment(page, "about the first item")
+    page("click", "#av-edit")
+    wait_for(lambda: page("get", "attr", "#av-edit", "aria-pressed")["value"] == "true", "Edit to turn on")
+    wait_for(lambda: len(page("eval", MARKED)["result"]["marks"]) == 1, "the draft's mark alone to show")
+    before = page("eval", MARKED)["result"]
+    assert before["marks"] == [before["item"]]
+
+    # An agent changes a word of the last paragraph: the doc keeps its height and nothing scrolls,
+    # so the marks are drawn by the draw alone.
+    wait_for_rev(agent_writes(listed(0, 1)))
+
+    # The mark covers the item where it stands, which is where it stood: not the doc's end.
+    after = page("eval", MARKED)["result"]
+    assert after["item"] == before["item"]
+    assert after["marks"] == [after["item"]]

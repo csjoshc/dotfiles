@@ -1,12 +1,14 @@
 """The shell's side of the seam in a real Chrome: before each draw of the doc it sends
 `av:beforedoc`, with what it is about to draw and a way to keep a node in the page through the
-draw; after the draw it marks the doc's root with the revision it drew and sends `av:doc`, carrying
-the `doc` event's payload as its detail, to a client listening on `document`."""
+draw; after the draw it marks the doc's root with the revision it drew, has whoever kept a node
+put it in its place, and sends `av:doc`, carrying the `doc` event's payload as its detail, to a
+client listening on `document`."""
 
 import shutil
 
 import pytest
 from browser_test import comment_mode, comment_on, wait_for
+from ui_box_test import ITEM, listed, open_box
 
 pytestmark = [
     pytest.mark.e2e,
@@ -116,3 +118,111 @@ def test_the_shell_tells_a_draw_before_it_makes_it(doc, agent_writes, wait_for_r
     # takes the mark of the text it replaced off the layer, and the second finds none.
     assert seam[1]["changes"][2:] == ["marks"]
     assert seam[3]["changes"][2:] == []
+
+
+# What the doc holds as each `av:doc` is told, heard ahead of every listener on the document, the
+# edit client's among them: its lists and its elements with source lines, counted beside those of
+# the render the event carries; the lines of the block after the box, and whether that block is
+# hidden behind it; and `plain`, whether the doc, but for the box and that hiding, is that render.
+HEARD_FIRST = """(() => {
+  const root = document.querySelector(".av-doc")
+  const count = (within) => ({
+    lists: within.querySelectorAll("ul").length, sourcepos: within.querySelectorAll("[data-sourcepos]").length,
+  })
+  window.heard = []
+  window.addEventListener("av:doc", (e) => {
+    const render = root.cloneNode(false)
+    render.innerHTML = e.detail.html
+    const shown = root.cloneNode(true)
+    shown.querySelector("#av-edit-box")?.remove()
+    for (const block of shown.querySelectorAll(".editing")) {
+      block.classList.remove("editing")
+      if (block.getAttribute("class") === "") block.removeAttribute("class")
+    }
+    const next = root.querySelector("#av-edit-box")?.nextElementSibling ?? null
+    window.heard.push({
+      rev: e.detail.rev, doc: count(root), render: count(render),
+      boxes: root.querySelectorAll("#av-edit-box").length,
+      before: next && [next.getAttribute("data-sourcepos"), next.classList.contains("editing")],
+      plain: shown.innerHTML === render.innerHTML,
+    })
+  }, true)
+  return true
+})()"""
+
+
+def test_av_doc_sees_the_kept_node_in_place(doc, page, agent_writes, wait_for_rev):
+    wait_for_rev(agent_writes(listed(0, 0)))
+    open_box(page, wait_for_rev, "7", ITEM)
+    page("keyboard", "type", "ab")
+    page("eval", HEARD_FIRST)
+
+    # Three draws around the box: a word changes below the list, a paragraph comes in above it, so
+    # the box's item moves two lines down, and a word changes again.
+    draws = [(0, 1), (1, 2), (1, 3)]
+    revs = [wait_for_rev(agent_writes(listed(notes, step))) for notes, step in draws]
+
+    heard = page("eval", "window.heard")["result"]
+    assert [told["rev"] for told in heard] == revs
+    for told, rev, (notes, _) in zip(heard, revs, draws, strict=True):
+        # The doc holds the render's two lists and its elements with source lines, no more: nothing
+        # is left of the lists the box stood in, and the one box stands before its own item.
+        counts = {"lists": 2, "sourcepos": 9 + notes}
+        line = 7 + 2 * notes
+        assert told == {
+            "rev": rev, "doc": counts, "render": counts, "boxes": 1, "before": [f"{line}:3-{line}:15", True], "plain": True,
+        }
+    # What was typed is still in the box's field.
+    assert page("get", "value", "#av-edit-field")["value"] == "ab" + ITEM
+
+
+def test_a_keeper_that_throws_stops_no_draw(doc, agent_writes, wait_for_rev, page):
+    # A comment drafted on the doc leaves a mark on text the draw replaces.
+    comment_mode(page)
+    comment_on(page, ".av-doc code", "which step?")
+    comment_mode(page, on=False)
+    wait_for(lambda: page("get", "count", ".av-marks .av-mark")["count"] == 1, "the draft's mark alone to show")
+    # Three listeners keep a node each. The first one's way of placing it throws, the second's
+    # does not, and the third gives none. Each of the first two says what the doc showed as it was
+    # asked, and so does a listener of `av:doc`, with which of the kept nodes are in the page.
+    page("eval", """(() => {
+      const root = document.querySelector(".av-doc")
+      const kept = [root.querySelector("h1"), root.querySelector("p"), root.querySelector("p:last-of-type")]
+      const shows = (who) => ({
+        who, rev: root.dataset.rev, text: root.textContent, marks: document.querySelectorAll(".av-marks .av-mark").length,
+        kept: kept.map((node) => node.isConnected),
+      })
+      window.told = { errors: [], asked: [] }
+      window.addEventListener("error", (e) => { window.told.errors.push(e.message) })
+      document.addEventListener("av:beforedoc", (e) => {
+        e.detail.keep(kept[0], () => {
+          window.told.asked.push(shows("first keeper"))
+          throw new Error("the first keeper broke")
+        })
+      })
+      document.addEventListener("av:beforedoc", (e) => {
+        e.detail.keep(kept[1], () => { window.told.asked.push(shows("second keeper")) })
+      })
+      document.addEventListener("av:beforedoc", (e) => { e.detail.keep(kept[2]) })
+      document.addEventListener("av:doc", () => { window.told.asked.push(shows("av:doc")) })
+      return true
+    })()""")
+
+    rev = agent_writes(REVISED)
+    wait_for_rev(rev)
+
+    told = page("eval", "window.told")["result"]
+    # Each keeper that gave a way is asked once, in the order they kept, and then the one `av:doc` is told.
+    assert [asked["who"] for asked in told["asked"]] == ["first keeper", "second keeper", "av:doc"]
+    first, second, drawn = told["asked"]
+    # The keepers are asked once the draw is made and its revision written, before the marks are
+    # restored: the mark of the text the draw replaced is still on its layer.
+    for asked in (first, second):
+        assert (asked["rev"], "gamma" in asked["text"], asked["marks"]) == (rev, True, 1)
+    # The throw stopped nothing: the marks are restored, that mark gone with its text, as `av:doc`
+    # is told, and all three nodes are still in the page.
+    assert (drawn["rev"], "gamma" in drawn["text"], drawn["marks"]) == (rev, True, 0)
+    assert drawn["kept"] == [True, True, True]
+    # And it is reported once, as an error no script caught is.
+    assert len(told["errors"]) == 1, told["errors"]
+    assert "the first keeper broke" in told["errors"][0]

@@ -5,12 +5,14 @@
 // for typing, and for the keys the selectors name.
 //
 // The box stands in the doc's own tree, which the shell draws anew at every change of the file. The
-// view asks the shell to keep the box through each draw (`av:beforedoc`) and then has the new render
-// take its place around the box, at the lines the store gives: the field never leaves the page, so
-// it keeps its text, its caret, the keyboard and the browser's undo history.
+// view asks the shell to keep the box through each draw (`av:beforedoc`) and, as the shell then
+// asks, has the new render take its place around the box, at the lines the store will give: the
+// field never leaves the page, so it keeps its text, its caret, the keyboard and the browser's
+// undo history.
 
 import { boxView, forKey } from "../state/derive.js";
 import { vscodeLink } from "../state/file.js";
+import { reducer } from "../state/store.js";
 import { blockOf } from "../lib/pick.js";
 import { el, on, watch } from "./dom.js";
 
@@ -114,13 +116,25 @@ export function mount(store, io) {
     });
   });
 
+  // The state the store will hold once it hears of the draw `drawn`. It hears as the shell tells
+  // the draw (effects/seam.js), which is after the box must stand in its place: the arrival the
+  // seam makes is reduced here and not sent, and what it takes for none leaves the state as it is.
+  const heard = (drawn) => {
+    const state = store.getState();
+    const { text, rev, editable, why } = drawn;
+    if (typeof rev !== "string" || (typeof text !== "string" && text !== null)) return state;
+    return reducer(state, store.actions.fileArrived({ text, rev, editable, why, drawn: rev }));
+  };
+
   // A draw the box asked to be kept through leaves it displaced: in the page, but not at its place
   // in the new render. Until it has taken that place, the elements it stands in are what is left
-  // of the old render.
+  // of the old render. It takes that place as the shell asks: before the comments' marks are
+  // drawn and before any listener hears of the draw, which both read the doc.
   let displaced = false;
   on(page, "av:beforedoc", (event) => {
     if (box.dataset.stands === undefined || !root.contains(box)) return;
-    event.detail.keep(box);
+    const { drawn, keep } = event.detail;
+    keep(box, () => draw(heard(drawn)));
     displaced = true;
   });
 
@@ -248,8 +262,8 @@ export function mount(store, io) {
     if (home !== null) hand(home);
   };
 
-  const draw = () => {
-    const state = store.getState();
+  // The box as `state` has it: the store's state, or the one it is about to hold.
+  const draw = (state = store.getState()) => {
     const view = boxView(state);
     if (view === null) {
       close();
@@ -332,11 +346,10 @@ export function mount(store, io) {
     store.dispatch(store.actions[sends]());
   });
 
-  watch(store, (state) => state.block, draw);
-  watch(store, (state) => state.file, draw);
-  // The shell tells the store of a draw only when the file's revision is another, and every draw
-  // leaves the box out of its place: one that left the store as it was is seen here, in the doc
-  // itself.
+  watch(store, (state) => state.block, () => draw());
+  watch(store, (state) => state.file, () => draw());
+  // The box takes its place as the shell asks for it. One left out of it all the same, displaced
+  // by a draw or out of the page, is seen here, in the doc itself: the store may hear of nothing.
   new MutationObserver(() => {
     if (box.dataset.stands !== undefined && (displaced || !box.isConnected)) draw();
   }).observe(root, { childList: true });

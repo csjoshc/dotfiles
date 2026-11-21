@@ -149,7 +149,7 @@ es.addEventListener("thread", (ev) => {
 // it stands in: a field loses its undo history as it leaves the page, even when the same field is put back
 // (so does one moved with `moveBefore`, in Chrome 157). All else of the old render goes, and the new render
 // stands whole ahead of what was kept. Where a kept node belongs in it the shell does not know: whoever
-// kept the node arranges the new render around it once the draw is told.
+// kept the node arranges the new render around it when the shell then asks.
 const redraw = (doc, html, kept) => {
   if (!kept.length) { doc.innerHTML = html; return; }
   const clear = (parent) => {
@@ -167,12 +167,22 @@ es.addEventListener("doc", (ev) => {
   if (!doc) return;
   const drawn = JSON.parse(ev.data);
   // The draw is about to be made: a listener hears of it here, as `av:beforedoc`, with the event's payload
-  // as `drawn` and with `keep(node)`, which it calls for a node of the doc that must not leave the page.
+  // as `drawn` and with `keep(node, place)`, which it calls for a node of the doc that must not leave the
+  // page. `place`, when the keeper gives one, is its own function that puts the node where it belongs in
+  // the new render.
   const kept = [];
-  document.dispatchEvent(new CustomEvent("av:beforedoc", { detail: { drawn, keep: (node) => kept.push(node) } }));
-  redraw(doc, drawn.html, kept.filter((node) => node instanceof Node && node !== doc && doc.contains(node)));
+  document.dispatchEvent(new CustomEvent("av:beforedoc", { detail: { drawn, keep: (node, place) => kept.push({ node, place }) } }));
+  const stays = kept.filter(({ node }) => node instanceof Node && node !== doc && doc.contains(node));
+  redraw(doc, drawn.html, stays.map(({ node }) => node));
   // The revision drawn, so a doc page's client can tell which file this render is of.
   doc.dataset.rev = drawn.rev;
+  // Each kept node takes its place before the marks and before the draw is told: both read the doc, and
+  // until then what was kept stands after the new render. A keeper that throws is reported as an error no
+  // script caught, and the draw goes on.
+  for (const { place } of stays) {
+    if (typeof place !== "function") continue;
+    try { place(); } catch (error) { reportError(error); }
+  }
   // The text the marks were on is gone with the old render.
   mark();
   // The draw is done: the client hears of it here, with the event's payload as it came.
