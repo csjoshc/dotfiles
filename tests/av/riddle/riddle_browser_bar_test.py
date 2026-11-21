@@ -383,3 +383,23 @@ def test_the_bar_is_made_of_the_shared_controls(riddle):
     assert each(riddle, "#rd-bar .av-status", "[part.getAttribute('role'), part.textContent]") == [
         ["alert", UNANSWERED], ["status", "A status"],
     ]
+
+
+def test_a_draft_and_a_text_kept_over_avs_cap_do_not_come_back_whole(riddle):
+    opened(riddle)
+    # What an older page, or a hand, could have left in storage: a draft and a text one character over the cap.
+    riddle.js("""(() => {
+      const over = "x".repeat(riddlePage.limits.text + 1);
+      const draft = (digit, text) => ({ id: digit.repeat(24), call: "chat", text });
+      riddlePage.store.send({ type: "drafts", drafts: [draft("0", over), draft("1", "Kept")] });
+      const field = document.querySelector("#rd-field");
+      field.value = over;
+      field.dispatchEvent(new Event("input", { bubbles: true }));
+      return true;
+    })()""")
+    riddle.wait('JSON.parse(localStorage.getItem(riddlePage.key) ?? "{}").text?.length === riddlePage.limits.text + 1', "the long text to be kept")
+
+    riddle.page("reload")
+    riddle.wait('!!document.querySelector("#rd-field") && !!window.riddlePage', "the bar to be drawn again")
+    assert listed(riddle) == ["Chat Kept"]
+    assert len(typed(riddle)) == riddle.js("riddlePage.limits.text")

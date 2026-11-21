@@ -143,9 +143,9 @@ function start() {
 
   // What the page kept comes before the read: a draft the note already holds is dropped as the
   // thoughts arrive, and the bar is back on what the kept text was typed on before it can be sent.
-  const held = kept(localStorage, key);
+  const held = kept(localStorage, key, limits);
   page.keptText = held.text;
-  page.store.send({ type: "drafts", drafts: held.drafts, target: held.target });
+  page.store.send({ type: "drafts", drafts: held.drafts, target: held.target, limits });
   hearing(page);
 
   const view = (name, View) => createPortal(<Whole><View /></Whole>, regions[name]);
