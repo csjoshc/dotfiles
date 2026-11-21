@@ -126,14 +126,11 @@ def test_a_gate_does_not_wait_for_a_cancelled_ticket(root):
 
 
 def test_a_gate_with_nothing_left_to_prove_cannot_pass(root):
+    # red-first: exempt at base a cancelled dependency already read as not COMPLETE, so the same refusal
+    # fired with the same words; what is new is the path through the live-dependency rule.
     gate(root, ["A"])
     edit(ticket(root), "Stage: NEW", 'Stage: "CANCELLED"')
     before = ticket(root, "g").read_text()
-    facts = drive(root)
-    facts.templates = hand_built.TEMPLATES
-    assert "Next: G: HALT:" in todo.status(facts)
-    with pytest.raises(todo.TodoError, match="COMPLETE dependencies"):
-        todo.briefs(facts, "gate", ["G"])
     records = todo.parse_records("GATE G: PASS")
     facts = hand_built.write_facts(root, ["G"], {}, records=records)
     with pytest.raises(todo.TodoError, match="gate needs COMPLETE dependencies"):

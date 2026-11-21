@@ -564,13 +564,10 @@ def ticket_state(ticket: Ticket, stages: dict[str, str | None]) -> TicketState:
     if stage in {Stage.COMPLETE, Stage.FAILED, Stage.BLOCKED, Stage.CANCELLED}:
         return TicketState(stage.lower())
     if stage == Stage.NEW and "Depends-On" in fields:
-        deps = fields["Depends-On"]
-        if ticket.gate and deps:
-            # Cancelled slices release a gate only when something remains for it to prove.
-            deps = [dep for dep in deps if stages.get(dep) != Stage.CANCELLED]
-            if not deps:
-                return TicketState.WAITING
-        if not all(stages.get(dep) == Stage.COMPLETE for dep in deps):
+        # A gate waits only on live dependencies: a cancelled one releases it instead of holding it.
+        if not all((dep_stage := stages.get(dep)) == Stage.COMPLETE
+                   or ticket.gate and dep_stage == Stage.CANCELLED
+                   for dep in fields["Depends-On"]):
             return TicketState.WAITING
         if not ticket.gate:
             return TicketState.READY
