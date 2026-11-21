@@ -2,7 +2,7 @@
 fake agent per bead — a reviewer is one, under `<bead>:review` — and `host` keeps runs and acp in memory for
 a start that fails. git's review-worktree calls go through act.press._run, which `_git` answers here:
 `worktree add` makes a directory and `remove` takes it away; every other call goes to Host's own answers,
-`git fetch` an empty success included.
+including the object id the fetch reports.
 """
 
 import shutil
@@ -34,8 +34,6 @@ def _git(host: Host, calls: list[list[str]]):
 
     def ran(cwd: Path, argv: list[str], timeout: float) -> tuple[int, str]:
         calls.append(argv)
-        if argv[:3] == ["git", "fetch", "--porcelain"]:
-            return 0, f"* {'0' * 40} {HEAD} FETCH_HEAD\n"
         if argv[:3] == ["git", "worktree", "add"]:
             Path(argv[4]).mkdir(parents=True, exist_ok=True)
             return 0, ""
