@@ -157,7 +157,7 @@ describe("the note's blocks", () => {
     expect(blocksOn(lines)).toEqual([]);
   });
 
-  // The comment on blocksOn says "all of them when it names none"; the code answers none, as held here.
+  // Not every block: words that are gone and name no line have no place to scroll to (topOf).
   it.each(["", null, undefined, "abc", "21:1-21:52", "21-", "-21", " 21", "21,23", "21-23-27", "٢١"])("finds no block for %j, which is no lines", (lines) => {
     expect(blocksOn(lines)).toEqual([]);
   });

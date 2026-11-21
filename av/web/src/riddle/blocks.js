@@ -32,7 +32,10 @@ export function blocks(root = note()) {
  */
 export const linesOf = (block) => sourceLines([block.dataset.sourcepos]);
 
-/** The blocks whose first line is within `lines` ("12" or "12-14"); all of them when it names none. */
+/**
+ * The blocks whose first line is within `lines` ("12" or "12-14"); none when it names no line: a
+ * passage with no lines has no place in the note, and the whole note is not it.
+ */
 export function blocksOn(lines, root = note()) {
   const found = /^(\d+)(?:-(\d+))?$/.exec(lines ?? "");
   if (!found) return [];
