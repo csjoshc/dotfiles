@@ -149,8 +149,11 @@ def split(tools: Tools, plan: dict[str, Any], direction: str, pane: str | None =
 
 def clone(tools: Tools, terminal: str, direction: str) -> dict[str, object]:
     """A fresh copy of the terminal's program beside it, in its own leased worktree (rex_commands.plan)."""
+    here = placed(tools, terminal)
+    if here is None:
+        raise ToolError("the terminal has no pane")
     plan = shared.plan(tools.hc("get", terminal)["foreground"]["pid"], tools.env)
-    split(tools, plan, direction)
+    split(tools, plan, direction, here["pane"])
     if plan.get("receipt"):
         leases.sweep_later(tools.env, plan["cwd"])
     return dict(notice=plan["notice"]) if plan.get("notice") else {}

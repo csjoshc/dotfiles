@@ -22,7 +22,7 @@ const HELPED = {
   "resize-down": (f) => ["resize", "down", f.pane],
 };
 // Home row first: the letter a pane gets in the pickers.
-const LETTERS = "asdfghjklqwertyuiopzxcvbnm";
+const LETTERS = "asdfghjklwertyuiopzxcvbnm";
 const say = (body, level = "info") => notify({ title: "dotfiles", body, level });
 
 export default class Dotfiles extends View {

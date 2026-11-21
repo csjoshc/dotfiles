@@ -14,6 +14,7 @@ import os
 import shutil
 import subprocess
 import sys
+import tempfile
 import time
 from pathlib import Path
 from typing import Any
@@ -57,6 +58,16 @@ def find(node: Node, wanted: str) -> tuple[Node, int] | None:
     return None
 
 
+def shows_mod(node: object) -> bool:
+    if not isinstance(node, dict):
+        return False
+    if node.get("type") == "block":
+        content = node.get("content")
+        return isinstance(content, dict) and content.get("mod") == LAYOUT
+    children = node.get("children")
+    return isinstance(children, list) and any(shows_mod(child) for child in children)
+
+
 def with_mod(layout: Node) -> Node:
     """The shipped layout with the dotfiles mod in the status row: a mod hears its keys only while shown."""
     found = find(layout, BESIDE)
@@ -84,7 +95,7 @@ class Setup:
             self.wrote = {}
 
     def write(self, target: Path, text: str) -> None:
-        """Put text at target; a file this did not write goes aside as <name>.before-dotfiles-<stamp>."""
+        """Put text at target; a file this did not write goes aside as <name>.before-dotfiles-<stamp>-*."""
         name = str(target.relative_to(self.home))
         before = target.read_text(encoding="utf-8") if target.is_file() else None
         ours = before is None or self.wrote.get(name) == digest(before)
@@ -92,25 +103,28 @@ class Setup:
         if before == text:
             print(f"ok       {target}")
             return
-        kept = target.with_name(f"{target.name}.before-dotfiles-{self.stamp}")
-        print(f"write    {target}" + ("" if ours else f" (the one that was there is kept as {kept.name})"))
+        print(f"write    {target}")
         if self.dry:
             return
         target.parent.mkdir(parents=True, exist_ok=True)
         if not ours:
-            shutil.copy2(target, kept)
+            with tempfile.NamedTemporaryFile(dir=target.parent, prefix=f"{target.name}.before-dotfiles-{self.stamp}-", delete=False) as kept:
+                shutil.copy2(target, kept.name)
+            print(f"kept     {kept.name}")
         scratch = target.with_name(f".{target.name}.dotfiles-tmp")
         scratch.write_text(text, encoding="utf-8")
         scratch.replace(target)
 
-    def settings(self) -> None:
+    def settings(self) -> bool:
         """Only the keys herdr-app/settings.json names, and the light or dark word the terminals share."""
         target = self.home / "settings.json"
         try:
             now = json.loads(target.read_text(encoding="utf-8")) if target.is_file() else {}
         except ValueError:
-            print(f"SKIP     {target} is not JSON; fix it and rerun")
-            return
+            now = None
+        if not isinstance(now, dict):
+            print(f"SKIP     {target} is not a JSON object; fix it and rerun")
+            return False
         wanted = json.loads((SOURCE / "settings.json").read_text(encoding="utf-8"))
         try:
             word = appearance_file(self.env).read_text(encoding="utf-8").strip()
@@ -119,13 +133,10 @@ class Setup:
         wanted["appearance"] = "light" if word == "light" else "dark"
         if all(now.get(key) == value for key, value in wanted.items()):
             print(f"ok       {target}")
-            return
+            return True
         print(f"merge    {target}: {', '.join(key for key, value in wanted.items() if now.get(key) != value)}")
-        if not self.dry:
-            target.parent.mkdir(parents=True, exist_ok=True)
-            scratch = target.with_name(".settings.json.dotfiles-tmp")
-            scratch.write_text(json.dumps({**now, **wanted}, indent=2) + "\n", encoding="utf-8")
-            scratch.replace(target)
+        self.write(target, json.dumps({**now, **wanted}, indent=2) + "\n")
+        return True
 
     def layout(self) -> bool:
         shipped = self.home / "layouts" / f"{BASE}.json"
@@ -170,9 +181,15 @@ class Setup:
             now = json.loads((self.home / "settings.json").read_text(encoding="utf-8"))
         except (OSError, ValueError):
             now = {}
+        if not isinstance(now, dict):
+            now = {}
         managed = json.loads((SOURCE / "settings.json").read_text(encoding="utf-8"))
         stale += [f"settings.json {key}" for key, value in managed.items() if now.get(key) != value]
-        if not (self.home / "layouts" / f"{LAYOUT}.json").is_file():
+        try:
+            layout = json.loads((self.home / "layouts" / f"{LAYOUT}.json").read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            layout = None
+        if not shows_mod(layout):
             stale.append(f"layouts/{LAYOUT}.json")
         for name in stale:
             print(f"DRIFT    {self.home}: {name} (run dt up, or utils/tools/herdr_app_setup.py)")
@@ -181,13 +198,14 @@ class Setup:
     def run(self) -> int:
         for name, text in self.wanted().items():
             self.write(self.home / name, text)
-        self.settings()
+        configured = self.settings()
         shown = self.layout()
         if not self.dry:
             (self.home / WROTE).write_text(json.dumps(self.wrote, indent=2, sort_keys=True) + "\n", encoding="utf-8")
-        if shown:
+        if shown and configured:
             self.show()
-        return 0
+            return 0
+        return 1
 
 
 if __name__ == "__main__":

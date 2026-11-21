@@ -456,3 +456,78 @@ def test_setup_keeps_a_file_it_did_not_write_and_replaces_its_own(setup, tmp_pat
 def test_the_app_loads_the_mod():
     result = subprocess.run([str(APP), "check", str(MOD)], capture_output=True, text=True, timeout=60)
     assert result.returncode == 0, result.stdout + result.stderr
+
+
+@pytest.mark.pure
+def test_clone_targets_the_original_terminal_after_focus_moves(commands, monkeypatch):
+    class OtherPaneFocused(Window):
+        focus = "p2"
+        opened_beside = None
+
+        def app(self, command, **args):
+            if command == "pane.focus":
+                self.focus = args["pane"]
+            if command == "terminal.open":
+                self.opened_beside = self.focus
+            return super().app(command, **args)
+
+    window = OtherPaneFocused(commands, {"t1": terminal()})
+    monkeypatch.setattr(commands.shared, "plan", lambda pid, env: {"cwd": "/repo"})
+    commands.run(["clone", "right", "t1"], window)
+    assert window.opened_beside == "p1"
+
+
+@pytest.mark.pure
+def test_the_picker_does_not_label_a_pane_with_its_cancel_key():
+    source = (MOD / "main.js").read_text(encoding="utf-8")
+    labels = re.search(r'const LETTERS = "([a-z]+)";', source)
+    assert labels and "q" not in labels[1]
+
+
+@pytest.fixture
+def installer(setup, tmp_path, monkeypatch):
+    (tmp_path / "layouts").mkdir()
+    (tmp_path / "layouts/main.json").write_text('{"children":[{"id":"status"}]}', encoding="utf-8")
+    monkeypatch.setattr(setup.Setup, "show", lambda self: None)
+    return setup.Setup({"HERDR_APP_HOME": str(tmp_path), "XDG_STATE_HOME": str(tmp_path)}, dry=False)
+
+
+@pytest.mark.pure
+def test_check_reports_a_layout_that_lost_the_command_mod(installer, tmp_path):
+    assert installer.run() == 0
+    path = tmp_path / "layouts/dotfiles.json"
+    layout = json.loads(path.read_text(encoding="utf-8"))
+    layout["theme"] = "custom"
+    path.write_text(json.dumps(layout), encoding="utf-8")
+    assert installer.check() == 0
+    path.write_text('{"children":[]}', encoding="utf-8")
+    assert installer.check() != 0
+
+
+@pytest.mark.pure
+def test_setup_keeps_foreign_settings_before_merging(installer, tmp_path):
+    path = tmp_path / "settings.json"
+    original = '{"font_size":18,"zoom":1.25}\n'
+    path.write_text(original, encoding="utf-8")
+    assert installer.run() == 0
+    assert json.loads(path.read_text(encoding="utf-8"))["zoom"] == 1.25
+    assert [p.read_text(encoding="utf-8") for p in tmp_path.glob("settings.json.before-dotfiles-*")] == [original]
+
+
+@pytest.mark.pure
+@pytest.mark.parametrize("unready", ["missing layout", "invalid settings"])
+def test_setup_reports_an_incomplete_apply(installer, tmp_path, unready):
+    if unready == "missing layout":
+        (tmp_path / "layouts/main.json").unlink()
+    else:
+        (tmp_path / "settings.json").write_text("{", encoding="utf-8")
+    assert installer.run() != 0
+
+
+@pytest.mark.pure
+def test_two_applies_in_one_second_retain_both_user_edits(installer, tmp_path):
+    for edited in ("first", "second"):
+        (tmp_path / "keys.json").write_text(edited, encoding="utf-8")
+        assert installer.run() == 0
+    backups = tmp_path.glob("keys.json.before-dotfiles-*")
+    assert sorted(p.read_text(encoding="utf-8") for p in backups) == ["first", "second"]
