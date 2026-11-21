@@ -159,7 +159,8 @@ class Thread:
         self._append({"type": "phase", "ids": ids, "phase": phase, "text": text, "at": _now()})
 
     def held(self) -> list[Request]:
-        return [r for r in self.requests.values() if not r.delivered]
+        # One that was answered before it was sent (the agent found it by asking what waits) is closed: it is not sent later.
+        return [r for r in self.requests.values() if not r.delivered and r.status not in DONE]
 
     def unfinished(self) -> list[Request]:
         return [r for r in self.requests.values() if r.status not in DONE]

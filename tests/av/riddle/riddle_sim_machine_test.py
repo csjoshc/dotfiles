@@ -313,8 +313,6 @@ def test_no_more_than_five_thoughts_under_quotes_are_ever_open(world):
 
 # The shortest moves to it: the session is away, a call is held, the agent finds it by asking what waits
 # (the skill's "Resume a note") and answers it, and the session starts again.
-@pytest.mark.xfail(strict=True, reason="bug: a call the agent answered while it was held is posted to the session when it "
-                   "starts again, though the thread has its request as done; a closed request should not be delivered")
 def test_a_call_answered_while_it_was_held_is_not_delivered_later(world):
     machine = replayed(world, [("session", "leaves"), ("turn", (("chat", None),)), ("resume",), ("answer", 0, "text")])
     assert world.statuses() == {f"{1:024x}": "done"} and world.deliveries == []
