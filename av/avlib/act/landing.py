@@ -9,7 +9,8 @@ the Confirm is not proof of who pressed it: the last thing before the call is th
 (passkey.py), an assertion over a challenge issued for that pull's repo, number and head.
 
 A merge that answered done is followed by its clean-up (`_cleaned`), each step a sentence and never an
-exception: the task's agent is ended; its worktree is torn down with its local branch (runs.teardown),
+exception: a hand-off to a terminal is forgotten, which says nothing unless bd refuses; the task's agent is
+ended; its worktree is torn down with its local branch (runs.teardown),
 unless the agent would not end, a process still works in it (`_using`) or files there are not committed;
 its branch is deleted on origin, and
 only a branch named for the task (`task/<bead>`), or for a plan's epic the branch its DAG names now
@@ -262,14 +263,20 @@ def _cleaned(project: Path, issue: dict, head: str) -> tuple[list[str], str]:
     worktree stayed, for the listeners of the task's end (hooks.ENDED): "agent" when its agent would not
     end, else `_teardown`'s word, and "" for a task with no run. The one branch deleted, here and on origin, is
     the task's own, or for a plan's epic the one its DAG names now (plans.branch): never the one a run record
-    alone names."""
+    alone names. A hand-off to a terminal is forgotten before any of it, and a sentence comes first only when
+    bd would not forget it."""
     run = runs.read(issue)
     if run is None:
         return [], ""
+    # The task is closed only after the clean-up: a look that came meanwhile would find a live task whose
+    # terminal ended, and take its conversation back into the worktree being removed (takeback.py).
+    unforgotten = []
+    if board.handed(issue) and (refused := runs.forget(project, issue["id"], [board.TERMINAL])):
+        unforgotten = [f"Its hand-off to a terminal could not be forgotten ({refused.said})."]
     own = plans.branch(project, issue)
     said, ended = _ended(project, issue, run)
     torn, kept = _teardown(project, run, delete_branch=True, own=own) if ended else ("", "agent")
-    return [said, *([torn] if torn else []), _deleted_on_origin(project, issue["id"], run, head, own)], kept
+    return [*unforgotten, said, *([torn] if torn else []), _deleted_on_origin(project, issue["id"], run, head, own)], kept
 
 
 def _ended(project: Path, issue: dict, run: runs.Run) -> tuple[str, bool]:

@@ -5,14 +5,23 @@ A task handed off by Copy attach command (its marker `copied` or `cut`) is watch
 board offers Resume on it: the task is live, and no agent of this server holds it.
 
 - A process has its working directory in the task's worktree (`lifecycle.using`, the check Resume and the
-  clean-up make): the command was pasted there, and the marker becomes `attached`, in one write.
+  clean-up make), and it is not one the agent the hand-off released left running: the command was pasted
+  there, and the marker becomes `attached`, in one write.
 - The marker is `attached` and no process is there: the terminal's agent ended. The marker is forgotten, then
   the conversation is continued as a Resume press continues it, with `TERMINAL_ENDED_TEXT`.
+
+What the released agent left running is no terminal: a child of it that outlives it is in the worktree at the
+press, before anything is pasted, and its end would read as a terminal's. The hand-off knows which agent it
+released, and the processes of the group or the session that agent led mark nothing (`handoff.pasted`). That
+is kept in the server's memory alone, so a hand-off made before a restart is marked by no process and is not
+taken back: the board shows it handed to a terminal until a Resume press.
 
 A command never pasted changes nothing, however long. A task taken through `av tb` (`taken`) is left alone:
 its session's process need not work in the worktree, so its end is not seen. Processes that cannot be listed
 change nothing, and neither does a task the board offers no Resume on: one that is closed, or one its own
-agent runs, whose process in the worktree is no terminal.
+agent runs, whose process in the worktree is no terminal. A Cancel and a merge's clean-up forget the hand-off
+before they do anything else (lifecycle.py, landing.py), so a look that comes while one runs finds nothing to
+take back.
 
 The marker is forgotten before the resume, since the terminal is gone whatever the resume answers: a resume
 that is refused leaves the task as any refused Resume does, and is not tried again by itself. A marker bd will
@@ -23,7 +32,7 @@ time for a task (`_TAKING`). Each write is made on the task as the tracker holds
 the look read it: a Resume press, a take, a Cancel or a merge may have come since, and two looks may have read
 the same hand-off.
 
-Of the act modules it imports lifecycle and press.
+Of the act modules it imports handoff, lifecycle and press.
 """
 
 from __future__ import annotations
@@ -33,7 +42,7 @@ from collections.abc import Callable
 from pathlib import Path
 
 from avlib import board, runs
-from avlib.act import lifecycle, press
+from avlib.act import handoff, lifecycle, press
 
 # What the agent is told when the board takes its conversation back by itself.
 TERMINAL_ENDED_TEXT = "The terminal session on this task ended. Continue the task where you left off."
@@ -56,9 +65,10 @@ def looked(project: Path, data: dict, changed: Callable[[Path], None]) -> None:
         if users is None:
             continue
         if marker != runs.ATTACHED:
-            # The processes were listed before the task is read again: an agent a Resume started since
-            # is found on that read, and its process is not taken for a terminal.
-            if users and _handed(project, bead, _COPIED):
+            # What the released agent left running there is no terminal (`handoff.pasted`). The processes
+            # were listed before the task is read again: an agent a Resume started since is found on that
+            # read, and its process is not taken for a terminal.
+            if handoff.pasted(project, bead, users) and _handed(project, bead, _COPIED):
                 runs.mark(project, bead, runs.TERMINAL, runs.ATTACHED)
         elif not users:
             threading.Thread(target=_take_back, args=(project, bead, changed), daemon=True).start()
