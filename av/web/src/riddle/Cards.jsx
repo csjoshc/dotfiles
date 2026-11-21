@@ -241,7 +241,8 @@ export function Cards() {
         {/* The status line is there before it says anything, so that what it says is read out. */}
         <div className={state.said || undoable || quiet ? "rd-head" : "rd-head rd-idle"} ref={watch}>
           {state.said && <p role="alert" className="av-status">{state.said}</p>}
-          <p role="status" className="av-status">{undoable && <>{state.status} {restore(undo.id, LABELS.undo)}</>}</p>
+          {/* Undo stands by the sentence of its own dismiss, whatever another view says in the page's status since. */}
+          <p role="status" className="av-status">{undoable && <>{words.dismissed()} {restore(undo.id, LABELS.undo)}</>}</p>
           {quiet && <p className="av-status">{NO_THOUGHTS}</p>}
         </div>
         {shown.map((thought) => <Card key={thought.id} thought={thought} lit={state.lit === thought.id} watch={watch} />)}

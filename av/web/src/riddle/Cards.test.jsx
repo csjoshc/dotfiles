@@ -270,15 +270,12 @@ describe("the dismissed thoughts", () => {
     expect(container.querySelector(".rd-head")).toHaveClass("rd-idle");
   });
 
-  // bug: after a dismiss, a sentence another view puts in the page's one status (Export's "Copied.",
-  // a Send's "Sent 1. ...") stands beside Undo in the margin, which then reads "Copied. Undo"; it
-  // should keep "Dismissed." beside Undo, or offer no Undo.
-  it.fails("keeps Undo with the sentence of its dismiss when another view says something", () => {
+  it("keeps Undo with the sentence of its dismiss when another view says something", () => {
     const { store, getByRole } = draw(HELD, { undo: { id: 2 }, status: "Dismissed." });
 
     act(() => store.send({ type: "say", status: "Copied." }));
 
-    expect(["Dismissed. Undo", ""]).toContain(getByRole("status").textContent);
+    expect(getByRole("status").textContent).toBe("Dismissed. Undo");
   });
 });
 
