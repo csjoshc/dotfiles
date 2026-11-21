@@ -104,6 +104,13 @@ describe("the words of the page", () => {
     assert.equal(words.quoteOver(3000), "This passage is over 3,000 characters. Select less.");
   });
 
+  it("says that a press on a thought got no answer, in words of its own and none of Send's", () => {
+    assert.equal(words.pressUnanswered(), "No answer came. If the thought is as it was, press again.");
+    assert.ok(!/draft|send|filed/i.test(words.pressUnanswered()));
+    // Each of the three says first what happened, in the same words.
+    for (const said of [words.unanswered(), words.pressUnanswered(), words.unread()]) assert.ok(said.startsWith("No answer came. "), said);
+  });
+
   it("says in the margin that the thoughts could not be read, in words of its own and none of Send's", () => {
     assert.equal(words.unread(), "No answer came. This note's thoughts could not be read: the page tries again, or reload it.");
     assert.ok(!/draft|send/i.test(words.unread()));
