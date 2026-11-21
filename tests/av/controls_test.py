@@ -110,7 +110,8 @@ def test_a_send_under_way_says_so_and_takes_no_second_press(page, shell):
     page("click", SEND)
     wait_for(lambda: len(threads.Thread(subject).requests) == 2, "the message that waited to be filed")
     assert [request.text for request in threads.Thread(subject).requests.values()] == ["add the totals", "and the averages"]
-    assert send_state(page) == ("Send", None) and page("get", "value", ITS_FIELD)["value"] == ""
+    wait_for(lambda: send_state(page) == ("Send", None), "Send to be itself again")
+    assert page("get", "value", ITS_FIELD)["value"] == ""
 
 
 def test_a_send_under_way_is_said_in_the_status_line(page, shell):
