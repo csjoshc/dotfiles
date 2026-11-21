@@ -24,6 +24,9 @@ return given.map(({ state, calls }) => {
 TEXT = "a\nb\nc\nd\ne\n"
 HELD = "Save or cancel this edit first"
 NOT_SAVED = "Not saved: the page server did not answer. Your text is kept."
+# What a save says when the file changed while it was on its way and the refusal leaves
+# the box open: it was not saved, the draft is kept, and Save is live.
+OUTRUN = "Not saved: the file changed while saving. Your text is kept — save again."
 
 
 def box(lines, was, draft, phase="open", asked=None, said=None, disk=None):
@@ -142,7 +145,9 @@ TABLE = [
         "diskTextReplaced",
         "edit",
         ["diskTextReplaced"],
-        [SAME] * 9 + [box("3", "x", "C", "saving"), box("3", "", "C", "saving")],
+        # Lines put back are sent as a block of their own: a blank line parts them from the
+        # text above and below them.
+        [SAME] * 9 + [box("3", "x", "C", "saving"), box("3", "", "\nC\n", "saving")],
     ),
     # A line is added above and line 3 is as it was opened: the old text stands at line 4.
     (
@@ -587,7 +592,8 @@ def test_a_refused_save_is_placed_on_the_newest_text(run_node):
             (asked, [["blockSaveAsked"], ["blockOpened", "5"], arrival(both), ["blockRefused"]]),
             # No arrival: the box is stale at its own line, as the table says of a refusal.
             (asked, [["blockSaveAsked"], ["blockRefused"]]),
-            # Each arrival of the table: the box is where its row puts a stale box.
+            # Each arrival of the table: the box is where its row puts a stale box — and where
+            # that is open, it says the save was refused for the file's change.
             *[(asked, [["blockSaveAsked"], call, ["blockRefused"]]) for call, _ in table],
             # A save that replaces the text on disk is placed the same: its line is deleted.
             (state(STALE, CHANGED), [["diskTextReplaced"], arrival(DELETED), ["blockRefused"]]),
@@ -600,7 +606,7 @@ def test_a_refused_save_is_placed_on_the_newest_text(run_node):
         over_both,
         over_both,
         box("3", "c", "C", "stale", disk="c"),
-        *[cell for _, cell in table],
+        *[{**cell, "said": OUTRUN} if cell is not None and cell["phase"] == "open" else cell for _, cell in table],
         box("3", "x", "C", "gone"),
         box("3", "x", "C", "stale", disk="x"),
     ]
@@ -649,15 +655,129 @@ def test_refused_lines_to_add_do_not_sit_on_text(run_node):
             # still to be added before `d`, which is line 4.
             (back, [["diskTextReplaced"], arrival("a\nb\nq\nd\ne\n"), ["blockRefused"]]),
             # A deleted block put back at the end of the file, and a line is added at the end: no
-            # text stands one past it, so the lines are to be added there.
+            # text stands one past it, so the lines are to be added there. The box lands open
+            # and says the save was refused for the file's change.
             (ended, [["diskTextReplaced"], arrival("a\nb\nq\n"), ["blockRefused"]]),
             # No arrival: as the table says of a refusal, with the text at that line.
             (back, [["diskTextReplaced"], ["blockRefused"]]),
         ],
     )
+    # "Put my text back" sends the draft parted from the text around it: `b d` stand on each
+    # side of `back`'s lines, and `q` came between `b` and the end for `ended`'s. A save asked
+    # in the box sends the draft as it is.
     assert [calls[-1] for calls in answers] == [
         box("3", "", "C", "gone"),
-        box("4", "", "C", "gone"),
-        box("4", "", "C"),
-        box("3", "", "C", "stale", disk="d"),
+        box("4", "", "\nC\n", "gone"),
+        box("4", "", "\nC", said=OUTRUN),
+        box("3", "", "\nC\n", "stale", disk="d"),
+    ]
+
+
+# The block and notice slices settled together, as the store hands each reducer the same whole
+# state as it was: the box a call leaves, and the notice the same call raises.
+SETTLED = """
+const block = await load("state/block.js");
+const notice = await load("state/notice.js");
+return given.map(({ state, calls }) => {
+  let { file, block: box, notice: said } = state;
+  return calls.map((call) => {
+    const action = call[0] === "raw" ? call[1] : block.actions[call[0]](...call.slice(1));
+    const held = { ...state, file, block: box, notice: said };
+    box = block.reducer(held, action);
+    said = notice.reducer(held, action);
+    if (action.type === "fileArrived") file = { ...file, text: action.text, rev: action.rev };
+    return { block: box, notice: said };
+  });
+});
+"""
+
+
+def test_a_refused_save_that_ends_open_says_so(run_node):
+    asked = state(MINE)
+    replaced = state(STALE, CHANGED)
+    answers = boxes(
+        run_node,
+        [
+            # A line is added at the top while the save is on its way; the refusal leaves the
+            # box open at its moved lines with the draft — and it says what happened.
+            (asked, [["blockSaveAsked"], arrival("X\na\nb\nc\nd\ne\n"), ["blockRefused"]]),
+            # A save that replaced the text on disk lands open the same way, and says it too.
+            (replaced, [["diskTextReplaced"], arrival("Y\na\nb\nx\nd\ne\n"), ["blockRefused"]]),
+            # A landing that is not open says what its own phase says, or closes and says none.
+            (asked, [["blockSaveAsked"], arrival(CHANGED), ["blockRefused"]]),
+            (asked, [["blockSaveAsked"], arrival("a\nb\ne\n"), ["blockRefused"]]),
+            (asked, [["blockSaveAsked"], arrival("a\nb\nC\nd\ne\n"), ["blockRefused"]]),
+        ],
+    )
+    assert [calls[-1] for calls in answers] == [
+        box("4", "c", "C", said=OUTRUN),
+        box("4", "x", "C", said=OUTRUN),
+        box("3", "c", "C", "stale", disk="x"),
+        box("3", "c", "C", "gone"),
+        None,
+    ]
+
+
+def test_a_save_that_ends_closed_is_told(run_node):
+    answers = run_node(
+        SETTLED,
+        [
+            # The newest text holds the draft at the box's first line: the refusal closes the
+            # box as a save that landed, and the notice a save gives names those lines.
+            {
+                "state": state(MINE),
+                "calls": [["blockSaveAsked"], arrival("a\nb\nC\nd\ne\n"), ["blockRefused"]],
+            },
+            {
+                "state": state(box("3-4", "c\nd", "C\nD")),
+                "calls": [["blockSaveAsked"], arrival("a\nb\nC\nD\ne\n"), ["blockRefused"]],
+            },
+            # The lines of a text put back hold it with the blank line that parts it.
+            {
+                "state": state(box("1", "a", "C", "gone"), "a\nb\nd\ne\n"),
+                "calls": [["diskTextReplaced"], arrival("C\n\na\nb\nd\ne\n"), ["blockRefused"]],
+            },
+            # A refusal that leaves the box somewhere tells nothing.
+            {
+                "state": state(MINE),
+                "calls": [["blockSaveAsked"], arrival(CHANGED), ["blockRefused"]],
+            },
+        ],
+    )
+    assert [calls[-1] for calls in answers] == [
+        {"block": None, "notice": {"tone": "ok", "text": "Saved line 3", "lines": "3"}},
+        {"block": None, "notice": {"tone": "ok", "text": "Saved lines 3-4", "lines": "3-4"}},
+        {"block": None, "notice": {"tone": "ok", "text": "Saved lines 1-2", "lines": "1-2"}},
+        {"block": box("3", "c", "C", "stale", disk="x"), "notice": None},
+    ]
+
+
+def test_lines_put_back_stand_as_their_own_block(run_node):
+    gone = box("3", "c", "C", "gone")
+    answers = one(
+        run_node,
+        [
+            # Text above and below: a blank line parts the draft from each.
+            (state(gone, DELETED), ["diskTextReplaced"]),
+            # A blank line on a side asks for none there, and so does the file's edge.
+            (state(gone, "a\nb\n\nd\n"), ["diskTextReplaced"]),
+            (state({**gone, "lines": "4"}, "a\n\n\nd\n"), ["diskTextReplaced"]),
+            (state({**gone, "lines": "1"}, "a\nb\n"), ["diskTextReplaced"]),
+            (state(gone, "a\nb\n"), ["diskTextReplaced"]),
+            # An empty file has neither side, and a line of white space alone is blank.
+            (state({**gone, "lines": "1"}, ""), ["diskTextReplaced"]),
+            (state(gone, "a\n \nd\n"), ["diskTextReplaced"]),
+            # And the line the draft goes before may be blank.
+            (state({**gone, "lines": "2"}, "a\n\nd\n"), ["diskTextReplaced"]),
+        ],
+    )
+    assert [seen["block"] for seen in answers] == [
+        box("3", "", "\nC\n", "saving"),
+        box("3", "", "\nC", "saving"),
+        box("4", "", "C\n", "saving"),
+        box("1", "", "C\n", "saving"),
+        box("3", "", "\nC", "saving"),
+        box("1", "", "C", "saving"),
+        box("3", "", "C\n", "saving"),
+        box("2", "", "\nC", "saving"),
     ]

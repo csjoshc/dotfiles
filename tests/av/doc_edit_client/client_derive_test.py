@@ -355,6 +355,7 @@ SAVE, CANCEL = ["save", "Save", "press"], ["cancel", "Cancel", "press"]
 SAVE_WAITS, CANCEL_OFF = ["save", "Save", "disabled"], ["cancel", "Cancel", "disabled"]
 ASKED = [["keep", "Keep editing", "press"], ["discard", "Discard changes", "press"]]
 NOT_SAVED = "Not saved: the page server did not answer. Your text is kept."
+OUTRUN = "Not saved: the file changed while saving. Your text is kept — save again."
 REFUSED = "Save or cancel this edit first"
 
 # Each phase of the box as (name, state, what the box shows).
@@ -364,6 +365,11 @@ PHASES = [
         "open, after a click on another block was refused",
         held("open", said=REFUSED),
         {"said": REFUSED, "disk": None, "readOnly": False, "buttons": [SAVE, CANCEL], "choices": []},
+    ),
+    (
+        "open, after a save was refused and the file had changed meanwhile",
+        held("open", said=OUTRUN),
+        {"said": OUTRUN, "disk": None, "readOnly": False, "buttons": [SAVE, CANCEL], "choices": []},
     ),
     (
         "saving",

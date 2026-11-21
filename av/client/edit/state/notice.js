@@ -69,6 +69,19 @@ export function reducer(state, action) {
       }
       return { tone: "ok", text: words("Saved", action.lines), lines: action.lines };
     }
+    case "blockRefused": {
+      // A box not in saving is not waiting on an answer, as the block slice ignores it.
+      const box = state.block;
+      if (box === null || box.phase !== "saving") return state.notice;
+      // The refusal ends as a save that landed — the box closes — when the newest text
+      // already holds the draft at the box's first line; the notice is the save's own.
+      const [first] = span(box.lines);
+      const draft = box.draft === "" ? [] : box.draft.split("\n");
+      const held = fileLines(state.file.text).slice(first - 1, first - 1 + draft.length);
+      if (draft.length === 0 || held.join("\n") !== box.draft) return state.notice;
+      const lines = first === first + draft.length - 1 ? `${first}` : `${first}-${first + draft.length - 1}`;
+      return { tone: "ok", text: words("Saved", lines), lines };
+    }
     case "modeChosen":
       return action.on === true && state.file.editable === false &&
           typeof state.file.why === "string" && state.file.why !== ""

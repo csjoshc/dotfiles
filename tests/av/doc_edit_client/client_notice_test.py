@@ -50,6 +50,10 @@ def saved(lines):
     return ["raw", {"type": "blockSaved", "lines": lines}]
 
 
+def refused():
+    return ["raw", {"type": "blockRefused"}]
+
+
 def chosen(on):
     return ["raw", {"type": "modeChosen", "on": on}]
 
@@ -97,6 +101,41 @@ def test_the_notice_says_one_thing_for_each_state(run_node):
         [{"same": True, "notice": None}],
         [{"same": False, "notice": {"tone": "warn", "text": "This draft is not kept across a reload", "lines": None}}],
         [{"same": False, "notice": None}],
+        [{"same": True, "notice": None}],
+    ]
+
+
+def test_a_refused_save_that_ends_closed_is_told(run_node):
+    answers = run_node(
+        NOTICE,
+        [
+            # The newest text holds the draft at the box's first line: the refusal closes the
+            # box as a save that landed, and the notice is the save's own on those lines.
+            {
+                "state": state(file_=file(text="a\nb\nC\nd\ne\n"), block_=block("3", "c", "C")),
+                "calls": [refused()],
+            },
+            {
+                "state": state(file_=file(text="a\nb\nC\nD\ne\n"), block_=block("3-4", "c\nd", "C\nD")),
+                "calls": [refused()],
+            },
+            # It does not, so the box is placed there: nothing is said of a save.
+            {"state": state(block_=block("3", "c", "C")), "calls": [refused()]},
+            {"state": state(file_=file(text="a\nb\nx\nd\ne\n"), block_=block("3", "c", "C")), "calls": [refused()]},
+            # An empty draft is held by no line.
+            {"state": state(file_=file(text="a\nb\n"), block_=block("3", "c", "")), "calls": [refused()]},
+            # A box that is not saving answers nothing to a refusal, and nor does no box.
+            {"state": state(block_=block("3", "c", "C", "open")), "calls": [refused()]},
+            {"state": state(), "calls": [refused()]},
+        ],
+    )
+    assert answers == [
+        [{"same": False, "notice": {"tone": "ok", "text": "Saved line 3", "lines": "3"}}],
+        [{"same": False, "notice": {"tone": "ok", "text": "Saved lines 3-4", "lines": "3-4"}}],
+        [{"same": True, "notice": None}],
+        [{"same": True, "notice": None}],
+        [{"same": True, "notice": None}],
+        [{"same": True, "notice": None}],
         [{"same": True, "notice": None}],
     ]
 

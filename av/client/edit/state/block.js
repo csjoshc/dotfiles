@@ -57,6 +57,10 @@ export const actions = {
 
 const HELD = "Save or cancel this edit first";
 
+// What a refused save says when the newest text leaves its box open: the file changed while
+// saving, the draft is kept, and Save is live.
+const OUTRAN = "Not saved: the file changed while saving. Your text is kept — save again.";
+
 // The phases a box rests in, which are also the phases Cancel can be asked in.
 const RESTS = ["open", "failed", "stale", "gone"];
 
@@ -156,6 +160,18 @@ function land(box, text, before) {
   }
 }
 
+// The draft "Put my text back" sends, as lines to add before the box's line: it stands as a
+// block of its own once a blank line parts it from text above it and from text below. A blank
+// line there already, or the file's edge, asks for none.
+function ownBlock(box, text) {
+  const all = fileLines(text);
+  const [first] = span(box.lines);
+  let draft = box.draft;
+  if ((all[first - 2] ?? "").trim() !== "") draft = `\n${draft}`;
+  if ((all[first - 1] ?? "").trim() !== "") draft = `${draft}\n`;
+  return { ...box, draft };
+}
+
 // A box in `asking` is placed as a box in the phase the question was asked in and goes on
 // asking: the phase its row names is the one "Keep editing" returns to.
 function placed(box, text, before) {
@@ -206,9 +222,11 @@ export function reducer(state, action) {
       if (phase !== "saving") return box;
       const { [ASKED_ON]: before, ...sent } = box;
       // The lines the save was sent with number an older text: the box is placed from that
-      // text, as an arrival places a stale box, so it never rests on a line by its number alone.
+      // text, as an arrival places an open box, so it never rests on a line by its number
+      // alone. Where that leaves it open it says the save did not happen; its own phases
+      // say what they always say, and a placing that holds the draft closes it.
       if (outrun(box, state.file)) {
-        return land({ ...sent, phase: "stale", said: null }, text, before);
+        return land({ ...sent, phase: "open", said: OUTRAN }, text, before);
       }
       const row = place(text, sent);
       if (row.placed === "gone") return { ...sent, lines: row.lines, phase: "gone", said: null };
@@ -237,7 +255,7 @@ export function reducer(state, action) {
       // Against the text on disk, or as lines added where they were: an empty old text and
       // one line number is the form that adds text before that line.
       if (phase === "stale") return saving(box, box.disk, state.file.text);
-      return phase === "gone" ? saving(box, "", state.file.text) : box;
+      return phase === "gone" ? saving(ownBlock(box, text), "", state.file.text) : box;
     case "fileArrived":
       // An arrival of the revision the page holds is no arrival, and a box whose save is on
       // its way stays as it is: the save's own answer decides.
