@@ -206,7 +206,7 @@ Slices 1, 2 and 4 can be installed over the tailnet; the hardware watchdog is in
 Root must not load a file the login account can write, so every file is a root-owned copy made with `sudo install`, never a link into the checkout.
 Every install block ends with `sync`: on the emulated machine described below a reset half a minute after an install left the two files installed last empty.
 The `linux-deadman` row in `dt` appears once any one of these files is installed, so a host with half of them shows what is left, in install order.
-For each file it reports a missing copy, a copy that differs from the repo after a pull or is a link, and a setting that is not in effect, each with the command that repairs it.
+For each file it reports a missing copy, a copy that differs from the repo, is a link, has a non-root owner or allows group or other writes, and a setting that is not in effect, each with the command that repairs it.
 
 None of this has run on the Pi.
 Real systemd in a container (Ubuntu 26.04 and 24.04 userland on a Linux 7.0 kernel that is not Ubuntu's) showed the memory cap, a new login at the cap, the apt configuration and the watchdog interval PID 1 reports.
@@ -447,7 +447,8 @@ Boot, remove the drop-in as above, and take the option out again.
 ### 7. The drill
 
 Run this on the Pi before a trip, with someone next to it, in this order.
-Start with `dt` showing no problem in `linux-deadman`, `linux-watchdog`, `linux-tailscale`, `linux-paseo` and `linux-rex`, then run `sync`.
+Before step 8, `linux-deadman` should report only the missing hardware watchdog file.
+Start with `linux-watchdog`, `linux-tailscale`, `linux-paseo` and `linux-rex` clean, then run `sync`.
 A file written less than a minute before a reset can come back empty: on the emulated machine (generic kernel, not the Pi's) that happened to the two files installed last, and `dt` reported them as copies that differ.
 After each step wait for the host to answer `ssh pi-400 uptime` from another machine before the next one.
 No step has been run on the board yet; the times are what the settings say, not measurements.
@@ -456,7 +457,7 @@ Steps 1 to 6 run before the hardware watchdog is installed.
 1. **Power cut.** Not yet run on the board.
    Switch the smart plug off, wait 10 seconds, switch it on.
    The Pi must boot with no key pressed and answer Tailscale SSH within a few minutes.
-   Confirm with `uptime` (up for minutes), `systemctl --user is-active paseo.service rex.socket`, and `dt` with no problem.
+   Confirm with `uptime` (up for minutes), `systemctl --user is-active paseo.service rex.socket`, and `dt` still reporting only the missing hardware watchdog file.
 2. **`tailscaled` killed.** Not yet run on the board.
    Run `sudo systemctl kill -s KILL tailscaled`.
    The SSH session drops; systemd is expected to start `tailscaled` again and a new session to open within a minute.
