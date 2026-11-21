@@ -127,8 +127,9 @@ native_watchdog_copy_status() {
   # cmp follows a link, and a link into the checkout is a file the login account can write.
   if [[ -L $copy ]]; then
     problem='is a link, and root must run a copy the login account cannot write'
-  elif cmp -s -- "$REPO/$source" "$copy"; then
-    return 0
+  elif [[ -f $copy ]] && cmp -s -- "$REPO/$source" "$copy"; then
+    [[ $(stat -c %u:%a -- "$copy") == "0:${mode#0}" ]] && return 0
+    problem="must be owned by root with mode $mode"
   fi
   printf 'DRIFT    %s %s; run sudo install -m %s %s %s%s\n' \
     "$copy" "$problem" "$mode" "$REPO/$source" "$copy" "$after"

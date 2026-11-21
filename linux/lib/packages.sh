@@ -242,7 +242,7 @@ PY
   # No build tag selects Go's regexp, and no cgo links statically, as the release does.
   # The caller's Go settings stay out: they could turn off the checksum database or add the release's tag.
   CGO_ENABLED=0 GOPATH=$work/gopath GOCACHE=$work/gocache GOBIN=$work/bin GOTMPDIR=$work/tmp XDG_CONFIG_HOME=$work/config \
-    GOROOT= GOFLAGS= GOSUMDB=sum.golang.org GOPROXY=https://proxy.golang.org,direct GONOSUMDB= GOPRIVATE= GONOPROXY= GOINSECURE= \
+    GOENV=off GOMODCACHE=$work/gopath/pkg/mod GOROOT= GOFLAGS= GOSUMDB=sum.golang.org GOPROXY=https://proxy.golang.org,direct GONOSUMDB= GOPRIVATE= GONOPROXY= GOINSECURE= \
     "$work/go/bin/go" install -ldflags "-s -w -X=github.com/zricethezav/gitleaks/v8/version.Version=${tag#v}" \
     "github.com/zricethezav/gitleaks/v8@$tag" || return
   linux_probe gitleaks "$minimum" "$work/bin/gitleaks" || return 1

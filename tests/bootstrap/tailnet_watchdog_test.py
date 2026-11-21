@@ -52,12 +52,12 @@ class Dog:
     def tailnet(self, backend: str = "Running", *, online: bool = True) -> None:
         self.status.write_text(json.dumps({"BackendState": backend, "Self": {"Online": online}}))
 
-    def run(self, minutes: float = 0, *, noisy: bool = False) -> Seen:
+    def run(self, minutes: float = 0, *, noisy: bool = False, code: int = 0) -> Seen:
         """One timer run, `minutes` of uptime after the previous one."""
         self.clock += round(minutes * 60)
         self.uptime.write_text(f"{self.clock}.42 {self.clock * 3}.07\n")
         result = subprocess.run([str(SCRIPT)], env=self.env, capture_output=True, text=True, timeout=30)
-        assert result.returncode == 0 and (noisy or result.stderr == ""), result
+        assert result.returncode == code and (noisy or result.stderr == ""), result
         ran = self.calls.read_text().splitlines() if self.calls.exists() else []
         self.calls.unlink(missing_ok=True)
         return Seen(result.stdout, ran)
@@ -244,6 +244,17 @@ def test_a_state_left_alone_keeps_the_longer_wait(dog: Dog) -> None:
     reboot_wait(dog, 30)
 
 
+def test_a_rejected_reboot_does_not_advance_backoff(dog: Dog) -> None:
+    dog.tailnet("Starting")
+    dog.run()
+    dog.watch(14)
+    dog.stub("systemctl", "exit 1")
+    dog.run(1, code=1)
+    dog.stub("systemctl", f'echo "$*" >> "{dog.calls}"')
+    assert dog.run(1).ran == [REBOOT]
+    reboot_wait(dog, 30)
+
+
 def test_it_reboots_when_the_count_cannot_be_saved(dog: Dog) -> None:
     dog.tailnet("Starting")
     blocker = dog.uptime.with_name("not-a-directory")
@@ -259,8 +270,17 @@ def test_it_says_so_when_the_outage_cannot_be_saved(dog: Dog) -> None:
     blocker.write_text("")
     dog.env["RUNTIME_DIRECTORY"] = str(blocker / "run")
     seen = [dog.run(step, noisy=True) for step in (0, 5)]
-    assert seen == [Seen(FRESH + f"cannot save the outage in {blocker}/run: every check starts it over, "
-                         "so nothing restarts or reboots\n", [])] * 2
+    assert seen == [Seen(f"cannot save the outage in {blocker}/run: skipping this check's recovery action\n", [])] * 2
+
+
+def test_a_failed_outage_write_never_repeats_an_unrecorded_restart(dog: Dog) -> None:
+    dog.tailnet("Starting")
+    dog.run()
+    # Refuse overwriting the readable record even when pytest runs as root.
+    dog.env["SHELLOPTS"] = "noclobber"
+    result = dog.run(5, noisy=True)
+    assert "cannot save the outage" in result.printed
+    assert result.ran == []
 
 
 @pytest.mark.parametrize("tool", ["tailscale", "jq", "timeout"])
