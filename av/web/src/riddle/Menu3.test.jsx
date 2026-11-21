@@ -231,12 +231,13 @@ describe("what a reader's software is told when the keys move the place", () => 
     expect([told().textContent, told().querySelector("b, script")]).toEqual([written, null]);
   });
 
-  it("says nothing new when a press of the mouse moves the place, and nothing at the keyboard's next visit until the place moves", async () => {
+  it("says nothing when a press of the mouse moves the place, and nothing at the keyboard's next visit until the place moves", async () => {
     const { user } = await walk();
     await user.keyboard("{ArrowDown}");
-    const said = told().firstChild;
+    expect(told().textContent).toBe(SECOND);
+    // The press ends the keys' visit, and what was said goes with it.
     fireEvent.mouseDown(region().querySelector("li"));
-    expect(told().firstChild).toBe(said);
+    expect(told()).toBeNull();
 
     act(() => region().blur());
     await user.tab();
@@ -256,6 +257,9 @@ describe("what a reader's software is told when the keys move the place", () => 
     const { user } = await walk(nested);
 
     fireEvent.mouseDown(region().querySelectorAll("li li")[1]);
+    // The press gave the keys back to the page: this is the keyboard's next visit.
+    act(() => region().blur());
+    await user.tab();
     await user.keyboard("{ArrowDown}");
 
     expect(told().textContent).toBe("After it");

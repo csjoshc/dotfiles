@@ -100,11 +100,22 @@ export function Menu() {
   const caps = limits.args.riddle;
   const byKeys = Boolean(open && !open.range);
 
-  // Closes the menu. Focus that was in it goes back to the note's region, where the keys go on.
+  // Closes the menu. Focus that was in it goes back to the note's region, where the keys go on:
+  // they took it into the menu, whatever the browser makes of a focus a script set.
   const close = () => {
     clearTimeout(timer.current);
-    if (menu.current?.contains(document.activeElement)) note()?.focus();
+    if (menu.current?.contains(document.activeElement)) {
+      note()?.focus();
+      setWalking(true);
+    }
     setOpen(null);
+  };
+
+  // The keys' visit to the note ends. What was said was for that visit: the next one hears nothing
+  // until the place moves.
+  const leave = () => {
+    setWalking(false);
+    setSaid(SILENT);
   };
 
   // Opens the menu for a range of the note, or says that its passage is too long.
@@ -169,6 +180,8 @@ export function Menu() {
       held = true;
       if (menu.current?.contains(event.target)) return;
       setOpen(null);
+      // The mouse is in use now, and the note may keep the focus the keys gave it: the keys are the page's again.
+      leave();
       // The place follows a press in the note, so the keys go on from where the owner reads.
       const at = blocks().findLastIndex((block) => block.contains(event.target));
       if (at >= 0) setPlace(at);
@@ -210,6 +223,10 @@ export function Menu() {
     if (!region) return undefined;
     const keyed = (event) => {
       if (event.target !== region || event.metaKey || event.ctrlKey || event.altKey || event.shiftKey) return;
+      // Outside a visit of the keys (the mouse put the focus here, or was pressed since) Space, the
+      // arrows, Home and End are the page's and scroll it, as in any document. Enter does nothing
+      // there, so it begins a visit at the block that was pressed.
+      if (!walking && event.key !== "Enter") return;
       const all = blocks();
       const to = { ArrowDown: place + 1, ArrowUp: place - 1, Home: 0, End: all.length - 1 };
       if (Object.hasOwn(to, event.key)) {
@@ -234,19 +251,15 @@ export function Menu() {
         }
       }
     };
+    // A browser says of a focus whether the keys made it: one a press of the mouse made begins no visit.
     const focused = () => setWalking(region.matches(":focus-visible"));
-    // What was said was for the visit that ends here: the next one hears nothing until the place moves.
-    const left = () => {
-      setWalking(false);
-      setSaid(SILENT);
-    };
     region.addEventListener("keydown", keyed);
     region.addEventListener("focus", focused);
-    region.addEventListener("blur", left);
+    region.addEventListener("blur", leave);
     return () => {
       region.removeEventListener("keydown", keyed);
       region.removeEventListener("focus", focused);
-      region.removeEventListener("blur", left);
+      region.removeEventListener("blur", leave);
     };
   });
 

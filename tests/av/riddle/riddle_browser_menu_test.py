@@ -271,6 +271,32 @@ def test_after_the_mouse_the_keys_go_on_from_where_it_was(riddle):
     riddle.wait(f"{PLACE} === 3", "the place to be the block after the one pressed")
 
 
+def test_after_a_click_in_the_note_space_pages_down_and_enter_opens_the_calls_for_the_block_clicked(riddle):
+    riddle.note.write_text(NOTE + "".join(f"\nParagraph {n} of a note longer than its window.\n" for n in range(60)))
+    riddle.open(1280, 600)
+    # The keys were in use in the note just before, so the place is shown and the note has the focus.
+    focus_note(riddle)
+    riddle.page("press", "ArrowDown")
+    riddle.wait(f"{PLACE} === 1", "the place to be the second block")
+    at, _ = ends_of(riddle, WORDS)
+    drag(riddle.page, at, at)
+    riddle.wait(f"{PLACE} === null", "the place to be shown no more")
+    assert riddle.js('document.activeElement === document.querySelector(".av-doc")')
+    # Space pages down as in any document, twice, and opens nothing: two of them made a draft once.
+    for paged in (0, 1):
+        before = riddle.js("scrollY")
+        riddle.page("press", "Space")
+        riddle.wait(f"scrollY > {before}", f"the page to scroll down at Space {paged + 1}")
+    riddle.page("press", "ArrowUp")
+    assert riddle.js(MENU_OPEN) is False and riddle.js(PLACE) is None
+    assert riddle.js(f"{STORE}.drafts") == []
+    # Enter begins the keys' visit, at the block the mouse was pressed in.
+    riddle.page("press", "Enter")
+    riddle.wait(f'{FOCUSED} === "Riddle this"', "focus on the first button")
+    assert riddle.js('document.querySelector("#rd-menu [role=toolbar]").getAttribute("aria-label")').startswith("On: “The new search is faster")
+    assert riddle.js(PLACE) == 2
+
+
 def test_a_block_removed_from_the_note_leaves_the_place_on_its_last_block(riddle):
     riddle.open()
     riddle.js('(() => { window.thrown = []; addEventListener("error", (e) => window.thrown.push(e.message)) })()')
