@@ -212,6 +212,7 @@ None of this has run on the Pi.
 Real systemd in a container (Ubuntu 26.04 and 24.04 userland on a Linux 7.0 kernel that is not Ubuntu's) showed the memory cap, a new login at the cap, the apt configuration and the watchdog interval PID 1 reports.
 What needs a kernel of its own ran on an emulated arm64 machine: the Ubuntu Server 26.04 cloud image with 3.8 GiB of RAM.
 Its kernel is Ubuntu's generic one (7.0.0-43-generic), not the Pi's `raspi` kernel, and its watchdog is an emulated `i6300esb`, not the Pi's chip, so every result from it below says "emulated machine" and proves the settings, not the Pi's hardware.
+With every install block below run there in order, `linux-deadman` reported nothing.
 [The drill](#7-the-drill) is the list of what to prove on the board itself.
 
 ### 1. Panic reboot
@@ -272,6 +273,7 @@ A new login lands in the same slice, so it must still work when the slice is ful
 In a container with real systemd (26.04), a process held the slice at 1535 of its 1536 MiB with 373 of 400 MiB in swap; a new session opened through PAM and logind (`su -l`, which got its own session scope in the slice) had a shell in under a second and could allocate 16 MiB, and nothing was killed.
 With a second process then growing past the cap, six more sessions each opened in under a tenth of a second while the kernel killed the largest process in the slice.
 That largest process was the one that had been holding memory, not the one that was growing.
+On the emulated machine (generic kernel, not the Pi's, with zram as its swap) a process held the slice at 2887 of its 2919 MiB; two new SSH logins each got a shell in their own session scope and ran `free -m`, in 3 seconds under emulation, and nothing was killed.
 A login over SSH on the board was not tried.
 
 The sums, for the 3.7 GiB (3789 MiB) a 4 GB Pi 400 has to use:
