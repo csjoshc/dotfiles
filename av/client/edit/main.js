@@ -21,6 +21,10 @@ import { mount as mountBox } from "./views/box.js";
 // The server serves this file from /p/<signed id>/client/edit/, so its own address names the page.
 const base = new URL("../..", import.meta.url).href.replace(/\/$/, "");
 
+// A page with no doc has nothing to edit, and the mount does nothing there: nothing is asked of the
+// server, no event is heard and no view is mounted. Every page the server gives this script holds one.
+const doc = document.querySelector(".av-doc");
+
 const io = {
   // Functions that call the window's own: fetch and the timers throw when they are called as a
   // method of another object, which is how a module calls what it was handed.
@@ -30,19 +34,21 @@ const io = {
     clearTimeout: (id) => clearTimeout(id),
   },
   page: base.slice(base.lastIndexOf("/") + 1),
-  drawn: document.querySelector(".av-doc").dataset.rev ?? "",
+  drawn: doc?.dataset.rev ?? "",
   document,
   storage: sessionStorage,
 };
 const store = createStore();
 
-// The revision above is read and the seam started before the source is asked for, with nothing
-// awaited between: the store must hear every draw the shell makes from the moment the read
-// begins, or a late answer of an older file would be taken for the file the page shows.
-startSeam(store, io);
-startApi(store, io);
-startPersist(store, io);
+if (doc !== null) {
+  // The revision above is read and the seam started before the source is asked for, with nothing
+  // awaited between: the store must hear every draw the shell makes from the moment the read
+  // begins, or a late answer of an older file would be taken for the file the page shows.
+  startSeam(store, io);
+  startApi(store, io);
+  startPersist(store, io);
 
-mountToggle(store, io);
-mountRead(store, io);
-mountBox(store, io);
+  mountToggle(store, io);
+  mountRead(store, io);
+  mountBox(store, io);
+}
