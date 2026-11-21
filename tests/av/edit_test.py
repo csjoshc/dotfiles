@@ -1466,6 +1466,17 @@ def test_copies_older_than_the_cutoff_are_swept(tmp_path, folder):
     assert edit.sweep_copies(cutoff) == 0
 
 
+def test_a_save_after_its_copy_was_swept_keeps_a_copy_again(tmp_path, folder):
+    path = doc(folder, b"one\ntwo\n")
+    assert edit.put_block(path, "1", "one", "1", rev(b"one\ntwo\n")) == ok("1", b"1\ntwo\n")
+    copy = copy_of(tmp_path, path)
+    os.utime(copy, (OLD, OLD))
+    assert edit.sweep_copies(OLD + 1) == 1
+    # The same run saves the file again: the copy is the only way back from a saved edit, so it is made again.
+    assert edit.put_block(path, "2", "two", "2", rev(b"1\ntwo\n")) == ok("2", b"1\n2\n")
+    assert copy.read_bytes() == b"1\ntwo\n"
+
+
 def test_a_sweep_never_deletes_the_copy_a_save_puts_while_it_looks(tmp_path, folder):
     whole = Turning(doc(folder, b"one\n"))
     assert edit.put_block(whole, "1", "one", "1", rev(b"one\n")) == ok("1", b"1\n")

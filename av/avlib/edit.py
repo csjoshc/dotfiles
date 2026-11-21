@@ -46,8 +46,9 @@ _COPY = re.compile(r"[0-9a-f]{16}-.+", re.DOTALL)
 # cannot delete a copy a save has just put at its name.
 _GUARD = threading.Lock()
 _LOCKS: dict[Path, threading.Lock] = {}
-# The paths whose copy this server run has made: a new process, or a reload of this module, starts with none.
-_COPIED: set[Path] = set()
+# The names of the copies this server run has made and no sweep has deleted since: a new process, or a reload
+# of this module, starts with none. A name and not the doc's path, so the sweep can take one back.
+_COPIED: set[str] = set()
 
 
 class _Gone(Exception):
@@ -131,6 +132,7 @@ def _swept(copy: os.DirEntry[str], before: float) -> bool:
     with _GUARD, contextlib.suppress(OSError):
         if copy.is_file(follow_symlinks=False) and copy.stat(follow_symlinks=False).st_mtime < before:
             os.unlink(copy.path)
+            _COPIED.discard(copy.name)  # the next save of that file in this run keeps a copy again
             return True
     return False
 
@@ -390,7 +392,7 @@ def _write(path: Path, old: bytes, new: bytes, mode: int) -> None:
 def _copy_kept(path: Path, old: bytes) -> Iterator[None]:
     """Around the first write of a file in this run: the copy of its bytes stands at its name before the
     write, and is taken back when the write is refused, so that a refused save makes none."""
-    if path in _COPIED:
+    if _copy_name(path) in _COPIED:
         yield
         return
     copy = _copy_path(path)
@@ -413,7 +415,7 @@ def _copy_kept(path: Path, old: bytes) -> Iterator[None]:
             with contextlib.suppress(OSError):
                 _put(copy, earlier, times=(metadata.st_atime_ns, metadata.st_mtime_ns))
         raise
-    _COPIED.add(path)
+    _COPIED.add(copy.name)
 
 
 def _open_copy(name: str, flags: int) -> int:
@@ -433,7 +435,11 @@ def _copy_path(path: Path) -> Path:
     except FileExistsError:
         if not stat.S_ISDIR(os.lstat(copies).st_mode):
             raise
-    return copies / f"{hashlib.sha256(os.fsencode(path)).hexdigest()[:16]}-{path.name}"
+    return copies / _copy_name(path)
+
+
+def _copy_name(path: Path) -> str:
+    return f"{hashlib.sha256(os.fsencode(path)).hexdigest()[:16]}-{path.name}"
 
 
 def _put(copy: Path, data: bytes, *, times: tuple[int, int] | None = None) -> None:
