@@ -118,6 +118,30 @@ def libproc_answering(said: int) -> SimpleNamespace:
     return SimpleNamespace(proc_listallpids=call(), proc_pidinfo=call(), proc_name=call())
 
 
+def libproc_after_a_bad_count(said: int) -> SimpleNamespace:
+    """libproc as ctypes loads it, its count call answering `said` while the listing call behind it works and
+    fills the buffer it is given with pids of processes working elsewhere (the system has more of them than
+    the buffer the count it never gave could size). A count it will not give is no short list."""
+    elsewhere = bytes(act.lifecycle._VNODE_INFO) + b"/elsewhere\0"
+
+    def listed(buf, room):
+        if buf is None:
+            return said  # the count call: the system will not say how many processes there are
+        for pid in range(len(buf)):
+            buf[pid] = 6000 + pid
+        return len(buf)
+
+    def info(pid, kind, arg, buf, room):
+        buf.value = elsewhere
+        return room
+
+    def named(pid, buf, room):
+        buf.value = b"sleep"
+        return room
+
+    return SimpleNamespace(proc_listallpids=listed, proc_pidinfo=info, proc_name=named)
+
+
 def looks_between_calls(tracker: Tracker, monkeypatch: pytest.MonkeyPatch, armed: bool = True) -> SimpleNamespace:
     """Have a look land after each call a press makes from here on, while `armed`: on the tracker, gh and git,
     the process list and the worktree. It is the round's look that comes while the press waits on its next
@@ -736,3 +760,23 @@ def test_an_unreadable_process_list_takes_nothing_back(tracker: Tracker, host: H
     assert (meta(tracker, attached)["av_terminal"], meta(tracker, copied)["av_terminal"]) == ("attached", "copied")
     # And the worktree a process kept is not removed on that word either.
     assert its in host.worktrees and meta(tracker, kept)["av_cleanup"] == "cancel"
+
+
+@pytest.mark.parametrize("said", [0, -1])
+def test_a_failed_count_is_an_unreadable_list(tracker: Tracker, host: Host, writes: list[list[str]],
+                                              resumes: list[str], monkeypatch: pytest.MonkeyPatch, said: int):
+    attached, worktree = handed(tracker, host, "attached")
+    writes.clear()
+    # The Mac's own listing: the system's count call fails while its listing call works. A count of zero or
+    # less is no short list but none at all, and the attached hand-off is left as it is.
+    monkeypatch.setattr(act.lifecycle, "_using", LISTING)
+    monkeypatch.setattr(act.lifecycle.sys, "platform", "darwin")
+    monkeypatch.setattr(act.lifecycle.ctypes, "CDLL", lambda path: libproc_after_a_bad_count(said))
+
+    for _ in range(2):
+        with finished():
+            look(tracker)
+
+    assert str(act.using(Path(worktree))).startswith("av could not list the processes that work in it: ")
+    assert resumes == [] and host.agents == {} and writes == []
+    assert meta(tracker, attached)["av_terminal"] == "attached"
