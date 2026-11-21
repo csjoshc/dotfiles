@@ -131,10 +131,11 @@ STATUSES = ("starting", "working", "waiting", "idle", "failed")
 
 
 @dataclass(frozen=True)
-class Refusal:
-    said: str  # why nothing was done
-    # resume only: the conversation itself cannot be continued, so the caller starts fresh. Left out of
-    # equality: it is what a refusal means, not what was said.
+class Refusal(core.Refusal):
+    """Why nothing was done (`said`, the core.Refusal every module shares), plus `gone` for resume
+    only: the conversation itself cannot be continued, so the caller starts fresh. Left out of
+    equality: it is what a refusal means, not what was said."""
+
     gone: bool = field(default=False, compare=False)
 
 

@@ -133,16 +133,33 @@ def test_a_refused_run_step_only_warns(root, bd, monkeypatch, capsys):
 
 
 @pytest.mark.pure
-def test_the_records_key_names_are_the_boards():
+def test_the_records_key_names_are_the_boards(monkeypatch):
     path = Path(__file__).resolve().parents[3] / "av/avlib/runs.py"  # link-ok: the names are av's; this test is the check the copy stays equal
-    spec = importlib.util.spec_from_file_location("av_runs", path)
-    assert spec is not None and spec.loader is not None
-    runs = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(runs)
+    # runs.py is a module of its package and imports avlib.core: the repo's av folder goes first on
+    # the import path for this load alone, and sys.path and sys.modules are left as found. The load
+    # adds avlib's modules, so each name it added is dropped again, whatever it imported.
+    monkeypatch.syspath_prepend(str(path.parent.parent))
+    before = set(sys.modules)
+    try:
+        spec = importlib.util.spec_from_file_location("av_runs", path)
+        assert spec is not None and spec.loader is not None
+        runs = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(runs)
+    finally:
+        for name in set(sys.modules) - before:
+            if name == "avlib" or name.startswith("avlib."):
+                del sys.modules[name]
 
     steps = todo.projection()
     assert (steps.RUN_KEYS, steps.DRIVER, steps.TODO_DRIVE) == (
         runs.RUN_KEYS, runs.DRIVER, runs.TODO_DRIVE)
+
+
+@pytest.mark.pure
+def test_the_boards_load_leaves_no_avlib_behind():
+    """Runs after the load above: its avlib names are out of sys.modules again, so no later test can
+    import what this file alone made importable."""
+    assert "avlib" not in sys.modules
 
 
 def exported(text: str) -> list[dict]:
