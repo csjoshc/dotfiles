@@ -98,7 +98,8 @@ def token() -> str:
 def check_bearer(header: str | None) -> bool:
     if not header or not header.startswith("Bearer "):
         return False
-    return hmac.compare_digest(header[7:].strip(), token())
+    # As bytes: compare_digest raises on text that is not ASCII, and a header can hold any.
+    return hmac.compare_digest(header[7:].strip().encode(), token().encode())
 
 
 def _sig(page_id: str) -> str:
@@ -113,7 +114,7 @@ def verify(signed: str) -> str | None:
     page_id, _, sig = signed.rpartition(".")
     if not page_id or not sig:
         return None
-    return page_id if hmac.compare_digest(sig, _sig(page_id)) else None
+    return page_id if hmac.compare_digest(sig.encode(), _sig(page_id).encode()) else None
 
 
 def scrub_session_env(env: dict[str, str]) -> dict[str, str]:
