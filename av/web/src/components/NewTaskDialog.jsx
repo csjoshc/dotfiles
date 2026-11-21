@@ -11,7 +11,7 @@ import "./NewTaskDialog.css";
 
 // The text a closed dialog keeps for the next open on this page. The repo and the agent are read
 // again each time: they follow the filter and the plan, never a stale choice.
-const draft = { title: "", details: "" };
+const draft = { title: "", details: "", revision: 0 };
 
 // A create is out of whichever open of the dialog sent it — the guard belongs to the create, not to
 // the dialog instance, so a reopened dialog reads it as pending and files no second. `told` keeps
@@ -111,6 +111,7 @@ export function NewTaskDialog({ state, dispatch }) {
     if (out.create || overCap) return;
     out.create = true;
     out.told.forEach((tell) => tell());
+    const revision = draft.revision;
     const answer = await api.post("/create", { repo, title: name, details, harness });
     out.create = false;
     out.told.forEach((tell) => tell());
@@ -118,10 +119,11 @@ export function NewTaskDialog({ state, dispatch }) {
       setSaid(answer.said || "Nothing was created");
       return;
     }
-    draft.title = draft.details = ""; // the draft is filed: the next open starts blank
+    const sameDraft = draft.revision === revision;
+    if (sameDraft) draft.title = draft.details = "";
     dispatch(select(`${repo}/${answer.bead}`));
     bringIntoView(answer.bead);
-    close();
+    if (sameDraft && out.told.size) close();
   };
 
   // Enter in the title is Create, unless an IME is still composing the half-typed text — a keydown
@@ -146,6 +148,7 @@ export function NewTaskDialog({ state, dispatch }) {
   };
 
   const titleChanged = (event) => {
+    draft.revision++;
     const text = titleCap === undefined ? event.target.value : event.target.value.slice(0, titleCap);
     draft.title = text;
     setTitle(text);
@@ -153,6 +156,7 @@ export function NewTaskDialog({ state, dispatch }) {
     setSaid("");
   };
   const detailsChanged = (event) => {
+    draft.revision++;
     draft.details = event.target.value;
     setDetails(event.target.value);
     setSaid("");
@@ -182,7 +186,10 @@ export function NewTaskDialog({ state, dispatch }) {
                 id="new-task-repo"
                 className="av-field"
                 value={repo}
-                onChange={(event) => setRepo(event.target.value)}
+                onChange={(event) => {
+                  draft.revision++;
+                  setRepo(event.target.value);
+                }}
               >
                 {state.repos.map((entry) => (
                   <option key={entry.key} value={entry.key}>
@@ -249,7 +256,10 @@ export function NewTaskDialog({ state, dispatch }) {
                 className="av-field"
                 value={harness}
                 disabled={!plan}
-                onChange={(event) => setHarness(event.target.value)}
+                onChange={(event) => {
+                  draft.revision++;
+                  setHarness(event.target.value);
+                }}
               >
                 {(plan?.harnesses ?? []).map((row) => (
                   <option

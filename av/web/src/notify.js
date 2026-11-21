@@ -112,15 +112,21 @@ export function useAlerts(state, dispatch) {
       return;
     }
 
-    // A notice the store queued for a request: armed unless its uid alerts already; a second notice
-    // for a shown one makes the open notification wait on the newer request.
+    // Replace a superseded request alert. A pending column alert already reads the latest task.
     for (const notice of state.notices) {
-      if (pending.current.has(notice.uid)) {
-        // The column's alert already waits on this task: the request's makes no second.
-      } else if (shown.current.has(notice.uid)) {
-        shown.current.get(notice.uid).requestId = notice.requestId;
-      } else {
-        arm(notice.uid, notice.requestId);
+      const { uid, requestId } = notice;
+      if (waits(uid, requestId)) {
+        const held = pending.current.get(uid);
+        const open = shown.current.get(uid);
+        const alreadyArmed = held && (held.requestId === requestId || (held.requestId == null && waits(uid, null)));
+        if (!alreadyArmed && open?.requestId !== requestId) {
+          if (held) clearTimeout(held.timer);
+          if (open) {
+            open.notification.close();
+            shown.current.delete(uid);
+          }
+          arm(uid, requestId);
+        }
       }
       dispatch(dismissNotice(notice));
     }

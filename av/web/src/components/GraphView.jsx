@@ -145,7 +145,7 @@ export function GraphView({ state, dispatch, tasks }) {
   };
 
   // Tab walks the nodes in the layout's order — band by band — not the task list's.
-  const ordered = [...placed.nodes].sort((a, b) => a.layer - b.layer || a.row - b.row);
+  const ordered = placed.nodes;
 
   return (
     <div className="graph-view" ref={box}>

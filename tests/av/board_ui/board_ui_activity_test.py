@@ -425,6 +425,31 @@ def test_a_reply_draft_survives_closing_the_drawer(board_at, seeded):
     assert page("get", "value", area)["value"] == "a draft to keep"
 
 
+def test_a_pending_reply_survives_reopening_the_drawer(board_at, seeded):
+    seed = seeded()
+    stopped = _view(seed, "stopped")
+    fake = _fake(seed, stopped)
+    fake.resume = False
+    fake.load = False
+    fake.hold_new = threading.Event()
+    page, root = _open(board_at, stopped)
+    send = f"#{root}-reply .reply-send"
+    area = _fill_reply(page, root, "send this once")
+    try:
+        page("click", send)
+        wait_for(lambda: page("get", "attr", send, "aria-busy")["value"] == "true", "the reply to be pending")
+        _dispatch(page, {"type": "closeDrawer"})
+        wait_for(lambda: not _in_page(page, root), "the drawer to close")
+        _dispatch(page, {"type": "openDrawer", "uid": stopped["uid"]})
+        wait_for(lambda: _in_page(page, f"{root}-reply"), "the drawer to reopen")
+        assert page("get", "attr", send, "aria-busy")["value"] == "true"
+        page("click", send)
+    finally:
+        fake.hold_new.set()
+    wait_for(lambda: page("get", "value", area)["value"] == "", "the submitted text to clear")
+    assert sum("send this once" in prompt for prompt in fake.prompts()) == 1
+
+
 def test_an_unreachable_server_keeps_the_reply(board_at, seeded, listeners):
     seed = seeded()
     working = _view(seed, "working")

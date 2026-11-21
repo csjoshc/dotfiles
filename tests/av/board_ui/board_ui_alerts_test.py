@@ -341,6 +341,31 @@ def test_a_notice_names_the_task_and_the_ask(board_at, page, tmp_path):
     assert asks in note["body"]
 
 
+@pytest.mark.parametrize("first_shown", [False, True])
+def test_a_replacement_request_replaces_the_previous_alert(board_at, first_shown):
+    page, seed = board_at()
+    _js(page, _STUB.replace("PERMISSION", '"granted"').replace("ANSWER", '"granted"'))
+    asking = _ask(seed, "in_review", 1)
+    uid = asking["uid"]
+    wait_for(
+        lambda: (_store_view(page, uid) or {}).get("request") == asking["request"],
+        "the first request to reach the page",
+    )
+    wait_for(lambda: _state(page, "state.notices.length") == 0, "the first alert to be armed")
+    if first_shown:
+        wait_for(lambda: _notified(page, uid), "the first alert")
+    replacement = {**asking["request"], "id": "replacement", "wants": "wants to do step 102"}
+    event = {"type": "permission", "payload": {"task": {**asking, "request": replacement}}}
+    _js(page, f"window.__board.dispatch({json.dumps(event)})")
+    notes = wait_for(
+        lambda: [note for note in _notified(page, uid) if not note["closed"] and "step 102" in note["body"]],
+        "the replacement alert",
+        seconds=5,
+    )
+    assert len(notes) == 1
+    assert [note for note in _notified(page, uid) if not note["closed"]] == notes
+
+
 def test_an_answered_request_closes_its_notice(board_at, page, tmp_path):
     _notifications(page, tmp_path)
     page, seed = board_at()

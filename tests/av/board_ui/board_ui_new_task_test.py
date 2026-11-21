@@ -352,6 +352,25 @@ def test_a_reopened_dialog_does_not_create_twice(board_at, seeded, held_create):
     assert _field(page, "new-task-title") == ""
 
 
+def test_an_earlier_create_keeps_a_new_draft(board_at, held_create):
+    page, _ = board_at()
+    _open_dialog(page)
+    page("fill", "#new-task-title", "First task")
+    page("click", "#new-task-create")
+    wait_for(lambda: len(held_create.seen) == 1, "the first create to reach the server")
+    page("press", "Escape")
+    wait_for(lambda: not _in_page(page, "new-task-dialog"), "the first dialog to close")
+    _open_dialog(page)
+    page("fill", "#new-task-title", "Another draft")
+    page("fill", "#new-task-details", "Keep these details")
+    held_create.release()
+
+    wait_for(lambda: any(v["title"] == "First task" for v in _tasks()), "the first task to be created")
+    wait_for(lambda: _js(page, "!document.getElementById('new-task-create')?.ariaBusy"), "the create to settle")
+    assert _field(page, "new-task-title") == "Another draft"
+    assert _field(page, "new-task-details") == "Keep these details"
+
+
 def test_a_composition_key_never_creates(board_at, seeded):
     seed = seeded()
     page, _ = board_at()

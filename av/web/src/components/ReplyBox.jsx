@@ -5,7 +5,7 @@
 // nothing, and an Enter an input method is still composing does not either. Over the server's cap
 // the box says how far over and Send is off: nothing is cut without a word. Where the task offers
 // no reply the whole part is off, and says so in words tied to the field.
-import { useCallback, useEffect, useId, useRef, useState } from "react";
+import { useCallback, useEffect, useId, useRef, useSyncExternalStore } from "react";
 import { Tooltip } from "@base-ui/react/tooltip";
 import * as api from "../api.js";
 import "./ActivityFeed.css";
@@ -14,20 +14,29 @@ import "./ActivityFeed.css";
 // server refuses it.
 const CAP = 10_000;
 
-// The unsent text of each task's box, for the life of the page: closing a drawer loses none of it.
-const DRAFTS = new Map();
+// A reply belongs to its task for the life of the page, including while its drawer is closed.
+const replies = new Map();
+const listeners = new Set();
+const empty = { text: "", busy: false, said: "" };
+const replyOf = (uid) => replies.get(uid) ?? empty;
+function setReply(uid, changes) {
+  const next = { ...replyOf(uid), ...changes };
+  if (next.text || next.busy || next.said) replies.set(uid, next);
+  else replies.delete(uid);
+  for (const tell of listeners) tell();
+}
+function subscribe(tell) {
+  listeners.add(tell);
+  return () => listeners.delete(tell);
+}
 
 export function ReplyBox({ state, task }) {
+  const { uid } = task;
   const offered = task.actions.some((action) => action.verb === "reply");
-  const [text, setText] = useState(() => DRAFTS.get(task.uid) ?? "");
-  // The uids a reply is out for: this task's is the one Send reads busy on — never disabled, so the
-  // keyboard's focus stays on the button that was pressed — and it stops no other task's send. The
-  // ref is the same set a press is judged on, read before React has drawn the first press.
-  const [out, setOut] = useState(new Set());
-  const flying = useRef(new Set());
-  const [said, setSaid] = useState("");
+  const { text, busy, said } = useSyncExternalStore(subscribe, () => replyOf(uid));
   const area = useRef(null);
-  const held = useRef(task.uid); // the uid the box shows now
+  const held = useRef(uid);
+  held.current = uid;
   const ids = useId(); // the notes the field is described by: why it is off, over the cap, refused
   const whyId = `${ids}-why`;
   const saidId = `${ids}-said`;
@@ -50,13 +59,6 @@ export function ReplyBox({ state, task }) {
     return () => window.removeEventListener("resize", fit);
   }, [fit]);
 
-  // A step to another task swaps whose draft the box holds.
-  useEffect(() => {
-    held.current = task.uid;
-    setText(DRAFTS.get(task.uid) ?? "");
-    setSaid("");
-  }, [task.uid]);
-
   // Opened at its own part — the Reply action, or part=reply in the address — the box takes focus
   // once the drawer's own has landed.
   useEffect(() => {
@@ -66,34 +68,20 @@ export function ReplyBox({ state, task }) {
   }, [state.drawer]);
 
   const over = Math.max(0, text.length - CAP);
-  const busy = out.has(task.uid);
   const canSend = offered && text.trim() !== "" && over === 0;
 
-  const change = (event) => {
-    setText(event.target.value);
-    DRAFTS.set(task.uid, event.target.value);
-    setSaid("");
-  };
+  const change = (event) => setReply(uid, { text: event.target.value, said: "" });
 
   const send = () => {
-    const uid = task.uid;
-    const value = text;
-    if (!canSend || flying.current.has(uid)) return;
-    flying.current.add(uid);
-    setOut(new Set(flying.current));
-    setSaid("");
-    api.post("/reply", { task, text: value }).then((answer) => {
-      flying.current.delete(uid);
-      setOut(new Set(flying.current));
-      if (answer?.done && DRAFTS.get(uid) === value) {
-        // Typed on while the reply was out: what is there now is not what was sent, and stays.
-        // And a step to another task while it was out still clears the draft it went from.
-        DRAFTS.delete(uid);
-        if (held.current === uid) setText("");
-      } else if (!answer?.done && held.current === uid) {
-        setSaid(answer?.said || "The server did not answer");
-      }
-      // The press that sent it is done with: focus rests on the field the next words go into.
+    if (!canSend || replyOf(uid).busy) return;
+    setReply(uid, { busy: true, said: "" });
+    api.post("/reply", { task, text }).then((answer) => {
+      const current = replyOf(uid).text;
+      setReply(uid, {
+        busy: false,
+        text: answer?.done && current === text ? "" : current,
+        said: answer?.done ? "" : answer?.said || "The server did not answer",
+      });
       if (held.current === uid) area.current?.focus();
     });
   };

@@ -37,7 +37,7 @@ export function layout(tasks) {
       (task.needs ?? []).filter((need) => needs.has(need)).map((need) => ({ from: need, to: task.uid })))
     .sort((a, b) => a.from.localeCompare(b.from) || a.to.localeCompare(b.to));
   return {
-    nodes,
+    nodes: nodes.sort((a, b) => a.layer - b.layer || a.row - b.row),
     edges,
     layers: inLayer.size,
     rows: Math.max(0, ...[...inLayer.values()].map((list) => list.length)),
