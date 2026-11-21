@@ -13,6 +13,7 @@ from __future__ import annotations
 import io
 import json
 import threading
+import traceback
 import urllib.parse
 from http.server import BaseHTTPRequestHandler
 from pathlib import Path
@@ -153,9 +154,10 @@ def _flight(by: int) -> None:
 
 class _Handler(BaseHTTPRequestHandler):
     """What the three listeners share: no request log, av's marker on every answer, a refusal in
-    plain text, and the count of requests in flight."""
+    plain text, the count of requests in flight, and the answer to a route that raised."""
 
     _counted = False
+    _begun = False  # whether the head of an answer went out
 
     def log_message(self, *args: Any) -> None:
         pass
@@ -170,8 +172,21 @@ class _Handler(BaseHTTPRequestHandler):
         _flight(1)
         try:
             super().handle_one_request()
+        except ConnectionError:
+            raise  # the client hung up: no one is left to answer
+        except Exception:
+            self._failed()
         finally:
             self._uncount()
+
+    def _failed(self) -> None:
+        """A route raised what it does not catch: it is said once in the log, with its trace, and answered
+        500 in two words, none of them the cause's. Left to the base class the request got no answer at all.
+        An answer whose head went out already ends where it stood."""
+        print(f"av: a {self.command} request failed\n{traceback.format_exc()}", end="", flush=True)
+        if not self._begun:
+            cast(Any, self)._headers_buffer = []  # the head the route had begun and did not send
+            self._reject(500, "internal error")
 
     def _uncount(self) -> None:
         """Take this request out of the count: it is answered, or it is one a restart does not wait for."""
@@ -184,6 +199,7 @@ class _Handler(BaseHTTPRequestHandler):
         # turns out to be a listener of av is told so by this header, and is not forwarded.
         self.send_header(proxy.MARKER, "1")
         super().end_headers()
+        self._begun = True
 
     def _reject(self, code: int, msg: str) -> None:
         self.send_response(code)
