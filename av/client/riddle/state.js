@@ -20,6 +20,8 @@
 //   alertOf         what the alert is of: "turn" (a Send), "press" (a press on a thought) or "draft"
 //                   (a draft the turn had no room for); "" with no alert
 //   status          everything else av says; the two never share a line
+//   saidAt          how many sentences the status has said: one said twice in a row is counted
+//                   twice, so a view can tell it was said again
 //   undo            {id} of the thought a dismiss can still be undone for, or null
 //   lit             the id of the thought whose passage is lit, or null
 //   shown           the ids of the dismissed thoughts still drawn as cards: those riddle declined
@@ -52,7 +54,7 @@ const NO_ALERT = Object.freeze({ alert: "", alertOf: "" });
 export function initial() {
   return {
     layout: "riddle", thoughts: [], rev: "", gen: 0, drawn: 0, setup: null, said: "", agentConnected: null,
-    target: NOTE, drafts: [], sending: false, ...NO_ALERT, status: "", undo: null, lit: null, shown: [], fresh: [],
+    target: NOTE, drafts: [], sending: false, ...NO_ALERT, status: "", saidAt: 0, undo: null, lit: null, shown: [], fresh: [],
   };
 }
 
@@ -68,9 +70,11 @@ function same(one, other) {
 }
 
 // The state with `changes`. A value that is as the one held is no change, and with none the answer
-// is the state it was given: a listener is told of a change and of nothing else.
+// is the state it was given: a listener is told of a change and of nothing else. A sentence for the
+// status is counted here, whichever action said it, so the one held said again is a change too.
 function put(state, changes) {
-  const differing = Object.entries(changes).filter(([key, value]) => !same(state[key], value));
+  const said = changes.status ? { ...changes, saidAt: state.saidAt + 1 } : changes;
+  const differing = Object.entries(said).filter(([key, value]) => !same(state[key], value));
   return differing.length ? { ...state, ...Object.fromEntries(differing) } : state;
 }
 
@@ -246,11 +250,12 @@ export function reduce(state, action) {
       return put(state, { sending: false, ...(kept && { alert: words.unanswered(), alertOf: "turn" }) });
     }
     case "pressed":
-      // The status is this press's: "Dismissed." stays until the next press and no longer. So does
-      // what a press before it was refused with: the alert of a turn or of a draft is not its to take.
+      // A press says nothing in the status and takes back what was there. That a thought was
+      // dismissed is said once, by the margin, beside the Undo that `undo` is for. What a press
+      // before it was refused with goes too: the alert of a turn or of a draft is not its to take.
       return answered(state, action, {
         undo: action.undo ?? null,
-        status: action.undo ? words.dismissed() : "",
+        status: "",
         ...(state.alertOf === "press" && NO_ALERT),
       });
     case "press-refused":

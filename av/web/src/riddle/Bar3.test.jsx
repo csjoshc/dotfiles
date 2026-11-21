@@ -300,3 +300,35 @@ describe("the thoughts riddle answered outside the window", () => {
     expect([localStorage.length, JSON.parse(localStorage.getItem(KEY))]).toEqual([1, { drafts: [draft(1)], text: "" }]);
   });
 });
+
+describe("what the bar says in its status line", () => {
+  it("draws a sentence that is said again as a new element, so it is read out and seen again", () => {
+    const { store, getByRole } = bar();
+    act(() => store.send({ type: "say", status: "Copied." }));
+    const first = getByRole("status").firstElementChild;
+    expect(first).toHaveTextContent(/^Copied\.$/);
+    act(() => store.send({ type: "say", status: "Copied." }));
+
+    const again = getByRole("status").firstElementChild;
+    expect([again === first, first.isConnected, again.textContent, getByRole("status").childElementCount]).toEqual([false, false, "Copied.", 1]);
+  });
+
+  it("keeps the element of a sentence while the page changes and nothing is said", () => {
+    const { store, getByRole } = bar({ state: { thoughts: [thought({ id: 3 })] } });
+    act(() => store.send({ type: "say", status: "Copied." }));
+    const first = getByRole("status").firstElementChild;
+    expect(first).toHaveTextContent(/^Copied\.$/);
+    act(() => store.send({ type: "lit", id: 3 }));
+    act(() => store.send({ type: "target", target: PASSAGE }));
+
+    expect(getByRole("status").firstElementChild).toBe(first);
+  });
+
+  it("says nothing of a dismiss, which the margin says beside its Undo", () => {
+    const { store, getByRole } = bar({ state: { thoughts: [thought({ id: 1 })], status: "Copied." } });
+    act(() => store.send({ type: "pressed", gen: 0, thoughts: [thought({ id: 1, state: "dismissed" })], rev: "r2", undo: { id: 1 } }));
+
+    expect(store.get().undo).toEqual({ id: 1 });
+    expect(getByRole("status")).toBeEmptyDOMElement();
+  });
+});

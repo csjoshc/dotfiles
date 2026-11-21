@@ -331,7 +331,9 @@ export function Bar() {
       )}
       <div className="rd-bar-lines">
         <div role="status" className="av-status rd-bar-line">
-          {state.status}
+          {/* A sentence said again is a new element, so the same one twice is read out twice and
+              comes in anew. With nothing said the line holds nothing, and takes no room. */}
+          {state.status && <span key={state.saidAt} className="rd-bar-said-now">{state.status}</span>}
         </div>
         {/* No live region: the margin's own says each answer once. */}
         {fresh && (

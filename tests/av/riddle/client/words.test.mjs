@@ -95,8 +95,11 @@ describe("the words of the page", () => {
     assert.equal(words.stepOf(1, 1), "Step 1 of 1");
   });
 
-  it("says what went wrong or changed, for the bar's two lines", () => {
+  it("says in the margin that a thought was dismissed", () => {
     assert.equal(words.dismissed(), "Dismissed.");
+  });
+
+  it("says what went wrong or changed, for the bar's two lines", () => {
     assert.equal(words.full(50), "This turn is full: it holds 50 drafts. Send them or remove one, then add this one.");
     assert.equal(words.unanswered(), "No answer came. Your drafts are kept: send again, and nothing is filed twice.");
     assert.equal(words.targetGone(), "The thought you were replying to is gone. Your next message is on the whole note.");

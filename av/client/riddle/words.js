@@ -71,7 +71,7 @@ export function stepOf(step, count) {
   return `Step ${step} of ${count}`;
 }
 
-/** What the page says after a thought is dismissed. */
+/** What the margin says after a thought is dismissed, beside the Undo of it. The bar's status says nothing of it. */
 export function dismissed() {
   return "Dismissed.";
 }
