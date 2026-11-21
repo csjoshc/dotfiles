@@ -26,6 +26,8 @@ const SETTLED = 300;
 const EDGE = 8;
 const GAP = 6;
 const PAD = 4;
+// What ends a press of the mouse in the page: its release, or the event that comes in place of one.
+const ENDS = ["mouseup", "contextmenu", "dragend"];
 // The keys the toolbar takes: none of them goes on to the page's or the shell's listeners.
 const USED = new Set(["ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown", "Enter", " "]);
 // The most characters of a block that are said when the place moves to it, and what is said before any move.
@@ -180,7 +182,8 @@ export function Menu() {
       timer.current = setTimeout(run, wait);
     };
     const down = (event) => {
-      held = true;
+      // The main button is the one a selection is made with.
+      if (event.button === 0) held = true;
       if (menu.current?.contains(event.target)) return;
       setOpen(null);
       // The mouse is in use now, and the note may keep the focus the keys gave it: the keys are the page's again.
@@ -216,7 +219,10 @@ export function Menu() {
       if (event.key === "Escape") close();
     };
     document.addEventListener("mousedown", down);
-    document.addEventListener("mouseup", up, true);
+    // A press ends in a release, or in what takes the release from the page: the context menu, a
+    // drag of what is selected, another window. Held for ever, it would keep every later selection waiting.
+    for (const end of ENDS) document.addEventListener(end, up, true);
+    window.addEventListener("blur", up);
     region.addEventListener("mouseup", released);
     document.addEventListener("selectionchange", changed);
     document.addEventListener("pointerdown", pressed);
@@ -227,7 +233,8 @@ export function Menu() {
     return () => {
       clearTimeout(timer.current);
       document.removeEventListener("mousedown", down);
-      document.removeEventListener("mouseup", up, true);
+      for (const end of ENDS) document.removeEventListener(end, up, true);
+      window.removeEventListener("blur", up);
       region.removeEventListener("mouseup", released);
       document.removeEventListener("selectionchange", changed);
       document.removeEventListener("pointerdown", pressed);

@@ -1,6 +1,7 @@
 // The menu by a passage of the note, drawn alone: whose the keys are in the note after the mouse was
-// used there, and a press on the menu that outlasts its selection. The keys of a visit the keyboard
-// began are in Menu2.test.jsx, and what a selection opens in Menu.test.jsx.
+// used there, a press on the menu that outlasts its selection, and a press of the mouse whose release
+// the page never hears. The keys of a visit the keyboard began are in Menu2.test.jsx, and what a
+// selection opens in Menu.test.jsx.
 import { act, fireEvent, screen } from "@testing-library/react";
 
 import { Menu } from "./Menu.jsx";
@@ -35,10 +36,18 @@ function focusIsTheMouses() {
   });
 }
 
-// Selects `words` of the note and releases the mouse over it: the menu is open after.
-async function choose(words) {
+// How long a selection made with no mouse has to be still before the page takes it.
+const SETTLED = 300;
+
+// Selects `words` of the note. No button is released.
+function select(words) {
   const text = blocks().map((block) => block.firstChild).find((node) => node.data.includes(words));
   act(() => getSelection().setBaseAndExtent(text, text.data.indexOf(words), text, text.data.indexOf(words) + words.length));
+}
+
+// Selects `words` of the note and releases the mouse over it: the menu is open after.
+async function choose(words) {
+  select(words);
   fireEvent.mouseUp(region());
   await wait();
 }
@@ -176,5 +185,34 @@ describe("a press on the menu that outlasts its selection", () => {
     dropSelection();
 
     expect(menu()).toBeNull();
+  });
+});
+
+describe("a press of the mouse whose release the page never hears", () => {
+  it.each([
+    ["of the right button, whose release the context menu takes", () => fireEvent.mouseDown(region(), { button: 2 })],
+    ["that opens the context menu", () => [fireEvent.mouseDown(region(), { ctrlKey: true }), fireEvent.contextMenu(region())]],
+    ["that ends as a drag of the words", () => [fireEvent.mouseDown(region()), fireEvent.dragStart(region()), fireEvent.dragEnd(region())]],
+    ["released in another window", () => [fireEvent.mouseDown(region()), fireEvent.blur(window)]],
+  ])("a press %s leaves the page able to hear the next selection, and no timer running", async (_, press) => {
+    renderView(Menu, { note: NOTE });
+    press();
+    select("inverted index");
+    await wait(SETTLED);
+
+    expect(menu()).toBe("On: “inverted index”");
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
+  it("still waits for the release of a press of the main button, and opens the menu then", async () => {
+    renderView(Menu, { note: NOTE });
+    fireEvent.mouseDown(region());
+    select("inverted index");
+    await wait(10 * SETTLED);
+    expect(menu()).toBeNull();
+
+    fireEvent.mouseUp(document.body);
+    await wait(SETTLED);
+    expect(menu()).toBe("On: “inverted index”");
   });
 });
