@@ -15,6 +15,7 @@ import { note, starts } from "./blocks.js";
 import { focusField, showPassage, usePage, useRiddle } from "./page.jsx";
 import { framed, topOf } from "./passages.js";
 import { Sketch } from "./Sketch.jsx";
+import { Whole } from "./Whole.jsx";
 
 // av's words in the margin that words.js does not hold.
 const LABELS = {
@@ -23,6 +24,9 @@ const LABELS = {
 };
 const NOTHING = "Nothing to add."; // riddle's line under a call it declined
 const NO_THOUGHTS = "No thoughts yet. Select a passage, or write below.";
+// What stands in place of a card, or of a sketch in one, that cannot be drawn from what was sent.
+const NO_CARD = "This thought could not be drawn.";
+const NO_SKETCH = "This part of the thought could not be drawn.";
 const ANSWERED = "riddle answered: ";
 const dismissedCount = (count) => `${count} dismissed`;
 
@@ -106,14 +110,19 @@ function usePress() {
   return [busy, press];
 }
 
-// One message: who spoke, then its text as it was written, and its sketch under it.
+// One message: who spoke, then its text as it was written, and its sketch under it. A sketch that
+// cannot be drawn says so there, and the card around it shows: it is tried when it arrives anew.
 function Said({ message }) {
   return (
     <>
       <p className="rd-line" title={message.at}>
         <span className="rd-who">{words.speaker(message)}</span>: {message.text}
       </p>
-      {message.sketch && <Sketch sketch={message.sketch} />}
+      {message.sketch && (
+        <Whole of={message.sketch} instead={<p role="alert" className="rd-line av-status">{NO_SKETCH}</p>}>
+          <Sketch sketch={message.sketch} />
+        </Whole>
+      )}
       {/* The mark is on the owner's call: riddle declined it, which reads as a line of riddle's. */}
       {message.none && (
         <p className="rd-line">
@@ -188,6 +197,16 @@ const Card = memo(function Card({ thought, lit, watch, declined }) {
     </article>
   );
 });
+
+// What stands for the card of a thought that cannot be drawn: a part of the margin as its card is,
+// so it is placed among the cards, and no more than the sentence.
+function Undrawn({ id, watch }) {
+  return (
+    <article className="rd-card" data-thought={id} ref={watch}>
+      <p role="alert" className="av-status">{NO_CARD}</p>
+    </article>
+  );
+}
 
 // Puts each part of the margin where it stands and answers the ids of `thoughts`, the ones that
 // have a card, in the order of their passages in the note; one with no passage to stand by (a
@@ -375,8 +394,11 @@ export function Cards() {
           <p role="status" className="av-status">{undoable && <>{words.dismissed()} {restore(undo.id, LABELS.undo)}</>}</p>
           {quiet && <p className="av-status">{NO_THOUGHTS}</p>}
         </div>
+        {/* A card that cannot be drawn says so in its place, and is tried when its thought arrives anew. */}
         {cards.map((thought) => (
-          <Card key={thought.id} thought={thought} lit={state.lit === thought.id} watch={watch} declined={thought.state === "dismissed"} />
+          <Whole key={thought.id} of={thought} instead={<Undrawn id={thought.id} watch={watch} />}>
+            <Card thought={thought} lit={state.lit === thought.id} watch={watch} declined={thought.state === "dismissed"} />
+          </Whole>
         ))}
         {gone.length > 0 && (
           <details className="rd-gone" ref={watch}>
