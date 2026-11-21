@@ -61,6 +61,18 @@ _POSTS: dict[str, Callable[[str, dict[str, Any]], dict[str, Any]]] = {
     "/turn": riddle.turn,
 }
 
+def _filed(subject: str, body: dict[str, Any]) -> dict[str, Any]:
+    """The thread after what a page's shell posts to /request is filed: one request, or a list under
+    `requests`. A riddle call is not filed here: a note's turn files it (riddle.turn), after writing the
+    thought it waits in, and one filed here would wait in no thought."""
+    asked = body["requests"] if isinstance(body.get("requests"), list) else [body]
+    if any(isinstance(one, dict) and one.get("kind") == "riddle" for one in asked):
+        raise ValueError("a riddle call is filed by a note's turn")
+    if "requests" in body:
+        return deliver.submit_requests(subject, body["requests"])
+    return deliver.submit_request(subject, body["kind"], body["text"], body.get("args"), body.get("replyTo"))
+
+
 # The files a page loads its clients from, by the first part of their route: the plain client's are served
 # as the repo has them, the built client's from the dist of its build. Each answers the file a path names
 # there, or None for one no listener serves.
@@ -246,12 +258,7 @@ class Page(_Handler):
         subject = deliver.thread_key(row)
         try:
             body = _body(self)
-            if rest in _POSTS:
-                result = _POSTS[rest](row, body)
-            elif "requests" in body:
-                result = deliver.submit_requests(subject, body["requests"])
-            else:
-                result = deliver.submit_request(subject, body["kind"], body["text"], body.get("args"), body.get("replyTo"))
+            result = _POSTS[rest](row, body) if rest in _POSTS else _filed(subject, body)
             self.send_response(200)
             self.send_header("Content-Type", "application/json")
             self.end_headers()
