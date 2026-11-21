@@ -43,14 +43,14 @@ def until(predicate, timeout=12, interval=0.12):
 
 
 def interaction_contract():
-    result = run([WEZ, "--config-file", os.path.join(REPO, "wezterm/tests/logic_test.lua"), "show-keys"])
+    result = show_keys(os.path.join(REPO, "wezterm/tests/logic_test.lua"))
     lines = [line for line in (result.stdout + result.stderr).splitlines() if "LOGIC TEST" in line or "FAIL" in line]
     print("\n".join(lines))
     return int(result.returncode != 0 or not any("0 failed" in line for line in lines))
 
 
 def ux_contract():
-    config = run([WEZ, "--config-file", WEZ_CONFIG, "show-keys"])
+    config = show_keys(WEZ_CONFIG)
     settings = run(["omp", "config", "list", "--json"])
     if config.returncode or settings.returncode:
         print("FAIL OMP UX contract could not read production WezTerm config or OMP settings")
@@ -305,6 +305,11 @@ def run(args, env=None, cwd=None):
     return subprocess.run(args, env=env, cwd=cwd, capture_output=True, text=True)
 
 
+def show_keys(config, env=None):
+    # A one-shot run starts no config watcher: that blocks for seconds when fseventsd is busy.
+    return run([WEZ, "--config-file", config, "--config", "automatically_reload_config=false", "show-keys"], env)
+
+
 def main():
     mode = sys.argv[1] if len(sys.argv) == 2 else "--contract"
     if mode not in ("--contract", "--interaction", "--tui", "--response") or len(sys.argv) > 2:
@@ -316,7 +321,7 @@ def main():
         return 1
 
     env = dict(os.environ, BOOTSTRAP_ZSHRC=ZSHRC, TERM="xterm-256color")
-    config = run([WEZ, "--config-file", WEZ_CONFIG, "show-keys"], env)
+    config = show_keys(WEZ_CONFIG, env)
     if config.returncode:
         print(f"FAIL production WezTerm config ({config.returncode}): {config.stderr.strip()}")
         return 1
