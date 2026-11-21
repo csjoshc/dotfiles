@@ -224,6 +224,6 @@ _RUN: dict[str, Callable[[Path, dict, dict, _Press], Answer]] = {
 # The listeners of each moment hooks.py tells, in the order they are told. Each list is filled in place: hooks
 # tells whatever its list holds when the moment comes.
 hooks.STATUS[:] = [sent.status, review.status, autocontinue.status]
-hooks.ENDED[:] = [review.ended, behind.ended, plans.ended, owed.ended]
+hooks.ENDED[:] = [review.ended, behind.ended, plans.ended, owed.ended, sent.ended]
 hooks.REOPENED[:] = [plans.reopened, owed.reopened]
 hooks.LOOKED[:] = [takeback.looked, owed.looked]
