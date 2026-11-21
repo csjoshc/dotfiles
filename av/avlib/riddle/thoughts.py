@@ -417,8 +417,9 @@ def filed(data: Any, calls: Any, found: list[anchor.Found | None] | None = None,
 
     A reply joins its thought, which is open again. A chat opens a thought on the whole note, and a
     challenge, an ask and a draw one under their quote. A call whose request a message already
-    carries is left out once it is checked, so a turn filed twice is filed once. One call refused
-    is the turn refused.
+    carries is left out once it is checked, so a turn filed twice is filed once. Two calls of one
+    turn that carry one request are refused, as av's own check of a turn refuses them: a retry sends
+    a turn again, never one call of it twice. One call refused is the turn refused.
 
     `found` holds for each call what `anchor.find` answered for its quote, or None. A thought under
     a quote is filed with the words and lines found, and with the call's own when none were. The
@@ -429,6 +430,7 @@ def filed(data: Any, calls: Any, found: list[anchor.Found | None] | None = None,
     places = _places(calls, found)
     stamp = _new_stamp(at)
     carried = {message.get("request") for thought in data["thoughts"] for message in thought["messages"]}
+    sent: set[str] = set()
     for call, place in zip(calls, places, strict=True):
         message, quote, lines, thought_id = _asked(call, stamp)
         kind = message["call"]
@@ -437,9 +439,11 @@ def filed(data: Any, calls: Any, found: list[anchor.Found | None] | None = None,
         if kind not in ("reply", "chat") and quote is None:
             raise checks.Refused("a challenge, an ask and a draw each need a quote")
         into = _there(data, thought_id) if kind == "reply" else None
+        if message["request"] in sent:
+            raise checks.Refused("two calls of one turn must not carry the same request")
+        sent.add(message["request"])
         if message["request"] in carried:
             continue
-        carried.add(message["request"])
         if into is not None:
             _joined(into, message)
         elif kind == "chat":

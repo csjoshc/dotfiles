@@ -102,10 +102,11 @@ def test_a_turn_filed_twice_is_filed_once():
         *once["thoughts"], thought(4, None, "", "open", mine("And the title?", "r4", "chat", waiting=True)))
 
 
-def test_two_calls_of_a_turn_with_one_request_are_filed_once():
-    turn = [call("chat", "r1", "Is the plan too long?"), call("chat", "r1", "Is the plan too long?")]
-    assert thoughts.filed(thoughts.empty(), turn) == file(
-        thought(1, None, "", "open", mine("Is the plan too long?", "r1", "chat", waiting=True)))
+def test_two_calls_of_a_turn_with_one_request_are_refused():
+    # A retry sends a turn again, never one call of it twice: dropped in silence, the second call's words are lost.
+    turn = [call("chat", "r1", "Is the plan too long?"), call("chat", "r1", "And the title?")]
+    assert refused(thoughts.filed, thoughts.empty(), turn) == (
+        "invalid", "two calls of one turn must not carry the same request")
 
 
 def test_a_call_av_does_not_know_is_refused():
