@@ -172,7 +172,6 @@ def test_a_press_on_a_thoughts_file_av_did_not_write_is_refused_in_the_servers_w
     assert riddle.stored()["thoughts"][0]["state"] == "resolved"
 
 
-@pytest.mark.xfail(strict=True, reason="bug: the alert of a refused press stays after the same press worked; it should go with the press that works")
 def test_the_alert_of_a_refused_press_goes_once_the_same_press_works(riddle):
     thought_shown(riddle)
     good = riddle.kept.read_bytes()

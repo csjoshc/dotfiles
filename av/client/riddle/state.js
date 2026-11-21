@@ -16,7 +16,9 @@
 //                   {kind: "passage", quote, prefix, suffix, lines} or {kind: "thought", id}
 //   drafts          the calls that wait for Send, as turn.js makes them
 //   sending         a turn is under way
-//   alert           what went wrong; it stays until the next Send
+//   alert           what went wrong, "" when nothing did
+//   alertOf         what the alert is of: "turn" (a Send), "press" (a press on a thought) or "draft"
+//                   (a draft the turn had no room for); "" with no alert
 //   status          everything else av says; the two never share a line
 //   undo            {id} of the thought a dismiss can still be undone for, or null
 //   lit             the id of the thought whose passage is lit, or null
@@ -29,17 +31,21 @@
 // no thought, and the rest of it is taken. `sent` names in `ids` the drafts its turn posted.
 // A live event counts though its thoughts are as the ones held, so `thoughts` and `doc` always
 // answer a new state.
+//
+// An alert goes with the next Send, and before that when what it is of went right after all: a
+// press's when a press works.
 
 import { isDraft } from "./turn.js";
 import * as words from "./words.js";
 
 const NOTE = Object.freeze({ kind: "note" });
+const NO_ALERT = Object.freeze({ alert: "", alertOf: "" });
 
 /** The state of a page that has loaded nothing yet. */
 export function initial() {
   return {
     layout: "riddle", thoughts: [], rev: "", gen: 0, drawn: 0, setup: null, said: "", agentConnected: null,
-    target: NOTE, drafts: [], sending: false, alert: "", status: "", undo: null, lit: null,
+    target: NOTE, drafts: [], sending: false, ...NO_ALERT, status: "", undo: null, lit: null,
   };
 }
 
@@ -153,7 +159,7 @@ export function reduce(state, action) {
       return put(state, { target: NOTE });
     case "draft":
       // The most drafts of a turn is the caller's number: this file holds no cap of its own.
-      if (state.drafts.length >= action.limit) return put(state, { alert: words.full(action.limit) });
+      if (state.drafts.length >= action.limit) return put(state, { alert: words.full(action.limit), alertOf: "draft" });
       return put(state, { drafts: marked([...state.drafts, action.draft], thereIn(state.thoughts)) });
     case "undraft":
       return put(state, { drafts: state.drafts.filter((draft) => draft.id !== action.id) });
@@ -168,7 +174,7 @@ export function reduce(state, action) {
     case "sending":
       // The bar goes back to the whole note here and not when the answer comes: what the owner
       // points at while the turn is under way is theirs to keep.
-      return put(state, { sending: true, alert: "", target: NOTE });
+      return put(state, { sending: true, ...NO_ALERT, target: NOTE });
     case "sent": {
       const ids = new Set(action.ids);
       return answered(state, action, {
@@ -179,17 +185,19 @@ export function reduce(state, action) {
       });
     }
     case "refused":
-      return put(state, { sending: false, alert: action.said });
+      return put(state, { sending: false, alert: action.said, alertOf: "turn" });
     case "unanswered":
-      return put(state, { sending: false, alert: words.unanswered() });
+      return put(state, { sending: false, alert: words.unanswered(), alertOf: "turn" });
     case "pressed":
-      // The status is this press's: "Dismissed." stays until the next press and no longer.
+      // The status is this press's: "Dismissed." stays until the next press and no longer. So does
+      // what a press before it was refused with: the alert of a turn or of a draft is not its to take.
       return answered(state, action, {
         undo: action.undo ?? null,
         status: action.undo ? words.dismissed() : "",
+        ...(state.alertOf === "press" && NO_ALERT),
       });
     case "press-refused":
-      return put(state, { alert: action.said });
+      return put(state, { alert: action.said, alertOf: "press" });
     case "lit":
       return put(state, { lit: action.id ?? null });
     case "say":
