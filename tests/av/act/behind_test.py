@@ -241,6 +241,32 @@ def test_a_merge_leaves_a_plans_children_to_their_drive(tracker: Tracker, host: 
     assert answer.said.endswith(" Told 1 running task to update its branch; 0 stopped tasks show Behind main.")
 
 
+def test_a_drives_task_is_left_to_its_drive(tracker: Tracker, host: Host, monkeypatch: pytest.MonkeyPatch):
+    merged = opened(tracker, host, monkeypatch)
+    # Each refresh writes a page of the plan's DAG, whose markdown a process renders: not what is read here.
+    monkeypatch.setattr(render, "render_bytes", lambda text: "<p>the plan</p>")
+    record = {"av_worktree": str(tracker.project / ".worktrees" / "p-x-1"), "av_branch": "p-x/one", "av_base": "main",
+              "av_harness": "codex", "av_session": "drive-1", "av_driver": "todo"}
+    # A drive holds each of these (av_driver is the drive's mark): one has no plan epic above it, and
+    # the other's epic names a plan file the project no longer holds, so it is no plan's child now.
+    epic = tracker.bd.create("the lost plan", kind="epic", spec_id=".agent-local/plan/p-x/task-sequence.md")
+    lone, orphan = tracker.bd.create("no plan above it"), tracker.bd.create("its plan file is gone", parent=epic)
+    for bead in (lone, orphan):
+        assert tracker.bd.run(["bd", "update", bead, "--status", "in_progress"]) == 0
+        assert tracker.bd.run(["bd", "update", bead, *[word for key, value in record.items()
+                                                      for word in ("--set-metadata", f"{key}={value}")]]) == 0
+    working = started(tracker)
+
+    answer = merge(tracker, merged)
+
+    assert answer.done, answer.said
+    # Neither is told, marked or counted: the drive moves its own.
+    for bead in (lone, orphan):
+        assert filed(tracker.project, bead) == [] and mark(tracker, bead) == "", bead
+    assert filed(tracker.project, working) == [TEXT]
+    assert answer.said.endswith(" Told 1 running task to update its branch; 0 stopped tasks show Behind main.")
+
+
 @pytest.mark.parametrize(
     ("agent", "told"),
     [
@@ -524,3 +550,55 @@ def test_a_mark_gh_does_not_confirm_is_never_sent(tracker: Tracker, host: Host, 
     # about a pull request's number and nothing else the mark held.
     assert host.agent(bead)["texts"] == [RESUMED]
     assert mark(tracker, bead) == written and reads == asked
+
+
+@pytest.mark.parametrize("size", [255, 256])
+def test_a_base_name_is_bounded(tracker: Tracker, host: Host, monkeypatch: pytest.MonkeyPatch, size: int):
+    # red-first: exempt [255] is characterization: the bound's lower edge already tells and marks,
+    # and keeps doing so; only the over-bound half is new behaviour.
+    merged = opened(tracker, host, monkeypatch)
+    working, idle = started(tracker, "working"), stopped(tracker)
+    base = "a" * size  # a plain branch name, past the bound a message to an agent may carry at 256
+    for bead in (working, idle):
+        assert tracker.bd.run(["bd", "update", bead, "--set-metadata", f"av_base={base}"]) == 0
+    view = pulls._view
+    monkeypatch.setattr(pulls, "_view",
+                        lambda project, number: json.dumps(json.loads(view(project, number) or "{}")
+                                                           | {"baseRefName": base}))
+    expected = TEXT.replace("merged into main.", f"merged into {base}.").replace("origin/main", f"origin/{base}")
+
+    answer = merge(tracker, merged)
+
+    assert answer.done, answer.said
+    if size > 255:
+        # Nobody is told or marked: the answer says gh did not show the merge into a plain name.
+        assert filed(tracker.project, working) == [] and mark(tracker, idle) == ""
+        assert answer.said.endswith(f" No task was told to update its branch: gh did not show the pull request "
+                                    f"of {merged} merged into a branch with a plain name.")
+        # Marked all the same (a bead's metadata is any process's to write), its Resume sends no update
+        # either, and the mark stays.
+        assert tracker.bd.run(["bd", "update", idle, "--set-metadata", "av_behind=7"]) == 0
+        assert act.step(tracker.project, "resume", idle).done
+        assert host.agent(idle)["texts"] == [RESUMED] and mark(tracker, idle) == "7"
+    else:
+        assert filed(tracker.project, working) == [expected] and mark(tracker, idle) == "7"
+        assert act.step(tracker.project, "resume", idle).done
+        assert host.agent(idle)["texts"] == [f"{RESUMED}\n\n{expected}"] and mark(tracker, idle) == ""
+
+
+def test_a_resume_that_could_not_tell_says_so(tracker: Tracker, host: Host, monkeypatch: pytest.MonkeyPatch,
+                                                capsys: pytest.CaptureFixture[str]):
+    bead = behind(tracker, host, monkeypatch)
+    capsys.readouterr()
+    monkeypatch.setattr(pulls, "_view", lambda project, number: None)  # gh does not answer now
+
+    answer = act.step(tracker.project, "resume", bead)
+
+    assert answer.done, answer.said
+    # The answer says the update could not be read and will be told at the next Resume; the session is
+    # resumed without it, the mark stays, and the log has one line.
+    assert "could not be read" in answer.said and "next Resume" in answer.said
+    assert host.agent(bead)["texts"] == [RESUMED] and mark(tracker, bead) == "7"
+    logged = [line for line in capsys.readouterr().out.splitlines() if "could not be read" in line]
+    assert logged == [f"av: {bead}: its update could not be read: it stays marked Behind main "
+                      "and is told at the next Resume"]

@@ -304,7 +304,8 @@ def _continue(project: Path, issue: dict, run: runs.Run, text: str, changed: Cal
     works in the worktree, or the resume is refused and the conversation kept, nothing new starts.
     The worktree is brought back first when it is gone. A task a merge left behind main is sent what
     it is owed (behind.owed) after `text`, or alone when there is none, and in a fresh agent's brief;
-    once its session is back the mark goes (`_caught_up`), so it is told once."""
+    once its session is back the mark goes (`_caught_up`), so it is told once. When the update could
+    not be read, behind.owed's second part is the sentence this answer joins."""
     bead = issue["id"]
     row, why = _row(run.harness or board.harness(issue))
     if row is None:
@@ -320,7 +321,7 @@ def _continue(project: Path, issue: dict, run: runs.Run, text: str, changed: Cal
         return Answer(False, f"{restored}Nothing resumed: {users}.")
     if users:
         return Answer(False, f"{restored}Nothing resumed: {_still(users, run.worktree)}: quit it there, then Resume.")
-    update = behind.owed(project, issue)
+    update, unread = behind.owed(project, issue)
     text = behind.after(text, update)
     said = "the task has no session yet"
     if run.session:
@@ -331,20 +332,20 @@ def _continue(project: Path, issue: dict, run: runs.Run, text: str, changed: Cal
             lambda session: _caught_up(project, bead, update, session, _bound(project, run, bead, session)),
         )
         if got is None:
-            return Answer(True, f"{restored}{run.harness} is taking up its conversation on {bead}.")
+            return Answer(True, f"{restored}{run.harness} is taking up its conversation on {bead}.{unread}")
         if not isinstance(got, acp.Refusal):
-            return Answer(True, f"{restored}{run.harness} continues its own conversation on {bead} ({got[1]}).")
+            return Answer(True, f"{restored}{run.harness} continues its own conversation on {bead} ({got[1]}).{unread}")
         if not got.gone:
             # A refusal that is not gone keeps the conversation and starts nothing new. The press the
             # board shows next is named: Try again when the refusal left the task failed, else Resume.
             again = "Try again" if (acp.statuses(project).get(bead) or {}).get("status") == "failed" else "Resume"
-            return Answer(False, f"{restored}Nothing resumed: {got.said}. Its conversation is kept; {again} resumes it.")
+            return Answer(False, f"{restored}Nothing resumed: {got.said}. Its conversation is kept; {again} resumes it.{unread}")
         said = got.said
     # A run exists only from a start the user pressed, trust included, so the fresh agent is trusted too.
     fresh = _launch(project, bead, run, _fresh_brief(project, issue, run, update), True, changed)
     _caught_up(project, bead, update, fresh.done, None)
     lost = f"The conversation could not be continued ({said}), so a fresh agent was briefed from the task's notes and changes instead. "
-    return Answer(fresh.done, restored + lost + fresh.said)
+    return Answer(fresh.done, restored + lost + fresh.said + unread)
 
 
 def _caught_up(project: Path, bead: str, update: str, back: object, refused: acp.Refusal | None) -> acp.Refusal | None:
