@@ -65,12 +65,6 @@ NO_ALT = (
     "bug: a drawing with no steps is shown as an image whose alt is empty and with no caption, so a reader's software"
     " is told nothing is there; the image should say what it is (the drawing's title, or that it is a drawing)"
 )
-ONE_PLACE = (
-    "bug: a chart writes each amount to one decimal place, in its picture and in the table under it, so 0.11 and"
-    " 0.14 are both 0.1 and the two bars of different lengths read as the same number; the table should hold each"
-    " amount as riddle sent it"
-)
-
 
 def in_each_theme(riddle, question):
     """What the page answers `question` in the light theme and in the dark one: the page is left light."""
@@ -263,7 +257,6 @@ def test_a_drawing_with_no_steps_says_in_words_that_it_is_there(riddle):
     assert "image" in [role for role, _ in tree(riddle)]
 
 
-@pytest.mark.xfail(strict=True, reason=ONE_PLACE)
 def test_two_amounts_of_a_chart_that_differ_are_written_differently(riddle):
     close = {"kind": "chart", "type": "bar", "title": "Share of slow queries", "points": [{"label": "before", "value": 0.11}, {"label": "after", "value": 0.14}]}
     riddle.say({"text": "It got worse.", "quote": P50, "sketch": close})

@@ -109,7 +109,7 @@ describe("a chart", () => {
 
   it.each([
     [1234.56, undefined, "1,234.6"], [9999, "", "9,999"], [10000, "req/s", "10K req/s"], [-15000, "ms", "-15K ms"],
-    [0.04, "%", "0%"], [2500000, "£", "£2.5M"], [7, "€", "€7"], [7, "¥", "¥7"],
+    [0.04, "%", "0.04%"], [2500000, "£", "£2.5M"], [7, "€", "€7"], [7, "¥", "¥7"],
   ])("writes the amount %s with the unit %j as %s", (value, unit, said) => {
     const { getByRole } = draw(chart("dot", [["a", value], ["b", 1]], unit === undefined ? {} : { unit }));
 

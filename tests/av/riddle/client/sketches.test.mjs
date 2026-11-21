@@ -15,6 +15,15 @@ describe("a sketch", () => {
     assert.equal(amount(3), "3");
   });
 
+  it("writes two small numbers that differ differently", () => {
+    assert.equal(amount(0.11), "0.11");
+    assert.equal(amount(0.14), "0.14");
+    assert.equal(amount(1.114), "1.11");
+    assert.equal(amount(0.005, "%"), "0.005%");
+    assert.equal(amount(99.96), "100");
+    assert.equal(amount(0), "0");
+  });
+
   it("writes a negative number as short as a positive one", () => {
     // How long a number is said does not depend on its sign: 12,000 below zero is "-12K" too.
     assert.equal(amount(-12000, "ms"), "-12K ms");
