@@ -231,3 +231,34 @@ def test_a_live_round_goes_on_past_a_board_it_cannot_refresh(
     server.live_round()
     _done_refreshing()
     assert calls.count(broken) == 2
+
+
+def test_the_round_walks_a_copy_of_what_looks_kept(kept, monkeypatch: pytest.MonkeyPatch):
+    """A look on another thread adds a board's first entry while `attended_boards` walks what the
+    looks kept. The walk is of a copy: it finishes instead of ending the board loop on a
+    "dictionary changed size during iteration"."""
+    seen = board_posts._SEEN
+    seen[Path("/one")] = seen[Path("/two")] = {}
+    first_look, added = threading.Event(), threading.Event()
+
+    class Slow(dict):
+        """The registered boards: each membership question waits for the other thread's add."""
+
+        def __contains__(self, project: object) -> bool:
+            first_look.set()
+            assert added.wait(2)
+            return True
+
+    monkeypatch.setattr(board, "registered", lambda: Slow())
+
+    def look_elsewhere() -> None:
+        if first_look.wait(2):
+            seen[Path("/three")] = {}  # a look's first entry for its board, as `looked` writes it
+            added.set()
+
+    thread = threading.Thread(target=look_elsewhere, daemon=True)
+    thread.start()
+    try:
+        assert board_posts.attended_boards() == []
+    finally:
+        thread.join(2)

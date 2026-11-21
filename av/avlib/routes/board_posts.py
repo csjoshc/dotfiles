@@ -83,7 +83,8 @@ def attended_boards() -> list[Path]:
     """The boards among av's pages a look of this server's found attended. What a look read of a
     board no longer registered is dropped: no round looks at it again, so nothing keeps it."""
     registered = board.registered()
-    for project in [project for project in _SEEN if project not in registered]:
+    # The keys are walked on a copy: a look on another thread can add a board's first entry meanwhile.
+    for project in [project for project in list(_SEEN) if project not in registered]:
         del _SEEN[project]
     return [project for project in registered if project in _SEEN and board.attended(_SEEN[project])]
 
