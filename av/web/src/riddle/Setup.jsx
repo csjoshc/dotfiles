@@ -20,6 +20,8 @@ const DOWNLOAD = "Download .md";
 const DOWNLOAD_ALL = "Download .md, with thoughts";
 const COPIED = "Copied.";
 const NOT_COPIED = "Could not copy: the browser refused the clipboard.";
+// The kind of text a copy puts on the clipboard.
+const PLAIN = "text/plain";
 const THEME = "Theme";
 const TO_LIGHT = "Switch to the light theme";
 const TO_DARK = "Switch to the dark theme";
@@ -45,6 +47,36 @@ function Values({ setup }) {
   );
 }
 
+// The text of an export as the clipboard takes it, once the server has answered. An export the
+// server refused has none: the promise fails, and the browser writes nothing.
+async function textOf(asked) {
+  const answer = await asked;
+  if (!answer.ok) throw new Error("no export to copy");
+  return new Blob([answer.text], { type: PLAIN });
+}
+
+// Writes to the clipboard the export a request is still to answer, and answers whether it took it.
+// Safari takes a write only in the moment of the press that asked for it, and the server answers
+// after that moment. So where the browser has ClipboardItem the write is made at once, of a text
+// that is still a promise. Elsewhere the text is written when it has come.
+async function write(asked) {
+  try {
+    if (typeof ClipboardItem === "function") {
+      const text = textOf(asked);
+      // A clipboard that refuses at once never reads the text: nobody is left to hear that it failed.
+      text.catch(() => {});
+      await navigator.clipboard.write([new ClipboardItem({ [PLAIN]: text })]);
+    } else {
+      const answer = await asked;
+      if (answer.ok) await navigator.clipboard.writeText(answer.text);
+    }
+    return true;
+  } catch {
+    // The browser refused, or has no clipboard to write to on this page.
+    return false;
+  }
+}
+
 // The note as Markdown, copied or saved, with its thoughts under it or without them. A copy asks
 // the server for the text and says in the bar how it went. A download is a link the browser
 // follows, so the file is saved under the name the server gives it.
@@ -52,19 +84,16 @@ function Export() {
   const { api, store } = usePage();
 
   const copy = async (withThoughts) => {
-    const answer = await api.exported(withThoughts);
+    const asked = api.exported(withThoughts);
+    // Not awaited before the write is begun: that has to happen inside the press.
+    const written = write(asked);
+    const answer = await asked;
     if (!answer.ok) {
       // A refusal that came with no sentence still has to say something.
       store.send({ type: "press-refused", said: answer.said || words.unanswered() });
       return;
     }
-    try {
-      await navigator.clipboard.writeText(answer.text);
-      store.send({ type: "say", status: COPIED });
-    } catch {
-      // The browser refused, or has no clipboard to write to on this page.
-      store.send({ type: "say", status: NOT_COPIED });
-    }
+    store.send({ type: "say", status: (await written) ? COPIED : NOT_COPIED });
   };
 
   // Not modal: the page under the menu still scrolls, and a press outside closes it.
