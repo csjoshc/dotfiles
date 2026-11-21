@@ -55,10 +55,13 @@ const marks = (layer) => [...layer.querySelectorAll(".rd-mark")].map((mark) => [
 const lit = (layer) => [...layer.querySelectorAll(".rd-lit")].map((mark) => Number(mark.dataset.thought));
 // What a card sends when its passage is asked for.
 const ask = (detail) => act(() => document.dispatchEvent(new CustomEvent("rd:show", { detail })));
-const resize = (width) => act(() => happyDOM.setViewport({ width, height: 800 }));
+// The page's next frame, when the marks are placed for what the page told of since the last one.
+const frame = () => act(() => new Promise((done) => { requestAnimationFrame(done); }));
 const scrolls = () => vi.spyOn(window, "scrollTo").mockImplementation(() => {});
 
-// happy-dom's ResizeObserver is never told of a size. This one keeps what it watches, and a test tells it.
+// happy-dom's ResizeObserver is never told of a size. This one keeps what it watches, and a test
+// tells it (`moved`), as a browser does when the note's size or the page's changed.
+const moved = (made) => (made[0].told([]), frame());
 function sizes() {
   const made = [];
   vi.stubGlobal("ResizeObserver", function watcher(told) {
@@ -240,34 +243,28 @@ describe("the marks, when the words may have moved", () => {
     expect(marks(container)).toEqual([[1, 40, 224, 150, 20]]);
   });
 
-  it("are placed again when the window's size changes", () => {
+  it("are placed again at the page's next frame when the note or the page changes its size, as with the window's width", async () => {
+    const made = sizes();
     const { container } = draw([P50]);
+    expect(made.map((one) => one.watched)).toEqual([[document.querySelector(".av-doc"), document.body]]);
     // Narrower, the passage runs over two lines.
     boxes[P50.quote] = [rect(240, 180, 90, 20), rect(20, 204, 60, 20)];
 
-    resize(375);
+    made[0].told([]);
+    expect(marks(container)).toEqual([[1, 100, 200, 150, 20]]);
+    await frame();
 
     expect(marks(container)).toEqual([[1, 240, 180, 90, 20], [1, 20, 204, 60, 20]]);
   });
 
-  it("are placed again when an image of the note has loaded", () => {
+  it("are placed again when an image of the note has loaded", async () => {
     const { container } = draw([P50]);
     boxes[P50.quote] = [rect(100, 440, 150, 20)];
 
     fireEvent.load(document.querySelector(".av-doc img"));
+    await frame();
 
     expect(marks(container)).toEqual([[1, 100, 440, 150, 20]]);
-  });
-
-  it("are placed again when the note or the page changes its size", () => {
-    const made = sizes();
-    const { container } = draw([P50]);
-    expect(made.map((one) => one.watched)).toEqual([[document.querySelector(".av-doc"), document.body]]);
-    boxes[P50.quote] = [rect(100, 260, 150, 20)];
-
-    act(() => made[0].told([]));
-
-    expect(marks(container)).toEqual([[1, 100, 260, 150, 20]]);
   });
 
   it("are placed again once the note's fonts are ready", async () => {
@@ -276,31 +273,33 @@ describe("the marks, when the words may have moved", () => {
     boxes[P50.quote] = [rect(104, 200, 158, 20)];
 
     await ready();
+    await frame();
 
     expect(marks(container)).toEqual([[1, 104, 200, 158, 20]]);
   });
 
-  it("are not drawn again when a measuring finds each of them where it was", () => {
+  it("are not drawn again when a measuring finds each of them where it was", async () => {
+    const made = sizes();
     const draws = vi.fn();
     const Counted = () => <Profiler id="marks" onRender={draws}><Marks /></Profiler>;
     draw([P50, CACHE], {}, Counted);
     // After a change React runs a view once more to find its state as it was: the measurings after
     // that one show what the view itself does.
-    resize(600);
+    await moved(made);
     const [drawings, measurings] = [draws.mock.calls.length, measured.mock.calls.length];
 
-    resize(601);
-    resize(602);
+    await moved(made);
+    await moved(made);
     expect(measured).toHaveBeenCalledTimes(measurings + 4);
     expect(draws).toHaveBeenCalledTimes(drawings);
 
     // One of them a pixel lower: drawn again.
     boxes[CACHE.quote] = [rect(80, 261, 120, 20)];
-    resize(603);
+    await moved(made);
     expect(draws).toHaveBeenCalledTimes(drawings + 1);
   });
 
-  it("are none on a page that has no note, where a passage asked for is said to be gone", () => {
+  it("are none on a page that has no note, where a passage asked for is said to be gone", async () => {
     const made = sizes();
     // renderView always puts the note's region on the page: this view takes it away before the marks are drawn.
     const Bare = () => {
@@ -309,7 +308,7 @@ describe("the marks, when the words may have moved", () => {
     };
     const { container, store } = draw([P50], {}, Bare);
 
-    resize(600);
+    await moved(made);
     ask({ id: 1 });
 
     expect(container).toBeEmptyDOMElement();
@@ -320,12 +319,14 @@ describe("the marks, when the words may have moved", () => {
   it("measure nothing and answer nothing once the view has left the page", async () => {
     const [made, ready] = [sizes(), fonts()];
     const { store, unmount } = draw([P50]);
+    // A size told of as the view goes is not measured for at the frame after.
+    made[0].told([]);
     unmount();
     const measurings = measured.mock.calls.length;
 
-    resize(600);
     fireEvent.load(document.querySelector(".av-doc img"));
     await ready();
+    await frame();
     ask({ id: 1 });
     ask({ id: 99 });
 

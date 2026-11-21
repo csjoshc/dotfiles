@@ -1,6 +1,7 @@
 // The thought cards of a riddle note's margin, drawn alone: what each press asks of the server and
 // makes of its answer, where the focus is after it, and what a card points the bar and the note's
-// light at. What a card shows is in Cards.test.jsx, and where the cards stand in Cards3.test.jsx.
+// light at. What a card shows is in Cards.test.jsx, where the cards stand in Cards3.test.jsx, and
+// which click of a double click is a press in Cards6.test.jsx.
 import { act, fireEvent, within } from "@testing-library/react";
 
 import { Cards } from "./Cards.jsx";
@@ -126,34 +127,6 @@ describe("a press under way", () => {
 
     await answer(REFUSAL);
     expect([disabled(drawn.getByRole("status")), disabled(list)]).toEqual([[false], [false, false]]);
-  });
-});
-
-describe("a double click", () => {
-  const dismiss = (card) => within(card).getByRole("button", { name: "Dismiss" });
-
-  it("is one press, though its second click lands on the next card's button, and a press after it is taken", async () => {
-    const drawn = draw({ thoughts: [thought(), WHOLE] }, { press: { ok: true, thoughts: [DISMISSED, WHOLE], rev: "r2" } });
-    const [first, second] = cards(drawn.container);
-
-    // The answer to the first click is in before the second: the next card stands where the first one did.
-    await drawn.user.pointer([{ keys: "[MouseLeft]", target: dismiss(first) }, { keys: "[MouseLeft]", target: dismiss(second) }]);
-    expect([ids(drawn.container), drawn.api.press.mock.calls]).toEqual([[2], [[1, "dismiss"]]]);
-
-    // A click of its own a moment later, and a press by a key, which counts no clicks.
-    await drawn.user.click(dismiss(second));
-    dismiss(second).focus();
-    await drawn.user.keyboard("{Enter}");
-    expect(drawn.api.press.mock.calls).toEqual([[1, "dismiss"], [2, "dismiss"], [2, "dismiss"]]);
-  });
-
-  it.each([["Resolve", PRESSES[0][1]], ["Reopen", PRESSES[1][1]], ["Restore", PRESSES[3][1]], ["Undo", PRESSES[4][1]]])("takes no press of %s from its second click", async (name, held) => {
-    const drawn = draw(held, { press: REFUSAL });
-    if (name === "Restore") await drawn.user.click(drawn.getByText(/ dismissed$/));
-
-    await drawn.user.dblClick(drawn.getByRole("button", { name }));
-
-    expect(drawn.api.press).toHaveBeenCalledTimes(1);
   });
 });
 
