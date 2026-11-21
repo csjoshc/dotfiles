@@ -342,7 +342,7 @@ describe("the keyboard on the setup bar's controls", () => {
 });
 
 describe("how tall the setup bar is", () => {
-  it("tells the page while it is drawn, so text starts under it and a focused control is scrolled clear, and no longer after", () => {
+  it("tells the page while it is drawn, so a focused control is scrolled clear of it, and no longer after", () => {
     vi.spyOn(Element.prototype, "getBoundingClientRect").mockReturnValue({ height: 48 });
     const root = document.documentElement;
 

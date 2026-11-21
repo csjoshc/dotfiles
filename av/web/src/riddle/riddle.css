@@ -24,21 +24,15 @@ body.av-riddle {
   pointer-events: none;
 }
 
-/* The setup bar stays in view above the note: fixed, since beside a short note the column of cards
-   is longer than the page's own box and a sticky bar would leave with that box. The page's text
-   starts under it; the setup view says how tall it is. */
+/* The setup bar stays in view above the note. It is sticky in the page's own box, so the cards view
+   keeps that box as long as its column of cards: beside a short note the bar would else leave with
+   the box. The setup view says how tall the bar is, for what is scrolled into view under it. */
 #rd-setup {
-  position: fixed;
+  position: sticky;
   top: 0;
-  left: 0;
-  right: 0;
   z-index: 3;
   background: var(--bg);
   border-bottom: 1px solid var(--s0);
-}
-
-body.av-riddle {
-  padding-top: var(--rd-setup);
 }
 
 /* The one bar, fixed at the bottom. */

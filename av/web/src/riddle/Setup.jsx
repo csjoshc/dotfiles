@@ -151,8 +151,8 @@ function pressedHere(pressed) {
 // The region the server sends for the setup bar.
 const REGION = "rd-setup";
 
-// The setup bar is fixed at the window's top, so the page is told how tall it is: the page's text
-// starts under it, and a control that takes the keys is scrolled clear of it.
+// The setup bar stays at the window's top, so the page is told how tall it is: a control that
+// takes the keys, or a passage that is shown, is scrolled clear of it.
 function useHeightTold() {
   useLayoutEffect(() => {
     const region = document.getElementById(REGION);

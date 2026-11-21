@@ -71,6 +71,8 @@ describe("where the cards stand", () => {
     expect(tops(container)).toEqual(["120px", "162px", "254px", "400px", "940px", "1032px"]);
     // The margin is as tall as its last part and the room the note leaves for the bar: 1032 + 24 + 60.
     expect(container.style.minHeight).toBe("1116px");
+    // The page's own box is kept as long as the column, so the setup bar stays in view beside it.
+    expect(document.body.style.minHeight).toBe("1116px");
   });
 
   it.each([
@@ -98,6 +100,7 @@ describe("where the cards stand", () => {
     window.happyDOM.setViewport({ width: 600, height: 800 });
     const { container } = draw({ thoughts: [HELD[0], HELD[2], { ...DISMISSED, id: 9 }] });
     expect([ids(container), tops(container), container.style.minHeight]).toEqual([[3, 1], ["", "", "", ""], ""]);
+    expect(document.body.style.minHeight).toBe("");
 
     act(() => window.happyDOM.setViewport({ width: 1280, height: 800 }));
     expect([tops(container), container.style.minHeight]).toEqual([["", "150px", "400px", "480px"], "504px"]);

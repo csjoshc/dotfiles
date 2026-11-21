@@ -166,6 +166,7 @@ function arranged(list, thoughts) {
   if (!matchMedia(WIDE).matches) {
     for (const el of list.children) el.style.top = "";
     region.style.minHeight = "";
+    document.body.style.minHeight = "";
     return ids;
   }
   const doc = note();
@@ -188,6 +189,9 @@ function arranged(list, thoughts) {
     parts[at].el.style.top = `${card.top}px`;
   });
   region.style.minHeight = `${placed.bottom + room}px`;
+  // The column stands outside the page's own box, which ends where the note does. The box is kept
+  // as long as the column, so the setup bar, sticky in that box, stays in view to the last card.
+  document.body.style.minHeight = region.style.minHeight;
   return ids;
 }
 
