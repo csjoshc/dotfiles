@@ -205,8 +205,10 @@ Root must not load a file the login account can write, so every file is a root-o
 The `linux-deadman` row in `dt` appears once any one of these files is installed, so a host with half of them shows what is left.
 For each file it reports a missing copy, a copy that differs from the repo after a pull or is a link, and a setting that is not in effect, each with the command that repairs it.
 None of this has run on the Pi.
-Real systemd in a container showed what a container can: the watchdog interval PID 1 reports, the memory cap killing a runaway process, the apt configuration and `tailscaled`'s score.
-A container has no watchdog device, no zram and no kernel of its own to panic, so [the drill](#6-the-drill) is the list of what to prove on the board.
+Real systemd in a container showed the watchdog interval PID 1 reports, the memory cap killing a runaway process, the apt configuration and `tailscaled`'s score.
+An emulated arm64 machine running Ubuntu 26.04, with an emulated watchdog and 3.8 GiB of RAM, showed what needs a kernel of its own.
+Right after the install `linux-deadman` reported nothing; with PID 1 frozen the watchdog reset the machine 16 seconds later; a `sysrq` crash rebooted it 17 seconds later; zram swap, the panic settings and the memory cap were back after both boots.
+[The drill](#6-the-drill) is the list of what to prove on the board itself.
 
 ### 1. Hardware watchdog and panic reboot
 
@@ -237,6 +239,7 @@ Limits:
 - A boot that hangs before systemd starts is not covered, because nothing pings the watchdog yet and nothing has armed it.
 - A PID 1 that load alone stalls for 15 seconds is reset as well. If that happens, a longer interval is possible, because the kernel pings the chip itself in between.
 - systemd reports the interval it was given even on a machine with no watchdog device, which is why the row also looks for the device.
+- On a generic kernel Ubuntu keeps watchdog drivers from loading by themselves (`/usr/lib/modprobe.d/blacklist_linux_<version>.conf`), so the device is missing until the driver is loaded by hand. The Pi's driver is built into its kernel, so that list does not apply to it.
 
 ### 2. Memory guard
 
@@ -244,7 +247,7 @@ Limits:
 sudo apt-get install -y systemd-zram-generator
 sudo install -D -m 0644 ~/dotfiles/config/systemd/zram-generator.conf /etc/systemd/zram-generator.conf
 sudo systemctl daemon-reload
-sudo systemctl start systemd-zram-setup@zram0.service
+sudo systemctl restart systemd-zram-setup@zram0.service
 sudo install -D -m 0644 ~/dotfiles/config/systemd/system/user-.slice.d/dotfiles-deadman.conf /etc/systemd/system/user-.slice.d/dotfiles-deadman.conf
 sudo systemctl daemon-reload
 sudo install -D -m 0644 ~/dotfiles/config/systemd/system/tailscaled.service.d/dotfiles-deadman.conf /etc/systemd/system/tailscaled.service.d/dotfiles-deadman.conf
@@ -256,9 +259,11 @@ Three files, each useful without the others.
 
 `zram-size = ram / 2` gives the host compressed swap in RAM through `systemd-zram-generator`, so idle memory is squeezed before anything is killed.
 The size is a ceiling on what is stored before compression, and an empty device costs nothing.
+Installing the package already turns on a device of its default size, which is also half of the RAM on this host.
+The restart is what makes the device follow the file: in the emulated machine a changed size took effect after `restart` and not after `start`, and swap was on again afterwards.
 The `zram` module is in `linux-modules-<version>-raspi`, which the kernel image depends on, in Ubuntu 24.04 (6.8.0-1068-raspi) and 26.04 (7.0.0-1023-raspi); neither release has a `linux-modules-extra` package for the Raspberry Pi kernel.
 On a generic arm64 kernel in 24.04 the module is in `linux-modules-extra-<version>-generic`.
-If the start fails with a missing module, `journalctl -u systemd-zram-setup@zram0.service` says so.
+If the restart fails with a missing module, `journalctl -u systemd-zram-setup@zram0.service` says so.
 
 The drop-in for `user-.slice` caps every login user's slice: all of that user's sessions, `tmux`, Paseo, Rex and every agent together.
 With `MemoryMax=75%` the kernel kills the largest process inside the slice once the slice holds three quarters of the RAM and cannot give any back.
@@ -272,7 +277,8 @@ A system service outside the slice kept its half-second beat in both runs.
 
 `OOMScoreAdjust=-900` makes `tailscaled` the last process the kernel kills when the whole machine, not one slice, is out of memory.
 The score is set when the process starts, so the drop-in needs the restart.
-The restart ends every Tailscale SSH session, including the one it is typed in; systemd finishes it anyway and the host is back on the tailnet a few seconds later.
+Expect the restart to end Tailscale SSH sessions, including the one it is typed in, and the host to be back on the tailnet a few seconds later; systemd finishes a restart whose session is gone.
+That was tried with a stand-in service, not with `tailscaled` itself.
 
 The sums, for the 3.7 GiB (3789 MiB) a 4 GB Pi 400 has to use:
 
@@ -283,8 +289,9 @@ The sums, for the 3.7 GiB (3789 MiB) a 4 GB Pi 400 has to use:
 | Left for the kernel and the system services | 547 |
 
 Swapped pages live in zram, which is RAM outside the slice's cap, so the slice can take up its cap plus the compressed size of its swap.
-At 3 to 1, a usual ratio for process memory, the 400 MiB cost 133 MiB and 814 MiB are left.
+At 3 to 1, a ratio often quoted for process memory, the 400 MiB cost 133 MiB and 814 MiB are left.
 With a swap bound of 1 GiB the same sums leave 606 MiB at 3 to 1, 435 MiB at 2 to 1 and nothing when the memory does not compress, which is why the bound is 400 MiB: the floor must not depend on what a runaway process holds.
+In the emulated machine a process that held memory that does not compress was killed inside the slice at 3264 MiB; zram held 397 MiB of RAM at the most, and the machine as a whole never had less than 211 MiB available.
 
 The row reports a host without the generator package, a `/dev/zram0` that is not active swap, a user slice without a memory cap, and a running `tailscaled` whose score is not the one in the drop-in.
 
@@ -360,7 +367,8 @@ A power cut by plug is as unclean as a watchdog reset, so it is the last resort 
 ### 6. The drill
 
 Run this on the Pi before a trip, with someone next to it, in this order.
-Start with `dt` showing no problem in `linux-deadman`, `linux-watchdog`, `linux-tailscale`, `linux-paseo` and `linux-rex`.
+Start with `dt` showing no problem in `linux-deadman`, `linux-watchdog`, `linux-tailscale`, `linux-paseo` and `linux-rex`, then run `sync`.
+A file written less than a minute before a reset can come back empty: in the emulated machine that happened to the two files installed last, and `dt` reported them as copies that differ.
 After each step wait for the host to answer `ssh pi-400 uptime` from another machine before the next one.
 No step has been run on the board yet; the times are what the settings say, not measurements.
 
@@ -373,8 +381,9 @@ No step has been run on the board yet; the times are what the settings say, not 
    The SSH session drops; systemd starts `tailscaled` again and a new session opens within a minute.
    Confirm with `systemctl show tailscaled -p NRestarts` (one more than before) and `cat /proc/$(systemctl show tailscaled -p MainPID --value)/oom_score_adj` (prints `-900`).
 3. **The tailnet down for 15 minutes.** Not yet run on the board.
-   Run `sudo systemctl mask --runtime --now tailscaled`, which stops it and keeps the watchdog's restart from bringing it back; the mask is gone after a reboot.
-   The host is unreachable, so watch from the console or wait: the tailnet watchdog must reboot the Pi 15 to 16 minutes later, and it must answer Tailscale SSH again after that boot.
+   At the console, since the session over the tailnet ends with it, run `sudo systemctl mask --runtime --now tailscaled`, which stops it and keeps the watchdog's restart from bringing it back; the mask is gone after a reboot.
+   `systemctl is-enabled tailscaled` must then print `masked-runtime`; anything else means the mask did not take, and `sudo systemctl unmask --runtime tailscaled` followed by `sudo systemctl start tailscaled` undoes it.
+   The tailnet watchdog must reboot the Pi 15 to 16 minutes later, and the Pi must answer Tailscale SSH again after that boot.
    Confirm with `journalctl -b -1 -u dotfiles-tailnet-watchdog.service | tail -n 3` (the last line ends in `rebooting`).
 4. **Paseo killed.** Not yet run on the board.
    Run `systemctl --user kill -s KILL paseo.service`.
@@ -387,11 +396,11 @@ No step has been run on the board yet; the times are what the settings say, not 
    Confirm with `systemctl --user show deadman-hog.service -p Result` (`oom-kill`), `systemctl is-active tailscaled`, and `systemctl --user reset-failed deadman-hog.service` to clear it.
 6. **Kernel panic.** Not yet run on the board.
    Run `echo c | sudo tee /proc/sysrq-trigger`.
-   The session freezes, the kernel reboots 10 seconds later, and the host must answer Tailscale SSH after the boot.
+   The session freezes, the kernel reboots 10 seconds later (17 seconds from the command in the emulated machine), and the host must answer Tailscale SSH after the boot.
    Confirm with `uptime` and `journalctl --list-boots | tail -n 2` (a new boot that the old one did not shut down for).
 7. **PID 1 frozen.** Not yet run on the board.
    Run `echo 1 | sudo tee /sys/fs/cgroup/init.scope/cgroup.freeze`, which stops PID 1 so that nothing pings the watchdog.
-   The board must reset within 15 seconds with no shutdown, boot, and answer Tailscale SSH.
+   The board must reset about 15 seconds later with no shutdown (16 seconds in the emulated machine), boot, and answer Tailscale SSH.
    Confirm with `uptime`; a board that is still up after a minute has no working watchdog, and `echo 0 | sudo tee /sys/fs/cgroup/init.scope/cgroup.freeze` lets PID 1 run again.
 
 What still cannot be recovered from afar: a boot that fails every time, a dead disk, a node key that expired unseen, and a home network or power that stays down.

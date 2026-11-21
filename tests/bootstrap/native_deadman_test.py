@@ -21,7 +21,7 @@ RELOAD = "sudo systemctl daemon-reload"
 FILES = {
     WATCHDOG: (f"etc/systemd/system.conf.d/{NAME}.conf", "sudo systemctl daemon-reexec"),
     PANIC: (f"etc/sysctl.d/90-{NAME}.conf", "sudo sysctl --system"),
-    ZRAM: ("etc/systemd/zram-generator.conf", f"{RELOAD} && sudo systemctl start systemd-zram-setup@zram0.service"),
+    ZRAM: ("etc/systemd/zram-generator.conf", f"{RELOAD} && sudo systemctl restart systemd-zram-setup@zram0.service"),
     SLICE: (f"etc/systemd/system/user-.slice.d/{NAME}.conf", RELOAD),
     TAILSCALED: (f"etc/systemd/system/tailscaled.service.d/{NAME}.conf",
                  f"{RELOAD} && sudo systemctl restart tailscaled"),
@@ -131,7 +131,7 @@ def test_a_half_applied_host_lists_every_file_that_is_left_with_its_install_comm
         "&& sudo systemctl daemon-reexec",
         f"MISSING  {etc}/systemd/zram-generator.conf; run sudo install -D -m 0644 "
         f"{REPO}/config/systemd/zram-generator.conf {etc}/systemd/zram-generator.conf "
-        "&& sudo systemctl daemon-reload && sudo systemctl start systemd-zram-setup@zram0.service",
+        "&& sudo systemctl daemon-reload && sudo systemctl restart systemd-zram-setup@zram0.service",
         f"MISSING  {etc}/systemd/system/user-.slice.d/{NAME}.conf; run sudo install -D -m 0644 "
         f"{REPO}/config/systemd/system/user-.slice.d/{NAME}.conf {etc}/systemd/system/user-.slice.d/{NAME}.conf "
         "&& sudo systemctl daemon-reload",
@@ -195,7 +195,7 @@ def no_zram_generator(host: Deadman) -> str:
 def no_zram_swap(host: Deadman) -> str:
     host.file("proc/swaps", "Filename Type Size Used Priority\n/swapfile file 1048572 0 -2\n")
     return (f"DRIFT    /dev/zram0 is not active swap; run {RELOAD} "
-            "&& sudo systemctl start systemd-zram-setup@zram0.service")
+            "&& sudo systemctl restart systemd-zram-setup@zram0.service")
 
 
 def no_memory_cap(host: Deadman) -> str:

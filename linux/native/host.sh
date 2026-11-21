@@ -13,7 +13,7 @@ NATIVE_DEADMAN=dotfiles-deadman
 NATIVE_DEADMAN_FILES=(
   "config/systemd/system.conf.d/$NATIVE_DEADMAN.conf|/etc/systemd/system.conf.d/$NATIVE_DEADMAN.conf|sudo systemctl daemon-reexec"
   "config/sysctl.d/90-$NATIVE_DEADMAN.conf|/etc/sysctl.d/90-$NATIVE_DEADMAN.conf|sudo sysctl --system"
-  "config/systemd/zram-generator.conf|/etc/systemd/zram-generator.conf|sudo systemctl daemon-reload && sudo systemctl start systemd-zram-setup@zram0.service"
+  "config/systemd/zram-generator.conf|/etc/systemd/zram-generator.conf|sudo systemctl daemon-reload && sudo systemctl restart systemd-zram-setup@zram0.service"
   "config/systemd/system/user-.slice.d/$NATIVE_DEADMAN.conf|/etc/systemd/system/user-.slice.d/$NATIVE_DEADMAN.conf|sudo systemctl daemon-reload"
   "config/systemd/system/tailscaled.service.d/$NATIVE_DEADMAN.conf|/etc/systemd/system/tailscaled.service.d/$NATIVE_DEADMAN.conf|sudo systemctl daemon-reload && sudo systemctl restart tailscaled"
   "config/apt/apt.conf.d/52$NATIVE_DEADMAN|/etc/apt/apt.conf.d/52$NATIVE_DEADMAN|"
