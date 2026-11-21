@@ -10,11 +10,14 @@ The files are found by directory, so a new module of av/avlib that emits a page,
 (av/client/edit/) or a new file of a web feature (av/web/src/) is checked with no edit here. Each is
 read as text, whatever it is written in: a stylesheet, or a script, a component or a template that
 holds styles in a string or sets them on an element. That is also why the palette's own emitter
-passes: it holds no colour, only where to read one.
+passes: it holds no colour, only where to read one. What a file says about its code is no style and
+is not read: a Python module is read by its strings alone, without its docstrings, and a script
+without its comments. So a comment may point at a pull request by its number.
 
 Each rule is a function of the files' text, so the tests run it on scratch files as well as on av's.
 """
 
+import ast
 import re
 from pathlib import Path
 
@@ -43,8 +46,8 @@ FRAMED = {
     "av/client/bridge.js": "it runs in the page a frame holds, which reads no stylesheet of the shell",
 }
 
-# A colour by its digits. An id, a private name or a number spelled like one (#bead, #add, #529) reads as
-# one too, in a module that holds no style as well: the scan does not know a selector from a value.
+# A colour by its digits. An id or a private name spelled like one (#bead, #add) reads as one too:
+# the scan does not know a selector from a value in a script's string.
 HEX = re.compile(r"(?<![\w&#.-])#(?:[0-9a-fA-F]{3,4}|[0-9a-fA-F]{6}|[0-9a-fA-F]{8})(?![\w(-])")
 # A colour by its channels. color-mix() and light-dark() are not here: they take colours, and a
 # variable is what they are given.
@@ -95,12 +98,65 @@ def declared(text: str) -> set[str]:
     return {by_rule or by_script for by_rule, by_script in DECLARED.findall(text)}
 
 
+# What holds a docstring: its first statement, when that is a string.
+DOCUMENTED = (ast.Module, ast.ClassDef, ast.FunctionDef, ast.AsyncFunctionDef)
+
+
+class Strings(ast.NodeVisitor):
+    """Collects the strings of a Python module, an f-string as one string with `{}` where a value goes."""
+
+    def __init__(self) -> None:
+        self.found: list[str] = []
+
+    def visit_Constant(self, node: ast.Constant) -> None:
+        if isinstance(node.value, str):
+            self.found.append(node.value)
+
+    def visit_JoinedStr(self, node: ast.JoinedStr) -> None:
+        self.found.append("".join(str(part.value) if isinstance(part, ast.Constant) else "{}" for part in node.values))
+        for part in node.values:
+            if not isinstance(part, ast.Constant):
+                self.visit(part)  # a value may hold strings of its own
+
+
+def strings(module: str) -> list[str]:
+    """Each string a Python module holds but its docstrings: they, like its comments, say and do not style."""
+    tree = ast.parse(module)
+    for node in ast.walk(tree):
+        if isinstance(node, DOCUMENTED) and ast.get_docstring(node, clean=False) is not None:
+            del node.body[0]
+    held = Strings()
+    held.visit(tree)
+    return held.found
+
+
+# The files in a script's syntax, and what is found in one: a string, to keep, or a comment, to leave out.
+# A string is found first, so a `//` in one is no comment, and neither is the `//` that ends a pattern on
+# an escaped slash. Simple on purpose: a quote in a pattern, a quote or a `//` in a component's text, or a
+# template in a template, throws it off to the end of that line or template.
+SCRIPTS = {".js", ".jsx", ".mjs", ".cjs", ".ts", ".tsx"}
+IN_SCRIPT = re.compile(
+    r"""(?P<string>"(?:\\.|[^"\\\n])*"|'(?:\\.|[^'\\\n])*'|`(?:\\.|[^`\\])*`)|(?<!\\)//[^\n]*|/\*.*?\*/""", re.DOTALL
+)
+
+
+def styles(path: Path) -> str:
+    """What of a file can hold a style: a Python module's strings, a script but its comments, another file whole."""
+    text = path.read_text(encoding="utf-8")
+    if path.suffix == ".py":
+        # Python's own syntax between two strings is not read: `{"fill": "red"}` names no colour here.
+        return "\n".join(strings(text))
+    if path.suffix in SCRIPTS:
+        return IN_SCRIPT.sub(lambda found: found["string"] or " ", text)
+    return text
+
+
 def sources(root: Path = ROOT) -> dict[str, str]:
-    """The text of each file under `root` that holds styles of an av page, by its path from there."""
+    """What holds styles in each file under `root` that an av page is written in, by its path from there."""
     found = {}
     for path in sorted(path for pattern in SOURCES for path in root.glob(pattern) if path.is_file()):
         try:
-            found[path.relative_to(root).as_posix()] = path.read_text(encoding="utf-8")
+            found[path.relative_to(root).as_posix()] = styles(path)
         except UnicodeDecodeError:  # an image beside a client module holds no style
             continue
     return found
@@ -214,12 +270,37 @@ REFUSED = {
 }
 
 
+def scratch(root: Path, files: dict[str, str]) -> dict[str, str]:
+    """What `sources` reads of `files`, written under `root` by their paths."""
+    for path, text in files.items():
+        (root / path).parent.mkdir(parents=True, exist_ok=True)
+        (root / path).write_text(text)
+    return sources(root)
+
+
 def test_each_offence_is_refused_by_its_file_and_by_what_it_does(tmp_path):
     # red-first: exempt it checks this file's own rules, on scratch files; no code of av changes what they find.
-    for path, (text, _) in REFUSED.items():
-        (tmp_path / path).parent.mkdir(parents=True, exist_ok=True)
-        (tmp_path / path).write_text(text)
-    assert offences(sources(tmp_path)) == sorted(f"{path}: {does}" for path, (_, does) in REFUSED.items())
+    texts = scratch(tmp_path, {path: text for path, (text, _) in REFUSED.items()})
+    assert offences(texts) == sorted(f"{path}: {does}" for path, (_, does) in REFUSED.items())
+
+
+def test_a_comment_or_a_docstring_is_no_style(tmp_path):
+    # red-first: exempt it checks this file's own reading, on scratch files; no code of av changes what it finds.
+    # A comment points at a pull request by its number, and prose may name a colour that is gone.
+    module = '"""The sheet of the popup. Its ground was #fff once."""\n\n\ndef sheet():\n    """As #eee."""\n    # see #529\n'
+    script = "// the old mark was #abc\nconst home = 'http://av.test/' /* its ring\n was #def */\n"
+    scripts = ("av/client/edit/views.js", "av/web/src/riddle/Popup.tsx", "av/web/src/ui/Save.jsx")
+    assert offences(scratch(tmp_path, {"av/avlib/riddle/sheet.py": module, **dict.fromkeys(scripts, script)})) == []
+    # The same colours are refused where the file writes them: in a string, and after a pattern and a string
+    # that hold `//`, which open no comment.
+    module += '    return "color: #fff"\n'
+    script += """const ours = /^http:\\/\\//.test('http://av.test/'); el.style.color = "#abc"\n"""
+    assert offences(scratch(tmp_path, {"av/avlib/riddle/sheet.py": module, **dict.fromkeys(scripts, script)})) == [
+        "av/avlib/riddle/sheet.py: writes the colour #fff",
+        "av/client/edit/views.js: writes the colour #abc",
+        "av/web/src/riddle/Popup.tsx: writes the colour #abc",
+        "av/web/src/ui/Save.jsx: writes the colour #abc",
+    ]
 
 
 def test_no_style_of_an_av_page_writes_a_colour():
@@ -240,9 +321,10 @@ def test_every_variable_a_style_reads_is_declared():
 def test_the_scale_is_declared_by_the_shell_and_by_no_other_style():
     # red-first: exempt preservation: the shell alone declared the scale before this file read every module.
     assert scale() <= declared(shell_stylesheet()), "the shell's stylesheet publishes every variable of the scale"
-    assert scale_declared_again(sources()) == [], "the scale is the shell's: read it, do not set it"
+    texts = sources()
+    assert scale_declared_again(texts) == [], "the scale is the shell's: read it, do not set it"
     # A file is found by where it is, so a feature's first file is checked with no edit here.
-    found = set(sources())
+    found = set(texts)
     assert {"av/avlib/pages.py", "av/avlib/diff.py", "av/avlib/board/assets.py"} <= found
     assert {"av/client/shell.js", "av/client/capture.js"} <= found
 
