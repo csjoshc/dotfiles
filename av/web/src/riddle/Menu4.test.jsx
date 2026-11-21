@@ -1,5 +1,6 @@
 // The menu by a passage of the note, drawn alone: whose the keys are in the note after the mouse was
-// used there. The keys of a visit the keyboard began are in Menu2.test.jsx.
+// used there, and a press on the menu that outlasts its selection. The keys of a visit the keyboard
+// began are in Menu2.test.jsx, and what a selection opens in Menu.test.jsx.
 import { act, fireEvent, screen } from "@testing-library/react";
 
 import { Menu } from "./Menu.jsx";
@@ -33,6 +34,20 @@ function focusIsTheMouses() {
     return selector !== ":focus-visible" && matches.call(this, selector);
   });
 }
+
+// Selects `words` of the note and releases the mouse over it: the menu is open after.
+async function choose(words) {
+  const text = blocks().map((block) => block.firstChild).find((node) => node.data.includes(words));
+  act(() => getSelection().setBaseAndExtent(text, text.data.indexOf(words), text, text.data.indexOf(words) + words.length));
+  fireEvent.mouseUp(region());
+  await wait();
+}
+
+// What a touch screen may do at a tap outside the words selected: drop the selection, and tell the page.
+const dropSelection = () => act(() => {
+  getSelection().removeAllRanges();
+  document.dispatchEvent(new Event("selectionchange"));
+});
 
 beforeEach(() => void vi.useFakeTimers());
 
@@ -102,5 +117,64 @@ describe("the keys in the note after the mouse was used there", () => {
     await user.tab();
 
     expect([...SCROLLING, "Enter"].filter(taken)).toEqual([...SCROLLING, "Enter"]);
+  });
+});
+
+describe("a press on the menu that outlasts its selection", () => {
+  const CHOSEN = "On: “inverted index”";
+
+  it("a tap on a call lands though the selection is dropped between the finger's touch and the click", async () => {
+    const { store } = renderView(Menu, { note: NOTE });
+    await choose("inverted index");
+    const call = screen.getByRole("button", { name: "Riddle this" });
+
+    fireEvent.pointerDown(call);
+    dropSelection();
+    fireEvent.pointerUp(call);
+    expect(menu()).toBe(CHOSEN);
+    fireEvent.click(call);
+
+    expect(store.get().drafts).toEqual([expect.objectContaining({ call: "challenge", quote: "inverted index", lines: "3" })]);
+    expect(menu()).toBeNull();
+  });
+
+  it.each([
+    ["is cancelled, as when the finger scrolls the page", (toolbar) => fireEvent.pointerCancel(toolbar)],
+    ["ends in a click beside the calls", (toolbar) => fireEvent.click(toolbar)],
+    ["is followed by a press elsewhere", () => fireEvent.pointerDown(region())],
+  ])("closes the menu whose selection was dropped once the press on it %s", async (_, end) => {
+    const { store } = renderView(Menu, { note: NOTE });
+    await choose("inverted index");
+    const toolbar = screen.getByRole("toolbar");
+
+    fireEvent.pointerDown(toolbar);
+    dropSelection();
+    expect(menu()).toBe(CHOSEN);
+    end(toolbar);
+
+    expect(menu()).toBeNull();
+    expect(store.get().drafts).toEqual([]);
+  });
+
+  it("keeps the menu when the press on it ends with its words still selected", async () => {
+    renderView(Menu, { note: NOTE });
+    await choose("inverted index");
+    const toolbar = screen.getByRole("toolbar");
+    fireEvent.pointerDown(toolbar);
+    fireEvent.pointerCancel(toolbar);
+
+    expect(menu()).toBe(CHOSEN);
+    // The next time the selection is dropped, no press is under way: the menu goes with it.
+    dropSelection();
+    expect(menu()).toBeNull();
+  });
+
+  it("closes the menu with its selection when the press began outside it", async () => {
+    renderView(Menu, { note: NOTE });
+    await choose("inverted index");
+    fireEvent.pointerDown(document.body);
+    dropSelection();
+
+    expect(menu()).toBeNull();
   });
 });

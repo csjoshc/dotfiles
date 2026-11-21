@@ -163,6 +163,9 @@ export function Menu() {
     const region = note();
     if (!region) return undefined;
     let held = false;
+    // A press that began on the menu is under way. A touch screen may drop the selection at a tap
+    // outside it before the tap's click is sent, and a menu that went with it would never be pressed.
+    let pressing = false;
     // The menu of a selection goes with it; one the keys opened is not the selection's to close.
     const drop = () => setOpen((was) => (was?.range ? null : was));
     const read = () => {
@@ -196,8 +199,18 @@ export function Menu() {
         soon(settled, SETTLED);
       } else {
         clearTimeout(timer.current);
-        drop();
+        if (!pressing) drop();
       }
+    };
+    // The press on the menu is over: its click was sent, it was cancelled (the finger scrolled the
+    // page), or another press began elsewhere. A menu whose selection went meanwhile goes now.
+    const pressOver = () => {
+      if (pressing && getSelection()?.isCollapsed) drop();
+      pressing = false;
+    };
+    const pressed = (event) => {
+      if (menu.current?.contains(event.target)) pressing = true;
+      else pressOver();
     };
     const escaped = (event) => {
       if (event.key === "Escape") close();
@@ -206,6 +219,10 @@ export function Menu() {
     document.addEventListener("mouseup", up, true);
     region.addEventListener("mouseup", released);
     document.addEventListener("selectionchange", changed);
+    document.addEventListener("pointerdown", pressed);
+    document.addEventListener("pointercancel", pressOver);
+    // The document hears a click after the menu did, so the call it pressed is made first.
+    document.addEventListener("click", pressOver);
     document.addEventListener("keydown", escaped);
     return () => {
       clearTimeout(timer.current);
@@ -213,6 +230,9 @@ export function Menu() {
       document.removeEventListener("mouseup", up, true);
       region.removeEventListener("mouseup", released);
       document.removeEventListener("selectionchange", changed);
+      document.removeEventListener("pointerdown", pressed);
+      document.removeEventListener("pointercancel", pressOver);
+      document.removeEventListener("click", pressOver);
       document.removeEventListener("keydown", escaped);
     };
   }, []);
