@@ -85,3 +85,35 @@ def test_a_card_that_grows_moves_the_cards_under_it_and_the_window_raises_no_err
     assert riddle.js("document.body.getBoundingClientRect().height") == high + grown, "the page is as much longer as its column"
     # A loop of the size watcher is told to the window as an error, not thrown.
     assert riddle.js("window.errors") == []
+
+
+def test_the_cards_move_with_their_passage_when_the_note_grows_beside_a_longer_column_of_cards(riddle):
+    made = [riddle.say({"text": text, "quote": CACHE})["thought"] for text in ("Per query.", "Per user costs memory.", "Neither, at first.", "Measure the hit rate.")]
+    riddle.open(1280, 900)
+    shown(riddle, 4)
+    # The column of cards ends under the note, so the page is as long as the column: it stays so when the note grows.
+    high = riddle.js("document.body.getBoundingClientRect().height")
+    assert high > riddle.js('document.querySelector(".av-doc").getBoundingClientRect().bottom + scrollY') + 150
+    # Where the passage starts down the page, measured on a range made here and not by the page's own script.
+    passage = f"""(() => {{
+      const walk = document.createTreeWalker(document.querySelector(".av-doc"), NodeFilter.SHOW_TEXT);
+      while (walk.nextNode()) {{
+        const at = walk.currentNode.data.indexOf({json.dumps(CACHE)});
+        if (at < 0) continue;
+        const range = document.createRange();
+        range.setStart(walk.currentNode, at);
+        range.setEnd(walk.currentNode, at + 5);
+        return range.getClientRects()[0].top + scrollY;
+      }}
+      return null;
+    }})()"""
+    before, was = tops(riddle), riddle.js(passage)
+    # What an image of the note does when it loads late: the note's heading takes room it did not have.
+    riddle.js('(document.querySelector(".av-doc h1").style.paddingBottom = "100px", true)')
+    lower = riddle.js(passage) - was
+    assert lower > 80, "the passage stands lower"
+    first = f'document.querySelector(\'{CARD}[data-thought="{made[0]}"]\').getBoundingClientRect().top + scrollY'
+    riddle.wait(f"Math.abs({first} - {before[str(made[0])] + lower}) < 1", "the first card to move down with its passage")
+    after = tops(riddle)
+    assert [round(after[str(one)] - before[str(one)] - lower) for one in made] == [0] * 4, "each card moved as far as the passage"
+    assert abs(riddle.js("document.body.getBoundingClientRect().height") - high - lower) < 1, "the page is as much longer as its column"

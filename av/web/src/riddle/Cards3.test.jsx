@@ -33,9 +33,10 @@ describe("where the cards stand", () => {
     document.body.appendChild(document.createElement("style")).textContent = ".av-doc { padding: 20px 0 60px } .rd-cards { row-gap: 12px }";
   };
   const tops = (container) => [...container.querySelector(".rd-cards").children].map((part) => part.style.top);
-  // A size is never told of here, so an observer the test can tell stands in for the browser's.
+  // A size is never told of here, so an observer the test can tell stands in for the browser's:
+  // `tell(part)` is that part changing its size, which is told of when the part is watched.
   function watcher() {
-    const made = { watched: new Set(), told: () => {}, tell: () => made.told([]) };
+    const made = { watched: new Set(), told: () => {}, tell: (part) => (part === undefined || made.watched.has(part)) && made.told([]) };
     vi.stubGlobal("ResizeObserver", class {
       constructor(told) { made.told = told; }
       observe(part) { made.watched.add(part); }
@@ -172,17 +173,18 @@ describe("where the cards stand", () => {
     const { store, container, unmount } = draw({ thoughts: [HELD[2], HELD[3], HELD[0], { ...DISMISSED, id: 9 }] });
     const parts = [...container.querySelector(".rd-cards").children];
     expect(tops(container)).toEqual(["", "150px", "230px", "400px", "480px"]);
-    expect([...watched]).toEqual(expect.arrayContaining([...parts, document.body]));
+    const page = [document.body, document.querySelector(".av-doc")];
+    expect([...watched]).toEqual(expect.arrayContaining([...parts, ...page]));
 
     // The first card unfolds a long answer: the browser tells of its new height.
     boxes["[data-thought='3']"].height = 300;
-    made.tell();
+    made.tell(parts[1]);
     await frame();
     expect(tops(container)).toEqual(["", "150px", "450px", "530px", "610px"]);
 
     act(() => store.send({ type: "thoughts", thoughts: [HELD[2]], rev: "r2" }));
-    expect([...watched]).toEqual(expect.arrayContaining([parts[0], parts[1], document.body]));
-    expect(watched.size).toBe(3);
+    expect([...watched]).toEqual(expect.arrayContaining([parts[0], parts[1], ...page]));
+    expect(watched.size).toBe(4);
     // A size told of as the margin goes, and one told of late, after it is gone, place nothing.
     const measurings = Element.prototype.getBoundingClientRect.mock.calls.length;
     made.tell();
@@ -191,6 +193,22 @@ describe("where the cards stand", () => {
     made.tell();
     await frame();
     expect(Element.prototype.getBoundingClientRect).toHaveBeenCalledTimes(measurings);
+  });
+
+  it("moves the cards with their passages when the note alone changes its size: the page's own length is the column's", async () => {
+    const made = watcher();
+    const boxes = structuredClone(SIZES);
+    measured(boxes);
+    const { container } = draw({ thoughts: [HELD[2], HELD[0]] });
+    expect(tops(container)).toEqual(["", "150px", "400px"]);
+
+    // An image of the note loaded between the two passages: the second stands lower, and the note
+    // is longer. The page is as long as it was, kept so by the column of cards.
+    boxes["[data-sourcepos^='9:']"].top = 600;
+    made.tell(document.querySelector(".av-doc"));
+    await frame();
+
+    expect(tops(container)).toEqual(["", "150px", "600px"]);
   });
 
   it("reads the whole note once a placing, however many thoughts there are, and places once a frame, however many sizes changed", async () => {

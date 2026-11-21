@@ -279,12 +279,16 @@ export function Cards() {
   // And again when that changed the order: a card that is new is drawn then, and takes its room.
   useLayoutEffect(arrange, [arrange, thoughts, shown, state.drawn, order]);
 
-  // A window of another width wraps the note's text anew, and a page that grew (the note's own
-  // images, the bar above the note) moved every passage under what grew: the page's size tells both.
+  // A window of another width wraps the note's text anew, and a page that grew (the bar above the
+  // note) moved every passage under what grew: the page's size tells both. The note's own size
+  // (an image of it that loads, a part the owner opens) is watched for itself: the page's does
+  // not tell of it while the column of cards, longer than the note, keeps the page as long as it
+  // is. The shell draws into the note's region and never replaces it.
   useEffect(() => {
-    observer.observe(document.body);
+    const watched = [document.body, note()].filter(Boolean);
+    for (const part of watched) observer.observe(part);
     return () => {
-      observer.unobserve(document.body);
+      for (const part of watched) observer.unobserve(part);
       soon.forget();
     };
   }, [observer, soon]);
