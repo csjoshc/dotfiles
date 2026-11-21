@@ -157,6 +157,7 @@ export function helpSections() {
       "Resolve folds a card you are done with, and Reopen unfolds it.",
       "Dismiss takes a card away, and Undo or Restore brings it back.",
       "A card says when it is waiting for riddle, and when its words are no longer in the note.",
+      `When riddle answers out of view, the bar says “${fresh(1)}”, and its Show goes to it.`,
     ),
     section(
       "Setup",
@@ -182,7 +183,8 @@ export function helpSections() {
     ),
     section(
       "Keys",
-      "Press / to go to the field in the bar.",
+      "With the keyboard, Tab to the note, move between passages with the arrow keys, and press Enter for the calls.",
+      "Press / to go to the field in the bar, and Esc to go back to where you were.",
       "Cmd or Ctrl with Enter sends.",
       "Esc closes the menu.",
     ),

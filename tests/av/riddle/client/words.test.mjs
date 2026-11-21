@@ -156,12 +156,25 @@ describe("the words of the page", () => {
       assert.ok(typeof section.text === "string" && section.text.endsWith("."), section.title);
     }
     const text = Object.fromEntries(sections.map((one) => [one.title, one.text]));
-    assert.equal(text.Keys, "Press / to go to the field in the bar. Cmd or Ctrl with Enter sends. Esc closes the menu.");
+    // The keys are all there: those of the note, of the field and back from it, of Send, and of the menu.
+    assert.equal(text.Keys, [
+      "With the keyboard, Tab to the note, move between passages with the arrow keys, and press Enter for the calls.",
+      "Press / to go to the field in the bar, and Esc to go back to where you were.",
+      "Cmd or Ctrl with Enter sends.",
+      "Esc closes the menu.",
+    ].join(" "));
     // Each call of the menu is named as its button names it, and so is every setup value.
     for (const label of ["Riddle this", "Ask", "Draw", "Add", "Send"]) assert.ok(text.Calls.includes(label), label);
     for (const label of ["Reply", "Resolve", "Reopen", "Dismiss", "Show passage"]) assert.ok(text.Thoughts.includes(label), label);
+    // The bar's line for the thoughts answered out of view is named in the words the bar shows.
+    assert.ok(text.Thoughts.endsWith("When riddle answers out of view, the bar says “1 new thought”, and its Show goes to it."));
     for (const label of ["Goal", "Tell", "Persona", "Voice", "Speaks up"]) assert.ok(text.Setup.includes(label), label);
     assert.ok(text.Drawings.includes("Back") && text.Drawings.includes("Next"));
     assert.ok(text.Export.includes("Markdown"));
+    // Each section stays short enough to read at a glance.
+    for (const section of sections) {
+      const count = section.text.split(/\s+/).length;
+      assert.ok(count <= 120, `${section.title}: ${count} words`);
+    }
   });
 });
