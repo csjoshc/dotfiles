@@ -438,7 +438,8 @@ sync
 On the emulated machine (generic kernel, a different watchdog device from the Pi's chip) the device went back to `inactive` after these commands and the machine stayed up.
 If the board resets before a login is possible, the window is too short for that.
 Then put the boot disk in another computer and add `systemd.watchdog_sec=off` to the single line of `cmdline.txt` on the `SYSTEM-BOOT` volume.
-systemd reads that option after its configuration files (`main.c` in systemd's source), so it wins over the drop-in; this was not tried.
+systemd reads that option after its configuration files (`main.c` in systemd's source), so it wins over the drop-in.
+This was not tried, and that this disk keeps its kernel command line in `cmdline.txt`, as Ubuntu's Pi images do, was not checked.
 Boot, remove the drop-in as above, and take the option out again.
 
 ### 7. The drill
