@@ -48,7 +48,6 @@ HTML = "text/html; charset=utf-8"
 
 
 def test_each_kind_of_answer_carries_its_own_headers(world):
-    # red-first: exempt preservation; the headers are the ones each route sent before, held here in one table.
     world.client()
     framed_by = {page: {"Content-Security-Policy": f"frame-ancestors http://{world.host_of(page)}"} for page in ("report", "app")}
     board_policy = {**NO_FRAME, "Content-Security-Policy": board_web.CSP}
