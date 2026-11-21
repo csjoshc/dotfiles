@@ -299,6 +299,13 @@ def said(text: str, request: str = "", **more: Any) -> dict[str, Any]:
     return riddles(text, agent="claude", **({"request": request} if request else {}), **more)
 
 
+def called(number: int, on: Passage, state: str, *messages: dict[str, Any]) -> dict[str, Any]:
+    """The thought a call of the owner's on a passage opened, as the file holds it: on the passage's lines,
+    with the text that stood before it when the page sent some. A thought riddle started has no such text."""
+    before = {"prefix": on.prefix} if on.prefix.strip() else {}
+    return {"id": number, "quote": on.quote, **before, "lines": on.lines, "state": state, "messages": list(messages)}
+
+
 def shows(*held: dict[str, Any]) -> list[dict[str, Any]]:
     """Each stored thought as it is shown while its words are in the note on the stored lines."""
     return [{**one, "here": True, "waiting": any(m.get("waiting", False) for m in one["messages"])} for one in held]

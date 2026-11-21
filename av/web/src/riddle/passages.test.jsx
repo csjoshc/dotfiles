@@ -219,6 +219,24 @@ describe("the range of a thought's words", () => {
     expect(lineOf(rangeOf(on("We could cache the results", "23-27")).startContainer)).toBe("23:1-23:42");
   });
 
+  it("is the place the thought's prefix stands before, where its words stand twice in its lines", () => {
+    // "ms" stands twice in the last run of text of line 21, " from 180 ms to 120 ms.": at 10 and at 20.
+    const at = (more) => rangeOf(on("ms", "21", more)).startOffset;
+    expect(at({ prefix: "The p50 latency dropped from 180 ms to 120 " })).toBe(20);
+    // In other case and spacing, and reaching back past the thought's lines: the letters the lines hold are its last.
+    expect(at({ prefix: "sorted or not. THE P50  LATENCY dropped\nfrom 180 ms to 120" })).toBe(20);
+    expect(at({ prefix: "sorted or not. The p50 latency dropped from 180 " })).toBe(10);
+    // No prefix, as a thought of riddle's has none, one of nothing, and one the lines do not hold: the first place.
+    expect([at(), at({ prefix: "" }), at({ prefix: "latency fell from 180 ms to 120 " })]).toEqual([10, 10, 10]);
+    // In lines that hold the words in two blocks: the block the prefix stands before.
+    const block = (more) => lineOf(rangeOf(on("We could cache the results", "23-27", more)).startContainer);
+    expect([block(), block({ prefix: ", ship 🚀 it. " })]).toEqual(["23:1-23:42", "27:1-27:33"]);
+    // The boxes of the passage, which the mark is drawn from, are of that place.
+    const measured = vi.spyOn(Range.prototype, "getClientRects").mockReturnValue([rect(10, 20, 30, 16)]);
+    boxesOf(on("ms", "21", { prefix: "from 180 ms to 120 " }));
+    expect(measured.mock.contexts.map((range) => [range.startOffset, range.toString()])).toEqual([[20, "ms"]]);
+  });
+
   it.each([
     ["words the note does not hold", on("nothing of the kind", "21")],
     ["words that stand on other lines than the thought names", on("from 180 ms to 120 ms", "23")],

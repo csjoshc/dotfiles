@@ -64,13 +64,14 @@ def _found(blocks: anchor.Blocks, given: Any) -> anchor.Found | None:
     None too, with nothing looked for, when what was sent has no quote that is text, or one longer
     than a quote may be: `thoughts` refuses each by name. The cap bounds the search: its time grows
     with the square of a run of `[` in the quote (`anchor._UNSHOWN`), and a body av takes can hold
-    a million of them.
+    a million of them. A call's `prefix` is the text that stood before its quote: where the words
+    stand more than once, it tells which place was called on (`anchor.find`). An answer has none.
     """
     quote = given.get("quote") if isinstance(given, dict) else None
     if not isinstance(quote, str) or len(quote) > thoughts.LONGEST_QUOTE:
         return None
-    lines = given.get("lines")
-    return anchor.find(blocks, quote, lines if isinstance(lines, str) else "")
+    lines, prefix = (value if isinstance(value, str) else "" for value in (given.get("lines"), given.get("prefix")))
+    return anchor.find(blocks, quote, lines, prefix)
 
 
 def _too_long(found: anchor.Found | None) -> bool:
@@ -167,7 +168,8 @@ def none(note: Path, request: str) -> dict[str, Any]:
 
 def file_turn(note: Path, calls: list[Any], *, at: str | None = None) -> dict[str, Any]:
     """A turn of mine, sent at `at`, None or "" for now. A quote that is in the note is filed as the note
-    has it, with its lines there. One that is not is filed with the quote and lines the call came
+    has it, with its lines there: where its words stand more than once, as they are at the place the
+    call's prefix stands before. One that is not is filed with the quote and lines the call came
     with, and so is one whose words in the note are more than a stored quote holds: the turn is not
     lost over it.
 

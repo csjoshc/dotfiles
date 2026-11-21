@@ -12,7 +12,7 @@ import unicodedata
 import pytest
 from avlib import deliver
 from riddle_acts_support import mine, thought
-from sim_support2 import BINARY, P50, Call, read, said, shows
+from sim_support2 import BINARY, P50, Call, called, read, said, shows
 
 pytestmark = pytest.mark.skipif(not shutil.which("cmark-gfm"), reason="missing: cmark-gfm")
 pytest_plugins = ("sim_support",)  # the fixtures: a note with its page, its owner, a bound session and its agent
@@ -28,7 +28,7 @@ def test_a_declined_call_waits_no_more_and_riddle_is_silent_in_its_thought(world
     [answer] = agent.works()
 
     # riddle never spoke in the thought and nothing waits there, so it is dismissed.
-    declined = thought(1, P50.quote, "8", "dismissed", mine("Riddle this", asked["id"], "challenge", none=True))
+    declined = called(1, P50, "dismissed", mine("Riddle this", asked["id"], "challenge", none=True))
     assert world.stored() == [declined]
     assert agent.sent == [({"path": str(world.note), "act": "none", "request": asked["id"]}, answer)]
     assert answer == {"ok": True, "thoughts": shows(declined), "rev": owner.now()["rev"]}
@@ -66,7 +66,7 @@ def test_an_ignored_call_waits_across_later_turns_and_is_answered_later(world):
     assert [sent.body["request"] for sent in agent.sent] == [later["id"]]
     assert world.statuses() == {left["id"]: "waiting", later["id"]: "done"}
     assert [one["waiting"] for one in owner.now()["thoughts"]] == [True, False]
-    assert world.stored()[0] == thought(1, P50.quote, "8", "open", mine("Riddle this", left["id"], "challenge", waiting=True))
+    assert world.stored()[0] == called(1, P50, "open", mine("Riddle this", left["id"], "challenge", waiting=True))
     assert list(agent.due) == [left["id"]]
 
     world.sent()
@@ -202,7 +202,7 @@ def test_an_answer_to_a_request_lands_whatever_it_quotes(world):
 
     assert (answer["ok"], answer["thought"]) == (True, 1)
     assert world.stored() == [
-        thought(1, P50.quote, "8", "open", mine("Riddle this", asked["id"], "challenge"), said("The tail.", asked["id"]))
+        called(1, P50, "open", mine("Riddle this", asked["id"], "challenge"), said("The tail.", asked["id"]))
     ]
     assert world.statuses() == {asked["id"]: "done"}
 
@@ -232,7 +232,7 @@ def test_a_turn_with_no_session_is_held_and_delivered_when_one_binds(worlds):
     assert (name, thread["agentConnected"]) == ("thread", True)
     agent.works()
     assert world.stored() == [
-        thought(1, P50.quote, "8", "open", mine("Riddle this", first["id"], "challenge"), said("riddle 1: challenge", first["id"])),
+        called(1, P50, "open", mine("Riddle this", first["id"], "challenge"), said("riddle 1: challenge", first["id"])),
         thought(2, None, "", "open", mine("Anything else?", second["id"], "chat"), said("riddle 2: chat", second["id"])),
     ]
     assert set(world.statuses().values()) == {"done"} and len(world.deliveries) == 1

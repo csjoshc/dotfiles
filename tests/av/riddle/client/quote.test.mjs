@@ -18,7 +18,8 @@ const TEXTS = [
 const cut = (found, texts = TEXTS) => found.map(({ leaf, start, end }) => texts[leaf].slice(start, end));
 
 // The cases the server's rule is held to as well: tests/av/riddle/riddle_anchor_test.py reads the
-// same file. Each text is one block, on the line of its number.
+// same file. Each text is one block, on the line of its number. A case with a `prefix` has the text
+// that stood before the quote when it was selected.
 const SHARED = JSON.parse(readFileSync(new URL("./quote_cases.json", import.meta.url), "utf8"));
 
 // A find as the server answers it: the lines of the texts it runs over, and the words from its
@@ -35,9 +36,9 @@ function stored(texts, found) {
 }
 
 describe("a quote's place in the texts", () => {
-  for (const { why, texts, quote, found } of SHARED) {
+  for (const { why, texts, quote, prefix, found } of SHARED) {
     it(`finds what the server finds: ${why}`, () => {
-      assert.deepEqual(stored(texts, locate(texts, quote)), found);
+      assert.deepEqual(stored(texts, locate(texts, quote, prefix)), found);
     });
   }
 
@@ -114,6 +115,24 @@ describe("a quote's place in the texts", () => {
     assert.deepEqual(locate(["The cache is warm. The cache is cold."], "the cache"), [{ leaf: 0, start: 0, end: 9 }]);
     // And in two texts.
     assert.deepEqual(locate(["Set the marker.", "Move the marker."], "the marker"), [{ leaf: 0, start: 4, end: 14 }]);
+  });
+
+  it("finds the place a prefix stands before when a quote occurs twice", () => {
+    const warm = ["The cache is warm. The cache is cold."];
+    // The second "The cache" starts at 19, and the text before it is the prefix.
+    assert.deepEqual(locate(warm, "the cache", "The cache is warm. "), [{ leaf: 0, start: 19, end: 28 }]);
+    // With no prefix, one of nothing, or one the text does not hold: the first, as before.
+    for (const prefix of [undefined, "", "The index is warm. "]) {
+      assert.deepEqual(locate(warm, "the cache", prefix), [{ leaf: 0, start: 0, end: 9 }]);
+    }
+    // In two texts. A view hands over the texts of a thought's lines alone, so a prefix may hold
+    // more than stands in them: the letters there are before the place are its last ones.
+    const marker = ["Set the marker.", "Move the marker."];
+    assert.deepEqual(locate(marker, "the marker", "Set the marker. Move "), [{ leaf: 1, start: 5, end: 15 }]);
+    assert.deepEqual(locate(marker.slice(1), "the marker", "Set the marker. Move "), [{ leaf: 0, start: 5, end: 15 }]);
+    // A quote of no letter is looked for among every character, and the letters before a place
+    // are read from the texts. "done" stands before both places, and "then done" before the second.
+    assert.deepEqual(locate(["Done ✓ then", "done ✓ again"], "✓", "then done "), [{ leaf: 1, start: 5, end: 6 }]);
   });
 
   it("finds a quote in a script other than Latin, whatever its case", () => {

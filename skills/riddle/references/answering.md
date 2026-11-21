@@ -29,6 +29,7 @@ The `av` server checks every answer against the rules here, and one that breaks 
 - `resolve` marks thought 3 resolved, and takes no `--request`.
 - `show` prints `{"ok": true, "thoughts": [...], "rev": "..."}`.
   A thought has `id`, `quote` (null on the whole note), `lines`, `state` (`open`, `resolved` or `dismissed`), `messages`, `here` (its words are in the note now) and `waiting` (a message in it still waits).
+  One the user started on a passage may have `prefix` too: the text that stood just before its quote, which tells the place where those words stand twice.
   A message is by `riddle` or by `you`; one of the user's that waits has `"waiting": true` and the `request` that answers it.
 - The answer file may be `-`: the answer is then read from standard input.
 - A `--request` also closes that request. A second call for a request that has its answer prints `already stored` and changes nothing.

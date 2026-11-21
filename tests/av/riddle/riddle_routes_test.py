@@ -43,9 +43,11 @@ CHALLENGE = {
 CHAT = {"id": SECOND, "call": "chat", "text": "Anything else?"}
 TURN = {"calls": [CHALLENGE, CHAT]}
 PRESS = {"id": 1, "act": "resolve"}
-# The thoughts that turn leaves in the file: each call's message, which waits under the call's id.
+# The thoughts that turn leaves in the file: each call's message, which waits under the call's id. The
+# challenge's thought keeps the text that stood before its words, and the chat's, on the whole note, has none.
 WAITING = [
-    thought(1, SHOWN, "8", "open", mine("Riddle this", FIRST, "challenge", waiting=True)),
+    thought(1, SHOWN, "8", "open", mine("Riddle this", FIRST, "challenge", waiting=True))
+    | {"prefix": CHALLENGE["prefix"]},
     thought(2, None, "", "open", mine("Anything else?", SECOND, "chat", waiting=True)),
 ]
 
@@ -180,6 +182,7 @@ def test_a_refused_turn_writes_nothing_anywhere(note, tmp_path, opened):
         ([CHALLENGE, {"call": "chat", "text": "With no id."}], (400, hex_id)),
         ([CHALLENGE, CHAT | {"id": FIRST}], (400, "two requests of one turn must not carry the same id")),
         ([CHALLENGE | {"quote": "x" * 3001}], (400, "selection must be a string of at most 3000 characters")),
+        ([CHALLENGE | {"prefix": "x" * 61}], (400, "prefix must be a string of at most 60 characters")),
         ([CHAT | {"text": "x" * 10_001}], (400, "a request's text holds at most 10000 characters")),
         ([CHAT | {"id": f"{at:024x}"} for at in range(51)], (400, "one turn holds at most 50 requests")),
         ([CHAT | {"thought": True}], (400, "thought must be a string of at most 16 characters")),
@@ -404,6 +407,37 @@ def test_a_changed_note_brings_its_thoughts_with_its_text(note, tmp_path, opened
     event = {"html": html, "layout": "riddle", "thoughts": [on_its_new_lines], "thoughtsRev": rev}
     assert list(told.queue) == [("doc", event)]
     assert list(elsewhere.queue) == [("doc", {"html": render.render_markdown(plain), "layout": "plain"})]
+
+
+def test_a_page_is_sent_the_text_before_a_thoughts_words_with_the_thought_that_has_it(note, opened):
+    acts.say(note, {"text": ASKS, "quote": SHOWN})  # thought 1 is riddle's: it quoted words, and named no place
+    signed, told = opened(note)
+    look()  # the watch has seen the note as it is
+
+    def before(thoughts: list[dict[str, Any]]) -> list[str]:
+        """What each thought a page was sent has as the text before its words, or that it has no such key."""
+        return [one.get("prefix", "(no such key)") for one in thoughts]
+
+    # Riddle's own thought, the challenge's with what the page sent for it, and the chat's on the whole note.
+    sent = ["(no such key)", CHALLENGE["prefix"], "(no such key)"]
+
+    turn = asked(signed, "POST", "turn", TURN)[1]
+    assert before(turn["thoughts"]) == before(told.queue[-1][1]["thoughts"]) == sent
+    assert before(asked(signed, "GET", "thoughts")[1]["thoughts"]) == sent
+    press = asked(signed, "POST", "thought", {"id": 2, "act": "resolve"})[1]
+    assert told.queue[-1][0] == "thoughts"
+    assert before(press["thoughts"]) == before(told.queue[-1][1]["thoughts"]) == sent
+    # The note's text changes: the event that brings the new text brings the thoughts, each as before.
+    rewrite(note, NOTE.replace("\nThe new search", "\nA paragraph above it.\n\nThe new search"))
+    look()
+    name, event = told.queue[-1]
+    assert (name, [one["lines"] for one in event["thoughts"]]) == ("doc", ["10", "10", ""])
+    assert before(event["thoughts"]) == sent
+    assert before(stored(note)[0]["thoughts"]) == sent
+    # As many characters as a page may send of that text are kept, each of them two bytes in the file.
+    longest = CHALLENGE | {"id": f"{4:024x}", "prefix": "\u00e9" * 59 + " "}
+    assert asked(signed, "POST", "turn", {"calls": [longest]})[1]["ok"] is True
+    assert stored(note)[0]["thoughts"][3]["prefix"] == "\u00e9" * 59 + " "
 
 
 # Runs the shell's listener for `doc` as the page does, on a stream and a document that record. Prints, for

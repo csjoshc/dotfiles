@@ -9,10 +9,12 @@ from __future__ import annotations
 
 import re
 import unicodedata
-from collections.abc import Iterable
+from bisect import bisect_left
+from collections.abc import Iterable, Iterator
 from dataclasses import dataclass
 from functools import cached_property
 from html.parser import HTMLParser
+from operator import itemgetter
 
 # A block's `data-sourcepos`, as cmark-gfm writes it: <line>:<column>-<line>:<column>.
 _PLACE = re.compile(r"(\d+):\d+-(\d+):(\d+)")
@@ -154,7 +156,7 @@ class Blocks(list[Block]):
         return held, "".join(char for char, _, _ in held)
 
 
-def find(blocks: list[Block], quote: str, lines: str = "") -> Found | None:
+def find(blocks: list[Block], quote: str, lines: str = "", prefix: str = "") -> Found | None:
     """Where the quote stands in the blocks, or None when it is not there.
 
     The match is by letters alone over the blocks in order: case, spacing and marks never decide, a
@@ -165,31 +167,73 @@ def find(blocks: list[Block], quote: str, lines: str = "") -> Found | None:
     near: among the matches of the quote as shown, and among those of the quote read as source only
     when it is nowhere as shown. With no lines, or none whose first number can be read, the first
     match wins.
+
+    `prefix` is the text that stood just before the quote when the owner selected it, "" for none.
+    It decides where the first of several matches would win: among those on exactly the lines,
+    those as near, or all of them with no lines. There the match its letters stand right before
+    wins (`_places`), and the first as before when they stand before none: that text was edited.
+    The page chooses by the same rule among the texts of a thought's lines (`locate` in
+    av/client/riddle/lib/quote.js).
     """
     note = blocks if isinstance(blocks, Blocks) else Blocks(blocks)
     given = _FIRST_LINE.match(lines)
+    end = letters(prefix)
     nearest = None
     readings = (quote, _UNSHOWN.sub(lambda found: found[1] or "", quote))
     for want, by_letters in dict.fromkeys(_wanted(reading) for reading in readings):
         if not want:  # a reading of white space alone, or of nothing, stands nowhere
             continue
-        held, string = (note.held, note.letters) if by_letters else note.written
-        others = []  # the matches of this reading of the quote, none of them on the given lines
-        first = string.find(want)
-        while first >= 0:
-            match = _match(note, held[first], held[first + len(want) - 1])
-            if not given or match.lines == lines:
-                return match
-            others.append(match)
-            first = string.find(want, first + 1)
+        on, others = _best(_places(note, want, by_letters, end), lines if given else "", len(end))
+        if on:
+            return on
         if given and others and nearest is None:
             nearest = _nearest(others, int(given[0]))
     return nearest
 
 
-def _nearest(matches: list[Found], line: int) -> Found:
-    """The match whose first line is nearest `line`: the first of them when two are as near."""
-    return min(matches, key=lambda match: abs(int(match.lines.partition("-")[0]) - line))
+def _places(note: Blocks, want: str, by_letters: bool, end: str) -> Iterator[tuple[int, Found]]:
+    """Each match of `want` in the note, in order, with how many letters of a prefix agree with it.
+
+    `end` is the prefix's letters. The letters right before the match are held against the last of
+    `end`: as many as `end` has, or as many as the note has before the match when those are fewer.
+    The count is how many were the same, and -1 when one was not. So the match the most of the
+    prefix stands before has the greatest count. One that starts the note has 0, as every match
+    has with no prefix: nothing was compared, which is more than letters that are not the prefix's.
+    """
+    held, string = (note.held, note.letters) if by_letters else note.written
+    first = string.find(want)
+    while first >= 0:
+        # Where the match starts among the note's letters. A quote with no letter is looked for in
+        # another string: there it is the first letter that stands at or after the match.
+        at = first if by_letters else bisect_left(note.held, held[first][1:], key=itemgetter(1, 2))
+        count = min(len(end), at)
+        agreed = count if note.letters[at - count : at] == end[len(end) - count :] else -1
+        yield agreed, _match(note, held[first], held[first + len(want) - 1])
+        first = string.find(want, first + 1)
+
+
+def _best(places: Iterator[tuple[int, Found]], lines: str, most: int) -> tuple[Found | None, list[tuple[int, Found]]]:
+    """The match on `lines` that the prefix agrees with best, the first of two it agrees with as
+    well, and the matches on other lines that came before it. With no `lines` every match is on them.
+
+    `most` is the count of a match the whole prefix stands before. No later one has more, so the
+    matches after it are not looked at: with no prefix that is the first match on the lines.
+    """
+    best, others = None, []
+    for agreed, match in places:
+        if lines and match.lines != lines:
+            others.append((agreed, match))
+        elif best is None or agreed > best[0]:
+            best = (agreed, match)
+            if agreed == most:
+                break
+    return (best[1] if best else None), others
+
+
+def _nearest(places: list[tuple[int, Found]], line: int) -> Found:
+    """The match whose first line is nearest `line`. Of two as near it is the one the prefix agrees
+    with better, and the first of them when it agrees with both as well."""
+    return min(places, key=lambda place: (abs(int(place[1].lines.partition("-")[0]) - line), -place[0]))[1]
 
 
 def _with_marks(text: str, end: int) -> int:

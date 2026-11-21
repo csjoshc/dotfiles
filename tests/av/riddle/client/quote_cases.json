@@ -136,5 +136,131 @@
     "texts": ["a ✓\u001c✗ b"],
     "quote": "✓ \u001f✗",
     "found": ["1", "✓\u001c✗"]
+  },
+  {
+    "why": "of two places the quote stands, the second when the prefix is the text before it",
+    "texts": ["We cache results Per query or per user."],
+    "quote": "per",
+    "prefix": "We cache results Per query or ",
+    "found": ["1", "per"]
+  },
+  {
+    "why": "and the first when the prefix is the text before the first",
+    "texts": ["We cache results Per query or per user."],
+    "quote": "per",
+    "prefix": "We cache results ",
+    "found": ["1", "Per"]
+  },
+  {
+    "why": "the first when the prefix stands before neither: the text before the quote was edited",
+    "texts": ["We cache results Per query or per user."],
+    "quote": "per",
+    "prefix": "We store answers per query and ",
+    "found": ["1", "Per"]
+  },
+  {
+    "why": "a prefix is held to the texts by its letters and digits, whatever its case, spacing and punctuation",
+    "texts": ["We cache results Per query or per user."],
+    "quote": "per",
+    "prefix": "RESULTS  per\nquery\u2014OR",
+    "found": ["1", "per"]
+  },
+  {
+    "why": "a prefix with no letter or digit tells no place: the first",
+    "texts": ["We cache results Per query or per user."],
+    "quote": "per",
+    "prefix": "\u2014 🚀 ",
+    "found": ["1", "Per"]
+  },
+  {
+    "why": "a prefix of nothing says nothing stood before the quote: the place that starts the texts",
+    "texts": ["Per query or per user."],
+    "quote": "per",
+    "prefix": "",
+    "found": ["1", "Per"]
+  },
+  {
+    "why": "a place near the start of the texts is held to the letters there are before it, so the place more of the prefix stands before is the one found",
+    "texts": ["The Cache is warm. The cache is cold."],
+    "quote": "cache",
+    "prefix": "The Cache is warm. The ",
+    "found": ["1", "cache"]
+  },
+  {
+    "why": "a place with fewer letters before it than the prefix has is found when they are the prefix's last",
+    "texts": ["The Cache is warm. The cache is cold."],
+    "quote": "cache",
+    "prefix": "Notes on speed. The ",
+    "found": ["1", "Cache"]
+  },
+  {
+    "why": "of three places, the third",
+    "texts": ["Pay PER seat, Per month, per year."],
+    "quote": "per",
+    "prefix": "Pay PER seat, Per month, ",
+    "found": ["1", "per"]
+  },
+  {
+    "why": "of three places, the second",
+    "texts": ["Pay PER seat, Per month, per year."],
+    "quote": "per",
+    "prefix": "Pay PER seat, ",
+    "found": ["1", "Per"]
+  },
+  {
+    "why": "a prefix that stands before two places finds the first of them",
+    "texts": ["Cost: one Per user. Cost: one per user."],
+    "quote": "per",
+    "prefix": "one ",
+    "found": ["1", "Per"]
+  },
+  {
+    "why": "and the second once it is long enough to tell the two apart",
+    "texts": ["Cost: one Per user. Cost: one per user."],
+    "quote": "per",
+    "prefix": "Cost: one Per user. Cost: one ",
+    "found": ["1", "per"]
+  },
+  {
+    "why": "a prefix runs back from one text into the text before",
+    "texts": ["Set the marker.", "Move THE marker."],
+    "quote": "the marker",
+    "prefix": "Set the marker. Move ",
+    "found": ["2", "THE marker"]
+  },
+  {
+    "why": "a prefix that ends in a combining mark is held by its letters",
+    "texts": ["Tea Per day, cafe\u0301 per week."],
+    "quote": "per",
+    "prefix": "Per day, cafe\u0301",
+    "found": ["1", "per"]
+  },
+  {
+    "why": "and so is one that ends in half an emoji",
+    "texts": ["Go Per day 🚀 per week."],
+    "quote": "per",
+    "prefix": "Go Per day \ud83d",
+    "found": ["1", "per"]
+  },
+  {
+    "why": "a letter of two code units is one letter of a prefix, on the page as on the server",
+    "texts": ["\ud840\udc00 Per, \ud840\udc00\ud840\udc00 per"],
+    "quote": "per",
+    "prefix": "\ud840\udc00 Per, \ud840\udc00\ud840\udc00 ",
+    "found": ["1", "per"]
+  },
+  {
+    "why": "a quote with no letter or digit is told from its like by the letters before it",
+    "texts": ["Fine 👍🏿 then", "good 👍🏿 over."],
+    "quote": "👍🏿",
+    "prefix": "Fine 👍🏿 then good ",
+    "found": ["2", "👍🏿"]
+  },
+  {
+    "why": "and is the first of its like when those are the letters before the first",
+    "texts": ["Fine 👍🏿 then", "good 👍🏿 over."],
+    "quote": "👍🏿",
+    "prefix": "Fine ",
+    "found": ["1", "👍🏿"]
   }
 ]

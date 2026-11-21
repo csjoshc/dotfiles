@@ -62,7 +62,7 @@ def each_act():
         ("none", thoughts.none, ["r6"]),
         ("filed", partial(thoughts.filed, at=at), [[call("reply", "r7", "And then?", thought=1),
                                                    call("draw", "r8", "Draw it.", quote="passage 4", lines="4"),
-                                                   call("ask", "r9", "Why?", quote="Passage 5")],
+                                                   call("ask", "r9", "Why?", quote="Passage 5", prefix="See ")],
                                                   [None, None, anchor.Found("5", "passage 5")]]),
         ("press", thoughts.press, [1, "dismiss"]),
         ("shown", thoughts.shown, [blocks]),
@@ -182,7 +182,7 @@ def test_whatever_an_answer_holds_it_is_refused_or_stored_as_a_file_the_store_ca
 def test_whatever_a_turn_holds_it_is_refused_or_filed_as_a_file_the_store_can_write():
     def turn():
         return [
-            call("draw", "r7", "Draw it.", quote=CACHE.words, lines="12-14", thought=1),
+            call("draw", "r7", "Draw it.", quote=CACHE.words, lines="12-14", thought=1, prefix="so "),
             call("reply", "r8", "And then?", thought=3, quote=P50.words, lines=""),
             call("chat", "r9", "Hello."),
         ]

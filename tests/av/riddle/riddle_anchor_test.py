@@ -171,14 +171,15 @@ def test_a_quote_with_no_letter_is_found_by_its_characters():
 
 
 # The cases the page's rule is held to as well: tests/av/riddle/client/quote.test.mjs reads the same
-# file. Each text is one block, on the line of its number.
+# file. Each text is one block, on the line of its number. A case with a `prefix` has the text that
+# stood before the quote when it was selected, and both sides look in all the texts.
 SHARED = json.loads((Path(__file__).parent / "client" / "quote_cases.json").read_text())
 
 
 @pytest.mark.parametrize("case", SHARED, ids=[case["why"] for case in SHARED])
 def test_the_server_finds_what_the_page_finds(case):
     blocks = [Block(f"{line}", text) for line, text in enumerate(case["texts"], 1)]
-    found = anchor.find(blocks, case["quote"])
+    found = anchor.find(blocks, case["quote"], prefix=case.get("prefix", ""))
     assert (found and [found.lines, found.words]) == case["found"]
 
 
@@ -267,6 +268,41 @@ def test_a_match_on_exactly_the_lines_wins():
     # Both start on the first line given, and the later one is on exactly the lines.
     assert anchor.find(RUNS_ON, SERVES, "6-7") == Found("6-7", "one entry serves every user")
     assert anchor.find(RUNS_ON, SERVES, "6") == Found("6", "One entry serves every user")
+
+
+# Words that stand once on line 4, twice on line 9 and once on line 14, in other capitals each time:
+# the words found tell the place. BEFORE is the text that stands before the second of line 9.
+PER = [Block("4", "Costs PER seat."), Block("9", "We cache results Per query or per user."), Block("14", "Per day.")]
+BEFORE = "We cache results Per query or "
+
+
+def test_of_the_matches_on_the_lines_the_one_the_prefix_stands_before_is_found():
+    assert anchor.find(PER, "per", "9") == Found("9", "Per")
+    assert anchor.find(PER, "per", "9", BEFORE) == Found("9", "per")
+    assert anchor.find(PER, "per", "9", "We cache results ") == Found("9", "Per")
+    # It stands before neither, since the text before the quote was edited: the first, as with no prefix.
+    assert anchor.find(PER, "per", "9", "We keep answers per request or ") == Found("9", "Per")
+    # The lines decide first: this prefix stands before the match on line 4, which is not on the lines.
+    assert anchor.find(PER, "per", "9", "Costs ") == Found("9", "Per")
+    # A prefix that reaches back into the block before is held against the letters of both blocks.
+    assert anchor.find(PER, "per", "9", "Costs PER seat. We cache results ") == Found("9", "Per")
+    assert anchor.find(PER, "per", "9", "Costs PER seat. We cache results Per query or ") == Found("9", "per")
+
+
+def test_a_prefix_decides_wherever_the_first_of_several_matches_would_win():
+    # With no lines, or none that can be read, every match is as good.
+    assert anchor.find(PER, "per") == Found("4", "PER")
+    assert anchor.find(PER, "per", prefix=BEFORE) == Found("9", "per")
+    assert anchor.find(PER, "per", "x", BEFORE) == Found("9", "per")
+    # With no match on the lines the nearest still wins: the prefix decides between the two as near on line 9,
+    # and it does not take the thought to a line further off.
+    assert anchor.find(PER, "per", "10", BEFORE) == Found("9", "per")
+    assert anchor.find(PER, "per", "5", BEFORE) == Found("4", "PER")
+    # Lines 4 and 14 are as near line 9, whose paragraph is gone: the earlier one, or the one the prefix stands before.
+    gone = [PER[0], PER[2]]
+    assert anchor.find(gone, "per", "9") == Found("4", "PER")
+    assert anchor.find(gone, "per", "9", "PER seat. ") == Found("14", "Per")
+    assert anchor.find(gone, "per", "9", BEFORE) == Found("4", "PER")
 
 
 # A quote copied from markdown source. WRITTEN shows it as it stands on line 12 and as the link it

@@ -189,6 +189,25 @@ def test_each_act_reaches_acts(servers, note, tmp_path):
     assert threads.Thread(str(note)).entries == []
 
 
+def test_show_answers_the_agent_the_text_that_stood_before_a_thoughts_words(servers, note):
+    # Two calls on the same words. The first came with the text that stood before them, as a page sends it.
+    before = "The new search is "
+    acts.file_turn(note, [asks("challenge", "r1", "Riddle this", quote=SHOWN, lines="8", prefix=before),
+                          asks("ask", "r2", ASKS, quote=SHOWN, lines="8")])
+
+    shown = post(servers, note, "show")
+
+    # It is what tells the agent which place a thought is on where its words stand twice, and its request
+    # said the same ("after ..."). A thought with no such text has no such key.
+    assert [one.get("prefix", "(no such key)") for one in shown["thoughts"]] == [before, "(no such key)"]
+    assert shown["thoughts"] == shows(*stored(note)[0]["thoughts"])
+    # An answer of the agent's names no such text: it is refused whole, and nothing is written.
+    file = kept_file(note)
+    said = post(servers, note, "say", answer={"text": "And the tail?", "quote": SHOWN, "prefix": before})
+    assert said == {"ok": False, "kind": "invalid", "said": "launch.md: an answer does not take prefix"}
+    assert kept_file(note) == file
+
+
 def test_the_answering_harness_is_stored_as_the_agent(servers, note):
     post(servers, note, "say", answer={"text": "Before any session has the note."})
     # The note's thread is bound to a session, as opening its page from that session binds it.

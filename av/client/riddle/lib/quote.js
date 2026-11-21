@@ -3,8 +3,9 @@
 // reading order, so a quote may run from one text into the next. The match is by letters and digits
 // alone: the server stores a quote as the page shows it, so case, spacing and marks never decide,
 // and the module holds no markdown rule. A quote with no letter or digit (a passage of emoji) is
-// matched by every character of it that is no white space. It imports nothing; a view hands it
-// the texts of the blocks a thought's lines name.
+// matched by every character of it that is no white space. Where the quote stands more than once,
+// the text that stood before it when the owner selected it (a thought's `prefix`) tells which place
+// is meant. It imports nothing; a view hands it the texts of the blocks a thought's lines name.
 
 const WORD = /[\p{L}\p{N}]/u;
 // White space as the server's rule has it (`_written` in av/avlib/riddle/anchor.py, which asks
@@ -56,14 +57,40 @@ export const lettersOf = (text) => held(text, lettered);
 /**
  * Where a quote sits in the page's texts, as [{leaf, start, end}] in reading order; null when it is
  * not there. A part ends after the combining marks that follow its last matched character.
+ *
+ * Of several places the first is taken, unless the letters of `prefix`, the text that stood before
+ * the quote when the owner selected it, stand right before another. The letters before a place are
+ * held against the last of the prefix's: as many as the prefix has, or as many as the texts hold
+ * before the place when those are fewer. The place the most letters were the same for is taken, and
+ * the first of two with as many. A place that starts the texts has none to hold, which counts as
+ * more than letters that are not the prefix's. The server chooses by the same rule over the whole
+ * note (`_places` in av/avlib/riddle/anchor.py); a view hands over the texts of a thought's lines.
  */
-export function locate(texts, quote) {
+export function locate(texts, quote, prefix = "") {
   // By its letters, or with none by what is written, as the server looks (`_wanted` there).
   const letters = lettersOf(quote).string;
   const counted = letters ? lettered : written;
   const want = letters || held(quote, written).string;
   const all = texts.map((text) => held(text, counted));
-  const first = want ? all.map((one) => one.string).join("").indexOf(want) : -1;
+  const joined = all.map((one) => one.string).join("");
+  const end = lettersOf(prefix).string;
+  // The letters that stand right before the place at `at` of the joined string, as many as the
+  // prefix has at most. For a quote with no letter that string holds every character, so there
+  // the letters are read from the texts up to the place.
+  const stood = (at) => {
+    if (letters) return joined.slice(Math.max(0, at - end.length), at);
+    let leaf = 0;
+    while (at >= all[leaf].string.length) at -= all[leaf++].string.length;
+    const before = texts.slice(0, leaf).join("") + texts[leaf].slice(0, all[leaf].from[at]);
+    return lettersOf(before).string.slice(-end.length);
+  };
+  let first = want ? joined.indexOf(want) : -1;
+  // No place after one the whole prefix stands before has more of it, so none is looked at.
+  for (let at = first, most = -2; end && at >= 0 && most < end.length; at = joined.indexOf(want, at + 1)) {
+    const seen = stood(at);
+    const agreed = end.endsWith(seen) ? seen.length : -1;
+    if (agreed > most) [first, most] = [at, agreed];
+  }
   if (first < 0) return null;
   const found = [];
   let base = 0;

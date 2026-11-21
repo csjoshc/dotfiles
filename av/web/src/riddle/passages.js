@@ -23,11 +23,14 @@ function textsOf(blocks) {
 
 const paged = (rect) => ({ left: rect.left + scrollX, top: rect.top + scrollY, width: rect.width, height: rect.height });
 
-/** The range of a thought's words in the note, or null: a thought on the whole note, words that are gone, or words the page cannot find. */
+/**
+ * The range of a thought's words in the note, or null: a thought on the whole note, words that are gone, or words the page cannot find.
+ * Where the words stand more than once in its lines, it is the place the thought's `prefix` stands before: the one the owner selected.
+ */
 export function rangeOf(thought) {
   if (thought.quote === null || thought.quote === undefined || !thought.here) return null;
   const nodes = textsOf(blocksOn(thought.lines));
-  const found = locate(nodes.map((node) => node.data), thought.quote);
+  const found = locate(nodes.map((node) => node.data), thought.quote, thought.prefix);
   if (!found?.length) return null;
   const range = document.createRange();
   range.setStart(nodes[found[0].leaf], found[0].start);
