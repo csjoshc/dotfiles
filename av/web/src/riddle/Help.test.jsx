@@ -219,11 +219,7 @@ describe("the help dialog", () => {
     expect(tip().textContent).toBe(words.help());
   });
 
-  // bug: the button takes it that the dialog handed the keyboard back whenever the dialog closes, also
-  // when it did not: after a press outside the dialog in a browser that cannot focus without scrolling
-  // (Chrome on Android, and this DOM) the keyboard is on no control. Its next visit to the button then
-  // shows no tooltip. It should show it: the owner went to the button, nothing handed the keyboard over.
-  it.fails("shows the tooltip at the keyboard's next visit when a press outside closed it and handed nothing back", async () => {
+  it("shows the tooltip at the keyboard's next visit when a press outside closed it and handed nothing back", async () => {
     const { user, help, queryByRole } = drawn();
     await user.click(help);
     await user.click(document.querySelector(".rd-help-backdrop"));
@@ -234,6 +230,15 @@ describe("the help dialog", () => {
 
     expect(help).toHaveFocus();
     expect(tip()).not.toBeNull();
+  });
+
+  it("keeps the tooltip shut while the keyboard stays on the button it was handed back to, whatever key is pressed there", async () => {
+    const { user, help } = drawn();
+    await user.click(help);
+    await user.keyboard("{Escape}x{Shift}");
+
+    expect(help).toHaveFocus();
+    expect(tip()).toBeNull();
   });
 
   it("keeps Esc, and every other key pressed in it, from the document", async () => {

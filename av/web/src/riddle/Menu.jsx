@@ -2,7 +2,8 @@
 // the note opens it under the selection's end; from the keyboard the note's region holds a place,
 // one block of the note, and Enter opens it under that block. Nothing here is put inside the note:
 // the region itself is given a tab stop and a label, and the menu and the place's outline stand in
-// this view's own region, in the page's coordinates.
+// this view's own region, in the page's coordinates. A reader's software is told the first words of
+// the block the keys move the place to.
 import "./Menu.css";
 
 import { Toolbar } from "@base-ui/react/toolbar";
@@ -27,6 +28,9 @@ const GAP = 6;
 const PAD = 4;
 // The keys the toolbar takes: none of them goes on to the page's or the shell's listeners.
 const USED = new Set(["ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown", "Enter", " "]);
+// The most characters of a block that are said when the place moves to it, and what is said before any move.
+const SAID = 80;
+const SILENT = { count: 0, words: "" };
 
 const within = (at, count) => Math.max(0, Math.min(at, count - 1));
 
@@ -41,12 +45,33 @@ function chosen(region) {
   return range;
 }
 
+// A text with no half of a character at either end. A string holds an emoji as a pair of units, and
+// the shell cuts the text around a passage by units: a cut inside a pair leaves one half, which av
+// cannot write, and it refuses the whole turn of a call that holds one.
+const whole = (text) => text.replace(/^[\uDC00-\uDFFF]/, "").replace(/[\uD800-\uDBFF]$/, "");
+
 // The passage a range of the note covers, as a call carries it, or null when it shows no words.
 function passageOf(region, range, caps) {
   const { text, start, end } = shownText(region, NEVER_SHOWN, range);
   // Nothing of the passage is cut here: one over the cap is refused whole, not sent short.
-  const { exact, prefix, suffix } = cutPassage(text, start, end, { ...caps, selection: Infinity });
-  return exact.trim() ? { kind: "passage", quote: exact, prefix, suffix, lines: linesOf(region, range) } : null;
+  const cut = cutPassage(text, start, end, { ...caps, selection: Infinity });
+  const quote = whole(cut.exact);
+  if (!quote.trim()) return null;
+  return { kind: "passage", quote, prefix: whole(cut.prefix), suffix: whole(cut.suffix), lines: linesOf(region, range) };
+}
+
+// The range over the whole of a block.
+function rangeOf(block) {
+  const range = document.createRange();
+  range.selectNodeContents(block);
+  return range;
+}
+
+// The first words of a text, on one line. Counted in characters, so half of an emoji is never said.
+function firstWords(text) {
+  const line = text.trim().split(/\s+/).join(" ");
+  const characters = [...line];
+  return characters.length > SAID ? `${characters.slice(0, SAID).join("")}…` : line;
 }
 
 // The last line of text a range covers, in the window's coordinates.
@@ -66,6 +91,9 @@ export function Menu() {
   const [walking, setWalking] = useState(false);
   // Counts the times the note was laid out again, so what stands by its text is placed again.
   const [moved, setMoved] = useState(0);
+  // What a reader's software is told of the place: the first words of the block the keys moved it
+  // to. Counted, so that the same words are said again at the next move.
+  const [said, setSaid] = useState(SILENT);
   const menu = useRef(null);
   const outline = useRef(null);
   const timer = useRef(0);
@@ -190,6 +218,11 @@ export function Menu() {
         setPlace(at);
         setWalking(true);
         all[at]?.scrollIntoView({ block: "nearest" });
+        // Once a move: a key that leaves the place where it is says nothing again.
+        if (at !== place && all[at]) {
+          const { text, start, end } = shownText(region, NEVER_SHOWN, rangeOf(all[at]));
+          setSaid((was) => ({ count: was.count + 1, words: firstWords(text.slice(start, end)) }));
+        }
       } else if (event.key === "Enter" || event.key === " ") {
         event.preventDefault();
         setWalking(true);
@@ -197,14 +230,16 @@ export function Menu() {
         if (open?.range) {
           menu.current?.querySelector("button")?.focus();
         } else if (all[place]) {
-          const range = document.createRange();
-          range.selectNodeContents(all[place]);
-          offer(region, range, true);
+          offer(region, rangeOf(all[place]), true);
         }
       }
     };
     const focused = () => setWalking(region.matches(":focus-visible"));
-    const left = () => setWalking(false);
+    // What was said was for the visit that ends here: the next one hears nothing until the place moves.
+    const left = () => {
+      setWalking(false);
+      setSaid(SILENT);
+    };
     region.addEventListener("keydown", keyed);
     region.addEventListener("focus", focused);
     region.addEventListener("blur", left);
@@ -217,8 +252,9 @@ export function Menu() {
 
   const shown = walking || byKeys;
 
-  // Where the two boxes stand is read from the page once they are drawn: the menu's width is not
-  // known before, and it is kept inside the window's.
+  // Where the two boxes stand is read from the page once they are drawn: the menu's size is not
+  // known before. Its width is kept inside the window's, and it stands under its passage's end, or
+  // above the passage where under it there is no room.
   useLayoutEffect(() => {
     const block = blocks()[place]?.getBoundingClientRect();
     // A note with no block has no place to show.
@@ -231,9 +267,15 @@ export function Menu() {
     }
     const by = open?.range ? endOf(open.range) : block;
     if (!menu.current || !by) return;
-    const room = document.documentElement.clientWidth - menu.current.offsetWidth - EDGE;
-    const left = Math.max(EDGE, Math.min(open.range ? by.right : by.left, room));
-    Object.assign(menu.current.style, { left: `${left + scrollX}px`, top: `${by.bottom + scrollY + GAP}px` });
+    const page = document.documentElement;
+    const { offsetWidth: width, offsetHeight: height } = menu.current;
+    const left = Math.max(EDGE, Math.min(open.range ? by.right : by.left, page.clientWidth - width - EDGE));
+    // The bar is fixed over the window's bottom, as high as the root's --rd-bar says: a menu that
+    // would reach under the bar's top edge stands above its passage, when that is inside the window.
+    const floor = page.clientHeight - (Number.parseFloat(getComputedStyle(page).getPropertyValue("--rd-bar")) || 0);
+    const above = (open.range?.getBoundingClientRect() ?? by).top - GAP - height;
+    const top = by.bottom + GAP + height > floor && above >= 0 ? above : by.bottom + GAP;
+    Object.assign(menu.current.style, { left: `${left + scrollX}px`, top: `${top + scrollY}px` });
   }, [open, place, shown, drawn, moved]);
 
   // Opened from the keys, the menu takes focus; opened by the mouse it leaves focus, and so the
@@ -258,6 +300,8 @@ export function Menu() {
         store.send({ type: "say", status: refused });
         return;
       }
+      // The sentence was about the text before this one.
+      if (store.get().status === words.textOver(limits.text)) store.send({ type: "say", status: "" });
       store.send({ type: "draft", draft, limit: limits.requests });
       // A turn that is full takes no draft and says so: what was typed stays in the field.
       if (typed && store.get().drafts.some((one) => one.id === draft.id)) {
@@ -278,6 +322,8 @@ export function Menu() {
   return (
     <>
       {shown && <div ref={outline} className="rd-place" />}
+      {/* There while the place is shown, so before it moves. New words are a new element, so the same words said twice are read twice. */}
+      {shown && <p className="rd-said" aria-live="polite"><span key={said.count}>{said.words}</span></p>}
       {open && (
         <Toolbar.Root
           ref={menu}

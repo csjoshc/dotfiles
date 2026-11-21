@@ -1,5 +1,6 @@
 /* The menu by a passage and the outline of the block the keys are at. Menu.jsx places both in the
-   page's own coordinates; this file gives them their boxes. Colours come from the root's tokens. */
+   page's own coordinates; this file gives them their boxes, and keeps out of sight what is said
+   when the place moves. Colours come from the root's tokens. */
 
 .rd-menu {
   position: absolute;
@@ -32,4 +33,17 @@
   border: 2px solid var(--accent);
   border-radius: 0.375rem;
   pointer-events: none;
+}
+
+/* What is said when the place moves: in the page for a screen reader, out of sight and out of the flow. */
+.rd-said {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: -1px;
+  padding: 0;
+  border: 0;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
 }

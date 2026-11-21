@@ -303,10 +303,7 @@ describe("a call from the menu", () => {
     expect(store.get().target).toEqual({ kind: "passage", quote: written, prefix: "قبل ", suffix: " بعد", lines: "2" });
   });
 
-  // bug: the text around a passage is cut by the units a string holds it in, so a cut that falls inside
-  // an emoji leaves half of it, and av refuses the whole turn of a call that holds such text ("a call
-  // holds text that cannot be written"). The cut should fall between characters.
-  it.fails("never cuts the text around a passage inside an emoji", async () => {
+  it("never cuts the text around a passage inside an emoji", async () => {
     const { user, store } = draw({ note: `<p data-sourcepos="1:1-1:99">🚀${"a".repeat(59)}WORDS${"b".repeat(59)}🚀</p>` });
     choose("WORDS");
     await press(user, "Ask");
@@ -317,7 +314,7 @@ describe("a call from the menu", () => {
 
   it("Riddle this makes a draft of the passage with the button's words when nothing is typed", async () => {
     const told = vi.fn();
-    const { user, store, api, queryByRole } = draw();
+    const { user, store, api, queryByRole } = draw({ state: { status: "Copied." } });
     field("", told);
     choose("p50 latency ", "dropped");
     await press(user, "Riddle this");
@@ -329,6 +326,8 @@ describe("a call from the menu", () => {
     expect(store.get().target).toEqual({ kind: "note" });
     expect(told).not.toHaveBeenCalled();
     expect(document.body).toHaveFocus();
+    // A sentence about something else is not the call's to take away.
+    expect(store.get().status).toBe("Copied.");
     expect([queryByRole("toolbar"), getSelection().rangeCount]).toEqual([null, 0]);
   });
 
@@ -369,9 +368,7 @@ describe("a call from the menu", () => {
     expect(store.get().drafts).toEqual([expect.objectContaining({ call: "challenge", text: "🚀🚀🚀🚀🚀" })]);
   });
 
-  // bug: once the text is shortened and taken as a draft, the status still tells the owner to shorten
-  // it. The sentence should go with the text it was about, as the one about a passage does.
-  it.fails("takes back the sentence about a text over the cap once a shorter one is taken", async () => {
+  it("takes back the sentence about a text over the cap once a shorter one is taken", async () => {
     const { user, store } = draw({ limits: caps({}, { text: 5 }) });
     const typedIn = field("123456");
     choose("p50");
