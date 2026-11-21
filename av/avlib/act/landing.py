@@ -22,10 +22,9 @@ A merge that merged tells its listeners last (hooks.ENDED), after the clean-up a
 why the worktree stayed; their sentences follow the fast-forward's.
 
 `_outlives` is read here by that name, so a test replaces it on this module. Of the act modules it
-imports press, hooks, plans and lifecycle: the tasks cancelled while starting (`lifecycle._LOCK`, `lifecycle._CANCELLED`),
-the teardown of a worktree (`_teardown`, which asks `_using`) and whether origin still holds a branch
-(`_on_origin`) are lifecycle's, and the branch a plan's clean-up may delete and the rule for a plain branch name
-(`_other_ref`) are plans'.
+imports press, hooks, plans and lifecycle: the tasks cancelled while starting (`lifecycle._LOCK`, `lifecycle._CANCELLED`)
+and the teardown of a worktree (`_teardown`, which asks `_using`) are lifecycle's, and the branch a plan's
+clean-up may delete and the rule for a plain branch name (`_other_ref`) are plans'.
 """
 
 from __future__ import annotations
@@ -332,6 +331,10 @@ def _deleted_on_origin(project: Path, bead: str, run: runs.Run, head: str, own: 
         return f"The branch {branch} was not deleted on origin: {_words(' '.join(said.split()))}."
     # The lease refused: origin's branch is not at the merged head. Of a ref named in full git says that of one
     # that is gone too, as when GitHub deletes a merged pull's branch itself, so origin is asked which it is.
-    if lifecycle._on_origin(project, branch):
+    # The question is this call's own, since its failure is no answer: of the branch nothing is known then.
+    status, said = _said(project, ["git", "ls-remote", "--heads", "origin", f"refs/heads/{branch}"], FETCH_TIMEOUT)
+    if status:
+        return f"The branch {branch} was not deleted on origin: origin could not be asked whether it is still there ({_words(' '.join(said.split()))})."
+    if any(line.split("\t")[-1] == f"refs/heads/{branch}" for line in said.splitlines()):
         return f"The branch {branch} was not deleted on origin: it holds commits pushed after the merge."
     return f"The branch {branch} was gone from origin already."
