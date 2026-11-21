@@ -426,3 +426,18 @@ def test_every_open_page_of_a_note_is_told_whatever_spelling_it_was_opened_under
         assert [data for _, data in heard] == world.heard() and heard[-1][1] == owner.now()
     finally:
         deliver.unsubscribe(second, told)
+
+
+def test_a_page_whose_folder_became_a_link_is_still_told_of_its_own_turn(worlds, tmp_path):
+    (tmp_path / "plans").mkdir()
+    world = worlds("plans/launch.md")
+    owner = world.owner
+    # The folder is moved and a link is left under its name: the page's row still names the note, and the
+    # path the system resolves it to is one av has no row for.
+    (tmp_path / "plans").rename(tmp_path / "moved")
+    (tmp_path / "plans").symlink_to(tmp_path / "moved", target_is_directory=True)
+
+    asked = owner.call("challenge", "Riddle this", P50)
+    owner.turn(asked)
+
+    assert world.heard() == [owner.now()]

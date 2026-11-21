@@ -39,6 +39,7 @@ import threading
 import traceback
 import unicodedata
 import urllib.parse
+from collections.abc import Collection
 from pathlib import Path
 from typing import Any
 
@@ -109,7 +110,7 @@ def _same_file(one: str, other: str) -> bool:
         return False
 
 
-def _pages(spellings: list[str]) -> dict[str, str]:
+def _pages(spellings: Collection[str]) -> dict[str, str]:
     """Each page opened for a note under one of those spellings: its signed id, and that spelling."""
     rows = ((page, deliver.thread_key(row)) for page, row in registry.load_pages().items())
     return {core.sign(page): spelled for page, spelled in rows if spelled in spellings}
@@ -222,10 +223,11 @@ def _sent(shown: dict[str, Any]) -> dict[str, Any]:
 def _tell(subject: str, shown: dict[str, Any]) -> dict[str, Any]:
     """Sends each open page of the note its thoughts, which are what `show` answered, as a page is
     sent them (`_sent`). A page opened under another spelling of the note's path shows the same
-    thoughts file, and is sent them too (`_spellings`). Answers what it sent, for a route that
-    answers its page the same."""
+    thoughts file, and is sent them too (`_spellings`). The pages of `subject` itself are told
+    whatever the system resolves it to by now: a folder of its path may have become a link.
+    Answers what it sent, for a route that answers its page the same."""
     sent = _sent(shown)
-    for signed in _pages(_spellings(subject)):
+    for signed in _pages({subject, *_spellings(subject)}):
         deliver.publish(signed, "thoughts", sent)
     return sent
 
