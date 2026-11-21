@@ -92,6 +92,18 @@ def read(project: Path, cache: Path, run: Callable[[Path], str | None] | None = 
     return {p["number"]: p for p in kept}
 
 
+def now(project: Path, run: Callable[[Path], str | None] | None = None) -> dict[int, dict] | None:
+    """number -> {number, state, url, branch}, asked of gh now, never from the cache: what a turn's
+    end is checked against, since a pull request the turn opened is not in `read`'s kept answer.
+    None when gh fails or answers anything else than a list."""
+    listed = (run or _gh)(project)
+    try:
+        listed_pulls = json.loads(listed or "")
+    except ValueError:
+        return None
+    return {p["number"]: p for p in _shape(listed)} if isinstance(listed_pulls, list) else None
+
+
 def one(project: Path, number: int, run: Callable[[Path, int], str | None] | None = None) -> dict | None:
     """One pull request as gh shows it now: {repo, base, number, title, state, mergeable, head}, or None
     when gh fails or answers anything else than that pull. `state` is as in `read`; `mergeable` is gh's

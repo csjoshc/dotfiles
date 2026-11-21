@@ -39,6 +39,10 @@ AUTH_REQUIRED = -32000
 FINISHED = ("end_turn", "max_tokens", "max_turn_requests")
 SIGN_IN = "Sign in to {} in a terminal, then try again."
 REFUSED = "the agent refused to continue"
+# Markdown closers that may follow the `?` a turn's last message asks with, once every trailing
+# whitespace character is trimmed (`rstrip()` trims them all; the set keeps a space for what
+# lies between the closers, as `? *` asks).
+_QUESTION = " *_`'\"”’)]}"
 
 
 def _one_line(text: str) -> str:
@@ -421,7 +425,14 @@ class Agent:
             self._fail(REFUSED)
         else:  # end_turn, max_tokens, max_turn_requests, or a cancel av did not ask for
             self._tell(self._note("turn", str(reason or "ended")))
-            self._set({"status": "idle"})
+            state: dict[str, Any] = {"status": "idle"}
+            if reason != "end_turn":
+                # A turn that ended another way says why: the board's JSON and the continue rule read it.
+                state["reason"] = str(reason or "ended")
+            elif self.message.rstrip().rstrip(_QUESTION).rstrip().endswith("?"):
+                # Its last message asks: the board's JSON shows it and the count starts again.
+                state["asks"] = True
+            self._set(state)
 
     def _watch(self, turn_count: int) -> None:
         """One turn's watch, started with it and stopped with it: SILENT without a word from the

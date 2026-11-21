@@ -1,11 +1,112 @@
-"""Continuing an agent whose turn ended with the task not done: the listener of an agent's status (`status`),
-put in its list (hooks.py) by act/__init__.py. It does nothing yet. It imports no act module.
+"""Continuing an agent whose turn ended with the task not done: the listener of an agent's status
+(`status`), put in its list (hooks.py) by act/__init__.py.
+
+A task's agent that ended its own turn (an idle status with no `reason`), asked nothing with it (no
+`asks`), has nothing queued to prompt and tracks no open or draft pull request is prompted
+`AUTO_CONTINUE_TEXT`, as a Reply is prompted — a chat request on the task's subject — at most
+`AUTO_CONTINUES` times in a row. The next such end sends nothing and the task shows Needs you, as
+every ended turn does. The count is the server's memory only, so a restart starts it again, and it
+starts again when the user sends the task something (`reset`, called by a press in act/__init__.py
+and by a Reply in messages.py) or a turn ends with a question. A reviewer's key ends in `:review`
+and is left alone, and a task that is closed sends nothing.
+
+What waits — reading the task, asking gh, the prompt — runs on a thread of its own, so the teller's
+thread is never held (hooks.py); the status is read again before the send, since the one told is the
+one at the change and the task may have moved on. The pull requests are read as gh lists them now
+(`pulls.now`), never the cache: a pull request the turn opened is there already. An end is continued
+once: the last "turn" entry of the agent's activity names it, and the send is marked against it under
+the lock, so two workers told of ends near one another send at most once. The mark reads the task's
+state once more first: the send goes only while the judged end is still the last one and the status
+the idle one judged, so a Reply, a newer turn or a question that came meanwhile stops it.
+
+Of the act modules it imports press alone.
 """
 
 from __future__ import annotations
 
+import threading
 from pathlib import Path
+
+from avlib import acp, board, deliver, pulls, runs, sweep
+from avlib.act import press
+
+AUTO_CONTINUE_TEXT = "Continue until the task is done, tests pass and a PR is open; ask if you're blocked."
+# Continues a task gets in a row before the next quiet end is the user's again.
+AUTO_CONTINUES = 3
+
+_LOCK = threading.Lock()
+# (project, bead) -> the activity id of the end last continued, and the continues sent in a row.
+_ENDED: dict[tuple[str, str], str] = {}
+_COUNT: dict[tuple[str, str], int] = {}
+
+
+def reset(project: Path, bead: str) -> None:
+    """The user sent the task something: its next quiet end is the first of AUTO_CONTINUES again."""
+    with _LOCK:
+        _COUNT.pop((str(project), bead), None)
 
 
 def status(project: Path, key: str, status: dict | None) -> None:
-    """An agent's status changed. Nothing follows from it here yet."""
+    """An agent's status changed. A turn that ended asking starts the count again; one that ended
+    quietly is weighed for a continue on a thread of its own, which this teller's thread never
+    waits on. Any other key or status follows nothing."""
+    if ":" in key or not isinstance(status, dict) or status.get("status") != "idle":
+        return
+    if status.get("asks"):
+        reset(project, key)
+        return
+    if "reason" in status:
+        return  # a turn that ended another way than its own end is never continued
+    threading.Thread(target=_continue, args=(project, key), daemon=True).start()
+
+
+def _pull(issue: dict, run: runs.Run | None, known: dict[int, dict]) -> dict | None:
+    """The task's pull request among the repo's, when it is open or a draft, as the board matches it
+    (tracked_pulls): the one its `gh-<number>` external_ref names, else the open one, else the newest,
+    whose head branch is the run's."""
+    if (number := pulls.number(issue.get("external_ref"))) is not None:
+        found = known.get(number)
+    else:
+        heads = [p for p in known.values() if run is not None and p.get("branch") == run.branch]
+        found = max(heads, key=lambda p: (p["state"] in ("open", "draft"), p["number"])) if heads else None
+    return found if found is not None and found["state"] in ("open", "draft") else None
+
+
+def _continue(project: Path, bead: str) -> None:
+    """Prompt the continue when the end still earns one, all of it read again now: the status the
+    listener was told is the change's, and the task may have moved on before this worker ran."""
+    now = acp.statuses(project).get(bead)
+    if not isinstance(now, dict) or now.get("status") != "idle" or now.get("asks") or "reason" in now:
+        return
+    try:
+        issue, _ = press._task(project, bead)
+    except press.Refused:
+        return
+    if issue.get("status") not in sweep.LIVE:
+        return
+    ended = next((e["id"] for e in reversed(acp.activity(project, bead)) if e.get("kind") == "turn"), None)
+    if ended is None:
+        return
+    run = runs.read(issue)
+    known = pulls.now(project)
+    if known is None or _pull(issue, run, known):
+        return  # gh gave no answer, or the task has its pull request: send nothing
+    # The agent itself is last: a turn that took up, or a text still queued for it, is the user's.
+    agent = acp._holding(run.session) if run is not None and run.session else None
+    if agent is None or agent.turn or not agent.texts.empty():
+        return
+    # Everything that waited is asked; under the lock the end is sent only while it is still the
+    # task's last end and the status still the idle one judged, the agent's queue still empty:
+    # a Reply, a newer turn or a question that came meanwhile stops it, as do an end continued
+    # already and the cap reached.
+    with _LOCK:
+        key = (str(project), bead)
+        last = next((e["id"] for e in reversed(acp.activity(project, bead)) if e.get("kind") == "turn"), None)
+        agent = acp._holding(run.session) if run is not None and run.session else None
+        if (last != ended or acp.statuses(project).get(bead) != now or agent is None
+                or agent.turn or not agent.texts.empty()
+                or _ENDED.get(key) == ended or _COUNT.get(key, 0) >= AUTO_CONTINUES):
+            return
+        _ENDED[key] = ended
+        _COUNT[key] = _COUNT.get(key, 0) + 1
+    deliver.submit_request(board.task_subject(project, bead), "chat", AUTO_CONTINUE_TEXT)

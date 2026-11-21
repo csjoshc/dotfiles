@@ -234,6 +234,8 @@ class Host:
         monkeypatch.setattr(act.lifecycle, "_using", lambda worktree: list(self.users.get(str(worktree), [])))
         monkeypatch.setattr(pulls, "_gh", lambda project: json.dumps(self.pulls))
         monkeypatch.setattr(pulls, "KEEP", 0.0)
+        # The continue is off for every test but the ones that raise its cap back (autocontinue_test.py).
+        monkeypatch.setattr(act.autocontinue, "AUTO_CONTINUES", 0)
 
     # runs
 
