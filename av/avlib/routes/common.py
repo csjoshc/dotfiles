@@ -62,13 +62,17 @@ BODY_CAP = 4 * kinds.TURN_CAP * kinds.TEXT_CAP * 2
 
 def _body(handler: BaseHTTPRequestHandler) -> dict[str, Any]:
     """The JSON object a POST carries; no body reads as an empty one. A list, a string or a number is
-    refused here, where both origins read a body, so no handler indexes a value that is not an object."""
+    refused here, where both origins read a body, so no handler indexes a value that is not an object.
+    So is a body that ends before the length it declared: what came is a part, whatever it parses as."""
     length = int(handler.headers.get("Content-Length") or 0)
     if not length:
         return {}
     if not 0 < length <= BODY_CAP:
         raise ValueError(f"a body holds at most {BODY_CAP} bytes")
-    body = json.loads(handler.rfile.read(length))
+    sent = handler.rfile.read(length)
+    if len(sent) != length:
+        raise ValueError("the body ended before its Content-Length")
+    body = json.loads(sent)
     if not isinstance(body, dict):
         raise ValueError("the body must be a JSON object")
     return body
