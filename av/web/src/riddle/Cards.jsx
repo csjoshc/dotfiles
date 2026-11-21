@@ -6,6 +6,7 @@
 import "./Cards.css";
 
 import { memo, useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { flushSync } from "react-dom";
 
 import { place } from "../../../client/riddle/lib/margin.js";
 import * as words from "../../../client/riddle/words.js";
@@ -28,31 +29,50 @@ const dismissedCount = (count) => `${count} dismissed`;
 // From this width the margin stands beside the note, as the frame's stylesheet has it.
 const WIDE = "(min-width: 1000px)";
 
+// Where the keyboard goes when a press is over and the focus was left on the page's body: a button
+// gives up the focus while it is disabled, and for good when it is taken away. `from` is what the
+// page showed as the button was pressed. The focus goes back to the button while it is on the
+// page. After a dismiss it goes to the card that followed, else to the list of the dismissed;
+// after a Restore it stays on that list while there is one; and after the last Restore, or Undo,
+// it goes to the card that is back. Of a card it is the first button of its own, and of the list
+// its count: both stay where they are.
+function standsFor(from, id) {
+  if (from.button.isConnected) return from.button;
+  const list = from.margin.querySelector(":scope > .rd-gone");
+  const back = from.margin.querySelector(`:scope > .rd-card[data-thought="${id}"]`);
+  const part = [from.followed, from.listed && list, back, list].find((one) => one?.isConnected);
+  return part?.querySelector(".rd-acts button, summary");
+}
+
 /** A press on a thought (resolve, reopen, dismiss or restore), and whether one is under way. */
 function usePress() {
   const { store, api } = usePage();
   const [busy, setBusy] = useState(false);
-  // A button gives up the focus while it is disabled. The pressed one takes it back when its press
-  // is over, if it is still on the page and the focus went nowhere else.
-  const pressed = useRef(null);
-  useEffect(() => {
-    if (busy || !pressed.current) return;
-    if (pressed.current.isConnected && document.activeElement === document.body) pressed.current.focus();
-    pressed.current = null;
-  }, [busy]);
   // The second click of a double click is no press: the first one took its button away, and the
   // one that moved under the pointer is another thought's. A click counts 2 or more only when it
   // follows another at once and at the same place, so a press a moment later, or by a key, is taken.
   async function press(event, id, act) {
     if (event.detail > 1) return;
-    pressed.current = document.activeElement;
+    // Where the focus is seen to after the press, when the button has it: a key pressed it, or a
+    // pointer in a browser that focuses what it presses. Read now: a live event may bring what the
+    // press did before its answer comes.
+    const button = event.currentTarget;
+    const from = document.activeElement === button && {
+      button, margin: button.closest(".rd-cards"), followed: button.closest(".rd-card")?.nextElementSibling, listed: Boolean(button.closest(".rd-gone")),
+    };
+    // A pointer rests where it pressed, so the page is not scrolled away from under it.
+    const still = event.detail > 0;
     // Read before the request: thoughts a live event brings meanwhile are newer than its answer.
     const gen = store.get().gen;
     setBusy(true);
     const answer = await api.press(id, act);
-    setBusy(false);
-    if (answer.ok) store.send({ type: "pressed", gen, thoughts: answer.thoughts, rev: answer.rev, undo: act === "dismiss" ? { id } : null });
-    else store.send({ type: "press-refused", said: answer.kind === "unanswered" ? PRESS_UNANSWERED : answer.said });
+    // Drawn at once, so that where the focus goes is read from the page as the answer left it.
+    flushSync(() => {
+      setBusy(false);
+      if (answer.ok) store.send({ type: "pressed", gen, thoughts: answer.thoughts, rev: answer.rev, undo: act === "dismiss" ? { id } : null });
+      else store.send({ type: "press-refused", said: answer.kind === "unanswered" ? PRESS_UNANSWERED : answer.said });
+    });
+    if (from && document.activeElement === document.body) standsFor(from, id)?.focus({ preventScroll: still });
   }
   return [busy, press];
 }

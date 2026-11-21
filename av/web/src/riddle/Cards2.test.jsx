@@ -1,7 +1,7 @@
 // The thought cards of a riddle note's margin, drawn alone: what each press asks of the server and
 // makes of its answer, where the focus is after it, and what a card points the bar and the note's
 // light at. What a card shows is in Cards.test.jsx, and where the cards stand in Cards3.test.jsx.
-import { act, within } from "@testing-library/react";
+import { act, fireEvent, within } from "@testing-library/react";
 
 import { Cards } from "./Cards.jsx";
 import { message, renderView, thought } from "./testing.jsx";
@@ -158,6 +158,8 @@ describe("a double click", () => {
 
 describe("the focus after a press", () => {
   const RESOLVED = { ok: true, thoughts: [thought({ state: "resolved" }), WHOLE], rev: "r2" };
+  // A card with a sketch read in steps: Back and Next come before the card's own buttons.
+  const STEPPED = thought({ id: 3, lines: "3", quote: "inverted index", messages: [message({ sketch: { kind: "stack", frames: [{ call: "a()" }, { call: "b()" }] } })] });
 
   it.each([
     ["Resolve", PRESSES[0][1], RESOLVED, "Reopen"],
@@ -191,14 +193,96 @@ describe("the focus after a press", () => {
     expect(reply).toHaveFocus();
   });
 
-  it.each([["Dismiss", 2], ["Restore", 3], ["Undo", 4]])("is on no button once the pressed %s is gone with its work done", async (name, at) => {
-    const [, held, , left] = PRESSES[at];
-    const drawn = draw(held, { press: { ok: true, thoughts: [thought({ state: left })], rev: "r2" } });
+  it("goes to the first button of the card that followed a dismissed one, past the buttons of its sketch", async () => {
+    const drawn = draw({ thoughts: [thought(), STEPPED, WHOLE] }, { press: { ok: true, thoughts: [DISMISSED, STEPPED, WHOLE], rev: "r2" } });
+    const [first, second] = cards(drawn.container);
 
-    await press(drawn, name);
+    await drawn.user.click(within(first).getByRole("button", { name: "Dismiss" }));
 
-    expect(drawn.queryByRole("button", { name })).toBeNull();
-    expect(drawn.container.contains(document.activeElement)).toBe(false);
+    expect([ids(drawn.container), within(second).getAllByRole("button")[0].textContent]).toEqual([[3, 2], "Back"]);
+    expect(within(second).getByRole("button", { name: "Show passage" })).toHaveFocus();
+  });
+
+  it.each([
+    ["the last of several", [thought(), WHOLE]],
+    ["the only one", [WHOLE]],
+    ["the last over a list of the dismissed", [WHOLE, thought({ id: 5, state: "dismissed" })]],
+  ])("goes to the count of the dismissed after a dismiss of a card that was %s", async (_, held) => {
+    const after = held.map((one) => (one.id === 2 ? { ...one, state: "dismissed" } : one));
+    const drawn = draw({ thoughts: held }, { press: { ok: true, thoughts: after, rev: "r2" } });
+
+    await drawn.user.click(within(drawn.getByRole("article", { name: "About the whole note" })).getByRole("button", { name: "Dismiss" }));
+
+    expect(drawn.getByText(/ dismissed$/)).toHaveFocus();
+  });
+
+  it("stays on the count of the dismissed after a Restore while others are listed, and goes to the card that is back after the last", async () => {
+    const other = thought({ id: 3, state: "dismissed", quote: null });
+    const { asked, answer } = later();
+    const drawn = draw({ thoughts: [DISMISSED, other] }, { press: asked });
+    await drawn.user.click(drawn.getByText("2 dismissed"));
+
+    await drawn.user.click(drawn.getAllByRole("button", { name: "Restore" })[0]);
+    await answer({ ok: true, thoughts: [thought(), other], rev: "r2" });
+    expect(drawn.getByText("1 dismissed")).toHaveFocus();
+
+    await drawn.user.click(drawn.getByRole("button", { name: "Restore" }));
+    await answer({ ok: true, thoughts: [thought(), { ...other, state: "open" }], rev: "r3" });
+    expect(within(drawn.getByRole("article", { name: "About the whole note" })).getByRole("button", { name: "Reply" })).toHaveFocus();
+  });
+
+  it("goes to the card that is back after Undo, though others are still listed", async () => {
+    const held = { thoughts: [DISMISSED, thought({ id: 3, state: "dismissed", quote: null })], undo: { id: 1 }, status: "Dismissed." };
+    const drawn = draw(held, { press: { ok: true, thoughts: [thought(), held.thoughts[1]], rev: "r2" } });
+
+    drawn.getByRole("button", { name: "Undo" }).focus();
+    await drawn.user.keyboard("{Enter}");
+
+    expect(drawn.getByRole("button", { name: "Show passage" })).toHaveFocus();
+  });
+
+  it("goes to the card that followed though a live event took the dismissed one before the answer came", async () => {
+    const { asked, answer } = later();
+    const drawn = draw({ thoughts: [thought(), WHOLE] }, { press: asked });
+    await drawn.user.click(drawn.getAllByRole("button", { name: "Dismiss" })[0]);
+
+    act(() => drawn.store.send({ type: "thoughts", thoughts: [DISMISSED, WHOLE], rev: "r2" }));
+    expect(document.body).toHaveFocus();
+    await answer({ ok: true, thoughts: [DISMISSED, WHOLE], rev: "r2" });
+
+    expect(drawn.getByRole("button", { name: "Reply" })).toHaveFocus();
+  });
+
+  it("is left where it was when the pressed button never had it, or the owner moved it meanwhile", async () => {
+    const { asked, answer } = later();
+    const drawn = draw({ thoughts: [thought(), WHOLE] }, { press: asked });
+    const [first, second] = cards(drawn.container);
+
+    // A browser that does not focus a button a pointer presses.
+    fireEvent.click(within(first).getByRole("button", { name: "Dismiss" }));
+    await answer({ ok: true, thoughts: [DISMISSED, WHOLE], rev: "r2" });
+    expect(document.body).toHaveFocus();
+
+    await drawn.user.click(within(second).getByRole("button", { name: "Dismiss" }));
+    act(() => drawn.getByText("1 dismissed").focus());
+    await answer({ ok: true, thoughts: [DISMISSED, { ...WHOLE, state: "dismissed" }], rev: "r3" });
+    expect(drawn.getByText("2 dismissed")).toHaveFocus();
+  });
+
+  it.each([["a pointer", true], ["a key", false]])("is moved after a press by %s with the page scrolled to it or not (%#)", async (_, still) => {
+    const drawn = draw({ thoughts: [thought(), WHOLE] }, { press: { ok: true, thoughts: [DISMISSED, WHOLE], rev: "r2" } });
+    const dismiss = within(cards(drawn.container)[0]).getByRole("button", { name: "Dismiss" });
+    const reply = drawn.getAllByRole("button", { name: "Reply" })[1];
+    const focused = vi.spyOn(reply, "focus");
+
+    // A pointer rests where it pressed, and the page stays under it; a key's press is followed to where it went.
+    if (still) await drawn.user.click(dismiss);
+    else {
+      act(() => dismiss.focus());
+      await drawn.user.keyboard("{Enter}");
+    }
+
+    expect(focused.mock.calls).toEqual([[{ preventScroll: still }]]);
   });
 
   it("is moved by the keyboard, whose Enter and Space press the button it is on", async () => {
