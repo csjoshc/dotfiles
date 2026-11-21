@@ -326,7 +326,6 @@ def test_a_question_being_typed_on_a_passage_is_still_on_it_after_the_page_loads
 
 
 @pytest.mark.skipif(getattr(os, "geteuid", lambda: 1)() == 0, reason="root may read any file")
-@pytest.mark.xfail(strict=True, reason="bug: a turn on a note the server may not read raises in the server, and the page can only say no answer came; it should be refused in a sentence that names the note")
 def test_a_send_on_a_note_the_server_may_not_read_is_refused_in_words(riddle):
     opened(riddle)
     add(riddle, "Is it sorted upstream?")
