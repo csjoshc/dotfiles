@@ -53,6 +53,13 @@ function Steps({ at, count, go }) {
   );
 }
 
+// The step of a sketch that is shown, from 1, and how to go to another. A sketch may come again
+// with fewer steps than the one shown: its last one is shown then.
+function useStep(count) {
+  const [at, setAt] = useState(1);
+  return [Math.max(1, Math.min(at, count)), setAt];
+}
+
 // A bar from zero, or a dot on a track from the least to the greatest: a row a point, its number beside it.
 function Rows({ points, type }) {
   return tracks(points, type).map((point, i) => {
@@ -162,7 +169,7 @@ function Compare({ sketch }) {
 
 function Stack({ sketch }) {
   const { frames } = sketch;
-  const [stage, setStage] = useState(1);
+  const [stage, setStage] = useStep(frames.length * 2);
   const { pushed, returned, said } = stackAt(frames, stage);
   // The calls on the stack at this stage, the newest on top. One that returns is there for the stage it returns in.
   const held = frames.slice(0, pushed - Math.max(0, returned - 1));
@@ -200,9 +207,9 @@ function followTheme(changed) {
 function Drawing({ sketch }) {
   const { api } = usePage();
   const theme = useSyncExternalStore(followTheme, themeNow);
-  const [at, setAt] = useState(1);
   const { steps } = sketch;
-  const step = steps[Math.min(at, steps.length) - 1];
+  const [at, setAt] = useStep(steps.length);
+  const step = steps[at - 1];
   if (!step) return null;
   return (
     <div className="rd-sketch">
