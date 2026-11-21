@@ -179,6 +179,11 @@ describe("the range of a thought's words", () => {
     expect(range.startContainer.nodeType).toBe(Node.TEXT_NODE);
   });
 
+  it("includes the final accent when inline markup separates it from its letter", () => {
+    note().innerHTML = '<p data-sourcepos="1:1-1:15">caf<strong>e</strong>\u0301 noir</p>';
+    expect(rangeOf(on("cafe\u0301", "1")).toString()).toBe("cafe\u0301");
+  });
+
   it("runs across inline elements, from inside the first to inside the last", () => {
     const range = rangeOf(on("p50 latency dropped from", "21"));
 

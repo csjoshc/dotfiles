@@ -2,7 +2,7 @@
 // when called and keeps nothing: the shell replaces the note's text on every change. Places are in
 // the page's own coordinates (from the top left of the body), which the marks' layer and the wide
 // margin share.
-import { locate } from "../../../client/riddle/lib/quote.js";
+import { locate, withMarks } from "../../../client/riddle/lib/quote.js";
 import { blockOf, blocksOn } from "./blocks.js";
 
 // The texts of the blocks in reading order, each block's own: the text of a block inside one of
@@ -31,7 +31,16 @@ export function rangeOf(thought) {
   if (!found?.length) return null;
   const range = document.createRange();
   range.setStart(nodes[found[0].leaf], found[0].start);
-  range.setEnd(nodes[found.at(-1).leaf], found.at(-1).end);
+  let { leaf, end } = found.at(-1);
+  // The server reads inline elements as one block: a letter and its accent can be in different nodes.
+  const block = blockOf(nodes[leaf]);
+  while (end === nodes[leaf].length && nodes[leaf + 1] && blockOf(nodes[leaf + 1]) === block) {
+    const marks = withMarks(nodes[leaf + 1].data, 0);
+    if (!marks && nodes[leaf + 1].length) break;
+    leaf++;
+    end = marks;
+  }
+  range.setEnd(nodes[leaf], end);
   return range;
 }
 
