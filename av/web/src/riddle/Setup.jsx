@@ -112,6 +112,13 @@ function Theme() {
   );
 }
 
+// Enter or Space on one of the controls presses that control and nothing else: the page's and the
+// shell's own handlers on the document never hear it.
+function pressedHere(pressed) {
+  const { key: name } = pressed;
+  if (name === "Enter" || name === " ") pressed.stopPropagation();
+}
+
 export function Setup() {
   const state = useRiddle();
   return (
@@ -119,7 +126,7 @@ export function Setup() {
       <div className="rd-setup-what">
         <Values setup={state.setup} />
       </div>
-      <div className="rd-setup-controls">
+      <div className="rd-setup-controls" onKeyDown={pressedHere}>
         {/* It is there while empty: a reader's software is told when the words arrive. */}
         <p className="av-status rd-setup-answers" role="status">{words.answers(state.agentConnected)}</p>
         <Export />
