@@ -1,6 +1,6 @@
 // The thought cards of a riddle note's margin, drawn alone: what a card shows for each kind of
 // thought, what is said above the cards and listed under them, and the sentence said when riddle
-// answers. What a press does, and where the cards stand, is in Cards2.test.jsx.
+// answers. What a press does is in Cards2.test.jsx, and where the cards stand in Cards3.test.jsx.
 import { act, within } from "@testing-library/react";
 
 import { Cards } from "./Cards.jsx";
