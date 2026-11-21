@@ -150,15 +150,27 @@ function filedIn(thoughts) {
   return new Set(thoughts.flatMap((thought) => thought.messages.map((message) => message.request)));
 }
 
+// The lines of a note a passage is on, as av names them: none, "12" or "12-14" (`_LINES` in
+// av/avlib/riddle/thoughts.py).
+const LINES = /^(?:[0-9]{1,9}(?:-[0-9]{1,9})?)?$/;
+
+// Whether a text is longer than a cap, counted in whole characters as the server counts them. One
+// that has no cap is never over it.
+const over = (text, cap) => cap !== undefined && [...text].length > cap;
+
 // What storage held as the bar's target, as a target of the store's, or null when it is none: a
 // passage with its words around it and its lines, or a thought by its id. The whole note is where
-// the bar is anyway.
-function targetKept(held) {
+// the bar is anyway. Storage may hold anything, so a target is held to what the page itself would
+// make: a thought's id is a positive whole number, a passage's lines are lines, and its quote and
+// the words around it are within the caps `limits` names for a riddle call's, when it names any.
+function targetKept(held, limits) {
   if (held === null || typeof held !== "object") return null;
-  if (held.kind === "thought") return Number.isSafeInteger(held.id) ? { kind: "thought", id: held.id } : null;
+  if (held.kind === "thought") return Number.isSafeInteger(held.id) && held.id > 0 ? { kind: "thought", id: held.id } : null;
   const { quote, prefix, suffix, lines } = held;
-  const texts = [quote, prefix, suffix, lines].every((part) => typeof part === "string");
-  return held.kind === "passage" && texts && quote.trim() !== "" ? { kind: "passage", quote, prefix, suffix, lines } : null;
+  if (held.kind !== "passage" || ![quote, prefix, suffix, lines].every((part) => typeof part === "string")) return null;
+  const caps = limits?.args.riddle ?? {};
+  const long = over(quote, caps.selection) || over(prefix, caps.prefix) || over(suffix, caps.suffix);
+  return quote.trim() !== "" && LINES.test(lines) && !long ? { kind: "passage", quote, prefix, suffix, lines } : null;
 }
 
 // What is left of the fresh ids, the drafts and the bar's target when only the thoughts in `there`
@@ -253,7 +265,7 @@ export function reduce(state, action) {
       // (`limits`): this file holds none of its own.
       const taken = (one) => isDraft(one) && !(action.limits && fits(one, action.limits));
       const held = Array.isArray(action.drafts) ? action.drafts.filter(taken) : [];
-      const target = targetKept(action.target);
+      const target = targetKept(action.target, action.limits);
       return put(state, { drafts: marked(held, thereIn(state.thoughts, state.shown)), ...(target && { target }) });
     }
     case "sending":

@@ -40,3 +40,44 @@ describe("the drafts a page kept", () => {
     assert.deepEqual(after({}, { type: "drafts", drafts: long }).drafts, long);
   });
 });
+
+describe("the target a page kept", () => {
+  const PASSAGE = { kind: "passage", quote: "any list", prefix: "on ", suffix: " ok", lines: "12" };
+  // The bar is on a thought, so a target that is taken shows as a change and one that is not as none.
+  const ON = { kind: "thought", id: 9 };
+  const restored = (target, limits) => after({ target: ON }, { type: "drafts", drafts: [], target, limits }).target;
+
+  it("is a passage whose quote and the words around it are within av's caps", () => {
+    // Each at its cap: eight characters of quote, three before and three after. An emoji is one character.
+    for (const passage of [PASSAGE, { ...PASSAGE, quote: "😀 a list" }, { ...PASSAGE, prefix: "😀n " }, { ...PASSAGE, prefix: "", suffix: "" }]) {
+      assert.deepEqual(restored(passage, LIMITS), passage, JSON.stringify(passage));
+    }
+    const over = { quote: "any lists", prefix: "one ", suffix: " ok." };
+    for (const [part, text] of Object.entries(over)) {
+      assert.deepEqual(restored({ ...PASSAGE, [part]: text }, LIMITS), ON, part);
+      // One of two megabytes is refused as one of a character too many is.
+      assert.deepEqual(restored({ ...PASSAGE, [part]: "x".repeat(2_000_000) }, LIMITS), ON, part);
+    }
+  });
+
+  it("is a passage whose lines are none, one line or a run of them, as av names lines", () => {
+    for (const lines of ["", "7", "12-14", "123456789-123456789"]) {
+      assert.deepEqual(restored({ ...PASSAGE, lines }), { ...PASSAGE, lines }, lines);
+    }
+    // Whatever else storage held there is no lines of a note, with the page's caps or with none.
+    for (const lines of ["12-", "-14", "1-2-3", " 12", "12\n", "twelve", "１２", "1234567890", "x".repeat(2_000_000)]) {
+      assert.deepEqual(restored({ ...PASSAGE, lines }), ON, lines.slice(0, 20));
+      assert.deepEqual(restored({ ...PASSAGE, lines }, LIMITS), ON, lines.slice(0, 20));
+    }
+  });
+
+  it("is a thought whose id is a positive whole number", () => {
+    for (const id of [1, 3, 2 ** 40]) assert.deepEqual(restored({ kind: "thought", id }), { kind: "thought", id }, String(id));
+    for (const id of [0, -7, -0, 1.5, 2 ** 60, NaN, Infinity, "3", null]) assert.deepEqual(restored({ kind: "thought", id }), ON, String(id));
+  });
+
+  it("is held to no cap of length when the action names none: the store holds none of its own", () => {
+    const long = { ...PASSAGE, quote: "any lists", prefix: "one ", suffix: " ok." };
+    assert.deepEqual(restored(long), long);
+  });
+});
