@@ -100,7 +100,6 @@ from avlib.act.press import (
 __all__ = [
     "ACTIONS",
     "Answer",
-    "CLIENT",
     "COPIED",
     "DETAILS_CAP",
     "FETCH_TIMEOUT",
@@ -145,10 +144,11 @@ _CALLS: dict[str, Callable[[str], list[str]]] = {
 # A task's actions this module runs, by the board's action words (board.ACTIONS). Merge has its own route.
 ACTIONS = ("start", "trust_start", "stop", "resume", "try_again", "allow", "deny", "cancel", "reopen", "terminal")
 
-# What a board's shell is told (pages._client): the verbs a press may name, and the most characters
-# each field of a press may hold. `detail` is what the button shows beside it; no call is built from it.
-# `request` is the id of the permission request an Allow or a Deny answers, as the card showed it.
-CLIENT = {"verbs": [*_CALLS, *ACTIONS], "caps": {"verb": 16, "bead": 200, "detail": 2048, "request": 200}}
+# The most characters a step's bead and the permission request of an Allow or a Deny may hold: the
+# caps a board's shell cut a press to, kept where every post is checked. A longer one is refused
+# before the tracker is read. A verb needs none: only a verb of the table is taken.
+_BEAD_CAP = 200
+_REQUEST_CAP = 200
 
 
 def step(project: Path, verb: Any, bead: Any, harness: Any = None, folder: Any = None,
@@ -161,20 +161,22 @@ def step(project: Path, verb: Any, bead: Any, harness: Any = None, folder: Any =
     start showed, `request` the id of the permission request an Allow or a Deny answers; no other press
     reads them. `changed` is told the project when an agent's status changes (the server refreshes the
     board on it).
+    A bead or a request over its cap (`_BEAD_CAP`, `_REQUEST_CAP`) is refused as one the tracker does
+    not hold or the card did not show.
     A release is refused on a bead that is not in progress or that carries a lease: it sets a task's
     status back whoever is named on it, which would open a closed one again, and a claim with a lease
     is bd's reaper's to take, once its worker is gone.
     A tool that refuses, is missing or runs out of time is an answer, not an exception. Once a call
     was made the board page is refreshed, before the answer."""
     if not isinstance(verb, str) or (verb not in _CALLS and verb not in ACTIONS):
-        raise Refused(f"a step is one of: {', '.join(CLIENT['verbs'])}")
-    held = _held(project)
-    if not isinstance(bead, str) or bead not in held:
+        raise Refused(f"a step is one of: {', '.join((*_CALLS, *ACTIONS))}")
+    held = _held(project) if isinstance(bead, str) and len(bead) <= _BEAD_CAP else None
+    if held is None or bead not in held:
         raise Refused("the project's tracker holds no such bead")
     if verb in ACTIONS:
         if not all(value is None or isinstance(value, str) for value in (harness, folder)):
             raise Refused("a harness and a folder are names")
-        if verb in ("allow", "deny") and not (isinstance(request, str) and request):
+        if verb in ("allow", "deny") and not (isinstance(request, str) and 0 < len(request) <= _REQUEST_CAP):
             raise Refused("an Allow or a Deny names the permission request the card showed")
         asked = request if verb in ("allow", "deny") else None
         return _action(project, _Press(verb, bead, harness or None, folder, changed or _show, asked))

@@ -43,8 +43,8 @@ def test_each_fix_runs_its_one_fixed_call_on_the_bead(tracker: Tracker):
     release = ["bd", "update", by_hand, "--status", "open", "--assignee", "", "--force"]
     assert act.step(tracker.project, "release", by_hand).done
     assert tracker.calls[-1] == (tracker.project, release) and tracker.bd.beads[by_hand]["status"] == "open"
-    # The table holds the three fixes and the task's actions, and no other.
-    assert sorted(act.CLIENT["verbs"]) == sorted([*expected, "release", *act.ACTIONS])
+    # The table a step checks its verb against holds the three fixes and the task's actions, and no other.
+    assert sorted([*act._CALLS, *act.ACTIONS]) == sorted([*expected, "release", *act.ACTIONS])
 
 
 def test_a_release_is_refused_on_a_claim_that_carries_a_lease(tracker: Tracker):
@@ -73,7 +73,7 @@ def test_a_verb_outside_the_table_runs_nothing(tracker: Tracker, verb):
     with pytest.raises(act.Refused):
         act.step(tracker.project, verb, bead)
     assert tracker.calls == [] and tracker.bd.beads == before
-    assert len(act.CLIENT["verbs"]) == 13
+    assert len([*act._CALLS, *act.ACTIONS]) == 13
 
 
 @pytest.mark.parametrize(
@@ -229,4 +229,4 @@ def test_claim_and_unclaim_are_no_longer_verbs(tracker: Tracker, verb):
     before = copy.deepcopy(tracker.bd.beads)
     with pytest.raises(act.Refused, match="a step is one of"):
         act.step(tracker.project, verb, bead)
-    assert verb not in act.CLIENT["verbs"] and tracker.calls == [] and tracker.bd.beads == before
+    assert verb not in (*act._CALLS, *act.ACTIONS) and tracker.calls == [] and tracker.bd.beads == before
