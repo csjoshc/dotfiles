@@ -91,6 +91,11 @@ export function pressUnanswered() {
   return "No answer came. If the thought is as it was, press again.";
 }
 
+/** What a copy of the note says when the export got no answer: nothing is on the clipboard, and no draft is spoken of. */
+export function copyUnanswered() {
+  return "No answer came, so nothing was copied. Try again.";
+}
+
 /** What the margin says when the page's read of the thoughts got no answer. The page makes that read again by itself. */
 export function unread() {
   return "No answer came. This note's thoughts could not be read: the page tries again, or reload it.";

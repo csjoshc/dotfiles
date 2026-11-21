@@ -121,6 +121,11 @@ describe("the words of the page", () => {
     for (const said of [words.unanswered(), words.pressUnanswered(), words.unread()]) assert.ok(said.startsWith("No answer came. "), said);
   });
 
+  it("says that a copy got no answer, in words of its own and none of Send's", () => {
+    assert.equal(words.copyUnanswered(), "No answer came, so nothing was copied. Try again.");
+    assert.ok(!/draft|send|filed/i.test(words.copyUnanswered()));
+  });
+
   it("says in the margin that the thoughts could not be read, in words of its own and none of Send's", () => {
     assert.equal(words.unread(), "No answer came. This note's thoughts could not be read: the page tries again, or reload it.");
     assert.ok(!/draft|send/i.test(words.unread()));
