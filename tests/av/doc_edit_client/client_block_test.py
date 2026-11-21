@@ -58,6 +58,12 @@ def boxes(run_node, cases):
     return [[call["block"] for call in calls] for calls in seen]
 
 
+def test_an_unrelated_draw_keeps_a_draft_that_trims_the_end_of_its_block(run_node):
+    shortened = box("2-3", "b\nc", "b")
+    [[after]] = boxes(run_node, [(state(shortened), [arrival(TEXT + "elsewhere\n")])])
+    assert after == shortened
+
+
 # The text of most cases, and the same text with the box's line 3 changed on disk and deleted.
 CHANGED = "a\nb\nx\nd\ne\n"
 DELETED = "a\nb\nd\ne\n"

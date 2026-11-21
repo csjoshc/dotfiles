@@ -29,7 +29,7 @@ const RULES = `
 .be-head { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between;
   gap: var(--space-1) var(--space-3); margin-bottom: var(--space-2);
   color: color-mix(in srgb, var(--dim) 55%, var(--fg)); font-size: var(--type-small); overflow-wrap: anywhere; }
-#av-edit-box-link { border-radius: var(--radius-1); }
+#av-edit-box-link { color: inherit; border-radius: var(--radius-1); }
 #av-edit-box-link:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 .be-source { font-family: ui-monospace, monospace; }
 #av-edit-field { display: block; width: 100%; resize: none; field-sizing: content; }

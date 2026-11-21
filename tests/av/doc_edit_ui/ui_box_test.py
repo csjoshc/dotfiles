@@ -17,6 +17,7 @@ import urllib.parse
 import fixture_upstream
 import pytest
 from browser_test import add_comment, click_at, comment_mode, wait_for
+from controls_support import each_view, readable
 
 pytestmark = [
     pytest.mark.e2e,
@@ -43,6 +44,12 @@ def open_box(page, wait_for_rev, lines, was):
     wait_for(lambda: page("get", "count", "#av-edit-box")["count"] == 1, "the box to return after the reload")
     wait_for(lambda: page("is", "visible", "#av-edit-box")["visible"], "the box to show")
     wait_for(lambda: page("get", "value", "#av-edit-field")["value"] == was, f"the box's field to hold lines {lines}")
+
+
+def test_the_editor_link_is_readable_on_its_own_background(doc, page, wait_for_rev):
+    open_box(page, wait_for_rev, "6-7", OLD)
+    for view in each_view(page):
+        readable(page, "#av-edit-box-link", view)
 
 
 def test_a_saved_block_changes_those_lines_of_the_file_and_the_doc_shows_the_new_text(doc, page, on_disk, wait_for_rev):
