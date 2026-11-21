@@ -69,6 +69,11 @@ def test_the_fourth_quiet_end_needs_you(tracker: Tracker, host: Host, agents: Ag
     agents.until("the board shows Needs you", lambda: shown(tracker.project, bead) == "needs_you")
 
     # The fourth quiet end sent nothing: the brief and the three continues are all it was prompted.
+    # Half a second is long enough for a continue the cap failed to stop to arrive.
+    # red-first: exempt pins the cap the code already had; the wait is what the missing cap check lacked
+    end = time.monotonic() + 0.5
+    while time.monotonic() < end and len(fake.prompts()) == 4:
+        time.sleep(0.01)
     assert len(fake.prompts()) == 4
     assert all(act.autocontinue.AUTO_CONTINUE_TEXT in prompt for prompt in fake.prompts()[1:])
 
@@ -174,6 +179,121 @@ def test_a_question_during_the_pull_check_sends_nothing(tracker: Tracker, host: 
     assert all(act.autocontinue.AUTO_CONTINUE_TEXT not in prompt for prompt in fake.prompts())
 
 
+def test_a_newer_quiet_end_during_the_pull_check_sends_nothing(tracker: Tracker, host: Host, agents: Agents,
+                                                               continues: int, monkeypatch: pytest.MonkeyPatch):
+    # gh's answer takes a moment: the user replies meanwhile, and the reply's turn ends quietly, so
+    # the task's last end is no longer the judged one. Its own check earns the newer end nothing:
+    # the answer that arrives names the pull request already.
+    # red-first: exempt pins the last-end compare the code already had; without it this case fails
+    asking, answer = threading.Event(), threading.Event()
+    real_now = pulls.now
+    first = True
+
+    def now(project: Path) -> dict | None:
+        nonlocal first
+        asking.set()
+        if first:
+            first = False
+            assert answer.wait(5), "the test let gh go on"
+            return {}
+        return real_now(project)
+
+    monkeypatch.setattr(pulls, "now", now)
+    bead = tracker.bd.create("REPORT progress")
+    agents.fakes[bead] = FakeAgent(session=f"sess-{bead}", turns={"REPORT": _said("Half of it is done.")})
+    assert act.step(tracker.project, "start", bead).done
+    fake = agents.fakes[bead]
+
+    agents.until("the quiet end's check is asking gh", asking.is_set)
+    host.pulls.append({"number": 7, "state": "OPEN", "isDraft": False, "url": URL, "title": "t",
+                       "headRefName": f"task/{bead}"})
+    replied = act.reply(tracker.project, bead, "Keep going, it is not done.")
+    assert replied["done"] and replied["agentConnected"]
+    agents.until("the reply is prompted", lambda: len(fake.prompts()) == 2)
+    agents.until("the reply's turn ends quietly", lambda: agents.status(bead) == {"status": "idle"})
+    answer.set()
+
+    # The end the worker judged is no longer the task's last end: nothing is sent for it, and the
+    # newer end's own check sends nothing either, the pull request being up.
+    end = time.monotonic() + 0.5
+    while time.monotonic() < end and len(fake.prompts()) == 2:
+        time.sleep(0.01)
+    assert len(fake.prompts()) == 2
+    assert all(act.autocontinue.AUTO_CONTINUE_TEXT not in prompt for prompt in fake.prompts())
+
+
+def test_a_question_between_the_status_and_end_reads_sends_nothing(tracker: Tracker, host: Host,
+                                                                   agents: Agents, continues: int,
+                                                                   monkeypatch: pytest.MonkeyPatch):
+    # The read of the last end takes a moment: the user replies meanwhile, and the reply's turn ends
+    # asking, so the end read answers the question's own while the status read before it is the quiet
+    # one's. Only the status read again under the lock still says the task moved on.
+    # red-first: exempt pins the status compare the code already had; without it this case fails
+    reading, read = threading.Event(), threading.Event()
+    real_activity = acp.activity
+    first = True
+
+    def activity(project: Path, bead: str) -> list[dict]:
+        nonlocal first
+        reading.set()
+        if first:
+            first = False
+            assert read.wait(5), "the test let the read go on"
+        return real_activity(project, bead)
+
+    monkeypatch.setattr(acp, "activity", activity)
+    bead = tracker.bd.create("REPORT progress")
+    agents.fakes[bead] = FakeAgent(session=f"sess-{bead}", turns={
+        "REPORT": _said("Half of it is done."),
+        "QUERY": _said("Which way should I take?"),
+    })
+    assert act.step(tracker.project, "start", bead).done
+    fake = agents.fakes[bead]
+
+    agents.until("the quiet end's check is reading the last end", reading.is_set)
+    replied = act.reply(tracker.project, bead, "QUERY which way?")
+    assert replied["done"] and replied["agentConnected"]
+    agents.until("the reply is prompted", lambda: len(fake.prompts()) == 2)
+    agents.until("the reply's turn ends asking", lambda: agents.status(bead) == {"status": "idle", "asks": True})
+    read.set()
+
+    # The status judged was before the question; the end judged is the question's own: nothing is sent.
+    end = time.monotonic() + 0.5
+    while time.monotonic() < end and len(fake.prompts()) == 2:
+        time.sleep(0.01)
+    assert len(fake.prompts()) == 2
+    assert all(act.autocontinue.AUTO_CONTINUE_TEXT not in prompt for prompt in fake.prompts())
+
+
+def test_a_task_closed_during_the_pull_check_gets_nothing(tracker: Tracker, host: Host, agents: Agents,
+                                                          continues: int, monkeypatch: pytest.MonkeyPatch):
+    # gh's answer takes a moment: the task is closed in the tracker meanwhile.
+    asking, answer = threading.Event(), threading.Event()
+    real_now = pulls.now
+
+    def now(project: Path) -> dict | None:
+        asking.set()
+        assert answer.wait(5), "the test let gh go on"
+        return real_now(project)
+
+    monkeypatch.setattr(pulls, "now", now)
+    bead = tracker.bd.create("REPORT progress")
+    agents.fakes[bead] = FakeAgent(session=f"sess-{bead}", turns={"REPORT": _said("Half of it is done.")})
+    assert act.step(tracker.project, "start", bead).done
+    fake = agents.fakes[bead]
+
+    agents.until("the quiet end's check is asking gh", asking.is_set)
+    assert tracker.bd.run(["bd", "close", bead, "--reason", "done"]) == 0
+    answer.set()
+
+    # The task was live when the check began but is closed now: nothing is sent after all.
+    end = time.monotonic() + 0.5
+    while time.monotonic() < end and len(fake.prompts()) == 1:
+        time.sleep(0.01)
+    assert len(fake.prompts()) == 1
+    assert act.autocontinue.AUTO_CONTINUE_TEXT not in "".join(fake.prompts())
+
+
 def test_a_reply_starts_the_count_again(tracker: Tracker, host: Host, agents: Agents,
                                         monkeypatch: pytest.MonkeyPatch):
     monkeypatch.setattr(act.autocontinue, "AUTO_CONTINUES", 2)
@@ -277,21 +397,30 @@ def test_a_reviewer_is_never_continued(tracker: Tracker, host: Host, agents: Age
 
 def test_no_answer_from_gh_continues_nothing(tracker: Tracker, host: Host, agents: Agents,
                                              continues: int, monkeypatch: pytest.MonkeyPatch):
+    # gh itself gives no answer: pulls.now reads that as None, never as an empty list, so an end
+    # judged on a question gh did not answer sends nothing. pulls.now itself runs as written; only
+    # _gh is told to fail, and the wait is what `asked` is for.
+    # red-first: exempt pins the no-answer rule the code already had; only the patched seam moved
+    monkeypatch.setattr(pulls, "_gh", lambda project: None)
+    asked = threading.Event()
+    real_now = pulls.now
+
+    def now(project: Path) -> dict | None:
+        asked.set()
+        return real_now(project)
+
+    monkeypatch.setattr(pulls, "now", now)
     bead = tracker.bd.create("REPORT progress")
     agents.fakes[bead] = FakeAgent(session=f"sess-{bead}", turns={"REPORT": _said("Half of it is done.")})
     assert act.step(tracker.project, "start", bead).done
     fake = agents.fakes[bead]
-    asked = threading.Event()
-
-    def now(project: Path) -> None:
-        asked.set()
-        return None
-
-    monkeypatch.setattr(pulls, "now", now)
 
     agents.until("the turn's end asked the pull requests", asked.is_set)
     agents.until("the board shows Needs you", lambda: shown(tracker.project, bead) == "needs_you")
 
+    end = time.monotonic() + 0.5
+    while time.monotonic() < end and len(fake.prompts()) == 1:
+        time.sleep(0.01)
     assert len(fake.prompts()) == 1
 
 
