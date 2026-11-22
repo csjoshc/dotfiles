@@ -10,6 +10,8 @@ import unittest
 import uuid
 from pathlib import Path
 
+from wezterm_support import NO_WATCH
+
 WEZ = Path(__file__).resolve().parents[1]
 DISTRO = os.environ.get("WEZTERM_WSL_DISTRO", "Ubuntu-24.04")
 WSL = ["wsl.exe", "--distribution", DISTRO, "--exec"]
@@ -40,7 +42,7 @@ class WindowsTmuxTests(unittest.TestCase):
             env.pop("WEZTERM_FRONTEND", None)
             if frontend:
                 env["WEZTERM_FRONTEND"] = frontend
-            result = subprocess.run([binary, "--config-file", str(wrapper), "show-keys", "--lua"],
+            result = subprocess.run([binary, "--config-file", str(wrapper), *NO_WATCH, "show-keys", "--lua"],
                                     env=env, capture_output=True, encoding="utf-8", timeout=30)
             self.assertEqual(result.returncode, 0, result.stderr)
             self.assertNotIn("ERROR", result.stderr)
