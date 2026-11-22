@@ -13,7 +13,8 @@ import time
 
 import fixture_upstream
 import pytest
-from avlib import content, core, deliver, kinds, proxy, registry, server, subjects, threads, transport
+from avlib import content, core, deliver, kinds, proxy, registry, subjects, threads, transport
+from avlib.routes import common
 from fixture_upstream import Answer
 from opened import frame_host, open_page
 
@@ -142,7 +143,7 @@ def test_an_app_that_closes_its_connection_after_the_answer_is_still_proxied(ser
 
 def test_a_client_file_under_the_reserved_prefix_is_avs_on_an_app_page(servers, upstream):
     app = open_app(upstream.origin)
-    files = {f"{content.PREFIX}{file.name}": file.read_bytes() for file in server.CLIENT.glob("*.js")}
+    files = {f"{content.PREFIX}{file.name}": file.read_bytes() for file in common.CLIENT.glob("*.js")}
     # The script the bridge tag names is one of them.
     assert any(f'src="{path}"'.encode() in content.BRIDGE_TAG for path in files)
     for path, own in files.items():

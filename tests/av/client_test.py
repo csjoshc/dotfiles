@@ -407,7 +407,7 @@ def test_a_bridge_message_of_the_wrong_shape_or_over_a_cap_is_dropped(answers):
     assert dict(zip(dropped, checked[len(passed) :], strict=True)) == dict.fromkeys(dropped)
 
 
-# What a board's page carries for a press: the caps of its fields, and the verbs the server runs (act.py).
+# What a board's page carries for a press: the caps of its fields, and the verbs the server runs (act/__init__.py).
 FIXES = ["close", "reclaim", "release", "stop", "resume"]
 STEPS = {"verbs": [*FIXES, "allow", "deny"], "caps": {"verb": 16, "bead": 200, "detail": 2048, "request": 200}}
 # What the shell of a board takes a press by: those caps, and every verb a button may hold, a step's or the merge.
@@ -627,6 +627,47 @@ def test_a_checked_message_becomes_the_request_the_comment_box_is_about(answers)
             "kind": "element",
             "args": {"tag": "button", "text": "Save changes", "role": "button", "path": "main > form#profile > button#save"},
         },
+    ]
+
+
+def test_the_lines_blocks_span_together_are_named_as_a_comment_carries_them(answers):
+    # A block's place in its file is cmark-gfm's `data-sourcepos`: <line>:<column>-<line>:<column>.
+    blocks = [
+        ["3:1-4:12"],  # one paragraph written on two lines
+        ["1:1-1:3"],  # a heading
+        ["3:1-4:12", "9:1-11:3"],  # from a paragraph to the code block after it
+        ["7:1-8:0"],  # the last item of a list: it ends before line 8 begins
+        # A footnote is shown at the end of the page and written higher in the file: the lines run from
+        # the block that starts first to the one that ends last, whatever order the page shows them in.
+        ["7:1-7:10", "5:7-5:20"],
+        ["1:1-1:6", "3:1-3:27", "7:1-7:10", "5:7-5:20"],
+        ["1:1-1:3", None, "not a place"],  # what is no place is left out
+        [None, "the start", "3:1"],
+        [],
+    ]
+    assert answers("sourceLines", [[given] for given in blocks]) == [
+        "3-4",
+        "1",
+        "3-11",
+        "7",
+        "5-7",
+        "1-7",
+        "1",
+        "",
+        "",
+    ]
+
+
+def test_only_a_docs_own_capture_names_the_lines_a_comment_is_about(answers):
+    # A doc's shell reads the lines after its message is checked. A framed page has no source lines, and
+    # whatever its message says of them is dropped with the rest that is not of its shape.
+    [from_a_frame] = answers("bridgeMessage", [[{**SELECTED, "lines": "1-9"}, ARGS]])
+    passage = {"selection": "the passage", "prefix": "before ", "suffix": " after"}
+    asked = [from_a_frame, {**SELECTED, "lines": "3-4"}, {**SELECTED, "lines": ""}]
+    assert answers("requestFor", [[message] for message in asked]) == [
+        {"kind": "comment", "args": passage},
+        {"kind": "comment", "args": {**passage, "lines": "3-4"}},
+        {"kind": "comment", "args": passage},
     ]
 
 

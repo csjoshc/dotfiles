@@ -30,10 +30,13 @@ repos:
         language: python
         types: [python]
       - id: complexity-ratchet
-        name: cyclomatic complexity (no increase above 10)
-        entry: python -B skills/hooks/complexity_ratchet.py
+        name: cyclomatic complexity (no increase above 10) and module length (no growth past 600 lines)
+        # The line limit sits on this entry, not in pyproject.toml: every test unit reads that file,
+        # so a change to the limit there would rerun them all.
+        entry: python -B skills/hooks/complexity_ratchet.py --max-lines 600 --lines-path 'av/avlib/*.py'
         language: python
         types: [python]
+        require_serial: true
       - id: coupling
         name: coupling (no new loop between top-level folders, or between files inside one)
         # Fails a staged change that puts two folders on a loop they were not on: a new link where the

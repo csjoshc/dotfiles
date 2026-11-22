@@ -1,5 +1,5 @@
 """av/runtime.py: the ACP adapters checked and installed at their pins, and the server's venv made with uv, with
-npm and uv stood in for. Pure."""
+npm and uv stood in for. Pure. What install and check do for the board client is in av_runtime_web_test.py."""
 
 import json
 import re
@@ -18,8 +18,18 @@ LOCKED = re.search(r'name = "cryptography"\nversion = "([^"]+)"', (PINS.parents[
 
 @pytest.fixture()
 def npm(tmp_path, monkeypatch):
-    """A runtime under tmp_path and an npm that installs each package of the lock at its locked version."""
+    """A runtime under tmp_path and an npm that installs each package of the lock at its locked version. The
+    board client's packages go under tmp_path too, and its build writes a manifest and entry."""
     monkeypatch.setattr(runtime, "home", lambda: tmp_path / "acp")
+    monkeypatch.setattr(runtime, "web_home", lambda: tmp_path / "web")
+    def node(args, cwd):
+        out = Path(args[args.index("--outDir") + 1])
+        (out / ".vite").mkdir()
+        (out / ".vite/manifest.json").write_text(json.dumps({"src/main.jsx": {"isEntry": True, "file": "main.js"}}))
+        (out / "main.js").touch()
+        return 0, ""
+
+    monkeypatch.setattr(runtime, "_node", node)
     runs = []
 
     def ci(args, cwd):
@@ -46,6 +56,7 @@ def uv(tmp_path, monkeypatch):
         venv = Path(env["UV_PROJECT_ENVIRONMENT"])
         (venv / "bin").mkdir(parents=True, exist_ok=True)
         (venv / "bin" / "python").write_text("")
+        (venv / "pyvenv.cfg").write_text(f"version_info = {runtime._tooling().VERSION}.0\n")
         (venv / "lib" / f"python{runtime._tooling().VERSION}" / "site-packages" / f"cryptography-{LOCKED}.dist-info").mkdir(parents=True)
         return 0, ""
 
@@ -58,9 +69,11 @@ def test_the_adapters_are_checked_and_installed_at_their_pins(npm, uv, tmp_path,
     assert [line.split()[:2] for line in capsys.readouterr().out.splitlines()][:2] == [["MISSING", name] for name in sorted(ADAPTERS)]
 
     assert runtime.main(["--install"]) == 0
-    assert [line.split()[0] for line in capsys.readouterr().out.splitlines()] == ["ok", "ok", "ok"]
-    [(args, cwd)] = npm
+    assert [line.split()[0] for line in capsys.readouterr().out.splitlines()] == ["ok", "ok", "ok", "ok"]
+    # The adapters first, then the board client's packages the same way.
+    [(args, cwd), web] = npm
     assert args[0] == "ci" and "--ignore-scripts" in args and cwd == tmp_path / "acp"
+    assert web == (args, tmp_path / "web")
     assert (cwd / "package-lock.json").read_bytes() == (PINS / "package-lock.json").read_bytes()
 
     codex = tmp_path / "acp" / "node_modules" / "@agentclientprotocol" / "codex-acp" / "package.json"
@@ -95,7 +108,7 @@ def test_the_server_venv_is_checked_and_installed_with_uv(npm, uv, tmp_path, cap
     site = tmp_path / "venv" / "lib" / f"python{runtime._tooling().VERSION}" / "site-packages"
     (site / f"cryptography-{LOCKED}.dist-info").rename(site / "cryptography-1.0.dist-info")
     assert runtime.main(["--check"]) == 1
-    assert f"DRIFT av server venv: cryptography 1.0 for Python {runtime._tooling().VERSION}, pinned {LOCKED}" in capsys.readouterr().out
+    assert f"DRIFT av server venv: cryptography 1.0 for tooling Python, pinned {LOCKED}" in capsys.readouterr().out
 
 
 def test_the_adapter_pins_are_exact_and_locked():
@@ -107,3 +120,14 @@ def test_the_adapter_pins_are_exact_and_locked():
     assert lock["packages"][""]["dependencies"] == pins
     for name, version in pins.items():
         assert lock["packages"][f"node_modules/{name}"]["version"] == version
+
+
+def test_linux_runtime_accepts_the_supported_distro_python(npm, uv, tmp_path, monkeypatch, capsys):
+    assert runtime.main(["--install"]) == 0
+    capsys.readouterr()
+    venv = tmp_path / "venv"
+    (venv / "lib" / f"python{runtime._tooling().VERSION}").rename(venv / "lib" / "python3.14")
+    (venv / "pyvenv.cfg").write_text("version_info = 3.14.0\n")
+    monkeypatch.setattr(runtime.sys, "platform", "linux")
+    assert runtime.main(["--check"]) == 0
+    assert "DRIFT" not in capsys.readouterr().out

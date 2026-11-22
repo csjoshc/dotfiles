@@ -1,5 +1,6 @@
 """Markdown rendering via cmark-gfm (Brewfile). Raw HTML stays escaped — a rendered
-doc can be read by the agent's audience but its markup never runs in the page."""
+doc can be read by the agent's audience but its markup never runs in the page. Each block says which
+lines of the file it is from (`data-sourcepos`), and a comment on it names them (av/client/capture.js)."""
 
 from __future__ import annotations
 
@@ -22,13 +23,17 @@ def kind_of(path: Path) -> str:
 
 
 def render_markdown(path: Path) -> str:
+    return render_bytes(path.read_bytes())
+
+
+def render_bytes(text: bytes) -> str:
     cmark = shutil.which("cmark-gfm")
     if not cmark:
         raise RuntimeError("cmark-gfm not found (brew install cmark-gfm on the Mac, apt install cmark-gfm on Linux)")
-    args = [cmark, *(x for e in EXTENSIONS for x in ("-e", e))]
-    text = path.read_bytes()
+    args = [cmark, "--sourcepos", *(x for e in EXTENSIONS for x in ("-e", e))]
     if front := FRONT_MATTER.match(text):
         # A fence longer than any run of backticks in the block, so none of them can close it.
         fence = b"`" * max([3, *(len(run) + 1 for run in re.findall(rb"`+", front[1]))])
-        text = b"%s yaml\n%s%s\n\n%s" % (fence, front[1], fence, text[front.end():])
+        # The block takes the lines the front matter had, so every line after it keeps its number.
+        text = b"%s yaml\n%s%s\n%s" % (fence, front[1], fence, text[front.end():])
     return subprocess.run(args, input=text, capture_output=True, check=True).stdout.decode()

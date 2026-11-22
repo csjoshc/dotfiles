@@ -4,7 +4,9 @@
    "id": "av",
    "title": "agent view: markdown/HTML pages that talk back to agent sessions",
    "platforms": [
-    "mac"
+    "linux",
+    "mac",
+    "wsl"
    ],
    "owns": [
     "av/**"
@@ -19,13 +21,17 @@
   },
   {
    "id": "av-runtime",
-   "title": "av's runtime outside the repo: the ACP adapters for Codex and Claude Code at their pins",
+   "title": "av's runtime outside the repo: the ACP adapters for Codex and Claude Code at their pins, and the board client built from av/web",
    "platforms": [
-    "mac"
+    "linux",
+    "mac",
+    "wsl"
    ],
    "owns": [
     "av/acp/**",
-    "av/runtime.py"
+    "av/client/**",
+    "av/runtime.py",
+    "av/web/**"
    ],
    "check": [
     "python3",

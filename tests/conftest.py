@@ -6,7 +6,6 @@ from collections.abc import Callable
 from pathlib import Path
 
 import pytest
-from shared_tree import built_once
 
 
 @pytest.fixture(autouse=True, scope="session")
@@ -26,6 +25,9 @@ def build_once(tmp_path_factory: pytest.TempPathFactory) -> Callable[[str, Calla
 
     Session scope alone builds once per worker, so a costly tree its cases spread over would be built N times.
     """
+    # Native Windows collection does not need the Unix-only shared-tree lock.
+    from shared_tree import built_once
+
     base = tmp_path_factory.getbasetemp()
     # Under xdist each worker's basetemp is a child of the run's.
     shared = base.parent if os.environ.get("PYTEST_XDIST_WORKER") else base
