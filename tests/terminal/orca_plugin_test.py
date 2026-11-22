@@ -67,7 +67,9 @@ def test_each_chord_types_the_bytes_wezterms_own_key_table_sends(tmp_path):
     """Not the reference this plugin is generated from: the key table WezTerm resolves from the repo's
     config in Herdr mode, with no file of the caller's home in it."""
     env = {"HOME": str(tmp_path), "PATH": "/usr/bin:/bin", "WEZTERM_FRONTEND": "herdr"}
-    argv = [WEZTERM, "--config-file", str(ROOT / "wezterm/wezterm.lua"), "show-keys", "--lua"]
+    # A one-shot run starts no config watcher: that blocks for seconds when fseventsd is busy.
+    argv = [WEZTERM, "--config-file", str(ROOT / "wezterm/wezterm.lua"),
+            "--config", "automatically_reload_config=false", "show-keys", "--lua"]
     done = subprocess.run(argv, capture_output=True, text=True, timeout=45, env=env)
     assert done.returncode == 0, done.stderr[-500:]
     names = {"SUPER": "Cmd", "SHIFT": "Shift", "ALT": "Alt", "CTRL": "Ctrl"}
