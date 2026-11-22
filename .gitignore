@@ -13,6 +13,10 @@ __pycache__/
 .ruff_cache/
 wezterm/local.lua
 
+# The board client's packages and build, left by an npm install or vite build run by hand in av/web
+av/web/node_modules/
+av/web/dist/
+
 # Skills repo local files
 skills/__pycache__/
 skills/*.pyc

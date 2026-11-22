@@ -9,8 +9,9 @@ here=$(cd "$(dirname "$0")/.." && pwd)
 bin=/Applications/WezTerm.app/Contents/MacOS/wezterm
 RUNS=6
 
+# A one-shot run starts no config watcher: that blocks for seconds when fseventsd is busy.
 ids() {
-	"$bin" --config-file "$here/wezterm.lua" show-keys --key-table broadcast 2>/dev/null |
+	"$bin" --config-file "$here/wezterm.lua" --config automatically_reload_config=false show-keys --key-table broadcast 2>/dev/null |
 		sed -nE 's/^[[:space:]]+(SHIFT[[:space:]]+)?(Minus|Equal|LeftBracket|RightBracket|Backslash|Semicolon|Quote|Comma|Period|Slash|Grave|Space) \(Physical\).*user-defined-([0-9]+).*/\1\2 \3/p' |
 		tr -s ' ' | sort
 }
