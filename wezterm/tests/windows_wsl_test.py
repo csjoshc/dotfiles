@@ -16,6 +16,8 @@ import sys
 import tempfile
 from pathlib import Path
 
+from wezterm_support import NO_WATCH
+
 DISTRO = os.environ.get("WEZTERM_WSL_DISTRO", "Ubuntu-24.04")
 # Plain Ctrl chords the shell and TUIs need; no effective binding may take them.
 CTRL_PASSTHROUGH = ["a", "c", "d", "e", "f", "h", "t", "v", "w", "z", "=", "-", "0", "LeftArrow", "RightArrow"]
@@ -34,7 +36,7 @@ def find_binary() -> Path:
 def ctrl_failures(binary: Path, config_dir: Path, env: dict[str, str]) -> list[str]:
     """Load the production config natively and check its effective key table, defaults included."""
     result = subprocess.run(
-        [str(binary), "--config-file", str(config_dir / "wezterm.lua"), "show-keys", "--lua"],
+        [str(binary), "--config-file", str(config_dir / "wezterm.lua"), *NO_WATCH, "show-keys", "--lua"],
         env=env, capture_output=True, encoding="utf-8", errors="replace", timeout=60, check=False,
     )
     # WezTerm falls back to defaults and exits zero after a config error.
@@ -431,7 +433,7 @@ subprocess.run(['git','-C',str(p),'-c','user.name=Acceptance','-c',
             harness = temp / "observer.lua"
             harness.write_text(HARNESS, encoding="utf-8", newline="\n")
             result = subprocess.run(
-                [str(binary), "--config-file", str(harness), "show-keys", "--lua"],
+                [str(binary), "--config-file", str(harness), *NO_WATCH, "show-keys", "--lua"],
                 env=env, capture_output=True, encoding="utf-8", errors="replace",
                 timeout=180, check=False,
             )
