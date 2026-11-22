@@ -8,7 +8,7 @@ import unittest
 from pathlib import Path
 
 import pytest
-from wezterm_support import WEZ, WEZTERM, show_keys
+from wezterm_support import NO_WATCH, WEZ, WEZTERM, show_keys
 
 
 @unittest.skipUnless(Path(WEZTERM).exists() or shutil.which("wezterm"), "WezTerm not installed")
@@ -27,7 +27,7 @@ return {{}}
             env.update(HOME=directory, XDG_CONFIG_HOME=str(config / "config"),
                        XDG_STATE_HOME=str(config / "state"), WEZTERM_FRONTEND="herdr")
             result = subprocess.run(
-                [WEZTERM, "--config-file", str(config / "wezterm.lua"), "show-keys"],
+                [WEZTERM, "--config-file", str(config / "wezterm.lua"), *NO_WATCH, "show-keys"],
                 env=env, capture_output=True, encoding="utf-8", errors="replace", timeout=15,
             )
             return result.stdout + result.stderr
@@ -81,7 +81,7 @@ return {{}}
             env = {**os.environ, "WEZTERM_FRONTEND": "", "HOME": directory,
                    "XDG_CONFIG_HOME": str(config / "config"), "XDG_STATE_HOME": str(config / "state")}
             result = subprocess.run(
-                [WEZTERM, "--config-file", str(config / "wezterm.lua"), "show-keys"],
+                [WEZTERM, "--config-file", str(config / "wezterm.lua"), *NO_WATCH, "show-keys"],
                 env=env, capture_output=True, encoding="utf-8", errors="replace", timeout=15,
             )
             self.assertIn("SELECTED:herdr", result.stdout + result.stderr)
