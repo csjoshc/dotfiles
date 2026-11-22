@@ -19,10 +19,17 @@ LOCKED = re.search(r'name = "cryptography"\nversion = "([^"]+)"', (PINS.parents[
 @pytest.fixture()
 def npm(tmp_path, monkeypatch):
     """A runtime under tmp_path and an npm that installs each package of the lock at its locked version. The
-    board client's packages go under tmp_path too, and its build is a node that builds nothing."""
+    board client's packages go under tmp_path too, and its build writes a manifest and entry."""
     monkeypatch.setattr(runtime, "home", lambda: tmp_path / "acp")
     monkeypatch.setattr(runtime, "web_home", lambda: tmp_path / "web")
-    monkeypatch.setattr(runtime, "_node", lambda args, cwd: (0, ""))
+    def node(args, cwd):
+        out = Path(args[args.index("--outDir") + 1])
+        (out / ".vite").mkdir()
+        (out / ".vite/manifest.json").write_text(json.dumps({"src/main.jsx": {"isEntry": True, "file": "main.js"}}))
+        (out / "main.js").touch()
+        return 0, ""
+
+    monkeypatch.setattr(runtime, "_node", node)
     runs = []
 
     def ci(args, cwd):
