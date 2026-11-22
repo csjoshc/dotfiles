@@ -1,0 +1,184 @@
+"""What the three listeners share: the handler base and its count of requests in flight, the version
+of the code this process runs, the page client's files, the reads and checks every listener makes of a
+request (its body, its Host, whether a page's own shell posted it), the address a frame loads from, the
+files a listener may serve, and the theme.
+
+`_FLYING` is rebound by `_flight`, so code outside this module reads the count as `common._FLYING`: a
+`from` import would keep the number it held at import. `CLIENT` is read as `common.CLIENT` too, since
+a test replaces it here. It imports no other routes module.
+"""
+
+from __future__ import annotations
+
+import io
+import json
+import threading
+import urllib.parse
+from http.server import BaseHTTPRequestHandler
+from pathlib import Path
+from typing import Any, cast
+
+from avlib import content, core, kinds, proxy, restart
+
+# The version of the code this process runs: read once, here, as the code is loaded.
+VERSION = restart.version()
+
+# The page client: plain files, served as they are under /p/<signed>/client/ on the shell port and
+# under content.PREFIX on the content port.
+CLIENT = Path(__file__).resolve().parents[2] / "client"
+
+MIME = {
+    ".png": "image/png",
+    ".jpg": "image/jpeg",
+    ".jpeg": "image/jpeg",
+    ".gif": "image/gif",
+    ".svg": "image/svg+xml",
+    ".css": "text/css",
+    ".js": "text/javascript",
+    ".json": "application/json",
+    ".webp": "image/webp",
+}
+
+
+def _file_in(root: Path, rel: str) -> Path | None:
+    """The file a URL path names under `root`, for every listener that serves files: it must resolve
+    to inside the root, so a symlink that leaves it is refused, be a file, and have no dot-file in its path."""
+    target = (root / urllib.parse.unquote(rel)).resolve()
+    if not str(target).startswith(str(root.resolve()) + "/") or not target.is_file():
+        return None
+    if any(part.startswith(".") for part in target.relative_to(root.resolve()).parts):
+        return None
+    return target
+
+
+# Bytes of a POST body read into memory: a full turn of full-length requests in four-byte characters, and
+# room for their arguments.
+BODY_CAP = 4 * kinds.TURN_CAP * kinds.TEXT_CAP * 2
+
+
+def _body(handler: BaseHTTPRequestHandler) -> dict[str, Any]:
+    """The JSON object a POST carries; no body reads as an empty one. A list, a string or a number is
+    refused here, where both origins read a body, so no handler indexes a value that is not an object."""
+    length = int(handler.headers.get("Content-Length") or 0)
+    if not length:
+        return {}
+    if not 0 < length <= BODY_CAP:
+        raise ValueError(f"a body holds at most {BODY_CAP} bytes")
+    body = json.loads(handler.rfile.read(length))
+    if not isinstance(body, dict):
+        raise ValueError("the body must be a JSON object")
+    return body
+
+
+def _host_ok(handler: BaseHTTPRequestHandler, port: int) -> bool:
+    return handler.headers.get("Host", "") == f"{core.HOST}:{port}"
+
+
+def _frame_address(signed: str, at: str) -> str:
+    """Where the shell of a framed page loads its frame from: the path `at` on the content port, under
+    the page's own hostname. For an HTML page that is its file, for an app the route it was opened at.
+    The same hostname keeps the page's cookies with it; the other port puts the frame on another
+    origin than its shell, so it cannot script the shell or post as it."""
+    page_id = signed.rpartition(".")[0]
+    return f"http://{content.hostname(page_id)}:{core.content_port()}{at}"
+
+
+def _from_its_shell(handler: BaseHTTPRequestHandler) -> bool:
+    """Whether a POST to a page's filing, step, merge or theme endpoint is one the page's own shell made.
+    Page.do_POST asks after the Host header was found to be the shell's own, so the shell's origin is
+    http://<that host>.
+    A browser sets Origin and Sec-Fetch-Site itself, and no script can change them: a page in a frame,
+    on the shell's hostname but another port, sends another Origin and `same-site`. A form or a beacon
+    can post to another origin unasked, but never as JSON. A missing header is a refusal, not a pass."""
+    headers = handler.headers
+    return (
+        headers.get_content_type() == "application/json"
+        and headers.get("Origin") == f"http://{headers.get('Host')}"
+        and headers.get("Sec-Fetch-Site") == "same-origin"
+    )
+
+
+# The theme the user chose with the panel's toggle, for every page: one word in a file of the state
+# directory. A doc is on 127.0.0.1 and each HTML page or app on a hostname of its own, so no store of
+# the browser is shared by all of them, and the server, which serves every shell, holds the choice.
+THEMES = ("light", "dark")
+
+
+def theme_path() -> Path:
+    return core.state_dir() / "theme"
+
+
+def theme() -> str:
+    """The chosen theme, light or dark, or "" when none is: no file, or one that holds anything else."""
+    try:
+        held = theme_path().read_text().strip()
+    except (OSError, ValueError):
+        return ""
+    return held if held in THEMES else ""
+
+
+def _choose(body: dict[str, Any]) -> dict[str, Any]:
+    """Keep the theme a shell posted, for every page served from now on; "" forgets the choice. Raises
+    ValueError, having changed nothing, for anything else. No page is told: an open one takes the
+    choice at its next load."""
+    chosen = body.get("theme")
+    if chosen == "":
+        theme_path().unlink(missing_ok=True)
+    elif isinstance(chosen, str) and chosen in THEMES:
+        theme_path().write_text(chosen)
+    else:
+        raise ValueError(f'a theme is one of: {", ".join(THEMES)}, or "" for none')
+    return {"theme": chosen}
+
+
+# Requests in flight: read from their first byte, and not yet answered in full. An event stream and a
+# request forwarded to an app leave the count when they begin: they can last for hours.
+_FLYING = 0
+_FLIGHT = threading.Lock()
+
+
+def _flight(by: int) -> None:
+    global _FLYING
+    with _FLIGHT:
+        _FLYING += by
+
+
+class _Handler(BaseHTTPRequestHandler):
+    """What the three listeners share: no request log, av's marker on every answer, a refusal in
+    plain text, and the count of requests in flight."""
+
+    _counted = False
+
+    def log_message(self, *args: Any) -> None:
+        pass
+
+    def handle_one_request(self) -> None:
+        # In flight from the first byte, not from the connection: a browser opens connections it sends
+        # nothing on. Until after the last write, not the handler's return: the threads are daemons, and
+        # a process that left with one mid-answer would cut it.
+        # peek, not a read of the socket: what a client sent ahead on a kept connection is in rfile already.
+        cast(io.BufferedReader, self.rfile).peek(1)
+        self._counted = True
+        _flight(1)
+        try:
+            super().handle_one_request()
+        finally:
+            self._uncount()
+
+    def _uncount(self) -> None:
+        """Take this request out of the count: it is answered, or it is one a restart does not wait for."""
+        if self._counted:
+            self._counted = False
+            _flight(-1)
+
+    def end_headers(self) -> None:
+        # Every answer passes here, a refusal of the base class included: an app page whose upstream
+        # turns out to be a listener of av is told so by this header, and is not forwarded.
+        self.send_header(proxy.MARKER, "1")
+        super().end_headers()
+
+    def _reject(self, code: int, msg: str) -> None:
+        self.send_response(code)
+        self.send_header("Content-Type", "text/plain")
+        self.end_headers()
+        self.wfile.write(msg.encode())

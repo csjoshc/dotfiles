@@ -1,0 +1,9 @@
+{
+  "name": "av-acp-adapters",
+  "private": true,
+  "description": "The ACP adapters av runs for Codex and Claude Code, at exact versions; installed by av/runtime.py",
+  "dependencies": {
+    "@agentclientprotocol/claude-agent-acp": "0.106.0",
+    "@agentclientprotocol/codex-acp": "2.6.0"
+  }
+}

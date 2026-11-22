@@ -1,0 +1,15 @@
+diff --git a/cli/src/utils/auth-token-store.ts b/cli/src/utils/auth-token-store.ts
+index bbd55ed6b..475937a21 100644
+--- a/cli/src/utils/auth-token-store.ts
++++ b/cli/src/utils/auth-token-store.ts
+@@ -102,6 +102,10 @@ export function resolveSecretStore(params: {
+   credentialsPath: string
+ }): SecretStore | null {
+   if (storeOverride !== undefined) return storeOverride
++  // dotfiles: this build is ad-hoc signed, so each rebuild is a new program
++  // to the macOS Keychain, and the item of the build before it prompts at
++  // every start. The token stays in the owner-only credentials file.
++  return null
+   if (!params.isFreebuff) return null
+   if (getCliEnv().NODE_ENV === 'test') return null
+   // One item per credentials file, so FREEBUFF_CONFIG_DIR profiles and dev

@@ -1,5 +1,5 @@
 {
-  "_readme": "Local model tiers for qwen-38 (llm/local_llm.py). A tier names a model, a host kind (mac: unified memory; cuda: Linux/WSL with an NVIDIA GPU), the least memory it needs and the llama-server flags that place it. The largest tier a machine fits wins. Files are pinned to a revision and a sha256 so a re-uploaded repo never changes what runs; bump both together.",
+  "_readme": "Local model tiers for qwen-38 (llm/local_llm.py). Windows delegates qwen-38 to pinned native PolyStrata; cuda remains the Linux/WSL llama.cpp fallback. A tier names a model, host kind, minimum memory and llama-server placement flags. Files are pinned by revision and sha256 so a re-uploaded repo never changes what runs; bump both together.",
   "sampling": {
     "temp": 0.6,
     "top_p": 0.95,
@@ -20,6 +20,16 @@
           "sha256": "ba3a71df281cab80eb8e4e76a5544a83b5d032b5f836729c56d0613dcf3f4015"
         }
       }
+    },
+    "polystrata": {
+      "tag": "v0.1.45-poly.8",
+      "source_commit": "4de79331b49e553406860470fa3e96b5256e2e50",
+      "source_url": "https://github.com/simplexai-labs/PolyStrata/archive/refs/tags/v0.1.45-poly.8.zip",
+      "source_sha256": "562115b13befebda980c41c5e4ba8a760964368ad946c59aecbd57489f44f35e",
+      "engine_url": "https://github.com/simplexai-labs/PolyStrata/releases/download/v0.1.45-poly.8/strata-poly-windows-x64-d4ca732e5d7b9b42.zip",
+      "engine_sha256": "fd5a06424f311cf5f617bb958fddeb6ddbda6ca6fe0c01e67eb036988b4fe9f8",
+      "model_size": 14658690144,
+      "model_sha256": "0dae47840f8115d894e74c5cd1a6aca27e01feaa4f07890a50bdcf7db4c56227"
     }
   },
   "models": {

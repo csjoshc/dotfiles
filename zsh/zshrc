@@ -38,6 +38,9 @@ command -v mise >/dev/null && eval "$(mise activate zsh)"
 # yanked within days. An npm without min-release-age ignores it. Override per command.
 export NPM_CONFIG_MIN_RELEASE_AGE="${NPM_CONFIG_MIN_RELEASE_AGE:-7}"
 export UV_EXCLUDE_NEWER="${UV_EXCLUDE_NEWER:-1 week}"
+# modern-web-guidance (the ui skill's guide CLI) sends each search query to Google unless this is set;
+# other tools that read the same generic name opt out too.
+export DISABLE_TELEMETRY=1
 # Claude Code skips transcripts when launched under another Claude session; keep them always.
 export CLAUDE_CODE_FORCE_SESSION_PERSISTENCE=1
 

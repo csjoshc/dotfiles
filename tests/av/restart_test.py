@@ -17,7 +17,7 @@ from pathlib import Path
 import pytest
 from avlib import core, restart
 
-# Every test but the first starts servers and waits on them.
+# Every test but the first three starts servers and waits on them.
 pytestmark = pytest.mark.slow
 
 REPO = Path(__file__).resolve().parents[2]
@@ -127,6 +127,35 @@ def copy(tmp_path, held_ports):
     made.stop()
 
 
+def test_a_running_turn_holds_a_restart_back(tmp_path, monkeypatch):
+    # In this process: the code on disk is said to have changed, and the next process's start is recorded.
+    from avlib import acp, server
+    from fake_acp import FakeAgent
+
+    fake = FakeAgent()
+    monkeypatch.setattr(acp, "_spawn", fake.spawn)
+    monkeypatch.setattr(server, "_REFUSED", None)
+    monkeypatch.setattr(server.restart, "on_disk", lambda: "changed")
+    started: list[int] = []
+    def start(listening):
+        started.append(1)
+        return "not started by the test"
+
+    monkeypatch.setattr(server.restart, "start", start)
+    try:
+        acp.start(tmp_path, "p-1", tmp_path, "WAIT on the tests", "devin")
+        until("the turn runs", lambda: acp.in_flight() == 1)
+        server.restart_when_idle(0.1)
+        assert started == []
+
+        fake.release()
+        until("the turn ends", lambda: acp.in_flight() == 0)
+        server.restart_when_idle(0.1)
+        assert started == [1]
+    finally:
+        acp.end_all(0.5)
+
+
 def test_the_code_version_follows_the_content_of_the_servers_code(tmp_path):
     av = tmp_path / "av"
     shutil.copytree(REPO / "av", av, ignore=shutil.ignore_patterns("__pycache__"))
@@ -148,6 +177,19 @@ def test_the_code_version_follows_the_content_of_the_servers_code(tmp_path):
     one.write_bytes(two.read_bytes())
     two.write_bytes(held)
     assert restart.version(av) not in seen
+
+
+@pytest.mark.pure
+def test_a_change_in_a_package_of_avlib_is_a_new_version(tmp_path):
+    av = tmp_path / "av"
+    shutil.copytree(REPO / "av", av, ignore=shutil.ignore_patterns("__pycache__"))
+    mod = av / "avlib" / "pkg" / "mod.py"
+    mod.parent.mkdir()
+    (mod.parent / "__init__.py").write_text("")
+    mod.write_text("HELD = 1\n")
+    before = restart.version(av)
+    mod.write_text("HELD = 2\n")
+    assert restart.version(av) != before
 
 
 
@@ -319,3 +361,147 @@ def test_stop_after_a_restart_stops_the_process_that_serves(copy):
     until("the process that served is gone", lambda: not alive(serving))
     assert copy.version() is None and copy.processes() == []
     assert subprocess.run([*av, "status"], capture_output=True, text=True).stdout == "stopped\n"
+
+
+# --- the agents a handover leaves to the next process, in this process ---------------------------------
+
+IDLE = {"status": "idle"}
+
+
+class Tasks:
+    """Tasks of one project, each with a fake agent of its own (fake_acp.py), found by the worktree it is
+    started in. This process is the av server, on both sides of a handover."""
+
+    def __init__(self, project: Path, monkeypatch) -> None:
+        from avlib import acp
+
+        self.project = project
+        self.fakes: dict = {}
+        self.worktrees: dict[str, Path] = {}
+        self._by_cwd: dict = {}
+        monkeypatch.setattr(acp, "_spawn", lambda row, cwd: self._by_cwd[str(cwd)].spawn(row, cwd))
+
+    def start(self, bead: str, fake) -> None:
+        """Start the task's agent on a brief, and wait until it is idle: between turns, as at a handover."""
+        from avlib import acp
+
+        worktree = self.project / ".worktrees" / bead
+        worktree.mkdir(parents=True)
+        self.fakes[bead], self.worktrees[bead], self._by_cwd[str(worktree)] = fake, worktree, fake
+        acp.start(self.project, bead, worktree, f"brief {bead}", "devin")
+        until(f"{bead} is idle", lambda: self.statuses().get(bead) == IDLE)
+
+    def statuses(self) -> dict:
+        from avlib import acp
+
+        return acp.statuses(self.project)
+
+
+@pytest.fixture()
+def tasks(tmp_path, monkeypatch):
+    from avlib import acp, server
+    from avlib.routes import board_posts
+
+    monkeypatch.setattr(acp, "_HOST", True)
+    monkeypatch.setattr(server, "_RETIRED", threading.Event())
+    monkeypatch.setattr(board_posts, "board_changed", lambda project: None)
+    yield Tasks(tmp_path / "repo", monkeypatch)
+    acp.end_all(0.5)
+
+
+def record() -> Path:
+    from avlib import server
+
+    return core.state_dir() / server.RECORD
+
+
+def test_a_restart_reattaches_live_agents(tasks):
+    from avlib import server
+    from fake_acp import FakeAgent
+
+    for n in (1, 2):
+        tasks.start(f"p-{n}", FakeAgent(session=f"sess-{n}"))
+    # The next process serves before the old one has left, and waits for what that one held.
+    waiting = threading.Thread(target=server.reattach_agents, args=(SOON,))
+    waiting.start()
+    time.sleep(0.2)
+    assert [len(fake.spawned) for fake in tasks.fakes.values()] == [1, 1]
+
+    server._RETIRED.set()  # the restart handed over
+    server.leave()
+    waiting.join(SOON)
+
+    assert not waiting.is_alive() and not record().exists()
+    assert tasks.statuses() == {"p-1": IDLE, "p-2": IDLE}
+    for n, fake in enumerate(tasks.fakes.values(), 1):
+        assert fake.spawned[0][0].ended.is_set() and fake.spawned[1][0].poll() is None
+        assert fake.methods()[-2:] == ["initialize", "session/resume"]
+        assert dict(fake.seen)["session/resume"]["sessionId"] == f"sess-{n}"
+        assert fake.prompts() == [f"brief p-{n}"]
+
+
+def test_a_session_that_cannot_reattach_shows_stopped_with_the_reason(tasks, capsys):
+    from avlib import server
+    from fake_acp import FakeAgent
+
+    tasks.start("p-1", FakeAgent(session="sess-1"))
+    tasks.start("p-2", FakeAgent(session="sess-2", resume=False, load=False))
+    tasks.start("p-3", FakeAgent(session="sess-3"))
+    server._RETIRED.set()
+    server.leave()
+    shutil.rmtree(tasks.worktrees["p-3"])  # removed between the two processes
+
+    server.reattach_agents(0)
+
+    assert tasks.statuses() == {"p-1": IDLE}
+    assert len(tasks.fakes["p-3"].spawned) == 1 and tasks.fakes["p-2"].prompts() == ["brief p-2"]
+    said = {bead: line for line in capsys.readouterr().out.splitlines() for bead in ("p-1", "p-2", "p-3") if bead in line}
+    assert set(said) == {"p-2", "p-3"}
+    assert "cannot continue a conversation" in said["p-2"] and "Stopped" in said["p-2"]
+    assert f"its worktree {tasks.worktrees['p-3']} is gone" in said["p-3"] and "Stopped" in said["p-3"]
+
+
+@pytest.mark.parametrize("written", ["old", "unparsed", "misshapen"])
+def test_an_old_or_broken_record_starts_no_agent(tasks, written):
+    from avlib import acp, server
+    from fake_acp import FakeAgent
+
+    tasks.start("p-1", FakeAgent(session="sess-1"))
+    [held] = acp.live()
+    acp.end_all(0.5)
+    record().write_text({
+        "old": json.dumps({"at": time.time() - restart.PATIENCE - 1, "agents": [held]}),
+        "unparsed": '{"at": ',
+        "misshapen": json.dumps({"at": time.time(), "agents": [{**held, "session": 7}]}),
+    }[written])
+
+    server.reattach_agents(0)
+
+    assert not record().exists() and tasks.statuses() == {} and len(tasks.fakes["p-1"].spawned) == 1
+
+
+def test_leaving_without_a_handover_records_nothing(tasks):
+    from avlib import server
+    from fake_acp import FakeAgent
+
+    tasks.start("p-1", FakeAgent(session="sess-1"))
+
+    server.leave()
+
+    assert not record().exists() and tasks.statuses() == {}
+    assert tasks.fakes["p-1"].process.ended.is_set()
+
+
+def test_a_new_server_process_reattaches_what_the_record_names_once_it_serves(copy, tmp_path):
+    # Across processes, with no agent started: a harness av does not know is refused before any process starts.
+    worktree = tmp_path / "repo" / ".worktrees" / "p-9"
+    worktree.mkdir(parents=True)
+    held = {"project": str(tmp_path / "repo"), "bead": "p-9", "harness": "no-such-harness", "session": "sess-9",
+            "worktree": str(worktree)}
+    record().write_text(json.dumps({"at": time.time(), "agents": [held]}))
+
+    copy.start()
+
+    until("the record is read", lambda: not record().exists())
+    until("the log names the task", lambda: "p-9 was not reattached" in copy.log.read_text())
+    assert "'no-such-harness' is no harness av starts over ACP" in copy.log.read_text()

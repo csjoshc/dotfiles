@@ -38,11 +38,15 @@ class Cli:
     def __init__(self, home: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]):
         self.home, self.monkeypatch, self.capsys = home, monkeypatch, capsys
         self.opened: list[str] = []
-        monkeypatch.setattr(av, "open_url", self.opened.append)  # the real one runs macOS `open`
+        monkeypatch.setattr(av, "open_url", self.open_url)  # the real one runs macOS `open`
         monkeypatch.setattr(av, "harness_process", lambda: None)  # the real one runs ps
         # git looks no higher than the test's own directory, wherever the runner put it: a ceiling is
         # a directory git does not go up into.
         monkeypatch.setenv("GIT_CEILING_DIRECTORIES", os.path.realpath(home.parent))
+
+    def open_url(self, url: str) -> bool:
+        self.opened.append(url)
+        return True
 
     def __call__(self, *argv: str, cwd: Path | None = None) -> tuple[int | str | None, str, str]:
         """Run `av <argv>` in `cwd`: (exit status, stdout, stderr)."""

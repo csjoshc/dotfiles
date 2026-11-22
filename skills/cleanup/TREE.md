@@ -1,0 +1,59 @@
+# cleanup tree — dependency topology
+
+`cleanup tree <scope>` prints the dependency tree of a scope — files are the
+nodes, an import, source or read edge between two of them a link — and three
+overlays on it: complexity hotspots, the tests each hub reaches, and the loops
+a reader should never find. It is a report, not a gate: it changes nothing and
+emits no `REVIEW-FINDINGS`; loop rows it surfaces are HIGH and feed the Phase 0
+table of a full audit that follows.
+
+Run it before a full audit (its hubs and uncovered leaves tell the lenses where
+to look first), or alone when the question is only "what depends on what here".
+
+## Steps
+
+1. **Graph the scope.** In this repo, `python3 -B skills/hooks/coupling.py <folder>`
+   for each top-level folder in scope (`coupling.py` with no folder prints the
+   folder-level graph; `<folder> <folder>` the links between two). Elsewhere, the
+   language's own graph: `npx madge --circular`, `pydeps`, or — for a scope of a
+   few files — edges drawn by hand from `rg '^(import|from|require|source|use)\b'`.
+   A graph that cannot be built is itself a finding: name the missing tool.
+
+2. **Read the shape.** Report: files and links against the spanning-tree
+   baseline (`links - files + 1` is how far the graph is from a tree), CCD/NCCD
+   where the tool computes them, and three node sets:
+   - **Loops** — every cycle the tool prints. A loop is always worth naming.
+   - **Hubs** — nodes reading more than three others (`reads more than three`
+     in the coupling output): the fan-outs a change propagates from.
+   - **Leaves** — files nothing else in scope reads: entry points, or orphans a
+     cleanup can question. Derive them: every file minus every link's target.
+
+3. **Complexity overlay.** `ruff check --select C901` on the scope (limit 10;
+   `radon cc -n C` where ruff is absent). Each function over the limit is a
+   hotspot node — name it with its score. In this repo the pre-commit ratchet
+   (`skills/hooks/complexity_ratchet.py`) holds every staged function at its
+   prior score, so the list is stable debt, not new growth.
+
+4. **Test blast radius.** For each hub (or each path the user named), which
+   tests read it. In this repo: `python3 -B tests/scope.py --paths <paths>` for
+   the test files, `test-impact radius` for the files whose change reruns most.
+   Elsewhere, the repo's coverage or impact map if it has one. A hub with no
+   recorded reader is HIGH: its change runs nothing.
+
+5. **Emit** one `REVIEW-PHASE-0` block — loops and uncovered hubs as their own
+   rows — followed by a prose summary of at most ten lines: the shape
+   (links vs tree), the hubs, the leaves, the hotspots, and the radius in one
+   sentence each. A `tree` run ends here: no gate, no ledger, no findings
+   block.
+
+## Example (this repo, `coupling av`)
+
+```
+files 30, links 67 (a tree has 29)
+CCD 134, balanced binary tree 124, NCCD 1.08
+reads more than three: av/avlib/server.py 15, av/av.py 12, av/avlib/deliver.py 10, av/avlib/board.py 7
+```
+
+Read: 38 links above a tree — the graph is denser than a tree but not a tangle
+(NCCD 1.08). Four hubs to watch; `tests/scope.py --paths av/avlib/server.py`
+names the suite a change to the widest one must rerun.

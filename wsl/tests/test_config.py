@@ -13,6 +13,8 @@ from typing import cast
 import pytest
 
 ROOT = Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(ROOT / "tests"))
+import mwg_stub  # noqa: E402
 
 
 class ConfigTests(unittest.TestCase):
@@ -49,6 +51,9 @@ class ConfigTests(unittest.TestCase):
         (guard / "dist/bin/cc-safety-net.js").write_text("#!/bin/sh\nexit 0\n")
         (guard / "dist/bin/cc-safety-net.js").chmod(0o755)
         (tools / "cc-safety-net").symlink_to(guard / "dist/bin/cc-safety-net.js")
+        # Answers mwg_status with the pinned version, so mwg_install never reaches npm.
+        (tools / "modern-web-guidance").write_text(f"#!/bin/sh\n{mwg_stub.body()}\n")
+        (tools / "modern-web-guidance").chmod(0o755)
         # DT_PARENT marks the run as dt's apply step, so bootstrap's final dt up --record is skipped:
         # it would hash every component-owned file (all of skills/) into the ledger, reads this test
         # does not exercise (tests/dt/record_test.py covers recording).
@@ -147,6 +152,7 @@ wsl_default_shell() { echo login-shell; }
 packs_install_all() { echo packs; }
 linux_command() { [[ $1 == cc-safety-net ]]; }
 guard_install() { echo guard-install; }
+mwg_install() { echo mwg-install; }
 guard_rules_sync() { echo guard-rules; }
 python3() {
   [[ $* == *"--profile wsl --stamp test --dry-run"* ]] || return 88
@@ -154,7 +160,7 @@ python3() {
 }
 linux_agent_sync() { echo skill-sync; }
 wsl_agent_hooks() { echo wsl-notifications; }
-wsl_freebuff_build() { echo freebuff; }
+linux_freebuff_build() { echo freebuff; }
 if [[ $2 == linux/lib/config.sh ]]; then
   linux_configure_shared wsl
 else
@@ -168,7 +174,7 @@ fi
 
         linux = run("linux/lib/config.sh")
         self.assertEqual(linux.returncode, 0, linux.stdout + linux.stderr)
-        shared = ["packs", "guard-install", "guard-rules", "harness", "skill-sync"]
+        shared = ["packs", "guard-install", "mwg-install", "guard-rules", "harness", "skill-sync"]
         self.assertEqual(linux.stdout.splitlines(), shared)
 
         wsl = run("linux/wsl/config.sh")

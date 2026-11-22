@@ -17,15 +17,21 @@ SETUP_SCRIPTS = {
         "--dry-run": "preview every step; change nothing",
         "--wezterm": "also install WezTerm nightly",
         "--rex": "set up the Rex frontend (opt-in)",
+        "--orca": "set up Orca as a host for Herdr (opt-in)",
         "--local-llm": "install the local model (opt-in, about 17 GB)",
         "--no-sync": "skip the skill and MCP sync phase",
     }),
-    "linux": ("Linux and WSL", "bootstrap-wsl.sh", {
+    "wsl": ("WSL", "bootstrap-wsl.sh", {
         "--dry-run": "preview every step; change nothing",
         "--no-packages": "skip apt and tool installs",
         "--no-sync": "skip the skill and MCP sync phase",
         "--agent-hooks": "also apply the agent notify hooks",
         "--local-llm": "install the local model (opt-in)",
+    }),
+    "linux": ("native Linux", "bootstrap-linux.sh", {
+        "--dry-run": "preview every step; change nothing",
+        "--no-packages": "skip apt and tool installs",
+        "--no-sync": "skip the skill and MCP sync phase",
     }),
 }
 

@@ -1,0 +1,9 @@
+[Unit]
+Description=Report old dotfiles job logs daily
+
+[Timer]
+OnCalendar=daily
+Persistent=true
+
+[Install]
+WantedBy=timers.target

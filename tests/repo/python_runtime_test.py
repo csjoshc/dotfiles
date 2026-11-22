@@ -20,7 +20,7 @@ def test_lua_and_manifest_name_the_same_interpreter_as_the_python_helper():
     assert f'"/.local/bin/python{python_runtime.VERSION}"' in (REPO / "rex/init.lua").read_text()
     component = next(c for c in json.loads((REPO / "lib/component.json").read_text())["components"]
                      if c["id"] == "python-tooling")
-    assert component["platforms"] == ["mac", "linux"], "dt in WSL checks the distro interpreter the same way"
+    assert component["platforms"] == ["linux", "mac", "wsl"]
     assert component["check"] == ["python3", "lib/python_runtime.py", "--check"]
     assert component["apply"] == ["python3", "lib/python_runtime.py", "--install"]
     assert component["risk"] == "ask", "it downloads an interpreter"
@@ -43,10 +43,18 @@ def test_check_reports_missing_then_wrong_version_then_nothing(tmp_path):  # the
     assert python_runtime.check(str(path), "darwin") == [f"DRIFT    {path} is Python 3.9, want {python_runtime.VERSION} ({uv})"]
     # A Linux drift names apt, not uv: the distro owns the interpreter and nothing here can change it.
     assert python_runtime.check(str(path), "linux") == [
-        f"DRIFT    {path} is Python 3.9, want {python_runtime.VERSION} ({python_runtime.remedy('linux')})"]
-    assert "uv" not in python_runtime.remedy("linux") and "wsl/packages.apt" in python_runtime.remedy("linux")
+        f"DRIFT    {path} is Python 3.9, want 3.12 or newer ({python_runtime.remedy('linux')})"]
+    assert "apt" in python_runtime.remedy("linux")
     path.write_text(f"#!/bin/sh\necho {python_runtime.VERSION}\n")
     assert python_runtime.check(str(path), "darwin") == []
+
+
+def test_linux_accepts_newer_distro_python_but_macos_keeps_its_pin(tmp_path):
+    path = tmp_path / "python3"
+    path.write_text("#!/bin/sh\necho 3.14\n")
+    path.chmod(0o755)
+    assert python_runtime.check(str(path), "linux") == []
+    assert python_runtime.check(str(path), "darwin")
 
 
 def test_install_runs_uv_on_a_mac_and_only_checks_on_linux(monkeypatch, tmp_path):

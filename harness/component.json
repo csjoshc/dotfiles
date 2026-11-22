@@ -36,7 +36,7 @@
    "id": "wsl-harness",
    "title": "WSL agent registrations and defaults (execution unverified)",
    "platforms": [
-    "linux"
+    "wsl"
    ],
    "owns": [
     "harness/**",
@@ -86,6 +86,73 @@
     "omp.gate",
     "omp.defaults",
     "omp.herdr",
+    "claude.safety",
+    "codex.safety",
+    "devin.safety",
+    "opencode.safety",
+    "omp.safety",
+    "claude.lint",
+    "devin.lint",
+    "omp.lint",
+    "opencode.lint"
+   ],
+   "activate": {
+    "kind": "restart",
+    "safe": false,
+    "hint": "start a fresh agent session; trust new Codex hooks in /hooks"
+   }
+  },
+  {
+   "id": "linux-harness",
+   "title": "Linux agent registrations and defaults (execution unverified)",
+   "platforms": [
+    "linux"
+   ],
+   "owns": [
+    "harness/**",
+    "lib/python_runtime.py",
+    "skills/hooks/**"
+   ],
+   "check": [
+    "python3",
+    "-B",
+    "harness/apply.py",
+    "--check",
+    "--profile",
+    "linux",
+    "claude.deny",
+    "devin.deny",
+    "claude.gate",
+    "codex.gate",
+    "devin.gate",
+    "opencode.gate",
+    "opencode.permissions",
+    "omp.gate",
+    "omp.defaults",
+    "claude.safety",
+    "codex.safety",
+    "devin.safety",
+    "opencode.safety",
+    "omp.safety",
+    "claude.lint",
+    "devin.lint",
+    "omp.lint",
+    "opencode.lint"
+   ],
+   "apply": [
+    "python3",
+    "harness/apply.py",
+    "--profile",
+    "linux",
+    "claude.deny",
+    "devin.deny",
+    "claude.gate",
+    "codex.gate",
+    "devin.gate",
+    "opencode.gate",
+    "opencode.permissions",
+    "omp.gate",
+    "omp.defaults",
     "claude.safety",
     "codex.safety",
     "devin.safety",

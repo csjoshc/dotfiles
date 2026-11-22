@@ -66,7 +66,7 @@ Use the helper's `Next:` commands for the selected tickets; a refusal is a bound
 `record` saves returned results and verdicts, read with `--file` from the result file each brief names; `brief` generates review and gate prompts.
 `land` prepares a scratch candidate, then validates the agent's external test log before advancing the feature branch.
 The helper never runs agents, suites or waits; wave selection, evidence judgment and escalation stay with the orchestrator.
-A drive shows on the beads board by itself; a failed bead step only warns.
+A drive shows on the beads board by itself; a failed bead step only warns; `status` redoes it.
 `link <dag> <pr>` puts its pull request on the epic.
 The [drive loop](references/auto-driver.md) owns the ordering and recovery rules.
 `stats <dag>|<plan-dir>... [--json]` reads every plan's tickets and archived attempts without Git: tickets complete, dispatches, retries, halts (attempts that returned without landing, and how many stopped on a file outside `Files`), landing attempts and failures, current verdicts, median attempt time and wall time, one row per plan plus a total.
@@ -82,10 +82,10 @@ Follow [references/auto-driver.md](references/auto-driver.md).
    Do not ingest every ticket body or maintain a second progress store.
 2. If fresh and the user named work: write a thin DAG + compact tickets, or skip
    tickets for a small change. Proceed with authorized, evidence-supported assumptions.
-3. Spawn one BUILD subagent per implementation ticket. Parallel by default:
-   tickets with satisfied `Depends-On` and disjoint `Files:` share a wave.
-   Serialize overlapping files, mutation hubs, integration gates, and
-   high risk. When the harness has a phased subagent runner,
+3. Spawn one BUILD subagent per implementation ticket.
+   Parallel by default: tickets with satisfied `Depends-On` and disjoint written paths share a wave.
+   Serialize mutation hubs, integration gates, and high risk.
+   When the harness has a phased subagent runner,
    the wave runs as one throwaway script; tickets stay the only state.
    Each ticket, parallel or solo, builds in its own worktree that
    `todo.py dispatch` prepares. After spec writes a ticket,

@@ -9,6 +9,7 @@ import unittest
 from pathlib import Path
 
 import freebuff_stub
+import mwg_stub
 import pytest
 from dtcase import ROOT, real_manifest
 from shared_tree import clone_renamed
@@ -18,6 +19,8 @@ from skills_stub import STUB_SKILL, install_step, pin_stub_skill, pinned
 pytestmark = pytest.mark.e2e
 
 ANY_STATE = {"ok", "skip"}
+# Built on the machine by `dt up`, outside the repo, so a freshly seeded home has none of them.
+BUILT_BY_DT_UP = ("av-runtime",)
 
 
 def copy_checkout(dst: Path) -> None:
@@ -81,6 +84,7 @@ def build_seed(base: Path) -> None:
     stub(bin_dir, "code", "exit 0")
     stub(bin_dir, "defaults", "echo 0")
     stub(bin_dir, "dscl", 'echo "NFSHomeDirectory: $HOME"')
+    stub(bin_dir, "modern-web-guidance", mwg_stub.body())
     stub(bin_dir, "omp", f'[ "$1" = --version ] && {{ echo omp/0.0.0; exit 0; }}\n'
                          f"exec python3 '{ROOT}/harness/tests/fake_omp.py' \"$@\"")
     # utils/lib/skills.sh drives skillshare, which would link the seed home's roots; the stub reports every
@@ -202,13 +206,24 @@ class RealRepoTests(unittest.TestCase):
 
     def test_clean_seeded_home_is_ok_or_skip_everywhere(self):
         # Every row but brew-shadow: bin/ shadows Homebrew's skillshare on purpose, so on a machine that has
-        # the formula that check reports the stub; the test below keeps it to the stubs.
-        self.restrict(*(cid for cid in self.manifest_ids() if cid != "brew-shadow"))
+        # the formula that check reports the stub; the test below keeps it to the stubs. And but the rows
+        # `dt up` builds outside the repo, which have a test of their own.
+        self.restrict(*(cid for cid in self.manifest_ids() if cid not in ("brew-shadow", *BUILT_BY_DT_UP)))
         self.stamp_all()
         result = self.dt("--json")
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
         bad = {c["id"]: c["state"] for c in json.loads(result.stdout)["components"] if c["state"] not in ANY_STATE}
         self.assertEqual(bad, {})
+
+    def test_what_dt_up_builds_reads_as_drift_in_a_seeded_home_and_names_the_fix(self):
+        self.restrict(*BUILT_BY_DT_UP)
+        self.stamp_all()
+        rows = self.by_id()
+        self.assertEqual(sorted(rows), sorted(BUILT_BY_DT_UP))
+        for cid, row in rows.items():
+            with self.subTest(component=cid):
+                self.assertEqual(row["state"], "drift", row["reason"])
+                self.assertIn(f"run dt up {cid}", row["check_output"])
 
     def test_brew_shadow_names_only_the_fixture_stubs(self):
         self.restrict("brew-shadow")

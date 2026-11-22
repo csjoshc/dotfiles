@@ -57,11 +57,13 @@ def test_a_framed_page_has_the_panel_and_one_frame_that_cannot_move_the_top_wind
     # The address is not in src: the shell starts the load itself, once it listens for the frame's messages.
     assert frame["data-src"] == ADDRESS and "src" not in frame
     # Everything a page could do as the top window, but navigate that window: no allow-top-navigation.
+    # A popup the page opens is a plain tab of its own, not a window that keeps the frame's sandbox.
     assert sorted(frame["sandbox"].split()) == [
         "allow-downloads",
         "allow-forms",
         "allow-modals",
         "allow-popups",
+        "allow-popups-to-escape-sandbox",
         "allow-same-origin",
         "allow-scripts",
     ]
@@ -96,10 +98,11 @@ def test_a_page_tells_its_client_of_no_asks():
 
 def test_a_boards_client_is_told_the_steps_the_server_runs():
     on_board = _carried(pages.framed_page("index.html", ADDRESS, "s.ig", steps=act.CLIENT))
-    # The four verbs, and the caps a press is cut to: the table itself, written out.
+    # The three fixes and the task's actions, and the caps a press is cut to: the table itself, written out.
     assert on_board["steps"] == {
-        "verbs": ["claim", "close", "unclaim", "reopen"],
-        "caps": {"verb": 16, "bead": 200, "detail": 2048},
+        "verbs": ["close", "reclaim", "release", "start", "trust_start", "stop", "resume", "try_again", "allow", "deny", "cancel", "reopen",
+                  "terminal"],
+        "caps": {"verb": 16, "bead": 200, "detail": 2048, "request": 200},
     }
     # No other page is told of any step.
     others = (pages.framed_page("report.html", ADDRESS, "s.ig"), pages.framed_page("app", ADDRESS, "s.ig", app=True), pages.doc_page("t", "", "s.ig"))
@@ -197,3 +200,70 @@ def test_a_shell_carries_the_chosen_theme():
     # With no choice a shell says nothing of a theme, and the system's setting decides.
     for html in [*shells(), *shells(theme="")]:
         assert "data-av-theme=" not in html.split("</style>")[1] and all("data-av-theme" not in root for root in roots(html))
+
+
+def _shell_rules() -> list[tuple[str, dict[str, str]]]:
+    """Each rule of the shell's stylesheet, as (selector, its declarations). A rule inside a media
+    query reads as the rule it is; comments are dropped."""
+    [css] = re.findall(r"<style>(.*?)</style>", pages.doc_page("t", "", "s.ig"), re.DOTALL)
+    rules = re.findall(r"([^{}]+)\{([^{}]*)\}", re.sub(r"/\*.*?\*/", "", css, flags=re.DOTALL))
+    return [
+        (" ".join(selector.split()), dict(re.findall(r"([\w-]+)\s*:\s*([^;]+?)\s*(?:;|$)", body)))
+        for selector, body in rules
+    ]
+
+
+def test_the_shell_publishes_the_scale_on_the_root():
+    # The table itself, written out: the names and values a page's styles are written against.
+    scale = {
+        "--space-1": "0.25rem", "--space-2": "0.5rem", "--space-3": "0.75rem", "--space-4": "1rem", "--space-6": "1.5rem",
+        "--radius-1": "0.375rem", "--radius-2": "0.5rem", "--radius-3": "0.75rem", "--radius-pill": "999px",
+        "--type-small": "0.75rem", "--type-body": "0.875rem", "--type-title": "1rem",
+        "--line-tight": "1.3", "--line-body": "1.45",
+    }
+    # On the root itself, under no theme and no media query: a popup drawn outside a page's own element reads it too.
+    on_root = [declared for selector, declared in _shell_rules() if selector == ":root"]
+    assert {name: value for declared in on_root for name, value in declared.items() if name in scale} == scale
+    # Each once: the stylesheet has one scale.
+    everywhere = [name for _, declared in _shell_rules() for name in declared if name in scale]
+    assert sorted(everywhere) == sorted(scale)
+    # And held in one place in the code, where a check reads the names (styles_test.py).
+    assert {f"--{name}": value for name, value in pages.SCALE.items()} == scale
+
+
+def _panel_tags() -> list[tuple[str, dict]]:
+    """Each element of a shell's panel, as (tag, attributes), in the order the page holds them."""
+    found: list[tuple[str, dict]] = []
+
+    class Tags(HTMLParser):
+        def handle_starttag(self, tag, attrs):
+            found.append((tag, dict(attrs)))
+
+    Tags().feed(pages.doc_page("t", "", "s.ig").split("</style>")[1])
+    return found
+
+
+def test_send_its_field_and_the_lines_for_what_came_of_it_take_the_shared_classes():
+    tags = _panel_tags()
+    by_id = {held["id"]: held for _, held in tags if "id" in held}
+    form = [tag for tag, _ in tags].index("form")
+    assert tags[form][1]["id"] == "av-form"
+    # The form holds the field and then Send, the one filled button of the shared kind.
+    assert [tag for tag, _ in tags[form + 1 : form + 3]] == ["textarea", "button"]
+    field, send = (held for _, held in tags[form + 1 : form + 3])
+    assert (field["id"], field["class"]) == ("av-input", "av-field")
+    assert (send["class"], send["data-variant"], send["type"]) == ("av-button", "primary", "submit")
+    # A refusal is an alert that says so in its state as well as its words; what went right is a status.
+    failed, note = by_id["av-failed"], by_id["av-note"]
+    assert (failed["class"], failed["data-state"], failed["role"]) == ("av-status", "error", "alert")
+    assert (note["class"], note["role"]) == ("av-status", "status") and "data-state" not in note
+
+
+def test_no_rule_reaches_send_its_field_or_those_lines_by_id_except_to_place_them():
+    # The look of each is the shared class's alone: a rule that names one by id would win over the class
+    # and keep a size or a colour of its own. Where each sits in the panel is the panel's to say.
+    place = {"flex", "min-width", "resize", "margin"}
+    by_id = re.compile(r"#av-(?:input|failed|note)\b|#av-form\b.*\bbutton\b")
+    reaching = {selector: sorted(set(declared) - place) for selector, declared in _shell_rules() if by_id.search(selector)}
+    assert {selector: extra for selector, extra in reaching.items() if extra} == {}
+    assert reaching, "the rules that place them are still found"

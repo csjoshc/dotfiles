@@ -48,3 +48,27 @@ linux_git_setup() {
   [[ -e $HOME/.gitconfig.local ]] || echo 'git: set your name/email in ~/.gitconfig.local (see git/gitconfig.local.example)'
 }
 
+# Fails before any local file is replaced when a link source is missing: the checkout
+# is restored first, never worked around. Takes the link table as source/target pairs;
+# needs abs_src from utils/lib/links.sh.
+linux_link_sources_check() {
+  local src
+  while (($#)); do
+    abs_src "$1"; src=$REPLY
+    [[ $src == "$HOME/AGENTS.md" || -e $src ]] || {
+      printf 'base: missing %s; restore the checkout before configuring\n' "$src" >&2
+      return 1
+    }
+    shift 2
+  done
+}
+
+# A physical ~/.gitconfig carries the shared include (linux_git_setup writes it); a symlink is drift.
+linux_git_include_status() {
+  if [[ -L $HOME/.gitconfig ]] || ! git config --file "$HOME/.gitconfig" --get-all include.path 2>/dev/null |
+    grep -Fxq -- "$REPO/git/gitconfig"; then
+    echo 'DRIFT    ~/.gitconfig shared include missing or file is a symlink'
+    return 1
+  fi
+}
+

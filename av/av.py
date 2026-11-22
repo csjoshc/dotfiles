@@ -19,17 +19,16 @@ import sys
 import time
 import urllib.parse
 import urllib.request
-from datetime import UTC, datetime
 from pathlib import Path
 from typing import NoReturn
 
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 
+import runtime  # noqa: E402
 from avlib import (  # noqa: E402
     board,
     core,
-    deliver,
     diff,
     harness,
     proxy,
@@ -81,9 +80,16 @@ def ensure() -> None:
     """Start the server detached when it isn't answering; hooks and CLI both call this."""
     if healthy():
         return
+    if os.environ.get("CODEX_SANDBOX") or os.environ.get("CODEX_SANDBOX_NETWORK_DISABLED"):
+        # Codex's sandbox blocks loopback and writes outside the workspace, so a running server
+        # looks stopped and starting one fails with a line about a log the agent cannot read.
+        raise RuntimeError("Codex's sandbox blocks the loopback port av talks to; run av outside the sandbox "
+                           '(sandbox_permissions "require_escalated", prefix_rule ["av"] so the user is asked once)')
     log = (core.state_dir() / "server.log").open("a")
+    # On av's runtime venv when it is there: the server checks a merge's passkey with cryptography,
+    # which the interpreter running this command (a hook's, maybe Apple's 3.9) need not have.
     subprocess.Popen(
-        [sys.executable, str(HERE / "av.py"), "server", "run"],
+        [runtime.interpreter(), str(HERE / "av.py"), "server", "run"],
         stdout=log,
         stderr=log,
         stdin=subprocess.DEVNULL,
@@ -105,9 +111,9 @@ def _pid() -> int | None:
 
 
 def session_env() -> dict:
-    """The agent session this command runs in. Claude and opencode export a session id to
-    the commands they spawn; Devin and omp export none, so the harness process above this
-    one stands in: its hook or extension reported that pid with the session."""
+    """The agent session this command runs in. Claude, Codex and opencode export a session id to
+    the commands they spawn; Devin, Freebuff and omp export none, so the harness process above this
+    one stands in: its hook, template or extension reported that pid with the session."""
     found = {"harness": None, "session_id": None, "rex_block": rex.block(), "pid": _pid()}
     if os.environ.get("CLAUDE_CONFIG_DIR"):
         # A launcher's profile: the server has no other way to learn where this session's inbox is.
@@ -115,29 +121,70 @@ def session_env() -> dict:
     for name, var in (("claude", "CLAUDE_CODE_SESSION_ID"), ("opencode", "OPENCODE_SESSION_ID")):
         if os.environ.get(var):
             return {**found, "harness": name, "session_id": os.environ[var]}
+    if os.environ.get("CODEX_THREAD_ID"):
+        # The thread's queue is in its own CODEX_HOME; a Claude profile in the environment says nothing of it.
+        found.pop("config_dir", None)
+        if os.environ.get("CODEX_HOME"):
+            found["config_dir"] = os.environ["CODEX_HOME"]
+        return {**found, "harness": "codex", "session_id": os.environ["CODEX_THREAD_ID"]}
     process = harness_process()
-    return {**found, "harness": process[0], "pid": process[1]} if process else found
+    if not process:
+        return found
+    name, pid = process
+    # The id its own hook reports, so opening a page binds the session the hook will deliver to.
+    return {**found, "harness": name, "session_id": harness.session_id(name, pid, None), "pid": pid}
 
 
 def harness_process() -> tuple[str, int] | None:
-    """The nearest Devin or omp process above this command, as (harness, pid)."""
+    """The Devin, Freebuff or omp process this command belongs to, as (harness, pid). Devin's and omp's
+    is the nearest one above it. Freebuff's is the outermost before a different harness: every command it runs is a freebuff
+    process of its own, and only the process the session started lasts from turn to turn, so the
+    nearest one would name a different session at every call."""
     ps = subprocess.run(["ps", "-Ao", "pid=,ppid=,comm="], capture_output=True, text=True)
     table = {}
     for line in ps.stdout.splitlines():
         child, parent, comm = line.split(None, 2)
         table[int(child)] = (int(parent), os.path.basename(comm))
     pid = os.getppid()
+    outermost = None
     while pid in table:
         above, name = table[pid]
         if name in ("devin", "omp"):
-            return name, pid
+            return outermost or (name, pid)
+        if name == "freebuff":
+            outermost = ("freebuff", pid)
         pid = above
+    return outermost
+
+
+def browser() -> list[str] | None:
+    """The command that hands a URL to this machine's browser, or None where there is none. WSL goes
+    through wslview, so the page lands in the Windows browser rather than in a window WSL cannot show."""
+    if sys.platform == "darwin":
+        return ["open"] if sys.stdin.isatty() else ["open", "-g"]
+    found = shutil.which("wslview")
+    if found:
+        return [found]
+    if os.environ.get("DISPLAY") or os.environ.get("WAYLAND_DISPLAY"):
+        return ["xdg-open"]
     return None
 
 
-def open_url(url: str) -> None:
-    """Foreground for a person at a shell, background for an agent's spawn."""
-    subprocess.run(["open", url] if sys.stdin.isatty() else ["open", "-g", url], check=False)
+def open_url(url: str) -> bool:
+    """Foreground for a person at a shell, background for an agent's spawn. A machine with no browser
+    keeps its one job: stdout carried the URL already, so say on stderr why nothing opened."""
+    command = browser()
+    if command is None:
+        print(f"av: no browser on this machine; open {url} yourself", file=sys.stderr)
+        return False
+    try:
+        result = subprocess.run([*command, url], check=False)
+    except OSError as e:
+        print(f"av: no browser on this machine; open {url} yourself ({e.strerror or e})", file=sys.stderr)
+        return False
+    if result.returncode:
+        print(f"av: browser opener exited {result.returncode}; open the URL yourself", file=sys.stderr)
+    return result.returncode == 0
 
 
 def pick_agent(block: str) -> str:
@@ -197,7 +244,9 @@ def open_shell(shown: dict, args: argparse.Namespace) -> None:
         url += ("&" if "?" in url else "?") + "chat=off"
     # stdout is the URL and nothing else, flushed so a reader has it before the browser starts.
     print(url, flush=True)
-    open_url(url)
+    if not open_url(url):
+        print("av: for remote access, use an SSH tunnel on the browser machine before opening this URL",
+              file=sys.stderr)
 
 
 def git_top() -> str | None:
@@ -292,7 +341,8 @@ def cmd_board(args: argparse.Namespace) -> None:
         return open_hub(args)
     root = Path(git_top() or die("not inside a git repository"))
     if args.action == "sweep":
-        # A report on stdout and nothing else: no page, no watcher, and no fix is run.
+        # A report on stdout: no page, no watcher, and no fix is run. All it makes is the directory an
+        # export it hands over is written to (board.collect).
         got = board.collect(root) or die(f"no beads database under {root} (bd init)")
         found = got[1]["findings"]
         if args.json:
@@ -313,18 +363,11 @@ def cmd_board(args: argparse.Namespace) -> None:
 def open_hub(args: argparse.Namespace) -> None:
     """`av board --all`: every repo with a board among av's pages, on one page written now. Each repo
     is read with the `bd` calls its own board makes, and linked by the page that board already has: a
-    new page for it would bind another repo's board to this session."""
-    boards = board.registered()
-    if not boards:
+    new page for it would bind another repo's board to this session. The page the hub keeps is the
+    link every board carries back to it."""
+    if not board.registered():
         die("no board is registered with av; run av board in a repo first")
-    repos = []
-    for project, page_id in boards.items():
-        got = board.collect(project)
-        host = deliver.shell_host(page_id, str(board.page_path(project)))
-        repos.append({"project": project, "url": f"http://{host}/p/{core.sign(page_id)}/", "data": got[1] if got else None})
-    path = board.hub_path()
-    path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(board.hub(repos, datetime.now(UTC)))
+    path = board.write_hub()
     # The file, for `av message respond`; stdout stays the page URL alone.
     print(f"av: hub page {path}", file=sys.stderr)
     open_surface(path, args)
@@ -400,7 +443,13 @@ def cmd_hook(args: argparse.Namespace) -> None:
     if devin and args.harness == "claude":
         return
     event = payload.get("hook_event_name", "")
-    process = harness_process() if devin else None
+    freebuff = args.harness == "freebuff"
+    process = harness_process() if devin or freebuff else None
+    if freebuff and (process is None or process[0] != "freebuff"):
+        # Its root template runs this. With no freebuff process above it there is no session to name, so
+        # say so: a held request must not look like a turn with nothing to do.
+        print("av: no freebuff process above this hook; requests stay held until one runs it", file=sys.stderr)
+        return
     try:
         ensure()
         result = api_post(
@@ -408,7 +457,8 @@ def cmd_hook(args: argparse.Namespace) -> None:
             {
                 "event": event,
                 "harness": args.harness,
-                "session_id": payload.get("session_id", ""),
+                # Freebuff has no session id to give: one process is one session (harness.session_id).
+                "session_id": harness.session_id(args.harness, process and process[1], payload.get("session_id")),
                 # Devin's payload names neither: its project dir and process stand in.
                 "cwd": payload.get("cwd") or os.environ.get("DEVIN_PROJECT_DIR"),
                 "pid": payload.get("pid") or _pid() or (process and process[1]),
@@ -418,7 +468,10 @@ def cmd_hook(args: argparse.Namespace) -> None:
             },
         )
         text = "\n".join(result.get("notices") or [])
-        if text and event == "Stop":
+        if text and freebuff:
+            # Read by the template's step handler, which has no hook protocol to answer in.
+            print(text)
+        elif text and event == "Stop":
             # A blocked stop is how a harness with no inbox reads requests filed mid-turn.
             print(json.dumps({"decision": "block", "reason": text}))
         elif text:

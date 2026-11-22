@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Apply or check the keys this repo owns in each agent harness's native config.
 
-Usage: apply.py [--check | --dry-run] [--profile mac|wsl] [--stamp S] [PART ...]
+Usage: apply.py [--check | --dry-run] [--profile mac|wsl|linux] [--stamp S] [PART ...]
 A PART is a harness (claude, codex, devin, opencode, omp) or one of its parts (claude.notify,
 claude.gate, claude.safety, claude.deny, claude.background, claude.lint, claude.reply, claude.av, claude.inbound, codex.gate,
 codex.reply, codex.safety, codex.notify, codex.provider, devin.attribution, devin.imports, devin.gate, devin.safety, devin.lint, devin.unattended, devin.deny, devin.av, opencode.permissions, opencode.provider, opencode.gate,
@@ -19,14 +19,15 @@ Exit 1 on a conflict, or with --check on anything MISSING or DRIFT.
 from __future__ import annotations
 
 import argparse
-import platform
 import sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "utils" / "tools"))
 import claude
 import codex  # noqa: E402
 import devin  # noqa: E402
+import host_platform  # link-ok: the profile default is dt's own runtime classifier
 import omp  # noqa: E402
 import opencode  # noqa: E402
 from harnesslib import GATE, PROBLEMS, Conflict, Context, Result, ensure_roots  # noqa: E402
@@ -45,14 +46,21 @@ def selected(names: list[str]) -> dict[str, set[str]]:
     return chosen
 
 
+def default_profile() -> str:
+    """The host's own profile: bare callers (llm/local_llm.py) must not write another platform's keys."""
+    runtime = host_platform.current_host()["runtime"]
+    # Native Windows has no profile of its own; WSL is the managed one, as before the classifier.
+    return runtime if runtime in ("mac", "wsl", "linux") else "wsl"
+
+
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument("--check", action="store_true", help="report drift; write nothing")
     mode.add_argument("--dry-run", action="store_true", help="report changes without writing")
-    parser.add_argument("--profile", choices=("mac", "wsl"),
-                        default="mac" if platform.system() == "Darwin" else "wsl",
-                        help="machine profile (default: mac on macOS, otherwise wsl)")
+    parser.add_argument("--profile", choices=("mac", "wsl", "linux"),
+                        default=default_profile(),
+                        help="machine profile (default: the host's runtime: mac, wsl or linux)")
     parser.add_argument("--stamp", help="backup suffix (default: now)")
     parser.add_argument("parts", nargs="*", help="harnesses or parts to apply (default: every part)")
     return parser

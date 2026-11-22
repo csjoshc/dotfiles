@@ -1,0 +1,176 @@
+"""What a board is made from (`collect`): the tracker (`bd export`, `bd ready`), the ticket files its
+tasks name, their pull requests, their agents, and the exports kept of the tracker. Every bd call of
+the board goes through `_bd`, and act/press.py reads the tracker through it too, so a test replaces that one
+binding for both. Of the board's modules it imports only paths and state.
+"""
+
+from __future__ import annotations
+
+import itertools
+import json
+import re
+import subprocess
+from datetime import UTC, datetime
+from pathlib import Path
+
+from avlib import acp, passkey, pulls, sweep
+from avlib.board.paths import page_path
+from avlib.board.state import _LIVE, shape
+
+
+def _bd(project: Path, *args: str) -> str | None:
+    try:
+        out = subprocess.run(["bd", *args], cwd=project, capture_output=True, text=True, timeout=15)
+    except (OSError, subprocess.TimeoutExpired):
+        return None
+    return out.stdout if out.returncode == 0 else None
+
+
+def _fix(project: Path, argv: list[str]) -> bool:
+    """Run one of the sweep's fixes, a `bd` call as argv; whether bd did it."""
+    return _bd(project, *argv[1:]) is not None
+
+
+def export(project: Path) -> str | None:
+    """The tracker's export, read as `collect` reads it: through `_bd`, the one binding a test
+    replaces for every bd call of the board."""
+    return _bd(project, "export")
+
+
+def spec_files(project: Path, issues: list[dict]) -> dict[str, Path]:
+    """spec_id -> the markdown file it names, for the ones that name a file inside the project."""
+    root, found = project.resolve(), {}
+    for spec in {i["spec_id"] for i in issues if i.get("spec_id")}:
+        path = (root / spec).resolve()
+        if path.suffix.lower() in (".md", ".markdown") and path.is_relative_to(root) and path.is_file():
+            found[spec] = path
+    return found
+
+
+# Two fields of a /todo ticket's frontmatter (skills/shared/TICKET_CONTRACT.md, "Fields the orchestrator
+# writes"): `todo.py land` writes Landed once the commit is on the feature branch, then Stage COMPLETE.
+_TICKET_FIELD = re.compile(r'^(Stage|Landed): "?(.*?)"?[ \t]*$', re.M)
+# What landed becomes part of a command the board runs and a reader copies into a shell: a commit and
+# a branch name, and no other text a file could hold.
+_LANDED = re.compile(r"[0-9a-f]{7,64} on [A-Za-z0-9][A-Za-z0-9._/-]*")
+
+
+def landed(specs: dict[str, Path], issues: list[dict]) -> dict[str, str]:
+    """spec_id -> what its ticket says landed ("<commit> on <branch>", or "" when it says no more than
+    that it is complete), for each live task whose ticket's Stage is COMPLETE. That is the record of
+    the drive that built it: its work is on the feature branch, so a task still live missed the close
+    its landing makes (bd refused it, or the drive ended first). Only the frontmatter is read, and the
+    ticket of a closed task not at all."""
+    out: dict[str, str] = {}
+    for spec in {i["spec_id"] for i in issues if i.get("status") in _LIVE and i.get("spec_id") in specs}:
+        try:
+            text = specs[spec].read_text()
+        except (OSError, UnicodeDecodeError):
+            continue
+        fields = dict(_TICKET_FIELD.findall(text.split("\n---", 1)[0])) if text.startswith("---\n") else {}
+        if fields.get("Stage") == "COMPLETE":
+            what = fields.get("Landed", "")
+            out[spec] = what if _LANDED.fullmatch(what) else ""
+    return out
+
+
+def tracked_pulls(project: Path, issues: list[dict], runs: dict[str, dict], cache: Path) -> dict[str, dict]:
+    """bead id -> its pull request, for the ones gh knows: the one its `gh-<number>` ref names, else the
+    one whose head branch is its run's branch, an open one (or a draft) before the rest, then the
+    newest. A ref wins even when gh does not know its pull. No ref and no run, no gh call."""
+    wanted = {i["id"]: n for i in issues if (n := pulls.number(i.get("external_ref"))) is not None}
+    known = pulls.read(project, cache) if wanted or runs else {}
+    found = {bead: known[n] for bead, n in wanted.items() if n in known}
+    for bead, run in runs.items():
+        heads = [p for p in known.values() if p.get("branch") == run["av_branch"]]
+        if bead not in wanted and heads:
+            found[bead] = max(heads, key=lambda p: (p["state"] in ("open", "draft"), p["number"]))
+    return found
+
+
+# Where the exports of a tracker are kept, in the checkout that holds the tracker (`_tracker_home`):
+# outside the tracker's own directory, so they outlive it.
+_ARCHIVE = (".agent-local", "archive", "beads")
+
+
+def _tracker_home(project: Path) -> Path:
+    """The checkout that holds the tracker bd reads from `project`: the project, or, from a linked
+    worktree, the checkout bd goes to instead. bd is asked: a worktree can hold a `.beads` of its own
+    that bd does not read. An export kept in the worktree would be deleted with it, after a prune had
+    deleted the beads it held."""
+    try:
+        tracker = Path(json.loads(_bd(project, "where", "--json") or "")["path"])
+    except (ValueError, KeyError, TypeError):
+        return project
+    home = next((up for up in tracker.parents if (up / ".git").exists()), project)
+    return project if home.resolve() == project.resolve() else home
+
+
+def archive_path(home: Path, now: datetime) -> Path:
+    """The file the next export of the tracker goes to (`bd export -o`), named by the day and never one
+    that is there: bd writes over a file, and an earlier export may hold beads a prune has since deleted."""
+    folder, day = home.joinpath(*_ARCHIVE), f"{now:%Y-%m-%d}"
+    names = (f"{day}.jsonl" if n == 1 else f"{day}-{n}.jsonl" for n in itertools.count(1))
+    return next(folder / name for name in names if not (folder / name).exists())
+
+
+def _held(home: Path, beads: list[dict]) -> str:
+    """The name of the last export kept in `home` when it holds each of `beads` as the tracker has it
+    now, else "": an export from before a bead last changed is not a copy of it."""
+    try:
+        last = max(home.joinpath(*_ARCHIVE).glob("*.jsonl"), key=lambda export: export.stat().st_mtime)
+        rows = [json.loads(line) for line in last.read_text().splitlines() if line.strip()]
+    except (OSError, ValueError):  # no export, one that went away, or one that is not bd's
+        return ""
+    kept = {row["id"]: row for row in rows if isinstance(row, dict) and "id" in row}
+    return last.name if all(kept.get(i["id"]) == i for i in beads) else ""
+
+
+def _prunable(project: Path) -> int | None:
+    """How many beads `sweep.PRUNE` would delete, by bd's own preview; None when bd gave no answer to read."""
+    try:
+        said = json.loads(_bd(project, *sweep.PREVIEW) or "")
+    except ValueError:
+        return None
+    # bd names the count `pruned_count` when it is none.
+    count = said.get("prune_count", said.get("pruned_count")) if isinstance(said, dict) else None
+    return count if isinstance(count, int) else None
+
+
+def collect(project: Path, page: Path | None = None, now: datetime | None = None) -> tuple[str, dict] | None:
+    """(raw snapshot, shaped data); the raw text is what a change is told from. `now` is the time the
+    sweep measures from: the findings are in the text, so one that time alone creates (a claim going
+    stale) moves the snapshot with no change in bd. It makes one thing: the directory of the export a
+    finding hands over, since `bd export -o` writes into a directory and makes none. That path is said
+    from the project's root, where every command the board hands over is run, or in full when the
+    tracker's checkout is another one."""
+    exported, ready = _bd(project, "export"), _bd(project, "ready", "--json")
+    if exported is None or ready is None:
+        return None
+    data = shape(exported, ready)
+    data["specs"] = spec_files(project, data["issues"])
+    data["landed"] = landed(data["specs"], data["issues"])
+    data["pulls"] = tracked_pulls(project, data["issues"], data["runs"], (page or page_path(project)).with_name(pulls.CACHE))
+    # Only a started task has an agent to ask after; the server answers from its own, a watcher asks it.
+    data["agents"] = acp.statuses(project) if data["runs"] else {}
+    data["merge"] = passkey.available()
+    data["trust"] = acp.offers(project)
+    stamps = "".join(f"{spec} {path.stat().st_mtime_ns}\n" for spec, path in sorted(data["specs"].items()))
+    stamps += "".join(f"{bead} {p['state']} {p['url']}\n" for bead, p in sorted(data["pulls"].items()))
+    stamps += "".join(f"{bead} {json.dumps(agent, sort_keys=True)}\n" for bead, agent in sorted(data["agents"].items()))
+    stamps += "".join(f"trust {name} {json.dumps(offer, sort_keys=True)}\n" for name, offer in sorted(data["trust"].items()))
+    when = now or datetime.now(UTC)
+    home = project
+    old = sweep.aged(data["issues"], when)
+    # Only once something is that old is bd asked a third time; only when a prune would take some of
+    # it is bd asked where its tracker is, and the last export read.
+    data["prunable"] = _prunable(project) if old else 0
+    if data["prunable"] != 0:
+        home = _tracker_home(project)
+        export = archive_path(home, when)
+        data["archive"] = {"path": str(export.relative_to(project) if home == project else export), "held": _held(home, old)}
+    data["findings"] = sweep.findings(data, when)
+    if any(found["command"].startswith("bd export ") for found in data["findings"]):
+        home.joinpath(*_ARCHIVE).mkdir(parents=True, exist_ok=True)
+    stamps += "".join(json.dumps(found) + "\n" for found in data["findings"])
+    return exported + ready + stamps, data

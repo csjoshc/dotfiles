@@ -340,6 +340,13 @@ def test_a_bridge_message_of_the_wrong_shape_or_over_a_cap_is_dropped(answers):
             },
             PICKED,
         ),
+        "open": ({"type": "open", "url": "http://a.localhost:7531/p/x.y/"}, {"type": "open", "url": "http://a.localhost:7531/p/x.y/"}),
+        "open with a url at its cap": ({"type": "open", "url": "u" * 2048}, {"type": "open", "url": "u" * 2048}),
+        # Only the fields of the shape come through: a page cannot hand the shell anything else.
+        "open with more than its shape": (
+            {"type": "open", "url": "http://a.localhost:7531/p/x.y/", "text": "a comment the page wrote", "send": True},
+            {"type": "open", "url": "http://a.localhost:7531/p/x.y/"},
+        ),
     }
     dropped = {
         "an unknown type": {"type": "send"},
@@ -390,6 +397,9 @@ def test_a_bridge_message_of_the_wrong_shape_or_over_a_cap_is_dropped(answers):
         # Nothing the agent could find it by, and nothing the registry would file.
         "an element with neither a selector nor text": picked(selector="", text=""),
         "an element with no selector and text of white space": picked(selector="", text=" \n\t"),
+        "open with no url": {"type": "open"},
+        "open with a url that is a number": {"type": "open", "url": 5},
+        "open with a url over its cap": {"type": "open", "url": "/" + "u" * 2048},
     }
     sent = [message for message, _ in passed.values()] + list(dropped.values())
     checked = answers("bridgeMessage", [[message, ARGS] for message in sent])
@@ -397,38 +407,43 @@ def test_a_bridge_message_of_the_wrong_shape_or_over_a_cap_is_dropped(answers):
     assert dict(zip(dropped, checked[len(passed) :], strict=True)) == dict.fromkeys(dropped)
 
 
-# What a board's page carries for a press: the caps of its fields, and the verbs the server runs (act.py).
-STEPS = {"verbs": ["claim", "close", "unclaim", "reopen"], "caps": {"verb": 16, "bead": 200, "detail": 2048}}
+# What a board's page carries for a press: the caps of its fields, and the verbs the server runs (act/__init__.py).
+FIXES = ["close", "reclaim", "release", "stop", "resume"]
+STEPS = {"verbs": [*FIXES, "allow", "deny"], "caps": {"verb": 16, "bead": 200, "detail": 2048, "request": 200}}
 # What the shell of a board takes a press by: those caps, and every verb a button may hold, a step's or the merge.
 PRESS = {"verbs": [*STEPS["verbs"], "merge"], "caps": STEPS["caps"]}
-ASK = {"verb": "claim", "bead": "p-1", "detail": "bd update p-1 --claim"}
+ASK = {"verb": "reclaim", "bead": "p-1", "detail": "bd reclaim --id p-1", "request": ""}
 
 
 def test_a_press_is_kept_in_its_shape_and_is_never_a_request(answers):
+    # red-first: exempt preservation; the behaviour is unchanged, its press now names a verb that is still in the table (claim and unclaim are gone).
     kept = {"type": "asked", "ask": ASK}
     passed = {
         "asked": kept,
         # What is said beside the ask does not come through: no text the page wrote.
         "asked with more beside it": {**kept, "text": "a comment the page wrote", "send": True},
         "an ask with no detail": {"type": "asked", "ask": {**ASK, "detail": ""}},
-        "an ask at its caps": {"type": "asked", "ask": {"verb": "merge", "bead": "b" * 200, "detail": "d" * 2048}},
+        "an ask at its caps": {"type": "asked", "ask": {"verb": "merge", "bead": "b" * 200, "detail": "d" * 2048, "request": "r" * 200}},
     }
     dropped = {
         "an unknown verb": {**ASK, "verb": "delete"},
         # A name every object has is no verb.
         "a verb every object holds": {**ASK, "verb": "constructor"},
-        "a verb in capitals": {**ASK, "verb": "Claim"},
-        "no verb": {"bead": "p-1", "detail": ""},
-        "no bead": {"verb": "claim", "detail": ""},
+        "a verb in capitals": {**ASK, "verb": "Reclaim"},
+        "no verb": {"bead": "p-1", "detail": "", "request": ""},
+        "no bead": {"verb": "reclaim", "detail": "", "request": ""},
         "an empty bead": {**ASK, "bead": ""},
         "a bead of white space": {**ASK, "bead": " \n"},
-        "no detail": {"verb": "claim", "bead": "p-1"},
+        "no detail": {"verb": "reclaim", "bead": "p-1", "request": ""},
+        "no request": {"verb": "reclaim", "bead": "p-1", "detail": ""},
+        "a request that is a number": {**ASK, "request": 1001},
+        "a request over its cap": {**ASK, "request": "r" * 201},
         "a bead that is a number": {**ASK, "bead": 5},
         "a bead over its cap": {**ASK, "bead": "b" * 201},
         "a detail over its cap": {**ASK, "detail": "d" * 2049},
         "more than its shape": {**ASK, "text": "a comment the page wrote"},
         "a passage in its place": PASSAGE,
-        "a string": "claim p-1",
+        "a string": "reclaim p-1",
         "nothing": None,
     }
     sent = [*passed.values(), *({"type": "asked", "ask": ask} for ask in dropped.values()), {"type": "asked"}]
@@ -448,8 +463,8 @@ def test_a_press_is_kept_in_its_shape_and_is_never_a_request(answers):
     ]
     # A shell that was told of no press takes none: the capture of a doc, and a page that is no board.
     assert answers("bridgeMessage", [[kept, ARGS], [kept, ARGS, None]]) == [None, None]
-    # Every verb a button may hold is kept so: the four steps and the merge.
-    of_each = [{"type": "asked", "ask": {**ASK, "verb": verb}} for verb in ("claim", "close", "unclaim", "reopen", "merge")]
+    # Every verb a button may hold is kept so: the steps and the merge.
+    of_each = [{"type": "asked", "ask": {**ASK, "verb": verb}} for verb in ("close", "reclaim", "release", "stop", "resume", "merge")]
     assert answers("bridgeMessage", [[report, ARGS, PRESS] for report in of_each]) == of_each
     # No press is a request: the module has nothing that makes one of a report.
     listing = f"import * as capture from {json.dumps(str(CAPTURE))}; console.log(JSON.stringify(Object.keys(capture)))"
@@ -461,25 +476,26 @@ def test_a_press_is_kept_in_its_shape_and_is_never_a_request(answers):
 
 
 def test_a_press_on_a_step_is_posted_as_its_verb_and_bead_only(answers):
+    # red-first: exempt preservation; the behaviour is unchanged, its press now names a verb that is still in the table (claim and unclaim are gone).
     # A checked report as the shell holds it: the page's route and the command beside the button are in it.
     forged = "bd close p-1 --reason x --force"
     reports = [
-        {"type": "asked", "ask": {"verb": verb, "bead": "p-1", "detail": forged}, "route": "/board/index.html?x=--force"}
-        for verb in STEPS["verbs"]
+        {"type": "asked", "ask": {"verb": verb, "bead": "p-1", "detail": forged, "request": ""}, "route": "/board/index.html?x=--force"}
+        for verb in FIXES
     ]
     checked = answers("bridgeMessage", [[report, ARGS, PRESS] for report in reports])
     assert checked == reports
     posted = answers("stepBody", [[report] for report in checked])
-    assert posted == [{"verb": verb, "bead": "p-1"} for verb in STEPS["verbs"]]
+    assert posted == [{"verb": verb, "bead": "p-1"} for verb in FIXES]
     # What the frame is told of the answer: which button, whether bd did it, and bd's words. No address.
     told = answers("answeredMessage", [[FRAME, posted[0], {"done": False, "said": "<b>no</b>", "more": "dropped"}]])[0]
     assert told == {
-        "message": {"type": "answered", "verb": "claim", "bead": "p-1", "done": False, "said": "<b>no</b>"},
+        "message": {"type": "answered", "verb": "close", "bead": "p-1", "done": False, "said": "<b>no</b>"},
         "origin": FRAME,
     }
     # An answer that is not bd's shape is one bd did not give: not done, with no words of its own.
     odd = answers("answeredMessage", [[FRAME, posted[0], answer] for answer in ({"done": "yes", "said": 5}, None)])
-    assert [sent["message"] for sent in odd] == [{"type": "answered", "verb": "claim", "bead": "p-1", "done": False, "said": ""}] * 2
+    assert [sent["message"] for sent in odd] == [{"type": "answered", "verb": "close", "bead": "p-1", "done": False, "said": ""}] * 2
     # The bridge of a board is told the caps of a press with its `init`; no other page's is.
     init = answers("initMessage", [[FRAME, {"text": 1}, "interact", STEPS["caps"]], [FRAME, {"text": 1}, "interact"]])
     assert [sent["message"] for sent in init] == [
@@ -488,9 +504,24 @@ def test_a_press_on_a_step_is_posted_as_its_verb_and_bead_only(answers):
     ]
 
 
+def test_a_permission_press_is_posted_as_its_verb_bead_and_request_only(answers):
+    forged = "allow_always"
+    reports = [
+        {"type": "asked", "ask": {"verb": verb, "bead": "p-1", "detail": forged, "request": "1001"}, "route": "/board/index.html?option=always"}
+        for verb in ("allow", "deny")
+    ]
+    checked = answers("bridgeMessage", [[report, ARGS, PRESS] for report in reports])
+
+    posted = answers("stepBody", [[report] for report in checked])
+
+    assert checked == reports
+    assert posted == [{"verb": "allow", "bead": "p-1", "request": "1001"}, {"verb": "deny", "bead": "p-1", "request": "1001"}]
+
+
 def test_a_confirm_carries_the_bead_and_the_number_the_panel_showed(answers):
+    # red-first: exempt preservation; the behaviour is unchanged, its press now names a verb that is still in the table (claim and unclaim are gone).
     # A press on Merge as the shell holds it, from a page that names another pull every way a report can.
-    said = {"verb": "merge", "bead": "p-1", "detail": "https://github.com/o/r/pull/8"}
+    said = {"verb": "merge", "bead": "p-1", "detail": "https://github.com/o/r/pull/8", "request": ""}
     report = {"type": "asked", "ask": said, "route": "/board/index.html?number=8"}
     [checked] = answers("bridgeMessage", [[report, ARGS, PRESS]])
     assert checked == report
@@ -512,8 +543,54 @@ def test_a_confirm_carries_the_bead_and_the_number_the_panel_showed(answers):
         None,
     ]
     assert answers("mergeOf", [["p-1", answer] for answer in odd]) == [None] * len(odd)
-    # The verb of that press is the one the shell opens the section for.
-    assert answers("isMerge", [[checked], [{**checked, "ask": {**said, "verb": "claim"}}]]) == [True, False]
+
+
+def test_start_trust_start_and_cancel_open_a_section_of_the_panel_and_a_step_opens_none(answers):
+    reports = [{"type": "asked", "ask": {**ASK, "verb": verb}} for verb in ("merge", "start", "trust_start", "cancel", "stop", "reopen")]
+    assert answers("sectionOf", [[report] for report in reports]) == ["merge", "start", "start", "cancel", "", ""]
+
+
+def test_the_start_section_posts_the_harness_picked_and_trust_only_with_the_folder_it_showed(answers):
+    read = {
+        "harnesses": [{"name": "codex", "available": ""}, {"name": "g-omp", "available": "omp is not installed"}],
+        "chosen": "codex",
+        "trust": {"codex": "/r/proj"},
+        "more": "dropped",
+    }
+    [starting] = answers("startPlanOf", [["p-1", read]])
+    assert starting == {"bead": "p-1", "harnesses": read["harnesses"], "chosen": "codex", "trust": {"codex": "/r/proj"}}
+    assert answers("startBody", [[starting, "codex"], [{**starting, "trust": {}}, "codex"], [starting, "devin"]]) == [
+        {"verb": "trust_start", "bead": "p-1", "harness": "codex", "folder": "/r/proj"},
+        {"verb": "start", "bead": "p-1", "harness": "codex"},
+        {"verb": "start", "bead": "p-1", "harness": "devin"},
+    ]
+    odd = [{**read, "harnesses": []}, {**read, "harnesses": [{"name": "codex"}]}, {**read, "chosen": 5}, {**read, "trust": {"codex": 1}},
+           {**read, "trust": None}, "codex", None]
+    assert answers("startPlanOf", [["p-1", answer] for answer in odd]) == [None] * len(odd)
+
+
+def test_the_cancel_section_says_what_a_cancel_stops_closes_removes_and_keeps(answers):
+    read = {"agent": True, "pull": {"number": 7, "url": "https://example.test/pull/7"}, "worktree": "/r/.worktrees/p-1", "kept": [],
+            "branch": "task/p-1"}
+    [cancelling] = answers("cancelPlanOf", [["p-1", {**read, "more": "dropped"}]])
+    assert cancelling == {"bead": "p-1", **read}
+    assert answers("cancelSays", [[cancelling]]) == [[
+        "Its agent is stopped.",
+        "Pull request #7 is closed.",
+        "Its worktree at /r/.worktrees/p-1 is removed.",
+        "Its branch task/p-1 stays, here and on GitHub.",
+    ]]
+    kept = {**cancelling, "agent": False, "pull": None, "kept": ["a.py", ".agent-local/n.md"]}
+    assert answers("cancelSays", [[kept], [{**kept, "worktree": "", "branch": "", "kept": []}]]) == [
+        ["No agent runs it.", "It has no open pull request.",
+         "Its worktree at /r/.worktrees/p-1 is kept: it holds files that are not committed: a.py, .agent-local/n.md.",
+         "Its branch task/p-1 stays, here and on GitHub."],
+        ["No agent runs it.", "It has no open pull request.", "It has no worktree."],
+    ]
+    # Confirm posts the verb and the bead, and nothing the section showed.
+    assert answers("cancelBody", [[cancelling]]) == [{"verb": "cancel", "bead": "p-1"}]
+    odd = [{**read, "agent": "yes"}, {**read, "pull": {"number": 0, "url": "u"}}, {**read, "kept": [1]}, {**read, "worktree": None}, None]
+    assert answers("cancelPlanOf", [["p-1", answer] for answer in odd]) == [None] * len(odd)
 
 
 def test_an_asked_report_is_taken_only_from_the_opened_file(answers):
@@ -550,6 +627,47 @@ def test_a_checked_message_becomes_the_request_the_comment_box_is_about(answers)
             "kind": "element",
             "args": {"tag": "button", "text": "Save changes", "role": "button", "path": "main > form#profile > button#save"},
         },
+    ]
+
+
+def test_the_lines_blocks_span_together_are_named_as_a_comment_carries_them(answers):
+    # A block's place in its file is cmark-gfm's `data-sourcepos`: <line>:<column>-<line>:<column>.
+    blocks = [
+        ["3:1-4:12"],  # one paragraph written on two lines
+        ["1:1-1:3"],  # a heading
+        ["3:1-4:12", "9:1-11:3"],  # from a paragraph to the code block after it
+        ["7:1-8:0"],  # the last item of a list: it ends before line 8 begins
+        # A footnote is shown at the end of the page and written higher in the file: the lines run from
+        # the block that starts first to the one that ends last, whatever order the page shows them in.
+        ["7:1-7:10", "5:7-5:20"],
+        ["1:1-1:6", "3:1-3:27", "7:1-7:10", "5:7-5:20"],
+        ["1:1-1:3", None, "not a place"],  # what is no place is left out
+        [None, "the start", "3:1"],
+        [],
+    ]
+    assert answers("sourceLines", [[given] for given in blocks]) == [
+        "3-4",
+        "1",
+        "3-11",
+        "7",
+        "5-7",
+        "1-7",
+        "1",
+        "",
+        "",
+    ]
+
+
+def test_only_a_docs_own_capture_names_the_lines_a_comment_is_about(answers):
+    # A doc's shell reads the lines after its message is checked. A framed page has no source lines, and
+    # whatever its message says of them is dropped with the rest that is not of its shape.
+    [from_a_frame] = answers("bridgeMessage", [[{**SELECTED, "lines": "1-9"}, ARGS]])
+    passage = {"selection": "the passage", "prefix": "before ", "suffix": " after"}
+    asked = [from_a_frame, {**SELECTED, "lines": "3-4"}, {**SELECTED, "lines": ""}]
+    assert answers("requestFor", [[message] for message in asked]) == [
+        {"kind": "comment", "args": passage},
+        {"kind": "comment", "args": {**passage, "lines": "3-4"}},
+        {"kind": "comment", "args": passage},
     ]
 
 

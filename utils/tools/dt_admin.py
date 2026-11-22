@@ -3,6 +3,7 @@
 The shell library owns the work (logic stays in shell: docs/decisions/setup-packs.md); this module turns paths
 absolute, because admin.sh runs from the repo root, and runs the full setup after `pack add`, so the new pack's
 profiles get the merge gate at once.
+The browser tunnel uses the native SSH client and dispatches directly to dt_remote.py.
 """
 from __future__ import annotations
 
@@ -81,9 +82,13 @@ def admin_argv(args: argparse.Namespace) -> list[str]:
 
 
 def main(argv: list[str], here: str, repo_root: Callable[[], str], is_primary: Callable[[str], bool]) -> int:
+    if argv[0] == "remote":
+        import dt_remote
+
+        return dt_remote.main(argv[1:], here)
     if here not in dt_setup.SETUP_SCRIPTS:
-        print(f"dt {argv[0]}: no bash admin.sh here; on Windows use bootstrap.ps1 {WINDOWS_SWITCH[argv[0]]}",
-              file=sys.stderr)
+        message = f"no bash admin.sh here; on Windows use bootstrap.ps1 {WINDOWS_SWITCH[argv[0]]}"
+        print(f"dt {argv[0]}: {message}", file=sys.stderr)
         return 2
     args = admin_parser(here).parse_args(argv)
     repo = repo_root()

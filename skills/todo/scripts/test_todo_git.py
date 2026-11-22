@@ -1075,7 +1075,11 @@ def test_a_drive_keeps_its_beads_in_step_from_dispatch_to_landing(world_at, monk
     assert said(["land", str(dag), "A", "--log", str(run_log(dag, tree))]) == f"A: COMPLETE; {candidate} on feature\n"
     closed = board(bd)[bead]
     assert (closed["status"], closed["close_reason"]) == ("closed", f"landed {candidate} on feature")
-    assert fields(ticket)["Bead"] == bead and len(board(bd)) == 2
+    assert fields(ticket)["Bead"] == bead and len(board(bd)) == 3  # epic, A's bead, B's undispatched one
+    # A close the tracker does not hold (bd refused it, or it was taken back) is made up by the next status.
+    assert bd(["reopen", bead])[0] and board(bd)[bead]["status"] == "open"
+    said(["status", str(dag)])
+    assert (board(bd)[bead]["status"], board(bd)[bead]["close_reason"]) == ("closed", f"landed {candidate} on feature")
     assert capsys.readouterr().err == ""
 
 
@@ -1239,7 +1243,7 @@ def test_a_tracker_that_fails_changes_no_verbs_result(drive, world_at, monkeypat
               "answers in bytes that are no text": "bd's answer was not text"}[how]
     plan = ".agent-local/plan/example/task-sequence.md"
     assert warned == {verb: [f"todo: warning: {who}: bead step '{step}' did not happen: {reason}"]
-                      for verb, who, step in (("dispatch", "A", "epic"), ("link", plan, "link"), ("status", "A", "touch"),
+                      for verb, who, step in (("dispatch", "A", "epic"), ("link", plan, "link"), ("status", plan, "look"),
                                               ("record", "A", "note"), ("land", "A", "close"))}
 
 
@@ -1281,7 +1285,7 @@ def test_link_puts_the_pull_request_on_the_plans_epic(world_at, monkeypatch, cap
     said(["dispatch", str(dag), "A"])
     assert said(["link", str(dag), "7"]) == ""
     (epic,) = [item for item in board(bd).values() if item["issue_type"] == "epic"]
-    assert epic["external_ref"] == "gh-7" and len(board(bd)) == 2
+    assert epic["external_ref"] == "gh-7" and len(board(bd)) == 3  # epic, A's bead, B's undispatched one
     assert all("external_ref" not in item for item in board(bd).values() if item["id"] != epic["id"])
     assert capsys.readouterr().err == ""
 

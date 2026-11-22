@@ -1,18 +1,21 @@
 """How a request reaches a session in each harness.
 
-claude and omp sessions hold an inbox socket and opencode's service takes prompts over
-HTTP; a post starts a turn when the session is idle. devin has no inbox: its hooks take
-held requests at turn boundaries instead (PULL).
+claude and omp sessions hold an inbox socket, opencode's service takes prompts over HTTP
+and codex's CLI files them in a thread's queue; a post starts a turn when the session is idle.
+devin and freebuff have no inbox: devin's hooks, and the step handler of freebuff's root template,
+take held requests at turn boundaries instead (PULL).
+A session this server holds over ACP (a task the board started, the acp package) takes a post as a prompt
+through the ACP client instead, whatever its harness.
 """
 
 from __future__ import annotations
 
 from typing import Any
 
-from avlib import claude, core, opencode
+from avlib import acp, claude, codex, core, opencode
 
-NAMES = ("claude", "devin", "omp", "opencode")
-PULL = ("devin",)
+NAMES = ("claude", "codex", "devin", "freebuff", "omp", "opencode")
+PULL = ("devin", "freebuff")
 
 
 def check(name: Any) -> str:
@@ -21,22 +24,41 @@ def check(name: Any) -> str:
     return name
 
 
+def session_id(name: str, pid: int | None, reported: str | None) -> str | None:
+    """The id a session is registered under. Freebuff exports no id of its own, so its process is the
+    session; a page and its hook must spell that the same way, or the page binds nothing."""
+    if reported:
+        return reported
+    return f"freebuff-{pid}" if name == "freebuff" and pid else None
+
+
 def reachable(session_id: str, row: dict[str, Any]) -> bool:
     """Whether a request filed now gets to this session without a new bind."""
+    if acp.holds(session_id):
+        return True
     name = row.get("harness")
     if name == "claude":
         return claude.socket_for(session_id) is not None
     if name == "opencode":
         return opencode.alive()
-    # devin and omp: the process their hook or extension reported
+    if name == "codex":
+        return codex.alive()
+    # devin, freebuff and omp: the process their hook, template or extension reported
     return bool(row.get("pid")) and core.pid_alive(row["pid"])
 
 
 def post(session_id: str, row: dict[str, Any], text: str) -> None:
     """Raises OSError when the session can't take it; the caller leaves the request held."""
+    if acp.holds(session_id):
+        refused = acp.send(session_id, text)
+        if refused:
+            raise OSError(refused.said)
+        return None
     name = row.get("harness")
     if name == "opencode":
         return opencode.post(session_id, text)
+    if name == "codex":
+        return codex.post(session_id, text, row.get("config_dir"))
     # av's omp extension reads Claude's one-line inbox format (av/adapters/omp/av-inbox.js)
     sock = claude.socket_for(session_id) if name == "claude" else row.get("socket")
     if not sock:

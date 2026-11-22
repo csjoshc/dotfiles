@@ -61,3 +61,5 @@ cask "visual-studio-code"
 cask "opencode-desktop"
 # Codex CLI; an npm global under mise is tied to one Node version and vanishes on upgrade.
 cask "codex"
+# Mesh VPN the qwen-38 remote endpoint runs over (BOM.md); its pkg install asks for your password.
+cask "tailscale-app"

@@ -13,6 +13,7 @@ Audit only. Do not edit the implementation while reviewing it.
 - Run the relevant existing lint, accessibility, or UI checks before subjective review. Prefer project scripts; do not create broad new checks just for the audit.
 - When the app can run and browser tools are available, inspect relevant desktop and mobile states with `browser`. Capture screenshots and inspect console errors that affect the reviewed surface.
 - If the app cannot run, continue with source and existing test evidence. State that rendered behavior was not verified and why.
+- Only when the user asks for a modernization or legacy-pattern audit, run `modern-web-guidance legacy-scan <path> --json`. Drop each finding its `keepWhen` and `dropWhen` rubric rules out (a deliberate fallback, vendor code, a look-alike), and state that the scan covers only about a fifth of the guides.
 
 ## Report
 
