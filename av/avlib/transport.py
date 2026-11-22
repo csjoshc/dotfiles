@@ -10,7 +10,7 @@ One request to a connection, as on every listener of av, so a body of no declare
 the connection closes. Where a body ends is said again on each side: a client or the app may send
 chunks, and a document with the bridge tag in it is longer than the app's.
 
-No registry read here: server.py finds the page a Host header names, and hands in its frame host, the
+No registry read here: routes/frame.py finds the page a Host header names, and hands in its frame host, the
 origin of its shell, the address of its app and av's own ports.
 
 `probe` asks an app once before `av page` opens it with comments. It is here because it reaches the app

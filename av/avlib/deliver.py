@@ -1,6 +1,6 @@
 """Delivery: a subject's thread, the session bound to it, and the pages that watch it.
 
-What the listeners in server.py do once a request is let in: open a page for a subject (show), file
+What the listeners in routes/ do once a request is let in: open a page for a subject (show), file
 requests on its thread and post them to the bound session (submit_requests, try_flush), take the agent's
 phases back (respond), and tell the open pages (publish). Nothing here reads a socket.
 """

@@ -128,23 +128,33 @@ def session_env() -> dict:
             found["config_dir"] = os.environ["CODEX_HOME"]
         return {**found, "harness": "codex", "session_id": os.environ["CODEX_THREAD_ID"]}
     process = harness_process()
-    return {**found, "harness": process[0], "pid": process[1]} if process else found
+    if not process:
+        return found
+    name, pid = process
+    # The id its own hook reports, so opening a page binds the session the hook will deliver to.
+    return {**found, "harness": name, "session_id": harness.session_id(name, pid, None), "pid": pid}
 
 
 def harness_process() -> tuple[str, int] | None:
-    """The nearest Devin, Freebuff or omp process above this command, as (harness, pid)."""
+    """The Devin, Freebuff or omp process this command belongs to, as (harness, pid). Devin's and omp's
+    is the nearest one above it. Freebuff's is the outermost before a different harness: every command it runs is a freebuff
+    process of its own, and only the process the session started lasts from turn to turn, so the
+    nearest one would name a different session at every call."""
     ps = subprocess.run(["ps", "-Ao", "pid=,ppid=,comm="], capture_output=True, text=True)
     table = {}
     for line in ps.stdout.splitlines():
         child, parent, comm = line.split(None, 2)
         table[int(child)] = (int(parent), os.path.basename(comm))
     pid = os.getppid()
+    outermost = None
     while pid in table:
         above, name = table[pid]
-        if name in ("devin", "freebuff", "omp"):
-            return name, pid
+        if name in ("devin", "omp"):
+            return outermost or (name, pid)
+        if name == "freebuff":
+            outermost = ("freebuff", pid)
         pid = above
-    return None
+    return outermost
 
 
 def browser() -> list[str] | None:
@@ -436,7 +446,10 @@ def cmd_hook(args: argparse.Namespace) -> None:
     freebuff = args.harness == "freebuff"
     process = harness_process() if devin or freebuff else None
     if freebuff and (process is None or process[0] != "freebuff"):
-        return  # its root template runs this; anywhere else there is no session to name
+        # Its root template runs this. With no freebuff process above it there is no session to name, so
+        # say so: a held request must not look like a turn with nothing to do.
+        print("av: no freebuff process above this hook; requests stay held until one runs it", file=sys.stderr)
+        return
     try:
         ensure()
         result = api_post(
@@ -444,8 +457,8 @@ def cmd_hook(args: argparse.Namespace) -> None:
             {
                 "event": event,
                 "harness": args.harness,
-                # Freebuff has no session id to give: one process is one session.
-                "session_id": f"freebuff-{process[1]}" if freebuff and process else payload.get("session_id", ""),
+                # Freebuff has no session id to give: one process is one session (harness.session_id).
+                "session_id": harness.session_id(args.harness, process and process[1], payload.get("session_id")),
                 # Devin's payload names neither: its project dir and process stand in.
                 "cwd": payload.get("cwd") or os.environ.get("DEVIN_PROJECT_DIR"),
                 "pid": payload.get("pid") or _pid() or (process and process[1]),

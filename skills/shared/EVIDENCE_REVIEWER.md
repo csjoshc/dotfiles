@@ -56,7 +56,7 @@ Per ticket the prompt provides:
 | **Worktree** | Where the ticket was built, on its own branch; every git and `longrun.sh state` check runs there |
 | **Base** | Full sha the ticket's branch was cut from |
 | **Commit** | The ticket's one commit, its branch tip |
-| **`Files:`** | From the ticket; the ownership map, since no other ticket's edits are in its worktree |
+| **`Files:`** | From the ticket; its written entries are the ownership map, since no other ticket's edits are in its worktree |
 | **Report path and result line** | The builder's report and its `RESULT:` line, verbatim: the claim under review |
 | **Baseline log** | The orchestrator's run of the base's covering suites; its failing test ids are the known failures (step 2) |
 | **Artifact directory** | Where the builder claims to have written evidence files |
@@ -95,7 +95,6 @@ git rev-parse HEAD 'HEAD^{tree}'      # HEAD must be <commit>
 ~/dotfiles/skills/shared/scripts/longrun.sh state   # must equal HEAD^{tree}
 ```
 
-`Files:` is the ownership map: no other ticket's edits are in this worktree.
 More than one commit, a dirty worktree, or `HEAD` not at `<commit>`: claim and disk disagree, **DRIFT-DETECTED**.
 Missing worktree, base or commit: **EVIDENCE-INSUFFICIENT**.
 
@@ -103,9 +102,9 @@ Judge the builder's account against the [shared authoring contract](CHANGE_QUALI
 
 Per changed project file:
 
-- In `Files:` (or under a declared directory)?
+- A `CREATE`, `MODIFY` or `DELETE` entry of `Files:` (or under such a directory)?
 - Does each hunk implement the agreed behavior, its tests, or a required migration?
-- An undeclared support file for that behavior needs a concrete explanation and your confirmation.
+- An undeclared or `VERIFY`-only support file for that behavior needs a concrete explanation and your confirmation.
 - A new subsystem, contract or behavior needs prior user approval; the builder's explanation is not approval.
 - Unexplained edits or unapproved material expansion: **DRIFT-DETECTED**, even inside a declared file.
 

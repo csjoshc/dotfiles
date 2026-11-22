@@ -45,7 +45,7 @@ LOOK = 0.2  # seconds between two looks at the board
 # What every task is told, so its agent does nothing the test did not ask for.
 DETAILS = ("This task is a test of the board. Do only what each message asks. Run no tool unless a message asks "
            "you to write a file. Never commit, push or open a pull request.")
-# The board page writes each task's state on its chip (board._chip).
+# The board page writes each task's state on its chip (board.parts._chip).
 CHIP = re.compile(r'class="orch-mark orch-badge" data-state="([^"]+)"')
 # The board script writes the page and the token in the copy's own state directory; no server is asked.
 PAGE = """import json, sys

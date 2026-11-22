@@ -2,13 +2,16 @@
 
 The one place either is written. A task the board starts gets a worktree of its own,
 `<project>/.worktrees/<bead>`, on a new branch `task/<bead>` cut from what origin's default branch
-holds, and the bead keeps where that is (`board.RUN_KEYS`), so the board can read a run back from the
+holds, and the bead keeps where that is (`RUN_KEYS`), so the board can read a run back from the
 tracker alone. Both names come from the bead id the tracker holds, never from a title.
 
 The record is written one key at a time with `bd update --set-metadata`, never `--metadata`, which
-replaces every key and would wipe what others keep there (/todo's `todo_touched`). `touch` is the
-heartbeat of a running agent: it moves the bead's update time, which the sweep reads to tell a live
-claim from a stale one.
+replaces every key and would wipe what others keep there (/todo's `todo_touched`). The one write made
+elsewhere is a New task's harness (`HARNESS`), which `bd create` takes with the bead (act/messages.py):
+a new bead has no metadata to lose. Beside the run the record holds marks (`MARKS`), each written with
+`mark` and read with `marks`; every key, and every value a mark takes, has its name here. `touch` is
+the heartbeat of a running agent: it moves the bead's update time, which the sweep reads to tell a
+live claim from a stale one.
 
 A worktree is torn down only when nothing in it would be lost: a change git reports, or any file
 under `.agent-local/` (which the user's global gitignore hides from git status), keeps it whole, and
@@ -28,8 +31,6 @@ import subprocess
 from dataclasses import dataclass
 from pathlib import Path
 
-from avlib import board
-
 TIMEOUT = 15  # seconds bd or git is given for a local call
 FETCH_TIMEOUT = 30  # seconds a fetch is given, as act's
 SAID_CAP = 500  # characters of a tool's answer that are kept
@@ -40,10 +41,31 @@ BRANCH = "task/"  # what a task's branch name starts with, before its bead id
 # so a name that is not one, whole, is refused before any call.
 _BEAD = re.compile(r"[A-Za-z0-9_]+(-[A-Za-z0-9]+)+(\.\d+)*")
 
+# The record's keys, and the values a mark takes. They are declared together, some ahead of the code
+# that writes them, so every writer and reader spells a name one way.
+
+# A run's five fields, each under `av_<field>`. A bead has a run when `av_branch` is set; `av_harness`
+# may be set before one, by a New task, to choose the task's harness.
+HARNESS = "av_harness"
+RUN_KEYS = ("av_worktree", "av_branch", "av_base", HARNESS, "av_session")
+# The hand-off marker: set beside a run while its conversation is held outside the board's agent, until
+# it is taken back. A Copy attach command writes `COPIED`, where an older av kept the terminal tab it opened.
+TERMINAL = "av_terminal"
+COPIED = "copied"
+CUT = "cut"
+ATTACHED = "attached"
+TAKEN = "taken"
+DRIVER = "av_driver"  # what drives the task when the board does not
+TODO_DRIVE = "todo"
+BEHIND = "av_behind"  # the number of the pull request that moved main
+CLEANUP = "av_cleanup"  # how the task ended, one of CLEANUPS
+CLEANUPS = ("merge", "cancel")
+MARKS = (TERMINAL, DRIVER, BEHIND, CLEANUP)  # the keys `marks` reads
+
 
 @dataclass(frozen=True)
 class Run:
-    """A task's run. Each field is kept under `av_<field>` (board.RUN_KEYS)."""
+    """A task's run. Each field is kept under `av_<field>` (RUN_KEYS)."""
 
     worktree: str  # its absolute path
     branch: str
@@ -102,6 +124,11 @@ def _cut(printed: str) -> str:
     return printed.strip()[:SAID_CAP] or "it said nothing"
 
 
+def is_bead(text: object) -> bool:
+    """Whether `text` is, whole, a bead id as bd prints one."""
+    return isinstance(text, str) and _BEAD.fullmatch(text) is not None
+
+
 # The record, in the bead's metadata.
 
 
@@ -132,6 +159,14 @@ def forget(project: Path, bead: str, keys: list[str]) -> Refusal | None:
     return _update(project, bead, [word for key in keys for word in ("--unset-metadata", key)])
 
 
+def mark(project: Path, bead: str, key: str, value: str) -> Refusal | None:
+    """Write `key` as `value` into the metadata of `bead`, and nothing else. Only av's own keys (`av_`)
+    are written: what others keep there is not this module's. None when bd did it."""
+    if not isinstance(key, str) or not key.startswith("av_"):
+        return Refusal("only av's own keys (av_...) are written")
+    return _update(project, bead, ["--set-metadata", f"{key}={value}"])
+
+
 def touch(project: Path, bead: str, at: str) -> Refusal | None:
     """Move the update time of `bead` while its agent runs, as /todo's touch does for a drive. bd moves
     it only when a field changes, so `at` must differ from the last touch. None when bd did it."""
@@ -151,8 +186,22 @@ def read(issue: dict) -> Run | None:
     meta = issue.get("metadata")
     if not isinstance(meta, dict):
         return None
-    fields = {key.removeprefix("av_"): _text(meta.get(key)) for key in board.RUN_KEYS}
+    fields = {key.removeprefix("av_"): _text(meta.get(key)) for key in RUN_KEYS}
     return Run(**fields) if fields["branch"] else None
+
+
+def marks(issue: dict) -> dict[str, str]:
+    """The marks (`MARKS`) that are set on a bead row of `bd export`, each as the text it was written as.
+    A key kept with no value is not set, as a run with no branch is no run."""
+    meta = issue.get("metadata")
+    if not isinstance(meta, dict):
+        return {}
+    return {key: text for key in MARKS if (text := _text(meta.get(key)))}
+
+
+def marker(issue: dict) -> str:
+    """The hand-off marker (`TERMINAL`) of a bead row of `bd export`, "" when it has none."""
+    return marks(issue).get(TERMINAL, "")
 
 
 # The worktree.
@@ -274,6 +323,15 @@ def _local(worktree: Path) -> list[str]:
 def _unreadable(e: OSError) -> None:
     if not isinstance(e, FileNotFoundError):
         raise _Stop(f"{e.filename} could not be read: {e.strerror or e}")
+
+
+def uncommitted(worktree: Path) -> list[str] | Refusal:
+    """The files that would keep `worktree` at a teardown, as `teardown` finds them: those git reports a
+    change of, then those under `.agent-local/`. A Refusal says why they could not be listed."""
+    try:
+        return _changes(worktree) + _local(worktree)
+    except _Stop as e:
+        return Refusal(str(e))
 
 
 def teardown(project: Path, run: Run, delete_branch: bool) -> Teardown:
