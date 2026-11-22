@@ -28,6 +28,9 @@ def watched_runs(root: Path = REPO) -> list[str]:
         ["git", "ls-files", "-coz", "--exclude-standard", "--exclude=node_modules/"], cwd=root,
     ).decode().split("\0")
     for name in filter(None, names):
+        # Per-checkout agent logs and state are not source invocations.
+        if Path(name).parts[0] == ".agent-local":
+            continue
         path = root / name
         if path.suffix in NOT_SCANNED or path == Path(__file__).resolve() or path.is_symlink() or not path.is_file():
             continue
@@ -56,3 +59,11 @@ def test_only_unprotected_project_commands_are_reported(tmp_path):
                                        f"wezterm ls-fonts --config {OVERRIDE}\n"
                                        f"wezterm --config {OVERRIDE} show-keys\n")
     assert watched_runs(tmp_path) == ["check.sh:1: wezterm show-keys", f"check.sh:2: wezterm ls-fonts --config {OVERRIDE}"]
+
+
+def test_unignored_agent_log_is_not_a_project_command(tmp_path):
+    subprocess.run(["git", "init", "-q", str(tmp_path)], check=True)
+    log = tmp_path / ".agent-local/logs/fast.log"
+    log.parent.mkdir(parents=True)
+    log.write_text("wezterm show-keys --lua\n")
+    assert watched_runs(tmp_path) == []
