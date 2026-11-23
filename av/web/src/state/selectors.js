@@ -147,9 +147,12 @@ export function totals(tasks, visible) {
   return { shown: visible.length, total: tasks.length, done };
 }
 
-/** How many tasks wait in the needs you column. */
+/** Whether a task waits on the owner: it sits in Needs you, or a request of it stands open. */
+export const waitsOnOwner = (task) => task.column === "needs_you" || task.request != null;
+
+/** How many tasks wait on the owner, whatever column shows them. */
 export function needsYou(tasks) {
-  return tasks.filter((task) => task.column === "needs_you").length;
+  return tasks.filter(waitsOnOwner).length;
 }
 
 /**

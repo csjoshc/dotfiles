@@ -167,6 +167,12 @@ const IN_REVIEW = {
   updated: "2026-11-20T09:06:00Z",
   closed: null,
 };
+const ASKS_IN_REVIEW = {
+  ...IN_REVIEW,
+  primary: "answer",
+  request: { ...REQUEST, id: 1002 },
+  updated: "2026-11-20T09:06:30Z",
+};
 const DONE = {
   ...SAME,
   state: "done",
@@ -195,6 +201,7 @@ const LIFE = [
   ["its agent ends its turn with a question", store.agent({ task: ASKS_A_QUESTION }), "needs_you", 1],
   ["a reply is sent", store.agent({ task: ANSWERED }), "working", 0],
   ["its agent opens a pull request", store.task({ task: IN_REVIEW }), "in_review", 0],
+  ["its agent asks a permission in review", store.permission({ task: ASKS_IN_REVIEW }), "in_review", 1],
   ["the pull request is merged", store.task({ task: DONE }), "done", 0],
 ];
 
@@ -218,7 +225,10 @@ describe("a task's life, as events", () => {
       expect(store.taskOf(state, OTHER.uid), `the other task after ${what}`).toBe(OTHER);
       expect(columnsOf(state, OTHER.uid), `the other task's column after ${what}`).toEqual(["todo"]);
     }
-    // The one request queued one notice; the question, which is no request, queued none.
-    expect(state.notices).toEqual([{ uid: SAME.uid, requestId: REQUEST.id }]);
+    // Each new request queued a notice; the question, which is no request, queued none.
+    expect(state.notices).toEqual([
+      { uid: SAME.uid, requestId: REQUEST.id },
+      { uid: SAME.uid, requestId: 1002 },
+    ]);
   });
 });

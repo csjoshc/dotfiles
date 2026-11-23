@@ -2,7 +2,7 @@
 // permission request or a task that newly enters Needs you raises, and the owner's choice, kept in
 // localStorage. App runs `useAlerts` on every render as one of EFFECTS; it draws nothing itself.
 import { useEffect, useRef } from "react";
-import { needsYou } from "./state/selectors.js";
+import { needsYou, waitsOnOwner } from "./state/selectors.js";
 import { dismissNotice, openDrawer, setAlerts, taskOf } from "./state/store.js";
 
 // The owner's switch in localStorage: "false" says off; anything else, the default, is on.
@@ -52,12 +52,12 @@ export function useAlerts(state, dispatch) {
   // The newest state, for the timer and the click, which fire after this render's is stale.
   const latest = useRef(state);
   latest.current = state;
-  // uid -> {timer, requestId}: an alert waiting out its wait; a null requestId stands for the column's.
+  // uid -> {timer, requestId}: an alert waiting out its wait; a null requestId stands for the wait's.
   const pending = useRef(new Map());
   // uid -> {notification, requestId}: a notification shown and still open, keyed the same way.
   const shown = useRef(new Map());
-  // The uids of the Needs you column at the last reconcile; null until the first one ran, so a task
-  // that was already there at load is no news.
+  // The uids of the tasks waiting on the owner at the last reconcile; null until the first one ran,
+  // so a task that was already waiting at load is no news.
   const was = useRef(null);
 
   useEffect(() => {
@@ -73,10 +73,10 @@ export function useAlerts(state, dispatch) {
 
   useEffect(() => {
     // Whether `uid` still waits on the owner, in the way `requestId` records: a null one checks the
-    // column, a set one the request it was armed on.
+    // wait, a set one the request it was armed on.
     const waits = (uid, requestId) => {
       const task = taskOf(latest.current, uid);
-      return requestId == null ? task?.column === "needs_you" : task?.request?.id === requestId;
+      return requestId == null ? waitsOnOwner(task ?? {}) : task?.request?.id === requestId;
     };
 
     const arm = (uid, requestId) => {
@@ -99,7 +99,7 @@ export function useAlerts(state, dispatch) {
       pending.current.set(uid, { timer, requestId });
     };
 
-    const column = new Set(state.tasks.filter((t) => t.column === "needs_you").map((t) => t.uid));
+    const waiting = new Set(state.tasks.filter(waitsOnOwner).map((t) => t.uid));
 
     if (!(state.alerts && granted())) {
       // Off or not allowed: the queued notices go silently, and nothing armed or open stays so.
@@ -108,11 +108,11 @@ export function useAlerts(state, dispatch) {
       pending.current.clear();
       for (const up of shown.current.values()) up.notification.close();
       shown.current.clear();
-      was.current = column;
+      was.current = waiting;
       return;
     }
 
-    // Replace a superseded request alert. A pending column alert already reads the latest task.
+    // Replace a superseded request alert. A pending wait alert already reads the latest task.
     for (const notice of state.notices) {
       const { uid, requestId } = notice;
       if (waits(uid, requestId)) {
@@ -145,13 +145,13 @@ export function useAlerts(state, dispatch) {
         shown.current.delete(uid);
       }
     }
-    // A task the column holds since the last reconcile alerts, unless its uid does already. The
-    // baseline is the column as the snapshot first drew it: before it arrives there is no last
+    // A task that newly waits since the last reconcile alerts, unless its uid does already. The
+    // baseline is the waiting set as the snapshot first drew it: before it arrives there is no last
     // reconcile, so nothing armed can count the load's own entries as news.
     const seen = was.current;
-    if (state.repos.length) was.current = column;
+    if (state.repos.length) was.current = waiting;
     if (seen) {
-      for (const uid of column) {
+      for (const uid of waiting) {
         if (!seen.has(uid) && !pending.current.has(uid) && !shown.current.has(uid)) arm(uid, null);
       }
     }
