@@ -30,6 +30,7 @@ pytestmark = pytest.mark.slow
 
 DAG = ".agent-local/plan/p-x/task-sequence.md"
 BRANCH = "csjoshc/p-x"
+LISTING = act.lifecycle._using  # the system's own listing, which a test's `_using` stand-in replaces
 
 
 @pytest.fixture()
@@ -105,6 +106,30 @@ def reached_out(world: SimpleNamespace) -> list[list[str]]:
     """The git calls since `calls` was cleared that ask origin anything or write git's config."""
     asks = ("fetch", "pull", "push", "ls-remote", "config")
     return [argv for argv in world.calls if argv[0] == "git" and (argv[1] in asks or any(word.startswith("--set-upstream") for word in argv))]
+
+
+def libproc_after_a_bad_count(said: int) -> SimpleNamespace:
+    """libproc as ctypes loads it, its count call answering `said` while the listing call behind it works and
+    fills the buffer it is given with pids of processes working elsewhere (the system has more of them than
+    the buffer the count it never gave could size). A count it will not give is no short list."""
+    elsewhere = bytes(act.lifecycle._VNODE_INFO) + b"/elsewhere\0"
+
+    def listed(buf, room):
+        if buf is None:
+            return said  # the count call: the system will not say how many processes there are
+        for pid in range(len(buf)):
+            buf[pid] = 6000 + pid
+        return len(buf)
+
+    def info(pid, kind, arg, buf, room):
+        buf.value = elsewhere
+        return room
+
+    def named(pid, buf, room):
+        buf.value = b"sleep"
+        return room
+
+    return SimpleNamespace(proc_listallpids=listed, proc_pidinfo=info, proc_name=named)
 
 
 def forged(world: SimpleNamespace, worktree: Path | str, branch: str, how: str = "merge") -> str:
@@ -453,3 +478,21 @@ def test_an_owed_clean_up_waits_for_what_it_cannot_read(marks: SimpleNamespace, 
     monkeypatch.setattr(board.inputs, "_bd", world.bd.answer)
     looked_at(world)
     assert not worktree.exists() and runs.CLEANUP not in meta(world, bead)
+
+
+@pytest.mark.parametrize("said", [0, -1])
+def test_a_failed_count_removes_nothing(marks: SimpleNamespace, monkeypatch: pytest.MonkeyPatch, said: int):
+    world = marks
+    bead, run = started(world)
+    worktree = Path(run.worktree)
+    monkeypatch.setattr(act.lifecycle, "_using", lambda worktree: [("sleep", 5150)])
+    assert act.step(world.project, "cancel", bead).done and meta(world, bead)[runs.CLEANUP] == "cancel"
+
+    # The Mac's own listing: the system's count call fails while its listing call works. A count of zero or
+    # less is no short list but none at all, so the worktree a process may work in stays, its mark with it.
+    monkeypatch.setattr(act.lifecycle, "_using", LISTING)
+    monkeypatch.setattr(act.lifecycle.sys, "platform", "darwin")
+    monkeypatch.setattr(act.lifecycle.ctypes, "CDLL", lambda path: libproc_after_a_bad_count(said))
+    looked_at(world)
+
+    assert worktree.is_dir() and meta(world, bead)[runs.CLEANUP] == "cancel"
