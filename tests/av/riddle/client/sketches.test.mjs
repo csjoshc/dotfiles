@@ -15,6 +15,15 @@ describe("a sketch", () => {
     assert.equal(amount(3), "3");
   });
 
+  it("writes two small numbers that differ differently", () => {
+    assert.equal(amount(0.11), "0.11");
+    assert.equal(amount(0.14), "0.14");
+    assert.equal(amount(1.114), "1.11");
+    assert.equal(amount(0.005, "%"), "0.005%");
+    assert.equal(amount(99.96), "100");
+    assert.equal(amount(0), "0");
+  });
+
   it("writes a negative number as short as a positive one", () => {
     // How long a number is said does not depend on its sign: 12,000 below zero is "-12K" too.
     assert.equal(amount(-12000, "ms"), "-12K ms");
@@ -67,6 +76,41 @@ describe("a sketch", () => {
       { label: "b", value: 12, x: 50, y: 22, below: false },
       { label: "c", value: 20, x: 90, y: 10, below: false },
     ]);
+  });
+
+  it("writes a number past what a word names, or under a millionth, by its power of ten", () => {
+    assert.equal(amount(1e308), "1E308");
+    assert.equal(amount(-1e308, "ms"), "-1E308 ms");
+    assert.equal(amount(1.2345e20, "$"), "$1.2E20");
+    assert.equal(amount(1.2345e-7), "1.23E-7");
+    assert.equal(amount(5e-324, "%"), "5E-324%");
+    // On each side of where it begins: the last number a word names, and the least written out.
+    assert.deepEqual([amount(999e12), amount(1e15)], ["999T", "1E15"]);
+    assert.deepEqual([amount(1e-6), amount(9.99e-7)], ["0.000001", "9.99E-7"]);
+    // No number the server takes is written long: a card is 300 px wide.
+    const widest = [Number.MAX_VALUE, -Number.MAX_VALUE, Number.MIN_VALUE, -1.2345678e-300, 1.2345678e300, 123456789012345680000];
+    assert.deepEqual(widest.filter((value) => amount(value).length > 10), []);
+  });
+
+  it("places points whose span is past what a number holds", () => {
+    const at = (values, type) => tracks(values.map((value) => point("a", value)), type).map((one) => one.at);
+
+    assert.deepEqual(at([1e308, -1e308], "dot"), [1, 0]);
+    assert.deepEqual(at([Number.MAX_VALUE, 0, -Number.MAX_VALUE, Number.MAX_VALUE / 2], "dot"), [1, 0.5, 0, 0.75]);
+    assert.deepEqual(at([Number.MAX_VALUE, Number.MAX_VALUE / 2, 0], "bar"), [1, 0.5, 0]);
+    // The least numbers there are keep their places too.
+    assert.deepEqual(at([0, Number.MIN_VALUE, -Number.MIN_VALUE], "dot"), [0.5, 1, 0]);
+  });
+
+  it("lays a line out whose span is past what a number holds", () => {
+    const laid = (...values) => lineOf(values.map((value) => point("a", value)), 100, 50, 10).map(({ x, y, below }) => [x, y, below]);
+
+    assert.deepEqual(laid(1e308, -1e308, 1e308), [[10, 10, false], [50, 40, true], [90, 10, false]]);
+    assert.deepEqual(laid(-Number.MAX_VALUE, 0, Number.MAX_VALUE), [[10, 40, true], [50, 25, false], [90, 10, false]]);
+    // Flat at the greatest number: no point is a dip, though its two neighbours add up past what a number holds.
+    assert.deepEqual(laid(Number.MAX_VALUE, Number.MAX_VALUE, Number.MAX_VALUE).map(([, , below]) => below), [false, false, false]);
+    // A dip between the least numbers there are is still one.
+    assert.deepEqual(laid(Number.MIN_VALUE, 0, Number.MIN_VALUE).map(([, , below]) => below), [false, true, false]);
   });
 
   it("turns a pie clockwise from the top", () => {

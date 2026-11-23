@@ -201,6 +201,38 @@ def test_filing_and_showing_prefer_the_selected_duplicate(note):
     assert acts.show(note)["thoughts"][0]["lines"] == "4-6"
 
 
+def test_a_call_on_words_that_stand_twice_is_filed_and_shown_where_the_owner_selected_them(note):
+    # Line 5 holds the word twice, in other capitals: the quote that is kept tells which place was found.
+    twice = SETUP + "\nWe cache results Per query or per user.\n"
+    note.write_text(twice)
+    second, first, edited = "We cache results Per query or ", "We cache results ", "We keep answers per day or "
+    turn = [call("ask", f"r{at}", ASKS, quote="PER", lines="5", prefix=before)
+            for at, before in enumerate((second, first, edited), 1)]
+
+    filed = acts.file_turn(note, turn)
+
+    # Each is filed as the note has it at the place its text stands before, and at the first with no such place.
+    kept = stored(note)[0]["thoughts"]
+    assert [(one["quote"], one["lines"], one["prefix"]) for one in kept] == [
+        ("per", "5", second), ("Per", "5", first), ("Per", "5", edited),
+    ]
+    # A page is answered the text with each thought, and so is a later read.
+    assert [one["prefix"] for one in filed["thoughts"]] == [second, first, edited]
+    assert filed == acts.show(note)
+    # riddle quotes words and names no place: its thought is on the first, and keeps no such text.
+    said = acts.say(note, {"text": "Per what?", "quote": "per"})
+    assert (said["thoughts"][3]["quote"], "prefix" in said["thoughts"][3]) == ("Per", False)
+    assert "prefix" not in stored(note)[0]["thoughts"][3]
+
+    # A paragraph goes in above: every thought is shown two lines further down, with its text as it was filed.
+    note.write_text(twice.replace("\nWe cache", "\nA paragraph above it.\n\nWe cache"))
+    moved = acts.show(note)["thoughts"]
+    assert [(one["here"], one["lines"], one.get("prefix")) for one in moved] == [
+        (True, "7", second), (True, "7", first), (True, "7", edited), (True, "7", None),
+    ]
+    assert stored(note)[0]["thoughts"][:3] == kept  # a read writes nothing
+
+
 def test_a_press_on_what_changed_is_refused(note):
     acts.say(note, {"text": ASKS, "quote": SHOWN})
     seen = acts.show(note)["rev"]
