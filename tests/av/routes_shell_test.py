@@ -128,6 +128,39 @@ def test_drafted_comments_reach_the_agent_as_one_message(servers, tmp_path, monk
     assert [r.status for r in threads.Thread(str(subject)).requests.values()] == ["waiting"] * 3
 
 
+def test_a_shell_retry_after_restart_does_not_send_the_turn_again(servers, listeners, tmp_path, monkeypatch):
+    subject = tmp_path / "report.html"
+    subject.write_text("<p>The first paragraph.</p>")
+    sent = []
+    monkeypatch.setattr(claude, "socket_for", lambda sid: "/tmp/fake.sock")
+    monkeypatch.setattr(claude, "post", lambda sock, text: sent.append(text))
+    status, shown = call(servers, "/api/show", {"path": str(subject), "harness": "claude", "session_id": "s1"})
+    assert status == 200, shown
+    signed = json.loads(shown)["id"]
+    route = f"/p/{signed}/request"
+    host = own_host(signed)
+    request_id = "0123456789abcdef01234567"
+    request = comment("Tighten this paragraph", selection="The first paragraph.") | {"id": request_id}
+    turn = {"requests": [request]}
+
+    assert page("POST", route, turn, host)[0] == 200
+    start, stop = listeners
+    stop()
+    start()
+
+    status, _, body = page("POST", route, turn, host)
+    assert status == 200, body
+    assert json.loads(body)["requests"] == [{"id": request_id, "kind": "comment", "status": "waiting"}]
+    [message] = sent
+    assert f"Request {request_id}: a passage" in message
+    assert "comment: Tighten this paragraph" in message
+
+    status, _, body = page("POST", route, {"requests": [request, request | {"text": "A different edit"}]}, host)
+    assert status == 400, body
+    assert "two requests of one turn must not carry the same id" in body.decode()
+    assert sent == [message]
+
+
 def post_batch(signed, requests) -> int:
     c = http.client.HTTPConnection(core.HOST, core.page_port())
     c.request("POST", f"/p/{signed}/request", json.dumps({"requests": requests}), as_the_shell())
