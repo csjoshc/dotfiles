@@ -1,0 +1,67 @@
+"""AV's signed board routes against disposable real Beads trackers."""
+
+import http.client
+import json
+import os
+import shutil
+import subprocess
+
+import pytest
+from avlib import core
+from opened import open_page
+from server_support import as_the_shell, board_page, own_host
+
+
+@pytest.mark.e2e
+@pytest.mark.skipif(not shutil.which("bd"), reason="missing: bd")
+def test_creating_from_one_board_writes_only_to_its_real_tracker(servers, tmp_path, monkeypatch):
+    for name in os.environ.copy():
+        if name.startswith(("BEADS_", "BD_", "DOLT_")):
+            monkeypatch.delenv(name)
+
+    def tracker(name):
+        root = tmp_path / name
+        root.mkdir()
+        subprocess.run(["git", "init", "-q", "."], cwd=root, check=True)
+        subprocess.run(
+            ["bd", "init", "--skip-agents", "--skip-hooks", "--prefix", name],
+            cwd=root, check=True, capture_output=True, text=True, timeout=120,
+        )
+        return root
+
+    def issues(root):
+        result = subprocess.run(
+            ["bd", "export"], cwd=root, check=True, capture_output=True, text=True, timeout=120
+        )
+        return [
+            row for line in result.stdout.splitlines() if line.strip()
+            if (row := json.loads(line)).get("_type", "issue") == "issue"
+        ]
+
+    north, south = tracker("north"), tracker("south")
+    north_board, south_board = board_page(north), board_page(south)
+    signed = open_page(north_board)
+    open_page(south_board)
+    title = "Explain the parser errors"
+    details = "As a maintainer, I want the board to retain the full story."
+    host = own_host(signed)
+
+    conn = http.client.HTTPConnection(core.HOST, core.page_port(), timeout=60)
+    try:
+        conn.request(
+            "POST", f"/p/{signed}/create", json.dumps({"title": title, "details": details}),
+            {"Host": host, **as_the_shell(host)},
+        )
+        response = conn.getresponse()
+        body = response.read()
+        assert response.status == 200, body
+    finally:
+        conn.close()
+
+    made = json.loads(body)
+    assert made["done"] is True, made
+    [bead] = issues(north)
+    assert (bead["id"], bead["title"], bead["description"], bead["status"]) == (made["bead"], title, details, "open")
+    assert issues(south) == []
+    assert title in north_board.read_text()
+    assert title not in south_board.read_text()
