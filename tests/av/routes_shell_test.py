@@ -610,7 +610,7 @@ def test_an_ask_is_refused_as_an_unknown_kind_on_a_board_too(servers, tmp_path):
         journal = threads.journal_path(deliver.canonical(str(subject)))
         written = journal.read_bytes()
         status, _, reason = page("POST", f"/p/{signed}/request", ask(), host)
-        assert (status, reason.strip()) == (400, b"kind must be one of ('chat', 'comment', 'element')")
+        assert (status, reason.strip()) == (400, b"kind must be one of ('chat', 'comment', 'element', 'riddle')")
         # One ask in a turn refuses the turn whole.
         assert page("POST", f"/p/{signed}/request", {"requests": [comment("fine", selection="x"), ask()]}, host)[0] == 400
         assert call(servers, "/api/request", {"path": str(subject), **ask()})[0] == 400
@@ -698,14 +698,16 @@ def test_a_served_page_carries_the_registry_limits(servers, tmp_path, monkeypatc
                     "inside": 80,
                     "route": 2048,
                 },
+                "riddle": {"call": 16, "selection": 3000, "prefix": 60, "suffix": 60, "lines": 32, "thought": 16},
             },
         },
-        "labels": {"chat": "you", "comment": "comment", "element": "element"},
+        "labels": {"chat": "you", "comment": "comment", "element": "element", "riddle": "riddle"},
         # The arguments the panel sums a request up by, first choice first: an element by its text when it has one.
         "summaries": {
             "chat": [],
             "comment": ["selection", "lines"],
             "element": ["text", "name", "selector", "tag"],
+            "riddle": ["selection", "call"],
         },
     }
 

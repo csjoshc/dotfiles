@@ -1,6 +1,8 @@
 """riddle/anchor.py: the note's words as av's page shows them, and where a quote stands in them.
 Pure: the HTML is what cmark-gfm renders the sample note to, kept here as a string."""
 
+import time
+
 import pytest
 from avlib.riddle import anchor
 from avlib.riddle.anchor import Block, Found
@@ -181,3 +183,119 @@ def test_what_was_found_is_found_again():
         found = anchor.find(blocks, quote)
         assert found is not None, quote
         assert anchor.find(blocks, found.words) == found, quote
+
+
+# Words that stand twice. A thought on the second passage was stored on line 10, before a paragraph was added above it.
+TWICE = [
+    Block("4", "Why a cache"),
+    Block("6", "One entry serves every user."),
+    Block("8", "A paragraph added since."),
+    Block("12", "Here too one entry serves every user, so a miss is paid once."),
+]
+SERVES = "one entry serves every user"
+
+
+def test_with_no_match_on_the_lines_the_nearest_one_is_found():
+    assert anchor.find(TWICE, SERVES, "10") == Found("12", "one entry serves every user")
+    assert anchor.find(TWICE, SERVES, "7") == Found("6", "One entry serves every user")
+    # As close to both: the earlier one.
+    assert anchor.find(TWICE, SERVES, "9") == Found("6", "One entry serves every user")
+    # The first line given is the one that counts, whatever follows it.
+    assert anchor.find(TWICE, SERVES, "10-11") == Found("12", "one entry serves every user")
+    assert anchor.find(TWICE, SERVES, "7-11") == Found("6", "One entry serves every user")
+    assert anchor.find(TWICE, SERVES, "14-12") == Found("12", "one entry serves every user")
+    # A match's first line is the one that counts too: this one starts on 2, and 12 is nearer 8.
+    long = [Block("2-9", "One entry\nserves every user."), Block("12", "One entry serves every user.")]
+    assert anchor.find(long, SERVES, "8") == Found("12", "One entry serves every user")
+
+
+# Two matches start on line 6, and the second runs into line 7.
+RUNS_ON = [Block("6", "One entry serves every user: one entry serves"), Block("7", "every user, whoever asks.")]
+
+
+def test_a_match_on_exactly_the_lines_wins():
+    # red-first: exempt the rule as it was before the nearest match was preferred, kept
+    assert anchor.find(TWICE, SERVES, "12") == Found("12", "one entry serves every user")
+    assert anchor.find(TWICE, SERVES, "6") == Found("6", "One entry serves every user")
+    # Both start on the first line given, and the later one is on exactly the lines.
+    assert anchor.find(RUNS_ON, SERVES, "6-7") == Found("6-7", "one entry serves every user")
+    assert anchor.find(RUNS_ON, SERVES, "6") == Found("6", "One entry serves every user")
+
+
+# A quote copied from markdown source. WRITTEN shows it as it stands on line 12 and as the link it
+# is on line 4; DRAWN shows the link alone, twice.
+LINK = "Write [label](https://x.test/a) for a link"
+WRITTEN = [Block("4", "Write label for a link"), Block("12", "Write [label](https://x.test/a) for a link")]
+DRAWN = [Block("4", "Write label for a link"), Block("12", "Write label for a link")]
+
+
+def test_the_quote_as_shown_is_preferred_to_one_read_as_source():
+    # Line 4 is the nearer, and its match is of the quote read as source.
+    assert anchor.find(WRITTEN, LINK, "5") == Found("12", LINK)
+    assert anchor.find(WRITTEN, LINK, "4") == Found("4", "Write label for a link")
+    assert anchor.find(WRITTEN, LINK) == Found("12", LINK)
+    # As shown the quote is nowhere: the nearest of the matches read as source.
+    assert anchor.find(DRAWN, LINK, "10") == Found("12", "Write label for a link")
+    assert anchor.find(DRAWN, LINK, "5") == Found("4", "Write label for a link")
+
+
+def test_lines_that_cannot_be_read_find_the_first_match():
+    # red-first: exempt the rule as it was before the nearest match was preferred, kept
+    # The page shows a footnote at its end, so the first match is not the one on the lowest line.
+    footnote = [Block("30", "as the trial showed."), Block("5", "The trial showed it in 2023.")]
+    # The last is a number of more digits than `int` reads.
+    for lines in ("", "x", "-3", "9" * 5000):
+        assert anchor.find(footnote, "trial showed", lines) == Found("30", "trial showed"), lines[:9]
+    assert anchor.find(DRAWN, LINK, "x") == Found("4", "Write label for a link")
+
+
+def test_a_line_number_of_ten_digits_is_not_read():
+    # red-first: exempt the Base reads nine digits and no tenth, and no test holds where it stops: `{1,10}` is its red
+    twice = [Block("5", "The trial showed it in 2023."), Block("30", "As the trial showed.")]
+    # Ten digits are the line of no note: the first match wins, as with no lines given.
+    assert anchor.find(twice, "trial showed", "1234567890") == Found("5", "trial showed")
+    # Nine are read, and of the two matches line 30 is the nearer.
+    assert anchor.find(twice, "trial showed", "999999999") == Found("30", "trial showed")
+
+
+@pytest.mark.timing
+def test_the_notes_letters_are_built_once():
+    # red-first: exempt the speed assertion is unchanged; only its selection by the timing tier changed
+    # A note of 2,000 paragraphs of one line each, and a quote of every tenth one with its line.
+    passages = [f"Part {n}: entry {n} of the cache serves every user, so a miss is paid once" for n in range(1, 2001)]
+    html = "\n".join(f'<p data-sourcepos="{n}:1-{n}:{len(text)}">{text}</p>' for n, text in enumerate(passages, 1))
+    blocks = anchor.shown(html)
+    plain = list(blocks)
+    quotes = [(text, f"{n}") for n, text in enumerate(passages, 1)][9::10]
+    assert (len(plain), len(quotes), quotes[-1][1]) == (2000, 200, "2000")
+
+    def best_of_three(act):
+        took = []
+        for _ in range(3):
+            start = time.perf_counter()
+            answer = act()
+            took.append(time.perf_counter() - start)
+        return min(took), answer
+
+    one, found = best_of_three(lambda: anchor.find(plain, *quotes[-1]))
+    assert found == Found("2000", passages[-1])
+    many, all_found = best_of_three(lambda: [anchor.find(blocks, quote, lines) for quote, lines in quotes])
+    assert all_found == [Found(lines, quote) for quote, lines in quotes]
+    # Two times taken one after the other, so load moves both. With the letters built for every
+    # quote, the 200 take near 200 times the one.
+    assert many < 25 * one, f"200 quotes took {many / one:.0f} times one"
+
+
+def test_what_shown_answers_reads_as_the_list_of_its_blocks():
+    # red-first: exempt a caller reads the answer as the list it was before it held the letters
+    html = '<h1 data-sourcepos="1:1-1:7">Cache</h1>\n<p data-sourcepos="3:1-4:11">One entry serves\nevery user.</p>'
+    blocks = anchor.shown(html)
+    plain = [Block("1", "Cache"), Block("3-4", "One entry serves\nevery user.")]
+    assert blocks == plain and plain == blocks
+    assert len(blocks) == 2
+    assert (blocks[0], blocks[1], blocks[-1]) == (plain[0], plain[1], plain[1])
+    assert list(blocks) == plain and blocks[1:] == plain[1:]
+    assert anchor.shown("") == []
+    assert anchor.find(blocks, "cache. one entry") == Found("1-4", "Cache One entry")
+    for quote, lines in ((SERVES, ""), (SERVES, "3-4"), ("cache. one entry", "2"), ("cache", "9"), ("a miss", "")):
+        assert anchor.find(blocks, quote, lines) == anchor.find(plain, quote, lines), quote

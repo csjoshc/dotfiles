@@ -16,10 +16,11 @@ DRAWN = (f'<svg {SVG}><!-- a note to self --><g data-step="1" data-caption="One 
 # Text that no file can hold: a lone surrogate, which JSON may carry as an escape.
 LONE = "\ud800"
 
-KIND = "a sketch's kind must be one of chart, flow, compare, stack"
+KIND = "a sketch's kind must be one of chart, flow, compare, stack, drawing"
 CALL = "a call must be one of challenge, ask, draw, reply, chat"
 UNWRITTEN = "holds text that cannot be written"
 LINES = "lines must be like 12 or 12-14, or empty"
+AT = "a message's at must be a UTC time like 2026-11-20T05:00:00Z"
 
 
 def chart(**more: Any) -> dict[str, Any]:
@@ -76,6 +77,13 @@ def refusal(act: Callable[..., object], *args: Any, **kwargs: Any) -> str:
     return "(not refused)"
 
 
+def refused(act: Callable[..., object], *args: Any, **kwargs: Any) -> tuple[str, str]:
+    """The kind and the sentence `act` refuses with. No refusal fails the test, and so does any other error."""
+    with pytest.raises(checks.Refused) as caught:
+        act(*args, **kwargs)
+    return caught.value.kind, str(caught.value)
+
+
 def under(number: int, *more: dict[str, Any], state: str = "open") -> dict[str, Any]:
     """A thought riddle said under a quote of its own."""
     return thought(number, f"passage {number}", str(number), state, riddles(f"Thought {number}."), *more)
@@ -85,8 +93,8 @@ def written() -> dict[str, Any]:
     """A file as av writes it, with every key a file of version 1 may hold."""
     return file(
         thought(1, P50.words, "9", "open",
-                mine("Riddle this", "r1", "challenge"),
-                riddles("What did p99 do?", request="r1", sketch=chart())),
+                mine("Riddle this", "r1", "challenge", at="2026-11-20T05:00:00Z"),
+                riddles("What did p99 do?", at="2026-11-20T05:00:09Z", agent="claude", request="r1", sketch=chart())),
         thought(2, None, "", "dismissed", mine("Is the plan too long?", "r2", "chat", none=True)),
         thought(3, CACHE.words, "12-14", "resolved",
                 riddles("One list a word.", sketch=drawn(drawing.check(DRAWN))),

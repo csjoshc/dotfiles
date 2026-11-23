@@ -1,0 +1,163 @@
+/* Where the parts of the message bar sit. The look of its buttons, its field and its lines of words
+   is AV's own; nothing here sets it, and nothing here names a colour. */
+
+/* The bar's parts keep to the note's width, in the middle of the window. */
+.rd-bar {
+  box-sizing: border-box;
+  max-width: 680px;
+  margin: 0 auto;
+  padding: 0.5rem 1rem;
+}
+
+/* One row: what the message is about, the field, Add, Send. The field grows upward, so the rest
+   stays on its last line. */
+.rd-bar-row {
+  display: flex;
+  align-items: flex-end;
+  gap: 0.5rem;
+}
+
+.rd-bar-chip {
+  box-sizing: border-box;
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 0.25rem;
+  min-width: 0;
+  max-width: 13rem;
+  min-height: 1.75rem;
+  padding: 0.125rem 0.125rem 0.125rem 0.5rem;
+  border-radius: 0.375rem;
+  background: var(--bg2);
+  font-size: 0.8125rem;
+  line-height: 1.35;
+}
+
+/* A long passage is named on two lines at most, cut with an ellipsis. */
+.rd-bar-about {
+  display: -webkit-box;
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  line-clamp: 2;
+  overflow-wrap: anywhere;
+}
+
+/* A small button of one sign is still a target of 24 px each way. */
+.rd-bar-small {
+  flex: none;
+  min-width: max(1.5rem, 24px);
+  min-height: max(1.5rem, 24px);
+}
+
+/* About five lines, then it scrolls. The script sets its height to its text below that. */
+.rd-bar-field {
+  flex: 1 1 0;
+  min-width: 0;
+  min-height: max(1.5rem, 24px);
+  max-height: 8rem;
+  max-height: calc(5lh + 0.5rem);
+  overflow-y: auto;
+  resize: none;
+}
+
+.rd-bar-add,
+.rd-bar-send {
+  flex: none;
+  min-height: max(1.5rem, 24px);
+}
+
+/* Send says how many go and that they are going: wide enough that the row does not shift for it. */
+.rd-bar-send {
+  min-width: 5.5rem;
+}
+
+/* The drafts: three rows of them and the gaps between, then the list scrolls. The padding leaves
+   room for the focus ring of a button at its edge, and the margin takes it back at the sides, so
+   the rows start where the row above does. */
+.rd-bar-drafts {
+  box-sizing: border-box;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.375rem;
+  max-height: 7.125rem;
+  margin: 0.1875rem -0.1875rem 0;
+  padding: 0.1875rem;
+  overflow-y: auto;
+  list-style: none;
+  font-size: 0.8125rem;
+  line-height: 1.35;
+}
+
+.rd-bar-draft {
+  box-sizing: border-box;
+  display: flex;
+  align-items: center;
+  gap: 0.375rem;
+  min-width: 0;
+  max-width: min(24rem, 100%);
+  min-height: 2rem;
+  padding: 0.0625rem 0.0625rem 0.0625rem 0.5rem;
+  border: 1px solid var(--s1);
+  border-radius: 0.5rem;
+}
+
+/* A row's call, then its words on one line, cut with an ellipsis where the row ends. */
+.rd-bar-said {
+  display: flex;
+  gap: 0.3em;
+  min-width: 0;
+}
+
+.rd-bar-call {
+  flex: none;
+  font-weight: 600;
+}
+
+.rd-bar-text {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* A draft whose thought is gone does not go with the turn: its words are struck and the row says why.
+   The dimmed ink is the palette's dim mixed with the text, as av's panel dims a label: dim alone is
+   too faint on a light page. */
+.rd-bar-draft[data-gone] {
+  border-style: dashed;
+  color: color-mix(in srgb, var(--dim) 55%, var(--fg));
+}
+
+.rd-bar-draft[data-gone] .rd-bar-text {
+  text-decoration: line-through;
+}
+
+.rd-bar-gone {
+  flex: none;
+  font-style: italic;
+}
+
+/* The two lines of words stand under the row and the drafts, each on its own. The status line is
+   always there for a reader to be told of; empty, it takes no room. */
+.rd-bar .rd-bar-line {
+  overflow-wrap: anywhere;
+}
+
+.rd-bar .rd-bar-line:not(:empty) {
+  margin-top: 0.375rem;
+}
+
+/* Narrow: what the message is about takes a line of its own. */
+@media (max-width: 640px) {
+  .rd-bar-row {
+    flex-wrap: wrap;
+  }
+
+  .rd-bar-chip {
+    flex: 1 0 100%;
+    max-width: 100%;
+  }
+}

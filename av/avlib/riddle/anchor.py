@@ -1,13 +1,14 @@
 """The note's words as av's page shows them, and where a quote stands in them.
 
 A thought is about words of the note, and those are what the page shows, not the markdown source.
-`shown` reads the HTML `avlib.render.render_markdown` wrote and `find` looks for a quote in what it
+`shown` reads the HTML `avlib.render.render_bytes` wrote and `find` looks for a quote in what it
 answered. Both are pure: the caller renders and hands the HTML in as a string.
 """
 
 from __future__ import annotations
 
 import re
+from collections.abc import Iterable
 from dataclasses import dataclass
 from html.parser import HTMLParser
 
@@ -17,6 +18,9 @@ _PLACE = re.compile(r"(\d+):\d+-(\d+):(\d+)")
 # line, a list number at the start of a line, and a link's address (its text is group 1).
 # An address may hold one pair of brackets of its own, as a wiki link does.
 _UNSHOWN = re.compile(r"^[ \t]*(?:```|~~~).*$|^[ \t]*\d+[.)][ \t]+|!?\[([^\]]*)\]\((?:[^()]|\([^()]*\))*\)", re.M)
+# The first number of lines as a thought has them, "12" or "12-14". One of ten digits or more is the
+# line of no note and is not read: `int` refuses a number of thousands of digits.
+_FIRST_LINE = re.compile(r"[0-9]{1,9}(?![0-9])")
 
 
 @dataclass(frozen=True)
@@ -73,11 +77,12 @@ class _Page(HTMLParser):
         self.text = ""
 
 
-def shown(html: str, after_line: int = 0) -> list[Block]:
+def shown(html: str, after_line: int = 0) -> Blocks:
     """The note's words in reading order, without the blocks that end at or before `after_line`.
 
     The caller passes the front matter's last line, since av renders the front matter as a code block.
     A run of white space alone is no block, and text under no element that names its lines is left out.
+    The answer is the list of the blocks, and it holds their letters for every `find` in it.
     """
     page = _Page()
     page.feed(html)
@@ -91,7 +96,7 @@ def shown(html: str, after_line: int = 0) -> list[Block]:
         first, last = int(found[1]), int(found[2]) - (found[3] == "0")
         if last > after_line:
             blocks.append(Block(_span(first, last), text))
-    return blocks
+    return Blocks(blocks)
 
 
 def _lettered(text: str) -> list[tuple[str, int]]:
@@ -104,32 +109,56 @@ def letters(text: str) -> str:
     return "".join(low for low, _ in _lettered(text))
 
 
+class Blocks(list[Block]):
+    """The blocks of a note with their letters, built once for every quote looked for in them.
+
+    It reads as the list of its blocks. The letters are of the blocks it was made of, so it is not
+    changed after: `find` builds them for any other list.
+    """
+
+    def __init__(self, blocks: Iterable[Block] = ()) -> None:
+        super().__init__(blocks)
+        # Each letter of the note in order: the block it is in, and where its character stands there.
+        self.held = [(low, index, at) for index, block in enumerate(self) for low, at in _lettered(block.text)]
+        self.letters = "".join(low for low, _, _ in self.held)
+
+
 def find(blocks: list[Block], quote: str, lines: str = "") -> Found | None:
     """Where the quote stands in the blocks, or None when it is not there.
 
     The match is by letters alone over the blocks in order: case, spacing and marks never decide, a
-    quote may run from one block into the next. Prefer a match on the given lines, otherwise the
-    first match. In either case prefer the quote as shown to one copied from markdown source.
+    quote may run from one block into the next. A match on exactly the given lines wins, for the
+    quote as shown and then for the quote read as markdown source. With none there, the match whose
+    first line is nearest the first line given wins, and the earlier one in the note when two are as
+    near: among the matches of the quote as shown, and among those of the quote read as source only
+    when it is nowhere as shown. With no lines, or none whose first number can be read, the first
+    match wins.
     """
-    # Each letter of the note in order: the block it is in, and where its character stands there.
-    held = [(low, index, at) for index, block in enumerate(blocks) for low, at in _lettered(block.text)]
-    note = "".join(low for low, _, _ in held)
-    fallback = None
+    note = blocks if isinstance(blocks, Blocks) else Blocks(blocks)
+    given = _FIRST_LINE.match(lines)
+    nearest = None
     for want in dict.fromkeys((letters(quote), letters(_UNSHOWN.sub(lambda found: found[1] or "", quote)))):
-        first = note.find(want) if want else -1
+        others = []  # the matches of this reading of the quote, none of them on the given lines
+        first = note.letters.find(want) if want else -1
         while first >= 0:
-            match = _match(blocks, held, first, first + len(want) - 1)
-            if not lines or match.lines == lines:
+            match = _match(note, first, first + len(want) - 1)
+            if not given or match.lines == lines:
                 return match
-            if fallback is None:
-                fallback = match
-            first = note.find(want, first + 1)
-    return fallback
+            others.append(match)
+            first = note.letters.find(want, first + 1)
+        if given and others and nearest is None:
+            nearest = _nearest(others, int(given[0]))
+    return nearest
 
 
-def _match(blocks: list[Block], held: list[tuple[str, int, int]], first: int, last: int) -> Found:
-    (_, start_block, start), (_, end_block, end) = held[first], held[last]
-    touched = blocks[start_block : end_block + 1]
+def _nearest(matches: list[Found], line: int) -> Found:
+    """The match whose first line is nearest `line`: the first of them when two are as near."""
+    return min(matches, key=lambda match: abs(int(match.lines.partition("-")[0]) - line))
+
+
+def _match(note: Blocks, first: int, last: int) -> Found:
+    (_, start_block, start), (_, end_block, end) = note.held[first], note.held[last]
+    touched = note[start_block : end_block + 1]
     # The note's own text from the first matched character to the last. Where the match crosses
     # blocks, one space stands between their parts, in place of any white space at their ends.
     # The end is cut first: with one block both cuts are of the same text.

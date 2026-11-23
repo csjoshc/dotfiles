@@ -429,6 +429,46 @@ def cmd_pending(args: argparse.Namespace) -> None:
         print(json.dumps(req))
 
 
+def thought_answer(source: str, svg: str | None) -> dict:
+    """The answer `av thought` posts: the JSON object in the file `source`, or on standard input for `-`.
+    The text of the file `svg` becomes its sketch, a drawing; an answer has one sketch, so one that has
+    its own is the caller's mistake."""
+    try:
+        answer = json.loads(sys.stdin.read() if source == "-" else Path(source).read_text())
+        drawing = None if svg is None else Path(svg).read_text()
+    except (OSError, ValueError) as e:
+        die(f"the answer cannot be read: {e}")
+    if not isinstance(answer, dict):
+        die("the answer must be a JSON object")
+    if drawing is not None:
+        if "sketch" in answer:
+            die("the answer has a sketch already, and --svg would be a second one")
+        answer["sketch"] = {"kind": "drawing", "svg": drawing}
+    return answer
+
+
+def cmd_thought(args: argparse.Namespace) -> None:
+    """`av thought`: one act on a riddle note's thoughts, posted to the server, which alone writes them."""
+    body: dict = {"path": str(Path(args.note).resolve()), "act": args.act}
+    if args.act in ("reply", "resolve"):
+        body["thought"] = args.thought
+    if args.act in ("say", "reply"):
+        body["answer"] = thought_answer(args.answer, args.svg)
+    if getattr(args, "request", None) is not None:
+        body["request"] = args.request
+    ensure()
+    answered = api_post("/api/thought", body)
+    if not answered["ok"]:
+        die(answered["said"])  # a refusal: nothing was written, and its sentence says why
+    if args.act == "show":
+        print(json.dumps(answered))
+    elif answered.get("already"):
+        print("already stored")
+    else:
+        stored = f"stored in thought {answered.get('thought')}"
+        print({"say": stored, "reply": "stored", "none": "noted", "resolve": "resolved"}[args.act])
+
+
 def cmd_threads(_args: argparse.Namespace) -> None:
     ensure()
     rows = api_get("/api/threads")["threads"]
@@ -585,6 +625,20 @@ def main() -> None:
     pend = msub.add_parser("pending")
     pend.add_argument("file", metavar="file|url")
     pend.set_defaults(fn=cmd_pending)
+
+    tho = sub.add_parser("thought", help="answer in the thoughts of a riddle note")
+    tsub = tho.add_subparsers(dest="act", required=True)
+    for act in ("say", "reply", "none", "resolve", "show"):
+        one = tsub.add_parser(act)
+        one.add_argument("note")
+        if act in ("reply", "resolve"):
+            one.add_argument("thought", metavar="N", type=int)
+        if act in ("say", "reply"):
+            one.add_argument("answer", metavar="answer.json", help="a file of the answer as JSON, or - for standard input")
+            one.add_argument("--svg", metavar="file", help="a drawing, which becomes the answer's sketch")
+        if act in ("say", "reply", "none"):
+            one.add_argument("--request", metavar="id", required=act == "none")
+        one.set_defaults(fn=cmd_thought)
 
     hook = sub.add_parser("hook")
     hsub = hook.add_subparsers(dest="kind", required=True)

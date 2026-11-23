@@ -1,9 +1,12 @@
 """riddle/thoughts.py: the thoughts of a note as data, with every act a function from thoughts to
 thoughts. Pure."""
 
+import copy
+import json
+
 import pytest
 from avlib.riddle import anchor, thoughts
-from riddle_thoughts_support import CACHE, P50, call, file, mine, refusal, riddles, thought, under
+from riddle_thoughts_support import AT, CACHE, LONE, P50, call, file, mine, refusal, refused, riddles, thought, under
 
 pytestmark = pytest.mark.pure
 
@@ -99,10 +102,11 @@ def test_a_turn_filed_twice_is_filed_once():
         *once["thoughts"], thought(4, None, "", "open", mine("And the title?", "r4", "chat", waiting=True)))
 
 
-def test_two_calls_of_a_turn_with_one_request_are_filed_once():
-    turn = [call("chat", "r1", "Is the plan too long?"), call("chat", "r1", "Is the plan too long?")]
-    assert thoughts.filed(thoughts.empty(), turn) == file(
-        thought(1, None, "", "open", mine("Is the plan too long?", "r1", "chat", waiting=True)))
+def test_two_calls_of_a_turn_with_one_request_are_refused():
+    # A retry sends a turn again, never one call of it twice: dropped in silence, the second call's words are lost.
+    turn = [call("chat", "r1", "Is the plan too long?"), call("chat", "r1", "And the title?")]
+    assert refused(thoughts.filed, thoughts.empty(), turn) == (
+        "invalid", "two calls of one turn must not carry the same request")
 
 
 def test_a_call_av_does_not_know_is_refused():
@@ -140,12 +144,30 @@ def test_an_answer_to_a_request_opens_its_thought_and_needs_no_quote_of_the_note
                                 mine("Draw the cache.", "r1", "draw"), riddles("One list a word.", request="r1")))
 
 
-def test_a_request_that_does_not_wait_is_refused():
-    answered = file(thought(1, CACHE.words, "12-14", "open",
-                            mine("Draw the cache.", "r9", "draw"), riddles("One list a word.", request="r9")))
-    for stored in (thoughts.empty(), answered):  # never filed, and filed but answered: neither waits
-        assert refusal(thoughts.say, stored, {"text": "Again."}, None, request="r9") == "no waiting request r9"
-        assert refusal(thoughts.none, stored, "r9") == "no waiting request r9"
+def test_an_answered_request_is_told_from_one_that_never_was():
+    # r1 was answered and r2 declined: neither waits. r9 was never filed.
+    stored = file(
+        thought(1, CACHE.words, "12-14", "open",
+                mine("Draw the cache.", "r1", "draw"), riddles("One list a word.", request="r1")),
+        thought(2, None, "", "dismissed", mine("Is the plan too long?", "r2", "chat", none=True)),
+    )
+    before = copy.deepcopy(stored)
+    for request, number in (("r1", 1), ("r2", 2)):
+        again = ("answered", f"request {request} is already answered")
+        assert refused(thoughts.say, stored, {"text": "Again."}, None, request=request) == again
+        assert refused(thoughts.reply, stored, number, {"text": "Again."}, request=request) == again
+        assert refused(thoughts.none, stored, request) == again
+    never = ("invalid", "no waiting request r9")
+    for data in (stored, thoughts.empty()):
+        assert refused(thoughts.say, data, {"text": "Again."}, None, request="r9") == never
+        assert refused(thoughts.none, data, "r9") == never
+    assert refused(thoughts.reply, stored, 1, {"text": "Again."}, request="r9") == never
+    assert stored == before
+    # A request that a message of riddle's alone carries is one the owner never filed.
+    alone = file(thought(1, None, "", "open", riddles("One list a word.", request="r9")))
+    assert refused(thoughts.say, alone, {"text": "Again."}, None, request="r9") == never
+    assert refused(thoughts.reply, alone, 1, {"text": "Again."}, request="r9") == never
+    assert refused(thoughts.none, alone, "r9") == never
 
 
 def test_a_reply_reopens_its_thought():
@@ -173,9 +195,14 @@ def test_a_reply_to_a_request_that_does_not_wait_in_its_thought_is_refused():
                 riddles("By how much?", request="r3")),
         thought(2, None, "", "open", mine("Is the plan too long?", "r2", "chat", waiting=True)),
     )
-    # r3 was answered, r2 waits in another thought, and r9 was never filed.
-    for request in ("r3", "r2", "r9"):
-        assert refusal(thoughts.reply, asked, 1, {"text": "Again."}, request=request) == f"no waiting request {request}"
+    # r3 was answered here. r2 waits in another thought and r9 was never filed: a reply looks in its own thought.
+    assert refused(thoughts.reply, asked, 1, {"text": "Again."}, request="r3") == (
+        "answered", "request r3 is already answered")
+    for request in ("r2", "r9"):
+        assert refused(thoughts.reply, asked, 1, {"text": "Again."}, request=request) == (
+            "invalid", f"no waiting request {request}")
+    # So one answered in another thought is, for a reply to this one, a request that does not wait.
+    assert refused(thoughts.reply, asked, 2, {"text": "Again."}, request="r3") == ("invalid", "no waiting request r3")
 
 
 def test_nothing_to_add_closes_the_request():
@@ -204,6 +231,45 @@ def test_declining_one_request_keeps_the_other_request_visible() -> None:
     shown, = thoughts.shown(declined, [])
     assert (shown["state"], shown["waiting"]) == ("open", True)
     assert thoughts.none(declined, "r2")["thoughts"][0]["state"] == "dismissed"
+
+
+def test_a_message_carries_its_time_and_riddles_its_agent():
+    turn = [call("ask", "r1", "Why one entry?", quote=CACHE.words), call("chat", "r2", "And the title?")]
+    asked = thoughts.filed(None, turn, at="2026-11-20T05:00:00Z")
+    said, _ = thoughts.say(asked, {"text": "A miss is paid once."}, None, request="r1",
+                           at="2026-11-20T05:00:09Z", agent="claude")
+    replied = thoughts.reply(said, 1, {"text": "And it is shared."}, at="2026-11-20T05:01:00Z", agent="codex")
+    declined = thoughts.none(replied, "r2")
+    assert declined == file(
+        thought(1, CACHE.words, "", "open",
+                mine("Why one entry?", "r1", "ask", at="2026-11-20T05:00:00Z"),
+                riddles("A miss is paid once.", request="r1", at="2026-11-20T05:00:09Z", agent="claude"),
+                riddles("And it is shared.", at="2026-11-20T05:01:00Z", agent="codex")),
+        thought(2, None, "", "dismissed", mine("And the title?", "r2", "chat", none=True, at="2026-11-20T05:00:00Z")),
+    )
+    # `kept` keeps each file as the act wrote it, down to the order of the keys.
+    for data in (asked, said, replied, declined):
+        assert json.dumps(thoughts.kept(data)) == json.dumps(data)
+    assert [list(message) for message in declined["thoughts"][0]["messages"][:2]] == [
+        ["by", "text", "at", "request", "call"], ["by", "text", "at", "agent", "request"]]
+
+    # With neither, a message carries no such key.
+    plain, _ = thoughts.say(thoughts.filed(None, [call("chat", "r1", "Hello.")]), {"text": "Hello."}, None)
+    assert thoughts.reply(plain, 2, {"text": "Again."}) == file(
+        thought(1, None, "", "open", mine("Hello.", "r1", "chat", waiting=True)),
+        thought(2, None, "", "open", riddles("Hello."), riddles("Again.")),
+    )
+
+    # Each is checked as a stored one is, and an agent's name is text a file can hold.
+    for at in ("2026-11-20 05:00", "2026-13-40T05:00:00Z", 5, None):
+        assert refusal(thoughts.say, None, {"text": "First."}, None, at=at) == AT
+        assert refusal(thoughts.reply, plain, 2, {"text": "More."}, at=at) == AT
+        assert refusal(thoughts.filed, None, turn, at=at) == AT
+    for agent, sentence in ((5, "a message's agent must be text"),
+                            ("n" * 65, "a message's agent holds at most 64 characters"),
+                            (LONE, "a message's agent holds text that cannot be written")):
+        assert refusal(thoughts.say, None, {"text": "First."}, None, agent=agent) == sentence
+        assert refusal(thoughts.reply, plain, 2, {"text": "More."}, agent=agent) == sentence
 
 
 def states(data):
