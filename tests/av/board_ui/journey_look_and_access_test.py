@@ -235,7 +235,6 @@ def test_every_control_has_a_role_and_a_name(board_at, seeded, subtests):
         wait_for(lambda dialog=dialog: not _js(page, f"document.getElementById('{dialog}')?.checkVisibility() === true"), f"{name} to close")
 
 
-@pytest.mark.xfail(strict=True, reason="gap: a confirm dialog is described by its task, not by its effects")
 def test_the_page_has_landmarks_and_headings(board_at, seeded):
     seed = seeded()
     checks = _Checks()

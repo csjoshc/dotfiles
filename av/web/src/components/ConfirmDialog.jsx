@@ -173,7 +173,7 @@ function usePasskey(task) {
  * The dialog's frame: its name, the task it is about, and the choice that runs nothing first in the
  * focus. `confirm` is the Confirm's own props, or nothing while none is offered.
  */
-function Frame({ name, title, task, dispatch, safe, said, confirm, children }) {
+function Frame({ name, title, task, dispatch, safe, said, confirm, effects = "", children }) {
   const keep = useRef(null);
   const opener = useRef(document.activeElement);
   const inDrawer = useRef(Boolean(opener.current?.closest?.(".drawer")));
@@ -202,12 +202,15 @@ function Frame({ name, title, task, dispatch, safe, said, confirm, children }) {
           id={`confirm-${name}`}
           className="confirm"
           initialFocus={keep}
+          // Described by what the press would do, after the task it is about: what a screen reader
+          // reads as the dialog opens.
+          aria-describedby={[task && `confirm-${name}-task`, effects].filter(Boolean).join(" ") || undefined}
           // Back to the button that opened the dialog, so the focus is never dropped to the page.
           finalFocus={() => (opener.current?.isConnected ? opener.current : stands())}
         >
           <Dialog.Title className="confirm-title">{title}</Dialog.Title>
           {task && (
-            <Dialog.Description className="confirm-task">
+            <Dialog.Description id={`confirm-${name}-task`} className="confirm-task">
               {task.title}
               {task.agent && ` · ${task.agent.label}`}
             </Dialog.Description>
@@ -298,6 +301,7 @@ function Cancel({ task, dispatch }) {
       dispatch={dispatch}
       safe={phase === "over" || phase === "failed" ? "Close" : "Keep working"}
       said={said}
+      effects={plan ? "confirm-cancel-effects" : ""}
       confirm={
         (phase === "ready" || phase === "posting") && {
           id: "confirm-cancel-go",
@@ -407,6 +411,7 @@ function Merge({ task, dispatch }) {
       dispatch={dispatch}
       safe="Close"
       said={unanswered ? plain(`No passkey was given: ${nothing}. Press ${label} to open the window again.`) : said}
+      effects={read && tip ? "confirm-merge-note" : ""}
       confirm={
         ["ready", "again", "posting"].includes(phase) && {
           id: registers ? "confirm-merge-register" : "confirm-merge-go",
@@ -432,7 +437,11 @@ function Merge({ task, dispatch }) {
             <dt>State</dt>
             <dd>{read.pull.state}</dd>
           </dl>
-          {tip && <p className="confirm-note">{tip}</p>}
+          {tip && (
+            <p id="confirm-merge-note" className="confirm-note">
+              {tip}
+            </p>
+          )}
         </>
       )}
     </Frame>
