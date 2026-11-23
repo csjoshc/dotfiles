@@ -6,6 +6,7 @@
 import "./Cards.css";
 
 import { memo, useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { flushSync } from "react-dom";
 
 import { place } from "../../../client/riddle/lib/margin.js";
 import * as words from "../../../client/riddle/words.js";
@@ -27,27 +28,50 @@ const dismissedCount = (count) => `${count} dismissed`;
 // From this width the margin stands beside the note, as the frame's stylesheet has it.
 const WIDE = "(min-width: 1000px)";
 
+// Where the keyboard goes when a press is over and the focus was left on the page's body: a button
+// gives up the focus while it is disabled, and for good when it is taken away. `from` is what the
+// page showed as the button was pressed. The focus goes back to the button while it is on the
+// page. After a dismiss it goes to the card that followed, else to the list of the dismissed;
+// after a Restore it stays on that list while there is one; and after the last Restore, or Undo,
+// it goes to the card that is back. Of a card it is the first button of its own, and of the list
+// its count: both stay where they are.
+function standsFor(from, id) {
+  if (from.button.isConnected) return from.button;
+  const list = from.margin.querySelector(":scope > .rd-gone");
+  const back = from.margin.querySelector(`:scope > .rd-card[data-thought="${id}"]`);
+  const part = [from.followed, from.listed && list, back, list].find((one) => one?.isConnected);
+  return part?.querySelector(".rd-acts button, summary");
+}
+
 /** A press on a thought (resolve, reopen, dismiss or restore), and whether one is under way. */
 function usePress() {
   const { store, api } = usePage();
   const [busy, setBusy] = useState(false);
-  // A button gives up the focus while it is disabled. The pressed one takes it back when its press
-  // is over, if it is still on the page and the focus went nowhere else.
-  const pressed = useRef(null);
-  useEffect(() => {
-    if (busy || !pressed.current) return;
-    if (pressed.current.isConnected && document.activeElement === document.body) pressed.current.focus();
-    pressed.current = null;
-  }, [busy]);
-  async function press(id, act) {
-    pressed.current = document.activeElement;
+  // The second click of a double click is no press: the first one took its button away, and the
+  // one that moved under the pointer is another thought's. A click counts 2 or more only when it
+  // follows another at once and at the same place, so a press a moment later, or by a key, is taken.
+  async function press(event, id, act) {
+    if (event.detail > 1) return;
+    // Where the focus is seen to after the press, when the button has it: a key pressed it, or a
+    // pointer in a browser that focuses what it presses. Read now: a live event may bring what the
+    // press did before its answer comes.
+    const button = event.currentTarget;
+    const from = document.activeElement === button && {
+      button, margin: button.closest(".rd-cards"), followed: button.closest(".rd-card")?.nextElementSibling, listed: Boolean(button.closest(".rd-gone")),
+    };
+    // A pointer rests where it pressed, so the page is not scrolled away from under it.
+    const still = event.detail > 0;
     // Read before the request: thoughts a live event brings meanwhile are newer than its answer.
     const gen = store.get().gen;
     setBusy(true);
     const answer = await api.press(id, act);
-    setBusy(false);
-    if (answer.ok) store.send({ type: "pressed", gen, thoughts: answer.thoughts, rev: answer.rev, undo: act === "dismiss" ? { id } : null });
-    else store.send({ type: "press-refused", said: answer.kind === "unanswered" ? words.unanswered() : answer.said });
+    // Drawn at once, so that where the focus goes is read from the page as the answer left it.
+    flushSync(() => {
+      setBusy(false);
+      if (answer.ok) store.send({ type: "pressed", gen, thoughts: answer.thoughts, rev: answer.rev, undo: act === "dismiss" ? { id } : null });
+      else store.send({ type: "press-refused", said: answer.kind === "unanswered" ? words.pressUnanswered() : answer.said });
+    });
+    if (from && document.activeElement === document.body) standsFor(from, id)?.focus({ preventScroll: still });
   }
   return [busy, press];
 }
@@ -117,8 +141,8 @@ const Card = memo(function Card({ thought, lit, watch }) {
       <div className="rd-acts">
         {whole && thought.here && thought.quote !== null && button(LABELS.passage, () => showPassage(id))}
         {whole && button(LABELS.reply, reply)}
-        {button(resolved ? LABELS.reopen : LABELS.resolve, () => press(id, resolved ? "reopen" : "resolve"))}
-        {whole && button(LABELS.dismiss, () => press(id, "dismiss"))}
+        {button(resolved ? LABELS.reopen : LABELS.resolve, (event) => press(event, id, resolved ? "reopen" : "resolve"))}
+        {whole && button(LABELS.dismiss, (event) => press(event, id, "dismiss"))}
         {resolved && button(unfolded ? LABELS.hide : LABELS.show, () => setUnfolded(!unfolded), { "aria-expanded": unfolded })}
       </div>
     </article>
@@ -129,7 +153,8 @@ const Card = memo(function Card({ thought, lit, watch }) {
 // passages in the note; a card with no passage to stand by (a thought on the whole note, or words
 // that are gone with their lines) comes last. Narrow, the parts follow each other and nothing is
 // set. Wide, what is said above the cards starts level with the note's text, each card is at its
-// passage or under the part before it, and the dismissed list comes under the last card.
+// passage or under the part before it, and the dismissed list comes under the last card, or level
+// with the note's text when no part is before it: the setup bar is over what stands higher.
 function arranged(list, thoughts) {
   const byId = new Map(thoughts.map((thought) => [String(thought.id), thought]));
   const cards = [...list.querySelectorAll(":scope > .rd-card")]
@@ -141,6 +166,7 @@ function arranged(list, thoughts) {
   if (!matchMedia(WIDE).matches) {
     for (const el of list.children) el.style.top = "";
     region.style.minHeight = "";
+    document.body.style.minHeight = "";
     return ids;
   }
   const doc = note();
@@ -151,10 +177,11 @@ function arranged(list, thoughts) {
   const room = parseFloat(frame.paddingBottom) || 0;
   const head = list.querySelector(":scope > .rd-head:not(.rd-idle)");
   const foot = list.querySelector(":scope > .rd-gone");
+  const start = box.top + scrollY + (parseFloat(frame.paddingTop) || 0);
   const parts = [
-    ...(head ? [{ el: head, top: box.top + scrollY + (parseFloat(frame.paddingTop) || 0) }] : []),
+    ...(head ? [{ el: head, top: start }] : []),
     ...cards.map((card) => ({ el: card.el, top: card.top ?? box.bottom + scrollY - room })),
-    ...(foot ? [{ el: foot, top: 0 }] : []),
+    ...(foot ? [{ el: foot, top: start }] : []),
   ];
   const gap = parseFloat(getComputedStyle(list).rowGap) || 0;
   const placed = place(parts.map((part, at) => ({ id: at, top: part.top, height: part.el.getBoundingClientRect().height })), gap);
@@ -162,6 +189,9 @@ function arranged(list, thoughts) {
     parts[at].el.style.top = `${card.top}px`;
   });
   region.style.minHeight = `${placed.bottom + room}px`;
+  // The column stands outside the page's own box, which ends where the note does. The box is kept
+  // as long as the column, so the setup bar, sticky in that box, stays in view to the last card.
+  document.body.style.minHeight = region.style.minHeight;
   return ids;
 }
 
@@ -176,8 +206,11 @@ export function Cards() {
   // The cards' ids in the order of their passages: measured on the page, so held from one drawing to the next.
   const [order, setOrder] = useState([]);
   const [told, setTold] = useState({ count: 0, said: "" });
-  // Whether the page's first read of the thoughts has come: a riddle note's setup is null until it has.
-  const read = state.setup !== null;
+  // Whether the page was given the note's thoughts: by its first read (a riddle note's setup is null
+  // until that read has come) or, when that read failed, by what arrived after the page said so.
+  const [failed, setFailed] = useState(false);
+  if (state.said && !failed) setFailed(true);
+  const read = state.setup !== null || (failed && !state.said);
 
   const arrange = useCallback(() => {
     if (!list.current) return;
@@ -206,12 +239,12 @@ export function Cards() {
     };
   }, [arrange, observer]);
 
-  // An answer of riddle's is said in words, once, and the focus stays where it is. What the first
-  // read brings is no answer, so the thoughts are compared from that read on.
+  // An answer of riddle's is said in words, once, and the focus stays where it is. The first
+  // thoughts the page is given are no answer, so the thoughts are compared from those on.
   const before = useRef(null);
   useEffect(() => {
     const held = before.current;
-    before.current = read ? thoughts : null;
+    if (held || read) before.current = thoughts;
     if (!held) return;
     const was = new Map(held.map((thought) => [thought.id, thought]));
     const answered = thoughts.find((thought) => {
@@ -230,7 +263,7 @@ export function Cards() {
   const undoable = undo !== null && gone.some((thought) => thought.id === undo.id);
   const quiet = read && !state.said && thoughts.length === 0;
   const restore = (id, label) => (
-    <button type="button" className="av-button" disabled={busy} onClick={() => press(id, "restore")}>{label}</button>
+    <button type="button" className="av-button" disabled={busy} onClick={(event) => press(event, id, "restore")}>{label}</button>
   );
 
   return (
@@ -241,7 +274,8 @@ export function Cards() {
         {/* The status line is there before it says anything, so that what it says is read out. */}
         <div className={state.said || undoable || quiet ? "rd-head" : "rd-head rd-idle"} ref={watch}>
           {state.said && <p role="alert" className="av-status">{state.said}</p>}
-          <p role="status" className="av-status">{undoable && <>{state.status} {restore(undo.id, LABELS.undo)}</>}</p>
+          {/* Undo stands by the sentence of its own dismiss, whatever another view says in the page's status since. */}
+          <p role="status" className="av-status">{undoable && <>{words.dismissed()} {restore(undo.id, LABELS.undo)}</>}</p>
           {quiet && <p className="av-status">{NO_THOUGHTS}</p>}
         </div>
         {shown.map((thought) => <Card key={thought.id} thought={thought} lit={state.lit === thought.id} watch={watch} />)}

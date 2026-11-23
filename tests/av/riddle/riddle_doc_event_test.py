@@ -92,10 +92,12 @@ def test_thoughts_that_cannot_be_read_do_not_hold_back_the_text(note, its_page):
         return event
 
     unread = {"layout": "riddle", "thoughts": None}
-    # A directory is under the thoughts file's name, so nothing can open it: the error's sentence says so.
+    # A directory is under the thoughts file's name, so nothing can open it: the sentence says so, and names
+    # the file by its name alone.
     kept.mkdir()
     event = changed("A line more.")
-    assert event == unread | {"html": render.render_markdown(note), "said": f"[Errno 21] Is a directory: '{kept}'"}
+    said = "launch.md.riddle.json cannot be read: Is a directory"
+    assert event == unread | {"html": render.render_markdown(note), "said": said}
     # A file av did not write is refused, and the refusal's sentence is in the same place.
     kept.rmdir()
     kept.write_text("{}")

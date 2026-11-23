@@ -61,6 +61,18 @@ _POSTS: dict[str, Callable[[str, dict[str, Any]], dict[str, Any]]] = {
     "/turn": riddle.turn,
 }
 
+def _filed(subject: str, body: dict[str, Any]) -> dict[str, Any]:
+    """The thread after what a page's shell posts to /request is filed: one request, or a list under
+    `requests`. A riddle call is not filed here: a note's turn files it (riddle.turn), after writing the
+    thought it waits in, and one filed here would wait in no thought."""
+    asked = body["requests"] if isinstance(body.get("requests"), list) else [body]
+    if any(isinstance(one, dict) and one.get("kind") == "riddle" for one in asked):
+        raise ValueError("a riddle call is filed by a note's turn")
+    if "requests" in body:
+        return deliver.submit_requests(subject, body["requests"])
+    return deliver.submit_request(subject, body["kind"], body["text"], body.get("args"), body.get("replyTo"))
+
+
 # The files a page loads its clients from, by the first part of their route: the plain client's are served
 # as the repo has them, the built client's from the dist of its build. Each answers the file a path names
 # there, or None for one no listener serves.
@@ -75,10 +87,22 @@ def _doc(path: Path, signed: str, chat: bool) -> str:
     built; any other doc's is the page a doc always had. The file is read here for its layout and again by
     the render. A change between the two is, like any change after a page was made, the watch's to tell the
     page of: its `doc` event brings the text and the layout as they are, and the client loads a page of the
-    other layout again."""
+    other layout again.
+
+    The build's manifest is a file anyone can edit. One whose entry cannot be read, or cannot be made the
+    page's tags, never ends the note's page: the page is made with no client, as with no build."""
     noted = riddle._layout(path.read_bytes()) == "riddle"
-    client = riddle_web.entry() if noted else None
-    return pages.doc_page(path.name, render.render_markdown(path), signed, chat, theme(), riddle=noted, client=client)
+    body = render.render_markdown(path)
+
+    def page(client: dict | None) -> str:
+        return pages.doc_page(path.name, body, signed, chat, theme(), riddle=noted, client=client)
+
+    if noted:
+        try:
+            return page(riddle_web.entry())
+        except Exception:  # whatever a manifest no build wrote makes of the entry or of its tags
+            pass
+    return page(None)
 
 
 class Page(_Handler):
@@ -256,12 +280,7 @@ class Page(_Handler):
         subject = deliver.thread_key(row)
         try:
             body = _body(self)
-            if rest in _POSTS:
-                result = _POSTS[rest](row, body)
-            elif "requests" in body:
-                result = deliver.submit_requests(subject, body["requests"])
-            else:
-                result = deliver.submit_request(subject, body["kind"], body["text"], body.get("args"), body.get("replyTo"))
+            result = _POSTS[rest](row, body) if rest in _POSTS else _filed(subject, body)
             self.send_response(200)
             self.send_header("Content-Type", "application/json")
             self.end_headers()

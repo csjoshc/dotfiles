@@ -102,6 +102,7 @@ export function Marks() {
 
   // A card asks for its passage: the page scrolls to the words and their marks light. Words the
   // page cannot find are not scrolled to, since the lines they were on may hold other words now.
+  // That they are gone is said until a passage is shown; a sentence of another view's is left.
   useEffect(() => {
     const show = (event) => {
       const thought = store.get().thoughts.find((one) => one.id === event.detail?.id);
@@ -109,6 +110,7 @@ export function Marks() {
         store.send({ type: "say", status: GONE });
         return;
       }
+      if (store.get().status === GONE) store.send({ type: "say", status: "" });
       showIn(thought);
       store.send({ type: "lit", id: thought.id });
     };

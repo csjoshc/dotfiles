@@ -13,7 +13,9 @@ What a route answers is for a caller to branch on:
     a refusal    {"ok": False, "kind": ..., "said": ...}: the kind of a `checks.Refused` and its sentence
 
 A refusal is caught by its name. It is a ValueError, and so is a malformed body, which a listener
-answers 400 with the sentence alone. An error that is neither leaves as itself.
+answers 400 with the sentence alone. A note or a thoughts file the system would not read or write
+is a refusal too, of the kind `system` (`_refusal`): the owner and the agent are told in words, as
+the `doc` event tells a page. An error that is none of these leaves as itself.
 
 A drawing is SVG an agent wrote, and nothing of it may run or load in the owner's page. So the
 thoughts a page is sent, in an answer or an event, hold the addresses of images in a drawing's place
@@ -30,7 +32,9 @@ brings none, and takes no lock.
 from __future__ import annotations
 
 import json
+import os
 import re
+import unicodedata
 import urllib.parse
 from pathlib import Path
 from typing import Any
@@ -39,6 +43,9 @@ from avlib import core, deliver, kinds, pages, registry, render, subjects, threa
 from avlib.riddle import acts, checks, drawing, setup, store
 from avlib.routes import common
 
+# The kind of a refusal that no rule made: the system would not read or write the note or its thoughts
+# file. The kinds of a `checks.Refused` are `checks.KINDS`.
+SYSTEM = "system"
 # What `thought` takes as its `act`.
 ACTS = ("say", "reply", "none", "resolve", "show")
 # What a call of a page's turn may name beside its id and its text, each with the argument of a
@@ -64,6 +71,33 @@ _FRAME = re.compile(rf"/drawing/{_NUMBER}/{_NUMBER}/{_NUMBER}\.({'|'.join(common
 _LOADS_NOTHING = "default-src 'none'; style-src 'unsafe-inline'; sandbox"
 
 
+def _folded(path: str) -> str:
+    """A path as a volume that ignores case and Unicode form compares it: `store._lock` folds a name
+    the same way."""
+    return unicodedata.normalize("NFD", unicodedata.normalize("NFD", path).casefold())
+
+
+def _subject(path: str) -> str:
+    """The note `path` names, under the one spelling av keeps it by: its thread, its binding and the
+    row of its pages. That is `deliver.canonical` of the path a page was opened with, which keeps a
+    name as it was given, while a volume that folds case or Unicode form finds the one file under
+    every spelling of its name. So a path av has no subject for is looked for among the subjects it
+    has, and one that is the same file under another spelling of the same path is the answer. A note
+    av has under no spelling is new to it, and is spelled as `canonical` spells the path."""
+    spelled = deliver.canonical(path)
+    known = {deliver.thread_key(row) for row in registry.load_pages().values()} | set(registry.load()["files"])
+    if spelled in known:
+        return spelled
+    folded = _folded(spelled)
+    for other in sorted(known):  # in one order, so two spellings av has are answered the same each time
+        try:
+            if _folded(other) == folded and os.path.samefile(other, spelled):
+                return other
+        except OSError:  # one of the two is not there: no file is the same as it
+            continue
+    return spelled
+
+
 def _agent(subject: str) -> str:
     """Who answers in a note's thread: the harness of the session it is bound to, "" with none."""
     bound = registry.bound(subject)
@@ -82,9 +116,21 @@ def _said_in(shown: list[dict[str, Any]], request: str) -> int:
     )
 
 
-def _refusal(refusal: checks.Refused) -> dict[str, Any]:
-    """A refusal as every route answers it."""
-    return {"ok": False, "kind": refusal.kind, "said": str(refusal)}
+def _refusal(note: Path, refused: checks.Refused | OSError) -> dict[str, Any]:
+    """A refusal of an act on `note` as every route answers it: the kind of a `checks.Refused` and
+    its sentence. An OSError under the act is one of the kind `system`: the note is there and the
+    system would not read it, or would not read or write its thoughts file, and nothing was written.
+
+    Its sentence names the file by its name and says what the system said: the error's own holds
+    the whole path. A read's error names its file, the note or the thoughts file. Any other is of
+    the thoughts file's write, since an act writes nothing else: it names the part the store
+    writes, the folder or no file."""
+    if isinstance(refused, checks.Refused):
+        return {"ok": False, "kind": refused.kind, "said": str(refused)}
+    why, kept = refused.strerror or str(refused), store.path(note)
+    read = next((file for file in (note, kept) if refused.filename == str(file)), None)
+    said = f"{read.name} cannot be read: {why}" if read else f"{kept.name} cannot be written: {why}"
+    return {"ok": False, "kind": SYSTEM, "said": said}
 
 
 def _steps(frames: list[drawing.Frame]) -> dict[int, drawing.Frame]:
@@ -143,40 +189,52 @@ def _close(subject: str, request: str) -> None:
         deliver.respond(subject, "done", [request], None)
 
 
+def _acted(note: Path, act: str, body: dict[str, Any], request: str, agent: str) -> dict[str, Any]:
+    """The act of a body `thought` checked, and no more: what `acts` answered. A request that was
+    answered before is no refusal: nothing is written, and the answer is the thoughts as they are,
+    with `already`."""
+    try:
+        if act == "say":
+            return acts.say(note, body.get("answer"), request, agent=agent)
+        if act == "reply":
+            return acts.reply(note, body["thought"], body.get("answer"), request, agent=agent)
+        if act == "none":
+            return acts.none(note, request)
+        return acts.press(note, body["thought"], "resolve")
+    except checks.Refused as refusal:
+        if refusal.kind != checks.ANSWERED:
+            raise
+        return {**acts.show(note), "already": True}
+
+
 def _written(subject: str, act: str, body: dict[str, Any]) -> dict[str, Any]:
     """One write of a body `thought` checked, and what follows it: the pages are told, and the
-    request an answer names is closed. The caller holds the lock.
+    request an answer names is closed. The caller holds the lock. Answers what `thought` answers.
 
     A request that was answered before is a success told twice: nothing is written, no page is
     told, and the answer is the thoughts as they are, with `already`. Its av request is closed all
     the same, since the first answer may not have got that far.
+
+    Only the act is refused here. An error under what follows it leaves as itself: the thought is
+    written by then, and an answer that says it was not would be sent again for nothing.
     """
     note = Path(subject)
     request = "" if act == "resolve" else body.get("request", "")  # a resolve answers no request
     try:
-        if act == "say":
-            answered = acts.say(note, body.get("answer"), request, agent=_agent(subject))
-        elif act == "reply":
-            answered = acts.reply(note, body["thought"], body.get("answer"), request, agent=_agent(subject))
-        elif act == "none":
-            answered = acts.none(note, request)
-        else:
-            answered = acts.press(note, body["thought"], "resolve")
-    except checks.Refused as refusal:
-        if refusal.kind != checks.ANSWERED:
-            raise
-        answered = {**acts.show(note), "already": True}
-    else:
+        answered = _acted(note, act, body, request, _agent(subject))
+    except (checks.Refused, OSError) as refused:
+        return _refusal(note, refused)
+    if "already" not in answered:
         _tell(subject, answered)
         if act == "say":
             answered = {**answered, "thought": _said_in(answered["thoughts"], request)}
     if request != "":
         _close(subject, request)
-    return answered
+    return {"ok": True, **answered}
 
 
 def thought(body: dict[str, Any]) -> dict[str, Any]:
-    """One act on the thoughts of the note `path` names, as the caller spells it.
+    """One act on the thoughts of the note `path` names, however the caller spells it (`_subject`).
 
     `act` is one of ACTS. By act the body also holds `answer` (an object; say, reply), `thought` (a
     whole number; reply, resolve) and `request` (text; say and reply may name one, none must).
@@ -195,14 +253,15 @@ def thought(body: dict[str, Any]) -> dict[str, Any]:
         raise ValueError(f"{act} needs thought, a whole number")
     if act == "none" and "request" not in body:
         raise ValueError("none needs a request")
-    subject = deliver.canonical(path)  # a file's thread is kept under its one spelling, as deliver.row_of makes it
+    subject = _subject(path)
+    note = Path(subject)
     try:
         if act == "show":
-            return {"ok": True, **acts.show(Path(subject))}
-        with acts.note_lock(Path(subject)):
-            return {"ok": True, **_written(subject, act, body)}
-    except checks.Refused as refusal:
-        return _refusal(refusal)
+            return {"ok": True, **acts.show(note)}
+        with acts.note_lock(note):
+            return _written(subject, act, body)
+    except (checks.Refused, OSError) as refused:
+        return _refusal(note, refused)
 
 
 def _note(row: str) -> Path:
@@ -228,18 +287,25 @@ def thoughts(row: str) -> dict[str, Any]:
     try:
         raw = acts.read_note(note)
         shown = acts.show(note, raw=raw)
-    except checks.Refused as refusal:
-        return _refusal(refusal)
+    except (checks.Refused, OSError) as refused:
+        return _refusal(note, refused)
     found = setup.read(raw)
     said = None if found is None else {"values": found.values, "editable": found.editable, "why": found.why}
     return {"ok": True, "layout": _layout(raw), **_sent(shown), "setup": said}
+
+
+def _in_words(note: Path, refused: checks.Refused | OSError) -> Answer:
+    """A refusal as a GET that answers no JSON is answered it: 409, with the sentence (`_refusal`)
+    as text."""
+    return 409, {"Content-Type": "text/plain; charset=utf-8"}, _refusal(note, refused)["said"].encode()
 
 
 def _image(note: Path, named: re.Match[str]) -> Answer | None:
     """`GET /p/<signed>/drawing/<thought>/<message>/<step>.<theme>.svg`: the frame of that step of
     the drawing which that message of the note's thoughts carries, in the theme's inks, as an image
     that can load nothing. None when the address names no frame: no such thought, message, drawing
-    or step, whatever `acts.frames` refused it for.
+    or step, whatever `acts.frames` refused it for. A thoughts file the system would not read is
+    said in words (`_in_words`).
 
     The frame is served as it was made from a checked drawing. It is not checked itself: the frame
     of a drawing near the size cap can be larger than the cap."""
@@ -248,6 +314,8 @@ def _image(note: Path, named: re.Match[str]) -> Answer | None:
         frames = acts.frames(note, thought, message, pages.inks(named[4]))
     except checks.Refused:
         return None
+    except OSError as error:
+        return _in_words(note, error)
     frame = _steps(frames).get(step)
     if frame is None:
         return None
@@ -257,14 +325,14 @@ def _image(note: Path, named: re.Match[str]) -> Answer | None:
 def _export(note: Path, query: str) -> Answer:
     """`GET /p/<signed>/export?thoughts=0|1`: the note as Markdown, with its thoughts under it for 1
     (`acts.exported`), as a download under the note's own file name. A refusal is answered 409 with
-    its sentence as text, and is no download. Any other query is a ValueError."""
+    its sentence as text (`_in_words`), and is no download. Any other query is a ValueError."""
     asked = urllib.parse.parse_qs(query).get("thoughts")
     if asked not in (["0"], ["1"]):
         raise ValueError("an export takes thoughts=0 or thoughts=1")
     try:
         text = acts.exported(note, asked == ["1"])
-    except checks.Refused as refusal:
-        return 409, {"Content-Type": "text/plain; charset=utf-8"}, str(refusal).encode()
+    except (checks.Refused, OSError) as refused:
+        return _in_words(note, refused)
     # A header holds Latin-1 and a file's name any character, so the name goes as `filename*`
     # (RFC 6266): UTF-8, with each byte that is no letter, digit or one of `-._~` written out.
     name = urllib.parse.quote(note.name, safe="")
@@ -319,7 +387,8 @@ def turn(row: str, body: dict[str, Any]) -> dict[str, Any]:
     stores skip an id they have: when the delivery fails the page sends the turn again, and a turn
     sent twice is one turn.
 
-    Answers the thoughts with what the delivery answers (`requests`, `agentConnected`). A body or a
+    Answers the thoughts with what the delivery answers (`requests`, `agentConnected`), each
+    request with its status as the thread has it once the turn was posted. A body or a
     call of another shape, and a turn `kinds.check` does not take, is a ValueError; nothing is
     written then, nor on a refusal."""
     note, subject = _note(row), deliver.thread_key(row)
@@ -331,9 +400,15 @@ def turn(row: str, body: dict[str, Any]) -> dict[str, Any]:
         with acts.note_lock(note):
             shown = acts.file_turn(note, [_asked(call) for call in body["calls"]])
             filed = deliver.submit_requests(subject, requests)
+            # Delivery's receipt predates the flush, so read the status after posting.
+            now = threads.Thread(subject).requests
+            filed["requests"] = [
+                {**one, "status": now[one["id"]].status if one["id"] in now else one["status"]}
+                for one in filed["requests"]
+            ]
             sent = _tell(subject, shown)
-    except checks.Refused as refusal:
-        return _refusal(refusal)
+    except (checks.Refused, OSError) as refused:
+        return _refusal(note, refused)
     return {"ok": True, **sent, **filed}
 
 
@@ -348,8 +423,8 @@ def press(row: str, body: dict[str, Any]) -> dict[str, Any]:
     try:
         with acts.note_lock(note):
             sent = _tell(subject, acts.press(note, body["id"], body["act"]))
-    except checks.Refused as refusal:
-        return _refusal(refusal)
+    except (checks.Refused, OSError) as refused:
+        return _refusal(note, refused)
     return {"ok": True, **sent}
 
 
@@ -361,14 +436,14 @@ def doc_event(path: Path, raw: bytes) -> dict[str, Any]:
     note's own.
 
     Thoughts that cannot be read do not hold the text back: `thoughts` is None and `said` holds the
-    sentence of the refusal, or of the OSError of a thoughts file that cannot be opened. Raises
-    what the render raises."""
+    sentence of the refusal, which an OSError of a thoughts file that cannot be opened is too
+    (`_refusal`). Raises what the render raises."""
     event: dict[str, Any] = {"html": render.render_bytes(raw), "layout": _layout(raw)}
     if event["layout"] == "riddle":
         try:
             shown = acts.show(path, raw=raw, html=event["html"])
         except (checks.Refused, OSError) as unread:
-            event.update(thoughts=None, said=str(unread))
+            event.update(thoughts=None, said=_refusal(path, unread)["said"])
         else:
             event.update(thoughts=_sent(shown)["thoughts"], thoughtsRev=shown["rev"])
     return event
