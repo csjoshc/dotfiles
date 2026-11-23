@@ -33,16 +33,22 @@ export function blocks(root = note()) {
 export const linesOf = (block) => sourceLines([block.dataset.sourcepos]);
 
 /**
- * The blocks whose first line is within `lines` ("12" or "12-14"); none when it names no line: a
- * passage with no lines has no place in the note, and the whole note is not it.
+ * The note's blocks, each with the line it starts on: `[{block, at}]` in reading order, `at` not a
+ * number when the block names its lines in no way that is read. Made by one reading of the note. A
+ * view that places many passages at once reads it once and hands it to each `blocksOn`, so the
+ * note is not read again for every passage. It is the page as it stood: kept for one placing.
  */
-export function blocksOn(lines, root = note()) {
+export const starts = (root = note()) => blocks(root).map((block) => ({ block, at: Number(/^(\d+):/.exec(block.dataset.sourcepos ?? "")?.[1]) }));
+
+/**
+ * The blocks whose first line is within `lines` ("12" or "12-14"); none when it names no line: a
+ * passage with no lines has no place in the note, and the whole note is not it. `held` is what
+ * `starts` answered a moment ago; with none, the note is read now.
+ */
+export function blocksOn(lines, held) {
   const found = /^(\d+)(?:-(\d+))?$/.exec(lines ?? "");
   if (!found) return [];
   const first = Number(found[1]);
   const last = Number(found[2] ?? found[1]);
-  return blocks(root).filter((block) => {
-    const at = Number(/^(\d+):/.exec(block.dataset.sourcepos ?? "")?.[1]);
-    return at >= first && at <= last;
-  });
+  return (held ?? starts()).filter(({ at }) => at >= first && at <= last).map(({ block }) => block);
 }

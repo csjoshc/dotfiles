@@ -1,7 +1,8 @@
 // The one place on a riddle note's page where the owner types and sends: what the next message is
 // about, one field, the drafts that wait, and Send. Every other view points the bar at something or
 // hands it a draft through the store, and reads or empties the field through the DOM. No other
-// view posts a turn.
+// view posts a turn. The bar is always in view, so it also tells of the thoughts riddle answered
+// outside the window.
 import "./Bar.css";
 
 import { useCallback, useEffect, useLayoutEffect, useRef } from "react";
@@ -9,7 +10,7 @@ import { useCallback, useEffect, useLayoutEffect, useRef } from "react";
 import { keep } from "../../../client/riddle/drafts.js";
 import * as turn from "../../../client/riddle/turn.js";
 import * as words from "../../../client/riddle/words.js";
-import { FIELD, usePage, useRiddle } from "./page.jsx";
+import { FIELD, showPassage, usePage, useRiddle } from "./page.jsx";
 
 // av's words for the bar's own controls, which words.js does not hold.
 const MESSAGE = "Message";
@@ -18,10 +19,14 @@ const DRAFTS = "Drafts";
 const WHOLE_NOTE = "Back to the whole note";
 const REMOVE = "Remove draft";
 const GONE = "its thought is gone";
+const SHOW = "Show";
 
 // The region the server sends for the bar, and the id of the words that say what a message is about.
 const REGION = "rd-bar";
 const ABOUT = "rd-bar-about";
+// The id of the button that shows a new thought: the words beside it are its label, so a press on
+// them is one on the button.
+const SHOWS = "rd-bar-show";
 // What keeps a typed text in the field when a draft would be made of it: av would refuse the text,
 // or the turn has no room for one more draft.
 const REFUSED = "refused";
@@ -201,12 +206,14 @@ export function Bar() {
     if (!going.length) return;
     // Read before the request: an answer that comes after newer thoughts must not replace them.
     const { gen } = store.get();
-    // A full turn goes without the text typed: the alert that says so is this press's own, and stays.
-    store.send({ type: "sending", left: kept === FULL });
+    // A full turn goes without the text typed: the alert that says so is this press's own, and
+    // stays while the turn is under way. Once it is sent, the store says the text was left out.
+    const left = kept === FULL;
+    store.send({ type: "sending", left });
     const answer = await api.turn(turn.bodyOf(going).calls);
     const ids = going.map((draft) => draft.id);
-    if (answer.ok) store.send({ type: "sent", gen, ids, thoughts: answer.thoughts, rev: answer.rev, agentConnected: answer.agentConnected });
-    else if (answer.said) store.send({ type: "refused", said: answer.said });
+    if (answer.ok) store.send({ type: "sent", gen, ids, left, thoughts: answer.thoughts, rev: answer.rev, agentConnected: answer.agentConnected });
+    else if (answer.said) store.send({ type: "refused", said: answer.said, ids });
     else store.send({ type: "unanswered", ids });
   };
 
@@ -219,6 +226,21 @@ export function Bar() {
     const next = (row.nextElementSibling ?? row.previousElementSibling)?.querySelector("button");
     store.send({ type: "undraft", id });
     (next ?? field.current).focus();
+  };
+
+  // Shows the first thought the owner has not seen, which is then seen: its passage, lit, or its
+  // card when it stands by none (it is on the whole note, or its words are gone).
+  const showFresh = (event) => {
+    const { fresh: [id], thoughts } = store.get();
+    const thought = thoughts.find((one) => one.id === id);
+    const card = document.querySelector(`.rd-card[data-thought="${id}"]`);
+    if (thought?.here && thought.quote !== null) showPassage(id);
+    else card?.scrollIntoView({ block: "nearest" });
+    store.send({ type: "seen", id });
+    // The keyboard, when the button has it, goes on to the card, where the answer is, at the first
+    // button of the card's own: this button leaves with the last new thought. The page stays where
+    // the press scrolled it.
+    if (document.activeElement === event.currentTarget) (card?.querySelector(".rd-acts button") ?? field.current).focus({ preventScroll: true });
   };
 
   const keyed = (event) => {
@@ -236,6 +258,9 @@ export function Bar() {
       send();
     }
   };
+
+  // How many thoughts riddle answered outside the window, "" when none.
+  const fresh = state.fresh.length ? words.fresh(state.fresh.length) : "";
 
   return (
     <div className="rd-bar">
@@ -306,8 +331,21 @@ export function Bar() {
           {state.alert}
         </div>
       )}
-      <div role="status" className="av-status rd-bar-line">
-        {state.status}
+      <div className="rd-bar-lines">
+        <div role="status" className="av-status rd-bar-line">
+          {/* A sentence said again is a new element, so the same one twice is read out twice and
+              comes in anew. With nothing said the line holds nothing, and takes no room. */}
+          {state.status && <span key={state.saidAt} className="rd-bar-said-now">{state.status}</span>}
+        </div>
+        {/* No live region: the margin's own says each answer once. */}
+        {fresh && (
+          <div className="av-status rd-bar-line rd-bar-fresh">
+            <label htmlFor={SHOWS}>{fresh}</label>
+            <button type="button" id={SHOWS} className="av-button rd-bar-small" aria-label={`${SHOW} ${fresh}`} onClick={showFresh}>
+              {SHOW}
+            </button>
+          </div>
+        )}
       </div>
     </div>
   );

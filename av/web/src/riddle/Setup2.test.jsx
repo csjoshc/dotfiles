@@ -3,11 +3,12 @@
 // clipboard or the server refused, and one that got no answer. The rest of the bar is in Setup.test.jsx.
 import { act, screen, within } from "@testing-library/react";
 
-import * as words from "../../../client/riddle/words.js";
 import { Setup } from "./Setup.jsx";
 import { BASE, renderView } from "./testing.jsx";
 
 const NOT_COPIED = "Could not copy: the browser refused the clipboard.";
+// What a copy says when the server gave no answer, or refused with no sentence: a copy's own words.
+const NOT_ANSWERED = "No answer came, so nothing was copied. Try again.";
 const ITEMS = ["Copy as Markdown", "Copy as Markdown, with thoughts", "Download .md", "Download .md, with thoughts"];
 
 // The document is where the page's and the shell's own shortcuts listen. It outlives a test, so
@@ -258,8 +259,8 @@ describe.each([
 
   it.each([
     ["the server's sentence when it refuses the export", { ok: false, kind: "invalid", said: "The note is gone: <b>404</b>." }, "The note is gone: <b>404</b>."],
-    ["that no answer came when none did", undefined, words.unanswered()],
-    ["that no answer came when a refusal has no sentence", { ok: false, kind: "invalid", said: "" }, words.unanswered()],
+    ["that no answer came and nothing was copied when none did", undefined, NOT_ANSWERED],
+    ["that no answer came and nothing was copied when a refusal has no sentence", { ok: false, kind: "invalid", said: "" }, NOT_ANSWERED],
   ])("says %s, as an alert, and the clipboard keeps what it held", async (_, exported, said) => {
     const { user, store } = renderView(Setup, { api: { exported } });
     const held = clipboard();

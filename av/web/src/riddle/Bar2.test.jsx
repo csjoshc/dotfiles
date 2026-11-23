@@ -120,7 +120,7 @@ describe("Send", () => {
       { type: "draft", draft: typed("and this"), limit: 50 },
       { type: "sending", left: false },
       { type: "thoughts", thoughts: newer, rev: "r9" },
-      { type: "sent", gen: 3, ids, thoughts: FILED, rev: "r2", agentConnected: true },
+      { type: "sent", gen: 3, ids, left: false, thoughts: FILED, rev: "r2", agentConnected: true },
     ]);
     // The late answer replaced no thought, and its turn is done with all the same.
     expect([store.get().thoughts, store.get().drafts, store.get().sending]).toEqual([newer, [], false]);
@@ -237,11 +237,13 @@ describe("Send", () => {
     expect(said()).toEqual([]);
   });
 
-  it("says that the turn was full when Send left the typed text out of it", async () => {
-    const { user, send, container } = bar(FULL);
+  it("tells the store that a full turn went without the typed text, as it begins and as it is answered", async () => {
+    const { user, send, actions, getByRole, queryByRole } = bar(FULL);
     await user.click(send());
 
-    expect(container).toHaveTextContent("This turn is full: it holds 2 drafts.");
+    expect(actions.mock.calls.map(([action]) => [action.type, action.left])).toEqual([["draft", undefined], ["sending", true], ["sent", true]]);
+    expect(getByRole("status")).toHaveTextContent("The text in the field was left out: add it now.");
+    expect(queryByRole("alert")).toBeNull();
   });
 
   it("leaves a reply whose thought is gone out of the turn, and in the list after it", async () => {

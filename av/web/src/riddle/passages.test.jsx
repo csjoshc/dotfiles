@@ -1,7 +1,7 @@
 // Where a thought's passage stands in the note: the note's blocks and their lines (blocks.js), and
 // the range, the boxes and the top of a thought's words in them, and the scroll to them (passages.js).
 // No view is drawn: the note is put on the page as the shell draws it, and a spy gives the boxes.
-import { blocks, blocksOn, linesOf, note } from "./blocks.js";
+import { blocks, blocksOn, linesOf, note, starts } from "./blocks.js";
 import { boxesOf, rangeOf, showIn, topOf } from "./passages.js";
 import { thought } from "./testing.jsx";
 
@@ -97,8 +97,8 @@ describe("the note's blocks", () => {
     other.innerHTML = '<p>No lines.</p><div data-sourcepos="2:1-4:9">\n<p data-sourcepos="2:1-2:9">Two</p>\n<p data-sourcepos="4:1-4:9">Four</p>\n</div>';
 
     expect(said(blocks(other))).toEqual(["Two", "Four"]);
-    expect(said(blocksOn("4", other))).toEqual(["Four"]);
-    expect(said(blocksOn("21", other))).toEqual([]);
+    expect(said(blocksOn("4", starts(other)))).toEqual(["Four"]);
+    expect(said(blocksOn("21", starts(other)))).toEqual([]);
   });
 
   it("takes an element that holds blocks when words of its own stand beside them, as the server reads them", () => {
@@ -222,6 +222,24 @@ describe("the range of a thought's words", () => {
     expect([lineOf(first.startContainer), lineOf(second.startContainer)]).toEqual(["23:1-23:42", "27:1-27:33"]);
     // Lines that hold both: the first of them, in reading order.
     expect(lineOf(rangeOf(on("We could cache the results", "23-27")).startContainer)).toBe("23:1-23:42");
+  });
+
+  it("is the place the thought's prefix stands before, where its words stand twice in its lines", () => {
+    // "ms" stands twice in the last run of text of line 21, " from 180 ms to 120 ms.": at 10 and at 20.
+    const at = (more) => rangeOf(on("ms", "21", more)).startOffset;
+    expect(at({ prefix: "The p50 latency dropped from 180 ms to 120 " })).toBe(20);
+    // In other case and spacing, and reaching back past the thought's lines: the letters the lines hold are its last.
+    expect(at({ prefix: "sorted or not. THE P50  LATENCY dropped\nfrom 180 ms to 120" })).toBe(20);
+    expect(at({ prefix: "sorted or not. The p50 latency dropped from 180 " })).toBe(10);
+    // No prefix, as a thought of riddle's has none, one of nothing, and one the lines do not hold: the first place.
+    expect([at(), at({ prefix: "" }), at({ prefix: "latency fell from 180 ms to 120 " })]).toEqual([10, 10, 10]);
+    // In lines that hold the words in two blocks: the block the prefix stands before.
+    const block = (more) => lineOf(rangeOf(on("We could cache the results", "23-27", more)).startContainer);
+    expect([block(), block({ prefix: ", ship 🚀 it. " })]).toEqual(["23:1-23:42", "27:1-27:33"]);
+    // The boxes of the passage, which the mark is drawn from, are of that place.
+    const measured = vi.spyOn(Range.prototype, "getClientRects").mockReturnValue([rect(10, 20, 30, 16)]);
+    boxesOf(on("ms", "21", { prefix: "from 180 ms to 120 " }));
+    expect(measured.mock.contexts.map((range) => [range.startOffset, range.toString()])).toEqual([[20, "ms"]]);
   });
 
   it.each([

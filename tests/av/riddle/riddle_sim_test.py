@@ -10,7 +10,22 @@ import shutil
 import pytest
 from avlib import deliver
 from riddle_acts_support import mine, thought
-from sim_support2 import ARABIC, BINARY, CACHE, CHART, INDEX, P50, SAFE, Call, Unreadable, drawing_of, read, said, shows
+from sim_support2 import (
+    ARABIC,
+    BINARY,
+    CACHE,
+    CHART,
+    INDEX,
+    P50,
+    SAFE,
+    Call,
+    Unreadable,
+    called,
+    drawing_of,
+    read,
+    said,
+    shows,
+)
 
 pytestmark = pytest.mark.skipif(not shutil.which("cmark-gfm"), reason="missing: cmark-gfm")
 pytest_plugins = ("sim_support",)  # the fixtures: a note with its page, its owner, a bound session and its agent
@@ -26,7 +41,7 @@ def test_a_challenge_is_filed_delivered_answered_and_closed(world):
 
     filed = owner.turn(asked)
 
-    waits = thought(1, P50.quote, "8", "open", mine("Riddle this", request, "challenge", waiting=True))
+    waits = called(1, P50, "open", mine("Riddle this", request, "challenge", waiting=True))
     assert world.stored() == [waits]
     assert (filed["ok"], filed["thoughts"], filed["agentConnected"]) == (True, shows(waits), True)
     assert world.statuses() == {request: "waiting"}
@@ -45,7 +60,7 @@ def test_a_challenge_is_filed_delivered_answered_and_closed(world):
     assert agent.reads() == [Call(request, "challenge", "Riddle this", P50.quote, P50.prefix, P50.suffix, "8")]
     [answer] = agent.works()
 
-    answered = thought(1, P50.quote, "8", "open", mine("Riddle this", request, "challenge"), said("riddle 1: challenge", request))
+    answered = called(1, P50, "open", mine("Riddle this", request, "challenge"), said("riddle 1: challenge", request))
     assert world.stored() == [answered]
     body = {"path": str(world.note), "act": "say", "request": request, "answer": {"text": "riddle 1: challenge"}}
     assert agent.sent == [(body, {"ok": True, "thoughts": shows(answered), "rev": owner.now()["rev"], "thought": 1})]
@@ -64,7 +79,7 @@ def test_an_ask_is_answered_with_a_chart_beside_the_text(world):
     [answer] = agent.works()
 
     with_a_chart = said("riddle 1: ask", asked["id"], sketch=CHART)
-    kept = thought(1, P50.quote, "8", "open", mine("How much faster?", asked["id"], "ask"), with_a_chart)
+    kept = called(1, P50, "open", mine("How much faster?", asked["id"], "ask"), with_a_chart)
     assert world.stored() == [kept]
     assert agent.sent[0].body["answer"] == {"text": "riddle 1: ask", "sketch": CHART}
     # A chart reaches the page as the agent sent it.
@@ -98,7 +113,7 @@ def test_a_draw_is_answered_with_a_drawing_the_page_gets_as_one_image_a_step(wor
     [told] = world.heard()
     assert told == owner.now()
     steps = told["thoughts"][0]["messages"][1].pop("sketch")
-    assert told["thoughts"] == shows(thought(1, INDEX.quote, "12", "open", mine_, said("riddle 2: draw", request)))
+    assert told["thoughts"] == shows(called(1, INDEX, "open", mine_, said("riddle 2: draw", request)))
     assert steps == {
         "kind": "drawing",
         "steps": [
@@ -188,10 +203,10 @@ def test_a_turn_of_several_calls_is_answered_in_another_order(world):
 
     drawn = world.stored()[3]["messages"][1]["sketch"]
     assert world.stored() == [
-        thought(1, P50.quote, "8", "open", mine("Riddle this", first, "challenge"), said("riddle 3: challenge", first)),
+        called(1, P50, "open", mine("Riddle this", first, "challenge"), said("riddle 3: challenge", first)),
         thought(2, BINARY.quote, "10", "open", mine("On any list?", second, "ask"), said("riddle 2: ask", second, sketch=CHART)),
         thought(3, None, "", "open", mine("Anything else?", third, "chat"), said("riddle 4: chat", third)),
-        thought(4, INDEX.quote, "12", "open", mine("Draw it", fourth, "draw"), said("riddle 1: draw", fourth, sketch=drawn)),
+        called(4, INDEX, "open", mine("Draw it", fourth, "draw"), said("riddle 1: draw", fourth, sketch=drawn)),
     ]
     assert [sent.body["request"] for sent in agent.sent] == [fourth, second, first, third]
     assert agent.due == {}

@@ -13,9 +13,10 @@ What a route answers is for a caller to branch on:
     a refusal    {"ok": False, "kind": ..., "said": ...}: the kind of a `checks.Refused` and its sentence
 
 A refusal is caught by its name. It is a ValueError, and so is a malformed body, which a listener
-answers 400 with the sentence alone. A note or a thoughts file the system would not read or write
-is a refusal too, of the kind `system` (`_refusal`): the owner and the agent are told in words, as
-the `doc` event tells a page. An error that is none of these leaves as itself.
+answers 400 with the sentence alone. An error of the system's under an act (a note or a thoughts
+file it would not read or write, a render it would not start) is a refusal too, of the kind
+`system` (`_refusal`): the owner and the agent are told in words, as the `doc` event tells a page.
+An error that is none of these leaves as itself.
 
 A drawing is SVG an agent wrote, and nothing of it may run or load in the owner's page. So the
 thoughts a page is sent, in an answer or an event, hold the addresses of images in a drawing's place
@@ -34,8 +35,10 @@ from __future__ import annotations
 import json
 import os
 import re
+import traceback
 import unicodedata
 import urllib.parse
+from collections.abc import Collection
 from pathlib import Path
 from typing import Any
 
@@ -77,25 +80,51 @@ def _folded(path: str) -> str:
     return unicodedata.normalize("NFD", unicodedata.normalize("NFD", path).casefold())
 
 
-def _subject(path: str) -> str:
-    """The note `path` names, under the one spelling av keeps it by: its thread, its binding and the
-    row of its pages. That is `deliver.canonical` of the path a page was opened with, which keeps a
-    name as it was given, while a volume that folds case or Unicode form finds the one file under
-    every spelling of its name. So a path av has no subject for is looked for among the subjects it
-    has, and one that is the same file under another spelling of the same path is the answer. A note
-    av has under no spelling is new to it, and is spelled as `canonical` spells the path."""
+def _spellings(path: str) -> list[str]:
+    """Every spelling av keeps the note `path` names by: the thread, the binding and the rows of its
+    pages are each under one. That is `deliver.canonical` of the path a page was opened with, which
+    keeps a name as it was given, while a volume that folds case or Unicode form finds the one file
+    under every spelling of its name. So av can hold several for one note: two pages opened under
+    two, or the row a page opened long ago left. Each subject av has that is the same file under
+    another spelling of the same path is one of them.
+
+    The path's own spelling is the first when av has it, and the others follow in one order, so two
+    calls answer the same. A note av has under no spelling is new to it, and is spelled as
+    `canonical` spells the path."""
     spelled = deliver.canonical(path)
     known = {deliver.thread_key(row) for row in registry.load_pages().values()} | set(registry.load()["files"])
-    if spelled in known:
-        return spelled
     folded = _folded(spelled)
-    for other in sorted(known):  # in one order, so two spellings av has are answered the same each time
-        try:
-            if _folded(other) == folded and os.path.samefile(other, spelled):
-                return other
-        except OSError:  # one of the two is not there: no file is the same as it
-            continue
-    return spelled
+    others = [other for other in sorted(known - {spelled}) if _folded(other) == folded and _same_file(other, spelled)]
+    return [spelled, *others] if spelled in known or not others else others
+
+
+def _same_file(one: str, other: str) -> bool:
+    try:
+        return os.path.samefile(one, other)
+    except OSError:  # one of the two is not there: no file is the same as it
+        return False
+
+
+def _pages(spellings: Collection[str]) -> dict[str, str]:
+    """Each page opened for a note under one of those spellings: its signed id, and that spelling."""
+    rows = ((page, deliver.thread_key(row)) for page, row in registry.load_pages().items())
+    return {core.sign(page): spelled for page, spelled in rows if spelled in spellings}
+
+
+def _subject(path: str, request: Any = None) -> str:
+    """The note `path` names, under the one of its spellings (`_spellings`) the owner's page uses:
+    an act reads the thread and the binding there. With a request the act answers, that is the
+    spelling whose thread holds it, since the owner's page filed it there. With none, or one no
+    thread holds, it is a spelling a page listens under now. With no such page it is the first."""
+    spellings = _spellings(path)
+    if len(spellings) == 1:
+        return spellings[0]
+    if isinstance(request, str) and request:
+        for spelled in spellings:
+            if request in threads.Thread(spelled).requests:
+                return spelled
+    heard = {spelled for signed, spelled in _pages(spellings).items() if deliver.SUBSCRIBERS.get(signed)}
+    return next((spelled for spelled in spellings if spelled in heard), spellings[0])
 
 
 def _agent(subject: str) -> str:
@@ -118,19 +147,34 @@ def _said_in(shown: list[dict[str, Any]], request: str) -> int:
 
 def _refusal(note: Path, refused: checks.Refused | OSError) -> dict[str, Any]:
     """A refusal of an act on `note` as every route answers it: the kind of a `checks.Refused` and
-    its sentence. An OSError under the act is one of the kind `system`: the note is there and the
-    system would not read it, or would not read or write its thoughts file, and nothing was written.
+    its sentence. An OSError under the act is one of the kind `system`: the system would not go on,
+    and nothing was written.
 
-    Its sentence names the file by its name and says what the system said: the error's own holds
-    the whole path. A read's error names its file, the note or the thoughts file. Any other is of
-    the thoughts file's write, since an act writes nothing else: it names the part the store
-    writes, the folder or no file."""
+    Its sentence says what the system said (`strerror`) and never the error's own text, which holds
+    the whole path: an error the system gave no reason for is "a system error". A file is named by
+    its name, and only the one the error is of. A read's error names its file, the note or the
+    thoughts file: nothing else opens either by its name. One out of the store's write is of the
+    thoughts file, whatever part of the write it names: the folder, the new file or none. Any
+    other is of no file of the note's (the render starts a process), so the note is named as what
+    the act was on."""
     if isinstance(refused, checks.Refused):
         return {"ok": False, "kind": refused.kind, "said": str(refused)}
-    why, kept = refused.strerror or str(refused), store.path(note)
+    why, kept = refused.strerror or "a system error", store.path(note)
     read = next((file for file in (note, kept) if refused.filename == str(file)), None)
-    said = f"{read.name} cannot be read: {why}" if read else f"{kept.name} cannot be written: {why}"
+    if read:
+        said = f"{read.name} cannot be read: {why}"
+    elif _in_the_write(refused):
+        said = f"{kept.name} cannot be written: {why}"
+    else:
+        said = f"{note.name}: the system said: {why}" if refused.strerror else f"{note.name}: {why}"
     return {"ok": False, "kind": SYSTEM, "said": said}
+
+
+def _in_the_write(refused: OSError) -> bool:
+    """The error was raised under `store.write`. The change that is handed reads no file, so the
+    error is of the write itself."""
+    write = store.write.__code__
+    return any(frame.f_code is write for frame, _ in traceback.walk_tb(refused.__traceback__))
 
 
 def _steps(frames: list[drawing.Frame]) -> dict[int, drawing.Frame]:
@@ -173,11 +217,13 @@ def _sent(shown: dict[str, Any]) -> dict[str, Any]:
 
 def _tell(subject: str, shown: dict[str, Any]) -> dict[str, Any]:
     """Sends each open page of the note its thoughts, which are what `show` answered, as a page is
-    sent them (`_sent`). Answers what it sent, for a route that answers its page the same."""
+    sent them (`_sent`). A page opened under another spelling of the note's path shows the same
+    thoughts file, and is sent them too (`_spellings`). The pages of `subject` itself are told
+    whatever the system resolves it to by now: a folder of its path may have become a link.
+    Answers what it sent, for a route that answers its page the same."""
     sent = _sent(shown)
-    for page, row in registry.load_pages().items():
-        if deliver.thread_key(row) == subject:
-            deliver.publish(core.sign(page), "thoughts", sent)
+    for signed in _pages({subject, *_spellings(subject)}):
+        deliver.publish(signed, "thoughts", sent)
     return sent
 
 
@@ -253,7 +299,7 @@ def thought(body: dict[str, Any]) -> dict[str, Any]:
         raise ValueError(f"{act} needs thought, a whole number")
     if act == "none" and "request" not in body:
         raise ValueError("none needs a request")
-    subject = _subject(path)
+    subject = _subject(path, None if act == "resolve" else body.get("request"))
     note = Path(subject)
     try:
         if act == "show":
@@ -372,9 +418,18 @@ def _request(call: Any) -> dict[str, Any]:
 
 def _asked(call: dict[str, Any]) -> dict[str, Any]:
     """That call as `acts.file_turn` takes it: the page's id is the request its message waits under.
-    What stands around the quote is for the agent to find it by, and no part of a thought."""
-    named = {key: call[key] for key in ("call", "text", "quote", "lines", "thought") if key in call}
+    What stood before the quote is kept with its thought, to tell its place where the words stand
+    twice. What stands after it is for the agent alone, and no part of a thought."""
+    named = {key: call[key] for key in ("call", "text", "quote", "prefix", "lines", "thought") if key in call}
     return {"request": call["id"], **named}
+
+
+def no_call(requests: list[Any]) -> None:
+    """What every route that files requests but a note's turn asks first: ValueError when one of
+    them is a riddle call. A note's turn alone files one (`turn`), after writing the thought it
+    waits in, and one filed by another route would wait in no thought."""
+    if any(isinstance(one, dict) and one.get("kind") == "riddle" for one in requests):
+        raise ValueError("a riddle call is filed by a note's turn")
 
 
 def turn(row: str, body: dict[str, Any]) -> dict[str, Any]:

@@ -47,6 +47,28 @@ describe("what a page keeps", () => {
     assert.deepEqual(storage.held, {});
   });
 
+  it("cuts the text it reads back to the page's cap, counted in whole characters", () => {
+    const limits = { text: 5 };
+    const read = (text) => {
+      const storage = storageOf();
+      keep(storage, "k", [DRAFT], text, PASSAGE);
+      return kept(storage, "k", limits);
+    };
+    // At the cap it is whole; past it, its first characters. What was kept with it comes as it was.
+    assert.deepEqual(read("12345"), { drafts: [DRAFT], text: "12345", target: PASSAGE });
+    assert.deepEqual(read("123456"), { drafts: [DRAFT], text: "12345", target: PASSAGE });
+    assert.equal(read("x".repeat(2_000_000)).text, "xxxxx");
+    // An emoji is one character, and is never cut in half.
+    assert.equal(read("😀😀😀😀😀").text, "😀😀😀😀😀");
+    assert.equal(read("😀😀😀😀😀😀").text, "😀😀😀😀😀");
+  });
+
+  it("reads the text back whole when it is given no cap", () => {
+    const storage = storageOf();
+    keep(storage, "k", [], "x".repeat(20000));
+    assert.equal(kept(storage, "k").text.length, 20000);
+  });
+
   it("keeps nothing under the key once there is nothing to keep", () => {
     const storage = storageOf();
     keep(storage, "k", [DRAFT], "");

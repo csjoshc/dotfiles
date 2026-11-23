@@ -18,26 +18,33 @@ const TEXTS = [
 const cut = (found, texts = TEXTS) => found.map(({ leaf, start, end }) => texts[leaf].slice(start, end));
 
 // The cases the server's rule is held to as well: tests/av/riddle/riddle_anchor_test.py reads the
-// same file. Each text is one block, on the line of its number.
+// same file. Each text is one block, on the line of its number. One given as a list is a block that
+// markup cuts into text nodes: the page looks in the nodes, and the server reads the block's text
+// whole. A case with a `prefix` has the text that stood before the quote when it was selected.
 const SHARED = JSON.parse(readFileSync(new URL("./quote_cases.json", import.meta.url), "utf8"));
 
-// A find as the server answers it: the lines of the texts it runs over, and the words from its
-// first character to its last, one space between two texts in place of white space at their ends.
-function stored(texts, found) {
+// A find as the server answers it: the lines of the blocks it runs over, and the words from its
+// first character to its last, one space between two blocks in place of white space at their ends.
+// `blocks` holds the text nodes of each block, and a find names a node by its place among them all.
+function stored(blocks, found) {
   if (!found) return null;
-  const first = found[0];
-  const last = found.at(-1);
-  const parts = texts.slice(first.leaf, last.leaf + 1);
-  parts[parts.length - 1] = parts.at(-1).slice(0, last.end);
-  parts[0] = parts[0].slice(first.start);
-  const lines = first.leaf === last.leaf ? `${first.leaf + 1}` : `${first.leaf + 1}-${last.leaf + 1}`;
+  // Each node's block, and where the node starts in the block's text.
+  const nodes = blocks.flatMap((texts, block) => texts.map((_, at) => ({ block, from: texts.slice(0, at).join("").length })));
+  const first = nodes[found[0].leaf];
+  const last = nodes[found.at(-1).leaf];
+  const parts = blocks.slice(first.block, last.block + 1).map((texts) => texts.join(""));
+  parts[parts.length - 1] = parts.at(-1).slice(0, last.from + found.at(-1).end);
+  parts[0] = parts[0].slice(first.from + found[0].start);
+  const lines = first.block === last.block ? `${first.block + 1}` : `${first.block + 1}-${last.block + 1}`;
   return [lines, parts.map((part) => part.trim()).join(" ")];
 }
 
 describe("a quote's place in the texts", () => {
-  for (const { why, texts, quote, found } of SHARED) {
+  for (const { why, texts, quote, prefix, found } of SHARED) {
     it(`finds what the server finds: ${why}`, () => {
-      assert.deepEqual(stored(texts, locate(texts, quote)), found);
+      const blocks = texts.map((text) => [text].flat());
+      const of = blocks.flatMap((nodes, block) => nodes.map(() => block));
+      assert.deepEqual(stored(blocks, locate(blocks.flat(), quote, prefix, of)), found);
     });
   }
 
@@ -116,6 +123,24 @@ describe("a quote's place in the texts", () => {
     assert.deepEqual(locate(["Set the marker.", "Move the marker."], "the marker"), [{ leaf: 0, start: 4, end: 14 }]);
   });
 
+  it("finds the place a prefix stands before when a quote occurs twice", () => {
+    const warm = ["The cache is warm. The cache is cold."];
+    // The second "The cache" starts at 19, and the text before it is the prefix.
+    assert.deepEqual(locate(warm, "the cache", "The cache is warm. "), [{ leaf: 0, start: 19, end: 28 }]);
+    // With no prefix, one of nothing, or one the text does not hold: the first, as before.
+    for (const prefix of [undefined, "", "The index is warm. "]) {
+      assert.deepEqual(locate(warm, "the cache", prefix), [{ leaf: 0, start: 0, end: 9 }]);
+    }
+    // In two texts. A view hands over the texts of a thought's lines alone, so a prefix may hold
+    // more than stands in them: the letters there are before the place are its last ones.
+    const marker = ["Set the marker.", "Move the marker."];
+    assert.deepEqual(locate(marker, "the marker", "Set the marker. Move "), [{ leaf: 1, start: 5, end: 15 }]);
+    assert.deepEqual(locate(marker.slice(1), "the marker", "Set the marker. Move "), [{ leaf: 0, start: 5, end: 15 }]);
+    // A quote of no letter is looked for among every character, and the letters before a place
+    // are read from the texts. "done" stands before both places, and "then done" before the second.
+    assert.deepEqual(locate(["Done ✓ then", "done ✓ again"], "✓", "then done "), [{ leaf: 1, start: 5, end: 6 }]);
+  });
+
   it("finds a quote in a script other than Latin, whatever its case", () => {
     const texts = ["Поиск стал быстрее."];
     const found = locate(texts, "СТАЛ, быстрее");
@@ -177,5 +202,59 @@ describe("a quote's place in the texts", () => {
       { leaf: 0, start: 5, end: 6 },
       { leaf: 1, start: 0, end: 1 },
     ]);
+  });
+
+  it("finds nothing for a quote of signs that show nothing by themselves", () => {
+    // Each sign is in the texts, and none is a letter, a digit, a picture or a symbol: punctuation, a
+    // soft hyphen, a zero-width space, an accent, the heart's selector, the coder's joiner, the
+    // thumb's tone, and a key cap whose base is punctuation. A mark on such a quote would stand at
+    // the first full stop of the note.
+    const texts = ["Ship it 👍🏽 on Friday. We ❤\ufe0f speed, the team 👩\u200d💻 agrees... cafe\u0301 first;", "soft\u00adhyphen and zero\u200bwidth (see above). Press #\ufe0f\u20e3 to end."];
+    const signs = [".", "...", ").", ";", "\u00ad", "\u200b", "\u0301", "\ufe0f", "\u200d", "\u{1F3FD}", "#\ufe0f\u20e3", ". \u200d\ufe0f", " \n\t"];
+    for (const quote of signs) {
+      for (const sign of quote) assert.ok(/\s/.test(sign) || texts.join("").includes(sign), JSON.stringify(sign));
+      assert.equal(locate(texts, quote), null, JSON.stringify(quote));
+    }
+  });
+
+  it("ends a find after the rest of its last character, in whichever text that stands", () => {
+    // The thumb's tone, the heart's selector and the picture the coder is joined to are each part of
+    // the character the find ends in. The tone and the coder are two places each, the joiner one.
+    const texts = ["Ship it 👍🏽 now, we ❤\ufe0f it, the team 👩\u200d💻 agrees"];
+    assert.deepEqual(locate(texts, "👍"), [{ leaf: 0, start: 8, end: 12 }]);
+    assert.deepEqual(locate(texts, "❤"), [{ leaf: 0, start: 21, end: 23 }]);
+    assert.deepEqual(locate(texts, "👩"), [{ leaf: 0, start: 37, end: 42 }]);
+    // Markup cuts a text in two anywhere: after the letter, after the joiner, inside a run of marks.
+    // The find goes on into each text the character goes on in, and a text of nothing is passed over.
+    assert.deepEqual(locate(["A caf", "e", "\u0301 plan"], "cafe"), [
+      { leaf: 0, start: 2, end: 5 },
+      { leaf: 1, start: 0, end: 1 },
+      { leaf: 2, start: 0, end: 1 },
+    ]);
+    assert.deepEqual(locate(["no\u0302", "", "\u0301", "\u0308.\u0301"], "no"), [
+      { leaf: 0, start: 0, end: 3 },
+      { leaf: 2, start: 0, end: 1 },
+      { leaf: 3, start: 0, end: 1 },
+    ]);
+    assert.deepEqual(locate(["team 👩\u200d", "💻 agrees"], "👩"), [
+      { leaf: 0, start: 5, end: 8 },
+      { leaf: 1, start: 0, end: 2 },
+    ]);
+    // A joiner with no picture after it joins nothing on, in its own text or the next.
+    assert.deepEqual(locate(["Done ✓\u200d", "x"], "✓"), [{ leaf: 0, start: 5, end: 6 }]);
+    assert.deepEqual(locate(["Done ✓\u200d"], "✓"), [{ leaf: 0, start: 5, end: 6 }]);
+  });
+
+  it("looks for the rest of a character in the texts of its own block, and in every text when told no block", () => {
+    const texts = ["A caf", "e", "\u0301 plan"];
+    // The accent starts another block: it is no part of the letter that ends the block before.
+    assert.deepEqual(locate(texts, "cafe", "", ["p1", "p1", "p2"]), [
+      { leaf: 0, start: 2, end: 5 },
+      { leaf: 1, start: 0, end: 1 },
+    ]);
+    // The same block, and no blocks named: the accent is the letter's.
+    for (const blocks of [["p1", "p1", "p1"], null, undefined]) {
+      assert.deepEqual(locate(texts, "cafe", "", blocks).at(-1), { leaf: 2, start: 0, end: 1 }, `${blocks}`);
+    }
   });
 });

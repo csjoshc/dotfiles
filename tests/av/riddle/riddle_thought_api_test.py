@@ -121,6 +121,37 @@ def test_a_refusal_is_an_answer_with_its_kind(servers, note, tmp_path, monkeypat
     assert list(tmp_path.glob("*.riddle.json")) == []
 
 
+# A note that writes each of SIGNS: punctuation, a soft hyphen, a zero-width space, a combining accent, the
+# selector of the heart, the joiner of the coder and the tone of the thumb. None shows by itself as a picture
+# or a symbol, so a quote of them alone marks no passage (riddle/anchor.py).
+SIGNED = (
+    "---\nriddle:\n  goal: Decide by Friday\n---\n\n# Plan\n\n"
+    "Ship it 👍🏽 on Friday. We ❤\ufe0f speed, the team 👩\u200d💻 agrees... cafe\u0301 first;\n"
+    "soft\u00adhyphen and zero\u200bwidth (see above).\n"
+)
+SIGNS = [".", "...", ").", "\u00ad", "\u200b", "\u0301", "\ufe0f", "\u200d", "\U0001f3fd"]
+
+
+def test_a_thought_under_signs_alone_is_refused_and_an_emoji_is_stored_whole(servers, note, opened):
+    note.write_text(SIGNED)
+    told = opened(note)
+    assert all(sign in SIGNED for sign in SIGNS)
+
+    refusals = {sign: post(servers, note, "say", answer={"text": ASKS, "quote": sign}) for sign in SIGNS}
+
+    # Each would stand at its first place in the note: the first full stop, or inside the thumb. It is refused
+    # as words the note does not hold are, nothing is stored, and the page is told nothing.
+    not_there = {"ok": False, "kind": "invalid", "said": "launch.md: the quote is not in the note: copy the words from the note"}
+    assert refusals == dict.fromkeys(SIGNS, not_there)
+    assert list(note.parent.glob("*.riddle.json")) == [] and list(told.queue) == []
+
+    # An emoji quoted as its base alone is stored as the note has it, tone and joined picture too: a mark on
+    # it ends after the character, not inside it.
+    for base in ("👍", "👩"):
+        assert post(servers, note, "say", answer={"text": ASKS, "quote": base})["ok"] is True
+    assert [(one["quote"], one["lines"]) for one in stored(note)[0]["thoughts"]] == [("👍🏽", "8-9"), ("👩\u200d💻", "8-9")]
+
+
 def test_a_malformed_call_is_refused_before_any_act(servers, note, monkeypatch):
     post(servers, note, "say", answer={"text": ASKS, "quote": SHOWN})  # thought 1, for a reply to reach
     before = kept_file(note)
@@ -187,6 +218,25 @@ def test_each_act_reaches_acts(servers, note, tmp_path):
     assert not bare.with_name("bare.md.riddle.json").exists()
     # The thread has neither request: the thoughts file is the record, and the thread is as it was.
     assert threads.Thread(str(note)).entries == []
+
+
+def test_show_answers_the_agent_the_text_that_stood_before_a_thoughts_words(servers, note):
+    # Two calls on the same words. The first came with the text that stood before them, as a page sends it.
+    before = "The new search is "
+    acts.file_turn(note, [asks("challenge", "r1", "Riddle this", quote=SHOWN, lines="8", prefix=before),
+                          asks("ask", "r2", ASKS, quote=SHOWN, lines="8")])
+
+    shown = post(servers, note, "show")
+
+    # It is what tells the agent which place a thought is on where its words stand twice, and its request
+    # said the same ("after ..."). A thought with no such text has no such key.
+    assert [one.get("prefix", "(no such key)") for one in shown["thoughts"]] == [before, "(no such key)"]
+    assert shown["thoughts"] == shows(*stored(note)[0]["thoughts"])
+    # An answer of the agent's names no such text: it is refused whole, and nothing is written.
+    file = kept_file(note)
+    said = post(servers, note, "say", answer={"text": "And the tail?", "quote": SHOWN, "prefix": before})
+    assert said == {"ok": False, "kind": "invalid", "said": "launch.md: an answer does not take prefix"}
+    assert kept_file(note) == file
 
 
 def test_the_answering_harness_is_stored_as_the_agent(servers, note):
