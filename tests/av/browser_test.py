@@ -3183,3 +3183,65 @@ def test_new_task_from_the_panel_creates_one_bead(page, tasks):
     page.reload()
     expect(frame.get_by_role("button", name=re.compile("Parse the config"))).to_have_count(1)
     assert len(tracker.beads) == 1
+
+
+@pytest.mark.parametrize("dirty", [False, True], ids=["clean-worktree", "dirty-worktree"])
+def test_task_started_from_board_can_be_handed_off_and_merged(page, tasks, monkeypatch, dirty):
+    from act_support import HEAD, publish_pull
+
+    tracker, host, _ = tasks
+    bead = tracker.create("Ship the parser")
+    monkeypatch.setattr(board.inputs, "_fix", lambda project, argv: tracker.run(argv) == 0)
+    page.context.credentials.install()
+    path = board.refresh(tracker.root)
+    assert path
+    page.set_viewport_size({"width": 1800, "height": 1000})
+    page.goto(api_show(path=str(path)))
+    frame = board_frame(page)
+
+    frame.get_by_role("button", name="Start", exact=True).click()
+    page.locator("#av-start-task").get_by_role("button", name="Start", exact=True).click()
+    expect(page.locator("#av-start-task .av-said")).to_contain_text(f"codex is working on {bead}")
+    assert len(host.agents) == 1
+    worktree = tracker.root / ".worktrees" / bead
+    session = host.agent(bead)["session"]
+
+    page.reload()
+    page.context.grant_permissions(["clipboard-read", "clipboard-write"], origin=page.evaluate("location.origin"))
+    frame.get_by_role("button", name="Copy attach command").click()
+    expect(page.locator("#av-note")).to_contain_text("Copied")
+    assert session in page.evaluate("navigator.clipboard.readText()")
+    assert host.agents == {} and worktree.is_dir()
+
+    publish_pull(host, bead, monkeypatch)
+    if dirty:
+        host.dirty[str(worktree)] = ["parser.py"]
+    board.refresh(tracker.root)
+    page.reload()
+    merge = frame.get_by_role("button", name=re.compile("^Merge")).first
+    confirm = page.get_by_role("button", name="Confirm merge")
+    merge.click()
+    confirm.click()
+    expect(page.locator("#av-merge .av-merge-said")).to_contain_text("none is registered")
+    with page.context.expect_page() as registration:
+        page.get_by_role("button", name="Register a passkey").click()
+    expect(registration.value.get_by_role("heading")).to_contain_text("Register a passkey for av")
+    expect(page.locator("#av-passkey .av-said")).to_contain_text("Passkey registered.")
+    assert host.ran == []
+    registration.value.close()
+
+    merge.click()
+    confirm_is_offered(page, {**PULL_7, "title": "t"})
+    with page.context.expect_page() as confirmation:
+        confirm.click()
+    expect(confirmation.value.get_by_role("heading")).to_have_text(f"Merge pull request #7 of o/r at {HEAD[:7]}")
+    expect(page.locator("#av-merge .av-merge-said")).to_contain_text("Merged pull request #7")
+    assert [argv for argv in host.ran if argv[:2] == ["gh", "pr"]] == [
+        ["gh", "pr", "merge", "7", "--merge", "--match-head-commit", HEAD]
+    ]
+    assert tracker.beads[bead]["status"] == "closed"
+    if dirty:
+        expect(page.locator("#av-merge .av-merge-said")).to_contain_text("parser.py")
+    assert worktree.exists() == dirty
+    page.reload()
+    expect(frame.get_by_role("button", name=re.compile("Ship the parser.*Done"))).to_be_visible()
