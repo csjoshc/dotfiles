@@ -29,11 +29,13 @@ OPEN = 5
 # What the owner may ask for in a turn.
 CALLS = ("challenge", "ask", "draw", "reply", "chat")
 # The most characters a file holds and an act takes: of a text, as many as av takes in a request's
-# (`avlib.kinds.TEXT_CAP`); of a quote, as many as the page takes in a selection; of a request and
-# of an agent's name, which are names, 64. A lower cap would refuse files av has written, which
-# takes a new version of the file (the overview has the rule).
+# (`avlib.kinds.TEXT_CAP`); of a quote, as many as the page takes in a selection, and of a prefix
+# as many as it sends of the text before one; of a request and of an agent's name, which are
+# names, 64. A lower cap would refuse files av has written, which takes a new version of the file
+# (the overview has the rule).
 LONGEST_TEXT = 10_000
 LONGEST_QUOTE = 3_000
+LONGEST_PREFIX = 60
 LONGEST_REQUEST = 64
 LONGEST_AGENT = 64
 # The most calls of one turn, as many as av takes requests in one (`avlib.kinds.TURN_CAP`).
@@ -170,7 +172,7 @@ def _message(given: Any) -> dict[str, Any]:
 
 def _thought(given: Any) -> dict[str, Any]:
     """A stored thought, checked and copied, its keys in the order they are written."""
-    checks.keys(given, "a thought", ("id", "quote", "lines", "state", "messages"))
+    checks.keys(given, "a thought", ("id", "quote", "lines", "state", "messages"), ("prefix",))
     if not _whole(given["id"]) or not 1 <= given["id"] <= GREATEST_ID:
         raise checks.Refused(f"a thought's id must be a whole number from 1 to {GREATEST_ID}")
     if given["quote"] is not None:
@@ -178,6 +180,10 @@ def _thought(given: Any) -> dict[str, Any]:
     lines = _lines(given["lines"], "a thought")
     if lines and given["quote"] is None:
         raise checks.Refused("a thought on the whole note takes no lines")
+    # The text that stood just before the quote when the owner called on it: it tells two places of its words apart.
+    if "prefix" in given and given["quote"] is None:
+        raise checks.Refused("a thought on the whole note takes no prefix")
+    prefix = {"prefix": checks.text(given["prefix"], "a thought's prefix", LONGEST_PREFIX)} if "prefix" in given else {}
     if given["state"] not in _STATES:
         raise checks.Refused(f"a thought's state must be one of {', '.join(_STATES)}")
     if not isinstance(given["messages"], list) or not given["messages"]:
@@ -185,6 +191,7 @@ def _thought(given: Any) -> dict[str, Any]:
     return {
         "id": given["id"],
         "quote": given["quote"],
+        **prefix,
         "lines": lines,
         "state": given["state"],
         "messages": [_message(message) for message in given["messages"]],
@@ -221,12 +228,14 @@ def kept(data: Any) -> dict[str, Any]:
     return {"version": 1, "thoughts": thoughts}
 
 
-def _opened(data: dict[str, Any], quote: str | None, lines: str, message: dict[str, Any]) -> dict[str, Any]:
+def _opened(
+    data: dict[str, Any], quote: str | None, lines: str, message: dict[str, Any], prefix: str = ""
+) -> dict[str, Any]:
     """A new open thought at the end of `data` that holds `message`. Its id is one more than the greatest.
 
     It is refused where `kept` would refuse the file that holds it: past the greatest id, and under
     words found that are longer than a quote may be. Those are the note's, and the match is by
-    letters, so they may be longer than the quote that was sent.
+    letters, so they may be longer than the quote that was sent. A `prefix` of "" is none, and is not kept.
     """
     greatest = max((held["id"] for held in data["thoughts"]), default=0)
     if greatest == GREATEST_ID:
@@ -236,6 +245,7 @@ def _opened(data: dict[str, Any], quote: str | None, lines: str, message: dict[s
     thought = {
         "id": greatest + 1,
         "quote": quote,
+        **({"prefix": prefix} if prefix else {}),
         "lines": lines,
         "state": "open",
         "messages": [message],
@@ -375,14 +385,22 @@ def none(data: Any, request: Any) -> dict[str, Any]:
     return data
 
 
-def _asked(call: Any, stamp: dict[str, Any]) -> tuple[dict[str, Any], str | None, str, int | None]:
-    """A call, checked: the owner's message of it, which waits and carries `stamp`, and the quote,
-    lines and thought the call names.
+def _prefix(value: Any) -> str:
+    """The text that stood before a call's quote, as a thought keeps it: at most LONGEST_PREFIX
+    characters. One of white space alone says nothing of where the quote stands, and is ""."""
+    if value is None or (isinstance(value, str) and not value.strip()):
+        return ""
+    return checks.text(value, "a call's prefix", LONGEST_PREFIX)
 
-    A call may carry all three whatever it asks for, so each is checked when it is there, read or
-    not. One that is null is one not given, and lines not given are "".
+
+def _asked(call: Any, stamp: dict[str, Any]) -> tuple[dict[str, Any], str | None, str, int | None, str]:
+    """A call, checked: the owner's message of it, which waits and carries `stamp`, and the quote,
+    lines, thought and prefix the call names.
+
+    A call may carry all four whatever it asks for, so each is checked when it is there, read or
+    not. One that is null is one not given, and lines and a prefix not given are "".
     """
-    checks.keys(call, "a call", ("request", "call", "text"), ("quote", "lines", "thought"))
+    checks.keys(call, "a call", ("request", "call", "text"), ("quote", "lines", "thought", "prefix"))
     message = {
         "by": "you",
         "text": checks.text(call["text"], "a call's text", LONGEST_TEXT),
@@ -396,7 +414,7 @@ def _asked(call: Any, stamp: dict[str, Any]) -> tuple[dict[str, Any], str | None
         checks.text(quote, "a call's quote", LONGEST_QUOTE)
     if thought_id is not None:
         _id(thought_id)
-    return message, quote, "" if lines is None else _lines(lines, "a call"), thought_id
+    return message, quote, "" if lines is None else _lines(lines, "a call"), thought_id, _prefix(call.get("prefix"))
 
 
 def _places(calls: Any, found: list[anchor.Found | None] | None) -> list[anchor.Found | None]:
@@ -423,7 +441,8 @@ def filed(data: Any, calls: Any, found: list[anchor.Found | None] | None = None,
 
     `found` holds for each call what `anchor.find` answered for its quote, or None. A thought under
     a quote is filed with the words and lines found, and with the call's own when none were. The
-    call's own are checked either way. `at` is when the turn was sent, stored as `say` stores it.
+    call's own are checked either way, and its prefix is kept with the thought. `at` is when the
+    turn was sent, stored as `say` stores it.
     """
     data = kept(data)
     _writable(calls, "a call")
@@ -432,7 +451,7 @@ def filed(data: Any, calls: Any, found: list[anchor.Found | None] | None = None,
     carried = {message.get("request") for thought in data["thoughts"] for message in thought["messages"]}
     sent: set[str] = set()
     for call, place in zip(calls, places, strict=True):
-        message, quote, lines, thought_id = _asked(call, stamp)
+        message, quote, lines, thought_id, prefix = _asked(call, stamp)
         kind = message["call"]
         if kind == "reply" and thought_id is None:
             raise checks.Refused("a reply needs a thought")
@@ -448,10 +467,9 @@ def filed(data: Any, calls: Any, found: list[anchor.Found | None] | None = None,
             _joined(into, message)
         elif kind == "chat":
             _opened(data, None, "", message)
-        elif place is None:
-            _opened(data, quote, lines, message)
         else:
-            _opened(data, place.words, place.lines, message)
+            words, on = (place.words, place.lines) if place else (quote, lines)
+            _opened(data, words, on, message, prefix)
     return data
 
 
@@ -473,10 +491,11 @@ def shown(data: Any, blocks: list[anchor.Block]) -> list[dict[str, Any]]:
     """
     answer = []
     for thought in kept(data)["thoughts"]:
-        found = None if thought["quote"] is None else anchor.find(blocks, thought["quote"], thought["lines"])
+        quote, prefix = thought["quote"], thought.get("prefix", "")
+        found = None if quote is None else anchor.find(blocks, quote, thought["lines"], prefix)
         answer.append({
             **thought,
-            "here": thought["quote"] is None or found is not None,
+            "here": quote is None or found is not None,
             "lines": found.lines if found else thought["lines"],
             "waiting": any(message.get("waiting", False) for message in thought["messages"]),
         })
