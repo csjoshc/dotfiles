@@ -14,6 +14,7 @@ import urllib.parse
 from pathlib import Path
 from typing import Any
 
+import avlib.pickup
 from avlib import acp, core, deliver, harness, registry
 from avlib.routes import riddle
 from avlib.routes.common import VERSION, _body, _Handler, _host_ok
@@ -64,6 +65,8 @@ class Api(_Handler):
                 return self._ok({"threads": deliver.thread_rows()})
             if parsed.path == "/api/tasks":
                 return self._ok(acp.held(qs["project"][0]))
+            if parsed.path == "/api/tb":
+                return self._ok(avlib.pickup.tasks(Path(qs["project"][0])))
             return self._reject(404, "not found")
         except (KeyError, IndexError, ValueError) as e:
             return self._reject(400, str(e))
@@ -106,6 +109,8 @@ class Api(_Handler):
                     body.get("config_dir"),
                 )
                 return self._ok({"notices": notices})
+            if parsed.path == "/api/tb/take":
+                return self._ok(self._take(body))
             if parsed.path == "/api/send":
                 return self._ok(self._send(body))
             if parsed.path == "/api/thought":
@@ -115,6 +120,19 @@ class Api(_Handler):
             return self._reject(400, str(e))
         except OSError as e:
             return self._reject(502, str(e))
+
+    def _take(self, body: dict[str, Any]) -> dict[str, Any]:
+        """`av tb take`: bind the caller's agent session to one of the project's tasks."""
+        pid = body.get("pid") or 0
+        if not isinstance(pid, int):
+            raise ValueError("a take's pid is a number")
+        if not isinstance(body.get("project"), str):
+            raise ValueError("a take names the project the task is in")
+        if not isinstance(body.get("bead"), str) or not isinstance(body.get("session"), str) or not body["session"]:
+            raise ValueError("a take names the bead and the session that takes")
+        return avlib.pickup.take(
+            Path(body["project"]), body["bead"], harness.check(body["harness"]), body["session"], pid
+        )
 
     def _send(self, body: dict[str, Any]) -> dict[str, Any]:
         """`av message send`: a comment into a file's thread, or a plain message to a

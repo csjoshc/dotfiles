@@ -1,7 +1,7 @@
 """What a board is made from (`collect`): the tracker (`bd export`, `bd ready`), the ticket files its
 tasks name, their pull requests, their agents, and the exports kept of the tracker. Every bd call of
 the board goes through `_bd`, and act/press.py reads the tracker through it too, so a test replaces that one
-binding for both. Of the board's modules it imports only paths and state.
+binding for both. Of the board's modules it imports only paths, reviews and state.
 """
 
 from __future__ import annotations
@@ -14,7 +14,8 @@ from datetime import UTC, datetime
 from pathlib import Path
 
 from avlib import acp, passkey, pulls, sweep
-from avlib.board.paths import page_path
+from avlib.board.paths import page_path, task_kept
+from avlib.board.reviews import REVIEW
 from avlib.board.state import _LIVE, shape
 
 
@@ -74,14 +75,14 @@ def landed(specs: dict[str, Path], issues: list[dict]) -> dict[str, str]:
     return out
 
 
-def tracked_pulls(project: Path, issues: list[dict], runs: dict[str, dict], cache: Path) -> dict[str, dict]:
+def tracked_pulls(project: Path, issues: list[dict], records: dict[str, dict], cache: Path) -> dict[str, dict]:
     """bead id -> its pull request, for the ones gh knows: the one its `gh-<number>` ref names, else the
     one whose head branch is its run's branch, an open one (or a draft) before the rest, then the
     newest. A ref wins even when gh does not know its pull. No ref and no run, no gh call."""
     wanted = {i["id"]: n for i in issues if (n := pulls.number(i.get("external_ref"))) is not None}
-    known = pulls.read(project, cache) if wanted or runs else {}
+    known = pulls.read(project, cache) if wanted or records else {}
     found = {bead: known[n] for bead, n in wanted.items() if n in known}
-    for bead, run in runs.items():
+    for bead, run in records.items():
         heads = [p for p in known.values() if p.get("branch") == run["av_branch"]]
         if bead not in wanted and heads:
             found[bead] = max(heads, key=lambda p: (p["state"] in ("open", "draft"), p["number"]))
@@ -137,6 +138,17 @@ def _prunable(project: Path) -> int | None:
     return count if isinstance(count, int) else None
 
 
+def _kept_failure(project: Path, bead: str) -> str:
+    """The cause kept for `bead`'s agent in its kept file (`board.task_kept`), "" when none was kept:
+    read as the status listener writes it."""
+    try:
+        kept = json.loads(task_kept(project, bead).read_text())
+    except (OSError, ValueError):
+        return ""
+    cause = kept.get("failed") if isinstance(kept, dict) else ""
+    return cause if isinstance(cause, str) else ""
+
+
 def collect(project: Path, page: Path | None = None, now: datetime | None = None) -> tuple[str, dict] | None:
     """(raw snapshot, shaped data); the raw text is what a change is told from. `now` is the time the
     sweep measures from: the findings are in the text, so one that time alone creates (a claim going
@@ -152,12 +164,20 @@ def collect(project: Path, page: Path | None = None, now: datetime | None = None
     data["landed"] = landed(data["specs"], data["issues"])
     data["pulls"] = tracked_pulls(project, data["issues"], data["runs"], (page or page_path(project)).with_name(pulls.CACHE))
     # Only a started task has an agent to ask after; the server answers from its own, a watcher asks it.
-    data["agents"] = acp.statuses(project) if data["runs"] else {}
+    agents = acp.statuses(project) if data["runs"] else {}
+    # A reviewer's status, held under <bead>:review, is the review's, in `reviews`, not the task's agent's.
+    data["agents"] = {key: agent for key, agent in agents.items() if not key.endswith(REVIEW)}
+    data["reviews"] = {key[: -len(REVIEW)]: agent for key, agent in agents.items() if key.endswith(REVIEW)}
+    # A failure the status listener kept on disk stands in for the status a restart no longer holds:
+    # the task shows Failed with its cause and offers Try again, as before the restart.
+    kept = {bead: {"status": "failed", "cause": cause, "kept": True} for bead in data["runs"]
+            if bead not in data["agents"] and (cause := _kept_failure(project, bead))}
+    data["agents"] |= kept
     data["merge"] = passkey.available()
     data["trust"] = acp.offers(project)
     stamps = "".join(f"{spec} {path.stat().st_mtime_ns}\n" for spec, path in sorted(data["specs"].items()))
     stamps += "".join(f"{bead} {p['state']} {p['url']}\n" for bead, p in sorted(data["pulls"].items()))
-    stamps += "".join(f"{bead} {json.dumps(agent, sort_keys=True)}\n" for bead, agent in sorted(data["agents"].items()))
+    stamps += "".join(f"{bead} {json.dumps(agent, sort_keys=True)}\n" for bead, agent in sorted((agents | kept).items()))
     stamps += "".join(f"trust {name} {json.dumps(offer, sort_keys=True)}\n" for name, offer in sorted(data["trust"].items()))
     when = now or datetime.now(UTC)
     home = project

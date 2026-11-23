@@ -101,7 +101,7 @@ def test_a_boards_client_is_told_the_steps_the_server_runs():
     # The three fixes and the task's actions, and the caps a press is cut to: the table itself, written out.
     assert on_board["steps"] == {
         "verbs": ["close", "reclaim", "release", "start", "trust_start", "stop", "resume", "try_again", "allow", "deny", "cancel", "reopen",
-                  "terminal"],
+                  "terminal", "review"],
         "caps": {"verb": 16, "bead": 200, "detail": 2048, "request": 200},
     }
     # No other page is told of any step.

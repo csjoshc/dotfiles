@@ -3,7 +3,8 @@ what a call said, cut for the page (`_said`), the task and the run a press acts 
 `_offered`, `_run_of`, `_worktree`), the refresh that follows a call (`_show`), and what a press is and
 answers (`_Press`, `Answer`, `Refused`). The other act modules start a process only through here, as
 `press._run(...)` or through `_said`, never through a name of their own, so a test that replaces `_run`
-or `_bd` on this module replaces it for every press. It imports no act module.
+or `_bd` on this module replaces it for every press. Of the act modules it imports hooks alone, which
+imports none itself.
 """
 
 from __future__ import annotations
@@ -14,7 +15,8 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
 
-from avlib import board, pulls, runs
+from avlib import board, core, pulls, runs
+from avlib.act import hooks
 
 TIMEOUT = 15  # seconds bd is given, and git to compare two commits it holds
 FETCH_TIMEOUT = 30  # seconds a fetch is given: push_gate.py's, for the same network call
@@ -39,9 +41,8 @@ def _run(project: Path, argv: list[str], timeout: float) -> tuple[int, str]:
     """Run one call in the project: its exit status and what it printed, its errors when it refused.
     The one place this module starts a process, and what tests replace. It raises what subprocess
     does; `step` and `merge` answer that."""
-    # errors="replace": a diff of a file that is not UTF-8 is shown, not an exception.
-    out = subprocess.run(argv, cwd=project, capture_output=True, text=True, errors="replace", timeout=timeout)
-    return out.returncode, out.stdout if out.returncode == 0 else out.stderr or out.stdout
+    # core.run replaces bytes that are not text: a diff of a file that is not UTF-8 is shown, not an exception.
+    return core.run(argv, timeout, cwd=project)
 
 
 def _bd(project: Path, argv: list[str]) -> tuple[int, str]:
@@ -68,7 +69,7 @@ def _show(project: Path, merged: bool = False) -> None:
     try:
         if merged:
             board.page_path(project).with_name(pulls.CACHE).unlink(missing_ok=True)
-        board.refresh(project)
+        board.refresh(project, seen=lambda data: hooks.settle(project, data, _show))
     except Exception:  # whatever it is: the next refresh tries again
         pass
 

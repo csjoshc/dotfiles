@@ -76,7 +76,7 @@ def test_a_live_parent_gets_a_view_of_everything_under_it():
         _issue("p-2.1", status="closed", deps=[("p-2", "parent-child")]),
         _issue("p-3"),
     ]
-    views = board.runs(_shape(issues))
+    views = board.tabs(_shape(issues))
     # `all` is what is live and what touches it; a finished thread is history and gets no view.
     assert views[0] == ("all", "All tasks", {"p-1", "p-1.1", "p-1.2", "p-1.2.1", "p-3"})
     assert views[1] == ("p-1", "thread one", {"p-1", "p-1.1", "p-1.2", "p-1.2.1"})
@@ -219,7 +219,7 @@ def test_with_nothing_live_the_board_lists_no_more_than_the_done_view_does(monke
     # Every task closed: the one list of them all grew with every task the tracker ever held.
     monkeypatch.setattr(board.state, "DONE_SHOWN", 3)
     data = _shape([{**i, "status": "closed", "closed_at": "2026-11-06T00:00:00Z"} if i["id"] == "p-live" else i for i in _done_issues()])
-    assert [(run, sorted(ids)) for run, _, ids in board.runs(data)] == [("done", ["p-4", "p-5", "p-live"])]
+    assert [(run, sorted(ids)) for run, _, ids in board.tabs(data)] == [("done", ["p-4", "p-5", "p-live"])]
     assert _panels(board.page(data, "proj")) == {"p-live", "p-5", "p-4"}
 
 
@@ -274,7 +274,7 @@ def test_a_board_with_nothing_to_sweep_has_no_attention_view(tmp_path: Path, mon
     ]
     _, data = _collected(tmp_path, monkeypatch, issues, _NOON)
     assert data["findings"] == []
-    assert [run for run, _, _ in board.runs(data)] == ["all", "done"]
+    assert [run for run, _, _ in board.tabs(data)] == ["all", "done"]
     assert "Needs attention" not in board.page(data, "proj")
 
 
@@ -286,7 +286,7 @@ def test_the_attention_view_lists_each_finding_with_its_fix(tmp_path: Path, monk
         _issue("p-3"),
     ]
     _, data = _collected(tmp_path, monkeypatch, issues, _NOON, [_pull(417, "MERGED")])
-    views = board.runs(data)
+    views = board.tabs(data)
     assert [run for run, _, _ in views] == ["all", "attention"]
     assert views[1] == ("attention", "Needs attention", {"p-1", "p-2"})
     html = board.page(data, "proj")
