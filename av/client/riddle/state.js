@@ -243,6 +243,9 @@ export function reduce(state, action) {
       if (action.thoughts === null) return put(state, { ...drawn, said: action.said });
       return Array.isArray(action.thoughts) ? live(state, action.thoughts, action.thoughtsRev, drawn) : put(state, drawn);
     }
+    case "unread":
+      // The page's own read failed: why is said, and the note was not drawn again.
+      return put(state, { said: action.said });
     case "thread":
       return put(state, { agentConnected: action.agentConnected ?? null });
     case "target":

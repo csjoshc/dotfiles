@@ -70,7 +70,7 @@ export function reading({ store, api }) {
     // Said while the page has no thoughts: ones a live event or a turn brought were read, and stay
     // as they are shown.
     const said = answer.said ?? words.unread();
-    if (!taken && store.get().gen === 0 && store.get().said !== said) store.send({ type: "doc", thoughts: null, said });
+    if (!taken && store.get().gen === 0 && store.get().said !== said) store.send({ type: "unread", said });
     if (heard) read();
     else if (waited < WAITS.length) timer = setTimeout(read, WAITS[waited++]);
   };
