@@ -67,12 +67,13 @@ slow() { # slow <section>: whether --fast leaves it out
   echo "== $1: skipped (slow tier; tests/run.sh without --fast runs it)"
 }
 # lua <section> <file> <result lines>: a Lua test the app loads as its config.
+# A one-shot run starts no config watcher: that blocks for seconds when fseventsd is busy.
 lua() {
   want "tests/$2" || return 0
   ((app)) || { no_app "$1"; return 0; }
   local out
   echo "== $1"
-  out=$("$bin/wezterm" --config-file "$here/$2" show-keys 2>&1 | grep -E "$3")
+  out=$("$bin/wezterm" --config-file "$here/$2" --config automatically_reload_config=false show-keys 2>&1 | grep -E "$3")
   echo "$out"
   grep -q " 0 failed" <<<"$out" || fail "wezterm/tests/$2"
 }
