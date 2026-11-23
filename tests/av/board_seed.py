@@ -200,6 +200,7 @@ def _seed_more(repo: Repo, index: int, seed: Seed, host: Host, agents: Agents) -
     agents.until(f"{review} is idle", lambda: acp.held(project).get(review, {}).get("status") == "idle")
     # The pull is what the review is of; a bead that already carried its ref would refuse Start.
     bd.beads[review]["external_ref"] = f"gh-{number}"
+    host.origin.add(f"task/{review}")
     host.pulls.append(
         {
             "number": number,
