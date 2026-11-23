@@ -1,9 +1,9 @@
 """The board's state model: bd's answers shaped into the board's data (`shape`), the one state a task
 is in (`task_state`), what its chip says (`label`), the actions that state offers (`actions`), and the
-order and views tasks are listed in (`layers`, `ordered`, `runs`, `months`). It follows from a bead and
+order and views tasks are listed in (`layers`, `ordered`, `tabs`, `months`). It follows from a bead and
 that data alone: nothing here starts a process or reads a file. `label` and `actions` end by asking the
 rules of `LABELS` and `OFFERS`, which the rule modules plans.py and reviews.py hold. Of the board's
-modules it imports only paths, plans and reviews.
+modules it imports only paths, plans and reviews; the run record is read through avlib.runs, its owner.
 """
 
 from __future__ import annotations
@@ -12,19 +12,17 @@ import json
 import re
 from collections.abc import Callable
 
-from avlib import acp, sweep
+from avlib import acp, runs, sweep
 from avlib.board import plans, reviews
 from avlib.board.paths import _INDEX, month_page_name
 
 _META = ("description", "notes", "design", "acceptance_criteria")
 _LIVE = sweep.LIVE
-# A task's run record: the keys a start from the board writes into the bead's metadata, one at a time
-# so other keys there survive: its worktree, branch, base, harness and ACP session id. A bead has a run
-# when `av_branch` is set; `av_harness` may be set before one, to choose the task's harness.
-RUN_KEYS = ("av_worktree", "av_branch", "av_base", "av_harness", "av_session")
-# Set beside the run record when a task's conversation was handed to a terminal (Copy attach command, act/handoff.py),
-# until Resume takes it back. Its value is "copied"; an older av kept the terminal tab it opened there.
-TERMINAL = "av_terminal"
+# The run record's keys and its hand-off marker stay the board's names for them, bound to the ones
+# `avlib.runs` declares so its callers and tests keep one spelling. A bead has a run when its branch
+# is set; a harness may be set before one, to choose the task's harness.
+RUN_KEYS = runs.RUN_KEYS
+TERMINAL = runs.TERMINAL
 DEFAULT_HARNESS = "codex"
 # The header's New task button: its verb, and the word it holds where a task's button holds its bead. A New task
 # names no task, but the shell takes a press only with a bead (capture.js bridgeMessage), and finds the button
@@ -38,24 +36,25 @@ _CHECK = re.compile(r"^\s*[-*] \[([ xX])\]", re.M)
 
 
 def _run_of(i: dict) -> dict | None:
-    """The run record in a bead's metadata (`RUN_KEYS` and `TERMINAL`, the ones set), or None when it has
-    no branch: then the task was never started from the board."""
-    meta = i.get("metadata")
-    if not isinstance(meta, dict) or not isinstance(meta.get("av_branch"), str) or not meta["av_branch"]:
+    """The run record in a bead's metadata, read as `avlib.runs` reads it: its keys that are set, each
+    held as the text it was written as, and its marks. None when it has no branch: then the task was
+    never started from the board."""
+    run = runs.read(i)
+    if run is None:
         return None
-    return {key: meta[key] for key in (*RUN_KEYS, TERMINAL) if isinstance(meta.get(key), str)}
+    fields = {key: text for key in RUN_KEYS if (text := getattr(run, key.removeprefix("av_")))}
+    return fields | runs.marks(i)
 
 
 def handed(i: dict) -> bool:
     """Whether the task's conversation was handed to a terminal (`TERMINAL`) and not taken back."""
-    meta = i.get("metadata")
-    return isinstance(meta, dict) and isinstance(meta.get(TERMINAL), str) and bool(meta[TERMINAL])
+    return bool(runs.marker(i))
 
 
 def harness(i: dict) -> str:
     """The harness that runs this task: the one its metadata names, else the default."""
     meta = i.get("metadata")
-    named = meta.get("av_harness") if isinstance(meta, dict) else None
+    named = meta.get(runs.HARNESS) if isinstance(meta, dict) else None
     return named if isinstance(named, str) and named else DEFAULT_HARNESS
 
 
@@ -153,8 +152,9 @@ def task_state(i: dict, data: dict) -> str:
     """The state of one task, out of the bead and the board's shaped `data` alone: its run record
     (`data["runs"]`), its pull request (`data["pulls"]`) and its live agent (`data["agents"]`). The
     first rule that holds decides: closed; a pull open or a draft; started from the board, where the
-    agent's status speaks, and no agent is Stopped (a run's state wins over what it waits on); held by
-    someone else; waiting on a live blocker or deferred; else ready. Starts no process."""
+    agent's status speaks, a drive's run on a live bead is Working, and no agent is Stopped (a run's
+    state wins over what it waits on); held by someone else; waiting on a live blocker or deferred;
+    else ready. Starts no process."""
     bead, status = i["id"], i.get("status", "open")
     if status not in _LIVE:
         return "cancelled" if i.get("close_reason") == CANCEL_REASON else "done"
@@ -162,8 +162,14 @@ def task_state(i: dict, data: dict) -> str:
     if pull and pull["state"] in ("open", "draft"):
         return "in_review"
     if bead in data["runs"]:
-        agent = data["agents"].get(bead)
-        return _AGENT_STATES[agent["status"]] if agent else "stopped"
+        # A drive's run counts only while its bead is in progress: its own agent holds it, whatever the
+        # server's table says. On a bead it let go, the record is ignored and the status decides.
+        if data["runs"][bead].get(runs.DRIVER) == runs.TODO_DRIVE:
+            if status == "in_progress":
+                return "working"
+        else:
+            agent = data["agents"].get(bead)
+            return _AGENT_STATES[agent["status"]] if agent else "stopped"
     if status == "in_progress":
         return "held"
     if bead in data["blocked"] or status == "deferred":
@@ -178,14 +184,17 @@ def state_word(state: str) -> str:
 
 # The rules of `label` and `actions`, one per rule module, in the order they are asked: a label rule
 # is handed `(i, data, name)` and its words are said when it answers any; an offer rule is handed
-# `(i, data, name, so_far)` and what the last rule answers is the answer.
+# `(i, data, name, so_far)` and what the last rule answers is the answer. One that empties the offer
+# has the last word at once: `actions` asks no rule after it, so a task a rule leaves with nothing -
+# a plan's child, which the drive moves - stays at that whatever a later rule would add.
 LABELS: tuple[Callable[[dict, dict, str], str], ...] = (plans.label, reviews.label)
 OFFERS: tuple[Callable[[dict, dict, str, tuple[str, ...]], tuple[str, ...]], ...] = (plans.offers, reviews.offers)
 
 
 def label(i: dict, data: dict, name: str) -> str:
     """What a task's chip says: its state's word, with what it waits on, who holds it, what its agent
-    is doing, or why the agent failed. The built-in rules speak first; when none did, each rule of
+    is doing, why the agent failed, or that a merge left a Stopped task behind main (the run's mark
+    `runs.BEHIND`). The built-in rules speak first; when none did, each rule of
     `LABELS` is asked in order and the first words one answers are said."""
     for rule in (_builtin_label, *LABELS):
         if said := rule(i, data, name):
@@ -205,6 +214,8 @@ def _builtin_label(i: dict, data: dict, name: str) -> str:
         return f"Held by {i.get('assignee') or 'someone'}"
     if name == "stopped" and handed(i):
         return "Handed to a terminal"
+    if name == "stopped" and (data["runs"].get(i["id"]) or {}).get(runs.BEHIND):
+        return "Stopped, behind main"
     if name == "working" and agent.get("detail"):
         return f"Working: {agent['detail']}"
     if name == "failed" and agent.get("cause"):
@@ -292,7 +303,7 @@ _PRIMARY = {
 
 def actions(i: dict, data: dict) -> tuple[str, ...]:
     """The actions a task in its state allows, primary first, out of the bead and `data` alone, then
-    each rule of `OFFERS` in order. Ready offers Trust and start in Start's place when the task's
+    each rule of `OFFERS` in order until one empties the offer. Ready offers Trust and start in Start's place when the task's
     harness needs the folder trusted. Needs you offers Allow and Deny when the agent asks a
     permission, else Reply. In review offers no Merge for a draft, which GitHub does not merge, and
     Copy attach command while an agent runs, else Resume, beside it when the task was handed to a terminal.
@@ -320,6 +331,8 @@ def actions(i: dict, data: dict) -> tuple[str, ...]:
         so_far = _OFFERS[name]
     for rule in OFFERS:
         so_far = rule(i, data, name, so_far)
+        if not so_far:
+            break  # an emptied offer is the last word: no later rule adds to it
     return so_far
 
 
@@ -327,7 +340,7 @@ def no_terminal(i: dict, data: dict) -> str:
     """"" when Copy attach command can hand this task's conversation to a terminal, else why not: the task's
     harness has no command that continues a conversation in one. The board shows the button disabled with it,
     and the server refuses a press with it."""
-    name = (data["runs"].get(i["id"]) or {}).get("av_harness") or harness(i)
+    name = (data["runs"].get(i["id"]) or {}).get(runs.HARNESS) or harness(i)
     row = acp.HARNESSES.get(name)
     return "" if row and row.resume else f"{name} has no command that continues this conversation in a terminal"
 
@@ -362,7 +375,7 @@ def ordered(data: dict, ids: set[str]) -> list[tuple[dict, int]]:
 DONE_SHOWN = 50  # the Done view lists this many, the last closed first
 
 
-def runs(data: dict) -> list[tuple[str, str, set[str]]]:
+def tabs(data: dict) -> list[tuple[str, str, set[str]]]:
     """The views of the board as (id, title, issue ids). `all` holds what is live and what touches it;
     `attention` is there when the sweep found something, and holds the tasks it found it on; each parent that is still live gets a view of its own with everything under it, done or not; `done`
     is the last of what was closed, so a finished task leaves the other views and is still found.
@@ -417,7 +430,7 @@ def months(data: dict) -> dict[str, list[dict]]:
 def homes(data: dict) -> dict[str, str]:
     """bead -> the file that lists it, for a link from another page: the board for what its views hold,
     else the page of the month the task closed in."""
-    out = {bead: _INDEX for _, _, ids in runs(data) for bead in ids}
+    out = {bead: _INDEX for _, _, ids in tabs(data) for bead in ids}
     for month, shut in months(data).items():
         for i in shut:
             out.setdefault(i["id"], month_page_name(month))

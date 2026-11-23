@@ -147,10 +147,10 @@ def test_the_done_view_lists_the_last_closed_first_and_no_more_than_it_shows(mon
     ]
     monkeypatch.setattr(board.state, "DONE_SHOWN", 3)
     data = _shape(issues)
-    assert board.runs(data)[-1] == ("done", "Done", {"p-5", "p-4", "p-3"})
+    assert board.tabs(data)[-1] == ("done", "Done", {"p-5", "p-4", "p-3"})
     html = board.view._view(data, "done", "Done", {"p-5", "p-4", "p-3"}, hidden=False)
     assert [html.index(f'data-task="p-{n}"') for n in (5, 4, 3)] == sorted(html.index(f'data-task="p-{n}"') for n in (5, 4, 3))
     assert "last 3 of 5" in html and "orch-board" not in html
     # Nothing closed, or nothing live: the one list there is says it all.
-    assert [run for run, _, _ in board.runs(_shape([_issue("p-1")]))] == ["all"]
-    assert [run for run, _, _ in board.runs(_shape([_issue("p-1", status="closed")]))] == ["all"]
+    assert [run for run, _, _ in board.tabs(_shape([_issue("p-1")]))] == ["all"]
+    assert [run for run, _, _ in board.tabs(_shape([_issue("p-1", status="closed")]))] == ["all"]

@@ -28,7 +28,7 @@ from avlib.board.state import (
     layers,
     months,
     ordered,
-    runs,
+    tabs,
     task_state,
 )
 
@@ -166,7 +166,7 @@ def _attention(data: dict, title: str, hidden: bool) -> str:
         out.append(f'<li class="orch-row orch-finding"><div>{task}<p class="orch-what">{escape(f["what"])}</p></div>{fix}</li>')
     first = next((f["bead"] for f in found if f["bead"]), "")
     # The view's counts are the board's, as `All tasks` counts them: findings are not tasks done.
-    states = [task_state(i, data) for i, _ in ordered(data, runs(data)[0][2])]
+    states = [task_state(i, data) for i, _ in ordered(data, tabs(data)[0][2])]
     return (
         f'<div class="orch-view" data-run="attention" data-title="{escape(title)}" data-initial="{escape(first)}" '
         f'data-done="{_finished(states)}" data-total="{len(states)}"{" hidden" if hidden else ""}>'
@@ -250,16 +250,16 @@ def page(data: dict, project_name: str, month: str | None = None, hub: str = "")
     hub's address for the link back to it, when the hub is among av's pages."""
     title = f"{escape(project_name)} board"
     if month is None:
-        views = runs(data)
-        tabs = ""
+        views = tabs(data)
+        nav = ""
         if len(views) > 1:
-            tabs = '<nav class="orch-nav" aria-label="Views">' + "".join(_tab(data, *view) for view in views) + "</nav>"
+            nav = '<nav class="orch-nav" aria-label="Views">' + "".join(_tab(data, *view) for view in views) + "</nav>"
         if hub:
-            tabs = f'<div class="orch-months">{_back_to_hub(hub)}{tabs}</div>'
+            nav = f'<div class="orch-months">{_back_to_hub(hub)}{nav}</div>'
         new = _new_task_button()
     else:
         views = [("done", f"Done, {_month_label(month)}", {i["id"] for i in months(data).get(month, [])})]
-        tabs, new = _month_tabs(data, month, hub), ""
+        nav, new = _month_tabs(data, month, hub), ""
         title = f"{escape(views[0][1])} · {title}"
     stack = "".join(_view(data, run, name, ids, hidden=n > 0, month=month) for n, (run, name, ids) in enumerate(views))
     # Only what a view lists: a row is the one way to a task's details, and a tracker keeps every task it closed.
@@ -288,7 +288,7 @@ def page(data: dict, project_name: str, month: str | None = None, hub: str = "")
 </dl></details>
 </div>
 </div>
-{tabs}
+{nav}
 <div class="orch-layout">
 <div class="orch-stack">{stack}</div>
 <aside class="orch-side" aria-label="Task details">

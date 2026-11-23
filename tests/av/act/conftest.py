@@ -18,7 +18,7 @@ def tracker(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Tracker:
     # so no claim of a test goes stale as the days pass.
     monkeypatch.setattr(board.inputs, "_fix", lambda project, argv: made.bd.run(argv) == 0)
     refresh = board.refresh
-    monkeypatch.setattr(board, "refresh", lambda project: refresh(project, now=made.bd.now))
+    monkeypatch.setattr(board, "refresh", lambda project, seen=None: refresh(project, now=made.bd.now))
     return made
 
 
