@@ -119,7 +119,7 @@ def event_of(word: str) -> dict:
     prints it, its text and its revision."""
     text = f"# Plan\n\n{word}.\n"
     html = f'<h1 data-sourcepos="1:1-1:6">Plan</h1>\n<p data-sourcepos="3:1-3:{len(word) + 1}">{word}.</p>\n'
-    return {"html": html, "text": text, "rev": rev(text.encode()), "editable": True, "why": ""}
+    return {"html": html, "text": text, "rev": rev(text.encode()), "editable": True, "why": "", "layout": "plain"}
 
 
 def elements(html: str) -> list[tuple[str, dict]]:

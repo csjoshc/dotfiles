@@ -128,6 +128,39 @@ def test_drafted_comments_reach_the_agent_as_one_message(servers, tmp_path, monk
     assert [r.status for r in threads.Thread(str(subject)).requests.values()] == ["waiting"] * 3
 
 
+def test_a_shell_retry_after_restart_does_not_send_the_turn_again(servers, listeners, tmp_path, monkeypatch):
+    subject = tmp_path / "report.html"
+    subject.write_text("<p>The first paragraph.</p>")
+    sent = []
+    monkeypatch.setattr(claude, "socket_for", lambda sid: "/tmp/fake.sock")
+    monkeypatch.setattr(claude, "post", lambda sock, text: sent.append(text))
+    status, shown = call(servers, "/api/show", {"path": str(subject), "harness": "claude", "session_id": "s1"})
+    assert status == 200, shown
+    signed = json.loads(shown)["id"]
+    route = f"/p/{signed}/request"
+    host = own_host(signed)
+    request_id = "0123456789abcdef01234567"
+    request = comment("Tighten this paragraph", selection="The first paragraph.") | {"id": request_id}
+    turn = {"requests": [request]}
+
+    assert page("POST", route, turn, host)[0] == 200
+    start, stop = listeners
+    stop()
+    start()
+
+    status, _, body = page("POST", route, turn, host)
+    assert status == 200, body
+    assert json.loads(body)["requests"] == [{"id": request_id, "kind": "comment", "status": "waiting"}]
+    [message] = sent
+    assert f"Request {request_id}: a passage" in message
+    assert "comment: Tighten this paragraph" in message
+
+    status, _, body = page("POST", route, {"requests": [request, request | {"text": "A different edit"}]}, host)
+    assert status == 400, body
+    assert "two requests of one turn must not carry the same id" in body.decode()
+    assert sent == [message]
+
+
 def post_batch(signed, requests) -> int:
     c = http.client.HTTPConnection(core.HOST, core.page_port())
     c.request("POST", f"/p/{signed}/request", json.dumps({"requests": requests}), as_the_shell())
@@ -175,6 +208,38 @@ def test_a_batch_that_is_not_a_list_of_requests_is_refused(servers, tmp_path, mo
     signed = json.loads(shown)["id"]
     assert post_batch(signed, [{"kind": "chat", "text": "a well-formed batch is taken"}]) == 200
     assert post_batch(signed, requests) == 400
+
+
+# Two ids in the form av makes, as a sender gives them.
+FIRST, SECOND = "0123456789abcdef01234567", "89abcdef0123456789abcdef"
+
+
+def test_a_batch_posted_twice_with_its_ids_is_filed_and_sent_once(servers, tmp_path, monkeypatch):
+    subject = tmp_path / "doc.md"
+    subject.write_text("x")
+    sent = []
+    monkeypatch.setattr(claude, "socket_for", lambda sid: "/tmp/fake.sock")
+    monkeypatch.setattr(claude, "post", lambda sock, text: sent.append(text))
+    _, shown = call(servers, "/api/show", {"path": str(subject), "harness": "claude", "session_id": "s1"})
+    signed = json.loads(shown)["id"]
+    turn = [{"kind": "chat", "text": "one", "id": FIRST}, comment("two", selection="a word") | {"id": SECOND}]
+    answers = [page("POST", f"/p/{signed}/request", {"requests": turn}) for _ in range(2)]
+    assert [status for status, _, _ in answers] == [200, 200]
+    answered = [[request["id"] for request in json.loads(body)["requests"]] for _, _, body in answers]
+    assert answered == [[FIRST, SECOND]] * 2
+    assert list(threads.Thread(deliver.canonical(str(subject))).requests) == [FIRST, SECOND]
+    assert len(sent) == 1
+
+
+def test_a_batch_that_names_an_id_twice_is_refused_whole(servers, tmp_path):
+    subject = tmp_path / "doc.md"
+    subject.write_text("x")
+    signed = open_page(subject)
+    # a server that refused every batch would pass the rest of this test, so take one first
+    assert post_batch(signed, [{"kind": "chat", "text": "kept", "id": FIRST}]) == 200
+    twice = [{"kind": "chat", "text": "one", "id": SECOND}, {"kind": "chat", "text": "two", "id": SECOND}]
+    assert post_batch(signed, twice) == 400
+    assert [r.text for r in threads.Thread(deliver.canonical(str(subject))).requests.values()] == ["kept"]
 
 
 def test_no_page_route_answers_a_badly_signed_id(servers, tmp_path):
@@ -545,7 +610,7 @@ def test_an_ask_is_refused_as_an_unknown_kind_on_a_board_too(servers, tmp_path):
         journal = threads.journal_path(deliver.canonical(str(subject)))
         written = journal.read_bytes()
         status, _, reason = page("POST", f"/p/{signed}/request", ask(), host)
-        assert (status, reason.strip()) == (400, b"kind must be one of ('chat', 'comment', 'element')")
+        assert (status, reason.strip()) == (400, b"kind must be one of ('chat', 'comment', 'element', 'riddle')")
         # One ask in a turn refuses the turn whole.
         assert page("POST", f"/p/{signed}/request", {"requests": [comment("fine", selection="x"), ask()]}, host)[0] == 400
         assert call(servers, "/api/request", {"path": str(subject), **ask()})[0] == 400
@@ -633,14 +698,16 @@ def test_a_served_page_carries_the_registry_limits(servers, tmp_path, monkeypatc
                     "inside": 80,
                     "route": 2048,
                 },
+                "riddle": {"call": 16, "selection": 3000, "prefix": 60, "suffix": 60, "lines": 32, "thought": 16},
             },
         },
-        "labels": {"chat": "you", "comment": "comment", "element": "element"},
+        "labels": {"chat": "you", "comment": "comment", "element": "element", "riddle": "riddle"},
         # The arguments the panel sums a request up by, first choice first: an element by its text when it has one.
         "summaries": {
             "chat": [],
             "comment": ["selection", "lines"],
             "element": ["text", "name", "selector", "tag"],
+            "riddle": ["selection", "call"],
         },
     }
 

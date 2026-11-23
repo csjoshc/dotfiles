@@ -13,6 +13,7 @@ from pathlib import Path
 from typing import Any
 
 from avlib import core, deliver, edit, registry, render, subjects
+from avlib.routes import riddle
 
 # A save's `lines` ("<n>" or "<n>-<m>", counted from 1, nine digits at most) and its `rev`, as edit.py reads
 # them: checked here too, so a body edit.py would refuse is refused before the file is looked at.
@@ -109,7 +110,10 @@ def publish(page_id: str, path: Path) -> None:
     that the page has it, so a doc with no revision is drawn at each change the watcher sees, and a render
     that never settled is made again at the next."""
     with _SENDING:
+        if riddle._layout(path.read_bytes()) == "riddle":
+            _SENT.pop(page_id, None)
+            return riddle.tell_doc(core.sign(page_id), path)
         shown, rendered = drawn(path)
         if not rendered or _SENT.get(page_id) != rendered:
             _SENT[page_id] = rendered
-            deliver.publish(core.sign(page_id), "doc", shown)
+            deliver.publish(core.sign(page_id), "doc", {**shown, "layout": "plain"})

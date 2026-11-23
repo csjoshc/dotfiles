@@ -7,7 +7,12 @@ requires-python = ">=3.12"
 
 [dependency-groups]
 # `uv run pytest` installs these into .venv/ and pins them in uv.lock.
-dev = ["pytest>=9", "pytest-xdist>=3", {include-group = "av"}]
+dev = [
+    "playwright>=1",
+    "pytest>=9",
+    "pytest-xdist>=3",
+    {include-group = "av"},
+]
 # The av server's one runtime dependency: a merge's passkey is checked with it (av/avlib/passkey.py).
 # av/runtime.py installs this group alone into av's own venv; dev includes it so the tests have it.
 av = ["cryptography>=46"]

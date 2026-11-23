@@ -420,7 +420,15 @@ def held(project: Path | str) -> dict[str, dict[str, Any]]:
 
 def activity(project: Path | str, bead: str) -> list[dict[str, Any]]:
     """A copy of the agent's recent activity entries, oldest first; [] when this process holds no agent
-    for the task. Entries are kept in memory only: a server restart loses them."""
+    for the task. Entries are kept in memory only: a server restart loses them.
+
+    An entry is `{id, at, kind, text}`. `kind` is one of you (a prompt sent), agent (its message, the
+    chunks joined), tool (the call's title), plan (the step in progress), permission (the asked call's
+    title, and in an entry of its own allowed, denied or withdrawn) and turn (the stop reason, `ended`
+    when it has none, or `failed: <cause>`). A tool entry also holds `tool`: `{id, kind, status}`, the call's id and the
+    agent's own words for its kind and status, neither checked. An update changes an entry in place:
+    `id` and `at` stay as first given, so a reader replaces the entry of that `id`. `text` is the
+    first `client.ENTRY_CAP` characters."""
     with _TABLE:
         agent = _TASKS.get((_key(project), bead))
     if agent is None:

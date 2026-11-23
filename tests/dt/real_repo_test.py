@@ -20,7 +20,7 @@ pytestmark = pytest.mark.e2e
 
 ANY_STATE = {"ok", "skip"}
 # Built on the machine by `dt up`, outside the repo, so a freshly seeded home has none of them.
-BUILT_BY_DT_UP = ("av-runtime",)
+BUILT_BY_DT_UP = ("av-client", "av-runtime")
 
 
 def copy_checkout(dst: Path) -> None:
