@@ -14,11 +14,29 @@ const EVENTS = { snapshot, task, agent, permission, removed, repo, activity };
  * @param {(up: boolean) => void} connected
  */
 export function listen(dispatch, connected) {
-  const source = new EventSource(`${base}/events`);
-  for (const [name, action] of Object.entries(EVENTS)) {
-    source.addEventListener(name, (event) => dispatch(action(JSON.parse(event.data))));
-  }
-  source.addEventListener("open", () => connected(true));
-  source.addEventListener("error", () => connected(false));
-  return () => source.close();
+  let source = null;
+  const open = () => {
+    source = new EventSource(`${base}/events`);
+    for (const [name, action] of Object.entries(EVENTS)) {
+      source.addEventListener(name, (event) => dispatch(action(JSON.parse(event.data))));
+    }
+    source.addEventListener("open", () => connected(true));
+    source.addEventListener("error", () => connected(false));
+  };
+  open();
+  // An open stream can sit quiet through a dropped network, so the browser's own word for it is
+  // heard too: offline drops the marker at once, and online opens a fresh stream — which the
+  // server opens with a snapshot — instead of waiting for the old one to error.
+  const offline = () => connected(false);
+  const online = () => {
+    source.close();
+    open();
+  };
+  window.addEventListener("offline", offline);
+  window.addEventListener("online", online);
+  return () => {
+    window.removeEventListener("offline", offline);
+    window.removeEventListener("online", online);
+    source.close();
+  };
 }
