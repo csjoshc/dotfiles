@@ -8,8 +8,10 @@ and the server, not them. Of the board's modules it imports only paths, state, i
 from __future__ import annotations
 
 import fcntl
+import os
 import subprocess
 import sys
+import tempfile
 import time
 from collections.abc import Callable
 from datetime import datetime
@@ -29,11 +31,18 @@ IDLE = 30 * 60.0  # seconds without a change or an `av board` before the watcher
 
 
 def _write(path: Path, text: str) -> None:
-    """Swapped in whole: the server never reads half a page."""
+    """Swapped in whole: the server never reads half a page. The watcher and a press both write
+    pages, so each write takes its own temp name; a shared one let one writer swap the other's away."""
     if not path.exists() or path.read_text() != text:
-        part = path.with_name(path.name + ".part")
-        part.write_text(text)
-        part.replace(path)
+        handle, name = tempfile.mkstemp(dir=path.parent, prefix=path.name + ".", suffix=".part")
+        part = Path(name)
+        try:
+            with os.fdopen(handle, "w") as out:
+                out.write(text)
+            os.replace(part, path)
+        except BaseException:
+            part.unlink(missing_ok=True)
+            raise
 
 
 def _fixed(project: Path, path: Path, now: datetime | None) -> tuple[str, dict] | None:

@@ -155,3 +155,42 @@ def test_the_watcher_reads_agent_status_from_the_server(tmp_path: Path, monkeypa
         assert state() == "stopped"
     finally:
         acp.end_all(0.5)
+
+
+def test_two_writers_of_one_page_each_swap_in_a_whole_page(tmp_path: Path, monkeypatch):
+    """The first writer's swap waits until the second's is done: with one shared temp name the
+    second took the first's text away and the first swap found no file."""
+    from avlib.board import live
+
+    page = tmp_path / "index.html"
+    swapped = threading.Event()
+    real = os.replace
+    first = threading.Lock()
+
+    def replace(src, dst):
+        if first.acquire(blocking=False):
+            assert swapped.wait(5), "the second writer never swapped"
+        else:
+            real(src, dst)
+            swapped.set()
+            return
+        real(src, dst)
+
+    monkeypatch.setattr(os, "replace", replace)
+    errors: list[BaseException] = []
+
+    def write(text: str) -> None:
+        try:
+            live._write(page, text)
+        except BaseException as error:  # noqa: BLE001 - the test reports what a writer raised
+            errors.append(error)
+
+    one = threading.Thread(target=write, args=("a" * 1000,))
+    one.start()
+    while not first.locked():
+        time.sleep(0.001)
+    write("b" * 1000)
+    one.join(5)
+    assert errors == []
+    assert page.read_text() == "a" * 1000
+    assert [p.name for p in tmp_path.iterdir()] == ["index.html"]
