@@ -157,7 +157,7 @@ def task_state(i: dict, data: dict) -> str:
     else ready. Starts no process."""
     bead, status = i["id"], i.get("status", "open")
     if status not in _LIVE:
-        return "cancelled" if i.get("close_reason") == CANCEL_REASON else "done"
+        return "cancelled" if i.get("close_reason") == CANCEL_REASON or plans.plan_cancelled(i) else "done"
     pull = data["pulls"].get(bead)
     if pull and pull["state"] in ("open", "draft"):
         return "in_review"

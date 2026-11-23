@@ -2,7 +2,8 @@
 drive runs says Working by the drive's agent (`label`); a plan's epic offers the one Start of its
 plan, which runs the drive, unless a drive runs it outside the board, and the epic says so; a child
 of a plan is moved by the drive, and any other task with live children by them, so neither is
-started itself (`offers`); and `plan_of` names the plan a bead is the epic of. `ACTIONS` holds the
+started itself (`offers`); a ticket the plan cancelled is Cancelled with its reason, and offers no
+Reopen (`plan_cancelled`); and `plan_of` names the plan a bead is the epic of. `ACTIONS` holds the
 action entries the feature adds; there are none yet. A rule module imports no `state`: `state` lists
 it. It imports no other board module.
 """
@@ -18,12 +19,27 @@ from avlib import runs, sweep
 ACTIONS: dict[str, tuple[str, str]] = {}
 # Where a project keeps its /todo plans, from its root.
 PLANS = (".agent-local", "plan")
+# The close reasons /todo writes on a ticket's bead: one the plan cancelled, and a spike it answered.
+# The other copy is in skills/todo/scripts/todo.py; av imports nothing from the skills folder.
+PLAN_CANCEL = "Cancelled by the plan: "
+SPIKE_ANSWERED = "Spike answered: "
+
+
+def plan_cancelled(i: dict) -> bool:
+    """Whether the bead is closed with the reason a plan that cancelled its ticket writes."""
+    return (i.get("close_reason") or "").startswith(PLAN_CANCEL)
 
 
 def label(i: dict, data: dict, name: str) -> str:
     """The plan words of a task's chip, or nothing when it has none: a task a /todo drive holds
     (`DRIVER`) is Working by the drive's agent, which the run record names - harness and session;
-    a Ready epic of a plan a drive runs outside the board (`_driven_outside`) says that."""
+    a Ready epic of a plan a drive runs outside the board (`_driven_outside`) says that; a ticket the
+    plan cancelled says why, and a spike it answered says the answer."""
+    reason = i.get("close_reason") or ""
+    if name == "cancelled" and reason.startswith(PLAN_CANCEL):
+        return f"Cancelled: {reason.removeprefix(PLAN_CANCEL)}"
+    if name == "done" and reason.startswith(SPIKE_ANSWERED):
+        return f"Answered: {reason.removeprefix(SPIKE_ANSWERED)}"
     if name == "ready" and _driven_outside(i, data):
         return "Ready: a /todo drive runs it outside the board"
     held = data["runs"].get(i["id"]) or {}
@@ -39,8 +55,9 @@ def offers(i: dict, data: dict, name: str, so_far: tuple[str, ...]) -> tuple[str
     state. A Ready epic of a plan keeps its start, which runs the plan's drive, with live tickets
     under it or none, unless a drive runs the plan outside the board. Any other task with live
     children offers no start: it is moved by its children, never started itself. The built-in answer
-    for Ready is a start and then Cancel, so the first is dropped."""
-    if _child_of_plan(i, data):
+    for Ready is a start and then Cancel, so the first is dropped. A ticket its plan cancelled
+    offers no Reopen either: the plan's next status would close it again."""
+    if _child_of_plan(i, data) or plan_cancelled(i):
         return ()
     if name != "ready":
         return so_far
