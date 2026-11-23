@@ -33,7 +33,7 @@ class Packages(unittest.TestCase):
         self.exe("curl", 'echo network >> "$FIXTURE_LOG"; exit 90')
         for cmd in ("cc", "make", "cmake", "ninja", "unzip", "git", "git-lfs", "gh", "jq", "zsh", "tmux", "rg", "fdfind"):
             self.exe(cmd, 'exit 0')
-        for cmd, version in {"uv": "0.13.4", "node": "24.0.0", "npm": "11.0.0",
+        for cmd, version in {"uv": "0.13.4", "node": "24.0.0", "npm": "11.0.0", "bd": "1.3.4",
                              "pre-commit": "4.0.0", "fzf": "0.74.0", "zoxide": "0.10.0",
                              "starship": "1.27.0", "fresh": "0.5.8", "just": "1.59.0", "gitleaks": "8.30.0",
                              "delta": "0.20.1", "treehouse": "3.1.4",
@@ -90,6 +90,8 @@ esac
 printf '#!/bin/sh\\necho %s %s\\n' "$name" "$version" > "$HOME/.local/bin/$name"
 chmod +x "$HOME/.local/bin/$name"
 """)
+        # red-first: exempt the fixture stubs bd for WSL's row now; this preview offered bd before and still must
+        (self.bin / "bd").unlink()
         native = 'LINUX_PACKAGE_DIR="$REPO/linux/native"; '
         preview = self.run_module(native + "DRY=1; linux_install_packages")
         self.assertEqual(preview.returncode, 0, preview.stderr)

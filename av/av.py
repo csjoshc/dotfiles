@@ -157,12 +157,25 @@ def harness_process() -> tuple[str, int] | None:
     return outermost
 
 
+# Windows' own opener, on a WSL PATH. It exits 1 even when it opened the page, so its status says nothing.
+EXPLORER = "explorer.exe"
+
+
+def on_wsl() -> bool:
+    """Whether this is WSL, read from the kernel release as utils/tools/host_platform.py reads it."""
+    if sys.platform != "linux":
+        return False
+    release = os.uname().release.casefold()
+    return "microsoft" in release or "wsl" in release
+
+
 def browser() -> list[str] | None:
     """The command that hands a URL to this machine's browser, or None where there is none. WSL goes
-    through wslview, so the page lands in the Windows browser rather than in a window WSL cannot show."""
+    through wslview, or explorer.exe where wslu is not installed, so the page lands in the Windows
+    browser rather than in a window WSL cannot show."""
     if sys.platform == "darwin":
         return ["open"] if sys.stdin.isatty() else ["open", "-g"]
-    found = shutil.which("wslview")
+    found = shutil.which("wslview") or (shutil.which(EXPLORER) if on_wsl() else None)
     if found:
         return [found]
     if os.environ.get("DISPLAY") or os.environ.get("WAYLAND_DISPLAY"):
@@ -182,9 +195,10 @@ def open_url(url: str) -> bool:
     except OSError as e:
         print(f"av: no browser on this machine; open {url} yourself ({e.strerror or e})", file=sys.stderr)
         return False
-    if result.returncode:
+    failed = result.returncode != 0 and Path(command[0]).name != EXPLORER
+    if failed:
         print(f"av: browser opener exited {result.returncode}; open the URL yourself", file=sys.stderr)
-    return result.returncode == 0
+    return not failed
 
 
 def pick_agent(block: str) -> str:
