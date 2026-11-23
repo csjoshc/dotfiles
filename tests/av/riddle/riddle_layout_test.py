@@ -15,7 +15,7 @@ from html.parser import HTMLParser
 from pathlib import Path
 
 import pytest
-from avlib import core, pages, render
+from avlib import core, edit, pages, render
 from opened import open_page
 from server_support import page
 
@@ -293,8 +293,10 @@ def test_the_server_sends_the_layout_for_a_riddle_note_alone(servers, tmp_path, 
     # Any other doc is served the page a doc always had: no class, no region, no tag of the layout.
     for doc in (plain, outside):
         signed, html = served(doc)
-        assert html == pages.doc_page(doc.name, render.render_markdown(doc), signed)
-        assert "av-riddle" not in html and "rd-" not in html and "/web/" not in html
+        # A doc's page carries the revision it drew, for doc editing.
+        assert html == pages.doc_page(doc.name, render.render_markdown(doc), signed, rev=edit.read(doc)["rev"])
+        # A region's name starts a word: the shell's #board-root holds the letters too.
+        assert "av-riddle" not in html and not re.search(r"\brd-", html) and "/web/" not in html
 
     # With no client built, the note's page says so in the margin and loads nothing of the layout.
     monkeypatch.setenv("AV_WEB_DIST", str(tmp_path / "none"))
@@ -404,6 +406,8 @@ console.log(JSON.stringify(cases.map(run)));
 # listeners for `thread` and `doc`, what the shell itself does with a doc event it handed on, and the toggle.
 RIDDLE_PAGE = r'^const \w+ = document\.body\.classList\.contains\("av-riddle"\);$'
 THREAD = r'^es\.addEventListener\("thread",.*?^\}\);$'
+# How the doc listener puts a new render in place: a function of its own since doc editing kept nodes across a draw.
+REDRAW = r'^const redraw = \(doc, html, kept\) => \{$.*?^\};$'
 DOC = r'^es\.addEventListener\("doc",.*?^\}\);$'
 HANDED_ON = r'^document\.addEventListener\("av:doc",.*?^\}\);$'
 TOGGLE = r'^const toggle = document\.querySelector\("#av-pick"\);$.*?^document\.addEventListener\("keydown",.*?^\}\);$'
@@ -453,7 +457,7 @@ def test_a_changed_layout_reloads_the_page(shell):
 
     cases = [(False, "riddle"), (True, "plain"), (False, "plain"), (True, "riddle"), (False, None), (True, None)]
     pages_left = [{"riddle": riddle, "does": [["doc", sent(layout)]]} for riddle, layout in cases]
-    left = shell([RIDDLE_PAGE, DOC, HANDED_ON], pages_left)
+    left = shell([RIDDLE_PAGE, REDRAW, DOC, HANDED_ON], pages_left)
 
     # The other layout is the server's to send: the page is loaded again, once.
     assert [one["reloads"] for one in left] == [1, 1, 0, 0, 0, 0]
