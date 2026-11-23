@@ -390,7 +390,6 @@ def test_disabled_controls_say_why_to_everyone(board_at, seeded, page, tmp_path,
         says_why("header-notify", "Notifications are off for this site")
 
 
-@pytest.mark.xfail(strict=True, reason="gap: a selected card and the Alerts switch do not expose their state")
 def test_selected_and_pressed_states_are_exposed(board_at, seeded, page, tmp_path):
     stub = tmp_path / "notifications.js"
     stub.write_text("window.Notification = class { static permission = 'granted'; static requestPermission() {"
