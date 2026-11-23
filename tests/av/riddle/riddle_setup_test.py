@@ -199,6 +199,26 @@ def test_with_key_refuses_what_it_cannot_write():
     assert setup.with_key(front, "goal", "x" * 500) == f"---\nriddle:\n  persona: engineer\n  goal: {'x' * 500}\n---"
 
 
+@pytest.mark.parametrize("value", [
+    pytest.param("a\x7fb", id="DEL"),
+    pytest.param("a\x9bb", id="a C1 control"),
+    pytest.param("a\udc00b", id="the low half of a pair"),
+    pytest.param("a\ufffeb", id="U+FFFE"),
+    pytest.param("a\uffffb", id="U+FFFF"),
+])
+def test_with_key_refuses_each_kind_of_character_a_yaml_reader_refuses(value):
+    # red-first: exempt the check already refuses these; a pattern that took any of them passed its three rows
+    with pytest.raises(checks.Refused, match="^a setup value holds a character a YAML reader refuses$"):
+        setup.with_key("---\nriddle:\n  persona: engineer\n---", "goal", value)
+
+
+def test_a_character_above_u_ffff_survives_the_round_trip():
+    # red-first: exempt the check already takes these; no test sent one, so a pattern without that range passed
+    front = setup.with_key("---\nriddle:\n  persona: engineer\n---", "goal", "ship it \U0001f680")
+    assert front == '---\nriddle:\n  persona: engineer\n  goal: "ship it \U0001f680"\n---'
+    assert read((front + "\n\nText.\n").encode()).values["goal"] == "ship it \U0001f680"
+
+
 def test_body_line_is_the_front_matters_last_line():
     assert setup.body_line(NOTE) == 6
     assert (read(NOTE).lines, read(NOTE).front) == ("1-6", NOTE_FRONT)
