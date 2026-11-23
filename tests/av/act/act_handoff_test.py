@@ -25,7 +25,9 @@ def test_copy_attach_command_hands_the_session_over(tracker: Tracker, host: Host
     assert answer.said == f"(cd '{worktree}' && codex resume {session})"
     # The server's agent ended before the answer: one process writes the session at a time.
     assert "session/cancel" in fake.methods() and fake.process.ended.is_set() and not acp.holds(session)
-    assert meta(tracker, bead)["av_terminal"] == "copied"
+    # The turn it ended was mid-run, so the hand-off is a cut one; the fake row names no {prompt} word,
+    # so the command stays plain here.
+    assert meta(tracker, bead)["av_terminal"] == "cut"
     assert host.rex == [] and len(fake.spawned) == 1
     assert shown(tracker.project, bead) != "working" and "Handed to a terminal" in board.page_path(tracker.project).read_text()
 

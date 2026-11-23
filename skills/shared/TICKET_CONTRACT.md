@@ -12,6 +12,7 @@ No other file restates this schema; link here instead.
 - Checks
 - Defaults
 - Integration gates
+- Spikes
 
 ## Frontmatter
 
@@ -35,28 +36,24 @@ Read-First:
 ```
 
 Required: `id`, `title`, `Stage`, `Depends-On` (may be `[]`), `Files` (at least one entry).
-`Stage` is `NEW` at write, `BUILD` at dispatch, `COMPLETE` after verified ACs, or `FAILED` / `BLOCKED`.
-After `NEW`, the orchestrator sets every `Stage` value ([Fields the orchestrator writes](#fields-the-orchestrator-writes)).
+`Stage` is `NEW` at write, `BUILD` at dispatch, `COMPLETE` after verified ACs, `FAILED` / `BLOCKED` / `CANCELLED`.
+After `NEW`, the orchestrator sets every `Stage` ([below](#fields-the-orchestrator-writes)).
 `Files[].action` is `CREATE | MODIFY | VERIFY | DELETE`; add a `description` only when the path doesn't say enough.
 `VERIFY` is a file the ticket reads and must keep green, never writes.
 `dispatch` refuses a ticket whose `Files` omits a test `tests/scope.py --paths` selects.
-Use file count as a review signal, not an automatic split or approval gate.
-Keep tests and required consumer migrations with the behavior they validate.
 
-Optional: `Risk` (`low | medium | high`, required for helper dispatch), `Blocks`, `Type` (`integration-gate` for gates), `Gate` (the gate that validates this ticket), `Validates` (on a gate: the tickets it proves), `Read-First`, `Assumptions-Validated` (PRD assumption ids), `Regression-Baseline` (commands that must stay green).
-Every ticket lands on the plan's one feature branch; work that must ship on its own is its own plan, not a ticket field.
-A `BLOCKED` ticket also needs `Blocked-By` (what it waits for) and `Unblock-Check` (one command that exits 0 once unblocked).
+Optional: `Risk` (`low | medium | high`, required for helper dispatch), `Blocks`, `Type` (`integration-gate` for gates, `spike`), `Time-Box` (`<n>m|h|d`, on a spike), `Gate` (the gate that validates this ticket), `Validates` (on a gate: the tickets it proves), `Read-First`, `Assumptions-Validated` (PRD assumption ids), `Regression-Baseline` (commands that must stay green).
+Every ticket lands on the plan's one feature branch; work that must ship on its own is its own plan.
+A `BLOCKED` ticket also needs `Blocked-By` and `Unblock-Check`.
 
 Paths are repo-relative, or absolute for other repos.
-A `MODIFY`, `VERIFY` or `Read-First` path must exist now or be created by a ticket this one depends on, directly or transitively.
+A `MODIFY`, `VERIFY` or `Read-First` path must exist now or be created by a ticket it depends on, directly or transitively.
 
 ## Fields the orchestrator writes
 
-The orchestrator is the agent that runs a `/todo` drive and dispatches one builder subagent per ticket, or the session running `/todo manual`, which does the same bookkeeping while the user runs each stage.
-It alone writes these fields; builders and reviewers read tickets and never edit them.
-
-`todo.py` writes every field below; the orchestrator passes it results and never edits them by hand.
-Its checks live in `todo/scripts/todo.py`, and a refusal names the boundary to resolve.
+The orchestrator (a `/todo` drive, or the `/todo manual` session doing the same bookkeeping while the user runs each stage)
+alone writes these fields, always through `todo.py`; builders and reviewers never edit tickets.
+Its checks live in `todo/scripts/todo.py`.
 
 At dispatch (`todo.py dispatch <dag> <id>...`):
 
@@ -65,15 +62,15 @@ At dispatch (`todo.py dispatch <dag> <id>...`):
 - `Branch: <name>`: checked out there.
 - `Base: <full sha>`: the feature-branch commit the builder starts from.
 - `Dispatched-At: <ISO time>`
-- `Dispatches: <n>`: incremented on every dispatch, including resumes.
+- `Dispatches: <n>`: incremented on every dispatch.
 - `Ticket-Hash: <sha256>`: the work definition's `Files`, `Depends-On`, Scope, Acceptance Criteria → Tests and Verify.
-  Notes and orchestrator fields do not change this hash; a changed hash makes the next dispatch a re-scope.
+  A changed hash makes the next dispatch a re-scope.
 - `Bead: <id>`: the ticket's bead on the board.
 
 A re-dispatch removes `Builder-Result`, `Report` and `Review`, so the ticket reads as in flight again.
-Tickets created before the helper may lack `Dispatches`, `Ticket-Hash` and `Bead`; absence is not a malformed ticket.
+Tickets from before the helper may lack `Dispatches`, `Ticket-Hash` and `Bead`.
 
-When a builder or reviewer returns (`todo.py record <dag>`, with the message from `--file` or stdin):
+When a builder or reviewer returns (`todo.py record <dag>`; `--file` or stdin):
 
 - `Builder-Result: <COMPLETE|BUILD|FAILED> <sha or one-line reason> (<ISO time>)`: from the `RESULT:` line that ends the builder's final message.
 - `Report: <absolute path>`: the report the builder wrote to `<worktree>/.agent-local/reviews/<id>-report.md`.
@@ -89,10 +86,21 @@ While landing (`todo.py land <dag> <id>`, then again with `--log <log>`):
 
 Completion is written last, so an interrupted landing is finished by rerunning the same command.
 
-When the orchestrator decides a ticket failed or is blocked (`todo.py record <dag> 'STAGE <id>: FAILED <reason>'` or `'STAGE <id>: BLOCKED <blocked-by> UNBLOCK-CHECK <command>'`):
+When the orchestrator decides a ticket failed or is blocked (`todo.py record <dag>` with the drive loop's `STAGE` forms):
 
 - `Blocked-By: <reason>`: the condition preventing progress.
 - `Unblock-Check: <command>`: exits 0 once the block is resolved.
+
+`todo.py append <dag> <ticket-file> --reason <text>` writes:
+
+- `Added-At: <ISO time>`: when it joined.
+- `Added-Reason: <text>`: why it joined.
+
+`todo.py cancel <dag> <id> --reason <text>` writes:
+
+- `Stage: CANCELLED`
+- `Cancelled-At: <ISO time>`: when it retired.
+- `Cancelled-Reason: <text>`: why it retired.
 
 ## Body
 
@@ -101,11 +109,11 @@ Required sections, in this order:
 1. `## Scope`: what changes, naming the files.
 2. `## Acceptance Criteria → Tests`: the table below.
 3. `## Verify`: one bash block that exits non-zero when any AC fails ([two in a gate](#integration-gates)).
-   Give each command its expected duration as a comment (`# ~40 s`); outside an integration gate, run only the AC checks and the suites covering the ticket's files.
+   Give each command its expected duration as a comment (`# ~40 s`); outside a gate, run only the AC checks and the suites covering the ticket's files.
 4. `## Notes`: implementation anchors (APIs, existing functions, decisions with a one-line reason).
 
 Optional, only when they have content: `## Not Doing`, `## Docs to Update`, `## Assumptions`, `## Failure Protocol` (only to override the default).
-Name documentation updates when existing documentation would become inaccurate; record them in Scope or Notes, or use `## Docs to Update` when a separate list helps.
+Name documentation updates when existing documentation would become inaccurate; record them in Scope or Notes.
 
 Establish the [authoring contract](CHANGE_QUALITY_PASS.md) in these existing sections before delegation.
 Scope holds intent and delivery; Notes holds structure, consumers, and approved decisions; ACs/Verify hold the evidence obligations.
@@ -123,7 +131,7 @@ No extra table columns or contract document are required.
 | AC-3 Given the settings file after the change, then its first two hook entries are unchanged | `jq -c '.hooks.PreToolUse[0:2]' ~/.claude/settings.json \| diff - "$TMPDIR/before.json"` | T1 |
 ```
 
-- **AC**: Given/When/Then, one behaviour, binary. The Then clause states the expected result; that is the assertion.
+- **AC**: Given/When/Then, one behaviour, binary; the Then clause is the assertion.
 - **Check**: either one test id (`path::test_name`, run with the project's runner) or one shell command. One test per row; never `-k "a or b"`, which passes when any one name exists. Escape a literal `|` as `\|`.
 - **Tier**: `T1 | T2 | T3`, from the PRD risk surface; use the highest tier of the paths the AC touches.
 - Include as many rows as the behavior needs, with at least one observable outcome.
@@ -149,7 +157,7 @@ These apply to every ticket unless its body overrides them.
 - **Mutation**: use a targeted mutation when needed to assess test sensitivity; see `tdd/MUTATION.md`.
 - **Test pattern**: `/tdd` Phase 0 picks it from the tier and the AC (`tdd/SCOPING.md`).
 - **Failure protocol**: when progress stops, the builder ends with a `BUILD` or `FAILED` result line, and its report names the failure, anything the ticket is blocked on, and the next action.
-  The orchestrator records that result on the ticket and sets `FAILED` or `BLOCKED` when one applies.
+  The orchestrator records it and sets `FAILED` or `BLOCKED` when one applies.
   Preserve pre-existing and other work; do not automatically revert files.
 - **Style**: plain English, one sentence per line in prose, no em dashes, no plan labels (ticket or decision ids) in committed code, comments, test names or commit messages.
 
@@ -170,10 +178,18 @@ PASS writes `Review: PASS`, `Stage: COMPLETE` and `Completed-At`.
 FAIL writes `Review: FAIL`, leaves the gate `NEW` and halts the drive.
 A later PASS replaces FAIL; changing away from PASS refuses.
 
+## Spikes
+
+A spike is a ticket with `Type: spike`: time-boxed, read-only, ending in a note.
+Every `Files` entry is `VERIFY`; `append` and `dispatch` refuse a written path or a missing `Time-Box`.
+`dispatch` cuts no worktree and prints the `spike-templates.md` brief; the agent reads in the feature worktree and writes only `<plan>/reports/<id>-note.md` and its result file.
+`record` takes `RESULT: <id> COMPLETE <one-line answer>` when that note exists, and completes the ticket there, with no review.
+`land`, a review brief and a verdict refuse a spike.
+`status` warns once a spike is past its `Time-Box`, and stops nothing.
+
 ## Feature gates
 
-An integration gate proves tickets work together; a feature gate is a runtime on/off switch.
-They are different things and this contract does not spend one word on both.
+A feature gate is a runtime on/off switch, not an integration gate.
 
 A ticket that adds or keeps a runtime flag records one `## Notes` line per item below:
 
@@ -185,6 +201,6 @@ A ticket that adds or keeps a runtime flag records one `## Notes` line per item 
 A ticket with no runtime flag records `No runtime flag: <why not>` there instead.
 Absence is the default answer; an unstated flag is the finding.
 
-Keep the ticket short. Do not paste the PRD or chat. Point at them.
+Keep the ticket short; point at the PRD or chat, do not paste them.
 Load-bearing questions the subagent must answer or halt on live in `## Notes`.
 Reversible assumptions go there as `[ASSUMPTION: ...]`, not as user questions.
