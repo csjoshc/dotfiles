@@ -92,6 +92,29 @@ def grow_dag(root, *rows):
 
 
 @pytest.mark.pure
+def test_status_names_a_missing_live_bead_without_replacing_its_id(root, bd, capsys):
+    dispatch(root)
+    bead = fields(root, "b")["Bead"]
+    del bd.beads[bead]
+    todo.settle_beads(drive(root))
+    assert fields(root, "b")["Bead"] == bead
+    assert bead not in beads(bd)
+    assert f"recorded Bead {bead} is missing" in capsys.readouterr().err
+
+
+@pytest.mark.pure
+def test_status_recovers_the_existing_bead_after_an_interrupted_append(root, bd):
+    dispatch(root)
+    grow_dag(root, "C")
+    epic = epic_of(bd)
+    spec = f"{TICKETS}c.md"
+    first = beads_steps.ticket(bd, epic, spec, "C: C").bead
+    todo.settle_beads(drive(root))
+    assert fields(root, "c")["Bead"] == first
+    assert [key for key, row in beads(bd).items() if row.get("spec_id") == spec] == [first]
+
+
+@pytest.mark.pure
 def test_status_makes_the_bead_a_new_ticket_lacks(root, bd, capsys):
     dispatch(root)
     grow_dag(root, "C")
@@ -269,7 +292,7 @@ def test_another_plans_epic_gets_none_of_this_settles_writes(root, bd, capsys):
     made = {name: beads_steps.ticket(bd, other, f"{TICKETS}{name}.md", f"Other {name}").bead
             for name in ("a", "b", "c")}
     for name in ("a", "b"):
-        edit(ticket(root, name), "Stage: NEW", f"Stage: NEW\nBead: {made[name]}")
+        edit(ticket(root, name), "Stage: NEW", f"Stage: CANCELLED\nBead: {made[name]}")
     before = bd.export()
     todo.settle_beads(drive(root))
     err = capsys.readouterr().err
@@ -277,6 +300,22 @@ def test_another_plans_epic_gets_none_of_this_settles_writes(root, bd, capsys):
     assert err.splitlines() == [
         "todo: warning: .agent-local/plan/example/task-sequence.md: bead step 'epic' "
         "did not happen: the beads' parent is not this plan's epic"]
+
+
+@pytest.mark.pure
+def test_a_step_on_another_plans_bead_does_not_happen(root, bd, capsys):
+    """A ticket file copied from a recut plan names that plan's bead. A dispatch's claim, a record's
+    note and a land's close all go through `bead_steps`, which writes only under this plan's epic."""
+    other = beads_steps.epic(bd, ".agent-local/plan/other/task-sequence.md", "Other plan").bead
+    foreign = beads_steps.ticket(bd, other, f"{TICKETS}a.md", "Other a").bead
+    edit(ticket(root, "a"), "Stage: NEW", f"Stage: NEW\nBead: {foreign}")
+    facts = drive(root)
+    named = next(one for one in facts.tickets if one.fields.get("Bead") == foreign)
+    before = bd.export()
+    for step in (("claim",), ("note", "FAILED: no"), ("close", "landed abc on feature")):
+        assert not todo.bead_steps(facts, named, foreign, step)
+    assert bd.export() == before
+    assert capsys.readouterr().err.count("the bead is not under this plan's epic") == 3
 
 
 @pytest.mark.pure
