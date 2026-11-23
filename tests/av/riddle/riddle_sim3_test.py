@@ -8,7 +8,7 @@ import shutil
 
 import pytest
 from riddle_acts_support import mine, thought
-from sim_support2 import ARABIC, BINARY, CACHE, COSTS, INDEX, NOTE, P50, SAFE, said, shows
+from sim_support2 import ARABIC, BINARY, CACHE, COSTS, INDEX, NOTE, P50, SAFE, called, said, shows
 
 pytestmark = pytest.mark.skipif(not shutil.which("cmark-gfm"), reason="missing: cmark-gfm")
 pytest_plugins = ("sim_support",)  # the fixtures: a note with its page, its owner, a bound session and its agent
@@ -116,7 +116,7 @@ def test_an_answer_lands_on_its_thought_whatever_the_owner_pressed_meanwhile(pre
         assert owner.press(1, act) == {"ok": True, **owner.now()}
 
     # A press changes the thought's state and nothing else: its call still waits, in the file and on the thread.
-    assert world.stored()[0] == thought(1, P50.quote, "8", state, mine("Riddle this", first["id"], "challenge", waiting=True))
+    assert world.stored()[0] == called(1, P50, state, mine("Riddle this", first["id"], "challenge", waiting=True))
     assert world.statuses() == {first["id"]: "waiting", second["id"]: "waiting"}
     world.sent()
 
@@ -125,7 +125,7 @@ def test_an_answer_lands_on_its_thought_whatever_the_owner_pressed_meanwhile(pre
     # The answer is in the thought of its request, which is open again whatever it was. The other is as it was.
     assert (late["thought"], other["thought"]) == (1, 2)
     assert world.stored() == [
-        thought(1, P50.quote, "8", "open", mine("Riddle this", first["id"], "challenge"), said("riddle 1: challenge", first["id"])),
+        called(1, P50, "open", mine("Riddle this", first["id"], "challenge"), said("riddle 1: challenge", first["id"])),
         thought(2, BINARY.quote, "10", "open", mine("On any list?", second["id"], "ask"), said("riddle 2: ask", second["id"])),
     ]
     assert world.heard()[-1] == owner.now()
@@ -144,7 +144,7 @@ def test_an_answer_lands_on_its_thought_after_a_paragraph_went_in_above_it(world
 
     # The page is sent the new text with the thought where its words stand now, two lines further down. The
     # thoughts file is not written for that: it keeps the lines the call was filed with.
-    waits = thought(1, P50.quote, "8", "open", mine("Riddle this", asked["id"], "challenge", waiting=True))
+    waits = called(1, P50, "open", mine("Riddle this", asked["id"], "challenge", waiting=True))
     [(name, event)] = world.sent()
     assert name == "doc" and "A paragraph above it." in event["html"]
     moved = [{**waits, "lines": "10", "here": True, "waiting": True}]
@@ -153,7 +153,7 @@ def test_an_answer_lands_on_its_thought_after_a_paragraph_went_in_above_it(world
 
     [answer] = agent.works()
 
-    answered = thought(1, P50.quote, "8", "open", mine("Riddle this", asked["id"], "challenge"), said("riddle 1: challenge", asked["id"]))
+    answered = called(1, P50, "open", mine("Riddle this", asked["id"], "challenge"), said("riddle 1: challenge", asked["id"]))
     assert world.stored() == [answered]
     assert answer["thoughts"] == [{**answered, "lines": "10", "here": True, "waiting": False}]
     assert world.heard() == [owner.now()] == [{"thoughts": answer["thoughts"], "rev": answer["rev"]}]
@@ -178,7 +178,7 @@ def test_an_answer_lands_on_its_thought_after_its_words_left_the_note(world):
 
     # The request names the thought, so the answer needs no words to stand under. It joins the thought, which
     # says its words are gone and keeps the lines they were on.
-    answered = thought(1, P50.quote, "8", "open", mine("Riddle this", asked["id"], "challenge"), said("riddle 1: challenge", asked["id"]))
+    answered = called(1, P50, "open", mine("Riddle this", asked["id"], "challenge"), said("riddle 1: challenge", asked["id"]))
     assert world.stored() == [answered]
     assert answer["thoughts"] == [{**answered, "here": False, "waiting": False}]
     assert world.heard() == [owner.now()]
@@ -191,7 +191,7 @@ def test_an_answer_lands_on_its_thought_after_its_words_left_the_note(world):
     # lines it came with: the turn is not lost over it.
     stale = owner.call("ask", "Faster how?", P50)
     assert owner.turn(stale)["thoughts"][1] == {
-        **thought(2, P50.quote, "8", "open", mine("Faster how?", stale["id"], "ask", waiting=True)), "here": False, "waiting": True,
+        **called(2, P50, "open", mine("Faster how?", stale["id"], "ask", waiting=True)), "here": False, "waiting": True,
     }  # fmt: skip
     # With the words back, both thoughts stand on them again.
     world.edits(NOTE)
@@ -232,7 +232,7 @@ def test_a_note_that_loses_its_key_refuses_the_answer_and_takes_it_once_the_key_
     assert world.statuses() == {asked["id"]: "waiting"} and list(agent.due) == [asked["id"]]
     assert len(world.deliveries) == 1
     # The thoughts it has are still shown, with the call that waits.
-    waits = thought(1, P50.quote, "8", "open", mine("Riddle this", asked["id"], "challenge", waiting=True))
+    waits = called(1, P50, "open", mine("Riddle this", asked["id"], "challenge", waiting=True))
     assert owner.reads() == {"ok": True, "layout": "plain", "thoughts": shows(waits), "rev": owner.now()["rev"], "setup": None}
 
     world.edits(NOTE)

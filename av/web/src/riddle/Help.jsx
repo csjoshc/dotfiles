@@ -5,7 +5,7 @@ import "./Help.css";
 
 import { Dialog } from "@base-ui/react/dialog";
 import { Tooltip } from "@base-ui/react/tooltip";
-import { useId, useRef } from "react";
+import { useEffect, useId, useRef } from "react";
 
 import * as words from "../../../client/riddle/words.js";
 
@@ -27,6 +27,18 @@ export function Help() {
   const left = () => {
     handedBack.current = false;
   };
+
+  // Not every close hands the keyboard back: after a press outside the dialog, a browser that cannot
+  // focus without scrolling the page leaves it on no control. A key pressed after the close is the
+  // owner's own, and so is the visit to the button it makes: the tooltip shows then.
+  useEffect(() => {
+    const pressed = () => {
+      handedBack.current = false;
+    };
+    // Heard on its way down: the dialog keeps its keys from the document, and a key comes before the focus it moves.
+    document.addEventListener("keydown", pressed, true);
+    return () => document.removeEventListener("keydown", pressed, true);
+  }, []);
 
   return (
     <Dialog.Root onOpenChange={dialogChanged}>

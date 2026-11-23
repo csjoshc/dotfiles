@@ -1,6 +1,7 @@
 // The menu by a passage of the note, drawn alone: the note's region and the place the keys hold in
 // it, the menu the keys open, the toolbar's own keys, and where the menu and the place's outline
-// stand. What a selection opens and what a call makes of a passage are in Menu.test.jsx.
+// stand. What a selection opens and what a call makes of a passage are in Menu.test.jsx, and whose
+// the keys are after the mouse was used in the note in Menu4.test.jsx.
 import { act, fireEvent, render } from "@testing-library/react";
 
 import { initial, reduce, store as makeStore } from "../../../client/riddle/state.js";
@@ -26,13 +27,14 @@ const wait = (time = 0) => act(async () => void vi.advanceTimersByTime(time));
 const box = (left, top, width, height) => ({ left, top, width, height, right: left + width, bottom: top + height });
 const placed = (element) => [element.style.left, element.style.top];
 
-// Nothing is laid out here: every block is given a box, block n at 100n down a window of 1024 that
-// shows a menu 200 wide.
+// Nothing is laid out here: every block is given a box, block n at 100n down a window of 1024 by 768
+// that shows a menu 200 wide.
 function layOut() {
   vi.spyOn(Element.prototype, "getBoundingClientRect").mockImplementation(function measured() {
     return box(40, 100 * blocks().indexOf(this), 600, 20);
   });
   vi.spyOn(document.documentElement, "clientWidth", "get").mockReturnValue(1024);
+  vi.spyOn(document.documentElement, "clientHeight", "get").mockReturnValue(768);
   vi.spyOn(HTMLElement.prototype, "offsetWidth", "get").mockReturnValue(200);
 }
 
@@ -86,19 +88,6 @@ describe("the note's region and the place the keys hold", () => {
 
     act(() => region().blur());
     expect(container).toBeEmptyDOMElement();
-  });
-
-  it("shows no place when the note takes focus from the mouse, until a key is pressed in it", async () => {
-    // Every focus counts as the keys' here; a browser says so only of a focus the keys made.
-    const matches = Element.prototype.matches;
-    vi.spyOn(Element.prototype, "matches").mockImplementation(function asked(selector) {
-      return selector !== ":focus-visible" && matches.call(this, selector);
-    });
-    const { user, container } = await walk();
-    expect(container).toBeEmptyDOMElement();
-
-    await user.keyboard("{ArrowDown}");
-    expect(place()).toBe(1);
   });
 
   it("Arrow Down and Arrow Up move the place a block at a time, stop at the ends, and scroll its block into view", async () => {
@@ -241,15 +230,19 @@ describe("the note's region and the place the keys hold", () => {
 
   it("a press of the mouse in a block moves the place there, and one beside the blocks leaves it", async () => {
     const { user, getByRole } = await walk();
+    // A press gives the keys back to the page, so where the place is shows once Enter is pressed.
+    const pressed = async (target) => {
+      fireEvent.mouseDown(target);
+      await user.keyboard("{Enter}");
+      const at = place();
+      await user.keyboard("{Escape}");
+      return at;
+    };
 
-    fireEvent.mouseDown(blocks()[2]);
-    await user.keyboard("{ArrowDown}");
-    expect(place()).toBe(3);
+    expect(await pressed(blocks()[2])).toBe(2);
     // A press on what a block holds is a press in the block.
-    fireEvent.mouseDown(getByRole("link", { name: "the benchmark" }));
-    expect(place()).toBe(1);
-    fireEvent.mouseDown(region());
-    expect(place()).toBe(1);
+    expect(await pressed(getByRole("link", { name: "the benchmark" }))).toBe(1);
+    expect(await pressed(region())).toBe(1);
   });
 
   it("Enter in the note goes into the menu a selection opened, so the call is on the words selected", async () => {

@@ -48,7 +48,7 @@
   flex-wrap: wrap;
   gap: 0 0.75rem;
   margin: 0.125rem 0 0;
-  color: var(--dim);
+  color: var(--rd-dim);
   font-size: 0.75rem;
 }
 
@@ -104,7 +104,7 @@
 /* The dismissed thoughts, under the cards. */
 .rd-gone summary {
   min-height: 1.5rem;
-  color: var(--dim);
+  color: var(--rd-dim);
   cursor: pointer;
 }
 
@@ -131,4 +131,10 @@
 .rd-gone li span {
   min-width: 0;
   overflow-wrap: anywhere;
+}
+
+/* A control is 24 px each way at least, whatever look av gives a button. */
+#rd-margin button {
+  min-width: 1.5rem;
+  min-height: 1.5rem;
 }

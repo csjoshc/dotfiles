@@ -136,6 +136,6 @@
 }
 
 .rd-step {
-  color: var(--dim);
+  color: var(--rd-dim);
   font-size: 0.8125rem;
 }

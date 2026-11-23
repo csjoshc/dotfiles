@@ -253,7 +253,7 @@ describe("Add", () => {
   });
 
   it("says in an alert that the turn is full and keeps the text, then takes it once a draft is removed", async () => {
-    const { user, field, add, getByRole, getAllByRole, said } = bar({ limits: { ...LIMITS, requests: 2 }, state: { drafts: [draft(1), draft(2)] }, keptText: "a third" });
+    const { user, field, add, getByRole, getAllByRole, queryByRole, said } = bar({ limits: { ...LIMITS, requests: 2 }, state: { drafts: [draft(1), draft(2)] }, keptText: "a third" });
     await user.click(add);
 
     expect(getByRole("alert")).toHaveTextContent("This turn is full: it holds 2 drafts. Send them or remove one, then add this one.");
@@ -266,6 +266,7 @@ describe("Add", () => {
 
     expect(said()).toEqual(["Chat Draft 2", "Chat a third"]);
     expect(field).toHaveValue("");
+    expect(queryByRole("alert")).toBeNull();
   });
 
   it("makes no draft and keeps the text while the bar points at what is no note, passage or thought", async () => {

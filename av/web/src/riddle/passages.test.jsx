@@ -1,7 +1,7 @@
-// Where a thought's passage stands in the note: the note's leaf blocks and their lines (blocks.js), and
+// Where a thought's passage stands in the note: the note's blocks and their lines (blocks.js), and
 // the range, the boxes and the top of a thought's words in them, and the scroll to them (passages.js).
 // No view is drawn: the note is put on the page as the shell draws it, and a spy gives the boxes.
-import { blocks, blocksOn, linesOf, note } from "./blocks.js";
+import { blocks, blocksOn, linesOf, note, starts } from "./blocks.js";
 import { boxesOf, rangeOf, showIn, topOf } from "./passages.js";
 import { thought } from "./testing.jsx";
 
@@ -80,10 +80,12 @@ describe("the note's blocks", () => {
     expect([note(), blocks(), blocksOn("21")]).toEqual([null, [], []]);
   });
 
-  it("lists the leaves of nested markup in reading order: an item of a list in a list, a quote's paragraph, a table's cells, a code block", () => {
-    // Not the lists, the item that holds a list, the quote, the table or its rows: each holds a block.
+  it("lists the blocks of nested markup in reading order: an item and the items of the list in it, a quote's paragraph, a table's cells, a code block", () => {
+    // Not the lists, the quote, the table or its rows: each holds a block and has no words of its own.
+    // The item that holds a list has words beside it, and comes before the items it holds.
     expect(blocks().map((block) => [block.localName, block.textContent.trim()])).toEqual([
-      ["h1", "Search rewrite"], ["li", "Inner one"], ["li", "Inner two"], ["li", "Outer two"], ["p", "A quoted line\ngoes on."],
+      ["h1", "Search rewrite"], ["li", "Outer one\n\nInner one\nInner two"],
+      ["li", "Inner one"], ["li", "Inner two"], ["li", "Outer two"], ["p", "A quoted line\ngoes on."],
       ["th", "Stage"], ["th", "p50"], ["td", "Before"], ["td", "180 ms"], ["td", "After"], ["td", "120 ms"],
       ["pre", "make bench\nmake ship"], ["p", "The p50 latency dropped from 180 ms to 120 ms."],
       ["p", "We could cache the results, sorted or not."], ["p", "مرحبا بالعالم, ship 🚀 it."], ["p", "We could cache the results later."],
@@ -92,11 +94,22 @@ describe("the note's blocks", () => {
 
   it("reads the blocks of the element it is given, and takes no element that names no lines", () => {
     const other = document.createElement("section");
-    other.innerHTML = '<p>No lines.</p><div data-sourcepos="2:1-4:9"><p data-sourcepos="2:1-2:9">Two</p><p>None</p><p data-sourcepos="4:1-4:9">Four</p></div>';
+    other.innerHTML = '<p>No lines.</p><div data-sourcepos="2:1-4:9">\n<p data-sourcepos="2:1-2:9">Two</p>\n<p data-sourcepos="4:1-4:9">Four</p>\n</div>';
 
     expect(said(blocks(other))).toEqual(["Two", "Four"]);
-    expect(said(blocksOn("4", other))).toEqual(["Four"]);
-    expect(said(blocksOn("21", other))).toEqual([]);
+    expect(said(blocksOn("4", starts(other)))).toEqual(["Four"]);
+    expect(said(blocksOn("21", starts(other)))).toEqual([]);
+  });
+
+  it("takes an element that holds blocks when words of its own stand beside them, as the server reads them", () => {
+    // The words of an element that names no lines are those of the nearest one above it that does.
+    note().innerHTML = '<blockquote data-sourcepos="2:1-4:9"><p data-sourcepos="2:3-2:5">Two</p><p>None</p><p data-sourcepos="4:3-4:6">Four</p></blockquote>';
+
+    expect(blocks().map((block) => block.localName)).toEqual(["blockquote", "p", "p"]);
+    expect(said(blocksOn("2"))).toEqual(["TwoNoneFour", "Two"]);
+    // White space alone is no words: the list and the quote of the note hold blocks and nothing else.
+    note().innerHTML = NOTE;
+    expect(blocks().some((block) => ["ul", "blockquote", "table", "tr"].includes(block.localName))).toBe(false);
   });
 
   it.each([["9:1-9:40", "9"], ["8:3-9:10", "8-9"], ["16:1-19:3", "16-19"], ["120:7-1034:2", "120-1034"]])("names a block at %s as lines %s", (place, lines) => {
@@ -115,13 +128,14 @@ describe("the note's blocks", () => {
     expect(linesOf(document.createElement("p"))).toBe("");
   });
 
-  // bug: a block that ends at column 0 ("6:1-7:0", a list's last item) is named "6-7". It ends with
-  // the line before, so a thought names it "6", as the server (anchor.py) and capture.js do.
-  it.fails("names a block that ends at column 0 by the line before, as a thought does", () => {
+  it("names a block that ends at column 0 by the line before, as a thought does", () => {
+    // A list's last item: the server (anchor.py) and a selection's lines (capture.js) end it there too.
     const last = blocks().find((block) => block.textContent === "Outer two");
 
     expect(last.dataset.sourcepos).toBe("6:1-7:0");
     expect(linesOf(last)).toBe("6");
+    last.dataset.sourcepos = "6:1-9:0";
+    expect(linesOf(last)).toBe("6-8");
   });
 
   it("finds the blocks that start on one line: a paragraph, and each cell of a table's row", () => {
@@ -143,7 +157,7 @@ describe("the note's blocks", () => {
     expect(blocksOn(lines)).toEqual([]);
   });
 
-  // The comment on blocksOn says "all of them when it names none"; the code answers none, as held here.
+  // Not every block: words that are gone and name no line have no place to scroll to (topOf).
   it.each(["", null, undefined, "abc", "21:1-21:52", "21-", "-21", " 21", "21,23", "21-23-27", "٢١"])("finds no block for %j, which is no lines", (lines) => {
     expect(blocksOn(lines)).toEqual([]);
   });
@@ -163,6 +177,11 @@ describe("the range of a thought's words", () => {
     expect(range.toString()).toBe("from 180 ms to 120 ms");
     expect(range.startContainer).toBe(range.endContainer);
     expect(range.startContainer.nodeType).toBe(Node.TEXT_NODE);
+  });
+
+  it("includes the final accent when inline markup separates it from its letter", () => {
+    note().innerHTML = '<p data-sourcepos="1:1-1:15">caf<strong>e</strong>\u0301 noir</p>';
+    expect(rangeOf(on("cafe\u0301", "1")).toString()).toBe("cafe\u0301");
   });
 
   it("runs across inline elements, from inside the first to inside the last", () => {
@@ -192,6 +211,8 @@ describe("the range of a thought's words", () => {
     // An emoji is no letter: the quote is found by its letters, and the range holds what stands between them.
     expect(rangeOf(on("ship it", "25")).toString()).toBe("ship 🚀 it");
     expect(rangeOf(on("ship 🚀 it.", "25")).toString()).toBe("ship 🚀 it");
+    // The emoji alone has no letter to be found by: it is found by its characters, white space aside.
+    expect(rangeOf(on(" 🚀 ", "25")).toString()).toBe("🚀");
   });
 
   it("looks in the blocks the thought's lines name, so the same words further down are another passage", () => {
@@ -203,12 +224,31 @@ describe("the range of a thought's words", () => {
     expect(lineOf(rangeOf(on("We could cache the results", "23-27")).startContainer)).toBe("23:1-23:42");
   });
 
+  it("is the place the thought's prefix stands before, where its words stand twice in its lines", () => {
+    // "ms" stands twice in the last run of text of line 21, " from 180 ms to 120 ms.": at 10 and at 20.
+    const at = (more) => rangeOf(on("ms", "21", more)).startOffset;
+    expect(at({ prefix: "The p50 latency dropped from 180 ms to 120 " })).toBe(20);
+    // In other case and spacing, and reaching back past the thought's lines: the letters the lines hold are its last.
+    expect(at({ prefix: "sorted or not. THE P50  LATENCY dropped\nfrom 180 ms to 120" })).toBe(20);
+    expect(at({ prefix: "sorted or not. The p50 latency dropped from 180 " })).toBe(10);
+    // No prefix, as a thought of riddle's has none, one of nothing, and one the lines do not hold: the first place.
+    expect([at(), at({ prefix: "" }), at({ prefix: "latency fell from 180 ms to 120 " })]).toEqual([10, 10, 10]);
+    // In lines that hold the words in two blocks: the block the prefix stands before.
+    const block = (more) => lineOf(rangeOf(on("We could cache the results", "23-27", more)).startContainer);
+    expect([block(), block({ prefix: ", ship 🚀 it. " })]).toEqual(["23:1-23:42", "27:1-27:33"]);
+    // The boxes of the passage, which the mark is drawn from, are of that place.
+    const measured = vi.spyOn(Range.prototype, "getClientRects").mockReturnValue([rect(10, 20, 30, 16)]);
+    boxesOf(on("ms", "21", { prefix: "from 180 ms to 120 " }));
+    expect(measured.mock.contexts.map((range) => [range.startOffset, range.toString()])).toEqual([[20, "ms"]]);
+  });
+
   it.each([
     ["words the note does not hold", on("nothing of the kind", "21")],
     ["words that stand on other lines than the thought names", on("from 180 ms to 120 ms", "23")],
     ["lines that name no block", on("from 180 ms to 120 ms", "99")],
     ["no lines", on("from 180 ms to 120 ms", "")],
-    ["a quote of no letter or digit", on("🚀 —!?", "25")],
+    ["a quote of no letter or digit whose characters the note does not write", on("🚀 —!?", "25")],
+    ["a quote of white space alone", on(" \n ", "21")],
     ["an empty quote", on("", "21")],
     ["words cut off mid-way by the end of the named blocks", on("120 ms. We could cache", "21")],
   ])("is null for %s", (_, asked) => {
@@ -231,11 +271,25 @@ describe("the range of a thought's words", () => {
     expect(rangeOf(on("from 180 ms to 120 ms", "21"))).toBeNull();
   });
 
-  // bug: the words of a list item that holds another list are in no leaf block (the item is not one,
-  // since it holds the inner items), so the page never finds them: no mark, and Show passage says they
-  // are gone. The server finds them and sends `here: true` with the item's lines, "3-5".
-  it.fails("finds the words of a list item that holds another list", () => {
+  it("finds the words of a list item that holds another list", () => {
+    // The server sends them with the item's lines, "3-5", which the items inside it start on too.
     expect(rangeOf(on("Outer one", "3-5"))?.toString()).toBe("Outer one");
+    expect(words(rangeOf(on("Outer one. Inner one, inner two", "3-5")))).toBe("Outer one Inner one Inner two");
+    // The item's words are its own alone: on its first line it holds none of the list inside it.
+    expect(rangeOf(on("Outer one", "3"))?.toString()).toBe("Outer one");
+    expect(rangeOf(on("Inner one", "3"))).toBeNull();
+    expect(rangeOf(on("Inner one", "4"))?.toString()).toBe("Inner one");
+  });
+
+  it("reads an item's words where they stand: before the list inside it, and after", () => {
+    note().innerHTML = `<ul data-sourcepos="1:1-3:13"><li data-sourcepos="1:1-3:13">Outer starts
+<ul data-sourcepos="2:3-2:15"><li data-sourcepos="2:3-2:15">Nested item</li></ul>
+and goes on</li></ul>`;
+
+    expect(words(rangeOf(on("starts, nested item and goes", "1-3")))).toBe("starts Nested item and goes");
+    expect(rangeOf(on("goes on", "1-3"))?.toString()).toBe("goes on");
+    // Not one after the other: the item's words do not run on past the list as if it were not there.
+    expect(rangeOf(on("starts and goes", "1-3"))).toBeNull();
   });
 });
 

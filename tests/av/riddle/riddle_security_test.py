@@ -39,12 +39,6 @@ ROUTES: dict[str, tuple[str, str, Any, str]] = {
     "web": ("GET", "web/assets/layout.js", None, "text/javascript"),
 }
 SECRET = "Only the other note says this."
-CALL_BY_REQUEST = (
-    "bug: POST /p/<signed>/request with kind riddle and args {call: chat} is answered 200 and files a riddle call in"
-    " the thread of any doc, a plain note's included, with no waiting message written to a thoughts file; a riddle"
-    " call should be filed by a riddle note's turn alone, and this post refused"
-)
-
 
 def agent(servers: int, note: Path, act: str, **more: Any) -> dict[str, Any]:
     """One act of the agent's on a note, through the API with its token."""
@@ -215,20 +209,41 @@ def test_a_page_that_is_no_notes_has_no_image_and_no_export(its_page, tmp_path):
     assert not list(tmp_path.glob("report.html.riddle.json"))
 
 
-@pytest.mark.xfail(strict=True, reason=CALL_BY_REQUEST)
+CALL = {"kind": "riddle", "text": "Riddle this", "args": {"call": "chat"}}
+# A comment that is filed when it is sent alone: one with no lines and no selection is refused as itself.
+COMMENT = {"kind": "comment", "text": "say more", "args": {"lines": "5"}}
+
+
 @pytest.mark.parametrize("layout", ["riddle", "plain"])
-def test_a_riddle_call_is_filed_by_a_notes_turn_and_by_no_other_post(servers, note, tmp_path, layout):
+@pytest.mark.parametrize("body", [CALL, {"requests": [CALL]}, {"requests": [COMMENT, CALL]}], ids=["alone", "listed", "beside a comment"])
+def test_a_riddle_call_is_filed_by_a_notes_turn_and_by_no_other_post(servers, note, tmp_path, layout, body):
     plain = tmp_path / "plain.md"
     plain.write_text("# Search rewrite\n\nThe new search is faster because p50 latency dropped.\n")
     file = note if layout == "riddle" else plain
     signed = show(servers, file)["id"]
 
     # The post every page files a comment with, asked to file a riddle call.
-    status, _, answer = page("POST", f"/p/{signed}/request", {"kind": "riddle", "text": "Riddle this", "args": {"call": "chat"}})
+    status, _, answer = page("POST", f"/p/{signed}/request", body)
 
-    assert status == 400, answer
+    assert (status, answer) == (400, b"a riddle call is filed by a note's turn")
     assert [one.kind for one in threads.Thread(str(file)).requests.values()] == []
     assert not list(tmp_path.glob("*.riddle.json"))
+    # The comment beside the call is one the same post files when the call is not there.
+    assert page("POST", f"/p/{signed}/request", {"requests": [COMMENT]})[0] == 200
+
+
+def test_a_riddle_call_is_not_filed_through_the_api_either(servers, note, tmp_path):
+    show(servers, note)
+
+    # With the token, as `av` and a script post a request for a file's thread.
+    status, answer = call(servers, "/api/request", {"path": str(note), **CALL})
+
+    assert (status, answer) == (400, b"a riddle call is filed by a note's turn")
+    assert [one.kind for one in threads.Thread(str(note)).requests.values()] == []
+    assert not list(tmp_path.glob("*.riddle.json"))
+    # A comment is filed there as it was.
+    assert call(servers, "/api/request", {"path": str(note), **COMMENT})[0] == 200
+    assert [one.kind for one in threads.Thread(str(note)).requests.values()] == ["comment"]
 
 
 def reaching(other: Path) -> dict[str, tuple[str, str, Any]]:

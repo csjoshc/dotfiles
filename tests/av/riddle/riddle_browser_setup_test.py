@@ -15,7 +15,7 @@ NO_SETUP = "No setup. Add keys under riddle: in the note's front matter."
 ITEMS = ["Copy as Markdown", "Copy as Markdown, with thoughts", "Download .md", "Download .md, with thoughts"]
 COPIED = "Copied."
 NOT_COPIED = "Could not copy: the browser refused the clipboard."
-UNANSWERED = "No answer came. Your drafts are kept: send again, and nothing is filed twice."
+NOT_ANSWERED = "No answer came, so nothing was copied. Try again."
 HELP = "Select words in the note to call riddle on them, or type in the bottom bar; one press of Send sends every draft."
 HELP_TITLE = "How to use this page"
 NO_AGENT = "Answers: no agent has this note open"
@@ -153,26 +153,31 @@ def test_a_copy_writes_the_export_to_the_clipboard_or_says_what_was_in_the_way(r
         riddle.wait("riddlePage.store.get().status + riddlePage.store.get().alert !== ''", f"{item} to say how it went")
         return riddle.js("[riddlePage.store.get().status, riddlePage.store.get().alert]")
 
-    # The clipboard takes what it is given.
+    # The clipboard takes what it is given: an item whose text is still to come. It notes how many exports
+    # the server had answered when it was handed the item.
     riddle.js(
-        "window.copied = []; "
-        "Clipboard.prototype.writeText = (text) => { window.copied.push(text); return Promise.resolve(); }; 1"
+        "window.copied = []; window.answered = []; "
+        "Clipboard.prototype.write = async ([item]) => { "
+        'window.answered.push(performance.getEntriesByType("resource").filter((read) => read.name.includes("/export?")).length); '
+        'window.copied.push(await (await item.getType("text/plain")).text()) }; 1'
     )
     assert copy("Copy as Markdown") == [COPIED, ""]
     assert copy("Copy as Markdown, with thoughts") == [COPIED, ""]
     plain, with_thoughts = riddle.js("window.copied")
     assert "# Search rewrite" in plain and THOUGHT not in plain
     assert "# Search rewrite" in with_thoughts and THOUGHT in with_thoughts
+    # Each write was begun inside its press, before the server answered: Safari takes none made later.
+    assert riddle.js("window.answered") == [0, 1]
 
     # The clipboard refuses: that is said as a status, since the export was read.
-    riddle.js('Clipboard.prototype.writeText = () => Promise.reject(new DOMException("no", "NotAllowedError")); 1')
+    riddle.js('Clipboard.prototype.write = () => Promise.reject(new DOMException("no", "NotAllowedError")); 1')
     assert copy("Copy as Markdown") == [NOT_COPIED, ""]
 
-    # The server refuses the export, then does not answer: each is an alert, in the bar's words.
+    # The server refuses the export, then does not answer: each is an alert, the second in a copy's own words.
     riddle.js('riddlePage.api.exported = async () => ({ok: false, kind: "invalid", said: "The note is gone."}); 1')
     assert copy("Copy as Markdown") == ["", "The note is gone."]
     riddle.js('riddlePage.api.exported = async () => ({ok: false, kind: "unanswered"}); 1')
-    assert copy("Copy as Markdown") == ["", UNANSWERED]
+    assert copy("Copy as Markdown") == ["", NOT_ANSWERED]
 
 
 def test_the_menu_works_from_the_keyboard_and_keeps_its_keys_from_the_page(riddle):
