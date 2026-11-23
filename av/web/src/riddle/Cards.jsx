@@ -121,7 +121,8 @@ function usePress(clicks) {
     // Drawn at once, so that where the focus goes is read from the page as the answer left it.
     flushSync(() => {
       setBusy(false);
-      if (answer.ok) store.send({ type: "pressed", gen, thoughts: answer.thoughts, rev: answer.rev, undo: act === "dismiss" ? { id } : null });
+      // The gen its request went out at, when the page's requests say it (`inTurn`).
+      if (answer.ok) store.send({ type: "pressed", gen: answer.gen ?? gen, thoughts: answer.thoughts, rev: answer.rev, undo: act === "dismiss" ? { id } : null });
       else store.send({ type: "press-refused", said: answer.kind === "unanswered" ? words.pressUnanswered() : answer.said });
     });
     refocus(from, id, still);

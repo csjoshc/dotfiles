@@ -34,8 +34,9 @@
 // Thoughts come from live events (`thoughts`, `doc`) and from the answers to the page's own requests
 // (`loaded`, `sent`, `pressed`). A live event that arrives while a request is under way is newer
 // than its answer, and a revision cannot tell: it is a hash, which says equal or not and never
-// which is newer. So a caller reads `store.get().gen` just before it sends a request and puts that
-// number in the answer's action as `gen`. An answer whose `gen` is no longer the state's replaces
+// which is newer. So a caller puts in the answer's action as `gen` what `store.get().gen` was as its
+// request went out; the page sends one request at a time (`inTurn`, api.js), since no rule here can
+// order two answers begun at one `gen`. An answer whose `gen` is no longer the state's replaces
 // no thought, and the rest of it is taken. `sent`, `refused` and `unanswered` name in `ids` the
 // drafts their turn posted.
 // A live event counts though its thoughts are as the ones held, so `thoughts` and `doc` always

@@ -6,7 +6,7 @@ import { Component } from "react";
 import { createPortal } from "react-dom";
 import { createRoot } from "react-dom/client";
 
-import { api, areThoughts } from "../../../client/riddle/api.js";
+import { api, areThoughts, inTurn } from "../../../client/riddle/api.js";
 import { kept } from "../../../client/riddle/drafts.js";
 import { initial, reduce, store } from "../../../client/riddle/state.js";
 import * as words from "../../../client/riddle/words.js";
@@ -57,7 +57,8 @@ export function reading({ store, api }) {
     under = false;
     let taken = false;
     try {
-      if (answer.ok) store.send({ type: "loaded", gen, layout: answer.layout, thoughts: answer.thoughts, rev: answer.rev, setup: answer.setup });
+      // The gen its request went out at, when the page's requests say it (`inTurn`).
+      if (answer.ok) store.send({ type: "loaded", gen: answer.gen ?? gen, layout: answer.layout, thoughts: answer.thoughts, rev: answer.rev, setup: answer.setup });
       taken = answer.ok;
     } catch {
       // The store could not take the answer: it was not read, and the read is made again as one that failed.
@@ -136,7 +137,10 @@ function start() {
   const limits = carried ? JSON.parse(carried.dataset.avKinds).limits : { text: 10000, requests: 50, args: { riddle: { selection: 3000, prefix: 60, suffix: 60 } } };
   const key = `av-riddle:${base}`;
   const storage = heldStorage();
-  const page = { store: store(reduce, initial()), api: api(base, (...sent) => fetch(...sent)), limits, storage, key, keptText: "" };
+  const held = store(reduce, initial());
+  // One request of the page's own at a time, each answer saying the `gen` it went out at.
+  const asks = inTurn(api(base, (...sent) => fetch(...sent)), () => held.get().gen);
+  const page = { store: held, api: asks, limits, storage, key, keptText: "" };
 
   // The page's store and requests, by name, for the browser tests and the console. It can do nothing
   // the page's own script cannot.
@@ -144,9 +148,9 @@ function start() {
 
   // What the page kept comes before the read: a draft the note already holds is dropped as the
   // thoughts arrive, and the bar is back on what the kept text was typed on before it can be sent.
-  const held = kept(storage, key, limits);
-  page.keptText = held.text;
-  page.store.send({ type: "drafts", drafts: held.drafts, target: held.target, limits });
+  const stored = kept(storage, key, limits);
+  page.keptText = stored.text;
+  page.store.send({ type: "drafts", drafts: stored.drafts, target: stored.target, limits });
   hearing(page);
 
   const view = (name, View) => createPortal(<Whole><View /></Whole>, regions[name]);

@@ -212,7 +212,8 @@ export function Bar() {
     store.send({ type: "sending", left });
     const answer = await api.turn(turn.bodyOf(going).calls);
     const ids = going.map((draft) => draft.id);
-    if (answer.ok) store.send({ type: "sent", gen, ids, left, thoughts: answer.thoughts, rev: answer.rev, agentConnected: answer.agentConnected });
+    // The gen its request went out at, when the page's requests say it (`inTurn`).
+    if (answer.ok) store.send({ type: "sent", gen: answer.gen ?? gen, ids, left, thoughts: answer.thoughts, rev: answer.rev, agentConnected: answer.agentConnected });
     else if (answer.said) store.send({ type: "refused", said: answer.said, ids });
     else store.send({ type: "unanswered", ids });
   };
