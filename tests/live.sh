@@ -4,7 +4,8 @@
 # Ordinary discovery never picks these up; they drive a real claude/codex/devin/omp/opencode binary
 # in a private HOME. A module is gated on the tools it names, not on the OS, so the same
 # command tells you on macOS and Linux what ran and what could not. A module whose first lines
-# carry `# live: linux-only (reason)` also skips off Linux. --strict fails on a skip.
+# carry `# live: linux-only (reason)` also skips off Linux, and so does one that exits 0 with no
+# test run or every test skipped: it tested nothing. --strict fails on a skip.
 # Usage: tests/live.sh [--strict] [dir]
 set -u
 strict=0 dir=
@@ -40,8 +41,31 @@ for tool in tools:
 PY
 }
 
+# Why a module that exited 0 tested nothing, from its unittest -v log: no test ran, or every test
+# skipped (a live test skips in setUp when it finds no login or adapter). Empty when a test ran.
+untested() { # untested <log>
+  local line ran=0 skips=0 reason=
+  local ran_re='^Ran ([0-9]+) tests? in '
+  local ok_re='^OK \(skipped=([0-9]+)'
+  local skip_re="skipped ['\"](.*)['\"]\$"
+  while IFS= read -r line; do
+    if [[ $line =~ $ran_re ]]; then ran=${BASH_REMATCH[1]}
+    elif [[ $line =~ $ok_re ]]; then skips=${BASH_REMATCH[1]}
+    elif [[ -z $reason && $line =~ $skip_re ]]; then reason=${BASH_REMATCH[1]}
+    fi
+  done <"$1"
+  if (( ran == 0 )); then echo "no test ran"
+  elif (( skips == ran )); then echo "all $ran tests skipped: $reason"
+  fi
+}
+
 logs=$(mktemp -d "${TMPDIR:-/tmp}/bootstrap-live.XXXXXX")
 passed=0 failed=0 skipped=0
+skip() { # skip <module> <reason>
+  skipped=$((skipped + 1))
+  echo "skip $1: $2"
+  [[ $strict -eq 1 ]] && failed=$((failed + 1))
+}
 for file in "$dir"/*_live.py; do
   [[ -e $file ]] || break
   module=$(basename "$file" .py)
@@ -49,19 +73,20 @@ for file in "$dir"/*_live.py; do
   for tool in $(needs "$file"); do command -v "$tool" >/dev/null || missing+=("$tool"); done
   platform=$(sed -n 's/^# live: linux-only *//p' "$file" | head -1)
   if [[ -n $platform && ${LIVE_OS:-$(uname)} != Linux ]]; then
-    skipped=$((skipped + 1))
-    echo "skip $module: linux-only $platform"
-    [[ $strict -eq 1 ]] && failed=$((failed + 1))
+    skip "$module" "linux-only $platform"
     continue
   fi
   if [[ ${#missing[@]} -gt 0 ]]; then
-    skipped=$((skipped + 1))
-    echo "skip $module: missing: ${missing[*]}"
-    [[ $strict -eq 1 ]] && failed=$((failed + 1))
+    skip "$module" "missing: ${missing[*]}"
     continue
   fi
-  if (cd "$dir" && python3 -B -m unittest "$module" >"$logs/$module.log" 2>&1); then
-    passed=$((passed + 1)); echo "pass $module"
+  if (cd "$dir" && python3 -B -m unittest -v "$module" >"$logs/$module.log" 2>&1); then
+    why=$(untested "$logs/$module.log")
+    if [[ -n $why ]]; then
+      skip "$module" "$why"
+    else
+      passed=$((passed + 1)); echo "pass $module"
+    fi
   else
     failed=$((failed + 1)); echo "fail $module (log: $logs/$module.log)"
   fi

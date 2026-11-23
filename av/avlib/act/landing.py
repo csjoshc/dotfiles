@@ -9,19 +9,23 @@ the Confirm is not proof of who pressed it: the last thing before the call is th
 (passkey.py), an assertion over a challenge issued for that pull's repo, number and head.
 
 A merge that answered done is followed by its clean-up (`_cleaned`), each step a sentence and never an
-exception: the task's agent is ended; its worktree is torn down with its local branch (runs.teardown),
+exception: a hand-off to a terminal is forgotten, which says nothing unless bd refuses; the task's agent is
+ended; its worktree is torn down with its local branch (runs.teardown),
 unless the agent would not end, a process still works in it (`_using`) or files there are not committed;
 its branch is deleted on origin, and
-only a branch named for the task (`task/<bead>`); then `fast_forward`: one fast-forward-only pull in the
+only a branch named for the task (`task/<bead>`), or for a plan's epic the branch its DAG names now
+(plans.branch), which is never origin's default branch; then `fast_forward`: one fast-forward-only pull in the
 project's primary checkout, or a sentence saying why that checkout was left alone. The pull moves a
-branch only forward to what origin holds, and the push deletes only the task's own branch.
+branch only forward to what origin holds, and the push deletes only the task's own branch, named by its full
+ref as its lease is.
 
 A merge that merged tells its listeners last (hooks.ENDED), after the clean-up and the fast-forward, with
 why the worktree stayed; their sentences follow the fast-forward's.
 
 `_outlives` is read here by that name, so a test replaces it on this module. Of the act modules it
-imports press, hooks and lifecycle: the tasks cancelled while starting (`lifecycle._LOCK`, `lifecycle._CANCELLED`)
-and the teardown of a worktree (`_teardown`, which asks `_using`) are lifecycle's.
+imports press, hooks, plans and lifecycle: the tasks cancelled while starting (`lifecycle._LOCK`, `lifecycle._CANCELLED`)
+and the teardown of a worktree (`_teardown`, which asks `_using`) are lifecycle's, and the branch a plan's
+clean-up may delete and the rule for a plain branch name (`_other_ref`) are plans'.
 """
 
 from __future__ import annotations
@@ -32,7 +36,7 @@ from pathlib import Path
 from typing import Any
 
 from avlib import acp, board, passkey, pulls, runs
-from avlib.act import hooks, lifecycle, press
+from avlib.act import hooks, lifecycle, plans, press
 from avlib.act.lifecycle import _teardown
 from avlib.act.press import FETCH_TIMEOUT, SAID_CAP, TIMEOUT, Answer, Refused, _held, _said, _show
 
@@ -257,13 +261,22 @@ def _cleaned(project: Path, issue: dict, head: str) -> tuple[list[str], str]:
     it holds nothing its base lacks, and what kept the worktree is in the worktree. `head` is the commit
     that merged: origin's branch is deleted only while it is still there. With the sentences comes why the
     worktree stayed, for the listeners of the task's end (hooks.ENDED): "agent" when its agent would not
-    end, else `_teardown`'s word, and "" for a task with no run."""
+    end, else `_teardown`'s word, and "" for a task with no run. The one branch deleted, here and on origin, is
+    the task's own, or for a plan's epic the one its DAG names now (plans.branch): never the one a run record
+    alone names. A hand-off to a terminal is forgotten before any of it, and a sentence comes first only when
+    bd would not forget it."""
     run = runs.read(issue)
     if run is None:
         return [], ""
+    # The task is closed only after the clean-up: a look that came meanwhile would find a live task whose
+    # terminal ended, and take its conversation back into the worktree being removed (takeback.py).
+    unforgotten = []
+    if board.handed(issue) and (refused := runs.forget(project, issue["id"], [board.TERMINAL])):
+        unforgotten = [f"Its hand-off to a terminal could not be forgotten ({refused.said})."]
+    own = plans.branch(project, issue)
     said, ended = _ended(project, issue, run)
-    torn, kept = _teardown(project, run, delete_branch=True) if ended else ("", "agent")
-    return [said, *([torn] if torn else []), _deleted_on_origin(project, issue["id"], run, head)], kept
+    torn, kept = _teardown(project, run, delete_branch=True, own=own) if ended else ("", "agent")
+    return [*unforgotten, said, *([torn] if torn else []), _deleted_on_origin(project, issue["id"], run, head, own)], kept
 
 
 def _ended(project: Path, issue: dict, run: runs.Run) -> tuple[str, bool]:
@@ -301,20 +314,34 @@ def _outlives(pid: int) -> bool:
     return True
 
 
-def _deleted_on_origin(project: Path, bead: str, run: runs.Run, head: str) -> str:
+def _deleted_on_origin(project: Path, bead: str, run: runs.Run, head: str, own: str | None = None) -> str:
     """Delete the task's branch on origin after its pull merged at `head`, and say what became of it. Only the
-    branch runs.make names for the task is deleted, checked as a branch name gh gives is (pulls._BRANCH): a run
-    record is metadata any local process can write, and it must not name origin's default branch here. The
-    lease deletes it only while origin's branch is at `head`: a commit pushed after the merge keeps it."""
-    branch = run.branch
-    if branch != runs.BRANCH + bead or not pulls._BRANCH.fullmatch(branch):
-        return f"Nothing was deleted on origin: {branch!r} is not the task's branch, {runs.BRANCH}{bead}."
-    push = ["git", "push", f"--force-with-lease=refs/heads/{branch}:{head}", "origin", "--delete", branch]
+    branch runs.make names for the task is deleted, or `own`, the branch the caller vouches for in its place (a
+    plan's, plans.branch), checked as a branch name gh gives is (pulls._BRANCH): a run record is metadata any
+    local process can write, and it must not name origin's default branch here. A name vouched for is asked
+    plans' rule again (plans._other_ref): one git could read as another ref, as `heads/main` or `origin/main`,
+    is no plain branch, and nothing is deleted for it. The push names the branch's full ref and its lease the
+    same one, so the lease guards the one ref the push can delete: a short name is whatever ref git fits it
+    to, a tag or a notes ref where origin holds no branch of it. The lease deletes the branch only while
+    origin has it at `head`: a commit pushed after the merge keeps it."""
+    branch, task = run.branch, own or runs.BRANCH + bead
+    if branch != task or not pulls._BRANCH.fullmatch(branch):
+        return f"Nothing was deleted on origin: {branch!r} is not the task's branch, {task}."
+    if own and (why := plans._other_ref(project, branch)):
+        return f"Nothing was deleted on origin: the branch {branch} {why}."
+    ref = f"refs/heads/{branch}"
+    push = ["git", "push", f"--force-with-lease={ref}:{head}", "origin", "--delete", ref]
     status, said = _said(project, push, FETCH_TIMEOUT)
     if status == 0:
         return f"The branch {branch} was deleted on origin."
-    if "remote ref does not exist" in said:  # GitHub deletes a merged pull's branch itself when the repo says so
-        return f"The branch {branch} was gone from origin already."
-    if "stale info" in said:  # the lease: origin's branch is no longer at the merged head
+    if "stale info" not in said:
+        return f"The branch {branch} was not deleted on origin: {_words(' '.join(said.split()))}."
+    # The lease refused: origin's branch is not at the merged head. Of a ref named in full git says that of one
+    # that is gone too, as when GitHub deletes a merged pull's branch itself, so origin is asked which it is.
+    # The question is this call's own, since its failure is no answer: of the branch nothing is known then.
+    status, said = _said(project, ["git", "ls-remote", "--heads", "origin", f"refs/heads/{branch}"], FETCH_TIMEOUT)
+    if status:
+        return f"The branch {branch} was not deleted on origin: origin could not be asked whether it is still there ({_words(' '.join(said.split()))})."
+    if any(line.split("\t")[-1] == f"refs/heads/{branch}" for line in said.splitlines()):
         return f"The branch {branch} was not deleted on origin: it holds commits pushed after the merge."
-    return f"The branch {branch} was not deleted on origin: {_words(' '.join(said.split()))}."
+    return f"The branch {branch} was gone from origin already."

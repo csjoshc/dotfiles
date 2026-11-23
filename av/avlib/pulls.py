@@ -3,8 +3,8 @@
 A bead names its pull request in bd's `external_ref` as `gh-<number>`, or the board finds it by the
 head branch its run record names (board.tracked_pulls). The board's watcher polls
 every 2 seconds and `gh` is a network call, so the answer is kept in a file beside the board page
-and `gh` is started at most once a minute. A `gh` that is missing, fails or times out answers
-nothing, and that is kept for the minute too.
+and `gh` is started at most about once a minute. A `gh` that is missing, fails or times out answers
+nothing, and that is kept as long too.
 """
 
 from __future__ import annotations
@@ -16,7 +16,9 @@ import time
 from collections.abc import Callable
 from pathlib import Path
 
-KEEP = 60.0  # seconds an answer from gh is reused
+# Seconds an answer from gh is reused: under the server's live round, so an answer one round wrote
+# is not reused by the next.
+KEEP = 55.0
 # The dot keeps the file out of the server's page reload, which sums the mtimes of the page
 # directory's other files (server._dir_mtime): without it the open board would reload every minute.
 CACHE = ".pulls.json"
@@ -88,6 +90,18 @@ def read(project: Path, cache: Path, run: Callable[[Path], str | None] | None = 
         cache.parent.mkdir(parents=True, exist_ok=True)
         cache.write_text(json.dumps(kept))
     return {p["number"]: p for p in kept}
+
+
+def now(project: Path, run: Callable[[Path], str | None] | None = None) -> dict[int, dict] | None:
+    """number -> {number, state, url, branch}, asked of gh now, never from the cache: what a turn's
+    end is checked against, since a pull request the turn opened is not in `read`'s kept answer.
+    None when gh fails or answers anything else than a list."""
+    listed = (run or _gh)(project)
+    try:
+        listed_pulls = json.loads(listed or "")
+    except ValueError:
+        return None
+    return {p["number"]: p for p in _shape(listed)} if isinstance(listed_pulls, list) else None
 
 
 def one(project: Path, number: int, run: Callable[[Path, int], str | None] | None = None) -> dict | None:
