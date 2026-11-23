@@ -375,6 +375,14 @@ def opened(tracker: Tracker, host: Host, monkeypatch: pytest.MonkeyPatch) -> str
     owner's passkey is registered. Answers the bead."""
     bead = tracker.bd.create("one task")
     assert act.step(tracker.project, "start", bead).done
+    publish_pull(host, bead, monkeypatch)
+    ticket = passkey.challenge("register")["publicKey"]["challenge"]
+    assert passkey.register(make_fixtures.registration(ticket, origin=passkey.origin()), passkey.origin()) == ""
+    return bead
+
+
+def publish_pull(host: Host, bead: str, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Simulate the agent pushing its task branch and opening pull 7."""
     host.origin.add(f"task/{bead}")
     host.pulls.append({"number": 7, "state": "OPEN", "isDraft": False, "url": URL, "title": "t", "headRefName": f"task/{bead}"})
 
@@ -383,9 +391,6 @@ def opened(tracker: Tracker, host: Host, monkeypatch: pytest.MonkeyPatch) -> str
         return json.dumps(pull | {"mergeable": "MERGEABLE", "baseRefName": "main", "headRefOid": HEAD})
 
     monkeypatch.setattr(pulls, "_view", view)
-    ticket = passkey.challenge("register")["publicKey"]["challenge"]
-    assert passkey.register(make_fixtures.registration(ticket, origin=passkey.origin()), passkey.origin()) == ""
-    return bead
 
 
 def owners_passkey(head: str = HEAD, answer: object = "owner") -> str:
