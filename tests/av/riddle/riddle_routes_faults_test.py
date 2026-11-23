@@ -12,8 +12,9 @@ from pathlib import Path
 from typing import Any
 
 import pytest
-from avlib import deliver, threads
+from avlib import deliver, pages, threads
 from avlib.riddle import acts
+from avlib.routes import riddle
 from riddle_acts_support import ASKS, SHOWN
 from riddle_image_routes_test import DRAWN, got
 from riddle_routes_test import PRESS, TURN, asked
@@ -25,6 +26,20 @@ pytestmark = pytest.mark.skipif(not shutil.which("cmark-gfm"), reason="missing: 
 not_root = pytest.mark.skipif(getattr(os, "geteuid", lambda: 1)() == 0, reason="root may read any file")
 
 SAYS = {"text": ASKS, "quote": SHOWN}
+
+
+@pytest.mark.parametrize("route", ["press", "drawing"])
+def test_a_missing_drawing_palette_is_not_a_refused_file_write(note, tmp_path, monkeypatch, route):
+    acts.say(note, DRAWN)
+    monkeypatch.setattr(pages, "_REPO", tmp_path)
+
+    with pytest.raises(FileNotFoundError):
+        if route == "press":
+            riddle.press(str(note), {"id": 1, "act": "dismiss"})
+        else:
+            riddle.get(str(note), "/drawing/1/0/1.dark.svg", "")
+    if route == "press":
+        assert acts.show(note)["thoughts"][0]["state"] == "dismissed"
 
 
 @pytest.fixture()

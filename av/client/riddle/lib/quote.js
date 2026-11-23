@@ -16,7 +16,7 @@ const MARKS = /\p{M}*/uy;
 
 // Where what ends at `end` in text ends once the combining marks that follow it are taken, as the
 // server's rule takes them (`_with_marks` in av/avlib/riddle/anchor.py).
-function withMarks(text, end) {
+export function withMarks(text, end) {
   MARKS.lastIndex = end;
   return end + MARKS.exec(text)[0].length;
 }
