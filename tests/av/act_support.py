@@ -345,6 +345,8 @@ class Host:
                 if pull["number"] == int(argv[3]):
                     pull["state"] = "CLOSED"
             return 0, f"Closed pull request #{argv[3]}\n"
+        if argv[:3] == ["git", "fetch", "--porcelain"]:
+            return 0, f"* {'0' * 40} {HEAD} FETCH_HEAD\n"
         if argv[:3] == ["git", "diff", "--stat"]:
             return 0, " lib/thing.py | 4 ++--\n 1 file changed\n"
         return self._merging(argv)
