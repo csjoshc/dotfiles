@@ -37,7 +37,8 @@ export function rangeOf(thought, held) {
   if (!found?.length) return null;
   const range = document.createRange();
   range.setStart(nodes[found[0].leaf], found[0].start);
-  range.setEnd(nodes[found.at(-1).leaf], found.at(-1).end);
+  const { leaf, end } = found.at(-1);
+  range.setEnd(nodes[leaf], end);
   return range;
 }
 

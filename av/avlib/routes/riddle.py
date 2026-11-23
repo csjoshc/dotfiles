@@ -360,8 +360,9 @@ def _image(note: Path, named: re.Match[str]) -> Answer | None:
     The frame is served as it was made from a checked drawing. It is not checked itself: the frame
     of a drawing near the size cap can be larger than the cap."""
     thought, message, step = (int(part) for part in named.group(1, 2, 3))
+    inks = pages.inks(named[4])
     try:
-        frames = acts.frames(note, thought, message, pages.inks(named[4]))
+        frames = acts.frames(note, thought, message, inks)
     except checks.Refused:
         return None
     except OSError as error:
@@ -482,11 +483,12 @@ def press(row: str, body: dict[str, Any]) -> dict[str, Any]:
     note, subject = _note(row), deliver.thread_key(row)
     if sorted(body) != ["act", "id"]:
         raise ValueError("a press is id and act, and nothing else")
-    try:
-        with _LOCK:
-            sent = _tell(subject, acts.press(note, body["id"], body["act"]))
-    except (checks.Refused, OSError) as refused:
-        return _refusal(note, refused)
+    with _LOCK:
+        try:
+            shown = acts.press(note, body["id"], body["act"])
+        except (checks.Refused, OSError) as refused:
+            return _refusal(note, refused)
+        sent = _tell(subject, shown)
     return {"ok": True, **sent}
 
 
