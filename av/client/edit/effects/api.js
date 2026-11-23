@@ -89,15 +89,18 @@ export function start(store, io) {
     settle(failed(`the server answered ${r.status}`), false);
   };
 
-  let rev = null; // the revision this save's first post carried, until it is answered or the box is gone
+  let pending = null; // only an identical post retries the unanswered edit
   let flying = false; // a post is out whose end has not become its action yet
   store.subscribe(() => {
     const state = store.getState();
-    if (state.block === null) rev = null;
+    if (state.block === null) pending = null;
     if (flying || state.block === null || state.block.phase !== "saving") return;
     flying = true;
-    if (rev === null) rev = state.file.rev;
-    const body = JSON.stringify({ lines: state.block.lines, was: state.block.was, text: state.block.draft, rev });
+    const { lines, was, draft: text } = state.block;
+    if (!pending || pending.lines !== lines || pending.was !== was || pending.text !== text) {
+      pending = { lines, was, text, rev: state.file.rev };
+    }
+    const body = JSON.stringify(pending);
     // The save's one action comes of whichever ends it first; the timer's 10,000 ms or the answer.
     // The flag is this post's own: an end that comes after it — a late answer, another timer's
     // turn — is dropped, not told as the next post's.
@@ -107,7 +110,7 @@ export function start(store, io) {
       ended = true;
       flying = false;
       io.clock.clearTimeout(timer);
-      if (answered) rev = null;
+      if (answered) pending = null;
       store.dispatch(action);
     };
     const timer = io.clock.setTimeout(() => settle(failed("the page server did not answer"), false), 10000);
