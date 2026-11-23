@@ -10,8 +10,10 @@ import os
 import random
 import shutil
 import stat
+import sys
 import threading
 from pathlib import Path
+from unittest.mock import patch
 
 import pytest
 from avlib import edit
@@ -180,49 +182,28 @@ def kept(root):
     return {path: entry for path, entry in entries if entry[0] != stat.S_IFDIR and not path.endswith(".av-tmp")}
 
 
-def write_end(pipe, reader):
-    """The write end of a named pipe, open once the thread `reader` has the pipe open to read it, or None
-    when the thread ends without that."""
-    while reader.is_alive():
-        try:
-            return os.open(pipe, os.O_WRONLY | os.O_NONBLOCK)
-        except OSError as error:
-            if error.errno != errno.ENXIO:  # ENXIO: no reader has the pipe open
-                raise
-            reader.join(0.001)
-    return None
-
-
 EARLIER = b"the copy an earlier run kept\n"
 
 
 def saved_while(tmp_path, path, become):
-    """A save of the doc's first line, with `become` run while it is being written: its answer, and what
-    `become` left. A first save reads the copy an earlier run kept, after it has read the doc and made its
-    temporary file and before it writes. Here that copy is a named pipe, so the save waits there until this
-    has changed the path and fed the pipe."""
-    pipe, earlier = tmp_path / "pipe", copy_of(tmp_path, path)
-    os.mkfifo(pipe)
+    """Change the path after its earlier backup is replaced and before the doc rename."""
+    earlier = copy_of(tmp_path, path)
     earlier.parent.mkdir(parents=True)
-    os.link(pipe, earlier)
-    answers = []
-    save = functools.partial(edit.put_block, path, "1", "one", "1", rev(b"one\n"))
-    saver = threading.Thread(target=lambda: answers.append(save()), daemon=True)
-    saver.start()
-    end = write_end(pipe, saver)
-    assert end is not None, "the save ended before it read the earlier copy"
-    try:
-        become(path)
-        left = kept(path.parent.parent)
-        os.write(end, EARLIER)
-    finally:
-        os.close(end)
-    # macOS can lose the end of a pipe when its last writer closes while the reader reads. The pipe is
-    # opened and closed again, by a name the save does not replace, until the save has read to the end.
-    while (end := write_end(pipe, saver)) is not None:
-        os.close(end)
-        saver.join(0.001)
-    return answers[0], left
+    earlier.write_bytes(EARLIER)
+    replace = os.replace
+    left = None
+
+    def replace_then_change(source, target):
+        nonlocal left
+        replace(source, target)
+        if target == earlier and left is None:
+            become(path)
+            left = kept(path.parent.parent)
+
+    with patch.object(os, "replace", replace_then_change):
+        answer = edit.put_block(path, "1", "one", "1", rev(b"one\n"))
+    assert left is not None
+    return answer, left
 
 
 # How often a sweep looks for the copy of a save before it goes on: time enough for a save that nothing holds
@@ -737,6 +718,44 @@ def test_text_with_no_old_text_is_added_at_its_line(folder, data, lines, text, a
     assert path.stat().st_mtime == OLD
 
 
+@pytest.mark.parametrize("text", ["\ufeffhidden", "left\rright"])
+def test_edit_text_rejects_characters_that_read_cannot_round_trip(tmp_path, folder, text):
+    path = doc(folder, b"one\ntwo\n")
+    before = snapshot(tmp_path)
+    with pytest.raises(ValueError, match="block text"):
+        edit.put_block(path, "1", "", text, rev(path.read_bytes()))
+    assert path.read_bytes() == b"one\ntwo\n"
+    assert snapshot(tmp_path) == before
+
+
+def test_a_writer_during_staging_is_not_overwritten(folder, monkeypatch):
+    path = doc(folder, b"one\ntwo\n")
+    original = edit._staged
+
+    def stage_then_edit(target, data, mode):
+        staged = original(target, data, mode)
+        path.write_bytes(b"one\ntwo changed\n")
+        return staged
+
+    monkeypatch.setattr(edit, "_staged", stage_then_edit)
+    result = edit.put_block(path, "1", "one", "updated", rev(b"one\ntwo\n"))
+    assert result == {"ok": False, "changed": True, "said": "the file changed while saving"}
+    assert path.read_bytes() == b"one\ntwo changed\n"
+
+
+def test_a_save_preserves_extended_attributes(folder):
+    if not all(hasattr(os, name) for name in ("listxattr", "getxattr", "setxattr")):
+        pytest.skip("extended attributes are unavailable")
+    path = doc(folder, b"one\ntwo\n")
+    attribute = "com.example.av-test" if sys.platform == "darwin" else "user.av-test"
+    try:
+        os.setxattr(path, attribute, b"kept", follow_symlinks=False)
+    except OSError as error:
+        pytest.skip(f"extended attributes are unavailable: {error}")
+    assert edit.put_block(path, "1", "one", "updated", rev(b"one\ntwo\n"))["ok"]
+    assert os.getxattr(path, attribute, follow_symlinks=False) == b"kept"
+
+
 def test_text_is_compared_and_written_code_point_for_code_point(folder):
     composed, decomposed = "caf\u00e9", "cafe\u0301"
     before = "caf\u00e9\nplain\n".encode()
@@ -884,9 +903,12 @@ def some_words(rng, most):
 
 
 def a_small_file(rng):
-    """Up to five lines, with or without a final newline."""
+    """Up to five lines with mixed endings, with or without a final newline."""
     rows = some_words(rng, 5)
-    return "\n".join(rows).encode() + (b"\n" if rows and rng.random() < 0.5 else b"")
+    return b"".join(
+        row.encode() + (rng.choice((b"\n", b"\r", b"\r\n")) if i + 1 < len(rows) or rng.random() < 0.5 else b"")
+        for i, row in enumerate(rows)
+    )
 
 
 def a_save_of(rng, drawn):
@@ -922,6 +944,7 @@ def as_sent(data, lines, was, text, drawn):
     return data if place is None else edit._spliced(bare, ends, place[0], place[1], new)
 
 
+@pytest.mark.slow
 def test_a_save_sent_again_writes_nothing_when_no_one_else_writes(folder):
     """Random small files and saves with no other writer, each save sent three times with the revision the
     page drew: no send after the first writes."""
@@ -1149,6 +1172,12 @@ def test_a_save_keeps_the_byte_order_mark_the_final_newline_the_endings_and_the_
 
 
 # How a save writes.
+
+
+def test_removing_a_line_keeps_the_blank_line_below_it_with_mixed_endings(folder):
+    path = doc(folder, b"a\rb\n\nc\n")
+    assert edit.put_block(path, "2", "b", "", edit.read(path)["rev"])["ok"]
+    assert edit.read(path)["text"] == "a\n\nc\n"
 
 
 def test_a_reader_during_a_save_sees_the_old_bytes_whole_or_the_new_bytes_whole(folder):
@@ -1389,6 +1418,25 @@ def test_a_save_that_writes_nothing_keeps_no_copy(tmp_path, folder, data, become
     assert snapshot(tmp_path) == before
 
 
+def test_refused_save_does_not_extend_an_earlier_backups_lifetime(tmp_path, folder, monkeypatch):
+    path = doc(folder, b"one\n")
+    copy = copy_of(tmp_path, path)
+    copy.parent.mkdir(parents=True)
+    copy.write_bytes(EARLIER)
+    os.utime(copy, (OLD, OLD))
+    replace = os.replace
+
+    def refuse_doc(source, target):
+        if target == path:
+            raise PermissionError(errno.EACCES, "doc is busy")
+        return replace(source, target)
+
+    monkeypatch.setattr(os, "replace", refuse_doc)
+    assert not edit.put_block(path, "1", "one", "1", rev(b"one\n"))["ok"]
+    assert copy.read_bytes() == EARLIER
+    assert edit.sweep_copies(OLD + 1) == 1
+
+
 def test_a_save_refused_after_its_copy_was_kept_takes_the_copy_back(tmp_path, folder):
     whole = Turning(doc(folder, b"one\n"))
     assert edit.put_block(whole, "1", "one", "1", rev(b"one\n")) == ok("1", b"1\n")
@@ -1455,6 +1503,17 @@ def test_copies_older_than_the_cutoff_are_swept(tmp_path, folder):
         ["a-folder", copies["as-old.md"].name, copies["newer.md"].name]
     )
     assert edit.sweep_copies(cutoff) == 0
+
+
+def test_a_save_after_its_copy_was_swept_keeps_a_copy_again(tmp_path, folder):
+    path = doc(folder, b"one\ntwo\n")
+    assert edit.put_block(path, "1", "one", "1", rev(b"one\ntwo\n")) == ok("1", b"1\ntwo\n")
+    copy = copy_of(tmp_path, path)
+    os.utime(copy, (OLD, OLD))
+    assert edit.sweep_copies(OLD + 1) == 1
+    # The same run saves the file again: the copy is the only way back from a saved edit, so it is made again.
+    assert edit.put_block(path, "2", "two", "2", rev(b"1\ntwo\n")) == ok("2", b"1\n2\n")
+    assert copy.read_bytes() == b"1\ntwo\n"
 
 
 def test_a_sweep_never_deletes_the_copy_a_save_puts_while_it_looks(tmp_path, folder):

@@ -46,8 +46,9 @@ _COPY = re.compile(r"[0-9a-f]{16}-.+", re.DOTALL)
 # cannot delete a copy a save has just put at its name.
 _GUARD = threading.Lock()
 _LOCKS: dict[Path, threading.Lock] = {}
-# The paths whose copy this server run has made: a new process, or a reload of this module, starts with none.
-_COPIED: set[Path] = set()
+# The names of the copies this server run has made and no sweep has deleted since: a new process, or a reload
+# of this module, starts with none. A name and not the doc's path, so the sweep can take one back.
+_COPIED: set[str] = set()
 
 
 class _Gone(Exception):
@@ -104,6 +105,8 @@ def put_block(path: Path, lines: str, was: str, text: str, rev: str) -> dict[str
             return _refused(f"{path.name} is now a link or a folder")
         except _Unreadable:
             return _refused("read-only on disk")
+        except _ChangedDuringSave:
+            return _refused("the file changed while saving", changed=True)
         except OSError as error:
             return _refused(f"{path.name} could not be written: {error.strerror or error}")
 
@@ -131,6 +134,7 @@ def _swept(copy: os.DirEntry[str], before: float) -> bool:
     with _GUARD, contextlib.suppress(OSError):
         if copy.is_file(follow_symlinks=False) and copy.stat(follow_symlinks=False).st_mtime < before:
             os.unlink(copy.path)
+            _COPIED.discard(copy.name)  # the next save of that file in this run keeps a copy again
             return True
     return False
 
@@ -155,6 +159,8 @@ def _drawn(rev: str) -> str:
 
 def _lines(text: str) -> list[bytes]:
     """The lines of a block's text: "a\\nb" is two, a final LF is one more that is blank, and "" is none."""
+    if "\r" in text or text.startswith("\ufeff"):
+        raise ValueError("block text must use LF line endings and cannot start with U+FEFF")
     return text.encode().split(b"\n") if text else []
 
 
@@ -331,7 +337,16 @@ def _spliced(bare: list[bytes], ends: list[bytes], at: int, count: int, text: li
         # no final newline, the file is the same bytes.
         bare, ends = bare + [b""], ends + [b""]
     rows = zip(bare[:at] + text + bare[at + count :], _endings(ends, at, count, len(text)), strict=True)
-    return b"".join(line + end for line, end in rows)
+    joined = bytearray()
+    previous = b""
+    for line, end in rows:
+        # Without this separator the two surviving endings reparse as a single CRLF.
+        if previous == b"\r" and not line and end == b"\n":
+            joined.extend(b"\n")
+        joined.extend(line)
+        joined.extend(end)
+        previous = end
+    return bytes(joined)
 
 
 def _endings(ends: list[bytes], at: int, count: int, new: int) -> list[bytes]:
@@ -369,24 +384,53 @@ def _write(path: Path, old: bytes, new: bytes, mode: int) -> None:
     staged = _staged(path, new, mode)
     try:
         with _copy_kept(path, old):
-            # The check for the write comes last, right before the rename: keeping the copy takes time.
-            _check(path)
+            # Recheck after staging and backup creation so intervening external edits are not overwritten.
+            current, current_mode = _load(path)
+            if current != old:
+                raise _ChangedDuringSave
+            if current_mode != mode:
+                os.chmod(staged, current_mode)
+            _copy_metadata(path, staged)
             os.replace(staged, path)
+    except (FileNotFoundError, NotADirectoryError):
+        _drop(staged)
+        _check(path)
+        raise
     except BaseException:
         _drop(staged)
         raise
+
+
+class _ChangedDuringSave(Exception):
+    """The file changed after the save was planned."""
+
+
+def _copy_metadata(source: Path, staged: str) -> None:
+    """Preserve extended attributes when the platform exposes xattr operations."""
+    listxattr = getattr(os, "listxattr", None)
+    getxattr = getattr(os, "getxattr", None)
+    setxattr = getattr(os, "setxattr", None)
+    if listxattr is None or getxattr is None or setxattr is None:
+        return
+    for name in listxattr(source, follow_symlinks=False):
+        value = getxattr(source, name, follow_symlinks=False)
+        setxattr(staged, name, value, follow_symlinks=False)
 
 
 @contextlib.contextmanager
 def _copy_kept(path: Path, old: bytes) -> Iterator[None]:
     """Around the first write of a file in this run: the copy of its bytes stands at its name before the
     write, and is taken back when the write is refused, so that a refused save makes none."""
-    if path in _COPIED:
+    if _copy_name(path) in _COPIED:
         yield
         return
     copy = _copy_path(path)
     try:
-        earlier: bytes | None = copy.read_bytes()  # an earlier run's copy, which this one replaces
+        with open(copy, "rb", opener=_open_copy) as previous:
+            metadata = os.fstat(previous.fileno())
+            if not stat.S_ISREG(metadata.st_mode):
+                raise OSError(errno.EINVAL, "previous backup is not a regular file")
+            earlier: bytes | None = previous.read()
     except FileNotFoundError:
         earlier = None
     _put(copy, old)
@@ -398,9 +442,13 @@ def _copy_kept(path: Path, old: bytes) -> Iterator[None]:
         else:
             # Whatever stops the return of the earlier copy must not hide why the save was refused.
             with contextlib.suppress(OSError):
-                _put(copy, earlier)
+                _put(copy, earlier, times=(metadata.st_atime_ns, metadata.st_mtime_ns))
         raise
-    _COPIED.add(path)
+    _COPIED.add(copy.name)
+
+
+def _open_copy(name: str, flags: int) -> int:
+    return os.open(name, flags | os.O_NOFOLLOW | os.O_NONBLOCK)
 
 
 def _copies() -> Path:
@@ -416,13 +464,19 @@ def _copy_path(path: Path) -> Path:
     except FileExistsError:
         if not stat.S_ISDIR(os.lstat(copies).st_mode):
             raise
-    return copies / f"{hashlib.sha256(os.fsencode(path)).hexdigest()[:16]}-{path.name}"
+    return copies / _copy_name(path)
 
 
-def _put(copy: Path, data: bytes) -> None:
+def _copy_name(path: Path) -> str:
+    return f"{hashlib.sha256(os.fsencode(path)).hexdigest()[:16]}-{path.name}"
+
+
+def _put(copy: Path, data: bytes, *, times: tuple[int, int] | None = None) -> None:
     """Put `data` at a copy's name, whole, with mode 0600."""
     staged = _staged(copy, data, 0o600)
     try:
+        if times is not None:
+            os.utime(staged, ns=times)
         with _GUARD:
             os.replace(staged, copy)
     except BaseException:
