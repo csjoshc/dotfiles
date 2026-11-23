@@ -83,14 +83,14 @@ def colour_variables(scope: str = ":root") -> str:
     # (theme/palette.json holds each at AA). Night's scale is 1 and its quiet weight the body's,
     # so every page in dark draws as it did.
     light = f"""{colours(day)}
-    --text-weight: 400; --quiet-weight: 300; --quiet-scale: 0.9;
+    --text-weight: 400; --quiet-weight: 300; --quiet-scale: 0.9; --strong-weight: 600;
     /* A button label on Day's blue is 3.1:1; the text colour as the fill is 4.5:1. */
     --btn: var(--fg); color-scheme: light;"""
     return f"""
 {scope} {{
   {colours(night)}
   {states}
-  --text-weight: 400; --quiet-weight: var(--text-weight); --quiet-scale: 1;
+  --text-weight: 400; --quiet-weight: var(--text-weight); --quiet-scale: 1; --strong-weight: 600;
   --btn: var(--accent); --on-btn: var(--bg); color-scheme: dark;
 }}
 @media (prefers-color-scheme: light) {{

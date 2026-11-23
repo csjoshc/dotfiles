@@ -295,11 +295,6 @@ def test_tab_stays_inside_each_modal(board_at, seeded, gh):
     wait_for(lambda: not _in_page(page, "confirm-merge"), "the dialog to close")
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="gap: the help overlay does not close on Esc or give the focus back — the frame's stub "
-    "is drawn until the shortcuts ticket fills it",
-)
 def test_each_overlay_returns_focus_to_its_opener(board_at, seeded):
     seeded()
     page, _ = board_at()

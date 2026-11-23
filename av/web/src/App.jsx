@@ -15,6 +15,7 @@ import { Header } from "./components/Header.jsx";
 import { ListView } from "./components/ListView.jsx";
 import { Toasts } from "./components/Toasts.jsx";
 import { EFFECTS } from "./effects.js";
+import { useKeys } from "./keys.js";
 import { listen } from "./live.js";
 import { OVERLAYS } from "./overlays.js";
 import { parseQuery } from "./state/query.js";
@@ -200,6 +201,7 @@ function Board() {
   const tasks = useMemo(() => filterTasks(...inputs), inputs);
   const counts = useMemo(() => facets(...inputs), inputs);
   const board = { state, dispatch, tasks, facets: counts, now };
+  useKeys(board);
 
   const View = VIEWS[state.view];
   const Overlay = state.dialog && OVERLAYS[state.dialog.name];

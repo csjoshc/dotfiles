@@ -6,8 +6,9 @@
 // board closes it with a notice.
 import { useCallback, useEffect, useRef, useState } from "react";
 import * as api from "../api.js";
+import { shells } from "../keys.js";
 import { order } from "../state/selectors.js";
-import { closeDrawer, detail, openDrawer, settled, taskOf } from "../state/store.js";
+import { closeDrawer, detail, openDrawer, select, settled, taskOf } from "../state/store.js";
 import { ActionBar } from "./ActionBar.jsx";
 import { ActivityFeed } from "./ActivityFeed.jsx";
 import { PermissionCard } from "./PermissionCard.jsx";
@@ -98,7 +99,8 @@ export function Drawer({ state, dispatch, tasks, now }) {
   const moving = { ArrowDown: 1, j: 1, ArrowUp: -1, k: -1 };
   useEffect(() => {
     const pressed = (event) => {
-      if (state.dialog || event.target.closest?.(TYPED) || event.target.isContentEditable) return;
+      // An Esc that was the shell's — it left comment mode — closes nothing of the board.
+      if (state.dialog || shells(event) || event.target.closest?.(TYPED) || event.target.isContentEditable) return;
       if (event.key === "Escape") {
         dispatch(closeDrawer());
         return;
@@ -111,6 +113,7 @@ export function Drawer({ state, dispatch, tasks, now }) {
       const next = uids[at + step];
       if (at < 0 || next === undefined) return;
       event.preventDefault();
+      dispatch(select(next));
       dispatch(openDrawer(next));
     };
     document.addEventListener("keydown", pressed);
