@@ -200,3 +200,100 @@ def test_a_shell_carries_the_chosen_theme():
     # With no choice a shell says nothing of a theme, and the system's setting decides.
     for html in [*shells(), *shells(theme="")]:
         assert "data-av-theme=" not in html.split("</style>")[1] and all("data-av-theme" not in root for root in roots(html))
+
+
+def _shell_rules() -> list[tuple[str, dict[str, str]]]:
+    """Each rule of the shell's stylesheet, as (selector, its declarations). A rule inside a media
+    query reads as the rule it is; comments are dropped."""
+    [css] = re.findall(r"<style>(.*?)</style>", pages.doc_page("t", "", "s.ig"), re.DOTALL)
+    rules = re.findall(r"([^{}]+)\{([^{}]*)\}", re.sub(r"/\*.*?\*/", "", css, flags=re.DOTALL))
+    return [
+        (" ".join(selector.split()), dict(re.findall(r"([\w-]+)\s*:\s*([^;]+?)\s*(?:;|$)", body)))
+        for selector, body in rules
+    ]
+
+
+def test_the_shell_publishes_the_scale_on_the_root():
+    # The table itself, written out: the names and values a page's styles are written against.
+    scale = {
+        "--space-1": "0.25rem", "--space-2": "0.5rem", "--space-3": "0.75rem", "--space-4": "1rem", "--space-6": "1.5rem",
+        "--radius-1": "0.375rem", "--radius-2": "0.5rem", "--radius-3": "0.75rem", "--radius-pill": "999px",
+        "--type-small": "0.75rem", "--type-body": "0.875rem", "--type-title": "1rem",
+        "--line-tight": "1.3", "--line-body": "1.45",
+    }
+    # On the root itself, under no theme and no media query: a popup drawn outside a page's own element reads it too.
+    on_root = [declared for selector, declared in _shell_rules() if selector == ":root"]
+    assert {name: value for declared in on_root for name, value in declared.items() if name in scale} == scale
+    # Each once: the stylesheet has one scale.
+    everywhere = [name for _, declared in _shell_rules() for name in declared if name in scale]
+    assert sorted(everywhere) == sorted(scale)
+    # And held in one place in the code, where a check reads the names (styles_test.py).
+    assert {f"--{name}": value for name, value in pages.SCALE.items()} == scale
+
+
+def _panel_tags() -> list[tuple[str, dict]]:
+    """Each element of a shell's panel, as (tag, attributes), in the order the page holds them."""
+    found: list[tuple[str, dict]] = []
+
+    class Tags(HTMLParser):
+        def handle_starttag(self, tag, attrs):
+            found.append((tag, dict(attrs)))
+
+    Tags().feed(pages.doc_page("t", "", "s.ig").split("</style>")[1])
+    return found
+
+
+def test_send_its_field_and_the_lines_for_what_came_of_it_take_the_shared_classes():
+    tags = _panel_tags()
+    by_id = {held["id"]: held for _, held in tags if "id" in held}
+    form = [tag for tag, _ in tags].index("form")
+    assert tags[form][1]["id"] == "av-form"
+    # The form holds the field and then Send, the one filled button of the shared kind.
+    assert [tag for tag, _ in tags[form + 1 : form + 3]] == ["textarea", "button"]
+    field, send = (held for _, held in tags[form + 1 : form + 3])
+    assert (field["id"], field["class"]) == ("av-input", "av-field")
+    assert (send["class"], send["data-variant"], send["type"]) == ("av-button", "primary", "submit")
+    # A refusal is an alert that says so in its state as well as its words; what went right is a status.
+    failed, note = by_id["av-failed"], by_id["av-note"]
+    assert (failed["class"], failed["data-state"], failed["role"]) == ("av-status", "error", "alert")
+    assert (note["class"], note["role"]) == ("av-status", "status") and "data-state" not in note
+
+
+def test_an_aria_disabled_button_takes_the_disabled_look():
+    """A button that cannot be used but must keep the keyboard's focus carries `aria-disabled`, and
+    the rule that dims `disabled` dims it too — one rule, so a copy cannot drift. The hover's
+    brighten leaves it alone."""
+    rules = _shell_rules()
+    matching = [(selector, declared) for selector, declared in rules if '.av-button[aria-disabled="true"]' in selector]
+    assert len(matching) == 1
+    selector, declared = matching[0]
+    assert ":disabled" in selector
+    assert declared["opacity"] == ".6" and declared["cursor"] == "default"
+    [hover] = [s for s, _ in rules if s.startswith(".av-button:hover")]
+    assert 'not([aria-disabled="true"])' in hover
+
+
+def test_the_panels_head_wraps_only_where_it_holds_the_edit_toggle():
+    """With Edit beside Comment the head's row can be too narrow for the status's words: they take
+    the row under the buttons then, on one line, rather than wrapping inside themselves. A head
+    that holds no Edit toggle keeps the row it has."""
+    rules = _shell_rules()
+    [head] = [declared for selector, declared in rules if selector == "#av-head"]
+    assert "flex-wrap" not in head, "the head alone is the row it was"
+    wrapped = [(selector, declared) for selector, declared in rules if "flex-wrap" in declared]
+    heads = [selector for selector, _ in wrapped if "#av-head" in selector]
+    assert heads and all(":has(#av-edit)" in selector for selector in heads)
+    # The status asks for a width the two toggles do not leave it, so it takes the row below,
+    # which a grow fills, and its words stand on one line.
+    status = [declared for selector, declared in rules if selector == "#av-head:has(#av-edit) #av-status"]
+    assert len(status) == 1 and status[0]["flex-basis"].endswith("em")
+
+
+def test_no_rule_reaches_send_its_field_or_those_lines_by_id_except_to_place_them():
+    # The look of each is the shared class's alone: a rule that names one by id would win over the class
+    # and keep a size or a colour of its own. Where each sits in the panel is the panel's to say.
+    place = {"flex", "min-width", "resize", "margin"}
+    by_id = re.compile(r"#av-(?:input|failed|note)\b|#av-form\b.*\bbutton\b")
+    reaching = {selector: sorted(set(declared) - place) for selector, declared in _shell_rules() if by_id.search(selector)}
+    assert {selector: extra for selector, extra in reaching.items() if extra} == {}
+    assert reaching, "the rules that place them are still found"

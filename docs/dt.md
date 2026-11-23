@@ -49,16 +49,18 @@ means `["utils/lib/check.sh", "base-links"]`.
 The `herdr-reviewr` component (Mac) is report only: it skips a machine without the reviewr plugin and prints the pinned reinstall command for an off-pin one.
 `dt up` never runs that command, because it is a networked third-party build.
 The `rex` component (Mac) is skipped until `dt setup --rex` has linked `~/.config/rex/init.lua`; then it checks the link, the app settings and `rex config check`, and `dt up rex` reloads the config after a pull changes `rex/`.
-On native Linux, four read-only rows report host health.
+On native Linux, six read-only rows report host health.
 
 - `linux-tailscale` checks that the daemon is running and Tailscale SSH is enabled.
-- `linux-rex` checks the Rex user socket and linger.
-- `linux-paseo` checks the Paseo user service, linger, and the Node path in the managed unit.
+- `linux-rex` checks the Rex user socket, linger, and that `rex.service` restarts after a failure.
+- `linux-paseo` checks the Paseo user service, linger, and that the managed unit is the text setup writes.
+- `linux-watchdog` checks the root-owned copies of the [tailnet watchdog](./linux-native.md#tailnet-watchdog) against the repo and that its timer is enabled and active.
+- `linux-deadman` checks the root-owned copies of the [deadman switch](./linux-native.md#deadman-switch) against the repo, that each setting is in effect (panic reboot, zram swap, the user slice's memory cap, the apt hold on the boot chain, an armed hardware watchdog), and that the Tailscale node key has no expiry date.
 - `linux-host` reports failed user units on systemd hosts and shows RAM, swap, disk and inode headroom.
 
-Service rows are skipped when the corresponding tool is absent or Paseo is yet to be configured.
+Service rows are skipped when the corresponding tool is absent, Paseo is yet to be configured, the watchdog's timer unit is not installed or no deadman file is installed.
 Headroom figures are informational.
-`dt` never repairs these four rows.
+`dt` never repairs these six rows.
 Check an AV tunnel from its client with `dt remote --check '<board-url>'`.
 
 The `orca` component (Mac, with the app installed) has no check: `dt` lists it with its hint, and `dt setup --orca` applies it (`BOM.md`, Orca).
@@ -89,7 +91,7 @@ Native Windows guard integrations stay unsupported; see [Windows hooks and guard
 
 ## Git hooks and secrets advice
 
-`dt hooks` (macOS and WSL) opts into a read-only `post-merge` and `post-rewrite` report.
+`dt hooks` (macOS, native Linux and WSL) opts into a read-only `post-merge` and `post-rewrite` report; macOS and native Linux also get the pre-push hooks, WSL not yet.
 Run Git in the environment that installed the shared checkout's pre-commit hook.
 `dt` prints the problems `secrets lint` finds, such as loose modes, a plaintext store or a binding whose value is missing, without failing the component and never printing values.
 Status reads literal assignments without sourcing env files; shell expressions are reported as unverified.

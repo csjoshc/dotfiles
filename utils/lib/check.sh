@@ -36,13 +36,29 @@ mcp_scoped_configs() {
 . "$REPO/utils/lib/links.sh"
 . "$REPO/utils/lib/status.sh"
 
-names="base-links linux-base linux-host linux-paseo linux-paseo-installed linux-rex linux-rex-installed linux-tailscale linux-tailscale-installed wsl-base wsl-packages wezterm-shadow brew brew-shadow wezterm-build omp local-llm local-llm-installed rex rex-installed guard mwg gh-guard defaults packs vaults secrets skills app <bundle> login-home"
+names="base-links linux-base linux-host linux-paseo linux-paseo-installed linux-rex linux-rex-installed linux-tailscale linux-tailscale-installed linux-watchdog linux-watchdog-installed linux-deadman linux-deadman-installed wsl-base wsl-packages wezterm-shadow brew brew-shadow wezterm-build omp local-llm local-llm-installed rex rex-installed guard mwg gh-guard defaults packs vaults secrets skills app <bundle> login-home"
 usage() { echo "usage: utils/lib/check.sh <$names>" >&2; exit 2; }
+names+=" platform-links"
 [[ $# -ge 1 ]] || usage
+
+# platform-links is one name for the platform's own links check, so a component that lists every
+# platform drifts on its links wherever it runs. It adds no list of its own.
+if [[ $1 == platform-links ]]; then
+  case $(uname -s) in
+    Darwin) set -- base-links ;;
+    Linux)
+      case $(uname -r | tr '[:upper:]' '[:lower:]') in
+        *microsoft* | *wsl*) set -- wsl-base ;;
+        *) set -- linux-base ;;
+      esac
+      ;;
+    *) echo "check.sh: no links check on $(uname -s)" >&2; exit 2 ;;
+  esac
+fi
 
 case $1 in
   base-links) base_links_status ;;
-  linux-base|linux-host|linux-paseo|linux-paseo-installed|linux-rex|linux-rex-installed|linux-tailscale|linux-tailscale-installed)
+  linux-base|linux-host|linux-paseo|linux-paseo-installed|linux-rex|linux-rex-installed|linux-tailscale|linux-tailscale-installed|linux-watchdog|linux-watchdog-installed|linux-deadman|linux-deadman-installed)
     . "$REPO/linux/native/config.sh"
     case $1 in
       linux-base) native_linux_status ;;
@@ -53,6 +69,10 @@ case $1 in
       linux-rex-installed) linux_command rex ;;
       linux-tailscale) native_tailscale_status ;;
       linux-tailscale-installed) linux_command tailscale ;;
+      linux-watchdog) native_watchdog_status ;;
+      linux-watchdog-installed) native_watchdog_installed ;;
+      linux-deadman) native_deadman_status ;;
+      linux-deadman-installed) native_deadman_installed ;;
     esac
     ;;
   wsl-base)

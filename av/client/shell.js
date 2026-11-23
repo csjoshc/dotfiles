@@ -28,6 +28,9 @@ const pageId = base.slice(base.lastIndexOf("/") + 1);
 // a request of each kind points at. A board's page carries `steps` as well: the verbs the server
 // runs on a press, and the caps of a press's fields. None is defined here.
 const { limits, labels, summaries, steps } = JSON.parse(document.querySelector("script[data-av-kinds]").dataset.avKinds);
+// Whether the page is a riddle note's: the server says so on the body, and sends the layout's frame with it
+// (pages.py). The built client draws that layout; this file only keeps out of its way.
+const riddlePage = document.body.classList.contains("av-riddle");
 const statusEl = document.querySelector("#av-status");
 const entriesEl = document.querySelector("#av-entries");
 const input = document.querySelector("#av-input");
@@ -95,6 +98,9 @@ const note = (line) => {
   unfold();
 };
 
+// How long a turn waits for the server's answer. Past it the request is given up, so that no button
+// stays pending on a server that hangs.
+const SEND_TIMEOUT_MS = 30000;
 // Files one turn of requests, and says so in the panel when the server did not take it. `kept` is
 // where the user still has what they wrote. Resolves to whether the server took the turn.
 const file = async (requests, kept) => {
@@ -104,13 +110,20 @@ const file = async (requests, kept) => {
     const r = await fetch(`${base}/request`, {
       method: "POST", headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ requests }),
+      signal: AbortSignal.timeout(SEND_TIMEOUT_MS),
     });
     if (r.ok) return true;
     // A 4xx answer is a refusal, and its body is the server's reason. The same requests would be
     // refused again, so that line does not say to send again.
     const reason = r.status >= 400 && r.status < 500 ? (await r.text()).trim() : "";
     failed = reason ? `${reason}. ${kept}.` : `the server answered ${r.status}. ${kept}; send again.`;
-  } catch {
+  } catch (error) {
+    // The wait ran out. The server may hold the turn all the same, so the line does not say it was not sent.
+    if (error.name === "TimeoutError") {
+      say(`May not have been sent: the page server did not answer within ${SEND_TIMEOUT_MS / 1000} seconds. ${kept}. ` +
+        "Check the conversation before retrying: sending again can create a duplicate.");
+      return false;
+    }
     // fetch rejects when nothing answered at all
     failed = `the page server did not answer. ${kept}; send again.`;
   }
@@ -134,13 +147,63 @@ es.addEventListener("thread", (ev) => {
   statusEl.textContent = !snap.agentConnected ? "waiting for an agent"
     : snap.agentPulls ? "agent reads requests at its next turn" : "agent connected";
   statusEl.classList.toggle("av-on", snap.agentConnected);
+  // Handed on as `doc` and `thoughts` are, for what else on the page shows whether an agent is connected.
+  document.dispatchEvent(new CustomEvent("av:thread", { detail: snap }));
 });
+// A doc's new render in the place of its old one, drawn around the nodes of the doc in `kept`. With none,
+// the old render is replaced whole. A kept node is never taken out of the page, and neither is an element
+// it stands in: a field loses its undo history as it leaves the page, even when the same field is put back
+// (so does one moved with `moveBefore`, in Chrome 157). All else of the old render goes, and the new render
+// stands whole ahead of what was kept. Where a kept node belongs in it the shell does not know: whoever
+// kept the node arranges the new render around it when the shell then asks.
+const redraw = (doc, html, kept) => {
+  if (!kept.length) { doc.innerHTML = html; return; }
+  const clear = (parent) => {
+    for (const node of [...parent.childNodes]) {
+      if (kept.includes(node)) continue;
+      if (kept.some((keeper) => node.contains(keeper))) clear(node);
+      else node.remove();
+    }
+  };
+  clear(doc);
+  doc.insertAdjacentHTML("afterbegin", html);
+};
 es.addEventListener("doc", (ev) => {
   const doc = document.querySelector(".av-doc");
   if (!doc) return;
-  doc.innerHTML = JSON.parse(ev.data).html;
+  const drawn = JSON.parse(ev.data);
+  // The draw is about to be made: a listener hears of it here, as `av:beforedoc`, with the event's payload
+  // as `drawn` and with `keep(node, place)`, which it calls for a node of the doc that must not leave the
+  // page. `place`, when the keeper gives one, is its own function that puts the node where it belongs in
+  // the new render.
+  const kept = [];
+  document.dispatchEvent(new CustomEvent("av:beforedoc", { detail: { drawn, keep: (node, place) => kept.push({ node, place }) } }));
+  const stays = kept.filter(({ node }) => node instanceof Node && node !== doc && doc.contains(node));
+  redraw(doc, drawn.html, stays.map(({ node }) => node));
+  // The revision drawn, so a doc page's client can tell which file this render is of.
+  if (drawn.rev !== undefined) doc.dataset.rev = drawn.rev;
+  // Each kept node takes its place before the marks and before the draw is told: both read the doc, and
+  // until then what was kept stands after the new render. A keeper that throws is reported as an error no
+  // script caught, and the draw goes on.
+  for (const { place } of stays) {
+    if (typeof place !== "function") continue;
+    try { place(); } catch (error) { reportError(error); }
+  }
   // The text the marks were on is gone with the old render.
   mark();
+  // The draw is done: the client hears of it here, with the event's payload as it came.
+  document.dispatchEvent(new CustomEvent("av:doc", { detail: drawn }));
+});
+// The layout comes with the page: when the doc became a riddle note, or is one no longer, the page is loaded
+// again and the server sends the other layout. An event that names no layout changes none. This hears the
+// event as it is handed on above, once the doc's new text is in place.
+document.addEventListener("av:doc", (e) => {
+  if (e.detail.layout === (riddlePage ? "plain" : "riddle")) location.reload();
+});
+// A note's thoughts, handed on as they came. The page has this one stream, so what shows them listens on the
+// document for `av:thoughts`.
+es.addEventListener("thoughts", (ev) => {
+  document.dispatchEvent(new CustomEvent("av:thoughts", { detail: JSON.parse(ev.data) }));
 });
 // The stream reconnects by itself. An `open` after an `error` means the server was away and is back:
 // the shell reloads, so it shows what the server serves now. The drafts and the comment being typed
@@ -149,18 +212,44 @@ let lost = false;
 es.addEventListener("error", () => { lost = true; });
 es.addEventListener("open", () => { if (lost) location.reload(); });
 
+// Send is pending while its request is out: `aria-busy`, the hook .av-button's style reads (pages.py), and
+// words that say so, as its label and in the status line: a screen reader reads out a status line's new
+// words, and not a button's new name. No press and no Enter sends again until the answer, or until the wait
+// for one runs out (SEND_TIMEOUT_MS); not disabled, so focus stays on it.
+const sendButton = document.querySelector("#av-form .av-button");
+const sendLabel = sendButton.textContent;
+const SENDING = "Sending…";
+// The words wait this long: a send is answered in about 5 ms, and words set at once would show for a
+// frame at most, as a blink of a wider button, a narrower box and a line above them.
+const SAYS_AFTER_MS = 150;
 const send = async () => {
   const text = input.value.trim();
-  if (!text) return;
+  if (!text || sendButton.getAttribute("aria-busy") === "true") return;
   input.value = "";
-  if (await file([{ kind: "chat", text }], "Your message is back in its box")) return;
+  sendButton.setAttribute("aria-busy", "true");
+  const says = setTimeout(() => {
+    sendButton.textContent = SENDING;
+    // Progress neither opens a folded panel nor replaces a newer outcome from another action.
+    if (failedEl.hidden && noteEl.hidden) {
+      noteEl.textContent = SENDING;
+      noteEl.hidden = false;
+    }
+  }, SAYS_AFTER_MS);
+  const taken = await file([{ kind: "chat", text }], "Your message is back in its box");
+  clearTimeout(says);
+  sendButton.removeAttribute("aria-busy");
+  sendButton.textContent = sendLabel;
+  // The status line's words go with the send, unless something else was said there meanwhile. Where the
+  // send failed, the alert has taken the line's place already.
+  if (noteEl.textContent === SENDING) { noteEl.hidden = true; noteEl.textContent = ""; }
+  if (taken) return;
   // Ahead of whatever was typed while the request was out.
   input.value = input.value ? `${text}\n${input.value}` : text;
 };
 input.addEventListener("keydown", (e) => {
   if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); send(); }
 });
-document.querySelector("#av-form button").addEventListener("click", send);
+sendButton.addEventListener("click", send);
 
 // Comments on what the user points at: a passage with the text on each side of it, or an element
 // with what the page says of it, each value cut to its cap.
@@ -398,11 +487,15 @@ const mark = () => {
 const toggle = document.querySelector("#av-pick");
 let picking = toggle.getAttribute("aria-pressed") === "true";
 const setPicking = (on) => {
+  // A riddle note's page has its own menu for a selection, so nothing there turns picking on.
+  if (on && riddlePage) return;
   picking = on;
   toggle.setAttribute("aria-pressed", String(on));
   hovered = null;
   if (frame) tellFrame(modeMessage(frameOrigin, on ? "pick" : "interact"));
   else mark();
+  // The client mirrors the toggle from this event; it cannot turn it on or off itself.
+  document.dispatchEvent(new CustomEvent("av:picking", { detail: { on } }));
 };
 toggle.addEventListener("click", () => setPicking(!picking));
 // Esc pressed in the shell, where the keyboard is after a click, closes the comment box as well.
@@ -411,6 +504,8 @@ document.addEventListener("keydown", (e) => {
   if (e.key === "Escape") { hide(); setPicking(false); }
   else if (pickKey(e)) setPicking(!picking);
 });
+// The client turns Comment off through the seam alone: the toggle is the shell's.
+document.addEventListener("av:edit", () => setPicking(false));
 
 // What `doc` holds that is never text the page shows: source the browser runs or keeps aside.
 const NEVER_SHOWN = "script, style, noscript, template";

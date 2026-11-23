@@ -8,9 +8,7 @@ import getpass
 import html
 import http.client
 import json
-import os
 import re
-import shutil
 import subprocess
 import sys
 import tempfile
@@ -25,6 +23,9 @@ from urllib.parse import SplitResult, urlsplit
 import host_platform
 
 ROOT = Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(ROOT / "lib"))  # link-ok: lib/ owns the per-platform Tailscale lookup
+import tailscale  # noqa: E402
+
 ALIAS = "pi-400"
 INCLUDE = "Include ~/.ssh/dt-remote/ssh_config"
 WINDOWS_INCLUDE = "Include dt-remote/ssh_config"
@@ -64,13 +65,11 @@ def parser() -> argparse.ArgumentParser:
     return result
 
 
-def tailscale_json(*args: str, windows: bool = False) -> dict[str, Any]:
-    command = "tailscale.exe" if windows or sys.platform == "win32" else "tailscale"
-    env = None
-    if sys.platform == "darwin":
-        command = shutil.which(command) or "/Applications/Tailscale.app/Contents/MacOS/Tailscale"
-        env = {**os.environ, "TAILSCALE_BE_CLI": "1"}
-    return json.loads(subprocess.check_output([command, *args], timeout=5, env=env))
+def required(answer: dict[str, Any] | str) -> dict[str, Any]:
+    """lib/tailscale.py answers a failure with its reason; dt remote cannot go on without the answer."""
+    if isinstance(answer, str):
+        raise ValueError(answer)
+    return answer
 
 
 def known_hosts(status: dict[str, Any], host: str) -> str:
@@ -129,7 +128,7 @@ def reset_windows_acl(state: Path) -> None:
 
 
 def prepare(profile: Profile, state: Path, here: str) -> None:
-    status = tailscale_json("status", "--json", windows=here == "wsl")
+    status = required(tailscale.status())
     host = resolve(profile, status)
     if here == "windows":
         state.mkdir(parents=True, exist_ok=True)
@@ -139,7 +138,7 @@ def prepare(profile: Profile, state: Path, here: str) -> None:
     write_config(state / "ssh_config", ssh_config(profile, host, state))
     if here == "windows":
         reset_windows_acl(state)
-    if here in {"mac", "windows", "wsl"}:
+    if here in {"mac", "linux", "windows", "wsl"}:
         include = WINDOWS_INCLUDE if here == "windows" else INCLUDE
         config = state.parent / "config"
         text = config.read_text(encoding="utf-8") if config.exists() else ""
@@ -326,10 +325,10 @@ def check_board(profile: Profile, url: str) -> None:
 
 
 def serve(profile: Profile) -> None:
-    status = tailscale_json("status", "--json")
+    status = required(tailscale.status())
     if short_name(status["Self"]["DNSName"]) != short_name(profile.host) or getpass.getuser() != profile.user:
         raise ValueError(f"run --serve on {profile.host} as {profile.user}")
-    if not tailscale_json("debug", "prefs").get("RunSSH"):
+    if not required(tailscale.ask("debug", "prefs")).get("RunSSH"):
         subprocess.run(["sudo", "tailscale", "set", "--ssh=true"], check=True, timeout=60)
     print(f"{profile.host}: Tailscale SSH is on. Run av board here and dt remote on the browser machine.")
 

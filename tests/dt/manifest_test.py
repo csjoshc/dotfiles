@@ -60,6 +60,7 @@ def test_runtime_files_a_component_ships_or_runs_are_owned_by_it():
         assert (ROOT / rel).exists(), rel
         assert dt_core.owned_files([rel], by_id[cid]["owns"]), f"{cid} does not own {rel}"
 
+    assert_owned("av-runtime", "av/client/capture.js")
     conf = (ROOT / "wezterm/tmux/tmux.conf").read_text()
     wsl_run = set(re.findall(r'BOOTSTRAP_WSL/([\w.-]+)', conf))
     assert len(wsl_run) >= 5
@@ -138,7 +139,7 @@ def test_no_hint_or_title_sends_the_user_to_a_bootstrap_script():
 
 
 def test_linux_host_rows_are_read_only():
-    ids = {"linux-host", "linux-paseo", "linux-rex", "linux-tailscale"}
+    ids = {"linux-deadman", "linux-host", "linux-paseo", "linux-rex", "linux-tailscale", "linux-watchdog"}
     rows = {row["id"]: row for row in manifest()["components"] if row["id"] in ids}
     assert rows.keys() == ids
     for row in rows.values():
