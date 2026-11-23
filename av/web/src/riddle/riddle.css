@@ -4,6 +4,9 @@
 body.av-riddle {
   position: relative;
   margin: 0;
+  /* Dim words that still read: the shell's dim on its light ground is under 4.5:1, so it is drawn
+     nearer the text's own colour. */
+  --rd-dim: color-mix(in srgb, var(--dim) 55%, var(--fg));
 }
 
 /* The note's column. The bar is fixed at the bottom, so the page ends with room for it. */
@@ -21,7 +24,9 @@ body.av-riddle {
   pointer-events: none;
 }
 
-/* The setup bar stays in view above the note. */
+/* The setup bar stays in view above the note. It is sticky in the page's own box, so the cards view
+   keeps that box as long as its column of cards: beside a short note the bar would else leave with
+   the box. The setup view says how tall the bar is, for what is scrolled into view under it. */
 #rd-setup {
   position: sticky;
   top: 0;

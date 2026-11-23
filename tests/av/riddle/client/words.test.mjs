@@ -1,5 +1,6 @@
-// Every sentence av says on a riddle note's page, word for word: a view holds none of its own, so
-// what is pinned here is what the owner reads.
+// The sentences of words.js, word for word: those more than one view of a riddle note's page says,
+// or that name a state of the page. What is pinned here is what the owner reads. A view's own
+// control names are constants of the view, and its component test pins them.
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 
@@ -83,6 +84,13 @@ describe("the words of the page", () => {
     assert.equal(words.sent(2, null), "Sent 2.");
   });
 
+  it("says of a full turn that was sent that the text in the field was left out", () => {
+    const left = "The text in the field was left out: add it now.";
+    assert.equal(words.sentWithout(50, true), `Sent 50. riddle answers at its next turn. ${left}`);
+    assert.equal(words.sentWithout(50, false), `Filed 50. No agent has this note open; it is answered when one does. ${left}`);
+    assert.equal(words.sentWithout(2, null), `Sent 2. ${left}`);
+  });
+
   it("says who answers, for the setup bar", () => {
     assert.equal(words.answers(true), "Answers: at the agent's next turn");
     assert.equal(words.answers(false), "Answers: no agent has this note open");
@@ -95,13 +103,40 @@ describe("the words of the page", () => {
     assert.equal(words.stepOf(1, 1), "Step 1 of 1");
   });
 
-  it("says what went wrong or changed, for the bar's two lines", () => {
+  it("says in the margin that a thought was dismissed", () => {
     assert.equal(words.dismissed(), "Dismissed.");
+  });
+
+  it("says what went wrong or changed, for the bar's two lines", () => {
     assert.equal(words.full(50), "This turn is full: it holds 50 drafts. Send them or remove one, then add this one.");
     assert.equal(words.unanswered(), "No answer came. Your drafts are kept: send again, and nothing is filed twice.");
     assert.equal(words.targetGone(), "The thought you were replying to is gone. Your next message is on the whole note.");
     assert.equal(words.textOver(10000), "This message is over 10,000 characters. Shorten it.");
     assert.equal(words.quoteOver(3000), "This passage is over 3,000 characters. Select less.");
+  });
+
+  it("counts the thoughts riddle answered outside the window, one or many", () => {
+    assert.equal(words.fresh(1), "1 new thought");
+    assert.equal(words.fresh(2), "2 new thoughts");
+    assert.equal(words.fresh(3), "3 new thoughts");
+    assert.equal(words.fresh(1200), "1,200 new thoughts");
+  });
+
+  it("says that a press on a thought got no answer, in words of its own and none of Send's", () => {
+    assert.equal(words.pressUnanswered(), "No answer came. If the thought is as it was, press again.");
+    assert.ok(!/draft|send|filed/i.test(words.pressUnanswered()));
+    // Each of the three says first what happened, in the same words.
+    for (const said of [words.unanswered(), words.pressUnanswered(), words.unread()]) assert.ok(said.startsWith("No answer came. "), said);
+  });
+
+  it("says that a copy got no answer, in words of its own and none of Send's", () => {
+    assert.equal(words.copyUnanswered(), "No answer came, so nothing was copied. Try again.");
+    assert.ok(!/draft|send|filed/i.test(words.copyUnanswered()));
+  });
+
+  it("says in the margin that the thoughts could not be read, in words of its own and none of Send's", () => {
+    assert.equal(words.unread(), "No answer came. This note's thoughts could not be read: the page tries again, or reload it.");
+    assert.ok(!/draft|send/i.test(words.unread()));
   });
 
   it("says how to use the page in one sentence of 15 to 25 words", () => {
@@ -121,12 +156,25 @@ describe("the words of the page", () => {
       assert.ok(typeof section.text === "string" && section.text.endsWith("."), section.title);
     }
     const text = Object.fromEntries(sections.map((one) => [one.title, one.text]));
-    assert.equal(text.Keys, "Press / to go to the field in the bar. Cmd or Ctrl with Enter sends. Esc closes the menu.");
+    // The keys are all there: those of the note, of the field and back from it, of Send, and of the menu.
+    assert.equal(text.Keys, [
+      "With the keyboard, Tab to the note, move between passages with the arrow keys, and press Enter for the calls.",
+      "Press / to go to the field in the bar, and Esc to go back to where you were.",
+      "Cmd or Ctrl with Enter sends.",
+      "Esc closes the menu.",
+    ].join(" "));
     // Each call of the menu is named as its button names it, and so is every setup value.
     for (const label of ["Riddle this", "Ask", "Draw", "Add", "Send"]) assert.ok(text.Calls.includes(label), label);
     for (const label of ["Reply", "Resolve", "Reopen", "Dismiss", "Show passage"]) assert.ok(text.Thoughts.includes(label), label);
+    // The bar's line for the thoughts answered out of view is named in the words the bar shows.
+    assert.ok(text.Thoughts.endsWith("When riddle answers out of view, the bar says “1 new thought”, and its Show goes to it."));
     for (const label of ["Goal", "Tell", "Persona", "Voice", "Speaks up"]) assert.ok(text.Setup.includes(label), label);
     assert.ok(text.Drawings.includes("Back") && text.Drawings.includes("Next"));
     assert.ok(text.Export.includes("Markdown"));
+    // Each section stays short enough to read at a glance.
+    for (const section of sections) {
+      const count = section.text.split(/\s+/).length;
+      assert.ok(count <= 120, `${section.title}: ${count} words`);
+    }
   });
 });

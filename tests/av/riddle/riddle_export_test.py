@@ -103,6 +103,13 @@ def test_each_mark_is_written_so_it_shows_as_text(text: str, written: str) -> No
     )
 
 
+def test_the_text_that_stood_before_a_quote_is_not_exported():
+    # A thought keeps it to tell two places of the same words apart on the page: it is no word of the thought.
+    with_it = [{**THOUGHTS[0], "prefix": "<b>Before</b> the words, "}, THOUGHTS[1]]
+    assert export.markdown(NOTE, with_it, True) == export.markdown(NOTE, THOUGHTS, True)
+    assert "Before" not in export.markdown(NOTE, with_it, True)
+
+
 def test_a_dismissed_thought_is_left_out():
     thoughts: list[dict] = [
         {"id": 1, "quote": "old words", "lines": "1", "state": "dismissed",

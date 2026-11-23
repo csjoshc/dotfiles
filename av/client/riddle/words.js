@@ -1,5 +1,7 @@
-// Every sentence av says on a riddle note's page, each made from what the page holds. A view writes
-// no sentence of its own, so a wording is changed here alone and a test reads it word for word.
+// The sentences av says on a riddle note's page that more than one view says, or that name a state
+// of the page: what a card is in, what a turn came to, what went wrong. Each is made from what the
+// page holds, so such a wording is changed here alone and a test reads it word for word. The names
+// of a view's own controls, and what only that view says, are constants at the top of its file.
 // These are av's words. A line of riddle's or of the owner's reaches the page as the text it is and
 // is never put into one of these, but for a quote, which is shown inside quotation marks.
 // It touches no page and imports nothing.
@@ -60,6 +62,11 @@ export function sent(count, agentConnected) {
   return agentConnected ? `Sent ${count}. riddle answers at its next turn.` : `Sent ${count}.`;
 }
 
+/** What a full turn that was filed says: it went without the text typed, which is still in the field and has room now. */
+export function sentWithout(count, agentConnected) {
+  return `${sent(count, agentConnected)} The text in the field was left out: add it now.`;
+}
+
 /** Who answers, for the setup bar: "" while the page does not know. */
 export function answers(agentConnected) {
   if (agentConnected === true) return "Answers: at the agent's next turn";
@@ -71,7 +78,7 @@ export function stepOf(step, count) {
   return `Step ${step} of ${count}`;
 }
 
-/** What the page says after a thought is dismissed. */
+/** What the margin says after a thought is dismissed, beside the Undo of it. The bar's status says nothing of it. */
 export function dismissed() {
   return "Dismissed.";
 }
@@ -86,9 +93,29 @@ export function unanswered() {
   return "No answer came. Your drafts are kept: send again, and nothing is filed twice.";
 }
 
+/** What a press on a thought says when no answer came. The press may have reached the note all the same, and the thought then shows it. */
+export function pressUnanswered() {
+  return "No answer came. If the thought is as it was, press again.";
+}
+
+/** What a copy of the note says when the export got no answer: nothing is on the clipboard, and no draft is spoken of. */
+export function copyUnanswered() {
+  return "No answer came, so nothing was copied. Try again.";
+}
+
+/** What the margin says when the page's read of the thoughts got no answer. The page makes that read again by itself. */
+export function unread() {
+  return "No answer came. This note's thoughts could not be read: the page tries again, or reload it.";
+}
+
 /** What the bar says when the thought it pointed at is gone or dismissed. */
 export function targetGone() {
   return "The thought you were replying to is gone. Your next message is on the whole note.";
+}
+
+/** What the bar says of the thoughts riddle answered outside the window: how many the owner has not seen yet. */
+export function fresh(count) {
+  return count === 1 ? "1 new thought" : `${counted(count)} new thoughts`;
 }
 
 /** Why av would refuse a draft's text. */
@@ -130,6 +157,7 @@ export function helpSections() {
       "Resolve folds a card you are done with, and Reopen unfolds it.",
       "Dismiss takes a card away, and Undo or Restore brings it back.",
       "A card says when it is waiting for riddle, and when its words are no longer in the note.",
+      `When riddle answers out of view, the bar says “${fresh(1)}”, and its Show goes to it.`,
     ),
     section(
       "Setup",
@@ -155,7 +183,8 @@ export function helpSections() {
     ),
     section(
       "Keys",
-      "Press / to go to the field in the bar.",
+      "With the keyboard, Tab to the note, move between passages with the arrow keys, and press Enter for the calls.",
+      "Press / to go to the field in the bar, and Esc to go back to where you were.",
       "Cmd or Ctrl with Enter sends.",
       "Esc closes the menu.",
     ),
