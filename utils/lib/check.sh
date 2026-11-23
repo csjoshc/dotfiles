@@ -36,8 +36,8 @@ mcp_scoped_configs() {
 . "$REPO/utils/lib/links.sh"
 . "$REPO/utils/lib/status.sh"
 
-names="base-links linux-base linux-host linux-paseo linux-paseo-installed linux-rex linux-rex-installed linux-tailscale linux-tailscale-installed wsl-base wsl-packages platform-links wezterm-shadow brew brew-shadow wezterm-build omp local-llm local-llm-installed rex rex-installed guard mwg gh-guard defaults packs vaults secrets skills app <bundle> login-home"
-usage() { echo "usage: utils/lib/check.sh <$names>" >&2; exit 2; }
+names="base-links linux-base linux-host linux-paseo linux-paseo-installed linux-rex linux-rex-installed linux-tailscale linux-tailscale-installed wsl-base wsl-packages wezterm-shadow brew brew-shadow wezterm-build omp local-llm local-llm-installed rex rex-installed guard mwg gh-guard defaults packs vaults secrets skills app <bundle> login-home"
+usage() { echo "usage: utils/lib/check.sh <$names platform-links>" >&2; exit 2; }
 [[ $# -ge 1 ]] || usage
 
 # platform-links is one name for the platform's own links check, so a component that lists every
