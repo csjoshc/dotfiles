@@ -16,7 +16,7 @@ NATIVE_DEADMAN_FILES=(
   "config/systemd/zram-generator.conf.d/$NATIVE_DEADMAN.conf|/etc/systemd/zram-generator.conf.d/$NATIVE_DEADMAN.conf|sudo systemctl daemon-reload && sudo systemctl restart systemd-zram-setup@zram0.service|the restart empties the device first, so what was swapped out returns to RAM"
   "config/systemd/system/user-.slice.d/$NATIVE_DEADMAN.conf|/etc/systemd/system/user-.slice.d/$NATIVE_DEADMAN.conf|sudo systemctl daemon-reload|"
   "config/apt/apt.conf.d/52$NATIVE_DEADMAN|/etc/apt/apt.conf.d/52$NATIVE_DEADMAN||"
-  "config/systemd/system.conf.d/$NATIVE_DEADMAN.conf|/etc/systemd/system.conf.d/$NATIVE_DEADMAN.conf|sudo systemctl daemon-reexec|"
+  "config/systemd/system.conf.d/$NATIVE_DEADMAN.conf|/etc/systemd/system.conf.d/$NATIVE_DEADMAN.conf|sudo systemctl daemon-reexec|only at the board after drill step 7, never over the tailnet"
 )
 
 native_paseo_installed() {
@@ -135,17 +135,23 @@ native_watchdog_installed() {
 # Root uses the installed copy, never the checkout: a pull leaves it stale until it is installed again.
 # $1 is the options of the install command that repairs it.
 native_root_copy_status() {
-  local options=$1 source=$2 copy=$3 after=${4:-} problem="is not a copy of $2"
+  local options=$1 source=$2 copy=$3 after=${4:-} prefix=${5:-run} metadata problem="is not a copy of $2"
   # cmp follows a link, and a link into the checkout is a file the login account can write.
   if [[ -L $copy ]]; then
     problem='is a link, and root must use a copy the login account cannot write'
   elif [[ -f $copy ]] && cmp -s -- "$REPO/$source" "$copy"; then
-    local mode=${options##* }
-    [[ $(stat -c %u:%a -- "$copy") == "0:${mode#0}" ]] && return 0
-    problem="must be owned by root with mode $mode"
+    metadata=$(stat -c '%u:%a' -- "$copy") || metadata=
+    if [[ $metadata =~ ^0:([0-7]{1,4})$ ]] && (( (8#${BASH_REMATCH[1]} & 022) == 0 )); then
+      if [[ $options != '-m 0755' ]] || (( (8#${BASH_REMATCH[1]} & 0100) != 0 )); then
+        return 0
+      fi
+      problem='must be executable by root'
+    else
+      problem='must be owned by root and not writable by group or others'
+    fi
   fi
-  printf 'DRIFT    %s %s; run sudo install %s %s %s%s\n' \
-    "$copy" "$problem" "$options" "$REPO/$source" "$copy" "$after"
+  printf 'DRIFT    %s %s; %s sudo install %s %s %s%s\n' \
+    "$copy" "$problem" "$prefix" "$options" "$REPO/$source" "$copy" "$after"
   return 1
 }
 
@@ -180,7 +186,7 @@ native_deadman_zram_generator() {
   return 1
 }
 
-# What an installed file must have changed on the running system; $2 is the command that applies it.
+# What an installed file must have changed on the running system; $2 is the repair instruction, including any safety condition.
 native_deadman_effect() {
   local source=$1 apply=$2 root=${LINUX_ROOT:-} value other slice missing=
   case $source in
@@ -188,7 +194,7 @@ native_deadman_effect() {
       value=$(systemctl show -p RuntimeWatchdogUSec --value 2>/dev/null) || value=
       case $value in
         ''|0|infinity)
-          printf 'DRIFT    PID 1 pings no hardware watchdog (RuntimeWatchdogUSec=%s); run %s\n' "${value:-unknown}" "$apply"
+          printf 'DRIFT    PID 1 pings no hardware watchdog (RuntimeWatchdogUSec=%s); %s\n' "${value:-unknown}" "$apply"
           return 1
           ;;
       esac
@@ -209,13 +215,13 @@ native_deadman_effect() {
       [[ -r $root/proc/sys/kernel/panic ]] && read -r value < "$root/proc/sys/kernel/panic"
       [[ -r $root/proc/sys/kernel/panic_on_oops ]] && read -r other < "$root/proc/sys/kernel/panic_on_oops"
       [[ $value =~ ^[1-9][0-9]*$ && $other == 1 ]] && return 0
-      printf 'DRIFT    a kernel panic or oops does not reboot this machine (kernel.panic=%s, kernel.panic_on_oops=%s); run %s\n' \
+      printf 'DRIFT    a kernel panic or oops does not reboot this machine (kernel.panic=%s, kernel.panic_on_oops=%s); %s\n' \
         "${value:-unknown}" "${other:-unknown}" "$apply"
       ;;
     */zram-generator.conf.d/*)
       native_deadman_zram_generator || return 1
       grep -q '^/dev/zram0[[:space:]]' "$root/proc/swaps" 2>/dev/null && return 0
-      printf 'DRIFT    /dev/zram0 is not active swap; run %s\n' "$apply"
+      printf 'DRIFT    /dev/zram0 is not active swap; %s\n' "$apply"
       ;;
     */user-.slice.d/*)
       # The cgroup, not what systemd was told: a kernel without the memory controller has no such file.
@@ -232,7 +238,7 @@ native_deadman_effect() {
           "${slice##*/}"
         return 1
       fi
-      printf 'DRIFT    %s has no memory cap (memory.max=%s, memory.swap.max=%s); run %s\n' \
+      printf 'DRIFT    %s has no memory cap (memory.max=%s, memory.swap.max=%s); %s\n' \
         "${slice##*/}" "$value" "${other:-unknown}" "$apply"
       ;;
     */apt.conf.d/*)
@@ -273,20 +279,20 @@ native_deadman_key_status() {
 
 native_deadman_status() {
   native_has_systemd || return 0
-  local entry source copy apply note failed=0
+  local entry source copy apply note prefix failed=0
   for entry in "${NATIVE_DEADMAN_FILES[@]}"; do
     IFS='|' read -r source copy apply note <<< "$entry"
     copy=${LINUX_ROOT:-}$copy
-    apply+=${note:+ ($note)}
+    prefix="${note:+$note; }run"
     if [[ ! -e $copy && ! -L $copy ]]; then
       failed=1
       # The package comes first: until it is installed, the unit the zram repair restarts does not exist.
       [[ $source == */zram-generator.conf.d/* ]] && ! native_deadman_zram_generator && continue
-      printf 'MISSING  %s; run sudo install -D -m 0644 %s %s%s\n' "$copy" "$REPO/$source" "$copy" "${apply:+ && $apply}"
-    elif ! native_root_copy_status '-D -m 0644' "$source" "$copy" "${apply:+ && $apply}"; then
+      printf 'MISSING  %s; %s sudo install -D -m 0644 %s %s%s\n' "$copy" "$prefix" "$REPO/$source" "$copy" "${apply:+ && $apply}"
+    elif ! native_root_copy_status '-D -m 0644' "$source" "$copy" "${apply:+ && $apply}" "$prefix"; then
       failed=1
     else
-      native_deadman_effect "$source" "$apply" || failed=1
+      native_deadman_effect "$source" "$prefix $apply" || failed=1
     fi
   done
   native_deadman_key_status || failed=1

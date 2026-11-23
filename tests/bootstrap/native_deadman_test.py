@@ -17,8 +17,9 @@ SLICE = f"config/systemd/system/user-.slice.d/{NAME}.conf"
 APT = f"config/apt/apt.conf.d/52{NAME}"
 WATCHDOG = f"config/systemd/system.conf.d/{NAME}.conf"
 RELOAD = "sudo systemctl daemon-reload"
-ZRAM_RESTART = (f"{RELOAD} && sudo systemctl restart systemd-zram-setup@zram0.service "
-                "(the restart empties the device first, so what was swapped out returns to RAM)")
+ZRAM_RESTART = f"{RELOAD} && sudo systemctl restart systemd-zram-setup@zram0.service"
+ZRAM_NOTE = "the restart empties the device first, so what was swapped out returns to RAM; "
+BOARD_NOTE = "only at the board after drill step 7, never over the tailnet; "
 # Each repo file, in install order: the root-owned copy on the host, and what puts the copy into effect.
 FILES = {
     PANIC: (f"etc/sysctl.d/90-{NAME}.conf", "sudo sysctl --system"),
@@ -95,12 +96,21 @@ echo '{{"BackendState":"Running","Self":{self_status}}}'""")
 
     def repair(self, source: str) -> str:
         after = FILES[source][1]
-        return f"run sudo install -D -m 0644 {REPO}/{source} {self.copy(source)}{after and ' && ' + after}"
+        note = {ZRAM: ZRAM_NOTE, WATCHDOG: BOARD_NOTE}.get(source, "")
+        return f"{note}run sudo install -D -m 0644 {REPO}/{source} {self.copy(source)}{after and ' && ' + after}"
 
 
 @pytest.fixture
 def host(tmp_path: Path) -> Deadman:
     return Deadman(tmp_path)
+
+
+def test_printed_zram_repair_is_a_shell_command(host: Deadman) -> None:
+    host.file("proc/swaps", SWAPS)
+    result = host.run("linux-deadman")
+    command = result.stdout.split("; run ", 1)[1]
+    assert "restart systemd-zram-setup@zram0.service" in command
+    subprocess.run(["bash", "-n"], input=command, text=True, check=True)
 
 
 def test_row_is_silent_with_every_file_installed_and_in_effect(host: Deadman) -> None:
@@ -136,16 +146,15 @@ def test_a_half_applied_host_lists_every_file_that_is_left_in_install_order(host
     etc = f"{host.root}/etc"
     assert (result.returncode, result.stderr) == (1, "")
     assert result.stdout.splitlines() == [
-        f"MISSING  {etc}/systemd/zram-generator.conf.d/{NAME}.conf; run sudo install -D -m 0644 "
+        f"MISSING  {etc}/systemd/zram-generator.conf.d/{NAME}.conf; {ZRAM_NOTE}run sudo install -D -m 0644 "
         f"{REPO}/config/systemd/zram-generator.conf.d/{NAME}.conf {etc}/systemd/zram-generator.conf.d/{NAME}.conf "
-        "&& sudo systemctl daemon-reload && sudo systemctl restart systemd-zram-setup@zram0.service "
-        "(the restart empties the device first, so what was swapped out returns to RAM)",
+        "&& sudo systemctl daemon-reload && sudo systemctl restart systemd-zram-setup@zram0.service",
         f"MISSING  {etc}/systemd/system/user-.slice.d/{NAME}.conf; run sudo install -D -m 0644 "
         f"{REPO}/config/systemd/system/user-.slice.d/{NAME}.conf {etc}/systemd/system/user-.slice.d/{NAME}.conf "
         "&& sudo systemctl daemon-reload",
         f"MISSING  {etc}/apt/apt.conf.d/52{NAME}; run sudo install -D -m 0644 "
         f"{REPO}/config/apt/apt.conf.d/52{NAME} {etc}/apt/apt.conf.d/52{NAME}",
-        f"MISSING  {etc}/systemd/system.conf.d/{NAME}.conf; run sudo install -D -m 0644 "
+        f"MISSING  {etc}/systemd/system.conf.d/{NAME}.conf; {BOARD_NOTE}run sudo install -D -m 0644 "
         f"{REPO}/config/systemd/system.conf.d/{NAME}.conf {etc}/systemd/system.conf.d/{NAME}.conf "
         "&& sudo systemctl daemon-reexec",
     ]
@@ -190,19 +199,28 @@ def test_row_names_a_copy_that_is_a_link(host: Deadman, source: str, dangling: b
            f"{host.repair(source)}\n", "")
 
 
+@pytest.mark.parametrize("metadata", ["1000:644", "0:664", "0:646"])
+def test_writable_or_non_root_copy_is_not_healthy(host: Deadman, metadata: str) -> None:
+    copy = host.copy(PANIC)
+    host.command("stat", f'test "$4" != "{copy}" && echo 0:644 || echo {metadata}')
+    result = host.run("linux-deadman")
+    assert result.returncode == 1
+    assert str(copy) in result.stdout and host.repair(PANIC) in result.stdout
+
+
 def no_watchdog_interval(host: Deadman) -> str:
     host.system(watchdog="0")
-    return "DRIFT    PID 1 pings no hardware watchdog (RuntimeWatchdogUSec=0); run sudo systemctl daemon-reexec"
+    return f"DRIFT    PID 1 pings no hardware watchdog (RuntimeWatchdogUSec=0); {BOARD_NOTE}run sudo systemctl daemon-reexec"
 
 
 def empty_watchdog_interval(host: Deadman) -> str:
     host.system(watchdog="")
-    return "DRIFT    PID 1 pings no hardware watchdog (RuntimeWatchdogUSec=unknown); run sudo systemctl daemon-reexec"
+    return f"DRIFT    PID 1 pings no hardware watchdog (RuntimeWatchdogUSec=unknown); {BOARD_NOTE}run sudo systemctl daemon-reexec"
 
 
 def systemctl_does_not_answer(host: Deadman) -> str:
     host.command("systemctl", "echo 'Failed to connect to bus' >&2; exit 1")
-    return "DRIFT    PID 1 pings no hardware watchdog (RuntimeWatchdogUSec=unknown); run sudo systemctl daemon-reexec"
+    return f"DRIFT    PID 1 pings no hardware watchdog (RuntimeWatchdogUSec=unknown); {BOARD_NOTE}run sudo systemctl daemon-reexec"
 
 
 def no_watchdog_device(host: Deadman) -> str:
@@ -237,17 +255,17 @@ def no_zram_generator(host: Deadman) -> str:
 
 def no_zram_swap(host: Deadman) -> str:
     host.file("proc/swaps", SWAPS + "/swapfile file 1048572 0 -2\n")
-    return f"DRIFT    /dev/zram0 is not active swap; run {ZRAM_RESTART}"
+    return f"DRIFT    /dev/zram0 is not active swap; {ZRAM_NOTE}run {ZRAM_RESTART}"
 
 
 def swap_on_another_zram_device(host: Deadman) -> str:
     host.file("proc/swaps", SWAPS + "/dev/zram01 partition 1939452 0 100\n")
-    return f"DRIFT    /dev/zram0 is not active swap; run {ZRAM_RESTART}"
+    return f"DRIFT    /dev/zram0 is not active swap; {ZRAM_NOTE}run {ZRAM_RESTART}"
 
 
 def swap_on_a_file_named_like_the_device(host: Deadman) -> str:
     host.file("proc/swaps", SWAPS + "/srv/dev/zram0 file 1939452 0 -2\n")
-    return f"DRIFT    /dev/zram0 is not active swap; run {ZRAM_RESTART}"
+    return f"DRIFT    /dev/zram0 is not active swap; {ZRAM_NOTE}run {ZRAM_RESTART}"
 
 
 def no_memory_cap(host: Deadman) -> str:
