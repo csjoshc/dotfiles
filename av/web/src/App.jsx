@@ -42,6 +42,8 @@ const TESTED = new URLSearchParams(location.hash.slice(1)).has("test");
 const OPENED = "avDrawerOpened";
 // How often the time the filters read moves on.
 const MINUTE = 60_000;
+/** How long a failed board.json read waits before it is tried again. */
+const RETRY_MS = 5_000;
 
 /** What an address shows of a state: its fragment, and the two things a change of which Back undoes. */
 const shownBy = (state) => ({
@@ -163,6 +165,11 @@ function Board() {
     );
   }, []);
   useEffect(fetchBoard, [fetchBoard]);
+  useEffect(() => {
+    if (load !== "failed") return;
+    const timer = setTimeout(fetchBoard, RETRY_MS);
+    return () => clearTimeout(timer);
+  }, [load, fetchBoard]);
 
   useEffect(() => {
     // The build this page is of, read once: "" when it cannot be read.
@@ -215,6 +222,11 @@ function Board() {
             Reconnecting… What the board shows may be out of date.
           </p>
         )}
+        {load === "failed" && repos.length > 0 && (
+          <p id="board-read" className="board-notice">
+            The board's full read failed — it is tried again.
+          </p>
+        )}
         {stale && (
           <p id="board-stale" className="board-notice">
             A newer board has been built.
@@ -230,7 +242,7 @@ function Board() {
             <p id="board-loading" className="board-state" role="status">
               Loading the board…
             </p>
-          ) : load === "failed" ? (
+          ) : load === "failed" && repos.length === 0 ? (
             <p id="board-load-error" className="board-state" role="alert">
               The board could not be loaded.
               <button type="button" onClick={fetchBoard}>

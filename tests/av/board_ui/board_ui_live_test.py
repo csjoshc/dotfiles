@@ -290,22 +290,24 @@ def test_a_late_board_json_never_undoes_a_live_change(board_at, monkeypatch):
     assert title in _text(page, f"card-{changed['short']}")
 
 
-def test_a_failed_load_offers_retry(board_at, monkeypatch):
+def test_a_failed_read_retries_behind_the_streamed_board(board_at, monkeypatch):
     real = shell._BOARD_GETS["board.json"]
     monkeypatch.setitem(
         shell._BOARD_GETS, "board.json", lambda handler, *rest: handler._reject(500, "the tracker is away")
     )
     page, _ = board_at()
     tasks = _tasks()
-    wait_for(lambda: _there(page, "board-load-error"), "the board to say it could not load")
-    assert "could not be loaded" in _text(page, "board-load-error")
-    assert _js(page, "document.querySelector('#board-load-error button').textContent") == "Retry"
-    assert _shown(page, "card", tasks) == []
+    # board.json fails, but the stream's snapshot holds the board: the cards show, beside a notice
+    # that the full read failed and is tried again.
+    _loaded(page, tasks)
+    wait_for(lambda: _there(page, "board-read"), "the page to note the failed read")
+    assert "full read failed" in _text(page, "board-read")
+    assert not _there(page, "board-load-error")
 
     monkeypatch.setitem(shell._BOARD_GETS, "board.json", real)  # the server answers again
-    page("click", "#board-load-error button")
-    _loaded(page, tasks)
+    wait_for(lambda: not _there(page, "board-read"), "the retry to clear the notice", 15)
     assert not _there(page, "board-load-error")
+    _loaded(page, tasks)
 
 
 def test_a_board_with_no_repo_says_how_to_add_one(board_at, seeded):
