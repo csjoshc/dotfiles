@@ -255,6 +255,50 @@ def test_a_body_that_comes_within_the_limit_is_read(world, monkeypatch):
     assert wrong(read(raw), 200) == "" and common.theme() == "dark"
 
 
+def _cut_after(port: int, sent: bytes, drip: bytes = b"") -> float:
+    """Seconds until a listener closes a connection that sent `sent` and then holds it, sending `drip`
+    every 20 ms when one is given. Fails when it is still open after WAIT."""
+    began = time.monotonic()
+    with socket.create_connection((core.HOST, port), timeout=WAIT) as conn:
+        conn.sendall(sent)
+        conn.settimeout(0.02 if drip else WAIT)
+        while time.monotonic() - began < WAIT:
+            try:
+                if drip:
+                    conn.sendall(drip)
+                if not conn.recv(65536):
+                    return time.monotonic() - began
+            except TimeoutError:
+                continue
+            except OSError:
+                return time.monotonic() - began
+    raise AssertionError(f"the connection was still open after {WAIT:g} s")
+
+
+def _no_flight() -> None:
+    end = time.monotonic() + 2
+    while common._FLYING and time.monotonic() < end:
+        time.sleep(0.005)
+    assert common._FLYING == 0
+
+
+@pytest.mark.parametrize("listener", ["api", "shell"])
+def test_a_head_that_never_ends_is_given_up_on(world, monkeypatch, listener):
+    # A restart waits for the requests in flight: a client that stops halfway through its head must
+    # not hold it for as long as it keeps the connection.
+    monkeypatch.setattr(common, "HEAD_WAIT", 0.2)
+    port = world.api if listener == "api" else world.shell
+    took = _cut_after(port, f"GET / HTTP/1.1\r\nHost: {core.HOST}:{port}\r\nAccept".encode())
+    assert took >= 0.2
+    _no_flight()
+
+
+@pytest.mark.xfail(strict=True, reason="the head's limit is per read: a client that sends a byte now and then renews it")
+def test_a_head_that_comes_a_byte_at_a_time_has_the_same_limit(world, monkeypatch):
+    monkeypatch.setattr(common, "HEAD_WAIT", 0.3)
+    _cut_after(world.api, f"GET / HTTP/1.1\r\nHost: {core.HOST}:{world.api}\r\nX-Slow: ".encode(), drip=b"a")
+
+
 def together(requests: list[Request]) -> list[Got]:
     """The answers to requests sent at the same moment, each on a thread of its own."""
     gate, got = threading.Barrier(len(requests)), [Got()] * len(requests)

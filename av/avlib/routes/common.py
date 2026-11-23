@@ -63,6 +63,9 @@ def _file_in(root: Path, rel: str) -> Path | None:
 BODY_CAP = 4 * kinds.TURN_CAP * kinds.TEXT_CAP * 2
 # Seconds the whole of a POST body is given to arrive, from when its head was read.
 BODY_WAIT = 10.0
+# Seconds each read of a request's head may wait, from its first byte: a client that stops halfway is
+# no longer in flight after it, so a restart does not wait on it.
+HEAD_WAIT = 10.0
 _BLOCK = 1 << 16  # bytes of a body asked of the connection at a time
 
 
@@ -195,6 +198,7 @@ class _Handler(BaseHTTPRequestHandler):
     that did not come."""
 
     _counted = False
+    _waited: float | None = None  # the connection's timeout outside the head's read
     _begun = False  # whether the head of an answer went out
 
     def log_message(self, *args: Any) -> None:
@@ -208,6 +212,10 @@ class _Handler(BaseHTTPRequestHandler):
         cast(io.BufferedReader, self.rfile).peek(1)
         self._counted = True
         _flight(1)
+        # The head is read under HEAD_WAIT: a read that times out ends the request in the base class,
+        # which closes the connection. `parse_request` puts the connection's own timeout back.
+        self._waited = self.connection.gettimeout()
+        self.connection.settimeout(HEAD_WAIT)
         try:
             super().handle_one_request()
         except ConnectionError:
@@ -219,7 +227,15 @@ class _Handler(BaseHTTPRequestHandler):
         except Exception:
             self._failed()
         finally:
+            self.connection.settimeout(self._waited)
             self._uncount()
+
+    def parse_request(self) -> bool:
+        # It reads the head's header lines. Once they are read, the route reads its body and writes
+        # its answer under the connection's own timeout, with BODY_WAIT for the body.
+        parsed = super().parse_request()
+        self.connection.settimeout(self._waited)
+        return parsed
 
     def _failed(self) -> None:
         """A route raised what it does not catch: it is said once in the log, with its trace, and answered
