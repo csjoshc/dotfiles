@@ -355,6 +355,23 @@ return { badBody: await run(400), forbidden: await run(403), missing: await run(
     assert out["missing"] == ["f" * 64, "e" * 64]
 
 
+def test_a_changed_save_after_a_lost_answer_posts_the_newly_drawn_revision(run_node):
+    posted = run_node(
+        PRELUDE
+        + """
+const page = await open();
+page.set(stateWith(REV, saving));
+page.requests[1].reject(new Error("connection lost"));
+await flush();
+const moved = "e".repeat(64);
+page.set(stateWith(moved, { ...saving, was: "Disk.", phase: "open" }));
+page.set(stateWith(moved, { ...saving, was: "Disk.", draft: "" }));
+return JSON.parse(page.requests[2].options.body);
+"""
+    )
+    assert posted == {"lines": "3", "was": "Disk.", "text": "", "rev": "e" * 64}
+
+
 def test_a_gone_box_forgets_its_revision(run_node):
     # red-first: exempt pins a rule the module already keeps (the kept revision is forgotten
     # when the box is gone); it is here so a change cannot drop it.
