@@ -9,7 +9,7 @@ import time
 from pathlib import Path
 
 import pytest
-from avlib import acp, act, board, core, deliver, kinds, passkey, server, threads
+from avlib import acp, act, board, core, deliver, kinds, passkey, server, threads, views
 from avlib.routes import board_posts
 from opened import open_page
 from server_support import CONFIRM, HEAD, STEP, Bd, Gh, board_page, call, comment, own_host, page
@@ -308,9 +308,9 @@ def test_merge_is_disabled_without_avs_runtime(servers, tmp_path, monkeypatch):
     status, _, body = page("POST", f"/p/{signed}/merge", confirmed, own_host(signed))
     assert (status, json.loads(body)) == (200, {"done": False, "said": f"Nothing merged: {reason}"})
     assert gh.merges() == []
-    # The board's own Merge button is disabled with it.
-    html = board.parts._merge_button("p-1", passkey.available())
-    assert " disabled " in html and f'title="{reason}"' in html.replace("&#x27;", "'")
+    # The board's own Merge action is disabled with it: collect puts passkey.available() in the data.
+    action = views._action({"id": "p-1"}, {"merge": passkey.available()}, "in_review", "merge", "merge")
+    assert action["disabled"] == reason
 
 
 # Reply and View changes, posted by a board's shell: its tracker, worktrees and agents are in memory (act_support's

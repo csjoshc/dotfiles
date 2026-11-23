@@ -152,9 +152,8 @@ LIVE_EVERY = 60.0
 
 def sweep_boards() -> list[Path]:
     """Refresh the board of each repo that has one among av's pages, as `av board` does: the sweep's
-    safe fixes, then the page, which reloads where it is open. The hub goes with them: its counts are
-    of what the round left, so it is written again while it is among av's pages. The projects
-    refreshed. A board whose own watcher runs keeps its pages and is looked at all the same (`_look`):
+    safe fixes, then the snapshot, which an open board collects again. The projects refreshed. A board
+    whose own watcher runs is left to it and is looked at all the same (`_look`):
     after a restart this server has read no board yet, so the minute round comes to none, and a task
     handed to a terminal there would be watched by no one. One that cannot be refreshed is said in the
     log, and the others still are."""
@@ -166,11 +165,6 @@ def sweep_boards() -> list[Path]:
             done.append(project)
         elif board.watch_running(project):
             _look(project)
-    if board.hub_page() is not None:
-        try:
-            board.write_hub()
-        except Exception as e:  # whatever it is, the next round writes it again
-            print(f"av: the hub was not refreshed: {e!r}", flush=True)
     return done
 
 

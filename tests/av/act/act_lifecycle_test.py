@@ -12,7 +12,7 @@ from typing import Any
 from unittest.mock import MagicMock
 
 import pytest
-from act_support import URL, Host, Tracker, git, meta, opened, owners_passkey, shown
+from act_support import URL, Host, Tracker, git, meta, opened, owners_passkey, shown, shown_view
 from avlib import acp, act, board, runs
 
 
@@ -76,8 +76,7 @@ def test_a_failed_start_shows_its_cause_and_try_again_starts_it_again(tracker: T
     # The worktree and the run stay, and the board says why the agent failed.
     assert list(host.worktrees) == [worktree] and meta(tracker, bead)["av_worktree"] == worktree
     assert "av_session" not in meta(tracker, bead) and shown(tracker.project, bead) == "failed"
-    html = board.page_path(tracker.project).read_text()
-    assert "Failed: Sign in to codex in a terminal, then try again." in html
+    assert shown_view(tracker.project, bead)["label"] == "Failed: Sign in to codex in a terminal, then try again."
     assert act.step(tracker.project, "try_again", bead).done
     agent = host.agent(bead)
     assert agent["worktree"] == worktree and agent["texts"][0].startswith(f"Task {bead}: one task")

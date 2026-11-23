@@ -84,7 +84,7 @@ def test_only_a_doc_page_loads_the_edit_client(servers, tmp_path, monkeypatch):
     dist = tmp_path / "web"
     manifest = dist / ".vite" / "manifest.json"
     manifest.parent.mkdir(parents=True)
-    manifest.write_text(json.dumps({"src/main.jsx": {"file": "assets/board.js"}}))
+    manifest.write_text(json.dumps({"src/main.jsx": {"file": "assets/index.js"}}))
     monkeypatch.setenv("AV_WEB_DIST", str(dist))
     board.write_hub()
     hub = open_page(board.hub_path())

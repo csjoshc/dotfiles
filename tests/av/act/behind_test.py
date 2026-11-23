@@ -13,7 +13,7 @@ from pathlib import Path
 
 import make_fixtures
 import pytest
-from act_support import HEAD, NOW, URL, Agents, Host, Tracker, opened
+from act_support import HEAD, NOW, URL, Agents, Host, Tracker, opened, shown_view
 from avlib import acp, act, board, codex, deliver, passkey, pulls, render, runs, threads
 from fake_bd import FakeBd
 
@@ -127,9 +127,9 @@ def test_a_merge_marks_a_stopped_task_behind(tracker: Tracker, host: Host, monke
     assert answer.done, answer.said
     assert mark(tracker, bead) == "7" and filed(tracker.project, bead) == []
     assert host.agents == {}
-    # Still Stopped, with the same actions: only its chip says more, on the page the merge wrote too.
+    # Still Stopped, with the same actions: only its chip says more, in the refresh the merge made too.
     assert shown(tracker, bead) == ("stopped", "Stopped, behind main", offered)
-    assert "Stopped, behind main" in board.page_path(tracker.project).read_text()
+    assert shown_view(tracker.project, bead)["label"] == "Stopped, behind main"
     assert answer.said.endswith(" Told 0 running tasks to update their branch; 1 stopped task shows Behind main.")
 
 

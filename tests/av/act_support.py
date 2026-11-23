@@ -8,7 +8,6 @@ The fixtures that hand these to an act test are in tests/av/act/conftest.py.
 
 import itertools
 import json
-import re
 import subprocess
 import sys
 import time
@@ -18,7 +17,7 @@ from pathlib import Path
 from typing import Any
 
 import pytest
-from avlib import acp, act, board, passkey, pulls, runs, terminal
+from avlib import acp, act, board, passkey, pulls, runs, terminal, views
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
@@ -29,6 +28,10 @@ sys.path.insert(0, str(Path(__file__).resolve().parent / "fixtures" / "webauthn"
 import make_fixtures
 
 NOW = datetime(2026, 11, 16, 12, 0, tzinfo=UTC)
+
+
+# The data the last refresh of each project's board read (`board.refresh`'s `seen`): what the board shows.
+_SEEN: dict[Path, dict] = {}
 
 
 class Tracker:
@@ -44,6 +47,9 @@ class Tracker:
         self.reads.append(args)
         return self.bd.answer(project, *args)
 
+    def saw(self, data: dict) -> None:
+        _SEEN[self.project] = data
+
     def refreshes(self) -> int:
         """How often the board was refreshed: each refresh asks what is ready, and nothing else does."""
         return self.reads.count(("ready", "--json"))
@@ -55,12 +61,16 @@ class Tracker:
         return status, self.says if status else self.bd.printed or f"did {argv[1]}"
 
 
+def shown_view(project: Path, bead: str) -> dict:
+    """The task as the board's client gets it (`views.task_view`), of what the last refresh read."""
+    data = _SEEN[project]
+    [issue] = [i for i in data["issues"] if i["id"] == bead]
+    return views.task_view(issue, data, "r")
+
+
 def shown(project: Path, bead: str) -> str:
-    """The state the project's board page gives a task, in its details."""
-    html = board.page_path(project).read_text()
-    detail = re.search(rf'<article class="orch-detail" id="b-{re.escape(bead)}".*?</article>', html, re.S)
-    assert detail is not None
-    return re.findall(r'data-state="([a-z_]+)"', detail[0])[0]
+    """The state the board gives a task."""
+    return shown_view(project, bead)["state"]
 
 
 HEAD = "5f2c1e0d9b8a7c6d5e4f3a2b1c0d9e8f7a6b5c4d"

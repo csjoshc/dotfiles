@@ -379,7 +379,7 @@ def cmd_board(args: argparse.Namespace) -> None:
     repo = show(path, args.agent)["id"].rpartition(".")[0]
     hub = board.hub_path()
     if not hub.exists():
-        # The hub's file is the one board's subject; `--all` rewrites it on every call.
+        # The hub's file is the one board's subject, a one-line record.
         board.write_hub()
     # Its page too, for `av message respond`.
     print(f"av: hub page {hub}", file=sys.stderr)
@@ -388,10 +388,9 @@ def cmd_board(args: argparse.Namespace) -> None:
 
 def open_hub(args: argparse.Namespace) -> None:
     """`av board --all`: the one board, whole, over every repo whose board is among av's pages. Its
-    subject is the file the hub writes, written now: each repo is read with the `bd` calls its own
-    board makes, and linked by the page that board already has — a new page for it would bind another
-    repo's board to this session. The page is kept at one address, so a link or a per-repo board's
-    redirect lands on the same page."""
+    subject is the hub's file, a one-line record (`board.write_hub`); the client reads each repo from
+    `board.json`. The page is kept at one address, so a link or a per-repo board's redirect lands on
+    the same page."""
     if not board.registered():
         die("no board is registered with av; run av board in a repo first")
     path = board.write_hub()

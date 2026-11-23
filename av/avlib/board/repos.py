@@ -1,22 +1,22 @@
-"""The repos av knows (`registered`) and the one board's page (`hub_page`, `_hub_url`, `write_hub`).
+"""The repos av knows (`registered`) and the one board's page (`hub_page`, `write_hub`).
 
 A repo's own board page row is the one record that av knows it: its page id is the repo's key on the
 one board — what `board.json`, a post's `repo` and a `#repo=` filter name it by — and it is stable
 across restarts and handovers. The hub's file is the one board's subject; its page is kept at one
-address, so a link or a per-repo board's redirect lands on the same page. `write_hub` still writes
-the file's HTML until the HTML hub is retired. Of the board's modules it imports only paths, inputs
-and view.
+address, so a link or a per-repo board's redirect lands on the same page. Neither file holds the
+board: the client draws it from `board.json`, and each file is the one line `RECORD`, there because
+the page registry needs a file for each page. Of the board's modules it imports only paths.
 """
 
 from __future__ import annotations
 
-from datetime import UTC, datetime
 from pathlib import Path
 
-from avlib import content, registry, subjects
-from avlib.board.inputs import collect
-from avlib.board.paths import _DIR, hub_path, is_hub, is_page, page_path
-from avlib.board.view import hub
+from avlib import registry, subjects
+from avlib.board.paths import _DIR, hub_path, is_hub, is_page
+
+# What a board's page file and the hub's file hold: the page registry's subject, never a page.
+RECORD = "This file registers a page of av's one board, which av board opens; it holds no board.\n"
 
 
 def registered() -> dict[Path, str]:
@@ -43,23 +43,10 @@ def hub_page() -> str | None:
     return found
 
 
-def _hub_url() -> str:
-    """The one board's address, when its page — the hub's file's — is among av's pages: the link the
-    boards' pages carry back to it. "" when it is not."""
-    page_id = hub_page()
-    return content.page_url(page_id, str(hub_path())) if page_id else ""
-
-
 def write_hub() -> Path:
-    """`av board --all` without the opening: write the hub page — the one board's subject — over
-    every board among av's pages, each linked by the page that board already has, and answer its
-    path."""
-    repos = []
-    for project, page_id in registered().items():
-        got = collect(project)
-        url = content.page_url(page_id, str(page_path(project)))
-        repos.append({"project": project, "url": url, "data": got[1] if got else None})
+    """Write the hub's file, the one board's subject, and answer its path."""
     path = hub_path()
     path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(hub(repos, datetime.now(UTC)))
+    if not path.exists() or path.read_text() != RECORD:
+        path.write_text(RECORD)
     return path

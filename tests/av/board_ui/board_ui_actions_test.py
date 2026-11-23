@@ -688,10 +688,10 @@ def test_without_allow_once_the_card_offers_only_deny(board_at, seeded):
     ]
     bead = _asking(seed, options=options)
     page, view, drawer = _open(board_at, bead, "permission")
-    assert view["request"]["allow"] == "" and view["request"]["note"] == board.ONLY_ALWAYS
+    assert view["request"]["allow"] == "" and view["request"]["note"] == views.ONLY_ALWAYS
     wait_for(lambda: _in_page(page, f"{drawer}-action-deny"), "the permission card")
     assert not _in_page(page, f"{drawer}-action-allow")
-    assert board.ONLY_ALWAYS in _text(page, f"{drawer}-permission")
+    assert views.ONLY_ALWAYS in _text(page, f"{drawer}-permission")
     assert _js(page, f"document.querySelectorAll('#{drawer}-permission button').length") == 1
 
 

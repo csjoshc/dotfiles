@@ -5,7 +5,6 @@ and the hub. It says where each is and whether a file is one, and imports no oth
 from __future__ import annotations
 
 import os
-import re
 from pathlib import Path
 
 from avlib import core
@@ -49,10 +48,6 @@ def is_page(path: Path) -> bool:
 
 def lock_path(top: Path) -> Path:
     return top.joinpath(*_DIR, "watch.lock")
-
-
-def spec_page_name(spec: str) -> str:
-    return "spec-" + re.sub(r"[^A-Za-z0-9]+", "-", spec.rsplit(".", 1)[0]).strip("-") + ".html"
 
 
 def month_page_name(month: str) -> str:

@@ -2,10 +2,8 @@
 
 import json
 import os
-import re
 import threading
 import time
-from html import unescape
 from pathlib import Path
 
 import pytest
@@ -15,30 +13,18 @@ from board_support import _answers, _issue, _started
 pytestmark = pytest.mark.pure
 
 
-def test_refresh_swaps_the_page_so_a_reader_of_the_old_one_keeps_a_whole_page(tmp_path: Path, monkeypatch):
-    answers = _answers(monkeypatch, _issue("p-1", title="first name"))
-    page = board.refresh(tmp_path)
-    assert page is not None
-    old = page.read_text()
-    with page.open() as reader:
-        answers["export"] = json.dumps(_issue("p-1", title="second name"))
-        board.refresh(tmp_path)
-        assert reader.read() == old
-    assert "second name" in page.read_text()
-    assert sorted(p.name for p in page.parent.iterdir()) == ["index.html", "snapshot.txt"]
-
-
-def test_a_refresh_that_failed_to_write_the_page_is_done_again(tmp_path: Path, monkeypatch):
+def test_a_refresh_that_failed_to_write_the_snapshot_is_done_again(tmp_path: Path, monkeypatch):
     answers = _answers(monkeypatch, _issue("p-1", title="first name"))
     page = board.refresh(tmp_path)
     assert page is not None
     answers["export"] = json.dumps(_issue("p-1", title="second name"))
     with monkeypatch.context() as broken:
-        broken.setattr(board.view, "page", lambda *args, **kwargs: 1 / 0)
+        broken.setattr(board.live, "_write", lambda *args: 1 / 0)
         with pytest.raises(ZeroDivisionError):
             board.refresh(tmp_path)
+    assert "second name" not in board.snapshot_path(page).read_text()
     board.refresh(tmp_path)
-    assert "second name" in page.read_text()
+    assert "second name" in board.snapshot_path(page).read_text()
 
 
 def test_the_watcher_ends_once_nothing_changed_for_the_idle_limit(tmp_path: Path, monkeypatch):
@@ -48,7 +34,7 @@ def test_the_watcher_ends_once_nothing_changed_for_the_idle_limit(tmp_path: Path
     answers["export"] = json.dumps(_issue("p-1", title="second name"))
     # Returning at all is the point: the page file is still there.
     board.watch(tmp_path, poll=0.01, idle=0.2)
-    assert "second name" in page.read_text()
+    assert "second name" in board.snapshot_path(page).read_text()
 
 
 def test_the_watcher_outlives_a_read_it_cannot_use(tmp_path: Path, monkeypatch, capsys):
@@ -59,7 +45,7 @@ def test_the_watcher_outlives_a_read_it_cannot_use(tmp_path: Path, monkeypatch, 
     good = answers["ready"]
     monkeypatch.setattr(board.inputs, "_bd", lambda project, *args: next(reads, None) if args[0] == "export" else good)
     board.watch(tmp_path, poll=0.01, idle=0.2)
-    assert "second name" in page.read_text()
+    assert "second name" in board.snapshot_path(page).read_text()
     assert capsys.readouterr().err.count("av board: refresh failed") == 2
 
 
@@ -151,9 +137,9 @@ def test_a_refresh_runs_no_fix_for_a_finding_that_needs_a_decision(tmp_path: Pat
         return answers[args[0]]
 
     monkeypatch.setattr(board.inputs, "_bd", read)
-    page = board.refresh(tmp_path)
-    assert page is not None
-    assert 'bd close p-1 --reason "all children closed"' in unescape(page.read_text())
+    seen: list[dict] = []
+    assert board.refresh(tmp_path, seen=seen.append) is not None
+    assert [f["command"] for f in seen[0]["findings"]] == ['bd close p-1 --reason "all children closed"']
     assert calls == [("export",), ("ready", "--json")]
 
 
@@ -172,10 +158,9 @@ def test_the_watcher_reads_agent_status_from_the_server(tmp_path: Path, monkeypa
     core.token()
 
     def state() -> str:
-        page = board.refresh(tmp_path)
-        assert page is not None
-        found = re.search(r'id="r-all-p-1".*?data-state="([a-z_]+)"', page.read_text(), re.S)
-        return found[1] if found else ""
+        seen: list[dict] = []
+        assert board.refresh(tmp_path, seen=seen.append) is not None
+        return board.task_state(seen[0]["issues"][0], seen[0])
 
     try:
         acp.start(tmp_path, "p-1", tmp_path, "WAIT on the tests", "devin")

@@ -30,7 +30,7 @@ def test_the_panel_has_no_board_sections():
         "an HTML page": pages.framed_page("report.html", ADDRESS, "s.ig"),
         "an app": pages.framed_page("app", ADDRESS, "s.ig", app=True),
         "a doc": pages.doc_page("t", "<p>hi</p>", "s.ig"),
-        "the board": pages.board_page("s.ig", "", {"file": "assets/board.js"}),
+        "the board": pages.board_page("s.ig", "", {"file": "assets/index.js"}),
     }
     for what, html in shells.items():
         # The drafts are the panel's one section: nothing of a task's Start, Cancel, Merge, Reply or New task.

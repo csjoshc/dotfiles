@@ -12,8 +12,7 @@ entry of a tool call and `who: "reviewer"` in an entry of the task's reviewer.
 from __future__ import annotations
 
 from avlib import board
-from avlib.board import panel, state
-from avlib.board import view as board_view
+from avlib.board import state
 
 EVENTS = ("snapshot", "task", "agent", "permission", "removed", "repo", "activity")
 
@@ -33,6 +32,23 @@ COLUMNS = {
     "cancelled": "done",
 }
 
+
+# What a permission card says the agent wants, by the kind of tool call it asks for.
+_WANTS = {
+    "execute": "run a command",
+    "edit": "change a file",
+    "delete": "delete a file",
+    "move": "move a file",
+    "fetch": "open a web page",
+}
+# The line of a card whose agent offers no Allow but one that always allows, which the board never sends.
+ONLY_ALWAYS = "This agent only offers to always allow; answer it in its terminal (Copy attach command)."
+
+# The verb of the fix beside a finding, by the bd call its command makes: one safe call on one bead,
+# which the av server runs on a press (act/__init__.py). An export and a prune are of the whole tracker, and a
+# prune deletes for good: neither is run by one press. `bd update` is the release of a task in progress
+# that carries no lease, the only update the sweep hands over.
+_FIXES = {"close": "close", "reclaim": "reclaim", "update": "release"}
 
 # `release` is a fix verb of act, not a state action, so the board's ACTIONS has no row for it. A held
 # task offers it beside its state's own, when the board's rules leave it any (`_release`), and its
@@ -185,8 +201,8 @@ def _card(agent: dict | None) -> dict | None:
     if card is None:
         return None
     wants = (
-        f"The agent wants to {panel._WANTS[card['kind']]}"
-        if card["kind"] in panel._WANTS
+        f"The agent wants to {_WANTS[card['kind']]}"
+        if card["kind"] in _WANTS
         else f"The agent asks: {card['title']}"
     )
     return {
@@ -195,7 +211,7 @@ def _card(agent: dict | None) -> dict | None:
         "shown": card["shown"],
         "allow": card["allow"],
         "deny": card["deny"],
-        "note": "" if card["allow"] else board.ONLY_ALWAYS,
+        "note": "" if card["allow"] else ONLY_ALWAYS,
     }
 
 
@@ -269,9 +285,9 @@ def shorts(views: list[dict]) -> None:
 
 
 def _verb(f: dict) -> str:
-    """The fix verb of a finding's command (the board's `_FIXES` table), else ""."""
+    """The fix verb of a finding's command (`_FIXES`), else ""."""
     words = (f.get("command") or "").split(" ", 2)
-    return board_view._FIXES.get(words[1], "") if len(words) > 1 else ""
+    return _FIXES.get(words[1], "") if len(words) > 1 else ""
 
 
 def snapshot(repos: list[tuple[str, str, dict | None]]) -> dict:

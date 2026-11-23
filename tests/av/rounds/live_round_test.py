@@ -4,7 +4,6 @@ refreshes are threads of this process, and the two intervals and the pulls cache
 replaced, so nothing sleeps a minute."""
 
 import os
-import re
 import threading
 import time
 from collections.abc import Callable
@@ -55,11 +54,12 @@ def _until(what: str, held: Callable[[], bool]) -> None:
         time.sleep(0.005)
 
 
-def _shown(html: str, bead: str) -> str:
-    """The state the page's details give a task."""
-    detail = re.search(rf'<article class="orch-detail" id="b-{re.escape(bead)}".*?</article>', html, re.S)
-    assert detail is not None
-    return re.findall(r'data-state="([a-z_]+)"', detail[0])[0]
+def _shown(project: Path, bead: str) -> str:
+    """The state the board gives a task, read with the pull cache the last refresh left."""
+    got = board.collect(project)
+    assert got is not None
+    [issue] = [i for i in got[1]["issues"] if i["id"] == bead]
+    return board.task_state(issue, got[1])
 
 
 def _registered(*projects: Path) -> None:
@@ -166,7 +166,7 @@ def test_a_pull_opened_during_a_turn_shows_at_the_next_live_round(
     _done_refreshing()
 
     assert asked == [world.root]
-    assert _shown(board.page_path(world.root).read_text(), task) == "in_review"
+    assert _shown(world.root, task) == "in_review"
 
 
 def test_quiet_boards_keep_the_five_minute_round(

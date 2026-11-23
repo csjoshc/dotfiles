@@ -4,8 +4,8 @@ in a terminal."""
 import shlex
 
 import pytest
-from act_support import Agents, Host, Tracker, meta, shown
-from avlib import acp, act, board, runs
+from act_support import Agents, Host, Tracker, meta, shown_view
+from avlib import acp, act, runs
 
 pytestmark = pytest.mark.pure
 
@@ -29,7 +29,8 @@ def test_copy_attach_command_hands_the_session_over(tracker: Tracker, host: Host
     # so the command stays plain here.
     assert meta(tracker, bead)["av_terminal"] == "cut"
     assert host.rex == [] and len(fake.spawned) == 1
-    assert shown(tracker.project, bead) != "working" and "Handed to a terminal" in board.page_path(tracker.project).read_text()
+    view = shown_view(tracker.project, bead)
+    assert view["state"] != "working" and view["label"] == "Handed to a terminal"
 
 
 def test_the_attach_command_quotes_the_worktree_for_a_shell(tracker: Tracker, host: Host, monkeypatch: pytest.MonkeyPatch):

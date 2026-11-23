@@ -4,8 +4,8 @@ worktree nothing starts at all — the same for Try again and a Reply, which res
 step. In memory (Host, FakeBd). Pure: no process starts."""
 
 import pytest
-from act_support import Host, Tracker, meta, shown
-from avlib import acp, act, board
+from act_support import Host, Tracker, meta, shown, shown_view
+from avlib import acp, act
 
 pytestmark = pytest.mark.pure
 
@@ -38,7 +38,7 @@ def test_a_transient_resume_refusal_keeps_the_conversation(tracker: Tracker, hos
     )
     assert host.agents == {} and meta(tracker, bead)["av_session"] == session
     assert shown(tracker.project, bead) == "failed"
-    assert f"Failed: {host.failed[bead]}" in board.page_path(tracker.project).read_text()
+    assert shown_view(tracker.project, bead)["label"] == f"Failed: {host.failed[bead]}"
     # Try again is what resumes it now: the same session, in a new agent.
     monkeypatch.setattr(acp, "resume", host.resume)
     assert act.step(tracker.project, "try_again", bead).done

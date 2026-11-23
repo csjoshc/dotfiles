@@ -46,3 +46,9 @@ match = "skills/shared/scripts/test_impact.py::test_a_copy_of_the_checkout_is_no
 why = "one-second boundary: report_reads compares a file's mtime second with the clone's commit second, so the test's append to data/one.txt is unseen when both land in the same second (fails about 1 run in 3 here, passes alone and on rerun)"
 follow_up = "compare the copy's content with the clone's for a file whose mtime equals the commit second in impact.report_reads; remove this entry in that fix"
 review_by = 2026-12-15
+[[failure]]
+kind = "test"
+match = "tests/av/board_live_test.py::test_a_board_has_one_watcher_and_a_live_pid_is_not_one"
+why = "load flake seen twice in five fast runs while the skills suite ran beside it: one watcher-thread assertion failed, cause not diagnosed; the test passed eight times straight under a bare CPU load"
+follow_up = "run it under two concurrent xdist suites to catch the traceback, then event-drive the watcher waits; remove this entry in that fix"
+review_by = 2026-12-15
