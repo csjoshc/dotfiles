@@ -21,8 +21,10 @@ def test_the_client_hears_every_board_event_and_no_other():
     [listed] = re.findall(r"\bEVENTS = \{([^}]*)\}", live)
     heard = re.findall(r"\w+", listed)
     assert sorted(heard) == sorted(views.EVENTS)
-    # And no listener beside the list hears a name the server could send.
-    assert set(re.findall(r'\baddEventListener\("([\w-]+)"', live)) <= OWN
+    # And no listener beside the list hears a name the server could send. The stream's own
+    # listeners are the ones on `source`; the window's offline and online are the browser's,
+    # no event the server could send.
+    assert set(re.findall(r'\bsource\.addEventListener\("([\w-]+)"', live)) <= OWN
 
     handled = set(re.findall(r'\bcase "(\w+)":', (SRC / "state/store.js").read_text()))
     assert set(views.EVENTS) <= handled
