@@ -110,7 +110,7 @@ def test_freebuff_first_hook_delivers_the_comment_filed_on_its_page(servers, tmp
         return capsys.readouterr().out
 
     output = turn()
-    assert f"Request {filed['id']}:" in output
+    assert output.count(f"Request {filed['id']}:") == 1
     assert "comment: Tighten the intro" in output
     assert turn() == ""
 
