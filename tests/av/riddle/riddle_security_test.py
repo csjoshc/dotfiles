@@ -15,6 +15,7 @@ from typing import Any
 
 import pytest
 from avlib import core, deliver, threads
+from avlib.routes import riddle_web
 from riddle_acts_support import ASKS, SHOWN
 from server_support import call, open_app, own_host, page, send, show
 
@@ -71,6 +72,9 @@ def its_page(servers, note, tmp_path, monkeypatch):
     note's page: its signed id and the queue of what it is told."""
     (tmp_path / "dist" / "assets").mkdir(parents=True)
     (tmp_path / "dist" / "assets" / "layout.js").write_text("export {};\n")
+    # A doc's page serves the files the manifest's layout entry loads, and no other.
+    (tmp_path / "dist" / ".vite").mkdir()
+    (tmp_path / "dist" / ".vite" / "manifest.json").write_text(json.dumps({riddle_web.ENTRY: {"file": "assets/layout.js"}}))
     monkeypatch.setenv("AV_WEB_DIST", str(tmp_path / "dist"))
     agent(servers, note, "say", answer={"text": ASKS, "quote": SHOWN, "sketch": {"kind": "drawing", "svg": STAGED}})
     signed = show(servers, note)["id"]
@@ -366,8 +370,6 @@ def test_a_page_cannot_name_a_place_to_write_or_read(its_page, tmp_path, attempt
     outside = tmp_path / "outside"
     outside.mkdir()
     (outside / "x").write_text("what is outside the note's folder")
-    (tmp_path / "dist" / ".vite").mkdir()
-    (tmp_path / "dist" / ".vite" / "manifest.json").write_text("{}")
     method, route, body = elsewhere(outside)[attempt]
     before = held(its_page.note, its_page.told)
 
