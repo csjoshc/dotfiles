@@ -859,7 +859,7 @@ SHOWS = {
     "needs_you, a reply": ("needs_you", "Needs you", "Reply", ["Reply", "View changes", "Copy attach command", "Stop", "Cancel"]),
     "failed": ("needs_you", "Failed", "Try again", ["Try again", "View changes", "Cancel"]),
     "stopped": ("needs_you", "Stopped", "Resume", ["Resume", "Reply", "View changes", "Copy attach command", "Cancel"]),
-    "in_review": ("in_review", "In review", "Merge", ["Merge", "View changes", "Reply", "Copy attach command", "Cancel"]),
+    "in_review": ("in_review", "In review", "Merge", ["Merge", "View changes", "Request review", "Reply", "Copy attach command", "Cancel"]),
     "done": ("done", "Done", "", []),
     "cancelled": ("done", "Cancelled", "Reopen", ["Reopen"]),
 }
@@ -951,7 +951,7 @@ def test_a_draft_offers_no_merge(board_at, seeded):
     pull["isDraft"] = True
     _watched(seed.repos[1])
     wait_for(lambda: "Merge" not in _offers(page, drawer), "Merge to leave the drawer")
-    assert _offers(page, drawer) == ["View changes", "Reply", "Copy attach command", "Cancel"]
+    assert _offers(page, drawer) == ["View changes", "Request review", "Reply", "Copy attach command", "Cancel"]
     assert _filled(page, drawer) == []
     assert _card(page, short) == ("in_review", "in_review") and _chip(page, drawer) == "In review"
     shown = _hover(page, short)
@@ -1005,8 +1005,9 @@ def test_a_handed_off_task_stays_in_working(board_at, seeded, posts):
     assert (shown["label"], shown["verb"], shown["words"]) == ("Handed to a terminal", "resume", "Resume")
     assert _offers(page, drawer)[0] == "Resume" and _filled(page, drawer) == ["Resume"]
     run = seed.repos[0].tracker.bd.beads[bead]["metadata"]
+    # The hand-off cuts a turn still running; the fake codex row's resume takes no prompt word.
     assert _js(page, "window.avCopied") == f"(cd '{run['av_worktree']}' && codex resume {run['av_session']})"
-    assert posts.routes() == {"/act": 1} and posts.verbs() == ["terminal"] and run["av_terminal"] == "copied"
+    assert posts.routes() == {"/act": 1} and posts.verbs() == ["terminal"] and run["av_terminal"] == "cut"
     assert not acp.holds(run["av_session"]) and seed.host.rex == []
 
     said = _tip(page, f"{drawer}-action-resume")
