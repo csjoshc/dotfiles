@@ -53,8 +53,8 @@ export default {
       // draws the whole page as it is imported, which the browser tests do.
       include: ["web/src/riddle/**/*.{js,jsx}", "client/riddle/**/*.js"],
       exclude: ["**/*.test.jsx", "web/src/riddle/main.jsx", "web/src/riddle/testing.jsx", "web/src/riddle/test-setup.js"],
-      // The script names the folder, a temporary one when the caller named none.
-      reportsDirectory: process.env.AV_WEB_COVERAGE || join(tmpdir(), "av-web-coverage"),
+      // Vitest can clean this directory: the script never points it at the caller's files.
+      reportsDirectory: process.env.AV_WEB_COVERAGE,
       // The table of every file is written beside the numbers; the screen gets the totals.
       reporter: [["text", { file: "coverage.txt" }], "json-summary", "text-summary"],
       reportOnFailure: true,
