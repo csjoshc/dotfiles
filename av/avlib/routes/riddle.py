@@ -31,13 +31,12 @@ from __future__ import annotations
 
 import json
 import re
-import threading
 import urllib.parse
 from pathlib import Path
 from typing import Any
 
 from avlib import core, deliver, kinds, pages, registry, render, subjects, threads
-from avlib.riddle import acts, checks, drawing, setup
+from avlib.riddle import acts, checks, drawing, setup, store
 from avlib.routes import common
 
 # What `thought` takes as its `act`.
@@ -52,10 +51,6 @@ _ARGS = {
     "lines": "lines",
     "thought": "thought",
 }
-# Held around a write and the event that tells the pages of it, and around the building and the
-# sending of a riddle note's `doc` event. One for every note is enough: an act takes about 30 ms.
-# A turn holds it while its requests are posted to the note's session too.
-_LOCK = threading.Lock()
 # What a GET of a note's page is answered: the status, the headers and the body.
 Answer = tuple[int, dict[str, str], bytes]
 # One step of a drawing, as its address goes on after the page's own: the thought's id, the
@@ -204,7 +199,7 @@ def thought(body: dict[str, Any]) -> dict[str, Any]:
     try:
         if act == "show":
             return {"ok": True, **acts.show(Path(subject))}
-        with _LOCK:
+        with acts.note_lock(Path(subject)):
             return {"ok": True, **_written(subject, act, body)}
     except checks.Refused as refusal:
         return _refusal(refusal)
@@ -231,10 +226,10 @@ def thoughts(row: str) -> dict[str, Any]:
     A plain note has no setup, None, and is shown the thoughts it has."""
     note = _note(row)
     try:
-        shown = acts.show(note)
+        raw = acts.read_note(note)
+        shown = acts.show(note, raw=raw)
     except checks.Refused as refusal:
         return _refusal(refusal)
-    raw = note.read_bytes()
     found = setup.read(raw)
     said = None if found is None else {"values": found.values, "editable": found.editable, "why": found.why}
     return {"ok": True, "layout": _layout(raw), **_sent(shown), "setup": said}
@@ -331,14 +326,14 @@ def turn(row: str, body: dict[str, Any]) -> dict[str, Any]:
     if list(body) != ["calls"] or not isinstance(body["calls"], list):
         raise ValueError("a turn is calls, a list, and nothing else")
     requests = [_request(call) for call in body["calls"]]
-    with _LOCK:
-        kinds.check(requests)
-        try:
+    kinds.check(requests)
+    try:
+        with acts.note_lock(note):
             shown = acts.file_turn(note, [_asked(call) for call in body["calls"]])
-        except checks.Refused as refusal:
-            return _refusal(refusal)
-        filed = deliver.submit_requests(subject, requests)
-        sent = _tell(subject, shown)
+            filed = deliver.submit_requests(subject, requests)
+            sent = _tell(subject, shown)
+    except checks.Refused as refusal:
+        return _refusal(refusal)
     return {"ok": True, **sent, **filed}
 
 
@@ -351,7 +346,7 @@ def press(row: str, body: dict[str, Any]) -> dict[str, Any]:
     if sorted(body) != ["act", "id"]:
         raise ValueError("a press is id and act, and nothing else")
     try:
-        with _LOCK:
+        with acts.note_lock(note):
             sent = _tell(subject, acts.press(note, body["id"], body["act"]))
     except checks.Refused as refusal:
         return _refusal(refusal)
@@ -371,7 +366,7 @@ def doc_event(path: Path, raw: bytes) -> dict[str, Any]:
     event: dict[str, Any] = {"html": render.render_bytes(raw), "layout": _layout(raw)}
     if event["layout"] == "riddle":
         try:
-            shown = acts.show(path)
+            shown = acts.show(path, raw=raw, html=event["html"])
         except (checks.Refused, OSError) as unread:
             event.update(thoughts=None, said=str(unread))
         else:
@@ -391,6 +386,6 @@ def tell_doc(signed: str, path: Path) -> None:
     if _layout(raw) != "riddle":
         deliver.publish(signed, "doc", doc_event(path, raw))
         return
-    with _LOCK:
+    with store.note_lock(path):
         # Read again, now that no write is under way: the note may have changed while this waited.
         deliver.publish(signed, "doc", doc_event(path, path.read_bytes()))
