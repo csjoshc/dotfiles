@@ -462,6 +462,26 @@ def test_a_changed_layout_reloads_the_page(shell):
         assert (one["text"], one["doc"]) == ("<p>The note now</p>", [sent(layout)]), layout
 
 
+@pytest.mark.pure
+def test_a_docs_page_is_served_the_layouts_files_alone(servers, tmp_path, monkeypatch):
+    # The board's entry shares the dist: a doc's /web/ serves what the layout's entry reaches, and no more.
+    shared = {"file": "assets/react-D3z.js", "css": ["assets/react-E4y.css"], "assets": ["assets/font-F5x.woff2"]}
+    lazy = {"file": "assets/lazy-G6w.js"}
+    layout = {**ENTRY, "imports": ["_react.js"], "dynamicImports": ["src/riddle/lazy.jsx"]}
+    manifest = {**MANIFEST, "src/riddle/main.jsx": layout, "_react.js": shared, "src/riddle/lazy.jsx": lazy}
+    dist = built(tmp_path / "dist", manifest)
+    for name in ("main-A0w.js", "react-D3z.js", "react-E4y.css", "font-F5x.woff2", "lazy-G6w.js"):
+        (dist / "assets" / name).write_text(name)
+    monkeypatch.setenv("AV_WEB_DIST", str(dist))
+    doc = tmp_path / "plan.md"
+    doc.write_text("# Plan\n")
+    signed = open_page(doc)
+    for name in ("riddle-B1x.js", "riddle-C2y.css", "react-D3z.js", "react-E4y.css", "font-F5x.woff2", "lazy-G6w.js"):
+        assert got(f"/p/{signed}/web/assets/{name}")[0] == 200, name
+    assert got(f"/p/{signed}/web/assets/main-A0w.js")[::2] == (404, b"not found")
+    assert got(f"/p/{signed}/web/stamp")[::2] == (404, b"not found")
+
+
 @pytest.mark.slow
 def test_the_build_holds_the_layouts_entry(tmp_path, monkeypatch):
     import pwd

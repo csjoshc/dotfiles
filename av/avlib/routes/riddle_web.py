@@ -2,8 +2,8 @@
 with Vite from av/web and av/client into `runtime.web_dist()`.
 
 The build's manifest names the built file of each entry and the stylesheets it imports. `entry` reads
-the layout's, for the tags of a note's page (pages.doc_page), and `file` finds a file of the build for
-`GET /p/<signed>/web/<file>` (routes/shell.py). Nothing is kept between two calls: a build replaces the
+the layout's, for the tags of a note's page (pages.doc_page), and `file` finds a file the layout loads for
+`GET /p/<signed>/web/<file>` on a page that is not the board's (routes/shell.py). Nothing is kept between two calls: a build replaces the
 dist whole, and the next page is served the new one.
 """
 
@@ -44,7 +44,41 @@ def entry() -> dict | None:
     return found
 
 
+def _reached() -> set[str]:
+    """The files the layout's entry loads: its own, its stylesheets and assets, and those of every chunk it
+    imports, now or on demand. The board's entry shares the dist, and its files are the board's to serve."""
+    try:
+        manifest = json.loads((runtime.web_dist() / ".vite" / "manifest.json").read_text())
+    except (OSError, ValueError, RecursionError):
+        return set()
+    if not isinstance(manifest, dict):
+        return set()
+    files: set[str] = set()
+    seen: set[str] = set()
+    keys = [ENTRY]
+    while keys:
+        key = keys.pop()
+        chunk = manifest.get(key) if key not in seen else None
+        seen.add(key)
+        if not isinstance(chunk, dict):
+            continue
+        if isinstance(chunk.get("file"), str):
+            files.add(chunk["file"])
+        files.update(_names(chunk, "css") + _names(chunk, "assets"))
+        keys += _names(chunk, "imports") + _names(chunk, "dynamicImports")
+    return files
+
+
+def _names(chunk: dict, field: str) -> list[str]:
+    """The names a chunk's field lists. The manifest is a file anyone can edit: what is no name is left out."""
+    found = chunk.get(field, [])
+    return [name for name in found if isinstance(name, str)] if isinstance(found, list) else []
+
+
 def file(rel: str) -> Path | None:
-    """The file of the build a route names, or None for what no listener serves (common._file_in): a path
-    that leaves the dist, a dot-file, which the manifest's folder is, a missing file or the dist itself."""
+    """The file of the build a route names, or None for what no listener serves (common._file_in): a file
+    the layout's entry does not load, a path that leaves the dist, a dot-file, which the manifest's folder
+    is, a missing file or the dist itself."""
+    if rel not in _reached():
+        return None
     return common._file_in(runtime.web_dist(), rel)
