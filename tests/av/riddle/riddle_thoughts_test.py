@@ -86,6 +86,36 @@ def test_a_challenge_and_an_ask_open_a_thought_under_their_quote():
     assert list(data["thoughts"][0]) == ["id", "quote", "lines", "state", "messages"]
 
 
+def test_a_call_on_a_passage_keeps_the_text_that_stood_before_it():
+    before = "In the beta, "
+    turn = [
+        call("ask", "r1", "Since when?", quote=P50.words, lines="9", prefix=before),
+        # White space alone, and nothing, tell no place: the thought has no such text.
+        call("draw", "r2", "Draw the cache.", quote=CACHE.words, lines="12-14", prefix=" \n"),
+        call("challenge", "r3", "Riddle this", quote=CACHE.words, lines="12-14", prefix=None),
+        # A chat is on the whole note and a reply joins its thought: theirs is checked, and not kept.
+        call("chat", "r4", "Is the plan too long?", prefix=before),
+        call("reply", "r5", "p99 rose.", thought=2, prefix=before),
+    ]
+    kept = file(
+        thought(1, P50.words, "9", "open", mine("Since when?", "r1", "ask", waiting=True), prefix=before),
+        thought(2, CACHE.words, "12-14", "open", mine("Draw the cache.", "r2", "draw", waiting=True),
+                mine("p99 rose.", "r5", "reply", waiting=True)),
+        thought(3, CACHE.words, "12-14", "open", mine("Riddle this", "r3", "challenge", waiting=True)),
+        thought(4, None, "", "open", mine("Is the plan too long?", "r4", "chat", waiting=True)),
+    )
+    # Whether its words were found in the note or not: with none found, the call's own quote and lines are kept.
+    for found in (None, [P50, CACHE, CACHE, None, None]):
+        data = thoughts.filed(thoughts.empty(), turn, found)
+        assert data == kept
+        assert list(data["thoughts"][0]) == ["id", "quote", "prefix", "lines", "state", "messages"]
+        assert list(data["thoughts"][1]) == ["id", "quote", "lines", "state", "messages"]
+        assert thoughts.kept(data) == data  # a later read answers it
+    # riddle's answer to the call joins the thought, which keeps the text.
+    answered, _ = thoughts.say(kept, {"text": "In March."}, None, "r1")
+    assert answered["thoughts"][0]["prefix"] == before
+
+
 def test_a_turn_filed_twice_is_filed_once():
     said = file(thought(1, P50.words, "9", "open", riddles("What did p99 do?")))
     turn = [
@@ -375,3 +405,28 @@ def test_shown_says_whether_the_words_are_here():
     ]
     assert thoughts.shown(stored, here) == with_words  # the words are back
     assert thoughts.shown(stored, []) == thoughts.shown(stored, gone)
+
+
+def test_shown_places_a_thought_where_the_text_before_its_words_stands():
+    # The words stood in two paragraphs, on lines 5 and 9, when the owner called on the second one.
+    asked = mine("Riddle this", "r1", "challenge", waiting=True)
+    stored = file(
+        thought(1, "one entry", "9", "open", asked, prefix="Here too "),
+        thought(2, "one entry", "9", "open", riddles("Which entry?")),
+    )
+
+    def placed(*blocks):
+        return [(one["here"], one["lines"]) for one in thoughts.shown(stored, list(blocks))]
+
+    first = anchor.Block("7", "One entry serves every user.")
+    second = anchor.Block("11", "Here too one entry is enough.")
+    # Two lines went in above both, so each is as near line 9 now: the text before tells which was called on.
+    assert placed(first, second) == [(True, "11"), (True, "7")]
+    # That text was edited, or its paragraph is gone: the thought is where it would be with no such text.
+    assert placed(first, anchor.Block("11", "And here one entry is enough.")) == [(True, "7"), (True, "7")]
+    assert placed(first) == [(True, "7"), (True, "7")]
+    assert placed(anchor.Block("7", "Nothing of the kind.")) == [(False, "9"), (False, "9")]
+    # While the note is as it was, the lines place both, and a page is sent the text with the thought that has it.
+    shown = thoughts.shown(stored, [anchor.Block("5", first.text), anchor.Block("9", second.text)])
+    assert [(one["here"], one["lines"]) for one in shown] == [(True, "9"), (True, "9")]
+    assert [one.get("prefix") for one in shown] == ["Here too ", None]

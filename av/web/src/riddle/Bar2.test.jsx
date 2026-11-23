@@ -118,9 +118,9 @@ describe("Send", () => {
     expect(ids).toEqual([draft(1).id, expect.stringMatching(ID)]);
     expect(actions.mock.calls.map(([action]) => action)).toEqual([
       { type: "draft", draft: typed("and this"), limit: 50 },
-      { type: "sending" },
+      { type: "sending", left: false },
       { type: "thoughts", thoughts: newer, rev: "r9" },
-      { type: "sent", gen: 3, ids, thoughts: FILED, rev: "r2", agentConnected: true },
+      { type: "sent", gen: 3, ids, left: false, thoughts: FILED, rev: "r2", agentConnected: true },
     ]);
     // The late answer replaced no thought, and its turn is done with all the same.
     expect([store.get().thoughts, store.get().drafts, store.get().sending]).toEqual([newer, [], false]);
@@ -175,7 +175,8 @@ describe("Send", () => {
     await user.click(send());
 
     expect(api.turn.mock.calls).toEqual([[[draft(1), draft(2)]], [[draft(1), draft(2)]]]);
-    expect(actions.mock.calls.map(([action]) => action)).toEqual([{ type: "sending" }, { type: "unanswered" }, { type: "sending" }, { type: "unanswered" }]);
+    const unanswered = { type: "unanswered", ids: [draft(1).id, draft(2).id] };
+    expect(actions.mock.calls.map(([action]) => action)).toEqual([{ type: "sending", left: false }, unanswered, { type: "sending", left: false }, unanswered]);
   });
 
   it("is disabled, busy and named Sending… while its turn is under way, and a second press or Cmd+Enter asks nothing more", async () => {
@@ -236,14 +237,13 @@ describe("Send", () => {
     expect(said()).toEqual([]);
   });
 
-  // bug: Send with a full turn and a text typed sends the drafts and leaves the text in the field, and the
-  // alert that the turn is full is taken down by the same press, so the bar says only "Sent 2." and nothing
-  // of the text it left out. It should say that the turn was full, as Add does.
-  it.fails("says that the turn was full when Send left the typed text out of it", async () => {
-    const { user, send, container } = bar(FULL);
+  it("tells the store that a full turn went without the typed text, as it begins and as it is answered", async () => {
+    const { user, send, actions, getByRole, queryByRole } = bar(FULL);
     await user.click(send());
 
-    expect(container).toHaveTextContent("This turn is full: it holds 2 drafts.");
+    expect(actions.mock.calls.map(([action]) => [action.type, action.left])).toEqual([["draft", undefined], ["sending", true], ["sent", true]]);
+    expect(getByRole("status")).toHaveTextContent("The text in the field was left out: add it now.");
+    expect(queryByRole("alert")).toBeNull();
   });
 
   it("leaves a reply whose thought is gone out of the turn, and in the list after it", async () => {

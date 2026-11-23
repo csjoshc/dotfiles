@@ -236,6 +236,35 @@ def test_the_layouts_entry_is_read_from_the_builds_manifest(servers, tmp_path, m
         assert (status, b"<h1>Search rewrite</h1>" in body) == (200, True), what
 
 
+# Manifests no build writes, as the text of the file: the layout's entry with a name that holds half a
+# character, which no address can carry, and JSON nested deeper than a parser goes.
+UNEXPECTED = {
+    "a file's name of half a character": json.dumps({"src/riddle/main.jsx": ENTRY | {"file": "assets/\ud800.js"}}),
+    "a stylesheet's name of half a character": json.dumps({"src/riddle/main.jsx": ENTRY | {"css": ["assets/\udfff.css"]}}),
+    "nested too deep": "[" * 200_000 + "]" * 200_000,
+}
+
+
+@pytest.mark.pure
+@pytest.mark.parametrize("what", UNEXPECTED)
+def test_a_manifest_no_build_wrote_never_ends_a_notes_page(what, servers, tmp_path, monkeypatch):
+    from avlib.routes import riddle_web
+    # cmark-gfm is a process, which a pure test may not start.
+    monkeypatch.setattr(render, "render_markdown", lambda path: "<h1>Search rewrite</h1>\n")
+    dist = built(tmp_path / "dist")
+    (dist / ".vite/manifest.json").write_text(UNEXPECTED[what])
+    monkeypatch.setenv("AV_WEB_DIST", str(dist))
+    (note := tmp_path / "note.md").write_text("---\nriddle:\n  goal: Decide by Friday\n---\n\n# Search rewrite\n")
+
+    status, _, body = got(f"/p/{open_page(note)}/")
+    # The note reads in the layout's frame with no client, as with no build: the margin says how to build one.
+    made = Page(body.decode())
+    assert (status, made.frame()) == (200, FRAME) and b"<h1>Search rewrite</h1>" in body
+    assert made.held["rd-margin"] == NOT_BUILT and made.named("link") == [] and b"/web/" not in body
+    # None is an entry: a name no address carries, and the deep one whether this Python's parser gives up on it or reads it, as a list.
+    assert riddle_web.entry() is None
+
+
 @needs_cmark
 def test_the_server_sends_the_layout_for_a_riddle_note_alone(servers, tmp_path, monkeypatch):
     monkeypatch.setenv("AV_WEB_DIST", str(built(tmp_path / "dist")))

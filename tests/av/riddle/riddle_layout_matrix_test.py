@@ -127,16 +127,6 @@ NO_MENU = """({ selected: getSelection().toString(), anchor: getSelection().anch
   loads: performance.getEntriesByType("navigation").map((load) => load.type), audited: typeof rq, status: riddlePage.store.get().status,
   drawn: riddlePage.store.get().drawn, keys: document.activeElement.localName, scrolled: Math.round(scrollY), errors: window.thrown ?? null,
   alerts: [...document.querySelectorAll("[role=alert]")].map((alert) => alert.textContent) })"""
-COVERED = (
-    "bug: a control of a card that takes the keys while it is just inside the window's top stays under the setup"
-    " header at every width; the page should scroll it clear, as it does under the message bar (the root has a"
-    " scroll-padding-bottom for the bar and no scroll-padding-top for the header)"
-)
-HEADER_LEAVES = (
-    "bug: on a wide window, beside a note shorter than its column of cards, the setup header scrolls out of the"
-    " window once the page is scrolled past the note's end (it is sticky inside the body, which ends where the note"
-    " ends, while the cards are positioned past it); it should stay at the window's top"
-)
 
 
 def selected(riddle, edge, media):
@@ -244,7 +234,6 @@ def test_the_message_bar_does_not_cover_a_control_that_takes_the_keys(measured, 
     assert keys["tried"] >= 8 and keys["covered"] == [], keys
 
 
-@pytest.mark.xfail(strict=True, reason=COVERED)
 @matrix
 def test_the_setup_header_does_not_cover_a_control_that_takes_the_keys(measured, width, media):
     keys = measured(width, media)["keys"]["the setup header"]
@@ -266,11 +255,14 @@ def test_the_menu_of_a_selection_by_an_edge_of_the_window_stays_inside_it(measur
     assert 0 <= word["left"] and word["right"] <= menu["wide"] and 0 <= word["top"] and word["bottom"] <= menu["high"], word
     assert 0 <= menu["left"] and menu["right"] <= menu["wide"], menu
     assert 0 <= menu["top"] and menu["bottom"] <= menu["high"], menu
-    assert menu["top"] >= word["bottom"]  # under the words it is about
-    assert menu["met"] is True  # and over whatever else is there, the bar included
+    if edge == "bottom":
+        assert menu["bottom"] <= word["top"]  # no room under the words by the bar: over them
+    else:
+        assert menu["top"] >= word["bottom"]  # under the words it is about
+    assert menu["met"] is True  # and over whatever else is there
 
 
-@pytest.mark.parametrize("width", [375, pytest.param(1280, marks=pytest.mark.xfail(strict=True, reason=HEADER_LEAVES))])
+@pytest.mark.parametrize("width", [375, 1280])
 def test_beside_a_short_note_a_long_column_of_cards_keeps_the_setup_header_in_view(riddle, width):
     # The fixture's note is four paragraphs; one card with seven sketches is longer than two windows.
     made = riddle.say({"text": "The middle moved.", "quote": "p50 latency dropped", "sketch": SKETCHES[0]})["thought"]

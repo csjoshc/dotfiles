@@ -57,8 +57,13 @@ def call(kind: Any, request: Any, text: Any, **more: Any) -> dict[str, Any]:
     return {"request": request, "call": kind, "text": text, **more}
 
 
-def thought(number: int, quote: str | None, lines: str, state: str, *messages: dict[str, Any]) -> dict[str, Any]:
-    return {"id": number, "quote": quote, "lines": lines, "state": state, "messages": list(messages)}
+def thought(
+    number: int, quote: str | None, lines: str, state: str, *messages: dict[str, Any], prefix: str | None = None
+) -> dict[str, Any]:
+    """A stored thought. `prefix` is the text that stood before its quote when the owner called on the
+    passage: a thought riddle started, or one on the whole note, has none."""
+    before = {} if prefix is None else {"prefix": prefix}
+    return {"id": number, "quote": quote, **before, "lines": lines, "state": state, "messages": list(messages)}
 
 
 def file(*held: dict[str, Any]) -> dict[str, Any]:
@@ -94,7 +99,8 @@ def written() -> dict[str, Any]:
     return file(
         thought(1, P50.words, "9", "open",
                 mine("Riddle this", "r1", "challenge", at="2026-11-20T05:00:00Z"),
-                riddles("What did p99 do?", at="2026-11-20T05:00:09Z", agent="claude", request="r1", sketch=chart())),
+                riddles("What did p99 do?", at="2026-11-20T05:00:09Z", agent="claude", request="r1", sketch=chart()),
+                prefix="In the beta, "),
         thought(2, None, "", "dismissed", mine("Is the plan too long?", "r2", "chat", none=True)),
         thought(3, CACHE.words, "12-14", "resolved",
                 riddles("One list a word.", sketch=drawn(drawing.check(DRAWN))),

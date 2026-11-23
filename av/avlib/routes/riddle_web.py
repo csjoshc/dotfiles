@@ -22,18 +22,26 @@ ENTRY = "src/riddle/main.jsx"
 
 def entry() -> dict | None:
     """The layout's entry of the build's manifest: its `file`, and its `css` when the build wrote one.
-    None with no dist, no manifest, a manifest that cannot be read, no such entry, one that names no file or
-    one whose `css` is not a list of names: no client is built then, and a note's page says so. The page
-    makes its tags from what is answered here as it is (pages.doc_page), so a manifest no build writes
-    must not reach it."""
+    None with no dist, no manifest, a manifest that cannot be read, no such entry, one that names no file,
+    one whose `css` is not a list of names, or a name no address can carry: no client is built then, and a
+    note's page says so. The page makes its tags from what is answered here as it is (pages.doc_page), and
+    the manifest is a file anyone can edit: one no build writes must not reach the page, which would
+    fail over it."""
     try:
         found = json.loads((runtime.web_dist() / ".vite" / "manifest.json").read_text())[ENTRY]
-    except (OSError, ValueError, KeyError, TypeError):
+    except (OSError, ValueError, KeyError, TypeError, RecursionError):  # the last: JSON nested deeper than the parser goes
         return None
     if not (isinstance(found, dict) and isinstance(found.get("file"), str) and found["file"]):
         return None
     css = found.get("css", [])
-    return found if isinstance(css, list) and all(isinstance(name, str) for name in css) else None
+    if not (isinstance(css, list) and all(isinstance(name, str) for name in css)):
+        return None
+    try:
+        for name in (found["file"], *css):
+            name.encode()
+    except UnicodeEncodeError:  # half a character: the page quotes each name into an address, which holds bytes
+        return None
+    return found
 
 
 def file(rel: str) -> Path | None:

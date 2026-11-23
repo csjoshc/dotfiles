@@ -11,6 +11,7 @@ from unhappy_support import (
     BINARY,
     CARD,
     FIELD,
+    FILED,
     FULL,
     HOLD_ANSWER,
     MENU_OPEN,
@@ -108,8 +109,14 @@ def test_a_passage_at_the_cap_is_called_on_and_one_character_past_it_is_refused_
     riddle.note.write_text(f"{NOTE}\n{at_cap}\n\n{at_cap}s\n")
     opened(riddle)
     add(riddle, "A draft that waits")
-    # By the keys: End goes to the note's last block, which is one character too long, and Enter calls on it.
+    # By the keys. After the click on Add the note's keys are the page's own until Enter starts them:
+    # Enter opens the calls of the first block and Esc puts them away. Then End goes to the note's
+    # last block, which is one character too long, and Enter calls on it.
     riddle.js('document.querySelector(".av-doc").focus()')
+    riddle.page("press", "Enter")
+    riddle.wait(MENU_OPEN, "the calls of the first block")
+    riddle.page("press", "Escape")
+    riddle.wait(f"!({MENU_OPEN})", "the calls put away")
     riddle.page("press", "End")
     riddle.page("press", "Enter")
     riddle.wait(f'{STORE}.status === {json.dumps(QUOTE_OVER)}', "the page to say the passage is too long")
@@ -124,7 +131,7 @@ def test_a_passage_at_the_cap_is_called_on_and_one_character_past_it_is_refused_
     assert [thought["quote"] for thought in riddle.stored()["thoughts"]] == [None, at_cap]
 
 
-def test_the_fifty_first_draft_is_refused_in_words_and_goes_once_the_turn_is_sent(riddle):
+def test_a_fifty_first_draft_is_refused_in_words_said_to_be_left_out_once_the_fifty_are_sent_and_goes_with_the_next_send(riddle):
     opened(riddle)
     riddle.js(WATCH_POSTS)
     made = riddle.js(f"""(() => {{
@@ -142,12 +149,16 @@ def test_the_fifty_first_draft_is_refused_in_words_and_goes_once_the_turn_is_sen
     assert typed(riddle) == "The fifty-first" and len(listed(riddle)) == 50
     assert each(riddle, SEND, "part.textContent") == ["Send 50"]
 
-    # Send takes the fifty that fit; the one refused is still in the field, and goes with the next press.
+    # Send takes the fifty that fit. The list is then empty, so nothing says the turn is full any more: the
+    # status says what was sent and that the text in the field was left out. It goes with the next press.
+    left_out = f"{FILED.format(50)} The text in the field was left out: add it now."
     riddle.page("click", SEND)
-    sent(riddle, 50)
-    assert typed(riddle) == "The fifty-first" and listed(riddle) == [] and line(riddle, "alert") == ""
+    riddle.wait(f"!{STORE}.sending && {STORE}.status === {json.dumps(left_out)}", "the turn of 50 to be answered")
+    assert typed(riddle) == "The fifty-first" and listed(riddle) == []
+    assert [line(riddle, "alert"), line(riddle, "status")] == ["", left_out]
     riddle.page("click", SEND)
     sent(riddle, 1)
+    assert line(riddle, "alert") == "" and typed(riddle) == ""
     texts = [f"Draft {number}" for number in range(1, 51)] + ["The fifty-first"]
     assert [text for _, text, _, _ in filed(riddle)] == texts
     assert [len(body["calls"]) for _, body in riddle.js("window.posts")] == [50, 1] and len(asked(riddle)) == 51
@@ -172,7 +183,6 @@ def test_a_press_on_a_thoughts_file_av_did_not_write_is_refused_in_the_servers_w
     assert riddle.stored()["thoughts"][0]["state"] == "resolved"
 
 
-@pytest.mark.xfail(strict=True, reason="bug: the alert of a refused press stays after the same press worked; it should go with the press that works")
 def test_the_alert_of_a_refused_press_goes_once_the_same_press_works(riddle):
     thought_shown(riddle)
     good = riddle.kept.read_bytes()
@@ -336,18 +346,27 @@ def test_a_double_click_on_a_button_that_writes_writes_once(riddle, label):
     assert line(riddle, "alert") == ""
 
 
-@pytest.mark.xfail(strict=True, reason="bug: the second click of a double click on Dismiss lands on the card that moved into the first one's place and dismisses it too; a double click should write once")
 def test_a_double_click_on_dismiss_takes_one_card_though_the_next_moves_under_the_pointer(riddle):
     for text in ("Only on a sorted list.", "Sort it first, then."):
         riddle.say({"text": text, "quote": BINARY})
     opened(riddle)
     riddle.wait(f"{SHOWN} === 2", "both cards, one under the other")
     riddle.js(WATCH_POSTS)
+    # Each click as the page gets it: how the browser counts it, the button and its card, and where it came.
+    riddle.js(
+        '(window.clicks = [], document.addEventListener("click", (click) => window.clicks.push('
+        '[click.detail, click.target.textContent, click.target.closest("[data-thought]").dataset.thought, click.clientX, click.clientY]), true), true)'
+    )
     press(riddle, "Dismiss", f'{CARD}[data-thought="1"]')
     # The answer is in before a hand has clicked twice: the second card stands where the first one did.
     riddle.wait(f"{SHOWN} === 1", "the first card to go")
-    riddle.page("mouse", "down")
-    riddle.page("mouse", "up")
+    # A browser counts the second click of a double click as 2. The driver's `mouse down` counts every
+    # click as a first one, which is a press of its own, so the second click is its `dblclick`: one click
+    # that counts 2, on the button that now stands under the pointer.
+    riddle.page("dblclick", f'{CARD}[data-thought="2"] button:nth-of-type(4)')
+    first, second = riddle.js("window.clicks")
+    assert (first[:3], second[:3]) == ([1, "Dismiss", "1"], [2, "Dismiss", "2"])
+    assert abs(first[3] - second[3]) <= 1 and abs(first[4] - second[4]) <= 1, "the second click came where the first one did"
     states = lambda: [one["state"] for one in riddle.stored()["thoughts"]]
     posted = riddle.js("window.posts.length")
     wait_for(lambda: states().count("dismissed") == posted, "every press that was posted to be written")

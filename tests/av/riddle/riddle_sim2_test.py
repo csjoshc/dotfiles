@@ -10,9 +10,9 @@ import shutil
 import unicodedata
 
 import pytest
-from avlib import deliver
+from avlib import deliver, threads
 from riddle_acts_support import mine, thought
-from sim_support2 import BINARY, P50, Call, read, said, shows
+from sim_support2 import BINARY, P50, Call, called, read, said, shows
 
 pytestmark = pytest.mark.skipif(not shutil.which("cmark-gfm"), reason="missing: cmark-gfm")
 pytest_plugins = ("sim_support",)  # the fixtures: a note with its page, its owner, a bound session and its agent
@@ -28,7 +28,7 @@ def test_a_declined_call_waits_no_more_and_riddle_is_silent_in_its_thought(world
     [answer] = agent.works()
 
     # riddle never spoke in the thought and nothing waits there, so it is dismissed.
-    declined = thought(1, P50.quote, "8", "dismissed", mine("Riddle this", asked["id"], "challenge", none=True))
+    declined = called(1, P50, "dismissed", mine("Riddle this", asked["id"], "challenge", none=True))
     assert world.stored() == [declined]
     assert agent.sent == [({"path": str(world.note), "act": "none", "request": asked["id"]}, answer)]
     assert answer == {"ok": True, "thoughts": shows(declined), "rev": owner.now()["rev"]}
@@ -66,7 +66,7 @@ def test_an_ignored_call_waits_across_later_turns_and_is_answered_later(world):
     assert [sent.body["request"] for sent in agent.sent] == [later["id"]]
     assert world.statuses() == {left["id"]: "waiting", later["id"]: "done"}
     assert [one["waiting"] for one in owner.now()["thoughts"]] == [True, False]
-    assert world.stored()[0] == thought(1, P50.quote, "8", "open", mine("Riddle this", left["id"], "challenge", waiting=True))
+    assert world.stored()[0] == called(1, P50, "open", mine("Riddle this", left["id"], "challenge", waiting=True))
     assert list(agent.due) == [left["id"]]
 
     world.sent()
@@ -202,7 +202,7 @@ def test_an_answer_to_a_request_lands_whatever_it_quotes(world):
 
     assert (answer["ok"], answer["thought"]) == (True, 1)
     assert world.stored() == [
-        thought(1, P50.quote, "8", "open", mine("Riddle this", asked["id"], "challenge"), said("The tail.", asked["id"]))
+        called(1, P50, "open", mine("Riddle this", asked["id"], "challenge"), said("The tail.", asked["id"]))
     ]
     assert world.statuses() == {asked["id"]: "done"}
 
@@ -232,14 +232,12 @@ def test_a_turn_with_no_session_is_held_and_delivered_when_one_binds(worlds):
     assert (name, thread["agentConnected"]) == ("thread", True)
     agent.works()
     assert world.stored() == [
-        thought(1, P50.quote, "8", "open", mine("Riddle this", first["id"], "challenge"), said("riddle 1: challenge", first["id"])),
+        called(1, P50, "open", mine("Riddle this", first["id"], "challenge"), said("riddle 1: challenge", first["id"])),
         thought(2, None, "", "open", mine("Anything else?", second["id"], "chat"), said("riddle 2: chat", second["id"])),
     ]
     assert set(world.statuses().values()) == {"done"} and len(world.deliveries) == 1
 
 
-@pytest.mark.xfail(strict=True, reason="bug: the answer to a turn the bound session was just sent lists each request as held; "
-                   "it should say waiting, as the thread does and as the same turn posted again is answered")
 def test_a_turn_the_session_was_sent_is_answered_with_its_requests_waiting(world):
     owner = world.owner
     asked = owner.call("challenge", "Riddle this", P50)
@@ -316,9 +314,6 @@ def test_an_answer_that_reaches_the_note_through_a_link_is_the_notes_own(world, 
 @pytest.mark.parametrize(
     "spelled", [str.upper, lambda name: unicodedata.normalize("NFD", name)], ids=["another-case", "another-unicode-form"]
 )
-@pytest.mark.xfail(strict=True, reason="bug: an answer that names the note in another case or Unicode form of its name, on a volume "
-                   "that takes both for one file, is written while the page is told nothing and the request stays open; "
-                   "it should be told and closed as under the name the page was opened with")
 def test_an_answer_that_spells_the_notes_name_another_way_is_told_and_closed(spelled, worlds):
     world = worlds("caf\u00e9.md")
     owner, agent = world.owner, world.agent
@@ -339,3 +334,110 @@ def test_an_answer_that_spells_the_notes_name_another_way_is_told_and_closed(spe
     assert world.heard() == [owner.now()]
     assert world.statuses() == {asked["id"]: "done"}
     assert world.stored()[0]["messages"][1] == said("riddle 1: challenge", asked["id"])
+
+
+def test_another_name_of_the_notes_file_is_a_note_of_its_own(world, tmp_path):
+    agent = world.agent
+    # A hard link: the same file under a name that is no spelling of the note's.
+    (tmp_path / "copy.md").hardlink_to(world.note)
+    before = world.snap()
+
+    agent.note = tmp_path / "copy.md"
+    answer = agent.speaks(P50.quote)
+
+    # Its thoughts are kept beside its own name, and the note's page, file and thread hear nothing of them.
+    assert answer["ok"] is True and world.unchanged(before)
+    assert [found.name for found in tmp_path.glob("*.riddle.json")] == ["copy.md.riddle.json"]
+
+
+def older_row(worlds, tmp_path, page, old, first):
+    """A world whose note av also holds a row for under the spelling `old`: one no page listens under and
+    no session is bound to, as a page opened long ago leaves. `first` names the row that was opened first.
+    Answers the world and the note's path as the old row spells it."""
+    there = tmp_path / old
+    (tmp_path / page).write_text("")
+    if not there.exists():
+        pytest.skip("this volume tells the two names apart")
+    if first == "old":
+        deliver.show(deliver.canonical(str(there)), None, None, None, None, None)
+    world = worlds(page)
+    if first == "page":
+        deliver.show(deliver.canonical(str(there)), None, None, None, None, None)
+    return world, there
+
+
+# The spelling of the owner's open page and that of the older row, each sorting first once; which row was
+# opened first; and how the agent spells the note: as the older row does, or a third way av has no row for.
+TWO_ROWS = [
+    pytest.param(page, old, first, spelled, id=f"{page}-open-{old}-old-{first}-first-answered-as-{spelled}")
+    for page, old in (("Launch.md", "LAUNCH.MD"), ("LAUNCH.MD", "Launch.md"))
+    for first in ("page", "old")
+    for spelled in ("the-old-row", "launch.md")
+]
+
+
+@pytest.mark.parametrize("page, old, first, spelled", TWO_ROWS)
+def test_an_answer_closes_the_request_of_the_open_page_though_av_holds_an_older_row(page, old, first, spelled, worlds, tmp_path):
+    world, there = older_row(worlds, tmp_path, page, old, first)
+    owner, agent = world.owner, world.agent
+    asked = owner.call("challenge", "Riddle this", P50)
+    owner.turn(asked)
+    agent.reads()
+    world.sent()
+
+    agent.note = there if spelled == "the-old-row" else there.with_name(spelled)
+    [answer] = agent.answers(asked["id"])
+
+    # The request was filed in the thread of the page the owner has open: there it is closed, that page is
+    # told, and the answer is under the harness of the session that thread is bound to.
+    assert answer["ok"] is True and world.heard() == [owner.now()]
+    assert world.statuses() == {asked["id"]: "done"}
+    assert world.stored()[0]["messages"][1] == said("riddle 1: challenge", asked["id"])
+    assert threads.Thread(deliver.canonical(str(there))).requests == {}
+
+
+@pytest.mark.parametrize("page, old, first, spelled", TWO_ROWS)
+def test_riddles_own_thought_is_told_to_the_open_page_though_av_holds_an_older_row(page, old, first, spelled, worlds, tmp_path):
+    world, there = older_row(worlds, tmp_path, page, old, first)
+    owner, agent = world.owner, world.agent
+
+    agent.note = there if spelled == "the-old-row" else there.with_name(spelled)
+    answer = agent.speaks(P50.quote)
+
+    # No request names a thread, so the note is the one a page listens under: its page is told, and the
+    # thought is under the harness of the session it is bound to.
+    assert answer["ok"] is True and world.heard() == [owner.now()]
+    assert world.stored() == [thought(1, P50.quote, "8", "open", said("riddle 1: on its own"))]
+
+
+def test_every_open_page_of_a_note_is_told_whatever_spelling_it_was_opened_under(worlds, tmp_path):
+    world, there = older_row(worlds, tmp_path, "Launch.md", "LAUNCH.MD", "page")
+    owner, agent = world.owner, world.agent
+    # A second page of the note is open, under the other spelling.
+    second = deliver.show(deliver.canonical(str(there)), None, None, None, None, None)["id"]
+    told = deliver.subscribe(second)
+    try:
+        agent.speaks(P50.quote)
+        owner.press(1, "resolve")
+
+        # riddle's thought and the owner's press on the first page: both pages hear each.
+        heard = [told.get_nowait() for _ in range(told.qsize())]
+        assert [name for name, _ in heard] == ["thoughts", "thoughts"]
+        assert [data for _, data in heard] == world.heard() and heard[-1][1] == owner.now()
+    finally:
+        deliver.unsubscribe(second, told)
+
+
+def test_a_page_whose_folder_became_a_link_is_still_told_of_its_own_turn(worlds, tmp_path):
+    (tmp_path / "plans").mkdir()
+    world = worlds("plans/launch.md")
+    owner = world.owner
+    # The folder is moved and a link is left under its name: the page's row still names the note, and the
+    # path the system resolves it to is one av has no row for.
+    (tmp_path / "plans").rename(tmp_path / "moved")
+    (tmp_path / "plans").symlink_to(tmp_path / "moved", target_is_directory=True)
+
+    asked = owner.call("challenge", "Riddle this", P50)
+    owner.turn(asked)
+
+    assert world.heard() == [owner.now()]

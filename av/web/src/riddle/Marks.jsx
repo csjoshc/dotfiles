@@ -6,10 +6,11 @@
 import "./Marks.css";
 
 import { useCallback, useEffect, useLayoutEffect, useState } from "react";
+import { flushSync } from "react-dom";
 
-import { note } from "./blocks.js";
+import { note, starts } from "./blocks.js";
 import { SHOW, usePage, useRiddle } from "./page.jsx";
-import { boxesOf, rangeOf, showIn } from "./passages.js";
+import { boxesOf, framed, rangeOf, showIn } from "./passages.js";
 
 // What the bar says when a passage is asked for and its words are not on the page.
 const GONE = "These words are no longer in the note.";
@@ -56,9 +57,13 @@ function lines(boxes) {
 // A thought is marked while it is open, is about a passage, and its words are in the note.
 const marked = (thought) => thought.state === "open" && thought.quote !== null && thought.quote !== undefined && thought.here;
 
-// Every mark the page shows now, as plain boxes {id, left, top, width, height} in the page's coordinates.
+// Every mark the page shows now, as plain boxes {id, left, top, width, height} in the page's
+// coordinates. The note's blocks are read once for all the thoughts, and not at all for none.
 function marksOf(thoughts) {
-  return thoughts.filter(marked).flatMap((thought) => lines(boxesOf(thought)).map((box) => ({ id: thought.id, ...box })));
+  const open = thoughts.filter(marked);
+  if (!open.length) return [];
+  const held = starts();
+  return open.flatMap((thought) => lines(boxesOf(thought, held)).map((box) => ({ id: thought.id, ...box })));
 }
 
 const PARTS = ["id", "left", "top", "width", "height"];
@@ -81,27 +86,30 @@ export function Marks() {
   // can move a passage though no thought changed.
   useLayoutEffect(place, [place, thoughts, drawn]);
 
-  // And when the words move under thoughts that stay as they were: the window's width changed, a
-  // font or an image of the note arrived, or something above the note grew (the page's size tells).
+  // And when the words move under thoughts that stay as they were: the window's width changed
+  // (the page's size tells, and the note's when its lines wrap anew), a font or an image of the
+  // note arrived, or something above the note grew. Several tell of one change, so the page is
+  // measured once, at its next frame, and the marks are drawn in that frame.
   useEffect(() => {
     const region = note();
-    const sizes = new ResizeObserver(place);
+    const soon = framed(() => flushSync(place));
+    const sizes = new ResizeObserver(soon);
     for (const watched of [region, document.body]) if (watched) sizes.observe(watched);
     // `load` does not bubble, so an image's is heard on its way down to it.
-    region?.addEventListener("load", place, true);
-    window.addEventListener("resize", place);
+    region?.addEventListener("load", soon, true);
     let shown = true;
-    document.fonts.ready.then(() => shown && place());
+    document.fonts.ready.then(() => shown && soon());
     return () => {
       shown = false;
+      soon.forget();
       sizes.disconnect();
-      region?.removeEventListener("load", place, true);
-      window.removeEventListener("resize", place);
+      region?.removeEventListener("load", soon, true);
     };
   }, [place]);
 
   // A card asks for its passage: the page scrolls to the words and their marks light. Words the
   // page cannot find are not scrolled to, since the lines they were on may hold other words now.
+  // That they are gone is said until a passage is shown; a sentence of another view's is left.
   useEffect(() => {
     const show = (event) => {
       const thought = store.get().thoughts.find((one) => one.id === event.detail?.id);
@@ -109,6 +117,7 @@ export function Marks() {
         store.send({ type: "say", status: GONE });
         return;
       }
+      if (store.get().status === GONE) store.send({ type: "say", status: "" });
       showIn(thought);
       store.send({ type: "lit", id: thought.id });
     };
