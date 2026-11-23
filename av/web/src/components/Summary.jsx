@@ -4,6 +4,7 @@
 // button would select and open the task too.
 import { useEffect, useState } from "react";
 import { Popover } from "@base-ui/react/popover";
+import { Tooltip } from "@base-ui/react/tooltip";
 import { runAction, startPlan, startable } from "../actions.js";
 import { startBody } from "../../../client/capture.js";
 
@@ -42,6 +43,9 @@ export function Summary({ task, close }) {
   }, [task.uid, task.primary, task.harness, starting]);
   const posted = plan ? startBody(plan, startable(plan)[0] ?? plan.chosen) : null;
   const words = posted ? plan.verbs[posted.verb] : null;
+  // What a press changes, said before it as the action bar says it: the tip of the verb pressed.
+  const tip = words?.tip ?? action?.tip ?? "";
+  const buttonId = `card-${task.short}-action-${task.primary}`;
   return (
     <Popover.Portal>
       <Popover.Positioner side="right" align="start" sideOffset={8} collisionPadding={8}>
@@ -81,17 +85,29 @@ export function Summary({ task, close }) {
           {task.line && <p className="summary-line">{task.line}</p>}
           {task.summary && <p className="summary-text">{task.summary}</p>}
           {task.primary && (
-            <button
-              type="button"
-              className="summary-action"
-              id={`card-${task.short}-action-${task.primary}`}
-              onClick={(event) => {
-                event.stopPropagation();
-                runAction(task, task.primary, plan ? { plan } : {});
-              }}
-            >
-              {words?.label ?? action?.label ?? "Answer"}
-            </button>
+            <Tooltip.Root disableHoverablePopup>
+              <Tooltip.Trigger
+                render={<button type="button" />}
+                className="summary-action"
+                id={buttonId}
+                aria-description={tip || undefined}
+                onClick={(event) => {
+                  event.stopPropagation();
+                  runAction(task, task.primary, plan ? { plan } : {});
+                }}
+              >
+                {words?.label ?? action?.label ?? "Answer"}
+              </Tooltip.Trigger>
+              {tip && (
+                <Tooltip.Portal>
+                  <Tooltip.Positioner side="bottom" align="start" sideOffset={6} collisionPadding={8}>
+                    <Tooltip.Popup className="action-tip" id={`${buttonId}-tip`}>
+                      {tip}
+                    </Tooltip.Popup>
+                  </Tooltip.Positioner>
+                </Tooltip.Portal>
+              )}
+            </Tooltip.Root>
           )}
         </Popover.Popup>
       </Popover.Positioner>

@@ -403,7 +403,6 @@ def test_bead_text_never_runs_anywhere(board_at, seeded, posts, page, tmp_path, 
 # What a press changes is said before it.
 
 
-@pytest.mark.xfail(strict=True, reason="gap: a card summary's action button has no tooltip saying what a press changes")
 def test_every_button_that_changes_something_says_what(board_at, seeded, subtests):
     seed = seeded()
     page = _board(board_at)
