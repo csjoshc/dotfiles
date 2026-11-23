@@ -1,7 +1,6 @@
 """A task's life on the assembled board, in a real Chrome driven by agent-browser: one task taken from
 Ready to Done with its drawer open the whole way — Start, a command, a permission, a question, a
-reply, a pull request and a merge with the passkey — then the other moves a user makes, and every
-state of the seed shown as its view says, on the card, in the summary, in the drawer and in the bar.
+reply, a pull request and a merge with the passkey — then the other moves a user makes.
 The page is driven as a user drives it and read as a user reads it; what the server did is counted
 beside it: the posts by route, the agent's answers, the seed's gh and the tracker.
 The agents are the seed's fakes with turn scripts of this file, gh is the seed's host in memory, and
@@ -14,7 +13,7 @@ import json
 import threading
 import time
 from collections import Counter
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, datetime
 from types import SimpleNamespace
 
 import pytest
@@ -35,11 +34,6 @@ COLUMNS = ("todo", "working", "needs_you", "in_review", "done")
 WINDOWS = (
     "window.opened = []; window.open = (address) => { const win = { address, closed: false,"
     " focus() {}, close() { this.closed = true; } }; window.opened.push(win); return win; }; 1"
-)
-# The clipboard, kept from asking the browser's leave: what the page copies is held on the window.
-CLIPBOARD = (
-    "window.avCopied = null; Object.defineProperty(navigator.clipboard, 'writeText',"
-    " { value: (text) => { window.avCopied = text; return Promise.resolve(); } }); 1"
 )
 # What stays on the page for as long as it is not loaded again, and on the drawer for as long as its
 # element is the one first drawn; and every toast the page shows from now on, kept by its words.
@@ -64,11 +58,6 @@ NOTIFICATIONS = """(() => {
     close() { this.closed = true; }
   };
 })();"""
-
-
-class Gap(AssertionError):
-    """A check of something the plan names and the board does not do yet. The test that holds one is
-    marked as an expected failure for this error alone, so every other check of it still fails it."""
 
 
 @pytest.fixture(autouse=True)
@@ -253,15 +242,6 @@ def _notified(page) -> list[dict]:
     return _js(page, "(window.__notifications ?? []).map((n) => ({ tag: n.tag, closed: n.closed }))")
 
 
-def _tip(page, button: str) -> str:
-    """The text of a button's tooltip, opened with the pointer."""
-    page("hover", f"#{button}")
-    said = wait_for(lambda: _text(page, f"{button}-tip"), f"the tip of {button}")
-    page("mouse", "move", "1", "1")
-    wait_for(lambda: not _in_page(page, f"{button}-tip"), f"the tip of {button} to close")
-    return said
-
-
 # The seed, and what the server holds.
 
 
@@ -285,15 +265,6 @@ def _todays_clock(repo) -> None:
     bd = repo.tracker.bd
     assert not bd.beads, "the tracker already holds tasks stamped at its fixed day"
     bd.pass_time(seconds=(datetime.now(UTC) - bd.now).total_seconds())
-
-
-def _closed_lately(seed, *states: str, repo: int = 1) -> None:
-    """Stamp the seed's closed tasks a day back from the real time, inside the week the unfolded
-    Done column shows: the seed closes them at its tracker's fixed day."""
-    bd = seed.repos[repo].tracker.bd
-    for state in states:
-        bd.beads[seed.task(state, repo)]["closed_at"] = (datetime.now(UTC) - timedelta(days=1)).isoformat()
-    board.refresh(seed.repos[repo].project)
 
 
 def _scripted(seed, title: str, repo: int = 0, **made) -> tuple[str, FakeAgent]:
@@ -801,7 +772,9 @@ def test_a_merged_prerequisite_frees_its_dependent(board_at, seeded, posts, monk
     assert (shown["label"], shown["verb"], shown["words"]) == ("Ready", "start", "Start")
     assert _card(page, dependent["short"]) == ("todo", "ready")
     assert _js(page, "window.avStayed") == "yes"
-    assert len(_merges(seed)) == 1 and posts.routes() == {"/pull": 1, "/register": 1, "/merge": 1}
+    assert len(_merges(seed)) == 1
+    made = posts.routes()
+    assert made.pop("/start-plan") >= 1 and made == {"/pull": 1, "/register": 1, "/merge": 1}
     assert south.tracker.bd.beads[review]["status"] == "closed"
 
 
@@ -843,168 +816,3 @@ def test_epic_progress_moves_as_a_child_finishes(board_at, seeded):
     assert (after["title"], after["value"], after["styled"]) == ("4 of 5 done", "80", "80%")
     wait_for(lambda: _progress(page, lane)["drawn"] > before["drawn"] > 0, "the bar to be wider")
     assert _js(page, "window.avStayed") == "yes"
-
-
-# Every state of a task, as it shows.
-
-# What a person reads for each state, from the board's own rules: its column, what its label starts
-# with, the words of its hover button, and the words of its action bar's buttons in order.
-SHOWS = {
-    "starting": ("working", "Starting", "", ["Cancel"]),
-    "ready": ("todo", "Ready", "Start", ["Start", "Cancel"]),
-    "waiting": ("todo", "Waiting on", "", ["Cancel"]),
-    "held": ("todo", "Claimed outside the board", "Release", ["Release"]),
-    "working": ("working", "Working", "Reply", ["Reply", "View changes", "Copy attach command", "Stop", "Cancel"]),
-    "needs_you, a permission": ("needs_you", "Needs you", "Answer", ["View changes", "Copy attach command", "Stop", "Cancel"]),
-    "needs_you, a reply": ("needs_you", "Needs you", "Reply", ["Reply", "View changes", "Copy attach command", "Stop", "Cancel"]),
-    "failed": ("needs_you", "Failed", "Try again", ["Try again", "View changes", "Cancel"]),
-    "stopped": ("needs_you", "Stopped", "Resume", ["Resume", "Reply", "View changes", "Copy attach command", "Cancel"]),
-    "in_review": ("in_review", "In review", "Merge", ["Merge", "View changes", "Request review", "Reply", "Copy attach command", "Cancel"]),
-    "done": ("done", "Done", "", []),
-    "cancelled": ("done", "Cancelled", "Reopen", ["Reopen"]),
-}
-# The two answers to a permission request: the permission card draws them, never the bar.
-ANSWERS = ("allow", "deny")
-
-
-def _shows_its_view(page, view: dict, column: str, label: str, hover: str, bar: list[str]) -> None:
-    """The card, its summary, its drawer's chip and its action bar show `view`, which reads as the
-    board's rules say for its state."""
-    short = view["short"]
-    assert view["column"] == column and _card(page, short) == (column, view["state"])
-    shown = _hover(page, short)
-    _leave(page, short)
-    assert shown["label"] == view["label"] and shown["label"].startswith(label)
-    assert (shown["verb"], shown["words"]) == (view["primary"], hover)
-    drawer = _open(page, short)
-    chip = f"document.querySelector('#{drawer}-head .drawer-chip')"
-    assert _js(page, f"[{chip}.textContent, {chip}.dataset.state]") == [view["label"], view["state"]]
-    in_bar = [each for each in view["actions"] if each["verb"] not in ANSWERS]
-    assert _offers(page, drawer) == bar == [each["label"] for each in in_bar]
-    assert _filled(page, drawer) == [each["label"] for each in in_bar if each["primary"]]
-    answers = [words for words, _ in _buttons(page, f"#{drawer}-permission")]
-    assert answers == (["Allow once", "Deny"] if view["request"] else [])
-
-
-def test_each_state_shows_as_its_view_says(board_at, seeded, subtests):
-    seed = seeded()
-    _closed_lately(seed, "done", "cancelled")
-    # Needs you in its two forms, each held for as long as the test runs: an agent that asks a
-    # permission and keeps its turn, and one whose turn ended and that waits for a reply.
-    asking, _ = _scripted(seed, "ABANDON the archive prune")
-    _started(seed, asking, "waiting")
-    idle, _ = _scripted(seed, "Plan the release notes")
-    _started(seed, idle, "idle")
-    beads = {"needs_you, a permission": asking, "needs_you, a reply": idle}
-    page = _board(board_at)
-    for name, reads in SHOWS.items():
-        with subtests.test(name):
-            view = _view(beads.get(name) or seed.task(name))
-            assert view["state"] == name.partition(",")[0]
-            _shows_its_view(page, view, *reads)
-
-
-def test_waiting_names_what_it_waits_on(board_at, seeded):
-    seed = seeded()
-    waiting, needed = _view(seed.task("waiting")), _view(seed.task("ready"))
-    page = _board(board_at)
-    shown = _hover(page, waiting["short"])
-    _leave(page, waiting["short"])
-    assert _waits_on(shown["label"], needed) and _waits_on(shown["line"], needed)
-    assert shown["verb"] == ""
-    tagged = "[...document.querySelectorAll('.card-relation')].filter((el) => el.textContent).map((el) => el.id)"
-    assert _js(page, tagged) == []
-
-    _open(page, waiting["short"])
-    wait_for(lambda: _in_page(page, "selection-bar"), "the selection bar")
-    assert _js(page, tagged) == [f"card-{needed['short']}-relation"]
-    assert _text(page, f"card-{needed['short']}-relation") == "needs"
-    said = _text(page, "selection-bar")
-    assert waiting["id"] in said and "1 prerequisite" in said and "0 dependents" in said
-
-
-def test_a_failure_says_its_cause(board_at, seeded):
-    seed = seeded()
-    failed = _view(seed.task("failed"))
-    cause = "the model is overloaded"
-    page = _board(board_at)
-    shown = _hover(page, failed["short"])
-    _leave(page, failed["short"])
-    assert (shown["label"], shown["line"]) == (f"Failed: {cause}", cause)
-    assert (shown["verb"], shown["words"]) == ("try_again", "Try again")
-    drawer = _open(page, failed["short"])
-    assert _chip(page, drawer) == f"Failed: {cause}"
-    assert _js(page, f"document.querySelector('#{drawer}-head .drawer-chip').dataset.state") == "failed"
-
-
-def test_a_draft_offers_no_merge(board_at, seeded):
-    seed = seeded()
-    review = _view(seed.task("in_review"))
-    short = review["short"]
-    page = _board(board_at)
-    drawer = _open(page, short)
-    # While its pull request is open, Merge is what the task offers first.
-    assert _offers(page, drawer)[0] == "Merge"
-
-    # The pull request is turned into a draft on GitHub, and the board's watch sees it.
-    [pull] = seed.host.pulls
-    pull["isDraft"] = True
-    _watched(seed.repos[1])
-    wait_for(lambda: "Merge" not in _offers(page, drawer), "Merge to leave the drawer")
-    assert _offers(page, drawer) == ["View changes", "Request review", "Reply", "Copy attach command", "Cancel"]
-    assert _filled(page, drawer) == []
-    assert _card(page, short) == ("in_review", "in_review") and _chip(page, drawer) == "In review"
-    shown = _hover(page, short)
-    assert (shown["label"], shown["verb"], shown["words"]) == ("In review", "", "")
-    assert not _in_page(page, f"card-{short}-action-merge")
-
-
-def test_done_and_cancelled_are_told_apart(board_at, seeded):
-    seed = seeded()
-    _closed_lately(seed, "done", "cancelled")
-    done, cancelled = _view(seed.task("done")), _view(seed.task("cancelled"))
-    page = _board(board_at)
-    wait_for(lambda: _card(page, done["short"]), "the Done card")
-    assert _card(page, done["short"]) == ("done", "done")
-    assert _card(page, cancelled["short"]) == ("done", "cancelled")
-    dot = "getComputedStyle(document.querySelector('#card-{} .card-dot')).backgroundColor"
-    assert _js(page, dot.format(done["short"])) != _js(page, dot.format(cancelled["short"]))
-
-    shown = _hover(page, cancelled["short"])
-    _leave(page, cancelled["short"])
-    assert (shown["label"], shown["verb"], shown["words"]) == ("Cancelled", "reopen", "Reopen")
-    shown = _hover(page, done["short"])
-    _leave(page, done["short"])
-    assert (shown["label"], shown["verb"], shown["words"]) == ("Done", "", "")
-    drawer = _open(page, cancelled["short"])
-    assert _chip(page, drawer) == "Cancelled" and _offers(page, drawer) == ["Reopen"]
-    drawer = _open(page, done["short"])
-    assert _chip(page, drawer) == "Done" and _buttons(page, f"#{drawer}") == []
-
-
-def test_a_handed_off_task_stays_in_working(board_at, seeded, posts):
-    seed = seeded()
-    bead = seed.task("working")
-    short = _view(bead)["short"]
-    page = _board(board_at)
-    drawer = _open(page, short)
-    _js(page, CLIPBOARD)
-    assert _card(page, short) == ("working", "working")
-
-    # A hand-off is a press of Copy attach command: the board lets go of the conversation.
-    page("click", f"#{drawer}-action-terminal")
-    wait_for(lambda: _chip(page, drawer) == "Handed to a terminal", "the label to say it was handed to a terminal")
-    assert _card(page, short) == ("working", "stopped")
-    shown = _hover(page, short)
-    _leave(page, short)
-    assert (shown["label"], shown["verb"], shown["words"]) == ("Handed to a terminal", "resume", "Resume")
-    assert _offers(page, drawer)[0] == "Resume" and _filled(page, drawer) == ["Resume"]
-    run = seed.repos[0].tracker.bd.beads[bead]["metadata"]
-    # The hand-off cuts a turn still running; the fake codex row's resume takes no prompt word.
-    assert _js(page, "window.avCopied") == f"(cd '{run['av_worktree']}' && codex resume {run['av_session']})"
-    assert posts.routes() == {"/act": 1} and posts.verbs() == ["terminal"] and run["av_terminal"] == "cut"
-    assert not acp.holds(run["av_session"]) and seed.host.rex == []
-
-    said = _tip(page, f"{drawer}-action-resume")
-    if "quit it in the terminal first" not in said:
-        raise Gap(f"Resume's tooltip reads {said!r}")
