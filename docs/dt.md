@@ -62,6 +62,7 @@ Service rows are skipped when the corresponding tool is absent, Paseo is yet to 
 Headroom figures are informational.
 `dt` never repairs these six rows.
 Check an AV tunnel from its client with `dt remote --check '<board-url>'`.
+It fetches the board's page and the client script it loads on the shell port, then av's bridge script on the content port: the board loads nothing from that port, but the docs and tickets it opens do.
 
 The `orca` component (Mac, with the app installed) has no check: `dt` lists it with its hint, and `dt setup --orca` applies it (`BOM.md`, Orca).
 Claude and OMP include pack-declared profiles; select an OMP profile with `OMP_PROFILE` or `omp --profile <name>`.
