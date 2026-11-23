@@ -18,9 +18,10 @@ echo "go $1 GOPATH=${GOPATH-} GOSUMDB=${GOSUMDB-} GOROOT=${GOROOT-}" >> "$FIXTUR
 [[ $1 == install && ${@: -1} == github.com/zricethezav/gitleaks/v8@v8.30.1 ]] || exit 64
 gopath=${GOPATH:-$HOME/go} cache=${GOCACHE:-$HOME/.cache/go-build}
 bin=${GOBIN:-$gopath/bin} counters=${XDG_CONFIG_HOME:-$HOME/.config}/go/telemetry/local
-mkdir -p "$gopath/pkg/mod/cache" "$cache" "$bin" "$counters"
-touch "$gopath/pkg/mod/cache/module" "$cache/object" "$counters/go.count"
-chmod -R a-w "$gopath/pkg/mod"
+modules=${GOMODCACHE:-$gopath/pkg/mod}
+mkdir -p "$modules/cache" "$cache" "$bin" "$counters"
+touch "$modules/cache/module" "$cache/object" "$counters/go.count"
+chmod -R a-w "$modules"
 [[ $* =~ Version=([0-9.]+) ]] && version=${BASH_REMATCH[1]}
 [[ -z ${FIXTURE_GO_NO_VERSION-} ]] || version=
 [[ -z ${FIXTURE_GO_RACE-} ]] || { mkdir -p "$HOME/.local/bin"; echo "someone else's" > "$HOME/.local/bin/gitleaks"; }
@@ -45,6 +46,7 @@ class Packages(unittest.TestCase):
                         FIXTURE_LOG=str(self.log))
         # A runner-level nvm install must not leak into this isolated package fixture.
         self.env.pop("NVM_DIR", None)
+        self.env.pop("GOMODCACHE", None)
         self.exe("uname", "echo x86_64")
         self.exe("dpkg-query", 'echo installed')
         self.exe("sudo", 'exec "$@"')
@@ -514,6 +516,14 @@ chmod +x "$HOME/.local/bin/$name"
         self.assertIn(f"GOPATH={self.home}/.cache/gitleaks-build.", ran)
         self.assertIn("GOSUMDB=sum.golang.org GOROOT=", ran)
         self.assertTrue(ran.endswith("GOROOT="), ran)
+
+    def test_build_keeps_modules_out_of_the_callers_cache(self):
+        env = self.cpu("pi")
+        self.source_fixture()
+        cache = self.root / "caller-cache"
+        result = self.run_module("wsl_install_packages", GOMODCACHE=str(cache), **env)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertFalse(cache.exists(), "the build populated a cache its cleanup does not own")
 
     def test_source_build_that_reports_no_version_is_not_installed(self):
         # red-first: exempt without the source build nothing is installed either; this holds the probe before the copy
