@@ -100,6 +100,8 @@ function targetKept(held) {
   return held.kind === "passage" && texts && quote.trim() !== "" ? { kind: "passage", quote, prefix, suffix, lines } : null;
 }
 
+const stillDismissed = (thoughts, undo) => thoughts.some((thought) => thought.id === undo.id && thought.state === "dismissed");
+
 // The state when thoughts arrive, with the `changes` their action makes beside them. They were
 // read, so nothing says they could not be. A bar that pointed at a thought that is not there
 // points at the whole note, and the status says so after what the action itself says. A draft the
@@ -112,7 +114,9 @@ function arrived(state, thoughts, rev, changes = {}) {
   const lost = state.target.kind === "thought" && !there.has(state.target.id);
   const waiting = changes.drafts ?? state.drafts;
   const unfiled = waiting.filter((draft) => !filed.has(draft.id));
+  const restored = state.undo && !stillDismissed(thoughts, state.undo);
   return put(state, {
+    ...(restored && { undo: null, ...(state.status === words.dismissed() && { status: "" }) }),
     ...changes,
     thoughts,
     rev,
@@ -197,10 +201,9 @@ export function reduce(state, action) {
     case "sent": {
       const ids = new Set(action.ids);
       return answered(state, action, {
-        agentConnected: action.agentConnected ?? null,
         drafts: state.drafts.filter((draft) => !ids.has(draft.id)),
         sending: false,
-        status: words.sent(action.ids.length, action.agentConnected),
+        status: words.sent(action.ids.length, state.agentConnected ?? action.agentConnected),
       });
     }
     case "refused":
@@ -213,6 +216,8 @@ export function reduce(state, action) {
       return put(state, { sending: false, ...(kept && { alert: words.unanswered(), alertOf: "turn" }) });
     }
     case "pressed":
+      // A restore can reach this page before its own dismiss receipt.
+      if (action.undo && action.gen !== state.gen && !stillDismissed(state.thoughts, action.undo)) return state;
       // The status is this press's: "Dismissed." stays until the next press and no longer. So does
       // what a press before it was refused with: the alert of a turn or of a draft is not its to take.
       return answered(state, action, {

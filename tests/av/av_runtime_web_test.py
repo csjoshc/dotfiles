@@ -63,6 +63,8 @@ def machine(tmp_path, monkeypatch):
         staged = f"{(cwd / 'src/main.jsx').read_text()} {(cwd.parent / 'client/capture.js').read_text()}"
         (out / "assets").mkdir(parents=True, exist_ok=True)
         (out / "assets" / "main.js").write_text("half" if made.fails else staged)
+        (out / ".vite").mkdir()
+        (out / ".vite/manifest.json").write_text(json.dumps({"src/main.jsx": {"isEntry": True, "file": "assets/main.js"}}))
         return (1, "noise\n" * 200 + SAID_LAST) if made.fails else (0, "")
 
     monkeypatch.setattr(runtime, "_npm", npm)
@@ -125,12 +127,34 @@ def test_install_builds_the_board_client(machine, capsys):
     (machine.source / "client/capture.js").write_text("captured")
     assert runtime.main(["--install"]) == 0
     assert capsys.readouterr().out.splitlines()[-1] == f"ok av board client {machine.dist}"
-    assert sorted(files(machine.dist)) == ["assets/main.js", "stamp"]
+    assert sorted(files(machine.dist)) == [".vite/manifest.json", "assets/main.js", "stamp"]
     assert (machine.dist / "assets" / "main.js").read_text() == "main captured"
     assert (machine.dist / "stamp").read_text().split() == [runtime.source_hash()] != stamp
 
+    (machine.dist / "assets/main.js").unlink()
+    assert runtime.main(["--check"]) == 1
+    assert "MISSING av board client" in capsys.readouterr().out
+
 
 @pytest.mark.pure
+def test_check_asks_for_every_entry_the_build_made(machine, capsys):
+    assert runtime.main(["--install"]) == 0
+    capsys.readouterr()
+    manifest = machine.dist / ".vite/manifest.json"
+    entries = json.loads(manifest.read_text())
+    # A second page's entry whose file is gone. The check names no entry of its own, so it sees this one too.
+    manifest.write_text(json.dumps(entries | {"src/riddle/main.jsx": {"isEntry": True, "file": "assets/riddle.js"}}))
+    runtime.main(["--check"])
+    assert "MISSING av board client" in capsys.readouterr().out
+    (machine.dist / "assets/riddle.js").write_text("riddle")
+    runtime.main(["--check"])
+    assert f"ok av board client {machine.dist}" in capsys.readouterr().out
+    # A manifest that names no entry is no build.
+    manifest.write_text(json.dumps({"src/part.js": {"file": "assets/main.js"}}))
+    runtime.main(["--check"])
+    assert "MISSING av board client" in capsys.readouterr().out
+
+
 def test_check_reports_a_stale_board_client(machine, capsys):
     def board():
         """--check's status, and its line for the board client."""
@@ -273,3 +297,24 @@ def test_vitest_without_the_runtime_says_how_to_install(tmp_path):
                           capture_output=True, text=True, timeout=30, check=False)
     assert done.returncode != 0 and "run dt up av-runtime" in done.stderr
     assert str(tmp_path / ".local/share/av/web") in done.stderr
+
+
+@pytest.mark.pure
+def test_build_refuses_a_file_as_the_output_directory(machine, tmp_path, capsys):
+    assert runtime.main(["--install"]) == 0
+    out = tmp_path / "notes.txt"
+    out.write_text("keep this")
+    assert runtime.main(["--build-web", str(out)]) == 1
+    assert str(out) in capsys.readouterr().err
+    assert out.read_text() == "keep this"
+
+
+@pytest.mark.pure
+def test_missing_node_recommends_a_release_supported_by_the_web_tools(tmp_path, monkeypatch, capsys):
+    monkeypatch.setenv("HOME", str(tmp_path))
+    monkeypatch.setenv("PATH", "")
+    vite = runtime.web_home() / "node_modules/vite/package.json"
+    vite.parent.mkdir(parents=True)
+    vite.write_text(json.dumps({"version": runtime.pins(WEB)["vite"]}))
+    assert runtime.main(["--build-web", str(tmp_path / "out")]) == 1
+    assert "install node 24" in capsys.readouterr().err
