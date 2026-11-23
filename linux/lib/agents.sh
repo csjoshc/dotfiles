@@ -19,13 +19,21 @@ linux_agent_sync() {
   local args=()
   ((SYNC)) || { echo 'sync: skipped (--no-sync)'; return 0; }
   ((!DRY)) || args=(--dry-run)
-  # A missing skillshare binary is reported inside skills.sh (wsl/packages.tsv).
-  "$REPO/utils/lib/skills.sh" apply ${args[@]+"${args[@]}"} || { linux_layer_failure 'skills.sh apply failed'; return 1; }
+  if ((DRY)) && [[ ${1:-} == linux ]] &&
+    { ! linux_command skillshare || ! linux_command jq || [[ ! -r ${SKILLSHARE_CONFIG:-$HOME/.config/skillshare/config.yaml} ]]; }; then
+    echo '[dry-run] sync skills after setup installs skillshare and links its config'
+  else
+    "$REPO/utils/lib/skills.sh" apply ${args[@]+"${args[@]}"} || { linux_layer_failure 'skills.sh apply failed'; return 1; }
+  fi
   linux_mcp_seed || return 1
   echo "MCP bindings: reconcile native entries using docs/secrets-summary.md; no automatic rewrite"
 }
 
-linux_git_hooks() { # dt hooks, through utils/lib/admin.sh
+linux_git_hooks() { # dt hooks, through utils/lib/admin.sh, which names the profile (linux or wsl)
+  local push=()
+  # Only native Linux gets the pre-push hook. A WSL checkout can share its hooks directory with Git for
+  # Windows, and the hook records this Python's path (docs/windows/commits.md).
+  [[ ${1:-} != linux ]] || push=(--hook-type pre-push)
   command -v pre-commit >/dev/null || { linux_layer_failure 'pre-commit is required for dt hooks'; return 1; }
   command -v gitleaks >/dev/null && gitleaks version >/dev/null || {
     linux_layer_failure 'working Linux gitleaks is required for dt hooks'; return 1;
@@ -34,7 +42,10 @@ linux_git_hooks() { # dt hooks, through utils/lib/admin.sh
   # that holds this script, so its existence is not probed here.
   [[ -e $REPO/.git ]] || return 0
   if ((DRY)); then echo "[dry-run] pre-commit install in $REPO";
-  elif ! (cd "$REPO" && pre-commit install --hook-type pre-commit --hook-type post-merge --hook-type post-rewrite); then
+  # No --overwrite: pre-commit moves a hook it did not write to <hook>.legacy and runs it first.
+  # A later hand-written hook moved there replaces that copy, so only the latest one survives.
+  elif ! (cd "$REPO" && pre-commit install --hook-type pre-commit ${push[@]+"${push[@]}"} \
+      --hook-type post-merge --hook-type post-rewrite); then
     linux_layer_failure "pre-commit install failed in $REPO"; return 1
   fi
 }

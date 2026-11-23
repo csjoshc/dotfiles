@@ -263,7 +263,11 @@ def test_a_paste_goes_in_as_copied_when_the_filter_fails(tmp_path):
 @pytest.mark.slow
 @pytest.mark.parametrize("shell", ["zsh/zshrc", "wsl/zshrc"])
 def test_both_shells_load_the_widget(shell, tmp_path):
-    result = subprocess.run(["zsh", "-dfi", "-c", f'source "{REPO}/{shell}"\nprint -r -- "WIDGET=$widgets[bracketed-paste]"'],
+    probe = (f'source "{REPO}/{shell}"\n'
+             'widget=$widgets[bracketed-paste]\n'
+             '[[ $widget == user:_zsh_highlight_widget_* ]] && widget=$widgets[${widget#user:_zsh_highlight_widget_}]\n'
+             'print -r -- "WIDGET=$widget"')
+    result = subprocess.run(["zsh", "-dfi", "-c", probe],
                             cwd=tmp_path, env={"HOME": str(tmp_path), "PATH": "/usr/bin:/bin", "TERM": "xterm-256color"},
                             text=True, capture_output=True, timeout=30)
     assert result.stdout.strip().splitlines()[-1] == "WIDGET=user:_paste_rejoin", result.stderr

@@ -1,0 +1,43 @@
+{
+ "origin": "http://localhost:7541",
+ "rpId": "localhost",
+ "userAgent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/157.0.0.0 Safari/537.36",
+ "registration": {
+  "challenge": "2RAzWNXlu3noCRztyVZRQ78tzIdTAHH_IscoqEV8_oU",
+  "response": {
+   "id": "vxM-TFGdHCjs3A_xxRcGINVegjFuCfB12Rhcr2pwHHM",
+   "clientDataJSON": "eyJ0eXBlIjoid2ViYXV0aG4uY3JlYXRlIiwiY2hhbGxlbmdlIjoiMlJBeldOWGx1M25vQ1J6dHlWWlJRNzh0eklkVEFISF9Jc2NvcUVWOF9vVSIsIm9yaWdpbiI6Imh0dHA6Ly9sb2NhbGhvc3Q6NzU0MSIsImNyb3NzT3JpZ2luIjpmYWxzZX0",
+   "authenticatorData":
+        "SZYN5YgOjGh0NBcPZHZgW4_krrmihjLHmVzzuoMdl2NFAAAAAQECAwQFBgcIAQIDBAUGBwgAIL8TPkxRnRwo7NwP8cUXBiDVXoIxbgnwddkYXK9qcBxzpQECAyYgASFYIAzqqCp-0LrCsubpwTBzKLLhMDYzb6Jn8bfr3tjgTPd2IlggB_H5WFz15xCt5p0zbaq3L3eizIOiPRvyzYo5Y479xmQ",
+   "publicKey": "MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEDOqoKn7QusKy5unBMHMosuEwNjNvomfxt-ve2OBM93YH8flYXPXnEK3mnTNtqrcvd6LMg6I9G_LNijljjv3GZA",
+   "publicKeyAlgorithm": -7,
+   "transports": [
+    "internal"
+   ]
+  }
+ },
+ "assertions": [
+  {
+   "challenge": "3_eY9tYXGbUPFm5IVe_sHsj_3MQaVl42R2qj_q6xvT8",
+   "response": {
+    "id": "vxM-TFGdHCjs3A_xxRcGINVegjFuCfB12Rhcr2pwHHM",
+    "clientDataJSON": "eyJ0eXBlIjoid2ViYXV0aG4uZ2V0IiwiY2hhbGxlbmdlIjoiM19lWTl0WVhHYlVQRm01SVZlX3NIc2pfM01RYVZsNDJSMnFqX3E2eHZUOCIsIm9yaWdpbiI6Imh0dHA6Ly9sb2NhbGhvc3Q6NzU0MSIsImNyb3NzT3JpZ2luIjpmYWxzZX0",
+    "authenticatorData":
+        "SZYN5YgOjGh0NBcPZHZgW4_krrmihjLHmVzzuoMdl2MFAAAAAg",
+    "signature": "MEUCIC9pk8pdiX5inSdmW7Sy70bKw2jM2LVDYbLqpHKeldOuAiEA3g60_hJfzTWDHfSzUWawzjBt4YQVgIlKuIh-15ofOCw",
+    "userHandle": "YXYtb3duZXI"
+   }
+  },
+  {
+   "challenge": "gr4WueYoUtbJTmRTuWo-uUu9T-SMqW56uZQF_oakN9k",
+   "response": {
+    "id": "vxM-TFGdHCjs3A_xxRcGINVegjFuCfB12Rhcr2pwHHM",
+    "clientDataJSON": "eyJ0eXBlIjoid2ViYXV0aG4uZ2V0IiwiY2hhbGxlbmdlIjoiZ3I0V3VlWW9VdGJKVG1SVHVXby11VXU5VC1TTXFXNTZ1WlFGX29ha045ayIsIm9yaWdpbiI6Imh0dHA6Ly9sb2NhbGhvc3Q6NzU0MSIsImNyb3NzT3JpZ2luIjpmYWxzZX0",
+    "authenticatorData":
+        "SZYN5YgOjGh0NBcPZHZgW4_krrmihjLHmVzzuoMdl2MFAAAAAw",
+    "signature": "MEUCIQCnVxCq4BSTkvCS0Ei5edxnR1EvGCKRzwf2K_X7q0dkNAIgDKdnwHTNcsF4tVIsQjHq_7A87oPYBsocVoR3n_gAHE0",
+    "userHandle": "YXYtb3duZXI"
+   }
+  }
+ ]
+}

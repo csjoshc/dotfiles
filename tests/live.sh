@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Runs the installed-agent tests (`*_live.py`, by default wsl/tests) one module at a time and
 # reports each as `pass`, `fail` or `skip <module>: missing: <tool>` in the tests/run.sh format.
-# Ordinary discovery never picks these up; they drive a real claude/codex/omp/opencode binary
+# Ordinary discovery never picks these up; they drive a real claude/codex/devin/omp/opencode binary
 # in a private HOME. A module is gated on the tools it names, not on the OS, so the same
 # command tells you on macOS and Linux what ran and what could not. A module whose first lines
 # carry `# live: linux-only (reason)` also skips off Linux. --strict fails on a skip.
@@ -16,7 +16,7 @@ for arg in "$@"; do
   esac
 done
 dir=${dir:-$(cd "$(dirname "$0")/.." && pwd)/wsl/tests}
-tools=(claude codex omp opencode treehouse tmux agent-browser)
+tools=(claude codex devin omp opencode treehouse tmux agent-browser)
 
 # The tools a module needs: its name prefix, plus any tool named as a string literal in it or in
 # a sibling module it imports (the live tests share pty and tmux helpers through plain imports).

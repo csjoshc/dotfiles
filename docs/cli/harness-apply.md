@@ -11,13 +11,13 @@ Source: `harness/apply.py`.
 Apply or check the keys this repo owns in each agent harness's native config.
 
 ```text
-harness/apply.py [-h] [--check | --dry-run] [--profile {mac,wsl}] [--stamp STAMP] [parts ...]
+harness/apply.py [-h] [--check | --dry-run] [--profile {mac,wsl,linux}] [--stamp STAMP] [parts ...]
 ```
 
 | Flag | Argument | Meaning |
 |---|---|---|
 | `--check` |  | report drift; write nothing |
 | `--dry-run` |  | report changes without writing |
-| `--profile` | `{mac,wsl}` | machine profile (default: mac on macOS, otherwise wsl) |
+| `--profile` | `{mac,wsl,linux}` | machine profile (default: the host's runtime: mac, wsl or linux) |
 | `--stamp` | `STAMP` | backup suffix (default: now) |
 | `parts` | positional | harnesses or parts to apply (default: every part) |

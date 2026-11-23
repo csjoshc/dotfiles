@@ -60,8 +60,8 @@ def repo(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Repo:
     root = Repo(tmp_path / "repo")
     populated(root)
     monkeypatch.chdir(root)
-    # These units end in milliseconds, before a late move of an access time could be taken for theirs.
-    monkeypatch.setattr(impact, "SETTLE", 0.0)
+    # impact.SETTLE stays as on a real run: under load a unit outlasts the late move of an access time that a
+    # copy into its clone made, and a wait of 0 then counts that move as the unit's read.
     return root
 
 
@@ -70,14 +70,12 @@ def seeded_repo(tmp_path_factory: pytest.TempPathFactory) -> Path:
     """A FILES repo with the first `run` behind it: `seeded` copies the checkout, the records and the
     slot clones, so a test pays for the runs its own edits make stale, not for a baseline of five."""
     root = populated(Path(tmp_path_factory.mktemp("impact-seed")) / "repo")
-    settle, cwd = impact.SETTLE, os.getcwd()
-    impact.SETTLE = 0.0
+    cwd = os.getcwd()
     os.chdir(root)
     try:
         with contextlib.redirect_stdout(io.StringIO()):
             assert impact.main(["run"]) == 0
     finally:
-        impact.SETTLE = settle
         os.chdir(cwd)
     return root
 
@@ -91,7 +89,6 @@ def seeded(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, seeded_repo: Path) -
     for entry in slots.iterdir():
         entry.rename(slots / hashlib.blake2b(str(root.resolve()).encode(), digest_size=6).hexdigest())
     monkeypatch.chdir(root)
-    monkeypatch.setattr(impact, "SETTLE", 0.0)
     return root
 
 
@@ -232,6 +229,16 @@ def test_all_runs_every_unit_and_a_name_runs_that_one(seeded, capsys):
     assert len(ran(capsys, "run", "--all")[1]) == 5
     assert ran(capsys, "run", "--all", "checks/sum.check")[:2] == (0, ["pass checks/sum.check"])
     assert impact.main(["run", "no/such.check"]) == 2
+
+
+def test_noatime_checkout_uses_an_isolated_state_store(repo, tmp_path, monkeypatch):
+    common = (repo / ".git").resolve()
+    monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path / "state"))
+    monkeypatch.setattr(impact, "times_move", lambda folder: Path(folder).resolve() != common)
+    store = impact.Store(repo, {})
+    assert store.dir.is_relative_to(tmp_path / "state")
+    assert store.dir == impact.Store(repo, {}).dir
+    assert store.kept == store.dir
 
 
 def test_the_clone_a_unit_runs_in_has_the_uncommitted_files_committed(seeded, capsys):

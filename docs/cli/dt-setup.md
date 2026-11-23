@@ -25,7 +25,7 @@ dt setup [-h] [--dry-run] [--wezterm] [--rex] [--orca] [--local-llm] [--no-sync]
 
 ## dt setup
 
-Rerun the full Linux and WSL setup (bootstrap-wsl.sh), then record it in the ledger.
+Rerun the full WSL setup (bootstrap-wsl.sh), then record it in the ledger.
 
 ```text
 dt setup [-h] [--dry-run] [--no-packages] [--no-sync] [--agent-hooks] [--local-llm]
@@ -38,3 +38,17 @@ dt setup [-h] [--dry-run] [--no-packages] [--no-sync] [--agent-hooks] [--local-l
 | `--no-sync` |  | skip the skill and MCP sync phase |
 | `--agent-hooks` |  | also apply the agent notify hooks |
 | `--local-llm` |  | install the local model (opt-in) |
+
+## dt setup
+
+Rerun the full native Linux setup (bootstrap-linux.sh), then record it in the ledger.
+
+```text
+dt setup [-h] [--dry-run] [--no-packages] [--no-sync]
+```
+
+| Flag | Argument | Meaning |
+|---|---|---|
+| `--dry-run` |  | preview every step; change nothing |
+| `--no-packages` |  | skip apt and tool installs |
+| `--no-sync` |  | skip the skill and MCP sync phase |

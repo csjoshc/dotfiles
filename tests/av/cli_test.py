@@ -52,6 +52,64 @@ def test_devin_stop_hook_keeps_the_turn_going_with_the_requests(posted, monkeypa
     assert posted[0]["pid"] == 4242
 
 
+def test_freebuff_template_reads_its_requests_as_plain_text(posted, monkeypatch, capsys):
+    """Freebuff has no hooks: its root template runs this command and puts what it prints in the turn."""
+    monkeypatch.setattr(av, "harness_process", lambda: ("freebuff", 777))
+    monkeypatch.setattr("sys.stdin", io.StringIO(json.dumps({"hook_event_name": "UserPromptSubmit"})))
+    av.cmd_hook(Namespace(harness="freebuff"))
+    assert capsys.readouterr().out == "Doc requests ...\n"
+    # The payload names no session: the freebuff process above the command is one.
+    assert (posted[0]["harness"], posted[0]["session_id"], posted[0]["pid"]) == ("freebuff", "freebuff-777", 777)
+
+
+@pytest.mark.parametrize("above", [None, ("devin", 4242)], ids=["a plain shell", "another harness"])
+def test_freebuff_check_outside_freebuff_names_no_session_and_says_so(posted, monkeypatch, capsys, above):
+    monkeypatch.setattr(av, "harness_process", lambda: above)
+    monkeypatch.setattr("sys.stdin", io.StringIO(json.dumps({"hook_event_name": "UserPromptSubmit"})))
+    av.cmd_hook(Namespace(harness="freebuff"))
+    out, err = capsys.readouterr()
+    assert out == "" and posted == []
+    # Not a turn with nothing to do: the requests it could not take are named as held.
+    assert err == "av: no freebuff process above this hook; requests stay held until one runs it\n"
+
+
+def test_freebuff_names_one_session_whichever_command_runs(posted, monkeypatch, capsys):
+    """The page binds what the hook will deliver to: freebuff is its process, spelled the same by both.
+    Otherwise a page opens with no session and every request on it stays held for good."""
+    monkeypatch.setattr(av, "harness_process", lambda: ("freebuff", 777))
+    monkeypatch.setenv("REX_BLOCK", "b1")
+    for var in ("CLAUDE_CODE_SESSION_ID", "OPENCODE_SESSION_ID", "CODEX_THREAD_ID", "CLAUDE_PID"):
+        monkeypatch.delenv(var, raising=False)
+    assert av.session_env() == {"harness": "freebuff", "session_id": "freebuff-777", "rex_block": "b1", "pid": 777}
+    monkeypatch.setattr("sys.stdin", io.StringIO(json.dumps({"hook_event_name": "UserPromptSubmit"})))
+    av.cmd_hook(Namespace(harness="freebuff"))
+    assert posted[0]["session_id"] == av.session_env()["session_id"] == "freebuff-777"
+
+
+def test_a_command_under_freebuff_names_the_binary_not_its_launcher(monkeypatch):
+    """The npm launcher is a node process; the binary it starts is the session."""
+    table = "   10     1 /sbin/launchd\n  500    10 node\n  600   500 /Users/u/.config/manicode/freebuff\n  700   600 /bin/bash\n"
+    monkeypatch.setattr(av.subprocess, "run", lambda *args, **given: Namespace(stdout=table))
+    monkeypatch.setattr(av.os, "getppid", lambda: 700)
+    assert av.harness_process() == ("freebuff", 600)
+
+
+@pytest.mark.parametrize("launcher", ["MainThread", "devin", "omp"])
+def test_the_session_is_the_outermost_freebuff_not_the_child_it_runs_a_command_in(monkeypatch, launcher):
+    """Every command it runs is a freebuff process of its own: the one the session started lasts, and a
+    page bound to a child's pid would be bound to a session that is gone by its next turn."""
+    table = (
+        "   10     1 /sbin/launchd\n"
+        f"  500    10 {launcher}\n"
+        "  600   500 /Users/u/.config/manicode/freebuff\n"
+        "  700   600 /Users/u/.config/manicode/freebuff\n"
+        "  800   700 /bin/bash\n"
+    )
+    monkeypatch.setattr(av.subprocess, "run", lambda *args, **given: Namespace(stdout=table))
+    monkeypatch.setattr(av.os, "getppid", lambda: 800)
+    assert av.harness_process() == ("freebuff", 600)
+
+
 def test_prompt_hook_adds_the_requests_as_context(posted, monkeypatch, capsys):
     out = run_hook(monkeypatch, capsys, "claude", {"hook_event_name": "UserPromptSubmit", "session_id": "c1"})
     assert out == {
@@ -86,6 +144,55 @@ def test_opencode_spawn_names_its_own_session(monkeypatch):
     assert av.session_env() == {"harness": "opencode", "session_id": "ses_9", "rex_block": "b1", "pid": None}
 
 
+def test_codex_spawn_names_its_own_thread(monkeypatch):
+    """Codex exports the thread id to the commands it runs, under its shared server too."""
+    for var in ("CLAUDE_CODE_SESSION_ID", "OPENCODE_SESSION_ID", "REX_BLOCK", "CLAUDE_PID", "CODEX_HOME"):
+        monkeypatch.delenv(var, raising=False)
+    monkeypatch.setenv("CODEX_THREAD_ID", "01a1-thread")
+    assert av.session_env() == {"harness": "codex", "session_id": "01a1-thread", "rex_block": None, "pid": None}
+
+
+def test_inside_codexs_sandbox_av_says_to_run_outside_it(monkeypatch):
+    """The sandbox blocks loopback, so a running server looks stopped and a new one cannot be started."""
+    monkeypatch.setenv("CODEX_SANDBOX", "seatbelt")
+    monkeypatch.setattr(av.subprocess, "Popen", lambda *args, **given: pytest.fail("started a server in the sandbox"))
+    monkeypatch.setattr(av, "healthy", lambda: False)
+    with pytest.raises(RuntimeError, match="outside the sandbox"):
+        av.ensure()
+    monkeypatch.setattr(av, "healthy", lambda: True)  # a sandbox that lets loopback through
+    av.ensure()
+
+
+def test_ensure_starts_the_server_on_avs_runtime(monkeypatch, tmp_path):
+    """The server needs cryptography, which av's runtime venv holds: ensure starts it there when it exists."""
+    import runtime
+
+    for var in ("CODEX_SANDBOX", "CODEX_SANDBOX_NETWORK_DISABLED"):
+        monkeypatch.delenv(var, raising=False)
+    started: list[list[str]] = []
+    up = iter([False, True, False, True])
+    monkeypatch.setattr(av, "healthy", lambda: next(up))
+    monkeypatch.setattr(av.subprocess, "Popen", lambda argv, **given: started.append(argv))
+    monkeypatch.setattr(runtime, "venv", lambda: tmp_path / "venv")
+    av.ensure()
+    # No venv yet: the interpreter that runs av.
+    assert started[0][0] == av.sys.executable and started[0][1:] == [str(av.HERE / "av.py"), "server", "run"]
+    (tmp_path / "venv" / "bin").mkdir(parents=True)
+    (tmp_path / "venv" / "bin" / "python").write_text("")
+    av.ensure()
+    assert started[1] == [str(tmp_path / "venv" / "bin" / "python"), str(av.HERE / "av.py"), "server", "run"]
+
+
+def test_codex_spawn_names_its_launchers_home_and_no_claude_profile(monkeypatch):
+    for var in ("CLAUDE_CODE_SESSION_ID", "OPENCODE_SESSION_ID", "CODEX_HOME"):
+        monkeypatch.delenv(var, raising=False)
+    monkeypatch.setenv("CODEX_THREAD_ID", "01a1-thread")
+    monkeypatch.setenv("CLAUDE_CONFIG_DIR", "/profiles/gateway")
+    assert "config_dir" not in av.session_env()
+    monkeypatch.setenv("CODEX_HOME", "/profiles/work")
+    assert av.session_env()["config_dir"] == "/profiles/work"
+
+
 def test_devin_spawn_is_tied_to_its_harness_process(monkeypatch):
     """Devin exports no session id to the commands it runs; the devin process above them stands in."""
     for var in ("CLAUDE_CODE_SESSION_ID", "OPENCODE_SESSION_ID", "REX_BLOCK", "CLAUDE_PID"):
@@ -95,6 +202,14 @@ def test_devin_spawn_is_tied_to_its_harness_process(monkeypatch):
 
 
 PAGE_URL = "http://127.0.0.1:7531/p/abc.def/"
+
+
+def record_browser(monkeypatch, opened):
+    def open_url(url):
+        opened.append(url)
+        return True
+
+    monkeypatch.setattr(av, "open_url", open_url)
 
 
 @pytest.fixture()
@@ -110,7 +225,7 @@ def surfaces(monkeypatch, tmp_path):
         return {"url": PAGE_URL, "id": "abc.def", "agent": None}
 
     monkeypatch.setattr(av, "show", show)
-    monkeypatch.setattr(av, "open_url", lambda url: record["browser"].append(url))
+    record_browser(monkeypatch, record["browser"])
     (tmp_path / "plan.md").write_text("# plan\n")
     (tmp_path / "report.html").write_text("<h1>report</h1>")
     monkeypatch.chdir(tmp_path)
@@ -221,7 +336,7 @@ def test_a_server_that_does_not_answer_is_reported_as_unreachable(monkeypatch, c
 
 def test_av_page_prints_a_url_on_the_pages_hostname_and_av_doc_one_on_127_0_0_1(servers, monkeypatch, capsys, tmp_path):
     opened: list[str] = []
-    monkeypatch.setattr(av, "open_url", opened.append)  # the real one runs macOS `open`
+    record_browser(monkeypatch, opened)
     monkeypatch.setattr(av, "harness_process", lambda: None)  # the real one runs ps
     files = {"page": tmp_path / "report.html", "doc": tmp_path / "plan.md"}
     files["page"].write_text("<h1>report</h1>")
@@ -270,18 +385,19 @@ def test_a_server_that_cannot_bind_a_port_names_it(held_ports, monkeypatch, caps
 
 
 def test_board_sweep_prints_findings_and_opens_nothing(surfaces, monkeypatch, capsys):
+    # red-first: exempt preservation; the claim here now carries the lease bd gives one, and its fix is the reclaim as before.
     cli, record, tmp = surfaces
-    held = {"id": "p-1", "title": "held", "status": "in_progress", "updated_at": "2020-01-01T00:00:00Z"}
+    held = {"id": "p-1", "title": "held", "status": "in_progress", "updated_at": "2020-01-01T00:00:00Z", "lease_expires_at": "2020-01-01T00:05:00Z"}
     answers = {"export": json.dumps(held), "ready": "[]"}
     monkeypatch.setattr(av.shutil, "which", lambda name: f"/bin/{name}")
     monkeypatch.setattr(av, "git_top", lambda: str(tmp))
-    monkeypatch.setattr(av.board, "_bd", lambda project, *args: answers[args[0]])
+    monkeypatch.setattr(av.board.inputs, "_bd", lambda project, *args: answers[args[0]])
     monkeypatch.setattr(av.board, "ensure_watcher", lambda top: record["started"].append("watcher"))
     cli("board", "sweep")
-    assert capsys.readouterr().out == "p-1\tstale-claim\tbd unclaim p-1\n"
+    assert capsys.readouterr().out == "p-1\tstale-claim\tbd reclaim --id p-1\n"
     cli("board", "sweep", "--json")
     [found] = json.loads(capsys.readouterr().out)
-    assert found["bead"] == "p-1" and found["rule"] == "stale-claim" and found["command"] == "bd unclaim p-1"
+    assert found["bead"] == "p-1" and found["rule"] == "stale-claim" and found["command"] == "bd reclaim --id p-1"
     assert found["what"]
     # Both ran to the end (exit 0) with no server, watcher, page or browser.
     assert record == {"started": [], "bound": [], "browser": []}
@@ -320,7 +436,7 @@ def test_board_all_writes_the_hub_and_opens_it(surfaces, monkeypatch, capsys):
         read.append((project, args[0]))
         return None if project.name == "broken" else answers[args[0]]
 
-    monkeypatch.setattr(av.board, "_bd", bd)
+    monkeypatch.setattr(av.board.inputs, "_bd", bd)
     monkeypatch.setattr(av.board, "ensure_watcher", lambda top: record["started"].append("watcher"))
     projects = [tmp.resolve() / name for name in ("alpha", "broken")]
     for project in projects:

@@ -16,7 +16,7 @@ class CheckoutTests(unittest.TestCase):
             base = Path(directory)
             repo = base / 'primary'
             repo.mkdir()
-            for name in ('bootstrap.ps1', 'windows/lib/host.ps1', 'wezterm/install.ps1'):
+            for name in ('bootstrap.ps1', 'windows/lib/host.ps1', 'windows/install-wezterm.ps1'):
                 target = repo / name
                 target.parent.mkdir(parents=True, exist_ok=True)
                 shutil.copyfile(ROOT / name, target)
@@ -40,7 +40,7 @@ try {
     exit $LASTEXITCODE
 } catch { Write-Error $_; exit 1 }
 ''', encoding='utf-8')
-            for name in ('bootstrap.ps1', 'wezterm/install.ps1'):
+            for name in ('bootstrap.ps1', 'windows/install-wezterm.ps1'):
                 with self.subTest(entry=name):
                     result = subprocess.run(['pwsh', '-NoProfile', '-NonInteractive', '-File', str(script),
                                              str(worktree / name), str(home)],

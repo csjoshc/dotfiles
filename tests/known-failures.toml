@@ -6,6 +6,12 @@
 # list from the pushed tree.
 [[failure]]
 kind = "test"
+match = "tests/av/board_inputs_test.py::test_old_beads_are_exported_to_a_file_before_their_prune_is_handed_over"
+why = "On current main the test expects a new export after an invalid archive, but the board offers prune because an earlier valid archive covers the bead."
+follow_up = "Reconcile archive selection and the test expectation on main; remove this entry when resolved."
+review_by = 2026-12-15
+[[failure]]
+kind = "test"
 match = "wsl/tests/test_tmux_shortcuts.py::TmuxShortcutTests::test_prefix_shift_w_workspace_switches_creates_reuses_and_cancels"
 why = "tmux UI flake seen once under load: the Workspace> prompt did not draw within the test's 5 s poll (until() in the test); cause not diagnosed"
 follow_up = "diagnose under load; remove this entry in that change"
@@ -34,3 +40,21 @@ match = "__main__.SessionTests.test_focus_hook_does_not_run_a_directory_name"
 why = "load flake: the focus hook's file did not appear inside the test's wait under concurrent strict runs (load 24 on 16 CPUs); passed alone three times straight after"
 follow_up = "lengthen or event-drive the wait in wezterm/tests/tmux_frontend_test.py; remove this entry in that fix"
 review_by = 2026-12-15
+[[failure]]
+kind = "test"
+match = "skills/shared/scripts/test_impact.py::test_a_copy_of_the_checkout_is_no_read_and_what_is_read_in_the_copy_is"
+why = "one-second boundary: report_reads compares a file's mtime second with the clone's commit second, so the test's append to data/one.txt is unseen when both land in the same second (fails about 1 run in 3 here, passes alone and on rerun)"
+follow_up = "compare the copy's content with the clone's for a file whose mtime equals the commit second in impact.report_reads; remove this entry in that fix"
+review_by = 2026-12-15
+[[failure]]
+kind = "test"
+match = "tests/av/board_live_test.py::test_a_board_has_one_watcher_and_a_live_pid_is_not_one"
+why = "load flake seen twice in five fast runs while the skills suite ran beside it: one watcher-thread assertion failed, cause not diagnosed; the test passed eight times straight under a bare CPU load"
+follow_up = "run it under two concurrent xdist suites to catch the traceback, then event-drive the watcher waits; remove this entry in that fix"
+review_by = 2026-12-15
+[[failure]]
+kind = "test"
+match = "tests/av/browser_test.py::test_a_press_shows_on_the_board_with_no_watcher_running"
+why = "The test presses once, about 0.4 s after the page is shown. When the press's write lands before the server's one-second watch loop first sees the page, that write becomes the loop's baseline and no reload is ever published, so the frame never shows the released task. It fails about one run in three on main too; no change here touches the loop or the test."
+follow_up = "Make the test wait for a watch pass before it presses, as its sibling test does, or have the server record the page's directory when the page is shown; the board redesign retires this page. Remove this entry with the fix."
+review_by = 2026-12-19

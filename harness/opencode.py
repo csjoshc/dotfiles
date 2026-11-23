@@ -41,12 +41,21 @@ def merge_provider(ctx: Context, data: dict[str, Any]) -> str | None:
         raise Conflict("providers is not an object; left unchanged")
     # Whole-entry ownership: a partly edited entry is drift, and the key is ours alone.
     wanted = {k: v for k, v in SPEC["provider"].items() if k not in ("id", "_why")}
-    wanted["settings"] = {**wanted["settings"], "baseURL": qwen_base_url(ctx)}
-    if providers.get(SPEC["provider"]["id"]) == wanted:
+    local = wanted["settings"]["baseURL"]
+    remote = qwen_base_url(ctx)
+    remote_id = SPEC["provider"]["id"] + "-remote"
+    desired = {SPEC["provider"]["id"]: wanted}
+    if remote != local:
+        desired[remote_id] = {**wanted, "name": "llama.cpp (Tailscale)",
+                              "settings": {**wanted["settings"], "baseURL": remote}}
+    result = dict(providers)
+    if remote_id not in desired:
+        result.pop(remote_id, None)
+    result.update(desired)
+    if result == providers:
         return None
-    label = "DRIFT" if SPEC["provider"]["id"] in providers else "MISSING"
-    data["providers"] = {**providers, SPEC["provider"]["id"]: wanted}
-    return label
+    data["providers"] = result
+    return "DRIFT" if any(key in providers for key in desired) else "MISSING"
 
 
 def run(ctx: Context, parts: set[str]) -> list[Result]:

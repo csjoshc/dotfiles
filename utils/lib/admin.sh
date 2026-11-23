@@ -26,8 +26,7 @@ case $(uname -s) in
     have() { command -v "$1" >/dev/null; }
     ;;
   Linux)
-    # bootstrap-wsl.sh's library, which loads the shared Linux ones; WSL is the Linux setup this repo has.
-    . "$REPO/linux/wsl/config.sh"
+    . "$REPO/linux/lib/config.sh"
     # A Windows git or jq on the WSL PATH writes Windows paths into the vault, so only a Linux one counts.
     have() { linux_command "$1"; }
     ;;
@@ -67,7 +66,12 @@ case $action in
     esac ;;
   hooks)
     need_args 0 $#
-    if [[ $(uname -s) == Darwin ]]; then git_hooks; else linux_git_hooks; fi ;;
+    # The kernel release tells WSL from native Linux, as in native_linux_platform and host_platform.py.
+    case $(uname -s):$(uname -r | tr '[:upper:]' '[:lower:]') in
+      Darwin:*) git_hooks ;;
+      *microsoft*|*wsl*) linux_git_hooks wsl ;;
+      *) linux_git_hooks linux ;;
+    esac ;;
   fix-links)
     need_args 0 $#
     [[ $(uname -s) == Darwin ]] || { echo "fix-links: macOS only; WSL relinks through dt up wsl-base" >&2; exit 2; }

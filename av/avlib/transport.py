@@ -10,7 +10,7 @@ One request to a connection, as on every listener of av, so a body of no declare
 the connection closes. Where a body ends is said again on each side: a client or the app may send
 chunks, and a document with the bridge tag in it is longer than the app's.
 
-No registry read here: server.py finds the page a Host header names, and hands in its frame host, the
+No registry read here: routes/frame.py finds the page a Host header names, and hands in its frame host, the
 origin of its shell, the address of its app and av's own ports.
 
 `probe` asks an app once before `av page` opens it with comments. It is here because it reaches the app
@@ -201,10 +201,12 @@ def _pass_on(
     handler: BaseHTTPRequestHandler, app: http.client.HTTPConnection, frame_host: str, shell: str, upstream: str
 ) -> None:
     """Pass the app's answer on to the client: the marker first, then the headers, then the body."""
+    # Held here: an answer that ends with Connection: close takes the socket, and app.sock is None.
+    sock = app.sock
     try:
-        app.sock.settimeout(ANSWER_TIMEOUT)
+        sock.settimeout(ANSWER_TIMEOUT)
         answer = app.getresponse()
-        app.sock.settimeout(None)  # the limit was for the head: a body can be a stream that stays open
+        sock.settimeout(None)  # the limit was for the head: a body can be a stream that stays open
     except (OSError, http.client.HTTPException) as e:
         raise _Down from e
     sent: proxy.Headers = answer.getheaders()

@@ -23,7 +23,7 @@ Bare `/todo` and `/todo auto` use this loop. `/todo auto <N>` caps tickets;
 | `ready` | Select a safe wave, then use the printed dispatch commands |
 | `waiting` | Wait for dependencies; do not dispatch |
 | `gate-pending` | Generate the gate brief with `python3 ~/dotfiles/skills/todo/scripts/todo.py brief <dag> gate <id>`; use independent review when feasible and record inline review otherwise. Pass the returned GATE line to `python3 ~/dotfiles/skills/todo/scripts/todo.py record <dag> '<line>'`. With the plan's last gate, first apply the aggregate PR size/scope checkpoint in Build waves step 7, then start the aggregate review (`pr-create` Phase 0.3, read-only) alongside the gate; its findings block per that phase's follow-up rule |
-| `in-flight` | Await the harness result; use dispatch --gone only after the builder is confirmed gone |
+| `in-flight` | Await the harness result; a builder confirmed gone resumes with `dispatch --gone`, no retry used |
 | `returned-build` | Apply the one-retry rule, then use the generated resume brief |
 | `returned-failed` | Halt and decide whether the builder may resume |
 | `review-failed` / `gate-failed` | Halt with the review evidence; a failed review requires the user's decision |
@@ -61,12 +61,9 @@ The steps below are the orchestrator's part, the judgment and the runs the helpe
    Lite mode: one ticket at a time unless `Depends-On` is explicit.
    Ask mode: answer this wave's gate questions and record them before any
    subagent starts ([ask-mode.md](ask-mode.md)).
-3. **Parallel by default.** Put every ready ticket with pairwise disjoint `Files:` in one wave;
+3. **Parallel by default.** Put every ready ticket with pairwise disjoint written paths (`Files:` entries other than `VERIFY`) in one wave;
    only `Risk: high`, mutation hubs, and integration gates run solo.
-   When tickets overlap only through a test file, make them disjoint per the
-   [ticket template](../../spec/references/ticket-template.md) test-file rule,
-   moving existing tests there, rerunning their suite, and committing the move
-   on the feature branch so the wave's worktrees start from it.
+   When tickets overlap only through a test file, split it per the [ticket template](../../spec/references/ticket-template.md) test-file rule, rerun its suite, and commit the split on the feature branch so the wave's worktrees start from it.
    Run `python3 ~/dotfiles/skills/todo/scripts/todo.py dispatch <dag> <id>...` for the wave.
    It refuses the whole wave if any ticket may not start, and prints one brief per ticket
    (`--out <dir>`, on `brief` too: one file each).
@@ -128,8 +125,8 @@ The steps below are the orchestrator's part, the judgment and the runs the helpe
 ## Runner selection
 
 Some harnesses expose a tool that runs a model-written script of phased,
-parallel subagents (Claude Code `Workflow`, OMP `workflowz`; others will
-follow). Use it when present; otherwise use the fallback. The skill owns the
+parallel subagents (Claude Code `Workflow`, OMP `workflowz`). Use it when
+present; otherwise use the fallback. The skill owns the
 pipeline, the harness owns execution. Nothing below depends on one vendor.
 
 Neither path uses harness worktree isolation for builders. In a 2026-11-04

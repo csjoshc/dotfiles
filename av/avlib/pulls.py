@@ -1,6 +1,7 @@
 """The repo's pull requests, as `gh` tells them, for the beads that track one.
 
-A bead names its pull request in bd's `external_ref` as `gh-<number>`. The board's watcher polls
+A bead names its pull request in bd's `external_ref` as `gh-<number>`, or the board finds it by the
+head branch its run record names (board.tracked_pulls). The board's watcher polls
 every 2 seconds and `gh` is a network call, so the answer is kept in a file beside the board page
 and `gh` is started at most once a minute. A `gh` that is missing, fails or times out answers
 nothing, and that is kept for the minute too.
@@ -21,10 +22,10 @@ KEEP = 60.0  # seconds an answer from gh is reused
 CACHE = ".pulls.json"
 _REF = re.compile(r"gh-(\d+)", re.I)
 # gh lists 30 pull requests unless told otherwise; a bead can track an older one.
-_LIST = ("pr", "list", "--state", "all", "--limit", "1000", "--json", "number,state,isDraft,url,title")
+_LIST = ("pr", "list", "--state", "all", "--limit", "1000", "--json", "number,state,isDraft,url,title,headRefName")
 # What is read of one pull request: what the panel shows before a merge, and what a merge is checked by.
 _FIELDS = "number,title,state,isDraft,mergeable,baseRefName,headRefOid,url"
-# The words of gh's merge call. Only act.py builds that call, and only for a Confirm in av's own panel.
+# The words of gh's merge call. Only act/landing.py builds that call, and only for a Confirm in av's own panel.
 MERGE = ("pr", "merge")
 # gh's answer is data from the network, and three of its fields become part of a git or gh call or
 # name the repo in the panel: the pull's address, its base branch and its head commit.
@@ -61,16 +62,22 @@ def _state(pull: dict) -> str:
 
 
 def _shape(listed: str | None) -> list[dict]:
+    """gh's list as kept: each pull's number, state and URL, and its head branch as `branch` when that
+    is a branch name. The branch is what a task's run record is matched by; a pull whose branch is
+    not a name is kept without one, so it is found by number alone."""
     try:
         return [
-            {"number": int(p["number"]), "state": _state(p), "url": str(p["url"])} for p in json.loads(listed or "")
+            {"number": int(p["number"]), "state": _state(p), "url": str(p["url"])}
+            | ({"branch": head} if isinstance(head := p.get("headRefName"), str) and _BRANCH.fullmatch(head) else {})
+            for p in json.loads(listed or "")
         ]
     except (ValueError, TypeError, KeyError):
         return []
 
 
 def read(project: Path, cache: Path, run: Callable[[Path], str | None] | None = None) -> dict[int, dict]:
-    """number -> {number, state, url} for the repo's pull requests; state is open, draft, merged or closed."""
+    """number -> {number, state, url, branch} for the repo's pull requests; state is open, draft, merged or
+    closed, and `branch` is there when gh named a head branch (`_shape`)."""
     try:
         fresh = time.time() - cache.stat().st_mtime < KEEP
         kept = json.loads(cache.read_text()) if fresh else None

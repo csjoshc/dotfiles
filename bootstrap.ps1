@@ -42,6 +42,7 @@ try {
         throw 'RemovePack and vault actions run alone (with Distro and optional DryRun).'
     }
     if (-not $DryRun) { Assert-BootstrapPrimaryCheckout -RepoRoot $PSScriptRoot }
+    if ($LocalLlm) { Ensure-BootstrapMirroredNetworking -DryRun:$DryRun }
     $appsModule = Join-Path $PSScriptRoot 'windows/lib/apps.ps1'
     if (Test-Path -LiteralPath $appsModule) {
         . $appsModule
@@ -105,7 +106,7 @@ try {
     # WezTerm's installer owns its package, config junction and local.lua. It runs last because
     # it exits 1 on a shadow ~/.wezterm.lua, which must not skip the app configuration above.
     if (-not $standalone -and -not $SkipApps) {
-        $weztermInstaller = Join-Path $PSScriptRoot 'wezterm/install.ps1'
+        $weztermInstaller = Join-Path $PSScriptRoot 'windows/install-wezterm.ps1'
         if ($DryRun) {
             Write-Host "DRY RUN configure native WezTerm via $weztermInstaller"
         } else {

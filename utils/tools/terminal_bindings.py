@@ -10,12 +10,16 @@ import shutil
 import subprocess
 import sys
 from pathlib import Path
+from typing import Any
+
+from host_platform import current_host
 
 ROOT = Path(__file__).resolve().parents[2]
 TARGETS = ("iterm2-mac", "wezterm-mac", "wezterm-windows")
 LABELS = ("iTerm2 (Mac)", "WezTerm (Mac)", "WezTerm (Windows)")
 STATUSES = {"configured", "default-unverified", "unsupported", "unverified", "shell-configured", "disabled", "not-applicable"}
 GAPS = ROOT / "utils/tools/terminal-binding-gaps.json"
+REFERENCE = ROOT / "docs/terminal-bindings.json"
 
 
 def validate_records(records):
@@ -95,8 +99,9 @@ def wezterm_records(executable=None):
     config = str(ROOT / "wezterm/export_bindings.lua")
     if wsl and str(executable).lower().endswith(".exe"):
         config = subprocess.check_output(["wslpath", "-w", config], text=True, encoding="utf-8").strip()
-    run = subprocess.run([executable, "--config-file", config, "show-keys"],
-                         capture_output=True, text=True, encoding="utf-8", timeout=45, check=True)
+    # A one-shot run starts no config watcher: that blocks for seconds when fseventsd is busy.
+    argv = [executable, "--config-file", config, "--config", "automatically_reload_config=false", "show-keys"]
+    run = subprocess.run(argv, capture_output=True, text=True, encoding="utf-8", timeout=45, check=True)
     payloads = [line.split("BINDINGS_JSON:", 1)[1] for line in (run.stdout + run.stderr).splitlines()
                 if "BINDINGS_JSON:" in line]
     if len(payloads) != 1:
@@ -120,13 +125,8 @@ def build_matrix(executable=None):
         for target in TARGETS:
             cells[target] = indexed[target].get(behavior) or {"id": behavior, "chord": "", **gaps[target][behavior]}
         rows.append({"id": behavior, "targets": cells})
-    # Hash normalized text so CRLF checkouts do not create platform-dependent artifacts.
-    definitions = ("iterm2/lib/iterm_profile.py", "wezterm/lib/shortcuts.lua", "wezterm/lib/platform.lua",
-                   "wezterm/export_bindings.lua", "wezterm/lib/herdr_frontend.lua", "herdr/bindings.json")
-    fingerprints = {path: hashlib.sha256((ROOT / path).read_text(encoding="utf-8").encode("utf-8")).hexdigest()
-                    for path in definitions}
     return {
-        "definition_sha256": fingerprints,
+        "definition_sha256": definition_fingerprints(),
         "schema_version": 1,
         "scope": "Every repo-defined shortcut plus defaults explicitly surfaced by the shortcut helpers; WezTerm describes the Herdr default, not the tmux/native backups. Modal key tables and mouse bindings are outside this table.",
         "verification": "Configuration inspection only; no live GUI behavior verified.",
@@ -137,6 +137,26 @@ def build_matrix(executable=None):
         },
         "behaviors": rows,
     }
+
+
+def definition_fingerprints() -> dict[str, str]:
+    # Normalize CRLF so independent checkouts agree on the source fingerprints.
+    definitions = ("iterm2/lib/iterm_profile.py", "wezterm/lib/shortcuts.lua", "wezterm/lib/platform.lua",
+                   "wezterm/export_bindings.lua", "wezterm/lib/herdr_frontend.lua", "herdr/bindings.json",
+                   "utils/tools/terminal-binding-gaps.json")
+    return {path: hashlib.sha256((ROOT / path).read_text(encoding="utf-8").encode("utf-8")).hexdigest()
+            for path in definitions}
+
+
+def headless_check(executable: str | None = None) -> bool:
+    return current_host()["runtime"] == "linux" and not (executable or os.environ.get("WEZTERM_TEST_BIN"))
+
+
+def checked_reference() -> dict[str, Any]:
+    data: dict[str, Any] = json.loads(REFERENCE.read_text(encoding="utf-8"))
+    if data.get("definition_sha256") != definition_fingerprints():
+        raise ValueError("Stale terminal binding definitions; regenerate on macOS, Windows or WSL")
+    return data
 
 
 PAGES = ROOT / "docs/terminal-bindings"
@@ -197,7 +217,7 @@ def render_markdown(data):
              "Regenerate: `python utils/tools/terminal_bindings.py`.",
              "Check without writing: `python utils/tools/terminal_bindings.py --check`.",
              "Pass `--wezterm PATH` or set `WEZTERM_TEST_BIN` if WezTerm is not on PATH (the standard Mac app bundle is also detected).",
-             "Missing native inspection fails rather than silently using stale records.",
+             "On native Linux, the check verifies source fingerprints and generated Markdown. Regeneration uses WezTerm.",
              "Source fingerprints also detect action-only definition changes; behavioral tests establish their meaning.",
              "Run contract checks: `python -X utf8 -B -I tests/terminal_bindings_test.py`.",
              "Existing behavioral suites remain under `iterm2/tests/` and `wezterm/tests/`.", ""]
@@ -224,16 +244,18 @@ def build_parser() -> argparse.ArgumentParser:
 def main() -> int:
     args = build_parser().parse_args()
     try:
-        data = build_matrix(args.wezterm)
+        headless = args.check and headless_check(args.wezterm)
+        data = checked_reference() if headless else build_matrix(args.wezterm)
         outputs = {
-            ROOT / "docs/terminal-bindings.json": json.dumps(data, ensure_ascii=False, indent=2) + "\n",
+            REFERENCE: json.dumps(data, ensure_ascii=False, indent=2) + "\n",
             **{PAGES / name: text for name, text in render_markdown(data).items()},
         }
         if args.check:
             if not artifacts_current(outputs):
                 print("Stale terminal binding reference; run python utils/tools/terminal_bindings.py", file=sys.stderr)
                 return 1
-            print(f"Terminal binding reference is current ({len(TARGETS)} targets).")
+            mode = "source and artifacts" if headless else "native export"
+            print(f"Terminal binding reference is current ({len(TARGETS)} targets, {mode}).")
         else:
             for path in leftover_pages(outputs):
                 path.unlink()

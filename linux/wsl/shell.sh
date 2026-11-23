@@ -40,14 +40,7 @@ wsl_configure_base() {
   wsl_dotfiles_alias_setup || { INCOMPLETE=1; return 1; }
   wsl_base_links
   # Validate the checkout before replacing any local configuration.
-  for ((i=0; i<${#WSL_BASE_LINKS[@]}; i+=2)); do
-    src=${WSL_BASE_LINKS[i]}
-    [[ $src == "$HOME/AGENTS.md" || -e $src ]] || {
-      echo "base: missing $src; restore the checkout before configuring" >&2
-      INCOMPLETE=1
-      return 1
-    }
-  done
+  linux_link_sources_check "${WSL_BASE_LINKS[@]}" || { INCOMPLETE=1; return 1; }
   wsl_git_setup || { INCOMPLETE=1; return 1; }
   for ((i=0; i<${#WSL_BASE_LINKS[@]}; i+=2)); do
     src=${WSL_BASE_LINKS[i]} dst=${WSL_BASE_LINKS[i+1]}
@@ -72,8 +65,6 @@ wsl_shell_status() {
       bad=1
     fi
   done
-  if [[ -L $HOME/.gitconfig ]] || ! git config --file "$HOME/.gitconfig" --get-all include.path 2>/dev/null | grep -Fxq -- "$REPO/git/gitconfig"; then
-    echo 'DRIFT    ~/.gitconfig shared include missing or file is a symlink'; bad=1
-  fi
+  linux_git_include_status || bad=1
   return "$bad"
 }

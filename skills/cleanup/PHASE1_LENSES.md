@@ -11,7 +11,9 @@
 After Phase 0 clears its gate, Phase 1 runs **4 lenses in parallel**,
 each scoped to a domain of architectural concern. Each lens has a narrow
 focus, an N-of-M checklist threshold, and loads only the rubric codes
-and `arch-violations/` files it owns.
+and `arch-violations/` files it owns. Outside a full audit, `cleanup lens
+<domain>` runs one row of this table alone — `layer`, `redundancy`,
+`errors`, `security` — with the same threshold and evidence rules.
 
 | Lens | Focus | Owns rubric codes | Owns arch-violations |
 | --- | --- | --- | --- |

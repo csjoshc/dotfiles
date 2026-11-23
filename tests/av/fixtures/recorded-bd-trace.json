@@ -25,7 +25,283 @@
   "ready": [
    "a",
    "epic"
-  ]
+  ],
+  "metadata": {},
+  "reasons": {},
+  "made": {}
+ },
+ {
+  "call": "update a --status in_progress",
+  "status": 0,
+  "beads": {
+   "a": [
+    "in_progress",
+    false,
+    true,
+    false
+   ],
+   "b": [
+    "open",
+    false,
+    false,
+    false
+   ],
+   "epic": [
+    "open",
+    false,
+    false,
+    false
+   ]
+  },
+  "ready": [
+   "epic"
+  ],
+  "metadata": {},
+  "reasons": {},
+  "made": {}
+ },
+ {
+  "call": "reclaim --id a",
+  "status": 0,
+  "beads": {
+   "a": [
+    "in_progress",
+    false,
+    true,
+    false
+   ],
+   "b": [
+    "open",
+    false,
+    false,
+    false
+   ],
+   "epic": [
+    "open",
+    false,
+    false,
+    false
+   ]
+  },
+  "ready": [
+   "epic"
+  ],
+  "metadata": {},
+  "reasons": {},
+  "made": {}
+ },
+ {
+  "call": "unclaim a",
+  "status": 1,
+  "beads": {
+   "a": [
+    "in_progress",
+    false,
+    true,
+    false
+   ],
+   "b": [
+    "open",
+    false,
+    false,
+    false
+   ],
+   "epic": [
+    "open",
+    false,
+    false,
+    false
+   ]
+  },
+  "ready": [
+   "epic"
+  ],
+  "metadata": {},
+  "reasons": {},
+  "made": {}
+ },
+ {
+  "call": "update a --claim",
+  "status": 1,
+  "beads": {
+   "a": [
+    "in_progress",
+    false,
+    true,
+    false
+   ],
+   "b": [
+    "open",
+    false,
+    false,
+    false
+   ],
+   "epic": [
+    "open",
+    false,
+    false,
+    false
+   ]
+  },
+  "ready": [
+   "epic"
+  ],
+  "metadata": {},
+  "reasons": {},
+  "made": {}
+ },
+ {
+  "call": "update a --status open --assignee  --force",
+  "status": 0,
+  "beads": {
+   "a": [
+    "open",
+    false,
+    true,
+    false
+   ],
+   "b": [
+    "open",
+    false,
+    false,
+    false
+   ],
+   "epic": [
+    "open",
+    false,
+    false,
+    false
+   ]
+  },
+  "ready": [
+   "a",
+   "epic"
+  ],
+  "metadata": {},
+  "reasons": {},
+  "made": {}
+ },
+ {
+  "call": "update a --status open --assignee  --force",
+  "status": 0,
+  "beads": {
+   "a": [
+    "open",
+    false,
+    true,
+    false
+   ],
+   "b": [
+    "open",
+    false,
+    false,
+    false
+   ],
+   "epic": [
+    "open",
+    false,
+    false,
+    false
+   ]
+  },
+  "ready": [
+   "a",
+   "epic"
+  ],
+  "metadata": {},
+  "reasons": {},
+  "made": {}
+ },
+ {
+  "call": "update a --status in_progress --assignee someone",
+  "status": 0,
+  "beads": {
+   "a": [
+    "in_progress",
+    true,
+    true,
+    false
+   ],
+   "b": [
+    "open",
+    false,
+    false,
+    false
+   ],
+   "epic": [
+    "open",
+    false,
+    false,
+    false
+   ]
+  },
+  "ready": [
+   "epic"
+  ],
+  "metadata": {},
+  "reasons": {},
+  "made": {}
+ },
+ {
+  "call": "update a --claim",
+  "status": 1,
+  "beads": {
+   "a": [
+    "in_progress",
+    true,
+    true,
+    false
+   ],
+   "b": [
+    "open",
+    false,
+    false,
+    false
+   ],
+   "epic": [
+    "open",
+    false,
+    false,
+    false
+   ]
+  },
+  "ready": [
+   "epic"
+  ],
+  "metadata": {},
+  "reasons": {},
+  "made": {}
+ },
+ {
+  "call": "update a --status open --assignee  --force",
+  "status": 0,
+  "beads": {
+   "a": [
+    "open",
+    false,
+    true,
+    false
+   ],
+   "b": [
+    "open",
+    false,
+    false,
+    false
+   ],
+   "epic": [
+    "open",
+    false,
+    false,
+    false
+   ]
+  },
+  "ready": [
+   "a",
+   "epic"
+  ],
+  "metadata": {},
+  "reasons": {},
+  "made": {}
  },
  {
   "call": "update a --claim",
@@ -52,7 +328,70 @@
   },
   "ready": [
    "epic"
-  ]
+  ],
+  "metadata": {},
+  "reasons": {},
+  "made": {}
+ },
+ {
+  "call": "reclaim --id a",
+  "status": 0,
+  "beads": {
+   "a": [
+    "in_progress",
+    true,
+    true,
+    false
+   ],
+   "b": [
+    "open",
+    false,
+    false,
+    false
+   ],
+   "epic": [
+    "open",
+    false,
+    false,
+    false
+   ]
+  },
+  "ready": [
+   "epic"
+  ],
+  "metadata": {},
+  "reasons": {},
+  "made": {}
+ },
+ {
+  "call": "update a --status in_progress",
+  "status": 0,
+  "beads": {
+   "a": [
+    "in_progress",
+    true,
+    true,
+    false
+   ],
+   "b": [
+    "open",
+    false,
+    false,
+    false
+   ],
+   "epic": [
+    "open",
+    false,
+    false,
+    false
+   ]
+  },
+  "ready": [
+   "epic"
+  ],
+  "metadata": {},
+  "reasons": {},
+  "made": {}
  },
  {
   "call": "update a --claim",
@@ -79,7 +418,10 @@
   },
   "ready": [
    "epic"
-  ]
+  ],
+  "metadata": {},
+  "reasons": {},
+  "made": {}
  },
  {
   "call": "note a half way",
@@ -106,7 +448,10 @@
   },
   "ready": [
    "epic"
-  ]
+  ],
+  "metadata": {},
+  "reasons": {},
+  "made": {}
  },
  {
   "call": "note a ",
@@ -133,7 +478,10 @@
   },
   "ready": [
    "epic"
-  ]
+  ],
+  "metadata": {},
+  "reasons": {},
+  "made": {}
  },
  {
   "call": "unclaim a",
@@ -161,7 +509,10 @@
   "ready": [
    "a",
    "epic"
-  ]
+  ],
+  "metadata": {},
+  "reasons": {},
+  "made": {}
  },
  {
   "call": "unclaim a",
@@ -189,7 +540,193 @@
   "ready": [
    "a",
    "epic"
-  ]
+  ],
+  "metadata": {},
+  "reasons": {},
+  "made": {}
+ },
+ {
+  "call": "undefer a",
+  "status": 0,
+  "beads": {
+   "a": [
+    "open",
+    false,
+    false,
+    false
+   ],
+   "b": [
+    "open",
+    false,
+    false,
+    false
+   ],
+   "epic": [
+    "open",
+    false,
+    false,
+    false
+   ]
+  },
+  "ready": [
+   "a",
+   "epic"
+  ],
+  "metadata": {},
+  "reasons": {},
+  "made": {}
+ },
+ {
+  "call": "defer a",
+  "status": 0,
+  "beads": {
+   "a": [
+    "deferred",
+    false,
+    false,
+    false
+   ],
+   "b": [
+    "open",
+    false,
+    false,
+    false
+   ],
+   "epic": [
+    "open",
+    false,
+    false,
+    false
+   ]
+  },
+  "ready": [
+   "epic"
+  ],
+  "metadata": {},
+  "reasons": {},
+  "made": {}
+ },
+ {
+  "call": "defer a",
+  "status": 0,
+  "beads": {
+   "a": [
+    "deferred",
+    false,
+    false,
+    false
+   ],
+   "b": [
+    "open",
+    false,
+    false,
+    false
+   ],
+   "epic": [
+    "open",
+    false,
+    false,
+    false
+   ]
+  },
+  "ready": [
+   "epic"
+  ],
+  "metadata": {},
+  "reasons": {},
+  "made": {}
+ },
+ {
+  "call": "update a --claim",
+  "status": 1,
+  "beads": {
+   "a": [
+    "deferred",
+    false,
+    false,
+    false
+   ],
+   "b": [
+    "open",
+    false,
+    false,
+    false
+   ],
+   "epic": [
+    "open",
+    false,
+    false,
+    false
+   ]
+  },
+  "ready": [
+   "epic"
+  ],
+  "metadata": {},
+  "reasons": {},
+  "made": {}
+ },
+ {
+  "call": "undefer a",
+  "status": 0,
+  "beads": {
+   "a": [
+    "open",
+    false,
+    false,
+    false
+   ],
+   "b": [
+    "open",
+    false,
+    false,
+    false
+   ],
+   "epic": [
+    "open",
+    false,
+    false,
+    false
+   ]
+  },
+  "ready": [
+   "a",
+   "epic"
+  ],
+  "metadata": {},
+  "reasons": {},
+  "made": {}
+ },
+ {
+  "call": "reclaim --id a",
+  "status": 0,
+  "beads": {
+   "a": [
+    "open",
+    false,
+    false,
+    false
+   ],
+   "b": [
+    "open",
+    false,
+    false,
+    false
+   ],
+   "epic": [
+    "open",
+    false,
+    false,
+    false
+   ]
+  },
+  "ready": [
+   "a",
+   "epic"
+  ],
+  "metadata": {},
+  "reasons": {},
+  "made": {}
  },
  {
   "call": "update b --claim",
@@ -217,7 +754,103 @@
   "ready": [
    "a",
    "epic"
-  ]
+  ],
+  "metadata": {},
+  "reasons": {},
+  "made": {}
+ },
+ {
+  "call": "defer b",
+  "status": 0,
+  "beads": {
+   "a": [
+    "open",
+    false,
+    false,
+    false
+   ],
+   "b": [
+    "deferred",
+    true,
+    true,
+    false
+   ],
+   "epic": [
+    "open",
+    false,
+    false,
+    false
+   ]
+  },
+  "ready": [
+   "a",
+   "epic"
+  ],
+  "metadata": {},
+  "reasons": {},
+  "made": {}
+ },
+ {
+  "call": "undefer b",
+  "status": 0,
+  "beads": {
+   "a": [
+    "open",
+    false,
+    false,
+    false
+   ],
+   "b": [
+    "open",
+    true,
+    true,
+    false
+   ],
+   "epic": [
+    "open",
+    false,
+    false,
+    false
+   ]
+  },
+  "ready": [
+   "a",
+   "epic"
+  ],
+  "metadata": {},
+  "reasons": {},
+  "made": {}
+ },
+ {
+  "call": "update b --claim",
+  "status": 0,
+  "beads": {
+   "a": [
+    "open",
+    false,
+    false,
+    false
+   ],
+   "b": [
+    "in_progress",
+    true,
+    true,
+    false
+   ],
+   "epic": [
+    "open",
+    false,
+    false,
+    false
+   ]
+  },
+  "ready": [
+   "a",
+   "epic"
+  ],
+  "metadata": {},
+  "reasons": {},
+  "made": {}
  },
  {
   "call": "close b --reason x",
@@ -245,7 +878,10 @@
   "ready": [
    "a",
    "epic"
-  ]
+  ],
+  "metadata": {},
+  "reasons": {},
+  "made": {}
  },
  {
   "call": "close epic --reason x",
@@ -273,7 +909,10 @@
   "ready": [
    "a",
    "epic"
-  ]
+  ],
+  "metadata": {},
+  "reasons": {},
+  "made": {}
  },
  {
   "call": "update a --claim",
@@ -300,7 +939,10 @@
   },
   "ready": [
    "epic"
-  ]
+  ],
+  "metadata": {},
+  "reasons": {},
+  "made": {}
  },
  {
   "call": "close a --reason ",
@@ -327,7 +969,12 @@
   },
   "ready": [
    "epic"
-  ]
+  ],
+  "metadata": {},
+  "reasons": {
+   "a": "Closed"
+  },
+  "made": {}
  },
  {
   "call": "unclaim a",
@@ -354,7 +1001,12 @@
   },
   "ready": [
    "epic"
-  ]
+  ],
+  "metadata": {},
+  "reasons": {
+   "a": "Closed"
+  },
+  "made": {}
  },
  {
   "call": "update a --claim",
@@ -381,7 +1033,12 @@
   },
   "ready": [
    "epic"
-  ]
+  ],
+  "metadata": {},
+  "reasons": {
+   "a": "Closed"
+  },
+  "made": {}
  },
  {
   "call": "reopen a",
@@ -409,7 +1066,10 @@
   "ready": [
    "a",
    "epic"
-  ]
+  ],
+  "metadata": {},
+  "reasons": {},
+  "made": {}
  },
  {
   "call": "reopen a",
@@ -437,7 +1097,10 @@
   "ready": [
    "a",
    "epic"
-  ]
+  ],
+  "metadata": {},
+  "reasons": {},
+  "made": {}
  },
  {
   "call": "close a --reason done",
@@ -464,7 +1127,106 @@
   },
   "ready": [
    "epic"
-  ]
+  ],
+  "metadata": {},
+  "reasons": {
+   "a": "done"
+  },
+  "made": {}
+ },
+ {
+  "call": "undefer a",
+  "status": 0,
+  "beads": {
+   "a": [
+    "closed",
+    true,
+    true,
+    true
+   ],
+   "b": [
+    "in_progress",
+    true,
+    true,
+    false
+   ],
+   "epic": [
+    "open",
+    false,
+    false,
+    false
+   ]
+  },
+  "ready": [
+   "epic"
+  ],
+  "metadata": {},
+  "reasons": {
+   "a": "done"
+  },
+  "made": {}
+ },
+ {
+  "call": "defer a",
+  "status": 0,
+  "beads": {
+   "a": [
+    "deferred",
+    true,
+    true,
+    false
+   ],
+   "b": [
+    "in_progress",
+    true,
+    true,
+    false
+   ],
+   "epic": [
+    "open",
+    false,
+    false,
+    false
+   ]
+  },
+  "ready": [
+   "epic"
+  ],
+  "metadata": {},
+  "reasons": {},
+  "made": {}
+ },
+ {
+  "call": "close a --reason done",
+  "status": 0,
+  "beads": {
+   "a": [
+    "closed",
+    true,
+    true,
+    true
+   ],
+   "b": [
+    "in_progress",
+    true,
+    true,
+    false
+   ],
+   "epic": [
+    "open",
+    false,
+    false,
+    false
+   ]
+  },
+  "ready": [
+   "epic"
+  ],
+  "metadata": {},
+  "reasons": {
+   "a": "done"
+  },
+  "made": {}
  },
  {
   "call": "close b --reason done",
@@ -491,7 +1253,13 @@
   },
   "ready": [
    "epic"
-  ]
+  ],
+  "metadata": {},
+  "reasons": {
+   "a": "done",
+   "b": "done"
+  },
+  "made": {}
  },
  {
   "call": "close epic --reason all children closed",
@@ -516,7 +1284,14 @@
     true
    ]
   },
-  "ready": []
+  "ready": [],
+  "metadata": {},
+  "reasons": {
+   "a": "done",
+   "b": "done",
+   "epic": "all children closed"
+  },
+  "made": {}
  },
  {
   "call": "reopen epic",
@@ -543,17 +1318,152 @@
   },
   "ready": [
    "epic"
-  ]
+  ],
+  "metadata": {},
+  "reasons": {
+   "a": "done",
+   "b": "done"
+  },
+  "made": {}
+ },
+ {
+  "call": "update a --status in_progress",
+  "status": 0,
+  "beads": {
+   "a": [
+    "in_progress",
+    true,
+    true,
+    false
+   ],
+   "b": [
+    "closed",
+    true,
+    true,
+    true
+   ],
+   "epic": [
+    "open",
+    false,
+    false,
+    false
+   ]
+  },
+  "ready": [
+   "epic"
+  ],
+  "metadata": {},
+  "reasons": {
+   "b": "done"
+  },
+  "made": {}
+ },
+ {
+  "call": "defer a",
+  "status": 0,
+  "beads": {
+   "a": [
+    "deferred",
+    true,
+    true,
+    false
+   ],
+   "b": [
+    "closed",
+    true,
+    true,
+    true
+   ],
+   "epic": [
+    "open",
+    false,
+    false,
+    false
+   ]
+  },
+  "ready": [
+   "epic"
+  ],
+  "metadata": {},
+  "reasons": {
+   "b": "done"
+  },
+  "made": {}
+ },
+ {
+  "call": "update a --status in_progress",
+  "status": 0,
+  "beads": {
+   "a": [
+    "in_progress",
+    true,
+    true,
+    false
+   ],
+   "b": [
+    "closed",
+    true,
+    true,
+    true
+   ],
+   "epic": [
+    "open",
+    false,
+    false,
+    false
+   ]
+  },
+  "ready": [
+   "epic"
+  ],
+  "metadata": {},
+  "reasons": {
+   "b": "done"
+  },
+  "made": {}
+ },
+ {
+  "call": "update a --status open --assignee  --force",
+  "status": 0,
+  "beads": {
+   "a": [
+    "open",
+    false,
+    true,
+    false
+   ],
+   "b": [
+    "closed",
+    true,
+    true,
+    true
+   ],
+   "epic": [
+    "open",
+    false,
+    false,
+    false
+   ]
+  },
+  "ready": [
+   "a",
+   "epic"
+  ],
+  "metadata": {},
+  "reasons": {
+   "b": "done"
+  },
+  "made": {}
  },
  {
   "call": "prune --older-than 90d --force",
   "status": 0,
   "beads": {
    "a": [
-    "closed",
+    "open",
+    false,
     true,
-    true,
-    true
+    false
    ],
    "b": [
     "closed",
@@ -569,16 +1479,845 @@
    ]
   },
   "ready": [
+   "a",
    "epic"
-  ]
+  ],
+  "metadata": {},
+  "reasons": {
+   "b": "done"
+  },
+  "made": {}
  },
  {
   "call": "prune --older-than 0d --force",
   "status": 1,
   "beads": {
    "a": [
+    "open",
+    false,
+    true,
+    false
+   ],
+   "b": [
     "closed",
     true,
+    true,
+    true
+   ],
+   "epic": [
+    "open",
+    false,
+    false,
+    false
+   ]
+  },
+  "ready": [
+   "a",
+   "epic"
+  ],
+  "metadata": {},
+  "reasons": {
+   "b": "done"
+  },
+  "made": {}
+ },
+ {
+  "call": "prune --older-than 90d --dry-run --json",
+  "status": 0,
+  "beads": {
+   "a": [
+    "open",
+    false,
+    true,
+    false
+   ],
+   "b": [
+    "closed",
+    true,
+    true,
+    true
+   ],
+   "epic": [
+    "open",
+    false,
+    false,
+    false
+   ]
+  },
+  "ready": [
+   "a",
+   "epic"
+  ],
+  "metadata": {},
+  "reasons": {
+   "b": "done"
+  },
+  "made": {}
+ },
+ {
+  "call": "export -o @nowhere/tracker.jsonl",
+  "status": 1,
+  "beads": {
+   "a": [
+    "open",
+    false,
+    true,
+    false
+   ],
+   "b": [
+    "closed",
+    true,
+    true,
+    true
+   ],
+   "epic": [
+    "open",
+    false,
+    false,
+    false
+   ]
+  },
+  "ready": [
+   "a",
+   "epic"
+  ],
+  "metadata": {},
+  "reasons": {
+   "b": "done"
+  },
+  "made": {}
+ },
+ {
+  "call": "export -o @tracker.jsonl",
+  "status": 0,
+  "beads": {
+   "a": [
+    "open",
+    false,
+    true,
+    false
+   ],
+   "b": [
+    "closed",
+    true,
+    true,
+    true
+   ],
+   "epic": [
+    "open",
+    false,
+    false,
+    false
+   ]
+  },
+  "ready": [
+   "a",
+   "epic"
+  ],
+  "metadata": {},
+  "reasons": {
+   "b": "done"
+  },
+  "made": {}
+ },
+ {
+  "call": "update a --set-metadata todo_touched=2026-11-18T10:00:00Z",
+  "status": 0,
+  "beads": {
+   "a": [
+    "open",
+    false,
+    true,
+    false
+   ],
+   "b": [
+    "closed",
+    true,
+    true,
+    true
+   ],
+   "epic": [
+    "open",
+    false,
+    false,
+    false
+   ]
+  },
+  "ready": [
+   "a",
+   "epic"
+  ],
+  "metadata": {
+   "a": {
+    "todo_touched": "2026-11-18T10:00:00Z"
+   }
+  },
+  "reasons": {
+   "b": "done"
+  },
+  "made": {}
+ },
+ {
+  "call": "update a --set-metadata av_branch=task/a --set-metadata av_base=main",
+  "status": 0,
+  "beads": {
+   "a": [
+    "open",
+    false,
+    true,
+    false
+   ],
+   "b": [
+    "closed",
+    true,
+    true,
+    true
+   ],
+   "epic": [
+    "open",
+    false,
+    false,
+    false
+   ]
+  },
+  "ready": [
+   "a",
+   "epic"
+  ],
+  "metadata": {
+   "a": {
+    "av_base": "main",
+    "av_branch": "task/a",
+    "todo_touched": "2026-11-18T10:00:00Z"
+   }
+  },
+  "reasons": {
+   "b": "done"
+  },
+  "made": {}
+ },
+ {
+  "call": "update a --set-metadata av_base=main",
+  "status": 0,
+  "beads": {
+   "a": [
+    "open",
+    false,
+    true,
+    false
+   ],
+   "b": [
+    "closed",
+    true,
+    true,
+    true
+   ],
+   "epic": [
+    "open",
+    false,
+    false,
+    false
+   ]
+  },
+  "ready": [
+   "a",
+   "epic"
+  ],
+  "metadata": {
+   "a": {
+    "av_base": "main",
+    "av_branch": "task/a",
+    "todo_touched": "2026-11-18T10:00:00Z"
+   }
+  },
+  "reasons": {
+   "b": "done"
+  },
+  "made": {}
+ },
+ {
+  "call": "update a --set-metadata av_session=7 --set-metadata av_harness=true",
+  "status": 0,
+  "beads": {
+   "a": [
+    "open",
+    false,
+    true,
+    false
+   ],
+   "b": [
+    "closed",
+    true,
+    true,
+    true
+   ],
+   "epic": [
+    "open",
+    false,
+    false,
+    false
+   ]
+  },
+  "ready": [
+   "a",
+   "epic"
+  ],
+  "metadata": {
+   "a": {
+    "av_base": "main",
+    "av_branch": "task/a",
+    "av_harness": true,
+    "av_session": 7,
+    "todo_touched": "2026-11-18T10:00:00Z"
+   }
+  },
+  "reasons": {
+   "b": "done"
+  },
+  "made": {}
+ },
+ {
+  "call": "update a --set-metadata av_worktree=/r/.worktrees/a=b --set-metadata av_worktree=01",
+  "status": 0,
+  "beads": {
+   "a": [
+    "open",
+    false,
+    true,
+    false
+   ],
+   "b": [
+    "closed",
+    true,
+    true,
+    true
+   ],
+   "epic": [
+    "open",
+    false,
+    false,
+    false
+   ]
+  },
+  "ready": [
+   "a",
+   "epic"
+  ],
+  "metadata": {
+   "a": {
+    "av_base": "main",
+    "av_branch": "task/a",
+    "av_harness": true,
+    "av_session": 7,
+    "av_worktree": "01",
+    "todo_touched": "2026-11-18T10:00:00Z"
+   }
+  },
+  "reasons": {
+   "b": "done"
+  },
+  "made": {}
+ },
+ {
+  "call": "update a --unset-metadata av_session --set-metadata av_session=8",
+  "status": 0,
+  "beads": {
+   "a": [
+    "open",
+    false,
+    true,
+    false
+   ],
+   "b": [
+    "closed",
+    true,
+    true,
+    true
+   ],
+   "epic": [
+    "open",
+    false,
+    false,
+    false
+   ]
+  },
+  "ready": [
+   "a",
+   "epic"
+  ],
+  "metadata": {
+   "a": {
+    "av_base": "main",
+    "av_branch": "task/a",
+    "av_harness": true,
+    "av_worktree": "01",
+    "todo_touched": "2026-11-18T10:00:00Z"
+   }
+  },
+  "reasons": {
+   "b": "done"
+  },
+  "made": {}
+ },
+ {
+  "call": "update a --unset-metadata av_session",
+  "status": 0,
+  "beads": {
+   "a": [
+    "open",
+    false,
+    true,
+    false
+   ],
+   "b": [
+    "closed",
+    true,
+    true,
+    true
+   ],
+   "epic": [
+    "open",
+    false,
+    false,
+    false
+   ]
+  },
+  "ready": [
+   "a",
+   "epic"
+  ],
+  "metadata": {
+   "a": {
+    "av_base": "main",
+    "av_branch": "task/a",
+    "av_harness": true,
+    "av_worktree": "01",
+    "todo_touched": "2026-11-18T10:00:00Z"
+   }
+  },
+  "reasons": {
+   "b": "done"
+  },
+  "made": {}
+ },
+ {
+  "call": "update a --set-metadata av_base",
+  "status": 1,
+  "beads": {
+   "a": [
+    "open",
+    false,
+    true,
+    false
+   ],
+   "b": [
+    "closed",
+    true,
+    true,
+    true
+   ],
+   "epic": [
+    "open",
+    false,
+    false,
+    false
+   ]
+  },
+  "ready": [
+   "a",
+   "epic"
+  ],
+  "metadata": {
+   "a": {
+    "av_base": "main",
+    "av_branch": "task/a",
+    "av_harness": true,
+    "av_worktree": "01",
+    "todo_touched": "2026-11-18T10:00:00Z"
+   }
+  },
+  "reasons": {
+   "b": "done"
+  },
+  "made": {}
+ },
+ {
+  "call": "update a --set-metadata ok=1 --set-metadata bad key=2",
+  "status": 1,
+  "beads": {
+   "a": [
+    "open",
+    false,
+    true,
+    false
+   ],
+   "b": [
+    "closed",
+    true,
+    true,
+    true
+   ],
+   "epic": [
+    "open",
+    false,
+    false,
+    false
+   ]
+  },
+  "ready": [
+   "a",
+   "epic"
+  ],
+  "metadata": {
+   "a": {
+    "av_base": "main",
+    "av_branch": "task/a",
+    "av_harness": true,
+    "av_worktree": "01",
+    "todo_touched": "2026-11-18T10:00:00Z"
+   }
+  },
+  "reasons": {
+   "b": "done"
+  },
+  "made": {}
+ },
+ {
+  "call": "update a --unset-metadata bad key",
+  "status": 1,
+  "beads": {
+   "a": [
+    "open",
+    false,
+    true,
+    false
+   ],
+   "b": [
+    "closed",
+    true,
+    true,
+    true
+   ],
+   "epic": [
+    "open",
+    false,
+    false,
+    false
+   ]
+  },
+  "ready": [
+   "a",
+   "epic"
+  ],
+  "metadata": {
+   "a": {
+    "av_base": "main",
+    "av_branch": "task/a",
+    "av_harness": true,
+    "av_worktree": "01",
+    "todo_touched": "2026-11-18T10:00:00Z"
+   }
+  },
+  "reasons": {
+   "b": "done"
+  },
+  "made": {}
+ },
+ {
+  "call": "update b --set-metadata av_branch=",
+  "status": 0,
+  "beads": {
+   "a": [
+    "open",
+    false,
+    true,
+    false
+   ],
+   "b": [
+    "closed",
+    true,
+    true,
+    true
+   ],
+   "epic": [
+    "open",
+    false,
+    false,
+    false
+   ]
+  },
+  "ready": [
+   "a",
+   "epic"
+  ],
+  "metadata": {
+   "a": {
+    "av_base": "main",
+    "av_branch": "task/a",
+    "av_harness": true,
+    "av_worktree": "01",
+    "todo_touched": "2026-11-18T10:00:00Z"
+   },
+   "b": {
+    "av_branch": ""
+   }
+  },
+  "reasons": {
+   "b": "done"
+  },
+  "made": {}
+ },
+ {
+  "call": "update b --unset-metadata av_branch",
+  "status": 0,
+  "beads": {
+   "a": [
+    "open",
+    false,
+    true,
+    false
+   ],
+   "b": [
+    "closed",
+    true,
+    true,
+    true
+   ],
+   "epic": [
+    "open",
+    false,
+    false,
+    false
+   ]
+  },
+  "ready": [
+   "a",
+   "epic"
+  ],
+  "metadata": {
+   "a": {
+    "av_base": "main",
+    "av_branch": "task/a",
+    "av_harness": true,
+    "av_worktree": "01",
+    "todo_touched": "2026-11-18T10:00:00Z"
+   }
+  },
+  "reasons": {
+   "b": "done"
+  },
+  "made": {}
+ },
+ {
+  "call": "update a --status in_progress --if-status open",
+  "status": 0,
+  "beads": {
+   "a": [
+    "in_progress",
+    false,
+    true,
+    false
+   ],
+   "b": [
+    "closed",
+    true,
+    true,
+    true
+   ],
+   "epic": [
+    "open",
+    false,
+    false,
+    false
+   ]
+  },
+  "ready": [
+   "epic"
+  ],
+  "metadata": {
+   "a": {
+    "av_base": "main",
+    "av_branch": "task/a",
+    "av_harness": true,
+    "av_worktree": "01",
+    "todo_touched": "2026-11-18T10:00:00Z"
+   }
+  },
+  "reasons": {
+   "b": "done"
+  },
+  "made": {}
+ },
+ {
+  "call": "update a --status in_progress --if-status open",
+  "status": 13,
+  "beads": {
+   "a": [
+    "in_progress",
+    false,
+    true,
+    false
+   ],
+   "b": [
+    "closed",
+    true,
+    true,
+    true
+   ],
+   "epic": [
+    "open",
+    false,
+    false,
+    false
+   ]
+  },
+  "ready": [
+   "epic"
+  ],
+  "metadata": {
+   "a": {
+    "av_base": "main",
+    "av_branch": "task/a",
+    "av_harness": true,
+    "av_worktree": "01",
+    "todo_touched": "2026-11-18T10:00:00Z"
+   }
+  },
+  "reasons": {
+   "b": "done"
+  },
+  "made": {}
+ },
+ {
+  "call": "update a --status open --if-status in_progress",
+  "status": 0,
+  "beads": {
+   "a": [
+    "open",
+    false,
+    true,
+    false
+   ],
+   "b": [
+    "closed",
+    true,
+    true,
+    true
+   ],
+   "epic": [
+    "open",
+    false,
+    false,
+    false
+   ]
+  },
+  "ready": [
+   "a",
+   "epic"
+  ],
+  "metadata": {
+   "a": {
+    "av_base": "main",
+    "av_branch": "task/a",
+    "av_harness": true,
+    "av_worktree": "01",
+    "todo_touched": "2026-11-18T10:00:00Z"
+   }
+  },
+  "reasons": {
+   "b": "done"
+  },
+  "made": {}
+ },
+ {
+  "call": "update a --status open --if-status in_progress",
+  "status": 13,
+  "beads": {
+   "a": [
+    "open",
+    false,
+    true,
+    false
+   ],
+   "b": [
+    "closed",
+    true,
+    true,
+    true
+   ],
+   "epic": [
+    "open",
+    false,
+    false,
+    false
+   ]
+  },
+  "ready": [
+   "a",
+   "epic"
+  ],
+  "metadata": {
+   "a": {
+    "av_base": "main",
+    "av_branch": "task/a",
+    "av_harness": true,
+    "av_worktree": "01",
+    "todo_touched": "2026-11-18T10:00:00Z"
+   }
+  },
+  "reasons": {
+   "b": "done"
+  },
+  "made": {}
+ },
+ {
+  "call": "update b --status in_progress --if-status open",
+  "status": 13,
+  "beads": {
+   "a": [
+    "open",
+    false,
+    true,
+    false
+   ],
+   "b": [
+    "closed",
+    true,
+    true,
+    true
+   ],
+   "epic": [
+    "open",
+    false,
+    false,
+    false
+   ]
+  },
+  "ready": [
+   "a",
+   "epic"
+  ],
+  "metadata": {
+   "a": {
+    "av_base": "main",
+    "av_branch": "task/a",
+    "av_harness": true,
+    "av_worktree": "01",
+    "todo_touched": "2026-11-18T10:00:00Z"
+   }
+  },
+  "reasons": {
+   "b": "done"
+  },
+  "made": {}
+ },
+ {
+  "call": "close a --reason Cancelled from the board",
+  "status": 0,
+  "beads": {
+   "a": [
+    "closed",
+    false,
     true,
     true
    ],
@@ -597,6 +2336,356 @@
   },
   "ready": [
    "epic"
-  ]
+  ],
+  "metadata": {
+   "a": {
+    "av_base": "main",
+    "av_branch": "task/a",
+    "av_harness": true,
+    "av_worktree": "01",
+    "todo_touched": "2026-11-18T10:00:00Z"
+   }
+  },
+  "reasons": {
+   "a": "Cancelled from the board",
+   "b": "done"
+  },
+  "made": {}
+ },
+ {
+  "call": "reopen a",
+  "status": 0,
+  "beads": {
+   "a": [
+    "open",
+    false,
+    true,
+    false
+   ],
+   "b": [
+    "closed",
+    true,
+    true,
+    true
+   ],
+   "epic": [
+    "open",
+    false,
+    false,
+    false
+   ]
+  },
+  "ready": [
+   "a",
+   "epic"
+  ],
+  "metadata": {
+   "a": {
+    "av_base": "main",
+    "av_branch": "task/a",
+    "av_harness": true,
+    "av_worktree": "01",
+    "todo_touched": "2026-11-18T10:00:00Z"
+   }
+  },
+  "reasons": {
+   "b": "done"
+  },
+  "made": {}
+ },
+ {
+  "call": "create --title -rf --description two words --silent",
+  "status": 0,
+  "beads": {
+   "a": [
+    "open",
+    false,
+    true,
+    false
+   ],
+   "b": [
+    "closed",
+    true,
+    true,
+    true
+   ],
+   "epic": [
+    "open",
+    false,
+    false,
+    false
+   ],
+   "made -rf": [
+    "open",
+    false,
+    false,
+    false
+   ]
+  },
+  "ready": [
+   "a",
+   "epic",
+   "made -rf"
+  ],
+  "metadata": {
+   "a": {
+    "av_base": "main",
+    "av_branch": "task/a",
+    "av_harness": true,
+    "av_worktree": "01",
+    "todo_touched": "2026-11-18T10:00:00Z"
+   }
+  },
+  "reasons": {
+   "b": "done"
+  },
+  "made": {
+   "made -rf": [
+    "two words",
+    "task",
+    2
+   ]
+  },
+  "prints": "its id"
+ },
+ {
+  "call": "create --title --help --description  --silent",
+  "status": 0,
+  "beads": {
+   "a": [
+    "open",
+    false,
+    true,
+    false
+   ],
+   "b": [
+    "closed",
+    true,
+    true,
+    true
+   ],
+   "epic": [
+    "open",
+    false,
+    false,
+    false
+   ],
+   "made --help": [
+    "open",
+    false,
+    false,
+    false
+   ],
+   "made -rf": [
+    "open",
+    false,
+    false,
+    false
+   ]
+  },
+  "ready": [
+   "a",
+   "epic",
+   "made --help",
+   "made -rf"
+  ],
+  "metadata": {
+   "a": {
+    "av_base": "main",
+    "av_branch": "task/a",
+    "av_harness": true,
+    "av_worktree": "01",
+    "todo_touched": "2026-11-18T10:00:00Z"
+   }
+  },
+  "reasons": {
+   "b": "done"
+  },
+  "made": {
+   "made --help": [
+    null,
+    "task",
+    2
+   ],
+   "made -rf": [
+    "two words",
+    "task",
+    2
+   ]
+  },
+  "prints": "its id"
+ },
+ {
+  "call": "create --title --status=closed --description d --silent",
+  "status": 0,
+  "beads": {
+   "a": [
+    "open",
+    false,
+    true,
+    false
+   ],
+   "b": [
+    "closed",
+    true,
+    true,
+    true
+   ],
+   "epic": [
+    "open",
+    false,
+    false,
+    false
+   ],
+   "made --help": [
+    "open",
+    false,
+    false,
+    false
+   ],
+   "made --status=closed": [
+    "open",
+    false,
+    false,
+    false
+   ],
+   "made -rf": [
+    "open",
+    false,
+    false,
+    false
+   ]
+  },
+  "ready": [
+   "a",
+   "epic",
+   "made --help",
+   "made --status=closed",
+   "made -rf"
+  ],
+  "metadata": {
+   "a": {
+    "av_base": "main",
+    "av_branch": "task/a",
+    "av_harness": true,
+    "av_worktree": "01",
+    "todo_touched": "2026-11-18T10:00:00Z"
+   }
+  },
+  "reasons": {
+   "b": "done"
+  },
+  "made": {
+   "made --help": [
+    null,
+    "task",
+    2
+   ],
+   "made --status=closed": [
+    "d",
+    "task",
+    2
+   ],
+   "made -rf": [
+    "two words",
+    "task",
+    2
+   ]
+  },
+  "prints": "its id"
+ },
+ {
+  "call": "create --title chosen --description d --silent --metadata {\"av_harness\": \"omp\"}",
+  "status": 0,
+  "beads": {
+   "a": [
+    "open",
+    false,
+    true,
+    false
+   ],
+   "b": [
+    "closed",
+    true,
+    true,
+    true
+   ],
+   "epic": [
+    "open",
+    false,
+    false,
+    false
+   ],
+   "made --help": [
+    "open",
+    false,
+    false,
+    false
+   ],
+   "made --status=closed": [
+    "open",
+    false,
+    false,
+    false
+   ],
+   "made -rf": [
+    "open",
+    false,
+    false,
+    false
+   ],
+   "made chosen": [
+    "open",
+    false,
+    false,
+    false
+   ]
+  },
+  "ready": [
+   "a",
+   "epic",
+   "made --help",
+   "made --status=closed",
+   "made -rf",
+   "made chosen"
+  ],
+  "metadata": {
+   "a": {
+    "av_base": "main",
+    "av_branch": "task/a",
+    "av_harness": true,
+    "av_worktree": "01",
+    "todo_touched": "2026-11-18T10:00:00Z"
+   },
+   "made chosen": {
+    "av_harness": "omp"
+   }
+  },
+  "reasons": {
+   "b": "done"
+  },
+  "made": {
+   "made --help": [
+    null,
+    "task",
+    2
+   ],
+   "made --status=closed": [
+    "d",
+    "task",
+    2
+   ],
+   "made -rf": [
+    "two words",
+    "task",
+    2
+   ],
+   "made chosen": [
+    "d",
+    "task",
+    2
+   ]
+  },
+  "prints": "its id"
  }
 ]

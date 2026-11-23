@@ -67,7 +67,8 @@
    "title": "agent skill links (skillshare)",
    "platforms": [
     "mac",
-    "linux"
+    "linux",
+    "wsl"
    ],
    "owns": [
     "skills/**",
@@ -88,7 +89,7 @@
    "id": "wsl-base",
    "title": "WSL shell, Git and terminal runtime",
    "platforms": [
-    "linux"
+    "wsl"
    ],
    "owns": [
     "bin/**",
@@ -135,6 +136,55 @@
     "kind": "reload",
     "safe": false,
     "hint": "open a fresh WSL shell; for a default-socket tmux run tmux source-file ~/.tmux.conf, for WezTerm tmux run tmux -L wezterm source-file ~/dotfiles/wezterm/tmux/tmux.conf"
+   },
+   "risk": "ask"
+  },
+  {
+   "id": "windows-wezterm",
+   "title": "native Windows WezTerm",
+   "platforms": [
+    "windows"
+   ],
+   "owns": [
+    "harness/managed.json",
+    "herdr/**",
+    "lib/python_runtime.py",
+    "theme/palette.json",
+    "wezterm/herdr/**",
+    "wezterm/lib/**",
+    "wezterm/notify.ps1",
+    "wezterm/tmux/**",
+    "wezterm/wezterm.lua",
+    "wezterm/wsl_bridge.py",
+    "windows/install-wezterm.ps1",
+    "windows/lib/host.ps1",
+    "wsl/*.py",
+    "wsl/*.sh",
+    "wsl/tmux.conf"
+   ],
+   "check": [
+    "pwsh",
+    "-NoProfile",
+    "-NonInteractive",
+    "-ExecutionPolicy",
+    "Bypass",
+    "-File",
+    "windows/install-wezterm.ps1",
+    "-Check"
+   ],
+   "apply": [
+    "pwsh",
+    "-NoProfile",
+    "-NonInteractive",
+    "-ExecutionPolicy",
+    "Bypass",
+    "-File",
+    "windows/install-wezterm.ps1"
+   ],
+   "activate": {
+    "kind": "restart",
+    "safe": false,
+    "hint": "open a fresh WezTerm window; for a running WezTerm tmux server run tmux -L wezterm source-file ~/dotfiles/wezterm/tmux/tmux.conf in WSL"
    },
    "risk": "ask"
   }

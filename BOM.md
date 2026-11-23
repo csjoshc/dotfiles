@@ -2,7 +2,7 @@
 
 What a machine needs, as facts.
 An agent reads this on a new machine or when asked what drifted, checks each line against the machine, and reconciles.
-Mac unless a line says Windows.
+Mac unless a line names another platform.
 "Why" notes are the only prose; everything else is a fact to check.
 
 ## Drift
@@ -22,6 +22,7 @@ States, activation and platform limits: [drift detection](docs/dt.md).
   macOS requires admin authorization to install or switch Apple developer tools, so prefer bottles when available.
   The OpenCode CLI uses its upstream per-user installer and does not need Xcode or Homebrew.
 - Windows prerequisites and frontend: [Windows](#windows).
+- Native Ubuntu Server prerequisites and remote sessions: [Headless Ubuntu development host](docs/linux-native.md).
 
 ## Tools
 
@@ -65,20 +66,26 @@ States, activation and platform limits: [drift detection](docs/dt.md).
 | Codex CLI | cask `codex` | not `npm i -g @openai/codex`: an npm global lives under one mise Node version |
 | OpenCode desktop | cask `opencode-desktop` | CLI: formula `anomalyco/tap/opencode-v2` (binary `opencode`), in the Brewfile. The tap is third-party, and Homebrew refuses to load a formula from a tap it does not trust, so run `brew trust anomalyco/tap` once on a new Mac. A leftover `~/.opencode/bin` from the upstream installer is no longer on PATH and can be deleted |
 | Fonts | cask `font-jetbrains-mono-nerd-font` | terminal font names vary by frontend (`PARITY.md`); `windows/lib/fonts.ps1` owns Windows installation |
+| Tailscale | cask `tailscale-app` | the tailnet a `qwen-38 connect` endpoint is reached over, and where `tailscale serve` publishes one ([Qwen inference endpoint](#qwen-inference-endpoint)). The pkg asks for an admin password and a System Extension approval, and Homebrew does not put the CLI on `PATH` |
 
 ## Qwen inference endpoint
 
 Normal bootstrap installs the small client profile and CLI, but not the model weights.
-Every normal bootstrap links the `qwen-38` inference CLI and reconciles its OpenCode, Codex and OMP profiles; this does not install model weights or create a remote development host.
-`dt setup --local-llm` (Mac, or Windows through WSL2 with an NVIDIA GPU) is the model-host opt-in; on a fresh Mac pass `--local-llm` to the bootstrap script, or use `bootstrap.ps1 -LocalLlm` on Windows.
-It installs the server (`brew install llama.cpp`; in WSL the pinned llama.cpp CUDA 12.8 release from `llm/models.json`, under `~/.local/share/local-llm/llama.cpp/`) and downloads the weights (about 17 GB).
-Normal bootstrap starts inference only when the host already has the model files and uses the local endpoint.
+The Mac and WSL bootstraps link the `qwen-38` inference CLI and reconcile its OpenCode, Codex and OMP profiles.
+`dt setup --local-llm` is the model-host opt-in; on a fresh Mac pass `--local-llm` to the bootstrap script, or use `bootstrap.ps1 -LocalLlm` on Windows.
+Mac and non-WSL Linux use llama.cpp; Windows uses pinned native PolyStrata as `qwen-38` and keeps the WSL llama.cpp runtime as `qwen-38-llama`.
+Windows setup uses WSL mirrored networking so WSL clients can reach the native loopback server; when `.wslconfig` is absent, setup adds that setting and reports that WSL must restart before it takes effect.
+The native runtime lives under `%LOCALAPPDATA%\local-llm\`; it hard-links a verified model when possible and otherwise copies it to Windows storage.
+For the Windows procedure, see [PolyStrata setup](docs/windows/polystrata.md).
+The WSL fallback installs the pinned llama.cpp CUDA 12.8 release under `~/.local/share/local-llm/llama.cpp/`; its model remains available there for fallback use.
+Normal bootstrap starts local inference when the host already has the model files, including when a remote provider is configured.
 An explicit `qwen-38 up` starts the local server even if clients are configured for a remote endpoint.
 On an inference host, check `tailscale serve status`, then run `qwen-38 up` and `tailscale serve --bg --https=8443 8089` to publish the loopback-only API over private HTTPS to tailnet devices.
 Do not replace an existing 8443 Serve mapping; choose a free HTTPS port and configure that same port in the client endpoint.
 Before serving, verify the tailnet policy permits only intended clients to reach the inference host on TCP 8443 (or the selected port); a broad allow-all grant also permits access, and an additional narrow grant does not override it.
-On each client, run `qwen-38 connect https://<inference-host>.<tailnet>.ts.net:8443`; it saves the endpoint under `~/.config/local-llm/endpoint` and applies it to installed clients.
-Run `qwen-38 status` to check the selected endpoint, and `qwen-38 disconnect` to restore the local endpoint and reapply the client profiles.
+On each client, run `qwen-38 connect https://<inference-host>.<tailnet>.ts.net:8443`; it saves the endpoint under `~/.config/local-llm/endpoint` and adds remote providers to installed clients.
+Run `qwen-38 status` to check the remote endpoint, and `qwen-38 disconnect` to remove the remote providers.
+The existing local providers remain available alongside `llamacpp-remote` in OpenCode, `remote-qwen` in Codex, and `llama.cpp-remote` in OMP.
 If the remote endpoint is unavailable, clients report an error and do not fall back to the local model.
 The selected endpoint is restricted to HTTPS Tailscale hostnames, and the providers send no API key because Tailscale access policy is the network authorization boundary.
 Serve runs independently of `qwen-38 stop`; to remove the Qwen mapping, substitute the same port in `tailscale serve --bg --https=<port> 8089 off` after confirming it still points at Qwen.
@@ -95,14 +102,18 @@ A tier names a host kind, the least memory it needs and the `llama-server` flags
 - `cuda` (Linux or WSL2): an NVIDIA GPU with 12 GB VRAM or more and 24 GB RAM visible to Linux (WSL2 defaults to half the host's RAM, so 64 GB hosts clear it); no `-ngl`, `--fit on --fit-target 512` and no MTP head, for the 24 GB Mac's reason: spilled experts cost more than the head gains.
   On an RTX 4070 Ti SUPER, a short-turn smoke test measured 107.3 tok/s and 15,504 MiB of VRAM after load (https://github.com/csjoshc/dotfiles/pull/294).
 Both run the same 128k context, so the opencode context limit stays one value.
-The Windows host runs the server inside WSL; local clients use `localhost`, and remote clients use the Tailscale Serve URL.
-Keep the weights on WSL's own disk (the default path does), never under `/mnt/c`.
+Windows uses native PolyStrata as the default because the RTX 4070 Ti SUPER measured 118 tok/s short output, 3518 tok/s long-prompt read and 8.4 s TTFT; the WSL PolyStrata run measured 96 tok/s, 2894 tok/s and 10.2 s, and WSL llama.cpp measured 71 tok/s, 2149 tok/s and 15.3 s.
+Mirrored networking lets WSL clients reach the native loopback listener without exposing a wildcard address.
+Windows keeps llama.cpp available as `qwen-38-llama`; Mac and non-WSL Linux keep llama.cpp as `qwen-38`.
+The native install pins PolyStrata v0.1.45-poly.8 and reuses the verified model through a hard link when it is on the same volume.
 Today's model is the IsValorum abliterated APEX-I MiniPlus V2.1 quant of the Qwen3.8-35B-A3B distill (14.7 GB, 3B active parameters) with its MTP draft head and chat template, under `~/.local/share/local-llm/`.
-`llm/provider.json` is the one place for the port (8089), model id (`qwen-38`) and context (131072); `harness/apply.py` merges it as `opencode.provider` (a `{"@file": ...}` leaf in `managed.json`) and writes it as `providers.llamacpp`, and `llm/local_llm.py` reads it for the server flags.
+`llm/provider.json` is the one place for the port (8089), model id (`qwen-38`) and context (131072); `harness/apply.py` merges it as `opencode.provider` (a `{"@file": ...}` leaf in `managed.json`) and writes it as `providers.llamacpp`.
 `codex.provider` derives from that same spec: `harness/apply.py` writes `model_providers.llamacpp` into `~/.codex/config.toml` (`wire_api = "responses"`: current Codex rejects `chat`, and llama-server serves `/v1/responses`) and `model`/`model_provider` into `~/.codex/local-qwen.config.toml`, the file `codex --profile local-qwen` layers over the base config.
 `omp.provider` derives from it too: omp's implicit llama.cpp discovery probes port 8080, so `harness/apply.py` writes a `providers."llama.cpp"` discovery entry in `~/.omp/agent/models.yml` pointed at 8089, and omp lists whatever the server aliases as `llama.cpp/qwen-38`.
-`qwen-38` starts `llama-server` in the background (log in `~/.local/state/local-llm/`) and waits for `/health`; OpenCode, Codex CLI and OMP call the OpenAI-compatible API as clients.
-Memory: one slot, q8_0 KV cache, and `--sleep-idle-seconds 900` unloads the weights after idle time, so a server left running holds none.
+On Windows, `qwen-38` starts native PolyStrata in the background; `qwen-38-llama` starts the WSL llama.cpp server.
+On Mac and non-WSL Linux, `qwen-38` starts `llama-server` in the background.
+Each runtime waits for `/health`; OpenCode, Codex CLI and OMP call the same OpenAI-compatible API as clients.
+The llama.cpp runtime uses one slot and a q8_0 KV cache; `--sleep-idle-seconds 900` unloads its weights after idle time.
 Docker Model Runner is not used: on a Mac it wraps the same llama.cpp but needs Docker Desktop, which the Tools section keeps off machines by license.
 Ollama stays for its own models; it has no MTP or per-flag control over this model.
 Loading the model and a chat turn are not exercised by bootstrap or automated tests.
@@ -131,6 +142,7 @@ The links point into the primary checkout: `~/dotfiles` on macOS/Linux, or `%USE
 When Windows invokes WSL setup, WSL maintains `~/dotfiles` as a relative alias to that same Windows checkout so shell and skill references resolve through one source.
 Keep the primary checkout on the default branch and work on branches in `.worktrees/<slug>/` (gitignored).
 Never run `bootstrap.sh` or `bootstrap.ps1` for real from a worktree: they would relink config into the worktree.
+`dt up` relinks a destination that is a link into this checkout or one of its worktrees (a moved source, or a run from a worktree) and names its old target; a real file, or a link anywhere else (another clone included), it reports and leaves to reconcile here.
 Link targets are relative to each destination where the platform supports it.
 
 | Source | Destination | Created by |
@@ -167,12 +179,12 @@ Link targets are relative to each destination where the platform supports it.
 | `wezterm/omp/wezterm-notify.js` | `~/.omp/agent/extensions/wezterm-notify.js` | `harness/apply.py omp.notify` (Mac) |
 | `wezterm/omp/herdr-state.js` | `extensions/herdr-state.js` in `~/.omp/agent` and each pack OMP profile | `harness/apply.py omp.herdr` (Mac and WSL) |
 | `theme/claude-orange.json` | `~/.claude/themes/claude-orange.json` | `bootstrap.sh` |
-| `freebuff/agents/buffy-subagents.ts` | `~/.agents/buffy-subagents.ts` (overrides the bundled root template, adding `spawn_agents`) | `bootstrap.sh` / `bootstrap-wsl.sh` |
+| `freebuff/agents/buffy-subagents.ts` | `~/.agents/buffy-subagents.ts` (overrides the bundled root template, adding `spawn_agents` and the `av` check) | `bootstrap.sh` / `bootstrap-wsl.sh` |
 | `freebuff/agents/explorer.ts` | `~/.agents/explorer.ts` (read-only search subagent) | `bootstrap.sh` / `bootstrap-wsl.sh` |
 | `freebuff/agents/verifier.ts` | `~/.agents/verifier.ts` (runs checks and reports) | `bootstrap.sh` / `bootstrap-wsl.sh` |
 | `freebuff/launch.py` | `~/.local/bin/freebuff-worktree` (claims a worktree, then opens Freebuff with `--cwd`) | `bootstrap.sh` / `bootstrap-wsl.sh` |
 | `bin/memory-context.sh` | `~/.local/bin/agent-memory-context` | `bootstrap.sh` |
-| `av/av.py` | `~/.local/bin/av` (markdown/HTML pages that talk back to a running agent) | `bootstrap.sh` |
+| `av/av.py` | `~/.local/bin/av` (markdown/HTML pages that talk back to a running agent) | `bootstrap.sh` / `bootstrap-wsl.sh` |
 | `bin/notes-store-check.sh` | `~/.local/bin/notes-store-check` | `bootstrap.sh` |
 | `bin/secrets.py` | `~/.local/bin/secrets` (describe, lint, encrypt, edit and run with the credential stores) | `bootstrap.sh` |
 | `skills/hooks/coupling.py` | `~/.local/bin/coupling` (folder coupling of any checkout: CCD, NCCD, cycles, and what a change adds) | `bootstrap.sh` / `bootstrap-wsl.sh` |
@@ -191,7 +203,8 @@ Not links, on purpose:
 - `~/.zshrc.d/*.zsh` is the local overlay: work tools, proxies, accounts. Never in this repo.
 - `zsh/zshrc` caches `brew shellenv`, starship, fzf and zoxide init in `${XDG_CACHE_HOME:-~/.cache}/zsh-init/`, rebuilt when a binary moves or changes; delete the folder to force a rebuild.
   `mise activate` stays uncached because its output embeds the current `PATH`.
-- Windows: `wezterm/install.ps1` junctions `wezterm/` to `%USERPROFILE%\.config\wezterm`; it also finds WinGet's App Execution Alias when WindowsApps is absent from `PATH`.
+- Windows: `windows/install-wezterm.ps1` junctions `wezterm/`, `herdr/` and `wsl/` to `%USERPROFILE%\.config\wezterm`, `\herdr` and `\wsl`; it also finds WinGet's App Execution Alias when WindowsApps is absent from `PATH`.
+  A junction's `..` is lexical on Windows, so the config reaches `herdr/bindings.json` and `wsl/program_clone_lease.py` only through their own junctions.
 - Native PowerShell: the agent adds `agent-memory-context` to the existing all-hosts profile, invoking `bin/memory-context.sh` from the primary checkout through Git Bash.
   The profile also adds `%USERPROFILE%\.local\bin` to its process PATH when missing, so shells launched by an existing app can find the installed tools.
   Claude and Codex SessionStart callbacks invoke that function; reconcile Codex trust through `/hooks` before claiming it runs.
@@ -275,7 +288,7 @@ Apps read these at launch; press-and-hold needs a logout.
   Restart WezTerm after changing selection; existing servers and panes are never migrated or terminated.
   Missing Herdr fails visibly instead of silently starting tmux.
   Keep Homebrew `tmux` on Mac and Ubuntu `tmux` in WSL (`wsl/packages.apt`) for the explicit backup.
-  Mac setup links the entire `wezterm/herdr/` directory; Windows setup junctions the entire `wezterm/` directory.
+  Mac setup links the entire `wezterm/herdr/` directory; Windows setup junctions the entire `wezterm/` directory, and `herdr/` and `wsl/` beside it.
   Python entry points resolve those links back to the checkout to load `wsl/` helpers and `theme/palette.json`; do not copy just the launch script.
   The iTerm2 daemon snapshot includes `herdr_backend.py` because its shared lease helper imports it, even in native mode.
   Herdr config is generated privately under `~/.local/state/dotfiles/herdr` (`XDG_STATE_HOME`) and shares the manual appearance state.
@@ -283,8 +296,12 @@ Apps read these at launch; press-and-hold needs a logout.
   No Herdr hook installer competes with `harness/managed.json`.
   Herdr identifies `omp` but ships no screen manifest for it and loads no local one, so `harness/apply.py omp.herdr` links `wezterm/omp/herdr-state.js`, which reports OMP's state to its Herdr pane; do not also run `herdr integration install omp`.
 - Freebuff reports its own pane state to Herdr (idle, working, blocked, released on exit) and, in a Rex pane (`REX_BLOCK` or `TERM_PROGRAM=rex`), as OSC 7501 records written to `/dev/tty` (idle, working, blocked with kind question, done when a turn settles, cleared on exit); the `~/.agents` files only add agents, so no link carries this.
-  The published binary has no reporter, so `freebuff/build-herdr.sh` builds one: it clones the public mirror at `5d8bd24`, applies `freebuff/patches/herdr-agent-state.patch`, inlines the public client env, and installs the build next to the launcher's metadata, so plain `freebuff` reports with no wrapper or alias. `bootstrap.sh` and `bootstrap-wsl.sh` run it; bun comes from the Brewfile on Mac, and on WSL the script installs bun 1.3.14 if missing.
+  The published binary has no reporter, so `freebuff/build-herdr.sh` builds one: it clones the public mirror at `5d8bd24`, applies `freebuff/patches/herdr-agent-state.patch`, inlines the public client env, and installs the build next to the launcher's metadata, so plain `freebuff` reports with no wrapper or alias. `bootstrap.sh`, `bootstrap-wsl.sh` and `bootstrap-linux.sh` run it; bun comes from the Brewfile on Mac, and on WSL and native Linux the script installs bun 1.3.14 if missing. On native Linux the launcher installs under `~/.local` like the other npm tools, because npm's own prefix there is the Node tree, whose `bin` is not on `PATH`.
   It pins npm `freebuff@0.2.36`; a newer release needs a new mirror snapshot, a rebased patch and `RELEASE`/`BASE` bumped together, so dt reports the missing build until then.
+  A second patch, `freebuff/patches/token-in-file.patch`, keeps the sign-in token in `~/.config/manicode/credentials.json`, readable only by its owner, and out of the OS credential store.
+  A third, `freebuff/patches/no-progress-stop.patch`, is for av's root template (av, below).
+  The local build is ad-hoc signed, so to the macOS Keychain each rebuild is a new program: the item the build before it made prompted at every start, and a prompt left unanswered for 2 seconds read as signed out.
+  Sign in once per machine.
   `fbs` runs `freebuff-worktree`, which claims a treehouse lease (or a `.worktrees/` fallback) from the primary on main and opens Freebuff with `--cwd`; plain `freebuff` stays on the primary.
   The lease comes back through the clone-lease sweep once nothing runs in it; `fbs --continue` on the primary on main is refused, since it would go on there.
   Freebuff has no tool-call hook, so this launcher is its only worktree guard.
@@ -298,8 +315,6 @@ Apps read these at launch; press-and-hold needs a logout.
   An existing file or other link there is never replaced: a real file keeps your own settings but stops the light/dark switch, and `dt` reports it.
   On Mac and WSL the `herdr-reviewr` component of `dt` skips a machine without the plugin (an opt-in install, read from Herdr's `plugins.json`) and reports another commit or a missing or foreign config link.
   The chord opens reviewr's pane itself, split right on the focused pane's claimed worktree (`PARITY.md`, Diff review), so reviewr's `toggle_placement` and `toggle_direction` settings do not apply to it.
-  reviewr knows only literal forge hosts, so an `origin` on an SSH alias (`github-second`) reads as an unsupported host.
-  An `upstream` remote with the github.com URL (`git config remote.upstream.skipFetchAll true`) clears that error, but the PR tab still finds no PR: it matches the branch's head through its tracking remote, whose push and fetch URLs are the alias (`Remotes::resolve` in reviewr's `src/git.rs`). Matching needs `origin` itself on github.com, or reviewr resolving SSH aliases.
   To run the opt-in acceptance test, set `REVIEWR_HERDR_TEST_PLUGIN` to the install's `checkout` directory (`herdr plugin list --json`, `source.managed_path`); the test links it into a private server without the networked build.
   Move-to-window (Cmd+Shift+N) moves the pane into a new Herdr space in the same window; every window attaches to the same server, so no GUI is launched.
   Headless config inspection starts nothing.
@@ -398,7 +413,7 @@ elements, and chat, that post back to the bound agent session.
 Inspired by github.com/david-crespo/ah's doc/page slice, reimplemented in stdlib Python
 (av/); the differences and what was deliberately dropped are in `.agent-local/plan/av.md`.
 
-- The one dep is a Brewfile entry: `cmark-gfm` (page render).
+- Markdown rendering needs `cmark-gfm`: Brewfile on Mac, apt package lists on native Ubuntu and WSL.
 - `av doc` and `av page` open the browser page and print its URL (`--in tab`, the default). `--in split`, `--in float` and `--in here` open nothing and fail with a one-line hint.
   - On the browser page, comments are drafted and sent together; the agent gets them as one message. "Send now" sends a single comment at once.
 - `av diff [<git diff args>]` renders `git diff` as a page under the repo's `.agent-local/av/` (`av diff main...`, `av diff -- --staged`); the same arguments rewrite the file, so an open page re-renders. Untracked files need `git add -N` first.
@@ -412,20 +427,48 @@ Inspired by github.com/david-crespo/ah's doc/page slice, reimplemented in stdlib
   Look in the thread journals, `~/.local/state/av/threads/`: a comment made on an app is a `request` line whose `args` hold a `route`.
 - Each harness is wired by a `harness/managed.json` part, applied by `harness/apply.py` like every other owned key; how a request reaches a session is in `av/avlib/harness.py`.
   - Claude Code: `claude.av` runs `av hook agent` on SessionStart, UserPromptSubmit and SessionEnd, and requests go to the session's inbox socket. `claude.inbound` sets `crossSessionInbound: "accept"`, without which a bypass-permissions session holds each post for review; with it, any process of this user can start a turn in a Claude session. A session a launcher starts with its own `CLAUDE_CONFIG_DIR` (a pack's gateway profile) names that directory through the hook and `av doc`: the server reads inbox records from `<config dir>/sessions/` and does not inherit the launcher's environment.
+  - Codex: no setup. `av` files each request with `codex queue --thread <id> --message <text>`, in the `CODEX_HOME` the session runs in.
+    A TUI that has the thread open runs it as a turn, after the current one when it is busy; a thread no TUI has open keeps it until it is resumed.
+    Codex's sandbox blocks the loopback port `av` talks to, so the agent asks to run `av` outside it; approving the prefix `av` once covers every later `av` command (`~/.codex/rules/default.rules`).
+    Checked against codex-cli 0.169.0 on a Mac, with and without its shared server.
   - Devin: `devin.av` runs `av hook agent --harness devin` on SessionStart, UserPromptSubmit, Stop and SessionEnd. Devin has no inbox, so the hook hands over the held requests: with the next prompt, or by blocking a Stop when one was filed mid-turn. An idle Devin session gets nothing until the user sends it a message.
+  - Freebuff: it has no hooks, so the step handler of its root template (`freebuff/agents/buffy-subagents.ts`) runs `av hook agent --harness freebuff` before the first step of a turn and again each time the agent would stop.
+    What that prints enters the turn as a user message, so like Devin an idle session gets nothing until the user sends it a message.
+    One Freebuff process is one session, named by its pid; `freebuff --agent` skips the template and with it the check.
+    A root template with a step handler loses the runtime's stop for a turn that makes no progress (40 steps); `freebuff/patches/no-progress-stop.patch` lets it keep that stop with `stopsOnNoProgress: true`, which a stock build ignores.
+    Checked against Freebuff's agent runtime at the pinned snapshot `5d8bd24`, not in a signed-in session.
   - omp: `omp.av` links `av/adapters/omp/av-inbox.js` into every profile's `extensions/`; it binds an inbox socket under `~/.local/state/av/inbox/` and reports the session through the same hook.
   - opencode: no setup. `av` posts to the background service named in `~/.local/state/opencode/service.json`. With no hooks, a request held while the service was down goes out with the next request or `av doc`.
+- The av runtime, outside the repo (`dt up av-runtime`, `av/runtime.py`; Mac, native Ubuntu and WSL): the two ACP adapters the board runs, `@agentclientprotocol/codex-acp` and `@agentclientprotocol/claude-agent-acp`, installed under `~/.local/share/av/acp` with `npm ci --ignore-scripts` from `av/acp/package-lock.json`, on node 22 or later; the av server's venv, `~/.local/share/av/venv`, holding the repo's `av` dependency group (`cryptography`, which checks the passkey) at `uv.lock`'s pins on the tooling Python; and the board client, `av/web` (React, Base UI and Virtuoso, built with Vite; Vitest runs its pure units), installed and built under `~/.local/share/av/web`.
+  To move an adapter pin, set its exact version in `av/acp/package.json` to a release at least 7 days old, regenerate `av/acp/package-lock.json` in that folder, commit both, and run `dt up av-runtime`; `dt` shows the adapter as DRIFT until then.
+  The board client is built on the machine, so no package and no build output is committed: `dt up av-runtime` installs the versions `av/web/package.json` pins with `npm ci --ignore-scripts` from `av/web/package-lock.json`, then builds `av/web` and `av/client` with `vite build` into `~/.local/share/av/web/dist`, with the hash of the source it built in `dist/stamp`; use node 24 for both Vite 8 and Vitest 5.
+  `dt` shows it as MISSING with no packages or no build, and as DRIFT when the checkout's `av/web` or `av/client` is no longer what was built or a package is off its pin; `dt up av-runtime` rebuilds.
+  To move one of its pins, set the exact version in `av/web/package.json`, regenerate the lock in that folder with `npm install --package-lock-only --ignore-scripts --before=<the date 7 days ago>`, which resolves every package to a release at least 7 days old, commit both, and run `dt up av-runtime`.
+  `av/web/test.sh <file>...` runs the pure units on that Vitest, with no `node_modules` in the checkout.
+  A missing adapter leaves its harness unavailable on the board, with the command to run; without the venv's `cryptography`, Merge is disabled and says to run `dt up av-runtime`.
+  Devin runs locally on the board (`devin acp --process-model in-process`, never `--cloud`, whose box cannot see the worktree).
+  Codex trust for `.worktrees/`: codex-acp trusts each board session's folder in memory. When `~/.codex/config.toml` does not trust the repository, the board asks first with Trust and start, whose press is the consent; that file is never written.
+  Copy attach command needs no terminal setup: the panel puts `(cd '<worktree>' && <the harness's resume command>)` on the clipboard, to paste in any terminal. The subshell keeps the shell it is pasted in out of the worktree after the TUI quits, so the clean-up after Merge does not keep the worktree for that shell.
 - `skills/av/SKILL.md` tells an agent in any harness when to open a page and how to answer its requests, and lists the limits of pages and of the app view.
-- The av server restarts itself onto changed code: about a second after `av/av.py` or a file of `av/avlib/` changes on disk (a pull, an edit), and once no request is in flight (a step, a merge with its dialog and fast-forward, any API call; an open page's event stream and a request forwarded to an app do not count), it starts a process running the new code on its own three listening sockets and exits when that one says it serves, so no request is refused; open pages reconnect and reload. A start that fails (the new code does not load, cannot listen, or says nothing in 10 seconds) leaves the old process serving its own code, with one `av: restart onto ... failed` line in `~/.local/state/av/server.log`, and that version is not tried again until the code changes once more. `/health` answers the version a process runs; `av server stop` still stops it.
-- Finding a shell's agent is Rex-only (`REX_BLOCK`). A page a Claude Code or opencode agent opens itself binds through the session id they export (`CLAUDE_CODE_SESSION_ID`, `OPENCODE_SESSION_ID`) and works in any terminal; Devin and omp export none, so theirs binds through the harness process above the command, whose pid the hook or extension reported.
-- Codex is not wired; upstream posts to it with `codex queue --thread <id> --message <text>`.
+- The av server restarts itself onto changed code: about a second after `av/av.py` or a file of `av/avlib/` changes on disk (a pull, an edit), and once no request is in flight (a step, a merge with its passkey wait and clean-up, any API call, or an agent's turn; an open page's event stream and a request forwarded to an app do not count), it starts a process running the new code on its own three listening sockets and exits when that one says it serves, so no request is refused; open pages reconnect and reload.
+  The new process reattaches the board agents the old one ran: it continues each conversation with no new message, so their tasks look as they did.
+  A task whose conversation cannot be continued (the harness cannot, the agent refuses, or the worktree is gone) shows Stopped until Resume, and `~/.local/state/av/server.log` names it and why; any other exit of the server ends its agents the same way.
+  A start that fails (the new code does not load, cannot listen, or says nothing in 10 seconds) leaves the old process serving its own code, with one `av: restart onto ... failed` line in `~/.local/state/av/server.log`, and that version is not tried again until the code changes once more. `/health` answers the version a process runs; `av server stop` still stops it.
+- Finding a shell's agent is Rex-only (`REX_BLOCK`). A page a Claude Code, Codex or opencode agent opens itself binds through the session id they export (`CLAUDE_CODE_SESSION_ID`, `CODEX_THREAD_ID`, `OPENCODE_SESSION_ID`) and works in any terminal; Devin, Freebuff and omp export none, so theirs binds through the harness process above the command, whose pid the hook, template or extension reported.
 
 ## Tickets (beads)
 
-`bd` (Brewfile) is the ticket store under trial; `.agent-local/tickets/` stays canonical until beads earns the slot.
+`bd` (Brewfile on Mac, native package manifest on Ubuntu) is the ticket store under trial; `.agent-local/tickets/` stays canonical until beads earns the slot.
 - Init is `bd init --skip-agents --skip-hooks --setup-exclude`: a plain `bd init` rewrites AGENTS.md and installs agent hooks (the one-writer rule), and `--stealth` writes the *global* gitignore, which would hide `.beads/` in every repo. `.git/info/exclude` carries `.beads` instead.
 - `.beads` is a symlink to `.agent-local/beads/`: per-checkout state that dies with the worktree like the rest of `.agent-local/`.
-- Board: `av board` renders the tracker as a live page that reads the tracker and writes to it in three ways, each named below: the two fixes a refresh applies, the four step buttons, and the Merge button (a watcher rewrites `.agent-local/av/board/index.html` on `bd` changes, which av's dir-mtime reload picks up); `c`-pick a card comments on that bead. It draws the dependency order as a graph, lists the tasks in that order with a tab per live parent, and links a bead's `spec_id` ticket file as a page beside it. State is by convention (`skills/av/SKILL.md`: claim, note, close); no hook writes a bead. `av board sweep` prints what needs attention (a merged pull request on a live bead, a stale claim, a finished parent, a missing ticket file, old closed beads) with the `bd` command that fixes each, and runs none of them; the board lists the same under Needs attention. The board applies two of those fixes itself on each refresh (every `av board` and each watcher tick): it closes a live bead whose pull request merged and that nothing keeps open, and releases a claim with no update for 2 days. The close reason names the pull request and the released bead gets a note saying the board released it; `bd reopen` or a new claim is the way back. Its four step buttons (start, finish, hand back, reopen) run their one fixed `bd` call on the av server at one press and reach no agent (`av/avlib/act.py` is the only place the server writes from); the button shows what `bd` answered, and the opposite button undoes it. Its Merge button, beside an open pull request, merges nothing at the press: av's panel, outside the page frame, shows the pull request as `gh` reads it, and on its Confirm the server checks it again (open, not a draft, mergeable, containing its base), then asks the owner in a native dialog on the machine's screen (macOS `osascript`; Cancel is the default, and it gives up after 120 seconds) and has `gh` merge that one number only on Merge there; no agent is asked, and a machine with no `osascript` merges nothing from the board. After a merge that ran, the server fast-forwards the repo's primary checkout (the first `git worktree list` names) with one `git pull --ff-only --no-rebase` of its branch from `origin`, only when that checkout is on the default branch (`origin/HEAD`, else `main`), the pull request merged into that branch, and no tracked file has a change (untracked files do not count); otherwise the checkout is left alone and the panel says why, and the merge stays done either way. `av board --all` writes a hub page under av's state directory, one row per repo whose board is among av's pages with its counts and a link to that board, rewritten on each run with no watcher. Third-party boards (beadside, Beadazzle, scotty) can sit behind `av page http://localhost:<port>` instead if the thin one ever falls short.
+- Board: `av board` renders the tracker as a live page (a watcher rewrites `.agent-local/av/board/index.html` on `bd` changes, which av's dir-mtime reload picks up); `c`-pick a card comments on that bead. It draws the dependency order as a graph, lists the tasks in that order with a tab per live parent, and links a bead's `spec_id` ticket file as a page beside it.
+  Each task shows one state (Ready, Starting, Waiting on X, Held by X, Working, Needs you, Failed, Stopped, In review, Done, Cancelled) and only the actions that state allows, each beside what it changes; `skills/av/SKILL.md` ("Open the beads board") describes them, the agent each started task runs and the harnesses it can run.
+  An agent that works on a bead outside the board keeps using `bd` itself (`skills/av/SKILL.md`: claim, note, close); no hook writes a bead.
+  The step buttons that claimed, closed and unclaimed a bead are gone, and so is the macOS `osascript` merge dialog.
+  Start runs the task's agent in the background over ACP, in its own worktree (`.worktrees/<id>`, branch `task/<id>`), with the run recorded in the bead's metadata; while the agent runs, the server touches the bead once an hour so the stale-claim sweep never releases it. Every write the server makes goes through `av/avlib/act/`.
+  Merge needs the panel's Confirm and then the owner's passkey (WebAuthn with user verification, in Chrome), in a small window on `http://localhost:<shell port>`; register it before any agent runs, from the first Confirm, and it serves every board. After a merge the server ends the agent, removes the worktree and both branches, and fast-forwards the primary checkout (the first `git worktree list` names) with one `git pull --ff-only --no-rebase` only when that checkout is on the default branch (`origin/HEAD`, else `main`), the pull request merged into that branch, and no tracked file has a change; the panel names whatever it left.
+  `av board sweep` prints what needs attention (a merged pull request, a pull request closed unmerged or a landed `/todo` ticket on a live bead, a stale claim, a finished parent, a missing ticket file, old closed beads) with the `bd` command that fixes each, and runs none of them; the board lists the same under Needs attention. The board applies three of those fixes itself on each refresh (every `av board`, each watcher tick, and the av server's round over every board among its pages every 5 minutes, open or not): it closes a live bead whose pull request merged or whose ticket landed, when nothing keeps it open, and releases a claim with no update for 2 days. The close reason names the pull request or what landed, and the released bead gets a note saying the board released it; `bd reopen` or a new claim is the way back.
+  `av board --all` writes a hub page under av's state directory, one row per repo whose board is among av's pages with its counts and a link to that board, and the server's board round writes it again; the board, month and ticket pages each link back to it, and a link between av's pages is the shell's to follow in the same tab. Third-party boards (beadside, Beadazzle, scotty) can sit behind `av page http://localhost:<port>` instead if the thin one ever falls short.
 - `llm` and `repomix` (Brewfile): one-shot model calls an agent makes itself — a cross-model review pass, drift classification — and repo packing for such a prompt. `llm` can front the local llama.cpp server (`qwen-38 up`, `~/.config/io.datasette.llm/extra-openai-models.yaml`) or a keyed provider; skill scripts still never call a model themselves.
 
 ## Agent status and hooks
@@ -450,11 +493,12 @@ Inspired by github.com/david-crespo/ah's doc/page slice, reimplemented in stdlib
   Claude and Devin run a tool call whose guard hook failed to start, so their `safety` part also registers `skills/hooks/safety-check.sh` on SessionStart: it runs the guard once on a command it must block and, when it does not, tells the session to warn you (a warning by choice, not a block).
   Codex has no such check, because it skips a hook it has not been shown in `/hooks`.
   `config/cc-safety-net/policy.json` links to `~/.cc-safety-net/policy.json` and adds `~/.config/secrets`, `~/.config/sops` (the age key that unlocks the stores) and `~/.secrets` to its built-in `.env`, SSH and cloud-credential rules.
+  It also denies `~/.config/manicode/credentials.json`, where the local Freebuff build keeps its sign-in token.
   `config/cc-safety-net/rules/` holds two rulebooks.
   `gh-gate` blocks `gh pr merge` and `gh pr review --approve|-a`, a second layer behind `skills/hooks/merge-gate.py`, which stays the policy authority, and `gh gist create` and `gh repo delete`, which nothing else covers.
   Both guard agent tool calls, and both are unchanged by the board's Merge button: agents still cannot merge.
-  A merge from the board is the owner merging, by the owner's own confirmation and not by an agent: the av server makes the gh merge call for that one confirmed pull request only (`av/avlib/act.py`), and a page script, a forged message or a post from outside av's panel merges nothing.
-  A confirmed click in the panel is not enough by itself, since a local process can post what the panel posts: the merge also needs the owner's answer, Merge, in a dialog the server shows on the machine's own screen.
+  A merge from the board is the owner merging, by the owner's own confirmation and not by an agent: the av server makes the gh merge call for that one confirmed pull request only (`av/avlib/act/`), and a page script, a forged message or a post from outside av's panel merges nothing.
+  A confirmed click in the panel is not enough by itself, since a local process can post what the panel posts: the merge also needs the owner's passkey, an assertion over a challenge the server issued for that pull request, which an agent cannot make.
   `misc` holds the rules for other commands: `security find-generic-password|find-internet-password -w|-g` and `security dump-keychain`, which print keychain secrets into the transcript.
   It uses version 1 rules, which expand joined short options (`-ws`); version 2 rules compare whole tokens and miss them.
   cc-safety-net's shell tokenizer also catches what the gate's regex does not (`gh.exe`, quote-split names); the gate alone covers the REST and GraphQL merge routes and `-R` before `pr`.
@@ -467,7 +511,7 @@ Inspired by github.com/david-crespo/ah's doc/page slice, reimplemented in stdlib
   `dt` checks that it blocks a probe (`git reset --hard`, then one command per rulebook: `gh pr merge 1`, `security dump-keychain`), because a missing guard lets every command through silently.
   `python3 harness/apply.py --check` reports drift, `--dry-run` previews and no argument applies; `bootstrap.sh` applies every part on each run; WSL applies `omp.defaults` on every run and the notify parts with `--agent-hooks`.
   Codex `config.toml` `notify` is checked, never written.
-  `wezterm/install.ps1 -AgentHooks` reads the Windows entry of the same file.
+  `windows/install-wezterm.ps1 -AgentHooks` reads the Windows entry of the same file.
 - Devin's user config has top-level `attribution: false`, owned by `devin.attribution` in `harness/managed.json`.
   This suppresses generated attribution in commits and PRs, matching the repository's commit-message policy.
   To change only this setting, run `python3 harness/apply.py devin.attribution`; add `--check` to report drift without writing.
@@ -551,6 +595,11 @@ Register it once with `dt vault add ~/notes`; a vault per project also registers
   WSL: run `agent-browser install` for Chrome for Testing; its NSS and audio dependencies are in `wsl/packages.apt`. Verify an actual `open` and `snapshot -i`; the quick doctor can miss missing shared libraries.
   WSLg supports `--headed`. The SSO path is a separate Linux profile, `--headed --profile <private-linux-directory>`, signed in by the owner when needed; it does not inherit Windows Chrome authentication.
   Native Windows public-page automation is verified. Named Windows profile copying timed out on 0.41.0, so Windows SSO reuse remains unverified (see `PARITY.md`); do not export cookies or open a remote-debugging port as an automatic fallback.
+- Web platform guidance for the `ui` skill is the `modern-web-guidance` CLI (https://github.com/GoogleChrome/modern-web-guidance, Apache-2.0): about 200 guides and a local search index, offline once installed.
+  It is one npm install under `~/.local`, pinned by `MWG_VERSION` in `utils/lib/common.sh` (`mwg_install`, run by `bootstrap.sh` and the Linux setup); `dt` reports a missing install or another version, and `dt setup` installs the pin.
+  A bump is an edit to `MWG_VERSION` in a PR, to a release at least 7 days old.
+  Its upstream skill and agent plugins are not installed: they run `npx modern-web-guidance@latest` on every query, so nothing stays pinned, and add a second always-on frontend skill beside `ui`.
+  It sends each search query, guide id and the detected agent to Google unless `DISABLE_TELEMETRY=1`, which `zsh/zshrc` and `wsl/zshrc` export; a harness started outside those shells does not get it.
 - `gh` has two accounts on the reference machine; details in `~/.agent-local/memory.md`, never here.
 
 ## Secrets

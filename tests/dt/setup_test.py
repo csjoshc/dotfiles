@@ -9,19 +9,22 @@ import sys
 from unittest import mock
 
 import pytest
-from dtcase import DT, DtCase, load_dt
+from dtcase import DT, THIS_PLATFORM, DtCase, load_dt
 
 
 class SetupTests(DtCase):
     def setUp(self):
         super().setUp()
         self.log = self.base / "bootstrap.log"
-        for name in ("bootstrap.sh", "bootstrap-wsl.sh"):
+        for name in ("bootstrap.sh", "bootstrap-wsl.sh", "bootstrap-linux.sh"):
             self.write(name, f'printf \'%s|%s|%s|%s\\n\' "{name}" "$*" "$PWD" "${{DT_PARENT-unset}}" >> "{self.log}"\n'
                              'echo "hello from bootstrap"\nexit "${FAKE_EXIT:-0}"\n', mode=0o755)
 
-    def setup(self, platform, *args, **env):
-        with mock.patch.object(load_dt().sys, "platform", platform):
+    def setup(self, platform, *args, kernel=None, **env):
+        with mock.patch.object(load_dt().host_platform, "current_host",
+                               return_value=load_dt().host_platform.classify_host(
+                                   platform, kernel if kernel is not None else
+                                   "microsoft" if platform == "linux" else "")):
             return self.dt("setup", *args, **env)
 
     def calls(self):
@@ -37,6 +40,11 @@ class SetupTests(DtCase):
         result = self.setup("linux", "--no-packages", "--agent-hooks", "--local-llm")
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertEqual(self.calls(), [f"bootstrap-wsl.sh|--no-packages --agent-hooks --local-llm|{self.repo}|unset"])
+
+    def test_native_linux_runs_its_bootstrap_with_its_options(self):
+        result = self.setup("linux", "--no-packages", "--no-sync", "--dry-run", kernel="6.18.0-raspi")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(self.calls(), [f"bootstrap-linux.sh|--dry-run --no-packages --no-sync|{self.repo}|unset"])
 
     def test_an_option_this_platform_does_not_take_exits_2_and_runs_nothing(self):
         for platform, args in (("darwin", ["--no-packages"]), ("darwin", ["--agent-hooks"]),
@@ -66,7 +74,7 @@ class SetupTests(DtCase):
         self.setup("darwin", DT_PARENT="1")
         self.assertEqual(self.calls(), [f"bootstrap.sh||{self.repo}|unset"])
 
-    @pytest.mark.skipif(sys.platform not in ("darwin", "linux"), reason="needs a platform with a bash bootstrap")
+    @pytest.mark.skipif(THIS_PLATFORM not in ("mac", "wsl", "linux"), reason="needs a bash bootstrap")
     def test_bootstrap_output_reaches_the_terminal(self):
         result = subprocess.run([sys.executable, "-B", str(DT), "setup"], cwd=str(self.base), text=True,
                                 capture_output=True, timeout=30, env={**self.env, "PATH": os.environ["PATH"]})

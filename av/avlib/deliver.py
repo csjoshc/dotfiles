@@ -1,6 +1,6 @@
 """Delivery: a subject's thread, the session bound to it, and the pages that watch it.
 
-What the listeners in server.py do once a request is let in: open a page for a subject (show), file
+What the listeners in routes/ do once a request is let in: open a page for a subject (show), file
 requests on its thread and post them to the bound session (submit_requests, try_flush), take the agent's
 phases back (respond), and tell the open pages (publish). Nothing here reads a socket.
 """
@@ -16,7 +16,7 @@ from collections.abc import Mapping
 from pathlib import Path
 from typing import Any
 
-from avlib import board, content, core, harness, kinds, proxy, registry, render, subjects, threads
+from avlib import acp, board, content, core, harness, kinds, proxy, registry, render, subjects, threads
 
 SUBSCRIBERS: dict[str, list[queue.Queue]] = {}
 LOCK = threading.Lock()
@@ -81,10 +81,16 @@ def reach(subject: str) -> tuple[str, dict[str, Any]] | None:
     return (sid, row) if sid and row and harness.reachable(sid, row) else None
 
 
+def _pulls(target: tuple[str, dict[str, Any]] | None) -> bool:
+    """Whether the session `reach` found takes requests at its turn boundaries (a pull harness's hook) rather
+    than by a post. A session this server holds over ACP takes a post as a prompt, whatever its harness."""
+    return bool(target and target[1]["harness"] in harness.PULL and not acp.holds(target[0]))
+
+
 def thread_snapshot(subject: str) -> dict[str, Any]:
     target = reach(subject)
     snap = threads.Thread(subject).snapshot(bool(target))
-    snap["agentPulls"] = bool(target and target[1]["harness"] in harness.PULL)
+    snap["agentPulls"] = _pulls(target)
     return snap
 
 
@@ -97,15 +103,16 @@ def _label(subject: str) -> str:
 
 def try_flush(subject: str) -> bool:
     """Deliver every held request to the bound session. Returns whether the session can be
-    reached; a pull harness's requests stay held until its next hook takes them. The caller tells
-    the open pages (publish_thread), once, with whatever else it changed."""
+    reached; a pull harness's requests stay held until its next hook takes them, unless this server holds
+    its session over ACP. The caller tells the open pages (publish_thread), once, with whatever else it
+    changed."""
     target = reach(subject)
     # One flush at a time: a second one that read the journal between this one's post and its
     # `delivered` line would post the same requests again.
     with FLUSH:
         th = threads.Thread(subject)
         held = th.held()
-        if not target or not held or target[1]["harness"] in harness.PULL:
+        if not target or not held or _pulls(target):
             return bool(target)
         try:
             harness.post(*target, threads.outgoing(th, _label(subject)))
@@ -298,10 +305,15 @@ def pane_session(rex_block: str, agent: str | None) -> tuple[str | None, list[st
 
 
 def _kept_page(row: str) -> str | None:
-    """The page a project's board already has, when `row` is one: a board has one page, so its address
+    """The page a board or the hub already has, when `row` is one: each is one page, so its address
     is the same at every opening. Any other subject gets a page per opening."""
     read = subjects.read(row)
-    project = board.project_of(Path(read.path)) if isinstance(read, subjects.File) else None
+    if not isinstance(read, subjects.File):
+        return None
+    path = Path(read.path)
+    if board.is_hub(path):
+        return board.hub_page()
+    project = board.project_of(path)
     return board.registered().get(project) if project else None
 
 
@@ -340,7 +352,7 @@ def show(
     journal.parent.mkdir(parents=True, exist_ok=True)
     journal.touch(exist_ok=True)
     signed = core.sign(page_id)
-    url = f"http://{shell_host(page_id, row)}/p/{signed}/"
+    url = f"http://{content.shell_host(page_id, row)}/p/{signed}/"
     if route != "/":
         # The shell's own URL says where its frame opens: a page's row holds its subject and no more.
         url += f"?route={urllib.parse.quote(route, safe='')}"
@@ -348,10 +360,3 @@ def show(
     if sid and try_flush(subject):
         publish_thread(subject)
     return {"url": url, "id": signed, "agent": sid}
-
-
-def shell_host(page_id: str, subject: str) -> str:
-    """host:port of a page's shell, the one address its routes on the shell port answer under: the
-    page's own hostname for an HTML page or an app, 127.0.0.1 for a markdown doc."""
-    host = content.hostname(page_id) if content.framed(subjects.read(subject)) else core.HOST
-    return f"{host}:{core.page_port()}"

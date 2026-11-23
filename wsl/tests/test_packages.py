@@ -76,6 +76,42 @@ class Packages(unittest.TestCase):
         self.assertFalse(list(self.home.iterdir()))
         self.assertFalse(self.log.exists())
 
+    def test_native_bootstrap_installs_agent_packages_once(self):
+        self.exe("npm", """\
+if [[ $1 == --version ]]; then echo 11.0.0; exit 0; fi
+echo "npm $*" >> "$FIXTURE_LOG"
+[[ $NPM_CONFIG_MINIMUM_RELEASE_AGE == 7 ]] || exit 92
+case ${@: -1} in
+  '@getpaseo/cli@>='*) name=paseo; version=0.16.2 ;;
+  '@openai/codex@>='*) name=codex; version=0.170.0 ;;
+  '@opencode/cli@>='*) name=opencode; version=2.3.2 ;;
+  *) exit 91 ;;
+esac
+printf '#!/bin/sh\\necho %s %s\\n' "$name" "$version" > "$HOME/.local/bin/$name"
+chmod +x "$HOME/.local/bin/$name"
+""")
+        native = 'LINUX_PACKAGE_DIR="$REPO/linux/native"; '
+        preview = self.run_module(native + "DRY=1; linux_install_packages")
+        self.assertEqual(preview.returncode, 0, preview.stderr)
+        for name in ("bd", "codex", "opencode"):
+            self.assertIn(f"would install {name} ", preview.stdout)
+        self.assertFalse(self.log.exists())
+        self.assertFalse(list(self.home.iterdir()))
+
+        self.exe("bd", 'echo "bd version 1.3.4"')
+        installed = self.run_module(native + "linux_install_packages; linux_install_packages; linux_status_packages")
+        self.assertEqual(installed.returncode, 0, installed.stderr)
+        self.assertIn("ok bd\n", installed.stdout)
+        self.assertIn("ok codex\n", installed.stdout)
+        self.assertIn("ok opencode\n", installed.stdout)
+        self.assertIn("ok paseo\n", installed.stdout)
+        prefix = f"npm install -g --prefix {self.home}/.local --no-audit --no-fund --ignore-scripts --loglevel=error"
+        self.assertEqual(self.log.read_text().splitlines(), [
+            f"{prefix} @getpaseo/cli@>=0.15.0",
+            f"{prefix} @openai/codex@>=0.169.0",
+            f"{prefix} @opencode/cli@>=2.2.3",
+        ])
+
     def test_compatible_existing_is_idempotent(self):
         result = self.run_module("wsl_install_packages")
         self.assertEqual(result.returncode, 0, result.stderr)

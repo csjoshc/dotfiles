@@ -2,12 +2,13 @@ import json
 import os
 import shutil
 import subprocess
+import sys
 import tempfile
 import unittest
 from pathlib import Path
 
 import pytest
-from wezterm_support import WEZ, WEZTERM, show_keys
+from wezterm_support import NO_WATCH, WEZ, WEZTERM, show_keys
 
 
 @unittest.skipUnless(Path(WEZTERM).exists() or shutil.which("wezterm"), "WezTerm not installed")
@@ -26,7 +27,7 @@ return {{}}
             env.update(HOME=directory, XDG_CONFIG_HOME=str(config / "config"),
                        XDG_STATE_HOME=str(config / "state"), WEZTERM_FRONTEND="herdr")
             result = subprocess.run(
-                [WEZTERM, "--config-file", str(config / "wezterm.lua"), "show-keys"],
+                [WEZTERM, "--config-file", str(config / "wezterm.lua"), *NO_WATCH, "show-keys"],
                 env=env, capture_output=True, encoding="utf-8", errors="replace", timeout=15,
             )
             return result.stdout + result.stderr
@@ -80,7 +81,7 @@ return {{}}
             env = {**os.environ, "WEZTERM_FRONTEND": "", "HOME": directory,
                    "XDG_CONFIG_HOME": str(config / "config"), "XDG_STATE_HOME": str(config / "state")}
             result = subprocess.run(
-                [WEZTERM, "--config-file", str(config / "wezterm.lua"), "show-keys"],
+                [WEZTERM, "--config-file", str(config / "wezterm.lua"), *NO_WATCH, "show-keys"],
                 env=env, capture_output=True, encoding="utf-8", errors="replace", timeout=15,
             )
             self.assertIn("SELECTED:herdr", result.stdout + result.stderr)
@@ -166,10 +167,20 @@ print("HEADLESS-HERDR:ok")
     @pytest.mark.slow
     def test_default_and_persistent_backup_selection(self):
         with tempfile.TemporaryDirectory() as directory:
-            config = Path(directory)
+            config = Path(directory) / "wezterm"
+            config.mkdir()
+            shutil.copytree(WEZ.parent / "herdr", config.parent / "herdr")
             for name in ("wezterm.lua", "lib", "tmux", "herdr"):
-                (config / name).symlink_to(WEZ / name)
-            self.assertIn(r'SendString("\u{2}v")', show_keys(config, None))
+                source = WEZ / name
+                if source.is_dir():
+                    shutil.copytree(source, config / name)
+                else:
+                    shutil.copy2(source, config / name)
+            default_split = (
+                "SplitHorizontal" if sys.platform == "linux" and not WEZTERM.lower().endswith(".exe")
+                else r'SendString("\u{2}v")'
+            )
+            self.assertIn(default_split, show_keys(config, None))
             (config / "frontend").write_text("tmux\n")
             self.assertIn(r'\u{1b}[9000~', show_keys(config, None))
             self.assertIn(r'SendString("\u{2}v")', show_keys(config, "herdr"))

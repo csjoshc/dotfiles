@@ -28,9 +28,9 @@ SERVING = "serving"
 
 
 def _files(root: Path) -> list[Path]:
-    """The Python files a server loads: av.py and the modules of avlib. The client files are read from
-    disk on every request, so a change there needs no restart."""
-    return [root / "av.py", *sorted((root / "avlib").glob("*.py"))]
+    """The Python files a server loads: av.py and the modules of avlib, those of its packages included.
+    The client files are read from disk on every request, so a change there needs no restart."""
+    return [root / "av.py", *sorted((root / "avlib").rglob("*.py"))]
 
 
 def version(root: Path = AV) -> str:

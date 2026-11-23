@@ -25,7 +25,7 @@ class MediaTests(unittest.TestCase):
         script = r'''
 $ErrorActionPreference = 'Stop'
 [Console]::OutputEncoding = [Text.UTF8Encoding]::new($false)
-. ($env:MEDIA_ROOT + '/windows/lib/media.ps1')
+. ($env:MEDIA_ROOT + '/wsl/media.ps1')
 function Start-BootstrapImageProcess {
     param([Diagnostics.ProcessStartInfo]$StartInfo)
     [ordered]@{ path=$StartInfo.FileName; shell=$StartInfo.UseShellExecute;
@@ -44,7 +44,7 @@ Open-BootstrapImage -LiteralPath $env:IMAGE_TARGET
         script = r'''
 $ErrorActionPreference = 'Stop'
 [Console]::OutputEncoding = [Text.UTF8Encoding]::new($false)
-. ($env:MEDIA_ROOT + '/windows/lib/media.ps1')
+. ($env:MEDIA_ROOT + '/wsl/media.ps1')
 function Start-BootstrapUrlProcess {
     param([Diagnostics.ProcessStartInfo]$StartInfo)
     [ordered]@{ url=$StartInfo.FileName; shell=$StartInfo.UseShellExecute;

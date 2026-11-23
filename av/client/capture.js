@@ -71,6 +71,43 @@ export function cutPassage(text, start, end, caps) {
   };
 }
 
+// The lines of its file that blocks of a doc span together, as a comment carries them: "12", or "12-14",
+// from the block that starts first to the one that ends last. Each is a block's `data-sourcepos`, which
+// cmark-gfm writes as <line>:<column>-<line>:<column>; what is not one is left out, and "" is the answer
+// when none is. A block that ends at column 0 ends with the line before.
+export function sourceLines(places) {
+  let first = Infinity, last = 0;
+  for (const place of places) {
+    const found = /^(\d+):\d+-(\d+):(\d+)$/.exec(place ?? "");
+    if (!found) continue;
+    first = Math.min(first, Number(found[1]));
+    last = Math.max(last, Number(found[2]) - (found[3] === "0" ? 1 : 0));
+  }
+  if (last < first) return "";
+  return first === last ? `${first}` : `${first}-${last}`;
+}
+
+// The lines of its file a range of a doc covers: those of every block that holds text of the range,
+// taken together. Not from the range's first text to its last: the page shows a footnote at its end,
+// which the file has higher up. A text the range only touches is not in it: a triple-click ends its
+// range at the start of the next block, and names one block all the same. "" when no text in the
+// range is in a block that says where it is from.
+export function linesOf(root, range) {
+  const owner = root.ownerDocument || root;
+  const walker = owner.createTreeWalker(root, NodeFilter.SHOW_TEXT);
+  const held = owner.createRange();
+  const places = new Set();
+  for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+    if (!node.data.trim()) continue;
+    held.selectNodeContents(node);
+    // The text ends after the range starts, and starts before the range ends.
+    const inside = range.compareBoundaryPoints(Range.END_TO_START, held) < 0
+      && range.compareBoundaryPoints(Range.START_TO_END, held) > 0;
+    if (inside) places.add(node.parentElement.closest("[data-sourcepos]")?.dataset.sourcepos);
+  }
+  return sourceLines(places);
+}
+
 // The attributes a page names an element by, for its tests first and then for itself.
 const IDENTITY = ["data-testid", "data-test-id", "data-test", "data-cy", "data-qa", "name"];
 
@@ -276,11 +313,12 @@ const routeOf = (data, cap) => {
   return typeof data.route === "string" && data.route.length <= cap ? { route: data.route } : null;
 };
 
-// The fields of an ask, as a board button holds them.
-const ASK = ["verb", "bead", "detail"];
+// The fields of an ask, as a board button holds them. `request` is the id of the permission request an
+// Allow or a Deny answers, as the card showed it, and "" on any other button.
+const ASK = ["verb", "bead", "detail", "request"];
 
 // A message from a framed page as the shell takes it, or null for one it drops. Any script in the
-// frame can post one, so a message is page data: it is one of the six types the bridge sends, each
+// frame can post one, so a message is page data: it is one of the seven types the bridge sends, each
 // value it holds is a string within its cap, and only the fields of its shape come through. `caps`
 // is what the kinds registry allows each kind: {comment: {selection, prefix, suffix, route}, element: {...}}.
 // `press` is {verbs, caps}: the verbs a board button may hold and the caps of a press's fields, given
@@ -289,10 +327,15 @@ const ASK = ["verb", "bead", "detail"];
 export function bridgeMessage(data, caps, press) {
   if (!data || typeof data !== "object") return null;
   if (data.type === "ready" || data.type === "escape" || data.type === "pick-toggle") return { type: data.type };
+  if (data.type === "open") {
+    // The address of a page a link names, for the shell to follow itself. Held to a route's cap:
+    // it is what the shell checks against its own before it moves, not a destination it takes.
+    return typeof data.url === "string" && data.url.length <= caps.comment.route ? { type: "open", url: data.url } : null;
+  }
   if (data.type === "asked") {
     if (!press) return null;
     const ask = strings(data.ask, ASK, press.caps);
-    // Its three fields and no other: a button holds nothing else, so more is not a button's press.
+    // Its four fields and no other: a button holds nothing else, so more is not a button's press.
     const known = ask && Object.keys(data.ask).length === ASK.length && press.verbs.includes(ask.verb);
     const route = routeOf(data, caps.comment.route);
     return known && ask.bead.trim() && route ? { type: "asked", ask, ...route } : null;
@@ -341,42 +384,121 @@ export const takesAsk = (route, opened) => typeof route === "string" && route.sp
 // The request a checked `selected` or `picked` message is about: its kind, and its arguments under
 // the names the kinds registry gives them. A value the page did not have is no argument, so an
 // element no selector finds alone is filed without one, and a message with no route makes a request
-// with none.
+// with none. `lines` is what a doc's shell adds to its own message once it is checked (linesOf): a
+// frame's message holds none, since only the fields of its shape come through the check.
 export function requestFor(message) {
   const { route } = message;
   if (message.type === "selected") {
     const { exact, prefix, suffix } = message.passage;
-    return { kind: "comment", args: { selection: exact, prefix, suffix, ...(route ? { route } : {}) } };
+    const lines = message.lines ? { lines: message.lines } : {};
+    return { kind: "comment", args: { selection: exact, prefix, suffix, ...lines, ...(route ? { route } : {}) } };
   }
   const held = Object.entries({ ...message.target, ...message.description, route }).filter(([, value]) => value);
   return { kind: "element", args: Object.fromEntries(held) };
 }
 
 // What the shell posts for a checked `asked` message whose verb is a step the server runs: the verb
-// and the bead. The server builds the call from those two, so the command the page shows beside the
-// button and the route it says it is on are never sent.
-export const stepBody = (message) => ({ verb: message.ask.verb, bead: message.ask.bead });
+// and the bead, and for an Allow or a Deny the request the card showed, so the press answers that one
+// and never a newer one. The server builds the call from those, so the command the page shows beside
+// the button and the route it says it is on are never sent.
+export const stepBody = (message) => ({
+  verb: message.ask.verb, bead: message.ask.bead, ...(message.ask.request ? { request: message.ask.request } : {}),
+});
 
 // The verb of a board's Merge button. A press on it runs nothing and files nothing: the shell opens
 // the merge section of its panel for the bead.
 export const MERGE = "merge";
-export const isMerge = (message) => message.ask.verb === MERGE;
+
+// The section of the panel a press on a board button opens for its bead, running nothing itself: the
+// merge's, the Start's (its harness picker) for Start and Trust and start, the Cancel's. "" for a step
+// the server runs at once.
+const SECTIONS = { merge: "merge", start: "start", trust_start: "start", cancel: "cancel" };
+export const sectionOf = (message) => SECTIONS[message.ask.verb] ?? "";
+
+const isText = (value) => typeof value === "string";
+
+// What the Start section is open for: the bead a press named, and what the server read for it
+// (act.start_plan): each harness with why it cannot start here ("" when it can), the one chosen first,
+// and the folder each asks to trust first. null for an answer of another shape. All of it is text to show.
+export function startPlanOf(bead, answer) {
+  if (!answer || typeof answer !== "object" || !Array.isArray(answer.harnesses) || !isText(answer.chosen)) return null;
+  const harnesses = answer.harnesses.map((row) => (row && isText(row.name) && isText(row.available)
+    ? { name: row.name, available: row.available } : null));
+  const trust = answer.trust && typeof answer.trust === "object" ? answer.trust : null;
+  if (!harnesses.length || harnesses.includes(null) || !trust || !Object.values(trust).every(isText)) return null;
+  return { bead, harnesses, chosen: answer.chosen, trust: { ...trust } };
+}
+
+// What the Start section's button posts for the harness picked: Trust and start, with the folder the
+// section showed, when that harness asks to trust one first, else Start. The server reads the trust
+// again, and refuses when the folder it names is not the one shown.
+export function startBody(starting, harness) {
+  const folder = Object.hasOwn(starting.trust, harness) ? starting.trust[harness] : null;
+  return folder === null
+    ? { verb: "start", bead: starting.bead, harness }
+    : { verb: "trust_start", bead: starting.bead, harness, folder };
+}
+
+// What the Cancel section is open for: the bead a press named, and what the server read a Cancel of it
+// would do (act.cancel_plan). null for an answer of another shape.
+export function cancelPlanOf(bead, answer) {
+  if (!answer || typeof answer !== "object" || typeof answer.agent !== "boolean") return null;
+  const pull = answer.pull;
+  const pullOk = pull === null || (pull && Number.isInteger(pull.number) && pull.number > 0 && isText(pull.url));
+  if (!pullOk || !isText(answer.worktree) || !isText(answer.branch) || !Array.isArray(answer.kept) || !answer.kept.every(isText)) return null;
+  return { bead, agent: answer.agent, pull: pull && { number: pull.number, url: pull.url }, worktree: answer.worktree,
+    kept: [...answer.kept], branch: answer.branch };
+}
+
+// What the Cancel section says a Cancel will do, one sentence a line, from what the server read.
+export function cancelSays(plan) {
+  const kept = plan.kept.length ? `is kept: it holds files that are not committed: ${plan.kept.join(", ")}.` : "is removed.";
+  return [
+    plan.agent ? "Its agent is stopped." : "No agent runs it.",
+    plan.pull ? `Pull request #${plan.pull.number} is closed.` : "It has no open pull request.",
+    plan.worktree ? `Its worktree at ${plan.worktree} ${kept}` : "It has no worktree.",
+    ...(plan.branch ? [`Its branch ${plan.branch} stays, here and on GitHub.`] : []),
+  ];
+}
+
+// What the Cancel section's Confirm posts: the verb and the bead. The server reads everything again.
+export const cancelBody = (cancelling) => ({ verb: "cancel", bead: cancelling.bead });
 
 // What the merge section of the panel is open for: the bead a press named, and the pull request the
 // server answered for it, as {repo, base, number, title, state}. null for an answer of another shape.
 // Only the bead is the page's; the pull is what the server read from gh, and it is text to show.
+// `passkey` is the passkey step of its Confirm, when the server answered one (passkeyOf).
 const PULL_TEXT = ["repo", "base", "title", "state"];
 export function mergeOf(bead, answer) {
   if (!answer || typeof answer !== "object") return null;
   if (!Number.isInteger(answer.number) || answer.number < 1) return null;
   if (!PULL_TEXT.every((name) => typeof answer[name] === "string")) return null;
   const { repo, base, number, title, state } = answer;
-  return { bead, pull: { repo, base, number, title, state } };
+  const passkey = passkeyOf(answer.passkey);
+  return { bead, pull: { repo, base, number, title, state }, ...(passkey ? { passkey } : {}) };
 }
 
-// What Confirm posts: the bead, and the number of the pull request the panel showed. The server
-// merges that number only while the bead still tracks it, and reads everything else again.
-export const confirmBody = (merging) => ({ bead: merging.bead, number: merging.pull.number });
+// The passkey step the server answered with a pull (_pull in routes/board_posts.py): why Merge cannot run
+// here ("" when it can), whether a passkey is registered, the challenge a Confirm's window answers, and
+// while none is registered the challenge of the window that registers one. Each challenge is base64url
+// and goes into the window's address. null for anything else.
+const TICKET = /^[A-Za-z0-9_-]{43}$/;
+export function passkeyOf(step) {
+  if (!step || typeof step !== "object" || typeof step.ready !== "string" || typeof step.registered !== "boolean") return null;
+  if (!TICKET.test(step.ticket) || !(step.registered ? step.register === "" : TICKET.test(step.register))) return null;
+  return { ready: step.ready, registered: step.registered, ticket: step.ticket, register: step.register };
+}
+
+// Where the passkey window for a challenge is: the shell port under localhost, the origin the RP ID
+// allows (passkey.py). The shell's own port, so no address a page wrote is opened.
+export const passkeyWindow = (shellPort, ticket) => `http://localhost:${shellPort}/passkey/${ticket}`;
+
+// What Confirm posts: the bead, the number of the pull request the panel showed, and the passkey
+// challenge its window answers. The server merges that number only while the bead still tracks it,
+// reads everything else again, and waits for the window's answer.
+export const confirmBody = (merging) => ({
+  bead: merging.bead, number: merging.pull.number, ...(merging.passkey ? { ticket: merging.passkey.ticket } : {}),
+});
 
 // What a phase quotes of the request it answers: the comment, cut to one line, then where it
 // pointed — the summary the panel gives the request and the region or route around it. A page

@@ -1,10 +1,12 @@
 #!/usr/bin/env bash
-# Builds Freebuff with the Herdr and Rex reporters and installs it at the npm launcher's binary path,
-# so plain `freebuff` reports. A Freebuff release replaces it; rerun this (BOM.md, WezTerm).
+# Builds Freebuff with the patches in freebuff/patches (the Herdr and Rex reporters, the sign-in token
+# kept in its file, the no-progress stop for the av root template) and installs it at the npm launcher's
+# binary path, so plain `freebuff` has them.
+# A Freebuff release replaces it; rerun this (BOM.md, WezTerm).
 set -euo pipefail
 
-# Public mirror snapshot and npm release this patch was written for. A newer release needs a
-# new snapshot, a rebased patch, and both values bumped together.
+# Public mirror snapshot and npm release the patches were written for. A newer release needs a
+# new snapshot, rebased patches, and both values bumped together.
 RELEASE=0.2.36
 BASE=5d8bd24
 MIRROR=https://github.com/CodebuffAI/freebuff
@@ -17,7 +19,8 @@ CONFIG_DIR=${XDG_CONFIG_HOME:-$HOME/.config}/manicode
 BINARY=$CONFIG_DIR/freebuff
 METADATA=$CONFIG_DIR/freebuff-metadata.json
 STAMP=$CONFIG_DIR/freebuff-herdr.stamp
-PATCH=$REPO/freebuff/patches/herdr-agent-state.patch
+# Every patch goes into the build, in name order; no two touch the same file.
+PATCHES=("$REPO"/freebuff/patches/*.patch)
 case $(uname -s)-$(uname -m) in
   Linux-x86_64) TARGET=linux-x64 ;;
   Linux-aarch64|Linux-arm64) TARGET=linux-arm64 ;;
@@ -25,7 +28,7 @@ case $(uname -s)-$(uname -m) in
   Darwin-arm64) TARGET=darwin-arm64 ;;
   *) echo "error: unsupported host $(uname -s) $(uname -m); this build targets Linux and macOS on x64 and arm64" >&2; exit 1 ;;
 esac
-PATCH_SHA=$(python3 -c 'import hashlib,sys;print(hashlib.sha256(open(sys.argv[1], "rb").read()).hexdigest())' "$PATCH")
+PATCH_SHA=$(python3 -c 'import hashlib,sys;print(hashlib.sha256(b"".join(open(p, "rb").read() for p in sys.argv[1:])).hexdigest())' "${PATCHES[@]}")
 
 # The launcher spawns $BINARY and trusts $METADATA. The stamp catches a changed patch or release,
 # which the installed binary alone cannot show.
@@ -80,27 +83,31 @@ export PATH="$bun_dir:$PATH"
 
 if ! git -C "$SRC" rev-parse --git-dir >/dev/null 2>&1; then
   # GitHub refuses a commit id as a ref, and a shallow clone of main loses the snapshot once
-  # main moves, so this takes the whole public history once and then pins the snapshot.
+  # main moves, so this takes the whole public history once.
   echo "cloning $MIRROR into $SRC"
   mkdir -p "$(dirname -- "$SRC")"
-  git clone --quiet "$MIRROR" "$SRC"
-  git -C "$SRC" checkout -q --detach "$BASE"
+  git clone --quiet --no-checkout "$MIRROR" "$SRC"
 fi
-head=$(git -C "$SRC" rev-parse HEAD)
-[[ $head == "$BASE"* ]] || {
-  echo "error: $SRC is at $head, not the $BASE snapshot; check that commit out or set FREEBUFF_SRC" >&2
+# A snapshot newer than the clone is in the mirror's history by now.
+git -C "$SRC" cat-file -e "$BASE^{commit}" 2>/dev/null || git -C "$SRC" fetch --quiet origin || true
+git -C "$SRC" cat-file -e "$BASE^{commit}" 2>/dev/null || {
+  echo "error: $SRC has no commit $BASE; set FREEBUFF_SRC to a clone of $MIRROR" >&2
   exit 1
 }
 
-if git -C "$SRC" apply --reverse --check "$PATCH" 2>/dev/null; then
-  echo "patch already applied in $SRC"
-elif git -C "$SRC" apply --check "$PATCH" 2>/dev/null; then
-  git -C "$SRC" apply "$PATCH"
-  echo "applied $PATCH"
-else
-  echo "error: the patch does not apply to $SRC; rebase freebuff/patches/herdr-agent-state.patch, written against $BASE" >&2
-  exit 1
-fi
+# The build runs in a checkout of the snapshot made for this run. One patched in place keeps the patches
+# of its last build, and a changed patch neither applies over those nor reverses out of them.
+work=$(mktemp -d "$(dirname -- "$SRC")/freebuff-build.XXXXXX")
+trap 'git -C "$SRC" worktree remove --force "$work/src" 2>/dev/null; rm -rf -- "$work"' EXIT
+git -C "$SRC" worktree prune
+git -C "$SRC" worktree add --quiet --detach "$work/src" "$BASE"
+for patch in "${PATCHES[@]}"; do
+  git -C "$work/src" apply "$patch" || {
+    echo "error: ${patch##*/} does not apply to the $BASE snapshot; rebase it" >&2
+    exit 1
+  }
+  echo "applied ${patch##*/}"
+done
 
 # The binary reads these as build-time constants (common/src/env-schema.ts), so without them it
 # dies on startup. Values follow freebuff/e2e/README.md, with analytics on a dead port.
@@ -114,17 +121,17 @@ export NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY=test
 export NEXT_PUBLIC_STRIPE_CUSTOMER_PORTAL=http://127.0.0.1:9
 export NEXT_PUBLIC_WEB_PORT=3000
 
-# A fresh clone has no node_modules; the frozen lockfile keeps the build reproducible.
-(cd "$SRC" && "$bun_bin" install --frozen-lockfile && "$bun_bin" freebuff/cli/build.ts "$RELEASE")
-grep -qa report-agent "$SRC/cli/bin/freebuff" && grep -qa "7501;" "$SRC/cli/bin/freebuff" || {
+# A fresh checkout has no node_modules; the frozen lockfile keeps the build reproducible.
+(cd "$work/src" && "$bun_bin" install --frozen-lockfile && "$bun_bin" freebuff/cli/build.ts "$RELEASE")
+grep -qa report-agent "$work/src/cli/bin/freebuff" && grep -qa "7501;" "$work/src/cli/bin/freebuff" || {
   echo "error: the build does not contain the Herdr and Rex reporters" >&2
   exit 1
 }
 
 install -d "$CONFIG_DIR"
-install -m 0755 "$SRC/cli/bin/freebuff" "$BINARY"
-if [[ -f $SRC/cli/bin/tree-sitter.wasm ]]; then
-  install -m 0644 "$SRC/cli/bin/tree-sitter.wasm" "$CONFIG_DIR/tree-sitter.wasm"
+install -m 0755 "$work/src/cli/bin/freebuff" "$BINARY"
+if [[ -f $work/src/cli/bin/tree-sitter.wasm ]]; then
+  install -m 0644 "$work/src/cli/bin/tree-sitter.wasm" "$CONFIG_DIR/tree-sitter.wasm"
 fi
 printf '{\n  "version": "%s",\n  "target": "%s"\n}\n' "$RELEASE" "$TARGET" > "$METADATA"
 printf '%s %s %s\n' "$RELEASE" "$TARGET" "$PATCH_SHA" > "$STAMP"

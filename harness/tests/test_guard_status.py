@@ -77,11 +77,17 @@ class TestGuardStatus(HarnessCase):
                 '#!/bin/sh\ntouch ' + shlex.quote(str(marker)) + '\nexit 7\n')
         self.settings({'hooks': {'SessionStart': [{'hooks': [
             {'type': 'command', 'command': 'touch ' + shlex.quote(str(marker))}]}]}})
-        # dt skips the other platform's component, so status would pass without running a check.
-        here = 'mac' if sys.platform == 'darwin' else 'linux'
+        # dt skips the other platforms' components, so status would pass without running a check.
+        if sys.platform == 'darwin':
+            here = 'mac'
+        elif sys.platform == 'linux' and not any(
+                tag in os.uname().release.lower() for tag in ('microsoft', 'wsl')):
+            here = 'linux'
+        else:
+            here = 'wsl'
         registry = json.loads((HARNESS / 'component.json').read_text())['components']
         component = next(c for c in registry
-                         if c['id'] in ('harness', 'wsl-harness') and here in c['platforms'])
+                         if c['id'] in ('harness', 'wsl-harness', 'linux-harness') and here in c['platforms'])
         profile = component['check'][component['check'].index('--profile') + 1]
         install = self.apply(*[f'{name}.{part}' for name in ('claude', 'codex', 'omp', 'opencode')
                                for part in ('gate', 'safety')], profile=profile)

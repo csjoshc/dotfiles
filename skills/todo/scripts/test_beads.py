@@ -159,6 +159,7 @@ def every_step(run: Any) -> dict[str, Any]:
         "epic": beads.epic(run, DAG, "Example plan"),
         "ticket": beads.ticket(run, "t-1", TICKET_A, "Ticket a"),
         "claim": beads.claim(run, "t-1.1"),
+        "depend": beads.depend(run, "t-1.2", "t-1.1"),
         "note": beads.note(run, "t-1.1", "half way"),
         "release": beads.release(run, "t-1.1"),
         "close": beads.close(run, "t-1.1", "landed"),
@@ -192,12 +193,33 @@ def test_no_step_raises_when_bd_is_missing_slow_or_refusing(
 
     steps = every_step(beads.runner(tmp_path))
 
-    assert len(steps) == 9
+    assert len(steps) == 10
     for name, step in steps.items():
         assert not step.happened, name
         assert step.bead == "", name
         assert step.reason.startswith(reason), name
         assert "\n" not in step.reason, name
+
+
+@pytest.mark.pure
+@pytest.mark.parametrize("answer", ["", "not json", '{"id": "t-1"}', "[7]", '[{"status": "open"}]'])
+def test_a_look_that_cannot_be_read_did_not_happen(answer: str) -> None:
+    seen = beads.look(lambda _args: (True, answer), ["t-1"])
+
+    assert not seen.happened and seen.beads == {} and seen.reason
+
+
+@pytest.mark.pure
+def test_a_look_at_no_bead_asks_nothing() -> None:
+    asked: list[list[str]] = []
+
+    def run(args: list[str]) -> tuple[bool, str]:
+        asked.append(args)
+        return True, "[]"
+
+    seen = beads.look(run, [])
+
+    assert seen.happened and seen.beads == {} and asked == []
 
 
 @pytest.mark.pure
@@ -246,8 +268,13 @@ def ticket_life(run: Any) -> list[bool]:
     a, b = beads.ticket(run, epic.bead, TICKET_A, "Ticket a"), beads.ticket(run, epic.bead, TICKET_B, "Ticket b")
     steps = [
         epic, again, a, b,
+        beads.depend(run, b.bead, a.bead),
+        beads.depend(run, b.bead, a.bead),  # an edge that exists answers the same way
+        beads.depend(run, a.bead, "t-9"),   # an unknown blocker
+        beads.depend(run, "t-9", b.bead),   # an unknown dependent
         beads.claim(run, a.bead),
         beads.claim(run, a.bead),
+        look_at(run, {a.bead: "in_progress", b.bead: "open"}, "t-9", under=epic.bead),  # one the tracker does not hold is left out
         beads.touch(run, a.bead, NOON),
         beads.touch(run, a.bead, LATER),
         beads.note(run, a.bead, "FAILED: the build broke"),
@@ -266,13 +293,26 @@ def ticket_life(run: Any) -> list[bool]:
         beads.close(run, epic.bead, "plan merged"),
         beads.reopen(run, epic.bead),
         beads.reopen(run, epic.bead),  # open already
+        look_at(run, {a.bead: "closed", b.bead: "closed"}, under=epic.bead),  # a closed bead is seen too
+        look_at(run, {epic.bead: "open"}),  # the epic is under nothing, and names the pull request it tracks
         beads.epic(run, DAG, "Example plan"),
     ]  # fmt: skip
     assert again.bead == steps[-1].bead == epic.bead and a.bead != b.bead
     return [step.happened for step in steps]
 
 
-LIFE = [True] * 10 + [False, True, True, False, True, False, True, False] + [True] * 7
+def look_at(run: Any, statuses: dict[str, str], *unknown: str, under: str = "") -> Any:
+    """One look at these beads, held to what the tracker should say of each: its status and the bead
+    it is under, and for the plan's epic the pull request it tracks."""
+    seen = beads.look(run, [*statuses, *unknown])
+    assert {bead: row["status"] for bead, row in seen.beads.items()} == statuses
+    assert all(row["id"] == bead and isinstance(row.get("notes", ""), str) for bead, row in seen.beads.items())
+    assert {row.get("parent") or "" for row in seen.beads.values()} == {under}
+    assert [row.get("external_ref") for row in seen.beads.values()] == (["gh-7"] if not under else [None] * len(statuses))
+    return seen
+
+
+LIFE = [True] * 6 + [False] * 2 + [True] * 7 + [False, True, True, False, True, False, True, False] + [True] * 9
 
 
 def shown(text: str) -> dict[str, dict]:
@@ -281,7 +321,10 @@ def shown(text: str) -> dict[str, dict]:
     spec = {b["id"]: b["spec_id"] for b in all_beads}
     kept = ("title", "issue_type", "status", "notes", "close_reason", "external_ref", "metadata")
     return {
-        b["spec_id"]: {"under": spec.get(parent(b) or ""), "held": bool(b.get("assignee")), **{k: b.get(k) for k in kept}}
+        b["spec_id"]: {"under": spec.get(parent(b) or ""), "held": bool(b.get("assignee")),
+                       "waits": sorted(spec.get(d["depends_on_id"], "?") for d in b.get("dependencies", [])
+                                       if d["type"] == "blocks"),
+                       **{k: b.get(k) for k in kept}}
         for b in all_beads
     }
 
@@ -291,7 +334,7 @@ def test_the_fake_tracker_ends_a_tickets_life_as_expected(bd: Any) -> None:
     assert ticket_life(bd) == LIFE
     a = shown(bd.export())[TICKET_A]
     assert a == {
-        "under": DAG, "held": True, "title": "Ticket a", "issue_type": "task", "status": "closed",
+        "under": DAG, "held": True, "waits": [], "title": "Ticket a", "issue_type": "task", "status": "closed",
         "notes": "FAILED: the build broke", "close_reason": "landed as 1234abc", "external_ref": None,
         "metadata": {beads.TOUCHED: LATER},
     }  # fmt: skip

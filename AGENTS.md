@@ -124,6 +124,9 @@ A failing log counts only when every test failure is listed, with a reason, foll
 Staged `gh pr merge` commands also require the PR head to contain its base; merges clicked in the GitHub web UI are not checked.
 Run by pre-commit, the hook is handed only the first ref of a push, so `git push origin a b` checks `a` alone; push one branch at a time.
 A `--fast` log whose suite skipped for a missing prerequisite does not count, and `--strict` turns that skip into a failure.
+`dt hooks` installs the pre-push hooks on macOS and on native Linux (there it needs `pre-commit` and a working `gitleaks`).
+Its first install keeps a `pre-push` hook already in place as `pre-push.legacy` and runs it first; a hand-written `pre-push` put over pre-commit's later replaces that copy on the next install.
+In WSL it installs none, so a WSL push is not gated: Git for Windows can share the hooks directory, and the hook records its installer's Python (`docs/windows/commits.md`).
 `tests/run.sh` runs everything (bootstrap, iTerm2, WezTerm, WSL, Windows, skills suites), all tiers.
 Every suite ends `pass`, `fail` or `skip <suite>: <reason>`; `--strict` turns a missing-prerequisite skip (`missing: ...`) into a failure.
 `tests/live.sh` runs the installed-agent tests (`wsl/tests/*_live.py`) one module at a time, skipping a module when a tool it names is not on PATH; it is the only runner that executes them.
@@ -166,6 +169,7 @@ Standing rules; the history behind each is in `docs/decisions.md`.
 | Edit `rex/` | `PARITY.md`, "Rex (opt-in)", and the header of `rex/init.lua` |
 | Edit `obsidian/` or `zsh/` | the header of the file you edit (`zsh/zshrc`) |
 | Change a shortcut | `PARITY.md`, `docs/terminal-bindings/index.md` |
+| Native Ubuntu builds, session cleanup, or disk pruning | `UBUNTU.md` |
 | Windows or WSL | `WINDOWS_FOOTGUNS.md`, `docs/windows.md` |
 | Set up or reconcile a machine | `BOM.md`, then `docs/setup.md` for bootstrap and drift checks |
 | After a pull, or find drift | `dt` (`dt --json` for agents); `docs/dt.md` for mode details |

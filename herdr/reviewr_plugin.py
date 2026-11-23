@@ -6,8 +6,8 @@ import sys
 from pathlib import Path
 
 PLUGIN, SOURCE = "persiyanov.reviewr", "persiyanov/herdr-reviewr"
-# v0.49.0 (2026-10-29), the newest release at least 7 days old on 2026-11-07; a commit, because a tag can move.
-COMMIT = "1760576166ac0e76e80a70ed76a31cae3f75a6a3"
+# v0.52.1 (2026-11-08), the newest release at least 7 days old on 2026-11-18; a commit, because a tag can move.
+COMMIT = "aede1794248fbfc3fc8f45ff77977a718aadbef0"
 INSTALL = shlex.join(["herdr", "plugin", "install", SOURCE, "--ref", COMMIT])
 
 

@@ -44,6 +44,7 @@
     "utils/tools/dt_admin.py",
     "utils/tools/dt_core.py",
     "utils/tools/dt_process.py",
+    "utils/tools/dt_remote.py",
     "utils/tools/dt_setup.py",
     "utils/tools/host_platform.py",
     "wezterm/codex-notify.sh",
@@ -98,10 +99,25 @@
    "title": "agent command guard is installed and blocks",
    "platforms": [
     "mac",
-    "linux"
+    "wsl"
    ],
    "owns": [],
    "check": "guard",
+   "activate": {
+    "kind": "none",
+    "safe": true,
+    "hint": "run dt setup"
+   }
+  },
+  {
+   "id": "modern-web-guidance",
+   "title": "web platform guide CLI the ui skill queries, at its pinned version",
+   "platforms": [
+    "mac",
+    "wsl"
+   ],
+   "owns": [],
+   "check": "mwg",
    "activate": {
     "kind": "none",
     "safe": true,
@@ -142,7 +158,8 @@
    "title": "the gh guard is the first gh on PATH",
    "platforms": [
     "mac",
-    "linux"
+    "linux",
+    "wsl"
    ],
    "owns": [],
    "check": "gh-guard",
@@ -185,7 +202,7 @@
    "title": "registered packs",
    "platforms": [
     "mac",
-    "linux"
+    "wsl"
    ],
    "owns": [
     "linux/wsl/packs.sh",
@@ -203,7 +220,8 @@
    "title": "registered Obsidian vaults",
    "platforms": [
     "mac",
-    "linux"
+    "linux",
+    "wsl"
    ],
    "owns": [
     "utils/lib/vaults.sh"
@@ -220,7 +238,8 @@
    "title": "secrets (advisory)",
    "platforms": [
     "mac",
-    "linux"
+    "linux",
+    "wsl"
    ],
    "owns": [],
    "check": "secrets",
