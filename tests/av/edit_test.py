@@ -13,6 +13,7 @@ import stat
 import sys
 import threading
 from pathlib import Path
+from typing import Any
 from unittest.mock import patch
 
 import pytest
@@ -744,16 +745,18 @@ def test_a_writer_during_staging_is_not_overwritten(folder, monkeypatch):
 
 
 def test_a_save_preserves_extended_attributes(folder):
-    if not all(hasattr(os, name) for name in ("listxattr", "getxattr", "setxattr")):
+    setxattr: Any = getattr(os, "setxattr", None)
+    getxattr: Any = getattr(os, "getxattr", None)
+    if setxattr is None or getxattr is None or not hasattr(os, "listxattr"):
         pytest.skip("extended attributes are unavailable")
     path = doc(folder, b"one\ntwo\n")
     attribute = "com.example.av-test" if sys.platform == "darwin" else "user.av-test"
     try:
-        os.setxattr(path, attribute, b"kept", follow_symlinks=False)
+        setxattr(path, attribute, b"kept", follow_symlinks=False)
     except OSError as error:
         pytest.skip(f"extended attributes are unavailable: {error}")
     assert edit.put_block(path, "1", "one", "updated", rev(b"one\ntwo\n"))["ok"]
-    assert os.getxattr(path, attribute, follow_symlinks=False) == b"kept"
+    assert getxattr(path, attribute, follow_symlinks=False) == b"kept"
 
 
 def test_text_is_compared_and_written_code_point_for_code_point(folder):

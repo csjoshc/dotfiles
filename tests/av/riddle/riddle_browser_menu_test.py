@@ -369,4 +369,3 @@ def test_at_375_wide_the_menu_stays_inside_the_window(riddle):
     assert 0 <= left and right <= width
     assert riddle.js("document.documentElement.scrollWidth") <= width  # and the page grew no wider for it
     assert riddle.js(BUTTONS) == ["Riddle this", "Ask", "Draw"]
-

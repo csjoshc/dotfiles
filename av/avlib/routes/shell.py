@@ -2,12 +2,9 @@
 
 A URL under /p/<signed id> is a capability for that page's thread alone, and answers under the page's
 own host only (`Page._subject`): 127.0.0.1 for a markdown doc, the page's hostname for an HTML page or
-an app. Under `localhost` the listener answers the passkey window's two routes and nothing else
-(`Page._passkey`, passkey.py). A GET is the shell page, a file beside the page's file, a client file
-(`_CLIENTS`), the event stream, or what a note's page reads: its thoughts, one step of a drawing as an
-image, or the note's export (riddle.py). A POST is taken from the page's own shell alone
-(`_from_its_shell`): a request for the thread, or a route of `_POSTS`, which are a board's POSTs
-(board_posts.py), the choice of theme (common.py), and a note's turn and a press on a thought (riddle.py).
+an app. A doc's URL also grants access to read and edit the file through doc_edit.py.
+The page GETs serve the shell, client assets, source, events and riddle data. POSTs are accepted
+from the page's own shell only and cover requests, board actions, edits, riddle and theme.
 """
 
 from __future__ import annotations
@@ -20,7 +17,7 @@ from pathlib import Path
 from typing import Any
 
 from avlib import act, content, core, deliver, pages, passkey, registry, render, subjects
-from avlib.routes import common, riddle, riddle_web
+from avlib.routes import common, doc_edit, riddle, riddle_web
 from avlib.routes.board_posts import (
     _changes,
     _create,
@@ -55,6 +52,7 @@ _POSTS: dict[str, Callable[[str, dict[str, Any]], dict[str, Any]]] = {
     "/pull": _pull,
     "/register": _register,
     "/reply": _reply,
+    "/save": doc_edit.save,
     "/start-plan": lambda row, body: _plan(row, body, act.start_plan),
     "/theme": lambda row, body: _choose(body),
     "/thought": riddle.press,
@@ -191,6 +189,8 @@ class Page(_Handler):
         kind, _, rel = rest[1:].partition("/")
         if kind in _CLIENTS:
             return self._asset(_CLIENTS[kind](rel))
+        if rest == "/source":
+            return self._source(row)
         if rest in ("", "/"):
             query = urllib.parse.parse_qs(urllib.parse.urlparse(self.path).query)
             chat = query.get("chat", ["on"])[0] != "off"
@@ -202,19 +202,41 @@ class Page(_Handler):
                 # The page is told it shows an app: it opens in normal use, and its comments keep their route.
                 address = _frame_address(signed, at)
                 return self._html(pages.framed_page(subjects.shown(subject), address, signed, chat, app=True, theme=theme()))
-            path = Path(subject.path)
-            try:
-                if render.kind_of(path) == "doc":
-                    return self._doc(path, signed, chat, rest)
-                address = _frame_address(signed, f"/{urllib.parse.quote(path.name)}")
-                steps = act.CLIENT if _is_board(row) else None
-                return self._html(pages.framed_page(path.name, address, signed, chat, steps=steps, theme=theme()))
-            except (OSError, RuntimeError, ValueError) as e:
-                return self._reject(500, str(e))
+            return self._file_page(signed, row, Path(subject.path), chat, rest)
         return self._riddle(row, rest)
+
+    def _file_page(self, signed: str, row: str, path: Path, chat: bool, rest: str) -> None:
+        """The shell page of a file: a markdown doc rendered, or the frame of an HTML page."""
+        try:
+            if render.kind_of(path) == "doc":
+                return self._doc(path, signed, chat, rest)
+            address = _frame_address(signed, f"/{urllib.parse.quote(path.name)}")
+            steps = act.CLIENT if _is_board(row) else None
+            return self._html(pages.framed_page(path.name, address, signed, chat, steps=steps, theme=theme()))
+        except (OSError, RuntimeError, ValueError) as e:
+            return self._reject(500, str(e))
+
+    def _source(self, row: str) -> None:
+        """GET /source: a markdown doc's text and revision, for its page's own shell alone. A GET to its own
+        origin carries no Origin and no JSON body for _from_its_shell to read, so what the browser says of
+        the request is the check: a page of another origin cannot ask as this one. No header of the answer
+        lets one read it."""
+        if self.headers.get("Sec-Fetch-Site") != "same-origin":
+            return self._reject(403, "only the page's own shell reads its source")
+        try:
+            answer = doc_edit.source(row)
+        except ValueError as e:
+            return self._reject(404, str(e))
+        self.send_response(200)
+        self.send_header("Content-Type", "application/json")
+        self.end_headers()
+        self.wfile.write(json.dumps(answer).encode())
 
     def _doc(self, path: Path, signed: str, chat: bool, rest: str) -> None:
         """Serve the note at a directory URL so its relative drawing addresses work."""
+        if riddle._layout(path.read_bytes()) != "riddle":
+            shown, rev = doc_edit.drawn(path)
+            return self._html(pages.doc_page(path.name, shown["html"], signed, chat, theme(), rev=rev))
         if not rest:
             _, separator, query = self.path.partition("?")
             self.send_response(302)
