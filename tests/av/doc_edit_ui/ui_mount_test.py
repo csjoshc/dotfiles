@@ -13,7 +13,7 @@ from pathlib import Path
 from typing import Any
 
 import pytest
-from browser_test import wait_for
+from browser_support import wait_for
 
 pytestmark = [
     pytest.mark.e2e,

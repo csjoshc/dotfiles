@@ -7,7 +7,7 @@ import json
 import shutil
 
 import pytest
-from browser_test import click_at, wait_for
+from browser_support import click_at, wait_for
 
 pytestmark = [
     pytest.mark.e2e,

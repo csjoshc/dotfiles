@@ -6,7 +6,7 @@ user's, on the two real toggles. In node, where a page with no doc can be made: 
 import shutil
 
 import pytest
-from browser_test import comment_mode, picking, wait_for
+from browser_support import comment_mode, picking, wait_for
 from controls_support import each_view
 from ui_mount_test import CLIENT, needs_node, node
 

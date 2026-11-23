@@ -71,6 +71,12 @@ def add_comment(page: Callable, text: str) -> None:
     page("click", "#av-comment .av-add")
 
 
+def comment_on(page: Callable, selector: str, text: str) -> None:
+    """Select the word under an inline element of a doc, as a double-click does, and draft a comment on it."""
+    page("dblclick", selector)
+    add_comment(page, text)
+
+
 # A test's HTML page has the layout the test gives it, so a point on it is known without asking the page: no
 # margin on the body, and every block placed on a row one line high. Never a selector or a script of the test:
 # the page is in a frame on another origin, where neither reaches it.

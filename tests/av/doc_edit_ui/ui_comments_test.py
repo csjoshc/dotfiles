@@ -8,7 +8,7 @@ import json
 import shutil
 
 import pytest
-from browser_test import about, box_is_open, click_at, comment_mode, drag, stays_closed, wait_for
+from browser_support import about, box_is_open, click_at, comment_mode, drag, stays_closed, wait_for
 
 pytestmark = [
     pytest.mark.e2e,
