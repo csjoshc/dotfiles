@@ -131,6 +131,8 @@ def _release(i: dict, data: dict, name: str) -> tuple[str, ...]:
 def _action(i: dict, data: dict, name: str, verb: str, primary: str) -> dict:
     """One offered action: its words from the board's table, and why a press would be refused."""
     label, tip = board.ACTIONS.get(verb, _RELEASE)
+    if verb == "resume" and board.handed(i):
+        tip = board.TAKE_BACK
     disabled = ""
     if verb == "terminal":
         disabled = board.no_terminal(i, data)

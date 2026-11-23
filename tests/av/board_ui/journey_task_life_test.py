@@ -982,11 +982,6 @@ def test_done_and_cancelled_are_told_apart(board_at, seeded):
     assert _chip(page, drawer) == "Done" and _buttons(page, f"#{drawer}") == []
 
 
-@pytest.mark.xfail(
-    strict=True,
-    raises=Gap,
-    reason="gap: Resume's tooltip on a task handed to a terminal does not say to quit the terminal first",
-)
 def test_a_handed_off_task_stays_in_working(board_at, seeded, posts):
     seed = seeded()
     bead = seed.task("working")
