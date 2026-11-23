@@ -54,7 +54,8 @@ Any other key is refused.
 A quote is matched by its letters and digits, so case, spacing and markdown marks do not decide.
 The first place the words stand in the note is the one taken: quote enough words to name one place.
 With `--request` the quote is not used, since the answer joins the thought of that request.
-A note keeps five thoughts under quotes open: a sixth resolves the oldest one the user never answered.
+A note keeps five thoughts you started under quotes open: a sixth you start resolves the oldest one the user never answered.
+A call of the user's is never refused for that count, so more than five can be open.
 
 ## Sketches
 

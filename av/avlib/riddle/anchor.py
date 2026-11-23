@@ -8,8 +8,10 @@ answered. Both are pure: the caller renders and hands the HTML in as a string.
 from __future__ import annotations
 
 import re
+import unicodedata
 from collections.abc import Iterable
 from dataclasses import dataclass
+from functools import cached_property
 from html.parser import HTMLParser
 
 # A block's `data-sourcepos`, as cmark-gfm writes it: <line>:<column>-<line>:<column>.
@@ -104,9 +106,29 @@ def _lettered(text: str) -> list[tuple[str, int]]:
     return [(low, at) for at, char in enumerate(text) for low in char.lower() if low.isalnum()]
 
 
+def _written(text: str) -> list[tuple[str, int]]:
+    """Each character of `text` that is no white space, as it is, with where it stands in `text`.
+
+    White space is what `str.strip` takes from the ends of the words found, so none of those is a
+    character matched. The page's rule writes the same characters out (SPACE in
+    av/client/riddle/lib/quote.js).
+    """
+    return [(char, at) for at, char in enumerate(text) if not char.isspace()]
+
+
 def letters(text: str) -> str:
     """The letters and digits of `text`, lower-cased, and nothing else: what a quote is matched by."""
     return "".join(low for low, _ in _lettered(text))
+
+
+def _wanted(quote: str) -> tuple[str, bool]:
+    """What a quote is matched by, and whether that is its letters.
+
+    A quote with no letter or digit (a passage of emoji, a line of symbols) is matched by every
+    character of it that is no white space, each as it is.
+    """
+    lettered = letters(quote)
+    return (lettered, True) if lettered else ("".join(char for char, _ in _written(quote)), False)
 
 
 class Blocks(list[Block]):
@@ -122,12 +144,22 @@ class Blocks(list[Block]):
         self.held = [(low, index, at) for index, block in enumerate(self) for low, at in _lettered(block.text)]
         self.letters = "".join(low for low, _, _ in self.held)
 
+    @cached_property
+    def written(self) -> tuple[list[tuple[str, int, int]], str]:
+        """As `held` and `letters`, of every character that is no white space.
+
+        Built for the first quote that has no letter: few notes are asked for one.
+        """
+        held = [(char, index, at) for index, block in enumerate(self) for char, at in _written(block.text)]
+        return held, "".join(char for char, _, _ in held)
+
 
 def find(blocks: list[Block], quote: str, lines: str = "") -> Found | None:
     """Where the quote stands in the blocks, or None when it is not there.
 
     The match is by letters alone over the blocks in order: case, spacing and marks never decide, a
-    quote may run from one block into the next. A match on exactly the given lines wins, for the
+    quote may run from one block into the next. A quote with no letter is matched by its characters
+    that are no white space (`_wanted`). A match on exactly the given lines wins, for the
     quote as shown and then for the quote read as markdown source. With none there, the match whose
     first line is nearest the first line given wins, and the earlier one in the note when two are as
     near: among the matches of the quote as shown, and among those of the quote read as source only
@@ -137,15 +169,19 @@ def find(blocks: list[Block], quote: str, lines: str = "") -> Found | None:
     note = blocks if isinstance(blocks, Blocks) else Blocks(blocks)
     given = _FIRST_LINE.match(lines)
     nearest = None
-    for want in dict.fromkeys((letters(quote), letters(_UNSHOWN.sub(lambda found: found[1] or "", quote)))):
+    readings = (quote, _UNSHOWN.sub(lambda found: found[1] or "", quote))
+    for want, by_letters in dict.fromkeys(_wanted(reading) for reading in readings):
+        if not want:  # a reading of white space alone, or of nothing, stands nowhere
+            continue
+        held, string = (note.held, note.letters) if by_letters else note.written
         others = []  # the matches of this reading of the quote, none of them on the given lines
-        first = note.letters.find(want) if want else -1
+        first = string.find(want)
         while first >= 0:
-            match = _match(note, first, first + len(want) - 1)
+            match = _match(note, held[first], held[first + len(want) - 1])
             if not given or match.lines == lines:
                 return match
             others.append(match)
-            first = note.letters.find(want, first + 1)
+            first = string.find(want, first + 1)
         if given and others and nearest is None:
             nearest = _nearest(others, int(given[0]))
     return nearest
@@ -156,14 +192,26 @@ def _nearest(matches: list[Found], line: int) -> Found:
     return min(matches, key=lambda match: abs(int(match.lines.partition("-")[0]) - line))
 
 
-def _match(note: Blocks, first: int, last: int) -> Found:
-    (_, start_block, start), (_, end_block, end) = note.held[first], note.held[last]
+def _with_marks(text: str, end: int) -> int:
+    """Where what ends at `end` in `text` ends once the combining marks that follow it are taken.
+
+    The page's rule takes the same ones (`withMarks` in av/client/riddle/lib/quote.js).
+    """
+    while end < len(text) and unicodedata.category(text[end]).startswith("M"):
+        end += 1
+    return end
+
+
+def _match(note: Blocks, first: tuple[str, int, int], last: tuple[str, int, int]) -> Found:
+    """The words from one matched character to another, each as `Blocks` holds it, and their lines."""
+    (_, start_block, start), (_, end_block, end) = first, last
     touched = note[start_block : end_block + 1]
-    # The note's own text from the first matched character to the last. Where the match crosses
-    # blocks, one space stands between their parts, in place of any white space at their ends.
-    # The end is cut first: with one block both cuts are of the same text.
+    # The note's own text from the first matched character to the last, with the combining marks
+    # that follow the last one: an accent written after its letter is no letter, and is part of it.
+    # Where the match crosses blocks, one space stands between their parts, in place of any white
+    # space at their ends. The end is cut first: with one block both cuts are of the same text.
     parts = [block.text for block in touched]
-    parts[-1] = parts[-1][: end + 1]
+    parts[-1] = parts[-1][: _with_marks(parts[-1], end + 1)]
     parts[0] = parts[0][start:]
     # From the block that starts first to the one that ends last, as the page names the lines of a
     # selection (sourceLines in av/client/capture.js): it shows a footnote at its end, and the file
