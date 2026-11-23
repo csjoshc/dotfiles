@@ -409,6 +409,8 @@ THREAD = r'^es\.addEventListener\("thread",.*?^\}\);$'
 # How the doc listener puts a new render in place: a function of its own since doc editing kept nodes across a draw.
 REDRAW = r'^const redraw = \(doc, html, kept\) => \{$.*?^\};$'
 DOC = r'^es\.addEventListener\("doc",.*?^\}\);$'
+# The doc listener draws the new render with this, since doc editing can keep a node of the old one.
+REDRAW = r'^const redraw = \(doc, html, kept\) => \{$.*?^\};$'
 HANDED_ON = r'^document\.addEventListener\("av:doc",.*?^\}\);$'
 TOGGLE = r'^const toggle = document\.querySelector\("#av-pick"\);$.*?^document\.addEventListener\("keydown",.*?^\}\);$'
 
