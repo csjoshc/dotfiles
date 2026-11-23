@@ -7,9 +7,10 @@ project with a run cut from that branch is behind it (`_left`). One whose agent 
 or its conversation was handed to a terminal) is sent `UPDATE_TEXT` as a Reply is sent: one chat request on
 the task's subject. One with no agent (Stopped, Failed, In review with none) gets the mark `runs.BEHIND`, the
 pull request's number, and no message: its Stopped chip says so, and lifecycle.py sends the text with
-whatever it next continues the task with, then takes the mark off. A plan's tickets are left to their drive,
-whose epic is told. The merged task, a closed one and a reviewer's agent are told nothing, and another
-project's tasks are never read.
+whatever it next continues the task with, then takes the mark off. A task a drive holds (av_driver) is left
+to it whether or not a plan stands above it, and a plan's tickets are left to their drive, whose epic is
+told. The merged task, a closed one and a reviewer's agent are told nothing, and another project's tasks
+are never read.
 
 Nobody watches these messages go out, so nothing a task or a bead holds is part of one. The text is a
 constant but for the pull request's number and its base branch, and both are gh's own answer about that pull
@@ -49,39 +50,65 @@ UPDATE_TEXT = (
 _BASE = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]*(/[A-Za-z0-9][A-Za-z0-9._-]*)*")
 # A pull request's number as a mark holds one: gh is asked about nothing else a bead could hold there.
 _NUMBER = re.compile(r"[1-9][0-9]{0,8}")
+# The update's first words, before its number is filled in: a turn begun by them was begun by a merge's
+# telling, which is how autocontinue knows it.
+_UPDATE_HEAD = UPDATE_TEXT.split("{number}")[0]
 # One task is read and told at a time: two tellings of one merge's end cannot both find it untold.
 _LOCK = threading.Lock()
+
+
+def _plain(name: str) -> bool:
+    """A base branch's name as a merge's message may carry it: the name's characters, and no longer than a
+    name is — 255 characters; gh's answer reaches an agent's instructions as words, never a page of them."""
+    return bool(_BASE.fullmatch(name)) and len(name) <= 255
 
 
 def _moved(project: Path, number: int) -> dict | None:
     """The pull request `number` as gh shows it now (pulls.one), when it merged into a branch with a plain
     name; None when gh gives no answer or another one."""
     pull = pulls.one(project, number)
-    return pull if pull and pull["state"] == "merged" and _BASE.fullmatch(pull["base"]) else None
+    return pull if pull and pull["state"] == "merged" and _plain(pull["base"]) else None
 
 
-def owed(project: Path, issue: dict) -> str:
-    """What a task marked behind (`runs.BEHIND`) is told when its agent is continued: `UPDATE_TEXT` for the
-    pull request its mark names. "" for a task with no mark, a mark that is no number, and a pull request gh
-    does not show merged into the branch the task was cut from: such a mark is not sent, and stays."""
+def owed(project: Path, issue: dict) -> tuple[str, str]:
+    """`(update, said)` for a task marked behind (`runs.BEHIND`) that is continued: `UPDATE_TEXT` for the
+    pull request its mark names, and "" to say. "" each for a task with no mark, a mark that is no number,
+    and a pull request gh does not show merged into the branch the task was cut from: such a mark is not
+    sent, and stays. When gh gives no answer at all the mark stays too, and `said` is the sentence for the
+    continuer's answer — the update could not be read and is told at the next Resume — which the log is
+    told once here."""
     mark, run = runs.marks(issue).get(runs.BEHIND, ""), runs.read(issue)
     if run is None or not _NUMBER.fullmatch(mark):
-        return ""
-    pull = _moved(project, int(mark))
-    return UPDATE_TEXT.format(number=pull["number"], base=pull["base"]) if pull and pull["base"] == run.base else ""
+        return "", ""
+    pull = pulls.one(project, int(mark))
+    if pull is None:
+        print(f"av: {issue['id']}: its update could not be read: it stays marked Behind main "
+              "and is told at the next Resume", flush=True)
+        return "", " The update it is owed could not be read; it is told at the next Resume."
+    if pull["state"] == "merged" and _plain(pull["base"]) and pull["base"] == run.base:
+        return UPDATE_TEXT.format(number=pull["number"], base=pull["base"]), ""
+    return "", ""
+
+
+def is_update(text: str) -> bool:
+    """Whether `text` is a merge's update, as a turn's prompt holds it: the request `_tell` files renders
+    its text after `comment:` (kinds.render), or the text is the update itself."""
+    return f"comment: {_UPDATE_HEAD}" in text or text.startswith(_UPDATE_HEAD)
 
 
 def _left(data: dict, merged: str, base: str) -> list[tuple[str, dict, bool]]:
     """The tasks a merge into `base` left behind, as (bead, its row, whether an agent runs it): each live task
-    of the board's `data` with a run cut from `base`, but the merged one and a plan's tickets, which their
-    drive moves. An agent runs a task this server holds one for, unless it failed, and one whose conversation
-    was handed to a terminal."""
+    of the board's `data` with a run cut from `base`, but the merged one, a task a drive holds, and a plan's
+    tickets, which their drive moves. An agent runs a task this server holds one for, unless it failed, and
+    one whose conversation was handed to a terminal."""
     by_id = {task["id"]: task for task in data["issues"]}
     left = []
     for task in data["issues"]:
         bead, run = task["id"], runs.read(task)
         if bead == merged or task.get("status") not in sweep.LIVE or run is None or run.base != base:
             continue
+        if runs.marks(task).get(runs.DRIVER) == runs.TODO_DRIVE:
+            continue  # a task a /todo drive holds is the drive's to move, whether or not a plan is above it
         epic = by_id.get(data["parents"].get(bead, ""))
         if epic and board.plan_of(epic, data):
             continue  # a plan's ticket: its drive's epic is told

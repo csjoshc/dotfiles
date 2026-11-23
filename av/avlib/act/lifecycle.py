@@ -11,7 +11,7 @@ none, is the one that reads `press._run`. A status change, a Cancel that closed 
 tell their listeners (hooks.py). A /todo plan's epic is handed to plans.py where it differs from a task:
 the worktree its Start works in, its brief, and its tickets at a Cancel. A task a merge left behind main
 (behind.py) is told so with what its agent is continued with (`_continue`). Of the act modules it imports
-behind, press, hooks, plans and sent.
+behind, handoff, press, hooks, plans and sent.
 """
 
 from __future__ import annotations
@@ -28,7 +28,7 @@ from pathlib import Path
 from typing import Any
 
 from avlib import acp, board, registry, runs
-from avlib.act import behind, hooks, plans, press, sent
+from avlib.act import behind, handoff, hooks, plans, press, sent
 from avlib.act.press import (
     FETCH_TIMEOUT,
     MISMATCH,
@@ -304,7 +304,8 @@ def _continue(project: Path, issue: dict, run: runs.Run, text: str, changed: Cal
     works in the worktree, or the resume is refused and the conversation kept, nothing new starts.
     The worktree is brought back first when it is gone. A task a merge left behind main is sent what
     it is owed (behind.owed) after `text`, or alone when there is none, and in a fresh agent's brief;
-    once its session is back the mark goes (`_caught_up`), so it is told once."""
+    once its session is back the mark goes (`_caught_up`), so it is told once. When the update could
+    not be read, behind.owed's second part is the sentence this answer joins."""
     bead = issue["id"]
     row, why = _row(run.harness or board.harness(issue))
     if row is None:
@@ -320,7 +321,7 @@ def _continue(project: Path, issue: dict, run: runs.Run, text: str, changed: Cal
         return Answer(False, f"{restored}Nothing resumed: {users}.")
     if users:
         return Answer(False, f"{restored}Nothing resumed: {_still(users, run.worktree)}: quit it there, then Resume.")
-    update = behind.owed(project, issue)
+    update, unread = behind.owed(project, issue)
     text = behind.after(text, update)
     said = "the task has no session yet"
     if run.session:
@@ -331,20 +332,20 @@ def _continue(project: Path, issue: dict, run: runs.Run, text: str, changed: Cal
             lambda session: _caught_up(project, bead, update, session, _bound(project, run, bead, session)),
         )
         if got is None:
-            return Answer(True, f"{restored}{run.harness} is taking up its conversation on {bead}.")
+            return Answer(True, f"{restored}{run.harness} is taking up its conversation on {bead}.{unread}")
         if not isinstance(got, acp.Refusal):
-            return Answer(True, f"{restored}{run.harness} continues its own conversation on {bead} ({got[1]}).")
+            return Answer(True, f"{restored}{run.harness} continues its own conversation on {bead} ({got[1]}).{unread}")
         if not got.gone:
             # A refusal that is not gone keeps the conversation and starts nothing new. The press the
             # board shows next is named: Try again when the refusal left the task failed, else Resume.
             again = "Try again" if (acp.statuses(project).get(bead) or {}).get("status") == "failed" else "Resume"
-            return Answer(False, f"{restored}Nothing resumed: {got.said}. Its conversation is kept; {again} resumes it.")
+            return Answer(False, f"{restored}Nothing resumed: {got.said}. Its conversation is kept; {again} resumes it.{unread}")
         said = got.said
     # A run exists only from a start the user pressed, trust included, so the fresh agent is trusted too.
     fresh = _launch(project, bead, run, _fresh_brief(project, issue, run, update), True, changed)
     _caught_up(project, bead, update, fresh.done, None)
     lost = f"The conversation could not be continued ({said}), so a fresh agent was briefed from the task's notes and changes instead. "
-    return Answer(fresh.done, restored + lost + fresh.said)
+    return Answer(fresh.done, restored + lost + fresh.said + unread)
 
 
 def _caught_up(project: Path, bead: str, update: str, back: object, refused: acp.Refusal | None) -> acp.Refusal | None:
@@ -431,8 +432,12 @@ def _on_origin(project: Path, branch: str) -> bool:
 def _cancel(project: Path, issue: dict, data: dict, press: _Press) -> Answer:
     """Stop the agent, close the task's open pull request, remove its worktree (kept with its files
     named when it holds any not committed), keep its branch, and close the task as cancelled. The answer
-    says the branch stays on origin only when origin has it: a branch never pushed is not there."""
+    says the branch stays on origin only when origin has it: a branch never pushed is not there. A hand-off
+    to a terminal is forgotten first, or nothing is cancelled: the task is closed last, and a look that came
+    meanwhile would take the conversation of a live task back (takeback.py)."""
     bead, run, said = press.bead, runs.read(issue), []
+    if board.handed(issue) and (refused := runs.forget(project, bead, [board.TERMINAL])):
+        return Answer(False, f"Nothing was cancelled: its hand-off to a terminal could not be forgotten ({refused.said}). Cancel tries again.")
     agent = data["agents"].get(bead)
     if run and run.session and acp.holds(run.session):
         refused = acp.stop(run.session)
@@ -537,9 +542,9 @@ def using(worktree: Path) -> list[tuple[str, int]] | str:
 
 def _using(worktree: Path) -> list[tuple[str, int]] | str:
     """The processes whose working directory is `worktree` or a directory in it, as (name, pid), this server
-    left out; or why they could not be listed. Only this user's processes can be read, which needs no root:
-    an agent av or the user started is one of them. Linux reads /proc, a Mac asks libproc what lsof's
-    `-d cwd` reads; neither starts a process. What tests replace."""
+    left out; or why they could not be listed. Each says who leads it too (handoff.Process). Only this user's
+    processes can be read, which needs no root: an agent av or the user started is one of them. Linux reads
+    /proc, a Mac asks libproc what lsof's `-d cwd` reads; neither starts a process. What tests replace."""
     root = worktree.resolve()
 
     def inside(path: str) -> bool:
@@ -553,7 +558,7 @@ def _using(worktree: Path) -> list[tuple[str, int]] | str:
                 continue
             try:
                 if inside(os.readlink(proc / "cwd")):
-                    found.append(((proc / "comm").read_text().strip(), int(proc.name)))
+                    found.append(handoff.process((proc / "comm").read_text().strip(), int(proc.name)))
             except OSError:  # gone, or another user's
                 continue
         return found
@@ -561,9 +566,9 @@ def _using(worktree: Path) -> list[tuple[str, int]] | str:
         return f"av cannot see which processes work in it on {sys.platform}"
     try:
         listed = _mac_processes()
-    except OSError as e:  # no libproc to load
+    except OSError as e:  # no libproc to load, or it listed nothing
         return f"av could not list the processes that work in it: {e}"
-    return [(name, pid) for pid, name, cwd in listed if pid != os.getpid() and inside(cwd)]
+    return [handoff.process(name, pid) for pid, name, cwd in listed if pid != os.getpid() and inside(cwd)]
 
 
 # libproc (<sys/proc_info.h>): PROC_PIDVNODEPATHINFO answers a struct proc_vnodepathinfo, whose first member is the
@@ -572,18 +577,20 @@ _VNODEPATHINFO, _VNODE_INFO, _MAXPATHLEN = 9, 152, 1024
 
 
 def _mac_processes() -> list[tuple[int, str, str]]:
-    """(pid, name, working directory) of each process libproc lets this user read: the others answer nothing."""
+    """(pid, name, working directory) of each process libproc lets this user read: the others answer nothing.
+    Raises OSError when libproc lists none at all: this process is always there, so that call failed."""
     lib = ctypes.CDLL("/usr/lib/libproc.dylib")
     lib.proc_listallpids.argtypes = [ctypes.c_void_p, ctypes.c_int]
     lib.proc_pidinfo.argtypes = [ctypes.c_int, ctypes.c_int, ctypes.c_uint64, ctypes.c_void_p, ctypes.c_int]
     lib.proc_name.argtypes = [ctypes.c_int, ctypes.c_void_p, ctypes.c_uint32]
     count = lib.proc_listallpids(None, 0)
-    pids = (ctypes.c_int * (count + 64))()  # room for processes started since
-    count = lib.proc_listallpids(pids, ctypes.sizeof(pids))
+    pids = (ctypes.c_int * (max(count, 0) + 64))()  # room for processes started since
+    if count <= 0 or not 0 < (count := lib.proc_listallpids(pids, ctypes.sizeof(pids))) < len(pids):
+        raise OSError("libproc did not return a complete process list")
     info = ctypes.create_string_buffer(2 * (_VNODE_INFO + _MAXPATHLEN))
     name = ctypes.create_string_buffer(256)
     found = []
-    for pid in pids[:max(count, 0)]:
+    for pid in pids[:count]:
         if pid <= 0 or lib.proc_pidinfo(pid, _VNODEPATHINFO, 0, info, len(info)) != len(info):
             continue
         cwd = info.raw[_VNODE_INFO:_VNODE_INFO + _MAXPATHLEN].split(b"\0", 1)[0].decode(errors="replace")

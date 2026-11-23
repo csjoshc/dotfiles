@@ -127,6 +127,14 @@ def gathered(root, monkeypatch):
 
 
 @pytest.mark.pure
+def test_append_refuses_an_original_ticket_of_the_plan(root, gathered):
+    before = snapshot(root)
+    with pytest.raises(todo.TodoError, match="already a ticket"):
+        appended(root, ticket(root, "b"))
+    assert snapshot(root) == before
+
+
+@pytest.mark.pure
 def test_append_adds_the_row_and_records_when_and_why(root, gathered):
     left_as(root, "a", "COMPLETE", Landed="abc on feature")
     path = new_ticket(root, deps="[A]")

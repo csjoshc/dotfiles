@@ -88,10 +88,14 @@ def make(project: Path, bead: str, number: int) -> Path | runs.Refusal:
     worktree = project.absolute() / runs.WORKTREES / f"review-{bead}"
     if why := _clear(project, worktree):
         return runs.Refusal(f"the review worktree an earlier review left stays at {worktree}: {why}")
-    status, said = _said(project, ["git", "fetch", "--quiet", "--no-tags", "origin", f"refs/pull/{number}/head"], FETCH_TIMEOUT)
+    status, said = _said(project, ["git", "fetch", "--porcelain", "--no-tags", "--refmap=", "origin", f"refs/pull/{number}/head"], FETCH_TIMEOUT)
     if status:
         return runs.Refusal(f"the pull request's head could not be fetched: {said}")
-    status, said = _said(project, ["git", "worktree", "add", "--detach", str(worktree), "FETCH_HEAD"])
+    # Another fetch can replace FETCH_HEAD. Use the object id this fetch actually reported.
+    fields = said.split()
+    if len(fields) != 4 or fields[3] != "FETCH_HEAD" or not pulls._COMMIT.fullmatch(fields[2]):
+        return runs.Refusal("git did not report the fetched pull request head")
+    status, said = _said(project, ["git", "worktree", "add", "--detach", str(worktree), fields[2]])
     if status:
         return runs.Refusal(f"the review worktree could not be made: {said}")
     return worktree

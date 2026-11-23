@@ -185,6 +185,7 @@ Link targets are relative to each destination where the platform supports it.
 | `freebuff/launch.py` | `~/.local/bin/freebuff-worktree` (claims a worktree, then opens Freebuff with `--cwd`) | `bootstrap.sh` / `bootstrap-wsl.sh` |
 | `bin/memory-context.sh` | `~/.local/bin/agent-memory-context` | `bootstrap.sh` |
 | `av/av.py` | `~/.local/bin/av` (markdown/HTML pages that talk back to a running agent) | `bootstrap.sh` / `bootstrap-wsl.sh` |
+| `av/av_attach.py` | `~/.local/bin/av-attach` (runs what an `av-attach://` link of the board stands for, in this machine's terminal) | `bootstrap.sh` / `bootstrap-wsl.sh` |
 | `bin/notes-store-check.sh` | `~/.local/bin/notes-store-check` | `bootstrap.sh` |
 | `bin/secrets.py` | `~/.local/bin/secrets` (describe, lint, encrypt, edit and run with the credential stores) | `bootstrap.sh` |
 | `skills/hooks/coupling.py` | `~/.local/bin/coupling` (folder coupling of any checkout: CCD, NCCD, cycles, and what a change adds) | `bootstrap.sh` / `bootstrap-wsl.sh` |
@@ -391,6 +392,20 @@ By hand, in order:
 After a change to WezTerm's chords or `herdr/bindings.json`, run `python3 utils/tools/orca_plugin.py`; `tests/terminal/orca_plugin_test.py` fails until its output is committed.
 `orca/defaults.json` is Orca's Mac shortcuts at the release it names; take it again from upstream's `src/shared/keybindings/definitions-core-*.ts` when Orca changes them.
 
+Agents can also run straight in Orca's own terminals, with no Herdr client; the shortcut preset and the plugin do not go with that.
+With the plugin on, a forwarded chord pressed in a workspace that has no Herdr terminal fails, and the preset has taken Orca's own shortcut off that chord.
+For plain terminals skip `dt setup --orca`.
+After a run, undo those two parts: `orca plugin disable local.dotfiles-herdr`, then put back the shortcut file the merge kept as `keybindings.json.pre-bootstrap.<time>`, or move the merged one aside when there was none before.
+Then set two lines by hand, under `platforms.darwin` in `~/.orca/keybindings.json`:
+
+```json
+"worktree.navigateUp": ["Mod+ArrowUp", "Mod+Shift+ArrowUp"],
+"worktree.navigateDown": ["Mod+ArrowDown", "Mod+Shift+ArrowDown"]
+```
+
+They put Orca's previous and next worktree on Cmd+Up and Cmd+Down, the chords that walk the agent list under Herdr, and keep Orca's own Cmd+Shift+Up and Cmd+Shift+Down (`PARITY.md`, "Orca (opt-in host)", the plain terminals row).
+Orca reads the file when it starts; Reload from disk, in the file menu of Settings > Shortcuts, takes an edit without a restart.
+
 ## av (agent view)
 
 `av` serves rendered markdown (`av doc`), agent-written HTML (`av page <file>`) and a running web app
@@ -400,6 +415,8 @@ Inspired by github.com/david-crespo/ah's doc/page slice, reimplemented in stdlib
 (av/); the differences and what was deliberately dropped are in `.agent-local/plan/av.md`.
 
 - Markdown rendering needs `cmark-gfm`: Brewfile on Mac, apt package lists on native Ubuntu and WSL.
+- For the av browser tests on Mac, run `uv run playwright install --only-shell chromium` from the checkout.
+  The tests need Playwright's matching Chromium headless shell, not the Chrome that `agent-browser` uses.
 - `av doc` and `av page` open the browser page and print its URL (`--in tab`, the default). `--in split`, `--in float` and `--in here` open nothing and fail with a one-line hint.
   - On the browser page, comments are drafted and sent together; the agent gets them as one message. "Send now" sends a single comment at once.
 - `av diff [<git diff args>]` renders `git diff` as a page under the repo's `.agent-local/av/` (`av diff main...`, `av diff -- --staged`); the same arguments rewrite the file, so an open page re-renders. Untracked files need `git add -N` first.
@@ -435,6 +452,7 @@ Inspired by github.com/david-crespo/ah's doc/page slice, reimplemented in stdlib
   Devin runs locally on the board (`devin acp --process-model in-process`, never `--cloud`, whose box cannot see the worktree).
   Codex trust for `.worktrees/`: codex-acp trusts each board session's folder in memory. When `~/.codex/config.toml` does not trust the repository, the board asks first with Trust and start, whose press is the consent; that file is never written.
   Copy attach command needs no terminal setup: the panel puts `(cd '<worktree>' && <the harness's resume command>)` on the clipboard, to paste in any terminal. The subshell keeps the shell it is pasted in out of the worktree after the TUI quits, so the clean-up after Merge does not keep the worktree for that shell.
+- The av-attach link handler (`dt up av-client`, `av/attach_setup.py`): what makes this machine open an `av-attach://` link with the helper linked as `~/.local/bin/av-attach`.
 - `skills/av/SKILL.md` tells an agent in any harness when to open a page and how to answer its requests, and lists the limits of pages and of the app view.
 - The av server restarts itself onto changed code: about a second after `av/av.py` or a file of `av/avlib/` changes on disk (a pull, an edit), and once no request is in flight (a step, a merge with its passkey wait and clean-up, any API call, or an agent's turn; an open page's event stream and a request forwarded to an app do not count), it starts a process running the new code on its own three listening sockets and exits when that one says it serves, so no request is refused; open pages reconnect and reload.
   The new process reattaches the board agents the old one ran: it continues each conversation with no new message, so their tasks look as they did.
@@ -450,6 +468,7 @@ Inspired by github.com/david-crespo/ah's doc/page slice, reimplemented in stdlib
 - Board: `av board` renders the tracker as a live page (a watcher rewrites `.agent-local/av/board/index.html` on `bd` changes, which av's dir-mtime reload picks up); `c`-pick a card comments on that bead. It draws the dependency order as a graph, lists the tasks in that order with a tab per live parent, and links a bead's `spec_id` ticket file as a page beside it.
   Each task shows one state (Ready, Starting, Waiting on X, Held by X, Working, Needs you, Failed, Stopped, In review, Done, Cancelled) and only the actions that state allows, each beside what it changes; `skills/av/SKILL.md` ("Open the beads board") describes them, the agent each started task runs and the harnesses it can run.
   An agent that works on a bead outside the board keeps using `bd` itself (`skills/av/SKILL.md`: claim, note, close); no hook writes a bead.
+  `av tb` lists the repository's live tasks and takes one over for the agent session it runs in (`skills/av/SKILL.md`).
   The step buttons that claimed, closed and unclaimed a bead are gone, and so is the macOS `osascript` merge dialog.
   Start runs the task's agent in the background over ACP, in its own worktree (`.worktrees/<id>`, branch `task/<id>`), with the run recorded in the bead's metadata; while the agent runs, the server touches the bead once an hour so the stale-claim sweep never releases it. Every write the server makes goes through `av/avlib/act/`.
   Merge needs the panel's Confirm and then the owner's passkey (WebAuthn with user verification, in Chrome), in a small window on `http://localhost:<shell port>`; register it before any agent runs, from the first Confirm, and it serves every board. After a merge the server ends the agent, removes the worktree and both branches, and fast-forwards the primary checkout (the first `git worktree list` names) with one `git pull --ff-only --no-rebase` only when that checkout is on the default branch (`origin/HEAD`, else `main`), the pull request merged into that branch, and no tracked file has a change; the panel names whatever it left.

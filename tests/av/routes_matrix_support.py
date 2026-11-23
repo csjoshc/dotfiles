@@ -364,5 +364,3 @@ class World:
                 failures.append(f"{what}: {why}")
                 before = self.state()  # what it changed is not the next case's doing
         return failures
-
-

@@ -78,6 +78,6 @@ A later build would need these.
 ## Where this skill differs
 
 - Calls only: no read-along.
-- Answers are plain text in the `av` panel, beside the note.
-- No drawings or charts.
+- An answer is sent with `av thought`, and `av` keeps it in a file beside the note; in the chat or the plain side panel it is plain text.
+- A sketch is part of its answer, not a second request, and there is no Mermaid diagram.
 - Not built: the `riddle` voice, web lookup, speech, images.
