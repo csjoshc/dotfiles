@@ -13,7 +13,7 @@ import json
 import shutil
 
 import pytest
-from browser_test import wait_for
+from browser_support import wait_for
 from ui_box_test import chord
 
 pytestmark = [

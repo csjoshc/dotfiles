@@ -329,7 +329,7 @@ def test_a_late_answer_keeps_what_came_after_it(riddle):
     riddle.page("click", SEND)
     riddle.wait("typeof window.release === 'function'", "the turn to be posted")
     under_way = one(riddle, SEND, "[part.disabled, part.getAttribute('aria-busy'), part.textContent]")
-    assert under_way == [True, "true", "Sending…"]
+    assert under_way == [False, "true", "Sending…"]
 
     # The field is the owner's while the turn is under way, and the agent may speak meanwhile.
     add(riddle, "Third, typed while the turn was out")

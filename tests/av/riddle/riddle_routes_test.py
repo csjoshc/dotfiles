@@ -479,6 +479,8 @@ def test_the_shell_hands_the_doc_event_on():
     # The listener draws through the shell's redraw, which doc editing gave a function of its own.
     [redraw] = re.findall(r'^const redraw = \(doc, html, kept\) => \{$.*?^\};$', SHELL, flags=re.M | re.S)
     [listener] = re.findall(r'^es\.addEventListener\("doc",.*?^\}\);$', SHELL, flags=re.M | re.S)
+    # The listener draws with the shell's `redraw`, which doc editing added beside it.
+    [redraw] = re.findall(r"^const redraw = \(doc, html, kept\) => \{$.*?^\};$", SHELL, flags=re.M | re.S)
     new = "<p>the new text</p>"
     shown = [{"id": 1, "lines": "10", "here": True}]
     payload = {"html": new, "layout": "riddle", "thoughts": shown, "thoughtsRev": "9f"}

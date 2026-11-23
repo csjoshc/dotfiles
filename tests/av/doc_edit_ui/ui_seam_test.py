@@ -7,7 +7,7 @@ client listening on `document`."""
 import shutil
 
 import pytest
-from browser_test import comment_mode, comment_on, wait_for
+from browser_support import comment_mode, comment_on, wait_for
 from ui_box_test import ITEM, listed, open_box
 
 pytestmark = [

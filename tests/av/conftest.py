@@ -158,7 +158,7 @@ AV = Path(__file__).resolve().parents[2] / "av/av.py"
 @pytest.fixture()
 def av_server(tmp_path, held_ports):
     """An av server started for this test on its own ports and state directory: restart() stops it and
-    starts it again on the same state and ports."""
+    starts it again on the same state and ports, and stop() and start() do each half alone."""
     import subprocess
     import sys
     from types import SimpleNamespace
@@ -199,7 +199,7 @@ def av_server(tmp_path, held_ports):
 
     try:
         start()
-        yield SimpleNamespace(restart=restart)
+        yield SimpleNamespace(restart=restart, stop=stop, start=start)
     finally:
         stop()
 

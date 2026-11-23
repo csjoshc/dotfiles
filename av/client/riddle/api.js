@@ -54,7 +54,9 @@ export function api(base, fetch) {
       try {
         const answer = await fetch(`${base}/export?thoughts=${withThoughts ? 1 : 0}`, limited());
         const text = await answer.text();
-        return answer.status === 200 ? { ok: true, text } : { ok: false, kind: "invalid", said: text.trim() };
+        if (answer.status === 200) return { ok: true, text };
+        // A refusal is a 4xx with av's sentence, as for `ask`; a server error's page is no sentence.
+        return answer.status >= 400 && answer.status < 500 && text.trim() ? { ok: false, kind: "invalid", said: text.trim() } : UNANSWERED;
       } catch {
         return UNANSWERED;
       }
@@ -62,4 +64,26 @@ export function api(base, fetch) {
     exportUrl: (withThoughts) => `${base}/export?thoughts=${withThoughts ? 1 : 0}`,
     drawingUrl: (src) => `${base}/${src}`,
   };
+}
+
+/**
+ * `api` with its requests that read or change the thoughts (`thoughts`, `turn`, `press`) sent one at
+ * a time, and each answer carrying `gen`: what `now()` said as its request went out. Two answers
+ * begun at one `gen` cannot be ordered by the store (state.js, `answered`); one at a time, they come
+ * in the order the server handled them. The next request goes out a step after an answer resolves,
+ * so the caller that awaited it has handed it to the store first. An export reads no thought, and
+ * waits for none.
+ */
+export function inTurn(api, now) {
+  let last = Promise.resolve();
+  const queued = (ask) => (...args) => {
+    const asked = last.then(() => {
+      const gen = now();
+      return ask(...args).then((answer) => ({ ...answer, gen }));
+    });
+    // Settled a step after the answer, so the caller's own await of it runs in between.
+    last = asked.then(() => undefined, () => undefined);
+    return asked;
+  };
+  return { ...api, thoughts: queued(api.thoughts), turn: queued(api.turn), press: queued(api.press) };
 }

@@ -38,7 +38,7 @@ export default {
   // clone it runs a unit in. Nothing is denied: no server listens in a test run.
   server: { fs: { deny: [] } },
   test: {
-    include: ["web/src/riddle/**/*.test.jsx"],
+    include: ["web/src/**/*.test.jsx"],
     environment: "happy-dom",
     globals: true,
     setupFiles: [join(web, "src/riddle/test-setup.js")],

@@ -36,7 +36,6 @@ SOURCES = ("av/avlib/**/*.py", "av/client/**/*", "av/web/src/**/*")
 ALLOWED = {
     ("av/avlib/pages.py", "rgba(0,0,0,.22)"): "the comment box's shadow: black at an alpha, which no role of the palette is",
     ("av/web/src/components/FilterBar.css", "--anchor-width"): "the component library sets the variable at run time",
-    ("av/web/src/riddle/Menu.test.jsx", "red"): "a note's own <style> the menu's test checks is left out of a passage",
 }
 # The scale is on the root of the shell's page, and of no other. These hold the styles drawn there: the module
 # that writes the shell's stylesheet, the scripts its page loads and the web features it mounts. Any other

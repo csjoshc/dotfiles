@@ -13,10 +13,10 @@ export function el(tag, props = {}, children = []) {
   return node;
 }
 
-// Hear `type` on `target`. The answer takes the listener off.
-export function on(target, type, handler) {
-  target.addEventListener(type, handler);
-  return () => target.removeEventListener(type, handler);
+// Hear `type` on `target`, under `options` when given. The answer takes the listener off.
+export function on(target, type, handler, options) {
+  target.addEventListener(type, handler, options);
+  return () => target.removeEventListener(type, handler, options);
 }
 
 // Call `draw` with what `select` answers of the state each time it answers another value than the

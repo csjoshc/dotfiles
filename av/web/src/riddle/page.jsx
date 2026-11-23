@@ -4,7 +4,7 @@ import { createContext, useContext, useSyncExternalStore } from "react";
 
 export const Page = createContext(null);
 
-/** {store, api, limits, key, keptText}: the page's store, its requests, av's caps, its storage key, the field's kept text. */
+/** {store, api, limits, storage, key, keptText}: the page's store, its requests, av's caps, the browser's storage (or null), its storage key, the field's kept text. */
 export function usePage() {
   return useContext(Page);
 }
@@ -13,6 +13,18 @@ export function usePage() {
 export function useRiddle() {
   const { store } = usePage();
   return useSyncExternalStore(store.listen, store.get);
+}
+
+/**
+ * The browser's storage, or null when it refuses the page: with site data blocked, reading
+ * `localStorage` itself throws, before drafts.js can catch anything.
+ */
+export function heldStorage() {
+  try {
+    return localStorage;
+  } catch {
+    return null;
+  }
 }
 
 // What one view asks of another without importing it: a card asks for its passage to be shown, and

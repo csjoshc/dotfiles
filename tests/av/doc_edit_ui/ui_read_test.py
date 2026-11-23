@@ -13,7 +13,7 @@ import urllib.parse
 
 import pytest
 from avlib import deliver
-from browser_test import wait_for
+from browser_support import wait_for
 
 pytestmark = [
     pytest.mark.e2e,

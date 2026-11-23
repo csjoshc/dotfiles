@@ -16,7 +16,7 @@ import urllib.parse
 
 import fixture_upstream
 import pytest
-from browser_test import add_comment, click_at, comment_mode, wait_for
+from browser_support import add_comment, click_at, comment_mode, wait_for
 from controls_support import each_view, readable
 
 pytestmark = [

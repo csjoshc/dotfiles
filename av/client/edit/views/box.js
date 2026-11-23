@@ -331,6 +331,14 @@ export function mount(store, io) {
   // Input inside the box is the box's own: the shell and the other views hear none of it, so no
   // click or selection here is a comment, and no key here is a key of the page.
   for (const type of ["click", "mouseup", "mouseover"]) on(box, type, (event) => event.stopPropagation());
+  // A drag that starts in the box and is let go outside it, or crosses it, selects the box's own
+  // words with the doc's: the release is the box's too, and is stopped before the shell hears it.
+  const offPage = on(page, "mouseup", (event) => {
+    const selection = page.getSelection();
+    if (box.isConnected && selection !== null && !selection.isCollapsed && selection.getRangeAt(0).intersectsNode(box)) {
+      event.stopPropagation();
+    }
+  }, true);
   on(box, "keydown", (event) => {
     event.stopPropagation();
     const press = {
@@ -349,12 +357,20 @@ export function mount(store, io) {
     store.dispatch(store.actions[sends]());
   });
 
-  watch(store, (state) => state.block, () => draw());
-  watch(store, (state) => state.file, () => draw());
+  const endBlock = watch(store, (state) => state.block, () => draw());
+  const endFile = watch(store, (state) => state.file, () => draw());
   // The box takes its place as the shell asks for it. One left out of it all the same, displaced
   // by a draw or out of the page, is seen here, in the doc itself: the store may hear of nothing.
-  new MutationObserver(() => {
+  const observer = new MutationObserver(() => {
     if (box.dataset.stands !== undefined && (displaced || !box.isConnected)) draw();
-  }).observe(root, { childList: true });
+  });
+  observer.observe(root, { childList: true });
   draw();
+  // Everything the mount put on what outlives it — the page, the store, the doc — is taken off.
+  return () => {
+    offPage();
+    observer.disconnect();
+    endBlock();
+    endFile();
+  };
 }

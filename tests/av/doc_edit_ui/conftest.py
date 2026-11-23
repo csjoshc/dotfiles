@@ -1,7 +1,8 @@
 """The fixtures every browser test of a doc's editing shares.
 
-The server, the page driver and the comment helpers come from `tests/av/browser_test.py`, imported
-here until another plan moves them. Four fixtures are added:
+The server (`av_server`, `show`) and the agent-browser page driver (`page`) are the ones of
+`tests/av/conftest.py`, and the plain helpers come from `tests/av/browser_support.py`:
+`browser_test.py` drives Playwright with fixtures of its own. Four fixtures are added:
 
 - `doc`: the path of `plan.md` under the test's `tmp_path`, its page open in the test's browser.
   Its text is front matter on lines 1 to 3, a heading on line 4, a paragraph on lines 6 and 7 and
@@ -23,18 +24,8 @@ import hashlib
 import os
 from pathlib import Path
 
-import browser_test
 import pytest
-from browser_test import wait_for
-
-# The fixtures (av_server, show, page) and helpers of browser_test, re-exported to this
-# directory's tests until another plan moves them.
-av_server = browser_test.av_server
-comment_mode = browser_test.comment_mode
-drag = browser_test.drag
-page = browser_test.page
-send_drafts = browser_test.send_drafts
-show = browser_test.show
+from browser_support import wait_for
 
 # The text of the doc on disk: the file of the comments-on-a-doc tests, so a test points at a
 # block on lines 6 and 7 or one on line 9 without writing a file of its own.
