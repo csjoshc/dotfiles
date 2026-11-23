@@ -324,6 +324,8 @@ def test_a_board_with_no_repo_says_how_to_add_one(board_at, seeded):
 
 def test_an_edited_address_moves_the_board_without_a_reload(board_at):
     page, _ = board_at()
+    # The List virtualises its rows: a window shorter than the table draws only the rows in view.
+    page("set", "viewport", "1600", "1600")
     tasks = _tasks()
     _loaded(page, tasks)
     _js(page, "window.avStayed = 'yes'")
@@ -408,6 +410,8 @@ def test_back_closes_the_drawer(board_at):
 
 def test_back_returns_to_the_last_view(board_at):
     page, _ = board_at()
+    # The List virtualises its rows: a window shorter than the table draws only the rows in view.
+    page("set", "viewport", "1600", "1600")
     tasks = _tasks()
     _loaded(page, tasks)
     board_address = page("get", "url")["url"]

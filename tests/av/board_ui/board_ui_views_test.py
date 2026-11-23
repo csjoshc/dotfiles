@@ -207,15 +207,20 @@ def test_a_list_row_opens_the_drawer(board_at):
 
 def test_the_list_names_its_columns_and_orders_its_rows(board_at):
     page, _seed = board_at("view=list")
+    # The List virtualises its rows: a window shorter than the table draws only the rows in view.
+    page("set", "viewport", "1600", "1600")
     wait_for(lambda: _in_page(page, "list-table"), "the list table to draw")
     heads = [name.lower() for name in ("state", "id", "title", "repo", "epic", "agent", "last activity")]
     text = _js(page, "document.getElementById('list-table').querySelector('thead').textContent.toLowerCase()")
     for name in heads:
         assert name in text, name
     expected = [f"row-{view['short']}" for view in _ordered(_tasks())]
-    drawn = _js(page, "[...document.querySelectorAll('[id^=\"row-\"]')].map((el) => el.id)")
-    assert drawn == expected[: len(drawn)]
-    assert len(drawn) == len(expected)
+    rows = "[...document.querySelectorAll('[id^=\"row-\"]')].map((el) => el.id)"
+    drawn = wait_for(
+        lambda: _js(page, rows) if len(_js(page, rows)) == len(expected) else None,
+        "every row to draw",
+    )
+    assert drawn == expected
 
 
 def test_the_list_shares_the_boards_selection(board_at):
@@ -347,6 +352,8 @@ def test_every_state_pill_reads(board_at):
     """Every state's pill in the List keeps its text at 4.5:1 on the table's ground, in both
     themes."""
     page, _seed = board_at("view=list")
+    # The List virtualises its rows: a window shorter than the table draws only the rows in view.
+    page("set", "viewport", "1600", "1600")
     wait_for(lambda: _in_page(page, "list-table"), "the list table to draw")
     states = {
         "ready", "starting", "waiting", "held", "working", "needs_you", "failed", "stopped",
