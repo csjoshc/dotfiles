@@ -1202,7 +1202,8 @@ def test_in_normal_use_a_click_the_page_reports_by_itself_opens_no_comment_box(p
 def test_in_normal_use_a_selection_the_page_reports_opens_no_box_and_keys_file_nothing(page, app):
     # A selection is a comment only while the Comment toggle is on. With it off a page that says one was made
     # opens nothing, and the keyboard stays with the app the user is typing in.
-    subject = app({"/": (*field_that_tells(SAID_OF_A_SELECTION), line(1, "Name"))})
+    keys = shows(2, 'document.querySelector("input").onkeydown = event => { state.textContent += event.key }')
+    subject = app({"/": (*field_that_tells(SAID_OF_A_SELECTION), line(1, "Name"), *keys)})
     assert wait_for(lambda: passage_on(page, 1), "the app to report a selection") == "Name"
     assert not picking(page)
     arrived = told(page, "selected")
@@ -1210,7 +1211,8 @@ def test_in_normal_use_a_selection_the_page_reports_opens_no_box_and_keys_file_n
     wait_for(lambda: arrived() == 1, "the page's report to arrive")
     assert stays_closed(page)
     # What the user goes on to type is the app's: no key presses a button of the shell.
-    page.keyboard.insert_text("ada")
+    page.keyboard.type("ada")
+    expect(page.frame_locator(".av-frame").locator("#state")).to_have_text("ada")
     for key in ("Tab", "Tab", "Enter"):
         page.keyboard.press(key)
     assert wait_for(lambda: threads.Thread(subject).requests, "a request", seconds=1.5, fail=False) is None
