@@ -147,7 +147,7 @@ def test_while_a_slow_answer_is_out_send_waits_and_the_field_is_still_the_owners
     riddle.page("click", SEND)
     # The server took the turn and told the page over its stream: the message shows before its answer is in.
     riddle.wait(f"window.held === 1 && {SHOWN} === 1", "the turn to be posted and heard of")
-    assert each(riddle, SEND, "[part.textContent, part.disabled, part.getAttribute('aria-busy')]") == [["Sending…", True, "true"]]
+    assert each(riddle, SEND, "[part.textContent, part.disabled, part.getAttribute('aria-busy')]") == [["Sending…", False, "true"]]
     assert listed(riddle) == [] and cards(riddle) == [["You: First"]]
 
     # A press on the button, and the keys that send, while the turn is out: neither posts a second one.

@@ -160,7 +160,7 @@ def send(riddle: Page, filed: int) -> None:
     rows = len(drafts(riddle))
     assert riddle.js(f"document.querySelector({json.dumps(SEND)}).textContent") == (f"Send {rows}" if rows else "Send")
     riddle.page("click", SEND)
-    answered = f'!document.querySelector({json.dumps(SEND)}).disabled && document.querySelector("#rd-bar [role=status]").textContent.includes(" {filed}.")'
+    answered = f'document.querySelector({json.dumps(SEND)}).getAttribute("aria-busy") !== "true" && document.querySelector("#rd-bar [role=status]").textContent.includes(" {filed}.")'
     riddle.wait(answered, "the turn to be answered")
 
 

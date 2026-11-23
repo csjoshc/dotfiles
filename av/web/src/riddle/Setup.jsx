@@ -105,10 +105,10 @@ function Export() {
         <Menu.Positioner className="rd-export-place" positionMethod="fixed" side="bottom" align="end" sideOffset={4}>
           {/* The open menu has the keyboard: a key pressed in it is no shortcut of the page's. */}
           <Menu.Popup className="rd-export-menu" onKeyDown={(event) => event.stopPropagation()}>
-            <Menu.Item className="rd-export-item" onClick={() => copy(false)}>{COPY}</Menu.Item>
-            <Menu.Item className="rd-export-item" onClick={() => copy(true)}>{COPY_ALL}</Menu.Item>
-            <Menu.LinkItem className="rd-export-item" href={api.exportUrl(false)} download closeOnClick>{DOWNLOAD}</Menu.LinkItem>
-            <Menu.LinkItem className="rd-export-item" href={api.exportUrl(true)} download closeOnClick>{DOWNLOAD_ALL}</Menu.LinkItem>
+            <Menu.Item className="av-button rd-export-item" onClick={() => copy(false)}>{COPY}</Menu.Item>
+            <Menu.Item className="av-button rd-export-item" onClick={() => copy(true)}>{COPY_ALL}</Menu.Item>
+            <Menu.LinkItem className="av-button rd-export-item" href={api.exportUrl(false)} download closeOnClick>{DOWNLOAD}</Menu.LinkItem>
+            <Menu.LinkItem className="av-button rd-export-item" href={api.exportUrl(true)} download closeOnClick>{DOWNLOAD_ALL}</Menu.LinkItem>
           </Menu.Popup>
         </Menu.Positioner>
       </Menu.Portal>

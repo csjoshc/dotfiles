@@ -28,6 +28,15 @@ PRIMARY = {
     "--type-small": ("11px", "font-size"),
     "--space-3": ("5px", "padding-left"),
 }
+# The outlined button, as a menu's item is drawn: the page's ground and ink, a quiet border.
+BUTTON = {
+    "--bg": ("rgb(1, 2, 3)", "background-color"),
+    "--fg": ("rgb(4, 5, 6)", "color"),
+    "--s0": ("rgb(7, 8, 9)", "border-top-color"),
+    "--radius-2": ("3px", "border-top-left-radius"),
+    "--type-small": ("11px", "font-size"),
+    "--space-3": ("5px", "padding-left"),
+}
 FIELD = {
     "--bg": ("rgb(1, 2, 3)", "background-color"),
     "--fg": ("rgb(4, 5, 6)", "color"),

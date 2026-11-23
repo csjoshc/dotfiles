@@ -198,7 +198,7 @@ export function Bar() {
   // One turn of every draft there is now. The ids go with it, so a turn that was refused or got no
   // answer is sent again under the same ids and the server files nothing twice.
   const send = async () => {
-    // Asked of the store, not of what is drawn: a second press lands before the button is drawn disabled.
+    // Busy, Send stays pressable: the store says a turn is under way, and the press asks nothing more.
     if (store.get().sending) return;
     const kept = add();
     if (kept === REFUSED) return;
@@ -217,8 +217,8 @@ export function Bar() {
     else store.send({ type: "unanswered", ids });
   };
 
-  // A press on a control of the bar leaves focus in the field, where the next words go. Send is
-  // disabled while its turn is under way, and a removed control is gone: focus would be nowhere.
+  // A press on a control of the bar leaves focus in the field, where the next words go. A removed
+  // control is gone: focus would be nowhere. Send under way is busy, not disabled, and takes no press.
   const toField = () => field.current.focus();
 
   const remove = (id, event) => {
@@ -308,7 +308,6 @@ export function Bar() {
           type="button"
           className="av-button rd-bar-send"
           data-variant="primary"
-          disabled={state.sending}
           aria-busy={state.sending}
           onClick={() => {
             send();

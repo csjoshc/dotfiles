@@ -7,16 +7,32 @@ the root, `shows_keyboard_focus` and `readable`, in each view `each_view` gives.
 
 import json
 import shutil
+import sys
 import urllib.parse
 from pathlib import Path
 
 import pytest
 from avlib import board, deliver, threads
 from browser_support import AGENT_BROWSER, comment_mode, comment_on_row, html_page, line, wait_for
-from controls_support import FIELD, FOCUS, PRIMARY, REFUSAL, STATUS, each_view, follows, readable, shows_keyboard_focus
+from controls_support import (
+    BUTTON,
+    FIELD,
+    FOCUS,
+    PRIMARY,
+    REFUSAL,
+    STATUS,
+    VIEWS,
+    each_view,
+    follows,
+    readable,
+    shows_keyboard_focus,
+)
 from opened import open_page
 from server_support import own_host
 
+# The riddle page's fixtures (its built client, a riddle note in the browser) live with its tests.
+sys.path.insert(0, str(Path(__file__).parent / "riddle"))
+pytest_plugins = ("riddle_browser_support",)
 pytestmark = [pytest.mark.e2e, pytest.mark.skipif(not AGENT_BROWSER, reason="missing: agent-browser")]
 MARCH, APRIL = 1, 2
 
@@ -327,3 +343,22 @@ def test_the_board_page_inherits_the_scale(page, board_page):
     assert seen["declaredBy"] == ["the shell's"]
     # So where the board is drawn they compute to the shell's own values, written out here.
     assert seen["computed"] == {"--space-2": "0.5rem", "--radius-2": "0.5rem", "--type-body": "0.875rem"}
+
+
+RIDDLE_SEND = "#rd-bar .rd-bar-send"
+RIDDLE_ITEM = "[role=menu] .rd-export-item"  # the first item of the open Export menu, the riddle page's popup
+
+
+def test_the_riddle_pages_send_and_export_menu_take_their_look_from_the_roots_tokens(riddle):
+    riddle.open()
+    riddle.wait('!!document.querySelector("#rd-setup button")', "the setup bar to be drawn")
+    for theme, width in VIEWS:
+        riddle.page("set", "media", theme)
+        riddle.page("set", "viewport", str(width), "800")
+        view = f"in {theme} at {width}px"
+        follows(riddle.page, RIDDLE_SEND, PRIMARY, view)
+        riddle.page("find", "role", "button", "click", "--name", "Export", "--exact")
+        riddle.wait(f"!!document.querySelector({json.dumps(RIDDLE_ITEM)})", "the Export menu to open")
+        follows(riddle.page, RIDDLE_ITEM, BUTTON, view)
+        riddle.page("press", "Escape")
+        riddle.wait(f"!document.querySelector({json.dumps(RIDDLE_ITEM)})", "the Export menu to close")

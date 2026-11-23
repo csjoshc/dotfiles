@@ -269,7 +269,7 @@ describe("a call from the menu", () => {
     // `display: inline` is written out: no stylesheet says here that an em is a piece of a line.
     const note = [
       '<p data-sourcepos="1:1-1:9">Start un<em style="display: inline">believ</em>able',
-      '<style>.x { color: red }</style><script>var x = 1</script><span style="display: none">gone</span>',
+      '<style>.x { margin: 0 }</style><script>var x = 1</script><span style="display: none">gone</span>',
       '<span style="visibility: hidden">unseen</span><template>mould</template> speed.</p>',
       '<details><summary data-sourcepos="2:1-2:9">More</summary>folded away</details><p data-sourcepos="3:1-3:4">End.</p>',
     ].join("");
