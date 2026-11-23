@@ -422,7 +422,7 @@ def listen(inherited: Sequence[int] = ()) -> list[ThreadingHTTPServer]:
 
 
 def serve(inherited: Sequence[int] = (), serving: Callable[[], None] = lambda: None) -> None:
-    """Serve until stopped, or until a restart handed over. `serving` is called once the listeners answer.
+    """Serve until stopped, or until a restart handed over. `serving` is called once the listeners are bound, before they answer.
     Leaving ends every agent this process holds; a handover leaves them to the next process (`leave`)."""
     acp.host()
     # The board page's listeners: every agent's activity entries, and the diff of every look. A
@@ -432,9 +432,12 @@ def serve(inherited: Sequence[int] = (), serving: Callable[[], None] = lambda: N
     acp.listen(board_events.activity)
     act.hooks.LOOKED.append(board_events.looked)
     act.hooks.LOOKED.append(board_posts.looked)
-    for s in listen(inherited):
-        threading.Thread(target=s.serve_forever, daemon=True).start()
+    listeners = listen(inherited)
+    # Told before any listener answers: it writes server.pid, which a caller that saw /health then reads.
+    # A connection made meanwhile waits in the bound socket's backlog.
     serving()
+    for s in listeners:
+        threading.Thread(target=s.serve_forever, daemon=True).start()
     # Taken over from a process that is still leaving: its record of the agents comes within its patience.
     threading.Thread(target=reattach_agents, args=(restart.PATIENCE if inherited else 0.0,), daemon=True).start()
     threading.Thread(target=watch_loop, daemon=True).start()
