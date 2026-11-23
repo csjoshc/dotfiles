@@ -21,7 +21,7 @@ from act_support import owners_passkey
 from avlib import content, core, passkey
 from avlib.routes import common
 from fixture_upstream import Upstream
-from routes_matrix_specs import SPECS, Route, _named, dispatchers, fields_read, routes, spec_of
+from routes_matrix_specs import SPECS, Route, _named, _table, dispatchers, fields_read, routes, spec_of
 from routes_matrix_support import Request, World, ask, wrong
 
 pytestmark = pytest.mark.pure
@@ -100,6 +100,16 @@ def _suffixed(rest: str) -> str:
 def test_the_matrix_reads_a_route_matched_by_its_end():
     # A route matched by `endswith` was answered and the matrix stayed green: it must be named too.
     assert _named(_suffixed, "rest") == ["/among", "/equal", "/prefix/", "/suffix"]
+
+
+def _tabled(path: str) -> str:
+    calls = {"/one": str, "/two": str}
+    return "a call" if path in calls else "not found"
+
+
+def test_the_matrix_reads_a_route_looked_up_in_a_table():
+    # The API's posts moved into a table its dispatcher looks the path up in, and three left the matrix unseen.
+    assert _table(_tabled, "calls") == ["/one", "/two"]
 
 
 @each(ROUTES)
@@ -202,8 +212,8 @@ def under_another_host(world: World, route: Route, request: Request, page: str =
         return [(what, _as_if_from(request, host), (403, 404)) for what, host in hosts.items()]
     page = page or spec_of(route).page
     hosts["another page's hostname"] = world.host_of("app" if page == "report" else "report")
-    if page == "doc":
-        hosts["the doc's own id as a hostname"] = f"{world.doc.partition('.')[0]}.localhost:{port}"
+    if world.host_of(page) == world.host_of("doc"):
+        hosts["the doc's own id as a hostname"] = f"{getattr(world, page).partition('.')[0]}.localhost:{port}"
     else:
         hosts["127.0.0.1, where a page was before it had a hostname"] = world.host_of("doc")
     cases = [(what, _as_if_from(request, host), (403,)) for what, host in hosts.items()]
@@ -419,6 +429,13 @@ def test_a_query_that_names_nothing_reads_nothing(world, route):
         why = wrong(ask(asked), *statuses, shows=(world.filed, world.ready, world.running)) or world.changed_since(before)
         failures += [f"{what}: {why}"] if why else []
     assert not failures, "\n".join(failures)
+
+
+def test_a_docs_source_is_read_by_its_pages_own_shell_alone(world):
+    # A GET carries no Origin and no body: what the browser says of the request's site is the source's guard.
+    request = world.valid(Route("shell", "GET", "/source"))
+    sites = {"no Sec-Fetch-Site": None, "a same-site read": "same-site", "a cross-site read": "cross-site", "a read no page made": "none"}
+    assert refused(world, [(what, request.but({"Sec-Fetch-Site": site}), (403,)) for what, site in sites.items()])
 
 
 def test_what_the_passkey_window_posts_is_checked_by_the_post_that_waits_on_it(world):

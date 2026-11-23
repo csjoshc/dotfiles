@@ -23,8 +23,9 @@ from typing import Any
 
 import pytest
 from act_support import HEAD, NOW, Host, Tracker, opened, owners_passkey
-from avlib import act, board, core, deliver, passkey, proxy, pulls, render
-from avlib.routes import board_web, common
+from avlib import act, board, core, deliver, edit, passkey, proxy, pulls, render
+from avlib.riddle import acts
+from avlib.routes import board_web, common, riddle_web
 from fake_bd import FakeBd
 from fixture_upstream import Answer, Upstream
 from opened import open_page
@@ -150,9 +151,9 @@ DIFF = "diff --git a/parser.py b/parser.py\n--- a/parser.py\n+++ b/parser.py\n@@
 
 
 class World:
-    """The test's own server with a page of every kind open: a markdown doc (`doc`), an HTML page with a file
-    beside it (`report`), an app (`app`), a repo's own board (`repo`) and the one board (`hub`), each the
-    page's signed id. The repo's tracker is in memory with a task no one started (`ready`), one with a ticket
+    """The test's own server with a page of every kind open: a markdown doc (`doc`), a riddle note with one
+    thought (`note`), an HTML page with a file beside it (`report`), an app (`app`), a repo's own board
+    (`repo`) and the one board (`hub`), each the page's signed id. The repo's tracker is in memory with a task no one started (`ready`), one with a ticket
     file (`ticketed`) and one an agent runs (`running`); its agents, worktrees, git and gh are act_support's
     Host. `state` is everything a request could change, and `changed_since` what differs from an earlier one."""
 
@@ -209,14 +210,23 @@ class World:
         (self.tmp / "outside.txt").write_text("outside every page's directory")
         dist = self.tmp / "dist"
         (dist / ".vite").mkdir(parents=True)
-        entry = {board_web.ENTRY: {"file": "assets/main.js", "css": [], "isEntry": True}}
+        entry = {
+            board_web.ENTRY: {"file": "assets/main.js", "css": [], "isEntry": True},
+            riddle_web.ENTRY: {"file": "assets/riddle.js", "css": [], "isEntry": True},
+        }
         (dist / ".vite" / "manifest.json").write_text(json.dumps(entry))
         (dist / "assets").mkdir()
         (dist / "assets" / "main.js").write_text('console.log("board")')
+        (dist / "assets" / "riddle.js").write_text('console.log("riddle")')
         (dist / "stamp").write_text("the-builds-stamp\n")
         self.monkeypatch.setenv("AV_WEB_DIST", str(dist))
         self.upstream.answers["/"] = Answer(headers=[("Content-Type", "text/html")], body=b"<p>The app.</p>")
-        self.doc, self.report = open_page(self.plan), open_page(site / "report.html")
+        # A riddle note with one thought on the whole note.
+        self.noted = self.tmp / "notes" / "note.md"
+        self.noted.parent.mkdir()
+        self.noted.write_text("---\nriddle:\n---\n\n# Search\n\nThe new search is faster.\n")
+        acts.say(self.noted, {"text": "Faster at the tail?"})
+        self.doc, self.report, self.note = open_page(self.plan), open_page(site / "report.html"), open_page(self.noted)
         self.app = open_app(self.api, self.shop, self.origin)["id"]
         self.repo = open_page(board_page(self.project))
         self.key = self.repo.partition(".")[0]
@@ -234,6 +244,10 @@ class World:
         bead = self.tracker.bd.create("A task that was stopped")
         assert act.step(self.project, "start", bead).done and act.step(self.project, "stop", bead).done
         return bead
+
+    def rev(self) -> str:
+        """The revision of the doc's file, as its page drew it."""
+        return edit.read(self.plan)["rev"]
 
     def edited(self) -> str:
         """The running task, with git answering as for a worktree that holds one change."""
@@ -275,8 +289,9 @@ class World:
     # Requests.
 
     def host_of(self, page: str) -> str:
-        """The Host a page's shell answers under: 127.0.0.1 for the doc, the page's own hostname for any other."""
-        name = core.HOST if page == "doc" else f"{getattr(self, page).partition('.')[0]}.localhost"
+        """The Host a page's shell answers under: 127.0.0.1 for a markdown doc (the doc, the note), the page's own
+        hostname for any other."""
+        name = core.HOST if page in ("doc", "note") else f"{getattr(self, page).partition('.')[0]}.localhost"
         return f"{name}:{self.shell}"
 
     def frame_of(self, page: str) -> str:
