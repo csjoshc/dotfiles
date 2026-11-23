@@ -116,7 +116,7 @@
    "activate": {
     "kind": "none",
     "safe": true,
-    "hint": "run the command each line prints; the slices are in docs/linux-native.md, Deadman switch"
+    "hint": "see Deadman switch in docs/linux-native.md; install the hardware watchdog only at the board after drill step 7"
    }
   },
   {

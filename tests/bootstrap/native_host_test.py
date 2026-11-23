@@ -48,6 +48,9 @@ class Host:
         self.system_units = self.root / "etc/systemd/system"
         stub(self.home / ".local/bin/paseo", "exit 0")
         self.command("node", "exit 0")
+        # GNU stat(1): %u is the numeric owner and %a the access bits in octal.
+        # Copies in this unprivileged fixture stand in for files installed by root.
+        self.command("stat", 'test "$1 $2 $3" = "-c %u:%a --" && echo 0:644')
         self.services()
         self.linger()
 
