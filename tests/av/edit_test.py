@@ -10,6 +10,7 @@ import os
 import random
 import shutil
 import stat
+import sys
 import threading
 from pathlib import Path
 from unittest.mock import patch
@@ -715,6 +716,44 @@ def test_text_with_no_old_text_is_added_at_its_line(folder, data, lines, text, a
     assert edit.put_block(path, lines, "", text, rev(data)) == answer  # sent again after a lost answer: not added twice
     assert path.read_bytes() == after
     assert path.stat().st_mtime == OLD
+
+
+@pytest.mark.parametrize("text", ["\ufeffhidden", "left\rright"])
+def test_edit_text_rejects_characters_that_read_cannot_round_trip(tmp_path, folder, text):
+    path = doc(folder, b"one\ntwo\n")
+    before = snapshot(tmp_path)
+    with pytest.raises(ValueError, match="block text"):
+        edit.put_block(path, "1", "", text, rev(path.read_bytes()))
+    assert path.read_bytes() == b"one\ntwo\n"
+    assert snapshot(tmp_path) == before
+
+
+def test_a_writer_during_staging_is_not_overwritten(folder, monkeypatch):
+    path = doc(folder, b"one\ntwo\n")
+    original = edit._staged
+
+    def stage_then_edit(target, data, mode):
+        staged = original(target, data, mode)
+        path.write_bytes(b"one\ntwo changed\n")
+        return staged
+
+    monkeypatch.setattr(edit, "_staged", stage_then_edit)
+    result = edit.put_block(path, "1", "one", "updated", rev(b"one\ntwo\n"))
+    assert result == {"ok": False, "changed": True, "said": "the file changed while saving"}
+    assert path.read_bytes() == b"one\ntwo changed\n"
+
+
+def test_a_save_preserves_extended_attributes(folder):
+    if not all(hasattr(os, name) for name in ("listxattr", "getxattr", "setxattr")):
+        pytest.skip("extended attributes are unavailable")
+    path = doc(folder, b"one\ntwo\n")
+    attribute = "com.example.av-test" if sys.platform == "darwin" else "user.av-test"
+    try:
+        os.setxattr(path, attribute, b"kept", follow_symlinks=False)
+    except OSError as error:
+        pytest.skip(f"extended attributes are unavailable: {error}")
+    assert edit.put_block(path, "1", "one", "updated", rev(b"one\ntwo\n"))["ok"]
+    assert os.getxattr(path, attribute, follow_symlinks=False) == b"kept"
 
 
 def test_text_is_compared_and_written_code_point_for_code_point(folder):

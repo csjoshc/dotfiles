@@ -105,6 +105,8 @@ def put_block(path: Path, lines: str, was: str, text: str, rev: str) -> dict[str
             return _refused(f"{path.name} is now a link or a folder")
         except _Unreadable:
             return _refused("read-only on disk")
+        except _ChangedDuringSave:
+            return _refused("the file changed while saving", changed=True)
         except OSError as error:
             return _refused(f"{path.name} could not be written: {error.strerror or error}")
 
@@ -157,6 +159,8 @@ def _drawn(rev: str) -> str:
 
 def _lines(text: str) -> list[bytes]:
     """The lines of a block's text: "a\\nb" is two, a final LF is one more that is blank, and "" is none."""
+    if "\r" in text or text.startswith("\ufeff"):
+        raise ValueError("block text must use LF line endings and cannot start with U+FEFF")
     return text.encode().split(b"\n") if text else []
 
 
@@ -380,12 +384,37 @@ def _write(path: Path, old: bytes, new: bytes, mode: int) -> None:
     staged = _staged(path, new, mode)
     try:
         with _copy_kept(path, old):
-            # The check for the write comes last, right before the rename: keeping the copy takes time.
-            _check(path)
+            # Recheck after staging and backup creation so intervening external edits are not overwritten.
+            current, current_mode = _load(path)
+            if current != old:
+                raise _ChangedDuringSave
+            if current_mode != mode:
+                os.chmod(staged, current_mode)
+            _copy_metadata(path, staged)
             os.replace(staged, path)
+    except (FileNotFoundError, NotADirectoryError):
+        _drop(staged)
+        _check(path)
+        raise
     except BaseException:
         _drop(staged)
         raise
+
+
+class _ChangedDuringSave(Exception):
+    """The file changed after the save was planned."""
+
+
+def _copy_metadata(source: Path, staged: str) -> None:
+    """Preserve extended attributes when the platform exposes xattr operations."""
+    listxattr = getattr(os, "listxattr", None)
+    getxattr = getattr(os, "getxattr", None)
+    setxattr = getattr(os, "setxattr", None)
+    if listxattr is None or getxattr is None or setxattr is None:
+        return
+    for name in listxattr(source, follow_symlinks=False):
+        value = getxattr(source, name, follow_symlinks=False)
+        setxattr(staged, name, value, follow_symlinks=False)
 
 
 @contextlib.contextmanager
