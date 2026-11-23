@@ -1,5 +1,6 @@
 """The thread journal's replay and state machine. Pure: no process starts."""
 
+import json
 import shutil
 from pathlib import Path
 
@@ -20,6 +21,15 @@ def test_request_starts_held(tmp_path):
     req = th.add_request("chat", "hello")
     assert req.status == "held"
     assert th.held() == [req]
+
+
+def test_a_request_answered_before_it_was_sent_is_held_no_more(tmp_path):
+    th = make(tmp_path)
+    answered, waits = th.add_request("chat", "one"), th.add_request("chat", "two")
+    th.phase([answered.id], "done", "an answer")
+    assert answered.status == "done"
+    assert th.held() == [waits]
+    assert "one" not in threads.outgoing(th, "doc") and "two" in threads.outgoing(th, "doc")
 
 
 def test_delivered_then_phases(tmp_path):
@@ -55,6 +65,39 @@ def test_journal_replay(tmp_path):
     assert r.delivered and r.status == "working"
     assert r.args["selection"] == "a word"
     assert again.held() == []
+
+
+def test_a_request_added_twice_with_its_id_is_added_once(tmp_path):
+    sent = "0123456789abcdef01234567"
+    first = make(tmp_path).add_request("chat", "hello", rid=sent)
+    assert first.id == sent
+    journal = threads.journal_path(str(tmp_path / "note.md"))
+    written = journal.read_bytes()
+    again = make(tmp_path)
+    answered = again.add_request("chat", "another text", rid=sent)
+    assert journal.read_bytes() == written
+    assert (answered.id, answered.text) == (sent, "hello")
+    assert list(again.requests) == [sent]
+
+
+def test_a_journal_that_holds_an_id_twice_lists_it_once(tmp_path):
+    # Two servers wrote during a restart: each filed the request, and the first was delivered in between.
+    sent = "0123456789abcdef01234567"
+
+    def request(text: str, at: str) -> dict:
+        return {"type": "request", "id": sent, "kind": "chat", "text": text, "args": {}, "replyTo": None, "at": at}
+
+    events = [
+        request("the first", "2027-01-05T10:00:00.000"),
+        {"type": "delivered", "ids": [sent], "at": "2027-01-05T10:00:00.100"},
+        request("the second", "2027-01-05T10:00:00.200"),
+    ]
+    journal = threads.journal_path(str(tmp_path / "note.md"))
+    journal.parent.mkdir(parents=True)
+    journal.write_text("".join(json.dumps(event) + "\n" for event in events))
+    th = make(tmp_path)
+    assert [(r.id, r.text, r.status) for r in th.requests.values()] == [(sent, "the first", "waiting")]
+    assert [entry["text"] for entry in th.snapshot(False)["entries"]] == ["the first"]
 
 
 def test_a_message_starts_with_the_frozen_header_and_the_line_that_says_what_is_data():

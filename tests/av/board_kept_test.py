@@ -4,13 +4,19 @@ kept, a task whose ticket file cannot be read answers 404 while a renderer that 
 not, and a post on the seeded board moves its snapshot. The board is the seeded one (board_seed.py),
 its two repos among av's pages with the hub's own page opened over them. Not pure: a refresh writes
 a spec page through cmark. A test that uses the seed ends its agents itself before it returns.
+
+Also the kept failure a board shows after a restart (`board.collect`): a task with a run, no live agent
+and a kept cause shows Failed with Try again; In review it offers Try again in Reply's place. Those
+two tests are pure and are marked so one by one.
 """
 
 import json
+from pathlib import Path
 
 import pytest
 from avlib import acp, board, registry, render
 from board_seed import build
+from board_support import _issue, _pull, _started, _tracked
 from opened import open_page
 from server_support import own_host, page
 
@@ -110,3 +116,44 @@ def test_a_post_on_the_seed_moves_the_snapshot(servers, tmp_path, monkeypatch):
     assert status == 200
     [task] = [task for task in json.loads(body)["tasks"] if task["id"] == bead]
     assert task["state"] == "cancelled"
+
+
+def _kept(project: Path, bead: str, text: str = "the brief", failed: str = "the model is overloaded") -> Path:
+    path = board.task_kept(project, bead)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(json.dumps({"text": text, "failed": failed}))
+    return path
+
+
+@pytest.mark.pure
+def test_a_kept_failure_shows_failed_after_a_restart(tmp_path: Path, monkeypatch):
+    issues = [_issue("p-1", status="in_progress", **_started("task/p-1"))]
+    _kept(tmp_path, "p-1")
+
+    _, data, _ = _tracked(tmp_path, monkeypatch, issues, [])
+
+    # The kept cause stands in for the agent's status a restarted server no longer holds.
+    assert data["agents"]["p-1"] == {"status": "failed", "cause": "the model is overloaded", "kept": True}
+    [issue] = data["issues"]
+    assert board.task_state(issue, data) == "failed"
+    assert board.actions(issue, data)[0] == "try_again"
+    assert board.label(issue, data, "failed") == "Failed: the model is overloaded"
+
+    # A kept file with no failure to retry leaves the task Stopped, as before the restart.
+    _kept(tmp_path, "p-1", failed="")
+    _, data, _ = _tracked(tmp_path, monkeypatch, issues, [])
+    [issue] = data["issues"]
+    assert "p-1" not in data["agents"] and board.task_state(issue, data) == "stopped"
+
+
+@pytest.mark.pure
+def test_a_kept_failure_in_review_offers_try_again_after_a_restart(tmp_path: Path, monkeypatch):
+    issues = [_issue("p-1", status="in_progress", **_started("task/p-1"))]
+    _kept(tmp_path, "p-1")
+
+    _, data, _ = _tracked(tmp_path, monkeypatch, issues, [_pull(7, head="task/p-1")])
+
+    [issue] = data["issues"]
+    assert board.task_state(issue, data) == "in_review"
+    assert board.actions(issue, data) == ("merge", "diff", "review", "try_again", "cancel")
+    assert board.label(issue, data, "in_review") == "In review, its agent failed: the model is overloaded"

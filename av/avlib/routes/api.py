@@ -3,8 +3,8 @@
 Every request carries the bearer token and names the API port as its Host (`Api._guard`). A GET reads:
 the server's health and version, a thread's pending requests, the sessions of a block, the threads,
 and the statuses of a project's agents (acp). A POST opens a page for a subject, files a request, takes
-an agent's phases back, hears a harness hook, or sends a message (`Api._send`); what each does with a
-thread is in deliver.py.
+an agent's phases back, hears a harness hook, sends a message (`Api._send`), or does one act on a note's
+thoughts (riddle.py); what each of the others does with a thread is in deliver.py.
 """
 
 from __future__ import annotations
@@ -14,8 +14,26 @@ import urllib.parse
 from pathlib import Path
 from typing import Any
 
+import avlib.pickup
 from avlib import acp, core, deliver, harness, registry
+from avlib.routes import riddle
 from avlib.routes.common import VERSION, _body, _Handler, _host_ok
+
+# What a body says of the caller's session that `av` sends as null when it does not know it: a hook of a
+# harness that reports no session id, a shell outside Rex, a command given no --agent.
+_UNKNOWN = ("session_id", "rex_block", "cwd", "pid", "socket", "agent")
+
+
+def _of_a_session(body: dict[str, Any], *names: str) -> None:
+    """Hold what a body says of the caller's session and its pane to its type, before any of it is stored
+    in the registry or looked up there: a process id is a whole number, every other field text. One left
+    out is not there to check, and null says the same for a field of `_UNKNOWN`. Raises ValueError naming
+    the field: a pid stored as text raised much later, where the sweep asks whether it is alive."""
+    for name in names:
+        if name not in body or (body[name] is None and name in _UNKNOWN):
+            continue
+        if type(body[name]) is not (int if name == "pid" else str):
+            raise ValueError(f"{name} must be {'a whole number' if name == 'pid' else 'text'}")
 
 
 class Api(_Handler):
@@ -63,6 +81,8 @@ class Api(_Handler):
                 return self._ok({"threads": deliver.thread_rows()})
             if parsed.path == "/api/tasks":
                 return self._ok(acp.held(qs["project"][0]))
+            if parsed.path == "/api/tb":
+                return self._ok(avlib.pickup.tasks(Path(qs["project"][0])))
             return self._reject(404, "not found")
         except (KeyError, IndexError, ValueError) as e:
             return self._reject(400, str(e))
@@ -74,6 +94,7 @@ class Api(_Handler):
         try:
             body = _body(self)
             if parsed.path == "/api/show":
+                _of_a_session(body, "session_id", "rex_block", "pid", "agent")
                 return self._ok(
                     deliver.show(
                         deliver.row_of(body),
@@ -87,6 +108,7 @@ class Api(_Handler):
                     )
                 )
             if parsed.path == "/api/request":
+                riddle.no_call([body])  # as a page's own post is asked (shell._filed)
                 return self._ok(
                     deliver.submit_request(deliver.thread_of(body), body["kind"], body["text"], body.get("args"), body.get("replyTo"))
                 )
@@ -94,10 +116,11 @@ class Api(_Handler):
                 deliver.respond(deliver.thread_of(body), body["phase"], body.get("ids") or [], body.get("text"))
                 return self._ok({})
             if parsed.path == "/api/hook":
+                _of_a_session(body, "event", "session_id", "rex_block", "cwd", "pid", "socket")
                 notices = deliver.handle_hook(
                     body.get("event", ""),
                     harness.check(body.get("harness")),
-                    body.get("session_id", ""),
+                    body.get("session_id") or "",  # a hook that names no session sends null
                     body.get("rex_block"),
                     body.get("cwd"),
                     body.get("pid"),
@@ -105,22 +128,38 @@ class Api(_Handler):
                     body.get("config_dir"),
                 )
                 return self._ok({"notices": notices})
-            if parsed.path == "/api/send":
-                return self._ok(self._send(body))
+            calls = {"/api/tb/take": self._take, "/api/send": self._send, "/api/thought": riddle.thought}
+            if parsed.path in calls:
+                return self._ok(calls[parsed.path](body))
             return self._reject(404, "not found")
         except (KeyError, ValueError) as e:
             return self._reject(400, str(e))
         except OSError as e:
             return self._reject(502, str(e))
 
+    def _take(self, body: dict[str, Any]) -> dict[str, Any]:
+        """`av tb take`: bind the caller's agent session to one of the project's tasks."""
+        _of_a_session(body, "pid")
+        pid = body.get("pid") or 0
+        if not isinstance(body.get("project"), str):
+            raise ValueError("a take names the project the task is in")
+        if not isinstance(body.get("bead"), str) or not isinstance(body.get("session"), str) or not body["session"]:
+            raise ValueError("a take names the bead and the session that takes")
+        return avlib.pickup.take(
+            Path(body["project"]), body["bead"], harness.check(body["harness"]), body["session"], pid
+        )
+
     def _send(self, body: dict[str, Any]) -> dict[str, Any]:
         """`av message send`: a comment into a file's thread, or a plain message to a
         pane's agent (what a fresh plugin would call)."""
-        text = body.get("text", "")
-        if not text:
+        _of_a_session(body, "block", "agent")
+        text, file = body.get("text", ""), body.get("file")
+        if not isinstance(text, str) or not text:
             raise ValueError("send: empty text")
-        if body.get("file"):
-            path = str(Path(body["file"]).resolve())
+        if not isinstance(file, str | None):
+            raise ValueError("send: --file is the path of a file")
+        if file:
+            path = str(Path(file).resolve())
             kind = "comment" if (body.get("selection") or body.get("lines")) else "chat"
             args = {k: body[k] for k in ("selection", "lines") if body.get(k)}
             header = (

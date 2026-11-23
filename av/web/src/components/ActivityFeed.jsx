@@ -102,7 +102,7 @@ export function ActivityFeed({ state, task }) {
             <time className="feed-time" dateTime={entry.at || undefined}>
               {when(entry.at)}
             </time>
-            <span className="feed-who">{entry.kind === "you" ? "you" : "agent"}</span>
+            <span className="feed-who">{entry.who === "reviewer" ? "Reviewer" : entry.kind === "you" ? "you" : "agent"}</span>
             {entry.kind === "tool" ? <ToolLine entry={entry} /> : <span className="feed-text">{entry.text}</span>}
           </li>
         ))}

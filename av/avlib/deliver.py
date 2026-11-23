@@ -21,6 +21,7 @@ from avlib import acp, board, content, core, harness, kinds, proxy, registry, re
 SUBSCRIBERS: dict[str, list[queue.Queue]] = {}
 LOCK = threading.Lock()
 FLUSH = threading.Lock()
+FILING = threading.Lock()
 
 
 # Events one open page may have waiting. A page whose connection takes nothing (a laptop asleep) would
@@ -31,7 +32,7 @@ BACKLOG = 64
 # The events a page is sent. Its client (client/shell.js) listens for each by name, and
 # tests/av/contract_test.py holds the two lists equal. The board page's client listens for
 # views.EVENTS instead: publish takes them too, and no other name.
-EVENTS = ("thread", "doc", "reload")
+EVENTS = ("thread", "doc", "reload", "thoughts")
 
 
 def publish(signed: str, event: str, data: dict[str, Any]) -> None:
@@ -134,6 +135,8 @@ def row_of(named: Mapping[str, Any]) -> str:
     looked for: its address is the origin proxy.upstream_origin built from what it checked, never
     the URL as it was typed. ValueError for an app av may not forward to, or one with no project."""
     if "url" not in named:
+        if not isinstance(named["path"], str):
+            raise ValueError("path must be the path of a file")
         return canonical(named["path"])
     url, project = named["url"], named.get("project")
     origin = proxy.upstream_origin(url, core.ports()) if isinstance(url, str) else None
@@ -178,15 +181,22 @@ def thread_of(named: Mapping[str, Any]) -> str:
 def submit_requests(subject: str, items: list[dict[str, Any]]) -> dict[str, Any]:
     """File several requests and deliver them as one message, so comments drafted together
     reach the agent in one turn. Every item is checked before any is written: by the kinds registry,
-    and its replyTo against the thread, which the registry does not read."""
+    and its replyTo against the thread, which the registry does not read.
+
+    An item may carry the `id` its sender made for it. One the thread has was sent before (a double
+    press, a reload while the answer was on its way): it is not filed or sent again, and its entry in
+    the answer is the request as it stands, so a repeat reads as a success."""
     kinds.check(items)
-    th = threads.Thread(subject)
-    for item in items:
-        reply_to = item.get("replyTo")
-        # Ids are given as a batch is written, so an item cannot answer an earlier item of its own batch.
-        if reply_to is not None and (not isinstance(reply_to, str) or reply_to not in th.requests):
-            raise ValueError("replyTo must name a request of this thread")
-    filed = [th.add_request(i["kind"], i["text"], i.get("args"), i.get("replyTo")) for i in items]
+    # One filing at a time: a second one that read the journal before this one wrote would not find the
+    # ids there, and would file them again. Let go before the flush, which takes FLUSH: never both.
+    with FILING:
+        th = threads.Thread(subject)
+        for item in items:
+            reply_to = item.get("replyTo")
+            # Checked before the batch is written, so an item cannot answer an earlier item of its own batch.
+            if reply_to is not None and (not isinstance(reply_to, str) or reply_to not in th.requests):
+                raise ValueError("replyTo must name a request of this thread")
+        filed = [th.add_request(i["kind"], i["text"], i.get("args"), i.get("replyTo"), i.get("id")) for i in items]
     connected = try_flush(subject)
     publish_thread(subject)
     requests = [{"id": r.id, "kind": r.kind, "status": r.status} for r in filed]
@@ -201,6 +211,9 @@ def submit_request(
 
 
 def respond(subject: str, phase: str, ids: list[str], text: str | None) -> None:
+    # What the API hands over is whatever a body held: checked before the journal is written.
+    if not isinstance(ids, list) or not all(isinstance(i, str) for i in ids) or not isinstance(text, str | None):
+        raise ValueError("a response names its requests as a list of ids, and its text is text")
     th = threads.Thread(subject)
     unknown = [i for i in ids if i not in th.requests]
     if unknown:

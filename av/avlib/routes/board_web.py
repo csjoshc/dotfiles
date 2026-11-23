@@ -21,10 +21,11 @@ from avlib.routes.common import MIME, _file_in, _Handler, theme
 
 # What the board page alone may load: this origin's scripts, styles and images (and data: images), its
 # connections, and no object, base or framing of it. The shell's own stylesheet is inline, which the
-# style rule's unsafe-inline is for.
+# style rule's unsafe-inline is for. No form posts anywhere, which default-src does not say: the panel's
+# one form is sent by script.
 CSP = (
     "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; "
-    "connect-src 'self'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'"
+    "connect-src 'self'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'none'"
 )
 
 ENTRY = "src/main.jsx"  # the client's entry point, the key its Vite manifest holds it under

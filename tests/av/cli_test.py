@@ -13,6 +13,7 @@ from http.server import BaseHTTPRequestHandler, HTTPServer
 import pytest
 from avlib import core, registry
 from cli_support import PAGE_URL, record_browser
+from server_support import own_host, page
 
 import av
 
@@ -84,6 +85,34 @@ def test_freebuff_names_one_session_whichever_command_runs(posted, monkeypatch, 
     monkeypatch.setattr("sys.stdin", io.StringIO(json.dumps({"hook_event_name": "UserPromptSubmit"})))
     av.cmd_hook(Namespace(harness="freebuff"))
     assert posted[0]["session_id"] == av.session_env()["session_id"] == "freebuff-777"
+
+
+def test_freebuff_first_hook_delivers_the_comment_filed_on_its_page(servers, tmp_path, monkeypatch, capsys):
+    doc = tmp_path / "report.html"
+    doc.write_text("<p>Draft report</p>")
+    pid = os.getpid()
+    monkeypatch.setattr(av, "harness_process", lambda: ("freebuff", pid))
+    monkeypatch.setattr(av, "ensure", lambda: None)
+
+    opened = av.show(doc, agent=None)
+    assert opened["agent"] == f"freebuff-{pid}"
+    signed = opened["id"]
+    status, _, body = page(
+        "POST", f"/p/{signed}/request", {"kind": "chat", "text": "Tighten the intro"}, own_host(signed)
+    )
+    assert status == 200, body
+    filed = json.loads(body)["request"]
+    assert filed["status"] == "held"
+
+    def turn():
+        monkeypatch.setattr("sys.stdin", io.StringIO('{"hook_event_name": "UserPromptSubmit"}'))
+        av.cmd_hook(Namespace(harness="freebuff"))
+        return capsys.readouterr().out
+
+    output = turn()
+    assert output.count(f"Request {filed['id']}:") == 1
+    assert "comment: Tighten the intro" in output
+    assert turn() == ""
 
 
 def test_a_command_under_freebuff_names_the_binary_not_its_launcher(monkeypatch):

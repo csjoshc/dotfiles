@@ -6,7 +6,7 @@ ENV DEBIAN_FRONTEND=noninteractive
 # python-is-python3: windows/tests/run.ps1 calls `python`. libicu74: pwsh needs it.
 RUN apt-get update -qq && apt-get install -y -qq --no-install-recommends \
       ca-certificates chafa curl git gzip jq less libicu74 locales procps python-is-python3 python3 \
-      shellcheck tar tmux xz-utils zoxide zsh >/dev/null \
+      shellcheck tar tmux xdg-utils xz-utils zoxide zsh >/dev/null \
  && rm -rf /var/lib/apt/lists/*
 # The digest pins the tag's multi-arch index; bump both together.
 COPY --from=ghcr.io/astral-sh/uv:0.13.1@sha256:4a1f3666816dafadd20ceb71eac9a7d56d7ef30279f7d64048519ab901ada336 /uv /uvx /usr/local/bin/

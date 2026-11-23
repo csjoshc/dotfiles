@@ -353,7 +353,9 @@ def register(response: Any, expected: str, assertion: Any = None) -> str:
     public key (getPublicKey(), SPKI DER), its algorithm and its authenticator data, so no CBOR is read;
     attestation none. "" or why nothing was stored. The client data must be a `webauthn.create` over a
     registration challenge this server issued, from `expected`; then `_created`'s checks.
-    While a passkey is stored, `assertion` must be one from it over this ceremony's enrolment challenge."""
+    While a passkey is stored, `assertion` must be one from it over this ceremony's enrolment challenge.
+    That is decided and the passkey saved in one hold of the lock, so two registrations racing on an empty
+    store are not both stored with no assertion."""
     if reason := available():
         return reason
     if not isinstance(response, dict):
@@ -364,13 +366,18 @@ def register(response: Any, expected: str, assertion: Any = None) -> str:
     if isinstance(created, str):
         return created
     ident, key, algorithm, count, ticket = created
-    if _credentials():
-        if assertion is None:
-            return "another passkey needs an assertion from a registered passkey in the same ceremony"
-        if reason := _assert(assertion, expected, "enrol", (ticket,)):
-            return f"the registered passkey's assertion was refused: {reason}"
     with _LOCK:
+        first = not _credentials()
+        if not first:
+            if assertion is None:
+                return "another passkey needs an assertion from a registered passkey in the same ceremony"
+            if reason := _assert(assertion, expected, "enrol", (ticket,)):
+                return f"the registered passkey's assertion was refused: {reason}"
+        # Read again: _assert kept a signature count. The lock orders this process only, so a store that
+        # was empty at the decision and holds a passkey now had another writer: this one is not the first.
         credentials = _credentials()
+        if first and credentials:
+            return "another passkey was registered first; register this one with a registered passkey"
         if ident in credentials:
             return "that passkey is registered already"
         added = datetime.now(UTC).isoformat(timespec="seconds")

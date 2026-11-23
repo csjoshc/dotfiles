@@ -11,8 +11,39 @@
    "owns": [
     "av/**"
    ],
-   "check": "base-links",
+   "check": "platform-links",
    "apply": null,
+   "activate": {
+    "kind": "none",
+    "safe": true
+   },
+   "risk": "safe"
+  },
+  {
+   "id": "av-client",
+   "title": "av-attach's link handler: an av-attach:// link of the board opens this machine's terminal",
+   "platforms": [
+    "linux",
+    "mac",
+    "wsl"
+   ],
+   "owns": [
+    "av/attach_setup.py",
+    "av/attachlib/**",
+    "av/av_attach.py"
+   ],
+   "check": [
+    "python3",
+    "-B",
+    "av/attach_setup.py",
+    "--check"
+   ],
+   "apply": [
+    "python3",
+    "-B",
+    "av/attach_setup.py",
+    "--install"
+   ],
    "activate": {
     "kind": "none",
     "safe": true

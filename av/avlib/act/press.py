@@ -15,7 +15,7 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
 
-from avlib import board, pulls, runs
+from avlib import board, core, pulls, runs
 from avlib.act import hooks
 
 TIMEOUT = 15  # seconds bd is given, and git to compare two commits it holds
@@ -41,9 +41,8 @@ def _run(project: Path, argv: list[str], timeout: float) -> tuple[int, str]:
     """Run one call in the project: its exit status and what it printed, its errors when it refused.
     The one place this module starts a process, and what tests replace. It raises what subprocess
     does; `step` and `merge` answer that."""
-    # errors="replace": a diff of a file that is not UTF-8 is shown, not an exception.
-    out = subprocess.run(argv, cwd=project, capture_output=True, text=True, errors="replace", timeout=timeout)
-    return out.returncode, out.stdout if out.returncode == 0 else out.stderr or out.stdout
+    # core.run replaces bytes that are not text: a diff of a file that is not UTF-8 is shown, not an exception.
+    return core.run(argv, timeout, cwd=project)
 
 
 def _bd(project: Path, argv: list[str]) -> tuple[int, str]:

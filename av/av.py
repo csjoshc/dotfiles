@@ -54,14 +54,14 @@ def api_get(path: str) -> dict:
         return json.loads(r.read())
 
 
-def api_post(path: str, body: dict) -> dict:
+def api_post(path: str, body: dict, timeout: float = 5) -> dict:
     req = urllib.request.Request(
         f"http://{core.HOST}:{core.api_port()}{path}",
         data=json.dumps(body).encode(),
         headers={"Authorization": f"Bearer {core.token()}", "Content-Type": "application/json"},
         method="POST",
     )
-    with urllib.request.urlopen(req, timeout=5) as r:
+    with urllib.request.urlopen(req, timeout=timeout) as r:
         return json.loads(r.read())
 
 
@@ -157,12 +157,25 @@ def harness_process() -> tuple[str, int] | None:
     return outermost
 
 
+# Windows' own opener, on a WSL PATH. It exits 1 even when it opened the page, so its status says nothing.
+EXPLORER = "explorer.exe"
+
+
+def on_wsl() -> bool:
+    """Whether this is WSL, read from the kernel release as utils/tools/host_platform.py reads it."""
+    if sys.platform != "linux":
+        return False
+    release = os.uname().release.casefold()
+    return "microsoft" in release or "wsl" in release
+
+
 def browser() -> list[str] | None:
     """The command that hands a URL to this machine's browser, or None where there is none. WSL goes
-    through wslview, so the page lands in the Windows browser rather than in a window WSL cannot show."""
+    through wslview, or explorer.exe where wslu is not installed, so the page lands in the Windows
+    browser rather than in a window WSL cannot show."""
     if sys.platform == "darwin":
         return ["open"] if sys.stdin.isatty() else ["open", "-g"]
-    found = shutil.which("wslview")
+    found = shutil.which("wslview") or (shutil.which(EXPLORER) if on_wsl() else None)
     if found:
         return [found]
     if os.environ.get("DISPLAY") or os.environ.get("WAYLAND_DISPLAY"):
@@ -182,9 +195,10 @@ def open_url(url: str) -> bool:
     except OSError as e:
         print(f"av: no browser on this machine; open {url} yourself ({e.strerror or e})", file=sys.stderr)
         return False
-    if result.returncode:
+    failed = result.returncode != 0 and Path(command[0]).name != EXPLORER
+    if failed:
         print(f"av: browser opener exited {result.returncode}; open the URL yourself", file=sys.stderr)
-    return result.returncode == 0
+    return not failed
 
 
 def pick_agent(block: str) -> str:
@@ -429,6 +443,46 @@ def cmd_pending(args: argparse.Namespace) -> None:
         print(json.dumps(req))
 
 
+def thought_answer(source: str, svg: str | None) -> dict:
+    """The answer `av thought` posts: the JSON object in the file `source`, or on standard input for `-`.
+    The text of the file `svg` becomes its sketch, a drawing; an answer has one sketch, so one that has
+    its own is the caller's mistake."""
+    try:
+        answer = json.loads(sys.stdin.read() if source == "-" else Path(source).read_text())
+        drawing = None if svg is None else Path(svg).read_text()
+    except (OSError, ValueError) as e:
+        die(f"the answer cannot be read: {e}")
+    if not isinstance(answer, dict):
+        die("the answer must be a JSON object")
+    if drawing is not None:
+        if "sketch" in answer:
+            die("the answer has a sketch already, and --svg would be a second one")
+        answer["sketch"] = {"kind": "drawing", "svg": drawing}
+    return answer
+
+
+def cmd_thought(args: argparse.Namespace) -> None:
+    """`av thought`: one act on a riddle note's thoughts, posted to the server, which alone writes them."""
+    body: dict = {"path": str(Path(args.note).resolve()), "act": args.act}
+    if args.act in ("reply", "resolve"):
+        body["thought"] = args.thought
+    if args.act in ("say", "reply"):
+        body["answer"] = thought_answer(args.answer, args.svg)
+    if getattr(args, "request", None) is not None:
+        body["request"] = args.request
+    ensure()
+    answered = api_post("/api/thought", body)
+    if not answered["ok"]:
+        die(answered["said"])  # a refusal: nothing was written, and its sentence says why
+    if args.act == "show":
+        print(json.dumps(answered))
+    elif answered.get("already"):
+        print("already stored")
+    else:
+        stored = f"stored in thought {answered.get('thought')}"
+        print({"say": stored, "reply": "stored", "none": "noted", "resolve": "resolved"}[args.act])
+
+
 def cmd_threads(_args: argparse.Namespace) -> None:
     ensure()
     rows = api_get("/api/threads")["threads"]
@@ -445,6 +499,95 @@ def cmd_threads(_args: argparse.Namespace) -> None:
             agent += " (dead)"
         last = r["last"][5:16].replace("T", " ") if r["last"] else "-"
         print(f"{r['subject']:{width}}  {agent:18}  {r['pane'] or '-':7}  {req.get('held', 0):>4}  {open_:>4}  {done_:>4}  {last}")
+
+
+def _tb_end(args: argparse.Namespace, code: int, answer: dict) -> NoReturn:
+    """End an `av tb` call: under --json the one object on stdout is the server's answer, whatever it
+    said — a failure keeping the one shape {"ok", "kind", "said"}, its reason under `said` whatever
+    key the server worded it under; otherwise stderr carries the error."""
+    if code == 1:
+        answer = {"ok": False, "kind": "failure",
+                  "said": answer.get("said") or answer.get("error") or "failed"}
+    if args.json:
+        print(json.dumps(answer))
+    else:
+        print(f"av: {answer.get('said') or answer.get('error') or 'failed'}", file=sys.stderr)
+    raise SystemExit(code)
+
+
+def _tb_down(e: Exception) -> dict:
+    """The failure object an `av tb` call prints when the request failed: the server unreachable, did
+    not start, timed out or dropped the connection, an error status whose body is the reason it gave,
+    or an answer that is not JSON."""
+    if isinstance(e, urllib.error.HTTPError):
+        said = e.read().decode(errors="replace").strip() or str(e)
+    elif isinstance(e, urllib.error.URLError):
+        said = f"server unreachable: {e}"
+    else:
+        said = str(e)
+    return {"ok": False, "kind": "failure", "said": said}
+
+
+def _tb_projects() -> list[Path]:
+    """The checkouts `av tb` reads: the caller's repository, else every repository whose board is
+    registered with av."""
+    top = git_top()
+    return [Path(top)] if top else sorted(board.registered())
+
+
+def _tb_agent(agent: dict | None) -> str:
+    if not agent:
+        return "-"
+    who = f"{agent['harness']} {str(agent.get('session') or '')[:8]}".rstrip()
+    return f"{who} ({agent['where']})"
+
+
+def cmd_tb(args: argparse.Namespace) -> None:
+    """`av tb` lists the live tasks; `av tb take <id>` binds this session to one."""
+    if args.action == "take":
+        return _tb_take(args)
+    try:
+        ensure()
+        projects = _tb_projects()
+        tasks = []
+        for project in projects:
+            answer = api_get("/api/tb?" + urllib.parse.urlencode({"project": str(project)}))
+            if not answer.get("ok"):
+                _tb_end(args, 1, answer)
+            tasks += [{**t, "project": str(project)} if len(projects) > 1 else t for t in answer["tasks"]]
+    except (OSError, ValueError, RuntimeError) as e:
+        _tb_end(args, 1, _tb_down(e))
+    if args.json:
+        print(json.dumps({"ok": True, "tasks": tasks}))
+        return
+    for t in tasks:
+        print(f"{t['id']}\t{t['state']}\t{_tb_agent(t['agent'])}\t{t['title']}")
+
+
+def _tb_take(args: argparse.Namespace) -> None:
+    env = session_env()
+    if not env.get("harness") or not env.get("session_id"):
+        _tb_end(args, 3, {"ok": False, "kind": "refused", "agent": None,
+                          "error": "av tb take binds the agent session it runs in, and this command is not in one"})
+    try:
+        ensure()
+        answer: dict = {"ok": False, "kind": "missing", "error": f"no live task {args.id} is held", "agent": None}
+        for project in _tb_projects():
+            # This process's own pid, not the session's: its ancestors are the session's whole tree,
+            # so the server's worktree check leaves out the shell it runs under, and itself.
+            # The 60 s: a take may restore a worktree, whose fetch may take 30.
+            answer = api_post("/api/tb/take", {"project": str(project), "bead": args.id, "harness": env["harness"],
+                                               "session": env["session_id"], "pid": os.getpid()}, timeout=60)
+            if answer.get("kind") != "missing":
+                break
+    except (OSError, ValueError, RuntimeError) as e:
+        _tb_end(args, 1, _tb_down(e))
+    if not answer.get("ok"):
+        _tb_end(args, {"missing": 4, "refused": 3}.get(str(answer.get("kind")), 1), answer)
+    if args.json:
+        print(json.dumps(answer))
+    else:
+        print(answer["worktree"])
 
 
 def cmd_hook(args: argparse.Namespace) -> None:
@@ -586,6 +729,20 @@ def main() -> None:
     pend.add_argument("file", metavar="file|url")
     pend.set_defaults(fn=cmd_pending)
 
+    tho = sub.add_parser("thought", help="answer in the thoughts of a riddle note")
+    tsub = tho.add_subparsers(dest="act", required=True)
+    for act in ("say", "reply", "none", "resolve", "show"):
+        one = tsub.add_parser(act)
+        one.add_argument("note")
+        if act in ("reply", "resolve"):
+            one.add_argument("thought", metavar="N", type=int)
+        if act in ("say", "reply"):
+            one.add_argument("answer", metavar="answer.json", help="a file of the answer as JSON, or - for standard input")
+            one.add_argument("--svg", metavar="file", help="a drawing, which becomes the answer's sketch")
+        if act in ("say", "reply", "none"):
+            one.add_argument("--request", metavar="id", required=act == "none")
+        one.set_defaults(fn=cmd_thought)
+
     hook = sub.add_parser("hook")
     hsub = hook.add_subparsers(dest="kind", required=True)
     agent = hsub.add_parser("agent")
@@ -602,6 +759,16 @@ def main() -> None:
 
     th = sub.add_parser("threads")
     th.set_defaults(fn=cmd_threads)
+
+    tb = sub.add_parser("tb", help="list the repo's live tasks; `av tb take <id>` binds this session to one")
+    tb.add_argument("--json", action="store_true", help="one JSON object on stdout")
+    tsub = tb.add_subparsers(dest="action")
+    take = tsub.add_parser("take", help="bind this session to a task, printing its worktree")
+    take.add_argument("id")
+    # SUPPRESS so `--json` before `take` (parsed on tb) is not reset by the subparser's default.
+    take.add_argument("--json", action="store_true", default=argparse.SUPPRESS, help="one JSON object on stdout")
+    tb.set_defaults(fn=cmd_tb)
+    take.set_defaults(fn=cmd_tb)
 
     args = parser.parse_args()
     try:

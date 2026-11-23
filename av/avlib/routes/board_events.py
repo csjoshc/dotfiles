@@ -20,6 +20,7 @@ from pathlib import Path
 from typing import Any
 
 from avlib import board, core, deliver, view_changes, views
+from avlib.board.reviews import REVIEW
 from avlib.routes import board_repos
 
 # What the board page was last told of each repo: {key: {"repo": <a snapshot repo entry>, "tasks":
@@ -67,14 +68,19 @@ def watched(project: Path) -> None:
 
 def activity(project: str, bead: str, entry: dict[str, Any]) -> None:
     """The one listener `acp.listen` sets (server.py): an agent's activity entry, published whole —
-    `id` included, the client's store replaces a streamed row by it — under its task's uid. An
-    entry of a repo the board does not hold goes nowhere."""
+    `id` included, the client's store replaces a streamed row by it — under its task's uid. `bead`
+    is the name acp holds the agent under, which for a task's reviewer is `<bead>:review`, a uid no
+    card has: its entry goes under the task's too, marked `who: "reviewer"`, and the task's own
+    agent's carries no mark. An entry of a repo the board does not hold goes nowhere."""
     repo = _repo(Path(project))
     if repo is None:
         return
     signed = _signed()
-    if signed:
-        deliver.publish(signed, "activity", {"uid": f"{repo[0]}/{bead}", "entry": entry})
+    if not signed:
+        return
+    if bead.endswith(REVIEW):
+        bead, entry = bead.removesuffix(REVIEW), {**entry, "who": "reviewer"}
+    deliver.publish(signed, "activity", {"uid": f"{repo[0]}/{bead}", "entry": entry})
 
 
 def snapshot() -> dict[str, Any]:

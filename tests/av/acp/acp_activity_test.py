@@ -109,6 +109,43 @@ def test_the_listener_hears_each_entry(scripted, task, listen):
     assert [entry["id"] for _, _, entry in heard] == [ids[i] for i in (0, 1, 1, 2, 2, 3)]
 
 
+def test_a_chunk_that_adds_nothing_is_not_told(scripted, task, listen):
+    # red-first: exempt the listener already hears no such chunk; no test sent an empty one after text
+    def work(fake, process):
+        for text in ("hi ", "", "there"):
+            fake.update(process, chunk(text))
+        return "end_turn"
+
+    scripted(turns={"WORK": work})
+    heard = []
+    listen(lambda project, bead, entry: heard.append(entry))
+
+    start(task, "WORK on it")
+    until("the turn ends", lambda: (status(task) or {}).get("status") == "idle")
+
+    assert [entry["text"] for entry in heard if entry["kind"] == "agent"] == ["hi ", "hi there"]
+
+
+def test_a_tool_update_that_changes_nothing_shown_is_not_told(scripted, task, listen):
+    def work(fake, process):
+        fake.update(process, {"sessionUpdate": "tool_call", "toolCallId": "t1", "title": "Run it",
+                              "kind": "execute", "status": "in_progress"})
+        for output in ("one", "two", "three"):  # output alone: the entry's text, kind and status stay
+            fake.update(process, {"sessionUpdate": "tool_call_update", "toolCallId": "t1",
+                                  "content": [{"type": "content", "content": {"type": "text", "text": output}}]})
+        fake.update(process, {"sessionUpdate": "tool_call_update", "toolCallId": "t1", "status": "completed"})
+        return "end_turn"
+
+    scripted(turns={"WORK": work})
+    heard = []
+    listen(lambda project, bead, entry: heard.append(entry))
+
+    start(task, "WORK on it")
+    until("the turn ends", lambda: (status(task) or {}).get("status") == "idle")
+
+    assert [entry["tool"]["status"] for entry in heard if entry["kind"] == "tool"] == ["in_progress", "completed"]
+
+
 def test_a_listener_gets_a_copy_and_a_long_message_is_cut_as_it_grows(scripted, task, listen):
     def work(fake, process):
         fake.update(process, {"sessionUpdate": "tool_call", "toolCallId": "t1", "title": "Run it",
@@ -123,15 +160,17 @@ def test_a_listener_gets_a_copy_and_a_long_message_is_cut_as_it_grows(scripted, 
     listen(lambda project, bead, entry: heard.append(entry))
 
     session = start(task, "WORK on it")
-    until("the turn's updates landed", lambda: len(heard) >= 6)
+    agent = acp._holding(session)
+    assert agent is not None
+    until("the turn's updates landed", lambda: agent._saying == "c" * 2000)
 
     tools = [entry for entry in heard if entry["kind"] == "tool"]
     assert len(tools) == 2
     assert tools[0]["tool"] == {"id": "t1", "kind": "", "status": "in_progress"}
     assert tools[1]["tool"] == {"id": "t1", "kind": "", "status": "completed"}
 
-    agent = acp._holding(session)
-    assert agent is not None and agent._saying == "c" * 2000
+    # The second and third chunks fall past the cap and leave the entry as it was: the listener is told of neither.
+    assert [entry["kind"] for entry in heard] == ["you", "tool", "tool", "agent"]
     assert heard[-1]["text"] == "a" * 2000
 
     fake.release()
@@ -200,6 +239,49 @@ def test_permission_asks_and_answers_are_activity(fake, task):
     assert [entry["text"] for entry in entries] == ["Delete the build folder", "allowed"]
 
 
+def test_a_denial_is_logged_as_denied(fake, task):
+    # red-first: exempt the log already says this; nothing held a Deny apart from an Allow
+    session = start(task, "ASK before deleting")
+    until("the permission shows", lambda: (status(task) or {}).get("status") == "waiting")
+
+    request = status(task)["request"]
+    assert acp.answer(session, request["id"], request["deny"]) is None
+    until("the turn ends", lambda: (status(task) or {}).get("status") == "idle")
+
+    entries = [entry for entry in activity(task) if entry["kind"] == "permission"]
+    assert [entry["text"] for entry in entries] == ["Delete the build folder", "denied"]
+
+
+def test_a_request_its_turn_left_open_is_logged_as_withdrawn(fake, task):
+    # red-first: exempt the log already says this; nothing held the entry
+    start(task, "ABANDON the request")
+    until("the permission shows", lambda: (status(task) or {}).get("status") == "waiting")
+
+    fake.release()
+    until("the turn ends", lambda: (status(task) or {}).get("status") == "idle")
+
+    entries = [entry for entry in activity(task) if entry["kind"] == "permission"]
+    assert [entry["text"] for entry in entries] == ["Delete the build folder", "withdrawn"]
+
+
+def test_a_failed_turn_is_logged_with_its_cause(fake, task):
+    # red-first: exempt the log already says this; nothing held the entry
+    start(task, "FAIL at once")
+    until("the turn fails", lambda: (status(task) or {}).get("status") == "failed")
+
+    assert [entry["text"] for entry in activity(task) if entry["kind"] == "turn"] == ["failed: the model is overloaded"]
+
+
+def test_a_turn_whose_answer_names_no_stop_reason_is_logged_as_ended(scripted, task):
+    # red-first: exempt the log already says this; nothing held the entry, and acp.activity did not name it
+    scripted(turns={"WORK": lambda fake, process: ""})
+
+    start(task, "WORK on it")
+    until("the turn ends", lambda: (status(task) or {}).get("status") == "idle")
+
+    assert [entry["text"] for entry in activity(task) if entry["kind"] == "turn"] == ["ended"]
+
+
 def test_a_question_sent_as_soon_as_permission_is_granted_survives(scripted, task, monkeypatch):
     def ask(fake, process):
         fake._ask(process)
@@ -223,7 +305,7 @@ def test_a_question_sent_as_soon_as_permission_is_granted_survives(scripted, tas
         patch.setattr(agent, "_put", put_and_yield)
         assert acp.answer(session, request["id"], request["allow"]) is None
     fake.release()
-    until("the turn ends", lambda: status(task) == {"status": "idle"})
+    until("the turn ends", lambda: status(task) == {"status": "idle", "asks": True})
     assert acp.last_message(task["project"], task["bead"]) == "What next?"
 
 

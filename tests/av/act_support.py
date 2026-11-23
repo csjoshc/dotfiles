@@ -234,6 +234,8 @@ class Host:
         monkeypatch.setattr(act.lifecycle, "_using", lambda worktree: list(self.users.get(str(worktree), [])))
         monkeypatch.setattr(pulls, "_gh", lambda project: json.dumps(self.pulls))
         monkeypatch.setattr(pulls, "KEEP", 0.0)
+        # The continue is off for every test but the ones that raise its cap back (autocontinue_test.py).
+        monkeypatch.setattr(act.autocontinue, "AUTO_CONTINUES", 0)
 
     # runs
 
@@ -256,13 +258,14 @@ class Host:
         self.branches.add(run.branch)
         return run
 
-    def teardown(self, project: Path, run: runs.Run, delete_branch: bool) -> runs.Teardown:
+    def teardown(self, project: Path, run: runs.Run, delete_branch: bool, own: str | None = None) -> runs.Teardown:
         kept = tuple(self.dirty.get(run.worktree, []))
         if kept:
             return runs.Teardown(False, False, kept, f"The worktree at {run.worktree} was kept: it holds files that are not committed: {', '.join(kept)}.")
         Path(run.worktree).rmdir()
         del self.worktrees[run.worktree]
-        if delete_branch:
+        # As runs.teardown: the one branch deleted is the one `own` vouches for, the task's own when it names none.
+        if delete_branch and run.branch == (own or f"task/{Path(run.worktree).name}"):
             self.branches.discard(run.branch)
             return runs.Teardown(True, True, (), f"The worktree at {run.worktree} was removed and its branch {run.branch} deleted.")
         return runs.Teardown(True, False, (), f"The worktree at {run.worktree} was removed; its branch {run.branch} was kept.")
@@ -287,10 +290,10 @@ class Host:
                on_change: Callable[[str], None] | None = None,
                on_alive: Callable[[str], None] | None = None) -> tuple[str, str] | acp.Refusal:
         if not self.resumable:
-            return acp.Refusal(f"{harness} cannot continue a conversation: Resume starts a fresh agent")
+            return acp.Refusal(f"{harness} cannot continue a conversation: Resume starts a fresh agent", gone=True)
         if session in self.lost:
             self.failed[bead] = "Session not found"
-            return acp.Refusal("Session not found")
+            return acp.Refusal("Session not found", gone=True)
         self.agents[session] = {"bead": bead, "harness": harness, "worktree": str(worktree), "texts": [text], "resumed": True,
                                 "alive": on_alive}
         return session, "load"
@@ -342,6 +345,8 @@ class Host:
                 if pull["number"] == int(argv[3]):
                     pull["state"] = "CLOSED"
             return 0, f"Closed pull request #{argv[3]}\n"
+        if argv[:3] == ["git", "fetch", "--porcelain"]:
+            return 0, f"* {'0' * 40} {HEAD} FETCH_HEAD\n"
         if argv[:3] == ["git", "diff", "--stat"]:
             return 0, " lib/thing.py | 4 ++--\n 1 file changed\n"
         return self._merging(argv)
@@ -357,9 +362,11 @@ class Host:
                     pull["state"] = "MERGED"
             return 0, f"Merged pull request #{argv[3]}\n"
         if argv[:2] == ["git", "push"] and argv[3:5] == ["origin", "--delete"]:
-            if argv[5] not in self.origin:
-                return 1, f"error: unable to delete '{argv[5]}': remote ref does not exist\n"
-            self.origin.discard(argv[5])
+            # The delete names the branch's full ref. Of one origin does not hold, the lease says what it says of one that moved.
+            branch = argv[5].removeprefix("refs/heads/")
+            if branch not in self.origin:
+                return 1, f" ! [rejected]        {argv[5]} (stale info)\n"
+            self.origin.discard(branch)
             return 0, ""
         if argv[:3] == ["git", "worktree", "list"]:
             return 128, "fatal: not a git repository\n"
@@ -375,6 +382,14 @@ def opened(tracker: Tracker, host: Host, monkeypatch: pytest.MonkeyPatch) -> str
     owner's passkey is registered. Answers the bead."""
     bead = tracker.bd.create("one task")
     assert act.step(tracker.project, "start", bead).done
+    publish_pull(host, bead, monkeypatch)
+    ticket = passkey.challenge("register")["publicKey"]["challenge"]
+    assert passkey.register(make_fixtures.registration(ticket, origin=passkey.origin()), passkey.origin()) == ""
+    return bead
+
+
+def publish_pull(host: Host, bead: str, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Simulate the agent pushing its task branch and opening pull 7."""
     host.origin.add(f"task/{bead}")
     host.pulls.append({"number": 7, "state": "OPEN", "isDraft": False, "url": URL, "title": "t", "headRefName": f"task/{bead}"})
 
@@ -383,9 +398,6 @@ def opened(tracker: Tracker, host: Host, monkeypatch: pytest.MonkeyPatch) -> str
         return json.dumps(pull | {"mergeable": "MERGEABLE", "baseRefName": "main", "headRefOid": HEAD})
 
     monkeypatch.setattr(pulls, "_view", view)
-    ticket = passkey.challenge("register")["publicKey"]["challenge"]
-    assert passkey.register(make_fixtures.registration(ticket, origin=passkey.origin()), passkey.origin()) == ""
-    return bead
 
 
 def owners_passkey(head: str = HEAD, answer: object = "owner") -> str:

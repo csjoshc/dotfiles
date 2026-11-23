@@ -102,7 +102,7 @@ def test_a_boards_client_is_told_the_steps_the_server_runs():
     # The three fixes and the task's actions, and the caps a press is cut to: the table itself, written out.
     assert on_board["steps"] == {
         "verbs": ["close", "reclaim", "release", "start", "trust_start", "stop", "resume", "try_again", "allow", "deny", "cancel", "reopen",
-                  "terminal"],
+                  "terminal", "review"],
         "caps": {"verb": 16, "bead": 200, "detail": 2048, "request": 200},
     }
     # No other page is told of any step.
@@ -330,6 +330,36 @@ def test_send_its_field_and_the_lines_for_what_came_of_it_take_the_shared_classe
     failed, note = by_id["av-failed"], by_id["av-note"]
     assert (failed["class"], failed["data-state"], failed["role"]) == ("av-status", "error", "alert")
     assert (note["class"], note["role"]) == ("av-status", "status") and "data-state" not in note
+
+
+def test_an_aria_disabled_button_takes_the_disabled_look():
+    """A button that cannot be used but must keep the keyboard's focus carries `aria-disabled`, and
+    the rule that dims `disabled` dims it too — one rule, so a copy cannot drift. The hover's
+    brighten leaves it alone."""
+    rules = _shell_rules()
+    matching = [(selector, declared) for selector, declared in rules if '.av-button[aria-disabled="true"]' in selector]
+    assert len(matching) == 1
+    selector, declared = matching[0]
+    assert ":disabled" in selector
+    assert declared["opacity"] == ".6" and declared["cursor"] == "default"
+    [hover] = [s for s, _ in rules if s.startswith(".av-button:hover")]
+    assert 'not([aria-disabled="true"])' in hover
+
+
+def test_the_panels_head_wraps_only_where_it_holds_the_edit_toggle():
+    """With Edit beside Comment the head's row can be too narrow for the status's words: they take
+    the row under the buttons then, on one line, rather than wrapping inside themselves. A head
+    that holds no Edit toggle keeps the row it has."""
+    rules = _shell_rules()
+    [head] = [declared for selector, declared in rules if selector == "#av-head"]
+    assert "flex-wrap" not in head, "the head alone is the row it was"
+    wrapped = [(selector, declared) for selector, declared in rules if "flex-wrap" in declared]
+    heads = [selector for selector, _ in wrapped if "#av-head" in selector]
+    assert heads and all(":has(#av-edit)" in selector for selector in heads)
+    # The status asks for a width the two toggles do not leave it, so it takes the row below,
+    # which a grow fills, and its words stand on one line.
+    status = [declared for selector, declared in rules if selector == "#av-head:has(#av-edit) #av-status"]
+    assert len(status) == 1 and status[0]["flex-basis"].endswith("em")
 
 
 def test_no_rule_reaches_send_its_field_or_those_lines_by_id_except_to_place_them():

@@ -82,6 +82,12 @@ def _element_data(args: dict[str, Any]) -> list[str]:
     return element + ([about] if about else []) + ([f"path: {_quoted(path)}"] if path else [])
 
 
+def _riddle_data(args: dict[str, Any]) -> list[str]:
+    call, thought = (args.get(name) or "" for name in ("call", "thought"))
+    named = ([f"call: {_quoted(call)}"] if call else []) + _passage_data(args)
+    return named + ([f"thought: {_quoted(thought)}"] if thought else [])
+
+
 KINDS = {
     "chat": Kind(label="you", reads_as="a message", caps={}, needs_one_of=(), summary=(), data=_no_data),
     "comment": Kind(
@@ -111,6 +117,16 @@ KINDS = {
         needs_one_of=("selector", "text"),
         summary=("text", "name", "selector", "tag"),
         data=_element_data,
+    ),
+    # A call the owner makes on a riddle page. Which call it is, the passage and the thought it
+    # answers are data; the text is only what the owner typed.
+    "riddle": Kind(
+        label="riddle",
+        reads_as="a riddle call",
+        caps={"call": 16, "selection": 3000, "prefix": 60, "suffix": 60, "lines": 32, "thought": 16},
+        needs_one_of=("call",),
+        summary=("selection", "call"),
+        data=_riddle_data,
     ),
 }
 NAMES = tuple(KINDS)
@@ -153,6 +169,11 @@ def check(items: Any) -> None:
         raise ValueError(f"one turn holds at most {TURN_CAP} requests")
     for item in items:
         _check_request(item)
+    # A retry sends a turn again, never one item of it twice. Filed, the second of two that share
+    # an id would count as a repeat of the first: dropped, and the call a success.
+    ids = [item["id"] for item in items if "id" in item]
+    if len(set(ids)) < len(ids):
+        raise ValueError("two requests of one turn must not carry the same id")
 
 
 def _check_request(item: Any) -> None:
@@ -160,6 +181,7 @@ def _check_request(item: Any) -> None:
     if not isinstance(name, str) or name not in KINDS:
         raise ValueError(f"kind must be one of {NAMES}")
     kind = KINDS[name]
+    _check_id(item)
     text = item.get("text")
     if not isinstance(text, str) or not text.strip():
         raise ValueError("a request needs text")
@@ -177,3 +199,13 @@ def _check_request(item: Any) -> None:
             raise ValueError(f"{arg} must be a string of at most {kind.caps[arg]} characters")
     if kind.needs_one_of and not any(args.get(arg) for arg in kind.needs_one_of):
         raise ValueError(f"a {name} request needs one of: {', '.join(kind.needs_one_of)}")
+
+
+# The form of an id threads makes, and the only one a sender may give a request: render writes an id
+# bare in the request line.
+_ID = re.compile("[0-9a-f]{24}")
+
+
+def _check_id(item: dict[str, Any]) -> None:
+    if "id" in item and not (isinstance(item["id"], str) and _ID.fullmatch(item["id"])):
+        raise ValueError("a request's id must be 24 lower-case hex characters")

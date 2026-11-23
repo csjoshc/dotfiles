@@ -239,7 +239,7 @@ def test_a_merge_from_the_shell_says_what_it_cleaned_up(servers, tmp_path, monke
     assert f"The worktree at {worktree} was removed and its branch task/p-1 deleted." in said
     assert "The branch task/p-1 was deleted on origin." in said
     pushes = [argv for _, argv in gh.calls if argv[:2] == ["git", "push"]]
-    assert pushes == [["git", "push", f"--force-with-lease=refs/heads/task/p-1:{HEAD}", "origin", "--delete", "task/p-1"]]
+    assert pushes == [["git", "push", f"--force-with-lease=refs/heads/task/p-1:{HEAD}", "origin", "--delete", "refs/heads/task/p-1"]]
 
 
 def test_a_merge_not_posted_by_the_pages_own_shell_merges_nothing(servers, tmp_path, monkeypatch):
@@ -350,6 +350,33 @@ class TaskBoard:
 @pytest.fixture()
 def task_board(servers, tmp_path, monkeypatch) -> TaskBoard:
     return TaskBoard(servers, tmp_path, monkeypatch)
+
+
+def test_a_stale_cancel_confirmation_does_not_repeat_board_side_effects(task_board):
+    bead = task_board.started()
+    host = task_board.host
+    pull_url = "https://example.test/pull/7"
+    host.pulls.append({"number": 7, "state": "OPEN", "isDraft": False, "url": pull_url, "headRefName": f"task/{bead}"})
+    worktree = task_board.project / ".worktrees" / bead
+
+    for _ in range(2):
+        status, _, body = task_board.post("cancel-plan", {"bead": bead})
+        assert status == 200, body
+        plan = json.loads(body)
+        assert plan["pull"] == {"number": 7, "url": pull_url}
+        assert plan["agent"] is True and plan["worktree"] == str(worktree)
+    assert host.ran == [] and worktree.is_dir()
+    assert task_board.bd.beads[bead]["status"] == "in_progress"
+
+    cancel = {"verb": "cancel", "bead": bead}
+    status, _, body = task_board.post("act", cancel)
+    assert status == 200 and json.loads(body)["done"] is True, body
+
+    status, _, body = task_board.post("act", cancel)
+    assert status == 400 and "is Cancelled now" in body.decode()
+    assert host.ran == [["gh", "pr", "close", "7"]]
+    assert host.agents == {} and not worktree.exists()
+    assert task_board.bd.beads[bead]["close_reason"] == board.CANCEL_REASON
 
 
 def test_a_reply_not_posted_by_the_pages_own_shell_files_nothing(task_board):
