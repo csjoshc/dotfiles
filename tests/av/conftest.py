@@ -40,6 +40,33 @@ def neighbours() -> list[socket.socket]:
                 taken.close()
 
 
+@pytest.fixture(scope="session")
+def web_dist(tmp_path_factory):
+    """The directory of the built board client the tests' servers serve: `AV_WEB_DIST` when the caller
+    set it — the gate hands one build to every run — else one `runtime.py --build-web` into a temporary
+    directory, on the HOME the runtime installed into (a test's HOME is a fresh directory)."""
+    import pwd
+    import subprocess
+
+    given = os.environ.get("AV_WEB_DIST")
+    if given:
+        return Path(given)
+    home = Path(pwd.getpwuid(os.getuid()).pw_dir)
+    if not (home / ".local/share/av/web/node_modules/vite").is_dir():
+        pytest.skip("missing: the board client's packages (dt up av-runtime)")
+    dist = tmp_path_factory.mktemp("web") / "dist"
+    runtime = Path(__file__).resolve().parents[2] / "av" / "runtime.py"
+    build = subprocess.run(
+        [sys.executable, "-B", str(runtime), "--build-web", str(dist)],
+        env={**os.environ, "HOME": str(home)},
+        capture_output=True,
+        text=True,
+        timeout=150,
+    )
+    assert build.returncode == 0, build.stderr
+    return dist
+
+
 @pytest.fixture()
 def held_ports(monkeypatch):
     """The API, shell and content ports of a server the test starts: the three sockets that hold them, in that

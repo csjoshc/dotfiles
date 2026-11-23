@@ -24,6 +24,7 @@ from pathlib import Path
 
 import pytest
 from avlib import acp, act, board, registry, runs
+from avlib.routes import board_events, board_repos
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
@@ -74,6 +75,17 @@ class Seed:
 
     def _task(self, repo: int, state: str, bead: str) -> None:
         self._tasks[repo, state] = bead
+
+
+def drop_kept_boards() -> None:
+    """What the server keeps of a board lives as long as its process does: the views last published
+    for each repo key and the moves recorded while no page listened (board_events), and a collect
+    per repo (board_repos). Browser tests run in one process and reuse the same repo keys, so
+    without this a test's event stream would open with the board of the test before it."""
+    with board_events._LOCK:
+        board_events._LAST.clear()
+        board_events._STALE.clear()
+    board_repos._KEPT.clear()
 
 
 def build(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, repos: int = 2, tasks: int | None = None) -> Seed:

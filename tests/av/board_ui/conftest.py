@@ -1,47 +1,19 @@
-"""The fixtures every board browser test asks for by name: `web_dist`, one built client for the test
-session; `seeded`, the seeded board of board_seed.py served by the test's listeners; and `board_at`,
-which opens the board page in the test's agent-browser and answers the page command and the seed.
+"""The fixtures every board browser test asks for by name: `seeded`, the seeded board of board_seed.py
+served by the test's listeners; and `board_at`, which opens the board page in the test's agent-browser
+and answers the page command and the seed. `web_dist`, the built client, is tests/av/conftest.py's.
 This file has this one writer; a test that needs another seed passes its arguments to `board_at`."""
 
-import os
-import pwd
-import subprocess
 import sys
 from pathlib import Path
 
 import pytest
 from avlib import acp, board
-from avlib.routes import board_events, board_repos
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))  # tests/av, for the shared helpers
 
 import board_seed  # noqa: E402
 from opened import open_page  # noqa: E402
 from server_support import own_host  # noqa: E402
-
-
-@pytest.fixture(scope="session")
-def web_dist(tmp_path_factory):
-    """The directory of the built client the tests' servers serve: `AV_WEB_DIST` when the caller set
-    it — the gate hands one build to every run — else one `runtime.py --build-web` into a temporary
-    directory, on the HOME the runtime installed into (a test's HOME is a fresh directory)."""
-    given = os.environ.get("AV_WEB_DIST")
-    if given:
-        return Path(given)
-    home = Path(pwd.getpwuid(os.getuid()).pw_dir)
-    if not (home / ".local/share/av/web/node_modules/vite").is_dir():
-        pytest.skip("missing: the board client's packages (dt up av-runtime)")
-    dist = tmp_path_factory.mktemp("web") / "dist"
-    runtime = Path(__file__).resolve().parents[3] / "av" / "runtime.py"
-    build = subprocess.run(
-        [sys.executable, "-B", str(runtime), "--build-web", str(dist)],
-        env={**os.environ, "HOME": str(home)},
-        capture_output=True,
-        text=True,
-        timeout=150,
-    )
-    assert build.returncode == 0, build.stderr
-    return dist
 
 
 @pytest.fixture(autouse=True)
@@ -51,28 +23,17 @@ def _end_agents():
     acp.end_all(0.5)
 
 
-def _drop_kept_boards() -> None:
-    """What the server keeps of a board lives as long as its process does: the views last published
-    for each repo key and the moves recorded while no page listened (board_events), and a collect
-    per repo (board_repos). These tests run in one process and every seed reuses the same repo keys,
-    so without this a test's event stream would open with the board of the test before it."""
-    with board_events._LOCK:
-        board_events._LAST.clear()
-        board_events._STALE.clear()
-    board_repos._KEPT.clear()
-
-
 @pytest.fixture()
 def seeded(listeners, web_dist, tmp_path, monkeypatch):
     """The seeded board served for this test, built once — with the arguments the first ask gives it
     — by `board_seed.build`, on the held ports and the temporary AV_STATE, the three listeners
-    answering in this process and `web_dist` served at the board's /web/ route. Its attributes are
+    answering in this process and `web_dist` (tests/av/conftest.py) served at the board's /web/ route. Its attributes are
     the Seed's (`seeded.task("ready")`); called, it builds with those arguments (`seeded(tasks=1000)`)
     and answers the Seed, to the test and to `board_at` alike. What the server kept of a board is
     dropped before this test's board is seeded and again after the test, so a test's stream opens
     with its own board alone."""
     monkeypatch.setenv("AV_WEB_DIST", str(web_dist))
-    _drop_kept_boards()
+    board_seed.drop_kept_boards()
     start, _ = listeners
     built: list = []
 
@@ -87,7 +48,7 @@ def seeded(listeners, web_dist, tmp_path, monkeypatch):
             return getattr(self(), name)
 
     yield Seeded()
-    _drop_kept_boards()
+    board_seed.drop_kept_boards()
 
 
 @pytest.fixture()
