@@ -97,13 +97,14 @@ def test_the_servers_round_tells_the_look_listeners(tmp_path: Path, trackers, mo
         assert board.refresh(tracker.project) is not None
         registry.save_page(f"p-{tracker.project.name}", str(board.page_path(tracker.project)))
     told = _listens(monkeypatch)
-    # A board whose own watcher runs is left to it: the round does not look at it.
+    # A board whose own watcher runs keeps its pages; the round looks at it all the same.
     monkeypatch.setattr(board, "watch_running", lambda project: project == watched.project)
     monkeypatch.setattr(server, "_RETIRED", threading.Event())
 
     assert server.sweep_boards() == [one.project]
 
-    [(project, data, changed)] = told
+    assert [project for project, _, _ in told] == [one.project, watched.project]
+    project, data, changed = told[0]
     assert project == one.project and changed is board_posts.board_changed
     assert [i["id"] for i in data["issues"]] == [bead]
 

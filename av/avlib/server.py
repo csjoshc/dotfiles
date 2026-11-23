@@ -13,7 +13,7 @@ Client→server is POST; server→client is SSE (thread updates, doc re-renders,
 State is swept at start and hourly (sweep_stale): dead sessions, pages of removed files
 and quiet threads are reaped, and journals no page or binding names are deleted.
 Every board among the pages is refreshed every few minutes (sweep_boards), open or not, and one a
-look found attended every minute (live_round), where one its own watcher refreshes is still read.
+look found attended every minute (live_round); in both, one its own watcher refreshes is still read.
 When its code on disk changed and no request and no agent's turn is in flight, the server hands its
 listening sockets to a process running the new code and leaves once that one serves (restart_when_idle).
 It owns the agent process of each task it started (the acp package) for its life: leaving ends them, and their
@@ -46,7 +46,7 @@ from avlib import (
     subjects,
     threads,
 )
-from avlib.routes import api, board_events, board_posts, common, frame, shell
+from avlib.routes import api, board_events, board_posts, common, frame, riddle, shell
 from avlib.routes.common import VERSION
 
 # --- watchers: doc mtime -> re-render; page dir mtime -> reload; a board's snapshot.txt -> events ---
@@ -101,7 +101,7 @@ def _watch_page(page_id: str, path: Path) -> None:
     try:
         if render.kind_of(path) == "doc":
             if _moved(_WATCHED, page_id, path.stat().st_mtime):
-                deliver.publish(core.sign(page_id), "doc", {"html": render.render_markdown(path)})
+                riddle.tell_doc(core.sign(page_id), path)
         elif _moved(_WATCHED, page_id, _dir_mtime(path.parent)) and not board.is_hub(path):
             deliver.publish(core.sign(page_id), "reload", {})
     except OSError:
@@ -150,14 +150,18 @@ def sweep_boards() -> list[Path]:
     """Refresh the board of each repo that has one among av's pages, as `av board` does: the sweep's
     safe fixes, then the page, which reloads where it is open. The hub goes with them: its counts are
     of what the round left, so it is written again while it is among av's pages. The projects
-    refreshed. A board whose own watcher runs is left to it, which looks every two seconds. One that
-    cannot be refreshed is said in the log, and the others still are."""
+    refreshed. A board whose own watcher runs keeps its pages and is looked at all the same (`_look`):
+    after a restart this server has read no board yet, so the minute round comes to none, and a task
+    handed to a terminal there would be watched by no one. One that cannot be refreshed is said in the
+    log, and the others still are."""
     done = []
     for project in board.registered():
         if _RETIRED.is_set():
             break
         if board_posts._refresh_board(project):
             done.append(project)
+        elif board.watch_running(project):
+            _look(project)
     if board.hub_page() is not None:
         try:
             board.write_hub()

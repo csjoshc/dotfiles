@@ -363,3 +363,81 @@ Measured on this machine, with every unit recorded: deleting `utils/tools/dt.py`
 
 Cost accepted: a dependence on existence alone (`stat`, which moves no access time) is no longer chased and waits for `tests/run.sh`.
 On macOS execve() of a file moves its directory's access time, so a directory that holds a script a unit runs (`wezterm/tests/`, `wsl/tests/`, `iterm2/tests/`, `wsl/`) is an input of it whether the unit listed it or only ran the script — the two cannot be told apart at the access-time level — and a removal under such a directory still reruns that unit, as the `logic_test.lua` row shows.
+
+## DRY-034 - Biome and Oxlint are not adopted for the push syntax check (2026-11-20)
+
+The question was whether Biome, or the narrower Oxlint, checks JavaScript, JSON and JSONC better or faster than `utils/tools/syntax_check.py`.
+That checker starts Node once per `.js` and `.mjs` file, parsing each as an ES module, and strips comments and trailing commas from every `.json` file before `json.loads`.
+It does not check `.ts`, `.cjs` or `.jsonc`, and it leaves out `skills/` and `obsidian/plugins/`.
+The trial ran Biome 2.6.7 and Oxlint 1.93.0 read-only through `npx`, with their cache outside the tracked tree and nothing installed.
+
+Measured on an M4 Max with Node 24.22.2 while other agents held the load average between 18 and 83.
+Each cell is the median of 14 runs in two rounds, with the fastest and slowest run.
+The changed set is 3 JavaScript and 2 JSON files; the full tree is the checker's own scope, 15 JavaScript and 58 JSON files.
+
+| Run | Changed set | Full tree |
+|---|---|---|
+| Current checker | 176 ms (146 to 214) | 725 ms (556 to 1,028), 21 runs |
+| Biome, native binary | 20 ms (13 to 106) | 30 ms (23 to 119) |
+| Biome through `npx`, package cached | 859 ms (501 to 7,280) | 696 ms (578 to 1,040) |
+| Current checker, JavaScript files only | 173 ms (143 to 247) | 635 ms (579 to 771) |
+| Oxlint, JavaScript files only | 61 ms (41 to 100) | 54 ms (50 to 85) |
+| Oxlint through `npx`, package cached | 670 ms (490 to 773) | 993 ms (610 to 3,271) |
+
+Cold, five runs each: `npx` with an empty npm cache took 7.5 s (5.8 to 9.2) for Biome and 10.1 s (8.4 to 12.3) for Oxlint, download and unpack included.
+The first run of a freshly copied Biome binary, which is what an install or upgrade leaves, took 1.2 s (0.9 to 1.5).
+The current checker's first run of the session took 568 ms, inside its warm range; the file cache could not be emptied, so it has no true cold figure.
+The checker over every language took 2.1 s (1.4 to 6.2) with PowerShell and YAML skipped, so JavaScript and JSON are about a third of a full-tree run, and a push hands the hook only the changed files.
+In an Ubuntu 24.04 arm64 container on the same machine, with Node 24.22.3, `npx` installed both tools and the full tree took 627 ms (583 to 752) for the current checker, 79 ms (71 to 87) for Biome and 63 ms (59 to 68) for Oxlint on the JavaScript files, five runs each.
+
+Verdicts on fixtures, each tool parsing only, one file per run:
+
+| Fixture | Current | Biome | Oxlint |
+|---|---|---|---|
+| Malformed JavaScript (`const = 1;`, unclosed block) | fail | fail | fail |
+| ES module in `.js` and `.mjs`, top-level `await`, shebang | pass | pass | pass |
+| CommonJS with `require` and `module.exports`, in `.js` | pass | pass | pass |
+| `let` declared twice | fail | pass | fail |
+| Invalid regular expression | fail | pass | fail |
+| CommonJS with a top-level `return`, in `.js` | fail | fail | pass |
+| The same file as `.cjs` | not checked | fail | pass |
+| `import` in a `.cjs` file | not checked | fail | fail |
+| VS Code JSONC as `vscode/settings.json` | pass | fail | not checked |
+| The same content under `.vscode/`, or as `.jsonc` | pass, `.jsonc` not checked | pass | not checked |
+| Malformed JSON (missing comma, unclosed, single quotes) | fail | fail | not checked |
+| Comment or trailing comma in a plain `.json` | pass | fail | not checked |
+| TypeScript, valid and malformed | not checked | pass and fail | pass and fail |
+| YAML, valid and malformed | pass and fail with PyYAML, skipped without | pass and fail | not checked |
+
+The rest of this paragraph was read off the tools' output during the trial and not saved to a log.
+On the tracked tree Biome rejected `vscode/settings.json` and `vscode/keybindings.json` until two command-line flags allowed comments and trailing commas in every JSON file, which is the current checker's leniency again, and it did not process `av/acp/package-lock.json`.
+With its default lint rules on, Biome failed the redeclared `let` on a rule against redeclaring; the saved verdicts show that failure and the pass on the regular expression, not the rule.
+Both tools parsed all 13 tracked `.ts` files and the 5 JavaScript files under `skills/`, and Biome parsed the 8 tracked YAML files.
+The Biome binary for macOS arm64 was 85 MB.
+
+**Decision:** keep the current checker; neither tool is installed.
+The saving is 0.16 s on a changed-path push and 0.7 s on a full-tree run, and only for a native binary: through `npx` both tools are slower than the current checker on the changed set and no faster on the full tree.
+Biome parsing alone is the weaker JavaScript check here (two misses that Node catches).
+It accepts this repo's VS Code settings only with the two flags, which are lenient on every JSON file as today, or with a config file that is lenient under `vscode/` alone (not tried); the scoped form would make Biome stricter than today on plain `.json`.
+On the JavaScript fixtures the checker checks, Oxlint gives the same verdict on all but one: a top-level `return` in a `.js` file, which it accepts and the checker fails.
+It checks no JSON, so it would run beside the Python checker, not replace it, and its npm package is a Node wrapper.
+Either tool is one more thing to install and keep at one version on three platforms: a Brewfile line on macOS, and on WSL and native Ubuntu a new upstream tool in `linux/lib/packages.sh` for x86_64 and arm64, or an npm install.
+npm lists nine stable Biome versions and six of Oxlint in the 31 days before the trial, so an unpinned Homebrew copy and a pinned Linux copy drift apart.
+The runtime tests also reach the shipped JavaScript: `test-impact readers` names, for each of the 15 checked files, at least one test unit beyond the seven that read the whole tree, and the ones spot-checked start Node.
+That is a second net, not a gate: for `wsl/claude-status/hooks/register.js` those units are all in the wsl suite, which `tests/run.sh --fast` leaves out.
+
+Strongest case for: TypeScript.
+Nothing parses the 13 `.ts` files today: `node --check` on Node 24.22.2 does not strip types and rejected 10 of them.
+It loses for now because no TypeScript syntax error has been recorded reaching a machine.
+Reopen if one does, with two candidates.
+Oxlint, as an optional tool the checker skips when it is missing, like `luac` and `pwsh`, is the narrow new tool.
+Node's own `module.stripTypeScriptTypes` needs no new tool: in a spot check on Node 24.22.2 it parsed all 13 tracked `.ts` files and rejected both malformed TypeScript fixtures, but it is experimental and its strip-only mode also rejected the valid `enum` fixture.
+Reopen for Biome if the repo wants a JavaScript formatter or linter, since the config file then pays for more than parsing.
+Reopen on latency only after the Node checks run in a thread pool, which needs no new tool.
+That experiment took 324 ms (294 to 350) for the full tree against 888 ms for the loop measured in the same minutes.
+It is not adopted in this change either: it was timed on the full tree alone, and a push hands the hook a handful of files, where the loop takes 176 ms and the gain was not measured.
+
+Cost accepted: `.ts` stays unchecked, a comment or trailing comma in a plain `.json` file still passes, and the hook's own Python has no PyYAML, so YAML is skipped on a push.
+`.cjs` and `.jsonc` stay unchecked too, which costs nothing today: the tree tracks no file of either kind.
+
+Rejected: Biome with its lint rules on (a second linter with its own config, to win back one of the two parse verdicts); either tool through `npx` in the hook (slower than today, and a download on a cold cache).

@@ -4,11 +4,8 @@ A URL under /p/<signed id> is a capability for that page's thread alone, and ans
 own host only (`Page._subject`): 127.0.0.1 for a markdown doc, the page's hostname for an HTML page or
 an app. Under `localhost` the listener answers the passkey window's two routes and nothing else
 (`Page._passkey`, passkey.py). A GET is the shell page, a file beside the page's file, a client file
-or the event stream. A POST is taken from the page's own shell alone (`_from_its_shell`): a request for
-the thread, or a route of `_POSTS` or of `board_api.POSTS`, which are a board's POSTs (board_posts.py)
-and the one board's (board_api.py), and the choice of theme (common.py). The one board's GETs are
-routes of `_BOARD_GETS`, asked only of the page whose row is the one board's (board_repos.is_board),
-and `board_web.shell` may answer a page's GET before any shell is drawn.
+or the event stream. The shell also serves riddle notes and the board client.
+POSTs come from the page's own shell. The board API is limited to its own page.
 """
 
 from __future__ import annotations
@@ -21,7 +18,7 @@ from pathlib import Path
 from typing import Any
 
 from avlib import act, content, core, deliver, pages, passkey, registry, render, subjects
-from avlib.routes import board_api, board_events, board_repos, board_web, common
+from avlib.routes import board_api, board_events, board_repos, board_web, common, riddle, riddle_web
 from avlib.routes.board_posts import (
     _changes,
     _create,
@@ -58,6 +55,8 @@ _POSTS: dict[str, Callable[[str, dict[str, Any]], dict[str, Any]]] = {
     "/reply": _reply,
     "/start-plan": lambda row, body: _plan(row, body, act.start_plan),
     "/theme": lambda row, body: _choose(body),
+    "/thought": riddle.press,
+    "/turn": riddle.turn,
 }
 
 # The one board's GETs, by the route's first part: the route is asked of the entry only when the
@@ -68,6 +67,50 @@ _BOARD_GETS: dict[str, Callable[[Page, str, str, str], None]] = {
     "task.json": board_api.task_json,
     "web": board_web.asset,
 }
+
+
+def _filed(subject: str, body: dict[str, Any]) -> dict[str, Any]:
+    """The thread after what a page's shell posts to /request is filed: one request, or a list under
+    `requests`. A riddle call is not filed here: a note's turn files it (riddle.turn), after writing the
+    thought it waits in, and one filed here would wait in no thought."""
+    asked = body["requests"] if isinstance(body.get("requests"), list) else [body]
+    if any(isinstance(one, dict) and one.get("kind") == "riddle" for one in asked):
+        raise ValueError("a riddle call is filed by a note's turn")
+    if "requests" in body:
+        return deliver.submit_requests(subject, body["requests"])
+    return deliver.submit_request(subject, body["kind"], body["text"], body.get("args"), body.get("replyTo"))
+
+
+# The files a page loads its clients from, by the first part of their route: the plain client's are served
+# as the repo has them, the built client's from the dist of its build. Each answers the file a path names
+# there, or None for one no listener serves.
+_CLIENTS: dict[str, Callable[[str], Path | None]] = {
+    "client": lambda rel: _file_in(common.CLIENT, rel),
+    "web": riddle_web.file,
+}
+
+
+def _doc(path: Path, signed: str, chat: bool) -> str:
+    """A doc's page. A riddle note's has the layout's frame and the tags of the built client, when one is
+    built; any other doc's is the page a doc always had. The file is read here for its layout and again by
+    the render. A change between the two is, like any change after a page was made, the watch's to tell the
+    page of: its `doc` event brings the text and the layout as they are, and the client loads a page of the
+    other layout again.
+
+    The build's manifest is a file anyone can edit. One whose entry cannot be read, or cannot be made the
+    page's tags, never ends the note's page: the page is made with no client, as with no build."""
+    noted = riddle._layout(path.read_bytes()) == "riddle"
+    body = render.render_markdown(path)
+
+    def page(client: dict | None) -> str:
+        return pages.doc_page(path.name, body, signed, chat, theme(), riddle=noted, client=client)
+
+    if noted:
+        try:
+            return page(riddle_web.entry())
+        except Exception:  # whatever a manifest no build wrote makes of the entry or of its tags
+            pass
+    return page(None)
 
 
 class Page(_Handler):
@@ -163,21 +206,23 @@ class Page(_Handler):
             return self._sse(signed, deliver.thread_key(row))
         # The files beside a file. An app has none: what its page loads, its frame host serves.
         if rest.startswith("/asset/") and isinstance(subject, subjects.File):
-            return self._asset(Path(subject.path).parent, rest[len("/asset/") :])
-        if rest.startswith("/client/"):
-            return self._asset(common.CLIENT, rest[len("/client/") :])
+            return self._asset(_file_in(Path(subject.path).parent, rest[len("/asset/") :]))
+        # A file of one of the page's clients, named by the first part of the route.
+        kind, _, rel = rest[1:].partition("/")
         entry = _BOARD_GETS.get(rest[1:].split("/", 1)[0])
         if entry is not None and board_repos.is_board(row):
             return entry(self, signed, row, rest)
+        if kind in _CLIENTS:
+            return self._asset(_CLIENTS[kind](rel))
         if rest in ("", "/"):
             # The board's page answers for itself before any shell is drawn; on every other page, and
             # on its own until it does, the shell below is drawn as it is today.
             if board_web.shell(self, signed, row):
                 return
-            return self._draw(signed, row, subject)
-        return self._reject(404, "not found")
+            return self._draw(signed, row, subject, rest)
+        return self._riddle(row, rest)
 
-    def _draw(self, signed: str, row: str, subject: subjects.Subject) -> None:
+    def _draw(self, signed: str, row: str, subject: subjects.Subject, rest: str) -> None:
         """The shell of a page's root route: the frame of an app or an HTML page, the rendered doc."""
         query = urllib.parse.parse_qs(urllib.parse.urlparse(self.path).query)
         chat = query.get("chat", ["on"])[0] != "off"
@@ -192,15 +237,44 @@ class Page(_Handler):
         path = Path(subject.path)
         try:
             if render.kind_of(path) == "doc":
-                return self._html(pages.doc_page(path.name, render.render_markdown(path), signed, chat, theme()))
+                return self._doc(path, signed, chat, rest)
             address = _frame_address(signed, f"/{urllib.parse.quote(path.name)}")
             steps = act.CLIENT if _is_board(row) else None
             return self._html(pages.framed_page(path.name, address, signed, chat, steps=steps, theme=theme()))
         except (OSError, RuntimeError, ValueError) as e:
             return self._reject(500, str(e))
 
-    def _asset(self, root: Path, rel: str) -> None:
-        target = _file_in(root, rel)
+    def _doc(self, path: Path, signed: str, chat: bool, rest: str) -> None:
+        """Serve the note at a directory URL so its relative drawing addresses work."""
+        if not rest:
+            _, separator, query = self.path.partition("?")
+            self.send_response(302)
+            self.send_header("Location", f"/p/{signed}/{separator}{query}")
+            self.end_headers()
+            return
+        self._html(_doc(path, signed, chat))
+
+    def _riddle(self, row: str, rest: str) -> None:
+        """The last of a page's GETs: what a note's page reads of its note (riddle.py), answered with the
+        status, the headers and the body that module says. A page that is no note's has no such route, and
+        any other path is not found."""
+        try:
+            answer = riddle.get(row, rest, urllib.parse.urlparse(self.path).query)
+        except ValueError as e:
+            return self._reject(400, str(e))
+        except (OSError, RuntimeError) as e:
+            return self._reject(500, str(e))
+        if answer is None:
+            return self._reject(404, "not found")
+        status, headers, body = answer
+        self.send_response(status)
+        for name, value in headers.items():
+            self.send_header(name, value)
+        self.end_headers()
+        self.wfile.write(body)
+
+    def _asset(self, target: Path | None) -> None:
+        """Answer with a file a route named, as its lookup found it; None is one no listener serves."""
         if target is None:
             return self._reject(404, "not found")
         self.send_response(200)
@@ -229,12 +303,7 @@ class Page(_Handler):
         subject = deliver.thread_key(row)
         try:
             body = _body(self)
-            if rest in posts:
-                result = posts[rest](row, body)
-            elif "requests" in body:
-                result = deliver.submit_requests(subject, body["requests"])
-            else:
-                result = deliver.submit_request(subject, body["kind"], body["text"], body.get("args"), body.get("replyTo"))
+            result = posts[rest](row, body) if rest in posts else _filed(subject, body)
             self.send_response(200)
             self.send_header("Content-Type", "application/json")
             self.end_headers()

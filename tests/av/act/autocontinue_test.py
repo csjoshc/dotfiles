@@ -9,9 +9,10 @@ import threading
 import time
 from pathlib import Path
 
+import make_fixtures
 import pytest
-from act_support import URL, Agents, Host, Tracker, meta, opened, shown
-from avlib import acp, act, board, pulls
+from act_support import HEAD, URL, Agents, Host, Tracker, meta, opened, shown
+from avlib import acp, act, board, passkey, pulls
 from avlib.acp import client
 from fake_acp import FakeAgent
 
@@ -76,6 +77,43 @@ def test_the_fourth_quiet_end_needs_you(tracker: Tracker, host: Host, agents: Ag
         time.sleep(0.01)
     assert len(fake.prompts()) == 4
     assert all(act.autocontinue.AUTO_CONTINUE_TEXT in prompt for prompt in fake.prompts()[1:])
+
+
+def _merge(tracker: Tracker, bead: str) -> act.Answer:
+    """Merge pull request 7, which `opened` put on `bead`, confirmed by the owner's passkey."""
+    ticket = passkey.challenge("merge", ("o/r", 7, HEAD))["challenge"]
+    passkey.deliver(ticket, make_fixtures.assertion(ticket, origin=passkey.origin(), count=1))
+    return act.merge(tracker.project, bead, 7, ticket)
+
+
+def test_an_update_does_not_restart_the_continue_over_a_question(tracker: Tracker, host: Host, agents: Agents,
+                                                                 continues: int, monkeypatch: pytest.MonkeyPatch):
+    merged = opened(tracker, host, monkeypatch)
+    bead = tracker.bd.create("QUERY its turn")
+    agents.fakes[bead] = FakeAgent(session=f"sess-{bead}", turns={
+        "QUERY": _said("Which way should I take?"),
+        "merged": _said("The update is in."),
+    })
+    assert act.step(tracker.project, "start", bead).done
+    fake = agents.fakes[bead]
+
+    agents.until("the first turn ends asking", lambda: agents.status(bead) == {"status": "idle", "asks": True})
+    agents.until("the board shows Needs you", lambda: shown(tracker.project, bead) == "needs_you")
+
+    assert _merge(tracker, merged).done
+
+    # The merge's update is prompted, and its turn ends with a statement.
+    agents.until("the update's turn ends", lambda: agents.status(bead) == {"status": "idle"})
+    agents.until("the board shows Needs you", lambda: shown(tracker.project, bead) == "needs_you")
+
+    # The turn before it ended with a question, so the update's turn is continued never: half a second is
+    # long enough for a continue to arrive.
+    end = time.monotonic() + 0.5
+    while time.monotonic() < end and len(fake.prompts()) == 2:
+        time.sleep(0.01)
+    assert len(fake.prompts()) == 2
+    assert "Main moved" in fake.prompts()[1]
+    assert all(act.autocontinue.AUTO_CONTINUE_TEXT not in prompt for prompt in fake.prompts())
 
 
 def test_a_question_is_not_continued_and_starts_the_count_again(tracker: Tracker, host: Host,

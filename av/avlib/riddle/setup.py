@@ -34,6 +34,10 @@ _QUOTED = re.compile(r'"((?:[^"\\]|\\["\\])*)"' "|" r"'((?:[^']|'')*)'")
 _COMMENT = re.compile(r"(?:^|[ \t])#")
 # A value written without quotes: nothing in it opens a quote, a comment, a list or a mapping to a YAML reader.
 _BARE = re.compile(r"[A-Za-z0-9](?:[A-Za-z0-9 _.,'()/-]*[A-Za-z0-9_.,'()/-])?")
+# What a YAML reader refuses anywhere in a document, in quotes too: a control character other than a tab,
+# half a surrogate pair, which no file holds, U+FFFE and U+FFFF. One in a value would cost the note every
+# key of its front matter in any reader but this one.
+_UNREADABLE = re.compile(r"[^\t\x20-\x7e\x85\xa0-\ud7ff\ue000-\ufffd\U00010000-\U0010ffff]")
 _SHAPE = "a setup line is not two spaces, a key, a colon and a one-line value"
 
 
@@ -81,6 +85,8 @@ def with_key(front: str, key: str, value: str) -> str:
         raise Refused(f"setup has no key {key}")
     if "\n" in value or "\r" in value:
         raise Refused("a setup value is one line")
+    if _UNREADABLE.search(value):
+        raise Refused("a setup value holds a character a YAML reader refuses")
     if len(value) > _LONGEST:
         raise Refused(f"a setup value holds at most {_LONGEST} characters")
     lines = front.split("\n")

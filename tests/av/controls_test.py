@@ -8,17 +8,27 @@ the root, `shows_keyboard_focus` and `readable`, in each view `each_view` gives.
 import json
 from pathlib import Path
 
-import browser_test
 import pytest
 from avlib import board, deliver, threads
-from browser_support import AGENT_BROWSER, wait_for
-from browser_test import MARCH, comment_on_row
+from browser_support import AGENT_BROWSER, comment_mode, comment_on_row, html_page, line, wait_for
 from controls_support import FIELD, FOCUS, PRIMARY, REFUSAL, STATUS, each_view, follows, readable, shows_keyboard_focus
 from opened import open_page
 from server_support import own_host
 
 pytestmark = [pytest.mark.e2e, pytest.mark.skipif(not AGENT_BROWSER, reason="missing: agent-browser")]
-report_page = browser_test.report_page
+MARCH, APRIL = 1, 2
+
+
+@pytest.fixture()
+def report_page(show, page, tmp_path):
+    """An HTML report with known selections for comment-mode tests."""
+    site = tmp_path / "site"
+    site.mkdir()
+    report = site / "report.html"
+    report.write_text(html_page(line(0, "Sales by month"), line(MARCH, "March"), line(APRIL, "April")))
+    page("open", show(report))
+    comment_mode(page)
+    return report
 
 SEND = "#av-form .av-button"
 ITS_FIELD = "#av-form .av-field"

@@ -48,6 +48,13 @@ def _done_refreshing() -> None:
         time.sleep(0.005)
 
 
+def _until(what: str, held: Callable[[], bool]) -> None:
+    end = time.monotonic() + 5
+    while not held():
+        assert time.monotonic() < end, f"not within 5 s: {what}"
+        time.sleep(0.005)
+
+
 def _shown(html: str, bead: str) -> str:
     """The state the page's details give a task."""
     detail = re.search(rf'<article class="orch-detail" id="b-{re.escape(bead)}".*?</article>', html, re.S)
@@ -262,3 +269,41 @@ def test_the_round_walks_a_copy_of_what_looks_kept(kept, monkeypatch: pytest.Mon
         assert board_posts.attended_boards() == []
     finally:
         thread.join(2)
+
+
+def test_a_watched_board_is_looked_at_after_a_restart(world: World, host, fixes, monkeypatch: pytest.MonkeyPatch):
+    # The look listeners as a serving process has them: the package's own, then the server's.
+    monkeypatch.setattr(board_posts, "_SEEN", {})
+    monkeypatch.setattr(act.hooks, "LOOKED", [*act.hooks.LOOKED, board_posts.looked])
+    monkeypatch.setattr(server, "_RETIRED", threading.Event())
+    task = world.bd.create("one task")
+    assert act.step(world.root, "start", task).done
+    assert act.step(world.root, "terminal", task).done
+    registry.save_page("b", str(board.page_path(world.root)))
+    worktree = str(world.root / ".worktrees" / task)
+
+    def marker() -> str | None:
+        return world.bd.beads[task]["metadata"].get("av_terminal")
+
+    # `av board` is open, so the board's own watcher writes its pages. The command is pasted, and a round
+    # sees the TUI at work in the worktree.
+    monkeypatch.setattr(board, "watch_running", lambda project: True)
+    host.users[worktree] = [("codex", 4242)]
+    server.live_round()
+    assert marker() == "attached"
+    # The server restarts: what its looks read is gone, so no minute round comes to this board. The TUI quits.
+    board_posts._SEEN.clear()
+    host.users[worktree] = []
+    server.live_round()
+    assert board_posts.attended_boards() == [] and marker() == "attached" and host.agents == {}
+
+    refreshed = server.sweep_boards()
+
+    # The slow sweep left the pages to the watcher and looked all the same: the conversation is taken back.
+    _until("the take-back continues the task's session", lambda: len(host.agents) == 1)
+    assert refreshed == [] and host.agent(task)["texts"] == [act.takeback.TERMINAL_ENDED_TEXT]
+    assert marker() is None
+    # What it read is kept as any look's is: the minute round comes to the board again.
+    assert board_posts.attended_boards() == [world.root]
+    _until("the threads of the take-back end", lambda: not act.takeback._TAKING)
+    _done_refreshing()

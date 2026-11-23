@@ -41,6 +41,11 @@ def test_bookkeeping_names_the_new_verbs_as_the_parser_takes_them(capsys):
     assert "status" in growth and "stats" in growth
 
 
+def test_delivery_handoff_includes_the_growth_counts():
+    handoff = section("todo/SKILL.md", "Delivery handoff").split("```text\n")[1].split("```")[0]
+    assert all(field in handoff for field in ("original=", "added=", "cancelled="))
+
+
 def test_the_driver_links_to_the_plan_changes_document():
     driver = (SKILLS / "todo/references/auto-driver.md").read_text()
     contents = driver.split("## Contents\n", 1)[1].split("\n## ", 1)[0]

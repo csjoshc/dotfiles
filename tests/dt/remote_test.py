@@ -50,38 +50,62 @@ def test_serve_requires_matching_alias_and_user(monkeypatch, capsys):
     profile = dt_remote.Profile("pi-400", "josh", 37530)
     ran = []
     monkeypatch.setattr(dt_remote.getpass, "getuser", lambda: "josh")
-    monkeypatch.setattr(
-        dt_remote,
-        "tailscale_json",
-        lambda *args: {"Self": {"DNSName": "pi400.example.ts.net."}} if args == ("status", "--json") else {"RunSSH": False},
-    )
+    monkeypatch.setattr(dt_remote.tailscale, "status", lambda: {"Self": {"DNSName": "pi400.example.ts.net."}})
+    monkeypatch.setattr(dt_remote.tailscale, "ask", lambda *args: {"RunSSH": False})
     monkeypatch.setattr(dt_remote.subprocess, "run", lambda argv, **kwargs: ran.append(argv))
     dt_remote.serve(profile)
     assert ran == [["sudo", "tailscale", "set", "--ssh=true"]]
     assert "pi-400" in capsys.readouterr().out
 
-    monkeypatch.setattr(dt_remote, "tailscale_json", lambda *args: {"Self": {"DNSName": "pi400-1.example.ts.net."}})
+    monkeypatch.setattr(dt_remote.tailscale, "status", lambda: {"Self": {"DNSName": "pi400-1.example.ts.net."}})
     with pytest.raises(ValueError, match="run --serve on pi-400 as josh"):
         dt_remote.serve(profile)
 
-    monkeypatch.setattr(dt_remote, "tailscale_json", lambda *args: {"Self": {"DNSName": "pi400.example.ts.net."}})
+    monkeypatch.setattr(dt_remote.tailscale, "status", lambda: {"Self": {"DNSName": "pi400.example.ts.net."}})
     monkeypatch.setattr(dt_remote.getpass, "getuser", lambda: "other")
     with pytest.raises(ValueError, match="run --serve on pi-400 as josh"):
         dt_remote.serve(profile)
 
 
-def test_mac_can_use_the_installed_app_cli_without_a_path_launcher(monkeypatch):
+def test_host_keys_come_from_the_shared_tailscale_reader_and_its_reason_stops_the_run(monkeypatch, tmp_path, capsys):
     import dt_remote
 
-    def status(argv, *, timeout, env):
-        assert argv == ["/Applications/Tailscale.app/Contents/MacOS/Tailscale", "status", "--json"]
-        assert env["TAILSCALE_BE_CLI"] == "1"
-        return b'{"Peer": {}}'
+    profile = dt_remote.Profile("pi.example.ts.net", "josh", 37530)
+    peer = {"DNSName": "pi.example.ts.net.", "sshHostKeys": ["ssh-ed25519 YWJj"]}
+    state = tmp_path / ".ssh" / "dt-remote"
+    monkeypatch.setattr(dt_remote.tailscale, "status", lambda: {"Peer": {"pi": peer}})
+    dt_remote.prepare(profile, state, "linux")
+    assert (state / "known_hosts").read_text(encoding="utf-8") == "pi.example.ts.net ssh-ed25519 YWJj\n"
 
-    monkeypatch.setattr(dt_remote.sys, "platform", "darwin")
-    monkeypatch.setattr("shutil.which", lambda name: None)
-    monkeypatch.setattr(dt_remote.subprocess, "check_output", status)
-    assert dt_remote.tailscale_json("status", "--json") == {"Peer": {}}
+    (state / "known_hosts").unlink()
+    monkeypatch.setattr(dt_remote.tailscale, "status", lambda: "Tailscale is not installed: no tailscale here")
+    monkeypatch.setattr(dt_remote.Profile, "read", classmethod(lambda cls: profile))
+    monkeypatch.setattr(dt_remote.Path, "home", lambda: tmp_path)
+    assert dt_remote.main([], "linux") == 1
+    assert capsys.readouterr().err == "dt remote: Tailscale is not installed: no tailscale here\n"
+    assert not (state / "known_hosts").exists()
+
+
+def test_serve_reads_this_node_and_its_ssh_setting_from_the_shared_tailscale_reader(monkeypatch, capsys):
+    import dt_remote
+
+    profile = dt_remote.Profile("pi.example.ts.net", "josh", 37530)
+    asked = []
+
+    def prefs(*args):
+        asked.append(args)
+        return {"RunSSH": True}
+
+    monkeypatch.setattr(dt_remote.tailscale, "status", lambda: {"Self": {"DNSName": "pi.example.ts.net."}})
+    monkeypatch.setattr(dt_remote.tailscale, "ask", prefs)
+    monkeypatch.setattr(dt_remote.getpass, "getuser", lambda: "josh")
+    dt_remote.serve(profile)
+    assert asked == [("debug", "prefs")]
+    assert capsys.readouterr().out.startswith("pi.example.ts.net: Tailscale SSH is on.")
+
+    monkeypatch.setattr(dt_remote.tailscale, "ask", lambda *args: "`tailscale debug prefs` failed")
+    with pytest.raises(ValueError, match="debug prefs"):
+        dt_remote.serve(profile)
 
 
 def test_board_check_follows_the_real_iframe_and_checks_both_statuses(monkeypatch):
@@ -154,7 +178,7 @@ def test_windows_install_restores_the_inherited_acl(monkeypatch, tmp_path):
 
     calls = []
     peer = {"DNSName": "pi400.example.ts.net.", "sshHostKeys": ["ssh-ed25519 YWJj"]}
-    monkeypatch.setattr(dt_remote, "tailscale_json", lambda *args, **kwargs: {"Peer": {"pi": peer}})
+    monkeypatch.setattr(dt_remote.tailscale, "status", lambda: {"Peer": {"pi": peer}})
 
     def record_acl(argv, **kwargs):
         assert (Path(argv[1]) / "ssh_config").is_file()

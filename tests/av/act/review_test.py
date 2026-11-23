@@ -2,7 +2,7 @@
 fake agent per bead — a reviewer is one, under `<bead>:review` — and `host` keeps runs and acp in memory for
 a start that fails. git's review-worktree calls go through act.press._run, which `_git` answers here:
 `worktree add` makes a directory and `remove` takes it away; every other call goes to Host's own answers,
-`git fetch` an empty success included.
+including the object id the fetch reports.
 """
 
 import shutil
@@ -10,7 +10,7 @@ import threading
 from pathlib import Path
 
 import pytest
-from act_support import URL, Agents, Host, Tracker, meta, opened, owners_passkey
+from act_support import HEAD, URL, Agents, Host, Tracker, meta, opened, owners_passkey
 from avlib import act, board, threads
 from fake_acp import FakeAgent
 
@@ -61,8 +61,8 @@ def test_request_review_starts_a_reviewer_on_the_pulls_head(tracker: Tracker, ho
 
     assert answer.done
     # The pull request's head is fetched under its own ref, and the worktree is detached at it: on no branch.
-    assert calls[:2] == [["git", "fetch", "--quiet", "--no-tags", "origin", "refs/pull/7/head"],
-                         ["git", "worktree", "add", "--detach", str(worktree), "FETCH_HEAD"]]
+    assert calls[0][-1] == "refs/pull/7/head"
+    assert calls[1] == ["git", "worktree", "add", "--detach", str(worktree), HEAD]
     fake = agents.fakes[f"review-{bead}"]
     [new] = [params for method, params in fake.seen if method == "session/new"]
     assert new["cwd"] == str(worktree)
