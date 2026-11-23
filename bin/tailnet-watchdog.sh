@@ -79,16 +79,23 @@ elif [[ $restarted == yes ]]; then
 else
   action=restart restarted=yes next="restarting tailscaled, $next"
 fi
-echo "tailnet down for $((down / 60)) min ($why); $next"
 # Saved before acting, so a restart that fails is still the one restart of this outage.
-echo "$since $now $restarted" > "$runtime/outage" ||
-  echo "cannot save the outage in $runtime: every check starts it over, so nothing restarts or reboots"
+if ! echo "$since $now $restarted" > "$runtime/outage"; then
+  echo "cannot save the outage in $runtime: skipping this check's recovery action"
+  exit 0
+fi
+echo "tailnet down for $((down / 60)) min ($why); $next"
 
 case $action in
   reboot)
     # The reboot matters more than the count: a write that fails must not stop it.
     echo $((reboots + 1)) > "$state/reboots"
-    systemctl reboot
+    systemctl reboot || {
+      status=$?
+      # No reboot was accepted. Keep the deadline due for the next check.
+      echo "$reboots" > "$state/reboots"
+      exit "$status"
+    }
     ;;
   # --no-block: a slow restart must not hold up the next checks and open a gap in the outage.
   restart) systemctl --no-block restart tailscaled ;;

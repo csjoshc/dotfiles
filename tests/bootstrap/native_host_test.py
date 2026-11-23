@@ -94,6 +94,11 @@ esac''')
         for source, copy in WATCHDOG_COPIES.items():
             (self.root / copy).parent.mkdir(parents=True, exist_ok=True)
             shutil.copyfile(REPO / source, self.root / copy)
+            (self.root / copy).chmod(0o755 if source.startswith("bin/") else 0o644)
+        # Model GNU stat and root ownership without needing root on the test host.
+        self.command("stat", '''test "$1 $2 $3" = '-c %u:%a --' || exit 2
+exec python3 -c 'import os, sys; print("0:%o" % (os.stat(sys.argv[1]).st_mode & 0o7777))' "$4"
+''')
 
     def run(self, name: str) -> subprocess.CompletedProcess[str]:
         return run_check(REPO / "utils/lib/check.sh", self.home, name, env=self.env())
@@ -274,6 +279,22 @@ def test_watchdog_is_silent_with_current_copies_and_a_running_timer(host: Host) 
     host.install_watchdog()
     result = host.run("linux-watchdog")
     assert (result.returncode, result.stdout, result.stderr) == (0, "", "")
+
+
+@pytest.mark.parametrize("drift", ["not executable", "writable unit", "login-owned"])
+def test_watchdog_reports_unusable_or_untrusted_copies(host: Host, drift: str) -> None:
+    host.install_watchdog()
+    copy = host.sbin / WATCHDOG
+    if drift == "not executable":
+        copy.chmod(0o644)
+    elif drift == "writable unit":
+        copy = host.system_units / f"{WATCHDOG}.service"
+        copy.chmod(0o666)
+    else:
+        host.command("stat", f'if [ "$4" = "{copy}" ]; then echo 1000:755; else echo 0:644; fi')
+    result = host.run("linux-watchdog")
+    assert result.returncode == 1
+    assert str(copy) in result.stdout and "sudo install -m" in result.stdout
 
 
 def test_watchdog_names_a_script_copy_older_than_the_repo(host: Host) -> None:
