@@ -284,7 +284,10 @@ export function Drawer({ state, dispatch, tasks, now }) {
       <section id={`${root}-actions`} className="drawer-actions">
         <ActionBar {...part} />
       </section>
-      <section id={`${root}-permission`}>{task.request && <PermissionCard {...part} />}</section>
+      {/* Polite: a request that arrives while the drawer is open is read out once it is drawn. */}
+      <section id={`${root}-permission`} aria-live="polite">
+        {task.request && <PermissionCard {...part} />}
+      </section>
       <section id={`${root}-description`} className="drawer-part drawer-md">
         <h3 className="drawer-name">Description</h3>
         {data ? (
