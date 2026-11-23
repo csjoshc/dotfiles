@@ -136,7 +136,8 @@ describe("Send", () => {
 
     expect(getByRole("status")).toHaveTextContent(sentence);
     expect(queryByRole("alert")).toBeNull();
-    expect(store.get().agentConnected).toBe(agentConnected ?? null);
+    // Whether an agent is there is the thread event's to keep: a late answer would roll a newer one back.
+    expect(store.get().agentConnected).toBeNull();
   });
 
   it("says why a turn was refused, as the text it is, keeps its drafts, and sends them again under the same ids", async () => {
