@@ -21,7 +21,7 @@ from act_support import owners_passkey
 from avlib import content, core, passkey
 from avlib.routes import common
 from fixture_upstream import Upstream
-from routes_matrix_specs import SPECS, Route, dispatchers, fields_read, routes, spec_of
+from routes_matrix_specs import SPECS, Route, _named, dispatchers, fields_read, routes, spec_of
 from routes_matrix_support import Request, World, ask, wrong
 
 pytestmark = pytest.mark.pure
@@ -84,6 +84,22 @@ def test_every_route_the_server_dispatches_is_in_the_matrix():
     asked = {name for spec in SPECS.values() for fields in (spec.body or {}, *spec.also) for name in fields}
     assert sorted(fields_read() - asked - set(NOT_ASKED)) == [], "body fields no Spec holds"
     assert len(named) == len(ROUTES) and {route.listener for route in ROUTES} == {"api", "shell", "window", "content"}
+
+
+def _suffixed(rest: str) -> str:
+    """A dispatcher that matches its routes each way one can: the matrix must name all four."""
+    if rest == "/equal" or rest in ("/among",):
+        return "named"
+    if rest.startswith("/prefix/"):
+        return "a file"
+    if rest.endswith("/suffix"):
+        return "a suffix"
+    return "not found"
+
+
+def test_the_matrix_reads_a_route_matched_by_its_end():
+    # A route matched by `endswith` was answered and the matrix stayed green: it must be named too.
+    assert _named(_suffixed, "rest") == ["/among", "/equal", "/prefix/", "/suffix"]
 
 
 @each(ROUTES)

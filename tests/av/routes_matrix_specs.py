@@ -40,14 +40,15 @@ class Route:
 
 
 def _named(function: Callable[..., Any], variable: str) -> list[str]:
-    """The strings a dispatcher compares `variable` with, or asks whether it starts with: the routes it names.
-    A name of its module (content.PREFIX) is read there; a table local to the function is `routes`' to read."""
+    """The strings a dispatcher compares `variable` with, or asks whether it starts or ends with: the routes
+    it names. A route matched by its end is asked at that end alone, which it matches too. A name of its module
+    (content.PREFIX) is read there; a table local to the function is `routes`' to read."""
     scope = vars(sys.modules[function.__module__])
     found: set[str] = set()
     for node in ast.walk(ast.parse(textwrap.dedent(inspect.getsource(function)))):
         if isinstance(node, ast.Compare) and ast.unparse(node.left) == variable:
             values = node.comparators
-        elif isinstance(node, ast.Call) and ast.unparse(node.func) == f"{variable}.startswith":
+        elif isinstance(node, ast.Call) and ast.unparse(node.func) in (f"{variable}.startswith", f"{variable}.endswith"):
             values = node.args
         else:
             continue
