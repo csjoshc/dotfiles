@@ -15,20 +15,16 @@ if [[ ! -x "$vitest" ]]; then
 fi
 
 # vitest takes a file by its physical path, and a relative one would be read against the root below.
-# Every other argument is one of vitest's options and reaches it unchanged, in its place.
+# The first option ends the file list; its values belong to vitest even when they name files.
 args=()
-files=0
-for arg in "$@"; do
-  if [[ -f $arg ]]; then
-    args+=("$(cd "$(dirname "$arg")" && pwd -P)/$(basename "$arg")")
-    files=$((files + 1))
-  else
-    args+=("$arg")
-  fi
+while [[ $# -gt 0 && $1 != -* ]]; do
+  [[ -f $1 ]] || { echo "av/web/test.sh: no such test file: $1" >&2; exit 2; }
+  args+=("$(cd "$(dirname "$1")" && pwd -P)/$(basename "$1")")
+  shift
 done
-[[ $files -gt 0 ]] || { echo "usage: av/web/test.sh <file>... [vitest options]" >&2; exit 2; }
+[[ ${#args[@]} -gt 0 ]] || { echo "usage: av/web/test.sh <file>... [vitest options]" >&2; exit 2; }
 
 # The root is src because vitest loads a config found in its root, and av/web's imports packages a clone does
 # not have. No cache: vitest keeps both kinds in a node_modules it makes in av/web, and a cached module answers
 # a read that test-impact then never sees.
-exec "$vitest" run --globals --no-cache --no-fsModuleCache --root "$(cd "$(dirname "$0")" && pwd -P)/src" "${args[@]}"
+exec "$vitest" run --globals --no-cache --no-fsModuleCache --root "$(cd "$(dirname "$0")" && pwd -P)/src" "${args[@]}" "$@"

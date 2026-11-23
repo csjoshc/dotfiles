@@ -187,3 +187,43 @@ def test_a_pages_write_tells_before_the_next_starts(first, second, after_the_fir
 
     states = [[one["state"] for one in event["thoughts"]] for name, event in sent(told) if name == "thoughts"]
     assert states == [after_the_first, ["resolved", "open", "open"]]
+
+
+@pytest.mark.parametrize("route", ["doc", "thoughts"])
+def test_a_save_during_render_does_not_mix_note_versions(route, note, its_page, monkeypatch):
+    signed, told = its_page
+    acts.say(note, {"text": ASKS, "quote": SHOWN})
+    look()
+    rewrite(note, NOTE + "\nOne more paragraph.\n")
+    original = render.render_bytes
+
+    def rendering(raw):
+        rewrite(note, "# A different plain note\n")
+        return original(raw)
+
+    monkeypatch.setattr(render, "render_bytes", rendering)
+    if route == "doc":
+        look()
+        [(_, data)] = sent(told)
+        assert "latency" in data["html"]
+    else:
+        _, data = asked(signed, "GET", route)
+    assert data["layout"] == "riddle" and data["thoughts"][0]["here"]
+
+
+def test_another_note_can_write_while_a_turn_waits_for_delivery(servers, note, its_page, tmp_path, monkeypatch):
+    signed, _ = its_page
+    other = tmp_path / "other.md"
+    other.write_text(NOTE)
+    acts.say(other, {"text": ASKS})
+    beside = show(servers, other)["id"]
+    order = []
+
+    def press():
+        assert asked(beside, "POST", "thought", PRESS)[1]["ok"]
+        order.append("other note saved")
+
+    with held(monkeypatch, deliver, "try_flush", press, within=2):
+        assert asked(signed, "POST", "turn", TURN)[1]["ok"]
+        order.append("turn returned")
+    assert order == ["other note saved", "turn returned"]

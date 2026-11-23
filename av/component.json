@@ -29,6 +29,7 @@
    ],
    "owns": [
     "av/acp/**",
+    "av/client/**",
     "av/runtime.py",
     "av/web/**"
    ],
