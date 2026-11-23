@@ -111,9 +111,12 @@ def test_each_file_a_page_loads_is_served_under_its_own_type(world):
         "the script of the board's client": (built, "text/javascript"),
         "the style of the board's client": (built.but(path=built.path.replace("main.js", "main.css")), "text/css"),
     }
-    # The client's files as the repository has them: each is a script, under a page and in a frame.
-    names = sorted(file.name for file in common.CLIENT.iterdir())
+    # The client's files as the repository has them, in its folders too: each is a script, under a page and in a
+    # frame. A dot-file is no route's to serve.
+    files = [file.relative_to(common.CLIENT) for file in common.CLIENT.rglob("*") if file.is_file()]
+    names = sorted(file.as_posix() for file in files if not any(part.startswith(".") for part in file.parts))
     assert names and all(name.endswith(".js") for name in names), names
+    assert any("/" in name for name in names), "the client's folders hold no file: the walk read none of them"
     for name in names:
         asked[f"the client's {name}"] = (client.but(path=client.path.replace("shell.js", name)), "text/javascript")
         asked[f"the client's {name}, in a frame"] = (framed.but(path=content.PREFIX + name), "text/javascript")
