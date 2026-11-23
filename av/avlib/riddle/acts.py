@@ -8,7 +8,8 @@ quote is looked for in what the page shows now.
 Only a riddle note takes thoughts: a write on a note whose front matter has no `riddle:` key is
 refused, while `show` and `exported` answer for any note. Every write answers what `show` answers
 after it. A message it stores carries when it was written: the `at` the act was handed, or with
-None or "" the time now.
+None or "" the time now. `frames` alone reads no note: the images of a drawing are made from the
+stored thoughts.
 
 A refusal (`checks.Refused`) leaves with the kind it was raised with, and nothing is written. Its
 sentence names the file it is about first: the thoughts file when that is one av did not write
@@ -18,14 +19,15 @@ so no sentence is read here to tell two refusals apart. An error that is no refu
 
 from __future__ import annotations
 
-from collections.abc import Callable, Iterator
+from collections.abc import Callable, Iterator, Mapping
 from contextlib import contextmanager
 from datetime import UTC, datetime
 from pathlib import Path
+from threading import RLock
 from typing import Any
 
 from avlib import render
-from avlib.riddle import anchor, checks, export, setup, store, thoughts
+from avlib.riddle import anchor, checks, drawing, export, setup, store, thoughts
 
 
 @contextmanager
@@ -42,18 +44,31 @@ def _reading(note: Path) -> Iterator[None]:
         raise checks.Refused(f"{note.name} is not UTF-8 text") from err
 
 
-def _words(note: Path, to_write: bool = True) -> anchor.Blocks:
+def note_lock(note: Path) -> RLock:
+    """Order this note's writes and page events, preserving the missing-note refusal."""
+    with _reading(note):
+        return store.note_lock(note)
+
+
+def read_note(note: Path) -> bytes:
+    """Read the note once, with the same missing-file refusal for the command and the page."""
+    with _reading(note):
+        return note.read_bytes()
+
+
+def _words(note: Path, to_write: bool = True, *, raw: bytes | None = None, html: str | None = None) -> anchor.Blocks:
     """The note's words as the page shows them: av's own render, without the front matter.
 
     Only a riddle note takes thoughts: for a write (`to_write`), any other is refused before it is
     rendered. The answer holds the note's letters, so every quote of the act is looked for in it as it is.
     """
     with _reading(note):
-        raw = note.read_bytes()
+        raw = note.read_bytes() if raw is None else raw
         raw.decode()  # a renderer may hand such bytes on or replace them: the note is refused either way
         if to_write and not setup.is_riddle(raw):
             raise checks.Refused(f"{note.name} is not a riddle note: its front matter has no riddle: key")
-        html = render.render_bytes(raw)
+        if html is None:
+            html = render.render_bytes(raw)
     return anchor.shown(html, setup.body_line(raw))
 
 
@@ -63,13 +78,14 @@ def _found(blocks: anchor.Blocks, given: Any) -> anchor.Found | None:
     None too, with nothing looked for, when what was sent has no quote that is text, or one longer
     than a quote may be: `thoughts` refuses each by name. The cap bounds the search: its time grows
     with the square of a run of `[` in the quote (`anchor._UNSHOWN`), and a body av takes can hold
-    a million of them.
+    a million of them. A call's `prefix` is the text that stood before its quote: where the words
+    stand more than once, it tells which place was called on (`anchor.find`). An answer has none.
     """
     quote = given.get("quote") if isinstance(given, dict) else None
     if not isinstance(quote, str) or len(quote) > thoughts.LONGEST_QUOTE:
         return None
-    lines = given.get("lines")
-    return anchor.find(blocks, quote, lines if isinstance(lines, str) else "")
+    lines, prefix = (value if isinstance(value, str) else "" for value in (given.get("lines"), given.get("prefix")))
+    return anchor.find(blocks, quote, lines, prefix)
 
 
 def _too_long(found: anchor.Found | None) -> bool:
@@ -121,9 +137,9 @@ def _write(
     return {"thoughts": thoughts.shown(stored, blocks), "rev": at}
 
 
-def show(note: Path) -> dict[str, Any]:
+def show(note: Path, *, raw: bytes | None = None, html: str | None = None) -> dict[str, Any]:
     """Every thought as the page shows it against the note's words now, and the thoughts file's revision."""
-    blocks = _words(note, to_write=False)
+    blocks = _words(note, to_write=False, raw=raw, html=html)
     stored, rev = store.read(note)
     return {"thoughts": thoughts.shown(_kept(note, stored), blocks), "rev": rev}
 
@@ -166,7 +182,8 @@ def none(note: Path, request: str) -> dict[str, Any]:
 
 def file_turn(note: Path, calls: list[Any], *, at: str | None = None) -> dict[str, Any]:
     """A turn of mine, sent at `at`, None or "" for now. A quote that is in the note is filed as the note
-    has it, with its lines there. One that is not is filed with the quote and lines the call came
+    has it, with its lines there: where its words stand more than once, as they are at the place the
+    call's prefix stands before. One that is not is filed with the quote and lines the call came
     with, and so is one whose words in the note are more than a stored quote holds: the turn is not
     lost over it.
 
@@ -202,3 +219,23 @@ def exported(note: Path, with_thoughts: bool) -> str:
     with _reading(note):
         text = note.read_bytes().decode()
     return export.markdown(text, _kept(note, store.read(note)[0])["thoughts"], with_thoughts)
+
+
+def frames(note: Path, thought_id: int, message: int, inks: Mapping[str, str]) -> list[drawing.Frame]:
+    """The frames of the drawing that the message at index `message` (from 0) of that thought
+    carries: one image a step, in the colours of `inks` (`drawing.frames`).
+
+    The stored thoughts are read and checked as every act does. The note is not read, so nothing
+    is rendered. A thought that is not there, an index with no message and a message with no
+    drawing are each refused.
+    """
+    held = _kept(note, store.read(note)[0])["thoughts"]
+    thought = next((one for one in held if one["id"] == thought_id), None)
+    if thought is None:
+        raise checks.Refused(f"{note.name}: no thought {thought_id}")
+    if not 0 <= message < len(thought["messages"]):
+        raise checks.Refused(f"{note.name}: thought {thought_id} has no message {message}")
+    sketch = thought["messages"][message].get("sketch")
+    if sketch is None or sketch["kind"] != "drawing":
+        raise checks.Refused(f"{note.name}: message {message} of thought {thought_id} carries no drawing")
+    return drawing.frames(sketch["svg"], inks)
