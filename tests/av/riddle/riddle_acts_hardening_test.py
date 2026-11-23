@@ -273,6 +273,13 @@ PLACES = [
 ]
 
 
+@pytest.mark.parametrize("value", [None, 0, 1, "", "0", "1", "false", [], {}])
+def test_an_export_is_asked_for_with_true_or_false(note, value):
+    # A route's query hands text, and the text "0" is true.
+    challenge(note)
+    assert refusal(acts.exported, note, value) == "launch.md: an export is with its thoughts (true) or without (false)"
+
+
 @pytest.mark.parametrize(("sent", "takes"), PLACES)
 def test_whatever_is_sent_is_refused_or_written(note, one_render, sent, takes):
     challenge(note)

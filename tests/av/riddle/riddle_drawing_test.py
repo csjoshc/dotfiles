@@ -100,6 +100,19 @@ def test_a_drawing_that_breaks_a_rule_is_refused_by_name(given, rule):
         drawing.check(given)
 
 
+@pytest.mark.parametrize(("name", "element"), [
+    ("style", "<style>rect{fill:red}</style>"),
+    ("image", '<image href="#a"/>'),
+    ("a", '<a href="#a"><rect/></a>'),
+    ("animate", '<animate attributeName="x" to="1"/>'),
+    ("set", '<set attributeName="x" to="1"/>'),
+])
+def test_an_element_that_loads_or_runs_is_no_shape(name, element):
+    # red-first: exempt the list of elements already keeps these out; no attribute rule would, and nothing held the list
+    with pytest.raises(checks.Refused, match=f"^<{name}> is not allowed"):
+        drawing.check(svg(element))
+
+
 def test_a_colour_variable_must_be_an_ink():
     for style in ("fill: var(--accent)", "fill: var(--ink, red)", "fill: VAR(--accent)"):
         with pytest.raises(checks.Refused) as refusal:
