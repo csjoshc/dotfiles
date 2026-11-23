@@ -762,7 +762,7 @@ def test_a_new_request_replaces_the_card(board_at, seeded, posts):
     # A second request, then the first one answered elsewhere: the agent now waits on the second.
     fake.tool = {"toolCallId": "t3", "title": "Prune the archive", "kind": "execute", "rawInput": {"command": "git gc --prune=now"}}
     second = fake._request(fake.process)
-    seed.until("the second request is open", lambda: second in acp._TASKS[(acp._key(repo.project), bead)].requests)
+    seed.until("the second request is open", lambda: second in acp._TASKS[(acp.project_key(repo.project), bead)].requests)
     assert act.step(repo.project, "deny", bead, request=str(first)).done
     wait_for(lambda: "git gc --prune=now" in _shown(page, drawer), "the second request to take the card")
     assert "rm -rf build" not in _shown(page, drawer)
@@ -782,7 +782,7 @@ def _second_request(seed, bead: str) -> int:
     fake, repo = seed.agents[bead], seed.repos[0]
     fake.tool = SECOND_TOOL
     second = fake._request(fake.process)
-    seed.until("the second request is open", lambda: second in acp._TASKS[(acp._key(repo.project), bead)].requests)
+    seed.until("the second request is open", lambda: second in acp._TASKS[(acp.project_key(repo.project), bead)].requests)
     return second
 
 

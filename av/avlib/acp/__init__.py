@@ -77,8 +77,6 @@ from avlib.acp.harnesses import (
 )
 from avlib.acp.permissions import CARD_CAP, card, invisible
 
-_key = project_key  # the old name, which the board's browser tests (tests/av/board_ui/) still read
-
 # What other code reads as `acp.<name>`: the public names defined below, and those the modules of this
 # package define, re-exported.
 __all__ = [
