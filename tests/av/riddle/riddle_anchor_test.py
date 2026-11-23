@@ -258,7 +258,9 @@ def test_a_line_number_of_ten_digits_is_not_read():
     assert anchor.find(twice, "trial showed", "999999999") == Found("30", "trial showed")
 
 
+@pytest.mark.timing
 def test_the_notes_letters_are_built_once():
+    # red-first: exempt the speed assertion is unchanged; only its selection by the timing tier changed
     # A note of 2,000 paragraphs of one line each, and a quote of every tenth one with its line.
     passages = [f"Part {n}: entry {n} of the cache serves every user, so a miss is paid once" for n in range(1, 2001)]
     html = "\n".join(f'<p data-sourcepos="{n}:1-{n}:{len(text)}">{text}</p>' for n, text in enumerate(passages, 1))

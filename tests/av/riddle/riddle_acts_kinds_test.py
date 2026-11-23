@@ -233,6 +233,25 @@ def test_an_error_that_is_no_refusal_leaves_as_itself(note, monkeypatch, module,
     assert stored(note) == kept
 
 
+def test_a_failed_save_leaves_the_previous_thought_visible_and_exportable(note, monkeypatch):
+    previous = acts.say(note, {"text": ASKS})
+    export_before = f"{NOTE}\n---\n\n**riddle:** {ASKS}\n"
+
+    def unavailable(*args):
+        raise OSError("replace unavailable")
+
+    with monkeypatch.context() as patch:
+        patch.setattr(store.os, "replace", unavailable)
+        with pytest.raises(OSError, match="replace unavailable"):
+            acts.press(note, 1, "dismiss", rev=previous["rev"])
+
+    assert acts.show(note) == previous
+    assert acts.exported(note, True) == export_before
+    assert names(note.parent) == ["launch.md", "launch.md.riddle.json"]
+    acts.press(note, 1, "dismiss", rev=previous["rev"])
+    assert acts.exported(note, True) == NOTE
+
+
 def test_a_renderers_error_is_not_a_missing_note(note, monkeypatch):
     # red-first: exempt the Base has the rule and no test of it: a wider clause for the missing note is its red
     error = ValueError("boom")

@@ -32,15 +32,19 @@ _LOCKS: dict[tuple[int, int, str], threading.RLock] = {}
 _MAKING = threading.Lock()  # held only while a lock is looked up or made
 
 
-def note_lock(note: Path) -> threading.RLock:
-    """A route can hold this through publication; the enclosed store.write takes it again."""
-    file = path(note)
+def _locks(file: Path) -> tuple[threading.RLock, _Folder]:
     folder = os.stat(file.parent)  # with no folder this raises, as taking the folder's lock would
     # Unicode's match without case: one form, the case folded, and the form again, since folding
     # takes a few letters out of it.
     name = unicodedata.normalize("NFD", unicodedata.normalize("NFD", file.name).casefold())
     with _MAKING:
-        return _LOCKS.setdefault((folder.st_dev, folder.st_ino, name), threading.RLock())
+        key = folder.st_dev, folder.st_ino
+        return _LOCKS.setdefault((*key, name), threading.RLock()), _FOLDERS.setdefault(key, _Folder())
+
+
+def note_lock(note: Path) -> threading.RLock:
+    """Hold this through publication; the enclosed store.write takes it again."""
+    return _locks(path(note))[0]
 
 
 class _Folder:
@@ -50,7 +54,7 @@ class _Folder:
     This process holds it once for all the writes it has under way in the folder, since flock keeps
     two descriptors of one process apart as well: with a descriptor a write, two notes of one folder
     would wait on each other. So between processes a note is one lock however its name is spelled,
-    as it is between threads (`note_lock`).
+    as it is between threads (`_locks`).
     """
 
     def __init__(self) -> None:
@@ -59,14 +63,12 @@ class _Folder:
         self.held = -1  # the folder's descriptor, open while `writes` is not 0
 
 
-_FOLDERS: dict[Path, _Folder] = {}
+_FOLDERS: dict[tuple[int, int], _Folder] = {}
 
 
 @contextmanager
-def _folder_lock(folder: Path) -> Iterator[None]:
+def _folder_lock(folder: Path, mine: _Folder) -> Iterator[None]:
     """Around one write: no other process writes in `folder` meanwhile, however the write ends."""
-    with _MAKING:
-        mine = _FOLDERS.setdefault(folder.resolve(), _Folder())
     with mine.gate:
         if not mine.writes:
             mine.held = os.open(folder, os.O_RDONLY)
@@ -123,9 +125,8 @@ def write(note: Path, change: Callable[[Any], Any], rev: str | None = None) -> t
     written: stored, it would be a file the next read refuses.
 
     The note's lock and its folder's are held from the read to the write, so `change` must not
-    write any note through this module. The same note would wait on itself, and a note of another
-    folder can make two processes wait on each other for good: each holds one folder's lock and
-    waits for the other's.
+    write any note through this module. A concurrent process can hold the folder the nested
+    write needs while it waits for this folder.
 
     A write that puts a file in place leaves it its owner's alone to read and write (0600),
     whatever mode a file of that name had. One that changes nothing writes nothing, and the file
@@ -134,7 +135,8 @@ def write(note: Path, change: Callable[[Any], Any], rev: str | None = None) -> t
     file = path(note)
     # The folder's lock inside the note's: a write that waits for a thread of its own process
     # holds nothing another process waits for.
-    with note_lock(note), _folder_lock(file.parent):
+    lock, folder = _locks(file)
+    with lock, _folder_lock(file.parent, folder):
         stored, at = read(note)
         if rev is not None and rev != at:
             raise checks.Refused("the thoughts changed since the page read them", checks.STALE)
