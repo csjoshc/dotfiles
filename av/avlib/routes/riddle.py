@@ -35,7 +35,6 @@ from __future__ import annotations
 import json
 import os
 import re
-import threading
 import traceback
 import unicodedata
 import urllib.parse
@@ -62,10 +61,6 @@ _ARGS = {
     "lines": "lines",
     "thought": "thought",
 }
-# Held around a write and the event that tells the pages of it, and around the building and the
-# sending of a riddle note's `doc` event. One for every note is enough: an act takes about 30 ms.
-# A turn holds it while its requests are posted to the note's session too.
-_LOCK = threading.Lock()
 # What a GET of a note's page is answered: the status, the headers and the body.
 Answer = tuple[int, dict[str, str], bytes]
 # One step of a drawing, as its address goes on after the page's own: the thought's id, the
@@ -305,13 +300,14 @@ def thought(body: dict[str, Any]) -> dict[str, Any]:
     if act == "none" and "request" not in body:
         raise ValueError("none needs a request")
     subject = _subject(path, None if act == "resolve" else body.get("request"))
-    if act != "show":
-        with _LOCK:
-            return _written(subject, act, body)
+    note = Path(subject)
     try:
-        return {"ok": True, **acts.show(Path(subject))}
+        if act == "show":
+            return {"ok": True, **acts.show(note)}
+        with acts.note_lock(note):
+            return _written(subject, act, body)
     except (checks.Refused, OSError) as refused:
-        return _refusal(Path(subject), refused)
+        return _refusal(note, refused)
 
 
 def _note(row: str) -> Path:
@@ -335,8 +331,8 @@ def thoughts(row: str) -> dict[str, Any]:
     A plain note has no setup, None, and is shown the thoughts it has."""
     note = _note(row)
     try:
-        shown = acts.show(note)
-        raw = note.read_bytes()
+        raw = acts.read_note(note)
+        shown = acts.show(note, raw=raw)
     except (checks.Refused, OSError) as refused:
         return _refusal(note, refused)
     found = setup.read(raw)
@@ -455,23 +451,20 @@ def turn(row: str, body: dict[str, Any]) -> dict[str, Any]:
     if list(body) != ["calls"] or not isinstance(body["calls"], list):
         raise ValueError("a turn is calls, a list, and nothing else")
     requests = [_request(call) for call in body["calls"]]
-    with _LOCK:
-        kinds.check(requests)
-        try:
+    kinds.check(requests)
+    try:
+        with acts.note_lock(note):
             shown = acts.file_turn(note, [_asked(call) for call in body["calls"]])
-        except (checks.Refused, OSError) as refused:
-            return _refusal(note, refused)
-        filed = deliver.submit_requests(subject, requests)
-        # The delivery answers each request as it was filed, before the flush that posts it to the
-        # session: one the session was just sent would read as held. The thread is read again. A
-        # request that read lacks (a second server that writes during a restart can cut its line
-        # short) keeps the status it was filed with: the thoughts are written, and the pages are
-        # still to be told.
-        now = threads.Thread(subject).requests
-        filed["requests"] = [
-            {**one, "status": now[one["id"]].status if one["id"] in now else one["status"]} for one in filed["requests"]
-        ]
-        sent = _tell(subject, shown)
+            filed = deliver.submit_requests(subject, requests)
+            # Delivery's receipt predates the flush, so read the status after posting.
+            now = threads.Thread(subject).requests
+            filed["requests"] = [
+                {**one, "status": now[one["id"]].status if one["id"] in now else one["status"]}
+                for one in filed["requests"]
+            ]
+            sent = _tell(subject, shown)
+    except (checks.Refused, OSError) as refused:
+        return _refusal(note, refused)
     return {"ok": True, **sent, **filed}
 
 
@@ -483,7 +476,7 @@ def press(row: str, body: dict[str, Any]) -> dict[str, Any]:
     note, subject = _note(row), deliver.thread_key(row)
     if sorted(body) != ["act", "id"]:
         raise ValueError("a press is id and act, and nothing else")
-    with _LOCK:
+    with acts.note_lock(note):
         try:
             shown = acts.press(note, body["id"], body["act"])
         except (checks.Refused, OSError) as refused:
@@ -505,7 +498,7 @@ def doc_event(path: Path, raw: bytes) -> dict[str, Any]:
     event: dict[str, Any] = {"html": render.render_bytes(raw), "layout": _layout(raw)}
     if event["layout"] == "riddle":
         try:
-            shown = acts.show(path)
+            shown = acts.show(path, raw=raw, html=event["html"])
         except (checks.Refused, OSError) as unread:
             event.update(thoughts=None, said=_refusal(path, unread)["said"])
         else:
@@ -525,6 +518,6 @@ def tell_doc(signed: str, path: Path) -> None:
     if _layout(raw) != "riddle":
         deliver.publish(signed, "doc", doc_event(path, raw))
         return
-    with _LOCK:
+    with store.note_lock(path):
         # Read again, now that no write is under way: the note may have changed while this waited.
         deliver.publish(signed, "doc", doc_event(path, path.read_bytes()))

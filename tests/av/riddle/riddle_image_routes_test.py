@@ -9,6 +9,8 @@ import json
 import queue
 import re
 import shutil
+import urllib.parse
+import urllib.request
 from collections.abc import Iterator
 from email.message import Message
 from pathlib import Path
@@ -271,3 +273,15 @@ def test_the_note_is_exported_with_and_without_its_thoughts(servers, note, its_p
     assert refused("export?thoughts=1") == refused("export?thoughts=0") == foreign
     note.unlink()
     assert refused("export?thoughts=0") == b"launch.md is not there"
+
+
+def test_drawing_urls_work_when_the_note_is_opened_without_a_trailing_slash(note, its_page):
+    signed, _ = its_page
+    acts.say(note, DRAWN)
+    _, data = asked(signed, "GET", "thoughts")
+    src = sketches(data)[0]["steps"][0]["src"]["dark"]
+    with urllib.request.urlopen(f"http://{core.HOST}:{core.page_port()}/p/{signed}?chat=off", timeout=5) as doc:
+        assert urllib.parse.urlsplit(doc.url).query == "chat=off"
+        address = urllib.parse.urljoin(doc.url, src)
+    with urllib.request.urlopen(address, timeout=5) as image:
+        assert image.headers["Content-Type"] == "image/svg+xml"

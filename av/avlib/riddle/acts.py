@@ -23,6 +23,7 @@ from collections.abc import Callable, Iterator, Mapping
 from contextlib import contextmanager
 from datetime import UTC, datetime
 from pathlib import Path
+from threading import RLock
 from typing import Any
 
 from avlib import render
@@ -43,18 +44,31 @@ def _reading(note: Path) -> Iterator[None]:
         raise checks.Refused(f"{note.name} is not UTF-8 text") from err
 
 
-def _words(note: Path, to_write: bool = True) -> anchor.Blocks:
+def note_lock(note: Path) -> RLock:
+    """Order this note's writes and page events, preserving the missing-note refusal."""
+    with _reading(note):
+        return store.note_lock(note)
+
+
+def read_note(note: Path) -> bytes:
+    """Read the note once, with the same missing-file refusal for the command and the page."""
+    with _reading(note):
+        return note.read_bytes()
+
+
+def _words(note: Path, to_write: bool = True, *, raw: bytes | None = None, html: str | None = None) -> anchor.Blocks:
     """The note's words as the page shows them: av's own render, without the front matter.
 
     Only a riddle note takes thoughts: for a write (`to_write`), any other is refused before it is
     rendered. The answer holds the note's letters, so every quote of the act is looked for in it as it is.
     """
     with _reading(note):
-        raw = note.read_bytes()
+        raw = note.read_bytes() if raw is None else raw
         raw.decode()  # a renderer may hand such bytes on or replace them: the note is refused either way
         if to_write and not setup.is_riddle(raw):
             raise checks.Refused(f"{note.name} is not a riddle note: its front matter has no riddle: key")
-        html = render.render_bytes(raw)
+        if html is None:
+            html = render.render_bytes(raw)
     return anchor.shown(html, setup.body_line(raw))
 
 
@@ -123,9 +137,9 @@ def _write(
     return {"thoughts": thoughts.shown(stored, blocks), "rev": at}
 
 
-def show(note: Path) -> dict[str, Any]:
+def show(note: Path, *, raw: bytes | None = None, html: str | None = None) -> dict[str, Any]:
     """Every thought as the page shows it against the note's words now, and the thoughts file's revision."""
-    blocks = _words(note, to_write=False)
+    blocks = _words(note, to_write=False, raw=raw, html=html)
     stored, rev = store.read(note)
     return {"thoughts": thoughts.shown(_kept(note, stored), blocks), "rev": rev}
 
