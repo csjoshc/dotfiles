@@ -109,6 +109,18 @@ def test_a_file_with_every_key_of_version_1_is_kept_as_it_is():
     assert thoughts.kept(written()) == written()
 
 
+def test_a_thought_may_lack_the_text_that_stood_before_its_quote():
+    # A file written before a thought kept that text has none anywhere. It reads as it did, key for key.
+    before = broken(drop((*FIRST, "prefix")))
+    assert thoughts.kept(before) == before
+    keys = [list(held) for held in thoughts.kept(before)["thoughts"]]
+    assert keys == [["id", "quote", "lines", "state", "messages"]] * 3
+    # With it, the text is written after the quote it stood before, and only in the thought that has it.
+    kept = thoughts.kept(written())["thoughts"]
+    assert list(kept[0]) == ["id", "quote", "prefix", "lines", "state", "messages"]
+    assert [held.get("prefix") for held in kept] == ["In the beta, ", None, None]
+
+
 @pytest.mark.parametrize(("change", "sentence"), rows([
     ("a file with no version", drop(("version",)), "a thoughts file needs version"),
     ("a file with no thoughts", drop(("thoughts",)), "a thoughts file needs thoughts"),
@@ -140,6 +152,13 @@ def test_a_file_with_every_key_of_version_1_is_kept_as_it_is():
     ("lines and a line end", put((*FIRST, "lines"), "9\n"), f"a thought's {LINES}"),
     ("lines in other digits", put((*FIRST, "lines"), "\u0661\u0662"), f"a thought's {LINES}"),
     ("lines with no quote", put(("thoughts", 1, "lines"), "9"), "a thought on the whole note takes no lines"),
+    ("a prefix that is a number", put((*FIRST, "prefix"), 9), "a thought's prefix must be text"),
+    ("a prefix that is nothing", put((*FIRST, "prefix"), None), "a thought's prefix must be text"),
+    ("a prefix that is a list", put((*FIRST, "prefix"), ["In the beta, "]), "a thought's prefix must be text"),
+    ("an empty prefix", put((*FIRST, "prefix"), ""), "a thought's prefix must be text"),
+    ("a prefix of white space", put((*FIRST, "prefix"), " \n"), "a thought's prefix must be text"),
+    ("a prefix with no quote", put(("thoughts", 1, "prefix"), "In the beta, "),
+     "a thought on the whole note takes no prefix"),
     ("a state that is a list", put((*FIRST, "state"), ["open"]), STATE),
     ("a state in capitals", put((*FIRST, "state"), "Open"), STATE),
     ("messages that are an object", put((*FIRST, "messages"), {"by": "riddle", "text": "One."}),
@@ -170,6 +189,7 @@ def test_a_file_with_every_key_of_version_1_is_kept_as_it_is():
     ("a drawing with no svg", drop((*DRAWING, "svg")), "a drawing needs svg"),
     ("a drawing whose svg is a number", put((*DRAWING, "svg"), 5), "a drawing's svg must be text"),
     ("a lone surrogate in a quote", put((*FIRST, "quote"), f"p50 {LONE}"), f"a thoughts file {UNWRITTEN}"),
+    ("a lone surrogate in a prefix", put((*FIRST, "prefix"), f"In {LONE}"), f"a thoughts file {UNWRITTEN}"),
     ("a lone surrogate in a request", put((*MINE, "request"), LONE), f"a thoughts file {UNWRITTEN}"),
     ("a lone surrogate in a key", put((*MINE, LONE), 1), f"a thoughts file {UNWRITTEN}"),
     ("a quote nested too deep to write", put((*FIRST, "quote"), nested(200_000)), "a thoughts file cannot be written"),
@@ -189,6 +209,7 @@ def test_stored_data_that_is_no_object_is_refused(data):
     ("the owner's text", (*MINE, "text"), 10_000, "a message's text"),
     ("riddle's text", (*RIDDLES, "text"), 10_000, "a message's text"),
     ("a quote", (*FIRST, "quote"), 3_000, "a thought's quote"),
+    ("the text before a quote", (*FIRST, "prefix"), 60, "a thought's prefix"),
     ("the owner's request", (*WAITS, "request"), 64, "a message's request"),
     ("riddle's request", (*RIDDLES, "request"), 64, "a message's request"),
     ("the agent's name", (*RIDDLES, "agent"), 64, "a message's agent"),

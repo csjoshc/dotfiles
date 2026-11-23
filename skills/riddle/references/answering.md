@@ -29,6 +29,7 @@ The `av` server checks every answer against the rules here, and one that breaks 
 - `resolve` marks thought 3 resolved, and takes no `--request`.
 - `show` prints `{"ok": true, "thoughts": [...], "rev": "..."}`.
   A thought has `id`, `quote` (null on the whole note), `lines`, `state` (`open`, `resolved` or `dismissed`), `messages`, `here` (its words are in the note now) and `waiting` (a message in it still waits).
+  One the user started on a passage may have `prefix` too: the text that stood just before its quote, which tells the place where those words stand twice.
   A message is by `riddle` or by `you`; one of the user's that waits has `"waiting": true` and the `request` that answers it.
 - The answer file may be `-`: the answer is then read from standard input.
 - A `--request` also closes that request. A second call for a request that has its answer prints `already stored` and changes nothing.
@@ -52,9 +53,11 @@ The `av` server checks every answer against the rules here, and one that breaks 
 
 Any other key is refused.
 A quote is matched by its letters and digits, so case, spacing and markdown marks do not decide.
+A quote with no letter or digit is matched by its characters as they are, white space aside, and only when one of them is an emoji or a symbol: a quote of punctuation alone is refused.
 The first place the words stand in the note is the one taken: quote enough words to name one place.
 With `--request` the quote is not used, since the answer joins the thought of that request.
-A note keeps five thoughts under quotes open: a sixth resolves the oldest one the user never answered.
+A note keeps five thoughts you started under quotes open: a sixth you start resolves the oldest one the user never answered.
+A call of the user's is never refused for that count, so more than five can be open.
 
 ## Sketches
 
