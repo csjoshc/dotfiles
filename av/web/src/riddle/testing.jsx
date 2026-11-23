@@ -18,7 +18,7 @@ import userEvent from "@testing-library/user-event";
 
 import { api as realApi } from "../../../client/riddle/api.js";
 import { initial, reduce, store as makeStore } from "../../../client/riddle/state.js";
-import { Page } from "./page.jsx";
+import { heldStorage, Page } from "./page.jsx";
 
 /** The address of the page under test, as the server names a page. */
 export const BASE = "/p/test";
@@ -50,7 +50,7 @@ function standIn(given = {}) {
  * element the view is drawn in, and every query, bound to the whole body.
  */
 export function renderView(View, { state = {}, api = {}, limits = LIMITS, key = `av-riddle:${BASE}`, keptText = "", note = "", region } = {}) {
-  const page = { store: makeStore(reduce, { ...initial(), ...state }), api: standIn(api), limits, key, keptText };
+  const page = { store: makeStore(reduce, { ...initial(), ...state }), api: standIn(api), limits, storage: heldStorage(), key, keptText };
   if (!document.querySelector(".av-doc")) {
     const doc = document.body.appendChild(document.createElement("main"));
     doc.className = "av-doc";

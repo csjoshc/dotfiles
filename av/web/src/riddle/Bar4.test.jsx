@@ -96,3 +96,26 @@ describe("what the bar's alert says of a full turn", () => {
     expect(field).toHaveValue("a third");
   });
 });
+
+describe("a browser that refuses the page its storage", () => {
+  // Blocking site data makes the read of `localStorage` itself throw, before any of its methods is called.
+  const refuse = () => {
+    const was = Object.getOwnPropertyDescriptor(window, "localStorage");
+    Object.defineProperty(window, "localStorage", { configurable: true, get: () => { throw new DOMException("denied", "SecurityError"); } });
+    return () => Object.defineProperty(window, "localStorage", was);
+  };
+
+  it("still draws the bar, and a draft is made and sent", async () => {
+    const back = refuse();
+    try {
+      const { user, field, add, send, said, api } = bar({ api: { turn: { ok: true, thoughts: [], rev: "r2", agentConnected: true } } });
+      await user.type(field, "read it all");
+      await user.click(add);
+      expect(said()).toEqual(["Chat read it all"]);
+      await user.click(send());
+      expect(api.turn).toHaveBeenCalledTimes(1);
+    } finally {
+      back();
+    }
+  });
+});

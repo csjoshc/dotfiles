@@ -14,7 +14,7 @@ import { Bar } from "./Bar.jsx";
 import { Cards } from "./Cards.jsx";
 import { Marks } from "./Marks.jsx";
 import { Menu } from "./Menu.jsx";
-import { Page } from "./page.jsx";
+import { heldStorage, Page } from "./page.jsx";
 import "./riddle.css";
 import { Setup } from "./Setup.jsx";
 
@@ -135,7 +135,8 @@ function start() {
   const carried = document.querySelector("script[data-av-kinds]");
   const limits = carried ? JSON.parse(carried.dataset.avKinds).limits : { text: 10000, requests: 50, args: { riddle: { selection: 3000, prefix: 60, suffix: 60 } } };
   const key = `av-riddle:${base}`;
-  const page = { store: store(reduce, initial()), api: api(base, (...sent) => fetch(...sent)), limits, key, keptText: "" };
+  const storage = heldStorage();
+  const page = { store: store(reduce, initial()), api: api(base, (...sent) => fetch(...sent)), limits, storage, key, keptText: "" };
 
   // The page's store and requests, by name, for the browser tests and the console. It can do nothing
   // the page's own script cannot.
@@ -143,7 +144,7 @@ function start() {
 
   // What the page kept comes before the read: a draft the note already holds is dropped as the
   // thoughts arrive, and the bar is back on what the kept text was typed on before it can be sent.
-  const held = kept(localStorage, key, limits);
+  const held = kept(storage, key, limits);
   page.keptText = held.text;
   page.store.send({ type: "drafts", drafts: held.drafts, target: held.target, limits });
   hearing(page);
