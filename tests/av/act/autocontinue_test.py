@@ -11,7 +11,7 @@ from pathlib import Path
 
 import make_fixtures
 import pytest
-from act_support import HEAD, URL, Agents, Host, Tracker, meta, opened, shown
+from act_support import HEAD, URL, Agents, Host, Tracker, meta, opened, publish_pull, shown
 from avlib import acp, act, board, passkey, pulls
 from avlib.acp import client
 from fake_acp import FakeAgent
@@ -412,7 +412,13 @@ def _git(host: Host, calls: list[list[str]]):
 
 def test_a_reviewer_is_never_continued(tracker: Tracker, host: Host, agents: Agents, continues: int,
                                      monkeypatch: pytest.MonkeyPatch):
-    bead = opened(tracker, host, monkeypatch)
+    # As `opened`, but the pull request is up before the brief's turn can end: an end judged while
+    # the request was not yet listed is continued, by design, so seeding it first fixes the count.
+    bead = tracker.bd.create("one task")
+    publish_pull(host, bead, monkeypatch)
+    ticket = passkey.challenge("register")["publicKey"]["challenge"]
+    assert passkey.register(make_fixtures.registration(ticket, origin=passkey.origin()), passkey.origin()) == ""
+    assert act.step(tracker.project, "start", bead).done
     calls: list[list[str]] = []
     monkeypatch.setattr(act.press, "_run", _git(host, calls))
     fake = _reviewer(agents, bead, turns={"Review": _said("Findings posted.")})
@@ -426,11 +432,11 @@ def test_a_reviewer_is_never_continued(tracker: Tracker, host: Host, agents: Age
     assert len(fake.prompts()) == 1
     assert act.autocontinue.AUTO_CONTINUE_TEXT not in fake.prompts()[0]
 
-    # The task's agent got the review's follow-up once, and at most the one continue its brief's end
-    # earned before the pull request landed.
+    # The task's agent got the review's follow-up once, and no continue: its pull request was up
+    # before any end of its turns was judged.
     prompts = _prompts(agents, bead)
     assert len([p for p in prompts if "Run pr-fix" in p]) == 1
-    assert len([p for p in prompts if act.autocontinue.AUTO_CONTINUE_TEXT in p]) <= 1
+    assert len([p for p in prompts if act.autocontinue.AUTO_CONTINUE_TEXT in p]) == 0
 
 
 def test_no_answer_from_gh_continues_nothing(tracker: Tracker, host: Host, agents: Agents,
