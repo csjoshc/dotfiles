@@ -14,7 +14,8 @@ import urllib.parse
 from pathlib import Path
 from typing import Any
 
-from avlib import acp, core, deliver, harness, pickup, registry
+import avlib.pickup
+from avlib import acp, core, deliver, harness, registry
 from avlib.routes.common import VERSION, _body, _Handler, _host_ok
 
 
@@ -64,7 +65,7 @@ class Api(_Handler):
             if parsed.path == "/api/tasks":
                 return self._ok(acp.held(qs["project"][0]))
             if parsed.path == "/api/tb":
-                return self._ok(pickup.tasks(Path(qs["project"][0])))
+                return self._ok(avlib.pickup.tasks(Path(qs["project"][0])))
             return self._reject(404, "not found")
         except (KeyError, IndexError, ValueError) as e:
             return self._reject(400, str(e))
@@ -107,10 +108,10 @@ class Api(_Handler):
                     body.get("config_dir"),
                 )
                 return self._ok({"notices": notices})
-            if parsed.path == "/api/send":
-                return self._ok(self._send(body))
             if parsed.path == "/api/tb/take":
                 return self._ok(self._take(body))
+            if parsed.path == "/api/send":
+                return self._ok(self._send(body))
             return self._reject(404, "not found")
         except (KeyError, ValueError) as e:
             return self._reject(400, str(e))
@@ -126,7 +127,7 @@ class Api(_Handler):
             raise ValueError("a take names the project the task is in")
         if not isinstance(body.get("bead"), str) or not isinstance(body.get("session"), str) or not body["session"]:
             raise ValueError("a take names the bead and the session that takes")
-        return pickup.take(
+        return avlib.pickup.take(
             Path(body["project"]), body["bead"], harness.check(body["harness"]), body["session"], pid
         )
 
