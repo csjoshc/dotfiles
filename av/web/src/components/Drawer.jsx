@@ -14,8 +14,8 @@ import { PermissionCard } from "./PermissionCard.jsx";
 import { ReplyBox } from "./ReplyBox.jsx";
 import "./Drawer.css";
 
-// The element a view draws for a task, by view: where focus returns when the drawer closes, and the
-// element whose staying in the page tells the drawer's own close from the task leaving the board.
+// The element a view draws for a task, by view: where focus returns when the drawer closes. Its
+// staying in the page only suspects the task leaving the board — the board's own data says so.
 const ELEMENT = { board: "card", list: "row", graph: "node" };
 
 // A key press inside one of these is the owner's typing, not the drawer's keys.
@@ -66,28 +66,31 @@ export function Drawer({ state, dispatch, tasks, now }) {
   const inside = useRef(false); // whether focus is in the drawer: the ref is detached before cleanup
   const opener = useRef(null); // the element focus returns to when the drawer closes
   const run = useRef(0); // the fetch in flight; a late answer of an older one is dropped
-  const held = useRef(""); // the uid whose task the board last held: it can be gone since
   const last = useRef({ uid, name: "", element: "" }); // what the last draw knew of the task
 
   const root = `drawer-${(task?.short ?? uid.split("/").pop() ?? "task").replace(/[^\w-]/g, "-")}`;
 
-  // Once for a task, when its view is there. An answer the store drops — the drawer moved on —
-  // costs nothing; one that fails offers Retry.
+  // Once for a task, and again when its view changes: a live event for the open task fetches its
+  // detail again. The answer that was there stays while it does, so the reading place is not lost.
+  // An answer the store drops — the drawer moved on — costs nothing; one that fails offers Retry.
   const fetchDetail = useCallback(() => {
     if (!task) return;
     const at = ++run.current;
     api.task(task).then(
-      (json) => dispatch(detail(uid, json)),
+      (json) => {
+        if (run.current === at) dispatch(detail(uid, json));
+      },
       () => {
         if (run.current === at) setFailed(true);
       },
     );
-  }, [task?.repo, task?.id, uid, dispatch]);
+  }, [task, uid, dispatch]);
   useEffect(() => {
     setFailed(false);
     setDoc("");
     setCopied(false);
     fetchDetail();
+    return () => { run.current++; };
   }, [fetchDetail]);
 
   // Esc closes, the arrows step through the tasks the view's order shows. A press in a text field
@@ -101,7 +104,8 @@ export function Drawer({ state, dispatch, tasks, now }) {
         return;
       }
       const step = moving[event.key];
-      if (!step) return;
+      // A move is the plain key alone: a modified press is the browser's, not the drawer's.
+      if (!step || event.metaKey || event.ctrlKey || event.altKey || event.shiftKey) return;
       const uids = order(state.view, state.group, tasks, state.epics, now);
       const at = uids.indexOf(uid);
       const next = uids[at + step];
@@ -113,6 +117,10 @@ export function Drawer({ state, dispatch, tasks, now }) {
     return () => document.removeEventListener("keydown", pressed);
   });
 
+  // The aside is drawn once the board has answered — its task, or the notice it is not on the
+  // board. Before that the draw is nothing and there is nothing to focus.
+  const drawn = Boolean(task) || state.repos.length > 0;
+
   // Focus enters the drawer when it opens and returns to what opened it when it closes. The opener
   // is kept while focus stays outside the drawer, so the last place clicked is where focus lands.
   useEffect(() => {
@@ -122,7 +130,7 @@ export function Drawer({ state, dispatch, tasks, now }) {
       opener.current = document.activeElement === document.body ? null : document.activeElement;
     }
     box.current.focus();
-  }, [uid]);
+  }, [uid, drawn]);
   useEffect(() => {
     if (!box.current?.contains(document.activeElement)) {
       opener.current = document.activeElement === document.body ? null : document.activeElement;
@@ -132,30 +140,28 @@ export function Drawer({ state, dispatch, tasks, now }) {
   useEffect(
     () => () => {
       // The task's element is still in the page at an owner's close; a close that left nothing
-      // behind — the task's element is gone too — is the task leaving the board, and it says why.
+      // behind — the task's element is gone too — suspects the task leaving the board. The board's
+      // own data says which: a view that draws no element for it — a list, a folded column, a
+      // filter — is no removal, and an answer that does not come says nothing.
       const { uid: gone, name, element } = last.current;
       if (element && !document.getElementById(element)) {
-        dispatch(settled(gone, "removed", `${name} was removed from the board`, false));
+        api.board().then(
+          ({ tasks: held }) => {
+            if (!held.some((view) => view.uid === gone)) {
+              dispatch(settled(gone, "removed", `${name} was removed from the board`, false));
+            }
+          },
+          () => {},
+        );
       }
+      // Focus returns to the last task's element — the card its drawer was open on — or to what
+      // was clicked before it when the board draws none.
       if (inside.current) {
-        (opener.current ?? document.getElementById(element))?.focus?.();
+        (document.getElementById(element) ?? opener.current)?.focus?.();
       }
     },
     [dispatch],
   );
-
-  // The task left the snapshot with no removal event: the drawer's close is the board's, and the
-  // board says why. A task the board never held is an address that names nothing — it stays and
-  // says so instead.
-  useEffect(() => {
-    if (task) {
-      held.current = uid;
-    } else if (held.current === uid && state.tasks.length > 0) {
-      held.current = "";
-      dispatch(settled(uid, "removed", `${last.current.name} was removed from the board`, false));
-      dispatch(closeDrawer());
-    }
-  }, [task, uid, state.tasks, dispatch]);
 
   // Each open starts at the top, or at the part the address names.
   useEffect(() => {
@@ -285,14 +291,16 @@ export function Drawer({ state, dispatch, tasks, now }) {
             {!data.description_html && !data.notes_html && <p className="drawer-note">No description.</p>}
           </>
         ) : failed ? (
-          <p className="drawer-note">
+          <p className="drawer-note" role="alert">
             The task’s details could not be loaded.{" "}
             <button type="button" className="drawer-btn" onClick={fetchDetail}>
               Retry
             </button>
           </p>
         ) : (
-          <p className="drawer-note">Loading the description…</p>
+          <p className="drawer-note" role="status">
+            Loading the description…
+          </p>
         )}
       </section>
       {(data ? Boolean(data.ticket) : task.ticket) && (
@@ -319,7 +327,9 @@ export function Drawer({ state, dispatch, tasks, now }) {
           {data?.ticket ? (
             <div className="drawer-render" dangerouslySetInnerHTML={{ __html: data.ticket.html }} />
           ) : (
-            <p className="drawer-note">{failed ? "The ticket could not be loaded." : "Loading the ticket…"}</p>
+            <p className="drawer-note" role={failed ? "alert" : "status"}>
+              {failed ? "The ticket could not be loaded." : "Loading the ticket…"}
+            </p>
           )}
         </section>
       )}
@@ -390,7 +400,9 @@ export function Drawer({ state, dispatch, tasks, now }) {
             <p className="drawer-note">No history yet.</p>
           )
         ) : (
-          <p className="drawer-note">{failed ? "The history could not be loaded." : "Loading the history…"}</p>
+          <p className="drawer-note" role={failed ? "alert" : "status"}>
+            {failed ? "The history could not be loaded." : "Loading the history…"}
+          </p>
         )}
       </section>
     </aside>

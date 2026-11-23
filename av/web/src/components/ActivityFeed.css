@@ -1,0 +1,160 @@
+/* The drawer's Activity feed and its Reply box. Colours come from the palette, spacing, radii and
+   type from the scale: no rule names one of its own. */
+
+/* The feed: one bordered page of lines that scrolls inside the part, an entry a row of time,
+   speaker and what it said. */
+.feed {
+  position: relative;
+}
+.feed-lines {
+  box-sizing: border-box;
+  max-height: min(30rem, 60vh);
+  margin: 0;
+  padding: 0;
+  overflow-y: auto;
+  list-style: none;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-1);
+}
+/* The jump's press lands the focus here: it takes none in the Tab order, and its ring shows where it went. */
+.feed-lines:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
+}
+.feed-lines:empty {
+  display: none;
+}
+.feed-line {
+  display: flex;
+  gap: var(--space-2);
+  align-items: baseline;
+  padding: var(--space-1) var(--space-2);
+  font-size: var(--type-small);
+  line-height: var(--line-body);
+}
+.feed-line + .feed-line {
+  border-top: 1px solid var(--line);
+}
+.feed-time {
+  flex: none;
+  color: var(--fg-soft);
+  font-variant-numeric: tabular-nums;
+}
+.feed-who {
+  flex: none;
+  min-width: 3.5ch;
+  color: var(--fg-soft);
+}
+.feed-line[data-kind="you"] .feed-who {
+  color: var(--fg);
+}
+.feed-text {
+  flex: 1;
+  min-width: 0;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+/* A permission ask, a plan or a turn's note is quieter than what was said. */
+.feed-line:is([data-kind="permission"], [data-kind="plan"], [data-kind="turn"]) {
+  color: var(--fg-soft);
+  font-weight: var(--quiet-weight);
+}
+
+/* A tool call's line: cut to one line until a press unfolds it to the title's whole length. */
+.feed-call {
+  flex: 1;
+  min-width: 0;
+  display: block;
+  cursor: pointer;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.feed-call[aria-expanded="true"] {
+  white-space: normal;
+  overflow: visible;
+}
+.feed-call:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+
+/* The jump back to the newest entry, over the feed's last line. */
+.feed-new {
+  position: absolute;
+  left: 50%;
+  bottom: calc(var(--space-6) + var(--space-2));
+  transform: translateX(-50%);
+  padding: var(--space-1) var(--space-3);
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius-pill);
+  background: var(--bg-raised);
+  color: var(--fg);
+  font: inherit;
+  font-size: var(--type-small);
+  cursor: pointer;
+}
+.feed-new:hover {
+  border-color: var(--accent);
+}
+.feed-new:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+
+/* What an empty feed says, and the note that runs under every feed. */
+.feed-empty,
+.feed-since {
+  margin: var(--space-1) 0 0;
+  color: var(--fg-soft);
+  font-size: var(--type-small);
+  font-weight: var(--quiet-weight);
+}
+.feed-empty {
+  margin: 0;
+}
+
+/* The reply box: a form of the shell's shared controls (.av-field, .av-button), so the field and
+   Send look and behave like every other page's; what is here is layout alone. The text field grows
+   with what is typed, to two fifths of the drawer, and the row under it carries Send and what a
+   send left to say. */
+.reply-form {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+.reply-off-area {
+  cursor: not-allowed;
+}
+.reply-text {
+  width: 100%;
+  min-height: 3lh;
+  overflow-y: auto;
+  scrollbar-gutter: stable; /* the gutter is kept, so the field's chrome is one measure */
+  resize: none;
+}
+/* The field's own words until text is typed: the palette's soft ink, which reads on both themes. */
+.reply-text::placeholder {
+  color: var(--fg-soft);
+}
+.reply-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: var(--space-1) var(--space-2);
+}
+.reply-said,
+.reply-over,
+.reply-why {
+  flex: 1 1 100%;
+  margin: 0;
+  font-size: var(--type-small);
+  line-height: var(--line-body);
+}
+.reply-said {
+  color: var(--fg);
+}
+.reply-over,
+.reply-why {
+  color: var(--fg-soft);
+}

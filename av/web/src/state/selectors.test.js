@@ -294,9 +294,9 @@ describe("order", () => {
 
   it("follows the graph layer by layer", () => {
     // t2 comes before w, and w before d-new; the rest wait on nothing.
-    expect(ids("graph", "none")).toEqual(["t1", "d-old", "t2", "tour", "w", "d-new"]);
-    // A prerequisite the filter hides is no step: w stays ahead of t1, in the first layer.
-    expect(ids("graph", "none", [tasks[0], tasks[1]])).toEqual(["w", "t1"]);
+    expect(ids("graph", "none")).toEqual(["d-old", "t1", "t2", "tour", "w", "d-new"]);
+    // A prerequisite the filter hides is no step: w and t1 share a layer and sort by UID.
+    expect(ids("graph", "none", [tasks[0], tasks[1]])).toEqual(["t1", "w"]);
     // A cycle ends with each task placed once: the edge back to `a` is no step, and neither is
     // the edge of a task that waits on itself.
     const loop = [

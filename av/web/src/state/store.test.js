@@ -72,6 +72,14 @@ describe("server events", () => {
     expect(reducer(state, store.select("r1/a"))).toBe(state);
   });
 
+  it("a reconnect forgets a removed task but keeps an unknown deep link", () => {
+    const uid = "r1/a";
+    const state = after(store.snapshot(board(uid)), store.select(uid), store.hover(uid), store.openDrawer(uid),
+      store.detail(uid, { title: "Gone" }), store.openDialog("cancel", uid), store.snapshot(board()));
+    expect([state.selected, state.hovered, state.drawer, state.detail, state.dialog]).toEqual(Array(5).fill(null));
+    expect(after(store.openDrawer(uid), store.snapshot(board())).drawer?.uid).toBe(uid);
+  });
+
   it("a removed task closes its drawer", () => {
     const before = after(
       store.snapshot(board("r1/a", "r1/b", "r1/c")),

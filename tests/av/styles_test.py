@@ -137,19 +137,20 @@ def strings(module: str) -> list[str]:
 # an escaped slash. Simple on purpose: a quote in a pattern, a quote or a `//` in a component's text, or a
 # template in a template, throws it off to the end of that line or template.
 SCRIPTS = {".js", ".jsx", ".mjs", ".cjs", ".ts", ".tsx"}
-IN_SCRIPT = re.compile(
-    r"""(?P<string>"(?:\\.|[^"\\\n])*"|'(?:\\.|[^'\\\n])*'|`(?:\\.|[^`\\])*`)|(?<!\\)//[^\n]*|/\*.*?\*/""", re.DOTALL
-)
+QUOTED = r""""(?:\\.|[^"\\\n])*"|'(?:\\.|[^'\\\n])*'"""
+IN_CSS = re.compile(rf"(?P<string>{QUOTED})|/\*.*?\*/", re.DOTALL)
+IN_SCRIPT = re.compile(rf"(?P<string>{QUOTED}|`(?:\\.|[^`\\])*`)|(?<!\\)//[^\n]*|/\*.*?\*/", re.DOTALL)
 
 
 def styles(path: Path) -> str:
-    """What of a file can hold a style: a Python module's strings, a script but its comments, another file whole."""
+    """What of a file can hold a style: a Python module's strings, a script or stylesheet without its comments, another file whole."""
     text = path.read_text(encoding="utf-8")
     if path.suffix == ".py":
         # Python's own syntax between two strings is not read: `{"fill": "red"}` names no colour here.
         return "\n".join(strings(text))
-    if path.suffix in SCRIPTS:
-        return IN_SCRIPT.sub(lambda found: found["string"] or " ", text)
+    if path.suffix in SCRIPTS or path.suffix == ".css":
+        tokens = IN_CSS if path.suffix == ".css" else IN_SCRIPT
+        return tokens.sub(lambda found: found["string"] or " ", text)
     return text
 
 
@@ -292,6 +293,12 @@ def test_each_offence_is_refused_by_its_file_and_by_what_it_does(tmp_path):
 def test_a_comment_or_a_docstring_is_no_style(tmp_path):
     # red-first: exempt it checks this file's own reading, on scratch files; no code of av changes what it finds.
     # A comment points at a pull request by its number, and prose may name a colour that is gone.
+    css = '/* see #578; an old --space-1: 9px */\n.callout { color: var(--fg) }'
+    sheet = "av/web/src/callout.css"
+    assert offences(scratch(tmp_path / "sheets", {sheet: css})) == []
+    # Comment delimiters in a string are text: the declaration between these strings still paints.
+    quoted = 'a::before { content: "/*" } a { color: #abc } a::after { content: "*/" }'
+    assert offences(scratch(tmp_path / "sheets", {sheet: quoted})) == [f"{sheet}: writes the colour #abc"]
     module = '"""The sheet of the popup. Its ground was #fff once."""\n\n\ndef sheet():\n    """As #eee."""\n    # see #529\n'
     script = "// the old mark was #abc\nconst home = 'http://av.test/' /* its ring\n was #def */\n"
     scripts = ("av/client/edit/views.js", "av/web/src/riddle/Popup.tsx", "av/web/src/ui/Save.jsx")

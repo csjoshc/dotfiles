@@ -51,13 +51,16 @@
   margin: var(--space-2) 0 0;
   font-size: var(--type-title);
   line-height: var(--line-tight);
+  overflow-wrap: anywhere; /* a long unbroken word wraps, never makes the drawer scroll sideways */
 }
 .drawer-chip {
   flex: none;
   padding: 0 var(--space-2);
   border: 1px solid var(--st, var(--line-strong));
   border-radius: var(--radius-pill);
-  color: var(--st, var(--fg));
+  /* The label keeps the plain text colour: the state colour borders it, and not every state reads
+     at 4.5:1. */
+  color: var(--fg);
   font-size: var(--type-small);
   white-space: nowrap;
 }
@@ -88,6 +91,9 @@
   flex: none;
   width: 1.6em;
   height: 1.6em;
+  /* A full touch target on a phone; the em size still grows it when the type does. */
+  min-width: 44px;
+  min-height: 44px;
   padding: 0;
   line-height: 1;
 }
@@ -186,12 +192,19 @@
   padding-left: var(--space-3);
   color: var(--fg-soft);
 }
+/* A table wider than the drawer scrolls inside its own box; the block display makes the table the
+   box, so the drawer's scroller never moves sideways for it. */
 .drawer-render table {
+  display: block;
+  max-width: 100%;
+  overflow-x: auto;
   border-collapse: collapse;
 }
 .drawer-render :is(th, td) {
   border: 1px solid var(--line);
   padding: var(--space-1) var(--space-2);
+  /* Cells wrap at words: the render's break-anywhere would stack a letter per line in narrow ones. */
+  overflow-wrap: normal;
 }
 .drawer-render img {
   max-width: 100%;
