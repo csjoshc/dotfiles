@@ -19,10 +19,11 @@ mutant() { # mutant <name> <file under wezterm/> <sed expression>
     status=1
     return
   fi
-  out=$(WEZ_PROD=$tmp/c/wezterm.lua "$bin" --config-file "$here/logic_test.lua" show-keys 2>&1 | grep "LOGIC TEST")
+  # A one-shot run starts no config watcher: that blocks for seconds when fseventsd is busy.
+  out=$(WEZ_PROD=$tmp/c/wezterm.lua "$bin" --config-file "$here/logic_test.lua" --config automatically_reload_config=false show-keys 2>&1 | grep "LOGIC TEST")
   # windows_test.lua finds the config beside itself, so it runs from a copy of tests/ in the mutant.
   mkdir -p "$tmp/c/tests" && cp "$here/windows_test.lua" "$tmp/c/tests/"
-  out="$out $("$bin" --config-file "$tmp/c/tests/windows_test.lua" show-keys 2>&1 | grep "WINDOWS TEST")"
+  out="$out $("$bin" --config-file "$tmp/c/tests/windows_test.lua" --config automatically_reload_config=false show-keys 2>&1 | grep "WINDOWS TEST")"
   if [[ -z $out ]] || ! grep -qE " [1-9][0-9]* failed" <<<"$out"; then
     echo "SURVIVED: $name"
     status=1
