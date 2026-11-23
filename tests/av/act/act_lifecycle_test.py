@@ -9,6 +9,7 @@ import threading
 from collections.abc import Callable
 from pathlib import Path
 from typing import Any
+from unittest.mock import MagicMock
 
 import pytest
 from act_support import URL, Host, Tracker, git, meta, opened, owners_passkey, shown
@@ -381,6 +382,16 @@ def test_a_mac_that_cannot_load_libproc_says_so(monkeypatch: pytest.MonkeyPatch,
     monkeypatch.setattr(act.lifecycle.sys, "platform", "darwin")
     monkeypatch.setattr(act.lifecycle, "_mac_processes", missing)
     assert act.lifecycle._using(tmp_path) == "av could not list the processes that work in it: dlopen(libproc.dylib): no such file"
+
+
+@pytest.mark.pure
+@pytest.mark.parametrize("counts", [[0], [20, -1], [20, 0]])
+def test_a_failed_mac_process_list_never_proves_a_worktree_idle(monkeypatch, tmp_path, counts):
+    lib = MagicMock()
+    lib.proc_listallpids.side_effect = counts + [0]
+    monkeypatch.setattr(act.lifecycle.sys, "platform", "darwin")
+    monkeypatch.setattr(act.lifecycle.ctypes, "CDLL", lambda *args: lib)
+    assert isinstance(act.lifecycle.using(tmp_path), str)
 
 
 def test_a_platform_with_no_process_scan_names_itself(monkeypatch: pytest.MonkeyPatch, tmp_path: Path):
