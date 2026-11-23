@@ -32,13 +32,14 @@ _LOCKS: dict[tuple[int, int, str], threading.Lock] = {}
 _MAKING = threading.Lock()  # held only while a lock is looked up or made
 
 
-def _lock(file: Path) -> threading.Lock:
+def _locks(file: Path) -> tuple[threading.Lock, _Folder]:
     folder = os.stat(file.parent)  # with no folder this raises, as taking the folder's lock would
     # Unicode's match without case: one form, the case folded, and the form again, since folding
     # takes a few letters out of it.
     name = unicodedata.normalize("NFD", unicodedata.normalize("NFD", file.name).casefold())
     with _MAKING:
-        return _LOCKS.setdefault((folder.st_dev, folder.st_ino, name), threading.Lock())
+        key = folder.st_dev, folder.st_ino
+        return _LOCKS.setdefault((*key, name), threading.Lock()), _FOLDERS.setdefault(key, _Folder())
 
 
 class _Folder:
@@ -48,7 +49,7 @@ class _Folder:
     This process holds it once for all the writes it has under way in the folder, since flock keeps
     two descriptors of one process apart as well: with a descriptor a write, two notes of one folder
     would wait on each other. So between processes a note is one lock however its name is spelled,
-    as it is between threads (`_lock`).
+    as it is between threads (`_locks`).
     """
 
     def __init__(self) -> None:
@@ -57,14 +58,12 @@ class _Folder:
         self.held = -1  # the folder's descriptor, open while `writes` is not 0
 
 
-_FOLDERS: dict[Path, _Folder] = {}
+_FOLDERS: dict[tuple[int, int], _Folder] = {}
 
 
 @contextmanager
-def _folder_lock(folder: Path) -> Iterator[None]:
+def _folder_lock(folder: Path, mine: _Folder) -> Iterator[None]:
     """Around one write: no other process writes in `folder` meanwhile, however the write ends."""
-    with _MAKING:
-        mine = _FOLDERS.setdefault(folder.resolve(), _Folder())
     with mine.gate:
         if not mine.writes:
             mine.held = os.open(folder, os.O_RDONLY)
@@ -132,7 +131,8 @@ def write(note: Path, change: Callable[[Any], Any], rev: str | None = None) -> t
     file = path(note)
     # The folder's lock inside the note's: a write that waits for a thread of its own process
     # holds nothing another process waits for.
-    with _lock(file), _folder_lock(file.parent):
+    lock, folder = _locks(file)
+    with lock, _folder_lock(file.parent, folder):
         stored, at = read(note)
         if rev is not None and rev != at:
             raise checks.Refused("the thoughts changed since the page read them", checks.STALE)

@@ -349,3 +349,11 @@ def test_two_notes_do_not_wait_through_a_link_to_their_folder(tmp_path):
     # Two notes of one folder, the second named through the link: this process holds the folder's lock once
     # for both. Held once a spelling of the folder, the second write would wait for the first to let go of it.
     written_while_held(folder / "first.md", link / "second.md")
+
+
+def test_two_notes_do_not_wait_through_case_aliases_of_their_folder(tmp_path):
+    folder, alias = tmp_path / "Notes", tmp_path / "NOTES"
+    folder.mkdir()
+    if not alias.exists():
+        pytest.skip("this volume tells directory names apart by case")
+    written_while_held(folder / "first.md", alias / "second.md")

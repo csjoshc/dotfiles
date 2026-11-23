@@ -128,6 +128,7 @@ def test_a_write_under_way_keeps_a_second_process_waiting(tmp_path):
     assert store.read(first)[0] == {"items": ["first", "second 0"]}  # it read what the first write stored
 
 
+@pytest.mark.timing
 def test_one_busy_note_does_not_keep_another_process_out(tmp_path):
     # red-first: exempt the code before took the note's lock outside the folder's as well; this holds that order
     note = tmp_path / "plan.md"
