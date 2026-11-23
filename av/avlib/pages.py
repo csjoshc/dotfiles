@@ -290,8 +290,11 @@ def _css() -> str:
   :is(#av-panel, #av-comment) button:not(.av-button) {{ min-height: 44px; }}
   #av-fold, #av-theme {{ min-width: 44px; }}
 }}
-/* A phone's width, whatever the pointer: the rail's press is a finger's size too. */
+/* A phone's width, whatever the pointer: the rail's press is a finger's size too, and the folded
+   panel's rail takes no room a phone cannot spare — the fold floats at the window's edge, over the
+   board but under an open drawer. */
 @media (max-width: 37.5rem) {{
+  :root[data-av-panel="folded"] #av-panel {{ position: fixed; top: 0; right: 0; height: auto; border-left: 0; }}
   #av-fold, #av-theme {{ min-width: 44px; min-height: 44px; }}
 }}
 """
