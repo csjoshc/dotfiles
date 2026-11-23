@@ -10,6 +10,26 @@ import unittest
 from pathlib import Path
 
 REPO = Path(__file__).resolve().parents[2]
+# Stands in for the Go toolchain: `go install` builds what its flags and environment describe, as the real one
+# does (the version from -X, the wasm engine only under its build tag, a read-only module cache, run counters).
+# FIXTURE_GO_NO_VERSION builds a binary that reports no version; FIXTURE_GO_RACE has another process install first.
+FAKE_GO = rb"""#!/bin/bash
+echo "go $1 GOPATH=${GOPATH-} GOSUMDB=${GOSUMDB-} GOROOT=${GOROOT-}" >> "$FIXTURE_LOG"
+[[ $1 == install && ${@: -1} == github.com/zricethezav/gitleaks/v8@v8.30.1 ]] || exit 64
+gopath=${GOPATH:-$HOME/go} cache=${GOCACHE:-$HOME/.cache/go-build}
+bin=${GOBIN:-$gopath/bin} counters=${XDG_CONFIG_HOME:-$HOME/.config}/go/telemetry/local
+modules=${GOMODCACHE:-$gopath/pkg/mod}
+mkdir -p "$modules/cache" "$cache" "$bin" "$counters"
+touch "$modules/cache/module" "$cache/object" "$counters/go.count"
+chmod -R a-w "$modules"
+[[ $* =~ Version=([0-9.]+) ]] && version=${BASH_REMATCH[1]}
+[[ -z ${FIXTURE_GO_NO_VERSION-} ]] || version=
+[[ -z ${FIXTURE_GO_RACE-} ]] || { mkdir -p "$HOME/.local/bin"; echo "someone else's" > "$HOME/.local/bin/gitleaks"; }
+{ echo '#!/bin/bash'
+  [[ "$* ${GOFLAGS-}" != *gore2regex* ]] || echo '# github.com/wasilibs/go-re2'
+  echo "[[ \$1 == version ]] && echo ${version-}"; } > "$bin/gitleaks"
+chmod +x "$bin/gitleaks"
+"""
 
 
 class Packages(unittest.TestCase):
@@ -26,6 +46,7 @@ class Packages(unittest.TestCase):
                         FIXTURE_LOG=str(self.log))
         # A runner-level nvm install must not leak into this isolated package fixture.
         self.env.pop("NVM_DIR", None)
+        self.env.pop("GOMODCACHE", None)
         self.exe("uname", "echo x86_64")
         self.exe("dpkg-query", 'echo installed')
         self.exe("sudo", 'exec "$@"')
@@ -268,7 +289,7 @@ chmod +x "$HOME/.local/bin/$name"
         self.assertEqual(self.log.read_text().splitlines(), ["network", "network"])
         self.assertTrue((self.home / ".local/bin/fzf").is_file())
 
-    def release_fixture(self, name, asset, members):
+    def release_fixture(self, name, asset, members, tag="v0.74.5"):
         (self.bin / name).unlink()
         archive = self.root / "release.tar.gz"
         with tarfile.open(archive, "w:gz") as tar:
@@ -277,7 +298,7 @@ chmod +x "$HOME/.local/bin/$name"
                 info.size, info.mode = len(payload), 0o755
                 tar.addfile(info, io.BytesIO(payload))
         metadata = self.root / "release.json"
-        metadata.write_text(json.dumps({"tag_name": "v0.74.5", "assets": [{"name": asset, "browser_download_url": "https://github.com/fixture/payload", "digest": "sha256:" + hashlib.sha256(archive.read_bytes()).hexdigest()}]}))
+        metadata.write_text(json.dumps({"tag_name": tag, "assets": [{"name": asset, "browser_download_url": "https://github.com/fixture/payload", "digest": "sha256:" + hashlib.sha256(archive.read_bytes()).hexdigest()}]}))
         self.exe("curl", f'out=""; for ((i=1; i<=$#; i++)); do if [[ ${{!i}} == -o ]]; then j=$((i+1)); out=${{!j}}; fi; done; if [[ $* == *api.github.com* ]]; then cp "{metadata}" "$out"; else cp "{archive}" "$out"; fi; exit "${{CURL_EXIT:-0}}"')
 
     def test_rejected_archive_member_does_not_publish_valid_member(self):
@@ -357,6 +378,177 @@ chmod +x "$HOME/.local/bin/$name"
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertTrue((self.home / ".local/bin/npm").is_symlink())
         self.assertTrue((self.home / ".local/share/bootstrap/node/bin/node").exists())
+
+    # /proc/cpuinfo on a Pi 400 (Cortex-A72: no LSE atomics), on an arm64 CPU that has them, and on x86-64.
+    CPUS = {
+        "pi": ("aarch64", "Features\t: fp asimd evtstrm crc32 cpuid\n"),
+        "lse": ("aarch64", "Features\t: fp asimd evtstrm aes pmull sha1 sha2 crc32 atomics fphp asimdhp cpuid\n"),
+        "x86": ("x86_64", "flags\t\t: fpu vme de pse tsc msr pae sse4_1 sse4_2\n"),
+    }
+    # Only a build with the WebAssembly regex engine holds that engine's module path.
+    REGEXP_BUILD = '[[ $1 == version ]] || exit 1; echo 8.30.1'
+    WASM_BUILD = '# github.com/wasilibs/go-re2\n' + REGEXP_BUILD
+
+    def cpu(self, kind):
+        """Makes the host that CPU; returns the environment that points the installer at its cpuinfo."""
+        machine, features = self.CPUS[kind]
+        self.exe("uname", f"echo {machine}")
+        cpuinfo = self.root / "cpuinfo"
+        cpuinfo.write_text("processor\t: 0\n" + features)
+        return {"LINUX_CPUINFO": str(cpuinfo)}
+
+    def left_in_home(self):
+        return sorted(str(p.relative_to(self.home)) for p in self.home.rglob("*") if p.is_symlink() or not p.is_dir())
+
+    def source_fixture(self, toolchain_sha256=None):
+        """No gitleaks on the host, and the network a source build reads: the release, Go's list, its toolchain."""
+        (self.bin / "gitleaks").unlink()
+        toolchain = self.root / "go.tar.gz"
+        with tarfile.open(toolchain, "w:gz") as tar:
+            info = tarfile.TarInfo("go/bin/go")
+            info.size, info.mode = len(FAKE_GO), 0o755
+            tar.addfile(info, io.BytesIO(FAKE_GO))
+        sha256 = toolchain_sha256 or hashlib.sha256(toolchain.read_bytes()).hexdigest()
+        release = self.root / "release.json"
+        # contract: ./fixtures/github-release.schema.json (GitHub REST Releases API)
+        # contract-version: 2026-10-21
+        release.write_text(json.dumps({"tag_name": "v8.30.1", "assets": []}))
+        downloads = self.root / "go.json"
+        # contract: ./fixtures/go-downloads.schema.json (https://go.dev/dl/?mode=json)
+        # contract-version: 2026-11-20
+        downloads.write_text(json.dumps([
+            {"version": "go1.27.4", "stable": True, "files": [
+                {"filename": "go1.27.4.src.tar.gz", "os": "", "arch": "", "sha256": "1" * 64, "kind": "source"},
+                {"filename": "go1.27.4.linux-amd64.tar.gz", "os": "linux", "arch": "amd64", "sha256": "2" * 64, "kind": "archive"},
+                {"filename": "go1.27.4.linux-arm64.tar.gz", "os": "linux", "arch": "arm64", "sha256": sha256, "kind": "archive"}]},
+            {"version": "go1.26.11", "stable": True, "files": [
+                {"filename": "go1.26.11.linux-arm64.tar.gz", "os": "linux", "arch": "arm64", "sha256": "3" * 64, "kind": "archive"}]}]))
+        self.exe("curl", 'echo network >> "$FIXTURE_LOG"; out=""; for ((i=1; i<=$#; i++)); do if [[ ${!i} == -o ]]; then j=$((i+1)); out=${!j}; fi; done; '
+                         f'case "$*" in *api.github.com/repos/gitleaks/gitleaks/releases/latest*) cp "{release}" "$out";; '
+                         f'*go.dev/dl/?mode=json*) cp "{downloads}" "$out";; *go.dev/dl/go1.27.4.linux-arm64.tar.gz*) cp "{toolchain}" "$out";; *) exit 99;; esac')
+
+    def test_wasm_gitleaks_is_refused_on_arm64_without_lse_atomics(self):
+        env = self.cpu("pi")
+        self.exe("gitleaks", self.WASM_BUILD)
+        before = (self.bin / "gitleaks").read_bytes()
+        result = self.run_module("wsl_install_packages || exit $?", **env)
+        self.assertEqual(result.returncode, 2, result.stderr)
+        self.assertIn(f"gitleaks at {self.bin}/gitleaks runs its regex engine as WebAssembly", result.stderr)
+        self.assertIn("remove it, then rerun", result.stderr)
+        self.assertEqual(before, (self.bin / "gitleaks").read_bytes())
+        self.assertFalse(self.log.exists(), "nothing is downloaded or installed around a refused command")
+        status = self.run_module("wsl_status_packages", **env)
+        self.assertNotEqual(status.returncode, 0)
+        self.assertIn("missing/incompatible gitleaks", status.stdout)
+
+    def test_gitleaks_is_accepted_where_its_build_starts_fast(self):
+        # red-first: exempt these hosts and builds were accepted before; only a wasm build on a CPU without LSE is refused
+        for kind, build in (("pi", self.REGEXP_BUILD), ("lse", self.WASM_BUILD), ("x86", self.WASM_BUILD)):
+            with self.subTest(cpu=kind):
+                env = self.cpu(kind)
+                self.exe("gitleaks", build)
+                result = self.run_module("wsl_install_packages; wsl_status_packages", **env)
+                self.assertEqual(result.returncode, 0, result.stderr)
+                self.assertIn("ok gitleaks\n", result.stdout)
+                self.assertFalse(self.log.exists())
+
+    def test_missing_gitleaks_is_built_from_source_on_arm64_without_lse_atomics(self):
+        env = self.cpu("pi")
+        self.source_fixture()
+        result = self.run_module("wsl_install_packages", **env)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        installed = self.home / ".local/bin/gitleaks"
+        self.assertEqual(subprocess.run([installed, "version"], capture_output=True, text=True).stdout, "8.30.1\n")
+        self.assertNotIn("wasilibs/go-re2", installed.read_text())
+        self.assertEqual(self.left_in_home(), [".local/bin/fd", ".local/bin/gitleaks"], "the toolchain and its caches are gone")
+        self.log.unlink()
+        again = self.run_module("wsl_install_packages; wsl_status_packages", **env)
+        self.assertEqual(again.returncode, 0, again.stderr)
+        self.assertIn("ok gitleaks\n", again.stdout)
+        self.assertFalse(self.log.exists(), "a second run downloads and builds nothing")
+
+    def assert_release_build_installed(self, kind, asset):
+        env = self.cpu(kind)
+        release = ("#!/bin/bash\n" + self.WASM_BUILD + "\n").encode()
+        self.release_fixture("gitleaks", asset, [("gitleaks", release)], tag="v8.30.1")
+        result = self.run_module("wsl_install_packages; wsl_status_packages", **env)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual((self.home / ".local/bin/gitleaks").read_bytes(), release)
+        self.assertIn("ok gitleaks\n", result.stdout)
+
+    def test_missing_gitleaks_comes_from_the_release_on_arm64_with_lse_atomics(self):
+        # red-first: exempt the release path is unchanged on this CPU; this keeps the source build off it
+        self.assert_release_build_installed("lse", "gitleaks_8.30.1_linux_arm64.tar.gz")
+
+    def test_missing_gitleaks_comes_from_the_release_on_x86_64(self):
+        # red-first: exempt the release path is unchanged here; x86 cpuinfo never lists atomics, so the architecture counts too
+        self.assert_release_build_installed("x86", "gitleaks_8.30.1_linux_x64.tar.gz")
+
+    def test_go_toolchain_checksum_mismatch_installs_nothing(self):
+        env = self.cpu("pi")
+        self.source_fixture(toolchain_sha256="0" * 64)
+        result = self.run_module("wsl_install_packages", **env)
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("checksum mismatch", result.stderr)
+        self.assertNotIn("go install", self.log.read_text(), "an unchecked toolchain never runs")
+        self.assertEqual(self.left_in_home(), [".local/bin/fd"])
+
+    def test_source_build_never_replaces_a_broken_gitleaks(self):
+        env = self.cpu("pi")
+        self.source_fixture()
+        broken = self.home / ".local/bin/gitleaks"
+        broken.parent.mkdir(parents=True)
+        broken.write_text("not executable")
+        result = self.run_module("wsl_install_packages", **env)
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn(f"refusing to replace {broken}", result.stderr)
+        self.assertEqual(broken.read_text(), "not executable")
+        self.assertFalse(self.log.exists(), "refused before any download or build")
+
+    def test_source_build_ignores_the_callers_go_settings_and_stays_off_tmp(self):
+        env = self.cpu("pi")
+        self.source_fixture()
+        result = self.run_module("wsl_install_packages", GOFLAGS="-tags=gore2regex", GOSUMDB="off",
+                                 GOROOT="/nonexistent", TMPDIR=str(self.root / "tmp"), **env)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertNotIn("wasilibs/go-re2", (self.home / ".local/bin/gitleaks").read_text())
+        ran = next(line for line in self.log.read_text().splitlines() if line.startswith("go install"))
+        self.assertIn(f"GOPATH={self.home}/.cache/gitleaks-build.", ran)
+        self.assertIn("GOSUMDB=sum.golang.org GOROOT=", ran)
+        self.assertTrue(ran.endswith("GOROOT="), ran)
+
+    def test_build_keeps_modules_out_of_the_callers_cache(self):
+        env = self.cpu("pi")
+        self.source_fixture()
+        cache = self.root / "caller-cache"
+        result = self.run_module("wsl_install_packages", GOMODCACHE=str(cache), **env)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertFalse(cache.exists(), "the build populated a cache its cleanup does not own")
+
+    def test_source_build_that_reports_no_version_is_not_installed(self):
+        # red-first: exempt without the source build nothing is installed either; this holds the probe before the copy
+        env = self.cpu("pi")
+        self.source_fixture()
+        result = self.run_module("wsl_install_packages", FIXTURE_GO_NO_VERSION="1", **env)
+        self.assertNotEqual(result.returncode, 0)
+        self.assertEqual(self.left_in_home(), [".local/bin/fd"])
+
+    def test_source_build_does_not_replace_a_command_installed_while_it_ran(self):
+        env = self.cpu("pi")
+        self.source_fixture()
+        result = self.run_module("wsl_install_packages", FIXTURE_GO_RACE="1", **env)
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("refusing to replace", result.stderr)
+        self.assertEqual((self.home / ".local/bin/gitleaks").read_text(), "someone else's\n")
+
+    def test_dry_run_names_the_source_build_and_writes_nothing(self):
+        env = self.cpu("pi")
+        (self.bin / "gitleaks").unlink()
+        result = self.run_module("DRY=1; wsl_install_packages", **env)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("would build gitleaks from source", result.stdout)
+        self.assertFalse(list(self.home.iterdir()))
+        self.assertFalse(self.log.exists())
 
 
 class EntryPoint(unittest.TestCase):
