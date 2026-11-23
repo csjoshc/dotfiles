@@ -22,6 +22,10 @@ const GONE = "its thought is gone";
 // The region the server sends for the bar, and the id of the words that say what a message is about.
 const REGION = "rd-bar";
 const ABOUT = "rd-bar-about";
+// What keeps a typed text in the field when a draft would be made of it: av would refuse the text,
+// or the turn has no room for one more draft.
+const REFUSED = "refused";
+const FULL = "full";
 // How long the field's text is still before it is kept: a write a pause, not a write a key.
 const PAUSE = 250;
 // The most characters of a draft's text its row shows.
@@ -83,17 +87,20 @@ export function Bar() {
   const { store, api, limits, key, keptText } = usePage();
   const state = useRiddle();
   const field = useRef(null);
+  const cameFrom = useRef(null); // what had the keyboard when `/` took it to the field
 
-  // The drafts and the field's text as they are now, kept for a reload. Read from the store and the
-  // field when it runs, so a write that was put off keeps what is there then.
+  // The drafts, the field's text and what the bar is on as they are now, kept for a reload. Read
+  // from the store and the field when it runs, so a write that was put off keeps what is there then.
   const remember = useCallback(() => {
-    if (field.current) keep(localStorage, key, store.get().drafts, field.current.value);
+    const { drafts, target } = store.get();
+    if (field.current) keep(localStorage, key, drafts, field.current.value, target);
   }, [store, key]);
 
-  // A change of the drafts is kept at once; the field's text, below, a moment after the last key.
+  // A change of the drafts or of what the bar is on is kept at once; the field's text, below, a
+  // moment after the last key.
   useEffect(() => {
     remember();
-  }, [remember, state.drafts]);
+  }, [remember, state.drafts, state.target]);
 
   // What follows the field's text: its height and the kept copy. The listener is the DOM's own,
   // since another view empties the field and says so by an `input` event.
@@ -149,49 +156,58 @@ export function Bar() {
       if (at.closest?.("input, textarea, select") || at.isContentEditable) return;
       // Prevented, or the key would be typed into the field it just reached.
       event.preventDefault();
+      // Where the keyboard was, so Esc in the field can give it back.
+      cameFrom.current = document.activeElement;
       field.current?.focus();
     };
     document.addEventListener("keydown", slash);
     return () => document.removeEventListener("keydown", slash);
   }, []);
 
-  // Makes a draft of what the field holds, on what the bar points at. Answers false when av would
-  // refuse the text, which then stays in the field with the reason said. Answers true otherwise,
-  // with the field emptied when the draft was taken.
+  // Makes a draft of what the field holds, on what the bar points at, and answers what kept the
+  // text in the field: REFUSED or FULL, each with its reason said, or "" when nothing did. The
+  // draft was then taken and the field is empty, or there was nothing to make a draft of.
   const add = () => {
     const typed = field.current.value;
-    if (!typed.trim()) return true;
+    if (!typed.trim()) return "";
     const { target } = store.get();
     const id = turn.newId(crypto.getRandomValues(new Uint8Array(12)));
     const draft = turn.draftOf(id, turn.callFor(target), typed, target);
-    if (!draft) return true;
+    if (!draft) return "";
     const refused = turn.fits(draft, limits);
     if (refused) {
       store.send({ type: "say", status: refused });
-      return false;
+      return REFUSED;
     }
     store.send({ type: "draft", draft, limit: limits.requests });
     // A turn that is full takes no more and says so: the text stays, to be added once there is room.
-    if (store.get().drafts.some((one) => one.id === id)) empty(field.current);
-    return true;
+    if (!store.get().drafts.some((one) => one.id === id)) return FULL;
+    empty(field.current);
+    // What the status says of a text or a passage over av's cap was about the one before this.
+    const { status } = store.get();
+    const over = [words.textOver(limits.text), words.quoteOver(limits.args.riddle.selection)];
+    if (over.includes(status)) store.send({ type: "say", status: "" });
+    return "";
   };
 
   // One turn of every draft there is now. The ids go with it, so a turn that was refused or got no
   // answer is sent again under the same ids and the server files nothing twice.
   const send = async () => {
     // Asked of the store, not of what is drawn: a second press lands before the button is drawn disabled.
-    if (store.get().sending || !add()) return;
+    if (store.get().sending) return;
+    const kept = add();
+    if (kept === REFUSED) return;
     const going = store.get().drafts.filter((draft) => !draft.gone);
     if (!going.length) return;
     // Read before the request: an answer that comes after newer thoughts must not replace them.
     const { gen } = store.get();
-    store.send({ type: "sending" });
+    // A full turn goes without the text typed: the alert that says so is this press's own, and stays.
+    store.send({ type: "sending", left: kept === FULL });
     const answer = await api.turn(turn.bodyOf(going).calls);
-    if (answer.ok) {
-      const ids = going.map((draft) => draft.id);
-      store.send({ type: "sent", gen, ids, thoughts: answer.thoughts, rev: answer.rev, agentConnected: answer.agentConnected });
-    } else if (answer.said) store.send({ type: "refused", said: answer.said });
-    else store.send({ type: "unanswered" });
+    const ids = going.map((draft) => draft.id);
+    if (answer.ok) store.send({ type: "sent", gen, ids, thoughts: answer.thoughts, rev: answer.rev, agentConnected: answer.agentConnected });
+    else if (answer.said) store.send({ type: "refused", said: answer.said });
+    else store.send({ type: "unanswered", ids });
   };
 
   // A press on a control of the bar leaves focus in the field, where the next words go. Send is
@@ -207,7 +223,13 @@ export function Bar() {
 
   const keyed = (event) => {
     // Esc is the page's, wherever focus is. Every other key typed here is the field's alone.
-    if (event.key === "Escape") return;
+    if (event.key === "Escape") {
+      // The keyboard goes back to where `/` took it from, if that is still on the page; what was typed stays.
+      const back = cameFrom.current;
+      cameFrom.current = null;
+      if (back?.isConnected && back !== document.body) back.focus();
+      return;
+    }
     event.stopPropagation();
     if (event.key === "Enter" && (event.metaKey || event.ctrlKey)) {
       event.preventDefault();
@@ -243,6 +265,9 @@ export function Bar() {
           rows={1}
           defaultValue={keptText}
           onKeyDown={keyed}
+          onBlur={() => {
+            cameFrom.current = null;
+          }}
         />
         <button
           type="button"

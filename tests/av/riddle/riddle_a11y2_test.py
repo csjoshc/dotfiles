@@ -21,17 +21,6 @@ TOOLBAR = 'document.querySelector("#rd-menu [role=toolbar]")'
 TAB_STOPS = '[...document.querySelectorAll("#rd-menu [role=toolbar] button")].map((button) => button.tabIndex)'
 # What a walk found, by the window's width.
 WALKED: dict[int, dict] = {}
-UNDER_AT_375 = (
-    "bug: in a window 375 px wide and 700 high, Tab onto the note scrolls the note's top under the setup header, so"
-    " its first block (the front matter, the next tab stop) has the keys with its top under the header, and on the"
-    " way back with Shift+Tab a Next button of card 1's sketches has them wholly under it; a control that has the"
-    " keys should be in view between the header and the bar"
-)
-NOT_CLEARED = (
-    "bug: with the page scrolled so that a card's first button is 4 px inside the window's top, Tab gives it the"
-    " keys and leaves it under the setup header; the page should scroll it clear, as it does for the message bar"
-    " (the root has a scroll-padding-bottom for the bar and no scroll-padding-top for the header)"
-)
 
 
 def walk_page(riddle, width):
@@ -91,7 +80,7 @@ def test_a_control_that_has_the_keys_looks_unlike_one_that_has_not(walked, width
     assert not same, "\n".join(same)
 
 
-@pytest.mark.parametrize("width", [1280, pytest.param(375, marks=pytest.mark.xfail(strict=True, reason=UNDER_AT_375))])
+@pytest.mark.parametrize("width", [1280, 375])
 def test_no_control_the_keys_walk_to_is_under_the_header_or_the_bar(walked, width):
     read = walked(width)
     covered = [
@@ -102,7 +91,7 @@ def test_no_control_the_keys_walk_to_is_under_the_header_or_the_bar(walked, widt
 
 
 @pytest.mark.parametrize("width", WIDTHS)
-@pytest.mark.parametrize("part", [pytest.param("the setup header", marks=pytest.mark.xfail(strict=True, reason=NOT_CLEARED)), "the message bar"])
+@pytest.mark.parametrize("part", ["the setup header", "the message bar"])
 def test_a_control_that_takes_the_keys_behind_a_fixed_part_is_scrolled_clear_of_it(riddle, width, part):
     riddle.note.write_text(long_note(30))
     for number in range(2, 21, 2):

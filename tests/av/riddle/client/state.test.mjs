@@ -33,7 +33,7 @@ describe("the state of the page", () => {
   it("starts with nothing loaded and the bar on the whole note", () => {
     assert.deepEqual(initial(), {
       layout: "riddle", thoughts: [], rev: "", gen: 0, drawn: 0, setup: null, said: "", agentConnected: null,
-      target: { kind: "note" }, drafts: [], sending: false, alert: "", status: "", undo: null, lit: null,
+      target: { kind: "note" }, drafts: [], sending: false, alert: "", alertOf: "", status: "", undo: null, lit: null,
     });
   });
 
@@ -98,9 +98,11 @@ describe("the state of the page", () => {
     assert.deepEqual(two.drafts, [chat(1), ask(2)]);
     assert.equal(two.alert, "");
     const full = after(two, { type: "draft", draft: chat(3), limit: 2 });
-    assert.deepEqual(full, { ...two, alert: "This turn is full: it holds 2 drafts. Send them or remove one, then add this one." });
-    // The limit is the one the action names: the same list takes a third draft under a limit of 3.
-    assert.deepEqual(after(two, { type: "draft", draft: chat(3), limit: 3 }).drafts, [chat(1), ask(2), chat(3)]);
+    const said = "This turn is full: it holds 2 drafts. Send them or remove one, then add this one.";
+    assert.deepEqual(full, { ...two, alert: said, alertOf: "draft" });
+    // The limit is the one the action names: the same list takes a third draft under a limit of 3,
+    // and a draft that is taken answers the alert of the one that found no room.
+    assert.deepEqual(after(full, { type: "draft", draft: chat(3), limit: 3 }), { ...two, drafts: [chat(1), ask(2), chat(3)] });
   });
 
   it("removes a draft by its id", () => {
@@ -127,12 +129,47 @@ describe("the state of the page", () => {
     }
   });
 
+  it("puts the bar back on what storage held it on, a passage or a thought, with the keys of a target and no other", () => {
+    const onPassage = after({}, { type: "drafts", drafts: [chat(1)], target: { ...PASSAGE, drafts: "x", id: 3 } });
+    assert.deepEqual(onPassage, { ...initial(), drafts: [chat(1)], target: PASSAGE });
+    // Before the first read the page holds no thought: one that is named stays named until thoughts arrive.
+    const onThought = after({}, { type: "drafts", drafts: [], target: { kind: "thought", id: 3, quote: "x" } });
+    assert.deepEqual(onThought, { ...initial(), target: { kind: "thought", id: 3 } });
+    assert.deepEqual(after(onThought, { type: "thoughts", thoughts: [thought(3)], rev: "r1" }).target, { kind: "thought", id: 3 });
+    const gone = after(onThought, { type: "loaded", layout: "riddle", setup: null, thoughts: [thought(1)], rev: "r1", gen: 0 });
+    assert.deepEqual([gone.target, gone.status], [NOTE, GONE]);
+  });
+
+  it("leaves the bar where it is when what storage held it on is no target", () => {
+    const none = [
+      undefined, null, "passage", 7, [], {}, NOTE, { kind: "sketch", id: 1 }, { kind: "thought" }, { kind: "thought", id: "3" },
+      { kind: "thought", id: 1.5 }, { ...PASSAGE, quote: " " }, { ...PASSAGE, quote: 3 }, { ...PASSAGE, lines: 12 },
+      { kind: "passage", quote: "any list" }, { ...PASSAGE, kind: "constructor" },
+    ];
+    for (const target of none) {
+      const state = frozen({ ...initial(), target: PASSAGE });
+      assert.equal(reduce(state, frozen({ type: "drafts", drafts: [], target })), state, JSON.stringify(target));
+    }
+  });
+
   it("holds that a turn is under way, clears what went wrong with the last one, and puts the bar on the whole note", () => {
-    const next = after({ drafts: [chat(1)], alert: "No answer came.", target: PASSAGE }, { type: "sending" });
+    const next = after({ drafts: [chat(1)], alert: "No answer came.", alertOf: "turn", target: PASSAGE }, { type: "sending" });
     assert.deepEqual(next, { ...initial(), drafts: [chat(1)], sending: true });
     // From a thought too, and nothing says that thought is gone.
     const replying = after({ thoughts: [thought(3)], target: { kind: "thought", id: 3 } }, { type: "sending" });
     assert.deepEqual([replying.target, replying.status], [NOTE, ""]);
+  });
+
+  it("keeps through a Send what that Send itself left out of a full turn, and no alert from before it", () => {
+    const full = { drafts: [chat(1), ask(2)], alert: "This turn is full: it holds 2 drafts.", alertOf: "draft" };
+    const going = after(full, { type: "sending", left: true });
+    assert.deepEqual(going, { ...initial(), ...full, sending: true });
+    // It is still said once the turn is filed, beside what was sent.
+    const filed = after(going, { type: "sent", thoughts: [thought(1)], rev: "r1", gen: 0, ids: [id(1), id(2)], agentConnected: true });
+    assert.deepEqual([filed.drafts, filed.alert, filed.alertOf, filed.status], [[], full.alert, "draft", "Sent 2. riddle answers at its next turn."]);
+    // A Send that left nothing out takes it, as it takes any alert.
+    assert.deepEqual(after(full, { type: "sending", left: false }), { ...initial(), drafts: full.drafts, sending: true });
+    assert.deepEqual(after(full, { type: "sending" }), { ...initial(), drafts: full.drafts, sending: true });
   });
 
   it("clears the drafts once a turn is filed, and says what was sent", () => {
@@ -157,13 +194,15 @@ describe("the state of the page", () => {
   it("keeps the drafts when a turn is refused or nothing answers, and says why", () => {
     const before = { drafts: [chat(1), ask(2)], sending: true, target: PASSAGE, status: "Copied." };
     const refused = after(before, { type: "refused", said: "a turn lists at most 50 calls" });
-    assert.deepEqual(refused, { ...initial(), ...before, sending: false, alert: "a turn lists at most 50 calls" });
-    const unanswered = after(before, { type: "unanswered" });
+    assert.deepEqual(refused, { ...initial(), ...before, sending: false, alert: "a turn lists at most 50 calls", alertOf: "turn" });
+    const unanswered = after(before, { type: "unanswered", ids: [id(1), id(2)] });
     assert.deepEqual(unanswered, {
       ...initial(), ...before, sending: false,
-      alert: "No answer came. Your drafts are kept: send again, and nothing is filed twice.",
+      alert: "No answer came. Your drafts are kept: send again, and nothing is filed twice.", alertOf: "turn",
     });
-    // The alert stays until the next Send.
+    // The alert stays until the next Send, whatever is said, added or pressed meanwhile.
+    const pressed = after(refused, { type: "pressed", thoughts: [thought(1)], rev: "r1", gen: 0, undo: null });
+    assert.deepEqual([pressed.alert, pressed.alertOf], ["a turn lists at most 50 calls", "turn"]);
     assert.equal(after(refused, { type: "say", status: "Copied." }).alert, "a turn lists at most 50 calls");
     assert.equal(after(refused, { type: "draft", draft: chat(3), limit: 50 }).alert, "a turn lists at most 50 calls");
     assert.equal(after(refused, { type: "sending" }).alert, "");
@@ -192,7 +231,20 @@ describe("the state of the page", () => {
   it("says why a press was refused", () => {
     const held = { thoughts: [thought(1)], rev: "r1" };
     const next = after(held, { type: "press-refused", said: "the thoughts changed since the page read them" });
-    assert.deepEqual(next, { ...initial(), ...held, alert: "the thoughts changed since the page read them" });
+    assert.deepEqual(next, { ...initial(), ...held, alert: "the thoughts changed since the page read them", alertOf: "press" });
+  });
+
+  it("takes back what a press was refused with once a press works, whether or not its thoughts are taken", () => {
+    const refused = { thoughts: [thought(1)], rev: "r1", gen: 3, alert: "search.md.riddle.json is not a file av wrote", alertOf: "press" };
+    const resolved = [thought(1, { state: "resolved" })];
+    const onTime = after(refused, { type: "pressed", thoughts: resolved, rev: "r2", gen: 3, undo: null });
+    assert.deepEqual(onTime, { ...initial(), thoughts: resolved, rev: "r2", gen: 4 });
+    const late = after(refused, { type: "pressed", thoughts: resolved, rev: "r2", gen: 2, undo: null });
+    assert.deepEqual(late, { ...initial(), thoughts: [thought(1)], rev: "r1", gen: 3 });
+    // A draft the turn had no room for is not a press's to answer for.
+    const full = { ...refused, alert: "This turn is full: it holds 2 drafts.", alertOf: "draft" };
+    const kept = after(full, { type: "pressed", thoughts: resolved, rev: "r2", gen: 3, undo: null });
+    assert.deepEqual([kept.alert, kept.alertOf], [full.alert, "draft"]);
   });
 
   it("holds which thought's passage is lit", () => {
@@ -218,7 +270,7 @@ describe("the state of the page", () => {
     const unanswered = "No answer came. Your drafts are kept: send again, and nothing is filed twice.";
     const held = {
       thoughts, rev: "r1", setup: { goal: "Ship" }, drafts: [chat(1), ask(2)], agentConnected: true, lit: 3,
-      target: PASSAGE, status: "Copied.", alert: full,
+      target: PASSAGE, status: "Copied.", alert: full, alertOf: "draft",
     };
     // Each action carries values that are as the ones held, in objects of its own.
     const again = () => [thought(1), thought(3)];
@@ -230,16 +282,16 @@ describe("the state of the page", () => {
       "draft at the limit": [held, { type: "draft", draft: chat(3), limit: 2 }],
       undraft: [held, { type: "undraft", id: id(7) }],
       drafts: [held, { type: "drafts", drafts: [chat(1), ask(2)] }],
-      sending: [{ ...held, sending: true, alert: "", target: NOTE }, { type: "sending" }],
+      sending: [{ ...held, sending: true, alert: "", alertOf: "", target: NOTE }, { type: "sending" }],
       sent: [
         { ...held, status: "Sent 0. riddle answers at its next turn." },
         { type: "sent", thoughts: again(), rev: "r1", gen: 0, agentConnected: true, ids: [] },
       ],
-      refused: [held, { type: "refused", said: full }],
-      unanswered: [{ ...held, alert: unanswered }, { type: "unanswered" }],
+      refused: [{ ...held, alertOf: "turn" }, { type: "refused", said: full }],
+      unanswered: [{ ...held, alert: unanswered, alertOf: "turn" }, { type: "unanswered", ids: [id(1), id(2)] }],
       pressed: [{ ...held, status: "" }, { type: "pressed", thoughts: again(), rev: "r1", gen: 0, undo: null }],
       "a late answer": [{ ...held, status: "" }, { type: "pressed", thoughts: [], rev: "r0", gen: 9, undo: null }],
-      "press-refused": [held, { type: "press-refused", said: full }],
+      "press-refused": [{ ...held, alertOf: "press" }, { type: "press-refused", said: full }],
       lit: [held, { type: "lit", id: 3 }],
       say: [held, { type: "say", status: "Copied." }],
     };
@@ -362,6 +414,21 @@ describe("an answer to a request of the page's own", () => {
     assert.deepEqual([moved.rev, moved.gen], ["C", 4]);
   });
 
+  it("takes the answer of a request begun with one whose answer changed nothing and handled after it", () => {
+    // The first read of a note with no thoughts answers what the first state holds. A turn sent
+    // before that answer came is handled after it: its thoughts are the note's, and are shown.
+    const going = after({ drafts: [chat(1)] }, { type: "sending" });
+    const read = after(going, { type: "loaded", layout: "riddle", setup: null, thoughts: [], rev: "", gen: 0 });
+    const filed = [thought(1, { quote: null, messages: [{ by: "you", text: "read it all", request: id(1), call: "chat" }] })];
+    const sentAfter = after(read, { type: "sent", ids: [id(1)], agentConnected: true, thoughts: filed, rev: "B", gen: 0 });
+    assert.deepEqual([sentAfter.thoughts, sentAfter.rev, sentAfter.gen, sentAfter.drafts], [filed, "B", 1, []]);
+    // A read made again, then a press, begun at one count and answered in the order they were handled.
+    const again = after({ thoughts: A, rev: "A", gen: 3 }, { type: "loaded", layout: "riddle", setup: null, thoughts: [thought(1)], rev: "A", gen: 3 });
+    const resolved = [thought(1, { state: "resolved" })];
+    const pressed = after(again, { type: "pressed", thoughts: resolved, rev: "A1", gen: 3, undo: null });
+    assert.deepEqual([pressed.thoughts, pressed.rev, pressed.gen], [resolved, "A1", 4]);
+  });
+
   it("keeps the setup from the initial read but not Undo for a dismiss that was restored", () => {
     // What is shown came by a live event, and a re-render after it could not read the thoughts.
     const shown = { thoughts: B, rev: "B", gen: 4, said: "The thoughts could not be read.", status: "Copied." };
@@ -390,6 +457,41 @@ describe("an answer to a request of the page's own", () => {
     }
   });
 
+  it("takes back the alert of a turn once thoughts arrive that hold a draft of it as filed, and no other alert", () => {
+    const UNANSWERED = "No answer came. Your drafts are kept: send again, and nothing is filed twice.";
+    const filed = [thought(1, { messages: [{ by: "you", text: "why?", request: id(2), call: "ask" }] })];
+    const arriving = {
+      thoughts: { type: "thoughts", thoughts: filed, rev: "B" },
+      doc: { type: "doc", thoughts: filed, thoughtsRev: "B" },
+      pressed: { type: "pressed", thoughts: filed, rev: "B", gen: 3, undo: null },
+    };
+    const unanswered = after({ ...turn, drafts: [ask(2)] }, { type: "unanswered", ids: [id(2)] });
+    assert.deepEqual([unanswered.alert, unanswered.alertOf], [UNANSWERED, "turn"]);
+    for (const [what, action] of Object.entries(arriving)) {
+      const next = reduce(frozen(unanswered), frozen(action));
+      assert.deepEqual([next.drafts, next.alert, next.alertOf], [[], "", ""], what);
+      // Thoughts that hold no draft as filed leave it: the turn is still to be sent again.
+      const other = reduce(frozen(unanswered), frozen({ ...action, thoughts: B, thoughtsRev: "B" }));
+      assert.deepEqual([other.drafts, other.alert, other.alertOf], [[ask(2)], UNANSWERED, "turn"], what);
+    }
+    // What a press was refused with, or a draft the turn had no room for, says nothing of the turn.
+    for (const alertOf of ["press", "draft"]) {
+      const kept = reduce(frozen({ ...unanswered, alert: "Another matter.", alertOf }), frozen(arriving.thoughts));
+      assert.deepEqual([kept.drafts, kept.alert, kept.alertOf], [[], "Another matter.", alertOf], alertOf);
+    }
+  });
+
+  it("says nothing of a lost answer when the thoughts that came while its turn was under way hold its drafts as filed", () => {
+    const filed = [thought(1, { messages: [{ by: "you", text: "read it all", request: id(1), call: "chat" }, { by: "you", text: "why?", request: id(2), call: "ask" }] })];
+    const heard = after(turn, { type: "thoughts", thoughts: filed, rev: "B" });
+    const lost = after(heard, { type: "unanswered", ids: [id(1), id(2)] });
+    assert.deepEqual(lost, { ...initial(), thoughts: filed, rev: "B", gen: 4 });
+    // One of its drafts that still waits is to be sent again, and is said to be.
+    const half = [thought(1, { messages: [{ by: "you", text: "read it all", request: id(1), call: "chat" }] })];
+    const partly = after(after(turn, { type: "thoughts", thoughts: half, rev: "B" }), { type: "unanswered", ids: [id(1), id(2)] });
+    assert.deepEqual([partly.drafts, partly.alertOf, partly.sending], [[ask(2)], "turn", false]);
+  });
+
   it("leaves the bar where the owner put it while the turn was under way", () => {
     const going = after({ thoughts: A, rev: "A", gen: 3, drafts: [chat(1), ask(2)], target: PASSAGE }, { type: "sending" });
     assert.deepEqual(going.target, NOTE);
@@ -399,7 +501,7 @@ describe("an answer to a request of the page's own", () => {
   });
 
   it("keeps every draft under its id when a turn is refused or unanswered, and removes them once it is sent again", () => {
-    for (const failure of [{ type: "refused", said: "a turn lists at most 50 calls" }, { type: "unanswered" }]) {
+    for (const failure of [{ type: "refused", said: "a turn lists at most 50 calls" }, { type: "unanswered", ids: [id(1), id(2)] }]) {
       const failed = after(turn, failure);
       assert.deepEqual([failed.drafts, failed.sending], [[chat(1), ask(2)], false], failure.type);
       const again = after(failed, { type: "sending" });

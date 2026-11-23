@@ -119,6 +119,28 @@ def test_a_selection_made_with_the_mouse_opens_the_three_calls_inside_the_window
     riddle.wait(f"!({MENU_OPEN})", "the menu to close")
 
 
+def test_a_selection_in_the_last_line_above_the_bar_opens_the_menu_above_it(riddle):
+    riddle.open()
+    menu, bar, chosen = 'document.querySelector("#rd-menu [role=toolbar]")', 'document.querySelector("#rd-bar")', "getSelection().getRangeAt(0)"
+    select(riddle, WORDS)
+    _, top, _, bottom = box(riddle, chosen)
+    assert bottom < box(riddle, menu)[1]  # the window is tall: the menu stands under the words
+    # The window is made so short that the bar's top edge is right under the line of the words.
+    _, bar_top, _, bar_bottom = box(riddle, bar)
+    riddle.page("set", "viewport", "1280", str(round(bottom + 4 + bar_bottom - bar_top)))
+    riddle.wait(f"({menu}).getBoundingClientRect().bottom <= {top}", "the open menu to move above the words")
+    # Selected anew in the short window, the words open it there at once.
+    riddle.js("getSelection().removeAllRanges()")
+    riddle.wait(f"!({MENU_OPEN})", "the menu to close")
+    select(riddle, WORDS)
+    assert box(riddle, chosen)[3] + 6 > box(riddle, bar)[1]  # under the words there is no room for it
+    _, above, _, under = box(riddle, menu)
+    assert 0 <= above and under <= top
+    press(riddle, "Ask")  # nothing covers it there: a press reaches it
+    riddle.wait(f'{STORE}.target.kind === "passage"', "the target to be the passage")
+    assert riddle.js(f"{STORE}.target.quote") == WORDS
+
+
 def test_a_selection_made_with_no_mouse_opens_the_menu_once_it_is_still_and_closes_it_when_dropped(riddle):
     riddle.open()
     # As a touch selects: the words are selected and no mouse is released.
@@ -190,6 +212,11 @@ def test_the_keys_alone_open_the_menu_for_a_block_and_press_ask(riddle):
     riddle.page("press", "ArrowDown")
     riddle.page("press", "ArrowDown")
     riddle.wait(f"{PLACE} === 2", "the place to be the third block")
+    # A screen reader is told the first 80 characters of the block the place moved to, in a region that is out of sight.
+    said = 'document.querySelector("#rd-menu [aria-live=polite]")'
+    riddle.wait(f"({said}).textContent === {json.dumps(THIRD[:80] + '…')}", "the place's block to be said")
+    left, top, right, bottom = box(riddle, said)
+    assert right - left <= 1 and bottom - top <= 1
     riddle.page("press", "Enter")
     riddle.wait(MENU_OPEN, "the menu to open")
     riddle.wait(f'{FOCUSED} === "Riddle this"', "focus on the first button")

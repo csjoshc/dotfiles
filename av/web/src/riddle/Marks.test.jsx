@@ -197,10 +197,7 @@ describe("the marks", () => {
     expect(marks(container)).toEqual(boxes[long].map((box) => [7, 20, box.top, 640, 20]));
   });
 
-  // bug: the words of a list item that holds another list get no mark, and asking for them says they
-  // are gone. They are in no leaf block (blocks.js), so the page never finds them, though the server
-  // does and sends the thought with `here: true` and the item's lines.
-  it.fails("marks the words of a list item that holds another list", () => {
+  it("marks the words of a list item that holds another list", () => {
     measured.mockReturnValue([rect(60, 80, 70, 20)]);
     const { container } = draw([thought({ quote: "Outer one", lines: "3-5" })]);
 
@@ -380,10 +377,7 @@ describe("a passage that is asked for", () => {
     expect(scrolled).not.toHaveBeenCalled();
   });
 
-  // bug: after a passage that could not be found, the bar goes on saying "These words are no longer in
-  // the note." while the next passage asked for is scrolled to and lit. Showing a passage should take
-  // that sentence back.
-  it.fails("takes back that the words are gone once a passage is shown", () => {
+  it("takes back that the words are gone once a passage is shown", () => {
     scrolls();
     const { store } = draw([P50]);
     ask({ id: 99 });
@@ -393,5 +387,9 @@ describe("a passage that is asked for", () => {
 
     expect(store.get().lit).toBe(1);
     expect(store.get().status).toBe("");
+    // What another view says is not this one's to take back.
+    act(() => store.send({ type: "say", status: "Copied." }));
+    ask({ id: 1 });
+    expect(store.get().status).toBe("Copied.");
   });
 });

@@ -26,13 +26,14 @@ const wait = (time = 0) => act(async () => void vi.advanceTimersByTime(time));
 const box = (left, top, width, height) => ({ left, top, width, height, right: left + width, bottom: top + height });
 const placed = (element) => [element.style.left, element.style.top];
 
-// Nothing is laid out here: every block is given a box, block n at 100n down a window of 1024 that
-// shows a menu 200 wide.
+// Nothing is laid out here: every block is given a box, block n at 100n down a window of 1024 by 768
+// that shows a menu 200 wide.
 function layOut() {
   vi.spyOn(Element.prototype, "getBoundingClientRect").mockImplementation(function measured() {
     return box(40, 100 * blocks().indexOf(this), 600, 20);
   });
   vi.spyOn(document.documentElement, "clientWidth", "get").mockReturnValue(1024);
+  vi.spyOn(document.documentElement, "clientHeight", "get").mockReturnValue(768);
   vi.spyOn(HTMLElement.prototype, "offsetWidth", "get").mockReturnValue(200);
 }
 

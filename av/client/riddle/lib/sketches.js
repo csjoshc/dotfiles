@@ -4,8 +4,11 @@
 
 /** A number with its unit, short enough for a chart. */
 export function amount(value, unit = "") {
-  const notation = Math.abs(value) >= 10000 ? "compact" : "standard";
-  const said = new Intl.NumberFormat("en", { maximumFractionDigits: 1, notation }).format(value);
+  const size = Math.abs(value);
+  const notation = size >= 10000 ? "compact" : "standard";
+  // Three figures for a small number, so 0.11 and 0.14 do not both read 0.1; one decimal for a large one.
+  const digits = size < 100 ? { maximumSignificantDigits: 3 } : { maximumFractionDigits: 1 };
+  const said = new Intl.NumberFormat("en", { ...digits, notation }).format(value);
   if (unit === "%") return `${said}%`;
   if (/^[$€£¥]$/.test(unit)) return `${unit}${said}`;
   return unit ? `${said} ${unit}` : said;

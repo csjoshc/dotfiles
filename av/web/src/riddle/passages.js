@@ -3,13 +3,20 @@
 // the page's own coordinates (from the top left of the body), which the marks' layer and the wide
 // margin share.
 import { locate } from "../../../client/riddle/lib/quote.js";
-import { blocksOn } from "./blocks.js";
+import { blockOf, blocksOn } from "./blocks.js";
 
+// The texts of the blocks in reading order, each block's own: the text of a block inside one of
+// them is taken when that block is among them too, and where it stands on the page.
 function textsOf(blocks) {
+  const asked = new Set(blocks);
   const nodes = [];
+  let around = null;
   for (const block of blocks) {
+    // A block inside the one before it was walked with that one.
+    if (around?.contains(block)) continue;
+    around = block;
     const walk = document.createTreeWalker(block, NodeFilter.SHOW_TEXT);
-    while (walk.nextNode()) nodes.push(walk.currentNode);
+    while (walk.nextNode()) if (asked.has(blockOf(walk.currentNode))) nodes.push(walk.currentNode);
   }
   return nodes;
 }

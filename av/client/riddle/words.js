@@ -86,6 +86,16 @@ export function unanswered() {
   return "No answer came. Your drafts are kept: send again, and nothing is filed twice.";
 }
 
+/** What a press on a thought says when no answer came. The press may have reached the note all the same, and the thought then shows it. */
+export function pressUnanswered() {
+  return "No answer came. If the thought is as it was, press again.";
+}
+
+/** What the margin says when the page's read of the thoughts got no answer. The page makes that read again by itself. */
+export function unread() {
+  return "No answer came. This note's thoughts could not be read: the page tries again, or reload it.";
+}
+
 /** What the bar says when the thought it pointed at is gone or dismissed. */
 export function targetGone() {
   return "The thought you were replying to is gone. Your next message is on the whole note.";

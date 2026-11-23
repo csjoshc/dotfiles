@@ -109,7 +109,7 @@ describe("a chart", () => {
 
   it.each([
     [1234.56, undefined, "1,234.6"], [9999, "", "9,999"], [10000, "req/s", "10K req/s"], [-15000, "ms", "-15K ms"],
-    [0.04, "%", "0%"], [2500000, "£", "£2.5M"], [7, "€", "€7"], [7, "¥", "¥7"],
+    [0.04, "%", "0.04%"], [2500000, "£", "£2.5M"], [7, "€", "€7"], [7, "¥", "¥7"],
   ])("writes the amount %s with the unit %j as %s", (value, unit, said) => {
     const { getByRole } = draw(chart("dot", [["a", value], ["b", 1]], unit === undefined ? {} : { unit }));
 
@@ -208,10 +208,7 @@ describe("a stack", () => {
     expect(field).toHaveFocus();
   });
 
-  // bug: a stack shown at a late stage that comes again with fewer calls throws ("Cannot read
-  // properties of undefined"), and the page's margin is replaced by "could not be drawn"; it should
-  // show its last stage, as a drawing shows its last step.
-  it.fails("shows the last stage of a stack that comes again with fewer calls than the stage shown", async () => {
+  it("shows the last stage of a stack that comes again with fewer calls than the stage shown", async () => {
     let change;
     function Held() {
       const [sketch, set] = useState({ kind: "stack", frames: [{ call: "a()" }, { call: "b()" }, { call: "c()" }] });
@@ -238,10 +235,10 @@ describe("a drawing", () => {
     expect([queryByRole("button"), queryByText(/^Step/)]).toEqual([null, null]);
   });
 
-  it("shows a step with no caption as an image with an empty name and no line under it", () => {
+  it("names a step with no caption as a drawing, with no line under it", () => {
     const { container } = draw(drawing(""));
 
-    expect(container.querySelector("img")).toHaveAttribute("alt", "");
+    expect(container.querySelector("img")).toHaveAttribute("alt", "A drawing by riddle");
     expect(container.querySelector("figcaption")).toBeNull();
   });
 
@@ -311,9 +308,7 @@ describe("a drawing", () => {
     expect(draw(drawing()).container).toBeEmptyDOMElement();
   });
 
-  // bug: a drawing shown at step 3 that comes again with two steps shows its second image under
-  // "Step 3 of 2", and the first press of Back changes only that line; it should say "Step 2 of 2".
-  it.fails("says which step it shows when it comes again with fewer steps than the one shown", async () => {
+  it("says which step it shows when it comes again with fewer steps than the one shown", async () => {
     let change;
     function Held() {
       const [sketch, set] = useState(drawing("One.", "Two.", "Three."));
@@ -329,6 +324,9 @@ describe("a drawing", () => {
     // The image is the last one there is, which is as it should be.
     expect(drawn.getByRole("img", { name: "Two." })).toHaveAttribute("src", `${BASE}/${image(2, "light")}`);
     expect(stepped(drawn).step).toBe("Step 2 of 2");
+    // And Back steps from the step shown, not from the one that is gone.
+    await drawn.user.click(drawn.getByRole("button", { name: "Back" }));
+    expect([drawn.getByRole("img").alt, stepped(drawn).step]).toEqual(["One.", "Step 1 of 2"]);
   });
 });
 

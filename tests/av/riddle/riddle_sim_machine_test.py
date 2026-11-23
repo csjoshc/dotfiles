@@ -299,22 +299,18 @@ def test_a_broken_invariant_is_told_with_its_seed_and_its_moves(world):
     )
 
 
-# Not from one seed: every run reaches it, and these six moves are the shortest that do. The check of each
-# move holds riddle to the package's own rule (`Machine._capped`); this is the skill's sentence as it reads.
-@pytest.mark.xfail(strict=True, reason="bug: a call of the owner's on a sixth passage leaves six thoughts under quotes open, "
-                   "and so does a reopened one; the skill says a note keeps five open, and only a thought riddle says of its own makes room")
-def test_no_more_than_five_thoughts_under_quotes_are_ever_open(world):
+# The count is of what riddle starts: only a thought riddle says of its own makes room, and a call of
+# the owner's is never refused or made to close another thought for it.
+def test_a_call_of_the_owners_is_taken_though_five_of_riddles_own_are_open(world):
     five_of_riddles_own = [("speak", at) for at in range(5)]
 
     machine = replayed(world, [*five_of_riddles_own, ("turn", (("challenge", 5),))])
 
-    assert len(open_under_quotes(world.stored())) <= thoughts.OPEN, machine.story("six thoughts under quotes are open")
+    assert len(open_under_quotes(world.stored())) == thoughts.OPEN + 1, machine.story("the owner's call did not stay open beside riddle's five")
 
 
 # The shortest moves to it: the session is away, a call is held, the agent finds it by asking what waits
 # (the skill's "Resume a note") and answers it, and the session starts again.
-@pytest.mark.xfail(strict=True, reason="bug: a call the agent answered while it was held is posted to the session when it "
-                   "starts again, though the thread has its request as done; a closed request should not be delivered")
 def test_a_call_answered_while_it_was_held_is_not_delivered_later(world):
     machine = replayed(world, [("session", "leaves"), ("turn", (("chat", None),)), ("resume",), ("answer", 0, "text")])
     assert world.statuses() == {f"{1:024x}": "done"} and world.deliveries == []

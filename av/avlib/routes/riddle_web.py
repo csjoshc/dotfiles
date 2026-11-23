@@ -25,10 +25,11 @@ def entry() -> dict | None:
     None with no dist, no manifest, a manifest that cannot be read, no such entry, one that names no file or
     one whose `css` is not a list of names: no client is built then, and a note's page says so. The page
     makes its tags from what is answered here as it is (pages.doc_page), so a manifest no build writes
-    must not reach it."""
+    must not reach it. A name the page cannot make a tag of is not looked for here: the page is made
+    with no client then (shell._doc)."""
     try:
         found = json.loads((runtime.web_dist() / ".vite" / "manifest.json").read_text())[ENTRY]
-    except (OSError, ValueError, KeyError, TypeError):
+    except (OSError, ValueError, KeyError, TypeError, RecursionError):  # the last: JSON nested deeper than the parser goes
         return None
     if not (isinstance(found, dict) and isinstance(found.get("file"), str) and found["file"]):
         return None

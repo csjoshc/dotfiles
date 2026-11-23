@@ -1,6 +1,7 @@
 // Where a quote's words sit in the texts the page shows: matched by letters and digits alone,
 // so case, spacing and marks never decide, and what a quote is stored as is what is looked for.
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import { describe, it } from "node:test";
 
 import { lettersOf, locate } from "../../../../av/client/riddle/lib/quote.js";
@@ -16,7 +17,30 @@ const TEXTS = [
 // The words each part of a find cuts out of its own text.
 const cut = (found, texts = TEXTS) => found.map(({ leaf, start, end }) => texts[leaf].slice(start, end));
 
+// The cases the server's rule is held to as well: tests/av/riddle/riddle_anchor_test.py reads the
+// same file. Each text is one block, on the line of its number.
+const SHARED = JSON.parse(readFileSync(new URL("./quote_cases.json", import.meta.url), "utf8"));
+
+// A find as the server answers it: the lines of the texts it runs over, and the words from its
+// first character to its last, one space between two texts in place of white space at their ends.
+function stored(texts, found) {
+  if (!found) return null;
+  const first = found[0];
+  const last = found.at(-1);
+  const parts = texts.slice(first.leaf, last.leaf + 1);
+  parts[parts.length - 1] = parts.at(-1).slice(0, last.end);
+  parts[0] = parts[0].slice(first.start);
+  const lines = first.leaf === last.leaf ? `${first.leaf + 1}` : `${first.leaf + 1}-${last.leaf + 1}`;
+  return [lines, parts.map((part) => part.trim()).join(" ")];
+}
+
 describe("a quote's place in the texts", () => {
+  for (const { why, texts, quote, found } of SHARED) {
+    it(`finds what the server finds: ${why}`, () => {
+      assert.deepEqual(stored(texts, locate(texts, quote)), found);
+    });
+  }
+
   it("finds each quote by its letters", () => {
     const cases = [
       { quote: "p50 latency dropped", leaves: [0], words: ["p50 latency dropped"] },
@@ -109,12 +133,19 @@ describe("a quote's place in the texts", () => {
     assert.deepEqual(locate(["To istanbul by train."], "İSTANBUL"), [{ leaf: 0, start: 3, end: 11 }]);
   });
 
-  it("leaves a combining accent out, and joins no letter to it", () => {
+  it("counts a combining accent as no letter, joins no letter to it, and ends a find after it", () => {
     // "é" written as e and a combining acute: the mark is no letter, and nothing here composes
-    // the two. So it is found where the note writes it the same way, and its span ends before the mark.
+    // the two. So it is found where the note writes it the same way, and what is found ends after
+    // the mark: it is part of the letter before it.
     const decomposed = "cafe\u0301";
     assert.deepEqual(lettersOf(`${decomposed} au`), { string: "cafeau", from: [0, 1, 2, 3, 6, 7], to: [1, 2, 3, 4, 7, 8] });
-    assert.deepEqual(locate([`A ${decomposed} plan`], decomposed), [{ leaf: 0, start: 2, end: 6 }]);
+    assert.deepEqual(locate([`A ${decomposed} plan`], decomposed), [{ leaf: 0, start: 2, end: 7 }]);
+    // Every mark that follows the last letter, also one of two places (U+1D165, a musical stem),
+    // and none that follows what stands after it.
+    assert.deepEqual(locate(["no\u0302\u0301\u{1D165}.\u0301 x"], "NO"), [{ leaf: 0, start: 0, end: 6 }]);
+    // Each part of a find that runs on ends after its own marks.
+    const across = ["Au cafe\u0301", "du\u0308 coin"];
+    assert.deepEqual(cut(locate(across, "cafe du"), across), ["cafe\u0301", "du\u0308"]);
     // A note that writes it as the one letter "é" does not hold those letters, either way round.
     assert.equal(locate(["A caf\u00e9 plan"], decomposed), null);
     assert.equal(locate([`A ${decomposed} plan`], "caf\u00e9"), null);
@@ -130,5 +161,21 @@ describe("a quote's place in the texts", () => {
     assert.deepEqual(cut(found, texts), ["it 🚀 today"]);
     // The quote without the emoji has the same letters.
     assert.deepEqual(locate(texts, "it today"), found);
+  });
+
+  it("finds a quote of no letter or digit by its characters, white space aside", () => {
+    // A passage of emoji alone has no letter to be matched by. Each emoji here is two places, and
+    // the thumb's skin is a character of its own.
+    const texts = ["Ship it 🚀 today, 👍🏿 over."];
+    assert.deepEqual(locate(texts, "👍🏿"), [{ leaf: 0, start: 18, end: 22 }]);
+    assert.deepEqual(locate(texts, " 🚀\n"), [{ leaf: 0, start: 8, end: 10 }]);
+    // As they are: another skin, or the thumb the other way up, is not there.
+    assert.equal(locate(texts, "👍🏽"), null);
+    assert.equal(locate(texts, "👎"), null);
+    // From one text into the next, as letters are followed: the two texts of one paragraph.
+    assert.deepEqual(locate(["Done ✓ ", "✗ not done"], "✓ ✗"), [
+      { leaf: 0, start: 5, end: 6 },
+      { leaf: 1, start: 0, end: 1 },
+    ]);
   });
 });
