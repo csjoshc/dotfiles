@@ -154,19 +154,20 @@ export function ReplyBox({ state, task }) {
     </form>
   );
 
-  if (!offered) {
-    // A task whose state offers no reply shows the part off; the why note tied to the field says it
-    // in words, and the tip repeats them where the owner points.
-    return (
-      <Tooltip.Root>
-        <Tooltip.Trigger render={<div className="reply-box reply-off-area" />}>{form}</Tooltip.Trigger>
+  // The same tree whether the task offers a reply or not: the box is drawn anew under a different
+  // parent on the flip, and a remounted field drops the focus to the page. Only the off styling and
+  // the tip change: a task whose state offers no reply shows the part off, the why note tied to the
+  // field says it in words, and the tip repeats them where the owner points.
+  return (
+    <Tooltip.Root>
+      <Tooltip.Trigger render={<div className={offered ? "reply-box" : "reply-box reply-off-area"} />}>{form}</Tooltip.Trigger>
+      {!offered && (
         <Tooltip.Portal>
           <Tooltip.Positioner sideOffset={6}>
             <Tooltip.Popup className="tool-tip">{`${task.label}: this task offers no reply.`}</Tooltip.Popup>
           </Tooltip.Positioner>
         </Tooltip.Portal>
-      </Tooltip.Root>
-    );
-  }
-  return <div className="reply-box">{form}</div>;
+      )}
+    </Tooltip.Root>
+  );
 }

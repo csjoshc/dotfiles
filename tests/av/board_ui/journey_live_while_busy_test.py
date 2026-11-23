@@ -277,11 +277,6 @@ def test_typing_a_reply_survives_its_tasks_change(board_at, seeded, posts):
     assert posts.routes() == {} and len(fake.prompts()) == 1
 
 
-@pytest.mark.xfail(
-    strict=True,
-    raises=Gap,
-    reason="gap: when the open task stops offering a reply, its reply box is drawn anew: the focus drops to the page",
-)
 def test_a_reply_outlives_the_right_to_send_it(board_at, seeded, posts):
     seed = seeded(repos=1, tasks=3)
     repo = seed.repos[0]
