@@ -27,7 +27,7 @@ needs_node = pytest.mark.skipif(not NODE, reason="missing: node")
 needs_cmark = pytest.mark.skipif(not shutil.which("cmark-gfm"), reason="missing: cmark-gfm")
 
 # pages.py as it was before it knew of a layout: the commit on main that wrote it last then.
-BEFORE = "27fb74d7e68bdf3492f7c698897cc947062b2839"
+BEFORE = "f61ed03d54dadbe7644a52e46680051d89b3c7b7"
 SIGNED = "1f0e.5ig"
 # The layout's entry of a build's manifest, as Vite writes one, and the manifest of a build of both entries.
 ENTRY = {"file": "assets/riddle-B1x.js", "css": ["assets/riddle-C2y.css"], "isEntry": True, "src": "src/riddle/main.jsx"}
