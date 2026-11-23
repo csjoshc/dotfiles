@@ -21,7 +21,7 @@ from avlib import claude, deliver, render, server, threads
 from avlib.riddle import acts
 from riddle_acts_support import ASKS, NOTE, SHOWN, mine, riddles, stored, thought
 from riddle_acts_support import call as asks
-from server_support import open_app, own_host, page, show
+from server_support import call, open_app, own_host, page, show
 
 pytestmark = pytest.mark.skipif(not shutil.which("cmark-gfm"), reason="missing: cmark-gfm")
 
@@ -234,6 +234,17 @@ def test_a_turn_posted_twice_is_one_turn(note, tmp_path, opened, posted):
     assert kept_file(late) == file
     assert [one[0] for one in requests(late)] == [FIRST, SECOND]
     assert len(posted) == 2
+
+
+def test_binding_after_an_answer_delivers_only_unanswered_calls(servers, note, opened, posted):
+    signed, _ = opened(note)
+    assert asked(signed, "POST", "turn", TURN)[1]["ok"]
+    status, response = call(servers, "/api/thought", {"path": str(note), "act": "none", "request": FIRST})
+    assert status == 200 and json.loads(response)["ok"]
+
+    opened(note, **SESSION)
+    [message] = posted
+    assert [line for line in message.splitlines() if line.startswith("Request ")] == [f"Request {SECOND}: a riddle call"]
 
 
 def test_the_agent_reads_a_call_as_data_and_the_owners_words(note, opened, posted):

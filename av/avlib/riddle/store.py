@@ -28,17 +28,19 @@ from avlib.riddle import checks
 # It keeps the threads of one process apart, and one process is not every writer: a server whose
 # code changed serves until the next one says it serves (avlib/restart.py), so two av processes
 # may write one note. A write holds the lock on the note's folder too, which they share.
-_LOCKS: dict[tuple[int, int, str], threading.Lock] = {}
+_LOCKS: dict[tuple[int, int, str], threading.RLock] = {}
 _MAKING = threading.Lock()  # held only while a lock is looked up or made
 
 
-def _lock(file: Path) -> threading.Lock:
+def note_lock(note: Path) -> threading.RLock:
+    """A route can hold this through publication; the enclosed store.write takes it again."""
+    file = path(note)
     folder = os.stat(file.parent)  # with no folder this raises, as taking the folder's lock would
     # Unicode's match without case: one form, the case folded, and the form again, since folding
     # takes a few letters out of it.
     name = unicodedata.normalize("NFD", unicodedata.normalize("NFD", file.name).casefold())
     with _MAKING:
-        return _LOCKS.setdefault((folder.st_dev, folder.st_ino, name), threading.Lock())
+        return _LOCKS.setdefault((folder.st_dev, folder.st_ino, name), threading.RLock())
 
 
 class _Folder:
@@ -48,7 +50,7 @@ class _Folder:
     This process holds it once for all the writes it has under way in the folder, since flock keeps
     two descriptors of one process apart as well: with a descriptor a write, two notes of one folder
     would wait on each other. So between processes a note is one lock however its name is spelled,
-    as it is between threads (`_lock`).
+    as it is between threads (`note_lock`).
     """
 
     def __init__(self) -> None:
@@ -132,7 +134,7 @@ def write(note: Path, change: Callable[[Any], Any], rev: str | None = None) -> t
     file = path(note)
     # The folder's lock inside the note's: a write that waits for a thread of its own process
     # holds nothing another process waits for.
-    with _lock(file), _folder_lock(file.parent):
+    with note_lock(note), _folder_lock(file.parent):
         stored, at = read(note)
         if rev is not None and rev != at:
             raise checks.Refused("the thoughts changed since the page read them", checks.STALE)
