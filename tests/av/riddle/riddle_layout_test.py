@@ -10,7 +10,6 @@ import re
 import shutil
 import subprocess
 import sys
-import types
 import urllib.parse
 from html.parser import HTMLParser
 from pathlib import Path
@@ -26,8 +25,6 @@ NODE = shutil.which("node")
 needs_node = pytest.mark.skipif(not NODE, reason="missing: node")
 needs_cmark = pytest.mark.skipif(not shutil.which("cmark-gfm"), reason="missing: cmark-gfm")
 
-# pages.py as it was before it knew of a layout: the commit on main that wrote it last then.
-BEFORE = "f61ed03d54dadbe7644a52e46680051d89b3c7b7"
 SIGNED = "1f0e.5ig"
 # The layout's entry of a build's manifest, as Vite writes one, and the manifest of a build of both entries.
 ENTRY = {"file": "assets/riddle-B1x.js", "css": ["assets/riddle-C2y.css"], "isEntry": True, "src": "src/riddle/main.jsx"}
@@ -127,30 +124,25 @@ def test_a_riddle_page_has_the_layouts_frame_and_client():
     assert {"av-panel", "av-comment", "av-pick", "av-status", "av-entries", "av-drafts", "av-form", "av-input"} <= ids
 
 
-def test_a_plain_docs_page_is_unchanged():
-    # red-first: exempt preservation; a plain doc's page is what it was, so this holds without the change too.
-    shown = subprocess.run(
-        ["git", "-C", str(REPO), "show", f"{BEFORE}:av/avlib/pages.py"], capture_output=True, text=True, check=False
-    )
-    if shown.returncode:
-        pytest.skip(f"missing: commit {BEFORE[:8]} of this repository, which has pages.py as it was")
-    before = types.ModuleType("pages_before")
-    before.__file__ = str(REPO / "av/avlib/pages.py")  # the module finds the palette from its own place
-    exec(compile(shown.stdout, before.__file__, "exec"), before.__dict__)
-
+def test_a_plain_docs_page_has_none_of_the_layout():
+    # red-first: exempt a plain doc's page already holds none of the layout; this holds it against this tree
+    # alone, where it was held equal to pages.py of an older commit and so failed with any change to that page.
     calls: list[tuple[tuple, dict]] = [
         (("plan.md", "<h1>Plan</h1>\n", SIGNED), {}),
         (("<b>plan</b>.md", "", "s.ig"), {"chat": False}),
         (("plan.md", "<p>hi</p>", SIGNED, True, "dark"), {}),
         (("plan.md", "<p>hi</p>", SIGNED), {"theme": "light"}),
     ]
-    # The arguments left out, and a doc that is said to be no riddle note. A client is the layout's alone: a
-    # plain doc's page has none of it, built or not.
-    plain: list[dict] = [{}, {"riddle": False}, {"riddle": False, "client": None}, {"riddle": False, "client": ENTRY}]
+    # A doc that is said to be no riddle note. A client is the layout's alone: a plain doc's page has none of
+    # it, built or not.
+    plain: list[dict] = [{"riddle": False}, {"riddle": False, "client": None}, {"riddle": False, "client": ENTRY}]
     for args, more in calls:
-        was = before.doc_page(*args, **more)
+        was = pages.doc_page(*args, **more)
         assert was.startswith("<!doctype html>") and args[1] in was
-        assert [pages.doc_page(*args, **(more | layout)) == was for layout in plain] == [True] * 4
+        assert [pages.doc_page(*args, **(more | layout)) == was for layout in plain] == [True] * 3
+        # None of the layout's regions, and nothing of the built client.
+        assert [one for one in Page(was).frame() if one[1].startswith("rd-")] == []
+        assert "/web/" not in was
 
 
 @pytest.mark.pure

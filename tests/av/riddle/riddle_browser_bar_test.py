@@ -383,3 +383,16 @@ def test_the_bar_is_made_of_the_shared_controls(riddle):
     assert each(riddle, "#rd-bar .av-status", "[part.getAttribute('role'), part.textContent]") == [
         ["alert", UNANSWERED], ["status", "A status"],
     ]
+
+
+def test_a_send_receipt_leaves_live_presence_to_the_thread(riddle):
+    opened(riddle)
+    riddle.js(HOLD_ANSWER)
+    add(riddle, "Will this arrive?")
+    riddle.page("click", SEND)
+    riddle.wait('document.querySelectorAll(".rd-card").length === 1', "the filed turn to reach the page")
+    riddle.js('document.dispatchEvent(new CustomEvent("av:thread", {detail: {agentConnected: true}}))')
+    riddle.js("(window.release(), true)")
+    riddle.wait("!riddlePage.store.get().sending", "the turn receipt")
+    assert line(riddle, "status") == "Sent 1. riddle answers at its next turn."
+    assert riddle.js('document.querySelector(".rd-setup-answers").textContent') == "Answers: at the agent's next turn"
