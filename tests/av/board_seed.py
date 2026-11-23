@@ -4,7 +4,7 @@
 board page written and registered as `av board` leaves it, and every started task's agent a real acp
 client over an in-process fake (fake_acp.py), on act_support's in-memory worktrees, pulls and git
 (Host, Agents). The tracker's calls — the board's reads (`board.inputs._bd`), the presses'
-(`act.press._bd`), the run record's (`runs._run`) and the sweep's fixes (`board.inputs._fix`) — are
+(`act.press._bd`), the run record's (`runs._run`) and the sweep's fixes (`board.inputs.fix`) — are
 routed to the tracker of the project they name, so one board spans the repos and a press in one
 changes only its own.
 
@@ -137,7 +137,7 @@ def _route(repos: list[Repo], monkeypatch: pytest.MonkeyPatch) -> None:
     measure from its tracker's own time, so no claim of a seed goes stale as the real days pass."""
     monkeypatch.setattr(board.inputs, "_bd", lambda project, *args: _tracker(repos, project).read(project, *args))
     monkeypatch.setattr(act.press, "_bd", lambda project, argv: _tracker(repos, project).run(project, argv))
-    monkeypatch.setattr(board.inputs, "_fix", lambda project, argv: _tracker(repos, project).bd.run(argv) == 0)
+    monkeypatch.setattr(board.inputs, "fix", lambda project, argv: _tracker(repos, project).bd.run(argv) == 0)
     refresh = board.refresh
     # `seen` is handed to the refresh, as the real one's caller passes it: a look after a press
     # reaches the settle hooks here too.

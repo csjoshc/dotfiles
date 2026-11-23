@@ -1,4 +1,4 @@
-"""A task's session handed to a terminal (Copy attach command): `_terminal` releases the server's agent,
+"""A task's session handed to a terminal (Copy attach command): `hand_off` releases the server's agent,
 records the hand-off and answers the command `_attach` builds, which the panel puts on the clipboard.
 
 It tells the take-back (takeback.py) what the released agent left running from a terminal a pasted command
@@ -17,7 +17,7 @@ import shlex
 from pathlib import Path
 
 from avlib import acp, board, runs
-from avlib.act.press import Answer, Refused, _Press, _run_of, _worktree
+from avlib.act.press import Answer, Press, Refused, bring_back, run_of
 
 # A session id an attach command may name: the ids the harnesses give (UUIDs, `thread-...`), never a word a shell reads.
 _SESSION_ID = re.compile(r"[A-Za-z0-9][A-Za-z0-9._:-]*")
@@ -102,7 +102,7 @@ def _release(project: Path, issue: dict, session: str) -> acp.Refusal | None:
     return None
 
 
-def _terminal(project: Path, issue: dict, data: dict, press: _Press) -> Answer:
+def hand_off(project: Path, issue: dict, data: dict, press: Press) -> Answer:
     """Copy attach command: release the server's agent, record the hand-off, and answer the command alone,
     which the panel puts on the clipboard. A task handed off already gets the same command again, read from
     its marker: `cut` carries the continue prompt, any other value the plain command."""
@@ -110,7 +110,7 @@ def _terminal(project: Path, issue: dict, data: dict, press: _Press) -> Answer:
     why = board.no_terminal(issue, data)
     if why:
         raise Refused(why)
-    run = _run_of(issue)
+    run = run_of(issue)
     if isinstance(run, Answer):
         return run
     if not run.session:
@@ -124,7 +124,7 @@ def _terminal(project: Path, issue: dict, data: dict, press: _Press) -> Answer:
     command = _attach(run, acp.HARNESSES[run.harness or board.harness(issue)], CONTINUE_TEXT if cut else "")
     if not command:
         return Answer(False, f"Nothing to copy: the session id of {bead} is not one a shell can be given.")
-    restored = _worktree(project, run)
+    restored = bring_back(project, run)
     if isinstance(restored, Answer):
         return restored
     if held := _release(project, issue, run.session):

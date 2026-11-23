@@ -2243,7 +2243,7 @@ def tasks(listeners, web_dist, tmp_path, monkeypatch):
     host.install(monkeypatch)
     monkeypatch.setattr(board.inputs, "_bd", tracker.answer)
     monkeypatch.setattr(act.press, "_bd", lambda where, argv: (tracker.run(argv), tracker.printed))
-    monkeypatch.setattr(board.inputs, "_fix", lambda where, argv: tracker.run(argv) == 0)
+    monkeypatch.setattr(board.inputs, "fix", lambda where, argv: tracker.run(argv) == 0)
     board_seed.drop_kept_boards()
     start, _ = listeners
     start()

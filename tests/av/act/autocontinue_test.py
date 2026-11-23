@@ -497,14 +497,14 @@ def test_a_slow_tracker_read_holds_up_no_other_task(tracker: Tracker, host: Host
     # the one status teller thread wait as long as the read, for every task.
     delay = 1.0
     reading = threading.Event()
-    real_held = act.press._held
+    real_held = act.press.beads
 
     def held(project: Path) -> dict:
         reading.set()
         time.sleep(delay)
         return real_held(project)
 
-    monkeypatch.setattr(act.press, "_held", held)
+    monkeypatch.setattr(act.press, "beads", held)
     bead = tracker.bd.create("REPORT progress")
     agents.fakes[bead] = FakeAgent(session=f"sess-{bead}", turns={"REPORT": _said("Half of it is done.")})
     assert act.step(tracker.project, "start", bead).done

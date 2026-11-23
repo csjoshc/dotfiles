@@ -551,7 +551,7 @@ def _listen(listener: Callable[[str, str, dict[str, Any]], None] | None) -> None
     _LISTENER = listener
 
 
-def _key(project: Path | str) -> str:
+def project_key(project: Path | str) -> str:
     return os.path.realpath(project)
 
 

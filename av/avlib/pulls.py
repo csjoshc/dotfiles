@@ -31,9 +31,19 @@ _FIELDS = "number,title,state,isDraft,mergeable,baseRefName,headRefOid,url"
 MERGE = ("pr", "merge")
 # gh's answer is data from the network, and three of its fields become part of a git or gh call or
 # name the repo in the panel: the pull's address, its base branch and its head commit.
-_URL = re.compile(r"https://[^/\s]+/([^/\s]+/[^/\s]+)/pull/(\d+)")
+URL = re.compile(r"https://[^/\s]+/([^/\s]+/[^/\s]+)/pull/(\d+)")
 _BRANCH = re.compile(r"[^-\s:^~?*\[\\][^\s:^~?*\[\\]*")
 _COMMIT = re.compile(r"[0-9a-f]{40}([0-9a-f]{24})?")
+
+
+def is_branch(text: str) -> bool:
+    """Whether `text` is, whole, a branch name as this module takes one from gh."""
+    return _BRANCH.fullmatch(text) is not None
+
+
+def is_commit(text: str) -> bool:
+    """Whether `text` is, whole, a commit id as gh gives one."""
+    return _COMMIT.fullmatch(text) is not None
 
 
 def number(ref: str | None) -> int | None:
@@ -111,7 +121,7 @@ def one(project: Path, number: int, run: Callable[[Path, int], str | None] | Non
     kept: a merge is checked against this answer, so each read asks gh."""
     try:
         pull = json.loads((run or _view)(project, number) or "")
-        url, base, head = _URL.fullmatch(pull["url"]), pull["baseRefName"], pull["headRefOid"]
+        url, base, head = URL.fullmatch(pull["url"]), pull["baseRefName"], pull["headRefOid"]
         texts = (pull["title"], pull["mergeable"], pull["state"])
         if pull["number"] != number or not url or int(url[2]) != number or not all(isinstance(t, str) for t in texts):
             return None

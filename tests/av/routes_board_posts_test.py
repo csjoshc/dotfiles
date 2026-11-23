@@ -331,7 +331,7 @@ class TaskBoard:
         self.host.install(monkeypatch)
         monkeypatch.setattr(board.inputs, "_bd", self.bd.answer)
         monkeypatch.setattr(act.press, "_bd", lambda where, argv: (self.bd.run(argv), self.bd.printed))
-        monkeypatch.setattr(board.inputs, "_fix", lambda where, argv: False)
+        monkeypatch.setattr(board.inputs, "fix", lambda where, argv: False)
         self.signed = open_page(board_page(self.project))
         self.at = own_host(self.signed)
 

@@ -13,7 +13,7 @@ from __future__ import annotations
 from pathlib import Path
 
 from avlib import registry, subjects
-from avlib.board.paths import _DIR, hub_path, is_hub, is_page
+from avlib.board.paths import DIR, hub_path, is_hub, is_page
 
 # What a board's page file and the hub's file hold: the page registry's subject, never a page.
 RECORD = "This file registers a page of av's one board, which av board opens; it holds no board.\n"
@@ -27,7 +27,7 @@ def registered() -> dict[Path, str]:
     for page_id, row in registry.load_pages().items():
         subject = subjects.read(row)
         if isinstance(subject, subjects.File) and is_page(path := Path(subject.path)) and path.is_file():
-            found[path.parents[len(_DIR)]] = page_id  # a later row is a later opening
+            found[path.parents[len(DIR)]] = page_id  # a later row is a later opening
     return found
 
 

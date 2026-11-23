@@ -366,6 +366,14 @@ def restore(project: Path, run: Run) -> Run | Refusal:
     return run
 
 
+def owned(project: Path, run: Run) -> Path | Refusal:
+    """`_own`'s worktree, or a Refusal saying why it is none of the project's task worktrees."""
+    try:
+        return _own(project, run)
+    except _Stop as e:
+        return Refusal(str(e))
+
+
 def _changes(worktree: Path) -> list[str]:
     """The files git reports a change of in `worktree`: modified, staged or untracked."""
     said = _must(worktree, ["git", "status", "--porcelain=v1", "-z", "--untracked-files=all"])

@@ -150,7 +150,7 @@ def ended(project: Path, issue: dict, how: str, kept: str) -> list[str]:
         return []
     merged = issue["id"]
     # Most merges leave no other started task: the tracker's export says so, and nothing more is read.
-    rows = press._held(project).values()
+    rows = press.beads(project).values()
     if not any(row["id"] != merged and row.get("status") in sweep.LIVE and runs.read(row) for row in rows):
         return []
     untold = "No task was told to update its branch"

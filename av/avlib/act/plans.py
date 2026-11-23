@@ -5,7 +5,7 @@ feature branch the DAG's header names, told to drive the plan (`brief`). Both na
 process can write, and the agent works there with nobody watching, so `named` reads them again at each press
 and refuses a DAG that names no `Feature-Worktree` or `Feature-Branch`, a worktree that is not a folder of its
 own directly under the project's `.worktrees` (runs.misplaced: one that is, or is reached through, a symbolic
-link is another folder), a branch that is no plain branch name (`_other_ref`: git reads `heads/main` or
+link is another folder), a branch that is no plain branch name (`other_ref`: git reads `heads/main` or
 `origin/main` as another ref), and origin's default branch, in whatever case its letters are written (a file
 system that ignores it holds `Main` as main). The DAG is a file of the project's own plan directory, at the
 path its epic names, or nothing is started (`_dag`). `branch` is the same rule asked by a clean-up: the one
@@ -100,7 +100,7 @@ def _is_branch(name: str) -> bool:
     return not any(part.endswith((".", ".lock")) for part in name.split("/"))
 
 
-def _other_ref(project: Path, name: str) -> str:
+def other_ref(project: Path, name: str) -> str:
     """What is wrong with the branch name `name` when git could read it as another ref, to be said after it; ""
     for a plain one. Its first part is one a ref's full name is spelled with (`_REF_PARTS`), or the name of a
     remote of the project's, as in `origin/main`; remotes that cannot be listed leave that unknown. The case of
@@ -108,7 +108,7 @@ def _other_ref(project: Path, name: str) -> str:
     first = name.split("/")[0]
     if first.lower() in _REF_PARTS:
         return f"is not a plain branch name: its first part, {first}, is one git spells a ref's full name with"
-    status, said = press._said(project, ["git", "remote"])
+    status, said = press.ask(project, ["git", "remote"])
     if status:
         return f"could not be told from a remote's branch: git did not list the project's remotes ({said})"
     if first.lower() in said.lower().split():
@@ -118,7 +118,7 @@ def _other_ref(project: Path, name: str) -> str:
 
 def _default(project: Path) -> str:
     """origin's default branch, as origin/HEAD names it, else main: what runs.py cuts a worktree from."""
-    status, said = press._said(project, ["git", "symbolic-ref", "--short", "refs/remotes/origin/HEAD"])
+    status, said = press.ask(project, ["git", "symbolic-ref", "--short", "refs/remotes/origin/HEAD"])
     return said.removeprefix("origin/") if status == 0 and said.startswith("origin/") else "main"
 
 
@@ -127,8 +127,8 @@ def named(project: Path, issue: dict) -> Plan | runs.Refusal | None:
     names no plan; or why the board starts nothing there and deletes nothing of it: the plan it names is not a
     file of the project's plan directory (`_dag`), or the DAG names no `Feature-Worktree` or `Feature-Branch`, a
     worktree that is not a folder of its own directly under the project's `.worktrees` (runs.misplaced), a
-    branch that is no plain branch name (`_is_branch`, `_other_ref`), or origin's default branch. As in
-    `_other_ref`, the case of a letter does not tell that branch from another: where the file system ignores
+    branch that is no plain branch name (`_is_branch`, `other_ref`), or origin's default branch. As in
+    `other_ref`, the case of a letter does not tell that branch from another: where the file system ignores
     it, git reads `Main` as main."""
     dag = _dag(project, issue)
     if not isinstance(dag, Path):
@@ -143,7 +143,7 @@ def named(project: Path, issue: dict) -> Plan | runs.Refusal | None:
         return runs.Refusal(f"the Feature-Worktree its DAG names, {worktree}, {why}.")
     if not _is_branch(branch):
         return runs.Refusal(f"the Feature-Branch its DAG names, {branch!r}, is not a branch name.")
-    if why := _other_ref(project, branch):
+    if why := other_ref(project, branch):
         return runs.Refusal(f"the Feature-Branch its DAG names, {branch}, {why}.")
     default = _default(project)
     if branch.casefold() == default.casefold():
@@ -187,7 +187,7 @@ def cancelling(project: Path, issue: dict, data: dict) -> list[str]:
     under = [i for i in data["issues"] if data["parents"].get(i["id"]) == issue["id"] and i.get("status") in sweep.LIVE]
     refused = []
     for child in sorted(under, key=lambda i: (data["layers"].get(i["id"], 0), i["id"])):
-        status, out = press._said(project, ["bd", "close", child["id"], "--reason", board.CANCEL_REASON])
+        status, out = press.ask(project, ["bd", "close", child["id"], "--reason", board.CANCEL_REASON])
         if status:
             refused.append(f"{child['id']} was not cancelled: {out.rstrip('.')}.")
     closed = len(under) - len(refused)
@@ -213,7 +213,7 @@ def reopened(project: Path, issue: dict) -> list[str]:
     ]
     refused = []
     for child in sorted(under):
-        status, out = press._said(project, ["bd", "reopen", child])
+        status, out = press.ask(project, ["bd", "reopen", child])
         if status:
             refused.append(f"{child} was not reopened: {out.rstrip('.')}.")
     opened = len(under) - len(refused)

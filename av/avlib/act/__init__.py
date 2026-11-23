@@ -47,7 +47,7 @@ A fix of Needs attention (`_CALLS`) is one bd call, undone by bd itself, which i
 A merge is not undone, and has its own route: landing.py says what is checked before gh's merge call
 and what is cleaned up after it.
 
-A press whose call ran brings the project's board page up to date before it answers (`_show`), so
+A press whose call ran brings the project's board page up to date before it answers (`show`), so
 the open board shows it with no watcher running: the server's directory watch reloads the page.
 
 Four moments of a task's life are told to listeners (hooks.py): an agent's status change, a task's end
@@ -63,7 +63,7 @@ from pathlib import Path
 from typing import Any
 
 from avlib.act import autocontinue, behind, hooks, owed, plans, review, sent, takeback
-from avlib.act.handoff import COPIED, _terminal
+from avlib.act.handoff import COPIED, hand_off
 from avlib.act.hooks import settle
 from avlib.act.landing import MERGE_TIMEOUT, fast_forward, merge, pull_of
 from avlib.act.lifecycle import (
@@ -71,18 +71,18 @@ from avlib.act.lifecycle import (
     RESUME_TEXT,
     START_WAIT,
     USERS_SHOWN,
-    _cancel,
-    _reopen,
-    _resume,
-    _start,
-    _stop,
-    _try_again,
+    cancel,
     cancel_plan,
     reattach,
+    reopen,
+    resume,
+    start,
     start_plan,
+    stop,
+    try_again,
     using,
 )
-from avlib.act.messages import DETAILS_CAP, TITLE_CAP, _answer, create, create_plan, reply, view_changes
+from avlib.act.messages import DETAILS_CAP, TITLE_CAP, answer, create, create_plan, reply, view_changes
 from avlib.act.press import (
     FETCH_TIMEOUT,
     MISMATCH,
@@ -90,12 +90,12 @@ from avlib.act.press import (
     SAID_CAP,
     TIMEOUT,
     Answer,
+    Press,
     Refused,
-    _held,
-    _offered,
-    _Press,
-    _said,
-    _show,
+    ask,
+    beads,
+    offered,
+    show,
 )
 
 # What other code reads as `act.<name>`: the public names defined below, and those the modules of this
@@ -173,7 +173,7 @@ def step(project: Path, verb: Any, bead: Any, harness: Any = None, folder: Any =
     was made the board page is refreshed, before the answer."""
     if not isinstance(verb, str) or (verb not in _CALLS and verb not in ACTIONS):
         raise Refused(f"a step is one of: {', '.join((*_CALLS, *ACTIONS))}")
-    held = _held(project) if isinstance(bead, str) and len(bead) <= _BEAD_CAP else None
+    held = beads(project) if isinstance(bead, str) and len(bead) <= _BEAD_CAP else None
     if held is None or bead not in held:
         raise Refused("the project's tracker holds no such bead")
     if verb in ACTIONS:
@@ -182,15 +182,15 @@ def step(project: Path, verb: Any, bead: Any, harness: Any = None, folder: Any =
         if verb in ("allow", "deny") and not (isinstance(request, str) and 0 < len(request) <= _REQUEST_CAP):
             raise Refused("an Allow or a Deny names the permission request the card showed")
         asked = request if verb in ("allow", "deny") else None
-        return _action(project, _Press(verb, bead, harness or None, folder, changed or _show, asked))
+        return _action(project, Press(verb, bead, harness or None, folder, changed or show, asked))
     if verb == "release" and held[bead].get("status") != "in_progress":
         raise Refused(f"{bead} is not in progress: there is nothing to release")
     if verb == "release" and held[bead].get("lease_expires_at"):
         raise Refused(f"{bead} is claimed with a lease: bd reclaim takes it once the lease is dead")
     try:
-        status, said = _said(project, _CALLS[verb](bead))
+        status, said = ask(project, _CALLS[verb](bead))
     finally:
-        _show(project)
+        show(project)
     return Answer(status == 0, said)
 
 
@@ -198,29 +198,29 @@ def step(project: Path, verb: Any, bead: Any, harness: Any = None, folder: Any =
 _SENDS = ("resume", "try_again", "allow", "deny")
 
 
-def _action(project: Path, press: _Press) -> Answer:
-    issue, data = _offered(project, press.bead, press.verb)
+def _action(project: Path, press: Press) -> Answer:
+    issue, data = offered(project, press.bead, press.verb)
     try:
         answer = _RUN[press.verb](project, issue, data, press)
     finally:
-        _show(project)
+        show(project)
     if answer.done and press.verb in _SENDS:
         autocontinue.reset(project, press.bead)
     return answer
 
 
-_RUN: dict[str, Callable[[Path, dict, dict, _Press], Answer]] = {
-    "start": _start,
-    "trust_start": _start,
-    "stop": _stop,
-    "resume": _resume,
-    "try_again": _try_again,
-    "allow": _answer,
-    "deny": _answer,
-    "cancel": _cancel,
-    "reopen": _reopen,
-    "terminal": _terminal,
-    "review": review._review,
+_RUN: dict[str, Callable[[Path, dict, dict, Press], Answer]] = {
+    "start": start,
+    "trust_start": start,
+    "stop": stop,
+    "resume": resume,
+    "try_again": try_again,
+    "allow": answer,
+    "deny": answer,
+    "cancel": cancel,
+    "reopen": reopen,
+    "terminal": hand_off,
+    "review": review.request_review,
 }
 
 # The listeners of each moment hooks.py tells, in the order they are told. Each list is filled in place: hooks

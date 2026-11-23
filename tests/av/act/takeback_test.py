@@ -52,7 +52,7 @@ def label(tracker: Tracker, bead: str) -> str:
 def look(tracker: Tracker, data: dict | None = None) -> None:
     """The server looks at the board: what it read (`data`, else what the tracker holds now) is told to the
     look listeners, with the refresh a press asks for."""
-    act.settle(tracker.project, read(tracker) if data is None else data, act.press._show)
+    act.settle(tracker.project, read(tracker) if data is None else data, act.press.show)
 
 
 def _left(before: set[threading.Thread]) -> set[threading.Thread]:

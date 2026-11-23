@@ -160,7 +160,7 @@ def test_a_listener_gets_a_copy_and_a_long_message_is_cut_as_it_grows(scripted, 
     listen(lambda project, bead, entry: heard.append(entry))
 
     session = start(task, "WORK on it")
-    agent = acp._holding(session)
+    agent = acp.holding(session)
     assert agent is not None
     until("the turn's updates landed", lambda: agent._saying == "c" * 2000)
 
@@ -292,7 +292,7 @@ def test_a_question_sent_as_soon_as_permission_is_granted_survives(scripted, tas
     session = start(task, "ASK first")
     until("the permission shows", lambda: (status(task) or {}).get("status") == "waiting")
     request = status(task)["request"]
-    agent = acp._holding(session)
+    agent = acp.holding(session)
     assert agent is not None
     put = agent._put
 

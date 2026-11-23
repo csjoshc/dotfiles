@@ -26,7 +26,7 @@ def trackers(monkeypatch: pytest.MonkeyPatch) -> Callable[[Path], Tracker]:
     made: dict[Path, Tracker] = {}
     monkeypatch.setattr(board.inputs, "_bd", lambda project, *args: made[project].read(project, *args))
     monkeypatch.setattr(act.press, "_bd", lambda project, argv: made[project].run(project, argv))
-    monkeypatch.setattr(board.inputs, "_fix", lambda project, argv: made[project].bd.run(argv) == 0)
+    monkeypatch.setattr(board.inputs, "fix", lambda project, argv: made[project].bd.run(argv) == 0)
     refresh = board.refresh
 
     def again(project: Path, path: Path | None = None, now: datetime | None = None,
@@ -121,7 +121,7 @@ def test_a_look_that_read_nothing_tells_no_one_and_a_raising_listener_stops_noth
     # bd gives no answer now: a look that read nothing tells no one, at any of the three places.
     monkeypatch.setattr(board.inputs, "_bd", lambda project, *args: None)
 
-    act.press._show(tmp_path)
+    act.press.show(tmp_path)
     board_posts.board_changed(tmp_path)
     _done_refreshing(tmp_path)
     assert server.sweep_boards() == []

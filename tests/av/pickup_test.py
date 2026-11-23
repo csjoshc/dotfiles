@@ -21,7 +21,7 @@ def tracker(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Tracker:
     monkeypatch.setattr(board.inputs, "_bd", made.read)
     monkeypatch.setattr(act.press, "_bd", made.run)
     # The refresh a press makes: its fixes run on the tracker, and it measures from the tracker's time.
-    monkeypatch.setattr(board.inputs, "_fix", lambda project, argv: made.bd.run(argv) == 0)
+    monkeypatch.setattr(board.inputs, "fix", lambda project, argv: made.bd.run(argv) == 0)
     refresh = board.refresh
     monkeypatch.setattr(board, "refresh", lambda project, seen=None: refresh(project, now=made.bd.now))
     return made

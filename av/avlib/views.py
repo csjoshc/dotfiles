@@ -11,7 +11,7 @@ entry of a tool call and `who: "reviewer"` in an entry of the task's reviewer.
 
 from __future__ import annotations
 
-from avlib import board
+from avlib import board, sweep
 from avlib.board import state
 
 EVENTS = ("snapshot", "task", "agent", "permission", "removed", "repo", "activity")
@@ -98,7 +98,7 @@ def task_view(i: dict, data: dict, repo_key: str) -> dict:
     offered = [*board.actions(i, data), *_release(i, data, name)]
     # `answer` names no board action: the card's hover button opens the permission request.
     request = _card(data["agents"].get(bead)) if name in ("needs_you", "in_review") else None
-    primary = "answer" if request else next((verb for verb in state._PRIMARY.get(name, ()) if verb in offered), "")
+    primary = "answer" if request else next((verb for verb in state.PRIMARY.get(name, ()) if verb in offered), "")
     if "release" in offered:
         primary = "release"
     by_id = {x["id"]: x for x in data["issues"]}
@@ -159,7 +159,7 @@ def _action(i: dict, data: dict, name: str, verb: str, primary: str) -> dict:
     return {
         "verb": verb,
         "label": label,
-        "primary": verb in state._PRIMARY.get(name, ()) or verb == primary,
+        "primary": verb in state.PRIMARY.get(name, ()) or verb == primary,
         "disabled": disabled,
         "tip": tip,
     }
@@ -197,7 +197,7 @@ def _summary(i: dict) -> str:
 
 def _card(agent: dict | None) -> dict | None:
     """The permission card a waiting agent asks, as the client draws it; None for any other task."""
-    card = state._request(agent)
+    card = state.request_of(agent)
     if card is None:
         return None
     wants = (
@@ -228,7 +228,7 @@ def _epic(bead: str, data: dict, by_id: dict) -> str | None:
     while (up := data["parents"].get(bead)) and up not in seen:
         seen.add(up)
         top = bead = up
-    if top is None or by_id[top].get("status") not in state._LIVE:
+    if top is None or by_id[top].get("status") not in sweep.LIVE:
         return None
     return _key_of(by_id[top].get("title") or "")
 

@@ -16,7 +16,7 @@ from pathlib import Path
 from avlib import acp, passkey, pulls, sweep
 from avlib.board.paths import page_path, task_kept
 from avlib.board.reviews import REVIEW
-from avlib.board.state import _LIVE, shape
+from avlib.board.state import shape
 
 
 def _bd(project: Path, *args: str) -> str | None:
@@ -27,7 +27,7 @@ def _bd(project: Path, *args: str) -> str | None:
     return out.stdout if out.returncode == 0 else None
 
 
-def _fix(project: Path, argv: list[str]) -> bool:
+def fix(project: Path, argv: list[str]) -> bool:
     """Run one of the sweep's fixes, a `bd` call as argv; whether bd did it."""
     return _bd(project, *argv[1:]) is not None
 
@@ -36,6 +36,11 @@ def export(project: Path) -> str | None:
     """The tracker's export, read as `collect` reads it: through `_bd`, the one binding a test
     replaces for every bd call of the board."""
     return _bd(project, "export")
+
+
+def history(project: Path, bead: str) -> str | None:
+    """bd's history of `bead` as JSON, read through `_bd` as `export` is."""
+    return _bd(project, "history", bead, "--json")
 
 
 def spec_files(project: Path, issues: list[dict]) -> dict[str, Path]:
@@ -63,7 +68,7 @@ def landed(specs: dict[str, Path], issues: list[dict]) -> dict[str, str]:
     its landing makes (bd refused it, or the drive ended first). Only the frontmatter is read, and the
     ticket of a closed task not at all."""
     out: dict[str, str] = {}
-    for spec in {i["spec_id"] for i in issues if i.get("status") in _LIVE and i.get("spec_id") in specs}:
+    for spec in {i["spec_id"] for i in issues if i.get("status") in sweep.LIVE and i.get("spec_id") in specs}:
         try:
             text = specs[spec].read_text()
         except (OSError, UnicodeDecodeError):

@@ -323,10 +323,10 @@ def test_an_agent_stopped_late_still_gets_its_clean_up(marks: SimpleNamespace, m
 
     assert answer.done, answer.said
     assert "were kept" in answer.said and world.worktree.is_dir() and meta(world, world.task)[runs.CLEANUP] == "merge"
-    assert (str(world.project), world.task) in act.lifecycle._CANCELLED
+    assert (str(world.project), world.task) in act.lifecycle.CANCELLED
 
     # Its start answered and the stop the merge asked for is done: no process is left in the worktree.
-    act.lifecycle._CANCELLED.discard((str(world.project), world.task))
+    act.lifecycle.CANCELLED.discard((str(world.project), world.task))
     monkeypatch.setattr(acp, "statuses", lambda project: {})
     monkeypatch.setattr(act.lifecycle, "_using", lambda worktree: [])
     world.calls.clear()

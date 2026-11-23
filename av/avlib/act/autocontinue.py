@@ -107,7 +107,7 @@ def _continue(project: Path, bead: str) -> None:
     if not _quiet(now):
         return
     try:
-        issue, _ = press._task(project, bead)
+        issue, _ = press.task(project, bead)
     except press.Refused:
         return
     if issue.get("status") not in sweep.LIVE:
@@ -122,11 +122,11 @@ def _continue(project: Path, bead: str) -> None:
     # The tracker is read once more now that gh answered, before the lock is taken: a task closed
     # while the pull requests were asked sends nothing. One closed in the instant between this read
     # and the send may still get one continue; that is accepted, so the lock covers memory alone.
-    still = press._held(project).get(bead) or {}
+    still = press.beads(project).get(bead) or {}
     if still.get("status") not in sweep.LIVE:
         return
     # The agent itself is last: a turn that took up, or a text still queued for it, is the user's.
-    agent = acp._holding(run.session) if run is not None and run.session else None
+    agent = acp.holding(run.session) if run is not None and run.session else None
     if agent is None or agent.turn or not agent.texts.empty():
         return
     # Everything that waited is asked; under the lock the end is sent only while it is still the
@@ -137,7 +137,7 @@ def _continue(project: Path, bead: str) -> None:
         key = (str(project), bead)
         log = acp.activity(project, bead)
         last = next((e["id"] for e in reversed(log) if e.get("kind") == "turn"), None)
-        agent = acp._holding(run.session) if run is not None and run.session else None
+        agent = acp.holding(run.session) if run is not None and run.session else None
         if (last != ended or acp.statuses(project).get(bead) != now or agent is None
                 or agent.turn or not agent.texts.empty() or _ENDED.get(key) == ended
                 or _COUNT.get(key, 0) >= AUTO_CONTINUES or _held_by_question(key, log, ended)):

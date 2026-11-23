@@ -88,7 +88,7 @@ def _handed(project: Path, bead: str, markers: tuple[str, ...]) -> tuple[dict, r
     """The task and its run as the tracker holds them now, while its hand-off still reads one of `markers` and
     the board still offers Resume on it; None when it does not, or the tracker gave no answer."""
     try:
-        issue, _ = press._offered(project, bead, "resume")
+        issue, _ = press.offered(project, bead, "resume")
     except press.Refused:
         return None
     run = runs.read(issue)
@@ -114,7 +114,7 @@ def _take_back(project: Path, bead: str, changed: Callable[[Path], None]) -> Non
                   "nothing was resumed, and the next look tries again", flush=True)
             return
         try:
-            answer = lifecycle._continue(project, issue, run, TERMINAL_ENDED_TEXT, changed)
+            answer = lifecycle.continue_session(project, issue, run, TERMINAL_ENDED_TEXT, changed)
             print(f"av: {bead}: its terminal ended, so the board took its conversation back. {answer.said}", flush=True)
         finally:
             changed(project)

@@ -22,7 +22,7 @@ from typing import IO
 from avlib import sweep
 from avlib.board import inputs
 from avlib.board.inputs import collect
-from avlib.board.paths import _DIR, lock_path, page_path, snapshot_path
+from avlib.board.paths import DIR, lock_path, page_path, snapshot_path
 from avlib.board.repos import RECORD
 from avlib.board.state import handed
 
@@ -52,7 +52,7 @@ def _fixed(project: Path, path: Path, now: datetime | None) -> tuple[str, dict] 
     the next refresh."""
 
     def run(argv: list[str]) -> bool:
-        return inputs._fix(project, argv)
+        return inputs.fix(project, argv)
 
     got = collect(project, path, now)
     applied = sweep.apply(got[1]["findings"], run) if got is not None else []
@@ -169,7 +169,7 @@ def ensure_watcher(top: Path) -> None:
         return
     import runtime  # av/runtime.py, beside av.py, which put av/ on the path
 
-    with (top.joinpath(*_DIR) / "watch.log").open("a") as log:
+    with (top.joinpath(*DIR) / "watch.log").open("a") as log:
         # On the server's interpreter (runtime.interpreter), so its bd and gh reads match the server's.
         subprocess.Popen(
             [runtime.interpreter(), str(Path(__file__).resolve().parents[2] / "av.py"), "board", "--watch", str(top)],

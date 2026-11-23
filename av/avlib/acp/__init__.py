@@ -61,8 +61,8 @@ from avlib.acp.client import (
     TERM_WAIT,
     Agent,
     _forget,
-    _key,
     _listen,
+    project_key,
 )
 from avlib.acp.harnesses import (
     DEFAULT,
@@ -76,6 +76,8 @@ from avlib.acp.harnesses import (
     trust_root,
 )
 from avlib.acp.permissions import CARD_CAP, card, invisible
+
+_key = project_key  # the old name, which the board's browser tests (tests/av/board_ui/) still read
 
 # What other code reads as `acp.<name>`: the public names defined below, and those the modules of this
 # package define, re-exported.
@@ -115,6 +117,7 @@ __all__ = [
     "listen",
     "live",
     "offers",
+    "project_key",
     "reattach",
     "release",
     "resume",
@@ -184,7 +187,7 @@ def host() -> None:
     _HOST = True
 
 
-def _holding(session: str) -> Agent | None:
+def holding(session: str) -> Agent | None:
     with _TABLE:
         agents = list(_TASKS.values())
     return next((a for a in agents if a.session == session and session and not a.ended.is_set()), None)
@@ -196,7 +199,7 @@ def _open(project: Path, bead: str, harness: str, worktree: Path, on_change: Cal
     row = HARNESSES.get(harness)
     if row is None:
         return Refusal(f"{harness!r} is no harness av starts over ACP")
-    key = (_key(project), bead)
+    key = (project_key(project), bead)
     # The task is taken under the lock, before its process starts: of two presses that both found it with no
     # agent, the second is refused rather than start a process on the same session that nothing would hold.
     with _TABLE:
@@ -356,7 +359,7 @@ def reattach(project: Path, bead: str, worktree: Path, session: str, harness: st
     if not isinstance(got, Refusal):
         return got[1]
     with _TABLE:
-        agent = _TASKS.get((_key(project), bead))
+        agent = _TASKS.get((project_key(project), bead))
     if agent and agent.ended.is_set():
         _forget(agent)
         agent._call(on_change)
@@ -365,7 +368,7 @@ def reattach(project: Path, bead: str, worktree: Path, session: str, harness: st
 
 def send(session: str, text: str) -> Refusal | None:
     """Prompt a held session; during a turn the text goes next."""
-    agent = _holding(session)
+    agent = holding(session)
     if agent is None:
         return Refusal(f"no agent of this server holds {session}")
     agent.texts.put(text)
@@ -374,7 +377,7 @@ def send(session: str, text: str) -> Refusal | None:
 
 def answer(session: str, request: Any, option_id: str) -> Refusal | None:
     """Answer an open permission request with one of the options it offered, never allow_always."""
-    agent = _holding(session)
+    agent = holding(session)
     held = agent.requests.get(request) if agent else None
     if agent is None or held is None:
         return Refusal("the permission request is no longer open")
@@ -390,7 +393,7 @@ def answer(session: str, request: Any, option_id: str) -> Refusal | None:
 
 def release(session: str) -> int | Refusal:
     """End a held session's process as `stop` does: the pid that ended."""
-    agent = _holding(session)
+    agent = holding(session)
     if agent is None:
         return Refusal(f"no agent of this server holds {session}")
     pid = agent.end()
@@ -431,11 +434,11 @@ def live() -> list[dict[str, str]]:
 
 
 def holds(session: str) -> bool:
-    return _holding(session) is not None
+    return holding(session) is not None
 
 
 def status(session: str) -> dict[str, Any] | None:
-    agent = _holding(session)
+    agent = holding(session)
     return dict(agent.state) if agent else None
 
 
@@ -448,7 +451,7 @@ def in_flight() -> int:
 
 def held(project: Path | str) -> dict[str, dict[str, Any]]:
     """{bead: status} of the agents this process holds for a project: a live one, or one that failed."""
-    key = _key(project)
+    key = project_key(project)
     with _TABLE:
         agents = [a for (p, _), a in _TASKS.items() if p == key]
     return {a.bead: dict(a.state) for a in agents if not a.ended.is_set() or a.state["status"] == "failed"}
@@ -466,7 +469,7 @@ def activity(project: Path | str, bead: str) -> list[dict[str, Any]]:
     `id` and `at` stay as first given, so a reader replaces the entry of that `id`. `text` is the
     first `client.ENTRY_CAP` characters."""
     with _TABLE:
-        agent = _TASKS.get((_key(project), bead))
+        agent = _TASKS.get((project_key(project), bead))
     if agent is None:
         return []
     entries = []
@@ -490,7 +493,7 @@ def last_message(project: Path | str, bead: str) -> str:
     call, plan update or permission request, joined, its last 2000 characters. "" when the turn ended on
     something else, when no turn has ended, or this process holds no agent for the task."""
     with _TABLE:
-        agent = _TASKS.get((_key(project), bead))
+        agent = _TASKS.get((project_key(project), bead))
     return agent.message if agent is not None else ""
 
 

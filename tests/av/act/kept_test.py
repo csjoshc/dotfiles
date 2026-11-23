@@ -31,7 +31,7 @@ def _restarted() -> None:
     """The server restarted: its agents and what act kept of them in memory are gone; the kept file stays."""
     acp.end_all(0.5)
     act.lifecycle._TOUCHED.clear()
-    act.lifecycle._CANCELLED.clear()
+    act.lifecycle.CANCELLED.clear()
 
 
 def _kept(project: Path, bead: str) -> dict:
@@ -551,7 +551,7 @@ def world(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> SimpleNamespace:
     monkeypatch.setattr(act.press, "_run", run_call)
     monkeypatch.setattr(board.inputs, "_bd", bd.answer)
     monkeypatch.setattr(act.press, "_bd", lambda _project, argv: (bd.run(argv), ""))
-    monkeypatch.setattr(board.inputs, "_fix", lambda _project, argv: bd.run(argv) == 0)
+    monkeypatch.setattr(board.inputs, "fix", lambda _project, argv: bd.run(argv) == 0)
     refresh = board.refresh
     monkeypatch.setattr(board, "refresh", lambda top, **more: refresh(top, now=bd.now, **more))
     registering = passkey.challenge("register")["publicKey"]["challenge"]

@@ -14,7 +14,7 @@ from collections.abc import Callable
 
 from avlib import acp, runs, sweep
 from avlib.board import plans, reviews
-from avlib.board.paths import _INDEX, month_page_name
+from avlib.board.paths import INDEX, month_page_name
 
 _META = ("description", "notes", "design", "acceptance_criteria")
 _LIVE = sweep.LIVE
@@ -35,7 +35,7 @@ CANCEL_REASON = "Cancelled from the board"
 _CHECK = re.compile(r"^\s*[-*] \[([ xX])\]", re.M)
 
 
-def _run_of(i: dict) -> dict | None:
+def run_record(i: dict) -> dict | None:
     """The run record in a bead's metadata, read as `avlib.runs` reads it: its keys that are set, each
     held as the text it was written as, and its marks. None when it has no branch: then the task was
     never started from the board."""
@@ -85,7 +85,7 @@ def shape(exported: str, ready: str) -> dict:
     return {
         "issues": issues,
         "ready": {r["id"] for r in json.loads(ready)},
-        "runs": {i["id"]: run for i in issues if (run := _run_of(i))},
+        "runs": {i["id"]: run for i in issues if (run := run_record(i))},
         "agents": {},
         "trust": {},
         "blocked": blocked,
@@ -220,7 +220,7 @@ def _builtin_label(i: dict, data: dict, name: str) -> str:
         return f"Working: {agent['detail']}"
     if name == "failed" and agent.get("cause"):
         return f"Failed: {agent['cause']}"
-    if name == "in_review" and _request(agent):
+    if name == "in_review" and request_of(agent):
         return "In review, its agent asks a permission"
     if name == "in_review" and agent.get("status") == "failed":
         return "In review, its agent failed" + (f": {agent['cause']}" if agent.get("cause") else "")
@@ -290,7 +290,7 @@ _OFFERS = {
 }
 # The filled buttons of each state: what moves the task on. Starting, Waiting, Held and Done have none,
 # and a Reply is filled only where it is what the agent waits for.
-_PRIMARY = {
+PRIMARY = {
     "ready": ("start", "trust_start"),
     "working": ("reply",),
     "needs_you": ("allow", "deny", "reply"),
@@ -316,12 +316,12 @@ def actions(i: dict, data: dict) -> tuple[str, ...]:
         start = "trust_start" if data["trust"].get(harness(i)) else "start"
         so_far = (start, "cancel")
     elif name == "needs_you":
-        request = _request(agent)
+        request = request_of(agent)
         answer = tuple(a for a in ("allow", "deny") if request[a]) if request else ("reply",)
         so_far = (*answer, "diff", "terminal", "stop", "cancel")
     elif name == "in_review":
         merge = () if data["pulls"][bead]["state"] == "draft" else ("merge",)
-        if request := _request(agent):
+        if request := request_of(agent):
             so_far = (*(a for a in ("allow", "deny") if request[a]), *merge, "diff", "terminal", "cancel")
         elif agent and agent.get("status") == "failed":
             so_far = (*merge, "diff", "try_again", "cancel")
@@ -345,7 +345,7 @@ def no_terminal(i: dict, data: dict) -> str:
     return "" if row and row.resume else f"{name} has no command that continues this conversation in a terminal"
 
 
-def _request(agent: dict | None) -> dict | None:
+def request_of(agent: dict | None) -> dict | None:
     """The permission request a live agent waits on (acp.card), or None."""
     request = agent.get("request") if agent else None
     return request if isinstance(request, dict) else None
@@ -430,7 +430,7 @@ def months(data: dict) -> dict[str, list[dict]]:
 def homes(data: dict) -> dict[str, str]:
     """bead -> the file that lists it, for a link from another page: the board for what its views hold,
     else the page of the month the task closed in."""
-    out = {bead: _INDEX for _, _, ids in tabs(data) for bead in ids}
+    out = {bead: INDEX for _, _, ids in tabs(data) for bead in ids}
     for month, shut in months(data).items():
         for i in shut:
             out.setdefault(i["id"], month_page_name(month))

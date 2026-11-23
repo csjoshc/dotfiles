@@ -63,7 +63,7 @@ def _history(project: Path, bead: str) -> list[dict[str, Any]]:
     first and `_CAP` at most; `at` is the newer commit's date as bd says it. [] when the tracker holds
     no such bead or answers no list."""
     try:
-        entries = json.loads(board.inputs._bd(project, "history", bead, "--json") or "")
+        entries = json.loads(board.history(project, bead) or "")
     except ValueError:
         entries = None
     if not isinstance(entries, list):

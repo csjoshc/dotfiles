@@ -57,7 +57,7 @@ def test_request_review_is_offered_in_every_in_review_case():
     issue, data = _reviewing(agent={"status": "working"}, pull_state="draft")
     assert board.actions(issue, data) == ("diff", "review", "reply", "terminal", "cancel")
     # It is never the filled button.
-    assert board.state._PRIMARY["in_review"] == ("allow", "deny", "merge")
+    assert board.state.PRIMARY["in_review"] == ("allow", "deny", "merge")
 
 
 def test_a_failed_reviews_cause_is_shown_and_the_offer_is_back():

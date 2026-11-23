@@ -23,8 +23,8 @@ A merge that merged tells its listeners last (hooks.ENDED), after the clean-up a
 why the worktree stayed; their sentences follow the fast-forward's.
 
 `_outlives` is read here by that name, so a test replaces it on this module. Of the act modules it
-imports press, hooks, plans and lifecycle: the tasks cancelled while starting (`lifecycle._LOCK`, `lifecycle._CANCELLED`)
-and the teardown of a worktree (`_teardown`, which asks `_using`) are lifecycle's, and the branch a plan's
+imports press, hooks, plans and lifecycle: the tasks cancelled while starting (`lifecycle.LOCK`, `lifecycle.CANCELLED`)
+and the teardown of a worktree (`teardown`, which asks `_using`) are lifecycle's, and the branch a plan's
 clean-up may delete and the rule for a plain branch name (`_other_ref`) are plans'.
 """
 
@@ -37,8 +37,8 @@ from typing import Any
 
 from avlib import acp, board, passkey, pulls, runs
 from avlib.act import hooks, lifecycle, plans, press
-from avlib.act.lifecycle import _teardown
-from avlib.act.press import FETCH_TIMEOUT, SAID_CAP, TIMEOUT, Answer, Refused, _held, _said, _show
+from avlib.act.lifecycle import teardown
+from avlib.act.press import FETCH_TIMEOUT, SAID_CAP, TIMEOUT, Answer, Refused, ask, beads, show
 
 MERGE_TIMEOUT = 60  # seconds gh is given to merge
 
@@ -48,12 +48,12 @@ def _tracked(project: Path, bead: Any) -> tuple[int, dict]:
     (board.tracked_pulls): the one its ref names, else the one whose head branch is its run's branch. Only
     a bead with no ref asks gh's list. Raises Refused for a bead that is not, whole, an id the tracker
     holds, and for one with neither a ref naming a pull request nor a pull on its run's branch."""
-    held = _held(project)
+    held = beads(project)
     if not isinstance(bead, str) or bead not in held:
         raise Refused("the project's tracker holds no such bead")
     issue, ref = held[bead], held[bead].get("external_ref")
     number = pulls.number(ref if isinstance(ref, str) else None)
-    if number is None and (run := board.state._run_of(issue)):
+    if number is None and (run := board.run_record(issue)):
         found = board.tracked_pulls(project, [issue], {bead: run}, board.page_path(project).with_name(pulls.CACHE))
         number = found[bead]["number"] if bead in found else None
     if number is None:
@@ -87,12 +87,12 @@ def _stopped(project: Path, pull: dict) -> str:
     fetch = ["git", "fetch", "--quiet", "--no-tags", "origin", f"+refs/heads/{base}:{tip}", f"refs/pull/{number}/head"]
     timeout = FETCH_TIMEOUT
     try:
-        status, printed = press._run(project, fetch, timeout)
+        status, printed = press.call(project, fetch, timeout)
         if status:
             failed = f"the fetch of {base} and pull request #{number} failed: {printed.strip()[:SAID_CAP]}"
             return f"{failed}. Whether it contains its base could not be checked."
         timeout = TIMEOUT
-        status, printed = press._run(project, ["git", "merge-base", "--is-ancestor", tip, pull["head"]], timeout)
+        status, printed = press.call(project, ["git", "merge-base", "--is-ancestor", tip, pull["head"]], timeout)
     except subprocess.TimeoutExpired:
         return f"git did not answer within {timeout} seconds, so whether it contains its base could not be checked."
     except OSError as e:
@@ -107,7 +107,7 @@ def _stopped(project: Path, pull: dict) -> str:
 
 def _git(checkout: Path, *args: str, timeout: float = TIMEOUT) -> tuple[int, str]:
     """One git call of `fast_forward` in `checkout`: its exit status and what it said, cut for the page."""
-    status, printed = press._run(checkout, ["git", *args], timeout)
+    status, printed = press.call(checkout, ["git", *args], timeout)
     return status, printed.strip()[:SAID_CAP]
 
 
@@ -208,7 +208,7 @@ def merge(project: Path, bead: Any, number: Any, ticket: Any = None) -> Answer:
     try:
         return _merged(project, pull, issue)
     finally:
-        _show(project, merged=True)
+        show(project, merged=True)
 
 
 def _unconfirmed(ticket: str, bound: tuple, shown: tuple) -> str:
@@ -237,7 +237,7 @@ def _merged(project: Path, pull: dict, issue: dict) -> Answer:
     number = pull["number"]
     try:
         call = ["gh", *pulls.MERGE, str(number), "--merge", "--match-head-commit", pull["head"]]
-        status, printed = press._run(project, call, MERGE_TIMEOUT)
+        status, printed = press.call(project, call, MERGE_TIMEOUT)
     except subprocess.TimeoutExpired:
         unknown = f"it is not known whether pull request #{number} merged"
         return Answer(False, f"gh did not answer within {MERGE_TIMEOUT} seconds, so {unknown}: look at it before trying again.")
@@ -261,7 +261,7 @@ def _cleaned(project: Path, issue: dict, head: str) -> tuple[list[str], str]:
     it holds nothing its base lacks, and what kept the worktree is in the worktree. `head` is the commit
     that merged: origin's branch is deleted only while it is still there. With the sentences comes why the
     worktree stayed, for the listeners of the task's end (hooks.ENDED): "agent" when its agent would not
-    end, else `_teardown`'s word, and "" for a task with no run. The one branch deleted, here and on origin, is
+    end, else `teardown`'s word, and "" for a task with no run. The one branch deleted, here and on origin, is
     the task's own, or for a plan's epic the one its DAG names now (plans.branch): never the one a run record
     alone names. A hand-off to a terminal is forgotten before any of it, and a sentence comes first only when
     bd would not forget it."""
@@ -275,7 +275,7 @@ def _cleaned(project: Path, issue: dict, head: str) -> tuple[list[str], str]:
         unforgotten = [f"Its hand-off to a terminal could not be forgotten ({refused.said})."]
     own = plans.branch(project, issue)
     said, ended = _ended(project, issue, run)
-    torn, kept = _teardown(project, run, delete_branch=True, own=own) if ended else ("", "agent")
+    torn, kept = teardown(project, run, delete_branch=True, own=own) if ended else ("", "agent")
     return [*unforgotten, said, *([torn] if torn else []), _deleted_on_origin(project, issue["id"], run, head, own)], kept
 
 
@@ -283,7 +283,7 @@ def _ended(project: Path, issue: dict, run: runs.Run) -> tuple[str, bool]:
     """Stop the agent this server holds on the task after its merge. (what was done, whether no agent of this
     server runs in the worktree now). A process that outlives its stop still runs there. An agent still
     starting is stopped once it has started, as at a Cancel. A session handed to a terminal is not this
-    server's to end: what still runs in the worktree keeps it (`_teardown`)."""
+    server's to end: what still runs in the worktree keeps it (`teardown`)."""
     bead, worktree, kept = issue["id"], run.worktree, "so the worktree and its branch were kept"
     if run.session and acp.holds(run.session):
         pid = acp.release(run.session)
@@ -293,8 +293,8 @@ def _ended(project: Path, issue: dict, run: runs.Run) -> tuple[str, bool]:
             return f"Its agent still runs in {worktree}: its process ({pid}) did not end when it was stopped, {kept}.", False
         return "Its agent was stopped.", True
     if (acp.statuses(project).get(bead) or {}).get("status") == "starting":
-        with lifecycle._LOCK:
-            lifecycle._CANCELLED.add((str(project), bead))
+        with lifecycle.LOCK:
+            lifecycle.CANCELLED.add((str(project), bead))
         return f"Its agent still runs in {worktree}: it was starting, and is stopped once it has started, {kept}.", False
     if board.handed(issue):
         return "Its conversation was handed to a terminal: no agent of this server ran it.", True
@@ -317,21 +317,21 @@ def _outlives(pid: int) -> bool:
 def _deleted_on_origin(project: Path, bead: str, run: runs.Run, head: str, own: str | None = None) -> str:
     """Delete the task's branch on origin after its pull merged at `head`, and say what became of it. Only the
     branch runs.make names for the task is deleted, or `own`, the branch the caller vouches for in its place (a
-    plan's, plans.branch), checked as a branch name gh gives is (pulls._BRANCH): a run record is metadata any
+    plan's, plans.branch), checked as a branch name gh gives is (pulls.is_branch): a run record is metadata any
     local process can write, and it must not name origin's default branch here. A name vouched for is asked
-    plans' rule again (plans._other_ref): one git could read as another ref, as `heads/main` or `origin/main`,
+    plans' rule again (plans.other_ref): one git could read as another ref, as `heads/main` or `origin/main`,
     is no plain branch, and nothing is deleted for it. The push names the branch's full ref and its lease the
     same one, so the lease guards the one ref the push can delete: a short name is whatever ref git fits it
     to, a tag or a notes ref where origin holds no branch of it. The lease deletes the branch only while
     origin has it at `head`: a commit pushed after the merge keeps it."""
     branch, task = run.branch, own or runs.BRANCH + bead
-    if branch != task or not pulls._BRANCH.fullmatch(branch):
+    if branch != task or not pulls.is_branch(branch):
         return f"Nothing was deleted on origin: {branch!r} is not the task's branch, {task}."
-    if own and (why := plans._other_ref(project, branch)):
+    if own and (why := plans.other_ref(project, branch)):
         return f"Nothing was deleted on origin: the branch {branch} {why}."
     ref = f"refs/heads/{branch}"
     push = ["git", "push", f"--force-with-lease={ref}:{head}", "origin", "--delete", ref]
-    status, said = _said(project, push, FETCH_TIMEOUT)
+    status, said = ask(project, push, FETCH_TIMEOUT)
     if status == 0:
         return f"The branch {branch} was deleted on origin."
     if "stale info" not in said:
@@ -339,7 +339,7 @@ def _deleted_on_origin(project: Path, bead: str, run: runs.Run, head: str, own: 
     # The lease refused: origin's branch is not at the merged head. Of a ref named in full git says that of one
     # that is gone too, as when GitHub deletes a merged pull's branch itself, so origin is asked which it is.
     # The question is this call's own, since its failure is no answer: of the branch nothing is known then.
-    status, said = _said(project, ["git", "ls-remote", "--heads", "origin", f"refs/heads/{branch}"], FETCH_TIMEOUT)
+    status, said = ask(project, ["git", "ls-remote", "--heads", "origin", f"refs/heads/{branch}"], FETCH_TIMEOUT)
     if status:
         return f"The branch {branch} was not deleted on origin: origin could not be asked whether it is still there ({_words(' '.join(said.split()))})."
     if any(line.split("\t")[-1] == f"refs/heads/{branch}" for line in said.splitlines()):

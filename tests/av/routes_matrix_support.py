@@ -188,7 +188,7 @@ class World:
         own = self.project.resolve()
         self.monkeypatch.setattr(board.inputs, "_bd", lambda where, *args: self.tracker.read(where, *args) if Path(where).resolve() == own else None)
         self.monkeypatch.setattr(act.press, "_bd", self.tracker.run)
-        self.monkeypatch.setattr(board.inputs, "_fix", lambda where, argv: False)
+        self.monkeypatch.setattr(board.inputs, "fix", lambda where, argv: False)
         # contract: av/avlib/core.py, run(argv, timeout, cwd) -> (exit status, printed): the one process
         # helper of `av tb`. Its bd call goes to the tracker; the process table is not read.
         self.monkeypatch.setattr(core, "run", lambda argv, timeout, cwd=None: self.tracker.run(cwd, argv) if argv[0] == "bd" else (1, ""))

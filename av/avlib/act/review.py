@@ -1,5 +1,5 @@
 """A review of a task's pull request by an agent of its own, which acp holds as `<bead>:review`: the
-press (`_review`), the worktree it reviews in (`make`), and the listeners that follow the reviewer's
+press (`request_review`), the worktree it reviews in (`make`), and the listeners that follow the reviewer's
 status (`status`) and the task's end (`ended`), put in their lists (hooks.py) by act/__init__.py.
 
 The reviewer runs the default harness in `.worktrees/review-<bead>`, a worktree detached at the pull
@@ -20,7 +20,7 @@ from pathlib import Path
 
 from avlib import acp, board, pulls, runs, sweep
 from avlib.act import hooks, lifecycle, messages, press
-from avlib.act.press import FETCH_TIMEOUT, Answer, _Press, _said
+from avlib.act.press import FETCH_TIMEOUT, Answer, Press, ask
 from avlib.board.reviews import REVIEW
 
 # The reviews this server holds, (project, reviewer key) -> what an end follows: the task's bead, the
@@ -30,14 +30,14 @@ from avlib.board.reviews import REVIEW
 _REVIEWS: dict[tuple[str, str], dict] = {}
 
 
-def _review(project: Path, issue: dict, data: dict, press: _Press) -> Answer:
+def request_review(project: Path, issue: dict, data: dict, press: Press) -> Answer:
     """Request review: the worktree, then the reviewer of the default harness on the pull request the
     task tracks, held under `<bead>:review`. The press is refused when the harness asks a trust the
     task's run does not carry, and answered undone when a worktree an earlier review left holds
     changes, when the pull's head cannot be fetched or the worktree made, or the agent cannot start."""
     bead, pull, number = press.bead, data["pulls"][press.bead], data["pulls"][press.bead]["number"]
     name = board.DEFAULT_HARNESS
-    row, why = lifecycle._row(name)
+    row, why = lifecycle.harness_row(name)
     if row is None:
         return Answer(False, f"Nothing started: {why}.")
     worktree = project.absolute() / runs.WORKTREES / f"review-{bead}"
@@ -52,7 +52,7 @@ def _review(project: Path, issue: dict, data: dict, press: _Press) -> Answer:
     record = {"key": (str(project), key), "bead": bead, "worktree": str(made), "number": number,
               "session": None, "started": threading.Event()}
     _REVIEWS[record["key"]] = record
-    got = lifecycle._background(
+    got = lifecycle.background(
         lambda: acp.start(project, key, made, _brief(made, pull), name, run is not None, **_callbacks(project, press.changed)),
         lambda session: _holding(record, session),
     )
@@ -68,7 +68,7 @@ def _brief(worktree: Path, pull: dict) -> str:
     """What the reviewer is told: review the pull request with the pr-review skill in PR mode, post the
     findings as review comments on it, fix and push nothing, work only in its folder, and end the turn
     once the review is posted."""
-    matched = pulls._URL.fullmatch(pull["url"])
+    matched = pulls.URL.fullmatch(pull["url"])
     repo = matched[1] if matched else pull["url"]
     return "\n".join([
         f"Review pull request #{pull['number']} of {repo} with the pr-review skill in PR mode: /pr-review {repo} {pull['number']}.",
@@ -88,14 +88,14 @@ def make(project: Path, bead: str, number: int) -> Path | runs.Refusal:
     worktree = project.absolute() / runs.WORKTREES / f"review-{bead}"
     if why := _clear(project, worktree):
         return runs.Refusal(f"the review worktree an earlier review left stays at {worktree}: {why}")
-    status, said = _said(project, ["git", "fetch", "--porcelain", "--no-tags", "--refmap=", "origin", f"refs/pull/{number}/head"], FETCH_TIMEOUT)
+    status, said = ask(project, ["git", "fetch", "--porcelain", "--no-tags", "--refmap=", "origin", f"refs/pull/{number}/head"], FETCH_TIMEOUT)
     if status:
         return runs.Refusal(f"the pull request's head could not be fetched: {said}")
     # Another fetch can replace FETCH_HEAD. Use the object id this fetch actually reported.
     fields = said.split()
-    if len(fields) != 4 or fields[3] != "FETCH_HEAD" or not pulls._COMMIT.fullmatch(fields[2]):
+    if len(fields) != 4 or fields[3] != "FETCH_HEAD" or not pulls.is_commit(fields[2]):
         return runs.Refusal("git did not report the fetched pull request head")
-    status, said = _said(project, ["git", "worktree", "add", "--detach", str(worktree), fields[2]])
+    status, said = ask(project, ["git", "worktree", "add", "--detach", str(worktree), fields[2]])
     if status:
         return runs.Refusal(f"the review worktree could not be made: {said}")
     return worktree
@@ -106,10 +106,10 @@ def _clear(project: Path, worktree: Path) -> str:
     that are not committed, as a teardown names them, or why git would not remove it. Never forced."""
     if not worktree.exists():
         return ""
-    kept = lifecycle._uncommitted(worktree)
+    kept = lifecycle.kept_files(worktree)
     if kept:
         return f"it holds files that are not committed: {', '.join(kept)}"
-    status, said = _said(project, ["git", "worktree", "remove", str(worktree)])
+    status, said = ask(project, ["git", "worktree", "remove", str(worktree)])
     return "" if status == 0 else f"git would not remove it: {said}"
 
 
@@ -122,7 +122,7 @@ def _callbacks(project: Path, changed: Callable[[Path], None]) -> dict[str, Call
         changed(project)
         hooks.status_changed(project, key, acp.statuses(project).get(key))
 
-    return {"on_change": on_change, "on_alive": lambda key: lifecycle._alive(project, key.partition(":")[0])}
+    return {"on_change": on_change, "on_alive": lambda key: lifecycle.alive(project, key.partition(":")[0])}
 
 
 def _holding(record: dict, session: str | None) -> acp.Refusal | None:
@@ -172,7 +172,7 @@ def _finish(project: Path, record: dict) -> None:
             print(f"av: the reviewer of {record['bead']} was not ended: {refused.said}", flush=True)
     _clear(project, Path(record["worktree"]))
     try:
-        issue, data = press._task(project, record["bead"])
+        issue, data = press.task(project, record["bead"])
     except press.Refused:
         return  # the task or the tracker is gone: there is no agent to tell
     if issue.get("status") not in sweep.LIVE:
@@ -213,7 +213,7 @@ def ended(project: Path, issue: dict, how: str, kept: str) -> list[str]:
         session = record["session"]
     held = None
     if session is None:
-        held = next((a for a in acp.live() if a["bead"] == key and a["project"] == acp._key(project)), None)
+        held = next((a for a in acp.live() if a["bead"] == key and a["project"] == acp.project_key(project)), None)
         session = held["session"] if held else None
     if record is not None:
         worktree = Path(record["worktree"])
