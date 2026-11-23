@@ -117,7 +117,8 @@ const file = async (requests, kept) => {
   } catch (error) {
     // The wait ran out. The server may hold the turn all the same, so the line does not say it was not sent.
     if (error.name === "TimeoutError") {
-      say(`May not have been sent: the page server did not answer within ${SEND_TIMEOUT_MS / 1000} seconds. ${kept}; send again.`);
+      say(`May not have been sent: the page server did not answer within ${SEND_TIMEOUT_MS / 1000} seconds. ${kept}. ` +
+        "Check the conversation before retrying: sending again can create a duplicate.");
       return false;
     }
     // fetch rejects when nothing answered at all
@@ -210,7 +211,14 @@ const send = async () => {
   if (!text || sendButton.getAttribute("aria-busy") === "true") return;
   input.value = "";
   sendButton.setAttribute("aria-busy", "true");
-  const says = setTimeout(() => { sendButton.textContent = SENDING; note(SENDING); }, SAYS_AFTER_MS);
+  const says = setTimeout(() => {
+    sendButton.textContent = SENDING;
+    // Progress neither opens a folded panel nor replaces a newer outcome from another action.
+    if (failedEl.hidden && noteEl.hidden) {
+      noteEl.textContent = SENDING;
+      noteEl.hidden = false;
+    }
+  }, SAYS_AFTER_MS);
   const taken = await file([{ kind: "chat", text }], "Your message is back in its box");
   clearTimeout(says);
   sendButton.removeAttribute("aria-busy");
