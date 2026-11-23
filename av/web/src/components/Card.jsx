@@ -23,6 +23,8 @@ export const Card = memo(function Card({ task, dispatch, tag = "", picked = fals
       data-state={task.state}
       tabIndex={0}
       aria-label={`${task.id} ${task.title} — ${task.label}`}
+      // The selection shown to assistive technology as the graph's nodes show it.
+      aria-pressed={picked}
       onClick={openTask}
       onMouseEnter={() => dispatch(hover(task.uid))}
       onMouseLeave={() => dispatch(hover(null))}
