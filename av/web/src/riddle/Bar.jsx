@@ -1,0 +1,289 @@
+// The one place on a riddle note's page where the owner types and sends: what the next message is
+// about, one field, the drafts that wait, and Send. Every other view points the bar at something or
+// hands it a draft through the store, and reads or empties the field through the DOM. No other
+// view posts a turn.
+import "./Bar.css";
+
+import { useCallback, useEffect, useLayoutEffect, useRef } from "react";
+
+import { keep } from "../../../client/riddle/drafts.js";
+import * as turn from "../../../client/riddle/turn.js";
+import * as words from "../../../client/riddle/words.js";
+import { FIELD, usePage, useRiddle } from "./page.jsx";
+
+// av's words for the bar's own controls, which words.js does not hold.
+const MESSAGE = "Message";
+const ADD = "Add";
+const DRAFTS = "Drafts";
+const WHOLE_NOTE = "Back to the whole note";
+const REMOVE = "Remove draft";
+const GONE = "its thought is gone";
+
+// The region the server sends for the bar, and the id of the words that say what a message is about.
+const REGION = "rd-bar";
+const ABOUT = "rd-bar-about";
+// How long the field's text is still before it is kept: a write a pause, not a write a key.
+const PAUSE = 250;
+// The most characters of a draft's text its row shows.
+const SHOWN = 60;
+
+// The field as tall as its text. The stylesheet stops it at about five lines, and it scrolls from there.
+function fit(field) {
+  field.style.height = "auto";
+  // Empty, it keeps the one row it is given, whatever its look becomes.
+  if (!field.value) return;
+  const style = getComputedStyle(field);
+  const border = parseFloat(style.borderTopWidth) + parseFloat(style.borderBottomWidth);
+  const padding = parseFloat(style.paddingTop) + parseFloat(style.paddingBottom);
+  // What scrolls counts the padding and not the border; a height counts them by the box's sizing.
+  field.style.height = `${field.scrollHeight + (style.boxSizing === "border-box" ? border : -padding)}px`;
+}
+
+// Emptied as any view empties it, so what follows the field's text hears of it once, in one place.
+function empty(field) {
+  field.value = "";
+  field.dispatchEvent(new Event("input", { bubbles: true }));
+}
+
+// The first words of a text, on one line. Counted in characters, so half of an emoji is never shown.
+function firstWords(text) {
+  const line = text.trim().split(/\s+/).join(" ");
+  const characters = [...line];
+  if (characters.length <= SHOWN) return line;
+  const cut = characters.slice(0, SHOWN).join("");
+  const end = cut.lastIndexOf(" ");
+  return `${end > 0 ? cut.slice(0, end) : cut}…`;
+}
+
+// What a draft's row says after its call. A call made with nothing typed has its label for a text,
+// so the row names what it is on instead: two of them on two passages are told apart.
+function saidOf(draft, thoughts) {
+  if (draft.text !== turn.LABELS[draft.call]) return firstWords(draft.text);
+  if (draft.call === "reply") return words.targetOf({ kind: "thought", id: draft.thought }, thoughts);
+  return words.targetOf(draft.call === "chat" ? { kind: "note" } : { kind: "passage", quote: draft.quote }, thoughts);
+}
+
+function Draft({ draft, thoughts, onRemove }) {
+  const said = `rd-draft-${draft.id}`;
+  return (
+    <li className="rd-bar-draft" data-gone={draft.gone ? "" : undefined}>
+      <span id={said} className="rd-bar-said">
+        <span className="rd-bar-call">{turn.LABELS[draft.call]}</span>{" "}
+        <span className="rd-bar-text">{saidOf(draft, thoughts)}</span>
+      </span>
+      {draft.gone && <span className="rd-bar-gone">{GONE}</span>}
+      <button type="button" className="av-button rd-bar-small" aria-label={REMOVE} aria-describedby={said} onClick={onRemove}>
+        ×
+      </button>
+    </li>
+  );
+}
+
+export function Bar() {
+  const { store, api, limits, key, keptText } = usePage();
+  const state = useRiddle();
+  const field = useRef(null);
+
+  // The drafts and the field's text as they are now, kept for a reload. Read from the store and the
+  // field when it runs, so a write that was put off keeps what is there then.
+  const remember = useCallback(() => {
+    if (field.current) keep(localStorage, key, store.get().drafts, field.current.value);
+  }, [store, key]);
+
+  // A change of the drafts is kept at once; the field's text, below, a moment after the last key.
+  useEffect(() => {
+    remember();
+  }, [remember, state.drafts]);
+
+  // What follows the field's text: its height and the kept copy. The listener is the DOM's own,
+  // since another view empties the field and says so by an `input` event.
+  useLayoutEffect(() => {
+    const typedIn = field.current;
+    const refit = () => fit(typedIn);
+    let waiting = 0;
+    const typed = () => {
+      refit();
+      clearTimeout(waiting);
+      waiting = setTimeout(remember, PAUSE);
+    };
+    refit();
+    typedIn.addEventListener("input", typed);
+    // A window of another width wraps the text anew.
+    window.addEventListener("resize", refit);
+    // A reload inside the pause still keeps the last words typed.
+    window.addEventListener("pagehide", remember);
+    return () => {
+      clearTimeout(waiting);
+      typedIn.removeEventListener("input", typed);
+      window.removeEventListener("resize", refit);
+      window.removeEventListener("pagehide", remember);
+    };
+  }, [remember]);
+
+  // Nothing stands under the bar: the layout pads the note and the margin by the bar's height, and
+  // a control that takes focus by Tab is scrolled clear of it.
+  useLayoutEffect(() => {
+    const region = document.getElementById(REGION);
+    const root = document.documentElement;
+    if (!region) return undefined;
+    const measure = () => {
+      const height = `${region.getBoundingClientRect().height}px`;
+      root.style.setProperty("--rd-bar", height);
+      root.style.scrollPaddingBottom = height;
+    };
+    measure();
+    const watched = new ResizeObserver(measure);
+    watched.observe(region);
+    return () => {
+      watched.disconnect();
+      root.style.removeProperty("--rd-bar");
+      root.style.scrollPaddingBottom = "";
+    };
+  }, []);
+
+  // `/` anywhere on the page goes to the field, but where it is a character being typed.
+  useEffect(() => {
+    const slash = (event) => {
+      if (event.key !== "/" || event.defaultPrevented || event.ctrlKey || event.metaKey || event.altKey) return;
+      const at = event.target;
+      if (at.closest?.("input, textarea, select") || at.isContentEditable) return;
+      // Prevented, or the key would be typed into the field it just reached.
+      event.preventDefault();
+      field.current?.focus();
+    };
+    document.addEventListener("keydown", slash);
+    return () => document.removeEventListener("keydown", slash);
+  }, []);
+
+  // Makes a draft of what the field holds, on what the bar points at. Answers false when av would
+  // refuse the text, which then stays in the field with the reason said. Answers true otherwise,
+  // with the field emptied when the draft was taken.
+  const add = () => {
+    const typed = field.current.value;
+    if (!typed.trim()) return true;
+    const { target } = store.get();
+    const id = turn.newId(crypto.getRandomValues(new Uint8Array(12)));
+    const draft = turn.draftOf(id, turn.callFor(target), typed, target);
+    if (!draft) return true;
+    const refused = turn.fits(draft, limits);
+    if (refused) {
+      store.send({ type: "say", status: refused });
+      return false;
+    }
+    store.send({ type: "draft", draft, limit: limits.requests });
+    // A turn that is full takes no more and says so: the text stays, to be added once there is room.
+    if (store.get().drafts.some((one) => one.id === id)) empty(field.current);
+    return true;
+  };
+
+  // One turn of every draft there is now. The ids go with it, so a turn that was refused or got no
+  // answer is sent again under the same ids and the server files nothing twice.
+  const send = async () => {
+    // Asked of the store, not of what is drawn: a second press lands before the button is drawn disabled.
+    if (store.get().sending || !add()) return;
+    const going = store.get().drafts.filter((draft) => !draft.gone);
+    if (!going.length) return;
+    // Read before the request: an answer that comes after newer thoughts must not replace them.
+    const { gen } = store.get();
+    store.send({ type: "sending" });
+    const answer = await api.turn(turn.bodyOf(going).calls);
+    if (answer.ok) {
+      const ids = going.map((draft) => draft.id);
+      store.send({ type: "sent", gen, ids, thoughts: answer.thoughts, rev: answer.rev, agentConnected: answer.agentConnected });
+    } else if (answer.said) store.send({ type: "refused", said: answer.said });
+    else store.send({ type: "unanswered" });
+  };
+
+  // A press on a control of the bar leaves focus in the field, where the next words go. Send is
+  // disabled while its turn is under way, and a removed control is gone: focus would be nowhere.
+  const toField = () => field.current.focus();
+
+  const remove = (id, event) => {
+    const row = event.currentTarget.closest("li");
+    const next = (row.nextElementSibling ?? row.previousElementSibling)?.querySelector("button");
+    store.send({ type: "undraft", id });
+    (next ?? field.current).focus();
+  };
+
+  const keyed = (event) => {
+    // Esc is the page's, wherever focus is. Every other key typed here is the field's alone.
+    if (event.key === "Escape") return;
+    event.stopPropagation();
+    if (event.key === "Enter" && (event.metaKey || event.ctrlKey)) {
+      event.preventDefault();
+      send();
+    }
+  };
+
+  return (
+    <div className="rd-bar">
+      <div className="rd-bar-row">
+        <div className="rd-bar-chip">
+          <span id={ABOUT} className="rd-bar-about">{words.targetOf(state.target, state.thoughts)}</span>
+          {state.target.kind !== "note" && (
+            <button
+              type="button"
+              className="av-button rd-bar-small"
+              aria-label={WHOLE_NOTE}
+              onClick={() => {
+                store.send({ type: "untarget" });
+                toField();
+              }}
+            >
+              ×
+            </button>
+          )}
+        </div>
+        <textarea
+          ref={field}
+          id={FIELD}
+          className="av-field rd-bar-field"
+          aria-label={MESSAGE}
+          aria-describedby={ABOUT}
+          rows={1}
+          defaultValue={keptText}
+          onKeyDown={keyed}
+        />
+        <button
+          type="button"
+          className="av-button rd-bar-add"
+          onClick={() => {
+            add();
+            toField();
+          }}
+        >
+          {ADD}
+        </button>
+        <button
+          type="button"
+          className="av-button rd-bar-send"
+          data-variant="primary"
+          disabled={state.sending}
+          aria-busy={state.sending}
+          onClick={() => {
+            send();
+            toField();
+          }}
+        >
+          {words.sendLabel(state.drafts, state.sending)}
+        </button>
+      </div>
+      {state.drafts.length > 0 && (
+        // Named a list, since a reader drops the role of one whose stylesheet takes its markers away.
+        <ul role="list" className="rd-bar-drafts" aria-label={DRAFTS}>
+          {state.drafts.map((draft) => (
+            <Draft key={draft.id} draft={draft} thoughts={state.thoughts} onRemove={(event) => remove(draft.id, event)} />
+          ))}
+        </ul>
+      )}
+      {state.alert && (
+        <div role="alert" className="av-status rd-bar-line">
+          {state.alert}
+        </div>
+      )}
+      <div role="status" className="av-status rd-bar-line">
+        {state.status}
+      </div>
+    </div>
+  );
+}
