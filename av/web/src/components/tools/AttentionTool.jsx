@@ -1,17 +1,31 @@
-// The header's way to what the sweep found wrong in the trackers. A stub: it opens the panel.
+// The header's way to what the sweep found wrong in the trackers: the count of the shown repos'
+// findings — an unreadable tracker counting as one — opening the attention panel on a press. A
+// count of 0 is nothing to show: the tool is not drawn at all.
+import { useEffect } from "react";
 import { openDialog } from "../../state/store.js";
+import { attentionCount } from "../Attention.jsx";
 import { Tool } from "../Tool.jsx";
 
 // A warning triangle.
 const ICON = "M8 2.5l6 10.5H2zM8 6.5v3M8 11.2v.3";
 
-export function AttentionTool({ dispatch }) {
+export function AttentionTool({ state, dispatch }) {
+  const count = attentionCount(state);
+  const open = state.dialog?.name === "attention";
+  // Tool takes no extra attributes, so the button's expanded state is set on it directly: it is
+  // the panel's control, and "false" must be told while the panel is closed, not left unset. No
+  // aria-controls: the panel is not in the page while closed, so the attribute would dangle.
+  useEffect(() => {
+    document.getElementById("header-attention")?.setAttribute("aria-expanded", open ? "true" : "false");
+  });
+  if (!count) return null;
   return (
     <Tool
       id="header-attention"
       icon={ICON}
       label="Attention"
       tip="What the trackers need put right"
+      count={count}
       onPress={() => dispatch(openDialog("attention"))}
     />
   );

@@ -4,6 +4,7 @@ The drawer shows one task beside the board: the board keeps its filter, its scro
 selection, so the view's ids stay stable between checks (each test holds its own browser).
 """
 
+import json
 import re
 import threading
 
@@ -33,6 +34,46 @@ def _state(page, read):
 
 def _fragment(page):
     return _js(page, "location.hash")
+
+
+def _dispatch(page, action):
+    """Dispatch `action` through the hook the `test` address asked for, as a press would."""
+    _js(page, f"window.__board.dispatch({json.dumps(action)})")
+
+
+def _rgb(text):
+    """The `rgb(...)` a computed-style read answers, as (r, g, b)."""
+    found = re.fullmatch(r"rgb\((\d+), (\d+), (\d+)\)", str(text))
+    assert found is not None, text
+    return tuple(int(channel) for channel in found.groups())
+
+
+def _contrast(fg, bg):
+    """The WCAG contrast ratio of two (r, g, b) colours."""
+
+    def lum(rgb):
+        channels = [c / 255 for c in rgb]
+        channels = [c / 12.92 if c <= 0.04045 else ((c + 0.055) / 1.055) ** 2.4 for c in channels]
+        return 0.2126 * channels[0] + 0.7152 * channels[1] + 0.0722 * channels[2]
+
+    lighter, darker = sorted((lum(fg), lum(bg)), reverse=True)
+    return (lighter + 0.05) / (darker + 0.05)
+
+
+def _ground(page, selector):
+    """The computed colour of `selector`'s text and of the first painted ancestor under it."""
+    script = (
+        "(() => { const el = document.querySelector(" + json.dumps(selector) + ");"
+        " if (!el) return null;"
+        " const fg = getComputedStyle(el).color;"
+        " let node = el.parentElement, bg = '';"
+        " while (node && (!(bg = getComputedStyle(node).backgroundColor) || bg === 'rgba(0, 0, 0, 0)'))"
+        "   node = node.parentElement;"
+        " return bg ? [fg, bg] : [fg, getComputedStyle(document.body).backgroundColor]; })()"
+    )
+    found = _js(page, script)
+    assert found is not None, f"no element matches {selector}"
+    return _rgb(found[0]), _rgb(found[1])
 
 
 def _tasks():
@@ -446,6 +487,192 @@ def test_arrows_do_nothing_on_a_task_outside_the_order(board_at, seeded):
     assert _state(page, "state.drawer?.uid") == epic["uid"]
 
 
+def _beat_notice(page):
+    """Let a removal notice land if one would come: the drawer's check answers this fast."""
+    wait_for(lambda: False, "a notice to land", seconds=2, fail=False)
+
+
+def test_a_task_with_no_card_is_not_called_removed(board_at):
+    page, seed = board_at()
+    view = _view(seed, "ready")
+    page("click", f"#card-{view['short']}")
+    root = _drawer(page, view)
+
+    # The List draws a row for the task, not a card. Back and Forward each apply the address's
+    # whole state in one step, so a close that lands with the view's change is no removal.
+    page("click", "#view-switch-list")
+    wait_for(lambda: "view=list" in _fragment(page), "the List to show")
+    page("press", "Escape")
+    wait_for(lambda: not _there(page, root), "the drawer to close")
+    page("back")
+    _drawer(page, view)
+    page("forward")
+    wait_for(lambda: not _there(page, root), "the drawer to close with the view")
+    _beat_notice(page)
+    assert "removed" not in _text(page, "toasts")
+
+    # A folded column draws no card for its task: the Done column folds what closed over a week
+    # ago. Opening it from the address and closing is no removal either.
+    repo = seed.repos[1]
+    bead = seed.task("done", 1)
+    repo.tracker.bd.beads[bead]["closed_at"] = "2020-01-01T00:00:00Z"
+    _refresh(repo)
+    page("click", "#view-switch-board")
+    done = _view(seed, "done", 1)
+    _dispatch(page, {"type": "openDrawer", "uid": done["uid"]})
+    folded = _drawer(page, done)
+    assert not _there(page, f"card-{done['short']}"), "the done task's card is folded away"
+    page("press", "Escape")
+    wait_for(lambda: not _there(page, folded), "the folded task's drawer to close")
+    _beat_notice(page)
+    assert "removed" not in _text(page, "toasts")
+
+    # Nor is a filter that hides it a removal: Back applies the filter and the close in one step.
+    _dispatch(page, {"type": "openDrawer", "uid": view["uid"]})
+    _drawer(page, view)
+    page("press", "Escape")
+    wait_for(lambda: not _there(page, root), "the drawer to close")
+    _dispatch(page, {"type": "setFilter", "field": "state", "value": "done"})
+    wait_for(lambda: "state=done" in _fragment(page), "the filter to reach the address")
+    page("forward")
+    _drawer(page, view)
+    page("back")
+    wait_for(lambda: not _there(page, root), "the filter and the close to land together")
+    _beat_notice(page)
+    assert "removed" not in _text(page, "toasts")
+
+
+def test_the_open_drawer_follows_a_live_change(board_at):
+    page, seed = board_at()
+    page("set", "viewport", "900", "420")
+    view = _view(seed, "ready")
+    page("click", f"#card-{view['short']}")
+    root = _drawer(page, view)
+    wait_for(lambda: "No history" in _text(page, f"{root}-history"), "the detail to land")
+    repo = seed.repos[0]
+    bead = seed.task("ready")
+    repo.tracker.bd.beads[bead]["description"] = "A description the live change brings."
+    # The status change is what the event stream carries; the refetch it causes brings the
+    # description and the history the change left.
+    _js(page, "document.querySelector('.board-drawer').scrollTop = 99999")
+    down = _js(page, "document.querySelector('.board-drawer').scrollTop")
+    assert down > 0, "the drawer scrolled before the live change"
+    assert repo.tracker.bd.run(["bd", "update", bead, "--status", "in_progress"]) == 0
+    _refresh(repo)
+    wait_for(
+        lambda: "live change" in _text(page, f"{root}-description"),
+        "the description to follow the live change",
+    )
+    assert "in_progress" in _text(page, f"{root}-history")
+    # The reading place was not lost to the new answer: the old detail stayed while it fetched, so
+    # the scroll never snapped back to the top.
+    assert _js(page, "document.querySelector('.board-drawer').scrollTop") > 0
+
+
+def test_long_words_and_wide_tables_stay_inside_the_drawer(board_at):
+    page, seed = board_at()
+    repo = seed.repos[0]
+    bead = seed.task("ready")
+    word = "unbrokenword" * 17  # over 200 characters with no space to wrap at
+    repo.tracker.bd.beads[bead]["title"] = f"A title with {word} in it"
+    header = "| " + " | ".join(f"Column {i}" for i in range(12)) + " |"
+    divider = "|" + "|".join(" --- " for _ in range(12)) + "|"
+    line = "| " + " | ".join(f"cell {i} text" for i in range(12)) + " |"
+    repo.tracker.bd.beads[bead]["description"] = "\n".join((header, divider, line, line))
+    _refresh(repo)
+    view = _view(seed, "ready")
+    page("click", f"#card-{view['short']}")
+    root = _drawer(page, view)
+    part = f"{root}-description"
+    wait_for(
+        lambda: _js(page, f"!!document.querySelector({json.dumps('#' + part + ' table')})"),
+        "the table to render",
+    )
+    drawer = "document.querySelector('.board-drawer')"
+    title = f"document.querySelector({json.dumps('#' + root + '-head .drawer-title')})"
+    table = f"document.querySelector({json.dumps('#' + part + ' table')})"
+    for width in ("1280", "375"):
+        page("set", "viewport", width, "700")
+        wait_for(lambda: _js(page, f"{title}.scrollWidth") > 0, "the drawer to settle")
+        past = _js(page, f"{drawer}.scrollWidth - {drawer}.clientWidth")
+        assert past <= 0, f"at {width} the drawer scrolls sideways by {past}px"
+        over = _js(page, f"{title}.scrollWidth - {title}.clientWidth")
+        assert over <= 0, f"at {width} the title overflows by {over}px"
+        # The table keeps its columns: its own box holds the overflow, so the drawer never has to.
+        inside = _js(page, f"{table}.scrollWidth - {table}.clientWidth")
+        assert inside > 0, f"at {width} the table does not scroll inside its own box"
+
+
+def test_modified_arrows_do_not_move_and_esc_returns_to_the_last_card(board_at):
+    page, _seed = board_at("state=todo")
+    tasks = [view for view in _tasks() if view["column"] == "todo"]
+    first, second, third = tasks[0], tasks[1], tasks[2]
+    page("click", f"#card-{first['short']}")
+    _drawer(page, first)
+    # A move is the plain key alone: a press with a modifier is the browser's, not the drawer's.
+    for press in (
+        "{key: 'ArrowDown', metaKey: true}",
+        "{key: 'ArrowDown', altKey: true}",
+        "{key: 'ArrowDown', shiftKey: true}",
+        "{key: 'j', ctrlKey: true}",
+    ):
+        _js(page, f"document.dispatchEvent(new KeyboardEvent('keydown', {press}))")
+    _beat(page)
+    assert _state(page, "state.drawer?.uid") == first["uid"]
+    page("press", "ArrowDown")
+    _drawer(page, second)
+    page("press", "ArrowDown")
+    _drawer(page, third)
+    page("press", "Escape")
+    wait_for(
+        lambda: _js(page, f"document.activeElement?.id === {json.dumps('card-' + third['short'])}"),
+        "focus to return to the last task's card",
+    )
+
+
+def test_the_chip_reads_and_close_is_large_enough(board_at, held_task_json):
+    page, seed = board_at()
+    # While the detail is held, the loading lines say they are a status.
+    ticketed = next(view for view in _tasks() if view["ticket"])
+    _dispatch(page, {"type": "openDrawer", "uid": ticketed["uid"]})
+    root = _drawer(page, ticketed)
+    assert _js(
+        page, f"document.getElementById({root!r}).querySelectorAll('p[role=status]').length"
+    ) == 3, "the description, ticket and history loading lines are status lines"
+    held_task_json()
+    wait_for(lambda: _state(page, "state.detail !== null"), "the detail to land")
+
+    # Every state's label reads at 4.5:1 against the page's ground, in each theme.
+    states = [
+        *(_view(seed, name, 0) for name in ("ready", "waiting", "held", "working", "needs_you", "starting")),
+        *(_view(seed, name, 1) for name in ("done", "cancelled", "failed", "stopped", "in_review")),
+    ]
+    for media in ("dark", "light"):
+        page("set", "media", media)
+        for view in states:
+            _dispatch(page, {"type": "openDrawer", "uid": view["uid"]})
+            _drawer(page, view)
+            fg, bg = _ground(page, f"#drawer-{view['short']}-head .drawer-chip")
+            ratio = _contrast(fg, bg)
+            assert ratio >= 4.5, f"{view['state']}'s chip label is {ratio:.2f}:1 in {media}"
+
+    # Close is a full touch target on a phone.
+    page("set", "viewport", "375", "700")
+    view = _view(seed, "ready")
+    _dispatch(page, {"type": "openDrawer", "uid": view["uid"]})
+    root = _drawer(page, view)
+    size = _js(page, f"(r => [r.width, r.height])(document.getElementById({root + '-close'!r}).getBoundingClientRect())")
+    assert size[0] >= 44 and size[1] >= 44, f"Close is {size[0]}x{size[1]}px at 375px"
+
+    # A reload with the drawer open puts focus inside it again.
+    page("reload")
+    wait_for(lambda: _js(page, "!!window.__board"), "the board to load")
+    wait_for(
+        lambda: _js(page, f"document.getElementById({root!r})?.contains(document.activeElement)"),
+        "focus inside the drawer",
+    )
+
+
 def test_the_seed_holds_the_tasks_these_checks_need(seeded):
     seeded()
     tasks = _tasks()
@@ -455,3 +682,30 @@ def test_the_seed_holds_the_tasks_these_checks_need(seeded):
     assert len(working) >= 2, "the next-task scroll check needs two working tasks"
     assert any(view["ticket"] for view in tasks), "the ticket checks need a ticketed task"
     assert any(view["is_epic"] for view in tasks), "the off-order check needs an epic"
+
+
+def test_an_older_detail_cannot_replace_the_new_description(board_at):
+    page, seed = board_at()
+    view = _view(seed, "ready")
+    # Hold the first decoded response, not the connection: Chrome can serialize identical GETs.
+    _js(page, """(() => {
+        const json = Response.prototype.json;
+        Response.prototype.json = async function () {
+            const data = await json.call(this);
+            if (this.url.includes('/task.json?') && !window.releaseDetail) {
+                await new Promise(resolve => { window.releaseDetail = resolve; });
+            }
+            return data;
+        };
+    })()""")
+    page("click", f"#card-{view['short']}")
+    root = _drawer(page, view)
+    wait_for(lambda: _js(page, "!!window.releaseDetail"), "the first detail to arrive")
+    repo = seed.repos[0]
+    repo.tracker.bd.beads[view["id"]].update(description="Revised description")
+    assert repo.tracker.bd.run(["bd", "update", view["id"], "--status", "in_progress"]) == 0
+    _refresh(repo)
+    part = f"{root}-description"
+    wait_for(lambda: "Revised description" in _text(page, part), "the newer answer to arrive")
+    _js(page, "window.releaseDetail(); new Promise(done => requestAnimationFrame(() => requestAnimationFrame(done)))")
+    assert "Revised description" in _text(page, part)

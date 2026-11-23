@@ -1,0 +1,73 @@
+/* The List view: the virtualised table fills the view under the header. Its head stays while the
+   rows scroll, each row reads as one press, and the state mark borrows the drawer's colour map. */
+.list-view {
+  height: 100%;
+}
+#list-table {
+  width: 100%;
+  border-collapse: collapse;
+}
+#list-table th {
+  position: sticky;
+  top: 0;
+  padding: var(--space-1) var(--space-2);
+  border-bottom: 1px solid var(--line);
+  background: var(--bg);
+  color: var(--fg-soft);
+  font-weight: 600;
+  font-size: var(--type-small);
+  text-align: left;
+  white-space: nowrap;
+}
+#list-table td {
+  padding: var(--space-1) var(--space-2);
+  border-bottom: 1px solid var(--line);
+  white-space: nowrap;
+}
+.list-row {
+  cursor: pointer;
+}
+.list-row:hover td,
+.list-row:focus-visible td {
+  background: var(--bg-raised);
+}
+.list-row:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
+}
+.list-row[data-selected] td {
+  background: var(--bg-raised);
+}
+.list-id {
+  font-family: ui-monospace, monospace;
+  font-size: var(--type-small);
+}
+.list-title {
+  white-space: normal;
+}
+/* The state mark: a pill in the state's colour, the same map the drawer's chip reads. */
+.list-mark {
+  display: inline-block;
+  padding: 0 var(--space-2);
+  border: 1px solid var(--st, var(--line-strong));
+  border-radius: var(--radius-pill);
+  color: var(--st, var(--fg));
+  font-size: var(--type-small);
+  white-space: nowrap;
+}
+.list-mark[data-state="ready"] { --st: var(--st-ready); }
+.list-mark[data-state="starting"] { --st: var(--st-starting); }
+/* The quiet states' --st is --faint, under AA as text on the table's ground; --fg-soft holds
+   4.5:1 in both themes, as the board's summary label does. The pill's border keeps the state's hue. */
+.list-mark[data-state="waiting"],
+.list-mark[data-state="held"],
+.list-mark[data-state="cancelled"] { color: var(--fg-soft); }
+.list-mark[data-state="waiting"] { --st: var(--st-waiting); }
+.list-mark[data-state="held"] { --st: var(--st-held); }
+.list-mark[data-state="working"] { --st: var(--st-working); }
+.list-mark[data-state="needs_you"] { --st: var(--st-needs_you); }
+.list-mark[data-state="failed"] { --st: var(--st-failed); }
+.list-mark[data-state="stopped"] { --st: var(--st-stopped); }
+.list-mark[data-state="in_review"] { --st: var(--st-in_review); }
+.list-mark[data-state="done"] { --st: var(--st-done); }
+.list-mark[data-state="cancelled"] { --st: var(--st-cancelled); }

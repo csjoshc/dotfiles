@@ -1,5 +1,6 @@
-// What the board's views show, computed from the store's plain data. A pure module: it imports
-// nothing, changes no input, and takes the time as `now` (epoch milliseconds), so tests fix it.
+// What the board's views show, computed from the store's plain data. It changes no input and
+// takes the time as `now` (epoch milliseconds), so tests fix it.
+import { layout } from "./graph.js";
 
 /** The board's columns in order: the values of a task's `column`. */
 export const COLUMNS = ["todo", "working", "needs_you", "in_review", "done"];
@@ -151,25 +152,6 @@ export function needsYou(tasks) {
   return tasks.filter((task) => task.column === "needs_you").length;
 }
 
-/** How many steps come before each task: its longest chain of prerequisites among the tasks given. */
-function layers(tasks) {
-  const needs = new Map(tasks.map((task) => [task.uid, task.needs]));
-  const depth = new Map();
-  const path = new Set();
-  const walk = (uid) => {
-    if (!depth.has(uid)) {
-      // In a cycle the edge back counts as no step, so the walk ends (as the server's board.layers).
-      path.add(uid);
-      const before = needs.get(uid).filter((need) => needs.has(need) && !path.has(need));
-      depth.set(uid, Math.max(0, ...before.map((need) => walk(need) + 1)));
-      path.delete(uid);
-    }
-    return depth.get(uid);
-  };
-  for (const task of tasks) walk(task.uid);
-  return depth;
-}
-
 /**
  * The uids of the tasks given, in the order a view shows them, for the keys that step through tasks.
  * The board runs down each column, lane by lane when `group` is "epic"; the list runs by column,
@@ -181,8 +163,7 @@ export function order(view, group, tasks, epics, now) {
     const rank = (task) => COLUMNS.indexOf(task.column);
     shown = [...tasks].sort((a, b) => rank(a) - rank(b) || Date.parse(b.updated) - Date.parse(a.updated));
   } else if (view === "graph") {
-    const depth = layers(tasks);
-    shown = [...tasks].sort((a, b) => depth.get(a.uid) - depth.get(b.uid));
+    shown = layout(tasks).nodes.map((node) => node.task);
   } else {
     const groups = group === "epic" ? lanes(tasks, epics).map((lane) => lane.tasks) : [tasks];
     shown = groups.flatMap((cards) => columns(cards, now)).flatMap((column) => column.tasks);

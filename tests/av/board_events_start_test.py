@@ -182,3 +182,20 @@ def test_a_stopped_server_leaves_no_look_listener(monkeypatch: pytest.MonkeyPatc
     server.serve(serving=retired.set)  # started, and stopped the moment it serves
 
     assert act.hooks.LOOKED == before
+
+
+def test_reconnect_retries_an_unanswered_change(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
+    seed = build(tmp_path, monkeypatch)
+    _looks(seed, monkeypatch)
+    _board_page()
+    _settled(seed)
+    north = seed.repos[0]
+    bead = north.tracker.bd.create("Filed while offline")
+    board.refresh(north.project)
+    board_events.watched(north.project)
+
+    with monkeypatch.context() as away:
+        away.setattr(board, "collect", lambda *args, **kwargs: None)
+        board_events.snapshot()
+
+    assert f"{north.key}/{bead}" in {view["uid"] for view in board_events.snapshot()["tasks"]}

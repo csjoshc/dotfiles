@@ -60,6 +60,7 @@ def test_runtime_files_a_component_ships_or_runs_are_owned_by_it():
         assert (ROOT / rel).exists(), rel
         assert dt_core.owned_files([rel], by_id[cid]["owns"]), f"{cid} does not own {rel}"
 
+    assert_owned("av-runtime", "av/client/capture.js")
     conf = (ROOT / "wezterm/tmux/tmux.conf").read_text()
     wsl_run = set(re.findall(r'BOOTSTRAP_WSL/([\w.-]+)', conf))
     assert len(wsl_run) >= 5
