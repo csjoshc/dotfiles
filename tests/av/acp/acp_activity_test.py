@@ -123,15 +123,17 @@ def test_a_listener_gets_a_copy_and_a_long_message_is_cut_as_it_grows(scripted, 
     listen(lambda project, bead, entry: heard.append(entry))
 
     session = start(task, "WORK on it")
-    until("the turn's updates landed", lambda: len(heard) >= 6)
+    agent = acp._holding(session)
+    assert agent is not None
+    until("the turn's updates landed", lambda: agent._saying == "c" * 2000)
 
     tools = [entry for entry in heard if entry["kind"] == "tool"]
     assert len(tools) == 2
     assert tools[0]["tool"] == {"id": "t1", "kind": "", "status": "in_progress"}
     assert tools[1]["tool"] == {"id": "t1", "kind": "", "status": "completed"}
 
-    agent = acp._holding(session)
-    assert agent is not None and agent._saying == "c" * 2000
+    # The second and third chunks fall past the cap and leave the entry as it was: the listener is told of neither.
+    assert [entry["kind"] for entry in heard] == ["you", "tool", "tool", "agent"]
     assert heard[-1]["text"] == "a" * 2000
 
     fake.release()
@@ -198,6 +200,39 @@ def test_permission_asks_and_answers_are_activity(fake, task):
 
     entries = [entry for entry in activity(task) if entry["kind"] == "permission"]
     assert [entry["text"] for entry in entries] == ["Delete the build folder", "allowed"]
+
+
+def test_a_denial_is_logged_as_denied(fake, task):
+    # red-first: exempt the log already says this; nothing held a Deny apart from an Allow
+    session = start(task, "ASK before deleting")
+    until("the permission shows", lambda: (status(task) or {}).get("status") == "waiting")
+
+    request = status(task)["request"]
+    assert acp.answer(session, request["id"], request["deny"]) is None
+    until("the turn ends", lambda: (status(task) or {}).get("status") == "idle")
+
+    entries = [entry for entry in activity(task) if entry["kind"] == "permission"]
+    assert [entry["text"] for entry in entries] == ["Delete the build folder", "denied"]
+
+
+def test_a_request_its_turn_left_open_is_logged_as_withdrawn(fake, task):
+    # red-first: exempt the log already says this; nothing held the entry
+    start(task, "ABANDON the request")
+    until("the permission shows", lambda: (status(task) or {}).get("status") == "waiting")
+
+    fake.release()
+    until("the turn ends", lambda: (status(task) or {}).get("status") == "idle")
+
+    entries = [entry for entry in activity(task) if entry["kind"] == "permission"]
+    assert [entry["text"] for entry in entries] == ["Delete the build folder", "withdrawn"]
+
+
+def test_a_failed_turn_is_logged_with_its_cause(fake, task):
+    # red-first: exempt the log already says this; nothing held the entry
+    start(task, "FAIL at once")
+    until("the turn fails", lambda: (status(task) or {}).get("status") == "failed")
+
+    assert [entry["text"] for entry in activity(task) if entry["kind"] == "turn"] == ["failed: the model is overloaded"]
 
 
 def test_a_question_sent_as_soon_as_permission_is_granted_survives(scripted, task, monkeypatch):

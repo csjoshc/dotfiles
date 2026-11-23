@@ -54,7 +54,7 @@ def verdicts(tmp_path_factory: pytest.TempPathFactory) -> dict[str, str]:
     home = tmp_path_factory.mktemp("net")
     (home / ".cc-safety-net").mkdir()
     shutil.copy(POLICY, home / ".cc-safety-net/policy.json")
-    commands = [*BLOCKED, *ALLOWED, *WORKAROUNDS, *(p.values[0] for p in [*GAPS, *FALSE_BLOCKS])]
+    commands = [*BLOCKED, *ALLOWED, *WORKAROUNDS, *(str(p.values[0]) for p in [*GAPS, *FALSE_BLOCKS])]
 
     def judge(command: str) -> str:
         result = subprocess.run(["cc-safety-net", "explain", command], capture_output=True, text=True, timeout=60,

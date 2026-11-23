@@ -97,7 +97,7 @@ class Api(_Handler):
                 notices = deliver.handle_hook(
                     body.get("event", ""),
                     harness.check(body.get("harness")),
-                    body.get("session_id", ""),
+                    body.get("session_id") or "",  # a hook that names no session sends null
                     body.get("rex_block"),
                     body.get("cwd"),
                     body.get("pid"),
