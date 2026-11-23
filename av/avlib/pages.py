@@ -40,20 +40,19 @@ _STATE_COLOURS = {"ready": "blue", "starting": "cyan", "waiting": "faint", "held
 
 
 # The palette's colour for each ink a note's drawing may name (riddle/drawing.py), by the role
-# closest to the ink's name. They are the roles the shell's stylesheet gives its own variables
-# (`colour_variables`), and one more for `faint`.
+# closest to the ink's name: the roles behind the shell's own variables (`colour_variables`).
 _INKS = {
-    "ink": "text",  # the text colour, the pages' --fg
-    "graphite": "subtext0",  # a dimmer text, the pages' --dim
-    "faint": "overlay1",  # fainter than either text; no variable of the pages has it
-    "rule": "surface1",  # the line of a doc's tables and rules, the pages' --s1
-    "wash": "surface0",  # the surface under a doc's code, the pages' --s0
+    "ink": "fg",  # the text colour, the pages' --fg
+    "graphite": "fg_soft",  # a dimmer text, the pages' --dim
+    "faint": "faint",  # fainter than either text, the pages' --faint
+    "rule": "line_strong",  # the line of a doc's tables and rules, the pages' --s1
+    "wash": "line",  # the surface under a doc's code, the pages' --s0
 }
 
 
 def inks(theme: str) -> dict[str, str]:
-    """The five inks of a drawing as #rrggbb, in the palette's colours for `theme`: mocha for
-    "dark" and latte for "light". A drawing is served as an image, which reads no variable of the
+    """The five inks of a drawing as #rrggbb, in the palette's colours for `theme`: Night for
+    "dark" and Day for "light", as the pages are. A drawing is served as an image, which reads no variable of the
     page, so its colours are written into it. No other theme has inks: a KeyError."""
     dark, light = _palette()
     palette = {"dark": dark, "light": light}[theme]
