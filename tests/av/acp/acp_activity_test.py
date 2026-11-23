@@ -223,7 +223,7 @@ def test_a_question_sent_as_soon_as_permission_is_granted_survives(scripted, tas
         patch.setattr(agent, "_put", put_and_yield)
         assert acp.answer(session, request["id"], request["allow"]) is None
     fake.release()
-    until("the turn ends", lambda: status(task) == {"status": "idle"})
+    until("the turn ends", lambda: status(task) == {"status": "idle", "asks": True})
     assert acp.last_message(task["project"], task["bead"]) == "What next?"
 
 
