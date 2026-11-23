@@ -138,7 +138,7 @@ def prepare(profile: Profile, state: Path, here: str) -> None:
     write_config(state / "ssh_config", ssh_config(profile, host, state))
     if here == "windows":
         reset_windows_acl(state)
-    if here in {"mac", "windows", "wsl"}:
+    if here in {"mac", "linux", "windows", "wsl"}:
         include = WINDOWS_INCLUDE if here == "windows" else INCLUDE
         config = state.parent / "config"
         text = config.read_text(encoding="utf-8") if config.exists() else ""

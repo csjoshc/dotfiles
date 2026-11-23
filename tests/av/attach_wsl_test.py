@@ -64,7 +64,7 @@ def registry(monkeypatch):
     monkeypatch.setattr(launchers, "_run", kept)
     monkeypatch.setattr(machine, "kind", lambda: "wsl")
     monkeypatch.setattr(machine, "HELPER", "/home/josh/dotfiles/av/attach.py")
-    monkeypatch.delenv("WEZTERM_WSL_DISTRO", raising=False)
+    monkeypatch.delenv("WSL_DISTRO_NAME", raising=False)
     return kept
 
 
@@ -90,9 +90,9 @@ def test_wsl_install_writes_the_windows_handler(registry, setup, monkeypatch):
     assert registry.keys == {KEY: {"URL Protocol": ""}, COMMAND: {"": OURS}}
     assert setup("--check") == (0, ["ok"])
 
-    # A checkout whose path holds a blank is still one word, and the distro is the one WezTerm's config names.
+    # A checkout whose path holds a blank is still one word, and the distro is the one this runs in.
     monkeypatch.setattr(machine, "HELPER", "/home/josh/my dotfiles/av/attach.py")
-    monkeypatch.setenv("WEZTERM_WSL_DISTRO", "Debian")
+    monkeypatch.setenv("WSL_DISTRO_NAME", "Debian")
     assert setup("--install") == (0, ["ok"])
     assert registry.keys[COMMAND] == {"": 'wsl.exe -d Debian -e "/home/josh/my dotfiles/av/attach.py" --window "%1"'}
 
@@ -133,7 +133,7 @@ class Opened:
 def opened(monkeypatch):
     made = Opened()
     monkeypatch.setattr(launchers, "_run", made)
-    monkeypatch.delenv("WEZTERM_WSL_DISTRO", raising=False)
+    monkeypatch.delenv("WSL_DISTRO_NAME", raising=False)
     return made
 
 
@@ -160,7 +160,7 @@ def test_the_windows_launchers_build_their_argv(opened, monkeypatch):
             assert terminal[:9] == [TERMINAL, "new-tab", *tab]
             assert [os.fsdecode(bytes.fromhex(word.removeprefix("x"))) for word in terminal[9:]] == command
             assert not [word for word in terminal[1:] if not word or re.search(r'[\s";%\\]', word)]
-        monkeypatch.setenv("WEZTERM_WSL_DISTRO", "Debian")
+        monkeypatch.setenv("WSL_DISTRO_NAME", "Debian")
 
     # A terminal that did not open is an answer that says why.
     opened.fails = (1, "no such domain\n")

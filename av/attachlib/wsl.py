@@ -38,8 +38,10 @@ BECOME = "__import__('os').execvp((w:=[bytes.fromhex(a[1:])for(a)in(__import__('
 
 
 def _distro() -> str:
-    """The WSL distribution, by the rule of wezterm/lib/wsl.lua, whose WSL domain is named after it."""
-    return os.environ.get("WEZTERM_WSL_DISTRO") or "Ubuntu-24.04"
+    """The WSL distribution this runs in, as WSL names it to every process of it. WezTerm's WSL domain is
+    named after it (wezterm/lib/wsl.lua, which reads its own variable on the Windows side: that one never
+    reaches a process in WSL)."""
+    return os.environ.get("WSL_DISTRO_NAME") or "Ubuntu-24.04"
 
 
 def _newest(under: Path, place: str) -> str | None:
