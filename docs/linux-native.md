@@ -66,6 +66,25 @@ Rerun `dt remote` to reconnect.
 See [View pages from another machine](../skills/av/SKILL.md#view-pages-from-another-machine) for other hosts.
 `av board`'s merge button asks for the owner's passkey in a small window on `http://localhost:<shell port>`, which the tunnel forwards like the board itself.
 
+### Run av browser tests on the Pi
+
+Install the Playwright Chromium headless shell and its Linux runtime libraries once.
+The Markdown scenarios also need `cmark-gfm`.
+
+```sh
+uv run playwright install --with-deps --only-shell chromium
+```
+
+Run the board journeys while editing, then run the full browser file before publishing a browser change.
+Each pytest worker launches a browser, so use one worker on the Pi.
+
+```sh
+uv run pytest -q -p no:xdist tests/av/browser_test.py -k 'switching_boards or new_task_from or stale_confirmation'
+skills/shared/scripts/longrun.sh start av-browser --serial ubuntu-heavy:1 -- uv run pytest -q -p no:xdist tests/av/browser_test.py
+```
+
+The separate Beads contract test in `tests/av/bd_contract_test.py` checks the fake tracker used by the browser journeys against a recorded trace and the installed `bd`.
+
 ## Paseo over Tailscale
 
 Native Ubuntu bootstrap installs the headless Paseo CLI from npm into `~/.local/bin`.

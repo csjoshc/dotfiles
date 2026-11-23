@@ -414,6 +414,8 @@ Inspired by github.com/david-crespo/ah's doc/page slice, reimplemented in stdlib
 (av/); the differences and what was deliberately dropped are in `.agent-local/plan/av.md`.
 
 - Markdown rendering needs `cmark-gfm`: Brewfile on Mac, apt package lists on native Ubuntu and WSL.
+- For the av browser tests on Mac, run `uv run playwright install --only-shell chromium` from the checkout.
+  The tests need Playwright's matching Chromium headless shell, not the Chrome that `agent-browser` uses.
 - `av doc` and `av page` open the browser page and print its URL (`--in tab`, the default). `--in split`, `--in float` and `--in here` open nothing and fail with a one-line hint.
   - On the browser page, comments are drafted and sent together; the agent gets them as one message. "Send now" sends a single comment at once.
 - `av diff [<git diff args>]` renders `git diff` as a page under the repo's `.agent-local/av/` (`av diff main...`, `av diff -- --staged`); the same arguments rewrite the file, so an open page re-renders. Untracked files need `git add -N` first.
