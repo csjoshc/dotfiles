@@ -3,7 +3,7 @@
 import copy
 
 import pytest
-from avlib.riddle import drawing, thoughts
+from avlib.riddle import anchor, drawing, thoughts
 from riddle_thoughts_support import (
     CACHE,
     CALL,
@@ -78,6 +78,16 @@ def test_a_replys_drawing_is_stored_as_checked():
     said = file(thought(1, None, "", "open", riddles("First.")))
     assert thoughts.reply(said, 1, {"text": "Watch.", "sketch": drawn()}) == file(
         thought(1, None, "", "open", riddles("First."), riddles("Watch.", sketch=drawn(drawing.check(DRAWN)))))
+
+
+def test_an_unknown_sketch_kind_names_every_kind():
+    # A drawing is a sketch too, and the sentence an agent reads names it with the others.
+    every = "a sketch's kind must be one of chart, flow, compare, stack, drawing"
+    photo = {"kind": "photo", "src": "cache.png"}
+    said = file(thought(1, None, "", "open", riddles("First.")))
+    assert refusal(thoughts.say, said, {"text": "Look.", "sketch": photo}, None) == every
+    assert refusal(thoughts.reply, said, 1, {"text": "Look.", "sketch": photo}) == every
+    assert refusal(thoughts.kept, file(thought(1, None, "", "open", riddles("Look.", sketch=photo)))) == every
 
 
 # What `say` and `reply` both refuse in an answer.
@@ -319,6 +329,101 @@ def test_a_call_the_file_carries_is_still_checked():
     filed = thoughts.filed(thoughts.empty(), [call("chat", "r1", "Hello.")])
     assert refusal(thoughts.filed, filed, [call("reply", "r1", "Hello.", thought=7)]) == "no thought 7"
     assert refusal(thoughts.filed, filed, [call("draw", "r1", "Hello.")]) == QUOTED
+
+
+def test_a_turn_is_filed_with_the_places_found():
+    # The page sent the words loosely and the lines of another render. What is filed is what was found.
+    said = file(thought(1, CACHE.words, "12-14", "open", riddles("Who pays for a miss?")))
+    loose = {"quote": "P50 latency dropped from 180ms to 120ms", "lines": "8"}
+    turn = [call("challenge", "r1", "Riddle this", **loose), call("chat", "r2", "Hello.", **loose),
+            call("ask", "r3", "Why?", **loose), call("draw", "r4", "Draw it.", **loose),
+            call("reply", "r5", "p99 rose.", thought=1, **loose)]
+
+    def filed_as(quote, lines):
+        # A chat is on the whole note and a reply joins its thought, whatever was found for them.
+        return file(
+            thought(1, CACHE.words, "12-14", "open",
+                    riddles("Who pays for a miss?"), mine("p99 rose.", "r5", "reply", waiting=True)),
+            thought(2, quote, lines, "open", mine("Riddle this", "r1", "challenge", waiting=True)),
+            thought(3, None, "", "open", mine("Hello.", "r2", "chat", waiting=True)),
+            thought(4, quote, lines, "open", mine("Why?", "r3", "ask", waiting=True)),
+            thought(5, quote, lines, "open", mine("Draw it.", "r4", "draw", waiting=True)),
+        )
+
+    assert thoughts.filed(said, turn, [P50] * 5) == filed_as("p50 latency dropped from 180 ms to 120 ms", "9")
+    # With no place found, a call is filed with its own quote and lines, as it is with no `found` at all.
+    assert thoughts.filed(said, turn, [None] * 5) == filed_as(**loose)
+    assert thoughts.filed(said, turn) == filed_as(**loose)
+    mixed = thoughts.filed(said, turn, [None, P50, P50, None, P50])
+    assert [held["lines"] for held in mixed["thoughts"]] == ["12-14", "8", "", "9", "8"]
+
+    # Each call is checked as it came, its own lines too, though a place was found for it.
+    malformed = [{**turn[0], "lines": "nine"}, turn[1]]
+    assert refusal(thoughts.filed, said, malformed, [P50, None]) == f"a call's {LINES}"
+    # One entry for each call: another length is the caller's mistake, and no refusal.
+    for found in ([], [P50], [P50] * 6):
+        with pytest.raises(TypeError):
+            thoughts.filed(said, turn, found)
+
+
+def test_words_found_that_are_longer_than_a_quote_may_be_are_refused():
+    # The match is by letters, so the note's words for a quote at its cap may be longer: here, by their spaces.
+    quote, found = "p50" * 1_000, anchor.Found("9", " ".join(["p50"] * 1_000))
+    assert (len(quote), len(found.words)) == (3_000, 3_999)
+    long = "a thought's quote holds at most 3000 characters"
+    assert refusal(thoughts.say, thoughts.empty(), {"text": "Look.", "quote": quote}, found) == long
+    assert refusal(thoughts.filed, thoughts.empty(), [call("ask", "r1", "Why?", quote=quote)], [found]) == long
+
+
+def test_a_turn_lists_at_most_fifty_calls():
+    turn = [call("chat", f"r{number}", "Hello.") for number in range(1, 52)]
+    filed = thoughts.filed(thoughts.empty(), turn[:50])
+    assert [held["id"] for held in filed["thoughts"]] == list(range(1, 51))
+    assert refusal(thoughts.filed, thoughts.empty(), turn) == "a turn lists at most 50 calls"
+    # The cap is on what is sent: fifty of these the file carries, and the turn is still one call too many.
+    assert refusal(thoughts.filed, filed, turn) == "a turn lists at most 50 calls"
+
+
+# --- how long what is sent may be ----------------------------------------------------------------
+
+# A request at its cap. It waits in the file each row below starts from, so an act can name it.
+LONGEST = "\u00e9" * 64
+
+
+def asked():
+    return file(thought(1, P50.words, "9", "open", mine("Draw it.", LONGEST, "draw", waiting=True)))
+
+
+@pytest.mark.parametrize(("act", "most", "what"), rows([
+    ("an answer's text", lambda data, sent: thoughts.say(data, {"text": sent}, None)[0], 10_000, "an answer's text"),
+    ("a reply's text", lambda data, sent: thoughts.reply(data, 1, {"text": sent}), 10_000, "an answer's text"),
+    ("an answer's quote", lambda data, sent: thoughts.say(data, {"text": "Look.", "quote": sent}, P50)[0],
+     3_000, "an answer's quote"),
+    ("the quote of an answer to a request, which is not used",
+     lambda data, sent: thoughts.say(data, {"text": "Look.", "quote": sent}, None, request=LONGEST)[0],
+     3_000, "an answer's quote"),
+    ("the request of an answer", lambda data, sent: thoughts.say(data, {"text": "Look."}, None, request=sent)[0],
+     64, "a request"),
+    ("the request of a reply", lambda data, sent: thoughts.reply(data, 1, {"text": "Look."}, request=sent),
+     64, "a request"),
+    ("the request of nothing to add", thoughts.none, 64, "a request"),
+    ("a call's text", lambda data, sent: thoughts.filed(data, [call("chat", "r2", sent)]), 10_000, "a call's text"),
+    ("a call's quote", lambda data, sent: thoughts.filed(data, [call("ask", "r2", "Why?", quote=sent)]),
+     3_000, "a call's quote"),
+    ("the quote of a chat, which is not used",
+     lambda data, sent: thoughts.filed(data, [call("chat", "r2", "Hello.", quote=sent)]), 3_000, "a call's quote"),
+    # As long as the request that waits and another one: a call whose request the file carries is left out.
+    ("a call's request", lambda data, sent: thoughts.filed(data, [call("chat", f"r{sent[1:]}", "Hello.")]),
+     64, "a call's request"),
+]))
+def test_each_cap_holds_for_what_is_sent(act, most, what):
+    # In characters, not bytes: each of these is two bytes in the file.
+    data = asked()
+    stored = act(data, "\u00e9" * most)
+    assert stored != asked()
+    assert thoughts.kept(stored) == stored
+    assert refusal(act, data, "\u00e9" * (most + 1)) == f"{what} holds at most {most} characters"
+    assert data == asked()
 
 
 # --- text that cannot be written, and a number too large -----------------------------------------

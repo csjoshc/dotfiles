@@ -45,7 +45,7 @@ from avlib import (
     subjects,
     threads,
 )
-from avlib.routes import api, board_posts, common, frame, shell
+from avlib.routes import api, board_posts, common, frame, riddle, shell
 from avlib.routes.common import VERSION
 
 # --- watchers: doc mtime -> re-render; page dir mtime -> reload -------------------
@@ -94,7 +94,7 @@ def watch_loop() -> None:
                         _WATCHED[page_id] = mtime
                     elif _WATCHED[page_id] != mtime:
                         _WATCHED[page_id] = mtime
-                        deliver.publish(core.sign(page_id), "doc", {"html": render.render_markdown(path)})
+                        riddle.tell_doc(core.sign(page_id), path)
                 else:
                     mtime = _dir_mtime(path.parent)
                     if _WATCHED.get(page_id) is None:

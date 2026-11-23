@@ -31,7 +31,7 @@ BACKLOG = 64
 
 # The events a page is sent. Its client (client/shell.js) listens for each by name, and
 # tests/av/contract_test.py holds the two lists equal.
-EVENTS = ("thread", "doc", "reload")
+EVENTS = ("thread", "doc", "reload", "thoughts")
 
 
 def publish(signed: str, event: str, data: dict[str, Any]) -> None:
