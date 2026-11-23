@@ -331,6 +331,14 @@ export function mount(store, io) {
   // Input inside the box is the box's own: the shell and the other views hear none of it, so no
   // click or selection here is a comment, and no key here is a key of the page.
   for (const type of ["click", "mouseup", "mouseover"]) on(box, type, (event) => event.stopPropagation());
+  // A drag that starts in the box and is let go outside it, or crosses it, selects the box's own
+  // words with the doc's: the release is the box's too, and is stopped before the shell hears it.
+  page.addEventListener("mouseup", (event) => {
+    const selection = page.getSelection();
+    if (box.isConnected && selection !== null && !selection.isCollapsed && selection.getRangeAt(0).intersectsNode(box)) {
+      event.stopPropagation();
+    }
+  }, true);
   on(box, "keydown", (event) => {
     event.stopPropagation();
     const press = {

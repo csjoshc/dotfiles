@@ -73,3 +73,25 @@ def test_a_selection_inside_the_open_box_drafts_no_comment_and_one_outside_does(
     # The box is still open, its text untouched.
     assert page("is", "visible", "#av-edit-box")["visible"]
     assert page("get", "value", "#av-edit-field")["value"] == OLD
+
+
+def test_a_drag_from_the_box_head_into_the_doc_drafts_no_comment(doc, page):
+    wait_for(lambda: page("get", "count", "#av-edit")["count"] == 1, "the Edit toggle to mount")
+    page("click", "#av-edit")
+    wait_for(lambda: page("get", "attr", "#av-edit", "aria-pressed")["value"] == "true", "Edit to turn on")
+    page("click", ".av-doc p code")
+    wait_for(lambda: page("is", "visible", "#av-edit-box")["visible"], "the box to open")
+    comment_mode(page)
+
+    # The drag starts on the words of the box's head and is let go on a word of the doc below the
+    # box: the selection holds the box's own words, so the release is the box's and drafts nothing.
+    head = page("get", "box", "#av-edit-box .be-head")
+    strong = page("get", "box", ".av-doc strong")
+    drag(page, (head["x"] + 2, head["y"] + head["height"] / 2), (strong["x"] + strong["width"], strong["y"] + strong["height"] / 2))
+    assert stays_closed(page), "a drag from the box's head into the doc opened the comment box"
+
+    # A selection of the doc alone, after that, is still a comment.
+    page("click", ".av-doc h1")
+    drag(page, (strong["x"], strong["y"] + strong["height"] / 2), (strong["x"] + strong["width"], strong["y"] + strong["height"] / 2))
+    wait_for(lambda: box_is_open(page), "the comment box to open")
+    assert about(page) == "beta"
