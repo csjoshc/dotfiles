@@ -64,7 +64,7 @@ Open the exact URL the Pi prints, or check an AV board with `dt remote --check '
 The tunnel lasts until `dt remote --stop`, a connection loss, or shutdown.
 Rerun `dt remote` to reconnect.
 See [View pages from another machine](../skills/av/SKILL.md#view-pages-from-another-machine) for other hosts.
-`av board`'s merge button asks for the owner's passkey in a small window on `http://localhost:<shell port>`, which the tunnel forwards like the board itself.
+`av board`'s Merge dialog asks for the owner's passkey in a small window on `http://localhost:<shell port>`, which the tunnel forwards like the board itself.
 
 ### Run av browser tests on the Pi
 
