@@ -3,8 +3,8 @@
 Every request carries the bearer token and names the API port as its Host (`Api._guard`). A GET reads:
 the server's health and version, a thread's pending requests, the sessions of a block, the threads,
 and the statuses of a project's agents (acp). A POST opens a page for a subject, files a request, takes
-an agent's phases back, hears a harness hook, or sends a message (`Api._send`); what each does with a
-thread is in deliver.py.
+an agent's phases back, hears a harness hook, sends a message (`Api._send`), or does one act on a note's
+thoughts (riddle.py); what each of the others does with a thread is in deliver.py.
 """
 
 from __future__ import annotations
@@ -15,6 +15,7 @@ from pathlib import Path
 from typing import Any
 
 from avlib import acp, core, deliver, harness, registry
+from avlib.routes import riddle
 from avlib.routes.common import VERSION, _body, _Handler, _host_ok
 
 
@@ -107,6 +108,8 @@ class Api(_Handler):
                 return self._ok({"notices": notices})
             if parsed.path == "/api/send":
                 return self._ok(self._send(body))
+            if parsed.path == "/api/thought":
+                return self._ok(riddle.thought(body))
             return self._reject(404, "not found")
         except (KeyError, ValueError) as e:
             return self._reject(400, str(e))
