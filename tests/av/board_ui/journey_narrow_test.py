@@ -7,6 +7,7 @@ packages or the file skips."""
 
 import json
 import re
+from datetime import UTC, datetime, timedelta
 
 import pytest
 from avlib import act, views
@@ -70,12 +71,24 @@ def _measured(page, selector: str) -> dict:
     return box
 
 
+WEEK = timedelta(days=7)
+
+
+def _recent(view: dict) -> bool:
+    """Whether a done task's close is inside the week the unfolded Done column shows."""
+    return bool(view.get("closed")) and datetime.fromisoformat(view["closed"]) >= datetime.now(UTC) - WEEK
+
+
 def _loaded(page, tasks: list[dict]) -> None:
     """Wait for a card for every task that draws one: Done starts folded — open each folded head."""
     counts: dict[str, int] = {}
     for view in tasks:
         counts[view["column"]] = counts.get(view["column"], 0) + 1
-    want = sorted(f"card-{v['short']}" for v in tasks if counts[v["column"]] <= 100)
+    want = sorted(
+        f"card-{v['short']}"
+        for v in tasks
+        if counts[v["column"]] <= 100 and (v["column"] != "done" or _recent(v))
+    )
 
     def ready() -> bool:
         for fold in _js(

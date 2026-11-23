@@ -7,6 +7,7 @@ packages or the file skips."""
 
 import json
 import re
+from datetime import UTC, datetime, timedelta
 
 import board_seed
 import pytest
@@ -74,6 +75,14 @@ def _all_cards(tasks: list[dict]) -> list[str]:
     return sorted(f"card-{view['short']}" for view in tasks)
 
 
+WEEK = timedelta(days=7)
+
+
+def _recent(view: dict) -> bool:
+    """Whether a done task's close is inside the week the unfolded Done column shows."""
+    return bool(view.get("closed")) and datetime.fromisoformat(view["closed"]) >= datetime.now(UTC) - WEEK
+
+
 def _loaded(page, tasks: list[dict]) -> None:
     """Wait for a card for every task that draws one: Done starts folded — open each folded
     column head — and a column longer than the virtualising count draws only the cards in view,
@@ -81,7 +90,11 @@ def _loaded(page, tasks: list[dict]) -> None:
     counts: dict[str, int] = {}
     for view in tasks:
         counts[view["column"]] = counts.get(view["column"], 0) + 1
-    want = sorted(f"card-{v['short']}" for v in tasks if counts[v["column"]] <= 100)
+    want = sorted(
+        f"card-{v['short']}"
+        for v in tasks
+        if counts[v["column"]] <= 100 and (v["column"] != "done" or _recent(v))
+    )
 
     def ready() -> bool:
         for fold in _js(

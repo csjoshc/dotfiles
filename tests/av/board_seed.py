@@ -19,7 +19,7 @@ import sys
 import threading
 from collections.abc import Callable
 from dataclasses import dataclass
-from datetime import timedelta
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
 import pytest
@@ -112,6 +112,14 @@ def build(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, repos: int = 2, tasks
         _many(made[0], tasks)
     for index, repo in enumerate(made[1:], start=1):
         _seed_more(repo, index, seed, host, agents)
+    # The seed's closes land at the tracker's fixed NOW, which leaves the week the client's
+    # unfolded Done column shows — that window reads the browser's real clock — as the real days
+    # pass. Close them at the real now instead, before the refresh writes the page's snapshot.
+    recent = datetime.now(UTC).isoformat()
+    for repo in made:
+        for bead in repo.tracker.bd.beads.values():
+            if bead.get("closed_at"):
+                bead["closed_at"] = recent
     for repo in made:
         board.refresh(repo.project)
         registry.save_page(repo.key, str(board.page_path(repo.project)))
