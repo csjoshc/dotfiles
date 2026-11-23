@@ -435,8 +435,6 @@ def test_every_button_that_changes_something_says_what(board_at, seeded, subtest
                 assert summary and summary[1] and summary[1] != summary[0], summary
 
 
-@pytest.mark.xfail(strict=True, reason="gap: in av's comment mode a click still presses the board: the summary's Start posts"
-                   " a start, because the shell's pick listens on the body in the bubble phase, after the board's own handlers")
 def test_comment_mode_presses_nothing(board_at, seeded, posts):
     seed = seeded()
     ready, review = _view(seed.task("ready")), _view(seed.task("in_review", 1))

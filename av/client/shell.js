@@ -535,20 +535,26 @@ document.addEventListener("mouseup", (e) => {
 });
 
 if (doc) {
+  // On the board's page a click means the component it lands in — the card, the tool, the field —
+  // not the span or icon inside it: the named ancestor is the target. The page's elements are the
+  // only ones with ids, so `closest` stops there and never reaches the panel's or the box's.
+  const pointed = (target) => (doc === document.body ? target.closest?.("[id]") ?? target : target);
+  // In the capture phase, before any handler of the page: a click made to point follows no link and
+  // presses nothing of the page — a bubble listener would reach it only after the page's own did.
   doc.addEventListener("click", (e) => {
     if (!picking) return;
-    // A click on the shell's own chrome stays the panel's and the box's; one made to point follows
-    // no link and presses nothing of the page.
+    // A click on the shell's own chrome stays the panel's and the box's.
     if (chrome(e.target)) return;
     e.preventDefault();
-    const target = pickTarget(e.target, doc);
+    e.stopPropagation();
+    const target = pickTarget(pointed(e.target), doc);
     if (selecting || !target) return;
     const message = bridgeMessage({ type: "picked", ...readElement(target, NEVER_SHOWN, caps.element) }, caps);
     if (message) point(message, target, ...byThePointer(e));
-  });
+  }, true);
   doc.addEventListener("mouseover", (e) => {
     if (!picking) return;
-    const target = pickTarget(e.target, doc);
+    const target = pickTarget(pointed(e.target), doc);
     hovered = chrome(target) ? null : target;
     mark();
   });
