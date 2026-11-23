@@ -49,10 +49,15 @@
     border-left: 0;
     background: var(--bg);
   }
-  /* A finger's size for every press the window shows: 2.75rem is the 44 px a touch target keeps. */
+  /* A finger's size for every press the window shows: 2.75rem is the 44 px a touch target keeps;
+     the (i) marks keep the smaller 24 px the standard gives a pointable mark. */
   .board :is(button, [role="button"], select, input, .card, .tool, .col-fold) {
     min-width: 2.75rem;
     min-height: 2.75rem;
+  }
+  .board :is(.col-info, .action-info) {
+    min-width: 1.5rem;
+    min-height: 1.5rem;
   }
 }
 

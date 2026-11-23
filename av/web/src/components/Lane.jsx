@@ -67,7 +67,10 @@ function Column({ column, laneTasks, dispatch, chain, linked, selected, scrollPa
             window, where a box inside the scrolling view was cut at the view's edge. */}
         <Tooltip.Root>
           {/* A press leaves the tip up: the (i) does nothing else. */}
-          <Tooltip.Trigger className="col-info" id={`${colId}-info`} aria-label={TIPS[key]} closeOnClick={false}>
+          <Tooltip.Trigger
+            render={<span className="col-info" id={`${colId}-info`} aria-label={TIPS[key]} tabIndex={0} />}
+            closeOnClick={false}
+          >
             i
           </Tooltip.Trigger>
           <Tooltip.Portal>
