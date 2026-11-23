@@ -313,19 +313,23 @@ class Agent:
         except Exception as e:
             print(f"av: a listener for {self.bead} failed: {e!r}", flush=True)
 
-    def _logged_call(self, update: dict[str, Any]) -> dict[str, Any]:
+    def _logged_call(self, update: dict[str, Any]) -> dict[str, Any] | None:
         """The call's tool entry: a new one for `tool_call`; the same id's, updated in place, for
-        `tool_call_update` (or a new one when none is held), so an update adds nothing to the log."""
+        `tool_call_update` (or a new one when none is held), so an update adds nothing to the log. None
+        for an update that leaves the entry as it was (one that carries output alone), as for a message."""
         cid = update["toolCallId"]
         call = self.calls[cid]
         entry = None
         if update["sessionUpdate"] == "tool_call_update":
             entry = next((e for e in reversed(self.log)
                           if e.get("kind") == "tool" and isinstance(e.get("tool"), dict) and e["tool"].get("id") == cid), None)
+        before = None  # a new entry is told whatever it holds
         if entry is None:
             entry = _entry("tool")
             entry["tool"] = {"id": cid, "kind": "", "status": ""}
             self.log.append(entry)
+        else:
+            before = (entry["text"], dict(entry["tool"]))
         tool = entry["tool"]
         for name in ("kind", "status"):
             if isinstance(call.get(name), str):
@@ -333,21 +337,25 @@ class Agent:
         if isinstance(call.get("title"), str):
             entry["text"] = str(call["title"])[:ENTRY_CAP]
         self._spoken, self._saying = None, ""
-        return entry
+        return entry if (entry["text"], tool) != before else None
 
     def _logged_said(self, update: dict[str, Any]) -> dict[str, Any] | None:
         """The agent's message: consecutive chunks join into the one entry until another kind arrives,
-        and into `_saying`, the message the turn's end keeps."""
+        and into `_saying`, the message the turn's end keeps. None for a chunk that leaves the entry as
+        it was (an empty one, or any past `ENTRY_CAP`): the listener is told of no entry that did not change."""
         content = update.get("content")
         text = content.get("text") if isinstance(content, dict) and isinstance(content.get("text"), str) else None
         if text is None:
             return None  # a chunk without text says nothing
+        before = None  # a new entry is told whatever it holds
         if not self.log or self.log[-1] is not self._spoken:
             self._spoken = _entry("agent")
             self.log.append(self._spoken)
+        else:
+            before = self._spoken["text"]
         self._spoken["text"] = (self._spoken["text"] + text)[:ENTRY_CAP]
         self._saying = (self._saying + text)[-ENTRY_CAP:]
-        return self._spoken
+        return self._spoken if self._spoken["text"] != before else None
 
     def failure(self, answer: dict[str, Any]) -> str:
         """The cause an answer of the agent carries: how to sign in for auth_required, else its own words."""

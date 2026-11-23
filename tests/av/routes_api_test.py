@@ -247,6 +247,14 @@ def test_freebuff_session_binds_by_its_process_and_takes_requests_at_a_turn(serv
     assert json.loads(again)["notices"] == []
 
 
+def test_a_hook_that_names_no_session_leaves_no_row_its_end_cannot_remove(servers):
+    """A payload with no session id reaches the server as null, which is no session's name."""
+    hook = {"harness": "claude", "session_id": None, "pid": os.getpid()}
+    call(servers, "/api/hook", {"event": "UserPromptSubmit", **hook})
+    call(servers, "/api/hook", {"event": "SessionEnd", **hook})
+    assert registry.load()["sessions"] == {}
+
+
 def test_session_of_an_unknown_harness_is_refused(servers, tmp_path):
     subject = tmp_path / "doc.md"
     subject.write_text("x")
