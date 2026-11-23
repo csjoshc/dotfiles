@@ -1,5 +1,6 @@
 """Explicit installed pre-commit/gitleaks acceptance in the single repo."""
 import hashlib
+import importlib.util
 import os
 import shutil
 import subprocess
@@ -8,6 +9,10 @@ import unittest
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
+_spec = importlib.util.spec_from_file_location('impact', ROOT / 'skills/shared/scripts/impact.py')
+assert _spec and _spec.loader
+impact = importlib.util.module_from_spec(_spec)
+_spec.loader.exec_module(impact)
 
 
 class GitHooksLive(unittest.TestCase):
@@ -70,6 +75,65 @@ class GitHooksLive(unittest.TestCase):
                     git(repo, 'add', 'synthetic.txt')
                     git(repo, 'commit', '-qm', 'sanitized content')
                     self.assertEqual(git(repo, 'status', '--porcelain').stdout, '')
+
+    def test_dt_hooks_gates_a_push_and_still_runs_the_hook_that_was_there(self):
+        release = os.uname().release.lower()
+        if 'microsoft' in release or 'wsl' in release:
+            self.skipTest('dt hooks installs no pre-push hook in WSL: Git for Windows can share the hooks directory')
+        for command in ('pre-commit', 'gitleaks'):
+            self.assertIsNotNone(shutil.which(command), 'use the configured Linux or macOS environment')
+        with tempfile.TemporaryDirectory(prefix='bootstrap push acceptance ') as temporary:
+            root = Path(temporary)
+            home, origin, repo = root / 'home', root / 'origin.git', root / 'checkout'
+            home.mkdir()
+            env = {name: os.environ[name] for name in ('PATH', 'LANG') if name in os.environ}
+            env.update(HOME=str(home), PRE_COMMIT_HOME=str(root / 'pre-commit-cache'), LEGACY_LOG=str(root / 'legacy'),
+                       GIT_CONFIG_GLOBAL='/dev/null', GIT_CONFIG_NOSYSTEM='1')
+
+            def git(cwd, *args, check=True):
+                return subprocess.run(['git', '-C', str(cwd), *args], env=env,
+                                      text=True, capture_output=True, check=check, timeout=300)
+
+            # The hooks run this repo's own scripts, so the checkout is a copy of it with a remote of its own.
+            impact.copy_checkout(ROOT, repo)
+            git(root, 'init', '-q', '--bare', '-b', 'main', str(origin))
+            git(root, 'init', '-q', '-b', 'main', str(repo))
+            git(repo, 'config', 'user.name', 'Test')
+            git(repo, 'config', 'user.email', 'test@example.invalid')
+            git(repo, 'add', '-Af')
+            git(repo, 'commit', '-qm', 'main')
+            git(repo, 'remote', 'add', 'origin', str(origin))
+            git(repo, 'push', '-q', 'origin', 'main')
+            git(repo, 'switch', '-qc', 'change')
+            (repo / 'note.txt').write_text('a change with no test log\n')
+            git(repo, 'add', 'note.txt')
+            git(repo, 'commit', '-qm', 'change')
+            # A hook pre-commit did not write, as the branch guard of git/template/hooks/pre-push is.
+            guard = '#!/bin/sh\necho ran >> "$LEGACY_LOG"\n'
+            (repo / '.git/hooks/pre-push').write_text(guard)
+            (repo / '.git/hooks/pre-push').chmod(0o755)
+            installed = subprocess.run(['bash', str(repo / 'utils/lib/admin.sh'), 'hooks'], env=env, cwd=repo,
+                                       capture_output=True, text=True, timeout=60)
+            self.assertEqual(installed.returncode, 0, installed.stderr)
+
+            blocked = git(repo, 'push', 'origin', 'change', check=False)
+            self.assertNotEqual(blocked.returncode, 0, blocked.stdout + blocked.stderr)
+            self.assertIn('no finished `tests/run.sh --fast` log', blocked.stdout + blocked.stderr)
+            self.assertEqual(git(origin, 'branch', '--list', 'change').stdout, '')
+
+            # The valid fixture: a finished, passing longrun log of the fast run for the pushed tree.
+            logs = repo / '.agent-local/logs'
+            logs.mkdir(parents=True, exist_ok=True)
+            tree = git(repo, 'rev-parse', 'HEAD^{tree}').stdout.strip()
+            (logs / 'fast.log').write_text(f'state={tree}\nlongrun: fast in {repo}: tests/run.sh --fast \npass bootstrap 1s\n')
+            (logs / 'fast.log.exit').write_text('0\n')
+            passed = git(repo, 'push', 'origin', 'change', check=False)
+            self.assertEqual(passed.returncode, 0, passed.stdout + passed.stderr)
+            self.assertEqual(git(origin, 'rev-parse', 'change').stdout, git(repo, 'rev-parse', 'HEAD').stdout)
+
+            # pre-commit keeps the earlier hook beside its own and runs it first on every push.
+            self.assertEqual((repo / '.git/hooks/pre-push.legacy').read_text(), guard)
+            self.assertEqual((root / 'legacy').read_text(), 'ran\nran\n')
 
 
 if __name__ == '__main__':

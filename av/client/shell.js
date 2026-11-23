@@ -95,6 +95,9 @@ const note = (line) => {
   unfold();
 };
 
+// How long a turn waits for the server's answer. Past it the request is given up, so that no button
+// stays pending on a server that hangs.
+const SEND_TIMEOUT_MS = 30000;
 // Files one turn of requests, and says so in the panel when the server did not take it. `kept` is
 // where the user still has what they wrote. Resolves to whether the server took the turn.
 const file = async (requests, kept) => {
@@ -104,13 +107,20 @@ const file = async (requests, kept) => {
     const r = await fetch(`${base}/request`, {
       method: "POST", headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ requests }),
+      signal: AbortSignal.timeout(SEND_TIMEOUT_MS),
     });
     if (r.ok) return true;
     // A 4xx answer is a refusal, and its body is the server's reason. The same requests would be
     // refused again, so that line does not say to send again.
     const reason = r.status >= 400 && r.status < 500 ? (await r.text()).trim() : "";
     failed = reason ? `${reason}. ${kept}.` : `the server answered ${r.status}. ${kept}; send again.`;
-  } catch {
+  } catch (error) {
+    // The wait ran out. The server may hold the turn all the same, so the line does not say it was not sent.
+    if (error.name === "TimeoutError") {
+      say(`May not have been sent: the page server did not answer within ${SEND_TIMEOUT_MS / 1000} seconds. ${kept}. ` +
+        "Check the conversation before retrying: sending again can create a duplicate.");
+      return false;
+    }
     // fetch rejects when nothing answered at all
     failed = `the page server did not answer. ${kept}; send again.`;
   }
@@ -156,18 +166,44 @@ let lost = false;
 es.addEventListener("error", () => { lost = true; });
 es.addEventListener("open", () => { if (lost) location.reload(); });
 
+// Send is pending while its request is out: `aria-busy`, the hook .av-button's style reads (pages.py), and
+// words that say so, as its label and in the status line: a screen reader reads out a status line's new
+// words, and not a button's new name. No press and no Enter sends again until the answer, or until the wait
+// for one runs out (SEND_TIMEOUT_MS); not disabled, so focus stays on it.
+const sendButton = document.querySelector("#av-form .av-button");
+const sendLabel = sendButton.textContent;
+const SENDING = "Sending…";
+// The words wait this long: a send is answered in about 5 ms, and words set at once would show for a
+// frame at most, as a blink of a wider button, a narrower box and a line above them.
+const SAYS_AFTER_MS = 150;
 const send = async () => {
   const text = input.value.trim();
-  if (!text) return;
+  if (!text || sendButton.getAttribute("aria-busy") === "true") return;
   input.value = "";
-  if (await file([{ kind: "chat", text }], "Your message is back in its box")) return;
+  sendButton.setAttribute("aria-busy", "true");
+  const says = setTimeout(() => {
+    sendButton.textContent = SENDING;
+    // Progress neither opens a folded panel nor replaces a newer outcome from another action.
+    if (failedEl.hidden && noteEl.hidden) {
+      noteEl.textContent = SENDING;
+      noteEl.hidden = false;
+    }
+  }, SAYS_AFTER_MS);
+  const taken = await file([{ kind: "chat", text }], "Your message is back in its box");
+  clearTimeout(says);
+  sendButton.removeAttribute("aria-busy");
+  sendButton.textContent = sendLabel;
+  // The status line's words go with the send, unless something else was said there meanwhile. Where the
+  // send failed, the alert has taken the line's place already.
+  if (noteEl.textContent === SENDING) { noteEl.hidden = true; noteEl.textContent = ""; }
+  if (taken) return;
   // Ahead of whatever was typed while the request was out.
   input.value = input.value ? `${text}\n${input.value}` : text;
 };
 input.addEventListener("keydown", (e) => {
   if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); send(); }
 });
-document.querySelector("#av-form button").addEventListener("click", send);
+sendButton.addEventListener("click", send);
 
 // Comments on what the user points at: a passage with the text on each side of it, or an element
 // with what the page says of it, each value cut to its cap.
