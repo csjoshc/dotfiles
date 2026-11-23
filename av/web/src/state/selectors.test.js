@@ -115,18 +115,23 @@ describe("filterTasks", () => {
     }),
     task("p1", "dot-3", { title: "Rename the config file" }),
     task("p2", "app-1", { title: "Login page copy", epic: "tour", column: "needs_you", state: "needs_you" }),
+    task("p2", "app-2", {
+      title: "Review the settings pane", column: "in_review", state: "in_review",
+      request: { id: "r1", wants: "run a command" },
+    }),
   ];
   const pass = (filters, text = "") => uids(filterTasks(tasks, EPICS, REPOS, filters, parseQuery(text), NOW));
 
   it("keeps the tasks that pass every filter and every term", () => {
     expect(pass({ state: "", repo: "", epic: "", agent: "", time: "" })).toEqual(uids(tasks));
-    // The state filter is a column: it holds a failed task and one that waits for an answer.
-    expect(pass({ state: "needs_you" })).toEqual(["p1/dot-1", "p2/app-1"]);
+    // The state filter is a column: it holds a failed task, one that waits for an answer, and a
+    // task in review whose request stands open — the header counts it as waiting on the owner.
+    expect(pass({ state: "needs_you" })).toEqual(["p1/dot-1", "p2/app-1", "p2/app-2"]);
     expect(pass({ state: "needs_you", repo: "p1" })).toEqual(["p1/dot-1"]);
     expect(pass({ epic: "board" })).toEqual(["p1/dot-1", "p1/dot-2"]);
-    expect(pass({ epic: NONE })).toEqual(["p1/dot-3"]);
+    expect(pass({ epic: NONE })).toEqual(["p1/dot-3", "p2/app-2"]);
     expect(pass({ agent: "devin" })).toEqual(["p1/dot-2"]);
-    expect(pass({ agent: NONE })).toEqual(["p1/dot-3", "p2/app-1"]);
+    expect(pass({ agent: NONE })).toEqual(["p1/dot-3", "p2/app-1", "p2/app-2"]);
     expect(pass({ repo: "p2" }, "login")).toEqual(["p2/app-1"]);
   });
 

@@ -29,7 +29,9 @@ function within(task, time, now) {
 
 /** The values a task holds in each filter field. A filter passes the tasks that hold its value. */
 const FACETS = {
-  state: (task) => [task.column],
+  // A task whose request stands open waits on the owner wherever its column is: the Needs you
+  // filter holds it too, so the header's count names no task a press cannot show.
+  state: (task) => (task.request == null ? [task.column] : [...new Set([task.column, "needs_you"])]),
   repo: (task) => [task.repo],
   epic: (task) => [task.epic ?? NONE],
   agent: (task) => [task.agent?.harness ?? NONE],
