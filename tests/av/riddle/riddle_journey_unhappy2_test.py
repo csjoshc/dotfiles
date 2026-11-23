@@ -11,6 +11,7 @@ from unhappy_support import (
     BINARY,
     CARD,
     FIELD,
+    FILED,
     FULL,
     HOLD_ANSWER,
     MENU_OPEN,
@@ -108,8 +109,14 @@ def test_a_passage_at_the_cap_is_called_on_and_one_character_past_it_is_refused_
     riddle.note.write_text(f"{NOTE}\n{at_cap}\n\n{at_cap}s\n")
     opened(riddle)
     add(riddle, "A draft that waits")
-    # By the keys: End goes to the note's last block, which is one character too long, and Enter calls on it.
+    # By the keys. After the click on Add the note's keys are the page's own until Enter starts them:
+    # Enter opens the calls of the first block and Esc puts them away. Then End goes to the note's
+    # last block, which is one character too long, and Enter calls on it.
     riddle.js('document.querySelector(".av-doc").focus()')
+    riddle.page("press", "Enter")
+    riddle.wait(MENU_OPEN, "the calls of the first block")
+    riddle.page("press", "Escape")
+    riddle.wait(f"!({MENU_OPEN})", "the calls put away")
     riddle.page("press", "End")
     riddle.page("press", "Enter")
     riddle.wait(f'{STORE}.status === {json.dumps(QUOTE_OVER)}', "the page to say the passage is too long")
@@ -124,7 +131,7 @@ def test_a_passage_at_the_cap_is_called_on_and_one_character_past_it_is_refused_
     assert [thought["quote"] for thought in riddle.stored()["thoughts"]] == [None, at_cap]
 
 
-def test_the_fifty_first_draft_is_refused_in_words_and_goes_once_the_turn_is_sent(riddle):
+def test_a_fifty_first_draft_is_refused_in_words_said_to_be_left_out_once_the_fifty_are_sent_and_goes_with_the_next_send(riddle):
     opened(riddle)
     riddle.js(WATCH_POSTS)
     made = riddle.js(f"""(() => {{
@@ -142,14 +149,16 @@ def test_the_fifty_first_draft_is_refused_in_words_and_goes_once_the_turn_is_sen
     assert typed(riddle) == "The fifty-first" and len(listed(riddle)) == 50
     assert each(riddle, SEND, "part.textContent") == ["Send 50"]
 
-    # Send takes the fifty that fit and still says that the one refused found no room: it is in the field,
-    # and goes with the next press, which takes the alert with it.
+    # Send takes the fifty that fit. The list is then empty, so nothing says the turn is full any more: the
+    # status says what was sent and that the text in the field was left out. It goes with the next press.
+    left_out = f"{FILED.format(50)} The text in the field was left out: add it now."
     riddle.page("click", SEND)
-    sent(riddle, 50)
-    assert typed(riddle) == "The fifty-first" and listed(riddle) == [] and line(riddle, "alert") == FULL
+    riddle.wait(f"!{STORE}.sending && {STORE}.status === {json.dumps(left_out)}", "the turn of 50 to be answered")
+    assert typed(riddle) == "The fifty-first" and listed(riddle) == []
+    assert [line(riddle, "alert"), line(riddle, "status")] == ["", left_out]
     riddle.page("click", SEND)
     sent(riddle, 1)
-    assert line(riddle, "alert") == ""
+    assert line(riddle, "alert") == "" and typed(riddle) == ""
     texts = [f"Draft {number}" for number in range(1, 51)] + ["The fifty-first"]
     assert [text for _, text, _, _ in filed(riddle)] == texts
     assert [len(body["calls"]) for _, body in riddle.js("window.posts")] == [50, 1] and len(asked(riddle)) == 51

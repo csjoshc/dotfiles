@@ -120,6 +120,16 @@ describe("the help dialog", () => {
     expect(sections.length).toBeGreaterThan(0);
   });
 
+  it("names the keys of the note, of the field and of Send, and the bar's line for new thoughts", async () => {
+    const { user, help, getByRole } = drawn();
+    await user.click(help);
+
+    const said = getByRole("dialog", { name: TITLE }).textContent;
+    for (const named of ["Tab to the note", "arrow keys", "Enter for the calls", "Press / to go to the field", "Esc to go back", "Cmd or Ctrl with Enter sends", "“1 new thought”"]) {
+      expect(said).toContain(named);
+    }
+  });
+
   it("carries the classes its stylesheet places and styles it by", async () => {
     const { user, help, getByRole } = drawn();
     await user.click(help);

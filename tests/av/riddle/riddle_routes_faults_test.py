@@ -1,22 +1,27 @@
 """A note or a thoughts file the system will not read or write (routes/riddle.py): each route of the note's page
 and the agent's POST /api/thought answer a refusal of the kind `system`, in a sentence that names the file by
-its name and never by its path, and nothing is written, filed or told. The requests are sent to the in-process
+its name and never by its path, and nothing is written, filed or told. And a turn whose thread is read back
+without a request it just filed is answered and told all the same. The requests are sent to the in-process
 listeners (`servers`, in tests/av/conftest.py). The acts render with the real cmark-gfm and write files under
 tmp_path, so these are not pure."""
 
+import errno
+import json
 import os
 import queue
 import shutil
+import tempfile
 from collections.abc import Iterator
 from pathlib import Path
 from typing import Any
 
 import pytest
-from avlib import deliver, threads
+from avlib import deliver, pages, render, threads
 from avlib.riddle import acts
+from avlib.routes import riddle
 from riddle_acts_support import ASKS, SHOWN
 from riddle_image_routes_test import DRAWN, got
-from riddle_routes_test import PRESS, TURN, asked
+from riddle_routes_test import FIRST, PRESS, SECOND, TURN, WAITING, asked, shows
 from riddle_thought_api_test import post
 from server_support import show
 
@@ -25,6 +30,20 @@ pytestmark = pytest.mark.skipif(not shutil.which("cmark-gfm"), reason="missing: 
 not_root = pytest.mark.skipif(getattr(os, "geteuid", lambda: 1)() == 0, reason="root may read any file")
 
 SAYS = {"text": ASKS, "quote": SHOWN}
+
+
+@pytest.mark.parametrize("route", ["press", "drawing"])
+def test_a_missing_drawing_palette_is_not_a_refused_file_write(note, tmp_path, monkeypatch, route):
+    acts.say(note, DRAWN)
+    monkeypatch.setattr(pages, "_REPO", tmp_path)
+
+    with pytest.raises(FileNotFoundError):
+        if route == "press":
+            riddle.press(str(note), {"id": 1, "act": "dismiss"})
+        else:
+            riddle.get(str(note), "/drawing/1/0/1.dark.svg", "")
+    if route == "press":
+        assert acts.show(note)["thoughts"][0]["state"] == "dismissed"
 
 
 @pytest.fixture()
@@ -36,17 +55,22 @@ def its_page(servers, note) -> Iterator[tuple[int, str, queue.Queue]]:
     deliver.unsubscribe(signed, told)
 
 
-def refused(servers: int, signed: str, note: Path) -> dict[str, Any]:
-    """What each way into the note's thoughts answers, by its name: the page's turn, press and read, the
-    agent's say and show, and the page's export, whose refusal is its sentence as text under 409."""
+def rendered(servers: int, signed: str, note: Path) -> dict[str, Any]:
+    """What each way into the note's thoughts that renders the note answers, by its name: the page's turn,
+    press and read, and the agent's say and show."""
     return {
         "turn": asked(signed, "POST", "turn", TURN),
         "press": asked(signed, "POST", "thought", PRESS),
         "thoughts": asked(signed, "GET", "thoughts"),
         "say": (200, post(servers, note, "say", answer=SAYS)),
         "show": (200, post(servers, note, "show")),
-        "export": asked(signed, "GET", "export?thoughts=0"),
     }
+
+
+def refused(servers: int, signed: str, note: Path) -> dict[str, Any]:
+    """What each way into the note's thoughts answers, by its name: those, and the page's export, which
+    renders nothing and whose refusal is its sentence as text under 409."""
+    return rendered(servers, signed, note) | {"export": asked(signed, "GET", "export?thoughts=0")}
 
 
 def in_words(said: str) -> dict[str, Any]:
@@ -110,3 +134,80 @@ def test_a_thoughts_file_the_system_will_not_write_is_refused_in_words(note, its
     assert (read[0], read[1]["ok"], read[1]["thoughts"]) == (200, True, [])
     assert not note.with_name("launch.md.riddle.json").exists()
     assert threads.journal_path(str(note)).read_bytes() == b"" and list(told.queue) == []
+
+
+def test_a_render_the_system_will_not_start_is_said_of_no_file(note, its_page, monkeypatch):
+    servers, signed, told = its_page
+
+    def out_of_descriptors(raw: bytes) -> str:
+        raise OSError(errno.EMFILE, "Too many open files")  # as starting cmark-gfm fails with none left
+
+    monkeypatch.setattr(render, "render_bytes", out_of_descriptors)
+    answers = rendered(servers, signed, note)
+
+    # No file was read or written when it failed, on a read as on a write: the sentence names the note
+    # and what the system said, and says of no file that it cannot be read or written.
+    refusal = 200, {"ok": False, "kind": "system", "said": "launch.md: the system said: Too many open files"}
+    assert answers == dict.fromkeys(answers, refusal)
+    assert not note.with_name("launch.md.riddle.json").exists()
+    assert threads.journal_path(str(note)).read_bytes() == b"" and list(told.queue) == []
+
+
+def test_a_system_error_with_no_reason_of_the_systems_is_said_without_its_own_text(note, its_page, monkeypatch, tmp_path):
+    servers, signed, told = its_page
+
+    def bare(raw: bytes) -> str:
+        raise OSError(f"could not lock {note}")  # one argument: no reason of the system's, and its text holds a path
+
+    monkeypatch.setattr(render, "render_bytes", bare)
+    answers = rendered(servers, signed, note)
+
+    assert answers == dict.fromkeys(answers, (200, {"ok": False, "kind": "system", "said": "launch.md: a system error"}))
+    assert str(tmp_path) not in json.dumps(answers)
+    assert threads.journal_path(str(note)).read_bytes() == b"" and list(told.queue) == []
+
+
+@pytest.mark.parametrize(
+    "error, why",
+    [(OSError(errno.ENOSPC, "No space left on device"), "No space left on device"), (OSError("no room under /a/whole/path"), "a system error")],
+    ids=["no-file-named", "no-reason-of-the-systems"],
+)
+def test_an_error_out_of_the_thoughts_files_write_is_said_of_that_file(error, why, note, its_page, monkeypatch):
+    servers, signed, told = its_page
+
+    def fails(*args: Any, **named: Any) -> Any:
+        raise error
+
+    # The store makes the new file beside the note first: the write fails there, with no file named.
+    monkeypatch.setattr(tempfile, "mkstemp", fails)
+    answers = [asked(signed, "POST", "turn", TURN), (200, post(servers, note, "say", answer=SAYS))]
+
+    refusal = 200, {"ok": False, "kind": "system", "said": f"launch.md.riddle.json cannot be written: {why}"}
+    assert answers == [refusal, refusal]
+    assert not note.with_name("launch.md.riddle.json").exists()
+    assert threads.journal_path(str(note)).read_bytes() == b"" and list(told.queue) == []
+
+
+def test_a_turn_whose_thread_is_read_back_without_its_request_is_answered_and_told(note, its_page, monkeypatch):
+    servers, signed, told = its_page
+    filing = deliver.submit_requests
+
+    def torn(subject: str, items: list[dict[str, Any]]) -> dict[str, Any]:
+        """Files the turn, then the line of its first request is cut short in the journal: what a second
+        server that writes during a restart can leave. A read skips such a line."""
+        filed = filing(subject, items)
+        journal = threads.journal_path(subject)
+        first, rest = journal.read_bytes().split(b"\n", 1)
+        journal.write_bytes(first[: len(first) // 2] + b"\n" + rest)
+        return filed
+
+    monkeypatch.setattr(deliver, "submit_requests", torn)
+    status, answer = asked(signed, "POST", "turn", TURN)
+
+    # The thoughts were written by then: the turn is answered, with each request as the delivery filed it
+    # where the thread no longer has it, and the page is told its thoughts.
+    held = [{"id": sent, "kind": "riddle", "status": "held"} for sent in (FIRST, SECOND)]
+    assert status == 200, answer
+    assert (answer["ok"], answer["requests"], answer["thoughts"]) == (True, held, shows(*WAITING))
+    assert list(told.queue)[-1] == ("thoughts", {"thoughts": answer["thoughts"], "rev": answer["rev"]})
+    assert list(threads.Thread(str(note)).requests) == [SECOND]

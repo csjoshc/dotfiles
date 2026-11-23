@@ -32,6 +32,10 @@ Follow [View pages from another machine](#view-pages-from-another-machine) in pl
    Claude Code, Codex, omp and opencode sessions get each request as a message of its own, which starts a turn.
    A Devin or Freebuff session gets them with the user's next message, so ask the user to send any message in this pane once they have commented.
 
+On a markdown doc, press `e` or choose **Edit**, then click a block or tab to it and press Enter.
+**Save** writes the block to the file; **Cancel** lets you discard the draft.
+If the block changed on disk, compare the two texts before choosing which to keep.
+
 Every page has a light/dark toggle at the top of the panel; with no choice made the page follows the system.
 The choice is one for every page: the av server keeps it, so a doc, an HTML page and the board all open in it, and a page that is already open takes it at its next load.
 The button at the panel's top left folds it to a rail, and its left edge drags to set its width; a window under 720px wide opens with the panel folded, and `c` still starts a comment there.
@@ -315,7 +319,7 @@ The user drafts comments and sends them together, so expect several requests in 
 
 ## Limits
 
-Known limits, an app's first and then a file's.
+Known limits: an app's first, then a file's, then those of a markdown doc edited from its page.
 When one applies, tell the user which.
 
 - An app on `https` or on another machine opens without comments.
@@ -330,3 +334,8 @@ When one applies, tell the user which.
 - An HTML page cannot show an HTML file of its own directory in an `iframe`.
 - A file beside an HTML page is at `<name>`.
 - A file beside a markdown doc is at `asset/<name>`: `![chart](chart.png)` shows a broken image and `![chart](asset/chart.png)` works.
+- A doc page's URL can write its file: whoever holds the URL can change that markdown file through the page.
+- A save from the page keeps the file's byte-order mark, its final newline or the lack of one, its line endings and its mode.
+- A save writes a new file over the old one, so the file gets a new inode: a hard link elsewhere keeps the old bytes, the owner becomes the server's user, and extended attributes are not carried over.
+- Before the first save of a file in a server run, its bytes are copied to `backups/` in av's state directory (`~/.local/state/av`): one copy a file, deleted once it is older than 30 days, and no page shows it.
+- The page's VS Code link names a path on the server's machine: on a page viewed from another machine, the viewer's own VS Code is asked for that path and opens no file of the server's.

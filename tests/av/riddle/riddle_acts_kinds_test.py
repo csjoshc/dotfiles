@@ -369,9 +369,9 @@ def searched(monkeypatch):
     """Each quote `anchor.find` was asked for, in order: the real function, with its calls kept."""
     find, quotes = anchor.find, []
 
-    def kept(blocks, quote, lines=""):
+    def kept(blocks, quote, *where):
         quotes.append(quote)
-        return find(blocks, quote, lines)
+        return find(blocks, quote, *where)
 
     monkeypatch.setattr(anchor, "find", kept)
     return quotes

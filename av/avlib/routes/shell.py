@@ -2,10 +2,10 @@
 
 A URL under /p/<signed id> is a capability for that page's thread alone, and answers under the page's
 own host only (`Page._subject`): 127.0.0.1 for a markdown doc, the page's hostname for an HTML page or
-an app. Under `localhost` the listener answers the passkey window's two routes and nothing else
-(`Page._passkey`, passkey.py). A GET is the shell page, a file beside the page's file, a client file
-or the event stream. The shell also serves riddle notes and the board client.
-POSTs come from the page's own shell. The board API is limited to its own page.
+an app. A doc's URL also grants access to read and edit the file through doc_edit.py.
+The page GETs serve the shell, client assets, source, events and riddle data. POSTs are accepted
+from the page's own shell only and cover requests, board actions, edits, riddle and theme.
+The board API is limited to its own page.
 """
 
 from __future__ import annotations
@@ -18,7 +18,7 @@ from pathlib import Path
 from typing import Any
 
 from avlib import act, content, core, deliver, pages, passkey, registry, render, subjects
-from avlib.routes import board_api, board_events, board_repos, board_web, common, riddle, riddle_web
+from avlib.routes import board_api, board_events, board_repos, board_web, common, doc_edit, riddle, riddle_web
 from avlib.routes.board_posts import (
     _changes,
     _create,
@@ -53,6 +53,7 @@ _POSTS: dict[str, Callable[[str, dict[str, Any]], dict[str, Any]]] = {
     "/pull": _pull,
     "/register": _register,
     "/reply": _reply,
+    "/save": doc_edit.save,
     "/start-plan": lambda row, body: _plan(row, body, act.start_plan),
     "/theme": lambda row, body: _choose(body),
     "/thought": riddle.press,
@@ -71,11 +72,8 @@ _BOARD_GETS: dict[str, Callable[[Page, str, str, str], None]] = {
 
 def _filed(subject: str, body: dict[str, Any]) -> dict[str, Any]:
     """The thread after what a page's shell posts to /request is filed: one request, or a list under
-    `requests`. A riddle call is not filed here: a note's turn files it (riddle.turn), after writing the
-    thought it waits in, and one filed here would wait in no thought."""
-    asked = body["requests"] if isinstance(body.get("requests"), list) else [body]
-    if any(isinstance(one, dict) and one.get("kind") == "riddle" for one in asked):
-        raise ValueError("a riddle call is filed by a note's turn")
+    `requests`. A riddle call is not filed here: a note's turn alone files one (riddle.no_call)."""
+    riddle.no_call(body["requests"] if isinstance(body.get("requests"), list) else [body])
     if "requests" in body:
         return deliver.submit_requests(subject, body["requests"])
     return deliver.submit_request(subject, body["kind"], body["text"], body.get("args"), body.get("replyTo"))
@@ -97,20 +95,13 @@ def _doc(path: Path, signed: str, chat: bool) -> str:
     page of: its `doc` event brings the text and the layout as they are, and the client loads a page of the
     other layout again.
 
-    The build's manifest is a file anyone can edit. One whose entry cannot be read, or cannot be made the
-    page's tags, never ends the note's page: the page is made with no client, as with no build."""
+    The build's manifest is a file anyone can edit. One the page's tags cannot be made of is no entry
+    (riddle_web.entry), so it never ends the note's page: the page is made with no client, as with no
+    build. Any other error of page making is av's own and leaves as itself: a page that said "not built"
+    would hide it."""
     noted = riddle._layout(path.read_bytes()) == "riddle"
-    body = render.render_markdown(path)
-
-    def page(client: dict | None) -> str:
-        return pages.doc_page(path.name, body, signed, chat, theme(), riddle=noted, client=client)
-
-    if noted:
-        try:
-            return page(riddle_web.entry())
-        except Exception:  # whatever a manifest no build wrote makes of the entry or of its tags
-            pass
-    return page(None)
+    client = riddle_web.entry() if noted else None
+    return pages.doc_page(path.name, render.render_markdown(path), signed, chat, theme(), riddle=noted, client=client)
 
 
 class Page(_Handler):
@@ -214,6 +205,8 @@ class Page(_Handler):
             return entry(self, signed, row, rest)
         if kind in _CLIENTS:
             return self._asset(_CLIENTS[kind](rel))
+        if rest == "/source":
+            return self._source(row)
         if rest in ("", "/"):
             # The board's page answers for itself before any shell is drawn; on every other page, and
             # on its own until it does, the shell below is drawn as it is today.
@@ -244,8 +237,27 @@ class Page(_Handler):
         except (OSError, RuntimeError, ValueError) as e:
             return self._reject(500, str(e))
 
+    def _source(self, row: str) -> None:
+        """GET /source: a markdown doc's text and revision, for its page's own shell alone. A GET to its own
+        origin carries no Origin and no JSON body for _from_its_shell to read, so what the browser says of
+        the request is the check: a page of another origin cannot ask as this one. No header of the answer
+        lets one read it."""
+        if self.headers.get("Sec-Fetch-Site") != "same-origin":
+            return self._reject(403, "only the page's own shell reads its source")
+        try:
+            answer = doc_edit.source(row)
+        except ValueError as e:
+            return self._reject(404, str(e))
+        self.send_response(200)
+        self.send_header("Content-Type", "application/json")
+        self.end_headers()
+        self.wfile.write(json.dumps(answer).encode())
+
     def _doc(self, path: Path, signed: str, chat: bool, rest: str) -> None:
         """Serve the note at a directory URL so its relative drawing addresses work."""
+        if riddle._layout(path.read_bytes()) != "riddle":
+            shown, rev = doc_edit.drawn(path)
+            return self._html(pages.doc_page(path.name, shown["html"], signed, chat, theme(), rev=rev))
         if not rest:
             _, separator, query = self.path.partition("?")
             self.send_response(302)

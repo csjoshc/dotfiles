@@ -65,6 +65,19 @@ def test_a_call_is_checked_as_it_came(note, one_render, lines, wrong):
     assert names(note.parent) == ["launch.md"]
 
 
+@pytest.mark.parametrize(("prefix", "wrong"), [
+    pytest.param(12, "a call's prefix must be text", id="a number"),
+    pytest.param(["The new search is "], "a call's prefix must be text", id="a list"),
+    pytest.param("x" * 61, "a call's prefix holds at most 60 characters", id="a character too many"),
+    pytest.param(LONE, UNWRITTEN, id="a lone surrogate"),
+])
+def test_the_text_before_a_calls_quote_is_checked_as_it_came(note, one_render, prefix, wrong):
+    # The quote is looked for with whatever came as the text before it, and the turn is refused all the same.
+    turn = [call("ask", "r1", "Which one?", quote=SHOWN, lines="8", prefix=prefix)]
+    assert refusal(acts.file_turn, note, turn) == f"launch.md: {wrong}"
+    assert names(note.parent) == ["launch.md"]
+
+
 def test_a_matched_quote_is_checked_before_its_text_is_replaced(note):
     turn = [call("ask", "r1", "Which one?", quote=f"{SHOWN}{LONE}", lines="8")]
     assert refusal(acts.file_turn, note, turn) == f"launch.md: {UNWRITTEN}"
@@ -168,10 +181,10 @@ def test_a_quote_is_looked_for_before_the_note_is_locked(note, monkeypatch, act,
     # While this quote is being matched, an unquoted write on the same note can finish.
     find = anchor.find
     with ThreadPoolExecutor(max_workers=1) as worker:
-        def slow_find(blocks, quote, lines=""):
+        def slow_find(*asked):
             monkeypatch.setattr(anchor, "find", find)
             worker.submit(acts.say, note, {"text": "Another writer's."}).result(timeout=5)
-            return find(blocks, quote, lines)
+            return find(*asked)
 
         monkeypatch.setattr(anchor, "find", slow_find)
         answered = act(note, *args)

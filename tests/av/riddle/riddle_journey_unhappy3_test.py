@@ -227,7 +227,6 @@ def test_a_passage_of_emoji_alone_is_marked_and_its_card_does_not_say_the_words_
     assert riddle.js(MARKED % (json.dumps("👍🏿"), 1)) is not None
 
 
-@pytest.mark.xfail(strict=True, reason="bug: words that stand twice in a paragraph are marked at their first place though the owner selected the second; the mark should be on the words selected")
 def test_words_that_stand_twice_in_a_paragraph_are_marked_where_the_owner_selected_them(riddle):
     opened(riddle)
     select(riddle, "per", after="per query or ")

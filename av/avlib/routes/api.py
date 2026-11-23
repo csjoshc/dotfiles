@@ -108,6 +108,7 @@ class Api(_Handler):
                     )
                 )
             if parsed.path == "/api/request":
+                riddle.no_call([body])  # as a page's own post is asked (shell._filed)
                 return self._ok(
                     deliver.submit_request(deliver.thread_of(body), body["kind"], body["text"], body.get("args"), body.get("replyTo"))
                 )

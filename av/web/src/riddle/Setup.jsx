@@ -89,8 +89,8 @@ function Export() {
     const written = write(asked);
     const answer = await asked;
     if (!answer.ok) {
-      // A refusal that came with no sentence still has to say something.
-      store.send({ type: "press-refused", said: answer.said || words.unanswered() });
+      // A refusal that came with no sentence still has to say something: what is true of a copy.
+      store.send({ type: "press-refused", said: answer.said || words.copyUnanswered() });
       return;
     }
     store.send({ type: "say", status: (await written) ? COPIED : NOT_COPIED });
