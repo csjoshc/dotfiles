@@ -54,7 +54,9 @@ export function api(base, fetch) {
       try {
         const answer = await fetch(`${base}/export?thoughts=${withThoughts ? 1 : 0}`, limited());
         const text = await answer.text();
-        return answer.status === 200 ? { ok: true, text } : { ok: false, kind: "invalid", said: text.trim() };
+        if (answer.status === 200) return { ok: true, text };
+        // A refusal is a 4xx with av's sentence, as for `ask`; a server error's page is no sentence.
+        return answer.status >= 400 && answer.status < 500 && text.trim() ? { ok: false, kind: "invalid", said: text.trim() } : UNANSWERED;
       } catch {
         return UNANSWERED;
       }
