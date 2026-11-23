@@ -11,11 +11,11 @@ from avlib import core
 
 # One board per repo. Its own directory keeps the dir-mtime reload off pages for diffs.
 DIR = (".agent-local", "av", "board")
-INDEX = "index.html"
+_INDEX = "index.html"
 
 
 def page_path(top: Path) -> Path:
-    return top.joinpath(*DIR, INDEX)
+    return top.joinpath(*DIR, _INDEX)
 
 
 # Where a task's own file is kept: the brief its agent was started with, beside the board's directory.
@@ -48,10 +48,6 @@ def is_page(path: Path) -> bool:
 
 def lock_path(top: Path) -> Path:
     return top.joinpath(*DIR, "watch.lock")
-
-
-def month_page_name(month: str) -> str:
-    return f"done-{month}.html"
 
 
 def snapshot_path(path: Path) -> Path:

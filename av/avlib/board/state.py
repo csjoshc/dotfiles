@@ -1,6 +1,6 @@
 """The board's state model: bd's answers shaped into the board's data (`shape`), the one state a task
 is in (`task_state`), what its chip says (`label`), the actions that state offers (`actions`), and the
-order and views tasks are listed in (`layers`, `ordered`, `tabs`, `months`). It follows from a bead and
+order and views tasks are listed in (`layers`, `ordered`, `tabs`). It follows from a bead and
 that data alone: nothing here starts a process or reads a file. `label` and `actions` end by asking the
 rules of `LABELS` and `OFFERS`, which the rule modules plans.py and reviews.py hold. Of the board's
 modules it imports only paths, plans and reviews; the run record is read through avlib.runs, its owner.
@@ -14,7 +14,6 @@ from collections.abc import Callable
 
 from avlib import acp, runs, sweep
 from avlib.board import plans, reviews
-from avlib.board.paths import INDEX, month_page_name
 
 _META = ("description", "notes", "design", "acceptance_criteria")
 _LIVE = sweep.LIVE
@@ -408,33 +407,6 @@ def _closed(data: dict) -> list[dict]:
     """What is closed, the last closed first."""
     shut = [i for i in data["issues"] if i.get("status") not in _LIVE]
     return sorted(shut, key=lambda i: i.get("closed_at") or i.get("updated_at") or "", reverse=True)
-
-
-def _month(i: dict) -> str:
-    """The month a task closed in, as "2026-11": by its close time, or its last move when bd kept none."""
-    stamp = (i.get("closed_at") or i.get("updated_at") or "")[:7]
-    return stamp if re.fullmatch(r"\d{4}-\d{2}", stamp) else "undated"
-
-
-def months(data: dict) -> dict[str, list[dict]]:
-    """What is closed, by the month it closed in, the latest month and the last closed first. Each month
-    is a page beside the board (`month_page_name`), so a task the Done view leaves out is still listed.
-    Empty while that view lists all that is closed: no page is needed then."""
-    shut = _closed(data)
-    out: dict[str, list[dict]] = {}
-    for i in shut if len(shut) > DONE_SHOWN else []:
-        out.setdefault(_month(i), []).append(i)
-    return out
-
-
-def homes(data: dict) -> dict[str, str]:
-    """bead -> the file that lists it, for a link from another page: the board for what its views hold,
-    else the page of the month the task closed in."""
-    out = {bead: INDEX for _, _, ids in tabs(data) for bead in ids}
-    for month, shut in months(data).items():
-        for i in shut:
-            out.setdefault(i["id"], month_page_name(month))
-    return out
 
 
 def progress(i: dict, data: dict) -> tuple[int, int] | None:
