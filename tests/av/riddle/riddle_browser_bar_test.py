@@ -403,3 +403,16 @@ def test_a_draft_and_a_text_kept_over_avs_cap_do_not_come_back_whole(riddle):
     riddle.wait('!!document.querySelector("#rd-field") && !!window.riddlePage', "the bar to be drawn again")
     assert listed(riddle) == ["Chat Kept"]
     assert len(typed(riddle)) == riddle.js("riddlePage.limits.text")
+
+
+def test_a_send_receipt_leaves_live_presence_to_the_thread(riddle):
+    opened(riddle)
+    riddle.js(HOLD_ANSWER)
+    add(riddle, "Will this arrive?")
+    riddle.page("click", SEND)
+    riddle.wait('document.querySelectorAll(".rd-card").length === 1', "the filed turn to reach the page")
+    riddle.js('document.dispatchEvent(new CustomEvent("av:thread", {detail: {agentConnected: true}}))')
+    riddle.js("(window.release(), true)")
+    riddle.wait("!riddlePage.store.get().sending", "the turn receipt")
+    assert line(riddle, "status") == "Sent 1. riddle answers at its next turn."
+    assert riddle.js('document.querySelector(".rd-setup-answers").textContent') == "Answers: at the agent's next turn"

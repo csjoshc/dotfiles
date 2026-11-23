@@ -188,12 +188,12 @@ describe("the state of the page", () => {
     const sent = { type: "sent", thoughts: filed, rev: "r2", gen: 0, ids: [id(1), id(2)] };
     const next = after(before, { ...sent, agentConnected: true });
     assert.deepEqual(next, {
-      ...initial(), thoughts: filed, rev: "r2", gen: 1, agentConnected: true,
+      ...initial(), thoughts: filed, rev: "r2", gen: 1,
       status: "Sent 2. riddle answers at its next turn.", saidAt: 1,
     });
     const held = after(before, { ...sent, agentConnected: false });
     assert.deepEqual(held, {
-      ...initial(), thoughts: filed, rev: "r2", gen: 1, agentConnected: false,
+      ...initial(), thoughts: filed, rev: "r2", gen: 1,
       status: "Filed 2. No agent has this note open; it is answered when one does.", saidAt: 1,
     });
   });
@@ -227,6 +227,14 @@ describe("the state of the page", () => {
     assert.deepEqual(restored, { ...initial(), thoughts: [thought(1), thought(2)], rev: "r3", gen: 2 });
     const resolved = after(next, { type: "pressed", thoughts: [thought(1, { state: "resolved" }), thought(2)], rev: "r3", gen: 1 });
     assert.deepEqual([resolved.undo, resolved.status], [null, ""]);
+  });
+
+  it("does not offer to undo another page's later dismissal of the same thought", () => {
+    const dismissed = [thought(1, { state: "dismissed" })];
+    const mine = after({}, { type: "pressed", thoughts: dismissed, rev: "B", gen: 0, undo: { id: 1 } });
+    const restored = after(mine, { type: "thoughts", thoughts: [thought(1)], rev: "C" });
+    const theirs = after(restored, { type: "thoughts", thoughts: dismissed, rev: "B" });
+    assert.equal(theirs.undo, null);
   });
 
   it("says why a press was refused", () => {
@@ -364,7 +372,7 @@ describe("an answer to a request of the page's own", () => {
   const sent = { type: "sent", gen: 3, ids: [id(1), id(2)], agentConnected: true };
   // The page once that turn is filed and the thoughts shown are B, which replaced A.
   const SENT = "Sent 2. riddle answers at its next turn.";
-  const settled = { ...initial(), thoughts: B, rev: "B", gen: 4, agentConnected: true, status: SENT, saidAt: 1 };
+  const settled = { ...initial(), thoughts: B, rev: "B", gen: 4, status: SENT, saidAt: 1 };
 
   it("does not roll the thoughts back when a live event came while its turn was under way", () => {
     const live = after(turn, { type: "thoughts", thoughts: B, rev: "B" });
@@ -428,7 +436,7 @@ describe("an answer to a request of the page's own", () => {
     assert.deepEqual([pressed.thoughts, pressed.rev, pressed.gen], [resolved, "A1", 4]);
   });
 
-  it("takes the rest of a late answer all the same", () => {
+  it("keeps the setup from the initial read but not Undo for a dismiss that was restored", () => {
     // What is shown came by a live event, and a re-render after it could not read the thoughts.
     const shown = { thoughts: B, rev: "B", gen: 4, said: "The thoughts could not be read.", status: "Copied." };
     const setup = { goal: "Ship login by Friday" };
@@ -436,7 +444,7 @@ describe("an answer to a request of the page's own", () => {
     assert.deepEqual(loaded, { ...initial(), ...shown, setup });
     const dismissed = [thought(1, { state: "dismissed" })];
     const pressed = after(shown, { type: "pressed", thoughts: dismissed, rev: "A2", gen: 3, undo: { id: 1 } });
-    assert.deepEqual(pressed, { ...initial(), ...shown, undo: { id: 1 }, status: "" });
+    assert.deepEqual(pressed, { ...initial(), ...shown });
   });
 
   it("removes a draft the thoughts that arrive hold as filed, whichever action brought them", () => {

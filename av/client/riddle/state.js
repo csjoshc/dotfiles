@@ -184,6 +184,8 @@ function leftBy(state, there, drafts = state.drafts, said = "") {
   };
 }
 
+const stillDismissed = (thoughts, undo) => thoughts.some((thought) => thought.id === undo.id && thought.state === "dismissed");
+
 // The state when thoughts arrive, with the `changes` their action makes beside them. They were
 // read, so nothing says they could not be. What pointed at a thought that is not there any more
 // is left as `leftBy` says. A draft the note holds a message of was filed, though its answer never
@@ -193,7 +195,8 @@ function arrived(state, thoughts, rev, changes = {}) {
   const shown = shownIn(state, thoughts);
   const filed = filedIn(thoughts);
   const unfiled = (changes.drafts ?? state.drafts).filter((draft) => !filed.has(draft.id));
-  return put(state, { ...changes, thoughts, rev, said: "", shown, ...leftBy(state, thereIn(thoughts, shown), unfiled, changes.status) });
+  const undo = state.undo && !stillDismissed(thoughts, state.undo) ? null : state.undo;
+  return put(state, { undo, ...changes, thoughts, rev, said: "", shown, ...leftBy(state, thereIn(thoughts, shown), unfiled, changes.status) });
 }
 
 // The state after a live event brought thoughts. It is counted though they are as the ones held:
@@ -286,10 +289,9 @@ export function reduce(state, action) {
       const ids = new Set(action.ids);
       const says = action.left ? words.sentWithout : words.sent;
       return answered(state, action, {
-        agentConnected: action.agentConnected ?? null,
         drafts: state.drafts.filter((draft) => !ids.has(draft.id)),
         sending: false,
-        status: says(action.ids.length, action.agentConnected),
+        status: says(action.ids.length, state.agentConnected ?? action.agentConnected),
       });
     }
     // What a Send was answered with is said while a draft of its turn still waits to be sent
@@ -300,6 +302,8 @@ export function reduce(state, action) {
     case "unanswered":
       return put(state, { sending: false, alerts: alerting(state.alerts, { of: "turn", said: words.unanswered(), ids: action.ids }) });
     case "pressed":
+      // A restore can reach this page before its own dismiss receipt.
+      if (action.undo && action.gen !== state.gen && !stillDismissed(state.thoughts, action.undo)) return state;
       // A press says nothing in the status and takes back what was there. That a thought was
       // dismissed is said once, by the margin, beside the Undo that `undo` is for. What a press
       // before it was refused with goes too: the alert of a turn or of a draft is not its to take.
