@@ -28,18 +28,23 @@ from avlib.riddle import checks
 # It keeps the threads of one process apart, and one process is not every writer: a server whose
 # code changed serves until the next one says it serves (avlib/restart.py), so two av processes
 # may write one note. A write holds the lock on the note's folder too, which they share.
-_LOCKS: dict[tuple[int, int, str], threading.Lock] = {}
+_LOCKS: dict[tuple[int, int, str], threading.RLock] = {}
 _MAKING = threading.Lock()  # held only while a lock is looked up or made
 
 
-def _locks(file: Path) -> tuple[threading.Lock, _Folder]:
+def _locks(file: Path) -> tuple[threading.RLock, _Folder]:
     folder = os.stat(file.parent)  # with no folder this raises, as taking the folder's lock would
     # Unicode's match without case: one form, the case folded, and the form again, since folding
     # takes a few letters out of it.
     name = unicodedata.normalize("NFD", unicodedata.normalize("NFD", file.name).casefold())
     with _MAKING:
         key = folder.st_dev, folder.st_ino
-        return _LOCKS.setdefault((*key, name), threading.Lock()), _FOLDERS.setdefault(key, _Folder())
+        return _LOCKS.setdefault((*key, name), threading.RLock()), _FOLDERS.setdefault(key, _Folder())
+
+
+def note_lock(note: Path) -> threading.RLock:
+    """Hold this through publication; the enclosed store.write takes it again."""
+    return _locks(path(note))[0]
 
 
 class _Folder:
@@ -120,9 +125,8 @@ def write(note: Path, change: Callable[[Any], Any], rev: str | None = None) -> t
     written: stored, it would be a file the next read refuses.
 
     The note's lock and its folder's are held from the read to the write, so `change` must not
-    write any note through this module. The same note would wait on itself, and a note of another
-    folder can make two processes wait on each other for good: each holds one folder's lock and
-    waits for the other's.
+    write any note through this module. A concurrent process can hold the folder the nested
+    write needs while it waits for this folder.
 
     A write that puts a file in place leaves it its owner's alone to read and write (0600),
     whatever mode a file of that name had. One that changes nothing writes nothing, and the file

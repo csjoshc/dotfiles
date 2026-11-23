@@ -170,13 +170,23 @@ class Page(_Handler):
             path = Path(subject.path)
             try:
                 if render.kind_of(path) == "doc":
-                    return self._html(pages.doc_page(path.name, render.render_markdown(path), signed, chat, theme()))
+                    return self._doc(path, signed, chat, rest)
                 address = _frame_address(signed, f"/{urllib.parse.quote(path.name)}")
                 steps = act.CLIENT if _is_board(row) else None
                 return self._html(pages.framed_page(path.name, address, signed, chat, steps=steps, theme=theme()))
             except (OSError, RuntimeError, ValueError) as e:
                 return self._reject(500, str(e))
         return self._riddle(row, rest)
+
+    def _doc(self, path: Path, signed: str, chat: bool, rest: str) -> None:
+        """Serve the note at a directory URL so its relative drawing addresses work."""
+        if not rest:
+            _, separator, query = self.path.partition("?")
+            self.send_response(302)
+            self.send_header("Location", f"/p/{signed}/{separator}{query}")
+            self.end_headers()
+            return
+        self._html(pages.doc_page(path.name, render.render_markdown(path), signed, chat, theme()))
 
     def _riddle(self, row: str, rest: str) -> None:
         """The last of a page's GETs: what a note's page reads of its note (riddle.py), answered with the
