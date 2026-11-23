@@ -463,17 +463,20 @@ def test_the_start_section_posts_the_harness_picked_and_trust_only_with_the_fold
         "harnesses": [{"name": "codex", "available": ""}, {"name": "g-omp", "available": "omp is not installed"}],
         "chosen": "codex",
         "trust": {"codex": "/r/proj"},
+        "verbs": {"start": {"label": "Start", "tip": "starts it"}, "trust_start": {"label": "Trust and start", "tip": "trusts it"}},
         "more": "dropped",
     }
     [starting] = answers("startPlanOf", [["p-1", read]])
-    assert starting == {"bead": "p-1", "harnesses": read["harnesses"], "chosen": "codex", "trust": {"codex": "/r/proj"}}
+    assert starting == {"bead": "p-1", "harnesses": read["harnesses"], "chosen": "codex", "trust": {"codex": "/r/proj"},
+                        "verbs": read["verbs"]}
     assert answers("startBody", [[starting, "codex"], [{**starting, "trust": {}}, "codex"], [starting, "devin"]]) == [
         {"verb": "trust_start", "bead": "p-1", "harness": "codex", "folder": "/r/proj"},
         {"verb": "start", "bead": "p-1", "harness": "codex"},
         {"verb": "start", "bead": "p-1", "harness": "devin"},
     ]
     odd = [{**read, "harnesses": []}, {**read, "harnesses": [{"name": "codex"}]}, {**read, "chosen": 5}, {**read, "trust": {"codex": 1}},
-           {**read, "trust": None}, "codex", None]
+           {**read, "trust": None}, {**read, "verbs": None}, {**read, "verbs": {"start": {"label": "Start", "tip": "t"}}},
+           {**read, "verbs": {"start": {"label": 1, "tip": "t"}, "trust_start": {"label": "T", "tip": "t"}}}, "codex", None]
     assert answers("startPlanOf", [["p-1", answer] for answer in odd]) == [None] * len(odd)
 
 

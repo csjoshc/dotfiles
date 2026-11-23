@@ -483,13 +483,14 @@ def _reopen(project: Path, issue: dict, data: dict, press: _Press) -> Answer:
 def start_plan(project: Path, bead: Any) -> dict:
     """What the panel's Start section shows for `bead`: every harness of acp's table with why it cannot
     start here ("" when it can), the one chosen first (the task's own, else the default), and the folder
-    each harness asks to trust first. Reads, and runs nothing. Raises Refused as a press would be."""
+    each harness asks to trust first, `verbs` the label and tip of each verb a press may post. Reads, and runs nothing. Raises Refused as a press would be."""
     if not isinstance(bead, str) or bead not in _held(project):
         raise Refused("the project's tracker holds no such bead")
     issue, _ = _offered(project, bead, "start")
     rows = {name: row.available() for name, row in acp.HARNESSES.items()}
     trust = {name: offer["folder"] for name, row in acp.HARNESSES.items() if not rows[name] and (offer := row.trust_offer(project))}
-    return {"harnesses": [{"name": name, "available": why} for name, why in rows.items()], "chosen": board.harness(issue), "trust": trust}
+    verbs = {verb: {"label": label, "tip": tip} for verb, (label, tip) in board.ACTIONS.items() if verb in ("start", "trust_start")}
+    return {"harnesses": [{"name": name, "available": why} for name, why in rows.items()], "chosen": board.harness(issue), "trust": trust, "verbs": verbs}
 
 
 def cancel_plan(project: Path, bead: Any) -> dict:

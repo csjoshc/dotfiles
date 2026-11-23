@@ -389,7 +389,12 @@ export function startPlanOf(bead, answer) {
     ? { name: row.name, available: row.available } : null));
   const trust = answer.trust && typeof answer.trust === "object" ? answer.trust : null;
   if (!harnesses.length || harnesses.includes(null) || !trust || !Object.values(trust).every(isText)) return null;
-  return { bead, harnesses, chosen: answer.chosen, trust: { ...trust } };
+  // The board's words for each verb a press may post: the button names the verb it posts even when
+  // no action the task offers spells it.
+  const verbs = answer.verbs && typeof answer.verbs === "object" ? answer.verbs : null;
+  if (!verbs || !["start", "trust_start"].every((verb) => isText(verbs[verb]?.label) && isText(verbs[verb]?.tip))) return null;
+  return { bead, harnesses, chosen: answer.chosen, trust: { ...trust },
+    verbs: { start: { ...verbs.start }, trust_start: { ...verbs.trust_start } } };
 }
 
 // What a Start posts for the harness picked: Trust and start, with the folder the plan named, when

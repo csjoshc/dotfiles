@@ -255,6 +255,57 @@ def test_start_says_when_it_trusts_a_folder(board_at, seeded, posts):
     ]
 
 
+def test_start_names_the_verb_its_press_posts(board_at, seeded, posts):
+    """The button's words come from the plan itself: on a board where no task offers Trust and
+    start, picking an agent that asks to trust a folder still names the verb the press will post."""
+    page, seed = board_at(repos=1, tasks=1)
+    folder = str(seed.repos[0].project)
+    seed.host.rows["devin"].offer = {"folder": folder}
+    _refresh(seed.repos[0])
+    [task] = views.snapshot(board_repos.gather())["tasks"]
+    drawer = f"drawer-{task['short']}"
+    _dispatch(page, {"type": "openDrawer", "uid": task["uid"]})
+    button, picker = f"{drawer}-action-start", f"{drawer}-harness"
+    label = lambda: _js(page, f"document.querySelector('#{button} .action-label').textContent")  # noqa: E731
+    wait_for(lambda: _js(page, f"document.getElementById('{picker}')?.options.length") == 3, "the agents to pick from")
+
+    page("select", f"#{picker}", "devin")
+    wait_for(lambda: label() == "Trust and start", "the button to name the trusting verb")
+    said = _tip(page, button)
+    assert said.endswith(f"\n{folder}") and "trust" in said.lower()
+    page("click", f"#{button}")
+    wait_for(lambda: posts.made("/act"), "the press to reach the server")
+    assert posts.made("/act") == [
+        {"repo": task["repo"], "bead": task["id"], "verb": "trust_start", "harness": "devin", "folder": folder}
+    ]
+
+
+def test_the_cards_start_names_the_verb_its_press_posts(board_at, posts):
+    """The card's own Start names the verb its press posts too: the task's own agent cannot start
+    here, the plan's first is one that asks to trust the folder, so the button reads Trust and
+    start — not Start, which a press would not post."""
+    page, seed = board_at(repos=1, tasks=1)
+    repo = seed.repos[0]
+    folder = str(repo.project)
+    # The task's own agent cannot start here; the plan's first asks to trust the folder first.
+    seed.host.rows["codex"].why = "no codex here"
+    seed.host.rows["devin"].offer = {"folder": folder}
+    _refresh(repo)
+    [task] = views.snapshot(board_repos.gather())["tasks"]
+    assert task["primary"] == "start"
+
+    page("hover", f"#card-{task['short']}")
+    button = f"card-{task['short']}-action-start"
+    wait_for(lambda: _in_page(page, button), "the card's action")
+    wait_for(lambda: _text(page, button) == "Trust and start", "the button to name the trusting verb")
+
+    page("click", f"#{button}")
+    wait_for(lambda: posts.made("/act"), "the press to reach the server")
+    assert posts.made("/act") == [
+        {"repo": task["repo"], "bead": task["id"], "verb": "trust_start", "harness": "devin", "folder": folder}
+    ]
+
+
 def test_a_double_press_posts_once(board_at, posts):
     page, seed = board_at(repos=1, tasks=2)
     first, second = views.snapshot(board_repos.gather())["tasks"]
@@ -1137,3 +1188,4 @@ def test_every_text_keeps_its_contrast(board_at, seeded):
         page("mouse", "move", "1", "1")
         wait_for(lambda: not _in_page(page, f"{drawer}-action-start-tip"), "the tip to close")
     assert low == [], low
+

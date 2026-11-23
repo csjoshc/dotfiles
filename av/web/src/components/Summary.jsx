@@ -2,8 +2,13 @@
 // and its activity line, the first lines of the task's summary, and the button of its primary
 // action. Clicks are stopped at the popup: a press inside is no click on the card, or a press on the
 // button would select and open the task too.
+import { useEffect, useState } from "react";
 import { Popover } from "@base-ui/react/popover";
-import { runAction } from "../actions.js";
+import { runAction, startPlan, startable } from "../actions.js";
+import { startBody } from "../../../client/capture.js";
+
+// The verbs a Start's press may post: the one the plan's pick decides.
+const STARTS = ["start", "trust_start"];
 
 // The page's own tab stops, in order: what Tab visits while no summary is open. A summary and the
 // popover's focus guards are no part of that order.
@@ -20,6 +25,23 @@ export function Summary({ task, close }) {
   // `answer` is the one primary that is no action of the view: it opens the permission request.
   const action = task.actions.find((each) => each.verb === task.primary);
   const cardId = `card-${task.short}`;
+  // For a start the button names the verb its press posts, which the harness the plan picks first
+  // decides: Trust and start when that one asks to trust a folder, though the task's own does not.
+  const [plan, setPlan] = useState(null);
+  const starting = STARTS.includes(task.primary);
+  useEffect(() => {
+    setPlan(null);
+    if (!starting) return undefined;
+    let current = true;
+    startPlan(task).then((read) => {
+      if (current && read.plan) setPlan(read.plan);
+    });
+    return () => {
+      current = false;
+    };
+  }, [task.uid, task.primary, task.harness, starting]);
+  const posted = plan ? startBody(plan, startable(plan)[0] ?? plan.chosen) : null;
+  const words = posted ? plan.verbs[posted.verb] : null;
   return (
     <Popover.Portal>
       <Popover.Positioner side="right" align="start" sideOffset={8} collisionPadding={8}>
@@ -65,10 +87,10 @@ export function Summary({ task, close }) {
               id={`card-${task.short}-action-${task.primary}`}
               onClick={(event) => {
                 event.stopPropagation();
-                runAction(task, task.primary);
+                runAction(task, task.primary, plan ? { plan } : {});
               }}
             >
-              {action?.label ?? "Answer"}
+              {words?.label ?? action?.label ?? "Answer"}
             </button>
           )}
         </Popover.Popup>

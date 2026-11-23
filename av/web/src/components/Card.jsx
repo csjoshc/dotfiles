@@ -74,7 +74,7 @@ export const Card = memo(function Card({ task, dispatch, tag = "", picked = fals
       }}
     >
       <Popover.Trigger render={body} nativeButton={false} openOnHover delay={300} closeDelay={400} />
-      <Summary task={task} close={() => setOpen(false)} />
+      {open && <Summary task={task} close={() => setOpen(false)} />}
     </Popover.Root>
   );
 });

@@ -136,16 +136,6 @@ export function useFocusKept(root) {
   );
 }
 
-// The board's own words for `verb`: this task's action, else the same action of another task. The
-// start plan names the verb a press will post, and no words for it.
-function wordsOf(state, task, verb) {
-  for (const each of [task, ...state.tasks]) {
-    const found = each.actions.find((action) => action.verb === verb);
-    if (found) return found;
-  }
-  return undefined;
-}
-
 export function ActionBar({ state, task }) {
   const root = useRef(null);
   const watch = useFocusKept(root);
@@ -197,7 +187,7 @@ export function ActionBar({ state, task }) {
       <div className="action-bar" ref={root} tabIndex={-1} role="group" aria-label="Actions">
         {actions.map((action) => {
           const starts = action.verb === starting;
-          const said = (starts && posted && wordsOf(state, task, posted.verb)) || action;
+          const said = (starts && posted && plan.verbs[posted.verb]) || action;
           return (
             <span className="action-slot" key={action.verb}>
               <Action
