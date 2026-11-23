@@ -154,6 +154,7 @@ class RemoteAlias(unittest.TestCase):
         tailnet = {"Peer": {"pi": {"DNSName": "pi400.example.ts.net.", "sshHostKeys": ["ssh-ed25519 AAAA"]}}}
         for runtime, include in (
             ("mac", "Include ~/.ssh/dt-remote/ssh_config"),
+            ("linux", "Include ~/.ssh/dt-remote/ssh_config"),
             ("windows", "Include dt-remote/ssh_config"),
             ("wsl", "Include ~/.ssh/dt-remote/ssh_config"),
         ):
