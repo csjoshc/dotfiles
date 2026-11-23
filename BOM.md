@@ -391,6 +391,20 @@ By hand, in order:
 After a change to WezTerm's chords or `herdr/bindings.json`, run `python3 utils/tools/orca_plugin.py`; `tests/terminal/orca_plugin_test.py` fails until its output is committed.
 `orca/defaults.json` is Orca's Mac shortcuts at the release it names; take it again from upstream's `src/shared/keybindings/definitions-core-*.ts` when Orca changes them.
 
+Agents can also run straight in Orca's own terminals, with no Herdr client; the shortcut preset and the plugin do not go with that.
+With the plugin on, a forwarded chord pressed in a workspace that has no Herdr terminal fails, and the preset has taken Orca's own shortcut off that chord.
+For plain terminals skip `dt setup --orca`.
+After a run, undo those two parts: `orca plugin disable local.dotfiles-herdr`, then put back the shortcut file the merge kept as `keybindings.json.pre-bootstrap.<time>`, or move the merged one aside when there was none before.
+Then set two lines by hand, under `platforms.darwin` in `~/.orca/keybindings.json`:
+
+```json
+"worktree.navigateUp": ["Mod+ArrowUp", "Mod+Shift+ArrowUp"],
+"worktree.navigateDown": ["Mod+ArrowDown", "Mod+Shift+ArrowDown"]
+```
+
+They put Orca's previous and next worktree on Cmd+Up and Cmd+Down, the chords that walk the agent list under Herdr, and keep Orca's own Cmd+Shift+Up and Cmd+Shift+Down (`PARITY.md`, "Orca (opt-in host)", the plain terminals row).
+Orca reads the file when it starts; Reload from disk, in the file menu of Settings > Shortcuts, takes an edit without a restart.
+
 ## av (agent view)
 
 `av` serves rendered markdown (`av doc`), agent-written HTML (`av page <file>`) and a running web app
