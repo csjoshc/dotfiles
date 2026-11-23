@@ -322,7 +322,7 @@ def test_status_hands_the_plan_to_sync_once(root, bd, monkeypatch):
     helper, handed, run, seen, status_when_called = calls[0]
     # After the helper's own bead steps: the cancelled ticket's bead was already closed.
     assert helper is todo and handed is facts and run is bd and status_when_called == "closed"
-    assert seen.happened and bead in seen.beads
+    assert seen["spec_id"] == str(facts.dag.relative_to(facts.primary)) and seen["issue_type"] == "epic"
 
 
 def test_status_touches_a_bead_in_flight_with_the_time(root, bd, monkeypatch):

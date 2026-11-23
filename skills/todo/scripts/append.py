@@ -81,7 +81,8 @@ def check_ticket(helper: Any, facts: Any, path: Path, text: str, columns: list[s
         raise helper.TodoError(f"{ticket.id}: append adds a NEW ticket")
     in_plan = any(row_id == ticket.id for row_id, _ in entries)
     if in_plan:
-        if row_file(helper, facts, root, entries, ticket.id) != resolved:
+        # Append stamps the ticket before inserting its row; an unstamped row is original.
+        if "Added-At" not in fields or row_file(helper, facts, root, entries, ticket.id) != resolved:
             raise helper.TodoError(f"{ticket.id}: already a ticket of this plan")
     elif "path" not in columns and helper.find_ticket_by_id(root, ticket.id) != resolved:
         raise helper.TodoError(f"{ticket.id}: the table has no Path column and the id finds "

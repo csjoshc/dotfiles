@@ -99,8 +99,9 @@ def wezterm_records(executable=None):
     config = str(ROOT / "wezterm/export_bindings.lua")
     if wsl and str(executable).lower().endswith(".exe"):
         config = subprocess.check_output(["wslpath", "-w", config], text=True, encoding="utf-8").strip()
-    run = subprocess.run([executable, "--config-file", config, "show-keys"],
-                         capture_output=True, text=True, encoding="utf-8", timeout=45, check=True)
+    # A one-shot run starts no config watcher: that blocks for seconds when fseventsd is busy.
+    argv = [executable, "--config-file", config, "--config", "automatically_reload_config=false", "show-keys"]
+    run = subprocess.run(argv, capture_output=True, text=True, encoding="utf-8", timeout=45, check=True)
     payloads = [line.split("BINDINGS_JSON:", 1)[1] for line in (run.stdout + run.stderr).splitlines()
                 if "BINDINGS_JSON:" in line]
     if len(payloads) != 1:

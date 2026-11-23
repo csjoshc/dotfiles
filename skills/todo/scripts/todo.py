@@ -1908,12 +1908,25 @@ def bead_steps(facts: Facts, ticket: Ticket, bead: str, *steps: tuple[str, ...])
         bead_warning(ticket.id, steps[0][0], "the ticket records no Bead")
         return False
     run = tracker(facts.primary)
+    if not_this_plans(facts, run, bead):
+        bead_warning(ticket.id, steps[0][0], "the bead is not under this plan's epic")
+        return False
     for name, *texts in steps:
         did = getattr(projection(), name)(run, bead, *texts)
         if not did.happened:
             bead_warning(ticket.id, name, did.reason)
             return False
     return True
+
+
+def not_this_plans(facts: Facts, run: Any, bead: str) -> bool:
+    """Whether the tracker holds `bead` under another plan's epic: a ticket file copied from a recut plan
+    still names that plan's bead, and no verb writes to it. A bead the tracker does not hold, or one with
+    no parent, is the step's own to answer for."""
+    parent = projection().look(run, [bead]).beads.get(bead, {}).get("parent")
+    held = projection().look(run, [parent]).beads.get(parent) if parent else None
+    spec = os.path.relpath(facts.dag, facts.primary)
+    return held is not None and (held.get("spec_id") != spec or held.get("issue_type") != "epic")
 
 
 def plan_epic(run: Any, spec: str) -> Any:
@@ -1935,15 +1948,19 @@ def new_bead(facts: Facts, run: Any, epic: str, ticket: Ticket) -> str:
     if not made.happened:
         bead_warning(ticket.id, "create", made.reason)
         return ""
+    return record_bead(ticket, made.bead)
+
+
+def record_bead(ticket: Ticket, bead: str) -> str:
+    """Remember the tracker's id on the ticket after creating or recovering its bead."""
     try:
         text = read(ticket.path)
         written = replace(ticket, text=text, fields=parse_ticket(text))
-        atomic_write(ticket.path, updated_text(written, {"Bead": made.bead}).encode())
+        atomic_write(ticket.path, updated_text(written, {"Bead": bead}).encode())
     except (TodoError, OSError) as exc:
-        # The bead exists and the ticket does not name it: status warns of the ticket until a dispatch makes another.
-        bead_warning(ticket.id, "Bead field", f"{made.bead} is not on the ticket: {exc}")
+        bead_warning(ticket.id, "Bead field", f"{bead} is not on the ticket: {exc}")
         return ""
-    return made.bead
+    return bead
 
 
 def plan_beads(facts: Facts, run: Any) -> dict[str, str]:
@@ -2985,18 +3002,14 @@ def close_reason(ticket: Ticket) -> str:
     return f"landed {fields.get('Landed', '')}".strip()
 
 
-def owed(ticket: Ticket, held: dict[str, Any] | None, now: str) -> tuple[tuple[str, ...], ...]:
+def owed(ticket: Ticket, held: dict[str, Any], now: str) -> tuple[tuple[str, ...], ...]:
     """The bead steps that take a ticket's bead from where the tracker has it (`held`) to where the
     ticket's Stage says it is: closed once it landed, let go with the outcome as the last word of its
     notes once it failed or blocked, and claimed while it is in flight. A bead that agrees gets none,
     but for the touch of one in flight: a drive someone still looks at keeps its claims, and the board
     releases only one that went quiet. A failed or blocked bead someone holds again after that note
-    is their retry, and is left to them. A bead the tracker no longer holds (`held` is None: a prune
-    takes a finished plan's old beads) has no step either; one in flight still gets its touch, whose
-    warning says the bead is gone."""
+    is their retry, and is left to them."""
     fields, stage = ticket.fields, ticket.fields.get("Stage")
-    if held is None:
-        return (("touch", now),) if stage == Stage.BUILD else ()
     status = held.get("status")
     if stage == Stage.COMPLETE:
         return () if status == "closed" else (("close", close_reason(ticket)),)
@@ -3013,19 +3026,26 @@ def owed(ticket: Ticket, held: dict[str, Any] | None, now: str) -> tuple[tuple[s
     return (*((("claim",),) if status == "open" else ()), ("touch", now))
 
 
-def settle_epic(facts: Facts, run: Any, epic: str) -> None:
-    """The plan's epic closes once every ticket landed, unless it tracks a pull request: `link` opened
-    it again for that one, and its merge is what closes it."""
+def owned_epic(facts: Facts, run: Any, seen: Any) -> dict | None:
+    """Recut tickets may still name another plan's beads. Verify their parent before any write."""
     spec = os.path.relpath(facts.dag, facts.primary)
-    seen = projection().look(run, [epic])
-    if not seen.happened:
-        bead_warning(spec, "look", seen.reason)
-        return
-    held = seen.beads.get(epic)
-    if held is not None and held["status"] != "closed" and not held.get("external_ref"):
-        did = projection().close(run, epic, "every ticket landed")
-        if not did.happened:
-            bead_warning(spec, "close", did.reason)
+    parents = {held.get("parent") for held in seen.beads.values()}
+    if not parents:
+        return None
+    if len(parents) != 1 or None in parents:
+        reason = "the plan's beads name more than one parent" if len(parents) > 1 else "the bead has no parent"
+        bead_warning(spec, "children", reason)
+        return None
+    epic = parents.pop()
+    found = projection().look(run, [epic])
+    if not found.happened:
+        bead_warning(spec, "look", found.reason)
+        return None
+    held = found.beads.get(epic)
+    if not held or held.get("spec_id") != spec or held.get("issue_type") != "epic":
+        bead_warning(spec, "epic", "the beads' parent is not this plan's epic")
+        return None
+    return held
 
 
 @after_the_verb
@@ -3045,15 +3065,20 @@ def settle_beads(facts: Facts) -> None:
         bead_warning(os.path.relpath(facts.dag, facts.primary), "look", seen.reason)
         return
     for bead, ticket in named.items():
-        if steps := owed(ticket, seen.beads.get(bead), facts.now):
+        if bead not in seen.beads and ticket.fields.get("Stage") not in {Stage.COMPLETE, Stage.CANCELLED}:
+            bead_warning(ticket.id, "look", f"recorded Bead {bead} is missing")
+    epic = owned_epic(facts, run, seen)
+    if epic is None:
+        return
+    for bead, ticket in named.items():
+        if bead in seen.beads and (steps := owed(ticket, seen.beads[bead], facts.now)):
             bead_steps(facts, ticket, bead, *steps)
-    # The epic is the parent the tickets' beads name: with none of them left in the tracker, it is gone too.
-    epics = {held["parent"] for held in seen.beads.values() if held.get("parent")}
-    if len(epics) == 1 and all(ticket.fields.get("Stage") in {Stage.COMPLETE, Stage.CANCELLED}
-                               for ticket in facts.tickets if not ticket.gate):
-        settle_epic(facts, run, epics.pop())
-    # What the tracker still owes the plan beyond the tickets' own beads: sync.py's to settle.
-    verb_file("sync").settle(sys.modules[__name__], facts, run, seen)
+    if epic["status"] != "closed" and not epic.get("external_ref") and all(
+            ticket.fields.get("Stage") in {Stage.COMPLETE, Stage.CANCELLED} for ticket in facts.tickets if not ticket.gate):
+        did = projection().close(run, epic["id"], "every ticket landed")
+        if not did.happened:
+            bead_warning(os.path.relpath(facts.dag, facts.primary), "close", did.reason)
+    verb_file("sync").settle(sys.modules[__name__], facts, run, epic)
 
 
 def in_flight(facts: Facts) -> list[Ticket]:
