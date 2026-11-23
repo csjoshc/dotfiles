@@ -65,3 +65,12 @@
   font-size: var(--type-small);
   line-height: var(--line-body);
 }
+/* Said for a screen reader alone: a tool's count as it changes. */
+.tool-status {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}

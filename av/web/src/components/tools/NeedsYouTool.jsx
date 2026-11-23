@@ -15,14 +15,21 @@ export function NeedsYouTool({ state, dispatch }) {
     dispatch(setFilter("state", "needs_you"));
     dispatch(setQuery(""));
   };
+  // The count read out as it changes: the tool's own number is drawn only while it is above 0.
+  const said = count === 1 ? "1 task needs you" : count ? `${count} tasks need you` : "No task needs you";
   return (
-    <Tool
-      id="header-needs-you"
-      icon={ICON}
-      label="Needs you"
-      tip="Show the tasks that wait on you"
-      count={count || undefined}
-      onPress={press}
-    />
+    <>
+      <Tool
+        id="header-needs-you"
+        icon={ICON}
+        label="Needs you"
+        tip="Show the tasks that wait on you"
+        count={count || undefined}
+        onPress={press}
+      />
+      <span id="header-needs-you-status" className="tool-status" role="status">
+        {state.repos.length ? said : ""}
+      </span>
+    </>
   );
 }

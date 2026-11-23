@@ -288,7 +288,6 @@ def test_state_is_never_colour_alone(board_at, seeded, subtests):
             assert _js(page, f"document.querySelector('#{drawer}-head .drawer-chip').textContent") == view["label"]
 
 
-@pytest.mark.xfail(strict=True, reason="gap: a new permission card and the Needs you count are in no live region")
 def test_live_changes_are_announced(board_at, seeded):
     seed = seeded()
     checks = _Checks()
