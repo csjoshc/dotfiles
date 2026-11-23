@@ -13,7 +13,8 @@ import subprocess
 import sys
 import tempfile
 import time
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
+from contextlib import contextmanager
 from datetime import datetime
 from pathlib import Path
 from typing import IO
@@ -128,6 +129,16 @@ def _locked(held: IO[str]) -> bool:
     return True
 
 
+@contextmanager
+def _gated(top: Path) -> Iterator[None]:
+    """Held while the board's lock is tried. A look at the lock (`watch_running`) takes it for a moment, and
+    a watcher that tried it then would find the board taken and leave; under this gate the two take turns."""
+    lock = lock_path(top)
+    with lock.with_name(lock.name + ".gate").open("a") as gate:
+        fcntl.flock(gate, fcntl.LOCK_EX)
+        yield
+
+
 def watch(project: Path, poll: float = POLL, idle: float = IDLE) -> None:
     """The detached refresh loop `av board` leaves behind, one per board: it holds the lock for its
     life. It ends with the page file, or once the data and `av board` have both been quiet for `idle`:
@@ -136,7 +147,9 @@ def watch(project: Path, poll: float = POLL, idle: float = IDLE) -> None:
     path, lock = page_path(project), lock_path(project)
     lock.parent.mkdir(parents=True, exist_ok=True)
     with lock.open("a") as held:
-        if not _locked(held):
+        with _gated(project):
+            taken = _locked(held)
+        if not taken:
             return
         lock.touch()
         while path.exists() and time.time() - max(_mtime(lock), _mtime(snapshot_path(path))) < idle:
@@ -151,7 +164,8 @@ def watch(project: Path, poll: float = POLL, idle: float = IDLE) -> None:
 def watch_running(top: Path) -> bool:
     """Whether a watcher holds the board's lock; a pid file would read a reused pid as one."""
     try:
-        with lock_path(top).open("a") as held:
+        # The lock is let go before the gate is.
+        with _gated(top), lock_path(top).open("a") as held:
             return not _locked(held)
     except OSError:
         return False

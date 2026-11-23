@@ -93,6 +93,38 @@ def test_a_board_has_one_watcher_and_a_live_pid_is_not_one(tmp_path: Path, monke
     assert not board.watch_running(tmp_path)
 
 
+def test_a_look_at_the_lock_never_turns_away_a_watcher_that_is_starting(tmp_path: Path, monkeypatch):
+    # A look at the lock took it for a moment, and a watcher that tried it then found the board taken and left.
+    _answers(monkeypatch, _issue("p-1"))
+    page = board.refresh(tmp_path)
+    assert page is not None
+    real, held = board.live._locked, threading.Event()
+
+    def slow(handle):
+        got = real(handle)
+        if threading.current_thread().name == "look":
+            held.set()
+            time.sleep(0.3)  # the look holds the lock while the watcher starts
+        return got
+
+    monkeypatch.setattr(board.live, "_locked", slow)
+    look = threading.Thread(target=board.watch_running, args=(tmp_path,), name="look")
+    look.start()
+    assert held.wait(5)
+    watcher = threading.Thread(target=board.watch, args=(tmp_path,), kwargs={"poll": 0.01, "idle": 60})
+    watcher.start()
+    try:
+        look.join(5)
+        watcher.join(0.3)
+        assert watcher.is_alive()
+    finally:
+        monkeypatch.setattr(board.live, "refresh", lambda project, path=None, now=None: path)
+        end = time.monotonic() + 5
+        while watcher.is_alive() and time.monotonic() < end:
+            page.unlink(missing_ok=True)
+            watcher.join(0.05)
+
+
 def test_the_watcher_runs_the_av_py_of_this_checkout(tmp_path: Path, monkeypatch):
     """Every other test replaces `ensure_watcher`, so only this one would see it name a script that is not there."""
     # red-first: exempt preservation; the watcher's command named this av.py before the move too, with no test to see it.
