@@ -8,6 +8,7 @@ import shutil
 
 import pytest
 from browser_support import click_at, wait_for
+from ui_live_test import LAST, MINE, NOTE, THEIRS, box, change_the_first_paragraph, edit_on, plan, seen
 
 pytestmark = [
     pytest.mark.e2e,
@@ -60,3 +61,59 @@ def test_a_reload_brings_back_the_open_box_with_its_draft_and_the_mode(doc, page
     assert page("get", "attr", "#av-edit-field", "aria-label")["value"] == "Source of lines 6-7 of plan.md"
     assert page("get", "value", "#av-edit-field")["value"] == DRAFT
     assert on_disk() == written
+
+
+def reopened_after(page, write):
+    """Reload the page straight after `write` changed the file: the reload may come before the shell
+    has drawn the change or after, and the box must come back the same either way."""
+    write()
+    page("reload")
+    wait_for(lambda: page("get", "count", "#av-edit-box")["count"] == 1, "the box to return after the reload")
+
+
+def test_a_reload_after_an_agent_moved_my_lines_brings_the_box_back_on_their_new_place(
+    doc, page, agent_writes, on_disk, wait_for_rev
+):
+    edit_on(page)
+    change_the_first_paragraph(page)
+    written = plan(NOTE, "Ship the `alpha` step first,\nthen the rest.", LAST)
+    reopened_after(page, lambda: agent_writes(written))
+    wait_for_rev()
+    wait_for(lambda: box(page).get("names") == "Source of lines 8-9 of plan.md", "the box to follow its block")
+    assert box(page)["mine"] == MINE
+    assert box(page)["said"] is None
+    assert on_disk() == written.encode()
+
+    page("press", "Control+Enter")
+    wait_for(lambda: on_disk() == plan(NOTE, MINE, LAST).encode(), "the save to reach the file")
+    wait_for(lambda: seen(page) == {"notice": "Saved lines 8-9", "box": None}, "the box to close as saved")
+
+
+def test_a_reload_after_an_agent_rewrote_my_lines_shows_both_texts_and_writes_nothing(
+    doc, page, agent_writes, on_disk, wait_for_rev
+):
+    edit_on(page)
+    change_the_first_paragraph(page)
+    written = plan(THEIRS, LAST)
+    reopened_after(page, lambda: agent_writes(written))
+    wait_for_rev()
+    wait_for(lambda: box(page).get("disk") == THEIRS, "the box to show the text on disk")
+    assert box(page)["mine"] == MINE
+    assert box(page)["said"] == "These lines changed on disk"
+    assert box(page)["saveDisabled"] is True
+    assert on_disk() == written.encode()
+
+
+def test_a_reload_after_an_agent_wrote_my_very_text_closes_the_box_and_writes_nothing(
+    doc, page, agent_writes, on_disk, wait_for_rev
+):
+    edit_on(page)
+    change_the_first_paragraph(page)
+    written = plan(MINE, LAST)
+    agent_writes(written)
+    page("reload")
+    wait_for_rev()
+    # Edit is back on, and with the lines holding my text there is no box to bring back.
+    wait_for(lambda: page("get", "attr", "#av-edit", "aria-pressed")["value"] == "true", "Edit to come back on")
+    wait_for(lambda: seen(page)["box"] is None, "the box to stay closed")
+    assert on_disk() == written.encode()
