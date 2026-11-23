@@ -601,10 +601,12 @@ def test_a_summary_press_opens_no_drawer(board_at):
     button = f"card-{view['short']}-action-start"
     wait_for(lambda: _in_page(page, button), "the summary's button")
     page("click", f"#{button}")
-    # The press ran on the summary alone: no drawer, no selection, and the summary stays.
+    # The start lands and moves the card to another column, which closes its summary: wait for
+    # that, then the press ran on the summary alone, with no drawer and no selection.
+    moved = f"state.tasks.find((each) => each.uid === {json.dumps(view['uid'])})?.column"
+    wait_for(lambda: _state(page, moved) not in (None, view["column"]), "the started task to move")
     assert _state(page, "state.drawer") is None
     assert _state(page, "state.selected") is None
-    assert _in_page(page, f"summary-{view['short']}")
 
 
 def test_a_shared_epics_head_opens_the_repo_in_view(board_at):

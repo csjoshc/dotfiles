@@ -76,9 +76,15 @@ def _rect(page, element_id: str) -> dict:
     )
 
 
-def _scroller_to_end(page) -> None:
-    """Send the virtualised table's scroller to its end."""
-    _js(page, "const s = document.querySelector('[data-virtuoso-scroller]'); s.scrollTop = s.scrollHeight;")
+def _at_end(page, element_id: str) -> bool:
+    """Send the virtualised table's scroller to its end and say whether `element_id` is drawn. A
+    test polls this: until the table has measured its rows and its viewport, the end it scrolled to
+    is not the end, so one scroll can leave the last row undrawn."""
+    return _js(
+        page,
+        "((s) => { s.scrollTop = s.scrollHeight; })(document.querySelector('[data-virtuoso-scroller]'));"
+        f" document.getElementById({json.dumps(element_id)}) !== null",
+    )
 
 
 def _box(page, selector: str) -> dict:
@@ -148,8 +154,7 @@ def test_the_list_is_virtualised(board_at):
     wait_for(lambda: _js(page, f"{rows}.length") > 0, "the first rows to draw")
     assert _js(page, f"{rows}.length") < 100
     last = _ordered(_tasks())[-1]
-    _scroller_to_end(page)
-    wait_for(lambda: _in_page(page, f"row-{last['short']}"), "the last task's row at the end")
+    wait_for(lambda: _at_end(page, f"row-{last['short']}"), "the last task's row at the end")
 
 
 def test_the_graph_draws_each_dependency(board_at):
@@ -244,8 +249,7 @@ def test_the_list_keeps_old_done_tasks(board_at, seeded):
     page, _ = board_at("view=list")
     view = next(view for view in _tasks() if view["id"] == bead)
     wait_for(lambda: _in_page(page, "list-table"), "the list table to draw")
-    _scroller_to_end(page)
-    wait_for(lambda: _in_page(page, f"row-{view['short']}"), "the old done task's row at the end")
+    wait_for(lambda: _at_end(page, f"row-{view['short']}"), "the old done task's row at the end")
 
 
 def test_no_match_says_so_in_the_list(board_at):
@@ -576,8 +580,7 @@ def test_the_table_tells_its_size(board_at):
     )
     assert int(first_index or -1) == 2, first_index
     last = _ordered(_tasks())[-1]
-    _scroller_to_end(page)
-    wait_for(lambda: _in_page(page, f"row-{last['short']}"), "the last task's row at the end")
+    wait_for(lambda: _at_end(page, f"row-{last['short']}"), "the last task's row at the end")
     last_index = _js(
         page, f"document.getElementById('row-{last['short']}')?.getAttribute('aria-rowindex')"
     )
