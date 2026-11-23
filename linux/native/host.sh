@@ -142,9 +142,13 @@ native_root_copy_status() {
   elif [[ -f $copy ]] && cmp -s -- "$REPO/$source" "$copy"; then
     metadata=$(stat -c '%u:%a' -- "$copy") || metadata=
     if [[ $metadata =~ ^0:([0-7]{1,4})$ ]] && (( (8#${BASH_REMATCH[1]} & 022) == 0 )); then
-      return 0
+      if [[ $options != '-m 0755' ]] || (( (8#${BASH_REMATCH[1]} & 0100) != 0 )); then
+        return 0
+      fi
+      problem='must be executable by root'
+    else
+      problem='must be owned by root and not writable by group or others'
     fi
-    problem='must be owned by root and not writable by group or others'
   fi
   printf 'DRIFT    %s %s; %s sudo install %s %s %s%s\n' \
     "$copy" "$problem" "$prefix" "$options" "$REPO/$source" "$copy" "$after"

@@ -152,6 +152,7 @@ systemd ends a check that runs longer than 5 minutes.
 - Down for 5 minutes: `systemctl --no-block restart tailscaled`, once per outage.
 - Down for 15 minutes: `systemctl reboot`.
 - Each watchdog reboot in a row doubles the wait before the next one (15, 30, 60 minutes and so on), up to 6 hours.
+  A rejected reboot request does not double the wait; the next check retries if the tailnet is still down.
   The wait is 15 minutes again once the tailnet was up.
 - `Stopped` (someone ran `tailscale down`), `NeedsLogin` and `NeedsMachineAuth` are left alone, because a reboot fixes none of them.
 - A host without `tailscale`, `jq` or `timeout` is left alone as well.
@@ -169,7 +170,7 @@ To keep it off across a reboot, run `sudo systemctl disable --now dotfiles-tailn
 After the timer is started or enabled, a check runs at once when the last one is more than a minute old, and a host that has just booted waits until it has been up for three minutes.
 After more than 5 minutes off, that check begins a fresh outage, so `tailscaled` is restarted 5 minutes later and the reboot waits its full time again.
 The `linux-watchdog` row in `dt` appears once the timer's unit file is installed.
-It reports a copy that differs from the repo after a pull and a timer that is not enabled and active, each with the command that repairs it.
+It reports copies with stale content, wrong permissions or a non-root owner, and a timer that is not enabled and active, each with the command that repairs it.
 
 Limits:
 
@@ -177,6 +178,7 @@ Limits:
 - A machine so starved that its checks come more than 5 minutes apart begins a fresh outage at each one and is never rebooted.
 - A machine that hangs hard does not run the timer.
   The [hardware watchdog](#6-hardware-watchdog) in the deadman switch covers that case.
+- If the current outage cannot be recorded in `/run`, the check logs the error and takes no recovery action.
 - A root filesystem that cannot be written keeps the wait at 15 minutes, because the count of reboots is not saved.
 - The watchdog was added after a crash was reported when a new Freebuff terminal was started through Paseo.
   What crashed and why is not known: the Pi could not be reached to read its journal.
