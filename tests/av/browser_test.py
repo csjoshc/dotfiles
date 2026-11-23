@@ -2069,8 +2069,8 @@ def test_the_fold_button_folds_the_panel_to_a_rail_and_a_reload_keeps_the_choice
     page.goto(show(doc))
     doc_width = 'document.querySelector(".av-doc").getBoundingClientRect().width'
     beside_the_panel = page.evaluate(doc_width)
-    # The stylesheet's 320px, and the panel's one-pixel border.
-    assert (panel_width(page), fold_button(page)) == (321, ("true", "Hide the panel"))
+    # The stylesheet's default of 30vw, 384px of a 1280px window, and the panel's one-pixel border.
+    assert (panel_width(page), fold_button(page)) == (385, ("true", "Hide the panel"))
     page.locator("#av-fold").click()
     # A rail: the button alone, and the width the panel had goes to the doc.
     assert panel_width(page) < 50 and fold_button(page) == ("false", "Show the panel")
@@ -2080,10 +2080,10 @@ def test_the_fold_button_folds_the_panel_to_a_rail_and_a_reload_keeps_the_choice
     wait_for(lambda: fold_button(page)[0] == "false", "the reload to keep the panel folded")
     assert panel_width(page) < 50
     page.locator("#av-fold").click()
-    assert (panel_width(page), fold_button(page)) == (321, ("true", "Hide the panel"))
+    assert (panel_width(page), fold_button(page)) == (385, ("true", "Hide the panel"))
     assert page.locator("#av-status").is_visible()
-    # The edge says where it is now, not where the rail was: 320 of 1280 pixels.
-    assert page.locator("#av-size").get_attribute("aria-valuenow") == "25"
+    # The edge says where it is now, not where the rail was: 384 of 1280 pixels.
+    assert page.locator("#av-size").get_attribute("aria-valuenow") == "30"
     # A page opened without the panel has no rail either.
     page.goto(show(doc) + "?chat=off")
     assert not page.locator("#av-fold").is_visible()
