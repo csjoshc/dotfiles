@@ -598,8 +598,6 @@ def test_the_two_theme_switches_agree(board_at):
     assert _js(page, "getComputedStyle(document.querySelector('.card')).backgroundColor") != ground
 
 
-@pytest.mark.xfail(strict=True, reason="gap: in light an entry's time is no smaller or lighter than the entry's text beside it,"
-                   " and in dark a lane's muted note is smaller than the lane's title")
 def test_secondary_text_is_told_by_size_and_weight_in_light(board_at, seeded):
     seed = seeded()
     working = _view(seed.task("working"))

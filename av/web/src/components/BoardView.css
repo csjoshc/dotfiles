@@ -53,7 +53,7 @@
 }
 .lane-meta {
   color: var(--fg-soft);
-  font-size: var(--type-small);
+  font-size: var(--type-body);
   font-weight: var(--quiet-weight);
 }
 

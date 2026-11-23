@@ -38,6 +38,7 @@
 .feed-time {
   flex: none;
   color: var(--fg-soft);
+  font-size: calc(1em * var(--quiet-scale));
   font-variant-numeric: tabular-nums;
 }
 .feed-who {
