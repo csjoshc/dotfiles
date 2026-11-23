@@ -12,13 +12,13 @@ or a running app, each request sent on to it (transport.py).
 Client→server is POST; server→client is SSE (thread updates, doc re-renders, reloads).
 State is swept at start and hourly (sweep_stale): dead sessions, pages of removed files
 and quiet threads are reaped, and journals no page or binding names are deleted.
-Every board among the pages is refreshed every few minutes (sweep_boards), open or not, and one a
-look found attended every minute (live_round); in both, one its own watcher refreshes is still read.
+Every board among the pages is refreshed every few minutes (sweep_boards), open or not.
 When its code on disk changed and no request and no agent's turn is in flight, the server hands its
 listening sockets to a process running the new code and leaves once that one serves (restart_when_idle).
 It owns the agent process of each task it started (the acp package) for its life: leaving ends them, and their
 tasks show Stopped until resumed. A handover first records the live ones, and the next process continues
 their sessions with no prompt (reattach_agents). GET /api/tasks answers their statuses to a board's watcher.
+A board with an attended task is read each minute (live_round), even if its own watcher refreshes it.
 """
 
 from __future__ import annotations
