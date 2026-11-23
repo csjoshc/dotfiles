@@ -362,6 +362,22 @@ def test_the_revision_is_the_sha_256_of_the_bytes_and_one_changed_byte_gives_ano
     assert edit.read(path)["rev"] == "a52d159f262b2c6ddb724a61840befc36eb30c88877a4030b65cbe86298449c9"
 
 
+def test_a_save_returns_the_revision_the_next_edit_can_use(folder):
+    path = doc(folder, BOM + b"one\r\ntwo\r\n")
+    drawn = edit.read(path)
+    saved = edit.put_block(path, "1", "one", "first", drawn["rev"])
+    assert saved["ok"]
+    assert edit.read(path) == {
+        "text": "first\ntwo\n", "rev": saved["rev"], "editable": True, "why": "",
+    }
+
+    assert edit.put_block(path, "2", "two", "", drawn["rev"]) == CHANGED
+    removed = edit.put_block(path, "2", "two", "", saved["rev"])
+    assert removed["ok"]
+    assert edit.read(path)["rev"] == removed["rev"]
+    assert path.read_bytes() == BOM + b"first\r\n"
+
+
 @pytest.mark.parametrize(
     ("data", "text", "count"),
     [
