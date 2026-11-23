@@ -38,11 +38,21 @@
 .board-drawer:empty {
   display: none;
 }
-/* A narrow window has no room for both: the drawer takes the row, and the view under it none. */
+/* A narrow window has no room for both: the drawer takes the whole window — over the shell's
+   folded rail too, which would otherwise keep a rail's width of it — and the view under it none. */
 @media (max-width: 45rem) {
   .board-drawer {
-    width: 100%;
+    position: fixed;
+    inset: 0;
+    z-index: 25;
+    width: auto;
     border-left: 0;
+    background: var(--bg);
+  }
+  /* A finger's size for every press the window shows: 2.75rem is the 44 px a touch target keeps. */
+  .board :is(button, [role="button"], select, input, .card, .tool, .col-fold) {
+    min-width: 2.75rem;
+    min-height: 2.75rem;
   }
 }
 

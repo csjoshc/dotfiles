@@ -71,3 +71,29 @@
 .list-mark[data-state="in_review"] { --st: var(--st-in_review); }
 .list-mark[data-state="done"] { --st: var(--st-done); }
 .list-mark[data-state="cancelled"] { --st: var(--st-cancelled); }
+
+/* A phone's width: the row's first three cells — state, id and the wrapping title — are the row;
+   the repo, epic, agent and stamp cells wait for a window that can show them. */
+@media (max-width: 37.5rem) {
+  /* Fixed, so the title's cell takes what the state and id leave, and a long word or id cuts
+     rather than widening the table past the window. */
+  #list-table {
+    table-layout: fixed;
+  }
+  #list-table th:nth-child(1) {
+    width: 7rem;
+  }
+  #list-table th:nth-child(2) {
+    width: 8rem;
+  }
+  #list-table td {
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  #list-table :is(th, td):nth-child(n + 4) {
+    display: none;
+  }
+  .list-title {
+    overflow-wrap: anywhere;
+  }
+}

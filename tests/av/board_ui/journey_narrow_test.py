@@ -162,11 +162,6 @@ def test_every_column_can_be_reached_at_375(board_at):
         assert any(name in head for head in heads), name
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="gap: at 375 px the header's tools, the switches, the selects, the quick-add field, the"
-    " cards and the fold are 17-38 px tall — under the 44 px a touch target keeps",
-)
 def test_targets_are_big_enough_to_touch(board_at):
     """Every button, tool, switch, select, card and close control is at least 44 px by 44 px with
     8 px between neighbours, and every (i) mark at least 24 px by 24 px."""
@@ -190,10 +185,6 @@ def test_targets_are_big_enough_to_touch(board_at):
     assert small == [], f"controls under {TARGET}px: {small}"
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="gap: at 375 px the drawer is 330 px wide — it does not fill the window",
-)
 def test_a_task_is_opened_and_closed_by_touch(board_at):
     """A tap on a card opens its drawer, which fills the window; a tap on its close button
     closes it. No hover anywhere."""
@@ -207,7 +198,7 @@ def test_a_task_is_opened_and_closed_by_touch(board_at):
     target = _js(
         page,
         f"(() => {{ const el = document.querySelector({json.dumps('.board-drawer [id$=-close], .board-drawer .drawer-close')});"
-        " return el ? el.id || el.className : null; }})()",
+        " return el ? el.id || el.className : null; })()",
     )
     assert target, "the drawer's close control"
     page("click", f"#{target}" if "-close" in target else f".{target.split()[0]}")
@@ -367,11 +358,6 @@ def test_the_panel_can_be_folded_again_at_375(board_at):
     assert toggle is None or _there(page, toggle), "the panel's toggle in view"
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="gap: at 375 px a row's title cell runs past the window's edge: the list scrolls"
-    " sideways to read it",
-)
 def test_the_list_keeps_its_first_columns_at_375(board_at):
     """The List at 375 px: the state, the id and the title of each row are in view without
     scrolling sideways."""

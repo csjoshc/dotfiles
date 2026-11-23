@@ -290,6 +290,10 @@ def _css() -> str:
   :is(#av-panel, #av-comment) button:not(.av-button) {{ min-height: 44px; }}
   #av-fold, #av-theme {{ min-width: 44px; }}
 }}
+/* A phone's width, whatever the pointer: the rail's press is a finger's size too. */
+@media (max-width: 37.5rem) {{
+  #av-fold, #av-theme {{ min-width: 44px; min-height: 44px; }}
+}}
 """
 
 

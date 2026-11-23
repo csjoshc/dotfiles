@@ -130,7 +130,7 @@ def _look(project: Path) -> None:
     """The server's look at the board: what it reads now, told to the look listeners."""
     got = board.collect(project)
     assert got is not None
-    act.settle(project, got[1], act.press._show)
+    act.settle(project, got[1], act.press.show)
 
 
 def _quiet(fake, process) -> str:
