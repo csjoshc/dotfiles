@@ -1,9 +1,8 @@
 // The Graph view's placement, computed from the task views alone. A pure module: it imports
-// nothing, changes no input. `layout(tasks)` answers each task's layer — the longest chain of
-// prerequisites among the tasks given, by their blocks edges alone, where the server's board.layers
-// counts parent-child edges too (graph.test.js names the gap) — and its row
-// within the layer, plus one edge per dependency the shown tasks hold. Rows sort by uid, so the
-// order of the list decides nothing.
+// nothing, changes no input. `layout(tasks)` answers each task's layer — the one the server sent
+// (board.layers counts parent-child edges too), or the longest chain of prerequisites among the
+// tasks given when a view carries none — and its row within the layer, plus one edge per dependency
+// the shown tasks hold. Rows sort by uid, so the order of the list decides nothing.
 
 export function layout(tasks) {
   const needs = new Map(tasks.map((task) => [task.uid, task.needs ?? []]));
@@ -21,7 +20,7 @@ export function layout(tasks) {
   };
   for (const task of tasks) walk(task.uid);
 
-  const nodes = tasks.map((task) => ({ task, layer: depth.get(task.uid), row: 0 }));
+  const nodes = tasks.map((task) => ({ task, layer: task.layer ?? depth.get(task.uid), row: 0 }));
   const inLayer = new Map();
   for (const node of nodes) {
     const list = inLayer.get(node.layer) ?? [];
