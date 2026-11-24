@@ -29,6 +29,17 @@ def gather() -> list[tuple[str, str, dict | None]]:
     ]
 
 
+def data_of(key: str) -> dict | None:
+    """The data of the one repo the page id `key` names, or None when the key names no repo of the
+    board or its tracker cannot be read. Costs one repo's collect, not a gather of them all."""
+    found = board.registered()
+    project = next((p for p, k in found.items() if k == key), None)
+    if project is None:
+        return None
+    got = collected(project)
+    return got[1] if got else None
+
+
 # Each repo's collected data while its snapshot file still says the same text: the refresh writes the
 # file with the raw text of the collect the page is of, so the file's text is the version of the data.
 _KEPT: dict[Path, tuple[str, dict]] = {}
