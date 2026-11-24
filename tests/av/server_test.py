@@ -12,12 +12,13 @@ import threading
 from pathlib import Path
 
 import pytest
-from avlib import acp, act, core, deliver, passkey, registry, restart, server, threads
+from avlib import acp, core, deliver, passkey, registry, restart, server, threads
 from opened import open_page
 from server_support import STEP, Bd, Gh, address, board_page, health, own_host, page, show, window
 
 sys.path.insert(0, str(Path(__file__).resolve().parent / "fixtures" / "webauthn"))
 import make_fixtures  # noqa: E402
+from fake_bd import answer_writes
 
 pytestmark = pytest.mark.pure
 
@@ -101,7 +102,7 @@ def test_a_restart_waits_for_a_step_in_flight_and_its_answer(servers, tmp_path, 
         assert finish.wait(10)
         return 0, "claimed p-1\n"
 
-    monkeypatch.setattr(act.press, "_bd", bd)
+    answer_writes(monkeypatch, bd)
     signed = open_page(board_page(tmp_path / "proj"))
     server.restart_when_idle()
     assert len(changed) == 1  # idle: the changed code is tried, and that version is not tried again

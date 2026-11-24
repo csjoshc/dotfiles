@@ -20,11 +20,12 @@ from pathlib import Path
 
 import pytest
 from act_support import HEAD, URL, Host, Tracker, meta, owners_passkey, shown
-from avlib import act, board, passkey, pulls, runs
+from avlib import act, board, passkey, procs, pulls, runs
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "fixtures" / "webauthn"))
 
 import make_fixtures  # noqa: E402
+from fake_bd import answer_writes, is_record
 
 DAG = ".agent-local/plan/p-x/task-sequence.md"
 BRANCH = "csjoshc/p-x"
@@ -84,7 +85,7 @@ def feature(tracker: Tracker, host: Host, monkeypatch: pytest.MonkeyPatch) -> Fe
             return made.remotes
         return run(cwd, argv, timeout)
 
-    monkeypatch.setattr(act.press, "_run", git_or_gh)
+    monkeypatch.setattr(act.press, "call", git_or_gh)
     return made
 
 
@@ -355,14 +356,14 @@ def test_plan_start_refuses_a_feature_worktree_another_process_works_in(tracker:
     assert tracker.bd.beads == before and tracker.calls == [] and host.agents == {} and feature.made == []
 
     # Where the processes cannot be listed, none is known to have left: nothing starts either.
-    using = act.lifecycle._using
-    monkeypatch.setattr(act.lifecycle, "_using", lambda worktree: "av cannot see which processes work in it on plan9")
+    using = procs.users
+    monkeypatch.setattr(procs, "users", lambda worktree: "av cannot see which processes work in it on plan9")
     answer = act.step(tracker.project, "start", epic)
     assert (answer.done, answer.said) == (False, "Nothing started: av cannot see which processes work in it on plan9.")
     assert tracker.bd.beads == before and host.agents == {}
 
     # Once it quit, the Start runs the drive in the worktree that is there.
-    monkeypatch.setattr(act.lifecycle, "_using", using)
+    monkeypatch.setattr(procs, "users", using)
     host.users.clear()
     assert act.step(tracker.project, "start", epic).done
     assert host.agent(epic)["worktree"] == str(feature.worktree) and feature.made == []
@@ -375,7 +376,8 @@ def test_a_plan_run_bd_will_not_record_leaves_the_feature_worktree(tracker: Trac
     feature.worktree.mkdir(parents=True)
     host.worktrees[str(feature.worktree)] = BRANCH
     host.branches.add(BRANCH)
-    monkeypatch.setattr(runs, "_run", lambda cwd, argv, timeout: (1, "Error: database is locked"))
+    record = tracker.run
+    answer_writes(monkeypatch, lambda project, argv: (1, "Error: database is locked") if is_record(argv) else record(project, argv))
 
     answer = act.step(tracker.project, "start", epic)
 

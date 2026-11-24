@@ -16,6 +16,7 @@ from pathlib import Path
 
 import pytest
 from avlib import runs
+from avlib import tracker as avlib_tracker
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
@@ -49,7 +50,7 @@ def tracker(monkeypatch: pytest.MonkeyPatch) -> fake_bd.FakeBd:
     bd = fake_bd.FakeBd(datetime(2026, 11, 18, 12, 0, tzinfo=UTC))
     bd.create("a task")
     assert bd.run(["bd", "update", "t-1", "--set-metadata", f"todo_touched={TODO}"]) == 0
-    monkeypatch.setattr(runs, "_run", lambda _cwd, argv, _timeout: (bd.run(argv), ""))
+    fake_bd.answer_writes(monkeypatch, lambda _project, argv: (bd.run(argv), ""))
     return bd
 
 
@@ -109,6 +110,7 @@ def test_a_name_that_is_not_a_bead_id_runs_nothing(monkeypatch, tmp_path):
         raise AssertionError("a process was started")
 
     monkeypatch.setattr(runs, "_run", ran)
+    monkeypatch.setattr(avlib_tracker, "run", ran)
     for name in ("../escape", "-t-1", "t-1/x", ""):
         assert isinstance(runs.make(tmp_path, name), runs.Refusal), name
         assert isinstance(runs.record(tmp_path, name, RUN), runs.Refusal), name
@@ -286,7 +288,8 @@ def fail_each_call(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, project: Pat
 def test_a_tool_that_refuses_or_cannot_run_is_an_answer(repos, tmp_path, monkeypatch, mode):
     # The bd half: its one call each.
     for write in (lambda: runs.record(repos.work, "t-1", RUN), lambda: runs.forget(repos.work, "t-1", ["av_session"]), lambda: runs.touch(repos.work, "t-1", TODO)):
-        monkeypatch.setattr(runs, "_run", failing(mode, 0, []))
+        fail = failing(mode, 0, [])
+        monkeypatch.setattr(avlib_tracker, "run", lambda project, argv, fail=fail: fail(project, argv, avlib_tracker.TIMEOUT))
         answer = write()
         assert isinstance(answer, runs.Refusal) and answer.said.startswith("bd "), answer
 

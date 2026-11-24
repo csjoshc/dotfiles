@@ -5,7 +5,7 @@ act/__init__.py.
 A clean-up that keeps the worktree for a process still running in it — the user's own, or the agent a merge
 could not end — marks the bead `av_cleanup` (runs.CLEANUP) with how the task ended, "merge" or "cancel". Each
 look at the board retries it on the closed tasks that carry the mark (`looked`): the same teardown the press
-ran (`lifecycle.teardown`), asked to delete the task's branch for a merge and to keep it for a cancel, a
+ran (`teardown.remove`), asked to delete the task's branch for a merge and to keep it for a cancel, a
 plan's DAG branch for a plan's epic (`plans.branch`). Whether that branch goes is the teardown's to decide, as
 at the press, and nothing here helps it: git deletes a branch only where it finds it merged, in its upstream
 or, with none to ask (the merge deleted the task's branch on origin), in the HEAD of the project's checkout,
@@ -25,7 +25,7 @@ its branch at the press — and acts on a closed task only: a mark a local proce
 nothing. What a retry did is said in the server's log alone (`av: <bead>: ...`); the board's page and the
 press's answers say nothing of it.
 
-Of the act modules it imports lifecycle, plans and press.
+Of the act modules it imports plans, press and teardown.
 """
 
 from __future__ import annotations
@@ -33,8 +33,8 @@ from __future__ import annotations
 from collections.abc import Callable, Iterable
 from pathlib import Path
 
-from avlib import runs, sweep
-from avlib.act import lifecycle, plans, press
+from avlib import procs, runs, sweep
+from avlib.act import plans, press, teardown
 
 
 def ended(project: Path, issue: dict, how: str, kept: str) -> list[str]:
@@ -61,18 +61,23 @@ def looked(project: Path, data: dict, changed: Callable[[Path], None]) -> None:
     mark still owes, once its worktree is found the run's own and no process works in it. A process still
     there, or one the system cannot list, changes nothing and the mark stays: the next look tries again. A
     live task is left alone whatever its record says: a mark a local process wrote removes nothing."""
-    for issue in data["issues"]:
-        how = runs.marks(issue).get(runs.CLEANUP, "")
-        if how not in runs.CLEANUPS or issue.get("status") in sweep.LIVE:
-            continue
-        run = _owned(project, issue, data["issues"])
-        if run is not None and lifecycle.using(Path(run.worktree)) == []:
-            _retry(project, issue["id"])
+    idle = []
+    # One listing of the processes serves every closed task of the look; each retry's teardown lists again.
+    with procs.one_listing():
+        for issue in data["issues"]:
+            how = runs.marks(issue).get(runs.CLEANUP, "")
+            if how not in runs.CLEANUPS or issue.get("status") in sweep.LIVE:
+                continue
+            run = _owned(project, issue, data["issues"])
+            if run is not None and procs.users(Path(run.worktree)) == []:
+                idle.append(issue["id"])
+    for bead in idle:
+        _retry(project, bead)
 
 
 def _retry(project: Path, bead: str) -> None:
     """Run again the clean-up `bead` is owed, now that nothing runs in its worktree: the teardown the press ran
-    (`lifecycle.teardown`), for the task as the tracker holds it now. The look read the board before it listed
+    (`teardown.remove`), for the task as the tracker holds it now. The look read the board before it listed
     the processes: a Reopen, a Start or another look may have come since. A task that is open again keeps its
     worktree, and a mark still on it is forgotten; one the tracker no longer answers for, or whose mark is gone,
     is left as it is. A process that reached the worktree since changes nothing and the mark stays; anything
@@ -93,7 +98,7 @@ def _retry(project: Path, bead: str) -> None:
     # As the press asked: a merge deletes the branch it vouches for, where git finds it merged; a Cancel none.
     merged = how == "merge"
     own = plans.branch(project, issue) if merged else None
-    torn, kept = lifecycle.teardown(project, run, delete_branch=merged, own=own)
+    torn, kept = teardown.remove(project, run, delete_branch=merged, own=own)
     if kept == "process":  # a process reached it between the listing and the teardown
         return
     print(f"av: {bead}: the clean-up it was owed ran again. {' '.join(torn.split())}", flush=True)

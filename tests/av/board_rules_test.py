@@ -10,6 +10,7 @@ import pytest
 from avlib import acp, act, board, pulls
 from avlib.board import plans, reviews
 from board_support import _every_state, _issue, _shape, _started
+from fake_bd import answer_reads
 
 pytestmark = pytest.mark.pure
 
@@ -83,7 +84,7 @@ def test_a_rule_modules_action_joins_the_boards_actions(monkeypatch: pytest.Monk
 def test_a_press_on_an_action_a_rule_removed_is_refused(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
     issues = [_issue("p-1", status="in_progress", **_started("task/work"))]
     answers = {"export": "\n".join(json.dumps(i) for i in issues), "ready": "[]"}
-    monkeypatch.setattr(board.inputs, "_bd", lambda project, *args: answers.get(args[0]))
+    answer_reads(monkeypatch, lambda project, *args: answers.get(args[0]))
     monkeypatch.setattr(acp, "statuses", lambda project: {"p-1": {"status": "working"}})
     monkeypatch.setattr(pulls, "_gh", lambda project: "[]")
     ran: list[list[str]] = []
@@ -92,7 +93,7 @@ def test_a_press_on_an_action_a_rule_removed_is_refused(tmp_path: Path, monkeypa
         ran.append(argv)
         return 0, ""
 
-    monkeypatch.setattr(act.press, "_run", no_run)
+    monkeypatch.setattr(act.press, "call", no_run)
     monkeypatch.setattr(board.state, "OFFERS", (lambda i, data, name, so_far: tuple(a for a in so_far if a != "stop"),))
     with pytest.raises(act.Refused, match="^p-1 is Working now; Stop is not one of its actions$"):
         act.step(tmp_path, "stop", "p-1")
@@ -118,8 +119,7 @@ def test_the_boards_public_names_import_from_the_package():
     assert board.plan_of is board.plans.plan_of
     assert board.attended is board.live.attended
     assert board.task_kept is board.paths.task_kept
-    assert board.export is board.inputs.export
-    for name in ("label", "state_word", "plan_of", "attended", "task_kept", "export"):
+    for name in ("label", "state_word", "plan_of", "attended", "task_kept"):
         assert name in board.__all__
     assert board.state_word("ready") == "Ready"
     assert board.plan_of({}, {}) == ""
@@ -127,9 +127,7 @@ def test_the_boards_public_names_import_from_the_package():
     assert board.shape("", "[]")["reviews"] == {}
 
 
-def test_task_kept_and_export_answer_what_their_callers_read(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
+def test_task_kept_answers_what_its_callers_read(tmp_path: Path):
     kept = board.task_kept(tmp_path, "p-1")
     assert kept.name == "p-1.kept.json"
     assert kept.parent == Path(board.task_subject(tmp_path, "p-1")).parent
-    monkeypatch.setattr(board.inputs, "_bd", lambda project, *args: "the export" if args == ("export",) else None)
-    assert board.export(tmp_path) == "the export"

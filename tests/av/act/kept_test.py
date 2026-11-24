@@ -17,7 +17,7 @@ import pytest
 from act_support import HEAD, NOW, Agents, Host, Tracker, opened, owners_passkey, shown
 from avlib import acp, act, board, passkey, pulls, runs
 from fake_acp import FakeAgent
-from fake_bd import FakeBd
+from fake_bd import FakeBd, answer_reads, answer_writes
 from git_support import commit, git, kept_to
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "fixtures" / "webauthn"))
@@ -218,12 +218,12 @@ def test_an_unwritable_folder_does_not_stop_try_again(tracker: Tracker, agents: 
 
 
 def test_an_unrecorded_start_keeps_no_failure(tracker: Tracker, host: Host, monkeypatch):
-    def refuses_the_session(cwd: Path, argv: list, timeout: float) -> tuple[int, str]:
+    def refuses_the_session(project: Path, argv: list) -> tuple[int, str]:
         if any(word.startswith("av_session=") for word in argv):
             return 1, "Error: database is locked"
-        return tracker.bd.run(argv), ""
+        return tracker.run(project, argv)
 
-    monkeypatch.setattr(runs, "_run", refuses_the_session)
+    answer_writes(monkeypatch, refuses_the_session)
     bead = tracker.bd.create("one task")
 
     answer = act.step(tracker.project, "start", bead)
@@ -527,7 +527,7 @@ def world(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> SimpleNamespace:
     bd = FakeBd(NOW)
     made = SimpleNamespace(origin=origin, github=github, project=project, bd=bd, head="")
     listed = {"state": "OPEN"}
-    real_run = act.press._run
+    real_run = act.press.call
 
     def gh_list(_project: Path) -> str:
         return json.dumps([{"number": 7, "state": listed["state"], "isDraft": False, "url": URL, "title": "t", "headRefName": BRANCH}])
@@ -548,9 +548,9 @@ def world(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> SimpleNamespace:
 
     monkeypatch.setattr(pulls, "_gh", gh_list)
     monkeypatch.setattr(pulls, "_view", gh_view)
-    monkeypatch.setattr(act.press, "_run", run_call)
-    monkeypatch.setattr(board.inputs, "_bd", bd.answer)
-    monkeypatch.setattr(act.press, "_bd", lambda _project, argv: (bd.run(argv), ""))
+    monkeypatch.setattr(act.press, "call", run_call)
+    answer_reads(monkeypatch, bd.answer)
+    answer_writes(monkeypatch, lambda _project, argv: (bd.run(argv), ""))
     monkeypatch.setattr(board.inputs, "fix", lambda _project, argv: bd.run(argv) == 0)
     refresh = board.refresh
     monkeypatch.setattr(board, "refresh", lambda top, **more: refresh(top, now=bd.now, **more))

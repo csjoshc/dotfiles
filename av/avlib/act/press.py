@@ -1,9 +1,9 @@
-"""What every press shares: the one place the act modules start a process (`_run`, read by the others as `call`, and `_bd` over it),
-what a call said, cut for the page (`ask`), the task and the run a press acts on (`beads`, `task`,
-`offered`, `run_of`, `bring_back`), the refresh that follows a call (`show`), and what a press is and
-answers (`Press`, `Answer`, `Refused`). The other act modules start a process only through here, as
-`press.call(...)` or through `ask`, never through a name of their own, so a test that replaces `_run`
-or `_bd` on this module replaces it for every press. Of the act modules it imports hooks alone, which
+"""What every press shares: the one place the act modules start git or gh (`call`; bd is started by
+avlib.tracker), what a call said, cut for the page (`ask`), the task and the run a press acts on
+(`beads`, `task`, `offered`, `run_of`, `bring_back`), the refresh that follows a call (`show`), and
+what a press is and answers (`Press`, `Answer`, `Refused`). The other act modules start a process only
+through here, as `press.call(...)` or through `ask`, so a test that replaces `call` on this module and
+`tracker.run` replaces every process a press starts. Of the act modules it imports hooks alone, which
 imports none itself.
 """
 
@@ -15,13 +15,15 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
 
-from avlib import board, core, pulls, runs
+from avlib import board, core, pulls, runs, tracker
 from avlib.act import hooks
 
-TIMEOUT = 15  # seconds bd is given, and git to compare two commits it holds
+TIMEOUT = tracker.TIMEOUT  # seconds bd is given, and git to compare two commits it holds
 FETCH_TIMEOUT = 30  # seconds a fetch is given: push_gate.py's, for the same network call
 SAID_CAP = 500  # characters of bd's, git's or gh's answer that reach the page
-MISMATCH = 13  # what bd exits with when `update --if-status` found another status, having written nothing
+MISMATCH = tracker.MISMATCH
+# The most characters a press's bead may hold: the cap a board's shell cuts a press to.
+BEAD_CAP = 200
 # What a stale Allow or Deny is told: the card it was pressed on is gone.
 NOT_OPEN = "Nothing answered: the permission request you saw is no longer open"
 
@@ -37,27 +39,17 @@ class Answer:
     said: str  # what bd printed, or why it gave no answer
 
 
-def _run(project: Path, argv: list[str], timeout: float) -> tuple[int, str]:
-    """Run one call in the project: its exit status and what it printed, its errors when it refused.
-    The one place this module starts a process, and what tests replace. It raises what subprocess
-    does; `step` and `merge` answer that."""
+def call(project: Path, argv: list[str], timeout: float) -> tuple[int, str]:
+    """Run one git or gh call in the project: its exit status and what it printed, its errors when it
+    refused. The one place the act modules start either, and what tests replace. It raises what
+    subprocess does; `step` and `merge` answer that."""
     # core.run replaces bytes that are not text: a diff of a file that is not UTF-8 is shown, not an exception.
     return core.run(argv, timeout, cwd=project)
 
 
-def call(project: Path, argv: list[str], timeout: float) -> tuple[int, str]:
-    """`_run`, for the other act modules: the binding tests replace stays the private one."""
-    return _run(project, argv, timeout)
-
-
-def _bd(project: Path, argv: list[str]) -> tuple[int, str]:
-    """One bd call of a step. Tests of the steps replace this, as they replace board.inputs._bd."""
-    return _run(project, argv, TIMEOUT)
-
-
 def beads(project: Path) -> dict[str, dict]:
     """The project's beads by id, from the tracker's export, read as the board reads it."""
-    exported = board.export(project)
+    exported = tracker.export(project)
     try:
         rows = [json.loads(line) for line in (exported or "").splitlines() if line.strip()]
         return {row["id"]: row for row in rows if row.get("_type", "issue") == "issue"}
@@ -93,13 +85,22 @@ def ask(project: Path, argv: list[str], timeout: float = TIMEOUT) -> tuple[int, 
     """One bd or gh call of a press: its exit status and what it said, cut for the page. A tool that
     cannot be started or does not answer is status -1 and says why."""
     try:
-        status, printed = _bd(project, argv) if argv[0] == "bd" else _run(project, argv, timeout)
+        status, printed = tracker.run(project, argv) if argv[0] == "bd" else call(project, argv, timeout)
     except subprocess.TimeoutExpired:
         return -1, f"{argv[0]} did not answer within {timeout:g} seconds"
     except OSError as e:
         return -1, f"{argv[0]} could not be started: {e.strerror or e}"
     said = printed.strip()[:SAID_CAP]
     return status, said or ("" if status == 0 else f"{argv[0]} refused and said nothing")
+
+
+def named(bead: object) -> str:
+    """`bead`, when it could be an id the tracker holds, before the tracker is read: text, within
+    `BEAD_CAP`, and no leading dash, which bd reads as a flag. Raises Refused as for a bead the tracker
+    does not hold. Whether it holds it is `task`'s to say, by the whole id: bd resolves part of one."""
+    if not isinstance(bead, str) or not bead or len(bead) > BEAD_CAP or bead.startswith("-"):
+        raise Refused("the project's tracker holds no such bead")
+    return bead
 
 
 def task(project: Path, bead: str) -> tuple[dict, dict]:

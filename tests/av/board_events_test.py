@@ -224,7 +224,7 @@ def test_a_reviewers_activity_reaches_its_tasks_card(tmp_path: Path, monkeypatch
     project, bead = seed.repos[1].project, seed.task("in_review")
     # The uid of the task's card, as the board's own snapshot names it.
     [card] = [view["uid"] for view in board_events.snapshot()["tasks"] if view["id"] == bead]
-    ran = act.press._run
+    ran = act.press.call
 
     def git(cwd: Path, argv: list[str], timeout: float) -> tuple[int, str]:
         # A review's worktree is the folder its agent starts in: made and removed here, where the seed has no git.
@@ -236,7 +236,7 @@ def test_a_reviewers_activity_reaches_its_tasks_card(tmp_path: Path, monkeypatch
             return 0, ""
         return ran(cwd, argv, timeout)
 
-    monkeypatch.setattr(act.press, "_run", git)
+    monkeypatch.setattr(act.press, "call", git)
     q = deliver.subscribe(signed)
     acp.listen(board_events.activity)
     told: list[tuple] = []

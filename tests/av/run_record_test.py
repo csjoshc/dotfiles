@@ -6,6 +6,7 @@ from pathlib import Path
 
 import pytest
 from avlib import board, runs
+from avlib import tracker as avlib_tracker
 from fake_bd import FakeBd
 
 pytestmark = pytest.mark.pure
@@ -69,11 +70,11 @@ def tracker(monkeypatch: pytest.MonkeyPatch) -> tuple[FakeBd, list[list[str]]]:
     bd.create("a task", metadata={**RUN, "todo_touched": TODO})
     calls: list[list[str]] = []
 
-    def run(_cwd: Path, argv: list[str], _timeout: float) -> tuple[int, str]:
+    def run(_project: Path, argv: list[str]) -> tuple[int, str]:
         calls.append(argv)
         return bd.run(argv), ""
 
-    monkeypatch.setattr(runs, "_run", run)
+    monkeypatch.setattr(avlib_tracker, "run", run)
     return bd, calls
 
 
@@ -88,7 +89,7 @@ def test_a_mark_writes_one_key(tracker):
 
 def test_a_mark_refuses_a_key_that_is_not_avs(tracker, monkeypatch):
     bd, _calls = tracker
-    monkeypatch.setattr(runs, "_run", refuse_to_run)
+    monkeypatch.setattr(avlib_tracker, "run", refuse_to_run)
 
     for key in ("todo_touched", "terminal", ""):
         assert isinstance(runs.mark(Path("/repo"), "t-1", key, "x"), runs.Refusal), key

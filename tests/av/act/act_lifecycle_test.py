@@ -1,19 +1,18 @@
 """act/lifecycle.py: a task's actions: Start, Trust and start, Stop, Resume, Try again, Cancel and Reopen, and the
 agent a restarted server takes up again. The agents and the worktrees are kept in memory (Host), the tracker is
-FakeBd, and gh and git answer through act.press._run."""
+FakeBd, and gh and git answer through act.press.call."""
 
 import copy
-import os
 import subprocess
 import threading
 from collections.abc import Callable
 from pathlib import Path
 from typing import Any
-from unittest.mock import MagicMock
 
 import pytest
 from act_support import URL, Host, Tracker, git, meta, opened, owners_passkey, shown, shown_view
-from avlib import acp, act, board, runs
+from avlib import acp, act, board, procs
+from fake_bd import answer_writes, is_record
 
 
 def test_start_runs_the_chosen_harness_and_refuses_an_unknown_or_missing_one(tracker: Tracker, host: Host):
@@ -41,16 +40,16 @@ def test_start_runs_the_chosen_harness_and_refuses_an_unknown_or_missing_one(tra
 def test_two_starts_make_one_worktree_and_one_agent(tracker: Tracker, host: Host, monkeypatch: pytest.MonkeyPatch):
     bead = tracker.bd.create("one task")
     answers: list[act.Answer] = []
-    run = act.press._bd
+    run = tracker.run
 
     # Both presses read the task as Ready; the second gets to bd first, while the first is on its way.
     def racing(project: Path, argv: list[str]) -> tuple[int, str]:
         if "--if-status" in argv and not answers:
-            monkeypatch.setattr(act.press, "_bd", run)
+            answer_writes(monkeypatch, run)
             answers.append(act.step(tracker.project, "start", bead))
         return run(project, argv)
 
-    monkeypatch.setattr(act.press, "_bd", racing)
+    answer_writes(monkeypatch, racing)
     first = act.step(tracker.project, "start", bead)
     assert answers[0].done
     assert (first.done, first.said) == (False, f"{bead} already started: another press started it first.")
@@ -169,14 +168,14 @@ def test_cancel_names_origin_only_when_it_has_the_branch(tracker: Tracker, host:
 
 @pytest.fixture()
 def real_using() -> Callable[[Path], Any]:
-    """act.lifecycle._using as it is, before the host fixture replaces it: ask for it ahead of `host`."""
-    return act.lifecycle._using
+    """procs.users as it is, before the host fixture replaces it: ask for it ahead of `host`."""
+    return procs.users
 
 
 @pytest.mark.parametrize("clean_up", ["merge", "cancel"])
 def test_clean_up_keeps_a_worktree_a_process_still_uses(real_using, tracker: Tracker, host: Host, monkeypatch: pytest.MonkeyPatch,
                                                         clean_up: str):
-    monkeypatch.setattr(act.lifecycle, "_using", real_using)
+    monkeypatch.setattr(procs, "users", real_using)
     bead = opened(tracker, host, monkeypatch)
     worktree = tracker.project / ".worktrees" / bead
     (worktree / "src").mkdir()
@@ -192,7 +191,7 @@ def test_clean_up_keeps_a_worktree_a_process_still_uses(real_using, tracker: Tra
     assert list(host.worktrees) == [str(worktree)] and worktree.is_dir() and "was removed" not in answer.said
     assert f"sleep (pid {user.pid}) still runs in {worktree}" in answer.said
     # With that process gone, nothing keeps it.
-    assert act.lifecycle._using(worktree) == []
+    assert procs.users(worktree) == []
 
 
 def test_a_failed_agent_of_a_task_in_review_is_tried_again(tracker: Tracker, host: Host):
@@ -232,11 +231,11 @@ def test_the_origin_check_asks_the_projects_real_origin(tmp_path: Path):
     git(project, "branch", "task/p-2")  # made after the clone: origin never had it
     git(project, "remote", "add", "origin", str(bare))
 
-    found = {branch: act.lifecycle._on_origin(project, branch) for branch in ("task/p-1", "task/p-2", "task/p")}
+    found = {branch: act.cancelling.on_origin(project, branch) for branch in ("task/p-1", "task/p-2", "task/p")}
 
     assert found == {"task/p-1": True, "task/p-2": False, "task/p": False}
     git(project, "remote", "remove", "origin")
-    assert act.lifecycle._on_origin(project, "task/p-1") is False  # no origin to ask holds nothing
+    assert act.cancelling.on_origin(project, "task/p-1") is False  # no origin to ask holds nothing
 
 
 # What bd refuses is said, and leaves no agent the board cannot reach.
@@ -245,12 +244,14 @@ def test_the_origin_check_asks_the_projects_real_origin(tmp_path: Path):
 def test_a_session_bd_will_not_record_ends_its_agent_and_says_so(tracker: Tracker, host: Host, monkeypatch: pytest.MonkeyPatch, capsys):
     bead = tracker.bd.create("one task")
 
-    def refuses_the_session(cwd: Path, argv: list[str], timeout: float) -> tuple[int, str]:
+    run = tracker.run
+
+    def refuses_the_session(project: Path, argv: list[str]) -> tuple[int, str]:
         if any(word.startswith("av_session=") for word in argv):
             return 1, "Error: database is locked"
-        return tracker.bd.run(argv), ""
+        return run(project, argv)
 
-    monkeypatch.setattr(runs, "_run", refuses_the_session)
+    answer_writes(monkeypatch, refuses_the_session)
 
     answer = act.step(tracker.project, "start", bead)
 
@@ -260,13 +261,15 @@ def test_a_session_bd_will_not_record_ends_its_agent_and_says_so(tracker: Tracke
     assert answer.said.endswith("Resume starts it again.") and shown(tracker.project, bead) == "stopped"
     assert f"av: {bead}: its agent was stopped" in capsys.readouterr().out
     # Once bd answers again, Resume starts a fresh agent, and its session is recorded.
-    monkeypatch.setattr(runs, "_run", lambda cwd, argv, timeout: (tracker.bd.run(argv), ""))
+    answer_writes(monkeypatch, run)
     assert act.step(tracker.project, "resume", bead).done
     assert meta(tracker, bead)["av_session"] == host.agent(bead)["session"] and shown(tracker.project, bead) == "working"
 
 
 def test_a_run_bd_will_not_record_says_what_became_of_the_task(tracker: Tracker, host: Host, monkeypatch: pytest.MonkeyPatch):
-    monkeypatch.setattr(runs, "_run", lambda cwd, argv, timeout: (1, "Error: database is locked"))
+    record = tracker.run
+    locked = lambda project, argv: (1, "Error: database is locked") if is_record(argv) else record(project, argv)  # noqa: E731
+    answer_writes(monkeypatch, locked)
     bead = tracker.bd.create("one task")
 
     answer = act.step(tracker.project, "start", bead)
@@ -275,9 +278,9 @@ def test_a_run_bd_will_not_record_says_what_became_of_the_task(tracker: Tracker,
     assert f"so nothing was started, and {bead} is open again." in answer.said and tracker.bd.beads[bead]["status"] == "open"
     assert "was removed and its branch" in answer.said
     # A bd that will not set the task back either: the answer says it is still in progress, as the tracker has it.
-    other, run = tracker.bd.create("other"), tracker.run
-    stuck = lambda project, argv: (1, "Error: database is locked") if argv[-2:] == ["--if-status", "in_progress"] else run(project, argv)  # noqa: E731
-    monkeypatch.setattr(act.press, "_bd", stuck)
+    other = tracker.bd.create("other")
+    stuck = lambda project, argv: (1, "Error: database is locked") if argv[-2:] == ["--if-status", "in_progress"] else locked(project, argv)  # noqa: E731
+    answer_writes(monkeypatch, stuck)
     answer = act.step(tracker.project, "start", other)
     assert not answer.done and f"{other} is still in progress: bd could not set it back." in answer.said
     assert tracker.bd.beads[other]["status"] == "in_progress"
@@ -288,10 +291,12 @@ def test_a_hand_off_bd_will_not_forget_is_said(tracker: Tracker, host: Host, mon
     assert act.step(tracker.project, "start", bead).done
     assert act.step(tracker.project, "terminal", bead).done and meta(tracker, bead)["av_terminal"] == "copied"
 
-    def keeps_the_hand_off(cwd: Path, argv: list[str], timeout: float) -> tuple[int, str]:
-        return (1, "Error: database is locked") if "--unset-metadata" in argv else (tracker.bd.run(argv), "")
+    run = tracker.run
 
-    monkeypatch.setattr(runs, "_run", keeps_the_hand_off)
+    def keeps_the_hand_off(project: Path, argv: list[str]) -> tuple[int, str]:
+        return (1, "Error: database is locked") if "--unset-metadata" in argv else run(project, argv)
+
+    answer_writes(monkeypatch, keeps_the_hand_off)
 
     answer = act.step(tracker.project, "resume", bead)
 
@@ -358,41 +363,3 @@ def test_a_reattached_agent_keeps_its_heartbeat(tracker: Tracker, host: Host, mo
     back["alive"](bead)
     assert tracker.bd.beads[bead]["updated_at"] != before
     assert meta(tracker, bead)["av_touched"] == tracker.bd.now.isoformat()
-
-
-def test_a_mac_is_asked_libproc_for_the_processes_in_a_worktree(monkeypatch: pytest.MonkeyPatch, tmp_path: Path):
-    """The Mac reads what lsof's `-d cwd` reads, through libproc: only this machine's suites can run it."""
-    worktree = (tmp_path / "one").resolve()
-    (worktree / "src").mkdir(parents=True)
-    monkeypatch.setattr(act.lifecycle.sys, "platform", "darwin")
-    monkeypatch.setattr(act.lifecycle, "_mac_processes", lambda: [
-        (os.getpid(), "python", str(worktree)),  # this server itself, which never keeps its own worktree
-        (5150, "codex", str(worktree / "src")),  # a TUI an attach command left running in it
-        (5151, "vim", str(tmp_path.resolve())),  # beside it, not in it
-        (5152, "sleep", str(worktree) + "sibling"),  # a name that shares its prefix
-    ])
-    assert act.lifecycle._using(worktree) == [("codex", 5150)]
-
-
-def test_a_mac_that_cannot_load_libproc_says_so(monkeypatch: pytest.MonkeyPatch, tmp_path: Path):
-    def missing() -> list[tuple[int, str, str]]:
-        raise OSError("dlopen(libproc.dylib): no such file")
-
-    monkeypatch.setattr(act.lifecycle.sys, "platform", "darwin")
-    monkeypatch.setattr(act.lifecycle, "_mac_processes", missing)
-    assert act.lifecycle._using(tmp_path) == "av could not list the processes that work in it: dlopen(libproc.dylib): no such file"
-
-
-@pytest.mark.pure
-@pytest.mark.parametrize("counts", [[0], [20, -1], [20, 0]])
-def test_a_failed_mac_process_list_never_proves_a_worktree_idle(monkeypatch, tmp_path, counts):
-    lib = MagicMock()
-    lib.proc_listallpids.side_effect = counts + [0]
-    monkeypatch.setattr(act.lifecycle.sys, "platform", "darwin")
-    monkeypatch.setattr(act.lifecycle.ctypes, "CDLL", lambda *args: lib)
-    assert isinstance(act.lifecycle.using(tmp_path), str)
-
-
-def test_a_platform_with_no_process_scan_names_itself(monkeypatch: pytest.MonkeyPatch, tmp_path: Path):
-    monkeypatch.setattr(act.lifecycle.sys, "platform", "win32")
-    assert act.lifecycle._using(tmp_path) == "av cannot see which processes work in it on win32"

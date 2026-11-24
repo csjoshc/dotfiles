@@ -23,6 +23,7 @@ from rounds_support import World
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "fixtures" / "webauthn"))
 import make_fixtures  # noqa: E402
+from fake_bd import answer_writes
 
 # A permission request as acp.card draws it: `git push`, answered once only.
 ASKING = {"id": 4, "kind": "execute", "title": "git push", "shown": "```\ngit push\n```", "allow": "y", "deny": "n"}
@@ -237,7 +238,7 @@ def test_a_thread_of_work_from_scaffold_to_done_shows_in_the_right_view_at_each_
 
 def test_a_press_on_each_fix_does_what_the_command_beside_it_does(world: World, monkeypatch: pytest.MonkeyPatch):
     drift = _drift(_thread(world))
-    monkeypatch.setattr(act.press, "_bd", lambda project, argv: (world.bd.run(argv), ""))
+    answer_writes(monkeypatch, lambda project, argv: (world.bd.run(argv), ""))
     # red-first: exempt preservation; a press did what its command does before it also refreshed the board.
     # The press alone is compared with the command: the refresh that follows it applies no fix here.
     monkeypatch.setattr(board.inputs, "fix", lambda project, argv: False)
@@ -447,7 +448,7 @@ def test_the_release_beside_a_quiet_task_with_no_lease_is_the_call_its_button_ru
     # The press runs the verb's own call on the bead, and the tracker ends where the command leaves it.
     by_hand = copy.deepcopy(world.bd)
     assert by_hand.run(offer["command"]) == 0
-    monkeypatch.setattr(act.press, "_bd", lambda project, argv: (world.bd.run(argv), ""))
+    answer_writes(monkeypatch, lambda project, argv: (world.bd.run(argv), ""))
     monkeypatch.setattr(board.inputs, "fix", lambda project, argv: False)  # the press alone: its refresh applies no fix
     assert act.step(world.root, offer["ask"], task).done
     assert world.bd.beads == by_hand.beads and world.bd.beads[task]["status"] == "open"
@@ -582,7 +583,7 @@ def test_a_task_merged_from_the_board_is_closed_by_the_refresh_the_merge_makes(w
         return 0, ""
 
     monkeypatch.setattr(pulls, "_view", view)
-    monkeypatch.setattr(act.press, "_run", run)
+    monkeypatch.setattr(act.press, "call", run)
     # The owner's passkey, the fixtures' test key, answers the challenge the panel's read of the pull got.
     registering = passkey.challenge("register")["publicKey"]["challenge"]
     assert passkey.register(make_fixtures.registration(registering, origin=passkey.origin()), passkey.origin()) == ""

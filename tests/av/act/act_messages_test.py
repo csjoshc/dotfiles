@@ -11,6 +11,8 @@ from typing import Any
 import pytest
 from act_support import URL, Agents, Host, Tracker, git, meta, shown
 from avlib import acp, act, board, core, deliver, registry, threads
+from avlib import tracker as avlib_tracker
+from fake_bd import answer_writes
 
 
 def test_allow_and_deny_answer_the_open_request(tracker: Tracker, agents: Agents):
@@ -140,8 +142,8 @@ def test_a_reply_to_a_stopped_task_resumes_its_session_with_the_reply(tracker: T
     fake.release()
 
 
-# act.press._run as it is, before a fixture replaces it: View changes reads a real repository's diff.
-_REAL_RUN = act.press._run
+# act.press.call as it is, before a fixture replaces it: View changes reads a real repository's diff.
+_REAL_RUN = act.press.call
 
 
 def files_of(tree: Path) -> dict[str, bytes]:
@@ -164,7 +166,7 @@ def test_view_changes_shows_the_live_diff_bound_to_the_tasks_agent(tracker: Trac
     git(worktree, "commit", "--quiet", "-am", "the agent's commit")
     (worktree / "cli.py").write_text("def main():\n    return 'uncommitted cli'\n")
     before, status = files_of(worktree), git(worktree, "status", "--porcelain", "--ignored")
-    monkeypatch.setattr(act.press, "_run", _REAL_RUN)
+    monkeypatch.setattr(act.press, "call", _REAL_RUN)
 
     answer = act.view_changes(tracker.project, bead)
 
@@ -252,7 +254,7 @@ def test_a_title_or_details_outside_the_rules_create_nothing(tracker: Tracker, h
     assert answer["done"] and tracker.bd.beads[answer["bead"]]["title"] == "x" * 200
 
 
-REAL_BD, REAL_RUN = act.press._bd, act.press._run  # bd's own runner and the process it starts, before a fixture replaces them
+REAL_BD, REAL_RUN = avlib_tracker.run, act.press.call  # bd's own runner and the process it starts, before a fixture replaces them
 
 
 def test_new_task_reaches_bd_as_argv_never_through_a_shell(tracker: Tracker, host: Host, monkeypatch: pytest.MonkeyPatch):
@@ -262,8 +264,8 @@ def test_new_task_reaches_bd_as_argv_never_through_a_shell(tracker: Tracker, hos
         started.append((argv, options))
         return subprocess.CompletedProcess(argv, 0, b"t-9\n", b"")
 
-    monkeypatch.setattr(act.press, "_bd", REAL_BD)
-    monkeypatch.setattr(act.press, "_run", REAL_RUN)
+    answer_writes(monkeypatch, REAL_BD)
+    monkeypatch.setattr(act.press, "call", REAL_RUN)
     monkeypatch.setattr(subprocess, "run", run)
     title, details = "a; rm -rf ~ && $(echo hi) `id`", "two words\n'quoted' \"and\" $HOME | cat"
 
@@ -293,7 +295,7 @@ def test_a_create_bd_cannot_answer_is_an_answer(tracker: Tracker, host: Host, mo
 
     said: dict[str, str] = {}
     for runner in (refuses, missing, slow, silent):
-        monkeypatch.setattr(act.press, "_bd", runner)
+        answer_writes(monkeypatch, runner)
         answer = act.create(tracker.project, "a task", "details")
         assert not answer["done"] and answer["bead"] == "", runner.__name__
         said[runner.__name__] = answer["said"]

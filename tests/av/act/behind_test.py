@@ -15,7 +15,8 @@ import make_fixtures
 import pytest
 from act_support import HEAD, NOW, URL, Agents, Host, Tracker, opened, shown_view
 from avlib import acp, act, board, codex, deliver, passkey, pulls, render, runs, threads
-from fake_bd import FakeBd
+from avlib import tracker as avlib_tracker
+from fake_bd import FakeBd, answer_writes
 
 pytestmark = pytest.mark.pure
 
@@ -197,7 +198,7 @@ def test_a_merge_that_did_not_merge_tells_no_one(tracker: Tracker, host: Host, m
     host.pulls[0]["isDraft"] = True
     assert not merge(tracker, merged).done and untold()
     host.pulls[0]["isDraft"] = False
-    monkeypatch.setattr(act.press, "_run", lambda cwd, argv, timeout: (1, "X not mergeable\n") if argv[0] == "gh" else run(cwd, argv, timeout))
+    monkeypatch.setattr(act.press, "call", lambda cwd, argv, timeout: (1, "X not mergeable\n") if argv[0] == "gh" else run(cwd, argv, timeout))
     assert merge(tracker, merged, count=2).said == "Not merged. gh said: X not mergeable" and untold()
 
     def silent(cwd: Path, argv: list[str], timeout: float) -> tuple[int, str]:
@@ -205,10 +206,10 @@ def test_a_merge_that_did_not_merge_tells_no_one(tracker: Tracker, host: Host, m
             raise subprocess.TimeoutExpired(argv, timeout)
         return run(cwd, argv, timeout)
 
-    monkeypatch.setattr(act.press, "_run", silent)
+    monkeypatch.setattr(act.press, "call", silent)
     assert "it is not known whether pull request #7 merged" in merge(tracker, merged, count=3).said and untold()
     # A Cancel ends a task too, and moves no branch: its answer says nothing of the other tasks.
-    monkeypatch.setattr(act.press, "_run", run)
+    monkeypatch.setattr(act.press, "call", run)
     cancelled = act.step(tracker.project, "cancel", started(tracker, "cancelled"))
     assert cancelled.done and "told" not in cancelled.said and untold()
     # The same merge, once gh merges it: now they are told and marked.
@@ -387,8 +388,8 @@ def test_only_the_live_tasks_of_the_project_cut_from_that_base_are_told(tracker:
     theirs.run(["bd", "update", foreign, "--status", "in_progress"])
     theirs.run(["bd", "update", foreign, "--set-metadata", "av_branch=task/u-1", "--set-metadata", "av_base=main", "--set-metadata", "av_session=s-else"])
     host.agents["s-else"] = {"bead": foreign, "harness": "codex", "worktree": "", "texts": ["their brief"]}
-    read = board.inputs._bd
-    monkeypatch.setattr(board.inputs, "_bd", lambda project, *args: theirs.answer(project, *args) if project == elsewhere else read(project, *args))
+    before = avlib_tracker.run
+    monkeypatch.setattr(avlib_tracker, "run", lambda project, argv: theirs.call(project, argv) if project == elsewhere else before(project, argv))
     sent = {session: list(agent["texts"]) for session, agent in host.agents.items()}
 
     answer = merge(tracker, merged)
@@ -411,18 +412,20 @@ def test_a_send_that_fails_stops_no_other(tracker: Tracker, host: Host, monkeypa
     merged = opened(tracker, host, monkeypatch)
     first, broken, last = (started(tracker, title) for title in ("first", "its thread cannot be written", "last"))
     locked, idle = stopped(tracker, "bd refuses its mark"), stopped(tracker)
-    submit, run = deliver.submit_request, runs._run
+    submit = deliver.submit_request
 
     def submits(subject: str, kind: str, text: str) -> dict:
         if subject == board.task_subject(tracker.project, broken):
             raise OSError("the thread's journal could not be written")
         return submit(subject, kind, text)
 
-    def marks(cwd: Path, argv: list[str], timeout: float) -> tuple[int, str]:
-        return (1, "Error: database is locked") if argv[2] == locked and "av_behind=7" in argv else run(cwd, argv, timeout)
+    record = tracker.run
+
+    def marks(project: Path, argv: list[str]) -> tuple[int, str]:
+        return (1, "Error: database is locked") if argv[2] == locked and "av_behind=7" in argv else record(project, argv)
 
     monkeypatch.setattr(deliver, "submit_request", submits)
-    monkeypatch.setattr(runs, "_run", marks)
+    answer_writes(monkeypatch, marks)
 
     answer = merge(tracker, merged)
 

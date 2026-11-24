@@ -274,7 +274,7 @@ def _waits(fake, process, gate: threading.Event) -> bool:
 
 
 def _git(host, calls: list[list[str]]):
-    """act.press._run for the journey: the worktree a review makes and removes is a real directory;
+    """act.press.call for the journey: the worktree a review makes and removes is a real directory;
     every other call is answered as the seed's host answers it (as review_test.py's `_git`)."""
 
     def ran(cwd: Path, argv: list[str], timeout: float) -> tuple[int, str]:
@@ -399,7 +399,7 @@ def test_two_tasks_cross_the_board_together(board_at, seeded, posts, page, monke
         # Request review makes the reviewer a worktree and a fake of its own (`review-<bead>`). Its
         # turn holds until released, so the board's "reviewing" can be read while it runs.
         calls: list[list[str]] = []
-        monkeypatch.setattr(act.press, "_run", _git(seed.host, calls))
+        monkeypatch.setattr(act.press, "call", _git(seed.host, calls))
         reviewer = FakeAgent(session=f"sess-review-{bead_a}", turns={"Review": lambda fake, process: fake.held()})
         seed.agents[f"review-{bead_a}"] = reviewer
         wait_for(lambda: _in_page(page, f"{drawer_a}-action-review"), "Request review to be offered")

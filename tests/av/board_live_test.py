@@ -9,6 +9,7 @@ from pathlib import Path
 import pytest
 from avlib import board, pulls
 from board_support import _answers, _issue, _started
+from fake_bd import answer_reads
 
 pytestmark = pytest.mark.pure
 
@@ -43,7 +44,7 @@ def test_the_watcher_outlives_a_read_it_cannot_use(tmp_path: Path, monkeypatch, 
     assert page is not None
     reads = iter(["not json\n", json.dumps({"title": "no id"}), json.dumps(_issue("p-1", title="second name"))])
     good = answers["ready"]
-    monkeypatch.setattr(board.inputs, "_bd", lambda project, *args: next(reads, None) if args[0] == "export" else good)
+    answer_reads(monkeypatch, lambda project, *args: next(reads, None) if args[0] == "export" else good)
     board.watch(tmp_path, poll=0.01, idle=0.2)
     assert "second name" in board.snapshot_path(page).read_text()
     assert capsys.readouterr().err.count("av board: refresh failed") == 2
@@ -136,7 +137,7 @@ def test_a_refresh_runs_no_fix_for_a_finding_that_needs_a_decision(tmp_path: Pat
         calls.append(args)
         return answers[args[0]]
 
-    monkeypatch.setattr(board.inputs, "_bd", read)
+    answer_reads(monkeypatch, read)
     seen: list[dict] = []
     assert board.refresh(tmp_path, seen=seen.append) is not None
     assert [f["command"] for f in seen[0]["findings"]] == ['bd close p-1 --reason "all children closed"']
@@ -151,7 +152,7 @@ def test_the_watcher_reads_agent_status_from_the_server(tmp_path: Path, monkeypa
     fake = FakeAgent()
     monkeypatch.setattr(acp, "_spawn", fake.spawn)
     answers = {"export": json.dumps(_issue("p-1", status="in_progress", **_started("task/p-1"))), "ready": "[]"}
-    monkeypatch.setattr(board.inputs, "_bd", lambda project, *args: answers[args[0]])
+    answer_reads(monkeypatch, lambda project, *args: answers[args[0]])
     monkeypatch.setattr(pulls, "_gh", lambda project: "[]")
     start_listeners, stop_listeners = listeners
     start_listeners()

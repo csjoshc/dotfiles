@@ -23,7 +23,7 @@ at one address, filtered to a repo's key or whole. A repo's board file registers
 
 from __future__ import annotations
 
-from avlib.board.inputs import archive_path, collect, export, history, landed, spec_files, tracked_pulls
+from avlib.board.inputs import archive_path, collect, landed, spec_files, tracked_pulls
 from avlib.board.live import IDLE, POLL, attended, ensure_watcher, refresh, watch, watch_running
 from avlib.board.paths import (
     hub_path,
@@ -56,6 +56,7 @@ from avlib.board.state import (
     no_terminal,
     ordered,
     progress,
+    release_refusal,
     run_record,
     shape,
     state_word,
@@ -81,10 +82,8 @@ __all__ = [
     "attended",
     "collect",
     "ensure_watcher",
-    "export",
     "handed",
     "harness",
-    "history",
     "hub_page",
     "hub_path",
     "is_hub",
@@ -101,6 +100,7 @@ __all__ = [
     "project_of",
     "refresh",
     "registered",
+    "release_refusal",
     "run_record",
     "shape",
     "snapshot_path",

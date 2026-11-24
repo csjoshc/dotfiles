@@ -10,6 +10,7 @@ from typing import Any
 import pytest
 from avlib import board, core, deliver, pages, threads
 from avlib.routes import board_api, shell
+from fake_bd import answer_reads
 from opened import open_page
 from server_support import Bd, board_page, carried, comment, own_host, page, tags
 
@@ -49,7 +50,7 @@ def test_step_fields_are_still_capped(servers, tmp_path, monkeypatch):
     at_the_cap, over = "b" * 200, "b" * 201
     exported = "".join(json.dumps({"_type": "issue", "id": bead}) + "\n" for bead in ("p-1", at_the_cap, over))
     # contract: av/avlib/board/inputs.py, _bd(project, *args) -> str | None: bd's output, here of `bd export`.
-    monkeypatch.setattr(board.inputs, "_bd", lambda project, *args: exported if args == ("export",) else None)
+    answer_reads(monkeypatch, lambda project, *args: exported if args == ("export",) else None)
     project = tmp_path / "proj"
     signed = open_page(board_page(project))
 
@@ -87,6 +88,9 @@ def test_a_bead_the_tracker_does_not_hold_is_refused_on_every_post_of_a_board(se
     # red-first: exempt preservation; the shell cut the bead of a press to its shape before any post, and
     # the server's own refusal had a test only for a step and for the read of a pull.
     bd = Bd(monkeypatch)
+    # A tracker that answers: the refusal is of the bead, found missing by the read of the task's state.
+    exported = json.dumps({"_type": "issue", "id": "p-1"}) + "\n"
+    answer_reads(monkeypatch, lambda project, *args: {("export",): exported, ("ready", "--json"): "[]"}.get(args))
     signed = open_page(board_page(tmp_path / "proj"))
     for route, more in NAMES_A_BEAD.items():
         status, _, said = page("POST", f"/p/{signed}/{route}", {"bead": bead, **more}, own_host(signed))

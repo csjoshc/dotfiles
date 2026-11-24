@@ -17,7 +17,7 @@ that has its working directory there — and it refuses a task that was never st
 outside the board, and a closed one, each naming the state. The state is read again right before the
 writes, so a board Resume pressed at the same moment keeps the task.
 
-Every process call is `core.run` and every write to the record goes through `runs`; a refusal is what
+Every bd call is `tracker.run`, any other `core.run`, and every write to the record goes through `runs`; a refusal is what
 `runs` answers, carried in the dict `take` answers: `{"ok": False, "kind": ...}`, `missing` for an id
 the tracker does not hold, `refused` for a state or a running agent, `failure` when a tool could not
 answer.
@@ -30,7 +30,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
-from avlib import act, board, core, registry, runs
+from avlib import board, core, procs, registry, runs, tracker
 
 TIMEOUT = 15  # seconds the note's bd call and the ps table are given, as runs gives its calls
 SESSION_SHOWN = 8  # characters of a session id a refusal names, as the board's labels do
@@ -97,11 +97,7 @@ def take(project: Path, bead: str, harness: str, session: str, pid: int = 0) -> 
         return _failed(refused.said)
     registry.bind(board.task_subject(project, bead), session)
     stamp = datetime.now(UTC).isoformat(timespec="seconds")
-    status, said = core.run(
-        ["bd", "note", bead, f"Taken over through av tb by {harness} session {session} at {stamp}"],
-        TIMEOUT,
-        cwd=project,
-    )
+    status, said = tracker.run(project, ["bd", "note", bead, f"Taken over through av tb by {harness} session {session} at {stamp}"])
     if status:
         return _failed(f"the takeover note was not written: {said.strip() or 'bd refused'}")
     return {"ok": True, "bead": bead, "worktree": run.worktree, "branch": run.branch}
@@ -140,7 +136,7 @@ def _holding(i: dict, data: dict, pid: int = 0) -> tuple[dict | None, str]:
     live = bool(agent_row) and agent_row.get("status") != "failed"
     users: list[tuple[str, int]] | str | None = None
     if run and run.worktree and not drive and not live and Path(run.worktree).exists():
-        users = act.using(Path(run.worktree))
+        users = procs.users(Path(run.worktree))
     agent = None
     if drive:
         agent = {**named, "where": "drive"}

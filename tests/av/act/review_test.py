@@ -1,6 +1,6 @@
 """act/review.py: Request review and what follows the reviewer it starts. `agents` runs the real acp over a
 fake agent per bead — a reviewer is one, under `<bead>:review` — and `host` keeps runs and acp in memory for
-a start that fails. git's review-worktree calls go through act.press._run, which `_git` answers here:
+a start that fails. git's review-worktree calls go through act.press.call, which `_git` answers here:
 `worktree add` makes a directory and `remove` takes it away; every other call goes to Host's own answers,
 including the object id the fetch reports.
 """
@@ -29,7 +29,7 @@ def _reviewer(agents: Agents, bead: str, **kwargs) -> FakeAgent:
 
 
 def _git(host: Host, calls: list[list[str]]):
-    """act.press._run for the review tests: every call recorded, the worktree a review makes and removes a
+    """act.press.call for the review tests: every call recorded, the worktree a review makes and removes a
     real directory, and every other call answered as Host answers it."""
 
     def ran(cwd: Path, argv: list[str], timeout: float) -> tuple[int, str]:
@@ -54,7 +54,7 @@ def test_request_review_starts_a_reviewer_on_the_pulls_head(tracker: Tracker, ho
                                                           monkeypatch: pytest.MonkeyPatch):
     bead = opened(tracker, host, monkeypatch)
     calls: list[list[str]] = []
-    monkeypatch.setattr(act.press, "_run", _git(host, calls))
+    monkeypatch.setattr(act.press, "call", _git(host, calls))
     worktree = tracker.project / ".worktrees" / f"review-{bead}"
 
     answer = act.step(tracker.project, "review", bead)
@@ -75,7 +75,7 @@ def test_a_finished_review_reaches_the_tasks_agent_once(tracker: Tracker, host: 
                                                         monkeypatch: pytest.MonkeyPatch):
     bead = opened(tracker, host, monkeypatch)
     calls: list[list[str]] = []
-    monkeypatch.setattr(act.press, "_run", _git(host, calls))
+    monkeypatch.setattr(act.press, "call", _git(host, calls))
     worktree = tracker.project / ".worktrees" / f"review-{bead}"
     assert act.step(tracker.project, "review", bead).done
 
@@ -99,7 +99,7 @@ def test_a_finished_review_resumes_a_stopped_task(tracker: Tracker, host: Host, 
     host.pulls.append({"number": 7, "state": "OPEN", "isDraft": False, "url": URL, "title": "t",
                        "headRefName": f"task/{bead}"})
     calls: list[list[str]] = []
-    monkeypatch.setattr(act.press, "_run", _git(host, calls))
+    monkeypatch.setattr(act.press, "call", _git(host, calls))
 
     assert act.step(tracker.project, "review", bead).done
 
@@ -113,7 +113,7 @@ def test_a_finished_review_resumes_a_stopped_task(tracker: Tracker, host: Host, 
 def test_a_cancel_ends_a_running_review_with_its_task(tracker: Tracker, host: Host, monkeypatch: pytest.MonkeyPatch):
     bead = opened(tracker, host, monkeypatch)
     calls: list[list[str]] = []
-    monkeypatch.setattr(act.press, "_run", _git(host, calls))
+    monkeypatch.setattr(act.press, "call", _git(host, calls))
     worktree = tracker.project / ".worktrees" / f"review-{bead}"
     assert act.step(tracker.project, "review", bead).done
     [reviewer] = [session for session, agent in host.agents.items() if agent["bead"] == f"{bead}:review"]
@@ -127,7 +127,7 @@ def test_a_cancel_ends_a_running_review_with_its_task(tracker: Tracker, host: Ho
 def test_a_failed_review_offers_request_review_again(tracker: Tracker, host: Host, monkeypatch: pytest.MonkeyPatch):
     bead = opened(tracker, host, monkeypatch)
     calls: list[list[str]] = []
-    monkeypatch.setattr(act.press, "_run", _git(host, calls))
+    monkeypatch.setattr(act.press, "call", _git(host, calls))
     worktree = tracker.project / ".worktrees" / f"review-{bead}"
     host.fails = "the model is overloaded"
 
@@ -157,7 +157,7 @@ def test_a_review_whose_turn_fails_can_be_asked_again(tracker: Tracker, host: Ho
                                                     monkeypatch: pytest.MonkeyPatch):
     bead = opened(tracker, host, monkeypatch)
     calls: list[list[str]] = []
-    monkeypatch.setattr(act.press, "_run", _git(host, calls))
+    monkeypatch.setattr(act.press, "call", _git(host, calls))
     worktree = tracker.project / ".worktrees" / f"review-{bead}"
     fake = _reviewer(agents, bead, turns={"Review": _fails})
     assert act.step(tracker.project, "review", bead).done
@@ -180,7 +180,7 @@ def test_a_failed_review_keeps_a_worktree_with_work_in_it(tracker: Tracker, host
                                                         monkeypatch: pytest.MonkeyPatch):
     bead = opened(tracker, host, monkeypatch)
     calls: list[list[str]] = []
-    monkeypatch.setattr(act.press, "_run", _git(host, calls))
+    monkeypatch.setattr(act.press, "call", _git(host, calls))
     worktree = tracker.project / ".worktrees" / f"review-{bead}"
     _reviewer(agents, bead, turns={"Review": _fails})
     host.dirty[str(worktree)] = ["notes.md"]
@@ -198,7 +198,7 @@ def test_cancel_ends_a_reviewer_no_record_names(tracker: Tracker, host: Host, ag
                                                 monkeypatch: pytest.MonkeyPatch):
     bead = opened(tracker, host, monkeypatch)
     calls: list[list[str]] = []
-    monkeypatch.setattr(act.press, "_run", _git(host, calls))
+    monkeypatch.setattr(act.press, "call", _git(host, calls))
     monkeypatch.setattr(act.lifecycle, "START_WAIT", 0.05)
     # A start that outlasts the wait: the press answered "starting" and the reviewer has no session yet.
     worktree = tracker.project / ".worktrees" / f"review-{bead}"

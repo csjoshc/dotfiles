@@ -3,20 +3,18 @@ records the hand-off and answers the command `_attach` builds, which the panel p
 
 It tells the take-back (takeback.py) what the released agent left running from a terminal a pasted command
 started (`pasted`): that agent led a process group and a session, each hand-off keeps which agent it released
-(`_RELEASED`), and a listing of a worktree's processes says who leads each (`Process`, which lifecycle.py's
-listing makes through `process`).
+(`_RELEASED`), and a listing of a worktree's processes says who leads each (`procs.Process`).
 
 Of the act modules it imports only press.
 """
 
 from __future__ import annotations
 
-import os
 import re
 import shlex
 from pathlib import Path
 
-from avlib import acp, board, runs
+from avlib import acp, board, procs, runs
 from avlib.act.press import Answer, Press, Refused, bring_back, run_of
 
 # A session id an attach command may name: the ids the harnesses give (UUIDs, `thread-...`), never a word a shell reads.
@@ -35,28 +33,6 @@ _TURN = ("working", "waiting")
 _RELEASED: dict[tuple[str, str], int] = {}
 
 
-class Process(tuple[str, int]):
-    """A process as a listing of a worktree's processes names it, (name, pid), which also says who leads it:
-    `leaders` is (its process group, its session), None when the system would not say, the process having
-    ended since it was listed. A listing of plain (name, pid) pairs, as a test gives one, says of no process
-    who leads it."""
-
-    leaders: tuple[int, int] | None
-
-    def __new__(cls, name: str, pid: int, leaders: tuple[int, int] | None) -> Process:
-        made = super().__new__(cls, (name, pid))
-        made.leaders = leaders
-        return made
-
-
-def process(name: str, pid: int) -> Process:
-    """The process `pid` for a listing, with who leads it as the system says now."""
-    try:
-        return Process(name, pid, (os.getpgid(pid), os.getsid(pid)))
-    except OSError:  # it ended since it was listed
-        return Process(name, pid, None)
-
-
 def pasted(project: Path, bead: str, users: list[tuple[str, int]]) -> bool:
     """Whether one of `users`, the processes that work in the worktree of the handed-off `bead`, may be what a
     pasted command started. What the agent the hand-off released left running is not: a process of the group
@@ -66,7 +42,7 @@ def pasted(project: Path, bead: str, users: list[tuple[str, int]]) -> bool:
     agent = _RELEASED.get((str(project), bead))
     if agent is None:
         return False
-    return any(not isinstance(user, Process) or (user.leaders is not None and agent not in user.leaders) for user in users)
+    return any(not isinstance(user, procs.Process) or (user.leaders is not None and agent not in user.leaders) for user in users)
 
 
 def _attach(run: runs.Run, row: acp.Harness, prompt: str = "") -> str:

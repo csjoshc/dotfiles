@@ -20,6 +20,7 @@ from avlib import acp, act, runs
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from act_support import Host  # noqa: E402
+from fake_bd import answer_writes
 from git_support import git  # noqa: E402
 
 # Each test makes three repositories and a merge through real git: over a second.
@@ -53,8 +54,7 @@ def host(world: SimpleNamespace, monkeypatch: pytest.MonkeyPatch) -> Host:
     for name in ("start", "stop", "resume", "send", "release", "holds", "statuses", "offers"):
         monkeypatch.setattr(acp, name, getattr(made, name))
     monkeypatch.setattr(acp, "HARNESSES", made.rows)
-    real = runs._run
-    monkeypatch.setattr(runs, "_run", lambda cwd, argv, timeout: (world.bd.run(argv), "") if argv[0] == "bd" else real(cwd, argv, timeout))
+    answer_writes(monkeypatch, lambda project, argv: (world.bd.run(argv), ""))
     return made
 
 

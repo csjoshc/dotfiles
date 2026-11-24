@@ -19,6 +19,7 @@ from avlib import act, board, core, passkey, pulls, runs
 
 sys.path.insert(0, str(Path(__file__).resolve().parent / "fixtures" / "webauthn"))
 import make_fixtures
+from fake_bd import answer_reads, answer_writes
 
 
 def api(
@@ -125,9 +126,9 @@ class Bd:
         # contract: av/avlib/board/inputs.py, _bd(project, *args) -> str | None: bd's output, here of `bd export`.
         # It answers nothing else, so the refresh a step makes finds no tracker and leaves the test's page.
         exported = json.dumps({"_type": "issue", "id": "p-1"}) + "\n"
-        monkeypatch.setattr(board.inputs, "_bd", lambda project, *args: exported if args == ("export",) else None)
+        answer_reads(monkeypatch, lambda project, *args: exported if args == ("export",) else None)
         # contract: av/avlib/act/press.py, _bd(project, argv) -> (exit status, what bd printed).
-        monkeypatch.setattr(act.press, "_bd", self.run)
+        answer_writes(monkeypatch, self.run)
 
     def run(self, project: Path, argv: list[str]) -> tuple[int, str]:
         self.calls.append((project, argv))
@@ -165,15 +166,17 @@ class Gh:
             listed = [{"number": 7, "state": "OPEN", "isDraft": False, "url": self.pull["url"], "title": "t", "headRefName": run["av_branch"]}]
             # contract: av/avlib/pulls.py, _gh(project) -> str | None: what `gh pr list` printed.
             monkeypatch.setattr(pulls, "_gh", lambda project: json.dumps(listed))
-            # contract: av/avlib/runs.py, _run(cwd, argv, timeout) -> (exit status, what the call printed).
+            # contract: av/avlib/runs.py, _run(cwd, argv, timeout) -> (exit status, what the call printed): its git calls.
             monkeypatch.setattr(runs, "_run", self.run)
+            # The run record's bd calls.
+            answer_writes(monkeypatch, lambda project, argv: self.run(project, argv, 0))
         # contract: av/avlib/board/inputs.py, _bd(project, *args) -> str | None: bd's output, here of `bd export`.
         # It answers nothing else, so the refresh a merge makes finds no tracker and asks gh for no list.
-        monkeypatch.setattr(board.inputs, "_bd", lambda project, *args: json.dumps(bead) + "\n" if args == ("export",) else None)
+        answer_reads(monkeypatch, lambda project, *args: json.dumps(bead) + "\n" if args == ("export",) else None)
         # contract: av/avlib/pulls.py, _view(project, number) -> str | None: what `gh pr view` printed.
         monkeypatch.setattr(pulls, "_view", self.view)
         # contract: av/avlib/act/press.py, _run(project, argv, timeout) -> (exit status, what the call printed).
-        monkeypatch.setattr(act.press, "_run", self.run)
+        monkeypatch.setattr(act.press, "call", self.run)
         # The owner's passkey is the fixtures' test key, registered for the passkey window's origin: what
         # each check of a passkey decides is passkey_test.py's and act_landing_test.py's.
         self.count = 0

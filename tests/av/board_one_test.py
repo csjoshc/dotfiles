@@ -7,6 +7,7 @@ import json
 
 import pytest
 from avlib import board, core
+from fake_bd import answer_reads
 from opened import open_page
 from server_support import board_page, own_host, page
 
@@ -17,7 +18,7 @@ def test_a_per_repo_board_redirects_to_the_one_board(servers, tmp_path, monkeypa
     """302 to the one board's own address, `#repo=` the page id of the repo's board page row — the
     key board.json names it by. With no page of the one board yet, this GET makes it first, as
     `av board --all` does: the hub's file written, then its page registered."""
-    monkeypatch.setattr(board.inputs, "_bd", lambda project, *args: None)
+    answer_reads(monkeypatch, lambda project, *args: None)
     signed = open_page(board_page(tmp_path / "proj"))
     conn = http.client.HTTPConnection(core.HOST, core.page_port(), timeout=5)
     conn.request("GET", f"/p/{signed}/", headers={"Host": own_host(signed)})
@@ -42,7 +43,7 @@ def test_repo_keys_survive_a_restart(servers, listeners, tmp_path, monkeypatch):
     # the change — what the ids now name, the redirect's filter, is the test above's to pin.
     """board.json names each repo by the page id of its board's page row. A restart of the listeners
     leaves the same rows in the registry, so the keys are the same before and after it."""
-    monkeypatch.setattr(board.inputs, "_bd", lambda project, *args: None)
+    answer_reads(monkeypatch, lambda project, *args: None)
     for name in ("one", "other"):
         open_page(board_page(tmp_path / name))
     hub = board.hub_path()

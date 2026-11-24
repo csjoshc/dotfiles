@@ -102,7 +102,7 @@ def test_a_question_that_fails_is_not_read_as_gone(world: SimpleNamespace, monke
     git(world.github, "switch", "--quiet", "-c", "late", "FETCH_HEAD")
     commit(world.github, "late.txt", "after the merge\n")
     git(world.github, "push", "--quiet", "origin", f"late:refs/heads/{branch}")
-    run = act.press._run
+    run = act.press.call
 
     def broken(cwd: Path, argv: list[str], timeout: float) -> tuple[int, str]:
         if argv[:2] == ["git", "ls-remote"]:
@@ -111,7 +111,7 @@ def test_a_question_that_fails_is_not_read_as_gone(world: SimpleNamespace, monke
             return 1, "fatal: could not read from remote repository\n"
         return run(cwd, argv, timeout)
 
-    monkeypatch.setattr(act.press, "_run", broken)
+    monkeypatch.setattr(act.press, "call", broken)
 
     answer = act.merge(world.project, world.task, 7, world.ticket)
 

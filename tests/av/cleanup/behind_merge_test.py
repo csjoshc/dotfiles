@@ -15,6 +15,7 @@ from avlib import act, runs
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
+from fake_bd import answer_writes
 from git_support import git  # noqa: E402
 
 # The test makes three repositories and a merge through real git: over a second.
@@ -34,8 +35,7 @@ def test_a_merge_counts_the_tasks_it_left_behind(world: SimpleNamespace, monkeyp
     world.bd.run(["bd", "update", other, "--status", "in_progress"])
     world.bd.run(["bd", "update", other, *[word for key, value in record.items() for word in ("--set-metadata", f"{key}={value}")]])
     # The mark is written through runs, whose bd calls go to the fake tracker; its git calls stay real.
-    real = runs._run
-    monkeypatch.setattr(runs, "_run", lambda cwd, argv, timeout: (world.bd.run(argv), "") if argv[0] == "bd" else real(cwd, argv, timeout))
+    answer_writes(monkeypatch, lambda project, argv: (world.bd.run(argv), ""))
     assert contains_main(world)
 
     answer = act.merge(world.project, world.task, 7, world.ticket)

@@ -19,7 +19,7 @@ from collections.abc import Callable
 from pathlib import Path
 
 from avlib import acp, board, pulls, runs, sweep
-from avlib.act import hooks, lifecycle, messages, press
+from avlib.act import hooks, lifecycle, messages, press, teardown
 from avlib.act.press import FETCH_TIMEOUT, Answer, Press, ask
 from avlib.board.reviews import REVIEW
 
@@ -106,7 +106,7 @@ def _clear(project: Path, worktree: Path) -> str:
     that are not committed, as a teardown names them, or why git would not remove it. Never forced."""
     if not worktree.exists():
         return ""
-    kept = lifecycle.kept_files(worktree)
+    kept = teardown.kept_files(worktree)
     if kept:
         return f"it holds files that are not committed: {', '.join(kept)}"
     status, said = ask(project, ["git", "worktree", "remove", str(worktree)])

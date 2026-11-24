@@ -11,7 +11,7 @@ the Confirm is not proof of who pressed it: the last thing before the call is th
 A merge that answered done is followed by its clean-up (`_cleaned`), each step a sentence and never an
 exception: a hand-off to a terminal is forgotten, which says nothing unless bd refuses; the task's agent is
 ended; its worktree is torn down with its local branch (runs.teardown),
-unless the agent would not end, a process still works in it (`_using`) or files there are not committed;
+unless the agent would not end, a process still works in it (`procs.users`) or files there are not committed;
 its branch is deleted on origin, and
 only a branch named for the task (`task/<bead>`), or for a plan's epic the branch its DAG names now
 (plans.branch), which is never origin's default branch; then `fast_forward`: one fast-forward-only pull in the
@@ -23,8 +23,8 @@ A merge that merged tells its listeners last (hooks.ENDED), after the clean-up a
 why the worktree stayed; their sentences follow the fast-forward's.
 
 `_outlives` is read here by that name, so a test replaces it on this module. Of the act modules it
-imports press, hooks, plans and lifecycle: the tasks cancelled while starting (`lifecycle.LOCK`, `lifecycle.CANCELLED`)
-and the teardown of a worktree (`teardown`, which asks `_using`) are lifecycle's, and the branch a plan's
+imports press, hooks, plans, lifecycle and teardown: the tasks cancelled while starting (`lifecycle.LOCK`,
+`lifecycle.CANCELLED`) are lifecycle's, the removal of a worktree (`teardown.remove`) teardown's, and the branch a plan's
 clean-up may delete and the rule for a plain branch name (`_other_ref`) are plans'.
 """
 
@@ -36,8 +36,7 @@ from pathlib import Path
 from typing import Any
 
 from avlib import acp, board, passkey, pulls, runs
-from avlib.act import hooks, lifecycle, plans, press
-from avlib.act.lifecycle import teardown
+from avlib.act import hooks, lifecycle, plans, press, teardown
 from avlib.act.press import FETCH_TIMEOUT, SAID_CAP, TIMEOUT, Answer, Refused, ask, beads, show
 
 MERGE_TIMEOUT = 60  # seconds gh is given to merge
@@ -275,7 +274,7 @@ def _cleaned(project: Path, issue: dict, head: str) -> tuple[list[str], str]:
         unforgotten = [f"Its hand-off to a terminal could not be forgotten ({refused.said})."]
     own = plans.branch(project, issue)
     said, ended = _ended(project, issue, run)
-    torn, kept = teardown(project, run, delete_branch=True, own=own) if ended else ("", "agent")
+    torn, kept = teardown.remove(project, run, delete_branch=True, own=own) if ended else ("", "agent")
     return [*unforgotten, said, *([torn] if torn else []), _deleted_on_origin(project, issue["id"], run, head, own)], kept
 
 
