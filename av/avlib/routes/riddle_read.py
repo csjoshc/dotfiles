@@ -10,15 +10,20 @@ from typing import Any
 
 from avlib import pages
 from avlib.riddle import acts, checks, setup
-from avlib.routes import riddle_refusal, riddle_sent
-from avlib.routes.riddle_shared import _FRAME, _LOADS_NOTHING, Answer, _note
+from avlib.routes import common, riddle_refusal, riddle_sent, riddle_subject
+
+Answer = tuple[int, dict[str, str], bytes]
+_NUMBER = "([0-9]{1,16})"
+_FRAME = re.compile(rf"/drawing/{_NUMBER}/{_NUMBER}/{_NUMBER}\.({'|'.join(common.THEMES)})\.svg")
+# A frame is served as an image that loads and runs nothing, whatever the drawing holds.
+_LOADS_NOTHING = "default-src 'none'; style-src 'unsafe-inline'; sandbox"
 
 
 def thoughts(row: str) -> dict[str, Any]:
     """`GET /p/<signed>/thoughts`: the thoughts of the page's note as a page is sent them, with the
     note's `layout` and its `setup`: the values, whether the block is one av edits, and why not.
     A plain note has no setup, None, and is shown the thoughts it has."""
-    note = _note(row)
+    note = riddle_subject.note(row)
     try:
         raw = acts.read_note(note)
         shown = acts.show(note, raw=raw)
@@ -80,6 +85,6 @@ def get(row: str, rest: str, query: str) -> Answer | None:
     if rest == "/thoughts":
         return 200, {"Content-Type": "application/json"}, json.dumps(thoughts(row)).encode()
     if rest == "/export":
-        return _export(_note(row), query)
+        return _export(riddle_subject.note(row), query)
     named = _FRAME.fullmatch(rest)
-    return _image(_note(row), named) if named else None
+    return _image(riddle_subject.note(row), named) if named else None

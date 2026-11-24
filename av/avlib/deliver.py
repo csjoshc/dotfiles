@@ -74,11 +74,14 @@ def page_threads() -> dict[str, str]:
     return {core.sign(pid): thread_key(row) for pid, row in registry.load_pages().items()}
 
 
-def kept_subjects(threads_of_pages: Mapping[str, str] | None = None) -> set[str]:
+def kept_subjects(
+    threads_of_pages: Mapping[str, str] | None = None, held: Mapping[str, Any] | None = None
+) -> set[str]:
     """Every subject av keeps a thread under: one a page shows, or one a session is bound to.
-    `threads_of_pages` is what `page_threads` answered, for a caller that has read it already."""
+    `threads_of_pages` is what `page_threads` answered and `held` what `registry.load` did, for a
+    caller that has read them already."""
     shown = page_threads() if threads_of_pages is None else threads_of_pages
-    return set(shown.values()) | set(registry.load()["files"])
+    return set(shown.values()) | set((registry.load() if held is None else held)["files"])
 
 
 def publish_thread(subject: str) -> None:

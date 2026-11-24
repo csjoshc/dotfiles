@@ -32,11 +32,15 @@ _LOCKS: dict[tuple[int, int, str], threading.RLock] = {}
 _MAKING = threading.Lock()  # held only while a lock is looked up or made
 
 
+def folded(name: str) -> str:
+    """A name as a volume that ignores case and Unicode form compares it. Unicode's match without
+    case: one form, the case folded, and the form again, since folding takes a few letters out of it."""
+    return unicodedata.normalize("NFD", unicodedata.normalize("NFD", name).casefold())
+
+
 def _locks(file: Path) -> tuple[threading.RLock, _Folder]:
     folder = os.stat(file.parent)  # with no folder this raises, as taking the folder's lock would
-    # Unicode's match without case: one form, the case folded, and the form again, since folding
-    # takes a few letters out of it.
-    name = unicodedata.normalize("NFD", unicodedata.normalize("NFD", file.name).casefold())
+    name = folded(file.name)
     with _MAKING:
         key = folder.st_dev, folder.st_ino
         return _LOCKS.setdefault((*key, name), threading.RLock()), _FOLDERS.setdefault(key, _Folder())
