@@ -3,7 +3,7 @@
 Each GET takes the shell listener's handler, the page's signed id, the page's row and the rest of the
 route, which is its path and never its query, and is asked only of the one board's own page. A route
 is its first part alone: a longer path under one answers 404. `board.json` is `views.snapshot` over
-the repos `board_repos.gather` collects; `task.json` is `view_detail.detail` of the task the query
+the repos board/joined.py's `gather` collects; `task.json` is `view_detail.detail` of the task the query
 names (`?repo=<key>&bead=<id>`), looked up in the same gather, so a repeat of either route reads no
 tracker. `POSTS` is keyed by route as the listener's `_POSTS` is and is read when a post arrives; a
 route of it is found on every page, so each one checks the page is the one board's itself. Of the
@@ -19,6 +19,7 @@ from pathlib import Path
 from typing import Any
 
 from avlib import board, deliver, registry, view_detail, views
+from avlib.board import joined
 from avlib.routes import board_repos
 from avlib.routes.common import _Handler
 
@@ -34,7 +35,7 @@ def board_json(handler: _Handler, signed: str, row: str, rest: str) -> None:
     """The whole board as one JSON object."""
     if rest != "/board.json":
         return handler._reject(404, "not found")
-    return _answer(handler, views.snapshot(board_repos.gather()))
+    return _answer(handler, views.snapshot(joined.gather()))
 
 
 def _repo(key: str) -> tuple[Path, dict | None] | tuple[None, None]:
@@ -43,7 +44,7 @@ def _repo(key: str) -> tuple[Path, dict | None] | tuple[None, None]:
     page_ids = {page_id: project for project, page_id in board.registered().items()}
     if key not in page_ids:
         return None, None
-    data = next((data for found, _, data in board_repos.gather() if found == key), None)
+    data = next((data for found, _, data in joined.gather() if found == key), None)
     return page_ids[key], data
 
 
@@ -78,7 +79,7 @@ def _ticket(row: str, body: dict[str, Any]) -> dict[str, Any]:
     project = board_repos.project(body)
     if project is None:
         raise ValueError("the post names no repo")
-    data = next((data for key, _, data in board_repos.gather() if key == body.get("repo")), None)
+    data = next((data for key, _, data in joined.gather() if key == body.get("repo")), None)
     bead = body.get("bead")
     issue = next((i for i in (data or {}).get("issues", ()) if i["id"] == bead), None)
     spec = (data or {}).get("specs", {}).get(issue["spec_id"]) if issue and issue.get("spec_id") else None

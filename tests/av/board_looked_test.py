@@ -1,5 +1,5 @@
 """The server's looks at a board tell the look listeners: each of the three places a look runs
-(`act/press.py`'s `_show` after a press, `routes/board_posts.py`'s `_refresh_board` after an agent's
+(`act/press.py`'s `show` after a press, `board/refresher.py`'s `refresh` after an agent's
 change, `server.py`'s `sweep_boards` on the round) hands `board.refresh` a `seen`, so `act.settle`
 tells the `LOOKED` listeners the project, the look's shaped data and a callable that asks for the
 board's refresh. Pure."""
@@ -13,7 +13,7 @@ from pathlib import Path
 import pytest
 from act_support import Tracker
 from avlib import act, board, registry, server
-from avlib.routes import board_posts
+from avlib.board import refresher
 from fake_bd import answer_reads, answer_writes
 
 pytestmark = pytest.mark.pure
@@ -53,7 +53,7 @@ def _listens(monkeypatch: pytest.MonkeyPatch) -> list[tuple]:
 def _done_refreshing(project: Path) -> None:
     """Wait for the refresh board_changed started on its own thread to finish."""
     end = time.monotonic() + 5
-    while project in board_posts._REFRESHING and time.monotonic() < end:
+    while project in refresher._REFRESHING and time.monotonic() < end:
         time.sleep(0.005)
 
 
@@ -68,9 +68,29 @@ def test_a_press_tells_the_look_listeners(tmp_path: Path, trackers, monkeypatch:
     assert project == tmp_path
     # The data is of the look the press made: the task as it left it, closed.
     assert [(i["id"], i["status"]) for i in data["issues"]] == [(bead, "closed")]
-    # What it is handed asks for the board's refresh, as a press's does: calling it looks again.
+    # What it is handed is the one `changed` every look hands: calling it looks again, on its own thread.
+    assert changed is refresher.changed
     changed(project)
+    _done_refreshing(tmp_path)
     assert [project for project, _, _ in told] == [tmp_path, tmp_path]
+
+
+def test_a_press_on_a_watched_board_looks_and_leaves_the_pages_to_the_watcher(
+        tmp_path: Path, trackers, monkeypatch: pytest.MonkeyPatch):
+    tracker = trackers(tmp_path)
+    bead = tracker.bd.create("one task")
+    assert board.refresh(tmp_path) is not None
+    snapshot = board.snapshot_path(board.page_path(tmp_path))
+    before = snapshot.read_text()
+    told = _listens(monkeypatch)
+    monkeypatch.setattr(board, "watch_running", lambda project: True)
+
+    assert act.step(tmp_path, "close", bead).done
+
+    # The look tells the listeners what the press left; the watcher, not the press, rewrites the page.
+    [(project, data, changed)] = told
+    assert [(i["id"], i["status"]) for i in data["issues"]] == [(bead, "closed")]
+    assert changed is refresher.changed and snapshot.read_text() == before
 
 
 def test_an_agents_change_tells_the_look_listeners(tmp_path: Path, trackers, monkeypatch: pytest.MonkeyPatch):
@@ -79,12 +99,12 @@ def test_an_agents_change_tells_the_look_listeners(tmp_path: Path, trackers, mon
     bead = tracker.bd.create("one task")
     monkeypatch.setattr(board, "watch_running", lambda project: False)
 
-    board_posts.board_changed(tmp_path)
+    refresher.changed(tmp_path)
     _done_refreshing(tmp_path)
 
     [(project, data, changed)] = told
     # The look is of that change, and asking again is what a press's `changed` does.
-    assert project == tmp_path and changed is board_posts.board_changed
+    assert project == tmp_path and changed is refresher.changed
     assert [i["id"] for i in data["issues"]] == [bead]
 
 
@@ -106,7 +126,7 @@ def test_the_servers_round_tells_the_look_listeners(tmp_path: Path, trackers, mo
 
     assert [project for project, _, _ in told] == [one.project, watched.project]
     project, data, changed = told[0]
-    assert project == one.project and changed is board_posts.board_changed
+    assert project == one.project and changed is refresher.changed
     assert [i["id"] for i in data["issues"]] == [bead]
 
 
@@ -123,7 +143,7 @@ def test_a_look_that_read_nothing_tells_no_one_and_a_raising_listener_stops_noth
     answer_reads(monkeypatch, lambda project, *args: None)
 
     act.press.show(tmp_path)
-    board_posts.board_changed(tmp_path)
+    refresher.changed(tmp_path)
     _done_refreshing(tmp_path)
     assert server.sweep_boards() == []
 

@@ -60,9 +60,10 @@ def hub_path() -> Path:
     return core.state_dir() / "hub" / "index.html"
 
 
-def is_hub(path: Path) -> bool:
-    """Whether a file is the hub page, in the one place `hub_path` puts it."""
+def is_hub(path: Path, hub: Path | None = None) -> bool:
+    """Whether a file is the hub page, in the one place `hub_path` puts it; `hub` is that place, for a
+    caller asking of many files."""
     try:
-        return path.samefile(hub_path())
+        return path.samefile(hub or hub_path())
     except OSError:  # one of the two is gone: it is no page of av's then
         return False

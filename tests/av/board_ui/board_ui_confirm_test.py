@@ -14,7 +14,8 @@ from types import SimpleNamespace
 
 import pytest
 from avlib import act, board, core, passkey, pulls, views
-from avlib.routes import board_events, board_repos, shell
+from avlib.board import joined, stream
+from avlib.routes import shell
 from browser_support import AGENT_BROWSER, make_fixtures, wait_for
 
 pytestmark = [pytest.mark.e2e, pytest.mark.skipif(not AGENT_BROWSER, reason="missing: agent-browser")]
@@ -34,7 +35,7 @@ WINDOWS = (
 def _looked(monkeypatch):
     """The look listener `serve` appends to act's LOOKED hooks. The listeners this file runs under
     never call `serve`, so a press's refresh would settle to LOOKED with no one publishing it."""
-    monkeypatch.setattr(act.hooks, "LOOKED", [*act.hooks.LOOKED, board_events.looked])
+    monkeypatch.setattr(act.hooks, "LOOKED", [*act.hooks.LOOKED, stream.looked])
 
 
 @pytest.fixture()
@@ -125,7 +126,7 @@ def _state(page, uid: str):
 
 def _view(bead: str) -> dict:
     """The view of `bead` as the board's API answers it now."""
-    return next(view for view in views.snapshot(board_repos.gather())["tasks"] if view["id"] == bead)
+    return next(view for view in views.snapshot(joined.gather())["tasks"] if view["id"] == bead)
 
 
 def _dialog(board_at, bead: str, verb: str):

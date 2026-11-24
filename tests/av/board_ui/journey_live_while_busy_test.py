@@ -17,7 +17,8 @@ from types import SimpleNamespace
 
 import pytest
 from avlib import acp, act, board, views
-from avlib.routes import board_events, board_posts, board_repos, shell
+from avlib.board import joined, refresher, stream
+from avlib.routes import shell
 from browser_support import AGENT_BROWSER, drag, wait_for
 from fake_acp import FakeAgent
 
@@ -36,8 +37,8 @@ class Gap(AssertionError):
 def _served(monkeypatch):
     """What `server.serve` wires and the listeners these tests run under leave out: the look listener
     that publishes a refresh, and the one listener of every agent's activity entries."""
-    monkeypatch.setattr(act.hooks, "LOOKED", [*act.hooks.LOOKED, board_events.looked])
-    acp.listen(board_events.activity)
+    monkeypatch.setattr(act.hooks, "LOOKED", [*act.hooks.LOOKED, stream.looked])
+    acp.listen(stream.activity)
     yield
     acp.listen(None)
 
@@ -165,7 +166,7 @@ def _top(page, element_id: str) -> float:
 
 def _views() -> dict[str, dict]:
     """Every task's view by its bead, as the board's API answers them now."""
-    return {view["id"]: view for view in views.snapshot(board_repos.gather())["tasks"]}
+    return {view["id"]: view for view in views.snapshot(joined.gather())["tasks"]}
 
 
 def _view(bead: str) -> dict:
@@ -181,7 +182,7 @@ def _beads(repo) -> list[str]:
 def _looks(repo) -> None:
     """Have the server look at the repo's board again and publish what changed, as it does when an
     agent or a watcher tells it the board moved: one look at a time, behind any that still runs."""
-    board_posts.board_changed(repo.project)
+    refresher.changed(repo.project)
 
 
 def _todays_clock(repo) -> None:
@@ -205,7 +206,7 @@ def _working(seed, title: str, **fields: str) -> tuple[str, FakeAgent]:
     repo = seed.repos[0]
     bead = repo.tracker.bd.create(title, **fields)
     fake = seed.agents[bead] = FakeAgent(session=f"sess-{bead}", turns={"HOLD": _holds})
-    assert act.step(repo.project, "start", bead, changed=board_posts.board_changed).done
+    assert act.step(repo.project, "start", bead, changed=refresher.changed).done
     seed.until(f"{bead} works", lambda: acp.held(repo.project).get(bead, {}).get("status") == "working")
     wait_for(lambda: _view(bead)["state"] == "working", f"the board to show {bead} Working")
     return bead, fake
@@ -464,7 +465,7 @@ def test_an_open_summary_follows_its_card(board_at, seeded):
     repo = seed.repos[0]
     # The fake's WAIT turn runs a tool call it names, and holds: the label is that call's.
     bead = repo.tracker.bd.create("WAIT for the parser tests")
-    assert act.step(repo.project, "start", bead, changed=board_posts.board_changed).done
+    assert act.step(repo.project, "start", bead, changed=refresher.changed).done
     wait_for(lambda: _view(bead)["label"] == "Working: Run the tests again", "the board to show the task Working")
     short, fake = _view(bead)["short"], seed.agents[bead]
     page = _board(board_at)
@@ -533,7 +534,7 @@ def test_focus_stays_in_the_drawer_when_its_button_goes(board_at, seeded, posts)
     assert _js(page, focused) == start
 
     # The task is started from elsewhere, and Start leaves the bar under the focus.
-    assert act.step(repo.project, "start", bead, changed=board_posts.board_changed).done
+    assert act.step(repo.project, "start", bead, changed=refresher.changed).done
     wait_for(lambda: not _in_page(page, start), "Start to leave the bar")
     wait_for(lambda: _chip(page, drawer) == "Working", "the drawer to show Working")
     inside = "document.querySelector('.drawer').contains(document.activeElement)"
@@ -674,7 +675,7 @@ def test_a_burst_of_changes_lands_whole(board_at, seeded):
     _looks(south)
 
     def server() -> dict[str, int]:
-        held = Counter(view["column"] for view in views.snapshot(board_repos.gather())["tasks"])
+        held = Counter(view["column"] for view in views.snapshot(joined.gather())["tasks"])
         return {column: held[column] for column in was}
 
     wait_for(lambda: _counts(page) == server(), "every column's count to equal the server's")

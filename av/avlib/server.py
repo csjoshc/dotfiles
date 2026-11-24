@@ -50,14 +50,15 @@ from avlib import (
     subjects,
     threads,
 )
-from avlib.routes import api, board_events, board_posts, common, doc_edit, frame, shell
+from avlib.board import refresher, stream
+from avlib.routes import api, common, doc_edit, frame, shell
 from avlib.routes.common import VERSION
 
 # --- watchers: doc mtime -> re-render; page dir mtime -> reload; a board's snapshot.txt -> events ---
 
 _WATCHED: dict[str, float] = {}
 # Each registered repo's snapshot.txt mtime as the watch last saw it: a watcher process or a press
-# writes it, and its move is the board page's cue to collect that repo (board_events.watched).
+# writes it, and its move is the board page's cue to collect that repo (stream.watched).
 _SNAPSHOTS: dict[Path, float] = {}
 
 
@@ -88,25 +89,36 @@ def watch_loop() -> None:
         if now - swept >= SWEEP_EVERY:
             swept = now
             sweep_stale(now)
-        for page_id, row in registry.load_pages().items():
-            subject = subjects.read(row)
-            if isinstance(subject, subjects.App):
-                continue  # no file to watch: an app's reloads are its own
-            _watch_page(page_id, Path(subject.path))
+        _watch_pages()
         _watch_snapshots()
 
 
-def _watch_page(page_id: str, path: Path) -> None:
+def _watch_pages() -> None:
+    """One watch round over every page's file. A directory many pages share (the registry can hold a
+    page's file under several rows) is walked once a round, and each of its pages is told."""
+    walked: dict[Path, float] = {}
+    for page_id, row in registry.load_pages().items():
+        subject = subjects.read(row)
+        if isinstance(subject, subjects.App):
+            continue  # no file to watch: an app's reloads are its own
+        _watch_page(page_id, Path(subject.path), walked)
+
+
+def _watch_page(page_id: str, path: Path, walked: dict[Path, float]) -> None:
     """One watch round over a page's file: a moved doc mtime re-renders the page, any other moved
     directory reloads it — but never the board page, whose changes arrive as events; every other
-    page, a repo's own board included, still reloads until the retirement tickets."""
+    page, a repo's own board included, still reloads until the retirement tickets. `walked` holds
+    the directories this round walked already."""
     if not path.exists():
         return
     try:
         if render.kind_of(path) == "doc":
             if _moved(_WATCHED, page_id, path.stat().st_mtime):
                 doc_edit.publish(page_id, path)
-        elif _moved(_WATCHED, page_id, _dir_mtime(path.parent)) and not board.is_hub(path):
+            return
+        if path.parent not in walked:
+            walked[path.parent] = _dir_mtime(path.parent)
+        if _moved(_WATCHED, page_id, walked[path.parent]) and not board.is_hub(path):
             deliver.publish(core.sign(page_id), "reload", {})
     except OSError:
         pass
@@ -126,7 +138,7 @@ def _moved[K](seen: dict[K, float], key: K, mtime: float) -> bool:
 
 def _watch_snapshots() -> None:
     """One watch round over every registered repo's snapshot.txt: a moved mtime means a watcher
-    process or a press rewrote it, the board page's cue to collect that repo (board_events.watched).
+    process or a press rewrote it, the board page's cue to collect that repo (stream.watched).
     What the watch kept of a repo that is no longer registered goes with it."""
     found = board.registered()
     for gone in _SNAPSHOTS.keys() - found.keys():
@@ -137,7 +149,7 @@ def _watch_snapshots() -> None:
         except OSError:
             continue
         if _moved(_SNAPSHOTS, project, mtime):
-            board_events.watched(project)
+            stream.watched(project)
 
 
 # Seconds between two refreshes of every board av knows. A board's own watcher ends half an hour
@@ -153,7 +165,7 @@ LIVE_EVERY = 60.0
 def sweep_boards() -> list[Path]:
     """Refresh the board of each repo that has one among av's pages, as `av board` does: the sweep's
     safe fixes, then the snapshot, which an open board collects again. The projects refreshed. A board
-    whose own watcher runs is left to it and is looked at all the same (`_look`):
+    whose own watcher runs is left to it and is looked at all the same (`refresher.refresh`):
     after a restart this server has read no board yet, so the minute round comes to none, and a task
     handed to a terminal there would be watched by no one. One that cannot be refreshed is said in the
     log, and the others still are."""
@@ -161,36 +173,21 @@ def sweep_boards() -> list[Path]:
     for project in board.registered():
         if _RETIRED.is_set():
             break
-        if board_posts._refresh_board(project):
+        if refresher.refresh(project, seen=True):
             done.append(project)
-        elif board.watch_running(project):
-            _look(project)
     return done
 
 
 def live_round() -> None:
     """The minute round: refresh each board this server's looks found attended, as the five-minute
     round does — a board the last look read a live or a handed-off agent of. One whose own watcher
-    runs keeps its pages and is looked at all the same (`_look`), so a task handed to a terminal is
-    watched once a round there too. One that cannot be refreshed is said in the log and tried again
+    runs keeps its pages and is looked at all the same (`refresher.refresh`), so a task handed to a
+    terminal is watched once a round there too. One that cannot be refreshed is said in the log and tried again
     at the next round."""
-    for project in board_posts.attended_boards():
+    for project in refresher.attended():
         if _RETIRED.is_set():
             break
-        if not board_posts._refresh_board(project) and board.watch_running(project):
-            _look(project)
-
-
-def _look(project: Path) -> None:
-    """Look at a board whose own watcher writes its pages: read what a refresh reads, write no page,
-    and tell the look listeners. One that cannot be read is said in the log, and tells no one."""
-    try:
-        got = board.collect(project)
-        if got is None:
-            raise OSError("bd gave no answer")
-        act.settle(project, got[1], board_posts.board_changed)
-    except Exception as e:  # whatever it is, the next round looks again
-        print(f"av: the board of {project} was not looked at: {e!r}", flush=True)
+        refresher.refresh(project, seen=True)
 
 
 def board_loop() -> None:
@@ -366,7 +363,7 @@ def _held(path: Path) -> list[dict[str, str]]:
 
 def _reattach(agent: dict[str, str]) -> None:
     got = act.reattach(Path(agent["project"]), agent["bead"], agent["harness"], agent["session"],
-                       Path(agent["worktree"]), board_posts.board_changed)
+                       Path(agent["worktree"]), refresher.changed)
     if isinstance(got, acp.Refusal):
         print(f"av: {agent['bead']} was not reattached ({got.said}); it shows Stopped, and Resume continues it", flush=True)
 
@@ -429,9 +426,9 @@ def serve(inherited: Sequence[int] = (), serving: Callable[[], None] = lambda: N
     # second look listener keeps what each look at a board read, for the live round's attended
     # boards. Both are appended once avlib.act is imported whole: an earlier one is wiped by
     # act/__init__.py's wiring of LOOKED.
-    acp.listen(board_events.activity)
-    act.hooks.LOOKED.append(board_events.looked)
-    act.hooks.LOOKED.append(board_posts.looked)
+    acp.listen(stream.activity)
+    act.hooks.LOOKED.append(stream.looked)
+    act.hooks.LOOKED.append(refresher.looked)
     listeners = listen(inherited)
     # Told before any listener answers: it writes server.pid, which a caller that saw /health then reads.
     # A connection made meanwhile waits in the bound socket's backlog.
@@ -456,8 +453,8 @@ def serve(inherited: Sequence[int] = (), serving: Callable[[], None] = lambda: N
     finally:
         # The look listeners leave with the server: they are this process's, and nothing that looks
         # after it should find them still wired in.
-        while board_events.looked in act.hooks.LOOKED:
-            act.hooks.LOOKED.remove(board_events.looked)
-        while board_posts.looked in act.hooks.LOOKED:
-            act.hooks.LOOKED.remove(board_posts.looked)
+        while stream.looked in act.hooks.LOOKED:
+            act.hooks.LOOKED.remove(stream.looked)
+        while refresher.looked in act.hooks.LOOKED:
+            act.hooks.LOOKED.remove(refresher.looked)
         leave()

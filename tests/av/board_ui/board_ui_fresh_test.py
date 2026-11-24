@@ -10,7 +10,7 @@ from datetime import UTC, datetime, timedelta
 
 import pytest
 from avlib import views
-from avlib.routes import board_events, board_repos
+from avlib.board import joined, stream
 from browser_support import AGENT_BROWSER, wait_for
 
 pytestmark = [pytest.mark.e2e, pytest.mark.skipif(not AGENT_BROWSER, reason="missing: agent-browser")]
@@ -26,7 +26,7 @@ def _in_page(page, element_id: str) -> bool:
 
 def _tasks() -> list[dict]:
     """Every task's view in board order, as the board's API answers it now."""
-    return views.snapshot(board_repos.gather())["tasks"]
+    return views.snapshot(joined.gather())["tasks"]
 
 
 def _shown(page, tasks: list[dict]) -> list[str]:
@@ -92,14 +92,14 @@ def test_a_board_draws_its_seeded_tasks(board_at):
 
 def test_a_board_test_does_not_see_the_board_before_it(board_at, monkeypatch):
     snapshots = []
-    real = board_events.snapshot
+    real = stream.snapshot
 
     def taken():
         got = real()
         snapshots.append(got)
         return got
 
-    monkeypatch.setattr(board_events, "snapshot", taken)
+    monkeypatch.setattr(stream, "snapshot", taken)
 
     page, _ = board_at(repos=1, tasks=0)  # a first-time user's board: one repo and no task
     wait_for(lambda: snapshots, "the stream to take its snapshot")

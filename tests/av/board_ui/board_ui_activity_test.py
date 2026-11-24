@@ -11,7 +11,7 @@ import time
 
 import pytest
 from avlib import acp, views
-from avlib.routes import board_events, board_repos
+from avlib.board import joined, stream
 from browser_support import AGENT_BROWSER, wait_for
 
 pytestmark = [pytest.mark.e2e, pytest.mark.skipif(not AGENT_BROWSER, reason="missing: agent-browser")]
@@ -20,9 +20,9 @@ pytestmark = [pytest.mark.e2e, pytest.mark.skipif(not AGENT_BROWSER, reason="mis
 @pytest.fixture(autouse=True)
 def _activity_feed():
     """The live half of the feed: agent entries reach the board page through the one activity
-    listener, which `server.serve` sets to `board_events.activity` and the `listeners` fixture —
+    listener, which `server.serve` sets to `stream.activity` and the `listeners` fixture —
     `server.listen` alone — leaves unset. These tests wire it as serve does."""
-    acp.listen(board_events.activity)
+    acp.listen(stream.activity)
     yield
     acp.listen(None)
 
@@ -41,7 +41,7 @@ def _dispatch(page, action: dict) -> None:
 
 def _tasks() -> list[dict]:
     """Every task's view in board order, as the board's API answers it now."""
-    return views.snapshot(board_repos.gather())["tasks"]
+    return views.snapshot(joined.gather())["tasks"]
 
 
 def _view(seed, state: str) -> dict:

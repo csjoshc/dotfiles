@@ -12,7 +12,7 @@ from contextlib import contextmanager
 
 import pytest
 from avlib import acp, act, views
-from avlib.routes import board_events, board_repos
+from avlib.board import joined, stream
 from browser_support import AGENT_BROWSER, wait_for
 
 pytestmark = [pytest.mark.e2e, pytest.mark.skipif(not AGENT_BROWSER, reason="missing: agent-browser")]
@@ -101,8 +101,8 @@ STATES = ("ready", "starting", "working", "needs_you", "failed", "stopped", "in_
 @pytest.fixture(autouse=True)
 def _served(monkeypatch):
     """The look listener `server.serve` adds and the one listener of every agent's activity entries."""
-    monkeypatch.setattr(act.hooks, "LOOKED", [*act.hooks.LOOKED, board_events.looked])
-    acp.listen(board_events.activity)
+    monkeypatch.setattr(act.hooks, "LOOKED", [*act.hooks.LOOKED, stream.looked])
+    acp.listen(stream.activity)
     yield
     acp.listen(None)
 
@@ -139,7 +139,7 @@ def _attr(page, element_id: str, name: str):
 
 
 def _view(bead: str) -> dict:
-    return next(view for view in views.snapshot(board_repos.gather())["tasks"] if view["id"] == bead)
+    return next(view for view in views.snapshot(joined.gather())["tasks"] if view["id"] == bead)
 
 
 def _views(seed) -> dict[str, dict]:

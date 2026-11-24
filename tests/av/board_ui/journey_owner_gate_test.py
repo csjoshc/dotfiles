@@ -22,7 +22,7 @@ from pathlib import Path
 
 import pytest
 from avlib import acp, act, board, core, passkey, pickup, pulls, runs, threads, views
-from avlib.routes import board_events, board_repos
+from avlib.board import joined, stream
 from browser_support import AGENT_BROWSER, make_fixtures, wait_for
 from fake_acp import FakeAgent
 
@@ -44,8 +44,8 @@ REVIEWED = "Run pr-fix"
 @pytest.fixture(autouse=True)
 def _served(monkeypatch):
     """The look listener `server.serve` adds and the one listener of every agent's activity entries."""
-    monkeypatch.setattr(act.hooks, "LOOKED", [*act.hooks.LOOKED, board_events.looked])
-    acp.listen(board_events.activity)
+    monkeypatch.setattr(act.hooks, "LOOKED", [*act.hooks.LOOKED, stream.looked])
+    acp.listen(stream.activity)
     yield
     acp.listen(None)
 
@@ -105,7 +105,7 @@ def _toasts(page) -> list[str]:
 
 
 def _view(bead: str) -> dict:
-    return next(view for view in views.snapshot(board_repos.gather())["tasks"] if view["id"] == bead)
+    return next(view for view in views.snapshot(joined.gather())["tasks"] if view["id"] == bead)
 
 
 def _shown(page, uid: str) -> dict:
@@ -183,7 +183,7 @@ def _opened_pull(seed, repo: int, bead: str, number: int, branch: str) -> None:
                             "url": f"https://github.com/{where.name}/app/pull/{number}"})
     where.tracker.bd.beads[bead]["external_ref"] = f"gh-{number}"
     board.refresh(where.project)
-    board_events.watched(where.project)
+    stream.watched(where.project)
 
 
 # Driving the page.
@@ -353,7 +353,7 @@ def test_av_tb_takes_the_stopped_task_and_refuses_a_second_take(board_at, owner,
         answer = pickup.take(south.project, bead, "codex", "s-new", 100)
         assert answer["ok"], answer
         board.refresh(south.project)
-        board_events.watched(south.project)
+        stream.watched(south.project)
         wait_for(lambda: _shown(page, f"south/{bead}").get("label") == "Handed to a terminal", "the board to show it taken")
     with subtests.test("a second take is refused"):
         # The first session's agent works in the worktree; a second session, another tree, asks.
@@ -372,7 +372,7 @@ def test_a_task_left_alone_is_continued_three_times_then_needs_you(board_at, own
     bead = south.tracker.bd.create("REPORT the release notes")
     fake = seed.agents[bead] = FakeAgent(session=f"sess-{bead}", turns={"REPORT": _quiet})
     board.refresh(south.project)
-    board_events.watched(south.project)
+    stream.watched(south.project)
     _press(page, f"south/{bead}", "start")
     # Between two turns the task needs no one yet: the brief and three continues are its prompts.
     wait_for(lambda: len(fake.prompts()) == 4, "three continues", seconds=30)
