@@ -30,6 +30,32 @@ def test_a_page_directory_that_links_back_to_itself_is_still_watched(tmp_path):
     assert server._dir_mtime(tmp_path) != before
 
 
+def test_pages_of_one_directory_walk_it_once_a_round_and_each_reloads(tmp_path, monkeypatch):
+    site = tmp_path / "site"
+    site.mkdir()
+    page = site / "index.html"
+    page.write_text("<p>one</p>")
+    told: dict[str, queue.Queue] = {}
+    for page_id in ("a", "b", "c"):
+        registry.save_page(page_id, str(page))
+        told[page_id] = queue.Queue()
+        monkeypatch.setitem(deliver.SUBSCRIBERS, core.sign(page_id), [told[page_id]])
+    walks: list[Path] = []
+    walk = server._dir_mtime
+
+    def counted(path: Path) -> float:
+        walks.append(path)
+        return walk(path)
+
+    monkeypatch.setattr(server, "_dir_mtime", counted)
+    server._watch_pages()  # the first sight only records each page
+    (site / "style.css").write_text("p {}")
+    os.utime(site, (1, 1))
+    server._watch_pages()
+    assert walks == [site, site]
+    assert {page_id: q.get_nowait()[0] for page_id, q in told.items()} == dict.fromkeys(told, "reload")
+
+
 def test_a_page_that_takes_no_event_is_dropped_and_keeps_no_more_of_them():
     waiting: queue.Queue = queue.Queue(deliver.BACKLOG)
     deliver.SUBSCRIBERS["asleep"] = [waiting]
