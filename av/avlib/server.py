@@ -190,7 +190,7 @@ def sweep_stale(now: float) -> dict[str, int]:
     registry.reap(dead, subjects_dead, pages_dead)
     for page_id in pages_dead:
         _WATCHED.pop(page_id, None)
-    live = {deliver.thread_key(row) for row in registry.load_pages().values()} | set(registry.load()["files"])
+    live = deliver.kept_subjects()
     names = {threads.journal_path(key).name for key in live}
     threads_dir = core.state_dir() / "threads"
     journals = 0

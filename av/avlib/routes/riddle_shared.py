@@ -10,7 +10,7 @@ from collections.abc import Collection
 from pathlib import Path
 from typing import Any
 
-from avlib import core, deliver, pages, registry, render, subjects, threads
+from avlib import deliver, pages, registry, render, subjects, threads
 from avlib.riddle import checks, drawing, setup, store
 from avlib.routes import common
 
@@ -37,7 +37,7 @@ def _spellings(path: str) -> list[str]:
     calls answer the same. A note av has under no spelling is new to it, and is spelled as
     `canonical` spells the path."""
     spelled = deliver.canonical(path)
-    known = {deliver.thread_key(row) for row in registry.load_pages().values()} | set(registry.load()["files"])
+    known = deliver.kept_subjects()
     folded = _folded(spelled)
     others = [other for other in sorted(known - {spelled}) if _folded(other) == folded and _same_file(other, spelled)]
     return [spelled, *others] if spelled in known or not others else others
@@ -50,8 +50,7 @@ def _same_file(one: str, other: str) -> bool:
 
 def _pages(spellings: Collection[str]) -> dict[str, str]:
     """Each page opened for a note under one of those spellings: its signed id, and that spelling."""
-    rows = ((page, deliver.thread_key(row)) for page, row in registry.load_pages().items())
-    return {core.sign(page): spelled for page, spelled in rows if spelled in spellings}
+    return {signed: spelled for signed, spelled in deliver.page_threads().items() if spelled in spellings}
 
 def _subject(path: str, request: Any = None) -> str:
     """The note `path` names, under the one of its spellings (`_spellings`) the owner's page uses:
