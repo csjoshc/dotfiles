@@ -23,7 +23,7 @@ from types import SimpleNamespace
 
 import pytest
 from attach_cli_test import dt_remote, elsewhere, helper, logged, make_desk, worktree
-from attach_support import IDENTITY, SESSION, SESSION_LINK, START_LINK, changed
+from attach_support import IDENTITY, SESSION, SESSION_LINK, changed, session_link
 from avlib import attach
 
 # The shells that read a command's line here: sh, which the command names, and zsh, a Mac's own shell.
@@ -72,10 +72,8 @@ def env(tmp_path):
 
 
 def written(folder: str | Path) -> str:
-    """The link the av server writes for SESSION in `folder`."""
-    link = attach.link(IDENTITY, folder, "codex", SESSION)
-    assert isinstance(link, str), link  # what link answers: text, or a Refusal of the folder
-    return link
+    """The version 1 link for SESSION in `folder`."""
+    return session_link(IDENTITY, folder, "codex", SESSION)
 
 
 def run(words: list[str], env: dict[str, str], typed: str = "") -> tuple[str, str]:
@@ -226,17 +224,9 @@ def test_no_folder_holds_a_curly_quote(desk):
     assert attach.parse(changed(SESSION_LINK, "cwd", "/srv/Okapi%27Quokka")) == A_QUOTE  # a straight quote
     for char in CURLY:
         point = f"U+{ord(char):04X}"
-        # The character alone, inside a name and last, in a session link and in a start link.
+        # The character alone, inside a name and last.
         for folder in (f"/{char}", f"/srv/Okapi{char}Quokka/Zebu", f"/srv/Okapi/Zebu{char}"):
-            for good in (SESSION_LINK, START_LINK):
-                assert attach.parse(changed(good, "cwd", urllib.parse.quote(folder))) == A_QUOTE, point
-            # The server writes no link for such a folder: each writer answers what parse says of it.
-            assert [
-                attach.link(IDENTITY, folder, "codex", SESSION),
-                attach.link(IDENTITY, Path(folder), "codex", SESSION, prompt="continue"),
-                attach.link_start(IDENTITY, folder, "freebuff"),
-                attach.link_start(IDENTITY, Path(folder), "freebuff", again=True),
-            ] == [A_QUOTE] * 4, point
+            assert attach.parse(changed(SESSION_LINK, "cwd", urllib.parse.quote(folder))) == A_QUOTE, point
 
     # The link for the PowerShell server is refused before a command is made of it: no question, no ssh,
     # and one line in the log.

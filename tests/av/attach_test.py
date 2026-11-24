@@ -10,7 +10,6 @@ import stat
 import subprocess
 import sys
 import threading
-import urllib.parse
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -22,9 +21,9 @@ from attach_support import (
     IDENTITY,
     SESSION,
     SESSION_LINK,
-    START_LINK,
     WORKTREE,
     changed,
+    session_link,
 )
 from avlib import acp, attach
 
@@ -52,8 +51,7 @@ def home(tmp_path, monkeypatch):
     return tmp_path
 
 
-def parsed(link: str | attach.Refusal) -> attach.Attach:
-    assert isinstance(link, str), link  # what link answers: text, or a Refusal of the folder
+def parsed(link: str) -> attach.Attach:
     answer = attach.parse(link)
     assert isinstance(answer, attach.Attach), answer
     return answer
@@ -76,20 +74,16 @@ def stub(path: Path, body: str) -> None:
 
 @pytest.mark.pure
 def test_a_link_parses_back_to_what_was_written():
-    assert attach.link(IDENTITY, WORKTREE, "codex", SESSION) == SESSION_LINK
+    assert session_link(IDENTITY, WORKTREE, "codex", SESSION) == SESSION_LINK
     assert attach.parse(SESSION_LINK) == attach.Attach(
         machine="0123456789abcdef0123456789abcdef", host="mac.tail1.ts.net", user="josh", cwd="/tmp/wt it",
         harness="codex", session="0199aaaa-bbbb-cccc-dddd-eeeeffff0000")
-    assert attach.link_start(IDENTITY, WORKTREE, "freebuff") == START_LINK
-    assert attach.parse(START_LINK) == attach.Attach(
-        machine="0123456789abcdef0123456789abcdef", host="mac.tail1.ts.net", user="josh", cwd="/tmp/wt it",
-        harness="freebuff", action="start")
     # Whatever a folder is called comes back as it was: the link's own marks, a quote, a space, another script.
     # red-first: exempt preservation; no link holds a quote now (attach_strict_test.py), so all but the quote
     # comes back through a link, and all of it through the function that quotes a word for a shell.
     odd = "/Users/josh/it's_100% ~a&b=c#d+e ?/日本"
     rest = odd.replace("'", "")
-    assert parsed(attach.link(IDENTITY, Path(rest), "codex", SESSION)).cwd == rest
+    assert parsed(session_link(IDENTITY, Path(rest), "codex", SESSION)).cwd == rest
     assert shlex.split(attach._quoted(odd)) == [odd]
 
 
@@ -101,7 +95,7 @@ def test_a_hostile_link_is_refused_by_field(link, field):
 
 @pytest.mark.pure
 @pytest.mark.parametrize(("link", "field"), [row[1:] for row in HOSTILE_START], ids=[row[0] for row in HOSTILE_START])
-def test_a_start_link_is_only_for_a_hosted_row(link, field):
+def test_a_start_link_is_refused(link, field):
     refused(link, field)
 
 
@@ -155,45 +149,21 @@ def test_no_tailscale_name_refuses_a_remote_attach(home):
 
 
 @pytest.mark.pure
-def test_a_start_link_runs_the_rows_start_words(home):
-    start = "cd '/tmp/wt it' && freebuff-worktree"
-    assert attach.command(parsed(START_LINK), IDENTITY.machine) == ["sh", "-c", start]
-    assert attach.command(parsed(START_LINK), ELSEWHERE) == ["ssh", "-t", "josh@mac.tail1.ts.net", start]
-    assert attach.link_start(IDENTITY, WORKTREE, "freebuff", again=True) == START_LINK + "&again=1"
-    assert attach.command(parsed(START_LINK + "&again=1"), IDENTITY.machine) == ["sh", "-c", start + " --continue"]
-
-
-@pytest.mark.pure
 def test_the_continue_prompt_is_a_fixed_word(home, monkeypatch):
     # No row of the table says {prompt} yet, so two rows of the test's own: one that does, one that does not.
     resume = ("codex", "resume", "{session}")
     monkeypatch.setitem(acp.HARNESSES, "prompted", acp.Harness("prompted", "codex", resume=(*resume, "{prompt}")))
     monkeypatch.setitem(acp.HARNESSES, "plain", acp.Harness("plain", "codex", resume=resume))
-    cut = attach.link(IDENTITY, WORKTREE, "prompted", SESSION, prompt="continue")
+    cut = session_link(IDENTITY, WORKTREE, "prompted", SESSION, prompt="continue")
     assert cut == changed(SESSION_LINK, "harness", "prompted") + "&prompt=continue"
     local = attach.command(parsed(cut), IDENTITY.machine)
     assert local == ["sh", "-c", LINE + " 'Continue where you left off.'"]
     assert shlex.split(local[2])[-2:] == [SESSION, "Continue where you left off."]
     assert attach.command(parsed(changed(SESSION_LINK, "harness", "prompted")), IDENTITY.machine) == ["sh", "-c", LINE]
-    unasked = attach.link(IDENTITY, WORKTREE, "plain", SESSION, prompt="continue")
+    unasked = session_link(IDENTITY, WORKTREE, "plain", SESSION, prompt="continue")
     assert attach.command(parsed(unasked), IDENTITY.machine) == ["sh", "-c", LINE]
     refused(changed(cut, "prompt", "Continue%20where%20you%20left%20off."), "prompt")
     refused(changed(cut, "prompt", "stop"), "prompt")
-
-
-def test_the_copied_command_hands_the_link_over_as_one_argument(tmp_path):
-    """What Copy attach command copies, run by a real sh with a stub av-attach on PATH."""
-    out = tmp_path / "out"
-    stub(tmp_path / "bin" / "av-attach", 'printf "%s\\n" "$#" "$@" >"$OUT"')
-    # red-first: exempt preservation; link writes none for a folder with a quote now (attach_strict_test.py),
-    # so the text it wrote for this one is put together here.
-    link = changed(SESSION_LINK, "cwd", urllib.parse.quote("/tmp/it's a task"))
-    assert attach.snippet(link) == f"av-attach '{link}'"
-    # A link av writes holds no quote of its own; the text is quoted for one that does all the same.
-    for text in (link, "av-attach://open?cwd=/tmp/it's a task"):
-        env = {"PATH": str(tmp_path / "bin"), "HOME": str(tmp_path), "OUT": str(out)}
-        subprocess.run(["/bin/sh", "-c", attach.snippet(text)], env=env, check=True, timeout=30)
-        assert out.read_text().splitlines() == ["1", text]
 
 
 @pytest.mark.pure
