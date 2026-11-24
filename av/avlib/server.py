@@ -154,7 +154,7 @@ LIVE_EVERY = 60.0
 def sweep_boards() -> list[Path]:
     """Refresh the board of each repo that has one among av's pages, as `av board` does: the sweep's
     safe fixes, then the snapshot, which an open board collects again. The projects refreshed. A board
-    whose own watcher runs is left to it and is looked at all the same (`refresher.look`):
+    whose own watcher runs is left to it and is looked at all the same (`refresher.refresh`):
     after a restart this server has read no board yet, so the minute round comes to none, and a task
     handed to a terminal there would be watched by no one. One that cannot be refreshed is said in the
     log, and the others still are."""
@@ -162,24 +162,21 @@ def sweep_boards() -> list[Path]:
     for project in board.registered():
         if _RETIRED.is_set():
             break
-        if refresher.refresh(project):
+        if refresher.refresh(project, seen=True):
             done.append(project)
-        elif board.watch_running(project):
-            refresher.look(project)
     return done
 
 
 def live_round() -> None:
     """The minute round: refresh each board this server's looks found attended, as the five-minute
     round does — a board the last look read a live or a handed-off agent of. One whose own watcher
-    runs keeps its pages and is looked at all the same (`refresher.look`), so a task handed to a terminal is
-    watched once a round there too. One that cannot be refreshed is said in the log and tried again
+    runs keeps its pages and is looked at all the same (`refresher.refresh`), so a task handed to a
+    terminal is watched once a round there too. One that cannot be refreshed is said in the log and tried again
     at the next round."""
     for project in refresher.attended():
         if _RETIRED.is_set():
             break
-        if not refresher.refresh(project) and board.watch_running(project):
-            refresher.look(project)
+        refresher.refresh(project, seen=True)
 
 
 def board_loop() -> None:
