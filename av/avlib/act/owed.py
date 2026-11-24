@@ -33,7 +33,7 @@ from __future__ import annotations
 from collections.abc import Callable, Iterable
 from pathlib import Path
 
-from avlib import runs, sweep
+from avlib import procs, runs, sweep
 from avlib.act import lifecycle, plans, press
 
 
@@ -61,13 +61,18 @@ def looked(project: Path, data: dict, changed: Callable[[Path], None]) -> None:
     mark still owes, once its worktree is found the run's own and no process works in it. A process still
     there, or one the system cannot list, changes nothing and the mark stays: the next look tries again. A
     live task is left alone whatever its record says: a mark a local process wrote removes nothing."""
-    for issue in data["issues"]:
-        how = runs.marks(issue).get(runs.CLEANUP, "")
-        if how not in runs.CLEANUPS or issue.get("status") in sweep.LIVE:
-            continue
-        run = _owned(project, issue, data["issues"])
-        if run is not None and lifecycle.using(Path(run.worktree)) == []:
-            _retry(project, issue["id"])
+    idle = []
+    # One listing of the processes serves every closed task of the look; each retry's teardown lists again.
+    with procs.one_listing():
+        for issue in data["issues"]:
+            how = runs.marks(issue).get(runs.CLEANUP, "")
+            if how not in runs.CLEANUPS or issue.get("status") in sweep.LIVE:
+                continue
+            run = _owned(project, issue, data["issues"])
+            if run is not None and procs.users(Path(run.worktree)) == []:
+                idle.append(issue["id"])
+    for bead in idle:
+        _retry(project, bead)
 
 
 def _retry(project: Path, bead: str) -> None:

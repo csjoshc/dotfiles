@@ -4,7 +4,7 @@ with what the look read).
 
 The repositories, the tracker and gh are `world`'s (conftest.py): only gh is replaced, and every git call,
 the push that deletes a branch on origin included, is real and reaches only the bare repository there. What
-a worktree is kept for is `act.lifecycle._using` replaced, as in act's own tests; the mark (`av_cleanup`,
+a worktree is kept for is `procs.users` replaced, as in act's own tests; the mark (`av_cleanup`,
 runs.CLEANUP) is written and forgotten through `runs._run`, which the `marks` fixture sends to the world's
 tracker while every other call stays real. The log's lines (`av: <bead>: ...`) are what capsys reads.
 
@@ -19,7 +19,7 @@ from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
-from avlib import acp, act, board, runs
+from avlib import acp, act, board, procs, runs
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
@@ -31,7 +31,7 @@ pytestmark = pytest.mark.slow
 
 DAG = ".agent-local/plan/p-x/task-sequence.md"
 BRANCH = "csjoshc/p-x"
-LISTING = act.lifecycle._using  # the system's own listing, which a test's `_using` stand-in replaces
+LISTING = procs.users  # the system's own listing, which a test's `procs.users` stand-in replaces
 
 
 @pytest.fixture()
@@ -116,7 +116,7 @@ def libproc_after_a_bad_count(said: int) -> SimpleNamespace:
     """libproc as ctypes loads it, its count call answering `said` while the listing call behind it works and
     fills the buffer it is given with pids of processes working elsewhere (the system has more of them than
     the buffer the count it never gave could size). A count it will not give is no short list."""
-    elsewhere = bytes(act.lifecycle._VNODE_INFO) + b"/elsewhere\0"
+    elsewhere = bytes(procs._VNODE_INFO) + b"/elsewhere\0"
 
     def listed(buf, room):
         if buf is None:
@@ -176,7 +176,7 @@ def plan(world: SimpleNamespace) -> SimpleNamespace:
 def test_a_worktree_kept_for_a_process_is_owed_a_clean_up(marks: SimpleNamespace, monkeypatch: pytest.MonkeyPatch):
     world = marks
     # A process still works in the task's worktree at the merge: the clean-up keeps it, and owes it one.
-    monkeypatch.setattr(act.lifecycle, "_using", lambda worktree: [("sleep", 5150)])
+    monkeypatch.setattr(procs, "users", lambda worktree: [("sleep", 5150)])
 
     answer = act.merge(world.project, world.task, 7, world.ticket)
 
@@ -191,13 +191,13 @@ def test_a_worktree_kept_for_a_process_is_owed_a_clean_up(marks: SimpleNamespace
 def test_an_owed_clean_up_finishes_once_nothing_runs_there(marks: SimpleNamespace, monkeypatch: pytest.MonkeyPatch):
     world = marks
     on_main(world)
-    monkeypatch.setattr(act.lifecycle, "_using", lambda worktree: [("sleep", 5150)])
+    monkeypatch.setattr(procs, "users", lambda worktree: [("sleep", 5150)])
     answer = act.merge(world.project, world.task, 7, world.ticket)
     assert answer.done and meta(world, world.task)[runs.CLEANUP] == "merge" and world.worktree.is_dir()
     assert "was fast-forwarded" in answer.said
 
     # The process has left: the next look at the board runs the clean-up the merge owed.
-    monkeypatch.setattr(act.lifecycle, "_using", lambda worktree: [])
+    monkeypatch.setattr(procs, "users", lambda worktree: [])
     world.calls.clear()
     looked_at(world)
 
@@ -214,7 +214,7 @@ def test_an_owed_clean_up_finishes_once_nothing_runs_there(marks: SimpleNamespac
 
 def test_an_owed_clean_up_waits_while_a_process_runs_there(marks: SimpleNamespace, monkeypatch: pytest.MonkeyPatch):
     world = marks
-    monkeypatch.setattr(act.lifecycle, "_using", lambda worktree: [("sleep", 5150)])
+    monkeypatch.setattr(procs, "users", lambda worktree: [("sleep", 5150)])
     answer = act.merge(world.project, world.task, 7, world.ticket)
     assert answer.done and meta(world, world.task)[runs.CLEANUP] == "merge"
 
@@ -225,7 +225,7 @@ def test_an_owed_clean_up_waits_while_a_process_runs_there(marks: SimpleNamespac
     assert world.worktree.is_dir()
     assert git(world.project, "branch", "--list", world.branch) != "" and meta(world, world.task)[runs.CLEANUP] == "merge"
     # When it has left, the next look finishes the clean-up.
-    monkeypatch.setattr(act.lifecycle, "_using", lambda worktree: [])
+    monkeypatch.setattr(procs, "users", lambda worktree: [])
     looked_at(world)
     assert not world.worktree.exists() and runs.CLEANUP not in meta(world, world.task)
 
@@ -234,14 +234,14 @@ def test_an_owed_cancel_keeps_the_branch(marks: SimpleNamespace, monkeypatch: py
     world = marks
     bead, run = started(world)
     worktree = Path(run.worktree)
-    monkeypatch.setattr(act.lifecycle, "_using", lambda worktree: [("sleep", 5150)])
+    monkeypatch.setattr(procs, "users", lambda worktree: [("sleep", 5150)])
 
     answer = act.step(world.project, "cancel", bead)
 
     assert answer.done, answer.said
     assert "were kept" in answer.said and worktree.is_dir() and meta(world, bead)[runs.CLEANUP] == "cancel"
 
-    monkeypatch.setattr(act.lifecycle, "_using", lambda worktree: [])
+    monkeypatch.setattr(procs, "users", lambda worktree: [])
     looked_at(world)
 
     # The worktree is removed, its branch kept as a Cancel keeps it, and the mark forgotten.
@@ -252,11 +252,11 @@ def test_an_owed_cancel_keeps_the_branch(marks: SimpleNamespace, monkeypatch: py
 def test_an_owed_clean_up_never_removes_uncommitted_files(marks: SimpleNamespace, monkeypatch: pytest.MonkeyPatch,
                                                         capsys: pytest.CaptureFixture[str]):
     world = marks
-    monkeypatch.setattr(act.lifecycle, "_using", lambda worktree: [("sleep", 5150)])
+    monkeypatch.setattr(procs, "users", lambda worktree: [("sleep", 5150)])
     answer = act.merge(world.project, world.task, 7, world.ticket)
     assert answer.done and meta(world, world.task)[runs.CLEANUP] == "merge"
     # The process has left, but the worktree holds a file that is not committed.
-    monkeypatch.setattr(act.lifecycle, "_using", lambda worktree: [])
+    monkeypatch.setattr(procs, "users", lambda worktree: [])
     (world.worktree / "wip.txt").write_text("half\n")
     before = as_git_left_it(world)
     capsys.readouterr()
@@ -295,14 +295,14 @@ def test_an_owed_plan_clean_up_removes_the_feature_worktree(marks: SimpleNamespa
     world = marks
     on_main(world)
     made, project = plan(world), world.project
-    monkeypatch.setattr(act.lifecycle, "_using", lambda worktree: [("sleep", 5150)])
+    monkeypatch.setattr(procs, "users", lambda worktree: [("sleep", 5150)])
 
     answer = act.merge(project, made.epic, 7, world.ticket)
 
     assert answer.done, answer.said
     assert "were kept" in answer.said and made.worktree.is_dir() and meta(world, made.epic)[runs.CLEANUP] == "merge"
 
-    monkeypatch.setattr(act.lifecycle, "_using", lambda worktree: [])
+    monkeypatch.setattr(procs, "users", lambda worktree: [])
     world.calls.clear()
     looked_at(world)
 
@@ -321,7 +321,7 @@ def test_an_agent_stopped_late_still_gets_its_clean_up(marks: SimpleNamespace, m
     # The task's agent is still starting when its pull merges, and its process is in the worktree: the
     # clean-up keeps it for the agent, stopped once it has started.
     monkeypatch.setattr(acp, "statuses", lambda project: {world.task: {"status": "starting"}})
-    monkeypatch.setattr(act.lifecycle, "_using", lambda worktree: [("agent", 5150)])
+    monkeypatch.setattr(procs, "users", lambda worktree: [("agent", 5150)])
 
     answer = act.merge(world.project, world.task, 7, world.ticket)
 
@@ -332,7 +332,7 @@ def test_an_agent_stopped_late_still_gets_its_clean_up(marks: SimpleNamespace, m
     # Its start answered and the stop the merge asked for is done: no process is left in the worktree.
     act.lifecycle.CANCELLED.discard((str(world.project), world.task))
     monkeypatch.setattr(acp, "statuses", lambda project: {})
-    monkeypatch.setattr(act.lifecycle, "_using", lambda worktree: [])
+    monkeypatch.setattr(procs, "users", lambda worktree: [])
     world.calls.clear()
     looked_at(world)
 
@@ -349,7 +349,7 @@ def test_an_owed_merge_deletes_no_branch_the_press_would_keep(marks: SimpleNames
     # HEAD here, and git, asked as the press asks it, finds the task's branch not merged.
     if shape == "it never tracked a branch":
         git(world.project, "branch", "--unset-upstream", world.branch)
-    monkeypatch.setattr(act.lifecycle, "_using", lambda worktree: [("sleep", 5150)])
+    monkeypatch.setattr(procs, "users", lambda worktree: [("sleep", 5150)])
     answer = act.merge(world.project, world.task, 7, world.ticket)
     assert answer.done and meta(world, world.task)[runs.CLEANUP] == "merge" and "was left alone" in answer.said
     if shape == "its bead names another base":
@@ -359,7 +359,7 @@ def test_an_owed_merge_deletes_no_branch_the_press_would_keep(marks: SimpleNames
         git(world.worktree, "push", "--quiet", str(world.origin), f"{world.branch}:refs/heads/elsewhere")
         world.bd.run(["bd", "update", world.task, "--set-metadata", "av_base=elsewhere"])
     tip = tip_of(world, world.branch)
-    monkeypatch.setattr(act.lifecycle, "_using", lambda worktree: [])
+    monkeypatch.setattr(procs, "users", lambda worktree: [])
     before = as_git_left_it(world)
     world.calls.clear()
     capsys.readouterr()
@@ -378,7 +378,7 @@ def test_an_owed_merge_deletes_no_branch_the_press_would_keep(marks: SimpleNames
 def test_an_owed_clean_up_never_removes_another_tasks_worktree(marks: SimpleNamespace, monkeypatch: pytest.MonkeyPatch,
                                                                capsys: pytest.CaptureFixture[str]):
     world = marks
-    monkeypatch.setattr(act.lifecycle, "_using", lambda worktree: [])
+    monkeypatch.setattr(procs, "users", lambda worktree: [])
     # Two live tasks, each with a clean worktree no process works in just now.
     (one, first), (two, second) = started(world), started(world, "and one more")
     # A closed bead names the first's worktree as its own, and another the second's by another spelling of its path.
@@ -406,7 +406,7 @@ def test_an_owed_clean_up_never_removes_another_tasks_worktree(marks: SimpleName
 def test_a_mark_on_a_folder_that_is_no_task_worktree_starts_no_git(marks: SimpleNamespace, monkeypatch: pytest.MonkeyPatch,
                                                                    capsys: pytest.CaptureFixture[str], tmp_path: Path):
     world = marks
-    monkeypatch.setattr(act.lifecycle, "_using", lambda worktree: [])
+    monkeypatch.setattr(procs, "users", lambda worktree: [])
     live, run = started(world)
     outside, link = tmp_path / "outside", world.project / ".worktrees" / "link"
     git(world.project, "worktree", "add", "--quiet", "-b", "side", str(outside), "origin/main")
@@ -437,7 +437,7 @@ def test_a_look_that_read_the_board_before_a_reopen_removes_nothing(marks: Simpl
     world = marks
     bead, run = started(world)
     worktree = Path(run.worktree)
-    monkeypatch.setattr(act.lifecycle, "_using", lambda worktree: [("sleep", 5150)])
+    monkeypatch.setattr(procs, "users", lambda worktree: [("sleep", 5150)])
     assert act.step(world.project, "cancel", bead).done and meta(world, bead)[runs.CLEANUP] == "cancel"
     # A look reads the board while the task is cancelled; the user reopens it, and the process leaves, before
     # the look acts on what it read.
@@ -445,7 +445,7 @@ def test_a_look_that_read_the_board_before_a_reopen_removes_nothing(marks: Simpl
     world.busy = busy
     assert act.step(world.project, "reopen", bead).done and world.bd.beads[bead]["status"] == "open"
     assert (runs.CLEANUP in meta(world, bead)) == bool(busy)
-    monkeypatch.setattr(act.lifecycle, "_using", lambda worktree: [])
+    monkeypatch.setattr(procs, "users", lambda worktree: [])
     capsys.readouterr()
 
     act.settle(world.project, stale, lambda project: None)
@@ -462,17 +462,17 @@ def test_an_owed_clean_up_waits_for_what_it_cannot_read(marks: SimpleNamespace, 
     world = marks
     bead, run = started(world)
     worktree = Path(run.worktree)
-    monkeypatch.setattr(act.lifecycle, "_using", lambda worktree: [("sleep", 5150)])
+    monkeypatch.setattr(procs, "users", lambda worktree: [("sleep", 5150)])
     assert act.step(world.project, "cancel", bead).done and meta(world, bead)[runs.CLEANUP] == "cancel"
 
     # The system cannot say which processes work in the worktree: one may, so nothing changes.
-    monkeypatch.setattr(act.lifecycle, "_using", lambda worktree: "av could not list the processes that work in it")
+    monkeypatch.setattr(procs, "users", lambda worktree: "av could not list the processes that work in it")
     looked_at(world)
     assert worktree.is_dir() and meta(world, bead)[runs.CLEANUP] == "cancel"
 
     # No process works there now, but the tracker gives no answer when the task is read again: nothing is
     # removed on what the look read a while ago.
-    monkeypatch.setattr(act.lifecycle, "_using", lambda worktree: [])
+    monkeypatch.setattr(procs, "users", lambda worktree: [])
     data = read(world)
     answer_reads(monkeypatch, lambda project, *args: None)
     act.settle(world.project, data, lambda project: None)
@@ -489,14 +489,14 @@ def test_a_failed_count_removes_nothing(marks: SimpleNamespace, monkeypatch: pyt
     world = marks
     bead, run = started(world)
     worktree = Path(run.worktree)
-    monkeypatch.setattr(act.lifecycle, "_using", lambda worktree: [("sleep", 5150)])
+    monkeypatch.setattr(procs, "users", lambda worktree: [("sleep", 5150)])
     assert act.step(world.project, "cancel", bead).done and meta(world, bead)[runs.CLEANUP] == "cancel"
 
     # The Mac's own listing: the system's count call fails while its listing call works. A count of zero or
     # less is no short list but none at all, so the worktree a process may work in stays, its mark with it.
-    monkeypatch.setattr(act.lifecycle, "_using", LISTING)
-    monkeypatch.setattr(act.lifecycle.sys, "platform", "darwin")
-    monkeypatch.setattr(act.lifecycle.ctypes, "CDLL", lambda path: libproc_after_a_bad_count(said))
+    monkeypatch.setattr(procs, "users", LISTING)
+    monkeypatch.setattr(procs.sys, "platform", "darwin")
+    monkeypatch.setattr(procs.ctypes, "CDLL", lambda path: libproc_after_a_bad_count(said))
     looked_at(world)
 
     assert worktree.is_dir() and meta(world, bead)[runs.CLEANUP] == "cancel"

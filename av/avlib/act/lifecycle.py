@@ -3,23 +3,20 @@ Reopen, what the panel shows before a Start or a Cancel (`start_plan`, `cancel_p
 for a server handing over. It holds what those steps share about a running agent, kept under `LOCK`:
 the tasks cancelled while starting (`CANCELLED`), the heartbeat times (`_TOUCHED`) and the Try again
 sends already taken (`_RETRIED`); the text last sent is sent.py's. It holds the teardown of a
-worktree no process still works in too (`teardown`, `_using`, and `using` for other code), which the
-clean-up after a merge runs. `_now`, `kept_files`, `_on_origin` and `_using` are read here by those
+worktree no process still works in too (`teardown`, which asks procs.users), which the
+clean-up after a merge runs. `_now`, `kept_files` and `_on_origin` are read here by those
 names, so a test replaces them on this module. A
 step's `press` argument hides the module of that name inside the step: `_fresh_brief`, which takes
 none, is the one that reads `press.call`. A status change, a Cancel that closed its task and a Reopen
 tell their listeners (hooks.py). A /todo plan's epic is handed to plans.py where it differs from a task:
 the worktree its Start works in, its brief, and its tickets at a Cancel. A task a merge left behind main
 (behind.py) is told so with what its agent is continued with (`continue_session`). Of the act modules it imports
-behind, handoff, press, hooks, plans and sent.
+behind, press, hooks, plans and sent.
 """
 
 from __future__ import annotations
 
-import ctypes
-import os
 import subprocess
-import sys
 import threading
 from collections.abc import Callable
 from dataclasses import replace
@@ -27,8 +24,8 @@ from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
 
-from avlib import acp, board, registry, runs
-from avlib.act import behind, handoff, hooks, plans, press, sent
+from avlib import acp, board, procs, registry, runs
+from avlib.act import behind, hooks, plans, press, sent
 from avlib.act.press import (
     FETCH_TIMEOUT,
     MISMATCH,
@@ -102,11 +99,11 @@ def start(project: Path, issue: dict, data: dict, press: Press) -> Answer:
 def _place(project: Path, issue: dict) -> plans.Plan | runs.Refusal | None:
     """Where a plan's epic starts its drive (plans.named), None for a task, or why it starts nothing: plans.py
     refuses what the bead or its DAG names, or the plan's worktree is there already and another process works
-    in it. A Resume asks that too (`_using`): a drive somebody runs by hand there writes the same worktree."""
+    in it. A Resume asks that too (`procs.users`): a drive somebody runs by hand there writes the same worktree."""
     plan = plans.named(project, issue)
     if not isinstance(plan, plans.Plan) or not plan.worktree.exists():
         return plan
-    users = _using(plan.worktree)
+    users = procs.users(plan.worktree)
     if isinstance(users, str):
         return runs.Refusal(f"{users}.")
     return runs.Refusal(f"{_still(users, plan.worktree)}: quit it there, then Start.") if users else plan
@@ -315,7 +312,7 @@ def continue_session(project: Path, issue: dict, run: runs.Run, text: str, chang
         return restored
     # A TUI the task was handed to, or one a take runs, writes the session in the worktree while the
     # board holds no agent: a second process on it would write the same conversation.
-    users = _using(Path(run.worktree))
+    users = procs.users(Path(run.worktree))
     if isinstance(users, str):
         return Answer(False, f"{restored}Nothing resumed: {users}.")
     if users:
@@ -514,7 +511,7 @@ def teardown(project: Path, run: runs.Run, delete_branch: bool, own: str | None 
     runs.teardown's to say. `own` is the branch the caller vouches for, handed to runs.teardown as it is: None
     for the task's own."""
     if Path(run.worktree).exists():
-        users = _using(Path(run.worktree))
+        users = procs.users(Path(run.worktree))
         if isinstance(users, str):
             return f"The worktree at {run.worktree} and its branch were kept: {users}.", "process"
         if users:
@@ -528,68 +525,3 @@ def _still(users: list[tuple[str, int]], worktree: Path | str) -> str:
     named = ", ".join(f"{name} (pid {pid})" for name, pid in users[:USERS_SHOWN])
     more = f" and {len(users) - USERS_SHOWN} more" if len(users) > USERS_SHOWN else ""
     return f"{named}{more} still {'runs' if len(users) == 1 else 'run'} in {worktree}"
-
-
-def using(worktree: Path) -> list[tuple[str, int]] | str:
-    """The processes that work in `worktree`, or why they could not be listed: `_using`, by the name other
-    code calls. It reads `_using` when it is asked, so it answers what a test put in its place."""
-    return _using(worktree)
-
-
-def _using(worktree: Path) -> list[tuple[str, int]] | str:
-    """The processes whose working directory is `worktree` or a directory in it, as (name, pid), this server
-    left out; or why they could not be listed. Each says who leads it too (handoff.Process). Only this user's
-    processes can be read, which needs no root: an agent av or the user started is one of them. Linux reads
-    /proc, a Mac asks libproc what lsof's `-d cwd` reads; neither starts a process. What tests replace."""
-    root = worktree.resolve()
-
-    def inside(path: str) -> bool:
-        where = Path(path)
-        return where == root or root in where.parents
-
-    if sys.platform.startswith("linux"):
-        found = []
-        for proc in Path("/proc").iterdir():
-            if not proc.name.isdigit() or int(proc.name) == os.getpid():
-                continue
-            try:
-                if inside(os.readlink(proc / "cwd")):
-                    found.append(handoff.process((proc / "comm").read_text().strip(), int(proc.name)))
-            except OSError:  # gone, or another user's
-                continue
-        return found
-    if sys.platform != "darwin":
-        return f"av cannot see which processes work in it on {sys.platform}"
-    try:
-        listed = _mac_processes()
-    except OSError as e:  # no libproc to load, or it listed nothing
-        return f"av could not list the processes that work in it: {e}"
-    return [handoff.process(name, pid) for pid, name, cwd in listed if pid != os.getpid() and inside(cwd)]
-
-
-# libproc (<sys/proc_info.h>): PROC_PIDVNODEPATHINFO answers a struct proc_vnodepathinfo, whose first member is the
-# working directory: a struct vnode_info (152 bytes) then its path (MAXPATHLEN bytes); the root directory follows.
-_VNODEPATHINFO, _VNODE_INFO, _MAXPATHLEN = 9, 152, 1024
-
-
-def _mac_processes() -> list[tuple[int, str, str]]:
-    """(pid, name, working directory) of each process libproc lets this user read: the others answer nothing.
-    Raises OSError when libproc lists none at all: this process is always there, so that call failed."""
-    lib = ctypes.CDLL("/usr/lib/libproc.dylib")
-    lib.proc_listallpids.argtypes = [ctypes.c_void_p, ctypes.c_int]
-    lib.proc_pidinfo.argtypes = [ctypes.c_int, ctypes.c_int, ctypes.c_uint64, ctypes.c_void_p, ctypes.c_int]
-    lib.proc_name.argtypes = [ctypes.c_int, ctypes.c_void_p, ctypes.c_uint32]
-    count = lib.proc_listallpids(None, 0)
-    pids = (ctypes.c_int * (max(count, 0) + 64))()  # room for processes started since
-    if count <= 0 or not 0 < (count := lib.proc_listallpids(pids, ctypes.sizeof(pids))) < len(pids):
-        raise OSError("libproc did not return a complete process list")
-    info = ctypes.create_string_buffer(2 * (_VNODE_INFO + _MAXPATHLEN))
-    name = ctypes.create_string_buffer(256)
-    found = []
-    for pid in pids[:count]:
-        if pid <= 0 or lib.proc_pidinfo(pid, _VNODEPATHINFO, 0, info, len(info)) != len(info):
-            continue
-        cwd = info.raw[_VNODE_INFO:_VNODE_INFO + _MAXPATHLEN].split(b"\0", 1)[0].decode(errors="replace")
-        lib.proc_name(pid, name, len(name))
-        found.append((pid, name.value.decode(errors="replace") or "?", cwd))
-    return found

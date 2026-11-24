@@ -17,7 +17,7 @@ from pathlib import Path
 from typing import Any
 
 import pytest
-from avlib import acp, act, board, passkey, pulls, runs, views
+from avlib import acp, act, board, passkey, procs, pulls, runs, views
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
@@ -235,8 +235,8 @@ class Host:
         monkeypatch.setattr(act.lifecycle, "_on_origin", lambda project, branch: branch in self.origin)
         # contract: av/avlib/act/landing.py, _outlives(pid) -> bool: whether a process of the group the stopped agent led is there.
         monkeypatch.setattr(act.landing, "_outlives", lambda pid: pid in self.outliving)
-        # contract: av/avlib/act/lifecycle.py, _using(worktree) -> [(name, pid)] | str: the processes whose cwd is in the worktree.
-        monkeypatch.setattr(act.lifecycle, "_using", lambda worktree: list(self.users.get(str(worktree), [])))
+        # contract: av/avlib/procs.py, users(worktree) -> [(name, pid)] | str: the processes whose cwd is in the worktree.
+        monkeypatch.setattr(procs, "users", lambda worktree: list(self.users.get(str(worktree), [])))
         monkeypatch.setattr(pulls, "_gh", lambda project: json.dumps(self.pulls))
         monkeypatch.setattr(pulls, "KEEP", 0.0)
         # The continue is off for every test but the ones that raise its cap back (autocontinue_test.py).
