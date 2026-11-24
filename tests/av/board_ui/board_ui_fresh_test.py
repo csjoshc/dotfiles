@@ -5,11 +5,11 @@ The seeded board and the page come from this directory's conftest; agent-browser
 packages or the file skips."""
 
 import json
-import time
 
 import board_seed
 from avlib import views
 from avlib.routes import board_events, board_repos
+from board_waits import settled
 from browser_support import wait_for
 
 
@@ -94,7 +94,7 @@ def test_a_board_test_does_not_see_the_board_before_it(board_at, monkeypatch):
     wait_for(lambda: snapshots, "the stream to take its snapshot")
     wait_for(lambda: not _in_page(page, "board-loading"), "board.json to be answered")
     # The stream's snapshot is the last word: give its dispatch the time it takes, then look.
-    time.sleep(1)
+    settled(page)
     assert _cards_drawn(page) == []
 
 

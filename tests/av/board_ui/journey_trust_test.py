@@ -17,11 +17,10 @@ from types import SimpleNamespace
 import pytest
 from avlib import acp, act, board, core, passkey, pulls, views
 from avlib.routes import board_api, board_events, board_repos, shell
+from board_waits import armed
 from browser_support import about, box_is_open, make_fixtures, wait_for
 from fake_acp import FakeAgent
 
-# How long the permission card's answers and a dialog's Confirm take no press after they show, in seconds.
-GUARD = 0.6
 HEAD = "5f2c1e0d9b8a7c6d5e4f3a2b1c0d9e8f7a6b5c4d"
 # The routes whose post changes something outside the page. The plan routes only read.
 CHANGES = ("/act", "/merge", "/create", "/reply", "/register", "/ticket", "/diff")
@@ -544,7 +543,7 @@ def test_a_refusal_shows_once_and_in_one_place(board_at, seeded, posts, gh, subt
         _js(page, WINDOWS)
         page("click", f"#{drawer}-action-merge")
         wait_for(lambda: _in_page(page, "confirm-merge-go"), "Confirm merge")
-        time.sleep(GUARD + 0.2)
+        armed(page, "confirm-merge-go")
         page("click", "#confirm-merge-go")
         address = wait_for(lambda: (_windows(page) or [{}])[-1].get("address"), "the passkey window")
         assert _answer_window(page, address.rpartition("/")[2]) == 200
@@ -624,7 +623,7 @@ def test_an_expired_passkey_merges_nothing(board_at, seeded, posts, gh):
     _js(page, WINDOWS)
     page("click", f"#{merge}")
     wait_for(lambda: _in_page(page, "confirm-merge-go"), "Confirm merge")
-    time.sleep(GUARD + 0.2)
+    armed(page, "confirm-merge-go")
     page("click", "#confirm-merge-go")
     address = wait_for(lambda: (_windows(page) or [{}])[-1].get("address"), "the passkey window")
     ticket = address.rpartition("/")[2]

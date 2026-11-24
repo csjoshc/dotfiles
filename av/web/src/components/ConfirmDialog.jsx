@@ -9,10 +9,8 @@ import { cancelBody, cancelPlanOf, cancelSays, confirmBody, mergeOf, passkeyWind
 import * as api from "../api.js";
 import { closeDialog, settled, taskOf } from "../state/store.js";
 import "./ConfirmDialog.css";
+import { GUARD } from "./guard.js";
 
-// Milliseconds a dialog's content is shown before its Confirm takes a press: a click or an Enter
-// on its way to something else must confirm nothing.
-const GUARD = 600;
 // Milliseconds between two looks at the passkey window, and how long after it closed the server
 // may still say that it answered.
 const WATCH = 250;

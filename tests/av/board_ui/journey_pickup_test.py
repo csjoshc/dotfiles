@@ -11,16 +11,15 @@ runtime's packages or the file skips.
 
 import http.client
 import json
-import time
 from collections import Counter
 from types import SimpleNamespace
 
 import pytest
 from avlib import acp, act, core, passkey, pulls, views
 from avlib.routes import board_events, board_repos, shell
+from board_waits import armed
 from browser_support import make_fixtures, wait_for
 
-GUARD = 0.6
 HEAD = "5f2c1e0d9b8a7c6d5e4f3a2b1c0d9e8f7a6b5c4d"
 # A stand-in for the browser's Notification API, registered as a page init script so it is in place
 # before the board's own scripts run: a recorder whose permission is granted.
@@ -381,7 +380,7 @@ def test_the_merge_answer_is_shown_whole(board_at, seeded, monkeypatch):
     _js(page, WINDOWS)
     page("click", f"#drawer-{view['short']}-action-merge")
     wait_for(lambda: _in_page(page, "confirm-merge-go"), "Confirm merge")
-    time.sleep(GUARD + 0.2)
+    armed(page, "confirm-merge-go")
     page("click", "#confirm-merge-go")
     _use_passkey(page)
     [answer] = wait_for(lambda: answers, "the merge's answer")

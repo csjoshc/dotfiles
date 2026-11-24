@@ -18,11 +18,10 @@ from types import SimpleNamespace
 import pytest
 from avlib import acp, act, board, core, passkey, pulls, views
 from avlib.routes import board_events, board_repos, shell
+from board_waits import armed
 from browser_support import make_fixtures, wait_for
 from fake_acp import ASK_TOOL, FakeAgent
 
-# How long the permission card's answers and a dialog's Confirm take no press after they show, in seconds.
-GUARD = 0.6
 HEAD = "5f2c1e0d9b8a7c6d5e4f3a2b1c0d9e8f7a6b5c4d"
 ALLOWED = {"outcome": {"outcome": "selected", "optionId": "yes"}}
 COLUMNS = ("todo", "working", "needs_you", "in_review", "done")
@@ -331,13 +330,6 @@ def _open(page, short: str) -> str:
     return drawer
 
 
-def _read(page, element_id: str) -> None:
-    """Wait for a button that takes no press at first, then for as long as it takes none: the time
-    a person reads what it answers."""
-    wait_for(lambda: _in_page(page, element_id), f"{element_id} to be offered")
-    time.sleep(GUARD + 0.2)
-
-
 def _use_passkey(page) -> None:
     """Answer the challenge of the passkey window the dialog opened last as that window posts it —
     under localhost on the shell port, from its own origin — with the owner's assertion. The window
@@ -363,7 +355,7 @@ def _merge(page, drawer: str) -> None:
     in the window that asks for it."""
     _js(page, WINDOWS)
     page("click", f"#{drawer}-action-merge")
-    _read(page, "confirm-merge-go")
+    armed(page, "confirm-merge-go")
     page("click", "#confirm-merge-go")
     _use_passkey(page)
 
@@ -504,7 +496,7 @@ def _asks_a_permission(life) -> None:
 def _is_allowed_once(life) -> None:
     page, drawer = life.page, life.drawer
     [asked] = life.fake.asked
-    _read(page, f"{drawer}-action-allow")
+    armed(page, f"{drawer}-action-allow")
     page("click", f"#{drawer}-action-allow")
     _lands(life, "working", "working")
     wait_for(lambda: not _in_page(page, f"{drawer}-permission-shown"), "the permission card to go")
@@ -561,7 +553,7 @@ def _is_merged(life) -> None:
     assert _counts(page)["done"] == 0
     _js(page, WINDOWS)
     page("click", f"#{drawer}-action-merge")
-    _read(page, "confirm-merge-go")
+    armed(page, "confirm-merge-go")
     # The dialog alone merges nothing: its Confirm and the passkey are still to come.
     assert life.posts.made("/merge") == [] and _merges(seed) == []
     page("click", "#confirm-merge-go")
@@ -711,7 +703,7 @@ def test_cancel_then_reopen(board_at, seeded, posts):
     assert _card(page, short) == ("needs_you", "stopped")
 
     page("click", f"#{drawer}-action-cancel")
-    _read(page, "confirm-cancel-go")
+    armed(page, "confirm-cancel-go")
     # The dialog alone cancels nothing: its Confirm is still to come.
     assert posts.verbs() == [] and _card(page, short) == ("needs_you", "stopped")
     page("click", "#confirm-cancel-go")

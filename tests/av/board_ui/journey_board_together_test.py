@@ -11,7 +11,6 @@ import http.client
 import json
 import shutil
 import threading
-import time
 from collections import Counter
 from pathlib import Path
 from types import SimpleNamespace
@@ -19,10 +18,10 @@ from types import SimpleNamespace
 import pytest
 from avlib import acp, act, board, core, passkey, pulls, views
 from avlib.routes import board_events, board_repos, shell
+from board_waits import armed
 from browser_support import make_fixtures, wait_for
 from fake_acp import FakeAgent
 
-GUARD = 0.6
 HEAD = "5f2c1e0d9b8a7c6d5e4f3a2b1c0d9e8f7a6b5c4d"
 COLUMNS = ("todo", "working", "needs_you", "in_review", "done")
 WINDOWS = (
@@ -191,11 +190,6 @@ def _owner() -> None:
 
 def _merges(seed) -> list[list[str]]:
     return [argv for argv in seed.host.ran if argv[:3] == ["gh", "pr", "merge"]]
-
-
-def _read(page, element_id: str) -> None:
-    wait_for(lambda: _in_page(page, element_id), f"{element_id} to be offered")
-    time.sleep(GUARD + 0.2)
 
 
 def _use_passkey(page) -> None:
@@ -415,7 +409,7 @@ def test_two_tasks_cross_the_board_together(board_at, seeded, posts, page, monke
     with subtests.test("it is merged"):
         wait_for(lambda: _in_page(page, f"{drawer_a}-action-merge"), "Merge to be offered")
         page("click", f"#{drawer_a}-action-merge")
-        _read(page, "confirm-merge-go")
+        armed(page, "confirm-merge-go")
         page("click", "#confirm-merge-go")
         _use_passkey(page)
         _moves(page, view_a["short"], "done", "done")

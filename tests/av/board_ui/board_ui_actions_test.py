@@ -8,17 +8,16 @@ packages or the file skips.
 import json
 import threading
 import time
-from datetime import datetime
+from datetime import UTC, datetime
 from types import SimpleNamespace
 
 import pytest
 from avlib import acp, act, board, views
 from avlib.routes import board_events, board_repos, shell
+from board_waits import armed, settled
 from browser_support import wait_for
 from fake_acp import FakeAgent
 
-# How long the permission card's buttons take no press after the card shows, in seconds.
-GUARD = 0.6
 ALLOWED = {"outcome": {"outcome": "selected", "optionId": "yes"}}
 DENIED = {"outcome": {"outcome": "selected", "optionId": "no"}}
 
@@ -322,7 +321,7 @@ def test_a_double_press_posts_once(board_at, posts):
     wait_for(lambda: _in_page(page, hover), "the card's Start")
     _js(page, f"(() => {{ const el = document.getElementById('{hover}'); el.click(); el.click(); return 1; }})()")
     wait_for(lambda: len(posts.made("/act")) == 2, "the second task's press to reach the server")
-    time.sleep(0.5)
+    settled(page)
     posts.release()
 
     wait_for(
@@ -360,7 +359,7 @@ def test_a_pressed_button_shows_it_is_running(board_at, seeded, posts):
     assert _js(page, label) == "Stop"
     assert "running" in _text(page, stop), "a pending press says so in words"
     assert _focused(page) == stop, "the pending button lost the focus"
-    time.sleep(0.5)
+    settled(page)
     assert _busy(page, stop) and _js(page, label) == "Stop"
 
     posts.release()
@@ -546,7 +545,7 @@ def test_actions_explain_themselves_only_in_tooltips(board_at, seeded, posts):
     # A press on a button's (i) shows the tip and presses nothing.
     page("click", f"#{drawer}-action-stop-info")
     wait_for(lambda: _text(page, f"{drawer}-action-stop-tip"), "the tip to show at a press of the (i)")
-    time.sleep(0.3)
+    settled(page)
     assert posts.made("/act") == [] and _task(page, view["uid"], "task.state") == "working"
 
 
@@ -578,7 +577,7 @@ def test_start_is_off_when_no_agent_is_installed(board_at, seeded, posts):
     # Still a stop of the keyboard, and a press of it posts nothing.
     assert _js(page, f"document.getElementById('{start}').tabIndex") == 0
     page("click", f"#{start}")
-    time.sleep(0.5)
+    settled(page)
     assert posts.made("/act") == []
 
 
@@ -653,7 +652,7 @@ def test_answer_opens_the_card_and_allow_once_answers_it(board_at, seeded, posts
     assert view["agent"]["label"] in _text(page, f"{drawer}-permission")
     assert _js(page, f"document.querySelector('#{drawer}-action-allow .action-label').textContent") == "Allow once"
 
-    time.sleep(GUARD + 0.2)
+    armed(page, f"{drawer}-action-allow")
     page("click", f"#{drawer}-action-allow")
     wait_for(lambda: fake.answer_to(asked), "the agent to be answered")
     assert fake.answer_to(asked) == ALLOWED
@@ -668,7 +667,7 @@ def test_deny_answers_the_request(board_at, seeded, posts):
     page, view, drawer = _open(board_at, bead, "permission")
     wait_for(lambda: _in_page(page, f"{drawer}-action-deny"), "the permission card")
 
-    time.sleep(GUARD + 0.2)
+    armed(page, f"{drawer}-action-deny")
     page("click", f"#{drawer}-action-deny")
     wait_for(lambda: fake.answer_to(asked), "the agent to be answered")
     assert fake.answer_to(asked) == DENIED
@@ -765,7 +764,7 @@ def test_a_new_request_replaces_the_card(board_at, seeded, posts):
     wait_for(lambda: "git gc --prune=now" in _shown(page, drawer), "the second request to take the card")
     assert "rm -rf build" not in _shown(page, drawer)
 
-    time.sleep(GUARD + 0.2)
+    armed(page, f"{drawer}-action-allow")
     page("click", f"#{drawer}-action-allow")
     wait_for(lambda: fake.answer_to(second), "the second request to be answered")
     assert fake.answer_to(second) == ALLOWED and fake.answer_to(first) == DENIED
@@ -822,7 +821,7 @@ def test_a_guard_tells_a_dropped_press(board_at, seeded, posts):
     # Off, not disabled: both still take the focus. The guard over, neither says it is off.
     assert _js(page, f"['{allow}', '{deny}'].map((id) => document.getElementById(id).disabled)") == [False, False]
     wait_for(lambda: _attr(page, allow, "aria-disabled") is None and _attr(page, deny, "aria-disabled") is None, "the guard to end")
-    time.sleep(0.5)
+    settled(page)
     assert posts.made("/act") == [] and fake.answer_to(first) is None
 
     # A new request takes the card while the focus is on Allow once: the press made there is dropped.
@@ -836,7 +835,7 @@ def test_a_guard_tells_a_dropped_press(board_at, seeded, posts):
     said = wait_for(lambda: _text(page, changed), "the card to say the request changed")
     assert "changed" in said and _attr(page, changed, "role") == "alert"
     wait_for(lambda: _attr(page, allow, "aria-disabled") is None and _attr(page, deny, "aria-disabled") is None, "the guard to end")
-    time.sleep(0.5)
+    settled(page)
     assert posts.made("/act") == [] and fake.answer_to(second) is None
     assert _focused(page) == allow and _text(page, changed) == said
 
@@ -853,6 +852,12 @@ def _asked_at(repo, bead: str, title: str) -> str:
     return datetime.fromisoformat(entry["at"]).strftime("%Y-%m-%dT%H:%M:%S.000Z")
 
 
+def _a_second_after(stamp: str) -> None:
+    """Wait until the clock the agent's log reads is past the second `stamp` names, so the next
+    entry's time differs from it."""
+    wait_for(lambda: datetime.now(UTC).replace(microsecond=0) > datetime.fromisoformat(stamp), "the clock's next second")
+
+
 def test_when_is_the_requests_own(board_at, seeded, heard):
     seed = seeded()
     bead, repo = _asking(seed), seed.repos[0]
@@ -863,7 +868,7 @@ def test_when_is_the_requests_own(board_at, seeded, heard):
     wait_for(lambda: when() == asked, "the first request's time")
 
     # A second request, a second of the clock later: the card still shows the first, and its time.
-    time.sleep(1.1)
+    _a_second_after(asked)
     _second_request(seed, bead)
     later = _asked_at(repo, bead, "Prune the archive")
     assert later > asked
@@ -872,7 +877,7 @@ def test_when_is_the_requests_own(board_at, seeded, heard):
     assert "rm -rf build" in _shown(page, drawer) and when() == asked
 
     # The first answered, another second later: the card shows the second, with the time it was asked.
-    time.sleep(1.1)
+    _a_second_after(later)
     assert act.step(repo.project, "deny", bead, request=str(first)).done
     wait_for(lambda: "git gc --prune=now" in _shown(page, drawer), "the second request to take the card")
     wait_for(lambda: when() == later, "the second request's time", seconds=5)
@@ -896,11 +901,12 @@ def test_allow_ignores_a_click_already_on_its_way(board_at, seeded, posts):
     )
     _dispatch(page, {"type": "openDrawer", "uid": view["uid"], "part": "permission"})
     wait_for(lambda: _js(page, "window.avClicked") == 1, "the early click")
-    time.sleep(1)
+    settled(page)
     assert posts.made("/act") == [] and fake.answer_to(asked) is None
     assert not _busy(page, allow)
 
     # The same button, pressed once the card has been there to read, answers.
+    armed(page, allow)
     page("click", f"#{allow}")
     wait_for(lambda: fake.answer_to(asked), "the agent to be answered")
     assert fake.answer_to(asked) == ALLOWED
@@ -1074,7 +1080,7 @@ def test_a_tip_never_takes_another_buttons_press(board_at, seeded, posts, width)
         page("mouse", "down")
         page("mouse", "up")
         wait_for(lambda pressed=pressed: _ran(page, posts, pressed), f"the press on {pressed} to run it")
-        time.sleep(0.3)
+        settled(page)
         assert {verb: _ran(page, posts, verb) for verb in verbs} == after, where
     assert {verb: _ran(page, posts, verb) for verb in verbs} == dict.fromkeys(verbs, 1)
     assert _js(page, "window.avOver") == [], "a tip lay over another button for a frame"

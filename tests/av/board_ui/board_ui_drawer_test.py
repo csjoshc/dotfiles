@@ -11,6 +11,7 @@ import threading
 import pytest
 from avlib import board, core, views
 from avlib.routes import board_api, board_events, board_repos, shell
+from board_waits import settled
 from browser_support import wait_for
 
 
@@ -360,11 +361,6 @@ def test_a_removed_task_says_why_its_drawer_closed(board_at):
     assert view["title"] in notice or view["id"] in notice
 
 
-def _beat(page):
-    """Let a press that should do nothing land: a wrong move has this long to appear."""
-    wait_for(lambda: False, "a beat", seconds=0.5, fail=False)
-
-
 def test_arrows_stop_at_the_ends(board_at):
     page, _seed = board_at("state=todo")
     tasks = [view for view in _tasks() if view["column"] == "todo"]
@@ -372,12 +368,12 @@ def test_arrows_stop_at_the_ends(board_at):
     page("click", f"#card-{first['short']}")
     _drawer(page, first)
     page("press", "ArrowUp")
-    _beat(page)
+    settled(page)
     assert _state(page, "state.drawer?.uid") == first["uid"]
     page("click", f"#card-{last['short']}")
     _drawer(page, last)
     page("press", "ArrowDown")
-    _beat(page)
+    settled(page)
     assert _state(page, "state.drawer?.uid") == last["uid"]
 
 
@@ -389,7 +385,7 @@ def test_arrows_in_a_text_field_move_no_task(board_at):
     page("focus", f"#{root}-reply textarea")
     page("press", "ArrowDown")
     page("press", "j")
-    _beat(page)
+    settled(page)
     assert _state(page, "state.drawer?.uid") == view["uid"]
 
 
@@ -483,13 +479,8 @@ def test_arrows_do_nothing_on_a_task_outside_the_order(board_at, seeded):
     assert _there(page, f"{root}-head")
     page("press", "ArrowDown")
     page("press", "ArrowUp")
-    _beat(page)
+    settled(page)
     assert _state(page, "state.drawer?.uid") == epic["uid"]
-
-
-def _beat_notice(page):
-    """Let a removal notice land if one would come: the drawer's check answers this fast."""
-    wait_for(lambda: False, "a notice to land", seconds=2, fail=False)
 
 
 def test_a_task_with_no_card_is_not_called_removed(board_at):
@@ -508,7 +499,7 @@ def test_a_task_with_no_card_is_not_called_removed(board_at):
     _drawer(page, view)
     page("forward")
     wait_for(lambda: not _there(page, root), "the drawer to close with the view")
-    _beat_notice(page)
+    settled(page)
     assert "removed" not in _text(page, "toasts")
 
     # A folded column draws no card for its task: the Done column folds what closed over a week
@@ -524,7 +515,7 @@ def test_a_task_with_no_card_is_not_called_removed(board_at):
     assert not _there(page, f"card-{done['short']}"), "the done task's card is folded away"
     page("press", "Escape")
     wait_for(lambda: not _there(page, folded), "the folded task's drawer to close")
-    _beat_notice(page)
+    settled(page)
     assert "removed" not in _text(page, "toasts")
 
     # Nor is a filter that hides it a removal: Back applies the filter and the close in one step.
@@ -538,7 +529,7 @@ def test_a_task_with_no_card_is_not_called_removed(board_at):
     _drawer(page, view)
     page("back")
     wait_for(lambda: not _there(page, root), "the filter and the close to land together")
-    _beat_notice(page)
+    settled(page)
     assert "removed" not in _text(page, "toasts")
 
 
@@ -617,7 +608,7 @@ def test_modified_arrows_do_not_move_and_esc_returns_to_the_last_card(board_at):
         "{key: 'j', ctrlKey: true}",
     ):
         _js(page, f"document.dispatchEvent(new KeyboardEvent('keydown', {press}))")
-    _beat(page)
+    settled(page)
     assert _state(page, "state.drawer?.uid") == first["uid"]
     page("press", "ArrowDown")
     _drawer(page, second)
