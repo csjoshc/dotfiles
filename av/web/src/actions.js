@@ -1,7 +1,7 @@
 // What a press on a task's action does. The drawer's bar, the permission card and a card's button all
 // call `runAction`, so a verb does the same wherever it is pressed: one press is one post, the store
 // holds it as pending until the server answers, and a refusal is kept in the server's words.
-import { startBody, startPlanOf } from "../../client/capture.js";
+import { startBody, startPlanOf } from "./confirm.js";
 import * as api from "./api.js";
 import { openDialog, openDrawer, pending, settled } from "./state/store.js";
 
