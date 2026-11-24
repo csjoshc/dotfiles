@@ -16,6 +16,7 @@ import pytest
 from avlib import act, views
 from avlib.routes import board_events, board_repos, shell
 from browser_support import AGENT_BROWSER, wait_for
+from fake_bd import answer_writes
 
 pytestmark = [pytest.mark.e2e, pytest.mark.skipif(not AGENT_BROWSER, reason="missing: agent-browser")]
 
@@ -161,7 +162,7 @@ def test_create_lands_in_ready_in_the_chosen_repo(board_at):
 
 def test_a_refused_create_keeps_the_dialog(board_at, seeded, monkeypatch):
     seeded()
-    monkeypatch.setattr(act.press, "_bd", lambda project, argv: (1, "the tracker refuses the create"))
+    answer_writes(monkeypatch, lambda project, argv: (1, "the tracker refuses the create"))
     page, _ = board_at()
     _open_dialog(page)
     page("fill", "#new-task-title", "Refused work")

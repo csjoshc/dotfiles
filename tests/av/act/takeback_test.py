@@ -17,7 +17,9 @@ from types import ModuleType, SimpleNamespace
 import pytest
 from act_support import URL, Agents, Host, Tracker, meta, opened, owners_passkey, shown
 from avlib import acp, act, board, runs
+from avlib import tracker as avlib_tracker
 from fake_acp import FakeAgent
+from fake_bd import is_read, is_record
 
 pytestmark = pytest.mark.pure
 
@@ -155,7 +157,9 @@ def looks_between_calls(tracker: Tracker, monkeypatch: pytest.MonkeyPatch, armed
         def then_a_look(*args: object, **more: object) -> object:
             got = call(*args, **more)
             # The press's own calls alone: a look's, and a take-back's on its thread, bring no look of their own.
-            if looks.armed and threading.current_thread() is pressing and not looking.is_set():
+            # Of bd's, the writes: a read moves nothing a look could race.
+            read = module is avlib_tracker and is_read(args[1])  # type: ignore[arg-type]
+            if looks.armed and not read and threading.current_thread() is pressing and not looking.is_set():
                 looking.set()
                 try:
                     with finished():
@@ -168,8 +172,9 @@ def looks_between_calls(tracker: Tracker, monkeypatch: pytest.MonkeyPatch, armed
         monkeypatch.setattr(module, name, then_a_look)
 
     # contract: av/avlib/runs.py, _run(cwd, argv, timeout) and teardown(project, run, delete_branch, own); av/avlib/act/press.py,
-    # _run(project, argv, timeout) and _bd(project, argv); av/avlib/act/lifecycle.py, _using(worktree) and _on_origin(project, branch).
-    for module, name in ((runs, "_run"), (runs, "teardown"), (act.press, "_run"), (act.press, "_bd"),
+    # call(project, argv, timeout); av/avlib/tracker.py, run(project, argv); av/avlib/act/lifecycle.py, _using(worktree) and
+    # _on_origin(project, branch).
+    for module, name in ((runs, "_run"), (runs, "teardown"), (act.press, "call"), (avlib_tracker, "run"),
                          (act.lifecycle, "_using"), (act.lifecycle, "_on_origin")):
         followed(module, name)
     return looks
@@ -186,14 +191,14 @@ def press_looks(tracker: Tracker, monkeypatch: pytest.MonkeyPatch) -> None:
 def writes(host: Host, monkeypatch: pytest.MonkeyPatch) -> list[list[str]]:
     """Every bd call the run record's writer made, in order: the hand-off's marker is written nowhere else."""
     made: list[list[str]] = []
-    run = runs._run
+    run = avlib_tracker.run
 
-    def recorded(cwd: Path, argv: list[str], timeout: float) -> tuple[int, str]:
-        made.append(argv)
-        return run(cwd, argv, timeout)
+    def recorded(project: Path, argv: list[str]) -> tuple[int, str]:
+        if is_record(argv):
+            made.append(argv)
+        return run(project, argv)
 
-    # contract: av/avlib/runs.py, _run(cwd, argv, timeout) -> (exit status, printed): its bd calls.
-    monkeypatch.setattr(runs, "_run", recorded)
+    monkeypatch.setattr(avlib_tracker, "run", recorded)
     return made
 
 
@@ -407,17 +412,16 @@ def test_a_look_never_waits_for_an_agent(tracker: Tracker, host: Host, monkeypat
 def test_two_looks_at_once_take_the_conversation_back_once(tracker: Tracker, host: Host, resumes: list[str],
                                                          monkeypatch: pytest.MonkeyPatch):
     bead, _ = handed(tracker, host, "attached")
-    run = runs._run
+    run = avlib_tracker.run
     forgetting, answer = threading.Event(), threading.Event()
 
-    def slow_once(cwd: Path, argv: list[str], timeout: float) -> tuple[int, str]:
+    def slow_once(project: Path, argv: list[str]) -> tuple[int, str]:
         if "--unset-metadata" in argv and not forgetting.is_set():
             forgetting.set()
             assert answer.wait(10)
-        return run(cwd, argv, timeout)
+        return run(project, argv)
 
-    # contract: av/avlib/runs.py, _run(cwd, argv, timeout) -> (exit status, printed): its bd calls.
-    monkeypatch.setattr(runs, "_run", slow_once)
+    monkeypatch.setattr(avlib_tracker, "run", slow_once)
     # Two rounds read the same hand-off before either acted on it.
     first, second = read(tracker), read(tracker)
 
@@ -502,18 +506,17 @@ def test_a_task_taken_since_the_look_is_not_marked(tracker: Tracker, host: Host,
 def test_a_marker_bd_will_not_forget_starts_nothing_and_the_next_look_tries_again(
         tracker: Tracker, host: Host, resumes: list[str], monkeypatch: pytest.MonkeyPatch):
     bead, _ = handed(tracker, host, "attached")
-    run = runs._run
+    run = avlib_tracker.run
     forgets: list[list[str]] = []
 
-    def locked_once(cwd: Path, argv: list[str], timeout: float) -> tuple[int, str]:
+    def locked_once(project: Path, argv: list[str]) -> tuple[int, str]:
         if "--unset-metadata" in argv:
             forgets.append(argv)
             if len(forgets) == 1:
                 return 1, "database is locked"
-        return run(cwd, argv, timeout)
+        return run(project, argv)
 
-    # contract: av/avlib/runs.py, _run(cwd, argv, timeout) -> (exit status, printed): its bd calls.
-    monkeypatch.setattr(runs, "_run", locked_once)
+    monkeypatch.setattr(avlib_tracker, "run", locked_once)
 
     with finished():
         look(tracker)
@@ -633,12 +636,11 @@ def test_a_hand_off_recorded_at_a_second_press_still_names_the_agent_the_first_r
     bead = tracker.bd.create("one task")
     assert act.step(tracker.project, "start", bead).done
     worktree = str(tracker.project / ".worktrees" / bead)
-    run = runs._run
-    # contract: av/avlib/runs.py, _run(cwd, argv, timeout) -> (exit status, printed): its bd calls.
-    monkeypatch.setattr(runs, "_run", lambda cwd, argv, timeout: (1, "database is locked"))
+    run = avlib_tracker.run
+    monkeypatch.setattr(avlib_tracker, "run", lambda project, argv: (1, "database is locked") if is_record(argv) else run(project, argv))
     # The first press lets the agent go, and bd will not record the hand-off: nothing is copied.
     assert not act.step(tracker.project, "terminal", bead).done and host.agents == {}
-    monkeypatch.setattr(runs, "_run", run)
+    monkeypatch.setattr(avlib_tracker, "run", run)
     assert act.step(tracker.project, "terminal", bead).done and meta(tracker, bead)["av_terminal"] == "copied"
     writes.clear()
     host.users[worktree] = [left("node", 7001)]
@@ -676,20 +678,20 @@ def test_a_task_that_is_ending_is_not_taken_back(tracker: Tracker, host: Host, r
     if ending == "cancel":
         looks = looks_between_calls(tracker, monkeypatch)
         assert act.step(tracker.project, "cancel", bead).done
-        steps = {"press._run", "lifecycle._using", "runs.teardown", "lifecycle._on_origin", "press._bd"}
+        steps = {"press.call", "lifecycle._using", "runs.teardown", "lifecycle._on_origin", "tracker.run"}
     else:
         # A merge's clean-up starts once gh merged: until then the task is not ending.
         looks = looks_between_calls(tracker, monkeypatch, armed=False)
-        run = act.press._run
+        run = act.press.call
 
         def merging(cwd: Path, argv: list[str], timeout: float) -> tuple[int, str]:
             got = run(cwd, argv, timeout)
             looks.armed = looks.armed or argv[:3] == ["gh", "pr", "merge"]
             return got
 
-        monkeypatch.setattr(act.press, "_run", merging)
+        monkeypatch.setattr(act.press, "call", merging)
         assert act.merge(tracker.project, bead, 7, owners_passkey()).done
-        steps = {"lifecycle._using", "runs.teardown", "press._run"}
+        steps = {"lifecycle._using", "runs.teardown", "press.call"}
 
     # A look came after each step, the pull closed or merged, the worktree checked and removed, origin asked,
     # the task closed: none resumed the task, and the worktree the ending removed was not brought back.
@@ -714,10 +716,9 @@ def test_an_ending_that_cannot_forget_the_hand_off_says_so(tracker: Tracker, hos
     worktree = str(tracker.project / ".worktrees" / bead)
     assert act.step(tracker.project, "terminal", bead).done
     tracker.bd.beads[bead]["metadata"]["av_terminal"] = "attached"
-    run = runs._run
-    # contract: av/avlib/runs.py, _run(cwd, argv, timeout) -> (exit status, printed): its bd calls.
-    monkeypatch.setattr(runs, "_run", lambda cwd, argv, timeout: (1, "database is locked") if "--unset-metadata" in argv
-                        else run(cwd, argv, timeout))
+    run = avlib_tracker.run
+    monkeypatch.setattr(avlib_tracker, "run", lambda project, argv: (1, "database is locked") if "--unset-metadata" in argv
+                        else run(project, argv))
     unforgotten = "its hand-off to a terminal could not be forgotten (bd update refused: database is locked)."
 
     if ending == "cancel":

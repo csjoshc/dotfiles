@@ -46,6 +46,8 @@ import shlex
 from datetime import datetime, timedelta
 from pathlib import Path
 
+from avlib import tracker
+
 LIVE = ("open", "in_progress", "deferred")
 LEASE = timedelta(minutes=5)  # bd's claim TTL, as 1.3.4 writes it; `pass_time` expires it
 GRACE = timedelta(minutes=10)  # how long bd's reaper lets a dead lease be: `bd reclaim`'s --older-than
@@ -175,6 +177,42 @@ _HISTORY_KEYS = (
 )
 
 
+_READS = {("export",), ("ready", "--json"), PREVIEW, ("where", "--json")}
+
+
+def is_read(argv: list[str]) -> bool:
+    """Whether a bd call is one of the reads the board makes (`FakeBd.answer`), not a call that moves a bead."""
+    rest = tuple(argv[1:])
+    return rest in _READS or (len(rest) == 3 and rest[::2] == ("history", "--json"))
+
+
+def is_record(argv: list[str]) -> bool:
+    """Whether a bd call writes a task's run record (avlib.runs): an update of its metadata."""
+    return argv[1:2] == ["update"] and ("--set-metadata" in argv or "--unset-metadata" in argv)
+
+
+def answer_reads(monkeypatch, read) -> None:
+    """Replace avlib.tracker.run, the one binding every bd call goes through, so that the board's reads
+    (`is_read`) are answered by `read(project, *args) -> str | None`, None being a refusal; any other call
+    goes on to whatever answered it before."""
+    before = tracker.run
+
+    def run(project: Path, argv: list[str]) -> tuple[int, str]:
+        if not is_read(argv):
+            return before(project, argv)
+        out = read(project, *argv[1:])
+        return (1, "") if out is None else (0, out)
+
+    monkeypatch.setattr(tracker, "run", run)
+
+
+def answer_writes(monkeypatch, write) -> None:
+    """Replace avlib.tracker.run so that every bd call but the board's reads is answered by
+    `write(project, argv) -> (status, printed)`; a read goes on to whatever answered it before."""
+    before = tracker.run
+    monkeypatch.setattr(tracker, "run", lambda project, argv: before(project, argv) if is_read(argv) else write(project, argv))
+
+
 def summary(beads: list[dict], ready: list[dict], called: dict[str, str]) -> dict:
     """What a trace keeps of the tracker after a call: each bead's status, whether someone holds it, and
     whether it has a start and a close time; which beads bd calls ready; the metadata of each bead that
@@ -251,11 +289,18 @@ class FakeBd:
         return json.dumps({"path": str(self.root / ".beads")})
 
     def answer(self, _project: object, *args: str) -> str | None:
-        """In the place of board.inputs._bd: the reads the board makes."""
+        """The reads the board makes, by their arguments after "bd"."""
         if len(args) == 3 and args[::2] == ("history", "--json"):
             return self._history(args[1])
         reads = {("export",): self.export, ("ready", "--json"): self.ready, PREVIEW: self.preview, ("where", "--json"): self.where}
         return reads[args]()
+
+    def call(self, project: object, argv: list[str]) -> tuple[int, str]:
+        """In the place of avlib.tracker.run: the board's reads answered, every other call made."""
+        if is_read(argv):
+            out = self.answer(project, *argv[1:])
+            return (1, "") if out is None else (0, out)
+        return self.run(argv), self.printed
 
     # What the board hands over. 0 when bd does it (or has nothing to do), 1 when bd refuses.
 

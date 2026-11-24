@@ -9,6 +9,7 @@ from pathlib import Path
 import pytest
 from avlib import board
 from board_support import _NOON, _collected, _issue, _pull, _tracked
+from fake_bd import answer_reads
 
 pytestmark = pytest.mark.pure
 
@@ -117,7 +118,7 @@ def test_from_a_worktree_the_export_goes_to_the_checkout_that_holds_the_tracker(
     issues = [_issue("p-live"), _issue("p-1", status="closed", closed_at="2026-01-01T00:00:00Z")]
     answers = {"export": "\n".join(json.dumps(i) for i in issues), "ready": "[]", "prune": json.dumps({"prune_count": 1})}
     answers["where"] = json.dumps({"path": str(main / ".agent-local" / "beads")})
-    monkeypatch.setattr(board.inputs, "_bd", lambda project, *args: answers[args[0]])
+    answer_reads(monkeypatch, lambda project, *args: answers[args[0]])
     got = board.collect(worktree, worktree / "out" / "index.html", _NOON)
     assert got is not None
     [found] = got[1]["findings"]
@@ -141,7 +142,7 @@ def test_bd_is_asked_what_a_prune_would_take_only_when_a_bead_is_old_enough(tmp_
         calls.append(args)
         return answers[args[0]]
 
-    monkeypatch.setattr(board.inputs, "_bd", read)
+    answer_reads(monkeypatch, read)
     assert board.collect(tmp_path, tmp_path / "out" / "index.html", _NOON) is not None
     assert calls == [("export",), ("ready", "--json")]
     # One bead of that age: bd says how many a prune would take, by the preview that deletes nothing.

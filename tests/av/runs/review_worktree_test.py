@@ -66,7 +66,7 @@ def test_a_dirty_review_worktree_is_kept_and_named(repos):
 
 def test_another_fetch_does_not_change_which_commit_gets_reviewed(repos, monkeypatch):
     head = _pull(repos, 7)
-    run = act.press._run
+    run = act.press.call
 
     def interleaved(cwd, argv, timeout):
         result = run(cwd, argv, timeout)
@@ -74,6 +74,6 @@ def test_another_fetch_does_not_change_which_commit_gets_reviewed(repos, monkeyp
             git(cwd, "fetch", "origin", "main")
         return result
 
-    monkeypatch.setattr(act.press, "_run", interleaved)
+    monkeypatch.setattr(act.press, "call", interleaved)
     made = act.review.make(repos.work, "t-7", 7)
     assert isinstance(made, Path) and git(made, "rev-parse", "HEAD") == head

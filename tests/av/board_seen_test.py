@@ -7,6 +7,7 @@ from pathlib import Path
 import pytest
 from avlib import board
 from board_support import _answers, _issue
+from fake_bd import answer_reads
 
 pytestmark = pytest.mark.pure
 
@@ -23,7 +24,7 @@ def test_seen_gets_the_data_of_every_look_that_read_the_tracker(tmp_path: Path, 
     assert board.refresh(tmp_path, seen=seen.append) == page and page.stat().st_mtime_ns == written
     assert [[i["id"] for i in data["issues"]] for data in seen] == [["p-1"], ["p-1"]]
     # bd gives no answer: nothing was looked at.
-    monkeypatch.setattr(board.inputs, "_bd", lambda project, *args: None if args[0] == "export" else answers[args[0]])
+    answer_reads(monkeypatch, lambda project, *args: None if args[0] == "export" else answers[args[0]])
     assert board.refresh(tmp_path, seen=seen.append) is None and len(seen) == 2
 
 

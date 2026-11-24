@@ -8,6 +8,7 @@ from pathlib import Path
 
 import pytest
 from avlib import acp, board, pulls
+from fake_bd import answer_reads
 
 
 def _issue(
@@ -98,7 +99,7 @@ def _tracked(
         calls.append(project)
         return json.dumps(listed)
 
-    monkeypatch.setattr(board.inputs, "_bd", lambda project, *args: answers[args[0]])
+    answer_reads(monkeypatch, lambda project, *args: answers[args[0]])
     monkeypatch.setattr(pulls, "_gh", gh)
     got = board.collect(tmp_path, tmp_path / "out" / "index.html")
     assert got is not None
@@ -123,7 +124,7 @@ def _collected(
     answers: dict[str, str | None] = {"export": "\n".join(json.dumps(i) for i in issues), "ready": "[]"}
     answers["prune"] = None if takes is None else json.dumps({"prune_count": takes} if takes else {"pruned_count": 0})
     answers["where"] = None  # bd names no tracker elsewhere: the project's own
-    monkeypatch.setattr(board.inputs, "_bd", lambda project, *args: answers[args[0]])
+    answer_reads(monkeypatch, lambda project, *args: answers[args[0]])
     monkeypatch.setattr(pulls, "_gh", lambda project: json.dumps(list(listed)))
     got = board.collect(tmp_path, tmp_path / "out" / "index.html", now)
     assert got is not None
@@ -136,5 +137,5 @@ _NOON = datetime(2026, 11, 16, 12, 0, tzinfo=UTC)
 def _answers(monkeypatch: pytest.MonkeyPatch, *issues) -> dict[str, str]:
     """bd's two answers, held in a dict a test changes to move the data on."""
     answers = {"export": "\n".join(json.dumps(i) for i in issues), "ready": "[]"}
-    monkeypatch.setattr(board.inputs, "_bd", lambda project, *args: answers[args[0]])
+    answer_reads(monkeypatch, lambda project, *args: answers[args[0]])
     return answers

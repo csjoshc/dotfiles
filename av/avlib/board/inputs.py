@@ -1,7 +1,6 @@
 """What a board is made from (`collect`): the tracker (`bd export`, `bd ready`), the ticket files its
 tasks name, their pull requests, their agents, and the exports kept of the tracker. Every bd call of
-the board goes through `_bd`, and act/press.py reads the tracker through it too, so a test replaces that one
-binding for both. Of the board's modules it imports only paths, reviews and state.
+the board goes through avlib.tracker. Of the board's modules it imports only paths, reviews and state.
 """
 
 from __future__ import annotations
@@ -9,38 +8,18 @@ from __future__ import annotations
 import itertools
 import json
 import re
-import subprocess
 from datetime import UTC, datetime
 from pathlib import Path
 
-from avlib import acp, passkey, pulls, sweep
+from avlib import acp, passkey, pulls, sweep, tracker
 from avlib.board.paths import page_path, task_kept
 from avlib.board.reviews import REVIEW
 from avlib.board.state import shape
 
 
-def _bd(project: Path, *args: str) -> str | None:
-    try:
-        out = subprocess.run(["bd", *args], cwd=project, capture_output=True, text=True, timeout=15)
-    except (OSError, subprocess.TimeoutExpired):
-        return None
-    return out.stdout if out.returncode == 0 else None
-
-
 def fix(project: Path, argv: list[str]) -> bool:
     """Run one of the sweep's fixes, a `bd` call as argv; whether bd did it."""
-    return _bd(project, *argv[1:]) is not None
-
-
-def export(project: Path) -> str | None:
-    """The tracker's export, read as `collect` reads it: through `_bd`, the one binding a test
-    replaces for every bd call of the board."""
-    return _bd(project, "export")
-
-
-def history(project: Path, bead: str) -> str | None:
-    """bd's history of `bead` as JSON, read through `_bd` as `export` is."""
-    return _bd(project, "history", bead, "--json")
+    return tracker.read(project, *argv[1:]) is not None
 
 
 def spec_files(project: Path, issues: list[dict]) -> dict[str, Path]:
@@ -105,10 +84,10 @@ def _tracker_home(project: Path) -> Path:
     that bd does not read. An export kept in the worktree would be deleted with it, after a prune had
     deleted the beads it held."""
     try:
-        tracker = Path(json.loads(_bd(project, "where", "--json") or "")["path"])
+        where = Path(json.loads(tracker.read(project, "where", "--json") or "")["path"])
     except (ValueError, KeyError, TypeError):
         return project
-    home = next((up for up in tracker.parents if (up / ".git").exists()), project)
+    home = next((up for up in where.parents if (up / ".git").exists()), project)
     return project if home.resolve() == project.resolve() else home
 
 
@@ -135,7 +114,7 @@ def _held(home: Path, beads: list[dict]) -> str:
 def _prunable(project: Path) -> int | None:
     """How many beads `sweep.PRUNE` would delete, by bd's own preview; None when bd gave no answer to read."""
     try:
-        said = json.loads(_bd(project, *sweep.PREVIEW) or "")
+        said = json.loads(tracker.read(project, *sweep.PREVIEW) or "")
     except ValueError:
         return None
     # bd names the count `pruned_count` when it is none.
@@ -161,7 +140,7 @@ def collect(project: Path, page: Path | None = None, now: datetime | None = None
     finding hands over, since `bd export -o` writes into a directory and makes none. That path is said
     from the project's root, where every command the board hands over is run, or in full when the
     tracker's checkout is another one."""
-    exported, ready = _bd(project, "export"), _bd(project, "ready", "--json")
+    exported, ready = tracker.export(project), tracker.ready(project)
     if exported is None or ready is None:
         return None
     data = shape(exported, ready)

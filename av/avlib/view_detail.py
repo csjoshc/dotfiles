@@ -15,7 +15,7 @@ import json
 from pathlib import Path
 from typing import Any
 
-from avlib import acp, board, render
+from avlib import acp, board, render, tracker
 
 # The fields a change in which the drawer's history names: the bead's state and who holds it.
 _WATCHED = ("status", "assignee", "close_reason")
@@ -63,7 +63,7 @@ def _history(project: Path, bead: str) -> list[dict[str, Any]]:
     first and `_CAP` at most; `at` is the newer commit's date as bd says it. [] when the tracker holds
     no such bead or answers no list."""
     try:
-        entries = json.loads(board.history(project, bead) or "")
+        entries = json.loads(tracker.history(project, bead) or "")
     except ValueError:
         entries = None
     if not isinstance(entries, list):

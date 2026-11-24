@@ -3,9 +3,8 @@
 `build` makes the repos under the test's `tmp_path`, each with its tracker in memory (FakeBd), its
 board page written and registered as `av board` leaves it, and every started task's agent a real acp
 client over an in-process fake (fake_acp.py), on act_support's in-memory worktrees, pulls and git
-(Host, Agents). The tracker's calls — the board's reads (`board.inputs._bd`), the presses'
-(`act.press._bd`), the run record's (`runs._run`) and the sweep's fixes (`board.inputs.fix`) — are
-routed to the tracker of the project they name, so one board spans the repos and a press in one
+(Host, Agents). The tracker's calls — every bd call goes through `avlib.tracker.run`, and the sweep's
+fixes through `board.inputs.fix` — are routed to the tracker of the project they name, so one board spans the repos and a press in one
 changes only its own.
 
 A later test changes the seed through the `Seed` handles — the repos and their trackers, the host,
@@ -23,14 +22,14 @@ from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
 import pytest
-from avlib import acp, act, board, registry, runs
+from avlib import acp, act, board, registry
 from avlib.routes import board_events, board_repos
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 from act_support import _ACP, NOW, Agents, Host, Tracker
 from fake_acp import FakeAgent
-from fake_bd import FakeBd
+from fake_bd import FakeBd, answer_reads, answer_writes
 
 _REPO_NAMES = ("north", "south", "east", "west")
 # The epic the board draws across the repos: beads cannot span trackers, so it is two epics with one title.
@@ -98,8 +97,6 @@ def build(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, repos: int = 2, tasks
     _route(made, monkeypatch)
     host = Host(made[0].tracker.bd, made[0].project)
     host.install(monkeypatch)
-    # The run record's bd calls take the same routing as the board's and the presses'.
-    monkeypatch.setattr(runs, "_run", lambda cwd, argv, timeout: (_tracker(made, cwd).bd.run(argv), ""))
     agents = Agents(made[0].project)
     for name, real in _ACP.items():
         monkeypatch.setattr(acp, name, real)
@@ -143,8 +140,8 @@ def _repo(tmp_path: Path, name: str) -> Repo:
 def _route(repos: list[Repo], monkeypatch: pytest.MonkeyPatch) -> None:
     """Send the tracker's calls to the tracker of the project they name, and have each board refresh
     measure from its tracker's own time, so no claim of a seed goes stale as the real days pass."""
-    monkeypatch.setattr(board.inputs, "_bd", lambda project, *args: _tracker(repos, project).read(project, *args))
-    monkeypatch.setattr(act.press, "_bd", lambda project, argv: _tracker(repos, project).run(project, argv))
+    answer_reads(monkeypatch, lambda project, *args: _tracker(repos, project).read(project, *args))
+    answer_writes(monkeypatch, lambda project, argv: _tracker(repos, project).run(project, argv))
     monkeypatch.setattr(board.inputs, "fix", lambda project, argv: _tracker(repos, project).bd.run(argv) == 0)
     refresh = board.refresh
     # `seen` is handed to the refresh, as the real one's caller passes it: a look after a press

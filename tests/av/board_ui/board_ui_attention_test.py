@@ -12,9 +12,10 @@ from pathlib import Path
 
 import board_seed
 import pytest
-from avlib import act, board, views
+from avlib import act, board, tracker, views
 from avlib.routes import board_events, board_repos
 from browser_support import AGENT_BROWSER, wait_for
+from fake_bd import is_read
 
 pytestmark = [pytest.mark.e2e, pytest.mark.skipif(not AGENT_BROWSER, reason="missing: agent-browser")]
 
@@ -294,11 +295,11 @@ def test_a_double_fix_posts_once(board_at):
 def test_an_unreadable_repo_is_named(seeded, board_at, monkeypatch):
     seed = seeded()
     south = seed.repos[1].project.resolve()
-    reads = board.inputs._bd
+    reads = tracker.run
     monkeypatch.setattr(
-        board.inputs,
-        "_bd",
-        lambda project, *args: None if Path(project).resolve() == south else reads(project, *args),
+        tracker,
+        "run",
+        lambda project, argv: (1, "") if is_read(argv) and Path(project).resolve() == south else reads(project, argv),
     )
     page, _ = board_at()
     wait_for(lambda: _count(page) == str(_expected()), "the findings and the unreadable repo counted")

@@ -21,8 +21,8 @@ under `.agent-local/` (which the user's global gitignore hides from git status),
 the answer names those files. Nothing here passes git `--force`, touches another worktree or prunes
 the repository's worktrees.
 
-Every process starts through `_run`, which tests replace. A tool that refuses, is missing or runs out
-of time is an answer (`Refusal`, or a `Teardown` that says so), never an exception.
+A git call starts through `_run` and a bd call through `tracker.run`, which tests replace. A tool that
+refuses, is missing or runs out of time is an answer (`Refusal`, or a `Teardown` that says so), never an exception.
 """
 
 from __future__ import annotations
@@ -34,7 +34,7 @@ import subprocess
 from dataclasses import dataclass
 from pathlib import Path
 
-from avlib import core
+from avlib import core, tracker
 
 TIMEOUT = 15  # seconds bd or git is given for a local call
 FETCH_TIMEOUT = 30  # seconds a fetch is given, as act's
@@ -95,8 +95,9 @@ class _Stop(Exception):
 
 
 def _run(cwd: Path, argv: list[str], timeout: float) -> tuple[int, str]:
-    """Run one call in `cwd`: its exit status and what it printed, its errors when it refused. The one
-    place this module starts a process, and what tests replace. It raises what subprocess does."""
+    """Run one git call in `cwd`: its exit status and what it printed, its errors when it refused. The
+    one place this module starts git, and what tests replace; bd goes through avlib.tracker. It raises
+    what subprocess does."""
     return core.run(argv, timeout, cwd=cwd)
 
 
@@ -104,7 +105,7 @@ def _call(cwd: Path, argv: list[str], timeout: float = TIMEOUT) -> tuple[int, st
     """`_run`, with a tool that cannot be started or runs out of time made a `_Stop`.
     What it printed is kept whole: git status's first column may be a space."""
     try:
-        status, printed = _run(cwd, argv, timeout)
+        status, printed = tracker.run(cwd, argv) if argv[0] == "bd" else _run(cwd, argv, timeout)
     except subprocess.TimeoutExpired:
         raise _Stop(f"{argv[0]} did not answer within {timeout:g} seconds") from None
     except OSError as e:

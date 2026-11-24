@@ -81,7 +81,7 @@ FORWARDED = f"The checkout at %s was fast-forwarded to {COMMIT}."
 
 class Repo:
     """A project whose tracker holds one task tracking pull 7, with gh and git as act reaches them: the
-    read of a pull (pulls._view) and the runner (act.press._run). `calls` is every call the runner got, as
+    read of a pull (pulls._view) and the runner (act.press.call). `calls` is every call the runner got, as
     (project, argv, timeout); `reads` the numbers gh was asked to show. A test changes `pull`, or what
     a call of `outcomes` answers: an (exit status, printed) pair, or an exception to raise. The owner's
     passkey is the fixtures' test key, registered for the passkey window's origin; `confirmed` stands for
@@ -198,7 +198,7 @@ class Host:
     failed. A test sets `broken` (no worktree can be made, with why), `fails` (the next start fails, with
     why), `resumable` (whether a harness continues a session) and `lost` (sessions the agent no longer
     has); `dirty` lists, by worktree, the files not committed there; `pulls` what gh lists; `ran` every
-    call act.press._run got. A merge's calls are answered as GitHub and origin would: gh's merge call merges the
+    call act.press.call got. A merge's calls are answered as GitHub and origin would: gh's merge call merges the
     pull it names, and a push delete removes the branch from `origin`. `stuck` lists the tabs that will not
     close, `outliving` the pids of agents whose process outlives their stop."""
 
@@ -226,15 +226,13 @@ class Host:
         self.rex: list[tuple[str, ...]] = []
 
     def install(self, monkeypatch: pytest.MonkeyPatch) -> None:
-        # contract: av/avlib/runs.py, _run(cwd, argv, timeout) -> (exit status, printed): its bd calls.
-        monkeypatch.setattr(runs, "_run", lambda cwd, argv, timeout: (self.bd.run(argv), ""))
         for name in ("make", "restore", "teardown"):
             monkeypatch.setattr(runs, name, getattr(self, name))
         for name in ("start", "stop", "resume", "send", "release", "holds", "statuses", "offers"):
             monkeypatch.setattr(acp, name, getattr(self, name))
         monkeypatch.setattr(terminal, "_rex", self.rex_call)
         monkeypatch.setattr(acp, "HARNESSES", self.rows)
-        monkeypatch.setattr(act.press, "_run", self.run)
+        monkeypatch.setattr(act.press, "call", self.run)
         monkeypatch.setattr(act.lifecycle, "kept_files", lambda worktree: list(self.dirty.get(str(worktree), [])))
         # contract: av/avlib/act/lifecycle.py, _on_origin(project, branch) -> bool: whether origin holds the branch.
         monkeypatch.setattr(act.lifecycle, "_on_origin", lambda project, branch: branch in self.origin)
@@ -346,7 +344,7 @@ class Host:
         self.rex.append(args)
         return terminal.Refusal("no rex in tests")
 
-    # gh and git, as act.press._run reaches them
+    # gh and git, as act.press.call reaches them
 
     def run(self, cwd: Path, argv: list[str], timeout: float) -> tuple[int, str]:
         self.ran.append(argv)

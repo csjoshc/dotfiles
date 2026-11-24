@@ -422,7 +422,7 @@ def test_a_merge_drops_the_kept_pulls_and_the_board_shows_what_gh_says_now(repo:
         kept_during.append(cache.exists())
         return repo.run(project, argv, timeout)
 
-    monkeypatch.setattr(act.press, "_run", run)
+    monkeypatch.setattr(act.press, "call", run)
     answer = act.merge(repo.project, repo.task, 7, repo.confirmed())
     assert (answer.done, answer.said) == (True, f"merged it. {FORWARDED % repo.project}")
     # gh was asked again, and the page is of its answer: the task whose pull merged is closed and done.
@@ -526,7 +526,7 @@ def test_a_merge_that_did_not_answer_done_cleans_up_nothing(tracker: Tracker, ho
         answer = {}
     else:
         run = host.run
-        monkeypatch.setattr(act.press, "_run", lambda cwd, argv, timeout: (1, "X not mergeable\n") if argv[0] == "gh" else run(cwd, argv, timeout))
+        monkeypatch.setattr(act.press, "call", lambda cwd, argv, timeout: (1, "X not mergeable\n") if argv[0] == "gh" else run(cwd, argv, timeout))
     before = (copy.deepcopy(host.agents), dict(host.worktrees), set(host.branches), set(host.origin))
 
     said = act.merge(tracker.project, bead, 7, owners_passkey(answer=answer))

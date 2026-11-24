@@ -25,6 +25,7 @@ from avlib import act, board, passkey, pulls, runs
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "fixtures" / "webauthn"))
 
 import make_fixtures  # noqa: E402
+from fake_bd import answer_writes, is_record
 
 DAG = ".agent-local/plan/p-x/task-sequence.md"
 BRANCH = "csjoshc/p-x"
@@ -84,7 +85,7 @@ def feature(tracker: Tracker, host: Host, monkeypatch: pytest.MonkeyPatch) -> Fe
             return made.remotes
         return run(cwd, argv, timeout)
 
-    monkeypatch.setattr(act.press, "_run", git_or_gh)
+    monkeypatch.setattr(act.press, "call", git_or_gh)
     return made
 
 
@@ -375,7 +376,8 @@ def test_a_plan_run_bd_will_not_record_leaves_the_feature_worktree(tracker: Trac
     feature.worktree.mkdir(parents=True)
     host.worktrees[str(feature.worktree)] = BRANCH
     host.branches.add(BRANCH)
-    monkeypatch.setattr(runs, "_run", lambda cwd, argv, timeout: (1, "Error: database is locked"))
+    record = tracker.run
+    answer_writes(monkeypatch, lambda project, argv: (1, "Error: database is locked") if is_record(argv) else record(project, argv))
 
     answer = act.step(tracker.project, "start", epic)
 

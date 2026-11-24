@@ -16,6 +16,7 @@ from pathlib import Path
 import pytest
 from act_support import FORWARDED, Repo, Tracker, kept_pulls, shown
 from avlib import act, board
+from fake_bd import answer_reads, answer_writes
 
 pytestmark = pytest.mark.pure
 
@@ -112,7 +113,7 @@ def test_a_tracker_that_cannot_be_read_runs_nothing(tracker: Tracker, monkeypatc
     # red-first: exempt preservation; the behaviour is unchanged, its press now names a verb that is still in the table (claim and unclaim are gone).
     bead = tracker.bd.create("one task")
     for answer in (None, "not json\n", '["a list"]\n'):
-        monkeypatch.setattr(board.inputs, "_bd", lambda project, *args, answer=answer: answer)
+        answer_reads(monkeypatch, lambda project, *args, answer=answer: answer)
         with pytest.raises(act.Refused):
             act.step(tracker.project, "reclaim", bead)
     assert tracker.calls == []
@@ -140,7 +141,7 @@ def test_a_step_leaves_the_board_page_showing_what_it_did(tracker: Tracker, monk
         tracker.bd.run(argv)
         raise subprocess.TimeoutExpired(argv, act.TIMEOUT)
 
-    monkeypatch.setattr(act.press, "_bd", slow)
+    answer_writes(monkeypatch, slow)
     assert not act.step(tracker.project, "close", later).done
     assert shown(tracker.project, later) == "done"
     assert tracker.refreshes() == 4
@@ -155,7 +156,7 @@ def ready_reads(repo: Repo, monkeypatch: pytest.MonkeyPatch, answer: str | None)
         held = read(project, *args)
         return answer if args[0] == "ready" else held
 
-    monkeypatch.setattr(board.inputs, "_bd", bd)
+    answer_reads(monkeypatch, bd)
 
 
 def unreadable(repo: Repo, monkeypatch: pytest.MonkeyPatch) -> None:
