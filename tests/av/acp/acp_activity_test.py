@@ -280,8 +280,6 @@ def test_a_turn_whose_answer_names_no_stop_reason_is_logged_as_ended(scripted, t
     until("the turn ends", lambda: (status(task) or {}).get("status") == "idle")
 
     assert [entry["text"] for entry in activity(task) if entry["kind"] == "turn"] == ["ended"]
-
-
 def test_a_question_sent_as_soon_as_permission_is_granted_survives(scripted, task, monkeypatch):
     def ask(fake, process):
         fake._ask(process)
