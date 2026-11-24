@@ -16,7 +16,7 @@ from types import ModuleType, SimpleNamespace
 
 import pytest
 from act_support import URL, Agents, Host, Tracker, meta, opened, owners_passkey, shown
-from avlib import acp, act, board, runs
+from avlib import acp, act, board, procs, runs
 from avlib import tracker as avlib_tracker
 from fake_acp import FakeAgent
 from fake_bd import is_read, is_record
@@ -27,7 +27,7 @@ TUI = ("codex", 4242)  # the terminal's agent, as the process check names it
 SHELL = ("zsh", 4243)  # a shell the user opened in the worktree
 TEXT = "The terminal session on this task ended. Continue the task where you left off."
 RELEASED = 4242  # the pid Host's release answers: the agent a Copy attach command let go, which led its own group
-LISTING = act.lifecycle._using  # the system's own listing, which `host` replaces
+LISTING = procs.users  # the system's own listing, which `host` replaces
 
 
 def until(what: str, held: Callable[[], bool]) -> None:
@@ -108,7 +108,7 @@ def handed_idle(tracker: Tracker, agents: Agents, fake: FakeAgent | None = None)
 
 def left(name: str, pid: int) -> tuple[str, int]:
     """A process the released agent left running: the listing names it of the group and the session that agent led."""
-    return act.handoff.Process(name, pid, (RELEASED, RELEASED))
+    return procs.Process(name, pid, (RELEASED, RELEASED))
 
 
 def libproc_answering(said: int) -> SimpleNamespace:
@@ -124,7 +124,7 @@ def libproc_after_a_bad_count(said: int) -> SimpleNamespace:
     """libproc as ctypes loads it, its count call answering `said` while the listing call behind it works and
     fills the buffer it is given with pids of processes working elsewhere (the system has more of them than
     the buffer the count it never gave could size). A count it will not give is no short list."""
-    elsewhere = bytes(act.lifecycle._VNODE_INFO) + b"/elsewhere\0"
+    elsewhere = bytes(procs._VNODE_INFO) + b"/elsewhere\0"
 
     def listed(buf, room):
         if buf is None:
@@ -172,10 +172,10 @@ def looks_between_calls(tracker: Tracker, monkeypatch: pytest.MonkeyPatch, armed
         monkeypatch.setattr(module, name, then_a_look)
 
     # contract: av/avlib/runs.py, _run(cwd, argv, timeout) and teardown(project, run, delete_branch, own); av/avlib/act/press.py,
-    # call(project, argv, timeout); av/avlib/tracker.py, run(project, argv); av/avlib/act/lifecycle.py, _using(worktree) and
+    # call(project, argv, timeout); av/avlib/tracker.py, run(project, argv); av/avlib/procs.py, users(worktree); av/avlib/act/lifecycle.py,
     # _on_origin(project, branch).
     for module, name in ((runs, "_run"), (runs, "teardown"), (act.press, "call"), (avlib_tracker, "run"),
-                         (act.lifecycle, "_using"), (act.lifecycle, "_on_origin")):
+                         (procs, "users"), (act.lifecycle, "_on_origin")):
         followed(module, name)
     return looks
 
@@ -339,9 +339,9 @@ def test_a_hand_off_is_left_alone_when_processes_cannot_be_listed(tracker: Track
     attached, _ = handed(tracker, host, "attached")
     writes.clear()
     calls = len(tracker.calls)
-    listed = act.lifecycle._using
-    # contract: av/avlib/act/lifecycle.py, _using(worktree) -> [(name, pid)] | str: the processes whose cwd is in the worktree, or why they cannot be listed.
-    monkeypatch.setattr(act.lifecycle, "_using", lambda worktree: "av could not list the processes that work in it")
+    listed = procs.users
+    # contract: av/avlib/procs.py, users(worktree) -> [(name, pid)] | str: the processes whose cwd is in the worktree, or why they cannot be listed.
+    monkeypatch.setattr(procs, "users", lambda worktree: "av could not list the processes that work in it")
 
     for _ in range(2):
         with finished():
@@ -351,7 +351,7 @@ def test_a_hand_off_is_left_alone_when_processes_cannot_be_listed(tracker: Track
     assert writes == [] and len(tracker.calls) == calls and resumes == [] and host.agents == {}
     assert (meta(tracker, copied)["av_terminal"], meta(tracker, attached)["av_terminal"]) == ("copied", "attached")
     # Once they can be listed again and none is there, the hand-off a terminal took up is taken back.
-    monkeypatch.setattr(act.lifecycle, "_using", listed)
+    monkeypatch.setattr(procs, "users", listed)
     with finished():
         look(tracker)
     assert resumes == [TEXT] and host.agent(attached)["resumed"] and "av_terminal" not in meta(tracker, attached)
@@ -452,8 +452,8 @@ def test_a_terminal_started_again_since_the_look_is_not_taken_from(tracker: Trac
         listed.append(worktree)
         return [] if len(listed) == 1 else [TUI]
 
-    # contract: av/avlib/act/lifecycle.py, _using(worktree) -> [(name, pid)] | str: the processes whose cwd is in the worktree.
-    monkeypatch.setattr(act.lifecycle, "_using", pasted_again)
+    # contract: av/avlib/procs.py, users(worktree) -> [(name, pid)] | str: the processes whose cwd is in the worktree.
+    monkeypatch.setattr(procs, "users", pasted_again)
 
     with finished():
         look(tracker)
@@ -461,7 +461,7 @@ def test_a_terminal_started_again_since_the_look_is_not_taken_from(tracker: Trac
     # The take-back lists them again before it writes: the hand-off stays on record, and nothing is resumed.
     assert resumes == [] and host.agents == {} and meta(tracker, bead)["av_terminal"] == "attached"
     # That terminal ends too: the next look takes the conversation back.
-    monkeypatch.setattr(act.lifecycle, "_using", lambda worktree: [])
+    monkeypatch.setattr(procs, "users", lambda worktree: [])
     with finished():
         look(tracker)
     assert resumes == [TEXT] and "av_terminal" not in meta(tracker, bead)
@@ -583,12 +583,12 @@ def test_what_the_released_agent_left_is_not_the_terminal(tracker: Tracker, host
             look(tracker)
     assert resumes == [] and host.agents == {} and meta(tracker, bead)["av_terminal"] == "copied"
     # One that ended before the system said who leads it is not counted either: the next look asks again.
-    host.users[worktree] = [act.handoff.Process("node", 7002, None)]
+    host.users[worktree] = [procs.Process("node", 7002, None)]
     with finished():
         look(tracker)
     assert writes == [] and meta(tracker, bead)["av_terminal"] == "copied"
     # The command is pasted beside another leftover: the TUI is not the released agent's, and marks the hand-off.
-    host.users[worktree] = [left("node", 7003), act.handoff.Process(*TUI, (5150, 5150))]
+    host.users[worktree] = [left("node", 7003), procs.Process(*TUI, (5150, 5150))]
     with finished():
         look(tracker)
     assert writes == [["bd", "update", bead, "--set-metadata", "av_terminal=attached"]] and host.agents == {}
@@ -678,7 +678,7 @@ def test_a_task_that_is_ending_is_not_taken_back(tracker: Tracker, host: Host, r
     if ending == "cancel":
         looks = looks_between_calls(tracker, monkeypatch)
         assert act.step(tracker.project, "cancel", bead).done
-        steps = {"press.call", "lifecycle._using", "runs.teardown", "lifecycle._on_origin", "tracker.run"}
+        steps = {"press.call", "procs.users", "runs.teardown", "lifecycle._on_origin", "tracker.run"}
     else:
         # A merge's clean-up starts once gh merged: until then the task is not ending.
         looks = looks_between_calls(tracker, monkeypatch, armed=False)
@@ -691,7 +691,7 @@ def test_a_task_that_is_ending_is_not_taken_back(tracker: Tracker, host: Host, r
 
         monkeypatch.setattr(act.press, "call", merging)
         assert act.merge(tracker.project, bead, 7, owners_passkey()).done
-        steps = {"lifecycle._using", "runs.teardown", "press.call"}
+        steps = {"procs.users", "runs.teardown", "press.call"}
 
     # A look came after each step, the pull closed or merged, the worktree checked and removed, origin asked,
     # the task closed: none resumed the task, and the worktree the ending removed was not brought back.
@@ -747,16 +747,16 @@ def test_an_unreadable_process_list_takes_nothing_back(tracker: Tracker, host: H
     assert act.step(tracker.project, "cancel", kept).done and meta(tracker, kept)["av_cleanup"] == "cancel"
     writes.clear()
     # The Mac's own listing, and the system call behind it fails: it names no process at all, this one included.
-    monkeypatch.setattr(act.lifecycle, "_using", LISTING)
-    monkeypatch.setattr(act.lifecycle.sys, "platform", "darwin")
-    monkeypatch.setattr(act.lifecycle.ctypes, "CDLL", lambda path: libproc_answering(said))
+    monkeypatch.setattr(procs, "users", LISTING)
+    monkeypatch.setattr(procs.sys, "platform", "darwin")
+    monkeypatch.setattr(procs.ctypes, "CDLL", lambda path: libproc_answering(said))
 
     for _ in range(2):
         with finished():
             look(tracker)
 
     # A list that could not be read is not a worktree nothing works in: the terminal may be at work there.
-    assert str(act.using(Path(worktree))).startswith("av could not list the processes that work in it: ")
+    assert str(procs.users(Path(worktree))).startswith("av could not list the processes that work in it: ")
     assert resumes == [] and host.agents == {} and writes == []
     assert (meta(tracker, attached)["av_terminal"], meta(tracker, copied)["av_terminal"]) == ("attached", "copied")
     # And the worktree a process kept is not removed on that word either.
@@ -770,14 +770,14 @@ def test_a_failed_count_is_an_unreadable_list(tracker: Tracker, host: Host, writ
     writes.clear()
     # The Mac's own listing: the system's count call fails while its listing call works. A count of zero or
     # less is no short list but none at all, and the attached hand-off is left as it is.
-    monkeypatch.setattr(act.lifecycle, "_using", LISTING)
-    monkeypatch.setattr(act.lifecycle.sys, "platform", "darwin")
-    monkeypatch.setattr(act.lifecycle.ctypes, "CDLL", lambda path: libproc_after_a_bad_count(said))
+    monkeypatch.setattr(procs, "users", LISTING)
+    monkeypatch.setattr(procs.sys, "platform", "darwin")
+    monkeypatch.setattr(procs.ctypes, "CDLL", lambda path: libproc_after_a_bad_count(said))
 
     for _ in range(2):
         with finished():
             look(tracker)
 
-    assert str(act.using(Path(worktree))).startswith("av could not list the processes that work in it: ")
+    assert str(procs.users(Path(worktree))).startswith("av could not list the processes that work in it: ")
     assert resumes == [] and host.agents == {} and writes == []
     assert meta(tracker, attached)["av_terminal"] == "attached"

@@ -4,7 +4,7 @@ put in its list (hooks.py) by act/__init__.py.
 A task handed off by Copy attach command (its marker `copied` or `cut`) is watched at each look, while the
 board offers Resume on it: the task is live, and no agent of this server holds it.
 
-- A process has its working directory in the task's worktree (`lifecycle.using`, the check Resume and the
+- A process has its working directory in the task's worktree (`procs.users`, the check Resume and the
   clean-up make), and it is not one the agent the hand-off released left running: the command was pasted
   there, and the marker becomes `attached`, in one write.
 - The marker is `attached` and no process is there: the terminal's agent ended. The marker is forgotten, then
@@ -41,7 +41,7 @@ import threading
 from collections.abc import Callable
 from pathlib import Path
 
-from avlib import board, runs
+from avlib import board, procs, runs
 from avlib.act import handoff, lifecycle, press
 
 # What the agent is told when the board takes its conversation back by itself.
@@ -57,21 +57,23 @@ _TAKING: set[tuple[str, str]] = set()
 def looked(project: Path, data: dict, changed: Callable[[Path], None]) -> None:
     """The server looked at the board: mark each hand-off a terminal has taken up, and start the take-back of
     each whose terminal ended."""
-    for issue in data["issues"]:
-        marker, bead = runs.marker(issue), issue["id"]
-        if marker not in (*_COPIED, runs.ATTACHED):
-            continue
-        users = _users(issue, data)
-        if users is None:
-            continue
-        if marker != runs.ATTACHED:
-            # What the released agent left running there is no terminal (`handoff.pasted`). The processes
-            # were listed before the task is read again: an agent a Resume started since is found on that
-            # read, and its process is not taken for a terminal.
-            if handoff.pasted(project, bead, users) and _handed(project, bead, _COPIED):
-                runs.mark(project, bead, runs.TERMINAL, runs.ATTACHED)
-        elif not users:
-            threading.Thread(target=_take_back, args=(project, bead, changed), daemon=True).start()
+    # One listing of the processes serves every hand-off of the look; a take-back lists again on its own thread.
+    with procs.one_listing():
+        for issue in data["issues"]:
+            marker, bead = runs.marker(issue), issue["id"]
+            if marker not in (*_COPIED, runs.ATTACHED):
+                continue
+            users = _users(issue, data)
+            if users is None:
+                continue
+            if marker != runs.ATTACHED:
+                # What the released agent left running there is no terminal (`handoff.pasted`). The processes
+                # were listed before the task is read again: an agent a Resume started since is found on that
+                # read, and its process is not taken for a terminal.
+                if handoff.pasted(project, bead, users) and _handed(project, bead, _COPIED):
+                    runs.mark(project, bead, runs.TERMINAL, runs.ATTACHED)
+            elif not users:
+                threading.Thread(target=_take_back, args=(project, bead, changed), daemon=True).start()
 
 
 def _users(issue: dict, data: dict) -> list[tuple[str, int]] | None:
@@ -80,7 +82,7 @@ def _users(issue: dict, data: dict) -> list[tuple[str, int]] | None:
     run = runs.read(issue)
     if run is None or "resume" not in board.actions(issue, data):
         return None
-    users = lifecycle.using(Path(run.worktree))
+    users = procs.users(Path(run.worktree))
     return None if isinstance(users, str) else users
 
 
@@ -106,7 +108,7 @@ def _take_back(project: Path, bead: str, changed: Callable[[Path], None]) -> Non
         _TAKING.add(key)
     try:
         found = _handed(project, bead, (runs.ATTACHED,))
-        if found is None or lifecycle.using(Path(found[1].worktree)) != []:
+        if found is None or procs.users(Path(found[1].worktree)) != []:
             return
         issue, run = found
         if refused := runs.forget(project, bead, [runs.TERMINAL]):

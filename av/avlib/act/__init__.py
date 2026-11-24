@@ -36,7 +36,7 @@ press the state does not offer is refused with the state named, so a stale page 
   worktree removed and the task's agent told to fix the findings (act/review.py).
 - Allow and Deny, Reply, View changes and New task: messages.py says what each does.
 - Cancel, from the panel's Confirm alone, stops the agent, closes the task's open pull request, removes
-  its worktree unless files there are not committed or a process still works in it (`_using`), keeps its
+  its worktree unless files there are not committed or a process still works in it (`procs.users`), keeps its
   branch, and closes the task with board.CANCEL_REASON. Reopen opens it again, its worktree brought back when it has a run.
 
 While an agent runs, its task's update time moves once an hour (`HEARTBEAT`), so the sweep's
@@ -81,7 +81,6 @@ from avlib.act.lifecycle import (
     start_plan,
     stop,
     try_again,
-    using,
 )
 from avlib.act.messages import DETAILS_CAP, TITLE_CAP, answer, create, create_plan, reply, view_changes
 from avlib.act.press import (
@@ -131,7 +130,6 @@ __all__ = [
     "settle",
     "start_plan",
     "step",
-    "using",
     "view_changes",
 ]
 
