@@ -774,6 +774,19 @@ def test_a_new_request_replaces_the_card(board_at, seeded, posts):
     assert [body["request"] for body in posts.made("/act")] == [str(second)]
 
 
+def test_another_tasks_request_is_no_change_of_this_one(board_at, seeded):
+    seed = seeded()
+    first, other = _asking(seed), _asking(seed, "ABANDON the other archive", tool=SECOND_TOOL)
+    page, _, drawer = _open(board_at, first, "permission")
+    wait_for(lambda: _in_page(page, f"{drawer}-permission-shown"), "the first task's request")
+    seen = _view(other)
+    # The drawer moves to another task that asks too: its request is the first that card shows.
+    _dispatch(page, {"type": "openDrawer", "uid": seen["uid"], "part": "permission"})
+    moved = f"drawer-{seen['short']}"
+    wait_for(lambda: "git gc --prune=now" in _shown(page, moved), "the other task's request")
+    assert not _in_page(page, f"{moved}-permission-changed")
+
+
 SECOND_TOOL = {"toolCallId": "t3", "title": "Prune the archive", "kind": "execute", "rawInput": {"command": "git gc --prune=now"}}
 
 
