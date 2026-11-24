@@ -87,7 +87,7 @@ def light_of(colour: str) -> int:
 def test_the_inks_come_from_the_palette():
     dark, light = pages.inks("dark"), pages.inks("light")
 
-    for inks, palette in ((dark, PALETTE["catppuccin_mocha"]), (light, PALETTE["catppuccin_latte"])):
+    for inks, palette in ((dark, PALETTE["tokyo_night"]), (light, PALETTE["tokyo_night_day"])):
         assert sorted(inks) == ["faint", "graphite", "ink", "rule", "wash"]
         assert all(re.fullmatch(r"#[0-9a-f]{6}", colour) for colour in inks.values()), inks
         assert set(inks.values()) <= set(palette.values())
@@ -108,17 +108,17 @@ def test_a_step_is_served_as_an_image_that_can_load_nothing(note, its_page):
     # Opened as a document, the image loads nothing and runs nothing: `sandbox` alone would let a style load.
     assert headers["Content-Security-Policy"] == "default-src 'none'; style-src 'unsafe-inline'; sandbox"
     # The frame of step 2: both parts, each ink as the dark colour of the palette, and nothing left to a page.
-    dark = PALETTE["catppuccin_mocha"]
+    dark = PALETTE["tokyo_night"]
     drawn = image.decode()
     assert drawn.startswith('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 320 200">')
-    assert f'<rect width="80" height="30" fill="{dark["surface0"]}" stroke="{dark["surface1"]}" />' in drawn
-    assert f'<path d="M20 100 H300" stroke="{dark["text"]}" />' in drawn
+    assert f'<rect width="80" height="30" fill="{dark["line"]}" stroke="{dark["line_strong"]}" />' in drawn
+    assert f'<path d="M20 100 H300" stroke="{dark["fg"]}" />' in drawn
     assert "var(" not in drawn and "data-" not in drawn
 
     # The same step in the other theme holds the light colours, and the step before it the first part alone.
-    light = PALETTE["catppuccin_latte"]
+    light = PALETTE["tokyo_night_day"]
     lit = got(signed, "drawing/1/0/2.light.svg")[2].decode()
-    assert f'fill="{light["surface0"]}" stroke="{light["surface1"]}"' in lit and f'stroke="{light["text"]}"' in lit
+    assert f'fill="{light["line"]}" stroke="{light["line_strong"]}"' in lit and f'stroke="{light["fg"]}"' in lit
     before = got(signed, "drawing/1/0/1.dark.svg")[2].decode()
     assert 'id="one"' in before and 'id="two"' not in before
 

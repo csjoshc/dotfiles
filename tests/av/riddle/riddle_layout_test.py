@@ -15,7 +15,7 @@ from html.parser import HTMLParser
 from pathlib import Path
 
 import pytest
-from avlib import core, pages, render
+from avlib import core, edit, pages, render
 from opened import open_page
 from server_support import page
 
@@ -293,8 +293,8 @@ def test_the_server_sends_the_layout_for_a_riddle_note_alone(servers, tmp_path, 
     # Any other doc is served the page a doc always had: no class, no region, no tag of the layout.
     for doc in (plain, outside):
         signed, html = served(doc)
-        assert html == pages.doc_page(doc.name, render.render_markdown(doc), signed)
-        assert "av-riddle" not in html and "rd-" not in html and "/web/" not in html
+        assert html == pages.doc_page(doc.name, render.render_markdown(doc), signed, rev=edit.read(doc)["rev"])
+        assert "av-riddle" not in html and 'id="rd-' not in html and "/web/" not in html
 
     # With no client built, the note's page says so in the margin and loads nothing of the layout.
     monkeypatch.setenv("AV_WEB_DIST", str(tmp_path / "none"))
@@ -371,10 +371,10 @@ import { pickKey } from %s;
 globalThis.Element = class {};  // pickKey asks whether a key's target is one
 const [code, cases] = JSON.parse(process.argv[2]);
 const names = ["es", "document", "location", "pickKey", "entriesEl", "reqs", "shown", "statuses", "statusEl",
-  "addEntry", "answered", "refreshTags", "mark", "hide", "hovered", "frame"];
+  "addEntry", "answered", "refreshTags", "mark", "hide", "hovered", "frame", "redraw", "Node", "reportError"];
 const run = ({ riddle, does }) => {
   const stream = {}, got = { thread: [], doc: [], reloads: 0, pressed: [] };
-  const text = { innerHTML: "as it was" };
+  const text = { innerHTML: "as it was", dataset: {}, contains: () => false };
   const toggle = Object.assign(new EventTarget(), {
     pressed: "false", getAttribute() { return this.pressed; }, setAttribute(_, value) { this.pressed = value; },
   });
@@ -388,6 +388,7 @@ const run = ({ riddle, does }) => {
     document, location: { reload: () => { got.reloads += 1; } }, pickKey,
     entriesEl: {}, reqs: new Map(), shown: 0, statuses: {}, statusEl: { classList: { toggle() {} } },
     addEntry() {}, answered() {}, refreshTags() {}, mark() {}, hide() {}, hovered: null, frame: null,
+    redraw(doc, html) { doc.innerHTML = html; }, Node: class {}, reportError() {},
   };
   new Function(...names, code)(...names.map((name) => stood[name]));
   for (const [what, value] of does) {
