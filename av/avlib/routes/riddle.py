@@ -15,7 +15,7 @@ What a route answers is for a caller to branch on:
 A refusal is caught by its name. It is a ValueError, and so is a malformed body, which a listener
 answers 400 with the sentence alone. An error of the system's under an act (a note or a thoughts
 file it would not read or write, a render it would not start) is a refusal too, of the kind
-`system` (`_refusal`): the owner and the agent are told in words, as the `doc` event tells a page.
+`system` (`riddle_refusal`): the owner and the agent are told in words, as the `doc` event tells a page.
 An error that is none of these leaves as itself.
 
 A drawing is SVG an agent wrote, and nothing of it may run or load in the owner's page. So the
@@ -40,7 +40,7 @@ from typing import Any
 
 from avlib import deliver, kinds, render, threads
 from avlib.riddle import acts, checks, store
-from avlib.routes import riddle_sent, riddle_shared
+from avlib.routes import riddle_refusal, riddle_sent, riddle_shared
 
 # What `thought` takes as its `act`.
 ACTS = ("say", "reply", "none", "resolve", "show")
@@ -143,7 +143,7 @@ def _written(subject: str, act: str, body: dict[str, Any]) -> dict[str, Any]:
     try:
         answered = _acted(note, act, body, request, riddle_shared._agent(subject))
     except (checks.Refused, OSError) as refused:
-        return riddle_shared._refusal(note, refused)
+        return riddle_refusal.refusal(note, refused)
     if "already" not in answered:
         _tell(note, subject, answered)
         if act == "say":
@@ -180,7 +180,7 @@ def thought(body: dict[str, Any]) -> dict[str, Any]:
             return {"ok": True, **acts.show(note)}
         return _written(subject, act, body)
     except (checks.Refused, OSError) as refused:
-        return riddle_shared._refusal(note, refused)
+        return riddle_refusal.refusal(note, refused)
 
 
 
@@ -260,7 +260,7 @@ def turn(row: str, body: dict[str, Any]) -> dict[str, Any]:
         ]
         sent = _tell(note, subject, shown)
     except (checks.Refused, OSError) as refused:
-        return riddle_shared._refusal(note, refused)
+        return riddle_refusal.refusal(note, refused)
     return {"ok": True, **sent, **filed}
 
 
@@ -275,7 +275,7 @@ def press(row: str, body: dict[str, Any]) -> dict[str, Any]:
     try:
         shown = acts.press(note, body["id"], body["act"])
     except (checks.Refused, OSError) as refused:
-        return riddle_shared._refusal(note, refused)
+        return riddle_refusal.refusal(note, refused)
     return {"ok": True, **_tell(note, subject, shown)}
 
 
@@ -288,13 +288,13 @@ def doc_event(path: Path, raw: bytes) -> dict[str, Any]:
 
     Thoughts that cannot be read do not hold the text back: `thoughts` is None and `said` holds the
     sentence of the refusal, which an OSError of a thoughts file that cannot be opened is too
-    (`_refusal`). Raises what the render raises."""
+    (`riddle_refusal`). Raises what the render raises."""
     event: dict[str, Any] = {"html": render.render_bytes(raw), "layout": riddle_sent.layout(raw)}
     if event["layout"] == "riddle":
         try:
             shown = acts.show(path, raw=raw, html=event["html"])
         except (checks.Refused, OSError) as unread:
-            event.update(thoughts=None, said=riddle_shared._refusal(path, unread)["said"])
+            event.update(thoughts=None, said=riddle_refusal.refusal(path, unread)["said"])
         else:
             event.update(thoughts=riddle_sent.sent(shown)["thoughts"], thoughtsRev=shown["rev"])
     return event

@@ -10,8 +10,8 @@ from typing import Any
 
 from avlib import pages
 from avlib.riddle import acts, checks, setup
-from avlib.routes import riddle_sent
-from avlib.routes.riddle_shared import _FRAME, _LOADS_NOTHING, Answer, _note, _refusal
+from avlib.routes import riddle_refusal, riddle_sent
+from avlib.routes.riddle_shared import _FRAME, _LOADS_NOTHING, Answer, _note
 
 
 def thoughts(row: str) -> dict[str, Any]:
@@ -23,15 +23,15 @@ def thoughts(row: str) -> dict[str, Any]:
         raw = acts.read_note(note)
         shown = acts.show(note, raw=raw)
     except (checks.Refused, OSError) as refused:
-        return _refusal(note, refused)
+        return riddle_refusal.refusal(note, refused)
     found = setup.read(raw)
     said = None if found is None else {"values": found.values, "editable": found.editable, "why": found.why}
     return {"ok": True, "layout": riddle_sent.layout(raw), **riddle_sent.sent(shown), "setup": said}
 
 def _in_words(note: Path, refused: checks.Refused | OSError) -> Answer:
-    """A refusal as a GET that answers no JSON is answered it: 409, with the sentence (`_refusal`)
+    """A refusal as a GET that answers no JSON is answered it: 409, with the sentence (`riddle_refusal`)
     as text."""
-    return 409, {"Content-Type": "text/plain; charset=utf-8"}, _refusal(note, refused)["said"].encode()
+    return 409, {"Content-Type": "text/plain; charset=utf-8"}, riddle_refusal.refusal(note, refused)["said"].encode()
 
 def _image(note: Path, named: re.Match[str]) -> Answer | None:
     """`GET /p/<signed>/drawing/<thought>/<message>/<step>.<theme>.svg`: the frame of that step of
