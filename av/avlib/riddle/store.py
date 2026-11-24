@@ -42,9 +42,15 @@ def _locks(file: Path) -> tuple[threading.RLock, _Folder]:
         return _LOCKS.setdefault((*key, name), threading.RLock()), _FOLDERS.setdefault(key, _Folder())
 
 
-def note_lock(note: Path) -> threading.RLock:
-    """Hold this through publication; the enclosed store.write takes it again."""
-    return _locks(path(note))[0]
+@contextmanager
+def transaction(note: Path) -> Iterator[None]:
+    """Order a note write with the page event or delivery published for it.
+
+    Store writes take this lock too, so callers can keep the event that follows a write ordered
+    without learning the lock implementation. Nested writes in the same thread are supported.
+    """
+    with _locks(path(note))[0]:
+        yield
 
 
 class _Folder:

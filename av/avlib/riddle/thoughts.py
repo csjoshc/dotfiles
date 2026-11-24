@@ -277,6 +277,23 @@ def _there(data: dict[str, Any], thought_id: Any) -> dict[str, Any]:
     raise checks.Refused(f"no thought {number}")
 
 
+def sketch_drawing(data: dict[str, Any], thought_id: int, message: int, note_name: str) -> dict[str, str]:
+    """Return a checked drawing sketch from a stored thought message.
+
+    `kept` must have validated the stored data first. This owns the data-shape lookup so callers
+    need not know how thoughts and messages are nested.
+    """
+    thought = next((one for one in data["thoughts"] if one["id"] == thought_id), None)
+    if thought is None:
+        raise checks.Refused(f"{note_name}: no thought {thought_id}")
+    if not 0 <= message < len(thought["messages"]):
+        raise checks.Refused(f"{note_name}: thought {thought_id} has no message {message}")
+    sketch = thought["messages"][message].get("sketch")
+    if sketch is None or sketch["kind"] != "drawing":
+        raise checks.Refused(f"{note_name}: message {message} of thought {thought_id} carries no drawing")
+    return sketch
+
+
 def _request(value: Any) -> str:
     """A request as an act names it: text that can be written, since a refusal names it."""
     _writable(checks.text(value, "a request", LONGEST_REQUEST), "a request")

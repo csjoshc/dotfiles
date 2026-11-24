@@ -62,6 +62,15 @@ def test_a_write_stores_what_change_answers(tmp_path):
     assert [file.name for file in tmp_path.iterdir()] == ["plan.md.riddle.json"]
 
 
+def test_a_transaction_can_contain_a_store_write(tmp_path):
+    note = tmp_path / "plan.md"
+
+    with store.transaction(note):
+        assert store.write(note, lambda _: {"version": 1})[0] == {"version": 1}
+
+    assert store.read(note)[0] == {"version": 1}
+
+
 def test_a_change_that_raises_leaves_the_file(tmp_path):
     note, file = tmp_path / "plan.md", tmp_path / "plan.md.riddle.json"
     file.write_bytes(b'{"count": 1}\n')

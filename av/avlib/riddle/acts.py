@@ -24,7 +24,6 @@ from collections.abc import Callable, Iterator, Mapping
 from contextlib import contextmanager
 from datetime import UTC, datetime
 from pathlib import Path
-from threading import RLock
 from typing import Any
 
 from avlib import render
@@ -45,10 +44,12 @@ def _reading(note: Path) -> Iterator[None]:
         raise checks.Refused(f"{note.name} is not UTF-8 text") from err
 
 
-def note_lock(note: Path) -> RLock:
-    """Order this note's writes and page events, preserving the missing-note refusal."""
+@contextmanager
+def note_transaction(note: Path) -> Iterator[None]:
+    """Order a note's write with the page event or delivery published for it."""
     with _reading(note):
-        return store.note_lock(note)
+        with store.transaction(note):
+            yield
 
 
 def read_note(note: Path) -> bytes:
@@ -230,13 +231,6 @@ def frames(note: Path, thought_id: int, message: int, inks: Mapping[str, str]) -
     is rendered. A thought that is not there, an index with no message and a message with no
     drawing are each refused.
     """
-    held = _kept(note, store.read(note)[0])["thoughts"]
-    thought = next((one for one in held if one["id"] == thought_id), None)
-    if thought is None:
-        raise checks.Refused(f"{note.name}: no thought {thought_id}")
-    if not 0 <= message < len(thought["messages"]):
-        raise checks.Refused(f"{note.name}: thought {thought_id} has no message {message}")
-    sketch = thought["messages"][message].get("sketch")
-    if sketch is None or sketch["kind"] != "drawing":
-        raise checks.Refused(f"{note.name}: message {message} of thought {thought_id} carries no drawing")
+    held = _kept(note, store.read(note)[0])
+    sketch = thoughts.sketch_drawing(held, thought_id, message, note.name)
     return drawing.frames(sketch["svg"], inks)
