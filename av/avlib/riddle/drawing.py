@@ -8,6 +8,7 @@ caller hands it. Neither reads a file or starts a process.
 
 from __future__ import annotations
 
+import functools
 import re
 import xml.etree.ElementTree as ET
 from collections.abc import Mapping
@@ -212,7 +213,14 @@ def check(svg: str) -> str:
     Written back from the parsed tree: an HTML parser reads comments and CDATA unlike the XML
     parser that checked them, so the text as given could carry what the check never saw.
     """
-    written = _kept(checks.text(svg, "a drawing's svg"))
+    return checked(checks.text(svg, "a drawing's svg"))
+
+
+@functools.lru_cache(maxsize=256)
+def checked(svg: str) -> str:
+    """`check` of text, remembered by the text: every read of a thoughts file checks each drawing it
+    holds again, and what a check answers for one text never changes."""
+    written = _kept(svg)
     # `frames` and the next check read what is answered here, not what was given. So the rules are
     # held to it as well, and it must be written back as it is: checking it again changes nothing.
     if _kept(written) != written:
@@ -279,12 +287,19 @@ def frames(svg: str, inks: Mapping[str, str]) -> list[Frame]:
     `inks` gives each name of INKS a colour as #rrggbb. Anything else is the caller's mistake: a
     ValueError that names the ink, not a refusal.
     """
-    checked = check(svg)
+    drawn = check(svg)
     for name in INKS:
         colour = inks.get(name)
         if not isinstance(colour, str) or not COLOUR.fullmatch(colour):
             raise ValueError(f"the ink {name!r} must be a colour as #rrggbb, got {colour!r}")
-    parts = [element for element in ET.fromstring(checked).iter() if "data-step" in element.attrib]
+    return list(_framed(drawn, tuple((name, inks[name]) for name in INKS)))
+
+
+@functools.lru_cache(maxsize=64)
+def _framed(drawn: str, inks: tuple[tuple[str, str], ...]) -> tuple[Frame, ...]:
+    """The frames of a checked drawing, remembered: a page asks for one image a step and theme, and
+    each ask would make every frame of the drawing again."""
+    parts = [element for element in ET.fromstring(drawn).iter() if "data-step" in element.attrib]
     last = max(map(_at, parts), default=0)
     # With no step there is one image, of step 0: every part is in it.
-    return [_frame(checked, parts, reached, inks) for reached in range(1, last + 1) or (0,)]
+    return tuple(_frame(drawn, parts, reached, dict(inks)) for reached in range(1, last + 1) or (0,))

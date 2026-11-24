@@ -285,3 +285,17 @@ def test_drawing_urls_work_when_the_note_is_opened_without_a_trailing_slash(note
         address = urllib.parse.urljoin(doc.url, src)
     with urllib.request.urlopen(address, timeout=5) as image:
         assert image.headers["Content-Type"] == "image/svg+xml"
+
+
+def test_a_stored_drawing_is_checked_once_however_often_it_is_read(note, its_page):
+    signed, _ = its_page
+    acts.say(note, DRAWN)
+    drawing.checked.cache_clear()
+
+    # The thoughts, each step in each theme, and the thoughts again: every read checks the whole file.
+    assert asked(signed, "GET", "thoughts")[0] == 200
+    for route in ("drawing/1/0/1.dark.svg", "drawing/1/0/2.dark.svg", "drawing/1/0/2.light.svg"):
+        assert got(signed, route)[0] == 200
+    assert asked(signed, "GET", "thoughts")[0] == 200
+
+    assert drawing.checked.cache_info().misses == 1
