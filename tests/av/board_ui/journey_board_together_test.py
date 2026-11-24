@@ -13,7 +13,6 @@ import shutil
 import threading
 import time
 from collections import Counter
-from datetime import UTC, datetime
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -178,12 +177,6 @@ def _watched(repo) -> None:
     stream.watched(repo.project)
 
 
-def _todays_clock(repo) -> None:
-    bd = repo.tracker.bd
-    assert not bd.beads, "the tracker already holds tasks stamped at its fixed day"
-    bd.pass_time(seconds=(datetime.now(UTC) - bd.now).total_seconds())
-
-
 def _gh_shows(seed, monkeypatch) -> None:
     def view(project, number):
         [pull] = [pull for pull in seed.host.pulls if pull["number"] == number]
@@ -332,7 +325,6 @@ def _plans(gate: threading.Event):
 def test_two_tasks_cross_the_board_together(board_at, seeded, posts, page, monkeypatch, subtests):
     seed = seeded(repos=1, tasks=0)
     repo = seed.repos[0]
-    _todays_clock(repo)
     _owner()
     _gh_shows(seed, monkeypatch)
 

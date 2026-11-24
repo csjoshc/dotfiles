@@ -39,6 +39,9 @@ const VIEWS = { board: BoardView, list: ListView, graph: GraphView };
 // rewrites it. Read once, as the page loads.
 const TESTED = new URLSearchParams(location.hash.slice(1)).has("test");
 // The mark on the history entry a drawer's opening added: closing that drawer steps back over it.
+// Under the hook, `now=<epoch ms>` fixes the time the filters read, so a test's seeded stamps are
+// read against the time they were made at, whatever day it is. Kept in the address like `test`.
+const FIXED_NOW = (TESTED && Number(new URLSearchParams(location.hash.slice(1)).get("now"))) || 0;
 const OPENED = "avDrawerOpened";
 // How often the time the filters read moves on.
 const MINUTE = 60_000;
@@ -47,7 +50,7 @@ const RETRY_MS = 5_000;
 
 /** What an address shows of a state: its fragment, and the two things a change of which Back undoes. */
 const shownBy = (state) => ({
-  hash: [encode(state), TESTED && "test=1"].filter(Boolean).join("&"),
+  hash: [encode(state), TESTED && "test=1", FIXED_NOW && `now=${FIXED_NOW}`].filter(Boolean).join("&"),
   view: state.view,
   drawer: Boolean(state.drawer),
 });
@@ -197,9 +200,10 @@ function Board() {
   }, []);
 
   // The time the filters read is held between draws, so what they answer keeps its identity.
-  const [now, setNow] = useState(Date.now);
+  const [now, setNow] = useState(() => FIXED_NOW || Date.now());
   useEffect(() => {
     const timer = setInterval(() => setNow(Date.now()), MINUTE);
+    if (FIXED_NOW) return;
     return () => clearInterval(timer);
   }, []);
 

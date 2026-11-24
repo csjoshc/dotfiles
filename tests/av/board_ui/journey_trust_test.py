@@ -659,7 +659,7 @@ def test_nothing_private_is_kept_in_the_address_or_storage(board_at, seeded, pos
     page("fill", "#filter-input", "prune")
 
     keys = _js(page, "[...new URLSearchParams(location.hash.slice(1)).keys()]")
-    assert set(keys) <= {"view", "group", "state", "repo", "epic", "agent", "time", "q", "task", "part", "test"}, keys
+    assert set(keys) <= {"view", "group", "state", "repo", "epic", "agent", "time", "q", "task", "part", "test", "now"}, keys
     kept = _js(
         page,
         "JSON.stringify([localStorage, sessionStorage].map((store) =>"

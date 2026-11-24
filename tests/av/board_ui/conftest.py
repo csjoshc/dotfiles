@@ -66,7 +66,8 @@ def seeded(listeners, web_dist, tmp_path, monkeypatch):
 @pytest.fixture()
 def board_at(page, seeded):
     """`board_at(fragment="", first_visit=False, **seed)` opens the board page in this test's browser
-    at that address fragment, with `test` added so the frame's test hook is there, and answers the
+    at that address fragment, with `test` added so the frame's test hook is there and `now` so the page
+    reads the seed's time, and answers the
     page command and the seed. The other arguments go to `board_seed.build` (`tasks=1000`).
 
     A fragment that names no grouping gets `group=none`, so a test sees the plain columns its rows
@@ -90,7 +91,7 @@ def board_at(page, seeded):
         params = [part for part in fragment.split("&") if part]
         if not first_visit and all(part.split("=", 1)[0] != "group" for part in params):
             params.insert(0, "group=none")
-        params.append("test=1")
+        params += ["test=1", board_seed.PAGE_NOW]
         if first_visit:
             # A route of the board's origin that loads no script of the page: the clearing runs
             # there, before the board's own address and its scripts.
