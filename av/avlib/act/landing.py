@@ -98,7 +98,7 @@ def register_passkey(ticket: Any) -> Answer:
         return Answer(False, f"No passkey was registered: the window did not answer within {passkey.TTL:g} seconds.")
     if cannot is not None:
         return Answer(False, f"No passkey was registered: this browser cannot use a passkey here ({cannot}).")
-    refused = passkey.register(answer.get("credential"), passkey.origin(), answer.get("assertion"))
+    refused = passkey.register(answer.get("credential"), passkey.origin(), answer.get("assertion"), waited=ticket)
     return Answer(not refused, f"No passkey was registered: {refused}." if refused else "Passkey registered.")
 
 
@@ -264,7 +264,7 @@ def _unconfirmed(ticket: str, bound: tuple, shown: tuple) -> str:
         return f"no passkey answered within {passkey.TTL:g} seconds."
     if cannot is not None:
         return f"this browser cannot use a passkey here ({cannot}); merge from one that can."
-    if refused := passkey.verify(assertion, passkey.origin(), shown):
+    if refused := passkey.verify(assertion, passkey.origin(), shown, waited=ticket):
         return f"the passkey was refused: {refused}."
     return ""
 

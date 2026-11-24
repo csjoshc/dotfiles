@@ -181,3 +181,18 @@ def test_a_store_that_cannot_be_read_refuses_and_is_kept(held):
     assert verify("good") == passkey.UNREADABLE
     assert passkey.registered() and passkey.available() == passkey.UNREADABLE
     assert passkey.store_path().read_text() == held
+
+
+def test_an_answer_to_another_challenge_than_the_one_waited_on_is_refused():
+    """The post that waits on a challenge checks the answer it gets is to that one: the window's answer
+    names its own challenge, and one issued for the same purpose is no stand-in."""
+    reg = VARIANTS["registration"]
+    seeded(reg["challenge"], "register", None)
+    waited = seeded(make_fixtures.b64(b"w" * 32), "register", None)
+    assert "another challenge" in passkey.register(reg["response"], ORIGIN, waited=waited)
+    assert not passkey.store_path().exists()
+    seeded(reg["challenge"], "register", None)
+    assert passkey.register(reg["response"], ORIGIN, waited=reg["challenge"]) == ""
+    good = VARIANTS["assertions"]["good"]
+    seeded(good["challenge"])
+    assert "another challenge" in passkey.verify(good["response"], ORIGIN, MERGE, waited=waited)
