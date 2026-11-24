@@ -22,7 +22,7 @@ judged, shown and entered (`_judged`); a path the parser would refuse in a link 
 Every run adds one line to ~/.local/state/av/attach.log, its fields separated by a tab: the time; `local`,
 `remote <host>` or `refused`; the launcher that opened a window, `here` for a run in place, `-` when
 nothing ran, `declined` after any answer but `y`; then the harness and the first 8 characters of the
-session (`start` for a start link), or for a refusal its field and its sentence.
+session, or for a refusal its field and its sentence.
 
 Exit status: 0 once the command runs or its window opened, 2 for a link that is refused, 1 when nothing
 ran for another reason. It loads the link's module and attachlib only: no server, and no venv.
@@ -75,7 +75,7 @@ class Run:
     command: list[str]  # the argv avlib.attach.command built
     where: str  # `local` or `remote <host>`, as attach.log says it
     harness: str
-    session: str  # the first 8 characters of the session, or `start`: the log never holds a whole id
+    session: str  # the first 8 characters of the session: the log never holds a whole id
     question: tuple[str, str, str] | None  # the lines shown before a link that is not known runs; None for a known one
 
     def log(self, how: str) -> None:
@@ -275,7 +275,7 @@ def main(argv: list[str]) -> int:
         return _refused(command)
     where = "local" if local else f"remote {asked.host}"
     question = None if sure else _question(asked, command, local)
-    run = Run(command, where, asked.harness, asked.session[:8] or "start", question)
+    run = Run(command, where, asked.harness, asked.session[:8], question)
     return _window(run) if window or not _terminal() else _here(run)
 
 

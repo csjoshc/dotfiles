@@ -20,7 +20,7 @@ from types import SimpleNamespace
 import pytest
 from attach_cli_test import LINE, elsewhere, helper, logged, make_desk, worktree
 from attach_mac_test import Mac
-from attach_support import IDENTITY, SESSION, SESSION_LINK, START_LINK, changed
+from attach_support import IDENTITY, SESSION, SESSION_LINK, changed, session_link
 from attachlib import launchers, mac, machine
 from avlib import attach
 
@@ -108,10 +108,8 @@ def hand_on(unchecked: pytest.MonkeyPatch, folder: str) -> attach.Attach:
 
 
 def written(folder: str | Path) -> str:
-    """The link the av server writes for SESSION in `folder`."""
-    link = attach.link(IDENTITY, folder, "codex", SESSION)
-    assert isinstance(link, str), link  # what link answers: text, or a Refusal of the folder
-    return link
+    """The version 1 link for SESSION in `folder`."""
+    return session_link(IDENTITY, folder, "codex", SESSION)
 
 
 def lines(desk: SimpleNamespace) -> list[list[str]]:
@@ -138,12 +136,11 @@ def test_no_word_handed_to_a_launcher_holds_a_control_character(desk, tmp_path, 
         ("shell characters, below the parse", handed(SESSION_LINK, str(tmp_path / SHELL)), DECLINED, ["sh", "-c"]),
         *((folder, handed(written(folder)), DECLINED, ["sh", "-c"]) for folder in PARSED),
         ("a right-to-left override", handed(written("/tmp/\u202egpj.elif")), DECLINED, ["sh", "-c"]),
-        ("a start link", handed(START_LINK), ["local", "declined", "freebuff", "start"], ["sh", "-c"]),
     ]
     elsewhere(desk)
     there = "remote mac.tail1.ts.net"
     rows.append(("a host dt remote has not set up", handed(SESSION_LINK), [there, *DECLINED[1:]], ["ssh", "-t", LOGIN]))
-    assert desk.replaced == [] and len(desk.runner.calls) == len(rows) == 7
+    assert desk.replaced == [] and len(desk.runner.calls) == len(rows) == 6
     log = str(desk.home / ".local" / "state" / "av" / "attach.log")
     for what, words, fields, command in rows:
         held = [word for word in words if any(byte < 0x20 or byte == 0x7F for byte in os.fsencode(word))]
@@ -156,7 +153,7 @@ def test_no_word_handed_to_a_launcher_holds_a_control_character(desk, tmp_path, 
 
 
 def test_a_real_sh_asks_then_logs_or_runs(desk, tmp_path):
-    """What the launcher is given for a link `attach.link` wrote, run by a real sh as the window would, with a
+    """What the launcher is given for a version 1 link, run by a real sh as the window would, with a
     stub codex on PATH that writes down how it was run."""
     # red-first: exempt preservation; the window asked, logged and ran this way before its arguments changed
     folder = tmp_path / "it; touch hit # && touch hit (x) | touch hit" / PRINTABLE

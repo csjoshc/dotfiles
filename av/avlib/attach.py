@@ -1,17 +1,15 @@
 """The av-attach link: how the board says "open this task's conversation in a terminal" to the machine the
 browser is on.
 
-The av server writes the link (`link`, `link_start`) and the text Copy attach command copies (`snippet`).
 The av-attach helper on the browser's machine reads it (`parse`) and builds what its terminal runs
 (`command`): the command itself on the server's own machine, the same command through `ssh -t` on any other.
 
     av-attach://open?v=1&machine=<id>&host=<name>&user=<login>&cwd=<path>&harness=<row>&session=<id>[&prompt=continue]
-    av-attach://open?v=1&machine=<id>&host=<name>&user=<login>&cwd=<path>&harness=<row>&action=start[&again=1]
 
-A link is a verb, never a command. It names a harness row and a session, or a terminal-hosted row to start,
-and the helper takes the words to run from its own tables (acp.HARNESSES, STARTS, PROMPTS). Any web page can
-open an av-attach link, so the most one can do is resume a known harness's session, or start a hosted
-harness, in some folder. `parse` is that boundary.
+A link is a verb, never a command. It names a harness row and a session, and the helper takes the words to
+run from its own tables (acp.HARNESSES, PROMPTS). Any web page can open an av-attach link, so the most one
+can do is resume a known harness's session in some folder. `parse` is that boundary. A link that starts a
+harness is refused: no av writes one, and each verb a link may name is one more a page can ask for.
 """
 
 from __future__ import annotations
@@ -34,11 +32,6 @@ from avlib import acp
 
 LIB = Path(__file__).resolve().parents[2] / "lib"  # the repo's shared code, beside av/
 NAME_CACHE = 60.0  # seconds the Tailscale name is kept: asking for it starts a process
-# A terminal-hosted harness: the words that start it in a task's worktree, then the words that continue its
-# last conversation there (a Resume).
-STARTS: dict[str, tuple[tuple[str, ...], tuple[str, ...]]] = {
-    "freebuff": (("freebuff-worktree",), ("freebuff-worktree", "--continue")),
-}
 # The words a link may carry as `prompt`, each with the sentence it stands for where a row's resume words
 # say `{prompt}`. A link never carries the sentence.
 PROMPTS = {
@@ -52,7 +45,7 @@ _HOST = re.compile(r"[a-z0-9][a-z0-9.-]*\.ts\.net")
 _LOGIN = re.compile(r"[A-Za-z0-9._][A-Za-z0-9._-]*")
 # A session id a command may name: the ids the harnesses give (UUIDs, `thread-...`), never a word a shell reads.
 _SESSION_ID = re.compile(r"[A-Za-z0-9][A-Za-z0-9._:-]*")
-# A link as `_link` writes one: `name=value` pairs, every character of a value that is not plain percent-encoded.
+# A link as version 1 is written: `name=value` pairs, every character of a value that is not plain percent-encoded.
 _PAIR = r"[a-z]{1,16}=(?:[A-Za-z0-9._~/-]|%[0-9A-Fa-f]{2})*"
 _WRITTEN = re.compile(rf"av-attach://open\?{_PAIR}(?:&{_PAIR})*")
 # An alias of an ssh config that ssh reads as one host: no pattern, and no option.
@@ -65,8 +58,8 @@ _ALIAS = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]*")
 # quoted folder there: each is a quote here too.
 _MISREAD = {"'": "a quote", '"': "a quote", "\\": "a backslash", "$": "a dollar sign", "`": "a backtick",
             **dict.fromkeys("\u2018\u2019\u201a\u201b" + "\u201c\u201d\u201e", "a quote")}
-_EVERY = ("v", "machine", "host", "user", "cwd", "harness")  # the parameters every link has
-_EITHER = ("session", "action", "prompt", "again")  # the ones only a session link or only a start link has
+_EVERY = ("v", "machine", "host", "user", "cwd", "harness", "session")  # the parameters every link has
+_OPTIONAL = ("prompt",)
 
 
 @dataclass(frozen=True)
@@ -87,10 +80,8 @@ class Attach:
     user: str
     cwd: str
     harness: str
-    session: str = ""  # the session to resume, "" in a start link
-    action: str = ""  # "start" in a start link, "" in a session link
+    session: str  # the session to resume
     prompt: str = ""  # a key of PROMPTS, or ""
-    again: bool = False  # a start link that continues the row's last conversation
 
 
 @dataclass(frozen=True)
@@ -172,32 +163,6 @@ def _misread(cwd: str) -> str:
     return ""
 
 
-def _link(identity: Identity, worktree: str | os.PathLike[str], harness: str, rest: dict[str, str]) -> str | Refusal:
-    cwd = os.fspath(worktree)
-    if misread := _misread(cwd):
-        return Refusal("cwd", misread)
-    fields = {"v": "1", "machine": identity.machine, "host": identity.host, "user": identity.user,
-              "cwd": cwd, "harness": harness, **rest}
-    return "av-attach://open?" + urllib.parse.urlencode(fields, safe="/", quote_via=urllib.parse.quote)
-
-
-def link(
-    identity: Identity, worktree: str | os.PathLike[str], harness: str, session: str, prompt: str = ""
-) -> str | Refusal:
-    """The link that resumes `session` of `harness` in `worktree` on the server `identity` names. `prompt` is
-    "" or a key of PROMPTS. A folder a shell could misread gets no link: the answer is the Refusal `parse`
-    gives it (`_misread`). Nothing else is checked here: `parse` is the one check, for the server's links too."""
-    return _link(identity, worktree, harness, {"session": session} | ({"prompt": prompt} if prompt else {}))
-
-
-def link_start(
-    identity: Identity, worktree: str | os.PathLike[str], harness: str, again: bool = False
-) -> str | Refusal:
-    """The link that starts a terminal-hosted `harness` (a row of STARTS) in `worktree`; `again` is a Resume.
-    A folder a shell could misread gets the same Refusal as from `link`."""
-    return _link(identity, worktree, harness, {"action": "start"} | ({"again": "1"} if again else {}))
-
-
 def _parameters(url: str) -> dict[str, str] | Refusal:
     """A link's parameters by name, decoded, or what is wrong with how it is written."""
     if not url.startswith("av-attach:"):
@@ -222,7 +187,7 @@ def _wrong(found: dict[str, str]) -> Refusal | None:
     if found.get("v") != "1":
         return Refusal("v", "it is not 1, the one version of the link this av reads")
     for name in found:
-        if name not in _EVERY + _EITHER:
+        if name not in _EVERY + _OPTIONAL:
             return Refusal(name, "an av-attach link has no such parameter")
     for name in _EVERY:
         if name not in found:
@@ -233,40 +198,25 @@ def _wrong(found: dict[str, str]) -> Refusal | None:
         ("machine", _MACHINE.fullmatch(found["machine"]), "it is not a machine id: 32 lowercase hex characters"),
         ("host", not found["host"] or _HOST.fullmatch(found["host"]), "it is not a Tailscale name: one in .ts.net"),
         ("user", _LOGIN.fullmatch(found["user"]), "it is not a login name"),
-        # The characters before the path: `link` asks only this of a folder, and answers this Refusal.
         ("cwd", not misread, misread),
         ("cwd", found["cwd"].startswith("/"), "it is not an absolute path"),
+        ("harness", row is not None and row.resume is not None, "it is no harness with a resume command"),
+        ("session", _SESSION_ID.fullmatch(found["session"]), "it is not a session id"),
+        ("prompt", "prompt" not in found or found["prompt"] in PROMPTS, "it is not one of a link's fixed words"),
     ]
-    if "session" in found:
-        checks += [
-            ("action", "action" not in found, "a link names a session or an action, not both"),
-            ("again", "again" not in found, "it goes with action=start, not with a session"),
-            ("harness", row is not None and row.resume is not None, "it is no harness with a resume command"),
-            ("session", _SESSION_ID.fullmatch(found["session"]), "it is not a session id"),
-            ("prompt", "prompt" not in found or found["prompt"] in PROMPTS, "it is not one of a link's fixed words"),
-        ]
-    else:
-        checks += [
-            ("session", "action" in found, "it is missing, and so is action: a link names one of them"),
-            ("action", found.get("action") == "start", "the one action is start"),
-            ("prompt", "prompt" not in found, "it goes with a session, not with action=start"),
-            ("harness", found["harness"] in STARTS, "it is no harness that is started in a terminal"),
-            ("again", "again" not in found or found["again"] == "1", "the one value it takes is 1"),
-        ]
     return next((Refusal(field, said) for field, right, said in checks if not right), None)
 
 
 def parse(url: str) -> Attach | Refusal:
     """What a link asks for, or the first thing wrong with it. The trust boundary: any web page can open an
-    av-attach link, so whatever is not exactly a link `link` or `link_start` could have written is refused,
-    and what is accepted names rows of av's own tables, never words to run."""
+    av-attach link, so whatever is not exactly a version 1 session link is refused, and what is accepted
+    names rows of av's own tables, never words to run."""
     found = _parameters(url)
     if isinstance(found, Refusal):
         return found
     return _wrong(found) or Attach(
-        found["machine"], found["host"], found["user"], found["cwd"], found["harness"],
-        session=found.get("session", ""), action=found.get("action", ""), prompt=found.get("prompt", ""),
-        again="again" in found)
+        found["machine"], found["host"], found["user"], found["cwd"], found["harness"], found["session"],
+        prompt=found.get("prompt", ""))
 
 
 def _quoted(text: str) -> str:
@@ -275,12 +225,9 @@ def _quoted(text: str) -> str:
 
 
 def _words(attach: Attach) -> list[str]:
-    """The words a link stands for, from av's tables: a hosted row's start or continue words, or a row's
-    resume words with the session and the prompt's sentence in their places. `{prompt}` is left out when
-    the link carries none, and a row without that word keeps its words whatever the link carries."""
-    if attach.action:
-        start, again = STARTS[attach.harness]
-        return list(again if attach.again else start)
+    """The words a link stands for, from av's tables: a row's resume words with the session and the prompt's
+    sentence in their places. `{prompt}` is left out when the link carries none, and a row without that
+    word keeps its words whatever the link carries."""
     fills = {"{session}": attach.session, "{prompt}": PROMPTS.get(attach.prompt)}
     words = (fills.get(word, word) for word in acp.HARNESSES[attach.harness].resume or ())
     return [word for word in words if word is not None]
@@ -314,9 +261,3 @@ def command(attach: Attach, own_machine: str) -> list[str] | Refusal:
     if not attach.host:
         return Refusal("host", "the av server has no Tailscale name, so attach on the server's machine")
     return ["ssh", "-t", _alias(attach.host) or f"{attach.user}@{attach.host}", line]
-
-
-def snippet(link: str) -> str:
-    """What Copy attach command copies: one line for a POSIX shell that hands `link` to the av-attach helper
-    of the machine it is pasted on, which decides between the command and ssh as for a click."""
-    return "av-attach " + _quoted(link)

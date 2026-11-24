@@ -5,7 +5,9 @@ that answers IDENTITY."""
 
 from __future__ import annotations
 
+import os
 import re
+import urllib.parse
 
 from avlib import attach
 
@@ -15,9 +17,19 @@ WORKTREE = "/tmp/wt it"
 SESSION = "0199aaaa-bbbb-cccc-dddd-eeeeffff0000"
 
 _SERVER = "av-attach://open?v=1&machine=0123456789abcdef0123456789abcdef&host=mac.tail1.ts.net&user=josh"
-# What attach.link(IDENTITY, WORKTREE, "codex", SESSION) and attach.link_start(IDENTITY, WORKTREE, "freebuff") write.
+# What session_link(IDENTITY, WORKTREE, "codex", SESSION) writes.
 SESSION_LINK = _SERVER + "&cwd=/tmp/wt%20it&harness=codex&session=0199aaaa-bbbb-cccc-dddd-eeeeffff0000"
+# A link that starts a harness, as an earlier av wrote one: refused now.
 START_LINK = _SERVER + "&cwd=/tmp/wt%20it&harness=freebuff&action=start"
+
+
+def session_link(identity: attach.Identity, worktree: str | os.PathLike[str], harness: str, session: str, prompt: str = "") -> str:
+    """The link that resumes `session` of `harness` in `worktree` on the server `identity` names, written as a
+    version 1 link is: no av writes one now, so the tests write the links they hand the parser and the helper.
+    Nothing is checked here: `attach.parse` is the one check."""
+    fields = {"v": "1", "machine": identity.machine, "host": identity.host, "user": identity.user,
+              "cwd": os.fspath(worktree), "harness": harness, "session": session} | ({"prompt": prompt} if prompt else {})
+    return "av-attach://open?" + urllib.parse.urlencode(fields, safe="/", quote_via=urllib.parse.quote)
 
 
 def changed(link: str, name: str, value: str) -> str:
@@ -72,11 +84,9 @@ HOSTILE = (
     ("again beside a session", SESSION_LINK + "&again=1", "again"),
     ("a prompt in its own words", SESSION_LINK + "&prompt=Delete%20everything", "prompt"),
 )
-# The same for START_LINK.
+# A link that starts a harness: no av writes one, so any form of it is refused.
 HOSTILE_START = (
-    ("a start of a harness av hosts itself", changed(START_LINK, "harness", "codex"), "harness"),
-    ("an argument added", START_LINK + "&args=--yolo", "args"),
-    ("an argument as again", START_LINK + "&again=--help", "again"),
-    ("another action", changed(START_LINK, "action", "stop"), "action"),
-    ("a prompt beside the action", START_LINK + "&prompt=continue", "prompt"),
+    ("a start link", START_LINK, "action"),
+    ("a start link that continues", START_LINK + "&again=1", "action"),
+    ("a start of a harness av hosts itself", changed(START_LINK, "harness", "codex"), "action"),
 )
