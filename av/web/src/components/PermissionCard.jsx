@@ -6,9 +6,8 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { runAction } from "../actions.js";
 import { ANSWERS, Action, useFocusKept } from "./ActionBar.jsx";
+import { GUARD } from "./guard.js";
 
-// Milliseconds a request is shown before its answers take a press.
-const GUARD = 600;
 // What the two answers say of themselves until then.
 const HELD = "Just shown: read the request, then answer.";
 const stamp = new Intl.DateTimeFormat(undefined, { dateStyle: "medium", timeStyle: "short" });

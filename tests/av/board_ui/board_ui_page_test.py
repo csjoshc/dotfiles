@@ -5,13 +5,10 @@ The seeded board and the page come from this directory's conftest; agent-browser
 packages or the file skips."""
 
 import json
-import time
 
-import pytest
 from avlib import board, deliver, threads
-from browser_support import AGENT_BROWSER, box_is_open, fold_button, wait_for
-
-pytestmark = [pytest.mark.e2e, pytest.mark.skipif(not AGENT_BROWSER, reason="missing: agent-browser")]
+from board_waits import settled
+from browser_support import box_is_open, fold_button, wait_for
 
 # A violation of the page's Content-Security-Policy never shows in the console agent-browser reads:
 # the page itself keeps every report Chrome made, the ones buffered while it loaded included.
@@ -57,7 +54,7 @@ def test_send_in_the_panel_stays_on_the_board(board_at):
     page("click", "#av-form button")
     # A submit nothing stops navigates: the address loses its fragment and the loaded page folds the
     # panel again. Give a wrong one the time it takes, then look.
-    time.sleep(1)
+    settled(page)
     assert page("get", "url")["url"] == address
     assert fold_button(page)[0] == "true"
 

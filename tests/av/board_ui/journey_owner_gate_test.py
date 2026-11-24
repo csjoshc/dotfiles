@@ -17,18 +17,15 @@ agent-browser and the runtime's packages or the file skips.
 import http.client
 import json
 import shutil
-import time
 from pathlib import Path
 
 import pytest
 from avlib import acp, act, board, core, passkey, pickup, pulls, runs, threads, views
 from avlib.board import joined, stream
-from browser_support import AGENT_BROWSER, make_fixtures, wait_for
+from board_waits import armed
+from browser_support import make_fixtures, wait_for
 from fake_acp import FakeAgent
 
-pytestmark = [pytest.mark.e2e, pytest.mark.skipif(not AGENT_BROWSER, reason="missing: agent-browser")]
-
-GUARD = 0.6
 HEAD = "5f2c1e0d9b8a7c6d5e4f3a2b1c0d9e8f7a6b5c4d"
 DAG = ".agent-local/plan/p-x/task-sequence.md"
 BRANCH = "csjoshc/p-x"
@@ -218,7 +215,7 @@ def _merge(page, uid: str) -> str:
     _js(page, WINDOWS)
     _press(page, uid, "merge")
     wait_for(lambda: _in_page(page, "confirm-merge-go"), "Confirm merge")
-    time.sleep(GUARD + 0.2)
+    armed(page, "confirm-merge-go")
     page("click", "#confirm-merge-go")
     address = wait_for(lambda: (_js(page, "window.opened.map((w) => w.address)") or [""])[-1], "the passkey window")
     host = f"localhost:{core.page_port()}"

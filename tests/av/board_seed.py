@@ -18,7 +18,7 @@ import sys
 import threading
 from collections.abc import Callable
 from dataclasses import dataclass
-from datetime import UTC, datetime, timedelta
+from datetime import datetime, timedelta
 from pathlib import Path
 
 import pytest
@@ -34,6 +34,16 @@ from fake_bd import FakeBd, answer_reads, answer_writes
 _REPO_NAMES = ("north", "south", "east", "west")
 # The epic the board draws across the repos: beads cannot span trackers, so it is two epics with one title.
 EPIC = "One board across the org's repos"
+# The page reads the time the trackers start at, not the browser's clock: board_at puts this in the
+# address (App.jsx's test hook), so a seeded stamp sits where the seed put it on any real day.
+PAGE_NOW = f"now={int(NOW.timestamp() * 1000)}"
+# The span the unfolded Done column shows, back from that time.
+WEEK = timedelta(days=7)
+
+
+def recent(view: dict) -> bool:
+    """Whether a done task's close is inside the week the unfolded Done column shows."""
+    return bool(view.get("closed")) and datetime.fromisoformat(view["closed"]) >= NOW - WEEK
 
 
 @dataclass(frozen=True)
@@ -109,14 +119,6 @@ def build(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, repos: int = 2, tasks
         _many(made[0], tasks)
     for index, repo in enumerate(made[1:], start=1):
         _seed_more(repo, index, seed, host, agents)
-    # The seed's closes land at the tracker's fixed NOW, which leaves the week the client's
-    # unfolded Done column shows — that window reads the browser's real clock — as the real days
-    # pass. Close them at the real now instead, before the refresh writes the page's snapshot.
-    recent = datetime.now(UTC).isoformat()
-    for repo in made:
-        for bead in repo.tracker.bd.beads.values():
-            if bead.get("closed_at"):
-                bead["closed_at"] = recent
     for repo in made:
         board.refresh(repo.project)
         registry.save_page(repo.key, str(board.page_path(repo.project)))

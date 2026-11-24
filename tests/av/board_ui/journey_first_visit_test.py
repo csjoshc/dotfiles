@@ -9,16 +9,14 @@ packages or the file skips.
 
 import http.client
 import json
-import time
 
 import pytest
 from avlib import acp, act, core, passkey, pulls, views
 from avlib.board import joined, stream
 from avlib.routes import board_api
-from browser_support import AGENT_BROWSER, make_fixtures, wait_for
+from board_waits import armed
+from browser_support import make_fixtures, wait_for
 from fake_acp import FakeAgent
-
-pytestmark = [pytest.mark.e2e, pytest.mark.skipif(not AGENT_BROWSER, reason="missing: agent-browser")]
 
 
 @pytest.fixture(autouse=True)
@@ -107,9 +105,6 @@ def _tip(page, button: str) -> str:
 
 
 HEAD = "5f2c1e0d9b8a7c6d5e4f3a2b1c0d9e8f7a6b5c4d"
-# How long a dialog's Confirm takes no press after its content shows (ConfirmDialog.jsx's GUARD):
-# a press inside it does nothing, so a test presses once it has passed.
-GUARD = 0.6
 # The passkey window, kept from opening: each one the page asks for is recorded with its address,
 # and is open until the test closes it.
 WINDOWS = (
@@ -335,14 +330,14 @@ def test_a_first_merge_registers_a_passkey_then_merges(board_at, seeded, gh):
     assert "none is registered" in _text(page, "confirm-merge-said")
     assert not _in_page(page, "confirm-merge-go")
 
-    time.sleep(GUARD + 0.2)
+    armed(page, "confirm-merge-register")
     page("click", "#confirm-merge-register")
     _use_passkey(page, registers=True)
     wait_for(lambda: _in_page(page, "confirm-merge-go"), "Confirm merge once a passkey is registered")
     assert passkey.registered() and _text(page, "confirm-merge-said") == "Passkey registered."
     assert _merges(seed) == []
 
-    time.sleep(GUARD + 0.2)
+    armed(page, "confirm-merge-go")
     page("click", "#confirm-merge-go")
     wait_for(lambda: len(_windows(page)) == 2, "the passkey window for the merge")
     _use_passkey(page)

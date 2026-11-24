@@ -5,16 +5,12 @@ The seeded board and the page come from this directory's conftest; agent-browser
 packages or the file skips."""
 
 import json
-import time
-from datetime import UTC, datetime, timedelta
 
-import pytest
+import board_seed
 from avlib import views
 from avlib.board import joined, stream
-from avlib.routes import board_api
-from browser_support import AGENT_BROWSER, wait_for
-
-pytestmark = [pytest.mark.e2e, pytest.mark.skipif(not AGENT_BROWSER, reason="missing: agent-browser")]
+from board_waits import settled
+from browser_support import wait_for
 
 
 def _js(page, script: str):
@@ -40,14 +36,6 @@ def _shown(page, tasks: list[dict]) -> list[str]:
     return sorted(found for found in drawn if found in known)
 
 
-WEEK = timedelta(days=board_api.DONE_DAYS)  # the Done column's window, as the server sends it
-
-
-def _recent(view: dict) -> bool:
-    """Whether a done task's close is inside the week the unfolded Done column shows."""
-    return bool(view.get("closed")) and datetime.fromisoformat(view["closed"]) >= datetime.now(UTC) - WEEK
-
-
 def _loaded(page, tasks: list[dict]) -> None:
     """Wait for a card for every task that draws one: Done starts folded — open each folded
     column head — and a column longer than the virtualising count draws only the cards in view,
@@ -58,7 +46,7 @@ def _loaded(page, tasks: list[dict]) -> None:
     want = sorted(
         f"card-{v['short']}"
         for v in tasks
-        if counts[v["column"]] <= 100 and (v["column"] != "done" or _recent(v))
+        if counts[v["column"]] <= 100 and (v["column"] != "done" or board_seed.recent(v))
     )
     firsts: dict[str, str] = {}
     for view in tasks:
@@ -106,7 +94,7 @@ def test_a_board_test_does_not_see_the_board_before_it(board_at, monkeypatch):
     wait_for(lambda: snapshots, "the stream to take its snapshot")
     wait_for(lambda: not _in_page(page, "board-loading"), "board.json to be answered")
     # The stream's snapshot is the last word: give its dispatch the time it takes, then look.
-    time.sleep(1)
+    settled(page)
     assert _cards_drawn(page) == []
 
 

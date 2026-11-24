@@ -7,16 +7,13 @@ packages or the file skips."""
 
 import json
 import re
-from datetime import UTC, datetime, timedelta
 
+import board_seed
 import pytest
 from avlib import board, core, deliver, views
 from avlib.board import joined
-from avlib.routes import board_api
 from avlib.routes.common import theme_path
-from browser_support import AGENT_BROWSER, wait_for
-
-pytestmark = [pytest.mark.e2e, pytest.mark.skipif(not AGENT_BROWSER, reason="missing: agent-browser")]
+from browser_support import wait_for
 
 # Every control of the header, in the order it is drawn: each a labelled icon with a tooltip.
 CONTROLS = (
@@ -85,14 +82,6 @@ def _all(kind: str, tasks: list[dict]) -> list[str]:
     return sorted(f"{kind}-{view['short']}" for view in tasks)
 
 
-WEEK = timedelta(days=board_api.DONE_DAYS)  # the Done column's window, as the server sends it
-
-
-def _recent(view: dict) -> bool:
-    """Whether a done task's close is inside the week the unfolded Done column shows."""
-    return bool(view.get("closed")) and datetime.fromisoformat(view["closed"]) >= datetime.now(UTC) - WEEK
-
-
 def _loaded(page, tasks: list[dict]) -> None:
     """Wait for a card for every task that draws one: Done starts folded — open each folded
     column head — and a column longer than the virtualising count draws only the cards in view,
@@ -103,7 +92,7 @@ def _loaded(page, tasks: list[dict]) -> None:
     want = sorted(
         f"card-{v['short']}"
         for v in tasks
-        if counts[v["column"]] <= 100 and (v["column"] != "done" or _recent(v))
+        if counts[v["column"]] <= 100 and (v["column"] != "done" or board_seed.recent(v))
     )
     firsts: dict[str, str] = {}
     for view in tasks:

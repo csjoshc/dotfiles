@@ -10,22 +10,17 @@ packages or the file skips.
 """
 
 import json
-import time
 from collections import Counter
-from datetime import UTC, datetime, timedelta
+from datetime import timedelta
 from types import SimpleNamespace
 
 import pytest
 from avlib import acp, act, board, views
 from avlib.board import joined, refresher, stream
 from avlib.routes import shell
-from browser_support import AGENT_BROWSER, drag, wait_for
+from board_waits import armed
+from browser_support import drag, wait_for
 from fake_acp import FakeAgent
-
-pytestmark = [pytest.mark.e2e, pytest.mark.skipif(not AGENT_BROWSER, reason="missing: agent-browser")]
-
-# How long a dialog's Confirm takes no press after it shows, in seconds: the dialog is read first.
-GUARD = 0.6
 
 
 class Gap(AssertionError):
@@ -183,15 +178,6 @@ def _looks(repo) -> None:
     """Have the server look at the repo's board again and publish what changed, as it does when an
     agent or a watcher tells it the board moved: one look at a time, behind any that still runs."""
     refresher.changed(repo.project)
-
-
-def _todays_clock(repo) -> None:
-    """Move an empty repo's tracker to the real time. The seed's tracker stands at a fixed day and
-    the page's Done column shows a week back from the browser's clock, so a task closed in a test
-    would leave that week as the real days pass. Only for a repo seeded with no task."""
-    bd = repo.tracker.bd
-    assert not bd.beads, "the tracker already holds tasks stamped at its fixed day"
-    bd.pass_time(seconds=(datetime.now(UTC) - bd.now).total_seconds())
 
 
 def _holds(fake, process) -> str:
@@ -412,7 +398,6 @@ def test_the_list_does_not_jump(board_at, seeded):
 def test_done_stays_unfolded(board_at, seeded):
     seed = seeded(repos=1, tasks=0)
     repo = seed.repos[0]
-    _todays_clock(repo)
     finishing, _other = (repo.tracker.bd.create(title) for title in ("Land the parser fix", "Review the docs"))
     board.refresh(repo.project)
     short = _view(finishing)["short"]
@@ -574,7 +559,7 @@ def test_an_open_dialog_keeps_what_it_showed(board_at, seeded, posts):
     drawer = _open(page, _view(bead)["short"])
     page("click", f"#{drawer}-action-cancel")
     wait_for(lambda: _in_page(page, "confirm-cancel-go"), "the dialog to list what a cancel does")
-    time.sleep(GUARD + 0.2)
+    armed(page, "confirm-cancel-go")
     shown = _text(page, "confirm-cancel")
     assert "Its agent is stopped." in shown and "Confirm cancel" in shown
     _mark(page, "#confirm-cancel")

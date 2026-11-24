@@ -8,14 +8,12 @@ the tests read.
 """
 
 import json
-import time
 
 import pytest
 from avlib import acp, act, pulls, views
 from avlib.board import joined, stream
-from browser_support import AGENT_BROWSER, wait_for
-
-pytestmark = [pytest.mark.e2e, pytest.mark.skipif(not AGENT_BROWSER, reason="missing: agent-browser")]
+from board_waits import armed
+from browser_support import wait_for
 
 
 @pytest.fixture(autouse=True)
@@ -88,11 +86,6 @@ def _tasks() -> list[dict]:
 
 def _view(bead: str) -> dict:
     return next(view for view in _tasks() if view["id"] == bead)
-
-
-# How long a permission card or a confirm takes no press after its content shows (the components'
-# own GUARD): a press inside it does nothing, so a test presses once it has passed.
-GUARD = 0.6
 
 
 def _press(page, key: str) -> str:
@@ -432,7 +425,7 @@ def test_a_permission_is_answered_with_keys(board_at, seeded):
     wait_for(lambda: _in_page(page, drawer), "the drawer")
     allow = f"{drawer}-action-allow"
     wait_for(lambda: _in_page(page, allow), "Allow once")
-    time.sleep(GUARD + 0.2)
+    armed(page, allow)
     _tab_to(page, allow)
     page("press", "Enter")
     wait_for(

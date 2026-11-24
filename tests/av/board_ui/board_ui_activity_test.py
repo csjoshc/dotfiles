@@ -7,14 +7,12 @@ packages or the file skips."""
 import json
 import re
 import threading
-import time
 
 import pytest
 from avlib import acp, kinds, views
 from avlib.board import joined, stream
-from browser_support import AGENT_BROWSER, wait_for
-
-pytestmark = [pytest.mark.e2e, pytest.mark.skipif(not AGENT_BROWSER, reason="missing: agent-browser")]
+from board_waits import settled
+from browser_support import wait_for
 
 
 @pytest.fixture(autouse=True)
@@ -344,7 +342,7 @@ def test_an_empty_reply_is_not_sent(board_at, seeded):
     area = _fill_reply(page, root, "   ")
     assert _js(page, f"document.querySelector({json.dumps(send)}).disabled") is True
     page("press", "Meta+Enter")
-    time.sleep(0.3)
+    settled(page)
     assert len(fake.prompts()) == before
     assert page("get", "value", area)["value"] == "   "
 
@@ -361,7 +359,7 @@ def test_a_reply_waits_for_an_ime(board_at, seeded):
         f"""document.querySelector({json.dumps(area)}).dispatchEvent(
           new KeyboardEvent("keydown", {{key: "Enter", metaKey: true, isComposing: true, bubbles: true, cancelable: true}}))""",
     )
-    time.sleep(0.3)
+    settled(page)
     assert len(fake.prompts()) == before
     assert page("get", "value", area)["value"] == "half composed"
 
@@ -582,7 +580,7 @@ def test_send_keeps_focus_while_pending(board_at, seeded):
     seen = len(fake.seen)
     page("press", "Enter")
     page("press", "Space")
-    time.sleep(0.4)
+    settled(page)
     assert fake.seen[seen:] == [], "a second press while the reply was out sent"
 
     fake.hold_new.set()
@@ -664,7 +662,7 @@ def test_a_key_code_229_sends_nothing(board_at, seeded):
         f"""document.querySelector({json.dumps(area)}).dispatchEvent(
           new KeyboardEvent("keydown", {{key: "Enter", keyCode: 229, which: 229, metaKey: true, bubbles: true, cancelable: true}}))""",
     )
-    time.sleep(0.3)
+    settled(page)
     assert len(fake.prompts()) == before
     assert page("get", "value", area)["value"] == "half composed"
 

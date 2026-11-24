@@ -9,19 +9,15 @@ packages or the file skips.
 import http.client
 import json
 import threading
-import time
 from types import SimpleNamespace
 
 import pytest
 from avlib import act, board, core, passkey, pulls, views
 from avlib.board import joined, stream
 from avlib.routes import shell
-from browser_support import AGENT_BROWSER, make_fixtures, wait_for
+from board_waits import armed, outlast, settled
+from browser_support import make_fixtures, wait_for
 
-pytestmark = [pytest.mark.e2e, pytest.mark.skipif(not AGENT_BROWSER, reason="missing: agent-browser")]
-
-# How long a dialog's Confirm takes no press after its content shows, in seconds.
-GUARD = 0.6
 HEAD = "5f2c1e0d9b8a7c6d5e4f3a2b1c0d9e8f7a6b5c4d"
 # The passkey window, kept from opening: each one the page asks for is recorded with its address,
 # and is open until the test closes it.
@@ -188,12 +184,6 @@ def _merges(seed) -> list[list[str]]:
     return [argv for argv in seed.host.ran if argv[:3] == ["gh", "pr", "merge"]]
 
 
-def _ready(page, confirm: str) -> None:
-    """Wait for a dialog's Confirm, then for as long as it takes no press."""
-    wait_for(lambda: _in_page(page, confirm), f"{confirm} to be offered")
-    time.sleep(GUARD + 0.2)
-
-
 # Cancel.
 
 
@@ -219,7 +209,7 @@ def test_cancel_lists_its_effects_before_confirm(board_at, seeded, posts):
     )
     assert covered, "the board behind the dialog still takes a press"
     # Reading is all that happened: nothing was posted that changes anything, and the task works on.
-    time.sleep(1)
+    settled(page)
     assert [body["bead"] for body in posts.made("/cancel-plan")] == [bead]
     assert posts.made("/act") == [] and _state(page, view["uid"]) == "working"
     assert seed.repos[0].tracker.bd.beads[bead]["status"] == "in_progress"
@@ -229,7 +219,7 @@ def test_confirm_cancel_cancels_once(board_at, seeded, posts):
     seed = seeded()
     bead, worktree = _dirty(seed)
     page, view, _ = _dialog(board_at, bead, "cancel")
-    _ready(page, "confirm-cancel-go")
+    armed(page, "confirm-cancel-go")
 
     page("click", "#confirm-cancel-go")
     wait_for(lambda: _state(page, view["uid"]) == "cancelled", "the task to show Cancelled")
@@ -254,11 +244,11 @@ def test_dismissing_runs_nothing(board_at, seeded, posts, gh):
     working, review = seed.task("working"), seed.task("in_review")
     for bead, verb, confirm in ((working, "cancel", "confirm-cancel-go"), (review, "merge", "confirm-merge-go")):
         page, view, _ = _dialog(board_at, bead, verb)
-        _ready(page, confirm)
+        armed(page, confirm)
         was = _state(page, view["uid"])
         page("press", "Escape")
         wait_for(lambda verb=verb, page=page: not _in_page(page, f"confirm-{verb}"), f"the {verb} dialog to close")
-        time.sleep(0.5)
+        settled(page)
         assert _state(page, view["uid"]) == was
     assert posts.made("/act") == [] and posts.made("/merge") == [] and posts.made("/register") == []
     assert _merges(seed) == [] and _windows(page) == []
@@ -283,10 +273,10 @@ def test_confirm_ignores_a_click_already_on_its_way(board_at, seeded, posts):
     page("click", f"#{button}")
     # The press found Confirm marked off and drawn so, and still a stop of the keyboard.
     assert wait_for(lambda: _js(page, "window.avClicked"), "the early click") == ["true", False, "dashed"]
-    time.sleep(1)
+    settled(page)
     assert posts.made("/act") == [] and _state(page, view["uid"]) == "working"
     assert _attr(page, "confirm-cancel-go", "aria-busy") is None
-    assert _attr(page, "confirm-cancel-go", "aria-disabled") is None, "the guard is over and Confirm still says it is off"
+    armed(page, "confirm-cancel-go")  # the guard ends, and Confirm stops saying it is off
 
     # The same button, pressed once the list has been there to read, cancels.
     page("click", "#confirm-cancel-go")
@@ -319,12 +309,12 @@ def test_the_safe_choice_has_focus_first(board_at, seeded, posts, gh):
         keep = f"confirm-{verb}-keep"
         wait_for(lambda keep=keep, page=page: _focused(page) == keep, f"the focus on {keep}")
         # It stays there when the Confirm arrives; Enter then presses the choice that runs nothing.
-        _ready(page, confirm)
+        armed(page, confirm)
         assert _focused(page) == keep
         page("press", "Enter")
         wait_for(lambda verb=verb, page=page: not _in_page(page, f"confirm-{verb}"), f"the {verb} dialog to close")
         assert _focused(page) == opener
-    time.sleep(0.5)
+    settled(page)
     assert posts.made("/act") == [] and posts.made("/merge") == [] and _windows(page) == []
 
 
@@ -334,7 +324,7 @@ def test_no_confirm_before_the_effects_show(board_at, seeded, posts, gh):
     posts.hold("/cancel-plan")
     page, _, _ = _dialog(board_at, seed.task("working"), "cancel")
     wait_for(lambda: posts.made("/cancel-plan"), "the read to reach the server")
-    time.sleep(0.5)
+    settled(page)
     assert "Reading" in _text(page, "confirm-cancel-said")
     assert _js(page, "document.querySelectorAll('#confirm-cancel button').length") == 1
     posts.release()
@@ -354,22 +344,22 @@ def test_a_double_confirm_posts_once(board_at, seeded, posts, gh):
     _owner()
     twice = "(() => {{ const el = document.getElementById('{0}'); el.click(); el.click(); return 1; }})()"
     page, view, _ = _dialog(board_at, seed.task("working"), "cancel")
-    _ready(page, "confirm-cancel-go")
+    armed(page, "confirm-cancel-go")
     posts.hold("/act")
     _js(page, twice.format("confirm-cancel-go"))
     wait_for(lambda: posts.made("/act"), "the Confirm to reach the server")
     # Pending, it says so in words and keeps the focus a press gave it.
     assert _attr(page, "confirm-cancel-go", "aria-busy") == "true" and _text(page, "confirm-cancel-go") == "Cancelling…"
-    time.sleep(0.5)
+    settled(page)
     posts.release()
     wait_for(lambda: _state(page, view["uid"]) == "cancelled", "the task to show Cancelled")
     assert len(posts.made("/act")) == 1
 
     page, view, _ = _dialog(board_at, seed.task("in_review"), "merge")
-    _ready(page, "confirm-merge-go")
+    armed(page, "confirm-merge-go")
     _js(page, twice.format("confirm-merge-go"))
     wait_for(lambda: _windows(page), "the passkey window")
-    time.sleep(0.5)
+    settled(page)
     assert len(_windows(page)) == 1, "two presses opened two passkey windows"
     _use_passkey(page)
     wait_for(lambda: _state(page, view["uid"]) == "done", "the task to show Done")
@@ -384,7 +374,7 @@ def test_merge_needs_confirm_and_passkey(board_at, seeded, posts, gh):
     _owner()
     bead = seed.task("in_review")
     page, view, _ = _dialog(board_at, bead, "merge")
-    _ready(page, "confirm-merge-go")
+    armed(page, "confirm-merge-go")
     # The dialog alone merges nothing, and neither does its Confirm: the passkey is still to come.
     assert posts.made("/merge") == [] and _windows(page) == []
     page("click", "#confirm-merge-go")
@@ -392,7 +382,7 @@ def test_merge_needs_confirm_and_passkey(board_at, seeded, posts, gh):
     assert window["address"].startswith(f"http://localhost:{core.page_port()}/passkey/")
     wait_for(lambda: "passkey" in _text(page, "confirm-merge-said"), "the dialog to ask for the passkey")
     assert _attr(page, "confirm-merge-go", "aria-busy") == "true"
-    time.sleep(0.5)
+    settled(page)
     assert posts.made("/merge") == [] and _merges(seed) == [] and _state(page, view["uid"]) == "in_review"
 
     _use_passkey(page)
@@ -422,7 +412,7 @@ def test_registering_a_passkey_then_offers_confirm(board_at, seeded, posts, gh):
     seed = seeded()
     bead = seed.task("in_review")
     page, view, _ = _dialog(board_at, bead, "merge")
-    _ready(page, "confirm-merge-register")
+    armed(page, "confirm-merge-register")
     assert not passkey.registered()
 
     page("click", "#confirm-merge-register")
@@ -433,7 +423,7 @@ def test_registering_a_passkey_then_offers_confirm(board_at, seeded, posts, gh):
     assert posts.made("/merge") == [] and _merges(seed) == []
 
     # And that Confirm, with the passkey just registered, merges.
-    time.sleep(GUARD + 0.2)
+    armed(page, "confirm-merge-go")
     page("click", "#confirm-merge-go")
     wait_for(lambda: len(_windows(page)) == 2, "the passkey window for the merge")
     _use_passkey(page)
@@ -467,7 +457,7 @@ def test_a_refused_merge_says_why_in_place(board_at, seeded, posts, gh):
     seed = seeded()
     _owner()
     page, view, _ = _dialog(board_at, seed.task("in_review"), "merge")
-    _ready(page, "confirm-merge-go")
+    armed(page, "confirm-merge-go")
     # The pull stops being mergeable between the dialog's read and its Confirm.
     gh["mergeable"] = "CONFLICTING"
 
@@ -489,7 +479,7 @@ def test_a_closed_passkey_window_merges_nothing(board_at, seeded, posts, gh):
     seed = seeded()
     _owner()
     page, view, _ = _dialog(board_at, seed.task("in_review"), "merge")
-    _ready(page, "confirm-merge-go")
+    armed(page, "confirm-merge-go")
     page("click", "#confirm-merge-go")
     wait_for(lambda: _windows(page), "the passkey window")
 
@@ -516,7 +506,7 @@ def test_a_refused_check_is_not_an_answer(board_at, seeded, posts, gh):
     seed = seeded()
     _owner()
     page, view, _ = _dialog(board_at, seed.task("in_review"), "merge")
-    _ready(page, "confirm-merge-go")
+    armed(page, "confirm-merge-go")
     posts.refuse("/register", "the board is too busy to wait on a passkey")
 
     def waits() -> None:
@@ -529,7 +519,7 @@ def test_a_refused_check_is_not_an_answer(board_at, seeded, posts, gh):
 
     page("click", "#confirm-merge-go")
     wait_for(lambda: posts.made("/register"), "the dialog to ask whether the window answered")
-    time.sleep(1.5)
+    settled(page)
     waits()
 
     # The owner closes the window. The dialog asks once more, is refused again, and says so.
@@ -541,12 +531,11 @@ def test_a_refused_check_is_not_an_answer(board_at, seeded, posts, gh):
     assert len(posts.made("/register")) == 2 and posts.made("/merge") == [] and _merges(seed) == []
 
     # The pull request was read again: Confirm merge asks for the passkey over a new challenge.
-    wait_for(lambda: _attr(page, "confirm-merge-go", "aria-busy") is None, "Confirm merge to be offered again")
-    time.sleep(GUARD + 0.2)
+    armed(page, "confirm-merge-go")
     page("click", "#confirm-merge-go")
     wait_for(lambda: len(_windows(page)) == 2, "the passkey window for the new challenge")
     wait_for(lambda: len(posts.made("/register")) == 3, "the dialog to ask about the new window")
-    time.sleep(1)
+    settled(page)
     waits()
     # The window answers and closes, and now the question gets through: one merge.
     posts.allow("/register")
@@ -560,7 +549,7 @@ def test_a_passkey_that_runs_out_merges_nothing(board_at, seeded, posts, gh):
     seed = seeded()
     _owner()
     page, view, _ = _dialog(board_at, seed.task("in_review"), "merge")
-    _ready(page, "confirm-merge-go")
+    armed(page, "confirm-merge-go")
     page("click", "#confirm-merge-go")
     [window] = wait_for(lambda: _windows(page), "the passkey window")
     _js(page, "window.opened.at(-1).close(); 1")
@@ -574,8 +563,7 @@ def test_a_passkey_that_runs_out_merges_nothing(board_at, seeded, posts, gh):
     wait_for(lambda: "its time ran out" in _text(page, "confirm-merge-said"), "the dialog to say the time ran out")
     assert posts.made("/merge") == [] and _merges(seed) == [] and _state(page, view["uid"]) == "in_review"
     # The pull request was read again: Confirm merge now asks for a passkey over a new challenge.
-    wait_for(lambda: _attr(page, "confirm-merge-go", "aria-busy") is None, "Confirm merge to be offered again")
-    time.sleep(GUARD + 0.2)
+    armed(page, "confirm-merge-go")
     page("click", "#confirm-merge-go")
     wait_for(lambda: len(_windows(page)) == 2, "the passkey window for the new challenge")
     assert _windows(page)[1]["address"] != window["address"]
@@ -598,9 +586,9 @@ def test_merge_is_off_with_the_passkeys_reason(board_at, seeded, posts, gh, monk
     assert _attr(page, "confirm-merge-go", "aria-describedby") == "confirm-merge-said"
     # Off, it still takes the keyboard's focus, and a press of it opens no window and posts nothing.
     assert _js(page, "document.getElementById('confirm-merge-go').disabled") is False
-    time.sleep(GUARD + 0.2)
+    outlast(page)
     page("click", "#confirm-merge-go")
-    time.sleep(0.5)
+    settled(page)
     assert _windows(page) == [] and posts.made("/merge") == [] and posts.made("/register") == []
 
 
@@ -612,7 +600,7 @@ def test_tab_stays_inside_the_dialog(board_at, seeded, posts):
     behind it; Esc closes it and the focus is back on the button that opened it."""
     seed = seeded()
     page, _, opener = _dialog(board_at, seed.task("working"), "cancel")
-    _ready(page, "confirm-cancel-go")
+    armed(page, "confirm-cancel-go")
     inside = ["confirm-cancel-keep", "confirm-cancel-go"]
     for key in ("Tab", "Shift+Tab"):
         stops = []
@@ -725,7 +713,7 @@ def test_every_text_keeps_its_contrast(board_at, seeded, posts, gh, monkeypatch)
             low.extend(f"{theme} {state} {name} {ratio:.2f}" for name, ratio in found if ratio < 4.5)
 
     page, _, _ = _dialog(board_at, seed.task("working"), "cancel")
-    _ready(page, "confirm-cancel-go")
+    armed(page, "confirm-cancel-go")
     measure(page, "cancel", 9)
     posts.refuse("/act", "the task moved on")
     page("click", "#confirm-cancel-go")
@@ -733,7 +721,7 @@ def test_every_text_keeps_its_contrast(board_at, seeded, posts, gh, monkeypatch)
     measure(page, "refused", 7)
 
     page, _, _ = _dialog(board_at, seed.task("in_review"), "merge")
-    _ready(page, "confirm-merge-go")
+    armed(page, "confirm-merge-go")
     measure(page, "merge", 14)
     page("click", "#confirm-merge-go")
     wait_for(lambda: _attr(page, "confirm-merge-go", "aria-busy") == "true", "the Confirm to wait")

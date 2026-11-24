@@ -7,15 +7,12 @@ packages or the file skips."""
 
 import json
 import re
-from datetime import UTC, datetime, timedelta
 
+import board_seed
 import pytest
 from avlib import act, views
 from avlib.board import joined, stream
-from avlib.routes import board_api
-from browser_support import AGENT_BROWSER, wait_for
-
-pytestmark = [pytest.mark.e2e, pytest.mark.skipif(not AGENT_BROWSER, reason="missing: agent-browser")]
+from browser_support import wait_for
 
 # The sizes the presses and marks keep (skills/ui/references/technical-standards.md): what is
 # pressed is 44 px, 8 px stands between neighbours, an (i) mark is 24 px.
@@ -72,14 +69,6 @@ def _measured(page, selector: str) -> dict:
     return box
 
 
-WEEK = timedelta(days=board_api.DONE_DAYS)  # the Done column's window, as the server sends it
-
-
-def _recent(view: dict) -> bool:
-    """Whether a done task's close is inside the week the unfolded Done column shows."""
-    return bool(view.get("closed")) and datetime.fromisoformat(view["closed"]) >= datetime.now(UTC) - WEEK
-
-
 def _loaded(page, tasks: list[dict]) -> None:
     """Wait for a card for every task that draws one: Done starts folded — open each folded head."""
     counts: dict[str, int] = {}
@@ -88,7 +77,7 @@ def _loaded(page, tasks: list[dict]) -> None:
     want = sorted(
         f"card-{v['short']}"
         for v in tasks
-        if counts[v["column"]] <= 100 and (v["column"] != "done" or _recent(v))
+        if counts[v["column"]] <= 100 and (v["column"] != "done" or board_seed.recent(v))
     )
 
     def ready() -> bool:

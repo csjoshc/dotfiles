@@ -11,9 +11,7 @@ import http.client
 import json
 import shutil
 import threading
-import time
 from collections import Counter
-from datetime import UTC, datetime
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -21,12 +19,10 @@ import pytest
 from avlib import acp, act, board, core, passkey, pulls, views
 from avlib.board import joined, stream
 from avlib.routes import board_api, shell
-from browser_support import AGENT_BROWSER, make_fixtures, wait_for
+from board_waits import armed
+from browser_support import make_fixtures, wait_for
 from fake_acp import FakeAgent
 
-pytestmark = [pytest.mark.e2e, pytest.mark.skipif(not AGENT_BROWSER, reason="missing: agent-browser")]
-
-GUARD = 0.6
 HEAD = "5f2c1e0d9b8a7c6d5e4f3a2b1c0d9e8f7a6b5c4d"
 COLUMNS = board_api.rules()["columns"]
 WINDOWS = (
@@ -180,12 +176,6 @@ def _watched(repo) -> None:
     stream.watched(repo.project)
 
 
-def _todays_clock(repo) -> None:
-    bd = repo.tracker.bd
-    assert not bd.beads, "the tracker already holds tasks stamped at its fixed day"
-    bd.pass_time(seconds=(datetime.now(UTC) - bd.now).total_seconds())
-
-
 def _gh_shows(seed, monkeypatch) -> None:
     def view(project, number):
         [pull] = [pull for pull in seed.host.pulls if pull["number"] == number]
@@ -201,11 +191,6 @@ def _owner() -> None:
 
 def _merges(seed) -> list[list[str]]:
     return [argv for argv in seed.host.ran if argv[:3] == ["gh", "pr", "merge"]]
-
-
-def _read(page, element_id: str) -> None:
-    wait_for(lambda: _in_page(page, element_id), f"{element_id} to be offered")
-    time.sleep(GUARD + 0.2)
 
 
 def _use_passkey(page) -> None:
@@ -334,7 +319,6 @@ def _plans(gate: threading.Event):
 def test_two_tasks_cross_the_board_together(board_at, seeded, posts, page, monkeypatch, subtests):
     seed = seeded(repos=1, tasks=0)
     repo = seed.repos[0]
-    _todays_clock(repo)
     _owner()
     _gh_shows(seed, monkeypatch)
 
@@ -426,7 +410,7 @@ def test_two_tasks_cross_the_board_together(board_at, seeded, posts, page, monke
     with subtests.test("it is merged"):
         wait_for(lambda: _in_page(page, f"{drawer_a}-action-merge"), "Merge to be offered")
         page("click", f"#{drawer_a}-action-merge")
-        _read(page, "confirm-merge-go")
+        armed(page, "confirm-merge-go")
         page("click", "#confirm-merge-go")
         _use_passkey(page)
         _moves(page, view_a["short"], "done", "done")
