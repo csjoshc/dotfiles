@@ -189,8 +189,9 @@ SPECS: dict[str, Spec] = {
     "shell GET /client/": Spec("doc", rest="shell.js"),
     "shell GET /board.json": Spec("hub", others=_NOT_THE_BOARD),
     "shell GET /task.json": Spec("hub", query={"repo": "@key", "bead": "@ready"}, others=_NOT_THE_BOARD),
-    "shell GET /web": Spec("hub", rest="/assets/main.js", others=_NOT_THE_BOARD),
-    # The files the riddle layout's entry loads, on a page that is not the board's.
+    # The files of the built client a page loads, whichever page it is: the board's on the one board,
+    # the riddle layout's on a note's page.
+    "shell GET /web": Spec("doc", rest="/assets/main.js"),
     "shell GET /web/": Spec("doc", rest="assets/riddle.js"),
     "shell GET /source": Spec("doc", others={page: 404 for page in _NOT_A_DOC}),
     "shell POST /save": Spec(
