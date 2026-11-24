@@ -54,9 +54,7 @@ describe("the graph's layout", () => {
     }
   });
 
-  // Known limit: the server's board.layers is the authority and counts parent-child edges too, but a
-  // task view carries no layer yet (views.task_view), so the layout still walks `needs` alone.
-  it.fails("places each task at the layer the server sent, an epic's child after its epic", () => {
+  it("places each task at the layer the server sent, an epic's child after its epic", () => {
     const epic = { ...task("e"), layer: 0 };
     const child = { ...task("c"), layer: 1 };
     expect(placed(layout([epic, child]).nodes)["r/c"].layer).toBe(1);
