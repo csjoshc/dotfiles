@@ -89,6 +89,22 @@ def test_an_unbuilt_client_says_how_to_build_it(servers: int, tmp_path: Path, mo
     assert body.decode() == "The board's client is not built: run dt up av-runtime"
 
 
+@pytest.mark.parametrize(
+    "manifest",
+    ["[1]", '{"src/main.jsx": {"file": "a.js", "css": [1]}}', '{"src/main.jsx": {"file": "a.js", "css": "a.css"}}',
+     '{"src/main.jsx": {"file": "\\ud800"}}', '{"src/main.jsx": ', "[" * 100000],
+    ids=["a list", "a css name that is no text", "css that is no list", "half a character", "cut short", "too deep"],
+)
+def test_a_manifest_no_build_writes_is_a_client_not_built(servers: int, tmp_path: Path, monkeypatch, manifest: str):
+    """The manifest is a file anyone can edit: one the page's tags cannot be made of is no build."""
+    dist = _dist(tmp_path)
+    (dist / ".vite" / "manifest.json").write_text(manifest)
+    monkeypatch.setenv("AV_WEB_DIST", str(dist))
+    signed = _board_page(servers)
+    status, _, body = _get(signed, f"/p/{signed}/")
+    assert (status, body.decode()) == (503, "The board's client is not built: run dt up av-runtime")
+
+
 def test_the_web_route_serves_only_the_dist(servers: int, tmp_path: Path, monkeypatch):
     dist = _dist(tmp_path)
     monkeypatch.setenv("AV_WEB_DIST", str(dist))
