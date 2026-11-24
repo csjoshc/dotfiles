@@ -43,6 +43,11 @@ def test_a_note_is_a_riddle_note_by_its_front_matter_key():
         assert setup.read(note) is None, what
 
 
+def test_a_note_that_is_not_utf8_text_is_no_riddle_note():
+    # Every act refuses such a note, so no page lays it out as one and no delivery asks for a thought on it.
+    assert setup.is_riddle(b"---\nriddle:\n  goal: caf\xe9\n---\n") is False
+
+
 def test_read_gives_the_values_and_the_front_matter():
     front = (
         "---\n"

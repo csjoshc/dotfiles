@@ -192,8 +192,7 @@ def _is_riddle_note(subject: str) -> bool:
         return False
     try:
         raw = Path(read.path).read_bytes()
-        raw.decode()
-    except (OSError, UnicodeDecodeError):
+    except OSError:
         return False
     return setup.is_riddle(raw)
 
