@@ -25,7 +25,7 @@ import attach_mac_test as mac_test
 import attach_wsl_test as wsl_test
 import pytest
 from attach_cli_test import helper, logged, make_desk
-from attach_support import IDENTITY, SESSION, SESSION_LINK, changed
+from attach_support import IDENTITY, SESSION, SESSION_LINK, changed, session_link
 from attachlib import launchers, wsl
 from avlib import attach
 
@@ -260,8 +260,8 @@ def test_a_resolved_folder_is_held_to_the_parsers_rule(tmp_path, monkeypatch, ca
         (task / ".git").mkdir(parents=True)
         for name, there in ((f"plain-{count}", plain), (f"task-{count}", task)):
             (tmp_path / name).symlink_to(there)
-            link = attach.link(IDENTITY, tmp_path / name, "codex", SESSION)
-            assert isinstance(link, str) and isinstance(attach.parse(link), attach.Attach), link
+            link = session_link(IDENTITY, tmp_path / name, "codex", SESSION)
+            assert isinstance(attach.parse(link), attach.Attach), link
             # Opened by a handler, then pasted in a terminal: refused both ways, in the parser's words.
             for terminal, argv in ((False, ["--window", link]), (True, [link])):
                 desk.terminal = terminal

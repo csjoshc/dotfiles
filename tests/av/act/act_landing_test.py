@@ -42,25 +42,21 @@ def after_merge(project: Path, primary: Path, branch: str = "main") -> list[tupl
 
 
 def test_the_pull_a_task_tracks_is_read_from_gh(repo: Repo):
-    assert act.pull_of(repo.project, repo.task) == {
-        "repo": "o/r",
-        "base": "main",
-        "number": 7,
-        "title": "Add the thing",
-        "state": "open",
-        "mergeable": "MERGEABLE",
-        "head": HEAD,
-    }
+    plan = act.merge_plan(repo.project, repo.task)
+    step = plan.pop("passkey")
+    assert plan == {"repo": "o/r", "base": "main", "number": 7, "title": "Add the thing", "state": "open"}
+    # The challenge a Confirm's window answers is bound to the pull's repo, number and head.
+    assert passkey.bound(step["ticket"]) == ("merge", ("o/r", 7, HEAD))
     assert repo.reads == [7] and repo.calls == []
     # A pull gh cannot read is said, and so is a task that tracks none; neither runs anything.
     repo.pull = None
     with pytest.raises(act.Refused, match="gh could not read pull request #7"):
-        act.pull_of(repo.project, repo.task)
+        act.merge_plan(repo.project, repo.task)
     plain = repo.bd.create("no pull")
     with pytest.raises(act.Refused, match="tracks no pull request"):
-        act.pull_of(repo.project, plain)
+        act.merge_plan(repo.project, plain)
     with pytest.raises(act.Refused, match="holds no such bead"):
-        act.pull_of(repo.project, repo.task[:-1])
+        act.merge_plan(repo.project, repo.task[:-1])
     assert repo.reads == [7, 7] and repo.calls == []
 
 
@@ -456,7 +452,7 @@ def pushed_deletes(host: Host) -> list[list[str]]:
 def test_a_task_merges_the_pull_its_branch_has(tracker: Tracker, host: Host, monkeypatch: pytest.MonkeyPatch):
     bead = opened(tracker, host, monkeypatch)
     assert "external_ref" not in tracker.bd.beads[bead]
-    assert act.pull_of(tracker.project, bead)["number"] == 7
+    assert act.merge_plan(tracker.project, bead)["number"] == 7
 
     answer = act.merge(tracker.project, bead, 7, owners_passkey())
 

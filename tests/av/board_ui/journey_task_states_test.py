@@ -411,7 +411,7 @@ def test_a_handed_off_task_stays_in_working(board_at, seeded, posts):
     # The hand-off cuts a turn still running; the fake codex row's resume takes no prompt word.
     assert _js(page, "window.avCopied") == f"(cd '{run['av_worktree']}' && codex resume {run['av_session']})"
     assert posts.routes() == {"/act": 1} and posts.verbs() == ["terminal"] and run["av_terminal"] == "cut"
-    assert not acp.holds(run["av_session"]) and seed.host.rex == []
+    assert not acp.holds(run["av_session"])
 
     said = _tip(page, f"{drawer}-action-resume")
     if "quit it in the terminal first" not in said:

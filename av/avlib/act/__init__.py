@@ -26,7 +26,7 @@ press the state does not offer is refused with the state named, so a stale page 
   Handed to a terminal until Resume takes it back. A Reply reaches the TUI through the harness's own
   delivery (deliver, harness.py), since no agent of the server holds the session. Where the row has no
   resume command, a press is refused with the reason the board shows (board.no_terminal). No terminal
-  tab is opened: terminal.py is kept for a later button.
+  tab is opened.
 - Stop ends the agent; the task shows Stopped. Resume continues its session in its harness, the
   worktree brought back from its branch when it was removed; when the conversation cannot be
   continued a fresh agent is briefed from the task's notes and its changes, and the answer says so.
@@ -67,7 +67,7 @@ from avlib.act import autocontinue, behind, hooks, owed, plans, review, sent, ta
 from avlib.act.cancelling import cancel, cancel_plan, reopen
 from avlib.act.handoff import COPIED, hand_off
 from avlib.act.hooks import settle
-from avlib.act.landing import MERGE_TIMEOUT, fast_forward, merge, pull_of
+from avlib.act.landing import MERGE_TIMEOUT, fast_forward, merge, merge_plan, register_passkey
 from avlib.act.lifecycle import (
     HEARTBEAT,
     RESUME_TEXT,
@@ -122,8 +122,9 @@ __all__ = [
     "create_plan",
     "fast_forward",
     "merge",
-    "pull_of",
+    "merge_plan",
     "reattach",
+    "register_passkey",
     "reply",
     "settle",
     "start_plan",

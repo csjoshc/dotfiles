@@ -17,19 +17,17 @@ from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
-from avlib import act, content, core, deliver, pages, passkey, registry, render, subjects
+from avlib import content, core, deliver, pages, passkey, registry, render, subjects
 from avlib.board import stream
-from avlib.routes import board_api, board_repos, board_web, common, doc_edit, riddle, riddle_web
-from avlib.routes.board_posts import (
-    _changes,
-    _create,
-    _create_plan,
-    _merge,
-    _plan,
-    _pull,
-    _register,
-    _reply,
-    _step,
+from avlib.routes import (
+    board_api,
+    board_posts,
+    board_repos,
+    board_web,
+    common,
+    doc_edit,
+    riddle,
+    riddle_web,
 )
 from avlib.routes.common import (
     MIME,
@@ -43,18 +41,10 @@ from avlib.routes.common import (
 )
 
 # What a page's shell posts besides a request, by route: each reads the page's row and the post's body.
+# A board's posts are board_posts'.
 _POSTS: dict[str, Callable[[str, dict[str, Any]], dict[str, Any]]] = {
-    "/act": _step,
-    "/cancel-plan": lambda row, body: _plan(row, body, act.cancel_plan),
-    "/create": _create,
-    "/create-plan": _create_plan,
-    "/diff": _changes,
-    "/merge": _merge,
-    "/pull": _pull,
-    "/register": _register,
-    "/reply": _reply,
+    **board_posts.POSTS,
     "/save": doc_edit.save,
-    "/start-plan": lambda row, body: _plan(row, body, act.start_plan),
     "/theme": lambda row, body: _choose(body),
     "/thought": riddle.press,
     "/turn": riddle.turn,
@@ -76,7 +66,8 @@ def _filed(subject: str, body: dict[str, Any]) -> dict[str, Any]:
     riddle.no_call(body["requests"] if isinstance(body.get("requests"), list) else [body])
     if "requests" in body:
         return deliver.submit_requests(subject, body["requests"])
-    return deliver.submit_request(subject, body["kind"], body["text"], body.get("args"), body.get("replyTo"))
+    # Read with get: the kinds registry refuses a missing kind or text in words, before anything is filed.
+    return deliver.submit_request(subject, body.get("kind", ""), body.get("text", ""), body.get("args"), body.get("replyTo"))
 
 
 # The files a page loads its clients from, by the first part of their route: the plain client's are served
@@ -228,13 +219,11 @@ class Page(_Handler):
             address = _frame_address(signed, at)
             return self._html(pages.framed_page(subjects.shown(subject), address, signed, chat, app=True, theme=theme()))
         path = Path(subject.path)
-        try:
-            if render.kind_of(path) == "doc":
-                return self._doc(path, signed, chat, rest)
-            address = _frame_address(signed, f"/{urllib.parse.quote(path.name)}")
-            return self._html(pages.framed_page(path.name, address, signed, chat, theme=theme()))
-        except (OSError, RuntimeError, ValueError) as e:
-            return self._reject(500, str(e))
+        # A file that cannot be read or rendered is av's failure: the shared handler logs it and answers 500.
+        if render.kind_of(path) == "doc":
+            return self._doc(path, signed, chat, rest)
+        address = _frame_address(signed, f"/{urllib.parse.quote(path.name)}")
+        return self._html(pages.framed_page(path.name, address, signed, chat, theme=theme()))
 
     def _source(self, row: str) -> None:
         """GET /source: a markdown doc's text and revision, for its page's own shell alone. A GET to its own
@@ -273,8 +262,6 @@ class Page(_Handler):
             answer = riddle.get(row, rest, urllib.parse.urlparse(self.path).query)
         except ValueError as e:
             return self._reject(400, str(e))
-        except (OSError, RuntimeError) as e:
-            return self._reject(500, str(e))
         if answer is None:
             return self._reject(404, "not found")
         status, headers, body = answer
@@ -319,7 +306,7 @@ class Page(_Handler):
             self.send_header("Content-Type", "application/json")
             self.end_headers()
             self.wfile.write(json.dumps(result).encode())
-        except (KeyError, ValueError) as e:
+        except ValueError as e:  # a refusal, in av's words; anything else is the shared handler's 500
             return self._reject(400, str(e))
 
     def _sse(self, signed: str, subject: str) -> None:

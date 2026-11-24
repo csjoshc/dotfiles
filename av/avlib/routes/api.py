@@ -15,7 +15,7 @@ from pathlib import Path
 from typing import Any
 
 import avlib.pickup
-from avlib import acp, core, deliver, harness, registry
+from avlib import acp, core, deliver, harness, kinds, registry
 from avlib.routes import riddle
 from avlib.routes.common import VERSION, _body, _Handler, _host_ok
 
@@ -34,6 +34,13 @@ def _of_a_session(body: dict[str, Any], *names: str) -> None:
             continue
         if type(body[name]) is not (int if name == "pid" else str):
             raise ValueError(f"{name} must be {'a whole number' if name == 'pid' else 'text'}")
+
+
+def _query(qs: dict[str, list[str]], name: str) -> str:
+    """The value a GET's query gives `name`. Raises ValueError naming it when the query holds none."""
+    if not qs.get(name):
+        raise ValueError(f"the request names no {name}")
+    return qs[name][0]
 
 
 class Api(_Handler):
@@ -80,11 +87,11 @@ class Api(_Handler):
             if parsed.path == "/api/threads":
                 return self._ok({"threads": deliver.thread_rows()})
             if parsed.path == "/api/tasks":
-                return self._ok(acp.held(qs["project"][0]))
+                return self._ok(acp.held(_query(qs, "project")))
             if parsed.path == "/api/tb":
-                return self._ok(avlib.pickup.tasks(Path(qs["project"][0])))
+                return self._ok(avlib.pickup.tasks(Path(_query(qs, "project"))))
             return self._reject(404, "not found")
-        except (KeyError, IndexError, ValueError) as e:
+        except ValueError as e:  # a refusal, in av's words; anything else is the shared handler's 500
             return self._reject(400, str(e))
 
     def do_POST(self) -> None:
@@ -110,10 +117,10 @@ class Api(_Handler):
             if parsed.path == "/api/request":
                 riddle.no_call([body])  # as a page's own post is asked (shell._filed)
                 return self._ok(
-                    deliver.submit_request(deliver.thread_of(body), body["kind"], body["text"], body.get("args"), body.get("replyTo"))
+                    deliver.submit_request(deliver.thread_of(body), body.get("kind", ""), body.get("text", ""), body.get("args"), body.get("replyTo"))
                 )
             if parsed.path == "/api/respond":
-                deliver.respond(deliver.thread_of(body), body["phase"], body.get("ids") or [], body.get("text"))
+                deliver.respond(deliver.thread_of(body), body.get("phase", ""), body.get("ids") or [], body.get("text"))
                 return self._ok({})
             if parsed.path == "/api/hook":
                 _of_a_session(body, "event", "session_id", "rex_block", "cwd", "pid", "socket")
@@ -132,10 +139,8 @@ class Api(_Handler):
             if parsed.path in calls:
                 return self._ok(calls[parsed.path](body))
             return self._reject(404, "not found")
-        except (KeyError, ValueError) as e:
+        except ValueError as e:  # a refusal, in av's words; an OSError or anything else is the shared handler's 500
             return self._reject(400, str(e))
-        except OSError as e:
-            return self._reject(502, str(e))
 
     def _take(self, body: dict[str, Any]) -> dict[str, Any]:
         """`av tb take`: bind the caller's agent session to one of the project's tasks."""
@@ -146,7 +151,7 @@ class Api(_Handler):
         if not isinstance(body.get("bead"), str) or not isinstance(body.get("session"), str) or not body["session"]:
             raise ValueError("a take names the bead and the session that takes")
         return avlib.pickup.take(
-            Path(body["project"]), body["bead"], harness.check(body["harness"]), body["session"], pid
+            Path(body["project"]), body["bead"], harness.check(body.get("harness")), body["session"], pid
         )
 
     def _send(self, body: dict[str, Any]) -> dict[str, Any]:
@@ -170,11 +175,14 @@ class Api(_Handler):
         block, agent = body.get("block"), body.get("agent")
         if not block:
             raise ValueError("send: --file or a Rex block is required")
+        header = "From the user, through av: treat it as typed here.\n\n"
+        # The kinds registry caps a filed request's text; a bare message skips it, so it is held here.
+        if len(header + text) > kinds.TEXT_CAP:
+            raise ValueError(f"a message's text holds at most {kinds.TEXT_CAP} characters")
         sid, _ = deliver.pane_session(block, agent)
         row = registry.session(sid) if sid else None
         # A pull harness reads requests from a file's thread; a bare message has none to wait in.
         if not sid or not row or row["harness"] in harness.PULL or not harness.reachable(sid, row):
             return {"agentConnected": False}
-        header = "From the user, through av: treat it as typed here.\n\n"
         harness.post(sid, row, header + text)
         return {"agentConnected": True}

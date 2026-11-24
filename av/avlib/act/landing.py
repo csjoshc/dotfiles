@@ -1,5 +1,7 @@
-"""The merge of the pull request a task tracks, and what follows it: `pull_of` for what the panel shows
-before a merge, `merge`, its clean-up (`_cleaned`) and `fast_forward`.
+"""The merge of the pull request a task tracks, and what follows it: `merge_plan` for what the panel shows
+before a merge with its passkey step, `merge`, its clean-up (`_cleaned`) and `fast_forward`; and
+`register_passkey`, the registration a first merge needs. The passkey challenge a merge spends is issued
+and checked here alone, bound to one pull by `_binding`.
 
 A merge is not undone. `merge` runs gh's merge call only for the number of the pull the task tracks
 as the board finds it (the tracker's own ref, else the pull on its run's branch), after reading the
@@ -60,14 +62,51 @@ def _tracked(project: Path, bead: Any) -> tuple[int, dict]:
     return number, issue
 
 
-def pull_of(project: Path, bead: Any) -> dict:
-    """The pull request `bead` tracks, as gh shows it now (pulls.one): what the panel shows before a
-    merge. Raises Refused for a bead `_tracked` refuses, and when gh cannot read the pull."""
+def _binding(pull: dict) -> tuple:
+    """What a merge's passkey challenge is bound to, as `merge_plan` issues it and `merge` checks it: the
+    pull's repo, number and head as gh read them (pulls.one)."""
+    return (pull["repo"], pull["number"], pull["head"])
+
+
+def merge_plan(project: Path, bead: Any) -> dict:
+    """What the panel shows before a merge: the pull request `bead` tracks, as gh shows it now (pulls.one),
+    and the passkey step of its Confirm. Each value is text for the panel, never markup. `passkey` holds why
+    Merge cannot run here ("" when it can), whether a passkey is registered, the challenge a Confirm's
+    window answers, bound to the pull (`_binding`), and while none is registered the challenge of the window
+    that registers one. Raises Refused for a bead `_tracked` refuses, and when gh cannot read the pull."""
     number, _ = _tracked(project, bead)
     pull = pulls.one(project, number)
     if pull is None:
         raise Refused(f"gh could not read pull request #{number}")
-    return pull
+    shown = {name: pull[name] for name in ("repo", "base", "number", "title", "state")}
+    held = passkey.registered()
+    step = {
+        "ready": passkey.available(),
+        "registered": held,
+        "ticket": passkey.challenge("merge", _binding(pull))["challenge"],
+        "register": "" if held else passkey.challenge("register")["publicKey"]["challenge"],
+    }
+    return shown | {"passkey": step}
+
+
+def register_passkey(ticket: Any) -> Answer:
+    """Wait for the passkey window's answer to the registration challenge `ticket`, and have passkey store
+    the passkey it made: what a board panel's Register a passkey waits on."""
+    answer, cannot = _answered(ticket)
+    if answer is None:
+        return Answer(False, f"No passkey was registered: the window did not answer within {passkey.TTL:g} seconds.")
+    if cannot is not None:
+        return Answer(False, f"No passkey was registered: this browser cannot use a passkey here ({cannot}).")
+    refused = passkey.register(answer.get("credential"), passkey.origin(), answer.get("assertion"), waited=ticket)
+    return Answer(not refused, f"No passkey was registered: {refused}." if refused else "Passkey registered.")
+
+
+def _answered(ticket: Any) -> tuple[dict | None, str | None]:
+    """The passkey window's answer to `ticket`, waited for until the challenge expires (None when none
+    came), and the browser's own error when it said it cannot use a passkey here, cut to SAID_CAP."""
+    answer = passkey.awaited(ticket)
+    cannot = answer.get("error") if answer is not None else None
+    return answer, cannot[:SAID_CAP] if isinstance(cannot, str) else None
 
 
 def _stopped(project: Path, pull: dict) -> str:
@@ -174,7 +213,7 @@ def fast_forward(project: Path, base: str) -> str:
 
 def merge(project: Path, bead: Any, number: Any, ticket: Any = None) -> Answer:
     """Merge the pull request `bead` tracks, for a Confirm in av's panel that showed pull request
-    `number`, with the passkey challenge `ticket` the panel's read of the pull answered (_pull, routes/board_posts.py).
+    `number`, with the passkey challenge `ticket` the panel's read of the pull answered (`merge_plan`).
     Everything is read again now, and gh's merge call runs only when all of it holds: the bead's ref
     still names that number, the challenge was issued for a merge, `_stopped` finds nothing, the pull's
     head is the one the challenge was bound to, and the passkey window's answer to it, waited for until
@@ -202,7 +241,7 @@ def merge(project: Path, bead: Any, number: Any, ticket: Any = None) -> Answer:
         return Answer(False, f"Nothing merged: gh could not read pull request #{number}, so it could not be checked.")
     if stopped := _stopped(project, pull):
         return Answer(False, f"Nothing merged: {stopped}")
-    if unconfirmed := _unconfirmed(ticket, issued[1], (pull["repo"], number, pull["head"])):
+    if unconfirmed := _unconfirmed(ticket, issued[1], _binding(pull)):
         return Answer(False, f"Nothing merged: {unconfirmed}")
     try:
         return _merged(project, pull, issue)
@@ -219,12 +258,12 @@ def _unconfirmed(ticket: str, bound: tuple, shown: tuple) -> str:
         moved = f"{str(bound[2])[:7]} to {shown[2][:7]}"
         return (f"pull request #{shown[1]}'s head moved since the passkey was asked for ({moved}); "
                 "press Merge on the board again to see it.")
-    assertion = passkey.awaited(ticket)
+    assertion, cannot = _answered(ticket)
     if assertion is None:
         return f"no passkey answered within {passkey.TTL:g} seconds."
-    if isinstance(cannot := assertion.get("error"), str):
-        return f"this browser cannot use a passkey here ({cannot[:SAID_CAP]}); merge from one that can."
-    if refused := passkey.verify(assertion, passkey.origin(), shown):
+    if cannot is not None:
+        return f"this browser cannot use a passkey here ({cannot}); merge from one that can."
+    if refused := passkey.verify(assertion, passkey.origin(), shown, waited=ticket):
         return f"the passkey was refused: {refused}."
     return ""
 

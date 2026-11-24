@@ -14,7 +14,7 @@ from pathlib import Path
 
 import pytest
 from attach_cli_test import LINE, dt_remote, elsewhere, helper, logged, make_desk, worktree
-from attach_support import IDENTITY, SESSION, SESSION_LINK
+from attach_support import IDENTITY, SESSION, SESSION_LINK, session_link
 from avlib import attach
 
 
@@ -42,12 +42,12 @@ def test_a_known_link_runs_at_once(desk, tmp_path, capsys):
     # stdin is not to be read here (make_desk): a known link that asked would fail on it.
     folder = worktree(tmp_path)
     desk.terminal = True
-    assert helper.main([attach.link(IDENTITY, folder, "codex", SESSION)]) == 0
+    assert helper.main([session_link(IDENTITY, folder, "codex", SESSION)]) == 0
     assert desk.replaced == [["sh", "-c", f"cd '{folder}' && codex resume {SESSION}"]]
     # A link to a worktree is judged by where it points, and the command names the folder that was judged.
     current = tmp_path / "current"
     current.symlink_to(folder)
-    assert helper.main([attach.link(IDENTITY, current, "codex", SESSION)]) == 0
+    assert helper.main([session_link(IDENTITY, current, "codex", SESSION)]) == 0
     assert desk.replaced == [["sh", "-c", f"cd '{folder}' && codex resume {SESSION}"]] * 2
 
     # From another machine, a host dt remote set up: ssh checks its keys under the alias.
@@ -68,7 +68,7 @@ def test_a_known_link_runs_at_once(desk, tmp_path, capsys):
 def test_an_unknown_link_asks_first(desk, tmp_path, monkeypatch, capsys):
     plain = tmp_path / "a repo"  # a checkout, and no task's worktree
     (plain / ".git").mkdir(parents=True)
-    link = attach.link(IDENTITY, plain, "codex", SESSION)
+    link = session_link(IDENTITY, plain, "codex", SESSION)
     desk.terminal = True
     for typed in ("n\n", "\n", "yes\n", "Y\n", " y es\n", ""):
         desk.answer(typed)
@@ -96,13 +96,13 @@ def test_an_unknown_link_asks_first(desk, tmp_path, monkeypatch, capsys):
     others = ("no-git", "a-file", "points-out", "missing", "task-1/../no-git", ".")
     for name in others:
         desk.answer("n\n")
-        assert helper.main([attach.link(IDENTITY, f"{folder.parent}/{name}", "codex", SESSION)]) == 1, name
+        assert helper.main([session_link(IDENTITY, f"{folder.parent}/{name}", "codex", SESSION)]) == 1, name
     assert len(desk.replaced) == 1 and len(logged(desk)) == 8 + len(others)
 
     # A name cannot change how the question reads: a character a terminal does not draw is shown as its escape.
     desk.answer("n\n")
     capsys.readouterr()
-    assert helper.main([attach.link(IDENTITY, "/tmp/\u202egpj.elif", "codex", SESSION)]) == 1
+    assert helper.main([session_link(IDENTITY, "/tmp/\u202egpj.elif", "codex", SESSION)]) == 1
     shown = capsys.readouterr().out
     assert "\u202e" not in shown and "  folder   /tmp/\\u202egpj.elif\n" in shown
 
@@ -138,7 +138,7 @@ def test_a_window_for_an_unknown_link_asks_inside_it(desk, tmp_path, monkeypatch
         assert done.stderr == "", done.stderr
         return done.stdout
 
-    assert helper.main(["--window", attach.link(IDENTITY, folder, "codex", SESSION)]) == 0
+    assert helper.main(["--window", session_link(IDENTITY, folder, "codex", SESSION)]) == 0
     # The helper itself ran nothing: one window, on a script that is the same whatever the link.
     assert desk.replaced == [] and len(desk.runner.calls) == 1
     assert desk.runner.calls[0][:5] == [desk.emulator, "-e", "sh", "-c", helper.ASK]

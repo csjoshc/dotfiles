@@ -163,3 +163,36 @@ def test_options_carry_a_fresh_single_use_challenge(owner_key):
     created = passkey.challenge("register")
     assert created["publicKey"]["rp"]["id"] == "localhost" and created["enrol"]["challenge"]
     assert passkey.bound(created["enrol"]["challenge"]) == ("enrol", (created["publicKey"]["challenge"],))
+
+
+@pytest.mark.parametrize(
+    "held",
+    ['{"credentials": {"abc": {"publicKey": "', '{"credentials": [1]}', '[1]', '{"credentials": {"abc": 1}}'],
+    ids=["truncated", "a list of credentials", "a list", "a credential that is no object"],
+)
+def test_a_store_that_cannot_be_read_refuses_and_is_kept(held):
+    """A store that is there and cannot be read is no empty one: no first passkey registers over it, no
+    assertion is checked against it, and it is left as it was for the owner to fix or remove."""
+    passkey.store_path().parent.mkdir(parents=True, exist_ok=True)
+    passkey.store_path().write_text(held)
+    reg = VARIANTS["registration"]
+    seeded(reg["challenge"], "register", None)
+    assert passkey.register(reg["response"], ORIGIN) == passkey.UNREADABLE
+    assert verify("good") == passkey.UNREADABLE
+    assert passkey.registered() and passkey.available() == passkey.UNREADABLE
+    assert passkey.store_path().read_text() == held
+
+
+def test_an_answer_to_another_challenge_than_the_one_waited_on_is_refused():
+    """The post that waits on a challenge checks the answer it gets is to that one: the window's answer
+    names its own challenge, and one issued for the same purpose is no stand-in."""
+    reg = VARIANTS["registration"]
+    seeded(reg["challenge"], "register", None)
+    waited = seeded(make_fixtures.b64(b"w" * 32), "register", None)
+    assert "another challenge" in passkey.register(reg["response"], ORIGIN, waited=waited)
+    assert not passkey.store_path().exists()
+    seeded(reg["challenge"], "register", None)
+    assert passkey.register(reg["response"], ORIGIN, waited=reg["challenge"]) == ""
+    good = VARIANTS["assertions"]["good"]
+    seeded(good["challenge"])
+    assert "another challenge" in passkey.verify(good["response"], ORIGIN, MERGE, waited=waited)
