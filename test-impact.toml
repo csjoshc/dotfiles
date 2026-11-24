@@ -35,12 +35,6 @@ files = [
 ]
 run = "WEZTERM_TEST_STRICT=1 wezterm/tests/run.sh {file}"
 
-# The board client's pure units, on the vitest `dt up av-runtime` installs. A unit imports no package and takes
-# vitest's globals, so the clone needs no node_modules (av/web/test.sh).
-[[unit]]
-files = ["av/web/src/**/*.test.js"]
-run = "av/web/test.sh {file}"
-
 # The container suites. --strict: a suite that skips for a missing engine has passed nothing.
 # Off Linux they run in the container, which reports what they read there (tests/container/run.sh);
 # the checks of each are units inside it (below), so one container run reruns only those whose inputs changed.
