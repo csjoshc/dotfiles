@@ -19,7 +19,7 @@ import pytest
 from avlib import acp, act, board, core, deliver, registry, view_changes, views
 
 # link-ok: the module under test — this file is its unit
-from avlib.routes import board_events
+from avlib.routes import board_api, board_events
 from board_seed import build
 from server_support import own_host
 
@@ -190,6 +190,8 @@ def test_the_event_stream_starts_with_a_snapshot(
 
     assert {repo["key"] for repo in snap["repos"]} == {repo.key for repo in seed.repos}
     assert snap["tasks"] and all("uid" in view for view in snap["tasks"])
+    # The board's rules come with it too: a page whose board.json failed still draws by them.
+    assert snap["rules"] == board_api.rules()
 
 
 def test_agent_activity_reaches_the_board(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
