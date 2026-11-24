@@ -20,7 +20,7 @@ An error that is none of these leaves as itself.
 
 A drawing is SVG an agent wrote, and nothing of it may run or load in the owner's page. So the
 thoughts a page is sent, in an answer or an event, hold the addresses of images in a drawing's place
-(`_sent`): one image for each step and theme, served under a policy that lets it load nothing. What
+(`riddle_sent`): one image for each step and theme, served under a policy that lets it load nothing. What
 `thought` answers the agent's command keeps the SVG.
 
 Every write that worked is told to the note's open pages: a `thoughts` event that holds what `show`
@@ -40,7 +40,7 @@ from typing import Any
 
 from avlib import deliver, kinds, render, threads
 from avlib.riddle import acts, checks, store
-from avlib.routes import riddle_shared
+from avlib.routes import riddle_sent, riddle_shared
 
 # What `thought` takes as its `act`.
 ACTS = ("say", "reply", "none", "resolve", "show")
@@ -85,14 +85,14 @@ def _revision(note: Path) -> str | None:
 
 def _tell(note: Path, subject: str, shown: dict[str, Any]) -> dict[str, Any]:
     """Sends each open page of the note its thoughts, which are what `show` answered, as a page is
-    sent them (`_sent`). A page opened under another spelling of the note's path shows the same
+    sent them (`riddle_sent`). A page opened under another spelling of the note's path shows the same
     thoughts file, and is sent them too (`_spellings`). The pages of `subject` itself are told
     whatever the system resolves it to by now: a folder of its path may have become a link.
 
     The event is sent under the note's lock, and only while the file is still at the revision
     `shown` holds: a write after this one tells its own thoughts, and this older event would
     otherwise reach a page after it. Answers what it built, for a route that answers its page."""
-    sent = riddle_shared._sent(shown)
+    sent = riddle_sent.sent(shown)
     pages = riddle_shared._pages({subject, *riddle_shared._spellings(subject)})
     with store.transaction(note):
         if _revision(note) == shown["rev"]:
@@ -289,14 +289,14 @@ def doc_event(path: Path, raw: bytes) -> dict[str, Any]:
     Thoughts that cannot be read do not hold the text back: `thoughts` is None and `said` holds the
     sentence of the refusal, which an OSError of a thoughts file that cannot be opened is too
     (`_refusal`). Raises what the render raises."""
-    event: dict[str, Any] = {"html": render.render_bytes(raw), "layout": riddle_shared._layout(raw)}
+    event: dict[str, Any] = {"html": render.render_bytes(raw), "layout": riddle_sent.layout(raw)}
     if event["layout"] == "riddle":
         try:
             shown = acts.show(path, raw=raw, html=event["html"])
         except (checks.Refused, OSError) as unread:
             event.update(thoughts=None, said=riddle_shared._refusal(path, unread)["said"])
         else:
-            event.update(thoughts=riddle_shared._sent(shown)["thoughts"], thoughtsRev=shown["rev"])
+            event.update(thoughts=riddle_sent.sent(shown)["thoughts"], thoughtsRev=shown["rev"])
     return event
 
 
@@ -310,7 +310,7 @@ def tell_doc(signed: str, path: Path) -> None:
     thoughts, so it is built again from the note as it is then. A plain doc's event brings no
     thoughts and takes no lock, so no note's write waits while another doc is rendered."""
     raw = path.read_bytes()
-    if riddle_shared._layout(raw) != "riddle":
+    if riddle_sent.layout(raw) != "riddle":
         deliver.publish(signed, "doc", doc_event(path, raw))
         return
     while True:

@@ -20,7 +20,7 @@ from pathlib import Path
 from typing import Any
 
 from avlib import act, content, core, deliver, pages, passkey, registry, render, subjects
-from avlib.routes import common, riddle, riddle_read, riddle_shared, riddle_web
+from avlib.routes import common, riddle, riddle_read, riddle_sent, riddle_web
 from avlib.routes.board_posts import (
     _changes,
     _create,
@@ -90,7 +90,7 @@ def _doc(path: Path, signed: str, chat: bool) -> str:
     (riddle_web.entry), so it never ends the note's page: the page is made with no client, as with no
     build. Any other error of page making is av's own and leaves as itself: a page that said "not built"
     would hide it."""
-    noted = riddle_shared._layout(path.read_bytes()) == "riddle"
+    noted = riddle_sent.layout(path.read_bytes()) == "riddle"
     client = riddle_web.entry() if noted else None
     return pages.doc_page(path.name, render.render_markdown(path), signed, chat, theme(), riddle=noted, client=client)
 

@@ -10,7 +10,8 @@ from typing import Any
 
 from avlib import pages
 from avlib.riddle import acts, checks, setup
-from avlib.routes.riddle_shared import _FRAME, _LOADS_NOTHING, Answer, _layout, _note, _refusal, _sent, _steps
+from avlib.routes import riddle_sent
+from avlib.routes.riddle_shared import _FRAME, _LOADS_NOTHING, Answer, _note, _refusal
 
 
 def thoughts(row: str) -> dict[str, Any]:
@@ -25,7 +26,7 @@ def thoughts(row: str) -> dict[str, Any]:
         return _refusal(note, refused)
     found = setup.read(raw)
     said = None if found is None else {"values": found.values, "editable": found.editable, "why": found.why}
-    return {"ok": True, "layout": _layout(raw), **_sent(shown), "setup": said}
+    return {"ok": True, "layout": riddle_sent.layout(raw), **riddle_sent.sent(shown), "setup": said}
 
 def _in_words(note: Path, refused: checks.Refused | OSError) -> Answer:
     """A refusal as a GET that answers no JSON is answered it: 409, with the sentence (`_refusal`)
@@ -49,7 +50,7 @@ def _image(note: Path, named: re.Match[str]) -> Answer | None:
         return None
     except OSError as error:
         return _in_words(note, error)
-    frame = _steps(frames).get(step)
+    frame = riddle_sent.steps(frames).get(step)
     if frame is None:
         return None
     return 200, {"Content-Type": "image/svg+xml", "Content-Security-Policy": _LOADS_NOTHING}, frame.svg.encode()
