@@ -26,7 +26,7 @@ press the state does not offer is refused with the state named, so a stale page 
   Handed to a terminal until Resume takes it back. A Reply reaches the TUI through the harness's own
   delivery (deliver, harness.py), since no agent of the server holds the session. Where the row has no
   resume command, a press is refused with the reason the board shows (board.no_terminal). No terminal
-  tab is opened: terminal.py is kept for a later button.
+  tab is opened.
 - Stop ends the agent; the task shows Stopped. Resume continues its session in its harness, the
   worktree brought back from its branch when it was removed; when the conversation cannot be
   continued a fresh agent is briefed from the task's notes and its changes, and the answer says so.
