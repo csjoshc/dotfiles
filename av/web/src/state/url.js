@@ -1,6 +1,7 @@
 // The address: the part of the store's state the page's hash holds, so a reload or a link shows the
 // same board. `encode` writes it and `decode` reads it back. The hash is the one input of the client
-// that anyone can type, so decode answers the default for what it does not know. It imports nothing.
+// that anyone can type, so decode answers the default for what it does not know. Of the client it
+// imports only the time filter's values, which the selectors own.
 //
 //   view=list&group=epic&state=needs_you&repo=<key>&epic=<key>&agent=<harness>&time=created-7d
 //   &q=<text>&task=<uid>&part=permission
@@ -9,16 +10,18 @@
 // the address always names it, so a pick is kept and a link shows the grouping its sender saw. An
 // address that names none decodes to no `group` key at all, and the store's default stands.
 
+import { TIMES } from "./selectors.js";
+
 const VIEWS = ["board", "list", "graph"];
-const GROUPS = ["none", "epic"];
-// The state filter is a column of the board. The time filter is a date of the task and how far back:
-// the selectors read both, and a value they do not know must not reach them from a typed address.
-const COLUMNS = ["todo", "working", "needs_you", "in_review", "done"];
-const TIMES = ["created-today", "created-7d", "created-30d", "active-today", "active-7d", "active-30d"];
+/** The board's groupings: the first is no grouping. */
+export const GROUPS = ["none", "epic"];
+// The time filter is a date of the task and how far back: a value the selectors do not know must not
+// reach them from a typed address. The state filter is a column, which the server's rules name: the
+// address is read before they arrive, so the store checks it when the first snapshot brings them.
 // The parts the drawer draws, each one a place it can open at.
 const PARTS = ["head", "actions", "permission", "description", "ticket", "fields", "activity", "reply", "history"];
-// A filter's key is its field's name. null: any text is a value (a repo's key, an epic's, a harness).
-const FILTERS = { state: COLUMNS, repo: null, epic: null, agent: null, time: TIMES };
+// A filter's key is its field's name. null: any text is a value (a column, a repo's key, an epic's, a harness).
+const FILTERS = { state: null, repo: null, epic: null, agent: null, time: TIMES };
 
 const known = (value, among, otherwise) => (among.includes(value) ? value : otherwise);
 

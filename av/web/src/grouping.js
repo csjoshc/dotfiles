@@ -4,10 +4,9 @@
 // grouping its sender saw and changes nothing of what the receiver's browser keeps.
 import { useEffect } from "react";
 import { setGroup } from "./state/store.js";
-import { decode } from "./state/url.js";
+import { GROUPS, decode } from "./state/url.js";
 
 const KEY = "av-board-group";
-const GROUPS = ["none", "epic"];
 
 // Asked once, at load and before the frame writes the address — its own write always names a
 // grouping. `decode` answers a `group` key only for an address that names one.

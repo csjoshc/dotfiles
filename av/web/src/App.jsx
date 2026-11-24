@@ -207,7 +207,7 @@ function Board() {
   const terms = useMemo(() => parseQuery(query), [query]);
   const inputs = [all, epics, repos, filters, terms, now];
   const tasks = useMemo(() => filterTasks(...inputs), inputs);
-  const counts = useMemo(() => facets(...inputs), inputs);
+  const counts = useMemo(() => facets(...inputs, state.rules), [...inputs, state.rules]);
   const board = { state, dispatch, tasks, facets: counts, now };
   useKeys(board);
 

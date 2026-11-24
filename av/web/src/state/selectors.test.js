@@ -1,7 +1,7 @@
 // The board's selectors, on task views shaped as the server sends them.
 import { parseQuery } from "./query.js";
 import {
-  COLUMNS, NONE, TIMES, columns, facets, filterTasks, lanes, memo, needsYou, order, related, totals,
+  NONE, TIMES, columns, facets, filterTasks, lanes, memo, needsYou, order, related, totals,
 } from "./selectors.js";
 
 // Noon, local time, so "today" starts six hours back in any time zone.
@@ -22,10 +22,11 @@ const task = (repo, id, over = {}) => ({
   is_epic: false, needs: [], dependents: [], created: ago(40), updated: ago(40), closed: "", ...over,
 });
 const uids = (tasks) => tasks.map((one) => one.uid);
+// The rules a snapshot carries (routes/board_api.py): the selectors restate none of them.
+const RULES = { columns: ["todo", "working", "needs_you", "in_review", "done"], done_days: 7, text_cap: 10_000 };
 
 describe("the filter's fixed values", () => {
-  it("names the five columns and the six time ranges", () => {
-    expect(COLUMNS).toEqual(["todo", "working", "needs_you", "in_review", "done"]);
+  it("names the six time ranges", () => {
     expect(TIMES).toEqual([
       "created-today", "created-7d", "created-30d", "active-today", "active-7d", "active-30d",
     ]);
@@ -44,7 +45,7 @@ describe("facets", () => {
     task("p2", "app-2", { epic: "tour", column: "done", state: "done" }),
     task("p2", "app-3", { epic: "old" }),
   ];
-  const of = (filters, text = "") => facets(tasks, EPICS, REPOS, filters, parseQuery(text), NOW);
+  const of = (filters, text = "") => facets(tasks, EPICS, REPOS, filters, parseQuery(text), NOW, RULES);
 
   it("facets narrow each other", () => {
     const one = of({ repo: "p1" });
@@ -73,9 +74,10 @@ describe("facets", () => {
       task("p1", "b", { column: "working", state: "working" }),
       task("p1", "c", { epic: "old", agent: agent("codex") }),
       task("p1", "d", { epic: "board", agent: agent("codex"), column: "needs_you", created: ago(1), updated: ago(1) }),
-    ], EPICS, REPOS, {}, [], NOW);
+    ], EPICS, REPOS, {}, [], NOW, { ...RULES, columns: ["done", "needs_you", "working", "todo"] });
     const listed = (field) => found[field].map(({ value, name, count }) => `${value}=${name}:${count}`);
-    expect(listed("state")).toEqual(["todo=todo:1", "working=working:1", "needs_you=needs_you:1", "done=done:1"]);
+    // The columns list in the order the server's rules give them.
+    expect(listed("state")).toEqual(["done=done:1", "needs_you=needs_you:1", "working=working:1", "todo=todo:1"]);
     expect(listed("repo")).toEqual(["p1=dotfiles:3", "p2=scratch-app:1"]);
     expect(listed("epic")).toEqual([
       "old=archive:1", "board=Board redesign:1", "tour=Onboarding tour:1", "none=none:1",
@@ -168,9 +170,18 @@ describe("columns", () => {
   const done = (id, days) => task("p1", id, { column: "done", state: "done", closed: ago(days) });
 
   it("done shows the last seven days", () => {
-    const last = columns([done("old", 10), done("new", 2), task("p1", "open")], NOW)[4];
+    const last = columns([done("old", 10), done("new", 2), task("p1", "open")], NOW, RULES)[4];
     expect(uids(last.tasks)).toEqual(["p1/new"]);
     expect(last.older).toBe(1);
+  });
+
+  it("takes the columns' order and the Done window from the server's rules", () => {
+    const rules = { ...RULES, columns: ["done", "todo"], done_days: 3 };
+    const found = columns([done("d-2", 2), done("d-4", 4), task("p1", "t")], NOW, rules);
+    expect(found.map(({ key, tasks, older }) => [key, uids(tasks), older])).toEqual([
+      ["done", ["p1/d-2"], 1],
+      ["todo", ["p1/t"], 0],
+    ]);
   });
 
   it("lists the five columns in order, done newest first", () => {
@@ -178,7 +189,7 @@ describe("columns", () => {
     const found = columns([
       done("d-2", 2), at("w", "working"), done("d-1", 1), at("t-1", "todo"), at("r", "in_review"),
       at("n", "needs_you"), at("t-2", "todo"), done("d-7", 7), done("d-8", 7.01),
-    ], NOW);
+    ], NOW, RULES);
     expect(found.map((column) => [uids(column.tasks), column.older])).toEqual([
       [["p1/t-1", "p1/t-2"], 0],
       [["p1/w"], 0],
@@ -243,15 +254,15 @@ describe("memo", () => {
   it("memo answers the same object for the same inputs", () => {
     const tasks = [task("p1", "a"), task("p1", "b")];
     const cols = memo(columns);
-    const first = cols(tasks, NOW);
-    expect(cols(tasks, NOW)).toBe(first);
+    const first = cols(tasks, NOW, RULES);
+    expect(cols(tasks, NOW, RULES)).toBe(first);
     // The store answers a task's event with a new list that holds one new task.
     const changed = tasks.map((one) => (one.id === "a" ? { ...one, column: "working" } : one));
-    const second = cols(changed, NOW);
+    const second = cols(changed, NOW, RULES);
     expect(second).not.toBe(first);
     expect(second.map((column) => uids(column.tasks)).slice(0, 2)).toEqual([["p1/b"], ["p1/a"]]);
     // Every argument counts, not the first alone.
-    expect(cols(changed, NOW + DAY)).not.toBe(second);
+    expect(cols(changed, NOW + DAY, RULES)).not.toBe(second);
   });
 });
 
@@ -285,7 +296,7 @@ describe("order", () => {
     task("p1", "d-new", { column: "done", closed: ago(1), updated: ago(1), needs: ["p1/w", "p1/t1"] }),
     task("p1", "tour", { is_epic: true, updated: ago(5) }),
   ];
-  const ids = (view, group, list = tasks) => order(view, group, list, EPICS, NOW).map((uid) => uid.slice(3));
+  const ids = (view, group, list = tasks) => order(view, group, list, EPICS, NOW, RULES).map((uid) => uid.slice(3));
 
   it("follows the board down each column, lane by lane when grouped", () => {
     expect(ids("board", "none")).toEqual(["t1", "t2", "tour", "w", "d-new"]);
