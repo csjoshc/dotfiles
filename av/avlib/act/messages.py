@@ -33,7 +33,7 @@ from typing import Any
 from avlib import acp, board, deliver, diff, kinds, registry, runs
 from avlib.act import autocontinue, press
 from avlib.act.lifecycle import continue_session
-from avlib.act.press import NOT_OPEN, SAID_CAP, TIMEOUT, Answer, Press, Refused, ask, beads, offered, show
+from avlib.act.press import NOT_OPEN, SAID_CAP, TIMEOUT, Answer, Press, Refused, ask, named, offered, show
 
 TITLE_CAP = 200  # characters of a new task's title
 DETAILS_CAP = kinds.TEXT_CAP  # characters of a new task's details: as many as any text a page files
@@ -62,8 +62,7 @@ def reply(project: Path, bead: Any, text: Any, changed: Callable[[Path], None] |
     so the reply is the agent's next message. Answers {done, said, agentConnected}. Raises Refused, having filed
     and run nothing, for a bead that is not one the tracker holds and a state that offers no Reply, and
     ValueError for a text the kinds registry refuses (empty, or over its cap)."""
-    if not isinstance(bead, str) or bead not in beads(project):
-        raise Refused("the project's tracker holds no such bead")
+    bead = named(bead)
     kinds.check([{"kind": "chat", "text": text}])
     issue, data = offered(project, bead, "reply")
     run, resumed = runs.read(issue), ""
@@ -190,8 +189,7 @@ def view_changes(project: Path, bead: Any) -> dict:
     bound to the session the task's subject is, so a comment on it reaches the task's agent. A task with no
     run, a worktree that is gone, a git that refuses and a branch with no change answer that there is nothing
     to show. Raises Refused for a bead the tracker does not hold and a state that offers no View changes."""
-    if not isinstance(bead, str) or bead not in beads(project):
-        raise Refused("the project's tracker holds no such bead")
+    bead = named(bead)
     issue, _ = offered(project, bead, "diff")
     run = runs.read(issue)
     if run is None:

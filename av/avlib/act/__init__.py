@@ -94,6 +94,7 @@ from avlib.act.press import (
     Refused,
     ask,
     beads,
+    named,
     offered,
     show,
 )
@@ -147,10 +148,9 @@ _CALLS: dict[str, Callable[[str], list[str]]] = {
 # A task's actions this module runs, by the board's action words (board.ACTIONS). Merge has its own route.
 ACTIONS = ("start", "trust_start", "stop", "resume", "try_again", "allow", "deny", "cancel", "reopen", "terminal", "review")
 
-# The most characters a step's bead and the permission request of an Allow or a Deny may hold: the
-# caps a board's shell cut a press to, kept where every post is checked. A longer one is refused
-# before the tracker is read. A verb needs none: only a verb of the table is taken.
-_BEAD_CAP = 200
+# The most characters the permission request of an Allow or a Deny may hold: the cap a board's shell
+# cuts a press to (a bead's is press.BEAD_CAP). A longer one is refused before the tracker is read. A
+# verb needs none: only a verb of the table is taken.
 _REQUEST_CAP = 200
 
 
@@ -164,8 +164,9 @@ def step(project: Path, verb: Any, bead: Any, harness: Any = None, folder: Any =
     start showed, `request` the id of the permission request an Allow or a Deny answers; no other press
     reads them. `changed` is told the project when an agent's status changes (the server refreshes the
     board on it).
-    A bead or a request over its cap (`_BEAD_CAP`, `_REQUEST_CAP`) is refused as one the tracker does
-    not hold or the card did not show.
+    A bead or a request over its cap (`press.BEAD_CAP`, `_REQUEST_CAP`) is refused as one the tracker
+    does not hold or the card did not show. A task's action reads the tracker once before its call, in
+    `offered`, which finds the bead and its state together.
     A release is refused on a bead that is not in progress or that carries a lease: it sets a task's
     status back whoever is named on it, which would open a closed one again, and a claim with a lease
     is bd's reaper's to take, once its worker is gone.
@@ -173,9 +174,7 @@ def step(project: Path, verb: Any, bead: Any, harness: Any = None, folder: Any =
     was made the board page is refreshed, before the answer."""
     if not isinstance(verb, str) or (verb not in _CALLS and verb not in ACTIONS):
         raise Refused(f"a step is one of: {', '.join((*_CALLS, *ACTIONS))}")
-    held = beads(project) if isinstance(bead, str) and len(bead) <= _BEAD_CAP else None
-    if held is None or bead not in held:
-        raise Refused("the project's tracker holds no such bead")
+    bead = named(bead)
     if verb in ACTIONS:
         if not all(value is None or isinstance(value, str) for value in (harness, folder)):
             raise Refused("a harness and a folder are names")
@@ -183,6 +182,9 @@ def step(project: Path, verb: Any, bead: Any, harness: Any = None, folder: Any =
             raise Refused("an Allow or a Deny names the permission request the card showed")
         asked = request if verb in ("allow", "deny") else None
         return _action(project, Press(verb, bead, harness or None, folder, changed or show, asked))
+    held = beads(project)
+    if bead not in held:
+        raise Refused("the project's tracker holds no such bead")
     if verb == "release" and held[bead].get("status") != "in_progress":
         raise Refused(f"{bead} is not in progress: there is nothing to release")
     if verb == "release" and held[bead].get("lease_expires_at"):

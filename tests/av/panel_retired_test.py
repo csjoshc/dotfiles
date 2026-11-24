@@ -88,6 +88,9 @@ def test_a_bead_the_tracker_does_not_hold_is_refused_on_every_post_of_a_board(se
     # red-first: exempt preservation; the shell cut the bead of a press to its shape before any post, and
     # the server's own refusal had a test only for a step and for the read of a pull.
     bd = Bd(monkeypatch)
+    # A tracker that answers: the refusal is of the bead, found missing by the read of the task's state.
+    exported = json.dumps({"_type": "issue", "id": "p-1"}) + "\n"
+    answer_reads(monkeypatch, lambda project, *args: {("export",): exported, ("ready", "--json"): "[]"}.get(args))
     signed = open_page(board_page(tmp_path / "proj"))
     for route, more in NAMES_A_BEAD.items():
         status, _, said = page("POST", f"/p/{signed}/{route}", {"bead": bead, **more}, own_host(signed))
