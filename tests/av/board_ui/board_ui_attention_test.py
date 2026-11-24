@@ -11,12 +11,9 @@ from datetime import timedelta
 from pathlib import Path
 
 import board_seed
-import pytest
 from avlib import act, board, views
 from avlib.routes import board_events, board_repos
-from browser_support import AGENT_BROWSER, wait_for
-
-pytestmark = [pytest.mark.e2e, pytest.mark.skipif(not AGENT_BROWSER, reason="missing: agent-browser")]
+from browser_support import wait_for
 
 # The title the seed's stale-claim bead carries (board_seed._stale_claim).
 CLAIMED = "Finish the claims audit"

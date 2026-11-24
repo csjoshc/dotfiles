@@ -14,10 +14,8 @@ import time
 import pytest
 from avlib import acp, act, core, passkey, pulls, views
 from avlib.routes import board_events, board_repos
-from browser_support import AGENT_BROWSER, make_fixtures, wait_for
+from browser_support import make_fixtures, wait_for
 from fake_acp import FakeAgent
-
-pytestmark = [pytest.mark.e2e, pytest.mark.skipif(not AGENT_BROWSER, reason="missing: agent-browser")]
 
 
 @pytest.fixture(autouse=True)

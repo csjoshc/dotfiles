@@ -8,12 +8,9 @@ import json
 import time
 from datetime import UTC, datetime, timedelta
 
-import pytest
 from avlib import views
 from avlib.routes import board_events, board_repos
-from browser_support import AGENT_BROWSER, wait_for
-
-pytestmark = [pytest.mark.e2e, pytest.mark.skipif(not AGENT_BROWSER, reason="missing: agent-browser")]
+from browser_support import wait_for
 
 
 def _js(page, script: str):

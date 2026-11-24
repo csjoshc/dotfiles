@@ -18,10 +18,8 @@ from types import SimpleNamespace
 import pytest
 from avlib import acp, act, board, views
 from avlib.routes import board_events, board_posts, board_repos, shell
-from browser_support import AGENT_BROWSER, drag, wait_for
+from browser_support import drag, wait_for
 from fake_acp import FakeAgent
-
-pytestmark = [pytest.mark.e2e, pytest.mark.skipif(not AGENT_BROWSER, reason="missing: agent-browser")]
 
 # How long a dialog's Confirm takes no press after it shows, in seconds: the dialog is read first.
 GUARD = 0.6

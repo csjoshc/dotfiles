@@ -13,9 +13,7 @@ import pytest
 from avlib import board, core, deliver, views
 from avlib.routes import board_repos
 from avlib.routes.common import theme_path
-from browser_support import AGENT_BROWSER, wait_for
-
-pytestmark = [pytest.mark.e2e, pytest.mark.skipif(not AGENT_BROWSER, reason="missing: agent-browser")]
+from browser_support import wait_for
 
 # Every control of the header, in the order it is drawn: each a labelled icon with a tooltip.
 CONTROLS = (
