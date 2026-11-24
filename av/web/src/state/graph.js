@@ -1,26 +1,13 @@
-// The Graph view's placement, computed from the task views alone. A pure module: it imports
-// nothing, changes no input. `layout(tasks)` answers each task's layer — the one the server sent
-// (board.layers counts parent-child edges too), or the longest chain of prerequisites among the
-// tasks given when a view carries none — and its row within the layer, plus one edge per dependency
-// the shown tasks hold. Rows sort by uid, so the order of the list decides nothing.
+// The Graph view's placement, from the task views the server sends. A pure module: it imports
+// nothing, changes no input. `layout(tasks)` places each task at the layer the server sent
+// (board.layers, where an epic's child follows its epic) and answers its row within the layer,
+// plus one edge per dependency the shown tasks hold. Rows sort by uid, so the order of the list
+// decides nothing.
 
 export function layout(tasks) {
   const needs = new Map(tasks.map((task) => [task.uid, task.needs ?? []]));
-  const depth = new Map();
-  const path = new Set();
-  const walk = (uid) => {
-    if (!depth.has(uid)) {
-      // In a cycle the edge back counts as no step, so the walk ends.
-      path.add(uid);
-      const before = needs.get(uid).filter((need) => needs.has(need) && !path.has(need));
-      depth.set(uid, Math.max(0, ...before.map((need) => walk(need) + 1)));
-      path.delete(uid);
-    }
-    return depth.get(uid);
-  };
-  for (const task of tasks) walk(task.uid);
 
-  const nodes = tasks.map((task) => ({ task, layer: task.layer ?? depth.get(task.uid), row: 0 }));
+  const nodes = tasks.map((task) => ({ task, layer: task.layer, row: 0 }));
   const inLayer = new Map();
   for (const node of nodes) {
     const list = inLayer.get(node.layer) ?? [];

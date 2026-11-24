@@ -1,51 +1,38 @@
 // The graph's layout, on task views shaped as the server sends them.
 import { layout } from "./graph.js";
 
-// A task as a view holds it: `needs` are uids of the tasks it waits on.
-const task = (id, needs = []) => ({ uid: `r/${id}`, id, needs });
+// A task as a view holds it: `needs` are uids of the tasks it waits on, `layer` the one the server sent.
+const task = (id, needs = [], layer = 0) => ({ uid: `r/${id}`, id, needs, layer });
 const placed = (nodes) => Object.fromEntries(nodes.map((node) => [node.task.uid, node]));
 
 describe("the graph's layout", () => {
-  it("layers follow the longest chain", () => {
-    // a has nothing before it, b waits on a, c on b, and loose d on nothing.
-    const a = task("a");
-    const b = task("b", ["r/a"]);
-    const c = task("c", ["r/b"]);
-    const d = task("d");
-    const at = placed(layout([a, b, c, d]).nodes);
-    expect(at["r/a"].layer).toBe(0);
-    expect(at["r/b"].layer).toBe(1);
-    expect(at["r/c"].layer).toBe(2);
-    expect(at["r/d"].layer).toBe(0);
+  it("places each task at the layer the server sent, an epic's child after its epic", () => {
+    const epic = task("e", [], 0);
+    const child = task("c", [], 1);
+    expect(placed(layout([epic, child]).nodes)["r/c"].layer).toBe(1);
   });
 
-  it("a cycle still places every task", () => {
-    // a waits on b and b on a; c waits on b. The edge back counts as no step, so the walk ends
-    // and each task is placed exactly once.
-    const a = task("a", ["r/b"]);
-    const b = task("b", ["r/a", "r/c"]);
-    const c = task("c");
-    const out = layout([a, b, c]);
-    expect(out.nodes.map((node) => node.task.uid).sort()).toEqual(["r/a", "r/b", "r/c"]);
-    expect(placed(out.nodes)["r/c"].layer).toBe(0);
-  });
-
-  it("layout does not depend on the order of the list", () => {
-    const a = task("a");
-    const b = task("b", ["r/a"]);
-    const c = task("c", ["r/a"]);
-    const d = task("d", ["r/b", "r/c"]);
+  it("a row within a layer sorts by uid, whatever the list's order", () => {
+    const a = task("a", [], 0);
+    const b = task("b", ["r/a"], 1);
+    const c = task("c", ["r/a"], 1);
+    const d = task("d", ["r/b", "r/c"], 2);
     const first = placed(layout([a, b, c, d]).nodes);
     const second = placed(layout([d, c, b, a]).nodes);
     for (const uid of Object.keys(first)) {
       expect(second[uid].layer).toBe(first[uid].layer);
       expect(second[uid].row).toBe(first[uid].row);
     }
+    expect(first["r/b"].row).toBe(0);
+    expect(first["r/c"].row).toBe(1);
   });
 
-  it("places each task at the layer the server sent, an epic's child after its epic", () => {
-    const epic = { ...task("e"), layer: 0 };
-    const child = { ...task("c"), layer: 1 };
-    expect(placed(layout([epic, child]).nodes)["r/c"].layer).toBe(1);
+  it("answers one edge per dependency the shown tasks hold", () => {
+    const a = task("a", [], 0);
+    const b = task("b", ["r/a", "r/gone"], 1);
+    const out = layout([a, b]);
+    expect(out.edges).toEqual([{ from: "r/a", to: "r/b" }]);
+    expect(out.layers).toBe(2);
+    expect(out.rows).toBe(1);
   });
 });
