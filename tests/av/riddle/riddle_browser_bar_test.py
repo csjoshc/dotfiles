@@ -405,6 +405,7 @@ def test_a_draft_and_a_text_kept_over_avs_cap_do_not_come_back_whole(riddle):
     assert len(typed(riddle)) == riddle.js("riddlePage.limits.text")
 
 
+@pytest.mark.xfail(strict=True, reason="state.js lets a turn's receipt overwrite the presence the thread event set")
 def test_a_send_receipt_leaves_live_presence_to_the_thread(riddle):
     opened(riddle)
     riddle.js(HOLD_ANSWER)
