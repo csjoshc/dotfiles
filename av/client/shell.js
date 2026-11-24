@@ -543,8 +543,9 @@ if (doc) {
   // presses nothing of the page — a bubble listener would reach it only after the page's own did.
   doc.addEventListener("click", (e) => {
     if (!picking) return;
-    // A click on the shell's own chrome stays the panel's and the box's.
-    if (chrome(e.target)) return;
+    // A click on the shell's own chrome stays the panel's and the box's, and one in the edit box
+    // stays the box's: it kept its presses for itself when this listener still heard the bubble.
+    if (chrome(e.target) || e.target.closest?.("#av-edit-box")) return;
     e.preventDefault();
     e.stopPropagation();
     const target = pickTarget(pointed(e.target), doc);
