@@ -2,10 +2,11 @@
 .av-status, in pages.py): that it takes its look from the root's tokens, shows where the keyboard is, and
 can be read. controls_test.py checks the shell's own Send with these, and is the example to copy.
 
-Each check takes the test's `page` (a Driver over the Playwright fixture of browser_test.py) and a
-selector, so a page with a Send or a popup of its own checks it in one line, once that page is open:
+Each check takes the test's `driver` (a Driver over browser_test.py's Playwright `page`, which is not
+callable itself) and a selector, so a page with a Send or a popup of its own checks it in one line, once
+that page is open:
 
-    follows(page, "#its-send", PRIMARY)
+    follows(driver, "#its-send", PRIMARY)
 
 `each_view` puts the open page in both themes at both widths in turn.
 """
