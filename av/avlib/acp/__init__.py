@@ -65,7 +65,6 @@ from avlib.acp.client import (
     project_key,
 )
 from avlib.acp.harnesses import (
-    DEFAULT,
     HARNESSES,
     NODE_CACHE,
     NODE_MAJOR,
@@ -85,7 +84,6 @@ __all__ = [
     "CANCEL_WAIT",
     "CARD_CAP",
     "CAUSE_CAP",
-    "DEFAULT",
     "FINISHED",
     "HARNESSES",
     "Harness",

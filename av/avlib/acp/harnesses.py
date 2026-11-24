@@ -25,7 +25,6 @@ import runtime
 
 from avlib import core
 
-DEFAULT = "codex"
 NODE_MAJOR = 22  # the oldest node the adapters run on
 NODE_CACHE = 60.0  # seconds a node or a launcher found is kept: the board asks on every refresh
 UNPROVEN = "the merge gate is not yet shown to hold in {} sessions over ACP: run tests/live.sh tests/av/live"
