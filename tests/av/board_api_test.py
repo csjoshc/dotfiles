@@ -1,4 +1,4 @@
-"""routes/board_api.py, routes/board_repos.py and view_detail.py: the one board's JSON.
+"""routes/board_api.py, routes/board_repos.py, board/joined.py and view_detail.py: the one board's JSON.
 
 `board.json` is the snapshot of every registered repo, `task.json` one task's details for the drawer,
 the posts in `_POSTS` read the repo's key from the body on the board page alone, and POST /ticket opens

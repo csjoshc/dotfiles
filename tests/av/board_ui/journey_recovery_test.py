@@ -11,7 +11,8 @@ import socket
 
 import pytest
 from avlib import acp, act, board, deliver, views
-from avlib.routes import board_events, board_repos, shell
+from avlib.board import joined
+from avlib.routes import board_events, shell
 from browser_support import AGENT_BROWSER, wait_for
 
 pytestmark = [pytest.mark.e2e, pytest.mark.skipif(not AGENT_BROWSER, reason="missing: agent-browser")]
@@ -42,7 +43,7 @@ def _text(page, element_id: str) -> str:
 
 def _tasks() -> list[dict]:
     """Every task's view in board order, as the board's API answers it now."""
-    return views.snapshot(board_repos.gather())["tasks"]
+    return views.snapshot(joined.gather())["tasks"]
 
 
 def _view(seed, state: str, repo: int = 0) -> dict:

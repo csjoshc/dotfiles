@@ -10,7 +10,8 @@ import threading
 
 import pytest
 from avlib import board, core, views
-from avlib.routes import board_api, board_events, board_repos, shell
+from avlib.board import joined
+from avlib.routes import board_api, board_events, shell
 from browser_support import wait_for
 
 
@@ -77,7 +78,7 @@ def _ground(page, selector):
 
 
 def _tasks():
-    return views.snapshot(board_repos.gather())["tasks"]
+    return views.snapshot(joined.gather())["tasks"]
 
 
 def _view(seed, state, repo=0):

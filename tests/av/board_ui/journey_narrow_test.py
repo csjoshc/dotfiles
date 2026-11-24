@@ -11,7 +11,8 @@ from datetime import UTC, datetime, timedelta
 
 import pytest
 from avlib import act, views
-from avlib.routes import board_events, board_repos
+from avlib.board import joined
+from avlib.routes import board_events
 from browser_support import AGENT_BROWSER, wait_for
 
 pytestmark = [pytest.mark.e2e, pytest.mark.skipif(not AGENT_BROWSER, reason="missing: agent-browser")]
@@ -45,7 +46,7 @@ def _text(page, element_id: str) -> str:
 
 
 def _tasks() -> list[dict]:
-    return views.snapshot(board_repos.gather())["tasks"]
+    return views.snapshot(joined.gather())["tasks"]
 
 
 def _view(seed, state: str, repo: int = 0) -> dict:

@@ -7,8 +7,7 @@ reload. The views last published per repo key are kept here (`_LAST`): a look's 
 diffed against them and each change is one event, so a second look of the same board sends nothing.
 A snapshot.txt that moved while the page had no subscriber is recorded (`_STALE`) and collected when
 the next connection opens. What is kept of a repo no longer registered is dropped.
-It reads `board_repos.gather()` and the names it shares with the other board routes; nothing in
-`board_posts` calls it.
+It reads the one board's repos from board/joined.py; nothing in `board_posts` calls it.
 """
 
 from __future__ import annotations
@@ -20,8 +19,8 @@ from pathlib import Path
 from typing import Any
 
 from avlib import board, core, deliver, view_changes, views
+from avlib.board import joined
 from avlib.board.reviews import REVIEW
-from avlib.routes import board_repos
 
 # What the board page was last told of each repo: {key: {"repo": <a snapshot repo entry>, "tasks":
 # {uid: the view published}}}. The diff of a look runs against it, and the new views take its place.
@@ -58,7 +57,7 @@ def watched(project: Path) -> None:
             _STALE.add(repo[0])
         return
     try:
-        got = board_repos._collected(project)
+        got = joined.collected(project)
     except Exception as e:  # whatever it is, the next change or the round tries this repo again
         print(f"av: the board of {project} was not collected: {e!r}", flush=True)
         return
@@ -98,16 +97,16 @@ def snapshot() -> dict[str, Any]:
                 "tasks": tasks,
                 "epics": views.epics(tasks),
             }
-    return views.snapshot(board_repos.gather())
+    return views.snapshot(joined.gather())
 
 
 def _fill(found: dict[Path, str]) -> None:
     """Drop what repos no longer registered left in _LAST and _STALE, then collect once — through
-    board_repos' kept snapshot texts — each repo the kept views do not cover: one never told of, or
+    joined's kept snapshot texts — each repo the kept views do not cover: one never told of, or
     one whose snapshot.txt moved while the page had no subscriber (`_STALE`). The collected views are
     kept without publishing: the events the diff would name are in the snapshot itself. A tracker
     that gives no answer keeps the views as they were, and `snapshot` answers for it by `gather`."""
-    names = board_repos._names(found)
+    names = joined.names(found)
     with _LOCK:
         for gone in set(_LAST) - set(found.values()):
             _LAST.pop(gone)
@@ -120,7 +119,7 @@ def _fill(found: dict[Path, str]) -> None:
         _STALE.difference_update(key for _, key, _ in needed)
     for project, key, name in needed:
         try:
-            got = board_repos._collected(project)
+            got = joined.collected(project)
         except Exception as e:  # whatever it is, the next connection tries this repo again
             print(f"av: the board of {project} was not collected: {e!r}", flush=True)
             got = None
@@ -137,7 +136,7 @@ def _repo(project: Path) -> tuple[str, str] | None:
     found = board.registered()
     real = os.path.realpath(project)
     match = next((p for p in found if os.path.realpath(p) == real), None)
-    return (found[match], board_repos._names(found)[match]) if match is not None else None
+    return (found[match], joined.names(found)[match]) if match is not None else None
 
 
 def _signed() -> str | None:

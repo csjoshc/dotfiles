@@ -22,7 +22,8 @@ from pathlib import Path
 
 import pytest
 from avlib import acp, act, board, core, passkey, pickup, pulls, runs, threads, views
-from avlib.routes import board_events, board_repos
+from avlib.board import joined
+from avlib.routes import board_events
 from browser_support import AGENT_BROWSER, make_fixtures, wait_for
 from fake_acp import FakeAgent
 
@@ -105,7 +106,7 @@ def _toasts(page) -> list[str]:
 
 
 def _view(bead: str) -> dict:
-    return next(view for view in views.snapshot(board_repos.gather())["tasks"] if view["id"] == bead)
+    return next(view for view in views.snapshot(joined.gather())["tasks"] if view["id"] == bead)
 
 
 def _shown(page, uid: str) -> dict:

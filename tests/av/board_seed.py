@@ -24,7 +24,8 @@ from pathlib import Path
 
 import pytest
 from avlib import acp, act, board, registry, runs
-from avlib.routes import board_events, board_repos
+from avlib.board import joined
+from avlib.routes import board_events
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
@@ -85,7 +86,7 @@ def drop_kept_boards() -> None:
     with board_events._LOCK:
         board_events._LAST.clear()
         board_events._STALE.clear()
-    board_repos._KEPT.clear()
+    joined._KEPT.clear()
 
 
 def build(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, repos: int = 2, tasks: int | None = None) -> Seed:

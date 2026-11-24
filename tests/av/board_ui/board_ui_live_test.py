@@ -12,7 +12,8 @@ from datetime import UTC, datetime, timedelta
 
 import pytest
 from avlib import board, core, deliver, views
-from avlib.routes import board_events, board_repos, shell
+from avlib.board import joined
+from avlib.routes import board_events, shell
 from browser_support import AGENT_BROWSER, wait_for
 
 pytestmark = [pytest.mark.e2e, pytest.mark.skipif(not AGENT_BROWSER, reason="missing: agent-browser")]
@@ -47,7 +48,7 @@ def _fragment(page) -> list[str]:
 
 def _tasks() -> list[dict]:
     """Every task's view in board order, as the board's API answers it now."""
-    return views.snapshot(board_repos.gather())["tasks"]
+    return views.snapshot(joined.gather())["tasks"]
 
 
 def _view(seed, state: str) -> dict:
@@ -154,7 +155,7 @@ def _held_board_json(monkeypatch) -> threading.Event:
     release = threading.Event()
 
     def slow(handler, signed, row, rest):
-        answer = views.snapshot(board_repos.gather())
+        answer = views.snapshot(joined.gather())
         release.wait(30)
         handler.send_response(200)
         handler.send_header("Content-Type", "application/json")

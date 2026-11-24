@@ -13,7 +13,8 @@ from pathlib import Path
 import board_seed
 import pytest
 from avlib import act, board, views
-from avlib.routes import board_events, board_repos
+from avlib.board import joined
+from avlib.routes import board_events
 from browser_support import AGENT_BROWSER, wait_for
 
 pytestmark = [pytest.mark.e2e, pytest.mark.skipif(not AGENT_BROWSER, reason="missing: agent-browser")]
@@ -71,7 +72,7 @@ def _open_panel(page) -> None:
 
 def _tasks() -> list[dict]:
     """Every task's view in board order, as the board's API answers it now."""
-    return views.snapshot(board_repos.gather())["tasks"]
+    return views.snapshot(joined.gather())["tasks"]
 
 
 def _view_of(repo, bead: str) -> dict:
@@ -83,7 +84,7 @@ def _expected(repo_keys: set[str] | None = None) -> int:
     """What the tool's count should read, by the snapshot the server answers now: each finding of a
     repo the filter would show, and one for each shown repo whose tracker cannot be read. The seed's
     claimed tasks go stale as real time passes, so the number is the server's, not a constant."""
-    repos = views.snapshot(board_repos.gather())["repos"]
+    repos = views.snapshot(joined.gather())["repos"]
     return sum(
         len(repo["findings"]) + (1 if repo["error"] else 0)
         for repo in repos

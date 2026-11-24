@@ -19,7 +19,8 @@ from types import SimpleNamespace
 
 import pytest
 from avlib import acp, act, board, core, passkey, pulls, views
-from avlib.routes import board_events, board_repos, shell
+from avlib.board import joined
+from avlib.routes import board_events, shell
 from browser_support import AGENT_BROWSER, make_fixtures, wait_for
 from fake_acp import FakeAgent
 
@@ -171,7 +172,7 @@ def _in_feed(page, drawer: str, kind: str, text: str) -> None:
 
 
 def _view(bead: str) -> dict:
-    return next(view for view in views.snapshot(board_repos.gather())["tasks"] if view["id"] == bead)
+    return next(view for view in views.snapshot(joined.gather())["tasks"] if view["id"] == bead)
 
 
 def _watched(repo) -> None:
@@ -259,7 +260,7 @@ def _started(seed, bead: str, status: str, repo) -> None:
     seed.until(f"{bead} is {status}", lambda: acp.held(project).get(bead, {}).get("status") == status)
 
     def shown() -> bool:
-        tasks = views.snapshot(board_repos.gather())["tasks"]
+        tasks = views.snapshot(joined.gather())["tasks"]
         return any(view["id"] == bead and view["state"] == shows for view in tasks)
 
     wait_for(shown, f"the board to show {bead} as {shows}")
