@@ -2,6 +2,8 @@
 server that serves that build, and a riddle note opened in a real Chrome with ways to give it thoughts.
 
 A test file takes the fixtures by naming this module: `pytest_plugins = ("browser_support",)`.
+The page is driven by agent-browser, the driver these tests are written for: `browser_test.py` drives
+Playwright with a `page` of its own, so only its server fixtures and plain helpers are taken from it.
 """
 
 import json
@@ -10,17 +12,19 @@ import pwd
 import shutil
 import subprocess
 import sys
+import uuid
 from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
-from browser_test import api_post, av_server, page, show, wait_for
-
-pytest_plugins = ("browser_test",)
+from browser_test import api_post, api_show, av_server, show, wait_for
 
 AGENT_BROWSER = shutil.which("agent-browser")
 
-__all__ = ["AGENT_BROWSER", "NOTE", "DRAWING", "api_post", "av_server", "built", "page", "riddle", "show", "wait_for", "web_dist"]
+__all__ = [
+    "AGENT_BROWSER", "NOTE", "DRAWING", "api_post", "api_show", "av_server", "built", "drag", "page", "riddle", "show",
+    "wait_for", "web_dist",
+]
 
 NOTE = """---
 riddle:
@@ -46,6 +50,44 @@ DRAWING = (
     '<rect data-step="2" data-caption="Two lists are crossed for two words." x="110" y="10" width="60" height="20" fill="var(--wash)" stroke="var(--ink)"/>'
     "</svg>"
 )
+
+
+@pytest.fixture()
+def page(short_dir):
+    """Runs one agent-browser command in this test's own session and returns its data."""
+    assert AGENT_BROWSER
+    session = f"av-{uuid.uuid4().hex[:12]}"
+    # No AGENT_BROWSER_* setting of the caller (a profile, a browser to attach to) reaches the test.
+    env = {k: v for k, v in os.environ.items() if not k.startswith("AGENT_BROWSER_")}
+    env["AGENT_BROWSER_SOCKET_DIR"] = str(short_dir)
+
+    def run(*args):
+        return subprocess.run(
+            [AGENT_BROWSER, "--session", session, "--json", *args], capture_output=True, text=True, env=env, timeout=90
+        )
+
+    def command(*args):
+        done = run(*args)
+        assert done.returncode == 0, f"agent-browser {' '.join(args)}: {done.stdout}{done.stderr}"
+        return json.loads(done.stdout)["data"]
+
+    launched = run("open", "about:blank")
+    try:
+        if "Auto-launch failed" in launched.stdout:
+            pytest.skip(f"missing: a Chrome agent-browser can drive ({json.loads(launched.stdout)['error']})")
+        assert launched.returncode == 0, f"agent-browser open: {launched.stdout}{launched.stderr}"
+        yield command
+    finally:
+        closed = run("close")
+        assert closed.returncode == 0, f"agent-browser close: {closed.stdout}{closed.stderr}"
+
+
+def drag(page, start, end):
+    """Press the mouse at one (x, y) of the viewport and release it at another."""
+    page("mouse", "move", *map(str, start))
+    page("mouse", "down")
+    page("mouse", "move", *map(str, end))
+    page("mouse", "up")
 
 
 @pytest.fixture(scope="session")

@@ -16,8 +16,7 @@ from types import SimpleNamespace
 from typing import Any
 
 from avlib import deliver, threads
-from browser_support import AGENT_BROWSER, NOTE
-from browser_test import api_show, drag, wait_for
+from browser_support import AGENT_BROWSER, NOTE, api_show, drag, wait_for
 
 # The `riddle` fixture of browser_support: the note, its thoughts file, the browser and the agent's acts.
 Page = SimpleNamespace

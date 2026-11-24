@@ -5,8 +5,7 @@ conversation. Each asserts the page, the thoughts file and the note's thread or 
 
 import journey_support as owner
 import pytest
-from browser_support import AGENT_BROWSER, NOTE
-from browser_test import wait_for
+from browser_support import AGENT_BROWSER, NOTE, wait_for
 from journey_support import BINARY, HELD, INDEX, LONG_NOTE, NO_THOUGHTS, ON_A_PASSAGE, P50, WAITING, WORDS_GONE
 
 pytest_plugins = ("browser_support",)  # the fixtures: the built client, the server, the note in a browser

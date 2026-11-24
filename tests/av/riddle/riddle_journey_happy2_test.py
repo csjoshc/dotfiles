@@ -6,8 +6,7 @@ file, and the thread or the delivery where there is one."""
 
 import journey_support as owner
 import pytest
-from browser_support import AGENT_BROWSER, NOTE
-from browser_test import api_show, wait_for
+from browser_support import AGENT_BROWSER, NOTE, api_show, wait_for
 from journey_support import BINARY, CACHE, HELD, INDEX, LONG_NOTE, ON_A_PASSAGE, P50, SEND, WAITING
 
 pytest_plugins = ("browser_support",)  # the fixtures: the built client, the server, the note in a browser
