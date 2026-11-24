@@ -62,6 +62,7 @@ from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
+from avlib import board
 from avlib.act import autocontinue, behind, hooks, owed, plans, review, sent, takeback
 from avlib.act.handoff import COPIED, hand_off
 from avlib.act.hooks import settle
@@ -185,10 +186,8 @@ def step(project: Path, verb: Any, bead: Any, harness: Any = None, folder: Any =
     held = beads(project)
     if bead not in held:
         raise Refused("the project's tracker holds no such bead")
-    if verb == "release" and held[bead].get("status") != "in_progress":
-        raise Refused(f"{bead} is not in progress: there is nothing to release")
-    if verb == "release" and held[bead].get("lease_expires_at"):
-        raise Refused(f"{bead} is claimed with a lease: bd reclaim takes it once the lease is dead")
+    if verb == "release" and (why := board.release_refusal(held[bead])):
+        raise Refused(f"{bead}: {why}")
     try:
         status, said = ask(project, _CALLS[verb](bead))
     finally:

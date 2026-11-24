@@ -271,6 +271,7 @@ ACTIONS = {
         "on this machine. A worktree with uncommitted files is kept, and the files named. Reopen brings the task back.",
     ),
     "reopen": ("Reopen", "Puts the cancelled task back to Stopped (its branch exists) or Ready (it never started)."),
+    "release": ("Release", "Gives the claim back: the task returns to Ready. Its holder is not told."),
 } | plans.ACTIONS | reviews.ACTIONS
 # One plain dict, built when the module loads: a rule module holds the entries of the actions it adds.
 # What Resume says on a task handed to a terminal, in place of its own sentence.
@@ -280,17 +281,18 @@ TAKE_BACK = ("Takes the conversation back from the terminal: quit it in the term
 _OFFERS = {
     "starting": ("cancel",),
     "waiting": ("cancel",),
-    "held": (),
+    "held": ("release",),
     "working": ("reply", "diff", "terminal", "stop", "cancel"),
     "failed": ("try_again", "diff", "cancel"),
     "stopped": ("resume", "reply", "diff", "terminal", "cancel"),
     "done": (),
     "cancelled": ("reopen",),
 }
-# The filled buttons of each state: what moves the task on. Starting, Waiting, Held and Done have none,
+# The filled buttons of each state: what moves the task on. Starting, Waiting and Done have none,
 # and a Reply is filled only where it is what the agent waits for.
 PRIMARY = {
     "ready": ("start", "trust_start"),
+    "held": ("release",),
     "working": ("reply",),
     "needs_you": ("allow", "deny", "reply"),
     "failed": ("try_again",),
@@ -333,6 +335,18 @@ def actions(i: dict, data: dict) -> tuple[str, ...]:
         if not so_far:
             break  # an emptied offer is the last word: no later rule adds to it
     return so_far
+
+
+def release_refusal(i: dict) -> str:
+    """"" when Release can give this task's claim back, else why not, in the one wording the board's
+    disabled button and the server's refusal share. Release sets the status back whoever is named on
+    the task, so it is for a task in progress alone (on a closed one it would open it again), and a
+    claim with a lease is bd's reaper's to take, once its worker is gone."""
+    if i.get("status") != "in_progress":
+        return "It is not in progress: there is nothing to release"
+    if i.get("lease_expires_at"):
+        return "Its claim carries a lease: bd reclaim takes it once the lease is dead"
+    return ""
 
 
 def no_terminal(i: dict, data: dict) -> str:

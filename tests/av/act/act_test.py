@@ -15,7 +15,7 @@ from pathlib import Path
 
 import pytest
 from act_support import FORWARDED, Repo, Tracker, kept_pulls, shown
-from avlib import act, board
+from avlib import act, board, views
 from fake_bd import answer_reads, answer_writes
 
 pytestmark = pytest.mark.pure
@@ -243,3 +243,16 @@ def test_a_press_reads_the_tracker_once_before_its_call_and_once_after(tracker: 
     with pytest.raises(act.Refused, match="holds no such bead"):
         act.step(tracker.project, "cancel", "t-99")
     assert tracker.reads.count(("export",)) == 1 and tracker.calls[-1][1][:2] == ["bd", "close"]
+
+
+def test_a_release_is_refused_in_the_words_the_board_disables_it_with(tracker: Tracker):
+    bead = tracker.bd.create("one task")
+    assert tracker.bd.run(f"bd update {bead} --claim") == 0
+    with pytest.raises(act.Refused) as refused:
+        act.step(tracker.project, "release", bead)
+    got = board.collect(tracker.project, now=tracker.bd.now)
+    assert got is not None
+    data = got[1]
+    [issue] = [i for i in data["issues"] if i["id"] == bead]
+    [release] = [a for a in views.task_view(issue, data, "r")["actions"] if a["verb"] == "release"]
+    assert release["disabled"] and str(refused.value) == f"{bead}: {release['disabled']}"

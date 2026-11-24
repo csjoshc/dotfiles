@@ -50,11 +50,6 @@ ONLY_ALWAYS = "This agent only offers to always allow; answer it in its terminal
 # that carries no lease, the only update the sweep hands over.
 _FIXES = {"close": "close", "reclaim": "reclaim", "update": "release"}
 
-# `release` is a fix verb of act, not a state action, so the board's ACTIONS has no row for it. A held
-# task offers it beside its state's own, when the board's rules leave it any (`_release`), and its
-# claim's lease is the one thing that disables it.
-_RELEASE = ("Release", "Gives the claim back: the task returns to Ready. Its holder is not told.")
-
 _LINE = 60  # the activity line's most characters, the last an ellipsis when it is cut
 # What the activity line says while a tool call of each ACP kind runs, before its target (the call's
 # title). `execute` is missing on purpose: an execute call's title is the raw command, which the line
@@ -95,12 +90,10 @@ def task_view(i: dict, data: dict, repo_key: str) -> dict:
     bead = i["id"]
     name = board.task_state(i, data)
     column = "working" if name == "stopped" and board.handed(i) else COLUMNS[name]
-    offered = [*board.actions(i, data), *_release(i, data, name)]
+    offered = board.actions(i, data)
     # `answer` names no board action: the card's hover button opens the permission request.
     request = _card(data["agents"].get(bead)) if name in ("needs_you", "in_review") else None
     primary = "answer" if request else next((verb for verb in state.PRIMARY.get(name, ()) if verb in offered), "")
-    if "release" in offered:
-        primary = "release"
     by_id = {x["id"]: x for x in data["issues"]}
     return {
         "uid": f"{repo_key}/{bead}",
@@ -133,20 +126,9 @@ def task_view(i: dict, data: dict, repo_key: str) -> dict:
     }
 
 
-def _release(i: dict, data: dict, name: str) -> tuple[str, ...]:
-    """Release, for a Held task the board's rules leave an action to. Each rule of `OFFERS` is asked as
-    `board.actions` asks it, with Release as the offer so far: a rule that empties a task's offer in
-    every state empties this one, so a plan's child, which its drive moves, is offered nothing here
-    either."""
-    offered: tuple[str, ...] = ("release",) if name == "held" else ()
-    for rule in state.OFFERS:
-        offered = rule(i, data, name, offered)
-    return ("release",) if "release" in offered else ()
-
-
 def _action(i: dict, data: dict, name: str, verb: str, primary: str) -> dict:
     """One offered action: its words from the board's table, and why a press would be refused."""
-    label, tip = board.ACTIONS.get(verb, _RELEASE)
+    label, tip = board.ACTIONS[verb]
     if verb == "resume" and board.handed(i):
         tip = board.TAKE_BACK
     disabled = ""
@@ -154,8 +136,8 @@ def _action(i: dict, data: dict, name: str, verb: str, primary: str) -> dict:
         disabled = board.no_terminal(i, data)
     elif verb == "merge":
         disabled = data.get("merge") or ""
-    elif verb == "release" and i.get("lease_expires_at"):
-        disabled = "Its claim carries a lease: bd reclaim takes it once the lease is dead"
+    elif verb == "release":
+        disabled = board.release_refusal(i)
     return {
         "verb": verb,
         "label": label,
