@@ -24,10 +24,13 @@ thoughts a page is sent, in an answer or an event, hold the addresses of images 
 `thought` answers the agent's command keeps the SVG.
 
 Every write that worked is told to the note's open pages: a `thoughts` event that holds what `show`
-answers, as a page is sent it. The act and its event are done under one lock, so two writes cannot
-reach a page in the other order. A riddle note's `doc` event is built and sent under that lock too,
-so the thoughts it brings are never older than the ones a page already has. A plain doc's event
-brings none, and takes no lock.
+answers, as a page is sent it. The note's lock is held only by the write itself and by the check and
+send of an event: the render, the quote search, the reads of av's registry and a turn's delivery are
+done outside it, so a slow one holds no other writer. An event is sent only while the thoughts file
+is still at the revision it shows (`_tell`), so two writes cannot reach a page in the other order: a
+newer write tells its own. A riddle note's `doc` event is checked the same way, so the thoughts it
+brings are never older than the ones a page already has. A plain doc's event brings none, and takes
+no lock.
 """
 
 from __future__ import annotations
@@ -72,15 +75,29 @@ def _said_in(shown: list[dict[str, Any]], request: str) -> int:
 
 
 
-def _tell(subject: str, shown: dict[str, Any]) -> dict[str, Any]:
+def _revision(note: Path) -> str | None:
+    """The thoughts file's revision now, None when the system will not read it."""
+    try:
+        return store.revision(note)
+    except OSError:
+        return None
+
+
+def _tell(note: Path, subject: str, shown: dict[str, Any]) -> dict[str, Any]:
     """Sends each open page of the note its thoughts, which are what `show` answered, as a page is
     sent them (`_sent`). A page opened under another spelling of the note's path shows the same
     thoughts file, and is sent them too (`_spellings`). The pages of `subject` itself are told
     whatever the system resolves it to by now: a folder of its path may have become a link.
-    Answers what it sent, for a route that answers its page the same."""
+
+    The event is sent under the note's lock, and only while the file is still at the revision
+    `shown` holds: a write after this one tells its own thoughts, and this older event would
+    otherwise reach a page after it. Answers what it built, for a route that answers its page."""
     sent = riddle_shared._sent(shown)
-    for signed in riddle_shared._pages({subject, *riddle_shared._spellings(subject)}):
-        deliver.publish(signed, "thoughts", sent)
+    pages = riddle_shared._pages({subject, *riddle_shared._spellings(subject)})
+    with store.transaction(note):
+        if _revision(note) == shown["rev"]:
+            for signed in pages:
+                deliver.publish(signed, "thoughts", sent)
     return sent
 
 
@@ -112,7 +129,7 @@ def _acted(note: Path, act: str, body: dict[str, Any], request: str, agent: str)
 
 def _written(subject: str, act: str, body: dict[str, Any]) -> dict[str, Any]:
     """One write of a body `thought` checked, and what follows it: the pages are told, and the
-    request an answer names is closed. The caller holds the lock. Answers what `thought` answers.
+    request an answer names is closed. Answers what `thought` answers.
 
     A request that was answered before is a success told twice: nothing is written, no page is
     told, and the answer is the thoughts as they are, with `already`. Its av request is closed all
@@ -128,7 +145,7 @@ def _written(subject: str, act: str, body: dict[str, Any]) -> dict[str, Any]:
     except (checks.Refused, OSError) as refused:
         return riddle_shared._refusal(note, refused)
     if "already" not in answered:
-        _tell(subject, answered)
+        _tell(note, subject, answered)
         if act == "say":
             answered = {**answered, "thought": _said_in(answered["thoughts"], request)}
     if request != "":
@@ -161,8 +178,7 @@ def thought(body: dict[str, Any]) -> dict[str, Any]:
     try:
         if act == "show":
             return {"ok": True, **acts.show(note)}
-        with acts.note_transaction(note):
-            return _written(subject, act, body)
+        return _written(subject, act, body)
     except (checks.Refused, OSError) as refused:
         return riddle_shared._refusal(note, refused)
 
@@ -234,16 +250,15 @@ def turn(row: str, body: dict[str, Any]) -> dict[str, Any]:
     requests = [_request(call) for call in body["calls"]]
     kinds.check(requests)
     try:
-        with acts.note_transaction(note):
-            shown = acts.file_turn(note, [_asked(call) for call in body["calls"]])
-            filed = deliver.submit_requests(subject, requests)
-            # Delivery's receipt predates the flush, so read the status after posting.
-            now = threads.Thread(subject).requests
-            filed["requests"] = [
-                {**one, "status": now[one["id"]].status if one["id"] in now else one["status"]}
-                for one in filed["requests"]
-            ]
-            sent = _tell(subject, shown)
+        shown = acts.file_turn(note, [_asked(call) for call in body["calls"]])
+        filed = deliver.submit_requests(subject, requests)
+        # Delivery's receipt predates the flush, so read the status after posting.
+        now = threads.Thread(subject).requests
+        filed["requests"] = [
+            {**one, "status": now[one["id"]].status if one["id"] in now else one["status"]}
+            for one in filed["requests"]
+        ]
+        sent = _tell(note, subject, shown)
     except (checks.Refused, OSError) as refused:
         return riddle_shared._refusal(note, refused)
     return {"ok": True, **sent, **filed}
@@ -257,13 +272,11 @@ def press(row: str, body: dict[str, Any]) -> dict[str, Any]:
     note, subject = riddle_shared._note(row), deliver.thread_key(row)
     if sorted(body) != ["act", "id"]:
         raise ValueError("a press is id and act, and nothing else")
-    with acts.note_transaction(note):
-        try:
-            shown = acts.press(note, body["id"], body["act"])
-        except (checks.Refused, OSError) as refused:
-            return riddle_shared._refusal(note, refused)
-        sent = _tell(subject, shown)
-    return {"ok": True, **sent}
+    try:
+        shown = acts.press(note, body["id"], body["act"])
+    except (checks.Refused, OSError) as refused:
+        return riddle_shared._refusal(note, refused)
+    return {"ok": True, **_tell(note, subject, shown)}
 
 
 def doc_event(path: Path, raw: bytes) -> dict[str, Any]:
@@ -291,14 +304,20 @@ def tell_doc(signed: str, path: Path) -> None:
     """Sends the page `signed` names the `doc` event of its file, `path`. Raises what the file's
     read raises.
 
-    A riddle note's event is built and sent under the lock of the writes, so no write lands between
-    the two: its `thoughts` event would reach the page first, and this event would then bring the
-    page older thoughts. A plain doc's event brings no thoughts and takes no lock, so no note's
-    write waits while another doc is rendered."""
+    A riddle note's event is built outside the lock of the writes and sent under it, only while the
+    thoughts file is at the revision it had before the event was built. A write that lands between
+    the two has sent its `thoughts` event first, and this event would then bring the page older
+    thoughts, so it is built again from the note as it is then. A plain doc's event brings no
+    thoughts and takes no lock, so no note's write waits while another doc is rendered."""
     raw = path.read_bytes()
     if riddle_shared._layout(raw) != "riddle":
         deliver.publish(signed, "doc", doc_event(path, raw))
         return
-    with store.transaction(path):
-        # Read again, now that no write is under way: the note may have changed while this waited.
-        deliver.publish(signed, "doc", doc_event(path, path.read_bytes()))
+    while True:
+        before = _revision(path)
+        event = doc_event(path, raw)
+        with store.transaction(path):
+            if _revision(path) == before:
+                deliver.publish(signed, "doc", event)
+                return
+        raw = path.read_bytes()

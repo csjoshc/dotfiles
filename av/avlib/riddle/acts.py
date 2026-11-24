@@ -21,7 +21,7 @@ from __future__ import annotations
 
 import errno
 from collections.abc import Callable, Iterator, Mapping
-from contextlib import ExitStack, contextmanager
+from contextlib import contextmanager
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
@@ -42,16 +42,6 @@ def _reading(note: Path) -> Iterator[None]:
         raise checks.Refused(f"{note.name} is not there", checks.MISSING) from err
     except UnicodeDecodeError as err:
         raise checks.Refused(f"{note.name} is not UTF-8 text") from err
-
-
-@contextmanager
-def note_transaction(note: Path) -> Iterator[None]:
-    """Order a note's write with the page event or delivery published for it. Only taking the lock
-    is a read of the note's folder: an error under the body leaves as itself."""
-    with ExitStack() as held:
-        with _reading(note):
-            held.enter_context(store.transaction(note))
-        yield
 
 
 def read_note(note: Path) -> bytes:

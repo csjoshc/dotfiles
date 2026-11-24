@@ -16,6 +16,7 @@ from typing import Any
 import pytest
 from avlib import deliver, render
 from avlib.riddle import acts
+from avlib.routes import riddle, riddle_shared
 from riddle_acts_support import ASKS, NOTE, SHOWN, riddles, stored, thought
 from riddle_routes_test import PRESS, TURN, asked, look, rewrite
 from server_support import show
@@ -112,15 +113,36 @@ def test_a_doc_event_never_brings_older_thoughts(note, its_page, monkeypatch):
     look()  # the watch has seen the note as it is
     resolved = thought(1, SHOWN, "8", "resolved", riddles(ASKS)) | {"here": True, "waiting": False}
 
-    # My press has the lock and has written nothing yet when the watch sees that the note changed. The watch is
-    # given time to send its event, which it must not: that event would hold the thought as it was before.
+    # My press has written nothing yet when the watch sees that the note changed. The watch's event holds the
+    # thought as it is, which is what the page has, and the press's event follows it.
+    before = stored(note)[1]
+    opened = thought(1, SHOWN, "8", "open", riddles(ASKS)) | {"here": True, "waiting": False}
     rewrite(note, NOTE + "\nA line more.\n")
-    with held(monkeypatch, acts, "press", look):
+    with held(monkeypatch, acts, "press", look, within=10):
         assert asked(signed, "POST", "thought", PRESS)[0] == 200
     rev = stored(note)[1]
     # The event of a doc names the thoughts' revision `thoughtsRev`: its `rev` is for the note's own.
-    doc = {"html": render.render_markdown(note), "layout": "riddle", "thoughts": [resolved], "thoughtsRev": rev}
-    assert sent(told) == [("thoughts", {"thoughts": [resolved], "rev": rev}), ("doc", doc)]
+    doc = {"html": render.render_markdown(note), "layout": "riddle", "thoughts": [opened], "thoughtsRev": before}
+    assert sent(told) == [("doc", doc), ("thoughts", {"thoughts": [resolved], "rev": rev})]
+
+    # A reopen is written and told after the watch built the doc's event and before it is sent: that event
+    # holds the thought resolved, and is built again, so the page is not left with it resolved.
+    rewrite(note, NOTE + "\nA line more.\n\nOne more.\n")
+    build, reopened = riddle.doc_event, list[Any]()
+
+    def built(path: Any, raw: bytes) -> dict[str, Any]:
+        event = build(path, raw)
+        if not reopened:
+            reopened.append(asked(signed, "POST", "thought", {"id": 1, "act": "reopen"}))
+        return event
+
+    monkeypatch.setattr(riddle, "doc_event", built)
+    look()
+    monkeypatch.setattr(riddle, "doc_event", build)
+    states = [(name, [one["state"] for one in event["thoughts"]]) for name, event in sent(told)]
+    assert states == [("thoughts", ["open"]), ("doc", ["open"])]
+    assert asked(signed, "POST", "thought", PRESS)[0] == 200
+    sent(told)
 
     # The other way round: the watch has built its event, with the thought resolved, and has not sent it when I
     # reopen the thought. The press is given time to end, which it must not: its event would be sent first, and
@@ -217,7 +239,7 @@ def test_another_note_can_write_while_a_turn_waits_for_delivery(servers, note, i
     other.write_text(NOTE)
     acts.say(other, {"text": ASKS})
     beside = show(servers, other)["id"]
-    order = []
+    order: list[str] = []
 
     def press():
         assert asked(beside, "POST", "thought", PRESS)[1]["ok"]
@@ -227,3 +249,53 @@ def test_another_note_can_write_while_a_turn_waits_for_delivery(servers, note, i
         assert asked(signed, "POST", "turn", TURN)[1]["ok"]
         order.append("turn returned")
     assert order == ["other note saved", "turn returned"]
+
+
+def test_a_slow_render_holds_no_other_write_of_the_note(note, its_page, monkeypatch):
+    signed, told = its_page
+    acts.say(note, {"text": ASKS, "quote": SHOWN})  # thought 1, which the press resolves
+    order: list[str] = []
+
+    def press():
+        assert asked(signed, "POST", "thought", PRESS)[1]["ok"]
+        order.append("pressed")
+
+    # The agent's say is rendering the note when the owner presses: the press does not wait for that render.
+    with held(monkeypatch, render, "render_bytes", press, within=10):
+        assert riddle.thought({"path": str(note), "act": "say", "answer": {"text": ASKS}})["ok"]
+        order.append("said")
+    assert order == ["pressed", "said"]
+    # Each write told the page, and the last thoughts it was sent are the file's.
+    events = [event for name, event in sent(told) if name == "thoughts"]
+    assert [one["state"] for one in events[-1]["thoughts"]] == ["resolved", "open"]
+    assert events[-1]["rev"] == stored(note)[1]
+
+
+def test_a_turn_holds_no_other_write_of_its_note_while_it_is_delivered(note, its_page, monkeypatch):
+    signed, told = its_page
+    acts.say(note, {"text": ASKS, "quote": SHOWN})
+    order: list[str] = []
+
+    def press():
+        assert asked(signed, "POST", "thought", PRESS)[1]["ok"]
+        order.append("pressed")
+
+    with held(monkeypatch, deliver, "try_flush", press, within=10):
+        assert asked(signed, "POST", "turn", TURN)[1]["ok"]
+        order.append("turn returned")
+    assert order == ["pressed", "turn returned"]
+    events = [event for name, event in sent(told) if name == "thoughts"]
+    assert events[-1]["rev"] == stored(note)[1]
+
+
+def test_a_write_told_after_a_newer_one_is_not_sent(note, its_page, monkeypatch):
+    signed, told = its_page
+    acts.say(note, {"text": ASKS, "quote": SHOWN})
+
+    # The press is written and its event not built yet when a reopen is written and told whole. The press's
+    # event would bring the page the thought as it was before the reopen, so it is not sent.
+    reopen = partial(asked, signed, "POST", "thought", {"id": 1, "act": "reopen"})
+    with held(monkeypatch, riddle_shared, "_sent", reopen, within=10):
+        assert asked(signed, "POST", "thought", PRESS)[1]["ok"]
+    states = [[one["state"] for one in event["thoughts"]] for name, event in sent(told) if name == "thoughts"]
+    assert states == [["open"]]

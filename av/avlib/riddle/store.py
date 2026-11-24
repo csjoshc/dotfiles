@@ -122,6 +122,15 @@ def read(note: Path) -> tuple[Any, str]:
     return stored, hashlib.sha256(raw).hexdigest()
 
 
+def revision(note: Path) -> str:
+    """The thoughts file's revision as `read` answers it, without reading what it holds: "" with no file."""
+    try:
+        raw = path(note).read_bytes()
+    except FileNotFoundError:
+        return ""
+    return hashlib.sha256(raw).hexdigest()
+
+
 def write(note: Path, change: Callable[[Any], Any], rev: str | None = None) -> tuple[Any, str]:
     """One change, whole or not at all: `change` is handed what is stored, or None, which always
     means there is no file, and what it answers is stored. Answers what is stored and its revision.
