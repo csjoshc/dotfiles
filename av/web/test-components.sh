@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
-# Run the component tests of a riddle note's page: each av/web/src/riddle/**/*.test.jsx draws one view in a
-# DOM that node holds (happy-dom), on the vitest of the runtime `dt up av-runtime` installs. No server, no
-# browser, and no node_modules in the checkout: vitest.components.config.js finds every package in the runtime.
+# Run the client's tests in a DOM that node holds (happy-dom): each av/web/src/riddle/**/*.test.jsx draws one
+# view of a riddle note's page, and the board's units and the doc-edit box test run beside them, on the
+# vitest of the runtime `dt up av-runtime` installs. No server, no browser, and no node_modules in
+# the checkout: vitest.components.config.js finds every package in the runtime.
 #   av/web/test-components.sh [file]... [vitest options]     with no file, every one
 #   av/web/test-components.sh --coverage [file]...           and how much of each view the tests ran
 # A coverage run writes coverage.txt (a line a file) and coverage-summary.json into the folder AV_WEB_COVERAGE
