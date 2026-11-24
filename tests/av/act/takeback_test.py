@@ -172,10 +172,10 @@ def looks_between_calls(tracker: Tracker, monkeypatch: pytest.MonkeyPatch, armed
         monkeypatch.setattr(module, name, then_a_look)
 
     # contract: av/avlib/runs.py, _run(cwd, argv, timeout) and teardown(project, run, delete_branch, own); av/avlib/act/press.py,
-    # call(project, argv, timeout); av/avlib/tracker.py, run(project, argv); av/avlib/procs.py, users(worktree); av/avlib/act/lifecycle.py,
-    # _on_origin(project, branch).
+    # call(project, argv, timeout); av/avlib/tracker.py, run(project, argv); av/avlib/procs.py, users(worktree); av/avlib/act/cancelling.py,
+    # on_origin(project, branch).
     for module, name in ((runs, "_run"), (runs, "teardown"), (act.press, "call"), (avlib_tracker, "run"),
-                         (procs, "users"), (act.lifecycle, "_on_origin")):
+                         (procs, "users"), (act.cancelling, "on_origin")):
         followed(module, name)
     return looks
 
@@ -678,7 +678,7 @@ def test_a_task_that_is_ending_is_not_taken_back(tracker: Tracker, host: Host, r
     if ending == "cancel":
         looks = looks_between_calls(tracker, monkeypatch)
         assert act.step(tracker.project, "cancel", bead).done
-        steps = {"press.call", "procs.users", "runs.teardown", "lifecycle._on_origin", "tracker.run"}
+        steps = {"press.call", "procs.users", "runs.teardown", "cancelling.on_origin", "tracker.run"}
     else:
         # A merge's clean-up starts once gh merged: until then the task is not ending.
         looks = looks_between_calls(tracker, monkeypatch, armed=False)

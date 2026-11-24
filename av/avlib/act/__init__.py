@@ -64,6 +64,7 @@ from typing import Any
 
 from avlib import board
 from avlib.act import autocontinue, behind, hooks, owed, plans, review, sent, takeback
+from avlib.act.cancelling import cancel, cancel_plan, reopen
 from avlib.act.handoff import COPIED, hand_off
 from avlib.act.hooks import settle
 from avlib.act.landing import MERGE_TIMEOUT, fast_forward, merge, pull_of
@@ -71,11 +72,7 @@ from avlib.act.lifecycle import (
     HEARTBEAT,
     RESUME_TEXT,
     START_WAIT,
-    USERS_SHOWN,
-    cancel,
-    cancel_plan,
     reattach,
-    reopen,
     resume,
     start,
     start_plan,
@@ -98,6 +95,7 @@ from avlib.act.press import (
     offered,
     show,
 )
+from avlib.act.teardown import USERS_SHOWN
 
 # What other code reads as `act.<name>`: the public names defined below, and those the modules of this
 # package define, re-exported.

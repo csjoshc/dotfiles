@@ -233,9 +233,9 @@ class Host:
         monkeypatch.setattr(terminal, "_rex", self.rex_call)
         monkeypatch.setattr(acp, "HARNESSES", self.rows)
         monkeypatch.setattr(act.press, "call", self.run)
-        monkeypatch.setattr(act.lifecycle, "kept_files", lambda worktree: list(self.dirty.get(str(worktree), [])))
-        # contract: av/avlib/act/lifecycle.py, _on_origin(project, branch) -> bool: whether origin holds the branch.
-        monkeypatch.setattr(act.lifecycle, "_on_origin", lambda project, branch: branch in self.origin)
+        monkeypatch.setattr(act.teardown, "kept_files", lambda worktree: list(self.dirty.get(str(worktree), [])))
+        # contract: av/avlib/act/cancelling.py, on_origin(project, branch) -> bool: whether origin holds the branch.
+        monkeypatch.setattr(act.cancelling, "on_origin", lambda project, branch: branch in self.origin)
         # contract: av/avlib/act/landing.py, _outlives(pid) -> bool: whether a process of the group the stopped agent led is there.
         monkeypatch.setattr(act.landing, "_outlives", lambda pid: pid in self.outliving)
         # contract: av/avlib/procs.py, users(worktree) -> [(name, pid)] | str: the processes whose cwd is in the worktree.
