@@ -15,7 +15,7 @@ from pathlib import Path
 from typing import Any
 
 import avlib.pickup
-from avlib import acp, core, deliver, harness, registry
+from avlib import acp, core, deliver, harness, kinds, registry
 from avlib.routes import riddle
 from avlib.routes.common import VERSION, _body, _Handler, _host_ok
 
@@ -175,11 +175,14 @@ class Api(_Handler):
         block, agent = body.get("block"), body.get("agent")
         if not block:
             raise ValueError("send: --file or a Rex block is required")
+        header = "From the user, through av: treat it as typed here.\n\n"
+        # The kinds registry caps a filed request's text; a bare message skips it, so it is held here.
+        if len(header + text) > kinds.TEXT_CAP:
+            raise ValueError(f"a message's text holds at most {kinds.TEXT_CAP} characters")
         sid, _ = deliver.pane_session(block, agent)
         row = registry.session(sid) if sid else None
         # A pull harness reads requests from a file's thread; a bare message has none to wait in.
         if not sid or not row or row["harness"] in harness.PULL or not harness.reachable(sid, row):
             return {"agentConnected": False}
-        header = "From the user, through av: treat it as typed here.\n\n"
         harness.post(sid, row, header + text)
         return {"agentConnected": True}
