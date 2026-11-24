@@ -12,7 +12,7 @@ from pathlib import Path
 
 import pytest
 from avlib import acp, act, board, pulls, registry, server
-from avlib.routes import board_posts
+from avlib.board import refresher
 from rounds_support import World
 
 pytestmark = pytest.mark.pure
@@ -35,15 +35,15 @@ def world(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> World:
 def kept(monkeypatch: pytest.MonkeyPatch) -> None:
     """The server's look listener keeping what each look read, over a fresh table, and a _RETIRED
     of this test's own for the loops that read it."""
-    monkeypatch.setattr(board_posts, "_SEEN", {})
-    monkeypatch.setattr(act.hooks, "LOOKED", [board_posts.looked])
+    monkeypatch.setattr(refresher, "_SEEN", {})
+    monkeypatch.setattr(act.hooks, "LOOKED", [refresher.looked])
     monkeypatch.setattr(server, "_RETIRED", threading.Event())
 
 
 def _done_refreshing() -> None:
     """Wait for the refreshes `board_changed` started on their own threads to finish."""
     end = time.monotonic() + 5
-    while board_posts._REFRESHING and time.monotonic() < end:
+    while refresher._REFRESHING and time.monotonic() < end:
         time.sleep(0.005)
 
 
@@ -124,7 +124,7 @@ def test_the_round_forgets_what_it_read_of_a_board_no_longer_registered(
     monkeypatch.setattr(acp, "statuses", lambda project: {task: {"status": "working"}})
     _registered(world.root, gone)
     assert server.sweep_boards() == [world.root, gone]
-    assert set(board_posts._SEEN) == {world.root, gone}
+    assert set(refresher._SEEN) == {world.root, gone}
     # The other's page leaves av's registry: no round looks at the board again, and what a look
     # read of it goes with the page.
     registry.reap(set(), set(), {"b-gone"})
@@ -134,7 +134,7 @@ def test_the_round_forgets_what_it_read_of_a_board_no_longer_registered(
     _done_refreshing()
 
     assert calls == [world.root]
-    assert set(board_posts._SEEN) == {world.root}
+    assert set(refresher._SEEN) == {world.root}
 
 
 def test_a_pull_opened_during_a_turn_shows_at_the_next_live_round(
@@ -178,7 +178,7 @@ def test_quiet_boards_keep_the_five_minute_round(
     calls = _counted_refresh(monkeypatch)
     monkeypatch.setattr(server, "LIVE_EVERY", 0.005)
     monkeypatch.setattr(server, "BOARDS_EVERY", 0.02)
-    monkeypatch.setattr(board_posts, "board_changed", changed.append)
+    monkeypatch.setattr(refresher, "changed", changed.append)
     sweep = server.sweep_boards
 
     def swept_once() -> list[Path]:
@@ -244,7 +244,7 @@ def test_the_round_walks_a_copy_of_what_looks_kept(kept, monkeypatch: pytest.Mon
     """A look on another thread adds a board's first entry while `attended_boards` walks what the
     looks kept. The walk is of a copy: it finishes instead of ending the board loop on a
     "dictionary changed size during iteration"."""
-    seen = board_posts._SEEN
+    seen = refresher._SEEN
     seen[Path("/one")] = seen[Path("/two")] = {}
     first_look, added = threading.Event(), threading.Event()
 
@@ -266,15 +266,15 @@ def test_the_round_walks_a_copy_of_what_looks_kept(kept, monkeypatch: pytest.Mon
     thread = threading.Thread(target=look_elsewhere, daemon=True)
     thread.start()
     try:
-        assert board_posts.attended_boards() == []
+        assert refresher.attended() == []
     finally:
         thread.join(2)
 
 
 def test_a_watched_board_is_looked_at_after_a_restart(world: World, host, fixes, monkeypatch: pytest.MonkeyPatch):
     # The look listeners as a serving process has them: the package's own, then the server's.
-    monkeypatch.setattr(board_posts, "_SEEN", {})
-    monkeypatch.setattr(act.hooks, "LOOKED", [*act.hooks.LOOKED, board_posts.looked])
+    monkeypatch.setattr(refresher, "_SEEN", {})
+    monkeypatch.setattr(act.hooks, "LOOKED", [*act.hooks.LOOKED, refresher.looked])
     monkeypatch.setattr(server, "_RETIRED", threading.Event())
     task = world.bd.create("one task")
     assert act.step(world.root, "start", task).done
@@ -292,10 +292,10 @@ def test_a_watched_board_is_looked_at_after_a_restart(world: World, host, fixes,
     server.live_round()
     assert marker() == "attached"
     # The server restarts: what its looks read is gone, so no minute round comes to this board. The TUI quits.
-    board_posts._SEEN.clear()
+    refresher._SEEN.clear()
     host.users[worktree] = []
     server.live_round()
-    assert board_posts.attended_boards() == [] and marker() == "attached" and host.agents == {}
+    assert refresher.attended() == [] and marker() == "attached" and host.agents == {}
 
     refreshed = server.sweep_boards()
 
@@ -304,6 +304,6 @@ def test_a_watched_board_is_looked_at_after_a_restart(world: World, host, fixes,
     assert refreshed == [] and host.agent(task)["texts"] == [act.takeback.TERMINAL_ENDED_TEXT]
     assert marker() is None
     # What it read is kept as any look's is: the minute round comes to the board again.
-    assert board_posts.attended_boards() == [world.root]
+    assert refresher.attended() == [world.root]
     _until("the threads of the take-back end", lambda: not act.takeback._TAKING)
     _done_refreshing()

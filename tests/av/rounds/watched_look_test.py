@@ -12,7 +12,7 @@ from pathlib import Path
 
 import pytest
 from avlib import act, board, registry, server
-from avlib.routes import board_posts
+from avlib.board import refresher
 from rounds_support import World
 
 pytestmark = pytest.mark.pure
@@ -22,8 +22,8 @@ pytestmark = pytest.mark.pure
 def serving(monkeypatch: pytest.MonkeyPatch) -> None:
     """The look listeners as a serving process has them: the package's own, then the server's, which keeps
     what each look read, over a fresh table. A _RETIRED of this test's own for the round that reads it."""
-    monkeypatch.setattr(board_posts, "_SEEN", {})
-    monkeypatch.setattr(act.hooks, "LOOKED", [*act.hooks.LOOKED, board_posts.looked])
+    monkeypatch.setattr(refresher, "_SEEN", {})
+    monkeypatch.setattr(act.hooks, "LOOKED", [*act.hooks.LOOKED, refresher.looked])
     monkeypatch.setattr(server, "_RETIRED", threading.Event())
 
 
@@ -45,7 +45,7 @@ def test_a_watched_board_still_has_its_hand_offs_looked_at(world: World, host, f
     # Copy attach command hands the task to a terminal: the look that press made found the board attended.
     assert act.step(world.root, "terminal", task).done
     registry.save_page("b", str(board.page_path(world.root)))
-    assert board_posts.attended_boards() == [world.root]
+    assert refresher.attended() == [world.root]
     # `av board` is open: the board's own watcher writes its pages, and the server's refresh leaves it alone.
     monkeypatch.setattr(board, "watch_running", lambda project: True)
     refreshed: list[Path] = []
@@ -65,7 +65,7 @@ def test_a_watched_board_still_has_its_hand_offs_looked_at(world: World, host, f
     # The round saw the terminal, though it wrote no page: it read the tracker itself.
     assert world.bd.beads[task]["metadata"]["av_terminal"] == "attached" and refreshed == []
     # What it read is kept as any look's is, so the board stays attended for the next round.
-    assert board_posts.attended_boards() == [world.root]
+    assert refresher.attended() == [world.root]
 
 
 @pytest.mark.parametrize("watched", [True, False])
