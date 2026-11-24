@@ -1,6 +1,6 @@
 """routes/board_posts.py: what a board's shell posts (a step, the plan before a Cancel, the pull request and its
 merge, a Reply, View changes, New task), each taken from the board's own shell alone and on a board page alone,
-and the refresh of a board after an agent's change (board_changed). In-process servers (the `servers` fixture
+and the refresh of a board after an agent's change (board/refresher.py). In-process servers (the `servers` fixture
 in conftest.py), no subprocess; the request helpers, Bd and Gh are in server_support.py."""
 
 import json
@@ -10,7 +10,7 @@ from pathlib import Path
 
 import pytest
 from avlib import acp, act, board, core, deliver, kinds, passkey, server, threads, views
-from avlib.routes import board_posts
+from avlib.board import refresher
 from opened import open_page
 from server_support import CONFIRM, HEAD, STEP, Bd, Gh, board_page, call, comment, own_host, page
 
@@ -28,13 +28,13 @@ def test_an_agents_change_refreshes_its_board_once_more_however_often_it_changes
 
     monkeypatch.setattr(server.board, "refresh", refresh)
     monkeypatch.setattr(server.board, "watch_running", lambda project: False)
-    board_posts.board_changed(tmp_path)
+    refresher.changed(tmp_path)
     assert refreshing.wait(5)
     for _ in range(3):
-        board_posts.board_changed(tmp_path)
+        refresher.changed(tmp_path)
     done.set()
     end = time.monotonic() + 5
-    while tmp_path in board_posts._REFRESHING and time.monotonic() < end:
+    while tmp_path in refresher._REFRESHING and time.monotonic() < end:
         time.sleep(0.005)
     assert refreshed == [tmp_path, tmp_path]
 

@@ -400,11 +400,11 @@ class Tasks:
 @pytest.fixture()
 def tasks(tmp_path, monkeypatch):
     from avlib import acp, server
-    from avlib.routes import board_posts
+    from avlib.board import refresher
 
     monkeypatch.setattr(acp, "_HOST", True)
     monkeypatch.setattr(server, "_RETIRED", threading.Event())
-    monkeypatch.setattr(board_posts, "board_changed", lambda project: None)
+    monkeypatch.setattr(refresher, "changed", lambda project: None)
     yield Tasks(tmp_path / "repo", monkeypatch)
     acp.end_all(0.5)
 
