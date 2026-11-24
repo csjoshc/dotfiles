@@ -79,7 +79,7 @@ def owner(seeded, monkeypatch):
             return 0, ""
         return host.run(cwd, argv, timeout)
 
-    monkeypatch.setattr(act.press, "_run", git)
+    monkeypatch.setattr(act.press, "call", git)
     return seed
 
 

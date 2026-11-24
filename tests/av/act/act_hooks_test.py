@@ -10,6 +10,7 @@ from pathlib import Path
 import pytest
 from act_support import Agents, Host, Tracker, opened, owners_passkey
 from avlib import act, board
+from fake_bd import answer_writes
 
 pytestmark = pytest.mark.pure
 
@@ -199,18 +200,18 @@ def test_a_press_that_ended_nothing_tells_no_one(tracker: Tracker, host: Host, m
     # gh refuses the merge: nothing merged.
     run = host.run
     refused = (1, "X Pull request #7 is not mergeable\n")
-    monkeypatch.setattr(act.press, "_run", lambda cwd, argv, timeout: refused if argv[:3] == ["gh", "pr", "merge"] else run(cwd, argv, timeout))
+    monkeypatch.setattr(act.press, "call", lambda cwd, argv, timeout: refused if argv[:3] == ["gh", "pr", "merge"] else run(cwd, argv, timeout))
     merged = act.merge(tracker.project, bead, 7, owners_passkey())
     assert (merged.done, merged.said) == (False, "Not merged. gh said: X Pull request #7 is not mergeable")
     # bd refuses the close: the task is not cancelled, whatever the Cancel did before it.
-    bd = act.press._bd
-    monkeypatch.setattr(act.press, "_bd", lambda project, argv: (1, "the database is locked") if argv[1] == "close" else bd(project, argv))
+    bd = tracker.run
+    answer_writes(monkeypatch, lambda project, argv: (1, "the database is locked") if argv[1] == "close" else bd(project, argv))
     cancelled = act.step(tracker.project, "cancel", bead)
     assert not cancelled.done and cancelled.said.endswith(" The task was not closed: the database is locked")
 
     assert told == [] and tracker.bd.beads[bead]["status"] == "in_progress"
     # The listener was there all along: a Cancel that closes its task is the first end it hears of.
-    monkeypatch.setattr(act.press, "_bd", bd)
+    answer_writes(monkeypatch, bd)
     assert act.step(tracker.project, "cancel", tracker.bd.create("other task")).done and told == ["cancel"]
 
 

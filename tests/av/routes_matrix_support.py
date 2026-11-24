@@ -26,7 +26,7 @@ from act_support import HEAD, NOW, Host, Tracker, opened, owners_passkey
 from avlib import act, board, core, deliver, edit, passkey, proxy, pulls, render
 from avlib.riddle import acts
 from avlib.routes import board_web, common, riddle_web
-from fake_bd import FakeBd
+from fake_bd import FakeBd, answer_reads, answer_writes
 from fixture_upstream import Answer, Upstream
 from opened import open_page
 from routes_matrix_specs import Route, spec_of
@@ -186,8 +186,8 @@ class World:
         # Another project has a tracker that cannot be read, so a repo or a project a request names wrongly
         # is told from the right one.
         own = self.project.resolve()
-        self.monkeypatch.setattr(board.inputs, "_bd", lambda where, *args: self.tracker.read(where, *args) if Path(where).resolve() == own else None)
-        self.monkeypatch.setattr(act.press, "_bd", self.tracker.run)
+        answer_reads(self.monkeypatch, lambda where, *args: self.tracker.read(where, *args) if Path(where).resolve() == own else None)
+        answer_writes(self.monkeypatch, self.tracker.run)
         self.monkeypatch.setattr(board.inputs, "fix", lambda where, argv: False)
         # contract: av/avlib/core.py, run(argv, timeout, cwd) -> (exit status, printed): the one process
         # helper of `av tb`. Its bd call goes to the tracker; the process table is not read.
@@ -256,7 +256,7 @@ class World:
             self.host.ran.append(argv)
             return (0, "abc1234\n") if "merge-base" in argv else (0, DIFF)
 
-        self.monkeypatch.setattr(act.press, "_run", git)
+        self.monkeypatch.setattr(act.press, "call", git)
         return self.running
 
     def pull(self) -> str:

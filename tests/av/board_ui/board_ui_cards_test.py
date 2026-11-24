@@ -16,6 +16,7 @@ from avlib import act, board, views
 from avlib.board import joined, stream
 from avlib.routes import board_api, shell
 from browser_support import wait_for
+from fake_bd import answer_writes
 
 
 @pytest.fixture(autouse=True)
@@ -244,7 +245,7 @@ def test_quick_add_creates_a_task(board_at):
 
 def test_a_refused_quick_add_keeps_the_text(board_at, seeded, monkeypatch):
     seeded()
-    monkeypatch.setattr(act.press, "_bd", lambda project, argv: (1, "the tracker refuses the create"))
+    answer_writes(monkeypatch, lambda project, argv: (1, "the tracker refuses the create"))
     page, _ = board_at()
     wait_for(lambda: _in_page(page, "col-todo-quickadd-input"), "quick-add")
     page("fill", "#col-todo-quickadd-input", "Never lands")

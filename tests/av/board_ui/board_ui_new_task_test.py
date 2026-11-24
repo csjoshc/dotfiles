@@ -17,6 +17,7 @@ from avlib import act, views
 from avlib.board import joined, stream
 from avlib.routes import shell
 from browser_support import wait_for
+from fake_bd import answer_writes
 
 
 @pytest.fixture(autouse=True)
@@ -160,7 +161,7 @@ def test_create_lands_in_ready_in_the_chosen_repo(board_at):
 
 def test_a_refused_create_keeps_the_dialog(board_at, seeded, monkeypatch):
     seeded()
-    monkeypatch.setattr(act.press, "_bd", lambda project, argv: (1, "the tracker refuses the create"))
+    answer_writes(monkeypatch, lambda project, argv: (1, "the tracker refuses the create"))
     page, _ = board_at()
     _open_dialog(page)
     page("fill", "#new-task-title", "Refused work")

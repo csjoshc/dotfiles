@@ -13,6 +13,7 @@ from pathlib import Path
 import pytest
 from avlib import acp, act, board, pulls, registry, server
 from avlib.board import refresher
+from fake_bd import answer_reads
 from rounds_support import World
 
 pytestmark = pytest.mark.pure
@@ -23,7 +24,7 @@ def world(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> World:
     """The rounds' world, but `pulls.KEEP` keeps its own value: the interval it bounds is this
     file's subject, so a pulls answer must be able to go stale between two looks."""
     made = World(tmp_path)
-    monkeypatch.setattr(board.inputs, "_bd", lambda project, *args: made.bd.answer(project, *args))
+    answer_reads(monkeypatch, lambda project, *args: made.bd.answer(project, *args))
     monkeypatch.setattr(pulls, "_gh", lambda project: made.listed(project))
     refresh = board.refresh
     monkeypatch.setattr(board, "refresh",
@@ -225,8 +226,7 @@ def test_a_live_round_goes_on_past_a_board_it_cannot_refresh(
     _registered(world.root, broken)
     assert server.sweep_boards() == [world.root, broken]
     # bd stops answering for one board; the other is still looked at, and this one is tried again.
-    monkeypatch.setattr(board.inputs, "_bd",
-                        lambda project, *args: None if project == broken else world.bd.answer(project, *args))
+    answer_reads(monkeypatch, lambda project, *args: None if project == broken else world.bd.answer(project, *args))
     calls = _counted_refresh(monkeypatch)
 
     server.live_round()

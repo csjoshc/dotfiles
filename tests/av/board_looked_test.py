@@ -14,6 +14,7 @@ import pytest
 from act_support import Tracker
 from avlib import act, board, registry, server
 from avlib.board import refresher
+from fake_bd import answer_reads, answer_writes
 
 pytestmark = pytest.mark.pure
 
@@ -24,8 +25,8 @@ def trackers(monkeypatch: pytest.MonkeyPatch) -> Callable[[Path], Tracker]:
     refresh applies and the runner a press's call goes through all reach it, and the board's refresh
     is real, measuring from the tracker's time like every look the board makes here."""
     made: dict[Path, Tracker] = {}
-    monkeypatch.setattr(board.inputs, "_bd", lambda project, *args: made[project].read(project, *args))
-    monkeypatch.setattr(act.press, "_bd", lambda project, argv: made[project].run(project, argv))
+    answer_reads(monkeypatch, lambda project, *args: made[project].read(project, *args))
+    answer_writes(monkeypatch, lambda project, argv: made[project].run(project, argv))
     monkeypatch.setattr(board.inputs, "fix", lambda project, argv: made[project].bd.run(argv) == 0)
     refresh = board.refresh
 
@@ -119,7 +120,7 @@ def test_a_look_that_read_nothing_tells_no_one_and_a_raising_listener_stops_noth
     told = _listens(monkeypatch)
     monkeypatch.setattr(board, "watch_running", lambda project: False)
     # bd gives no answer now: a look that read nothing tells no one, at any of the three places.
-    monkeypatch.setattr(board.inputs, "_bd", lambda project, *args: None)
+    answer_reads(monkeypatch, lambda project, *args: None)
 
     act.press.show(tmp_path)
     refresher.changed(tmp_path)
@@ -132,7 +133,7 @@ def test_a_look_that_read_nothing_tells_no_one_and_a_raising_listener_stops_noth
     def broken(project: Path, data: dict, changed: object) -> None:
         raise RuntimeError("the listener broke")
 
-    monkeypatch.setattr(board.inputs, "_bd", tracker.read)
+    answer_reads(monkeypatch, tracker.read)
     monkeypatch.setattr(act.hooks, "LOOKED", [broken, lambda project, data, changed: told.append((project, data))])
 
     assert act.step(tmp_path, "close", bead).done

@@ -23,6 +23,7 @@ from avlib import acp, act, board, runs
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
+from fake_bd import answer_reads, answer_writes
 from git_support import commit, git  # noqa: E402
 
 # Each test makes three repositories and a merge through real git: over a second.
@@ -35,16 +36,18 @@ LISTING = act.lifecycle._using  # the system's own listing, which a test's `_usi
 
 @pytest.fixture()
 def marks(world: SimpleNamespace, monkeypatch: pytest.MonkeyPatch) -> SimpleNamespace:
-    """`world`, with bd calls the run records and marks make (runs._run) answered by its tracker; every git
-    call stays real. `calls` keeps each call act started since it was cleared, through runs._run or
-    act.press._run, and the tracker refuses the next `busy` writes that forget a mark."""
-    real, pressed = runs._run, act.press._run
+    """`world`, with bd calls the run records and marks make answered by its tracker; every git call
+    stays real. `calls` keeps each call act started since it was cleared, through runs._run, tracker.run or
+    act.press.call, and the tracker refuses the next `busy` writes that forget a mark."""
+    real, pressed = runs._run, act.press.call
     world.calls, world.busy = [], 0
 
     def run(cwd: Path, argv: list[str], timeout: float) -> tuple[int, str]:
         world.calls.append(list(argv))
-        if argv[0] != "bd":
-            return real(cwd, argv, timeout)
+        return real(cwd, argv, timeout)
+
+    def bd(project: Path, argv: list[str]) -> tuple[int, str]:
+        world.calls.append(list(argv))
         if "--unset-metadata" in argv and world.busy:
             world.busy -= 1
             return 1, "bd is busy"
@@ -54,10 +57,11 @@ def marks(world: SimpleNamespace, monkeypatch: pytest.MonkeyPatch) -> SimpleName
         world.calls.append(list(argv))
         return pressed(cwd, argv, timeout)
 
-    # contract: av/avlib/runs.py, _run(cwd, argv, timeout) -> (exit status, printed): its bd and git calls.
+    # contract: av/avlib/runs.py, _run(cwd, argv, timeout) -> (exit status, printed): its git calls.
     monkeypatch.setattr(runs, "_run", run)
+    answer_writes(monkeypatch, bd)
     # contract: av/avlib/act/press.py, _run(project, argv, timeout) -> (exit status, printed): act's git and gh calls.
-    monkeypatch.setattr(act.press, "_run", press)
+    monkeypatch.setattr(act.press, "call", press)
     return world
 
 
@@ -470,12 +474,12 @@ def test_an_owed_clean_up_waits_for_what_it_cannot_read(marks: SimpleNamespace, 
     # removed on what the look read a while ago.
     monkeypatch.setattr(act.lifecycle, "_using", lambda worktree: [])
     data = read(world)
-    monkeypatch.setattr(board.inputs, "_bd", lambda project, *args: None)
+    answer_reads(monkeypatch, lambda project, *args: None)
     act.settle(world.project, data, lambda project: None)
     assert worktree.is_dir() and meta(world, bead)[runs.CLEANUP] == "cancel"
 
     # Once it answers, the next look finishes the clean-up.
-    monkeypatch.setattr(board.inputs, "_bd", world.bd.answer)
+    answer_reads(monkeypatch, world.bd.answer)
     looked_at(world)
     assert not worktree.exists() and runs.CLEANUP not in meta(world, bead)
 

@@ -21,6 +21,7 @@ from types import SimpleNamespace
 import fixture_upstream
 import pytest
 from avlib import board, core, deliver, kinds, registry, threads
+from fake_bd import answer_reads, answer_writes
 from fixture_upstream import Answer
 from playwright.sync_api import expect, sync_playwright
 
@@ -2241,8 +2242,8 @@ def tasks(listeners, web_dist, tmp_path, monkeypatch):
     tracker = FakeBd(datetime(2026, 11, 16, 12, 0, tzinfo=UTC), root=project)
     host = Host(tracker, project)
     host.install(monkeypatch)
-    monkeypatch.setattr(board.inputs, "_bd", tracker.answer)
-    monkeypatch.setattr(act.press, "_bd", lambda where, argv: (tracker.run(argv), tracker.printed))
+    answer_reads(monkeypatch, tracker.answer)
+    answer_writes(monkeypatch, lambda where, argv: (tracker.run(argv), tracker.printed))
     monkeypatch.setattr(board.inputs, "fix", lambda where, argv: tracker.run(argv) == 0)
     board_seed.drop_kept_boards()
     start, _ = listeners

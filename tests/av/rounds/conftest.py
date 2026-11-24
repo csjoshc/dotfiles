@@ -5,7 +5,8 @@ which the tests name too; Host is in tests/av/act_support.py."""
 from pathlib import Path
 
 import pytest
-from avlib import act, board, pulls
+from avlib import board, pulls
+from fake_bd import answer_reads, answer_writes
 from rounds_support import World
 
 
@@ -13,7 +14,7 @@ from rounds_support import World
 def world(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> World:
     made = World(tmp_path)
     # Looked at through the functions the board itself calls: _bd for the tracker, _gh for the pulls.
-    monkeypatch.setattr(board.inputs, "_bd", lambda project, *args: made.bd.answer(project, *args))
+    answer_reads(monkeypatch, lambda project, *args: made.bd.answer(project, *args))
     monkeypatch.setattr(pulls, "_gh", lambda project: made.listed(project))
     monkeypatch.setattr(pulls, "KEEP", 0.0)  # a walk changes the pulls between two looks
     # A press refreshes the board (act/press.py): that refresh measures from the tracker's time, like every look here.
@@ -42,5 +43,5 @@ def host(world: World, monkeypatch: pytest.MonkeyPatch):
     made = Host(world.bd, world.root)
     made.install(monkeypatch)
     # contract: av/avlib/act/press.py, _bd(project, argv) -> (exit status, what bd printed).
-    monkeypatch.setattr(act.press, "_bd", lambda project, argv: (world.bd.run(argv), ""))
+    answer_writes(monkeypatch, lambda project, argv: (world.bd.run(argv), ""))
     return made

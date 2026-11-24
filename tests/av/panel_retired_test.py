@@ -10,6 +10,7 @@ from typing import Any
 import pytest
 from avlib import board, core, deliver, pages, threads
 from avlib.routes import board_api, shell
+from fake_bd import answer_reads
 from opened import open_page
 from server_support import Bd, board_page, carried, comment, own_host, page, tags
 
@@ -49,7 +50,7 @@ def test_step_fields_are_still_capped(servers, tmp_path, monkeypatch):
     at_the_cap, over = "b" * 200, "b" * 201
     exported = "".join(json.dumps({"_type": "issue", "id": bead}) + "\n" for bead in ("p-1", at_the_cap, over))
     # contract: av/avlib/board/inputs.py, _bd(project, *args) -> str | None: bd's output, here of `bd export`.
-    monkeypatch.setattr(board.inputs, "_bd", lambda project, *args: exported if args == ("export",) else None)
+    answer_reads(monkeypatch, lambda project, *args: exported if args == ("export",) else None)
     project = tmp_path / "proj"
     signed = open_page(board_page(project))
 

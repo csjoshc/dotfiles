@@ -474,7 +474,7 @@ def test_view_changes_opens_a_new_tab(board_at, seeded, monkeypatch):
             return 0, change
         return run(cwd, argv, timeout)
 
-    monkeypatch.setattr(act.press, "_run", git)
+    monkeypatch.setattr(act.press, "call", git)
     page, view, drawer = _open(board_at, seed.task("working"))
     diff = f"{drawer}-action-diff"
     wait_for(lambda: _in_page(page, diff), "View changes")
