@@ -89,7 +89,7 @@ export function useKeys({ state, dispatch, tasks, now }) {
       const step = MOVES[event.key];
       if (step) {
         if (state.drawer) return; // an open drawer moves itself
-        const uids = order(state.view, state.group, tasks, state.epics, now);
+        const uids = order(state.view, state.group, tasks, state.epics, now, state.rules);
         const at = uids.indexOf(state.selected);
         const next = at < 0 ? uids[step > 0 ? 0 : uids.length - 1] : uids[at + step];
         if (next === undefined) return;

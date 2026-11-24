@@ -8,11 +8,8 @@
 import { useCallback, useEffect, useId, useRef, useSyncExternalStore } from "react";
 import { Tooltip } from "@base-ui/react/tooltip";
 import * as api from "../api.js";
+import { textCap } from "../rules.js";
 import "./ActivityFeed.css";
-
-// The most a request's text holds (kinds.TEXT_CAP), mirrored here so the box can say it before the
-// server refuses it.
-const CAP = 10_000;
 
 // A reply belongs to its task for the life of the page, including while its drawer is closed.
 const replies = new Map();
@@ -67,7 +64,9 @@ export function ReplyBox({ state, task }) {
     return () => clearTimeout(at);
   }, [state.drawer]);
 
-  const over = Math.max(0, text.length - CAP);
+  // The server's cap, from its rules, so the box can say it before the server refuses the text.
+  const cap = textCap(state.rules);
+  const over = Math.max(0, text.length - cap);
   const canSend = offered && text.trim() !== "" && over === 0;
 
   const change = (event) => setReply(uid, { text: event.target.value, said: "" });
@@ -146,7 +145,7 @@ export function ReplyBox({ state, task }) {
         )}
         {over > 0 && (
           <p className="reply-over" id={overId}>
-            {over.toLocaleString()} characters over the {CAP.toLocaleString()} a reply holds — send it shorter, or
+            {over.toLocaleString()} characters over the {cap.toLocaleString()} a reply holds — send it shorter, or
             in two.
           </p>
         )}
