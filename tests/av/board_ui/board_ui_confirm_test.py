@@ -14,8 +14,8 @@ from types import SimpleNamespace
 
 import pytest
 from avlib import act, board, core, passkey, pulls, views
-from avlib.board import joined
-from avlib.routes import board_events, shell
+from avlib.board import joined, stream
+from avlib.routes import shell
 from browser_support import make_fixtures, wait_for
 
 # How long a dialog's Confirm takes no press after its content shows, in seconds.
@@ -33,7 +33,7 @@ WINDOWS = (
 def _looked(monkeypatch):
     """The look listener `serve` appends to act's LOOKED hooks. The listeners this file runs under
     never call `serve`, so a press's refresh would settle to LOOKED with no one publishing it."""
-    monkeypatch.setattr(act.hooks, "LOOKED", [*act.hooks.LOOKED, board_events.looked])
+    monkeypatch.setattr(act.hooks, "LOOKED", [*act.hooks.LOOKED, stream.looked])
 
 
 @pytest.fixture()

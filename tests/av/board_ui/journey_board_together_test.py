@@ -19,8 +19,8 @@ from types import SimpleNamespace
 
 import pytest
 from avlib import acp, act, board, core, passkey, pulls, views
-from avlib.board import joined
-from avlib.routes import board_events, shell
+from avlib.board import joined, stream
+from avlib.routes import shell
 from browser_support import make_fixtures, wait_for
 from fake_acp import FakeAgent
 
@@ -41,8 +41,8 @@ CLIPBOARD = (
 def _served(monkeypatch):
     """What `server.serve` wires and the listeners these tests run under leave out: the look listener
     that publishes a press's refresh, and the one listener of every agent's activity entries."""
-    monkeypatch.setattr(act.hooks, "LOOKED", [*act.hooks.LOOKED, board_events.looked])
-    acp.listen(board_events.activity)
+    monkeypatch.setattr(act.hooks, "LOOKED", [*act.hooks.LOOKED, stream.looked])
+    acp.listen(stream.activity)
     yield
     acp.listen(None)
 
@@ -175,7 +175,7 @@ def _view(bead: str) -> dict:
 
 def _watched(repo) -> None:
     board.refresh(repo.project)
-    board_events.watched(repo.project)
+    stream.watched(repo.project)
 
 
 def _todays_clock(repo) -> None:

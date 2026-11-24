@@ -9,8 +9,7 @@ import time
 from datetime import UTC, datetime, timedelta
 
 from avlib import views
-from avlib.board import joined
-from avlib.routes import board_events
+from avlib.board import joined, stream
 from browser_support import wait_for
 
 
@@ -90,14 +89,14 @@ def test_a_board_draws_its_seeded_tasks(board_at):
 
 def test_a_board_test_does_not_see_the_board_before_it(board_at, monkeypatch):
     snapshots = []
-    real = board_events.snapshot
+    real = stream.snapshot
 
     def taken():
         got = real()
         snapshots.append(got)
         return got
 
-    monkeypatch.setattr(board_events, "snapshot", taken)
+    monkeypatch.setattr(stream, "snapshot", taken)
 
     page, _ = board_at(repos=1, tasks=0)  # a first-time user's board: one repo and no task
     wait_for(lambda: snapshots, "the stream to take its snapshot")

@@ -12,8 +12,7 @@ from datetime import UTC, datetime, timedelta
 import board_seed
 import pytest
 from avlib import acp, act, views
-from avlib.board import joined
-from avlib.routes import board_events
+from avlib.board import joined, stream
 from browser_support import wait_for
 
 # The title of the epic the seed gives both repos (board_seed.EPIC).
@@ -24,7 +23,7 @@ EPIC = board_seed.EPIC
 def _looked(monkeypatch):
     """The look listener `serve` appends to act's LOOKED hooks. The listeners this file runs under
     never call `serve`, so a press's refresh would settle to LOOKED with no one publishing it."""
-    monkeypatch.setattr(act.hooks, "LOOKED", [*act.hooks.LOOKED, board_events.looked])
+    monkeypatch.setattr(act.hooks, "LOOKED", [*act.hooks.LOOKED, stream.looked])
 
 
 def _js(page, script: str):

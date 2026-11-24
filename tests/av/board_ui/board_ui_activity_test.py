@@ -11,17 +11,16 @@ import time
 
 import pytest
 from avlib import acp, views
-from avlib.board import joined
-from avlib.routes import board_events
+from avlib.board import joined, stream
 from browser_support import wait_for
 
 
 @pytest.fixture(autouse=True)
 def _activity_feed():
     """The live half of the feed: agent entries reach the board page through the one activity
-    listener, which `server.serve` sets to `board_events.activity` and the `listeners` fixture —
+    listener, which `server.serve` sets to `stream.activity` and the `listeners` fixture —
     `server.listen` alone — leaves unset. These tests wire it as serve does."""
-    acp.listen(board_events.activity)
+    acp.listen(stream.activity)
     yield
     acp.listen(None)
 

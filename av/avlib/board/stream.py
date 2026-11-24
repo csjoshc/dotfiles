@@ -1,5 +1,5 @@
-"""The board page's events: the views the server last published per repo, and what turns a look,
-a watched snapshot or an agent's activity entry into the events `views.EVENTS` names.
+"""The board page's live stream: the views last published per repo, and the events a look, a watched
+snapshot or an agent's activity entry turns into.
 
 Every event is published to the subscribers of the board page (`deliver.publish` under its signed
 id); the board page hears `task`, `agent`, `permission`, `removed`, `repo` and `activity`, never a
@@ -7,7 +7,8 @@ reload. The views last published per repo key are kept here (`_LAST`): a look's 
 diffed against them and each change is one event, so a second look of the same board sends nothing.
 A snapshot.txt that moved while the page had no subscriber is recorded (`_STALE`) and collected when
 the next connection opens. What is kept of a repo no longer registered is dropped.
-It reads the one board's repos from board/joined.py; nothing in `board_posts` calls it.
+It reads the one board's repos from board/joined.py; the stream route (routes/shell.py's _sse) opens
+with `snapshot`, and the server wires `looked`, `watched` and `activity`.
 """
 
 from __future__ import annotations
