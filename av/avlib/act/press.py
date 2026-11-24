@@ -3,8 +3,7 @@ avlib.tracker), what a call said, cut for the page (`ask`), the task and the run
 (`beads`, `task`, `offered`, `run_of`, `bring_back`), the refresh that follows a call (`show`), and
 what a press is and answers (`Press`, `Answer`, `Refused`). The other act modules start a process only
 through here, as `press.call(...)` or through `ask`, so a test that replaces `call` on this module and
-`tracker.run` replaces every process a press starts. Of the act modules it imports hooks alone, which
-imports none itself.
+`tracker.run` replaces every process a press starts. Of the act modules it imports none.
 """
 
 from __future__ import annotations
@@ -16,7 +15,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from avlib import board, core, pulls, runs, tracker
-from avlib.act import hooks
+from avlib.board import refresher
 
 TIMEOUT = tracker.TIMEOUT  # seconds bd is given, and git to compare two commits it holds
 FETCH_TIMEOUT = 30  # seconds a fetch is given: push_gate.py's, for the same network call
@@ -56,17 +55,17 @@ def beads(project: Path) -> dict[str, dict]:
 
 
 def show(project: Path, merged: bool = False) -> None:
-    """Bring the project's board page up to date after a call that ran, whatever it answered: one
-    refresh, as the board's watcher makes it, the sweep's fixes included. After a merge call the
-    pulls the board keeps for a minute are dropped first, so gh is asked what became of the pull.
-    The call is done by now and its answer is not this function's to change: a tracker that cannot be
-    read, a page that cannot be written and anything a refresh raises all leave the page as it was."""
-    try:
-        if merged:
+    """Bring the project's board page up to date after a call that ran, whatever it answered: the one
+    refresh (`refresher.refresh`), a board whose watcher runs looked at all the same. After a merge call
+    the pulls the board keeps for a minute are dropped first, so gh is asked what became of the pull.
+    The call is done by now and its answer is not this function's to change: a refresh that fails is
+    said in the log, and like a board directory that cannot be written, leaves the page as it was."""
+    if merged:
+        try:
             board.page_path(project).with_name(pulls.CACHE).unlink(missing_ok=True)
-        board.refresh(project, seen=lambda data: hooks.settle(project, data, show))
-    except Exception:  # whatever it is: the next refresh tries again
-        pass
+        except OSError:  # where the kept pulls cannot be dropped, no page can be written either
+            return
+    refresher.refresh(project, seen=True)
 
 
 @dataclass(frozen=True)

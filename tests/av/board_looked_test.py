@@ -68,9 +68,29 @@ def test_a_press_tells_the_look_listeners(tmp_path: Path, trackers, monkeypatch:
     assert project == tmp_path
     # The data is of the look the press made: the task as it left it, closed.
     assert [(i["id"], i["status"]) for i in data["issues"]] == [(bead, "closed")]
-    # What it is handed asks for the board's refresh, as a press's does: calling it looks again.
+    # What it is handed is the one `changed` every look hands: calling it looks again, on its own thread.
+    assert changed is refresher.changed
     changed(project)
+    _done_refreshing(tmp_path)
     assert [project for project, _, _ in told] == [tmp_path, tmp_path]
+
+
+def test_a_press_on_a_watched_board_looks_and_leaves_the_pages_to_the_watcher(
+        tmp_path: Path, trackers, monkeypatch: pytest.MonkeyPatch):
+    tracker = trackers(tmp_path)
+    bead = tracker.bd.create("one task")
+    assert board.refresh(tmp_path) is not None
+    snapshot = board.snapshot_path(board.page_path(tmp_path))
+    before = snapshot.read_text()
+    told = _listens(monkeypatch)
+    monkeypatch.setattr(board, "watch_running", lambda project: True)
+
+    assert act.step(tmp_path, "close", bead).done
+
+    # The look tells the listeners what the press left; the watcher, not the press, rewrites the page.
+    [(project, data, changed)] = told
+    assert [(i["id"], i["status"]) for i in data["issues"]] == [(bead, "closed")]
+    assert changed is refresher.changed and snapshot.read_text() == before
 
 
 def test_an_agents_change_tells_the_look_listeners(tmp_path: Path, trackers, monkeypatch: pytest.MonkeyPatch):
