@@ -60,7 +60,10 @@ def harness(i: dict) -> str:
 def shape(exported: str, ready: str) -> dict:
     """The board's data out of the two bd answers: issues, the ready set, open blockers, parents, and
     each started task's run record. `agents` (bead -> its live agent, or None) and `trust` (harness ->
-    its trust offer, empty when none is needed) start empty: `collect` fills them from acp."""
+    its trust offer, empty when none is needed) start empty: `collect` fills them from acp. The lookups
+    every task's rules ask are built here once: `by_id`, `children` (parent -> its children, in issue
+    order), and `prerequisites` and `dependents` (bead -> the other end of its blocks edges, closed
+    ones included), so that shaping a board's views stays linear in its issues."""
     issues = [
         i
         for i in (json.loads(line) for line in exported.splitlines() if line.strip())
@@ -71,6 +74,8 @@ def shape(exported: str, ready: str) -> dict:
     blocked: dict[str, list[str]] = {}
     parents: dict[str, str] = {}
     edges: list[tuple[str, str, str]] = []  # (before, after, kind): a blocker or a parent comes before
+    prerequisites: dict[str, list[str]] = {}
+    dependents: dict[str, list[str]] = {}
     for i in issues:
         for d in i.get("dependencies") or []:
             other, kind = d.get("depends_on_id", ""), d.get("type")
@@ -79,10 +84,20 @@ def shape(exported: str, ready: str) -> dict:
             edges.append((other, i["id"], kind))
             if kind == "parent-child":
                 parents[i["id"]] = other
-            elif other in live:
+                continue
+            prerequisites.setdefault(i["id"], []).append(other)
+            dependents.setdefault(other, []).append(i["id"])
+            if other in live:
                 blocked.setdefault(i["id"], []).append(other)
+    children: dict[str, list[str]] = {}
+    for child, parent in parents.items():
+        children.setdefault(parent, []).append(child)
     return {
         "issues": issues,
+        "by_id": {i["id"]: i for i in issues},
+        "children": children,
+        "prerequisites": prerequisites,
+        "dependents": dependents,
         "ready": {r["id"] for r in json.loads(ready)},
         "runs": {i["id"]: run for i in issues if (run := run_record(i))},
         "agents": {},
@@ -425,8 +440,8 @@ def _closed(data: dict) -> list[dict]:
 
 def progress(i: dict, data: dict) -> tuple[int, int] | None:
     """(done, of): closed children for a parent, else the ticked boxes of the issue's own checklists."""
-    by_id = {x["id"]: x for x in data["issues"]}
-    kids = [by_id[c] for c, p in data["parents"].items() if p == i["id"]]
+    by_id = data["by_id"]
+    kids = [by_id[c] for c in data["children"].get(i["id"], [])]
     if kids:
         return sum(k.get("status") not in _LIVE for k in kids), len(kids)
     boxes = [m for k in _META for m in _CHECK.findall(i.get(k) or "")]

@@ -70,14 +70,12 @@ def _driven_outside(i: dict, data: dict) -> bool:
     Ready epic, which the board has not started: a ticket under it is in progress."""
     if not plan_of(i, data):
         return False
-    working = {x["id"] for x in data["issues"] if x.get("status") == "in_progress"}
-    return any(parent == i["id"] and child in working for child, parent in data["parents"].items())
+    return any(data["by_id"][child].get("status") == "in_progress" for child in data["children"].get(i["id"], []))
 
 
 def _has_live_child(i: dict, data: dict) -> bool:
     """Whether the task is a plan: a live issue names it as parent."""
-    live = {x["id"] for x in data["issues"] if x.get("status") in sweep.LIVE}
-    return any(parent == i["id"] and child in live for child, parent in data["parents"].items())
+    return any(data["by_id"][child].get("status") in sweep.LIVE for child in data["children"].get(i["id"], []))
 
 
 def _child_of_plan(i: dict, data: dict) -> bool:
@@ -85,7 +83,7 @@ def _child_of_plan(i: dict, data: dict) -> bool:
     parent = data["parents"].get(i["id"])
     if not parent:
         return False
-    epic = next((x for x in data["issues"] if x["id"] == parent), None)
+    epic = data["by_id"].get(parent)
     return epic is not None and bool(plan_of(epic, data))
 
 

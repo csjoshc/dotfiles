@@ -94,7 +94,6 @@ def task_view(i: dict, data: dict, repo_key: str) -> dict:
     # `answer` names no board action: the card's hover button opens the permission request.
     request = _card(data["agents"].get(bead)) if name in ("needs_you", "in_review") else None
     primary = "answer" if request else next((verb for verb in state.PRIMARY.get(name, ()) if verb in offered), "")
-    by_id = {x["id"]: x for x in data["issues"]}
     return {
         "uid": f"{repo_key}/{bead}",
         "repo": repo_key,
@@ -111,11 +110,11 @@ def task_view(i: dict, data: dict, repo_key: str) -> dict:
         "actions": [_action(i, data, name, verb, primary) for verb in offered],
         "primary": primary,
         "request": request,
-        "epic": _epic(bead, data, by_id),
-        "is_epic": bead in data["parents"].values(),
+        "epic": _epic(bead, data),
+        "is_epic": bead in data["children"],
         # The blocks edges run prerequisite -> dependent, closed ones included.
-        "needs": [f"{repo_key}/{a}" for a, b, k in data["edges"] if b == bead and k == "blocks"],
-        "dependents": [f"{repo_key}/{b}" for a, b, k in data["edges"] if a == bead and k == "blocks"],
+        "needs": [f"{repo_key}/{a}" for a in data["prerequisites"].get(bead, [])],
+        "dependents": [f"{repo_key}/{b}" for b in data["dependents"].get(bead, [])],
         "pr": _pull(data["pulls"].get(bead)),
         "summary": _summary(i),
         "ticket": bool(i.get("spec_id") and i["spec_id"] in data["specs"]),
@@ -203,16 +202,17 @@ def _key_of(title: str) -> str:
     return " ".join(str(title or "").split()).lower()
 
 
-def _epic(bead: str, data: dict, by_id: dict) -> str | None:
+def _epic(bead: str, data: dict) -> str | None:
     """The epic key of the task's top live parent, or None: the bead at the head of its parent chain,
     when that bead is still live."""
     top, seen = None, {bead}
     while (up := data["parents"].get(bead)) and up not in seen:
         seen.add(up)
         top = bead = up
-    if top is None or by_id[top].get("status") not in sweep.LIVE:
+    top_issue = data["by_id"][top] if top is not None else None
+    if top_issue is None or top_issue.get("status") not in sweep.LIVE:
         return None
-    return _key_of(by_id[top].get("title") or "")
+    return _key_of(top_issue.get("title") or "")
 
 
 def epics(views: list[dict]) -> list[dict]:
