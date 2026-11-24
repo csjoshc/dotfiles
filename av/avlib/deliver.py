@@ -135,7 +135,7 @@ def row_of(named: Mapping[str, Any]) -> str:
     looked for: its address is the origin proxy.upstream_origin built from what it checked, never
     the URL as it was typed. ValueError for an app av may not forward to, or one with no project."""
     if "url" not in named:
-        if not isinstance(named["path"], str):
+        if not isinstance(named.get("path"), str):
             raise ValueError("path must be the path of a file")
         return canonical(named["path"])
     url, project = named["url"], named.get("project")
