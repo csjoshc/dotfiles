@@ -3,9 +3,10 @@
 Each GET takes the shell listener's handler, the page's signed id, the page's row and the rest of the
 route, which is its path and never its query, and is asked only of the one board's own page. A route
 is its first part alone: a longer path under one answers 404. `board.json` is `views.snapshot` over
-the repos board/joined.py's `gather` collects; `task.json` is `view_detail.detail` of the task the query
-names (`?repo=<key>&bead=<id>`), looked up in the same gather, so a repeat of either route reads no
-tracker. `POSTS` is keyed by route as the listener's `_POSTS` is and is read when a post arrives; a
+the repos board/joined.py's `gather` collects, with the board's `rules`; `task.json` is
+`view_detail.detail` of the task the query names (`?repo=<key>&bead=<id>`), looked up in the same
+gather, so a repeat of either route reads no tracker. `POSTS` is keyed by route as the listener's
+`_POSTS` is and is read when a post arrives; a
 route of it is found on every page, so each one checks the page is the one board's itself. Of the
 routes modules it imports only common and board_repos.
 """
@@ -18,10 +19,19 @@ from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
-from avlib import board, deliver, registry, view_detail, views
+from avlib import board, deliver, kinds, registry, view_detail, views
 from avlib.board import joined
 from avlib.routes import board_repos
 from avlib.routes.common import _Handler
+
+# How many days the Done column keeps a closed task; it folds older ones away. The client reads it in `rules`.
+DONE_DAYS = 7
+
+
+def rules() -> dict[str, Any]:
+    """The board's rules its client draws by, sent with every snapshot so the client restates none: the
+    columns in order (views.COLUMNS), the Done window in days, and the most characters a reply holds."""
+    return {"columns": list(dict.fromkeys(views.COLUMNS.values())), "done_days": DONE_DAYS, "text_cap": kinds.TEXT_CAP}
 
 
 def _answer(handler: _Handler, answer: object) -> None:
@@ -35,7 +45,7 @@ def board_json(handler: _Handler, signed: str, row: str, rest: str) -> None:
     """The whole board as one JSON object."""
     if rest != "/board.json":
         return handler._reject(404, "not found")
-    return _answer(handler, views.snapshot(joined.gather()))
+    return _answer(handler, {**views.snapshot(joined.gather()), "rules": rules()})
 
 
 def _repo(key: str) -> tuple[Path, dict | None] | tuple[None, None]:

@@ -8,7 +8,8 @@ diffed against them and each change is one event, so a second look of the same b
 A snapshot.txt that moved while the page had no subscriber is recorded (`_STALE`) and collected when
 the next connection opens. What is kept of a repo no longer registered is dropped.
 It reads the one board's repos from board/joined.py; the stream route (routes/shell.py's _sse) opens
-with `snapshot`, and the server wires `looked`, `watched` and `activity`.
+with `snapshot`, and the server wires `looked`, `watched` and `activity`. A snapshot carries
+`board_api.rules()`, as board.json does.
 """
 
 from __future__ import annotations
@@ -22,6 +23,7 @@ from typing import Any
 from avlib import board, core, deliver, view_changes, views
 from avlib.board import joined
 from avlib.board.reviews import REVIEW
+from avlib.routes import board_api
 
 # What the board page was last told of each repo: {key: {"repo": <a snapshot repo entry>, "tasks":
 # {uid: the view published}}}. The diff of a look runs against it, and the new views take its place.
@@ -97,8 +99,9 @@ def snapshot() -> dict[str, Any]:
                 "repos": [_LAST[key]["repo"] for key in found.values()],
                 "tasks": tasks,
                 "epics": views.epics(tasks),
+                "rules": board_api.rules(),
             }
-    return views.snapshot(joined.gather())
+    return {**views.snapshot(joined.gather()), "rules": board_api.rules()}
 
 
 def _fill(found: dict[Path, str]) -> None:
