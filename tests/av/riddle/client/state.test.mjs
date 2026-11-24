@@ -189,13 +189,11 @@ describe("the state of the page", () => {
     const next = after(before, { ...sent, agentConnected: true });
     assert.deepEqual(next, {
       ...initial(), thoughts: filed, rev: "r2", gen: 1,
-      agentConnected: true,
       status: "Sent 2. riddle answers at its next turn.", saidAt: 1,
     });
     const held = after(before, { ...sent, agentConnected: false });
     assert.deepEqual(held, {
       ...initial(), thoughts: filed, rev: "r2", gen: 1,
-      agentConnected: false,
       status: "Filed 2. No agent has this note open; it is answered when one does.", saidAt: 1,
     });
   });
@@ -374,7 +372,7 @@ describe("an answer to a request of the page's own", () => {
   const sent = { type: "sent", gen: 3, ids: [id(1), id(2)], agentConnected: true };
   // The page once that turn is filed and the thoughts shown are B, which replaced A.
   const SENT = "Sent 2. riddle answers at its next turn.";
-  const settled = { ...initial(), thoughts: B, rev: "B", gen: 4, agentConnected: true, status: SENT, saidAt: 1 };
+  const settled = { ...initial(), thoughts: B, rev: "B", gen: 4, status: SENT, saidAt: 1 };
 
   it("does not roll the thoughts back when a live event came while its turn was under way", () => {
     const live = after(turn, { type: "thoughts", thoughts: B, rev: "B" });

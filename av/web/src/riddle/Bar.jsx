@@ -89,7 +89,7 @@ function Draft({ draft, thoughts, onRemove }) {
 }
 
 export function Bar() {
-  const { store, api, limits, key, keptText } = usePage();
+  const { store, api, limits, storage, key, keptText } = usePage();
   const state = useRiddle();
   const field = useRef(null);
   const cameFrom = useRef(null); // what had the keyboard when `/` took it to the field
@@ -98,8 +98,8 @@ export function Bar() {
   // from the store and the field when it runs, so a write that was put off keeps what is there then.
   const remember = useCallback(() => {
     const { drafts, target } = store.get();
-    if (field.current) keep(localStorage, key, drafts, field.current.value, target);
-  }, [store, key]);
+    if (field.current) keep(storage, key, drafts, field.current.value, target);
+  }, [store, storage, key]);
 
   // A change of the drafts or of what the bar is on is kept at once; the field's text, below, a
   // moment after the last key.
@@ -212,7 +212,8 @@ export function Bar() {
     store.send({ type: "sending", left });
     const answer = await api.turn(turn.bodyOf(going).calls);
     const ids = going.map((draft) => draft.id);
-    if (answer.ok) store.send({ type: "sent", gen, ids, left, thoughts: answer.thoughts, rev: answer.rev, agentConnected: answer.agentConnected });
+    // The gen its request went out at, when the page's requests say it (`inTurn`).
+    if (answer.ok) store.send({ type: "sent", gen: answer.gen ?? gen, ids, left, thoughts: answer.thoughts, rev: answer.rev, agentConnected: answer.agentConnected });
     else if (answer.said) store.send({ type: "refused", said: answer.said, ids });
     else store.send({ type: "unanswered", ids });
   };

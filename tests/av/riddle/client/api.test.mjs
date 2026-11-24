@@ -105,6 +105,8 @@ describe("the page's requests", () => {
     assert.deepEqual(await api(BASE, standIn(409, "plan.md.riddle.json is not a file av wrote").fetch).exported(false), { ok: false, kind: "invalid", said: "plan.md.riddle.json is not a file av wrote" });
     const thrown = async () => { throw new TypeError("Failed to fetch"); };
     assert.deepEqual(await api(BASE, thrown).exported(false), UNANSWERED);
+    // A server error's page is no sentence of av's: a proxy's 502 or a crash's 500 is no answer.
+    assert.deepEqual(await api(BASE, standIn(502, "<html><body>Bad Gateway</body></html>").fetch).exported(false), UNANSWERED);
   });
 
   it("names an export's and a drawing step's address under the page", () => {
