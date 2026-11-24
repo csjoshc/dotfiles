@@ -69,11 +69,27 @@ def thread_key(row: str) -> str:
     return subjects.spell(subjects.one(subjects.read(row)))
 
 
+def page_threads() -> dict[str, str]:
+    """Every page av has opened, by its signed id, with the key of the thread it shows: one read of
+    the page registry."""
+    return {core.sign(pid): thread_key(row) for pid, row in registry.load_pages().items()}
+
+
+def kept_subjects(
+    threads_of_pages: Mapping[str, str] | None = None, held: Mapping[str, Any] | None = None
+) -> set[str]:
+    """Every subject av keeps a thread under: one a page shows, or one a session is bound to.
+    `threads_of_pages` is what `page_threads` answered and `held` what `registry.load` did, for a
+    caller that has read them already."""
+    shown = page_threads() if threads_of_pages is None else threads_of_pages
+    return set(shown.values()) | set((registry.load() if held is None else held)["files"])
+
+
 def publish_thread(subject: str) -> None:
     """Push the thread snapshot to every open page of this thread."""
-    for pid, row in registry.load_pages().items():
-        if thread_key(row) == subject:
-            publish(core.sign(pid), "thread", thread_snapshot(subject))
+    for signed, key in page_threads().items():
+        if key == subject:
+            publish(signed, "thread", thread_snapshot(subject))
 
 
 def reach(subject: str) -> tuple[str, dict[str, Any]] | None:

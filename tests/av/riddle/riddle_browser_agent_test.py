@@ -10,8 +10,7 @@ import sys
 from pathlib import Path
 
 import pytest
-from browser_support import wait_for
-from riddle_browser_support import AGENT_BROWSER, DRAWING, NOTE
+from riddle_browser_support import AGENT_BROWSER, DRAWING, NOTE, wait_for
 
 pytest_plugins = ("riddle_browser_support",)  # the fixtures: the built client, the server, the browser
 pytestmark = [pytest.mark.e2e, pytest.mark.skipif(not AGENT_BROWSER, reason="missing: agent-browser")]

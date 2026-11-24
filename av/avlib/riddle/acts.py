@@ -19,11 +19,11 @@ so no sentence is read here to tell two refusals apart. An error that is no refu
 
 from __future__ import annotations
 
+import errno
 from collections.abc import Callable, Iterator, Mapping
 from contextlib import contextmanager
 from datetime import UTC, datetime
 from pathlib import Path
-from threading import RLock
 from typing import Any
 
 from avlib import render
@@ -37,17 +37,11 @@ def _reading(note: Path) -> Iterator[None]:
     try:
         yield
     except OSError as err:
-        if note.is_file():  # it is there: av may not read it, or the system is short of something
+        if err.errno not in (errno.ENOENT, errno.ENOTDIR, errno.EISDIR, errno.ELOOP, errno.ENAMETOOLONG):
             raise
         raise checks.Refused(f"{note.name} is not there", checks.MISSING) from err
     except UnicodeDecodeError as err:
         raise checks.Refused(f"{note.name} is not UTF-8 text") from err
-
-
-def note_lock(note: Path) -> RLock:
-    """Order this note's writes and page events, preserving the missing-note refusal."""
-    with _reading(note):
-        return store.note_lock(note)
 
 
 def read_note(note: Path) -> bytes:
@@ -211,8 +205,8 @@ def press(note: Path, thought_id: int, act: str, rev: str | None = None) -> dict
 def exported(note: Path, with_thoughts: bool) -> str:
     """The note as Markdown for the owner to take out of av, with its thoughts under it when asked for.
 
-    The text is the note's bytes as they are, line ends and a byte-order mark too. The stored
-    thoughts are read and checked either way. A route must pass a boolean: the string "0" is truthy.
+    The text is the note's bytes as they are, line ends too. The stored thoughts are read and
+    checked either way. Anything but True or False is refused: a route's query hands text, and "0" is true.
     """
     if not isinstance(with_thoughts, bool):
         raise checks.Refused(f"{note.name}: an export is with its thoughts (true) or without (false)")
@@ -229,13 +223,6 @@ def frames(note: Path, thought_id: int, message: int, inks: Mapping[str, str]) -
     is rendered. A thought that is not there, an index with no message and a message with no
     drawing are each refused.
     """
-    held = _kept(note, store.read(note)[0])["thoughts"]
-    thought = next((one for one in held if one["id"] == thought_id), None)
-    if thought is None:
-        raise checks.Refused(f"{note.name}: no thought {thought_id}")
-    if not 0 <= message < len(thought["messages"]):
-        raise checks.Refused(f"{note.name}: thought {thought_id} has no message {message}")
-    sketch = thought["messages"][message].get("sketch")
-    if sketch is None or sketch["kind"] != "drawing":
-        raise checks.Refused(f"{note.name}: message {message} of thought {thought_id} carries no drawing")
+    held = _kept(note, store.read(note)[0])
+    sketch = thoughts.sketch_drawing(held, thought_id, message, note.name)
     return drawing.frames(sketch["svg"], inks)

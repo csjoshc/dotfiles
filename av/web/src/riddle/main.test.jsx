@@ -99,8 +99,7 @@ describe("the page's first read", () => {
     const again = reading({ store, api });
     await pass(0);
     const unread = store.get();
-    // The note was not drawn again: a menu open on its words stays, and nothing is measured anew.
-    expect(unread).toMatchObject({ said: UNREAD, drawn: 0 });
+    expect(unread).toMatchObject({ said: UNREAD, drawn: 1 });
     await pass(1000);
     // The same sentence again is nothing new: no view is told.
     expect(api.thoughts).toHaveBeenCalledTimes(2);

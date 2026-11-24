@@ -215,7 +215,7 @@ describe("the values of the setup bar", () => {
     await user.click(getByRole("button", { name: "Export" }));
     const menu = getByRole("menu");
     expect([menu.className, menu.parentElement.className]).toEqual(["rd-export-menu", "rd-export-place"]);
-    expect(within(menu).getAllByRole("menuitem").map((item) => item.className)).toEqual(Array(4).fill("av-button rd-export-item"));
+    expect(within(menu).getAllByRole("menuitem").map((item) => item.className)).toEqual(Array(4).fill("rd-export-item"));
   });
 });
 

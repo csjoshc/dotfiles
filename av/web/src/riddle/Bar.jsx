@@ -89,7 +89,7 @@ function Draft({ draft, thoughts, onRemove }) {
 }
 
 export function Bar() {
-  const { store, api, limits, storage, key, keptText } = usePage();
+  const { store, api, limits, key, keptText } = usePage();
   const state = useRiddle();
   const field = useRef(null);
   const cameFrom = useRef(null); // what had the keyboard when `/` took it to the field
@@ -98,8 +98,8 @@ export function Bar() {
   // from the store and the field when it runs, so a write that was put off keeps what is there then.
   const remember = useCallback(() => {
     const { drafts, target } = store.get();
-    if (field.current) keep(storage, key, drafts, field.current.value, target);
-  }, [store, storage, key]);
+    if (field.current) keep(localStorage, key, drafts, field.current.value, target);
+  }, [store, key]);
 
   // A change of the drafts or of what the bar is on is kept at once; the field's text, below, a
   // moment after the last key.
@@ -198,7 +198,7 @@ export function Bar() {
   // One turn of every draft there is now. The ids go with it, so a turn that was refused or got no
   // answer is sent again under the same ids and the server files nothing twice.
   const send = async () => {
-    // Busy, Send stays pressable: the store says a turn is under way, and the press asks nothing more.
+    // Asked of the store, not of what is drawn: a second press lands before the button is drawn disabled.
     if (store.get().sending) return;
     const kept = add();
     if (kept === REFUSED) return;
@@ -212,14 +212,13 @@ export function Bar() {
     store.send({ type: "sending", left });
     const answer = await api.turn(turn.bodyOf(going).calls);
     const ids = going.map((draft) => draft.id);
-    // The gen its request went out at, when the page's requests say it (`inTurn`).
-    if (answer.ok) store.send({ type: "sent", gen: answer.gen ?? gen, ids, left, thoughts: answer.thoughts, rev: answer.rev, agentConnected: answer.agentConnected });
+    if (answer.ok) store.send({ type: "sent", gen, ids, left, thoughts: answer.thoughts, rev: answer.rev, agentConnected: answer.agentConnected });
     else if (answer.said) store.send({ type: "refused", said: answer.said, ids });
     else store.send({ type: "unanswered", ids });
   };
 
-  // A press on a control of the bar leaves focus in the field, where the next words go. A removed
-  // control is gone: focus would be nowhere. Send under way is busy, not disabled, and takes no press.
+  // A press on a control of the bar leaves focus in the field, where the next words go. Send is
+  // disabled while its turn is under way, and a removed control is gone: focus would be nowhere.
   const toField = () => field.current.focus();
 
   const remove = (id, event) => {
@@ -309,6 +308,7 @@ export function Bar() {
           type="button"
           className="av-button rd-bar-send"
           data-variant="primary"
+          disabled={state.sending}
           aria-busy={state.sending}
           onClick={() => {
             send();

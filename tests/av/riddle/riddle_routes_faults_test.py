@@ -18,7 +18,7 @@ from typing import Any
 import pytest
 from avlib import deliver, pages, render, threads
 from avlib.riddle import acts
-from avlib.routes import riddle
+from avlib.routes import riddle, riddle_read
 from riddle_acts_support import ASKS, SHOWN
 from riddle_image_routes_test import DRAWN, got
 from riddle_routes_test import FIRST, PRESS, SECOND, TURN, WAITING, asked, shows
@@ -41,7 +41,7 @@ def test_a_missing_drawing_palette_is_not_a_refused_file_write(note, tmp_path, m
         if route == "press":
             riddle.press(str(note), {"id": 1, "act": "dismiss"})
         else:
-            riddle.get(str(note), "/drawing/1/0/1.dark.svg", "")
+            riddle_read.get(str(note), "/drawing/1/0/1.dark.svg", "")
     if route == "press":
         assert acts.show(note)["thoughts"][0]["state"] == "dismissed"
 

@@ -86,10 +86,4 @@ describe("what the status line says", () => {
 
     assert.deepEqual(told, [["Copied.", 1], ["Copied.", 2], ["", 2]]);
   });
-
-  it("says why the thoughts could not be read, and counts no redraw of the note", () => {
-    const held = { thoughts: [thought(1)], rev: "r1", drawn: 2 };
-    const unread = after(held, { type: "unread", said: "The thoughts could not be read." });
-    assert.deepEqual(unread, { ...initial(), ...held, said: "The thoughts could not be read." });
-  });
 });

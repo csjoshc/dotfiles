@@ -6,9 +6,8 @@ file, and the thread or the delivery where there is one."""
 
 import journey_support as owner
 import pytest
-from browser_support import api_show, clipboard_text, wait_for
 from journey_support import BINARY, CACHE, HELD, INDEX, LONG_NOTE, ON_A_PASSAGE, P50, SEND, WAITING
-from riddle_browser_support import AGENT_BROWSER, NOTE
+from riddle_browser_support import AGENT_BROWSER, NOTE, api_show, wait_for
 
 pytest_plugins = ("riddle_browser_support",)  # the fixtures: the built client, the server, the note in a browser
 pytestmark = [pytest.mark.e2e, pytest.mark.skipif(not AGENT_BROWSER, reason="missing: agent-browser")]
@@ -74,6 +73,19 @@ def test_a_dismissed_thought_comes_back_by_undo_and_after_a_reload_by_restore_fr
     assert [shown["id"] for shown in owner.cards(riddle)] == [other, one], "in the order of their passages"
 
 
+# Keeps the text of each write to the clipboard in `window.copied`, and writes it as before.
+KEEP_COPY = """(() => {
+  const clipboard = navigator.clipboard
+  const write = clipboard.write.bind(clipboard), writeText = clipboard.writeText.bind(clipboard)
+  clipboard.write = async (items) => {
+    window.copied = await (await items[0].getType("text/plain")).text()
+    return write(items)
+  }
+  clipboard.writeText = async (text) => { window.copied = text; return writeText(text) }
+  return true
+})()"""
+
+
 def test_an_export_after_a_conversation_holds_the_note_the_quote_and_each_line_by_who_spoke_as_plain_text(riddle):
     asked, told = "Is <b>p50</b> the *right* number?", "Use [p99](http://x.test) & see <img src=x onerror=alert(1)>"
     owner.start(riddle)
@@ -85,9 +97,12 @@ def test_an_export_after_a_conversation_holds_the_note_the_quote_and_each_line_b
     riddle.page("find", "role", "button", "click", "--name", "Export", "--exact")
     riddle.wait('document.querySelectorAll("[role=menu] [role=menuitem]").length === 4', "the export menu")
     download = riddle.js('[...document.querySelectorAll("[role=menu] a[download]")].map((link) => link.href).find((href) => href.endsWith("thoughts=1"))')
+    # A browser with no window takes a write to its clipboard and refuses a read of it, so what the page
+    # writes there is read on its way in.
+    riddle.js(KEEP_COPY)
     riddle.page("find", "role", "menuitem", "click", "--name", "Copy as Markdown, with thoughts", "--exact")
     riddle.wait('document.querySelector("#rd-bar [role=status]").textContent === "Copied."', "the bar to say it was copied")
-    copied = clipboard_text(riddle.page)
+    copied = riddle.js("window.copied")
     # The note as it is on disk, a rule, then the quote and each line by who spoke. A mark in a message's
     # text is written out as the character it is, so nothing of it is markup where the export is pasted.
     note, rule, thoughts = copied.partition("\n\n---\n\n> ")

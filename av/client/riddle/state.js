@@ -34,9 +34,8 @@
 // Thoughts come from live events (`thoughts`, `doc`) and from the answers to the page's own requests
 // (`loaded`, `sent`, `pressed`). A live event that arrives while a request is under way is newer
 // than its answer, and a revision cannot tell: it is a hash, which says equal or not and never
-// which is newer. So a caller puts in the answer's action as `gen` what `store.get().gen` was as its
-// request went out; the page sends one request at a time (`inTurn`, api.js), since no rule here can
-// order two answers begun at one `gen`. An answer whose `gen` is no longer the state's replaces
+// which is newer. So a caller reads `store.get().gen` just before it sends a request and puts that
+// number in the answer's action as `gen`. An answer whose `gen` is no longer the state's replaces
 // no thought, and the rest of it is taken. `sent`, `refused` and `unanswered` name in `ids` the
 // drafts their turn posted.
 // A live event counts though its thoughts are as the ones held, so `thoughts` and `doc` always
@@ -244,9 +243,6 @@ export function reduce(state, action) {
       if (action.thoughts === null) return put(state, { ...drawn, said: action.said });
       return Array.isArray(action.thoughts) ? live(state, action.thoughts, action.thoughtsRev, drawn) : put(state, drawn);
     }
-    case "unread":
-      // The page's own read failed: why is said, and the note was not drawn again.
-      return put(state, { said: action.said });
     case "thread":
       return put(state, { agentConnected: action.agentConnected ?? null });
     case "target":
@@ -295,6 +291,7 @@ export function reduce(state, action) {
       return answered(state, action, {
         drafts: state.drafts.filter((draft) => !ids.has(draft.id)),
         sending: false,
+        agentConnected: action.agentConnected ?? state.agentConnected,
         status: says(action.ids.length, state.agentConnected ?? action.agentConnected),
       });
     }
