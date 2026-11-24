@@ -231,11 +231,11 @@ def test_the_origin_check_asks_the_projects_real_origin(tmp_path: Path):
     git(project, "branch", "task/p-2")  # made after the clone: origin never had it
     git(project, "remote", "add", "origin", str(bare))
 
-    found = {branch: act.lifecycle._on_origin(project, branch) for branch in ("task/p-1", "task/p-2", "task/p")}
+    found = {branch: act.cancelling.on_origin(project, branch) for branch in ("task/p-1", "task/p-2", "task/p")}
 
     assert found == {"task/p-1": True, "task/p-2": False, "task/p": False}
     git(project, "remote", "remove", "origin")
-    assert act.lifecycle._on_origin(project, "task/p-1") is False  # no origin to ask holds nothing
+    assert act.cancelling.on_origin(project, "task/p-1") is False  # no origin to ask holds nothing
 
 
 # What bd refuses is said, and leaves no agent the board cannot reach.
