@@ -21,6 +21,8 @@ TIMEOUT = tracker.TIMEOUT  # seconds bd is given, and git to compare two commits
 FETCH_TIMEOUT = 30  # seconds a fetch is given: push_gate.py's, for the same network call
 SAID_CAP = 500  # characters of bd's, git's or gh's answer that reach the page
 MISMATCH = tracker.MISMATCH
+# The most characters a press's bead may hold: the cap a board's shell cuts a press to.
+BEAD_CAP = 200
 # What a stale Allow or Deny is told: the card it was pressed on is gone.
 NOT_OPEN = "Nothing answered: the permission request you saw is no longer open"
 
@@ -89,6 +91,15 @@ def ask(project: Path, argv: list[str], timeout: float = TIMEOUT) -> tuple[int, 
         return -1, f"{argv[0]} could not be started: {e.strerror or e}"
     said = printed.strip()[:SAID_CAP]
     return status, said or ("" if status == 0 else f"{argv[0]} refused and said nothing")
+
+
+def named(bead: object) -> str:
+    """`bead`, when it could be an id the tracker holds, before the tracker is read: text, within
+    `BEAD_CAP`, and no leading dash, which bd reads as a flag. Raises Refused as for a bead the tracker
+    does not hold. Whether it holds it is `task`'s to say, by the whole id: bd resolves part of one."""
+    if not isinstance(bead, str) or not bead or len(bead) > BEAD_CAP or bead.startswith("-"):
+        raise Refused("the project's tracker holds no such bead")
+    return bead
 
 
 def task(project: Path, bead: str) -> tuple[dict, dict]:

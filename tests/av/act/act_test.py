@@ -1,7 +1,7 @@
 """act/__init__.py: the one call each board step runs, on a tracker in memory (fake_bd.py): the fixes of Needs
 attention, the verbs and beads a step refuses, and the refresh after a press.
 
-The runner is replaced, as the board's `_bd` and the pulls' `_gh` are (conftest.py), so no `bd` starts: the `pure`
+The tracker's one binding (`tracker.run`) is replaced, as the pulls' `_gh` is (conftest.py), so no `bd` starts: the `pure`
 marker fails a test that starts a process. FakeBd raises on a bead it does not hold, so a call that
 reached it with anything but a held id fails the test by itself.
 
@@ -97,7 +97,7 @@ def test_a_bead_the_tracker_does_not_hold_runs_nothing(tracker: Tracker, named):
     # red-first: exempt preservation; the behaviour is unchanged, its press now names a verb that is still in the table (claim and unclaim are gone).
     tracker.bd.beads["t-10"] = {"_type": "issue", "id": "t-10", "status": "open", "dependencies": []}
     # What is not an issue is no bead to act on, whatever id it has.
-    tracker.bd.beads["t-m"] = {"_type": "memory", "id": "t-m", "dependencies": []}
+    tracker.bd.beads["t-m"] = {"_type": "memory", "id": "t-m", "status": "open", "dependencies": []}
     before = copy.deepcopy(tracker.bd.beads)
     for bead in (named, "t-m"):
         for verb in ("close", "reclaim", "release", "start", "cancel"):
@@ -231,3 +231,15 @@ def test_claim_and_unclaim_are_no_longer_verbs(tracker: Tracker, verb):
     with pytest.raises(act.Refused, match="a step is one of"):
         act.step(tracker.project, verb, bead)
     assert verb not in (*act._CALLS, *act.ACTIONS) and tracker.calls == [] and tracker.bd.beads == before
+
+
+def test_a_press_reads_the_tracker_once_before_its_call_and_once_after(tracker: Tracker):
+    # The read that finds the task's state is the one that finds the bead: no export of its own before it.
+    bead = tracker.bd.create("one task")
+    assert act.step(tracker.project, "cancel", bead).done
+    assert tracker.reads.count(("export",)) == 2 and tracker.refreshes() == 2
+    tracker.reads.clear()
+    # A bead the tracker does not hold is refused at that one read.
+    with pytest.raises(act.Refused, match="holds no such bead"):
+        act.step(tracker.project, "cancel", "t-99")
+    assert tracker.reads.count(("export",)) == 1 and tracker.calls[-1][1][:2] == ["bd", "close"]
