@@ -4,6 +4,7 @@
 import { useId, useState } from "react";
 import { Tooltip } from "@base-ui/react/tooltip";
 import { Virtuoso } from "react-virtuoso";
+import { doneDays } from "../rules.js";
 import { NONE, columns } from "../state/selectors.js";
 import { openDrawer } from "../state/store.js";
 import { Card } from "./Card.jsx";
@@ -28,7 +29,7 @@ const TIPS = {
 // A column longer than this renders its cards through Virtuoso.
 const VIRTUAL = 100;
 
-function Column({ column, laneTasks, dispatch, chain, linked, selected, scrollParent, quickAdd, colPrefix }) {
+function Column({ column, laneTasks, dispatch, chain, linked, selected, scrollParent, quickAdd, colPrefix, days }) {
   const [unfolded, setUnfolded] = useState(false);
   const { key, tasks: shown, older } = column;
   const colId = `${colPrefix}${COL_ID[key]}`;
@@ -115,7 +116,7 @@ function Column({ column, laneTasks, dispatch, chain, linked, selected, scrollPa
           list.map((task) => <Card key={task.uid} task={task} dispatch={dispatch} {...bits(task)} />)
         )}
         {key === "done" && !unfolded && count > 0 && (
-          <p className="fold-note">{shown.length} done in the last 7 days</p>
+          <p className="fold-note">{shown.length} done in the last {days} days</p>
         )}
         {key === "done" && unfolded && hidden > 0 && <p className="fold-note">and {hidden} older in the List</p>}
       </div>
@@ -132,6 +133,7 @@ export function Lane({
   repoNames,
   dispatch,
   now,
+  rules,
   chain,
   linked,
   selected,
@@ -149,7 +151,7 @@ export function Lane({
   const colPrefix = grouped ? `lane-${slug}-` : "";
   const body = (
     <div className="lane-cols">
-      {columns(tasks, now).map((column) => (
+      {columns(tasks, now, rules).map((column) => (
         <Column
           key={column.key}
           column={column}
@@ -161,6 +163,7 @@ export function Lane({
           scrollParent={scrollParent}
           quickAdd={column.key === "todo" ? quickAdd : null}
           colPrefix={colPrefix}
+          days={doneDays(rules)}
         />
       ))}
     </div>

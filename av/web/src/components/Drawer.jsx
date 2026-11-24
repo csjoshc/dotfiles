@@ -7,6 +7,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import * as api from "../api.js";
 import { shells } from "../keys.js";
+import { doneWindow } from "../rules.js";
 import { order } from "../state/selectors.js";
 import { closeDrawer, detail, openDrawer, select, settled, taskOf } from "../state/store.js";
 import { ActionBar } from "./ActionBar.jsx";
@@ -38,21 +39,19 @@ const FIELDS = [
   ["Session", "session"],
 ];
 
-const WEEK = 7 * 24 * 60 * 60 * 1000;
-
 // `2026-11-20T19:04:55Z` reads `2026-11-20 19:04`.
 const stamp = (value) => String(value).replace("T", " ").slice(0, 16);
 
 /**
  * The element the board view draws for `task`, or "" when the view draws none: an epic heads its
- * lane under the epic grouping, a done task older than a week the Done column folds away, and a
+ * lane under the epic grouping, a done task older than the rules' Done window the Done column folds away, and a
  * filtered-out task is in no view at all.
  */
 function elementOf(state, tasks, task, now) {
   if (!task || !tasks.some((one) => one.uid === task.uid)) return "";
   const board = state.view === "board";
   if (board && state.group === "epic" && task.is_epic) return "";
-  const folded = board && task.column === "done" && Date.parse(task.closed || "") < now - WEEK;
+  const folded = board && task.column === "done" && Date.parse(task.closed || "") < now - doneWindow(state.rules);
   return folded ? "" : `${ELEMENT[state.view]}-${task.short}`;
 }
 
@@ -108,7 +107,7 @@ export function Drawer({ state, dispatch, tasks, now }) {
       const step = moving[event.key];
       // A move is the plain key alone: a modified press is the browser's, not the drawer's.
       if (!step || event.metaKey || event.ctrlKey || event.altKey || event.shiftKey) return;
-      const uids = order(state.view, state.group, tasks, state.epics, now);
+      const uids = order(state.view, state.group, tasks, state.epics, now, state.rules);
       const at = uids.indexOf(uid);
       const next = uids[at + step];
       if (at < 0 || next === undefined) return;

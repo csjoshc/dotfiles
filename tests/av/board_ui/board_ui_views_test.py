@@ -13,11 +13,12 @@ from typing import cast
 import pytest
 from avlib import board, views
 from avlib.board import joined
+from avlib.routes import board_api
 from browser_support import AGENT_BROWSER, wait_for
 
 pytestmark = [pytest.mark.e2e, pytest.mark.skipif(not AGENT_BROWSER, reason="missing: agent-browser")]
 
-COLS = ["todo", "working", "needs_you", "in_review", "done"]
+COLS = board_api.rules()["columns"]
 
 
 def _js(page, script: str):

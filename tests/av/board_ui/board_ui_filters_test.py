@@ -12,6 +12,7 @@ from datetime import UTC, datetime, timedelta
 import pytest
 from avlib import board, core, deliver, views
 from avlib.board import joined
+from avlib.routes import board_api
 from avlib.routes.common import theme_path
 from browser_support import AGENT_BROWSER, wait_for
 
@@ -84,7 +85,7 @@ def _all(kind: str, tasks: list[dict]) -> list[str]:
     return sorted(f"{kind}-{view['short']}" for view in tasks)
 
 
-WEEK = timedelta(days=7)
+WEEK = timedelta(days=board_api.DONE_DAYS)  # the Done column's window, as the server sends it
 
 
 def _recent(view: dict) -> bool:

@@ -83,6 +83,7 @@ def test_available_says_why_a_harness_cannot_start(monkeypatch, tmp_path):
 
 
 def test_every_row_is_a_harness_av_knows():
-    from avlib import harness
+    from avlib import board, harness
 
-    assert {row.binary for row in acp.HARNESSES.values()} <= set(harness.NAMES) and acp.DEFAULT in acp.HARNESSES
+    # The board's default harness is a row too: a task that names none still has one to start.
+    assert {row.binary for row in acp.HARNESSES.values()} <= set(harness.NAMES) and board.DEFAULT_HARNESS in acp.HARNESSES

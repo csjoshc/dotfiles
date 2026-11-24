@@ -1,6 +1,7 @@
 // The Graph view's placement, computed from the task views alone. A pure module: it imports
 // nothing, changes no input. `layout(tasks)` answers each task's layer — the longest chain of
-// prerequisites among the tasks given, as the server's board.layers computes it — and its row
+// prerequisites among the tasks given, by their blocks edges alone, where the server's board.layers
+// counts parent-child edges too (graph.test.js names the gap) — and its row
 // within the layer, plus one edge per dependency the shown tasks hold. Rows sort by uid, so the
 // order of the list decides nothing.
 

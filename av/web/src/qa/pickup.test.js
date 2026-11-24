@@ -6,6 +6,8 @@ import { columns, filterTasks } from "../state/selectors.js";
 import * as store from "../state/store.js";
 
 const NOW = Date.parse("2026-11-20T12:00:00Z");
+// The rules a snapshot carries (routes/board_api.py).
+const RULES = { columns: ["todo", "working", "needs_you", "in_review", "done"], done_days: 7, text_cap: 10_000 };
 const REPO = { key: "p1", name: "north", error: "", findings: [] };
 const view = (id, more = {}) => ({
   uid: `p1/${id}`,
@@ -37,13 +39,13 @@ describe("a view shaped by another plan", () => {
       behind: { base: "main", merges: 3 },
     });
     const plain = view("p1-2");
-    let state = store.reducer(store.initialState(), store.snapshot({ version: 1, repos: [REPO], tasks: [plain], epics: [] }));
+    let state = store.reducer(store.initialState(), store.snapshot({ version: 1, repos: [REPO], tasks: [plain], epics: [], rules: RULES }));
     state = store.reducer(state, store.task({ task: strange }));
 
     expect(store.taskOf(state, strange.uid)).toBe(strange);
     const shown = filterTasks(state.tasks, state.epics, state.repos, state.filters, [], NOW);
     expect(shown).toContain(strange);
-    const placed = Object.fromEntries(columns(shown, NOW).map(({ key, tasks }) => [key, tasks.map((task) => task.uid)]));
+    const placed = Object.fromEntries(columns(shown, NOW, state.rules).map(({ key, tasks }) => [key, tasks.map((task) => task.uid)]));
     expect(placed.in_review).toEqual([strange.uid]);
     expect(placed.working).toEqual([plain.uid]);
   });

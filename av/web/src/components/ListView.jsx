@@ -58,7 +58,7 @@ const Row = ({ item: task, context: { dispatch, selected }, ...props }) => {
 };
 
 export function ListView({ state, dispatch, tasks, now }) {
-  const uids = order("list", state.group, tasks, state.epics, now);
+  const uids = order("list", state.group, tasks, state.epics, now, state.rules);
   const byUid = new Map(tasks.map((task) => [task.uid, task]));
   const rows = uids.map((uid) => byUid.get(uid)).filter(Boolean);
   const repos = new Map(state.repos.map((repo) => [repo.key, repo.name]));

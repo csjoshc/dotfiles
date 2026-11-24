@@ -12,6 +12,7 @@ from datetime import UTC, datetime, timedelta
 import pytest
 from avlib import act, views
 from avlib.board import joined, stream
+from avlib.routes import board_api
 from browser_support import AGENT_BROWSER, wait_for
 
 pytestmark = [pytest.mark.e2e, pytest.mark.skipif(not AGENT_BROWSER, reason="missing: agent-browser")]
@@ -71,7 +72,7 @@ def _measured(page, selector: str) -> dict:
     return box
 
 
-WEEK = timedelta(days=7)
+WEEK = timedelta(days=board_api.DONE_DAYS)  # the Done column's window, as the server sends it
 
 
 def _recent(view: dict) -> bool:
