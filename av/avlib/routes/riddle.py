@@ -83,19 +83,20 @@ def _revision(note: Path) -> str | None:
         return None
 
 
-def _tell(note: Path, subject: str, shown: dict[str, Any], known: riddle_subject.Known) -> dict[str, Any]:
+def _tell(note: Path, subject: str, shown: dict[str, Any]) -> dict[str, Any]:
     """Sends each open page of the note its thoughts, which are what `show` answered, as a page is
     sent them (`riddle_sent`). A page opened under another spelling of the note's path shows the same
-    thoughts file, and is sent them too (`riddle_subject.spellings`, of what the request read of
-    av's registry). The pages of `subject` itself are told whatever the system resolves it to by
-    now: a folder of its path may have become a link. The pages are read again here: one opened
-    while the act was under way is told too.
+    thoughts file, and is sent them too (`riddle_subject.spellings`). The pages of `subject` itself
+    are told whatever the system resolves it to by now: a folder of its path may have become a link.
+    The pages and their spellings are read here, after the write, not with the request's own read
+    of av's registry: one opened while the act was under way, under any spelling, is told too.
 
     The event is sent under the note's lock, and only while the file is still at the revision
     `shown` holds: a write after this one tells its own thoughts, and this older event would
     otherwise reach a page after it. Answers what it built, for a route that answers its page."""
     sent = riddle_sent.sent(shown)
-    pages = riddle_subject.pages({subject, *riddle_subject.spellings(subject, known)}, deliver.page_threads())
+    known = riddle_subject.Known.now()
+    pages = riddle_subject.pages({subject, *riddle_subject.spellings(subject, known)}, known.pages)
     with store.transaction(note):
         if _revision(note) == shown["rev"]:
             for signed in pages:
@@ -147,7 +148,7 @@ def _written(subject: str, act: str, body: dict[str, Any], known: riddle_subject
     except (checks.Refused, OSError) as refused:
         return riddle_refusal.refusal(note, refused)
     if "already" not in answered:
-        _tell(note, subject, answered, known)
+        _tell(note, subject, answered)
         if act == "say":
             answered = {**answered, "thought": _said_in(answered["thoughts"], request)}
     if request != "":
@@ -261,7 +262,7 @@ def turn(row: str, body: dict[str, Any]) -> dict[str, Any]:
             {**one, "status": now[one["id"]].status if one["id"] in now else one["status"]}
             for one in filed["requests"]
         ]
-        sent = _tell(note, subject, shown, riddle_subject.Known.now())
+        sent = _tell(note, subject, shown)
     except (checks.Refused, OSError) as refused:
         return riddle_refusal.refusal(note, refused)
     return {"ok": True, **sent, **filed}
@@ -279,7 +280,7 @@ def press(row: str, body: dict[str, Any]) -> dict[str, Any]:
         shown = acts.press(note, body["id"], body["act"])
     except (checks.Refused, OSError) as refused:
         return riddle_refusal.refusal(note, refused)
-    return {"ok": True, **_tell(note, subject, shown, riddle_subject.Known.now())}
+    return {"ok": True, **_tell(note, subject, shown)}
 
 
 def doc_event(path: Path, raw: bytes) -> dict[str, Any]:

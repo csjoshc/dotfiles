@@ -299,3 +299,21 @@ def test_a_write_told_after_a_newer_one_is_not_sent(note, its_page, monkeypatch)
         assert asked(signed, "POST", "thought", PRESS)[1]["ok"]
     states = [[one["state"] for one in event["thoughts"]] for name, event in sent(told) if name == "thoughts"]
     assert states == [["open"]]
+
+
+def test_a_page_opened_under_another_spelling_while_a_say_is_under_way_is_told_it(servers, note, its_page, monkeypatch):
+    other = note.with_name(note.name.upper())
+    if not other.exists():
+        pytest.skip(f"this volume tells case apart: {note.name} and {other.name} are two notes on it")
+    acts.say(note, {"text": ASKS, "quote": SHOWN})
+    opened: list[queue.Queue] = []
+
+    def opens():
+        opened.append(deliver.subscribe(show(servers, other)["id"]))
+
+    # The agent's say is rendering the note when the owner opens it under another spelling: that page was made
+    # before the write, so the write's event is the one that brings it the new thought.
+    with held(monkeypatch, render, "render_bytes", opens, within=10):
+        assert riddle.thought({"path": str(note), "act": "say", "answer": {"text": ASKS}})["ok"]
+    [(name, event)] = sent(opened[0])
+    assert (name, event["rev"]) == ("thoughts", stored(note)[1])
