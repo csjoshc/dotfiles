@@ -262,9 +262,10 @@ def registered() -> bool:
 # --- the checks --------------------------------------------------------------------------------------
 
 
-def _client(response: dict, kind: str, purpose: str, binding: tuple | None, expected: str) -> str:
-    """Check the client data of a browser's answer: the challenge first (spent, whatever follows), then
-    its type and origin. "" or why not."""
+def _client(response: dict, kind: str, purpose: str, binding: tuple | None, expected: str, waited: str | None = None) -> str:
+    """Check the client data of a browser's answer: the challenge first (spent, whatever follows), and that
+    it is `waited`, the one the post that got the answer waited on, when one is named; then its type and
+    origin. "" or why not."""
     try:
         client = json.loads(_unb64(response["clientDataJSON"]))
         ticket = client["challenge"]
@@ -274,6 +275,8 @@ def _client(response: dict, kind: str, purpose: str, binding: tuple | None, expe
         return "the passkey's answer holds no client data a browser writes"
     if why := _spend(ticket, purpose, binding):
         return why
+    if waited is not None and ticket != waited:
+        return "the passkey answered another challenge than the one this post waits on"
     if client.get("type") != kind:
         return f"the passkey's answer is a {client.get('type')!r}, not a {kind!r}"
     if client.get("origin") != expected or client.get("crossOrigin") is True:
@@ -311,14 +314,14 @@ def _signed(credential: dict, auth: bytes, client: bytes, signature: bytes) -> b
     return True
 
 
-def _assert(assertion: Any, expected: str, purpose: str, binding: tuple | None) -> str:
+def _assert(assertion: Any, expected: str, purpose: str, binding: tuple | None, waited: str | None = None) -> str:
     """The checks of an assertion, in order, and the signature count kept once all hold: "" or why not.
     Raises _Unreadable, having kept nothing, for a store that cannot be read."""
     if reason := _runtime():
         return reason
     if not isinstance(assertion, dict):
         return "no passkey answered"
-    if reason := _client(assertion, "webauthn.get", purpose, binding, expected):
+    if reason := _client(assertion, "webauthn.get", purpose, binding, expected, waited):
         return reason
     try:
         auth, client = _unb64(assertion["authenticatorData"]), _unb64(assertion["clientDataJSON"])
@@ -347,14 +350,15 @@ def _assert(assertion: Any, expected: str, purpose: str, binding: tuple | None) 
     return ""
 
 
-def verify(assertion: Any, expected: str, binding: tuple) -> str:
+def verify(assertion: Any, expected: str, binding: tuple, waited: str | None = None) -> str:
     """"" when `assertion` is the owner's for the merge `binding` names, as seen from the page at
     `expected`, else the reason. In order: the challenge is one this server issued for that binding,
-    unexpired and unused (any attempt spends it); the client data is a `webauthn.get` from that origin;
+    unexpired and unused (any attempt spends it), and is `waited` when the caller names the one it waited
+    on; the client data is a `webauthn.get` from that origin;
     the RP ID hash is SHA-256 of localhost; UP and UV are set; the credential is registered; the signature
     verifies with its key; the signature count rose, or both are 0."""
     try:
-        return _assert(assertion, expected, "merge", binding)
+        return _assert(assertion, expected, "merge", binding, waited)
     except _Unreadable:
         return UNREADABLE
 
@@ -385,7 +389,7 @@ def _created(response: dict) -> str | tuple[str, bytes, int, int, str]:
     return ident, key, algorithm, int.from_bytes(auth[33:37]), ticket
 
 
-def register(response: Any, expected: str, assertion: Any = None) -> str:
+def register(response: Any, expected: str, assertion: Any = None, waited: str | None = None) -> str:
     """Add the passkey a browser's `navigator.credentials.create` made, from what it answered: its
     public key (getPublicKey(), SPKI DER), its algorithm and its authenticator data, so no CBOR is read;
     attestation none. "" or why nothing was stored. The client data must be a `webauthn.create` over a
@@ -397,7 +401,7 @@ def register(response: Any, expected: str, assertion: Any = None) -> str:
         return reason
     if not isinstance(response, dict):
         return "no passkey answered"
-    if reason := _client(response, "webauthn.create", "register", None, expected):
+    if reason := _client(response, "webauthn.create", "register", None, expected, waited):
         return reason
     created = _created(response)
     if isinstance(created, str):
