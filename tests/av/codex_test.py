@@ -6,7 +6,7 @@ from datetime import UTC, datetime
 from typing import Any
 
 import pytest
-from avlib import acp, act, board, codex, deliver, pulls, registry, terminal, threads
+from avlib import acp, act, board, codex, deliver, pulls, registry, threads
 from fake_acp import FakeAgent
 from fake_bd import FakeBd, answer_reads, answer_writes
 
@@ -107,8 +107,6 @@ def test_a_reply_to_a_session_in_the_terminal_goes_through_the_harness_delivery(
     monkeypatch.setattr(acp, "_HOST", True)
     spawned = []
     monkeypatch.setattr(acp, "_spawn", lambda row, cwd: spawned.append(cwd))
-    monkeypatch.setattr(terminal, "available", lambda: "")
-    monkeypatch.setattr(terminal, "alive", lambda tabs: tabs & {tab})  # the tab's codex runs
     # The start bound the task's subject to its session, as act.lifecycle._bound does.
     registry.note_session("thread-1", "codex", cwd=str(worktree))
     registry.bind(board.task_subject(tmp_path, bead), "thread-1")
