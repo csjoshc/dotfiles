@@ -1,7 +1,7 @@
 """What a board page's shell posts.
 
-Each POST takes the page's stored row and the post's body and answers a JSON object; the shell
-handler's table of POSTs names them by route: a step (`_step`), what the panel shows before a Start or
+Each POST takes the page's stored row and the post's body and answers a JSON object; `POSTS`, which
+the shell handler's table of POSTs holds, names them by route: a step (`_step`), what the panel shows before a Start or
 a Cancel (`_plan`) and before a New task (`_create_plan`), the pull request before a merge with its
 passkey step (`_pull`), the merge (`_merge`), the registration of a passkey (`_register`), a Reply
 (`_reply`), View changes (`_changes`) and New task (`_create`). A board is told by the page's subject
@@ -133,3 +133,19 @@ def _create_plan(row: str, body: dict[str, Any]) -> dict[str, Any]:
     """What a board's panel shows before a New task: the harnesses and the caps, read by act. Nothing runs."""
     _creating(row, body)
     return act.create_plan()
+
+
+# What a board page's shell posts, by route: each reads the page's row and the post's body and answers a
+# JSON object. The shell listener's table of POSTs holds these, beside the posts of any page.
+POSTS: dict[str, Callable[[str, dict[str, Any]], dict[str, Any]]] = {
+    "/act": _step,
+    "/cancel-plan": lambda row, body: _plan(row, body, act.cancel_plan),
+    "/create": _create,
+    "/create-plan": _create_plan,
+    "/diff": _changes,
+    "/merge": _merge,
+    "/pull": _pull,
+    "/register": _register,
+    "/reply": _reply,
+    "/start-plan": lambda row, body: _plan(row, body, act.start_plan),
+}
