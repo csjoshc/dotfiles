@@ -54,8 +54,7 @@ def _repo(key: str) -> tuple[Path, dict | None] | tuple[None, None]:
     page_ids = {page_id: project for project, page_id in board.registered().items()}
     if key not in page_ids:
         return None, None
-    data = next((data for found, _, data in joined.gather() if found == key), None)
-    return page_ids[key], data
+    return page_ids[key], joined.data_of(key)
 
 
 def task_json(handler: _Handler, signed: str, row: str, rest: str) -> None:
@@ -87,7 +86,7 @@ def _ticket(row: str, body: dict[str, Any]) -> dict[str, Any]:
     project = board_repos.project(body)
     if project is None:
         raise ValueError("the post names no repo")
-    data = next((data for key, _, data in joined.gather() if key == body.get("repo")), None)
+    data = joined.data_of(body.get("repo") or "")
     bead = body.get("bead")
     issue = next((i for i in (data or {}).get("issues", ()) if i["id"] == bead), None)
     spec = (data or {}).get("specs", {}).get(issue["spec_id"]) if issue and issue.get("spec_id") else None
