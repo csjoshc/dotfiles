@@ -161,7 +161,7 @@ def thought(body: dict[str, Any]) -> dict[str, Any]:
     try:
         if act == "show":
             return {"ok": True, **acts.show(note)}
-        with acts.note_lock(note):
+        with acts.note_transaction(note):
             return _written(subject, act, body)
     except (checks.Refused, OSError) as refused:
         return riddle_shared._refusal(note, refused)
@@ -234,7 +234,7 @@ def turn(row: str, body: dict[str, Any]) -> dict[str, Any]:
     requests = [_request(call) for call in body["calls"]]
     kinds.check(requests)
     try:
-        with acts.note_lock(note):
+        with acts.note_transaction(note):
             shown = acts.file_turn(note, [_asked(call) for call in body["calls"]])
             filed = deliver.submit_requests(subject, requests)
             # Delivery's receipt predates the flush, so read the status after posting.
@@ -257,7 +257,7 @@ def press(row: str, body: dict[str, Any]) -> dict[str, Any]:
     note, subject = riddle_shared._note(row), deliver.thread_key(row)
     if sorted(body) != ["act", "id"]:
         raise ValueError("a press is id and act, and nothing else")
-    with acts.note_lock(note):
+    with acts.note_transaction(note):
         try:
             shown = acts.press(note, body["id"], body["act"])
         except (checks.Refused, OSError) as refused:
@@ -299,6 +299,6 @@ def tell_doc(signed: str, path: Path) -> None:
     if riddle_shared._layout(raw) != "riddle":
         deliver.publish(signed, "doc", doc_event(path, raw))
         return
-    with store.note_lock(path):
+    with store.transaction(path):
         # Read again, now that no write is under way: the note may have changed while this waited.
         deliver.publish(signed, "doc", doc_event(path, path.read_bytes()))
