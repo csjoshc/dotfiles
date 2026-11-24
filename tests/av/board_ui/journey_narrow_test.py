@@ -7,8 +7,8 @@ packages or the file skips."""
 
 import json
 import re
-from datetime import UTC, datetime, timedelta
 
+import board_seed
 import pytest
 from avlib import act, views
 from avlib.routes import board_events, board_repos
@@ -69,14 +69,6 @@ def _measured(page, selector: str) -> dict:
     return box
 
 
-WEEK = timedelta(days=7)
-
-
-def _recent(view: dict) -> bool:
-    """Whether a done task's close is inside the week the unfolded Done column shows."""
-    return bool(view.get("closed")) and datetime.fromisoformat(view["closed"]) >= datetime.now(UTC) - WEEK
-
-
 def _loaded(page, tasks: list[dict]) -> None:
     """Wait for a card for every task that draws one: Done starts folded — open each folded head."""
     counts: dict[str, int] = {}
@@ -85,7 +77,7 @@ def _loaded(page, tasks: list[dict]) -> None:
     want = sorted(
         f"card-{v['short']}"
         for v in tasks
-        if counts[v["column"]] <= 100 and (v["column"] != "done" or _recent(v))
+        if counts[v["column"]] <= 100 and (v["column"] != "done" or board_seed.recent(v))
     )
 
     def ready() -> bool:

@@ -12,7 +12,7 @@ packages or the file skips.
 import json
 import time
 from collections import Counter
-from datetime import UTC, datetime, timedelta
+from datetime import timedelta
 from types import SimpleNamespace
 
 import pytest
@@ -180,15 +180,6 @@ def _looks(repo) -> None:
     """Have the server look at the repo's board again and publish what changed, as it does when an
     agent or a watcher tells it the board moved: one look at a time, behind any that still runs."""
     board_posts.board_changed(repo.project)
-
-
-def _todays_clock(repo) -> None:
-    """Move an empty repo's tracker to the real time. The seed's tracker stands at a fixed day and
-    the page's Done column shows a week back from the browser's clock, so a task closed in a test
-    would leave that week as the real days pass. Only for a repo seeded with no task."""
-    bd = repo.tracker.bd
-    assert not bd.beads, "the tracker already holds tasks stamped at its fixed day"
-    bd.pass_time(seconds=(datetime.now(UTC) - bd.now).total_seconds())
 
 
 def _holds(fake, process) -> str:
@@ -409,7 +400,6 @@ def test_the_list_does_not_jump(board_at, seeded):
 def test_done_stays_unfolded(board_at, seeded):
     seed = seeded(repos=1, tasks=0)
     repo = seed.repos[0]
-    _todays_clock(repo)
     finishing, _other = (repo.tracker.bd.create(title) for title in ("Land the parser fix", "Review the docs"))
     board.refresh(repo.project)
     short = _view(finishing)["short"]

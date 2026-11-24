@@ -11,7 +11,6 @@ packages or the file skips.
 
 import json
 from collections import Counter
-from datetime import UTC, datetime, timedelta
 from types import SimpleNamespace
 
 import pytest
@@ -192,15 +191,6 @@ def _watched(repo) -> None:
     board_events.watched(repo.project)
 
 
-def _closed_lately(seed, *states: str, repo: int = 1) -> None:
-    """Stamp the seed's closed tasks a day back from the real time, inside the week the unfolded
-    Done column shows: the seed closes them at its tracker's fixed day."""
-    bd = seed.repos[repo].tracker.bd
-    for state in states:
-        bd.beads[seed.task(state, repo)]["closed_at"] = (datetime.now(UTC) - timedelta(days=1)).isoformat()
-    board.refresh(seed.repos[repo].project)
-
-
 def _scripted(seed, title: str, repo: int = 0, **made) -> tuple[str, FakeAgent]:
     """A new task in the seed's tracker whose agent, once started, is the fake made with `made`
     (its turn scripts, how it answers a start): the bead and the fake."""
@@ -293,7 +283,6 @@ def _shows_its_view(page, view: dict, column: str, label: str, hover: str, bar: 
 
 def test_each_state_shows_as_its_view_says(board_at, seeded, subtests):
     seed = seeded()
-    _closed_lately(seed, "done", "cancelled")
     # Needs you in its two forms, each held for as long as the test runs: an agent that asks a
     # permission and keeps its turn, and one whose turn ended and that waits for a reply.
     asking, _ = _scripted(seed, "ABANDON the archive prune")
@@ -366,7 +355,6 @@ def test_a_draft_offers_no_merge(board_at, seeded):
 
 def test_done_and_cancelled_are_told_apart(board_at, seeded):
     seed = seeded()
-    _closed_lately(seed, "done", "cancelled")
     done, cancelled = _view(seed.task("done")), _view(seed.task("cancelled"))
     page = _board(board_at)
     wait_for(lambda: _card(page, done["short"]), "the Done card")

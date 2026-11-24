@@ -13,7 +13,6 @@ import json
 import threading
 import time
 from collections import Counter
-from datetime import UTC, datetime
 from types import SimpleNamespace
 
 import pytest
@@ -253,16 +252,6 @@ def _watched(repo) -> None:
     server's notice that its snapshot moved."""
     board.refresh(repo.project)
     board_events.watched(repo.project)
-
-
-def _todays_clock(repo) -> None:
-    """Move an empty repo's tracker to the real time. The seed's tracker stands at a fixed day and
-    the page's Done column shows a week back from the browser's clock, so a task closed by a press
-    would leave that week as the real days pass. Only for a repo seeded with no task: a seeded
-    claim would go stale under the moved clock."""
-    bd = repo.tracker.bd
-    assert not bd.beads, "the tracker already holds tasks stamped at its fixed day"
-    bd.pass_time(seconds=(datetime.now(UTC) - bd.now).total_seconds())
 
 
 def _scripted(seed, title: str, repo: int = 0, **made) -> tuple[str, FakeAgent]:
@@ -603,7 +592,6 @@ def test_a_task_goes_from_start_to_merged(board_at, seeded, posts, page, tmp_pat
     page("--init-script", str(stub), "open", "about:blank")
     seed = seeded(repos=1, tasks=0)
     repo = seed.repos[0]
-    _todays_clock(repo)
     _owner()
     _gh_shows(seed, monkeypatch)
     gates, session = {name: threading.Event() for name in STEPS}, threading.Event()
@@ -712,7 +700,6 @@ def test_a_failed_start_then_try_again(board_at, seeded, posts):
 def test_cancel_then_reopen(board_at, seeded, posts):
     seed = seeded(repos=1, tasks=0)
     repo = seed.repos[0]
-    _todays_clock(repo)
     bead = repo.tracker.bd.create("Trim the release notes")
     assert act.step(repo.project, "start", bead).done
     assert act.step(repo.project, "stop", bead).done
