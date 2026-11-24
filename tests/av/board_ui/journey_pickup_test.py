@@ -18,9 +18,7 @@ from types import SimpleNamespace
 import pytest
 from avlib import acp, act, core, passkey, pulls, views
 from avlib.routes import board_events, board_repos, shell
-from browser_support import AGENT_BROWSER, make_fixtures, wait_for
-
-pytestmark = [pytest.mark.e2e, pytest.mark.skipif(not AGENT_BROWSER, reason="missing: agent-browser")]
+from browser_support import make_fixtures, wait_for
 
 GUARD = 0.6
 HEAD = "5f2c1e0d9b8a7c6d5e4f3a2b1c0d9e8f7a6b5c4d"

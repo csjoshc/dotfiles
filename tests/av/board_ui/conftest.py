@@ -12,8 +12,20 @@ from avlib import acp, board
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))  # tests/av, for the shared helpers
 
 import board_seed  # noqa: E402
+from browser_support import AGENT_BROWSER  # noqa: E402
 from opened import open_page  # noqa: E402
 from server_support import own_host  # noqa: E402
+
+HERE = Path(__file__).resolve().parent
+
+
+def pytest_collection_modifyitems(items):
+    """Every test in this folder drives a browser: it is `e2e`, and skips without agent-browser. Set here
+    so a new file cannot forget it; the hook sees the whole session's items, so it keeps to this folder."""
+    for item in items:
+        if HERE in item.path.parents:
+            item.add_marker(pytest.mark.e2e)
+            item.add_marker(pytest.mark.skipif(not AGENT_BROWSER, reason="missing: agent-browser"))
 
 
 @pytest.fixture(autouse=True)

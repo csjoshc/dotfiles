@@ -17,10 +17,8 @@ from types import SimpleNamespace
 import pytest
 from avlib import acp, act, board, views
 from avlib.routes import board_events, board_repos, shell
-from browser_support import AGENT_BROWSER, wait_for
+from browser_support import wait_for
 from fake_acp import FakeAgent
-
-pytestmark = [pytest.mark.e2e, pytest.mark.skipif(not AGENT_BROWSER, reason="missing: agent-browser")]
 
 # The clipboard, kept from asking the browser's leave: what the page copies is held on the window.
 CLIPBOARD = (

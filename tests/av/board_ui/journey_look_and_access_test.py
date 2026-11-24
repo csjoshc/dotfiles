@@ -13,9 +13,7 @@ from contextlib import contextmanager
 import pytest
 from avlib import acp, act, views
 from avlib.routes import board_events, board_repos
-from browser_support import AGENT_BROWSER, wait_for
-
-pytestmark = [pytest.mark.e2e, pytest.mark.skipif(not AGENT_BROWSER, reason="missing: agent-browser")]
+from browser_support import wait_for
 
 # The page's own helpers, installed on the window: `avRatio(element)`, its text's contrast against
 # what is behind it; `avRing(element)`, its focus ring's contrast against what is behind the element,

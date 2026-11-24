@@ -17,10 +17,8 @@ from types import SimpleNamespace
 import pytest
 from avlib import acp, act, board, core, passkey, pulls, views
 from avlib.routes import board_api, board_events, board_repos, shell
-from browser_support import AGENT_BROWSER, about, box_is_open, make_fixtures, wait_for
+from browser_support import about, box_is_open, make_fixtures, wait_for
 from fake_acp import FakeAgent
-
-pytestmark = [pytest.mark.e2e, pytest.mark.skipif(not AGENT_BROWSER, reason="missing: agent-browser")]
 
 # How long the permission card's answers and a dialog's Confirm take no press after they show, in seconds.
 GUARD = 0.6

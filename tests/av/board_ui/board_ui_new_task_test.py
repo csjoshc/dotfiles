@@ -15,9 +15,7 @@ from types import SimpleNamespace
 import pytest
 from avlib import act, views
 from avlib.routes import board_events, board_repos, shell
-from browser_support import AGENT_BROWSER, wait_for
-
-pytestmark = [pytest.mark.e2e, pytest.mark.skipif(not AGENT_BROWSER, reason="missing: agent-browser")]
+from browser_support import wait_for
 
 
 @pytest.fixture(autouse=True)

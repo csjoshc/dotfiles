@@ -12,9 +12,7 @@ from datetime import UTC, datetime, timedelta
 import pytest
 from avlib import act, views
 from avlib.routes import board_events, board_repos
-from browser_support import AGENT_BROWSER, wait_for
-
-pytestmark = [pytest.mark.e2e, pytest.mark.skipif(not AGENT_BROWSER, reason="missing: agent-browser")]
+from browser_support import wait_for
 
 # The sizes the presses and marks keep (skills/ui/references/technical-standards.md): what is
 # pressed is 44 px, 8 px stands between neighbours, an (i) mark is 24 px.
