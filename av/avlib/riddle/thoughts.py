@@ -22,24 +22,25 @@ import re
 from datetime import datetime
 from typing import Any
 
+from avlib import kinds
 from avlib.riddle import anchor, checks, drawing, sketches
 
 # How many thoughts under quotes stay open: past it, `say` resolves the oldest nobody answered.
 OPEN = 5
-# What the owner may ask for in a turn.
-CALLS = ("challenge", "ask", "draw", "reply", "chat")
-# The most characters a file holds and an act takes: of a text, as many as av takes in a request's
-# (`avlib.kinds.TEXT_CAP`); of a quote, as many as the page takes in a selection, and of a prefix
-# as many as it sends of the text before one; of a request and of an agent's name, which are
-# names, 64. A lower cap would refuse files av has written, which takes a new version of the file
+# What the owner may ask for in a turn: the calls av files as riddle requests.
+CALLS = kinds.RIDDLE_CALLS
+# The most characters a file holds and an act takes, each av's own cap of a request: of a text, as
+# many as a request's; of a quote, as many as a riddle call's selection, and of a prefix as many as
+# it sends of the text before one; of a request and of an agent's name, which are names, 64. A
+# lower cap in `kinds` would refuse files av has written, which takes a new version of the file
 # (the overview has the rule).
-LONGEST_TEXT = 10_000
-LONGEST_QUOTE = 3_000
-LONGEST_PREFIX = 60
+LONGEST_TEXT = kinds.TEXT_CAP
+LONGEST_QUOTE = kinds.KINDS["riddle"].caps["selection"]
+LONGEST_PREFIX = kinds.KINDS["riddle"].caps["prefix"]
 LONGEST_REQUEST = 64
 LONGEST_AGENT = 64
-# The most calls of one turn, as many as av takes requests in one (`avlib.kinds.TURN_CAP`).
-MOST_CALLS = 50
+# The most calls of one turn, as many as av takes requests in one.
+MOST_CALLS = kinds.TURN_CAP
 # The greatest id: the greatest whole number a page's JSON keeps exactly.
 GREATEST_ID = 2**53 - 1
 

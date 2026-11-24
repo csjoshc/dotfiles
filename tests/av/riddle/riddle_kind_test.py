@@ -2,6 +2,8 @@
 on a riddle page may hold, and how it reads to the agent. Pure."""
 
 import json
+import re
+from pathlib import Path
 from typing import Any
 
 import pytest
@@ -159,3 +161,13 @@ def test_a_note_that_is_not_utf8_gets_no_riddle_line(tmp_path):
     assert after_the_header("café au lait\n".encode()) == [what_is_data, HOW_TO_ANSWER, *request]
     # The front matter still reads, and every thought act refuses the note: its delivery sends no agent there.
     assert after_the_header("café au lait\n".encode("latin-1")) == [what_is_data, *request]
+
+
+def test_the_page_makes_the_calls_av_files_and_no_other():
+    # The client keeps what each call is made on and what its button says; the names are av's.
+    turn = (Path(__file__).resolve().parents[3] / "av/client/riddle/turn.js").read_text()
+    labels = re.search(r"export const LABELS = \{(.*?)\};", turn, re.S)
+    made = re.search(r"\nconst CALLS = \{(.*?)\n\};", turn, re.S)
+    assert labels and made
+    assert tuple(re.findall(r"(\w+): \"", labels[1])) == kinds.RIDDLE_CALLS
+    assert tuple(re.findall(r"\n  (\w+):", made[1])) == kinds.RIDDLE_CALLS
