@@ -89,25 +89,36 @@ def watch_loop() -> None:
         if now - swept >= SWEEP_EVERY:
             swept = now
             sweep_stale(now)
-        for page_id, row in registry.load_pages().items():
-            subject = subjects.read(row)
-            if isinstance(subject, subjects.App):
-                continue  # no file to watch: an app's reloads are its own
-            _watch_page(page_id, Path(subject.path))
+        _watch_pages()
         _watch_snapshots()
 
 
-def _watch_page(page_id: str, path: Path) -> None:
+def _watch_pages() -> None:
+    """One watch round over every page's file. A directory many pages share (the registry can hold a
+    page's file under several rows) is walked once a round, and each of its pages is told."""
+    walked: dict[Path, float] = {}
+    for page_id, row in registry.load_pages().items():
+        subject = subjects.read(row)
+        if isinstance(subject, subjects.App):
+            continue  # no file to watch: an app's reloads are its own
+        _watch_page(page_id, Path(subject.path), walked)
+
+
+def _watch_page(page_id: str, path: Path, walked: dict[Path, float]) -> None:
     """One watch round over a page's file: a moved doc mtime re-renders the page, any other moved
     directory reloads it — but never the board page, whose changes arrive as events; every other
-    page, a repo's own board included, still reloads until the retirement tickets."""
+    page, a repo's own board included, still reloads until the retirement tickets. `walked` holds
+    the directories this round walked already."""
     if not path.exists():
         return
     try:
         if render.kind_of(path) == "doc":
             if _moved(_WATCHED, page_id, path.stat().st_mtime):
                 doc_edit.publish(page_id, path)
-        elif _moved(_WATCHED, page_id, _dir_mtime(path.parent)) and not board.is_hub(path):
+            return
+        if path.parent not in walked:
+            walked[path.parent] = _dir_mtime(path.parent)
+        if _moved(_WATCHED, page_id, walked[path.parent]) and not board.is_hub(path):
             deliver.publish(core.sign(page_id), "reload", {})
     except OSError:
         pass
