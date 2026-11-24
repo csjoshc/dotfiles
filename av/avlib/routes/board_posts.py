@@ -6,7 +6,8 @@ a Cancel (`_plan`) and before a New task (`_create_plan`), the pull request befo
 passkey step (`_pull`), the merge (`_merge`), the registration of a passkey (`_register`), a Reply
 (`_reply`), View changes (`_changes`) and New task (`_create`). A board is told by the page's subject
 (`_board_project`), never by anything the page says, and each POST raises ValueError for a page that
-is no board. act does the work and checks the bead and the task's state; a registration is passkey.py's.
+is no board. act does the work and checks the bead and the task's state, a merge's passkey step and a
+registration included.
 
 `board_changed` is what an agent's status change calls (acp's on_change): it is handed to act with a
 step, a Reply and a reattach. Code outside this module reads it as `board_posts.board_changed`, since
@@ -22,7 +23,7 @@ from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
-from avlib import act, board, passkey, subjects
+from avlib import act, board, subjects
 from avlib.routes import board_repos
 
 # Projects whose board an agent's change is refreshing, and those changed again meanwhile.
@@ -135,22 +136,9 @@ def _merging(row: str, body: dict[str, Any]) -> Path:
 
 
 def _pull(row: str, body: dict[str, Any]) -> dict[str, Any]:
-    """What a board's panel shows before a merge: the pull request the posted bead tracks, as gh shows
-    it now, and the passkey step of its Confirm. Only the bead is read from the post. Raises ValueError
-    when the page is no board, and when act refuses the bead or gh cannot read the pull. Each value is
-    text for the panel, never markup. `passkey` holds why Merge cannot run here ("" when it can), whether
-    a passkey is registered, the challenge a Confirm's window answers, bound to the pull's repo, number
-    and head, and while none is registered the challenge of the window that registers one."""
-    pull = act.pull_of(_merging(row, body), body.get("bead"))
-    shown = {name: pull[name] for name in ("repo", "base", "number", "title", "state")}
-    held = passkey.registered()
-    step = {
-        "ready": passkey.available(),
-        "registered": held,
-        "ticket": passkey.challenge("merge", (pull["repo"], pull["number"], pull["head"]))["challenge"],
-        "register": "" if held else passkey.challenge("register")["publicKey"]["challenge"],
-    }
-    return shown | {"passkey": step}
+    """What a board's panel shows before a merge, read by act for the posted bead (act.merge_plan): only
+    the bead is read from the post. Raises ValueError when the page is no board, and when act refuses."""
+    return act.merge_plan(_merging(row, body), body.get("bead"))
 
 
 def _merge(row: str, body: dict[str, Any]) -> dict[str, Any]:
@@ -163,17 +151,12 @@ def _merge(row: str, body: dict[str, Any]) -> dict[str, Any]:
 
 
 def _register(row: str, body: dict[str, Any]) -> dict[str, Any]:
-    """Wait for the passkey window's answer to the posted registration challenge, and have passkey add
-    the passkey it made: what a board panel's Register a passkey waits on. Raises ValueError when the
+    """Have act register the passkey the window made for the posted registration challenge
+    (act.register_passkey): what a board panel's Register a passkey waits on. Raises ValueError when the
     page is no board."""
     _merging(row, body)
-    answer = passkey.awaited(body.get("ticket"))
-    if answer is None:
-        return {"done": False, "said": f"No passkey was registered: the window did not answer within {passkey.TTL:g} seconds."}
-    if isinstance(cannot := answer.get("error"), str):
-        return {"done": False, "said": f"No passkey was registered: this browser cannot use a passkey here ({cannot[:act.SAID_CAP]})."}
-    refused = passkey.register(answer.get("credential"), passkey.origin(), answer.get("assertion"))
-    return {"done": not refused, "said": f"No passkey was registered: {refused}." if refused else "Passkey registered."}
+    answer = act.register_passkey(body.get("ticket"))
+    return {"done": answer.done, "said": answer.said}
 
 
 def _reply(row: str, body: dict[str, Any]) -> dict[str, Any]:
