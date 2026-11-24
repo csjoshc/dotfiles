@@ -18,7 +18,7 @@ from types import SimpleNamespace
 import pytest
 from avlib import acp, act, board, core, passkey, pulls, views
 from avlib.board import joined, stream
-from avlib.routes import shell
+from avlib.routes import board_api, shell
 from browser_support import make_fixtures, wait_for
 from fake_acp import ASK_TOOL, FakeAgent
 
@@ -26,7 +26,7 @@ from fake_acp import ASK_TOOL, FakeAgent
 GUARD = 0.6
 HEAD = "5f2c1e0d9b8a7c6d5e4f3a2b1c0d9e8f7a6b5c4d"
 ALLOWED = {"outcome": {"outcome": "selected", "optionId": "yes"}}
-COLUMNS = ("todo", "working", "needs_you", "in_review", "done")
+COLUMNS = board_api.rules()["columns"]
 # The passkey window, kept from opening: each one the page asks for is recorded with its address,
 # and is open until the test closes it.
 WINDOWS = (

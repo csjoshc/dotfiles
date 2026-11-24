@@ -14,7 +14,7 @@ import board_seed
 import pytest
 from avlib import act, board, views
 from avlib.board import joined, stream
-from avlib.routes import shell
+from avlib.routes import board_api, shell
 from browser_support import wait_for
 
 
@@ -25,7 +25,7 @@ def _looked(monkeypatch):
     monkeypatch.setattr(act.hooks, "LOOKED", [*act.hooks.LOOKED, stream.looked])
 
 # The board's columns: each view's `column` value and the element id of the column that holds it.
-COLUMNS = ["todo", "working", "needs_you", "in_review", "done"]
+COLUMNS = board_api.rules()["columns"]
 COL_ID = {
     "todo": "col-todo",
     "working": "col-working",
