@@ -13,7 +13,8 @@ from types import SimpleNamespace
 
 import pytest
 from avlib import acp, act, board, views
-from avlib.routes import board_events, board_repos, shell
+from avlib.board import joined
+from avlib.routes import board_events, shell
 from browser_support import wait_for
 from fake_acp import FakeAgent
 
@@ -96,7 +97,7 @@ def _dispatch(page, action: dict) -> None:
 
 def _view(bead: str) -> dict:
     """The view of `bead` as the board's API answers it now."""
-    return next(view for view in views.snapshot(board_repos.gather())["tasks"] if view["id"] == bead)
+    return next(view for view in views.snapshot(joined.gather())["tasks"] if view["id"] == bead)
 
 
 def _refresh(repo) -> None:
@@ -260,7 +261,7 @@ def test_start_names_the_verb_its_press_posts(board_at, seeded, posts):
     folder = str(seed.repos[0].project)
     seed.host.rows["devin"].offer = {"folder": folder}
     _refresh(seed.repos[0])
-    [task] = views.snapshot(board_repos.gather())["tasks"]
+    [task] = views.snapshot(joined.gather())["tasks"]
     drawer = f"drawer-{task['short']}"
     _dispatch(page, {"type": "openDrawer", "uid": task["uid"]})
     button, picker = f"{drawer}-action-start", f"{drawer}-harness"
@@ -289,7 +290,7 @@ def test_the_cards_start_names_the_verb_its_press_posts(board_at, posts):
     seed.host.rows["codex"].why = "no codex here"
     seed.host.rows["devin"].offer = {"folder": folder}
     _refresh(repo)
-    [task] = views.snapshot(board_repos.gather())["tasks"]
+    [task] = views.snapshot(joined.gather())["tasks"]
     assert task["primary"] == "start"
 
     page("hover", f"#card-{task['short']}")
@@ -306,7 +307,7 @@ def test_the_cards_start_names_the_verb_its_press_posts(board_at, posts):
 
 def test_a_double_press_posts_once(board_at, posts):
     page, seed = board_at(repos=1, tasks=2)
-    first, second = views.snapshot(board_repos.gather())["tasks"]
+    first, second = views.snapshot(joined.gather())["tasks"]
     posts.hold("/act")
 
     # The drawer's button, pressed twice in one turn of the page.

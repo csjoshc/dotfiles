@@ -11,7 +11,7 @@ from datetime import datetime, timedelta
 from typing import cast
 
 from avlib import board, views
-from avlib.routes import board_repos
+from avlib.board import joined
 from browser_support import wait_for
 
 COLS = ["todo", "working", "needs_you", "in_review", "done"]
@@ -36,7 +36,7 @@ def _dispatch(page, action: dict) -> None:
 
 def _tasks() -> list[dict]:
     """Every task's view in board order, as the board's API answers it now."""
-    return views.snapshot(board_repos.gather())["tasks"]
+    return views.snapshot(joined.gather())["tasks"]
 
 
 def _view(seed, state: str, repo: int = 0) -> dict:

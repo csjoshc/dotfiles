@@ -1,4 +1,4 @@
-"""What `routes/board_repos.py` keeps between gathers, `routes/board_api.py`'s task.json failure
+"""What `board/joined.py` keeps between gathers, `routes/board_api.py`'s task.json failure
 path, and the seeded board's stand-in for `board.refresh`: a repo gone from the board leaves nothing
 kept, a task whose ticket file cannot be read answers 404 while a renderer that cannot start does
 not, and a post on the seeded board moves its snapshot. The board is the seeded one (board_seed.py),

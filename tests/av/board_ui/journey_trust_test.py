@@ -16,7 +16,8 @@ from types import SimpleNamespace
 
 import pytest
 from avlib import acp, act, board, core, passkey, pulls, views
-from avlib.routes import board_api, board_events, board_repos, shell
+from avlib.board import joined
+from avlib.routes import board_api, board_events, shell
 from browser_support import about, box_is_open, make_fixtures, wait_for
 from fake_acp import FakeAgent
 
@@ -165,7 +166,7 @@ def _ran(page) -> bool:
 
 def _view(bead: str) -> dict:
     """The view of `bead` as the board's API answers it now."""
-    return next(view for view in views.snapshot(board_repos.gather())["tasks"] if view["id"] == bead)
+    return next(view for view in views.snapshot(joined.gather())["tasks"] if view["id"] == bead)
 
 
 def _owner() -> None:

@@ -2228,7 +2228,8 @@ def tasks(listeners, web_dist, tmp_path, monkeypatch):
     import board_seed
     from act_support import Host
     from avlib import act, views
-    from avlib.routes import board_events, board_repos
+    from avlib.board import joined
+    from avlib.routes import board_events
     from fake_bd import FakeBd
     from opened import open_page
     from server_support import own_host
@@ -2255,7 +2256,7 @@ def tasks(listeners, web_dist, tmp_path, monkeypatch):
         hub.parent.mkdir(parents=True, exist_ok=True)
         hub.write_text("<html><body><p>The one board.</p></body></html>")
         signed = open_page(hub)
-        view = next(view for view in views.snapshot(board_repos.gather())["tasks"] if view["id"] == bead)
+        view = next(view for view in views.snapshot(joined.gather())["tasks"] if view["id"] == bead)
         page.goto(f"http://{own_host(signed)}/p/{signed}/#group=none&test=1&task={view['uid']}")
         expect(page.locator(f"#drawer-{view['short']}-actions")).to_be_visible()
         return view

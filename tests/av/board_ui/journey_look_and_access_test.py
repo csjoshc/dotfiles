@@ -12,7 +12,8 @@ from contextlib import contextmanager
 
 import pytest
 from avlib import acp, act, views
-from avlib.routes import board_events, board_repos
+from avlib.board import joined
+from avlib.routes import board_events
 from browser_support import wait_for
 
 # The page's own helpers, installed on the window: `avRatio(element)`, its text's contrast against
@@ -137,7 +138,7 @@ def _attr(page, element_id: str, name: str):
 
 
 def _view(bead: str) -> dict:
-    return next(view for view in views.snapshot(board_repos.gather())["tasks"] if view["id"] == bead)
+    return next(view for view in views.snapshot(joined.gather())["tasks"] if view["id"] == bead)
 
 
 def _views(seed) -> dict[str, dict]:

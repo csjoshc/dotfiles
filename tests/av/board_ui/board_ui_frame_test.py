@@ -9,7 +9,7 @@ packages or the file skips."""
 import json
 
 from avlib import board, registry, views
-from avlib.routes import board_repos
+from avlib.board import joined
 from browser_support import wait_for
 
 # The header's and the filter bar's ids, there on every view.
@@ -70,7 +70,7 @@ def _dispatch(page, action: dict) -> None:
 
 def _tasks() -> list[dict]:
     """Every task's view in board order, as the board's API answers it now."""
-    return views.snapshot(board_repos.gather())["tasks"]
+    return views.snapshot(joined.gather())["tasks"]
 
 
 def _view(seed, state: str) -> dict:

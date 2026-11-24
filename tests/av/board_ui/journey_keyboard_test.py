@@ -12,7 +12,8 @@ import time
 
 import pytest
 from avlib import acp, act, pulls, views
-from avlib.routes import board_events, board_repos
+from avlib.board import joined
+from avlib.routes import board_events
 from browser_support import wait_for
 
 
@@ -81,7 +82,7 @@ def _state(page, read: str):
 
 def _tasks() -> list[dict]:
     """Every task's view in board order, as the board's API answers it now."""
-    return views.snapshot(board_repos.gather())["tasks"]
+    return views.snapshot(joined.gather())["tasks"]
 
 
 def _view(bead: str) -> dict:

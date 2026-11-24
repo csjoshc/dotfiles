@@ -14,7 +14,8 @@ from types import SimpleNamespace
 
 import pytest
 from avlib import act, board, core, passkey, pulls, views
-from avlib.routes import board_events, board_repos, shell
+from avlib.board import joined
+from avlib.routes import board_events, shell
 from browser_support import make_fixtures, wait_for
 
 # How long a dialog's Confirm takes no press after its content shows, in seconds.
@@ -123,7 +124,7 @@ def _state(page, uid: str):
 
 def _view(bead: str) -> dict:
     """The view of `bead` as the board's API answers it now."""
-    return next(view for view in views.snapshot(board_repos.gather())["tasks"] if view["id"] == bead)
+    return next(view for view in views.snapshot(joined.gather())["tasks"] if view["id"] == bead)
 
 
 def _dialog(board_at, bead: str, verb: str):

@@ -17,7 +17,8 @@ from types import SimpleNamespace
 
 import pytest
 from avlib import acp, act, board, views
-from avlib.routes import board_events, board_posts, board_repos, shell
+from avlib.board import joined
+from avlib.routes import board_events, board_posts, shell
 from browser_support import drag, wait_for
 from fake_acp import FakeAgent
 
@@ -163,7 +164,7 @@ def _top(page, element_id: str) -> float:
 
 def _views() -> dict[str, dict]:
     """Every task's view by its bead, as the board's API answers them now."""
-    return {view["id"]: view for view in views.snapshot(board_repos.gather())["tasks"]}
+    return {view["id"]: view for view in views.snapshot(joined.gather())["tasks"]}
 
 
 def _view(bead: str) -> dict:
@@ -672,7 +673,7 @@ def test_a_burst_of_changes_lands_whole(board_at, seeded):
     _looks(south)
 
     def server() -> dict[str, int]:
-        held = Counter(view["column"] for view in views.snapshot(board_repos.gather())["tasks"])
+        held = Counter(view["column"] for view in views.snapshot(joined.gather())["tasks"])
         return {column: held[column] for column in was}
 
     wait_for(lambda: _counts(page) == server(), "every column's count to equal the server's")
