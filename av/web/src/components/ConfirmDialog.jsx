@@ -5,7 +5,7 @@
 // server checks it, and the dialog only says what came of it.
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Dialog } from "@base-ui/react/dialog";
-import { cancelBody, cancelPlanOf, cancelSays, confirmBody, mergeOf, passkeyWindow } from "../../../client/capture.js";
+import { cancelBody, cancelPlanOf, cancelSays, confirmBody, mergeOf, passkeyWindow } from "../confirm.js";
 import * as api from "../api.js";
 import { closeDialog, settled, taskOf } from "../state/store.js";
 import "./ConfirmDialog.css";
