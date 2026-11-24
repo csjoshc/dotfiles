@@ -21,7 +21,7 @@ from pathlib import Path
 from typing import Any
 
 from avlib import board, core, deliver, view_changes, views
-from avlib.board import joined
+from avlib.board import joined, repos
 from avlib.board.reviews import REVIEW
 from avlib.routes import board_api
 
@@ -74,15 +74,15 @@ def activity(project: str, bead: str, entry: dict[str, Any]) -> None:
     is the name acp holds the agent under, which for a task's reviewer is `<bead>:review`, a uid no
     card has: its entry goes under the task's too, marked `who: "reviewer"`, and the task's own
     agent's carries no mark. An entry of a repo the board does not hold goes nowhere."""
-    repo = _repo(Path(project))
-    if repo is None:
+    key = repos.key_of(Path(project))
+    if key is None:
         return
     signed = _signed()
     if not signed:
         return
     if bead.endswith(REVIEW):
         bead, entry = bead.removesuffix(REVIEW), {**entry, "who": "reviewer"}
-    deliver.publish(signed, "activity", {"uid": f"{repo[0]}/{bead}", "entry": entry})
+    deliver.publish(signed, "activity", {"uid": f"{key}/{bead}", "entry": entry})
 
 
 def snapshot() -> dict[str, Any]:
