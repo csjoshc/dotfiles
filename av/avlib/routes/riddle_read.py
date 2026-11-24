@@ -1,0 +1,84 @@
+"""Read-only Riddle page endpoints: thoughts, drawings, and Markdown export."""
+
+from __future__ import annotations
+
+import json
+import re
+import urllib.parse
+from pathlib import Path
+from typing import Any
+
+from avlib import pages
+from avlib.riddle import acts, checks, setup
+from avlib.routes.riddle_shared import _FRAME, _LOADS_NOTHING, Answer, _layout, _note, _refusal, _sent, _steps
+
+
+def thoughts(row: str) -> dict[str, Any]:
+    """`GET /p/<signed>/thoughts`: the thoughts of the page's note as a page is sent them, with the
+    note's `layout` and its `setup`: the values, whether the block is one av edits, and why not.
+    A plain note has no setup, None, and is shown the thoughts it has."""
+    note = _note(row)
+    try:
+        raw = acts.read_note(note)
+        shown = acts.show(note, raw=raw)
+    except (checks.Refused, OSError) as refused:
+        return _refusal(note, refused)
+    found = setup.read(raw)
+    said = None if found is None else {"values": found.values, "editable": found.editable, "why": found.why}
+    return {"ok": True, "layout": _layout(raw), **_sent(shown), "setup": said}
+
+def _in_words(note: Path, refused: checks.Refused | OSError) -> Answer:
+    """A refusal as a GET that answers no JSON is answered it: 409, with the sentence (`_refusal`)
+    as text."""
+    return 409, {"Content-Type": "text/plain; charset=utf-8"}, _refusal(note, refused)["said"].encode()
+
+def _image(note: Path, named: re.Match[str]) -> Answer | None:
+    """`GET /p/<signed>/drawing/<thought>/<message>/<step>.<theme>.svg`: the frame of that step of
+    the drawing which that message of the note's thoughts carries, in the theme's inks, as an image
+    that can load nothing. None when the address names no frame: no such thought, message, drawing
+    or step, whatever `acts.frames` refused it for. A thoughts file the system would not read is
+    said in words (`_in_words`).
+
+    The frame is served as it was made from a checked drawing. It is not checked itself: the frame
+    of a drawing near the size cap can be larger than the cap."""
+    thought, message, step = (int(part) for part in named.group(1, 2, 3))
+    inks = pages.inks(named[4])
+    try:
+        frames = acts.frames(note, thought, message, inks)
+    except checks.Refused:
+        return None
+    except OSError as error:
+        return _in_words(note, error)
+    frame = _steps(frames).get(step)
+    if frame is None:
+        return None
+    return 200, {"Content-Type": "image/svg+xml", "Content-Security-Policy": _LOADS_NOTHING}, frame.svg.encode()
+
+def _export(note: Path, query: str) -> Answer:
+    """`GET /p/<signed>/export?thoughts=0|1`: the note as Markdown, with its thoughts under it for 1
+    (`acts.exported`), as a download under the note's own file name. A refusal is answered 409 with
+    its sentence as text (`_in_words`), and is no download. Any other query is a ValueError."""
+    asked = urllib.parse.parse_qs(query).get("thoughts")
+    if asked not in (["0"], ["1"]):
+        raise ValueError("an export takes thoughts=0 or thoughts=1")
+    try:
+        text = acts.exported(note, asked == ["1"])
+    except (checks.Refused, OSError) as refused:
+        return _in_words(note, refused)
+    # A header holds Latin-1 and a file's name any character, so the name goes as `filename*`
+    # (RFC 6266): UTF-8, with each byte that is no letter, digit or one of `-._~` written out.
+    name = urllib.parse.quote(note.name, safe="")
+    download = f"attachment; filename*=UTF-8''{name}"
+    return 200, {"Content-Type": "text/markdown; charset=utf-8", "Content-Disposition": download}, text.encode()
+
+def get(row: str, rest: str, query: str) -> Answer | None:
+    """What a GET of a note's page is answered for `rest`, the path after the page's own, and the
+    query after that: its thoughts as JSON (`thoughts`), the note's export (`_export`) or one step
+    of a drawing (`_image`). None for any other path, which is not found. A page that is no note's
+    has none of the three: ValueError."""
+    if rest == "/thoughts":
+        return 200, {"Content-Type": "application/json"}, json.dumps(thoughts(row)).encode()
+    if rest == "/export":
+        return _export(_note(row), query)
+    named = _FRAME.fullmatch(rest)
+    return _image(_note(row), named) if named else None
