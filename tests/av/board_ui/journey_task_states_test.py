@@ -16,8 +16,8 @@ from types import SimpleNamespace
 
 import pytest
 from avlib import acp, act, board, views
-from avlib.board import joined
-from avlib.routes import board_events, shell
+from avlib.board import joined, stream
+from avlib.routes import shell
 from browser_support import AGENT_BROWSER, wait_for
 from fake_acp import FakeAgent
 
@@ -39,8 +39,8 @@ class Gap(AssertionError):
 def _served(monkeypatch):
     """What `server.serve` wires and the listeners these tests run under leave out: the look listener
     that publishes a press's refresh, and the one listener of every agent's activity entries."""
-    monkeypatch.setattr(act.hooks, "LOOKED", [*act.hooks.LOOKED, board_events.looked])
-    acp.listen(board_events.activity)
+    monkeypatch.setattr(act.hooks, "LOOKED", [*act.hooks.LOOKED, stream.looked])
+    acp.listen(stream.activity)
     yield
     acp.listen(None)
 
@@ -192,7 +192,7 @@ def _watched(repo) -> None:
     """One round of the board's watch on a repo: a refresh, as a watcher process leaves it, and the
     server's notice that its snapshot moved."""
     board.refresh(repo.project)
-    board_events.watched(repo.project)
+    stream.watched(repo.project)
 
 
 def _closed_lately(seed, *states: str, repo: int = 1) -> None:

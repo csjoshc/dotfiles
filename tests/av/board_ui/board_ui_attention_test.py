@@ -13,8 +13,7 @@ from pathlib import Path
 import board_seed
 import pytest
 from avlib import act, board, views
-from avlib.board import joined
-from avlib.routes import board_events
+from avlib.board import joined, stream
 from browser_support import AGENT_BROWSER, wait_for
 
 pytestmark = [pytest.mark.e2e, pytest.mark.skipif(not AGENT_BROWSER, reason="missing: agent-browser")]
@@ -171,7 +170,7 @@ def test_a_fix_runs_its_one_call(board_at):
     before = len(reclaims())
     page("click", f"#attention-{view['short']}-stale-claim-fix")
     wait_for(lambda: north.tracker.bd.beads[bead]["status"] == "open", "the claim to be released")
-    board_events.watched(north.project)  # the server's watch sees the snapshot move
+    stream.watched(north.project)  # the server's watch sees the snapshot move
     wait_for(lambda: not _in_page(page, f"attention-{view['short']}-stale-claim-fix"), "the finding to leave the panel")
     assert len(reclaims()) == before + 1
 
@@ -372,7 +371,7 @@ def test_a_task_with_two_findings_loses_only_the_fixed(seeded, board_at):
     # The bead's status moves before the press's refresh writes the snapshot the collect keys on:
     # waiting for the file keeps the watch from the kept collect of before the press.
     wait_for(lambda: snapshot.read_text() != text, "the refresh's snapshot")
-    board_events.watched(north.project)  # the server's watch sees the snapshot move
+    stream.watched(north.project)  # the server's watch sees the snapshot move
     wait_for(lambda: _rows_holding(page, "stale-claim", bead) == 0, "the fixed finding to leave")
     assert _rows_holding(page, "missing-ticket", bead) == 1
     ids = _js(page, "[...document.querySelectorAll('#attention-panel [id]')].map((el) => el.id)")
@@ -400,7 +399,7 @@ def test_the_panel_closes_when_the_last_finding_leaves(seeded, board_at):
     # The bead's status moves before the press's refresh writes the snapshot the collect keys on:
     # waiting for the file keeps the watch from the kept collect of before the press.
     wait_for(lambda: snapshot.read_text() != text, "the refresh's snapshot")
-    board_events.watched(north.project)  # the server's watch sees the snapshot move
+    stream.watched(north.project)  # the server's watch sees the snapshot move
     wait_for(lambda: not _in_page(page, "attention-panel"), "the panel to close")
     # Focus lands on the header's next tool, never on the page itself.
     wait_for(lambda: _js(page, "document.activeElement.id") == "header-theme", "focus on the next tool")

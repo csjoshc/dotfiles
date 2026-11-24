@@ -12,8 +12,7 @@ from contextlib import contextmanager
 
 import pytest
 from avlib import acp, act, views
-from avlib.board import joined
-from avlib.routes import board_events
+from avlib.board import joined, stream
 from browser_support import AGENT_BROWSER, wait_for
 
 pytestmark = [pytest.mark.e2e, pytest.mark.skipif(not AGENT_BROWSER, reason="missing: agent-browser")]
@@ -102,8 +101,8 @@ STATES = ("ready", "starting", "working", "needs_you", "failed", "stopped", "in_
 @pytest.fixture(autouse=True)
 def _served(monkeypatch):
     """The look listener `server.serve` adds and the one listener of every agent's activity entries."""
-    monkeypatch.setattr(act.hooks, "LOOKED", [*act.hooks.LOOKED, board_events.looked])
-    acp.listen(board_events.activity)
+    monkeypatch.setattr(act.hooks, "LOOKED", [*act.hooks.LOOKED, stream.looked])
+    acp.listen(stream.activity)
     yield
     acp.listen(None)
 

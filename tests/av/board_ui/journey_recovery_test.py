@@ -11,8 +11,8 @@ import socket
 
 import pytest
 from avlib import acp, act, board, deliver, views
-from avlib.board import joined
-from avlib.routes import board_events, shell
+from avlib.board import joined, stream
+from avlib.routes import shell
 from browser_support import AGENT_BROWSER, wait_for
 
 pytestmark = [pytest.mark.e2e, pytest.mark.skipif(not AGENT_BROWSER, reason="missing: agent-browser")]
@@ -22,7 +22,7 @@ pytestmark = [pytest.mark.e2e, pytest.mark.skipif(not AGENT_BROWSER, reason="mis
 def _looked(monkeypatch):
     """The look listener `serve` appends to act's LOOKED hooks. The listeners this file runs under
     never call `serve`, so a press's refresh would settle to LOOKED with no one publishing it."""
-    monkeypatch.setattr(act.hooks, "LOOKED", [*act.hooks.LOOKED, board_events.looked])
+    monkeypatch.setattr(act.hooks, "LOOKED", [*act.hooks.LOOKED, stream.looked])
 
 
 def _js(page, script: str):
@@ -127,8 +127,8 @@ def _down(listeners, streams) -> None:
     _start, stop = listeners
     stop()
     streams()
-    board_events._LAST.clear()
-    board_events._STALE.clear()
+    stream._LAST.clear()
+    stream._STALE.clear()
 
 
 def _up(listeners) -> None:
@@ -270,7 +270,7 @@ def test_offline_then_online(board_at):
     title = "Renamed while the browser was offline"
     north.tracker.bd.beads[ready["id"]]["title"] = title
     board.refresh(north.project)
-    board_events.watched(north.project)
+    stream.watched(north.project)
 
     page("set", "offline", "off")
     wait_for(lambda: title in _text(page, f"card-{ready['short']}"), "the board to catch up", 40)

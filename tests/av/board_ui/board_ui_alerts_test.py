@@ -13,8 +13,7 @@ import urllib.request
 
 import pytest
 from avlib import acp, act, views
-from avlib.board import joined
-from avlib.routes import board_events
+from avlib.board import joined, stream
 from browser_support import AGENT_BROWSER, wait_for
 
 pytestmark = [pytest.mark.e2e, pytest.mark.skipif(not AGENT_BROWSER, reason="missing: agent-browser")]
@@ -24,7 +23,7 @@ pytestmark = [pytest.mark.e2e, pytest.mark.skipif(not AGENT_BROWSER, reason="mis
 def _looked(monkeypatch):
     """The look listener `serve` appends to act's LOOKED hooks: the listeners this file runs under
     never call `serve`, so an agent's change would settle its refresh with no one publishing it."""
-    monkeypatch.setattr(act.hooks, "LOOKED", [*act.hooks.LOOKED, board_events.looked])
+    monkeypatch.setattr(act.hooks, "LOOKED", [*act.hooks.LOOKED, stream.looked])
 
 
 def _js(page, script: str):

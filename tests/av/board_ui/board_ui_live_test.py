@@ -12,8 +12,8 @@ from datetime import UTC, datetime, timedelta
 
 import pytest
 from avlib import board, core, deliver, views
-from avlib.board import joined
-from avlib.routes import board_events, shell
+from avlib.board import joined, stream
+from avlib.routes import shell
 from browser_support import AGENT_BROWSER, wait_for
 
 pytestmark = [pytest.mark.e2e, pytest.mark.skipif(not AGENT_BROWSER, reason="missing: agent-browser")]
@@ -143,8 +143,8 @@ def _restart(listeners, streams, away=lambda: None) -> None:
     start, stop = listeners
     stop()
     streams()
-    board_events._LAST.clear()
-    board_events._STALE.clear()
+    stream._LAST.clear()
+    stream._STALE.clear()
     away()
     start()
 
@@ -232,7 +232,7 @@ def test_a_change_updates_in_place_without_a_reload(board_at):
     assert len(title) == len(changed["title"]) and title != changed["title"]
     north.tracker.bd.beads[changed["id"]]["title"] = title
     board.refresh(north.project)  # as a watcher process leaves it
-    board_events.watched(north.project)  # and the server's watch sees the snapshot move
+    stream.watched(north.project)  # and the server's watch sees the snapshot move
 
     wait_for(lambda: title in _text(page, f"card-{changed['short']}"), "the card to show its new title")
     assert _js(page, f"document.getElementById({json.dumps('card-' + kept['short'])}).avKept") == "marked"
@@ -295,7 +295,7 @@ def test_a_late_board_json_never_undoes_a_live_change(board_at, monkeypatch):
         title = "Renamed after board.json was read"
         north.tracker.bd.beads[changed["id"]]["title"] = title
         board.refresh(north.project)
-        board_events.watched(north.project)
+        stream.watched(north.project)
         heard = f"state.tasks.find((task) => task.uid === {json.dumps(changed['uid'])})?.title"
         wait_for(lambda: _state(page, heard) == title, "the change to reach the page's store")
     finally:
