@@ -12,7 +12,7 @@ from datetime import UTC, datetime, timedelta
 
 import pytest
 from avlib import act, board, views
-from avlib.routes import board_events, board_repos, shell
+from avlib.routes import board_api, board_events, board_repos, shell
 from browser_support import AGENT_BROWSER, wait_for
 
 pytestmark = [pytest.mark.e2e, pytest.mark.skipif(not AGENT_BROWSER, reason="missing: agent-browser")]
@@ -25,7 +25,7 @@ def _looked(monkeypatch):
     monkeypatch.setattr(act.hooks, "LOOKED", [*act.hooks.LOOKED, board_events.looked])
 
 # The board's columns: each view's `column` value and the element id of the column that holds it.
-COLUMNS = ["todo", "working", "needs_you", "in_review", "done"]
+COLUMNS = board_api.rules()["columns"]
 COL_ID = {
     "todo": "col-todo",
     "working": "col-working",
@@ -35,7 +35,7 @@ COL_ID = {
 }
 HEADS = [f"{col}-head" for col in COL_ID.values()]
 
-WEEK = timedelta(days=7)
+WEEK = timedelta(days=board_api.DONE_DAYS)  # the Done column's window, as the server sends it
 
 
 def _js(page, script: str):

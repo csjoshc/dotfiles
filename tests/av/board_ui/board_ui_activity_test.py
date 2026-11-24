@@ -10,7 +10,7 @@ import threading
 import time
 
 import pytest
-from avlib import acp, views
+from avlib import acp, kinds, views
 from avlib.routes import board_events, board_repos
 from browser_support import AGENT_BROWSER, wait_for
 
@@ -402,12 +402,12 @@ def test_a_reply_over_the_cap_says_so(board_at, seeded):
     seed = seeded()
     working = _view(seed, "working")
     page, root = _open(board_at, working)
-    text = "x" * 10_005
+    text = "x" * (kinds.TEXT_CAP + 5)  # the cap the server's rules send the page
     area = _fill_reply(page, root, text)
     over = f"#{root}-reply .reply-over"
     wait_for(lambda: _js(page, f"!!document.querySelector({json.dumps(over)})"), "the over-cap note")
     said = _js(page, f"document.querySelector({json.dumps(over)}).textContent")
-    assert "5" in said and "10,000" in said
+    assert "5" in said and f"{kinds.TEXT_CAP:,}" in said
     assert _js(page, f"document.querySelector('#{root}-reply .reply-send').disabled") is True
     # Nothing was dropped without a word: every typed character is still there.
     assert len(page("get", "value", area)["value"]) == 10_005

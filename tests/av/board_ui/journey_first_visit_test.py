@@ -13,7 +13,7 @@ import time
 
 import pytest
 from avlib import acp, act, core, passkey, pulls, views
-from avlib.routes import board_events, board_repos
+from avlib.routes import board_api, board_events, board_repos
 from browser_support import AGENT_BROWSER, make_fixtures, wait_for
 from fake_acp import FakeAgent
 
@@ -186,7 +186,7 @@ def _notifications(page, tmp_path) -> None:
 
 
 # The board's columns, each view's `column` value, in the order they stand.
-COLUMNS = ["todo", "working", "needs_you", "in_review", "done"]
+COLUMNS = board_api.rules()["columns"]
 
 
 def test_a_first_task_goes_from_nothing_to_working(board_at, subtests):
