@@ -353,6 +353,8 @@ def test_gate_brief_fills_gate_and_dependency_paths_and_drops_absent_prd():
     assert "**Gate ticket:** /tickets/g.md" in output
     assert "**Slice tickets:** /tickets/A.md, /tickets/B.md" in output
     assert f"**Feature worktree:** /repo/feature at {'c' * 40}" in output
+    # A gate on a red default branch needs the known failures, or it can only FAIL.
+    assert "**Baseline log:** /repo/base.log" in output
     assert "**PRD parity / demo policy:**" not in output
     assert "GATE G: PASS" in output and "GATE G: FAIL" in output
     # The reviewer also inspects the real artifacts for what no AC covers, reported apart from the AC evidence.
@@ -384,7 +386,7 @@ def test_template_labels_are_exhaustive_and_new_slots_fail_closed():
     facts = brief_facts()
     expected = {
         "review": {"Ticket", "Worktree", "Base", "Commit", "Report", "Result line", "Baseline log"},
-        "gate": {"Gate ticket", "Slice tickets", "Feature worktree", "PRD parity / demo policy"},
+        "gate": {"Gate ticket", "Slice tickets", "Feature worktree", "Baseline log", "PRD parity / demo policy"},
     }
     for kind, labels in expected.items():
         template = todo.template(facts.templates, kind)

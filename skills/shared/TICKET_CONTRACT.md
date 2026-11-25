@@ -1,7 +1,7 @@
 # Ticket contract
 
 The one definition of a `.agent-local/tickets/NNN-slug.md` file.
-spec writes it, a `/todo` drive's orchestrator updates it, and `/tdd` and `/todo` read it.
+spec (or a fresh drive's orchestrator) writes it, the orchestrator updates it, and `/tdd` and `/todo` read it.
 No other file restates this schema; link here instead.
 
 ## Contents
@@ -52,11 +52,9 @@ A `MODIFY`, `VERIFY` or `Read-First` path must exist now or be created by a tick
 
 ## Fields the orchestrator writes
 
-The orchestrator is the agent that runs a `/todo` drive and dispatches one builder subagent per ticket, or the session running `/todo manual`, which does the same bookkeeping while the user runs each stage.
-It alone writes these fields; builders and reviewers read tickets and never edit them.
-
-`todo.py` writes every field below; the orchestrator passes it results and never edits them by hand.
-Its checks live in `todo/scripts/todo.py`, and a refusal names the boundary to resolve.
+The orchestrator runs a `/todo` drive, dispatching one builder per ticket, or `/todo manual`, doing the same bookkeeping while the user runs each stage.
+Builders and reviewers never edit tickets.
+`todo.py` writes every field below for the orchestrator, which never edits them by hand; a refusal names the boundary to resolve.
 
 At dispatch (`todo.py dispatch <dag> <id>...`):
 
@@ -83,7 +81,7 @@ While landing (`todo.py land <dag> <id>`, then again with `--log <log>`):
 
 - `Landing-Log: <absolute path>`: the archived log of a failed candidate; the feature does not move.
 - `Landed: <sha> on <feature branch>`: written once, right after the feature fast-forwards to a tested candidate; a rebase writes no ticket field.
-- `Report: <absolute path>`: repointed at the plan folder's copy, because landing removes the worker.
+- `Report: <absolute path>`: repointed at its copy in `reports/` beside the DAG, because landing removes the worker.
 - `Stage: COMPLETE`
 - `Completed-At: <date>`
 
@@ -102,14 +100,15 @@ Required sections, in this order:
 2. `## Acceptance Criteria → Tests`: the table below.
 3. `## Verify`: one bash block that exits non-zero when any AC fails ([two in a gate](#integration-gates)).
    Give each command its expected duration as a comment (`# ~40 s`); outside an integration gate, run only the AC checks and the suites covering the ticket's files.
+   `<Base>` stands for the ticket's `Base`.
 4. `## Notes`: implementation anchors (APIs, existing functions, decisions with a one-line reason).
+   The orchestrator may add to it by hand; no orchestrator field or `Ticket-Hash` input lives there.
 
 Optional, only when they have content: `## Not Doing`, `## Docs to Update`, `## Assumptions`, `## Failure Protocol` (only to override the default).
 Name documentation updates when existing documentation would become inaccurate; record them in Scope or Notes, or use `## Docs to Update` when a separate list helps.
 
 Establish the [authoring contract](CHANGE_QUALITY_PASS.md) in these existing sections before delegation.
 Scope holds intent and delivery; Notes holds structure, consumers, and approved decisions; ACs/Verify hold the evidence obligations.
-No extra table columns or contract document are required.
 
 ### The AC table
 
@@ -163,17 +162,17 @@ Optional sections:
 - `## Silent Failure Detection`: a relevant check for a plausible silent failure.
 - `## Proof`: required artifacts and results when the gate needs them.
 
-Review the evidence independently when feasible; otherwise record an inline review and its limits.
+Review the evidence independently when feasible; otherwise record an inline review and its limits in the gate's `## Notes`.
 The orchestrator passes `GATE <id>: PASS` or `GATE <id>: FAIL` to `todo.py record <dag>`.
 The gate's dependencies must already be COMPLETE.
 PASS writes `Review: PASS`, `Stage: COMPLETE` and `Completed-At`.
 FAIL writes `Review: FAIL`, leaves the gate `NEW` and halts the drive.
 A later PASS replaces FAIL; changing away from PASS refuses.
+A ticket fixing a failed gate joins that gate's `Depends-On`.
 
 ## Feature gates
 
 An integration gate proves tickets work together; a feature gate is a runtime on/off switch.
-They are different things and this contract does not spend one word on both.
 
 A ticket that adds or keeps a runtime flag records one `## Notes` line per item below:
 

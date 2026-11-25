@@ -596,7 +596,7 @@ LABELS = {
     "resume": {"Ticket", "Worktree", "Branch", "Base", "Baseline log",
                "Landing failure (if landing ejected it)", "Report", "PRD / DAG (if present)", "Re-scope"},
     "review": {"Ticket", "Worktree", "Base", "Commit", "Report", "Result line", "Baseline log"},
-    "gate": {"Gate ticket", "Slice tickets", "Feature worktree", "PRD parity / demo policy"},
+    "gate": {"Gate ticket", "Slice tickets", "Feature worktree", "Baseline log", "PRD parity / demo policy"},
 }
 TEMPLATE_NAMES = {"review": "evidence-review", "gate": "slice-gate-review",
                   "build": "build-ticket", "resume": "build-ticket-resume"}
@@ -712,6 +712,7 @@ def briefs(facts: Facts, kind: str, ids: list[str]) -> list[tuple[str, str]]:
             "Slice tickets": ", ".join(str(item.path) for item in facts.tickets if item.id in dependencies),
             "Feature worktree": f"{required(facts.header, 'Feature-Worktree')} at "
                                 f"{commit_sha(facts.feature_tip, 'Feature tip')}",
+            "Baseline log": str(absolute(required(facts.header, "Baseline-Log"), "Baseline-Log")),
             "PRD parity / demo policy": str(facts.prd) if facts.prd else None,
         }
         result = reports / f"gate-{ticket.id}-{facts.feature_tip[:12]}-result.md"
