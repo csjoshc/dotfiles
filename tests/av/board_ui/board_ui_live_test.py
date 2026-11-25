@@ -239,7 +239,9 @@ def test_the_address_restores_view_and_drawer(board_at, seeded):
     wait_for(lambda: _js(page, "!!window.__board"), "the page to load again")
     assert _state(page, "[state.view, state.drawer?.uid]") == ["list", opened["uid"]]
     wait_for(lambda: _there(page, f"drawer-{opened['short']}"), "the drawer after the reload")
-    assert _there(page, f"row-{opened['short']}") and not _there(page, f"card-{opened['short']}")
+    # red-first: exempt the fix is this wait: the list is virtualised, so its row is drawn after the drawer
+    wait_for(lambda: _there(page, f"row-{opened['short']}"), "the task's row after the reload")
+    assert not _there(page, f"card-{opened['short']}")
 
 
 def test_a_reconnect_catches_up_from_the_snapshot(board_at, listeners, streams):
@@ -312,6 +314,32 @@ def test_a_failed_read_retries_behind_the_streamed_board(board_at, monkeypatch):
     wait_for(lambda: not _there(page, "board-read"), "the retry to clear the notice", 15)
     assert not _there(page, "board-load-error")
     _loaded(page, tasks)
+
+
+def test_a_retry_that_is_out_keeps_the_streamed_board(board_at, monkeypatch):
+    monkeypatch.setitem(
+        shell._BOARD_GETS, "board.json", lambda handler, *rest: handler._reject(500, "the tracker is away")
+    )
+    page, _ = board_at()
+    tasks = _tasks()
+    _loaded(page, tasks)
+    wait_for(lambda: _there(page, "board-read"), "the page to note the failed read")
+    # The retry's board.json is slow to answer: while it is out, the cards the stream gave stay.
+    release, asked = _held_board_json(monkeypatch), threading.Event()
+    slow = shell._BOARD_GETS["board.json"]
+
+    def entered(*args):
+        asked.set()
+        slow(*args)
+
+    monkeypatch.setitem(shell._BOARD_GETS, "board.json", entered)
+    try:
+        assert asked.wait(15), "the retry never asked for board.json"
+        assert not _there(page, "board-loading")
+        _loaded(page, tasks)
+    finally:
+        release.set()
+    wait_for(lambda: not _there(page, "board-read"), "the retry to clear the notice", 15)
 
 
 def test_a_board_with_no_repo_says_how_to_add_one(board_at, seeded):
