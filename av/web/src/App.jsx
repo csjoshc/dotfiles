@@ -159,7 +159,8 @@ function Board() {
   }, []);
 
   const fetchBoard = useCallback(() => {
-    setLoad("loading");
+    // A retry behind the streamed board leaves it shown, with its notice, until the read answers.
+    setLoad((was) => (was === "failed" && latest.current.repos.length > 0 ? was : "loading"));
     api.board().then(
       (answer) => {
         if (!streamed.current) dispatch(snapshot(answer));
