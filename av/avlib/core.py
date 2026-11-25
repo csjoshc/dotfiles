@@ -84,8 +84,9 @@ def state_dir() -> Path:
     return state
 
 
-def token() -> str:
-    path = state_dir() / "token"
+def _secret(name: str) -> str:
+    """The secret `name` is kept as: created under the state directory at 0o600 on its first ask."""
+    path = state_dir() / name
     try:
         return path.read_text().strip()
     except FileNotFoundError:
@@ -97,6 +98,16 @@ def token() -> str:
     return value
 
 
+def token() -> str:
+    """The API's bearer token, which signs no page link."""
+    return _secret("token")
+
+
+def link_key() -> str:
+    """The secret page links are signed with, beside the token: it answers no bearer."""
+    return _secret("link-key")
+
+
 def check_bearer(header: str | None) -> bool:
     if not header or not header.startswith("Bearer "):
         return False
@@ -105,7 +116,7 @@ def check_bearer(header: str | None) -> bool:
 
 
 def _sig(page_id: str) -> str:
-    return hmac.new(token().encode(), page_id.encode(), hashlib.sha256).hexdigest()[:24]
+    return hmac.new(link_key().encode(), page_id.encode(), hashlib.sha256).hexdigest()[:24]
 
 
 def sign(page_id: str) -> str:

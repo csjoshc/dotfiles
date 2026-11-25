@@ -1,5 +1,8 @@
 """Token auth and signed page ids. Pure."""
 
+import hashlib
+import hmac
+
 import pytest
 from avlib import core
 
@@ -38,9 +41,25 @@ def test_bearer_check():
     assert not core.check_bearer("token abc")
 
 
+def test_link_key_created_0600(tmp_path):
+    key = core.link_key()
+    assert len(key) == 64
+    path = core.state_dir() / "link-key"
+    assert path.stat().st_mode & 0o777 == 0o600
+    assert core.link_key() == key  # stable
+    assert key != core.token()
+
+
 def test_signed_page_id_roundtrip():
     signed = core.sign("abc123")
     assert core.verify(signed) == "abc123"
+
+
+def test_the_token_is_no_link_signature_and_the_link_key_no_token():
+    # A page link signed before the key was its own stops verifying, and the link key is no bearer.
+    under_the_token = hmac.new(core.token().encode(), b"abc123", hashlib.sha256).hexdigest()[:24]
+    assert core.verify(f"abc123.{under_the_token}") is None
+    assert not core.check_bearer(f"Bearer {core.link_key()}")
 
 
 def test_signed_page_id_tamper_rejected():
