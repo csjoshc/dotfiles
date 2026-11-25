@@ -1,7 +1,7 @@
 # Ticket contract
 
 The one definition of a `.agent-local/tickets/NNN-slug.md` file.
-spec writes it, a `/todo` drive's orchestrator updates it, and `/tdd` and `/todo` read it.
+spec (or a fresh drive's orchestrator) writes it, the orchestrator updates it, and `/tdd` and `/todo` read it.
 No other file restates this schema; link here instead.
 
 ## Contents
@@ -51,9 +51,9 @@ A `MODIFY`, `VERIFY` or `Read-First` path must exist now or be created by a tick
 
 ## Fields the orchestrator writes
 
-The orchestrator (a `/todo` drive, or the `/todo manual` session doing the same bookkeeping while the user runs each stage)
-alone writes these fields, always through `todo.py`; builders and reviewers never edit tickets.
-Its checks live in `todo/scripts/todo.py`.
+The orchestrator runs a `/todo` drive, dispatching one builder per ticket, or `/todo manual`, doing the same bookkeeping while the user runs each stage.
+It alone writes these fields, always through `todo.py` and never by hand; builders and reviewers never edit tickets.
+Its checks live in `todo/scripts/todo.py`, and a refusal names the boundary to resolve.
 
 At dispatch (`todo.py dispatch <dag> <id>...`):
 
@@ -63,7 +63,7 @@ At dispatch (`todo.py dispatch <dag> <id>...`):
 - `Base: <full sha>`: the feature-branch commit the builder starts from.
 - `Dispatched-At: <ISO time>`
 - `Dispatches: <n>`: incremented on every dispatch.
-- `Ticket-Hash: <sha256>`: the work definition's `Files`, `Depends-On`, Scope, Acceptance Criteria → Tests and Verify.
+- `Ticket-Hash: <sha256>`: of `Files`, `Depends-On`, Scope, Acceptance Criteria → Tests and Verify.
   A changed hash makes the next dispatch a re-scope.
 - `Bead: <id>`: the ticket's bead on the board.
 
@@ -72,24 +72,24 @@ Tickets from before the helper may lack `Dispatches`, `Ticket-Hash` and `Bead`.
 
 When a builder or reviewer returns (`todo.py record <dag>`; `--file` or stdin):
 
-- `Builder-Result: <COMPLETE|BUILD|FAILED> <sha or one-line reason> (<ISO time>)`: from the `RESULT:` line that ends the builder's final message.
+- `Builder-Result: <COMPLETE|BUILD|FAILED> <sha or one-line reason> (<ISO time>)`: from the builder's closing `RESULT:` line.
 - `Report: <absolute path>`: the report the builder wrote to `<worktree>/.agent-local/reviews/<id>-report.md`.
-- `Review: <verdict> (<ISO time>)`: the independent reviewer's VERIFIED, DRIFT-DETECTED or EVIDENCE-INSUFFICIENT.
+- `Review: <verdict> (<ISO time>)`: the reviewer's VERIFIED, DRIFT-DETECTED or EVIDENCE-INSUFFICIENT.
 
 While landing (`todo.py land <dag> <id>`, then again with `--log <log>`):
 
-- `Landing-Log: <absolute path>`: the archived log of a failed candidate; the feature does not move.
-- `Landed: <sha> on <feature branch>`: written once, right after the feature fast-forwards to a tested candidate; a rebase writes no ticket field.
-- `Report: <absolute path>`: repointed at the plan folder's copy, because landing removes the worker.
+- `Landing-Log: <absolute path>`: a failed candidate's archived log; the feature does not move.
+- `Landed: <sha> on <feature branch>`: written once, when the feature fast-forwards to a tested candidate; a rebase writes no field.
+- `Report: <absolute path>`: repointed at its copy in `reports/` beside the DAG, as landing removes the worker.
 - `Stage: COMPLETE`
 - `Completed-At: <date>`
 
-Completion is written last, so an interrupted landing is finished by rerunning the same command.
+Completion is written last, so rerunning the command finishes an interrupted landing.
 
 When the orchestrator decides a ticket failed or is blocked (`todo.py record <dag>` with the drive loop's `STAGE` forms):
 
-- `Blocked-By: <reason>`: the condition preventing progress.
-- `Unblock-Check: <command>`: exits 0 once the block is resolved.
+- `Blocked-By: <reason>`: what prevents progress.
+- `Unblock-Check: <command>`: exits 0 once unblocked.
 
 `todo.py append <dag> <ticket-file> --reason <text>` writes:
 
@@ -110,14 +110,15 @@ Required sections, in this order:
 2. `## Acceptance Criteria → Tests`: the table below.
 3. `## Verify`: one bash block that exits non-zero when any AC fails ([two in a gate](#integration-gates)).
    Give each command its expected duration as a comment (`# ~40 s`); outside a gate, run only the AC checks and the suites covering the ticket's files.
+   `<Base>` stands for the ticket's `Base`.
 4. `## Notes`: implementation anchors (APIs, existing functions, decisions with a one-line reason).
+   The orchestrator may add to it by hand; no orchestrator field or `Ticket-Hash` input lives there.
 
 Optional, only when they have content: `## Not Doing`, `## Docs to Update`, `## Assumptions`, `## Failure Protocol` (only to override the default).
-Name documentation updates when existing documentation would become inaccurate; record them in Scope or Notes.
+Name the documentation updates that keep existing docs accurate, in Scope or Notes.
 
-Establish the [authoring contract](CHANGE_QUALITY_PASS.md) in these existing sections before delegation.
+Establish the [authoring contract](CHANGE_QUALITY_PASS.md) in these sections before delegation.
 Scope holds intent and delivery; Notes holds structure, consumers, and approved decisions; ACs/Verify hold the evidence obligations.
-No extra table columns or contract document are required.
 
 ### The AC table
 
@@ -131,21 +132,21 @@ No extra table columns or contract document are required.
 | AC-3 Given the settings file after the change, then its first two hook entries are unchanged | `jq -c '.hooks.PreToolUse[0:2]' ~/.claude/settings.json \| diff - "$TMPDIR/before.json"` | T1 |
 ```
 
-- **AC**: Given/When/Then, one behaviour, binary; the Then clause is the assertion.
-- **Check**: either one test id (`path::test_name`, run with the project's runner) or one shell command. One test per row; never `-k "a or b"`, which passes when any one name exists. Escape a literal `|` as `\|`.
-- **Tier**: `T1 | T2 | T3`, from the PRD risk surface; use the highest tier of the paths the AC touches.
-- Include as many rows as the behavior needs, with at least one observable outcome.
-  Cover meaningful failure and recovery behavior when the change introduces it.
+- **AC**: Given/When/Then, one behaviour, binary; Then is the assertion.
+- **Check**: one test id (`path::test_name`, run with the project's runner) or one shell command. One test per row; never `-k "a or b"`, which passes when any one name exists. Escape a literal `|` as `\|`.
+- **Tier**: `T1 | T2 | T3`, from the PRD risk surface: the highest tier of the paths the AC touches.
+- Include as many rows as the behavior needs, with at least one observable outcome,
+  and the failure and recovery behavior the change introduces.
 - Select checks that fit the change.
-  A text search proves wording exists, not that an instruction works; use a behavior check when the claim depends on behavior.
+  A text search proves wording exists, not that an instruction works; a claim about behavior needs a behavior check.
 
 ## Checks
 
 A check is load-bearing only if it can fail.
 
-- Run it before the change: it must fail for the expected reason (test not found, file missing, string absent), not because a tool is missing.
+- Run it before the change: it must fail for the expected reason (test not found, file missing, string absent), not a missing tool.
   The exception is a preservation check (something must stay unchanged), which passes before and after.
-- Never let missing input pass: assert globs match files before reading them, use `jq -e`/`jq -er`, make `awk` fail when its line is absent, guard `${TMPDIR:?}`.
+- Never let missing input pass: assert globs match before reading, use `jq -e`/`jq -er`, make `awk` fail on an absent line, guard `${TMPDIR:?}`.
 - Under `set -e`, a bare `! cmd` line never fails the script; write `if cmd; then exit 1; fi`.
 - Match transcripts and logs structurally (jq on tool calls), not with a grep that also matches the prompt or loaded skill text.
 
@@ -153,12 +154,12 @@ A check is load-bearing only if it can fail.
 
 These apply to every ticket unless its body overrides them.
 
-- **Test evidence**: record the checks and results required to verify each AC; retain red and green evidence when test-first work requires it.
-- **Mutation**: use a targeted mutation when needed to assess test sensitivity; see `tdd/MUTATION.md`.
-- **Test pattern**: `/tdd` Phase 0 picks it from the tier and the AC (`tdd/SCOPING.md`).
-- **Failure protocol**: when progress stops, the builder ends with a `BUILD` or `FAILED` result line, and its report names the failure, anything the ticket is blocked on, and the next action.
+- **Test evidence**: record each AC's checks and results, with red and green evidence when test-first work requires it.
+- **Mutation**: a targeted mutation when test sensitivity is in doubt (`tdd/MUTATION.md`).
+- **Test pattern**: `/tdd` Phase 0 picks it from tier and AC (`tdd/SCOPING.md`).
+- **Failure protocol**: a stalled builder ends with a `BUILD` or `FAILED` result line; its report names the failure, any blocker and the next action.
   The orchestrator records it and sets `FAILED` or `BLOCKED` when one applies.
-  Preserve pre-existing and other work; do not automatically revert files.
+  Keep pre-existing and other work; never auto-revert files.
 - **Style**: plain English, one sentence per line in prose, no em dashes, no plan labels (ticket or decision ids) in committed code, comments, test names or commit messages.
 
 ## Integration gates
@@ -171,17 +172,18 @@ Optional sections:
 - `## Silent Failure Detection`: a relevant check for a plausible silent failure.
 - `## Proof`: required artifacts and results when the gate needs them.
 
-Review the evidence independently when feasible; otherwise record an inline review and its limits.
+Review the evidence independently when feasible; otherwise record an inline review and its limits in the gate's `## Notes`.
 The orchestrator passes `GATE <id>: PASS` or `GATE <id>: FAIL` to `todo.py record <dag>`.
 The gate's dependencies must already be COMPLETE.
 PASS writes `Review: PASS`, `Stage: COMPLETE` and `Completed-At`.
 FAIL writes `Review: FAIL`, leaves the gate `NEW` and halts the drive.
 A later PASS replaces FAIL; changing away from PASS refuses.
+A ticket fixing a failed gate joins that gate's `Depends-On`.
 
 ## Spikes
 
 A spike is a ticket with `Type: spike`: time-boxed, read-only, ending in a note.
-Every `Files` entry is `VERIFY`; `append` and `dispatch` refuse a written path or a missing `Time-Box`.
+Every `Files` entry is `VERIFY`; `append` and `dispatch` refuse a written path or no `Time-Box`.
 `dispatch` cuts no worktree and prints the `spike-templates.md` brief; the agent reads in the feature worktree and writes only `<plan>/reports/<id>-note.md` and its result file.
 `record` takes `RESULT: <id> COMPLETE <one-line answer>` when that note exists, and completes the ticket there, with no review.
 `land`, a review brief and a verdict refuse a spike.
@@ -198,9 +200,9 @@ A ticket that adds or keeps a runtime flag records one `## Notes` line per item 
 - the check that exercises each state
 - the condition and owner for removing the flag
 
-A ticket with no runtime flag records `No runtime flag: <why not>` there instead.
+A ticket with no runtime flag records `No runtime flag: <why not>` instead.
 Absence is the default answer; an unstated flag is the finding.
 
-Keep the ticket short; point at the PRD or chat, do not paste them.
+Keep the ticket short; link the PRD or chat, never paste them.
 Load-bearing questions the subagent must answer or halt on live in `## Notes`.
 Reversible assumptions go there as `[ASSUMPTION: ...]`, not as user questions.
