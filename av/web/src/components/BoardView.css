@@ -344,7 +344,7 @@
   border-color: var(--accent);
 }
 
-/* The quick-add at the top of the loose lane's To do. */
+/* The quick-add at the top of each lane's To do. */
 .quick-add {
   margin-bottom: var(--space-1);
 }
@@ -365,7 +365,7 @@
   outline: 2px solid var(--accent);
   outline-offset: 1px;
 }
-#col-todo-quickadd-error {
+.quick-add-error {
   margin: var(--space-1) 0 0;
   color: var(--err);
   font-size: var(--type-small);
