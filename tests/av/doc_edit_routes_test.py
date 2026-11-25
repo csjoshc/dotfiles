@@ -346,6 +346,45 @@ def test_a_body_over_the_cap_is_refused_before_it_is_read(servers, tmp_path):
     assert held(folder) == before
 
 
+def test_a_save_posted_again_under_its_id_is_answered_and_writes_nothing(servers, tmp_path):
+    """#538: a post whose answer never came back is sent again as it was, id and all. The id is what
+    the route remembers: the second post is answered what the first was and writes nothing."""
+    folder = tmp_path / "work"
+    doc = a_doc(folder)
+    signed = open_page(doc)
+    # A save that adds a line, where the same post reached twice would add it twice.
+    body = {"lines": "3", "was": "", "text": "New.", "rev": drew(signed), "id": "the-id-the-page-made"}
+    landed = b"# Plan\n\nNew.\nOne.\n\nTwo.\n"
+    first = (200, {"ok": True, "lines": "3", "rev": rev(landed)})
+    assert save(signed, body) == first
+    assert doc.read_bytes() == landed
+
+    # The ack lost, the page posts it again: the same answer, and the line is not added twice.
+    assert save(signed, body) == first
+    assert doc.read_bytes() == landed
+
+    # The remembered answer is the id's own, whatever the file says when the post arrives. This save
+    # is refused first: "Two." stands a line below where it names it after "New." landed, so the file
+    # changed under it. Then the change is undone, which would let the same body land; under its id
+    # the post is still answered the refusal it was given, and writes nothing.
+    refused_body = {"lines": "6", "was": "Two.", "text": "Three.", "rev": drew(signed), "id": "the-id-that-was-refused"}
+    doc.write_bytes(b"# Plan\n\nNew.\nOne.\n\nChanged.\n")
+    refused = (400, {"done": False, "changed": True, "said": "the lines changed on disk"})
+    assert save(signed, refused_body) == refused
+    doc.write_bytes(landed)
+    assert save(signed, refused_body) == refused
+    assert doc.read_bytes() == landed
+
+    # The id is what is remembered, not the body: under another id the same post is the new save it
+    # claims to be, and lands.
+    again = b"# Plan\n\nNew.\nOne.\n\nThree.\n"
+    assert save(signed, {**refused_body, "id": "the-next-save"}) == (200, {"ok": True, "lines": "6", "rev": rev(again)})
+    assert doc.read_bytes() == again
+
+    # An id that is no text is refused like any other malformed field.
+    assert save(signed, {**a_save(drew(signed)), "id": 7})[0] == 400
+
+
 def test_a_save_from_anywhere_but_the_pages_own_shell_is_refused_and_writes_nothing(servers, tmp_path):
     folder = tmp_path / "work"
     signed = open_page(a_doc(folder))

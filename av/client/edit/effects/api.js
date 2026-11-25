@@ -2,8 +2,9 @@
 // save is posted each time the box enters `saving` while none is in flight. Every answer, and every
 // way a post can end without one, becomes exactly one action; whatever reaches a save after that is
 // dropped. The module names no browser global: `io.fetch` (a promise of a response with `status`,
-// `json()` and `text()`), `io.clock` (`setTimeout` and `clearTimeout`), `io.page` (the page's signed
-// id) and `io.drawn` (the revision the page had drawn at load) are handed in.
+// `json()` and `text()`), `io.clock` (`setTimeout` and `clearTimeout`), `io.id` (makes a save's id),
+// `io.page` (the page's signed id) and `io.drawn` (the revision the page had drawn at load) are
+// handed in.
 //
 // The shell may draw while `source` is on its way, and a draw wins over a read that began before
 // it: such an answer brings the file's path and nothing else. The store must hear of every draw
@@ -14,7 +15,8 @@
 // refusal, or a 4xx, which the route sends before it looks at the file — and when the box is gone:
 // only a post with no answer (nothing back, a 5xx, a 200 the page cannot read) is sent again with
 // it, so a "Try again" after a lost answer still names the revision the page drew, and the route
-// tells a save that landed from a fresh one.
+// tells a save that landed from a fresh one. A save also makes one `id` of its own, sent with its
+// every post: one whose answer never came back is answered again, not written again (#538).
 
 // `answer` is the object `source` answers: the file's path, its text or null, its revision, whether
 // it may be edited and why not. Anything else a GET brought back is not read.
@@ -93,7 +95,7 @@ export function start(store, io) {
     flying = true;
     const { lines, was, draft: text } = state.block;
     if (!pending || pending.lines !== lines || pending.was !== was || pending.text !== text) {
-      pending = { lines, was, text, rev: state.file.rev };
+      pending = { lines, was, text, rev: state.file.rev, id: io.id() };
     }
     const body = JSON.stringify(pending);
     // The save's one action comes of whichever ends it first; the timer's 10,000 ms or the answer.

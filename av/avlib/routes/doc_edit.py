@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import re
 import threading
+import time
 from pathlib import Path
 from typing import Any
 
@@ -25,6 +26,14 @@ _REV = re.compile(r"[0-9a-fA-F]{64}")
 # one event for one write, sent in the order drawn.
 _SENT: dict[str, str] = {}
 _SENDING = threading.Lock()
+
+# What each save's id was answered, by file, while this process runs (#538): a post whose answer never
+# reached the page is sent again as it was, and its id answers the first result instead of writing again.
+# An id is kept for a short window, and a file keeps a bounded count of them.
+_SAVED: dict[Path, dict[str, tuple[float, dict[str, Any] | core.Refused]]] = {}
+_IDS = threading.Lock()
+_ID_HELD = 300.0  # seconds a save's answer is remembered
+_ID_KEPT = 128  # per file
 
 
 def _doc(row: str) -> Path:
@@ -72,24 +81,70 @@ def _block(body: dict[str, Any]) -> tuple[str, str, str, str]:
 def save(row: str, body: dict[str, Any]) -> dict[str, Any]:
     """`POST save`: put one block of the doc that the page's row names, and answer what edit.put_block
     answers, unchanged. The body is {lines, was, text, rev}, with an empty `was` and one line number to
-    add text before that line; nothing else in it is read, and nothing in it names the file. Raises
+    add text before that line; it may carry `id`, which the page made for this save: a repeat of one the
+    route answered is answered that answer again, without writing. Nothing else in it is read, and
+    nothing in it names the file. Raises
     ValueError, before the file is looked at, for a row that is no markdown doc and for a malformed body.
     The answer does not wait on the open pages: a publish that fails is the watcher's to make again."""
     path = _doc(row)
-    answer = edit.put_block(path, *_block(body))
+    block = _block(body)
+    sent = body.get("id")
+    if sent is not None and not isinstance(sent, str):
+        raise core.Refused("a save's id, when it carries one, is text")
+    answered = _remembered(path, sent)
+    if answered is not None:
+        return answered
+    result: dict[str, Any] | core.Refused
     try:
-        for page_id, held in registry.load_pages().items():
-            if held == row:
-                publish(page_id, path)
-    except (OSError, UnicodeDecodeError):
-        # A file that is gone, is a folder now or is not UTF-8 has no render. Its pages are sent nothing, and
-        # the answer, which says so, still reaches the page that saved.
-        pass
-    except Exception as error:  # whatever it is, the file is as the answer says, and the watcher publishes it
-        print(f"av: the pages of {path} were not sent it after a save: {error!r}", flush=True)
-    if answer["ok"] is not True:
-        raise core.Refused(answer["said"], changed=answer["changed"])
-    return answer
+        answer = edit.put_block(path, *block)
+        try:
+            for page_id, held in registry.load_pages().items():
+                if held == row:
+                    publish(page_id, path)
+        except (OSError, UnicodeDecodeError):
+            # A file that is gone, is a folder now or is not UTF-8 has no render. Its pages are sent
+            # nothing, and the answer, which says so, still reaches the page that saved.
+            pass
+        except Exception as error:  # whatever it is, the file is as the answer says, and the watcher publishes it
+            print(f"av: the pages of {path} were not sent it after a save: {error!r}", flush=True)
+        if answer["ok"] is not True:
+            raise core.Refused(answer["said"], changed=answer["changed"])
+        result = answer
+    except core.Refused as refused:
+        result = refused
+    _keep(path, sent, result)
+    if isinstance(result, core.Refused):
+        raise result
+    return result
+
+
+def _remembered(path: Path, sent: str | None) -> dict[str, Any] | None:
+    """The answer a save under the id `sent` was given before, or None when there is none. A first
+    result that was a refusal is raised again, as it was."""
+    if sent is None:
+        return None
+    with _IDS:
+        remembered = _SAVED.get(path, {}).get(sent)
+    if remembered is None:
+        return None
+    result = remembered[1]
+    if isinstance(result, core.Refused):
+        raise result
+    return dict(result)
+
+
+def _keep(path: Path, sent: str | None, result: dict[str, Any] | core.Refused) -> None:
+    """Remember what a save under the id `sent` was answered, dropping what the window let go."""
+    if sent is None:
+        return
+    now = time.monotonic()
+    with _IDS:
+        kept = _SAVED.setdefault(path, {})
+        for old_id in [i for i, (at, _) in kept.items() if now - at > _ID_HELD]:
+            del kept[old_id]
+        kept[sent] = (now, result)
+        while len(kept) > _ID_KEPT:
+            del kept[next(iter(kept))]
 
 
 def drawn(path: Path) -> tuple[dict[str, Any], str]:
