@@ -285,7 +285,8 @@ export function Drawer({ state, dispatch, tasks, now }) {
       </section>
       {/* Polite: a request that arrives while the drawer is open is read out once it is drawn. */}
       <section id={`${root}-permission`} aria-live="polite">
-        {task.request && <PermissionCard {...part} />}
+        {/* One card a task: what it says changed is of its own task's request. */}
+        {task.request && <PermissionCard key={task.uid} {...part} />}
       </section>
       <section id={`${root}-description`} className="drawer-part drawer-md">
         <h3 className="drawer-name">Description</h3>
