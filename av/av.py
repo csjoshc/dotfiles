@@ -442,7 +442,8 @@ def cmd_send(args: argparse.Namespace) -> None:
             body["lines"] = args.lines
     else:
         body["block"] = rex.block() or die("no --file and not running in Rex")
-    checked(api_post("/api/send", body))
+    if not checked(api_post("/api/send", body)).get("agentConnected"):
+        print("av: no reachable agent; the request is held", file=sys.stderr)
 
 
 def thread_named(target: str) -> dict[str, str]:

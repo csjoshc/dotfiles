@@ -58,7 +58,7 @@ def source(row: str) -> dict[str, Any]:
 
 def _block(body: dict[str, Any]) -> tuple[str, str, str, str]:
     """(lines, was, text, rev) of a save's body, each a string of the shape edit.put_block takes. Raises
-    ValueError for any other body, in words the page shows after "Not saved:"."""
+    core.Refused for any other body, in words the page shows after "Not saved:"."""
     for name in ("lines", "was", "text", "rev"):
         if not isinstance(body.get(name), str):
             raise core.Refused(f"a save needs {name} as text")
@@ -84,7 +84,7 @@ def save(row: str, body: dict[str, Any]) -> dict[str, Any]:
     add text before that line; it may carry `id`, which the page made for this save: a repeat of one the
     route answered is answered that answer again, without writing. Nothing else in it is read, and
     nothing in it names the file. Raises
-    ValueError, before the file is looked at, for a row that is no markdown doc and for a malformed body.
+    core.Refused, before the file is looked at, for a row that is no markdown doc and for a malformed body.
     The answer does not wait on the open pages: a publish that fails is the watcher's to make again."""
     path = _doc(row)
     block = _block(body)
