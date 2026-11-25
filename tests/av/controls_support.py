@@ -2,10 +2,11 @@
 .av-status, in pages.py): that it takes its look from the root's tokens, shows where the keyboard is, and
 can be read. controls_test.py checks the shell's own Send with these, and is the example to copy.
 
-Each check takes the test's `page` (the agent-browser fixture of browser_test.py) and a selector, so a page
-with a Send or a popup of its own checks it in one line, once that page is open:
+Each check takes the test's `driver` (a Driver over browser_test.py's Playwright `page`, which is not
+callable itself) and a selector, so a page with a Send or a popup of its own checks it in one line, once
+that page is open:
 
-    follows(page, "#its-send", PRIMARY)
+    follows(driver, "#its-send", PRIMARY)
 
 `each_view` puts the open page in both themes at both widths in turn.
 """
@@ -15,6 +16,59 @@ from collections.abc import Callable, Iterator
 from typing import Any
 
 Page = Callable[..., Any]
+
+
+class Driver:
+    """The `page(verb, ...)` contract these checks are written in, over a Playwright page: the same calls
+    the agent-browser driver took, on browser_test.py's `page` fixture."""
+
+    def __init__(self, pw_page: Any):
+        self.pw = pw_page
+
+    def __call__(self, verb: str, *args: Any) -> Any:
+        handler = getattr(self, f"_{verb}", None)
+        if handler is None:
+            raise AssertionError(f"no such driver verb: {verb} {args}")
+        return handler(*args)
+
+    def _open(self, url: str) -> Any:
+        return self.pw.goto(url)
+
+    def _eval(self, script: str) -> dict[str, Any]:
+        return {"result": self.pw.evaluate(script)}
+
+    def _is(self, what: str, selector: str) -> dict[str, bool]:
+        assert what == "visible"
+        return {"visible": self.pw.locator(selector).is_visible()}
+
+    def _get(self, what: str, selector: str, *rest: str) -> dict[str, Any]:
+        element = self.pw.locator(selector)
+        match what:
+            case "text":
+                return {"text": element.inner_text()}
+            case "attr":
+                return {"value": element.get_attribute(rest[0])}
+            case "value":
+                return {"value": element.input_value()}
+        raise AssertionError(f"no such get: {what}")
+
+    def _click(self, selector: str) -> None:
+        self.pw.locator(selector).click()
+
+    def _fill(self, selector: str, text: str) -> None:
+        self.pw.locator(selector).fill(text)
+
+    def _press(self, key: str) -> None:
+        self.pw.keyboard.press(key)
+
+    def _set(self, what: str, *args: str) -> None:
+        match what:
+            case "media":
+                self.pw.emulate_media(color_scheme=args[0])
+            case "viewport":
+                self.pw.set_viewport_size({"width": int(args[0]), "height": int(args[1])})
+            case _:
+                raise AssertionError(f"no such set: {what}")
 
 # The views a control is checked in: each theme the shell ships, at a phone's width and a laptop's.
 VIEWS = [(theme, width) for theme in ("light", "dark") for width in (375, 1280)]

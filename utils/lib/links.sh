@@ -16,6 +16,8 @@ SHARED_LINKS=(
   "$HOME/AGENTS.md"                 "$HOME/.config/opencode/AGENTS.md"
   # av: markdown/HTML pages that talk back to a running agent session (av/, BOM.md).
   av/av.py                          "$HOME/.local/bin/av"
+  # av-attach: runs what an av-attach:// link of the board stands for, in this machine's terminal (BOM.md).
+  av/av_attach.py                   "$HOME/.local/bin/av-attach"
   # Every guard the template's hooks exec by name; a missing pre-push guard blocks every push.
   bin/guard/protect-branches.sh "$HOME/.config/git/protect-branches"
   bin/guard/protect-refs.sh "$HOME/.config/git/protect-refs"

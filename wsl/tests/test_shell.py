@@ -55,7 +55,7 @@ class BaseTests(unittest.TestCase):
                      "herdr"]:
             shutil.copytree(ROOT / name, self.repo / name)
         # The files the base links take from skills/ and av/, without the rest of those trees.
-        for name in ["skills/hooks/coupling.py", "skills/shared/scripts/impact.py", "av/av.py"]:  # link-ok: a fixture copy; every link run requires av/av.py (utils/lib/links.sh)
+        for name in ["skills/hooks/coupling.py", "skills/shared/scripts/impact.py", "av/av.py", "av/av_attach.py"]:  # link-ok: a fixture copy; every link run requires both av files (utils/lib/links.sh)
             (self.repo / name).parent.mkdir(parents=True, exist_ok=True)
             shutil.copy2(ROOT / name, self.repo / name)
         self.env = dict(os.environ, HOME=str(self.home), GIT_CONFIG_NOSYSTEM="1",
@@ -313,6 +313,7 @@ class BaseTests(unittest.TestCase):
         short = [s.replace(f"{self.repo}/", "").replace(f"{self.home}/", "~/") for s in out]
         self.assertEqual(sorted(zip(short[::2], short[1::2], strict=True)), sorted([
             ("av/av.py", "~/.local/bin/av"),
+            ("av/av_attach.py", "~/.local/bin/av-attach"),
             ("bin/agent-notify.sh", "~/.local/bin/bootstrap-notify"),
             ("bin/guard/protect-branches.sh", "~/.config/git/protect-branches"),
             ("bin/guard/protect-refs.sh", "~/.config/git/protect-refs"),

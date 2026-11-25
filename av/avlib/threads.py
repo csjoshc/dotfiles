@@ -78,6 +78,10 @@ class Thread:
                 ev = json.loads(line)
             except ValueError:
                 continue  # a write cut short by a kill: one lost event, not a thread that never loads again
+            if ev["type"] == "request" and ev["id"] in self.requests:
+                # Two servers that wrote during a restart can each file one sent id. The first is the request:
+                # it may be delivered or answered by now, and a second would list it again as new.
+                continue
             self._apply(ev)
 
     def _apply(self, ev: dict[str, Any]) -> None:
@@ -115,11 +119,20 @@ class Thread:
         self._apply(ev)
 
     def add_request(
-        self, kind: str, text: str, args: dict[str, Any] | None = None, reply_to: str | None = None
+        self,
+        kind: str,
+        text: str,
+        args: dict[str, Any] | None = None,
+        reply_to: str | None = None,
+        rid: str | None = None,
     ) -> Request:
+        """File a request. `rid` is the id its sender made for it; with none, one is made here. A request
+        whose id the thread has was sent before: nothing is written, and the one that is there is the answer."""
         if kind not in kinds.NAMES:
             raise ValueError(f"kind must be one of {kinds.NAMES}")
-        rid = secrets.token_hex(12)
+        if rid in self.requests:
+            return self.requests[rid]
+        rid = rid or secrets.token_hex(12)
         self._append(
             {
                 "type": "request",
