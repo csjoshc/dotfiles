@@ -310,12 +310,14 @@
   border-color: var(--accent);
 }
 
-/* The selection bar: over the board, clear of the columns. */
+/* The selection bar: at the foot of the board's own view, in sight while the view scrolls either
+   way. Sticky, not fixed to the window, so it never stands over the drawer beside the view or the
+   refused presses under it. */
 #selection-bar {
-  position: fixed;
-  left: 50%;
-  bottom: var(--space-4);
-  transform: translateX(-50%);
+  position: sticky;
+  left: 0;
+  bottom: var(--space-2);
+  width: fit-content;
   display: flex;
   align-items: center;
   gap: var(--space-3);

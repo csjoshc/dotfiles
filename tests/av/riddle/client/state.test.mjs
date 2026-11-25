@@ -293,7 +293,7 @@ describe("the state of the page", () => {
       "draft at the limit": [held, { type: "draft", draft: chat(3), limit: 2 }],
       undraft: [held, { type: "undraft", id: id(7) }],
       drafts: [held, { type: "drafts", drafts: [chat(1), ask(2)] }],
-      sending: [{ ...held, sending: true, ...alerted(), target: NOTE }, { type: "sending" }],
+      sending: [{ ...held, sending: true, ...alerted(), target: NOTE, status: "" }, { type: "sending" }],
       refused: [{ ...held, ...alerted({ of: "turn", said: full, ids }) }, { type: "refused", said: full, ids }],
       unanswered: [{ ...held, ...alerted({ of: "turn", said: unanswered, ids }) }, { type: "unanswered", ids }],
       pressed: [{ ...held, status: "" }, { type: "pressed", thoughts: again(), rev: "r1", gen: 0, undo: null }],

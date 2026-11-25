@@ -280,10 +280,12 @@ export function reduce(state, action) {
       // The bar goes back to the whole note here and not when the answer comes: what the owner
       // points at while the turn is under way is theirs to keep. A full turn went without the text
       // typed (`left`): the bar stays on what that text is on, for it is still in the field. What
-      // went wrong before this Send is cleared; what this Send itself left out was said just now,
-      // and stays.
+      // went wrong before this Send is cleared, and so is what the status said before it (a copy's
+      // "Copied."): the bar says what came of this Send. What this Send itself left out was said
+      // just now, and stays.
       return put(state, {
         sending: true,
+        status: "",
         ...(action.left ? { alerts: state.alerts.filter((one) => one.of === "draft") } : { target: NOTE, alerts: [] }),
       });
     case "sent": {
