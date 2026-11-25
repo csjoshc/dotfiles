@@ -119,10 +119,12 @@ def safe_git_env() -> dict[str, str]:
 
 def make_repo(repo: Path) -> list[str]:
     env = safe_git_env()
-    subprocess.run(["git", "init", "--template=", "-q", "-b", "main", str(repo)], check=True, timeout=5, env=env)
+    # 20 s, as for apply.py above: at a test load of 17 these two calls took up to 2.5 s in a run whose skills
+    # suite took 250 s, and the fast runs where 5 s ran out took up to 560 s.
+    subprocess.run(["git", "init", "--template=", "-q", "-b", "main", str(repo)], check=True, timeout=20, env=env)
     subprocess.run(["git", "-C", str(repo), "-c", "core.hooksPath=/dev/null", "-c", "user.name=Probe",
                     "-c", "user.email=probe@example.invalid", "-c", "commit.gpgsign=false",
-                    "commit", "-qm", "probe", "--allow-empty"], check=True, timeout=5, env=env)
+                    "commit", "-qm", "probe", "--allow-empty"], check=True, timeout=20, env=env)
     git = shutil.which("git")
     if git is None:
         raise RuntimeError("git is not installed")
