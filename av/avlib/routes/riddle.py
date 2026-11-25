@@ -13,7 +13,7 @@ What a route answers is for a caller to branch on:
     a refusal    {"done": False, "kind": ..., "said": ...}: the one refusal, of a `checks.Refused`'s kind
 
 A refusal is caught by its name. It is a ValueError, and so is a malformed body, which a listener
-answers 400 with the sentence alone. An error of the system's under an act (a note or a thoughts
+answers 400 as {"done": False, "said": ...}. An error of the system's under an act (a note or a thoughts
 file it would not read or write, a render it would not start) is a refusal too, of the kind
 `system` (`riddle_refusal`): the owner and the agent are told in words, as the `doc` event tells a page.
 An error that is none of these leaves as itself.

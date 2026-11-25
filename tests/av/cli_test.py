@@ -270,16 +270,18 @@ REFUSAL = "selection must be a string of at most 500 characters"
 
 
 @pytest.fixture()
-def refusing_server(monkeypatch):
-    """An API origin that answers every post with 400 and REFUSAL as its body, the way the server refuses one."""
+def refusing_server(monkeypatch, request):
+    """An API origin that answers every post with 400 and REFUSAL as its body, the way the server refuses one;
+    a test may name another (status, content type, body) as the fixture's param."""
+    status, kind, sent = getattr(request, "param", (400, "application/json", json.dumps({"done": False, "said": REFUSAL})))
 
     class Refuse(BaseHTTPRequestHandler):
         def do_POST(self):
             self.rfile.read(int(self.headers["Content-Length"]))
-            self.send_response(400)
-            self.send_header("Content-Type", "application/json")
+            self.send_response(status)
+            self.send_header("Content-Type", kind)
             self.end_headers()
-            self.wfile.write(json.dumps({"done": False, "said": REFUSAL}).encode())
+            self.wfile.write(sent.encode())
 
         def log_message(self, format, *args):
             pass  # no request line on the test's stderr
@@ -289,7 +291,7 @@ def refusing_server(monkeypatch):
     monkeypatch.setenv("AV_PORT", str(httpd.server_port))
     # The real one asks /health and, with no answer it likes, starts a server process.
     monkeypatch.setattr(av, "ensure", lambda: None)
-    yield
+    yield sent
     httpd.shutdown()
     httpd.server_close()
 
@@ -313,6 +315,23 @@ def run_av(monkeypatch, capsys, *argv):
 def test_a_refused_request_prints_the_servers_reason(refusing_server, monkeypatch, capsys, argv):
     # All of stderr is the reason: nothing calls a server that answered unreachable.
     assert run_av(monkeypatch, capsys, *argv) == (1, "", f"av: {REFUSAL}\n")
+
+
+@pytest.mark.parametrize(
+    "refusing_server",
+    [(500, "text/plain", "internal error"), (401, "text/plain", "unauthorized")],
+    indirect=True,
+)
+@pytest.mark.parametrize(
+    "argv",
+    [
+        ("message", "send", "--file", "plan.md", "--text", "tighten this"),
+        ("message", "respond", "plan.md", "done", "abc1"),
+    ],
+)
+def test_an_error_status_that_is_no_refusal_fails_with_the_servers_words(refusing_server, monkeypatch, capsys, argv):
+    # Not the {done: false, said} shape: nothing was held or answered, so the command must not succeed.
+    assert run_av(monkeypatch, capsys, *argv) == (1, "", f"av: {refusing_server}\n")
 
 
 def test_a_server_that_does_not_answer_is_reported_as_unreachable(monkeypatch, capsys):

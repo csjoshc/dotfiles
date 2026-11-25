@@ -75,6 +75,9 @@ def _block(body: dict[str, Any]) -> tuple[str, str, str, str]:
             sent.encode()
     except UnicodeEncodeError:
         raise core.Refused("the text holds a character no file can hold") from None
+    # edit._lines raises a plain ValueError for these, which the shared handler now answers 500.
+    if any("\r" in sent or sent.startswith("\ufeff") for sent in (was, text)):
+        raise core.Refused("the text must end its lines in LF alone and not start with U+FEFF")
     return lines, was, text, rev
 
 

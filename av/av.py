@@ -11,6 +11,7 @@ See .agent-local/plan/av.md for the design and what was deliberately left out of
 from __future__ import annotations
 
 import argparse
+import io
 import json
 import os
 import shutil
@@ -21,7 +22,7 @@ import urllib.error
 import urllib.parse
 import urllib.request
 from pathlib import Path
-from typing import Any, NoReturn
+from typing import NoReturn
 
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
@@ -47,12 +48,18 @@ def die(msg: str) -> NoReturn:
     raise SystemExit(1)
 
 
-def _read(r: Any) -> dict:
-    """The JSON object an answer's body is, or {} when it is none."""
+def _read(e: urllib.error.HTTPError) -> dict:
+    """The refusal an error status carries, {done: false, said}, read as the answer. Any other error status
+    (a 500, a 401) is raised again with its body, for main or `av tb` to tell, so no command takes it for
+    an answer and succeeds."""
+    raw = e.read()
     try:
-        return json.loads(r.read())
-    except (ValueError, OSError):
-        return {}
+        answer = json.loads(raw)
+    except ValueError:
+        answer = None
+    if isinstance(answer, dict) and answer.get("done") is False:
+        return answer
+    raise urllib.error.HTTPError(e.url, e.code, e.reason, e.headers, io.BytesIO(raw)) from None
 
 
 def api_get(path: str) -> dict:

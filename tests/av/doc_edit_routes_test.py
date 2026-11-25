@@ -303,6 +303,8 @@ def test_a_malformed_save_is_refused_and_nothing_is_written(servers, tmp_path):
         "a rev with a letter that is no hex digit": {**good, "rev": "g" + drawn[1:]},
         "text with a lone surrogate": {**good, "text": "Written \ud800."},
         "was with a lone surrogate": {**good, "was": "One \udfff."},
+        "text with a CR": {**good, "text": "Written.\r"},
+        "text that starts with a BOM": {**good, "text": "\ufeffWritten."},
     }
     before = held(folder)
     for what, body in malformed.items():
