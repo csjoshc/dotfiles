@@ -151,12 +151,14 @@ assert.equal(parseTarget(query({...wezterm, HERDR_ENV: '1'})), null, 'Herdr owns
 assert.equal(parseTarget(query({...wezterm, WEZTERM_PANE: '4;2'})), null);
 assert.equal(parseTarget(query({...wezterm, WEZTERM_WSL_BRIDGE: 'relative.py'})), null);
 const ctx = {location: {directory: dir}, session: {get: async ({sessionID}) => sessions[sessionID]}};
-// A stale outer tmux in the service's own environment must not win over the session's pane.
+// A stale outer tmux or Rex pane in the service's own environment must not win over the session's pane.
 process.env.TMUX = '/tmp/stale,1,0'; process.env.TMUX_PANE = '%9';
+Object.assign(process.env, {REX_BLOCK: 'stale-block', TERM_PROGRAM: 'rex'});
 await handle(ctx, {service: true, sessionTarget: async () => target},
   {type: 'permission.asked', data: {sessionID: 'top'}});
 assert.deepEqual(calls(), ['notify waiting 42 OpenCode Native task']);
 delete process.env.TMUX; delete process.env.TMUX_PANE;
+delete process.env.REX_BLOCK; delete process.env.TERM_PROGRAM;
 // Standalone: the plugin's own environment is a native WezTerm WSL pane.
 Object.assign(process.env, wezterm, {WEZTERM_PANE: '7'});
 ctx.event = {subscribe: async function* () {
@@ -183,7 +185,7 @@ def test_native_wezterm_wsl_pane_reaches_the_bridge(tmp_path):
     env = {'PATH': os.environ['PATH'], 'HOME': str(tmp_path),
            'TEST_MODULE': (support.ROOT / 'wsl/opencode/bootstrap-notify.js').as_uri(),
            'TEST_BRIDGE': str(bridge), 'TEST_STATUS': str(tmp_path / 'status'),
-           'BRIDGE_CALLS': str(tmp_path / 'calls'),
+           'BRIDGE_CALLS': str(tmp_path / 'calls'), 'REX_NOTIFY_TTY': str(tmp_path / 'rex-tty'),
            'BOOTSTRAP_NOTIFY_BIN': str(support.ROOT / 'bin/agent-notify.sh')}
     result = subprocess.run([node, '--input-type=module', '-e', WEZTERM_SCRIPT], env=env,
                             capture_output=True, text=True, timeout=15)

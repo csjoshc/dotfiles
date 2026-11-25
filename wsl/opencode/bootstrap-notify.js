@@ -42,9 +42,11 @@ function validTarget(target) {
     ABSOLUTE.test(target.statusDir ?? "")
 }
 
-function targetEnv(target) {
+function targetEnv(target, service) {
   const env = { ...process.env }
   for (const name of ROUTING) delete env[name]
+  // A shared service may have started in a Rex pane; bin/agent-notify.sh routes Rex ahead of the session's WezTerm pane.
+  if (service) for (const name of ["REX_BLOCK", "TERM_PROGRAM"]) delete env[name]
   if (target.tmux) return { ...env, TMUX: target.tmux, TMUX_PANE: target.pane }
   return { ...env, WEZTERM_PANE: target.pane, WEZTERM_WSL_BRIDGE: target.bridge,
     WEZTERM_AGENT_STATUS_DIR: target.statusDir }
@@ -93,7 +95,7 @@ export async function handle(ctx, deps, event) {
   if (!validTarget(target)) return
   const title = typeof root.title === 'string' ? root.title.replace(/[\x00-\x1f\x7f-\x9f]/g, '') : ''
   await run(NOTIFY, [state], {
-    env: { ...targetEnv(target), BOOTSTRAP_AGENT_NAME: 'OpenCode',
+    env: { ...targetEnv(target, deps.service), BOOTSTRAP_AGENT_NAME: 'OpenCode',
       BOOTSTRAP_AGENT_TASK: Array.from(title).slice(0, 96).join('') },
     timeout: 3000,
   })
