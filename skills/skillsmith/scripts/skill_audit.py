@@ -437,7 +437,8 @@ def git_ignored(root: Path) -> frozenset[str]:
 def owned(path: Path, root: Path, ignores: Skip = Skip()) -> bool:
     """Upstream, pack-linked and gitignored trees are not ours, so they are not audited.
 
-    Dot directories, symlinked skill roots and paths git ignores are always skipped. `--ignore` names
+    Dot directories and symlinked skill roots are always skipped; paths git ignores only when the caller
+    passes them in `ignores.ignored`, which main() reads once, so the default skips none. `--ignore` names
     the rest, matching a top-level name or a root-relative path: a pinned upstream install is the
     gitignored copy skillshare makes from `skills/.metadata.json`, and auditing one reports FAILs no
     change here could fix.
