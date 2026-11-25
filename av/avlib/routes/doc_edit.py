@@ -32,15 +32,18 @@ def _doc(row: str) -> Path:
     board, a diff or an app has no source to edit."""
     subject = subjects.read(row)
     if not isinstance(subject, subjects.File) or render.kind_of(Path(subject.path)) != "doc":
-        raise ValueError("only a markdown doc is edited from its page")
+        raise core.Refused("only a markdown doc is edited from its page")
     return Path(subject.path)
 
 
 def source(row: str) -> dict[str, Any]:
     """What `GET source` answers for the row of a doc page: the file's canonical path, and its text, its
-    revision, whether it may be edited and why not, all from one read. Raises ValueError for a row that is
-    no markdown doc."""
-    path = _doc(row)
+    revision, whether it may be edited and why not, all from one read. Refuses 404 for a row that is
+    no markdown doc: the page has no such route."""
+    try:
+        path = _doc(row)
+    except core.Refused as e:
+        raise core.Refused(str(e), status=404) from e
     return {"path": str(path), **edit.read(path)}
 
 
@@ -49,20 +52,20 @@ def _block(body: dict[str, Any]) -> tuple[str, str, str, str]:
     ValueError for any other body, in words the page shows after "Not saved:"."""
     for name in ("lines", "was", "text", "rev"):
         if not isinstance(body.get(name), str):
-            raise ValueError(f"a save needs {name} as text")
+            raise core.Refused(f"a save needs {name} as text")
     lines, was, text, rev = body["lines"], body["was"], body["text"], body["rev"]
     span = _SPAN.fullmatch(lines)
     if not span or int(span[2] or span[1]) < int(span[1]):
-        raise ValueError("lines must name one line or a span of lines, as 6 or 6-7")
+        raise core.Refused("lines must name one line or a span of lines, as 6 or 6-7")
     if not was and span[2] not in (None, span[1]):
-        raise ValueError("a save with no old text adds its text before one line, and lines names a span")
+        raise core.Refused("a save with no old text adds its text before one line, and lines names a span")
     if not _REV.fullmatch(rev):
-        raise ValueError("rev must be the revision the page drew, in 64 hex digits")
+        raise core.Refused("rev must be the revision the page drew, in 64 hex digits")
     try:
         for sent in (was, text):
             sent.encode()
     except UnicodeEncodeError:
-        raise ValueError("the text holds a character no file can hold") from None
+        raise core.Refused("the text holds a character no file can hold") from None
     return lines, was, text, rev
 
 
@@ -84,6 +87,8 @@ def save(row: str, body: dict[str, Any]) -> dict[str, Any]:
         pass
     except Exception as error:  # whatever it is, the file is as the answer says, and the watcher publishes it
         print(f"av: the pages of {path} were not sent it after a save: {error!r}", flush=True)
+    if answer["ok"] is not True:
+        raise core.Refused(answer["said"], changed=answer["changed"])
     return answer
 
 

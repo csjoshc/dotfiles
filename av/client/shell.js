@@ -103,9 +103,12 @@ const file = async (requests, kept) => {
       signal: AbortSignal.timeout(SEND_TIMEOUT_MS),
     });
     if (r.ok) return true;
-    // A 4xx answer is a refusal, and its body is the server's reason. The same requests would be
-    // refused again, so that line does not say to send again.
-    const reason = r.status >= 400 && r.status < 500 ? (await r.text()).trim() : "";
+    // A 4xx answer is a refusal, and its {done, said} body holds the server's reason. The same
+    // requests would be refused again, so that line does not say to send again.
+    const body = r.status >= 400 && r.status < 500 ? (await r.text()).trim() : "";
+    let reason = "";
+    try { reason = JSON.parse(body)?.said ?? ""; } catch { /* not the refusal shape */ }
+    reason = reason || body;
     failed = reason ? `${reason}. ${kept}.` : `the server answered ${r.status}. ${kept}; send again.`;
   } catch (error) {
     // The wait ran out. The server may hold the turn all the same, so the line does not say it was not sent.

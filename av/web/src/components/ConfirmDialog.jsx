@@ -67,7 +67,10 @@ async function windowAnswer(task, ticket) {
       body: JSON.stringify({ repo: task.repo, bead: task.id, ticket }),
     });
     if (answer.ok) return { heard: true, answer: await answer.json() };
-    return { heard: false, said: (await answer.text()).trim() || `the server answered ${answer.status}` };
+    const text = (await answer.text()).trim();
+    let said = "";
+    try { said = JSON.parse(text)?.said ?? ""; } catch { /* not the refusal shape */ }
+    return { heard: false, said: said || text || `the server answered ${answer.status}` };
   } catch {
     return { heard: false, said: "the server did not answer" };
   }

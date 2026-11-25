@@ -20,6 +20,7 @@ import subprocess
 from dataclasses import dataclass
 from functools import cache
 from pathlib import Path
+from typing import Any
 
 HOST = "127.0.0.1"
 DEFAULT_PORT = 7530
@@ -152,3 +153,16 @@ class Refusal:
     each defined a look-alike of their own. acp's is a subclass of this, adding `gone`."""
 
     said: str
+
+
+class Refused(ValueError):
+    """A request refused on purpose, raised with the sentence the user is told. Every listener answers
+    it the same way: a 4xx {"done": false, "said": the sentence}, `status` choosing which 4xx and
+    `extra` the body's further fields. Any other exception, a ValueError included, is av's own and
+    answers the shared 500: a bug can no longer pose as a refusal, so a refusal may still be raised
+    as the ValueError every caller it passed expected."""
+
+    def __init__(self, said: str, status: int = 400, **extra: Any) -> None:
+        super().__init__(said)
+        self.status = status
+        self.extra = extra

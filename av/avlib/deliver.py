@@ -152,16 +152,16 @@ def row_of(named: Mapping[str, Any]) -> str:
     the URL as it was typed. ValueError for an app av may not forward to, or one with no project."""
     if "url" not in named:
         if not isinstance(named.get("path"), str):
-            raise ValueError("path must be the path of a file")
+            raise core.Refused("path must be the path of a file")
         return canonical(named["path"])
     url, project = named["url"], named.get("project")
     origin = proxy.upstream_origin(url, core.ports()) if isinstance(url, str) else None
     if origin is None:
-        raise ValueError(
+        raise core.Refused(
             f"{url} is not an app av can show: one is http:// on localhost, 127.x.x.x or [::1], and no port of av's own"
         )
     if not isinstance(project, str) or not os.path.isabs(project):
-        raise ValueError("an app is opened from a project: `project` must be the whole path of its directory")
+        raise core.Refused("an app is opened from a project: `project` must be the whole path of its directory")
     return subjects.spell(subjects.App(canonical(project), origin))
 
 
@@ -189,9 +189,9 @@ def thread_of(named: Mapping[str, Any]) -> str:
     others = (subjects.read(other) for other in opened)
     projects = sorted(other.project for other in others if isinstance(other, subjects.App) and other.origin == url)
     if not projects:
-        raise ValueError(f"no thread for {url} in any project: av page {url} opens one")
+        raise core.Refused(f"no thread for {url} in any project: av page {url} opens one")
     lines = [f"no thread for {url} in {app.project}. Run this from a project that has one:", *projects]
-    raise ValueError("\n  ".join(lines))
+    raise core.Refused("\n  ".join(lines))
 
 
 def submit_requests(subject: str, items: list[dict[str, Any]]) -> dict[str, Any]:
@@ -211,7 +211,7 @@ def submit_requests(subject: str, items: list[dict[str, Any]]) -> dict[str, Any]
             reply_to = item.get("replyTo")
             # Checked before the batch is written, so an item cannot answer an earlier item of its own batch.
             if reply_to is not None and (not isinstance(reply_to, str) or reply_to not in th.requests):
-                raise ValueError("replyTo must name a request of this thread")
+                raise core.Refused("replyTo must name a request of this thread")
         filed = [th.add_request(i["kind"], i["text"], i.get("args"), i.get("replyTo"), i.get("id")) for i in items]
     connected = try_flush(subject)
     publish_thread(subject)
@@ -229,11 +229,11 @@ def submit_request(
 def respond(subject: str, phase: str, ids: list[str], text: str | None) -> None:
     # What the API hands over is whatever a body held: checked before the journal is written.
     if not isinstance(ids, list) or not all(isinstance(i, str) for i in ids) or not isinstance(text, str | None):
-        raise ValueError("a response names its requests as a list of ids, and its text is text")
+        raise core.Refused("a response names its requests as a list of ids, and its text is text")
     th = threads.Thread(subject)
     unknown = [i for i in ids if i not in th.requests]
     if unknown:
-        raise ValueError(f"unknown request ids: {', '.join(unknown)}")
+        raise core.Refused(f"unknown request ids: {', '.join(unknown)}")
     th.phase(ids, phase, text)
     publish_thread(subject)
 
@@ -371,7 +371,9 @@ def show(
     if sid is None and rex_block:
         sid, candidates = pane_session(rex_block, agent)
         if sid is None and agent is None and len(candidates) > 1:
-            return {"error": "ambiguous", "candidates": candidates}
+            raise core.Refused(
+                "several agents answer this pane; name one with --agent", error="ambiguous", candidates=candidates
+            )
     if sid:
         registry.bind(subject, sid)
     page_id = _kept_page(row)

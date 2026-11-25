@@ -19,6 +19,7 @@ from typing import Any
 
 import pytest
 from avlib import claude, core, deliver, registry, render, threads
+from avlib.riddle import checks
 from avlib.routes import (  # link-ok: a page reaches av through these functions, so the sim's owner does
     riddle,
     riddle_read,
@@ -29,6 +30,15 @@ from sim_support2 import NOTE, PASSAGES, Passage, ScriptedAgent
 def _as_json(value: Any) -> Any:
     """What a page gets of an answer: it travels as JSON."""
     return json.loads(json.dumps(value))
+
+
+def _answered(post: Callable[[], dict[str, Any]]) -> dict[str, Any]:
+    """What the post's route answers: its return, or a refusal it raised as the answer's own object —
+    the {ok, kind, said} a page makes of the one refusal shape."""
+    try:
+        return _as_json(post())
+    except checks.Refused as refused:
+        return {"ok": False, "kind": refused.kind, "said": str(refused)}
 
 
 class Owner:
@@ -56,14 +66,14 @@ class Owner:
         return self.retry()
 
     def retry(self) -> dict[str, Any]:
-        return _as_json(riddle.turn(self.row, _as_json(self.turns[-1])))
+        return _answered(lambda: riddle.turn(self.row, _as_json(self.turns[-1])))
 
     def press(self, thought: Any, act: Any) -> dict[str, Any]:
-        return _as_json(riddle.press(self.row, _as_json({"id": thought, "act": act})))
+        return _answered(lambda: riddle.press(self.row, _as_json({"id": thought, "act": act})))
 
     def reads(self) -> dict[str, Any]:
         """What the page reads of its note: `GET thoughts`."""
-        return _as_json(riddle_read.thoughts(self.row))
+        return _answered(lambda: riddle_read.thoughts(self.row))
 
     def gets(self, rest: str) -> tuple[int, dict[str, str], bytes]:
         """What a GET of `rest` under the page's address answers: its status, headers and body."""

@@ -277,9 +277,9 @@ def refusing_server(monkeypatch):
         def do_POST(self):
             self.rfile.read(int(self.headers["Content-Length"]))
             self.send_response(400)
-            self.send_header("Content-Type", "text/plain")
+            self.send_header("Content-Type", "application/json")
             self.end_headers()
-            self.wfile.write(REFUSAL.encode())
+            self.wfile.write(json.dumps({"done": False, "said": REFUSAL}).encode())
 
         def log_message(self, format, *args):
             pass  # no request line on the test's stderr

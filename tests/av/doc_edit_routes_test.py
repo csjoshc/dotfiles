@@ -257,7 +257,7 @@ def test_a_save_to_a_file_av_will_not_edit_is_refused_with_its_reason(servers, t
         body = a_save(drew(signed))
         become(doc)
         before = held(folder)
-        assert save(signed, body) == (200, {"ok": False, "changed": False, "said": said}), what
+        assert save(signed, body) == (400, {"done": False, "changed": False, "said": said}), what
         assert held(folder) == before, what
         told[what] = sent(waiting)
     assert not copies(tmp_path).exists()
@@ -306,10 +306,10 @@ def test_a_malformed_save_is_refused_and_nothing_is_written(servers, tmp_path):
     }
     before = held(folder)
     for what, body in malformed.items():
-        status, words = save(signed, body)
+        status, answer = save(signed, body)
         assert status == 400, what
         # The page shows the words inside a sentence of its own.
-        assert words and not words.endswith("."), what
+        assert answer["said"] and not answer["said"].endswith("."), what
         assert held(folder) == before, what
     # Not JSON: the server is told that the body ends after its first nine bytes, `{"lines":`.
     assert save(signed, good, headers={"Content-Length": 9})[0] == 400
@@ -325,7 +325,7 @@ def test_a_malformed_save_is_refused_and_nothing_is_written(servers, tmp_path):
     # 400, and a well-formed save there is told that the doc is gone.
     doc.unlink()
     assert save(signed, {**good, "rev": drawn[:63]})[0] == 400
-    assert save(signed, good) == (200, {"ok": False, "changed": False, "said": "plan.md is gone from disk"})
+    assert save(signed, good) == (400, {"done": False, "changed": False, "said": "plan.md is gone from disk"})
 
 
 def test_a_body_over_the_cap_is_refused_before_it_is_read(servers, tmp_path):
@@ -443,16 +443,16 @@ def test_the_content_port_serves_no_edit_route(servers, tmp_path):
     assert save(signed, body) == LANDED
 
 
-def test_a_refusal_the_page_can_act_on_is_200_a_malformed_request_400_and_one_not_from_the_shell_403(servers, tmp_path):
+def test_a_refusal_the_page_can_act_on_is_400_json_a_malformed_request_too_and_one_not_from_the_shell_403(servers, tmp_path):
     doc = a_doc(tmp_path / "work")
     signed = open_page(doc)
     path = f"/p/{signed}/save"
     # Its old text never stood in the file: the page can act on that, by showing what does.
     stale = {**a_save(drew(signed)), "was": "One, as it never stood."}
     status, kind, answer = page("POST", path, stale)
-    assert (status, kind) == (200, "application/json")
-    assert json.loads(answer) == {"ok": False, "changed": True, "said": "the lines changed on disk"}
-    assert page("POST", path, {**stale, "lines": "0"})[:2] == (400, "text/plain")
+    assert (status, kind) == (400, "application/json")
+    assert json.loads(answer) == {"done": False, "changed": True, "said": "the lines changed on disk"}
+    assert page("POST", path, {**stale, "lines": "0"})[:2] == (400, "application/json")
     assert page("POST", path, stale, headers={"Origin": "http://evil.example"})[:2] == (403, "text/plain")
     assert doc.read_bytes() == PLAN
 
@@ -557,7 +557,7 @@ def test_a_save_checked_against_a_file_an_agent_just_wrote_is_refused_and_the_pa
     body = {**a_save(drew(signed)), "text": "One, as I have it."}
     agents = b"# Plan\n\nOne, as the agent has it.\n\nTwo.\n"
     doc.write_bytes(agents)
-    assert save(signed, body) == (200, {"ok": False, "changed": True, "said": "the lines changed on disk"})
+    assert save(signed, body) == (400, {"done": False, "changed": True, "said": "the lines changed on disk"})
     assert doc.read_bytes() == agents
     [(event, told)] = sent(waiting)
     assert (event, told["text"], told["rev"]) == ("doc", agents.decode(), rev(agents))

@@ -8,8 +8,6 @@ from typing import Any
 
 from avlib.riddle import checks, store
 
-SYSTEM = "system"
-
 
 def refusal(note: Path, refused: checks.Refused | OSError) -> dict[str, Any]:
     """A refusal of an act on `note` as every route answers it: the kind of a `checks.Refused` and
@@ -25,15 +23,25 @@ def refusal(note: Path, refused: checks.Refused | OSError) -> dict[str, Any]:
     the act was on."""
     if isinstance(refused, checks.Refused):
         return {"ok": False, "kind": refused.kind, "said": str(refused)}
+    return {"ok": False, "kind": checks.SYSTEM, "said": _said(note, refused)}
+
+
+def as_refused(note: Path, refused: checks.Refused | OSError) -> checks.Refused:
+    """The error as the one refusal a route raises: itself when it is one already, an OSError
+    worded as `refusal` answers it, of the kind `system`."""
+    if isinstance(refused, checks.Refused):
+        return refused
+    return checks.Refused(_said(note, refused), checks.SYSTEM)
+
+
+def _said(note: Path, refused: OSError) -> str:
     why, kept = refused.strerror or "a system error", store.path(note)
     read = next((file for file in (note, kept) if refused.filename == str(file)), None)
     if read:
-        said = f"{read.name} cannot be read: {why}"
-    elif _in_the_write(refused):
-        said = f"{kept.name} cannot be written: {why}"
-    else:
-        said = f"{note.name}: the system said: {why}" if refused.strerror else f"{note.name}: {why}"
-    return {"ok": False, "kind": SYSTEM, "said": said}
+        return f"{read.name} cannot be read: {why}"
+    if _in_the_write(refused):
+        return f"{kept.name} cannot be written: {why}"
+    return f"{note.name}: the system said: {why}" if refused.strerror else f"{note.name}: {why}"
 
 
 def _in_the_write(refused: OSError) -> bool:

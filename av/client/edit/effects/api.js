@@ -49,40 +49,35 @@ export function start(store, io) {
   }, () => {});
 
   // What a save's answer becomes, whichever of section 6's two it is; anything else the page
-  // cannot read is told as a server that did not answer. `answered` says whether the body was
-  // one of the route's own answers: only then is the kept revision forgotten.
+  // cannot read is told as a server that did not answer.
   const actionOf = (body) => {
     if (body !== null && typeof body === "object" && !Array.isArray(body)) {
       if (body.ok === true && typeof body.lines === "string" && typeof body.rev === "string") {
-        return { action: store.actions.blockSaved(body.lines), answered: true };
+        return store.actions.blockSaved(body.lines);
       }
-      if (body.ok === false && typeof body.said === "string") {
-        if (body.changed === true) return { action: store.actions.blockRefused(), answered: true };
-        if (body.changed === false) return { action: failed(body.said), answered: true };
+      // A refusal, {done: false, said}: `changed` tells a save the file outran from one it refused.
+      if (body.done === false && typeof body.said === "string") {
+        if (body.changed === true) return store.actions.blockRefused();
+        return failed(body.said);
       }
     }
-    return { action: failed("the page server did not answer"), answered: false };
+    return failed("the page server did not answer");
   };
 
   // A response read: its status decides how it is read further, and `settle` gets the one action it
-  // makes and whether the route answered the save — ok or a refusal out of a 200, or a 4xx, which
-  // the route sends before it looks at the file, so no landed save can hide behind one. Every other
-  // end of a post (a 5xx, a body the page cannot read, no server at all) is a post with no answer.
+  // makes and whether the route answered the save — ok, or a refusal out of {done, said}, which a
+  // 4xx always is, sent before the file is looked at, so no landed save can hide behind one.
+  // Every other end of a post (a 5xx, a body the page cannot read, no server at all) is a post
+  // with no answer.
   const read = (r, settle) => {
-    if (r.status === 200) {
+    if (r.status === 200 || (r.status >= 400 && r.status < 500)) {
+      const four = r.status !== 200;
       r.json().then(
         (body) => {
-          const { action, answered } = actionOf(body);
-          settle(action, answered);
+          const answered = four || (body !== null && typeof body === "object" && (body.ok === true || body.done === false));
+          settle(actionOf(body), answered);
         },
-        () => settle(failed("the page server did not answer"), false),
-      );
-      return;
-    }
-    if (r.status >= 400 && r.status < 500) {
-      r.text().then(
-        (text) => settle(failed(text.trim() || `the server answered ${r.status}`), true),
-        () => settle(failed(`the server answered ${r.status}`), true),
+        () => settle(four ? failed(`the server answered ${r.status}`) : failed("the page server did not answer"), four),
       );
       return;
     }

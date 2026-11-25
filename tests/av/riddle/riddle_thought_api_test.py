@@ -26,9 +26,9 @@ NODE = shutil.which("node")
 
 
 def post(servers: int, note: Path, act: str, **more: Any) -> dict[str, Any]:
-    """What the API answers for one act on `note`. An answer is JSON under 200, a refusal too."""
+    """What the API answers for one act on `note`: JSON under 200, the one refusal under 400."""
     status, answer = call(servers, "/api/thought", {"path": str(note), "act": act, **more})
-    assert status == 200, answer
+    assert status in (200, 400), answer
     return json.loads(answer)
 
 
@@ -91,7 +91,7 @@ def test_say_stores_a_thought_and_names_it(servers, note):
 
 def test_a_refusal_is_an_answer_with_its_kind(servers, note, tmp_path, monkeypatch):
     def refused(kind: str, said: str) -> dict[str, Any]:
-        return {"ok": False, "kind": kind, "said": said}
+        return {"done": False, "kind": kind, "said": said}
 
     plain = tmp_path / "plain.md"
     plain.write_text("# Search rewrite\n\nNo setup above this.\n")
@@ -110,13 +110,13 @@ def test_a_refusal_is_an_answer_with_its_kind(servers, note, tmp_path, monkeypat
     ]
     assert list(tmp_path.glob("*.riddle.json")) == []
 
-    # An error that is no refusal is not worded as one: the API answers it as it answers any other.
+    # An error that is no refusal is not worded as one: the API answers it as it answers any bug.
     def breaks(raw):
         raise ValueError("a mistake of av's own")
 
     monkeypatch.setattr(render, "render_bytes", breaks)
     assert call(servers, "/api/thought", {"path": str(note), "act": "say", "answer": answer}) == (
-        400, b"a mistake of av's own",
+        500, b"internal error",
     )
     assert list(tmp_path.glob("*.riddle.json")) == []
 
@@ -141,7 +141,7 @@ def test_a_thought_under_signs_alone_is_refused_and_an_emoji_is_stored_whole(ser
 
     # Each would stand at its first place in the note: the first full stop, or inside the thumb. It is refused
     # as words the note does not hold are, nothing is stored, and the page is told nothing.
-    not_there = {"ok": False, "kind": "invalid", "said": "launch.md: the quote is not in the note: copy the words from the note"}
+    not_there = {"done": False, "kind": "invalid", "said": "launch.md: the quote is not in the note: copy the words from the note"}
     assert refusals == dict.fromkeys(SIGNS, not_there)
     assert list(note.parent.glob("*.riddle.json")) == [] and list(told.queue) == []
 
@@ -235,7 +235,7 @@ def test_show_answers_the_agent_the_text_that_stood_before_a_thoughts_words(serv
     # An answer of the agent's names no such text: it is refused whole, and nothing is written.
     file = kept_file(note)
     said = post(servers, note, "say", answer={"text": "And the tail?", "quote": SHOWN, "prefix": before})
-    assert said == {"ok": False, "kind": "invalid", "said": "launch.md: an answer does not take prefix"}
+    assert said == {"done": False, "kind": "invalid", "said": "launch.md: an answer does not take prefix"}
     assert kept_file(note) == file
 
 
@@ -308,7 +308,7 @@ def test_the_notes_pages_are_sent_the_thoughts(servers, note, tmp_path, opened):
     assert told.queue[0][1] == acts.show(note)
     # A read and a refusal wrote nothing, so they tell no page.
     post(servers, note, "show")
-    assert post(servers, note, "reply", thought=7, answer={"text": "To no thought."})["ok"] is False
+    assert post(servers, note, "reply", thought=7, answer={"text": "To no thought."})["done"] is False
     assert len(told.queue) == 1
     # Every other write tells the page as well.
     resolved = post(servers, note, "resolve", thought=1)

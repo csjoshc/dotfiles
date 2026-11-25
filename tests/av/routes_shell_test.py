@@ -22,6 +22,7 @@ from server_support import (
     element,
     own_host,
     page,
+    refused,
     send,
     tags,
     window,
@@ -613,8 +614,10 @@ def test_an_ask_is_refused_as_an_unknown_kind_on_a_board_too(servers, tmp_path, 
         assert page("POST", f"/p/{signed}/request", comment("kept", selection="x"), host)[0] == 200
         journal = threads.journal_path(deliver.canonical(str(subject)))
         written = journal.read_bytes()
-        status, _, reason = page("POST", f"/p/{signed}/request", ask(), host)
-        assert (status, reason.strip()) == (400, b"kind must be one of ('chat', 'comment', 'element', 'riddle')")
+        assert (
+            refused(page("POST", f"/p/{signed}/request", ask(), host))["said"]
+            == "kind must be one of ('chat', 'comment', 'element', 'riddle')"
+        )
         # One ask in a turn refuses the turn whole.
         assert page("POST", f"/p/{signed}/request", {"requests": [comment("fine", selection="x"), ask()]}, host)[0] == 400
         assert call(servers, "/api/request", {"path": str(subject), **ask()})[0] == 400

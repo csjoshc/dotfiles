@@ -15,6 +15,7 @@ from pathlib import Path
 from typing import Any, NamedTuple
 
 from avlib import deliver
+from avlib.riddle import checks
 from avlib.routes import riddle  # link-ok: `av thought` reaches av through this function, so the stand-in does
 from riddle_acts_support import riddles
 
@@ -195,8 +196,12 @@ class ScriptedAgent:
     def send(self, act: str, **named: Any) -> dict[str, Any]:
         """Posts one act on the note, as `av thought` does, and answers what the server answered."""
         body = {"path": str(self.note), "act": act, **named}
-        # Through JSON both ways, as the body and its answer travel.
-        answer = json.loads(json.dumps(self.post(json.loads(json.dumps(body)))))
+        # Through JSON both ways, as the body and its answer travel. A refusal leaves the route in the one
+        # shape, {done: false, said, kind}, and is read here as `av thought` makes an answer of it.
+        try:
+            answer = json.loads(json.dumps(self.post(json.loads(json.dumps(body)))))
+        except checks.Refused as refused:
+            answer = {"ok": False, "kind": refused.kind, "said": str(refused)}
         self.sent.append(Sent(body, answer))
         return answer
 

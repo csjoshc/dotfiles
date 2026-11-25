@@ -234,10 +234,7 @@ class Page(_Handler):
         lets one read it."""
         if self.headers.get("Sec-Fetch-Site") != "same-origin":
             return self._reject(403, "only the page's own shell reads its source")
-        try:
-            answer = doc_edit.source(row)
-        except ValueError as e:
-            return self._reject(404, str(e))
+        answer = doc_edit.source(row)
         self.send_response(200)
         self.send_header("Content-Type", "application/json")
         self.end_headers()
@@ -260,10 +257,7 @@ class Page(_Handler):
         """The last of a page's GETs: what a note's page reads of its note (riddle.py), answered with the
         status, the headers and the body that module says. A page that is no note's has no such route, and
         any other path is not found."""
-        try:
-            answer = riddle_read.get(row, rest, urllib.parse.urlparse(self.path).query)
-        except ValueError as e:
-            return self._reject(400, str(e))
+        answer = riddle_read.get(row, rest, urllib.parse.urlparse(self.path).query)
         if answer is None:
             return self._reject(404, "not found")
         status, headers, body = answer
@@ -301,15 +295,13 @@ class Page(_Handler):
         if not _from_its_shell(self):
             return self._reject(403, "only the page's own shell files a request, runs a step, merges or sets the theme")
         subject = deliver.thread_key(row)
-        try:
-            body = _body(self)
-            result = posts[rest](row, body) if rest in posts else _filed(subject, body)
-            self.send_response(200)
-            self.send_header("Content-Type", "application/json")
-            self.end_headers()
-            self.wfile.write(json.dumps(result).encode())
-        except ValueError as e:  # a refusal, in av's words; anything else is the shared handler's 500
-            return self._reject(400, str(e))
+        body = _body(self)
+        result = posts[rest](row, body) if rest in posts else _filed(subject, body)
+        self.send_response(200)
+        self.send_header("Content-Type", "application/json")
+        self.end_headers()
+        self.wfile.write(json.dumps(result).encode())
+
 
     def _sse(self, signed: str, subject: str) -> None:
         self._uncount()
