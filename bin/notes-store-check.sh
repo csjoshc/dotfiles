@@ -23,7 +23,9 @@ elif [[ -z $first ]]; then
   gitdir=
   [[ -f $top/.git ]] && gitdir=$(sed -n 's/^gitdir: //p' "$top/.git")
   if [[ -n $gitdir && ! -e $gitdir ]]; then
-    echo "notes-store: primary checkout ${gitdir%/.git/worktrees/*} is missing (the worktree $top points at it); restore it, or run git worktree repair in it if it moved" >&2
+    # <primary>/.git/worktrees/<name>, or <repo>.git/worktrees/<name> for a bare primary.
+    primary=${gitdir%/worktrees/*}
+    echo "notes-store: primary checkout ${primary%/.git} is missing (the worktree $top points at it); restore it, or run git worktree repair in it if it moved" >&2
     exit 1
   fi
 fi

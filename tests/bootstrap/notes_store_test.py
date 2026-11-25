@@ -183,6 +183,19 @@ class NotesStoreCheckTests(unittest.TestCase):
                 self.assertIn(f"primary checkout {self.checkout} is missing", result.stderr)
                 self.assertNotIn("ln -s", result.stderr)
 
+    def test_a_worktree_whose_bare_primary_is_gone_names_the_bare_repository(self):
+        # A bare primary's worktree gitdir is <repo>.git/worktrees/<name>, with no /.git/ component.
+        self.git("init", "-q", self.checkout)
+        self.git("-C", self.checkout, "commit", "-q", "--allow-empty", "-m", "seed")
+        bare = self.base / "dotfiles.git"
+        self.git("clone", "-q", "--bare", self.checkout, bare)
+        worktree = self.base / "bare-wt"
+        self.git("-C", bare, "worktree", "add", "-q", worktree)
+        bare.rename(self.base / "moved.git")
+        result = self.run_check(cwd=worktree)
+        self.assertEqual(result.returncode, 1, result.stderr)
+        self.assertIn(f"primary checkout {bare} is missing", result.stderr)
+
 
 if __name__ == "__main__":
     unittest.main()
