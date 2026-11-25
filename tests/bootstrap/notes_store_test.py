@@ -162,6 +162,27 @@ class NotesStoreCheckTests(unittest.TestCase):
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertEqual(result.stdout, f"{self.vault}\n")
 
+    def test_an_inherited_git_dir_does_not_redirect_the_primary_lookup(self):
+        # A hook or git alias exports GIT_DIR and GIT_WORK_TREE; git -C obeys them over the path given.
+        worktree = self.linked_worktree()
+        self.link.symlink_to(self.vault)
+        other = self.base / "other"
+        self.git("init", "-q", other)
+        result = self.run_check(str(worktree), cwd=self.base, GIT_DIR=str(other / ".git"), GIT_WORK_TREE=str(other))
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(result.stdout, f"{self.vault}\n")
+
+    def test_a_worktree_whose_primary_is_gone_says_so(self):
+        worktree = self.linked_worktree()
+        (worktree / "sub").mkdir()
+        subprocess.run(["rm", "-rf", str(self.checkout)], check=True)
+        for cwd in (worktree, worktree / "sub"):
+            with self.subTest(cwd=cwd.relative_to(self.base)):
+                result = self.run_check(cwd=cwd)
+                self.assertEqual(result.returncode, 1, result.stderr)
+                self.assertIn(f"primary checkout {self.checkout} is missing", result.stderr)
+                self.assertNotIn("ln -s", result.stderr)
+
 
 if __name__ == "__main__":
     unittest.main()

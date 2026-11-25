@@ -147,7 +147,9 @@ def held_back(w: Worktree, facts: Facts) -> str | None:
     if inner:
         return f"worktree {inner} is inside it"
     if fnmatch.fnmatchcase(w.path, "*/.treehouse/*"):
-        return "treehouse worktree, use treehouse prune"
+        # treehouse prune --yes deletes the slot with whatever it holds, so name what to save first.
+        held = facts.durable.get(w.path)
+        return "treehouse worktree, use treehouse prune" + (f"; {save_advice(held, facts.primary)} first" if held else "")
     if not w.branch:
         return "detached HEAD, check by hand"
     if w.path in facts.dirty:
@@ -159,8 +161,19 @@ def held_back(w: Worktree, facts: Facts) -> str | None:
         return f"committed in the last {facts.fresh // 60} min"
     held = facts.durable.get(w.path)
     if held:
-        return f".agent-local has {', '.join(held)}; move them to {facts.primary}/.agent-local or delete them"
+        return f"{save_advice(held, facts.primary)} or delete them"
     return None
+
+
+def save_advice(held: tuple[str, ...], primary: str) -> str:
+    """Where each held DURABLE entry goes. The primary's notes is a link to the vault, so mv of a real
+    notes/ onto it fails; its files are merged into the vault instead."""
+    files = [e for e in held if e != "notes/"]
+    if len(files) == len(held):
+        return f".agent-local has {', '.join(held)}; move them to {primary}/.agent-local"
+    steps = [f"move {', '.join(files)} to {primary}/.agent-local"] if files else []
+    steps.append("merge notes/ into the vault")
+    return f".agent-local has {', '.join(held)}; {' and '.join(steps)}"
 
 
 def triage(facts: Facts) -> list[Keep | tuple[str, Branch]]:
@@ -357,9 +370,14 @@ def holds_file(path: str, scratch: str) -> bool:
 
 def durable_entries(worktree: str) -> tuple[str, ...]:
     root = os.path.join(worktree, ".agent-local")
+    # A linked .agent-local is the primary's own; removing the worktree removes only the link.
+    if os.path.islink(root):
+        return ()
     # tickets/tdd/ holds a ticket build's TOQs (skills/tdd/SCOPING.md), scratch like logs/.
     toqs = os.path.join(root, "tickets", "tdd")
-    return tuple(e for e in DURABLE if holds_file(os.path.join(root, e.rstrip("/")), toqs))
+    # A file where a folder belongs is not state: treehouse seeds notes as a file naming the vault.
+    return tuple(e for e in DURABLE if holds_file(path := os.path.join(root, e.rstrip("/")), toqs)
+                 and (not e.endswith("/") or os.path.isdir(path)))
 
 
 def is_dirty(path: str) -> bool:
