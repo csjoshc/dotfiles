@@ -57,8 +57,9 @@ class Tracker:
     def run(self, project: Path, argv: list[str]) -> tuple[int, str]:
         self.calls.append((project, argv))
         status = self.bd.run(argv)
-        # A create prints the new bead's id, as bd does; any other call is said by its verb.
-        return status, self.says if status else self.bd.printed or f"did {argv[1]}"
+        # A create prints the new bead's id, as bd does; any other call is said by its verb. A refusal says what
+        # the test set, else what the tracker printed.
+        return status, (self.says or self.bd.printed) if status else self.bd.printed or f"did {argv[1]}"
 
 
 def shown_view(project: Path, bead: str) -> dict:
