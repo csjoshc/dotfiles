@@ -5,7 +5,6 @@ from __future__ import annotations
 
 import argparse
 import fnmatch
-import functools
 import os
 import re
 import subprocess
@@ -92,6 +91,14 @@ BRIEF_ROLES = {
 SHELL_FENCE_LANGS = {"sh", "bash", "shell", "zsh"}
 BASH_ONLY_RE = re.compile(r"\b(PIPESTATUS|BASH_SOURCE|BASH_REMATCH)\b")
 BASH_SHEBANG_RE = re.compile(r"^#!\s*(/usr/bin/env\s+bash|/bin/bash)\b")
+
+@dataclass(frozen=True)
+class Skip:
+    """What the audit leaves out: the `--ignore` globs and the paths git ignores, read once in main()."""
+
+    globs: tuple[str, ...] = ()
+    ignored: frozenset[str] = frozenset()
+
 
 @dataclass
 class Issue:
@@ -216,7 +223,7 @@ def exists_exact_case(path: Path, base: Path) -> bool:
     return current.is_file()
 
 
-def audit_skill(skill_path: Path, root: Path | None = None, ignores: tuple[str, ...] = ()) -> list[Issue]:
+def audit_skill(skill_path: Path, root: Path | None = None, ignores: Skip = Skip()) -> list[Issue]:
     issues: list[Issue] = []
     text = skill_path.read_text(encoding="utf-8")
     frontmatter, fm_lines = parse_frontmatter(text)
@@ -365,7 +372,7 @@ def audit_names(files: list[Path], root: Path) -> list[Issue]:
     return issues
 
 
-def audit_pool(pool: Path, root: Path | None = None, ignores: tuple[str, ...] = ()) -> list[Issue]:
+def audit_pool(pool: Path, root: Path | None = None, ignores: Skip = Skip()) -> list[Issue]:
     """Shared pools carry no SKILL.md, so audit_skill never reaches their markdown."""
     issues: list[Issue] = []
     for ref in owned_files(pool, ignores, root=root):
@@ -408,7 +415,6 @@ def audit_budgets(root: Path) -> tuple[list[Issue], list[str]]:
     return issues, loads
 
 
-@functools.cache
 def git_ignored(root: Path) -> frozenset[str]:
     """Root-relative POSIX paths git ignores under root; empty outside a git repo or without git.
 
@@ -428,7 +434,7 @@ def git_ignored(root: Path) -> frozenset[str]:
     return frozenset(entry.rstrip("/") for entry in os.fsdecode(out).split("\0") if entry)
 
 
-def owned(path: Path, root: Path, ignores: tuple[str, ...] = ()) -> bool:
+def owned(path: Path, root: Path, ignores: Skip = Skip()) -> bool:
     """Upstream, pack-linked and gitignored trees are not ours, so they are not audited.
 
     Dot directories, symlinked skill roots and paths git ignores are always skipped. `--ignore` names
@@ -441,15 +447,14 @@ def owned(path: Path, root: Path, ignores: tuple[str, ...] = ()) -> bool:
         return True
     if any(part.startswith(".") for part in rel.parts):
         return False
-    ignored = git_ignored(root)
     for ancestor in (rel, *rel.parents):
         posix = ancestor.as_posix()
-        if posix in ignored or any(fnmatch.fnmatchcase(posix, pat) for pat in ignores):
+        if posix in ignores.ignored or any(fnmatch.fnmatchcase(posix, pat) for pat in ignores.globs):
             return False
     return not (root / rel.parts[0]).is_symlink()
 
 
-def owned_files(directory: Path, ignores: tuple[str, ...] = (), *, root: Path | None = None) -> list[Path]:
+def owned_files(directory: Path, ignores: Skip = Skip(), *, root: Path | None = None) -> list[Path]:
     """Every owned file under directory, with exclusions relative to the audit root.
 
     Nested skills sit below their pack's directory, so discovery has to descend; it must not
@@ -469,7 +474,7 @@ def owned_files(directory: Path, ignores: tuple[str, ...] = (), *, root: Path | 
     return found
 
 
-def scopes_for(root: Path, paths: list[str], ignores: tuple[str, ...]) -> list[Path]:
+def scopes_for(root: Path, paths: list[str], ignores: Skip) -> list[Path]:
     """The top-level entries under root that the given paths belong to, else every owned entry.
 
     Scoping keeps the hook proportional to the commit: touching one skill audits that skill.
@@ -509,8 +514,7 @@ def main() -> int:
         print(f"ERROR: Root path does not exist: {root}", file=sys.stderr)
         return 2
 
-    ignores = tuple(args.ignore)
-    git_ignored.cache_clear()  # main() runs more than once per process in the tests
+    ignores = Skip(tuple(args.ignore), git_ignored(root))
     scoped = paths[1:]
     scopes = scopes_for(root, scoped, ignores)
     if not scopes:

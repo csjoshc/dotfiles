@@ -58,3 +58,15 @@ match = "tests/av/browser_test.py::test_a_press_shows_on_the_board_with_no_watch
 why = "The test presses once, about 0.4 s after the page is shown. When the press's write lands before the server's one-second watch loop first sees the page, that write becomes the loop's baseline and no reload is ever published, so the frame never shows the released task. It fails about one run in three on main too; no change here touches the loop or the test."
 follow_up = "Make the test wait for a watch pass before it presses, as its sibling test does, or have the server record the page's directory when the page is shown; the board redesign retires this page. Remove this entry with the fix."
 review_by = 2026-12-19
+[[failure]]
+kind = "test"
+match = "skills/shared/scripts/test_impact.py::test_a_new_file_reruns_a_unit_that_listed_its_directory_and_one_that_asked_git"
+why = "load flake in fast runs on 2026-11-15 and 2026-11-18, the second beside two other tests on the seeded fixture (test_stale_and_why_name_..., test_a_record_whose_list_...); no traceback was kept, and 8 parallel runs of the pair and 4 concurrent -n 4 runs of the file at load 22 all passed, so the cause is not known"
+follow_up = "keep the traceback of the next failure (the run's kept temp dir names the clone) and fix the timing it shows in impact.py or the seeded fixture; remove this entry in that fix"
+review_by = 2026-12-24
+[[failure]]
+kind = "test"
+match = "skills/shared/scripts/test_impact.py::test_stale_and_why_name_the_input_that_changed_and_inputs_lists_what_a_unit_read"
+why = "the same undiagnosed seeded-fixture load flake as test_a_new_file_reruns_... above, seen in the fast run of 2026-11-18"
+follow_up = "as for test_a_new_file_reruns_... above; remove this entry in that fix"
+review_by = 2026-12-24
