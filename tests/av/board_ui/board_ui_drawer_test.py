@@ -451,7 +451,7 @@ def test_a_refused_open_as_doc_says_why(board_at):
     ticketed = next(view for view in _tasks() if view["ticket"])
 
     def refuse(_row, _body):
-        raise ValueError("the test refuses the doc")
+        raise core.Refused("the test refuses the doc")
 
     # A straight swap, as task.json's is: the shared monkeypatch's undo would undo the seed's own.
     answer = board_api.POSTS["/ticket"]

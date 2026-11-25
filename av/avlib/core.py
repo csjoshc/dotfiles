@@ -92,9 +92,19 @@ def _secret(name: str) -> str:
     except FileNotFoundError:
         pass
     value = secrets.token_hex(32)
-    fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
-    with os.fdopen(fd, "w") as f:
-        f.write(value + "\n")
+    # Written whole under a name of its own, then linked in: the key appears with its value or not at
+    # all, so no thread reads an empty one. Request threads race to make it on a fresh server; the
+    # ones that lose use the winner's.
+    made = path.with_name(f".{name}.{os.getpid()}.{secrets.token_hex(4)}")
+    fd = os.open(made, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+    try:
+        with os.fdopen(fd, "w") as f:
+            f.write(value + "\n")
+        os.link(made, path)
+    except FileExistsError:
+        return path.read_text().strip()
+    finally:
+        made.unlink()
     return value
 
 

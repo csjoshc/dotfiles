@@ -51,7 +51,7 @@ def posts():
             if route in held:
                 gate.wait(30)
             if route in refused:
-                raise ValueError(refused[route])
+                raise core.Refused(refused[route])
             return routes[route](row, body)
 
         return answer

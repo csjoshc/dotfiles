@@ -50,6 +50,23 @@ def test_link_key_created_0600(tmp_path):
     assert key != core.token()
 
 
+@pytest.mark.parametrize("name", ["token", "link-key"])
+def test_a_secret_made_by_another_process_first_is_the_one_both_use(monkeypatch, name):
+    # The first sign of a fresh server comes from several request threads at once: each finds no key,
+    # and all but one find it made by the time they write theirs. They answer the winner's, never an
+    # error and never the empty file the winner has made and not yet written.
+    path = core.state_dir() / name
+    made = core.secrets.token_hex
+
+    def raced(n):
+        path.write_text("winner\n")
+        return made(n)
+
+    monkeypatch.setattr(core.secrets, "token_hex", raced)
+    assert (core.token() if name == "token" else core.link_key()) == "winner"
+    assert path.read_text() == "winner\n"
+
+
 def test_signed_page_id_roundtrip():
     signed = core.sign("abc123")
     assert core.verify(signed) == "abc123"
