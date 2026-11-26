@@ -1,5 +1,6 @@
-"""Reply, Allow and Deny, View changes and New task: `reply`, the step `_answer`, `view_changes`, and
-`create` with what its panel shows first (`create_plan`).
+"""Reply, Allow and Deny, View changes and New task: `reply`, the step `answer`, `view_changes`, and
+`create` with what its panel shows first (`create_plan`); and `tell`, the one message the server itself
+files for a task's agent on the same path.
 
 Two presses carry text the user typed in av's panel, and they alone: a Reply's reaches a call only as a
 request filed on the task's subject (deliver), the path a comment takes; a New task's title and details reach
@@ -15,9 +16,9 @@ request filed on the task's subject (deliver), the path a comment takes; a New t
 - New task creates an open task from a title and details, with the harness the panel picked kept in its
   metadata (`av_harness`) when it is not the default, so Start preselects it; the task shows Ready.
 
-The `press` argument of `_answer` hides the module of that name inside it: `_changed`, which takes none,
-is the one that reads `press._run`. Of the act modules it imports press and lifecycle, the second for the
-resume a Reply makes (`_continue`).
+The `press` argument of `answer` hides the module of that name inside it: `_changed`, which takes none,
+is the one that reads `press.call`. Of the act modules it imports press and lifecycle, the second for the
+resume a Reply makes (`continue_session`), and autocontinue, whose count a Reply starts again (`reset`).
 """
 
 from __future__ import annotations
@@ -30,15 +31,15 @@ from pathlib import Path
 from typing import Any
 
 from avlib import acp, board, deliver, diff, kinds, registry, runs
-from avlib.act import press
-from avlib.act.lifecycle import _continue
-from avlib.act.press import NOT_OPEN, SAID_CAP, TIMEOUT, Answer, Refused, _held, _offered, _Press, _said, _show
+from avlib.act import autocontinue, press
+from avlib.act.lifecycle import continue_session
+from avlib.act.press import NOT_OPEN, SAID_CAP, TIMEOUT, Answer, Press, Refused, ask, beads, offered, show
 
 TITLE_CAP = 200  # characters of a new task's title
 DETAILS_CAP = kinds.TEXT_CAP  # characters of a new task's details: as many as any text a page files
 
 
-def _answer(project: Path, issue: dict, data: dict, press: _Press) -> Answer:
+def answer(project: Path, issue: dict, data: dict, press: Press) -> Answer:
     """Allow or Deny: the request the card showed, when it is the one the agent waits on now, answered with
     the card's option for the press. Raises Refused for any other id: answered, withdrawn or another."""
     request = (data["agents"].get(press.bead) or {}).get("request")
@@ -61,26 +62,44 @@ def reply(project: Path, bead: Any, text: Any, changed: Callable[[Path], None] |
     so the reply is the agent's next message. Answers {done, said, agentConnected}. Raises Refused, having filed
     and run nothing, for a bead that is not one the tracker holds and a state that offers no Reply, and
     ValueError for a text the kinds registry refuses (empty, or over its cap)."""
-    if not isinstance(bead, str) or bead not in _held(project):
+    if not isinstance(bead, str) or bead not in beads(project):
         raise Refused("the project's tracker holds no such bead")
     kinds.check([{"kind": "chat", "text": text}])
-    issue, data = _offered(project, bead, "reply")
+    issue, data = offered(project, bead, "reply")
     run, resumed = runs.read(issue), ""
     try:
         # A session handed to a terminal is the TUI's there: the reply reaches it through the harness's delivery.
         if run and not data["agents"].get(bead) and not board.handed(issue):
-            back = _continue(project, issue, run, "", changed or _show)
+            back = continue_session(project, issue, run, "", changed or show)
             if not back.done:
                 return {"done": False, "said": f"Nothing sent: {back.said}", "agentConnected": False}
             resumed = f"{back.said} "
         sent = deliver.submit_request(board.task_subject(project, bead), "chat", text)
     finally:
-        _show(project)
+        show(project)
+    autocontinue.reset(project, bead)  # what the user sent starts the count again
     if sent["agentConnected"]:
         said = f"Sent to the agent on {bead}: it reads it now, or next once its turn ends."
     else:
         said = f"Held: the agent on {bead} cannot be reached now, and gets the reply once it can."
     return {"done": True, "said": resumed + said, "agentConnected": sent["agentConnected"]}
+
+
+def tell(project: Path, issue: dict, data: dict, text: str) -> None:
+    """File `text`, one message the server sends a task's agent, as a chat request on the task's subject:
+    a Reply's path, with no press and no page's words behind it. It reaches the held session as a prompt,
+    a task in a terminal through its harness's own delivery, and a task with a run and no agent has its
+    session resumed for it first, the message its next turn's text; an agent that cannot be reached has
+    it held, as a reply is, until it can."""
+    bead = issue["id"]
+    run = runs.read(issue)
+    try:
+        # A session handed to a terminal is the TUI's there: the message reaches it through the delivery.
+        if run and not data["agents"].get(bead) and not board.handed(issue):
+            continue_session(project, issue, run, "", show)
+        deliver.submit_request(board.task_subject(project, bead), "chat", text)
+    finally:
+        show(project)
 
 
 def create_plan() -> dict:
@@ -124,13 +143,13 @@ def create(project: Path, title: Any, details: Any, harness: Any = None) -> dict
     answer. The board page is refreshed before the answer, and shows the task Ready."""
     argv = _new_task(title, details, harness)
     try:
-        status, said = _said(project, argv)
+        status, said = ask(project, argv)
     finally:
-        _show(project)
+        show(project)
     if status:
         return {"done": False, "said": f"Nothing created: {said}", "bead": ""}
     bead = said.strip()
-    if not runs._BEAD.fullmatch(bead):
+    if not runs.is_bead(bead):
         return {"done": False, "said": f"bd printed no bead id ({bead[:80]!r}): look at the board before you create it again.", "bead": ""}
     chosen = f" Start runs {harness} on it." if harness and harness != board.DEFAULT_HARNESS else ""
     return {"done": True, "said": f"Created {bead}: it shows Ready on the board.{chosen}", "bead": bead}
@@ -151,9 +170,9 @@ def _changed(run: runs.Run) -> list[diff.File] | str:
     not committed included, or why there are none to show."""
     worktree = Path(run.worktree)
     try:
-        status, said = press._run(worktree, ["git", "merge-base", "HEAD", f"origin/{run.base}"], TIMEOUT)
+        status, said = press.call(worktree, ["git", "merge-base", "HEAD", f"origin/{run.base}"], TIMEOUT)
         if status == 0:
-            status, said = press._run(worktree, [*_DIFF, said.strip()], TIMEOUT)
+            status, said = press.call(worktree, [*_DIFF, said.strip()], TIMEOUT)
     except subprocess.TimeoutExpired:
         return f"git did not answer within {TIMEOUT} seconds"
     except OSError as e:
@@ -171,9 +190,9 @@ def view_changes(project: Path, bead: Any) -> dict:
     bound to the session the task's subject is, so a comment on it reaches the task's agent. A task with no
     run, a worktree that is gone, a git that refuses and a branch with no change answer that there is nothing
     to show. Raises Refused for a bead the tracker does not hold and a state that offers no View changes."""
-    if not isinstance(bead, str) or bead not in _held(project):
+    if not isinstance(bead, str) or bead not in beads(project):
         raise Refused("the project's tracker holds no such bead")
-    issue, _ = _offered(project, bead, "diff")
+    issue, _ = offered(project, bead, "diff")
     run = runs.read(issue)
     if run is None:
         return _nothing(f"{bead} was not started from the board, so it has no worktree")

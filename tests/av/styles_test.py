@@ -31,18 +31,18 @@ ROOT = Path(__file__).resolve().parents[2]
 # stylesheet as a string), every file of the client, and every file of the web features: a stylesheet, or a
 # component with a style of its own.
 SOURCES = ("av/avlib/**/*.py", "av/client/**/*", "av/web/src/**/*")
-# A colour a file may write all the same, with why. An entry no file uses any more fails.
+# A colour a file may write all the same, or a variable it may read that nothing declares, with why. An entry
+# no file uses any more fails.
 ALLOWED = {
     ("av/avlib/pages.py", "rgba(0,0,0,.22)"): "the comment box's shadow: black at an alpha, which no role of the palette is",
-    ("av/avlib/board/assets.py", "rgba(0, 0, 0, .22)"): "the shadow of the board's open menu: the same black at an alpha",
+    ("av/web/src/components/FilterBar.css", "--anchor-width"): "the component library sets the variable at run time",
 }
 # The scale is on the root of the shell's page, and of no other. These hold the styles drawn there: the module
 # that writes the shell's stylesheet, the scripts its page loads and the web features it mounts. Any other
-# module of av/avlib writes a page of its own (the diff page, the board's), which carries the palette alone.
+# module of av/avlib writes a page of its own (the diff page), which carries the palette alone.
 SHELL = ("av/avlib/pages.py", "av/client/", "av/web/src/")
 # A script of the client that runs in another page than the shell's, with which: no scale reaches it either.
 FRAMED = {
-    "av/client/board.js": "the board's own page inlines it (board/assets.py)",
     "av/client/bridge.js": "it runs in the page a frame holds, which reads no stylesheet of the shell",
 }
 
@@ -191,12 +191,15 @@ def colours_written(texts: dict[str, str]) -> list[str]:
     return said(literal_colours(texts) - set(ALLOWED), "writes the colour {}")
 
 
-def variables_undeclared(texts: dict[str, str]) -> list[str]:
+def read_undeclared(texts: dict[str, str]) -> set[tuple[str, str]]:
     # What the shell gives every page, and what any file sets for itself or for another: the panel's
     # width is read by the stylesheet and set by the client.
     known = declared(shell_stylesheet()).union(*map(declared, texts.values()))
-    unknown = {(path, name) for path, text in texts.items() for name in read(text) - known}
-    return said(unknown, "reads {}, which nothing declares")
+    return {(path, name) for path, text in texts.items() for name in read(text) - known}
+
+
+def variables_undeclared(texts: dict[str, str]) -> list[str]:
+    return said(read_undeclared(texts) - set(ALLOWED), "reads {}, which nothing declares")
 
 
 def scale_declared_again(texts: dict[str, str]) -> list[str]:
@@ -314,7 +317,7 @@ def test_no_style_of_an_av_page_writes_a_colour():
     # red-first: exempt preservation: the styles on this branch already name every colour but ALLOWED's as a variable.
     texts = sources()
     assert colours_written(texts) == [], "name the colour as a variable of the palette (pages.colour_variables)"
-    assert sorted(set(ALLOWED) - literal_colours(texts)) == [], "drop the entries no file uses any more"
+    assert sorted(set(ALLOWED) - literal_colours(texts) - read_undeclared(texts)) == [], "drop the entries no file uses any more"
 
 
 def test_every_variable_a_style_reads_is_declared():
@@ -332,7 +335,7 @@ def test_the_scale_is_declared_by_the_shell_and_by_no_other_style():
     assert scale_declared_again(texts) == [], "the scale is the shell's: read it, do not set it"
     # A file is found by where it is, so a feature's first file is checked with no edit here.
     found = set(texts)
-    assert {"av/avlib/pages.py", "av/avlib/diff.py", "av/avlib/board/assets.py"} <= found
+    assert {"av/avlib/pages.py", "av/avlib/diff.py"} <= found
     assert {"av/client/shell.js", "av/client/capture.js"} <= found
 
 

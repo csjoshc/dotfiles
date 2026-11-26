@@ -108,31 +108,67 @@ def test_serve_reads_this_node_and_its_ssh_setting_from_the_shared_tailscale_rea
         dt_remote.serve(profile)
 
 
-def test_board_check_follows_the_real_iframe_and_checks_both_statuses(monkeypatch):
-    # red-first: exempt preservation; only the Profile host fixture updated to the logical alias
+PAGE = "http://abc.localhost:37531/p/abc.def/"
+SCRIPT = "http://abc.localhost:37531/p/abc.def/web/assets/main-1.js"
+BRIDGE = "http://abc.localhost:37532/__av/bridge.js"
+BOARD = b'<div id="board-root"></div><script type="module" src="/p/abc.def/web/assets/main-1.js"></script>'
+
+
+def checked(monkeypatch, answers: dict[str, bytes], page: str = PAGE) -> list[str]:
+    """Run the board check over `answers` (url -> body) and answer the urls it fetched, in order."""
     import dt_remote
 
-    profile = dt_remote.Profile("pi-400", "josh", 37530)
-    page = "http://abc.localhost:37531/p/abc.def/"
-    frame = "http://abc.localhost:37532/board.html"
-    answers = {
-        page: f'<iframe data-src="{frame}" data-board></iframe>'.encode(),
-        frame: b"This is the board",
-    }
-    hits = []
+    hits: list[str] = []
 
     def fetch(url):
         hits.append(url.geturl())
+        if url.geturl() not in answers:
+            raise ValueError(f"expected HTTP 200 on port {url.port}, got 404")
         return answers[url.geturl()]
 
     monkeypatch.setattr(dt_remote, "fetch", fetch)
-    dt_remote.check_board(profile, page)
-    assert hits == [page, frame]
-    hits.clear()
-    answers[page] = b'<iframe data-src="http://example.org:37532/board.html" data-board></iframe>'
-    with pytest.raises(ValueError, match="content port"):
-        dt_remote.check_board(profile, page)
-    assert hits == [page]
+    try:
+        dt_remote.check_board(dt_remote.Profile("pi-400", "josh", 37530), page)
+    except ValueError as e:
+        hits.append(f"refused: {e}")
+    return hits
+
+
+def test_check_board_passes_for_the_one_board(monkeypatch):
+    # The board's page, then the client script it loads from the shell port, then the bridge every
+    # framed page of the content port loads, under the same page's host.
+    assert checked(monkeypatch, {PAGE: BOARD, SCRIPT: b"", BRIDGE: b""}) == [PAGE, SCRIPT, BRIDGE]
+
+
+def test_check_board_refuses_what_is_no_board(monkeypatch):
+    doc = b'<iframe class="av-frame" data-src="http://abc.localhost:37532/notes.html"></iframe>'
+    assert checked(monkeypatch, {PAGE: doc}) == [PAGE, "refused: the page at that address is not the AV board"]
+    no_script = b'<div id="board-root"></div>'
+    assert checked(monkeypatch, {PAGE: no_script})[-1] == "refused: the AV board page names no client script"
+    elsewhere = b'<div id="board-root"></div><script type="module" src="http://example.org/p/abc.def/web/x.js"></script>'
+    assert checked(monkeypatch, {PAGE: elsewhere})[-1] == "refused: the AV board page names no client script"
+    for wrong in ("http://abc.localhost:37532/p/abc.def/", "http://example.org:37531/p/abc.def/", "https://abc.localhost:37531/p/abc.def/"):
+        [refused] = checked(monkeypatch, {}, wrong)
+        assert refused.startswith("refused: expected the signed AV board URL on port 37531"), wrong
+    # The content port that does not answer for the page is said by its port.
+    assert checked(monkeypatch, {PAGE: BOARD, SCRIPT: b""})[-1] == "refused: expected HTTP 200 on port 37532, got 404"
+
+
+def test_the_boards_page_carries_the_mark_the_check_reads():
+    import re
+
+    import dt_remote
+
+    sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "av"))
+    from avlib import content, pages
+
+    page = pages.board_page("abc.def", "", {"file": "assets/main-1.js", "css": ["assets/main-1.css"]}).encode()
+    assert dt_remote.BOARD_MARK in page
+    [src] = re.findall(dt_remote.BOARD_SCRIPT, page)
+    assert src == b"/p/abc.def/web/assets/main-1.js"
+    # The content port's file is the bridge the server adds to every framed page it serves.
+    assert dt_remote.BRIDGE == content.PREFIX + "bridge.js"
+    assert dt_remote.BRIDGE.encode() in content.add_bridge(b"<html><body></body></html>")
 
 
 def test_tunnel_forwards_both_page_ports_and_uses_strict_peer_trust(tmp_path):

@@ -1,12 +1,9 @@
-"""What the board test files (`board_<module>_test.py`) share: beads and whole boards (`_every_state`,
-`_north`), bd's and gh's answers, and readers of the HTML a board draws."""
+"""What the board test files (`board_<module>_test.py`) share: beads, a whole board
+(`_every_state`), and bd's and gh's answers."""
 
 import json
-import re
 from collections.abc import Iterable, Sequence
 from datetime import UTC, datetime
-from html import unescape
-from html.parser import HTMLParser
 from pathlib import Path
 
 import pytest
@@ -90,31 +87,6 @@ def _states(data: dict) -> dict[str, str]:
     return {i["id"]: board.task_state(i, data) for i in data["issues"]}
 
 
-def _named(attrs: str) -> str:
-    """A button's accessible name, from its attributes."""
-    found = re.search(r' aria-label="([^"]+)"', attrs)
-    assert found, attrs
-    return found[1]
-
-
-def _bar(html: str) -> list[tuple[str, bool, str, str]]:
-    """The action bar of a side panel as a reader meets it: (action, filled, what the button reads, the
-    sentence beside it), in order."""
-    found = re.findall(
-        r'<div class="orch-action"><button class="orch-copy( orch-primary)?" type="button" '
-        r'data-av-ask="([a-z_]+)" data-bead="[^"]+"([^>]*)>(<svg .*?</svg>|[^<]+)</button>'
-        r'<p class="orch-effect" id="[^"]+">([^<]+)</p></div>',
-        html,
-    )
-    # An icon's button reads as its accessible name.
-    named = [(action, filled, _named(attrs) if inner.startswith("<svg") else inner, effect) for filled, action, attrs, inner, effect in found]
-    return [(action, bool(filled), unescape(label), unescape(effect)) for action, filled, label, effect in named]
-
-
-def _detail_of(data: dict, bead: str) -> str:
-    return board.panel._detail(next(i for i in data["issues"] if i["id"] == bead), data)
-
-
 def _tracked(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, issues: Iterable[dict], listed: list[dict]
 ) -> tuple[str, dict, list[Path]]:
@@ -159,63 +131,6 @@ def _collected(
 
 
 _NOON = datetime(2026, 11, 16, 12, 0, tzinfo=UTC)
-
-
-class _Rows(HTMLParser):
-    """The hub's table as the reader sees it: per body row, the text of each cell and the links in the row."""
-
-    def __init__(self):
-        super().__init__()
-        self.rows: list[dict] = []
-        self.body = self.cell = False
-
-    def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
-        if tag == "tbody":
-            self.body = True
-        elif self.body and tag == "tr":
-            self.rows.append({"cells": [], "links": []})
-        elif self.body and tag == "td":
-            self.rows[-1]["cells"].append("")
-            self.cell = True
-        elif self.body and tag == "a":
-            self.rows[-1]["links"].append(dict(attrs))
-
-    def handle_endtag(self, tag: str) -> None:
-        if tag == "tbody":
-            self.body = False
-        elif tag == "td":
-            self.cell = False
-
-    def handle_data(self, data: str) -> None:
-        if self.body and self.cell:
-            self.rows[-1]["cells"][-1] += data
-
-
-def _hub_rows(html: str) -> list[dict]:
-    parser = _Rows()
-    parser.feed(html)
-    return parser.rows
-
-
-def _north() -> dict:
-    """A repo with a task in some of the states, two waiting and two done, and one finding."""
-    data = _shape(
-        [
-            _issue("n-run", status="in_progress", updated_at="2026-02-27T09:30:00Z"),
-            _issue("n-work", status="in_progress", **_started("task/work")),
-            _issue("n-stop", status="in_progress", **_started("task/stop")),
-            _issue("n-go", updated_at="2026-02-20T00:00:00Z"),
-            _issue("n-stuck", deps=[("n-go", "blocks")]),
-            _issue("n-later", status="deferred"),
-            _issue("n-done", status="closed", updated_at="2026-01-05T00:00:00Z"),
-            _issue("n-gone", status="closed"),
-            _issue("n-cancel", status="closed", close_reason=board.CANCEL_REASON),
-        ],
-        ready=["n-go"],
-    )
-    data["agents"] = {"n-work": {"status": "working"}}
-    data["findings"] = [{"bead": "n-run", "rule": "stale-claim", "what": "Claimed.", "command": "bd reclaim --id n-run"}]
-    return data
 
 
 def _answers(monkeypatch: pytest.MonkeyPatch, *issues) -> dict[str, str]:

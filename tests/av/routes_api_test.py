@@ -32,7 +32,6 @@ from server_support import (
     own_host,
     page,
     show,
-    tags,
 )
 
 sys.path.insert(0, str(Path(__file__).resolve().parent / "fixtures" / "webauthn"))
@@ -316,6 +315,59 @@ def test_a_config_dir_that_is_not_a_path_is_refused(servers, tmp_path):
     assert registry.session("s1") is None
 
 
+# What a body says of the caller's session and its pane, by route: each is stored, or looked up by.
+OF_A_SESSION = {
+    "/api/hook": ("event", "session_id", "rex_block", "cwd", "pid", "socket"),
+    "/api/show": ("session_id", "pid", "rex_block", "agent"),
+    "/api/send": ("block", "agent"),
+}
+
+
+def test_a_mistyped_field_of_a_session_is_refused_by_its_name_and_nothing_is_stored(servers, tmp_path):
+    subject = tmp_path / "doc.md"
+    subject.write_text("x")
+    valid = {
+        "/api/hook": {"event": "SessionStart", "harness": "claude", "session_id": "s1"},
+        "/api/show": {"path": str(subject), "harness": "claude", "session_id": "s1"},
+        "/api/send": {"text": "hi", "block": "b1"},
+    }
+    for path, names in OF_A_SESSION.items():
+        for name in names:
+            # A process id is a whole number, every other field text.
+            others = [["x"], {"x": 1}, True, 4242.5, "4242" if name == "pid" else 7]
+            # Null where `av` never sends it: a hook's event, and the pane of a message that names no file.
+            others += [None] if name in ("event", "block") else []
+            for value in others:
+                status, said = call(servers, path, {**valid[path], name: value})
+                assert status == 400 and name in said.decode(), (path, name, value, said)
+    assert registry.load()["sessions"] == {} and registry.load()["picks"] == {} and registry.load_pages() == {}
+
+
+def test_what_av_does_not_know_of_its_session_is_sent_as_null_and_taken(servers, tmp_path):
+    # red-first: exempt preservation; `av hook`, `av doc` and `av message send` send these bodies today.
+    subject = tmp_path / "doc.md"
+    subject.write_text("x")
+    # A hook of a harness that reports no session id, outside Rex (cmd_hook in av.py).
+    unknown = {"session_id": None, "cwd": None, "pid": None, "rex_block": None, "socket": None, "config_dir": None}
+    assert call(servers, "/api/hook", {"event": "Stop", "harness": "devin", **unknown})[0] == 200
+    # A hook of omp's extension, which knows all of it.
+    known = {"session_id": "o1", "cwd": str(tmp_path), "pid": os.getpid(), "rex_block": "b1", "socket": "/tmp/o1.sock"}
+    assert call(servers, "/api/hook", {"event": "SessionStart", "harness": "omp", **known})[0] == 200
+    row = registry.session("o1")
+    assert row is not None and {name: row[name] for name in ("harness", "rex_block", "cwd", "pid", "socket")} == {
+        "harness": "omp", "rex_block": "b1", "cwd": str(tmp_path), "pid": os.getpid(), "socket": "/tmp/o1.sock"
+    }  # fmt: skip
+    # `av doc` at a shell that is in no agent session (session_env in av.py), and one with no event named.
+    nobody = {"harness": None, "session_id": None, "rex_block": None, "pid": None, "agent": None}
+    status, shown = call(servers, "/api/show", {"path": str(subject), **nobody})
+    assert status == 200 and json.loads(shown)["agent"] is None
+    assert call(servers, "/api/hook", {"harness": "claude", "session_id": "c1"})[0] == 200 and registry.session("c1")
+    # `av message send` with no --agent: about a file, and to the pane's agent.
+    assert call(servers, "/api/send", {"text": "hi", "agent": None, "file": str(subject)})[0] == 200
+    status, sent = call(servers, "/api/send", {"text": "hi", "agent": None, "block": "b9"})
+    assert status == 200 and json.loads(sent) == {"agentConnected": False}
+
+
 def test_a_message_about_lines_alone_is_filed_as_a_comment(servers, tmp_path):
     # red-first: exempt preservation; `av message send --file <f> --lines <n>` posts this, and it was filed
     # as a comment before the kinds registry said what a comment must carry.
@@ -564,15 +616,24 @@ def test_the_hub_opened_again_keeps_its_address(servers):
     assert address(show(servers, board.hub_path())) == address(first)
 
 
-def test_a_board_keeps_its_address_across_a_server_restart(servers, listeners, tmp_path):
+def test_a_board_keeps_its_address_across_a_server_restart(servers, listeners, tmp_path, monkeypatch):
+    # contract: av/avlib/board/inputs.py, _bd(project, *args) -> str | None: the redirect's making of
+    # the one board reads each repo's tracker; none answers here.
+    monkeypatch.setattr(board.inputs, "_bd", lambda project, *args: None)
     path = board_page(tmp_path / "proj")
     first = show(servers, path)
     start, stop = listeners
     stop()
     start()
     assert address(show(servers, path)) == address(first)
-    status, _, shell = page("GET", f"/p/{first['id']}/", host=own_host(first["id"]))
-    assert status == 200 and "data-board" in tags(shell.decode(), "iframe")[0]
+    # The page's own address still answers: it redirects to the one board, filtered to its page id.
+    conn = http.client.HTTPConnection(core.HOST, core.page_port(), timeout=5)
+    conn.request("GET", f"/p/{first['id']}/", headers={"Host": own_host(first["id"])})
+    answer = conn.getresponse()
+    assert answer.status == 302 and answer.getheader("Location", "").endswith(
+        f"#repo={first['id'].partition('.')[0]}"
+    )
+    answer.read()
 
 
 def test_the_boards_of_two_repos_keep_an_address_each(servers, tmp_path):

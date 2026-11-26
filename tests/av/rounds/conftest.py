@@ -31,7 +31,7 @@ def fixes(world: World, monkeypatch: pytest.MonkeyPatch) -> list[list[str]]:
         calls.append(argv)
         return world.bd.run(argv) == 0
 
-    monkeypatch.setattr(board.inputs, "_fix", fix)
+    monkeypatch.setattr(board.inputs, "fix", fix)
     return calls
 
 
