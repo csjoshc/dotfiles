@@ -79,7 +79,7 @@ When a builder or reviewer returns (`todo.py record <dag>`; `--file` or stdin):
 While landing (`todo.py land <dag> <id>`, then again with `--log <log>`):
 
 - `Landing-Log: <absolute path>`: a failed candidate's archived log; the feature does not move.
-- `Landed: <sha> on <feature branch>`: written once, when the feature fast-forwards to a tested candidate; a rebase writes no field.
+- `Landed: <sha> on <feature branch>`: written once, when the feature fast-forwards to a tested candidate; a rebase writes no ticket field.
 - `Report: <absolute path>`: repointed at its copy in `reports/` beside the DAG, as landing removes the worker.
 - `Stage: COMPLETE`
 - `Completed-At: <date>`
@@ -114,7 +114,7 @@ Required sections, in this order:
 4. `## Notes`: implementation anchors (APIs, existing functions, decisions with a one-line reason).
    The orchestrator may add to it by hand; no orchestrator field or `Ticket-Hash` input lives there.
 
-Optional, only when they have content: `## Not Doing`, `## Docs to Update`, `## Assumptions`, `## Failure Protocol` (only to override the default).
+Optional, only with content: `## Not Doing`, `## Docs to Update`, `## Assumptions`, `## Failure Protocol` (only to override the default).
 Name the documentation updates that keep existing docs accurate, in Scope or Notes.
 
 Establish the [authoring contract](CHANGE_QUALITY_PASS.md) in these sections before delegation.
@@ -135,8 +135,8 @@ Scope holds intent and delivery; Notes holds structure, consumers, and approved 
 - **AC**: Given/When/Then, one behaviour, binary; Then is the assertion.
 - **Check**: one test id (`path::test_name`, run with the project's runner) or one shell command. One test per row; never `-k "a or b"`, which passes when any one name exists. Escape a literal `|` as `\|`.
 - **Tier**: `T1 | T2 | T3`, from the PRD risk surface: the highest tier of the paths the AC touches.
-- Include as many rows as the behavior needs, with at least one observable outcome,
-  and the failure and recovery behavior the change introduces.
+- Include as many rows as the behavior needs, with at least one observable outcome.
+  Cover meaningful failure and recovery behavior when the change introduces it.
 - Select checks that fit the change.
   A text search proves wording exists, not that an instruction works; a claim about behavior needs a behavior check.
 
@@ -154,7 +154,7 @@ A check is load-bearing only if it can fail.
 
 These apply to every ticket unless its body overrides them.
 
-- **Test evidence**: record each AC's checks and results, with red and green evidence when test-first work requires it.
+- **Test evidence**: record each AC's checks and results; retain red and green evidence when test-first needs it.
 - **Mutation**: a targeted mutation when test sensitivity is in doubt (`tdd/MUTATION.md`).
 - **Test pattern**: `/tdd` Phase 0 picks it from tier and AC (`tdd/SCOPING.md`).
 - **Failure protocol**: a stalled builder ends with a `BUILD` or `FAILED` result line; its report names the failure, any blocker and the next action.
