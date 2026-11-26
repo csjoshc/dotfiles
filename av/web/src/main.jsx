@@ -24,7 +24,7 @@ function useView() {
   return [view, change];
 }
 
-function Drawer({uid, close}) {
+function Drawer({uid, close, request}) {
   const [result, setResult] = useState(null);
   const dialog = React.useRef(null);
   useEffect(() => {
@@ -39,6 +39,7 @@ function Drawer({uid, close}) {
   return <dialog ref={dialog} aria-labelledby="task-title" onCancel={e => { e.preventDefault(); close(); }}>
     <h2 id="task-title">{result?.title || "Loading task…"}</h2>
     <p>{result?.description}</p><p>{result?.status}</p>
+    {request && <p>Pending request: {request.title}</p>}
     <button autoFocus onClick={close}>Close</button>
   </dialog>;
 }
@@ -66,8 +67,12 @@ function Board() {
   const names = new Map(board.repos.map(repo => [repo.key, repo.name]));
   const repo = names.has(view.get("repo")) ? view.get("repo") : "";
   const grouped = view.get("group") === "epic";
-  const visible = board.tasks.filter(task => !repo || task.repo === repo);
+  const scoped = board.tasks.filter(task => !repo || task.repo === repo);
+  const pending = scoped.filter(task => task.pending);
+  const attention = view.get("state") === "needs_you";
+  const visible = attention ? pending : scoped;
   const uid = view.get("task");
+  const selected = uid && board.tasks.find(task => task.repo + "/" + task.id === uid);
   function close() {
     change("task", "");
     requestAnimationFrame(() => document.getElementById("task-" + uid)?.focus());
@@ -79,12 +84,14 @@ function Board() {
       {board.repos.map(r => <option key={r.key} value={r.key}>{r.name}</option>)}
     </select></label>
     <label><input type="checkbox" checked={grouped} onChange={e => change("group", e.target.checked ? "epic" : "")}/>Group by epic</label>
+    <button aria-pressed={attention} onClick={() => change("state", attention ? "" : "needs_you")}>Needs attention</button>
+    <span role="status">{pending.length} pending {pending.length === 1 ? "request" : "requests"}</span>
     {board.repos.filter(r => !r.available).map(r => <p key={r.key}>{r.name}: tracker unavailable</p>)}
     {Array.from(groups, ([epic, tasks]) => <section key={epic}>
       {grouped && <h2>{epic || "No epic"}</h2>}
       <ul>{tasks.map(task => <li key={task.repo + "/" + task.id}><button id={"task-" + task.repo + "/" + task.id} onClick={() => change("task", task.repo + "/" + task.id)}>{names.get(task.repo)} · {task.title}</button></li>)}</ul>
     </section>)}
-    {uid && <Drawer key={uid} uid={uid} close={close}/>}
+    {uid && <Drawer key={uid} uid={uid} close={close} request={selected?.pending}/>}
     {!visible.length && <p>No tasks</p>}
   </>;
 }

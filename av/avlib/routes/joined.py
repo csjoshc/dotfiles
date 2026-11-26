@@ -29,7 +29,9 @@ def snapshot() -> dict:
         if data is not None:
             titles = {issue["id"]: issue["title"] for issue in data["issues"]}
             for issue in data["issues"]:
+                request = data.get("agents", {}).get(issue["id"], {}).get("request")
                 tasks.append({"repo": key, "id": issue["id"], "title": issue["title"],
+                              "pending": {"id": request["id"], "title": request["title"]} if request else None,
                               "epic": epic(issue["id"], data.get("parents", {}), titles)})
     return {"repos": repos, "tasks": tasks}
 
