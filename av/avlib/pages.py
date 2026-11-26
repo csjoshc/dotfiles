@@ -453,7 +453,8 @@ def doc_page(title: str, body_html: str, signed_id: str, chat: bool = True, them
 
 
 def framed_page(
-    title: str, address: str, signed_id: str, chat: bool = True, app: bool = False, steps: dict | None = None, theme: str = ""
+    title: str, address: str, signed_id: str, chat: bool = True, app: bool = False, steps: dict | None = None, theme: str = "",
+    joined: bool = False,
 ) -> str:
     """The shell of an HTML page or an app, with it in one frame. `address` is the page on the content port.
     It is in data-src, not src: the client starts the load once it listens, so it misses nothing the
@@ -465,6 +466,8 @@ def framed_page(
         f'<iframe class="av-frame" title="{escape(title)}" sandbox="{_SANDBOX}" referrerpolicy="no-referrer" '
         f'data-src="{escape(address)}"{" data-app" if app else ""}{" data-board" if steps else ""}></iframe>'
     )
+    if joined:
+        frame = f'<nav><a href="/p/{escape(signed_id)}/joined/">Open joined board</a></nav>' + frame
     return _shell(title, frame, signed_id, chat, steps, theme)
 
 

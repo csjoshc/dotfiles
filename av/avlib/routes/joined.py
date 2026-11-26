@@ -1,0 +1,44 @@
+"""Read-only joined view on the signed hub page."""
+
+from __future__ import annotations
+
+import json
+from html import escape
+
+import runtime
+
+from avlib.routes import board_repos
+from avlib.routes.common import _Handler
+
+
+def snapshot() -> dict:
+    repos, tasks = [], []
+    for key, name, data in board_repos.gather():
+        repos.append({"key": key, "name": name, "available": data is not None})
+        if data is not None:
+            for issue in data["issues"]:
+                tasks.append({"repo": key, "id": issue["id"], "title": issue["title"]})
+    return {"repos": repos, "tasks": tasks}
+
+
+def reply(handler: _Handler, value: dict) -> None:
+    handler.send_response(200)
+    handler.send_header("Content-Type", "application/json")
+    handler.send_header("Cache-Control", "no-store")
+    handler.end_headers()
+    handler.wfile.write(json.dumps(value).encode())
+
+
+def shell(handler: _Handler) -> None:
+    try:
+        manifest = json.loads((runtime.web_dist() / ".vite/manifest.json").read_text())
+        entry = escape(manifest["src/main.jsx"]["file"], quote=True)
+    except (OSError, KeyError, ValueError, TypeError):
+        return handler._reject(503, "Build the joined board with dt up av-runtime")
+    handler.send_response(200)
+    handler.send_header("Content-Type", "text/html; charset=utf-8")
+    handler.send_header("Content-Security-Policy", "default-src 'self'; object-src 'none'; frame-ancestors 'none'; base-uri 'none'")
+    handler.send_header("Referrer-Policy", "same-origin")
+    handler.end_headers()
+    handler.wfile.write(('<!doctype html><meta charset=utf-8><meta name=viewport content="width=device-width">'
+                         f'<title>Joined board</title><main id="board-root"></main><script type=module src="web/{entry}"></script>').encode())
