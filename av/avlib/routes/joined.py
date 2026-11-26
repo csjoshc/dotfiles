@@ -11,13 +11,25 @@ from avlib.routes import board_repos
 from avlib.routes.common import _Handler
 
 
+def epic(bead: str, parents: dict, titles: dict) -> str:
+    seen = {bead}
+    while parent := parents.get(bead):
+        if parent in seen:
+            return ""
+        seen.add(parent)
+        bead = parent
+    return titles.get(bead, "") if len(seen) > 1 else ""
+
+
 def snapshot() -> dict:
     repos, tasks = [], []
     for key, name, data in board_repos.gather():
         repos.append({"key": key, "name": name, "available": data is not None})
         if data is not None:
+            titles = {issue["id"]: issue["title"] for issue in data["issues"]}
             for issue in data["issues"]:
-                tasks.append({"repo": key, "id": issue["id"], "title": issue["title"]})
+                tasks.append({"repo": key, "id": issue["id"], "title": issue["title"],
+                              "epic": epic(issue["id"], data.get("parents", {}), titles)})
     return {"repos": repos, "tasks": tasks}
 
 
