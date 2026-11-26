@@ -147,13 +147,15 @@ class Page(_Handler):
         signed, row = resolved
         rest = self._rest(signed)
         if rest.startswith("/joined/"):
-            return self._joined(row, rest)
+            return self._joined(signed, row, rest)
         return self._page(signed, row, rest)
 
-    def _joined(self, row: str, rest: str) -> None:
+    def _joined(self, signed: str, row: str, rest: str) -> None:
         if board_repos.is_board(row):
             if rest == "/joined/":
                 return joined.shell(self)
+            if rest == "/joined/events":
+                return self._sse(signed + "/joined", deliver.thread_key(row))
             if rest == "/joined/task.json":
                 return joined.detail(self)
             if rest == "/joined/board.json":
@@ -257,4 +259,5 @@ class Page(_Handler):
         except (BrokenPipeError, ConnectionResetError, OSError):
             pass
         finally:
+            self.close_connection = True
             deliver.unsubscribe(signed, q)

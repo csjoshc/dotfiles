@@ -48,7 +48,18 @@ function Board() {
   const [error, setError] = useState("");
   const [view, change] = useView();
   useEffect(() => {
-    read("board.json").then(setBoard).catch(e => setError(e.message));
+    let generation = 0;
+    const refresh = () => {
+      const current = ++generation;
+      read("board.json").then(snapshot => {
+        if (current === generation) { setBoard(snapshot); setError(""); }
+      }).catch(e => current === generation && setError(e.message));
+    };
+    const events = new EventSource("events");
+    events.addEventListener("open", refresh);
+    events.addEventListener("reload", refresh);
+    refresh();
+    return () => { generation++; events.close(); };
   }, []);
   if (error) return <p role="alert">{error}</p>;
   if (!board) return <p>Loading tasks…</p>;
