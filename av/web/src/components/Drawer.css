@@ -1,0 +1,234 @@
+/* The open task's drawer. `.board-drawer` (board.css) gives it its width, its side line and its own
+   scroll; the aside inside is one column of parts, each section a named place the address can open
+   at. All colours, spacing and type come from the tokens the shell and board.css set. */
+
+/* The aside carries the padding, so its width is the drawer's own (the frame's rule keeps 0). */
+.board-drawer {
+  padding: 0;
+}
+
+.drawer {
+  box-sizing: border-box;
+  min-height: 100%;
+  padding: var(--space-4);
+}
+.drawer:focus {
+  outline: none; /* a landing place for focus, not a control */
+}
+.drawer > section + section {
+  margin-top: var(--space-6);
+}
+.drawer-name {
+  margin: 0 0 var(--space-2);
+  font-size: var(--type-small);
+  font-weight: var(--quiet-weight, 600);
+  color: var(--fg-soft);
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+}
+.drawer-note {
+  color: var(--fg-soft);
+  font-weight: var(--quiet-weight, inherit);
+  font-size: calc(1em * var(--quiet-scale, 1));
+}
+
+/* The head: the task's id with Copy, its state chip, the title, and the close button. */
+.drawer-top {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+.drawer-id {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--fg-soft);
+}
+.drawer-space {
+  flex: 1;
+}
+.drawer-title {
+  margin: var(--space-2) 0 0;
+  font-size: var(--type-title);
+  line-height: var(--line-tight);
+  overflow-wrap: anywhere; /* a long unbroken word wraps, never makes the drawer scroll sideways */
+}
+.drawer-chip {
+  flex: none;
+  padding: 0 var(--space-2);
+  border: 1px solid var(--st, var(--line-strong));
+  border-radius: var(--radius-pill);
+  /* The label keeps the plain text colour: the state colour borders it, and not every state reads
+     at 4.5:1. */
+  color: var(--fg);
+  font-size: var(--type-small);
+  white-space: nowrap;
+}
+.drawer-chip[data-state="ready"] { --st: var(--st-ready); }
+.drawer-chip[data-state="starting"] { --st: var(--st-starting); }
+.drawer-chip[data-state="waiting"] { --st: var(--st-waiting); }
+.drawer-chip[data-state="held"] { --st: var(--st-held); }
+.drawer-chip[data-state="working"] { --st: var(--st-working); }
+.drawer-chip[data-state="needs_you"] { --st: var(--st-needs_you); }
+.drawer-chip[data-state="failed"] { --st: var(--st-failed); }
+.drawer-chip[data-state="stopped"] { --st: var(--st-stopped); }
+.drawer-chip[data-state="in_review"] { --st: var(--st-in_review); }
+.drawer-chip[data-state="done"] { --st: var(--st-done); }
+.drawer-chip[data-state="cancelled"] { --st: var(--st-cancelled); }
+
+.drawer-close,
+.drawer-mini,
+.drawer-btn,
+.drawer-link {
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius-1);
+  background: var(--bg-raised);
+  color: var(--fg);
+  font: inherit;
+  cursor: pointer;
+}
+.drawer-close {
+  flex: none;
+  width: 1.6em;
+  height: 1.6em;
+  /* A full touch target on a phone; the em size still grows it when the type does. */
+  min-width: 44px;
+  min-height: 44px;
+  padding: 0;
+  line-height: 1;
+}
+.drawer-mini {
+  padding: 0 var(--space-2);
+  font-size: var(--type-small);
+}
+.drawer-btn {
+  padding: var(--space-1) var(--space-3);
+}
+.drawer-link {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--accent);
+}
+:is(.drawer-close, .drawer-mini, .drawer-btn, .drawer-link):hover {
+  border-color: var(--accent);
+}
+.drawer-link:hover {
+  text-decoration: underline;
+}
+:is(.drawer-close, .drawer-mini, .drawer-btn, .drawer-link, .drawer-render a):focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+
+.drawer-ticket-top {
+  display: flex;
+  align-items: baseline;
+  gap: var(--space-2);
+}
+.drawer-ticket-top .drawer-name {
+  flex: 1;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.drawer-ticket-path {
+  text-transform: none;
+  letter-spacing: 0;
+  font-weight: var(--quiet-weight, 400);
+}
+
+/* The fields: name on the left of what it says, both quiet until read. */
+.drawer-fields {
+  display: grid;
+  grid-template-columns: max-content 1fr;
+  gap: var(--space-1) var(--space-3);
+  margin: 0;
+}
+.drawer-field {
+  display: contents;
+}
+.drawer-fields dt {
+  color: var(--fg-soft);
+  font-weight: var(--quiet-weight, inherit);
+}
+.drawer-fields dd {
+  margin: 0;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+/* What the render wrote, as a page reads: only the server's own markup ever lands here. */
+.drawer-render {
+  overflow-wrap: anywhere;
+}
+.drawer-render > :first-child {
+  margin-top: 0;
+}
+.drawer-render :is(h1, h2, h3, h4, h5, h6) {
+  margin: var(--space-4) 0 var(--space-2);
+  line-height: var(--line-tight);
+}
+.drawer-render :is(p, ul, ol, dl, table, blockquote, pre) {
+  margin: var(--space-2) 0;
+}
+.drawer-render :is(ul, ol) {
+  padding-left: var(--space-6);
+}
+.drawer-render a {
+  color: var(--accent);
+}
+.drawer-render code {
+  font-size: 0.9em;
+}
+.drawer-render pre {
+  background: var(--bg-sunk);
+  padding: var(--space-2) var(--space-3);
+  border-radius: var(--radius-2);
+  overflow: auto;
+}
+.drawer-render blockquote {
+  border-left: 2px solid var(--line);
+  padding-left: var(--space-3);
+  color: var(--fg-soft);
+}
+/* A table wider than the drawer scrolls inside its own box; the block display makes the table the
+   box, so the drawer's scroller never moves sideways for it. */
+.drawer-render table {
+  display: block;
+  max-width: 100%;
+  overflow-x: auto;
+  border-collapse: collapse;
+}
+.drawer-render :is(th, td) {
+  border: 1px solid var(--line);
+  padding: var(--space-1) var(--space-2);
+  /* Cells wrap at words: the render's break-anywhere would stack a letter per line in narrow ones. */
+  overflow-wrap: normal;
+}
+.drawer-render img {
+  max-width: 100%;
+}
+.drawer-notes {
+  margin-top: var(--space-3);
+  padding-top: var(--space-2);
+  border-top: 1px solid var(--line);
+  color: var(--fg-soft);
+}
+
+.drawer-history {
+  margin: 0;
+  padding-left: var(--space-4);
+}
+.drawer-history li {
+  margin: var(--space-1) 0;
+}
+
+/* A narrow window has room for one: the drawer takes the row the board's rule gives it, and the view
+   under it none — its padding alone would otherwise hold it open a gutter's worth and push the
+   drawer past the row. */
+@media (max-width: 45rem) {
+  .board-main:has(> .board-drawer) > .board-view {
+    display: none;
+  }
+}

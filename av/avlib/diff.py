@@ -132,30 +132,37 @@ def page_path(top: Path, git_args: list[str]) -> Path:
 # Colours only through the palette's variables (theme/palette.json). The page defines them itself, ahead
 # of these rules (pages.colour_variables): it runs in a frame, where no stylesheet of the shell reaches.
 _CSS = """
-body { margin: 0; background: var(--bg); color: var(--fg); font: 14px/1.5 -apple-system, sans-serif; }
+body { margin: 0; background: var(--bg); color: var(--fg); font: 14px/1.5 -apple-system, sans-serif;
+  font-weight: var(--text-weight); }
 main { max-width: 1280px; margin: 0 auto; padding: 24px 24px 6rem; }
 h1 { font-size: 1.25em; margin: 0 0 .2em; }
-.sub { color: var(--dim); margin: 0 0 1em; }
+.sub { color: var(--dim); margin: 0 0 1em; font-weight: var(--quiet-weight);
+  font-size: calc(1em * var(--quiet-scale)); }
 nav ul { list-style: none; margin: 0 0 1.5em; padding: 0; font: 13px/1.6 ui-monospace, Menlo, monospace; }
 nav a { color: var(--accent); text-decoration: none; }
-.plus { color: var(--ok); } .minus { color: var(--err); } .st { color: var(--dim); }
+.plus { color: var(--ok); } .minus { color: var(--err); }
+.st { color: var(--dim); font-weight: var(--quiet-weight); font-size: calc(1em * var(--quiet-scale)); }
 details { border: 1px solid var(--s0); border-radius: 6px; margin: 0 0 16px; }
 summary { background: var(--bg2); padding: .5em .8em; cursor: pointer; border-radius: 6px 6px 0 0;
   font: 13px/1.5 ui-monospace, Menlo, monospace; }
 table { border-collapse: collapse; width: 100%; font: 12.5px/1.5 ui-monospace, Menlo, monospace; tab-size: 4; }
 td { padding: 0 .6em; vertical-align: top; }
 td.o, td.n { width: 1%; min-width: 3ch; text-align: right; color: var(--dim); white-space: nowrap;
-  user-select: none; }
+  font-weight: var(--quiet-weight); font-size: calc(1em * var(--quiet-scale)); user-select: none; }
 td.o::before, td.n::before { content: attr(data-n); }
 td.c { white-space: pre-wrap; overflow-wrap: anywhere; }
-td.c::before { content: " "; display: inline-block; width: 1.5ch; color: var(--dim); user-select: none; }
+td.c::before { content: " "; display: inline-block; width: 1.5ch; color: var(--dim); user-select: none;
+  font-weight: var(--quiet-weight); font-size: calc(1em * var(--quiet-scale)); }
 tr.add td.c::before { content: "+"; color: var(--ok); }
 tr.del td.c::before { content: "-"; color: var(--err); }
 tr.add { background: color-mix(in srgb, var(--ok) 14%, transparent); }
 tr.del { background: color-mix(in srgb, var(--err) 14%, transparent); }
-tr.hunk td { background: var(--bg2); color: var(--dim); padding: .15em .6em; }
-tr.meta td.c { color: var(--dim); font-style: italic; }
-.note { padding: .6em .8em; color: var(--dim); }
+tr.hunk td { background: var(--bg2); color: var(--dim); padding: .15em .6em;
+  font-weight: var(--quiet-weight); font-size: calc(1em * var(--quiet-scale)); }
+tr.meta td.c { color: var(--dim); font-style: italic; font-weight: var(--quiet-weight);
+  font-size: calc(1em * var(--quiet-scale)); }
+.note { padding: .6em .8em; color: var(--dim); font-weight: var(--quiet-weight);
+  font-size: calc(1em * var(--quiet-scale)); }
 """
 
 

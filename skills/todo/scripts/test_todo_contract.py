@@ -187,9 +187,11 @@ def test_generated_brief_reads_the_helpers_own_skill_tree(kind, monkeypatch, tmp
 
 
 def test_every_derived_state_has_one_documented_action():
+    # red-first: exempt consistency between the derived states and the driver's table; at base both
+    # sides lack the cancelled state, so the invariant passes there by construction.
     states = set()
     for stage, result, review, gate, landed, scratch, failure, deps in itertools.product(
-        ["", "NEW", "BUILD", "COMPLETE", "FAILED", "BLOCKED"],
+        ["", "NEW", "BUILD", "COMPLETE", "FAILED", "BLOCKED", "CANCELLED"],
         ["", "COMPLETE abc", "BUILD reason", "FAILED reason"],
         ["", "VERIFIED", "DRIFT-DETECTED", "FAIL"],
         [False, True], [False, True], [False, True], [False, True], [[], ["B"]],

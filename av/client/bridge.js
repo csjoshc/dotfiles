@@ -1,13 +1,11 @@
 // The bridge: av's script in a framed page, loaded by the tag the content port adds. It tells the
 // page's shell that it is here, which passage the user selected, which element they clicked while
 // picking, the route the page was on each time, and that Esc or the Comment key was pressed. In
-// normal use it reports a press on a board button and the route it was made on, which only a board
-// page's shell takes, and the address of a link to another of av's pages that a click met, which the
-// shell follows in place of its own page, and it passes the server's answer to a step on to the
-// page, for the button to show. A press on Merge is reported the same way and merges nothing: the
-// shell's panel asks. It marks the targets the shell names, in an overlay of its own.
-// That is all it can do: a frame has no way to file a request, and the shell treats each message as
-// page data.
+// normal use it reports the address of a link to another of av's pages that a click met, which the
+// shell follows in place of its own page, and nothing else the user does in the page. It marks the
+// targets the shell names, in an overlay of its own.
+// That is all it can do: a frame has no way to file a request or to have the server run anything,
+// and the shell treats each message as page data.
 
 import { cutPassage, drawMarks, onMoved, pickKey, pickTarget, readElement, sameTarget, shownText } from "./capture.js";
 
@@ -37,8 +35,6 @@ const SHELL_URL = /^http:\/\/(127\.0\.0\.1|[\w-]+\.localhost):\d+\/p\//;
 // caps what is captured is cut to. The bridge holds no number of its own.
 let shell = null;
 let caps = null;
-// The caps of a press on a board button, which only a board's shell says: without them no press is reported.
-let press = null;
 // How the page takes clicks, as the shell says in `init` and `mode`. While picking, a click points
 // at an element and does not reach the page.
 let picking = false;
@@ -64,7 +60,6 @@ window.addEventListener("message", (event) => {
   if (type === "init") {
     shell = event.origin;
     caps = event.data.limits.args;
-    press = event.data.press ?? null;
     picking = event.data.mode === "pick";
   } else if (event.origin !== shell) {
     return;
@@ -77,14 +72,6 @@ window.addEventListener("message", (event) => {
     for (const el of [document.documentElement, overlay]) {
       if (THEMES.includes(event.data.value)) el.dataset.avTheme = event.data.value;
       else delete el.dataset.avTheme;
-    }
-  } else if (type === "answered") {
-    // What the server answered a step with. The bridge changes nothing of the page: it says so on each
-    // button of that step, and the page's own script shows it.
-    const { verb, bead, done, said } = event.data;
-    for (const button of document.querySelectorAll("[data-av-ask]")) {
-      if (button.dataset.avAsk !== verb || button.dataset.bead !== bead) continue;
-      button.dispatchEvent(new CustomEvent("av-answered", { bubbles: true, detail: { done, said } }));
     }
   } else if (type === "highlight") {
     // A target is found among what was reported, never looked for in the page again. The last
@@ -149,21 +136,8 @@ window.addEventListener("click", (event) => {
     ) {
       event.preventDefault();
       tell({ type: "open", url: anchor.href });
-      return;
     }
-    // In normal use a press on a board button is reported, and still reaches the page. Only a click
-    // the user made: one a script dispatched is not trusted. What is read is the button's four
-    // attributes and nothing else of the page. A Merge button holds no detail, and only an Allow or a
-    // Deny holds the request its card shows.
-    const pressed = press && event.isTrusted && event.target instanceof Element && event.target.closest("[data-av-ask]");
-    if (!pressed) return;
-    const held = {
-      verb: pressed.dataset.avAsk, bead: pressed.dataset.bead ?? "", detail: pressed.dataset.detail ?? "",
-      request: pressed.dataset.request ?? "",
-    };
-    const ask = Object.fromEntries(Object.entries(held).map(([name, value]) => [name, value.slice(0, press[name])]));
-    // With the route the page is on: the shell takes a press only from the file it opened.
-    tell({ type: "asked", ask, route: route(caps.comment.route) });
+    // Any other click in normal use is the page's own: the shell is told nothing of it.
     return;
   }
   // No link is followed and no button pressed.

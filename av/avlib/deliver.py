@@ -16,7 +16,7 @@ from collections.abc import Mapping
 from pathlib import Path
 from typing import Any
 
-from avlib import acp, board, content, core, harness, kinds, proxy, registry, render, subjects, threads
+from avlib import acp, board, content, core, harness, kinds, proxy, registry, render, subjects, threads, views
 
 SUBSCRIBERS: dict[str, list[queue.Queue]] = {}
 LOCK = threading.Lock()
@@ -30,12 +30,13 @@ BACKLOG = 64
 
 
 # The events a page is sent. Its client (client/shell.js) listens for each by name, and
-# tests/av/contract_test.py holds the two lists equal.
-EVENTS = ("thread", "doc", "reload")
+# tests/av/contract_test.py holds the two lists equal. The board page's client listens for
+# views.EVENTS instead: publish takes them too, and no other name.
+EVENTS = ("thread", "doc", "reload", "thoughts")
 
 
 def publish(signed: str, event: str, data: dict[str, Any]) -> None:
-    if event not in EVENTS:
+    if event not in EVENTS and event not in views.EVENTS:
         raise ValueError(f"no page listens for {event}")
     with LOCK:
         subs = list(SUBSCRIBERS.get(signed, []))
@@ -134,6 +135,8 @@ def row_of(named: Mapping[str, Any]) -> str:
     looked for: its address is the origin proxy.upstream_origin built from what it checked, never
     the URL as it was typed. ValueError for an app av may not forward to, or one with no project."""
     if "url" not in named:
+        if not isinstance(named["path"], str):
+            raise ValueError("path must be the path of a file")
         return canonical(named["path"])
     url, project = named["url"], named.get("project")
     origin = proxy.upstream_origin(url, core.ports()) if isinstance(url, str) else None
@@ -208,6 +211,9 @@ def submit_request(
 
 
 def respond(subject: str, phase: str, ids: list[str], text: str | None) -> None:
+    # What the API hands over is whatever a body held: checked before the journal is written.
+    if not isinstance(ids, list) or not all(isinstance(i, str) for i in ids) or not isinstance(text, str | None):
+        raise ValueError("a response names its requests as a list of ids, and its text is text")
     th = threads.Thread(subject)
     unknown = [i for i in ids if i not in th.requests]
     if unknown:
