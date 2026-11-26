@@ -154,6 +154,8 @@ class Page(_Handler):
         if board_repos.is_board(row):
             if rest == "/joined/":
                 return joined.shell(self)
+            if rest == "/joined/task.json":
+                return joined.detail(self)
             if rest == "/joined/board.json":
                 return joined.reply(self, joined.snapshot())
             if rest.startswith("/joined/web/"):

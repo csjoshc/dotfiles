@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import urllib.parse
 from html import escape
 
 import runtime
@@ -54,3 +55,14 @@ def shell(handler: _Handler) -> None:
     handler.end_headers()
     handler.wfile.write(('<!doctype html><meta charset=utf-8><meta name=viewport content="width=device-width">'
                          f'<title>Joined board</title><main id="board-root"></main><script type=module src="web/{entry}"></script>').encode())
+
+
+def detail(handler: _Handler) -> None:
+    query = urllib.parse.parse_qs(urllib.parse.urlsplit(handler.path).query)
+    for key, _, data in board_repos.gather():
+        if [key] != query.get("repo") or data is None:
+            continue
+        for issue in data["issues"]:
+            if [issue["id"]] == query.get("bead"):
+                return reply(handler, {field: issue.get(field, "") for field in ("id", "title", "description", "status")})
+    handler._reject(404, "Task unavailable")
