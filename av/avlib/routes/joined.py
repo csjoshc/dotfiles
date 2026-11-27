@@ -32,7 +32,8 @@ def snapshot() -> dict:
             for issue in data["issues"]:
                 request = data.get("agents", {}).get(issue["id"], {}).get("request")
                 tasks.append({"repo": key, "id": issue["id"], "title": issue["title"],
-                              "pending": {"id": request["id"], "title": request["title"]} if request else None,
+                              "pending": {"id": request["id"], "title": request["title"], "shown": request.get("shown", ""),
+                                          "allow": request.get("allow", ""), "deny": request.get("deny", "")} if request else None,
                               "epic": epic(issue["id"], data.get("parents", {}), titles)})
     return {"repos": repos, "tasks": tasks}
 
@@ -84,3 +85,11 @@ def post_reply(body: dict) -> dict:
 
 def create(body: dict) -> dict:
     return act.create(project_for(body), body.get("title"), body.get("details"), body.get("harness"))
+
+
+def permission(body: dict) -> dict:
+    verb = body.get("verb")
+    if verb not in ("allow", "deny"):
+        raise ValueError("invalid permission response")
+    answer = act.step(project_for(body), verb, body.get("bead"), None, None, board_posts.board_changed, body.get("request"))
+    return {"done": answer.done, "said": answer.said}
