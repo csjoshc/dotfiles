@@ -24,6 +24,25 @@ function useView() {
   return [view, change];
 }
 
+function Drawer({uid, close}) {
+  const [result, setResult] = useState(null);
+  const dialog = React.useRef(null);
+  useEffect(() => {
+    dialog.current.showModal();
+    const slash = uid.indexOf("/");
+    const params = new URLSearchParams({repo: uid.slice(0, slash), bead: uid.slice(slash + 1)});
+    let active = true;
+    read("task.json?" + params).then(task => active && setResult(task))
+      .catch(() => active && setResult({title: "Task unavailable"}));
+    return () => { active = false; };
+  }, [uid]);
+  return <dialog ref={dialog} aria-labelledby="task-title" onCancel={e => { e.preventDefault(); close(); }}>
+    <h2 id="task-title">{result?.title || "Loading task…"}</h2>
+    <p>{result?.description}</p><p>{result?.status}</p>
+    <button autoFocus onClick={close}>Close</button>
+  </dialog>;
+}
+
 function Board() {
   const [board, setBoard] = useState(null);
   const [error, setError] = useState("");
@@ -37,6 +56,11 @@ function Board() {
   const repo = names.has(view.get("repo")) ? view.get("repo") : "";
   const grouped = view.get("group") === "epic";
   const visible = board.tasks.filter(task => !repo || task.repo === repo);
+  const uid = view.get("task");
+  function close() {
+    change("task", "");
+    requestAnimationFrame(() => document.getElementById("task-" + uid)?.focus());
+  }
   const groups = Map.groupBy(visible, task => grouped ? task.epic : "");
   return <><h1>Joined board</h1>
     <label>Repository <select value={repo} onChange={e => change("repo", e.target.value)}>
@@ -47,8 +71,9 @@ function Board() {
     {board.repos.filter(r => !r.available).map(r => <p key={r.key}>{r.name}: tracker unavailable</p>)}
     {Array.from(groups, ([epic, tasks]) => <section key={epic}>
       {grouped && <h2>{epic || "No epic"}</h2>}
-      <ul>{tasks.map(task => <li key={task.repo + "/" + task.id}>{names.get(task.repo)} · {task.title}</li>)}</ul>
+      <ul>{tasks.map(task => <li key={task.repo + "/" + task.id}><button id={"task-" + task.repo + "/" + task.id} onClick={() => change("task", task.repo + "/" + task.id)}>{names.get(task.repo)} · {task.title}</button></li>)}</ul>
     </section>)}
+    {uid && <Drawer key={uid} uid={uid} close={close}/>}
     {!visible.length && <p>No tasks</p>}
   </>;
 }
