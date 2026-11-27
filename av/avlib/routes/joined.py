@@ -8,7 +8,8 @@ from html import escape
 
 import runtime
 
-from avlib.routes import board_repos
+from avlib import act, board
+from avlib.routes import board_posts, board_repos
 from avlib.routes.common import _Handler
 
 
@@ -68,3 +69,10 @@ def detail(handler: _Handler) -> None:
             if [issue["id"]] == query.get("bead"):
                 return reply(handler, {field: issue.get(field, "") for field in ("id", "title", "description", "status")})
     handler._reject(404, "Task unavailable")
+
+
+def post_reply(body: dict) -> dict:
+    for project, key in board.registered().items():
+        if body.get("repo") == key:
+            return act.reply(project, body.get("bead"), body.get("text"), board_posts.board_changed)
+    raise ValueError("no such repo on this board")

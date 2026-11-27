@@ -26,6 +26,9 @@ function useView() {
 
 function Drawer({uid, close, request}) {
   const [result, setResult] = useState(null);
+  const [message, setMessage] = useState("");
+  const [notice, setNotice] = useState("");
+  const [sending, setSending] = useState(false);
   const dialog = React.useRef(null);
   useEffect(() => {
     dialog.current.showModal();
@@ -36,10 +39,26 @@ function Drawer({uid, close, request}) {
       .catch(() => active && setResult({title: "Task unavailable"}));
     return () => { active = false; };
   }, [uid]);
+  async function reply(event) {
+    event.preventDefault();
+    setSending(true);
+    try {
+      const slash = uid.indexOf("/");
+      const response = await fetch("reply", {method: "POST", headers: {"Content-Type": "application/json"},
+        body: JSON.stringify({repo: uid.slice(0, slash), bead: uid.slice(slash + 1), text: message})});
+      const answer = response.ok ? await response.json() : {done: false, said: await response.text()};
+      setNotice(answer.said);
+      if (answer.done) setMessage("");
+    } catch (error) { setNotice(error.message); }
+    finally { setSending(false); }
+  }
   return <dialog ref={dialog} aria-labelledby="task-title" onCancel={e => { e.preventDefault(); close(); }}>
     <h2 id="task-title">{result?.title || "Loading task…"}</h2>
     <p>{result?.description}</p><p>{result?.status}</p>
     {request && <p>Pending request: {request.title}</p>}
+    <form onSubmit={reply}><label>Reply <textarea required value={message} onChange={e => setMessage(e.target.value)}/></label>
+      <button disabled={sending} type="submit">Send reply</button></form>
+    <p role="status">{notice}</p>
     <button autoFocus onClick={close}>Close</button>
   </dialog>;
 }
