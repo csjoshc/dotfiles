@@ -29,6 +29,7 @@ function Drawer({uid, close, request}) {
   const [message, setMessage] = useState("");
   const [notice, setNotice] = useState("");
   const [changesUrl, setChangesUrl] = useState("");
+  const [confirmStop, setConfirmStop] = useState(false);
   const [sending, setSending] = useState(false);
   const dialog = React.useRef(null);
   useEffect(() => {
@@ -76,6 +77,18 @@ function Drawer({uid, close, request}) {
     } catch (error) { setNotice(error.message); }
     finally { setSending(false); }
   }
+  async function stop() {
+    setSending(true);
+    try {
+      const slash = uid.indexOf("/");
+      const response = await fetch("stop", {method: "POST", headers: {"Content-Type": "application/json"},
+        body: JSON.stringify({repo: uid.slice(0, slash), bead: uid.slice(slash + 1)})});
+      const answer = response.ok ? await response.json() : {said: await response.text()};
+      setNotice(answer.said);
+      setConfirmStop(false);
+    } catch (error) { setNotice(error.message); }
+    finally { setSending(false); }
+  }
   return <dialog ref={dialog} aria-labelledby="task-title" onCancel={e => { e.preventDefault(); close(); }}>
     <h2 id="task-title">{result?.title || "Loading task…"}</h2>
     <p>{result?.description}</p><p>{result?.status}</p>
@@ -83,6 +96,9 @@ function Drawer({uid, close, request}) {
       {request.allow && <button disabled={sending} onClick={() => permission("allow")}>Allow</button>}
       {request.deny && <button disabled={sending} onClick={() => permission("deny")}>Deny</button>}
     </section>}
+    <button disabled={sending} onClick={() => setConfirmStop(true)}>Stop agent</button>
+    {confirmStop && <div><p>Stop this task’s agent?</p><button disabled={sending} onClick={stop}>Confirm stop</button>
+      <button onClick={() => setConfirmStop(false)}>Keep running</button></div>}
     <button disabled={sending} onClick={changes}>View changes</button>
     {changesUrl && <a href={changesUrl} target="_blank" rel="noopener noreferrer">Open changes</a>}
     <form onSubmit={reply}><label>Reply <textarea required value={message} onChange={e => setMessage(e.target.value)}/></label>

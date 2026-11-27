@@ -97,3 +97,8 @@ def permission(body: dict) -> dict:
 
 def changes(body: dict) -> dict:
     return act.view_changes(project_for(body), body.get("bead"))
+
+
+def stop(body: dict) -> dict:
+    answer = act.step(project_for(body), "stop", body.get("bead"), None, None, board_posts.board_changed)
+    return {"done": answer.done, "said": answer.said}
