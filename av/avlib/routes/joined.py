@@ -71,8 +71,16 @@ def detail(handler: _Handler) -> None:
     handler._reject(404, "Task unavailable")
 
 
-def post_reply(body: dict) -> dict:
+def project_for(body: dict):
     for project, key in board.registered().items():
         if body.get("repo") == key:
-            return act.reply(project, body.get("bead"), body.get("text"), board_posts.board_changed)
+            return project
     raise ValueError("no such repo on this board")
+
+
+def post_reply(body: dict) -> dict:
+    return act.reply(project_for(body), body.get("bead"), body.get("text"), board_posts.board_changed)
+
+
+def create(body: dict) -> dict:
+    return act.create(project_for(body), body.get("title"), body.get("details"), body.get("harness"))

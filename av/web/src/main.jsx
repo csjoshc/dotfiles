@@ -66,6 +66,8 @@ function Drawer({uid, close, request}) {
 function Board() {
   const [board, setBoard] = useState(null);
   const [error, setError] = useState("");
+  const [createNotice, setCreateNotice] = useState("");
+  const [creating, setCreating] = useState(false);
   const [view, change] = useView();
   useEffect(() => {
     let generation = 0;
@@ -97,11 +99,31 @@ function Board() {
     requestAnimationFrame(() => document.getElementById("task-" + uid)?.focus());
   }
   const groups = Map.groupBy(visible, task => grouped ? task.epic : "");
+  async function createTask(event) {
+    event.preventDefault();
+    const form = event.currentTarget;
+    const fields = new FormData(form);
+    setCreating(true);
+    try {
+      const response = await fetch("create", {method: "POST", headers: {"Content-Type": "application/json"},
+        body: JSON.stringify({repo, title: fields.get("title"), details: fields.get("details")})});
+      const answer = response.ok ? await response.json() : {done: false, said: await response.text()};
+      setCreateNotice(answer.said);
+      if (answer.done) form.reset();
+    } catch (error) { setCreateNotice(error.message); }
+    finally { setCreating(false); }
+  }
   return <><h1>Joined board</h1>
     <label>Repository <select value={repo} onChange={e => change("repo", e.target.value)}>
       <option value="">All repositories</option>
       {board.repos.map(r => <option key={r.key} value={r.key}>{r.name}</option>)}
     </select></label>
+    {repo && <form onSubmit={createTask}>
+      <label>Title <input name="title" required/></label>
+      <label>Details <textarea name="details"/></label>
+      <button type="submit" disabled={creating}>Create task</button>
+      <p role="status">{createNotice}</p>
+    </form>}
     <label><input type="checkbox" checked={grouped} onChange={e => change("group", e.target.checked ? "epic" : "")}/>Group by epic</label>
     <button aria-pressed={attention} onClick={() => change("state", attention ? "" : "needs_you")}>Needs attention</button>
     <span role="status">{pending.length} pending {pending.length === 1 ? "request" : "requests"}</span>

@@ -215,7 +215,7 @@ class Page(_Handler):
             return
         signed, row = resolved
         rest = self._rest(signed)
-        if rest not in ("/request", "/joined/reply") and rest not in _POSTS:
+        if rest not in ("/request", "/joined/reply", "/joined/create") and rest not in _POSTS:
             return self._reject(404, "not found")
         # Before anything is read or run. A merge is not undone, and this is all that tells the Confirm
         # button of the shell's panel from a script of the framed page: see _from_its_shell.
@@ -224,10 +224,8 @@ class Page(_Handler):
         subject = deliver.thread_key(row)
         try:
             body = _body(self)
-            if rest == "/joined/reply" and board_repos.is_board(row):
-                result = joined.post_reply(body)
-            elif rest == "/joined/reply":
-                raise ValueError("only the joined board replies")
+            if rest in ("/joined/reply", "/joined/create"):
+                result = self._joined_post(row, rest, body)
             elif rest in _POSTS:
                 result = _POSTS[rest](row, body)
             elif "requests" in body:
@@ -240,6 +238,11 @@ class Page(_Handler):
             self.wfile.write(json.dumps(result).encode())
         except (KeyError, ValueError) as e:
             return self._reject(400, str(e))
+
+    def _joined_post(self, row: str, rest: str, body: dict) -> dict:
+        if not board_repos.is_board(row):
+            raise ValueError("only the joined board performs this action")
+        return joined.create(body) if rest == "/joined/create" else joined.post_reply(body)
 
     def _sse(self, signed: str, subject: str) -> None:
         self._uncount()
