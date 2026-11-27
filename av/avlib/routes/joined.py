@@ -93,3 +93,7 @@ def permission(body: dict) -> dict:
         raise ValueError("invalid permission response")
     answer = act.step(project_for(body), verb, body.get("bead"), None, None, board_posts.board_changed, body.get("request"))
     return {"done": answer.done, "said": answer.said}
+
+
+def changes(body: dict) -> dict:
+    return act.view_changes(project_for(body), body.get("bead"))
