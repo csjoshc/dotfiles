@@ -323,6 +323,27 @@ def test_an_interrupted_call_with_dependents_is_finished_by_the_same_command(roo
 
 
 @pytest.mark.pure
+def test_an_interrupted_call_with_dependents_in_any_plan_order(root, observed):
+    """An interrupted call wrote B though B's row precedes C, the ticket it waits on: on the rerun
+    B is still a member (its Depends-On reaches A through C), so it prints unchanged and gets the
+    mark the interrupt left out."""
+    # red-first: exempt pins plan-order behavior the original membership had; guards the regression
+    intent_column(root)
+    add_row(root, "C")
+    edit(ticket(root, "b"), "Depends-On: []", "Depends-On: [C]")
+    edit(ticket(root, "c"), "Depends-On: []", "Depends-On: [A]")
+    left_as(root, "b", "CANCELLED", Cancelled_At="2026-11-05T12:00:00+00:00",
+            Cancelled_Reason="depends on cancelled A")
+    lines = run(root, "A", "not needed", with_dependents=True).splitlines()
+    assert "A: CANCELLED (not needed)" in lines
+    assert "B: CANCELLED (unchanged)" in lines
+    assert "C: CANCELLED (depends on cancelled A)" in lines
+    dag = (root / hand_built.DAG).read_text()
+    row = next(line for line in dag.splitlines() if line.startswith("| B |"))
+    assert row.count("(cancelled ") == 1
+
+
+@pytest.mark.pure
 def test_a_matching_reason_without_the_dependency_takes_no_dependent(root, observed):
     """--reason is free text: C cancelled by hand with 'depends on cancelled A' but no Depends-On
     on A is not A's dependent, so B waiting on C is neither reached nor taken with A."""
