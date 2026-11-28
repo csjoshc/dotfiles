@@ -37,3 +37,23 @@ def test_two_confirmations_do_not_run_cancellation_twice(monkeypatch):
         else:
             raise AssertionError('The second confirmation must be refused')
     assert len(calls) == 1
+
+
+def test_cancellations_of_other_tasks_do_not_wait_for_each_other(monkeypatch):
+    projects = {'north': Path('/north'), 'south': Path('/south')}
+    south_began = Event()
+    monkeypatch.setattr(joined, 'project_for', lambda body: projects[body['repo']])
+    monkeypatch.setattr(act, 'cancel_plan', lambda project, bead: {})
+
+    def step(project, verb, bead, *args):
+        if project == projects['north']:
+            assert south_began.wait(5), 'the south cancellation waited for the north one'
+        else:
+            south_began.set()
+        return SimpleNamespace(done=True, said='Cancelled')
+
+    monkeypatch.setattr(act, 'step', step)
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        north = pool.submit(joined.cancel, {'repo': 'north', 'bead': 'task', 'plan': {}})
+        south = pool.submit(joined.cancel, {'repo': 'south', 'bead': 'task', 'plan': {}})
+        assert north.result()['done'] and south.result()['done']

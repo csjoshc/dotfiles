@@ -139,12 +139,16 @@ def cancel_plan(body: dict) -> dict:
     return act.cancel_plan(project_for(body), body.get("bead"))
 
 
-_CANCEL_LOCK = threading.Lock()
+# One lock a task, so a Cancel waiting on gh or git in one repo holds up no other task's.
+_CANCEL_LOCKS: dict[tuple[str, str], threading.Lock] = {}
+_MAKING = threading.Lock()  # held only while a task's lock is looked up or made
 
 
 def cancel(body: dict) -> dict:
     project = project_for(body)
-    with _CANCEL_LOCK:
+    with _MAKING:
+        lock = _CANCEL_LOCKS.setdefault((str(project), str(body.get("bead"))), threading.Lock())
+    with lock:
         if act.cancel_plan(project, body.get("bead")) != body.get("plan"):
             raise ValueError("Cancellation details changed; review them again")
         answer = act.step(project, "cancel", body.get("bead"), None, None, board_posts.board_changed)

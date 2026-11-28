@@ -26,6 +26,21 @@ def test_cancel_previews_effects_and_confirms_selected_task(joined_page, monkeyp
     assert calls == [(next(iter(data)), 'cancel', 'same')]
 
 
+def test_cancel_says_whether_the_worktree_is_removed_or_kept(joined_page, monkeypatch):
+    page, url, _ = joined_page
+    plan: dict = {'agent': False, 'pull': None, 'worktree': '/work/task', 'kept': [], 'branch': 'feature'}
+    monkeypatch.setattr(act, 'cancel_plan', lambda project, bead: dict(plan))
+    page('open', url + '/joined/')
+    page('find', 'role', 'button', 'click', '--name', 'north task')
+    page('wait', 'dialog')
+    page('find', 'role', 'button', 'click', '--name', 'Cancel task')
+    page('wait', '--text', 'Worktree /work/task will be removed.')
+    page('find', 'role', 'button', 'click', '--name', 'Keep task')
+    plan['kept'] = ['notes.txt']
+    page('find', 'role', 'button', 'click', '--name', 'Cancel task')
+    page('wait', '--text', 'Worktree /work/task will be kept: it holds uncommitted files:')
+
+
 def test_cancel_rejects_changed_preview(joined_page, monkeypatch):
     page, url, _ = joined_page
     plan: dict = {'agent': False, 'pull': None, 'worktree': '', 'kept': [], 'branch': ''}

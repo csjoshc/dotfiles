@@ -172,8 +172,8 @@ function Drawer({uid, close, request, actions}) {
     {cancelPlan && actions.includes("cancel") && <section aria-label="Cancellation effects">
       <p>{cancelPlan.agent ? "The running agent will be stopped." : "No running agent"}</p>
       {cancelPlan.pull && <p>Pull request #{cancelPlan.pull.number} will be closed.</p>}
-      {cancelPlan.worktree && <p>Worktree: {cancelPlan.worktree}</p>}
-      {cancelPlan.kept.length > 0 && <><p>Uncommitted files will be kept:</p><ul>
+      {cancelPlan.worktree && cancelPlan.kept.length === 0 && <p>Worktree {cancelPlan.worktree} will be removed.</p>}
+      {cancelPlan.kept.length > 0 && <><p>Worktree {cancelPlan.worktree} will be kept: it holds uncommitted files:</p><ul>
         {cancelPlan.kept.map(file => <li key={file}>{file}</li>)}
       </ul></>}
       {cancelPlan.branch && <p>Branch {cancelPlan.branch} will be kept.</p>}
