@@ -136,8 +136,9 @@ function usePasskey(task) {
     }, WATCH);
     return () => clearInterval(watch);
   }, [phase]);
-  // A dialog that closes takes its passkey window with it.
-  useEffect(() => () => held.current.win?.close(), []);
+  // A dialog that closes leaves its passkey window be: the window has no opener (see `open`), and
+  // Chrome refuses a close from a page that is not its opener, logging "Unsafe attempt to initiate
+  // navigation". The window closes itself once it has answered; the owner closes one left waiting.
   return {
     phase,
     /**

@@ -411,3 +411,33 @@ def test_large_text_cuts_nothing(board_at):
     )
     assert cut == [], f"text cut off at 150%: {cut}"
     assert not _page_scrolls_sideways(page)
+
+
+def test_a_window_made_narrow_and_wide_again_keeps_the_board_s_folded_panel(board_at):
+    """The board serves av's panel folded. A window dragged to 375 px and back to 1280, with nothing
+    pressed, leaves it folded, and the Done column ends inside the window."""
+    page, _ = board_at()
+    page("set", "viewport", "1280", "800")
+    _loaded(page, _tasks())
+    expanded = "document.querySelector('#av-fold').getAttribute('aria-expanded')"
+    assert _js(page, expanded) == "false"
+    page("set", "viewport", "375", "812")
+    wait_for(lambda: _viewport_w(page) == 375, "the window to be narrow")
+    page("set", "viewport", "1280", "800")
+    wait_for(lambda: _viewport_w(page) == 1280, "the window to be wide again")
+    assert _js(page, expanded) == "false"
+    done = _measured(page, '.col[data-col="done"]')
+    assert done["right"] <= _viewport_w(page) + 1, done
+
+
+def test_the_selection_bar_stays_in_the_board_beside_the_drawer(board_at):
+    """With a task selected and its drawer open at 1280 px, the selection bar stands inside the
+    board's own view: over neither the drawer's sections nor the refused presses under the board."""
+    page, seed = board_at()
+    page("set", "viewport", "1280", "800")
+    _loaded(page, _tasks())
+    _open(page, _view(seed, "ready")["short"])
+    wait_for(lambda: _in_page(page, "selection-bar"), "the selection bar")
+    bar, view = _measured(page, "#selection-bar"), _measured(page, ".board-view")
+    inside = view["left"] <= bar["left"] and bar["right"] <= view["right"] and view["top"] <= bar["top"] and bar["bottom"] <= view["bottom"]
+    assert inside, (bar, view)

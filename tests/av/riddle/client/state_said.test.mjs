@@ -36,6 +36,10 @@ describe("what the status line says", () => {
     assert.deepEqual(after(twice, { type: "say", status: "Could not copy." }).saidAt, 3);
   });
 
+  it("gives way to a Send, whose outcome is the newer one", () => {
+    assert.equal(after({ status: "Copied.", saidAt: 1, drafts: [chat(1)] }, { type: "sending" }).status, "");
+  });
+
   it("is counted for a turn that was filed, the second of two alike too", () => {
     const sent = { type: "sent", gen: 0, thoughts: [], rev: "", ids: [chat(1).id], agentConnected: true };
     const first = after({ drafts: [chat(1)], sending: true }, sent);
