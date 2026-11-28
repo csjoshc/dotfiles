@@ -32,7 +32,8 @@ BACKLOG = 64
 # The events a page is sent. Its client (client/shell.js) listens for each by name, and
 # tests/av/contract_test.py holds the two lists equal. The board page's client listens for
 # views.EVENTS instead: publish takes them too, and no other name.
-EVENTS = ("thread", "doc", "reload", "thoughts")
+# "thoughts" joins when the client that listens for it lands with the React board's pages.
+EVENTS = ("thread", "doc", "reload")
 
 
 def publish(signed: str, event: str, data: dict[str, Any]) -> None:
