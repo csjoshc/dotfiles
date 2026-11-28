@@ -1,0 +1,174 @@
+/* The attention panel: the popover the header's tool opens over the board, listing each shown
+   repo's findings — what is wrong, the fix that puts it right and the command to copy — and naming
+   a repo whose tracker could not be read. Colours come from the palette and sizes from the scale,
+   as the rest of the board's do; it takes no z-index, the header's portal rule already lifts the
+   popups over the sticky bar. */
+
+.attention {
+  box-sizing: border-box;
+  width: min(26rem, calc(100vw - 2 * var(--space-4)));
+  max-height: min(30rem, calc(100vh - 3 * var(--space-4)));
+  overflow-y: auto;
+  padding: var(--space-2) var(--space-3);
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius-2);
+  background: var(--bg-raised);
+  color: var(--fg);
+  font-size: var(--type-body);
+  line-height: var(--line-body);
+}
+
+.attention-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: var(--space-2);
+}
+.attention-title {
+  margin: 0;
+  font-size: var(--type-title);
+  line-height: var(--line-tight);
+}
+.attention-empty {
+  margin: var(--space-2) 0 0;
+  color: var(--fg-soft);
+}
+
+/* One repo's share of the panel: its name, then a row a finding. */
+.attention-repo {
+  margin-top: var(--space-2);
+}
+.attention-name {
+  margin: 0;
+  color: var(--fg-soft);
+  font-size: var(--type-small);
+  font-weight: 600;
+}
+.attention-list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+/* A finding: the task it is about, the sentence the sweep wrote, and the press or copy that puts
+   it right — wrapped rather than squeezed. */
+.attention-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: var(--space-1) var(--space-2);
+  padding: var(--space-2) 0;
+  border-top: 1px solid var(--line);
+}
+.attention-what {
+  flex: 1 1 14rem;
+  overflow-wrap: anywhere;
+}
+.attention-side {
+  margin-left: auto;
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+}
+
+/* The finding's task reads like a card's id and title; a press opens its drawer. */
+.attention-task {
+  display: inline-flex;
+  align-items: baseline;
+  gap: var(--space-1);
+  max-width: 100%;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--fg);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.attention-task:hover .attention-task-title {
+  text-decoration: underline;
+}
+/* --bg, not --bg-hi, behind the id: the accent ink on --bg-hi is 3.9:1 in the light theme, under
+   the 4.5:1 small text needs. */
+.attention-id {
+  padding: 0 var(--space-1);
+  border-radius: var(--radius-1);
+  background: var(--bg);
+  overflow-wrap: anywhere;
+  font-family: ui-monospace, monospace;
+}
+.attention-task-title {
+  overflow-wrap: anywhere;
+}
+
+/* The fix, and the copy of the command beside it — the shared .av-button carries the chrome; these
+   keep only what is the panel's own. */
+.attention-fix:hover,
+.attention-copy:hover {
+  border-color: var(--accent);
+}
+.attention-copy {
+  display: inline-flex;
+}
+.attention-copy[data-copied] {
+  color: var(--accent);
+  border-color: var(--accent);
+}
+/* What the copy says happened, and — when the write was denied — the command itself, one press to
+   select it whole. */
+.attention-copy-said {
+  font-size: var(--type-small);
+  color: var(--fg-soft);
+}
+.attention-command {
+  flex-basis: 100%;
+  padding: var(--space-1);
+  background: var(--bg);
+  border-radius: var(--radius-1);
+  font-family: ui-monospace, monospace;
+  overflow-wrap: anywhere;
+  user-select: all;
+}
+.attention-tip {
+  overflow-wrap: anywhere;
+}
+.attention-icon {
+  width: 1rem;
+  height: 1rem;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.4;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.attention-close {
+  padding: var(--space-1) var(--space-2);
+  border: 1px solid transparent;
+  border-radius: var(--radius-1);
+  background: none;
+  color: var(--fg-soft);
+  font: inherit;
+  font-size: var(--type-title);
+  line-height: var(--line-tight);
+  cursor: pointer;
+}
+.attention-close:hover {
+  background: var(--bg-hi);
+  color: var(--fg);
+}
+
+/* A finding that takes a decision gets no press; a refused fix keeps the server's sentence. */
+.attention-decision {
+  color: var(--fg-soft);
+  font-size: var(--type-small);
+}
+.attention-refusal {
+  flex-basis: 100%;
+  color: var(--err);
+  font-size: var(--type-small);
+}
+
+.attention button:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}

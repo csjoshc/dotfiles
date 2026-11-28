@@ -9,10 +9,10 @@ import threading
 import urllib.parse
 from argparse import Namespace
 from http.server import BaseHTTPRequestHandler, HTTPServer
-from typing import Any
 
 import pytest
 from avlib import core, registry
+from cli_support import PAGE_URL, record_browser
 from server_support import own_host, page
 
 import av
@@ -230,42 +230,6 @@ def test_devin_spawn_is_tied_to_its_harness_process(monkeypatch):
     assert av.session_env() == {"harness": "devin", "session_id": None, "rex_block": None, "pid": 4242}
 
 
-PAGE_URL = "http://127.0.0.1:7531/p/abc.def/"
-
-
-def record_browser(monkeypatch, opened):
-    def open_url(url):
-        opened.append(url)
-        return True
-
-    monkeypatch.setattr(av, "open_url", open_url)
-
-
-@pytest.fixture()
-def surfaces(monkeypatch, tmp_path):
-    """Run `av doc` / `av page` beside plan.md and report.html, with every outside effect recorded: (run, record)."""
-    record: dict[str, Any] = {"started": [], "bound": [], "browser": []}
-    monkeypatch.setattr(av, "ensure", lambda: record["started"].append("server"))
-    # An exec would replace the test process, and the pure guard in conftest.py does not see one.
-    monkeypatch.setattr(av.os, "execvp", lambda program, argv: pytest.fail(f"exec of {program}"))
-
-    def show(path, agent):
-        record["bound"].append(str(path))
-        return {"url": PAGE_URL, "id": "abc.def", "agent": None}
-
-    monkeypatch.setattr(av, "show", show)
-    record_browser(monkeypatch, record["browser"])
-    (tmp_path / "plan.md").write_text("# plan\n")
-    (tmp_path / "report.html").write_text("<h1>report</h1>")
-    monkeypatch.chdir(tmp_path)
-
-    def cli(*argv):
-        monkeypatch.setattr("sys.argv", ["av", *argv])
-        av.main()
-
-    return cli, record, tmp_path
-
-
 def test_doc_prints_the_page_url_and_opens_the_browser(surfaces, capsys):
     cli, record, tmp = surfaces
     cli("doc", "plan.md")
@@ -477,9 +441,5 @@ def test_board_all_writes_the_hub_and_opens_it(surfaces, monkeypatch, capsys):
     assert record == {"started": ["server"], "bound": [str(hub)], "browser": [PAGE_URL]}
     shown = capsys.readouterr()
     assert shown.out == PAGE_URL + "\n" and str(hub) in shown.err
-    html = hub.read_text()
-    # Each repo is read with its own bd, and linked by the page its board is already open under.
-    assert {project for project, _ in read} == set(projects)
-    for project in projects:
-        signed = core.sign(f"id-{project.name}")
-        assert f'href="http://id-{project.name}.localhost:{core.page_port()}/p/{signed}/"' in html
+    # The hub's file is the one board's subject alone: no repo is read to write it, as the client reads them.
+    assert read == [] and hub.read_text() == av.board.repos.RECORD

@@ -12,18 +12,16 @@ import json
 import re
 from collections.abc import Callable
 
-from avlib import acp, sweep
-from avlib import runs as _runs_mod
+from avlib import acp, runs, sweep
 from avlib.board import plans, reviews
-from avlib.board.paths import _INDEX, month_page_name
 
 _META = ("description", "notes", "design", "acceptance_criteria")
 _LIVE = sweep.LIVE
 # The run record's keys and its hand-off marker stay the board's names for them, bound to the ones
 # `avlib.runs` declares so its callers and tests keep one spelling. A bead has a run when its branch
 # is set; a harness may be set before one, to choose the task's harness.
-RUN_KEYS = _runs_mod.RUN_KEYS
-TERMINAL = _runs_mod.TERMINAL
+RUN_KEYS = runs.RUN_KEYS
+TERMINAL = runs.TERMINAL
 DEFAULT_HARNESS = "codex"
 # The header's New task button: its verb, and the word it holds where a task's button holds its bead. A New task
 # names no task, but the shell takes a press only with a bead (capture.js bridgeMessage), and finds the button
@@ -40,22 +38,22 @@ def run_record(i: dict) -> dict | None:
     """The run record in a bead's metadata, read as `avlib.runs` reads it: its keys that are set, each
     held as the text it was written as, and its marks. None when it has no branch: then the task was
     never started from the board."""
-    run = _runs_mod.read(i)
+    run = runs.read(i)
     if run is None:
         return None
     fields = {key: text for key in RUN_KEYS if (text := getattr(run, key.removeprefix("av_")))}
-    return fields | _runs_mod.marks(i)
+    return fields | runs.marks(i)
 
 
 def handed(i: dict) -> bool:
     """Whether the task's conversation was handed to a terminal (`TERMINAL`) and not taken back."""
-    return bool(_runs_mod.marker(i))
+    return bool(runs.marker(i))
 
 
 def harness(i: dict) -> str:
     """The harness that runs this task: the one its metadata names, else the default."""
     meta = i.get("metadata")
-    named = meta.get(_runs_mod.HARNESS) if isinstance(meta, dict) else None
+    named = meta.get(runs.HARNESS) if isinstance(meta, dict) else None
     return named if isinstance(named, str) and named else DEFAULT_HARNESS
 
 
@@ -165,7 +163,7 @@ def task_state(i: dict, data: dict) -> str:
     if bead in data["runs"]:
         # A drive's run counts only while its bead is in progress: its own agent holds it, whatever the
         # server's table says. On a bead it let go, the record is ignored and the status decides.
-        if data["runs"][bead].get(_runs_mod.DRIVER) == _runs_mod.TODO_DRIVE:
+        if data["runs"][bead].get(runs.DRIVER) == runs.TODO_DRIVE:
             if status == "in_progress":
                 return "working"
         else:
@@ -195,7 +193,7 @@ OFFERS: tuple[Callable[[dict, dict, str, tuple[str, ...]], tuple[str, ...]], ...
 def label(i: dict, data: dict, name: str) -> str:
     """What a task's chip says: its state's word, with what it waits on, who holds it, what its agent
     is doing, why the agent failed, or that a merge left a Stopped task behind main (the run's mark
-    `_runs_mod.BEHIND`). The built-in rules speak first; when none did, each rule of
+    `runs.BEHIND`). The built-in rules speak first; when none did, each rule of
     `LABELS` is asked in order and the first words one answers are said."""
     for rule in (_builtin_label, *LABELS):
         if said := rule(i, data, name):
@@ -215,7 +213,7 @@ def _builtin_label(i: dict, data: dict, name: str) -> str:
         return f"Held by {i.get('assignee') or 'someone'}"
     if name == "stopped" and handed(i):
         return "Handed to a terminal"
-    if name == "stopped" and (data["runs"].get(i["id"]) or {}).get(_runs_mod.BEHIND):
+    if name == "stopped" and (data["runs"].get(i["id"]) or {}).get(runs.BEHIND):
         return "Stopped, behind main"
     if name == "working" and agent.get("detail"):
         return f"Working: {agent['detail']}"
@@ -341,7 +339,7 @@ def no_terminal(i: dict, data: dict) -> str:
     """"" when Copy attach command can hand this task's conversation to a terminal, else why not: the task's
     harness has no command that continues a conversation in one. The board shows the button disabled with it,
     and the server refuses a press with it."""
-    name = (data["runs"].get(i["id"]) or {}).get(_runs_mod.HARNESS) or harness(i)
+    name = (data["runs"].get(i["id"]) or {}).get(runs.HARNESS) or harness(i)
     row = acp.HARNESSES.get(name)
     return "" if row and row.resume else f"{name} has no command that continues this conversation in a terminal"
 
@@ -419,68 +417,3 @@ def progress(i: dict, data: dict) -> tuple[int, int] | None:
         return sum(k.get("status") not in _LIVE for k in kids), len(kids)
     boxes = [m for k in _META for m in _CHECK.findall(i.get(k) or "")]
     return (sum(b != " " for b in boxes), len(boxes)) if boxes else None
-
-
-# Temporary: the names the HTML board stack (view, panel, parts, live) still reads, until it retires
-# in the wiring step. run_record/request_of/PRIMARY are this file's own names under their old ones.
-_run_of = run_record
-_request = request_of
-_PRIMARY = PRIMARY
-
-
-def _month(i: dict) -> str:
-    """The month a task closed in, as "2026-11": by its close time, or its last move when bd kept none."""
-    stamp = (i.get("closed_at") or i.get("updated_at") or "")[:7]
-    return stamp if re.fullmatch(r"\d{4}-\d{2}", stamp) else "undated"
-
-
-def homes(data: dict) -> dict[str, str]:
-    """bead -> the file that lists it, for a link from another page: the board for what its views hold,
-    else the page of the month the task closed in."""
-    out = {bead: _INDEX for _, _, ids in runs(data) for bead in ids}
-    for month, shut in months(data).items():
-        for i in shut:
-            out.setdefault(i["id"], month_page_name(month))
-    return out
-
-
-def months(data: dict) -> dict[str, list[dict]]:
-    """What is closed, by the month it closed in, the latest month and the last closed first. Each month
-    is a page beside the board (`month_page_name`), so a task the Done view leaves out is still listed.
-    Empty while that view lists all that is closed: no page is needed then."""
-    shut = _closed(data)
-    out: dict[str, list[dict]] = {}
-    for i in shut if len(shut) > DONE_SHOWN else []:
-        out.setdefault(_month(i), []).append(i)
-    return out
-
-
-def runs(data: dict) -> list[tuple[str, str, set[str]]]:
-    """The views of the board as (id, title, issue ids). `all` holds what is live and what touches it;
-    `attention` is there when the sweep found something, and holds the tasks it found it on; each parent that is still live gets a view of its own with everything under it, done or not; `done`
-    is the last of what was closed, so a finished task leaves the other views and is still found.
-    With nothing live, `all` holds everything; once that is more than `done` lists, `done` stands in its place."""
-    by_id = {i["id"]: i for i in data["issues"]}
-    live = {i for i, x in by_id.items() if x.get("status") in _LIVE}
-    touching = {n for a, b, _ in data["edges"] if a in live or b in live for n in (a, b)}
-    done = ("done", "Done", {i["id"] for i in _closed(data)[:DONE_SHOWN]})
-    attention = [("attention", "Needs attention", {f["bead"] for f in data["findings"] if f["bead"]})] if data["findings"] else []
-    if not live and len(by_id) > DONE_SHOWN:
-        # One list of every task the tracker ever closed grows without end: the board opens on the last closed.
-        return [done, *attention]
-    out = [("all", "All tasks", (live | touching) or set(by_id)), *attention]
-    under: dict[str, set[str]] = {}
-    for child in data["parents"]:
-        top, seen = child, {child}
-        while (up := data["parents"].get(top)) and up not in seen:
-            top = up
-            seen.add(up)
-        under.setdefault(top, {top}).add(child)
-    for top in sorted(under, key=lambda t: _key(data)(by_id[t])):
-        if top in live:
-            out.append((top, by_id[top].get("title") or top, under[top]))
-    if live and len(live) < len(by_id):
-        out.append(done)
-    return out
-
-

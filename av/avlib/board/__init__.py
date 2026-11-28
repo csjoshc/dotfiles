@@ -25,7 +25,6 @@ from __future__ import annotations
 
 from avlib.board.inputs import archive_path, collect, export, history, landed, spec_files, tracked_pulls
 from avlib.board.live import IDLE, POLL, attended, ensure_watcher, refresh, watch, watch_running
-from avlib.board.panel import ONLY_ALWAYS
 from avlib.board.paths import (
     hub_path,
     is_hub,
@@ -52,22 +51,17 @@ from avlib.board.state import (
     actions,
     handed,
     harness,
-    homes,
     label,
     layers,
-    months,
     no_terminal,
     ordered,
     progress,
-    request_of,
     run_record,
-    runs,
     shape,
     state_word,
     tabs,
     task_state,
 )
-from avlib.board.view import hub, page, spec_page
 
 # Re-exported: what the modules of this package define that other code reads as `board.<name>`.
 __all__ = [
@@ -100,15 +94,6 @@ __all__ = [
     "layers",
     "lock_path",
     "no_terminal",
-    "ONLY_ALWAYS",
-    "hub",
-    "page",
-    "spec_page",
-    "homes",
-    "months",
-    "runs",
-    "request_of",
-    "PRIMARY",
     "ordered",
     "page_path",
     "plan_of",

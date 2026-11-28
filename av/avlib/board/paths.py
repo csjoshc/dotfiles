@@ -5,7 +5,6 @@ and the hub. It says where each is and whether a file is one, and imports no oth
 from __future__ import annotations
 
 import os
-import re
 from pathlib import Path
 
 from avlib import core
@@ -67,15 +66,3 @@ def is_hub(path: Path) -> bool:
         return path.samefile(hub_path())
     except OSError:  # one of the two is gone: it is no page of av's then
         return False
-
-
-# Temporary: kept for the HTML board (view/panel) until it retires in the wiring step.
-_DIR = DIR
-
-
-def spec_page_name(spec: str) -> str:
-    return "spec-" + re.sub(r"[^A-Za-z0-9]+", "-", spec.rsplit(".", 1)[0]).strip("-") + ".html"
-
-
-def month_page_name(month: str) -> str:
-    return f"done-{month}.html"

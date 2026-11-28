@@ -148,9 +148,6 @@ _CALLS: dict[str, Callable[[str], list[str]]] = {
 ACTIONS = ("start", "trust_start", "stop", "resume", "try_again", "allow", "deny", "cancel", "reopen", "terminal", "review")
 
 # The most characters a step's bead and the permission request of an Allow or a Deny may hold: the
-CLIENT = {"verbs": [*_CALLS, *ACTIONS], "caps": {"verb": 16, "bead": 200, "detail": 2048, "request": 200}}
-# Temporary: the HTML board's shell names its caps table, until it retires with the new routes.
-
 # caps a board's shell cut a press to, kept where every post is checked. A longer one is refused
 # before the tracker is read. A verb needs none: only a verb of the table is taken.
 _BEAD_CAP = 200

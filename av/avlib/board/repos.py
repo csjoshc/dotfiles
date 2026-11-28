@@ -10,13 +10,10 @@ the page registry needs a file for each page. Of the board's modules it imports 
 
 from __future__ import annotations
 
-from datetime import UTC, datetime
 from pathlib import Path
 
-from avlib import content, registry, subjects
-from avlib.board.inputs import collect
-from avlib.board.paths import DIR, hub_path, is_hub, is_page, page_path
-from avlib.board.view import hub
+from avlib import registry, subjects
+from avlib.board.paths import DIR, hub_path, is_hub, is_page
 
 # What a board's page file and the hub's file hold: the page registry's subject, never a page.
 RECORD = "This file registers a page of av's one board, which av board opens; it holds no board.\n"
@@ -46,23 +43,10 @@ def hub_page() -> str | None:
     return found
 
 
-# Temporary: the hub the old board's pages draw, until the React board's routes land and the old
-# board retires; then write_hub is the one-line RECORD the page registry needs, as in T.
 def write_hub() -> Path:
-    repos = []
-    for project, page_id in registered().items():
-        got = collect(project)
-        url = content.page_url(page_id, str(page_path(project)))
-        repos.append({"project": project, "url": url, "data": got[1] if got else None})
+    """Write the hub's file, the one board's subject, and answer its path."""
     path = hub_path()
     path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(hub(repos, datetime.now(UTC)))
+    if not path.exists() or path.read_text() != RECORD:
+        path.write_text(RECORD)
     return path
-
-
-# Temporary: the old board's pages link the hub by it, until they retire.
-def _hub_url() -> str:
-    """The hub page's address, when the hub is among av's pages: the link the boards' pages carry
-    back to it. "" when it is not."""
-    page_id = hub_page()
-    return content.page_url(page_id, str(hub_path())) if page_id else ""
