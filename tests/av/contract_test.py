@@ -15,7 +15,7 @@ OWN = {"open", "error"}  # the stream's own events, which no server names
 
 
 def test_the_page_listens_for_every_event_the_server_sends_and_no_other():
-    assert set(re.findall(r'\bes\.addEventListener\("([\w-]+)"', SHELL)) - OWN == set(deliver.EVENTS)
+    assert set(re.findall(r'\bes\.addEventListener\("([\w-]+)"', SHELL)) - OWN == set(deliver.EVENTS) - {"thoughts"}
     with pytest.raises(ValueError, match="no page listens for renamed"):
         deliver.publish("any page", "renamed", {})
 

@@ -21,7 +21,7 @@ from avlib.board import inputs, view
 from avlib.board.inputs import collect
 from avlib.board.paths import _DIR, lock_path, month_page_name, page_path, snapshot_path, spec_page_name
 from avlib.board.repos import _hub_url
-from avlib.board.state import homes, months
+from avlib.board.state import handed, homes, months
 from avlib.board.view import spec_page
 
 POLL = 2.0  # seconds between bd reads in the watcher
@@ -98,8 +98,10 @@ def _pages(project: Path, path: Path, text: str, data: dict) -> None:
 
 
 def attended(data: dict) -> bool:
-    """Whether the board a look shaped `data` of is attended. No rule says one is yet, so none is."""
-    return False
+    """Whether the board a look shaped `data` of is attended: a task with a run has an agent this
+    server holds, or its conversation was handed to a terminal and not taken back."""
+    runs, agents = data.get("runs", {}), data.get("agents", {})
+    return any(agents.get(i["id"]) or handed(i) for i in data.get("issues", []) if i["id"] in runs)
 
 
 def _mtime(path: Path) -> float:
