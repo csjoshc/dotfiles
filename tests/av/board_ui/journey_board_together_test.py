@@ -11,7 +11,6 @@ import http.client
 import json
 import shutil
 import threading
-import time
 from collections import Counter
 from pathlib import Path
 from types import SimpleNamespace
@@ -19,13 +18,13 @@ from types import SimpleNamespace
 import pytest
 from avlib import acp, act, board, core, passkey, pulls, views
 from avlib.board import joined, stream
-from avlib.routes import board_api, shell
+from avlib.routes import shell
+from board_waits import armed
 from browser_support import make_fixtures, wait_for
 from fake_acp import FakeAgent
 
-GUARD = 0.6
 HEAD = "5f2c1e0d9b8a7c6d5e4f3a2b1c0d9e8f7a6b5c4d"
-COLUMNS = board_api.rules()["columns"]
+COLUMNS = ("todo", "working", "needs_you", "in_review", "done")
 WINDOWS = (
     "window.opened = []; window.open = (address) => { const win = { address, closed: false,"
     " focus() {}, close() { this.closed = true; } }; window.opened.push(win); return win; }; 1"
@@ -194,11 +193,6 @@ def _merges(seed) -> list[list[str]]:
     return [argv for argv in seed.host.ran if argv[:3] == ["gh", "pr", "merge"]]
 
 
-def _read(page, element_id: str) -> None:
-    wait_for(lambda: _in_page(page, element_id), f"{element_id} to be offered")
-    time.sleep(GUARD + 0.2)
-
-
 def _use_passkey(page) -> None:
     address = wait_for(
         lambda: (_js(page, "window.opened.map((win) => win.address)") or [""])[-1],
@@ -209,7 +203,12 @@ def _use_passkey(page) -> None:
     assert len(ticket) == 43, address
     body = json.dumps(make_fixtures.assertion(ticket, origin=f"http://{host}")).encode()
     conn = http.client.HTTPConnection(core.HOST, core.page_port(), timeout=5)
-    headers = {"Host": host, "Content-Type": "application/json", "Origin": f"http://{host}", "Sec-Fetch-Site": "same-origin"}
+    headers = {
+        "Host": host,
+        "Content-Type": "application/json",
+        "Origin": f"http://{host}",
+        "Sec-Fetch-Site": "same-origin",
+    }
     conn.request("POST", f"/passkey/{ticket}", body, headers)
     assert conn.getresponse().status == 200
     conn.close()
@@ -266,7 +265,7 @@ def _waits(fake, process, gate: threading.Event) -> bool:
 
 
 def _git(host, calls: list[list[str]]):
-    """act.press.call for the journey: the worktree a review makes and removes is a real directory;
+    """act.press._run for the journey: the worktree a review makes and removes is a real directory;
     every other call is answered as the seed's host answers it (as review_test.py's `_git`)."""
 
     def ran(cwd: Path, argv: list[str], timeout: float) -> tuple[int, str]:
@@ -287,8 +286,13 @@ def _git(host, calls: list[list[str]]):
 TITLE_A = "SHIP the whole board together"
 TITLE_B = "PLAN the rollout beside it"
 COMMAND = "pytest tests/board -q"
-PULL = {"number": 41, "state": "OPEN", "isDraft": False, "title": "The whole board together",
-        "url": "https://github.com/north/app/pull/41"}
+PULL = {
+    "number": 41,
+    "state": "OPEN",
+    "isDraft": False,
+    "title": "The whole board together",
+    "url": "https://github.com/north/app/pull/41",
+}
 
 
 def _works_then_opens(gates: dict, host, bead: str):
@@ -313,10 +317,16 @@ def _plans(gate: threading.Event):
     """The second task's one turn: it works, held, until the test lets it end."""
 
     def turn(fake, process) -> str:
-        fake.update(process, {"sessionUpdate": "agent_message_chunk", "content": {"type": "text", "text": "Planning the rollout."}})
+        fake.update(
+            process,
+            {"sessionUpdate": "agent_message_chunk", "content": {"type": "text", "text": "Planning the rollout."}},
+        )
         if not _waits(fake, process, gate):
             return "cancelled"
-        fake.update(process, {"sessionUpdate": "agent_message_chunk", "content": {"type": "text", "text": "The plan is written."}})
+        fake.update(
+            process,
+            {"sessionUpdate": "agent_message_chunk", "content": {"type": "text", "text": "The plan is written."}},
+        )
         return "end_turn"
 
     return turn
@@ -330,7 +340,9 @@ def test_two_tasks_cross_the_board_together(board_at, seeded, posts, page, monke
 
     gates = {name: threading.Event() for name in ("opens a pull request", "plan ends")}
     bead_a = repo.tracker.bd.create(TITLE_A)
-    seed.agents[bead_a] = FakeAgent(session=f"sess-{bead_a}", turns={"SHIP": _works_then_opens(gates, seed.host, bead_a)})
+    seed.agents[bead_a] = FakeAgent(
+        session=f"sess-{bead_a}", turns={"SHIP": _works_then_opens(gates, seed.host, bead_a)}
+    )
     bead_b = repo.tracker.bd.create(TITLE_B)
     seed.agents[bead_b] = FakeAgent(session=f"sess-{bead_b}", turns={"PLAN": _plans(gates["plan ends"])})
     board.refresh(repo.project)
@@ -390,7 +402,7 @@ def test_two_tasks_cross_the_board_together(board_at, seeded, posts, page, monke
         # Request review makes the reviewer a worktree and a fake of its own (`review-<bead>`). Its
         # turn holds until released, so the board's "reviewing" can be read while it runs.
         calls: list[list[str]] = []
-        monkeypatch.setattr(act.press, "call", _git(seed.host, calls))
+        monkeypatch.setattr(act.press, "_run", _git(seed.host, calls))
         reviewer = FakeAgent(session=f"sess-review-{bead_a}", turns={"Review": lambda fake, process: fake.held()})
         seed.agents[f"review-{bead_a}"] = reviewer
         wait_for(lambda: _in_page(page, f"{drawer_a}-action-review"), "Request review to be offered")
@@ -416,7 +428,7 @@ def test_two_tasks_cross_the_board_together(board_at, seeded, posts, page, monke
     with subtests.test("it is merged"):
         wait_for(lambda: _in_page(page, f"{drawer_a}-action-merge"), "Merge to be offered")
         page("click", f"#{drawer_a}-action-merge")
-        _read(page, "confirm-merge-go")
+        armed(page, "confirm-merge-go")
         page("click", "#confirm-merge-go")
         _use_passkey(page)
         _moves(page, view_a["short"], "done", "done")

@@ -11,7 +11,6 @@ runtime's packages or the file skips.
 
 import http.client
 import json
-import time
 from collections import Counter
 from types import SimpleNamespace
 
@@ -19,9 +18,9 @@ import pytest
 from avlib import acp, act, core, passkey, pulls, views
 from avlib.board import joined, stream
 from avlib.routes import shell
+from board_waits import armed
 from browser_support import make_fixtures, wait_for
 
-GUARD = 0.6
 HEAD = "5f2c1e0d9b8a7c6d5e4f3a2b1c0d9e8f7a6b5c4d"
 # A stand-in for the browser's Notification API, registered as a page init script so it is in place
 # before the board's own scripts run: a recorder whose permission is granted.
@@ -175,8 +174,14 @@ def _needs_you(view: dict, line: str) -> dict:
     """What a Needs you view with a reply as its first action carries, from a working one's own."""
     reply = next(each for each in view["actions"] if each["verb"] == "reply")
     others = [each | {"primary": False} for each in view["actions"] if each["verb"] != "reply"]
-    return {"state": "needs_you", "column": "needs_you", "label": "Needs you", "line": line,
-            "primary": "reply", "actions": [reply | {"primary": True}, *others]}
+    return {
+        "state": "needs_you",
+        "column": "needs_you",
+        "label": "Needs you",
+        "line": line,
+        "primary": "reply",
+        "actions": [reply | {"primary": True}, *others],
+    }
 
 
 def _alert_after(page, uid: str, working: dict) -> None:
@@ -255,8 +260,16 @@ def test_an_auto_continued_turn_raises_no_alert(board_at, seeded, page, tmp_path
     began = _count(page)
     _feed(page, view["uid"], **_needs_you(view, "The agent ended its turn."))
     wait_for(lambda: _card(page, view["short"]) == ("needs_you", "needs_you"), "the turn's end on the card")
-    _feed(page, view["uid"], state="working", column="working", label="Working", line=view["line"],
-          primary=view["primary"], actions=view["actions"])
+    _feed(
+        page,
+        view["uid"],
+        state="working",
+        column="working",
+        label="Working",
+        line=view["line"],
+        primary=view["primary"],
+        actions=view["actions"],
+    )
     wait_for(lambda: _card(page, view["short"]) == ("working", "working"), "the card back in Working")
     assert _count(page) == began
     later = _view(seed.task("ready"))
@@ -285,11 +298,24 @@ def test_a_failure_kept_over_a_restart_offers_try_again(board_at, seeded):
     short = working["short"]
     page = _board(board_at)
     cause = "the agent's process ended when av restarted"
-    _feed(page, working["uid"], state="failed", column="needs_you", label=f"Failed: {cause}", line=cause,
-          primary="try_again", actions=failed["actions"])
+    _feed(
+        page,
+        working["uid"],
+        state="failed",
+        column="needs_you",
+        label=f"Failed: {cause}",
+        line=cause,
+        primary="try_again",
+        actions=failed["actions"],
+    )
     wait_for(lambda: _card(page, short) == ("needs_you", "failed"), "the card in Failed")
     shown = _summary(page, short)
-    assert (shown["label"], shown["line"], shown["verb"], shown["words"]) == (f"Failed: {cause}", cause, "try_again", "Try again")
+    assert (shown["label"], shown["line"], shown["verb"], shown["words"]) == (
+        f"Failed: {cause}",
+        cause,
+        "try_again",
+        "Try again",
+    )
 
 
 def test_a_drive_held_task_offers_nothing(board_at, seeded):
@@ -299,14 +325,20 @@ def test_a_drive_held_task_offers_nothing(board_at, seeded):
     page = _board(board_at)
     label = "Working: /todo drive (claude abcd1234)"
     _feed(page, view["uid"], label=label, primary="", actions=[])
-    wait_for(lambda: _js(page, f"document.getElementById('card-{short}')?.getAttribute('aria-label') ?? ''").endswith(label), "the label")
+    wait_for(
+        lambda: _js(page, f"document.getElementById('card-{short}')?.getAttribute('aria-label') ?? ''").endswith(label),
+        "the label",
+    )
     assert _card(page, short) == ("working", "working")
     shown = _summary(page, short)
     assert (shown["label"], shown["verb"]) == (label, "")
     _open(page, view["uid"], short)
     assert _bar(page, short) == []
-    box = _js(page, f"(() => {{ const el = document.getElementById('drawer-{short}-actions');"
-                    " return [el.children.length, el.getBoundingClientRect().height]; })()")
+    box = _js(
+        page,
+        f"(() => {{ const el = document.getElementById('drawer-{short}-actions');"
+        " return [el.children.length, el.getBoundingClientRect().height]; })()",
+    )
     assert box == [0, 0], box
 
 
@@ -344,8 +376,14 @@ def test_a_plan_epic_can_be_started(board_at, seeded, subtests):
     with subtests.test("by epic, through the lane head"):
         page("click", "#view-switch-board")
         page("click", "#group-switch-epic")
-        head = wait_for(lambda: _js(page, "[...document.querySelectorAll('.lane-open')].find((b) =>"
-                                          f" b.textContent === {json.dumps(view['title'])})?.id ?? ''"), "the epic's lane head")
+        head = wait_for(
+            lambda: _js(
+                page,
+                "[...document.querySelectorAll('.lane-open')].find((b) =>"
+                f" b.textContent === {json.dumps(view['title'])})?.id ?? ''",
+            ),
+            "the epic's lane head",
+        )
         offered()
         page("click", f"#{head}")
         bar_starts()
@@ -382,7 +420,7 @@ def test_the_merge_answer_is_shown_whole(board_at, seeded, monkeypatch):
     _js(page, WINDOWS)
     page("click", f"#drawer-{view['short']}-action-merge")
     wait_for(lambda: _in_page(page, "confirm-merge-go"), "Confirm merge")
-    time.sleep(GUARD + 0.2)
+    armed(page, "confirm-merge-go")
     page("click", "#confirm-merge-go")
     _use_passkey(page)
     [answer] = wait_for(lambda: answers, "the merge's answer")
@@ -398,7 +436,12 @@ def _use_passkey(page) -> None:
     ticket = address.removeprefix(f"http://{host}/passkey/")
     body = json.dumps(make_fixtures.assertion(ticket, origin=f"http://{host}")).encode()
     conn = http.client.HTTPConnection(core.HOST, core.page_port(), timeout=5)
-    headers = {"Host": host, "Content-Type": "application/json", "Origin": f"http://{host}", "Sec-Fetch-Site": "same-origin"}
+    headers = {
+        "Host": host,
+        "Content-Type": "application/json",
+        "Origin": f"http://{host}",
+        "Sec-Fetch-Site": "same-origin",
+    }
     conn.request("POST", f"/passkey/{ticket}", body, headers)
     assert conn.getresponse().status == 200
     conn.close()

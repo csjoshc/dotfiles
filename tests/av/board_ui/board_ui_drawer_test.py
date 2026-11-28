@@ -12,6 +12,7 @@ import pytest
 from avlib import board, core, views
 from avlib.board import joined, stream
 from avlib.routes import board_api, shell
+from board_waits import settled
 from browser_support import wait_for
 
 
@@ -124,8 +125,7 @@ def test_bead_markup_never_runs(board_at):
     repo = seed.repos[0]
     bead = seed.task("ready")
     repo.tracker.bd.beads[bead]["description"] = (
-        "Before.\n\n<script>window.avRan='s'</script>"
-        '<img src="x" onerror="window.avRan=\'i\'">\n\nAfter.'
+        "Before.\n\n<script>window.avRan='s'</script><img src=\"x\" onerror=\"window.avRan='i'\">\n\nAfter."
     )
     _refresh(repo)
     view = _view(seed, "ready")
@@ -184,17 +184,16 @@ def test_the_drawer_follows_a_live_change(board_at):
     # Read the history part at the top of the scrolled column: a page that keeps its scroll keeps
     # what was read where it was (the browser anchors the scroll as the view's words change).
     at = _js(
-        page, f"document.getElementById({root + '-history'!r}).scrollIntoView();"
-        f"document.getElementById({root + '-history'!r}).getBoundingClientRect().top"
+        page,
+        f"document.getElementById({root + '-history'!r}).scrollIntoView();"
+        f"document.getElementById({root + '-history'!r}).getBoundingClientRect().top",
     )
     assert _js(page, "document.querySelector('.board-drawer').scrollTop") > 0
     bead = seed.task("ready")
     title = "The ready task, retitled while its drawer was open"
     seed.repos[0].tracker.bd.beads[bead]["title"] = title
     _refresh(seed.repos[0])
-    wait_for(
-        lambda: title in _text(page, f"{root}-head"), "the head to follow the change"
-    )
+    wait_for(lambda: title in _text(page, f"{root}-head"), "the head to follow the change")
     moved = _js(page, f"document.getElementById({root + '-history'!r}).getBoundingClientRect().top")
     assert moved == pytest.approx(at, abs=4)
 
@@ -361,11 +360,6 @@ def test_a_removed_task_says_why_its_drawer_closed(board_at):
     assert view["title"] in notice or view["id"] in notice
 
 
-def _beat(page):
-    """Let a press that should do nothing land: a wrong move has this long to appear."""
-    wait_for(lambda: False, "a beat", seconds=0.5, fail=False)
-
-
 def test_arrows_stop_at_the_ends(board_at):
     page, _seed = board_at("state=todo")
     tasks = [view for view in _tasks() if view["column"] == "todo"]
@@ -373,12 +367,12 @@ def test_arrows_stop_at_the_ends(board_at):
     page("click", f"#card-{first['short']}")
     _drawer(page, first)
     page("press", "ArrowUp")
-    _beat(page)
+    settled(page)
     assert _state(page, "state.drawer?.uid") == first["uid"]
     page("click", f"#card-{last['short']}")
     _drawer(page, last)
     page("press", "ArrowDown")
-    _beat(page)
+    settled(page)
     assert _state(page, "state.drawer?.uid") == last["uid"]
 
 
@@ -390,7 +384,7 @@ def test_arrows_in_a_text_field_move_no_task(board_at):
     page("focus", f"#{root}-reply textarea")
     page("press", "ArrowDown")
     page("press", "j")
-    _beat(page)
+    settled(page)
     assert _state(page, "state.drawer?.uid") == view["uid"]
 
 
@@ -405,9 +399,7 @@ def test_the_next_task_starts_at_the_top(board_at):
     assert _js(page, "document.querySelector('.board-drawer').scrollTop") > 0
     page("press", "ArrowDown")
     root = _drawer(page, second)
-    wait_for(
-        lambda: second["title"] in _text(page, f"{root}-head"), "the next task to open"
-    )
+    wait_for(lambda: second["title"] in _text(page, f"{root}-head"), "the next task to open")
     assert _js(page, "document.querySelector('.board-drawer').scrollTop") == 0
 
 
@@ -440,12 +432,10 @@ def test_a_prerequisite_in_fields_opens_its_task(board_at):
     page("click", f"#card-{waiting['short']}")
     root = _drawer(page, waiting)
     wait_for(
-        lambda: _js(
-            page, f"!!document.querySelector('#{root}-fields [data-uid=\"{ready['uid']}\"]')"
-        ),
+        lambda: _js(page, f"!!document.querySelector('#{root}-fields [data-uid=\"{ready['uid']}\"]')"),
         "the prerequisite to be listed",
     )
-    page("click", f"#{root}-fields [data-uid=\"{ready['uid']}\"]")
+    page("click", f'#{root}-fields [data-uid="{ready["uid"]}"]')
     _drawer(page, ready)
     assert _state(page, "state.drawer?.uid") == ready["uid"]
 
@@ -467,9 +457,7 @@ def test_a_refused_open_as_doc_says_why(board_at):
         wait_for(lambda: "Open as doc" in _text(page, ticket), "the ticket part")
         count = len(_tabs(page))
         page("click", f"#{ticket} button")
-        wait_for(
-            lambda: "refuses the doc" in _text(page, ticket), "the refusal to show in the part"
-        )
+        wait_for(lambda: "refuses the doc" in _text(page, ticket), "the refusal to show in the part")
         assert len(_tabs(page)) == count
     finally:
         board_api.POSTS["/ticket"] = answer
@@ -484,13 +472,8 @@ def test_arrows_do_nothing_on_a_task_outside_the_order(board_at, seeded):
     assert _there(page, f"{root}-head")
     page("press", "ArrowDown")
     page("press", "ArrowUp")
-    _beat(page)
+    settled(page)
     assert _state(page, "state.drawer?.uid") == epic["uid"]
-
-
-def _beat_notice(page):
-    """Let a removal notice land if one would come: the drawer's check answers this fast."""
-    wait_for(lambda: False, "a notice to land", seconds=2, fail=False)
 
 
 def test_a_task_with_no_card_is_not_called_removed(board_at):
@@ -509,7 +492,7 @@ def test_a_task_with_no_card_is_not_called_removed(board_at):
     _drawer(page, view)
     page("forward")
     wait_for(lambda: not _there(page, root), "the drawer to close with the view")
-    _beat_notice(page)
+    settled(page)
     assert "removed" not in _text(page, "toasts")
 
     # A folded column draws no card for its task: the Done column folds what closed over a week
@@ -525,7 +508,7 @@ def test_a_task_with_no_card_is_not_called_removed(board_at):
     assert not _there(page, f"card-{done['short']}"), "the done task's card is folded away"
     page("press", "Escape")
     wait_for(lambda: not _there(page, folded), "the folded task's drawer to close")
-    _beat_notice(page)
+    settled(page)
     assert "removed" not in _text(page, "toasts")
 
     # Nor is a filter that hides it a removal: Back applies the filter and the close in one step.
@@ -539,7 +522,7 @@ def test_a_task_with_no_card_is_not_called_removed(board_at):
     _drawer(page, view)
     page("back")
     wait_for(lambda: not _there(page, root), "the filter and the close to land together")
-    _beat_notice(page)
+    settled(page)
     assert "removed" not in _text(page, "toasts")
 
 
@@ -618,7 +601,7 @@ def test_modified_arrows_do_not_move_and_esc_returns_to_the_last_card(board_at):
         "{key: 'j', ctrlKey: true}",
     ):
         _js(page, f"document.dispatchEvent(new KeyboardEvent('keydown', {press}))")
-    _beat(page)
+    settled(page)
     assert _state(page, "state.drawer?.uid") == first["uid"]
     page("press", "ArrowDown")
     _drawer(page, second)
@@ -637,9 +620,9 @@ def test_the_chip_reads_and_close_is_large_enough(board_at, held_task_json):
     ticketed = next(view for view in _tasks() if view["ticket"])
     _dispatch(page, {"type": "openDrawer", "uid": ticketed["uid"]})
     root = _drawer(page, ticketed)
-    assert _js(
-        page, f"document.getElementById({root!r}).querySelectorAll('p[role=status]').length"
-    ) == 3, "the description, ticket and history loading lines are status lines"
+    assert _js(page, f"document.getElementById({root!r}).querySelectorAll('p[role=status]').length") == 3, (
+        "the description, ticket and history loading lines are status lines"
+    )
     held_task_json()
     wait_for(lambda: _state(page, "state.detail !== null"), "the detail to land")
 
@@ -662,7 +645,9 @@ def test_the_chip_reads_and_close_is_large_enough(board_at, held_task_json):
     view = _view(seed, "ready")
     _dispatch(page, {"type": "openDrawer", "uid": view["uid"]})
     root = _drawer(page, view)
-    size = _js(page, f"(r => [r.width, r.height])(document.getElementById({root + '-close'!r}).getBoundingClientRect())")
+    size = _js(
+        page, f"(r => [r.width, r.height])(document.getElementById({root + '-close'!r}).getBoundingClientRect())"
+    )
     assert size[0] >= 44 and size[1] >= 44, f"Close is {size[0]}x{size[1]}px at 375px"
 
     # A reload with the drawer open puts focus inside it again.
@@ -689,7 +674,9 @@ def test_an_older_detail_cannot_replace_the_new_description(board_at):
     page, seed = board_at()
     view = _view(seed, "ready")
     # Hold the first decoded response, not the connection: Chrome can serialize identical GETs.
-    _js(page, """(() => {
+    _js(
+        page,
+        """(() => {
         const json = Response.prototype.json;
         Response.prototype.json = async function () {
             const data = await json.call(this);
@@ -698,7 +685,8 @@ def test_an_older_detail_cannot_replace_the_new_description(board_at):
             }
             return data;
         };
-    })()""")
+    })()""",
+    )
     page("click", f"#card-{view['short']}")
     root = _drawer(page, view)
     wait_for(lambda: _js(page, "!!window.releaseDetail"), "the first detail to arrive")

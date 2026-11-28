@@ -18,11 +18,10 @@ import pytest
 from avlib import acp, act, board, core, passkey, pulls, views
 from avlib.board import joined, stream
 from avlib.routes import board_api, shell
+from board_waits import armed
 from browser_support import about, box_is_open, make_fixtures, wait_for
 from fake_acp import FakeAgent
 
-# How long the permission card's answers and a dialog's Confirm take no press after they show, in seconds.
-GUARD = 0.6
 HEAD = "5f2c1e0d9b8a7c6d5e4f3a2b1c0d9e8f7a6b5c4d"
 # The routes whose post changes something outside the page. The plan routes only read.
 CHANGES = ("/act", "/merge", "/create", "/reply", "/register", "/ticket", "/diff")
@@ -181,7 +180,9 @@ def _merges(seed) -> list[list[str]]:
 
 
 def _windows(page) -> list[dict]:
-    return _js(page, "(window.opened ?? []).map((w) => ({ address: w.address, target: w.target, features: w.features }))")
+    return _js(
+        page, "(window.opened ?? []).map((w) => ({ address: w.address, target: w.target, features: w.features }))"
+    )
 
 
 def _answer_window(page, ticket: str) -> int:
@@ -190,7 +191,12 @@ def _answer_window(page, ticket: str) -> int:
     host = f"localhost:{core.page_port()}"
     body = json.dumps(make_fixtures.assertion(ticket, origin=f"http://{host}")).encode()
     conn = http.client.HTTPConnection(core.HOST, core.page_port(), timeout=5)
-    headers = {"Host": host, "Content-Type": "application/json", "Origin": f"http://{host}", "Sec-Fetch-Site": "same-origin"}
+    headers = {
+        "Host": host,
+        "Content-Type": "application/json",
+        "Origin": f"http://{host}",
+        "Sec-Fetch-Site": "same-origin",
+    }
     conn.request("POST", f"/passkey/{ticket}", body, headers)
     status = conn.getresponse().status
     conn.close()
@@ -242,7 +248,9 @@ def _dialog_closes(page, opener: str, dialog: str, close: str) -> None:
 
 def test_looking_runs_nothing(board_at, seeded, posts, gh):
     seed = seeded()
-    ready, working, review = (_view(seed.task(state, repo)) for state, repo in (("ready", 0), ("working", 0), ("in_review", 1)))
+    ready, working, review = (
+        _view(seed.task(state, repo)) for state, repo in (("ready", 0), ("working", 0), ("in_review", 1))
+    )
     page = _board(board_at)
 
     # Hover and focus: each opens a summary.
@@ -252,11 +260,17 @@ def test_looking_runs_nothing(board_at, seeded, posts, gh):
     page("focus", f"#card-{working['short']}")
     page("focus", "#filter-input")
     # A right click and a drag of a card across the columns.
-    box = _js(page, f"(() => {{ const r = document.getElementById('card-{ready['short']}').getBoundingClientRect(); return [r.x + 10, r.y + 10]; }})()")
+    box = _js(
+        page,
+        f"(() => {{ const r = document.getElementById('card-{ready['short']}').getBoundingClientRect(); return [r.x + 10, r.y + 10]; }})()",
+    )
     page("mouse", "move", str(box[0]), str(box[1]))
     page("mouse", "down", "right")
     page("mouse", "up", "right")
-    target = _js(page, "(() => { const r = document.querySelector('.col[data-col=in_review]').getBoundingClientRect(); return [r.x + 20, r.y + 40]; })()")
+    target = _js(
+        page,
+        "(() => { const r = document.querySelector('.col[data-col=in_review]').getBoundingClientRect(); return [r.x + 20, r.y + 40]; })()",
+    )
     page("mouse", "down")
     page("mouse", "move", str(target[0]), str(target[1]))
     page("mouse", "up")
@@ -264,7 +278,13 @@ def test_looking_runs_nothing(board_at, seeded, posts, gh):
 
     # Select and open, then each view, then a filter and the text.
     drawer = _open(page, review["short"])
-    for switch in ("view-switch-list", "view-switch-graph", "view-switch-board", "group-switch-epic", "group-switch-none"):
+    for switch in (
+        "view-switch-list",
+        "view-switch-graph",
+        "view-switch-board",
+        "group-switch-epic",
+        "group-switch-none",
+    ):
         page("click", f"#{switch}")
     page("fill", "#filter-input", "board")
     page("fill", "#filter-input", "")
@@ -282,9 +302,15 @@ def test_looking_runs_nothing(board_at, seeded, posts, gh):
     page("press", "Escape")
     wait_for(lambda: not _in_page(page, "help-overlay"), "the help to close")
     page("click", "#header-attention")
-    wait_for(lambda: _js(page, "document.getElementById('attention-panel')?.checkVisibility() === true"), "the attention panel")
+    wait_for(
+        lambda: _js(page, "document.getElementById('attention-panel')?.checkVisibility() === true"),
+        "the attention panel",
+    )
     page("press", "Escape")
-    wait_for(lambda: not _js(page, "document.getElementById('attention-panel')?.checkVisibility() === true"), "the panel to close")
+    wait_for(
+        lambda: not _js(page, "document.getElementById('attention-panel')?.checkVisibility() === true"),
+        "the panel to close",
+    )
 
     # The last look: the Ready task's drawer reads its start plan, a read that does arrive.
     before = len(posts.made("/start-plan"))
@@ -331,7 +357,13 @@ def test_bead_text_never_runs_anywhere(board_at, seeded, posts, page, tmp_path, 
     ticket.write_text(f'---\nid: "hostile"\nStage: "BUILD"\n---\n\n{HOSTILE}\n')
     title = f"HOSTILE {HOSTILE}"
     bead = north.tracker.bd.create(title, description=HOSTILE, spec_id="tickets/hostile.md")
-    tool = {"toolCallId": "t9", "title": HOSTILE, "kind": "execute", "status": "pending", "rawInput": {"command": HOSTILE}}
+    tool = {
+        "toolCallId": "t9",
+        "title": HOSTILE,
+        "kind": "execute",
+        "status": "pending",
+        "rawInput": {"command": HOSTILE},
+    }
     fake = seed.agents[bead] = FakeAgent(session=f"sess-{bead}", tool=tool, turns={"HOSTILE": _hostile_turn})
     page_, _ = board_at()
     page_("set", "viewport", "1600", "900")
@@ -380,7 +412,9 @@ def test_bead_text_never_runs_anywhere(board_at, seeded, posts, page, tmp_path, 
         repo = {"key": north.key, "name": north.name, "error": "", "findings": [finding]}
         _js(page, f"window.__board.dispatch({json.dumps({'type': 'repo', 'payload': {'repo': repo}})}); 1")
         page("click", "#header-attention")
-        wait_for(lambda: _js(page, "document.getElementById('attention-panel')?.checkVisibility() === true"), "the panel")
+        wait_for(
+            lambda: _js(page, "document.getElementById('attention-panel')?.checkVisibility() === true"), "the panel"
+        )
         assert HOSTILE in _text(page, "attention-panel") and title in _text(page, "attention-panel")
         page("press", "Escape")
     with subtests.test("the list"):
@@ -407,7 +441,16 @@ def test_every_button_that_changes_something_says_what(board_at, seeded, subtest
     page = _board(board_at)
     if _in_page(page, "col-done-fold"):
         page("click", "#col-done-fold")
-    states = [("ready", 0), ("held", 0), ("working", 0), ("needs_you", 0), ("failed", 1), ("stopped", 1), ("in_review", 1), ("cancelled", 1)]
+    states = [
+        ("ready", 0),
+        ("held", 0),
+        ("working", 0),
+        ("needs_you", 0),
+        ("failed", 1),
+        ("stopped", 1),
+        ("in_review", 1),
+        ("cancelled", 1),
+    ]
     for state, repo in states:
         view = _view(seed.task(state, repo))
         with subtests.test(state):
@@ -448,7 +491,11 @@ def test_comment_mode_presses_nothing(board_at, seeded, posts):
     page("press", "c")
     page("click", f"#{start}")
     opened = wait_for(lambda: box_is_open(page), "the comment box for the Start", fail=False)
-    assert opened, (_in_page(page, start), _js(page, "document.getElementById('av-pick')?.getAttribute('aria-pressed')"), posts.routes())
+    assert opened, (
+        _in_page(page, start),
+        _js(page, "document.getElementById('av-pick')?.getAttribute('aria-pressed')"),
+        posts.routes(),
+    )
     assert "start" in about(page).lower()
     page("press", "Escape")
     page("press", "c")
@@ -480,7 +527,10 @@ def test_holding_enter_merges_nothing(board_at, seeded, posts, gh):
         page("keydown", "Enter")
     page("keyup", "Enter")
     # Whatever the presses opened is given its moment, then the dialog is read, if one is open.
-    wait_for(lambda: not _js(page, "document.querySelector('#confirm-merge [aria-busy=true]') !== null"), "the dialog to settle")
+    wait_for(
+        lambda: not _js(page, "document.querySelector('#confirm-merge [aria-busy=true]') !== null"),
+        "the dialog to settle",
+    )
     assert posts.made("/merge") == [] and posts.made("/register") == [] and posts.made("/act") == []
     assert _windows(page) == [] and _merges(seed) == []
     assert _state_of(page, review["uid"]) == "in_review"
@@ -501,7 +551,10 @@ def test_a_refusal_shows_once_and_in_one_place(board_at, seeded, posts, gh, subt
         said = "the tracker refuses the start"
         posts.refuse("/act", said)
         drawer = _open(page, ready["short"])
-        wait_for(lambda: _attr(page, f"{drawer}-action-start", "aria-disabled") is None and posts.made("/start-plan"), "Start")
+        wait_for(
+            lambda: _attr(page, f"{drawer}-action-start", "aria-disabled") is None and posts.made("/start-plan"),
+            "Start",
+        )
         page("click", f"#{drawer}-action-start")
         wait_for(lambda: _toasts(page), "the refusal")
         assert _toasts(page) == [said] and _times_shown(page, said) == 1
@@ -532,7 +585,10 @@ def test_a_refusal_shows_once_and_in_one_place(board_at, seeded, posts, gh, subt
         said = "the claim has a lease now"
         posts.refuse("/act", said)
         page("click", "#header-attention")
-        wait_for(lambda: _js(page, "document.querySelector('#attention-panel .attention-fix')?.checkVisibility() === true"), "a fix")
+        wait_for(
+            lambda: _js(page, "document.querySelector('#attention-panel .attention-fix')?.checkVisibility() === true"),
+            "a fix",
+        )
         page("click", "#attention-panel .attention-fix")
         wait_for(lambda: said in _text(page, "attention-panel"), "the fix's refusal")
         assert _times_shown(page, said) == 1 and _toasts(page) == []
@@ -545,7 +601,7 @@ def test_a_refusal_shows_once_and_in_one_place(board_at, seeded, posts, gh, subt
         _js(page, WINDOWS)
         page("click", f"#{drawer}-action-merge")
         wait_for(lambda: _in_page(page, "confirm-merge-go"), "Confirm merge")
-        time.sleep(GUARD + 0.2)
+        armed(page, "confirm-merge-go")
         page("click", "#confirm-merge-go")
         address = wait_for(lambda: (_windows(page) or [{}])[-1].get("address"), "the passkey window")
         assert _answer_window(page, address.rpartition("/")[2]) == 200
@@ -582,13 +638,35 @@ def test_the_card_is_the_only_way_to_allow(board_at, seeded, posts, page, tmp_pa
     wait_for(lambda: _in_page(page, allow), "the permission card again")
     wait_for(lambda: _attr(page, allow, "aria-disabled") is None, "Allow once to take a press")
     # Every key of the board, pressed where the drawer left the focus, Enter and Space among them.
-    for key in ("Enter", " ", "a", "y", "j", "k", "ArrowDown", "ArrowUp", "1", "2", "3", "1", "n", "Escape", "?", "?", "/", "Escape"):
+    for key in (
+        "Enter",
+        " ",
+        "a",
+        "y",
+        "j",
+        "k",
+        "ArrowDown",
+        "ArrowUp",
+        "1",
+        "2",
+        "3",
+        "1",
+        "n",
+        "Escape",
+        "?",
+        "?",
+        "/",
+        "Escape",
+    ):
         page("press", key)
     assert [body for body in posts.made("/act") if body.get("verb") == "allow"] == []
     assert all(fake.answer_to(rid) is None for rid in fake.asked)
 
     # Only Allow once inside the card allows, once.
-    page("eval", f"window.__board.dispatch({{ type: 'openDrawer', uid: {json.dumps(view['uid'])}, part: 'permission' }}); 1")
+    page(
+        "eval",
+        f"window.__board.dispatch({{ type: 'openDrawer', uid: {json.dumps(view['uid'])}, part: 'permission' }}); 1",
+    )
     wait_for(lambda: _in_page(page, allow) and _attr(page, allow, "aria-disabled") is None, "Allow once")
     page("click", f"#{allow}")
     wait_for(lambda: fake.answer_to(fake.asked[0]) is not None, "the agent to be answered")
@@ -625,7 +703,7 @@ def test_an_expired_passkey_merges_nothing(board_at, seeded, posts, gh):
     _js(page, WINDOWS)
     page("click", f"#{merge}")
     wait_for(lambda: _in_page(page, "confirm-merge-go"), "Confirm merge")
-    time.sleep(GUARD + 0.2)
+    armed(page, "confirm-merge-go")
     page("click", "#confirm-merge-go")
     address = wait_for(lambda: (_windows(page) or [{}])[-1].get("address"), "the passkey window")
     ticket = address.rpartition("/")[2]
@@ -659,7 +737,20 @@ def test_nothing_private_is_kept_in_the_address_or_storage(board_at, seeded, pos
     page("fill", "#filter-input", "prune")
 
     keys = _js(page, "[...new URLSearchParams(location.hash.slice(1)).keys()]")
-    assert set(keys) <= {"view", "group", "state", "repo", "epic", "agent", "time", "q", "task", "part", "test", "now"}, keys
+    assert set(keys) <= {
+        "view",
+        "group",
+        "state",
+        "repo",
+        "epic",
+        "agent",
+        "time",
+        "q",
+        "task",
+        "part",
+        "test",
+        "now",
+    }, keys
     kept = _js(
         page,
         "JSON.stringify([localStorage, sessionStorage].map((store) =>"

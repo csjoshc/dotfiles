@@ -18,15 +18,14 @@ from types import SimpleNamespace
 import pytest
 from avlib import acp, act, board, core, passkey, pulls, views
 from avlib.board import joined, stream
-from avlib.routes import board_api, shell
+from avlib.routes import shell
+from board_waits import armed
 from browser_support import make_fixtures, wait_for
 from fake_acp import ASK_TOOL, FakeAgent
 
-# How long the permission card's answers and a dialog's Confirm take no press after they show, in seconds.
-GUARD = 0.6
 HEAD = "5f2c1e0d9b8a7c6d5e4f3a2b1c0d9e8f7a6b5c4d"
 ALLOWED = {"outcome": {"outcome": "selected", "optionId": "yes"}}
-COLUMNS = board_api.rules()["columns"]
+COLUMNS = ("todo", "working", "needs_you", "in_review", "done")
 # The passkey window, kept from opening: each one the page asks for is recorded with its address,
 # and is open until the test closes it.
 WINDOWS = (
@@ -332,13 +331,6 @@ def _open(page, short: str) -> str:
     return drawer
 
 
-def _read(page, element_id: str) -> None:
-    """Wait for a button that takes no press at first, then for as long as it takes none: the time
-    a person reads what it answers."""
-    wait_for(lambda: _in_page(page, element_id), f"{element_id} to be offered")
-    time.sleep(GUARD + 0.2)
-
-
 def _use_passkey(page) -> None:
     """Answer the challenge of the passkey window the dialog opened last as that window posts it —
     under localhost on the shell port, from its own origin — with the owner's assertion. The window
@@ -352,7 +344,12 @@ def _use_passkey(page) -> None:
     assert len(ticket) == 43, address
     body = json.dumps(make_fixtures.assertion(ticket, origin=f"http://{host}")).encode()
     conn = http.client.HTTPConnection(core.HOST, core.page_port(), timeout=5)
-    headers = {"Host": host, "Content-Type": "application/json", "Origin": f"http://{host}", "Sec-Fetch-Site": "same-origin"}
+    headers = {
+        "Host": host,
+        "Content-Type": "application/json",
+        "Origin": f"http://{host}",
+        "Sec-Fetch-Site": "same-origin",
+    }
     conn.request("POST", f"/passkey/{ticket}", body, headers)
     assert conn.getresponse().status == 200
     conn.close()
@@ -364,7 +361,7 @@ def _merge(page, drawer: str) -> None:
     in the window that asks for it."""
     _js(page, WINDOWS)
     page("click", f"#{drawer}-action-merge")
-    _read(page, "confirm-merge-go")
+    armed(page, "confirm-merge-go")
     page("click", "#confirm-merge-go")
     _use_passkey(page)
 
@@ -384,8 +381,13 @@ COMMAND = "pytest tests/board -q"
 ASKED = ASK_TOOL["rawInput"]["command"]
 QUESTION = "Which branch should the pull request go against, main or release?"
 REPLY = "PUBLISH it against main"
-PULL = {"number": 41, "state": "OPEN", "isDraft": False, "title": "The board's empty state",
-        "url": "https://github.com/north/app/pull/41"}
+PULL = {
+    "number": 41,
+    "state": "OPEN",
+    "isDraft": False,
+    "title": "The board's empty state",
+    "url": "https://github.com/north/app/pull/41",
+}
 
 
 # The points the agent's turns wait at, in order: the test opens each one once.
@@ -505,7 +507,7 @@ def _asks_a_permission(life) -> None:
 def _is_allowed_once(life) -> None:
     page, drawer = life.page, life.drawer
     [asked] = life.fake.asked
-    _read(page, f"{drawer}-action-allow")
+    armed(page, f"{drawer}-action-allow")
     page("click", f"#{drawer}-action-allow")
     _lands(life, "working", "working")
     wait_for(lambda: not _in_page(page, f"{drawer}-permission-shown"), "the permission card to go")
@@ -562,7 +564,7 @@ def _is_merged(life) -> None:
     assert _counts(page)["done"] == 0
     _js(page, WINDOWS)
     page("click", f"#{drawer}-action-merge")
-    _read(page, "confirm-merge-go")
+    armed(page, "confirm-merge-go")
     # The dialog alone merges nothing: its Confirm and the passkey are still to come.
     assert life.posts.made("/merge") == [] and _merges(seed) == []
     page("click", "#confirm-merge-go")
@@ -605,8 +607,17 @@ def test_a_task_goes_from_start_to_merged(board_at, seeded, posts, page, tmp_pat
     drawer = _open(page, view["short"])
     _js(page, MARKS)
     life = SimpleNamespace(
-        page=page, seed=seed, repo=repo, bead=bead, fake=fake, gates=gates, session=session, posts=posts,
-        uid=view["uid"], short=view["short"], drawer=drawer,
+        page=page,
+        seed=seed,
+        repo=repo,
+        bead=bead,
+        fake=fake,
+        gates=gates,
+        session=session,
+        posts=posts,
+        uid=view["uid"],
+        short=view["short"],
+        drawer=drawer,
         status=lambda: acp.held(repo.project).get(bead, {}).get("status"),
     )
     steps = {
@@ -712,7 +723,7 @@ def test_cancel_then_reopen(board_at, seeded, posts):
     assert _card(page, short) == ("needs_you", "stopped")
 
     page("click", f"#{drawer}-action-cancel")
-    _read(page, "confirm-cancel-go")
+    armed(page, "confirm-cancel-go")
     # The dialog alone cancels nothing: its Confirm is still to come.
     assert posts.verbs() == [] and _card(page, short) == ("needs_you", "stopped")
     page("click", "#confirm-cancel-go")
