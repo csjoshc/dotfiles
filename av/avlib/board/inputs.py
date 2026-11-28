@@ -199,9 +199,3 @@ def collect(project: Path, page: Path | None = None, now: datetime | None = None
         home.joinpath(*_ARCHIVE).mkdir(parents=True, exist_ok=True)
     stamps += "".join(json.dumps(found) + "\n" for found in data["findings"])
     return exported + ready + stamps, data
-
-
-# Temporary: the old board's `live` fixes through this name until it retires; a late binding,
-# so a test that replaces `fix` is heard here too.
-def _fix(project: Path, argv: list[str]) -> bool:
-    return fix(project, argv)
