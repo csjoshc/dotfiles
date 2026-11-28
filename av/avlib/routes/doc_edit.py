@@ -1,0 +1,119 @@
+"""The edit routes of a markdown doc's page: its source, a save of one block, and the `doc` event.
+
+A doc page's URL can write its file. The shell handler lets a request in (shell.py: the page's signed id,
+its host, and that the page's own shell made it); here the file is the one the page's row names, never
+one a request names, and it is read and written through edit.py alone.
+"""
+
+from __future__ import annotations
+
+import re
+import threading
+from pathlib import Path
+from typing import Any
+
+from avlib import core, deliver, edit, registry, render, subjects
+from avlib.routes import riddle
+
+# A save's `lines` ("<n>" or "<n>-<m>", counted from 1, nine digits at most) and its `rev`, as edit.py reads
+# them: checked here too, so a body edit.py would refuse is refused before the file is looked at.
+_SPAN = re.compile(r"([1-9][0-9]{0,8})(?:-([1-9][0-9]{0,8}))?")
+_REV = re.compile(r"[0-9a-fA-F]{64}")
+
+# The revision of the render each page was last sent, by page id, while this process runs: "" for a render
+# that is of no revision. The lock is held from a draw to its send, so a save's publish and the watcher's are
+# one event for one write, sent in the order drawn.
+_SENT: dict[str, str] = {}
+_SENDING = threading.Lock()
+
+
+def _doc(row: str) -> Path:
+    """The file a doc page's row names. Raises ValueError for a page of any other kind: an HTML page, a
+    board, a diff or an app has no source to edit."""
+    subject = subjects.read(row)
+    if not isinstance(subject, subjects.File) or render.kind_of(Path(subject.path)) != "doc":
+        raise ValueError("only a markdown doc is edited from its page")
+    return Path(subject.path)
+
+
+def source(row: str) -> dict[str, Any]:
+    """What `GET source` answers for the row of a doc page: the file's canonical path, and its text, its
+    revision, whether it may be edited and why not, all from one read. Raises ValueError for a row that is
+    no markdown doc."""
+    path = _doc(row)
+    return {"path": str(path), **edit.read(path)}
+
+
+def _block(body: dict[str, Any]) -> tuple[str, str, str, str]:
+    """(lines, was, text, rev) of a save's body, each a string of the shape edit.put_block takes. Raises
+    ValueError for any other body, in words the page shows after "Not saved:"."""
+    for name in ("lines", "was", "text", "rev"):
+        if not isinstance(body.get(name), str):
+            raise ValueError(f"a save needs {name} as text")
+    lines, was, text, rev = body["lines"], body["was"], body["text"], body["rev"]
+    span = _SPAN.fullmatch(lines)
+    if not span or int(span[2] or span[1]) < int(span[1]):
+        raise ValueError("lines must name one line or a span of lines, as 6 or 6-7")
+    if not was and span[2] not in (None, span[1]):
+        raise ValueError("a save with no old text adds its text before one line, and lines names a span")
+    if not _REV.fullmatch(rev):
+        raise ValueError("rev must be the revision the page drew, in 64 hex digits")
+    try:
+        for sent in (was, text):
+            sent.encode()
+    except UnicodeEncodeError:
+        raise ValueError("the text holds a character no file can hold") from None
+    return lines, was, text, rev
+
+
+def save(row: str, body: dict[str, Any]) -> dict[str, Any]:
+    """`POST save`: put one block of the doc that the page's row names, and answer what edit.put_block
+    answers, unchanged. The body is {lines, was, text, rev}, with an empty `was` and one line number to
+    add text before that line; nothing else in it is read, and nothing in it names the file. Raises
+    ValueError, before the file is looked at, for a row that is no markdown doc and for a malformed body.
+    The answer does not wait on the open pages: a publish that fails is the watcher's to make again."""
+    path = _doc(row)
+    answer = edit.put_block(path, *_block(body))
+    try:
+        for page_id, held in registry.load_pages().items():
+            if held == row:
+                publish(page_id, path)
+    except (OSError, UnicodeDecodeError):
+        # A file that is gone, is a folder now or is not UTF-8 has no render. Its pages are sent nothing, and
+        # the answer, which says so, still reaches the page that saved.
+        pass
+    except Exception as error:  # whatever it is, the file is as the answer says, and the watcher publishes it
+        print(f"av: the pages of {path} were not sent it after a save: {error!r}", flush=True)
+    return answer
+
+
+def drawn(path: Path) -> tuple[dict[str, Any], str]:
+    """What a `doc` event holds, and the revision its render is of. The event holds the doc's render, and
+    its text, its revision, whether it may be edited and why not. The render reads the file itself, so the
+    file is read before and after it, and the render is of a revision when both reads have that one. A file
+    written at every try is not waited out: the third render is answered with the read that followed it,
+    and is of no revision, "", as is the render of a doc that has none. Raises what the render raises."""
+    read = edit.read(path)
+    for _ in range(3):
+        before = read
+        html = render.render_markdown(path)
+        read = edit.read(path)
+        if read["rev"] == before["rev"]:
+            return {"html": html, **read}, read["rev"]
+    return {"html": html, **read}, ""
+
+
+def publish(page_id: str, path: Path) -> None:
+    """Send a page one `doc` event for the doc at `path`, unless it was last sent the render of the revision
+    the file has now: a save's route and the watcher both call this for one write, and a file's time can
+    change with its bytes as they were. A render that is of no revision is sent at every call: nothing says
+    that the page has it, so a doc with no revision is drawn at each change the watcher sees, and a render
+    that never settled is made again at the next."""
+    with _SENDING:
+        if riddle._layout(path.read_bytes()) == "riddle":
+            _SENT.pop(page_id, None)
+            return riddle.tell_doc(core.sign(page_id), path)
+        shown, rendered = drawn(path)
+        if not rendered or _SENT.get(page_id) != rendered:
+            _SENT[page_id] = rendered
+            deliver.publish(core.sign(page_id), "doc", {**shown, "layout": "plain"})

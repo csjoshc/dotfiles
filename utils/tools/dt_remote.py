@@ -60,7 +60,7 @@ def parser() -> argparse.ArgumentParser:
     action.add_argument("--serve", action="store_true", help="enable Tailscale SSH on the Pi")
     action.add_argument("--status", action="store_true", help="report the local tunnel status")
     action.add_argument("--stop", action="store_true", help="stop the local tunnel")
-    action.add_argument("--check", metavar="BOARD_URL", help="start or reuse a tunnel and verify the board and its iframe")
+    action.add_argument("--check", metavar="BOARD_URL", help="start or reuse a tunnel and verify the board on both page ports")
     action.add_argument("--dry-run", action="store_true", help="show the configured host and ports without making changes")
     return result
 
@@ -309,19 +309,31 @@ def fetch(url: SplitResult) -> bytes:
         client.close()
 
 
+# What the one board's page is known by (av/avlib/pages.py, board_page): the element its client mounts on,
+# and the module script it loads from the page's /web/ route. tests/dt/remote_test.py reads both from it.
+BOARD_MARK = b'<div id="board-root">'
+BOARD_SCRIPT = rb'<script type="module" src="([^"]+/web/[^"]+)"'
+# The script av adds to every page its content port serves (av/avlib/content.py, add_bridge).
+BRIDGE = "/__av/bridge.js"
+
+
 def check_board(profile: Profile, url: str) -> None:
     shell_port, content_port = profile.page_ports()
     page = urlsplit(url)
     signed = re.fullmatch(r"/p/([a-f0-9]+)\.[a-f0-9]+/", page.path)
     if not signed or page.scheme != "http" or page.netloc != f"{signed[1]}.localhost:{shell_port}":
         raise ValueError(f"expected the signed AV board URL on port {shell_port}; copy the URL printed by av board")
-    match = re.search(rb'<iframe[^>]* data-src="([^"]+)" data-board', fetch(page))
-    if not match:
-        raise ValueError("the AV shell did not contain a board iframe")
-    frame = urlsplit(html.unescape(match[1].decode()))
-    if frame.scheme != "http" or frame.netloc != f"{page.hostname}:{content_port}":
-        raise ValueError("the board iframe does not use the configured content port and hostname")
-    fetch(frame)
+    shell = fetch(page)
+    if BOARD_MARK not in shell:
+        raise ValueError("the page at that address is not the AV board")
+    # The client the page loads, from its own /web/ route on the shell port.
+    script = re.search(BOARD_SCRIPT, shell)
+    if not script or not script[1].startswith(page.path.encode()):
+        raise ValueError("the AV board page names no client script")
+    fetch(urlsplit(f"http://{page.netloc}{html.unescape(script[1].decode())}"))
+    # The board loads nothing from the content port; the docs and tickets it opens frame theirs from it,
+    # and each loads av's bridge there, so that file proves the port for this page's host.
+    fetch(urlsplit(f"http://{page.hostname}:{content_port}{BRIDGE}"))
 
 
 def serve(profile: Profile) -> None:
@@ -345,7 +357,7 @@ def viewer(args: argparse.Namespace, profile: Profile, state: Path, here: str) -
         start_tunnel(profile, state, here)
         if args.check:
             check_board(profile, args.check)
-            print("AV board and iframe both returned HTTP 200")
+            print("AV board, its client and the content port all returned HTTP 200")
         print(f"{profile.host}: AV tunnel ready on {', '.join(map(str, profile.page_ports()))}")
     return 0
 

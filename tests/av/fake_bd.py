@@ -8,6 +8,9 @@ printing the new id), the board's Start and its undo (`update --status <s> --if-
 close's reason as bd exports it (`close_reason`, dropped by whatever takes the close back),
 and the metadata a task's run is kept in: `update --set-metadata k=v` and `--unset-metadata k`, each
 repeatable in one call, with each bead's `metadata` exported as bd exports it.
+`history <id> --json` answers the bead's snapshots newest first, one per call that moved it (the
+create's one included), each Issue holding only the fields `bd history` keeps (`_HISTORY_KEYS`);
+`null` for a bead the tracker does not hold.
 A call it does not know raises, so a board that starts offering a new command fails its tests until
 the fake and its recording learn it.
 
@@ -92,10 +95,12 @@ SCRIPT = [
     ("reopen", "a"),
     ("reopen", "a"),  # open already
     ("close", "a", "--reason", "done"),
+    ("history", "a", "--json"),  # its snapshots: the statuses it has held, newest first
     ("undefer", "a"),  # closed, not deferred: bd says so and changes nothing
     ("defer", "a"),  # even a closed bead defers: the close is taken back
     ("close", "a", "--reason", "done"),  # a deferred bead can still be closed
     ("close", "b", "--reason", "done"),  # held, and nothing in its way now
+    ("history", "b", "--json"),
     ("close", "epic", "--reason", "all children closed"),
     ("reopen", "epic"),
     ("update", "a", "--status", "in_progress"),  # by hand on a closed bead: its close is taken back
@@ -126,6 +131,8 @@ SCRIPT = [
     ("update", "b", "--status", "in_progress", "--if-status", "open"),  # closed is not open: 13, and it stays closed
     ("close", "a", "--reason", "Cancelled from the board"),  # the board's Cancel: bd keeps the reason
     ("reopen", "a"),  # and drops it with the close
+    ("history", "a", "--json"),
+    ("history", "nobody", "--json"),  # a bead the tracker does not hold: bd prints null
     ("create", "--title", "-rf", "--description", "two words", "--silent"),  # New task: a title like a flag is only the value
     ("create", "--title", "--help", "--description", "", "--silent"),  # no details: bd exports no description
     ("create", "--title", "--status=closed", "--description", "d", "--silent"),  # an option in a title sets nothing
@@ -149,6 +156,23 @@ def _typed(value: str) -> object:
 MADE = "made "
 # The read that asks how many beads a prune would take (sweep.PREVIEW).
 PREVIEW = ("prune", "--older-than", "90d", "--dry-run", "--json")
+
+# The fields of a bead that `bd history` shows in each snapshot's Issue: fewer than an export holds
+# (metadata, dependencies and external refs are not in it).
+_HISTORY_KEYS = (
+    "id",
+    "title",
+    "description",
+    "notes",
+    "status",
+    "priority",
+    "issue_type",
+    "assignee",
+    "closed_at",
+    "close_reason",
+    "created_at",
+    "updated_at",
+)
 
 
 def summary(beads: list[dict], ready: list[dict], called: dict[str, str]) -> dict:
@@ -175,6 +199,7 @@ class FakeBd:
         self.root = root or Path()  # the project bd runs in: a path it is given is said from there
         self.beads: dict[str, dict] = {}
         self.printed = ""  # what the last call printed: a create with --silent prints the new bead's id
+        self._snaps: dict[str, list[dict]] = {}  # each bead's history snapshots, oldest first
 
     # Setting a tracker up: what `bd create`, `bd dep add` and `bd update --external-ref` do.
 
@@ -190,6 +215,7 @@ class FakeBd:
         }  # fmt: skip
         if parent:
             self._depend(bead, parent, "parent-child")
+        self._snaps[bead] = [self._snap(bead)]
         return bead
 
     def block(self, later: str, earlier: str) -> None:
@@ -226,6 +252,8 @@ class FakeBd:
 
     def answer(self, _project: object, *args: str) -> str | None:
         """In the place of board.inputs._bd: the reads the board makes."""
+        if len(args) == 3 and args[::2] == ("history", "--json"):
+            return self._history(args[1])
         reads = {("export",): self.export, ("ready", "--json"): self.ready, PREVIEW: self.preview, ("where", "--json"): self.where}
         return reads[args]()
 
@@ -238,7 +266,18 @@ class FakeBd:
         self.printed = ""
         if argv[1] == "create":
             return self._create(argv[2:])
-        return self._move(argv[1], argv[2:], command)
+        if argv[1] == "history" and len(argv) == 4 and argv[3] == "--json":
+            self.printed = self._history(argv[2])
+            return 0
+        status = self._move(argv[1], argv[2:], command)
+        # Every call that changes a bead is a commit of its tracker: one more snapshot in its
+        # history. A call that left it as it was writes no commit, so adds no snapshot.
+        bead = argv[3] if argv[1:3] == ["reclaim", "--id"] else argv[2]
+        if status == 0 and bead in self.beads:
+            snaps, snap = self._snaps.setdefault(bead, []), self._snap(bead)
+            if not snaps or snaps[-1] != snap:
+                snaps.append(snap)
+        return status
 
     def _move(self, verb: str, rest: list[str], command: str | list[str]) -> int:
         """A call that moves a bead on, or prunes or exports the tracker."""
@@ -496,6 +535,27 @@ class FakeBd:
 
     def _touch(self, b: dict) -> None:
         b["updated_at"] = self.now.isoformat()
+
+    def _snap(self, bead: str) -> dict:
+        """The bead's fields `bd history` keeps in a snapshot's Issue, as it is now."""
+        return {k: v for k, v in self.beads[bead].items() if k in _HISTORY_KEYS}
+
+    def _history(self, bead: str) -> str:
+        """What `bd history <id> --json` answers: the bead's snapshots newest first, or `null` for a
+        bead the tracker does not hold."""
+        snaps = self._snaps.get(bead)
+        if snaps is None:
+            return "null\n"
+        return (
+            json.dumps(
+                [
+                    {"CommitHash": "", "Committer": "", "CommitDate": self.now.isoformat(), "Issue": dict(snap)}
+                    for snap in reversed(snaps)
+                ],
+                indent=1,
+            )
+            + "\n"
+        )
 
     def _depend(self, bead: str, on: str, kind: str) -> None:
         self.beads[bead]["dependencies"].append({"issue_id": bead, "depends_on_id": on, "type": kind})
