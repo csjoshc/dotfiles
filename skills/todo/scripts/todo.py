@@ -2165,13 +2165,16 @@ def spike_result_updates(facts: Facts, ticket: Ticket, record: Record) -> tuple[
     """A spike's RESULT line: a COMPLETE one completes the ticket with its note as Report, but only
     while the note is written and not empty. A BUILD or FAILED line is recorded as a builder's is."""
     fields = ticket.fields
-    if fields.get("Stage") != Stage.BUILD:
-        raise TodoError(f"{ticket.id}: RESULT needs a dispatched builder")
     result = f"{record.outcome} {record.detail}"
     if without_time(fields.get("Builder-Result", "")) == result:
         return {}, ""
+    if fields.get("Stage") != Stage.BUILD:
+        raise TodoError(f"{ticket.id}: RESULT needs a dispatched builder")
     if record.outcome != Result.COMPLETE:
         return {"Builder-Result": f"{result} ({facts.now})"}, ""
+    digest = fields.get("Ticket-Hash")
+    if digest and digest != ticket_hash(ticket):
+        raise TodoError(f"{ticket.id}: Ticket-Hash changed since dispatch; dispatch the spike again")
     note, content = facts.spike_notes[ticket.id]
     if content is None or not content.strip():
         reason = f"the spike's note is missing or empty: {note}"
