@@ -40,8 +40,8 @@ from typing import Any, TypeVar
 
 # Agents run this file as a command, so main() is the one production entry point. The other names are
 # where the rule tests enter each area; a test that calls past them is tied to this file's layout.
-__all__ = ["dispatch_beads", "drive_facts", "landing_step", "main", "next_step", "plan_dispatch", "plan_record",
-           "record_beads", "settle_beads", "write_facts"]
+__all__ = ["check_form", "dispatch_beads", "drive_facts", "growth", "landing_step", "main", "next_step",
+           "plan_dispatch", "plan_record", "record_beads", "settle_beads", "verb_file", "write_facts"]
 
 
 class TodoError(ValueError):
@@ -274,6 +274,7 @@ class Stage(StrEnum):
     COMPLETE = "COMPLETE"
     FAILED = "FAILED"
     BLOCKED = "BLOCKED"
+    CANCELLED = "CANCELLED"
 
 
 class Result(StrEnum):
@@ -317,6 +318,7 @@ class TicketState(StrEnum):
     COMPLETE = "complete"
     FAILED = "failed"
     BLOCKED = "blocked"
+    CANCELLED = "cancelled"
     UNKNOWN = "unknown"
 
 
@@ -346,6 +348,7 @@ ACTIONS: dict[TicketState, Action] = {
     TicketState.COMPLETE: Action(halt="already COMPLETE; no action"),
     TicketState.FAILED: Action(halt="FAILED; user's decision required"),
     TicketState.BLOCKED: Action(halt="BLOCKED; satisfy Unblock-Check"),
+    TicketState.CANCELLED: Action(halt="CANCELLED; no action"),
     TicketState.UNKNOWN: Action(halt="unsupported or missing ticket facts"),
 }
 REVIEWABLE = frozenset({TicketState.AWAITING_REVIEW, TicketState.REVIEW_FAILED, TicketState.VERIFIED})
@@ -368,7 +371,6 @@ class Ticket:
             or self.fields.get("gate") == "true"
             or self.id in {"0G", "1G", "2G", "3G"}
         )
-
 
 @dataclass(frozen=True)
 class FeatureSeen:
@@ -552,16 +554,25 @@ class State:
 def ticket_state(ticket: Ticket, stages: dict[str, str | None]) -> TicketState:
     fields = ticket.fields
     stage = fields.get("Stage")
-    if stage in {Stage.COMPLETE, Stage.FAILED, Stage.BLOCKED}:
+    if stage in {Stage.COMPLETE, Stage.FAILED, Stage.BLOCKED, Stage.CANCELLED}:
         return TicketState(stage.lower())
     if stage == Stage.NEW and "Depends-On" in fields:
-        if not all(stages.get(dep) == Stage.COMPLETE for dep in fields["Depends-On"]):
+        # A gate waits only on live dependencies: a cancelled one releases it instead of holding it.
+        if not all((dep_stage := stages.get(dep)) == Stage.COMPLETE
+                   or ticket.gate and dep_stage == Stage.CANCELLED
+                   for dep in fields["Depends-On"]):
             return TicketState.WAITING
         if not ticket.gate:
             return TicketState.READY
         return TicketState.GATE_FAILED if outcome(fields.get("Review", "")) == Gate.FAIL else TicketState.GATE_PENDING
     if stage != Stage.BUILD or not fields.get("Worktree"):
         return TicketState.UNKNOWN
+    return build_state(ticket)
+
+
+def build_state(ticket: Ticket) -> TicketState:
+    """What a dispatched ticket's fields say."""
+    fields = ticket.fields
     result = outcome(fields.get("Builder-Result", ""))
     review = outcome(fields.get("Review", ""))
     if fields.get("Landed"):
@@ -586,6 +597,15 @@ def ticket_state(ticket: Ticket, stages: dict[str, str | None]) -> TicketState:
 def plan(facts: Facts) -> list[State]:
     stages = {ticket.id: ticket.fields.get("Stage") for ticket in facts.tickets}
     return [State(ticket.id, ticket_state(ticket, stages)) for ticket in facts.tickets]
+
+
+def growth(tickets: list[Ticket]) -> dict[str, int]:
+    """The plan's three counts: original tickets have no Added-At, added ones have it, cancelled ones
+    hold Stage CANCELLED. Gates count in none, and a ticket written before Added-At is original."""
+    return {"original": sum("Added-At" not in ticket.fields for ticket in tickets if not ticket.gate),
+            "added": sum("Added-At" in ticket.fields for ticket in tickets if not ticket.gate),
+            "cancelled": sum(ticket.fields.get("Stage") == Stage.CANCELLED
+                             for ticket in tickets if not ticket.gate)}
 
 
 # The **Label:** lines each brief template in references/execution-templates.md must carry. A template
@@ -674,6 +694,14 @@ def require_filled(output: str, allowed: set[str]) -> str:
     return output + "\n"
 
 
+def review_block(facts: Facts, ticket: Ticket, states: dict[str, TicketState], inputs: str) -> str:
+    """One ticket's label block for a shared review brief."""
+    values = review_values(facts, ticket)
+    if ticket.gate or states[ticket.id] not in REVIEWABLE:
+        raise TodoError(f"{ticket.id}: review requires a returned COMPLETE build")
+    return fill_labels(inputs, values)
+
+
 def briefs(facts: Facts, kind: str, ids: list[str]) -> list[tuple[str, str]]:
     """Each brief's file name and text: one review brief covers all its tickets, a gate brief one gate.
     Every brief names a result file under the plan's reports/ for its agent's final message."""
@@ -686,12 +714,7 @@ def briefs(facts: Facts, kind: str, ids: list[str]) -> list[tuple[str, str]]:
         matches = list(LABEL.finditer(source))
         start, end = matches[0].start(), matches[-1].end()
         inputs = source[start:end]
-        blocks = []
-        for ticket in selected:
-            values = review_values(facts, ticket)
-            if ticket.gate or states[ticket.id] not in REVIEWABLE:
-                raise TodoError(f"{ticket.id}: review requires a returned COMPLETE build")
-            blocks.append(fill_labels(inputs, values))
+        blocks = [review_block(facts, ticket, states, inputs) for ticket in selected]
         # Named by attempt, so a second review of a redispatched ticket never finds the first one's file.
         attempts = "+".join(f"{ticket.id}-{ticket.fields.get('Dispatches', '1')}" for ticket in selected)
         output = (source[:start] + "\n\n".join(blocks) + source[end:]).replace(
@@ -709,7 +732,8 @@ def briefs(facts: Facts, kind: str, ids: list[str]) -> list[tuple[str, str]]:
             raise TodoError(f"{ticket.id}: missing Depends-On for Slice tickets")
         values = {
             "Gate ticket": str(ticket.path),
-            "Slice tickets": ", ".join(str(item.path) for item in facts.tickets if item.id in dependencies),
+            "Slice tickets": ", ".join(str(item.path) for item in facts.tickets
+                                       if item.id in dependencies and item.fields.get("Stage") != Stage.CANCELLED),
             "Feature worktree": f"{required(facts.header, 'Feature-Worktree')} at "
                                 f"{commit_sha(facts.feature_tip, 'Feature tip')}",
             "PRD parity / demo policy": str(facts.prd) if facts.prd else None,
@@ -892,6 +916,23 @@ def tracker(project: Path) -> Any:
     return projection().runner(project)
 
 
+@cache
+def verb_file(name: str) -> Any:
+    """A verb in a file of its own beside this one - append.py, cancel.py or the sync hook - loaded by
+    path as beads.py is, so the file imports nothing from here: run() gets this module handed in.
+    Tests replace this name."""
+    path = Path(__file__).resolve().parent / f"{name}.py"
+    if not path.is_file():
+        raise TodoError(f"missing verb file: {path}")
+    spec = importlib.util.spec_from_file_location(f"todo_{name}", path)
+    if spec is None or spec.loader is None:
+        raise TodoError(f"cannot import {path}")
+    module = importlib.util.module_from_spec(spec)
+    sys.modules[spec.name] = module
+    spec.loader.exec_module(module)
+    return module
+
+
 def contained(path: Path, root: Path, label: str) -> Path:
     resolved = path.resolve()
     if not resolved.is_relative_to(root.resolve()):
@@ -1065,19 +1106,25 @@ OWNED_KEYS = {
     "Stage", "Worktree", "Branch", "Base", "Dispatched-At", "Dispatches", "Ticket-Hash",
     "Builder-Result", "Report", "Review", "Completed-At", "Blocked-By", "Unblock-Check",
     "Landed", "Landing-Log", "Bead",
+    "Added-At", "Added-Reason", "Cancelled-At", "Cancelled-Reason",
 }
 
 
-def ticket_hash(ticket: Ticket) -> str:
-    """The ticket's scope as dispatched: a change after dispatch means the builder built something else."""
+def ticket_sections(ticket: Ticket) -> dict[str, str]:
+    """The ticket's three definition sections, each found exactly once."""
     sections = {}
     for name in ("Scope", "Acceptance Criteria → Tests", "Verify"):
         matches = re.findall(rf"^## {re.escape(name)}\n(.*?)(?=^## |\Z)", ticket.text, re.M | re.S)
         if len(matches) != 1:
             raise TodoError(f"{ticket.id}: expected one ## {name} section")
         sections[name] = matches[0].rstrip()
+    return sections
+
+
+def ticket_hash(ticket: Ticket) -> str:
+    """The ticket's scope as dispatched: a change after dispatch means the builder built something else."""
     definition = {key: ticket.fields.get(key) for key in ("Files", "Depends-On")}
-    return hashlib.sha256(json.dumps([definition, sections], sort_keys=True).encode()).hexdigest()
+    return hashlib.sha256(json.dumps([definition, ticket_sections(ticket)], sort_keys=True).encode()).hexdigest()
 
 
 def updated_text(ticket: Ticket, updates: dict[str, str | None]) -> str:
@@ -1222,16 +1269,30 @@ def write_facts(facts: Facts, ids: list[str], records: list[Record] | None,
     facts.write_errors.extend(drive_write_errors(facts, write_seen(facts)))
     if records is None:
         facts.paths.update(written_paths(facts))
-        facts.covering_gaps.update({t.id: covering_gaps(t, scope_seen(facts, t)) for t in selected
-                                    if not t.gate and t.fields.get("Files") and not t.fields.get("Landed")})
+        facts.covering_gaps.update(covering(facts, selected, scope_seen))
     for ticket in selected:
-        if records is None or outcomes.get(ticket.id) == Result.COMPLETE:
-            seen = worker_seen(facts, ticket)
-            worker = judge_ownership(facts, ticket, seen)
-            seen = facts.workers_seen[ticket.id] = work_seen(facts, ticket, worker, seen)
-            facts.workers[ticket.id] = judge_worker(facts, ticket, worker, seen)
-        elif ticket.id in outcomes:
-            facts.workers[ticket.id] = returned_worker(facts, ticket)
+        judge_selected(facts, ticket, records, outcomes, worker_seen, work_seen)
+
+
+def covering(facts: Facts, selected: list[Ticket],
+             scope_seen: Callable[[Facts, Ticket], tuple[str, str] | None]) -> dict[str, list[str]]:
+    """The Files-coverage gaps of each selected ticket, judged from what the feature's tests/scope.py
+    answered. A gate asks none."""
+    return {t.id: covering_gaps(t, scope_seen(facts, t)) for t in selected
+            if not t.gate and t.fields.get("Files") and not t.fields.get("Landed")}
+
+
+def judge_selected(facts: Facts, ticket: Ticket, records: list[Record] | None,
+                   outcomes: dict[str, str], worker_seen: Callable[[Facts, Ticket], WorkerSeen],
+                   work_seen: Callable[[Facts, Ticket, Worker, WorkerSeen], WorkerSeen]) -> None:
+    """The worker facts of one selected ticket, as write_facts() composes them."""
+    if records is None or outcomes.get(ticket.id) == Result.COMPLETE:
+        seen = worker_seen(facts, ticket)
+        worker = judge_ownership(facts, ticket, seen)
+        seen = facts.workers_seen[ticket.id] = work_seen(facts, ticket, worker, seen)
+        facts.workers[ticket.id] = judge_worker(facts, ticket, worker, seen)
+    elif ticket.id in outcomes:
+        facts.workers[ticket.id] = returned_worker(facts, ticket)
 
 
 # The primary's directories this script owns: tickets and plans in one, worker trees in the other.
@@ -1277,6 +1338,13 @@ def drive_write_errors(facts: Facts, seen: WriteSeen) -> list[str]:
     return errors
 
 
+def safe_files_path(ticket: Ticket, raw: Path) -> Path:
+    """A Files path is relative, has no '..' parts and holds no glob characters."""
+    if raw.is_absolute() or ".." in raw.parts or not raw.parts or any(c in str(raw) for c in "*?[]\\"):
+        raise TodoError(f"{ticket.id}: unsafe Files path: {raw}")
+    return raw
+
+
 def written_paths(facts: Facts) -> dict[str, tuple[str, ...]]:
     """The Files each ticket writes (every action but VERIFY) as casefolded feature paths, for the overlap
     check that gates parallel work. A path the ticket only reads must stay inside the feature all the same."""
@@ -1285,9 +1353,7 @@ def written_paths(facts: Facts) -> dict[str, tuple[str, ...]]:
     for ticket in facts.tickets:
         paths = []
         for entry in ticket.fields.get("Files", []):
-            raw = Path(entry["path"])
-            if raw.is_absolute() or ".." in raw.parts or not raw.parts or any(c in str(raw) for c in "*?[]\\"):
-                raise TodoError(f"{ticket.id}: unsafe Files path: {raw}")
+            raw = safe_files_path(ticket, Path(entry["path"]))
             path = str(no_symlinks(feature / raw, feature)).casefold()
             if entry["action"] != "VERIFY":
                 paths.append(path)
@@ -1537,7 +1603,8 @@ def check_wave(facts: Facts, ids: list[str], selected: list[Ticket]) -> None:
     workers already out from an earlier dispatch. A high Risk ticket runs solo. A path a ticket only reads
     (VERIFY) is no conflict in Git, and each landing tests the combination."""
     active = [ticket for ticket in facts.tickets if ticket.fields.get("Worktree")
-              and not ticket.fields.get("Landed") and ticket.id not in ids]
+              and not ticket.fields.get("Landed") and ticket.fields.get("Stage") != Stage.CANCELLED
+              and ticket.id not in ids]
     together = [*active, *selected]
     for i, left in enumerate(together):
         for right in together[i + 1:]:
@@ -1550,6 +1617,19 @@ def check_wave(facts: Facts, ids: list[str], selected: list[Ticket]) -> None:
                 raise TodoError(f"{left.id}, {right.id}: overlapping Files")
 
 
+def check_form(ticket: Ticket) -> None:
+    """What a ticket's form must hold before it can join a wave: Depends-On present, Files and Risk,
+    each of the three sections once, and Files paths that are safe. dispatch and append both ask it."""
+    fields = ticket.fields
+    if "Depends-On" not in fields:
+        raise TodoError(f"{ticket.id}: Depends-On is required")
+    if not fields.get("Files") or fields.get("Risk", "").lower() not in {"low", "medium", "high"}:
+        raise TodoError(f"{ticket.id}: Files and Risk are required")
+    ticket_sections(ticket)
+    for entry in fields["Files"]:
+        safe_files_path(ticket, Path(entry["path"]))
+
+
 def check_dispatchable(facts: Facts, ticket: Ticket, worker: Worker) -> None:
     fields = ticket.fields
     stages = {item.id: item.fields.get("Stage") for item in facts.tickets}
@@ -1557,10 +1637,12 @@ def check_dispatchable(facts: Facts, ticket: Ticket, worker: Worker) -> None:
         raise TodoError(f"{ticket.id}: a gate is reviewed with brief gate, not dispatched")
     if fields.get("Landed") or fields.get("Stage") not in {Stage.NEW, Stage.BUILD}:
         raise TodoError(f"{ticket.id}: dispatch requires NEW or unlanded BUILD")
+    if cancelled := [dep for dep in fields.get("Depends-On", []) if stages.get(dep) == Stage.CANCELLED]:
+        raise TodoError(f"{ticket.id}: depends on cancelled {', '.join(cancelled)}; "
+                        "change its Depends-On or cancel it")
     if "Depends-On" not in fields or any(stages.get(dep) != Stage.COMPLETE for dep in fields["Depends-On"]):
         raise TodoError(f"{ticket.id}: Depends-On must be COMPLETE")
-    if not fields.get("Files") or fields.get("Risk", "").lower() not in {"low", "medium", "high"}:
-        raise TodoError(f"{ticket.id}: Files and Risk are required")
+    check_form(ticket)
     if worker.errors:
         raise TodoError(f"{ticket.id}: " + "; ".join(worker.errors))
     if worker.current_failure and worker.base != facts.feature_tip:
@@ -1620,52 +1702,59 @@ def plan_dispatch(facts: Facts, ids: list[str], gone: bool = False) -> list[Chan
     write_guard(facts)
     selected = selected_tickets(facts, ids)
     check_wave(facts, ids, selected)
-    changes = []
-    for ticket in selected:
-        fields = ticket.fields
-        worker = facts.workers[ticket.id]
-        check_dispatchable(facts, ticket, worker)
-        if gaps := facts.covering_gaps.get(ticket.id):
-            raise TodoError(f"{ticket.id}: Files omits the tests covering its paths: {', '.join(gaps)}; add them as VERIFY or MODIFY")
-        digest = ticket_hash(ticket)
-        resume = fields["Stage"] == Stage.BUILD
-        rescope = bool(fields.get("Ticket-Hash") and fields["Ticket-Hash"] != digest)
-        if resume and not fields.get("Builder-Result") and not gone:
-            # The builder may still be running: reprint its brief and change nothing.
-            if not worker.tip:
-                raise TodoError(f"{ticket.id}: missing owned branch {worker.branch}")
-            if not worker.exists:
-                raise TodoError(f"{ticket.id}: missing worker; confirm builder gone with --gone")
-            output = build_brief(facts, ticket, fields, int(fields.get("Dispatches", "1")) > 1, rescope)
-            changes.append(Change(ticket, {}, output=output))
-            continue
-        if resume:
-            operation = resume_operation(ticket, worker, rescope, gone)
-        elif not (worker.tip or worker.exists or worker.registered):
-            operation = "create"
-        elif worker.tip == facts.feature_tip and worker.exists and worker.registered:
-            # A create that stopped after `worktree add` but before the ticket write.
-            operation = ""
-        else:
-            raise TodoError(f"{ticket.id}: path or branch collision: {worker.path} / {worker.branch}")
-        if ticket.scratch_present:
-            raise TodoError(f"{ticket.id}: retained scratch candidate; finish land cleanup before dispatch")
-        # Only a gone builder's uncommitted work on the same Base may be resumed in place.
-        resumable_wip = (resume and gone and not fields.get("Builder-Result", "").startswith(f"{Result.COMPLETE} ")
-                         and worker.base == fields.get("Base") and not operation)
-        if worker.dirty and not resumable_wip:
-            raise TodoError(f"{ticket.id}: worker is dirty: {worker.path}")
-        updates: dict[str, str | None] = {
-            "Stage": Stage.BUILD, "Worktree": str(worker.path), "Branch": worker.branch,
-            "Base": worker.base if resume else facts.feature_tip, "Dispatched-At": facts.now,
-            "Dispatches": str(int(fields.get("Dispatches", "0")) + 1), "Ticket-Hash": digest,
-        }
-        if resume:
-            updates.update({"Builder-Result": None, "Report": None, "Review": None})
-        updated_text(ticket, updates)
-        output = build_brief(facts, ticket, {**fields, **updates}, resume, rescope)
-        changes.append(Change(ticket, updates, operation, output))
-    return changes
+    return [plan_builder(facts, ticket, gone) for ticket in selected]
+
+
+def plan_builder(facts: Facts, ticket: Ticket, gone: bool) -> Change:
+    """A build ticket's dispatch change: the worktree operation act_dispatch performs ("" for none),
+    the ticket fields it writes, and the brief it prints."""
+    fields = ticket.fields
+    worker = facts.workers[ticket.id]
+    check_dispatchable(facts, ticket, worker)
+    if gaps := facts.covering_gaps.get(ticket.id):
+        raise TodoError(f"{ticket.id}: Files omits the tests covering its paths: {', '.join(gaps)}; add them as VERIFY or MODIFY")
+    digest = ticket_hash(ticket)
+    resume = fields["Stage"] == Stage.BUILD
+    rescope = bool(fields.get("Ticket-Hash") and fields["Ticket-Hash"] != digest)
+    if resume and not fields.get("Builder-Result") and not gone:
+        return reprint_brief(facts, ticket, worker, rescope)
+    if resume:
+        operation = resume_operation(ticket, worker, rescope, gone)
+    elif not (worker.tip or worker.exists or worker.registered):
+        operation = "create"
+    elif worker.tip == facts.feature_tip and worker.exists and worker.registered:
+        # A create that stopped after `worktree add` but before the ticket write.
+        operation = ""
+    else:
+        raise TodoError(f"{ticket.id}: path or branch collision: {worker.path} / {worker.branch}")
+    if ticket.scratch_present:
+        raise TodoError(f"{ticket.id}: retained scratch candidate; finish land cleanup before dispatch")
+    # Only a gone builder's uncommitted work on the same Base may be resumed in place.
+    resumable_wip = (resume and gone and not fields.get("Builder-Result", "").startswith(f"{Result.COMPLETE} ")
+                     and worker.base == fields.get("Base") and not operation)
+    if worker.dirty and not resumable_wip:
+        raise TodoError(f"{ticket.id}: worker is dirty: {worker.path}")
+    updates: dict[str, str | None] = {
+        "Stage": Stage.BUILD, "Worktree": str(worker.path), "Branch": worker.branch,
+        "Base": worker.base if resume else facts.feature_tip, "Dispatched-At": facts.now,
+        "Dispatches": str(int(fields.get("Dispatches", "0")) + 1), "Ticket-Hash": digest,
+    }
+    if resume:
+        updates.update({"Builder-Result": None, "Report": None, "Review": None})
+    updated_text(ticket, updates)
+    output = build_brief(facts, ticket, {**fields, **updates}, resume, rescope)
+    return Change(ticket, updates, operation, output)
+
+
+def reprint_brief(facts: Facts, ticket: Ticket, worker: Worker, rescope: bool) -> Change:
+    """The dispatch that changes nothing: the builder may still be running, so its brief prints again."""
+    fields = ticket.fields
+    if not worker.tip:
+        raise TodoError(f"{ticket.id}: missing owned branch {worker.branch}")
+    if not worker.exists:
+        raise TodoError(f"{ticket.id}: missing worker; confirm builder gone with --gone")
+    output = build_brief(facts, ticket, fields, int(fields.get("Dispatches", "1")) > 1, rescope)
+    return Change(ticket, {}, output=output)
 
 
 def act_dispatch(facts: Facts, changes: list[Change]) -> str:
@@ -1680,7 +1769,7 @@ def act_dispatch(facts: Facts, changes: list[Change]) -> str:
         write_guard(fresh)
         worker = fresh.workers[ticket.id]
         if (worker != facts.workers[ticket.id]
-                or fresh.workers_seen[ticket.id] != facts.workers_seen.get(ticket.id)
+                or fresh.workers_seen.get(ticket.id) != facts.workers_seen.get(ticket.id)
                 or fresh.feature_tip != facts.feature_tip):
             raise TodoError(f"{ticket.id}: git facts changed before dispatch")
         if read(ticket.path) != ticket.text:
@@ -1695,6 +1784,18 @@ def act_dispatch(facts: Facts, changes: list[Change]) -> str:
             run(facts.primary, "worktree", "add", str(worker.path), worker.branch)
         atomic_write(ticket.path, updated_text(ticket, change.updates).encode())
     return "\n".join(change.output for change in changes)
+
+
+def session_env() -> tuple[str, str]:
+    """(harness, session) the drive's agent exported to the command it spawned, or ("", "") when none
+    did: the record is then written without the agent's two fields. The same three names, in the same
+    order, as av/av.py's session_env() reads them - link-ok: skills/ may not import av; the board's
+    copy also falls back to the harness's process, which a bead step never starts."""
+    for name, var in (("claude", "CLAUDE_CODE_SESSION_ID"), ("opencode", "OPENCODE_SESSION_ID"),
+                      ("codex", "CODEX_THREAD_ID")):
+        if os.environ.get(var):
+            return name, os.environ[var]
+    return "", ""
 
 
 def bead_warning(who: str, step: str, reason: str) -> None:
@@ -1723,12 +1824,25 @@ def bead_steps(facts: Facts, ticket: Ticket, bead: str, *steps: tuple[str, ...])
         bead_warning(ticket.id, steps[0][0], "the ticket records no Bead")
         return False
     run = tracker(facts.primary)
+    if not_this_plans(facts, run, bead):
+        bead_warning(ticket.id, steps[0][0], "the bead is not under this plan's epic")
+        return False
     for name, *texts in steps:
         did = getattr(projection(), name)(run, bead, *texts)
         if not did.happened:
             bead_warning(ticket.id, name, did.reason)
             return False
     return True
+
+
+def not_this_plans(facts: Facts, run: Any, bead: str) -> bool:
+    """Whether the tracker holds `bead` under another plan's epic: a ticket file copied from a recut plan
+    still names that plan's bead, and no verb writes to it. A bead the tracker does not hold, or one with
+    no parent, is the step's own to answer for."""
+    parent = projection().look(run, [bead]).beads.get(bead, {}).get("parent")
+    held = projection().look(run, [parent]).beads.get(parent) if parent else None
+    spec = os.path.relpath(facts.dag, facts.primary)
+    return held is not None and (held.get("spec_id") != spec or held.get("issue_type") != "epic")
 
 
 def plan_epic(run: Any, spec: str) -> Any:
@@ -1750,15 +1864,19 @@ def new_bead(facts: Facts, run: Any, epic: str, ticket: Ticket) -> str:
     if not made.happened:
         bead_warning(ticket.id, "create", made.reason)
         return ""
+    return record_bead(ticket, made.bead)
+
+
+def record_bead(ticket: Ticket, bead: str) -> str:
+    """Remember the tracker's id on the ticket after creating or recovering its bead."""
     try:
         text = read(ticket.path)
         written = replace(ticket, text=text, fields=parse_ticket(text))
-        atomic_write(ticket.path, updated_text(written, {"Bead": made.bead}).encode())
+        atomic_write(ticket.path, updated_text(written, {"Bead": bead}).encode())
     except (TodoError, OSError) as exc:
-        # The bead exists and the ticket does not name it: status warns of the ticket until a dispatch makes another.
-        bead_warning(ticket.id, "Bead field", f"{made.bead} is not on the ticket: {exc}")
+        bead_warning(ticket.id, "Bead field", f"{bead} is not on the ticket: {exc}")
         return ""
-    return made.bead
+    return bead
 
 
 def plan_beads(facts: Facts, run: Any) -> dict[str, str]:
@@ -1767,7 +1885,7 @@ def plan_beads(facts: Facts, run: Any) -> dict[str, str]:
     held: dict[str, str] = {}
     epic: Any = None
     for ticket in facts.tickets:
-        if ticket.gate:
+        if ticket.gate or ticket.fields.get("Stage") == Stage.CANCELLED:
             continue
         if bead := ticket.fields.get("Bead"):
             held[ticket.id] = bead
@@ -1789,8 +1907,9 @@ def wire_depends(facts: Facts, run: Any, held: dict[str, str]) -> None:
     by_id = {ticket.id: ticket for ticket in facts.tickets}
     for ticket in facts.tickets:
         for dep in ticket.fields.get("Depends-On", []):
-            if ticket.gate or by_id[dep].gate:
-                continue  # a gate is never dispatched, so it never has a bead an edge could name
+            if (ticket.gate or by_id[dep].gate
+                    or Stage.CANCELLED in {ticket.fields.get("Stage"), by_id[dep].fields.get("Stage")}):
+                continue  # a gate is never dispatched, and a cancelled ticket is out of the drive
             if ticket.id in held and dep in held:
                 edge = projection().depend(run, held[ticket.id], held[dep])
                 if not edge.happened:
@@ -1804,13 +1923,20 @@ def wire_depends(facts: Facts, run: Any, held: dict[str, str]) -> None:
 def dispatch_beads(facts: Facts, changes: list[Change]) -> None:
     """After dispatch wrote its tickets: the whole plan projected - the epic, a bead for every
     non-gate ticket that names none, and each Depends-On pair as a `blocks` edge - then the
-    dispatched tickets' beads held. A reprinted brief changed no ticket and gets no claim."""
+    dispatched tickets' beads held, each with the drive's run record beside the claim: which
+    worktree and branch the ticket's builder works in and the session that drives it, so the board
+    names the agent that holds it. A reprinted brief changed no ticket and gets no claim."""
     run = tracker(facts.primary)
     held = plan_beads(facts, run)
     wire_depends(facts, run, held)
+    harness, session = session_env()
     for change in changes:
         if change.updates and (bead := held.get(change.ticket.id)):
-            bead_steps(facts, change.ticket, bead, ("claim",))
+            fields = {**change.ticket.fields,
+                      **{key: item for key, item in change.updates.items() if item is not None}}
+            bead_steps(facts, change.ticket, bead, ("claim",), ("record_run",
+                       fields.get("Worktree", ""), fields.get("Branch", ""),
+                       facts.header["Feature-Branch"], harness, session))
 
 
 def parse_records(message: str) -> list[Record]:
@@ -1907,7 +2033,7 @@ def review_updates(facts: Facts, ticket: Ticket, record: Record) -> dict[str, st
         if not ticket.gate:
             raise TodoError(f"{ticket.id}: GATE needs a gate ticket")
         stages = {item.id: item.fields.get("Stage") for item in facts.tickets}
-        deps = fields.get("Depends-On")
+        deps = [dep for dep in fields.get("Depends-On") or [] if stages[dep] != Stage.CANCELLED]
         if not deps or any(stages[dep] != Stage.COMPLETE for dep in deps):
             raise TodoError(f"{ticket.id}: gate needs COMPLETE dependencies")
         if fields.get("Stage") not in {Stage.NEW, Stage.COMPLETE}:
@@ -1926,6 +2052,8 @@ def review_updates(facts: Facts, ticket: Ticket, record: Record) -> dict[str, st
 def stage_updates(ticket: Ticket, record: Record) -> dict[str, str | None]:
     """The orchestrator's own FAILED or BLOCKED decision; BLOCKED carries the command that unblocks it."""
     fields = ticket.fields
+    if fields.get("Stage") == Stage.CANCELLED:
+        raise TodoError(f"{ticket.id}: cannot change a cancelled ticket")
     if fields.get("Stage") == Stage.COMPLETE or fields.get("Landed"):
         raise TodoError(f"{ticket.id}: cannot change a completed or landed ticket")
     updates: dict[str, str | None] = {"Stage": record.outcome, "Blocked-By": None, "Unblock-Check": None}
@@ -1937,6 +2065,17 @@ def stage_updates(ticket: Ticket, record: Record) -> dict[str, str | None]:
     return {key: item for key, item in updates.items() if fields.get(key) != item}
 
 
+def record_updates(facts: Facts, ticket: Ticket, record: Record) -> tuple[dict[str, str | None], str]:
+    """The updates one record line makes of one ticket, with a note for record to print."""
+    if record.role == "RESULT":
+        return result_updates(facts, ticket, record)
+    if record.role in {"VERDICT", "GATE"}:
+        return review_updates(facts, ticket, record), ""
+    if record.role == "STAGE":
+        return stage_updates(ticket, record), ""
+    raise TodoError(f"unsupported record role: {record.role}")
+
+
 def plan_record(facts: Facts, records: list[Record]) -> list[Change]:
     write_guard(facts)
     selected_tickets(facts, [record.id for record in records])
@@ -1944,15 +2083,7 @@ def plan_record(facts: Facts, records: list[Record]) -> list[Change]:
     changes = []
     for record in records:
         ticket = tickets[record.id]
-        note = ""
-        if record.role == "RESULT":
-            updates, note = result_updates(facts, ticket, record)
-        elif record.role in {"VERDICT", "GATE"}:
-            updates = review_updates(facts, ticket, record)
-        elif record.role == "STAGE":
-            updates = stage_updates(ticket, record)
-        else:
-            raise TodoError(f"unsupported record role: {record.role}")
+        updates, note = record_updates(facts, ticket, record)
         updated_text(ticket, updates)
         output = f"{record.line}: {'recorded' if updates else 'unchanged'}{note}\n"
         changes.append(Change(ticket, updates, output=output))
@@ -1980,9 +2111,14 @@ def record_beads(facts: Facts, changes: list[Change], records: list[Record]) -> 
     """After record wrote its tickets: a ticket the orchestrator's FAILED or BLOCKED line changed says so
     on its bead and lets it go. A gate has no bead: it is never dispatched."""
     for change, item in zip(changes, records, strict=True):
-        if item.role == "STAGE" and change.updates and not change.ticket.gate:
-            bead_steps(facts, change.ticket, change.ticket.fields.get("Bead", ""),
-                       ("note", f"{item.outcome}: {item.detail}"), ("release",))
+        bead_steps_for_record(facts, change, item)
+
+
+def bead_steps_for_record(facts: Facts, change: Change, item: Record) -> None:
+    """The bead steps one recorded line owes: a failed or blocked ticket's note and release."""
+    if item.role == "STAGE" and change.updates and not change.ticket.gate:
+        bead_steps(facts, change.ticket, change.ticket.fields.get("Bead", ""),
+                   ("note", f"{item.outcome}: {item.detail}"), ("release",))
 
 
 def scratch_beside(worker: Path) -> Path:
@@ -2641,17 +2777,24 @@ def act_landing(facts: Facts, ticket: Ticket, worker: Worker, seen: LandingSeen,
     raise AssertionError(f"land ends at {step}; it is not a step to run")
 
 
+def check_serial(facts: Facts, ticket: Ticket) -> None:
+    """Landing is serial: another ticket's retained scratch or unfinished landing must finish first.
+    A ticket already COMPLETE asks for nothing, so it skips the question."""
+    if ticket.fields.get("Stage") == Stage.COMPLETE:
+        return
+    for other in facts.tickets:
+        if (other.id != ticket.id and (other.scratch_present or other.fields.get("Landed")
+                and other.fields.get("Stage") != Stage.COMPLETE)):
+            raise TodoError(f"finish landing {other.id} before landing {ticket.id}")
+
+
 def land(facts: Facts, ticket_id: str, log: Path | None) -> str:
     """Land one VERIFIED ticket so the feature branch only ever moves to a tested combination.
     Without --log: prepare the candidate and print the command for the agent's external test run.
     With --log: accept that run's log, then fast-forward (exit 0) or eject the ticket (nonzero).
     Every step is idempotent, so after an interruption the agent reruns the same command."""
     ticket = selected_tickets(facts, [ticket_id])[0]
-    # Landing is serial: another ticket's retained scratch or unfinished landing must finish first.
-    for other in facts.tickets:
-        if (ticket.fields.get("Stage") != Stage.COMPLETE and other.id != ticket_id
-                and (other.scratch_present or other.fields.get("Landed") and other.fields.get("Stage") != Stage.COMPLETE)):
-            raise TodoError(f"finish landing {other.id} before landing {ticket_id}")
+    check_serial(facts, ticket)
     gather_write(facts, [ticket_id])
     write_guard(facts)
     worker = facts.workers[ticket_id]
@@ -2690,7 +2833,7 @@ def landed_bead(facts: Facts, ticket_id: str) -> None:
     if ticket.fields.get("Stage") != Stage.COMPLETE or not bead_steps(
             facts, ticket, ticket.fields.get("Bead", ""), ("close", f"landed {ticket.fields.get('Landed', '')}".strip())):
         return
-    if all(other.fields.get("Stage") == Stage.COMPLETE for other in facts.tickets if not other.gate):
+    if all(other.fields.get("Stage") in {Stage.COMPLETE, Stage.CANCELLED} for other in facts.tickets if not other.gate):
         steps, run, spec = projection(), tracker(facts.primary), os.path.relpath(facts.dag, facts.primary)
         epic = plan_epic(run, spec)
         did = steps.close(run, epic.bead, "every ticket landed") if epic.happened else epic
@@ -2735,23 +2878,29 @@ def reap(facts: Facts, ticket_id: str) -> str:
 # The note a failed ticket's bead gets when the one `record` wrote did not reach it: the reason was
 # in that note alone, and the ticket keeps only its Stage.
 NO_REASON = "the reason never reached this task; its ticket's Stage is FAILED"
+# The close reason a cancelled ticket's bead is left with; its ticket's Cancelled-Reason follows it.
+PLAN_CANCEL = "Cancelled by the plan: "
 
 
-def owed(ticket: Ticket, held: dict[str, Any] | None, now: str) -> tuple[tuple[str, ...], ...]:
+def owed(ticket: Ticket, held: dict[str, Any] | None, facts: Facts) -> tuple[tuple[str, ...], ...]:
     """The bead steps that take a ticket's bead from where the tracker has it (`held`) to where the
     ticket's Stage says it is: closed once it landed, let go with the outcome as the last word of its
     notes once it failed or blocked, and claimed while it is in flight. A bead that agrees gets none,
     but for the touch of one in flight: a drive someone still looks at keeps its claims, and the board
-    releases only one that went quiet. A failed or blocked bead someone holds again after that note
-    is their retry, and is left to them. A bead the tracker no longer holds (`held` is None: a prune
-    takes a finished plan's old beads) has no step either; one in flight still gets its touch, whose
-    warning says the bead is gone."""
+    releases only one that went quiet. Beside the claim the bead carries the drive's run record; one
+    missing it or naming another worktree, branch, harness or session gets it written again, so a
+    drive resumed in a new session names the session that drives now. A failed or blocked bead
+    someone holds again after that note is their retry, and is left to them. A bead the tracker no
+    longer holds (`held` is None: a prune takes a finished plan's old beads) has no step either; one
+    in flight still gets its touch, whose warning says the bead is gone."""
     fields, stage = ticket.fields, ticket.fields.get("Stage")
     if held is None:
-        return (("touch", now),) if stage == Stage.BUILD else ()
+        return (("touch", facts.now),) if stage == Stage.BUILD else ()
     status = held.get("status")
     if stage == Stage.COMPLETE:
         return () if status == "closed" else (("close", f"landed {fields.get('Landed', '')}".strip()),)
+    if stage == Stage.CANCELLED:
+        return () if status == "closed" else (("close", f"{PLAN_CANCEL}{fields.get('Cancelled-Reason', '')}"),)
     if stage in (Stage.FAILED, Stage.BLOCKED):
         last = next((line for line in reversed((held.get("notes") or "").splitlines()) if line.strip()), "")
         if status != "in_progress" or last.startswith(f"{stage}:"):
@@ -2760,22 +2909,34 @@ def owed(ticket: Ticket, held: dict[str, Any] | None, now: str) -> tuple[tuple[s
         return (("note", f"{stage}: {why}"), ("release",))
     if stage != Stage.BUILD:
         return ()
-    return (*((("claim",),) if status == "open" else ()), ("touch", now))
+    harness, session = session_env()
+    worktree, branch, base = (fields.get("Worktree", ""), fields.get("Branch", ""),
+                              facts.header["Feature-Branch"])
+    record = (("record_run", worktree, branch, base, harness, session),) \
+        if projection().record_differs(held, worktree, branch, base, harness, session) else ()
+    return (*((("claim",),) if status == "open" else ()), *record, ("touch", facts.now))
 
 
-def settle_epic(facts: Facts, run: Any, epic: str) -> None:
-    """The plan's epic closes once every ticket landed, unless it tracks a pull request: `link` opened
-    it again for that one, and its merge is what closes it."""
+def owned_epic(facts: Facts, run: Any, seen: Any) -> dict | None:
+    """Recut tickets may still name another plan's beads. Verify their parent before any write."""
     spec = os.path.relpath(facts.dag, facts.primary)
-    seen = projection().look(run, [epic])
-    if not seen.happened:
-        bead_warning(spec, "look", seen.reason)
-        return
-    held = seen.beads.get(epic)
-    if held is not None and held["status"] != "closed" and not held.get("external_ref"):
-        did = projection().close(run, epic, "every ticket landed")
-        if not did.happened:
-            bead_warning(spec, "close", did.reason)
+    parents = {held.get("parent") for held in seen.beads.values()}
+    if not parents:
+        return None
+    if len(parents) != 1 or None in parents:
+        reason = "the plan's beads name more than one parent" if len(parents) > 1 else "the bead has no parent"
+        bead_warning(spec, "children", reason)
+        return None
+    epic = parents.pop()
+    found = projection().look(run, [epic])
+    if not found.happened:
+        bead_warning(spec, "look", found.reason)
+        return None
+    held = found.beads.get(epic)
+    if not held or held.get("spec_id") != spec or held.get("issue_type") != "epic":
+        bead_warning(spec, "epic", "the beads' parent is not this plan's epic")
+        return None
+    return held
 
 
 @after_the_verb
@@ -2795,12 +2956,20 @@ def settle_beads(facts: Facts) -> None:
         bead_warning(os.path.relpath(facts.dag, facts.primary), "look", seen.reason)
         return
     for bead, ticket in named.items():
-        if steps := owed(ticket, seen.beads.get(bead), facts.now):
+        if bead not in seen.beads and ticket.fields.get("Stage") not in {Stage.COMPLETE, Stage.CANCELLED}:
+            bead_warning(ticket.id, "look", f"recorded Bead {bead} is missing")
+    epic = owned_epic(facts, run, seen)
+    if epic is None:
+        return
+    for bead, ticket in named.items():
+        if bead in seen.beads and (steps := owed(ticket, seen.beads[bead], facts)):
             bead_steps(facts, ticket, bead, *steps)
-    # The epic is the parent the tickets' beads name: with none of them left in the tracker, it is gone too.
-    epics = {held["parent"] for held in seen.beads.values() if held.get("parent")}
-    if len(epics) == 1 and all(ticket.fields.get("Stage") == Stage.COMPLETE for ticket in facts.tickets if not ticket.gate):
-        settle_epic(facts, run, epics.pop())
+    if epic["status"] != "closed" and not epic.get("external_ref") and all(
+            ticket.fields.get("Stage") in {Stage.COMPLETE, Stage.CANCELLED} for ticket in facts.tickets if not ticket.gate):
+        did = projection().close(run, epic["id"], "every ticket landed")
+        if not did.happened:
+            bead_warning(os.path.relpath(facts.dag, facts.primary), "close", did.reason)
+    verb_file("sync").settle(sys.modules[__name__], facts, run, epic)
 
 
 def in_flight(facts: Facts) -> list[Ticket]:
@@ -2888,7 +3057,16 @@ def status(facts: Facts, baseline: BaselineSeen | None = None) -> str:
         lines.append(f"WARNING: {warning}")
     lines.extend(f"WARNING: {ticket.id}: dispatched with no Bead, so it is not on the board; a dispatch gives it one "
                  "(dispatch --gone once its builder is gone)" for ticket in in_flight(facts) if not ticket.fields.get("Bead"))
-    for ticket, state in zip(facts.tickets, plan(facts), strict=True):
+    stages = {ticket.id: ticket.fields.get("Stage") for ticket in facts.tickets}
+    states = plan(facts)
+    lines.extend(
+        f"WARNING: {ticket.id}: depends on cancelled {dep}; change its Depends-On or cancel it"
+        for ticket, state in zip(facts.tickets, states, strict=True)
+        if not ticket.gate and state.state == TicketState.WAITING
+        for dep in ticket.fields.get("Depends-On", []) if stages.get(dep) == Stage.CANCELLED)
+    counts = growth(facts.tickets)
+    lines.append(f"Growth: original={counts['original']} added={counts['added']} cancelled={counts['cancelled']}")
+    for ticket, state in zip(facts.tickets, states, strict=True):
         fields = ticket.fields
         lines.append(
             f"{ticket.id}\tStage={fields.get('Stage', '-')}\tstate={state.state}"
@@ -2906,7 +3084,8 @@ ATTEMPT_REPORT = re.compile(r"([A-Za-z0-9][A-Za-z0-9_-]*-\d+)-report\.md\Z")
 # The build brief's stop rule, as builders write it: "the change needs a file outside the ticket's Files".
 FILES_HALT = re.compile(r"\boutside\b[^\n.]{0,40}\bFiles\b")
 STAT_KEYS = ("implementation", "complete", "gates", "gates_complete", "failed", "blocked",
-             "dispatches", "retries", "halts", "files_halts", "landings", "landing_failures", "times_unread")
+             "dispatches", "retries", "halts", "files_halts", "landings", "landing_failures", "times_unread",
+             "original", "added", "cancelled")
 
 
 def plan_primary(dag: Path) -> Path:
@@ -2918,11 +3097,14 @@ def plan_primary(dag: Path) -> Path:
 
 
 def recorded_time(raw: str) -> datetime | None:
+    """The time a recorded field holds, or None when none can be read. The helper always writes an
+    offset; one a hand edit left without reads as UTC, so comparing it never mixes naive and aware."""
     match = re.search(r"\d{4}-\d\d-\d\dT[0-9:.+\-]+(?:Z|[+-]\d\d:\d\d)?", raw)
     try:
-        return datetime.fromisoformat(match[0]) if match else None
+        parsed = datetime.fromisoformat(match[0]) if match else None
     except ValueError:
         return None
+    return parsed.replace(tzinfo=UTC) if parsed and parsed.tzinfo is None else parsed
 
 
 def plan_stats(dag: Path) -> dict[str, Any]:
@@ -2938,10 +3120,12 @@ def plan_stats(dag: Path) -> dict[str, Any]:
                              "verdicts": {}, "attempt_seconds": [], "wall_seconds": None}
     started: list[datetime] = []
     finished: list[datetime] = []
-    for ticket in load_tickets(primary, entries):
+    loaded = load_tickets(primary, entries)
+    for ticket in loaded:
         fields = ticket.fields
-        stats["gates" if ticket.gate else "implementation"] += 1
         stage = fields.get("Stage")
+        # A cancelled ticket counts in neither pool; growth() tallies it under "cancelled".
+        stats["gates" if ticket.gate else "implementation"] += stage != Stage.CANCELLED
         if stage == Stage.COMPLETE:
             stats["gates_complete" if ticket.gate else "complete"] += 1
         elif stage in {Stage.FAILED, Stage.BLOCKED}:
@@ -2960,6 +3144,7 @@ def plan_stats(dag: Path) -> dict[str, Any]:
         finished.extend([end] if end else [])
         if start and end and end >= start and not ticket.gate:
             stats["attempt_seconds"].append((end - start).total_seconds())
+    stats.update(growth(loaded))
     reports = dag.parent / "reports"
     landed_attempts = set()
     for log in sorted(reports.glob("*.log")):
@@ -2990,6 +3175,7 @@ def stats_row(label: str, stats: dict[str, Any], wall: str = "wall") -> str:
             f"\tgates={stats['gates_complete']}/{stats['gates']}\tdispatches={stats['dispatches']}"
             f"\tretries={stats['retries']}\thalts={stats['halts']}\tfiles-halts={stats['files_halts']}"
             f"\tlandings={stats['landings']}\tlanding-failures={stats['landing_failures']}"
+            f"\toriginal={stats['original']}\tadded={stats['added']}\tcancelled={stats['cancelled']}"
             f"\tverdicts={verdicts}\tattempt-median={duration(median)}\t{wall}={duration(stats['wall_seconds'])}"
             + (f"\ttimes-unread={stats['times_unread']}" if stats["times_unread"] else ""))
 
@@ -3110,6 +3296,7 @@ def main(argv: list[str] | None = None) -> int:
             return 0
         facts = gather(args.dag)
         if args.verb == "status":
+            facts.now = datetime.now(UTC).isoformat(timespec="microseconds")
             output = status(facts, observe_baseline(facts))
             settle_beads(facts)
         elif args.verb == "reap":
