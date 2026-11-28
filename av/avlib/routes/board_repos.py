@@ -6,6 +6,7 @@ from __future__ import annotations
 
 from collections import Counter
 from pathlib import Path
+from typing import Any
 
 from avlib import board, subjects
 
@@ -69,3 +70,14 @@ def _names(projects: dict[Path, str]) -> dict[Path, str]:
     }
 
 
+def project(body: dict[str, Any]) -> Path | None:
+    """The project a post on the one board names: `repo` in its body is the key `registered` gave the
+    repo's board page. A post that names none answers None, refused as a post on no board is; a key
+    that names no registered repo raises ValueError, which the listener answers as 400."""
+    key = body.get("repo")
+    if key is None:
+        return None
+    for path, page_id in board.registered().items():
+        if key == page_id:
+            return path
+    raise ValueError("no such repo on this board")

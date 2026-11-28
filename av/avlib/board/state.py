@@ -279,7 +279,7 @@ _OFFERS = {
 }
 # The filled buttons of each state: what moves the task on. Starting, Waiting, Held and Done have none,
 # and a Reply is filled only where it is what the agent waits for.
-_PRIMARY = {
+PRIMARY = {
     "ready": ("start", "trust_start"),
     "working": ("reply",),
     "needs_you": ("allow", "deny", "reply"),
@@ -288,6 +288,8 @@ _PRIMARY = {
     "in_review": ("allow", "deny", "merge"),
     "cancelled": ("reopen",),
 }
+
+_PRIMARY = PRIMARY
 
 
 def actions(i: dict, data: dict) -> tuple[str, ...]:
@@ -330,6 +332,11 @@ def no_terminal(i: dict, data: dict) -> str:
     name = (data["runs"].get(i["id"]) or {}).get("av_harness") or harness(i)
     row = acp.HARNESSES.get(name)
     return "" if row and row.resume else f"{name} has no command that continues this conversation in a terminal"
+
+
+def request_of(agent: dict | None) -> dict | None:
+    """`views` reads the request a live agent waits on; the HTML board keeps `_request`."""
+    return _request(agent)
 
 
 def _request(agent: dict | None) -> dict | None:

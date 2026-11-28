@@ -26,9 +26,19 @@ def _bd(project: Path, *args: str) -> str | None:
     return out.stdout if out.returncode == 0 else None
 
 
+def fix(project: Path, argv: list[str]) -> bool:
+    """`pickup` and the views fix through this; `_fix` stays for the HTML board's `live`."""
+    return _fix(project, argv)
+
+
 def _fix(project: Path, argv: list[str]) -> bool:
     """Run one of the sweep's fixes, a `bd` call as argv; whether bd did it."""
     return _bd(project, *argv[1:]) is not None
+
+
+def history(project: Path, bead: str) -> str | None:
+    """bd's history of `bead` as JSON, read through `_bd` as `export` is."""
+    return _bd(project, "history", bead, "--json")
 
 
 def export(project: Path) -> str | None:
