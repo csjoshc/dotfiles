@@ -1,0 +1,140 @@
+/* The thought cards in the margin: a card's frame, and where the cards and the lines around them
+   sit. Colours are the root's tokens; the look of a button and of a status line is av's. */
+
+/* Narrow: the parts follow each other. The gap is also the least distance between two cards on a
+   wide window, where the script reads it from here. */
+.rd-cards {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  font-size: var(--type-body);
+  line-height: 1.5;
+}
+
+/* Wide: each part is placed down the margin by the script, which sets its top. */
+@media (min-width: 1000px) {
+  .rd-cards > * {
+    position: absolute;
+    left: 0;
+    right: 0;
+  }
+}
+
+.rd-card {
+  box-sizing: border-box;
+  min-width: 0;
+  padding: 0.625rem var(--space-3);
+  border: 1px solid var(--s1);
+  border-radius: var(--radius-2);
+  background: var(--bg);
+}
+
+/* The card whose passage is lit. */
+.rd-card.rd-lit {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 1px var(--accent);
+}
+
+.rd-about {
+  margin: 0;
+  font-size: inherit;
+  font-weight: 600;
+  line-height: 1.4;
+  overflow-wrap: anywhere;
+}
+
+.rd-states {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 var(--space-3);
+  margin: 0.125rem 0 0;
+  color: var(--rd-dim);
+  font-size: var(--type-small);
+}
+
+/* A message keeps the line breaks it was written with, and a long word breaks before it leaves the card. */
+.rd-line {
+  margin: 0.375rem 0 0;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.rd-who {
+  font-weight: 600;
+}
+
+.rd-card .rd-sketch {
+  margin-top: 0.375rem;
+}
+
+.rd-acts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.375rem;
+  margin-top: var(--space-2);
+}
+
+/* What is said above the cards. */
+.rd-head {
+  display: flex;
+  flex-direction: column;
+  gap: 0.375rem;
+}
+
+.rd-head > p {
+  margin: 0;
+}
+
+/* In the page for a screen reader and out of sight: the sentence that says riddle answered, and a
+   status line that has nothing to say yet. Out of the flow, so it leaves no gap between the cards. */
+.rd-told,
+.rd-idle,
+.rd-head > :empty {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: -1px;
+  padding: 0;
+  border: 0;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+/* The dismissed thoughts, under the cards. */
+.rd-gone summary {
+  min-height: 1.5rem;
+  color: var(--rd-dim);
+  cursor: pointer;
+}
+
+.rd-gone summary:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+
+.rd-gone ul {
+  display: grid;
+  gap: 0.375rem;
+  margin: 0.375rem 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.rd-gone li {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: var(--space-2);
+}
+
+.rd-gone li span {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+/* A control is 24 px each way at least, whatever look av gives a button. */
+#rd-margin button {
+  min-width: 1.5rem;
+  min-height: 1.5rem;
+}
