@@ -22,32 +22,74 @@ _REPO = Path(__file__).resolve().parents[2]
 
 
 def _palette() -> tuple[dict[str, str], dict[str, str]]:
-    """Mocha and latte, from the one file that holds them. No colours are kept here for a file that
-    cannot be read: a second palette is one that drifts."""
+    """Tokyo Night's Night and Day, from the one file that holds them. No colours are kept here for a
+    file that cannot be read: a second palette is one that drifts."""
     data = json.loads((_REPO / "theme" / "palette.json").read_text())
-    return data["catppuccin_mocha"], data["catppuccin_latte"]
+    return data["tokyo_night"], data["tokyo_night_day"]
+
+
+# The names pages read before Tokyo Night, each with the palette role it shows now.
+_NAMED_BEFORE = {"bg2": "bg_sunk", "s0": "line", "s1": "line_strong", "dim": "fg_soft", "accent": "blue",
+                 "hi": "magenta", "ok": "green", "err": "red", "warn": "yellow"}
+# A task's state (board.task_state) and the variable that colours it, read as `--st-<state>`. The
+# states nobody acts on share the faintest: waiting, held outside the board, cancelled.
+_STATE_COLOURS = {"ready": "blue", "starting": "cyan", "waiting": "faint", "held": "faint", "working": "teal",
+                  "needs_you": "orange", "failed": "red", "stopped": "yellow", "in_review": "magenta",
+                  "done": "green", "cancelled": "faint"}
+
+
+# The palette's colour for each ink a note's drawing may name (riddle/drawing.py), by the role
+# closest to the ink's name: the roles behind the shell's own variables (`colour_variables`).
+_INKS = {
+    "ink": "fg",  # the text colour, the pages' --fg
+    "graphite": "fg_soft",  # a dimmer text, the pages' --dim
+    "faint": "faint",  # fainter than either text, the pages' --faint
+    "rule": "line_strong",  # the line of a doc's tables and rules, the pages' --s1
+    "wash": "line",  # the surface under a doc's code, the pages' --s0
+}
+
+
+def inks(theme: str) -> dict[str, str]:
+    """The five inks of a drawing as #rrggbb, in the palette's colours for `theme`: Night for
+    "dark" and Day for "light", as the pages are. A drawing is served as an image, which reads no variable of the
+    page, so its colours are written into it. No other theme has inks: a KeyError."""
+    dark, light = _palette()
+    palette = {"dark": dark, "light": light}[theme]
+    return {ink: palette[role] for ink, role in _INKS.items()}
 
 
 def colour_variables(scope: str = ":root") -> str:
     """The palette as CSS variables, dark and light: the one place a page av writes gets its colours.
     The shell's stylesheet starts with it, and so does a page av writes for a frame (diff.py), where
     no stylesheet of the shell reaches. `scope` is the selector they are set on: a page's root, or
-    the host of a shadow tree, whose variables stay out of the page around it."""
-    d, l = _palette()
+    the host of a shadow tree, whose variables stay out of the page around it.
+    Each role of the palette is a variable under its own name (`bg_sunk` is `--bg-sunk`)."""
+    night, day = _palette()
     # `data-av-theme` on the scope is the theme the user chose with the panel's toggle, the same for
     # every page (the server holds it); without it the system's setting decides. A shadow host takes
     # a condition as an argument.
     on = (lambda cond: f":host({cond})") if scope == ":host" else (lambda cond: f"{scope}{cond}")
-    light = f"""--bg: {l["base"]}; --bg2: {l["mantle"]}; --s0: {l["surface0"]}; --s1: {l["surface1"]};
-    --fg: {l["text"]}; --dim: {l["subtext0"]}; --accent: {l["blue"]}; --hi: {l["mauve"]};
-    --ok: {l["green"]}; --err: {l["red"]}; --warn: {l["yellow"]};
-    /* A button label on latte blue is 4.3:1 at best; the text colour as the fill is 7:1. */
+
+    def colours(theme: dict[str, str]) -> str:
+        own = {role.replace("_", "-"): colour for role, colour in theme.items() if not role.startswith("_")}
+        before = {name: theme[role] for name, role in _NAMED_BEFORE.items()}
+        return " ".join(f"--{name}: {colour};" for name, colour in (own | before).items())
+
+    # A state names a variable, not a colour, so the one rule holds in both themes.
+    states = " ".join(f"--st-{state}: var(--{colour});" for state, colour in _STATE_COLOURS.items())
+    # How secondary text is told from body text: in Night by its paler colour, and in Day by a
+    # lighter weight and a smaller size, since Day's quiet colours sit at the body's own contrast
+    # (theme/palette.json holds each at AA). Night's scale is 1 and its quiet weight the body's,
+    # so every page in dark draws as it did.
+    light = f"""{colours(day)}
+    --text-weight: 400; --quiet-weight: 300; --quiet-scale: 0.9; --strong-weight: 600;
+    /* A button label on Day's blue is 3.1:1; the text colour as the fill is 4.5:1. */
     --btn: var(--fg); color-scheme: light;"""
     return f"""
 {scope} {{
-  --bg: {d["base"]}; --bg2: {d["mantle"]}; --s0: {d["surface0"]}; --s1: {d["surface1"]};
-  --fg: {d["text"]}; --dim: {d["subtext0"]}; --accent: {d["blue"]}; --hi: {d["mauve"]};
-  --ok: {d["green"]}; --err: {d["red"]}; --warn: {d["yellow"]};
+  {colours(night)}
+  {states}
+  --text-weight: 400; --quiet-weight: var(--text-weight); --quiet-scale: 1; --strong-weight: 600;
   --btn: var(--accent); --on-btn: var(--bg); color-scheme: dark;
 }}
 @media (prefers-color-scheme: light) {{
