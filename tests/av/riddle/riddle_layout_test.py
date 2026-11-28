@@ -432,7 +432,40 @@ def shell(tmp_path):
     return run
 
 
+@needs_node
+def test_the_shell_hands_the_thread_event_on(shell):
+    first = {"entries": [], "requests": {}, "agentConnected": False, "agentPulls": False, "replay": True}
+    later = {"entries": [], "requests": {}, "agentConnected": True, "agentPulls": True}
+    on_riddle, on_plain = shell([THREAD], [{"riddle": riddle, "does": [["thread", first], ["thread", later]]} for riddle in (True, False)])
+    # Each snapshot as it came, on any page: what listens decides what it is to it.
+    assert on_riddle["thread"] == on_plain["thread"] == [first, later]
 
+
+@needs_node
+def test_the_comment_toggle_stays_off_on_a_riddle_page(shell):
+    presses = [[["key", "c"]], [["click", None]], [["key", "c"], ["click", None]], [["click", None], ["key", "Escape"]]]
+    cases = [{"riddle": riddle, "does": does} for riddle in (True, False) for does in presses]
+    states = [left["pressed"] for left in shell([RIDDLE_PAGE, TOGGLE], cases)]
+
+    assert states[:4] == [["false"], ["false"], ["false", "false"], ["false", "false"]]
+    # On any other page each turns picking on, a second press turns it off, and so does Esc: as it was.
+    assert states[4:] == [["true"], ["true"], ["true", "false"], ["true", "false"]]
+
+
+@needs_node
+def test_a_changed_layout_reloads_the_page(shell):
+    def sent(layout: str | None) -> dict:
+        return {"html": "<p>The note now</p>"} | ({"layout": layout} if layout else {})
+
+    cases = [(False, "riddle"), (True, "plain"), (False, "plain"), (True, "riddle"), (False, None), (True, None)]
+    pages_left = [{"riddle": riddle, "does": [["doc", sent(layout)]]} for riddle, layout in cases]
+    left = shell([RIDDLE_PAGE, REDRAW, DOC, HANDED_ON], pages_left)
+
+    # The other layout is the server's to send: the page is loaded again, once.
+    assert [one["reloads"] for one in left] == [1, 1, 0, 0, 0, 0]
+    # The page's own layout, or none named: the doc's text is set and the event handed on, as it was.
+    for one, (_, layout) in zip(left[2:], cases[2:], strict=True):
+        assert (one["text"], one["doc"]) == ("<p>The note now</p>", [sent(layout)]), layout
 
 
 @pytest.mark.pure

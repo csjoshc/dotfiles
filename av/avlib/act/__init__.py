@@ -229,7 +229,3 @@ hooks.STATUS[:] = [sent.status, review.status, autocontinue.status]
 hooks.ENDED[:] = [review.ended, behind.ended, plans.ended, owed.ended, sent.ended]
 hooks.REOPENED[:] = [plans.reopened, owed.reopened]
 hooks.LOOKED[:] = [takeback.looked, owed.looked]
-
-
-# Temporary: the old routes read the client's press caps here until they move (shell.py, board_posts).
-CLIENT = {"verbs": [*_CALLS, *ACTIONS], "caps": {"verb": 16, "bead": 200, "detail": 2048, "request": 200}}

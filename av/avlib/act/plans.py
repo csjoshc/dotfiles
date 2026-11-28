@@ -218,4 +218,3 @@ def reopened(project: Path, issue: dict) -> list[str]:
             refused.append(f"{child} was not reopened: {out.rstrip('.')}.")
     opened = len(under) - len(refused)
     return [*([f"Tickets of the plan that were opened again: {opened}."] if opened else []), *refused]
-

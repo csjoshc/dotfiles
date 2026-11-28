@@ -4,7 +4,9 @@ files under tmp_path, so these are not pure."""
 
 import json
 import queue
+import re
 import shutil
+import subprocess
 from collections.abc import Callable, Iterator
 from concurrent.futures import ThreadPoolExecutor, wait
 from pathlib import Path
@@ -372,3 +374,16 @@ console.log(JSON.stringify(got));
 """
 
 
+@pytest.mark.skipif(not NODE, reason="missing: node")
+def test_the_shell_hands_the_thoughts_event_on():
+    listeners = set(re.findall(r'\bes\.addEventListener\("([\w-]+)"', SHELL)) - {"open", "error"}
+    assert listeners == set(deliver.EVENTS) and "thoughts" in listeners
+
+    [listener] = re.findall(r'^es\.addEventListener\("thoughts",.*?^\}\);$', SHELL, flags=re.M | re.S)
+    payload = {"thoughts": [{"id": 1, "quote": None, "messages": [{"by": "riddle", "text": "<b>&amp;"}]}], "rev": "9f"}
+    assert NODE
+    ran = subprocess.run(
+        [NODE, "-e", HANDS_ON % listener, json.dumps(payload)], capture_output=True, text=True, timeout=30
+    )
+    assert ran.returncode == 0, ran.stderr
+    assert json.loads(ran.stdout) == [payload]
