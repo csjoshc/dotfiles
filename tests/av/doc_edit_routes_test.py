@@ -387,6 +387,39 @@ def test_a_save_posted_again_under_its_id_is_answered_and_writes_nothing(servers
     assert save(signed, {**a_save(drew(signed)), "id": 7})[0] == 400
 
 
+def test_a_save_posted_again_while_its_first_post_still_writes_is_answered_the_first_answer(servers, tmp_path, monkeypatch):
+    """The page posts a save again once 10 s pass with no answer, and the first post may still be writing
+    then. The second waits for the first and is answered what it was, not refused by the file it wrote."""
+    folder = tmp_path / "work"
+    doc = a_doc(folder)
+    signed = open_page(doc)
+    body = {"lines": "3", "was": "", "text": "New.", "rev": drew(signed), "id": "the-slow-save"}
+    landed = b"# Plan\n\nNew.\nOne.\n\nTwo.\n"
+    writing, go = threading.Event(), threading.Event()
+    put = doc_edit.edit.put_block
+
+    def slow(*args):
+        writing.set()
+        assert go.wait(10)
+        return put(*args)
+
+    monkeypatch.setattr(doc_edit.edit, "put_block", slow)
+    answers: list[tuple[int, Any]] = []
+    first = threading.Thread(target=lambda: answers.append(save(signed, body)))
+    first.start()
+    assert writing.wait(10)
+    writing.clear()
+    second = threading.Thread(target=lambda: answers.append(save(signed, body)))
+    second.start()
+    # The second post may not reach put_block while the first is in it.
+    assert not writing.wait(0.5)
+    go.set()
+    first.join(10)
+    second.join(10)
+    assert answers == [(200, {"ok": True, "lines": "3", "rev": rev(landed)})] * 2
+    assert doc.read_bytes() == landed
+
+
 def test_a_save_from_anywhere_but_the_pages_own_shell_is_refused_and_writes_nothing(servers, tmp_path):
     folder = tmp_path / "work"
     signed = open_page(a_doc(folder))

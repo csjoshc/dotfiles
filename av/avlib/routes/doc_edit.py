@@ -32,6 +32,9 @@ _SENDING = threading.Lock()
 # An id is kept for a short window, and a file keeps a bounded count of them.
 _SAVED: dict[Path, dict[str, tuple[float, dict[str, Any] | core.Refused]]] = {}
 _IDS = threading.Lock()
+# One save under an id at a time, by file: a post sent again while its first still writes waits for the
+# first's answer instead of being refused by the file the first wrote.
+_SAVING: dict[Path, threading.Lock] = {}
 _ID_HELD = 300.0  # seconds a save's answer is remembered
 _ID_KEPT = 128  # per file
 
@@ -94,9 +97,17 @@ def save(row: str, body: dict[str, Any]) -> dict[str, Any]:
     sent = body.get("id")
     if sent is not None and not isinstance(sent, str):
         raise core.Refused("a save's id, when it carries one, is text")
-    answered = _remembered(path, sent)
-    if answered is not None:
-        return answered
+    if sent is None:
+        return _put(row, path, block, sent)
+    with _IDS:
+        saving = _SAVING.setdefault(path, threading.Lock())
+    with saving:
+        answered = _remembered(path, sent)
+        return answered if answered is not None else _put(row, path, block, sent)
+
+
+def _put(row: str, path: Path, block: tuple[str, str, str, str], sent: str | None) -> dict[str, Any]:
+    """Write a checked save and publish the file to its pages; remember the answer under `sent`."""
     result: dict[str, Any] | core.Refused
     try:
         answer = edit.put_block(path, *block)
