@@ -30,6 +30,7 @@ function Drawer({uid, close, request, actions}) {
   const [notice, setNotice] = useState("");
   const [changesUrl, setChangesUrl] = useState("");
   const [confirmStop, setConfirmStop] = useState(false);
+  const [attachCommand, setAttachCommand] = useState("");
   const [startPlan, setStartPlan] = useState(null);
   const [harness, setHarness] = useState("");
   const [sending, setSending] = useState(false);
@@ -115,6 +116,18 @@ function Drawer({uid, close, request, actions}) {
     } catch (error) { setNotice(error.message); }
     finally { setSending(false); }
   }
+  async function handoff() {
+    setSending(true);
+    try {
+      const slash = uid.indexOf("/");
+      const response = await fetch("terminal", {method: "POST", headers: {"Content-Type": "application/json"},
+        body: JSON.stringify({repo: uid.slice(0, slash), bead: uid.slice(slash + 1)})});
+      const answer = response.ok ? await response.json() : {said: await response.text()};
+      if (answer.done) { setAttachCommand(answer.said); setNotice("Paste this command in a terminal to continue."); }
+      else setNotice(answer.said);
+    } catch (error) { setNotice(error.message); }
+    finally { setSending(false); }
+  }
   const selectedHarness = startPlan?.harnesses.find(row => row.name === harness);
   return <dialog ref={dialog} aria-labelledby="task-title" onCancel={e => { e.preventDefault(); close(); }}>
     <h2 id="task-title">{result?.title || "Loading task…"}</h2>
@@ -134,6 +147,8 @@ function Drawer({uid, close, request, actions}) {
         onClick={() => startRequest("start", {harness, folder: startPlan.trust[harness] || null})}>Confirm start</button>
       <button onClick={() => setStartPlan(null)}>Cancel start</button>
     </section>}
+    {actions.includes("terminal") && <button disabled={sending} onClick={handoff}>Hand off to terminal</button>}
+    {attachCommand && <label>Attach command <textarea readOnly value={attachCommand}/></label>}
     {actions.includes("resume") && <button data-action="resume" disabled={sending} onClick={() => continueTask("resume")}>Resume agent</button>}
     {actions.includes("try_again") && <button disabled={sending} onClick={() => continueTask("try_again")}>Retry agent</button>}
     {actions.includes("reopen") && <button disabled={sending} onClick={() => continueTask("reopen")}>Reopen task</button>}
