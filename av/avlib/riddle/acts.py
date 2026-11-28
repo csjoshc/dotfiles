@@ -26,7 +26,7 @@ from pathlib import Path
 from threading import RLock
 from typing import Any
 
-from avlib import render
+from avlib import kinds, render
 from avlib.riddle import anchor, checks, drawing, export, setup, store, thoughts
 
 
@@ -189,7 +189,7 @@ def file_turn(note: Path, calls: list[Any], *, at: str | None = None) -> dict[st
 
     The calls are handed to `thoughts` as they came, so each is checked whatever was found for it.
     A turn that is no list, or that lists more calls than a turn may, is refused whole by
-    `thoughts`: no quote of it is looked for, so a turn costs at most `thoughts.MOST_CALLS` searches.
+    `thoughts`: no quote of it is looked for, so a turn costs at most `kinds.TURN_CAP` searches.
     """
     blocks = _words(note)
 
@@ -197,7 +197,7 @@ def file_turn(note: Path, calls: list[Any], *, at: str | None = None) -> dict[st
         found = _found(blocks, call)
         return None if _too_long(found) else found
 
-    searched = isinstance(calls, list) and len(calls) <= thoughts.MOST_CALLS
+    searched = isinstance(calls, list) and len(calls) <= kinds.TURN_CAP
     found = [place(call) for call in calls] if searched else None
     return _write(note, blocks, lambda data: thoughts.filed(data, calls, found, at=_when(at)))
 

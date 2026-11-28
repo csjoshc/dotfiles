@@ -22,24 +22,23 @@ import re
 from datetime import datetime
 from typing import Any
 
+from avlib import kinds
 from avlib.riddle import anchor, checks, drawing, sketches
 
 # How many thoughts under quotes stay open: past it, `say` resolves the oldest nobody answered.
 OPEN = 5
 # What the owner may ask for in a turn.
 CALLS = ("challenge", "ask", "draw", "reply", "chat")
-# The most characters a file holds and an act takes: of a text, as many as av takes in a request's
-# (`avlib.kinds.TEXT_CAP`); of a quote, as many as the page takes in a selection, and of a prefix
-# as many as it sends of the text before one; of a request and of an agent's name, which are
-# names, 64. A lower cap would refuse files av has written, which takes a new version of the file
-# (the overview has the rule).
-LONGEST_TEXT = 10_000
+# The most characters a file holds and an act takes: of a text, `kinds.TEXT_CAP`, as many as av
+# takes in a request's, read where it is checked; of a quote, as many as the page takes in a
+# selection, and of a prefix as many as it sends of the text before one; of a request and of an
+# agent's name, which are names, 64. A lower cap, here or in `kinds`, would refuse files av has
+# written, which takes a new version of the file (the overview has the rule).
 LONGEST_QUOTE = 3_000
 LONGEST_PREFIX = 60
 LONGEST_REQUEST = 64
 LONGEST_AGENT = 64
-# The most calls of one turn, as many as av takes requests in one (`avlib.kinds.TURN_CAP`).
-MOST_CALLS = 50
+# The most calls of one turn is `kinds.TURN_CAP`, as many as av takes requests in one.
 # The greatest id: the greatest whole number a page's JSON keeps exactly.
 GREATEST_ID = 2**53 - 1
 
@@ -150,7 +149,7 @@ def _message(given: Any) -> dict[str, Any]:
         raise checks.Refused("a message must be by riddle or you")
     what, takes = _SIDES[given["by"]]
     checks.keys(given, what, ("by", "text"), takes)
-    text = checks.text(given["text"], "a message's text", LONGEST_TEXT)
+    text = checks.text(given["text"], "a message's text", kinds.TEXT_CAP)
     message = {"by": given["by"], "text": text, **_stamp(given)}
     if "request" in given:
         message["request"] = checks.text(given["request"], "a message's request", LONGEST_REQUEST)
@@ -308,7 +307,7 @@ def _said(answer: Any, takes: tuple[str, ...], request: Any, stamp: dict[str, An
     """
     _writable(answer, "an answer")
     checks.keys(answer, "an answer", ("text",), takes)
-    text = checks.text(answer["text"], "an answer's text", LONGEST_TEXT)
+    text = checks.text(answer["text"], "an answer's text", kinds.TEXT_CAP)
     message: dict[str, Any] = {"by": "riddle", "text": text, **stamp}
     if request != "":
         message["request"] = _request(request)
@@ -403,7 +402,7 @@ def _asked(call: Any, stamp: dict[str, Any]) -> tuple[dict[str, Any], str | None
     checks.keys(call, "a call", ("request", "call", "text"), ("quote", "lines", "thought", "prefix"))
     message = {
         "by": "you",
-        "text": checks.text(call["text"], "a call's text", LONGEST_TEXT),
+        "text": checks.text(call["text"], "a call's text", kinds.TEXT_CAP),
         **stamp,
         "request": checks.text(call["request"], "a call's request", LONGEST_REQUEST),
         "call": _called(call["call"]),
@@ -421,8 +420,8 @@ def _places(calls: Any, found: list[anchor.Found | None] | None) -> list[anchor.
     """The place found for each call of a turn, None where none was, once the turn is checked as a whole."""
     if not isinstance(calls, list) or not calls:
         raise checks.Refused("a turn must list one call or more")
-    if len(calls) > MOST_CALLS:
-        raise checks.Refused(f"a turn lists at most {MOST_CALLS} calls")
+    if len(calls) > kinds.TURN_CAP:
+        raise checks.Refused(f"a turn lists at most {kinds.TURN_CAP} calls")
     if found is None:
         return [None] * len(calls)
     if len(found) != len(calls):  # the caller's mistake, which no route should answer as a refusal
