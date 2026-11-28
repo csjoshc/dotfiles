@@ -18,7 +18,8 @@ export function layout(tasks) {
     }
     return depth.get(uid);
   };
-  for (const task of tasks) walk(task.uid);
+  // By uid, as the server walks by id: in a cycle the walk that starts first decides the layers.
+  for (const uid of [...needs.keys()].sort()) walk(uid);
 
   const nodes = tasks.map((task) => ({ task, layer: depth.get(task.uid), row: 0 }));
   const inLayer = new Map();
