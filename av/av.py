@@ -54,14 +54,14 @@ def api_get(path: str) -> dict:
         return json.loads(r.read())
 
 
-def api_post(path: str, body: dict) -> dict:
+def api_post(path: str, body: dict, timeout: float = 5) -> dict:
     req = urllib.request.Request(
         f"http://{core.HOST}:{core.api_port()}{path}",
         data=json.dumps(body).encode(),
         headers={"Authorization": f"Bearer {core.token()}", "Content-Type": "application/json"},
         method="POST",
     )
-    with urllib.request.urlopen(req, timeout=5) as r:
+    with urllib.request.urlopen(req, timeout=timeout) as r:
         return json.loads(r.read())
 
 
@@ -250,12 +250,14 @@ def open_surface(path: Path, args: argparse.Namespace) -> None:
     open_shell(show(path, args.agent), args)
 
 
-def open_shell(shown: dict, args: argparse.Namespace) -> None:
-    """Print the URL of a page the API opened, then open it in the browser."""
+def open_shell(shown: dict, args: argparse.Namespace, fragment: str = "") -> None:
+    """Print the URL of a page the API opened, then open it in the browser. `fragment` rides at the
+    end of the URL: the page's own filters are read from it."""
     url = shown["url"]
     if not args.chat:
         # An app's URL already says where its frame opens.
         url += ("&" if "?" in url else "?") + "chat=off"
+    url += fragment
     # stdout is the URL and nothing else, flushed so a reader has it before the browser starts.
     print(url, flush=True)
     if not open_url(url):
@@ -371,20 +373,31 @@ def cmd_board(args: argparse.Namespace) -> None:
     board.ensure_watcher(root)
     # The file, for `av message respond`; stdout stays the page URL alone.
     print(f"av: board page {path}", file=sys.stderr)
-    open_surface(path, args)
+    ensure()
+    # The page id the board's page row is opened under is the repo's key on the one board: what
+    # board.json, a post and a `#repo=` filter name it by.
+    repo = show(path, args.agent)["id"].rpartition(".")[0]
+    hub = board.hub_path()
+    if not hub.exists():
+        # The hub's file is the one board's subject, a one-line record.
+        board.write_hub()
+    # Its page too, for `av message respond`.
+    print(f"av: hub page {hub}", file=sys.stderr)
+    open_shell(show(hub, args.agent), args, f"#repo={repo}")
 
 
 def open_hub(args: argparse.Namespace) -> None:
-    """`av board --all`: every repo with a board among av's pages, on one page written now. Each repo
-    is read with the `bd` calls its own board makes, and linked by the page that board already has: a
-    new page for it would bind another repo's board to this session. The page the hub keeps is the
-    link every board carries back to it."""
+    """`av board --all`: the one board, whole, over every repo whose board is among av's pages. Its
+    subject is the hub's file, a one-line record (`board.write_hub`); the client reads each repo from
+    `board.json`. The page is kept at one address, so a link or a per-repo board's redirect lands on
+    the same page."""
     if not board.registered():
         die("no board is registered with av; run av board in a repo first")
     path = board.write_hub()
     # The file, for `av message respond`; stdout stays the page URL alone.
     print(f"av: hub page {path}", file=sys.stderr)
-    open_surface(path, args)
+    ensure()
+    open_shell(show(path, args.agent), args)
 
 
 def cmd_send(args: argparse.Namespace) -> None:
@@ -429,6 +442,46 @@ def cmd_pending(args: argparse.Namespace) -> None:
         print(json.dumps(req))
 
 
+def thought_answer(source: str, svg: str | None) -> dict:
+    """The answer `av thought` posts: the JSON object in the file `source`, or on standard input for `-`.
+    The text of the file `svg` becomes its sketch, a drawing; an answer has one sketch, so one that has
+    its own is the caller's mistake."""
+    try:
+        answer = json.loads(sys.stdin.read() if source == "-" else Path(source).read_text())
+        drawing = None if svg is None else Path(svg).read_text()
+    except (OSError, ValueError) as e:
+        die(f"the answer cannot be read: {e}")
+    if not isinstance(answer, dict):
+        die("the answer must be a JSON object")
+    if drawing is not None:
+        if "sketch" in answer:
+            die("the answer has a sketch already, and --svg would be a second one")
+        answer["sketch"] = {"kind": "drawing", "svg": drawing}
+    return answer
+
+
+def cmd_thought(args: argparse.Namespace) -> None:
+    """`av thought`: one act on a riddle note's thoughts, posted to the server, which alone writes them."""
+    body: dict = {"path": str(Path(args.note).resolve()), "act": args.act}
+    if args.act in ("reply", "resolve"):
+        body["thought"] = args.thought
+    if args.act in ("say", "reply"):
+        body["answer"] = thought_answer(args.answer, args.svg)
+    if getattr(args, "request", None) is not None:
+        body["request"] = args.request
+    ensure()
+    answered = api_post("/api/thought", body)
+    if not answered["ok"]:
+        die(answered["said"])  # a refusal: nothing was written, and its sentence says why
+    if args.act == "show":
+        print(json.dumps(answered))
+    elif answered.get("already"):
+        print("already stored")
+    else:
+        stored = f"stored in thought {answered.get('thought')}"
+        print({"say": stored, "reply": "stored", "none": "noted", "resolve": "resolved"}[args.act])
+
+
 def cmd_threads(_args: argparse.Namespace) -> None:
     ensure()
     rows = api_get("/api/threads")["threads"]
@@ -445,6 +498,95 @@ def cmd_threads(_args: argparse.Namespace) -> None:
             agent += " (dead)"
         last = r["last"][5:16].replace("T", " ") if r["last"] else "-"
         print(f"{r['subject']:{width}}  {agent:18}  {r['pane'] or '-':7}  {req.get('held', 0):>4}  {open_:>4}  {done_:>4}  {last}")
+
+
+def _tb_end(args: argparse.Namespace, code: int, answer: dict) -> NoReturn:
+    """End an `av tb` call: under --json the one object on stdout is the server's answer, whatever it
+    said — a failure keeping the one shape {"ok", "kind", "said"}, its reason under `said` whatever
+    key the server worded it under; otherwise stderr carries the error."""
+    if code == 1:
+        answer = {"ok": False, "kind": "failure",
+                  "said": answer.get("said") or answer.get("error") or "failed"}
+    if args.json:
+        print(json.dumps(answer))
+    else:
+        print(f"av: {answer.get('said') or answer.get('error') or 'failed'}", file=sys.stderr)
+    raise SystemExit(code)
+
+
+def _tb_down(e: Exception) -> dict:
+    """The failure object an `av tb` call prints when the request failed: the server unreachable, did
+    not start, timed out or dropped the connection, an error status whose body is the reason it gave,
+    or an answer that is not JSON."""
+    if isinstance(e, urllib.error.HTTPError):
+        said = e.read().decode(errors="replace").strip() or str(e)
+    elif isinstance(e, urllib.error.URLError):
+        said = f"server unreachable: {e}"
+    else:
+        said = str(e)
+    return {"ok": False, "kind": "failure", "said": said}
+
+
+def _tb_projects() -> list[Path]:
+    """The checkouts `av tb` reads: the caller's repository, else every repository whose board is
+    registered with av."""
+    top = git_top()
+    return [Path(top)] if top else sorted(board.registered())
+
+
+def _tb_agent(agent: dict | None) -> str:
+    if not agent:
+        return "-"
+    who = f"{agent['harness']} {str(agent.get('session') or '')[:8]}".rstrip()
+    return f"{who} ({agent['where']})"
+
+
+def cmd_tb(args: argparse.Namespace) -> None:
+    """`av tb` lists the live tasks; `av tb take <id>` binds this session to one."""
+    if args.action == "take":
+        return _tb_take(args)
+    try:
+        ensure()
+        projects = _tb_projects()
+        tasks = []
+        for project in projects:
+            answer = api_get("/api/tb?" + urllib.parse.urlencode({"project": str(project)}))
+            if not answer.get("ok"):
+                _tb_end(args, 1, answer)
+            tasks += [{**t, "project": str(project)} if len(projects) > 1 else t for t in answer["tasks"]]
+    except (OSError, ValueError, RuntimeError) as e:
+        _tb_end(args, 1, _tb_down(e))
+    if args.json:
+        print(json.dumps({"ok": True, "tasks": tasks}))
+        return
+    for t in tasks:
+        print(f"{t['id']}\t{t['state']}\t{_tb_agent(t['agent'])}\t{t['title']}")
+
+
+def _tb_take(args: argparse.Namespace) -> None:
+    env = session_env()
+    if not env.get("harness") or not env.get("session_id"):
+        _tb_end(args, 3, {"ok": False, "kind": "refused", "agent": None,
+                          "error": "av tb take binds the agent session it runs in, and this command is not in one"})
+    try:
+        ensure()
+        answer: dict = {"ok": False, "kind": "missing", "error": f"no live task {args.id} is held", "agent": None}
+        for project in _tb_projects():
+            # This process's own pid, not the session's: its ancestors are the session's whole tree,
+            # so the server's worktree check leaves out the shell it runs under, and itself.
+            # The 60 s: a take may restore a worktree, whose fetch may take 30.
+            answer = api_post("/api/tb/take", {"project": str(project), "bead": args.id, "harness": env["harness"],
+                                               "session": env["session_id"], "pid": os.getpid()}, timeout=60)
+            if answer.get("kind") != "missing":
+                break
+    except (OSError, ValueError, RuntimeError) as e:
+        _tb_end(args, 1, _tb_down(e))
+    if not answer.get("ok"):
+        _tb_end(args, {"missing": 4, "refused": 3}.get(str(answer.get("kind")), 1), answer)
+    if args.json:
+        print(json.dumps(answer))
+    else:
+        print(answer["worktree"])
 
 
 def cmd_hook(args: argparse.Namespace) -> None:
@@ -499,7 +641,7 @@ def cmd_server(args: argparse.Namespace) -> None:
         # --listening and --ready are what a server that restarts itself gives the next one
         # (avlib/restart.py): its listening sockets, and the pipe it hears on whether this one serves.
         def serving() -> None:
-            # Only now: until this process serves, server.pid names the one that does.
+            # Only now, its listeners bound and about to answer: until then server.pid names the one that serves.
             (core.state_dir() / "server.pid").write_text(str(os.getpid()))
             if args.ready is not None:
                 restart.say(args.ready, restart.SERVING)
@@ -553,12 +695,12 @@ def main() -> None:
     dif.add_argument("--agent")
     dif.set_defaults(fn=cmd_diff)
 
-    brd = sub.add_parser("board", help="open the repo's beads issues as a live page")
+    brd = sub.add_parser("board", help="open the one board filtered to this repo's beads issues")
     brd.add_argument("action", nargs="?", choices=["sweep"],
                      help="sweep: print what needs attention as <bead>, <rule>, <bd command>, and open nothing")
     brd.add_argument("--json", action="store_true", help="with sweep: the findings as a JSON list")
     brd.add_argument("--all", action="store_true",
-                     help="open the hub instead: every repo with a board registered with av, its counts and a link to its board")
+                     help="open the one board whole instead: every repo with a board registered with av")
     brd.add_argument("--in", dest="place", choices=PLACES, default="tab")
     brd.add_argument("--no-chat", dest="chat", action="store_false")
     brd.add_argument("--agent")
@@ -586,6 +728,20 @@ def main() -> None:
     pend.add_argument("file", metavar="file|url")
     pend.set_defaults(fn=cmd_pending)
 
+    tho = sub.add_parser("thought", help="answer in the thoughts of a riddle note")
+    tsub = tho.add_subparsers(dest="act", required=True)
+    for act in ("say", "reply", "none", "resolve", "show"):
+        one = tsub.add_parser(act)
+        one.add_argument("note")
+        if act in ("reply", "resolve"):
+            one.add_argument("thought", metavar="N", type=int)
+        if act in ("say", "reply"):
+            one.add_argument("answer", metavar="answer.json", help="a file of the answer as JSON, or - for standard input")
+            one.add_argument("--svg", metavar="file", help="a drawing, which becomes the answer's sketch")
+        if act in ("say", "reply", "none"):
+            one.add_argument("--request", metavar="id", required=act == "none")
+        one.set_defaults(fn=cmd_thought)
+
     hook = sub.add_parser("hook")
     hsub = hook.add_subparsers(dest="kind", required=True)
     agent = hsub.add_parser("agent")
@@ -602,6 +758,16 @@ def main() -> None:
 
     th = sub.add_parser("threads")
     th.set_defaults(fn=cmd_threads)
+
+    tb = sub.add_parser("tb", help="list the repo's live tasks; `av tb take <id>` binds this session to one")
+    tb.add_argument("--json", action="store_true", help="one JSON object on stdout")
+    tsub = tb.add_subparsers(dest="action")
+    take = tsub.add_parser("take", help="bind this session to a task, printing its worktree")
+    take.add_argument("id")
+    # SUPPRESS so `--json` before `take` (parsed on tb) is not reset by the subparser's default.
+    take.add_argument("--json", action="store_true", default=argparse.SUPPRESS, help="one JSON object on stdout")
+    tb.set_defaults(fn=cmd_tb)
+    take.set_defaults(fn=cmd_tb)
 
     args = parser.parse_args()
     try:
