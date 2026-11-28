@@ -37,7 +37,9 @@ press the state does not offer is refused with the state named, so a stale page 
 - Allow and Deny, Reply, View changes and New task: messages.py says what each does.
 - Cancel, from the panel's Confirm alone, stops the agent, closes the task's open pull request, removes
   its worktree unless files there are not committed or a process still works in it (`_using`), keeps its
-  branch, and closes the task with board.CANCEL_REASON. Reopen opens it again, its worktree brought back when it has a run.
+  branch, and closes the task with board.CANCEL_REASON; a plan's epic closes its live tickets with it first
+  (plans.cancelling), and its Cancel dialog names them. Reopen opens it again, its worktree brought back when it
+  has a run, and a plan's epic the tickets closed with that reason (plans.reopened).
 
 While an agent runs, its task's update time moves once an hour (`HEARTBEAT`), so the sweep's
 stale-claim rule never releases a task whose agent is alive.
