@@ -486,6 +486,26 @@ def test_a_plan_that_moves_between_gathers_refuses(root, observed, monkeypatch):
 
 
 @pytest.mark.pure
+def test_a_plan_changed_during_the_ticket_writes_keeps_its_change(root, observed, monkeypatch):
+    """The DAG is written last, after the ticket files: an edit to it since the second gather read it
+    refuses the DAG write, as a changed ticket refuses its own, and the edit stays on disk."""
+    intent_column(root)
+    dag = root / hand_built.DAG
+    real_write = todo.atomic_write
+
+    def edited_meanwhile(path, data, **kw):
+        result = real_write(path, data, **kw)
+        if Path(path).name == "a.md":
+            edit(dag, "build B", "build B, edited meanwhile")
+        return result
+
+    monkeypatch.setattr(todo, "atomic_write", edited_meanwhile)
+    with pytest.raises(todo.TodoError, match="task sequence changed before cancelling"):
+        run(root, "A", "dropped")
+    assert "build B, edited meanwhile" in dag.read_text() and "(cancelled" not in dag.read_text()
+
+
+@pytest.mark.pure
 def test_a_ticket_changed_before_its_write_refuses(root, observed, monkeypatch):
     """The pre-write check re-reads the file: a change since the gather refuses."""
     dag_reads = 0
