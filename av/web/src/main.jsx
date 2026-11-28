@@ -113,6 +113,8 @@ function Drawer({uid, close, request, actions}) {
         body: JSON.stringify({repo: uid.slice(0, slash), bead: uid.slice(slash + 1), verb})});
       const answer = response.ok ? await response.json() : {said: await response.text()};
       setNotice(answer.said);
+      // A conversation taken back is the board's agent's again: pasting the old command would add a second writer.
+      if (answer.done) setAttachCommand("");
     } catch (error) { setNotice(error.message); }
     finally { setSending(false); }
   }

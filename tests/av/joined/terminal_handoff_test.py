@@ -22,5 +22,6 @@ def test_terminal_handoff_shows_command_and_take_back(joined_page, monkeypatch):
     page('wait', '--fn', "document.querySelector('textarea[readonly]')?.value.includes('codex resume session')")
     page('find', 'role', 'button', 'click', '--name', 'Resume agent')
     page('wait', '--text', 'Taken back')
+    page('wait', '--fn', "!document.querySelector('textarea[readonly]')")
     project = next(iter(data))
     assert calls == [(project, 'terminal', 'same'), (project, 'resume', 'same')]
