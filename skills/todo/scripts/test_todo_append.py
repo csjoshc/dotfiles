@@ -161,6 +161,24 @@ def test_append_refuses_where_dispatch_would_not_write(root, gathered, write_sta
 
 
 @pytest.mark.pure
+def test_append_refuses_a_plan_whose_feature_worktree_is_gone(root, gathered, monkeypatch):
+    """The work append adds would need the feature worktree, so a missing one refuses it, as it
+    refuses dispatch; cancel takes such a plan (test_todo_cancel.py)."""
+    broken = hand_built.feature_state("directory-gone", root)
+
+    def gone(dag):
+        header, entries = todo.parse_dag((root / hand_built.DAG).read_text())
+        return todo.drive_facts(root / hand_built.DAG, header, entries, broken.worktrees, broken.seen)
+
+    monkeypatch.setattr(todo, "gather", gone)
+    path = new_ticket(root)
+    before = snapshot(root)
+    with pytest.raises(todo.TodoError, match="is not a linked worktree"):
+        appended(root, path)
+    assert snapshot(root) == before and gathered == []
+
+
+@pytest.mark.pure
 def test_append_adds_the_row_and_records_when_and_why(root, gathered):
     left_as(root, "a", "COMPLETE", Landed="abc on feature")
     path = new_ticket(root, deps="[A]")
