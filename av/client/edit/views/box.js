@@ -62,7 +62,8 @@ const span = (lines) => {
 export function mount(store, io) {
   const page = io.document;
   const root = page.querySelector(".av-doc");
-  page.head.append(el("style", { textContent: RULES }));
+  const style = el("style", { textContent: RULES });
+  page.head.append(style);
 
   const head = el("span");
   const link = el("a", { id: "av-edit-box-link", textContent: "Open in VS Code" });
@@ -130,7 +131,7 @@ export function mount(store, io) {
   // of the old render. It takes that place as the shell asks: before the comments' marks are
   // drawn and before any listener hears of the draw, which both read the doc.
   let displaced = false;
-  on(page, "av:beforedoc", (event) => {
+  const offBeforeDoc = on(page, "av:beforedoc", (event) => {
     if (box.dataset.stands === undefined || !root.contains(box)) return;
     const { drawn, keep } = event.detail;
     keep(box, () => draw(heard(drawn)));
@@ -369,8 +370,10 @@ export function mount(store, io) {
   // Everything the mount put on what outlives it — the page, the store, the doc — is taken off.
   return () => {
     offPage();
+    offBeforeDoc();
     observer.disconnect();
     endBlock();
     endFile();
+    style.remove();
   };
 }
