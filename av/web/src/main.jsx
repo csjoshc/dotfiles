@@ -99,7 +99,11 @@ function Drawer({uid, close, request}) {
         body: JSON.stringify({repo: uid.slice(0, slash), bead: uid.slice(slash + 1), ...extra})});
       if (!response.ok) { setNotice(await response.text()); return; }
       const answer = await response.json();
-      if (route === "start-plan") { setStartPlan(answer); setHarness(answer.chosen); }
+      if (route === "start-plan") {
+        const usable = answer.harnesses.filter(row => !row.available).map(row => row.name);
+        setStartPlan(answer);
+        setHarness(usable.includes(answer.chosen) ? answer.chosen : usable[0] ?? answer.chosen);
+      }
       else { setNotice(answer.said); if (answer.done) setStartPlan(null); }
     } catch (error) { setNotice(error.message); }
     finally { setSending(false); }

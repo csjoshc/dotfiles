@@ -42,6 +42,19 @@ def test_refused_start_remains_visible(joined_page, monkeypatch):
     assert page('eval', "document.querySelector('[data-start-confirm]').disabled")['result']
 
 
+def test_start_picks_a_usable_harness_when_the_tasks_own_cannot_start(joined_page, monkeypatch):
+    page, url, _ = joined_page
+    harnesses = [{'name': 'codex', 'available': 'Not installed'}, {'name': 'claude', 'available': ''}]
+    monkeypatch.setattr(act, 'start_plan', lambda project, bead: {'harnesses': harnesses, 'chosen': 'codex', 'trust': {}})
+    page('open', url + '/joined/')
+    page('find', 'role', 'button', 'click', '--name', 'north task')
+    page('wait', 'dialog')
+    page('find', 'role', 'button', 'click', '--name', 'Start task')
+    page('wait', '[data-start-confirm]')
+    assert page('eval', "document.querySelector('dialog select').value")['result'] == 'claude'
+    assert not page('eval', "document.querySelector('[data-start-confirm]').disabled")['result']
+
+
 def test_start_rejects_unknown_repo_and_cross_origin(joined_page, monkeypatch):
     import http.client
     import json
