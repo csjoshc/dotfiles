@@ -250,23 +250,30 @@ def test_no_request_is_refused_while_the_server_hands_over(copy, tmp_path):
                 wrong.append(f"port {i}: {status}")
             answered[i] += 1
 
+    def answer_again() -> None:
+        """Wait until each port has answered once more than it had: the asking spans what came before."""
+        since = list(answered)
+        until("every port answers again", lambda: wrong or all(now > then for now, then in zip(answered, since, strict=True)))
+
     asking = [threading.Thread(target=ask, args=(i,)) for i in range(3)]
     for thread in asking:
         thread.start()
     try:
         # Two restarts, one after the other: the second is handed over by a process that was itself handed the ports.
+        # Each port is asked without pause from before a handover until after it, however slow the machine:
+        # a count of answers in a fixed time measured the machine, not the handover.
+        answer_again()
         for text in ("# one change\n", "# another\n"):
             before = copy.pid()
             changed = copy.edit(text)
             copy.serves_alone(changed)
             assert copy.pid() != before
-        time.sleep(0.5)
+            answer_again()
     finally:
         over.set()
         for thread in asking:
             thread.join(15)
     assert wrong == []
-    assert all(count > 20 for count in answered), answered
 
 
 def test_new_code_that_cannot_start_leaves_the_old_process_serving(copy):
@@ -300,7 +307,7 @@ def test_a_next_process_that_never_reports_is_stopped_and_the_old_one_serves(cop
     old = copy.start()
     ran = copy.version()
     copy.edit("\nimport time\n\ntime.sleep(600)\n")
-    until("the next process is started", lambda: len(copy.processes()) == 2)
+    # The failure is the proof the next process ran: polling for it alive raced its 2 s of patience under load.
     until("the failed start is in the log", copy.failures)
     assert "said nothing" in copy.failures()[0]
     assert copy.processes() == [old]
