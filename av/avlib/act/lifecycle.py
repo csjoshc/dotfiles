@@ -24,7 +24,7 @@ from pathlib import Path
 from typing import Any
 
 from avlib import acp, board, registry, runs
-from avlib.act import hooks, press, sent
+from avlib.act import hooks, plans, press, sent
 from avlib.act.press import (
     FETCH_TIMEOUT,
     MISMATCH,
@@ -70,18 +70,21 @@ def _start(project: Path, issue: dict, data: dict, press: _Press) -> Answer:
     if offer and press.folder != offer["folder"]:
         return Answer(False, f"Nothing started: {name} now asks to trust {offer['folder']}, not the folder shown: "
                              "look at it and press Trust and start again.")
+    plan = _plan_place(project, issue)
+    if isinstance(plan, runs.Refusal):
+        return Answer(False, f"Nothing started: {plan.said}")
     status, said = _said(project, ["bd", "update", bead, "--status", "in_progress", "--if-status", "open"])
     if status == MISMATCH:
         return Answer(False, f"{bead} already started: another press started it first.")
     if status:
         return Answer(False, f"Nothing started: {said}")
-    made = runs.make(project, bead)
+    made = runs.make_at(project, plan.worktree, plan.branch) if plan else runs.make(project, bead)
     if isinstance(made, runs.Refusal):
         return Answer(False, f"No worktree could be made, so {bead} {_set_back(project, bead)}: {made.said}")
     run = replace(made, harness=name)
     if refused := runs.record(project, bead, run):
-        gone = runs.teardown(project, run, delete_branch=True)
-        return Answer(False, f"The run could not be recorded ({refused.said}), so nothing was started, and {bead} {_set_back(project, bead)}. {gone.said}")
+        gone = f"The plan's worktree at {run.worktree} stays as it is." if plan else runs.teardown(project, run, delete_branch=True).said
+        return Answer(False, f"The run could not be recorded ({refused.said}), so nothing was started, and {bead} {_set_back(project, bead)}. {gone}")
     brief = _brief(project, issue, run)
     subject = Path(board.task_subject(project, bead))
     try:
@@ -92,6 +95,21 @@ def _start(project: Path, issue: dict, data: dict, press: _Press) -> Answer:
     return _launch(project, bead, run, brief, offer is not None, press.changed)
 
 
+def _plan_place(project: Path, issue: dict) -> plans.Plan | runs.Refusal | None:
+    plan = plans.named(project, issue)
+    if not isinstance(plan, plans.Plan) or not plan.worktree.exists():
+        return plan
+    users = _using(plan.worktree)
+    if isinstance(users, str):
+        return runs.Refusal(f"{users}.")
+    if users:
+        named = ", ".join(f"{name} (pid {pid})" for name, pid in users[:USERS_SHOWN])
+        more = f" and {len(users) - USERS_SHOWN} more" if len(users) > USERS_SHOWN else ""
+        verb = "runs" if len(users) == 1 else "run"
+        return runs.Refusal(f"{named}{more} still {verb} in {plan.worktree}: quit it there, then Start.")
+    return plan
+
+
 def _set_back(project: Path, bead: str) -> str:
     """Set a task whose start came to nothing back to open, and say which the tracker has it as now."""
     back, _ = _said(project, ["bd", "update", bead, "--status", "open", "--if-status", "in_progress"])
@@ -100,6 +118,8 @@ def _set_back(project: Path, bead: str) -> str:
 
 def _brief(project: Path, issue: dict, run: runs.Run) -> str:
     """What a started agent is told, from the tracker's fields alone: the same text for every harness."""
+    if (drive := plans.brief(project, issue, run)) is not None:
+        return drive
     out = [f"Task {issue['id']}: {issue.get('title') or '(untitled)'}"]
     if issue.get("description"):
         out += ["", issue["description"]]
