@@ -375,6 +375,7 @@ def _cancel(project: Path, issue: dict, data: dict, press: _Press) -> Answer:
         said.append(gone)
         if _on_origin(project, run.branch):
             said.append(f"Nothing was deleted on origin: {run.branch} stays there too.")
+    said += plans.cancelling(project, issue, data)
     status, out = _said(project, ["bd", "close", bead, "--reason", board.CANCEL_REASON])
     if status:
         return Answer(False, " ".join([*said, f"The task was not closed: {out}"]))
@@ -417,13 +418,16 @@ def cancel_plan(project: Path, bead: Any) -> dict:
     issue, data = _offered(project, bead, "cancel")
     run, agent, pull = runs.read(issue), data["agents"].get(bead), data["pulls"].get(bead)
     kept = _uncommitted(Path(run.worktree)) if run and Path(run.worktree).exists() else []
-    return {
+    result = {
         "agent": bool(agent) and agent.get("status") != "failed",
         "pull": {"number": pull["number"], "url": pull["url"]} if pull and pull["state"] in ("open", "draft") else None,
         "worktree": run.worktree if run and Path(run.worktree).exists() else "",
         "kept": kept,
         "branch": run.branch if run else "",
     }
+    if children := plans.children(project, issue, data):
+        result["children"] = [{"id": item["id"], "title": item.get("title", "")} for item in children]
+    return result
 
 
 def _teardown(project: Path, run: runs.Run, delete_branch: bool) -> tuple[str, str]:

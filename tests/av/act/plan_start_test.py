@@ -433,3 +433,71 @@ def test_joined_board_starts_plan_in_its_feature_worktree(tracker, host, feature
         assert host.agent(epic)['worktree'] == str(feature.worktree)
     finally:
         page('close')
+
+def test_cancel_and_reopen_of_a_plan_carry_its_children(tracker: Tracker, host: Host, feature: Feature):
+    epic = feature.epic()
+    landed, waits, held = (tracker.bd.create(title, parent=epic) for title in ("ticket landed", "ticket waits", "ticket held"))
+    assert tracker.bd.run(["bd", "close", landed, "--reason", "landed 0a1b2c3 on csjoshc/p-x"]) == 0
+    # A live ticket waits on the one made after it, as a plan's tickets wait on each other: bd closes the one
+    # that waits only after the other.
+    tracker.bd.block(waits, held)
+    assert act.step(tracker.project, "start", epic).done
+    assert tracker.bd.run(["bd", "update", held, "--status", "in_progress"]) == 0  # the drive works it
+    host.origin.add(BRANCH)
+    host.pulls.append({"number": 7, "state": "OPEN", "isDraft": False, "url": URL, "title": "t", "headRefName": BRANCH})
+
+    answer = act.step(tracker.project, "cancel", epic)
+
+    # As a task's Cancel: the agent stopped, the pull request closed, the worktree removed, the branch kept.
+    assert answer.done, answer.said
+    assert answer.said.startswith(f"{epic} was cancelled. Its agent was stopped. Pull request #7 was closed. ")
+    assert host.agents == {} and host.worktrees == {} and [argv for argv in host.ran if argv[0] == "gh"] == [["gh", "pr", "close", "7"]]
+    assert BRANCH in host.branches and BRANCH in host.origin
+    # And both live tickets are closed with the epic, by the cancel reason; the one that landed keeps its own.
+    assert statuses(tracker, epic, held, waits, landed) == ["closed"] * 4
+    assert reasons(tracker, epic, held, waits) == [board.CANCEL_REASON] * 3 and reasons(tracker, landed) == ["landed 0a1b2c3 on csjoshc/p-x"]
+    assert "Live tickets of the plan that were cancelled: 2." in answer.said and shown(tracker.project, epic) == "cancelled"
+
+    back = act.step(tracker.project, "reopen", epic)
+
+    # All three are open again, the landed ticket stays closed, and the epic shows Stopped on its branch.
+    assert back.done, back.said
+    assert statuses(tracker, epic, held, waits, landed) == ["open", "open", "open", "closed"]
+    assert host.worktrees == {str(feature.worktree): BRANCH} and shown(tracker.project, epic) == "stopped"
+    assert "Tickets of the plan that were opened again: 2." in back.said
+
+
+def test_a_ticket_bd_will_not_close_is_named_and_the_rest_are_closed(tracker: Tracker, host: Host, feature: Feature):
+    epic, outside = feature.epic(), tracker.bd.create("a task of no plan")
+    free, stuck = (tracker.bd.create(title, parent=epic) for title in ("ticket free", "ticket stuck"))
+    tracker.bd.block(stuck, outside)  # bd closes no task before what blocks it
+    tracker.says = "cannot close blocked issue"
+
+    answer = act.step(tracker.project, "cancel", epic)
+
+    # The refusal is a sentence and the other ticket is closed; bd then keeps the epic open over its live ticket.
+    assert not answer.done and f"{stuck} was not cancelled: cannot close blocked issue." in answer.said
+    assert "Live tickets of the plan that were cancelled: 1." in answer.said and answer.said.endswith("The task was not closed: cannot close blocked issue")
+    assert statuses(tracker, epic, free, stuck, outside) == ["open", "closed", "open", "open"]
+    assert reasons(tracker, free) == [board.CANCEL_REASON]
+
+
+def test_a_cancel_of_a_plain_epic_closes_no_child(tracker: Tracker, host: Host, feature: Feature):
+    # red-first: exempt preservation; only a plan's tickets follow their epic: another parent's children are left alone.
+    epic = tracker.bd.create("an epic of no plan", kind="epic")
+    child = tracker.bd.create("its task", parent=epic)
+
+    answer = act.step(tracker.project, "cancel", epic)
+
+    # bd keeps a parent open over its live child, as before: the one close asked for was the epic's.
+    assert not answer.done and statuses(tracker, epic, child) == ["open", "open"]
+    assert [argv for _, argv in tracker.calls] == [["bd", "close", epic, "--reason", board.CANCEL_REASON]]
+
+
+def test_plan_cancel_preview_names_only_live_children(tracker: Tracker, feature: Feature):
+    epic = feature.epic()
+    live = tracker.bd.create('live ticket', parent=epic)
+    closed = tracker.bd.create('finished ticket', parent=epic)
+    tracker.bd.beads[closed]['status'] = 'closed'
+    preview = act.cancel_plan(tracker.project, epic)
+    assert preview['children'] == [{'id': live, 'title': 'live ticket'}]

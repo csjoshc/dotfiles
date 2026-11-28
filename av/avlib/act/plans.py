@@ -22,7 +22,7 @@ import shlex
 from dataclasses import dataclass
 from pathlib import Path
 
-from avlib import board, runs
+from avlib import board, runs, sweep
 from avlib.act import press
 
 # The header lines of a DAG that say where its drive works, as todo.py writes them: each once, at the start of
@@ -175,9 +175,49 @@ def brief(project: Path, issue: dict, run: runs.Run) -> str | None:
 
 
 
+def children(project: Path, issue: dict, data: dict) -> list[dict]:
+    """Live direct children of a plan, in the order their cancellation is attempted."""
+    if not isinstance(_dag(project, issue), Path):
+        return []
+    under = [i for i in data["issues"] if data["parents"].get(i["id"]) == issue["id"] and i.get("status") in sweep.LIVE]
+    return sorted(under, key=lambda i: (data["layers"].get(i["id"], 0), i["id"]))
+
+
+def cancelling(project: Path, issue: dict, data: dict) -> list[str]:
+    """A Cancel is about to close the task `issue`. When it is a plan's epic, each live ticket under it is closed
+    with the cancel reason first, one bd call each, a ticket before those that wait on it: bd closes no parent
+    over a live child, and no task over what blocks it. A close bd refuses is a sentence, and the rest go on."""
+    under = children(project, issue, data)
+    refused = []
+    for child in under:
+        status, out = press._said(project, ["bd", "close", child["id"], "--reason", board.CANCEL_REASON])
+        if status:
+            refused.append(f"{child['id']} was not cancelled: {out.rstrip('.')}.")
+    closed = len(under) - len(refused)
+    return [*([f"Live tickets of the plan that were cancelled: {closed}."] if closed else []), *refused]
+
+
 def ended(project: Path, issue: dict, how: str, kept: str) -> list[str]:
+    """A Cancel or a merge ended the task. Nothing follows from it here: a plan's tickets were closed before its
+    epic (`cancelling`), and a merged plan's were closed by the drive as each landed."""
     return []
 
 
 def reopened(project: Path, issue: dict) -> list[str]:
-    return []
+    """A Reopen opened the task again. When it is a plan's epic, the tickets under it that are closed with the
+    cancel reason, as its Cancel closed them, are opened again too, one bd call each. A reopen bd refuses is a
+    sentence, and the rest go on."""
+    if not isinstance(_dag(project, issue), Path):
+        return []
+    data = board.shape(board.export(project) or "", "[]")
+    under = [
+        i["id"] for i in data["issues"]
+        if data["parents"].get(i["id"]) == issue["id"] and i.get("status") not in sweep.LIVE and i.get("close_reason") == board.CANCEL_REASON
+    ]
+    refused = []
+    for child in sorted(under):
+        status, out = press._said(project, ["bd", "reopen", child])
+        if status:
+            refused.append(f"{child} was not reopened: {out.rstrip('.')}.")
+    opened = len(under) - len(refused)
+    return [*([f"Tickets of the plan that were opened again: {opened}."] if opened else []), *refused]

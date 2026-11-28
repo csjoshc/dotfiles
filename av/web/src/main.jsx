@@ -213,6 +213,9 @@ function Drawer({uid, close, request, actions}) {
     {actions.includes("cancel") && <button disabled={sending} onClick={() => cancellation()}>Cancel task</button>}
     {cancelPlan && actions.includes("cancel") && <section aria-label="Cancellation effects">
       <p>{cancelPlan.agent ? "The running agent will be stopped." : "No running agent"}</p>
+      {cancelPlan.children?.length > 0 && <><p>Live plan tickets will be cancelled:</p><ul>
+        {cancelPlan.children.map(child => <li key={child.id}>{child.id}: {child.title}</li>)}
+      </ul></>}
       {cancelPlan.pull && <p>Pull request #{cancelPlan.pull.number} will be closed.</p>}
       {cancelPlan.worktree && <p>Worktree: {cancelPlan.worktree}</p>}
       {cancelPlan.kept.length > 0 && <><p>Uncommitted files will be kept:</p><ul>

@@ -57,3 +57,16 @@ def test_cancel_can_be_dismissed_without_running(joined_page, monkeypatch):
     page('find', 'role', 'button', 'click', '--name', 'Keep task')
     assert not page('eval', "!!document.querySelector('[aria-label=\"Cancellation effects\"]')")['result']
     assert calls == []
+
+
+def test_plan_cancellation_displays_live_tickets(joined_page, monkeypatch):
+    page, url, _ = joined_page
+    monkeypatch.setattr(act, 'cancel_plan', lambda project, bead: {
+        'agent': False, 'pull': None, 'worktree': '', 'kept': [], 'branch': '',
+        'children': [{'id': 't-2', 'title': 'First ticket'}]})
+    page('open', url + '/joined/')
+    page('find', 'role', 'button', 'click', '--name', 'north task')
+    page('wait', 'dialog')
+    page('find', 'role', 'button', 'click', '--name', 'Cancel task')
+    page('wait', '--text', 't-2: First ticket')
+    page('find', 'role', 'button', 'click', '--name', 'Keep task')
