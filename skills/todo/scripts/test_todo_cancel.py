@@ -48,6 +48,14 @@ def bd(monkeypatch) -> Any:
     return tracker
 
 
+@pytest.fixture(autouse=True)
+def write_state(request, monkeypatch):
+    """The drive-wide write check answered as a healthy drive, for every test on the hand-built drive."""
+    if "root" in request.fixturenames:
+        return hand_built.write_states(monkeypatch, request.getfixturevalue("root"))
+    return None
+
+
 @pytest.fixture
 def observed(root, monkeypatch):
     """gather() answered by a fresh read of the drive on disk, so run() gathers, asks and gathers
@@ -160,6 +168,22 @@ def test_cancel_marks_the_ticket_and_keeps_its_row(root, observed):
         "A: CANCELLED (no longer needed)",
         "Growth: original=2 added=0 cancelled=1",
     ]
+
+
+@pytest.mark.pure
+@pytest.mark.parametrize(("state", "refusal"), [
+    ("inside-worker", "caller is inside recorded worker"),
+    ("agent-local-tracked", ".agent-local/ must be ignored"),
+    ("baseline-unfinished", "missing finished Baseline-Log"),
+])
+def test_cancel_refuses_where_dispatch_would_not_write(root, observed, write_state, state, refusal):
+    """cancel runs the drive-wide write checks dispatch runs before its first write."""
+    edit(ticket(root, "a"), "Stage: NEW", 'Stage: "BUILD"\nWorktree: "' + str(hand_built.worker_path(root)) + '"')
+    write_state(state)
+    before = snapshot(root)
+    with pytest.raises(todo.TodoError, match=re.escape(refusal)):
+        run(root, "B", "no longer needed")
+    assert snapshot(root) == before
 
 
 @pytest.mark.pure

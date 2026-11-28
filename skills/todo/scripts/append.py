@@ -336,6 +336,7 @@ def run(helper: Any, args: Any) -> str:
     dag = Path(os.path.abspath(str(args.dag))).resolve()
     path = Path(os.path.abspath(str(args.ticket)))
     facts = helper.gather(dag)
+    helper.drive_write_check(facts)
     facts.now = datetime.now(UTC).isoformat(timespec="microseconds")
     planned = plan_append(helper, facts, helper.read(facts.dag), path, helper.read(path),
                           args.reason, args.after)

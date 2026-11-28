@@ -9,6 +9,7 @@ repository through main and is marked slow.
 import importlib
 import json
 import os
+import re
 import subprocess
 import sys
 from datetime import datetime
@@ -114,6 +115,14 @@ def root(tmp_path):
     return root
 
 
+@pytest.fixture(autouse=True)
+def write_state(request, monkeypatch):
+    """The drive-wide write check answered as a healthy drive, for every test on the hand-built drive."""
+    if "root" in request.fixturenames:
+        return hand_built.write_states(monkeypatch, request.getfixturevalue("root"))
+    return None
+
+
 @pytest.fixture
 def gathered(root, monkeypatch):
     """gather() replaced by the hand-built drive, the time fixed, and the bead settle recorded."""
@@ -132,6 +141,23 @@ def test_append_refuses_an_original_ticket_of_the_plan(root, gathered):
     with pytest.raises(todo.TodoError, match="already a ticket"):
         appended(root, ticket(root, "b"))
     assert snapshot(root) == before
+
+
+@pytest.mark.pure
+@pytest.mark.parametrize(("state", "refusal"), [
+    ("inside-worker", "caller is inside recorded worker"),
+    ("agent-local-tracked", ".agent-local/ must be ignored"),
+    ("baseline-unfinished", "missing finished Baseline-Log"),
+])
+def test_append_refuses_where_dispatch_would_not_write(root, gathered, write_state, state, refusal):
+    """append runs the drive-wide write checks dispatch runs before its first write."""
+    edit(ticket(root, "a"), "Stage: NEW", 'Stage: "BUILD"\nWorktree: "' + str(hand_built.worker_path(root)) + '"')
+    path = new_ticket(root)
+    write_state(state)
+    before = snapshot(root)
+    with pytest.raises(todo.TodoError, match=re.escape(refusal)):
+        appended(root, path)
+    assert snapshot(root) == before and gathered == []
 
 
 @pytest.mark.pure

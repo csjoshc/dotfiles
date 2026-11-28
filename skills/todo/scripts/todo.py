@@ -1616,6 +1616,13 @@ def write_guard(facts: Facts) -> None:
         raise TodoError("; ".join(errors))
 
 
+def drive_write_check(facts: Facts) -> None:
+    """The drive-wide refusals for a verb that writes the plan but takes no worker (append, cancel):
+    what dispatch's write_facts() reads and write_guard() raises, a caller inside a recorded worker among them."""
+    facts.write_errors.extend(drive_write_errors(facts, observe_write(facts)))
+    write_guard(facts)
+
+
 def build_brief(facts: Facts, ticket: Ticket, fields: dict[str, Any], resume: bool, rescope: bool) -> str:
     kind = "resume" if resume else "build"
     values: dict[str, str | None] = {
