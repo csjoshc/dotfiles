@@ -258,7 +258,8 @@ ACTIONS = {
     "cancel": (
         "Cancel",
         "After a confirm panel, stops the agent, closes any PR, removes the worktree and keeps the branch on GitHub and "
-        "on this machine. A worktree with uncommitted files is kept, and the files named. Reopen brings the task back.",
+        "on this machine. A worktree with uncommitted files is kept, and the files named. A plan's epic closes its live "
+        "tickets first. Reopen brings the task back, and a plan's epic the tickets its Cancel closed.",
     ),
     "reopen": ("Reopen", "Puts the cancelled task back to Stopped (its branch exists) or Ready (it never started)."),
 } | plans.ACTIONS | reviews.ACTIONS

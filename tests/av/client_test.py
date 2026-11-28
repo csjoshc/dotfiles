@@ -593,6 +593,19 @@ def test_the_cancel_section_says_what_a_cancel_stops_closes_removes_and_keeps(an
     assert answers("cancelPlanOf", [["p-1", answer] for answer in odd]) == [None] * len(odd)
 
 
+def test_the_cancel_section_names_the_plan_tickets_a_cancel_closes(answers):
+    read = {"agent": False, "pull": None, "worktree": "", "kept": [], "branch": "",
+            "children": [{"id": "p-1.1", "title": "First ticket"}, {"id": "p-1.2", "title": "Second"}]}
+    [cancelling] = answers("cancelPlanOf", [["p-1", read]])
+    assert cancelling == {"bead": "p-1", **read}
+    assert answers("cancelSays", [[cancelling]]) == [[
+        "No agent runs it.", "It has no open pull request.", "It has no worktree.",
+        "Its live plan tickets are cancelled: p-1.1 (First ticket), p-1.2 (Second).",
+    ]]
+    odd = [{**read, "children": "p-1.1"}, {**read, "children": [{"id": 1, "title": "t"}]}, {**read, "children": [{"id": "p-1.1"}]}]
+    assert answers("cancelPlanOf", [["p-1", answer] for answer in odd]) == [None] * len(odd)
+
+
 def test_an_asked_report_is_taken_only_from_the_opened_file(answers):
     opened = "/board/index.html"  # the path of the file the board page was opened for
     asked = {
