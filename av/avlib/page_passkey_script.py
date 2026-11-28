@@ -26,7 +26,9 @@ const created = async (o) => {
 };
 const answer = async (body) => {
   const r = await fetch(location.pathname, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
-  if (!r.ok) throw new Error((await r.text()).trim() || `the server answered ${r.status}`);
+  if (r.ok) return;
+  const got = await r.json().catch(() => null);
+  throw new Error(got?.done === false && typeof got.said === "string" ? got.said : `the server answered ${r.status}`);
 };
 const run = async () => {
   go.disabled = true;

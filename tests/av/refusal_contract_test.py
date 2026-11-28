@@ -5,7 +5,7 @@ import json
 
 import pytest
 from opened import open_page
-from server_support import call, page
+from server_support import call, page, window
 
 pytestmark = pytest.mark.pure
 
@@ -70,6 +70,12 @@ def test_a_malformed_body_is_a_refusal_not_a_bug(servers, tmp_path):
     refused(page("POST", f"/p/{signed}/request", [1]))
     status, body = call(servers, "/api/request", "a string")
     refused((status, "application/json", body))
+
+
+def test_an_answer_the_passkey_window_refuses_is_the_one_shape(servers):
+    # A challenge this server never issued, and a body that is no object: the window's page reads `said`.
+    refused(window("POST", "nothing-issued", {"id": "x"}), "start again from the board")
+    refused(window("POST", "nothing-issued", [1]), "object")
 
 
 def test_an_internal_value_error_is_500_not_a_refusal(servers, tmp_path, monkeypatch, capsys):

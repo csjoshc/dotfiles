@@ -113,12 +113,10 @@ class Page(_Handler):
             return self._html(pages.passkey_page(issued[0], issued[1], options))
         if not _from_its_shell(self):
             return self._reject(403, "only the passkey window answers its challenge")
-        try:
-            refused = passkey.deliver(ticket, _body(self))
-        except ValueError as e:
-            return self._reject(400, str(e))
+        # A refusal in the one shape, as every route's: the window's script reads its `said`.
+        refused = passkey.deliver(ticket, _body(self))
         if refused:
-            return self._reject(400, refused)
+            raise core.Refused(refused)
         self.send_response(200)
         self.send_header("Content-Type", "application/json")
         self.end_headers()
