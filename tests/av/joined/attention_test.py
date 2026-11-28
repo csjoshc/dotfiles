@@ -5,6 +5,7 @@ pytestmark = pytest.mark.e2e
 
 
 def test_attention_count_filter_and_task_agree(joined_page):
+    # red-first: exempt the change here is a wait for the filtered render; without it the test raced and failed most runs
     page, url, data = joined_page
     north = next(iter(data.values()))
     north["runs"] = {"same": {}}

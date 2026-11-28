@@ -17,6 +17,7 @@ def pending(monkeypatch, issue: dict, runs: dict) -> dict | None:
 
 
 def test_a_running_task_whose_agent_asks_a_permission_is_pending(monkeypatch):
+    # red-first: exempt the half of the rule the gate keeps; the two tests below pin the change
     assert pending(monkeypatch, {"id": "a", "title": "t", "status": "in_progress"}, {"a": {}}) == {"id": "r1", "title": "Run ls"}
 
 
