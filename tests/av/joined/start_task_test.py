@@ -15,7 +15,7 @@ def test_start_previews_trust_and_starts_selected_repo(joined_page, monkeypatch)
         return {'harnesses': [{'name': 'codex', 'available': ''}], 'chosen': 'codex', 'trust': {'codex': '/work/north'}}
 
     def step(project, verb, bead, harness, folder, changed, request=None):
-        calls.append(('start', project, bead, harness, folder))
+        calls.append((verb, project, bead, harness, folder))
         return SimpleNamespace(done=True, said='Started')
 
     monkeypatch.setattr(act, 'start_plan', plan)
@@ -28,7 +28,7 @@ def test_start_previews_trust_and_starts_selected_repo(joined_page, monkeypatch)
     page('find', 'role', 'button', 'click', '--name', 'Confirm start')
     page('wait', '--text', 'Started')
     project = next(iter(data))
-    assert calls == [('plan', project, 'same'), ('start', project, 'same', 'codex', '/work/north')]
+    assert calls == [('plan', project, 'same'), ('trust_start', project, 'same', 'codex', '/work/north')]
 
 
 def test_refused_start_remains_visible(joined_page, monkeypatch):

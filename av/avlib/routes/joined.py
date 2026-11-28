@@ -109,6 +109,7 @@ def start_plan(body: dict) -> dict:
 
 
 def start(body: dict) -> dict:
-    answer = act.step(project_for(body), "start", body.get("bead"), body.get("harness"), body.get("folder"),
+    verb = "trust_start" if body.get("folder") else "start"
+    answer = act.step(project_for(body), verb, body.get("bead"), body.get("harness"), body.get("folder"),
                       board_posts.board_changed)
     return {"done": answer.done, "said": answer.said}
