@@ -329,6 +329,23 @@ def test_a_spike_in_flight_restarts_only_with_gone(root):
 
 
 @pytest.mark.pure
+def test_a_spike_edited_since_dispatch_takes_no_complete(root):
+    """A spike's COMPLETE compares the Ticket-Hash dispatch stamped, as a builder's does: a ticket
+    edited since refuses, and stays BUILD."""
+    spike(root)
+    facts, (change,) = dispatch_plan(root)
+    applied(facts, [change])
+    note = paths(root)["reports"] / "S-note.md"
+    note.parent.mkdir(exist_ok=True)
+    note.write_text("the answer, at length\n")
+    edit(ticket(root, "s"), "## Scope\nTest", "## Scope\nA different question")
+    records = todo.parse_records("RESULT: S COMPLETE yes")
+    with pytest.raises(todo.TodoError, match="Ticket-Hash changed"):
+        todo.plan_record(spike_facts(root, ["S"], records=records), records)
+    assert fields(root, "s")["Stage"] == "BUILD"
+
+
+@pytest.mark.pure
 @pytest.mark.parametrize("stage", ["NEW", "COMPLETE"], ids=["new", "complete"])
 def test_a_result_line_on_a_spike_that_is_not_dispatched_is_refused(root, stage):
     """RESULT needs a dispatched builder: a spike never dispatched takes no line, and one already
@@ -350,6 +367,22 @@ def test_the_same_result_line_twice_leaves_a_spike_unchanged(root):
     applied(facts, [change])
     record(root, "RESULT: S BUILD still unclear")
     records = todo.parse_records("RESULT: S BUILD still unclear")
+    (change,) = todo.plan_record(spike_facts(root, ["S"], records=records), records)
+    assert change.updates == {} and "unchanged" in change.output
+
+
+@pytest.mark.pure
+def test_the_same_complete_line_twice_leaves_a_spike_unchanged(root):
+    """A COMPLETE line recorded again after it completed the spike is 'unchanged', as a BUILD
+    line's rerun is."""
+    spike(root)
+    facts, (change,) = dispatch_plan(root)
+    applied(facts, [change])
+    note = paths(root)["reports"] / "S-note.md"
+    note.parent.mkdir(exist_ok=True)
+    note.write_text("the answer, at length\n")
+    record(root, "RESULT: S COMPLETE yes")
+    records = todo.parse_records("RESULT: S COMPLETE yes")
     (change,) = todo.plan_record(spike_facts(root, ["S"], records=records), records)
     assert change.updates == {} and "unchanged" in change.output
 

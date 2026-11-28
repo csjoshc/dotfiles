@@ -323,6 +323,32 @@ def test_an_interrupted_call_with_dependents_is_finished_by_the_same_command(roo
 
 
 @pytest.mark.pure
+def test_a_matching_reason_without_the_dependency_takes_no_dependent(root, observed):
+    """--reason is free text: C cancelled by hand with 'depends on cancelled A' but no Depends-On
+    on A is not A's dependent, so B waiting on C is neither reached nor taken with A."""
+    intent_column(root)
+    add_row(root, "C")
+    edit(ticket(root, "b"), "Depends-On: []", "Depends-On: [C]")
+    left_as(root, "c", "CANCELLED", Cancelled_At="2026-11-05T12:00:00+00:00",
+            Cancelled_Reason="depends on cancelled A")
+    lines = run(root, "A", "dropped", with_dependents=True).splitlines()
+    assert "A: CANCELLED (dropped)" in lines
+    written = fields(root, "b")
+    assert written["Stage"] == "NEW" and "Cancelled-Reason" not in written
+
+
+@pytest.mark.pure
+def test_a_matching_reason_without_the_dependency_stops_no_cancel(root, observed):
+    """The same hand-cancelled C hands no wait on to A: cancelling A alone is not refused."""
+    intent_column(root)
+    add_row(root, "C")
+    edit(ticket(root, "b"), "Depends-On: []", "Depends-On: [C]")
+    left_as(root, "c", "CANCELLED", Cancelled_At="2026-11-05T12:00:00+00:00",
+            Cancelled_Reason="depends on cancelled A")
+    assert "A: CANCELLED (dropped)" in run(root, "A", "dropped").splitlines()
+
+
+@pytest.mark.pure
 @pytest.mark.parametrize("state, refusal", [
     pytest.param("complete", "B: already complete", id="landed"),
     pytest.param("landing", "B: its landing has begun", id="landing"),

@@ -26,7 +26,7 @@ For a named plan, read `ledger.md`, `PRD.md` and `coverage-audit.md` from its DA
 This drive's tickets are the ones its DAG lists, matched by the path the DAG gives, else by ticket id.
 A ticket file outside the DAG belongs to another drive: never resume, build or count it.
 `Worktree`, `Builder-Result` and the other ticket fields the orchestrator writes are defined in [TICKET_CONTRACT.md](../../shared/TICKET_CONTRACT.md#fields-the-orchestrator-writes).
-Every dispatched ticket has its own `Worktree`, so its TOQ is always under that worktree, never the primary checkout's.
+Every dispatched ticket but a spike has its own `Worktree`, so its TOQ is always under that worktree, never the primary checkout's; a spike writes no TOQ.
 Run `python3 ~/dotfiles/skills/todo/scripts/todo.py status <dag>` for this drive's ticket fields and derived states.
 Give the primary checkout's DAG path; the helper resolves its repository from that path, regardless of the caller's worktree.
 It reads only the DAG's ticket set and prints the feature identity checks; `status` may create, close, reopen and retitle beads, and writes no field of a ticket but `Bead`.

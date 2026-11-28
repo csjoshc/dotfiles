@@ -54,14 +54,21 @@ def untakeable(helper: Any, ticket: Any, states: dict[str, Any]) -> str:
 def dependents(helper: Any, facts: Any, states: dict[str, Any], ticket: Any) -> tuple[set[str], list[str]]:
     """(members, reached): the tickets this call takes, in plan order.
 
-    Members are the target and every ticket whose Cancelled-Reason names it - what an interrupted
-    call already wrote; a member still hands on its wait, so a rerun finds the tickets behind it.
-    Reached is every non-gate ticket waiting on a member or on a reached ticket; a cancelled ticket
-    waits no more and hands nothing on, a complete one is reached (it refuses the call) but hands
-    nothing on either."""
+    Members are the target plus, to a fixpoint, every ticket whose Cancelled-Reason names it and
+    one of whose Depends-On is already a member - what an interrupted call already wrote; a member
+    still hands on its wait, so a rerun finds the tickets behind it. Reached is every non-gate
+    ticket waiting on a member or on a reached ticket; a cancelled ticket waits no more and hands
+    nothing on, a complete one is reached (it refuses the call) but hands nothing on either."""
     reason = f"depends on cancelled {ticket.id}"
-    members = {item.id for item in facts.tickets
-               if item.id == ticket.id or item.fields.get("Cancelled-Reason") == reason}
+    members = {ticket.id}
+    grew = True
+    while grew:
+        grew = False
+        for item in facts.tickets:
+            if (item.id not in members and item.fields.get("Cancelled-Reason") == reason
+                    and any(dep in members for dep in item.fields.get("Depends-On", []))):
+                members.add(item.id)
+                grew = True
     waiting: dict[str, list[str]] = {}
     for item in facts.tickets:
         if item.gate or states[item.id] == helper.TicketState.CANCELLED:
