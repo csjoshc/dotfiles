@@ -990,3 +990,6 @@ ctext.addEventListener("keydown", (e) => {
   if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) { e.preventDefault(); draft(); }
 });
 showDrafts();
+
+// A Markdown page adds the block editor after the shell is ready.
+if (document.querySelector(".av-doc")) import("./doc_edit.js");

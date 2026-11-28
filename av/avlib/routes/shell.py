@@ -21,7 +21,7 @@ from typing import Any
 import runtime
 
 from avlib import act, content, core, deliver, pages, passkey, registry, render, subjects
-from avlib.routes import board_repos, common, joined
+from avlib.routes import board_repos, common, doc_edit, joined
 from avlib.routes.board_posts import (
     _changes,
     _create,
@@ -56,6 +56,7 @@ _POSTS: dict[str, Callable[[str, dict[str, Any]], dict[str, Any]]] = {
     "/pull": _pull,
     "/register": _register,
     "/reply": _reply,
+    "/save": doc_edit.save,
     "/start-plan": lambda row, body: _plan(row, body, act.start_plan),
     "/theme": lambda row, body: _choose(body),
 }
@@ -168,6 +169,11 @@ class Page(_Handler):
         subject = subjects.read(row)
         if rest == "/events":
             return self._sse(signed, deliver.thread_key(row))
+        if rest == "/source":
+            try:
+                return joined.reply(self, doc_edit.source(row))
+            except (ValueError, OSError, RuntimeError) as error:
+                return self._reject(400, str(error))
         # The files beside a file. An app has none: what its page loads, its frame host serves.
         if rest.startswith("/asset/") and isinstance(subject, subjects.File):
             return self._asset(Path(subject.path).parent, rest[len("/asset/") :])
