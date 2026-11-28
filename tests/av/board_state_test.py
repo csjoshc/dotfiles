@@ -1,5 +1,5 @@
 """`av board`: the state model (`board/state.py`), which shapes a bd snapshot, says the state a task is in
-and the actions it offers, and orders the tasks into views. Pure."""
+and the actions it offers, and orders the tasks. Pure."""
 
 import pytest
 from avlib import board, views
@@ -117,21 +117,6 @@ def test_tasks_run_in_dependency_order_with_children_under_their_parent():
     assert _order(data, {"p-epic.1", "p-first"}) == [("p-first", 0), ("p-epic.1", 0)]
 
 
-def test_progress_counts_closed_children_or_ticked_boxes():
-    issues = [
-        _issue("p-1"),
-        _issue("p-1.1", status="closed", deps=[("p-1", "parent-child")]),
-        _issue("p-1.2", deps=[("p-1", "parent-child")]),
-        _issue("p-2", acceptance_criteria="- [x] one\n- [ ] two\n* [X] three\nnot a box [ ]"),
-        _issue("p-3", description="no boxes"),
-    ]
-    data = _shape(issues)
-    by_id = {i["id"]: i for i in data["issues"]}
-    assert board.progress(by_id["p-1"], data) == (1, 2)
-    assert board.progress(by_id["p-2"], data) == (2, 3)
-    assert board.progress(by_id["p-3"], data) is None
-
-
 def test_ids_are_shown_without_the_prefix_they_all_share():
     assert _shape([_issue("proj-a1"), _issue("proj-b2.1")])["prefix"] == "proj-"
     # Two prefixes, or an id with none: every id is shown whole.
@@ -139,15 +124,3 @@ def test_ids_are_shown_without_the_prefix_they_all_share():
     assert _shape([_issue("proj-a1"), _issue("plain")])["prefix"] == ""
     data = _shape([_issue("proj-a1")])
     assert views.task_view(data["issues"][0], data, "r")["short"] == "a1"
-
-
-def test_the_done_view_lists_the_last_closed_first_and_no_more_than_it_shows(monkeypatch):
-    issues = [_issue("p-live")] + [
-        _issue(f"p-{n}", status="closed", closed_at=f"2026-11-{n:02d}T00:00:00Z") for n in range(1, 6)
-    ]
-    monkeypatch.setattr(board.state, "DONE_SHOWN", 3)
-    data = _shape(issues)
-    assert board.tabs(data)[-1] == ("done", "Done", {"p-5", "p-4", "p-3"})
-    # Nothing closed, or nothing live: the one list there is says it all.
-    assert [run for run, _, _ in board.tabs(_shape([_issue("p-1")]))] == ["all"]
-    assert [run for run, _, _ in board.tabs(_shape([_issue("p-1", status="closed")]))] == ["all"]

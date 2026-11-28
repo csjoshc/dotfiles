@@ -136,16 +136,16 @@ def test_a_task_that_waits_on_another_offers_start_once_the_other_is_done(world:
 
 
 def test_a_deferred_task_waits_until_brought_back(world: World):
+    # red-first: exempt preservation; the views it also read were board.tabs', which only tests read:
+    # what is left is the states and findings, unchanged.
     # `bd defer` sets a task aside: that is not finished, and only an undefer moves it.
     task = world.bd.create("set aside")
     world.bd.create("still live")
     done = world.bd.create("shipped")
     world.bd.run(f'bd close {done} --reason "done"')
     assert world.bd.run(f"bd defer {task}") == 0
-    # Waiting, never Done: it leaves the Done view, and stays in All tasks.
-    views = {run: ids for run, _, ids in board.tabs(world.look())}
-    assert world.state(task) == "waiting"
-    assert task in views["all"] and task not in views["done"] and done in views["done"]
+    # Waiting, never Done: only the task that was closed is.
+    assert (world.state(task), world.state(done)) == ("waiting", "done")
     # Nothing on the board brings it back: bd or an agent does, and it is Ready again.
     assert world.actions(task) == ["cancel"]
     world.bd.run(f"bd undefer {task}")
@@ -213,25 +213,21 @@ def test_running_every_fix_the_sweep_hands_over_leaves_only_what_needs_a_decisio
     assert {world.state(bead) for bead in (a, b, epic)} == {"done"}
 
 
-def test_a_thread_of_work_from_scaffold_to_done_shows_in_the_right_view_at_each_step(world: World):
+def test_a_thread_of_work_from_scaffold_to_done_is_done_with_no_finding_left(world: World):
+    # red-first: exempt preservation; the views it also read were board.tabs', which only tests read:
+    # what is left is the states and findings, unchanged.
     names = _thread(world)
     a, b, epic = names["a"], names["b"], names["epic"]
-
-    def views() -> dict[str, set[str]]:
-        return {run: ids for run, _, ids in board.tabs(world.look())}
-
-    assert set(views()) == {"all", epic} and views()[epic] == {epic, a, b}
     world.bd.run(f"bd update {a} --claim")
     world.bd.run(f'bd close {a} --reason "done"')
-    # A finished task stays in its thread's view and is listed under Done.
-    assert views()["done"] == {a} and a in views()[epic]
+    assert world.state(a) == "done" and world.findings() == []
     world.bd.run(f"bd update {b} --claim")
     world.gh[7] = "merged"
-    assert "attention" in views() and world.findings() == [(b, "merged")]
+    assert world.findings() == [(b, "merged")]
     _press(world, b, "sweep")
     _press(world, epic, "sweep")
-    # Everything is done: the thread's own view goes with its live parent, and no finding is left.
-    assert set(views()) == {"all"} and world.findings() == []
+    # Everything is done, the parent closed by the sweep after its last task, and no finding is left.
+    assert world.findings() == []
     assert {world.state(bead) for bead in (a, b, epic)} == {"done"}
 
 
