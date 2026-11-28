@@ -14,6 +14,7 @@ def test_reply_reaches_selected_repository(joined_page, monkeypatch):
     monkeypatch.setattr(act, "reply", send)
     page("open", url + "/joined/")
     page("find", "role", "button", "click", "--name", "north task")
+    page("wait", "dialog")
     page("fill", "textarea", "Please continue")
     page("find", "role", "button", "click", "--name", "Send reply")
     page("wait", "--text", "Sent")
