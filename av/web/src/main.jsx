@@ -190,6 +190,7 @@ function Board() {
   useEffect(() => {
     let active = true;
     setCreatePlan(null);
+    setCreateNotice("");
     if (selectedRepo) fetch("create-plan", {method: "POST", headers: {"Content-Type": "application/json"},
       body: JSON.stringify({repo: selectedRepo})}).then(async response => {
         if (!response.ok) throw new Error(await response.text());
