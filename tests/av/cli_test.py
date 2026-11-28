@@ -477,10 +477,5 @@ def test_board_all_writes_the_hub_and_opens_it(surfaces, monkeypatch, capsys):
     assert record == {"started": ["server"], "bound": [str(hub)], "browser": [PAGE_URL]}
     shown = capsys.readouterr()
     assert shown.out == PAGE_URL + "\n" and str(hub) in shown.err
-    html = hub.read_text()
-    # Each repo is read with its own bd, and linked by the page its board is already open under.
-    assert {project for project, _ in read} == set(projects)
-    for project in projects:
-        signed = core.sign(f"id-{project.name}")
-        assert f'href="http://id-{project.name}.localhost:{core.page_port()}/p/{signed}/"' in html
-    assert "could not be read" in html
+    # The hub's file is the one board's subject alone: no repo is read to write it, as the client reads them.
+    assert read == [] and hub.read_text() == av.board.repos.RECORD

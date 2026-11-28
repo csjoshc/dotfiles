@@ -156,6 +156,9 @@ es.addEventListener("doc", (ev) => {
 // the shell reloads, so it shows what the server serves now. The drafts and the comment being typed
 // come back from the page's own store.
 let lost = false;
+es.addEventListener("thoughts", (ev) => {
+  document.dispatchEvent(new CustomEvent("av:thoughts", { detail: JSON.parse(ev.data) }));
+});
 es.addEventListener("error", () => { lost = true; });
 es.addEventListener("open", () => { if (lost) location.reload(); });
 
