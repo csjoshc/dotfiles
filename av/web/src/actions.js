@@ -1,0 +1,97 @@
+// What a press on a task's action does. The drawer's bar, the permission card and a card's button all
+// call `runAction`, so a verb does the same wherever it is pressed: one press is one post, the store
+// holds it as pending until the server answers, and a refusal is kept in the server's words.
+import { startBody, startPlanOf } from "../../client/capture.js";
+import * as api from "./api.js";
+import { openDialog, openDrawer, pending, settled } from "./state/store.js";
+
+// The store's dispatch. App hands it over when it mounts, before any button can be pressed.
+let dispatch = () => {};
+export const bindActions = (to) => {
+  dispatch = to;
+};
+
+// The verbs that run nothing by themselves: two open the dialog that confirms them, and two open
+// the drawer at the part where the owner answers.
+const DIALOGS = ["cancel", "merge"];
+const PARTS = { reply: "reply", answer: "permission" };
+const STARTS = ["start", "trust_start"];
+
+// The presses sent and not yet answered, as `uid verb`. A second press of one is dropped here,
+// whichever button made it: the store's pending shows it, but a button can be pressed twice
+// before the store has drawn.
+const out = new Set();
+
+/**
+ * What the server reads before a Start of `task`: `{plan}`, each harness with why it cannot start
+ * here, the one chosen first and the folders to trust, or `{said}` when the server refuses.
+ */
+export async function startPlan(task) {
+  const answer = await api.post("/start-plan", { task });
+  const plan = startPlanOf(task.id, answer);
+  return plan ? { plan } : { said: answer?.said || "The server gave no plan for a start" };
+}
+
+/** The harnesses of a start plan that can start here, the one the plan chose first when it can. */
+export const startable = (plan) => {
+  const names = plan.harnesses.filter((row) => !row.available).map((row) => row.name);
+  return names.includes(plan.chosen) ? [plan.chosen, ...names.filter((name) => name !== plan.chosen)] : names;
+};
+
+// Start and Trust and start are one press: the harness picked decides which is posted, with the
+// folder the plan names for it. The server reads the trust again and refuses a folder that moved.
+async function start(task, { harness, plan }) {
+  const read = plan ? { plan } : await startPlan(task);
+  if (!read.plan) return { done: false, said: read.said };
+  // A press with no harness picked takes the one the bar's select would show first.
+  const picked = harness ?? startable(read.plan)[0] ?? read.plan.chosen;
+  return api.post("/act", { task, ...startBody(read.plan, picked) });
+}
+
+// The answer is the command alone. A browser that refuses the clipboard leaves the command to be
+// copied by hand, so the refusal carries it.
+async function copy(task) {
+  const answer = await api.post("/act", { task, verb: "terminal" });
+  if (!answer.done) return answer;
+  try {
+    await navigator.clipboard.writeText(answer.said);
+    return { done: true, copied: true };
+  } catch {
+    return { done: false, said: `The browser refused the clipboard. Copy the command by hand:\n${answer.said}` };
+  }
+}
+
+async function changes(task) {
+  const answer = await api.post("/diff", { task });
+  if (answer.done && answer.url) window.open(answer.url, "_blank", "noopener");
+  return answer;
+}
+
+/**
+ * Run `verb` on the task `task` is the view of. Answers what the server said, `{done, said}` (with
+ * `copied` for a command that reached the clipboard), or nothing for a verb that only opens a
+ * dialog or a part of the drawer, and for a press dropped because the same one is still out.
+ * @param {{uid: string, repo: string, id: string}} task
+ * @param {string} verb one of the view's `actions`, or its `primary`
+ * @param {{harness?: string, plan?: object, request?: string}} [extra] what a verb's post needs
+ *   beyond the task: a Start's harness and the plan it was picked from, a request's id
+ */
+export async function runAction(task, verb, extra = {}) {
+  if (DIALOGS.includes(verb)) return void dispatch(openDialog(verb, task.uid));
+  if (Object.hasOwn(PARTS, verb)) return void dispatch(openDrawer(task.uid, PARTS[verb]));
+  const key = `${task.uid} ${verb}`;
+  if (out.has(key)) return undefined;
+  out.add(key);
+  dispatch(pending(task.uid, verb));
+  let answer;
+  if (STARTS.includes(verb)) answer = await start(task, extra);
+  else if (verb === "terminal") answer = await copy(task);
+  else if (verb === "diff") answer = await changes(task);
+  // Every other verb is a step of the server's, a verb this client has no case for included.
+  else answer = await api.post("/act", { task, verb, ...(extra.request ? { request: extra.request } : {}) });
+  out.delete(key);
+  const done = answer?.done === true;
+  // Success says nothing: the live event moves the card.
+  dispatch(settled(task.uid, verb, done ? "" : answer?.said || "The server did not say why", done));
+  return answer;
+}
