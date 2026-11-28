@@ -486,3 +486,15 @@ def _mac_processes() -> list[tuple[int, str, str]]:
         lib.proc_name(pid, name, len(name))
         found.append((pid, name.value.decode(errors="replace") or "?", cwd))
     return found
+
+
+# Temporary: the names the new act modules use, until this module's own move.
+alive = _alive
+background = _background
+continue_session = _continue
+harness_row = _row
+kept_files = _uncommitted
+
+
+def teardown(project: Path, run: runs.Run, delete_branch: bool, own: str | None = None) -> tuple[str, str]:
+    return _teardown(project, run, delete_branch)

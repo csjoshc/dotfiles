@@ -199,3 +199,15 @@ def view_changes(project: Path, bead: Any) -> dict:
     goes = "go to its agent" if session else "wait for an agent: none was bound to it"
     noun = "file" if len(files) == 1 else "files"
     return {"done": True, "said": f"The changes of {bead} ({len(files)} {noun}) open in a new tab; comments on them {goes}.", "url": url}
+
+
+# Temporary: review reaches an agent through `tell`, here over `_continue` until this module's own move.
+def tell(project: Path, issue: dict, data: dict, text: str) -> None:
+    bead = issue["id"]
+    run = runs.read(issue)
+    try:
+        if run and not data["agents"].get(bead) and not board.handed(issue):
+            _continue(project, issue, run, "", press.show)
+        deliver.submit_request(board.task_subject(project, bead), "chat", text)
+    finally:
+        press.show(project)

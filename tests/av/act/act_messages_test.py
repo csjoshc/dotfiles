@@ -260,7 +260,7 @@ def test_new_task_reaches_bd_as_argv_never_through_a_shell(tracker: Tracker, hos
 
     def run(argv: Any, **options: Any) -> subprocess.CompletedProcess:
         started.append((argv, options))
-        return subprocess.CompletedProcess(argv, 0, "t-9\n", "")
+        return subprocess.CompletedProcess(argv, 0, b"t-9\n", b"")
 
     monkeypatch.setattr(act.press, "_bd", REAL_BD)
     monkeypatch.setattr(act.press, "_run", REAL_RUN)
