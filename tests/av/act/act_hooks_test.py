@@ -311,7 +311,7 @@ def test_a_listener_that_raises_changes_no_answer_and_is_logged(tracker: Tracker
 
 def test_the_package_wires_the_listeners_in_one_order():
     assert act.hooks.STATUS == [act.sent.status, act.review.status, act.autocontinue.status]
-    assert act.hooks.ENDED == [act.review.ended, act.behind.ended, act.plans.ended, act.owed.ended]
+    assert act.hooks.ENDED == [act.review.ended, act.behind.ended, act.plans.ended, act.owed.ended, act.sent.ended]
     assert act.hooks.REOPENED == [act.plans.reopened, act.owed.reopened]
     assert act.hooks.LOOKED == [act.takeback.looked, act.owed.looked]
 

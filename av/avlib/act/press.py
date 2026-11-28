@@ -142,13 +142,3 @@ def run_of(issue: dict) -> runs.Run | Answer:
     run = runs.read(issue)
     return run if run else Answer(False, f"{issue['id']} was not started from the board: it has no run to act on.")
 
-
-# Temporary: the names the old act modules used, until they move to the new ones.
-_Press = Press
-_held = beads
-_said = ask
-_show = show
-_task = task
-_offered = offered
-_run_of = run_of
-_worktree = bring_back
