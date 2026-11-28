@@ -149,3 +149,8 @@ def cancel(body: dict) -> dict:
             raise ValueError("Cancellation details changed; review them again")
         answer = act.step(project, "cancel", body.get("bead"), None, None, board_posts.board_changed)
     return {"done": answer.done, "said": answer.said}
+
+
+def request_review(body: dict) -> dict:
+    answer = act.step(project_for(body), "review", body.get("bead"), None, None, board_posts.board_changed)
+    return {"done": answer.done, "said": answer.said}

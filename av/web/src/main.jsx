@@ -144,6 +144,17 @@ function Drawer({uid, close, request, actions}) {
     } catch (error) { setNotice(error.message); }
     finally { setSending(false); }
   }
+  async function requestReview() {
+    setSending(true);
+    try {
+      const slash = uid.indexOf("/");
+      const response = await fetch("review", {method: "POST", headers: {"Content-Type": "application/json"},
+        body: JSON.stringify({repo: uid.slice(0, slash), bead: uid.slice(slash + 1)})});
+      const answer = response.ok ? await response.json() : {said: await response.text()};
+      setNotice(answer.said);
+    } catch (error) { setNotice(error.message); }
+    finally { setSending(false); }
+  }
   const selectedHarness = startPlan?.harnesses.find(row => row.name === harness);
   return <dialog ref={dialog} aria-labelledby="task-title" onCancel={e => { e.preventDefault(); close(); }}>
     <h2 id="task-title">{result?.title || "Loading task…"}</h2>
@@ -183,6 +194,7 @@ function Drawer({uid, close, request, actions}) {
     {actions.includes("stop") && <button disabled={sending} onClick={() => setConfirmStop(true)}>Stop agent</button>}
     {confirmStop && actions.includes("stop") && <div><p>Stop this task’s agent?</p><button disabled={sending} onClick={stop}>Confirm stop</button>
       <button onClick={() => setConfirmStop(false)}>Keep running</button></div>}
+    {actions.includes("review") && <button disabled={sending} onClick={requestReview}>Request review</button>}
     {actions.includes("diff") && <button disabled={sending} onClick={changes}>View changes</button>}
     {changesUrl && <a href={changesUrl} target="_blank" rel="noopener noreferrer">Open changes</a>}
     {actions.includes("reply") && <form onSubmit={reply}><label>Reply <textarea required value={message} onChange={e => setMessage(e.target.value)}/></label>

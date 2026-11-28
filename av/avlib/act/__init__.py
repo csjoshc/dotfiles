@@ -143,7 +143,7 @@ _CALLS: dict[str, Callable[[str], list[str]]] = {
     "release": lambda bead: ["bd", "update", bead, "--status", "open", "--assignee", "", "--force"],
 }
 # A task's actions this module runs, by the board's action words (board.ACTIONS). Merge has its own route.
-ACTIONS = ("start", "trust_start", "stop", "resume", "try_again", "allow", "deny", "cancel", "reopen", "terminal")
+ACTIONS = ("start", "trust_start", "stop", "resume", "try_again", "allow", "deny", "cancel", "reopen", "terminal", "review")
 
 # What a board's shell is told (pages._client): the verbs a press may name, and the most characters
 # each field of a press may hold. `detail` is what the button shows beside it; no call is built from it.
@@ -208,6 +208,7 @@ _RUN: dict[str, Callable[[Path, dict, dict, _Press], Answer]] = {
     "cancel": _cancel,
     "reopen": _reopen,
     "terminal": _terminal,
+    "review": review.request_review,
 }
 
 # The listeners of each moment hooks.py tells, in the order they are told. Each list is filled in place: hooks
