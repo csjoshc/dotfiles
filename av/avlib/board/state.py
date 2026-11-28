@@ -320,6 +320,8 @@ def actions(i: dict, data: dict) -> tuple[str, ...]:
         so_far = _OFFERS[name]
     for rule in OFFERS:
         so_far = rule(i, data, name, so_far)
+        if not so_far:
+            break
     return so_far
 
 
