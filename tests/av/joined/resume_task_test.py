@@ -6,7 +6,7 @@ from avlib import act
 pytestmark = pytest.mark.e2e
 
 
-@pytest.mark.parametrize(('label', 'verb'), [('Resume agent', 'resume'), ('Retry agent', 'try_again')])
+@pytest.mark.parametrize(('label', 'verb'), [('Resume agent', 'resume'), ('Retry agent', 'try_again'), ('Reopen task', 'reopen')])
 def test_resume_and_retry_use_selected_task(joined_page, monkeypatch, label, verb):
     page, url, data = joined_page
     calls = []

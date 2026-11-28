@@ -136,6 +136,7 @@ function Drawer({uid, close, request}) {
     </section>}
     <button disabled={sending} onClick={() => continueTask("resume")}>Resume agent</button>
     <button disabled={sending} onClick={() => continueTask("try_again")}>Retry agent</button>
+    <button disabled={sending} onClick={() => continueTask("reopen")}>Reopen task</button>
     <button disabled={sending} onClick={() => setConfirmStop(true)}>Stop agent</button>
     {confirmStop && <div><p>Stop this task’s agent?</p><button disabled={sending} onClick={stop}>Confirm stop</button>
       <button onClick={() => setConfirmStop(false)}>Keep running</button></div>}

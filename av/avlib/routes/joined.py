@@ -117,7 +117,7 @@ def start(body: dict) -> dict:
 
 def continue_task(body: dict) -> dict:
     verb = body.get("verb")
-    if verb not in ("resume", "try_again"):
+    if verb not in ("resume", "try_again", "reopen"):
         raise ValueError("invalid continuation action")
     answer = act.step(project_for(body), verb, body.get("bead"), None, None, board_posts.board_changed)
     return {"done": answer.done, "said": answer.said}
