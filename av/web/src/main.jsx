@@ -30,6 +30,8 @@ function Drawer({uid, close, request}) {
   const [notice, setNotice] = useState("");
   const [changesUrl, setChangesUrl] = useState("");
   const [confirmStop, setConfirmStop] = useState(false);
+  const [startPlan, setStartPlan] = useState(null);
+  const [harness, setHarness] = useState("");
   const [sending, setSending] = useState(false);
   const dialog = React.useRef(null);
   useEffect(() => {
@@ -89,12 +91,37 @@ function Drawer({uid, close, request}) {
     } catch (error) { setNotice(error.message); }
     finally { setSending(false); }
   }
+  async function startRequest(route, extra = {}) {
+    setSending(true);
+    try {
+      const slash = uid.indexOf("/");
+      const response = await fetch(route, {method: "POST", headers: {"Content-Type": "application/json"},
+        body: JSON.stringify({repo: uid.slice(0, slash), bead: uid.slice(slash + 1), ...extra})});
+      if (!response.ok) { setNotice(await response.text()); return; }
+      const answer = await response.json();
+      if (route === "start-plan") { setStartPlan(answer); setHarness(answer.chosen); }
+      else { setNotice(answer.said); if (answer.done) setStartPlan(null); }
+    } catch (error) { setNotice(error.message); }
+    finally { setSending(false); }
+  }
+  const selectedHarness = startPlan?.harnesses.find(row => row.name === harness);
   return <dialog ref={dialog} aria-labelledby="task-title" onCancel={e => { e.preventDefault(); close(); }}>
     <h2 id="task-title">{result?.title || "Loading task…"}</h2>
     <p>{result?.description}</p><p>{result?.status}</p>
     {request && <section><p>Pending request: {request.title}</p><pre>{request.shown}</pre>
       {request.allow && <button disabled={sending} onClick={() => permission("allow")}>Allow</button>}
       {request.deny && <button disabled={sending} onClick={() => permission("deny")}>Deny</button>}
+    </section>}
+    <button disabled={sending} onClick={() => startRequest("start-plan")}>Start task</button>
+    {startPlan && <section aria-label="Start task options">
+      <label>Harness <select value={harness} onChange={e => setHarness(e.target.value)}>
+        {startPlan.harnesses.map(row => <option key={row.name} value={row.name}>{row.name}</option>)}
+      </select></label>
+      {selectedHarness?.available && <p>{selectedHarness.available}</p>}
+      {startPlan.trust[harness] && <p>Trust folder {startPlan.trust[harness]} for this harness.</p>}
+      <button data-start-confirm disabled={sending || !selectedHarness || !!selectedHarness.available}
+        onClick={() => startRequest("start", {harness, folder: startPlan.trust[harness] || null})}>Confirm start</button>
+      <button onClick={() => setStartPlan(null)}>Cancel start</button>
     </section>}
     <button disabled={sending} onClick={() => setConfirmStop(true)}>Stop agent</button>
     {confirmStop && <div><p>Stop this task’s agent?</p><button disabled={sending} onClick={stop}>Confirm stop</button>

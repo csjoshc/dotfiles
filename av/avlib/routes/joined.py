@@ -102,3 +102,13 @@ def changes(body: dict) -> dict:
 def stop(body: dict) -> dict:
     answer = act.step(project_for(body), "stop", body.get("bead"), None, None, board_posts.board_changed)
     return {"done": answer.done, "said": answer.said}
+
+
+def start_plan(body: dict) -> dict:
+    return act.start_plan(project_for(body), body.get("bead"))
+
+
+def start(body: dict) -> dict:
+    answer = act.step(project_for(body), "start", body.get("bead"), body.get("harness"), body.get("folder"),
+                      board_posts.board_changed)
+    return {"done": answer.done, "said": answer.said}
