@@ -110,8 +110,8 @@ def test_a_tasks_state_follows_the_tracker_its_run_and_its_agent_through_its_lif
         ("its turn fails", lambda: world.agents.update({task: {"status": "failed", "cause": "the login expired"}}), "failed",
          ["try_again", "diff", "cancel"]),
         ("its agent opens a pull", lambda: (world.heads.update({7: f"task/{task}"}), world.gh.update({7: "open"}), world.agents.update({task: {"status": "idle"}})),
-         "in_review", ["merge", "diff", "reply", "terminal", "cancel"]),
-        ("the agent ends", lambda: world.agents.pop(task), "in_review", ["merge", "diff", "reply", "resume", "cancel"]),
+         "in_review", ["merge", "diff", "review", "reply", "terminal", "cancel"]),
+        ("the agent ends", lambda: world.agents.pop(task), "in_review", ["merge", "diff", "review", "reply", "resume", "cancel"]),
     ]
     for what, change, state, offered in life:
         change()
