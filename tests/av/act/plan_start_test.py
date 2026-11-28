@@ -389,7 +389,9 @@ def test_a_plan_run_bd_will_not_record_leaves_the_feature_worktree(tracker: Trac
 
 
 
+@pytest.mark.e2e
 def test_joined_board_starts_plan_in_its_feature_worktree(tracker, host, feature, servers, tmp_path_factory, monkeypatch, short_dir):
+    # red-first: exempt the journey is unchanged; only its tier and the order of its skip moved
     import os
     import pwd
     import subprocess
@@ -397,6 +399,9 @@ def test_joined_board_starts_plan_in_its_feature_worktree(tracker, host, feature
     from opened import open_page
     from server_support import board_page, own_host
 
+    executable = shutil.which('agent-browser')
+    if not executable:
+        pytest.skip('missing: agent-browser')
     epic = feature.epic()
     home = Path(pwd.getpwuid(os.getuid()).pw_dir)
     runtime = Path(__file__).resolve().parents[3] / 'av' / 'runtime.py'
@@ -410,9 +415,6 @@ def test_joined_board_starts_plan_in_its_feature_worktree(tracker, host, feature
     hub.parent.mkdir(parents=True, exist_ok=True)
     hub.write_text('<html>Hub</html>')
     signed = open_page(hub)
-    executable = shutil.which('agent-browser')
-    if not executable:
-        pytest.skip('missing: agent-browser')
     env = {**os.environ, 'AGENT_BROWSER_SOCKET_DIR': str(short_dir)}
     if chrome := shutil.which('chromium'):
         env['AGENT_BROWSER_EXECUTABLE_PATH'] = chrome
