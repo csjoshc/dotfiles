@@ -1,4 +1,4 @@
-"""Read-only joined view on the signed hub page."""
+"""Joined view on the signed hub page: what it reads, and its one post, a Reply to a task of a registered repo."""
 
 from __future__ import annotations
 

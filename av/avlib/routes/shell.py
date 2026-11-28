@@ -5,8 +5,8 @@ own host only (`Page._subject`): 127.0.0.1 for a markdown doc, the page's hostna
 an app. Under `localhost` the listener answers the passkey window's two routes and nothing else
 (`Page._passkey`, passkey.py). A GET is the shell page, a file beside the page's file, a client file
 or the event stream. A POST is taken from the page's own shell alone (`_from_its_shell`): a request for
-the thread, or a route of `_POSTS`, which are a board's POSTs (board_posts.py) and the choice of theme
-(common.py).
+the thread, a route of `_POSTS`, which are a board's POSTs (board_posts.py) and the choice of theme
+(common.py), or on the hub the joined board's Reply (joined.py).
 """
 
 from __future__ import annotations
