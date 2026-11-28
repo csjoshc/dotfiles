@@ -50,7 +50,11 @@ def _collected(project: Path) -> tuple[str, dict] | None:
     kept = _KEPT.get(project)
     if text is not None and kept is not None and kept[0] == text:
         return kept
-    got = board.collect(project)
+    try:
+        got = board.collect(project)
+    # A bd answer that does not parse is this repo's alone, as in `board.watch`: the others still show.
+    except (OSError, ValueError, KeyError, TypeError, AttributeError):
+        got = None
     if got is None:
         _KEPT.pop(project, None)
         return None
