@@ -38,7 +38,7 @@ function Drawer({uid, close, request}) {
   }, [uid]);
   return <dialog ref={dialog} aria-labelledby="task-title" onCancel={e => { e.preventDefault(); close(); }}>
     <h2 id="task-title">{result?.title || "Loading task…"}</h2>
-    <p>{result?.description}</p><p>{result?.status}</p>
+    <p style={{whiteSpace: "pre-wrap"}}>{result?.description}</p><p>{result?.status}</p>
     {request && <p>Pending request: {request.title}</p>}
     <button autoFocus onClick={close}>Close</button>
   </dialog>;

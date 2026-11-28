@@ -17,6 +17,16 @@ def test_keyboard_detail_and_reload_restore_focus(joined_page):
     page("wait", "--fn", "document.activeElement.textContent.includes('north task') && document.activeElement.tagName === 'BUTTON'")
 
 
+def test_description_keeps_its_line_breaks(joined_page):
+    page, url, data = joined_page
+    next(iter(data.values()))["issues"][0]["description"] = "First line\nSecond line"
+    page("open", url + "/joined/")
+    page("wait", "--text", "north task")
+    page("eval", "Array.from(document.querySelectorAll('button')).find(b => b.textContent.includes('north task')).click()")
+    page("wait", "--text", "Second line")
+    assert "First line\nSecond line" in page("get", "text", "dialog")["text"]
+
+
 def test_task_details_are_scoped_to_registered_repository(joined_page):
     page, url, data = joined_page
     for project, seed in data.items():
