@@ -11,6 +11,7 @@ def test_attention_count_filter_and_task_agree(joined_page):
     page("open", url + "/joined/")
     page("wait", "--text", "1 pending request")
     page("find", "role", "button", "click", "--name", "Needs attention")
+    page("wait", "--fn", "!document.querySelector('main').textContent.includes('south task')")
     assert "south task" not in page("get", "text", "main")["text"]
     page("find", "role", "button", "click", "--name", "north task")
     page("wait", "--fn", "document.querySelector('dialog h2')?.textContent === 'north task'")

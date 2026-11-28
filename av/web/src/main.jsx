@@ -20,6 +20,7 @@ function useView() {
     if (value) next.set(key, value);
     else next.delete(key);
     location.hash = next.toString();
+    setHash(location.hash);
   }
   return [view, change];
 }
