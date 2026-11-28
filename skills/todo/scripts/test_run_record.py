@@ -155,7 +155,8 @@ def test_the_records_key_names_are_the_boards(monkeypatch):
         runs.RUN_KEYS, runs.DRIVER, runs.TODO_DRIVE)
     # red-first: exempt preservation pin - the cleanup above is unchanged; its check sits in the test
     # that loads, so it holds in any order or worker: no later test imports what this load made importable.
-    assert "avlib" not in sys.modules
+    # Earlier tests in the same run may have imported avlib themselves; only what this load added is checked.
+    assert "avlib" not in set(sys.modules) - before
 
 
 def exported(text: str) -> list[dict]:
