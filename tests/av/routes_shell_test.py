@@ -14,6 +14,7 @@ from avlib.routes import common
 from opened import open_page
 from server_support import (
     Gh,
+    OneBoard,
     as_the_shell,
     board_page,
     call,
@@ -627,9 +628,12 @@ def test_an_ask_is_refused_as_an_unknown_kind_on_a_board_too(servers, tmp_path, 
 
 
 def test_the_passkey_window_answers_under_localhost_alone(servers, tmp_path, monkeypatch):
+    # red-first: exempt preservation; moved from a repo's own board page onto the one board, which takes
+    # the same posts at base: what the move changed is pinned by the not-a-board tests.
     gh = Gh(monkeypatch)
-    signed = open_page(board_page(tmp_path / "proj"))
-    ticket = gh.confirm(signed, answer=None)["ticket"]
+    one = OneBoard(tmp_path / "proj")
+    signed = one.signed
+    ticket = gh.confirm(one, answer=None)["ticket"]
     status, content_type, body = window("GET", ticket)
     assert (status, content_type) == (200, "text/html; charset=utf-8")
     # It says which merge a touch confirms, and carries the options its script asks the browser with.
@@ -647,20 +651,22 @@ def test_the_passkey_window_answers_under_localhost_alone(servers, tmp_path, mon
 
 
 def test_a_passkey_is_registered_from_the_window_for_the_panels_challenge(servers, tmp_path, monkeypatch):
+    # red-first: exempt preservation; moved from a repo's own board page onto the one board, which takes
+    # the same posts at base: what the move changed is pinned by the not-a-board tests.
     Gh(monkeypatch)
     passkey.store_path().unlink()
-    signed = open_page(board_page(tmp_path / "proj"))
-    step = json.loads(page("POST", f"/p/{signed}/pull", {"bead": "p-1"}, own_host(signed))[2])["passkey"]
+    one = OneBoard(tmp_path / "proj")
+    step = json.loads(one.post("pull", {"bead": "p-1"})[2])["passkey"]
     assert step["registered"] is False and passkey.bound(step["register"]) == ("register", None)
     answer = {"credential": make_fixtures.registration(step["register"], origin=passkey.origin()), "assertion": None}
     assert window("POST", step["register"], answer)[0] == 200
-    status, _, body = page("POST", f"/p/{signed}/register", {"ticket": step["register"]}, own_host(signed))
+    status, _, body = one.post("register", {"ticket": step["register"]})
     assert (status, json.loads(body)) == (200, {"done": True, "said": "Passkey registered."})
     assert passkey.registered()
     # A browser that cannot use a passkey here says so through the window, and the panel is told.
     ticket = passkey.challenge("register")["publicKey"]["challenge"]
     assert window("POST", ticket, {"error": "SecurityError: no"})[0] == 200
-    said = json.loads(page("POST", f"/p/{signed}/register", {"ticket": ticket}, own_host(signed))[2])["said"]
+    said = json.loads(one.post("register", {"ticket": ticket})[2])["said"]
     assert said == "No passkey was registered: this browser cannot use a passkey here (SecurityError: no)."
     # Registration is a board's: another page's shell is refused.
     doc = tmp_path / "plan.md"

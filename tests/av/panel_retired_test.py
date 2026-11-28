@@ -11,7 +11,7 @@ import pytest
 from avlib import board, core, deliver, pages, threads
 from avlib.routes import board_api, shell
 from opened import open_page
-from server_support import Bd, board_page, carried, comment, own_host, page, tags
+from server_support import Bd, OneBoard, board_page, carried, comment, own_host, page, tags
 
 pytestmark = pytest.mark.pure
 
@@ -44,6 +44,8 @@ def test_the_panel_has_no_board_sections():
 
 
 def test_step_fields_are_still_capped(servers, tmp_path, monkeypatch):
+    # red-first: exempt preservation; moved from a repo's own board page onto the one board, which takes
+    # the same posts at base: what the move changed is pinned by the not-a-board tests.
     bd = Bd(monkeypatch)
     # The tracker holds a bead of 200 characters and one of 201, so only the cap can refuse the longer one.
     at_the_cap, over = "b" * 200, "b" * 201
@@ -51,10 +53,10 @@ def test_step_fields_are_still_capped(servers, tmp_path, monkeypatch):
     # contract: av/avlib/board/inputs.py, _bd(project, *args) -> str | None: bd's output, here of `bd export`.
     monkeypatch.setattr(board.inputs, "_bd", lambda project, *args: exported if args == ("export",) else None)
     project = tmp_path / "proj"
-    signed = open_page(board_page(project))
+    one = OneBoard(project)
 
     def post(body: dict) -> tuple[int, str]:
-        status, _, said = page("POST", f"/p/{signed}/act", body, own_host(signed))
+        status, _, said = one.post("act", body)
         return status, said.decode().strip()
 
     no_request = "an Allow or a Deny names the permission request the card showed"
@@ -87,9 +89,9 @@ def test_a_bead_the_tracker_does_not_hold_is_refused_on_every_post_of_a_board(se
     # red-first: exempt preservation; the shell cut the bead of a press to its shape before any post, and
     # the server's own refusal had a test only for a step and for the read of a pull.
     bd = Bd(monkeypatch)
-    signed = open_page(board_page(tmp_path / "proj"))
+    one = OneBoard(tmp_path / "proj")
     for route, more in NAMES_A_BEAD.items():
-        status, _, said = page("POST", f"/p/{signed}/{route}", {"bead": bead, **more}, own_host(signed))
+        status, _, said = one.post(route, {"bead": bead, **more})
         assert (status, said.decode().strip()) == (400, "the project's tracker holds no such bead"), route
     assert bd.calls == []
 
@@ -117,7 +119,8 @@ def test_a_boards_post_is_refused_on_a_page_that_is_not_a_board(servers, tmp_pat
     beside.write_text("<html><body><p>Not a board.</p></body></html>")
     doc = tmp_path / "plan.md"
     doc.write_text("# Plan\n")
-    for subject in (report, beside, doc):
+    # A repo's own board page too: its GET sends the browser to the one board, and a post there is refused.
+    for subject in (report, beside, doc, board_page(tmp_path / "repo")):
         signed = open_page(subject)
         host = None if subject == doc else own_host(signed)
         # The page is there and takes what any page may: the refusals below are of the board's posts.
@@ -136,16 +139,16 @@ def test_no_post_route_takes_a_post_made_from_a_frame(servers, tmp_path, monkeyp
     # red-first: exempt preservation; the listener checks who posts before it looks a route up. Each route
     # had a test of its own, but the read before a Start and the registration of a passkey.
     bd = Bd(monkeypatch)
-    signed = open_page(board_page(tmp_path / "proj"))
-    host = own_host(signed)
+    one = OneBoard(tmp_path / "proj")
+    host = one.at
     # What a browser says of a post a script of the framed page makes: the frame's origin, on the same site.
     from_a_frame = {"Origin": f"http://{host.partition(':')[0]}:{core.content_port()}", "Sec-Fetch-Site": "same-site"}
     routes = {"/request", *shell._POSTS, *board_api.POSTS}
     # Every post the board's client makes for a task is among them.
     assert routes >= {"/act", "/start-plan", "/cancel-plan", "/reply", "/diff", "/create", "/create-plan", "/pull", "/merge", "/register"}
     for route in sorted(routes):
-        status, _, said = page("POST", f"/p/{signed}{route}", {"bead": "p-1", "verb": "reclaim"}, host, from_a_frame)
+        status, _, said = one.post(route.removeprefix("/"), {"bead": "p-1", "verb": "reclaim"}, headers=from_a_frame)
         assert status == 403 and said.decode().startswith("only the page's own shell"), route
     assert bd.calls == []
     # The same step from the page's own shell runs.
-    assert page("POST", f"/p/{signed}/act", {"bead": "p-1", "verb": "reclaim"}, host)[0] == 200 and len(bd.calls) == 1
+    assert one.post("act", {"bead": "p-1", "verb": "reclaim"})[0] == 200 and len(bd.calls) == 1

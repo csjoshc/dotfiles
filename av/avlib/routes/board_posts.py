@@ -4,9 +4,10 @@ Each POST takes the page's stored row and the post's body and answers a JSON obj
 handler's table of POSTs names them by route: a step (`_step`), what the panel shows before a Start or
 a Cancel (`_plan`) and before a New task (`_create_plan`), the pull request before a merge with its
 passkey step (`_pull`), the merge (`_merge`), the registration of a passkey (`_register`), a Reply
-(`_reply`), View changes (`_changes`) and New task (`_create`). A board is told by the page's subject
-(`_board_project`), never by anything the page says, and each POST raises ValueError for a page that
-is no board. act does the work and checks the bead and the task's state; a registration is passkey.py's.
+(`_reply`), View changes (`_changes`) and New task (`_create`). The one board is told by the page's
+subject and the repo by the key the post names (`_board_project`), and each POST raises ValueError for
+a page that is not the one board. act does the work and checks the bead and the task's state; a
+registration is passkey.py's.
 
 `board_changed` is what an agent's status change calls (acp's on_change): it is handed to act with a
 step, a Reply and a reattach. Code outside this module reads it as `board_posts.board_changed`, since
@@ -22,7 +23,7 @@ from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
-from avlib import act, board, passkey, subjects
+from avlib import act, board, passkey
 from avlib.routes import board_repos
 
 # Projects whose board an agent's change is refreshing, and those changed again meanwhile.
@@ -90,17 +91,10 @@ def attended_boards() -> list[Path]:
 
 
 def _board_project(row: str, body: dict[str, Any]) -> Path | None:
-    """The project a post on a board page acts on. On the one board the post's body names it
-    (`board_repos.project`); on a repo's own board page it is the file `av board` writes there, told
-    by the page's subject, never by anything the page says."""
-    if board_repos.is_board(row):
-        return board_repos.project(body)
-    subject = subjects.read(row)
-    return board.project_of(Path(subject.path)) if isinstance(subject, subjects.File) else None
-
-
-def _is_board(row: str) -> bool:
-    return _board_project(row, {}) is not None
+    """The project a post on the one board acts on: the repo its body names (`board_repos.project`).
+    None on any other page, a repo's own board page among them: that page's GET redirects to the one
+    board (board_web._moved), so no shell posts from it."""
+    return board_repos.project(body) if board_repos.is_board(row) else None
 
 
 def _step(row: str, body: dict[str, Any]) -> dict[str, Any]:

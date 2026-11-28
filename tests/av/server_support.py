@@ -1,8 +1,8 @@
 """What server_test.py and the routes_*_test.py files share that is not a fixture: requests sent to a listener
 as the `av` command sends them (api, call, show, health, open_app), as a page's shell does (page, as_the_shell,
 own_host) and as the passkey window does (window); the requests a page files (comment, element); what a served
-page holds (tags, carried); and a board's page (board_page) with its tracker for a step (Bd) or the pull request
-its task tracks (Gh).
+page holds (tags, carried); and a board's page (board_page), the one board over it (OneBoard), with its tracker
+for a step (Bd) or the pull request its task tracks (Gh).
 
 The listeners that answer are the `servers` fixture's, in conftest.py.
 """
@@ -16,6 +16,7 @@ from pathlib import Path
 
 import pytest
 from avlib import act, board, core, passkey, pulls, runs
+from opened import open_page
 
 sys.path.insert(0, str(Path(__file__).resolve().parent / "fixtures" / "webauthn"))
 import make_fixtures
@@ -116,6 +117,25 @@ def board_page(project: Path) -> Path:
     return path
 
 
+class OneBoard:
+    """The one board's page with `project` on it, as `av board --all` makes it: the project's own board page
+    registered, then the hub's page opened. `signed` is the one board's page and `at` its Host; `repo` is
+    what a post names the project by, the page id of the project's own board page (board.registered).
+    `post` sends a body as the board's client does, with the repo named in it."""
+
+    def __init__(self, project: Path) -> None:
+        self.repo = open_page(board_page(project)).partition(".")[0]
+        hub = board.hub_path()
+        hub.parent.mkdir(parents=True, exist_ok=True)
+        hub.write_text("<html><body><p>The one board.</p></body></html>")
+        self.signed = open_page(hub)
+        self.at = own_host(self.signed)
+
+    def post(self, route: str, body: object, host: str | None = None, headers: dict | None = None) -> tuple[int, str | None, bytes]:
+        named = {"repo": self.repo, **body} if isinstance(body, dict) else body
+        return page("POST", f"/p/{self.signed}/{route}", named, host or self.at, headers)
+
+
 class Bd:
     """A project's tracker for a step: one bead, `p-1`, and every call the runner got."""
 
@@ -180,10 +200,11 @@ class Gh:
         ticket = passkey.challenge("register")["publicKey"]["challenge"]
         assert passkey.register(make_fixtures.registration(ticket, origin=passkey.origin()), passkey.origin()) == ""
 
-    def confirm(self, signed: str, answer: object = "owner") -> dict:
-        """What the panel's Confirm posts after its read of the pull, with `answer` handed to the passkey
-        window's challenge first: the owner's assertion unless a test says otherwise (None hands nothing)."""
-        ticket = json.loads(page("POST", f"/p/{signed}/pull", {"bead": "p-1"}, own_host(signed))[2])["passkey"]["ticket"]
+    def confirm(self, one: OneBoard, answer: object = "owner") -> dict:
+        """What the panel's Confirm on the one board posts after its read of the pull, with `answer` handed to
+        the passkey window's challenge first: the owner's assertion unless a test says otherwise (None hands
+        nothing)."""
+        ticket = json.loads(one.post("pull", {"bead": "p-1"})[2])["passkey"]["ticket"]
         if answer == "owner":
             self.count += 1
             answer = make_fixtures.assertion(ticket, origin=passkey.origin(), count=self.count)

@@ -1,7 +1,7 @@
 """The shell listener's table for the one board's routes (routes/board_api.py and
 routes/board_web.py) and what they share (routes/board_repos.py): the board page reaches each
-route function, no other page does, `gather` lists each registered repo, a post on the board page is
-refused while no repo can be named, a route of `board_api.POSTS` is taken as one of `_POSTS` is, and
+route function, no other page does, `gather` lists each registered repo, a post on the board page acts
+on the repo it names and on none when it names none, a route of `board_api.POSTS` is taken as one of `_POSTS` is, and
 a page the board answered is not drawn again. In-process servers (the `servers` fixture in
 conftest.py), no subprocess; the request helpers are in server_support.py."""
 
@@ -146,18 +146,22 @@ def test_a_tracker_whose_collect_raises_gathers_as_none(tmp_path, monkeypatch):
     assert data is not None and [i["id"] for i in data["issues"]] == ["w-1"]
 
 
-def test_a_post_on_the_board_page_is_refused_until_a_repo_can_be_named(servers, tmp_path, monkeypatch):
-    # red-first: exempt preservation; the 400 on the one board is the refusal any page that is no
-    # repo board already gets, kept until a post on it can name a repo.
+def test_a_post_on_the_board_page_acts_on_the_repo_it_names(servers, tmp_path, monkeypatch):
     bd = Bd(monkeypatch)
     project = tmp_path / "proj"
-    signed = open_page(board_page(project))
-    status, _, body = page("POST", f"/p/{signed}/act", STEP, own_host(signed))
+    repo = open_page(board_page(project))
+    signed = _the_board()
+    status, _, body = page("POST", f"/p/{signed}/act", {"repo": repo.partition(".")[0], **STEP}, own_host(signed))
     assert (status, json.loads(body)) == (200, {"done": True, "said": "claimed p-1"})
     assert bd.calls == [(project, ["bd", "reclaim", "--id", "p-1"])]
-    # A post on the one board names no repo yet, so it is refused as any other page's is today.
-    signed = _the_board()
+    # A post that names no repo is refused as a post on no board is, and one naming a repo the board
+    # does not hold is refused too.
     status, _, reason = page("POST", f"/p/{signed}/act", STEP, own_host(signed))
+    assert (status, reason.strip()) == (400, b"only a board page runs a step")
+    status, _, reason = page("POST", f"/p/{signed}/act", {"repo": "nope", **STEP}, own_host(signed))
+    assert (status, reason.strip()) == (400, b"no such repo on this board")
+    # The repo's own board page takes none: its GET sends the browser to the one board.
+    status, _, reason = page("POST", f"/p/{repo}/act", STEP, own_host(repo))
     assert (status, reason.strip()) == (400, b"only a board page runs a step")
     assert len(bd.calls) == 1
 

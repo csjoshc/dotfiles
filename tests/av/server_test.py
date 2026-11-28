@@ -14,7 +14,7 @@ from pathlib import Path
 import pytest
 from avlib import acp, act, core, deliver, passkey, registry, restart, server, threads
 from opened import open_page
-from server_support import STEP, Bd, Gh, address, board_page, health, own_host, page, show, window
+from server_support import STEP, Bd, Gh, OneBoard, address, board_page, health, own_host, show, window
 
 sys.path.insert(0, str(Path(__file__).resolve().parent / "fixtures" / "webauthn"))
 import make_fixtures  # noqa: E402
@@ -84,15 +84,17 @@ def test_a_server_whose_code_did_not_change_starts_no_restart(servers, starts):
     assert health()[0] == 200
 
 
-def held_press(route, body, signed):
-    """A press posted to a board's shell on a thread of its own: (the thread, its answers)."""
+def held_press(route, body, one):
+    """A press posted to the one board's shell on a thread of its own: (the thread, its answers)."""
     answers: list[tuple] = []
-    press = threading.Thread(target=lambda: answers.append(page("POST", f"/p/{signed}/{route}", body, own_host(signed))))
+    press = threading.Thread(target=lambda: answers.append(one.post(route, body)))
     press.start()
     return press, answers
 
 
 def test_a_restart_waits_for_a_step_in_flight_and_its_answer(servers, tmp_path, monkeypatch, changed, capsys):
+    # red-first: exempt preservation; moved from a repo's own board page onto the one board, which takes
+    # the same posts at base: what the move changed is pinned by the not-a-board tests.
     Bd(monkeypatch)
     running, finish = threading.Event(), threading.Event()
 
@@ -102,11 +104,11 @@ def test_a_restart_waits_for_a_step_in_flight_and_its_answer(servers, tmp_path, 
         return 0, "claimed p-1\n"
 
     monkeypatch.setattr(act.press, "_bd", bd)
-    signed = open_page(board_page(tmp_path / "proj"))
+    one = OneBoard(tmp_path / "proj")
     server.restart_when_idle()
     assert len(changed) == 1  # idle: the changed code is tried, and that version is not tried again
     monkeypatch.setattr(server, "_REFUSED", None)
-    press, answers = held_press("act", STEP, signed)
+    press, answers = held_press("act", STEP, one)
     assert running.wait(10)
     server.restart_when_idle()
     assert len(changed) == 1 and server.in_flight() == 1
@@ -123,6 +125,8 @@ def test_a_restart_waits_for_a_step_in_flight_and_its_answer(servers, tmp_path, 
 
 
 def test_a_restart_waits_for_a_merge_at_its_passkey(servers, tmp_path, monkeypatch, changed):
+    # red-first: exempt preservation; moved from a repo's own board page onto the one board, which takes
+    # the same posts at base: what the move changed is pinned by the not-a-board tests.
     gh = Gh(monkeypatch)
     waiting = threading.Event()
     awaited = passkey.awaited
@@ -133,9 +137,9 @@ def test_a_restart_waits_for_a_merge_at_its_passkey(servers, tmp_path, monkeypat
 
     # contract: av/avlib/passkey.py, awaited(ticket) -> the passkey window's answer, or None once the challenge expired.
     monkeypatch.setattr(passkey, "awaited", wait)
-    signed = open_page(board_page(tmp_path / "proj"))
-    confirmed = gh.confirm(signed, answer=None)
-    press, answers = held_press("merge", confirmed, signed)
+    one = OneBoard(tmp_path / "proj")
+    confirmed = gh.confirm(one, answer=None)
+    press, answers = held_press("merge", confirmed, one)
     assert waiting.wait(10)
     server.restart_when_idle()
     assert changed == [] and gh.merges() == []
