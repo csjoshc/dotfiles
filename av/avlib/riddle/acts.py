@@ -12,6 +12,7 @@ refused, and a thoughts file av did not write is refused by its own name.
 
 from __future__ import annotations
 
+import errno
 from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 from pathlib import Path
@@ -28,6 +29,8 @@ def _reading(note: Path) -> Iterator[None]:
     try:
         yield
     except OSError as err:
+        if err.errno in (errno.ENOENT, errno.ENOTDIR, errno.ENAMETOOLONG):
+            raise checks.Refused(f"{note.name} is not there") from err
         if note.is_file():  # it is there: av may not read it, or the system is short of something
             raise
         raise checks.Refused(f"{note.name} is not there") from err
