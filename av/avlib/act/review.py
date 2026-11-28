@@ -43,7 +43,9 @@ def request_review(project: Path, issue: dict, data: dict, press: Press) -> Answ
     worktree = project.absolute() / runs.WORKTREES / f"review-{bead}"
     offer = row.trust_offer(worktree)
     run = runs.read(issue)
-    if offer and run is None:
+    # A run carries the trust its own start was pressed with: that harness's, not the reviewer's.
+    trusted = run is not None and run.harness == name
+    if offer and not trusted:
         return Answer(False, f"Nothing started: {name} does not trust {offer['folder']} yet: Trust and start asks first.")
     made = make(project, bead, number)
     if isinstance(made, runs.Refusal):
@@ -53,7 +55,7 @@ def request_review(project: Path, issue: dict, data: dict, press: Press) -> Answ
               "session": None, "started": threading.Event()}
     _REVIEWS[record["key"]] = record
     got = lifecycle.background(
-        lambda: acp.start(project, key, made, _brief(made, pull), name, run is not None, **_callbacks(project, press.changed)),
+        lambda: acp.start(project, key, made, _brief(made, pull), name, trusted, **_callbacks(project, press.changed)),
         lambda session: _holding(record, session),
     )
     if got is None:

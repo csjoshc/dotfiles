@@ -10,7 +10,7 @@ import threading
 from pathlib import Path
 
 import pytest
-from act_support import HEAD, URL, Agents, Host, Tracker, meta, opened, owners_passkey
+from act_support import HEAD, URL, Agents, Host, Tracker, meta, opened, owners_passkey, publish_pull
 from avlib import act, board, threads
 from fake_acp import FakeAgent
 
@@ -141,6 +141,21 @@ def test_a_failed_review_offers_request_review_again(tracker: Tracker, host: Hos
     assert data["reviews"][bead] == {"status": "failed", "cause": "the model is overloaded"}
     assert "review" in board.actions(issue, data)
     assert board.label(issue, data, "in_review") == "In review, review failed: the model is overloaded"
+
+
+def test_a_run_of_another_harness_does_not_trust_the_reviewer(tracker: Tracker, host: Host,
+                                                            monkeypatch: pytest.MonkeyPatch):
+    # The task's run was started on devin, which asks no trust: it carries none for codex's folder.
+    bead = tracker.bd.create("one task")
+    assert act.step(tracker.project, "start", bead, harness="devin").done
+    publish_pull(host, bead, monkeypatch)
+    monkeypatch.setattr(act.press, "_run", _git(host, []))
+    host.rows["codex"].offer = {"folder": str(tracker.project)}
+
+    answer = act.step(tracker.project, "review", bead)
+
+    assert not answer.done and "Trust and start asks first" in answer.said
+    assert [a for a in host.agents.values() if a["bead"] == f"{bead}:review"] == []
 
 
 def test_review_outside_in_review_is_refused(tracker: Tracker, host: Host):
