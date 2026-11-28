@@ -178,9 +178,10 @@ def _finish(project: Path, record: dict) -> None:
         return  # the task or the tracker is gone: there is no agent to tell
     if issue.get("status") not in sweep.LIVE:
         return  # the task ended meanwhile: its end already ended the review
-    messages.reply(
+    messages.tell(
         project,
-        issue["id"],
+        issue,
+        data,
         f"A review of pull request #{record['number']} was posted. "
         "Run pr-fix on its comments, push the fixes, then end your turn.",
     )

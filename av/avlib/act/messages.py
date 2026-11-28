@@ -83,6 +83,18 @@ def reply(project: Path, bead: Any, text: Any, changed: Callable[[Path], None] |
     return {"done": True, "said": resumed + said, "agentConnected": sent["agentConnected"]}
 
 
+def tell(project: Path, issue: dict, data: dict, text: str) -> None:
+    """Send a server-generated message to a task's session, resuming it when needed."""
+    bead = issue["id"]
+    run = runs.read(issue)
+    try:
+        if run and not data["agents"].get(bead) and not board.handed(issue):
+            _continue(project, issue, run, "", _show)
+        deliver.submit_request(board.task_subject(project, bead), "chat", text)
+    finally:
+        _show(project)
+
+
 def create_plan() -> dict:
     """What the panel's New task section shows: every harness of acp's table with why it cannot start here ("" when
     it can), the default one, and the caps of the title and the details. Reads, and runs nothing."""
