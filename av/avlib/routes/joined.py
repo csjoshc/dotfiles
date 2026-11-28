@@ -154,3 +154,15 @@ def cancel(body: dict) -> dict:
 def request_review(body: dict) -> dict:
     answer = act.step(project_for(body), "review", body.get("bead"), None, None, board_posts.board_changed)
     return {"done": answer.done, "said": answer.said}
+
+
+def pull(body: dict) -> dict:
+    return board_posts._pull(str(board.page_path(project_for(body))), body)
+
+
+def merge(body: dict) -> dict:
+    return board_posts._merge(str(board.page_path(project_for(body))), body)
+
+
+def register_passkey(body: dict) -> dict:
+    return board_posts._register(str(board.page_path(project_for(body))), body)

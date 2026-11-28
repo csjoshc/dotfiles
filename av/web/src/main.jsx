@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from "react";
 import { createRoot } from "react-dom/client";
+import { mergeOf, passkeyWindow } from "../../client/capture.js";
 
 async function read(path) {
   const response = await fetch(path);
@@ -32,6 +33,8 @@ function Drawer({uid, close, request, actions}) {
   const [changesUrl, setChangesUrl] = useState("");
   const [confirmStop, setConfirmStop] = useState(false);
   const [cancelPlan, setCancelPlan] = useState(null);
+  const [mergePlan, setMergePlan] = useState(null);
+  const [mergeReady, setMergeReady] = useState(false);
   const [attachCommand, setAttachCommand] = useState("");
   const [startPlan, setStartPlan] = useState(null);
   const [harness, setHarness] = useState("");
@@ -46,6 +49,12 @@ function Drawer({uid, close, request, actions}) {
       .catch(() => active && setResult({title: "Task unavailable"}));
     return () => { active = false; };
   }, [uid]);
+  useEffect(() => {
+    setMergeReady(false);
+    if (!mergePlan) return undefined;
+    const timer = setTimeout(() => setMergeReady(true), 1000);
+    return () => clearTimeout(timer);
+  }, [mergePlan]);
   async function reply(event) {
     event.preventDefault();
     setSending(true);
@@ -155,6 +164,28 @@ function Drawer({uid, close, request, actions}) {
     } catch (error) { setNotice(error.message); }
     finally { setSending(false); }
   }
+  async function mergeRequest(route, extra = {}) {
+    setSending(true);
+    try {
+      const slash = uid.indexOf("/");
+      const bead = uid.slice(slash + 1);
+      const response = await fetch(route, {method: "POST", headers: {"Content-Type": "application/json"},
+        body: JSON.stringify({repo: uid.slice(0, slash), bead, ...extra})});
+      if (!response.ok) { setNotice(await response.text()); setMergePlan(null); return; }
+      const answer = await response.json();
+      if (route === "pull") {
+        const plan = mergeOf(bead, answer);
+        if (!plan) { setNotice("Unable to read the pull request."); return; }
+        setMergePlan(plan);
+      } else { setNotice(answer.said); setMergePlan(null); }
+    } catch (error) { setNotice(error.message); }
+    finally { setSending(false); }
+  }
+  function passkey(route, ticket) {
+    window.open(passkeyWindow(location.port, ticket), "av-passkey", "popup,width=440,height=320,noopener");
+    if (route === "merge") mergeRequest(route, {number: mergePlan.pull.number, ticket});
+    else mergeRequest(route, {ticket});
+  }
   const selectedHarness = startPlan?.harnesses.find(row => row.name === harness);
   return <dialog ref={dialog} aria-labelledby="task-title" onCancel={e => { e.preventDefault(); close(); }}>
     <h2 id="task-title">{result?.title || "Loading task…"}</h2>
@@ -194,6 +225,16 @@ function Drawer({uid, close, request, actions}) {
     {actions.includes("stop") && <button disabled={sending} onClick={() => setConfirmStop(true)}>Stop agent</button>}
     {confirmStop && actions.includes("stop") && <div><p>Stop this task’s agent?</p><button disabled={sending} onClick={stop}>Confirm stop</button>
       <button onClick={() => setConfirmStop(false)}>Keep running</button></div>}
+    {actions.includes("merge") && <button disabled={sending} onClick={() => mergeRequest("pull")}>Merge pull request</button>}
+    {mergePlan && actions.includes("merge") && <section aria-label="Merge preview">
+      <p>{mergePlan.pull.repo} #{mergePlan.pull.number}: {mergePlan.pull.title}</p>
+      <p>Target: {mergePlan.pull.base} ({mergePlan.pull.state})</p>
+      {!mergePlan.passkey || mergePlan.passkey.ready ? <p>{mergePlan.passkey?.ready || "Passkey unavailable"}</p> :
+        mergePlan.passkey.registered ?
+          <button data-merge-confirm disabled={sending || !mergeReady} onClick={() => passkey("merge", mergePlan.passkey.ticket)}>Confirm merge</button> :
+          <button disabled={sending || !mergeReady} onClick={() => passkey("register", mergePlan.passkey.register)}>Register passkey</button>}
+      <button disabled={sending} onClick={() => setMergePlan(null)}>Close merge preview</button>
+    </section>}
     {actions.includes("review") && <button disabled={sending} onClick={requestReview}>Request review</button>}
     {actions.includes("diff") && <button disabled={sending} onClick={changes}>View changes</button>}
     {changesUrl && <a href={changesUrl} target="_blank" rel="noopener noreferrer">Open changes</a>}
