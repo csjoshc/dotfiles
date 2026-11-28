@@ -7,7 +7,7 @@ import pytest
 from avlib import core
 from opened import open_page
 
-pytestmark = pytest.mark.e2e
+pytestmark = [pytest.mark.e2e, pytest.mark.skipif(not shutil.which("cmark-gfm"), reason="missing: cmark-gfm")]
 
 
 def test_edit_a_markdown_block_and_save(servers, tmp_path, short_dir):

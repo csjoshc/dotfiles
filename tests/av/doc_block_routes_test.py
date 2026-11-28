@@ -1,7 +1,11 @@
 import json
+import shutil
 
+import pytest
 from opened import open_page
 from server_support import own_host, page
+
+pytestmark = pytest.mark.skipif(not shutil.which("cmark-gfm"), reason="missing: cmark-gfm")
 
 
 def test_source_and_save_are_limited_to_signed_markdown_page(servers, tmp_path):
