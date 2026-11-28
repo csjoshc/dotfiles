@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import threading
 import urllib.parse
 from html import escape
 
@@ -138,9 +139,13 @@ def cancel_plan(body: dict) -> dict:
     return act.cancel_plan(project_for(body), body.get("bead"))
 
 
+_CANCEL_LOCK = threading.Lock()
+
+
 def cancel(body: dict) -> dict:
     project = project_for(body)
-    if act.cancel_plan(project, body.get("bead")) != body.get("plan"):
-        raise ValueError("Cancellation details changed; review them again")
-    answer = act.step(project, "cancel", body.get("bead"), None, None, board_posts.board_changed)
+    with _CANCEL_LOCK:
+        if act.cancel_plan(project, body.get("bead")) != body.get("plan"):
+            raise ValueError("Cancellation details changed; review them again")
+        answer = act.step(project, "cancel", body.get("bead"), None, None, board_posts.board_changed)
     return {"done": answer.done, "said": answer.said}
