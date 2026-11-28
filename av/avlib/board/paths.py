@@ -11,12 +11,12 @@ from pathlib import Path
 from avlib import core
 
 # One board per repo. Its own directory keeps the dir-mtime reload off pages for diffs.
-_DIR = (".agent-local", "av", "board")
+DIR = (".agent-local", "av", "board")
 _INDEX = "index.html"
 
 
 def page_path(top: Path) -> Path:
-    return top.joinpath(*_DIR, _INDEX)
+    return top.joinpath(*DIR, _INDEX)
 
 
 # Where a task's own file is kept: the brief its agent was started with, beside the board's directory.
@@ -38,7 +38,7 @@ def task_kept(project: Path, bead: str) -> Path:
 
 def project_of(path: Path) -> Path | None:
     """The project a file is the board page of, when it is one: the one place `page_path` puts one."""
-    top = path.parents[len(_DIR)] if len(path.parents) > len(_DIR) else None
+    top = path.parents[len(DIR)] if len(path.parents) > len(DIR) else None
     return top if top and path == page_path(top) else None
 
 
@@ -48,15 +48,7 @@ def is_page(path: Path) -> bool:
 
 
 def lock_path(top: Path) -> Path:
-    return top.joinpath(*_DIR, "watch.lock")
-
-
-def spec_page_name(spec: str) -> str:
-    return "spec-" + re.sub(r"[^A-Za-z0-9]+", "-", spec.rsplit(".", 1)[0]).strip("-") + ".html"
-
-
-def month_page_name(month: str) -> str:
-    return f"done-{month}.html"
+    return top.joinpath(*DIR, "watch.lock")
 
 
 def snapshot_path(path: Path) -> Path:
@@ -75,3 +67,15 @@ def is_hub(path: Path) -> bool:
         return path.samefile(hub_path())
     except OSError:  # one of the two is gone: it is no page of av's then
         return False
+
+
+# Temporary: kept for the HTML board (view/panel) until it retires in the wiring step.
+_DIR = DIR
+
+
+def spec_page_name(spec: str) -> str:
+    return "spec-" + re.sub(r"[^A-Za-z0-9]+", "-", spec.rsplit(".", 1)[0]).strip("-") + ".html"
+
+
+def month_page_name(month: str) -> str:
+    return f"done-{month}.html"
