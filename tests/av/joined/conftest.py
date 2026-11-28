@@ -46,7 +46,7 @@ def joined_page(servers, tmp_path, monkeypatch, short_dir, web_dist):
         open_page(board_page(project))
         data[project] = {"issues": [{"id": "same", "title": project.name + " task"}]}
     monkeypatch.setattr(board, "collect", lambda project: ("seed", data[project]))
-    monkeypatch.setattr(board, "actions", lambda issue, snapshot: ("start", "trust_start", "resume", "try_again", "reopen", "stop", "terminal", "diff", "reply", "allow", "deny"))
+    monkeypatch.setattr(board, "actions", lambda issue, snapshot: ("start", "trust_start", "resume", "try_again", "reopen", "stop", "terminal", "cancel", "diff", "reply", "allow", "deny"))
     hub = board.hub_path()
     hub.parent.mkdir(parents=True, exist_ok=True)
     hub.write_text("<html>Existing board hub</html>")

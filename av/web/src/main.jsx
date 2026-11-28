@@ -30,6 +30,7 @@ function Drawer({uid, close, request, actions}) {
   const [notice, setNotice] = useState("");
   const [changesUrl, setChangesUrl] = useState("");
   const [confirmStop, setConfirmStop] = useState(false);
+  const [cancelPlan, setCancelPlan] = useState(null);
   const [attachCommand, setAttachCommand] = useState("");
   const [startPlan, setStartPlan] = useState(null);
   const [harness, setHarness] = useState("");
@@ -128,6 +129,20 @@ function Drawer({uid, close, request, actions}) {
     } catch (error) { setNotice(error.message); }
     finally { setSending(false); }
   }
+  async function cancellation(confirm = false) {
+    setSending(true);
+    try {
+      const slash = uid.indexOf("/");
+      const response = await fetch(confirm ? "cancel" : "cancel-plan", {method: "POST",
+        headers: {"Content-Type": "application/json"},
+        body: JSON.stringify({repo: uid.slice(0, slash), bead: uid.slice(slash + 1), plan: cancelPlan})});
+      if (!response.ok) { setNotice(await response.text()); setCancelPlan(null); return; }
+      const answer = await response.json();
+      if (confirm) { setNotice(answer.said); setCancelPlan(null); }
+      else setCancelPlan(answer);
+    } catch (error) { setNotice(error.message); }
+    finally { setSending(false); }
+  }
   const selectedHarness = startPlan?.harnesses.find(row => row.name === harness);
   return <dialog ref={dialog} aria-labelledby="task-title" onCancel={e => { e.preventDefault(); close(); }}>
     <h2 id="task-title">{result?.title || "Loading task…"}</h2>
@@ -152,6 +167,18 @@ function Drawer({uid, close, request, actions}) {
     {actions.includes("resume") && <button data-action="resume" disabled={sending} onClick={() => continueTask("resume")}>Resume agent</button>}
     {actions.includes("try_again") && <button disabled={sending} onClick={() => continueTask("try_again")}>Retry agent</button>}
     {actions.includes("reopen") && <button disabled={sending} onClick={() => continueTask("reopen")}>Reopen task</button>}
+    {actions.includes("cancel") && <button disabled={sending} onClick={() => cancellation()}>Cancel task</button>}
+    {cancelPlan && actions.includes("cancel") && <section aria-label="Cancellation effects">
+      <p>{cancelPlan.agent ? "The running agent will be stopped." : "No running agent"}</p>
+      {cancelPlan.pull && <p>Pull request #{cancelPlan.pull.number} will be closed.</p>}
+      {cancelPlan.worktree && <p>Worktree: {cancelPlan.worktree}</p>}
+      {cancelPlan.kept.length > 0 && <><p>Uncommitted files will be kept:</p><ul>
+        {cancelPlan.kept.map(file => <li key={file}>{file}</li>)}
+      </ul></>}
+      {cancelPlan.branch && <p>Branch {cancelPlan.branch} will be kept.</p>}
+      <button disabled={sending} onClick={() => cancellation(true)}>Confirm cancellation</button>
+      <button onClick={() => setCancelPlan(null)}>Keep task</button>
+    </section>}
     {actions.includes("stop") && <button disabled={sending} onClick={() => setConfirmStop(true)}>Stop agent</button>}
     {confirmStop && actions.includes("stop") && <div><p>Stop this task’s agent?</p><button disabled={sending} onClick={stop}>Confirm stop</button>
       <button onClick={() => setConfirmStop(false)}>Keep running</button></div>}
