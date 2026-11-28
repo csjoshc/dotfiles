@@ -6,9 +6,9 @@ Everything is under one temporary directory, never this checkout: a scratch git 
 main and a bare origin made from it with `git clone --bare` (nothing is pushed), its own beads tracker, and a
 copy of av/ that runs as the server on free ports with a state directory of its own, so editing a file of the
 copy hands the server over to new code for real. The board's routes are posted exactly as its panel posts them
-(JSON, the shell's Origin, `Sec-Fetch-Site: same-origin`), and what came of each is read from the board page,
-the tracker, git and the process table. Every wait is bounded and fails with the last state and the server
-log's tail; the server, its agents and the directory are cleaned up whatever happens.
+(JSON, the shell's Origin, `Sec-Fetch-Site: same-origin`), and what came of each is read from the one
+board's board.json, the tracker, git and the process table. Every wait is bounded and fails with the last state
+and the server log's tail; the server, its agents and the directory are cleaned up whatever happens.
 """
 
 from __future__ import annotations
@@ -17,7 +17,6 @@ import hashlib
 import http.client
 import json
 import os
-import re
 import secrets
 import shutil
 import signal
@@ -45,14 +44,14 @@ LOOK = 0.2  # seconds between two looks at the board
 # What every task is told, so its agent does nothing the test did not ask for.
 DETAILS = ("This task is a test of the board. Do only what each message asks. Run no tool unless a message asks "
            "you to write a file. Never commit, push or open a pull request.")
-# The board page writes each task's state on its chip (board.parts._chip).
-CHIP = re.compile(r'class="orch-mark orch-badge" data-state="([^"]+)"')
-# The board script writes the page and the token in the copy's own state directory; no server is asked.
+# The board script writes the repo's page file, the one board's file and the token in the copy's own state
+# directory; no server is asked.
 PAGE = """import json, sys
 from pathlib import Path
 sys.path.insert(0, sys.argv[1])
 from avlib import board, core
-print(json.dumps({"page": str(board.refresh(Path(sys.argv[2]))), "token": core.token()}))
+page = board.refresh(Path(sys.argv[2]))
+print(json.dumps({"page": str(page), "hub": str(board.write_hub()), "token": core.token()}))
 """
 
 
@@ -93,7 +92,7 @@ class Board:
                     "GIT_COMMITTER_NAME": "av", "GIT_COMMITTER_EMAIL": "av@example.com"}
         self.server: subprocess.Popen | None = None
         self.agents_seen: set[int] = set()
-        self.signed = self.host = self.token = ""
+        self.signed = self.host = self.token = self.hub_signed = self.hub_host = ""
 
     # setup and teardown
 
@@ -111,7 +110,7 @@ class Board:
         (self.top / "theme").mkdir()
         shutil.copy(REPO / "theme" / "palette.json", self.top / "theme")
         made = json.loads(self.run(self.av, sys.executable, "-c", PAGE, str(self.av), str(self.project)))
-        self.page, self.token = Path(made["page"]), made["token"]
+        self.page, self.hub, self.token = Path(made["page"]), Path(made["hub"]), made["token"]
         with self.log.open("a") as log:
             self.server = subprocess.Popen([sys.executable, str(self.av / "av.py"), "server", "run"], stdout=log, stderr=log,
                                            stdin=subprocess.DEVNULL, start_new_session=True, env=self.env)
@@ -120,6 +119,11 @@ class Board:
         assert shown and shown.get("id"), shown
         self.signed = shown["id"]
         self.host = f"{self.signed.partition('.')[0]}.localhost:{self.port + 1}"
+        # The one board's page, whose board.json the client reads each task's view from.
+        hub = self.api("POST", "/api/show", {"path": str(self.hub)})
+        assert hub and hub.get("id"), hub
+        self.hub_signed = hub["id"]
+        self.hub_host = f"{self.hub_signed.partition('.')[0]}.localhost:{self.port + 1}"
 
     def cleanup(self) -> None:
         """Stop the server as Ctrl-C does, so it ends its agents; then end whatever of the test is left."""
@@ -173,11 +177,16 @@ class Board:
         return json.loads(said)
 
     def state(self, bead: str) -> str:
-        """The task's state as the board page shows it now."""
-        html = self.page.read_text() if self.page.exists() else ""
-        at = html.find(f'id="b-{bead}"')
-        found = CHIP.search(html, at) if at >= 0 else None
-        return found[1] if found else "?"
+        """The task's state as the board's client gets it now: its view (views.task_view) in board.json."""
+        try:
+            c = http.client.HTTPConnection(core.HOST, self.port + 1, timeout=SOON)
+            c.request("GET", f"/p/{self.hub_signed}/board.json", headers={
+                "Host": self.hub_host, "Origin": f"http://{self.hub_host}", "Sec-Fetch-Site": "same-origin"})
+            answer = c.getresponse()
+            tasks = json.loads(answer.read())["tasks"] if answer.status == 200 else []
+        except (OSError, ValueError, KeyError):
+            return "?"
+        return next((t["state"] for t in tasks if t["id"] == bead), "?")
 
     def bead(self, bead: str) -> dict[str, Any]:
         shown = json.loads(self.run(self.project, "bd", "show", bead, "--json"))
