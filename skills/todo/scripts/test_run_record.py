@@ -153,12 +153,8 @@ def test_the_records_key_names_are_the_boards(monkeypatch):
     steps = todo.projection()
     assert (steps.RUN_KEYS, steps.DRIVER, steps.TODO_DRIVE) == (
         runs.RUN_KEYS, runs.DRIVER, runs.TODO_DRIVE)
-
-
-@pytest.mark.pure
-def test_the_boards_load_leaves_no_avlib_behind():
-    """Runs after the load above: its avlib names are out of sys.modules again, so no later test can
-    import what this file alone made importable."""
+    # red-first: exempt preservation pin - the cleanup above is unchanged; its check sits in the test
+    # that loads, so it holds in any order or worker: no later test imports what this load made importable.
     assert "avlib" not in sys.modules
 
 
