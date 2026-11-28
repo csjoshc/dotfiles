@@ -1616,11 +1616,12 @@ def write_guard(facts: Facts) -> None:
         raise TodoError("; ".join(errors))
 
 
-def drive_write_check(facts: Facts) -> None:
+def drive_write_check(facts: Facts, worktree: bool = True) -> None:
     """The drive-wide refusals for a verb that writes the plan but takes no worker (append, cancel):
-    what dispatch's write_facts() reads and write_guard() raises, a caller inside a recorded worker among them."""
+    what dispatch's write_facts() reads and write_guard() raises, a caller inside a recorded worker among them.
+    worktree=False leaves out the broken feature worktree, for cancel: it is how such a plan is wound down."""
     facts.write_errors.extend(drive_write_errors(facts, observe_write(facts)))
-    write_guard(facts)
+    write_guard(facts if worktree else replace(facts, feature_errors=()))
 
 
 def build_brief(facts: Facts, ticket: Ticket, fields: dict[str, Any], resume: bool, rescope: bool) -> str:

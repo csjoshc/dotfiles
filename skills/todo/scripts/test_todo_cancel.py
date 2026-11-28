@@ -187,6 +187,24 @@ def test_cancel_refuses_where_dispatch_would_not_write(root, observed, write_sta
 
 
 @pytest.mark.pure
+@pytest.mark.parametrize("state", ["directory-gone", "never-added"])
+def test_cancel_winds_down_a_plan_whose_feature_worktree_is_broken(root, monkeypatch, state):
+    """A missing or unregistered feature worktree refuses dispatch and append, never cancel:
+    cancel is how such a plan is wound down."""
+    broken = hand_built.feature_state(state, root)
+    edit(root / hand_built.DAG, f"Feature-Worktree: {root}/feature", f"Feature-Worktree: {broken.header['Feature-Worktree']}")
+
+    def gathered(dag):
+        header, entries = todo.parse_dag((root / hand_built.DAG).read_text())
+        return todo.drive_facts(root / hand_built.DAG, header, entries, broken.worktrees, broken.seen)
+
+    monkeypatch.setattr(todo, "gather", gathered)
+    assert gathered(None).feature_errors
+    output = run(root, "B", "the plan is wound down")
+    assert fields(root, "b")["Stage"] == "CANCELLED" and "B: CANCELLED" in output
+
+
+@pytest.mark.pure
 def test_cancel_closes_the_bead_with_the_reason(root, bd, observed):
     dispatch(root)
     record(root, "RESULT: A BUILD halted")
