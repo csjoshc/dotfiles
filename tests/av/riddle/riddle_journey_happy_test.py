@@ -162,6 +162,7 @@ def test_a_conversation_in_one_thought_keeps_its_order_and_a_new_reply_opens_it_
     # Resolve folds the card and takes the mark off its passage.
     owner.press(riddle, "Resolve")
     riddle.wait('!document.querySelector("#rd-margin .rd-card .rd-line")', "the card to fold")
+    riddle.page.shot("card-folded")
     folded = owner.card(riddle, one)
     assert (folded["states"], folded["buttons"]) == (["Resolved"], ["Reopen", "Show"])
     assert owner.state(riddle, one) == "resolved" and not owner.marked(riddle, one, BINARY)
@@ -195,6 +196,7 @@ def test_three_drafts_go_as_one_turn_and_wait_in_the_order_of_their_passages_unt
     owner.send(riddle, 3)
     in_order = [f"About “{P50}”", f"About “{INDEX}”", "About the whole note"]
     wait_for(lambda: [one["about"] for one in owner.cards(riddle)] == in_order, "the cards in the order of their passages")
+    riddle.page.shot("cards-in-order")
     waiting = owner.cards(riddle)
     assert [one["states"] for one in waiting] == [[WAITING]] * 3
     assert [one["lines"] for one in waiting] == [["You: Riddle this"], ["You: Draw"], [f"You: {chat}"]]
@@ -221,6 +223,7 @@ def test_three_drafts_go_as_one_turn_and_wait_in_the_order_of_their_passages_unt
     riddle.page("reload")
     owner.settle(riddle)
     riddle.wait('document.querySelectorAll("#rd-margin .rd-card").length === 2', "the two cards that are left")
+    riddle.page.shot("two-cards-left")
     assert [(one["id"], one["states"]) for one in owner.cards(riddle)] == [(on_p50, []), (on_note, [WAITING])]
 
 
@@ -232,6 +235,7 @@ def test_a_call_riddle_declines_says_so_on_its_card_until_the_next_load(riddle):
     assert [one["states"] for one in owner.cards(riddle)] == [[WAITING]]
     assert riddle.act("none", request=owner.request_of(riddle, "Draw"))["ok"] is True
     riddle.wait(f'!{MARGIN_TEXT}.includes("{WAITING}")', "the page to hear that the call was declined")
+    riddle.page.shot("call-declined")
     declined = owner.cards(riddle)
     assert [one["states"] for one in declined] == [[]], "the card is still there, and waits no more"
     assert [line.split(":")[0] for line in declined[0]["lines"]] == ["You", "riddle"] and "Nothing to add" in declined[0]["lines"][1]
@@ -258,6 +262,7 @@ def test_a_thought_riddle_says_unasked_shows_with_no_reload_and_show_passage_scr
     owner.press(riddle, "Show passage")
     wait_for(lambda: owner.in_view(riddle, INDEX), "the page to scroll to the passage")
     riddle.wait(f'document.querySelectorAll(".rd-mark.rd-lit[data-thought=\\"{one}\\"]").length > 0', "the passage's marks to light")
+    riddle.page.shot("passage-lit")
     assert owner.marked(riddle, one, INDEX)
 
 
@@ -268,6 +273,7 @@ def test_a_thought_that_arrives_outside_the_window_is_told_at_the_bar_and_a_pres
     riddle.wait('!!document.querySelector("#rd-margin .rd-card")', "the card beside its passage")
     assert owner.card(riddle, one)["top"] > riddle.js("innerHeight"), "the card stands below the window"
     wait_for(lambda: "1 new thought" in riddle.js('document.querySelector("#rd-bar").innerText'), "the bar to tell of the thought", seconds=2)
+    riddle.page.shot("new-thought-told")
     riddle.page("find", "text", "1 new thought", "click")
     riddle.wait('document.querySelector("#rd-margin .rd-card").getBoundingClientRect().top < innerHeight', "the card in the window")
 
@@ -320,6 +326,7 @@ def test_a_note_edited_on_disk_moves_a_conversations_card_then_says_its_words_ar
     added = "A paragraph that was not here before."
     owner.on_disk(riddle, NOTE.replace("The new search", f"{added}\n\nThe new search"), shows % added)
     riddle.wait(f'document.querySelector("#rd-margin .rd-card").getBoundingClientRect().top > {top + 20}', "the card to move down")
+    riddle.page.shot("card-moved")
     moved = owner.card(riddle, one)
     assert abs(moved["top"] - owner.lines_of(riddle, BINARY)[0][1]) <= 12 and moved["states"] == []
     assert owner.marked(riddle, one, BINARY)
@@ -327,6 +334,7 @@ def test_a_note_edited_on_disk_moves_a_conversations_card_then_says_its_words_ar
     # The quoted words are changed: the card keeps its quote and its lines, and says the words are gone.
     owner.on_disk(riddle, NOTE.replace(BINARY, "Binary search needs a sorted list"), shows % "needs a sorted list")
     riddle.wait(f'{MARGIN_TEXT}.includes("{WORDS_GONE}")', "the card to say its words are gone")
+    riddle.page.shot("words-gone")
     gone = owner.card(riddle, one)
     assert (gone["about"], gone["states"], gone["buttons"]) == (f"About “{BINARY}”", [WORDS_GONE], ["Reply", "Resolve", "Dismiss"])
     assert gone["lines"] == [f"You: {asked}", f"riddle: {told}"] and riddle.js('document.querySelectorAll(".rd-mark").length') == 0
@@ -345,6 +353,7 @@ def test_a_note_edited_on_disk_moves_a_conversations_card_then_says_its_words_ar
     # The words come back: the card stands by them again, marked, with its passage to show.
     owner.on_disk(riddle, NOTE, shows % BINARY)
     riddle.wait(f'!{MARGIN_TEXT}.includes("{WORDS_GONE}")', "the card to find its words again")
+    riddle.page.shot("words-found")
     back = owner.card(riddle, one)
     assert (back["states"], back["buttons"]) == ([], ON_A_PASSAGE) and owner.marked(riddle, one, BINARY)
     assert riddle.js("window.neverReloaded") is True

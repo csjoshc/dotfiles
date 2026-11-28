@@ -49,12 +49,14 @@ def test_a_reload_brings_back_the_open_box_with_its_draft_and_the_mode(doc, page
     assert point, "the word Ship was not found in the paragraph of lines 6 and 7"
     click_at(page, point)
     wait_for(lambda: page("is", "visible", "#av-edit-box")["visible"], "the box to open")
+    page.shot("box-open")
     page("keyboard", "type", "Now ")
     assert page("get", "value", "#av-edit-field")["value"] == DRAFT
 
     page("reload")
     wait_for_rev()
     wait_for(lambda: page("get", "count", "#av-edit-box")["count"] == 1, "the box to return after the reload")
+    page.shot("box-back")
     wait_for(lambda: page("is", "visible", "#av-edit-box")["visible"], "the box to show")
 
     assert page("get", "attr", "#av-edit", "aria-pressed")["value"] == "true"
@@ -69,6 +71,7 @@ def reopened_after(page, write):
     write()
     page("reload")
     wait_for(lambda: page("get", "count", "#av-edit-box")["count"] == 1, "the box to return after the reload")
+    page.shot("box-back")
 
 
 def test_a_reload_after_an_agent_moved_my_lines_brings_the_box_back_on_their_new_place(
@@ -80,6 +83,7 @@ def test_a_reload_after_an_agent_moved_my_lines_brings_the_box_back_on_their_new
     reopened_after(page, lambda: agent_writes(written))
     wait_for_rev()
     wait_for(lambda: box(page).get("names") == "Source of lines 8-9 of plan.md", "the box to follow its block")
+    page.shot("box-followed")
     assert box(page)["mine"] == MINE
     assert box(page)["said"] is None
     assert on_disk() == written.encode()
@@ -87,6 +91,7 @@ def test_a_reload_after_an_agent_moved_my_lines_brings_the_box_back_on_their_new
     page("press", "Control+Enter")
     wait_for(lambda: on_disk() == plan(NOTE, MINE, LAST).encode(), "the save to reach the file")
     wait_for(lambda: seen(page) == {"notice": "Saved lines 8-9", "box": None}, "the box to close as saved")
+    page.shot("saved")
 
 
 def test_a_reload_after_an_agent_rewrote_my_lines_shows_both_texts_and_writes_nothing(
@@ -98,6 +103,7 @@ def test_a_reload_after_an_agent_rewrote_my_lines_shows_both_texts_and_writes_no
     reopened_after(page, lambda: agent_writes(written))
     wait_for_rev()
     wait_for(lambda: box(page).get("disk") == THEIRS, "the box to show the text on disk")
+    page.shot("both-texts")
     assert box(page)["mine"] == MINE
     assert box(page)["said"] == "These lines changed on disk"
     assert box(page)["saveDisabled"] is True

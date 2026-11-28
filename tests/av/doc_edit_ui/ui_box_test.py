@@ -42,6 +42,7 @@ def open_box(page, wait_for_rev, lines, was):
     page("reload")
     wait_for_rev()
     wait_for(lambda: page("get", "count", "#av-edit-box")["count"] == 1, "the box to return after the reload")
+    page.shot("box-back")
     wait_for(lambda: page("is", "visible", "#av-edit-box")["visible"], "the box to show")
     wait_for(lambda: page("get", "value", "#av-edit-field")["value"] == was, f"the box's field to hold lines {lines}")
 
@@ -356,6 +357,7 @@ def test_closing_a_box_leaves_the_blocks_tab_stops_alone(doc, page):
     # which takes a plain tabindex to hold it.
     page("click", ".av-doc [data-sourcepos='6:1-7:14']")
     wait_for(lambda: page("is", "visible", "#av-edit-box")["visible"], "the box to open")
+    page.shot("box-open")
     page("click", "#av-edit")
     wait_for(lambda: page("get", "attr", "#av-edit", "aria-pressed")["value"] == "false", "Edit to turn off")
     page("click", "#av-edit-field")
@@ -383,6 +385,7 @@ def test_a_mark_is_right_after_a_draw_around_a_box(doc, page, agent_writes, wait
     page("click", "#av-edit")
     wait_for(lambda: page("get", "attr", "#av-edit", "aria-pressed")["value"] == "true", "Edit to turn on")
     wait_for(lambda: len(page("eval", MARKED)["result"]["marks"]) == 1, "the draft's mark alone to show")
+    page.shot("comment-drafted")
     before = page("eval", MARKED)["result"]
     assert before["marks"] == [before["item"]]
 

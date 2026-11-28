@@ -30,6 +30,7 @@ def second_tab(page):
     [first] = tabs(page)
     page("tab", "new", url)
     wait_for(lambda: page("get", "count", "#av-edit")["count"] == 1, "the doc to open in the second tab")
+    page.shot("second-tab")
     return first
 
 
@@ -66,6 +67,7 @@ def test_two_tabs_each_save_their_own_lines_of_one_doc(doc, page, on_disk, wait_
     edit_on(page)
     page("click", ".av-doc strong")
     wait_for(lambda: page("get", "count", "#av-edit-box")["count"] == 1, "the box to open in the second tab")
+    page.shot("second-tab-box")
     page("fill", "#av-edit-field", LATER)
     page("press", "Control+Enter")
     wait_for(lambda: on_disk() == plan(OLD, LATER).encode(), "the second tab's save to reach the file")
@@ -92,6 +94,7 @@ def test_a_tab_whose_lines_another_tab_saved_over_shows_that_text_and_writes_not
     edit_on(page)
     page("click", ".av-doc p code")
     wait_for(lambda: page("get", "count", "#av-edit-box")["count"] == 1, "the box to open in the second tab")
+    page.shot("second-tab-box")
     page("fill", "#av-edit-field", OTHER)
     page("press", "Control+Enter")
     written = plan(OTHER, LAST).encode()
@@ -100,6 +103,7 @@ def test_a_tab_whose_lines_another_tab_saved_over_shows_that_text_and_writes_not
     page("tab", first)
     wait_for_rev()
     wait_for(lambda: box(page).get("disk") == OTHER, "the first tab's box to show the other tab's text")
+    page.shot("other-tab-text")
     assert box(page)["mine"] == MINE
     assert box(page)["said"] == "These lines changed on disk"
     assert box(page)["saveDisabled"] is True
@@ -108,3 +112,4 @@ def test_a_tab_whose_lines_another_tab_saved_over_shows_that_text_and_writes_not
     page("click", "#av-edit-replace")
     wait_for(lambda: on_disk() == plan(MINE, LAST).encode(), "my text to reach the file")
     wait_for(lambda: seen(page) == {"notice": "Saved lines 6-7", "box": None}, "the box to close as saved")
+    page.shot("saved")

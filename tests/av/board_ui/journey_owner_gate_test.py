@@ -193,6 +193,7 @@ def _board(board_at, fragment: str = ""):
     page, _ = board_at(fragment)
     page("set", "viewport", "1600", "900")
     wait_for(lambda: _js(page, "document.querySelector('.card') !== null"), "the board to load")
+    page.shot("board-loaded")
     return page
 
 
@@ -202,6 +203,7 @@ def _drawer(page, uid: str) -> str:
     view = wait_for(lambda: _js(page, f"window.__board.getState().tasks.find((t) => t.uid === {json.dumps(uid)})?.short"), "the task")
     drawer = f"drawer-{view}"
     wait_for(lambda: _in_page(page, f"{drawer}-head"), f"the drawer of {short}")
+    page.shot("drawer-open")
     return drawer
 
 
@@ -218,6 +220,7 @@ def _merge(page, uid: str) -> str:
     _js(page, WINDOWS)
     _press(page, uid, "merge")
     wait_for(lambda: _in_page(page, "confirm-merge-go"), "Confirm merge")
+    page.shot("confirm-merge")
     time.sleep(GUARD + 0.2)
     page("click", "#confirm-merge-go")
     address = wait_for(lambda: (_js(page, "window.opened.map((w) => w.address)") or [""])[-1], "the passkey window")
@@ -232,6 +235,7 @@ def _merge(page, uid: str) -> str:
     _js(page, "window.opened.at(-1).close(); 1")
     # The dialog's Confirm leaves once the server answered the merge.
     wait_for(lambda: not _in_page(page, "confirm-merge-go") and not _in_page(page, "confirm-merge-register"), "the merge's answer")
+    page.shot("merge-answered")
     return _text(page, "confirm-merge-said")
 
 
@@ -257,6 +261,7 @@ def test_the_plan_and_a_task_are_started_then_left_alone(board_at, owner, monkey
     with subtests.test("the Ready task"):
         _press(page, f"south/{ready}", "start")
         wait_for(lambda: _shown(page, f"south/{ready}").get("state") == "working", "the task to show Working")
+        page.shot("task-working")
         assert len(seed.agents[ready].prompts()) == 1
 
 
@@ -279,6 +284,7 @@ def test_request_review_reaches_the_tasks_agent_once(board_at, owner, subtests):
         assert [p for p in task_agent.prompts() if REVIEWED in p][0].count(REVIEWED) == 1
         assert len([text for text in _filed(south.project, bead) if REVIEWED in text]) == 1
         wait_for(lambda: _shown(page, f"south/{bead}").get("column") == "in_review", "the task still In review")
+        page.shot("still-in-review")
     with subtests.test("the pull request's head is as it was"):
         assert seed.host.pulls[0] == head
 
@@ -294,6 +300,7 @@ def test_a_terminal_hand_off_is_taken_back_when_the_tui_quits(board_at, owner, s
     with subtests.test("Copy attach command hands it off"):
         _press(page, f"south/{bead}", "terminal")
         wait_for(lambda: _shown(page, f"south/{bead}").get("label") == "Handed to a terminal", "the hand-off")
+        page.shot("handed-to-terminal")
     with subtests.test("the TUI starts in the worktree, then quits"):
         seed.host.users[worktree] = [TUI]
         _look(south.project)
@@ -304,6 +311,7 @@ def test_a_terminal_hand_off_is_taken_back_when_the_tui_quits(board_at, owner, s
         fake = seed.agents[bead]
         seed.until("the session is continued", lambda: act.takeback.TERMINAL_ENDED_TEXT in fake.prompts()[-1])
         wait_for(lambda: _shown(page, f"south/{bead}").get("label") != "Handed to a terminal", "the board to take it back")
+        page.shot("taken-back")
         assert "av_terminal" not in _record(seed, 1, bead)
 
 
@@ -324,9 +332,11 @@ def test_a_merge_tells_the_running_tasks_and_marks_the_stopped_one(board_at, own
             assert len([text for text in _filed(south.project, bead) if text.startswith(UPDATE)]) == 1, bead
     with subtests.test("the stopped task shows Behind main"):
         wait_for(lambda: _shown(page, f"south/{stopped}").get("label") == "Stopped, behind main", "Behind main")
+        page.shot("behind-main")
         assert _filed(south.project, stopped) == []
     with subtests.test("the merged task is Done"):
         wait_for(lambda: _shown(page, f"south/{merged}").get("state") == "done", "the merged task Done")
+        page.shot("merged-done")
 
 
 def test_av_tb_takes_the_stopped_task_and_refuses_a_second_take(board_at, owner, monkeypatch, subtests):
@@ -355,6 +365,7 @@ def test_av_tb_takes_the_stopped_task_and_refuses_a_second_take(board_at, owner,
         board.refresh(south.project)
         board_events.watched(south.project)
         wait_for(lambda: _shown(page, f"south/{bead}").get("label") == "Handed to a terminal", "the board to show it taken")
+        page.shot("taken-by-tb")
     with subtests.test("a second take is refused"):
         # The first session's agent works in the worktree; a second session, another tree, asks.
         worktree = _record(seed, 1, bead)["av_worktree"]
@@ -378,6 +389,7 @@ def test_a_task_left_alone_is_continued_three_times_then_needs_you(board_at, own
     wait_for(lambda: len(fake.prompts()) == 4, "three continues", seconds=30)
     seed.until("the third continue's turn ends", lambda: _held(south.project, bead) == "idle")
     wait_for(lambda: _shown(page, f"south/{bead}").get("state") == "needs_you", "the task to need you")
+    page.shot("needs-you")
     # A fourth continue the cap failed to stop would have come by the time the board showed Needs you.
     assert len(fake.prompts()) == 4
     assert all(act.autocontinue.AUTO_CONTINUE_TEXT in prompt for prompt in fake.prompts()[1:])
@@ -394,6 +406,7 @@ def test_a_merged_plan_leaves_nothing_behind(board_at, owner, monkeypatch, subte
     _opened_pull(seed, 1, epic, 7, BRANCH)
     page = _board(board_at)
     wait_for(lambda: _shown(page, f"south/{epic}").get("column") == "in_review", "the plan In review")
+    page.shot("plan-in-review")
     said = _merge(page, f"south/{epic}")
     with subtests.test("the merge says what it removed"):
         assert f"The worktree at {worktree} was removed and its branch {BRANCH} deleted." in said, said

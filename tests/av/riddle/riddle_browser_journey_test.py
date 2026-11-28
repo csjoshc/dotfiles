@@ -2,7 +2,6 @@
 the agent answers through the API with a drawing; the answer shows beside the passage without a reload."""
 
 import json
-import os
 
 import pytest
 from riddle_browser_support import AGENT_BROWSER, DRAWING
@@ -12,8 +11,6 @@ pytestmark = [pytest.mark.e2e, pytest.mark.skipif(not AGENT_BROWSER, reason="mis
 
 WORDS = "the inverted index answers a two-word query"
 STORE = "riddlePage.store.get()"
-# A folder to leave pictures of the page in, for a person to look at; none are taken without it.
-SHOTS = os.environ.get("RIDDLE_SHOTS", "")
 
 
 def select(riddle, words):
@@ -36,16 +33,12 @@ def select(riddle, words):
     assert done
 
 
-def shot(riddle, name):
-    if SHOTS:
-        riddle.page("screenshot", os.path.join(SHOTS, f"{name}.png"))
-
-
 def test_a_question_on_a_passage_is_asked_sent_and_answered_beside_it(riddle):
     riddle.open(1280, 900)
+    riddle.page("set", "media", "light")  # the pictures below name the theme they are of
     select(riddle, WORDS)
     riddle.wait('document.querySelectorAll("#rd-menu [role=toolbar] button").length === 3', "the menu's three buttons")
-    shot(riddle, "wide-menu")
+    riddle.page.shot("wide-menu")
     riddle.page("click", "#rd-menu [role=toolbar] button:nth-of-type(2)")  # Ask
     riddle.wait(f'{STORE}.target.kind === "passage"', "the bar to be on the passage")
     assert riddle.js("document.activeElement.id") == "rd-field"
@@ -72,15 +65,15 @@ def test_a_question_on_a_passage_is_asked_sent_and_answered_beside_it(riddle):
     assert "Each word has a list of notes." in riddle.js('document.querySelector(".rd-card").innerText')
     assert riddle.js("window.sameDocument") is True
     assert riddle.js('document.querySelectorAll(".rd-card svg, .rd-card script").length') == 0
-    shot(riddle, "wide-light")
+    riddle.page.shot("wide-light")
     riddle.page("set", "media", "dark")
-    shot(riddle, "wide-dark")
+    riddle.page.shot("wide-dark")
 
     # Narrow: the card follows the note, and nothing is wider than the window.
     riddle.page("set", "viewport", "375", "800")
     riddle.wait("document.documentElement.scrollWidth <= innerWidth", "nothing wider than a narrow window")
     note_bottom = riddle.js('document.querySelector(".av-doc").getBoundingClientRect().bottom')
     assert riddle.js('document.querySelector(".rd-card").getBoundingClientRect().top') >= note_bottom - 1
-    shot(riddle, "narrow-dark")
+    riddle.page.shot("narrow-dark")
     riddle.page("set", "media", "light")
-    shot(riddle, "narrow-light")
+    riddle.page.shot("narrow-light")

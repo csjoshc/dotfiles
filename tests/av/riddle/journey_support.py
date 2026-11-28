@@ -18,6 +18,7 @@ from typing import Any
 from avlib import deliver, threads
 from browser_support import AGENT_BROWSER, api_show, drag, wait_for
 from riddle_browser_support import NOTE
+from shots import Driven
 
 # The `riddle` fixture of browser_support: the note, its thoughts file, the browser and the agent's acts.
 Page = SimpleNamespace
@@ -74,13 +75,15 @@ _CARDS = """[...document.querySelectorAll("#rd-margin .rd-card")].map((card) => 
 }))"""
 
 
-def start(riddle: Page, width: int = 1280, height: int = 900, session: dict[str, str] | None = None) -> None:
+def start(riddle: Page, width: int = 0, height: int = 0, session: dict[str, str] | None = None) -> None:
     """Opens the note's page, for the agent session that has it open when one is named, and waits until it
-    has read the thoughts and hears the server: a thought said before that would reach it by neither."""
+    has read the thoughts and hears the server: a thought said before that would reach it by neither. With
+    no size it opens at 1280 by 900, or at the one pictures are taken at (`page.viewport`)."""
     riddle.url = api_show(path=str(riddle.note), **(session or {}))
-    riddle.page("set", "viewport", str(width), str(height))
+    riddle.page("set", "viewport", *((str(width), str(height)) if width else riddle.page.viewport(1280, 900)))
     riddle.page("open", riddle.url)
     settle(riddle)
+    riddle.page.shot("note-open")
 
 
 def settle(riddle: Page) -> None:
@@ -130,8 +133,10 @@ def call(riddle: Page, name: str) -> None:
     riddle.page("click", f"#rd-menu [role=toolbar] button:nth-of-type({names.index(name) + 1})")
     if name == "Ask":
         riddle.wait('document.activeElement.id === "rd-field"', "the keyboard in the bar's field")
+        riddle.page.shot("asking")
     else:
         riddle.wait(f'document.querySelectorAll("#rd-bar ul li").length === {listed + 1}', f"the draft of {name}")
+        riddle.page.shot(f"draft-{name.lower().replace(' ', '-')}")
 
 
 def ask(riddle: Page, words: str, question: str) -> None:
@@ -162,6 +167,7 @@ def send(riddle: Page, filed: int) -> None:
     riddle.page("click", SEND)
     answered = f'document.querySelector({json.dumps(SEND)}).getAttribute("aria-busy") !== "true" && document.querySelector("#rd-bar [role=status]").textContent.includes(" {filed}.")'
     riddle.wait(answered, "the turn to be answered")
+    riddle.page.shot("turn-filed")
 
 
 def typed(riddle: Page) -> str:
@@ -207,6 +213,7 @@ def card_says(riddle: Page, thought: int, line: str) -> dict[str, Any]:
     """Waits for the card of a thought to hold that line, and answers the card."""
     lines = f"[...document.querySelectorAll({json.dumps(card_at(thought) + ' .rd-line')})]"
     riddle.wait(f"{lines}.some((line) => line.textContent === {json.dumps(line)})", f"the card of thought {thought} to say {line!r}")
+    riddle.page.shot("card-says")
     return card(riddle, thought)
 
 
@@ -282,6 +289,7 @@ def image_shown(riddle: Page, thought: int, name: str) -> str:
     answers that address."""
     img = f"document.querySelector({json.dumps(card_at(thought) + ' img')})"
     riddle.wait(f'!!{img} && {img}.complete && {img}.naturalWidth > 0 && {img}.getAttribute("src").endsWith("/{name}")', f"the image {name}")
+    riddle.page.shot("drawing-shown")
     return riddle.js(f"{img}.src")
 
 
@@ -307,7 +315,8 @@ def second_browser(riddle: Page, short_dir: Path) -> Iterator[Page]:
     launched = run("open", "about:blank")
     try:
         assert launched.returncode == 0, f"agent-browser open: {launched.stdout}{launched.stderr}"
-        other = SimpleNamespace(**{**vars(riddle), "page": command, "js": js, "wait": lambda expression, what: wait_for(lambda: js(expression), what)})
+        # Its `page` takes no pictures: they are of the first browser alone (shots.py).
+        other = SimpleNamespace(**{**vars(riddle), "page": Driven(command), "js": js, "wait": lambda expression, what: wait_for(lambda: js(expression), what)})
         width, height = riddle.js("[innerWidth, innerHeight]")
         command("set", "viewport", str(width), str(height))
         command("open", riddle.url)

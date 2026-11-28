@@ -61,6 +61,7 @@ def test_a_server_that_stops_keeps_the_drafts_and_once_it_is_back_send_files_eac
 
     riddle.page("click", SEND)
     riddle.wait(f'{STORE}.alert !== ""', "the page to say no answer came")
+    riddle.page.shot("no-answer")
     assert line(riddle, "alert") == UNANSWERED
     # What was typed went into the turn, so it waits as a draft beside the other one.
     drafts = ["Chat Is the beta's traffic like production's?", "Chat Who decides on Friday?"]
@@ -69,6 +70,7 @@ def test_a_server_that_stops_keeps_the_drafts_and_once_it_is_back_send_files_eac
     ids = held(riddle, IDS)
     riddle.page("fill", FIELD, "Still being typed")
     riddle.wait(f'{KEPT_TEXT} === "Still being typed"', "the typed text to be kept")
+    riddle.page.shot("typed-kept")
     assert not riddle.kept.exists() and asked(riddle) == []
 
     riddle.server.restart()
@@ -94,6 +96,7 @@ def test_a_message_whose_answer_was_lost_on_its_way_back_shows_once_and_is_not_s
 
     # The server took the turn, and the page hears of it over its stream: one card, and no draft left to send.
     riddle.wait(f"window.lost === 1 && !{STORE}.sending && {SHOWN} === 1", "the answer to be lost and the owner's message to show")
+    riddle.page.shot("answer-lost")
     assert cards(riddle) == [["You: Will this arrive?"]] and listed(riddle) == []
     assert filed(riddle) == [("you", "Will this arrive?", ids[0], "open")] and asked(riddle) == ids
     riddle.page("click", SEND)
@@ -123,6 +126,7 @@ def test_a_turn_sent_again_after_a_lost_answer_with_the_stream_down_files_nothin
     riddle.js(LOSE_ANSWER % '"/turn"')
     riddle.page("click", SEND)
     riddle.wait(f'{STORE}.alert !== ""', "the page to say no answer came")
+    riddle.page.shot("no-answer")
     assert line(riddle, "alert") == UNANSWERED
     # Nothing told the page that the turn was filed: both drafts wait, and no card shows.
     assert listed(riddle) == ["Chat Will this arrive?", "Chat And this one?"] and riddle.js(SHOWN) == 0
@@ -147,6 +151,7 @@ def test_while_a_slow_answer_is_out_send_waits_and_the_field_is_still_the_owners
     riddle.page("click", SEND)
     # The server took the turn and told the page over its stream: the message shows before its answer is in.
     riddle.wait(f"window.held === 1 && {SHOWN} === 1", "the turn to be posted and heard of")
+    riddle.page.shot("turn-held")
     assert each(riddle, SEND, "[part.textContent, part.disabled, part.getAttribute('aria-busy')]") == [["Sending…", False, "true"]]
     assert listed(riddle) == [] and cards(riddle) == [["You: First"]]
 
@@ -180,6 +185,7 @@ def test_thoughts_that_cannot_be_read_on_load_are_said_in_the_margin_and_the_not
     riddle.page("network", "route", "**/thoughts", "--abort")
     riddle.open()
     riddle.wait(f'{STORE}.said !== "" && {HEARS}', "the margin to say the thoughts were not read")
+    riddle.page.shot("thoughts-unread")
     assert line(riddle, "alert", "#rd-margin").startswith("No answer came.")
     assert BINARY in riddle.js('document.querySelector(".av-doc").innerText')
     assert riddle.js(SHOWN) == 0 and thrown(riddle) == []
@@ -187,6 +193,7 @@ def test_thoughts_that_cannot_be_read_on_load_are_said_in_the_margin_and_the_not
     # What the agent says next reaches the page over its stream, with every thought of the note.
     riddle.say({"text": "Only on a sorted list.", "quote": BINARY})
     riddle.wait(f"{SHOWN} === 2", "both thoughts to show")
+    riddle.page.shot("both-thoughts")
     assert cards(riddle) == [["riddle: By how much at p99?"], ["riddle: Only on a sorted list."]]
     assert line(riddle, "alert", "#rd-margin") == "" and held(riddle, "said") == ""
 
@@ -202,6 +209,7 @@ def test_a_first_read_that_failed_is_made_again_so_the_setup_shows_without_a_rel
     riddle.page("network", "route", "**/thoughts", "--abort")
     riddle.open()
     riddle.wait(f'{STORE}.said !== "" && {HEARS}', "the margin to say the thoughts were not read")
+    riddle.page.shot("thoughts-unread")
     riddle.page("network", "unroute")
     riddle.say({"text": "Only on a sorted list.", "quote": BINARY})
     riddle.wait(f"{SHOWN} === 1", "the thought to show")
@@ -213,6 +221,7 @@ def test_the_margin_of_thoughts_that_could_not_be_read_speaks_of_no_drafts_and_n
     riddle.page("network", "route", "**/thoughts", "--abort")
     riddle.open()
     riddle.wait(f'{STORE}.said !== "" && {HEARS}', "the margin to say the thoughts were not read")
+    riddle.page.shot("thoughts-unread")
     said = line(riddle, "alert", "#rd-margin")
     assert said and "drafts" not in said and "send again" not in said, said
 
@@ -226,6 +235,7 @@ def test_a_press_while_the_server_is_down_leaves_the_card_as_it_was_and_works_on
     stopped(riddle.server)
     press(riddle, "Resolve")
     riddle.wait(f'{STORE}.alert !== ""', "the page to say no answer came")
+    riddle.page.shot("no-answer")
     assert line(riddle, "alert").startswith("No answer came.")
     assert cards(riddle) == [["riddle: Only on a sorted list."]]
     assert each(riddle, f"{CARD} button", "[part.textContent, part.disabled]") == [[name, False] for name in ("Show passage", "Reply", "Resolve", "Dismiss")]
@@ -234,6 +244,7 @@ def test_a_press_while_the_server_is_down_leaves_the_card_as_it_was_and_works_on
     riddle.server.restart()
     reloaded(riddle, "the page to load again once the server is back")
     riddle.wait(f"{SHOWN} === 1", "the card to be drawn again")
+    riddle.page.shot("card-redrawn")
     press(riddle, "Resolve")
     riddle.wait(f'!document.querySelector("{CARD} .rd-line")', "the card to fold")
     assert riddle.stored()["thoughts"][0]["state"] == "resolved" and line(riddle, "alert") == ""
@@ -250,6 +261,7 @@ def test_a_stream_that_drops_and_returns_loads_the_page_again_with_the_same_thou
     sent(riddle, 1)
     assert elsewhere(riddle, 2, "resolve")["ok"] and elsewhere(riddle, 4, "dismiss")["ok"]
     riddle.wait(f'{SHOWN} === 4 && !!document.querySelector("#rd-margin details")', "the page to hear both presses")
+    riddle.page.shot("both-presses")
     seen = 'JSON.stringify([...document.querySelectorAll("#rd-margin .rd-card, #rd-margin details")].map((part) => part.innerText))'
     before, stored = riddle.js(seen), riddle.kept.read_bytes()
     assert "Resolved" in before and "1 dismissed" in before and "Measure" in before and "You: This Friday." in before
@@ -293,18 +305,21 @@ def test_a_drawing_whose_image_cannot_be_fetched_shows_its_caption_and_the_card_
     opened(riddle)
     image = f'document.querySelector("{CARD} img")'
     riddle.wait(f"!!{image} && {image}.complete", "the image's request to fail")
+    riddle.page.shot("image-failed")
     assert riddle.js(f"{image}.naturalWidth") == 0
     caption = "Each word has a list of notes."
     assert riddle.js(f'[{image}.alt, document.querySelector("{CARD} figcaption").textContent]') == [caption, caption]
     assert riddle.js("document.documentElement.scrollWidth <= innerWidth") is True and thrown(riddle) == []
     press(riddle, "Next")
     riddle.wait(f'document.querySelector("{CARD} figcaption").textContent === "Two lists are crossed for two words."', "the second step's words")
+    riddle.page.shot("second-step")
     assert "Step 2 of 2" in riddle.js(f'document.querySelector("{CARD}").innerText')
 
     # The address answers again: a step asked for from here on shows its image.
     riddle.page("network", "unroute")
     press(riddle, "Back")
     riddle.wait(f"{image}.complete && {image}.naturalWidth > 0", "the first step's image")
+    riddle.page.shot("first-step")
     press(riddle, "Resolve")
     riddle.wait(f'!document.querySelector("{CARD} .rd-line")', "the card to fold")
     assert riddle.stored()["thoughts"][0]["state"] == "resolved"
@@ -316,6 +331,7 @@ def test_a_question_being_typed_on_a_passage_is_still_on_it_after_the_page_loads
     call(riddle, "Ask")
     riddle.page("type", FIELD, "Half a question")
     riddle.wait(f'{KEPT_TEXT} === "Half a question"', "the typed text to be kept")
+    riddle.page.shot("typed-kept")
     reload(riddle)
     assert typed(riddle) == "Half a question"
     assert riddle.js('document.querySelector("#rd-bar-about").textContent') == "On: “p50 latency dropped”"

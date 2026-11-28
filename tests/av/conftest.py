@@ -14,6 +14,10 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "av"))
 # A fixture imports the av module it uses; nothing is imported up here. Every test file in this directory
 # loads this one, so an import here is a read by all of them (conftest_test.py).
 
+# Read on loading, before the root conftest drops every AV_* of the caller (tests/caller_env.txt): where
+# browser tests leave pictures, and the browser's size and colour scheme for them (shots.py).
+SHOTS = {name: os.environ.get(name, "") for name in ("AV_SHOTS", "AV_SHOTS_SIZE", "AV_SHOTS_THEME")}
+
 
 @pytest.fixture(autouse=True)
 def av_state(tmp_path, monkeypatch):
@@ -212,15 +216,32 @@ def show(av_server):
     return lambda path, **session: api_show(path=str(path), **session)
 
 
+@pytest.hookimpl(wrapper=True)
+def pytest_runtest_call(item):
+    """The page as a browser test left it, pictured before any teardown stops its server (shots.py)."""
+    try:
+        return (yield)
+    finally:
+        shot = getattr(item, "av_shot", None)
+        if shot:
+            try:
+                shot("end")
+            except Exception as missed:  # a picture never fails the test it is of
+                item.warn(pytest.PytestWarning(f"the end picture: {missed}"))
+
+
 @pytest.fixture()
-def page(short_dir):
-    """Runs one agent-browser command in this test's own session and returns its data."""
+def page(short_dir, request):
+    """Runs one agent-browser command in this test's own session and returns its data. `page.shot(step)`
+    pictures the page as it is now when `AV_SHOTS` names a folder, and does nothing when it does not;
+    `page.viewport(width, height)` is the size a helper opens at when its test names none (shots.py)."""
     import json
     import os
     import subprocess
     import uuid
 
     from browser_support import AGENT_BROWSER
+    from shots import Driven, taker
 
     assert AGENT_BROWSER
     session = f"av-{uuid.uuid4().hex[:12]}"
@@ -243,7 +264,9 @@ def page(short_dir):
         if "Auto-launch failed" in launched.stdout:
             pytest.skip(f"missing: a Chrome agent-browser can drive ({json.loads(launched.stdout)['error']})")
         assert launched.returncode == 0, f"agent-browser open: {launched.stdout}{launched.stderr}"
-        yield command
+        driven = Driven(command, taker(request, command, SHOTS), SHOTS)
+        request.node.av_shot = driven.shot
+        yield driven
     finally:
         closed = run("close")
         assert closed.returncode == 0, f"agent-browser close: {closed.stdout}{closed.stderr}"

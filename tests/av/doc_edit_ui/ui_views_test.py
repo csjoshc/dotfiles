@@ -40,6 +40,7 @@ def narrow(page, panel=False):
     page("set", "viewport", "375", "800")
     page("eval", "new Promise((drawn) => requestAnimationFrame(() => requestAnimationFrame(() => drawn(true))))")
     wait_for(lambda: page("get", "attr", "#av-fold", "aria-expanded")["value"] == "false", "the panel to fold")
+    page.shot("panel-folded")
     if panel:
         page("click", "#av-fold")
 
@@ -57,6 +58,7 @@ def test_at_375_px_a_block_is_edited_and_saved_and_the_box_fits_the_window(doc, 
     wait_for(lambda: box(page) == {}, "the box to close")
     # The status line is in the folded panel; the saved block's tint says it in the doc.
     wait_for(lambda: page("get", "count", ".av-doc .saved[data-sourcepos^='6:']")["count"] == 1, "the saved block's tint")
+    page.shot("saved-tint")
 
 
 def test_at_375_px_a_box_whose_lines_changed_on_disk_shows_both_texts_and_its_choices_in_the_window(
@@ -67,6 +69,7 @@ def test_at_375_px_a_box_whose_lines_changed_on_disk_shows_both_texts_and_its_ch
     change_the_first_paragraph(page)
     wait_for_rev(agent_writes(plan(THEIRS, LAST)))
     wait_for(lambda: box(page).get("disk") == THEIRS, "the box to show the text on disk")
+    page.shot("both-texts")
     fits(page, "av-edit-box", "av-edit-field", "av-edit-said", "av-edit-disk", "av-edit-replace", "av-edit-use-disk")
 
 
@@ -83,6 +86,7 @@ def test_at_375_px_with_the_panel_open_the_status_line_says_the_lines_were_saved
     wait_for(lambda: on_disk() == plan(MINE, LAST).encode(), "the save to reach the file")
     wait_for_rev()
     wait_for(lambda: seen(page) == {"notice": "Saved lines 6-7", "box": None}, "the box to close as saved", seconds=5)
+    page.shot("saved")
 
 
 def test_the_boxs_field_buttons_and_lines_of_status_follow_the_tokens_show_focus_and_read_in_each_view(
@@ -106,6 +110,7 @@ def test_the_boxs_field_buttons_and_lines_of_status_follow_the_tokens_show_focus
     # The box's own line says the lines changed on disk, as a refusal's line does.
     wait_for_rev(agent_writes(plan(THEIRS, LAST)))
     wait_for(lambda: box(page).get("said") == "These lines changed on disk", "the box to say its lines changed")
+    page.shot("lines-changed")
     for view in each_view(page):
         follows(page, "#av-edit-said", REFUSAL, view)
         readable(page, "#av-edit-said", view)
@@ -114,6 +119,7 @@ def test_the_boxs_field_buttons_and_lines_of_status_follow_the_tokens_show_focus
     # Replace saves, and the panel's line of status says so.
     page("click", "#av-edit-replace")
     wait_for(lambda: seen(page)["notice"] == "Saved lines 6-7", "the status line to say the lines were saved")
+    page.shot("saved")
     for view in each_view(page):
         follows(page, "#av-edit-status", STATUS, view)
         readable(page, "#av-edit-status", view)

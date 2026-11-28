@@ -123,6 +123,7 @@ def _summary(page, short: str) -> dict:
     page("scrollintoview", f"#card-{short}")
     page("hover", f"#card-{short}")
     wait_for(lambda: _in_page(page, f"summary-{short}"), f"the summary of card-{short}")
+    page.shot("card-summary")
     shown = _js(
         page,
         f"""(() => {{ const box = document.getElementById('summary-{short}');
@@ -150,12 +151,14 @@ def _board(board_at, fragment: str = ""):
     page, _ = board_at(fragment)
     page("set", "viewport", "1600", "900")
     wait_for(lambda: _js(page, "document.querySelector('.card') !== null"), "the board to load")
+    page.shot("board-loaded")
     return page
 
 
 def _open(page, uid: str, short: str) -> None:
     _js(page, f"window.__board.dispatch({{ type: 'openDrawer', uid: {json.dumps(uid)} }}); 1")
     wait_for(lambda: _in_page(page, f"drawer-{short}-head"), "the drawer")
+    page.shot("drawer-open")
 
 
 def _alerting(page, tmp_path) -> None:
@@ -185,6 +188,7 @@ def _alert_after(page, uid: str, working: dict) -> None:
     be. The task `uid` turns Needs you with the actions of the Working view `working`."""
     _feed(page, uid, **_needs_you(working, "The agent asks which branch to use."))
     wait_for(lambda: uid in _notified(page), "the later alert")
+    page.shot("later-alert")
 
 
 def test_request_review_is_one_more_button(board_at, seeded, posts):
@@ -199,6 +203,7 @@ def test_request_review_is_one_more_button(board_at, seeded, posts):
     assert not filled and tip and tip != "Request review"
     page("click", f"#drawer-{view['short']}-action-review")
     wait_for(lambda: "review" in posts.verbs(), "the review to be posted")
+    page.shot("review-posted")
     assert posts.verbs() == ["review"]
 
 
@@ -209,12 +214,14 @@ def test_a_running_review_shows_in_the_chip(board_at, seeded):
     page = _board(board_at)
     _feed(page, view["uid"], label="In review, reviewing")
     wait_for(lambda: _summary(page, short)["label"] == "In review, reviewing", "the summary to read the review")
+    page.shot("reviewing")
     assert _card(page, short) == ("in_review", "in_review")
     _open(page, view["uid"], short)
     assert _chip(page, short) == "In review, reviewing"
     cause = "the reviewer's process ended before it wrote its findings"
     _feed(page, view["uid"], label=f"In review, review failed: {cause}", line=cause)
     wait_for(lambda: _chip(page, short) == f"In review, review failed: {cause}", "the chip to say the cause")
+    page.shot("review-failed")
     assert _card(page, short) == ("in_review", "in_review")
 
 
@@ -227,6 +234,7 @@ def test_behind_main_shows_on_a_stopped_task(board_at, seeded):
     before = _bar(page, short)
     _feed(page, view["uid"], label="Stopped, behind main")
     wait_for(lambda: _chip(page, short) == "Stopped, behind main", "the chip to say behind main")
+    page.shot("behind-main")
     assert _bar(page, short) == before
     page("eval", "window.__board.dispatch({ type: 'closeDrawer' }); 1")
     shown = _summary(page, short)
@@ -243,6 +251,7 @@ def test_a_task_taken_back_changes_in_place(board_at, seeded, page, tmp_path):
     wait_for(lambda: _card(page, short) == ("working", "stopped"), "the hand-off on its card")
     _feed(page, view["uid"], state="working", label="Working", primary=view["primary"])
     wait_for(lambda: _card(page, short) == ("working", "working"), "the card to turn Working in place")
+    page.shot("working-in-place")
     assert _summary(page, short)["label"] == "Working"
     _alert_after(page, other["uid"], view)
     assert _notified(page) == [other["uid"]]
@@ -259,6 +268,7 @@ def test_an_auto_continued_turn_raises_no_alert(board_at, seeded, page, tmp_path
     _feed(page, view["uid"], state="working", column="working", label="Working", line=view["line"],
           primary=view["primary"], actions=view["actions"])
     wait_for(lambda: _card(page, view["short"]) == ("working", "working"), "the card back in Working")
+    page.shot("back-in-working")
     assert _count(page) == began
     later = _view(seed.task("ready"))
     _alert_after(page, later["uid"], view)
@@ -277,6 +287,7 @@ def test_a_silent_turn_reads_as_needs_you(board_at, seeded, page, tmp_path):
     shown = _summary(page, short)
     assert (shown["line"], shown["verb"], shown["words"]) == (line, "reply", "Reply")
     wait_for(lambda: _notified(page), "the alert")
+    page.shot("needs-you-alert")
     assert _notified(page) == [view["uid"]]
 
 
@@ -289,6 +300,7 @@ def test_a_failure_kept_over_a_restart_offers_try_again(board_at, seeded):
     _feed(page, working["uid"], state="failed", column="needs_you", label=f"Failed: {cause}", line=cause,
           primary="try_again", actions=failed["actions"])
     wait_for(lambda: _card(page, short) == ("needs_you", "failed"), "the card in Failed")
+    page.shot("failed")
     shown = _summary(page, short)
     assert (shown["label"], shown["line"], shown["verb"], shown["words"]) == (f"Failed: {cause}", cause, "try_again", "Try again")
 
@@ -301,6 +313,7 @@ def test_a_drive_held_task_offers_nothing(board_at, seeded):
     label = "Working: /todo drive (claude abcd1234)"
     _feed(page, view["uid"], label=label, primary="", actions=[])
     wait_for(lambda: _js(page, f"document.getElementById('card-{short}')?.getAttribute('aria-label') ?? ''").endswith(label), "the label")
+    page.shot("drive-held")
     assert _card(page, short) == ("working", "working")
     shown = _summary(page, short)
     assert (shown["label"], shown["verb"]) == (label, "")
@@ -329,16 +342,19 @@ def test_a_plan_epic_can_be_started(board_at, seeded, subtests):
     with subtests.test("the board with no grouping"):
         offered()
         wait_for(lambda: _in_page(page, f"card-{short}"), "the epic's card")
+        page.shot("epic-card")
         assert _summary(page, short)["verb"] == "start"
     with subtests.test("the list"):
         page("click", "#view-switch-list")
         wait_for(lambda: _in_page(page, f"row-{short}"), "the epic's row")
+        page.shot("epic-row")
         page("click", f"#row-{short}")
         bar_starts()
         page("eval", "window.__board.dispatch({ type: 'closeDrawer' }); 1")
     with subtests.test("the graph"):
         page("click", "#view-switch-graph")
         wait_for(lambda: _in_page(page, f"node-{short}"), "the epic's node")
+        page.shot("epic-node")
         page("click", f"#node-{short}")
         bar_starts()
         page("eval", "window.__board.dispatch({ type: 'closeDrawer' }); 1")
@@ -390,6 +406,7 @@ def test_the_merge_answer_is_shown_whole(board_at, seeded, monkeypatch):
     assert answer["done"], answer
     assert "Told 2 running tasks to update their branch" in answer["said"] and "Behind main" in answer["said"]
     wait_for(lambda: _text(page, "confirm-merge-said") == answer["said"], "the dialog to say the whole answer")
+    page.shot("merge-answer")
 
 
 def _use_passkey(page) -> None:

@@ -65,6 +65,7 @@ def test_a_reply_to_a_thought_dismissed_in_another_window_waits_and_goes_once_it
 
     assert elsewhere(riddle, made, "dismiss")["ok"] is True
     riddle.wait(f"{SHOWN} === 0", "the card to go")
+    riddle.page.shot("card-gone")
     assert line(riddle, "status") == TARGET_GONE and riddle.js(ABOUT) == "On: the whole note"
     assert each(riddle, "#rd-bar li[data-gone] > span", "part.textContent") == ["Reply It is sorted upstream.", "its thought is gone"]
     assert each(riddle, SEND, "part.textContent") == ["Send"] and typed(riddle) == "And deduplicated."
@@ -73,6 +74,7 @@ def test_a_reply_to_a_thought_dismissed_in_another_window_waits_and_goes_once_it
     # Restored there, the reply is one that goes again; the owner points the bar back at the thought.
     assert elsewhere(riddle, made, "restore")["ok"] is True
     riddle.wait(f'{SHOWN} === 1 && !document.querySelector("#rd-bar li[data-gone]")', "the card and its reply to be back")
+    riddle.page.shot("card-back")
     assert each(riddle, SEND, "part.textContent") == ["Send 1"]
     press(riddle, "Reply")
     riddle.page("click", SEND)
@@ -120,6 +122,7 @@ def test_a_passage_at_the_cap_is_called_on_and_one_character_past_it_is_refused_
     riddle.page("press", "End")
     riddle.page("press", "Enter")
     riddle.wait(f'{STORE}.status === {json.dumps(QUOTE_OVER)}', "the page to say the passage is too long")
+    riddle.page.shot("quote-too-long")
     assert riddle.js(MENU_OPEN) is False and listed(riddle) == ["Chat A draft that waits"]
 
     riddle.page("press", "ArrowUp")
@@ -154,6 +157,7 @@ def test_a_fifty_first_draft_is_refused_in_words_said_to_be_left_out_once_the_fi
     left_out = f"{FILED.format(50)} The text in the field was left out: add it now."
     riddle.page("click", SEND)
     riddle.wait(f"!{STORE}.sending && {STORE}.status === {json.dumps(left_out)}", "the turn of 50 to be answered")
+    riddle.page.shot("turn-of-50")
     assert typed(riddle) == "The fifty-first" and listed(riddle) == []
     assert [line(riddle, "alert"), line(riddle, "status")] == ["", left_out]
     riddle.page("click", SEND)
@@ -171,6 +175,7 @@ def test_a_press_on_a_thoughts_file_av_did_not_write_is_refused_in_the_servers_w
     riddle.kept.write_text('{"notes": "mine"}')
     press(riddle, "Resolve")
     riddle.wait(f'{STORE}.alert !== ""', "the refusal to be said")
+    riddle.page.shot("refusal")
     assert line(riddle, "alert") == NOT_AVS.format("a thoughts file needs version")
     # The card is as it was, the note still reads, and the file is the one that was put there.
     assert cards(riddle) == [[SORTED]] and labels(riddle) == BUTTONS
@@ -189,6 +194,7 @@ def test_the_alert_of_a_refused_press_goes_once_the_same_press_works(riddle):
     riddle.kept.write_text('{"notes": "mine"}')
     press(riddle, "Resolve")
     riddle.wait(f'{STORE}.alert !== ""', "the refusal to be said")
+    riddle.page.shot("refusal")
     riddle.kept.write_bytes(good)
     press(riddle, "Resolve")
     riddle.wait(f'!document.querySelector("{CARD} .rd-line")', "the card to fold")
@@ -215,6 +221,7 @@ def test_a_thoughts_file_av_cannot_read_is_said_and_the_page_recovers_once_it_is
 
     riddle.page("click", SEND)
     riddle.wait(f'{STORE}.alert !== ""', "the turn's refusal to be said")
+    riddle.page.shot("turn-refused")
     assert line(riddle, "alert") == said and held(riddle, "sending") is False
     assert listed(riddle) == ["Chat Is it sorted upstream?"]
     assert riddle.kept.read_text() == broken and asked(riddle) == []
@@ -236,6 +243,7 @@ def test_a_send_on_a_note_that_lost_its_riddle_key_unheard_is_refused_in_the_ser
     riddle.note.write_text(PLAIN)
     riddle.page("click", SEND)
     riddle.wait(f'!{STORE}.sending && {STORE}.alert !== ""', "the refusal to be said")
+    riddle.page.shot("refusal")
     assert line(riddle, "alert") == "search.md is not a riddle note: its front matter has no riddle: key"
     assert listed(riddle) == ["Chat Is it sorted upstream?"] and not riddle.kept.exists() and asked(riddle) == []
 
@@ -296,11 +304,13 @@ def test_a_press_and_a_send_after_the_note_was_deleted_are_refused_in_words_and_
 
     press(riddle, "Resolve")
     riddle.wait(f'{STORE}.alert !== ""', "the press's refusal to be said")
+    riddle.page.shot("press-refused")
     assert line(riddle, "alert") == "search.md is not there"
     assert cards(riddle) == [[SORTED]] and labels(riddle) == BUTTONS
     # Send takes the alert away, and its own refusal puts the sentence back.
     riddle.page("click", SEND)
     riddle.wait(f'window.posts.length === 2 && !{STORE}.sending && {STORE}.alert !== ""', "the turn's refusal to be said")
+    riddle.page.shot("turn-refused")
     assert line(riddle, "alert") == "search.md is not there"
     assert listed(riddle) == ["Chat Is it sorted upstream?", "Chat And deduplicated?"] and typed(riddle) == ""
     assert thrown(riddle) == [] and riddle.kept.read_bytes() == stored and asked(riddle) == []
@@ -351,6 +361,7 @@ def test_a_double_click_on_dismiss_takes_one_card_though_the_next_moves_under_th
         riddle.say({"text": text, "quote": BINARY})
     opened(riddle)
     riddle.wait(f"{SHOWN} === 2", "both cards, one under the other")
+    riddle.page.shot("two-cards")
     riddle.js(WATCH_POSTS)
     # Each click as the page gets it: how the browser counts it, the button and its card, and where it came.
     riddle.js(
@@ -360,6 +371,7 @@ def test_a_double_click_on_dismiss_takes_one_card_though_the_next_moves_under_th
     press(riddle, "Dismiss", f'{CARD}[data-thought="1"]')
     # The answer is in before a hand has clicked twice: the second card stands where the first one did.
     riddle.wait(f"{SHOWN} === 1", "the first card to go")
+    riddle.page.shot("first-card-gone")
     # A browser counts the second click of a double click as 2. The driver's `mouse down` counts every
     # click as a first one, which is a press of its own, so the second click is its `dblclick`: one click
     # that counts 2, on the button that now stands under the pointer.

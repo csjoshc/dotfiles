@@ -192,6 +192,7 @@ COLUMNS = ["todo", "working", "needs_you", "in_review", "done"]
 def test_a_first_task_goes_from_nothing_to_working(board_at, subtests):
     page, seed = board_at(first_visit=True, repos=1, tasks=0)
     wait_for(lambda: _in_page(page, "lane-none-col-todo"), "the board to load")
+    page.shot("empty-board")
 
     with subtests.test("an empty board invites a task"):
         heads = _js(
@@ -207,6 +208,7 @@ def test_a_first_task_goes_from_nothing_to_working(board_at, subtests):
         page("press", "Enter")
         view = wait_for(lambda: _titled("Write the launch notes"), "the task on the board")
         wait_for(lambda: _in_page(page, f"card-{view['short']}"), "the card")
+        page.shot("task-card")
         assert view["column"] == "todo"
         assert _column_of(page, view) == view["column"]
 
@@ -214,6 +216,7 @@ def test_a_first_task_goes_from_nothing_to_working(board_at, subtests):
         page("hover", f"#card-{view['short']}")
         summary = f"summary-{view['short']}"
         wait_for(lambda: _in_page(page, summary), "the summary")
+        page.shot("card-summary")
         said = _text(page, summary)
         assert view["id"] in said, said
         # What the summary says of the task having no description is checked apart, in the marked
@@ -229,6 +232,7 @@ def test_a_first_task_goes_from_nothing_to_working(board_at, subtests):
         seed.agents[view["id"]] = FakeAgent(session=f"sess-{view['id']}", turns={"launch": FakeAgent._wait})
         page("click", f"#card-{view['short']}-action-start")
         wait_for(lambda: _column_of(page, view) == "working", "the card in Working")
+        page.shot("task-working")
         view = wait_for(
             lambda: (found := _titled("Write the launch notes")) and found["agent"] and found,
             "the task's agent on the board",
@@ -247,6 +251,7 @@ def test_a_first_task_goes_from_nothing_to_working(board_at, subtests):
 
     with subtests.test("its drawer shows the agent at work"):
         wait_for(lambda: _in_page(page, f"card-{view['short']}"), "the card")
+        page.shot("task-card")
         page("click", f"#card-{view['short']}")
         root = f"drawer-{view['short']}"
         wait_for(lambda: _in_page(page, f"{root}-activity"), "the drawer")
@@ -273,13 +278,16 @@ def test_a_first_task_summary_says_there_is_no_description(board_at):
     task with no description is asked for here, where the mark can name the board's gap."""
     page, _ = board_at(first_visit=True, repos=1, tasks=0)
     wait_for(lambda: _in_page(page, "lane-none-col-todo"), "the board to load")
+    page.shot("empty-board")
     page("fill", "#col-todo-quickadd-input", "Write the launch notes")
     page("press", "Enter")
     view = wait_for(lambda: _titled("Write the launch notes"), "the task on the board")
     wait_for(lambda: _in_page(page, f"card-{view['short']}"), "the card")
+    page.shot("task-card")
     page("hover", f"#card-{view['short']}")
     summary = f"summary-{view['short']}"
     wait_for(lambda: _in_page(page, summary), "the summary")
+    page.shot("card-summary")
     said = _text(page, summary).lower()
     assert "no description" in said, said
 
@@ -296,6 +304,7 @@ def test_no_agent_installed_says_why_start_is_off(board_at, seeded):
     page("press", "Enter")
     view = wait_for(lambda: _titled("Tidy the labels"), "the task on the board")
     wait_for(lambda: _in_page(page, f"card-{view['short']}"), "the card")
+    page.shot("task-card")
     bead = view["id"]
     assert bead in seed.repos[0].tracker.bd.beads
 
@@ -303,6 +312,7 @@ def test_no_agent_installed_says_why_start_is_off(board_at, seeded):
     page("click", f"#card-{view['short']}")
     start = f"drawer-{view['short']}-action-start"
     wait_for(lambda: _attr(page, start, "aria-disabled") == "true", "Start to be off")
+    page.shot("start-off")
     said = _tip(page, start)
     assert "No agent is installed" in said
     assert all(f"{name} is not installed" in said for name in seed.host.rows), said
@@ -313,6 +323,7 @@ def test_no_agent_installed_says_why_start_is_off(board_at, seeded):
     wait_for(lambda: _in_page(page, f"card-{view['short']}-action-start"), "the card's Start")
     page("click", f"#card-{view['short']}-action-start")
     refusal = wait_for(lambda: _toasts(page), "the refusal's toast")
+    page.shot("refusal-toast")
     assert refusal == ["Nothing started: codex cannot start here: codex is not installed."], refusal
     assert _state(page, f"state.tasks.find((t) => t.uid === {json.dumps(view['uid'])})?.state") == "ready"
     assert bead not in seed.agents, "an agent was started"
@@ -331,6 +342,7 @@ def test_a_first_merge_registers_a_passkey_then_merges(board_at, seeded, gh):
 
     page("click", f"#{button}")
     wait_for(lambda: _in_page(page, "confirm-merge-register"), "Register a passkey")
+    page.shot("register-passkey")
     assert "none is registered" in _text(page, "confirm-merge-said")
     assert not _in_page(page, "confirm-merge-go")
 
@@ -338,6 +350,7 @@ def test_a_first_merge_registers_a_passkey_then_merges(board_at, seeded, gh):
     page("click", "#confirm-merge-register")
     _use_passkey(page, registers=True)
     wait_for(lambda: _in_page(page, "confirm-merge-go"), "Confirm merge once a passkey is registered")
+    page.shot("confirm-merge")
     assert passkey.registered() and _text(page, "confirm-merge-said") == "Passkey registered."
     assert _merges(seed) == []
 
@@ -358,6 +371,7 @@ def test_a_first_visit_asks_for_nothing_and_shows_the_defaults(board_at, page, t
     wait_for(lambda: _in_page(page, "app-header"), "the header")
     wait_for(lambda: _state(page, "state.repos.length") == len(seed.repos), "the board's repos")
     wait_for(lambda: _state(page, "state.tasks.length") == len(_tasks()), "the board's tasks")
+    page.shot("first-visit-defaults")
 
     with subtests.test("asks for nothing"):
         assert _js(page, "window.Notification.requested") == 0, "the page asked for a permission"
@@ -403,6 +417,7 @@ def test_one_repo_needs_no_choice(board_at, seeded):
     wait_for(lambda: _js(page, "window.__board.getState().repos.length > 0"), "the board's repos")
     page("click", "#header-new-task")
     wait_for(lambda: _in_page(page, "new-task-title"), "the dialog")
+    page.shot("new-task-dialog")
     options = "[...document.getElementById('new-task-repo').options].map((o) => o.value)"
     wait_for(lambda: _js(page, options) == [repo.key], "the repo select to list only the repo")
     assert page("get", "value", "#new-task-repo")["value"] == repo.key
@@ -416,5 +431,6 @@ def test_one_repo_needs_no_choice(board_at, seeded):
         "[...document.querySelectorAll('#filter-repo-menu .filter-option')].map((el) => el.textContent)",
     )
     wait_for(lambda: items(), "the repo menu")
+    page.shot("repo-menu")
     shown = items()
     assert shown == ["All repos", f"{repo.name} (1)"], shown

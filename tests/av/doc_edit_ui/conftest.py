@@ -60,6 +60,7 @@ def doc(show, page, tmp_path):
         return page("eval", "window.docFollowed")["result"]
 
     wait_for(followed, "the shell to tell of its first draw of the doc")
+    page.shot("doc-open")
     return path
 
 

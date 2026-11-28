@@ -142,6 +142,7 @@ def change_the_first_paragraph(page):
     )
     page("keyboard", "type", "new ")
     wait_for(lambda: page("get", "value", "#av-edit-field")["value"] == MINE, "the field to hold what I typed")
+    page.shot("typed")
 
 
 def test_a_box_whose_lines_change_on_disk_shows_both_texts_and_writes_nothing_until_i_choose(
@@ -155,6 +156,7 @@ def test_a_box_whose_lines_change_on_disk_shows_both_texts_and_writes_nothing_un
     written = plan(THEIRS, LAST)
     wait_for_rev(agent_writes(written))
     wait_for(lambda: box(page).get("disk") == THEIRS, "the box to show the text on disk")
+    page.shot("both-texts")
 
     # The box says so, shows the text on disk beside mine and offers the two choices; Save waits
     # for my choice, and nothing says the lines were saved.
@@ -185,6 +187,7 @@ def test_use_the_text_on_disk_writes_nothing(doc, page, agent_writes, on_disk, w
     written = plan(THEIRS, LAST)
     wait_for_rev(agent_writes(written))
     wait_for(lambda: box(page).get("disk") == THEIRS, "the box to show the text on disk")
+    page.shot("both-texts")
     assert box(page)["choices"] == {
         "av-edit-replace": "Replace the text on disk",
         "av-edit-use-disk": "Use the text on disk",
@@ -232,6 +235,7 @@ def test_undo_takes_back_what_was_typed_before_an_agents_write_redrew_the_doc_an
     # An agent adds a paragraph above mine: the shell draws the doc again, and my lines are 8 and 9.
     wait_for_rev(agent_writes(plan(NOTE, OLD, LAST)))
     wait_for(lambda: box(page).get("names") == "Source of lines 8-9 of plan.md", "the box to follow its block")
+    page.shot("box-followed")
     # The box holds my text with the keyboard and the caret where they were, and offers no choice.
     assert box(page) == {
         "names": "Source of lines 8-9 of plan.md",
@@ -260,6 +264,7 @@ def test_undo_takes_back_what_was_typed_before_an_agents_write_redrew_the_doc_an
     wait_for(lambda: on_disk() == saved.encode(), "the save to reach the file")
     wait_for_rev()
     wait_for(lambda: seen(page) == {"notice": "Saved lines 8-9", "box": None}, "the box to close as saved")
+    page.shot("saved")
     assert saves(page) == [1, 1]
     assert on_disk() == saved.encode()
 
@@ -276,6 +281,7 @@ def test_put_my_text_back_leaves_the_lines_an_agent_deleted_as_a_block_of_their_
     written = TOP + LAST + "\n"
     wait_for_rev(agent_writes(written))
     wait_for(lambda: box(page).get("said") == "These lines are gone from the file", "the box to say its lines are gone")
+    page.shot("lines-gone")
 
     # The box keeps my text and offers to put it back where the lines were; Save waits for my choice.
     assert seen(page) == {
@@ -300,6 +306,7 @@ def test_put_my_text_back_leaves_the_lines_an_agent_deleted_as_a_block_of_their_
     wait_for(lambda: on_disk() == restored.encode(), "my text to reach the file")
     wait_for_rev()
     wait_for(lambda: seen(page) == {"notice": "Saved lines 6-7", "box": None}, "the box to close as saved")
+    page.shot("saved")
     assert page("get", "count", ".av-doc p")["count"] == 2
     mine = page("get", "text", ".av-doc p[data-sourcepos^='6:']")["text"]
     assert mine == "Ship the new alpha step first, then the rest."
@@ -315,6 +322,7 @@ def save_and_hold(page):
     """Press Save, with the save held before it leaves for the server."""
     page("click", "#av-edit-save")
     wait_for(lambda: box(page).get("save") == "Saving", "Save to say the save is on its way")
+    page.shot("saving")
 
 
 def test_a_save_refused_while_its_block_stands_moved_keeps_the_box_open_and_the_next_save_lands_there(
@@ -336,6 +344,7 @@ def test_a_save_refused_while_its_block_stands_moved_keeps_the_box_open_and_the_
     # paragraph where it now stands, with my text, and says what to do; nothing says it was saved.
     let_go(page, "leave")
     wait_for(lambda: box(page).get("said") == OUTRAN, "the box to say the save was refused")
+    page.shot("save-refused")
     assert seen(page) == {
         "notice": None,
         "box": {
@@ -357,6 +366,7 @@ def test_a_save_refused_while_its_block_stands_moved_keeps_the_box_open_and_the_
     wait_for(lambda: on_disk() == saved.encode(), "the second save to reach the file")
     wait_for_rev()
     wait_for(lambda: seen(page) == {"notice": "Saved lines 11-12", "box": None}, "the box to close as saved")
+    page.shot("saved")
     assert saves(page) == [2, 2]
     assert on_disk() == saved.encode()
 
@@ -381,6 +391,7 @@ def test_replace_writes_over_exactly_the_text_on_disk_that_a_refused_save_shows_
     let_go(page, "leave")
     shown = f"{NOTE}\n\n{THEIRS}"
     wait_for(lambda: box(page).get("disk") == shown, "the box to show the text on disk")
+    page.shot("both-texts")
     assert seen(page) == {
         "notice": None,
         "box": {
@@ -404,6 +415,7 @@ def test_replace_writes_over_exactly_the_text_on_disk_that_a_refused_save_shows_
     wait_for(lambda: on_disk() == replaced.encode(), "my text to reach the file")
     wait_for_rev()
     wait_for(lambda: seen(page) == {"notice": "Saved lines 6-7", "box": None}, "the box to close as saved")
+    page.shot("saved")
     assert saves(page) == [2, 2]
     assert on_disk() == replaced.encode()
 
@@ -433,6 +445,7 @@ def test_a_refused_save_closes_as_saved_when_the_file_has_come_to_hold_my_text(
     # save. The server wrote nothing: the file is the agent's, its change of the last paragraph too.
     let_go(page, "hear")
     wait_for(lambda: seen(page) == {"notice": "Saved lines 6-7", "box": None}, "the box to close as saved")
+    page.shot("saved")
     assert saves(page) == [1, 1]
     assert on_disk() == written.encode()
 
@@ -454,6 +467,7 @@ def test_a_refused_save_that_ends_gone_can_be_discarded(doc, page, agent_writes,
     # offers to put my text back or to discard it; Save waits for my choice.
     let_go(page, "leave")
     wait_for(lambda: box(page).get("said") == "These lines are gone from the file", "the box to say its lines are gone")
+    page.shot("lines-gone")
     assert seen(page) == {
         "notice": None,
         "box": {
@@ -497,12 +511,14 @@ def test_an_agents_write_after_my_save_landed_is_what_the_doc_shows_and_what_the
     # The answer closes the box once, as saved. The doc shows the agent's lines, which are the file.
     let_go(page, "hear")
     wait_for(lambda: seen(page) == {"notice": "Saved lines 6-7", "box": None}, "the box to close as saved")
+    page.shot("saved")
     assert page("get", "text", ".av-doc p")["text"] == "Ship the omega step last, after the rest."
     assert on_disk() == written.encode()
 
     # A box opened on that block holds the agent's lines, not the text I saved, and writes nothing.
     page("click", ".av-doc p code")
     wait_for(lambda: box(page).get("mine") == THEIRS, "a box to open on the agent's lines")
+    page.shot("agent-lines")
     assert box(page) == {
         "names": "Source of lines 6-7 of plan.md",
         "mine": THEIRS,

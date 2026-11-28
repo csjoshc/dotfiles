@@ -220,6 +220,7 @@ def _board(board_at, fragment: str = "", **seed):
     page, _ = board_at(fragment, **seed)
     page("set", "viewport", "1600", "900")
     wait_for(lambda: _js(page, "window.__board ? window.__board.getState().tasks.length > 0 : false"), "the board")
+    page.shot("board-loaded")
     return page
 
 
@@ -233,6 +234,7 @@ def _open(page, short: str) -> str:
     wait_for(lambda: _in_page(page, f"{drawer}-actions"), f"{drawer} to open")
     page("mouse", "move", "1", "1")
     wait_for(lambda: not _in_page(page, f"summary-{short}"), f"the summary of card-{short} to close")
+    page.shot("drawer-open")
     return drawer
 
 
@@ -252,6 +254,7 @@ def test_typing_in_the_filter_survives_a_change(board_at, seeded, posts):
     repo.tracker.bd.beads[changed["id"]]["title"] = "Seed task three"
     _looks(repo)
     wait_for(lambda: "Seed task three" in _text(page, f"card-{changed['short']}"), "the card to show its new title")
+    page.shot("card-retitled")
     assert _field(page, "#filter-input") == before
     assert page("get", "url")["url"] == address and posts.routes() == {}
     # The next letter lands where the caret was left.
@@ -273,6 +276,7 @@ def test_typing_a_reply_survives_its_tasks_change(board_at, seeded, posts):
     fake.release()
     wait_for(lambda: _card(page, short) == ("needs_you", "needs_you"), "the card to move to Needs you")
     wait_for(lambda: _chip(page, drawer) == "Needs you", "the drawer to follow")
+    page.shot("drawer-needs-you")
     assert _field(page, area) == before
     assert posts.routes() == {} and len(fake.prompts()) == 1
 
@@ -293,6 +297,7 @@ def test_a_reply_outlives_the_right_to_send_it(board_at, seeded, posts):
     assert repo.tracker.bd.run(["bd", "close", bead, "--reason", "landed elsewhere"]) == 0
     _looks(repo)
     wait_for(lambda: _chip(page, drawer) == "Done", "the drawer to show Done")
+    page.shot("drawer-done")
     left = _field(page, area)
     assert left["text"] == before["text"] == text
     assert _js(page, f"document.querySelector({json.dumps(send)}).disabled") is True
@@ -317,6 +322,7 @@ def test_typing_a_new_task_survives_changes(board_at, seeded, posts):
     page = _board(board_at)
     page("click", "#header-new-task")
     wait_for(lambda: _js(page, "document.querySelectorAll('#new-task-agent option').length > 0"), "the dialog's plan")
+    page.shot("new-task-dialog")
     title = _types(page, "#new-task-title", "Write the release notes", back=0)
     details = _types(page, "#new-task-details", "Start from the changelog", back=9)
     read = posts.routes()
@@ -326,6 +332,7 @@ def test_typing_a_new_task_survives_changes(board_at, seeded, posts):
     repo.tracker.bd.create("Arrives behind the dialog")
     _looks(repo)
     wait_for(lambda: "Seed task one" in _text(page, f"card-{changed['short']}"), "the renamed card")
+    page.shot("card-renamed")
     wait_for(lambda: _titled(page, "Arrives behind the dialog") == ("todo", "ready"), "the new card")
     assert _seen(page, "#new-task-dialog")
     assert _field(page, "#new-task-details") == details
@@ -345,6 +352,7 @@ def test_the_quick_add_keeps_focus_when_cards_arrive(board_at, seeded, posts):
     repo.tracker.bd.create("Arrives in To do")
     _looks(repo)
     wait_for(lambda: _titled(page, "Arrives in To do") == ("todo", "ready"), "the new card in To do")
+    page.shot("quick-added")
     assert _field(page, "#col-todo-quickadd-input") == before
     assert posts.routes() == {}
 
@@ -367,6 +375,7 @@ def test_the_board_does_not_jump_when_cards_move_above(board_at, seeded):
         " return at > 5 ? { id: cards[at].id, above: cards.slice(0, at).map((el) => el.id) } : null; })()"
     )
     found = wait_for(lambda: _js(page, at_top), "the board to scroll down its To do column")
+    page.shot("todo-scrolled")
     watched, before = found["id"], _top(page, found["id"])
     beads = {f"card-{view['short']}": bead for bead, view in _views().items()}
 
@@ -398,6 +407,7 @@ def test_the_list_does_not_jump(board_at, seeded):
         " return index > 300 ? { id: rows[at].id, above: rows[at - 1].id } : null; })()"
     )
     found = wait_for(lambda: _js(page, at_top), "the List to show its middle")
+    page.shot("list-middle")
     watched, before = found["id"], _top(page, found["id"])
     above = next(bead for bead, view in _views().items() if f"row-{view['short']}" == found["above"])
 
@@ -423,6 +433,7 @@ def test_done_stays_unfolded(board_at, seeded):
     assert repo.tracker.bd.run(["bd", "close", finishing, "--reason", "landed on main"]) == 0
     _looks(repo)
     wait_for(lambda: _card(page, short) == ("done", "done"), "the finished task's card in Done")
+    page.shot("done-unfolded")
     assert _attr(page, "col-done-fold", "aria-expanded") == "true" and _text(page, "col-done-fold") == "fold"
     assert _counts(page) == {"todo": 1, "working": 0, "needs_you": 0, "in_review": 0, "done": 1}
 
@@ -443,6 +454,7 @@ def test_graph_nodes_hold_their_place(board_at, seeded):
         " const box = el.getBoundingClientRect(); return [el.id, [box.left, box.top, box.width, box.height]]; }))"
     )
     before = wait_for(lambda: len(found := _js(page, places)) == 6 and found, "the six nodes")
+    page.shot("graph-nodes")
     assert len({tuple(box[:2]) for box in before.values()}) == 6
     edges = _js(page, "[...document.querySelectorAll('.graph-edge')].map((el) => [el.id, el.getAttribute('d')])")
     assert len(edges) == 3
@@ -471,6 +483,7 @@ def test_an_open_summary_follows_its_card(board_at, seeded):
     label = f"#summary-{short} .summary-label"
     page("hover", f"#card-{short}")
     wait_for(lambda: _seen(page, label), "the card's summary")
+    page.shot("card-summary")
     assert _js(page, f"document.querySelector({json.dumps(label)}).textContent") == "Working: Run the tests again"
     _mark(page, f"#summary-{short}")
 
@@ -497,6 +510,7 @@ def test_the_selection_survives_moves(board_at, seeded):
     drawer = _open(page, selected["short"])
     relation = f"card-{tagged['short']}-relation"
     wait_for(lambda: _text(page, relation) == "needs", "the prerequisite's tag")
+    page.shot("prerequisite-tag")
     shown = "[...document.querySelectorAll('.card.selected')].map((el) => el.id)"
     bar = _text(page, "selection-bar")
     assert _js(page, shown) == [f"card-{selected['short']}"]
@@ -536,6 +550,7 @@ def test_focus_stays_in_the_drawer_when_its_button_goes(board_at, seeded, posts)
     assert act.step(repo.project, "start", bead, changed=board_posts.board_changed).done
     wait_for(lambda: not _in_page(page, start), "Start to leave the bar")
     wait_for(lambda: _chip(page, drawer) == "Working", "the drawer to show Working")
+    page.shot("drawer-working")
     inside = "document.querySelector('.drawer').contains(document.activeElement)"
     assert _js(page, inside) and _js(page, "document.activeElement !== document.body")
     assert "/act" not in posts.routes()
@@ -548,6 +563,7 @@ def test_an_open_select_stays_open(board_at, seeded):
     menu = "#filter-repo-menu"
     page("click", "#filter-repo")
     wait_for(lambda: _seen(page, menu), "the repo select's list")
+    page.shot("repo-select-open")
     options = f"[...document.querySelectorAll({json.dumps(menu + ' [data-value]')})].map((el) => el.textContent)"
     before = _js(page, options)
     assert before[:2] == ["All repos", "north (3)"] and len(before) == 3
@@ -573,6 +589,7 @@ def test_an_open_dialog_keeps_what_it_showed(board_at, seeded, posts):
     drawer = _open(page, _view(bead)["short"])
     page("click", f"#{drawer}-action-cancel")
     wait_for(lambda: _in_page(page, "confirm-cancel-go"), "the dialog to list what a cancel does")
+    page.shot("cancel-dialog")
     time.sleep(GUARD + 0.2)
     shown = _text(page, "confirm-cancel")
     assert "Its agent is stopped." in shown and "Confirm cancel" in shown
@@ -603,6 +620,7 @@ def test_findings_change_while_the_panel_is_open(board_at, seeded):
     wait_for(lambda: _attr(page, "header-attention", "data-count") == "1", "the one finding counted")
     page("click", "#header-attention")
     wait_for(lambda: _seen(page, "#attention-panel"), "the attention panel")
+    page.shot("attention-panel")
     rows = "[...document.querySelectorAll('#attention-panel .attention-row')].map((el) => el.dataset.rule)"
     assert _js(page, rows) == ["old-closed"]
     _mark(page, "#attention-panel")
@@ -642,6 +660,7 @@ def test_a_text_selection_survives_activity(board_at, seeded):
     fake.update(fake.process, {"sessionUpdate": "agent_message_chunk", "content": {"type": "text", "text": " still at it"}})
     feed = f"[...document.querySelectorAll('#{drawer}-activity .feed-line')].map((el) => el.textContent).join(' ')"
     wait_for(lambda: "still at it" in _js(page, feed), "the feed to show the new entry")
+    page.shot("feed-entry")
     assert _js(page, selection) == before
 
 
@@ -678,6 +697,7 @@ def test_a_burst_of_changes_lands_whole(board_at, seeded):
         return {column: held[column] for column in was}
 
     wait_for(lambda: _counts(page) == server(), "every column's count to equal the server's")
+    page.shot("counts-settled")
     now = _counts(page)
     assert now["done"] == was["done"] + 18 and sum(now.values()) == sum(was.values()) + 14
     assert now["needs_you"] == was["needs_you"] - 1

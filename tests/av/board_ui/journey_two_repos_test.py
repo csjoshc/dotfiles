@@ -105,6 +105,7 @@ def _loaded(page, tasks: list[dict]) -> None:
         return all(card in set(_shown(page, "card", tasks)) for card in want)
 
     wait_for(ready, "a card for every task")
+    page.shot("board-loaded")
 
 
 def _open_folds(page) -> None:
@@ -175,11 +176,13 @@ def test_av_board_lands_on_its_repo(board_at):
     south = seed.repos[1]
     _open_folds(page)
     wait_for(lambda: _shown(page, "card", tasks) == _cards_of(south.key, tasks), "only the second repo's cards")
+    page.shot("second-repo")
     wait_for(lambda: south.name in _text(page, "filter-repo"), "the repo select to read the repo")
     assert f"repo={south.key}" in _fragment(page)
 
     _choose(page, "repo", "")
     wait_for(lambda: _shown(page, "card", tasks) == _all_cards(tasks), "every repo's cards back")
+    page.shot("every-repo")
     assert _text(page, "filter-repo") == "All repos"
 
 
@@ -230,6 +233,7 @@ def test_search_finds_across_repos(board_at):
     assert 0 < len(matches) < len(theirs)
     page("fill", "#filter-input", f"repo:south {word}")
     wait_for(lambda: _shown(page, "card", tasks) == matches, f"only the cards holding {word!r}")
+    page.shot("search-match")
 
     page("click", "#filter-clear")
     wait_for(lambda: _shown(page, "card", tasks) == _all_cards(tasks), "every card back")
@@ -280,6 +284,7 @@ def test_a_new_task_lands_where_the_filter_is(board_at):
         "the new task in the second repo",
     )
     wait_for(lambda: _there(page, f"card-{made['short']}"), "its card in view")
+    page.shot("new-card")
 
     # From quick-add: the create names the filtered repo.
     wait_for(lambda: _there(page, "col-todo-quickadd-input"), "quick-add")
@@ -293,6 +298,7 @@ def test_a_new_task_lands_where_the_filter_is(board_at):
         "the quick-added task in the second repo",
     )
     wait_for(lambda: _there(page, f"card-{quick['short']}"), "its card in view")
+    page.shot("new-card")
 
 
 @pytest.mark.xfail(
@@ -306,6 +312,7 @@ def test_a_task_made_under_a_hiding_filter_is_not_lost(board_at):
     tasks = _tasks()
     needs = sorted(f"card-{view['short']}" for view in tasks if view["column"] == "needs_you")
     wait_for(lambda: _shown(page, "card", tasks) == needs, "only the Needs you cards")
+    page.shot("needs-you-filter")
 
     page("click", "#header-new-task")
     wait_for(lambda: _there(page, "new-task-dialog"), "the New task dialog")
@@ -354,6 +361,7 @@ def test_ids_stay_unique_across_repos(board_at):
     page("click", f"#card-{first['short']}")
     drawer = f"drawer-{first['short']}"
     wait_for(lambda: _there(page, f"{drawer}-actions"), "the first card's drawer")
+    page.shot("drawer-open")
     chip = _js(
         page,
         f"document.querySelector('#{drawer}-head .drawer-chip')?.textContent ?? ''",
@@ -387,6 +395,7 @@ def test_a_link_carries_the_filter(board_at):
     wait_for(lambda: _js(page, "!!window.__board"), "the second tab to load")
     assert f"repo={south.key}" in _fragment(page) and "view=list" in _fragment(page)
     wait_for(lambda: _there(page, f"drawer-{opened['short']}"), "the drawer in the new tab")
+    page.shot("linked-tab")
     wait_for(  # rows now: the list view shows the same tasks under the same filter
         lambda: _shown(page, "row", tasks)
         == sorted(
@@ -422,6 +431,7 @@ def test_needs_you_reaches_every_repo(board_at, seeded):
     wait_for(lambda: _shown(page, "card", tasks) == _cards_of(north.key, tasks), "only the first repo's cards")
     total = len([view for view in tasks if view["column"] == "needs_you" or view["request"]])
     wait_for(lambda: _badge(page) == str(total), "the count to cover both repos")
+    page.shot("both-counted")
 
     page("click", "#header-needs-you")
     wait_for(lambda: _there(page, f"card-{asking['short']}"), "the other repo's task in view")
@@ -467,9 +477,11 @@ def test_facets_and_counts_follow_each_other(board_at, subtests):
         rows = sorted(f"row-{view['short']}" for view in theirs)
         page("click", "#view-switch-list")
         wait_for(lambda: _shown(page, "row", tasks) == rows, "the list to hold the same tasks")
+        page.shot("list-view")
         nodes = sorted(f"node-{view['short']}" for view in theirs)
         page("click", "#view-switch-graph")
         wait_for(lambda: _shown(page, "node", tasks) == nodes, "the graph to hold the same tasks")
+        page.shot("graph-view")
         page("click", "#view-switch-board")
 
     with subtests.test("lane progress"):

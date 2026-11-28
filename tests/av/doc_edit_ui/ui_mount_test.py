@@ -53,6 +53,7 @@ def test_the_client_loads_with_no_error_and_reads_the_source_once(doc, page):
 
     # The client reads the source when it starts: once that is answered, every module has run.
     wait_for(lambda: [r for r in asked("source") if r.get("status")], "the client to read the doc's source")
+    page.shot("source-read")
 
     served = {r["url"].partition("/client/edit/")[2]: (r["status"], r["mimeType"]) for r in asked("client/edit/")}
     assert set(MODULES) <= set(served)

@@ -53,6 +53,7 @@ def test_the_shell_tells_a_draw_before_it_makes_it(doc, agent_writes, wait_for_r
     comment_on(page, ".av-doc code", "which step?")
     comment_mode(page, on=False)
     wait_for(lambda: page("get", "count", ".av-marks .av-mark")["count"] == 1, "the draft's mark alone to show")
+    page.shot("comment-drafted")
     # What each event of the seam carried and what the doc showed as it fired. The changes of a
     # draw are read from one observer, which gives them in the order they were made: the doc's
     # children, the revision on its root, the layer the marks are drawn in.
@@ -182,6 +183,7 @@ def test_a_keeper_that_throws_stops_no_draw(doc, agent_writes, wait_for_rev, pag
     comment_on(page, ".av-doc code", "which step?")
     comment_mode(page, on=False)
     wait_for(lambda: page("get", "count", ".av-marks .av-mark")["count"] == 1, "the draft's mark alone to show")
+    page.shot("comment-drafted")
     # Three listeners keep a node each. The first one's way of placing it throws, the second's
     # does not, and the third gives none. Each of the first two says what the doc showed as it was
     # asked, and so does a listener of `av:doc`, with which of the kept nodes are in the page.

@@ -34,6 +34,7 @@ def test_the_edit_and_comment_toggles_switch_each_other_off(doc, page):
 
     comment_mode(page)
     wait_for(lambda: picking(page), "Comment to turn on")
+    page.shot("comment-on")
 
     page("click", "#av-edit")
     wait_for(lambda: editing(page), "Edit to turn on")
@@ -42,6 +43,7 @@ def test_the_edit_and_comment_toggles_switch_each_other_off(doc, page):
     page("click", "#av-pick")
     wait_for(lambda: picking(page), "Comment to turn on again")
     wait_for(lambda: not editing(page), "Edit to turn off as Comment turns on")
+    page.shot("edit-off")
 
 
 def test_the_head_fits_both_toggles(doc, page, show, tmp_path):
@@ -50,6 +52,7 @@ def test_the_head_fits_both_toggles(doc, page, show, tmp_path):
     not a doc holds no Edit toggle, and its head is the row it was."""
     wait_for(lambda: page("get", "count", "#av-edit")["count"] == 1, "the Edit toggle to stand in the panel's head")
     wait_for(lambda: page("get", "text", "#av-status")["text"] != "connecting…", "the status to say where the agent is")
+    page.shot("head-toggles")
     measure = """(() => {
       const head = document.querySelector("#av-head")
       const hb = head.getBoundingClientRect()

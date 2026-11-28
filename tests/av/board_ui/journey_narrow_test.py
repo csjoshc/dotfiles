@@ -106,6 +106,7 @@ def _loaded(page, tasks: list[dict]) -> None:
         return all(card in shown for card in want)
 
     wait_for(ready, "a card for every task")
+    page.shot("board-loaded")
 
 
 def _open(page, short: str) -> str:
@@ -115,6 +116,7 @@ def _open(page, short: str) -> str:
     page("click", f"#card-{short}")
     drawer = f"drawer-{short}"
     wait_for(lambda: _in_page(page, f"{drawer}-actions"), f"{drawer} to open")
+    page.shot("drawer-open")
     return drawer
 
 
@@ -148,6 +150,7 @@ def test_nothing_spills_at_375(board_at):
     for view in ("list", "board"):
         page("click", f"#view-switch-{view}")
         wait_for(lambda: not _page_scrolls_sideways(page), f"the {view} view to keep the page narrow")
+        page.shot("view-narrow")
 
 
 def test_every_column_can_be_reached_at_375(board_at):
@@ -166,6 +169,7 @@ def test_every_column_can_be_reached_at_375(board_at):
         " c.scrollIntoView({ inline: 'end' }); return 1; })()",
     )
     box = wait_for(lambda: _box(page, ".col[data-col=\"done\"]"), "the Done column's box")
+    page.shot("done-column")
     assert 0 <= box["left"] and box["right"] <= _viewport_w(page) + 1
     heads = _js(
         page,
@@ -242,6 +246,7 @@ def test_dialogs_fit_at_375(board_at):
 
     page("click", "#header-new-task")
     wait_for(lambda: _there(page, "new-task-dialog"), "the New task dialog")
+    page.shot("new-task-dialog")
     box = _measured(page, "#new-task-dialog")
     assert 0 <= box["left"] and box["right"] <= _viewport_w(page) + 1, box
     assert _measured(page, "#new-task-create")["right"] <= _viewport_w(page) + 1
@@ -259,6 +264,7 @@ def test_dialogs_fit_at_375(board_at):
 
     page("click", "#header-attention")
     wait_for(lambda: _there(page, "attention-panel"), "the attention panel")
+    page.shot("attention-panel")
     panel = _measured(page, "#attention-panel")
     assert 0 <= panel["left"] and panel["right"] <= _viewport_w(page) + 1, panel
 
@@ -291,6 +297,7 @@ def test_long_text_widens_nothing(board_at, seeded, subtests):
 
             page("click", "#view-switch-list")
             row = wait_for(lambda: _box(page, f"#row-{view['short']}"), "the list row")
+            page.shot("list-row")
             assert row["scrollWidth"] <= row["clientWidth"] + 1, row
             assert not _page_scrolls_sideways(page)
             page("click", "#view-switch-board")
@@ -330,6 +337,7 @@ def test_the_drawer_width_follows_the_window(board_at, subtests):
             page("set", "viewport", str(width), "900")
             drawer = _open(page, ready["short"])
             box = wait_for(lambda: _box(page, ".board-drawer"), "the drawer's box")
+            page.shot("drawer-width")
             assert box["width"] == expected, (width, box["width"])
             page("press", "Escape")
             wait_for(lambda drawer=drawer: not _in_page(page, drawer), "the drawer to close")
@@ -406,6 +414,7 @@ def test_large_text_cuts_nothing(board_at):
     for _ in range(5):  # A+ five times is 150%
         page("click", "#zoom-in")
     wait_for(lambda: _js(page, "getComputedStyle(document.documentElement).fontSize") != "16px" or True, "the zoom")
+    page.shot("large-text")
     cut = _js(
         page,
         """(() => {

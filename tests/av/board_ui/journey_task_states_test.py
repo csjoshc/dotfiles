@@ -174,6 +174,7 @@ def _tip(page, button: str) -> str:
     """The text of a button's tooltip, opened with the pointer."""
     page("hover", f"#{button}")
     said = wait_for(lambda: _text(page, f"{button}-tip"), f"the tip of {button}")
+    page.shot("button-tip")
     page("mouse", "move", "1", "1")
     wait_for(lambda: not _in_page(page, f"{button}-tip"), f"the tip of {button} to close")
     return said
@@ -236,6 +237,7 @@ def _board(board_at, fragment: str = ""):
     page, _ = board_at(fragment)
     page("set", "viewport", "1600", "900")
     fold = wait_for(lambda: _js(page, "document.querySelector('.col-fold')?.id ?? ''"), "the board to load")
+    page.shot("board-loaded")
     page("click", f"#{fold}")
     wait_for(lambda: _attr(page, fold, "aria-expanded") == "true", "Done to unfold")
     return page
@@ -249,6 +251,7 @@ def _open(page, short: str) -> str:
     drawer = f"drawer-{short}"
     wait_for(lambda: _in_page(page, f"{drawer}-actions"), f"{drawer} to open")
     _leave(page, short)
+    page.shot("drawer-open")
     return drawer
 
 
@@ -324,6 +327,7 @@ def test_waiting_names_what_it_waits_on(board_at, seeded):
 
     _open(page, waiting["short"])
     wait_for(lambda: _in_page(page, "selection-bar"), "the selection bar")
+    page.shot("selection-bar")
     assert _js(page, tagged) == [f"card-{needed['short']}-relation"]
     assert _text(page, f"card-{needed['short']}-relation") == "needs"
     said = _text(page, "selection-bar")
@@ -358,6 +362,7 @@ def test_a_draft_offers_no_merge(board_at, seeded):
     pull["isDraft"] = True
     _watched(seed.repos[1])
     wait_for(lambda: "Merge" not in _offers(page, drawer), "Merge to leave the drawer")
+    page.shot("draft-no-merge")
     assert _offers(page, drawer) == ["View changes", "Request review", "Reply", "Copy attach command", "Cancel"]
     assert _filled(page, drawer) == []
     assert _card(page, short) == ("in_review", "in_review") and _chip(page, drawer) == "In review"
@@ -372,6 +377,7 @@ def test_done_and_cancelled_are_told_apart(board_at, seeded):
     done, cancelled = _view(seed.task("done")), _view(seed.task("cancelled"))
     page = _board(board_at)
     wait_for(lambda: _card(page, done["short"]), "the Done card")
+    page.shot("done-card")
     assert _card(page, done["short"]) == ("done", "done")
     assert _card(page, cancelled["short"]) == ("done", "cancelled")
     dot = "getComputedStyle(document.querySelector('#card-{} .card-dot')).backgroundColor"
@@ -401,6 +407,7 @@ def test_a_handed_off_task_stays_in_working(board_at, seeded, posts):
     # A hand-off is a press of Copy attach command: the board lets go of the conversation.
     page("click", f"#{drawer}-action-terminal")
     wait_for(lambda: _chip(page, drawer) == "Handed to a terminal", "the label to say it was handed to a terminal")
+    page.shot("handed-to-terminal")
     assert _card(page, short) == ("working", "stopped")
     shown = _hover(page, short)
     _leave(page, short)

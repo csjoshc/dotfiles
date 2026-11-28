@@ -115,12 +115,13 @@ MARKED = """((quote, id) => {
 HEARS = f"{STORE}.agentConnected !== null"
 
 
-def opened(riddle: Riddle, width: int = 1280, height: int = 900, hears: bool = True) -> None:
+def opened(riddle: Riddle, width: int = 0, height: int = 0, hears: bool = True) -> None:
     """The note's page with its first read of the thoughts done and its event stream open, so that what
     is written next reaches it: an event sent before the stream opened is sent to no one. `hears` is
-    False for a test that keeps the stream from opening."""
+    False for a test that keeps the stream from opening. With no size, the `riddle` fixture's own."""
     riddle.open(width, height)
     riddle.wait(f"{STORE}.setup !== null && ({HEARS} || {json.dumps(not hears)})", "the note's thoughts to be read")
+    riddle.page.shot("note-open")
 
 
 def thought_shown(riddle: Riddle, hears: bool = True) -> int:
@@ -128,6 +129,7 @@ def thought_shown(riddle: Riddle, hears: bool = True) -> int:
     made = riddle.say({"text": "Only on a sorted list.", "quote": BINARY})["thought"]
     opened(riddle, hears=hears)
     riddle.wait(f"{SHOWN} === 1", "the thought's card")
+    riddle.page.shot("thought-shown")
     return made
 
 
@@ -192,6 +194,7 @@ def sent(riddle: Riddle, count: int) -> None:
     said = FILED.format(count)
     riddle.wait(f"!{STORE}.sending && {STORE}.status === {json.dumps(said)}", f"the turn of {count} to be answered")
     assert line(riddle, "status") == said
+    riddle.page.shot("turn-filed")
 
 
 def select(riddle: Riddle, words: str, after: str = "") -> None:
@@ -313,6 +316,7 @@ def reloaded(riddle: Riddle, what: str = "the page to load again", seconds: int 
             return False
 
     wait_for(again, what, seconds=seconds)
+    riddle.page.shot("reloaded")
 
 
 def reload(riddle: Riddle) -> None:

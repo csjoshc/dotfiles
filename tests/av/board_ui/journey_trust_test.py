@@ -206,6 +206,7 @@ def _board(board_at, fragment: str = ""):
     page, _ = board_at(fragment)
     page("set", "viewport", "1600", "900")
     wait_for(lambda: _js(page, "document.querySelector('.card') !== null"), "the board to load")
+    page.shot("board-loaded")
     return page
 
 
@@ -221,6 +222,7 @@ def _open(page, short: str) -> str:
     drawer = f"drawer-{short}"
     wait_for(lambda: _in_page(page, f"{drawer}-head"), f"{drawer} to open")
     _leave(page)
+    page.shot("drawer-open")
     return drawer
 
 
@@ -271,6 +273,7 @@ def test_looking_runs_nothing(board_at, seeded, posts, gh):
     page("fill", "#filter-input", "")
     page("click", "#filter-state")
     wait_for(lambda: _in_page(page, "filter-state-menu"), "the state filter's menu")
+    page.shot("state-menu")
     page("press", "Escape")
 
     # Each dialog, opened and dismissed with the choice that runs nothing.
@@ -280,6 +283,7 @@ def test_looking_runs_nothing(board_at, seeded, posts, gh):
     _dialog_closes(page, "header-new-task", "new-task-dialog", "new-task-cancel")
     page("click", "#header-help")
     wait_for(lambda: _in_page(page, "help-overlay"), "the help")
+    page.shot("help-overlay")
     page("press", "Escape")
     wait_for(lambda: not _in_page(page, "help-overlay"), "the help to close")
     page("click", "#header-attention")
@@ -306,6 +310,7 @@ def test_an_address_alone_runs_nothing(board_at, seeded, posts):
     wait_for(lambda: _in_page(page, allow), "the permission card's Allow once")
     # The card's first moment passes: Allow once takes a press now, and none was made.
     wait_for(lambda: _attr(page, allow, "aria-disabled") is None, "Allow once to take a press")
+    page.shot("permission-card")
     assert posts.made("/act") == [] and posts.changed() == []
     fake = seed.agents[bead]
     assert all(fake.answer_to(rid) is None for rid in fake.asked)
@@ -337,6 +342,7 @@ def test_bead_text_never_runs_anywhere(board_at, seeded, posts, page, tmp_path, 
     page_, _ = board_at()
     page_("set", "viewport", "1600", "900")
     wait_for(lambda: _js(page, "document.querySelector('.card') !== null"), "the board to load")
+    page.shot("board-loaded")
 
     # Started once the page is up, so its request is news the alerts raise.
     assert act.step(north.project, "start", bead).done
@@ -344,6 +350,7 @@ def test_bead_text_never_runs_anywhere(board_at, seeded, posts, page, tmp_path, 
     view = wait_for(lambda: (v := _view(bead))["request"] and v, "the board to show the request")
     short = view["short"]
     wait_for(lambda: _in_page(page, f"card-{short}"), "the hostile card")
+    page.shot("hostile-card")
 
     with subtests.test("the card"):
         assert _js(page, f"document.querySelector('#card-{short} .card-title').textContent") == title
@@ -358,6 +365,7 @@ def test_bead_text_never_runs_anywhere(board_at, seeded, posts, page, tmp_path, 
         assert HOSTILE in _text(page, f"{drawer}-permission-shown")
         assert HOSTILE in _text(page, f"{drawer}-permission")
         wait_for(lambda: HOSTILE in _text(page, f"{drawer}-activity"), "the agent's words in the feed")
+        page.shot("hostile-feed")
         # The description and the ticket are markdown the server renders and cleans: the markup is
         # dropped, and what is left of it is text.
         for part in ("description", "ticket"):
@@ -368,11 +376,13 @@ def test_bead_text_never_runs_anywhere(board_at, seeded, posts, page, tmp_path, 
         posts.refuse("/act", HOSTILE)
         page("click", f"#{drawer}-action-stop")
         wait_for(lambda: _toasts(page), "the refusal's toast")
+        page.shot("refusal-toast")
         assert _toasts(page) == [HOSTILE]
         posts.allow("/act")
     with subtests.test("the dialogs"):
         page("click", f"#{drawer}-action-cancel")
         wait_for(lambda: _in_page(page, "confirm-cancel"), "the cancel dialog")
+        page.shot("cancel-dialog")
         assert title in _text(page, "confirm-cancel")
         page("click", "#confirm-cancel-keep")
         wait_for(lambda: not _in_page(page, "confirm-cancel"), "the cancel dialog to close")
@@ -387,10 +397,12 @@ def test_bead_text_never_runs_anywhere(board_at, seeded, posts, page, tmp_path, 
     with subtests.test("the list"):
         page("click", "#view-switch-list")
         wait_for(lambda: _in_page(page, f"row-{short}"), "the list row")
+        page.shot("list-row")
         assert title in _text(page, f"row-{short}")
     with subtests.test("the graph"):
         page("click", "#view-switch-graph")
         wait_for(lambda: _in_page(page, f"node-{short}"), "the graph node")
+        page.shot("graph-node")
         assert HOSTILE in _text(page, f"node-{short}") or HOSTILE in (_attr(page, f"node-{short}", "aria-label") or "")
     with subtests.test("the tab title"):
         assert "<" not in _js(page, "document.title") and _js(page, "document.title").endswith("Board")
@@ -415,6 +427,7 @@ def test_every_button_that_changes_something_says_what(board_at, seeded, subtest
             page("eval", f"window.__board.dispatch({{ type: 'openDrawer', uid: {json.dumps(view['uid'])} }}); 1")
             drawer = f"drawer-{view['short']}"
             wait_for(lambda drawer=drawer: _in_page(page, f"{drawer}-head"), f"the {state} drawer")
+            page.shot(f"drawer-{state}")
             buttons = _js(
                 page,
                 f"[...document.querySelectorAll('#{drawer} .action-button')].map((b) =>"
@@ -455,6 +468,7 @@ def test_comment_mode_presses_nothing(board_at, seeded, posts):
     page("press", "c")
     page("click", f"#card-{ready['short']}")
     wait_for(lambda: box_is_open(page), "the comment box for the card")
+    page.shot("comment-box")
     assert ready["id"] in about(page) or "card" in about(page).lower()
     page("press", "Escape")
     page("press", "c")
@@ -482,6 +496,7 @@ def test_holding_enter_merges_nothing(board_at, seeded, posts, gh):
     page("keyup", "Enter")
     # Whatever the presses opened is given its moment, then the dialog is read, if one is open.
     wait_for(lambda: not _js(page, "document.querySelector('#confirm-merge [aria-busy=true]') !== null"), "the dialog to settle")
+    page.shot("merge-dialog")
     assert posts.made("/merge") == [] and posts.made("/register") == [] and posts.made("/act") == []
     assert _windows(page) == [] and _merges(seed) == []
     assert _state_of(page, review["uid"]) == "in_review"
@@ -515,6 +530,7 @@ def test_a_refusal_shows_once_and_in_one_place(board_at, seeded, posts, gh, subt
         page("fill", f"#{drawer}-reply textarea", "Carry on with the parser")
         page("click", f"#{drawer}-reply .reply-send")
         wait_for(lambda: said in _text(page, f"{drawer}-reply"), "the reply's refusal")
+        page.shot("reply-refused")
         assert _times_shown(page, said) == 1 and _toasts(page) == []
         posts.allow("/reply")
     with subtests.test("a create"):
@@ -525,6 +541,7 @@ def test_a_refusal_shows_once_and_in_one_place(board_at, seeded, posts, gh, subt
         page("fill", "#new-task-title", "Refused work")
         page("click", "#new-task-create")
         wait_for(lambda: said in _text(page, "new-task-said"), "the create's refusal")
+        page.shot("create-refused")
         assert _times_shown(page, said) == 1 and _toasts(page) == []
         page("click", "#new-task-cancel")
         wait_for(lambda: not _in_page(page, "new-task-dialog"), "the dialog to close")
@@ -536,6 +553,7 @@ def test_a_refusal_shows_once_and_in_one_place(board_at, seeded, posts, gh, subt
         wait_for(lambda: _js(page, "document.querySelector('#attention-panel .attention-fix')?.checkVisibility() === true"), "a fix")
         page("click", "#attention-panel .attention-fix")
         wait_for(lambda: said in _text(page, "attention-panel"), "the fix's refusal")
+        page.shot("fix-refused")
         assert _times_shown(page, said) == 1 and _toasts(page) == []
         page("press", "Escape")
         posts.allow("/act")
@@ -552,6 +570,7 @@ def test_a_refusal_shows_once_and_in_one_place(board_at, seeded, posts, gh, subt
         assert _answer_window(page, address.rpartition("/")[2]) == 200
         _js(page, "window.opened.at(-1).close(); 1")
         wait_for(lambda: said in _text(page, "confirm-merge-said"), "the merge's refusal")
+        page.shot("merge-refused")
         assert _times_shown(page, said) == 1 and _toasts(page) == [] and _merges(seed) == []
         page("click", "#confirm-merge-keep")
     assert states() == before
@@ -582,6 +601,7 @@ def test_the_card_is_the_only_way_to_allow(board_at, seeded, posts, page, tmp_pa
     page("click", f"#card-{short}-action-answer")
     wait_for(lambda: _in_page(page, allow), "the permission card again")
     wait_for(lambda: _attr(page, allow, "aria-disabled") is None, "Allow once to take a press")
+    page.shot("permission-card")
     # Every key of the board, pressed where the drawer left the focus, Enter and Space among them.
     for key in ("Enter", " ", "a", "y", "j", "k", "ArrowDown", "ArrowUp", "1", "2", "3", "1", "n", "Escape", "?", "?", "/", "Escape"):
         page("press", key)
@@ -611,6 +631,7 @@ def test_links_out_cannot_reach_back(board_at, seeded):
     page("click", f"#{drawer}-description a")
     page("click", f"#{drawer}-fields a")
     opened = wait_for(lambda: len(_windows(page)) == 2 and _windows(page), "both links to open")
+    page.shot("links-opened")
     assert [w["address"] for w in opened] == ["https://example.com/design", view["pr"]["url"]]
     assert all(w["target"] == "_blank" and "noopener" in w["features"] for w in opened), opened
     assert page("get", "url")["url"] == address
@@ -638,6 +659,7 @@ def test_an_expired_passkey_merges_nothing(board_at, seeded, posts, gh):
     _js(page, "window.opened.at(-1).close(); 1")
     # The server's refusal, in the dialog: "Nothing merged: no passkey answered ...".
     wait_for(lambda: _text(page, "confirm-merge-said").startswith("Nothing merged"), "the dialog to say nothing merged")
+    page.shot("nothing-merged")
     assert _attr(page, "confirm-merge-said", "role") == "alert"
     assert _merges(seed) == [] and _state_of(page, review["uid"]) == "in_review"
 
@@ -655,6 +677,7 @@ def test_nothing_private_is_kept_in_the_address_or_storage(board_at, seeded, pos
     page("fill", f"#{drawer}-reply textarea", reply)
     page("click", f"#{drawer}-reply .reply-send")
     wait_for(lambda: posts.made("/reply"), "the reply to be sent")
+    page.shot("reply-sent")
     _open(page, needs["short"])
     page("click", "#group-switch-epic")
     page("fill", "#filter-input", "prune")

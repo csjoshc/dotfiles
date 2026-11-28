@@ -41,6 +41,7 @@ def edit_by_keys(page):
     tab_to(page, FIRST)
     page("press", "Enter")
     wait_for(lambda: focused(page)[0] == "av-edit-field", "the box to open with the keyboard in its field")
+    page.shot("box-open")
 
 
 def test_a_block_is_opened_edited_and_saved_by_keys_alone_and_nothing_is_asked_under_web(doc, page, on_disk, wait_for_rev):
@@ -54,6 +55,7 @@ def test_a_block_is_opened_edited_and_saved_by_keys_alone_and_nothing_is_asked_u
     wait_for(lambda: on_disk() == saved.encode(), "the save to reach the file")
     wait_for_rev()
     wait_for(lambda: seen(page) == {"notice": "Saved lines 6-7", "box": None}, "the box to close as saved")
+    page.shot("saved")
     wait_for(lambda: focused(page)[1] == FIRST, "the keyboard to come back to the saved block")
 
     asked = [request["url"] for request in page("network", "requests")["requests"]]
@@ -78,6 +80,7 @@ def test_esc_on_a_changed_box_asks_first_and_keys_alone_keep_editing_or_discard(
     # Esc asks, with the keyboard on Keep editing; Esc again keeps the text and goes back to the field.
     page("press", "Escape")
     wait_for(lambda: focused(page)[0] == "av-edit-keep", "the box to ask with the keyboard on Keep editing")
+    page.shot("discard-asked")
     page("press", "Escape")
     wait_for(lambda: focused(page)[0] == "av-edit-field", "the keyboard to go back to the field")
     assert page("get", "value", "#av-edit-field")["value"] == "new " + OLD

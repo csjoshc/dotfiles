@@ -67,6 +67,7 @@ def test_a_selection_inside_the_open_box_drafts_no_comment_and_one_outside_does(
     assert point, "the word Ship was not found in the paragraph of lines 6 and 7"
     click_at(page, point)
     wait_for(lambda: page("is", "visible", "#av-edit-box")["visible"], "the box to open")
+    page.shot("box-open")
 
     # Comment on: Edit turns off with it, and the open box stays.
     comment_mode(page)
@@ -91,6 +92,7 @@ def test_a_selection_inside_the_open_box_drafts_no_comment_and_one_outside_does(
     across = strong["y"] + strong["height"] / 2
     drag(page, (strong["x"], across), (strong["x"] + strong["width"], across))
     wait_for(lambda: box_is_open(page), "the comment box to open")
+    page.shot("comment-box")
     assert about(page) == "beta"
 
     # The box is still open, its text untouched.
@@ -104,6 +106,7 @@ def test_a_drag_from_the_box_head_into_the_doc_drafts_no_comment(doc, page):
     wait_for(lambda: page("get", "attr", "#av-edit", "aria-pressed")["value"] == "true", "Edit to turn on")
     page("click", ".av-doc p code")
     wait_for(lambda: page("is", "visible", "#av-edit-box")["visible"], "the box to open")
+    page.shot("box-open")
     comment_mode(page)
 
     # The drag starts on the words of the box's head and is let go on a word of the doc below the
@@ -117,6 +120,7 @@ def test_a_drag_from_the_box_head_into_the_doc_drafts_no_comment(doc, page):
     page("click", ".av-doc h1")
     drag(page, (strong["x"], strong["y"] + strong["height"] / 2), (strong["x"] + strong["width"], strong["y"] + strong["height"] / 2))
     wait_for(lambda: box_is_open(page), "the comment box to open")
+    page.shot("comment-box")
     assert about(page) == "beta"
 
 
@@ -140,6 +144,7 @@ def test_a_comment_drafted_while_a_save_is_on_its_way_stays_drafted_after_it_lan
     add_comment(page, "who reviews?")
     wait_for(lambda: len(drafts(page)) == 1, "the comment to be drafted")
     wait_for(lambda: len(page("eval", MARKS)["result"]) == 1, "the draft's mark to show")
+    page.shot("comment-drafted")
 
     # The save lands and the shell draws the doc again: the draft is still listed. (Its mark goes
     # with the old render, as it does at any draw of the doc: shell.js says so where it draws.)
@@ -147,6 +152,7 @@ def test_a_comment_drafted_while_a_save_is_on_its_way_stays_drafted_after_it_lan
     wait_for(lambda: on_disk() == plan(MINE, LAST).encode(), "the save to reach the file")
     wait_for_rev()
     wait_for(lambda: seen(page) == {"notice": "Saved lines 6-7", "box": None}, "the box to close as saved")
+    page.shot("saved")
     [listed] = drafts(page)
     assert '"beta"' in listed and "who reviews?" in listed
 
@@ -157,6 +163,7 @@ def draft_on_the_first_paragraph(page):
     comment_on(page, ".av-doc p code", "which step?")
     wait_for(lambda: len(drafts(page)) == 1, "the comment to be drafted")
     wait_for(lambda: len(page("eval", MARKS)["result"]) == 1, "the draft's mark to show")
+    page.shot("comment-drafted")
 
 
 def test_a_comment_on_a_block_stays_drafted_through_a_box_on_that_block_and_its_save(doc, page, on_disk, wait_for_rev):

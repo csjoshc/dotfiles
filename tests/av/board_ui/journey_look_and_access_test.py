@@ -155,6 +155,7 @@ def _board(board_at, fragment: str = "", theme: str = ""):
         page("set", "media", theme)
     page("set", "viewport", "1600", "900")
     wait_for(lambda: _js(page, "document.querySelector('.card, .list-row, .graph-node') !== null"), "the board to load")
+    page.shot("board-loaded")
     _js(page, HELPERS)
     if _attr(page, "col-done-fold", "aria-expanded") == "false":
         page("click", "#col-done-fold")
@@ -165,6 +166,7 @@ def _open(page, uid: str, short: str, part: str = "") -> str:
     _js(page, f"window.__board.dispatch({{ type: 'openDrawer', uid: {json.dumps(uid)}, part: {json.dumps(part or None)} }}); 1")
     drawer = f"drawer-{short}"
     wait_for(lambda: _in_page(page, f"{drawer}-head"), f"{drawer} to open")
+    page.shot("drawer-open")
     return drawer
 
 
@@ -186,6 +188,7 @@ def _refusal(page, uid: str, said: str) -> None:
     """A refusal as the board keeps one: the toast the server's words make."""
     _js(page, f"window.__board.dispatch({{ type: 'settled', uid: {json.dumps(uid)}, verb: 'stop', said: {json.dumps(said)}, done: false }}); 1")
     wait_for(lambda: _js(page, "document.querySelector('#toasts .toast') !== null"), "the toast")
+    page.shot("toast")
 
 
 def _nameless(page) -> list[str]:
@@ -212,9 +215,11 @@ def test_every_control_has_a_role_and_a_name(board_at, seeded, subtests):
     scanned("the header, the filter bar and the board")
     page("click", "#view-switch-list")
     wait_for(lambda: _js(page, "document.getElementById('list-table') !== null"), "the list")
+    page.shot("list-view")
     scanned("the list")
     page("click", "#view-switch-graph")
     wait_for(lambda: _js(page, "document.querySelector('.graph-node') !== null"), "the graph")
+    page.shot("graph-view")
     scanned("the graph")
     page("click", "#view-switch-board")
     drawer = _open(page, review["uid"], review["short"])
@@ -254,6 +259,7 @@ def test_the_page_has_landmarks_and_headings(board_at, seeded):
     with checks.test("a dialog is named and described by its effects"):
         page("click", f"#{drawer}-action-cancel")
         wait_for(lambda: _in_page(page, "confirm-cancel-effects"), "the cancel's effects")
+        page.shot("cancel-dialog")
         dialog = _js(page, "(() => { const d = document.getElementById('confirm-cancel');"
                            " return [d.getAttribute('role'), window.avName(d), window.avDescribed(d),"
                            " document.getElementById('confirm-cancel-effects').textContent]; })()")
@@ -337,6 +343,7 @@ def test_form_fields_have_labels(board_at, seeded, subtests):
     _close(page)
     page("click", "#header-new-task")
     wait_for(lambda: _in_page(page, "new-task-title"), "the new task dialog")
+    page.shot("new-task-dialog")
     with subtests.test("New task's fields"):
         for element in ("new-task-repo", "new-task-title", "new-task-details", "new-task-agent"):
             assert _js(page, f"window.avName(document.getElementById('{element}'))"), element
@@ -402,6 +409,7 @@ def test_selected_and_pressed_states_are_exposed(board_at, seeded, page, tmp_pat
     with checks.test("Done folded"):
         page("click", "#col-done-fold")
         wait_for(lambda: _attr(page, "col-done-fold", "aria-expanded") == "false", "Done to fold")
+        page.shot("done-folded")
     with checks.test("the view that is on"):
         assert _attr(page, "view-switch-board", "aria-pressed") == "true"
         assert _attr(page, "view-switch-list", "aria-pressed") == "false"
@@ -414,6 +422,7 @@ def test_selected_and_pressed_states_are_exposed(board_at, seeded, page, tmp_pat
     with checks.test("a selected card"):
         _js(page, f"window.__board.dispatch({{ type: 'select', uid: {json.dumps(ready['uid'])} }}); 1")
         wait_for(lambda: "selected" in _js(page, f"document.getElementById('card-{ready['short']}').className"), "the selection")
+        page.shot("card-selected")
         assert _attr(page, f"card-{ready['short']}", "aria-selected") == "true" or _attr(
             page, f"card-{ready['short']}", "aria-pressed"
         ) == "true"
@@ -421,6 +430,7 @@ def test_selected_and_pressed_states_are_exposed(board_at, seeded, page, tmp_pat
         assert _attr(page, "header-notify", "aria-pressed") == "true"
         page("click", "#header-notify")
         wait_for(lambda: _attr(page, "header-notify", "aria-pressed") == "false", "alerts off to be exposed")
+        page.shot("alerts-off")
     checks.held()
 
 
@@ -464,6 +474,7 @@ def _texts_reach_aa(board_at, seed, theme: str) -> list[str]:
     _refusal(page, working["uid"], "the tracker refused the stop")
     page("hover", "#header-theme")
     wait_for(lambda: _js(page, "document.querySelector('.tool-tip') !== null"), "the theme tool's tip")
+    page.shot("theme-tip")
     low = []
     for what, selector in TEXTS.items():
         ratio = _js(page, f"(() => {{ const el = document.querySelector({json.dumps(selector)}); return el ? window.avRatio(el) : -1; }})()")
@@ -522,6 +533,7 @@ def test_the_theme_changes_everything_at_once(board_at, seeded):
     top = _js(page, f"{scroller}.scrollTop")
     page("click", "#header-theme")
     wait_for(lambda: _js(page, "document.documentElement.dataset.avShown") == "light", "the light theme")
+    page.shot("light-theme")
     after = _js(page, paint)
     assert all(was != now for was, now in zip(before, after, strict=True)), (before, after)
     assert _js(page, f"{scroller}.scrollTop") == top
@@ -591,10 +603,12 @@ def test_the_two_theme_switches_agree(board_at):
         page("click", "#av-fold")
     page("click", "#av-theme")
     wait_for(lambda: shown() == "light", "the shell's toggle to turn the board light")
+    page.shot("shell-light")
     ground = _js(page, "getComputedStyle(document.querySelector('.card')).backgroundColor")
     # The header's tool reads the same theme: its press goes back to dark, not to light again.
     page("click", "#header-theme")
     wait_for(lambda: shown() == "dark", "the header's tool to turn the board dark")
+    page.shot("header-dark")
     assert _js(page, "getComputedStyle(document.querySelector('.card')).backgroundColor") != ground
 
 
@@ -605,6 +619,7 @@ def test_secondary_text_is_told_by_size_and_weight_in_light(board_at, seeded):
     drawer = _open(page, working["uid"], working["short"])
     wait_for(lambda: _js(page, f"document.querySelector('#{drawer}-activity .feed-time') !== null"), "the feed")
     wait_for(lambda: _js(page, f"document.querySelector('#{drawer}-fields .drawer-field dt') !== null"), "the fields")
+    page.shot("drawer-fields")
     pairs = {
         "a lane's muted note": (".lane-meta", ".lane-open"),
         "a field's label": (f"#{drawer}-fields dt", f"#{drawer}-fields dd"),

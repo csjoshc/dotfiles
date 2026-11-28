@@ -234,6 +234,7 @@ def _board(board_at):
     page, _ = board_at()
     page("set", "viewport", "1600", "900")
     fold = wait_for(lambda: _js(page, "document.querySelector('.col-fold')?.id ?? ''"), "the board to load")
+    page.shot("board-loaded")
     page("click", f"#{fold}")
     wait_for(
         lambda: _js(page, f"document.getElementById({json.dumps(fold)})?.getAttribute('aria-expanded')") == "true",
@@ -249,6 +250,7 @@ def _open(page, short: str) -> str:
     drawer = f"drawer-{short}"
     wait_for(lambda: _in_page(page, f"{drawer}-actions"), f"{drawer} to open")
     _leave(page, short)
+    page.shot("drawer-open")
     return drawer
 
 
@@ -366,6 +368,7 @@ def test_two_tasks_cross_the_board_together(board_at, seeded, posts, page, monke
         wait_for(lambda: _in_page(page, f"{drawer_a}-action-terminal"), "Copy attach command to be offered")
         page("click", f"#{drawer_a}-action-terminal")
         wait_for(lambda: _chip(page, drawer_a) == "Handed to a terminal", "the hand-off to show")
+        page.shot("handed-to-terminal")
         _moves(page, view_a["short"], "working", "stopped")
         assert _card(page, view_b["short"]) == ("working", "working")  # the plan is undisturbed
         run = repo.tracker.bd.beads[bead_a]["metadata"]
@@ -378,6 +381,7 @@ def test_two_tasks_cross_the_board_together(board_at, seeded, posts, page, monke
         # that as Needs you.
         _moves(page, view_a["short"], "needs_you", "needs_you")
         wait_for(lambda: _chip(page, drawer_a) == "Needs you", "the chip to read Needs you")
+        page.shot("needs-you")
         assert _card(page, view_b["short"]) == ("working", "working")
         assert posts_seen.verbs()[-1] == "resume"
 
@@ -389,6 +393,7 @@ def test_two_tasks_cross_the_board_together(board_at, seeded, posts, page, monke
         _moves(page, view_a["short"], "in_review", "in_review")
         link = f"document.querySelector('#{drawer_a}-fields a')"
         wait_for(lambda: _js(page, f"{link}?.href ?? ''") == PULL["url"], "the drawer to link the pull request")
+        page.shot("pull-linked")
         wait_for(
             lambda: _offers(page, drawer_a)[:1] == ["Merge"] and _filled(page, drawer_a) == ["Merge"],
             "the bar to offer Merge filled",
@@ -413,6 +418,7 @@ def test_two_tasks_cross_the_board_together(board_at, seeded, posts, page, monke
         )
         _watched(repo)
         wait_for(lambda: "reviewing" in _chip(page, drawer_a).lower(), "the chip to say reviewing")
+        page.shot("reviewing")
         # The turn ends: the reviewer is ended and the task's agent is told to fix its findings.
         reviewer.release()
         wait_for(
@@ -424,6 +430,7 @@ def test_two_tasks_cross_the_board_together(board_at, seeded, posts, page, monke
 
     with subtests.test("it is merged"):
         wait_for(lambda: _in_page(page, f"{drawer_a}-action-merge"), "Merge to be offered")
+        page.shot("merge-offered")
         page("click", f"#{drawer_a}-action-merge")
         _read(page, "confirm-merge-go")
         page("click", "#confirm-merge-go")

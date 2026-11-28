@@ -70,8 +70,9 @@ def built(web_dist, monkeypatch):
 @pytest.fixture()
 def riddle(built, av_server, show, page, tmp_path):
     """A riddle note on a server of this checkout, and the test's browser. `open(width, height)` loads its
-    page and waits for the layout; `js(expression)` answers what the page evaluates; `say`, `reply`, `none`
-    and `resolve` are the agent's acts through the API; `stored()` is the thoughts file's data."""
+    page (with no size, at `page.viewport`'s) and waits for the layout; `js(expression)` answers what
+    the page evaluates; `say`, `reply`, `none` and `resolve` are the agent's acts through the API;
+    `stored()` is the thoughts file's data."""
     note = tmp_path / "search.md"
     note.write_text(NOTE)
     kept = note.with_name("search.md.riddle.json")
@@ -83,9 +84,9 @@ def riddle(built, av_server, show, page, tmp_path):
     def js(expression):
         return page("eval", expression)["result"]
 
-    def open_(width=1280, height=900):
+    def open_(width: int = 0, height: int = 0) -> str:
         made.url = show(note)
-        page("set", "viewport", str(width), str(height))
+        page("set", "viewport", *((str(width), str(height)) if width else page.viewport(1280, 900)))
         page("open", made.url)
         wait_for(lambda: js('!!document.querySelector("#rd-root")'), "the riddle layout to start")
         return made.url

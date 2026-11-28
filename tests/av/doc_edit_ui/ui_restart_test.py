@@ -40,6 +40,7 @@ def reloaded(page, act):
 def box_back(page):
     """Wait for the box to stand in the page again, after a load of the page."""
     wait_for(lambda: page("get", "count", "#av-edit-box")["count"] == 1, "the box to come back")
+    page.shot("box-back")
     wait_for(lambda: page("is", "visible", "#av-edit-box")["visible"], "the box to show")
 
 
@@ -61,6 +62,7 @@ def test_a_server_restart_brings_back_the_box_with_my_text_and_a_save_after_it_l
     page("click", "#av-edit-save")
     wait_for(lambda: on_disk() == plan(MINE, LAST).encode(), "the save to reach the file")
     wait_for(lambda: seen(page) == {"notice": "Saved lines 6-7", "box": None}, "the box to close as saved")
+    page.shot("saved")
 
 
 def test_lines_an_agent_changed_while_the_server_was_down_are_shown_beside_my_text_when_it_returns(
@@ -79,6 +81,7 @@ def test_lines_an_agent_changed_while_the_server_was_down_are_shown_beside_my_te
 
     # The box holds my text, shows the agent's beside it and waits for my choice; nothing was written.
     wait_for(lambda: box(page).get("disk") == THEIRS, "the box to show the text on disk")
+    page.shot("both-texts")
     assert seen(page) == {
         "notice": None,
         "box": {
@@ -97,6 +100,7 @@ def test_lines_an_agent_changed_while_the_server_was_down_are_shown_beside_my_te
     page("click", "#av-edit-replace")
     wait_for(lambda: on_disk() == plan(MINE, LAST).encode(), "my text to reach the file")
     wait_for(lambda: seen(page) == {"notice": "Saved lines 6-7", "box": None}, "the box to close as saved")
+    page.shot("saved")
 
 
 def test_a_save_that_met_no_server_keeps_my_text_and_lands_when_tried_again_after_it_returns(
@@ -109,6 +113,7 @@ def test_a_save_that_met_no_server_keeps_my_text_and_lands_when_tried_again_afte
     av_server.stop()
     page("click", "#av-edit-save")
     wait_for(lambda: box(page).get("said") == NO_ANSWER, "the box to say the server did not answer")
+    page.shot("no-answer")
     assert box(page)["mine"] == MINE
     assert box(page)["choices"] == {"av-edit-retry": "Try again"}
     assert on_disk() == written
@@ -124,6 +129,7 @@ def test_a_save_that_met_no_server_keeps_my_text_and_lands_when_tried_again_afte
     page("click", "#av-edit-retry")
     wait_for(lambda: on_disk() == plan(MINE, LAST).encode(), "the save to reach the file")
     wait_for(lambda: seen(page) == {"notice": "Saved lines 6-7", "box": None}, "the box to close as saved")
+    page.shot("saved")
 
 
 # Drops the answer of the next save once the server has given it: the page hears no answer, as when
@@ -160,6 +166,7 @@ def test_a_save_whose_answer_was_lost_is_tried_again_as_the_same_save_and_writes
 
     page("click", "#av-edit-save")
     wait_for(lambda: box(page).get("said") == NO_ANSWER, "the box to say the server did not answer")
+    page.shot("no-answer")
     saved = plan(MINE, LAST).encode()
     assert on_disk() == saved
     landed = doc.stat().st_mtime_ns
@@ -167,6 +174,7 @@ def test_a_save_whose_answer_was_lost_is_tried_again_as_the_same_save_and_writes
     # Try again sends the same save, the server knows it landed, and nothing is written again.
     page("click", "#av-edit-retry")
     wait_for(lambda: seen(page) == {"notice": "Saved lines 6-7", "box": None}, "the box to close as saved")
+    page.shot("saved")
     first, second = page("eval", "window.posts")["result"]
     assert json.loads(first) == json.loads(second)
     assert on_disk() == saved

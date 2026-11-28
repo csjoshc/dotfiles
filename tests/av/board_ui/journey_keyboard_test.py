@@ -114,6 +114,7 @@ def _board_up(page) -> None:
     """The board's own DOM drawn before the first press: a press while the page still loads reaches
     nothing and the focus may never enter it."""
     wait_for(lambda: _in_page(page, "filter-input"), "the board")
+    page.shot("board-loaded")
 
 
 def _back_to(page, element_id: str, limit: int = 150) -> None:
@@ -192,6 +193,7 @@ def test_a_task_is_started_with_tab_and_enter_alone(board_at, seeded, subtests):
     with subtests.test("the summary's button is one Tab away"):
         assert _focus_id(page, card)
         wait_for(lambda: _in_page(page, f"summary-{view['short']}"), "the summary")
+        page.shot("card-summary")
         stop = _press(page, "Tab")
         assert stop == f"{card}-action-{view['primary']}", stop
         assert _ring(page), "the summary's button shows no focus ring"
@@ -201,6 +203,7 @@ def test_a_task_is_started_with_tab_and_enter_alone(board_at, seeded, subtests):
         page("press", "Enter")
         drawer = f"drawer-{view['short']}"
         wait_for(lambda: _in_page(page, drawer), "the drawer")
+        page.shot("drawer-open")
         assert _js(page, "document.querySelector('.drawer')?.contains(document.activeElement)"), _focused(page)
 
     with subtests.test("the action is pressed with Enter"):
@@ -249,6 +252,7 @@ def test_tab_stays_inside_each_modal(board_at, seeded, gh):
     _tab_to(page, "header-new-task")
     page("press", "Enter")
     wait_for(lambda: _in_page(page, "new-task-dialog"), "the New task dialog")
+    page.shot("new-task-dialog")
     wait_for(
         lambda: _js(page, "document.querySelectorAll('#new-task-agent option').length > 0"),
         "the repo's plan in the dialog",
@@ -263,11 +267,13 @@ def test_tab_stays_inside_each_modal(board_at, seeded, gh):
     page("press", "Enter")
     drawer = f"drawer-{working['short']}"
     wait_for(lambda: _in_page(page, drawer), "the drawer")
+    page.shot("drawer-open")
     _tab_to(page, f"{drawer}-action-cancel")
     page("press", "Enter")
     wait_for(lambda: _in_page(page, "confirm-cancel"), "the Cancel dialog")
     # Its effects list lands after the popup does — the walk waits for it as the plan does.
     wait_for(lambda: _in_page(page, "confirm-cancel-effects"), "what a cancel will do")
+    page.shot("cancel-dialog")
     traps("confirm-cancel")
     page("press", "Escape")
     wait_for(lambda: not _in_page(page, "confirm-cancel"), "the dialog to close")
@@ -286,10 +292,12 @@ def test_tab_stays_inside_each_modal(board_at, seeded, gh):
     page("press", "Enter")
     drawer = f"drawer-{review['short']}"
     wait_for(lambda: _in_page(page, drawer), "the drawer")
+    page.shot("drawer-open")
     _tab_to(page, f"{drawer}-action-merge")
     page("press", "Enter")
     wait_for(lambda: _in_page(page, "confirm-merge"), "the Merge dialog")
     wait_for(lambda: _in_page(page, "confirm-merge-pull"), "the pull request in the dialog")
+    page.shot("merge-dialog")
     traps("confirm-merge")
     page("press", "Escape")
     wait_for(lambda: not _in_page(page, "confirm-merge"), "the dialog to close")
@@ -305,6 +313,7 @@ def test_each_overlay_returns_focus_to_its_opener(board_at, seeded):
     _tab_to(page, "header-attention")
     page("press", "Enter")
     wait_for(lambda: _in_page(page, "attention-panel"), "the attention panel")
+    page.shot("attention-panel")
     page("press", "Escape")
     wait_for(lambda: not _in_page(page, "attention-panel"), "the panel to close")
     assert _focus_id(page, "header-attention"), _focused(page)
@@ -314,6 +323,7 @@ def test_each_overlay_returns_focus_to_its_opener(board_at, seeded):
     _tab_to(page, "header-help")
     page("press", "Enter")
     wait_for(lambda: _in_page(page, "help-overlay"), "the help overlay")
+    page.shot("help-overlay")
     page("press", "Escape")
     wait_for(lambda: not _in_page(page, "help-overlay"), "the overlay to close")
     assert _focus_id(page, "header-help"), _focused(page)
@@ -343,9 +353,11 @@ def test_tooltips_show_on_focus(board_at, seeded):
     page("press", "Enter")
     drawer = f"drawer-{view['short']}"
     wait_for(lambda: _in_page(page, drawer), "the drawer")
+    page.shot("drawer-open")
     button = f"{drawer}-action-cancel"
     _tab_to(page, button)
     wait_for(lambda: _in_page(page, f"{button}-tip"), "the button's tip")
+    page.shot("button-tip")
     page("press", "Escape")
     wait_for(lambda: not _in_page(page, f"{button}-tip"), "the tip to hide")
     assert _in_page(page, drawer), "Esc closed the drawer"
@@ -368,6 +380,7 @@ def test_a_filter_is_chosen_with_keys(board_at, seeded):
     _tab_to(page, "filter-repo")
     page("press", "Enter")
     wait_for(menu_up, "the repo menu")
+    page.shot("repo-menu")
     page("press", "ArrowDown")
     page("press", "Enter")
     wait_for(lambda: _state(page, "state.filters.repo") == repo.key, "the repo filter")
@@ -398,6 +411,7 @@ def test_the_list_and_graph_open_a_task_with_enter(board_at, seeded):
         _tab_to(page, element)
         page("press", "Enter")
         wait_for(lambda: _in_page(page, drawer), "the drawer")
+        page.shot("drawer-open")
         page("press", "Escape")
         wait_for(lambda: not _in_page(page, drawer), "the drawer to close")
         assert _focus_id(page, element), _focused(page)
@@ -407,12 +421,14 @@ def test_the_list_and_graph_open_a_task_with_enter(board_at, seeded):
     page("press", "Enter")
     row = f"row-{view['short']}"
     wait_for(lambda: _in_page(page, row), "the list")
+    page.shot("list-view")
     opens_and_returns(row)
 
     _tab_to(page, "view-switch-graph")
     page("press", "Enter")
     node = f"node-{view['short']}"
     wait_for(lambda: _in_page(page, node), "the graph")
+    page.shot("graph-view")
     opens_and_returns(node)
 
 
@@ -426,12 +442,15 @@ def test_a_permission_is_answered_with_keys(board_at, seeded):
 
     _tab_to(page, card)
     wait_for(lambda: _in_page(page, f"summary-{view['short']}"), "the summary")
+    page.shot("card-summary")
     assert view["primary"] == "answer", view
     _tab_to(page, f"{card}-action-answer")
     page("press", "Enter")
     wait_for(lambda: _in_page(page, drawer), "the drawer")
+    page.shot("drawer-open")
     allow = f"{drawer}-action-allow"
     wait_for(lambda: _in_page(page, allow), "Allow once")
+    page.shot("permission-card")
     time.sleep(GUARD + 0.2)
     _tab_to(page, allow)
     page("press", "Enter")
@@ -457,6 +476,7 @@ def test_nothing_traps_the_keyboard(board_at, seeded):
     _tab_to(page, card)
     page("press", "Enter")
     wait_for(lambda: _in_page(page, drawer), "the drawer")
+    page.shot("drawer-open")
 
     # From the page's own top, Tab all the way round: the focus passes the drawer's controls,
     # comes round to the first stop, and never rests twice on one place. A BODY read is the
@@ -485,6 +505,7 @@ def test_done_unfolds_with_the_keyboard(board_at, seeded):
     assert _attr(page, "col-done-fold", "aria-expanded") == "false"
     page("press", "Enter")
     wait_for(lambda: _attr(page, "col-done-fold", "aria-expanded") == "true", "Done unfolded")
+    page.shot("done-unfolded")
     wait_for(lambda: _in_page(page, f"card-{done['short']}"), "Done's card")
     page("press", "Enter")
     wait_for(lambda: _attr(page, "col-done-fold", "aria-expanded") == "false", "Done folded again")

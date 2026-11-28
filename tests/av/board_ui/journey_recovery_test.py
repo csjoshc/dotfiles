@@ -74,6 +74,7 @@ def _board(board_at, fragment: str = ""):
     page, seed = board_at(fragment)
     page("set", "viewport", "1600", "900")
     fold = wait_for(lambda: _js(page, "document.querySelector('.col-fold')?.id ?? ''"), "the board to load")
+    page.shot("board-loaded")
     page("click", f"#{fold}")
     wait_for(lambda: _js(page, f"document.getElementById({json.dumps(fold)})?.getAttribute('aria-expanded')") == "true", "Done to unfold")
     return page, seed
@@ -86,6 +87,7 @@ def _open(page, short: str) -> str:
     page("click", f"#card-{short}")
     drawer = f"drawer-{short}"
     wait_for(lambda: _in_page(page, f"{drawer}-actions"), f"{drawer} to open")
+    page.shot("drawer-open")
     return drawer
 
 
@@ -151,6 +153,7 @@ def test_a_restart_is_ridden_out(board_at, listeners, streams, subtests):
     _down(listeners, streams)
     with subtests.test("says it is reconnecting"):
         wait_for(lambda: _conn(page), "the page to say it is reconnecting", 15)
+        page.shot("reconnecting")
         # What it showed stays: the cards, the drawer and the typed text.
         assert _card(page, shown["short"]) is not None and _in_page(page, drawer)
         assert page("get", "value", area)["value"] == typed
@@ -165,6 +168,7 @@ def test_a_restart_is_ridden_out(board_at, listeners, streams, subtests):
     with subtests.test("catches up"):
         wait_for(lambda: title in _text(page, f"card-{shown['short']}"), "the change to arrive", 40)
         wait_for(lambda: not _conn(page), "the page to say it is back")
+        page.shot("reconnected")
         assert _js(page, "window.avStayed") == "yes"
 
     with subtests.test("the drawer is whole again"):
@@ -187,6 +191,7 @@ def test_a_press_while_the_server_is_down_fails_out_loud(board_at, listeners, st
     wait_for(lambda: _conn(page), "the page to see the server away", 15)
     page("click", f"#{start_button}")
     wait_for(lambda: _toasts(page), "a toast for the press that could not reach the server")
+    page.shot("press-failed")
     assert any("reach" in said.lower() or "server" in said.lower() for said in _toasts(page))
     assert _card(page, short) == ("todo", "ready")
 
@@ -194,6 +199,7 @@ def test_a_press_while_the_server_is_down_fails_out_loud(board_at, listeners, st
     _up(listeners)
     page("click", f"#{start_button}")
     wait_for(lambda: _card(page, short) != ("todo", "ready"), "the second press to start the task", 40)
+    page.shot("task-started")
 
 
 def test_a_task_removed_during_the_outage_is_gone_after(board_at, listeners, streams):
@@ -207,6 +213,7 @@ def test_a_task_removed_during_the_outage_is_gone_after(board_at, listeners, str
     board.refresh(north.project)
     _up(listeners)
     wait_for(lambda: _card(page, gone["short"]) is None, "the card to go", 40)
+    page.shot("card-gone")
     # The drawer has closed, or it says the task is not on the board.
     left = _js(
         page,
@@ -253,6 +260,7 @@ def test_a_request_made_during_the_outage_still_alerts(board_at, listeners, stre
     _up(listeners)
     wait_for(lambda: _badge(page) != count_before, "the count to follow the request made away", 40)
     wait_for(lambda: _js(page, "(window.__notifications ?? []).length") > 0, "the notification")
+    page.shot("notification")
     assert asking["uid"] in _js(page, "(window.__notifications ?? []).map((n) => n.tag)")
 
 
@@ -263,6 +271,7 @@ def test_offline_then_online(board_at):
 
     page("set", "offline", "on")
     wait_for(lambda: _conn(page), "the page to say it lost the connection", 15)
+    page.shot("offline")
 
     # A change made while it is offline is what it catches up with.
     north = seed.repos[0]
@@ -273,6 +282,7 @@ def test_offline_then_online(board_at):
 
     page("set", "offline", "off")
     wait_for(lambda: title in _text(page, f"card-{ready['short']}"), "the board to catch up", 40)
+    page.shot("caught-up")
     assert _js(page, "window.avStayed") == "yes"  # no reload
 
 
@@ -300,6 +310,7 @@ def test_two_tabs_stay_in_step(board_at, page, tmp_path, subtests):
     page("tab", "new", url)
     wait_for(lambda: _js(page, "!!window.__board"), "the second tab to load")
     wait_for(lambda: _there(page, f"card-{ready['short']}"), "the second tab's cards")
+    page.shot("second-tab")
     page("tab", "t1")
 
     with subtests.test("a press in one shows in the other"):
@@ -335,6 +346,7 @@ def test_two_tabs_stay_in_step(board_at, page, tmp_path, subtests):
         # The task is already cancelled: the first tab's second confirm is refused in words,
         # and nothing ran twice.
         said = wait_for(lambda: _text(page, "confirm-cancel-said"), "the refusal to show")
+        page.shot("refusal")
         assert said
 
     with subtests.test("one alert"):

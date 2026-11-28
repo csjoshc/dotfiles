@@ -328,6 +328,7 @@ def _board(board_at, fragment: str = ""):
     page, _ = board_at(fragment)
     page("set", "viewport", "1600", "900")
     fold = wait_for(lambda: _js(page, "document.querySelector('.col-fold')?.id ?? ''"), "the board to load")
+    page.shot("board-loaded")
     page("click", f"#{fold}")
     wait_for(lambda: _attr(page, fold, "aria-expanded") == "true", "Done to unfold")
     return page
@@ -341,6 +342,7 @@ def _open(page, short: str) -> str:
     drawer = f"drawer-{short}"
     wait_for(lambda: _in_page(page, f"{drawer}-actions"), f"{drawer} to open")
     _leave(page, short)
+    page.shot("drawer-open")
     return drawer
 
 
@@ -477,11 +479,13 @@ def _starts(life) -> None:
     # Its agent is slow to open a session: the board's next look shows the task Starting.
     _watched(life.repo)
     wait_for(lambda: _chip(page, drawer) == "Starting", "the chip to read Starting")
+    page.shot("starting")
     _lands(life, "working", "starting")
     life.session.set()
     wait_for(lambda: _chip(page, drawer) == "Working", "the chip to read Working")
     _lands(life, "working", "working")
     wait_for(lambda: {"Reply", "Stop"} <= set(_offers(page, drawer)), "the bar to offer Reply and Stop")
+    page.shot("working")
     assert [(body["verb"], body["harness"]) for body in life.posts.made("/act")] == [("start", "codex")]
     assert life.repo.tracker.bd.beads[life.bead]["status"] == "in_progress"
     assert life.fake.prompts()[0].startswith(f"Task {life.bead}: {TITLE}")
@@ -492,6 +496,7 @@ def _shows_its_tool_call(life) -> None:
     life.gates["runs a command"].set()
     _hover(page, life.short)
     wait_for(lambda: (_summary(page, life.short) or {}).get("line") == "Running a command", "the summary's line")
+    page.shot("card-summary")
     _leave(page, life.short)
     _in_feed(page, life.drawer, "tool", f"execute · {COMMAND} · in progress")
     assert len(_lines(page, life.drawer, "tool")) == 1
@@ -507,6 +512,7 @@ def _asks_a_permission(life) -> None:
     wait_for(lambda: _badge(page) == "1", "the header's count to read 1")
     assert _js(page, "document.title") == "(1) Board"
     wait_for(lambda: _in_page(page, f"{drawer}-action-allow"), "the permission card in the open drawer")
+    page.shot("permission-card")
     assert _in_view(page, f"{drawer}-permission-shown") and _in_view(page, f"{drawer}-action-allow")
     assert ASKED in _text(page, f"{drawer}-permission-shown")
     assert [words for words, _ in _buttons(page, f"#{drawer}-permission")] == ["Allow once", "Deny"]
@@ -521,6 +527,7 @@ def _is_allowed_once(life) -> None:
     page("click", f"#{drawer}-action-allow")
     _lands(life, "working", "working")
     wait_for(lambda: not _in_page(page, f"{drawer}-permission-shown"), "the permission card to go")
+    page.shot("permission-answered")
     assert not _in_page(page, f"{drawer}-action-allow") and not _in_page(page, f"{drawer}-action-deny")
     wait_for(lambda: _badge(page) == "", "the header's count to go")
     assert _js(page, "document.title") == "Board"
@@ -564,6 +571,7 @@ def _opens_a_pull_request(life) -> None:
     _lands(life, "in_review", "in_review")
     link = f"document.querySelector('#{drawer}-fields a')"
     wait_for(lambda: _js(page, f"{link}?.href ?? ''") == PULL["url"], "the drawer to link the pull request")
+    page.shot("pull-linked")
     assert _js(page, f"{link}.textContent") == f"#{PULL['number']}"
     assert _chip(page, drawer) == "In review"
     assert _offers(page, drawer)[0] == "Merge" and _filled(page, drawer) == ["Merge"]
@@ -659,6 +667,7 @@ def test_stop_then_resume(board_at, seeded, posts):
     page("click", f"#{drawer}-action-stop")
     _moves(page, short, "needs_you", "stopped")
     wait_for(lambda: _chip(page, drawer) == "Stopped", "the chip to read Stopped")
+    page.shot("stopped")
     assert _counts(page)["needs_you"] == waiting + 1
     assert _offers(page, drawer)[0] == "Resume" and _filled(page, drawer) == ["Resume"]
     shown = _hover(page, short)
@@ -690,12 +699,14 @@ def test_a_failed_start_then_try_again(board_at, seeded, posts):
     page("click", f"#{drawer}-action-start")
     _moves(page, short, "needs_you", "failed")
     wait_for(lambda: _chip(page, drawer) == f"Failed: {cause}", "the chip to give the cause")
+    page.shot("failed")
     shown = _hover(page, short)
     _leave(page, short)
     assert (shown["line"], shown["verb"], shown["words"]) == (cause, "try_again", "Try again")
     assert _offers(page, drawer)[0] == "Try again" and _filled(page, drawer) == ["Try again"]
     # The press that started nothing says so once, in the server's words, until it is closed.
     [said] = wait_for(lambda: _toasts(page), "the refused start to say why")
+    page.shot("refusal-toast")
     assert said.startswith(f"codex did not start: {cause}")
     page("click", "#toasts .toast-close")
     wait_for(lambda: not _toasts(page), "the closed toast to go")
@@ -739,6 +750,7 @@ def test_cancel_then_reopen(board_at, seeded, posts):
     page("click", f"#{drawer}-action-reopen")
     _moves(page, short, "needs_you", "stopped")
     wait_for(lambda: _chip(page, drawer) == "Stopped", "the chip to read Stopped")
+    page.shot("stopped")
     assert _offers(page, drawer)[0] == "Resume"
     assert posts.verbs() == ["cancel", "reopen"] and posts.routes() == {"/cancel-plan": 1, "/act": 2}
     assert repo.tracker.bd.beads[bead]["status"] != "closed"
@@ -767,6 +779,7 @@ def test_a_merged_prerequisite_frees_its_dependent(board_at, seeded, posts, monk
 
     _merge(page, drawer)
     wait_for(lambda: (_attr(page, card, "aria-label") or "").endswith("— Ready"), "the dependent to turn Ready")
+    page.shot("dependent-ready")
     _close_dialog(page, "merge", f"Merged pull request #{needed['pr']['number']}")
     shown = _hover(page, dependent["short"])
     assert (shown["label"], shown["verb"], shown["words"]) == ("Ready", "start", "Start")
@@ -804,6 +817,7 @@ def test_epic_progress_moves_as_a_child_finishes(board_at, seeded):
     lane = f"lane-{_view(epic)['short']}"
     page, _ = board_at("group=epic")
     wait_for(lambda: "3/5 done" in _text(page, f"{lane}-head"), "the lane's head to read 3 of 5")
+    page.shot("epic-3-of-5")
     _js(page, "window.avStayed = 'yes'")
     before = _progress(page, lane)
     assert (before["title"], before["value"], before["styled"]) == ("3 of 5 done", "60", "60%")
@@ -815,4 +829,5 @@ def test_epic_progress_moves_as_a_child_finishes(board_at, seeded):
     after = _progress(page, lane)
     assert (after["title"], after["value"], after["styled"]) == ("4 of 5 done", "80", "80%")
     wait_for(lambda: _progress(page, lane)["drawn"] > before["drawn"] > 0, "the bar to be wider")
+    page.shot("epic-4-of-5")
     assert _js(page, "window.avStayed") == "yes"

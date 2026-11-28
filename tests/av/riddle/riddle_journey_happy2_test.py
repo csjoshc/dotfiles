@@ -46,6 +46,7 @@ def test_a_dismissed_thought_comes_back_by_undo_and_after_a_reload_by_restore_fr
     listed = '(document.querySelector("#rd-margin details summary")?.textContent ?? null)'
     owner.start(riddle)
     riddle.wait(f"{CARDS} === 2", "the two cards")
+    riddle.page.shot("two-cards")
 
     owner.press(riddle, "Dismiss", owner.card_at(one))
     riddle.wait(f"{CARDS} === 1", "the card to go")
@@ -62,9 +63,11 @@ def test_a_dismissed_thought_comes_back_by_undo_and_after_a_reload_by_restore_fr
     riddle.page("reload")
     owner.settle(riddle)
     riddle.wait(f"{CARDS} === 1 && {listed} === '1 dismissed'", "the page as it was left")
+    riddle.page.shot("one-dismissed")
     assert riddle.js(status) == "" and [shown["id"] for shown in owner.cards(riddle)] == [other]
     riddle.page("click", "#rd-margin details summary")
     riddle.wait('document.querySelector("#rd-margin details").open', "the list to open")
+    riddle.page.shot("dismissed-list")
     assert riddle.js('[...document.querySelectorAll("#rd-margin details li span")].map((item) => item.textContent)') == [f"About “{BINARY}”"]
     owner.press(riddle, "Restore")
     riddle.wait(f"{CARDS} === 2", "the card to come back")
@@ -84,9 +87,11 @@ def test_an_export_after_a_conversation_holds_the_note_the_quote_and_each_line_b
 
     riddle.page("find", "role", "button", "click", "--name", "Export", "--exact")
     riddle.wait('document.querySelectorAll("[role=menu] [role=menuitem]").length === 4', "the export menu")
+    riddle.page.shot("export-menu")
     download = riddle.js('[...document.querySelectorAll("[role=menu] a[download]")].map((link) => link.href).find((href) => href.endsWith("thoughts=1"))')
     riddle.page("find", "role", "menuitem", "click", "--name", "Copy as Markdown, with thoughts", "--exact")
     riddle.wait('document.querySelector("#rd-bar [role=status]").textContent === "Copied."', "the bar to say it was copied")
+    riddle.page.shot("copied")
     copied = clipboard_text(riddle.page)
     # The note as it is on disk, a rule, then the quote and each line by who spoke. A mark in a message's
     # text is written out as the character it is, so nothing of it is markup where the export is pasted.
@@ -111,6 +116,7 @@ def test_the_keyboard_alone_asks_on_a_passage_sends_and_resolves_the_new_card(ri
     riddle.page("press", "ArrowDown")
     riddle.page("press", "ArrowDown")
     wait_for(lambda: owner.passage(riddle, P50, outlined), "the outline around the paragraph the arrows reached")
+    riddle.page.shot("paragraph-outlined")
     riddle.page("press", "Enter")
     riddle.wait(f'{FOCUSED} === "Riddle this"', "the menu's first call")
     riddle.page("press", "ArrowRight")
@@ -121,6 +127,7 @@ def test_the_keyboard_alone_asks_on_a_passage_sends_and_resolves_the_new_card(ri
     riddle.page("keyboard", "type", question)
     riddle.page("press", "Control+Enter")
     riddle.wait(f"{CARDS} === 1", "the card of the question")
+    riddle.page.shot("question-card")
     [waiting] = owner.cards(riddle)
     assert (waiting["about"], waiting["states"], waiting["lines"]) == (f"About “{paragraph[:80]}…”", [WAITING], [f"You: {question}"])
     # The file keeps the block's words from their first letter to their last, so without its full stop.
@@ -135,6 +142,7 @@ def test_the_keyboard_alone_asks_on_a_passage_sends_and_resolves_the_new_card(ri
     assert (folded["states"], folded["buttons"]) == ([WAITING, "Resolved"], ["Reopen", "Show"])
     assert owner.state(riddle, waiting["id"]) == "resolved"
     riddle.wait(f'{FOCUSED} === "Reopen"', "the keyboard still on the button it pressed")
+    riddle.page.shot("reopen-focused")
 
 
 def test_two_browsers_on_one_note_each_show_what_the_other_sends_hears_and_presses(riddle, short_dir):
@@ -184,6 +192,7 @@ def test_a_reload_brings_back_drafts_and_typed_text_and_a_turn_whose_answer_was_
     owner.settle(riddle)
     assert owner.drafts(riddle) == rows and owner.typed(riddle) == typing
     riddle.wait("scrollY === 600", "the owner's place in the note")
+    riddle.page.shot("place-kept")
     assert owner.cards(riddle) == [] and not riddle.kept.exists(), "nothing was filed by drafting or by the reload"
 
     # Send, and the page is loaded again before the turn's answer reaches it: the server has filed the turn,
@@ -197,6 +206,7 @@ def test_a_reload_brings_back_drafts_and_typed_text_and_a_turn_whose_answer_was_
     riddle.page("reload")
     owner.settle(riddle)
     riddle.wait(f"{CARDS} === 3", "the three cards that wait")
+    riddle.page.shot("three-waiting")
     # No draft is listed again, so nothing can be sent twice; each message is in the file and the thread once.
     assert owner.drafts(riddle) == [] and owner.typed(riddle) == ""
     assert riddle.js(f"document.querySelector({SEND!r}).textContent") == "Send"
@@ -297,6 +307,7 @@ def test_a_turn_sent_with_no_agent_is_held_and_goes_to_the_session_that_opens_th
     assert (asked["call"], asked["passage"], asked["comment"]) == ("chat", None, first)
     assert asked["request"] == owner.request_of(riddle, first) and owner.pending(riddle) == [asked["request"]]
     riddle.wait('document.querySelector("#rd-setup [role=status]").textContent === "Answers: at the agent\'s next turn"', "the setup bar to name the agent")
+    riddle.page.shot("setup-bound")
     assert owner.thread(riddle) == [(first, "chat", "waiting")]
 
     assert owner.answer_by_command(riddle, asked["request"], {"text": answer}) == "stored in thought 1"
@@ -331,9 +342,11 @@ def test_a_sixth_thought_of_riddles_folds_the_oldest_one_nobody_answered(riddle)
     owner.start(riddle)
     ids = [riddle.say({"text": f"Thought {number}.", "quote": quote})["thought"] for number, quote in enumerate(quotes[:5], 1)]
     riddle.wait(f"{CARDS} === 5", "five cards")
+    riddle.page.shot("five-cards")
     assert all(shown["states"] == [] for shown in owner.cards(riddle))
     ids.append(riddle.say({"text": "Thought 6.", "quote": quotes[5]})["thought"])
     riddle.wait(f"{CARDS} === 6 && document.querySelectorAll('#rd-margin .rd-states').length === 1", "the sixth card, and one folded")
+    riddle.page.shot("six-cards")
     folded = owner.card(riddle, ids[0])
     assert (folded["states"], folded["lines"], folded["buttons"]) == (["Resolved"], [], ["Reopen", "Show"])
     assert [owner.state(riddle, each) for each in ids] == ["resolved", "open", "open", "open", "open", "open"]

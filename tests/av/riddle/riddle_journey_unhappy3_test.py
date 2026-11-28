@@ -80,6 +80,7 @@ def test_markup_in_every_part_of_a_thought_is_shown_as_its_characters_and_makes_
     for quote, sketch in zip(QUOTES, sketches, strict=True):
         assert riddle.say({"text": text, "quote": quote, "sketch": sketch})["ok"] is True, quote
     riddle.wait(f"{SHOWN} === 5", "the five thoughts to reach the page")
+    riddle.page.shot("five-thoughts")
 
     def checked():
         assert each(riddle, f"{CARD} .rd-about", "part.textContent") == [f"About “{quote}”" for quote in QUOTES]
@@ -107,6 +108,7 @@ def test_markup_in_every_part_of_a_thought_is_shown_as_its_characters_and_makes_
     # Loaded with the page, they are the same characters and still make nothing.
     reload(riddle)
     riddle.wait(f"{SHOWN} === 5", "the five cards to be drawn again")
+    riddle.page.shot("five-redrawn")
     checked()
     press(riddle, "Reply", f'{CARD}[data-thought="1"]')
     assert riddle.js('document.querySelector("#rd-bar-about").textContent') == f"Reply to thought 1: “{QUOTES[0]}”"
@@ -161,6 +163,7 @@ def test_the_longest_content_av_takes_stays_inside_the_window_and_the_page_still
         assert said["ok"] is True, said
     opened(riddle, width, 900)
     riddle.wait(f"{SHOWN} === 6", "the six cards")
+    riddle.page.shot("six-cards")
     assert riddle.js(INSIDE) == {"page": True, "out": []}
     # The long message wraps inside its card: every character of it is on the page, and none is cut off.
     wrapped = riddle.js(f'((said) => [said.textContent.length, said.scrollWidth <= said.clientWidth + 1, said.getBoundingClientRect().height > 200])(document.querySelector("{CARD} .rd-line"))')
@@ -185,6 +188,7 @@ def test_a_quote_and_a_message_in_other_scripts_are_marked_and_stored_as_they_we
     opened(riddle)
     made = riddle.say({"text": ANSWER, "quote": QUOTED})["thought"]
     riddle.wait(f'document.querySelectorAll(\'.rd-mark[data-thought="{made}"]\').length > 0', "the quote's marks")
+    riddle.page.shot("quote-marked")
     assert riddle.js(MARKED % (json.dumps(QUOTED), made)) <= 2
     assert each(riddle, f"{CARD} :is(.rd-about, .rd-line)", "part.textContent") == [f"About “{QUOTED}”", f"riddle: {ANSWER}"]
 
@@ -196,6 +200,7 @@ def test_a_quote_and_a_message_in_other_scripts_are_marked_and_stored_as_they_we
     riddle.page("click", SEND)
     sent(riddle, 1)
     riddle.wait('document.querySelectorAll(\'.rd-mark[data-thought="2"]\').length > 0', "the owner's passage to be marked")
+    riddle.page.shot("passage-marked")
     assert riddle.js(MARKED % (json.dumps("検索は速い"), 2)) <= 2
 
     stored = riddle.stored()["thoughts"]
@@ -245,6 +250,7 @@ def test_sixty_thoughts_load_stand_clear_of_each_other_and_a_press_still_answers
         assert riddle.say(answer)["ok"] is True
     opened(riddle)
     riddle.wait(f"{SHOWN} === 60", "sixty cards")
+    riddle.page.shot("sixty-cards")
     assert riddle.js(OVERLAPS) == []
     assert sorted(int(one) for one in each(riddle, CARD, "part.dataset.thought")) == list(range(1, 61))
     # The last card can be scrolled to, and stands clear of the bar when it is.
@@ -256,6 +262,7 @@ def test_sixty_thoughts_load_stand_clear_of_each_other_and_a_press_still_answers
     began = time.monotonic()
     press(riddle, "Dismiss", f'{CARD}[data-thought="60"]')
     riddle.wait(f"{SHOWN} === 59", "the dismissed card to go")
+    riddle.page.shot("card-dismissed")
     assert time.monotonic() - began < 5
     assert [one["state"] for one in riddle.stored()["thoughts"]].count("dismissed") == 1
     assert riddle.js(OVERLAPS) == [] and riddle.js("document.documentElement.scrollWidth <= innerWidth") is True
@@ -265,6 +272,7 @@ def test_the_list_of_the_dismissed_stands_clear_of_the_setup_bar_when_no_card_is
     made = thought_shown(riddle)
     assert elsewhere(riddle, made, "dismiss")["ok"] is True
     riddle.wait('!!document.querySelector("#rd-margin details")', "the list of the dismissed")
+    riddle.page.shot("dismissed-list")
     reached = riddle.js("""(() => {
       const list = document.querySelector("#rd-margin details summary");
       const box = list.getBoundingClientRect();
@@ -309,6 +317,7 @@ def test_a_selection_dragged_from_the_note_into_a_card_calls_on_the_notes_part_a
     drag(riddle, (in_note[0] - 120, in_note[1]), in_card)
     assert "Per query is smaller" in riddle.js("getSelection().toString()"), "the drag reached the card"
     riddle.wait(MENU_OPEN, "the menu for the note's part")
+    riddle.page.shot("part-menu")
     call(riddle, "Riddle this")
     # From where the drag began to the note's last word: nothing of the card, whose words the selection held too.
     quote = held(riddle, "drafts[0].quote").strip()
@@ -340,6 +349,7 @@ def test_esc_closes_the_help_then_the_menu_and_never_what_was_typed_or_drafted(r
     riddle.js('document.querySelector(\'#rd-setup button[aria-label="How to use this page"]\').focus()')
     riddle.page("press", "Enter")
     riddle.wait('!!document.querySelector("[role=dialog]")', "the help to open")
+    riddle.page.shot("help-open")
     assert riddle.js(MENU_OPEN) is True
     riddle.page("press", "Escape")
     riddle.wait('!document.querySelector("[role=dialog]")', "the help to close")

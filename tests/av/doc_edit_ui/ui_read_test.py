@@ -279,6 +279,7 @@ def test_with_edit_on_a_block_shows_a_link_to_its_first_line_in_vs_code(doc, wai
     first, second = ".av-doc p", ".av-doc p + p"
     page("hover", first)
     wait_for(lambda: page("is", "visible", "#av-edit-link")["visible"], "the block's link to show")
+    page.shot("editor-link")
     href = page("get", "attr", "#av-edit-link", "href")["value"]
     assert href == f"vscode://file{deliver.canonical(str(doc))}:6"
 
@@ -358,6 +359,7 @@ def test_focus_stays_on_its_block_when_the_shell_draws_the_doc_again(doc, agent_
     # The block's lines are gone from the file: the nearest block takes the keyboard.
     wait_for_rev(agent_writes("---\ntitle: plan\n---\n# Plan\n\nShip the `alpha` step first,\nthen the rest.\n"))
     wait_for(lambda: page("get", "count", ".av-doc [tabindex='0']")["count"] == 3, "the doc to lose two blocks")
+    page.shot("blocks-lost")
     assert focused(page) == "6"
 
 
@@ -396,6 +398,7 @@ def test_a_press_on_a_task_box_opens_its_list_item(doc, agent_writes, wait_for_r
     assert result(page, "[...document.querySelectorAll('.av-doc li input')].every((box) => box.disabled)")
     click_at(page, *centre(page, ".av-doc li input"))
     wait_for(lambda: opened() == "3", "the list item of the pressed box to open")
+    page.shot("task-box")
     # The middle of a ticked box is its tick, which the shell cuts out of the box: the press lands
     # on the list behind it, and the box nothing was typed in moves to the item all the same.
     click_at(page, *centre(page, ".av-doc li + li input"))
@@ -443,6 +446,7 @@ def test_the_link_reads_at_full_contrast_in_a_light_and_a_dark_theme(doc, wait_f
         page("set", "media", theme)
         page("focus", ".av-doc p")
         wait_for(lambda: page("is", "visible", "#av-edit-link")["visible"], "the block's link to show")
+        page.shot("editor-link")
         measured = result(page, CONTRAST)
         assert measured["ratio"] >= 4.5, f"{theme}: {measured}"
         grounds.add(measured["ground"])
@@ -458,6 +462,7 @@ def test_the_block_a_notice_names_is_tinted_whatever_its_words_say(doc, agent_wr
     send(page, "blockSaved('')")
     assert result(page, "editStore.getState().notice") == {"tone": "ok", "text": "Removed lines 6-7", "lines": "7"}
     wait_for(lambda: "saved" in classes(page, "[data-sourcepos^='7:']"), "the block the notice names to be tinted")
+    page.shot("notice-tint")
     assert focused(page) == "7"
 
 
@@ -506,6 +511,7 @@ def test_the_pointer_on_an_open_box_is_on_no_block_around_it(doc, agent_writes, 
 
     click_word(page, "blockquote p", "quoted")
     wait_for(lambda: (result(page, BOX) or {}).get("stands") == "on 6", "the box of the quoted paragraph")
+    page.shot("quote-box")
     assert result(page, "document.querySelector('#av-edit-box').parentElement.localName") == "blockquote"
     pointer_on("#av-edit-field", "a quoted paragraph")
     pointer_on("#av-edit-save", "a quoted paragraph")
@@ -584,3 +590,4 @@ def test_a_browser_with_no_popovers_shows_the_link_and_mounts_the_box(doc, wait_
     # The box view mounted after this one: Enter on the focused block opens its box.
     page("press", "Enter")
     wait_for(lambda: (result(page, BOX) or {}).get("stands") == "on 9", "Enter to open the block's box")
+    page.shot("box-open")
