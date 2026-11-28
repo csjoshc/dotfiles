@@ -30,6 +30,17 @@ describe("the graph's layout", () => {
     expect(placed(out.nodes)["r/c"].layer).toBe(0);
   });
 
+  it("a cycle's layers are the server's, whatever the order of the list", () => {
+    // a waits on b and b on a. The server walks by id, so a starts the walk and b, its edge back
+    // cut, is first.
+    const a = task("a", ["r/b"]);
+    const b = task("b", ["r/a"]);
+    for (const list of [[a, b], [b, a]]) {
+      const at = placed(layout(list).nodes);
+      expect([at["r/a"].layer, at["r/b"].layer]).toEqual([1, 0]);
+    }
+  });
+
   it("layout does not depend on the order of the list", () => {
     const a = task("a");
     const b = task("b", ["r/a"]);
