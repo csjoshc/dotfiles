@@ -35,6 +35,15 @@ describe("the drafts a page kept", () => {
     assert.deepEqual([next.alert, next.status, next.saidAt], ["", "", 0]);
   });
 
+  it("are held to what a kept target is: a passage's lines are lines, and the words around it are within av's caps", () => {
+    const fitting = [ask(1, "any list"), { ...ask(2, "any list"), prefix: "", suffix: "", lines: "" }, { ...ask(3, "any list"), lines: "12-14" }];
+    const over = [{ ...ask(4, "any list"), prefix: "one " }, { ...ask(5, "any list"), suffix: " ok." }, { ...ask(6, "any list"), lines: "twelve" }];
+    const next = after({}, { type: "drafts", drafts: [...over, ...fitting], limits: LIMITS });
+
+    assert.deepEqual(next.drafts, fitting);
+    assert.deepEqual(after({}, { type: "drafts", drafts: [over[2]] }).drafts, []);
+  });
+
   it("are taken whatever their length when the action names no caps: the store holds none of its own", () => {
     const long = [chat(1, "123456"), ask(2, "any lists")];
     assert.deepEqual(after({}, { type: "drafts", drafts: long }).drafts, long);
