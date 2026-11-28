@@ -444,6 +444,20 @@ def test_a_create_not_posted_by_the_pages_own_shell_creates_nothing(task_board):
     assert (bead["title"], bead["description"], bead["status"]) == ("Rename the parser", "Call it parse_tree.", "open")
 
 
+def test_the_create_post_carries_the_parent(task_board):
+    epic = task_board.bd.create("the epic", "epic")
+    create = {"title": "Rename the parser", "parent": epic}
+    # From outside the page's shell it is refused, and nothing is created.
+    assert page("POST", f"/p/{task_board.signed}/create", create)[0] == 403
+    assert list(task_board.bd.beads) == [epic]
+
+    status, _, body = task_board.post("create", create)
+
+    bead = json.loads(body)["bead"]
+    assert status == 200 and bead.startswith(f"{epic}.")
+    assert {"issue_id": bead, "depends_on_id": epic, "type": "parent-child"} in task_board.bd.beads[bead]["dependencies"]
+
+
 DIFF = """diff --git a/parser.py b/parser.py
 index 1111111..2222222 100644
 --- a/parser.py

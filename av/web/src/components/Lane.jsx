@@ -161,7 +161,7 @@ export function Lane({
           linked={linked}
           selected={selected}
           scrollParent={scrollParent}
-          quickAdd={column.key === "todo" ? quickAdd : null}
+          quickAdd={column.key === "todo" ? quickAdd(slug) : null}
           colPrefix={colPrefix}
           days={doneDays(rules)}
         />
