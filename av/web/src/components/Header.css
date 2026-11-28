@@ -1,0 +1,87 @@
+/* The header's one toolbar: the two switch groups, the tools, the text size and New task. It is
+   sticky, so it keeps its place while the view under it scrolls, and it wraps rather than
+   squeezes — under a phone's width the labels move out of sight into the tools' tooltips. */
+
+#app-header {
+  position: sticky;
+  top: 0;
+  z-index: 20;
+  box-sizing: border-box;
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--space-2) var(--space-3);
+  padding: var(--space-2) var(--space-4);
+  background: var(--bg-sunk);
+  border-bottom: 1px solid var(--line);
+}
+
+/* What the library carries out of the board — tooltips, menus, popovers, dialogs — lands in a
+   `data-base-ui-portal` div at the body's end, positioned but with no z-index, so the sticky
+   header would draw over the board's own popups. The portaled layer gets the one number above it. */
+[data-base-ui-portal] > * {
+  z-index: 30;
+}
+
+/* A segmented group: the switches, or a row of tools, boxed as one control. */
+.seg {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  padding: 2px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-2);
+  background: var(--bg);
+}
+.seg .tool {
+  border-radius: var(--radius-1);
+}
+/* The pressed switch is the one filled part of its group — the same fill the shell's own pressed
+   pick carries, the one token pair that keeps its label at contrast in both themes. */
+.seg .tool[aria-pressed="true"] {
+  background: var(--btn);
+  color: var(--on-btn);
+}
+
+/* Pushes the tools to the row's other side; on a wrapped row it keeps no space. */
+.spacer {
+  flex: 1;
+}
+
+/* The one accent of the toolbar. */
+#header-new-task {
+  border-color: var(--btn);
+  background: var(--btn);
+  color: var(--on-btn);
+  font-weight: 600;
+}
+#header-new-task:hover,
+#header-new-task[data-popup-open] {
+  background: var(--btn);
+  color: var(--on-btn);
+  filter: brightness(1.1);
+}
+#header-new-task[aria-disabled="true"] {
+  border-style: dashed;
+  border-color: var(--line-strong);
+  background: none;
+  color: var(--faint);
+  filter: none;
+}
+
+/* A phone's width: the labels give way to the icons, and the tooltip keeps the name. */
+@media (max-width: 37.5rem) {
+  #app-header {
+    gap: var(--space-1) var(--space-2);
+    padding: var(--space-1) var(--space-2);
+  }
+  /* Not display: none — the name still reaches the accessible tree and the tooltip. */
+  #app-header .tool > span:not(.tool-count) {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+}
