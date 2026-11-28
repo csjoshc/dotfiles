@@ -149,7 +149,7 @@ def test_a_run_of_another_harness_does_not_trust_the_reviewer(tracker: Tracker, 
     bead = tracker.bd.create("one task")
     assert act.step(tracker.project, "start", bead, harness="devin").done
     publish_pull(host, bead, monkeypatch)
-    monkeypatch.setattr(act.press, "_run", _git(host, []))
+    monkeypatch.setattr(act.press, "call", _git(host, []))
     host.rows["codex"].offer = {"folder": str(tracker.project)}
 
     answer = act.step(tracker.project, "review", bead)
