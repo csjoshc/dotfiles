@@ -10,7 +10,9 @@ def test_filter_and_epic_group_survive_reload(joined_page):
     north["parents"] = {"same": "parent"}
     page("open", url + "/joined/")
     page("wait", "select")
-    page("select", "select", "--by", "label", "north")
+    # By value, which every agent-browser takes: 0.43 reads `--by label` as two more options to match.
+    key = page("eval", "Array.from(document.querySelectorAll('option')).find(o => o.text === 'north').value")["result"]
+    page("select", "select", key)
     page("check", "input[type=checkbox]")
     page("wait", "--fn", "location.hash.includes('group=epic')")
     page("reload")
