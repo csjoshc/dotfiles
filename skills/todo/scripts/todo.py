@@ -3078,6 +3078,15 @@ def owned_epic(facts: Facts, run: Any, seen: Any) -> dict | None:
     return held
 
 
+def spec_epic(facts: Facts, run: Any) -> dict | None:
+    """The plan's epic found by its spec, as the tracker holds it, or None without a word: a plan no
+    ticket names a bead of may never have been dispatched, or run where `bd` is not installed, and
+    the next status looks again."""
+    found = plan_epic(run, os.path.relpath(facts.dag, facts.primary))
+    held = projection().look(run, [found.bead]) if found.happened else None
+    return held.beads.get(found.bead) if held and held.happened else None
+
+
 @after_the_verb
 def settle_beads(facts: Facts) -> None:
     """After status: each ticket's bead is left as its Stage says. A bead step is one `bd` call after
@@ -3085,19 +3094,21 @@ def settle_beads(facts: Facts) -> None:
     is not run again for it, so this is where it is made up. One look at the plan's beads says which
     differ from their tickets, and only those get a call, beside the touch of each one in flight.
     A tracker that gives the look no answer gets that one warning. A ticket in flight with no Bead is
-    status's own line."""
+    status's own line. With no ticket naming a Bead yet the epic is found by its spec instead, so the
+    sync below still makes the first beads under the epic a dispatch made."""
     named = {ticket.fields["Bead"]: ticket for ticket in facts.tickets if not ticket.gate and ticket.fields.get("Bead")}
-    if not named:
-        return
     run = tracker(facts.primary)
-    seen = projection().look(run, list(named))
-    if not seen.happened:
-        bead_warning(os.path.relpath(facts.dag, facts.primary), "look", seen.reason)
-        return
-    for bead, ticket in named.items():
-        if bead not in seen.beads and ticket.fields.get("Stage") not in {Stage.COMPLETE, Stage.CANCELLED}:
-            bead_warning(ticket.id, "look", f"recorded Bead {bead} is missing")
-    epic = owned_epic(facts, run, seen)
+    if named:
+        seen = projection().look(run, list(named))
+        if not seen.happened:
+            bead_warning(os.path.relpath(facts.dag, facts.primary), "look", seen.reason)
+            return
+        for bead, ticket in named.items():
+            if bead not in seen.beads and ticket.fields.get("Stage") not in {Stage.COMPLETE, Stage.CANCELLED}:
+                bead_warning(ticket.id, "look", f"recorded Bead {bead} is missing")
+        epic = owned_epic(facts, run, seen)
+    else:
+        seen, epic = projection().Seen(True), spec_epic(facts, run)
     if epic is None:
         return
     for bead, ticket in named.items():

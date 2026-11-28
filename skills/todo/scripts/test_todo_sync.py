@@ -128,6 +128,19 @@ def test_status_makes_the_bead_a_new_ticket_lacks(root, bd, capsys):
 
 
 @pytest.mark.pure
+def test_status_makes_the_first_beads_under_an_epic_no_ticket_names_yet(root, bd, capsys):
+    """A dispatch whose epic was made but whose ticket create was refused leaves no ticket with a
+    Bead: the settle still finds the plan's epic and makes each live ticket's bead under it."""
+    epic = beads_steps.epic(bd, DAG, "example").bead
+    todo.settle_beads(drive(root))
+    for name in ("a", "b"):
+        held = beads(bd)[fields(root, name)["Bead"]]
+        assert (held["spec_id"], held["status"]) == (f"{TICKETS}{name}.md", "open")
+        assert {"issue_id": held["id"], "depends_on_id": epic, "type": "parent-child"} in held["dependencies"]
+    assert capsys.readouterr().err == ""
+
+
+@pytest.mark.pure
 def test_a_changed_title_reaches_the_bead(root, bd, capsys):
     dispatch(root)
     edit(ticket(root), "title: A", "title: A redone")
@@ -270,8 +283,7 @@ def test_a_refused_step_warns_and_is_made_up(root, bd, monkeypatch, capsys):
 
 @pytest.mark.pure
 def test_a_plan_with_no_epic_gets_no_bead(root, bd, monkeypatch, capsys):
-    # red-first: exempt preservation pin - the contract is that no call is made at all, which the
-    # old stub satisfied trivially; the new settle must keep it.
+    """Only a dispatch makes the epic: the settle may look for one, and writes nothing when there is none."""
     asked = []
 
     def watched(args):
@@ -280,7 +292,15 @@ def test_a_plan_with_no_epic_gets_no_bead(root, bd, monkeypatch, capsys):
 
     monkeypatch.setattr(todo, "tracker", lambda project: watched)
     todo.settle_beads(drive(root))
-    assert asked == [] and bd.beads == {} and capsys.readouterr().err == ""
+    assert all(args[0] == "list" for args in asked) and bd.beads == {} and capsys.readouterr().err == ""
+
+
+@pytest.mark.pure
+def test_a_plan_with_no_bead_and_no_tracker_settles_without_a_word(root, monkeypatch, capsys):
+    """Where `bd` does not start, a plan no ticket names a bead of gets no warning from status."""
+    monkeypatch.setattr(todo, "tracker", lambda project: lambda args: (False, "bd did not start: no such file"))
+    todo.settle_beads(drive(root))
+    assert capsys.readouterr().err == ""
 
 
 @pytest.mark.pure
