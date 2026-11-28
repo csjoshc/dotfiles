@@ -127,3 +127,8 @@ def continue_task(body: dict) -> dict:
 def terminal(body: dict) -> dict:
     answer = act.step(project_for(body), "terminal", body.get("bead"), None, None, board_posts.board_changed)
     return {"done": answer.done, "said": answer.said}
+
+
+def create_plan(body: dict) -> dict:
+    project_for(body)
+    return act.create_plan()

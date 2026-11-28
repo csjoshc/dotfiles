@@ -13,8 +13,11 @@ def test_create_task_in_chosen_repo(joined_page, monkeypatch):
         return {"done": True, "said": "Created task", "bead": "new"}
 
     monkeypatch.setattr(act, "create", create)
+    monkeypatch.setattr(act, "create_plan", lambda: {"harnesses": [{"name": "codex", "available": ""}],
+                                                   "default": "codex", "caps": {"title": 200, "details": 4000}})
     page("open", url + "/joined/")
     page("select", "select", "--by", "label", "south")
+    page("wait", "select[name=harness]")
     page("fill", "input[name=title]", "New task")
     page("fill", "textarea[name=details]", "Details")
     page("find", "role", "button", "click", "--name", "Create task")

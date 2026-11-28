@@ -169,6 +169,8 @@ function Board() {
   const [error, setError] = useState("");
   const [createNotice, setCreateNotice] = useState("");
   const [creating, setCreating] = useState(false);
+  const [createPlan, setCreatePlan] = useState(null);
+  const [createHarness, setCreateHarness] = useState("");
   const [view, change] = useView();
   useEffect(() => {
     let generation = 0;
@@ -184,6 +186,18 @@ function Board() {
     refresh();
     return () => { generation++; events.close(); };
   }, []);
+  const selectedRepo = view.get("repo");
+  useEffect(() => {
+    let active = true;
+    setCreatePlan(null);
+    if (selectedRepo) fetch("create-plan", {method: "POST", headers: {"Content-Type": "application/json"},
+      body: JSON.stringify({repo: selectedRepo})}).then(async response => {
+        if (!response.ok) throw new Error(await response.text());
+        return response.json();
+      }).then(plan => { if (active) { setCreatePlan(plan); setCreateHarness(plan.default); } })
+      .catch(error => { if (active) setCreateNotice(error.message); });
+    return () => { active = false; };
+  }, [selectedRepo]);
   if (error) return <p role="alert">{error}</p>;
   if (!board) return <p>Loading tasks…</p>;
   const names = new Map(board.repos.map(repo => [repo.key, repo.name]));
@@ -207,7 +221,7 @@ function Board() {
     setCreating(true);
     try {
       const response = await fetch("create", {method: "POST", headers: {"Content-Type": "application/json"},
-        body: JSON.stringify({repo, title: fields.get("title"), details: fields.get("details")})});
+        body: JSON.stringify({repo, title: fields.get("title"), details: fields.get("details"), harness: createHarness})});
       const answer = response.ok ? await response.json() : {done: false, said: await response.text()};
       setCreateNotice(answer.said);
       if (answer.done) form.reset();
@@ -222,7 +236,11 @@ function Board() {
     {repo && <form onSubmit={createTask}>
       <label>Title <input name="title" required/></label>
       <label>Details <textarea name="details"/></label>
-      <button type="submit" disabled={creating}>Create task</button>
+      {createPlan && <label>Harness <select name="harness" value={createHarness} onChange={e => setCreateHarness(e.target.value)}>
+        {createPlan.harnesses.map(row => <option key={row.name} value={row.name} disabled={!!row.available}>
+          {row.name}{row.available ? ` — ${row.available}` : ""}</option>)}
+      </select></label>}
+      <button type="submit" disabled={creating || !createPlan || !createPlan.harnesses.some(row => row.name === createHarness && !row.available)}>Create task</button>
       <p role="status">{createNotice}</p>
     </form>}
     <label><input type="checkbox" checked={grouped} onChange={e => change("group", e.target.checked ? "epic" : "")}/>Group by epic</label>
