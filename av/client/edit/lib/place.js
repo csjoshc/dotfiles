@@ -68,9 +68,11 @@ export function place(text, box, before) {
   const originalStands = standsAtSpan(file, was, first, last);
   const wanted = blockLines(draft);
   // A shortened draft also matches the start of the unchanged block. An unrelated
-  // redraw must not close that box while its untrimmed text is still on disk.
+  // redraw must not close that box while its untrimmed text is still on disk, nor one whose
+  // draft already stood at its lines in the text the page held.
   if (draft !== (box.was ?? "") && standsAt(file, wanted, first)
-      && !(wanted.length < was.length && originalStands)) {
+      && !(wanted.length < was.length && originalStands)
+      && !(before != null && standsAt(fileLines(before), wanted, first))) {
     return { placed: "saved", lines: null };
   }
   // An empty old text is an insert point: its line moves with the lines above it.

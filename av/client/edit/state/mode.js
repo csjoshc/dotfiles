@@ -22,11 +22,11 @@ export function reducer(state, action) {
   switch (action.type) {
     case "modeChosen":
       if (action.on === true) {
-        return state.file.editable === true ? { name: "edit" } : state.mode;
+        return state.file.editable === true && state.mode.name !== "edit" ? { name: "edit" } : state.mode;
       }
       return state.mode.name === "edit" ? { name: "none" } : state.mode;
     case "modeMirrored":
-      if (action.on === true) return { name: "comment" };
+      if (action.on === true) return state.mode.name === "comment" ? state.mode : { name: "comment" };
       // Edit stays on when the shell answers `av:edit`: the mirror only ends Comment.
       return state.mode.name === "comment" ? { name: "none" } : state.mode;
     case "fileArrived": {
