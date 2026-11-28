@@ -1,15 +1,32 @@
-"""More tests of riddle/acts.py, past the ones its own criteria name: a note that cannot be read, another writer
-in the way, one render an act, what a refusal names, and the shapes of values an act can be sent. These render with the
-real cmark-gfm and write files under tmp_path, so they are not pure."""
+"""More tests of riddle/acts.py: a reply to a request, a call checked as it came, a note that cannot be read,
+another writer in the way, one render an act, the file a refusal names, and the shapes of values an act can be
+sent. These render with the real cmark-gfm and write files under tmp_path, so they are not pure."""
 
 import shutil
 from concurrent.futures import ThreadPoolExecutor
+from functools import partial
 from pathlib import Path
 
 import pytest
 from avlib import render
 from avlib.riddle import acts, anchor, store, thoughts
-from riddle_acts_support import ACTS, ASKS, NOTE, SHOWN, call, challenge, mine, names, refusal, riddles, stored, thought
+from riddle_acts_support import (
+    ACTS,
+    ASKS,
+    NOTE,
+    SETUP,
+    SHOWN,
+    call,
+    challenge,
+    mine,
+    names,
+    refusal,
+    refused,
+    riddles,
+    stored,
+    thought,
+)
+from riddle_thoughts_support import nested
 
 pytestmark = pytest.mark.skipif(not shutil.which("cmark-gfm"), reason="missing: cmark-gfm")
 
@@ -48,6 +65,19 @@ def test_a_call_is_checked_as_it_came(note, one_render, lines, wrong):
     assert names(note.parent) == ["launch.md"]
 
 
+@pytest.mark.parametrize(("prefix", "wrong"), [
+    pytest.param(12, "a call's prefix must be text", id="a number"),
+    pytest.param(["The new search is "], "a call's prefix must be text", id="a list"),
+    pytest.param("x" * 61, "a call's prefix holds at most 60 characters", id="a character too many"),
+    pytest.param(LONE, UNWRITTEN, id="a lone surrogate"),
+])
+def test_the_text_before_a_calls_quote_is_checked_as_it_came(note, one_render, prefix, wrong):
+    # The quote is looked for with whatever came as the text before it, and the turn is refused all the same.
+    turn = [call("ask", "r1", "Which one?", quote=SHOWN, lines="8", prefix=prefix)]
+    assert refusal(acts.file_turn, note, turn) == f"launch.md: {wrong}"
+    assert names(note.parent) == ["launch.md"]
+
+
 def test_a_matched_quote_is_checked_before_its_text_is_replaced(note):
     turn = [call("ask", "r1", "Which one?", quote=f"{SHOWN}{LONE}", lines="8")]
     assert refusal(acts.file_turn, note, turn) == f"launch.md: {UNWRITTEN}"
@@ -55,12 +85,12 @@ def test_a_matched_quote_is_checked_before_its_text_is_replaced(note):
 
 
 def test_selected_link_wins_over_the_same_words_in_an_earlier_paragraph(note):
-    note.write_text("Build docs\n\n[Build](docs)\n")
-    filed = acts.file_turn(note, [call("ask", "r1", "Which build?", quote="[Build](docs)", lines="3")])
+    note.write_text(SETUP + "Build docs\n\n[Build](docs)\n")
+    filed = acts.file_turn(note, [call("ask", "r1", "Which build?", quote="[Build](docs)", lines="6")])
 
     saved = stored(note)[0]["thoughts"][0]
-    assert (saved["quote"], saved["lines"]) == ("Build", "3")
-    assert filed["thoughts"][0]["lines"] == acts.show(note)["thoughts"][0]["lines"] == "3"
+    assert (saved["quote"], saved["lines"]) == ("Build", "6")
+    assert filed["thoughts"][0]["lines"] == acts.show(note)["thoughts"][0]["lines"] == "6"
 
 
 def test_a_note_with_no_thoughts_shows_none(note):
@@ -72,11 +102,13 @@ def test_a_note_with_no_thoughts_shows_none(note):
 def test_a_note_is_exported_as_its_bytes_say(tmp_path):
     # Line ends are the note's own, where reading it as text would make each one a line feed.
     note = tmp_path / "caf\u00e9.md"
-    note.write_bytes("# Caf\u00e9\r\n\r\nTwo line ends a line.\r\n".encode())
-    assert acts.exported(note, False) == "# Caf\u00e9\r\n\r\nTwo line ends a line.\r\n"
+    text = "---\r\nriddle:\r\n---\r\n# Caf\u00e9\r\n\r\nTwo line ends a line.\r\n"
+    note.write_bytes(text.encode())
+    assert acts.exported(note, False) == text
     acts.say(note, {"text": "Which caf\u00e9?", "quote": "two line ends"})
     assert acts.exported(note, True) == (
-        "# Caf\u00e9\r\n\r\nTwo line ends a line.\n\n---\n\n> Two line ends\n\n**riddle:** Which caf\u00e9?\n"
+        "---\r\nriddle:\r\n---\r\n# Caf\u00e9\r\n\r\nTwo line ends a line."
+        "\n\n---\n\n> Two line ends\n\n**riddle:** Which caf\u00e9?\n"
     )
 
 
@@ -149,10 +181,10 @@ def test_a_quote_is_looked_for_before_the_note_is_locked(note, monkeypatch, act,
     # While this quote is being matched, an unquoted write on the same note can finish.
     find = anchor.find
     with ThreadPoolExecutor(max_workers=1) as worker:
-        def slow_find(blocks, quote, lines=""):
+        def slow_find(*asked):
             monkeypatch.setattr(anchor, "find", find)
             worker.submit(acts.say, note, {"text": "Another writer's."}).result(timeout=5)
-            return find(blocks, quote, lines)
+            return find(*asked)
 
         monkeypatch.setattr(anchor, "find", slow_find)
         answered = act(note, *args)
@@ -219,31 +251,38 @@ def test_a_refused_act_names_the_note(note, one_render, act, args, sentence):
 def test_a_refusal_names_the_note_it_is_about(tmp_path):
     # Two notes of one stem: each refusal names its own note, and its own thoughts file.
     for name in ("plan.md", "plan.txt"):
-        (tmp_path / name).write_bytes(b"One line.\n")
+        (tmp_path / name).write_bytes(f"{SETUP}One line.\n".encode())
     (tmp_path / "plan.txt.riddle.json").write_bytes(b"{}\n")
 
-    assert refusal(acts.press, tmp_path / "plan.md", 1, "resolve") == "plan.md: no thought 1"
-    assert refusal(acts.press, tmp_path / "plan.txt", 1, "resolve") == (
-        "plan.txt.riddle.json is not a file av wrote (a thoughts file needs version): move it aside"
+    assert refused(acts.press, tmp_path / "plan.md", 1, "resolve") == ("invalid", "plan.md: no thought 1")
+    assert refused(acts.press, tmp_path / "plan.txt", 1, "resolve") == (
+        "foreign", "plan.txt.riddle.json is not a file av wrote (a thoughts file needs version): move it aside",
     )
 
 
 def test_a_note_named_like_a_sentence_is_still_named(tmp_path):
-    # A name that a refusal's own words start with, and a request that reads like the refusal of a file.
+    # A name that a refusal's own words start with, and a request that reads like the refusal of a file:
+    # the kind says what a refusal is of, and no sentence is read for it.
     the = tmp_path / "the"
-    the.write_bytes(b"One line.\n")
-    assert refusal(acts.press, the, 1, "resolve", rev="0" * 64) == (
-        "the: the thoughts changed since the page read them"
+    the.write_bytes(f"{SETUP}One line.\n".encode())
+    assert refused(acts.press, the, 1, "resolve", rev="0" * 64) == (
+        "stale", "the: the thoughts changed since the page read them",
     )
 
     waiting = tmp_path / "no waiting request x"
-    waiting.write_bytes(b"One line.\n")
+    waiting.write_bytes(f"{SETUP}One line.\n".encode())
     request = "x.riddle.json is not a file av wrote (a lie): move it aside"
-    assert refusal(acts.none, waiting, request) == f"no waiting request x: no waiting request {request}"
+    assert refused(acts.none, waiting, request) == (
+        "invalid", f"no waiting request x: no waiting request {request}",
+    )
 
 
+# Values of every form JSON can carry, none of which names a thought, a request or a press of the note.
 # Boundary shapes, not a stress test: thoughts has its own value-validation suite.
-VALUES: tuple[object, ...] = (None, True, 0, 7, 1.5, "", " ", "r9", [], [0], {}, {"quote": 5})
+VALUES: tuple[object, ...] = (
+    None, True, 0, 7, 1.5, float("nan"), "", " ", "r9", LONE, [], [0], {}, {"quote": 5}, {"text": LONE},
+    nested(2000), 10**400,
+)
 
 
 # Every place a value is sent to, and the strange values that place takes: it must refuse the others.
@@ -270,6 +309,13 @@ PLACES = [
     pytest.param(lambda v: (acts.press, (v, "resolve")), (), id="the thought of a press"),
     pytest.param(lambda v: (acts.press, (1, v)), (), id="a press"),
     pytest.param(lambda v: (acts.press, (1, "resolve", v)), (None,), id="the revision of a press"),
+    pytest.param(lambda v: (partial(acts.say, at=v), ({"text": ASKS},)), (None, ""), id="the time of an answer"),
+    pytest.param(lambda v: (partial(acts.say, agent=v), ({"text": ASKS},)), ("", "r9"), id="the agent of an answer"),
+    pytest.param(lambda v: (partial(acts.reply, at=v), (1, {"text": "More."})), (None, ""), id="the time of a reply"),
+    pytest.param(lambda v: (partial(acts.reply, agent=v), (1, {"text": "More."})), ("", "r9"),
+                 id="the agent of a reply"),
+    pytest.param(lambda v: (partial(acts.file_turn, at=v), ([call("chat", "r2", "More?")],)), (None, ""),
+                 id="the time of a turn"),
 ]
 
 
@@ -288,11 +334,11 @@ def test_whatever_is_sent_is_refused_or_written(note, one_render, sent, takes):
     def taken(value):
         return any(type(value) is type(one) and value == one for one in takes)
 
-    for value in VALUES:
+    for nth, value in enumerate(VALUES):
         if not taken(value):
             act, args = sent(value)
             sentence = refusal(act, note, *args)
-            assert sentence.startswith("launch.md: "), value
+            assert sentence.startswith("launch.md: "), nth  # its place in the list: a value nested deep has no repr
     assert stored(note) == kept
     assert names(note.parent) == ["launch.md", "launch.md.riddle.json"]
 
