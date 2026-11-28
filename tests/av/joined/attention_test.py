@@ -7,10 +7,12 @@ pytestmark = pytest.mark.e2e
 def test_attention_count_filter_and_task_agree(joined_page):
     page, url, data = joined_page
     north = next(iter(data.values()))
-    north["agents"] = {"same": {"request": {"id": "ask", "title": "Read the logs"}}}
+    north["runs"] = {"same": {}}
+    north["agents"] = {"same": {"status": "waiting", "request": {"id": "ask", "title": "Read the logs"}}}
     page("open", url + "/joined/")
     page("wait", "--text", "1 pending request")
     page("find", "role", "button", "click", "--name", "Needs attention")
+    page("wait", "button[aria-pressed=true]")
     assert "south task" not in page("get", "text", "main")["text"]
     page("find", "role", "button", "click", "--name", "north task")
     page("wait", "--fn", "document.querySelector('dialog h2')?.textContent === 'north task'")

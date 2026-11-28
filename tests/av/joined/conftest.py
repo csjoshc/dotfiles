@@ -44,7 +44,7 @@ def joined_page(servers, tmp_path, monkeypatch, short_dir, web_dist):
     data = {}
     for project in projects:
         open_page(board_page(project))
-        data[project] = {"issues": [{"id": "same", "title": project.name + " task"}]}
+        data[project] = {"issues": [{"id": "same", "title": project.name + " task"}], "runs": {}, "pulls": {}, "blocked": {}, "agents": {}}
     monkeypatch.setattr(board, "collect", lambda project: ("seed", data[project]))
     hub = board.hub_path()
     hub.parent.mkdir(parents=True, exist_ok=True)

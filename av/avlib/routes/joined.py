@@ -8,6 +8,7 @@ from html import escape
 
 import runtime
 
+from avlib.board.state import _request, task_state
 from avlib.routes import board_repos
 from avlib.routes.common import _Handler
 
@@ -29,7 +30,8 @@ def snapshot() -> dict:
         if data is not None:
             titles = {issue["id"]: issue["title"] for issue in data["issues"]}
             for issue in data["issues"]:
-                request = data.get("agents", {}).get(issue["id"], {}).get("request")
+                shown = task_state(issue, data) in ("needs_you", "in_review")
+                request = _request(data["agents"].get(issue["id"])) if shown else None
                 tasks.append({"repo": key, "id": issue["id"], "title": issue["title"],
                               "pending": {"id": request["id"], "title": request["title"]} if request else None,
                               "epic": epic(issue["id"], data.get("parents", {}), titles)})
