@@ -5,6 +5,7 @@ pytestmark = pytest.mark.e2e
 
 
 def test_create_task_in_chosen_repo(joined_page, monkeypatch):
+    # red-first: exempt the fix is to this test's own select call; the code it tests is unchanged
     page, url, data = joined_page
     calls = []
 
@@ -14,7 +15,7 @@ def test_create_task_in_chosen_repo(joined_page, monkeypatch):
 
     monkeypatch.setattr(act, "create", create)
     page("open", url + "/joined/")
-    page("select", "select", "--by", "label", "south")
+    page("select", "select", "south")
     page("fill", "input[name=title]", "New task")
     page("fill", "textarea[name=details]", "Details")
     page("find", "role", "button", "click", "--name", "Create task")

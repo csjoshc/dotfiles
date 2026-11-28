@@ -1,4 +1,4 @@
-"""Read-only joined view on the signed hub page."""
+"""The joined board on the signed hub page: its snapshot and task detail, and the Reply and New task posts it hands to act."""
 
 from __future__ import annotations
 
