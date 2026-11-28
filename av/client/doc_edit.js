@@ -88,14 +88,14 @@ open.addEventListener('click', async () => {
           body: JSON.stringify({lines: select.value, was, text: field.value, rev: source.rev})});
         if (!result.ok) throw new Error(await result.text());
         const answer = await result.json();
-        if (!answer.ok) throw new Error(answer.said);
+        if (!answer.ok) throw Object.assign(new Error(answer.said), {changed: answer.changed});
         form.remove();
         open.disabled = false;
         status.textContent = 'Saved';
         open.focus();
       } catch (error) {
         status.textContent = `Not saved: ${error.message}`;
-        if (!recovery) {
+        if (error.changed && !recovery) {
           recovery = document.createElement('div');
           const review = document.createElement('button');
           review.type = 'button';
@@ -150,6 +150,7 @@ open.addEventListener('click', async () => {
               });
               recovery.replaceChildren(label, text, accept);
               show();
+              pick.focus();
             } catch (error) { status.textContent = `Cannot read latest: ${error.message}`; review.disabled = false; }
           });
         }
