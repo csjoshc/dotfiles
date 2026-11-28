@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import re
 import threading
+import time
 from pathlib import Path
 from typing import Any
 
@@ -26,65 +27,127 @@ _REV = re.compile(r"[0-9a-fA-F]{64}")
 _SENT: dict[str, str] = {}
 _SENDING = threading.Lock()
 
+# What each save's id was answered, by file, while this process runs (#538): a post whose answer never
+# reached the page is sent again as it was, and its id answers the first result instead of writing again.
+# An id is kept for a short window, and a file keeps a bounded count of them.
+_SAVED: dict[Path, dict[str, tuple[float, dict[str, Any] | core.Refused]]] = {}
+_IDS = threading.Lock()
+_ID_HELD = 300.0  # seconds a save's answer is remembered
+_ID_KEPT = 128  # per file
+
 
 def _doc(row: str) -> Path:
     """The file a doc page's row names. Raises ValueError for a page of any other kind: an HTML page, a
     board, a diff or an app has no source to edit."""
     subject = subjects.read(row)
     if not isinstance(subject, subjects.File) or render.kind_of(Path(subject.path)) != "doc":
-        raise ValueError("only a markdown doc is edited from its page")
+        raise core.Refused("only a markdown doc is edited from its page")
     return Path(subject.path)
 
 
 def source(row: str) -> dict[str, Any]:
     """What `GET source` answers for the row of a doc page: the file's canonical path, and its text, its
-    revision, whether it may be edited and why not, all from one read. Raises ValueError for a row that is
-    no markdown doc."""
-    path = _doc(row)
+    revision, whether it may be edited and why not, all from one read. Refuses 404 for a row that is
+    no markdown doc: the page has no such route."""
+    try:
+        path = _doc(row)
+    except core.Refused as e:
+        raise core.Refused(str(e), status=404) from e
     return {"path": str(path), **edit.read(path)}
 
 
 def _block(body: dict[str, Any]) -> tuple[str, str, str, str]:
     """(lines, was, text, rev) of a save's body, each a string of the shape edit.put_block takes. Raises
-    ValueError for any other body, in words the page shows after "Not saved:"."""
+    core.Refused for any other body, in words the page shows after "Not saved:"."""
     for name in ("lines", "was", "text", "rev"):
         if not isinstance(body.get(name), str):
-            raise ValueError(f"a save needs {name} as text")
+            raise core.Refused(f"a save needs {name} as text")
     lines, was, text, rev = body["lines"], body["was"], body["text"], body["rev"]
     span = _SPAN.fullmatch(lines)
     if not span or int(span[2] or span[1]) < int(span[1]):
-        raise ValueError("lines must name one line or a span of lines, as 6 or 6-7")
+        raise core.Refused("lines must name one line or a span of lines, as 6 or 6-7")
     if not was and span[2] not in (None, span[1]):
-        raise ValueError("a save with no old text adds its text before one line, and lines names a span")
+        raise core.Refused("a save with no old text adds its text before one line, and lines names a span")
     if not _REV.fullmatch(rev):
-        raise ValueError("rev must be the revision the page drew, in 64 hex digits")
+        raise core.Refused("rev must be the revision the page drew, in 64 hex digits")
     try:
         for sent in (was, text):
             sent.encode()
     except UnicodeEncodeError:
-        raise ValueError("the text holds a character no file can hold") from None
+        raise core.Refused("the text holds a character no file can hold") from None
+    # edit._lines raises a plain ValueError for these, which the shared handler now answers 500.
+    if any("\r" in sent or sent.startswith("\ufeff") for sent in (was, text)):
+        raise core.Refused("the text must end its lines in LF alone and not start with U+FEFF")
     return lines, was, text, rev
 
 
 def save(row: str, body: dict[str, Any]) -> dict[str, Any]:
     """`POST save`: put one block of the doc that the page's row names, and answer what edit.put_block
     answers, unchanged. The body is {lines, was, text, rev}, with an empty `was` and one line number to
-    add text before that line; nothing else in it is read, and nothing in it names the file. Raises
-    ValueError, before the file is looked at, for a row that is no markdown doc and for a malformed body.
+    add text before that line; it may carry `id`, which the page made for this save: a repeat of one the
+    route answered is answered that answer again, without writing. Nothing else in it is read, and
+    nothing in it names the file. Raises
+    core.Refused, before the file is looked at, for a row that is no markdown doc and for a malformed body.
     The answer does not wait on the open pages: a publish that fails is the watcher's to make again."""
     path = _doc(row)
-    answer = edit.put_block(path, *_block(body))
+    block = _block(body)
+    sent = body.get("id")
+    if sent is not None and not isinstance(sent, str):
+        raise core.Refused("a save's id, when it carries one, is text")
+    answered = _remembered(path, sent)
+    if answered is not None:
+        return answered
+    result: dict[str, Any] | core.Refused
     try:
-        for page_id, held in registry.load_pages().items():
-            if held == row:
-                publish(page_id, path)
-    except (OSError, UnicodeDecodeError):
-        # A file that is gone, is a folder now or is not UTF-8 has no render. Its pages are sent nothing, and
-        # the answer, which says so, still reaches the page that saved.
-        pass
-    except Exception as error:  # whatever it is, the file is as the answer says, and the watcher publishes it
-        print(f"av: the pages of {path} were not sent it after a save: {error!r}", flush=True)
-    return answer
+        answer = edit.put_block(path, *block)
+        try:
+            for page_id, held in registry.load_pages().items():
+                if held == row:
+                    publish(page_id, path)
+        except (OSError, UnicodeDecodeError):
+            # A file that is gone, is a folder now or is not UTF-8 has no render. Its pages are sent
+            # nothing, and the answer, which says so, still reaches the page that saved.
+            pass
+        except Exception as error:  # whatever it is, the file is as the answer says, and the watcher publishes it
+            print(f"av: the pages of {path} were not sent it after a save: {error!r}", flush=True)
+        if answer["ok"] is not True:
+            raise core.Refused(answer["said"], changed=answer["changed"])
+        result = answer
+    except core.Refused as refused:
+        result = refused
+    _keep(path, sent, result)
+    if isinstance(result, core.Refused):
+        raise result
+    return result
+
+
+def _remembered(path: Path, sent: str | None) -> dict[str, Any] | None:
+    """The answer a save under the id `sent` was given before, or None when there is none. A first
+    result that was a refusal is raised again, as it was."""
+    if sent is None:
+        return None
+    with _IDS:
+        remembered = _SAVED.get(path, {}).get(sent)
+    if remembered is None:
+        return None
+    result = remembered[1]
+    if isinstance(result, core.Refused):
+        raise result
+    return dict(result)
+
+
+def _keep(path: Path, sent: str | None, result: dict[str, Any] | core.Refused) -> None:
+    """Remember what a save under the id `sent` was answered, dropping what the window let go."""
+    if sent is None:
+        return
+    now = time.monotonic()
+    with _IDS:
+        kept = _SAVED.setdefault(path, {})
+        for old_id in [i for i, (at, _) in kept.items() if now - at > _ID_HELD]:
+            del kept[old_id]
+        kept[sent] = (now, result)
+        while len(kept) > _ID_KEPT:
+            del kept[next(iter(kept))]
 
 
 def drawn(path: Path) -> tuple[dict[str, Any], str]:

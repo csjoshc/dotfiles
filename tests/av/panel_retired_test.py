@@ -12,7 +12,7 @@ from avlib import board, core, deliver, pages, threads
 from avlib.routes import board_api, shell
 from fake_bd import answer_reads
 from opened import open_page
-from server_support import Bd, board_page, carried, comment, own_host, page, tags
+from server_support import Bd, board_page, carried, comment, own_host, page, refused, tags
 
 pytestmark = pytest.mark.pure
 
@@ -55,8 +55,8 @@ def test_step_fields_are_still_capped(servers, tmp_path, monkeypatch):
     signed = open_page(board_page(project))
 
     def post(body: dict) -> tuple[int, str]:
-        status, _, said = page("POST", f"/p/{signed}/act", body, own_host(signed))
-        return status, said.decode().strip()
+        status, kind, answer = page("POST", f"/p/{signed}/act", body, own_host(signed))
+        return status, json.loads(answer)["said"].strip() if kind == "application/json" else answer.decode().strip()
 
     no_request = "an Allow or a Deny names the permission request the card showed"
     status, said = post({"verb": "x" * 17, "bead": "p-1"})
@@ -93,8 +93,8 @@ def test_a_bead_the_tracker_does_not_hold_is_refused_on_every_post_of_a_board(se
     answer_reads(monkeypatch, lambda project, *args: {("export",): exported, ("ready", "--json"): "[]"}.get(args))
     signed = open_page(board_page(tmp_path / "proj"))
     for route, more in NAMES_A_BEAD.items():
-        status, _, said = page("POST", f"/p/{signed}/{route}", {"bead": bead, **more}, own_host(signed))
-        assert (status, said.decode().strip()) == (400, "the project's tracker holds no such bead"), route
+        answer = page("POST", f"/p/{signed}/{route}", {"bead": bead, **more}, own_host(signed))
+        assert refused(answer)["said"] == "the project's tracker holds no such bead", route
     assert bd.calls == []
 
 
@@ -129,8 +129,7 @@ def test_a_boards_post_is_refused_on_a_page_that_is_not_a_board(servers, tmp_pat
         journal = threads.journal_path(deliver.canonical(str(subject)))
         written = journal.read_bytes()
         for route, (body, reason) in BOARD_POSTS.items():
-            status, _, said = page("POST", f"/p/{signed}/{route}", body, host)
-            assert (status, said.decode().strip()) == (400, reason), (subject.name, route)
+            assert refused(page("POST", f"/p/{signed}/{route}", body, host))["said"] == reason, (subject.name, route)
         # Nothing was filed on the page's thread, and bd was asked for nothing.
         assert journal.read_bytes() == written
     assert bd.calls == []

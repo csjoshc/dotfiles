@@ -56,7 +56,7 @@ def note_session(
     """`socket` is the inbox an omp session's av extension bound; other harnesses have none.
     `config_dir` is the CLAUDE_CONFIG_DIR a launcher gave the session, or a codex session's CODEX_HOME."""
     if config_dir is not None and not isinstance(config_dir, str):
-        raise ValueError("config_dir must be a path")
+        raise core.Refused("config_dir must be a path")
     with _LOCK:
         data = load()
         row = {"harness": harness, "rex_block": rex_block, "cwd": cwd, "pid": pid, "seen": time.time()}

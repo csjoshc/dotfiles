@@ -68,8 +68,8 @@ def test_a_refusal_has_a_kind_and_invalid_is_the_default():
 
 
 def test_each_kind_is_carried_by_the_one_refusal_class():
-    named = (checks.INVALID, checks.STALE, checks.ANSWERED, checks.NEWER, checks.FOREIGN, checks.MISSING)
-    assert named == ("invalid", "stale", "answered", "newer", "foreign", "missing")
+    named = (checks.INVALID, checks.STALE, checks.ANSWERED, checks.NEWER, checks.FOREIGN, checks.MISSING, checks.SYSTEM)
+    assert named == ("invalid", "stale", "answered", "newer", "foreign", "missing", "system")
     assert isinstance(checks.KINDS, tuple)
     assert sorted(checks.KINDS) == sorted(named)
     for kind in named:

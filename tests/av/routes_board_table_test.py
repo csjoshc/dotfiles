@@ -14,7 +14,7 @@ from avlib.board import joined
 from avlib.routes import board_api, board_web, shell
 from fake_bd import answer_reads
 from opened import open_page
-from server_support import STEP, Bd, board_page, own_host, page
+from server_support import STEP, Bd, board_page, own_host, page, refused
 
 pytestmark = pytest.mark.pure
 
@@ -159,8 +159,7 @@ def test_a_post_on_the_board_page_is_refused_until_a_repo_can_be_named(servers, 
     assert bd.calls == [(project, ["bd", "reclaim", "--id", "p-1"])]
     # A post on the one board names no repo yet, so it is refused as any other page's is today.
     signed = _the_board()
-    status, _, reason = page("POST", f"/p/{signed}/act", STEP, own_host(signed))
-    assert (status, reason.strip()) == (400, b"only a board page runs a step")
+    assert refused(page("POST", f"/p/{signed}/act", STEP, own_host(signed)))["said"] == "only a board page runs a step"
     assert len(bd.calls) == 1
 
 

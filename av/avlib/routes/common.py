@@ -74,17 +74,23 @@ def _body(handler: BaseHTTPRequestHandler) -> dict[str, Any]:
     refused here, where both origins read a body, so no handler indexes a value that is not an object.
     So is a body that ends before the length it declared: what came is a part, whatever it parses as.
     One that has not come whole within BODY_WAIT raises `_Late`, which the shared handler answers."""
-    length = int(handler.headers.get("Content-Length") or 0)
+    try:
+        length = int(handler.headers.get("Content-Length") or 0)
+    except ValueError:
+        raise core.Refused("the Content-Length is not a number") from None
     if not length:
         return {}
     if not 0 < length <= BODY_CAP:
-        raise ValueError(f"a body holds at most {BODY_CAP} bytes")
+        raise core.Refused(f"a body holds at most {BODY_CAP} bytes")
     sent = _sent(handler, length)
     if len(sent) != length:
-        raise ValueError("the body ended before its Content-Length")
-    body = json.loads(sent)
+        raise core.Refused("the body ended before its Content-Length")
+    try:
+        body = json.loads(sent)
+    except ValueError:
+        raise core.Refused("the body is not JSON") from None
     if not isinstance(body, dict):
-        raise ValueError("the body must be a JSON object")
+        raise core.Refused("the body must be a JSON object")
     return body
 
 
@@ -176,7 +182,7 @@ def _choose(body: dict[str, Any]) -> dict[str, Any]:
     elif isinstance(chosen, str) and chosen in THEMES:
         theme_path().write_text(chosen)
     else:
-        raise ValueError(f'a theme is one of: {", ".join(THEMES)}, or "" for none')
+        raise core.Refused(f'a theme is one of: {", ".join(THEMES)}, or "" for none')
     return {"theme": chosen}
 
 
@@ -224,6 +230,8 @@ class _Handler(BaseHTTPRequestHandler):
             # What comes later on this connection would be read as the next request: it is closed.
             self.close_connection = True
             self._reject(408, "the request's body did not arrive in time")
+        except core.Refused as refused:
+            self._refused(refused)
         except Exception:
             self._failed()
         finally:
@@ -261,6 +269,15 @@ class _Handler(BaseHTTPRequestHandler):
         self.send_header("X-Content-Type-Options", "nosniff")
         super().end_headers()
         self._begun = True
+
+    def _refused(self, refused: core.Refused) -> None:
+        """The one refusal, answered the same way on every listener: the status the refusal names — a
+        4xx, 400 when it names none — and a JSON body of `done` and `said`, plus whatever the refusal
+        carried extra. Before `except Exception` in `handle_one_request`, so a bug is never one."""
+        self.send_response(refused.status)
+        self.send_header("Content-Type", "application/json")
+        self.end_headers()
+        self.wfile.write(json.dumps({"done": False, "said": str(refused), **refused.extra}).encode())
 
     def _reject(self, code: int, msg: str) -> None:
         self.send_response(code)

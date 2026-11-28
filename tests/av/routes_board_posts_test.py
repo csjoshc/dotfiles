@@ -13,7 +13,7 @@ from avlib import acp, act, board, core, deliver, kinds, passkey, server, thread
 from avlib.board import refresher
 from fake_bd import answer_reads, answer_writes
 from opened import open_page
-from server_support import CONFIRM, HEAD, STEP, Bd, Gh, board_page, call, comment, own_host, page
+from server_support import CONFIRM, HEAD, STEP, Bd, Gh, board_page, call, comment, own_host, page, refused
 
 pytestmark = pytest.mark.pure
 
@@ -81,8 +81,7 @@ def test_a_step_is_refused_on_a_page_that_is_not_a_board(servers, tmp_path, monk
         host = None if subject == doc else own_host(signed)
         # The page is there and takes what any page may: the refusal below is of the step.
         assert page("POST", f"/p/{signed}/request", comment("kept", selection="x"), host)[0] == 200
-        status, _, reason = page("POST", f"/p/{signed}/act", STEP, host)
-        assert (status, reason.strip()) == (400, b"only a board page runs a step"), subject
+        assert refused(page("POST", f"/p/{signed}/act", STEP, host))["said"] == "only a board page runs a step", subject
     assert bd.calls == []
 
 
@@ -288,8 +287,10 @@ def test_a_merge_is_refused_on_a_page_that_is_not_a_board(servers, tmp_path, mon
         # The page is there and takes what any page may: the refusals below are of the merge.
         assert page("POST", f"/p/{signed}/request", comment("kept", selection="x"), host)[0] == 200
         for route, body in (("merge", CONFIRM), ("pull", {"bead": "p-1"})):
-            status, _, reason = page("POST", f"/p/{signed}/{route}", body, host)
-            assert (status, reason.strip()) == (400, b"only a board page merges a pull request"), (subject, route)
+            assert (
+                refused(page("POST", f"/p/{signed}/{route}", body, host))["said"]
+                == "only a board page merges a pull request"
+            ), (subject, route)
     assert gh.reads == [] and gh.calls == []
 
 
@@ -374,7 +375,7 @@ def test_a_stale_cancel_confirmation_does_not_repeat_board_side_effects(task_boa
     assert status == 200 and json.loads(body)["done"] is True, body
 
     status, _, body = task_board.post("act", cancel)
-    assert status == 400 and "is Cancelled now" in body.decode()
+    assert status == 400 and "is Cancelled now" in json.loads(body)["said"]
     assert host.ran == [["gh", "pr", "close", "7"]]
     assert host.agents == {} and not worktree.exists()
     assert task_board.bd.beads[bead]["close_reason"] == board.CANCEL_REASON
@@ -412,7 +413,7 @@ def test_a_reply_over_the_cap_is_refused(task_board):
 
     status, _, reason = task_board.post("reply", {"bead": bead, "text": "x" * (kinds.TEXT_CAP + 1)})
 
-    assert (status, reason.decode().strip()) == (400, f"a request's text holds at most {kinds.TEXT_CAP} characters")
+    assert status == 400 and json.loads(reason)["said"] == f"a request's text holds at most {kinds.TEXT_CAP} characters"
     assert task_board.filed(bead) == [] and task_board.host.agent(bead)["texts"] == sent
     # A text of the cap exactly is filed.
     assert task_board.post("reply", {"bead": bead, "text": "x" * kinds.TEXT_CAP})[0] == 200

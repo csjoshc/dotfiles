@@ -9,6 +9,8 @@ from __future__ import annotations
 import math
 from typing import Any
 
+from avlib import core
+
 # What a refusal is about: the kinds a caller branches on.
 INVALID = "invalid"  # what was sent or stored breaks a rule
 STALE = "stale"  # the file is not at the revision the caller read
@@ -16,10 +18,11 @@ ANSWERED = "answered"  # the request named was answered before
 NEWER = "newer"  # the thoughts file was written by a newer av
 FOREIGN = "foreign"  # the thoughts file is not one av wrote
 MISSING = "missing"  # the note is not there
-KINDS = (INVALID, STALE, ANSWERED, NEWER, FOREIGN, MISSING)
+SYSTEM = "system"  # the system under the act would not go on (riddle_refusal words its OSError)
+KINDS = (INVALID, STALE, ANSWERED, NEWER, FOREIGN, MISSING, SYSTEM)
 
 
-class Refused(ValueError):
+class Refused(core.Refused):
     """An act that changed nothing. str() of it is the sentence the owner or the agent reads.
 
     `kind` is what a caller branches on, so that nobody reads a sentence to tell two refusals apart.
@@ -28,7 +31,8 @@ class Refused(ValueError):
     def __init__(self, sentence: str, kind: str = INVALID) -> None:
         if kind not in KINDS:  # the caller's mistake, which no route should answer as a refusal
             raise TypeError(f"{kind!r} is not a kind of refusal")
-        super().__init__(sentence)
+        # The kind rides in the one refusal body's extra fields, so a caller still branches on it.
+        super().__init__(sentence, kind=kind)
         self.kind = kind
 
 

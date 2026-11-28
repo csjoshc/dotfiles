@@ -10,10 +10,10 @@ note the page was opened for (`riddle_subject.note`): no path is read from what 
 What a route answers is for a caller to branch on:
 
     it worked    {"ok": True, "thoughts": [...], "rev": "..."}, what `acts` answered
-    a refusal    {"ok": False, "kind": ..., "said": ...}: the kind of a `checks.Refused` and its sentence
+    a refusal    {"done": False, "kind": ..., "said": ...}: the one refusal, of a `checks.Refused`'s kind
 
 A refusal is caught by its name. It is a ValueError, and so is a malformed body, which a listener
-answers 400 with the sentence alone. An error of the system's under an act (a note or a thoughts
+answers 400 as {"done": False, "said": ...}. An error of the system's under an act (a note or a thoughts
 file it would not read or write, a render it would not start) is a refusal too, of the kind
 `system` (`riddle_refusal`): the owner and the agent are told in words, as the `doc` event tells a page.
 An error that is none of these leaves as itself.
@@ -146,7 +146,7 @@ def _written(subject: str, act: str, body: dict[str, Any], known: riddle_subject
     try:
         answered = _acted(note, act, body, request, riddle_subject.agent(subject, known))
     except (checks.Refused, OSError) as refused:
-        return riddle_refusal.refusal(note, refused)
+        raise riddle_refusal.as_refused(note, refused) from refused
     if "already" not in answered:
         _tell(note, subject, answered)
         if act == "say":
@@ -169,13 +169,13 @@ def thought(body: dict[str, Any]) -> dict[str, Any]:
     """
     path, act, number = body.get("path"), body.get("act"), body.get("thought")
     if not isinstance(path, str) or not path:
-        raise ValueError("path must name the note")
+        raise checks.Refused("path must name the note")
     if act not in ACTS:
-        raise ValueError(f"act must be one of {', '.join(ACTS)}")
+        raise checks.Refused(f"act must be one of {', '.join(ACTS)}")
     if act in ("reply", "resolve") and (isinstance(number, bool) or not isinstance(number, int)):
-        raise ValueError(f"{act} needs thought, a whole number")
+        raise checks.Refused(f"{act} needs thought, a whole number")
     if act == "none" and "request" not in body:
-        raise ValueError("none needs a request")
+        raise checks.Refused("none needs a request")
     known = riddle_subject.Known.now()
     subject = riddle_subject.subject(path, None if act == "resolve" else body.get("request"), known)
     note = Path(subject)
@@ -184,7 +184,7 @@ def thought(body: dict[str, Any]) -> dict[str, Any]:
             return {"ok": True, **acts.show(note)}
         return _written(subject, act, body, known)
     except (checks.Refused, OSError) as refused:
-        return riddle_refusal.refusal(note, refused)
+        raise riddle_refusal.as_refused(note, refused) from refused
 
 
 
@@ -209,7 +209,7 @@ def _request(call: Any) -> dict[str, Any]:
     `kinds.check` checks what this answers. Only the call's keys are checked here: one that is not
     a call's would otherwise be dropped unseen."""
     if not isinstance(call, dict) or not call.keys() <= {"id", "text", *_ARGS}:
-        raise ValueError(f"a call is an object of id, text, {', '.join(_ARGS)}")
+        raise checks.Refused(f"a call is an object of id, text, {', '.join(_ARGS)}")
     args = {arg: call[key] for key, arg in _ARGS.items() if call.get(key) is not None}
     number = args.get("thought")
     if isinstance(number, int) and not isinstance(number, bool):
@@ -230,7 +230,7 @@ def no_call(requests: list[Any]) -> None:
     them is a riddle call. A note's turn alone files one (`turn`), after writing the thought it
     waits in, and one filed by another route would wait in no thought."""
     if any(isinstance(one, dict) and one.get("kind") == "riddle" for one in requests):
-        raise ValueError("a riddle call is filed by a note's turn")
+        raise checks.Refused("a riddle call is filed by a note's turn")
 
 
 def turn(row: str, body: dict[str, Any]) -> dict[str, Any]:
@@ -250,7 +250,7 @@ def turn(row: str, body: dict[str, Any]) -> dict[str, Any]:
     written then, nor on a refusal."""
     note, subject = riddle_subject.note(row), deliver.thread_key(row)
     if list(body) != ["calls"] or not isinstance(body["calls"], list):
-        raise ValueError("a turn is calls, a list, and nothing else")
+        raise checks.Refused("a turn is calls, a list, and nothing else")
     requests = [_request(call) for call in body["calls"]]
     kinds.check(requests)
     try:
@@ -264,7 +264,7 @@ def turn(row: str, body: dict[str, Any]) -> dict[str, Any]:
         ]
         sent = _tell(note, subject, shown)
     except (checks.Refused, OSError) as refused:
-        return riddle_refusal.refusal(note, refused)
+        raise riddle_refusal.as_refused(note, refused) from refused
     return {"ok": True, **sent, **filed}
 
 
@@ -275,11 +275,11 @@ def press(row: str, body: dict[str, Any]) -> dict[str, Any]:
     to refuse; a body of other keys is a ValueError."""
     note, subject = riddle_subject.note(row), deliver.thread_key(row)
     if sorted(body) != ["act", "id"]:
-        raise ValueError("a press is id and act, and nothing else")
+        raise checks.Refused("a press is id and act, and nothing else")
     try:
         shown = acts.press(note, body["id"], body["act"])
     except (checks.Refused, OSError) as refused:
-        return riddle_refusal.refusal(note, refused)
+        raise riddle_refusal.as_refused(note, refused) from refused
     return {"ok": True, **_tell(note, subject, shown)}
 
 
