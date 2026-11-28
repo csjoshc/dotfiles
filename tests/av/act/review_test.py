@@ -235,3 +235,21 @@ def test_cancel_ends_a_reviewer_no_record_names(tracker: Tracker, host: Host, ag
     assert answer.done and "Its reviewer was stopped." in answer.said
     assert f"The review worktree at {worktree} was removed." in answer.said
     assert agents.status(f"{bead}:review") == {} and not worktree.exists()
+
+
+def test_duplicate_review_does_not_replace_running_reviewer(tracker: Tracker, host: Host, agents: Agents,
+                                                             monkeypatch: pytest.MonkeyPatch):
+    bead = opened(tracker, host, monkeypatch)
+    calls: list[list[str]] = []
+    monkeypatch.setattr(act.press, '_run', _git(host, calls))
+    _reviewer(agents, bead, hold_new=threading.Event())
+    monkeypatch.setattr(act.lifecycle, 'START_WAIT', 0.05)
+    assert act.step(tracker.project, 'review', bead).done
+    before = list(calls)
+    collected = board.collect(tracker.project)
+    assert collected is not None
+    issue = next(item for item in collected[1]['issues'] if item['id'] == bead)
+    press = act.press._Press('review', bead, None, None, lambda project: None)
+    answer = act.review.request_review(tracker.project, issue, collected[1], press)
+    assert not answer.done
+    assert calls == before

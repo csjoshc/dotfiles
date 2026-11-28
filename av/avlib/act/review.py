@@ -29,9 +29,17 @@ from avlib.board.reviews import REVIEW
 # it (`started` is set then). Written before the start runs, so an idle turn that ends before the
 # start answered still finds the record.
 _REVIEWS: dict[tuple[str, str], dict] = {}
+_REVIEW_START = threading.Lock()
 
 
 def request_review(project: Path, issue: dict, data: dict, press: _Press) -> Answer:
+    with _REVIEW_START:
+        if (str(project), f"{press.bead}{REVIEW}") in _REVIEWS:
+            return Answer(False, "A review of this task is already running.")
+        return _request_review(project, issue, data, press)
+
+
+def _request_review(project: Path, issue: dict, data: dict, press: _Press) -> Answer:
     """Request review: the worktree, then the reviewer of the default harness on the pull request the
     task tracks, held under `<bead>:review`. The press is refused when the harness asks a trust the
     task's run does not carry, and answered undone when a worktree an earlier review left holds
