@@ -270,8 +270,10 @@ export function reduce(state, action) {
       // on what it was on only when that is a target. A thought it names may be gone: the thoughts
       // that arrive next say so, as for any target. A draft over one of av's caps would have its
       // whole turn refused, so it is left out and nothing is said. The caps are the caller's
-      // (`limits`): this file holds none of its own.
-      const taken = (one) => isDraft(one) && !(action.limits && fits(one, action.limits));
+      // (`limits`): this file holds none of its own. A passage draft's lines and the words around
+      // its quote are held to what a kept target is.
+      const onPassage = (one) => one.call === "chat" || one.call === "reply" || targetKept({ ...one, kind: "passage" }, action.limits);
+      const taken = (one) => isDraft(one) && !(action.limits && fits(one, action.limits)) && onPassage(one);
       const held = Array.isArray(action.drafts) ? action.drafts.filter(taken) : [];
       const target = targetKept(action.target, action.limits);
       return put(state, { drafts: marked(held, thereIn(state.thoughts, state.shown)), ...(target && { target }) });
