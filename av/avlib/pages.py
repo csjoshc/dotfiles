@@ -1,8 +1,8 @@
 """Page templates: the shell, av's own page. It holds the panel, the comment box and the
 stylesheet, beside a markdown doc's rendered text or the frame an HTML page runs in.
 Nothing of an HTML page's markup is in the shell: the page is on another origin, in the frame.
-Colors come from theme/palette.json (repo rule); mocha for dark, latte under
-prefers-color-scheme: light.
+Colors come from theme/palette.json (repo rule): Tokyo Night, its Night for dark and its Day for
+light (colour_variables).
 
 The client that drives the panel is av/client/shell.js. A page loads it from
 /p/<signed>/client/ on the shell port, and that URL is how the client learns its
@@ -16,7 +16,8 @@ import urllib.parse
 from html import escape
 from pathlib import Path
 
-from avlib import kinds
+from avlib import doc_css, kinds
+from avlib.page_passkey_script import PASSKEY_JS
 
 _REPO = Path(__file__).resolve().parents[2]
 
@@ -145,7 +146,7 @@ def _css() -> str:
   background: var(--bg); color: var(--fg); border: 1px solid var(--s0); border-radius: var(--radius-2); cursor: pointer;
   font: inherit; font-size: var(--type-small); font-weight: 500; line-height: 1; white-space: nowrap; }}
 .av-button[data-variant="primary"] {{ background: var(--btn); border-color: var(--btn); color: var(--on-btn); }}
-.av-button:hover:not(:disabled) {{ filter: brightness(.94); }}
+.av-button:hover:not(:disabled):not([aria-disabled="true"]) {{ filter: brightness(.94); }}
 /* Pending: the page sets aria-busy="true", says so in words, as the label ("Sending…") and in its status line,
    which a screen reader reads out, and takes no press until it is over. Not disabled, so the keyboard's focus stays. */
 .av-button[aria-busy="true"] {{ cursor: progress; }}
@@ -154,7 +155,8 @@ def _css() -> str:
   border: 1px solid var(--s0); border-radius: var(--radius-2);
   font: inherit; font-size: var(--type-body); line-height: var(--line-body); }}
 .av-button:focus-visible, .av-field:focus-visible {{ outline: 2px solid var(--accent); outline-offset: 2px; }}
-.av-button:disabled, .av-field:disabled {{ opacity: .6; cursor: default; }}
+/* aria-disabled is the same look on a button that must keep its place in the Tab order. */
+.av-button:disabled, .av-button[aria-disabled="true"], .av-field:disabled {{ opacity: .6; cursor: default; }}
 /* A line of status: role="status" for progress and what went right, role="alert" for a refusal, which is
    data-state="error" and says in words what to do next: the red border is never its only sign. */
 .av-status {{ margin: 0; padding: var(--space-2); border: 1px solid var(--s0); border-radius: var(--radius-2);
@@ -165,55 +167,19 @@ def _css() -> str:
 }}
 {_MARKS}
 .av-body {{ background: var(--bg); color: var(--fg); font: 16px/1.6 -apple-system, sans-serif;
-  margin: 0; display: flex; }}
+  font-weight: var(--text-weight); margin: 0; display: flex; }}
 /* The frame an HTML page runs in fills what the panel leaves. A page that sets no background shows the
    frame's own, so that is the browser's page colour, as it was when the page was the top window. */
 .av-frame {{ flex: 1; min-width: 0; height: 100vh; border: 0; background: Canvas; }}
-/* Doc rules: sizes and spacing as in GitHub's rendered markdown, colours from the palette. */
-.av-doc {{ box-sizing: border-box; max-width: 980px; margin: 0 auto; padding: 45px 45px 6rem; flex: 1; min-width: 0;
-  line-height: 1.5; overflow-wrap: break-word; }}
-.av-doc > :first-child {{ margin-top: 0; }}
-.av-doc :is(h1, h2, h3, h4, h5, h6) {{ margin: 24px 0 16px; font-weight: 600; line-height: 1.25; }}
-.av-doc h1 {{ font-size: 2em; }}
-.av-doc h2 {{ font-size: 1.5em; }}
-.av-doc h3 {{ font-size: 1.25em; }}
-.av-doc h4 {{ font-size: 1em; }}
-.av-doc h5 {{ font-size: .875em; }}
-.av-doc h6 {{ font-size: .85em; }}
-.av-doc :is(h1, h2) {{ padding-bottom: .3em; border-bottom: 1px solid var(--s1); }}
-.av-doc :is(p, ul, ol, table, pre) {{ margin-top: 0; margin-bottom: 16px; }}
-.av-doc :is(ul, ol) {{ padding-left: 2em; }}
-.av-doc :is(ul, ol) :is(ul, ol) {{ margin-bottom: 0; }}
-.av-doc li + li {{ margin-top: .25em; }}
-.av-doc li > p {{ margin-top: 16px; }}
-.av-doc li:has(> input[type="checkbox"]) {{ list-style: none; }}
-.av-doc li > input[type="checkbox"] {{ appearance: none; width: 1em; height: 1em; margin: 0 .2em .25em -1.4em;
-  vertical-align: middle; border: 1px solid var(--dim); border-radius: 3px; }}
-/* The browser's own checkbox is not in palette colours, so the box is drawn here.
-   A ticked one is filled, and the tick is a hole cut in the fill. */
-.av-doc li > input[type="checkbox"]:checked {{ background: var(--accent); border-color: var(--accent);
-  clip-path: polygon(evenodd, 0 0, 100% 0, 100% 100%, 0 100%, 0 0,
-    20% 52%, 42% 74%, 82% 26%, 72% 18%, 42% 54%, 30% 42%, 20% 52%); }}
-/* In a loose list cmark-gfm puts the box before the item's paragraph, not inside it. */
-.av-doc li > input[type="checkbox"] + p {{ display: inline; }}
-.av-doc pre {{ background: var(--bg2); padding: 16px; border-radius: 6px; overflow: auto; line-height: 1.45; }}
-.av-doc code {{ font-family: ui-monospace, monospace; font-size: 85%; }}
-.av-doc :not(pre) > code {{ background: var(--s0); padding: .2em .4em; border-radius: 6px; }}
-.av-doc blockquote {{ margin: 0 0 16px; padding: 0 1em; border-left: .25em solid var(--s1); color: var(--dim); }}
-.av-doc blockquote > :last-child {{ margin-bottom: 0; }}
-.av-doc img {{ max-width: 100%; }}
-.av-doc table {{ display: block; width: max-content; max-width: 100%; overflow: auto; border-collapse: collapse; }}
-.av-doc th, .av-doc td {{ border: 1px solid var(--s1); padding: 6px 13px; }}
-.av-doc th {{ font-weight: 600; }}
-.av-doc tr:nth-child(2n) {{ background: var(--bg2); }}
-.av-doc a {{ color: var(--accent); }}
-.av-doc .footnotes {{ font-size: 12px; border-top: 1px solid var(--s1); }}
-.av-doc .footnotes ol {{ padding-left: 16px; }}
+/* The one board's client fills the same space, in the shell's own document. */
+#board-root {{ flex: 1; min-width: 0; height: 100vh; }}
+{doc_css.DOC_CSS}
 #av-panel, #av-comment {{ --ink2: {_QUIET_INK};
   --ghost: color-mix(in srgb, var(--s0) 55%, transparent); }}
-/* The width is the user's, set by dragging the panel's edge. The limits that leave panel and page
-   each usable are here alone: the client sets the variable and reads the result. */
-#av-panel {{ width: clamp(240px, var(--av-panel-width, 320px), calc(100vw - 200px)); flex: none;
+/* The width is the user's, set by dragging the panel's edge; with none kept it follows the window,
+   30vw between 320 and 640px. The limits that leave panel and page each usable are here alone:
+   the client sets the variable and reads the result. */
+#av-panel {{ width: clamp(240px, var(--av-panel-width, clamp(320px, 30vw, 640px)), calc(100vw - 200px)); flex: none;
   background: var(--bg2); border-left: 1px solid var(--s0); font-size: 13px; line-height: 1.5;
   display: flex; flex-direction: column; height: 100vh; position: sticky; top: 0; }}
 /* The panel's edge, wider than the line it shows so a pointer can take hold of it. The line is
@@ -230,7 +196,8 @@ def _css() -> str:
 /* The panel's first row: fold button, theme toggle, the session's state, Comment toggle. */
 #av-head {{ display: flex; align-items: center; gap: 2px; padding: 6px 8px; border-bottom: 1px solid var(--s0); }}
 #av-fold, #av-theme {{ display: grid; place-items: center; flex: none; width: 28px; height: 28px; padding: 0;
-  background: none; color: var(--ink2); border: 0; border-radius: 8px; cursor: pointer; }}
+  background: none; color: var(--ink2); border: 0; border-radius: 8px; cursor: pointer;
+  font-weight: var(--quiet-weight); font-size: calc(1em * var(--quiet-scale)); }}
 #av-fold:hover, #av-theme:hover {{ background: var(--ghost); color: var(--fg); }}
 /* A dot on the fold button: the agent answered while the panel was folded. */
 #av-fold {{ position: relative; }}
@@ -242,33 +209,40 @@ def _css() -> str:
 :root[data-av-shown="light"] #av-theme .av-moon {{ display: block; }}
 /* Connected is a dot before the words: the palette's green is under 3:1 as text
    on the panel in light. */
-#av-status {{ flex: 1; min-width: 0; padding: 0 6px; font-size: 12px; line-height: 1.35; color: var(--ink2); }}
+#av-status {{ flex: 1; min-width: 0; padding: 0 6px; font-size: calc(12px * var(--quiet-scale)); line-height: 1.35;
+  color: var(--ink2); font-weight: var(--quiet-weight); }}
 #av-status.av-on::before {{ content: ""; display: inline-block; width: 6px; height: 6px; margin-right: 6px;
   border-radius: 50%; background: var(--ok); vertical-align: 1px; }}
+/* With the Edit toggle beside Comment the row can be too narrow for the status's words: they stand on
+   the row under the buttons then, on one line. A head that holds no Edit toggle is the row it was. */
+#av-head:has(#av-edit) {{ flex-wrap: wrap; }}
+#av-head:has(#av-edit) #av-status {{ order: 1; flex-basis: 12em; }}
 /* One shape for every button with words that is not the shared one yet (.av-button, which Send is):
-   outlined, and filled for the one that sends, adds or confirms. */
-:is(#av-comment, #av-drafts, #av-merge, #av-start-task, #av-cancel-task, #av-reply-task, #av-new-task, #av-passkey) button, #av-pick {{ flex: none; height: 28px; padding: 0 10px;
+   outlined, and filled for the one that sends or adds. */
+:is(#av-comment, #av-drafts) button, #av-pick {{ flex: none; height: 28px; padding: 0 10px;
   background: var(--bg); color: var(--fg); border: 1px solid var(--s0); border-radius: 8px; cursor: pointer;
   font: inherit; font-size: 12px; font-weight: 500; line-height: 1; white-space: nowrap; }}
-#av-comment .av-add, #av-drafts .av-send-all, :is(#av-merge, #av-start-task, #av-cancel-task, #av-reply-task, #av-new-task, #av-passkey) .av-confirm {{
+#av-comment .av-add, #av-drafts .av-send-all {{
   background: var(--btn);
   border-color: var(--btn); color: var(--on-btn); }}
 /* Filled while a click on the page points at an element, outlined while clicks are the page's own. */
 #av-pick[aria-pressed="true"] {{ background: var(--btn); border-color: var(--btn); color: var(--on-btn); }}
-:is(#av-comment, #av-drafts, #av-merge, #av-start-task, #av-cancel-task, #av-reply-task, #av-new-task, #av-passkey) button:hover:not(:disabled), #av-pick:hover {{ filter: brightness(.94); }}
+:is(#av-comment, #av-drafts) button:hover:not(:disabled), #av-pick:hover {{ filter: brightness(.94); }}
 :is(#av-panel, #av-comment) button:not(.av-button):disabled {{ opacity: .6; cursor: default; }}
-#av-unavailable {{ margin: 0; padding: 8px 12px; font-size: 12px; color: var(--ink2); border-bottom: 1px solid var(--s0); }}
+#av-unavailable {{ margin: 0; padding: 8px 12px; font-size: calc(12px * var(--quiet-scale)); color: var(--ink2);
+  font-weight: var(--quiet-weight); border-bottom: 1px solid var(--s0); }}
 #av-entries {{ flex: 1; overflow-y: auto; padding: 12px; }}
 .av-e {{ font-size: 13px; overflow-wrap: anywhere; }}
 .av-e + .av-e {{ margin-top: 14px; }}
 .av-e .av-meta {{ display: flex; flex-wrap: wrap; align-items: center; gap: 2px 6px; margin-bottom: 2px;
-  color: var(--ink2); font-size: 12px; }}
+  color: var(--ink2); font-size: calc(12px * var(--quiet-scale)); font-weight: var(--quiet-weight); }}
 .av-e.av-phase .av-text {{ white-space: pre-wrap; }}
 .av-e .av-sel {{ margin: 4px 0; padding: 4px 8px; background: var(--ghost); border-radius: 6px;
   font-size: 12px; }}
 /* A request's state is its word; the colour is a dot beside it, never the text's. */
 .av-e .av-tag {{ display: inline-flex; align-items: center; gap: 4px; padding: 0 6px; border: 1px solid var(--s0);
-  border-radius: 999px; color: var(--ink2); font-size: 11px; line-height: 1.5; }}
+  border-radius: 999px; color: var(--ink2); font-size: calc(11px * var(--quiet-scale)); line-height: 1.5;
+  font-weight: var(--quiet-weight); }}
 .av-e .av-tag:empty {{ display: none; }}
 .av-e .av-tag::before {{ content: ""; width: 6px; height: 6px; border-radius: 50%; background: var(--dot, var(--ink2)); }}
 .av-e .av-tag.av-working {{ --dot: var(--accent); }}
@@ -276,17 +250,23 @@ def _css() -> str:
 .av-e .av-tag.av-error, .av-e .av-tag.av-interrupted {{ --dot: var(--err); }}
 .av-e .av-tag.av-needs-reply {{ --dot: var(--hi); }}
 #av-form {{ display: flex; align-items: flex-end; gap: 6px; padding: 8px; border-top: 1px solid var(--s0); }}
-#av-comment textarea, #av-reply-task textarea, #av-new-task :is(input, textarea) {{ box-sizing: border-box; background: var(--bg); color: var(--fg);
+#av-comment textarea {{ box-sizing: border-box; background: var(--bg); color: var(--fg);
   border: 1px solid var(--s0); border-radius: 8px; padding: 6px 8px; font: inherit; font-size: 13px; line-height: 1.4; }}
 /* Send and its field are the shared button and field: the form says where they sit, and no more. */
 #av-input {{ flex: 1; min-width: 0; resize: none; }}
+/* The two boxes a message or a comment is typed in grow with the text, from two rows to 40% of
+   the window's height, and shrink as it goes; past the cap the text scrolls inside the box.
+   Two rows are two lines and the box's own padding and border, which for a message are the shared field's. */
+#av-input, #av-comment textarea {{ field-sizing: content; min-height: calc(2lh + 14px); max-height: 40vh; }}
+#av-input {{ min-height: calc(2lh + 2 * var(--space-1) + 2px); }}
 /* Lifted by its shadow in light and by a lighter ground in dark, where a shadow does not show. */
 #av-comment {{ position: fixed; z-index: 2147483647; display: none; width: 280px; padding: 8px;
   background: var(--s0); background: light-dark(var(--bg), var(--s0)); color: var(--fg); border-radius: 10px;
   box-shadow: 0 8px 24px rgba(0,0,0,.22); font-size: 13px; line-height: 1.5; }}
 /* What the comment is about, on one line and cut where the box ends: a long passage leaves the box
    its size, and the buttons in the window. */
-#av-comment .av-about {{ margin-bottom: 6px; color: var(--ink2); font-size: 12px; white-space: nowrap;
+#av-comment .av-about {{ margin-bottom: 6px; color: var(--ink2); font-size: calc(12px * var(--quiet-scale));
+  font-weight: var(--quiet-weight); white-space: nowrap;
   overflow: hidden; text-overflow: ellipsis; }}
 #av-comment textarea {{ width: 100%; }}
 #av-comment .av-row {{ display: flex; gap: 6px; margin-top: 8px; justify-content: flex-end; }}
@@ -294,44 +274,28 @@ def _css() -> str:
 #av-drafts {{ border-top: 1px solid var(--s0); padding: 10px 12px; max-height: 40vh;
   display: flex; flex-direction: column; }}
 #av-drafts[hidden] {{ display: none; }}
-#av-drafts h2, :is(#av-merge, #av-start-task, #av-cancel-task, #av-reply-task, #av-new-task, #av-passkey) h2 {{ margin: 0 0 6px; font-size: 12px; font-weight: 600; }}
+#av-drafts h2 {{ margin: 0 0 6px; font-size: 12px; font-weight: 600; }}
 #av-drafts ul {{ list-style: none; margin: 0; padding: 0; overflow-y: auto; }}
 #av-drafts li {{ display: flex; gap: 8px; align-items: flex-start; padding: 6px 0;
   border-bottom: 1px solid var(--s0); }}
 #av-drafts li > div {{ flex: 1; min-width: 0; overflow-wrap: anywhere; }}
-#av-drafts .av-quote {{ color: var(--ink2); font-size: 12px; }}
+#av-drafts .av-quote {{ color: var(--ink2); font-size: calc(12px * var(--quiet-scale)); font-weight: var(--quiet-weight); }}
 #av-drafts .av-drop {{ height: 24px; padding: 0 8px; }}
 #av-drafts .av-send-all {{ width: 100%; margin-top: 8px; }}
-/* The one pull request a press on a board's Merge is about, and the Confirm that merges it; the same
-   shape for the harness a Start picks, for what a Cancel will do, for the text a Reply sends and for the
-   title, details and harness of a New task. */
-:is(#av-merge, #av-start-task, #av-cancel-task, #av-reply-task, #av-new-task, #av-passkey) {{ border-top: 1px solid var(--s0); padding: 10px 12px; }}
-#av-merge[hidden], #av-start-task[hidden], #av-cancel-task[hidden], #av-reply-task[hidden], #av-new-task[hidden], #av-passkey[hidden] {{ display: none; }}
-:is(#av-merge, #av-start-task, #av-cancel-task, #av-reply-task, #av-new-task) [hidden] {{ display: none; }}
-:is(#av-start-task, #av-new-task) select {{ width: 100%; height: 28px; font: inherit; font-size: 12px; color: var(--fg);
-  background: var(--bg); border: 1px solid var(--s0); border-radius: 8px; }}
-#av-reply-task textarea, #av-new-task :is(input, textarea) {{ width: 100%; }}
-:is(#av-reply-task, #av-new-task) textarea {{ resize: vertical; }}
-#av-new-task label {{ display: block; margin: 6px 0 2px; color: var(--ink2); }}
-#av-cancel-task ul {{ margin: 0; padding-left: 18px; }}
-#av-cancel-task li {{ overflow-wrap: anywhere; }}
-#av-passkey p {{ margin: 0; overflow-wrap: anywhere; }}
-:is(#av-start-task, #av-cancel-task, #av-reply-task, #av-new-task, #av-passkey) .av-said {{ margin: 8px 0 0; overflow-wrap: anywhere; }}
-:is(#av-start-task, #av-cancel-task, #av-reply-task, #av-new-task, #av-passkey) .av-row {{ display: flex; gap: 6px; margin-top: 8px; justify-content: flex-start; }}
-#av-merge dl {{ display: grid; grid-template-columns: max-content 1fr; gap: 4px 12px; margin: 0; }}
-#av-merge dt {{ color: var(--ink2); }}
-#av-merge dd {{ margin: 0; min-width: 0; overflow-wrap: anywhere; }}
-#av-merge .av-merge-said {{ margin: 8px 0 0; overflow-wrap: anywhere; }}
-/* From the left, so Cancel, which reads Close once a merge is answered, stays where it is when Confirm
-   comes and goes beside it: a click meant for Close never lands on a Confirm for another pull. */
-#av-merge .av-row {{ display: flex; gap: 6px; margin-top: 8px; justify-content: flex-start; }}
-/* The line for what went wrong and, below it, the one for what went right (Copied.) are the shared
+/* The line for what went wrong and, below it, the one for what is under way (Sending…) are the shared
    line of status (.av-status), the first in its error state: here is only where they sit. */
 #av-failed, #av-note {{ margin: var(--space-2) var(--space-3); }}
-:is(#av-panel, #av-comment) :is(button, textarea, input, select):not(.av-button, .av-field):focus-visible {{ outline: 2px solid var(--accent); outline-offset: 2px; }}
+:is(#av-panel, #av-comment) :is(button, textarea):not(.av-button, .av-field):focus-visible {{ outline: 2px solid var(--accent); outline-offset: 2px; }}
 @media (pointer: coarse) {{
   :is(#av-panel, #av-comment) button:not(.av-button) {{ min-height: 44px; }}
   #av-fold, #av-theme {{ min-width: 44px; }}
+}}
+/* A phone's width, whatever the pointer: the rail's press is a finger's size too, and the folded
+   panel's rail takes no room a phone cannot spare — the fold floats at the window's edge, over the
+   board but under an open drawer. */
+@media (max-width: 37.5rem) {{
+  :root[data-av-panel="folded"] #av-panel {{ position: fixed; top: 0; right: 0; height: auto; border-left: 0; }}
+  #av-fold, #av-theme {{ min-width: 44px; min-height: 44px; }}
 }}
 """
 
@@ -357,76 +321,9 @@ _PANEL_HTML = """
     <ul></ul>
     <button class="av-send-all" type="button">Send comments</button>
   </section>
-  <section id="av-merge" aria-labelledby="av-merge-title" hidden>
-    <h2 id="av-merge-title">Merge pull request</h2>
-    <dl>
-      <dt>Repo</dt><dd data-pull="repo"></dd>
-      <dt>Base</dt><dd data-pull="base"></dd>
-      <dt>Number</dt><dd data-pull="number"></dd>
-      <dt>Title</dt><dd data-pull="title"></dd>
-      <dt>State</dt><dd data-pull="state"></dd>
-    </dl>
-    <p class="av-merge-said" role="status"></p>
-    <div class="av-row">
-      <button class="av-cancel" type="button">Cancel</button>
-      <button class="av-confirm" type="button" hidden>Confirm merge</button>
-    </div>
-  </section>
-  <section id="av-passkey" aria-labelledby="av-passkey-title" hidden>
-    <h2 id="av-passkey-title">Register a passkey</h2>
-    <p>A merge needs your passkey (Touch ID, Windows Hello or your phone), so no agent can merge for you.
-      Register one once in this browser: a small window opens on localhost for it.</p>
-    <p class="av-said" role="status"></p>
-    <div class="av-row">
-      <button class="av-close" type="button">Close</button>
-      <button class="av-confirm" type="button">Register a passkey</button>
-    </div>
-  </section>
-  <section id="av-start-task" aria-labelledby="av-start-title" hidden>
-    <h2 id="av-start-title">Start task</h2>
-    <label for="av-harness">Agent</label>
-    <select id="av-harness"></select>
-    <p class="av-said" role="status"></p>
-    <div class="av-row">
-      <button class="av-close" type="button">Close</button>
-      <button class="av-confirm" type="button" hidden>Start</button>
-    </div>
-  </section>
-  <section id="av-cancel-task" aria-labelledby="av-cancel-title" hidden>
-    <h2 id="av-cancel-title">Cancel task</h2>
-    <ul class="av-plan"></ul>
-    <p class="av-said" role="status"></p>
-    <div class="av-row">
-      <button class="av-close" type="button">Close</button>
-      <button class="av-confirm" type="button" hidden>Confirm cancel</button>
-    </div>
-  </section>
-  <section id="av-reply-task" aria-labelledby="av-reply-title" hidden>
-    <h2 id="av-reply-title">Reply to the task's agent</h2>
-    <textarea rows="3" aria-labelledby="av-reply-title" placeholder="Your message to the agent…"></textarea>
-    <p class="av-said" role="status"></p>
-    <div class="av-row">
-      <button class="av-close" type="button">Close</button>
-      <button class="av-confirm" type="button">Send</button>
-    </div>
-  </section>
-  <section id="av-new-task" aria-labelledby="av-new-title" hidden>
-    <h2 id="av-new-title">New task</h2>
-    <label for="av-new-name">Title</label>
-    <input id="av-new-name" type="text" autocomplete="off">
-    <label for="av-new-details">Details</label>
-    <textarea id="av-new-details" rows="4" placeholder="What the agent should do, and how to tell it is done…"></textarea>
-    <label for="av-new-harness">Agent</label>
-    <select id="av-new-harness"></select>
-    <p class="av-said" role="status"></p>
-    <div class="av-row">
-      <button class="av-close" type="button">Close</button>
-      <button class="av-confirm" type="button">Create</button>
-    </div>
-  </section>
   <p id="av-failed" class="av-status" data-state="error" role="alert" hidden></p>
   <p id="av-note" class="av-status" role="status" hidden></p>
-  <form id="av-form" onsubmit="return false">
+  <form id="av-form">
     <textarea id="av-input" class="av-field" rows="2" placeholder="Message the agent…"></textarea>
     <button class="av-button" data-variant="primary" type="submit">Send</button>
   </form>
@@ -447,9 +344,7 @@ def _client(signed_id: str, steps: dict | None = None) -> str:
     """The script tag for the client. A module, so it runs once the panel is parsed and
     can read the URL it was loaded from. The tag also carries what the client must know about
     requests, which only the kinds registry defines: the caps, the panel's labels, and the
-    arguments that sum up what a request points at.
-    A board's page carries `steps` too: the verbs the server runs on a press and the caps of a press,
-    as act/__init__.py defines them and the server hands them over."""
+    arguments that sum up what a request points at."""
     src = f"/p/{urllib.parse.quote(signed_id, safe='')}/client/shell.js"
     carried = {"limits": kinds.LIMITS, "labels": kinds.LABELS, "summaries": kinds.SUMMARIES}
     data = escape(json.dumps(carried | ({"steps": steps} if steps else {})))
@@ -459,115 +354,131 @@ def _client(signed_id: str, steps: dict | None = None) -> str:
 # What the frame of an HTML page may do: all a page could do as the top window, but navigate that window.
 # No allow-top-navigation, so a page cannot put itself where the shell is. A popup a page opens keeps
 # the frame's flags without allow-popups-to-escape-sandbox, so a shell a modified click opens is a
-# second sandbox in its tab; with it the popup is a plain tab, which a board's pull-request link to an
-# outside address means too.
+# second sandbox in its tab; with it the popup is a plain tab, which a page's link to an outside
+# address means too.
 _SANDBOX = (
     "allow-scripts allow-same-origin allow-forms allow-modals allow-downloads "
     "allow-popups allow-popups-to-escape-sandbox"
 )
 
 
-def _shell(title: str, subject_html: str, signed_id: str, chat: bool, steps: dict | None = None, theme: str = "") -> str:
+# What a riddle note's page adds to the shell's stylesheet; every other rule of the layout is the built
+# client's. The body is a block there, not the row it is on other pages, so the regions follow each other
+# down the page in the document's order: in a row the thoughts' region takes its width from the note, and
+# with no client built its one sentence left the note 159 px of a 600 px window. The panel and the comment
+# box stay in the document, since the client reads their elements, and are not shown: the layout has its
+# own bar for a message and its own menu for a selection. !important, because the client opens the comment
+# box by its style attribute when a reload brings back a comment that was being typed, and no plain rule is
+# above that.
+_RIDDLE_CSS = """.av-riddle { display: block; }
+.av-riddle :is(#av-panel, #av-comment) { display: none !important; }
+"""
+_NOT_BUILT = "The riddle layout is not built: run dt up av-runtime."
+
+
+def _built(signed_id: str, client: dict) -> str:
+    """The tags that load the built client's layout: a stylesheet link for each name under `css` of its entry
+    in the build's manifest, and one module script for its `file`, each under the page's /web/
+    (routes/riddle_web.py). The page id is quoted as the shell's own tag quotes it. A name is quoted with its
+    slashes kept: a built file loads the ones beside it by addresses relative to its own."""
+    web = f"/p/{urllib.parse.quote(signed_id, safe='')}/web/"
+    links = "".join(f'<link rel="stylesheet" href="{web}{urllib.parse.quote(name)}">\n' for name in client.get("css", []))
+    return f'{links}<script type="module" src="{web}{urllib.parse.quote(client["file"])}"></script>\n'
+
+
+def _shell(
+    title: str,
+    subject_html: str,
+    signed_id: str,
+    chat: bool,
+    theme: str = "",
+    folded: bool = False,
+    head: str = "",
+    riddle: str | None = None,
+    steps: dict | None = None,
+) -> str:
     """The shell page around what it shows. The title is a file's name or an app's URL: text, never markup.
     Every page opens with the Comment toggle off: reading, selecting to copy and clicking are the
     page's own until `c` or the toggle says a comment is meant.
     `theme` is the choice the server holds for every page, light or dark, or "" for none. It is on the
     root, where the palette reads it (colour_variables), so the page is in it from its first paint and
-    the client finds it there."""
+    the client finds it there. `folded` marks the root the same way for the panel, which starts as a
+    rail until the client reads the mark; `head` is further markup for the head (a page's own
+    stylesheet or script), already safe as markup.
+    A riddle note supplies its built client tags through `riddle`."""
     panel = _PANEL_HTML.format(hidden="" if chat else ' class="av-hidden"')
-    root = f'<html data-av-theme="{escape(theme)}">\n' if theme else ""
+    attrs = f' data-av-theme="{escape(theme)}"' if theme else ""
+    attrs += ' data-av-panel="folded"' if folded else ""
+    root = f"<html{attrs}>\n" if attrs else ""
+    style, tags, body = (_css(), "", "av-body") if riddle is None else (_css() + _RIDDLE_CSS, riddle, "av-body av-riddle")
     return f"""<!doctype html>
 {root}<meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>{escape(title)}</title>
-<style>{_css()}</style>
-<body class="av-body">
+{head}<style>{style}</style>
+{tags}<body class="{body}">
 {subject_html}
 {panel}
 {_client(signed_id, steps)}
 """
 
 
-def doc_page(title: str, body_html: str, signed_id: str, chat: bool = True, theme: str = "") -> str:
-    """The shell of a markdown doc, with the doc's rendered text in it and the layer its marks are drawn in."""
-    subject = f'<main class="av-doc">{body_html}</main><div class="av-marks"></div>'
-    return _shell(title, subject, signed_id, chat, theme=theme)
-
-
-def framed_page(
-    title: str, address: str, signed_id: str, chat: bool = True, app: bool = False, steps: dict | None = None, theme: str = "",
-    joined: bool = False,
+def doc_page(
+    title: str, body_html: str, signed_id: str, chat: bool = True, theme: str = "", riddle: bool = False,
+    client: dict | None = None, rev: str | None = None,
 ) -> str:
+    """The shell of a markdown doc, with the doc's rendered text in it and the layer its marks are drawn in.
+
+    `riddle` says the doc is a riddle note, whose page has the layout's frame: five empty regions around the
+    note, for the setup bar, the thoughts, the marks of their passages, the menu and the message bar. The
+    shell's client rewrites the note's own region on every `doc` event, so nothing of the layout is in it.
+    `client` is the layout's entry of the build's manifest, which names the files that draw into the
+    regions, or None when no client is built. `rev` lets the plain page edit the rendered revision."""
+    if not riddle:
+        marked = "" if rev is None else f' data-rev="{escape(rev)}"'
+        subject = f'<main class="av-doc"{marked}>{body_html}</main><div class="av-marks"></div>'
+        shell = _shell(title, subject, signed_id, chat, theme=theme)
+        return shell
+    subject = f'<main class="av-doc">{body_html}</main><div class="av-marks"></div>'
+    frame = f"""<header id="rd-setup" aria-label="Setup"></header>
+{subject}
+<aside id="rd-margin" aria-label="Thoughts">{"" if client else _NOT_BUILT}</aside>
+<div id="rd-marks" aria-hidden="true"></div>
+<div id="rd-menu"></div>
+<footer id="rd-bar" aria-label="Message"></footer>"""
+    return _shell(title, frame, signed_id, chat, theme=theme, riddle=_built(signed_id, client) if client else "")
+
+
+def framed_page(title: str, address: str, signed_id: str, chat: bool = True, app: bool = False, theme: str = "",
+                steps: dict | None = None, joined: bool = False) -> str:
     """The shell of an HTML page or an app, with it in one frame. `address` is the page on the content port.
     It is in data-src, not src: the client starts the load once it listens, so it misses nothing the
     frame says. No referrer goes with the load: the shell's address holds the signed id.
-    An app's frame says it holds an app, whose comments keep the route they were made on. A board's says
-    it holds a board: the one page whose buttons run a step or open the panel's merge. The server decides which page
-    that is, and gives `steps` for it and no other: what act/__init__.py tells a board's client."""
+    An app's frame says it holds an app, whose comments keep the route they were made on. No frame holds
+    a board: the board's client runs in the shell's own document (board_page)."""
     frame = (
         f'<iframe class="av-frame" title="{escape(title)}" sandbox="{_SANDBOX}" referrerpolicy="no-referrer" '
         f'data-src="{escape(address)}"{" data-app" if app else ""}{" data-board" if steps else ""}></iframe>'
     )
     if joined:
         frame = f'<nav><a href="/p/{escape(signed_id)}/joined/">Open joined board</a></nav>' + frame
-    return _shell(title, frame, signed_id, chat, steps, theme)
+    return _shell(title, frame, signed_id, chat, theme, steps=steps)
 
 
-# The passkey window's script: it runs the WebAuthn ceremony its challenge is for, once on load and again on
-# the button, and posts the browser's answer to the address it is at. A browser that cannot use a passkey
-# here posts why, so the board's panel says it instead of waiting the challenge out; a cancelled prompt
-# posts nothing and can be tried again while the challenge is good.
-_PASSKEY_JS = """
-const { purpose, options } = JSON.parse(document.body.dataset.avPasskey);
-const said = document.querySelector("#said");
-const go = document.querySelector("#go");
-const b64 = (buf) => btoa(String.fromCharCode(...new Uint8Array(buf))).replace(/\\+/g, "-").replace(/\\//g, "_").replace(/=+$/, "");
-const unb64 = (s) => Uint8Array.from(atob(s.replace(/-/g, "+").replace(/_/g, "/")), (c) => c.charCodeAt(0));
-const ids = (list) => list.map((c) => ({ ...c, id: unb64(c.id) }));
-const asserted = async (o) => {
-  const c = await navigator.credentials.get({ publicKey: { ...o, challenge: unb64(o.challenge), allowCredentials: ids(o.allowCredentials) } });
-  const r = c.response;
-  return { id: b64(c.rawId), clientDataJSON: b64(r.clientDataJSON), authenticatorData: b64(r.authenticatorData),
-    signature: b64(r.signature), userHandle: r.userHandle ? b64(r.userHandle) : null };
-};
-const created = async (o) => {
-  const c = await navigator.credentials.create({ publicKey: { ...o, challenge: unb64(o.challenge),
-    user: { ...o.user, id: unb64(o.user.id) }, excludeCredentials: ids(o.excludeCredentials) } });
-  const r = c.response;
-  return { id: b64(c.rawId), clientDataJSON: b64(r.clientDataJSON), authenticatorData: b64(r.getAuthenticatorData()),
-    publicKey: b64(r.getPublicKey()), publicKeyAlgorithm: r.getPublicKeyAlgorithm() };
-};
-const answer = async (body) => {
-  const r = await fetch(location.pathname, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
-  if (!r.ok) throw new Error((await r.text()).trim() || `the server answered ${r.status}`);
-};
-const run = async () => {
-  go.disabled = true;
-  said.textContent = "Waiting for your passkey…";
-  let made;
-  try {
-    made = purpose === "register"
-      ? { assertion: options.enrol ? await asserted(options.enrol) : null, credential: await created(options.publicKey) }
-      : await asserted(options);
-  } catch (e) {
-    if (e.name === "NotAllowedError" || e.name === "AbortError") {
-      said.textContent = "No passkey was used. Try again, or close this window.";
-      go.disabled = false;
-      return;
-    }
-    made = { error: `${e.name}: ${e.message}` };
-  }
-  try {
-    await answer(made);
-    said.textContent = made.error ? `This browser cannot use a passkey here (${made.error}).` : "Done: the board says what came of it.";
-    if (!made.error) setTimeout(() => window.close(), 1500);
-  } catch (e) {
-    said.textContent = `The answer was not taken: ${e.message}`;
-  }
-};
-go.addEventListener("click", run);
-run();
-"""
+def board_page(signed_id: str, theme: str, entry: dict) -> str:
+    """The one board's page: the built client runs in the shell document itself, in `#board-root`,
+    where a framed page's frame stands — so `c` and the Comment toggle point at its elements as a
+    doc's. `entry` is the client's entry of the dist's Vite manifest: its `file`, and its `css` when
+    the build emits one, each served from the page's /web/ route. The panel starts folded: the board
+    fills the page until the rail's button opens it."""
+    base = f"/p/{urllib.parse.quote(signed_id, safe='')}/web"
+    head = "".join(
+        f'<link rel="stylesheet" href="{base}/{escape(urllib.parse.quote(name, safe="/"))}">\n'
+        for name in entry.get("css", [])
+    )
+    head += f'<script type="module" src="{base}/{escape(urllib.parse.quote(entry["file"], safe="/"))}"></script>\n'
+    subject = '<div id="board-root"></div><div class="av-marks"></div>'
+    return _shell("Board", subject, signed_id, True, theme=theme, folded=True, head=head)
 
 
 def passkey_page(purpose: str, binding: tuple | None, options: dict) -> str:
@@ -586,7 +497,8 @@ def passkey_page(purpose: str, binding: tuple | None, options: dict) -> str:
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>av: {escape(what)}</title>
 <style>{colour_variables()}
-body {{ background: var(--bg); color: var(--fg); font: 14px/1.5 -apple-system, sans-serif; margin: 24px; }}
+body {{ background: var(--bg); color: var(--fg); font: 14px/1.5 -apple-system, sans-serif;
+  font-weight: var(--text-weight); margin: 24px; }}
 h1 {{ font-size: 16px; font-weight: 600; margin: 0 0 12px; overflow-wrap: anywhere; }}
 button {{ height: 28px; padding: 0 12px; border: 0; border-radius: 8px; background: var(--btn); color: var(--on-btn, var(--bg)); font: inherit; }}
 </style>
@@ -594,5 +506,5 @@ button {{ height: 28px; padding: 0 12px; border: 0; border-radius: 8px; backgrou
 <h1>{escape(what)}</h1>
 <p id="said" role="status"></p>
 <button id="go" type="button">Use passkey</button>
-<script type="module">{_PASSKEY_JS}</script>
+<script type="module">{PASSKEY_JS}</script>
 """
