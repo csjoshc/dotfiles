@@ -323,17 +323,17 @@ def test_events_arrive_in_the_order_of_the_writes(servers, note, one_render, ope
     with ThreadPoolExecutor(max_workers=1) as another:
         def answers_late(data, blocks):
             # The first write is in the file, and its answer is not made yet. A second write is sent now and
-            # given time to end, which it must not: its event would reach the page before the first one's.
+            # ends: the first one's event, sent after it, would take the second's thought back off the page.
             monkeypatch.setattr(thoughts, "shown", shown)
             second = another.submit(post, servers, note, "say", answer={"text": "The second to write."})
-            wait([second], timeout=0.5)
+            wait([second], timeout=10)
             return shown(data, blocks)
 
         monkeypatch.setattr(thoughts, "shown", answers_late)
         post(servers, note, "say", answer={"text": "The first to write."})
 
     events = [[one["messages"][0]["text"] for one in sent["thoughts"]] for _, sent in told.queue]
-    assert events == [["The first to write."], ["The first to write.", "The second to write."]]
+    assert events == [["The first to write.", "The second to write."]]
     assert told.queue[-1] == ("thoughts", acts.show(note))
     assert told.queue[-1][1]["rev"] == stored(note)[1]
 

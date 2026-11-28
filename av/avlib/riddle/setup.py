@@ -60,7 +60,12 @@ class _Block(NamedTuple):
 
 
 def is_riddle(note: bytes) -> bool:
-    """The note has front matter, and in it a key `riddle` at column 0."""
+    """The note is UTF-8 text with front matter, and in it a key `riddle` at column 0. This is the
+    one test of a riddle note: a note of other bytes is none, since every act refuses it."""
+    try:
+        note.decode()
+    except UnicodeDecodeError:
+        return False
     return read(note) is not None
 
 

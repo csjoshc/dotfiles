@@ -51,7 +51,7 @@ def test_each_kind_of_answer_carries_its_own_headers(world):
     world.client()
     framed_by = {page: {"Content-Security-Policy": f"frame-ancestors http://{world.host_of(page)}"} for page in ("report", "app")}
     board_policy = {**NO_FRAME, "Content-Security-Policy": board_web.CSP}
-    stamp = get(world, "shell", "/web").but(path=f"/p/{world.hub}/web/stamp")
+    stamp = get(world, "shell", "/board.json").but(path=f"/p/{world.hub}/web/stamp")
     hub_url = f"http://{world.host_of('hub')}/p/{world.hub}/"
     bad_id = get(world, "shell", "/").but(path="/p/forged.id/")
     # what the answer is: (the request, its status, its content type, the headers of ACTED_ON it carries)

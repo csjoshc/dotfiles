@@ -6,7 +6,7 @@ import http.client
 
 import pytest
 from avlib import core, deliver, render
-from avlib.routes import riddle, shell
+from avlib.routes import riddle_read, shell
 from opened import open_page
 from server_support import call, page
 
@@ -63,7 +63,7 @@ def test_a_failure_of_avs_own_is_500_in_two_words_and_logged(servers, tmp_path, 
         page("POST", f"/p/{signed}/request", {"kind": "chat", "text": "x"})[::2],
         page("POST", f"/p/{signed}/theme", {"theme": "dark"})[::2],
     ]
-    monkeypatch.setattr(riddle, "get", _failing(error))
+    monkeypatch.setattr(riddle_read, "get", _failing(error))
     answers.append(page("GET", f"/p/{signed}/thoughts")[::2])
     monkeypatch.setattr(render, "render_markdown", _failing(error))
     answers.append(page("GET", f"/p/{signed}/")[::2])

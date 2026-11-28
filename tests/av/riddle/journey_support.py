@@ -16,10 +16,9 @@ from types import SimpleNamespace
 from typing import Any
 
 from avlib import deliver, threads
-from browser_support import AGENT_BROWSER, api_show, drag, wait_for
-from riddle_browser_support import NOTE
+from riddle_browser_support import AGENT_BROWSER, NOTE, api_show, drag, wait_for
 
-# The `riddle` fixture of browser_support: the note, its thoughts file, the browser and the agent's acts.
+# The `riddle` fixture of riddle_browser_support: the note, its thoughts file, the browser and the agent's acts.
 Page = SimpleNamespace
 AV = Path(__file__).resolve().parents[3] / "av/av.py"
 STORE = "riddlePage.store.get()"
@@ -28,7 +27,7 @@ SEND = '#rd-bar button[data-variant="primary"]'
 MENU_OPEN = 'document.querySelectorAll("#rd-menu [role=toolbar] button").length === 3'
 WAITING = "Waiting for riddle"
 WORDS_GONE = "These words are no longer in the note"
-# Passages of browser_support's note, and the buttons of a card on one.
+# Passages of riddle_browser_support's note, and the buttons of a card on one.
 P50 = "p50 latency dropped from 180 ms to 120 ms"
 BINARY = "Binary search works on any list"
 INDEX = "the inverted index answers a two-word query"
@@ -160,7 +159,7 @@ def send(riddle: Page, filed: int) -> None:
     rows = len(drafts(riddle))
     assert riddle.js(f"document.querySelector({json.dumps(SEND)}).textContent") == (f"Send {rows}" if rows else "Send")
     riddle.page("click", SEND)
-    answered = f'document.querySelector({json.dumps(SEND)}).getAttribute("aria-busy") !== "true" && document.querySelector("#rd-bar [role=status]").textContent.includes(" {filed}.")'
+    answered = f'!document.querySelector({json.dumps(SEND)}).disabled && document.querySelector("#rd-bar [role=status]").textContent.includes(" {filed}.")'
     riddle.wait(answered, "the turn to be answered")
 
 

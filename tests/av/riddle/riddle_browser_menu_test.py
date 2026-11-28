@@ -5,8 +5,7 @@ there, so what a call did is read from the page's store."""
 import json
 
 import pytest
-from browser_support import drag
-from riddle_browser_support import AGENT_BROWSER, NOTE, wait_for
+from riddle_browser_support import AGENT_BROWSER, NOTE, drag, wait_for
 
 pytest_plugins = ("riddle_browser_support",)  # the fixtures: the built client, the server, the note in a browser
 pytestmark = [pytest.mark.e2e, pytest.mark.skipif(not AGENT_BROWSER, reason="missing: agent-browser")]

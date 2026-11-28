@@ -418,8 +418,7 @@ def test_a_changed_note_brings_its_thoughts_with_its_text(note, tmp_path, opened
     on_its_new_lines = said | {"lines": "10", "here": True, "waiting": False}
     event = {"html": html, "layout": "riddle", "thoughts": [on_its_new_lines], "thoughtsRev": rev}
     assert list(told.queue) == [("doc", event)]
-    # A plain doc's event brings its text and revision too, for doc editing.
-    assert list(elsewhere.queue) == [("doc", {**doc_edit.drawn(plain)[0], "layout": "plain"})]
+    assert list(elsewhere.queue) == [("doc", {"layout": "plain", **doc_edit.drawn(plain)[0]})]
 
 
 def test_a_page_is_sent_the_text_before_a_thoughts_words_with_the_thought_that_has_it(note, opened):
@@ -459,11 +458,14 @@ def test_a_page_is_sent_the_text_before_a_thoughts_words_with_the_thought_that_h
 HANDS_ON = """
 const listeners = {};
 const es = { addEventListener: (name, listener) => { listeners[name] = listener; } };
-const doc = { innerHTML: "<p>the old text</p>" };
+const doc = { innerHTML: "<p>the old text</p>", dataset: {}, contains: () => false };
 const document = new EventTarget();
 document.querySelector = (named) => (named === ".av-doc" ? doc : null);
 const marked = [];
 const mark = () => { marked.push(doc.innerHTML); };
+const Node = class {};
+const reportError = () => {};
+const redraw = (target, html) => { target.innerHTML = html; };
 const got = [];
 document.addEventListener("av:doc", (event) => {
   got.push({ html: doc.innerHTML, marked: [...marked], detail: event.detail });
@@ -476,17 +478,13 @@ console.log(JSON.stringify(got));
 
 @pytest.mark.skipif(not NODE, reason="missing: node")
 def test_the_shell_hands_the_doc_event_on():
-    # The listener draws through the shell's redraw, which doc editing gave a function of its own.
-    [redraw] = re.findall(r'^const redraw = \(doc, html, kept\) => \{$.*?^\};$', SHELL, flags=re.M | re.S)
     [listener] = re.findall(r'^es\.addEventListener\("doc",.*?^\}\);$', SHELL, flags=re.M | re.S)
-    # The listener draws with the shell's `redraw`, which doc editing added beside it.
-    [redraw] = re.findall(r"^const redraw = \(doc, html, kept\) => \{$.*?^\};$", SHELL, flags=re.M | re.S)
     new = "<p>the new text</p>"
     shown = [{"id": 1, "lines": "10", "here": True}]
     payload = {"html": new, "layout": "riddle", "thoughts": shown, "thoughtsRev": "9f"}
     assert NODE
     ran = subprocess.run(
-        [NODE, "-e", HANDS_ON % f"{redraw}\n{listener}", json.dumps(payload)], capture_output=True, text=True, timeout=30
+        [NODE, "-e", HANDS_ON % listener, json.dumps(payload)], capture_output=True, text=True, timeout=30
     )
     assert ran.returncode == 0, ran.stderr
     assert json.loads(ran.stdout) == [{"html": new, "marked": [new], "detail": payload}]

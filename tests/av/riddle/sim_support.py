@@ -19,7 +19,10 @@ from typing import Any
 
 import pytest
 from avlib import claude, core, deliver, registry, render, threads
-from avlib.routes import riddle  # link-ok: a page reaches av through these functions, so the sim's owner does
+from avlib.routes import (  # link-ok: a page reaches av through these functions, so the sim's owner does
+    riddle,
+    riddle_read,
+)
 from sim_support2 import NOTE, PASSAGES, Passage, ScriptedAgent
 
 
@@ -60,11 +63,11 @@ class Owner:
 
     def reads(self) -> dict[str, Any]:
         """What the page reads of its note: `GET thoughts`."""
-        return _as_json(riddle.thoughts(self.row))
+        return _as_json(riddle_read.thoughts(self.row))
 
     def gets(self, rest: str) -> tuple[int, dict[str, str], bytes]:
         """What a GET of `rest` under the page's address answers: its status, headers and body."""
-        answer = riddle.get(self.row, rest, "")
+        answer = riddle_read.get(self.row, rest, "")
         return answer or (404, {}, b"")
 
     def now(self) -> dict[str, Any]:

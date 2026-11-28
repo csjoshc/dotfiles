@@ -4,7 +4,7 @@
 one writer of a thoughts file. A note's page asks under its signed id (routes/shell.py): `get`
 answers what it reads, which is its thoughts (`thoughts`), one step of a drawing and the note's
 export; `turn` files the owner's calls, and `press` changes one thought's state. Each acts on the
-note the page was opened for (`_note`): no path is read from what a page sends.
+note the page was opened for (`riddle_subject.note`): no path is read from what a page sends.
 `tell_doc` is what the server's watch calls when a doc's file changed: it sends the page `doc_event`.
 
 What a route answers is for a caller to branch on:
@@ -15,40 +15,33 @@ What a route answers is for a caller to branch on:
 A refusal is caught by its name. It is a ValueError, and so is a malformed body, which a listener
 answers 400 with the sentence alone. An error of the system's under an act (a note or a thoughts
 file it would not read or write, a render it would not start) is a refusal too, of the kind
-`system` (`_refusal`): the owner and the agent are told in words, as the `doc` event tells a page.
+`system` (`riddle_refusal`): the owner and the agent are told in words, as the `doc` event tells a page.
 An error that is none of these leaves as itself.
 
 A drawing is SVG an agent wrote, and nothing of it may run or load in the owner's page. So the
 thoughts a page is sent, in an answer or an event, hold the addresses of images in a drawing's place
-(`_sent`): one image for each step and theme, served under a policy that lets it load nothing. What
+(`riddle_sent`): one image for each step and theme, served under a policy that lets it load nothing. What
 `thought` answers the agent's command keeps the SVG.
 
 Every write that worked is told to the note's open pages: a `thoughts` event that holds what `show`
-answers, as a page is sent it. The act and its event are done under one lock, so two writes cannot
-reach a page in the other order. A riddle note's `doc` event is built and sent under that lock too,
-so the thoughts it brings are never older than the ones a page already has. A plain doc's event
-brings none, and takes no lock.
+answers, as a page is sent it. The note's lock is held only by the write itself and by the check and
+send of an event: the render, the quote search, the reads of av's registry and a turn's delivery are
+done outside it, so a slow one holds no other writer. An event is sent only while the thoughts file
+is still at the revision it shows (`_tell`), so two writes cannot reach a page in the other order: a
+newer write tells its own. A riddle note's `doc` event is checked the same way, so the thoughts it
+brings are never older than the ones a page already has. A plain doc's event brings none, and takes
+no lock.
 """
 
 from __future__ import annotations
 
-import json
-import os
-import re
-import traceback
-import unicodedata
-import urllib.parse
-from collections.abc import Collection
 from pathlib import Path
 from typing import Any
 
-from avlib import core, deliver, kinds, pages, registry, render, subjects, threads
-from avlib.riddle import acts, checks, drawing, setup, store
-from avlib.routes import common
+from avlib import deliver, kinds, render, threads
+from avlib.riddle import acts, checks, store
+from avlib.routes import riddle_refusal, riddle_sent, riddle_subject
 
-# The kind of a refusal that no rule made: the system would not read or write the note or its thoughts
-# file. The kinds of a `checks.Refused` are `checks.KINDS`.
-SYSTEM = "system"
 # What `thought` takes as its `act`.
 ACTS = ("say", "reply", "none", "resolve", "show")
 # What a call of a page's turn may name beside its id and its text, each with the argument of a
@@ -61,79 +54,6 @@ _ARGS = {
     "lines": "lines",
     "thought": "thought",
 }
-# What a GET of a note's page is answered: the status, the headers and the body.
-Answer = tuple[int, dict[str, str], bytes]
-# One step of a drawing, as its address goes on after the page's own: the thought's id, the
-# message's place in the thought, the step and the theme. A number is ASCII digits, and no more of
-# them than the greatest id has, so each is read as a number whatever was sent.
-_NUMBER = "([0-9]{1,16})"
-_FRAME = re.compile(rf"/drawing/{_NUMBER}/{_NUMBER}/{_NUMBER}\.({'|'.join(common.THEMES)})\.svg")
-# The policy a frame is served under. Opened as a document, the frame then loads nothing and runs
-# nothing. `sandbox` alone would still let an address in a style load, and a drawing's `style` may
-# hold one the check lets through (`image-set()`). The styles of its own parts still apply.
-_LOADS_NOTHING = "default-src 'none'; style-src 'unsafe-inline'; sandbox"
-
-
-def _folded(path: str) -> str:
-    """A path as a volume that ignores case and Unicode form compares it: `store._lock` folds a name
-    the same way."""
-    return unicodedata.normalize("NFD", unicodedata.normalize("NFD", path).casefold())
-
-
-def _spellings(path: str) -> list[str]:
-    """Every spelling av keeps the note `path` names by: the thread, the binding and the rows of its
-    pages are each under one. That is `deliver.canonical` of the path a page was opened with, which
-    keeps a name as it was given, while a volume that folds case or Unicode form finds the one file
-    under every spelling of its name. So av can hold several for one note: two pages opened under
-    two, or the row a page opened long ago left. Each subject av has that is the same file under
-    another spelling of the same path is one of them.
-
-    The path's own spelling is the first when av has it, and the others follow in one order, so two
-    calls answer the same. A note av has under no spelling is new to it, and is spelled as
-    `canonical` spells the path."""
-    spelled = deliver.canonical(path)
-    known = {deliver.thread_key(row) for row in registry.load_pages().values()} | set(registry.load()["files"])
-    folded = _folded(spelled)
-    others = [other for other in sorted(known - {spelled}) if _folded(other) == folded and _same_file(other, spelled)]
-    return [spelled, *others] if spelled in known or not others else others
-
-
-def _same_file(one: str, other: str) -> bool:
-    try:
-        return os.path.samefile(one, other)
-    except OSError:  # one of the two is not there: no file is the same as it
-        return False
-
-
-def _pages(spellings: Collection[str]) -> dict[str, str]:
-    """Each page opened for a note under one of those spellings: its signed id, and that spelling."""
-    rows = ((page, deliver.thread_key(row)) for page, row in registry.load_pages().items())
-    return {core.sign(page): spelled for page, spelled in rows if spelled in spellings}
-
-
-def _subject(path: str, request: Any = None) -> str:
-    """The note `path` names, under the one of its spellings (`_spellings`) the owner's page uses:
-    an act reads the thread and the binding there. With a request the act answers, that is the
-    spelling whose thread holds it, since the owner's page filed it there. With none, or one no
-    thread holds, it is a spelling a page listens under now. With no such page it is the first."""
-    spellings = _spellings(path)
-    if len(spellings) == 1:
-        return spellings[0]
-    if isinstance(request, str) and request:
-        for spelled in spellings:
-            if request in threads.Thread(spelled).requests:
-                return spelled
-    heard = {spelled for signed, spelled in _pages(spellings).items() if deliver.SUBSCRIBERS.get(signed)}
-    return next((spelled for spelled in spellings if spelled in heard), spellings[0])
-
-
-def _agent(subject: str) -> str:
-    """Who answers in a note's thread: the harness of the session it is bound to, "" with none."""
-    bound = registry.bound(subject)
-    session = registry.session(bound) if bound else None
-    return (session.get("harness") or "") if session else ""
-
-
 def _said_in(shown: list[dict[str, Any]], request: str) -> int:
     """The id of the thought a `say` put its message in, read from what the act answered. With a
     request it is the thought that holds the owner's message of that request. With none it is the
@@ -145,85 +65,42 @@ def _said_in(shown: list[dict[str, Any]], request: str) -> int:
     )
 
 
-def _refusal(note: Path, refused: checks.Refused | OSError) -> dict[str, Any]:
-    """A refusal of an act on `note` as every route answers it: the kind of a `checks.Refused` and
-    its sentence. An OSError under the act is one of the kind `system`: the system would not go on,
-    and nothing was written.
-
-    Its sentence says what the system said (`strerror`) and never the error's own text, which holds
-    the whole path: an error the system gave no reason for is "a system error". A file is named by
-    its name, and only the one the error is of. A read's error names its file, the note or the
-    thoughts file: nothing else opens either by its name. One out of the store's write is of the
-    thoughts file, whatever part of the write it names: the folder, the new file or none. Any
-    other is of no file of the note's (the render starts a process), so the note is named as what
-    the act was on."""
-    if isinstance(refused, checks.Refused):
-        return {"ok": False, "kind": refused.kind, "said": str(refused)}
-    why, kept = refused.strerror or "a system error", store.path(note)
-    read = next((file for file in (note, kept) if refused.filename == str(file)), None)
-    if read:
-        said = f"{read.name} cannot be read: {why}"
-    elif _in_the_write(refused):
-        said = f"{kept.name} cannot be written: {why}"
-    else:
-        said = f"{note.name}: the system said: {why}" if refused.strerror else f"{note.name}: {why}"
-    return {"ok": False, "kind": SYSTEM, "said": said}
 
 
-def _in_the_write(refused: OSError) -> bool:
-    """The error was raised under `store.write`. The change that is handed reads no file, so the
-    error is of the write itself."""
-    write = store.write.__code__
-    return any(frame.f_code is write for frame, _ in traceback.walk_tb(refused.__traceback__))
 
 
-def _steps(frames: list[drawing.Frame]) -> dict[int, drawing.Frame]:
-    """Each frame of a drawing under the number its address names it by: its step, from 1. The one
-    frame of a drawing with no step is 0, and it is the only frame with no caption: a step must
-    have one (`drawing.check`)."""
-    return dict(enumerate(frames, 1 if frames[0].caption else 0))
 
 
-def _addressed(message: dict[str, Any], thought: int, at: int) -> dict[str, Any]:
-    """The message at the place `at` of that thought, as a page is sent it. A drawing it carries is
-    its steps: for each one its caption and, by theme, the address of its image (`_image`). An
-    address goes on from the page's own, so it holds no page id, and both themes are sent: a page
-    that switches asks for the other one's images. Any other message is answered as it is."""
-    sketch = message.get("sketch")
-    if sketch is None or sketch["kind"] != "drawing":
-        return message
-    # A caption is the same in any inks, and making every frame of a drawing is cheap: it has at
-    # most 12 steps and 64 KB.
-    frames = _steps(drawing.frames(sketch["svg"], pages.inks("dark")))
-    images = f"drawing/{thought}/{at}"
-    steps = [
-        {"caption": frame.caption, "src": {theme: f"{images}/{step}.{theme}.svg" for theme in common.THEMES}}
-        for step, frame in frames.items()
-    ]
-    return {**message, "sketch": {"kind": "drawing", "steps": steps}}
 
 
-def _sent(shown: dict[str, Any]) -> dict[str, Any]:
-    """What `show` answers, as a page is sent it: the same, with each drawing as the addresses of
-    its images, and every other kind of sketch as it is. Everything this module sends a page passes
-    here. `shown` itself is not changed: `thought` answers the agent's command with it, drawing
-    and all."""
-    thoughts = [
-        {**one, "messages": [_addressed(message, one["id"], at) for at, message in enumerate(one["messages"])]}
-        for one in shown["thoughts"]
-    ]
-    return {**shown, "thoughts": thoughts}
 
 
-def _tell(subject: str, shown: dict[str, Any]) -> dict[str, Any]:
+def _revision(note: Path) -> str | None:
+    """The thoughts file's revision now, None when the system will not read it."""
+    try:
+        return store.revision(note)
+    except OSError:
+        return None
+
+
+def _tell(note: Path, subject: str, shown: dict[str, Any]) -> dict[str, Any]:
     """Sends each open page of the note its thoughts, which are what `show` answered, as a page is
-    sent them (`_sent`). A page opened under another spelling of the note's path shows the same
-    thoughts file, and is sent them too (`_spellings`). The pages of `subject` itself are told
-    whatever the system resolves it to by now: a folder of its path may have become a link.
-    Answers what it sent, for a route that answers its page the same."""
-    sent = _sent(shown)
-    for signed in _pages({subject, *_spellings(subject)}):
-        deliver.publish(signed, "thoughts", sent)
+    sent them (`riddle_sent`). A page opened under another spelling of the note's path shows the same
+    thoughts file, and is sent them too (`riddle_subject.spellings`). The pages of `subject` itself
+    are told whatever the system resolves it to by now: a folder of its path may have become a link.
+    The pages and their spellings are read here, after the write, not with the request's own read
+    of av's registry: one opened while the act was under way, under any spelling, is told too.
+
+    The event is sent under the note's lock, and only while the file is still at the revision
+    `shown` holds: a write after this one tells its own thoughts, and this older event would
+    otherwise reach a page after it. Answers what it built, for a route that answers its page."""
+    sent = riddle_sent.sent(shown)
+    known = riddle_subject.Known.now()
+    pages = riddle_subject.pages({subject, *riddle_subject.spellings(subject, known)}, known.pages)
+    with store.transaction(note):
+        if _revision(note) == shown["rev"]:
+            for signed in pages:
+                deliver.publish(signed, "thoughts", sent)
     return sent
 
 
@@ -253,9 +130,9 @@ def _acted(note: Path, act: str, body: dict[str, Any], request: str, agent: str)
         return {**acts.show(note), "already": True}
 
 
-def _written(subject: str, act: str, body: dict[str, Any]) -> dict[str, Any]:
+def _written(subject: str, act: str, body: dict[str, Any], known: riddle_subject.Known) -> dict[str, Any]:
     """One write of a body `thought` checked, and what follows it: the pages are told, and the
-    request an answer names is closed. The caller holds the lock. Answers what `thought` answers.
+    request an answer names is closed. Answers what `thought` answers.
 
     A request that was answered before is a success told twice: nothing is written, no page is
     told, and the answer is the thoughts as they are, with `already`. Its av request is closed all
@@ -267,11 +144,11 @@ def _written(subject: str, act: str, body: dict[str, Any]) -> dict[str, Any]:
     note = Path(subject)
     request = "" if act == "resolve" else body.get("request", "")  # a resolve answers no request
     try:
-        answered = _acted(note, act, body, request, _agent(subject))
+        answered = _acted(note, act, body, request, riddle_subject.agent(subject, known))
     except (checks.Refused, OSError) as refused:
-        return _refusal(note, refused)
+        return riddle_refusal.refusal(note, refused)
     if "already" not in answered:
-        _tell(subject, answered)
+        _tell(note, subject, answered)
         if act == "say":
             answered = {**answered, "thought": _said_in(answered["thoughts"], request)}
     if request != "":
@@ -280,7 +157,7 @@ def _written(subject: str, act: str, body: dict[str, Any]) -> dict[str, Any]:
 
 
 def thought(body: dict[str, Any]) -> dict[str, Any]:
-    """One act on the thoughts of the note `path` names, however the caller spells it (`_subject`).
+    """One act on the thoughts of the note `path` names, however the caller spells it (`riddle_subject.subject`).
 
     `act` is one of ACTS. By act the body also holds `answer` (an object; say, reply), `thought` (a
     whole number; reply, resolve) and `request` (text; say and reply may name one, none must).
@@ -299,105 +176,29 @@ def thought(body: dict[str, Any]) -> dict[str, Any]:
         raise ValueError(f"{act} needs thought, a whole number")
     if act == "none" and "request" not in body:
         raise ValueError("none needs a request")
-    subject = _subject(path, None if act == "resolve" else body.get("request"))
+    known = riddle_subject.Known.now()
+    subject = riddle_subject.subject(path, None if act == "resolve" else body.get("request"), known)
     note = Path(subject)
     try:
         if act == "show":
             return {"ok": True, **acts.show(note)}
-        with acts.note_lock(note):
-            return _written(subject, act, body)
+        return _written(subject, act, body, known)
     except (checks.Refused, OSError) as refused:
-        return _refusal(note, refused)
+        return riddle_refusal.refusal(note, refused)
 
 
-def _note(row: str) -> Path:
-    """The note a page was opened for: a file av shows as a doc. It is told by the page's row, never
-    by anything the page says. Any other page (an HTML page, a board, an app) has no riddle routes:
-    ValueError."""
-    subject = subjects.read(row)
-    if not isinstance(subject, subjects.File) or render.kind_of(Path(subject.path)) != "doc":
-        raise ValueError("only a note's page has thoughts")
-    return Path(subject.path)
 
 
-def _layout(raw: bytes) -> str:
-    """How a page lays a note of these bytes out: `riddle` when its front matter has a `riddle:` key."""
-    return "riddle" if setup.is_riddle(raw) else "plain"
 
 
-def thoughts(row: str) -> dict[str, Any]:
-    """`GET /p/<signed>/thoughts`: the thoughts of the page's note as a page is sent them, with the
-    note's `layout` and its `setup`: the values, whether the block is one av edits, and why not.
-    A plain note has no setup, None, and is shown the thoughts it has."""
-    note = _note(row)
-    try:
-        raw = acts.read_note(note)
-        shown = acts.show(note, raw=raw)
-    except (checks.Refused, OSError) as refused:
-        return _refusal(note, refused)
-    found = setup.read(raw)
-    said = None if found is None else {"values": found.values, "editable": found.editable, "why": found.why}
-    return {"ok": True, "layout": _layout(raw), **_sent(shown), "setup": said}
 
 
-def _in_words(note: Path, refused: checks.Refused | OSError) -> Answer:
-    """A refusal as a GET that answers no JSON is answered it: 409, with the sentence (`_refusal`)
-    as text."""
-    return 409, {"Content-Type": "text/plain; charset=utf-8"}, _refusal(note, refused)["said"].encode()
 
 
-def _image(note: Path, named: re.Match[str]) -> Answer | None:
-    """`GET /p/<signed>/drawing/<thought>/<message>/<step>.<theme>.svg`: the frame of that step of
-    the drawing which that message of the note's thoughts carries, in the theme's inks, as an image
-    that can load nothing. None when the address names no frame: no such thought, message, drawing
-    or step, whatever `acts.frames` refused it for. A thoughts file the system would not read is
-    said in words (`_in_words`).
-
-    The frame is served as it was made from a checked drawing. It is not checked itself: the frame
-    of a drawing near the size cap can be larger than the cap."""
-    thought, message, step = (int(part) for part in named.group(1, 2, 3))
-    inks = pages.inks(named[4])
-    try:
-        frames = acts.frames(note, thought, message, inks)
-    except checks.Refused:
-        return None
-    except OSError as error:
-        return _in_words(note, error)
-    frame = _steps(frames).get(step)
-    if frame is None:
-        return None
-    return 200, {"Content-Type": "image/svg+xml", "Content-Security-Policy": _LOADS_NOTHING}, frame.svg.encode()
 
 
-def _export(note: Path, query: str) -> Answer:
-    """`GET /p/<signed>/export?thoughts=0|1`: the note as Markdown, with its thoughts under it for 1
-    (`acts.exported`), as a download under the note's own file name. A refusal is answered 409 with
-    its sentence as text (`_in_words`), and is no download. Any other query is a ValueError."""
-    asked = urllib.parse.parse_qs(query).get("thoughts")
-    if asked not in (["0"], ["1"]):
-        raise ValueError("an export takes thoughts=0 or thoughts=1")
-    try:
-        text = acts.exported(note, asked == ["1"])
-    except (checks.Refused, OSError) as refused:
-        return _in_words(note, refused)
-    # A header holds Latin-1 and a file's name any character, so the name goes as `filename*`
-    # (RFC 6266): UTF-8, with each byte that is no letter, digit or one of `-._~` written out.
-    name = urllib.parse.quote(note.name, safe="")
-    download = f"attachment; filename*=UTF-8''{name}"
-    return 200, {"Content-Type": "text/markdown; charset=utf-8", "Content-Disposition": download}, text.encode()
 
 
-def get(row: str, rest: str, query: str) -> Answer | None:
-    """What a GET of a note's page is answered for `rest`, the path after the page's own, and the
-    query after that: its thoughts as JSON (`thoughts`), the note's export (`_export`) or one step
-    of a drawing (`_image`). None for any other path, which is not found. A page that is no note's
-    has none of the three: ValueError."""
-    if rest == "/thoughts":
-        return 200, {"Content-Type": "application/json"}, json.dumps(thoughts(row)).encode()
-    if rest == "/export":
-        return _export(_note(row), query)
-    named = _FRAME.fullmatch(rest)
-    return _image(_note(row), named) if named else None
 
 
 def _request(call: Any) -> dict[str, Any]:
@@ -447,24 +248,23 @@ def turn(row: str, body: dict[str, Any]) -> dict[str, Any]:
     request with its status as the thread has it once the turn was posted. A body or a
     call of another shape, and a turn `kinds.check` does not take, is a ValueError; nothing is
     written then, nor on a refusal."""
-    note, subject = _note(row), deliver.thread_key(row)
+    note, subject = riddle_subject.note(row), deliver.thread_key(row)
     if list(body) != ["calls"] or not isinstance(body["calls"], list):
         raise ValueError("a turn is calls, a list, and nothing else")
     requests = [_request(call) for call in body["calls"]]
     kinds.check(requests)
     try:
-        with acts.note_lock(note):
-            shown = acts.file_turn(note, [_asked(call) for call in body["calls"]])
-            filed = deliver.submit_requests(subject, requests)
-            # Delivery's receipt predates the flush, so read the status after posting.
-            now = threads.Thread(subject).requests
-            filed["requests"] = [
-                {**one, "status": now[one["id"]].status if one["id"] in now else one["status"]}
-                for one in filed["requests"]
-            ]
-            sent = _tell(subject, shown)
+        shown = acts.file_turn(note, [_asked(call) for call in body["calls"]])
+        filed = deliver.submit_requests(subject, requests)
+        # Delivery's receipt predates the flush, so read the status after posting.
+        now = threads.Thread(subject).requests
+        filed["requests"] = [
+            {**one, "status": now[one["id"]].status if one["id"] in now else one["status"]}
+            for one in filed["requests"]
+        ]
+        sent = _tell(note, subject, shown)
     except (checks.Refused, OSError) as refused:
-        return _refusal(note, refused)
+        return riddle_refusal.refusal(note, refused)
     return {"ok": True, **sent, **filed}
 
 
@@ -473,16 +273,14 @@ def press(row: str, body: dict[str, Any]) -> dict[str, Any]:
     whole number>, "act": "resolve" | "reopen" | "dismiss" | "restore"}`. It sends no revision: a
     press is on the thought as it is now. Answers the thoughts. What the two may hold is `acts`'s
     to refuse; a body of other keys is a ValueError."""
-    note, subject = _note(row), deliver.thread_key(row)
+    note, subject = riddle_subject.note(row), deliver.thread_key(row)
     if sorted(body) != ["act", "id"]:
         raise ValueError("a press is id and act, and nothing else")
-    with acts.note_lock(note):
-        try:
-            shown = acts.press(note, body["id"], body["act"])
-        except (checks.Refused, OSError) as refused:
-            return _refusal(note, refused)
-        sent = _tell(subject, shown)
-    return {"ok": True, **sent}
+    try:
+        shown = acts.press(note, body["id"], body["act"])
+    except (checks.Refused, OSError) as refused:
+        return riddle_refusal.refusal(note, refused)
+    return {"ok": True, **_tell(note, subject, shown)}
 
 
 def doc_event(path: Path, raw: bytes) -> dict[str, Any]:
@@ -494,15 +292,15 @@ def doc_event(path: Path, raw: bytes) -> dict[str, Any]:
 
     Thoughts that cannot be read do not hold the text back: `thoughts` is None and `said` holds the
     sentence of the refusal, which an OSError of a thoughts file that cannot be opened is too
-    (`_refusal`). Raises what the render raises."""
-    event: dict[str, Any] = {"html": render.render_bytes(raw), "layout": _layout(raw)}
+    (`riddle_refusal`). Raises what the render raises."""
+    event: dict[str, Any] = {"html": render.render_bytes(raw), "layout": riddle_sent.layout(raw)}
     if event["layout"] == "riddle":
         try:
             shown = acts.show(path, raw=raw, html=event["html"])
         except (checks.Refused, OSError) as unread:
-            event.update(thoughts=None, said=_refusal(path, unread)["said"])
+            event.update(thoughts=None, said=riddle_refusal.refusal(path, unread)["said"])
         else:
-            event.update(thoughts=_sent(shown)["thoughts"], thoughtsRev=shown["rev"])
+            event.update(thoughts=riddle_sent.sent(shown)["thoughts"], thoughtsRev=shown["rev"])
     return event
 
 
@@ -510,14 +308,20 @@ def tell_doc(signed: str, path: Path) -> None:
     """Sends the page `signed` names the `doc` event of its file, `path`. Raises what the file's
     read raises.
 
-    A riddle note's event is built and sent under the lock of the writes, so no write lands between
-    the two: its `thoughts` event would reach the page first, and this event would then bring the
-    page older thoughts. A plain doc's event brings no thoughts and takes no lock, so no note's
-    write waits while another doc is rendered."""
+    A riddle note's event is built outside the lock of the writes and sent under it, only while the
+    thoughts file is at the revision it had before the event was built. A write that lands between
+    the two has sent its `thoughts` event first, and this event would then bring the page older
+    thoughts, so it is built again from the note as it is then. A plain doc's event brings no
+    thoughts and takes no lock, so no note's write waits while another doc is rendered."""
     raw = path.read_bytes()
-    if _layout(raw) != "riddle":
+    if riddle_sent.layout(raw) != "riddle":
         deliver.publish(signed, "doc", doc_event(path, raw))
         return
-    with store.note_lock(path):
-        # Read again, now that no write is under way: the note may have changed while this waited.
-        deliver.publish(signed, "doc", doc_event(path, path.read_bytes()))
+    while True:
+        before = _revision(path)
+        event = doc_event(path, raw)
+        with store.transaction(path):
+            if _revision(path) == before:
+                deliver.publish(signed, "doc", event)
+                return
+        raw = path.read_bytes()
