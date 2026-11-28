@@ -72,6 +72,20 @@ def test_comment_and_edit_are_never_on_together(run_node):
     ]
 
 
+def test_a_mode_chosen_or_mirrored_again_is_the_same_object(run_node):
+    answers = run_node(
+        MODE,
+        [
+            {"state": state(mode="edit"), "call": ["modeChosen", True]},
+            {"state": state(mode="comment"), "call": ["modeMirrored", True]},
+        ],
+    )
+    assert answers == [
+        {"same": True, "mode": {"name": "edit"}},
+        {"same": True, "mode": {"name": "comment"}},
+    ]
+
+
 def test_edit_does_not_turn_on_for_a_file_that_is_not_editable(run_node):
     answers = run_node(
         MODE,
