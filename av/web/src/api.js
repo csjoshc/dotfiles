@@ -44,8 +44,11 @@ export async function post(route, { task: about, ...body } = {}) {
       body: JSON.stringify({ ...named, ...body }),
     });
     if (answer.ok) return await answer.json();
-    // A refusal's body is the server's reason, as text.
-    return { done: false, said: (await answer.text()).trim() || `The server answered ${answer.status}` };
+    // A refusal's body is {done: false, said}: the server's reason. Anything else is read as text.
+    const text = (await answer.text()).trim();
+    let said = "";
+    try { said = JSON.parse(text)?.said ?? ""; } catch { /* not the refusal shape */ }
+    return { done: false, said: said || text || `The server answered ${answer.status}` };
   } catch {
     return { done: false, said: "The server did not answer" };
   }

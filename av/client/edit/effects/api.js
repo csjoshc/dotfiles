@@ -2,8 +2,9 @@
 // save is posted each time the box enters `saving` while none is in flight. Every answer, and every
 // way a post can end without one, becomes exactly one action; whatever reaches a save after that is
 // dropped. The module names no browser global: `io.fetch` (a promise of a response with `status`,
-// `json()` and `text()`), `io.clock` (`setTimeout` and `clearTimeout`), `io.page` (the page's signed
-// id) and `io.drawn` (the revision the page had drawn at load) are handed in.
+// `json()` and `text()`), `io.clock` (`setTimeout` and `clearTimeout`), `io.id` (makes a save's id),
+// `io.page` (the page's signed id) and `io.drawn` (the revision the page had drawn at load) are
+// handed in.
 //
 // The shell may draw while `source` is on its way, and a draw wins over a read that began before
 // it: such an answer brings the file's path and nothing else. The store must hear of every draw
@@ -14,7 +15,8 @@
 // refusal, or a 4xx, which the route sends before it looks at the file — and when the box is gone:
 // only a post with no answer (nothing back, a 5xx, a 200 the page cannot read) is sent again with
 // it, so a "Try again" after a lost answer still names the revision the page drew, and the route
-// tells a save that landed from a fresh one.
+// tells a save that landed from a fresh one. A save also makes one `id` of its own, sent with its
+// every post: one whose answer never came back is answered again, not written again (#538).
 
 // `answer` is the object `source` answers: the file's path, its text or null, its revision, whether
 // it may be edited and why not. Anything else a GET brought back is not read.
@@ -49,40 +51,35 @@ export function start(store, io) {
   }, () => {});
 
   // What a save's answer becomes, whichever of the two `put_block` in av/avlib/edit.py gives;
-  // anything else the page cannot read is told as a server that did not answer. `answered` says
-  // whether the body was one of the route's own answers: only then is the kept revision forgotten.
+  // anything else the page cannot read is told as a server that did not answer.
   const actionOf = (body) => {
     if (body !== null && typeof body === "object" && !Array.isArray(body)) {
       if (body.ok === true && typeof body.lines === "string" && typeof body.rev === "string") {
-        return { action: store.actions.blockSaved(body.lines), answered: true };
+        return store.actions.blockSaved(body.lines);
       }
-      if (body.ok === false && typeof body.said === "string") {
-        if (body.changed === true) return { action: store.actions.blockRefused(), answered: true };
-        if (body.changed === false) return { action: failed(body.said), answered: true };
+      // A refusal, {done: false, said}: `changed` tells a save the file outran from one it refused.
+      if (body.done === false && typeof body.said === "string") {
+        if (body.changed === true) return store.actions.blockRefused();
+        return failed(body.said);
       }
     }
-    return { action: failed("the page server did not answer"), answered: false };
+    return failed("the page server did not answer");
   };
 
   // A response read: its status decides how it is read further, and `settle` gets the one action it
-  // makes and whether the route answered the save — ok or a refusal out of a 200, or a 4xx, which
-  // the route sends before it looks at the file, so no landed save can hide behind one. Every other
-  // end of a post (a 5xx, a body the page cannot read, no server at all) is a post with no answer.
+  // makes and whether the route answered the save — ok, or a refusal out of {done, said}, which a
+  // 4xx always is, sent before the file is looked at, so no landed save can hide behind one.
+  // Every other end of a post (a 5xx, a body the page cannot read, no server at all) is a post
+  // with no answer.
   const read = (r, settle) => {
-    if (r.status === 200) {
+    if (r.status === 200 || (r.status >= 400 && r.status < 500)) {
+      const four = r.status !== 200;
       r.json().then(
         (body) => {
-          const { action, answered } = actionOf(body);
-          settle(action, answered);
+          const answered = four || (body !== null && typeof body === "object" && (body.ok === true || body.done === false));
+          settle(actionOf(body), answered);
         },
-        () => settle(failed("the page server did not answer"), false),
-      );
-      return;
-    }
-    if (r.status >= 400 && r.status < 500) {
-      r.text().then(
-        (text) => settle(failed(text.trim() || `the server answered ${r.status}`), true),
-        () => settle(failed(`the server answered ${r.status}`), true),
+        () => settle(four ? failed(`the server answered ${r.status}`) : failed("the page server did not answer"), four),
       );
       return;
     }
@@ -98,7 +95,7 @@ export function start(store, io) {
     flying = true;
     const { lines, was, draft: text } = state.block;
     if (!pending || pending.lines !== lines || pending.was !== was || pending.text !== text) {
-      pending = { lines, was, text, rev: state.file.rev };
+      pending = { lines, was, text, rev: state.file.rev, id: io.id() };
     }
     const body = JSON.stringify(pending);
     // The save's one action comes of whichever ends it first; the timer's 10,000 ms or the answer.

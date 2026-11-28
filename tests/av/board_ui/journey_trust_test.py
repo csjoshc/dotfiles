@@ -75,7 +75,7 @@ def posts():
         def answered(row, body):
             seen.append((route, body))
             if route in refused:
-                raise ValueError(refused[route])
+                raise core.Refused(refused[route])
             return answer(row, body)
 
         return answered

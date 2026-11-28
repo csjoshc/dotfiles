@@ -35,6 +35,7 @@ const io = {
   },
   page: base.slice(base.lastIndexOf("/") + 1),
   drawn: doc?.dataset.rev ?? "",
+  id: () => crypto.randomUUID(),
   document,
   storage: sessionStorage,
 };

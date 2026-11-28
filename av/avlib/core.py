@@ -20,6 +20,7 @@ import subprocess
 from dataclasses import dataclass
 from functools import cache
 from pathlib import Path
+from typing import Any
 
 HOST = "127.0.0.1"
 DEFAULT_PORT = 7530
@@ -83,17 +84,38 @@ def state_dir() -> Path:
     return state
 
 
-def token() -> str:
-    path = state_dir() / "token"
+def _secret(name: str) -> str:
+    """The secret `name` is kept as: created under the state directory at 0o600 on its first ask."""
+    path = state_dir() / name
     try:
         return path.read_text().strip()
     except FileNotFoundError:
         pass
     value = secrets.token_hex(32)
-    fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
-    with os.fdopen(fd, "w") as f:
-        f.write(value + "\n")
+    # Written whole under a name of its own, then linked in: the key appears with its value or not at
+    # all, so no thread reads an empty one. Request threads race to make it on a fresh server; the
+    # ones that lose use the winner's.
+    made = path.with_name(f".{name}.{os.getpid()}.{secrets.token_hex(4)}")
+    fd = os.open(made, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+    try:
+        with os.fdopen(fd, "w") as f:
+            f.write(value + "\n")
+        os.link(made, path)
+    except FileExistsError:
+        return path.read_text().strip()
+    finally:
+        made.unlink()
     return value
+
+
+def token() -> str:
+    """The API's bearer token, which signs no page link."""
+    return _secret("token")
+
+
+def link_key() -> str:
+    """The secret page links are signed with, beside the token: it answers no bearer."""
+    return _secret("link-key")
 
 
 def check_bearer(header: str | None) -> bool:
@@ -104,7 +126,7 @@ def check_bearer(header: str | None) -> bool:
 
 
 def _sig(page_id: str) -> str:
-    return hmac.new(token().encode(), page_id.encode(), hashlib.sha256).hexdigest()[:24]
+    return hmac.new(link_key().encode(), page_id.encode(), hashlib.sha256).hexdigest()[:24]
 
 
 def sign(page_id: str) -> str:
@@ -152,3 +174,16 @@ class Refusal:
     each defined a look-alike of their own. acp's is a subclass of this, adding `gone`."""
 
     said: str
+
+
+class Refused(ValueError):
+    """A request refused on purpose, raised with the sentence the user is told. Every listener answers
+    it the same way: a 4xx {"done": false, "said": the sentence}, `status` choosing which 4xx and
+    `extra` the body's further fields. Any other exception, a ValueError included, is av's own and
+    answers the shared 500: a bug can no longer pose as a refusal, so a refusal may still be raised
+    as the ValueError every caller it passed expected."""
+
+    def __init__(self, said: str, status: int = 400, **extra: Any) -> None:
+        super().__init__(said)
+        self.status = status
+        self.extra = extra
