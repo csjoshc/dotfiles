@@ -2882,7 +2882,7 @@ NO_REASON = "the reason never reached this task; its ticket's Stage is FAILED"
 PLAN_CANCEL = "Cancelled by the plan: "
 
 
-def owed(ticket: Ticket, held: dict[str, Any] | None, facts: Facts) -> tuple[tuple[str, ...], ...]:
+def owed(ticket: Ticket, held: dict[str, Any], facts: Facts) -> tuple[tuple[str, ...], ...]:
     """The bead steps that take a ticket's bead from where the tracker has it (`held`) to where the
     ticket's Stage says it is: closed once it landed, let go with the outcome as the last word of its
     notes once it failed or blocked, and claimed while it is in flight. A bead that agrees gets none,
@@ -2890,12 +2890,9 @@ def owed(ticket: Ticket, held: dict[str, Any] | None, facts: Facts) -> tuple[tup
     releases only one that went quiet. Beside the claim the bead carries the drive's run record; one
     missing it or naming another worktree, branch, harness or session gets it written again, so a
     drive resumed in a new session names the session that drives now. A failed or blocked bead
-    someone holds again after that note is their retry, and is left to them. A bead the tracker no
-    longer holds (`held` is None: a prune takes a finished plan's old beads) has no step either; one
-    in flight still gets its touch, whose warning says the bead is gone."""
+    someone holds again after that note is their retry, and is left to them. settle_beads asks only
+    of a bead the tracker holds; one it no longer holds gets its warning there."""
     fields, stage = ticket.fields, ticket.fields.get("Stage")
-    if held is None:
-        return (("touch", facts.now),) if stage == Stage.BUILD else ()
     status = held.get("status")
     if stage == Stage.COMPLETE:
         return () if status == "closed" else (("close", f"landed {fields.get('Landed', '')}".strip()),)
