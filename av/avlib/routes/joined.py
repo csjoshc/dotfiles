@@ -32,6 +32,7 @@ def snapshot() -> dict:
             for issue in data["issues"]:
                 request = data.get("agents", {}).get(issue["id"], {}).get("request")
                 tasks.append({"repo": key, "id": issue["id"], "title": issue["title"],
+                              "actions": board.actions(issue, data),
                               "pending": {"id": request["id"], "title": request["title"], "shown": request.get("shown", ""),
                                           "allow": request.get("allow", ""), "deny": request.get("deny", "")} if request else None,
                               "epic": epic(issue["id"], data.get("parents", {}), titles)})

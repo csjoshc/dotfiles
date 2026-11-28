@@ -24,7 +24,7 @@ function useView() {
   return [view, change];
 }
 
-function Drawer({uid, close, request}) {
+function Drawer({uid, close, request, actions}) {
   const [result, setResult] = useState(null);
   const [message, setMessage] = useState("");
   const [notice, setNotice] = useState("");
@@ -120,11 +120,11 @@ function Drawer({uid, close, request}) {
     <h2 id="task-title">{result?.title || "Loading task…"}</h2>
     <p>{result?.description}</p><p>{result?.status}</p>
     {request && <section><p>Pending request: {request.title}</p><pre>{request.shown}</pre>
-      {request.allow && <button disabled={sending} onClick={() => permission("allow")}>Allow</button>}
-      {request.deny && <button disabled={sending} onClick={() => permission("deny")}>Deny</button>}
+      {actions.includes("allow") && request.allow && <button disabled={sending} onClick={() => permission("allow")}>Allow</button>}
+      {actions.includes("deny") && request.deny && <button disabled={sending} onClick={() => permission("deny")}>Deny</button>}
     </section>}
-    <button disabled={sending} onClick={() => startRequest("start-plan")}>Start task</button>
-    {startPlan && <section aria-label="Start task options">
+    {(actions.includes("start") || actions.includes("trust_start")) && <button data-action="start" disabled={sending} onClick={() => startRequest("start-plan")}>Start task</button>}
+    {startPlan && (actions.includes("start") || actions.includes("trust_start")) && <section aria-label="Start task options">
       <label>Harness <select value={harness} onChange={e => setHarness(e.target.value)}>
         {startPlan.harnesses.map(row => <option key={row.name} value={row.name}>{row.name}</option>)}
       </select></label>
@@ -134,16 +134,16 @@ function Drawer({uid, close, request}) {
         onClick={() => startRequest("start", {harness, folder: startPlan.trust[harness] || null})}>Confirm start</button>
       <button onClick={() => setStartPlan(null)}>Cancel start</button>
     </section>}
-    <button disabled={sending} onClick={() => continueTask("resume")}>Resume agent</button>
-    <button disabled={sending} onClick={() => continueTask("try_again")}>Retry agent</button>
-    <button disabled={sending} onClick={() => continueTask("reopen")}>Reopen task</button>
-    <button disabled={sending} onClick={() => setConfirmStop(true)}>Stop agent</button>
-    {confirmStop && <div><p>Stop this task’s agent?</p><button disabled={sending} onClick={stop}>Confirm stop</button>
+    {actions.includes("resume") && <button data-action="resume" disabled={sending} onClick={() => continueTask("resume")}>Resume agent</button>}
+    {actions.includes("try_again") && <button disabled={sending} onClick={() => continueTask("try_again")}>Retry agent</button>}
+    {actions.includes("reopen") && <button disabled={sending} onClick={() => continueTask("reopen")}>Reopen task</button>}
+    {actions.includes("stop") && <button disabled={sending} onClick={() => setConfirmStop(true)}>Stop agent</button>}
+    {confirmStop && actions.includes("stop") && <div><p>Stop this task’s agent?</p><button disabled={sending} onClick={stop}>Confirm stop</button>
       <button onClick={() => setConfirmStop(false)}>Keep running</button></div>}
-    <button disabled={sending} onClick={changes}>View changes</button>
+    {actions.includes("diff") && <button disabled={sending} onClick={changes}>View changes</button>}
     {changesUrl && <a href={changesUrl} target="_blank" rel="noopener noreferrer">Open changes</a>}
-    <form onSubmit={reply}><label>Reply <textarea required value={message} onChange={e => setMessage(e.target.value)}/></label>
-      <button disabled={sending} type="submit">Send reply</button></form>
+    {actions.includes("reply") && <form onSubmit={reply}><label>Reply <textarea required value={message} onChange={e => setMessage(e.target.value)}/></label>
+      <button disabled={sending} type="submit">Send reply</button></form>}
     <p role="status">{notice}</p>
     <button autoFocus onClick={close}>Close</button>
   </dialog>;
@@ -218,7 +218,7 @@ function Board() {
       {grouped && <h2>{epic || "No epic"}</h2>}
       <ul>{tasks.map(task => <li key={task.repo + "/" + task.id}><button id={"task-" + task.repo + "/" + task.id} onClick={() => change("task", task.repo + "/" + task.id)}>{names.get(task.repo)} · {task.title}</button></li>)}</ul>
     </section>)}
-    {uid && <Drawer key={uid} uid={uid} close={close} request={selected?.pending}/>}
+    {uid && <Drawer key={uid} uid={uid} close={close} request={selected?.pending} actions={selected?.actions || []}/>}
     {!visible.length && <p>No tasks</p>}
   </>;
 }
