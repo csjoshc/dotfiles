@@ -38,8 +38,11 @@ def render_bytes(text: bytes) -> str:
         html = _cmark(text)
         # Folded under a small disclosure: the page opens on the doc's words, and the block, opened,
         # still names its lines. It is the first block cmark-gfm writes, and a fence holds no `</pre>`.
-        end = html.index("</pre>\n") + len("</pre>\n")
-        return f'{FOLD}\n{html[:end]}</details>\n{html[end:]}'
+        close = html.find("</pre>\n")
+        if html.startswith("<pre") and close >= 0:
+            end = close + len("</pre>\n")
+            return f"{FOLD}\n{html[:end]}</details>\n{html[end:]}"
+        return html
     return _cmark(text)
 
 
