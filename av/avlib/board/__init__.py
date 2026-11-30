@@ -40,7 +40,7 @@ a modified click opens a tab. The hub has no button that runs a step or opens a 
 
 from __future__ import annotations
 
-from avlib.board.inputs import archive_path, collect, export, landed, spec_files, tracked_pulls
+from avlib.board.inputs import archive_path, collect, export, history, landed, spec_files, tracked_pulls
 from avlib.board.live import IDLE, POLL, attended, ensure_watcher, refresh, watch, watch_running
 from avlib.board.panel import ONLY_ALWAYS
 from avlib.board.paths import (
@@ -78,9 +78,10 @@ from avlib.board.state import (
     no_terminal,
     ordered,
     progress,
-    runs,
+    run_record,
     shape,
     state_word,
+    tabs,
     task_state,
 )
 from avlib.board.view import hub, page, spec_page
@@ -106,6 +107,7 @@ __all__ = [
     "ensure_watcher",
     "export",
     "handed",
+    "history",
     "harness",
     "homes",
     "hub",
@@ -128,13 +130,15 @@ __all__ = [
     "project_of",
     "refresh",
     "registered",
+    "run_record",
     "runs",
     "shape",
+    "state_word",
+    "tabs",
     "snapshot_path",
     "spec_files",
     "spec_page",
     "spec_page_name",
-    "state_word",
     "task_kept",
     "task_state",
     "task_subject",
@@ -143,3 +147,7 @@ __all__ = [
     "watch_running",
     "write_hub",
 ]
+
+
+# Temporary: the old board's view list is `tabs` now; `runs` reads it until the old board retires.
+runs = tabs
