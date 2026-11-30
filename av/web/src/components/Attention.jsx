@@ -1,7 +1,8 @@
 // The panel the header's attention tool opens: one row a finding of the repos the filter shows —
 // the task it is about (a press opens its drawer), what is wrong, and the fix that puts it right or
 // the command to copy when a fix takes a decision. A repo whose tracker cannot be read gets a row
-// that names it and says so. A press on a fix posts its verb once; a refusal is told in the row.
+// that names it and says so. A press on a fix posts its verb once while it is out, and a refusal is
+// told in the row only, not as a toast; both are the store's, so they outlive the panel.
 // Nothing is invented here: the words and the command are the server's, and the verbs it maps are
 // the only fixes run.
 import { useEffect, useState } from "react";
@@ -33,7 +34,7 @@ const COPIED = "M3.5 8.5l3 3 6-6";
 const COPIED_MS = 1600;
 
 /** A row's key: the repo's, the finding's task's and the finding's rule's — two findings can share a task. */
-const fixKey = (repo, finding) => `${repo.key}|${finding.uid || finding.rule}|${finding.rule}`;
+const rowKey = (repo, finding) => `${repo.key}|${finding.uid || finding.rule}|${finding.rule}`;
 
 /** The bead of a finding, from its uid (`<repo key>/<bead>`; "" when the finding is the tracker's). */
 const beadOf = (repo, finding) =>
@@ -88,7 +89,7 @@ function Copy({ id, command }) {
 /**
  * One finding's row: its task when it has one, what is wrong, and the press or copy that puts it
  * right. A press runs the finding's verb once while its post is out, and a refusal the server gave
- * for it is told in the row; both are the store's.
+ * for it is told in the row and nowhere else (`inline`); both are the store's.
  */
 function Row({ state, repo, finding, task, openTask }) {
   const { uid } = fixTask(repo, finding);
@@ -119,7 +120,7 @@ function Row({ state, repo, finding, task, openTask }) {
               // Busy, not disabled: the press is out, the button keeps its focus, and the word says
               // so where a spinner or a grey-out would not.
               aria-busy={pending || undefined}
-              onClick={() => runAction(fixTask(repo, finding), finding.verb)}
+              onClick={() => runAction(fixTask(repo, finding), finding.verb, { inline: true })}
             >
               {pending ? BUSY[finding.verb] ?? "Working…" : RUNS[finding.verb] ?? finding.verb}
             </Tooltip.Trigger>
@@ -222,7 +223,7 @@ export function Attention({ state, dispatch }) {
                   ) : (
                     repo.findings.map((finding) => (
                       <Row
-                        key={fixKey(repo, finding)}
+                        key={rowKey(repo, finding)}
                         repo={repo}
                         finding={finding}
                         task={finding.uid ? taskOf(state, finding.uid) : null}
