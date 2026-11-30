@@ -33,6 +33,8 @@ def real_home():
     return home
 
 
+# Each case starts Vitest, about 2 s: slow by the tier rule in AGENTS.md (over 1 s).
+@pytest.mark.slow
 @pytest.mark.parametrize("file", FILES, ids=[file.name.removesuffix(".test.jsx") for file in FILES])
 def test_a_view_of_the_page(file, real_home):
     done = subprocess.run([WEB / "test-components.sh", str(file)], env={**os.environ, "HOME": real_home, "NO_COLOR": "1"},

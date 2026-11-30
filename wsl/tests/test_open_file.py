@@ -1,11 +1,14 @@
 """Resolve real files, then record the editor boundary without opening a GUI."""
 import json
 import os
+import runpy
 import shutil
 import subprocess
+import sys
 import tempfile
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 from urllib.parse import quote
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -50,6 +53,18 @@ class OpenFileTests(unittest.TestCase):
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertEqual(json.loads(self.log.read_text()),
                          ['--remote', 'wsl+' + self.env['WSL_DISTRO_NAME'], '--goto', str(ROOT / 'wsl/zshrc') + ':7'])
+
+    def test_windows_drive_path_resolves_through_the_windows_adapter(self):
+        target = (self.root / 'src' / 'main.py').resolve()
+        target.parent.mkdir()
+        target.write_text('pass\n')
+        helper = runpy.run_path(str(HELPER))
+        windows = {r'C:\src\main.py': str(target)}
+        with patch.object(sys.modules['windows_interop'], 'linux_path',
+                          side_effect=lambda value: windows.get(value, '/missing')) as convert:
+            self.assertEqual(helper['resolve_target'](r'C:\src\main.py:7', str(self.root)), (target, ':7'))
+        self.assertEqual([call.args for call in convert.call_args_list],
+                         [(r'C:\src\main.py:7',), (r'C:\src\main.py',)])
 
     def test_home_directory_and_literal_colon_filename(self):
         target = self.root / 'notes:42'
