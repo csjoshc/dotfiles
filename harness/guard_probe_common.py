@@ -15,6 +15,7 @@ from pathlib import Path
 from typing import Any
 
 from harnesslib import Context, Guard
+from python_runtime import tooling_python
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -93,6 +94,11 @@ def isolated_env(root: Path, name: str) -> dict[str, str]:
     binary = home / ".local/bin/cc-safety-net"
     binary.parent.mkdir(parents=True)
     binary.symlink_to(guard.binary.resolve())
+    # On a Mac, hooks name the interpreter under HOME; a missing one fails every hook closed.
+    # The probe's own interpreter stands in: it checks the CLI, and dt checks the installed one.
+    python = Path(tooling_python(home=home))
+    if python.is_relative_to(home):
+        python.symlink_to(sys.executable)
     env = {"PATH": str(binary.parent) + os.pathsep + os.environ.get("PATH", "/usr/bin:/bin"),
            "HOME": str(home), "SHELL": "/bin/bash", "LANG": "C.UTF-8", "PYTHONDONTWRITEBYTECODE": "1",
            "XDG_CONFIG_HOME": str(home / ".config"), "XDG_CACHE_HOME": str(root / "cache"),
@@ -119,10 +125,12 @@ def safe_git_env() -> dict[str, str]:
 
 def make_repo(repo: Path) -> list[str]:
     env = safe_git_env()
-    subprocess.run(["git", "init", "--template=", "-q", "-b", "main", str(repo)], check=True, timeout=5, env=env)
+    # 20 s, as for apply.py above: at a test load of 17 these two calls took up to 2.5 s in a run whose skills
+    # suite took 250 s, and the fast runs where 5 s ran out took up to 560 s.
+    subprocess.run(["git", "init", "--template=", "-q", "-b", "main", str(repo)], check=True, timeout=20, env=env)
     subprocess.run(["git", "-C", str(repo), "-c", "core.hooksPath=/dev/null", "-c", "user.name=Probe",
                     "-c", "user.email=probe@example.invalid", "-c", "commit.gpgsign=false",
-                    "commit", "-qm", "probe", "--allow-empty"], check=True, timeout=5, env=env)
+                    "commit", "-qm", "probe", "--allow-empty"], check=True, timeout=20, env=env)
     git = shutil.which("git")
     if git is None:
         raise RuntimeError("git is not installed")

@@ -1,0 +1,150 @@
+/* The filter bar: the text, the five facet selects, Clear and the totals, on one row under the
+   header. Too narrow, the bar scrolls sideways rather than squeezing, with a fade at the cut edge
+   that says so — the totals keep their place outside it and stay readable. */
+
+#filter-row {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  border-bottom: 1px solid var(--line);
+  background: var(--bg);
+}
+
+#filter-bar {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  padding: var(--space-2) var(--space-4);
+  overflow-x: auto;
+  scrollbar-width: thin;
+  /* The fade at the right edge: a cut row shows that it scrolls. */
+  mask-image: linear-gradient(to right, black calc(100% - var(--space-6)), transparent);
+  -webkit-mask-image: linear-gradient(to right, black calc(100% - var(--space-6)), transparent);
+}
+
+#filter-input {
+  flex: 1 1 14rem;
+  min-width: 11rem;
+  box-sizing: border-box;
+  padding: var(--space-1) var(--space-2);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-1);
+  background: var(--bg-sunk);
+  color: var(--fg);
+  font: inherit;
+}
+#filter-input::placeholder {
+  color: var(--fg-soft);
+}
+#filter-input:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+
+/* One facet: its name, then the select. Neither shrinks: the row scrolls instead. */
+.filter-facet {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+}
+.filter-name {
+  color: var(--fg-soft);
+  font-size: var(--type-small);
+  font-weight: var(--quiet-weight);
+}
+.filter-select {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  padding: var(--space-1) var(--space-2);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-1);
+  background: var(--bg-sunk);
+  color: var(--fg);
+  font: inherit;
+  font-size: calc(var(--type-small) * var(--quiet-scale, 1));
+  line-height: var(--line-tight);
+  white-space: nowrap;
+  cursor: pointer;
+}
+.filter-select:hover,
+.filter-select[data-popup-open] {
+  background: var(--bg-hi);
+}
+.filter-select:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+.filter-caret {
+  width: 0.75rem;
+  height: 0.75rem;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.6;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  color: var(--faint);
+}
+
+/* A facet's menu, drawn over the board: the "Any" first, then the values left, each with its
+   count in the quiet colour. */
+.filter-menu {
+  box-sizing: border-box;
+  min-width: var(--anchor-width, 10rem);
+  max-height: 20rem;
+  overflow-y: auto;
+  padding: var(--space-1);
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius-2);
+  background: var(--bg-raised);
+  color: var(--fg);
+  font-size: var(--type-small);
+}
+.filter-option {
+  display: flex;
+  align-items: baseline;
+  gap: var(--space-1);
+  padding: var(--space-1) var(--space-2);
+  border-radius: var(--radius-1);
+  line-height: var(--line-tight);
+  cursor: pointer;
+  user-select: none;
+}
+.filter-option[data-highlighted] {
+  background: var(--bg-hi);
+}
+.filter-option[data-selected] {
+  font-weight: 600;
+}
+.filter-n {
+  color: var(--fg-soft);
+  font-variant-numeric: tabular-nums;
+}
+
+#filter-clear {
+  flex: none;
+  padding: var(--space-1) var(--space-2);
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius-1);
+  background: var(--bg-raised);
+  color: var(--fg);
+  font: inherit;
+  font-size: calc(var(--type-small) * var(--quiet-scale, 1));
+  line-height: var(--line-tight);
+  cursor: pointer;
+}
+#filter-clear:hover {
+  border-color: var(--accent);
+}
+
+#filter-totals {
+  flex: none;
+  padding-right: var(--space-4);
+  color: var(--fg-soft);
+  font-size: var(--type-small);
+  font-weight: var(--quiet-weight);
+  white-space: nowrap;
+}

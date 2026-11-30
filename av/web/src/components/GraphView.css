@@ -1,0 +1,85 @@
+/* The Graph view: the canvas the nodes and edges sit on, scrolling when it outgrows the window.
+   A node is a button in its state's colour; a selected node's edges draw lit with their
+   arrowheads, and every other node dims. */
+.graph-view {
+  height: 100%;
+  overflow: auto;
+}
+.graph-canvas {
+  position: relative;
+}
+.graph-edges {
+  display: block;
+}
+.graph-edge {
+  stroke: var(--line-strong);
+  fill: none;
+}
+.graph-edge.edge-on {
+  stroke: var(--accent);
+  stroke-width: 2;
+}
+#graph-arrow path {
+  stroke: var(--accent);
+  fill: none;
+}
+.graph-node {
+  position: absolute;
+  box-sizing: border-box;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: 1px;
+  padding: 0 var(--space-2);
+  overflow: hidden;
+  border: 1.5px solid var(--st, var(--line-strong));
+  border-radius: var(--radius-2);
+  background: var(--bg-raised);
+  color: var(--fg);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.graph-node[aria-pressed="true"] {
+  outline: 2px solid var(--accent);
+}
+/* Dimming takes the border and the fill down, never the words: a dimmed node's text keeps its
+   contrast. */
+.graph-node.graph-dim {
+  border-color: var(--line);
+  background: var(--bg);
+}
+.graph-node:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+.graph-node[data-state="ready"] { --st: var(--st-ready); }
+.graph-node[data-state="starting"] { --st: var(--st-starting); }
+.graph-node[data-state="waiting"] { --st: var(--st-waiting); }
+.graph-node[data-state="held"] { --st: var(--st-held); }
+.graph-node[data-state="working"] { --st: var(--st-working); }
+.graph-node[data-state="needs_you"] { --st: var(--st-needs_you); }
+.graph-node[data-state="failed"] { --st: var(--st-failed); }
+.graph-node[data-state="stopped"] { --st: var(--st-stopped); }
+.graph-node[data-state="in_review"] { --st: var(--st-in_review); }
+.graph-node[data-state="done"] { --st: var(--st-done); }
+.graph-node[data-state="cancelled"] { --st: var(--st-cancelled); }
+/* The node's three lines each keep their whole height at any width — one line each, the title cut
+   with an ellipsis when long, never a wrapped or half-shown line. */
+.graph-id,
+.graph-title,
+.graph-state {
+  flex: none;
+  overflow: hidden;
+  font-size: var(--type-small);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.graph-id {
+  color: var(--fg-soft);
+  font-family: ui-monospace, monospace;
+}
+/* The state's word: the mark that is no colour alone, and what the node's name says the state is. */
+.graph-state {
+  color: var(--fg-soft);
+}

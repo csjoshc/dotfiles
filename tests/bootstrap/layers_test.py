@@ -304,3 +304,29 @@ def test_the_local_model_is_a_la_carte(sandbox):
     out = sandbox.run(h, "--local-llm", "--dry-run")
     assert has_line(r"qwen-38", out) and has_line(r"local_llm\.py pull", out), out
     assert not (h / ".local/bin/qwen-38").is_symlink(), "a dry run links nothing"
+
+
+def test_dt_pack_remove_runs_the_real_action_and_refuses_a_name_outside_the_registry(lib, tmp_path):
+    h, pack = lib.home, new_pack(tmp_path, "remove-me")
+    lib.add(pack)
+    assert entries(h / ".zshrc.d") == {"50-remove-me-example.zsh": True}
+    removed = lib.box.dt(h, "pack", "remove", "remove-me")
+    assert removed.returncode == 0, removed.stdout
+    assert entries(h / ".config/bootstrap/packs.d") == {}
+    assert entries(h / ".zshrc.d") == {}
+    refused = lib.box.dt(h, "pack", "remove", "../remove-me")
+    assert refused.returncode == 2 and "invalid name" in refused.stdout, refused.stdout
+
+
+def test_dt_repo_add_and_remove_run_the_real_actions(lib, tmp_path):
+    folder = tmp_path / "a repo"
+    folder.mkdir()
+    link = lib.home / ".config/bootstrap/repos.d/a repo"
+    added = lib.box.dt(lib.home, "repo", "add", str(folder))
+    assert added.returncode == 0, added.stdout
+    assert link.is_symlink() and link.samefile(folder)
+    removed = lib.box.dt(lib.home, "repo", "remove", str(folder))
+    assert removed.returncode == 0, removed.stdout
+    assert not link.is_symlink()
+    again = lib.box.dt(lib.home, "repo", "remove", str(folder))
+    assert again.returncode != 0 and "is not registered" in again.stdout, again.stdout
