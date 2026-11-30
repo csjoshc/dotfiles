@@ -2,7 +2,8 @@
 // nothing, changes no input. `layout(tasks)` places each task at the layer the server sent
 // (board.layers, where an epic's child follows its epic) and answers its row within the layer,
 // plus one edge per dependency the shown tasks hold. Rows sort by uid, so the order of the list
-// decides nothing.
+// decides nothing. `wide(placed)` arranges that for a roomy window: columns of the linked tasks,
+// and the unlinked ones apart.
 
 export function layout(tasks) {
   const needs = new Map(tasks.map((task) => [task.uid, task.needs ?? []]));
@@ -29,4 +30,53 @@ export function layout(tasks) {
     layers: inLayer.size,
     rows: Math.max(0, ...[...inLayer.values()].map((list) => list.length)),
   };
+}
+
+/**
+ * The roomy graph's arrangement of a `layout`: the tasks an edge joins in columns, one per layer
+ * the server sent that holds one of them (in the layers' order, no empty column between), and
+ * the tasks no edge touches apart, by uid, so a board of unlinked tasks is not one tall column.
+ * A column's order follows what each node waits on — the mean place of its prerequisites in the
+ * columns before, measured from each column's middle — so edges cross less; ties, and a node
+ * whose prerequisites are all hidden, go by uid.
+ */
+export function wide(placed) {
+  const joined = new Set(placed.edges.flatMap((edge) => [edge.from, edge.to]));
+  const before = new Map();
+  for (const edge of placed.edges) {
+    const list = before.get(edge.to) ?? [];
+    list.push(edge.from);
+    before.set(edge.to, list);
+  }
+  const byLayer = new Map();
+  const loose = [];
+  for (const node of placed.nodes) {
+    if (!joined.has(node.task.uid)) {
+      loose.push(node);
+      continue;
+    }
+    const list = byLayer.get(node.layer) ?? [];
+    list.push(node);
+    byLayer.set(node.layer, list);
+  }
+  const place = new Map(); // uid -> its offset from its column's middle
+  const columns = [...byLayer.keys()]
+    .sort((a, b) => a - b)
+    .map((layer) => {
+      const list = byLayer.get(layer);
+      const key = (node) => {
+        const seen = (before.get(node.task.uid) ?? []).filter((uid) => place.has(uid));
+        return seen.length ? seen.reduce((sum, uid) => sum + place.get(uid), 0) / seen.length : Infinity;
+      };
+      const keys = new Map(list.map((node) => [node.task.uid, key(node)]));
+      list.sort((a, b) => {
+        const ka = keys.get(a.task.uid);
+        const kb = keys.get(b.task.uid);
+        return ka === kb ? a.task.uid.localeCompare(b.task.uid) : ka < kb ? -1 : 1;
+      });
+      list.forEach((node, at) => place.set(node.task.uid, at - (list.length - 1) / 2));
+      return list;
+    });
+  loose.sort((a, b) => a.task.uid.localeCompare(b.task.uid));
+  return { columns, loose };
 }
