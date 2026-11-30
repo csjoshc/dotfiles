@@ -54,10 +54,15 @@ def run(real_home, *args):
 @pytest.mark.parametrize("file", FILES, ids=[file.name.removesuffix(".test.jsx") for file in FILES])
 def test_a_view_of_the_page(file, real_home, results):
     whole, statuses = results
-    if statuses.get(file.resolve()) != "passed":
-        # What Vitest prints for this file alone, rather than every file's report.
-        done = run(real_home, file)
-        pytest.fail(f"{statuses.get(file.resolve(), 'no result')} in the run of every file\n" + (done.stdout + done.stderr or whole.stdout + whole.stderr))
+    status = statuses.get(file.resolve(), "no result")
+    if status == "passed" and whole.returncode == 0:
+        return
+    # Vitest reports a file passed whose test throws later (a timer) or leaves a promise rejected, and fails
+    # the run instead, naming no file: so after a failed run each file is asked alone.
+    done = run(real_home, file)
+    if status != "passed":
+        pytest.fail(f"{status} in the run of every file\n" + (done.stdout + done.stderr or whole.stdout + whole.stderr))
+    assert done.returncode == 0, done.stdout + done.stderr
 
 
 @pytest.mark.pure
