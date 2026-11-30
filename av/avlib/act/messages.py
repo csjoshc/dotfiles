@@ -17,7 +17,7 @@ request filed on the task's subject (deliver), the path a comment takes; a New t
 
 The `press` argument of `_answer` hides the module of that name inside it: `_changed`, which takes none,
 is the one that reads `press._run`. Of the act modules it imports press and lifecycle, the second for the
-resume a Reply makes (`_continue`).
+resume a Reply makes (`_continue`), and autocontinue, whose count a Reply starts again (`reset`).
 """
 
 from __future__ import annotations
@@ -30,7 +30,7 @@ from pathlib import Path
 from typing import Any
 
 from avlib import acp, board, deliver, diff, kinds, registry, runs
-from avlib.act import press
+from avlib.act import autocontinue, press
 from avlib.act.lifecycle import _continue
 from avlib.act.press import NOT_OPEN, SAID_CAP, TIMEOUT, Answer, Refused, _held, _offered, _Press, _said, _show
 
@@ -76,6 +76,7 @@ def reply(project: Path, bead: Any, text: Any, changed: Callable[[Path], None] |
         sent = deliver.submit_request(board.task_subject(project, bead), "chat", text)
     finally:
         _show(project)
+    autocontinue.reset(project, bead)  # what the user sent starts the count again
     if sent["agentConnected"]:
         said = f"Sent to the agent on {bead}: it reads it now, or next once its turn ends."
     else:
@@ -199,3 +200,15 @@ def view_changes(project: Path, bead: Any) -> dict:
     goes = "go to its agent" if session else "wait for an agent: none was bound to it"
     noun = "file" if len(files) == 1 else "files"
     return {"done": True, "said": f"The changes of {bead} ({len(files)} {noun}) open in a new tab; comments on them {goes}.", "url": url}
+
+
+# Temporary: review reaches an agent through `tell`, here over `_continue` until this module's own move.
+def tell(project: Path, issue: dict, data: dict, text: str) -> None:
+    bead = issue["id"]
+    run = runs.read(issue)
+    try:
+        if run and not data["agents"].get(bead) and not board.handed(issue):
+            _continue(project, issue, run, "", press.show)
+        deliver.submit_request(board.task_subject(project, bead), "chat", text)
+    finally:
+        press.show(project)
