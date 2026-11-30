@@ -165,7 +165,7 @@ def test_a_start_link_runs_the_rows_start_words(home):
 
 @pytest.mark.pure
 def test_the_continue_prompt_is_a_fixed_word(home, monkeypatch):
-    # No row of the table says {prompt} yet, so two rows of the test's own: one that does, one that does not.
+    # Two rows of the test's own, so the table's rows can change: one that says {prompt}, one that does not.
     resume = ("codex", "resume", "{session}")
     monkeypatch.setitem(acp.HARNESSES, "prompted", acp.Harness("prompted", "codex", resume=(*resume, "{prompt}")))
     monkeypatch.setitem(acp.HARNESSES, "plain", acp.Harness("plain", "codex", resume=resume))
