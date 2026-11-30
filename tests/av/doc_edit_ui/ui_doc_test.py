@@ -66,3 +66,21 @@ def test_a_block_an_open_box_stands_in_shows_no_second_editor_link(doc, page, ag
     assert wait_for(
         lambda: page("is", "visible", "#av-edit-link")["visible"], "a second link to show", seconds=1, fail=False
     ) is None, "the item the box stands in shows the margin's VS Code link beside the box's own"
+
+
+# The fill of each draft's mark that shows, as the browser computes it.
+FILLS = """[...document.querySelectorAll(".av-marks .av-draft")].filter((mark) => mark.checkVisibility())
+  .map((mark) => getComputedStyle(mark).backgroundColor)"""
+
+
+def test_the_mark_of_an_item_an_open_box_stands_in_leaves_the_box_untinted(doc, page, agent_writes, wait_for_rev):
+    wait_for_rev(agent_writes(listed(0, 0)))
+    open_box(page, wait_for_rev, "7", ITEM)
+    comment_mode(page)
+    left, top = page("eval", MARKED)["result"]["item"][:2]
+    click_at(page, (left + 30, top + 8))
+    add_comment(page, "about the first item")
+    comment_mode(page, on=False)
+    wait_for(lambda: len(page("eval", FILLS)["result"]) == 1, "the draft's mark to show")
+    # Outlined and not filled: a tint over the box would sit over Save and Cancel too.
+    assert page("eval", FILLS)["result"] == ["rgba(0, 0, 0, 0)"]

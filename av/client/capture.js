@@ -274,12 +274,16 @@ export function drawMarks(layer, drafted, hovered) {
   const boxes = (target, kind) => {
     // An element is marked whole; a range by each line of its text.
     const rects = target.nodeType ? [target.getBoundingClientRect()] : [...target.getClientRects()];
+    // An element that holds the shell's own controls (a doc's edit box) is outlined and not
+    // tinted: a fill over it would lie over its buttons' words too.
+    const ringed = target.nodeType && target.querySelector("[data-av-chrome]") !== null;
     return rects.filter((rect) => rect.width > 0 && rect.height > 0).map((rect) => {
       const box = layer.ownerDocument.createElement("div");
       box.className = `av-mark av-${kind}`;
       Object.assign(box.style, {
         left: `${rect.left}px`, top: `${rect.top}px`, width: `${rect.width}px`, height: `${rect.height}px`,
       });
+      if (ringed) box.style.background = "transparent";
       return box;
     });
   };
