@@ -18,6 +18,7 @@ import os
 import queue
 import subprocess
 import threading
+import time
 from collections import deque
 from collections.abc import Callable
 from datetime import UTC, datetime
@@ -32,11 +33,16 @@ LINE_CAP = 16 * 1024 * 1024  # bytes of one message from an agent; a longer line
 CAUSE_CAP = 300  # characters of a failure's cause
 ENTRY_CAP = 2000  # characters of one activity entry's text, and of the message a turn ended on
 CANCEL_WAIT = 5.0  # seconds a cancelled turn has to answer, then the process to end on its stdin closing
+SILENT = 20 * 60.0  # seconds a turn may run without a word from its agent before it waits on the user
 TERM_WAIT = 2.0  # seconds after SIGTERM before SIGKILL
 AUTH_REQUIRED = -32000
 FINISHED = ("end_turn", "max_tokens", "max_turn_requests")
 SIGN_IN = "Sign in to {} in a terminal, then try again."
 REFUSED = "the agent refused to continue"
+# Markdown closers that may follow the `?` a turn's last message asks with, once every trailing
+# whitespace character is trimmed (`rstrip()` trims them all; the set keeps a space for what
+# lies between the closers, as `? *` asks).
+_QUESTION = " *_`'\"”’)]}"
 
 
 def _one_line(text: str) -> str:
@@ -48,9 +54,23 @@ def _entry(kind: str, text: str = "") -> dict[str, Any]:
             "kind": kind, "text": text[:ENTRY_CAP]}
 
 
+class _Texts(queue.Queue[str | None]):
+    """A turn thread's texts, stamped with the last one's arrival: a marked turn's watch interrupts
+    for a text sent after its mark, never for one queued while the turn still spoke."""
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.at = 0.0  # the monotonic time the last text arrived
+
+    def put(self, item: str | None, block: bool = True, timeout: float | None = None) -> None:
+        super().put(item, block, timeout)
+        self.at = time.monotonic()
+
+
 class Agent:
     """One agent process and its one session. Its reader thread takes every message the agent sends; its
-    turn thread runs the prompts, one at a time."""
+    turn thread runs the prompts, one at a time, and each turn's watch tells when it has heard nothing
+    for too long."""
 
     def __init__(self, project: str, bead: str, harness: str, worktree: str, process: Any,
                  on_change: Callable[[str], None] | None, on_alive: Callable[[str], None] | None) -> None:
@@ -70,10 +90,13 @@ class Agent:
         self.message = ""  # the message the last finished turn ended on
         self._spoken: dict[str, Any] | None = None  # the agent entry message chunks still join into
         self._saying = ""  # the turn's message since its last tool call, plan update or permission request
-        self.texts: queue.Queue[str | None] = queue.Queue()
+        self.texts: _Texts = _Texts()
         self.turn = False
         self.between = threading.Event()  # set while no turn runs
         self.between.set()
+        self._heard = threading.Event()  # a word from the agent, or its turn's end, pokes the silent watch
+        self._heard_at = 0.0  # the monotonic time of its last word; a turn's start begins the count
+        self._turn_count = 0  # the turns run: a watch stops with the one that started it
         self.stopping = False  # an exit from now on is av's doing, and changes no status
         self.ended = threading.Event()
         self.replaying: int | None = None  # the session/load whose replayed history is dropped
@@ -148,6 +171,9 @@ class Agent:
                 self._said.append(text)
 
     def _take(self, message: dict[str, Any]) -> None:
+        with self._lock:
+            self._heard_at = time.monotonic()
+            self._heard.set()  # a message that parses is a word: the turn is not silent
         if "method" not in message:
             with self._lock:
                 if message.get("id") == self.replaying:
@@ -211,7 +237,8 @@ class Agent:
                     self._current_call, self.kind = None, ""
                     fresh = True
                     told = self._note("plan", str(steps[0]))
-            working = fresh and self.state["status"] == "working"
+            # A word ends the mark whatever it says; unmarked, only a fresh detail rewrites working.
+            working = "silent" in self.state or (fresh and self.state["status"] == "working")
         self._tell(told)
         if working:
             self._set({"status": "working", **({"detail": self.detail} if self.detail else {}),
@@ -249,6 +276,7 @@ class Agent:
             quiet = not self.stopping and not mid and self.state["status"] != "failed"
             waiting, self._waiting = self._waiting, {}
             self.ended.set()
+            self._heard.set()  # a turn's watch ends with the agent
         if mid:
             self._fail(self._said[-1] if self._said else f"the agent exited with status {code}")
         for done in waiting.values():
@@ -373,13 +401,17 @@ class Agent:
         while (text := self.texts.get()) is not None:
             with self._lock:
                 self.turn, self._current_call, self.detail, self.kind = True, None, "", ""
+                self._heard_at = time.monotonic()
+                turn_count = self._turn_count = self._turn_count + 1
                 self.between.clear()
             self._tell(self._note("you", text))
             self._set({"status": "working"})
+            threading.Thread(target=self._watch, args=(turn_count,), daemon=True).start()
             prompt = {"sessionId": self.session, "prompt": [{"type": "text", "text": text}]}
             answer = self.request("session/prompt", prompt, None)
             with self._lock:  # a request left open is withdrawn with its turn
                 self.turn = False
+                self._heard.set()  # the turn's watch ends with it
                 withdrawn = len(self.requests)
                 self.requests.clear()
                 self.calls.clear()
@@ -399,13 +431,59 @@ class Agent:
             self._fail(self.failure(answer))
         elif reason == "refusal":
             self._fail(REFUSED)
-        else:  # end_turn, max_tokens, max_turn_requests, or a cancel av did not ask for
+        else:  # end_turn, max_tokens, max_turn_requests, or a cancel (a silent turn's interrupt, or one av did not ask for)
             self._tell(self._note("turn", str(reason or "ended")))
-            self._set({"status": "idle"})
+            state: dict[str, Any] = {"status": "idle"}
+            if reason != "end_turn":
+                # A turn that ended another way says why: the board's JSON and the continue rule read it.
+                state["reason"] = str(reason or "ended")
+            elif self.message.rstrip().rstrip(_QUESTION).rstrip().endswith("?"):
+                # Its last message asks: the board's JSON shows it and the count starts again.
+                state["asks"] = True
+            self._set(state)
+
+    def _watch(self, turn_count: int) -> None:
+        """One turn's watch, started with it and stopped with it: SILENT without a word from the
+        agent while nothing is asked marks the turn waiting on the user (the board's Needs you;
+        the turn still runs, and a word makes it working again). A text sent after the mark cancels
+        the turn, so the text prompts next rather than queueing behind a turn that never ends; one
+        queued before it waits for the turn's end, as it always did."""
+        marked = 0.0  # when this watch marked the turn: only a text after it interrupts
+        while True:
+            interrupt, changed = False, False
+            with self._lock:
+                mine = self.turn and self._turn_count == turn_count
+                if not mine or self.ended.is_set() or self.state["status"] == "failed":
+                    return
+                now = time.monotonic()
+                elapsed = now - self._heard_at
+                if "silent" in self.state:
+                    interrupt, left = self.texts.at > marked, min(SILENT, 0.25)
+                elif self.requests or self.state["status"] != "working":
+                    left = min(SILENT, 1.0)  # it already waits on a request: look again soon
+                elif elapsed < SILENT:
+                    left = SILENT - elapsed
+                else:
+                    marked = now
+                    minutes = int(elapsed // 60)
+                    self.state = {"status": "waiting", "silent": minutes,
+                                  "detail": f"No word from the agent for {minutes} minutes"}
+                    changed, left = True, min(SILENT, 0.25)
+            if changed:
+                self._call(self.on_change)
+            if interrupt:
+                self._put({"method": "session/cancel", "params": {"sessionId": self.session}})
+                self.between.wait(CANCEL_WAIT)
+                return
+            self._heard.wait(left)
+            self._heard.clear()
 
     def answer(self, request: Any, outcome: dict[str, Any]) -> bool:
         with self._lock:
             held = self.requests.pop(request, None)
+            if held is not None:  # the silence count runs from the answer too, not the request's age
+                self._heard_at = time.monotonic()
+                self._heard.set()
         if held is None:
             return False
         if outcome.get("outcome") == "cancelled":
@@ -473,7 +551,7 @@ def _listen(listener: Callable[[str, str, dict[str, Any]], None] | None) -> None
     _LISTENER = listener
 
 
-def _key(project: Path | str) -> str:
+def project_key(project: Path | str) -> str:
     return os.path.realpath(project)
 
 
