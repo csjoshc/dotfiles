@@ -46,7 +46,7 @@ _CSS = """
   --node: var(--bg); --hover: color-mix(in srgb, var(--s0) 45%, transparent);
   --selected: color-mix(in srgb, var(--s0) 75%, var(--bg));
   --line: var(--s0); --line-strong: var(--s1); --ink: var(--fg);
-  /* The palette's dim is under 4.5:1 on the surface in light; mixed with the text it is 5:1. */
+  /* The palette's dim mixed with the text: 5.1:1 on the surface in light. */
   --muted-ink: color-mix(in srgb, var(--dim) 55%, var(--fg));
   --edge: color-mix(in srgb, var(--dim) 70%, var(--bg)); --dot-grid: var(--s0);
   --done: color-mix(in srgb, var(--ok) 72%, var(--fg)); --running: color-mix(in srgb, var(--accent) 78%, var(--fg));
