@@ -571,6 +571,8 @@ def test_send_keeps_focus_while_pending(board_at, seeded):
         lambda: _js(page, f"document.activeElement === document.querySelector({json.dumps(send)})"),
         "Send to hold focus",
     )
+    # The seed's own start already spoke session/new; the reply's restart is the next one.
+    before = len(fake.seen)
     page("press", "Enter")
     wait_for(
         lambda: _js(page, f"document.querySelector({json.dumps(send)}).ariaBusy") == "true",
@@ -578,6 +580,12 @@ def test_send_keeps_focus_while_pending(board_at, seeded):
     )
     assert _js(page, f"document.activeElement === document.querySelector({json.dumps(send)})"), "focus left Send"
     assert _js(page, f"document.querySelector({json.dumps(send)}).disabled") is False
+    # Send is busy as soon as it is pressed, before the restart reaches the agent: what the first send
+    # says arrives until its session/new, which is held. Only past that is a message a second send's.
+    wait_for(
+        lambda: [method for method, _ in fake.seen[before:] if method == "session/new"],
+        "the send to hold at session/new",
+    )
 
     seen = len(fake.seen)
     page("press", "Enter")
