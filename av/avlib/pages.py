@@ -37,6 +37,9 @@ _NAMED_BEFORE = {"bg2": "bg_sunk", "s0": "line", "s1": "line_strong", "dim": "fg
 _STATE_COLOURS = {"ready": "blue", "starting": "cyan", "waiting": "faint", "held": "faint", "working": "teal",
                   "needs_you": "orange", "failed": "red", "stopped": "yellow", "in_review": "magenta",
                   "done": "green", "cancelled": "faint"}
+# The tokens a page's controls name, each the palette role it shows: blue is what can be clicked, red an
+# error. The tints and a field's edge are roles of their own (theme/palette.json).
+_TOKENS = {"link": "blue", "error": "red", "btn-primary": "blue", "btn-danger": "red"}
 
 
 # The palette's colour for each ink a note's drawing may name (riddle/drawing.py), by the role
@@ -78,20 +81,22 @@ def colour_variables(scope: str = ":root") -> str:
 
     # A state names a variable, not a colour, so the one rule holds in both themes.
     states = " ".join(f"--st-{state}: var(--{colour});" for state, colour in _STATE_COLOURS.items())
+    tokens = " ".join(f"--{token}: var(--{colour});" for token, colour in _TOKENS.items())
     # How secondary text is told from body text: in Night by its paler colour, and in Day by a
     # lighter weight and a smaller size, since Day's quiet colours sit at the body's own contrast
     # (theme/palette.json holds each at AA). Night's scale is 1 and its quiet weight the body's,
     # so every page in dark draws as it did.
     light = f"""{colours(day)}
     --text-weight: 400; --quiet-weight: 300; --quiet-scale: 0.9; --strong-weight: 600;
-    /* A button label on Day's blue is 3.1:1; the text colour as the fill is 4.5:1. */
-    --btn: var(--fg); color-scheme: light;"""
+    color-scheme: light;"""
     return f"""
 {scope} {{
   {colours(night)}
   {states}
+  {tokens}
   --text-weight: 400; --quiet-weight: var(--text-weight); --quiet-scale: 1; --strong-weight: 600;
-  --btn: var(--accent); --on-btn: var(--bg); color-scheme: dark;
+  /* A solid button's label is the page's ground on the accent: 6.8:1 in Night, 5.1:1 in Day. */
+  --btn: var(--btn-primary); --on-btn: var(--bg); color-scheme: dark;
 }}
 @media (prefers-color-scheme: light) {{
   {on(':not([data-av-theme="dark"])')} {{
@@ -132,8 +137,8 @@ SCALE = {
     "line-tight": "1.3", "line-body": "1.45",
 }
 
-# The ink of labels, times and a line of status: the palette's dim is 4.1:1 on the panel in light,
-# and 5:1 mixed with the text.
+# The ink of labels, times and a line of status: the palette's dim mixed with the text, at least 4.5:1 on
+# every ground and alert tint in both themes (tests/av/palette_tokens_test.py).
 _QUIET_INK = "color-mix(in srgb, var(--dim) 55%, var(--fg))"
 
 
