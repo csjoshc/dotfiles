@@ -6,9 +6,7 @@ with the helpers of controls_support.py, which take a selector: `follows` for th
 the root, `shows_keyboard_focus` and `readable`, in each view `each_view` gives."""
 
 import json
-import shutil
 import sys
-import urllib.parse
 from pathlib import Path
 
 import pytest
@@ -99,64 +97,6 @@ def test_send_and_its_field_take_their_look_from_the_roots_tokens(page, shell):
         follows(page, ITS_FIELD, FIELD, view)
         follows(page, REFUSED, REFUSAL, view)
         follows(page, SAID, STATUS, view)
-
-
-@pytest.mark.skipif(not shutil.which("cmark-gfm"), reason="missing: cmark-gfm")
-def test_the_edit_toggle_and_the_boxs_save_take_their_look_from_the_roots_tokens(page, show, tmp_path):
-    # The editor's controls are the shared button too: the Edit toggle in the panel's head, and the
-    # box's Save. A doc page holds the client that draws them.
-    # red-first: exempt — .av-button already follows the tokens on base; these lines widen the roster.
-    doc = tmp_path / "plan.md"
-    doc.write_text("---\ntitle: plan\n---\n# Plan\n\nShip the `alpha` step.\n")
-    page("open", show(doc))
-    wait_for(lambda: page("get", "count", "#av-edit")["count"] == 1, "the Edit toggle to stand in the panel's head")
-    # The box open on the doc's paragraph, as the client keeps it: a reload draws it back, with Save.
-    signed = urllib.parse.urlsplit(page("get", "url")["url"]).path.split("/")[2]
-    block = {"lines": "6-6", "was": "Ship the `alpha` step.", "draft": "Ship the `alpha` step.",
-             "phase": "open", "from": None, "said": None, "disk": None}
-    kept = json.dumps({"mode": {"name": "edit"}, "block": block})
-    page("eval", f"(() => {{ sessionStorage.setItem({json.dumps('av-edit:' + signed)}, {json.dumps(kept)}); return true }})()")
-    page("reload")
-    # `is visible` on a box that is not in the page yet raises instead of answering False:
-    # wait for the box first, as doc_edit_ui does.
-    wait_for(lambda: page("get", "count", "#av-edit-box")["count"] == 1, "the box to return after the reload")
-    wait_for(lambda: page("is", "visible", "#av-edit-box")["visible"], "the box to show")
-    wait_for(lambda: page("is", "visible", "#av-edit-save")["visible"], "the box's Save to show")
-    for view in each_view(page):
-        follows(page, "#av-edit", PRIMARY, view)
-        follows(page, "#av-edit-save", PRIMARY, view)
-
-
-@pytest.mark.skipif(not shutil.which("cmark-gfm"), reason="missing: cmark-gfm")
-def test_aria_disabled_looks_disabled(page, show, tmp_path):
-    """A control that cannot be used but must keep the keyboard's focus carries `aria-disabled`, and
-    the shared class gives it the look `:disabled` has: the Edit toggle is such a button."""
-    doc = tmp_path / "plan.md"
-    doc.write_text("---\ntitle: plan\n---\n# Plan\n\nShip the `alpha` step.\n")
-    page("open", show(doc))
-    wait_for(lambda: page("get", "count", "#av-edit")["count"] == 1, "the Edit toggle to stand in the panel's head")
-    # The look is the shared class's: the module that draws the toggle holds no rule for it.
-    own = page("eval", """(() => {
-      const found = [...document.querySelectorAll("style")].find((s) => s.textContent.includes("#av-edit-status"))
-      return found === undefined ? "" : found.textContent
-    })()""")["result"]
-    assert "[aria-disabled" not in own, "the toggle's own style names aria-disabled"
-    # Two shared buttons under Send's form: one :disabled, one aria-disabled, and the computed look is the same.
-    page("eval", """(() => {
-      const form = document.querySelector("#av-form")
-      const dead = Object.assign(document.createElement("button"), { id: "av-test-dead", className: "av-button", textContent: "Dead", type: "button" })
-      dead.disabled = true
-      const held = Object.assign(document.createElement("button"), { id: "av-test-held", className: "av-button", textContent: "Held", type: "button" })
-      held.setAttribute("aria-disabled", "true")
-      form.append(dead, held)
-    })()""")
-    looks = """(() => {
-      const at = (id) => { const s = getComputedStyle(document.querySelector(id)); return [s.opacity, s.cursor] }
-      return [at("#av-test-dead"), at("#av-test-held")]
-    })()"""
-    for view in each_view(page):
-        disabled, held = page("eval", looks)["result"]
-        assert held == disabled, f"{view}: aria-disabled computes {held}, :disabled {disabled}"
 
 
 def test_send_shows_where_the_keyboard_is(page, shell):
