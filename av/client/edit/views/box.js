@@ -178,6 +178,10 @@ export function mount(store, io) {
     return { block: null, before: near === undefined ? null : near.node };
   };
 
+  // The box opened, moved or left: the comments' marks are drawn again (capture.js, onMoved), as
+  // a box in place of a block of its own height changes no size the shell watches.
+  const moved = () => root.dispatchEvent(new Event("av:moved"));
+
   const unhide = () => {
     for (const node of root.querySelectorAll(".editing")) node.classList.remove("editing");
   };
@@ -233,6 +237,7 @@ export function mount(store, io) {
     displaced = false;
     if (block !== null) block.classList.add("editing");
     box.dataset.stands = stands;
+    if (did !== null) moved();
     return did;
   };
 
@@ -261,6 +266,7 @@ export function mount(store, io) {
     displaced = false;
     delete box.dataset.stands;
     keyboard = null;
+    moved();
     if (!had) return;
     const [how, lines] = stood.split(" ");
     const home = placeOf(lines, how === "on").before ?? root.lastElementChild;

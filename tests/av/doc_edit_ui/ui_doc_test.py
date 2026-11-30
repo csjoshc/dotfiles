@@ -5,7 +5,8 @@ the doc's."""
 import shutil
 
 import pytest
-from browser_support import add_comment, comment_mode, drag, wait_for
+from browser_support import add_comment, click_at, comment_mode, drag, wait_for
+from ui_box_test import ITEM, MARKED, listed, open_box
 from ui_live_test import change_the_first_paragraph, edit_on
 
 pytestmark = [
@@ -39,3 +40,17 @@ def test_a_comment_beside_an_open_box_quotes_only_the_docs_text(doc, page):
     leaked = [word for word in BOX_WORDS if word in quoted]
     assert not leaked, f"the comment quotes the box's own words {leaked}: {quoted!r}"
     assert args["prefix"].endswith("Then review the ")
+
+
+def test_a_comment_on_an_item_an_open_box_stands_in_names_only_the_items_words(doc, page, agent_writes, wait_for_rev):
+    wait_for_rev(agent_writes(listed(0, 0)))
+    open_box(page, wait_for_rev, "7", ITEM)
+    comment_mode(page)
+    left, top = page("eval", MARKED)["result"]["item"][:2]
+    click_at(page, (left + 30, top + 8))
+    add_comment(page, "about the first item")
+    wait_for(lambda: len(page("eval", DRAFTED)["result"]) == 1, "the comment to be drafted")
+    [args] = page("eval", DRAFTED)["result"]
+    leaked = [word for word in ("plan.md", "Open in VS Code", "Save", "Cancel") if word in args["text"]]
+    assert not leaked, f"the comment names the box's own words {leaked}: {args['text']!r}"
+    assert args["text"].startswith("first item")

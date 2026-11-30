@@ -287,9 +287,11 @@ export function drawMarks(layer, drafted, hovered) {
 }
 
 // Calls `draw` whenever the marks may no longer be where their targets are: something scrolled,
-// the window was resized, or `root` changed size as its content was laid out again.
+// the window was resized, `root` changed size as its content was laid out again, or something in
+// it says `av:moved`: a doc's edit box that opens over a block of the same height moves no size.
 export function onMoved(root, draw) {
   const view = root.ownerDocument.defaultView;
+  root.addEventListener("av:moved", draw);
   view.addEventListener("scroll", draw, { capture: true, passive: true });
   view.addEventListener("resize", draw);
   new view.ResizeObserver(draw).observe(root);
