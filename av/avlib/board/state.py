@@ -202,7 +202,7 @@ def state_word(state: str) -> str:
 # has the last word at once: `actions` asks no rule after it, so a task a rule leaves with nothing -
 # a plan's child, which the drive moves - stays at that whatever a later rule would add.
 LABELS: tuple[Callable[[dict, dict, str], str], ...] = (plans.label, reviews.label)
-OFFERS: tuple[Callable[[dict, dict, str, tuple[str, ...]], tuple[str, ...]], ...] = (plans.offers, reviews.offers)
+OFFERS: tuple[Callable[[dict, dict, str, tuple[str, ...]], tuple[str, ...]], ...] = (plans.offers,)
 
 
 def label(i: dict, data: dict, name: str) -> str:

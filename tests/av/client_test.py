@@ -472,23 +472,28 @@ def test_a_confirm_carries_the_bead_and_the_number_the_panel_showed(confirmed):
 
 
 def test_the_start_section_posts_the_harness_picked_and_trust_only_with_the_folder_it_showed(confirmed):
+    verbs = {"start": {"label": "Start", "tip": "Start an agent"}, "trust_start": {"label": "Trust and start", "tip": "Trust, then start"}}
     read = {
         "harnesses": [{"name": "codex", "available": ""}, {"name": "g-omp", "available": "omp is not installed"}],
         "chosen": "codex",
         "trust": {"codex": "/r/proj"},
-        "verbs": {"start": {"label": "Start", "tip": "starts it"}, "trust_start": {"label": "Trust and start", "tip": "trusts it"}},
+        "verbs": verbs,
         "more": "dropped",
     }
-    [starting] = confirmed("startPlanOf", [["p-1", read]])
+    unworded = {k: v for k, v in read.items() if k != "verbs"}
+    [starting, before] = confirmed("startPlanOf", [["p-1", read], ["p-1", unworded]])
     assert starting == {"bead": "p-1", "harnesses": read["harnesses"], "chosen": "codex", "trust": {"codex": "/r/proj"},
-                        "verbs": read["verbs"]}
+                        "verbs": verbs}
+    # A server before #722 sends no words for the verbs: still a plan, and the action's own words stand.
+    assert before == {**starting, "verbs": None}
     assert confirmed("startBody", [[starting, "codex"], [{**starting, "trust": {}}, "codex"], [starting, "devin"]]) == [
         {"verb": "trust_start", "bead": "p-1", "harness": "codex", "folder": "/r/proj"},
         {"verb": "start", "bead": "p-1", "harness": "codex"},
         {"verb": "start", "bead": "p-1", "harness": "devin"},
     ]
     odd = [{**read, "harnesses": []}, {**read, "harnesses": [{"name": "codex"}]}, {**read, "chosen": 5}, {**read, "trust": {"codex": 1}},
-           {**read, "trust": None}, {**read, "verbs": None}, {**read, "verbs": {"start": {"label": "Start", "tip": "t"}}},
+           {**read, "trust": None}, {**read, "verbs": "Start"}, {**read, "verbs": {"start": verbs["start"]}},
+           {**read, "verbs": {"start": verbs["start"], "trust_start": {"label": "Trust and start"}}},
            {**read, "verbs": {"start": {"label": 1, "tip": "t"}, "trust_start": {"label": "T", "tip": "t"}}}, "codex", None]
     assert confirmed("startPlanOf", [["p-1", answer] for answer in odd]) == [None] * len(odd)
 
