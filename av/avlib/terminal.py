@@ -21,8 +21,9 @@ import json
 import shutil
 import subprocess
 import sys
-from dataclasses import dataclass
 from pathlib import Path
+
+from avlib import core
 
 TIMEOUT = 10  # seconds a rex call is given: rex's own default for one request
 SESSION = "av"  # the Rex session every tab opens in
@@ -32,9 +33,7 @@ APP_REX = (Path.home() / "Library" / "Application Support" / "com.superlogical.r
            / "Current" / "Rex Server.app" / "Contents" / "MacOS" / "rex")
 
 
-@dataclass(frozen=True)
-class Refusal:
-    said: str  # why nothing was done
+Refusal = core.Refusal  # why nothing was done
 
 
 def _binary() -> str | None:
@@ -55,8 +54,7 @@ def available() -> str:
 def _run(argv: list[str], timeout: float) -> tuple[int, str]:
     """Run one rex call: its exit status and what it printed, its errors when it refused. The one place
     this module starts a process, and what tests replace. It raises what subprocess does."""
-    out = subprocess.run(argv, stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=timeout)
-    return out.returncode, out.stdout if out.returncode == 0 else out.stderr or out.stdout
+    return core.run(argv, timeout)
 
 
 def _rex(*args: str) -> str | Refusal:

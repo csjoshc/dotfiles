@@ -48,9 +48,9 @@ export function start(store, io) {
     }, () => {});
   }, () => {});
 
-  // What a save's answer becomes, whichever of section 6's two it is; anything else the page
-  // cannot read is told as a server that did not answer. `answered` says whether the body was
-  // one of the route's own answers: only then is the kept revision forgotten.
+  // What a save's answer becomes, whichever of the two `put_block` in av/avlib/edit.py gives;
+  // anything else the page cannot read is told as a server that did not answer. `answered` says
+  // whether the body was one of the route's own answers: only then is the kept revision forgotten.
   const actionOf = (body) => {
     if (body !== null && typeof body === "object" && !Array.isArray(body)) {
       if (body.ok === true && typeof body.lines === "string" && typeof body.rev === "string") {

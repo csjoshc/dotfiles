@@ -138,3 +138,21 @@ def test_a_block_whose_lines_hold_its_draft_is_placed_as_saved(run_node):
         {"placed": "gone", "lines": "2"},
         {"placed": "at", "lines": "2"},
     ]
+
+
+def test_a_draft_that_stood_at_its_lines_before_the_change_is_not_saved_by_it(run_node):
+    # A draft that adds the line already below its block stands at the box's first line in the
+    # text the page held: a change elsewhere in the file is not that save landing.
+    before = "intro\n\nb\nx\n"
+    placed = run_node(
+        BODY,
+        [
+            ["Intro edited\n\nb\nx\n", {"lines": "3", "was": "b", "draft": "b\nx"}, before],
+            # The same draft does land when the change is its own.
+            ["intro\n\nb\nx\nx\n", {"lines": "3", "was": "b", "draft": "b\nx"}, "intro\n\nb\ny\n"],
+        ],
+    )
+    assert placed == [
+        {"placed": "at", "lines": "3"},
+        {"placed": "saved", "lines": None},
+    ]
