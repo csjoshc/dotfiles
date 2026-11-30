@@ -426,7 +426,14 @@ export function startPlanOf(bead, answer) {
     ? { name: row.name, available: row.available } : null));
   const trust = answer.trust && typeof answer.trust === "object" ? answer.trust : null;
   if (!harnesses.length || harnesses.includes(null) || !trust || !Object.values(trust).every(isText)) return null;
-  return { bead, harnesses, chosen: answer.chosen, trust: { ...trust } };
+  // The board's words for each verb a press may post: the button names the verb it posts even when
+  // no action the task offers spells it. A server before #722 sends none (verbs null: the action's
+  // own words stand); words of another shape are no plan.
+  const verbs = answer.verbs ?? null;
+  if (verbs !== null && (typeof verbs !== "object"
+    || !["start", "trust_start"].every((verb) => isText(verbs[verb]?.label) && isText(verbs[verb]?.tip)))) return null;
+  return { bead, harnesses, chosen: answer.chosen, trust: { ...trust },
+    verbs: verbs && { start: { ...verbs.start }, trust_start: { ...verbs.trust_start } } };
 }
 
 // What the Start section's button posts for the harness picked: Trust and start, with the folder the
