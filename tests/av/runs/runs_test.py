@@ -282,6 +282,9 @@ def fail_each_call(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, project: Pat
         n += 1
 
 
+# Real git for every failing call of a make, a teardown and a restore, about 2.5 s a mode: slow by the tier
+# rule in AGENTS.md (over 1 s).
+@pytest.mark.slow
 @pytest.mark.parametrize("mode", ["refuses", "times out", "is missing"])
 def test_a_tool_that_refuses_or_cannot_run_is_an_answer(repos, tmp_path, monkeypatch, mode):
     # The bd half: its one call each.
