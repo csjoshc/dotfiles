@@ -95,6 +95,8 @@ def colour_variables(scope: str = ":root") -> str:
   --text-weight: 400; --quiet-weight: var(--text-weight); --quiet-scale: 1; --strong-weight: 600;
   /* A solid button's label is the page's ground on the accent: 6.8:1 in Night, 5.1:1 in Day. */
   --btn: var(--btn-primary); --on-btn: var(--bg); color-scheme: dark;
+  /* The quiet ink by name, for a rule outside this module (doc_css). */
+  --quiet-ink: {_QUIET_INK};
 }}
 @media (prefers-color-scheme: light) {{
   {on(':not([data-av-theme="dark"])')} {{
