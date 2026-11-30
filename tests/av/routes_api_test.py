@@ -174,6 +174,22 @@ def test_respond_records_phase(servers, tmp_path, monkeypatch):
     assert threads.Thread(str(subject)).requests[rid].status == "done"
 
 
+@pytest.mark.parametrize("body", [
+    {"ids": [1]},
+    {"text": 5},
+    {"path": 5},
+])
+def test_a_respond_body_of_the_wrong_shape_is_refused_and_journals_nothing(servers, tmp_path, monkeypatch, body):
+    # red-first: exempt pins the body checks of deliver.respond and row_of, added before this test; without them a text of 5 is journalled and the others answer no status
+    subject = tmp_path / "doc.md"
+    subject.write_text("x")
+    monkeypatch.setattr(claude, "socket_for", lambda sid: None)
+    filed = json.loads(call(servers, "/api/request", {"path": str(subject), "kind": "chat", "text": "q"})[1])["request"]["id"]
+    sent = {"path": str(subject), "phase": "done", "ids": [filed], "text": "ok", **body}
+    assert api(servers, "POST", "/api/respond", sent, token=core.token()) == 400
+    assert threads.Thread(str(subject)).requests[filed].status != "done"
+
+
 def test_hook_registers_and_flushes(servers, tmp_path, monkeypatch):
     subject = tmp_path / "doc.md"
     subject.write_text("x")

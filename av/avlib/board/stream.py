@@ -116,12 +116,12 @@ def _fill(found: dict[Path, str]) -> None:
             _LAST.pop(gone)
         _STALE.intersection_update(found.values())
         needed = [
-            (project, key, names[project])
+            (project, key, names[project], _LAST.get(key))
             for project, key in found.items()
             if key not in _LAST or key in _STALE
         ]
-        _STALE.difference_update(key for _, key, _ in needed)
-    for project, key, name in needed:
+        _STALE.difference_update(key for _, key, _, _ in needed)
+    for project, key, name, was in needed:
         try:
             got = joined.collected(project)
         except Exception as e:  # whatever it is, the next connection tries this repo again
@@ -130,7 +130,7 @@ def _fill(found: dict[Path, str]) -> None:
         with _LOCK:
             if got is None:
                 _STALE.add(key)
-            else:
+            elif _LAST.get(key) is was:  # else a look or a watch kept newer views while this one collected
                 _keep(key, name, got[1])
 
 
@@ -174,12 +174,15 @@ def _keep(key: str, name: str, data: dict) -> list[tuple[str, dict]]:
     # views share on both, over the slugs as they were taken — so the stored views' `short` is
     # put back to its raw first, the resolution they would already carry showing no collision.
     others = [v for k, repo in _LAST.items() if k != key for v in repo["tasks"].values()]
+    told = [v["short"] for v in others]
     for k, repo in _LAST.items():
         if k != key:
             for uid, view in repo["tasks"].items():
                 view["short"] = repo["raw"][uid]
     views.shorts([*others, *new.values()])
     events = view_changes.changes(old["tasks"] if old else {}, new)
+    # A collision this repo made or ended moves another repo's short too: its card is told again.
+    events += [("task", {"task": v}) for v, was in zip(others, told, strict=True) if v["short"] != was]
     if old is None or old["repo"]["error"] != entry["error"] or old["repo"]["findings"] != entry["findings"]:
         events.append(("repo", {"repo": entry}))
     _LAST[key] = {"repo": entry, "tasks": new, "raw": raw}

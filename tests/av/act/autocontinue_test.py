@@ -491,8 +491,11 @@ def test_a_queued_reply_goes_before_any_continue(tracker: Tracker, host: Host, a
     assert act.autocontinue.AUTO_CONTINUE_TEXT in fake.prompts()[2]
 
 
+@pytest.mark.slow
+@pytest.mark.timing
 def test_a_slow_tracker_read_holds_up_no_other_task(tracker: Tracker, host: Host, agents: Agents,
                                                     continues: int, monkeypatch: pytest.MonkeyPatch):
+    # red-first: exempt only its tier markers changed; what it asserts is as before
     # The tracker read the continue makes before it sends takes a moment: held under the lock it made
     # the one status teller thread wait as long as the read, for every task.
     delay = 1.0
