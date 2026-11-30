@@ -7,12 +7,28 @@ hand-written ledger (dtcase.DtCase), so nothing here touches the real machine.
 import re
 import shutil
 import subprocess
+from pathlib import Path
 
 import pytest
 from dtcase import ROOT, DtCase, appliable, component, sh
 
 # What the git hook runs: python itself failing (missing file) must still end as one line, exit 0.
 HOOK_CMD = 'python3 -B "$1" --hook || echo "dt: hook failed, run dt"; exit 0'
+
+
+def precommit_embedded_wheels() -> Path | None:
+    """The wheels virtualenv seeds new environments from, read through pre-commit's own interpreter, or None."""
+    script = shutil.which("pre-commit")
+    if script is None:
+        return None
+    with open(script, "rb") as f:
+        shebang = f.readline().decode(errors="replace")
+    if not shebang.startswith("#!"):
+        return None
+    found = subprocess.run([*shebang[2:].split(), "-c", "import pathlib, virtualenv; print(pathlib.Path("
+                            "virtualenv.__file__).parent / 'seed/wheels/embed')"], capture_output=True, text=True, timeout=30, check=False)
+    embed = Path(found.stdout.strip())
+    return embed if found.returncode == 0 and any(embed.glob("setuptools-*.whl")) else None
 
 
 class HookTests(DtCase):
@@ -239,11 +255,13 @@ class HookTests(DtCase):
         self.assertRegex(block, r"always_run: true")
         self.assertRegex(block, r"verbose: true")  # pre-commit hides the output of a passing hook otherwise
 
-    # e2e, not slow: pre-commit builds the hook's virtualenv here, and pip fetches setuptools from PyPI for it.
-    @pytest.mark.e2e
+    # pre-commit builds the hook's virtualenv in a fresh PRE_COMMIT_HOME, and pip's build isolation wants
+    # setuptools for it: virtualenv's own wheels stand in for PyPI, so the test needs no network.
+    @pytest.mark.slow
     def test_precommit_post_merge_stage_runs_hook_when_available(self):
-        if not shutil.which("pre-commit"):
-            self.skipTest("pre-commit not installed")
+        wheels = precommit_embedded_wheels()
+        if wheels is None:
+            self.skipTest("pre-commit not installed, or its virtualenv has no setuptools wheel")
         shutil.copytree(ROOT / "utils" / "tools", self.repo / "utils" / "tools", ignore=shutil.ignore_patterns("__pycache__"))
         shutil.copy2(ROOT / ".pre-commit-config.yaml", self.repo / ".pre-commit-config.yaml")
         self.set_manifest(component("a"))
@@ -253,7 +271,8 @@ class HookTests(DtCase):
         self.write("a/one.txt", "edited\n")
         self.git("commit", "-qam", "edit")  # pre-commit stashes unstaged edits before it runs a hook
         # The wheel updater can outlive pre-commit and race cleanup of this throwaway home.
-        env = {**self.env, "PRE_COMMIT_HOME": str(self.base / "pc-home"), "VIRTUALENV_NO_PERIODIC_UPDATE": "1"}
+        env = {**self.env, "PRE_COMMIT_HOME": str(self.base / "pc-home"), "VIRTUALENV_NO_PERIODIC_UPDATE": "1",
+               "PIP_NO_INDEX": "1", "PIP_FIND_LINKS": str(wheels)}
         result = subprocess.run(["pre-commit", "run", "--hook-stage", "post-merge", "dt"], cwd=str(self.repo),
                                 env=env, stdin=subprocess.DEVNULL, text=True, capture_output=True)
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
