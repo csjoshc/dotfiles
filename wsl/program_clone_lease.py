@@ -44,9 +44,12 @@ FREEBUFF_HOLDER = 'freebuff'
 SWEEP_GRACE = timedelta(minutes=10)
 # GUI-spawned processes inherit a minimal PATH; these are where treehouse and git get installed.
 TOOL_DIRS = ('/opt/homebrew/bin', '/usr/local/bin', str(Path.home() / '.local/bin'), str(Path.home() / '.cargo/bin'))
+# The runtime plugin's manifest when the pane does not name the root Herdr launched it from.
 HERDR_PLUGIN = Path(__file__).resolve().parents[1] / 'herdr/herdr-plugin.toml'
 # Seconds a new pane gets to exec past its launcher and hold still; past it the clone fails, never guesses.
-FOREGROUND_WAIT = 5
+# The wait ends as soon as the proof holds, so the bound costs time only on a failing clone. 5 s failed
+# a healthy clone at load 24 on 16 cores; the launcher alone execs in 0.15 s (0.35 s at worst) at load 16.
+FOREGROUND_WAIT = 15
 
 CODEX_VALUE_OPTIONS = {'-c', '--config', '--enable', '--disable', '--remote', '--remote-auth-token-env',
                        '-i', '--image', '-m', '--model', '--local-provider', '-p', '--profile',
@@ -126,19 +129,30 @@ def valid_pane(pane, env):
     return valid_herdr_pane(pane) if in_herdr(env) else bool(re.fullmatch(r'%\d+', pane))
 
 
+class ManifestError(ValueError):
+    """The runtime plugin's manifest could not be read: no later snapshot can fix it, so the clone stops."""
+
+
 @cache
-def herdr_launcher() -> list[str]:
+def herdr_launcher(manifest: Path) -> list[str]:
     """The command every Herdr pane this module opens starts with, before it execs the program."""
-    manifest = tomllib.loads(HERDR_PLUGIN.read_text())
-    return next(pane['command'] for pane in manifest['panes'] if pane['id'] == 'launch')
+    try:
+        panes = tomllib.loads(manifest.read_text())['panes']
+        return next(pane['command'] for pane in panes if pane['id'] == 'launch')
+    except (OSError, ValueError, KeyError, TypeError, StopIteration) as error:
+        raise ManifestError(f'cannot read the Herdr launch manifest {manifest}: {type(error).__name__}') from None
 
 
-def launcher(argv: list[str], env: Env) -> str | None:
+def launcher(argv: list[str], env: Env, pid: int) -> str | None:
     """Name the launch wrapper a new pane still runs, or None once the program has replaced it."""
     if Path(argv[0]).name == 'env':
         return argv[0]  # tmux's /usr/bin/env, or a #!/usr/bin/env script's: env always execs or exits.
+    tail = None
+    if in_herdr(env):
+        # Herdr runs the plugin it linked, which may be another checkout's; the pane's environment names it.
+        root = procinfo.environ(pid, {'HERDR_PLUGIN_ROOT'}).get('HERDR_PLUGIN_ROOT')
+        tail = herdr_launcher(Path(root, 'herdr-plugin.toml') if root else HERDR_PLUGIN)[1:]
     # A python3 shim (pyenv's script, macOS's re-exec) changes what precedes the arguments, not them.
-    tail = herdr_launcher()[1:] if in_herdr(env) else None
     if tail and argv[-len(tail):] == tail:
         return 'Herdr launch.py'
     return None
@@ -477,6 +491,28 @@ def sweep_later(env: Env, cwd: str) -> None:
         pass
 
 
+def foreground_proof(pane, env, path):
+    """The new pane's snapshot once the program its launcher execs holds still in the lease."""
+    deadline, previous, waiting, failure = time.monotonic() + FOREGROUND_WAIT, None, None, ''
+    while time.monotonic() < deadline:
+        # The error names what the last read saw, not the last read that succeeded.
+        try:
+            proof = snapshot(pane, env)
+            # A launcher can hold still for many reads under load; only the program it execs is proof.
+            waiting, failure = launcher(proof['argv'], env, proof['pid']), ''
+            if not waiting and proof == previous and os.path.realpath(proof['directory']) == str(path):
+                return proof
+            previous = proof
+        except ManifestError:
+            raise
+        except (OSError, ValueError, subprocess.SubprocessError) as error:
+            waiting, failure = None, f' (last read: {error or type(error).__name__})'
+        time.sleep(.1)
+    if waiting:
+        raise ValueError(f'new program did not exec past its launcher ({waiting}) within {FOREGROUND_WAIT} s')
+    raise ValueError('new program did not establish a stable foreground in its lease' + failure)
+
+
 def clone(argv, env, *, wait_foreground=True, cwd=None):
     target = ((env.get('HERDR_ACTIVE_PANE_ID') or env.get('HERDR_PANE_ID', ''))
               if in_herdr(env) else env.get('TMUX_PANE', ''))
@@ -518,23 +554,9 @@ def clone(argv, env, *, wait_foreground=True, cwd=None):
         except FileNotFoundError:
             pass  # remain-on-exit may have retained a command which already failed.
         uncertain = False
-        deadline, previous, waiting = time.monotonic() + FOREGROUND_WAIT, None, None
-        while time.monotonic() < deadline:
-            try:
-                proof = snapshot(pane, env)
-                # A launcher can hold still for many reads under load; only the program it execs is proof.
-                waiting = launcher(proof['argv'], env)
-                if not waiting and proof == previous and os.path.realpath(proof['directory']) == str(path):
-                    receipt['proof'] = proof
-                    succeeded = True
-                    return receipt
-                previous = proof
-            except (OSError, ValueError, subprocess.SubprocessError):
-                pass
-            time.sleep(.1)
-        if waiting:
-            raise ValueError(f'new program did not exec past its launcher ({waiting}) within {FOREGROUND_WAIT} s')
-        raise ValueError('new program did not establish a stable foreground in its lease')
+        receipt['proof'] = foreground_proof(pane, env, path)
+        succeeded = True
+        return receipt
     finally:
         if not succeeded and receipt:
             if uncertain:

@@ -153,6 +153,24 @@ def test_unconfigured_repo_reports_only_bug_class(repo: Path) -> None:
     assert lines[1:] == ["bugclass.py:4: F821 Undefined name `missing_name`"]
 
 
+def test_unconfigured_repo_leaves_no_ruff_cache(tmp_path: Path) -> None:
+    fresh = new_repo(tmp_path / "fresh")
+    path = committed(fresh, "a.py", "x = 1\n")
+    path.write_text("x = 1\nprint(missing_name)\n")
+    assert "a.py:2: F821" in context(edit(path))
+    assert not (fresh / ".ruff_cache").exists()
+
+
+def test_textconv_driver_does_not_shift_changed_lines(tmp_path: Path) -> None:
+    fresh = new_repo(tmp_path / "fresh")
+    (fresh / ".gitattributes").write_text("*.py diff=pad\n")
+    # A textconv that adds two lines on top would move every hunk down two lines.
+    git(fresh, "config", "diff.pad.textconv", "sh -c 'printf \"#\\n#\\n\"; cat \"$0\"'")
+    path = committed(fresh, "a.py", "x = 1\n")
+    path.write_text("x = 1\nprint(missing_name)\n")
+    assert context(edit(path)).splitlines()[1:] == ["a.py:2: F821 Undefined name `missing_name`"]
+
+
 def test_repo_ruff_config_is_used(repo: Path) -> None:
     path = committed(repo, "cfg/defaults.py", "x = 1\n")
     path.write_text("x = 1\n\n\ndef f(items=[]):\n    return items\n")
@@ -204,6 +222,13 @@ def test_paths_list_and_absolute_path() -> None:
 @pytest.mark.pure
 def test_unrelated_strings_are_not_paths() -> None:
     tool_input = {"content": "path: x.py", "entries": [{"path": "a.py", "old_string": "file_path", "new_string": "c.py"}]}
+    assert edit_check.edited_paths({"cwd": "/w", "tool_input": tool_input}) == [Path("/w/a.py")]
+
+
+@pytest.mark.pure
+def test_patch_markers_in_content_are_not_paths() -> None:
+    tool_input = {"file_path": "a.py", "content": "*** Update File: other.py\n",
+                  "new_string": "*** Add File: third.py\n"}
     assert edit_check.edited_paths({"cwd": "/w", "tool_input": tool_input}) == [Path("/w/a.py")]
 
 
