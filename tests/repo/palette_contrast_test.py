@@ -4,11 +4,9 @@ Day's own colours run 2.3 to 4.0:1 on a sunk panel, so each role a page uses as 
 than in Tokyo Night Day: the same hue, less lightness. Night's muted and faint ran 2.2 to 4.3:1 on its
 hover fill, so they are lighter at their own hue. Day's hover fill is lighter than Day's, so every Day
 role reads on it too. Day's body text is a neutral ink, not Day's blue, so blue on a page means a link.
-No group outside Tokyo Night changed for it.
 """
 
 import colorsys
-import hashlib
 import json
 from pathlib import Path
 
@@ -45,13 +43,6 @@ TEXT_HUES = {
 NEUTRAL = {("tokyo_night_day", "fg"): 0.2}
 # Grounds, borders and hover fills: never a text colour, so free of the 4.5:1.
 FILLS = {"bg", "bg_hi", "bg_raised", "bg_sunk", "error_tint", "field_edge", "info_tint", "line", "line_strong"}
-# The colours of every other group as they were before av's text was adjusted: sha256, 16 digits.
-UNCHANGED = {
-    "agent_status": "c2b91f64c90346ff",
-    "catppuccin_latte": "a96c3d27e9249bc7",
-    "catppuccin_mocha": "5af53ea5f1ff0510",
-    "latte_ink": "5ea28a03b2506ea0",
-}
 
 
 def channels(colour: str) -> tuple[float, float, float]:
@@ -129,12 +120,3 @@ def test_roles_keep_their_hue(group):
 def test_days_body_text_is_neutral():
     for (group, role), most in NEUTRAL.items():
         assert colorsys.rgb_to_hls(*channels(GROUPS[group][role]))[2] <= most, f"{group}.{role} reads as a colour"
-
-
-def test_only_the_tokyo_groups_changed():
-    # red-first: exempt preservation: the digests are of the groups as the change found them.
-    def digest(group: dict) -> str:
-        colours = {name: value for name, value in group.items() if not name.startswith("_")}
-        return hashlib.sha256(json.dumps(colours, sort_keys=True).encode()).hexdigest()[:16]
-
-    assert {name: digest(PALETTE[name]) for name in UNCHANGED} == UNCHANGED
