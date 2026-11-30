@@ -18,8 +18,10 @@ from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
+import runtime
+
 from avlib import act, content, core, deliver, pages, passkey, registry, render, subjects
-from avlib.routes import common
+from avlib.routes import board_repos, common, joined
 from avlib.routes.board_posts import (
     _changes,
     _create,
@@ -143,9 +145,27 @@ class Page(_Handler):
         if not resolved:
             return
         signed, row = resolved
-        subject = subjects.read(row)
         rest = self._rest(signed)
+        if rest.startswith("/joined/"):
+            return self._joined(signed, row, rest)
+        return self._page(signed, row, rest)
 
+    def _joined(self, signed: str, row: str, rest: str) -> None:
+        if board_repos.is_board(row):
+            if rest == "/joined/":
+                return joined.shell(self)
+            if rest == "/joined/events":
+                return self._sse(signed + "/joined", deliver.thread_key(row))
+            if rest == "/joined/task.json":
+                return joined.detail(self)
+            if rest == "/joined/board.json":
+                return joined.reply(self, joined.snapshot())
+            if rest.startswith("/joined/web/"):
+                return self._asset(runtime.web_dist(), rest.removeprefix("/joined/web/"))
+        return self._reject(404, "not found")
+
+    def _page(self, signed: str, row: str, rest: str) -> None:
+        subject = subjects.read(row)
         if rest == "/events":
             return self._sse(signed, deliver.thread_key(row))
         # The files beside a file. An app has none: what its page loads, its frame host serves.
@@ -170,7 +190,8 @@ class Page(_Handler):
                     return self._html(pages.doc_page(path.name, render.render_markdown(path), signed, chat, theme()))
                 address = _frame_address(signed, f"/{urllib.parse.quote(path.name)}")
                 steps = act.CLIENT if _is_board(row) else None
-                return self._html(pages.framed_page(path.name, address, signed, chat, steps=steps, theme=theme()))
+                return self._html(pages.framed_page(path.name, address, signed, chat, steps=steps, theme=theme(),
+                                                    joined=board_repos.is_board(row)))
             except (OSError, RuntimeError, ValueError) as e:
                 return self._reject(500, str(e))
         return self._reject(404, "not found")
@@ -238,4 +259,5 @@ class Page(_Handler):
         except (BrokenPipeError, ConnectionResetError, OSError):
             pass
         finally:
+            self.close_connection = True
             deliver.unsubscribe(signed, q)

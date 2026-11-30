@@ -71,11 +71,32 @@ STALE_SECONDS = 30 * 86400
 SWEEP_EVERY = 3600
 
 
+def _joined_changes(previous: dict) -> dict:
+    """Invalidate a subscribed hub when its registered repos or saved snapshots change."""
+    hub = board.hub_page()
+    if hub is None:
+        return {}
+    stream = core.sign(hub) + "/joined"
+    if not deliver.SUBSCRIBERS.get(stream):
+        return {}
+    stamps: dict[str, int | None] = {}
+    for project, key in board.registered().items():
+        try:
+            stamps[key] = board.snapshot_path(board.page_path(project)).stat().st_mtime_ns
+        except OSError:
+            stamps[key] = None
+    if stamps != previous:
+        deliver.publish(stream, "reload", {})
+    return stamps
+
+
 def watch_loop() -> None:
+    joined: dict = {}
     swept = 0.0
     while not _RETIRED.is_set():
         time.sleep(1.0)
         restart_when_idle(IDLE_WATCH)
+        joined = _joined_changes(joined)
         now = time.time()
         if now - swept >= SWEEP_EVERY:
             swept = now
