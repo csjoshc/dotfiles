@@ -16,7 +16,7 @@ WIDTHS = list(WINDOWS)
 FOCUSED = "document.activeElement.textContent"
 EXPANDED = '[...document.querySelectorAll("#rd-setup button")].map((button) => button.getAttribute("aria-expanded"))'
 MENU = 'document.querySelector("[role=menu]")'
-DIALOG = 'document.querySelector("[role=dialog]")'
+DIALOG = 'document.querySelector("dialog[open]")'
 TOOLBAR = 'document.querySelector("#rd-menu [role=toolbar]")'
 TAB_STOPS = '[...document.querySelectorAll("#rd-menu [role=toolbar] button")].map((button) => button.tabIndex)'
 # What a walk found, by the window's width.
@@ -200,11 +200,13 @@ def help_opened(riddle):
 def test_the_help_says_when_it_is_open_and_keeps_the_keys_until_it_closes(riddle):
     help_opened(riddle)
     assert riddle.js(FOCUSED) == "Close" and riddle.js(EXPANDED) == ["false"]
+    # A modal leaves the page behind it inert: the keys go between Close and the help's text, which
+    # scrolls, and past them to the browser's own controls, never to the page.
+    kept = f"{DIALOG}.contains(document.activeElement) || document.activeElement === document.body"
     for press in ("Tab", "Tab", "Shift+Tab", "Shift+Tab", "Shift+Tab"):
         riddle.page("press", press)
-        # The keys pass over a guard at the dialog's edge on their way round: where they rest is what counts.
-        riddle.wait(f"{DIALOG}.contains(document.activeElement)", f"{press} to leave the keys in the dialog")
-        assert riddle.js(FOCUSED) == "Close"
+        riddle.wait(kept, f"{press} to leave the keys in the dialog")
+    riddle.js('(document.querySelector("#av-help-dialog .av-help-close").focus(), true)')
     riddle.page("press", "Escape")
     riddle.wait(f"!{DIALOG}", "Esc to close the dialog")
     riddle.wait('document.activeElement.id === "av-help"', "the keys back on the help button")
@@ -213,14 +215,13 @@ def test_the_help_says_when_it_is_open_and_keeps_the_keys_until_it_closes(riddle
 
 def test_while_the_help_is_open_a_reader_is_given_the_dialog_alone(riddle):
     help_opened(riddle)
-    # What is behind a dialog that holds the keys is not in the tree a reader's software reads from: no
-    # card, no control, no word of the note. The thoughts' region stays, empty, for what it says aloud.
+    # What is behind a modal is not in the tree a reader's software reads from: no card, no control, no
+    # word of the note, no region. The help's text is a region named by its title, which scrolls.
     held = tree(riddle)
     assert [name for role, name in held if role == "button"] == ["Close"]
     assert [name for role, name in held if role == "heading"] == ["How to use this page", "Calls", "Thoughts", "Setup", "Drawings", "Export", "Keys"]
     behind = [found for found in held if found[0] not in ("button", "heading")]
-    assert behind == [("complementary", "Thoughts")]
-    assert riddle.js('[...document.querySelectorAll("#av-bar, .av-doc, #rd-margin .rd-cards, #rd-bar")].map((part) => part.inert || part.getAttribute("aria-hidden"))') == ["true"] * 4
+    assert behind == [("region", "How to use this page")]
     riddle.page("press", "Escape")
     riddle.wait(f"!{DIALOG}", "Esc to close the dialog")
     assert ("article", "About “Binary search works on any list”") in tree(riddle)

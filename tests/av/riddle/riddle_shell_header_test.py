@@ -49,9 +49,25 @@ def test_the_answers_pill_is_not_drawn_while_empty(riddle):
 def test_the_headers_help_opens_the_notes_help_and_hands_the_keyboard_back(riddle):
     opened(riddle)
     riddle.page("click", "#av-help")
-    riddle.wait('!!document.querySelector("[role=dialog]")', "the help dialog")
+    riddle.wait('!!document.querySelector("dialog[open]")', "the help dialog")
     start(riddle.page, "riddle-help")("help")
-    assert "How to use this page" in riddle.js('document.querySelector("[role=dialog]").textContent')
+    assert "How to use this page" in riddle.js('document.querySelector("dialog[open]").textContent')
     riddle.page("press", "Escape")
-    riddle.wait('!document.querySelector("[role=dialog]")', "the help to close")
+    riddle.wait('!document.querySelector("dialog[open]")', "the help to close")
     riddle.wait('document.activeElement.id === "av-help"', "the keyboard back on the header's help")
+
+
+def test_the_help_scrolls_to_its_last_line_in_the_window(riddle):
+    opened(riddle)
+    riddle.page("click", "#av-help")
+    riddle.wait('document.querySelector("#av-help-dialog").open', "the help dialog")
+    box = 'document.querySelector("#av-help-dialog").getBoundingClientRect()'
+    assert riddle.js(f"{box}.top >= 0 && {box}.bottom <= innerHeight") is True
+    # The body scrolls under a head that stays: at its end, its last line is whole inside it.
+    riddle.js('(document.querySelector("#av-help-body").scrollTop = 1e6, true)')
+    last = 'document.querySelector("#av-help-body").lastElementChild.lastElementChild.getBoundingClientRect().bottom'
+    body = 'document.querySelector("#av-help-body").getBoundingClientRect().bottom'
+    riddle.wait(f"{last} <= {body}", "the last line in view")
+    head = 'document.querySelector("#av-help-dialog .av-help-head").getBoundingClientRect().top'
+    assert riddle.js(f"{head} === {box}.top + 1") is True
+    start(riddle.page, "riddle-help-end")("end")

@@ -23,7 +23,7 @@ BODY = "\n# Search rewrite\n\nThe new search is faster because p50 latency dropp
 THOUGHT = "Is the beta's traffic like production's?"
 
 MENU = 'document.querySelector("[role=menu]")'
-DIALOG = 'document.querySelector("[role=dialog]")'
+DIALOG = 'document.querySelector("dialog[open]")'
 THEME = 'document.documentElement.getAttribute("data-av-theme")'
 STATUS = 'document.querySelector("#rd-setup [role=status]").textContent'
 # What the page's own handlers would hear: every key that reaches the document.
@@ -234,21 +234,25 @@ def test_the_headers_help_opens_a_dialog_that_holds_the_keyboard(riddle):
     riddle.page("press", "Enter")
     riddle.wait(f"!!{DIALOG}", "the dialog to open")
     assert riddle.js(f'document.getElementById({DIALOG}.getAttribute("aria-labelledby")).textContent') == HELP_TITLE
+    # Each section a short list, a sentence an item, and the keys a table.
     sections = riddle.js(
         f'[...{DIALOG}.querySelectorAll("section")].map((part) => '
-        '[part.querySelector("h3").textContent, part.querySelector("p").textContent.length > 40])'
+        '[part.querySelector("h3").textContent, part.querySelectorAll("li").length > 1 || part.querySelectorAll(".av-keys kbd").length > 4])'
     )
     assert sections == [[title, True] for title in ("Calls", "Thoughts", "Setup", "Drawings", "Export", "Keys")]
+    # The page behind the modal is inert: the keyboard stays in the dialog or goes to the browser's own controls.
+    kept = f"{DIALOG}.contains(document.activeElement) || document.activeElement === document.body"
     for key in ["Tab"] * 6 + ["Shift+Tab"] * 3:
         riddle.page("press", key)
-        riddle.wait(f"{DIALOG}.contains(document.activeElement)", f"{key} to leave the keyboard in the dialog")
+        riddle.wait(kept, f"{key} to leave the keyboard in the dialog")
 
+    riddle.js('(document.querySelector("#av-help-dialog .av-help-close").focus(), true)')
     riddle.page("press", "Escape")
     riddle.wait(f"!{DIALOG}", "Esc to close the dialog")
     riddle.wait('document.activeElement.id === "av-help"', "the keyboard to be back on the help button")
     # The dialog took its keys: Esc did not reach the document, where the page and the shell listen.
     heard = riddle.js("window.heardKeys")
-    assert "Escape" not in heard and "Tab" not in heard, heard
+    assert "Escape" not in heard, heard
 
 
 def test_the_help_fits_a_narrow_window_and_close_hands_the_keyboard_back(riddle):

@@ -20,7 +20,7 @@ def test_the_doc_is_named_in_the_one_header_with_the_cluster(doc, page):
     shot = start(page, "doc-header")
     assert [_js(page, f"document.querySelector('#av-{part}').textContent") for part in ("kind", "title")] == ["Doc", doc.name]
     assert _js(page, "document.querySelectorAll('header').length") == 1
-    assert _shown(page, "#av-cluster button") == ["av-theme", "zoom-out", "zoom-reset", "zoom-in", "av-fold"]
+    assert _shown(page, "#av-cluster button") == ["av-theme", "av-help", "zoom-out", "zoom-reset", "zoom-in", "av-fold"]
     # The panel stands under the header and fills the window below it.
     bar = _js(page, "Math.round(document.querySelector('#av-bar').getBoundingClientRect().bottom)")
     panel = _js(page, "(() => { const r = document.querySelector('#av-panel').getBoundingClientRect(); return [Math.round(r.top), Math.round(r.bottom)] })()")
@@ -54,3 +54,21 @@ def test_the_panel_folds_away_and_the_header_brings_it_back(doc, page):
     assert abs(_js(page, middle) - _js(page, "document.documentElement.clientWidth") / 2) < 2
     page("click", "#av-fold")
     wait_for(lambda: _js(page, "document.querySelector('#av-panel').checkVisibility()"), "the panel back")
+
+
+def test_the_help_is_the_one_modal_with_the_pages_keys(doc, page):
+    page("set", "viewport", "1280", "800")
+    shot = start(page, "doc-help")
+    page("click", "#av-help")
+    wait_for(lambda: _js(page, "document.querySelector('#av-help-dialog').open"), "the help to open")
+    assert _js(page, "document.querySelector('#av-help-title').textContent") == "Keyboard shortcuts"
+    keys = _js(page, "[...document.querySelectorAll('#av-help-body .av-keys kbd')].map((k) => k.textContent)")
+    assert {"c", "Esc", "Enter"} <= set(keys)
+    # A scrim behind it, its Close the shared button, and the whole of it in the window.
+    assert _js(page, "getComputedStyle(document.querySelector('#av-help-dialog'), '::backdrop').backgroundColor") != "rgba(0, 0, 0, 0)"
+    assert _js(page, "document.querySelector('#av-help-dialog .av-help-close').classList.contains('av-button')")
+    assert _js(page, "document.querySelector('#av-help-dialog').getBoundingClientRect().bottom") <= 800
+    shot("help")
+    page("press", "Escape")
+    wait_for(lambda: not _js(page, "document.querySelector('#av-help-dialog').open"), "Esc to close the help")
+    assert _js(page, "document.activeElement.id") == "av-help"
