@@ -716,7 +716,14 @@ class SessionTests(unittest.TestCase):
     def test_idle_home_tabs_are_pruned_and_busy_ones_kept(self):
         self.tmux("-f", str(TMUX_DIR / "tmux.conf"), "new-session", "-d", "-s", "old", "-c", os.environ["HOME"])
         self.tmux("new-window", "-t", "old:", "-c", "/tmp", "sleep 300")
-        self.wait(lambda: "sleep" in self.tmux("list-panes", "-a", "-F", "#{pane_current_command}"), "busy pane")
+        # attach.sh prunes once, before it attaches, and only a tab whose shell already sits idle in $HOME: under load
+        # the home tab's shell may still be starting when the window opens, and is then rightly kept.
+        def settled():
+            listed = self.tmux("list-panes", "-a", "-F", "#{pane_current_command}\t#{pane_current_path}")
+            panes = [line.split("\t") for line in listed.splitlines()]
+            idle = [cmd for cmd, path in panes if re.fullmatch(r"-?(zsh|bash|sh|fish)", cmd) and path == os.environ["HOME"]]
+            return len(idle) == 1 and "sleep" in [cmd for cmd, _ in panes]
+        self.wait(settled, "no idle home shell beside the busy pane")
         self.window(3)
         self.wait(lambda: any(s[1] == "1" for s in self.sessions()), "no attach")
         commands = self.tmux("list-panes", "-a", "-F", "#{pane_current_command}").split()
