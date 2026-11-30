@@ -187,6 +187,17 @@ def test_cancel_refuses_where_dispatch_would_not_write(root, observed, write_sta
 
 
 @pytest.mark.pure
+def test_cancel_refuses_a_drive_that_stops_being_writable_before_it_writes(root, observed, monkeypatch):
+    """The gather that confirms the plan is checked again, as dispatch checks its fresh gather."""
+    looks = iter(["healthy", "baseline-unfinished"])
+    monkeypatch.setattr(todo, "observe_write", lambda facts: hand_built.write_seen(next(looks), root))
+    before = snapshot(root)
+    with pytest.raises(todo.TodoError, match=re.escape("missing finished Baseline-Log")):
+        run(root, "B", "no longer needed")
+    assert snapshot(root) == before
+
+
+@pytest.mark.pure
 @pytest.mark.parametrize("state", ["directory-gone", "never-added"])
 def test_cancel_winds_down_a_plan_whose_feature_worktree_is_broken(root, monkeypatch, state):
     """A missing or unregistered feature worktree refuses dispatch and append, never cancel:

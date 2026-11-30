@@ -341,6 +341,7 @@ def run(helper: Any, args: Any) -> str:
     planned = plan_append(helper, facts, helper.read(facts.dag), path, helper.read(path),
                           args.reason, args.after)
     fresh = helper.gather(facts.dag)
+    helper.drive_write_check(fresh)
     fresh.now = facts.now
     confirmed = plan_append(helper, fresh, helper.read(facts.dag), path, helper.read(path),
                             args.reason, args.after)

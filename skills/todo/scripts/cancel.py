@@ -193,6 +193,7 @@ def run(helper: Any, args: Any) -> str:
     facts.now = datetime.now(UTC).isoformat(timespec="microseconds")
     plan = plan_cancel(helper, facts, helper.read(facts.dag), args.id, args.reason, args.with_dependents)
     again = helper.gather(args.dag)
+    helper.drive_write_check(again, worktree=False)
     again.now = facts.now
     if plan_cancel(helper, again, helper.read(again.dag), args.id, args.reason, args.with_dependents) != plan:
         raise helper.TodoError("facts changed before cancelling")
