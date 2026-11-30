@@ -47,14 +47,15 @@ describe("where the cards stand", () => {
   // The page's next frame: what the margin put off until then is done.
   const frame = () => act(() => new Promise((done) => { requestAnimationFrame(done); }));
 
-  it("is the order of their passages down the note, then the thoughts with no passage to stand by", () => {
+  it("is the thoughts on the whole note, then the order of their passages down the note, then the thoughts with no passage to stand by", () => {
     measured(NOTE_AT);
 
-    expect(ids(draw({ thoughts: HELD }).container)).toEqual([3, 4, 1, 2, 5]);
+    expect(ids(draw({ thoughts: HELD }).container)).toEqual([2, 3, 4, 1, 5]);
   });
 
   it("is by number where no place tells two passages apart", () => {
-    expect(ids(draw({ thoughts: [...HELD].reverse() }).container)).toEqual([1, 3, 4, 2, 5]);
+    // The whole note's card stands where the note's text starts, which is where every passage is here.
+    expect(ids(draw({ thoughts: [...HELD].reverse() }).container)).toEqual([1, 2, 3, 4, 5]);
   });
 
   it("changes when the note is drawn again with a passage elsewhere, the card moved and not drawn anew", () => {
@@ -112,16 +113,16 @@ describe("where the cards stand", () => {
     styled();
     const { container } = draw({ thoughts: [...HELD.slice(0, 4), thought({ id: 6, state: "dismissed" })], said: "The thoughts file is not JSON." });
 
-    expect(ids(container)).toEqual([3, 4, 1, 2]);
-    // What is said starts level with the note's text (100 + 20) and is 30 high: the first card, whose
-    // passage is at 150, goes under it and a gap (162), and the card on the same passage under that
-    // one (162 + 80 + 12). The third is at its passage. The card on the whole note stands where the
-    // note's text ends (1000 - 60), and the dismissed list under it.
-    expect(tops(container)).toEqual(["120px", "162px", "254px", "400px", "940px", "1032px"]);
-    // The margin is as tall as its last part and the room the note leaves for the bar: 1032 + 24 + 60.
-    expect(container.style.minHeight).toBe("1116px");
+    expect(ids(container)).toEqual([2, 3, 4, 1]);
+    // What is said starts level with the note's text (100 + 20) and is 30 high. The card on the whole
+    // note stands at the top, under it and a gap (162); the card whose passage is at 150 under that
+    // one (162 + 80 + 12), and the card on the same passage under it (254 + 92). The last, whose
+    // passage is at 400, goes under the one before it (346 + 92), and the dismissed list under that.
+    expect(tops(container)).toEqual(["120px", "162px", "254px", "346px", "438px", "530px"]);
+    // The margin is as tall as its last part and the room the note leaves for the bar: 530 + 24 + 60.
+    expect(container.style.minHeight).toBe("614px");
     // The page's own box is kept as long as the column, so the setup bar stays in view beside it.
-    expect(document.body.style.minHeight).toBe("1116px");
+    expect(document.body.style.minHeight).toBe("614px");
   });
 
   it.each([

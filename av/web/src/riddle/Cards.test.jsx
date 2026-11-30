@@ -105,6 +105,16 @@ describe("a card", () => {
     expect([states(card), lines(card), buttons(card)]).toEqual([["Waiting for riddle"], ["You: Riddle this"], OPEN]);
   });
 
+  it("says a thought waits with no agent connected while none has the note open, and how one answers", () => {
+    const { store, getByRole } = draw([thought({ messages: [mine({ waiting: true })] })], { agentConnected: false });
+
+    const card = getByRole("article", { name: ABOUT });
+    expect(states(card)).toEqual(["Waiting — no agent connected"]);
+    expect(card.querySelector(".rd-states span").title).toMatch(/opens this note/);
+    act(() => store.send({ type: "thread", agentConnected: true }));
+    expect(states(card)).toEqual(["Waiting for riddle"]);
+  });
+
   it("says its words are no longer in the note, and offers no passage to show", () => {
     const { getByRole } = draw([thought({ here: false })]);
 

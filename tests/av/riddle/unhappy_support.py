@@ -13,6 +13,7 @@ from types import SimpleNamespace
 from typing import Any
 
 from avlib import deliver, threads
+from journey_support import held as sent_said
 from riddle_browser_support import wait_for
 
 # What the `riddle` fixture hands a test: the note, its thoughts file, the browser and the agent's acts.
@@ -34,7 +35,6 @@ SHOWN = f'document.querySelectorAll("{CARD}").length'  # how many cards the marg
 
 # av's sentences, as words.js and the views make them. No agent has a test's note open.
 UNANSWERED = "No answer came. Your drafts are kept: send again, and nothing is filed twice."
-FILED = "Filed {}. No agent has this note open; it is answered when one does."
 TARGET_GONE = "The thought you were replying to is gone. Your next message is on the whole note."
 TEXT_OVER = "This message is over 10,000 characters. Shorten it."
 QUOTE_OVER = "This passage is over 3,000 characters. Select less."
@@ -189,7 +189,7 @@ def asked(riddle: Riddle) -> list[str]:
 
 def sent(riddle: Riddle, count: int) -> None:
     """Waits for a turn's answer and checks the page says that many were filed."""
-    said = FILED.format(count)
+    said = sent_said(count)
     riddle.wait(f"!{STORE}.sending && {STORE}.status === {json.dumps(said)}", f"the turn of {count} to be answered")
     assert line(riddle, "status") == said
 
