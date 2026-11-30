@@ -34,9 +34,8 @@ const RULES = `
 .be-source { font-family: ui-monospace, monospace; }
 #av-edit-field { display: block; width: 100%; resize: none; field-sizing: content; }
 .be-row { display: flex; flex-wrap: wrap; gap: var(--space-2); margin-top: var(--space-2); }
-.block-edit .be-said { margin-top: var(--space-2); }
 /* The box's message is always a warning: tinted, with an icon a screen reader skips. */
-.block-edit .be-said { background: color-mix(in srgb, var(--err) 12%, var(--bg2));
+.block-edit .be-said { margin-top: var(--space-2); background: color-mix(in srgb, var(--err) 12%, var(--bg2));
   border-color: var(--err); }
 .block-edit .be-said::before { content: "\\26A0\\FE0E" / ""; margin-right: var(--space-1); color: var(--err); }
 /* A Save held back reads as one: outlined and muted, not a paler primary that looks pressable. */
