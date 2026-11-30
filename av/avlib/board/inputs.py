@@ -26,7 +26,7 @@ def _bd(project: Path, *args: str) -> str | None:
     return out.stdout if out.returncode == 0 else None
 
 
-def _fix(project: Path, argv: list[str]) -> bool:
+def fix(project: Path, argv: list[str]) -> bool:
     """Run one of the sweep's fixes, a `bd` call as argv; whether bd did it."""
     return _bd(project, *argv[1:]) is not None
 
@@ -178,3 +178,8 @@ def collect(project: Path, page: Path | None = None, now: datetime | None = None
 def history(project: Path, bead: str) -> str | None:
     """bd's history of `bead` as JSON, read through `_bd` as `export` is."""
     return _bd(project, "history", bead, "--json")
+
+
+# Temporary: the tracker seam's new name is `fix`; `_fix` stays a late binding until the callers move.
+def _fix(project: Path, argv: list[str]) -> bool:
+    return fix(project, argv)

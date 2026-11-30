@@ -16,3 +16,8 @@ def ended(project: Path, issue: dict, how: str, kept: str) -> list[str]:
 def reopened(project: Path, issue: dict) -> list[str]:
     """A Reopen opened the task again. Nothing follows from it here yet: no sentence."""
     return []
+
+
+# Temporary: owed's clean-up asks the plan's branch; the real one lands with this module's own step.
+def branch(project: Path, issue: dict) -> str | None:
+    return None
