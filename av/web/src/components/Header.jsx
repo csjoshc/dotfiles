@@ -9,7 +9,7 @@ import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { saveGroup } from "../grouping.js";
 import { openDialog, setGroup, setView, setZoom } from "../state/store.js";
-import { zoomStep } from "../zoom.js";
+import { ZOOM_MAX, ZOOM_MIN, zoomStep } from "../zoom.js";
 import { Tool } from "./Tool.jsx";
 import { AlertsTool } from "./tools/AlertsTool.jsx";
 import { AttentionTool } from "./tools/AttentionTool.jsx";
@@ -216,7 +216,7 @@ export function Header({ state, dispatch }) {
           icon={DRAWINGS["zoom-out"]}
           label="A−"
           tip="Make the text smaller"
-          disabled={state.zoom <= 80}
+          disabled={state.zoom <= ZOOM_MIN}
           onPress={() => dispatch(setZoom(zoomStep(state.zoom, -1)))}
         />
         <Tool
@@ -231,7 +231,7 @@ export function Header({ state, dispatch }) {
           icon={DRAWINGS["zoom-in"]}
           label="A+"
           tip="Make the text larger"
-          disabled={state.zoom >= 150}
+          disabled={state.zoom >= ZOOM_MAX}
           onPress={() => dispatch(setZoom(zoomStep(state.zoom, 1)))}
         />
     </div>

@@ -91,7 +91,11 @@ function Export() {
       store.send({ type: "press-refused", said: answer.said || words.copyUnanswered() });
       return;
     }
-    store.send({ type: "say", status: (await written) ? COPIED : NOT_COPIED });
+    const copied = await written;
+    // A copy that worked takes back what a copy before it was refused with: a press alert with no
+    // sentence only takes the one there back.
+    if (copied) store.send({ type: "press-refused", said: "" });
+    store.send({ type: "say", status: copied ? COPIED : NOT_COPIED });
   };
 
   // Not modal: the page under the menu still scrolls, and a press outside closes it.

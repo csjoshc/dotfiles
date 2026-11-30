@@ -69,6 +69,17 @@ def test_a_merged_worktree_goes_with_its_branch(branch, evidence):
     pytest.param(pushed("a", ancestor=True), {"durable": {"/r/wt-a": ("handoff/", "memory.md")}},
                  f".agent-local has handoff/, memory.md; move them to {PRIMARY}/.agent-local or delete them",
                  id="durable agent state"),
+    # mv of a real notes/ onto the primary's link fails; its files belong in the vault the link reaches.
+    pytest.param(pushed("a", ancestor=True), {"durable": {"/r/wt-a": ("handoff/", "notes/")}},
+                 f".agent-local has handoff/, notes/; move handoff/ to {PRIMARY}/.agent-local"
+                 " and merge notes/ into the vault or delete them", id="durable notes copy"),
+    pytest.param(pushed("a", ancestor=True), {"durable": {"/r/wt-a": ("notes/",)}},
+                 ".agent-local has notes/; merge notes/ into the vault or delete them", id="notes copy alone"),
+    # treehouse prune --yes deletes the slot with whatever it holds.
+    pytest.param(pushed("a", ancestor=True, worktree="/h/.treehouse/1/repo"),
+                 {"durable": {"/h/.treehouse/1/repo": ("handoff/",)}},
+                 "treehouse worktree, use treehouse prune; .agent-local has handoff/; move them to"
+                 f" {PRIMARY}/.agent-local first", id="treehouse slot with durable state"),
     pytest.param(pushed("a", ancestor=True, remote=False, upstream=""), {}, "never pushed", id="never pushed"),
     pytest.param(pushed("a", remote=False, upstream=""), {}, "never pushed", id="never pushed, commits not in base"),
     pytest.param(pushed("a", ancestor=True, upstream="origin/main"), {}, "never pushed", id="cut from base"),
@@ -196,6 +207,29 @@ def test_durable_entries_count_regular_files_only(tmp_path):
     assert tidy.durable_entries(str(tmp_path / "full")) == tidy.DURABLE
     assert tidy.durable_entries(str(tmp_path / "links")) == ()
     assert tidy.durable_entries(str(tmp_path / "none")) == ()
+
+
+def test_a_seeded_notes_file_is_not_a_notes_copy(tmp_path):
+    # treehouse writes .agent-local/notes as a file naming the vault; only a real directory is a copy.
+    (tmp_path / ".agent-local").mkdir()
+    (tmp_path / ".agent-local/notes").write_text("/vault/repo\n")
+    assert tidy.durable_entries(str(tmp_path)) == ()
+
+
+def test_a_file_at_another_folder_entry_is_still_held(tmp_path):
+    # Only the seeded notes file is exempt; a regular file named handoff, plan or tickets is state.
+    (tmp_path / ".agent-local").mkdir()
+    for name in ("handoff", "plan", "tickets"):
+        (tmp_path / ".agent-local" / name).write_text("state")
+    assert tidy.durable_entries(str(tmp_path)) == ("handoff/", "plan/", "tickets/")
+
+
+def test_an_agent_local_that_is_a_link_holds_nothing(tmp_path):
+    (tmp_path / "primary/.agent-local/handoff").mkdir(parents=True)
+    (tmp_path / "primary/.agent-local/handoff/h.md").write_text("state")
+    (tmp_path / "wt").mkdir()
+    (tmp_path / "wt/.agent-local").symlink_to(tmp_path / "primary/.agent-local")
+    assert tidy.durable_entries(str(tmp_path / "wt")) == ()
 
 
 def test_a_toq_alone_is_not_durable(tmp_path):

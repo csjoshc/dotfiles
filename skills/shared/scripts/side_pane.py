@@ -50,13 +50,9 @@ def selector(cmd: str) -> list[str]:
     return sel
 
 
-def contains_base(cmd: str) -> int:
+def contains_base(repo: str, base: str, head: str) -> int:
     """A MERGEABLE PR still lands untested when its head lacks the base's newer commits, so the
     merged main differs from what the branch's tests ran on; refuse unless GitHub's compare says 0."""
-    # gh pr view has no base-repository field; the PR url's owner/repo is the base, even for -R.
-    proc = _run(["gh", "pr", "view", *selector(cmd), "--json", "url,baseRefName,headRefOid",
-                 "--jq", '[(.url | split("/")[3:5] | join("/")), .baseRefName, .headRefOid] | join(" ")'])
-    repo, base, head = (proc.stdout.split() + ["", "", ""])[:3] if proc.returncode == 0 else ("", "", "")
     behind = ""
     if head:
         proc = _run(["gh", "api", f"repos/{repo}/compare/{base}...{head}", "--jq", ".behind_by"])
@@ -76,12 +72,16 @@ def mergeable(cmd: str) -> int:
     the base; UNKNOWN means GitHub is still computing it, so retry then refuse (fail closed)."""
     state = ""
     for _ in range(5):
-        proc = _run(["gh", "pr", "view", *selector(cmd), "--json", "mergeable", "--jq", ".mergeable"])
+        # One read answers both checks. gh pr view has no base-repository field; the PR url's
+        # owner/repo is the base, even for -R.
+        proc = _run(["gh", "pr", "view", *selector(cmd), "--json", "mergeable,url,baseRefName,headRefOid",
+                     "--jq", '[.mergeable, (.url | split("/")[3:5] | join("/")), .baseRefName, .headRefOid]'
+                     ' | join(" ")'])
         if proc.returncode:
             break
-        state = proc.stdout.strip()
+        state, repo, base, head = (proc.stdout.split() + ["", "", "", ""])[:4]
         if state == "MERGEABLE":
-            return contains_base(cmd)
+            return contains_base(repo, base, head)
         if state == "CONFLICTING":
             print("side-pane: PR has merge conflicts; resolve them, then stage the merge", file=sys.stderr)
             return 1

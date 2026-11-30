@@ -252,6 +252,34 @@ class ProgramLeaseTests(unittest.TestCase):
                 self.assertLess(self.clock.now, LEASE.FOREGROUND_WAIT + 1)
                 self.assertEqual(len(self.rolled_back), 1, 'the unproven pane and its allocation are reclaimed')
 
+    def test_a_read_that_fails_after_the_launcher_left_does_not_name_the_launcher(self):
+        program = ['/usr/bin/python3', '-c', 'import time; time.sleep(120)']
+        for backend in ('herdr', 'tmux'):
+            with self.subTest(backend=backend):
+                stages = [self.wrapper(backend, program)] * 3 + [OSError('pane process gone')] * 1000
+                with self.assertRaisesRegex(ValueError, 'stable foreground.*pane process gone') as caught:
+                    self.clone_through(backend, program, stages)
+                self.assertNotIn('launcher', str(caught.exception))
+
+    def test_the_launcher_is_read_from_the_manifest_herdr_launched_the_pane_from(self):
+        program = ['/usr/bin/python3', '-c', 'import time; time.sleep(120)']
+        with tempfile.TemporaryDirectory() as root:
+            command = ['python3', '-c', 'import runpy; runpy.run_path("elsewhere/launch.py")']
+            (Path(root) / 'herdr-plugin.toml').write_text(
+                f'[[panes]]\nid = "launch"\ncommand = {json.dumps(command)}\n')
+            other = ['/usr/bin/python3', *command[1:]]
+            receipt = self.clone_through('herdr', program, [other] * 3 + [program] * 2,
+                                         plugin_env={'HERDR_PLUGIN_ROOT': root})
+            self.assertEqual(receipt['proof']['argv'], program)
+
+    def test_an_unreadable_launch_manifest_is_named_not_waited_out(self):
+        program = ['/usr/bin/python3', '-c', 'import time; time.sleep(120)']
+        with tempfile.TemporaryDirectory() as root:
+            with self.assertRaisesRegex(ValueError, 'Herdr launch manifest.*herdr-plugin.toml'):
+                self.clone_through('herdr', program, [program] * 3, plugin_env={'HERDR_PLUGIN_ROOT': root})
+            self.assertLess(self.clock.now, 1)
+            self.assertEqual(len(self.rolled_back), 1)
+
     @staticmethod
     def wrapper(backend, program):
         if backend == 'tmux':
@@ -262,8 +290,9 @@ class ProgramLeaseTests(unittest.TestCase):
         # A macOS python3 shim re-execs the interpreter under another argv[0].
         return ['/Library/Frameworks/Python.framework/Python', *json.loads(command.group(1))[1:]]
 
-    def clone_through(self, backend, program, stages):
-        """Run clone() against scripted pane snapshots: the target's, then the new pane's in order.
+    def clone_through(self, backend, program, stages, plugin_env=None):
+        """Run clone() against scripted pane snapshots: the target's, then the new pane's in order. A stage
+        that is an exception is raised by that read; plugin_env is the new pane's environment.
 
         Leaves the fake clock and the receipts clone() rolled back on self.
         """
@@ -280,7 +309,10 @@ class ProgramLeaseTests(unittest.TestCase):
         def snapshot(which, _env):
             if which == target:
                 return before
-            return dict(pane=pane, pid=42, start='start', argv=next(remaining), directory='/', server='server')
+            stage = next(remaining)
+            if isinstance(stage, Exception):
+                raise stage
+            return dict(pane=pane, pid=42, start='start', argv=stage, directory='/', server='server')
 
         client = MagicMock()
         client.return_value.spawn.return_value = pane
@@ -290,6 +322,7 @@ class ProgramLeaseTests(unittest.TestCase):
              patch.object(LEASE, 'pane_pid', return_value=42), \
              patch.object(LEASE, 'process', return_value=Mock(start='start')), \
              patch.object(LEASE, 'rollback', lambda receipt, _env: rolled_back.append(receipt)), \
+             patch.object(LEASE.procinfo, 'environ', lambda _pid, _keys: dict(plugin_env or {})), \
              patch.object(LEASE, 'time', clock):
             return LEASE.clone(program, env)
 
