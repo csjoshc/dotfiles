@@ -161,6 +161,18 @@ def test_append_refuses_where_dispatch_would_not_write(root, gathered, write_sta
 
 
 @pytest.mark.pure
+def test_append_refuses_a_drive_that_stops_being_writable_before_it_writes(root, gathered, monkeypatch):
+    """The gather that confirms the plan is checked again, as dispatch checks its fresh gather."""
+    path = new_ticket(root)
+    looks = iter(["healthy", "baseline-unfinished"])
+    monkeypatch.setattr(todo, "observe_write", lambda facts: hand_built.write_seen(next(looks), root))
+    before = snapshot(root)
+    with pytest.raises(todo.TodoError, match=re.escape("missing finished Baseline-Log")):
+        appended(root, path)
+    assert snapshot(root) == before and gathered == []
+
+
+@pytest.mark.pure
 def test_append_refuses_a_plan_whose_feature_worktree_is_gone(root, gathered, monkeypatch):
     """The work append adds would need the feature worktree, so a missing one refuses it, as it
     refuses dispatch; cancel takes such a plan (test_todo_cancel.py)."""

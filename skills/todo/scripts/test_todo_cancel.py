@@ -187,6 +187,17 @@ def test_cancel_refuses_where_dispatch_would_not_write(root, observed, write_sta
 
 
 @pytest.mark.pure
+def test_cancel_refuses_a_drive_that_stops_being_writable_before_it_writes(root, observed, monkeypatch):
+    """The gather that confirms the plan is checked again, as dispatch checks its fresh gather."""
+    looks = iter(["healthy", "baseline-unfinished"])
+    monkeypatch.setattr(todo, "observe_write", lambda facts: hand_built.write_seen(next(looks), root))
+    before = snapshot(root)
+    with pytest.raises(todo.TodoError, match=re.escape("missing finished Baseline-Log")):
+        run(root, "B", "no longer needed")
+    assert snapshot(root) == before
+
+
+@pytest.mark.pure
 @pytest.mark.parametrize("state", ["directory-gone", "never-added"])
 def test_cancel_winds_down_a_plan_whose_feature_worktree_is_broken(root, monkeypatch, state):
     """A missing or unregistered feature worktree refuses dispatch and append, never cancel:
@@ -398,6 +409,42 @@ def test_a_matching_reason_without_the_dependency_takes_no_dependent(root, obser
     lines = run(root, "A", "dropped", with_dependents=True).splitlines()
     assert "A: CANCELLED (dropped)" in lines
     written = fields(root, "b")
+    assert written["Stage"] == "NEW" and "Cancelled-Reason" not in written
+
+
+@pytest.mark.pure
+def test_a_matching_reason_behind_a_gate_takes_no_dependent(root, observed):
+    """B waits on gate G, G on A; B was cancelled by hand with 'depends on cancelled A'. A real call
+    never passes a gate, so B is no member of A's and C waiting on B is not taken with A."""
+    intent_column(root)
+    add_row(root, "C")
+    gate(root, ["A"])
+    edit(ticket(root, "b"), "Depends-On: []", "Depends-On: [G]")
+    edit(ticket(root, "c"), "Depends-On: []", "Depends-On: [B]")
+    left_as(root, "b", "CANCELLED", Cancelled_At="2026-11-05T12:00:00+00:00",
+            Cancelled_Reason="depends on cancelled A")
+    assert "A: CANCELLED (dropped)" in run(root, "A", "dropped", with_dependents=True).splitlines()
+    written = fields(root, "c")
+    assert written["Stage"] == "NEW" and "Cancelled-Reason" not in written
+
+
+@pytest.mark.pure
+def test_a_matching_reason_behind_another_cancel_takes_no_dependent(root, observed):
+    """B waits on A but was cancelled for another reason, so it hands nothing on; C waiting on B
+    and cancelled by hand with 'depends on cancelled A' is no member, and D waiting on C is not
+    taken with A."""
+    intent_column(root)
+    add_row(root, "C")
+    add_row(root, "D")
+    ticket(root, "d").write_text(ticket(root, "c").read_text().replace("id: C", "id: D"))
+    edit(ticket(root, "b"), "Depends-On: []", "Depends-On: [A]")
+    edit(ticket(root, "c"), "Depends-On: []", "Depends-On: [B]")
+    edit(ticket(root, "d"), "Depends-On: []", "Depends-On: [C]")
+    left_as(root, "b", "CANCELLED", Cancelled_At="2026-11-04T12:00:00+00:00", Cancelled_Reason="superseded")
+    left_as(root, "c", "CANCELLED", Cancelled_At="2026-11-05T12:00:00+00:00",
+            Cancelled_Reason="depends on cancelled A")
+    assert "A: CANCELLED (dropped)" in run(root, "A", "dropped", with_dependents=True).splitlines()
+    written = fields(root, "d")
     assert written["Stage"] == "NEW" and "Cancelled-Reason" not in written
 
 
