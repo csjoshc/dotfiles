@@ -1,8 +1,8 @@
-"""`av board`: what a /todo plan's epic offers (`board/plans.py`). Its Start runs the plan's drive, so
-a Ready epic keeps it with live tickets under it, which offer nothing themselves; a ticket in progress
-under an epic nobody started from the board means a drive runs outside it, and then the epic offers no
-Start and says so. Once started the epic is a task with an agent, like any other. A spec whose path
-leaves the plan directory names no plan. Pure."""
+"""`av board`: what a /todo plan's epic offers (`board/plans.py`). Its Start would run the plan's drive,
+which act has no route for yet, so a Ready epic offers no Start; its live tickets offer nothing
+themselves; a ticket in progress under an epic nobody started from the board means a drive runs outside
+it, and the epic says so. Once started the epic is a task with an agent, like any other. A spec whose
+path leaves the plan directory names no plan. Pure."""
 
 from pathlib import Path
 
@@ -25,17 +25,18 @@ def _plan_board(*children: dict, **epic: object) -> tuple[dict, dict]:
     return data["issues"][0], data
 
 
-def test_a_plan_epic_offers_one_start():
+def test_a_plan_epic_offers_no_start():
     epic, data = _plan_board(_issue("p-1.1", deps=_CHILD), _issue("p-1.2", deps=[*_CHILD, ("p-1.1", "blocks")]))
     assert board.task_state(epic, data) == "ready"
-    assert board.actions(epic, data) == ("start", "cancel")
+    # act would start the epic as an ordinary task, not run the plan's drive: no Start until it can.
+    assert board.actions(epic, data) == ("cancel",)
     assert board.label(epic, data, "ready") == "Ready"
-    # The Start is the plan's one: its tickets, ready or waiting, offer nothing.
+    # Its tickets, ready or waiting, offer nothing: the drive moves them.
     for child in data["issues"][1:]:
         assert board.actions(child, data) == ()
-    # A harness that asks for trust first: Trust and start stands in Start's place, as on a task.
+    # A harness that asks for trust first offers no Trust and start in its place either.
     data["trust"] = {"codex": {"folder": "/repo"}}
-    assert board.actions(epic, data) == ("trust_start", "cancel")
+    assert board.actions(epic, data) == ("cancel",)
 
 
 def test_a_plan_a_drive_runs_outside_the_board_offers_no_start():
@@ -45,9 +46,9 @@ def test_a_plan_a_drive_runs_outside_the_board_offers_no_start():
     assert board.task_state(epic, data) == "ready"
     assert board.actions(epic, data) == ("cancel",)
     assert board.label(epic, data, "ready") == "Ready: a /todo drive runs it outside the board"
-    # Between two tickets no child is in progress: the epic offers its Start again.
+    # Between two tickets no child is in progress: the epic says Ready, and still offers no Start.
     epic, data = _plan_board(_issue("p-1.1", status="closed", deps=_CHILD), _issue("p-1.2", deps=_CHILD))
-    assert board.actions(epic, data) == ("start", "cancel")
+    assert board.actions(epic, data) == ("cancel",)
     assert board.label(epic, data, "ready") == "Ready"
 
 
