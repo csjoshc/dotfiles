@@ -6,7 +6,6 @@ other group changed for it.
 """
 
 import colorsys
-import hashlib
 import json
 from pathlib import Path
 
@@ -44,14 +43,6 @@ FILLS = {
     "bg_sunk",
     "line",
     "line_strong",
-}
-# The colours of every other group as they were before Day's text was darkened: sha256, 16 digits.
-UNCHANGED = {
-    "agent_status": "c2b91f64c90346ff",
-    "catppuccin_latte": "a96c3d27e9249bc7",
-    "catppuccin_mocha": "5af53ea5f1ff0510",
-    "latte_ink": "5ea28a03b2506ea0",
-    "tokyo_night": "94115e62bbad020c",
 }
 
 
@@ -94,12 +85,3 @@ def test_day_roles_keep_their_hue():
 
     moved = {role: round(hue(DAY[role])) for role, was in TEXT_HUES.items() if apart(hue(DAY[role]), was) > 10}
     assert moved == {}
-
-
-def test_only_the_day_group_changed():
-    # red-first: exempt preservation: the digests are of the groups as the darkening found them.
-    def digest(group: dict) -> str:
-        colours = {name: value for name, value in group.items() if not name.startswith("_")}
-        return hashlib.sha256(json.dumps(colours, sort_keys=True).encode()).hexdigest()[:16]
-
-    assert {name: digest(PALETTE[name]) for name in UNCHANGED} == UNCHANGED

@@ -43,7 +43,7 @@ export function Summary({ task, close }) {
     };
   }, [task.uid, task.primary, task.harness, starting]);
   const posted = plan ? startBody(plan, startable(plan)[0] ?? plan.chosen) : null;
-  const words = posted ? plan.verbs[posted.verb] : null;
+  const words = posted ? plan.verbs?.[posted.verb] : null;
   // What a press changes, said before it as the action bar says it: the tip of the verb pressed.
   const tip = words?.tip ?? action?.tip ?? "";
   const buttonId = `card-${task.short}-action-${task.primary}`;
