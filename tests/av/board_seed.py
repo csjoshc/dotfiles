@@ -79,8 +79,8 @@ class Seed:
 
 def drop_kept_boards() -> None:
     """What the server keeps of a board lives as long as its process does: the views last published
-    for each repo key and the moves recorded while no page listened (board_events), and a collect
-    per repo (board_repos). Browser tests run in one process and reuse the same repo keys, so
+    for each repo key and the moves recorded while no page listened (board/stream.py), and a collect
+    per repo (board/joined.py). Browser tests run in one process and reuse the same repo keys, so
     without this a test's event stream would open with the board of the test before it."""
     with stream._LOCK:
         stream._LAST.clear()

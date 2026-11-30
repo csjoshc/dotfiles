@@ -193,8 +193,6 @@ def test_the_event_stream_starts_with_a_snapshot(
     assert snap["tasks"] and all("uid" in view for view in snap["tasks"])
     # The board's rules come with it too: a page whose board.json failed still draws by them.
     assert snap["rules"] == board_api.rules()
-    # The board's rules come with it too: a page whose board.json failed still draws by them.
-    assert snap["rules"] == board_api.rules()
 
 
 def test_agent_activity_reaches_the_board(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
