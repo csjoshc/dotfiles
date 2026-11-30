@@ -20,9 +20,9 @@ afterEach(() => {
 type Verdict = { block: true, reason: string } | undefined
 type Handler = (event: unknown, ctx: { cwd: string }) => Promise<Verdict>
 
-/** Loads a copy of the adapter whose ../../merge-gate.py is `gate`; returns a call runner. */
-async function load(gate: string) {
-  const { module: extension, root } = await loadAdapter(ADAPTER, "omp", gate)
+/** Loads a copy of the adapter whose ../../<script> is `gate`; returns a call runner. */
+async function load(gate: string, script = "merge-gate.py") {
+  const { module: extension, root } = await loadAdapter(ADAPTER, "omp", gate, script)
   roots.push(root)
   let handler: Handler = async () => undefined
   extension({ on: (_name: string, fn: Handler) => { handler = fn } })
@@ -90,12 +90,25 @@ describe("merge gate", () => {
   })
 })
 
+// File edits go to the worktree guard alone: each tree below holds only worktree-guard.py, so a merge gate start
+// would fail and block.
+describe("worktree guard", () => {
+  test.each(["ast_edit", "edit", "write"])("blocks %s with the guard's reason", async (tool) => {
+    const { call } = await load(DENY, "worktree-guard.py")
+    expect(await call(tool, { path: "a.ts" })).toMatchObject({ block: true, reason: expect.stringContaining("BLOCKED") })
+  })
+
+  test("allows an edit the guard allows, without the merge gate", async () => {
+    const { call } = await load(ALLOW, "worktree-guard.py")
+    expect(await call("edit", { path: "a.ts", edits: [] })).toBeUndefined()
+  })
+})
+
 describe("prefilter", () => {
   test.each([
     ["bash", { command: "ls -la" }],
     ["bash", { command: "rg -n 'TODO' src/" }],
     ["read", { path: "README.md" }],
-    ["edit", { path: "a.ts", edits: [] }],
     ["mcp__github_get_pull_request", { pull_number: 1 }],
   ])("skips the gate for an ordinary call: %s %j", async (tool, input) => {
     const { call } = await load(DENY)

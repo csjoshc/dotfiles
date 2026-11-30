@@ -87,3 +87,9 @@ files = [
   "windows/tests/test_*.py",
 ]
 run = "pwsh -NoProfile -File windows/tests/run.ps1 {file}"
+
+# The OMP and OpenCode adapter tests, on the runtime each host loads them with. A missing host exits 3, so the unit
+# fails: a skip has passed nothing.
+[[unit]]
+files = ["skills/hooks/adapters/omp/*.test.ts", "skills/hooks/adapters/opencode/*.test.ts"]
+run = "skills/hooks/adapters/test.sh {file}"
