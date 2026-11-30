@@ -13,7 +13,7 @@ import time
 from types import SimpleNamespace
 
 import pytest
-from avlib import act, views
+from avlib import act, tracker, views
 from avlib.board import joined, stream
 from avlib.routes import shell
 from board_waits import settled
@@ -156,7 +156,10 @@ def test_create_lands_in_ready_in_the_chosen_repo(board_at):
 
 def test_a_refused_create_keeps_the_dialog(board_at, seeded, monkeypatch):
     seeded()
-    monkeypatch.setattr(act.press, "_bd", lambda project, argv: (1, "the tracker refuses the create"))
+    before = tracker.run
+    monkeypatch.setattr(
+        tracker, "run", lambda project, argv: (1, "the tracker refuses the create") if argv[:2] == ["bd", "create"] else before(project, argv)
+    )
     page, _ = board_at()
     _open_dialog(page)
     page("fill", "#new-task-title", "Refused work")
