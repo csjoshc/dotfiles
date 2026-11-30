@@ -3,8 +3,8 @@
 A bead names its pull request in bd's `external_ref` as `gh-<number>`, or the board finds it by the
 head branch its run record names (board.tracked_pulls). The board's watcher polls
 every 2 seconds and `gh` is a network call, so the answer is kept in a file beside the board page
-and `gh` is started at most once a minute. A `gh` that is missing, fails or times out answers
-nothing, and that is kept for the minute too.
+and `gh` is started at most about once a minute. A `gh` that is missing, fails or times out answers
+nothing, and that is kept as long too.
 """
 
 from __future__ import annotations
@@ -16,7 +16,9 @@ import time
 from collections.abc import Callable
 from pathlib import Path
 
-KEEP = 60.0  # seconds an answer from gh is reused
+# Seconds an answer from gh is reused: under the server's live round, so an answer one round wrote
+# is not reused by the next.
+KEEP = 55.0
 # The dot keeps the file out of the server's page reload, which sums the mtimes of the page
 # directory's other files (server._dir_mtime): without it the open board would reload every minute.
 CACHE = ".pulls.json"
@@ -29,9 +31,19 @@ _FIELDS = "number,title,state,isDraft,mergeable,baseRefName,headRefOid,url"
 MERGE = ("pr", "merge")
 # gh's answer is data from the network, and three of its fields become part of a git or gh call or
 # name the repo in the panel: the pull's address, its base branch and its head commit.
-_URL = re.compile(r"https://[^/\s]+/([^/\s]+/[^/\s]+)/pull/(\d+)")
+URL = re.compile(r"https://[^/\s]+/([^/\s]+/[^/\s]+)/pull/(\d+)")
 _BRANCH = re.compile(r"[^-\s:^~?*\[\\][^\s:^~?*\[\\]*")
 _COMMIT = re.compile(r"[0-9a-f]{40}([0-9a-f]{24})?")
+
+
+def is_branch(text: str) -> bool:
+    """Whether `text` is, whole, a branch name as this module takes one from gh."""
+    return _BRANCH.fullmatch(text) is not None
+
+
+def is_commit(text: str) -> bool:
+    """Whether `text` is, whole, a commit id as gh gives one."""
+    return _COMMIT.fullmatch(text) is not None
 
 
 def number(ref: str | None) -> int | None:
@@ -90,6 +102,18 @@ def read(project: Path, cache: Path, run: Callable[[Path], str | None] | None = 
     return {p["number"]: p for p in kept}
 
 
+def now(project: Path, run: Callable[[Path], str | None] | None = None) -> dict[int, dict] | None:
+    """number -> {number, state, url, branch}, asked of gh now, never from the cache: what a turn's
+    end is checked against, since a pull request the turn opened is not in `read`'s kept answer.
+    None when gh fails or answers anything else than a list."""
+    listed = (run or _gh)(project)
+    try:
+        listed_pulls = json.loads(listed or "")
+    except ValueError:
+        return None
+    return {p["number"]: p for p in _shape(listed)} if isinstance(listed_pulls, list) else None
+
+
 def one(project: Path, number: int, run: Callable[[Path, int], str | None] | None = None) -> dict | None:
     """One pull request as gh shows it now: {repo, base, number, title, state, mergeable, head}, or None
     when gh fails or answers anything else than that pull. `state` is as in `read`; `mergeable` is gh's
@@ -97,7 +121,7 @@ def one(project: Path, number: int, run: Callable[[Path, int], str | None] | Non
     kept: a merge is checked against this answer, so each read asks gh."""
     try:
         pull = json.loads((run or _view)(project, number) or "")
-        url, base, head = _URL.fullmatch(pull["url"]), pull["baseRefName"], pull["headRefOid"]
+        url, base, head = URL.fullmatch(pull["url"]), pull["baseRefName"], pull["headRefOid"]
         texts = (pull["title"], pull["mergeable"], pull["state"])
         if pull["number"] != number or not url or int(url[2]) != number or not all(isinstance(t, str) for t in texts):
             return None
