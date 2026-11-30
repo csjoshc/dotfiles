@@ -143,6 +143,9 @@ function Board() {
 
   // The page's own states, beside the store: none of them is board data.
   const [load, setLoad] = useState("loading"); // loading, loaded or failed: what came of board.json
+  // The reads that failed: each one sets the next retry, though a retry behind the streamed board
+  // leaves `load` failed throughout and so does not change it.
+  const [failures, setFailures] = useState(0);
   const [down, setDown] = useState(false); // the event stream dropped and has not opened again
   const [stale, setStale] = useState(false); // the server serves a newer build than this page is of
   // Whether the stream is up and has sent its snapshot. Its events are then the newer word, and a
@@ -162,7 +165,10 @@ function Board() {
         if (!streamed.current) dispatch(snapshot(answer));
         setLoad("loaded");
       },
-      () => setLoad("failed"),
+      () => {
+        setLoad("failed");
+        setFailures((n) => n + 1);
+      },
     );
   }, []);
   useEffect(fetchBoard, [fetchBoard]);
@@ -170,7 +176,7 @@ function Board() {
     if (load !== "failed") return;
     const timer = setTimeout(fetchBoard, RETRY_MS);
     return () => clearTimeout(timer);
-  }, [load, fetchBoard]);
+  }, [load, failures, fetchBoard]);
 
   useEffect(() => {
     // The build this page is of, read once: "" when it cannot be read.
