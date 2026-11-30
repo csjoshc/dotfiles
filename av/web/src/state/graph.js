@@ -5,6 +5,10 @@
 // decides nothing. `wide(placed)` arranges that for a roomy window: columns of the linked tasks,
 // and the unlinked ones apart.
 
+// Under this width of its view the graph turns: its layers run downward, and Tab walks them band
+// by band. From it up the graph is roomy, and `wide` arranges it.
+export const ROOMY = 520;
+
 export function layout(tasks) {
   const needs = new Map(tasks.map((task) => [task.uid, task.needs ?? []]));
 

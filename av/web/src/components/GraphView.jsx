@@ -7,12 +7,10 @@
 // filter hides dims nothing. `graph.layout` from state/graph.js says each task's layer and row,
 // and `graph.wide` the roomy columns.
 import { useEffect, useRef, useState } from "react";
-import { layout, wide } from "../state/graph.js";
+import { layout, ROOMY, wide } from "../state/graph.js";
 import { openDrawer, select } from "../state/store.js";
 import "./GraphView.css";
 
-// Under this width the graph turns: its layers run downward and a layer's nodes side by side.
-const NARROW = 520;
 const NODE_W = 190;
 const NODE_H = 64; // the node's three lines of small type, plus their gaps and borders
 const NODE_GAP = 12; // between nodes of one layer
@@ -29,7 +27,7 @@ const SECTION_GAP = 32; // between the linked columns and the unlinked rows
  */
 function places(placed, width, height) {
   const { nodes, layers, rows } = placed;
-  const vertical = width < NARROW;
+  const vertical = width < ROOMY;
   const inLayer = new Map();
   for (const node of nodes) {
     const list = inLayer.get(node.layer) ?? [];
