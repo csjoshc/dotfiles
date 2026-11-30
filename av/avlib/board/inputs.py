@@ -174,3 +174,7 @@ def collect(project: Path, page: Path | None = None, now: datetime | None = None
         home.joinpath(*_ARCHIVE).mkdir(parents=True, exist_ok=True)
     stamps += "".join(json.dumps(found) + "\n" for found in data["findings"])
     return exported + ready + stamps, data
+
+def history(project: Path, bead: str) -> str | None:
+    """bd's history of `bead` as JSON, read through `_bd` as `export` is."""
+    return _bd(project, "history", bead, "--json")
