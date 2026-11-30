@@ -221,10 +221,10 @@ function Frame({ name, title, task, dispatch, safe, said, confirm, effects = "",
           {children}
           {said.summary && (
             <ul id={`confirm-${name}-summary`} className="confirm-summary" role="status">
-              {said.summary.map(({ line, warns }) => (
+              {said.summary.map(({ line, warns }, at) => (
                 <li key={line} data-warns={warns || undefined}>
                   {warns && <span className="confirm-warn">Warning: </span>}
-                  {withPaths(line)}
+                  {withPaths(line, `confirm-${name}-summary-${at}`)}
                 </li>
               ))}
             </ul>
@@ -341,8 +341,8 @@ function Cancel({ task, dispatch }) {
     >
       {plan && (
         <ul id="confirm-cancel-effects" className="confirm-effects">
-          {cancelSays(plan).map((line) => (
-            <li key={line}>{withPaths(line)}</li>
+          {cancelSays(plan).map((line, at) => (
+            <li key={line}>{withPaths(line, `confirm-cancel-effect-${at}`)}</li>
           ))}
         </ul>
       )}
@@ -353,9 +353,10 @@ function Cancel({ task, dispatch }) {
 // A folder's absolute path in a sentence: after a space, up to the stop or the colon after it.
 const PATH = /(?<=^|\s)(\/[^\s:,;]*[^\s:,;.])/;
 
-/** A sentence with each path in it on one line, cut in its middle and copied at a press. */
-function withPaths(text) {
-  return text.split(PATH).map((part, at) => (at % 2 ? <PathText key={at} path={part} /> : part));
+/** A sentence with each path in it on one line, cut in its middle and copied at a press; `id` and
+ * the path's place in the sentence name each. */
+function withPaths(text, id) {
+  return text.split(PATH).map((part, at) => (at % 2 ? <PathText key={at} id={`${id}-path-${(at - 1) / 2}`} path={part} /> : part));
 }
 
 // A sentence of a merge's answer that says a step after the merge was left undone or went wrong
