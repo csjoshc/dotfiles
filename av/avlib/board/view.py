@@ -28,8 +28,10 @@ from avlib.board.state import (
     layers,
     months,
     ordered,
-    runs,
     task_state,
+)
+from avlib.board.state import (
+    tabs as _tabs,
 )
 
 
@@ -166,7 +168,7 @@ def _attention(data: dict, title: str, hidden: bool) -> str:
         out.append(f'<li class="orch-row orch-finding"><div>{task}<p class="orch-what">{escape(f["what"])}</p></div>{fix}</li>')
     first = next((f["bead"] for f in found if f["bead"]), "")
     # The view's counts are the board's, as `All tasks` counts them: findings are not tasks done.
-    states = [task_state(i, data) for i, _ in ordered(data, runs(data)[0][2])]
+    states = [task_state(i, data) for i, _ in ordered(data, _tabs(data)[0][2])]
     return (
         f'<div class="orch-view" data-run="attention" data-title="{escape(title)}" data-initial="{escape(first)}" '
         f'data-done="{_finished(states)}" data-total="{len(states)}"{" hidden" if hidden else ""}>'
@@ -250,7 +252,7 @@ def page(data: dict, project_name: str, month: str | None = None, hub: str = "")
     hub's address for the link back to it, when the hub is among av's pages."""
     title = f"{escape(project_name)} board"
     if month is None:
-        views = runs(data)
+        views = _tabs(data)
         tabs = ""
         if len(views) > 1:
             tabs = '<nav class="orch-nav" aria-label="Views">' + "".join(_tab(data, *view) for view in views) + "</nav>"
