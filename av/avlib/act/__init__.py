@@ -189,12 +189,19 @@ def step(project: Path, verb: Any, bead: Any, harness: Any = None, folder: Any =
     return Answer(status == 0, said)
 
 
+# The presses that send the task something: each starts the continue's count again.
+_SENDS = ("resume", "try_again", "allow", "deny")
+
+
 def _action(project: Path, press: _Press) -> Answer:
     issue, data = _offered(project, press.bead, press.verb)
     try:
-        return _RUN[press.verb](project, issue, data, press)
+        answer = _RUN[press.verb](project, issue, data, press)
     finally:
         _show(project)
+    if answer.done and press.verb in _SENDS:
+        autocontinue.reset(project, press.bead)
+    return answer
 
 
 _RUN: dict[str, Callable[[Path, dict, dict, _Press], Answer]] = {
@@ -213,6 +220,6 @@ _RUN: dict[str, Callable[[Path, dict, dict, _Press], Answer]] = {
 # The listeners of each moment hooks.py tells, in the order they are told. Each list is filled in place: hooks
 # tells whatever its list holds when the moment comes.
 hooks.STATUS[:] = [sent.status, review.status, autocontinue.status]
-hooks.ENDED[:] = [review.ended, behind.ended, plans.ended, owed.ended]
+hooks.ENDED[:] = [review.ended, behind.ended, plans.ended, owed.ended, sent.ended]
 hooks.REOPENED[:] = [plans.reopened, owed.reopened]
 hooks.LOOKED[:] = [takeback.looked, owed.looked]
