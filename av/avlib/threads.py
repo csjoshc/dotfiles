@@ -20,6 +20,7 @@ from pathlib import Path
 from typing import Any
 
 from avlib import core, kinds, subjects
+from avlib.riddle import setup
 
 PHASES = ("start", "progress", "reply", "done", "needs-reply", "error")
 DONE = ("done", "error", "interrupted")
@@ -27,6 +28,8 @@ DONE = ("done", "error", "interrupted")
 # name them too (client/shell.js, pages.py); tests/av/contract_test.py fails when one side moves alone.
 STATUSES = ("held", "waiting", "working", "done", "needs-reply", "error", "interrupted")
 ENTRIES = ("request", "phase")
+# The third line of a message for a riddle note: its requests are answered as thoughts, not on the page.
+RIDDLE_NOTE = "This is a riddle note: answer with the riddle skill, through av thought."
 
 
 @dataclass
@@ -156,7 +159,8 @@ class Thread:
         self._append({"type": "phase", "ids": ids, "phase": phase, "text": text, "at": _now()})
 
     def held(self) -> list[Request]:
-        return [r for r in self.requests.values() if not r.delivered]
+        # One that was answered before it was sent (the agent found it by asking what waits) is closed: it is not sent later.
+        return [r for r in self.requests.values() if not r.delivered and r.status not in DONE]
 
     def unfinished(self) -> list[Request]:
         return [r for r in self.requests.values() if r.status not in DONE]
@@ -180,14 +184,31 @@ class Thread:
         }
 
 
+def _is_riddle_note(subject: str) -> bool:
+    """The subject is a file of UTF-8 text whose front matter has a `riddle:` key. One that cannot be
+    read is no riddle note, and neither is one of other bytes: every thought act refuses it."""
+    read = subjects.read(subject)
+    if not isinstance(read, subjects.File):
+        return False
+    try:
+        raw = Path(read.path).read_bytes()
+        raw.decode()
+    except (OSError, UnicodeDecodeError):
+        return False
+    return setup.is_riddle(raw)
+
+
 def outgoing(th: Thread, label: str) -> str:
     """The message carrying every undelivered request, oldest first: its header, the line that
-    says which lines are data, then the requests."""
+    says which lines are data, for a riddle note the line that says how to answer, then the requests."""
     verb = "Doc" if label == "doc" else "Page"
     shown, argument = subjects.names(th.subject)
     lines = [
         f"{verb} requests for {shown} (answer on the page with av message respond {argument} <phase> <request ids>):",
         kinds.WHAT_IS_DATA,
     ]
+    # Only a markdown file is a note: an HTML page has the other label.
+    if label == "doc" and _is_riddle_note(th.subject):
+        lines.append(RIDDLE_NOTE)
     lines += [kinds.render(r) for r in th.held()]
     return "\n".join(lines)
