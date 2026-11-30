@@ -9,7 +9,8 @@ tools. It never calls `authenticate`: an agent that wants a login fails the star
 
 A task's status is read from its session, never stored: `starting` until `session/new` answers,
 `working` while a prompt runs (with the tool call or plan step in progress), `waiting` while a
-permission request is open, `idle` after a turn ends, `failed` with the agent's own words. A process
+permission request is open or the turn has had no word from its agent for `client.SILENT` (`silent`),
+`idle` after a turn ends (with `asks` or the stop `reason`), `failed` with the agent's own words. A process
 that exits between turns leaves the task with no agent. A permission request is drawn as the board's
 card (`card`, permissions.py) and answered once only (`answer`); one the board cannot show whole is denied at once,
 and a turn's end or a Stop withdraws one left open. `statuses` answers from this process in the
