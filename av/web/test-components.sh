@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Run the component tests of a riddle note's page: each av/web/src/riddle/**/*.test.jsx draws one view in a
+# Run the client's component tests (a riddle note's page, the board): each av/web/src/**/*.test.jsx draws one view in a
 # DOM that node holds (happy-dom), on the vitest of the runtime `dt up av-runtime` installs. No server, no
 # browser, and no node_modules in the checkout: vitest.components.config.js finds every package in the runtime.
 #   av/web/test-components.sh [file]... [vitest options]     with no file, every one

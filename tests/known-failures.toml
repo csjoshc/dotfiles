@@ -48,6 +48,18 @@ follow_up = "compare the copy's content with the clone's for a file whose mtime 
 review_by = 2026-12-15
 [[failure]]
 kind = "test"
+match = "skills/shared/scripts/test_impact.py::test_a_new_file_reruns_a_unit_that_listed_its_directory_and_one_that_asked_git"
+why = "load flake in fast runs on 2026-11-15 and 2026-11-18, the second beside two other tests on the seeded fixture (test_stale_and_why_name_..., test_a_record_whose_list_...); no traceback was kept, and 8 parallel runs of the pair and 4 concurrent -n 4 runs of the file at load 22 all passed, so the cause is not known"
+follow_up = "keep the traceback of the next failure (the run's kept temp dir names the clone) and fix the timing it shows in impact.py or the seeded fixture; remove this entry in that fix"
+review_by = 2026-12-24
+[[failure]]
+kind = "test"
+match = "skills/shared/scripts/test_impact.py::test_stale_and_why_name_the_input_that_changed_and_inputs_lists_what_a_unit_read"
+why = "the same undiagnosed seeded-fixture load flake as test_a_new_file_reruns_... above, seen in the fast run of 2026-11-18"
+follow_up = "as for test_a_new_file_reruns_... above; remove this entry in that fix"
+review_by = 2026-12-24
+[[failure]]
+kind = "test"
 match = "tests/av/board_live_test.py::test_a_board_has_one_watcher_and_a_live_pid_is_not_one"
 why = "load flake seen twice in five fast runs while the skills suite ran beside it: one watcher-thread assertion failed, cause not diagnosed; the test passed eight times straight under a bare CPU load"
 follow_up = "run it under two concurrent xdist suites to catch the traceback, then event-drive the watcher waits; remove this entry in that fix"

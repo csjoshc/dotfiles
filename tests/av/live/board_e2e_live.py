@@ -7,8 +7,9 @@ main and a bare origin made from it with `git clone --bare` (nothing is pushed),
 copy of av/ that runs as the server on free ports with a state directory of its own, so editing a file of the
 copy hands the server over to new code for real. The board's routes are posted exactly as its panel posts them
 (JSON, the shell's Origin, `Sec-Fetch-Site: same-origin`), and what came of each is read from the one
-board's board.json, the tracker, git and the process table. Every wait is bounded and fails with the last state
-and the server log's tail; the server, its agents and the directory are cleaned up whatever happens.
+board's board.json (the board page's chip while the shell does not serve it), the tracker, git and the
+process table. Every wait is bounded and fails with the last state and the server log's tail; the server,
+its agents and the directory are cleaned up whatever happens.
 """
 
 from __future__ import annotations
@@ -17,6 +18,7 @@ import hashlib
 import http.client
 import json
 import os
+import re
 import secrets
 import shutil
 import signal
@@ -44,6 +46,8 @@ LOOK = 0.2  # seconds between two looks at the board
 # What every task is told, so its agent does nothing the test did not ask for.
 DETAILS = ("This task is a test of the board. Do only what each message asks. Run no tool unless a message asks "
            "you to write a file. Never commit, push or open a pull request.")
+# The board page writes each task's state on its chip (board.parts._chip).
+CHIP = re.compile(r'class="orch-mark orch-badge" data-state="([^"]+)"')
 # The board script writes the repo's page file, the one board's file and the token in the copy's own state
 # directory; no server is asked.
 PAGE = """import json, sys
@@ -177,16 +181,29 @@ class Board:
         return json.loads(said)
 
     def state(self, bead: str) -> str:
-        """The task's state as the board's client gets it now: its view (views.task_view) in board.json."""
+        """The task's state as the board's client gets it now: its view (views.task_view) in board.json.
+        While the shell answers board.json 404 the board page's chip is read instead."""
         try:
             c = http.client.HTTPConnection(core.HOST, self.port + 1, timeout=SOON)
             c.request("GET", f"/p/{self.hub_signed}/board.json", headers={
                 "Host": self.hub_host, "Origin": f"http://{self.hub_host}", "Sec-Fetch-Site": "same-origin"})
             answer = c.getresponse()
-            tasks = json.loads(answer.read())["tasks"] if answer.status == 200 else []
+            said = answer.read()
+            if answer.status == 404:
+                return self.chip(bead)
+            tasks = json.loads(said)["tasks"] if answer.status == 200 else []
         except (OSError, ValueError, KeyError):
             return "?"
         return next((t["state"] for t in tasks if t["id"] == bead), "?")
+
+    def chip(self, bead: str) -> str:
+        """The task's state as the board page's chip shows it (board.parts._chip). The shell serves the one
+        board's board.json only from #717 on (routes/board_api.py, wired in routes/shell.py); drop this
+        and the 404 above once that is merged."""
+        html = self.page.read_text() if self.page.exists() else ""
+        at = html.find(f'id="b-{bead}"')
+        found = CHIP.search(html, at) if at >= 0 else None
+        return found[1] if found else "?"
 
     def bead(self, bead: str) -> dict[str, Any]:
         shown = json.loads(self.run(self.project, "bd", "show", bead, "--json"))

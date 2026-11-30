@@ -52,9 +52,12 @@ done
 # A throwaway identity: stash create makes a commit even where the caller has none configured.
 # A sha, not HEAD, so the build and the run read one commit even if HEAD moves in between.
 # test-impact's clone has every file committed, and stash create would read its index: every file name, to it.
+# The refresh first: stash create exits 1 with no output when a file's stat changed but its content did not.
 tree=""
-[[ -n $traced ]] ||
+if [[ -z $traced ]]; then
+  git -C "$repo" update-index -q --refresh >/dev/null
   tree=$(git -C "$repo" -c user.name=container-gate -c user.email=container-gate@localhost stash create) || exit
+fi
 [[ -n $tree ]] || tree=$(git -C "$repo" rev-parse --verify HEAD) || exit
 
 # The build context is only what the Dockerfile copies, not the repo.
