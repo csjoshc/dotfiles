@@ -161,7 +161,7 @@ export function ReplyBox({ state, task }) {
   const kept = text !== "" || said !== "" || busy || (area.current !== null && area.current === document.activeElement);
   if (!offered && !kept) {
     return (
-      <p className="reply-none" id={whyId} role="status">
+      <p className="reply-none" id={whyId}>
         {none}
       </p>
     );
