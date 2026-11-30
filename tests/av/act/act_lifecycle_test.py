@@ -9,9 +9,10 @@ import threading
 from collections.abc import Callable
 from pathlib import Path
 from typing import Any
+from unittest.mock import MagicMock
 
 import pytest
-from act_support import URL, Host, Tracker, git, meta, opened, owners_passkey, shown
+from act_support import URL, Host, Tracker, git, meta, opened, owners_passkey, shown, shown_view
 from avlib import acp, act, board, runs
 
 
@@ -75,8 +76,7 @@ def test_a_failed_start_shows_its_cause_and_try_again_starts_it_again(tracker: T
     # The worktree and the run stay, and the board says why the agent failed.
     assert list(host.worktrees) == [worktree] and meta(tracker, bead)["av_worktree"] == worktree
     assert "av_session" not in meta(tracker, bead) and shown(tracker.project, bead) == "failed"
-    html = board.page_path(tracker.project).read_text()
-    assert "Failed: Sign in to codex in a terminal, then try again." in html
+    assert shown_view(tracker.project, bead)["label"] == "Failed: Sign in to codex in a terminal, then try again."
     assert act.step(tracker.project, "try_again", bead).done
     agent = host.agent(bead)
     assert agent["worktree"] == worktree and agent["texts"][0].startswith(f"Task {bead}: one task")
@@ -381,6 +381,16 @@ def test_a_mac_that_cannot_load_libproc_says_so(monkeypatch: pytest.MonkeyPatch,
     monkeypatch.setattr(act.lifecycle.sys, "platform", "darwin")
     monkeypatch.setattr(act.lifecycle, "_mac_processes", missing)
     assert act.lifecycle._using(tmp_path) == "av could not list the processes that work in it: dlopen(libproc.dylib): no such file"
+
+
+@pytest.mark.pure
+@pytest.mark.parametrize("counts", [[0], [20, -1], [20, 0]])
+def test_a_failed_mac_process_list_never_proves_a_worktree_idle(monkeypatch, tmp_path, counts):
+    lib = MagicMock()
+    lib.proc_listallpids.side_effect = counts + [0]
+    monkeypatch.setattr(act.lifecycle.sys, "platform", "darwin")
+    monkeypatch.setattr(act.lifecycle.ctypes, "CDLL", lambda *args: lib)
+    assert isinstance(act.lifecycle.using(tmp_path), str)
 
 
 def test_a_platform_with_no_process_scan_names_itself(monkeypatch: pytest.MonkeyPatch, tmp_path: Path):

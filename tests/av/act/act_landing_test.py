@@ -446,7 +446,7 @@ def test_a_merge_drops_the_kept_pulls_and_the_board_shows_what_gh_says_now(repo:
 
 def deleted(branch: str) -> list[str]:
     """The push that deletes `branch` on origin, while it is still at the head that merged."""
-    return ["git", "push", f"--force-with-lease=refs/heads/{branch}:{HEAD}", "origin", "--delete", branch]
+    return ["git", "push", f"--force-with-lease=refs/heads/{branch}:{HEAD}", "origin", "--delete", f"refs/heads/{branch}"]
 
 
 def pushed_deletes(host: Host) -> list[list[str]]:

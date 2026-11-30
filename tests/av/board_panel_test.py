@@ -41,6 +41,7 @@ _SAYS = {
     "resume": "with its history",
     "try_again": "the message that failed is kept",
     "merge": "merges the PR",
+    "review": "Starts a reviewer agent",
     "cancel": "keeps the branch",
     "reopen": "back to Stopped",
 }
@@ -66,8 +67,8 @@ def test_each_state_offers_only_its_actions_and_says_what_each_changes():
         "p-failed": [("try_again", True, "Try again"), ("diff", False, "View changes"), ("cancel", False, "Cancel")],
         "p-stopped": stopped,
         # A draft has no Merge: GitHub does not merge one.
-        "p-review": [("merge", True, "Merge"), ("diff", False, "View changes"), ("reply", False, "Reply"), copy, ("cancel", False, "Cancel")],
-        "p-draft": [("diff", False, "View changes"), ("reply", False, "Reply"), ("resume", False, "Resume"), ("cancel", False, "Cancel")],
+        "p-review": [("merge", True, "Merge"), ("diff", False, "View changes"), ("review", False, "Request review"), ("reply", False, "Reply"), copy, ("cancel", False, "Cancel")],
+        "p-draft": [("diff", False, "View changes"), ("review", False, "Request review"), ("reply", False, "Reply"), ("resume", False, "Resume"), ("cancel", False, "Cancel")],
         "p-landed": [],
         "p-closed": [],
         "p-cancelled": [("reopen", True, "Reopen")],
@@ -80,7 +81,7 @@ def test_each_state_offers_only_its_actions_and_says_what_each_changes():
         assert _detail_of(data, bead).count("data-av-ask=") == len(bar), bead
     # The sentence is the button's description to a reader that hears it.
     assert 'data-av-ask="start" data-bead="p-ready" aria-describedby="e-p-ready-start">Start</button><p class="orch-effect" id="e-p-ready-start">' in _detail_of(data, "p-ready")
-    assert board.actions(next(i for i in data["issues"] if i["id"] == "p-review"), data) == ("merge", "diff", "reply", "terminal", "cancel")
+    assert board.actions(next(i for i in data["issues"] if i["id"] == "p-review"), data) == ("merge", "diff", "review", "reply", "terminal", "cancel")
 
 
 def test_a_task_whose_branch_has_an_open_pull_is_in_review(tmp_path: Path, monkeypatch):
@@ -150,18 +151,18 @@ def test_in_review_still_offers_what_the_tasks_agent_needs():
     # Its agent asks a permission after the pull opened: the card and its answers are there, and no Reply talks past it.
     data["agents"] = {"p-1": _asking("git push origin task/p-1")}
     assert board.task_state(task, data) == "in_review"
-    assert board.actions(task, data) == ("allow", "deny", "merge", "diff", "terminal", "cancel")
+    assert board.actions(task, data) == ("allow", "deny", "merge", "diff", "review", "terminal", "cancel")
     detail = _detail_of(data, "p-1")
     assert 'aria-label="Permission request"' in detail and "git push origin task/p-1" in detail
     assert [(action, filled) for action, filled, _, _ in _bar(detail)][:3] == [("allow", True), ("deny", True), ("merge", True)]
     assert '<span class="orch-chip-text">In review, its agent asks a permission</span>' in detail
     # Its agent failed: Try again is there, as on a Failed task, in place of a Reply nothing would read.
     data["agents"] = {"p-1": {"status": "failed", "cause": "the login expired"}}
-    assert board.actions(task, data) == ("merge", "diff", "try_again", "cancel")
+    assert board.actions(task, data) == ("merge", "diff", "review", "try_again", "cancel")
     assert '<span class="orch-chip-text">In review, its agent failed: the login expired</span>' in _detail_of(data, "p-1")
     # An agent that works, or none: as before.
     data["agents"] = {"p-1": {"status": "working"}}
-    assert board.actions(task, data) == ("merge", "diff", "reply", "terminal", "cancel")
+    assert board.actions(task, data) == ("merge", "diff", "review", "reply", "terminal", "cancel")
     assert '<span class="orch-chip-text">In review</span>' in _detail_of(data, "p-1")
 
 
@@ -197,7 +198,7 @@ def test_a_handed_off_task_shows_copy_and_resume():
     assert 'aria-label="Copy attach command"' in button and 'title="Copy attach command"' in button and "<svg" in button
     # In review, it keeps both: the pull's Merge does not take the conversation back.
     data["pulls"] = {"p-1": {"number": 30, "state": "open", "url": _url(30), "branch": "task/p-1"}}
-    assert board.actions(task, data) == ("merge", "diff", "reply", "resume", "terminal", "cancel")
+    assert board.actions(task, data) == ("merge", "diff", "review", "reply", "resume", "terminal", "cancel")
 
 
 def test_copy_attach_command_says_why_it_is_disabled(tmp_path: Path, monkeypatch):

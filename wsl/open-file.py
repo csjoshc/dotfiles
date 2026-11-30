@@ -7,10 +7,15 @@ import sys
 from pathlib import Path
 from urllib.parse import quote
 
+# Run through a ~/.local/bin link and loaded by runpy elsewhere: find windows_interop beside this file.
+if (_here := str(Path(__file__).resolve().parent)) not in sys.path:
+    sys.path.insert(0, _here)
+import windows_interop  # noqa: E402
+
 
 def local_path(value, cwd):
     if re.match(r'^[A-Za-z]:[\\/]', value) or value.startswith('\\\\'):
-        value = subprocess.check_output(['wslpath', '-u', value], text=True).strip()
+        value = windows_interop.linux_path(value)
     path = Path(value).expanduser()
     return (path if path.is_absolute() else Path(cwd) / path).resolve()
 
