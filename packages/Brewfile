@@ -53,7 +53,7 @@ brew "bun"
 tap "anomalyco/tap"
 brew "anomalyco/tap/opencode-v2"
 
-# WezTerm (wezterm@nightly) is opt-in on Mac: ./bootstrap.sh --wezterm. OMP is not a cask; bootstrap.sh installs it.
+# WezTerm (wezterm@nightly) is opt-in on Mac: dt setup --wezterm. OMP is not a cask; bootstrap.sh installs it.
 cask "font-jetbrains-mono-nerd-font"
 cask "iterm2"
 cask "obsidian"
