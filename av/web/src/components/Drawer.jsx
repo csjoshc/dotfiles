@@ -39,6 +39,11 @@ const FIELDS = [
   ["Session", "session"],
 ];
 
+// The fields that say where and when the task runs rather than what it is: folded under More.
+const PLUMBING = ["worktree", "created", "session"];
+// What a draft pull request's badge says when pointed at: why the task offers no Merge.
+const DRAFT = "The pull request is a draft: GitHub merges no draft, so Merge is offered once it is marked ready for review.";
+
 // `2026-11-20T19:04:55Z` reads `2026-11-20 19:04`.
 const stamp = (value) => String(value).replace("T", " ").slice(0, 16);
 // How long "Copied" stays in the place of a path.
@@ -238,6 +243,8 @@ export function Drawer({ state, dispatch, tasks, now }) {
                 <button type="button" className="drawer-link" data-uid={other} onClick={() => dispatch(openDrawer(other))}>
                   {view?.id ?? other}
                 </button>
+                {/* Every one is named; one that is over blocks nothing, and says so. */}
+                {view?.column === "done" && <span className="drawer-note">{` (${view.label})`}</span>}
               </span>
             );
           })}
@@ -245,11 +252,33 @@ export function Drawer({ state, dispatch, tasks, now }) {
       </>
     );
 
+  // The detail's fields that have a value, and of them the plumbing the More fold keeps: a Harness
+  // the Agent line already names is one.
+  const shown = (data ? FIELDS : []).flatMap(([name, key, isStamp]) => {
+    const value = data.fields?.[key];
+    const text = Array.isArray(value) ? value.join(", ") : value;
+    return text == null || text === "" ? [] : [{ name, key, isStamp, text: String(text) }];
+  });
+  const repeats = (field) => field.key === "harness" && Boolean(task?.agent?.label?.startsWith(field.text));
+  const folded = (field) => PLUMBING.includes(field.key) || repeats(field);
+  const more = shown.filter(folded);
+  const fields = (inMore) =>
+    shown
+      .filter((field) => folded(field) === inMore)
+      .map(({ name, key, isStamp, text }) => (
+        <div key={key} className="drawer-field">
+          <dt>{name}</dt>
+          <dd>{key === "worktree" ? <PathText id={`${root}-worktree`} path={text} /> : isStamp ? stamp(text) : text}</dd>
+        </div>
+      ));
+
   const repoName = state.repos.find((repo) => repo.key === task?.repo)?.name ?? task?.repo;
   // The epic's own task in the task's repo, which its name opens, when the board holds one.
   const lane = task?.epic && state.epics.find((each) => each.key === task.epic);
   const epic = lane && { title: lane.title, uid: lane.uids?.[lane.repos.indexOf(task.repo)] ?? lane.uids?.[0] };
   const part = { state, dispatch, task };
+  // The view says a draft by its pull's state (views._pull, pulls._state).
+  const draft = task?.pr?.state === "draft";
 
   if (!task) {
     // Before the board has loaded there is nothing to say of the address's task; after it has, a
@@ -308,6 +337,11 @@ export function Drawer({ state, dispatch, tasks, now }) {
           <span className="drawer-chip" data-state={task.state}>
             {task.label}
           </span>
+          {draft && (
+            <span id={`${root}-draft`} className="drawer-draft" title={DRAFT}>
+              Draft PR
+            </span>
+          )}
           <span className="drawer-space" />
           <button type="button" id={`${root}-close`} className="drawer-close" aria-label="Close" title="Close (Esc)" onClick={close}>
             ×
@@ -405,26 +439,24 @@ export function Drawer({ state, dispatch, tasks, now }) {
               <dt>Pull request</dt>
               <dd>
                 <a href={task.pr.url}>#{task.pr.number}</a>
+                {draft && (
+                  <span className="drawer-draft" title={DRAFT}>
+                    Draft
+                  </span>
+                )}
               </dd>
             </>
           )}
           {relatedTo(task.needs, "Needs")}
           {relatedTo(task.dependents, "Blocks")}
-          {data &&
-            FIELDS.map(([name, key, isStamp]) => {
-              const value = data.fields?.[key];
-              const text = Array.isArray(value) ? value.join(", ") : value;
-              return (
-                text != null &&
-                text !== "" && (
-                  <div key={key} className="drawer-field">
-                    <dt>{name}</dt>
-                    <dd>{key === "worktree" ? <PathText id={`${root}-worktree`} path={String(text)} /> : isStamp ? stamp(text) : text}</dd>
-                  </div>
-                )
-              );
-            })}
+          {fields(false)}
         </dl>
+        {more.length > 0 && (
+          <details id={`${root}-more`} className="drawer-more">
+            <summary>More</summary>
+            <dl className="drawer-fields">{fields(true)}</dl>
+          </details>
+        )}
       </section>
       <section id={`${root}-activity`} className="drawer-part">
         <h3 className="drawer-name">Activity</h3>

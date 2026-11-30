@@ -378,7 +378,8 @@ def test_arrows_stop_at_the_ends(board_at):
 
 def test_arrows_in_a_text_field_move_no_task(board_at):
     page, seed = board_at()
-    view = _view(seed, "ready")
+    # A Working task: its drawer has a reply box to type in (a Ready one takes no reply, and draws none).
+    view = _view(seed, "working")
     page("click", f"#card-{view['short']}")
     root = _drawer(page, view)
     page("focus", f"#{root}-reply textarea")

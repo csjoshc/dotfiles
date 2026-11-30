@@ -216,12 +216,22 @@ def label(i: dict, data: dict, name: str) -> str:
     return _STATES[name]
 
 
+def waiting_on(i: dict, data: dict) -> str:
+    """What a waiting task waits on: its first live blocker by its whole id, and "+N" for the others;
+    "" for a task nothing live blocks. Never the id cut after the shared prefix: "north-2" read "2"
+    is a count to whoever reads it."""
+    needs = data["blocked"].get(i["id"]) or []
+    if not needs:
+        return ""
+    return f"Waiting on {needs[0]}" + (f" +{len(needs) - 1}" if len(needs) > 1 else "")
+
+
 def _builtin_label(i: dict, data: dict, name: str) -> str:
     """The built-in label rules, or "" when none speaks: `label` asks `LABELS` then."""
     agent = data["agents"].get(i["id"]) or {}
     if name == "waiting":
-        if needs := data["blocked"].get(i["id"]):
-            return "Waiting on " + ", ".join(n.removeprefix(data["prefix"]) for n in needs)
+        if said := waiting_on(i, data):
+            return said
         until = (i.get("defer_until") or "")[:10]
         return f"Waiting, deferred until {until}" if until else "Waiting, deferred"
     if name == "held":
