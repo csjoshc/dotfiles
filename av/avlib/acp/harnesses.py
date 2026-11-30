@@ -58,8 +58,9 @@ class Harness:
     # ACP server would pick another. None, or none offered, leaves the agent's own pick.
     models: Callable[[], list[str]] | None = None
     # The words of the terminal command that continue a session in the harness's own TUI, in the session's
-    # worktree, the word `{session}` standing for its id. None where no command is shown to open the same
-    # conversation: Copy attach command is then disabled and says so.
+    # worktree, the word `{session}` standing for its id and `{prompt}` where a first prompt goes when the
+    # hand-off carries one. None where no command is shown to open the same conversation: Copy attach
+    # command is then disabled and says so.
     resume: tuple[str, ...] | None = None
     trusts: bool = False  # whether the board asks before a start (Codex's folder trust)
     # Whether tests/live.sh tests/av/live has shown the user's merge gate refusing a merge inside an ACP
@@ -136,7 +137,7 @@ HARNESSES = {
         # Gate shown in these modes (tests/live.sh logs): codex and devin (live-20261118-202614), g-claude
         # (live-20261118-213025), g-opencode and g-omp (live-20261118-214442; omp offers only "default").
         Harness("codex", "codex", adapter="codex-acp", binary_env="CODEX_PATH", trusts=True, mode="agent-full-access", gate=True,
-                resume=("codex", "resume", "{session}")),
+                resume=("codex", "resume", "{session}", "{prompt}")),
         # `--process-model in-process` keeps the agent in the process av owns, so Stop ends it; the
         # default daemon would outlive it. Never `--cloud`: a cloud box cannot see the worktree.
         Harness("devin", "devin", ("acp", "--process-model", "in-process"), mode="bypass", gate=True),
