@@ -1,5 +1,4 @@
 """Media subprocess contracts, without opening a desktop app or touching a live mux."""
-import base64
 import importlib.util
 import os
 import runpy
@@ -164,40 +163,25 @@ def test_invalid_image_never_launches(platform, target, tmp_path, monkeypatch, l
 
 
 @pytest.mark.parametrize('name', ['open-image', 'open-url'])
-def test_wsl_keeps_encoded_powershell_bridge(name, tmp_path, monkeypatch, launch):
+def test_wsl_hands_media_to_the_windows_adapter(name, tmp_path, monkeypatch, launch):
+    # The launch fixture fails any wslpath or powershell.exe call made around the adapter.
     helper = load_helper(name)
     monkeypatch.setattr(helper.sys, 'platform', 'linux')
-    native_helper = r'C:\dotfiles\wsl\media.ps1'
+    opened = Mock()
+    monkeypatch.setattr(helper.windows_interop, 'open_media', opened)
     target = "https://example.com/漢字?q=a'b‘quoted’&literal=$();#section"
-    outputs = [native_helper + '\n']
     if name == 'open-image':
         image = tmp_path / "漢字 'quote’.png"
         image.write_bytes(b'image fixture')
-        target = str(image)
-        outputs.insert(0, r'C:\images\漢字 quote.png' + '\n')
-    convert = Mock(side_effect=outputs)
-    monkeypatch.setattr(helper.subprocess, 'check_output', convert)
-
-    if name == 'open-image':
-        helper.open_image(target, str(tmp_path))
+        converted = Mock(return_value=r'C:\images\漢字 quote.png')
+        monkeypatch.setattr(helper.windows_interop, 'windows_path', converted)
+        helper.open_image(str(image), str(tmp_path))
+        converted.assert_called_once_with(image)
+        opened.assert_called_once_with('Open-BootstrapImage', 'LiteralPath', r'C:\images\漢字 quote.png')
     else:
         helper.open_url(target)
-
-    command = launch.call_args.args[0]
-    assert command[:6] == ['powershell.exe', '-NoProfile', '-NonInteractive',
-                          '-ExecutionPolicy', 'Bypass', '-EncodedCommand']
-    script = base64.b64decode(command[6]).decode('utf-16le')
-    verb = 'Open-BootstrapImage -LiteralPath' if name == 'open-image' else 'Open-BootstrapUrl -Url'
-    assert verb in script
-    assert base64.b64encode(native_helper.encode()).decode() in script
-    expected_target = r'C:\images\漢字 quote.png' if name == 'open-image' else target
-    assert base64.b64encode(expected_target.encode()).decode() in script
-    expected_paths = [str(ROOT / 'wsl/media.ps1')]
-    if name == 'open-image':
-        expected_paths.insert(0, target)
-    assert [call.args[0] for call in convert.call_args_list] == [
-        ['wslpath', '-w', path] for path in expected_paths]
-    assert launch.call_args.kwargs == {'check': True, 'timeout': 15}
+        opened.assert_called_once_with('Open-BootstrapUrl', 'Url', target)
+    launch.assert_not_called()
 
 
 def test_mac_native_failure_propagates(monkeypatch, launch):

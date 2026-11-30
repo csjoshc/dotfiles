@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # shellcheck disable=SC2034 # suite files under tests/suites read and set the shared variables
-# Entry point for every test in this repo. Six suites, in order:
+# Entry point for every test in this repo. Seven suites, in order:
 #   bootstrap  dt lint, then one pytest run (pyproject testpaths): bootstrap.sh,
 #              utils/lib/, harness/ and the shared config, against throwaway homes. No terminal emulator
 #              involved; they need bash, git, python3, jq and uv (skipped as missing without uv).
@@ -11,16 +11,17 @@
 #   windows    windows/tests/run.ps1: the PowerShell contracts that do not need native Windows.
 #   skills     every tracked skills/**/test_*.py (merge gate, skillsmith, sync, tdd, reviews) via uv,
 #              under xdist, in test repos that read no caller git config (the root conftest.py).
+#   adapters   skills/hooks/adapters/test.sh: the OMP and OpenCode adapter .test.ts files, on omp and opencode.
 # wsl and windows run natively on Linux and elsewhere in a throwaway Ubuntu container
 # (tests/container/run.sh), which needs a running Docker engine. The native-only Windows tests
 # (skipped off Windows with a reason) run on Windows by hand.
-# Usage: tests/run.sh [--strict] [--fast] [--bootstrap | --iterm2 | --wezterm | --wsl | --windows | --skills]
+# Usage: tests/run.sh [--strict] [--fast] [--bootstrap | --iterm2 | --wezterm | --wsl | --windows | --skills | --adapters]
 # Suites run at the same time, each one's output held and printed in the order above, so a run takes as long
 # as its slowest suite instead of the sum. A pytest suite gets a private --basetemp: two pytest runs on one
 # basetemp delete each other's temp dirs.
 # --fast is the edit-loop gate: every suite, without the e2e and slow tiers (pytest `-m "not e2e and not slow"`,
-# and the real-mux and real-tmux sections of the wezterm suite), and without the wsl and windows suites
-# (neither has a fast tier, on Linux too) or wezterm's WSL bridge section, so it starts no container.
+# and the real-mux and real-tmux sections of the wezterm suite), and without the wsl, windows and adapters suites
+# (none has a fast tier, on Linux too) or wezterm's WSL bridge section, so it starts no container.
 # The target is 30 s on a quiet machine; nothing enforces it. When it drifts, `--durations=30` on the
 # pytest runs names the tests to tier: one over 1 s that starts processes is `slow`.
 # The push gate (utils/tools/push_gate.py) takes a --fast log for a commit with a stale test-impact unit.
@@ -28,7 +29,7 @@
 # of this script; the edit loop is `uv run pytest -q -p no:xdist <file>`.
 # Each suite ends with one line: `pass <suite>`, `fail <suite>` or `skip <suite>: <why>`, then its
 # wall time in whole seconds (`pass bootstrap 312s`). A skip is `unsupported` (this OS cannot run
-# it), `left out under --fast` (the wsl and windows suites) or `missing: <prerequisite>`; --strict fails on
+# it), `left out under --fast` (the wsl, windows and adapters suites) or `missing: <prerequisite>`; --strict fails on
 # `missing` so a run cannot go green by not running, which makes a Docker engine a --strict
 # prerequisite off Linux.
 # Installed-agent tests (wsl/tests/*_live.py) are not part of this run; tests/live.sh runs them
@@ -39,11 +40,11 @@ repo=$(dirname "$here")
 . "$here/host_env.sh"
 . "$here/failure_names.sh"
 # Each suite is tests/suites/<name>.sh defining run_<name>; a new file needs no edit here.
-suites=(bootstrap iterm2 wezterm wsl windows skills)
+suites=(bootstrap iterm2 wezterm wsl windows skills adapters)
 # shellcheck disable=SC1090 # the suite files, by glob
 for f in "$here"/suites/*.sh; do . "$f"; done
 strict=0 fast=0
-usage() { echo "usage: tests/run.sh [--strict] [--fast] [--bootstrap | --iterm2 | --wezterm | --wsl | --windows | --skills]" >&2; exit 2; }
+usage() { echo "usage: tests/run.sh [--strict] [--fast] [--bootstrap | --iterm2 | --wezterm | --wsl | --windows | --skills | --adapters]" >&2; exit 2; }
 for arg in "$@"; do
   case $arg in
     --fast) fast=1 ;;
@@ -63,7 +64,7 @@ export PYTEST_XDIST_AUTO_NUM_WORKERS=${PYTEST_XDIST_AUTO_NUM_WORKERS:-8}
 no_slow=$fast
 ((no_slow)) && not_e2e=(-m "not e2e and not slow")
 if ((no_slow)); then
-  echo "left out: e2e and slow tests (--fast), and the wsl and windows suites; tests/run.sh without it runs them"
+  echo "left out: e2e and slow tests (--fast), and the wsl, windows and adapters suites; tests/run.sh without it runs them"
 fi
 export TESTS_FAST=$no_slow  # the shell-driven suites read this
 

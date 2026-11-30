@@ -8,6 +8,6 @@ run_wezterm() {
   WEZTERM_TEST_STRICT=$strict "$repo/wezterm/tests/run.sh" || status=1
   # The rest passed, but a Mac without the app still cannot run the app sections: strict fails it.
   if [[ $status -eq 0 && $(uname -s) == Darwin && ! -x ${WEZTERM_BIN:-/Applications/WezTerm.app/Contents/MacOS/wezterm} ]]; then
-    report wezterm skip "missing: WezTerm.app (./bootstrap.sh --wezterm)"
+    report wezterm skip "missing: WezTerm.app (dt setup --wezterm)"
   fi
 }
