@@ -69,7 +69,7 @@ def run_probe() -> None:
         env = isolated_env(root, "omp")
         env["PWD"] = str(repo)
         cmd = ["omp", "--mode", "json", "--no-session", "--no-skills", "--no-rules", "--no-lsp", "--no-title",
-               "--no-context-files", "--auto-approve", "--tools", "bash", "--extension", str(extension),
+               "--auto-approve", "--tools", "bash", "--extension", str(extension),
                "--model", provider + "/fixture", "--cwd", str(repo), "-p", "offline probe"]
         run = run_cli("OMP", cmd, env, repo)
         results: dict[str, dict[str, Any]] = {}
