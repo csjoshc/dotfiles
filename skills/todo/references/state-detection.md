@@ -26,10 +26,10 @@ For a named plan, read `ledger.md`, `PRD.md` and `coverage-audit.md` from its DA
 This drive's tickets are the ones its DAG lists, matched by the path the DAG gives, else by ticket id.
 A ticket file outside the DAG belongs to another drive: never resume, build or count it.
 `Worktree`, `Builder-Result` and the other ticket fields the orchestrator writes are defined in [TICKET_CONTRACT.md](../../shared/TICKET_CONTRACT.md#fields-the-orchestrator-writes).
-Every dispatched ticket has its own `Worktree`, so its TOQ is always under that worktree, never the primary checkout's.
+Every dispatched ticket but a spike has its own `Worktree`, so its TOQ is always under that worktree, never the primary checkout's; a spike writes no TOQ.
 Run `python3 ~/dotfiles/skills/todo/scripts/todo.py status <dag>` for this drive's ticket fields and derived states.
 Give the primary checkout's DAG path; the helper resolves its repository from that path, regardless of the caller's worktree.
-It reads only the DAG's ticket set, prints the feature identity checks, and changes nothing.
+It reads only the DAG's ticket set and prints the feature identity checks; `status` may create, close, reopen and retitle beads, and writes no field of a ticket but `Bead`.
 Its `Next:` output gives the command or halt reason; follow the drive loop rather than reconstructing ticket state by hand.
 Do not read whole ticket bodies in the orchestrator.
 
@@ -62,10 +62,10 @@ The helper accepts scalar frontmatter, inline dependency lists and indented list
 
 ## Stage inference
 
-For ticket state, run `todo.py status <dag>` and use the [State to action table](auto-driver.md#state--action).
+Use the [State → action table](auto-driver.md#state--action) on the states `todo.py status <dag>` prints.
 Handle in-flight work, pending landing and ready gates before selecting another implementation wave.
 An in-flight ticket may resume only after the harness reports its builder returned or gone, not because a log is quiet.
-A session that did not dispatch that builder asks whether the earlier session is still running before using `dispatch --gone`.
+A session that did not dispatch a builder asks whether the earlier session is still running first.
 A resume brief handles missing or stale TOQs; the orchestrator does not infer their state from file times.
 Unknown stages, missing identity or required evidence halt with the helper's diagnosis.
 
@@ -81,7 +81,7 @@ Before the build, the artifact map selects the planning stage:
 - **audit findings** — `coverage-audit.md` has GAP/INVERTED → fix or ask
 - **dag-done** — DAG present, no tickets → spec
 
-When `status` reports every implementation and gate complete, apply the drive loop's aggregate scope checkpoint, then deliver the requested endpoint.
+When `status` reports every implementation and gate complete or cancelled, apply the drive loop's aggregate scope checkpoint, then deliver the requested endpoint.
 
 ticket-review is optional. Missing critic output is not a stage.
 
