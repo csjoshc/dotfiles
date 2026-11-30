@@ -1,7 +1,7 @@
 """Page templates: the shell, av's own page. It holds the panel, the comment box and the
 stylesheet, beside a markdown doc's rendered text or the frame an HTML page runs in.
 Nothing of an HTML page's markup is in the shell: the page is on another origin, in the frame.
-Colors come from theme/palette.json (repo rule); mocha for dark, latte under
+Colors come from theme/palette.json (repo rule); Tokyo Night's Night for dark, Day under
 prefers-color-scheme: light.
 
 The client that drives the panel is av/client/shell.js. A page loads it from
@@ -22,32 +22,74 @@ _REPO = Path(__file__).resolve().parents[2]
 
 
 def _palette() -> tuple[dict[str, str], dict[str, str]]:
-    """Mocha and latte, from the one file that holds them. No colours are kept here for a file that
-    cannot be read: a second palette is one that drifts."""
+    """Tokyo Night's Night and Day, from the one file that holds them. No colours are kept here for a
+    file that cannot be read: a second palette is one that drifts."""
     data = json.loads((_REPO / "theme" / "palette.json").read_text())
-    return data["catppuccin_mocha"], data["catppuccin_latte"]
+    return data["tokyo_night"], data["tokyo_night_day"]
+
+
+# The names pages read before Tokyo Night, each with the palette role it shows now.
+_NAMED_BEFORE = {"bg2": "bg_sunk", "s0": "line", "s1": "line_strong", "dim": "fg_soft", "accent": "blue",
+                 "hi": "magenta", "ok": "green", "err": "red", "warn": "yellow"}
+# A task's state (board.task_state) and the variable that colours it, read as `--st-<state>`. The
+# states nobody acts on share the faintest: waiting, held outside the board, cancelled.
+_STATE_COLOURS = {"ready": "blue", "starting": "cyan", "waiting": "faint", "held": "faint", "working": "teal",
+                  "needs_you": "orange", "failed": "red", "stopped": "yellow", "in_review": "magenta",
+                  "done": "green", "cancelled": "faint"}
+
+
+# The palette's colour for each ink a note's drawing may name (riddle/drawing.py), by the role
+# closest to the ink's name: the roles behind the shell's own variables (`colour_variables`).
+_INKS = {
+    "ink": "fg",  # the text colour, the pages' --fg
+    "graphite": "fg_soft",  # a dimmer text, the pages' --dim
+    "faint": "faint",  # fainter than either text, the pages' --faint
+    "rule": "line_strong",  # the line of a doc's tables and rules, the pages' --s1
+    "wash": "line",  # the surface under a doc's code, the pages' --s0
+}
+
+
+def inks(theme: str) -> dict[str, str]:
+    """The five inks of a drawing as #rrggbb, in the palette's colours for `theme`: Night for
+    "dark" and Day for "light", as the pages are. A drawing is served as an image, which reads no variable of the
+    page, so its colours are written into it. No other theme has inks: a KeyError."""
+    dark, light = _palette()
+    palette = {"dark": dark, "light": light}[theme]
+    return {ink: palette[role] for ink, role in _INKS.items()}
 
 
 def colour_variables(scope: str = ":root") -> str:
     """The palette as CSS variables, dark and light: the one place a page av writes gets its colours.
     The shell's stylesheet starts with it, and so does a page av writes for a frame (diff.py), where
     no stylesheet of the shell reaches. `scope` is the selector they are set on: a page's root, or
-    the host of a shadow tree, whose variables stay out of the page around it."""
-    d, l = _palette()
+    the host of a shadow tree, whose variables stay out of the page around it.
+    Each role of the palette is a variable under its own name (`bg_sunk` is `--bg-sunk`)."""
+    night, day = _palette()
     # `data-av-theme` on the scope is the theme the user chose with the panel's toggle, the same for
     # every page (the server holds it); without it the system's setting decides. A shadow host takes
     # a condition as an argument.
     on = (lambda cond: f":host({cond})") if scope == ":host" else (lambda cond: f"{scope}{cond}")
-    light = f"""--bg: {l["base"]}; --bg2: {l["mantle"]}; --s0: {l["surface0"]}; --s1: {l["surface1"]};
-    --fg: {l["text"]}; --dim: {l["subtext0"]}; --accent: {l["blue"]}; --hi: {l["mauve"]};
-    --ok: {l["green"]}; --err: {l["red"]}; --warn: {l["yellow"]};
-    /* A button label on latte blue is 4.3:1 at best; the text colour as the fill is 7:1. */
+
+    def colours(theme: dict[str, str]) -> str:
+        own = {role.replace("_", "-"): colour for role, colour in theme.items() if not role.startswith("_")}
+        before = {name: theme[role] for name, role in _NAMED_BEFORE.items()}
+        return " ".join(f"--{name}: {colour};" for name, colour in (own | before).items())
+
+    # A state names a variable, not a colour, so the one rule holds in both themes.
+    states = " ".join(f"--st-{state}: var(--{colour});" for state, colour in _STATE_COLOURS.items())
+    # How secondary text is told from body text: in Night by its paler colour, and in Day by a
+    # lighter weight and a smaller size, since Day's quiet colours sit at the body's own contrast
+    # (theme/palette.json holds each at AA). Night's scale is 1 and its quiet weight the body's,
+    # so every page in dark draws as it did.
+    light = f"""{colours(day)}
+    --text-weight: 400; --quiet-weight: 300; --quiet-scale: 0.9; --strong-weight: 600;
+    /* A button label is 5:1 on Day's blue and on its text colour alike; the fill stays the text colour. */
     --btn: var(--fg); color-scheme: light;"""
     return f"""
 {scope} {{
-  --bg: {d["base"]}; --bg2: {d["mantle"]}; --s0: {d["surface0"]}; --s1: {d["surface1"]};
-  --fg: {d["text"]}; --dim: {d["subtext0"]}; --accent: {d["blue"]}; --hi: {d["mauve"]};
-  --ok: {d["green"]}; --err: {d["red"]}; --warn: {d["yellow"]};
+  {colours(night)}
+  {states}
+  --text-weight: 400; --quiet-weight: var(--text-weight); --quiet-scale: 1; --strong-weight: 600;
   --btn: var(--accent); --on-btn: var(--bg); color-scheme: dark;
 }}
 @media (prefers-color-scheme: light) {{
@@ -89,8 +131,8 @@ SCALE = {
     "line-tight": "1.3", "line-body": "1.45",
 }
 
-# The ink of labels, times and a line of status: the palette's dim is 4.1:1 on the panel in light,
-# and 5:1 mixed with the text.
+# The ink of labels, times and a line of status: the palette's dim mixed with the text, 4.6:1 on the
+# panel in light.
 _QUIET_INK = "color-mix(in srgb, var(--dim) 55%, var(--fg))"
 
 
@@ -198,8 +240,7 @@ def _css() -> str:
 /* The mark is where a press leads: a sun while the page is dark, a moon while it is light. */
 #av-theme .av-moon, :root[data-av-shown="light"] #av-theme .av-sun {{ display: none; }}
 :root[data-av-shown="light"] #av-theme .av-moon {{ display: block; }}
-/* Connected is a dot before the words: the palette's green is under 3:1 as text
-   on the panel in light. */
+/* Connected is a dot before the words. */
 #av-status {{ flex: 1; min-width: 0; padding: 0 6px; font-size: 12px; line-height: 1.35; color: var(--ink2); }}
 #av-status.av-on::before {{ content: ""; display: inline-block; width: 6px; height: 6px; margin-right: 6px;
   border-radius: 50%; background: var(--ok); vertical-align: 1px; }}
@@ -453,7 +494,8 @@ def doc_page(title: str, body_html: str, signed_id: str, chat: bool = True, them
 
 
 def framed_page(
-    title: str, address: str, signed_id: str, chat: bool = True, app: bool = False, steps: dict | None = None, theme: str = ""
+    title: str, address: str, signed_id: str, chat: bool = True, app: bool = False, steps: dict | None = None, theme: str = "",
+    joined: bool = False,
 ) -> str:
     """The shell of an HTML page or an app, with it in one frame. `address` is the page on the content port.
     It is in data-src, not src: the client starts the load once it listens, so it misses nothing the
@@ -465,6 +507,8 @@ def framed_page(
         f'<iframe class="av-frame" title="{escape(title)}" sandbox="{_SANDBOX}" referrerpolicy="no-referrer" '
         f'data-src="{escape(address)}"{" data-app" if app else ""}{" data-board" if steps else ""}></iframe>'
     )
+    if joined:
+        frame = f'<nav><a href="/p/{escape(signed_id)}/joined/">Open joined board</a></nav>' + frame
     return _shell(title, frame, signed_id, chat, steps, theme)
 
 
