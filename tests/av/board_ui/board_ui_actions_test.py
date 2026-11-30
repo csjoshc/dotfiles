@@ -317,6 +317,11 @@ def test_a_double_press_posts_once(board_at, posts):
     wait_for(lambda: posts.made("/act"), "the press to reach the server")
     # And the card's hover button, the same way.
     _dispatch(page, {"type": "closeDrawer"})
+    # The closed drawer hands its focus back to the first card, whose summary opens under it and
+    # over the card below: Esc closes that summary first, as a pointer moving off it would.
+    wait_for(lambda: _in_page(page, f"summary-{first['short']}"), "the first card's summary")
+    page("press", "Escape")
+    wait_for(lambda: not _in_page(page, f"summary-{first['short']}"), "the first card's summary to close")
     page("hover", f"#card-{second['short']}")
     hover = f"card-{second['short']}-action-start"
     wait_for(lambda: _in_page(page, hover), "the card's Start")

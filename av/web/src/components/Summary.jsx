@@ -1,4 +1,5 @@
-// A card's summary, drawn in the card's popover: the full id, the state's label, the agent's label
+// A card's summary, drawn in the card's popover under the card and as wide as it, so it never covers
+// the next column: the full id, the state's label, the whole title the card cuts, the agent's label
 // and its activity line, the first lines of the task's summary, and the button of its primary
 // action. Clicks are stopped at the popup: a press inside is no click on the card, or a press on the
 // button would select and open the task too.
@@ -48,7 +49,7 @@ export function Summary({ task, close }) {
   const buttonId = `card-${task.short}-action-${task.primary}`;
   return (
     <Popover.Portal>
-      <Popover.Positioner side="right" align="start" sideOffset={8} collisionPadding={8}>
+      <Popover.Positioner side="bottom" align="start" sideOffset={4} collisionPadding={8}>
         <Popover.Popup
           id={`summary-${task.short}`}
           className="card-summary"
@@ -81,6 +82,7 @@ export function Summary({ task, close }) {
               {task.label}
             </span>
           </header>
+          <p className="summary-title">{task.title}</p>
           {task.agent && <p className="summary-agent">{task.agent.label}</p>}
           {task.line && <p className="summary-line">{task.line}</p>}
           {task.summary && <p className="summary-text">{task.summary}</p>}

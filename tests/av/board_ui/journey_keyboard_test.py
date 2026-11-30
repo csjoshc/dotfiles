@@ -327,8 +327,6 @@ def test_tooltips_show_on_focus(board_at, seeded):
     # A tool's tip.
     theme_tip = "document.querySelector('.tool-tip')?.checkVisibility() === true"
     tip_shows("header-theme", theme_tip)
-    # A column's (i) tip.
-    tip_shows("col-todo-info", "document.getElementById('col-todo-tip')?.checkVisibility() === true")
 
     # An action button's tip, with the drawer open: Esc hides the tip and nothing else.
     view = _view(seed.task("ready"))

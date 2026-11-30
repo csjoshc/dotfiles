@@ -1,11 +1,12 @@
 // The Board view: five state columns of the tasks the filter leaves, split into epic lanes when the
 // grouping asks, with the loose lane last and always drawn, a quick-add at the top of each lane's To do, a
-// selection bar while a task is selected, and a no-match line when the filter leaves nothing.
+// selection bar while the selected task has prerequisites or dependents, a welcome line on a board
+// with no task yet, and a no-match line when the filter leaves nothing.
 import { useLayoutEffect, useMemo, useRef, useState } from "react";
 import * as api from "../api.js";
 import { NONE, lanes, related } from "../state/selectors.js";
 import { select, taskOf } from "../state/store.js";
-import { Lane } from "./Lane.jsx";
+import { ColumnHeads, Lane } from "./Lane.jsx";
 import "./BoardView.css";
 
 const EMPTY_CHAIN = { needs: new Set(), dependents: new Set() };
@@ -94,16 +95,27 @@ export function BoardView({ state, dispatch, tasks, now }) {
     return found;
   }, [group, tasks, epics, all]);
   const selectedTask = selected ? taskOf(state, selected) : null;
+  // A selection sets its chain apart only when it has one: then the bar counts it and the rest dims.
+  const relating = Boolean(selectedTask) && linked.size > 0;
+  const grouped = group === "epic";
+  // A board with no epic draws its one lane with no head: "No epic" would name what no task has.
+  const headless = grouped && rows.length === 1 && rows[0].key === NONE;
 
   return (
     <div
-      className={`board-canvas${selected ? " selecting" : ""}`}
+      className={`board-canvas${relating ? " selecting" : ""}`}
       ref={canvas}
       onKeyDown={(event) => {
         // Esc removes the selection, as Clear does; the drawer stays open.
         if (event.key === "Escape" && selected) dispatch(select(null));
       }}
     >
+      {all.length === 0 && (
+        <p id="board-welcome" className="board-welcome">
+          Tasks you start here run a coding agent in its own worktree. Add one to begin.
+        </p>
+      )}
+      {grouped && <ColumnHeads tasks={rows.flatMap((lane) => lane.tasks)} now={now} rules={rules} />}
       {rows.map((lane) => {
         const entry = entries.get(lane.key);
         // The repo filter's bead of the epic when it has one there, else the first of its uids.
@@ -132,7 +144,8 @@ export function BoardView({ state, dispatch, tasks, now }) {
           <Lane
             key={lane.key || "flat"}
             lane={lane}
-            grouped={group === "epic"}
+            grouped={grouped}
+            headless={headless}
             entry={entry}
             epicUid={epicUid}
             epicShort={epicShort}
@@ -143,6 +156,7 @@ export function BoardView({ state, dispatch, tasks, now }) {
             chain={chain}
             linked={linked}
             selected={selected}
+            relating={relating}
             scrollParent={scrollParent}
             quickAdd={quickAdd}
           />
@@ -153,7 +167,7 @@ export function BoardView({ state, dispatch, tasks, now }) {
           No task matches the filter.
         </p>
       )}
-      {selectedTask && <SelectionBar task={selectedTask} chain={chain} dispatch={dispatch} />}
+      {relating && <SelectionBar task={selectedTask} chain={chain} dispatch={dispatch} />}
     </div>
   );
 }
