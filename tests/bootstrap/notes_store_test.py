@@ -1,5 +1,6 @@
 """Contract for the notes-store link check agents run before using the store."""
 import os
+import shutil
 import subprocess
 import tempfile
 import unittest
@@ -175,7 +176,7 @@ class NotesStoreCheckTests(unittest.TestCase):
     def test_a_worktree_whose_primary_is_gone_says_so(self):
         worktree = self.linked_worktree()
         (worktree / "sub").mkdir()
-        subprocess.run(["rm", "-rf", str(self.checkout)], check=True)
+        shutil.rmtree(self.checkout)
         for cwd in (worktree, worktree / "sub"):
             with self.subTest(cwd=cwd.relative_to(self.base)):
                 result = self.run_check(cwd=cwd)

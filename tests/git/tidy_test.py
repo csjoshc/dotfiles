@@ -216,6 +216,14 @@ def test_a_seeded_notes_file_is_not_a_notes_copy(tmp_path):
     assert tidy.durable_entries(str(tmp_path)) == ()
 
 
+def test_a_file_at_another_folder_entry_is_still_held(tmp_path):
+    # Only the seeded notes file is exempt; a regular file named handoff, plan or tickets is state.
+    (tmp_path / ".agent-local").mkdir()
+    for name in ("handoff", "plan", "tickets"):
+        (tmp_path / ".agent-local" / name).write_text("state")
+    assert tidy.durable_entries(str(tmp_path)) == ("handoff/", "plan/", "tickets/")
+
+
 def test_an_agent_local_that_is_a_link_holds_nothing(tmp_path):
     (tmp_path / "primary/.agent-local/handoff").mkdir(parents=True)
     (tmp_path / "primary/.agent-local/handoff/h.md").write_text("state")

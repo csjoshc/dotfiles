@@ -375,9 +375,10 @@ def durable_entries(worktree: str) -> tuple[str, ...]:
         return ()
     # tickets/tdd/ holds a ticket build's TOQs (skills/tdd/SCOPING.md), scratch like logs/.
     toqs = os.path.join(root, "tickets", "tdd")
-    # A file where a folder belongs is not state: treehouse seeds notes as a file naming the vault.
+    # treehouse seeds notes as a file naming the vault, so only a notes directory is a copy;
+    # a file at any other entry is still state that git worktree remove would delete.
     return tuple(e for e in DURABLE if holds_file(path := os.path.join(root, e.rstrip("/")), toqs)
-                 and (not e.endswith("/") or os.path.isdir(path)))
+                 and (e != "notes/" or os.path.isdir(path)))
 
 
 def is_dirty(path: str) -> bool:
