@@ -21,11 +21,12 @@ COPIED = runs.COPIED
 def _attach(run: runs.Run, row: acp.Harness) -> str:
     """The command that takes the task's session up in a terminal: into the worktree, quoted for a POSIX shell,
     then the row's resume command, in a subshell. "" when the session id is not one a shell would read as one word.
+    A row's `{prompt}` word is left out: the hand-off carries no first prompt.
     The subshell keeps the user's own shell out of the worktree once the TUI quits: a shell left there would make
     the clean-up after Merge keep the worktree (_using)."""
     if not _SESSION_ID.fullmatch(run.session):
         return ""
-    resume = " ".join(shlex.quote(run.session if word == "{session}" else word) for word in row.resume or ())
+    resume = " ".join(shlex.quote(run.session if word == "{session}" else word) for word in row.resume or () if word != "{prompt}")
     return "(cd '" + run.worktree.replace("'", "'\\''") + "' && " + resume + ")"
 
 
