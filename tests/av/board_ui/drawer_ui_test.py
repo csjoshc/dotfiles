@@ -124,6 +124,8 @@ def test_field_values_are_plain_and_a_worktree_path_holds_one_line(board_at, see
     assert _js(page, f"(() => {{ const el = document.querySelector({json.dumps(head)}); return el.scrollWidth > el.clientWidth; }})()")
     assert _js(page, f"document.querySelector({json.dumps(tail)}).textContent") == "/" + "/".join(whole.split("/")[-2:])
     assert _box(page, path)["right"] <= _box(page, f"#{drawer}-fields")["right"] + 0.5
+    # The two halves meet: no gap between where the start gives way and the end begins.
+    assert _box(page, tail)["left"] - _box(page, head)["right"] < 1, (_box(page, head), _box(page, tail))
     # A press copies the whole path.
     _js(page, "window.avCopied = []; navigator.clipboard.writeText = (text) => (window.avCopied.push(text), Promise.resolve()); 1")
     page("click", path)
@@ -211,3 +213,11 @@ def test_a_filter_menu_reads_on_its_highlight_and_its_rows_are_large_enough(boar
                 low.append(f"{theme} {text} {_ratio(fg, bg):.2f}")
     assert low == [], low
     assert seed.repos
+
+
+def test_a_task_that_takes_no_reply_says_so_in_one_sentence(board_at, seeded):
+    seed = seeded()
+    page, view, drawer = _open(board_at, seed.task("failed"))
+    assert ":" in view["label"] and not any(action["verb"] == "reply" for action in view["actions"]), view["label"]
+    said = wait_for(lambda: _js(page, f"document.querySelector('#{drawer}-reply .reply-none')?.textContent"), "the line")
+    assert said == f"{view['label'].split(':')[0]}: this task offers no reply."

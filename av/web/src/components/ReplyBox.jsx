@@ -69,6 +69,9 @@ export function ReplyBox({ state, task }) {
   const cap = textCap(state.rules);
   const over = Math.max(0, text.length - cap);
   const canSend = offered && text.trim() !== "" && over === 0;
+  // Why there is no reply, by the state's own word: a label that gives a cause after a colon keeps
+  // only what comes before it, so no sentence runs into another.
+  const none = `${task.label.split(":")[0]}: this task offers no reply.`;
 
   const change = (event) => setReply(uid, { text: event.target.value, said: "" });
 
@@ -136,7 +139,7 @@ export function ReplyBox({ state, task }) {
         </button>
         {!offered && (
           <p className="reply-why" id={whyId}>
-            {`${task.label}: this task offers no reply.`}
+            {none}
           </p>
         )}
         {said && (
@@ -159,7 +162,7 @@ export function ReplyBox({ state, task }) {
   if (!offered && !kept) {
     return (
       <p className="reply-none" id={whyId} role="status">
-        {`${task.label}: this task offers no reply.`}
+        {none}
       </p>
     );
   }
@@ -174,7 +177,7 @@ export function ReplyBox({ state, task }) {
       {!offered && (
         <Tooltip.Portal>
           <Tooltip.Positioner sideOffset={6}>
-            <Tooltip.Popup className="tool-tip">{`${task.label}: this task offers no reply.`}</Tooltip.Popup>
+            <Tooltip.Popup className="tool-tip">{none}</Tooltip.Popup>
           </Tooltip.Positioner>
         </Tooltip.Portal>
       )}
