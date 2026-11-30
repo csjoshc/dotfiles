@@ -206,16 +206,14 @@
   font-weight: var(--quiet-weight);
 }
 
-/* A card: the state dot, the id and the title on one row, the chain tag under the title. The id
-   cuts with an ellipsis when it does not fit, its `title` attribute keeping the whole of it; the
-   title wraps to two lines and the summary holds the rest. The scroll margin keeps a card a gap
-   clear of the view's edge when focus scrolls it into view. */
+/* A card in two rows: the title, wrapped to two lines with the summary holding the rest, over a row
+   of marks that wraps as the card narrows: the state dot, the id (cut with an ellipsis, its `title`
+   keeping the whole), the chips and the chain tag. The scroll margin keeps a card a gap clear of
+   its scroller's edge when focus scrolls it into view. */
 .card {
-  display: grid;
-  grid-template-columns: auto auto minmax(0, 1fr);
-  align-items: baseline;
-  column-gap: var(--space-2);
-  row-gap: var(--space-1);
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
   scroll-margin: var(--space-3);
   padding: var(--space-2) var(--space-2);
   border: 1px solid var(--line);
@@ -247,12 +245,17 @@
 .card.dim .card-dot {
   opacity: 0.5;
 }
-/* The dot sits on the first line's middle whatever the card's text size. */
+.card-meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-1) var(--space-2);
+  min-width: 0;
+}
 .card-dot {
-  align-self: start;
+  flex: none;
   width: 0.5rem;
   height: 0.5rem;
-  margin-top: calc((1lh - 0.5rem) / 2);
   border-radius: 50%;
 }
 .card[data-state="ready"] .card-dot {
@@ -307,9 +310,40 @@
 .card-relation:empty {
   display: none;
 }
+/* The chips: a state the column holds beside others, the pull request's Draft, the epic, the agent.
+   Quiet text on the card's own ground, so each reads at the text's contrast; a failure's edge takes
+   its state's colour. A chip's line is short enough that its edge stays inside the id's line, so
+   a chip coming or going moves no card under a scrolled view. */
+.card-chip {
+  line-height: 1.2;
+  max-width: 10rem;
+  overflow: hidden;
+  padding: 0 var(--space-1);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-pill);
+  color: var(--fg-soft);
+  font-size: var(--type-small);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.card-sub[data-state="failed"] {
+  border-color: var(--st-failed);
+}
+.card-sub[data-state="stopped"] {
+  border-color: var(--st-stopped);
+}
+.card-pr {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  color: var(--fg-soft);
+  font-family: ui-monospace, monospace;
+  font-size: var(--type-small);
+}
+.card-draft {
+  font-family: inherit;
+}
 .card-relation:not(:empty) {
-  grid-column: 3;
-  justify-self: start;
   padding: 0 var(--space-1);
   border: 1px solid var(--line);
   border-radius: var(--radius-1);
@@ -454,4 +488,79 @@
 .board-welcome {
   margin: 0 0 var(--space-3);
   color: var(--fg-soft);
+}
+
+/* The repos the board cannot read, above the lanes, for as long as that lasts. */
+.board-unread {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  margin-bottom: var(--space-3);
+}
+
+/* The quick-add's repo chip, beside its field while every repo is shown. */
+.quick-add:has(.quick-add-repo) {
+  display: flex;
+  gap: var(--space-1);
+}
+.quick-add:has(.quick-add-repo) input {
+  flex: 1;
+  min-width: 0;
+}
+.quick-add-repo {
+  flex: none;
+  max-width: 6rem;
+  padding: 0 var(--space-1);
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius-pill);
+  background: var(--bg-raised);
+  color: var(--fg-soft);
+  font: inherit;
+  font-size: var(--type-small);
+  cursor: pointer;
+}
+.quick-add-repo:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+
+/* On a desktop window an ungrouped board fits the view under the filter bar and each column scrolls
+   on its own under its head, so a long To do moves no other column's cards or heads. The view keeps
+   its sideways scroll for the drawer. The column's padding gives the cards' focus ring and the
+   selected card's ring room inside the scroller; the margin takes it back. Its quick-add and
+   Done's caption stay at its top. A grouped board keeps the one scrolling view: its lanes are many. */
+@media (min-width: 64rem) {
+  .board-view:has(> .board-canvas.flat) {
+    overflow-y: hidden;
+  }
+  .board-canvas.flat {
+    box-sizing: border-box;
+    display: flex;
+    flex-direction: column;
+    height: 100%;
+  }
+  .board-canvas.flat > .lane-cols {
+    flex: 1;
+    min-height: 0;
+    grid-template-rows: minmax(0, 1fr);
+  }
+  .board-canvas.flat .col-wrap {
+    display: flex;
+    flex-direction: column;
+    min-height: 0;
+  }
+  .board-canvas.flat .col {
+    flex: 1;
+    min-height: 0;
+    overflow-y: auto;
+    margin: -3px;
+    padding: 3px;
+    scroll-padding-top: 3rem;
+  }
+  .board-canvas.flat .col-top {
+    position: sticky;
+    top: 0;
+    z-index: 1;
+    background: var(--bg);
+  }
 }

@@ -116,8 +116,10 @@ def test_five_columns_of_minimal_cards(board_at):
         assert _card_column(page, view), view["id"]
         if view["column"] == "done" and not board_seed.recent(view):
             continue
-        face = _js(page, f"document.getElementById({json.dumps(card)}).textContent.replace(/\\s+/g, '')")
-        assert face == f"{view['id']}{view['title']}".replace(" ", "")
+        # The title on top, the id first of the marks under it.
+        title = _js(page, f"document.querySelector('#{card} .card-title').textContent")
+        mark = _js(page, f"document.querySelector('#{card} .card-meta .card-id').textContent")
+        assert (title, mark) == (view["title"], view["id"])
 
 
 def test_ready_working_and_done_have_different_colours(board_at):
@@ -329,7 +331,8 @@ def test_a_long_column_is_virtualised(board_at):
     wait_for(lambda: _in_page(page, "card-1"), "the first card")
     drawn = _js(page, "document.querySelectorAll('[id^=\"card-\"]').length")
     assert 0 < drawn < 100, drawn
-    _js(page, "const view = document.querySelector('.board-view'); view.scrollTop = view.scrollHeight; 'scrolled'")
+    # The column scrolls on its own at a desktop's width.
+    _js(page, "const col = document.getElementById('col-todo'); col.scrollTop = col.scrollHeight; 'scrolled'")
     wait_for(lambda: _in_page(page, "card-300"), "the last card after the scroll")
     assert _js(page, "document.getElementById('card-300').checkVisibility()")
 
