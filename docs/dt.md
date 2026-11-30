@@ -49,18 +49,16 @@ means `["utils/lib/check.sh", "base-links"]`.
 The `herdr-reviewr` component (Mac) is report only: it skips a machine without the reviewr plugin and prints the pinned reinstall command for an off-pin one.
 `dt up` never runs that command, because it is a networked third-party build.
 The `rex` component (Mac) is skipped until `dt setup --rex` has linked `~/.config/rex/init.lua`; then it checks the link, the app settings and `rex config check`, and `dt up rex` reloads the config after a pull changes `rex/`.
-On native Linux, six read-only rows report host health.
+On native Linux, four read-only rows report host health.
 
 - `linux-tailscale` checks that the daemon is running and Tailscale SSH is enabled.
-- `linux-rex` checks the Rex user socket, linger, and that `rex.service` restarts after a failure.
-- `linux-paseo` checks the Paseo user service, linger, and that the managed unit is the text setup writes.
-- `linux-watchdog` checks the root-owned copies of the [tailnet watchdog](./linux-native.md#tailnet-watchdog) against the repo and that its timer is enabled and active.
-- `linux-deadman` checks the root-owned copies of the [deadman switch](./linux-native.md#deadman-switch) against the repo, that each setting is in effect (panic reboot, zram swap, the user slice's memory cap, the apt hold on the boot chain, an armed hardware watchdog), and that the Tailscale node key has no expiry date.
+- `linux-rex` checks the Rex user socket and linger.
+- `linux-paseo` checks the Paseo user service, linger, and the Node path in the managed unit.
 - `linux-host` reports failed user units on systemd hosts and shows RAM, swap, disk and inode headroom.
 
-Service rows are skipped when the corresponding tool is absent, Paseo is yet to be configured, the watchdog's timer unit is not installed or no deadman file is installed.
+Service rows are skipped when the corresponding tool is absent or Paseo is yet to be configured.
 Headroom figures are informational.
-`dt` never repairs these six rows.
+`dt` never repairs these four rows.
 Check an AV tunnel from its client with `dt remote --check '<board-url>'`.
 It fetches the board's page and the client script it loads on the shell port, then av's bridge script on the content port: the board loads nothing from that port, but the docs and tickets it opens do.
 A content port that fails while the shell port answers is the AV server's fault, since the tunnel forwards both ports or neither; the check says so and gives the command that restarts AV on the Pi.

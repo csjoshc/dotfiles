@@ -84,7 +84,7 @@ def colour_variables(scope: str = ":root") -> str:
     # so every page in dark draws as it did.
     light = f"""{colours(day)}
     --text-weight: 400; --quiet-weight: 300; --quiet-scale: 0.9; --strong-weight: 600;
-    /* A button label on Day's blue is 3.1:1; the text colour as the fill is 4.5:1. */
+    /* A button label is 5:1 on Day's blue and on its text colour alike; the fill stays the text colour. */
     --btn: var(--fg); color-scheme: light;"""
     return f"""
 {scope} {{
@@ -132,8 +132,8 @@ SCALE = {
     "line-tight": "1.3", "line-body": "1.45",
 }
 
-# The ink of labels, times and a line of status: the palette's dim is 4.1:1 on the panel in light,
-# and 5:1 mixed with the text.
+# The ink of labels, times and a line of status: the palette's dim mixed with the text, 4.6:1 on the
+# panel in light.
 _QUIET_INK = "color-mix(in srgb, var(--dim) 55%, var(--fg))"
 
 
@@ -207,8 +207,7 @@ def _css() -> str:
 /* The mark is where a press leads: a sun while the page is dark, a moon while it is light. */
 #av-theme .av-moon, :root[data-av-shown="light"] #av-theme .av-sun {{ display: none; }}
 :root[data-av-shown="light"] #av-theme .av-moon {{ display: block; }}
-/* Connected is a dot before the words: the palette's green is under 3:1 as text
-   on the panel in light. */
+/* Connected is a dot before the words. */
 #av-status {{ flex: 1; min-width: 0; padding: 0 6px; font-size: calc(12px * var(--quiet-scale)); line-height: 1.35;
   color: var(--ink2); font-weight: var(--quiet-weight); }}
 #av-status.av-on::before {{ content: ""; display: inline-block; width: 6px; height: 6px; margin-right: 6px;
