@@ -513,17 +513,16 @@ def ended(command: str, seconds: float, **given: Any) -> int:
             return 124
 
 
-def removed(scratch: Path) -> None:
-    """Remove a unit's scratch directory. A process the unit started can outlive its shell and still be
+def removed(scratch: tempfile.TemporaryDirectory[str]) -> None:
+    """Remove a unit's scratch directory as TemporaryDirectory does, which gives back the write permission a
+    unit took from what it left. A process the unit started can outlive its shell and still be
     writing there (a server, a .pyc under PYTHONPYCACHEPREFIX), more so when runs overlap and the machine is
-    slow, so rmtree can find a directory refilled between listing it and removing it. That one error is
+    slow, so removal can find a directory refilled between listing it and removing it. That one error is
     retried until GRACE runs out, then what is left stays for the system's temp cleanup; any other error is raised."""
     until = time.monotonic() + GRACE
     while True:
         try:
-            shutil.rmtree(scratch)
-            return
-        except FileNotFoundError:
+            scratch.cleanup()
             return
         except OSError as error:
             if error.errno != errno.ENOTEMPTY:
@@ -541,19 +540,19 @@ def traced(slot: Path, names: list[str], command: str, env: dict[str, str], log:
     paths = [slot / name for name in [*names, *folders]]
     set_back([index, *paths])
     written = [os.lstat(path).st_mtime_ns if os.path.lexists(path) else 0 for path in paths]
-    scratch = tempfile.mkdtemp(prefix="test-impact-")
+    scratch = tempfile.TemporaryDirectory(prefix="test-impact-")
     try:
         with log.open("w") as out:
-            reported = Path(scratch) / "reads"
+            reported = Path(scratch.name) / "reads"
             reported.touch()
-            given = {key: value.replace("{scratch}", scratch) for key, value in env.items()}
+            given = {key: value.replace("{scratch}", scratch.name) for key, value in env.items()}
             start = time.monotonic()
-            code = ended(command.replace("{scratch}", scratch), seconds, cwd=slot, stdout=out, stderr=subprocess.STDOUT,
+            code = ended(command.replace("{scratch}", scratch.name), seconds, cwd=slot, stdout=out, stderr=subprocess.STDOUT,
                          env={**os.environ, **given, "TEST_IMPACT_READS": str(reported), "TEST_IMPACT_ROOT": str(slot)})
             seconds = time.monotonic() - start
             said = {line.strip() for line in reported.read_text().split("\n")} - {""}
     finally:
-        removed(Path(scratch))
+        removed(scratch)
     read = {name for name in [*names, *folders] if was_read(slot / name)}
     if was_read(index):
         read.add(NAMES)
