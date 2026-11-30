@@ -3,7 +3,10 @@
 The one place either is written. A task the board starts gets a worktree of its own,
 `<project>/.worktrees/<bead>`, on a new branch `task/<bead>` cut from what origin's default branch
 holds, and the bead keeps where that is (`RUN_KEYS`), so the board can read a run back from the
-tracker alone. Both names come from the bead id the tracker holds, never from a title.
+tracker alone. Both names come from the bead id the tracker holds, never from a title. A /todo plan's
+run works where its plan says instead (`make_at`): a worktree directly under the same directory, on a
+branch that is not origin's default one. No worktree is made, brought back or torn down through a
+symbolic link: a path that is one, or passes through one in that directory, is refused.
 
 The record is written one key at a time with `bd update --set-metadata`, never `--metadata`, which
 replaces every key and would wipe what others keep there (/todo's `todo_touched`). The one write made
@@ -30,6 +33,8 @@ import re
 import subprocess
 from dataclasses import dataclass
 from pathlib import Path
+
+from avlib import core
 
 TIMEOUT = 15  # seconds bd or git is given for a local call
 FETCH_TIMEOUT = 30  # seconds a fetch is given, as act's
@@ -74,9 +79,7 @@ class Run:
     session: str = ""  # the ACP session id
 
 
-@dataclass(frozen=True)
-class Refusal:
-    said: str  # why nothing, or not all, was done
+Refusal = core.Refusal  # why nothing, or not all, was done
 
 
 @dataclass(frozen=True)
@@ -94,12 +97,11 @@ class _Stop(Exception):
 def _run(cwd: Path, argv: list[str], timeout: float) -> tuple[int, str]:
     """Run one call in `cwd`: its exit status and what it printed, its errors when it refused. The one
     place this module starts a process, and what tests replace. It raises what subprocess does."""
-    out = subprocess.run(argv, cwd=cwd, capture_output=True, text=True, timeout=timeout)
-    return out.returncode, out.stdout if out.returncode == 0 else out.stderr or out.stdout
+    return core.run(argv, timeout, cwd=cwd)
 
 
 def _call(cwd: Path, argv: list[str], timeout: float = TIMEOUT) -> tuple[int, str]:
-    """`_run`, with a tool that cannot be started, gives no text or runs out of time made a `_Stop`.
+    """`_run`, with a tool that cannot be started or runs out of time made a `_Stop`.
     What it printed is kept whole: git status's first column may be a space."""
     try:
         status, printed = _run(cwd, argv, timeout)
@@ -107,8 +109,6 @@ def _call(cwd: Path, argv: list[str], timeout: float = TIMEOUT) -> tuple[int, st
         raise _Stop(f"{argv[0]} did not answer within {timeout:g} seconds") from None
     except OSError as e:
         raise _Stop(f"{argv[0]} could not be started: {e.strerror or e}") from None
-    except UnicodeDecodeError:
-        raise _Stop(f"{argv[0]}'s answer was not text") from None
     return status, printed
 
 
@@ -257,21 +257,88 @@ def make(project: Path, bead: str) -> Run | Refusal:
     return Run(str(worktree), branch, default)
 
 
+def make_at(project: Path, worktree: Path, branch: str) -> Run | Refusal:
+    """The worktree of a plan, at the path and on the branch the plan names, where `make` takes both
+    from a bead id: `worktree`, directly under the project's `.worktrees`, on `branch`. One that is
+    there on that branch is used as it is: nothing is made, fetched or moved. Else it is made on a
+    new branch at what origin's default branch holds, fetched first, as `make` makes a task's. A
+    worktree there on another branch, a folder there that is no worktree of the project's, a path
+    `misplaced` refuses, and origin's default branch as `branch` are refused: in any case of its
+    letters, since a file system that ignores it holds `Main` as main. The run has no harness or
+    session yet."""
+    try:
+        if why := misplaced(project, worktree):
+            raise _Stop(f"{worktree} {why}")
+        _own(project, Run(str(worktree), branch, ""))
+        run = Run(str(worktree), branch, _default(project))
+        if branch.casefold() == run.base.casefold():
+            raise _Stop(f"{branch} is origin's default branch: no plan's worktree is on it")
+        if worktree.exists():
+            on = _on(project, worktree)
+            if on is None:
+                raise _Stop(f"{worktree} is there already, and is no worktree of {project}")
+            if on != branch:
+                raise _Stop(f"the worktree at {worktree} is on {on or 'no branch'}, not on {branch}")
+            return run
+        _fetch(project, run.base)
+        _exclude(project)
+        # --no-track: the plan's branch is pushed as its own, never to the default branch.
+        _must(project, ["git", "worktree", "add", "--quiet", "--no-track", "-b", branch, str(worktree), f"origin/{run.base}"])
+    except _Stop as e:
+        return Refusal(str(e))
+    return run
+
+
+_LINKED = "is, or is reached through, a symbolic link"  # what a refusal says of a path `_linked` finds
+
+
+def misplaced(project: Path, worktree: Path) -> str:
+    """What is wrong with `worktree` as the place of a plan's worktree, to be said after its path; ""
+    when nothing is. A plan names its own path, so it is taken only as it is written: a folder
+    directly under the project's worktrees directory, the project by the path it has here or the
+    one that resolves to, with no symbolic link at the folder or at that directory (`_linked`)."""
+    homes = (project.absolute() / WORKTREES, project.resolve() / WORKTREES)
+    if not worktree.is_absolute() or worktree.name in ("", ".", "..") or worktree.parent not in homes:
+        return f"is not a folder directly under {homes[0]}"
+    return _LINKED if _linked(project, worktree) else ""
+
+
+def _linked(project: Path, worktree: Path) -> bool:
+    """Whether a symbolic link stands at `worktree`, a folder of the project's worktrees directory, or
+    at that directory. By one the path names another folder than it reads as, the primary checkout
+    or one outside the project, and a start would work there and a teardown remove it. Each name is
+    looked at itself and nothing is followed, so a link that leads nowhere is one too."""
+    home = project.resolve() / WORKTREES
+    return home.is_symlink() or (home / worktree.name).is_symlink()
+
+
 def _own(project: Path, run: Run) -> Path:
-    """The worktree of `run`, once it is found to be one of the project's task worktrees and its
-    branch a name git cannot read as a flag."""
+    """The worktree of `run`, once it is found to be one of the project's task worktrees, reached
+    through no symbolic link, and its branch a name git cannot read as a flag."""
     worktree = Path(run.worktree)
     if not worktree.is_absolute() or worktree.name in ("", ".", "..") or worktree.parent.resolve() != (project / WORKTREES).resolve():
         raise _Stop(f"{run.worktree} is not a task worktree of {project}")
+    if _linked(project, worktree):
+        raise _Stop(f"{run.worktree} {_LINKED}")
     if not run.branch or run.branch.startswith("-"):
         raise _Stop(f"{run.branch!r} is not a branch name")
     return worktree
 
 
+def _on(project: Path, worktree: Path) -> str | None:
+    """The branch the project's worktree at `worktree` is on, "" when it is on none, as git lists it;
+    None when git lists no worktree of the project's there."""
+    for entry in _must(project, ["git", "worktree", "list", "--porcelain"]).split("\n\n"):
+        lines = entry.splitlines()
+        if lines and lines[0].startswith("worktree ") and Path(lines[0].removeprefix("worktree ")).resolve() == worktree.resolve():
+            head = "branch refs/heads/"
+            return next((line.removeprefix(head) for line in lines if line.startswith(head)), "")
+    return None
+
+
 def _registered(project: Path, worktree: Path) -> bool:
     """Whether git lists `worktree` as one of the project's, its directory there or not."""
-    listed = _must(project, ["git", "worktree", "list", "--porcelain"])
-    return any(Path(line.removeprefix("worktree ")).resolve() == worktree.resolve() for line in listed.splitlines() if line.startswith("worktree "))
+    return _on(project, worktree) is not None
 
 
 def restore(project: Path, run: Run) -> Run | Refusal:
@@ -297,6 +364,14 @@ def restore(project: Path, run: Run) -> Run | Refusal:
     except _Stop as e:
         return Refusal(str(e))
     return run
+
+
+def owned(project: Path, run: Run) -> Path | Refusal:
+    """`_own`'s worktree, or a Refusal saying why it is none of the project's task worktrees."""
+    try:
+        return _own(project, run)
+    except _Stop as e:
+        return Refusal(str(e))
 
 
 def _changes(worktree: Path) -> list[str]:
@@ -334,10 +409,12 @@ def uncommitted(worktree: Path) -> list[str] | Refusal:
         return Refusal(str(e))
 
 
-def teardown(project: Path, run: Run, delete_branch: bool) -> Teardown:
-    """Remove the worktree of `run`, and its local branch only when `delete_branch` (and git finds it
-    merged). A worktree holding a change git reports or any file under `.agent-local/` is kept whole,
-    its branch too, and the answer names those files."""
+def teardown(project: Path, run: Run, delete_branch: bool, own: str | None = None) -> Teardown:
+    """Remove the worktree of `run`, and its local branch only when `delete_branch`, it is the branch
+    `own` vouches for, and git finds it merged. `own` defaults to the branch `make` names for the
+    worktree: a run record is metadata any local process can write, so one naming another branch keeps
+    it. A worktree holding a change git reports or any file under `.agent-local/` is kept whole, its
+    branch too, and the answer names those files."""
     removed = False
     try:
         worktree = _own(project, run)
@@ -351,6 +428,9 @@ def teardown(project: Path, run: Run, delete_branch: bool) -> Teardown:
         removed = True
         if not delete_branch:
             return Teardown(True, False, (), f"The worktree at {worktree} was removed; its branch {run.branch} was kept.")
+        task = BRANCH + worktree.name if own is None else own
+        if run.branch != task:
+            return Teardown(True, False, (), f"The worktree at {worktree} was removed; its branch {run.branch} was kept: it is not the task's branch, {task}.")
         _must(project, ["git", "branch", "--delete", run.branch])
     except _Stop as e:
         done = f"The worktree at {run.worktree} was removed, but its branch {run.branch} was not deleted: " if removed else "Nothing was removed: "
