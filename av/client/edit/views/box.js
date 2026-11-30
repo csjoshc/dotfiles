@@ -35,6 +35,12 @@ const RULES = `
 #av-edit-field { display: block; width: 100%; resize: none; field-sizing: content; }
 .be-row { display: flex; flex-wrap: wrap; gap: var(--space-2); margin-top: var(--space-2); }
 .block-edit .be-said { margin-top: var(--space-2); }
+/* The box's message is always a warning: tinted, with an icon a screen reader skips. */
+.block-edit .be-said { background: var(--error-tint, color-mix(in srgb, var(--err) 12%, var(--bg2)));
+  border-color: var(--error, var(--err)); }
+.block-edit .be-said::before { content: "\\26A0\\FE0E" / ""; margin-right: var(--space-1); color: var(--error, var(--err)); }
+/* A Save held back reads as one: outlined and muted, not a paler primary that looks pressable. */
+#av-edit-save:disabled { opacity: 1; background: transparent; border-color: var(--field-edge, var(--s1)); color: var(--dim); }
 #av-edit-disk { margin: var(--space-2) 0 0; padding: var(--space-2); background: var(--bg);
   border-radius: var(--radius-2); font-size: var(--type-small); line-height: var(--line-body);
   white-space: pre-wrap; overflow-wrap: anywhere; }
