@@ -272,6 +272,38 @@ def test_the_epic_closes_at_land_when_the_rest_is_cancelled(root, bd, capsys):
     assert capsys.readouterr().err == ""
 
 
+def test_the_new_verbs_refuse_a_call_with_no_reason(root):
+    # red-first: exempt - the kept half pins the parser's refusal of a missing --reason,
+    # which the build_parser for both verbs already had before append was built.
+    dag = str(root / hand_built.DAG)
+    before = hand_built.snapshot(root)
+    for argv in (["append", dag, "new-ticket.md"], ["cancel", dag, "A"]):
+        with pytest.raises(SystemExit):
+            todo.main(argv)
+    assert hand_built.snapshot(root) == before
+
+
+def test_a_verb_in_its_own_file_runs_with_the_helper_handed_in(root, monkeypatch, capsys):
+    seen = {}
+
+    class Verb:
+        @staticmethod
+        def run(helper, args):
+            seen["helper"], seen["args"] = helper, args
+            return "one line\n"
+
+    monkeypatch.setattr(todo, "verb_file", lambda name: Verb)
+    dag = str(root / hand_built.DAG)
+    assert todo.main(["append", dag, "new-ticket.md", "--reason", "why", "--after", "A"]) == 0
+    assert capsys.readouterr().out == "one line\n"
+    assert seen["helper"] is todo
+    args = seen["args"]
+    assert (args.verb, args.ticket, args.reason, args.after) == ("append", Path("new-ticket.md"), "why", "A")
+    assert todo.main(["cancel", dag, "B", "--reason", "dropped", "--with-dependents"]) == 0
+    args = seen["args"]
+    assert (args.verb, args.id, args.reason, args.with_dependents) == ("cancel", "B", "dropped", True)
+
+
 def test_status_hands_the_plan_to_sync_once(root, bd, monkeypatch):
     dispatch(root, "A")
     bead = fields(root)["Bead"]
