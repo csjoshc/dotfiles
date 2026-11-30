@@ -33,12 +33,35 @@ def real_home():
     return home
 
 
-# Each case starts Vitest, about 2 s: slow by the tier rule in AGENTS.md (over 1 s).
+@pytest.fixture(scope="module")
+def results(real_home, tmp_path_factory):
+    """Each file's status from one Vitest run over all of them: starting Vitest is most of a case's time."""
+    report = tmp_path_factory.mktemp("vitest") / "report.json"
+    done = run(real_home, *FILES, "--reporter=json", f"--outputFile={report}")
+    if not report.exists():
+        return done, {}
+    return done, {Path(each["name"]).resolve(): each["status"] for each in json.loads(report.read_text())["testResults"]}
+
+
+def run(real_home, *args):
+    return subprocess.run([WEB / "test-components.sh", *map(str, args)], env={**os.environ, "HOME": real_home, "NO_COLOR": "1"},
+                          capture_output=True, text=True, timeout=120, check=False)
+
+
+# The Vitest run under every case takes about 1 s, and a failing case starts its own: slow by the tier rule in
+# AGENTS.md (over 1 s).
 @pytest.mark.slow
 @pytest.mark.parametrize("file", FILES, ids=[file.name.removesuffix(".test.jsx") for file in FILES])
-def test_a_view_of_the_page(file, real_home):
-    done = subprocess.run([WEB / "test-components.sh", str(file)], env={**os.environ, "HOME": real_home, "NO_COLOR": "1"},
-                          capture_output=True, text=True, timeout=120, check=False)
+def test_a_view_of_the_page(file, real_home, results):
+    whole, statuses = results
+    status = statuses.get(file.resolve(), "no result")
+    if status == "passed" and whole.returncode == 0:
+        return
+    # Vitest reports a file passed whose test throws later (a timer) or leaves a promise rejected, and fails
+    # the run instead, naming no file: so after a failed run each file is asked alone.
+    done = run(real_home, file)
+    if status != "passed":
+        pytest.fail(f"{status} in the run of every file\n" + (done.stdout + done.stderr or whole.stdout + whole.stderr))
     assert done.returncode == 0, done.stdout + done.stderr
 
 
