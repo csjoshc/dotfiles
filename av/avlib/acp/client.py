@@ -431,7 +431,7 @@ class Agent:
             self._fail(self.failure(answer))
         elif reason == "refusal":
             self._fail(REFUSED)
-        else:  # end_turn, max_tokens, max_turn_requests, or a cancel av did not ask for
+        else:  # end_turn, max_tokens, max_turn_requests, or a cancel (a silent turn's interrupt, or one av did not ask for)
             self._tell(self._note("turn", str(reason or "ended")))
             state: dict[str, Any] = {"status": "idle"}
             if reason != "end_turn":

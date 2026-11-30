@@ -23,6 +23,14 @@ BINARY = {"a": {"b", "c"}, "b": {"d", "e"}, "c": {"f", "g"}}
 RING = {"a": {"b"}, "b": {"c"}, "c": {"a"}}
 
 
+@pytest.fixture(autouse=True)
+def git_time(monkeypatch: pytest.MonkeyPatch) -> None:
+    """GIT_TIMEOUT is the edit hook's budget, not what these tests check. Fast runs at load 17 and more took
+    one `git ls-files` on these small repos to 3.8 s while the skills suite ran 250 s; the runs that failed
+    here ran it for up to 560 s and so went past 5 s. 60 s still stops a git that hangs."""
+    monkeypatch.setattr(coupling, "GIT_TIMEOUT", 60.0)
+
+
 @pytest.mark.pure
 @pytest.mark.parametrize(("src", "text"), [
     ("a/x.py", 'run([sys.executable, REPO / "core" / "notify.sh"])'),

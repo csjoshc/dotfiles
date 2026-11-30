@@ -208,7 +208,8 @@ describe.each([
 
     await pressItem(user, name);
 
-    await vi.waitFor(() => expect(sent.mock.calls).toEqual([[{ type: "say", status: "Copied." }]]));
+    // The sentence-less alert takes back a refusal before it; here there was none.
+    await vi.waitFor(() => expect(sent.mock.calls).toEqual([[{ type: "press-refused", said: "" }], [{ type: "say", status: "Copied." }]]));
     expect(api.exported.mock.calls).toEqual([[withThoughts]]);
     // One write, in this browser's way.
     expect(held.held).toBe(text);
@@ -284,5 +285,18 @@ describe.each([
 
     await vi.waitFor(() => expect(store.get().alert).toBe("The note is gone."));
     expect(sent.mock.calls).toEqual([[{ type: "press-refused", said: "The note is gone." }]]);
+  });
+
+  it("takes back the refusal of a copy before it when a copy then works, and says Copied.", async () => {
+    const { user, api, store } = renderView(Setup, { api: { exported: { ok: false, kind: "invalid", said: "The note is gone." } } });
+    const held = clipboard();
+    await pressItem(user, ITEMS[0]);
+    await vi.waitFor(() => expect(store.get().alert).toBe("The note is gone."));
+
+    api.exported.mockResolvedValue({ ok: true, text: "came back" });
+    await pressItem(user, ITEMS[0]);
+
+    await vi.waitFor(() => expect(store.get().status).toBe("Copied."));
+    expect([store.get().alert, held.held]).toEqual(["", "came back"]);
   });
 });
