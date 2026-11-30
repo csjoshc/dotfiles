@@ -33,13 +33,31 @@ def real_home():
     return home
 
 
-# Each case starts Vitest, about 2 s: slow by the tier rule in AGENTS.md (over 1 s).
+@pytest.fixture(scope="module")
+def results(real_home, tmp_path_factory):
+    """Each file's status from one Vitest run over all of them: starting Vitest is most of a case's time."""
+    report = tmp_path_factory.mktemp("vitest") / "report.json"
+    done = run(real_home, *FILES, "--reporter=json", f"--outputFile={report}")
+    if not report.exists():
+        return done, {}
+    return done, {Path(each["name"]).resolve(): each["status"] for each in json.loads(report.read_text())["testResults"]}
+
+
+def run(real_home, *args):
+    return subprocess.run([WEB / "test-components.sh", *map(str, args)], env={**os.environ, "HOME": real_home, "NO_COLOR": "1"},
+                          capture_output=True, text=True, timeout=120, check=False)
+
+
+# The Vitest run under every case takes about 1 s, and a failing case starts its own: slow by the tier rule in
+# AGENTS.md (over 1 s).
 @pytest.mark.slow
 @pytest.mark.parametrize("file", FILES, ids=[file.name.removesuffix(".test.jsx") for file in FILES])
-def test_a_view_of_the_page(file, real_home):
-    done = subprocess.run([WEB / "test-components.sh", str(file)], env={**os.environ, "HOME": real_home, "NO_COLOR": "1"},
-                          capture_output=True, text=True, timeout=120, check=False)
-    assert done.returncode == 0, done.stdout + done.stderr
+def test_a_view_of_the_page(file, real_home, results):
+    whole, statuses = results
+    if statuses.get(file.resolve()) != "passed":
+        # What Vitest prints for this file alone, rather than every file's report.
+        done = run(real_home, file)
+        pytest.fail(f"{statuses.get(file.resolve(), 'no result')} in the run of every file\n" + (done.stdout + done.stderr or whole.stdout + whole.stderr))
 
 
 @pytest.mark.pure
