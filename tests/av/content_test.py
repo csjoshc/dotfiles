@@ -158,8 +158,8 @@ def test_the_bridge_tag_carries_the_stylesheet_of_what_the_bridge_draws():
     style = tag.attributes["data-av-marks"]
     # The colours are the palette's, dark and light, as the shell's are: no client file holds one.
     palette = json.loads((Path(__file__).resolve().parents[2] / "theme/palette.json").read_text())
-    for scheme in ("catppuccin_mocha", "catppuccin_latte"):
-        for role in ("blue", "mauve"):
+    for scheme in ("tokyo_night", "tokyo_night_day"):
+        for role in ("blue", "magenta"):
             assert palette[scheme][role] in style, (scheme, role)
     # They are set on the host of the bridge's shadow tree, so no variable of av's reaches the page's own
     # rules, and the marks the bridge draws are styled from them.

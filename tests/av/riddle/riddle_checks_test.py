@@ -54,3 +54,46 @@ def test_a_refusal_is_its_sentence():
         checks.text("", "a label")
     assert isinstance(refusal.value, checks.Refused)
     assert str(refusal.value) == "a label must be text"
+
+
+def test_a_refusal_has_a_kind_and_invalid_is_the_default():
+    with pytest.raises(ValueError) as raised:
+        raise checks.Refused("report.md is not there")
+    assert type(raised.value) is checks.Refused
+    assert str(raised.value) == "report.md is not there"
+    assert raised.value.kind == "invalid"
+    with pytest.raises(checks.Refused) as checked:  # a check's own refusals take the default
+        checks.number("3", "a value")
+    assert checked.value.kind == "invalid"
+
+
+def test_each_kind_is_carried_by_the_one_refusal_class():
+    named = (checks.INVALID, checks.STALE, checks.ANSWERED, checks.NEWER, checks.FOREIGN, checks.MISSING)
+    assert named == ("invalid", "stale", "answered", "newer", "foreign", "missing")
+    assert isinstance(checks.KINDS, tuple)
+    assert sorted(checks.KINDS) == sorted(named)
+    for kind in named:
+        for refusal in (checks.Refused("report.md changed", kind), checks.Refused("report.md changed", kind=kind)):
+            assert type(refusal) is checks.Refused
+            assert refusal.kind == kind
+            assert str(refusal) == "report.md changed"
+
+
+def test_a_kind_that_is_not_one_is_the_callers_mistake():
+    for bad in ("gone", "Stale", "stale ", ""):
+        with pytest.raises(TypeError) as mistake:
+            checks.Refused("report.md changed", bad)
+        assert not isinstance(mistake.value, ValueError)  # so no caller takes it for a refusal
+        with pytest.raises(TypeError):
+            checks.Refused("report.md changed", kind=bad)
+
+
+def test_text_holds_a_string_to_its_longest_length():
+    assert checks.text("Tails", "a title", 5) == "Tails"
+    assert checks.text("Tails", "a title", longest=5) == "Tails"
+    with pytest.raises(checks.Refused, match="^a title holds at most 5 characters$") as refusal:
+        checks.text("Tails!", "a title", 5)
+    assert refusal.value.kind == "invalid"
+    assert checks.text("Tails!" * 5000, "a title") == "Tails!" * 5000
+    with pytest.raises(checks.Refused, match="^a title must be text$"):  # white space is no text at any length
+        checks.text("      ", "a title", 5)
