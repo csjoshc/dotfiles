@@ -116,7 +116,7 @@ Each task shows one state, worked out on every read and never stored, and offers
 | Waiting on X | Not started, and a task it depends on is still open (or it is deferred) | Cancel |
 | Held by X | Someone else holds it, a `/todo` drive or an agent using `bd`; the board only shows it | none |
 | Working | Its agent runs in the task's own worktree; the chip names the step | Reply, View changes, Copy attach command, Stop, Cancel |
-| Needs you | Its agent asks permission to run something, or ended its turn and waits for an answer | Allow and Deny on a permission, else Reply; View changes, Copy attach command, Stop, Cancel |
+| Needs you | Its agent asks permission to run something, ended its turn and waits for an answer, or has said nothing for twenty minutes (a Reply then interrupts the turn) | Allow and Deny on a permission, else Reply; View changes, Copy attach command, Stop, Cancel |
 | Failed | The agent did not start, or its turn ended in an error; the chip gives the cause in plain words | Try again, View changes, Cancel |
 | Stopped | Its work exists and no agent of the server runs it (stopped, the server or machine went down, or a restart could not continue its conversation); the chip says Handed to a terminal after a Copy attach command | Resume, Reply, View changes, Copy attach command, Cancel |
 | In review | A pull request is open on its branch (or the one its `external_ref` names); the chip says when its agent asks a permission or failed | Merge (none for a draft), View changes, Reply, Resume when no agent runs, Copy attach command, Cancel; Allow and Deny when its agent asks a permission, and Try again when its agent failed, each in Reply's place |

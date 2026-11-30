@@ -6,6 +6,8 @@ Every tracked file is scanned except EXEMPT, so a new file with colours cannot s
 until ROLES says which palette roles it uses. A colour shared by two roles (red is also tab.error)
 passes when either is declared.
 The Rex themes are pinned slot by slot: the app imports the files, so nothing else reads them.
+av's pages are in Tokyo Night, which pages.colour_variables alone reads from the palette: no av file
+holds a colour.
 """
 import json
 import re
@@ -29,6 +31,10 @@ for _name, _hex in PALETTE["latte_ink"].items():
 for _group in ("tab", "tint", "tint_light"):
     for _name, _hex in STATUS[_group].items():
         HEX_ROLES.setdefault(_hex, set()).add(f"{_group}.{_name}")
+for _group, _prefix in (("tokyo_night", "night"), ("tokyo_night_day", "day")):
+    for _name, _hex in PALETTE[_group].items():
+        if not _name.startswith("_"):
+            HEX_ROLES.setdefault(_hex, set()).add(f"{_prefix}.{_name}")
 ANSI = {"base", "blue", "green", "pink", "red", "rosewater", "subtext0", "subtext1", "surface1", "surface2",
         "teal", "text", "yellow"}
 TAB = {"tab.waiting", "tab.error", "tab.done"}
@@ -95,11 +101,12 @@ def colours(path: str) -> set[str]:
 
 
 def scanned() -> dict[str, set[str]]:
-    """Tracked code files with a colour, minus EXEMPT and tests. zsh/zshrc and the Rex themes have no suffix."""
+    """Tracked code files with a colour, minus EXEMPT and tests. zsh/zshrc and the Rex themes have no suffix,
+    and av's files are scanned whatever theirs is."""
     listed = subprocess.run(["git", "-C", str(ROOT), "ls-files"], capture_output=True, text=True, check=True)
     found = {}
     for path in listed.stdout.splitlines():
-        if path.startswith(EXEMPT) or is_test(path) or not (path.endswith(CODE) or path.startswith(("zsh/", "rex/themes/"))):
+        if path.startswith(EXEMPT) or is_test(path) or not (path.endswith(CODE) or path.startswith(("zsh/", "rex/themes/", "av/"))):
             continue
         try:
             hexes = colours(path)
@@ -187,6 +194,12 @@ class PaletteTests(unittest.TestCase):
                 self.assertEqual(latte[n], f"palette = {n}={ink[name]}")
         [(cursor, cursor_text)] = re.findall(r'cursor_fg = "(#[0-9a-f]{6})", "#[0-9a-f]{6}", "(#[0-9a-f]{6})"', look)
         self.assertEqual(latte[18:20], [f"cursor-color = {cursor}", f"cursor-text = {cursor_text}"])
+
+    def test_av_reads_tokyo_night_through_variables_alone(self):
+        self.assertEqual(set(PALETTE["tokyo_night"]), set(PALETTE["tokyo_night_day"]), "a role has a colour in both themes")
+        # Every av file is scanned, so one holding a colour fails until ROLES declares it, and none may
+        # be: a literal in a page or in the board client is a second palette where a variable is meant.
+        self.assertEqual([path for path in ROLES if path.startswith("av/")], [])
 
 if __name__ == "__main__":
     unittest.main()
