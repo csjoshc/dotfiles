@@ -1,0 +1,49 @@
+/* The menu by a passage and the outline of the block the keys are at. Menu.jsx places both in the
+   page's own coordinates; this file gives them their boxes, and keeps out of sight what is said
+   when the place moves. Colours come from the root's tokens. */
+
+.rd-menu {
+  position: absolute;
+  box-sizing: border-box;
+  display: flex;
+  gap: var(--space-1);
+  width: max-content;
+  /* A window narrower than the three calls wraps them rather than letting the menu leave it. */
+  max-width: calc(100vw - 1rem);
+  flex-wrap: wrap;
+  padding: var(--space-1);
+  background: var(--bg);
+  border: 1px solid var(--s1);
+  border-radius: var(--radius-2);
+  box-shadow: 0 0.25rem 0.75rem color-mix(in srgb, var(--fg) 25%, transparent);
+  /* A press on the menu is no part of the selection it was opened for. */
+  user-select: none;
+}
+
+.rd-call {
+  min-width: 1.75rem;
+  min-height: 1.75rem;
+  white-space: nowrap;
+}
+
+/* The block the keys are at. It stands over the note and takes no clicks. */
+.rd-place {
+  position: absolute;
+  box-sizing: border-box;
+  border: 2px solid var(--accent);
+  border-radius: var(--radius-1);
+  pointer-events: none;
+}
+
+/* What is said when the place moves: in the page for a screen reader, out of sight and out of the flow. */
+.rd-said {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: -1px;
+  padding: 0;
+  border: 0;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
