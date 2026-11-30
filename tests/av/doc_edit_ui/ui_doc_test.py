@@ -54,3 +54,15 @@ def test_a_comment_on_an_item_an_open_box_stands_in_names_only_the_items_words(d
     leaked = [word for word in ("plan.md", "Open in VS Code", "Save", "Cancel") if word in args["text"]]
     assert not leaked, f"the comment names the box's own words {leaked}: {args['text']!r}"
     assert args["text"].startswith("first item")
+
+
+def test_a_block_an_open_box_stands_in_shows_no_second_editor_link(doc, page, agent_writes, wait_for_rev):
+    wait_for_rev(agent_writes(listed(0, 0)))
+    open_box(page, wait_for_rev, "7", ITEM)
+    left, top = page("eval", MARKED)["result"]["item"][:2]
+    # The pointer on the outer item's own words: the box in it has its own link in its head.
+    page("mouse", "move", str(left + 30), str(top + 8))
+    assert page("is", "visible", "#av-edit-box-link")["visible"]
+    assert wait_for(
+        lambda: page("is", "visible", "#av-edit-link")["visible"], "a second link to show", seconds=1, fail=False
+    ) is None, "the item the box stands in shows the margin's VS Code link beside the box's own"
