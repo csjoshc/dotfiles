@@ -12,6 +12,9 @@ from pathlib import Path
 EXTENSIONS = ("table", "strikethrough", "autolink", "tasklist", "footnotes")
 # YAML front matter (docs/, SKILL.md): markdown alone reads its closing --- as a heading underline.
 FRONT_MATTER = re.compile(rb"\A---[ \t]*\r?\n(.*?)^---[ \t]*(?:\r?\n|\Z)", re.S | re.M)
+# What the front matter is folded under. The summary is page chrome: its words are in no block and
+# no quote of the page holds them (avlib.riddle.anchor, shownText in av/client/capture.js).
+FOLD = '<details class="av-front"><summary data-av-chrome>Front matter</summary>'
 
 
 def kind_of(path: Path) -> str:
@@ -32,6 +35,11 @@ def render_bytes(text: bytes) -> str:
         fence = b"`" * max([3, *(len(run) + 1 for run in re.findall(rb"`+", front[1]))])
         # The block takes the lines the front matter had, so every line after it keeps its number.
         text = b"%s yaml\n%s%s\n%s" % (fence, front[1], fence, text[front.end():])
+        html = _cmark(text)
+        # Folded under a small disclosure: the page opens on the doc's words, and the block, opened,
+        # still names its lines. It is the first block cmark-gfm writes, and a fence holds no `</pre>`.
+        end = html.index("</pre>\n") + len("</pre>\n")
+        return f'{FOLD}\n{html[:end]}</details>\n{html[end:]}'
     return _cmark(text)
 
 
