@@ -165,10 +165,17 @@ def test_a_draft_that_stood_at_its_lines_before_the_change_is_not_saved_by_it(ru
                 {"lines": "3-4", "was": "a\nb", "draft": "a"},
                 "intro\n\na\nb\n\nend\n",
             ],
+            # A box whose old text is gone, with a one-line draft that already stood at its line:
+            # a change elsewhere neither saves it nor drops the draft.
+            ["Intro edited\n\nq\n", {"lines": "3", "was": "b", "draft": "q"}, "intro\n\nq\n"],
+            # The same for an insert point whose draft already stood at its line.
+            ["Intro edited\n\nq\n", {"lines": "3", "was": "", "draft": "q"}, "intro\n\nq\n"],
         ],
     )
     assert placed == [
         {"placed": "at", "lines": "3"},
         {"placed": "saved", "lines": None},
         {"placed": "stale", "lines": "3-4"},
+        {"placed": "stale", "lines": "3"},
+        {"placed": "at", "lines": "3"},
     ]
