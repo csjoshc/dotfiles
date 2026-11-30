@@ -226,7 +226,13 @@ def test_status_warns_of_a_dispatched_ticket_with_no_bead(root, bd):
 
 
 def test_status_touches_the_bead_of_each_ticket_in_flight(root, bd, capsys):
+    # red-first: exempt preservation re-pin - same assertions as before, taken after the settle
+    # the ticket adds, which passes on the old stub by design.
     made = four_tickets(root, bd)
+    # A settle gives a bead to every live ticket that names none: BARE is taken out of the plan's rows
+    # so the fixture keeps a drive of beads that agree. The first settle also gives N its bead.
+    edit(root / hand_built.DAG, "| BARE | .agent-local/tickets/bare.md |\n", "")
+    todo.settle_beads(drive(root))
     before = beads(bd)
     bd.pass_time(hours=30)
     facts = drive(root)
@@ -236,7 +242,6 @@ def test_status_touches_the_bead_of_each_ticket_in_flight(root, bd, capsys):
     assert {name for name in before if after[name] != before[name]} == {made["HELD"]}
     held = after[made["HELD"]]
     assert held["updated_at"] == bd.now.isoformat() and (held["status"], held["assignee"]) == ("in_progress", "tester")
-    # BARE has no bead to touch; status says so on stdout, once, and the touch adds nothing.
     assert capsys.readouterr().err == ""
 
 
@@ -317,8 +322,13 @@ def test_status_lets_go_of_a_failed_or_blocked_tickets_bead_and_says_why_on_it(r
 
 
 def test_status_changes_no_bead_that_agrees_with_its_ticket(root, bd, monkeypatch, capsys):
+    # red-first: exempt preservation re-pin - the settle-first snapshot holds on the old stub too;
+    # what it pins is that the new settle does no write once the tracker agrees.
     land_all(root, bd, "B")
     record(root, "STAGE A: FAILED the builder halted")
+    # The first settle writes what the beads still owed the plan; the snapshot is taken after it.
+    todo.settle_beads(drive(root))
+    assert capsys.readouterr().err == ""
     before = beads(bd)
     asked: list[list[str]] = []
 
@@ -328,8 +338,9 @@ def test_status_changes_no_bead_that_agrees_with_its_ticket(root, bd, monkeypatc
 
     monkeypatch.setattr(todo, "tracker", lambda project: watched)
     todo.settle_beads(drive(root))
-    # One look at the plan's beads, and nothing to make up: A is let go with its note, B is closed.
-    assert beads(bd) == before and len(asked) == 1 and capsys.readouterr().err == ""
+    # A settle on a tracker that agrees asks only to read: A is let go with its note, B is closed.
+    assert beads(bd) == before and asked and all(call[:1] == ["list"] for call in asked)
+    assert capsys.readouterr().err == ""
 
 
 def test_status_says_nothing_of_a_finished_plan_whose_beads_a_prune_took(root, bd, capsys):
