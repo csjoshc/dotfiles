@@ -71,7 +71,8 @@ export function mount(store, io) {
   const said = el("div", { id: "av-edit-said", className: "be-said av-status", role: "alert", "data-state": "error" });
   const disk = el("pre", { id: "av-edit-disk" });
   const rows = { buttons: el("div", { className: "be-row" }), choices: el("div", { className: "be-row" }) };
-  const box = el("div", { id: "av-edit-box", className: "block-edit" }, [
+  // Marked as the shell's own: a comment beside the box quotes none of its words (capture.js).
+  const box = el("div", { id: "av-edit-box", className: "block-edit", "data-av-chrome": "" }, [
     el("div", { className: "be-head" }, [head, link]),
     el("div", { className: "be-source" }, [field]),
     rows.buttons,

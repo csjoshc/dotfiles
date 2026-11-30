@@ -1,0 +1,41 @@
+"""The doc page with an edit box open, in a real Chrome: what a comment quotes and where its mark
+is drawn. The box stands in the doc's own tree, so these pin that its words are never taken for
+the doc's."""
+
+import shutil
+
+import pytest
+from browser_support import add_comment, comment_mode, drag, wait_for
+from ui_live_test import change_the_first_paragraph, edit_on
+
+pytestmark = [
+    pytest.mark.e2e,
+    pytest.mark.skipif(not shutil.which("agent-browser"), reason="missing: agent-browser"),
+    pytest.mark.skipif(not shutil.which("cmark-gfm"), reason="missing: cmark-gfm"),
+]
+
+# The arguments of every draft the shell keeps, as it stores them for a reload.
+DRAFTED = """(() => {
+  const key = Object.keys(sessionStorage).find((name) => name.startsWith("av-drafts:"))
+  return key ? JSON.parse(sessionStorage.getItem(key)).map((draft) => draft.args) : []
+})()"""
+
+# Words only the box shows: its head, its link and its buttons.
+BOX_WORDS = ("plan.md", "lines 6-7", "Open in VS Code", "Save", "Cancel")
+
+
+def test_a_comment_beside_an_open_box_quotes_only_the_docs_text(doc, page):
+    edit_on(page)
+    change_the_first_paragraph(page)
+    comment_mode(page)
+    strong = page("get", "box", ".av-doc strong")
+    across = strong["y"] + strong["height"] / 2
+    drag(page, (strong["x"], across), (strong["x"] + strong["width"], across))
+    add_comment(page, "who reviews?")
+    wait_for(lambda: len(page("eval", DRAFTED)["result"]) == 1, "the comment to be drafted")
+    [args] = page("eval", DRAFTED)["result"]
+    assert args["selection"] == "beta"
+    quoted = args["prefix"] + args["selection"] + args["suffix"]
+    leaked = [word for word in BOX_WORDS if word in quoted]
+    assert not leaked, f"the comment quotes the box's own words {leaked}: {quoted!r}"
+    assert args["prefix"].endswith("Then review the ")

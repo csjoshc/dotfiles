@@ -21,6 +21,8 @@ const blockOf = (text) => {
 // The text is the page's own, but for one space put where two texts are laid out apart (two blocks,
 // two table cells, two SVG labels) and neither has white space there. The pieces of one run of
 // inline text are joined as they are, so a word written as two elements stays one word.
+// An element marked `data-av-chrome` is the shell's own, drawn inside the page's tree (a doc's edit
+// box): its words are never the page's, whatever `neverShown` says.
 export function shownText(root, neverShown, range) {
   // A document has no owner: it makes its own walker.
   const owner = root.ownerDocument || root;
@@ -36,7 +38,8 @@ export function shownText(root, neverShown, range) {
     // An element with no box is not rendered, and neither is anything inside it: rejecting it
     // leaves all of that out. `display: contents` has no box of its own, but what it holds is laid out.
     const rendered = node.checkVisibility() || getComputedStyle(node).display === "contents";
-    return node.matches(neverShown) || !rendered ? NodeFilter.FILTER_REJECT : NodeFilter.FILTER_SKIP;
+    const page = !node.matches(neverShown) && !node.hasAttribute("data-av-chrome");
+    return !page || !rendered ? NodeFilter.FILTER_REJECT : NodeFilter.FILTER_SKIP;
   });
   const space = (character) => /\s/.test(character);
   let text = "", start = -1, end = 0, last = null;
