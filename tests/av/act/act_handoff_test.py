@@ -46,6 +46,18 @@ def test_the_attach_command_quotes_the_worktree_for_a_shell(tracker: Tracker, ho
     assert answer.done and shlex.split(answer.said) == ["(cd", str(odd), "&&", "codex", "resume", f"{session})"]
 
 
+def test_the_attach_command_leaves_out_the_prompt_word_of_the_real_codex_row(tracker: Tracker, host: Host):
+    # The real row's words, not the fake's: Copy attach carries no first prompt, so `{prompt}` is left out.
+    host.rows["codex"].resume = acp.harnesses.HARNESSES["codex"].resume
+    bead = tracker.bd.create("one task")
+    assert act.step(tracker.project, "start", bead).done
+
+    answer = act.step(tracker.project, "terminal", bead)
+
+    session = meta(tracker, bead)["av_session"]
+    assert answer.done and answer.said == f"(cd '{tracker.project / '.worktrees' / bead}' && codex resume {session})"
+
+
 def test_a_session_id_a_shell_would_read_is_refused(tracker: Tracker, host: Host):
     bead = tracker.bd.create("one task")
     assert act.step(tracker.project, "start", bead).done
