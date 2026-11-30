@@ -51,22 +51,34 @@ def untakeable(helper: Any, ticket: Any, states: dict[str, Any]) -> str:
     return ""
 
 
+def hands_on(helper: Any, states: dict[str, Any], item: Any, reason: str) -> bool:
+    """Whether the member walk passes through item: a non-gate ticket that is live, or cancelled
+    with the reason a real call writes. A complete ticket refuses the call, so passes nothing."""
+    if item.gate:
+        return False
+    if states[item.id] == helper.TicketState.CANCELLED:
+        return item.fields.get("Cancelled-Reason") == reason
+    return states[item.id] != helper.TicketState.COMPLETE
+
+
 def dependents(helper: Any, facts: Any, states: dict[str, Any], ticket: Any) -> tuple[set[str], list[str]]:
     """(members, reached): the tickets this call takes, in plan order.
 
     Members are the target and every ticket whose Cancelled-Reason names it and that waits on it
-    through Depends-On, whatever the stages between - what an interrupted call already wrote; a
-    member still hands on its wait, so a rerun finds the tickets behind it. Reached is every
-    non-gate ticket waiting on a member or on a reached ticket; a cancelled ticket waits no more
-    and hands nothing on, a complete one is reached (it refuses the call) but hands nothing on
-    either."""
+    through Depends-On - what an interrupted call already wrote; a member still hands on its wait,
+    so a rerun finds the tickets behind it. Reached is every non-gate ticket waiting on a member or
+    on a reached ticket; a cancelled ticket waits no more and hands nothing on, a complete one is
+    reached (it refuses the call) but hands nothing on either. The member walk passes only where a
+    real call could have: through non-gate tickets that are live or members, so a reason typed by
+    hand behind a gate or another ticket's cancel takes nothing."""
     reason = f"depends on cancelled {ticket.id}"
     behind = {ticket.id}
     grew = True
     while grew:
         grew = False
         for item in facts.tickets:
-            if item.id not in behind and any(dep in behind for dep in item.fields.get("Depends-On", [])):
+            if (item.id not in behind and hands_on(helper, states, item, reason)
+                    and any(dep in behind for dep in item.fields.get("Depends-On", []))):
                 behind.add(item.id)
                 grew = True
     members = {item.id for item in facts.tickets

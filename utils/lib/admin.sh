@@ -58,7 +58,10 @@ case $action in
   vault-add|vault-capture|vault-remove)
     (($# >= 1 && $# <= 2)) || { echo "admin.sh: $action takes a folder" >&2; exit 2; }
     [[ $# == 1 || ( $action == vault-add && $2 == update ) ]] || { echo "admin.sh: only vault-add takes update" >&2; exit 2; }
-    have git && have jq || { echo "vault: git and jq are required; run dt setup first" >&2; exit 1; }
+    # vault_remove only unlinks the registration, so only add and capture need the tools.
+    if [[ $action != vault-remove ]]; then
+      have git && have jq || { echo "vault: git and jq are required; run dt setup first" >&2; exit 1; }
+    fi
     case $action in
       vault-add) vault_add "$@" ;;
       vault-capture) vault_capture "$1" ;;

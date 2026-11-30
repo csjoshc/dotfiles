@@ -413,6 +413,42 @@ def test_a_matching_reason_without_the_dependency_takes_no_dependent(root, obser
 
 
 @pytest.mark.pure
+def test_a_matching_reason_behind_a_gate_takes_no_dependent(root, observed):
+    """B waits on gate G, G on A; B was cancelled by hand with 'depends on cancelled A'. A real call
+    never passes a gate, so B is no member of A's and C waiting on B is not taken with A."""
+    intent_column(root)
+    add_row(root, "C")
+    gate(root, ["A"])
+    edit(ticket(root, "b"), "Depends-On: []", "Depends-On: [G]")
+    edit(ticket(root, "c"), "Depends-On: []", "Depends-On: [B]")
+    left_as(root, "b", "CANCELLED", Cancelled_At="2026-11-05T12:00:00+00:00",
+            Cancelled_Reason="depends on cancelled A")
+    assert "A: CANCELLED (dropped)" in run(root, "A", "dropped", with_dependents=True).splitlines()
+    written = fields(root, "c")
+    assert written["Stage"] == "NEW" and "Cancelled-Reason" not in written
+
+
+@pytest.mark.pure
+def test_a_matching_reason_behind_another_cancel_takes_no_dependent(root, observed):
+    """B waits on A but was cancelled for another reason, so it hands nothing on; C waiting on B
+    and cancelled by hand with 'depends on cancelled A' is no member, and D waiting on C is not
+    taken with A."""
+    intent_column(root)
+    add_row(root, "C")
+    add_row(root, "D")
+    ticket(root, "d").write_text(ticket(root, "c").read_text().replace("id: C", "id: D"))
+    edit(ticket(root, "b"), "Depends-On: []", "Depends-On: [A]")
+    edit(ticket(root, "c"), "Depends-On: []", "Depends-On: [B]")
+    edit(ticket(root, "d"), "Depends-On: []", "Depends-On: [C]")
+    left_as(root, "b", "CANCELLED", Cancelled_At="2026-11-04T12:00:00+00:00", Cancelled_Reason="superseded")
+    left_as(root, "c", "CANCELLED", Cancelled_At="2026-11-05T12:00:00+00:00",
+            Cancelled_Reason="depends on cancelled A")
+    assert "A: CANCELLED (dropped)" in run(root, "A", "dropped", with_dependents=True).splitlines()
+    written = fields(root, "d")
+    assert written["Stage"] == "NEW" and "Cancelled-Reason" not in written
+
+
+@pytest.mark.pure
 def test_a_matching_reason_without_the_dependency_stops_no_cancel(root, observed):
     """The same hand-cancelled C hands no wait on to A: cancelling A alone is not refused."""
     intent_column(root)

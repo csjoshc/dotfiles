@@ -47,7 +47,8 @@ they are reported, not gated.
 
 - **cleanup**: apply rubric dimensions (M1–M12, Tier A–I) to files in scope.
   Source tag `rubric-derived`.
-- **pr-review**: launch 5 specialist lenses with N-of-M checklist thresholds.
+- **pr-review**: launch the 7 specialist lenses in
+  `pr-review/references/review-lenses.md` with N-of-M checklist thresholds.
   Source tag `lens-derived`.
 
 Both skills run a validation pass on each candidate finding (re-verify every

@@ -1,5 +1,6 @@
 """Contract for the notes-store link check agents run before using the store."""
 import os
+import shutil
 import subprocess
 import tempfile
 import unittest
@@ -161,6 +162,40 @@ class NotesStoreCheckTests(unittest.TestCase):
         result = self.run_check(cwd=worktree)
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertEqual(result.stdout, f"{self.vault}\n")
+
+    def test_an_inherited_git_dir_does_not_redirect_the_primary_lookup(self):
+        # A hook or git alias exports GIT_DIR and GIT_WORK_TREE; git -C obeys them over the path given.
+        worktree = self.linked_worktree()
+        self.link.symlink_to(self.vault)
+        other = self.base / "other"
+        self.git("init", "-q", other)
+        result = self.run_check(str(worktree), cwd=self.base, GIT_DIR=str(other / ".git"), GIT_WORK_TREE=str(other))
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(result.stdout, f"{self.vault}\n")
+
+    def test_a_worktree_whose_primary_is_gone_says_so(self):
+        worktree = self.linked_worktree()
+        (worktree / "sub").mkdir()
+        shutil.rmtree(self.checkout)
+        for cwd in (worktree, worktree / "sub"):
+            with self.subTest(cwd=cwd.relative_to(self.base)):
+                result = self.run_check(cwd=cwd)
+                self.assertEqual(result.returncode, 1, result.stderr)
+                self.assertIn(f"primary checkout {self.checkout} is missing", result.stderr)
+                self.assertNotIn("ln -s", result.stderr)
+
+    def test_a_worktree_whose_bare_primary_is_gone_names_the_bare_repository(self):
+        # A bare primary's worktree gitdir is <repo>.git/worktrees/<name>, with no /.git/ component.
+        self.git("init", "-q", self.checkout)
+        self.git("-C", self.checkout, "commit", "-q", "--allow-empty", "-m", "seed")
+        bare = self.base / "dotfiles.git"
+        self.git("clone", "-q", "--bare", self.checkout, bare)
+        worktree = self.base / "bare-wt"
+        self.git("-C", bare, "worktree", "add", "-q", worktree)
+        bare.rename(self.base / "moved.git")
+        result = self.run_check(cwd=worktree)
+        self.assertEqual(result.returncode, 1, result.stderr)
+        self.assertIn(f"primary checkout {bare} is missing", result.stderr)
 
 
 if __name__ == "__main__":
