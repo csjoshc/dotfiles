@@ -103,7 +103,7 @@ Static analysis: `pre-commit run -a` (gitleaks, ruff, mypy, the `edit-check` rat
 Edit loop: the post-edit hook reports lint and type findings on the lines you just changed; fix them from that output instead of rerunning the linters.
 It also reports an edit that adds a link between top-level folders: a new loop, a link inside a loop that exists, a fourth folder read, or a first read of a file from outside its folder. A new loop fails the commit, and so does a new loop between two files inside one folder (`coupling <folder>` prints that graph); move what both need below them, or give the reason on that line as `link-ok: <reason>`.
 Edit loop: run the test file you changed, `uv run pytest -q -p no:xdist <file>`; `-m pure` narrows it to in-process tests where the file has them; the root `conftest.py` fails a `pure` test that starts a process.
-Fast gate: `tests/run.sh --fast` runs every suite without the `slow` and `e2e` tiers and without the wsl and windows suites; suites run at the same time, and the target is 30 s on an M4 Max (not enforced; `--durations=30` on the pytest runs names what to tier when it drifts).
+Fast gate: `tests/run.sh --fast` runs every suite without the `slow` and `e2e` tiers and without the wsl, windows and adapters suites; suites run at the same time, and the target is 30 s on an M4 Max (not enforced; `--durations=30` on the pytest runs names what to tier when it drifts).
 `slow` marks a test that needs real git hooks, a tmux or mux server, a wall-clock timeout or an installer run; mark one that takes over 1 s that way.
 A test-impact unit keeps the slow tests of its file, so a change to a path they read still runs them; `--fast` is the explicit way to skip them.
 Process starts are the cost here (about 7 ms each, and spawn throughput stops scaling at 4 workers), so drive logic in-process (`DtCase.dt` does) and build fixtures once.
@@ -127,7 +127,7 @@ A `--fast` log whose suite skipped for a missing prerequisite does not count, an
 `dt hooks` installs the pre-push hooks on macOS and on native Linux (there it needs `pre-commit` and a working `gitleaks`).
 Its first install keeps a `pre-push` hook already in place as `pre-push.legacy` and runs it first; a hand-written `pre-push` put over pre-commit's later replaces that copy on the next install.
 In WSL it installs none, so a WSL push is not gated: Git for Windows can share the hooks directory, and the hook records its installer's Python (`docs/windows/commits.md`).
-`tests/run.sh` runs everything (bootstrap, iTerm2, WezTerm, WSL, Windows, skills suites), all tiers.
+`tests/run.sh` runs everything (bootstrap, iTerm2, WezTerm, WSL, Windows, skills and adapters suites), all tiers; the adapters suite runs the OMP and OpenCode adapter `.test.ts` files on `omp` and `opencode`.
 Every suite ends `pass`, `fail` or `skip <suite>: <reason>`; `--strict` turns a missing-prerequisite skip (`missing: ...`) into a failure.
 `tests/live.sh` runs the installed-agent tests (`wsl/tests/*_live.py`) one module at a time, skipping a module when a tool it names is not on PATH; it is the only runner that executes them.
 The `wsl` (`wsl/tests/run.sh`) and `windows` (`windows/tests/run.ps1`) suites run natively on Linux; elsewhere they run in a throwaway Ubuntu container (`tests/container/run.sh`), one at a time across agents through a host-wide lock.
