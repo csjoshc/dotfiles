@@ -8,7 +8,7 @@ from pathlib import Path
 
 import pytest
 from avlib import acp, act, board, pulls
-from avlib.board import plans, reviews
+from avlib.board import plans
 from board_support import _every_state, _issue, _shape, _started
 
 pytestmark = pytest.mark.pure
@@ -105,7 +105,7 @@ def test_the_live_children_rule_is_plans_offers(monkeypatch: pytest.MonkeyPatch)
         ready=["p-epic"],
     )
     epic = next(i for i in data["issues"] if i["id"] == "p-epic")
-    assert board.state.OFFERS == (plans.offers, reviews.offers)
+    assert board.state.OFFERS == (plans.offers,)
     assert board.actions(epic, data) == ("cancel",)
     # With no rule in the chain the built-in answer stands: the rule that spoke is plans.offers.
     monkeypatch.setattr(board.state, "OFFERS", ())
