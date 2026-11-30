@@ -4,7 +4,8 @@
 // text — the box says what the server said instead. A second press while a reply is out sends
 // nothing, and an Enter an input method is still composing does not either. Over the server's cap
 // the box says how far over and Send is off: nothing is cut without a word. Where the task offers
-// no reply the whole part is off, and says so in words tied to the field.
+// no reply the part is one line that says so; a box that holds a draft, or the focus, when the
+// task stops offering one stays, off, and says so in words tied to the field.
 import { useCallback, useEffect, useId, useRef, useSyncExternalStore } from "react";
 import { Tooltip } from "@base-ui/react/tooltip";
 import * as api from "../api.js";
@@ -152,6 +153,16 @@ export function ReplyBox({ state, task }) {
       </div>
     </form>
   );
+
+  // A task that takes no reply, with nothing typed for it and no one in its box: one line says so.
+  const kept = text !== "" || said !== "" || busy || (area.current !== null && area.current === document.activeElement);
+  if (!offered && !kept) {
+    return (
+      <p className="reply-none" id={whyId} role="status">
+        {`${task.label}: this task offers no reply.`}
+      </p>
+    );
+  }
 
   // The same tree whether the task offers a reply or not: the box is drawn anew under a different
   // parent on the flip, and a remounted field drops the focus to the page. Only the off styling and

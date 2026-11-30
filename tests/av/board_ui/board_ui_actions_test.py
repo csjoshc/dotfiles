@@ -542,9 +542,8 @@ def test_actions_explain_themselves_only_in_tooltips(board_at, seeded, posts):
         " return [bar.querySelectorAll('p').length, bar.textContent]; })()",
     )
     assert shown == [0, "".join(action["label"] for action in actions)]
-    # A press on a button's (i) shows the tip and presses nothing.
-    page("click", f"#{drawer}-action-stop-info")
-    wait_for(lambda: _text(page, f"{drawer}-action-stop-tip"), "the tip to show at a press of the (i)")
+    # No mark beside a button: the button is the one place its tip opens from.
+    assert _js(page, f"document.querySelectorAll('#{drawer}-actions .action-info, #{drawer}-actions [id$=-info]').length") == 0
     settled(page)
     assert posts.made("/act") == [] and _task(page, view["uid"], "task.state") == "working"
 
@@ -1197,7 +1196,7 @@ CONTRAST = """(() => {
   });
 })()"""
 TEXTS = (
-    ".action-label, .action-busy, .action-info, .action-harness, .action-tip,"
+    ".action-label, .action-busy, .action-harness, .action-tip,"
     " .permission-wants, .permission-who, .permission-shown, .permission-changed, .permission-note,"
     " .toast-said, .toast-close"
 )
@@ -1233,7 +1232,7 @@ def test_every_text_keeps_its_contrast(board_at, seeded):
         found = _js(page, CONTRAST.replace("SELECTOR", json.dumps(TEXTS)))
         kinds = {kind for name, _ in found for kind in name.split(":")[0].split()}
         shown = {"action-tip", "toast-said", "permission-note", "permission-changed", "action-busy"}
-        assert len(found) >= 20 and shown <= kinds, found
+        assert len(found) >= 17 and shown <= kinds, found
         low += [f"{theme} {name} {ratio:.2f}" for name, ratio in found if ratio < 4.5]
         page("mouse", "move", "1", "1")
         wait_for(lambda: not _in_page(page, f"{drawer}-action-start-tip"), "the tip to close")

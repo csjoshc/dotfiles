@@ -70,9 +70,14 @@
   white-space: nowrap;
   cursor: pointer;
 }
+/* A light tint of the accent marks the select under the pointer or open, and the option the keys or
+   the pointer are on: Day's --bg-hi holds its text under 4.5:1, the tint at 8% does not. */
+#filter-row {
+  --filter-hi: color-mix(in srgb, var(--accent) 8%, var(--bg-raised));
+}
 .filter-select:hover,
 .filter-select[data-popup-open] {
-  background: var(--bg-hi);
+  background: var(--filter-hi);
 }
 .filter-select:focus-visible {
   outline: 2px solid var(--accent);
@@ -105,7 +110,9 @@
 }
 .filter-option {
   display: flex;
-  align-items: baseline;
+  align-items: center;
+  box-sizing: border-box;
+  min-height: 1.5rem;
   gap: var(--space-1);
   padding: var(--space-1) var(--space-2);
   border-radius: var(--radius-1);
@@ -114,9 +121,13 @@
   user-select: none;
 }
 .filter-option[data-highlighted] {
-  background: var(--bg-hi);
+  background: color-mix(in srgb, var(--accent) 8%, var(--bg-raised));
+  outline: none;
 }
+/* The value the facet holds: a bar at its edge and the strong weight, so it reads apart from the
+   highlighted one without a second colour. */
 .filter-option[data-selected] {
+  box-shadow: inset 2px 0 0 var(--accent);
   font-weight: 600;
 }
 .filter-n {
