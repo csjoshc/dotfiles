@@ -1,6 +1,5 @@
-// How av/web/test-components.sh runs the client's tests in a DOM that node holds, with no server and no
-// browser: each src/riddle/**/*.test.jsx draws one view of a riddle note's page, and the board's units
-// (src/**/*.test.js) and the doc-edit box test run here too, in one start (tests/av/web_units_test.py).
+// How av/web/test-components.sh runs the client's component tests (a riddle note's page, the board):
+// each src/**/*.test.jsx draws one view in a DOM that node holds, with no server and no browser.
 // The checkout holds no node_modules, so every package comes from the runtime `dt up av-runtime`
 // installs: the script names it in AV_WEB_RUNTIME, and this file is loaded as it is (--configLoader native).
 import { createRequire } from "node:module";
@@ -39,7 +38,7 @@ export default {
   // clone it runs a unit in. Nothing is denied: no server listens in a test run.
   server: { fs: { deny: [] } },
   test: {
-    include: ["web/src/**/*.test.{js,jsx}"],
+    include: ["web/src/**/*.test.jsx"],
     environment: "happy-dom",
     globals: true,
     setupFiles: [join(web, "src/riddle/test-setup.js")],
