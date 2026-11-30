@@ -115,7 +115,7 @@ local_llm_status() {
   return "$rc"
 }
 
-# Rex is a la carte (./bootstrap.sh --rex, BOM.md): the config link is the opt-in. The app reads
+# Rex is a la carte (dt setup --rex, BOM.md): the config link is the opt-in. The app reads
 # these settings when it starts, except Remote Control, which a running app picks up.
 REX_LINK=$HOME/.config/rex/init.lua
 REX_DOMAIN=com.superlogical.rex

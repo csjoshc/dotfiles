@@ -242,6 +242,12 @@ def test_a_process_a_unit_leaves_writing_in_its_directory_does_not_break_the_run
     assert ran(capsys)[:2] == (0, ["pass leaves"])
 
 
+def test_a_directory_a_unit_leaves_without_write_permission_does_not_break_the_run(repo, capsys):
+    (repo / "test-impact.toml").write_text(
+        '[[unit]]\nname = "locked"\nrun = "mkdir {scratch}/ro && touch {scratch}/ro/f && chmod 555 {scratch}/ro"\n')
+    assert ran(capsys)[:2] == (0, ["pass locked"])
+
+
 def test_all_runs_every_unit_and_a_name_runs_that_one(seeded, capsys):
     ran(capsys)
     assert len(ran(capsys, "run", "--all")[1]) == 5
