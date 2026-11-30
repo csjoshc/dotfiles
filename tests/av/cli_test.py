@@ -320,7 +320,7 @@ def refusing_server(monkeypatch):
             pass  # no request line on the test's stderr
 
     httpd = HTTPServer(("127.0.0.1", 0), Refuse)
-    threading.Thread(target=httpd.serve_forever, args=(0.02,), daemon=True).start()
+    threading.Thread(target=httpd.serve_forever, args=(0.002,), daemon=True).start()
     monkeypatch.setenv("AV_PORT", str(httpd.server_port))
     # The real one asks /health and, with no answer it likes, starts a server process.
     monkeypatch.setattr(av, "ensure", lambda: None)
