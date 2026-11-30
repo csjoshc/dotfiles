@@ -16,3 +16,7 @@ reason = "requires a writer process to finish within one second while eight thre
 [[test]]
 id = "tests/terminal/rex_test.py::test_notify_gives_a_silent_stdin_under_a_second"
 reason = "asserts the hook returns within 1 s of a stdin that stays open"
+
+[[test]]
+id = "tests/av/act/autocontinue_test.py::test_a_slow_tracker_read_holds_up_no_other_task"
+reason = "asserts another task's status is told within 0.5 s while a 1 s tracker read holds the continue"
