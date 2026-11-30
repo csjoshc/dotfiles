@@ -484,6 +484,39 @@ def test_a_fresh_agent_on_a_behind_task_is_briefed_with_the_update(tracker: Trac
     assert mark(tracker, bead) == ""
 
 
+def test_a_resume_that_resumes_nothing_keeps_the_mark(tracker: Tracker, host: Host, monkeypatch: pytest.MonkeyPatch):
+    bead = behind(tracker, host, monkeypatch)
+    worktree = str(tracker.project / ".worktrees" / bead)
+    host.users[worktree] = [("zsh", 5150)]
+
+    assert not act.step(tracker.project, "resume", bead).done
+
+    # Nothing was sent, so the task is still owed the update: the Resume that continues it sends it.
+    assert mark(tracker, bead) == "7" and shown(tracker, bead)[1] == "Stopped, behind main"
+    del host.users[worktree]
+    assert act.step(tracker.project, "resume", bead).done
+    assert host.agent(bead)["texts"] == [f"{RESUMED}\n\n{TEXT}"] and mark(tracker, bead) == ""
+
+
+def test_a_try_again_after_a_refused_resume_sends_the_update_once(tracker: Tracker, host: Host, monkeypatch: pytest.MonkeyPatch):
+    bead = behind(tracker, host, monkeypatch)
+
+    # The resume is refused once its process started, as a session/resume that timed out leaves it:
+    # the task shows Failed, its conversation and the text it was to be sent are kept.
+    def transient(project, task, worktree, held, harness, text="", on_change=None, on_alive=None):
+        host.failed[task] = "session/resume had no answer in 120 s"
+        return acp.Refusal(host.failed[task])
+
+    monkeypatch.setattr(acp, "resume", transient)
+    assert not act.step(tracker.project, "resume", bead).done and mark(tracker, bead) == "7"
+    monkeypatch.setattr(acp, "resume", host.resume)
+
+    assert act.step(tracker.project, "try_again", bead).done
+
+    # The kept text carries the update already: it is not added a second time.
+    assert host.agent(bead)["texts"] == [f"{RESUMED}\n\n{TEXT}"] and mark(tracker, bead) == ""
+
+
 @pytest.mark.parametrize(
     ("written", "base", "asked"),
     [

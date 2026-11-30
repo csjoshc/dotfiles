@@ -1,7 +1,7 @@
 """What a board is made from (`collect`): the tracker (`bd export`, `bd ready`), the ticket files its
 tasks name, their pull requests, their agents, and the exports kept of the tracker. Every bd call of
 the board goes through `_bd`, and act/press.py reads the tracker through it too, so a test replaces that one
-binding for both. Of the board's modules it imports only paths and state.
+binding for both. Of the board's modules it imports only paths, reviews and state.
 """
 
 from __future__ import annotations
@@ -15,6 +15,7 @@ from pathlib import Path
 
 from avlib import acp, passkey, pulls, sweep
 from avlib.board.paths import page_path
+from avlib.board.reviews import REVIEW
 from avlib.board.state import _LIVE, shape
 
 
@@ -152,12 +153,15 @@ def collect(project: Path, page: Path | None = None, now: datetime | None = None
     data["landed"] = landed(data["specs"], data["issues"])
     data["pulls"] = tracked_pulls(project, data["issues"], data["runs"], (page or page_path(project)).with_name(pulls.CACHE))
     # Only a started task has an agent to ask after; the server answers from its own, a watcher asks it.
-    data["agents"] = acp.statuses(project) if data["runs"] else {}
+    agents = acp.statuses(project) if data["runs"] else {}
+    # A reviewer's status, held under <bead>:review, is the review's, in `reviews`, not the task's agent's.
+    data["agents"] = {key: agent for key, agent in agents.items() if not key.endswith(REVIEW)}
+    data["reviews"] = {key[: -len(REVIEW)]: agent for key, agent in agents.items() if key.endswith(REVIEW)}
     data["merge"] = passkey.available()
     data["trust"] = acp.offers(project)
     stamps = "".join(f"{spec} {path.stat().st_mtime_ns}\n" for spec, path in sorted(data["specs"].items()))
     stamps += "".join(f"{bead} {p['state']} {p['url']}\n" for bead, p in sorted(data["pulls"].items()))
-    stamps += "".join(f"{bead} {json.dumps(agent, sort_keys=True)}\n" for bead, agent in sorted(data["agents"].items()))
+    stamps += "".join(f"{bead} {json.dumps(agent, sort_keys=True)}\n" for bead, agent in sorted(agents.items()))
     stamps += "".join(f"trust {name} {json.dumps(offer, sort_keys=True)}\n" for name, offer in sorted(data["trust"].items()))
     when = now or datetime.now(UTC)
     home = project
