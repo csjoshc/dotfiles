@@ -559,16 +559,19 @@ def test_the_start_section_posts_the_harness_picked_and_trust_only_with_the_fold
         "verbs": verbs,
         "more": "dropped",
     }
-    [starting] = answers("startPlanOf", [["p-1", read]])
+    unworded = {k: v for k, v in read.items() if k != "verbs"}
+    [starting, before] = answers("startPlanOf", [["p-1", read], ["p-1", unworded]])
     assert starting == {"bead": "p-1", "harnesses": read["harnesses"], "chosen": "codex", "trust": {"codex": "/r/proj"},
                         "verbs": verbs}
+    # A server before #722 sends no words for the verbs: still a plan, and the action's own words stand.
+    assert before == {**starting, "verbs": None}
     assert answers("startBody", [[starting, "codex"], [{**starting, "trust": {}}, "codex"], [starting, "devin"]]) == [
         {"verb": "trust_start", "bead": "p-1", "harness": "codex", "folder": "/r/proj"},
         {"verb": "start", "bead": "p-1", "harness": "codex"},
         {"verb": "start", "bead": "p-1", "harness": "devin"},
     ]
     odd = [{**read, "harnesses": []}, {**read, "harnesses": [{"name": "codex"}]}, {**read, "chosen": 5}, {**read, "trust": {"codex": 1}},
-           {**read, "trust": None}, {k: v for k, v in read.items() if k != "verbs"}, {**read, "verbs": {"start": verbs["start"]}},
+           {**read, "trust": None}, {**read, "verbs": "Start"}, {**read, "verbs": {"start": verbs["start"]}},
            {**read, "verbs": {"start": verbs["start"], "trust_start": {"label": "Trust and start"}}}, "codex", None]
     assert answers("startPlanOf", [["p-1", answer] for answer in odd]) == [None] * len(odd)
 
