@@ -441,3 +441,25 @@ Cost accepted: `.ts` stays unchecked, a comment or trailing comma in a plain `.j
 `.cjs` and `.jsonc` stay unchecked too, which costs nothing today: the tree tracks no file of either kind.
 
 Rejected: Biome with its lint rules on (a second linter with its own config, to win back one of the two parse verdicts); either tool through `npx` in the hook (slower than today, and a download on a cold cache).
+
+## One browser driver: agent-browser (2026-11-24)
+
+The repo drove a real browser two ways: the `browser` skill uses the `agent-browser` CLI (`BOM.md`), as do the av board, doc-editing and riddle browser tests in review, while `tests/av/browser_test.py` and `tests/av/controls_test.py` run on Playwright and its own Chromium headless shell.
+Two drivers means two installs, two sets of quirks, and a choice to make each time a test is written.
+
+**Decision:** `agent-browser` is the browser driver for this repo; no new test uses Playwright.
+`tests/av/browser_test.py` and the controls test stay on Playwright until a change next touches them, and that change moves them over.
+
+Cost accepted: Playwright and its headless shell stay in `pyproject.toml` and `BOM.md` until those two files move.
+Rejected: migrating every Playwright test now (a large change with no defect behind it).
+
+## The NCCD floor is accepted; no hub concept (2026-11-24)
+
+[DRY-026](#dry-026---folder-coupling-is-measured-as-nccd-with-no-stored-baseline-2026-11-15) names a tree as the target shape, and folder NCCD has sat at about 3.5 to 3.9 since (3.42 to 3.78 in its records, 3.90 on `main` at this change).
+A designated-hub concept in `skills/hooks/coupling.py`, folders whose incoming reads the measure leaves out, would lower the number without changing a single dependency.
+
+**Decision:** accept today's NCCD as the floor; `coupling.py` gets no hub concept.
+The ratchet is unchanged: the push check still fails a new loop, and a rise in NCCD that comes with a new link carrying no `link-ok:` reason.
+Lowering NCCD stays welcome when a change removes a real dependency; no change is made only to move the number.
+
+Rejected: a list of hub folders left out of the measure (complexity for a number, not for a defect).
