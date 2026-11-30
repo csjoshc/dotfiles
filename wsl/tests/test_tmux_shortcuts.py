@@ -470,7 +470,8 @@ class TmuxShortcutTests(unittest.TestCase):
         self.assertEqual(len(paths),1)
         self.assertIn('__PALETTE_SCROLL_MARK__',paths[0].read_text())
         self.assertEqual(paths[0].stat().st_mode & 0o777,0o600)
-        self.until(lambda: self.tmux('save-buffer','-').stdout==str(paths[0]))
+        # The file lands before the path reaches the buffer; until then save-buffer fails with no buffer.
+        self.until(lambda: self.tmux('save-buffer','-',check=False).stdout==str(paths[0]))
         ignored=subprocess.run(['git','-C',str(self.repo),'check-ignore','-q',str(paths[0])])
         self.assertEqual(ignored.returncode,0,'handoff must remain locally ignored')
 
