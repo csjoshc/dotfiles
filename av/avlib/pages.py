@@ -82,8 +82,8 @@ def colour_variables(scope: str = ":root") -> str:
     # A state names a variable, not a colour, so the one rule holds in both themes.
     states = " ".join(f"--st-{state}: var(--{colour});" for state, colour in _STATE_COLOURS.items())
     # How secondary text is told from body text: in Night by its paler colour, and in Day by a
-    # lighter weight and a smaller size as well, since Day's quiet colours sit near AA (theme/palette.json)
-    # and its body ink only a little above. Night's scale is 1 and its quiet weight the body's,
+    # lighter weight and a smaller size as well, since Day's quiet colours sit at AA (theme/palette.json)
+    # and can be no paler. Night's scale is 1 and its quiet weight the body's,
     # so every page in dark draws as it did.
     light = f"""{colours(day)}
     --text-weight: 400; --quiet-weight: 300; --quiet-scale: 0.9; --strong-weight: 600;
