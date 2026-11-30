@@ -2,10 +2,9 @@
 // the address — then the tools, each a Tool, then the text size and New task. The row wraps rather
 // than squeezes; under a phone's width the labels move into the tools' tooltips.
 import { Tooltip } from "@base-ui/react/tooltip";
-import * as api from "../api.js";
 import { saveGroup } from "../grouping.js";
 import { openDialog, setGroup, setView, setZoom } from "../state/store.js";
-import { zoomStep } from "../zoom.js";
+import { ZOOM_MAX, ZOOM_MIN, zoomStep } from "../zoom.js";
 import { Tool } from "./Tool.jsx";
 import { AlertsTool } from "./tools/AlertsTool.jsx";
 import { AttentionTool } from "./tools/AttentionTool.jsx";
@@ -77,17 +76,10 @@ const GROUPS = [
   ["epic", "By epic", "Group the tasks under their epic"],
 ];
 
-// The press the shell's own theme switch makes, moved into the toolbar: the shown theme flips, a
-// choice that lands on the system's is forgotten, and the choice is posted so every page shares it.
+// A press of the shell's own theme switch: the shell holds the choice, and a copy of it here would be
+// written back over by the shell's next draw of the theme (a change of the system's, say).
 function pressTheme() {
-  const root = document.documentElement;
-  const next = root.dataset.avShown === "dark" ? "light" : "dark";
-  const system = matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light";
-  const theme = next === system ? "" : next;
-  if (theme) root.dataset.avTheme = theme;
-  else delete root.dataset.avTheme;
-  root.dataset.avShown = next;
-  api.post("/theme", { theme });
+  document.getElementById("av-theme").click();
 }
 
 export function Header({ state, dispatch }) {
@@ -149,7 +141,7 @@ export function Header({ state, dispatch }) {
           icon={DRAWINGS["zoom-out"]}
           label="A−"
           tip="Make the text smaller"
-          disabled={state.zoom <= 80}
+          disabled={state.zoom <= ZOOM_MIN}
           onPress={() => dispatch(setZoom(zoomStep(state.zoom, -1)))}
         />
         <Tool
@@ -164,7 +156,7 @@ export function Header({ state, dispatch }) {
           icon={DRAWINGS["zoom-in"]}
           label="A+"
           tip="Make the text larger"
-          disabled={state.zoom >= 150}
+          disabled={state.zoom >= ZOOM_MAX}
           onPress={() => dispatch(setZoom(zoomStep(state.zoom, 1)))}
         />
       </div>
