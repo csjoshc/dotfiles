@@ -295,20 +295,17 @@ def test_an_aria_disabled_button_takes_the_disabled_look():
     assert 'not([aria-disabled="true"])' in hover
 
 
-def test_the_panels_head_wraps_only_where_it_holds_the_edit_toggle():
-    """With Edit beside Comment the head's row can be too narrow for the status's words: they take
-    the row under the buttons then, on one line, rather than wrapping inside themselves. A head
-    that holds no Edit toggle keeps the row it has."""
-    rules = _shell_rules()
-    [head] = [declared for selector, declared in rules if selector == "#av-head"]
-    assert "flex-wrap" not in head, "the head alone is the row it was"
-    wrapped = [(selector, declared) for selector, declared in rules if "flex-wrap" in declared]
-    heads = [selector for selector, _ in wrapped if "#av-head" in selector]
-    assert heads and all(":has(#av-edit)" in selector for selector in heads)
-    # The status asks for a width the two toggles do not leave it, so it takes the row below,
-    # which a grow fills, and its words stand on one line.
-    status = [declared for selector, declared in rules if selector == "#av-head:has(#av-edit) #av-status"]
-    assert len(status) == 1 and status[0]["flex-basis"].endswith("em")
+def test_the_panels_head_gives_comment_edit_and_the_state_a_place_each():
+    """Comment, Edit and the agent's state each keep a place of the head's one row, whether the edit
+    client added Edit or not, so none moves when another comes or goes; the state is a pill on one line,
+    cut where the row ends."""
+    rules = dict(_shell_rules())
+    assert rules["#av-head"]["display"] == "grid" and "flex-wrap" not in rules["#av-head"]
+    places = {name: rules[f"#av-{name}"]["grid-area"] for name in ("pick", "edit", "status")}
+    assert places == {"pick": "1 / 1", "edit": "1 / 2", "status": "1 / 3"}
+    status = rules["#av-status"]
+    assert (status["white-space"], status["text-overflow"], status["border-radius"]) == ("nowrap", "ellipsis", "var(--radius-pill)")
+    assert not any("#av-head:has" in selector for selector in rules)
 
 
 def test_no_rule_reaches_send_its_field_or_those_lines_by_id_except_to_place_them():
