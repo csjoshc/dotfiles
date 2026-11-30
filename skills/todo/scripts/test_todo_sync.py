@@ -283,7 +283,7 @@ def test_a_refused_step_warns_and_is_made_up(root, bd, monkeypatch, capsys):
 
 @pytest.mark.pure
 def test_a_plan_with_no_epic_gets_no_bead(root, bd, monkeypatch, capsys):
-    """Only a dispatch makes the epic: the settle may look for one, and writes nothing when there is none."""
+    """Only a dispatch makes the epic: the settle looks for one, and writes nothing when there is none."""
     asked = []
 
     def watched(args):
@@ -292,15 +292,22 @@ def test_a_plan_with_no_epic_gets_no_bead(root, bd, monkeypatch, capsys):
 
     monkeypatch.setattr(todo, "tracker", lambda project: watched)
     todo.settle_beads(drive(root))
-    assert all(args[0] == "list" for args in asked) and bd.beads == {} and capsys.readouterr().err == ""
+    assert asked and all(args[0] == "list" for args in asked) and bd.beads == {} and capsys.readouterr().err == ""
 
 
 @pytest.mark.pure
 def test_a_plan_with_no_bead_and_no_tracker_settles_without_a_word(root, monkeypatch, capsys):
-    """Where `bd` does not start, a plan no ticket names a bead of gets no warning from status."""
-    monkeypatch.setattr(todo, "tracker", lambda project: lambda args: (False, "bd did not start: no such file"))
+    """Where `bd` does not start, a plan no ticket names a bead of is still looked for, and gets no
+    warning from status."""
+    asked = []
+
+    def absent(args):
+        asked.append(args)
+        return False, "bd did not start: no such file"
+
+    monkeypatch.setattr(todo, "tracker", lambda project: absent)
     todo.settle_beads(drive(root))
-    assert capsys.readouterr().err == ""
+    assert asked and capsys.readouterr().err == ""
 
 
 @pytest.mark.pure
