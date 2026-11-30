@@ -1,5 +1,5 @@
-"""The views of a riddle note's page, each drawn alone in a DOM that node holds, with no server and no
-browser: every `av/web/src/riddle/**/*.test.jsx` is one case, run by av/web/test-components.sh on the
+"""The client's views (a riddle note's page, the board's), each drawn alone in a DOM that node holds, with no
+server and no browser: every `av/web/src/**/*.test.jsx` is one case, run by av/web/test-components.sh on the
 Vitest of the runtime `dt up av-runtime` installed here, and a case that fails shows what Vitest printed."""
 
 import json
@@ -14,8 +14,8 @@ import pytest
 
 WEB = Path(__file__).resolve().parents[3] / "av" / "web"
 # Found in the folder, so a new test file is a case with no edit here.
-FILES = sorted((WEB / "src" / "riddle").rglob("*.test.jsx"))
-assert FILES, "no test file in av/web/src/riddle: a folder that moved would otherwise pass as no case at all"
+FILES = sorted((WEB / "src").rglob("*.test.jsx"))
+assert FILES, "no test file in av/web/src: a folder that moved would otherwise pass as no case at all"
 # What a component test needs beside the packages the client is built from.
 NEEDED = ("vitest", "happy-dom", "@testing-library/react", "@testing-library/user-event", "@testing-library/jest-dom")
 
@@ -33,10 +33,35 @@ def real_home():
     return home
 
 
-@pytest.mark.parametrize("file", FILES, ids=[file.name.removesuffix(".test.jsx") for file in FILES])
-def test_a_view_of_the_page(file, real_home):
-    done = subprocess.run([WEB / "test-components.sh", str(file)], env={**os.environ, "HOME": real_home, "NO_COLOR": "1"},
+@pytest.fixture(scope="module")
+def results(real_home, tmp_path_factory):
+    """Each file's status from one Vitest run over all of them: starting Vitest is most of a case's time."""
+    report = tmp_path_factory.mktemp("vitest") / "report.json"
+    done = run(real_home, *FILES, "--reporter=json", f"--outputFile={report}")
+    if not report.exists():
+        return done, {}
+    return done, {Path(each["name"]).resolve(): each["status"] for each in json.loads(report.read_text())["testResults"]}
+
+
+def run(real_home, *args):
+    return subprocess.run([WEB / "test-components.sh", *map(str, args)], env={**os.environ, "HOME": real_home, "NO_COLOR": "1"},
                           capture_output=True, text=True, timeout=120, check=False)
+
+
+# The Vitest run under every case takes about 1 s, and a failing case starts its own: slow by the tier rule in
+# AGENTS.md (over 1 s).
+@pytest.mark.slow
+@pytest.mark.parametrize("file", FILES, ids=[file.name.removesuffix(".test.jsx") for file in FILES])
+def test_a_view_of_the_page(file, real_home, results):
+    whole, statuses = results
+    status = statuses.get(file.resolve(), "no result")
+    if status == "passed" and whole.returncode == 0:
+        return
+    # Vitest reports a file passed whose test throws later (a timer) or leaves a promise rejected, and fails
+    # the run instead, naming no file: so after a failed run each file is asked alone.
+    done = run(real_home, file)
+    if status != "passed":
+        pytest.fail(f"{status} in the run of every file\n" + (done.stdout + done.stderr or whole.stdout + whole.stderr))
     assert done.returncode == 0, done.stdout + done.stderr
 
 
