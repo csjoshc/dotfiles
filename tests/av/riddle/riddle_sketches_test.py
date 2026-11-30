@@ -97,6 +97,34 @@ def test_a_title_must_be_text(sketch):
         sketches.check(sketch)
 
 
+@pytest.mark.parametrize(("what", "sketch"), [
+    ("a chart's title", lambda long: {"kind": "chart", "type": "bar", "title": long, "points": [
+        {"label": "a", "value": 1}, {"label": "b", "value": 2}]}),
+    ("a chart's unit", lambda long: {"kind": "chart", "type": "bar", "unit": long, "points": [
+        {"label": "a", "value": 1}, {"label": "b", "value": 2}]}),
+    ("a chart point's label", lambda long: {"kind": "chart", "type": "bar", "points": [
+        {"label": "a", "value": 1}, {"label": long, "value": 2}]}),
+    ("a flow's title", lambda long: {"kind": "flow", "title": long, "steps": ["One", "Two"]}),
+    ("a flow step", lambda long: {"kind": "flow", "steps": ["One", long]}),
+    ("a compare's title", lambda long: {"kind": "compare", "title": long, "columns": [
+        {"label": "a", "items": ["x"]}, {"label": "b", "items": ["y"]}]}),
+    ("a compare column's label", lambda long: {"kind": "compare", "columns": [
+        {"label": "a", "items": ["x"]}, {"label": long, "items": ["y"]}]}),
+    ("a compare item", lambda long: {"kind": "compare", "columns": [
+        {"label": "a", "items": ["x"]}, {"label": "b", "items": ["y", long]}]}),
+    ("a stack's title", lambda long: {"kind": "stack", "title": long, "frames": [{"call": "f()"}, {"call": "g()"}]}),
+    ("a stack frame's call", lambda long: {"kind": "stack", "frames": [{"call": "f()"}, {"call": long}]}),
+    ("what a stack frame returns", lambda long: {"kind": "stack", "frames": [
+        {"call": "f()"}, {"call": "g()", "returns": long}]}),
+])
+def test_each_string_of_a_sketch_has_a_longest_length(what, sketch):
+    longest = sketch("x" * 200)
+    assert sketches.check(longest) is longest
+    with pytest.raises(checks.Refused) as refused:
+        sketches.check(sketch("x" * 201))
+    assert str(refused.value) == f"{what} holds at most 200 characters"
+
+
 def test_a_boolean_is_not_a_chart_value():
     sketch = {"kind": "chart", "type": "line",
               "points": [{"label": "a", "value": 1}, {"label": "b", "value": True}]}
