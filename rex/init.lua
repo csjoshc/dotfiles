@@ -2,7 +2,7 @@
 -- Rex key bindings and actions, migrated on 2026-11-11 from the native actions in
 -- wezterm/lib/shortcuts.lua. Chords whose Rex default already matches (splits, pane focus, zoom,
 -- word and line editing, new tab, find, Cmd+1-9) are not bound here. Cmd+K stays Rex's session
--- picker. Set up with ./bootstrap.sh --rex, which links this to ~/.config/rex/init.lua (BOM.md, Rex,
+-- picker. Set up with dt setup --rex, which links this to ~/.config/rex/init.lua (BOM.md, Rex,
 -- has the ordered steps); PARITY.md's Rex section maps every behavior.
 -- Rex runs this as Lua 5.1 inside its server: no \x escapes, no rex.sleep, and a PATH of /usr/bin:/bin.
 
