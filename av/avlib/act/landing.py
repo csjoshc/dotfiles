@@ -156,8 +156,9 @@ def _words(said: str) -> str:
 
 
 def _warned(said: str) -> str:
-    """What git said of the primary checkout after a merge that went through, as `_words` gives it,
-    without git's own "fatal:" or "error:" before it: the merge stands, so it reads as a warning."""
+    """What git said of a step after a merge that went through, as `_words` gives it, without git's own
+    "fatal:" or "error:" before it: the merge stands, so it reads as a warning. The fast-forward of the
+    primary checkout and the deletion of the branch on origin say it so."""
     return _words(re.sub(r"^(?:fatal|error): ", "", said.strip()))
 
 
@@ -380,13 +381,13 @@ def _deleted_on_origin(project: Path, bead: str, run: runs.Run, head: str, own: 
     if status == 0:
         return f"The branch {branch} was deleted on origin."
     if "stale info" not in said:
-        return f"The branch {branch} was not deleted on origin: {_words(' '.join(said.split()))}."
+        return f"The branch {branch} was not deleted on origin: {_warned(' '.join(said.split()))}."
     # The lease refused: origin's branch is not at the merged head. Of a ref named in full git says that of one
     # that is gone too, as when GitHub deletes a merged pull's branch itself, so origin is asked which it is.
     # The question is this call's own, since its failure is no answer: of the branch nothing is known then.
     status, said = ask(project, ["git", "ls-remote", "--heads", "origin", f"refs/heads/{branch}"], FETCH_TIMEOUT)
     if status:
-        return f"The branch {branch} was not deleted on origin: origin could not be asked whether it is still there ({_words(' '.join(said.split()))})."
+        return f"The branch {branch} was not deleted on origin: origin could not be asked whether it is still there ({_warned(' '.join(said.split()))})."
     if any(line.split("\t")[-1] == f"refs/heads/{branch}" for line in said.splitlines()):
         return f"The branch {branch} was not deleted on origin: it holds commits pushed after the merge."
     return f"The branch {branch} was gone from origin already."

@@ -1,8 +1,8 @@
 // The open task's actions, in the order its view gives them: one button for each, the one that
 // moves the task on filled. What a press changes is said in the button's own tooltip and nowhere
-// else: nothing else is printed in the bar but why no agent can start. Cancel, which undoes the work, has a line of its own at the
-// bar's right end. Allow and Deny answer a request, so the permission card draws them, with the
-// same button.
+// else: the bar prints nothing but why no agent can start. Cancel, which undoes the work, has a
+// line of its own at the bar's right end. Allow and Deny answer a request, so the permission card
+// draws them, with the same button.
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { Tooltip } from "@base-ui/react/tooltip";
 import { startBody } from "../confirm.js";
@@ -217,7 +217,7 @@ export function ActionBar({ state, task }) {
   const out = actions.filter(({ verb }) => running.includes(verb)).map(({ label }) => `${label}: running…`);
   const said = copied ? "Copied" : out.join(" ");
 
-  // One action with what belongs to it: Start's select, and why no agent can start.
+  // One action with what belongs to it: Start's select.
   const slot = (action) => {
     const starts = action.verb === starting;
     const said = (starts && posted && plan.verbs[posted.verb]) || action;
