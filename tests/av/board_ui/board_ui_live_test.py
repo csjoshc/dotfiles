@@ -316,6 +316,45 @@ def test_a_failed_read_retries_behind_the_streamed_board(board_at, monkeypatch):
     _loaded(page, tasks)
 
 
+def test_a_failed_retry_behind_the_streamed_board_is_tried_again(board_at, monkeypatch):
+    real = shell._BOARD_GETS["board.json"]
+    asked = []
+
+    def away(handler, *rest):
+        asked.append(True)
+        handler._reject(500, "the tracker is away")
+
+    monkeypatch.setitem(shell._BOARD_GETS, "board.json", away)
+    page, _ = board_at()
+    _loaded(page, _tasks())
+    wait_for(lambda: _there(page, "board-read"), "the page to note the failed read")
+    # The first retry fails too: the notice says the read is tried again, so a third read follows.
+    wait_for(lambda: len(asked) >= 2, "the first retry", 15)
+    wait_for(lambda: len(asked) >= 3, "a retry after a failed retry", 15)
+    monkeypatch.setitem(shell._BOARD_GETS, "board.json", real)
+    wait_for(lambda: not _there(page, "board-read"), "the retry to clear the notice", 15)
+
+
+def _system(page, media: str) -> None:
+    page("set", "media", media)
+    wait_for(lambda: _js(page, f'matchMedia("(prefers-color-scheme: {media})").matches'), f"the {media} system theme")
+
+
+def test_the_headers_theme_choice_outlasts_a_change_of_the_systems(board_at):
+    page, _ = board_at()
+    _system(page, "light")
+    wait_for(lambda: _there(page, "header-theme"), "the header")
+    page("click", "#header-theme")
+    shown = "document.documentElement.dataset.avShown"
+    wait_for(lambda: _js(page, shown) == "dark", "the board to show the dark theme")
+    # The shell's own switch says what a press of it does now.
+    assert _js(page, 'document.querySelector("#av-theme").getAttribute("aria-label")') == "Switch to light theme"
+    # The system goes dark and back: the choice made in the header holds.
+    _system(page, "dark")
+    _system(page, "light")
+    assert _js(page, shown) == "dark"
+
+
 def test_a_retry_that_is_out_keeps_the_streamed_board(board_at, monkeypatch):
     monkeypatch.setitem(
         shell._BOARD_GETS, "board.json", lambda handler, *rest: handler._reject(500, "the tracker is away")
