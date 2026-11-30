@@ -33,6 +33,7 @@ clean-up may delete and the rule for a plain branch name (`_other_ref`) are plan
 from __future__ import annotations
 
 import os
+import re
 import subprocess
 from pathlib import Path
 from typing import Any
@@ -154,6 +155,12 @@ def _words(said: str) -> str:
     return said.rstrip(".") or "it said nothing"
 
 
+def _warned(said: str) -> str:
+    """What git said of the primary checkout after a merge that went through, as `_words` gives it,
+    without git's own "fatal:" or "error:" before it: the merge stands, so it reads as a warning."""
+    return _words(re.sub(r"^(?:fatal|error): ", "", said.strip()))
+
+
 def _commit(checkout: Path) -> str:
     """The commit `checkout` is at, as git names it in short, or "" when git does not say."""
     try:
@@ -180,7 +187,7 @@ def fast_forward(project: Path, base: str) -> str:
         status, said = _git(project, "worktree", "list", "--porcelain")
         first = said.splitlines()[0] if said else ""
         if status or not first.startswith("worktree "):
-            return f"{left}git could not name the project's primary checkout: {_words(said)}."
+            return f"{left}git could not name the project's primary checkout: {_warned(said)}."
         primary = Path(first.removeprefix("worktree "))
         left = f"The checkout at {primary} was left alone: "
         status, branch = _git(primary, "symbolic-ref", "--short", "HEAD")
@@ -194,7 +201,7 @@ def fast_forward(project: Path, base: str) -> str:
             return f"{left}the pull request merged into {base}, not {default}."
         status, said = _git(primary, "status", "--porcelain", "--untracked-files=no")
         if status:
-            return f"{left}git could not say whether it has changes: {_words(said)}."
+            return f"{left}git could not say whether it has changes: {_warned(said)}."
         if said:
             return f"{left}it has uncommitted changes."
         pulling = True
@@ -206,7 +213,7 @@ def fast_forward(project: Path, base: str) -> str:
     except OSError as e:
         return f"{left}git could not be started ({e.strerror or e})."
     if status:
-        return f"{left}git refused the fast-forward: {_words(said)}."
+        return f"{left}git refused the fast-forward: {_warned(said)}."
     commit = _commit(primary)
     return f"The checkout at {primary} was fast-forwarded{' to ' + commit if commit else ''}."
 

@@ -8,6 +8,9 @@
   position: fixed;
   inset: 0;
   background: color-mix(in srgb, var(--bg-sunk) 55%, transparent);
+  /* The ground's own colour barely shows over Night's dark board: what lies under is darkened too,
+     the drawer as much as the board. */
+  backdrop-filter: brightness(0.6);
 }
 
 /* The frame the popup is centred in; it scrolls when the window holds less than the popup. */
@@ -60,6 +63,44 @@
 
 #new-task-details {
   resize: vertical;
+}
+
+/* The two selects look as the filter bar's do: the sunk ground, a thin edge, the small type and
+   the same caret, which the select's own arrow gives way to. */
+.new-task-control {
+  position: relative;
+  display: flex;
+}
+.av-field.new-task-select {
+  flex: 1;
+  min-height: 1.75rem;
+  padding: var(--space-1) calc(var(--space-2) + 1rem) var(--space-1) var(--space-2);
+  border: 1px solid var(--field-edge, var(--line));
+  border-radius: var(--radius-1);
+  background: var(--bg-sunk);
+  color: var(--fg);
+  font-size: var(--type-small);
+  line-height: var(--line-tight);
+  appearance: none;
+  cursor: pointer;
+}
+.new-task-select:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--accent) 8%, var(--bg-raised));
+}
+.new-task-caret {
+  position: absolute;
+  top: 50%;
+  right: var(--space-2);
+  width: 0.75rem;
+  height: 0.75rem;
+  transform: translateY(-50%);
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.6;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  color: var(--fg-soft);
+  pointer-events: none;
 }
 
 .new-task-actions {

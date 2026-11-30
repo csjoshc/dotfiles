@@ -9,6 +9,7 @@ import { cancelBody, cancelPlanOf, cancelSays, confirmBody, mergeOf, passkeyWind
 import * as api from "../api.js";
 import { closeDialog, settled, taskOf } from "../state/store.js";
 import "./ConfirmDialog.css";
+import { PathText } from "./Drawer.jsx";
 import { GUARD } from "./guard.js";
 
 // Milliseconds between two looks at the passkey window, and how long after it closed the server
@@ -218,7 +219,26 @@ function Frame({ name, title, task, dispatch, safe, said, confirm, effects = "",
             </Dialog.Description>
           )}
           {children}
-          {said.text && (
+          {said.summary && (
+            <ul id={`confirm-${name}-summary`} className="confirm-summary" role="status">
+              {said.summary.map(({ line, warns }) => (
+                <li key={line} data-warns={warns || undefined}>
+                  {warns && <span className="confirm-warn">Warning: </span>}
+                  {withPaths(line)}
+                </li>
+              ))}
+            </ul>
+          )}
+          {said.text && said.summary && (
+            // The server's whole answer, a sentence for each step, kept for whoever wants it.
+            <details className="confirm-details">
+              <summary>Details</summary>
+              <p id={`confirm-${name}-said`} className="av-status confirm-said">
+                {said.text}
+              </p>
+            </details>
+          )}
+          {said.text && !said.summary && (
             <p
               id={`confirm-${name}-said`}
               className="av-status confirm-said"
@@ -241,7 +261,7 @@ function Frame({ name, title, task, dispatch, safe, said, confirm, effects = "",
 }
 
 /** A dialog's Confirm: pending, it says so in words and takes no press; off, it says why and keeps the focus. */
-function Confirm({ id, label, busy = "", off = false, danger = false, describedBy, press, watch }) {
+function Confirm({ id, label, busy = "", off = false, held = false, danger = false, describedBy, press, watch }) {
   return (
     <button
       ref={watch}
@@ -249,6 +269,8 @@ function Confirm({ id, label, busy = "", off = false, danger = false, describedB
       id={id}
       className="av-button"
       data-variant={danger ? "danger" : "primary"}
+      // Off only until the dialog has been shown long enough to read: drawn filled, and fainter.
+      data-held={held || undefined}
       aria-busy={busy ? true : undefined}
       aria-disabled={off || undefined}
       aria-describedby={describedBy}
@@ -310,6 +332,7 @@ function Cancel({ task, dispatch }) {
           label: "Confirm cancel",
           busy: phase === "posting" ? "Cancelling…" : "",
           off: phase === "ready" && guard.held,
+          held: phase === "ready" && guard.held,
           danger: true,
           describedBy: "confirm-cancel-effects",
           press: confirm,
@@ -319,12 +342,42 @@ function Cancel({ task, dispatch }) {
       {plan && (
         <ul id="confirm-cancel-effects" className="confirm-effects">
           {cancelSays(plan).map((line) => (
-            <li key={line}>{line}</li>
+            <li key={line}>{withPaths(line)}</li>
           ))}
         </ul>
       )}
     </Frame>
   );
+}
+
+// A folder's absolute path in a sentence: after a space, up to the stop or the colon after it.
+const PATH = /(?<=^|\s)(\/[^\s:,;]*[^\s:,;.])/;
+
+/** A sentence with each path in it on one line, cut in its middle and copied at a press. */
+function withPaths(text) {
+  return text.split(PATH).map((part, at) => (at % 2 ? <PathText key={at} path={part} /> : part));
+}
+
+// A sentence of a merge's answer that says a step after the merge was left undone or went wrong
+// (act/landing.py): the worktree kept, a branch not deleted, the checkout left alone, a task untold.
+const UNDONE = /left alone|still runs|was kept|were kept|was not|were not|could not|did not|may have moved|not told|refused/i;
+// The answer's sentences: each ends at a full stop that a space and a capital follow. A path or a
+// version inside one has no space after its dots.
+const sentences = (text) => text.split(/(?<=\.)\s+(?=[A-Z])/).filter(Boolean);
+
+/**
+ * What a merge came to in a few lines: what merged, then each step left undone as a warning, or the
+ * sentence that tells which tasks were told to catch up. The whole answer stays behind Details.
+ */
+function mergedSummary(pull, said) {
+  const told = sentences(said).filter((line) => line.startsWith("Told "));
+  const undone = sentences(said).filter((line) => UNDONE.test(line));
+  const lines = [{ line: `Pull request ${pull.repo} #${pull.number} merged into ${pull.base}.`, warns: false }];
+  lines.push(...undone.slice(0, 1).map((line) => ({ line, warns: true })));
+  if (undone.length > 1) lines.push({ line: `${undone.length - 1} more under Details.`, warns: true });
+  else lines.push(...told.slice(0, 1).map((line) => ({ line, warns: false })));
+  if (!undone.length && / was removed\b/.test(said)) lines.splice(1, 0, { line: "Its worktree and branch were removed.", warns: false });
+  return lines;
 }
 
 const IN_WINDOW = "Use your passkey in the window that opened: nothing merges until you do.";
@@ -377,7 +430,11 @@ function Merge({ task, dispatch }) {
     setSaid(plain(""));
     const answer = await api.post("/merge", { task, ...confirmBody(read) });
     if (!mounted.current) return void dispatch(settled(task.uid, "merge", saidBy(answer), answer?.done === true));
-    setSaid(answered(answer));
+    if (answer?.done === true) {
+      // Merged: the pull's state is what gh made it, and the answer is told in a few lines.
+      setRead((was) => ({ ...was, pull: { ...was.pull, state: "merged" } }));
+      setSaid({ ...answered(answer), summary: mergedSummary(read.pull, saidBy(answer)) });
+    } else setSaid(answered(answer));
     setPhase("over");
   };
   // Whatever a registration came to, the pull request is read again: its challenges are spent. So
@@ -408,7 +465,7 @@ function Merge({ task, dispatch }) {
   return (
     <Frame
       name="merge"
-      title={`Merge ${task.id}?`}
+      title={said.summary ? `Merged ${task.id}` : `Merge ${task.id}?`}
       task={task}
       dispatch={dispatch}
       safe="Close"
@@ -420,6 +477,7 @@ function Merge({ task, dispatch }) {
           label,
           busy: busy[phase] ?? (passkey.phase === "window" ? "Waiting for your passkey…" : ""),
           off: off || (phase === "ready" && held),
+          held: !off && phase === "ready" && held,
           describedBy: off ? "confirm-merge-said" : "confirm-merge-pull",
           press: confirm,
         }
