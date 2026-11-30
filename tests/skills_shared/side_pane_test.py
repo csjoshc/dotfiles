@@ -116,11 +116,11 @@ class SidePaneTmuxTests(unittest.TestCase):
                       self.calls.read_text())
 
     def stage_merge(self, state, behind_by="0", merge="gh pr merge 12 --squash --body-file b"):
-        # gh pr view answers the PR's state, base and head; gh api the compare of head against base.
+        # gh pr view answers the PR's state, base repo, base and head; gh api the compare of head against base.
         gh = self.root / "gh"
         gh.write_text("#!/bin/bash\necho \"$*\" >> \"$CALLS\"\ncase $* in\n"
-                      f"  api*) echo '{behind_by}' ;;\n  *'--jq .mergeable') echo {state} ;;\n"
-                      f"  *) echo 'csjoshc/dotfiles main {'f' * 40}' ;;\nesac\n")
+                      f"  api*) echo '{behind_by}' ;;\n"
+                      f"  *) echo '{state} csjoshc/dotfiles main {'f' * 40}' ;;\nesac\n")
         gh.chmod(0o755)
         self.env["SIDE_PANE_MERGEABLE_WAIT"] = "0"
         return self.stage(merge)
@@ -129,7 +129,8 @@ class SidePaneTmuxTests(unittest.TestCase):
         result = self.stage_merge("MERGEABLE")
         self.assertEqual(result.returncode, 0, result.stderr)
         calls = self.calls.read_text()
-        self.assertIn("pr view 12 --json mergeable", calls)
+        self.assertEqual(calls.count("pr view"), 1, calls)
+        self.assertIn("pr view 12 --json mergeable,url,baseRefName,headRefOid", calls)
         self.assertIn(f"api repos/csjoshc/dotfiles/compare/main...{'f' * 40}", calls)
         self.assertIn("send-keys -t 42 -l gh pr merge 12", calls)
 
@@ -144,7 +145,7 @@ class SidePaneTmuxTests(unittest.TestCase):
     def test_the_base_is_read_from_the_repo_the_merge_names(self):
         result = self.stage_merge("MERGEABLE", merge="gh pr merge -R csjoshc/dotfiles 12 --squash")
         self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertIn("pr view -R csjoshc/dotfiles 12 --json url,baseRefName,headRefOid", self.calls.read_text())
+        self.assertIn("pr view -R csjoshc/dotfiles 12 --json mergeable,url,baseRefName,headRefOid", self.calls.read_text())
 
     def test_an_unanswered_compare_is_never_staged(self):
         result = self.stage_merge("MERGEABLE", behind_by="")
