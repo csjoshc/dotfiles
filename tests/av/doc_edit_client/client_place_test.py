@@ -158,9 +158,17 @@ def test_a_draft_that_stood_at_its_lines_before_the_change_is_not_saved_by_it(ru
             ["Intro edited\n\nb\nx\n", {"lines": "3", "was": "b", "draft": "b\nx"}, before],
             # The same draft does land when the change is its own.
             ["intro\n\nb\nx\nx\n", {"lines": "3", "was": "b", "draft": "b\nx"}, "intro\n\nb\ny\n"],
+            # A shortened draft stood there too: a change to the line it drops is someone
+            # else's edit, not that save landing, so the block is stale, not saved.
+            [
+                "intro\n\na\nc\n\nend\n",
+                {"lines": "3-4", "was": "a\nb", "draft": "a"},
+                "intro\n\na\nb\n\nend\n",
+            ],
         ],
     )
     assert placed == [
         {"placed": "at", "lines": "3"},
         {"placed": "saved", "lines": None},
+        {"placed": "stale", "lines": "3-4"},
     ]
