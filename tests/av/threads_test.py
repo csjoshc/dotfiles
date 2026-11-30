@@ -23,6 +23,15 @@ def test_request_starts_held(tmp_path):
     assert th.held() == [req]
 
 
+def test_a_request_answered_before_it_was_sent_is_held_no_more(tmp_path):
+    th = make(tmp_path)
+    answered, waits = th.add_request("chat", "one"), th.add_request("chat", "two")
+    th.phase([answered.id], "done", "an answer")
+    assert answered.status == "done"
+    assert th.held() == [waits]
+    assert "one" not in threads.outgoing(th, "doc") and "two" in threads.outgoing(th, "doc")
+
+
 def test_delivered_then_phases(tmp_path):
     th = make(tmp_path)
     req = th.add_request("chat", "hello")
