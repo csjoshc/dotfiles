@@ -176,7 +176,11 @@ export function Attention({ state, dispatch }) {
     );
   }, [state, dispatch]);
 
-  const repos = shownRepos(state).filter((repo) => repo.error || repo.findings.length > 0);
+  // A repo whose tracker cannot be read first: nothing else of it can be trusted until it is. The
+  // rest keep the board's order (the sort is stable).
+  const repos = shownRepos(state)
+    .filter((repo) => repo.error || repo.findings.length > 0)
+    .sort((a, b) => Number(Boolean(b.error)) - Number(Boolean(a.error)));
   return (
     <Popover.Root
       open
