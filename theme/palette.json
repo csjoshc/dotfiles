@@ -55,7 +55,7 @@
     "sky": "#0374a1"
   },
   "tokyo_night": {
-    "_readme": "av's pages in dark: Tokyo Night's Night. Only pages.colour_variables reads it, and gives each role to a page as a CSS variable. Test roles carry a night. prefix.",
+    "_readme": "av's pages in dark: Tokyo Night's Night. Only av/avlib/pages.py reads it: colour_variables gives each role to a page as a CSS variable, and inks writes a drawing's colours. Test roles carry a night. prefix.",
     "bg": "#1a1b26",
     "bg_sunk": "#16161e",
     "bg_raised": "#1f2335",
