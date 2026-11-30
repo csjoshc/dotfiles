@@ -32,13 +32,16 @@ Checklist:
 ```
 
 ```bash
+# Full output goes to a scratch log (../shared/LONG_RUNNING_CHECKS.md), the summary to chat
+log=.agent-local/logs; mkdir -p "$log"   # or the harness scratchpad
+
 # Python projects
-python -m pytest --tb=short -q 2>&1 | tail -20 > /tmp/test-results.txt
-python -m pytest --cov --cov-report=term-missing 2>&1 | tail -30 > /tmp/coverage.txt
+python -m pytest --tb=short -q > "$log/test-results.txt" 2>&1; tail -20 "$log/test-results.txt"
+python -m pytest --cov --cov-report=term-missing > "$log/coverage.txt" 2>&1; tail -30 "$log/coverage.txt"
 
 # Node projects
-npm test 2>&1 | tail -20 > /tmp/test-results.txt
-npx vitest --coverage 2>&1 | tail -30 > /tmp/coverage.txt
+npm test > "$log/test-results.txt" 2>&1; tail -20 "$log/test-results.txt"
+npx vitest --coverage > "$log/coverage.txt" 2>&1; tail -30 "$log/coverage.txt"
 
 # Other platforms
 # Use the project's test runner as documented in AGENTS.md
