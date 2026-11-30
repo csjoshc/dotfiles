@@ -7,7 +7,7 @@ import unittest
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
-# Windows PowerShell 5.1 on Windows, the interpreter wsl/open-image.py and open-url.py call from WSL; the
+# Windows PowerShell 5.1 on Windows, the interpreter wsl/windows_interop.py calls from WSL; the
 # same script under pwsh elsewhere, so the validation contract runs on every OS and only 5.1 syntax needs Windows.
 POWERSHELL = (str(Path(os.environ.get('WINDIR', 'C:/Windows')) / 'System32/WindowsPowerShell/v1.0/powershell.exe')
               if os.name == 'nt' else 'pwsh')
