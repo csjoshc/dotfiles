@@ -16,6 +16,9 @@ from avlib.riddle.checks import Refused, keys, listed, number, text
 KINDS = ("chart", "flow", "compare", "stack")
 
 CHARTS = ("bar", "line", "pie", "dot")
+# How many characters a string of a sketch may hold. Each is a label in a picture, and the
+# thoughts file keeps every one of them.
+LONGEST = 200
 
 
 def check(given: Any) -> dict[str, Any]:
@@ -27,7 +30,7 @@ def check(given: Any) -> dict[str, Any]:
 
 def _titled(given: dict[str, Any], what: str) -> None:
     if "title" in given:
-        text(given["title"], f"{what}'s title")
+        text(given["title"], f"{what}'s title", LONGEST)
 
 
 def _sum_is_finite(values: list[float]) -> bool:
@@ -46,7 +49,7 @@ def _chart(given: Any) -> dict[str, Any]:
         raise Refused(f"a chart's type must be one of {', '.join(CHARTS)}")
     values = []
     for point in listed(given["points"], "chart points", 2, 12):
-        text(keys(point, "a chart point", ("label", "value"))["label"], "a chart point's label")
+        text(keys(point, "a chart point", ("label", "value"))["label"], "a chart point's label", LONGEST)
         values.append(number(point["value"], "a chart value"))
     if kind in ("bar", "pie") and min(values) < 0:
         raise Refused(f"a {kind}'s values must not be negative")
@@ -57,7 +60,7 @@ def _chart(given: Any) -> dict[str, Any]:
     if kind == "pie" and sum(values) <= 0:
         raise Refused("a pie's values must add up to above zero")
     if "unit" in given:
-        text(given["unit"], "a chart's unit")
+        text(given["unit"], "a chart's unit", LONGEST)
     _titled(given, "a chart")
     return given
 
@@ -65,7 +68,7 @@ def _chart(given: Any) -> dict[str, Any]:
 def _flow(given: Any) -> dict[str, Any]:
     keys(given, "a flow", ("kind", "steps"), ("title",))
     for step in listed(given["steps"], "flow steps", 2, 7):
-        text(step, "a flow step")
+        text(step, "a flow step", LONGEST)
     _titled(given, "a flow")
     return given
 
@@ -73,9 +76,9 @@ def _flow(given: Any) -> dict[str, Any]:
 def _compare(given: Any) -> dict[str, Any]:
     keys(given, "a compare", ("kind", "columns"), ("title",))
     for column in listed(given["columns"], "compare columns", 2, 3):
-        text(keys(column, "a compare column", ("label", "items"))["label"], "a compare column's label")
+        text(keys(column, "a compare column", ("label", "items"))["label"], "a compare column's label", LONGEST)
         for item in listed(column["items"], "a compare column's items", 1, 6):
-            text(item, "a compare item")
+            text(item, "a compare item", LONGEST)
     _titled(given, "a compare")
     return given
 
@@ -83,9 +86,9 @@ def _compare(given: Any) -> dict[str, Any]:
 def _stack(given: Any) -> dict[str, Any]:
     keys(given, "a stack", ("kind", "frames"), ("title",))
     for frame in listed(given["frames"], "stack frames", 2, 7):
-        text(keys(frame, "a stack frame", ("call",), ("returns",))["call"], "a stack frame's call")
+        text(keys(frame, "a stack frame", ("call",), ("returns",))["call"], "a stack frame's call", LONGEST)
         if "returns" in frame:
-            text(frame["returns"], "what a stack frame returns")
+            text(frame["returns"], "what a stack frame returns", LONGEST)
     _titled(given, "a stack")
     return given
 
