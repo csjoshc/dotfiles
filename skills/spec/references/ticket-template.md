@@ -34,6 +34,11 @@ Inside a gate's one `## Verify` section, write two bash blocks, each under its o
   Guard hooks stop an agent from deleting a remote branch and the like, so write such a step as a line for the user, not a command an agent must run.
   The orchestrator lists those lines once, in the [delivery handoff](../../todo/SKILL.md#delivery-handoff), not after every gate round.
 
+## Spikes
+
+Write a spike when a slice cannot be sized until one question is answered: `Type: spike`, a `Time-Box`, read only, ending in a note.
+The [ticket contract](../../shared/TICKET_CONTRACT.md#spikes) owns the spike's fields and refusals.
+
 ## Vertical slices + task sizing
 
 Split work by coherent behavior, not by layer or file count.
