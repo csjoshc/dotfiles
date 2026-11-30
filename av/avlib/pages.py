@@ -76,15 +76,14 @@ def colour_variables(scope: str = ":root") -> str:
 
     def colours(theme: dict[str, str]) -> str:
         own = {role.replace("_", "-"): colour for role, colour in theme.items() if not role.startswith("_")}
-        before = {name: theme[role] for name, role in _NAMED_BEFORE.items()}
+        before = {name: theme[role] for name, role in (_NAMED_BEFORE | _TOKENS).items()}
         return " ".join(f"--{name}: {colour};" for name, colour in (own | before).items())
 
     # A state names a variable, not a colour, so the one rule holds in both themes.
     states = " ".join(f"--st-{state}: var(--{colour});" for state, colour in _STATE_COLOURS.items())
-    tokens = " ".join(f"--{token}: var(--{colour});" for token, colour in _TOKENS.items())
     # How secondary text is told from body text: in Night by its paler colour, and in Day by a
-    # lighter weight and a smaller size, since Day's quiet colours sit at the body's own contrast
-    # (theme/palette.json holds each at AA). Night's scale is 1 and its quiet weight the body's,
+    # lighter weight and a smaller size as well, since Day's quiet colours sit near AA (theme/palette.json)
+    # and its body ink only a little above. Night's scale is 1 and its quiet weight the body's,
     # so every page in dark draws as it did.
     light = f"""{colours(day)}
     --text-weight: 400; --quiet-weight: 300; --quiet-scale: 0.9; --strong-weight: 600;
@@ -93,7 +92,6 @@ def colour_variables(scope: str = ":root") -> str:
 {scope} {{
   {colours(night)}
   {states}
-  {tokens}
   --text-weight: 400; --quiet-weight: var(--text-weight); --quiet-scale: 1; --strong-weight: 600;
   /* A solid button's label is the page's ground on the accent: 6.8:1 in Night, 5.1:1 in Day. */
   --btn: var(--btn-primary); --on-btn: var(--bg); color-scheme: dark;
