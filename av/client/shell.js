@@ -262,9 +262,13 @@ const caps = limits.args;
 const doc = document.querySelector(".av-doc") || (document.querySelector("#board-root") ? document.body : null);
 const panel = document.querySelector("#av-panel");
 const box = document.querySelector("#av-comment");
+// The header's own parts: what the page is and the cluster. Its zone between them is the page's: the
+// board's tools stand there, and are pointed at as the board's other elements are.
+const own = [...document.querySelectorAll("#av-where, #av-cluster")];
+const shellOwn = (target) => panel.contains(target) || box.contains(target) || own.some((part) => part.contains(target));
 // Whether `target` is the shell's own chrome and never the page's: it can be only on the board's
 // page, where the document read for picking is the body's.
-const chrome = (target) => Boolean(target) && doc === document.body && (panel.contains(target) || box.contains(target));
+const chrome = (target) => Boolean(target) && doc === document.body && shellOwn(target);
 const ctext = box.querySelector("textarea");
 ctext.maxLength = limits.text;
 const aboutEl = box.querySelector(".av-about");
@@ -358,6 +362,53 @@ document.querySelector("#av-theme").addEventListener("click", () => {
 });
 systemDark.addEventListener("change", showTheme);
 showTheme();
+
+// The header's height, for what stands under it: the panel, the board and a frame fill the rest of the
+// window (pages.py). Measured, since a narrow window wraps the header onto more rows.
+const bar = document.querySelector("#av-bar");
+const measureBar = () => document.documentElement.style.setProperty("--av-bar-h", `${bar.getBoundingClientRect().height}px`);
+new ResizeObserver(measureBar).observe(bar);
+measureBar();
+
+// The header's help: a page whose client has help of its own marks the root `data-av-help` and hears
+// the press as `av:help`; the button is not shown on a page whose client offers none (pages.py).
+document.querySelector("#av-help").addEventListener("click", () => {
+  document.dispatchEvent(new CustomEvent("av:help", { cancelable: true }));
+});
+
+// The header's text size: the root's font size as a per cent, 80 to 150 in steps of 10, kept in the
+// page origin's storage. Every size of a page's text is in rem, so it follows; the panel, in px, is
+// left alone. The board brings its own, with its keys (web/src/zoom.js, the same steps), into the same
+// place; a framed page's text is the frame's, and the server hides the place there.
+const textSlot = document.querySelector("#av-text");
+if (!document.querySelector("#board-root") && !textSlot.hidden) {
+  const TEXT_KEY = "av-text-size";
+  const [LEAST, MOST, STEP_BY] = [80, 150, 10];
+  let size = Number.parseInt(localStorage.getItem(TEXT_KEY), 10);
+  if (!(size >= LEAST && size <= MOST && size % STEP_BY === 0)) size = 100;
+  const button = (id, label, tip) => {
+    const made = document.createElement("button");
+    Object.assign(made, { id, type: "button", className: "av-icon", textContent: label, title: tip });
+    made.setAttribute("aria-label", tip);
+    textSlot.append(made);
+    return made;
+  };
+  const smaller = button("zoom-out", "A−", "Make the text smaller");
+  const reset = button("zoom-reset", "100%", "Back to the text's own size");
+  const larger = button("zoom-in", "A+", "Make the text larger");
+  const showSize = () => {
+    document.documentElement.style.fontSize = size === 100 ? "" : `${size}%`;
+    reset.textContent = `${size}%`;
+    smaller.setAttribute("aria-disabled", String(size <= LEAST));
+    larger.setAttribute("aria-disabled", String(size >= MOST));
+    if (size === 100) localStorage.removeItem(TEXT_KEY); else localStorage.setItem(TEXT_KEY, String(size));
+  };
+  const step = (by) => { size = Math.min(MOST, Math.max(LEAST, size + by * STEP_BY)); showSize(); };
+  smaller.addEventListener("click", () => step(-1));
+  larger.addEventListener("click", () => step(1));
+  reset.addEventListener("click", () => { size = 100; showSize(); });
+  showSize();
+}
 
 // The panel's edge: dragged, or moved by the arrow keys. The stylesheet holds the limits, so the
 // width asked for is set as it is, and what is kept and said is the width the panel then has.
@@ -512,7 +563,7 @@ const byThePointer = (e) => [Math.min(e.clientX, innerWidth - 300) + "px", (e.cl
 
 // A mouse release that selected nothing is a click away from the comment, and closes the box. Not
 // one in the panel: a full turn is sent or thinned there while the comment waits in the box.
-const clickedAway = (e) => { if (!panel.contains(e.target)) hide(); };
+const clickedAway = (e) => { if (!shellOwn(e.target)) hide(); };
 
 // The mouse press under way selected a passage: the click that ends it points at no element.
 let selecting = false;

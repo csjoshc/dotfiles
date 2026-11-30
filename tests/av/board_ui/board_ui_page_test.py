@@ -28,7 +28,9 @@ def _url_fragment(page) -> str:
 
 
 def _board_drawn(page) -> bool:
-    return page("eval", "!!document.querySelector('#board-root #app-header')?.checkVisibility()")["result"]
+    # The board in #board-root, and its tools in the shell's header, whose page zone is the board's.
+    drawn = "!!document.querySelector('#board-root .board') && !!document.querySelector('#av-tools #app-header')?.checkVisibility()"
+    return page("eval", drawn)["result"]
 
 
 def test_the_board_page_loads_the_client(board_at):
@@ -37,7 +39,7 @@ def test_the_board_page_loads_the_client(board_at):
     # The client draws the board in the shell's own #board-root, in the page itself.
     wait_for(lambda: _board_drawn(page), "the built client to render")
     assert page("eval", "document.querySelectorAll('#board-root').length")["result"] == 1
-    # av's panel is there, folded: the rail holds the fold button alone.
+    # av's panel is there, folded: the header's toggle shows it.
     assert fold_button(page) == ("false", "Show the panel")
     # And the page's CSP held: no violation was reported, at the load or since.
     reports = json.loads(page("eval", "JSON.stringify(window.avCspReports)")["result"])

@@ -166,13 +166,44 @@ def _css() -> str:
   .av-button {{ min-height: 2.75rem; }}
 }}
 {_MARKS}
-.av-body {{ background: var(--bg); color: var(--fg); font: 16px/1.6 -apple-system, sans-serif;
-  font-weight: var(--text-weight); margin: 0; display: flex; }}
+/* The page is the one header across the top and, under it, what the page shows beside the panel. The text is
+   1rem, so the text size the header sets (the root's font size) reaches a doc's text too. */
+.av-body {{ background: var(--bg); color: var(--fg); font: 1rem/1.6 -apple-system, sans-serif;
+  font-weight: var(--text-weight); margin: 0; display: grid; grid-template-columns: minmax(0, 1fr) auto;
+  grid-template-rows: auto 1fr; min-height: 100vh; }}
+/* Everything but the header stands on the row under it, side by side as the page's row was before the
+   header: what a script adds to the body takes a column of its own beside the panel. A doc's column and a
+   frame keep their whole width there: an auto margin, which centres a doc, or a frame's own width would
+   else size them. */
+.av-body > :not(#av-bar) {{ grid-row: 2; }}
+.av-body > :is(.av-doc, .av-frame) {{ width: 100%; }}
+/* What is under the header is the window less the header: the client measures it into --av-bar-h. */
+.av-body > :not(#av-bar) {{ --av-below: calc(100vh - var(--av-bar-h, 2.75rem)); }}
+/* The one header. Kind and title on the left, the page's zone after it, and the cluster on the right, the
+   same on every page. It stays at the window's top while the page scrolls. */
+#av-bar {{ grid-column: 1 / -1; grid-row: 1; position: sticky; top: 0; z-index: 25; box-sizing: border-box;
+  display: flex; align-items: stretch; gap: var(--space-3); min-height: 2.75rem; padding: 0 var(--space-3);
+  background: var(--bg2); border-bottom: 1px solid var(--s0); font-size: var(--type-body); line-height: var(--line-tight); }}
+#av-where {{ display: flex; align-items: baseline; align-self: center; gap: var(--space-2); flex: 0 1 auto; min-width: 0;
+  white-space: nowrap; }}
+#av-kind {{ font-weight: var(--strong-weight); }}
+#av-title {{ min-width: 0; overflow: hidden; text-overflow: ellipsis; color: {_QUIET_INK}; }}
+#av-tools {{ display: flex; align-items: center; flex: 1 1 auto; min-width: 0; }}
+#av-cluster {{ display: flex; align-items: center; gap: var(--space-1); flex: none; margin-left: auto; }}
+#av-text {{ display: flex; align-items: center; gap: 2px; }}
+#av-cluster [hidden], :root:not([data-av-help]) #av-help {{ display: none; }}
+.av-icon {{ display: grid; place-items: center; flex: none; box-sizing: border-box; min-width: 1.75rem; height: 1.75rem;
+  padding: 0 var(--space-1); background: none; color: {_QUIET_INK}; border: 0; border-radius: var(--radius-2); cursor: pointer;
+  font: inherit; font-size: var(--type-small); font-weight: 500; }}
+.av-icon:hover:not(:disabled):not([aria-disabled="true"]) {{ background: color-mix(in srgb, var(--s0) 55%, transparent); color: var(--fg); }}
+.av-icon:focus-visible {{ outline: 2px solid var(--accent); outline-offset: 1px; }}
+.av-icon:disabled, .av-icon[aria-disabled="true"] {{ opacity: .6; cursor: default; }}
+.av-icon svg {{ width: 1rem; height: 1rem; }}
 /* The frame an HTML page runs in fills what the panel leaves. A page that sets no background shows the
    frame's own, so that is the browser's page colour, as it was when the page was the top window. */
-.av-frame {{ flex: 1; min-width: 0; height: 100vh; border: 0; background: Canvas; }}
+.av-frame {{ flex: 1; min-width: 0; height: var(--av-below); border: 0; background: Canvas; }}
 /* The one board's client fills the same space, in the shell's own document. */
-#board-root {{ flex: 1; min-width: 0; height: 100vh; }}
+#board-root {{ flex: 1; min-width: 0; height: var(--av-below); }}
 {doc_css.DOC_CSS}
 #av-panel, #av-comment {{ --ink2: {_QUIET_INK};
   --ghost: color-mix(in srgb, var(--s0) 55%, transparent); }}
@@ -181,29 +212,21 @@ def _css() -> str:
    the client sets the variable and reads the result. */
 #av-panel {{ width: clamp(240px, var(--av-panel-width, clamp(320px, 30vw, 640px)), calc(100vw - 200px)); flex: none;
   background: var(--bg2); border-left: 1px solid var(--s0); font-size: 13px; line-height: 1.5;
-  display: flex; flex-direction: column; height: 100vh; position: sticky; top: 0; }}
+  display: flex; flex-direction: column; height: var(--av-below); position: sticky; top: var(--av-bar-h, 2.75rem); }}
 /* The panel's edge, wider than the line it shows so a pointer can take hold of it. The line is
    drawn over the panel's border while the edge is pointed at, dragged, or has the keyboard. */
 #av-size {{ position: absolute; top: 0; bottom: 0; left: -4px; width: 7px; cursor: col-resize; touch-action: none; }}
 #av-size:is(:hover, :focus-visible, .av-held) {{ outline: 0;
   background: linear-gradient(to right, transparent 3px, var(--accent) 3px 5px, transparent 5px); }}
 #av-panel.av-hidden {{ display: none; }}
-/* Folded, the panel is a rail that holds the fold button alone: the page gets the width. */
-:root[data-av-panel="folded"] #av-panel {{ width: auto; }}
-:root[data-av-panel="folded"] #av-panel > :not(#av-head),
-:root[data-av-panel="folded"] #av-head > :not(#av-fold) {{ display: none; }}
-:root[data-av-panel="folded"] #av-head {{ border-bottom: 0; }}
-/* The panel's first row: fold button, theme toggle, the session's state, Comment toggle. */
+/* Folded, the panel is not drawn: the page gets the width, and the header's toggle brings it back. */
+:root[data-av-panel="folded"] #av-panel {{ display: none; }}
+/* The panel's first row: the session's state and the Comment toggle. */
 #av-head {{ display: flex; align-items: center; gap: 2px; padding: 6px 8px; border-bottom: 1px solid var(--s0); }}
-#av-fold, #av-theme {{ display: grid; place-items: center; flex: none; width: 28px; height: 28px; padding: 0;
-  background: none; color: var(--ink2); border: 0; border-radius: 8px; cursor: pointer;
-  font-weight: var(--quiet-weight); font-size: calc(1em * var(--quiet-scale)); }}
-#av-fold:hover, #av-theme:hover {{ background: var(--ghost); color: var(--fg); }}
 /* A dot on the fold button: the agent answered while the panel was folded. */
 #av-fold {{ position: relative; }}
 #av-fold.av-unread::after {{ content: ""; position: absolute; top: 3px; right: 3px; width: 7px; height: 7px;
   border-radius: 50%; background: var(--accent); }}
-#av-fold svg, #av-theme svg {{ width: 16px; height: 16px; }}
 /* The mark is where a press leads: a sun while the page is dark, a moon while it is light. */
 #av-theme .av-moon, :root[data-av-shown="light"] #av-theme .av-sun {{ display: none; }}
 :root[data-av-shown="light"] #av-theme .av-moon {{ display: block; }}
@@ -288,15 +311,36 @@ def _css() -> str:
 :is(#av-panel, #av-comment) :is(button, textarea):not(.av-button, .av-field):focus-visible {{ outline: 2px solid var(--accent); outline-offset: 2px; }}
 @media (pointer: coarse) {{
   :is(#av-panel, #av-comment) button:not(.av-button) {{ min-height: 44px; }}
-  #av-fold, #av-theme {{ min-width: 44px; }}
+  .av-icon {{ min-width: 44px; }}
 }}
-/* A phone's width, whatever the pointer: the rail's press is a finger's size too, and the folded
-   panel's rail takes no room a phone cannot spare — the fold floats at the window's edge, over the
-   board but under an open drawer. */
+/* A phone's width, whatever the pointer: the header's presses are a finger's size too. */
 @media (max-width: 37.5rem) {{
-  :root[data-av-panel="folded"] #av-panel {{ position: fixed; top: 0; right: 0; height: auto; border-left: 0; }}
-  #av-fold, #av-theme {{ min-width: 44px; min-height: 44px; }}
+  .av-icon {{ min-width: 44px; min-height: 44px; }}
+  #av-bar {{ flex-wrap: wrap; }}
 }}
+"""
+
+# The one header of every page the shell draws: what the page is, on the left; the page's own tools in
+# the zone after it, which the page's client fills (the board's toolbar, a riddle note's setup); and
+# the cluster on the right, the same on every page: the theme, the help, the text size and the panel.
+_BAR_HTML = """
+<header id="av-bar" aria-label="Page header">
+  <div id="av-where"><span id="av-kind">{kind}</span>{title}</div>
+  <div id="av-tools">{tools}</div>
+  <div id="av-cluster" role="group" aria-label="Page controls">
+    <button id="av-theme" class="av-icon" type="button" aria-label="Switch theme" title="Switch between light and dark">
+      <svg class="av-sun" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" aria-hidden="true"><circle cx="8" cy="8" r="2.8"/><path d="M8 1.5v1.6M8 12.9v1.6M1.5 8h1.6M12.9 8h1.6M3.4 3.4l1.1 1.1M11.5 11.5l1.1 1.1M3.4 12.6l1.1-1.1M11.5 4.5l1.1-1.1"/></svg>
+      <svg class="av-moon" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round" aria-hidden="true"><path d="M13.5 9.6A5.8 5.8 0 0 1 6.4 2.5a5.8 5.8 0 1 0 7.1 7.1z"/></svg>
+    </button>
+    <button id="av-help" class="av-icon" type="button" aria-haspopup="dialog" aria-label="Help and keys" title="Help and keyboard shortcuts (?)">
+      <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" aria-hidden="true"><circle cx="8" cy="8" r="6.25"/><path d="M6.3 6.2a1.8 1.8 0 1 1 2.5 1.7c-.5.2-.8.6-.8 1.1v.4M8 11.4v.2"/></svg>
+    </button>
+    <div id="av-text" role="group" aria-label="Text size"{text}></div>
+    <button id="av-fold" class="av-icon" type="button" aria-expanded="true" aria-label="Hide the panel" title="Hide or show the panel"{fold}>
+      <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round" aria-hidden="true"><rect x="1.75" y="2.75" width="12.5" height="10.5" rx="1.5"/><path d="M10 2.75v10.5"/></svg>
+    </button>
+  </div>
+</header>
 """
 
 
@@ -304,13 +348,6 @@ _PANEL_HTML = """
 <aside id="av-panel"{hidden}>
   <div id="av-size" role="separator" aria-orientation="vertical" aria-label="Panel width" tabindex="0"></div>
   <div id="av-head">
-    <button id="av-fold" type="button" aria-expanded="true" aria-label="Hide the panel" title="Hide or show the panel">
-      <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round" aria-hidden="true"><rect x="1.75" y="2.75" width="12.5" height="10.5" rx="1.5"/><path d="M10 2.75v10.5"/></svg>
-    </button>
-    <button id="av-theme" type="button" aria-label="Switch theme" title="Switch between light and dark">
-      <svg class="av-sun" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" aria-hidden="true"><circle cx="8" cy="8" r="2.8"/><path d="M8 1.5v1.6M8 12.9v1.6M1.5 8h1.6M12.9 8h1.6M3.4 3.4l1.1 1.1M11.5 11.5l1.1 1.1M3.4 12.6l1.1-1.1M11.5 4.5l1.1-1.1"/></svg>
-      <svg class="av-moon" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round" aria-hidden="true"><path d="M13.5 9.6A5.8 5.8 0 0 1 6.4 2.5a5.8 5.8 0 1 0 7.1 7.1z"/></svg>
-    </button>
     <div id="av-status">connecting…</div>
     <button id="av-pick" type="button" aria-pressed="false" title="Point at an element to comment on (c)">Comment</button>
   </div>
@@ -371,6 +408,16 @@ _SANDBOX = (
 # above that.
 _RIDDLE_CSS = """.av-riddle { display: block; }
 .av-riddle :is(#av-panel, #av-comment) { display: none !important; }
+/* The setup bar is the header's page zone: the header is the bar that stays at the top, so the region
+   draws no bar of its own. It fills the zone's height, so its box is the header's. */
+.av-riddle #av-bar #rd-setup { position: static; flex: 1; align-self: stretch; display: flex; align-items: center;
+  min-width: 0; background: none; border: 0; }
+/* Under a desktop's width the header is the setup bar it was: the page's name and the text size give way
+   to the note's values and controls. */
+@media (max-width: 1023.98px) {
+  .av-riddle :is(#av-where, #av-text) { display: none; }
+  .av-riddle #av-bar { flex-wrap: nowrap; }
+}
 """
 _NOT_BUILT = "The riddle layout is not built: run dt up av-runtime."
 
@@ -394,6 +441,8 @@ def _shell(
     folded: bool = False,
     head: str = "",
     riddle: str | None = None,
+    kind: str = "Doc",
+    tools: str = "",
 ) -> str:
     """The shell page around what it shows. The title is a file's name or an app's URL: text, never markup.
     Every page opens with the Comment toggle off: reading, selecting to copy and clicking are the
@@ -403,8 +452,16 @@ def _shell(
     the client finds it there. `folded` marks the root the same way for the panel, which starts as a
     rail until the client reads the mark; `head` is further markup for the head (a page's own
     stylesheet or script), already safe as markup.
-    A riddle note supplies its built client tags through `riddle`."""
+    A riddle note supplies its built client tags through `riddle`.
+    `kind` and the title name the page in the header; `tools` is markup for its page zone, already
+    safe. A page with no panel shows no panel toggle, and a framed page no text size: its text is the
+    frame's."""
     panel = _PANEL_HTML.format(hidden="" if chat else ' class="av-hidden"')
+    bar = _BAR_HTML.format(
+        kind=escape(kind), title=f'<span id="av-title">{escape(title)}</span>' if kind != "Board" else "", tools=tools,
+        text=" hidden" if kind in ("Page", "App") else "",
+        fold=" hidden" if not chat or riddle is not None else "",
+    )
     attrs = f' data-av-theme="{escape(theme)}"' if theme else ""
     attrs += ' data-av-panel="folded"' if folded else ""
     root = f"<html{attrs}>\n" if attrs else ""
@@ -415,7 +472,7 @@ def _shell(
 <title>{escape(title)}</title>
 {head}<style>{style}</style>
 {tags}<body class="{body}">
-{subject_html}
+{bar}{subject_html}
 {panel}
 {_client(signed_id)}
 """
@@ -441,13 +498,14 @@ def doc_page(
         src = f"/p/{urllib.parse.quote(signed_id, safe='')}/client/edit/main.js"
         return f'{shell}<script type="module" src="{src}"></script>\n'
     subject = f'<main class="av-doc">{body_html}</main><div class="av-marks"></div>'
-    frame = f"""<header id="rd-setup" aria-label="Setup"></header>
-{subject}
+    frame = f"""{subject}
 <aside id="rd-margin" aria-label="Thoughts">{"" if client else _NOT_BUILT}</aside>
 <div id="rd-marks" aria-hidden="true"></div>
 <div id="rd-menu"></div>
 <footer id="rd-bar" aria-label="Message"></footer>"""
-    return _shell(title, frame, signed_id, chat, theme=theme, riddle=_built(signed_id, client) if client else "")
+    # The setup bar is the riddle note's page zone in the one header.
+    return _shell(title, frame, signed_id, chat, theme=theme, riddle=_built(signed_id, client) if client else "",
+                  kind="Riddle", tools='<div id="rd-setup" aria-label="Setup"></div>')
 
 
 def framed_page(title: str, address: str, signed_id: str, chat: bool = True, app: bool = False, theme: str = "") -> str:
@@ -460,7 +518,7 @@ def framed_page(title: str, address: str, signed_id: str, chat: bool = True, app
         f'<iframe class="av-frame" title="{escape(title)}" sandbox="{_SANDBOX}" referrerpolicy="no-referrer" '
         f'data-src="{escape(address)}"{" data-app" if app else ""}></iframe>'
     )
-    return _shell(title, frame, signed_id, chat, theme)
+    return _shell(title, frame, signed_id, chat, theme, kind="App" if app else "Page")
 
 
 def board_page(signed_id: str, theme: str, entry: dict) -> str:
@@ -476,7 +534,7 @@ def board_page(signed_id: str, theme: str, entry: dict) -> str:
     )
     head += f'<script type="module" src="{base}/{escape(urllib.parse.quote(entry["file"], safe="/"))}"></script>\n'
     subject = '<div id="board-root"></div><div class="av-marks"></div>'
-    return _shell("Board", subject, signed_id, True, theme=theme, folded=True, head=head)
+    return _shell("Board", subject, signed_id, True, theme=theme, folded=True, head=head, kind="Board")
 
 
 def passkey_page(purpose: str, binding: tuple | None, options: dict) -> str:

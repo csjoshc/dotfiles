@@ -56,7 +56,9 @@ def test_tab_reaches_every_control_once_in_the_order_of_the_page(walked, width):
     # The setup, the note, the cards, the bar: each part once, and no control of one among another's.
     parts = [stop["where"] for stop in read["forth"]]
     assert [part for at, part in enumerate(parts) if at == 0 or parts[at - 1] != part] == ["setup", "note", "margin", "bar"]
-    assert [stop["name"] for stop in read["forth"][:3]] == ["Export", "Switch theme", "How to use this page"]
+    # The header: Export, the setup bar's, then the cluster's theme and help, as on every page.
+    first = [stop["name"] for stop in read["forth"][:3]]
+    assert first[0] == "Export" and first[1].startswith("Switch to ") and first[2] == "Help and keys", first
     assert [stop["name"] for stop in read["forth"][-3:]] == ["Message", "Add", "Send"]
     # Down the margin: every control of a card before any of the card under it, and the dismissed list last.
     margin = [stop for stop in read["forth"] if stop["where"] == "margin"]
@@ -157,29 +159,29 @@ def test_the_calls_of_a_passage_are_a_toolbar_with_one_tab_stop(riddle):
 def test_export_says_when_its_menu_is_open_and_tab_closes_it(riddle):
     riddle.open(1280, 900)
     riddle.wait('!!document.querySelector("#rd-setup button")', "the setup bar")
-    assert riddle.js('[...document.querySelectorAll("#rd-setup button")].map((button) => button.getAttribute("aria-haspopup"))') == ["menu", None, "dialog"]
-    assert riddle.js(EXPANDED) == ["false", None, "false"]
+    assert riddle.js('[...document.querySelectorAll("#rd-setup button")].map((button) => button.getAttribute("aria-haspopup"))') == ["menu"]
+    assert riddle.js(EXPANDED) == ["false"]
     riddle.page("press", "Tab")  # the page's first control
     assert riddle.js(FOCUSED) == "Export"
     for opens in ("Enter", "Space", "ArrowDown"):
         riddle.page("press", opens)
         riddle.wait('document.activeElement.getAttribute("role") === "menuitem"', f"{opens} to open the menu and move the keys into it")
         assert riddle.js(FOCUSED) == "Copy as Markdown"
-        assert riddle.js(EXPANDED) == ["true", None, "false"]
+        assert riddle.js(EXPANDED) == ["true"]
         # The menu is called by its button's name, and the button says which menu it opened.
         assert riddle.js(f'document.getElementById({MENU}.getAttribute("aria-labelledby")).textContent') == "Export"
         assert riddle.js(f'document.querySelector("#rd-setup button").getAttribute("aria-controls") === {MENU}.id') is True
         riddle.page("press", "Escape")
         riddle.wait(f"!{MENU}", "Esc to close the menu")
         riddle.wait(f'{FOCUSED} === "Export"', "the keys back on Export")
-        assert riddle.js(EXPANDED) == ["false", None, "false"]
+        assert riddle.js(EXPANDED) == ["false"]
     # A menu is no place Tab walks through: Tab closes it and goes on to the control after its button.
     riddle.page("press", "Enter")
     riddle.wait('document.activeElement.getAttribute("role") === "menuitem"', "the menu to open again")
     riddle.page("press", "Tab")
     riddle.wait(f"!{MENU}", "Tab to close the menu")
-    riddle.wait(f'{FOCUSED} === "Theme"', "the keys on the control after Export")
-    assert riddle.js(EXPANDED) == ["false", None, "false"]
+    riddle.wait('document.activeElement.id === "av-theme"', "the keys on the control after Export: the header's theme")
+    assert riddle.js(EXPANDED) == ["false"]
 
 
 def help_opened(riddle):
@@ -189,7 +191,7 @@ def help_opened(riddle):
     riddle.wait('!!document.querySelector("#rd-setup button") && !!document.querySelector(".rd-card")', "the page")
     for _ in range(3):
         riddle.page("press", "Tab")
-    assert riddle.js('document.activeElement.getAttribute("aria-label")') == "How to use this page"
+    assert riddle.js('document.activeElement.getAttribute("aria-label")') == "Help and keys"
     riddle.page("press", "Enter")
     riddle.wait(f"!!{DIALOG}", "the dialog")
     riddle.wait(f"{DIALOG}.contains(document.activeElement)", "the keys inside the dialog")
@@ -197,8 +199,7 @@ def help_opened(riddle):
 
 def test_the_help_says_when_it_is_open_and_keeps_the_keys_until_it_closes(riddle):
     help_opened(riddle)
-    assert riddle.js(FOCUSED) == "Close" and riddle.js(EXPANDED) == ["false", None, "true"]
-    assert riddle.js(f'document.querySelector("#rd-setup button:last-of-type").getAttribute("aria-controls") === {DIALOG}.id') is True
+    assert riddle.js(FOCUSED) == "Close" and riddle.js(EXPANDED) == ["false"]
     for press in ("Tab", "Tab", "Shift+Tab", "Shift+Tab", "Shift+Tab"):
         riddle.page("press", press)
         # The keys pass over a guard at the dialog's edge on their way round: where they rest is what counts.
@@ -206,8 +207,8 @@ def test_the_help_says_when_it_is_open_and_keeps_the_keys_until_it_closes(riddle
         assert riddle.js(FOCUSED) == "Close"
     riddle.page("press", "Escape")
     riddle.wait(f"!{DIALOG}", "Esc to close the dialog")
-    riddle.wait('document.activeElement.getAttribute("aria-label") === "How to use this page"', "the keys back on the help button")
-    assert riddle.js(EXPANDED) == ["false", None, "false"]
+    riddle.wait('document.activeElement.id === "av-help"', "the keys back on the help button")
+    assert riddle.js(EXPANDED) == ["false"]
 
 
 def test_while_the_help_is_open_a_reader_is_given_the_dialog_alone(riddle):
@@ -219,7 +220,7 @@ def test_while_the_help_is_open_a_reader_is_given_the_dialog_alone(riddle):
     assert [name for role, name in held if role == "heading"] == ["How to use this page", "Calls", "Thoughts", "Setup", "Drawings", "Export", "Keys"]
     behind = [found for found in held if found[0] not in ("button", "heading")]
     assert behind == [("complementary", "Thoughts")]
-    assert riddle.js('[...document.querySelectorAll("#rd-setup, .av-doc, #rd-margin .rd-cards, #rd-bar")].map((part) => part.inert || part.getAttribute("aria-hidden"))') == ["true"] * 4
+    assert riddle.js('[...document.querySelectorAll("#av-bar, .av-doc, #rd-margin .rd-cards, #rd-bar")].map((part) => part.inert || part.getAttribute("aria-hidden"))') == ["true"] * 4
     riddle.page("press", "Escape")
     riddle.wait(f"!{DIALOG}", "Esc to close the dialog")
     assert ("article", "About “Binary search works on any list”") in tree(riddle)

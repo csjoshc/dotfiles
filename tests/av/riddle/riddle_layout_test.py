@@ -30,9 +30,10 @@ SIGNED = "1f0e.5ig"
 ENTRY = {"file": "assets/riddle-B1x.js", "css": ["assets/riddle-C2y.css"], "isEntry": True, "src": "src/riddle/main.jsx"}
 MANIFEST = {"src/main.jsx": {"file": "assets/main-A0w.js", "isEntry": True}, "src/riddle/main.jsx": ENTRY}
 NOT_BUILT = "The riddle layout is not built: run dt up av-runtime."
-# The frame in document order: the setup bar, the note and the layer of its marks, then the other regions.
+# The frame in document order: the setup bar, in the shell's header as its page zone, the note and the layer
+# of its marks, then the other regions.
 FRAME = [
-    ("header", "rd-setup", "Setup"),
+    ("div", "rd-setup", "Setup"),
     ("main", "av-doc", None),
     ("div", "av-marks", None),
     ("aside", "rd-margin", "Thoughts"),
@@ -354,7 +355,7 @@ def test_the_side_panel_is_not_shown_on_a_riddle_page():
     assert added and all(selector.startswith(".av-riddle") for selector, _ in added)
     # One rule hides both. !important: the client opens the comment box by its style attribute, which no
     # plain rule is above.
-    [(selector, declarations)] = [rule for rule in added if "#av-" in rule[0]]
+    [(selector, declarations)] = [rule for rule in added if "#av-panel" in rule[0]]
     assert selector.startswith(".av-riddle ") and set(re.findall(r"#[\w-]+", selector)) == {"#av-panel", "#av-comment"}
     assert declarations == "display: none !important;"
     # The body is no row there: a region beside the note would take its width from the note's column.

@@ -69,7 +69,7 @@ describe("Export, in the setup bar", () => {
     await user.click(getByRole("button", { name: "Export" }));
 
     expect(getByRole("menu")).toBeVisible();
-    expect(getByRole("button", { name: "Switch theme" })).toBeVisible();
+    expect(getByRole("button", { name: "Export" })).toBeVisible();
     expect(document.querySelector(".av-doc")).not.toHaveAttribute("aria-hidden");
     // A menu that took the whole page would stop the page from scrolling under it.
     expect(document.body.style.cssText + document.documentElement.style.cssText).not.toMatch(/overflow/);
@@ -127,15 +127,15 @@ describe("Export, in the setup bar", () => {
     expect(trigger).toHaveAttribute("aria-expanded", "false");
   });
 
-  it("closes at Tab, and the keyboard goes on to Theme", async () => {
-    const { user, getByRole, queryByRole } = renderView(Setup);
+  it("closes at Tab, and the keyboard goes on past it", async () => {
+    const { user, queryByRole } = renderView(Setup);
     await user.tab();
     await user.keyboard("{Enter}");
 
     await user.tab();
 
     expect(queryByRole("menu")).toBeNull();
-    expect(getByRole("button", { name: "Switch theme" })).toHaveFocus();
+    expect(document.activeElement.closest(".rd-export-menu")).toBeNull();
   });
 
   it.each([

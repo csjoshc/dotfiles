@@ -400,7 +400,7 @@ def test_the_panel_closes_when_the_last_finding_leaves(seeded, board_at):
     stream.watched(north.project)  # the server's watch sees the snapshot move
     wait_for(lambda: not _in_page(page, "attention-panel"), "the panel to close")
     # Focus lands on the header's next tool, never on the page itself.
-    wait_for(lambda: _js(page, "document.activeElement.id") == "header-theme", "focus on the next tool")
+    wait_for(lambda: _js(page, "document.activeElement.id") == "header-new-task", "focus on the next tool")
 
 
 def test_a_pending_fix_is_busy_and_keeps_focus(board_at, monkeypatch):
@@ -548,5 +548,5 @@ def test_the_tool_tells_open_and_tab_leaves_to_the_next_tool(board_at):
     # Tab on the panel's last button leaves to the header's next control, not the invisible guard.
     _js(page, "[...document.querySelectorAll('#attention-panel button')].at(-1).focus()")
     page("press", "Tab")
-    assert _js(page, "document.activeElement.id") == "header-theme"
+    assert _js(page, "document.activeElement.id") == "header-new-task"
     wait_for(lambda: not _in_page(page, "attention-panel"), "the panel to close")

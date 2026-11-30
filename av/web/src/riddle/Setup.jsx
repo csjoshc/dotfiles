@@ -1,10 +1,12 @@
-// The setup bar of a riddle note's page, in the header above the note: what the note's riddle block
-// sets, who answers, and three controls (Export, Theme, the help). The values are read from the note
-// and shown as text. Nothing here edits them: the owner changes one in the note's front matter.
+// The setup bar of a riddle note's page, the page zone of the shell's one header (pages.py): what the
+// note's riddle block sets, who answers, and Export. The theme, the help and the text size are the
+// header's own, the same on every page; the help's dialog is drawn here (Help.jsx). The values are
+// read from the note and shown as text. Nothing here edits them: the owner changes one in the note's
+// front matter.
 import "./Setup.css";
 
 import { Menu } from "@base-ui/react/menu";
-import { useLayoutEffect, useSyncExternalStore } from "react";
+import { useLayoutEffect } from "react";
 
 import * as words from "../../../client/riddle/words.js";
 import { Help } from "./Help.jsx";
@@ -22,10 +24,6 @@ const COPIED = "Copied.";
 const NOT_COPIED = "Could not copy: the browser refused the clipboard.";
 // The kind of text a copy puts on the clipboard.
 const PLAIN = "text/plain";
-const THEME = "Theme";
-const TO_LIGHT = "Switch to the light theme";
-const TO_DARK = "Switch to the dark theme";
-const SWITCH = "Switch theme";
 
 // What the riddle block sets, a label and its text each. A setup av cannot read says why in their
 // place, and one that sets nothing says where its keys go. Nothing is shown before the setup is read.
@@ -116,31 +114,6 @@ function Export() {
   );
 }
 
-// The theme the owner chose is on the root, set by the shell; the button's name follows it.
-function watchTheme(changed) {
-  const watch = new MutationObserver(changed);
-  watch.observe(document.documentElement, { attributes: true, attributeFilter: ["data-av-theme"] });
-  return () => watch.disconnect();
-}
-
-function themeNow() {
-  return document.documentElement.dataset.avTheme ?? "";
-}
-
-// The theme is the shell's to keep, one choice for every page, so a press here presses the shell's
-// own button: its panel is not shown on this page, and the button in it still works.
-function Theme() {
-  const theme = useSyncExternalStore(watchTheme, themeNow);
-  // With no choice on the root the page follows the system, and a press may go either way.
-  const says = theme === "dark" ? TO_LIGHT : theme === "light" ? TO_DARK : SWITCH;
-  const press = () => document.querySelector("#av-theme")?.click();
-  return (
-    <button type="button" className="av-button rd-setup-control" aria-label={says} onClick={press}>
-      {THEME}
-    </button>
-  );
-}
-
 // Enter or Space on one of the controls presses that control and nothing else: the page's and the
 // shell's own handlers on the document never hear it.
 function pressedHere(pressed) {
@@ -148,14 +121,15 @@ function pressedHere(pressed) {
   if (name === "Enter" || name === " ") pressed.stopPropagation();
 }
 
-// The region the server sends for the setup bar.
+// The region the server sends for the setup bar, inside the header that holds it.
 const REGION = "rd-setup";
+const HEADER = "av-bar";
 
-// The setup bar stays at the window's top, so the page is told how tall it is: a control that
-// takes the keys, or a passage that is shown, is scrolled clear of it.
+// The header stays at the window's top, so the page is told how tall it is: a control that takes
+// the keys, or a passage that is shown, is scrolled clear of it.
 function useHeightTold() {
   useLayoutEffect(() => {
-    const region = document.getElementById(REGION);
+    const region = document.getElementById(HEADER) ?? document.getElementById(REGION);
     if (!region) return undefined;
     const root = document.documentElement;
     const measure = () => {
@@ -183,10 +157,10 @@ export function Setup() {
         <Values setup={state.setup} />
       </div>
       <div className="rd-setup-controls" onKeyDown={pressedHere}>
-        {/* It is there while empty: a reader's software is told when the words arrive. */}
+        {/* It is there while empty, and not drawn (Setup.css): a reader's software is told when the
+            words arrive. */}
         <p className="av-status rd-setup-answers" role="status">{words.answers(state.agentConnected)}</p>
         <Export />
-        <Theme />
         <Help />
       </div>
     </div>
