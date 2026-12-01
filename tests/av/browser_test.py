@@ -2278,7 +2278,6 @@ def state_of(page, uid: str):
     return page.evaluate("(uid) => window.__board.getState().tasks.find((each) => each.uid === uid)?.state ?? null", uid)
 
 
-@pytest.mark.xfail(strict=True, reason="the React board's drawer actions land with #720; unmark there")
 @pytest.mark.parametrize("dirty", [False, True], ids=["clean-worktree", "dirty-worktree"])
 def test_task_started_from_board_can_be_handed_off_and_merged(page, tasks, monkeypatch, dirty):
     from act_support import HEAD, publish_pull
