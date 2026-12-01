@@ -34,7 +34,13 @@ const RULES = `
 .be-source { font-family: ui-monospace, monospace; }
 #av-edit-field { display: block; width: 100%; resize: none; field-sizing: content; }
 .be-row { display: flex; flex-wrap: wrap; gap: var(--space-2); margin-top: var(--space-2); }
-.block-edit .be-said { margin-top: var(--space-2); }
+/* The box's message is always a warning: tinted, with an icon a screen reader skips. The shared
+   --error-tint holds once the palette names it; until then the mix it replaces stands in. */
+.block-edit .be-said { margin-top: var(--space-2); border-color: var(--err);
+  background: var(--error-tint, color-mix(in srgb, var(--err) 8%, var(--bg))); }
+.block-edit .be-said::before { content: "\\26A0\\FE0E" / ""; margin-right: var(--space-1); color: var(--err); }
+/* A Save held back reads as one: outlined and muted, not a paler primary that looks pressable. */
+#av-edit-save:disabled { opacity: 1; background: transparent; border-color: var(--s1); color: var(--dim); }
 #av-edit-disk { margin: var(--space-2) 0 0; padding: var(--space-2); background: var(--bg);
   border-radius: var(--radius-2); font-size: var(--type-small); line-height: var(--line-body);
   white-space: pre-wrap; overflow-wrap: anywhere; }
@@ -71,7 +77,8 @@ export function mount(store, io) {
   const said = el("div", { id: "av-edit-said", className: "be-said av-status", role: "alert", "data-state": "error" });
   const disk = el("pre", { id: "av-edit-disk" });
   const rows = { buttons: el("div", { className: "be-row" }), choices: el("div", { className: "be-row" }) };
-  const box = el("div", { id: "av-edit-box", className: "block-edit" }, [
+  // Marked as the shell's own: a comment beside the box quotes none of its words (capture.js).
+  const box = el("div", { id: "av-edit-box", className: "block-edit", "data-av-chrome": "" }, [
     el("div", { className: "be-head" }, [head, link]),
     el("div", { className: "be-source" }, [field]),
     rows.buttons,
@@ -177,6 +184,10 @@ export function mount(store, io) {
     return { block: null, before: near === undefined ? null : near.node };
   };
 
+  // The box opened, moved or left: the comments' marks are drawn again (capture.js, onMoved), as
+  // a box in place of a block of its own height changes no size the shell watches.
+  const moved = () => root.dispatchEvent(new Event("av:moved"));
+
   const unhide = () => {
     for (const node of root.querySelectorAll(".editing")) node.classList.remove("editing");
   };
@@ -230,8 +241,11 @@ export function mount(store, io) {
       left?.remove();
     }
     displaced = false;
+    // A fold the box stands in is opened: a draw brings the front matter's back closed (render.py).
+    for (const up of above(box)) if (up.localName === "details") up.open = true;
     if (block !== null) block.classList.add("editing");
     box.dataset.stands = stands;
+    if (did !== null) moved();
     return did;
   };
 
@@ -260,6 +274,7 @@ export function mount(store, io) {
     displaced = false;
     delete box.dataset.stands;
     keyboard = null;
+    moved();
     if (!had) return;
     const [how, lines] = stood.split(" ");
     const home = placeOf(lines, how === "on").before ?? root.lastElementChild;

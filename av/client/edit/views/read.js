@@ -144,8 +144,9 @@ export function mount(store, io) {
   // the same lines.
   const placeLink = (pick, anew) => {
     // No link for a block that is not drawn. The open box hides the block it stands for, and
-    // until the pointer next moves the page still says the pointer is on that block.
-    const drawn = pick && pick.element.getClientRects().length > 0;
+    // until the pointer next moves the page still says the pointer is on that block. Nor for a
+    // block the open box stands in, a list item around it: the box's head has the link already.
+    const drawn = pick && pick.element.getClientRects().length > 0 && !pick.element.querySelector("#av-edit-box");
     const address = drawn && vscodeLink(store.getState(), span(pick.lines)[0]);
     const shown = linkShown();
     if (!address) {
