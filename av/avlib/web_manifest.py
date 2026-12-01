@@ -1,7 +1,7 @@
-"""The one reader of a build's Vite manifest: the entry a page's tags are made of, and the files an entry loads.
+"""The one reader of a build's Vite manifest: the entry a page's tags are made of.
 
-The manifest is a file anyone can edit. What no build writes reads as no build: `entry` answers None and
-`reached` nothing, never an error a page would fail over. Each call reads the file again, since a build
+The manifest is a file anyone can edit. What no build writes reads as no build: `entry` answers None,
+never an error a page would fail over. Each call reads the file again, since a build
 replaces the dist whole. The caller names the dist (runtime.web_dist()) and its entry's key.
 """
 
@@ -35,29 +35,3 @@ def entry(dist: Path, key: str) -> dict | None:
     except UnicodeEncodeError:  # half a character: a page quotes each name into an address, which holds bytes
         return None
     return found
-
-
-def reached(dist: Path, key: str) -> set[str]:
-    """The files the entry under `key` loads: its own, its stylesheets and assets, and those of every chunk
-    it imports, now or on demand."""
-    manifest = _manifest(dist) or {}
-    files: set[str] = set()
-    seen: set[str] = set()
-    keys = [key]
-    while keys:
-        key = keys.pop()
-        chunk = manifest.get(key) if key not in seen else None
-        seen.add(key)
-        if not isinstance(chunk, dict):
-            continue
-        if isinstance(chunk.get("file"), str):
-            files.add(chunk["file"])
-        files.update(_names(chunk, "css") + _names(chunk, "assets"))
-        keys += _names(chunk, "imports") + _names(chunk, "dynamicImports")
-    return files
-
-
-def _names(chunk: dict, field: str) -> list[str]:
-    """The names a chunk's field lists: what is no name is left out."""
-    found = chunk.get(field, [])
-    return [name for name in found if isinstance(name, str)] if isinstance(found, list) else []
