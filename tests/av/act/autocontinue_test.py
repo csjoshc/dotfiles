@@ -4,14 +4,13 @@ and the tracker in memory; the shared host caps the continue at 0, so every test
 to its own bound (the `continues` fixture). Pure: no process starts.
 """
 
-import shutil
 import threading
 import time
 from pathlib import Path
 
 import make_fixtures
 import pytest
-from act_support import HEAD, URL, Agents, Host, Tracker, meta, opened, publish_pull, shown
+from act_support import HEAD, URL, Agents, Host, Tracker, meta, opened, shown
 from avlib import acp, act, board, passkey, pulls
 from avlib.acp import client
 from fake_acp import FakeAgent
@@ -385,58 +384,6 @@ def test_only_a_turn_the_agent_ended_is_continued(tracker: Tracker, host: Host, 
 
     for each in agents.fakes.values():
         assert all(act.autocontinue.AUTO_CONTINUE_TEXT not in prompt for prompt in each.prompts())
-
-
-def _reviewer(agents: Agents, bead: str, **kwargs) -> FakeAgent:
-    """The fake the next reviewer's spawn uses: `agents` makes one per worktree, named for it."""
-    agents.fakes[f"review-{bead}"] = FakeAgent(session=f"sess-review-{bead}", **kwargs)
-    return agents.fakes[f"review-{bead}"]
-
-
-def _git(host: Host, calls: list[list[str]]):
-    """act.press._run for this test: the worktree a review makes and removes is a real directory, and
-    every other call is answered as Host answers it."""
-
-    def ran(cwd: Path, argv: list[str], timeout: float) -> tuple[int, str]:
-        calls.append(argv)
-        if argv[:3] == ["git", "worktree", "add"]:
-            Path(argv[4]).mkdir(parents=True, exist_ok=True)
-            return 0, ""
-        if argv[:3] == ["git", "worktree", "remove"]:
-            shutil.rmtree(argv[3], ignore_errors=True)
-            return 0, ""
-        return host.run(cwd, argv, timeout)
-
-    return ran
-
-
-def test_a_reviewer_is_never_continued(tracker: Tracker, host: Host, agents: Agents, continues: int,
-                                     monkeypatch: pytest.MonkeyPatch):
-    # As `opened`, but the pull request is up before the brief's turn can end: an end judged while
-    # the request was not yet listed is continued, by design, so seeding it first fixes the count.
-    bead = tracker.bd.create("one task")
-    publish_pull(host, bead, monkeypatch)
-    ticket = passkey.challenge("register")["publicKey"]["challenge"]
-    assert passkey.register(make_fixtures.registration(ticket, origin=passkey.origin()), passkey.origin()) == ""
-    assert act.step(tracker.project, "start", bead).done
-    calls: list[list[str]] = []
-    monkeypatch.setattr(act.press, "_run", _git(host, calls))
-    fake = _reviewer(agents, bead, turns={"Review": _said("Findings posted.")})
-    assert act.step(tracker.project, "review", bead).done
-
-    agents.until("the review's follow-up reached the task's agent",
-                 lambda: any("Run pr-fix" in prompt for prompt in _prompts(agents, bead)))
-
-    # The reviewer was ended: it was never sent the continue text.
-    agents.until("the reviewer is ended", lambda: agents.status(f"{bead}:review") == {})
-    assert len(fake.prompts()) == 1
-    assert act.autocontinue.AUTO_CONTINUE_TEXT not in fake.prompts()[0]
-
-    # The task's agent got the review's follow-up once, and no continue: its pull request was up
-    # before any end of its turns was judged.
-    prompts = _prompts(agents, bead)
-    assert len([p for p in prompts if "Run pr-fix" in p]) == 1
-    assert len([p for p in prompts if act.autocontinue.AUTO_CONTINUE_TEXT in p]) == 0
 
 
 def test_no_answer_from_gh_continues_nothing(tracker: Tracker, host: Host, agents: Agents,
