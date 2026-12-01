@@ -1,5 +1,6 @@
 import json
 import os
+import queue
 import secrets
 import socket
 import sys
@@ -79,18 +80,85 @@ def held_ports(monkeypatch):
         kept.close()
 
 
+# A connection a listener took, with the thread answering it. The handler threads are daemons that
+# server_close() does not join: one left reading after its test raised when its client went, and the
+# traceback landed in the capture of a later test on the worker (conftest_test.py).
+Answering = list[tuple[socket.socket, threading.Thread]]
+# The page and queue of each event stream a handler of the listeners subscribed.
+Streams = list[tuple[str, queue.Queue]]
+
+
+def _kept(httpd, answering: Answering):
+    """httpd, keeping each connection it takes and its thread in `answering`."""
+
+    def process_request(request, address):  # ThreadingMixIn.process_request, keeping the pair
+        thread = threading.Thread(target=httpd.process_request_thread, args=(request, address), daemon=True)
+        answering.append((request, thread))
+        thread.start()
+
+    httpd.process_request = process_request
+    return httpd
+
+
+def _streams(monkeypatch, answering: Answering) -> Streams:
+    """The event streams the listeners' handlers open from now on. A test's own subscriber, or one of
+    the streams a test has already cut and dropped from deliver.SUBSCRIBERS, is told from them by thread."""
+    from avlib import deliver
+
+    opened: Streams = []
+    real = deliver.subscribe
+
+    def subscribe(signed: str):
+        stream = real(signed)
+        if any(thread is threading.current_thread() for _, thread in answering):
+            opened.append((signed, stream))
+        return stream
+
+    monkeypatch.setattr(deliver, "subscribe", subscribe)
+    return opened
+
+
+def _ended(answering: Answering, streams: Streams) -> None:
+    """Ends what the stopped listeners still answer, as a server that leaves ends it, and joins it here, so
+    what a handler prints on its way out lands in this test: a connection reads as the client gone, and an
+    event stream is dropped and woken, as publish() drops one whose queue is full. A route still waiting on
+    something else (a passkey's long poll) is not woken, and is left after a second."""
+    import time
+
+    from avlib import deliver
+
+    for request, _ in answering:
+        try:
+            request.shutdown(socket.SHUT_RDWR)
+        except OSError:  # closed by its handler, or by the client
+            pass
+    for signed, stream in streams:
+        deliver.unsubscribe(signed, stream)
+        try:
+            stream.put_nowait(("ping", {}))
+        except queue.Full:  # it has something to wake on already
+            pass
+    streams.clear()
+    until = time.monotonic() + 1
+    for _, thread in answering:
+        thread.join(timeout=max(0.0, until - time.monotonic()))
+    answering.clear()
+
+
 @pytest.fixture()
-def listeners(held_ports):
+def listeners(held_ports, monkeypatch):
     """(start, stop) for the server's three listeners in this process, on the held ports. Stopping and
     starting them again is a restart: the state directory stays."""
     from avlib import server
 
-    running = []
+    running: list = []
+    answering: Answering = []
+    streams = _streams(monkeypatch, answering)
 
     def start():
         for held in held_ports:
             held.close()
-        running.extend(server.listen())
+        running.extend(_kept(httpd, answering) for httpd in server.listen())
         # shutdown() waits for the loop's next poll, and stop() shuts the three down one after another.
         for httpd in running:
             threading.Thread(target=httpd.serve_forever, args=(0.002,), daemon=True).start()
@@ -98,6 +166,11 @@ def listeners(held_ports):
     def stop():
         for httpd in running:
             httpd.shutdown()
+        _ended(answering, streams)
+        for httpd in running:
+            # What a handler that outlived its listeners raises (the write of a long poll's answer to a
+            # closed connection) has no test left to fail: it would land in a later one's.
+            httpd.handle_error = lambda request, address: None
             httpd.server_close()
         running.clear()
 
