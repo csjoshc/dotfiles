@@ -572,7 +572,8 @@ sudo systemctl daemon-reload
 sudo systemctl restart systemd-journald
 sudo journalctl --flush
 sudo systemctl enable --now pi-network-events.service
-install -D -m 0755 bin/freebuff-observed "$HOME/.local/bin/freebuff-observed"
+mkdir -p "$HOME/.local/bin"
+ln -sf "$PWD/bin/freebuff-observed" "$HOME/.local/bin/freebuff-observed"
 ```
 
 The journal rotates files at 64 MiB or one day, uses a 768 MiB budget, aims to leave 2 GiB free, and syncs every 30 seconds.
@@ -598,6 +599,8 @@ Use `-b -1` for the previous boot.
 The network log contains local addresses and routes, so redact it before sharing.
 To remove the configuration, disable and stop `pi-network-events.service`, remove its unit and the journal drop-in and launcher installed above, reload systemd, and restart journald.
 Existing journal files remain subject to the journal's active retention settings.
+Without the drop-in, journald's default `Storage=auto` keeps writing to `/var/log/journal` while that directory exists, under the default budget (10% of the file system, at most 4 GiB).
+To go back to logging in memory only, run `sudo journalctl --relinquish-var`, then `sudo rm -r /var/log/journal` (which deletes the saved logs), and restart journald.
 
 ## Rebuild after a disk failure
 
