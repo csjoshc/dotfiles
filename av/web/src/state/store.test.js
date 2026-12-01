@@ -296,6 +296,13 @@ describe("the owner's presses", () => {
     ]);
   });
 
+  it("keeps a refusal the pressed view tells itself marked inline, and a press again still answers it", () => {
+    const loaded = after(store.snapshot(board("r1/a")));
+    const refused = [store.pending("r1/a", "release"), store.settled("r1/a", "release", "Held", false, true)].reduce(reducer, loaded);
+    expect(refused.refusals).toEqual([{ uid: "r1/a", verb: "release", said: "Held", inline: true }]);
+    expect(reducer(refused, store.pending("r1/a", "release")).refusals).toEqual([]);
+  });
+
   it("opens one dialog at a time, and holds the zoom and the alert switch it is given", () => {
     const fresh = initialState();
     expect(fresh.group).toBe("epic");

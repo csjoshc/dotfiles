@@ -1,14 +1,15 @@
 // The panel the header's attention tool opens: one row a finding of the repos the filter shows —
 // the task it is about (a press opens its drawer), what is wrong, and the fix that puts it right or
 // the command to copy when a fix takes a decision. A repo whose tracker cannot be read gets a row
-// that names it and says so. A press on a fix posts its verb once; a refusal is told in the row.
-// Findings of one rule fold into one row that counts them and opens to theirs. Nothing is invented
-// here but that row's name of the rule: each finding's words and command are the server's, and the
-// verbs it maps are the only fixes run.
-import { useEffect, useRef, useState } from "react";
+// that names it and says so. A press on a fix posts its verb once while it is out, and a refusal is
+// told in the row only, not as a toast; both are the store's, so they outlive the panel. Findings
+// of one rule fold into one row that counts them and opens to theirs. Nothing is invented here but
+// that row's name of the rule: each finding's words and command are the server's, and the verbs it
+// maps are the only fixes run.
+import { useEffect, useState } from "react";
 import { Popover } from "@base-ui/react/popover";
 import { Tooltip } from "@base-ui/react/tooltip";
-import * as api from "../api.js";
+import { runAction } from "../actions.js";
 import { closeDialog, openDrawer, taskOf } from "../state/store.js";
 import { shortId } from "./Drawer.jsx";
 import { pageStops } from "./Summary.jsx";
@@ -69,13 +70,16 @@ const What = ({ text }) => (
   </span>
 );
 
-/** The key a fix's press and refusal are kept under, and a row's id and key are made of: the repo's,
-   the finding's task's and the finding's rule's — two findings can share a task. */
-const fixKey = (repo, finding) => `${repo.key}|${finding.uid || finding.rule}|${finding.rule}`;
+/** A row's key: the repo's, the finding's task's and the finding's rule's — two findings can share a task. */
+const rowKey = (repo, finding) => `${repo.key}|${finding.uid || finding.rule}|${finding.rule}`;
 
 /** The bead of a finding, from its uid (`<repo key>/<bead>`; "" when the finding is the tracker's). */
 const beadOf = (repo, finding) =>
   finding.uid.startsWith(`${repo.key}/`) ? finding.uid.slice(repo.key.length + 1) : finding.uid;
+
+/** What a fix's press is of, as `runAction` takes a task: the store keeps the press and its refusal
+   under the finding's uid (the repo's key for the tracker's own) and verb, so they outlive the panel. */
+const fixTask = (repo, finding) => ({ uid: finding.uid || repo.key, repo: repo.key, id: beadOf(repo, finding) });
 
 /** A repo's findings by rule, each rule where its first finding is: [rule, findings] pairs. */
 const byRule = (findings) => [
@@ -128,13 +132,14 @@ function Copy({ id, command }) {
 
 /**
  * One finding's row: its task when it has one, what is wrong, and the press or copy that puts it
- * right. `fix` runs the finding's verb once while its post is out; `said` is a refusal the server
- * gave for it.
+ * right. A press runs the finding's verb once while its post is out, and a refusal the server gave
+ * for it is told in the row and nowhere else (`inline`); both are the store's.
  */
-function Row({ repo, finding, task, short, said, fix, openTask }) {
-  const key = fixKey(repo, finding);
+function Row({ state, repo, finding, task, short, openTask }) {
+  const { uid } = fixTask(repo, finding);
   const side = `${task?.short ?? repo.key}-${finding.rule}`;
-  const pending = fix.out.has(key);
+  const pending = (state.pending[uid] ?? []).includes(finding.verb);
+  const said = state.refusals.find((each) => each.uid === uid && each.verb === finding.verb)?.said;
   return (
     <li className="attention-row" data-rule={finding.rule}>
       {task && (
@@ -161,7 +166,7 @@ function Row({ repo, finding, task, short, said, fix, openTask }) {
               // Busy, not disabled: the press is out, the button keeps its focus, and the word says
               // so where a spinner or a grey-out would not.
               aria-busy={pending || undefined}
-              onClick={() => fix.run(repo, finding)}
+              onClick={() => runAction(fixTask(repo, finding), finding.verb, { inline: true })}
             >
               {pending ? BUSY[finding.verb] ?? "Working…" : RUNS[finding.verb] ?? finding.verb}
             </Tooltip.Trigger>
@@ -185,30 +190,8 @@ function Row({ repo, finding, task, short, said, fix, openTask }) {
 }
 
 export function Attention({ state, dispatch }) {
-  // The verbs out to the server now: a second press while one is out posts nothing. `said` is the
-  // server's sentence of a refused fix, keyed like the press, until the finding moves or is retried.
-  const out = useRef(new Set());
-  const [, setPending] = useState(0);
-  const [said, setSaid] = useState({});
-
   const close = () => dispatch(closeDialog());
   const openTask = (uid) => dispatch(openDrawer(uid));
-  const fix = {
-    out: out.current,
-    run: (repo, finding) => {
-      const key = fixKey(repo, finding);
-      if (out.current.has(key)) return;
-      out.current.add(key);
-      setPending((n) => n + 1);
-      api
-        .post("/act", { repo: repo.key, verb: finding.verb, bead: beadOf(repo, finding) })
-        .then((answer) => {
-          out.current.delete(key);
-          setPending((n) => n + 1);
-          setSaid((now) => ({ ...now, [key]: answer.done ? "" : answer.said }));
-        });
-    },
-  };
 
   // The panel is of the findings: when the last one leaves (a fix taken, a filter hiding what is
   // left) it closes itself, and focus goes back to the page where the open panel cannot hold it —
@@ -227,13 +210,12 @@ export function Attention({ state, dispatch }) {
     const task = finding.uid ? taskOf(state, finding.uid) : null;
     return (
       <Row
-        key={fixKey(repo, finding)}
+        key={rowKey(repo, finding)}
         repo={repo}
         finding={finding}
         task={task}
         short={task && shortId(state, task)}
-        said={said[fixKey(repo, finding)]}
-        fix={fix}
+        state={state}
         openTask={openTask}
       />
     );
