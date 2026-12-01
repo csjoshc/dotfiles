@@ -150,12 +150,14 @@ export function reducer(state, action) {
       return { ...state, pending: { ...state.pending, [uid]: [...out, verb] }, refusals };
     }
     case "settled": {
-      const { uid, verb, said, done } = action;
+      const { uid, verb, said, done, inline } = action;
       const { [uid]: out = [], ...pending } = state.pending;
       const still = out.filter((each) => each !== verb);
       if (still.length) pending[uid] = still;
-      // Success says nothing, because the live event moves the card. A refusal keeps the server's words.
-      return { ...state, pending, refusals: done ? state.refusals : [...state.refusals, { uid, verb, said }] };
+      // Success says nothing, because the live event moves the card. A refusal keeps the server's words,
+      // and `inline` when the view that was pressed tells it, so the toasts leave it out.
+      const refusal = inline ? { uid, verb, said, inline } : { uid, verb, said };
+      return { ...state, pending, refusals: done ? state.refusals : [...state.refusals, refusal] };
     }
     case "dismissNotice": {
       const others = (each) => each !== action.notice;
@@ -194,8 +196,9 @@ export const openDialog = (name, uid) => ({ type: "openDialog", name, uid });
 export const closeDialog = () => ({ type: "closeDialog" });
 export const setZoom = (zoom) => ({ type: "setZoom", zoom });
 export const setAlerts = (alerts) => ({ type: "setAlerts", alerts });
-// A press sent to the server, then its answer: `said` is the server's sentence, `done` whether it ran.
+// A press sent to the server, then its answer: `said` is the server's sentence, `done` whether it ran,
+// `inline` whether the view that was pressed tells the refusal itself.
 export const pending = (uid, verb) => ({ type: "pending", uid, verb });
-export const settled = (uid, verb, said, done) => ({ type: "settled", uid, verb, said, done });
+export const settled = (uid, verb, said, done, inline = false) => ({ type: "settled", uid, verb, said, done, inline });
 // `notice` is one object of `notices` or of `refusals`, once the owner has been shown it.
 export const dismissNotice = (notice) => ({ type: "dismissNotice", notice });
