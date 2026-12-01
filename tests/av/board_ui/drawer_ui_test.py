@@ -103,6 +103,7 @@ def test_field_values_are_plain_and_a_worktree_path_holds_one_line(board_at, see
     page, _, drawer = _open(board_at, seed.task("working"))
     path = f"#{drawer}-fields .path-text"
     wait_for(lambda: _js(page, f"!!document.querySelector({json.dumps(path)})"), "the worktree field")
+    page("click", f"#{drawer}-more > summary")
     for theme in ("dark", "light"):
         page("set", "media", theme)
         # Each value that opens nothing is in the text's own colour, with no line under it.
@@ -221,3 +222,69 @@ def test_a_task_that_takes_no_reply_says_so_in_one_sentence(board_at, seeded):
     assert ":" in view["label"] and not any(action["verb"] == "reply" for action in view["actions"]), view["label"]
     said = wait_for(lambda: _js(page, f"document.querySelector('#{drawer}-reply .reply-none')?.textContent"), "the line")
     assert said == f"{view['label'].split(':')[0]}: this task offers no reply."
+
+
+def test_the_head_stays_while_the_drawer_scrolls(board_at, seeded):
+    seed = seeded()
+    page, _, drawer = _open(board_at, seed.task("working"))
+    wait_for(lambda: _in_page(page, f"{drawer}-history"), "the drawer's parts")
+    scroller = ".board-drawer"
+    top = _box(page, scroller)["top"]
+    _js(page, f"document.querySelector('{scroller}').scrollTop = 1e6; 1")
+    assert _js(page, f"document.querySelector('{scroller}').scrollTop") > 0, "the drawer does not scroll"
+    head, close = _box(page, f"#{drawer}-head"), _box(page, f"#{drawer}-close")
+    assert abs(head["top"] - top) < 1 and close["bottom"] <= head["bottom"], (top, head, close)
+    # And it is what is on top there: a press at the close button lands on it.
+    hit = _js(page, f"""(() => {{ const r = document.getElementById('{drawer}-close').getBoundingClientRect();
+      return document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2)?.id; }})()""")
+    assert hit == f"{drawer}-close"
+
+
+def test_plumbing_folds_under_more(board_at, seeded):
+    seed = seeded()
+    page, view, drawer = _open(board_at, seed.task("working"))
+    more = f"#{drawer}-more"
+    wait_for(lambda: _js(page, f"!!document.querySelector('{more}')"), "the More fold")
+    names = "[...document.querySelectorAll('SEL dt')].map((dt) => dt.textContent)"
+    folded = _js(page, names.replace("SEL", more))
+    plain = _js(page, names.replace("SEL", f"#{drawer}-fields > .drawer-fields"))
+    assert {"Worktree", "Created", "Session"} <= set(folded), folded
+    assert not {"Worktree", "Created", "Session"} & set(plain), plain
+    assert {"Repo", "Priority", "Branch"} <= set(plain), plain
+    # The harness the Agent line names is said once, where the Agent is.
+    assert view["agent"]["label"].startswith(view["harness"]) and "Harness" in folded
+    assert _js(page, f"document.querySelector('{more}').open") is False
+
+
+def test_a_draft_pull_request_says_why_there_is_no_merge(board_at, seeded):
+    seed = seeded()
+    page, view, drawer = _open(board_at, seed.task("in_review"))
+    wait_for(lambda: _in_page(page, f"{drawer}-action-merge"), "Merge")
+    assert not _in_page(page, f"{drawer}-draft")
+    actions = [action for action in view["actions"] if action["verb"] != "merge"]
+    task = view | {"pr": view["pr"] | {"state": "draft"}, "actions": actions}
+    _js(page, f"window.__board.dispatch({json.dumps({'type': 'task', 'payload': {'task': task}})}); 1")
+    wait_for(lambda: _in_page(page, f"{drawer}-draft"), "the draft badge in the head")
+    badge = _js(page, f"document.getElementById('{drawer}-draft').getAttribute('aria-description')")
+    assert "Merge" in badge, badge
+    field = _js(page, f"""[...document.querySelectorAll('#{drawer}-fields dt')].find((dt) => dt.textContent === 'Pull request')
+      .nextElementSibling.textContent""")
+    assert field == f"#{view['pr']['number']}Draft", field
+
+
+def test_a_waiting_task_names_its_blocker_whole(board_at, seeded):
+    seed = seeded()
+    page, view, drawer = _open(board_at, seed.task("waiting"))
+    needs = _js(page, f"""[...document.querySelectorAll('#{drawer}-fields dt')].find((dt) => dt.textContent === 'Needs')
+      ?.nextElementSibling.querySelectorAll('.drawer-link').length""")
+    blockers = [uid.split("/")[-1] for uid in view["needs"]]
+    assert needs == len(blockers)
+    assert view["label"].startswith(f"Waiting on {blockers[0]}"), view["label"]
+    chip = _js(page, f"document.querySelector('#{drawer}-head .drawer-chip').textContent")
+    assert chip == view["label"]
+
+    # A blocker that is over blocks nothing, and says so beside its name.
+    done = _view(view["needs"][0].split("/")[-1]) | {"column": "done", "state": "done", "label": "Done"}
+    _js(page, f"window.__board.dispatch({json.dumps({'type': 'task', 'payload': {'task': done}})}); 1")
+    dd = f"[...document.querySelectorAll('#{drawer}-fields dt')].find((dt) => dt.textContent === 'Needs').nextElementSibling"
+    wait_for(lambda: "(Done)" in _js(page, f"{dd}.textContent"), "the finished blocker to read (Done)")
