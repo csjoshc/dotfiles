@@ -18,6 +18,11 @@ from browser_support import wait_for
 COLUMNS = ["todo", "working", "needs_you", "in_review", "done"]
 
 
+@pytest.fixture()
+def seeded(read_only_seeded):
+    return read_only_seeded
+
+
 def _style(page, selector: str, prop: str) -> str:
     return _js(page, f"getComputedStyle(document.querySelector({json.dumps(selector)}))[{json.dumps(prop)}]")
 

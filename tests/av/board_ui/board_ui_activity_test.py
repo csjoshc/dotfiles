@@ -399,15 +399,19 @@ def test_the_reply_box_grows_and_shrinks(board_at, seeded):
     height, drawer, scrolled = _js(page, grown)
     assert scrolled > height, "the text scrolls inside the box"
 
-    _click_send(page, root)
-    _fake(seed, working).release()  # the held turn ends; the reply's prompt is next in line
-    wait_for(lambda: page("get", "value", area)["value"] == "", "the sent box to clear")
+    page("focus", area)
+    page("press", "Control+Enter")
+    wait_for(lambda: page("get", "value", area)["value"] == "", "the posted reply to clear the box")
+    fake = _fake(seed, working)
+    fake.release()  # The accepted reply queues until the held turn ends.
     wait_for(
         lambda: abs(_js(page, f"document.querySelector({json.dumps(area)}).clientHeight") - first) <= 2,
         "the box to shrink back",
     )
-    fake = _fake(seed, working)
-    assert fake.prompts() and "line 0 of thirty" in fake.prompts()[-1]
+    wait_for(
+        lambda: any("comment: line 0 of thirty" in prompt for prompt in fake.prompts()),
+        "the agent to receive the long reply",
+    )
 
 
 def test_a_reply_over_the_cap_says_so(board_at, seeded):
@@ -582,7 +586,12 @@ def test_send_keeps_focus_while_pending(board_at, seeded):
         lambda: _js(page, f"document.activeElement === document.querySelector({json.dumps(send)})"),
         "Send to hold focus",
     )
+    seen_before = len(fake.seen)
     page("press", "Enter")
+    wait_for(
+        lambda: any(method == "session/new" for method, _ in fake.seen[seen_before:]),
+        "the first send to hold at session/new",
+    )
     wait_for(
         lambda: _js(page, f"document.querySelector({json.dumps(send)}).ariaBusy") == "true",
         "Send to be busy",
