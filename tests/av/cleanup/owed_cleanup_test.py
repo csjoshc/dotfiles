@@ -60,7 +60,7 @@ def marks(world: SimpleNamespace, monkeypatch: pytest.MonkeyPatch) -> SimpleName
     # contract: av/avlib/runs.py, _run(cwd, argv, timeout) -> (exit status, printed): its git calls.
     monkeypatch.setattr(runs, "_run", run)
     answer_writes(monkeypatch, bd)
-    # contract: av/avlib/act/press.py, _run(project, argv, timeout) -> (exit status, printed): act's git and gh calls.
+    # contract: av/avlib/act/press.py, call(project, argv, timeout) -> (exit status, printed): act's git and gh calls.
     monkeypatch.setattr(act.press, "call", press)
     return world
 
