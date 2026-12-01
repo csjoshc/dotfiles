@@ -103,7 +103,7 @@ export function BoardView({ state, dispatch, tasks, now }) {
 
   return (
     // Esc clears the selection through useKeys (keys.js), which first leaves a field, a dialog or the drawer.
-    <div className={`board-canvas${relating ? " selecting" : ""}`} ref={canvas}>
+    <div className="board-canvas" ref={canvas}>
       {all.length === 0 && (
         <p id="board-welcome" className="board-welcome">
           Tasks you start here run a coding agent in its own worktree. Add one to begin.

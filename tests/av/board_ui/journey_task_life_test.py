@@ -309,15 +309,24 @@ def _merges(seed) -> list[list[str]]:
 # Driving the page.
 
 
-def _board(board_at, fragment: str = ""):
+def _board(board_at, fragment: str = "", unfold: bool = True):
     """Open the board in a window wide enough for five columns beside a drawer, and unfold Done:
-    a card that reaches Done is then drawn there. Answers the page."""
+    a card that reaches Done is then drawn there. An empty Done shows no fold press — pass
+    unfold=False and call _unfold_done once a card lands. Answers the page."""
     page, _ = board_at(fragment)
     page("set", "viewport", "1600", "900")
-    fold = wait_for(lambda: _js(page, "document.querySelector('.col-fold')?.id ?? ''"), "the board to load")
-    page("click", f"#{fold}")
-    wait_for(lambda: _attr(page, fold, "aria-expanded") == "true", "Done to unfold")
+    wait_for(lambda: _js(page, "document.querySelector('.col-head') != null"), "the board to load")
+    if unfold:
+        _unfold_done(page)
     return page
+
+
+def _unfold_done(page) -> None:
+    """Press Done's fold once it is drawn — it exists only while a card is hidden there, and
+    the open drawer can sit over it, so the press goes through the page."""
+    fold = wait_for(lambda: _js(page, "document.querySelector('.col-fold')?.id ?? ''"), "a card hidden in Done")
+    _js(page, f"document.getElementById({json.dumps(fold)}).click()")
+    wait_for(lambda: _attr(page, fold, "aria-expanded") == "true", "Done to unfold")
 
 
 def _open(page, short: str) -> str:
@@ -569,8 +578,9 @@ def _is_merged(life) -> None:
     assert life.posts.made("/merge") == [] and _merges(seed) == []
     page("click", "#confirm-merge-go")
     _use_passkey(page)
-    _lands(life, "done", "done")
     _close_dialog(page, "merge", f"Merged pull request #{PULL['number']}")
+    _unfold_done(life.page)
+    _lands(life, "done", "done")
     assert _chip(page, drawer) == "Done" and _buttons(page, f"#{drawer}-actions") == []
     assert _merges(seed) == [["gh", "pr", "merge", str(PULL["number"]), "--merge", "--match-head-commit", HEAD]]
     assert life.repo.tracker.bd.beads[life.bead]["status"] == "closed"
@@ -603,7 +613,7 @@ def test_a_task_goes_from_start_to_merged(board_at, seeded, posts, page, tmp_pat
     fake = seed.agents[bead] = FakeAgent(session=f"sess-{bead}", hold_new=session, turns=turns)
     board.refresh(repo.project)
     view = _view(bead)
-    page = _board(board_at)
+    page = _board(board_at, unfold=False)
     drawer = _open(page, view["short"])
     _js(page, MARKS)
     life = SimpleNamespace(
@@ -717,7 +727,7 @@ def test_cancel_then_reopen(board_at, seeded, posts):
     assert act.step(repo.project, "stop", bead).done
     wait_for(lambda: _view(bead)["state"] == "stopped", "the board to show the task Stopped")
     short = _view(bead)["short"]
-    page = _board(board_at)
+    page = _board(board_at, unfold=False)
     drawer = _open(page, short)
     _js(page, MARKS)
     assert _card(page, short) == ("needs_you", "stopped")
@@ -727,8 +737,9 @@ def test_cancel_then_reopen(board_at, seeded, posts):
     # The dialog alone cancels nothing: its Confirm is still to come.
     assert posts.verbs() == [] and _card(page, short) == ("needs_you", "stopped")
     page("click", "#confirm-cancel-go")
-    _moves(page, short, "done", "cancelled")
     _close_dialog(page, "cancel", f"{bead} was cancelled.")
+    _unfold_done(page)
+    _moves(page, short, "done", "cancelled")
     assert _chip(page, drawer) == "Cancelled"
     assert _offers(page, drawer) == ["Reopen"] and _filled(page, drawer) == ["Reopen"]
     assert repo.tracker.bd.beads[bead]["close_reason"] == board.CANCEL_REASON
