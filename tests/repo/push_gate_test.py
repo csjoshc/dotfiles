@@ -419,3 +419,67 @@ def test_a_fast_log_whose_suite_skipped_for_a_missing_tool_blocks(tmp_path):
     # A suite --fast leaves out on purpose ran nothing by design, not for a missing tool.
     write_log(root, "fast", command=FAST, body="skip wsl: left out under --fast (no fast tier) 0s\npass skills 30s\n")
     assert gate(root) == ""
+
+
+BOARD_UI = "uv run pytest -q -n 4 tests/av/board_ui"
+BOARD_UI_RUN = "~/dotfiles/skills/shared/scripts/longrun.sh start board-ui -- " + BOARD_UI
+
+
+def commit_board_source(root: Path) -> tuple[str, str]:
+    """A commit past the passing test-impact units that changes a file under av/web/src."""
+    commit_units(root)
+    (root / "av/web/src").mkdir(parents=True)
+    (root / "av/web/src/app.ts").write_text("export {};\n")
+    git_in(root, "add", "-A")
+    git_in(root, "commit", "-qm", "board source")
+    run_units(root)
+    sha, tree = git_in(root, "rev-parse", "HEAD", "HEAD^{tree}").split()
+    return sha, tree
+
+
+def test_a_push_touching_the_board_source_needs_a_board_ui_log(repo, capsys):
+    # The board UI tests are the only ones that drive av/web/src in a browser; no unit vouches for them.
+    root, _, _ = repo
+    sha, tree = commit_board_source(root)
+    assert push(root, sha) == 1
+    err = capsys.readouterr().err
+    assert f"no finished `{BOARD_UI}` log for tree {tree}" in err and BOARD_UI_RUN in err
+    write_log(root, "board-ui", tree, command=BOARD_UI, body="81 passed in 30.1s\n")
+    assert push(root, sha) == 0, capsys.readouterr().err
+
+
+def test_a_push_not_touching_the_board_source_needs_no_board_ui_log(repo, capsys):
+    root, _, _ = repo
+    sha = commit_units(root)
+    run_units(root)
+    assert push(root, sha) == 0, capsys.readouterr().err
+
+
+def board_gate(root: Path, touches: bool = True, allowlist: str = LISTED) -> str:
+    return push_gate.check(BRANCH, root, {SHA: TREE}.__getitem__, lambda sha: allowlist, lambda sha: {},
+                           today=lambda: TODAY, touches_board=lambda sha: touches)
+
+
+@pytest.mark.pure
+def test_a_board_ui_log_is_judged_like_a_run_sh_log(tmp_path):
+    root = tmp_path / "checkout"
+    assert board_gate(root, touches=False) == ""
+    # A --fast log does not stand in for it, nor a narrower pytest run or one on another tree.
+    write_log(root, "fast", command=FAST)
+    write_log(root, "one-file", command=BOARD_UI + "/board_ui_cards_test.py")
+    write_log(root, "stale", tree=OTHER, command=BOARD_UI)
+    assert BOARD_UI_RUN in board_gate(root)
+    # A run in which every test skipped (no agent-browser, no Chrome, no board packages) exits 0 and proves nothing.
+    write_log(root, "board-ui", command=BOARD_UI, body="sssss\n441 skipped in 1.83s\n")
+    assert "suite board_ui skipped (missing: a prerequisite; no test passed)" in board_gate(root)
+    failed = ("FAILED tests/av/board_ui/board_ui_cards_test.py::test_card - boom\n"
+              "1 failed, 80 passed in 30.1s\n")
+    write_log(root, "board-ui", command=BOARD_UI, code=1, body=failed)
+    message = board_gate(root)
+    assert "tests/av/board_ui/board_ui_cards_test.py::test_card" in message and BOARD_UI_RUN in message
+    listed = LISTED.replace("wsl/tests/test_flaky.py::FlakyTests::test_flake",
+                            "tests/av/board_ui/board_ui_cards_test.py::test_card")
+    assert board_gate(root, allowlist=listed) == ""
+    # A failing exit that names no test is a failure no entry excuses.
+    write_log(root, "board-ui", command=BOARD_UI, code=1, body="INTERNALERROR> boom\n")
+    assert "suite board_ui failed with no test id it names" in board_gate(root, allowlist=listed)
