@@ -1,3 +1,4 @@
+import http.client
 import sys
 from pathlib import Path
 
@@ -114,8 +115,9 @@ BRIDGE = "http://abc.localhost:37532/__av/bridge.js"
 BOARD = b'<div id="board-root"></div><script type="module" src="/p/abc.def/web/assets/main-1.js"></script>'
 
 
-def checked(monkeypatch, answers: dict[str, bytes], page: str = PAGE) -> list[str]:
-    """Run the board check over `answers` (url -> body) and answer the urls it fetched, in order."""
+def checked(monkeypatch, answers: dict[str, bytes | OSError], page: str = PAGE) -> list[str]:
+    """Run the board check over `answers` (url -> body, or the error fetching it raises) and answer the
+    urls it fetched, in order."""
     import dt_remote
 
     hits: list[str] = []
@@ -124,7 +126,10 @@ def checked(monkeypatch, answers: dict[str, bytes], page: str = PAGE) -> list[st
         hits.append(url.geturl())
         if url.geturl() not in answers:
             raise ValueError(f"expected HTTP 200 on port {url.port}, got 404")
-        return answers[url.geturl()]
+        answer = answers[url.geturl()]
+        if isinstance(answer, OSError):
+            raise answer
+        return answer
 
     monkeypatch.setattr(dt_remote, "fetch", fetch)
     try:
@@ -150,8 +155,18 @@ def test_check_board_refuses_what_is_no_board(monkeypatch):
     for wrong in ("http://abc.localhost:37532/p/abc.def/", "http://example.org:37531/p/abc.def/", "https://abc.localhost:37531/p/abc.def/"):
         [refused] = checked(monkeypatch, {}, wrong)
         assert refused.startswith("refused: expected the signed AV board URL on port 37531"), wrong
-    # The content port that does not answer for the page is said by its port.
-    assert checked(monkeypatch, {PAGE: BOARD, SCRIPT: b""})[-1] == "refused: expected HTTP 200 on port 37532, got 404"
+    # The content port that does not answer for the page is said by its port, with the fix.
+    assert checked(monkeypatch, {PAGE: BOARD, SCRIPT: b""})[-1] == CONTENT_DOWN.format("expected HTTP 200 on port 37532, got 404")
+
+
+CONTENT_DOWN = ("refused: the AV board answers on port 37531 but its content port 37532 does not ({}), so the docs "
+                "and tickets it opens will not load; restart AV on pi-400: `AV_PORT=37530 av server stop`, then `av board` there")
+
+
+def test_check_board_refuses_a_board_whose_content_port_is_down(monkeypatch):
+    # Nothing listens there: the tunnel's forward takes the connection and closes it with no answer.
+    closed = http.client.RemoteDisconnected("Remote end closed connection without response")
+    assert checked(monkeypatch, {PAGE: BOARD, SCRIPT: b"", BRIDGE: closed})[-1] == CONTENT_DOWN.format(closed)
 
 
 def test_the_boards_page_carries_the_mark_the_check_reads():

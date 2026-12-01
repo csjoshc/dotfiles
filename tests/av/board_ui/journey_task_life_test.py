@@ -226,8 +226,9 @@ def _in_feed(page, drawer: str, kind: str, text: str) -> None:
 
 
 def _waits_on(label: str, needed: dict) -> bool:
-    """Whether a label says the task waits on `needed`, named by its id, with its repo's prefix or without."""
-    return label in (f"Waiting on {needed['id']}", f"Waiting on {needed['id'].removeprefix(needed['repo'] + '-')}")
+    """Whether a label says the task waits on `needed`, named by its short id: a blocker of the task's
+    own repo drops the repo's prefix."""
+    return label == f"Waiting on {needed['id'].removeprefix(needed['repo'] + '-')}"
 
 
 def _toasts(page) -> list[str]:
