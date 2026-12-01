@@ -208,14 +208,14 @@ PY
 # (a tmpfs on a 4 GiB host) and removed whole, so no toolchain or cache stays on the host.
 linux_gitleaks_source_install() (
   set -euo pipefail
-  local minimum=$1 repo=$2 tag=$3 cache=${XDG_CACHE_HOME:-$HOME/.cache} work
+  local minimum=$1 repo=$2 tag=$3 cache=${XDG_CACHE_HOME:-$HOME/.cache} work staged=
   local selected=()
   # Before the build, which takes minutes on such a host.
   linux_destination_free gitleaks || return
   mkdir -p "$cache" || return
   work=$(mktemp -d "$cache/gitleaks-build.XXXXXX") || return
   # Go's module cache is read-only.
-  trap 'chmod -R u+w -- "$work"; rm -rf -- "$work"' EXIT
+  trap '[[ -z $staged ]] || rm -f -- "$staged"; chmod -R u+w -- "$work"; rm -rf -- "$work"' EXIT
   linux_release_metadata "$repo" "$tag" "$work/release" || return
   linux_download 'https://go.dev/dl/?mode=json' "$work/downloads" || return
   python3 - "$work/release" "$work/downloads" "$LINUX_GO" > "$work/selected" <<'PY' || return
@@ -249,7 +249,13 @@ PY
   # Again: the build took minutes, and another run may have installed one meanwhile.
   linux_destination_free gitleaks || return
   mkdir -p "$HOME/.local/bin" || return
-  install -m 755 "$work/bin/gitleaks" "$HOME/.local/bin/gitleaks" || return
+  # Publish atomically so a command installed after the check cannot be overwritten.
+  staged=$(mktemp "$HOME/.local/bin/.gitleaks.XXXXXX") || return
+  install -m 755 "$work/bin/gitleaks" "$staged" || return
+  if ! ln -T -- "$staged" "$HOME/.local/bin/gitleaks"; then
+    linux_destination_free gitleaks
+    return 1
+  fi
 )
 
 linux_package_preflight() {

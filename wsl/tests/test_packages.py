@@ -543,6 +543,22 @@ chmod +x "$HOME/.local/bin/$name"
         self.assertIn("refusing to replace", result.stderr)
         self.assertEqual((self.home / ".local/bin/gitleaks").read_text(), "someone else's\n")
 
+    def test_source_build_preserves_a_command_created_during_install(self):
+        self.source_fixture()
+        result = self.run_module('''
+install() {
+    if [[ ${FUNCNAME[1]} == linux_gitleaks_source_install ]]; then
+        printf '%s\n' 'concurrent install' > "$HOME/.local/bin/gitleaks"
+    fi
+    command install "$@"
+}
+wsl_install_packages
+''', **self.cpu("pi"))
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("refusing to replace", result.stderr)
+        self.assertEqual((self.home / ".local/bin/gitleaks").read_text(), "concurrent install\n")
+        self.assertEqual(self.left_in_home(), [".local/bin/fd", ".local/bin/gitleaks"])
+
     def test_dry_run_names_the_source_build_and_writes_nothing(self):
         env = self.cpu("pi")
         (self.bin / "gitleaks").unlink()
