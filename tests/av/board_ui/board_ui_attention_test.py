@@ -5,7 +5,6 @@ The seeded board and the page come from this directory's conftest; agent-browser
 packages or the file skips."""
 
 import json
-import re
 import threading
 from datetime import timedelta
 from pathlib import Path
@@ -14,6 +13,27 @@ import board_seed
 from avlib import act, board, tracker, views
 from avlib.board import joined
 from avlib.routes import board_stream
+from board_ui_support import (
+    contrast as _contrast,
+)
+from board_ui_support import (
+    dispatch as _dispatch,
+)
+from board_ui_support import (
+    in_page as _in_page,
+)
+from board_ui_support import (
+    js as _js,
+)
+from board_ui_support import (
+    rgb as _rgb,
+)
+from board_ui_support import (
+    store_state as _state,
+)
+from board_ui_support import (
+    tasks as _tasks,
+)
 from browser_support import wait_for
 from fake_bd import is_read
 
@@ -22,23 +42,6 @@ CLAIMED = "Finish the claims audit"
 # What the sweep says a claim with no update is, and a tracker whose read fails.
 STALE = "Claimed, with no update for"
 UNREADABLE = "Its tracker could not be read"
-
-
-def _js(page, script: str):
-    return page("eval", script)["result"]
-
-
-def _in_page(page, element_id: str) -> bool:
-    return _js(page, f"document.getElementById({json.dumps(element_id)}) !== null")
-
-
-def _state(page, read: str):
-    """A value of the store's state, read through the hook the address asked for: `state` names it."""
-    return _js(page, f"((state) => {read})(window.__board.getState())")
-
-
-def _dispatch(page, action: dict) -> None:
-    _js(page, f"window.__board.dispatch({json.dumps(action)})")
 
 
 def _count(page) -> str | None:
@@ -68,11 +71,6 @@ def _open_panel(page) -> None:
     )
     # The seed's stale claims are more than a fold of decisions starts open with, but each has a fix
     # to press, so their fold starts open: nothing here opens it.
-
-
-def _tasks() -> list[dict]:
-    """Every task's view in board order, as the board's API answers it now."""
-    return views.snapshot(joined.gather())["tasks"]
 
 
 def _view_of(repo, bead: str) -> dict:
@@ -474,26 +472,6 @@ def test_a_denied_copy_says_so_and_keeps_the_command(seeded, board_at):
     )
     shown = _row(page, "old-closed", "row.querySelector('code')?.textContent ?? ''")
     assert shown.startswith("bd export ")  # the command stays there to select
-
-
-def _rgb(colour: str) -> tuple[int, int, int]:
-    """A computed style's `rgb(...)` as (r, g, b)."""
-    found = re.fullmatch(r"rgb\((\d+), (\d+), (\d+)\)", colour)
-    assert found is not None, colour
-    red, green, blue = found.groups()
-    return (int(red), int(green), int(blue))
-
-
-def _contrast(fg: tuple[int, int, int], bg: tuple[int, int, int]) -> float:
-    """The WCAG contrast ratio of two colours."""
-
-    def lum(rgb) -> float:
-        channels = [c / 255 for c in rgb]
-        channels = [c / 12.92 if c <= 0.04045 else ((c + 0.055) / 1.055) ** 2.4 for c in channels]
-        return 0.2126 * channels[0] + 0.7152 * channels[1] + 0.0722 * channels[2]
-
-    lighter, darker = sorted((lum(fg), lum(bg)), reverse=True)
-    return (lighter + 0.05) / (darker + 0.05)
 
 
 def test_the_finding_reads_and_wraps_at_a_phone_width(seeded, board_at):

@@ -14,8 +14,8 @@ import json
 from pathlib import Path
 
 import pytest
-from avlib import acp, board, registry, render
-from board_seed import build
+from avlib import board, registry, render
+from board_seed import build, close_all
 from board_support import _issue, _pull, _started, _tracked
 from opened import open_page
 from server_support import own_host, page
@@ -24,7 +24,7 @@ from server_support import own_host, page
 @pytest.fixture(autouse=True)
 def _end_agents():
     yield
-    acp.end_all(0.5)
+    close_all(0.5)
 
 
 def _the_board() -> str:

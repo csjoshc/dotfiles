@@ -11,9 +11,20 @@ import json
 from contextlib import contextmanager
 
 import pytest
-from avlib import acp, act, views
-from avlib.board import joined
+from avlib import acp, act
 from avlib.routes import board_stream
+from board_ui_support import (
+    attr_of as _attr,
+)
+from board_ui_support import (
+    in_page as _in_page,
+)
+from board_ui_support import (
+    js as _js,
+)
+from board_ui_support import (
+    tasks as _tasks,
+)
 from browser_support import wait_for
 
 # The page's own helpers, installed on the window: `avRatio(element)`, its text's contrast against
@@ -125,20 +136,8 @@ class _Checks:
         assert self.failed == [], "\n".join(self.failed)
 
 
-def _js(page, script: str):
-    return page("eval", script)["result"]
-
-
-def _in_page(page, element_id: str) -> bool:
-    return _js(page, f"document.getElementById({json.dumps(element_id)}) !== null")
-
-
-def _attr(page, element_id: str, name: str):
-    return _js(page, f"document.getElementById({json.dumps(element_id)})?.getAttribute({json.dumps(name)}) ?? null")
-
-
 def _view(bead: str) -> dict:
-    return next(view for view in views.snapshot(joined.gather())["tasks"] if view["id"] == bead)
+    return next(view for view in _tasks() if view["id"] == bead)
 
 
 def _views(seed) -> dict[str, dict]:

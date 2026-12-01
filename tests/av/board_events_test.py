@@ -20,7 +20,7 @@ from avlib import acp, act, board, core, deliver, registry, view_changes, views
 
 # link-ok: the module under test — this file is its unit
 from avlib.routes import board_stream
-from board_seed import build
+from board_seed import build, close_all
 from board_support import _opened
 from server_support import own_host
 
@@ -28,7 +28,7 @@ from server_support import own_host
 @pytest.fixture(autouse=True)
 def _end_agents():
     yield
-    acp.end_all(0.5)
+    close_all(0.5)
     acp.listen(None)
     board_stream._LAST.clear()
     deliver.SUBSCRIBERS.clear()

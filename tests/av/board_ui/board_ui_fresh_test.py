@@ -8,9 +8,11 @@ import json
 
 import board_seed
 import pytest
-from avlib import board, views
-from avlib.board import joined
+from avlib import board
 from avlib.routes import board_stream
+from board_ui_support import in_page as _in_page
+from board_ui_support import js as _js
+from board_ui_support import tasks as _tasks
 from browser_support import AGENT_BROWSER, wait_for
 
 # The refresh before any seed wraps it: a seed wraps the one it finds, and a second seed in a test would
@@ -18,19 +20,6 @@ from browser_support import AGENT_BROWSER, wait_for
 REFRESH = board.refresh
 
 pytestmark = [pytest.mark.e2e, pytest.mark.skipif(not AGENT_BROWSER, reason="missing: agent-browser")]
-
-
-def _js(page, script: str):
-    return page("eval", script)["result"]
-
-
-def _in_page(page, element_id: str) -> bool:
-    return _js(page, f"document.getElementById({json.dumps(element_id)}) !== null")
-
-
-def _tasks() -> list[dict]:
-    """Every task's view in board order, as the board's API answers it now."""
-    return views.snapshot(joined.gather())["tasks"]
 
 
 def _shown(page, tasks: list[dict]) -> list[str]:

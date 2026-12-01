@@ -9,6 +9,21 @@ import json
 
 from avlib import board, views
 from avlib.board import joined
+from board_ui_support import (
+    box as _box,
+)
+from board_ui_support import (
+    in_page as _in_page,
+)
+from board_ui_support import (
+    js as _js,
+)
+from board_ui_support import (
+    task_view as _view,
+)
+from board_ui_support import (
+    tasks as _views,
+)
 from browser_support import wait_for
 
 COLUMNS = ("col-todo", "col-working", "col-needs-you", "col-in-review", "col-done")
@@ -29,34 +44,6 @@ _CONTRAST = """((el) => {
   const [hi, lo] = [lum(getComputedStyle(el).color), lum(ground)].sort((a, b) => b - a);
   return (hi + 0.05) / (lo + 0.05);
 })"""
-
-
-def _js(page, script: str):
-    return page("eval", script)["result"]
-
-
-def _in_page(page, element_id: str) -> bool:
-    return _js(page, f"document.getElementById({json.dumps(element_id)}) !== null")
-
-
-def _box(page, selector: str) -> dict:
-    box = _js(
-        page,
-        f"(() => {{ const el = document.querySelector({json.dumps(selector)}); if (!el) return null;"
-        " const b = el.getBoundingClientRect();"
-        " return { left: b.left, right: b.right, top: b.top, bottom: b.bottom, width: b.width, height: b.height }; })()",
-    )
-    assert box is not None, f"{selector} is not drawn"
-    return box
-
-
-def _views() -> list[dict]:
-    return views.snapshot(joined.gather())["tasks"]
-
-
-def _view(seed, state: str, repo: int = 0) -> dict:
-    bead = seed.task(state, repo)
-    return next(view for view in _views() if view["id"] == bead)
 
 
 def _desktop(page) -> None:

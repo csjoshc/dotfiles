@@ -5,13 +5,32 @@ The seeded board and the page come from this directory's conftest; agent-browser
 packages or the file skips."""
 
 import json
-import re
 import threading
 
 import pytest
-from avlib import acp, board, views
-from avlib.board import joined
+from avlib import acp, board
 from avlib.routes import board_stream
+from board_ui_support import (
+    colour_of as _colour,
+)
+from board_ui_support import (
+    contrast as _contrast,
+)
+from board_ui_support import (
+    dispatch as _dispatch,
+)
+from board_ui_support import (
+    in_page as _in_page,
+)
+from board_ui_support import (
+    js as _js,
+)
+from board_ui_support import (
+    open_activity_drawer as _open,
+)
+from board_ui_support import (
+    task_view as _view,
+)
 from board_waits import settled
 from browser_support import wait_for
 
@@ -26,41 +45,9 @@ def _activity_feed():
     acp.listen(None)
 
 
-def _js(page, script: str):
-    return page("eval", script)["result"]
-
-
-def _in_page(page, element_id: str) -> bool:
-    return _js(page, f"document.getElementById({json.dumps(element_id)}) !== null")
-
-
-def _dispatch(page, action: dict) -> None:
-    _js(page, f"window.__board.dispatch({json.dumps(action)})")
-
-
-def _tasks() -> list[dict]:
-    """Every task's view in board order, as the board's API answers it now."""
-    return views.snapshot(joined.gather())["tasks"]
-
-
-def _view(seed, state: str) -> dict:
-    """The view of the seeded task in `state`."""
-    bead = seed.task(state)
-    return next(view for view in _tasks() if view["id"] == bead)
-
-
 def _refresh(repo) -> None:
     board.refresh(repo.project)
     board_stream.watched(repo.project)
-
-
-def _open(board_at, view: dict, part: str = "") -> tuple:
-    """Open the board with `view`'s drawer through the address, at `part` when named;
-    answers (page, the drawer's root id)."""
-    page, _ = board_at(f"task={view['uid']}" + (f"&part={part}" if part else ""))
-    root = f"drawer-{view['short']}"
-    wait_for(lambda: _in_page(page, f"{root}-activity"), f"{root} to open")
-    return page, root
 
 
 def _lines(page, root: str, kind: str = "") -> list[str]:
@@ -690,31 +677,6 @@ def test_a_key_code_229_sends_nothing(board_at, seeded):
     settled(page)
     assert len(fake.prompts()) == before
     assert page("get", "value", area)["value"] == "half composed"
-
-
-def _rgb(colour: str) -> tuple[int, int, int]:
-    """A computed style's `rgb(...)` as (r, g, b)."""
-    found = re.fullmatch(r"rgb\((\d+), (\d+), (\d+)\)", colour)
-    assert found is not None, colour
-    red, green, blue = found.groups()
-    return (int(red), int(green), int(blue))
-
-
-def _colour(page, script: str) -> tuple[int, int, int]:
-    """The `rgb(...)` the computed-style read answers, as (r, g, b)."""
-    return _rgb(str(_js(page, script)))
-
-
-def _contrast(fg: tuple[int, int, int], bg: tuple[int, int, int]) -> float:
-    """The WCAG contrast ratio of two colours."""
-
-    def lum(rgb) -> float:
-        channels = [c / 255 for c in rgb]
-        channels = [c / 12.92 if c <= 0.04045 else ((c + 0.055) / 1.055) ** 2.4 for c in channels]
-        return 0.2126 * channels[0] + 0.7152 * channels[1] + 0.0722 * channels[2]
-
-    lighter, darker = sorted((lum(fg), lum(bg)), reverse=True)
-    return (lighter + 0.05) / (darker + 0.05)
 
 
 def test_the_placeholder_reads_and_the_off_reason_is_tied(board_at, seeded):

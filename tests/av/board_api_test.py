@@ -10,8 +10,8 @@ ticket goes through cmark. A test that uses the seed ends its agents itself befo
 import json
 
 import pytest
-from avlib import acp, board, kinds, registry
-from board_seed import build
+from avlib import board, kinds, registry
+from board_seed import build, close_all
 from opened import open_page
 from server_support import own_host, page, refused
 
@@ -19,7 +19,7 @@ from server_support import own_host, page, refused
 @pytest.fixture(autouse=True)
 def _end_agents():
     yield
-    acp.end_all(0.5)
+    close_all(0.5)
 
 
 def _the_board() -> str:
