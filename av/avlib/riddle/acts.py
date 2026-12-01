@@ -74,11 +74,17 @@ def _found(blocks: anchor.Blocks, given: Any) -> anchor.Found | None:
     with the square of a run of `[` in the quote (`anchor._UNSHOWN`), and a body av takes can hold
     a million of them. A call's `prefix` is the text that stood before its quote: where the words
     stand more than once, it tells which place was called on (`anchor.find`). An answer has none.
+    It is capped before the search as the quote is: the search compares it at each place the quote
+    stands, so its time grows with the prefix's length. One of white space alone is none to
+    `thoughts` at any length, and is searched as one.
     """
     quote = given.get("quote") if isinstance(given, dict) else None
     if not isinstance(quote, str) or len(quote) > thoughts.LONGEST_QUOTE:
         return None
     lines, prefix = (value if isinstance(value, str) else "" for value in (given.get("lines"), given.get("prefix")))
+    prefix = prefix if prefix.strip() else ""
+    if len(prefix) > thoughts.LONGEST_PREFIX:
+        return None
     return anchor.find(blocks, quote, lines, prefix)
 
 
