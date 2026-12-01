@@ -53,7 +53,7 @@ describe("a Send of a turn that is full", () => {
     const filed = after(going, sent({ left: true }));
     assert.deepEqual([filed.drafts, filed.alert, filed.status], [[], "", `Sent 2. riddle answers at its next turn. ${LEFT}`]);
     const held = after(going, sent({ left: true, agentConnected: false }));
-    assert.deepEqual([held.alert, held.status], ["", `Filed 2. No agent has this note open; it is answered when one does. ${LEFT}`]);
+    assert.deepEqual([held.alert, held.status], ["", `Sent 2. They're answered when an agent opens this note. ${LEFT}`]);
     // An answer whose thoughts come late says so all the same.
     const late = after({ ...going, gen: 4 }, sent({ left: true }));
     assert.deepEqual([late.drafts, late.alert, late.status], [[], "", `Sent 2. riddle answers at its next turn. ${LEFT}`]);

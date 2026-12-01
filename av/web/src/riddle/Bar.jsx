@@ -15,6 +15,15 @@ import { FIELD, showPassage, usePage, useRiddle } from "./page.jsx";
 // av's words for the bar's own controls, which words.js does not hold.
 const MESSAGE = "Message";
 const ADD = "Add";
+const ADD_SAYS = "Add to drafts: keep this message, and Send sends every draft at once";
+// The field with nothing typed, naming what a message is about, and the words of the chip that
+// says the same: it reads as a choice the owner makes, though it is made in the note or on a card
+// and not in the bar.
+const PLACEHOLDER = "Ask about the note, or select a passage first";
+const PLACEHOLDER_PASSAGE = "Ask about the passage";
+// A reply's field names the thought the way the chip does.
+const PLACEHOLDER_THOUGHT = (id) => `Reply to thought ${id}`;
+const CHIP_SAYS = "What your message is about. Select words in the note, or press Reply on a card, to change it.";
 const DRAFTS = "Drafts";
 const WHOLE_NOTE = "Back to the whole note";
 const REMOVE = "Remove draft";
@@ -266,7 +275,7 @@ export function Bar() {
   return (
     <div className="rd-bar">
       <div className="rd-bar-row">
-        <div className="rd-bar-chip">
+        <div className="rd-bar-chip" title={CHIP_SAYS}>
           <span id={ABOUT} className="rd-bar-about">{words.targetOf(state.target, state.thoughts)}</span>
           {state.target.kind !== "note" && (
             <button
@@ -289,6 +298,13 @@ export function Bar() {
           aria-label={MESSAGE}
           aria-describedby={ABOUT}
           rows={1}
+          placeholder={
+            state.target.kind === "thought"
+              ? PLACEHOLDER_THOUGHT(state.target.id)
+              : state.target.kind === "passage"
+                ? PLACEHOLDER_PASSAGE
+                : PLACEHOLDER
+          }
           defaultValue={keptText}
           onKeyDown={keyed}
           onBlur={() => {
@@ -298,6 +314,7 @@ export function Bar() {
         <button
           type="button"
           className="av-button rd-bar-add"
+          title={ADD_SAYS}
           onClick={() => {
             add();
             toField();
