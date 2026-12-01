@@ -13,7 +13,7 @@ from rounds_support import World
 @pytest.fixture()
 def world(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> World:
     made = World(tmp_path)
-    # Looked at through the functions the board itself calls: _bd for the tracker, _gh for the pulls.
+    # Looked at through the functions the board itself calls: tracker.read for the tracker, _gh for the pulls.
     answer_reads(monkeypatch, lambda project, *args: made.bd.answer(project, *args))
     monkeypatch.setattr(pulls, "_gh", lambda project: made.listed(project))
     monkeypatch.setattr(pulls, "KEEP", 0.0)  # a walk changes the pulls between two looks
@@ -42,6 +42,6 @@ def host(world: World, monkeypatch: pytest.MonkeyPatch):
 
     made = Host(world.bd, world.root)
     made.install(monkeypatch)
-    # contract: av/avlib/act/press.py, _bd(project, argv) -> (exit status, what bd printed).
+    # contract: av/avlib/tracker.py, run(project, argv) -> (exit status, what bd printed).
     answer_writes(monkeypatch, lambda project, argv: (world.bd.run(argv), ""))
     return made
