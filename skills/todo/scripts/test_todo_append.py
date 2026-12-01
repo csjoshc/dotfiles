@@ -9,6 +9,7 @@ repository through main and is marked slow.
 import importlib
 import json
 import os
+import re
 import subprocess
 import sys
 from datetime import datetime
@@ -114,6 +115,14 @@ def root(tmp_path):
     return root
 
 
+@pytest.fixture(autouse=True)
+def write_state(request, monkeypatch):
+    """The drive-wide write check answered as a healthy drive, for every test on the hand-built drive."""
+    if "root" in request.fixturenames:
+        return hand_built.write_states(monkeypatch, request.getfixturevalue("root"))
+    return None
+
+
 @pytest.fixture
 def gathered(root, monkeypatch):
     """gather() replaced by the hand-built drive, the time fixed, and the bead settle recorded."""
@@ -132,6 +141,53 @@ def test_append_refuses_an_original_ticket_of_the_plan(root, gathered):
     with pytest.raises(todo.TodoError, match="already a ticket"):
         appended(root, ticket(root, "b"))
     assert snapshot(root) == before
+
+
+@pytest.mark.pure
+@pytest.mark.parametrize(("state", "refusal"), [
+    ("inside-worker", "caller is inside recorded worker"),
+    ("agent-local-tracked", ".agent-local/ must be ignored"),
+    ("baseline-unfinished", "missing finished Baseline-Log"),
+])
+def test_append_refuses_where_dispatch_would_not_write(root, gathered, write_state, state, refusal):
+    """append runs the drive-wide write checks dispatch runs before its first write."""
+    edit(ticket(root, "a"), "Stage: NEW", 'Stage: "BUILD"\nWorktree: "' + str(hand_built.worker_path(root)) + '"')
+    path = new_ticket(root)
+    write_state(state)
+    before = snapshot(root)
+    with pytest.raises(todo.TodoError, match=re.escape(refusal)):
+        appended(root, path)
+    assert snapshot(root) == before and gathered == []
+
+
+@pytest.mark.pure
+def test_append_refuses_a_drive_that_stops_being_writable_before_it_writes(root, gathered, monkeypatch):
+    """The gather that confirms the plan is checked again, as dispatch checks its fresh gather."""
+    path = new_ticket(root)
+    looks = iter(["healthy", "baseline-unfinished"])
+    monkeypatch.setattr(todo, "observe_write", lambda facts: hand_built.write_seen(next(looks), root))
+    before = snapshot(root)
+    with pytest.raises(todo.TodoError, match=re.escape("missing finished Baseline-Log")):
+        appended(root, path)
+    assert snapshot(root) == before and gathered == []
+
+
+@pytest.mark.pure
+def test_append_refuses_a_plan_whose_feature_worktree_is_gone(root, gathered, monkeypatch):
+    """The work append adds would need the feature worktree, so a missing one refuses it, as it
+    refuses dispatch; cancel takes such a plan (test_todo_cancel.py)."""
+    broken = hand_built.feature_state("directory-gone", root)
+
+    def gone(dag):
+        header, entries = todo.parse_dag((root / hand_built.DAG).read_text())
+        return todo.drive_facts(root / hand_built.DAG, header, entries, broken.worktrees, broken.seen)
+
+    monkeypatch.setattr(todo, "gather", gone)
+    path = new_ticket(root)
+    before = snapshot(root)
+    with pytest.raises(todo.TodoError, match="is not a linked worktree"):
+        appended(root, path)
+    assert snapshot(root) == before and gathered == []
 
 
 @pytest.mark.pure
