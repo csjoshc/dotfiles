@@ -48,8 +48,9 @@ MERGE_TIMEOUT = 60  # seconds gh is given to merge
 def _tracked(project: Path, bead: Any) -> tuple[int, dict]:
     """(the number of the pull request `bead` tracks, the bead's row), found as the board finds it
     (board.tracked_pulls): the one its ref names, else the one whose head branch is its run's branch. Only
-    a bead with no ref asks gh's list. Raises Refused for a bead that is not, whole, an id the tracker
-    holds, and for one with neither a ref naming a pull request nor a pull on its run's branch."""
+    a bead with no ref asks gh's list. Raises Refused when the tracker cannot be read, for a bead that is
+    not, whole, an id the tracker holds, and for one with neither a ref naming a pull request nor a pull on
+    its run's branch."""
     held = beads(project)
     if not isinstance(bead, str) or bead not in held:
         raise Refused("the project's tracker holds no such bead")
