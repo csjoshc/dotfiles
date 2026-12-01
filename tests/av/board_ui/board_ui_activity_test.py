@@ -9,7 +9,7 @@ import re
 import threading
 
 import pytest
-from avlib import acp, views
+from avlib import acp, board, views
 from avlib.board import joined, stream
 from board_waits import settled
 from browser_support import wait_for
@@ -46,6 +46,11 @@ def _view(seed, state: str) -> dict:
     """The view of the seeded task in `state`."""
     bead = seed.task(state)
     return next(view for view in _tasks() if view["id"] == bead)
+
+
+def _refresh(repo) -> None:
+    board.refresh(repo.project)
+    stream.watched(repo.project)
 
 
 def _open(board_at, view: dict, part: str = "") -> tuple:
@@ -508,21 +513,15 @@ def test_a_refused_reply_keeps_the_text(board_at, seeded):
     assert page("get", "value", area)["value"] == text
 
 
-def test_reply_is_disabled_where_the_state_offers_none(board_at, seeded):
+def test_reply_is_one_line_where_the_state_offers_none(board_at, seeded):
+    """A task whose state takes no reply draws no box: one line in its place says why."""
     seed = seeded()
     done = _view(seed, "done")
     assert not any(action["verb"] == "reply" for action in done["actions"])
     page, root = _open(board_at, done)
-    wait_for(
-        lambda: _js(page, f"document.querySelector('#{root}-reply .reply-text')?.readOnly === true"),
-        "the reply box to be off",
-    )
-    assert _js(page, f"document.querySelector('#{root}-reply .reply-text').getAttribute('aria-disabled')") == "true"
-    assert _js(page, f"document.querySelector('#{root}-reply .reply-send').disabled") is True
-
-    page("hover", f"#{root}-reply .reply-off-area")
-    tip = wait_for(lambda: _js(page, "document.querySelector('.tool-tip')?.textContent"), "the reason's tip")
-    assert "Done" in tip and "reply" in tip.lower()
+    said = wait_for(lambda: _js(page, f"document.querySelector('#{root}-reply .reply-none')?.textContent"), "the line")
+    assert "Done" in said and "reply" in said.lower()
+    assert _js(page, f"document.querySelectorAll('#{root}-reply textarea, #{root}-reply button').length") == 0
 
 
 def test_opening_at_reply_focuses_the_box(board_at, seeded):
@@ -726,9 +725,12 @@ def test_the_placeholder_reads_and_the_off_reason_is_tied(board_at, seeded):
             low.append(f"{theme} {_contrast(ink, ground):.2f}")
     assert low == [], low
 
-    done = _view(seed, "done")
-    _dispatch(page, {"type": "openDrawer", "uid": done["uid"]})
-    root = f"drawer-{done['short']}"
+    # A box that cannot send says why in words tied to it: one that held a draft when its task
+    # stopped taking replies.
+    _fill_reply(page, root, "one more thing")
+    bead = working["id"]
+    assert seed.repos[0].tracker.bd.run(["bd", "close", bead, "--reason", "landed elsewhere"]) == 0
+    _refresh(seed.repos[0])
     wait_for(
         lambda: _js(page, f"document.querySelector('#{root}-reply .reply-text')?.readOnly === true"),
         "the box to be off",

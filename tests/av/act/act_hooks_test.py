@@ -144,7 +144,7 @@ def test_a_merge_tells_the_ended_listeners_after_the_fast_forward(tracker: Track
     # The clean-up removed the worktree, and the fast-forward asked its first question, which finds no checkout here.
     assert told == [(tracker.project, bead, "merge", "", {}, ["git", "worktree", "list", "--porcelain"])]
     assert answer.done and answer.said.startswith("Merged pull request #7. Its agent was stopped. ")
-    assert answer.said.endswith("primary checkout: fatal: not a git repository. The listener heard the merge.")
+    assert answer.said.endswith("primary checkout: not a git repository. The listener heard the merge.")
 
 
 @pytest.mark.parametrize(

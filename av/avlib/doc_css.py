@@ -42,6 +42,10 @@ DOC_CSS = """/* Doc rules: sizes and spacing as in GitHub's rendered markdown, c
 .av-doc th, .av-doc td { border: 1px solid var(--s1); padding: 6px 13px; }
 .av-doc th { font-weight: 600; }
 .av-doc tr:nth-child(2n) { background: var(--bg2); }
-.av-doc a { color: var(--accent); }
+/* Blue is a link, with a line under it for whoever cannot tell the hue; a heading is told by weight alone. */
+.av-doc a { color: var(--link); text-decoration-line: underline; text-underline-offset: .2em; }
+/* Front matter folds under a small disclosure (render.py), ringed like the shell's controls on focus. */
+.av-front > summary { font-size: var(--type-small); color: var(--quiet-ink); cursor: pointer; margin-bottom: 16px; }
+.av-front > summary:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 .av-doc .footnotes { font-size: 12px; border-top: 1px solid var(--s1); }
 .av-doc .footnotes ol { padding-left: 16px; }"""

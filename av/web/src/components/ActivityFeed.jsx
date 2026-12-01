@@ -47,6 +47,19 @@ function ToolLine({ entry }) {
   );
 }
 
+/** The brief the agent was started with: one line until a press shows it whole. */
+function BriefLine({ entry, id }) {
+  const [open, setOpen] = useState(false);
+  return (
+    <span className="feed-text feed-brief">
+      <button type="button" id={id} className="feed-brief-toggle" aria-expanded={open} onClick={() => setOpen(!open)}>
+        {open ? "Brief sent · hide" : "Brief sent · show"}
+      </button>
+      {open && <span className="feed-brief-text">{entry.text}</span>}
+    </span>
+  );
+}
+
 export function ActivityFeed({ state, task }) {
   const box = useRef(null);
   const stick = useRef(true); // the feed holds the bottom until the owner scrolls away from it
@@ -59,6 +72,10 @@ export function ActivityFeed({ state, task }) {
   const entries = [
     ...new Map([...detail, ...(state.activity[task.uid] ?? [])].map((entry) => [entry.id, entry])).values(),
   ];
+
+  // What the agent started with: the feed's first entry, the owner's, when it runs over more than
+  // a line. A reply is short, and comes after it.
+  const brief = entries[0]?.kind === "you" && String(entries[0].text ?? "").includes("\n") ? entries[0] : null;
 
   // Another task's feed holds its bottom again until the owner leaves it.
   useEffect(() => {
@@ -103,7 +120,13 @@ export function ActivityFeed({ state, task }) {
               {when(entry.at)}
             </time>
             <span className="feed-who">{entry.who === "reviewer" ? "Reviewer" : entry.kind === "you" ? "you" : "agent"}</span>
-            {entry.kind === "tool" ? <ToolLine entry={entry} /> : <span className="feed-text">{entry.text}</span>}
+            {entry.kind === "tool" ? (
+              <ToolLine entry={entry} />
+            ) : entry === brief ? (
+              <BriefLine entry={entry} id={`drawer-${task.short}-brief`} />
+            ) : (
+              <span className="feed-text">{entry.text}</span>
+            )}
           </li>
         ))}
       </ol>
