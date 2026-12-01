@@ -1,0 +1,11 @@
+[Unit]
+Description=Check the tailnet every minute
+
+[Timer]
+# Tailscale gets a few minutes to connect after boot before the first check.
+OnBootSec=3min
+OnUnitActiveSec=1min
+AccuracySec=10s
+
+[Install]
+WantedBy=timers.target
