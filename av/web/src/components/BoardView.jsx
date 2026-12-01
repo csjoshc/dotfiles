@@ -126,14 +126,8 @@ export function BoardView({ state, dispatch, tasks, now }) {
   const headless = grouped && rows.length === 1 && rows[0].key === NONE;
 
   return (
-    <div
-      className={`board-canvas${grouped ? "" : " flat"}${relating ? " selecting" : ""}`}
-      ref={canvas}
-      onKeyDown={(event) => {
-        // Esc removes the selection, as Clear does; the drawer stays open.
-        if (event.key === "Escape" && selected) dispatch(select(null));
-      }}
-    >
+    // Esc clears the selection through useKeys (keys.js), which first leaves a field, a dialog or the drawer.
+    <div className={`board-canvas${grouped ? "" : " flat"}${relating ? " selecting" : ""}`} ref={canvas}>
       {unread.length > 0 && (
         <div id="board-unread" className="board-unread" role="alert">
           {unread.map(({ key, name, error }) => (
