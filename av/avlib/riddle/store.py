@@ -10,7 +10,6 @@ import fcntl
 import hashlib
 import json
 import os
-import tempfile
 import threading
 import unicodedata
 from collections.abc import Callable, Iterator
@@ -18,6 +17,7 @@ from contextlib import contextmanager
 from pathlib import Path
 from typing import Any
 
+from avlib import atomic
 from avlib.riddle import checks
 
 # One lock a thoughts file, by what a volume takes for one file, not by how its path is spelled:
@@ -74,6 +74,9 @@ class _Folder:
 
 
 _FOLDERS: dict[tuple[int, int], _Folder] = {}
+
+# The note whose `change` this thread is running, if any: a write from inside one is refused (`write`).
+_CHANGING = threading.local()
 
 
 @contextmanager
@@ -144,14 +147,18 @@ def write(note: Path, change: Callable[[Any], Any], rev: str | None = None) -> t
     written: stored, it would be a file the next read refuses.
 
     The note's lock and its folder's are held from the read to the write, so `change` must not
-    write any note through this module. A concurrent process can hold the folder the nested
-    write needs while it waits for this folder.
+    write any note through this module: a concurrent process can hold the folder the nested
+    write needs while it waits for this folder. A write from inside a `change` on its thread
+    raises RuntimeError before it takes a lock, and the outer write then fails the same way.
 
     A write that puts a file in place leaves it its owner's alone to read and write (0600),
     whatever mode a file of that name had. One that changes nothing writes nothing, and the file
     keeps its mode.
     """
     file = path(note)
+    changing = getattr(_CHANGING, "file", None)
+    if changing is not None:
+        raise RuntimeError(f"the change for {changing.name} wrote {file.name}: a change must not write a note")
     # The folder's lock inside the note's: a write that waits for a thread of its own process
     # holds nothing another process waits for.
     lock, folder = _locks(file)
@@ -159,21 +166,16 @@ def write(note: Path, change: Callable[[Any], Any], rev: str | None = None) -> t
         stored, at = read(note)
         if rev is not None and rev != at:
             raise checks.Refused("the thoughts changed since the page read them", checks.STALE)
-        answer = change(stored)
+        _CHANGING.file = file
+        try:
+            answer = change(stored)
+        finally:
+            _CHANGING.file = None
         if answer is None:
             raise TypeError("a change must answer what to store, and None says there is no file")
         new = (json.dumps(answer, indent=1, ensure_ascii=False, allow_nan=False) + "\n").encode()
         now = hashlib.sha256(new).hexdigest()
         # The bytes decide, not `answer == stored`: a change may edit what it was handed.
         if now != at:
-            # A reader sees the old file or the new one. The part is a dot-file: av neither
-            # serves nor watches one, so no page sees it.
-            fd, part = tempfile.mkstemp(prefix=".riddle-", dir=file.parent)
-            try:
-                os.fchmod(fd, 0o600)
-                with os.fdopen(fd, "wb") as stream:
-                    stream.write(new)
-                os.replace(part, file)
-            finally:
-                Path(part).unlink(missing_ok=True)
+            atomic.write(file, new)
         return answer, now
