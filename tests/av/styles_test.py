@@ -36,7 +36,6 @@ SOURCES = ("av/avlib/**/*.py", "av/client/**/*", "av/web/src/**/*")
 ALLOWED = {
     ("av/avlib/pages.py", "rgba(0,0,0,.22)"): "the comment box's shadow: black at an alpha, which no role of the palette is",
     ("av/web/src/components/FilterBar.css", "--anchor-width"): "the component library sets the variable at run time",
-    ("av/web/src/components/BoardView.css", "--anchor-width"): "the component library sets the variable at run time",
     # Read with today's palette as the fallback until the shell's palette declares the alert tokens.
     ("av/web/src/components/Toasts.css", "--error"): "the palette's alert token, read with --err as its fallback",
     ("av/web/src/components/Toasts.css", "--error-tint"): "the palette's alert tint, read with --bg-raised as its fallback",
