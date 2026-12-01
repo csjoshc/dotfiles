@@ -11,6 +11,7 @@ modules it imports only common and board_repos.
 from __future__ import annotations
 
 import json
+import urllib.parse
 from pathlib import Path
 
 import runtime
@@ -78,12 +79,15 @@ def shell(handler: _Handler, signed: str, row: str) -> bool:
     if entry is None:
         handler._reject(503, "The board's client is not built: run dt up av-runtime")
         return True
+    # `av board --no-chat` asks for the page without its panel, as a doc's or framed page's shell reads it.
+    query = urllib.parse.parse_qs(urllib.parse.urlparse(handler.path).query)
+    chat = query.get("chat", ["on"])[0] != "off"
     handler.send_response(200)
     handler.send_header("Content-Type", "text/html; charset=utf-8")
     handler.send_header("Content-Security-Policy", CSP)
     handler.send_header("Referrer-Policy", "same-origin")
     handler.end_headers()
-    handler.wfile.write(pages.board_page(signed, theme(), entry).encode())
+    handler.wfile.write(pages.board_page(signed, theme(), entry, chat).encode())
     return True
 
 
