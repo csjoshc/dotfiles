@@ -30,7 +30,7 @@ def repo(tracker: Tracker, monkeypatch: pytest.MonkeyPatch) -> Repo:
     monkeypatch.setattr(pulls, "_view", made.view)
     # contract: av/avlib/pulls.py, _gh(project) -> str | None: what `gh pr list` printed.
     monkeypatch.setattr(pulls, "_gh", made.gh_list)
-    # contract: av/avlib/act/press.py, _run(project, argv, timeout) -> (exit status, what the call printed).
+    # contract: av/avlib/act/press.py, call(project, argv, timeout) -> (exit status, what the call printed).
     monkeypatch.setattr(act.press, "call", made.run)
     return made
 
