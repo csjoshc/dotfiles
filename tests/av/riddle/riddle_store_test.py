@@ -99,6 +99,29 @@ def test_a_change_must_answer_something_to_store(tmp_path):
     assert [found.name for found in tmp_path.iterdir()] == ["plan.md.riddle.json"]
 
 
+def test_a_change_that_writes_a_note_is_refused(tmp_path):
+    # From inside `change` the write holds its note's lock and its folder's flock: a nested write
+    # could wait on a process that waits on this one, so it is refused, and nothing is written.
+    elsewhere = tmp_path / "other"
+    elsewhere.mkdir()
+    note = tmp_path / "plan.md"
+    for nested in (note, tmp_path / "todo.md", elsewhere / "plan.md"):
+
+        def change(stored, nested=nested):
+            store.write(nested, lambda stored: {"nested": True})
+            return {"outer": True}
+
+        with pytest.raises(RuntimeError, match="must not write a note"):
+            store.write(note, change)
+        assert sorted(found.name for found in tmp_path.iterdir()) == ["other"]
+        assert list(elsewhere.iterdir()) == []
+
+    # The refusal is of a write inside a change: the next write, and one under the note's lock, are taken.
+    assert store.write(note, lambda stored: {"count": 1})[0] == {"count": 1}
+    with store.note_lock(note):
+        assert store.write(note, lambda stored: {"count": 2})[0] == {"count": 2}
+
+
 def test_failed_replace_leaves_only_the_previous_revision(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     note = tmp_path / "plan.md"
     previous = store.write(note, lambda _: {"count": 1})
