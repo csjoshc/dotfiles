@@ -45,7 +45,8 @@ const RULES = {
   "parent-done": "all children closed, task still open",
 };
 
-// A folded row of up to this many findings starts open, its fixes at hand; more start closed.
+// A folded row of up to this many findings starts open; more start closed when none of them has a
+// command to press (a fold with one starts open, its fixes at hand).
 const OPEN_UP_TO = 3;
 
 // A path in a finding's sentence: names joined by slashes, ending at a name, not at the comma after.
@@ -293,7 +294,14 @@ export function Attention({ state, dispatch }) {
                       const decides = findings.every((finding) => !finding.command);
                       return (
                         <li key={rule} className="attention-fold">
-                          <details className="attention-group" data-rule={rule} open={findings.length <= OPEN_UP_TO}>
+                          {/* Closed only when it is all decisions and many: a fold with a command
+                              to press starts open, so no Reclaim or Finish hides behind it. */}
+                          <details
+                            className="attention-group"
+                            data-rule={rule}
+                            data-decides={decides ? "" : undefined}
+                            open={!decides || findings.length <= OPEN_UP_TO}
+                          >
                             <summary className="attention-summary">
                               {`${findings.length} tasks: ${RULES[rule] ?? rule}`}
                               {decides && " — Needs a decision"}

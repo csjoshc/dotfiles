@@ -104,8 +104,9 @@
 .attention-group > .attention-list {
   padding-left: var(--space-3);
 }
-/* The folded row already says the rule needs a decision; its rows need not say it again. */
-.attention-group .attention-decision {
+/* A fold of decisions only already says so in its summary; its rows need not say it again. In a
+   mixed fold a row without a command keeps its own word. */
+.attention-group[data-decides] .attention-decision {
   display: none;
 }
 
