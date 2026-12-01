@@ -31,7 +31,9 @@ export function layout(tasks) {
   return {
     nodes: nodes.sort((a, b) => a.layer - b.layer || a.row - b.row),
     edges,
-    layers: inLayer.size,
+    // The server's layers count the tasks a filter hides, so a shown layer can stand empty: the
+    // canvas reaches the highest one, as GraphView places a node by its layer's number.
+    layers: nodes.length ? Math.max(...nodes.map((node) => node.layer)) + 1 : 0,
     rows: Math.max(0, ...[...inLayer.values()].map((list) => list.length)),
   };
 }
