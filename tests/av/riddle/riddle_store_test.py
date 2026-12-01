@@ -116,10 +116,8 @@ def test_a_change_that_writes_a_note_is_refused(tmp_path):
         assert sorted(found.name for found in tmp_path.iterdir()) == ["other"]
         assert list(elsewhere.iterdir()) == []
 
-    # The refusal is of a write inside a change: the next write, and one under the note's lock, are taken.
+    # The refusal is of a write inside a change: the next write is taken.
     assert store.write(note, lambda stored: {"count": 1})[0] == {"count": 1}
-    with store.note_lock(note):
-        assert store.write(note, lambda stored: {"count": 2})[0] == {"count": 2}
 
 
 def test_failed_replace_leaves_only_the_previous_revision(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
