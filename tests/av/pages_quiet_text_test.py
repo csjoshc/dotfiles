@@ -59,7 +59,8 @@ def unmarked(css: str) -> list[str]:
         for selector, body in quiet_rules(css)
         if not (
             re.search(r"font-weight:\s*var\(--quiet-weight\)", body)
-            and re.search(r"font-size:\s*calc\([^;]*\*\s*var\(--quiet-scale\)\s*\)", body)
+            # The scaled size may stand under a floor (`max(12px, calc(...))`): no text goes under 12px.
+            and re.search(r"font-size:\s*(?:max\(12px,\s*)?calc\([^;]*\*\s*var\(--quiet-scale\)\s*\)", body)
         )
     ]
 

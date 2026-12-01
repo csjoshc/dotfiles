@@ -5,8 +5,9 @@ import { needsYou } from "../../state/selectors.js";
 import { setFilter, setQuery } from "../../state/store.js";
 import { Tool } from "../Tool.jsx";
 
-// A bell.
-const ICON = "M4 11V7a4 4 0 0 1 8 0v4l1 1.5H3zM6.5 14a1.5 1.5 0 0 0 3 0";
+// A person: tasks that wait on you. Attention, beside it, is a warning triangle: what is wrong in the
+// trackers, which is no task's state.
+const ICON = "M8 2.5a2.5 2.5 0 1 0 0 5 2.5 2.5 0 0 0 0-5zM3 13.5a5 5 0 0 1 10 0";
 
 export function NeedsYouTool({ state, dispatch }) {
   const count = needsYou(state.tasks);
@@ -23,7 +24,7 @@ export function NeedsYouTool({ state, dispatch }) {
         id="header-needs-you"
         icon={ICON}
         label="Needs you"
-        tip="Show the tasks that wait on you"
+        tip="Show the tasks that wait on your answer or approval. Attention, beside it, is about the trackers, not tasks"
         count={count || undefined}
         onPress={press}
       />

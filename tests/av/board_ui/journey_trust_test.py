@@ -297,7 +297,7 @@ def test_looking_runs_nothing(board_at, seeded, posts, gh):
     _dialog_closes(page, f"{drawer}-action-merge", "confirm-merge", "confirm-merge-keep")
     _dialog_closes(page, f"{drawer}-action-cancel", "confirm-cancel", "confirm-cancel-keep")
     _dialog_closes(page, "header-new-task", "new-task-dialog", "new-task-cancel")
-    page("click", "#header-help")
+    page("click", "#av-help")
     wait_for(lambda: _in_page(page, "help-overlay"), "the help")
     page("press", "Escape")
     wait_for(lambda: not _in_page(page, "help-overlay"), "the help to close")

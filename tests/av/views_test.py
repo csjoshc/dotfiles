@@ -250,7 +250,7 @@ def test_a_waiting_label_names_a_blocker_of_its_own_repo_by_its_short_id():
     task = next(i for i in data["issues"] if i["id"] == "dotfiles-900")
     view = views.task_view(task, data, "dotfiles")
     assert view["state"] == "waiting"
-    assert view["label"] == view["line"] == "Waiting on 839.6, other-12"
+    assert view["label"] == view["line"] == "Waiting on 839.6 +1"
 
 
 def test_a_blocker_of_a_repo_whose_prefix_starts_with_the_tasks_keeps_its_full_id():
@@ -262,7 +262,7 @@ def test_a_blocker_of_a_repo_whose_prefix_starts_with_the_tasks_keeps_its_full_i
         ]
     )
     task = next(i for i in data["issues"] if i["id"] == "dot-5")
-    assert views.task_view(task, data, "dot")["label"] == "Waiting on 7, dot-files-3"
+    assert views.task_view(task, data, "dot")["label"] == "Waiting on dot-7 +1"
 
 
 def test_a_hyphenated_prefix_gives_the_card_and_the_waiting_label_the_same_short_id():

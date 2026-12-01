@@ -19,7 +19,7 @@ ALWAYS = (
     "view-switch-list",
     "view-switch-graph",
     "header-new-task",
-    "header-help",
+    "av-help",
     "header-needs-you",
     "header-notify",
     "header-attention",
@@ -148,15 +148,15 @@ def test_the_frame_draws_every_id_a_feature_test_presses(board_at):
 
     # The five overlay roots, each opened from the id that owns it.
     opens("header-new-task", OVERLAYS["new-task"])
-    opens("header-help", OVERLAYS["help"])
+    opens("av-help", OVERLAYS["help"])
     opens("header-attention", OVERLAYS["attention"])
     opens(f"{_open_drawer(board_at, page, working)}-action-cancel", OVERLAYS["cancel"])
     opens(f"{_open_drawer(board_at, page, review)}-action-merge", OVERLAYS["merge"])
 
     # A tool's tip is drawn when the tool is pointed at; and nothing the frame drew, from the load
     # to here, broke the page's policy.
-    page("hover", "#header-help")
-    tip = "document.querySelector('.tool-tip')?.textContent === document.getElementById('header-help').ariaDescription"
+    page("hover", "#header-needs-you")
+    tip = "document.querySelector('.tool-tip')?.textContent === document.getElementById('header-needs-you').ariaDescription"
     wait_for(lambda: _js(page, tip), "the tool's tip")
     assert json.loads(_js(page, CSP_REPORTS)) == []
 

@@ -41,7 +41,8 @@ ALLOWED = {
 # that writes the shell's stylesheet and the doc rules it writes into it (doc_css), the scripts its page loads
 # and the web features it mounts. Any other module of av/avlib writes a page of its own (the diff page), which
 # carries the palette alone.
-SHELL = ("av/avlib/pages.py", "av/avlib/doc_css.py", "av/client/", "av/web/src/")
+# The shell's own stylesheet is pages.py's, with the header's and the help's rules it takes from page_header.py.
+SHELL = ("av/avlib/pages.py", "av/avlib/page_header.py", "av/avlib/doc_css.py", "av/client/", "av/web/src/")
 # A script of the client that runs in another page than the shell's, with which: no scale reaches it either.
 FRAMED = {
     "av/client/bridge.js": "it runs in the page a frame holds, which reads no stylesheet of the shell",

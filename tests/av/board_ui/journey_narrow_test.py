@@ -239,7 +239,7 @@ def test_dialogs_fit_at_375(board_at):
     page("click", "#new-task-cancel")
     wait_for(lambda: not _in_page(page, "new-task-dialog"), "the dialog to close")
 
-    page("click", "#header-help")
+    page("click", "#av-help")
     overlay = wait_for(
         lambda: _box(page, "#help-overlay") or _box(page, ".help-overlay"),
         "the help overlay",
@@ -300,8 +300,8 @@ def test_page_zoom_at_200_keeps_everything_reachable(board_at):
     page("set", "viewport", "640", "812")
     _loaded(page, _tasks())
     assert not _page_scrolls_sideways(page)
-    for control in ("header-new-task", "header-needs-you", "header-attention", "header-help",
-                    "zoom-out", "zoom-in", "header-theme", "filter-input", "filter-repo"):
+    for control in ("header-new-task", "header-needs-you", "header-attention", "av-help",
+                    "zoom-out", "zoom-in", "av-theme", "filter-input", "filter-repo"):
         assert _there(page, control), control
     ready = _view(seed, "ready")
     drawer = _open(page, ready["short"])
@@ -355,7 +355,7 @@ def test_the_panel_can_be_folded_again_at_375(board_at):
     # shows a fold control the window still holds.
     toggle = _js(
         page,
-        "(() => { const el = document.querySelector('#panel-toggle, .panel-toggle, [id*=\"panel\"] button');"
+        "(() => { const el = document.querySelector('#av-fold');"
         " return el ? el.id || el.className : null; })()",
     )
     assert toggle is None or _there(page, toggle), "the panel's toggle in view"
