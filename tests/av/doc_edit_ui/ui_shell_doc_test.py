@@ -3,8 +3,17 @@ the left, the cluster on the right as on every page, the text size that reaches 
 panel under the header. The doc, the server and the page come from this directory's conftest;
 agent-browser or the runtime's packages missing skips the file."""
 
+import shutil
+
+import pytest
 from browser_support import wait_for
 from ui_shell_shots import start
+
+pytestmark = [
+    pytest.mark.e2e,
+    pytest.mark.skipif(not shutil.which("agent-browser"), reason="missing: agent-browser"),
+    pytest.mark.skipif(not shutil.which("cmark-gfm"), reason="missing: cmark-gfm"),
+]
 
 
 def _js(page, script: str):
