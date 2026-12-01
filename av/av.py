@@ -250,14 +250,12 @@ def open_surface(path: Path, args: argparse.Namespace) -> None:
     open_shell(show(path, args.agent), args)
 
 
-def open_shell(shown: dict, args: argparse.Namespace, fragment: str = "") -> None:
-    """Print the URL of a page the API opened, then open it in the browser. `fragment` rides at the
-    end of the URL: the page's own filters are read from it."""
+def open_shell(shown: dict, args: argparse.Namespace) -> None:
+    """Print the URL of a page the API opened, then open it in the browser."""
     url = shown["url"]
     if not args.chat:
         # An app's URL already says where its frame opens.
         url += ("&" if "?" in url else "?") + "chat=off"
-    url += fragment
     # stdout is the URL and nothing else, flushed so a reader has it before the browser starts.
     print(url, flush=True)
     if not open_url(url):
@@ -373,31 +371,20 @@ def cmd_board(args: argparse.Namespace) -> None:
     board.ensure_watcher(root)
     # The file, for `av message respond`; stdout stays the page URL alone.
     print(f"av: board page {path}", file=sys.stderr)
-    ensure()
-    # The page id the board's page row is opened under is the repo's key on the one board: what
-    # board.json, a post and a `#repo=` filter name it by.
-    repo = show(path, args.agent)["id"].rpartition(".")[0]
-    hub = board.hub_path()
-    if not hub.exists():
-        # The hub's file is the one board's subject, a one-line record.
-        board.write_hub()
-    # Its page too, for `av message respond`.
-    print(f"av: hub page {hub}", file=sys.stderr)
-    open_shell(show(hub, args.agent), args, f"#repo={repo}")
+    open_surface(path, args)
 
 
 def open_hub(args: argparse.Namespace) -> None:
-    """`av board --all`: the one board, whole, over every repo whose board is among av's pages. Its
-    subject is the hub's file, a one-line record (`board.write_hub`); the client reads each repo from
-    `board.json`. The page is kept at one address, so a link or a per-repo board's redirect lands on
-    the same page."""
+    """`av board --all`: every repo with a board among av's pages, on one page written now. Each repo
+    is read with the `bd` calls its own board makes, and linked by the page that board already has: a
+    new page for it would bind another repo's board to this session. The page the hub keeps is the
+    link every board carries back to it."""
     if not board.registered():
         die("no board is registered with av; run av board in a repo first")
     path = board.write_hub()
     # The file, for `av message respond`; stdout stays the page URL alone.
     print(f"av: hub page {path}", file=sys.stderr)
-    ensure()
-    open_shell(show(path, args.agent), args)
+    open_surface(path, args)
 
 
 def cmd_send(args: argparse.Namespace) -> None:
@@ -695,12 +682,12 @@ def main() -> None:
     dif.add_argument("--agent")
     dif.set_defaults(fn=cmd_diff)
 
-    brd = sub.add_parser("board", help="open the one board filtered to this repo's beads issues")
+    brd = sub.add_parser("board", help="open the repo's beads issues as a live page")
     brd.add_argument("action", nargs="?", choices=["sweep"],
                      help="sweep: print what needs attention as <bead>, <rule>, <bd command>, and open nothing")
     brd.add_argument("--json", action="store_true", help="with sweep: the findings as a JSON list")
     brd.add_argument("--all", action="store_true",
-                     help="open the one board whole instead: every repo with a board registered with av")
+                     help="open the hub instead: every repo with a board registered with av, its counts and a link to its board")
     brd.add_argument("--in", dest="place", choices=PLACES, default="tab")
     brd.add_argument("--no-chat", dest="chat", action="store_false")
     brd.add_argument("--agent")
