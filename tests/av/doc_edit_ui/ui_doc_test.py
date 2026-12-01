@@ -91,7 +91,7 @@ WARNING = """(() => {
   const said = document.querySelector("#av-edit-said"), save = document.querySelector("#av-edit-save")
   const style = getComputedStyle(said), before = getComputedStyle(said, "::before"), held = getComputedStyle(save)
   const ref = document.createElement("div")
-  ref.style.background = "color-mix(in srgb, var(--err) 8%, var(--bg))"
+  ref.style.background = "var(--error-tint, color-mix(in srgb, var(--err) 8%, var(--bg)))"
   document.body.appendChild(ref)
   const mix = getComputedStyle(ref).backgroundColor
   ref.remove()
@@ -107,7 +107,8 @@ def test_the_changed_on_disk_warning_is_tinted_with_an_icon_and_a_held_save_is_m
     wait_for(lambda: box(page).get("disk") == THEIRS, "the box to show the text on disk")
     drawn = page("eval", WARNING)["result"]
     assert drawn["tint"] != "rgba(0, 0, 0, 0)", "the warning has no tint of its own"
-    # --error-tint is only named once the palette lane lands: the mix it stands in for computes the same.
+    # The probe computes the warning's own declaration, so the check holds whether or not the
+    # palette lane has named --error-tint yet.
     assert drawn["tint"] == drawn["mix"], (drawn["tint"], drawn["mix"])
     assert drawn["icon"] not in ("none", "normal", ""), "the warning has no icon"
     # A held Save is muted: not a lighter primary, which reads as one that takes a press.
