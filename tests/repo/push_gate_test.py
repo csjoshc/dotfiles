@@ -472,6 +472,14 @@ def test_a_board_ui_log_is_judged_like_a_run_sh_log(tmp_path):
     # A run in which every test skipped (no agent-browser, no Chrome, no board packages) exits 0 and proves nothing.
     write_log(root, "board-ui", command=BOARD_UI, body="sssss\n441 skipped in 1.83s\n")
     assert "suite board_ui skipped (missing: a prerequisite; no test passed)" in board_gate(root)
+    # Pytest subtest summaries include multi-word labels (`160 subtests passed`); they still count as passed.
+    write_log(
+        root,
+        "board-ui",
+        command=BOARD_UI,
+        body="520 passed, 2 xfailed, 1 warning, 160 subtests passed in 426.29s (0:07:06)\n",
+    )
+    assert board_gate(root) == ""
     failed = ("FAILED tests/av/board_ui/board_ui_cards_test.py::test_card - boom\n"
               "1 failed, 80 passed in 30.1s\n")
     write_log(root, "board-ui", command=BOARD_UI, code=1, body=failed)
