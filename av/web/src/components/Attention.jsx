@@ -155,7 +155,7 @@ export function Attention({ state, dispatch }) {
     if (attentionCount(state) !== 0) return;
     dispatch(closeDialog());
     requestAnimationFrame(() =>
-      requestAnimationFrame(() => document.getElementById("header-theme")?.focus()),
+      requestAnimationFrame(() => document.getElementById("header-new-task")?.focus()),
     );
   }, [state, dispatch]);
 

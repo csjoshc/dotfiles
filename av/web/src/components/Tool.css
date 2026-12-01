@@ -54,6 +54,11 @@
   color: var(--bg);
   font-weight: 700;
 }
+/* A tip says, it takes no press: a click where it stands reaches the field under it, as the filter
+   bar under the header's tools. */
+.tool-tip-place {
+  pointer-events: none;
+}
 .tool-tip {
   box-sizing: border-box;
   max-width: 20rem;

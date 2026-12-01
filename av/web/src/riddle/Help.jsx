@@ -1,71 +1,43 @@
-// The help of a riddle note's page: one button, `?`. Pointed at or reached by the keyboard it says
-// how the page is used in one sentence; pressed, it opens the whole of it as a dialog, which holds
-// the keyboard until it is closed and hands it back to the button.
+// The help of a riddle note's page, opened by the help button in the shell's header (pages.py): the
+// root says the page has help of its own, and the button's press, heard as `av:help`, opens the
+// whole of it as a dialog, which holds the keyboard until it is closed and hands it back to the button.
 import "./Help.css";
 
 import { Dialog } from "@base-ui/react/dialog";
-import { Tooltip } from "@base-ui/react/tooltip";
-import { useEffect, useId, useRef } from "react";
+import { useEffect, useState } from "react";
 
 import * as words from "../../../client/riddle/words.js";
 
 const TITLE = "How to use this page";
 const CLOSE = "Close";
+// The shell's help button, where the keyboard goes back to.
+const BUTTON = "av-help";
+
+const button = () => document.getElementById(BUTTON);
 
 export function Help() {
-  const described = useId();
-  // The dialog hands the keyboard back to the button when it closes. Nobody went to the button to
-  // ask, so the tooltip stays shut then, until the keyboard has left the button and come again.
-  const handedBack = useRef(false);
+  const [open, setOpen] = useState(false);
 
-  const dialogChanged = (open) => {
-    handedBack.current = !open;
-  };
-  const tooltipChanged = (open, change) => {
-    if (open && change.reason === "trigger-focus" && handedBack.current) change.cancel();
-  };
-  const left = () => {
-    handedBack.current = false;
-  };
-
-  // Not every close hands the keyboard back: after a press outside the dialog, a browser that cannot
-  // focus without scrolling the page leaves it on no control. A key pressed after the close is the
-  // owner's own, and so is the visit to the button it makes: the tooltip shows then.
   useEffect(() => {
-    const pressed = () => {
-      handedBack.current = false;
+    const root = document.documentElement;
+    root.dataset.avHelp = "riddle";
+    const asked = (event) => {
+      event.preventDefault();
+      setOpen(true);
     };
-    // Heard on its way down: the dialog keeps its keys from the document, and a key comes before the focus it moves.
-    document.addEventListener("keydown", pressed, true);
-    return () => document.removeEventListener("keydown", pressed, true);
+    document.addEventListener("av:help", asked);
+    return () => {
+      document.removeEventListener("av:help", asked);
+      delete root.dataset.avHelp;
+    };
   }, []);
 
   return (
-    <Dialog.Root onOpenChange={dialogChanged}>
-      <Tooltip.Root onOpenChange={tooltipChanged}>
-        {/* One button is both triggers: the tooltip's, and through `render` the dialog's. */}
-        <Tooltip.Trigger
-          render={<Dialog.Trigger />}
-          className="av-button rd-setup-control"
-          aria-label={TITLE}
-          aria-describedby={described}
-          onBlur={left}
-        >
-          ?
-        </Tooltip.Trigger>
-        <Tooltip.Portal>
-          <Tooltip.Positioner className="rd-tip-place" positionMethod="fixed" side="bottom" align="end" sideOffset={6}>
-            <Tooltip.Popup className="rd-tip">{words.help()}</Tooltip.Popup>
-          </Tooltip.Positioner>
-        </Tooltip.Portal>
-      </Tooltip.Root>
-      {/* The tooltip is drawn only while shown, so the button's description is kept here for a
-          reader's software, which reads it though it is hidden. */}
-      <span id={described} hidden>{words.help()}</span>
+    <Dialog.Root open={open} onOpenChange={setOpen}>
       <Dialog.Portal>
         <Dialog.Backdrop className="rd-help-backdrop" />
         {/* The open dialog has the keyboard: a key pressed in it, Esc too, is no shortcut of the page's. */}
-        <Dialog.Popup className="rd-help" onKeyDown={(event) => event.stopPropagation()}>
+        <Dialog.Popup className="rd-help" finalFocus={button} onKeyDown={(event) => event.stopPropagation()}>
           {/* Close is first and at the top: it takes the keyboard when the dialog opens, and the
               text below it starts where it is read from. */}
           <div className="rd-help-head">
