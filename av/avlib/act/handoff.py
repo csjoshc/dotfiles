@@ -50,7 +50,7 @@ def _attach(run: runs.Run, row: acp.Harness, prompt: str = "") -> str:
     then the row's resume command, in a subshell. "" when the session id is not one a shell would read as one word.
     A row's `{prompt}` word takes `prompt`, quoted as one shell word, and is left out when there is none.
     The subshell keeps the user's own shell out of the worktree once the TUI quits: a shell left there would make
-    the clean-up after Merge keep the worktree (_using)."""
+    the clean-up after Merge keep the worktree (procs.users)."""
     if not _SESSION_ID.fullmatch(run.session):
         return ""
     resume = " ".join(
