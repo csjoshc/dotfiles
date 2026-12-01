@@ -1,4 +1,4 @@
-// The board's rules as the server states them once, in a snapshot's `rules` (routes/board_api.py):
+// The board's rules as the server states them once, in a snapshot's `rules` (views.py's `rules`):
 // the columns in order, how long Done keeps a closed task, and the most characters a reply holds.
 // Every reader of a rule asks here, so the client restates none. It imports nothing.
 

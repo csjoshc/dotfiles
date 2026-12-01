@@ -22,7 +22,7 @@ const task = (repo, id, over = {}) => ({
   is_epic: false, needs: [], dependents: [], layer: 0, created: ago(40), updated: ago(40), closed: "", ...over,
 });
 const uids = (tasks) => tasks.map((one) => one.uid);
-// The rules a snapshot carries (routes/board_api.py): the selectors restate none of them.
+// The rules a snapshot carries (views.py's `rules`): the selectors restate none of them.
 const RULES = { columns: ["todo", "working", "needs_you", "in_review", "done"], done_days: 7, text_cap: 10_000 };
 
 describe("the filter's fixed values", () => {
