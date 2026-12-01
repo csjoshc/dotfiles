@@ -279,7 +279,13 @@ return {
         return proc
 
     def test_clone_outside_git_preserves_the_live_program_directory_without_a_lease(self):
-        directory = self.root / "plain O'Brien directory"
+        root = self.root.resolve()
+        # The bridge rejects an enclosing .git marker even when Git cannot open it.
+        if any(os.path.lexists(parent / ".git") for parent in root.parents):
+            fallback = tempfile.TemporaryDirectory(prefix="wezterm-plain-", dir="/var/tmp")
+            self.addCleanup(fallback.cleanup)
+            root = Path(fallback.name)
+        directory = root / "plain O'Brien directory"
         directory.mkdir()
         argv = [sys.executable, '-c', 'import time; time.sleep(30)', "literal Ω O'Brien"]
         proc = self.live_program(directory, argv)
