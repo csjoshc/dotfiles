@@ -610,7 +610,9 @@ def test_findings_change_while_the_panel_is_open(board_at, seeded):
     wait_for(lambda: len(_js(page, rows)) == 2, "the panel to list the new finding")
     assert sorted(_js(page, rows)) == ["missing-ticket", "old-closed"]
     row = _js(page, "document.querySelector('#attention-panel [data-rule=missing-ticket]').textContent")
-    assert lost in row and "tickets/gone.md, names no file in the project" in row and "Needs a decision." in row
+    # The row shows the task by its short id, whole in the tip.
+    assert _js(page, "document.querySelector('#attention-panel [data-rule=missing-ticket] .attention-id').title") == lost
+    assert "tickets/gone.md, names no file in the project" in row and "Needs a decision." in row
     assert _seen(page, "#attention-panel") and _marked(page, "#attention-panel")
     assert _attr(page, "header-attention", "data-count") == "2"
     assert _attr(page, "header-attention", "aria-expanded") == "true"

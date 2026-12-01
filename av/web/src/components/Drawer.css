@@ -18,18 +18,36 @@
 .drawer > section + section {
   margin-top: var(--space-6);
 }
+/* A part's name: sentence case and muted, a label over what it holds rather than a shout. */
 .drawer-name {
   margin: 0 0 var(--space-2);
   font-size: var(--type-small);
   font-weight: var(--quiet-weight, 600);
   color: var(--fg-soft);
-  text-transform: uppercase;
-  letter-spacing: 0.04em;
+}
+/* The parts with nothing to say, on one quiet line after the ones that do. */
+.drawer .drawer-empties {
+  margin-top: var(--space-6);
+  font-size: var(--type-small);
+  line-height: var(--line-body);
+}
+.drawer-empties > section,
+.drawer-empties > section > * {
+  display: inline;
+  margin: 0;
+  font-size: inherit;
 }
 .drawer-note {
   color: var(--fg-soft);
   font-weight: var(--quiet-weight, inherit);
   font-size: calc(1em * var(--quiet-scale, 1));
+}
+
+/* The head is never the scroll's anchor: when a live change grows its title, what is read below it
+   stays put. A drawer whose empty parts fold is short, and its head can be in view however far down
+   it scrolls. */
+.drawer-head {
+  overflow-anchor: none;
 }
 
 /* The head: the task's id with Copy, its state chip, the title, and the close button. On a desktop's
@@ -133,11 +151,42 @@
   padding: 0;
   line-height: 1;
 }
-/* Copy: a press large enough to point at, 24 px or more. */
+/* Copy: an icon, square and large enough to point at, 24 px or more; its name is in its tip. A
+   quieter edge than the state's pill beside it, so the two never read as one kind of thing. */
 .drawer-mini {
-  min-height: 1.5rem;
-  padding: 0 var(--space-2);
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 1.5rem;
+  height: 1.5rem;
+  min-width: 24px;
+  min-height: 24px;
+  padding: 0;
+  border-color: transparent;
+  background: none;
+  color: var(--fg-soft);
+}
+.drawer-mini:hover,
+.drawer-mini[data-copied] {
+  color: var(--fg);
+  background: var(--bg-hi);
+}
+.drawer-icon {
+  width: 1rem;
+  height: 1rem;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.4;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.drawer-copied {
+  color: var(--fg-soft);
   font-size: var(--type-small);
+}
+.drawer-copied:empty {
+  display: none;
 }
 .drawer-btn {
   padding: var(--space-1) var(--space-3);
@@ -177,8 +226,6 @@
   white-space: nowrap;
 }
 .drawer-ticket-path {
-  text-transform: none;
-  letter-spacing: 0;
   font-weight: var(--quiet-weight, 400);
 }
 
@@ -201,6 +248,40 @@
   min-width: 0;
   color: var(--fg);
   overflow-wrap: anywhere;
+}
+
+/* A task the open one needs or blocks: a line each, its short id and title opening it (cut at the
+   line's end, whole in the tip), its state after. The list keeps clear of the drawer's edge. */
+.drawer-rels {
+  margin: 0;
+  padding: 0 var(--space-2) 0 0;
+  list-style: none;
+}
+.drawer-rel {
+  display: flex;
+  align-items: baseline;
+  gap: var(--space-2);
+  min-width: 0;
+}
+.drawer-rel > .drawer-link {
+  flex: 0 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  text-align: start;
+}
+.drawer-rel-id {
+  margin-right: var(--space-2);
+}
+.drawer-rel-state {
+  flex: 0 0 auto;
+  max-width: 45%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--fg-soft);
+  font-size: var(--type-small);
 }
 
 /* The plumbing under More: closed until asked for, then the fields' own grid. */

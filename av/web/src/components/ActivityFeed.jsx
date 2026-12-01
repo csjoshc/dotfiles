@@ -60,18 +60,26 @@ function BriefLine({ entry, id }) {
   );
 }
 
-export function ActivityFeed({ state, task }) {
+// Where the feed's entries are from, said where the feed is one quiet line.
+const SINCE = "Activity since the agent started on this server";
+
+/** The task's entries, oldest first. An entry's id is the agent client's: one heard again —
+ * task.json's copy or a second event's — takes the place of the one it updates, in the place the
+ * first one had. task.json's is used only while it is this task's: a drawer just moved on still
+ * holds the last one's answer. */
+export function feedEntries(state, task) {
+  const detail = state.detail?.id === task.id ? state.detail.activity ?? [] : [];
+  return [...new Map([...detail, ...(state.activity[task.uid] ?? [])].map((entry) => [entry.id, entry])).values()];
+}
+
+/** The feed. `quiet` draws an empty one as its one line, where the drawer gathers its empty parts;
+ * the first entry heard draws it whole again, in its own part. */
+export function ActivityFeed({ state, task, quiet = false }) {
   const box = useRef(null);
   const stick = useRef(true); // the feed holds the bottom until the owner scrolls away from it
   const [fresh, setFresh] = useState(false); // entries came in while the owner reads above them
 
-  // An entry's id is the agent client's: one heard again — task.json's copy or a second event's —
-  // takes the place of the one it updates, in the place the first one had. task.json's is used only
-  // while it is this task's: a drawer just moved on still holds the last one's answer.
-  const detail = state.detail?.id === task.id ? state.detail.activity ?? [] : [];
-  const entries = [
-    ...new Map([...detail, ...(state.activity[task.uid] ?? [])].map((entry) => [entry.id, entry])).values(),
-  ];
+  const entries = feedEntries(state, task);
 
   // What the agent started with: the feed's first entry, the owner's, when it runs over more than
   // a line. A reply is short, and comes after it.
@@ -108,6 +116,14 @@ export function ActivityFeed({ state, task }) {
     feed.focus();
   };
 
+  if (quiet && entries.length === 0) {
+    return (
+      <span className="feed-empty" title={SINCE}>
+        No activity yet
+      </span>
+    );
+  }
+
   return (
     <div className="feed">
       {entries.length === 0 && (
@@ -135,7 +151,7 @@ export function ActivityFeed({ state, task }) {
           New activity
         </button>
       )}
-      <p className="feed-since">Activity since the agent started on this server</p>
+      <p className="feed-since">{SINCE}</p>
     </div>
   );
 }

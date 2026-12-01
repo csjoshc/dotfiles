@@ -28,6 +28,15 @@ function subscribe(tell) {
   return () => listeners.delete(tell);
 }
 
+/** Whether the task's reply part is its one line: no reply offered, nothing typed, sent or said for
+ * it, and no one in its box. `task` may be absent: the drawer asks before it knows the task. */
+export function useQuietReply(task) {
+  const uid = task?.uid ?? "";
+  const reply = useSyncExternalStore(subscribe, () => replyOf(uid));
+  if (!task || task.actions.some((action) => action.verb === "reply")) return false;
+  return reply === empty && !document.activeElement?.closest?.(".reply-box");
+}
+
 export function ReplyBox({ state, task }) {
   const { uid } = task;
   const offered = task.actions.some((action) => action.verb === "reply");

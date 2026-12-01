@@ -137,9 +137,13 @@ def test_the_frame_draws_every_id_a_feature_test_presses(board_at):
     parts = [part for part in PARTS if part != "ticket"]
     wait_for(lambda: all(_in_page(page, f"{drawer}-{part}") for part in parts), "the drawer's parts")
     order = _js(page, f"[...document.querySelectorAll('[id^=\"{drawer}-\"]')].map((el) => el.id)")
-    assert [found for found in order if found in {f"{drawer}-{part}" for part in parts}] == [
-        f"{drawer}-{part}" for part in parts
+    empty = set(
+        _js(page, f"[...document.querySelectorAll('#{drawer} .drawer-empties [id^=\"{drawer}-\"]')].map((el) => el.id)")
+    )
+    expected = [f"{drawer}-{part}" for part in parts if f"{drawer}-{part}" not in empty] + [
+        f"{drawer}-{part}" for part in parts if f"{drawer}-{part}" in empty
     ]
+    assert [found for found in order if found in {f"{drawer}-{part}" for part in parts}] == expected
     assert {"allow", "deny", "cancel"} <= {action["verb"] for action in asking["actions"]}
     for action in asking["actions"]:
         assert _in_page(page, f"{drawer}-action-{action['verb']}"), action["verb"]

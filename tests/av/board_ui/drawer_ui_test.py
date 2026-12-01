@@ -287,4 +287,8 @@ def test_a_waiting_task_names_its_blocker_whole(board_at, seeded):
     done = _view(view["needs"][0].split("/")[-1]) | {"column": "done", "state": "done", "label": "Done"}
     _js(page, f"window.__board.dispatch({json.dumps({'type': 'task', 'payload': {'task': done}})}); 1")
     dd = f"[...document.querySelectorAll('#{drawer}-fields dt')].find((dt) => dt.textContent === 'Needs').nextElementSibling"
-    wait_for(lambda: "(Done)" in _js(page, f"{dd}.textContent"), "the finished blocker to read (Done)")
+    sel = json.dumps(f'.drawer-link[data-uid="{done["uid"]}"]')
+    wait_for(
+        lambda: _js(page, f"{dd}.querySelector({sel})?.closest('.drawer-rel')?.querySelector('.drawer-rel-state')?.textContent") == "Done",
+        "the finished blocker to read Done",
+    )

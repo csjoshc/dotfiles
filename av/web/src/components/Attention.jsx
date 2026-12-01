@@ -2,13 +2,15 @@
 // the task it is about (a press opens its drawer), what is wrong, and the fix that puts it right or
 // the command to copy when a fix takes a decision. A repo whose tracker cannot be read gets a row
 // that names it and says so. A press on a fix posts its verb once while it is out, and a refusal is
-// told in the row only, not as a toast; both are the store's, so they outlive the panel.
-// Nothing is invented here: the words and the command are the server's, and the verbs it maps are
-// the only fixes run.
+// told in the row only, not as a toast; both are the store's, so they outlive the panel. Findings
+// of one rule fold into one row that counts them and opens to theirs. Nothing is invented here but
+// that row's name of the rule: each finding's words and command are the server's, and the verbs it
+// maps are the only fixes run.
 import { useEffect, useState } from "react";
 import { Popover } from "@base-ui/react/popover";
 import { Tooltip } from "@base-ui/react/tooltip";
 import { runAction } from "../actions.js";
+import { severalRepos, shortId } from "../state/names.js";
 import { closeDialog, openDrawer, taskOf } from "../state/store.js";
 import { pageStops } from "./Summary.jsx";
 import "./Attention.css";
@@ -33,6 +35,42 @@ const COPIED = "M3.5 8.5l3 3 6-6";
 /** How long a copy button keeps its check. */
 const COPIED_MS = 1600;
 
+// What a folded row calls the findings of a rule (sweep.py's rules); one not here goes by its name.
+const RULES = {
+  "missing-ticket": "ticket names no file in the project",
+  "stale-claim": "claimed, with no recent update",
+  merged: "pull request merged, task not closed",
+  landed: "ticket landed, task not closed",
+  "closed-pull": "pull request closed unmerged",
+  "parent-done": "all children closed, task still open",
+};
+
+// A folded row of up to this many findings starts open; more start closed when none of them has a
+// command to press (a fold with one starts open, its fixes at hand).
+const OPEN_UP_TO = 3;
+
+// A path in a finding's sentence: names joined by slashes, ending at a name, not at the comma after.
+const PATH = /([\w.~-]*\/[\w./~-]*\w)/;
+
+/** A path in the panel's narrow room: its start gives way to an ellipsis, its file's name stays, and
+   the whole path is in the tip. */
+function PathText({ path }) {
+  const cut = path.lastIndexOf("/") + 1;
+  return (
+    <span className="attention-path" title={path}>
+      <span className="attention-path-head">{path.slice(0, cut)}</span>
+      <span className="attention-path-tail">{path.slice(cut)}</span>
+    </span>
+  );
+}
+
+/** A finding's sentence, its paths drawn to fit. */
+const What = ({ text }) => (
+  <span className="attention-what">
+    {text.split(PATH).map((piece, at) => (at % 2 ? <PathText key={at} path={piece} /> : piece))}
+  </span>
+);
+
 /** A row's key: the repo's, the finding's task's and the finding's rule's — two findings can share a task. */
 const rowKey = (repo, finding) => `${repo.key}|${finding.uid || finding.rule}|${finding.rule}`;
 
@@ -43,6 +81,13 @@ const beadOf = (repo, finding) =>
 /** What a fix's press is of, as `runAction` takes a task: the store keeps the press and its refusal
    under the finding's uid (the repo's key for the tracker's own) and verb, so they outlive the panel. */
 const fixTask = (repo, finding) => ({ uid: finding.uid || repo.key, repo: repo.key, id: beadOf(repo, finding) });
+
+/** A repo's findings by rule, each rule where its first finding is: [rule, findings] pairs. */
+const byRule = (findings) => [
+  ...findings
+    .reduce((rules, finding) => rules.set(finding.rule, [...(rules.get(finding.rule) ?? []), finding]), new Map())
+    .entries(),
+];
 
 /** The button that hands a finding's command to the clipboard: briefly a check and a word once it
    is there, and a word and the command itself to select when the write is denied. */
@@ -91,7 +136,7 @@ function Copy({ id, command }) {
  * right. A press runs the finding's verb once while its post is out, and a refusal the server gave
  * for it is told in the row and nowhere else (`inline`); both are the store's.
  */
-function Row({ state, repo, finding, task, openTask }) {
+function Row({ state, repo, finding, task, short, openTask }) {
   const { uid } = fixTask(repo, finding);
   const side = `${task?.short ?? repo.key}-${finding.rule}`;
   const pending = (state.pending[uid] ?? []).includes(finding.verb);
@@ -105,11 +150,13 @@ function Row({ state, repo, finding, task, openTask }) {
           className="attention-task"
           onClick={() => openTask(task.uid)}
         >
-          <code className="attention-id">{task.id}</code>
+          <code className="attention-id" title={task.id}>
+            {short}
+          </code>
           <span className="attention-task-title">{task.title}</span>
         </button>
       )}
-      <span className="attention-what">{finding.what}</span>
+      <What text={finding.what} />
       <span className="attention-side">
         {finding.verb ? (
           <Tooltip.Root>
@@ -159,6 +206,22 @@ export function Attention({ state, dispatch }) {
     );
   }, [state, dispatch]);
 
+  // One finding's row, in its repo.
+  const row = (repo) => (finding) => {
+    const task = finding.uid ? taskOf(state, finding.uid) : null;
+    return (
+      <Row
+        key={rowKey(repo, finding)}
+        repo={repo}
+        finding={finding}
+        task={task}
+        short={task && shortId(task, severalRepos(state))}
+        state={state}
+        openTask={openTask}
+      />
+    );
+  };
+
   // A repo whose tracker cannot be read first: nothing else of it can be trusted until it is. The
   // rest keep the board's order (the sort is stable).
   const repos = shownRepos(state)
@@ -192,7 +255,7 @@ export function Attention({ state, dispatch }) {
               // order. Forward leaves the way Escape does: the panel closes and focus goes on to
               // the header's next control; back returns to the tool, the panel keeping its place.
               const inside = [
-                ...event.currentTarget.querySelectorAll("button, a[href], [tabindex]"),
+                ...event.currentTarget.querySelectorAll("button, a[href], summary, [tabindex]"),
               ].filter((el) => el.tabIndex >= 0 && !el.disabled && el.checkVisibility());
               const anchor = document.getElementById("header-attention");
               if (event.shiftKey) {
@@ -225,16 +288,29 @@ export function Attention({ state, dispatch }) {
                       <span className="attention-what">{repo.error}</span>
                     </li>
                   ) : (
-                    repo.findings.map((finding) => (
-                      <Row
-                        key={rowKey(repo, finding)}
-                        repo={repo}
-                        finding={finding}
-                        task={finding.uid ? taskOf(state, finding.uid) : null}
-                        state={state}
-                        openTask={openTask}
-                      />
-                    ))
+                    byRule(repo.findings).map(([rule, findings]) => {
+                      const rows = findings.map(row(repo));
+                      if (findings.length < 2) return rows;
+                      const decides = findings.every((finding) => !finding.command);
+                      return (
+                        <li key={rule} className="attention-fold">
+                          {/* Closed only when it is all decisions and many: a fold with a command
+                              to press starts open, so no Reclaim or Finish hides behind it. */}
+                          <details
+                            className="attention-group"
+                            data-rule={rule}
+                            data-decides={decides ? "" : undefined}
+                            open={!decides || findings.length <= OPEN_UP_TO}
+                          >
+                            <summary className="attention-summary">
+                              {`${findings.length} tasks: ${RULES[rule] ?? rule}`}
+                              {decides && " — Needs a decision"}
+                            </summary>
+                            <ul className="attention-list">{rows}</ul>
+                          </details>
+                        </li>
+                      );
+                    })
                   )}
                 </ul>
               </section>
