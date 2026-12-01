@@ -220,7 +220,7 @@ export function ActionBar({ state, task }) {
   // One action with what belongs to it: Start's select.
   const slot = (action) => {
     const starts = action.verb === starting;
-    const said = (starts && posted && plan.verbs[posted.verb]) || action;
+    const said = (starts && posted && plan.verbs?.[posted.verb]) || action;
     return (
       <span className="action-slot" key={action.verb}>
         <Action

@@ -167,6 +167,18 @@ def test_tree_has_tracked_edits_but_no_untracked_or_ignored_files(repo: Path, en
     assert sorted(members(Path(env["FAKE_DOCKER_DIR"]) / "build.tar")) == BUILD_CONTEXT
 
 
+def test_a_tracked_file_rewritten_unchanged_still_runs(repo: Path, env: dict[str, str]):
+    # Its index entry is stale but its content is not: stash create alone exits 1 with no output for that,
+    # which ended a container suite as `fail <suite> 0s` with nothing said.
+    tracked = repo / "tests/host_env.sh"
+    tracked.write_bytes(tracked.read_bytes())
+    later = tracked.stat().st_mtime + 10
+    os.utime(tracked, (later, later))
+    result, calls = run_once(repo, env)
+    assert result.returncode == 0, result.stderr
+    assert any(call.startswith("run ") for call in calls)
+
+
 def test_under_test_impact_a_run_reports_what_the_container_read_and_what_its_image_is_built_from(
         repo: Path, env: dict[str, str], tmp_path: Path):
     reads, log = tmp_path / "reads", Path(env["FAKE_DOCKER_DIR"])
