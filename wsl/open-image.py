@@ -1,18 +1,17 @@
 #!/usr/bin/env python3
 """Open an existing raster image with the registered Mac or Windows viewer."""
-import base64
 import os
 import runpy
 import subprocess
 import sys
 from pathlib import Path
 
+# Run through a ~/.local/bin link and loaded by runpy elsewhere: find windows_interop beside this file.
+if (_here := str(Path(__file__).resolve().parent)) not in sys.path:
+    sys.path.insert(0, _here)
+import windows_interop  # noqa: E402
+
 EXTENSIONS = {'.png', '.jpg', '.jpeg', '.gif', '.bmp', '.webp', '.tif', '.tiff', '.ico'}
-
-
-def ps_literal(value):
-    data = base64.b64encode(value.encode('utf-8')).decode('ascii')
-    return "([Text.Encoding]::UTF8.GetString([Convert]::FromBase64String('" + data + "')))"
 
 
 def resolve_image(target, cwd):
@@ -31,18 +30,7 @@ def open_image(target, cwd):
     if sys.platform == 'darwin':
         subprocess.run(['/usr/bin/open', str(path)], check=True, timeout=15)
         return
-    base = Path(__file__).resolve().parent
-    native_path = subprocess.check_output(['wslpath', '-w', str(path)], text=True).rstrip('\n')
-    helper = subprocess.check_output(['wslpath', '-w', str(base / 'media.ps1')],
-                                     text=True).rstrip('\n')
-    # Encode values as data: PowerShell treats smart apostrophes as quote tokens
-    # even inside single-quoted source. EncodedCommand alone does not quote them.
-    script = ("$ErrorActionPreference='Stop'; [Console]::OutputEncoding = [Text.UTF8Encoding]::new($false); . "
-              + ps_literal(helper) + '; Open-BootstrapImage -LiteralPath ' + ps_literal(native_path))
-    encoded = base64.b64encode(script.encode('utf-16le')).decode()
-    subprocess.run(['powershell.exe', '-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass',
-                    '-EncodedCommand', encoded],
-                   check=True, timeout=15)
+    windows_interop.open_media('Open-BootstrapImage', 'LiteralPath', windows_interop.windows_path(path))
 
 
 if __name__ == '__main__':

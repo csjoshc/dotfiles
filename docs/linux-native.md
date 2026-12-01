@@ -598,3 +598,7 @@ Do this even when the rebuild reuses nothing from that disk.
 
 The [native Linux roadmap](./linux-native-plan.md) covers future desktop and recovery work.
 The [always-on Pi agent host](./linux-pi-host.md) records this host's decisions and its open steps: Rex on Linux, the `BOM.md` host steps, and the acceptance run.
+
+### Debian development checkout
+
+With Python 3.12+, uv, Node 22+ and npm available, run `./bootstrap-dev.sh` from the checkout. It syncs the Python development environment and builds the AV runtime used by the joined board. For tracker and browser journeys install `bd`, `agent-browser` and Chromium. From the signed hub opened by `av board --all`, choose **Open joined board**. On Debian 13 the fast suite also uses tmux, zsh, jq, Lua 5.4 and Mike Farah’s yq.

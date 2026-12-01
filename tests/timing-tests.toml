@@ -6,5 +6,17 @@
 # tests/repo/timing_marker_test.py keeps this list and the marker in step.
 
 [[test]]
+id = "tests/av/riddle/riddle_anchor_test.py::test_the_notes_letters_are_built_once"
+reason = "compares wall-clock times for a single search and a batch of 200"
+
+[[test]]
+id = "tests/av/riddle/riddle_store_processes_test.py::test_one_busy_note_does_not_keep_another_process_out"
+reason = "requires a writer process to finish within one second while eight threads compete for the lock"
+
+[[test]]
 id = "tests/terminal/rex_test.py::test_notify_gives_a_silent_stdin_under_a_second"
 reason = "asserts the hook returns within 1 s of a stdin that stays open"
+
+[[test]]
+id = "tests/av/act/autocontinue_test.py::test_a_slow_tracker_read_holds_up_no_other_task"
+reason = "asserts another task's status is told within 0.5 s while a 1 s tracker read holds the continue"

@@ -2,8 +2,8 @@
 and the actions it offers, and orders the tasks into views. Pure."""
 
 import pytest
-from avlib import board
-from board_support import _asking, _bar, _detail_of, _every_state, _issue, _shape, _started, _states
+from avlib import board, views
+from board_support import _asking, _every_state, _issue, _shape, _started, _states
 
 pytestmark = pytest.mark.pure
 
@@ -79,7 +79,7 @@ def test_a_started_task_keeps_its_run_state_when_it_gains_a_blocker():
     [task, _] = data["issues"]
     assert board.task_state(task, data) == "working"
     assert {"stop", "reply"} <= set(board.actions(task, data))
-    assert "Waiting" not in _detail_of(data, "p-1")
+    assert "Waiting" not in views.task_view(task, data, "r")["label"]
 
 
 def test_needs_you_offers_allow_and_deny_only_for_a_permission():
@@ -90,7 +90,7 @@ def test_needs_you_offers_allow_and_deny_only_for_a_permission():
     assert asked[:2] == ("allow", "deny") and "reply" not in asked
     data["agents"] = {"p-1": {"status": "waiting"}}
     assert board.actions(task, data)[0] == "reply"
-    assert [(action, filled) for action, filled, _, _ in _bar(_detail_of(data, "p-1"))][0] == ("reply", True)
+    assert views.task_view(task, data, "r")["primary"] == "reply"
 
 
 def test_layers_count_the_longest_chain_before_an_issue():
@@ -130,7 +130,6 @@ def test_progress_counts_closed_children_or_ticked_boxes():
     assert board.progress(by_id["p-1"], data) == (1, 2)
     assert board.progress(by_id["p-2"], data) == (2, 3)
     assert board.progress(by_id["p-3"], data) is None
-    assert '<progress max="2" value="1"></progress><span class="orch-mono">1 / 2 done</span>' in board.page(data, "proj")
 
 
 def test_ids_are_shown_without_the_prefix_they_all_share():
@@ -138,7 +137,8 @@ def test_ids_are_shown_without_the_prefix_they_all_share():
     # Two prefixes, or an id with none: every id is shown whole.
     assert _shape([_issue("proj-a1"), _issue("other-b2")])["prefix"] == ""
     assert _shape([_issue("proj-a1"), _issue("plain")])["prefix"] == ""
-    assert board.parts._code("proj-a1", "proj-") == '<code translate="no" title="proj-a1">a1</code>'
+    data = _shape([_issue("proj-a1")])
+    assert views.task_view(data["issues"][0], data, "r")["short"] == "a1"
 
 
 def test_the_done_view_lists_the_last_closed_first_and_no_more_than_it_shows(monkeypatch):
@@ -147,10 +147,7 @@ def test_the_done_view_lists_the_last_closed_first_and_no_more_than_it_shows(mon
     ]
     monkeypatch.setattr(board.state, "DONE_SHOWN", 3)
     data = _shape(issues)
-    assert board.runs(data)[-1] == ("done", "Done", {"p-5", "p-4", "p-3"})
-    html = board.view._view(data, "done", "Done", {"p-5", "p-4", "p-3"}, hidden=False)
-    assert [html.index(f'data-task="p-{n}"') for n in (5, 4, 3)] == sorted(html.index(f'data-task="p-{n}"') for n in (5, 4, 3))
-    assert "last 3 of 5" in html and "orch-board" not in html
+    assert board.tabs(data)[-1] == ("done", "Done", {"p-5", "p-4", "p-3"})
     # Nothing closed, or nothing live: the one list there is says it all.
-    assert [run for run, _, _ in board.runs(_shape([_issue("p-1")]))] == ["all"]
-    assert [run for run, _, _ in board.runs(_shape([_issue("p-1", status="closed")]))] == ["all"]
+    assert [run for run, _, _ in board.tabs(_shape([_issue("p-1")]))] == ["all"]
+    assert [run for run, _, _ in board.tabs(_shape([_issue("p-1", status="closed")]))] == ["all"]

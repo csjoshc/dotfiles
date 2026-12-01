@@ -172,7 +172,7 @@ Link targets are relative to each destination where the platform supports it.
 | `wezterm/herdr` | `~/.config/wezterm/herdr` | `bootstrap.sh` |
 | `herdr/herdr_worktree.py` | `~/.local/bin/herdr-worktree` (shows an agent's claimed worktree in Herdr's sidebar) | `bootstrap.sh` / `bootstrap-wsl.sh` |
 | `wezterm/tmux` | `~/.config/wezterm/tmux` | `bootstrap.sh` |
-| `rex/init.lua` | `~/.config/rex/init.lua` (Mac; Rex key bindings, opt-in frontend in `PARITY.md`) | `bootstrap.sh --rex` |
+| `rex/init.lua` | `~/.config/rex/init.lua` (Mac; Rex key bindings, opt-in frontend in `PARITY.md`) | `dt setup --rex` |
 | `bin/agent-notify.sh` | `~/.local/bin/wezterm-notify` (WSL: `~/.local/bin/bootstrap-notify`; picks the tmux, iTerm2, WezTerm or WSL bridge backend per call) | `bootstrap.sh` / `bootstrap-wsl.sh` |
 | `wezterm/codex-notify.sh` | `~/.local/bin/wezterm-notify-codex` | `bootstrap.sh` |
 | `wezterm/opencode/wezterm-notify.js` | `~/.config/opencode/plugins/wezterm-notify.js` | `bootstrap.sh` |
@@ -434,6 +434,7 @@ Inspired by github.com/david-crespo/ah's doc/page slice, reimplemented in stdlib
   `dt` shows it as MISSING with no packages or no build, and as DRIFT when the checkout's `av/web` or `av/client` is no longer what was built or a package is off its pin; `dt up av-runtime` rebuilds.
   To move one of its pins, set the exact version in `av/web/package.json`, regenerate the lock in that folder with `npm install --package-lock-only --ignore-scripts --before=<the date 7 days ago>`, which resolves every package to a release at least 7 days old, commit both, and run `dt up av-runtime`.
   `av/web/test.sh <file>...` runs the pure units on that Vitest, with no `node_modules` in the checkout.
+  `av/web/test-components.sh [file]...` runs the riddle page's component tests (`av/web/src/riddle/*.test.jsx`) on it in happy-dom, from the `devDependencies` the same `npm ci` installs.
   A missing adapter leaves its harness unavailable on the board, with the command to run; without the venv's `cryptography`, Merge is disabled and says to run `dt up av-runtime`.
   Devin runs locally on the board (`devin acp --process-model in-process`, never `--cloud`, whose box cannot see the worktree).
   Codex trust for `.worktrees/`: codex-acp trusts each board session's folder in memory. When `~/.codex/config.toml` does not trust the repository, the board asks first with Trust and start, whose press is the consent; that file is never written.

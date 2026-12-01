@@ -4,8 +4,8 @@ in a terminal."""
 import shlex
 
 import pytest
-from act_support import Agents, Host, Tracker, meta, shown
-from avlib import acp, act, board, runs
+from act_support import Agents, Host, Tracker, meta, shown_view
+from avlib import acp, act, runs
 
 pytestmark = pytest.mark.pure
 
@@ -25,9 +25,12 @@ def test_copy_attach_command_hands_the_session_over(tracker: Tracker, host: Host
     assert answer.said == f"(cd '{worktree}' && codex resume {session})"
     # The server's agent ended before the answer: one process writes the session at a time.
     assert "session/cancel" in fake.methods() and fake.process.ended.is_set() and not acp.holds(session)
-    assert meta(tracker, bead)["av_terminal"] == "copied"
+    # The turn it ended was mid-run, so the hand-off is a cut one; the fake row names no {prompt} word,
+    # so the command stays plain here.
+    assert meta(tracker, bead)["av_terminal"] == "cut"
     assert host.rex == [] and len(fake.spawned) == 1
-    assert shown(tracker.project, bead) != "working" and "Handed to a terminal" in board.page_path(tracker.project).read_text()
+    view = shown_view(tracker.project, bead)
+    assert view["state"] != "working" and view["label"] == "Handed to a terminal"
 
 
 def test_the_attach_command_quotes_the_worktree_for_a_shell(tracker: Tracker, host: Host, monkeypatch: pytest.MonkeyPatch):
@@ -41,6 +44,18 @@ def test_the_attach_command_quotes_the_worktree_for_a_shell(tracker: Tracker, ho
 
     session = meta(tracker, bead)["av_session"]
     assert answer.done and shlex.split(answer.said) == ["(cd", str(odd), "&&", "codex", "resume", f"{session})"]
+
+
+def test_the_attach_command_leaves_out_the_prompt_word_of_the_real_codex_row(tracker: Tracker, host: Host):
+    # The real row's words, not the fake's: Copy attach carries no first prompt, so `{prompt}` is left out.
+    host.rows["codex"].resume = acp.harnesses.HARNESSES["codex"].resume
+    bead = tracker.bd.create("one task")
+    assert act.step(tracker.project, "start", bead).done
+
+    answer = act.step(tracker.project, "terminal", bead)
+
+    session = meta(tracker, bead)["av_session"]
+    assert answer.done and answer.said == f"(cd '{tracker.project / '.worktrees' / bead}' && codex resume {session})"
 
 
 def test_a_session_id_a_shell_would_read_is_refused(tracker: Tracker, host: Host):
