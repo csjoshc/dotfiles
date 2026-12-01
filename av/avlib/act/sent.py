@@ -18,13 +18,11 @@ from __future__ import annotations
 
 import contextlib
 import json
-import os
-import tempfile
 import threading
 from pathlib import Path
 from typing import Any
 
-from avlib import acp
+from avlib import acp, atomic
 from avlib.board.paths import task_kept
 
 _LOCK = threading.Lock()
@@ -46,16 +44,7 @@ def _write(path: Path, kept: dict[str, Any]) -> None:
     """Write `kept` so its path never holds part of it: a sibling named once, swapped in (a crash can
     leave the sibling)."""
     path.parent.mkdir(parents=True, exist_ok=True)
-    fd, tmp = tempfile.mkstemp(dir=path.parent, prefix=path.name + ".")
-    try:
-        with os.fdopen(fd, "w") as f:
-            f.write(json.dumps(kept))
-        os.chmod(tmp, 0o600)
-        os.replace(tmp, path)
-    except BaseException:
-        with contextlib.suppress(OSError):
-            os.unlink(tmp)
-        raise
+    atomic.write(path, json.dumps(kept), 0o600)
 
 
 def _put(path: Path, kept: dict[str, Any]) -> None:

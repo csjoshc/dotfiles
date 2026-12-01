@@ -38,7 +38,7 @@ def test_a_save_that_landed_is_answered_whatever_the_publish_does(servers, tmp_p
     (failing / "cmark-gfm").write_text("#!/bin/sh\nexit 1\n")
     (failing / "cmark-gfm").chmod(0o755)
     working = os.environ["PATH"]
-    renderers = {"cannot start": (empty, "cmark-gfm not found"), "exits non-zero": (failing, "CalledProcessError")}
+    renderers = {"cannot start": (empty, "cmark-gfm not found"), "exits non-zero": (failing, "cmark-gfm exited 1")}
     for what, (path, error) in renderers.items():
         doc = a_doc(tmp_path / what)
         signed = open_page(doc)
