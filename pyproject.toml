@@ -37,6 +37,7 @@ tmp_path_retention_policy = "failed"
 # conftest.py fails one that starts a process. Unmarked is the middle tier; slow and e2e follow. `tests/run.sh --fast` runs
 # neither; a test-impact unit keeps slow and leaves out e2e and timing; a plain run keeps all.
 markers = [
+  "board_smoke: browser journeys required for an AV web source push",
   "e2e: a full bootstrap.sh run or a real external tool; runs in the full run, not in a test-impact unit",
   "slow: needs real git hooks, a tmux or mux server or a wall-clock timeout; runs when the code it covers changes, not on every edit",
   "timing: depends on wall-clock load; listed in tests/timing-tests.toml, left out of test-impact's units, run by tests/run.sh",

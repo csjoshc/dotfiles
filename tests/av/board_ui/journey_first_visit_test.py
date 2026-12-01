@@ -294,6 +294,7 @@ def test_no_agent_installed_says_why_start_is_off(board_at, seeded):
     assert seed.repos[0].tracker.bd.beads[bead]["status"] == "open"
 
 
+@pytest.mark.board_smoke
 def test_a_first_merge_registers_a_passkey_then_merges(board_at, seeded, gh):
     seed = seeded()
     assert not passkey.registered(), "a first visit holds a passkey already"

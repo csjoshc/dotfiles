@@ -561,6 +561,7 @@ def test_the_feed_offers_and_follows_past_two_hundred(board_at, seeded):
     assert not _js(page, "!!document.querySelector('.feed-new')")
 
 
+@pytest.mark.board_smoke
 def test_send_keeps_focus_while_pending(board_at, seeded):
     """A pending Send is busy, not disabled: pressed by keyboard it keeps the focus it was pressed
     from, a second press sends nothing, and once the reply is through the field holds the focus."""
