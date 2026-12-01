@@ -1,6 +1,7 @@
-"""The client's views (a riddle note's page, the board's), each drawn alone in a DOM that node holds, with no
-server and no browser: every `av/web/src/**/*.test.jsx` is one case, run by av/web/test-components.sh on the
-Vitest of the runtime `dt up av-runtime` installed here, and a case that fails shows what Vitest printed."""
+"""The riddle note's views, each drawn alone in a DOM that node holds, with no server and no browser:
+every `av/web/src/riddle/**/*.test.jsx` is one case, run by av/web/test-components.sh on the Vitest
+of the runtime `dt up av-runtime` installed here, and a case that fails shows what Vitest printed.
+Non-riddle client tests run once in tests/av/web_units_test.py."""
 
 import json
 import os
@@ -14,8 +15,8 @@ import pytest
 
 WEB = Path(__file__).resolve().parents[3] / "av" / "web"
 # Found in the folder, so a new test file is a case with no edit here.
-FILES = sorted((WEB / "src").rglob("*.test.jsx"))
-assert FILES, "no test file in av/web/src: a folder that moved would otherwise pass as no case at all"
+FILES = sorted((WEB / "src" / "riddle").rglob("*.test.jsx"))
+assert FILES, "no test file in av/web/src/riddle: a folder that moved would otherwise pass as no case at all"
 # What a component test needs beside the packages the client is built from.
 NEEDED = ("vitest", "happy-dom", "@testing-library/react", "@testing-library/user-event", "@testing-library/jest-dom")
 

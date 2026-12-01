@@ -25,7 +25,6 @@ def _shown(page, selector: str) -> list:
 
 
 def test_the_doc_is_named_in_the_one_header_with_the_cluster(doc, page):
-    page("set", "viewport", "1280", "800")
     shot = start(page, "doc-header")
     assert [_js(page, f"document.querySelector('#av-{part}').textContent") for part in ("kind", "title")] == ["Doc", doc.name]
     assert _js(page, "document.querySelectorAll('header').length") == 1
@@ -66,7 +65,6 @@ def test_the_panel_folds_away_and_the_header_brings_it_back(doc, page):
 
 
 def test_the_help_is_the_one_modal_with_the_pages_keys(doc, page):
-    page("set", "viewport", "1280", "800")
     shot = start(page, "doc-help")
     page("click", "#av-help")
     wait_for(lambda: _js(page, "document.querySelector('#av-help-dialog').open"), "the help to open")
@@ -89,7 +87,6 @@ HEAD = """Object.fromEntries(["av-pick", "av-edit", "av-status"].map((id) => {
 
 
 def test_the_panels_head_keeps_a_place_for_each_part_and_says_the_agents_state_as_a_pill(doc, page):
-    page("set", "viewport", "1280", "800")
     shot = start(page, "doc-panel")
     wait_for(lambda: _js(page, "document.querySelectorAll('#av-head #av-edit').length") == 1, "the Edit toggle")
     wait_for(lambda: _js(page, "document.querySelector('#av-status').textContent") != "connecting…", "the agent's state")
@@ -112,7 +109,6 @@ def test_the_panels_head_keeps_a_place_for_each_part_and_says_the_agents_state_a
 
 
 def test_one_send_is_filled_while_comments_wait(doc, page):
-    page("set", "viewport", "1280", "800")
     shot = start(page, "doc-drafts")
     filled = "document.querySelector('#av-form .av-button').dataset.variant ?? null"
     assert _js(page, filled) == "primary"
