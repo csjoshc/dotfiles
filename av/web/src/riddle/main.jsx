@@ -133,8 +133,8 @@ function start() {
   const regions = Object.fromEntries(["setup", "margin", "marks", "menu", "bar"].map((name) => [name, document.getElementById(`rd-${name}`)]));
   const base = /^\/p\/[^/]+/.exec(location.pathname)?.[0];
   if (!base || Object.values(regions).some((region) => !region)) return;
-  const carried = document.querySelector("script[data-av-kinds]");
-  const limits = carried ? JSON.parse(carried.dataset.avKinds).limits : { text: 10000, requests: 50, args: { riddle: { selection: 3000, prefix: 60, suffix: 60 } } };
+  // av's caps, which every page carries (pages.py): this file holds none of its own.
+  const { limits } = JSON.parse(document.querySelector("script[data-av-kinds]").dataset.avKinds);
   const key = `av-riddle:${base}`;
   const storage = heldStorage();
   const held = store(reduce, initial());

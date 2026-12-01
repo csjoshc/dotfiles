@@ -13,7 +13,7 @@ import pytest
 from avlib import acp, board, kinds, registry
 from board_seed import build
 from opened import open_page
-from server_support import own_host, page
+from server_support import own_host, page, refused
 
 
 @pytest.fixture(autouse=True)
@@ -158,10 +158,10 @@ def test_a_post_with_an_unknown_repo_runs_nothing(servers, tmp_path, monkeypatch
     calls = [len(repo.tracker.calls) for repo in seed.repos]
 
     for repo in ("no-such", str(seed.repos[0].project), "/etc/passwd"):
-        status, _, reason = page(
-            "POST", f"/p/{signed}/act", {"repo": repo, "verb": "cancel", "bead": "x-1"}, host
-        )
-        assert (status, reason.strip()) == (400, b"no such repo on this board"), repo
+        assert (
+            refused(page("POST", f"/p/{signed}/act", {"repo": repo, "verb": "cancel", "bead": "x-1"}, host))["said"]
+            == "no such repo on this board"
+        ), repo
 
     for repo, before in zip(seed.repos, calls, strict=True):
         assert len(repo.tracker.calls) == before

@@ -9,7 +9,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
-from avlib import deliver, registry, render, subjects, threads
+from avlib import core, deliver, registry, render, subjects, threads
 from avlib.riddle import store
 
 
@@ -34,7 +34,7 @@ def note(row: str) -> Path:
     ValueError."""
     subject = subjects.read(row)
     if not isinstance(subject, subjects.File) or render.kind_of(Path(subject.path)) != "doc":
-        raise ValueError("only a note's page has thoughts")
+        raise core.Refused("only a note's page has thoughts")
     return Path(subject.path)
 
 

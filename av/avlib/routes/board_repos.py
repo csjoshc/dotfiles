@@ -7,7 +7,7 @@ from __future__ import annotations
 from pathlib import Path
 from typing import Any
 
-from avlib import board, subjects
+from avlib import board, core, subjects
 
 
 def is_board(row: str) -> bool:
@@ -27,4 +27,4 @@ def project(body: dict[str, Any]) -> Path | None:
     for path, page_id in board.registered().items():
         if key == page_id:
             return path
-    raise ValueError("no such repo on this board")
+    raise core.Refused("no such repo on this board")

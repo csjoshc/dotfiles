@@ -27,9 +27,9 @@ BEAD_CAP = 200
 NOT_OPEN = "Nothing answered: the permission request you saw is no longer open"
 
 
-class Refused(ValueError):
-    """Nothing was written: the verb is not in the table, the tracker holds no such bead, the bead tracks
-    no pull request gh can read, or a merge names no number."""
+# Nothing was written: the verb is not in the table, the tracker holds no such bead, the bead tracks
+# no pull request gh can read, or a merge names no number. The one refusal class is core.Refused.
+Refused = core.Refused
 
 
 @dataclass(frozen=True)

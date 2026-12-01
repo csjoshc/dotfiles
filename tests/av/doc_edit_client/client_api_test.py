@@ -65,6 +65,7 @@ const response = (status, data, text = "") => ({
   text: () => Promise.resolve(text),
 });
 const stateWith = (rev, block) => ({ file: { rev }, mode: { name: "edit" }, block, notice: null });
+let IDS = 0;
 const makePage = (state) => {
   const requests = [];
   const made = makeStore(state);
@@ -77,6 +78,7 @@ const makePage = (state) => {
     clock: makeClock(),
     page: "PAGEID.signature",
     drawn: "d".repeat(64),
+    id: () => `id-${++IDS}`,
   };
   start(made.store, io);
   return { ...made, io, requests };
@@ -181,6 +183,7 @@ return {
         "was": "One.",
         "text": "Written.",
         "rev": "f" * 64,
+        "id": "id-1",
     }
     assert out["sent"] == [ARRIVED]
 
@@ -201,14 +204,14 @@ const attempt = async (settle) => {
 cases.saved = await attempt(async (page) =>
   page.requests[1].resolve(response(200, { ok: true, lines: "3", rev: "a".repeat(64) })));
 cases.refused = await attempt(async (page) =>
-  page.requests[1].resolve(response(200, { ok: false, changed: true, said: "the lines changed on disk" })));
+  page.requests[1].resolve(response(400, { done: false, changed: true, said: "the lines changed on disk" })));
 cases.said = await attempt(async (page) =>
-  page.requests[1].resolve(response(200, { ok: false, changed: false, said: "plan.md is gone from disk" })));
+  page.requests[1].resolve(response(400, { done: false, changed: false, said: "plan.md is gone from disk" })));
 cases.rejected = await attempt(async (page) => page.requests[1].reject(new Error("connection lost")));
 cases.fiveHundred = await attempt(async (page) => page.requests[1].resolve(response(503, null, "busy")));
 cases.fourReason = await attempt(async (page) =>
-  page.requests[1].resolve(response(400, null, "  rev must be the revision the page drew  ")));
-cases.fourEmpty = await attempt(async (page) => page.requests[1].resolve(response(404, null, "  ")));
+  page.requests[1].resolve(response(400, new Error("not json"))));
+cases.fourEmpty = await attempt(async (page) => page.requests[1].resolve(response(404, new Error("not json"))));
 cases.notJson = await attempt(async (page) => page.requests[1].resolve(response(200, new Error("bad json"))));
 cases.noAnswer = await attempt(async (page) => page.requests[1].resolve(response(200, { ok: false, changed: false })));
 // The clock the test moves: nothing at 9,999 ms, the failure at 10,000, a late answer dropped.
@@ -244,7 +247,7 @@ return cases;
     assert out["said"][-1] == failed("plan.md is gone from disk")
     assert out["rejected"][-1] == failed("the page server did not answer")
     assert out["fiveHundred"][-1] == failed("the server answered 503")
-    assert out["fourReason"][-1] == failed("rev must be the revision the page drew")
+    assert out["fourReason"][-1] == failed("the server answered 400")
     assert out["fourEmpty"][-1] == failed("the server answered 404")
     assert out["notJson"][-1] == failed("the page server did not answer")
     assert out["noAnswer"][-1] == failed("the page server did not answer")
@@ -314,7 +317,7 @@ return {
   fiveHundred: await run((r) => r.resolve(response(503, null, "busy"))),
   notAnswer: await run((r) => r.resolve(response(200, { ok: "later" }))),
   refused: await run((r) =>
-    r.resolve(response(200, { ok: false, changed: true, said: "the lines changed on disk" }))),
+    r.resolve(response(400, { done: false, changed: true, said: "the lines changed on disk" }))),
   saved: await run((r) => r.resolve(response(200, { ok: true, lines: "3", rev: "b".repeat(64) }))),
 };
 """
@@ -369,7 +372,7 @@ page.set(stateWith(moved, { ...saving, was: "Disk.", draft: "" }));
 return JSON.parse(page.requests[2].options.body);
 """
     )
-    assert posted == {"lines": "3", "was": "Disk.", "text": "", "rev": "e" * 64}
+    assert posted == {"lines": "3", "was": "Disk.", "text": "", "rev": "e" * 64, "id": "id-2"}
 
 
 def test_a_gone_box_forgets_its_revision(run_node):
@@ -521,18 +524,19 @@ const block = { lines: "3", was: "One.", draft: "Written." };
 const insert = { lines: "1", was: "", draft: "New." };
 const lost = (request) => request.reject(new Error("connection lost"));
 const refused = (request) =>
-  request.resolve(response(200, { ok: false, changed: true, said: "the lines changed on disk" }));
+  request.resolve(response(400, { done: false, changed: true, said: "the lines changed on disk" }));
 return { block: await run(block, lost), insert: await run(insert, lost), refused: await run(block, refused) };
 """,
         {"rev": rev, "moved": moved},
     )
     block = {"lines": "3", "was": "One.", "text": "Written.", "rev": rev}
     insert = {"lines": "1", "was": "", "text": "New.", "rev": rev}
-    # A post that got no answer is sent again with its first revision, though file.rev moved on;
-    # a post the route answered starts a new save, which takes the revision the page drew by then.
-    assert posted["block"] == [block, block]
-    assert posted["insert"] == [insert, insert]
-    assert posted["refused"] == [block, {**block, "rev": moved}]
+    # A post that got no answer is sent again as it was, its first revision and its id, though
+    # file.rev moved on; a post the route answered starts a new save, which takes the revision the
+    # page drew by then and makes an id of its own.
+    assert posted["block"] == [{**block, "id": "id-1"}, {**block, "id": "id-1"}]
+    assert posted["insert"] == [{**insert, "id": "id-2"}, {**insert, "id": "id-2"}]
+    assert posted["refused"] == [{**block, "id": "id-3"}, {**block, "rev": moved, "id": "id-4"}]
 
     doc = tmp_path / "plan.md"
     doc.write_bytes(PLAN)
@@ -552,3 +556,34 @@ return { block: await run(block, lost), insert: await run(insert, lost), refused
     # The insert form adds its text before the line it names.
     assert save(posted["insert"][0]) == {"ok": True, "lines": "1", "rev": hashlib.sha256(INSERTED).hexdigest()}
     assert doc.read_bytes() == INSERTED
+
+
+def test_a_save_keeps_one_id_for_its_retries_and_a_new_save_makes_another(run_node):
+    """#538: a save is posted again only when its answer never came, and that post carries the id the
+    first one made, so the route can answer it again instead of writing again. A save that was
+    answered — ok or refused — is a new one next time, with a fresh id."""
+    out = run_node(
+        PRELUDE
+        + """
+const page = await open();
+page.set(stateWith(REV, { ...saving }));
+await flush();
+const first = JSON.parse(page.requests[1].options.body);
+// The answer never came: "Try again" posts the same save, under the same id.
+await page.io.clock.advance(10000);
+page.set(stateWith(REV, { ...saving }));
+await flush();
+const retry = JSON.parse(page.requests[2].options.body);
+// Answered ok, then the box saves again: this post is a new save and makes its own id.
+page.requests[2].resolve(response(200, { ok: true, lines: "3", rev: "a".repeat(64) }));
+await flush();
+page.set(stateWith(REV, { ...saving, draft: "Again." }));
+await flush();
+const next = JSON.parse(page.requests[3].options.body);
+return { first, retry, next };
+"""
+    )
+    assert out["first"]["id"] == "id-1"
+    assert out["retry"]["id"] == "id-1"
+    assert out["retry"]["rev"] == out["first"]["rev"]
+    assert out["next"]["id"] == "id-2"

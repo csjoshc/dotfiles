@@ -19,7 +19,7 @@ from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
-from avlib import board, deliver, kinds, registry, view_detail, views
+from avlib import board, core, deliver, kinds, registry, view_detail, views
 from avlib.board import joined
 from avlib.routes import board_repos
 from avlib.routes.common import _Handler
@@ -82,16 +82,16 @@ def _ticket(row: str, body: dict[str, Any]) -> dict[str, Any]:
     board alone: on any other page the post is refused, and a bead that names no ticket file is
     refused on the board too."""
     if not board_repos.is_board(row):
-        raise ValueError("only the one board opens a task's ticket")
+        raise core.Refused("only the one board opens a task's ticket")
     project = board_repos.project(body)
     if project is None:
-        raise ValueError("the post names no repo")
+        raise core.Refused("the post names no repo")
     data = joined.data_of(body.get("repo") or "")
     bead = body.get("bead")
     issue = next((i for i in (data or {}).get("issues", ()) if i["id"] == bead), None)
     spec = (data or {}).get("specs", {}).get(issue["spec_id"]) if issue and issue.get("spec_id") else None
     if spec is None:
-        raise ValueError(f"{bead} names no ticket file")
+        raise core.Refused(f"{bead} names no ticket file")
     # Bound as a diff page is (act.view_changes): through the task's subject's session, so a comment
     # on the ticket reaches the task's agent.
     session = registry.bound(board.task_subject(project, str(bead)))

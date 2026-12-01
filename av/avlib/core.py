@@ -20,6 +20,7 @@ import subprocess
 from dataclasses import dataclass
 from functools import cache
 from pathlib import Path
+from typing import Any
 
 from avlib import atomic
 
@@ -85,11 +86,11 @@ def state_dir() -> Path:
     return state
 
 
-# The key every loopback API call and every page capability rests on: 32 random bytes, as hex.
+# Every secret here (the API token, the page-link key): 32 random bytes, as hex.
 _TOKEN = re.compile(r"[0-9a-f]{64}")
 
 
-def _kept_token(path: Path) -> str:
+def _kept(path: Path) -> str:
     try:
         held = path.read_text().strip()
     except FileNotFoundError:
@@ -97,12 +98,12 @@ def _kept_token(path: Path) -> str:
     return held if _TOKEN.fullmatch(held) else ""
 
 
-def token() -> str:
-    """The API token, made by the first read. A file that holds no token (an empty one a crash left,
-    say) counts as none and is made again: an empty key would admit `Bearer ` and sign with a key
-    anyone can compute."""
-    path = state_dir() / "token"
-    if held := _kept_token(path):
+def _secret(name: str) -> str:
+    """The secret `name` is kept as: created under the state directory at 0o600 on its first ask. A
+    file that holds no secret (an empty one a crash left, say) counts as none and is made again: an
+    empty key would admit `Bearer ` and sign with a key anyone can compute."""
+    path = state_dir() / name
+    if held := _kept(path):
         return held
     part = atomic.staged(path, secrets.token_hex(32) + "\n")
     try:
@@ -110,17 +111,24 @@ def token() -> str:
         # and reads the first one's, so no page is signed with a key that then goes.
         os.link(part, path)
     except FileExistsError:
-        if not _kept_token(path):
-            os.replace(part, path)  # the file there holds no token
+        if not _kept(path):
+            os.replace(part, path)  # the file there holds no secret
     finally:
         atomic.drop(part)
-    return _key(_kept_token(path))
-
-
-def _key(value: str) -> str:
+    value = _kept(path)
     if not value:
-        raise RuntimeError(f"av: no API token in {state_dir() / 'token'}")
+        raise RuntimeError(f"av: no secret in {path}")
     return value
+
+
+def token() -> str:
+    """The API's bearer token, which signs no page link."""
+    return _secret("token")
+
+
+def link_key() -> str:
+    """The secret page links are signed with, beside the token: it answers no bearer."""
+    return _secret("link-key")
 
 
 def check_bearer(header: str | None) -> bool:
@@ -132,7 +140,10 @@ def check_bearer(header: str | None) -> bool:
 
 
 def _sig(page_id: str) -> str:
-    return hmac.new(_key(token()).encode(), page_id.encode(), hashlib.sha256).hexdigest()[:24]
+    key = link_key()
+    if not key:  # an empty key signs with one anyone can compute
+        raise RuntimeError(f"av: no page-link key in {state_dir() / 'link-key'}")
+    return hmac.new(key.encode(), page_id.encode(), hashlib.sha256).hexdigest()[:24]
 
 
 def sign(page_id: str) -> str:
@@ -180,3 +191,16 @@ class Refusal:
     each defined a look-alike of their own. acp's is a subclass of this, adding `gone`."""
 
     said: str
+
+
+class Refused(ValueError):
+    """A request refused on purpose, raised with the sentence the user is told. Every listener answers
+    it the same way: a 4xx {"done": false, "said": the sentence}, `status` choosing which 4xx and
+    `extra` the body's further fields. Any other exception, a ValueError included, is av's own and
+    answers the shared 500: a bug can no longer pose as a refusal, so a refusal may still be raised
+    as the ValueError every caller it passed expected."""
+
+    def __init__(self, said: str, status: int = 400, **extra: Any) -> None:
+        super().__init__(said)
+        self.status = status
+        self.extra = extra

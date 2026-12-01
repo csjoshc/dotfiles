@@ -39,11 +39,15 @@ async function ask(fetch, address, body) {
     const text = await answer.text();
     try {
       const said = JSON.parse(text);
+      // The one refusal, {done: false, said, ...}: read as the answer this module has always made.
+      if (said && typeof said === "object" && said.done === false && typeof said.said === "string") {
+        return { ok: false, kind: typeof said.kind === "string" ? said.kind : "invalid", said: said.said };
+      }
       if (said && typeof said === "object" && typeof said.ok === "boolean") return !said.ok || areThoughts(said.thoughts) ? said : UNANSWERED;
     } catch {
       // Not JSON: a sentence of the server's, read below.
     }
-    // The server answers a malformed request with 400 and one sentence of text.
+    // A 4xx the route answered in words still reads as one.
     if (answer.status >= 400 && answer.status < 500 && text.trim()) return { ok: false, kind: "invalid", said: text.trim() };
     return UNANSWERED;
   } catch {

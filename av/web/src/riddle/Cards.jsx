@@ -345,9 +345,11 @@ export function Cards() {
   // note) moved every passage under what grew: the page's size tells both. The note's own size
   // (an image of it that loads, a part the owner opens) is watched for itself: the page's does
   // not tell of it while the column of cards, longer than the note, keeps the page as long as it
-  // is. The shell draws into the note's region and never replaces it.
+  // is. The shell draws into the note's region and never replaces it. The message bar is watched
+  // too: the room the margin leaves under its last card is the bar's height, and a bar that grew
+  // with drafts or lines would else stand over that card's buttons.
   useEffect(() => {
-    const watched = [document.body, note()].filter(Boolean);
+    const watched = [document.body, note(), document.getElementById(BAR)].filter(Boolean);
     for (const part of watched) observer.observe(part);
     return () => {
       for (const part of watched) observer.unobserve(part);

@@ -310,12 +310,14 @@
   border-color: var(--accent);
 }
 
-/* The selection bar: over the board, clear of the columns. */
+/* The selection bar: at the foot of the board's own view, in sight while the view scrolls either
+   way. Sticky, not fixed to the window, so it never stands over the drawer beside the view or the
+   refused presses under it. */
 #selection-bar {
-  position: fixed;
-  left: 50%;
-  bottom: var(--space-4);
-  transform: translateX(-50%);
+  position: sticky;
+  left: 0;
+  bottom: var(--space-2);
+  width: fit-content;
   display: flex;
   align-items: center;
   gap: var(--space-3);
@@ -344,7 +346,7 @@
   border-color: var(--accent);
 }
 
-/* The quick-add at the top of the loose lane's To do. */
+/* The quick-add at the top of each lane's To do. */
 .quick-add {
   margin-bottom: var(--space-1);
 }
@@ -365,7 +367,7 @@
   outline: 2px solid var(--accent);
   outline-offset: 1px;
 }
-#col-todo-quickadd-error {
+.quick-add-error {
   margin: var(--space-1) 0 0;
   color: var(--err);
   font-size: var(--type-small);

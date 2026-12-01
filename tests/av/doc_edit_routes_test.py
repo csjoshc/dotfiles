@@ -257,7 +257,7 @@ def test_a_save_to_a_file_av_will_not_edit_is_refused_with_its_reason(servers, t
         body = a_save(drew(signed))
         become(doc)
         before = held(folder)
-        assert save(signed, body) == (200, {"ok": False, "changed": False, "said": said}), what
+        assert save(signed, body) == (400, {"done": False, "changed": False, "said": said}), what
         assert held(folder) == before, what
         told[what] = sent(waiting)
     assert not copies(tmp_path).exists()
@@ -303,13 +303,15 @@ def test_a_malformed_save_is_refused_and_nothing_is_written(servers, tmp_path):
         "a rev with a letter that is no hex digit": {**good, "rev": "g" + drawn[1:]},
         "text with a lone surrogate": {**good, "text": "Written \ud800."},
         "was with a lone surrogate": {**good, "was": "One \udfff."},
+        "text with a CR": {**good, "text": "Written.\r"},
+        "text that starts with a BOM": {**good, "text": "\ufeffWritten."},
     }
     before = held(folder)
     for what, body in malformed.items():
-        status, words = save(signed, body)
+        status, answer = save(signed, body)
         assert status == 400, what
         # The page shows the words inside a sentence of its own.
-        assert words and not words.endswith("."), what
+        assert answer["said"] and not answer["said"].endswith("."), what
         assert held(folder) == before, what
     # Not JSON: the server is told that the body ends after its first nine bytes, `{"lines":`.
     assert save(signed, good, headers={"Content-Length": 9})[0] == 400
@@ -325,7 +327,7 @@ def test_a_malformed_save_is_refused_and_nothing_is_written(servers, tmp_path):
     # 400, and a well-formed save there is told that the doc is gone.
     doc.unlink()
     assert save(signed, {**good, "rev": drawn[:63]})[0] == 400
-    assert save(signed, good) == (200, {"ok": False, "changed": False, "said": "plan.md is gone from disk"})
+    assert save(signed, good) == (400, {"done": False, "changed": False, "said": "plan.md is gone from disk"})
 
 
 def test_a_body_over_the_cap_is_refused_before_it_is_read(servers, tmp_path):
@@ -344,6 +346,45 @@ def test_a_body_over_the_cap_is_refused_before_it_is_read(servers, tmp_path):
     before = held(folder)
     assert save(signed, None, headers={"Content-Length": 4_000_001})[0] == 400
     assert held(folder) == before
+
+
+def test_a_save_posted_again_under_its_id_is_answered_and_writes_nothing(servers, tmp_path):
+    """#538: a post whose answer never came back is sent again as it was, id and all. The id is what
+    the route remembers: the second post is answered what the first was and writes nothing."""
+    folder = tmp_path / "work"
+    doc = a_doc(folder)
+    signed = open_page(doc)
+    # A save that adds a line, where the same post reached twice would add it twice.
+    body = {"lines": "3", "was": "", "text": "New.", "rev": drew(signed), "id": "the-id-the-page-made"}
+    landed = b"# Plan\n\nNew.\nOne.\n\nTwo.\n"
+    first = (200, {"ok": True, "lines": "3", "rev": rev(landed)})
+    assert save(signed, body) == first
+    assert doc.read_bytes() == landed
+
+    # The ack lost, the page posts it again: the same answer, and the line is not added twice.
+    assert save(signed, body) == first
+    assert doc.read_bytes() == landed
+
+    # The remembered answer is the id's own, whatever the file says when the post arrives. This save
+    # is refused first: "Two." stands a line below where it names it after "New." landed, so the file
+    # changed under it. Then the change is undone, which would let the same body land; under its id
+    # the post is still answered the refusal it was given, and writes nothing.
+    refused_body = {"lines": "6", "was": "Two.", "text": "Three.", "rev": drew(signed), "id": "the-id-that-was-refused"}
+    doc.write_bytes(b"# Plan\n\nNew.\nOne.\n\nChanged.\n")
+    refused = (400, {"done": False, "changed": True, "said": "the lines changed on disk"})
+    assert save(signed, refused_body) == refused
+    doc.write_bytes(landed)
+    assert save(signed, refused_body) == refused
+    assert doc.read_bytes() == landed
+
+    # The id is what is remembered, not the body: under another id the same post is the new save it
+    # claims to be, and lands.
+    again = b"# Plan\n\nNew.\nOne.\n\nThree.\n"
+    assert save(signed, {**refused_body, "id": "the-next-save"}) == (200, {"ok": True, "lines": "6", "rev": rev(again)})
+    assert doc.read_bytes() == again
+
+    # An id that is no text is refused like any other malformed field.
+    assert save(signed, {**a_save(drew(signed)), "id": 7})[0] == 400
 
 
 def test_a_save_from_anywhere_but_the_pages_own_shell_is_refused_and_writes_nothing(servers, tmp_path):
@@ -443,16 +484,16 @@ def test_the_content_port_serves_no_edit_route(servers, tmp_path):
     assert save(signed, body) == LANDED
 
 
-def test_a_refusal_the_page_can_act_on_is_200_a_malformed_request_400_and_one_not_from_the_shell_403(servers, tmp_path):
+def test_a_refusal_the_page_can_act_on_is_400_json_a_malformed_request_too_and_one_not_from_the_shell_403(servers, tmp_path):
     doc = a_doc(tmp_path / "work")
     signed = open_page(doc)
     path = f"/p/{signed}/save"
     # Its old text never stood in the file: the page can act on that, by showing what does.
     stale = {**a_save(drew(signed)), "was": "One, as it never stood."}
     status, kind, answer = page("POST", path, stale)
-    assert (status, kind) == (200, "application/json")
-    assert json.loads(answer) == {"ok": False, "changed": True, "said": "the lines changed on disk"}
-    assert page("POST", path, {**stale, "lines": "0"})[:2] == (400, "text/plain")
+    assert (status, kind) == (400, "application/json")
+    assert json.loads(answer) == {"done": False, "changed": True, "said": "the lines changed on disk"}
+    assert page("POST", path, {**stale, "lines": "0"})[:2] == (400, "application/json")
     assert page("POST", path, stale, headers={"Origin": "http://evil.example"})[:2] == (403, "text/plain")
     assert doc.read_bytes() == PLAN
 
@@ -557,7 +598,7 @@ def test_a_save_checked_against_a_file_an_agent_just_wrote_is_refused_and_the_pa
     body = {**a_save(drew(signed)), "text": "One, as I have it."}
     agents = b"# Plan\n\nOne, as the agent has it.\n\nTwo.\n"
     doc.write_bytes(agents)
-    assert save(signed, body) == (200, {"ok": False, "changed": True, "said": "the lines changed on disk"})
+    assert save(signed, body) == (400, {"done": False, "changed": True, "said": "the lines changed on disk"})
     assert doc.read_bytes() == agents
     [(event, told)] = sent(waiting)
     assert (event, told["text"], told["rev"]) == ("doc", agents.decode(), rev(agents))

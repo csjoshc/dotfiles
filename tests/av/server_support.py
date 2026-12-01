@@ -96,6 +96,15 @@ def page(
     return send(core.page_port(), method, path, host, {**as_the_shell(host), **(headers or {})}, body)
 
 
+def refused(answer: tuple[int, str | None, bytes]) -> dict:
+    """The body the one refusal shape answers: 400 JSON of `done` and `said`."""
+    status, content_type, body = answer
+    assert (status, content_type) == (400, "application/json"), answer
+    got = json.loads(body)
+    assert got["done"] is False, got
+    return got
+
+
 def tags(html: str, name: str) -> list[dict]:
     """The attributes of each `name` element of a document, in document order."""
     found: list[dict] = []
