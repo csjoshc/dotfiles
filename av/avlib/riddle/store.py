@@ -10,7 +10,6 @@ import fcntl
 import hashlib
 import json
 import os
-import tempfile
 import threading
 import unicodedata
 from collections.abc import Callable, Iterator
@@ -18,6 +17,7 @@ from contextlib import contextmanager
 from pathlib import Path
 from typing import Any
 
+from avlib import atomic
 from avlib.riddle import checks
 
 # One lock a thoughts file, by what a volume takes for one file, not by how its path is spelled:
@@ -147,13 +147,5 @@ def write(note: Path, change: Callable[[Any], Any], rev: str | None = None) -> t
         now = hashlib.sha256(new).hexdigest()
         # The bytes decide, not `answer == stored`: a change may edit what it was handed.
         if now != at:
-            # A reader sees the old file or the new one. The part is a dot-file: av neither
-            # serves nor watches one, so no page sees it.
-            fd, part = tempfile.mkstemp(prefix=".riddle-", dir=file.parent)
-            try:
-                with os.fdopen(fd, "wb") as stream:
-                    stream.write(new)
-                os.replace(part, file)
-            finally:
-                Path(part).unlink(missing_ok=True)
+            atomic.write(file, new)
         return answer, now

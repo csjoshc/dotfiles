@@ -27,7 +27,6 @@ A board with an attended task is read each minute (live_round), even if its own 
 from __future__ import annotations
 
 import json
-import os
 import socket
 import threading
 import time
@@ -39,6 +38,7 @@ from typing import Any
 from avlib import (
     acp,
     act,
+    atomic,
     board,
     core,
     deliver,
@@ -349,8 +349,7 @@ def leave() -> None:
         return
     path = core.state_dir() / RECORD
     try:
-        path.with_suffix(".tmp").write_text(json.dumps({"at": time.time(), "agents": held}))
-        os.replace(path.with_suffix(".tmp"), path)
+        atomic.write(path, json.dumps({"at": time.time(), "agents": held}))
     except OSError as e:
         print(f"av: the agents were not recorded for the next process: {e}", flush=True)
 
