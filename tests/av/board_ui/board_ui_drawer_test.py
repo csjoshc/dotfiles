@@ -282,7 +282,8 @@ def test_focus_enters_the_drawer_and_returns_to_the_card(board_at):
         lambda: _js(page, f"document.activeElement?.id === {card!r}"),
         "focus to return to the card",
     )
-    assert _state(page, "state.selected") == view["uid"]
+    # The focus is the card's; the selection went with the drawer.
+    assert _state(page, "state.selected") is None
 
 
 def test_the_board_stays_usable_beside_the_drawer(board_at):
@@ -362,13 +363,15 @@ def test_a_removed_task_says_why_its_drawer_closed(board_at):
 
 def test_arrows_stop_at_the_ends(board_at):
     page, _seed = board_at("state=todo")
-    tasks = [view for view in _tasks() if view["column"] == "todo"]
+    # The column's order: its ready cards, then the waiting ones.
+    tasks = sorted((view for view in _tasks() if view["column"] == "todo"), key=lambda view: view["state"] == "waiting")
     first, last = tasks[0], tasks[-1]
     page("click", f"#card-{first['short']}")
     _drawer(page, first)
     page("press", "ArrowUp")
     settled(page)
     assert _state(page, "state.drawer?.uid") == first["uid"]
+    page("scrollintoview", f"#card-{last['short']}")
     page("click", f"#card-{last['short']}")
     _drawer(page, last)
     page("press", "ArrowDown")
@@ -589,7 +592,8 @@ def test_long_words_and_wide_tables_stay_inside_the_drawer(board_at):
 
 def test_modified_arrows_do_not_move_and_esc_returns_to_the_last_card(board_at):
     page, _seed = board_at("state=todo")
-    tasks = [view for view in _tasks() if view["column"] == "todo"]
+    # The column's order: its ready cards, then the waiting ones.
+    tasks = sorted((view for view in _tasks() if view["column"] == "todo"), key=lambda view: view["state"] == "waiting")
     first, second, third = tasks[0], tasks[1], tasks[2]
     page("click", f"#card-{first['short']}")
     _drawer(page, first)

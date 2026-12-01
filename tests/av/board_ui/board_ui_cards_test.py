@@ -195,6 +195,8 @@ def test_selection_highlights_prerequisites_and_dependents(board_at, seeded):
     card = f"card-{view['short']}"
     wait_for(lambda: _in_page(page, card), "the card")
 
+    # A waiting card sorts after the ready ones, below the column's fold.
+    page("scrollintoview", f"#{card}")
     page("click", f"#{card}")
     wait_for(lambda: _in_page(page, "selection-bar"), "the selection bar")
     assert _state(page, "state.selected") == view["uid"]
@@ -441,6 +443,7 @@ def test_a_done_prerequisite_shows_while_done_is_folded(board_at):
     [dependent] = [b["id"] for b in south.tracker.bd.beads.values() if b["title"] == "Backfill the seed's notes"]
     done = _view(seed, "done", repo=1)
     view = next(v for v in _tasks() if v["id"] == dependent)
+    page("scrollintoview", f"#card-{view['short']}")
     page("click", f"#card-{view['short']}")
     wait_for(lambda: _in_page(page, "selection-bar"), "the selection")
     # Done is folded, yet the selected task's done prerequisite shows, with its tag.
@@ -729,7 +732,13 @@ def test_tab_walks_every_card_of_the_seeded_board(board_at, seeded, group):
         for view in _tasks()
         if not (group == "epic" and view["is_epic"]) and (view["column"] != "done" or board_seed.recent(view))
     }
-    wait_for(lambda: _in_page(page, "col-todo-quickadd-input"), "the board")
+    if group == "epic":
+        # Idle epics start folded to their band: every lane opened first.
+        wait_for(lambda: _in_page(page, "lanes-fold"), "the board")
+        if _js(page, "document.getElementById('lanes-fold').textContent") == "Expand all":
+            page("click", "#lanes-fold")
+    else:
+        wait_for(lambda: _in_page(page, "col-todo-quickadd-input"), "the board")
     for fold in _js(page, "[...document.querySelectorAll('.col-fold')].map((el) => el.id)"):
         page("click", f"#{fold}")
 
@@ -926,11 +935,8 @@ def test_the_floating_panels_take_their_shadow_from_the_theme(board_at):
     page("hover", f"#{card}")
     wait_for(lambda: _in_page(page, summary), "the summary")
     summary_shadow = shadows(summary)
-    page("click", f"#{card}")
-    wait_for(lambda: _in_page(page, "selection-bar"), "the selection bar")
-    bar_shadow = shadows("selection-bar")
+    # The selection bar no longer floats: it has its own slot under the view, and no shadow.
     assert summary_shadow["dark"] != summary_shadow["light"], "the summary's shadow is one colour in both themes"
-    assert bar_shadow["dark"] != bar_shadow["light"], "the selection bar's shadow is one colour in both themes"
 
 
 def test_a_virtualised_column_keeps_the_card_gap(board_at):

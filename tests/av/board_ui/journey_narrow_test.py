@@ -431,13 +431,14 @@ def test_a_window_made_narrow_and_wide_again_keeps_the_board_s_folded_panel(boar
 
 
 def test_the_selection_bar_stays_in_the_board_beside_the_drawer(board_at):
-    """With a task selected and its drawer open at 1280 px, the selection bar stands inside the
-    board's own view: over neither the drawer's sections nor the refused presses under the board."""
+    """With a task selected and its drawer open at 1280 px, the selection bar stands in its own slot
+    under the board's view, as wide as it: over neither the view's cards, the drawer's sections nor
+    the refused presses under the board."""
     page, seed = board_at()
     page("set", "viewport", "1280", "800")
     _loaded(page, _tasks())
     _open(page, _view(seed, "ready")["short"])
     wait_for(lambda: _in_page(page, "selection-bar"), "the selection bar")
     bar, view = _measured(page, "#selection-bar"), _measured(page, ".board-view")
-    inside = view["left"] <= bar["left"] and bar["right"] <= view["right"] and view["top"] <= bar["top"] and bar["bottom"] <= view["bottom"]
-    assert inside, (bar, view)
+    under = view["left"] <= bar["left"] and bar["right"] <= view["right"] and bar["top"] >= view["bottom"] - 1
+    assert under, (bar, view)

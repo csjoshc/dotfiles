@@ -1,7 +1,8 @@
-// A card's summary, drawn in the card's popover under the card and as wide as it, so it never covers
-// the next column: the full id, the state's label, the whole title the card cuts, the agent's label
-// and its activity line, the first lines of the task's summary, and the button of its primary
-// action. Clicks are stopped at the popup: a press inside is no click on the card, or a press on the
+// A card's summary, drawn in the card's popover beside the card, into the free space on its right (on
+// its left where the window has none), so it never covers the next card of its column: the full id,
+// the state's label (its one status line), the whole title the card cuts, each open task it waits on (short id and
+// title), the agent's label and its activity line, the first lines of the task's summary, and the
+// button of its primary action. Clicks are stopped at the popup: a press inside is no click on the card, or a press on the
 // button would select and open the task too.
 import { useEffect, useState } from "react";
 import { Popover } from "@base-ui/react/popover";
@@ -23,7 +24,7 @@ export const pageStops = () =>
       !el.closest("[data-base-ui-focus-guard], .card-summary"),
   );
 
-export function Summary({ task, close }) {
+export function Summary({ task, blockers = [], close }) {
   // `answer` is the one primary that is no action of the view: it opens the permission request.
   const action = task.actions.find((each) => each.verb === task.primary);
   const cardId = `card-${task.short}`;
@@ -49,7 +50,14 @@ export function Summary({ task, close }) {
   const buttonId = `card-${task.short}-action-${task.primary}`;
   return (
     <Popover.Portal>
-      <Popover.Positioner side="bottom" align="start" sideOffset={4} collisionPadding={8}>
+      <Popover.Positioner
+        side="right"
+        align="start"
+        sideOffset={8}
+        collisionPadding={8}
+        // Right or left of the card, never under it, where it would cover the next card.
+        collisionAvoidance={{ side: "flip", align: "shift", fallbackAxisSide: "none" }}
+      >
         <Popover.Popup
           id={`summary-${task.short}`}
           className="card-summary"
@@ -83,8 +91,19 @@ export function Summary({ task, close }) {
             </span>
           </header>
           <p className="summary-title">{task.title}</p>
+          {blockers.length > 0 && (
+            <ul className="summary-blockers">
+              {blockers.map(({ id, title }) => (
+                <li key={id} className="summary-blocker">
+                  <code>{id}</code>
+                  <span>{title}</span>
+                </li>
+              ))}
+            </ul>
+          )}
           {task.agent && <p className="summary-agent">{task.agent.label}</p>}
-          {task.line && <p className="summary-line">{task.line}</p>}
+          {/* A waiting task's line says what its label and blockers say already. */}
+          {task.line && task.state !== "waiting" && task.line !== task.label && <p className="summary-line">{task.line}</p>}
           {task.summary && <p className="summary-text">{task.summary}</p>}
           {task.primary && (
             <Tooltip.Root disableHoverablePopup>

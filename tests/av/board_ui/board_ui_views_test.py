@@ -227,7 +227,8 @@ def test_the_list_shares_the_boards_selection(board_at):
     wait_for(lambda: _in_page(page, f"row-{view['short']}"), "the row to draw")
     page("click", f"#row-{view['short']}")
     wait_for(lambda: _state(page, "state.selected") == view["uid"], "the row's task to be selected")
-    board_at("view=board")
+    # The view's own switch: an address with no task in it would close the drawer, and the selection with it.
+    page("click", "#view-switch-board")
     wait_for(lambda: _in_page(page, f"card-{view['short']}"), "the card to draw")
     assert _state(page, "state.selected") == view["uid"]
 
@@ -417,6 +418,8 @@ def test_a_dimmed_node_still_reads_and_the_dimming_ends(board_at):
         "the dimming to end with the drawer",
     )
     # A selection the filter hides dims nothing.
+    # Closing the drawer took the selection with it: select the task again as a click does.
+    _dispatch(page, {"type": "select", "uid": ready["uid"]})
     _dispatch(page, {"type": "openDrawer", "uid": ready["uid"]})
     wait_for(lambda: _state(page, "state.drawer?.uid") == ready["uid"], "the drawer to reopen")
     page("fill", "#filter-input", other["title"])

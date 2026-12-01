@@ -1,0 +1,216 @@
+// The Board view's lanes over a long board: which epics start folded, the per-column cap, the empty
+// columns' rails, the lane's one band (progress, Done's fold, the add), short ids and what a card
+// waits on, and the relation bar in the slot the page keeps for it.
+import { act, cleanup, fireEvent, render, within } from "@testing-library/react";
+
+import { initialState, reducer, select, setQuery, snapshot } from "../state/store.js";
+import { BoardView } from "./BoardView.jsx";
+
+const NOW = Date.parse("2026-11-30T12:00:00Z");
+const rules = { columns: ["todo", "working", "needs_you", "in_review", "done"], done_days: 7, text_cap: 10_000 };
+const day = (n) => new Date(NOW - n * 86_400_000).toISOString();
+
+// A task view as the server sends it; `id` is the bead id, `epic` the lane's key.
+const view = (id, over = {}) => ({
+  uid: `r1/${id}`,
+  repo: "r1",
+  id,
+  short: id.replace(/^dotfiles-/, "").replace(".", "-"),
+  title: `Task ${id}`,
+  state: "ready",
+  label: "Ready",
+  column: "todo",
+  epic: null,
+  is_epic: false,
+  needs: [],
+  dependents: [],
+  actions: [],
+  primary: null,
+  request: null,
+  pr: null,
+  agent: null,
+  created: day(3),
+  updated: day(1),
+  closed: "",
+  ...over,
+});
+const done = (id, over = {}) => view(id, { state: "done", label: "Done", column: "done", closed: day(1), ...over });
+const epic = (key, title) => ({ key, title, repos: ["r1"], uids: [`r1/${key}`] });
+const REPO = { key: "r1", name: "dotfiles", error: "", findings: [] };
+
+function draw(tasks, epics, { repos = [REPO], actions = [] } = {}) {
+  const heads = epics.map(({ key, title }) => view(key, { title, is_epic: true }));
+  const board = { version: 1, repos, tasks: [...heads, ...tasks], epics, rules };
+  let state = [snapshot(board), ...actions].reduce(reducer, initialState());
+  const dispatch = vi.fn();
+  const foot = document.createElement("div");
+  document.body.append(foot);
+  const shown = (s) => s.tasks.filter((task) => !s.query || task.title.includes(s.query));
+  const drawn = render(<BoardView state={state} dispatch={dispatch} tasks={shown(state)} now={NOW} foot={foot} />);
+  const redo = (...more) => {
+    state = more.reduce(reducer, state);
+    drawn.rerender(<BoardView state={state} dispatch={dispatch} tasks={shown(state)} now={NOW} foot={foot} />);
+  };
+  return { ...drawn, dispatch, foot, redo };
+}
+
+const lane = (key) => document.getElementById(`lane-${key}`);
+const cards = (el) => el.querySelectorAll(".card");
+const isOpen = (key) => document.getElementById(`lane-${key}-toggle`).getAttribute("aria-expanded") === "true";
+
+beforeEach(() => localStorage.clear());
+afterEach(() => {
+  cleanup();
+  document.body.replaceChildren();
+});
+
+describe("epic lanes on a long board", () => {
+  const board = () => [
+    // "busy" has a card at work; "idle" only waits in To do; "over" is all done.
+    view("busy-1", { epic: "busy", state: "working", label: "Working", column: "working" }),
+    ...Array.from({ length: 9 }, (_, n) => view(`busy-t${n}`, { epic: "busy" })),
+    view("idle-1", { epic: "idle" }),
+    done("idle-2", { epic: "idle" }),
+    done("over-1", { epic: "over" }),
+    done("over-2", { epic: "over" }),
+  ];
+  const epics = [epic("busy", "Busy epic"), epic("idle", "Idle epic"), epic("over", "Finished epic")];
+
+  it("starts finished and idle epics folded to their band, which keeps name, progress and open count", () => {
+    draw(board(), epics);
+    expect(lane("busy").querySelector(".lane-cols").hidden).toBe(false);
+    for (const key of ["idle", "over"]) expect(lane(key).querySelector(".lane-cols").hidden).toBe(true);
+    const head = lane("idle").querySelector(".lane-head");
+    expect(within(head).getByText("Idle epic")).toBeTruthy();
+    expect(head.querySelector('[role="progressbar"]')).toBeTruthy();
+    expect(head.querySelector(".lane-meta").textContent).toBe("1/2 done · 1 open");
+  });
+
+  it("shows six cards a column, then Show N more and Show fewer", () => {
+    draw(board(), epics);
+    const todo = document.getElementById("lane-busy-col-todo");
+    expect(cards(todo)).toHaveLength(6);
+    fireEvent.click(within(lane("busy")).getByRole("button", { name: "Show 3 more" }));
+    expect(cards(todo)).toHaveLength(9);
+    fireEvent.click(within(lane("busy")).getByRole("button", { name: "Show fewer" }));
+    expect(cards(todo)).toHaveLength(6);
+  });
+
+  it("expands and collapses every lane from the column-head strip, and keeps each lane's fold", () => {
+    const { unmount } = draw(board(), epics);
+    const strip = document.querySelector(".col-heads");
+    fireEvent.click(within(strip).getByRole("button", { name: "Expand all" }));
+    for (const key of ["busy", "idle", "over"]) expect(isOpen(key)).toBe(true);
+    fireEvent.click(within(strip).getByRole("button", { name: "Collapse all" }));
+    for (const key of ["busy", "idle", "over"]) expect(isOpen(key)).toBe(false);
+    fireEvent.click(document.getElementById("lane-idle-toggle"));
+    unmount();
+    draw(board(), epics);
+    expect(isOpen("idle")).toBe(true);
+    expect(isOpen("busy")).toBe(false);
+  });
+
+  it("draws a column with no card as a slim labelled rail, and Done with every card folded too", () => {
+    draw(board(), epics);
+    const rails = [...document.querySelectorAll(".col-heads .col-head.rail")].map((head) => head.dataset.col);
+    expect(rails).toEqual(["needs_you", "in_review", "done"]);
+    const head = document.getElementById("col-done-head");
+    expect(head.textContent).toContain("Done");
+    expect(head.getAttribute("aria-description")).toBeTruthy();
+    expect(document.querySelector(".board-canvas").style.getPropertyValue("--lane-cols")).toBe(
+      "minmax(var(--col-min), var(--col-max)) minmax(var(--col-min), var(--col-max)) 2.5rem 2.5rem 2.5rem",
+    );
+  });
+
+  it("holds Done's fold and the add in the band; neither on a lane that has no use for it", () => {
+    draw(board(), epics);
+    fireEvent.click(document.getElementById("lane-idle-toggle"));
+    const idle = lane("idle").querySelector(".lane-head");
+    expect(within(idle).getByRole("button", { name: "Show" }).closest(".lane-done").textContent).toBe("1 done · Show");
+    const busy = lane("busy").querySelector(".lane-head");
+    expect(busy.querySelector(".lane-done")).toBeNull();
+    fireEvent.click(within(busy).getByRole("button", { name: "+ Add task" }));
+    expect(within(busy).getByRole("textbox", { name: "Add a task to Busy epic in dotfiles" })).toBeTruthy();
+    expect(document.querySelector(".lane-cols .quick-add")).toBeNull();
+    fireEvent.click(document.getElementById("lane-over-toggle"));
+    expect(within(lane("over")).queryByRole("button", { name: "+ Add task" })).toBeNull();
+    // One repo shown: the band does not name it.
+    expect(document.body.textContent).not.toContain("· dotfiles");
+  });
+
+  it("draws an open lane with no card to show as its band alone", () => {
+    draw(board(), epics);
+    fireEvent.click(document.getElementById("lane-over-toggle"));
+    expect(isOpen("over")).toBe(true);
+    expect(lane("over").querySelector(".lane-cols").hidden).toBe(true);
+  });
+
+  it("unfolding a lane's Done draws its cards and the Done column leaves its rail", () => {
+    draw(board(), epics);
+    fireEvent.click(document.getElementById("lane-idle-toggle"));
+    fireEvent.click(within(lane("idle").querySelector(".lane-head")).getByRole("button", { name: "Show" }));
+    expect(cards(document.getElementById("lane-idle-col-done"))).toHaveLength(1);
+    expect(document.getElementById("col-done-head").classList.contains("rail")).toBe(false);
+  });
+
+  it("under a search hides the lanes with no card that matches, the loose lane too", () => {
+    const { redo } = draw(board(), epics);
+    expect(lane("none")).toBeTruthy();
+    redo(setQuery("idle-1"));
+    expect([...document.querySelectorAll(".lane")].map((el) => el.id)).toEqual(["lane-idle"]);
+  });
+});
+
+describe("a card's id and what it waits on", () => {
+  const twins = [
+    view("dotfiles-839.7", { title: "P-4: The owner makes a call" }),
+    view("dotfiles-839.4", { title: "P-4: The owner makes a call" }),
+    view("dotfiles-839.3", { title: "Blocker A" }),
+    view("dotfiles-839.2", { title: "Blocker B" }),
+    view("dotfiles-839.6", {
+      state: "waiting",
+      label: "Waiting on 839.3, 839.2",
+      needs: ["r1/dotfiles-839.3", "r1/dotfiles-839.2", "r1/dotfiles-839.1"],
+    }),
+    done("dotfiles-839.1", { title: "Closed blocker" }),
+  ];
+
+  it("shows the short id whole with one repo, so two cards of one title differ", () => {
+    draw(twins, []);
+    const ids = [...document.querySelectorAll(".card-id")].map((el) => el.textContent);
+    expect(ids).toContain("839.7");
+    expect(ids).toContain("839.4");
+    const id = document.querySelector("#card-839-7 .card-id");
+    expect(id.title).toBe("dotfiles-839.7");
+  });
+
+  it("shows the full id when several repos are shown", () => {
+    draw(twins, [], { repos: [REPO, { key: "r2", name: "south", error: "", findings: [] }] });
+    expect(document.querySelector("#card-839-7 .card-id").textContent).toBe("dotfiles-839.7");
+  });
+
+  it("puts ready cards first and names the first open blocker by its short id, with how many more", () => {
+    draw(twins, []);
+    const todo = document.querySelector('[id$="col-todo"]');
+    expect([...cards(todo)].at(-1).id).toBe("card-839-6");
+    expect(document.querySelector("#card-839-6 .card-sub").textContent).toBe("Waiting on 839.3 +1");
+  });
+
+  it("says the state once in the summary and names each open blocker by short id and title", async () => {
+    draw(twins.map((task) => (task.state === "waiting" ? { ...task, line: task.label } : task)), []);
+    await act(async () => fireEvent.focus(document.getElementById("card-839-6")));
+    const summary = document.getElementById("summary-839-6");
+    expect(summary.textContent.match(/Waiting on/g)).toHaveLength(1);
+    const rows = [...summary.querySelectorAll(".summary-blocker")].map((row) => row.textContent);
+    expect(rows).toEqual(["839.3Blocker A", "839.2Blocker B"]);
+  });
+});
+
+describe("the relation bar", () => {
+  it("is drawn in the page's foot slot, not over the lanes", () => {
+    const tasks = [view("a", { needs: ["r1/b"] }), view("b", { dependents: ["r1/a"] })];
+    const { foot } = draw(tasks, [], { actions: [select("r1/a")] });
+    expect(foot.querySelector("#selection-bar")).toBeTruthy();
+    expect(document.querySelector(".board-canvas #selection-bar")).toBeNull();
+  });
+});

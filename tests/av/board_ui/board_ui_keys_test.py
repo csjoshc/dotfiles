@@ -132,15 +132,8 @@ def test_esc_closes_the_topmost_thing(board_at, seeded):
         wait_for(lambda: not _in_page(page, tip), "the tip to hide")
     page("press", "Escape")
     wait_for(lambda: not _in_page(page, drawer), "the drawer to close")
-    assert _state(page, "state.selected") == view["uid"]
-
-    # The drawer gone, the focus is the card's and its summary is open: the topmost thing an Esc
-    # closes is the summary, then the selection.
-    for _ in range(3):
-        if _state(page, "state.selected") is None:
-            break
-        page("press", "Escape")
-    assert _state(page, "state.selected") is None, "Esc never cleared the selection"
+    # A drawer that closes takes the selection with it.
+    assert _state(page, "state.selected") is None, "the selection outlived the drawer"
 
 
 def test_number_keys_switch_views_and_n_creates(board_at, seeded):
