@@ -10,7 +10,7 @@ from pathlib import Path
 
 import pytest
 from avlib import deliver, render
-from avlib.routes import doc_edit
+from avlib.routes import doc_edit, riddle
 from doc_edit_routes_test import LANDED, PLAN, WRITTEN, a_doc, a_save, event_of, rev, save, sent
 from opened import open_page
 
@@ -242,3 +242,91 @@ def test_a_save_with_multiple_open_pages_renders_once(servers, tmp_path, events,
     for waiting in (waiting_one, waiting_two):
         [(event, told)] = sent(waiting)
         assert (event, told["text"], told["rev"]) == ("doc", WRITTEN.decode(), rev(WRITTEN))
+
+
+def test_a_stale_render_does_not_overwrite_a_deduped_revert(servers, tmp_path, events, monkeypatch):
+    doc = a_doc(tmp_path / "work", event_of("First")["text"].encode())
+    signed = open_page(doc)
+    waiting, page_id = events(signed), signed.partition(".")[0]
+    doc_edit.publish(page_id, doc)
+    assert sent(waiting) == [("doc", event_of("First"))]
+
+    real_drawn = doc_edit.drawn
+    entered, release = threading.Event(), threading.Event()
+    calls = 0
+
+    def slow_second(path: Path) -> tuple[dict, str]:
+        nonlocal calls
+        calls += 1
+        result = real_drawn(path)
+        if calls == 1:
+            entered.set()
+            assert release.wait(5), "test timed out waiting to release stale render"
+        return result
+
+    monkeypatch.setattr(doc_edit, "drawn", slow_second)
+
+    errors: list[BaseException] = []
+
+    def publish_stale() -> None:
+        try:
+            doc_edit.publish(page_id, doc)
+        except BaseException as exc:
+            errors.append(exc)
+
+    doc.write_text(event_of("Second")["text"])
+    t = threading.Thread(target=publish_stale)
+    t.start()
+    try:
+        assert entered.wait(5), "stale render did not finish drawn()"
+        doc.write_text(event_of("First")["text"])
+        doc_edit.publish(page_id, doc)
+        assert sent(waiting) == []
+    finally:
+        release.set()
+        t.join(5)
+    assert errors == []
+    assert sent(waiting) == []
+
+
+def test_a_stale_riddle_publish_does_not_overwrite_a_newer_publish(servers, tmp_path, events, monkeypatch):
+    riddle_text = "---\nriddle: true\n---\n# Riddle\n"
+    doc = a_doc(tmp_path / "work", riddle_text.encode())
+    signed = open_page(doc)
+    waiting, page_id = events(signed), signed.partition(".")[0]
+
+    real_doc_event = riddle.doc_event
+    entered, release = threading.Event(), threading.Event()
+    calls = 0
+
+    def slow_first(path: Path, raw: bytes) -> dict:
+        nonlocal calls
+        calls += 1
+        result = real_doc_event(path, raw)
+        if calls == 1:
+            entered.set()
+            assert release.wait(5), "test timed out waiting to release stale riddle render"
+        return result
+
+    monkeypatch.setattr(riddle, "doc_event", slow_first)
+
+    errors: list[BaseException] = []
+
+    def publish_riddle() -> None:
+        try:
+            doc_edit.publish(page_id, doc)
+        except BaseException as exc:
+            errors.append(exc)
+
+    t = threading.Thread(target=publish_riddle)
+    t.start()
+    try:
+        assert entered.wait(5), "riddle render did not finish doc_event()"
+        doc.write_text(event_of("Second")["text"])
+        doc_edit.publish(page_id, doc)
+        assert sent(waiting) == [("doc", event_of("Second"))]
+    finally:
+        release.set()
+        t.join(5)
+    assert errors == []
+    assert sent(waiting) == []
