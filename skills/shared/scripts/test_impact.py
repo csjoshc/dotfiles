@@ -224,6 +224,30 @@ def test_each_run_of_a_unit_gets_a_directory_of_its_own_in_its_command_and_its_e
     assert ran(capsys, "run", "--all")[:2] == (0, ["pass scratch"]), "the second run starts with an empty directory again"
 
 
+def test_a_process_a_unit_leaves_writing_in_its_directory_does_not_break_the_run(repo, tmp_path, capsys):
+    # Overlapping runs slow a unit's leftovers (a server, a .pyc under PYTHONPYCACHEPREFIX) enough that they
+    # still write in {scratch} after the shell ends, and the cleanup's rmdir met a refilled directory.
+    writer = tmp_path / "writer.py"
+    writer.write_text("import sys, time\n"
+                      "i, end = 0, time.monotonic() + 1.5\n"
+                      "while time.monotonic() < end:\n"
+                      "    try:\n"
+                      "        open(f'{sys.argv[1]}/{i}', 'w').close()\n"
+                      "    except OSError:\n"
+                      "        break\n"
+                      "    i += 1\n")
+    (repo / "test-impact.toml").write_text(
+        f'[[unit]]\nname = "leaves"\nrun = "mkdir {{scratch}}/w && python3 {writer} {{scratch}}/w >/dev/null 2>&1 & '
+        f'while [ ! -e {{scratch}}/w/100 ]; do sleep 0.01; done"\n')
+    assert ran(capsys)[:2] == (0, ["pass leaves"])
+
+
+def test_a_directory_a_unit_leaves_without_write_permission_does_not_break_the_run(repo, capsys):
+    (repo / "test-impact.toml").write_text(
+        '[[unit]]\nname = "locked"\nrun = "mkdir {scratch}/ro && touch {scratch}/ro/f && chmod 555 {scratch}/ro"\n')
+    assert ran(capsys)[:2] == (0, ["pass locked"])
+
+
 def test_all_runs_every_unit_and_a_name_runs_that_one(seeded, capsys):
     ran(capsys)
     assert len(ran(capsys, "run", "--all")[1]) == 5
