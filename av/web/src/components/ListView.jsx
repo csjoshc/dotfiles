@@ -11,7 +11,7 @@
 // does, and Enter on a focused row does the same.
 import { useLayoutEffect, useState } from "react";
 import { TableVirtuoso } from "react-virtuoso";
-import { brief, shortId } from "../state/names.js";
+import { shortId } from "../state/names.js";
 import { arranged, LIST_SORT, LIST_SORTS, order } from "../state/selectors.js";
 import { openDrawer, select, setListSort } from "../state/store.js";
 import "./ListView.css";
@@ -118,7 +118,7 @@ export function ListView({ state, dispatch, tasks, now }) {
   const rows = uids.map((uid) => byUid.get(uid)).filter(Boolean);
   const several = new Set(rows.map((task) => task.repo)).size > 1;
   const idWidth = Math.max(2, ...rows.map((task) => shortId(task, several).length));
-  const stateWidth = useWidestPill(rows.map((task) => brief(task.label) ?? ""));
+  const stateWidth = useWidestPill(rows.map((task) => task.label ?? ""));
   const heads = several ? HEADS : HEADS.filter((head) => head.by !== "repo");
   // A press on the sorted column turns its way; on another, sorts by it the way it first sorts.
   const press = (head) => () =>
@@ -165,7 +165,7 @@ export function ListView({ state, dispatch, tasks, now }) {
         <>
           <td title={task.label}>
             <span className="list-mark" data-state={task.state}>
-              {brief(task.label)}
+              {task.label}
             </span>
           </td>
           <td>

@@ -76,9 +76,9 @@ def test_the_list_runs_by_workflow(board_at):
 def test_a_waiting_row_names_its_first_blocker_and_counts_the_rest(board_at):
     page, _seed = _list(board_at)
     task = next(view for view in _tasks() if view["state"] == "waiting")
-    label = "Waiting on 1a4.13, 1a4.14, 1a4.15"
+    label = "Waiting on 1a4.13 +2"
     _dispatch(page, {"type": "task", "payload": {"task": {**task, "label": label}}})
-    wait_for(lambda: (_cell(page, task["short"], 1) or {}).get("text") == "Waiting on 1a4.13 +2", "the brief label")
+    wait_for(lambda: (_cell(page, task["short"], 1) or {}).get("text") == label, "the waiting label")
     assert _cell(page, task["short"], 1)["title"] == label
 
 

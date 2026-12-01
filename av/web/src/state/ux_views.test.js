@@ -1,7 +1,7 @@
-// How the List and the Graph name and order tasks: a short id when one repo is shown, a waiting
-// task's blockers as the first and a count, the List by workflow (what wants the owner first), and
-// a Graph that leaves finished tasks out until asked, folding each into a count on its dependent.
-import { brief, shortId } from "./names.js";
+// How the List and the Graph name and order tasks: a short id when one repo is shown, the List by
+// workflow (what wants the owner first), and a Graph that leaves finished tasks out until asked,
+// folding each into a count on its dependent.
+import { severalRepos, shortId } from "./names.js";
 import { withoutDone } from "./graph.js";
 import { arranged, order } from "./selectors.js";
 import { initialState, reducer, setGraphDone, setGraphFit } from "./store.js";
@@ -20,21 +20,33 @@ describe("a task's short id", () => {
     expect(shortId(task("839.7"), true)).toBe("dotfiles-839.7");
   });
 
-  it("keeps the full id when the server's short is no tail of it (two repos shared it)", () => {
+  it("drops a hyphenated repo prefix using the server's short tail", () => {
+    const hyphenated = task("b1.2", { id: "web-app-b1.2", short: "b1-2" });
+    expect(shortId(hyphenated, false)).toBe("b1.2");
+    expect(shortId(hyphenated, true)).toBe("web-app-b1.2");
+  });
+
+  it("keeps the full id when the server's short is missing, empty, or no tail of it", () => {
+    expect(shortId(task("839.7", { short: "" }), false)).toBe("dotfiles-839.7");
+    expect(shortId(task("839.7", { short: undefined }), false)).toBe("dotfiles-839.7");
     expect(shortId(task("839.7", { short: "dotfiles-839-7" }), false)).toBe("dotfiles-839.7");
     expect(shortId(task("839.7", { short: "r/dotfiles-839.7" }), false)).toBe("dotfiles-839.7");
   });
 });
 
-describe("a waiting label", () => {
-  it("names the first blocker and counts the rest", () => {
-    expect(brief("Waiting on 1a4.13, 1a4.14, 1a4.15")).toBe("Waiting on 1a4.13 +2");
-    expect(brief("Waiting on 1a4.13")).toBe("Waiting on 1a4.13");
+describe("whether several repos are shown", () => {
+  const two = [{ key: "r1" }, { key: "r2" }];
+
+  it("is true when the board holds more than one repo and no repo filter is active", () => {
+    expect(severalRepos({ repos: two, filters: { repo: "" } })).toBe(true);
+    expect(severalRepos({ repos: two })).toBe(true);
   });
 
-  it("leaves every other label as the server said it", () => {
-    expect(brief("Waiting, deferred until 2026-12-01")).toBe("Waiting, deferred until 2026-12-01");
-    expect(brief("Ready")).toBe("Ready");
+  it("is false when a repo filter is active or the board holds at most one repo", () => {
+    expect(severalRepos({ repos: two, filters: { repo: "r1" } })).toBe(false);
+    expect(severalRepos({ repos: [{ key: "r1" }], filters: { repo: "" } })).toBe(false);
+    expect(severalRepos({ repos: [], filters: {} })).toBe(false);
+    expect(severalRepos({})).toBe(false);
   });
 });
 

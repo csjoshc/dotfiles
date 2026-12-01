@@ -15,7 +15,7 @@ const view = (id, over = {}) => ({
 });
 const tasks = [
   view("1", { column: "done", state: "done", label: "Done" }),
-  view("2.1", { needs: ["r1/dotfiles-1"], layer: 1, state: "waiting", label: "Waiting on 3, 4, 5" }),
+  view("2.1", { needs: ["r1/dotfiles-1"], layer: 1, state: "waiting", label: "Waiting on 3 +2" }),
 ];
 const board = { version: 1, repos: [{ key: "r1", name: "dotfiles", error: "", findings: [] }], tasks, epics: [], rules };
 const state = reducer(initialState(), snapshot(board));
@@ -27,9 +27,9 @@ describe("GraphView", () => {
     expect([...container.querySelectorAll(".graph-node")].map((node) => node.id)).toEqual(["node-2-1"]);
     expect(container.querySelector("#node-2-1 .graph-folded").textContent).toBe("+1 done");
     expect(container.querySelector("#node-2-1 .graph-id").textContent).toBe("2.1");
-    // The state line is brief; the description keeps the whole label.
+    // The state line shows the server's label directly; the description names hidden prerequisites.
     expect(container.querySelector("#node-2-1 .graph-state").textContent).toBe("Waiting on 3 +2");
-    expect(container.querySelector("#node-2-1 .graph-waits").textContent).toContain("Waiting on 3, 4, 5");
+    expect(container.querySelector("#node-2-1 .graph-waits").textContent).toBe("1 done prerequisite hidden");
     await userEvent.setup().click(getByLabelText("Show done (1)"));
     expect(dispatch).toHaveBeenCalledWith(setGraphDone(true));
   });
@@ -42,10 +42,12 @@ describe("GraphView", () => {
     expect(container.querySelector("#node-2-1 .graph-id").textContent).toBe("2.1");
   });
 
-  it("draws every task once the done ones are shown", () => {
+  it("draws every task once the done ones are shown and lists blockers from waits in the description", () => {
     const shown = reducer(state, setGraphDone(true));
     const { container } = render(<GraphView state={shown} dispatch={vi.fn()} tasks={shown.tasks} />);
     expect(container.querySelectorAll(".graph-node")).toHaveLength(2);
     expect(container.querySelector(".graph-folded")).toBeNull();
+    expect(container.querySelector("#node-2-1 .graph-state").textContent).toBe("Waiting on 3 +2");
+    expect(container.querySelector("#node-2-1 .graph-waits").textContent).toBe("waits on dotfiles-1");
   });
 });

@@ -13,7 +13,7 @@
 // MIN_SCALE.
 import { useEffect, useRef, useState } from "react";
 import { layout, ROOMY, wide, withoutDone } from "../state/graph.js";
-import { brief, shortId } from "../state/names.js";
+import { shortId } from "../state/names.js";
 import { openDrawer, select, setGraphDone, setGraphFit } from "../state/store.js";
 import "./GraphView.css";
 
@@ -220,13 +220,10 @@ export function GraphView({ state, dispatch, tasks: all }) {
     }
   }
   const ids = new Map(tasks.map((task) => [task.uid, task.id]));
-  const labels = new Map(tasks.map((task) => [task.uid, task.label]));
   const tell = (uid) => {
     const on = waits.get(uid).map((need) => ids.get(need));
     const by = waiters.get(uid).map((who) => ids.get(who));
     const parts = [];
-    const label = labels.get(uid);
-    if (brief(label) !== label) parts.push(label); // the node's state line is cut to brief()'s
     if (on.length) parts.push(`waits on ${on.join(", ")}`);
     if (by.length) parts.push(`${by.join(", ")} ${by.length > 1 ? "wait" : "waits"} on it`);
     const hidden = folded.get(uid);
@@ -333,7 +330,7 @@ export function GraphView({ state, dispatch, tasks: all }) {
                     )}
                   </span>
                   <span className="graph-title">{node.task.title}</span>
-                  <span className="graph-state">{brief(node.task.label)}</span>
+                  <span className="graph-state">{node.task.label}</span>
                   {said && (
                     <span id={`waits-${node.task.short}`} className="graph-waits" hidden>
                       {said}
