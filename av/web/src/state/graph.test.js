@@ -35,4 +35,10 @@ describe("the graph's layout", () => {
     expect(out.layers).toBe(2);
     expect(out.rows).toBe(1);
   });
+
+  it("counts layers up to the highest one shown, so a task past a layer the filter empties stays on the canvas", () => {
+    const a = task("a", [], 0);
+    const b = task("b", [], 2);
+    expect(layout([a, b]).layers).toBe(3);
+  });
 });
