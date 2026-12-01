@@ -11,17 +11,10 @@ import { Popover } from "@base-ui/react/popover";
 import { Tooltip } from "@base-ui/react/tooltip";
 import { runAction } from "../actions.js";
 import { severalRepos, shortId } from "../state/names.js";
-import { closeDialog, openDrawer, taskOf } from "../state/store.js";
+import { RULES, attentionCount, shownRepos } from "../state/selectors.js";
+import { closeDialog, findingKey, openDrawer, taskOf } from "../state/store.js";
 import { pageStops } from "./Summary.jsx";
 import "./Attention.css";
-
-// The repos the repo filter leaves on the board, in the snapshot's order.
-export const shownRepos = (state) =>
-  state.repos.filter((repo) => !state.filters.repo || repo.key === state.filters.repo);
-
-/** What the tool counts: each finding of a shown repo, and a repo whose tracker cannot be read. */
-export const attentionCount = (state) =>
-  shownRepos(state).reduce((count, repo) => count + repo.findings.length + (repo.error ? 1 : 0), 0);
 
 // The word a fix button carries, by the verb the finding's command maps to — the same names the
 // board's own findings page gives them — and the word it carries while that press is out.
@@ -34,16 +27,6 @@ const COPIED = "M3.5 8.5l3 3 6-6";
 
 /** How long a copy button keeps its check. */
 const COPIED_MS = 1600;
-
-// What a folded row calls the findings of a rule (sweep.py's rules); one not here goes by its name.
-const RULES = {
-  "missing-ticket": "ticket names no file in the project",
-  "stale-claim": "claimed, with no recent update",
-  merged: "pull request merged, task not closed",
-  landed: "ticket landed, task not closed",
-  "closed-pull": "pull request closed unmerged",
-  "parent-done": "all children closed, task still open",
-};
 
 // A folded row of up to this many findings starts open; more start closed when none of them has a
 // command to press (a fold with one starts open, its fixes at hand).
@@ -72,14 +55,13 @@ const What = ({ text }) => (
 );
 
 /** A row's key: the repo's, the finding's task's and the finding's rule's — two findings can share a task. */
-const rowKey = (repo, finding) => `${repo.key}|${finding.uid || finding.rule}|${finding.rule}`;
+const rowKey = (repo, finding) => findingKey(repo.key, finding);
 
 /** The bead of a finding, from its uid (`<repo key>/<bead>`; "" when the finding is the tracker's). */
 const beadOf = (repo, finding) =>
   finding.uid.startsWith(`${repo.key}/`) ? finding.uid.slice(repo.key.length + 1) : finding.uid;
 
-/** What a fix's press is of, as `runAction` takes a task: the store keeps the press and its refusal
-   under the finding's uid (the repo's key for the tracker's own) and verb, so they outlive the panel. */
+/** What a fix's press is of, as `runAction` takes a task: repo and bead for the server post. */
 const fixTask = (repo, finding) => ({ uid: finding.uid || repo.key, repo: repo.key, id: beadOf(repo, finding) });
 
 /** A repo's findings by rule, each rule where its first finding is: [rule, findings] pairs. */
@@ -137,10 +119,10 @@ function Copy({ id, command }) {
  * for it is told in the row and nowhere else (`inline`); both are the store's.
  */
 function Row({ state, repo, finding, task, short, openTask }) {
-  const { uid } = fixTask(repo, finding);
+  const key = rowKey(repo, finding);
   const side = `${task?.short ?? repo.key}-${finding.rule}`;
-  const pending = (state.pending[uid] ?? []).includes(finding.verb);
-  const said = state.refusals.find((each) => each.uid === uid && each.verb === finding.verb)?.said;
+  const pending = (state.pending[key] ?? []).includes(finding.verb);
+  const said = state.refusals.find((each) => each.uid === key && each.verb === finding.verb)?.said;
   return (
     <li className="attention-row" data-rule={finding.rule}>
       {task && (
@@ -167,7 +149,7 @@ function Row({ state, repo, finding, task, short, openTask }) {
               // Busy, not disabled: the press is out, the button keeps its focus, and the word says
               // so where a spinner or a grey-out would not.
               aria-busy={pending || undefined}
-              onClick={() => runAction(fixTask(repo, finding), finding.verb, { inline: true })}
+              onClick={() => runAction(fixTask(repo, finding), finding.verb, { inline: true, key })}
             >
               {pending ? BUSY[finding.verb] ?? "Working…" : RUNS[finding.verb] ?? finding.verb}
             </Tooltip.Trigger>

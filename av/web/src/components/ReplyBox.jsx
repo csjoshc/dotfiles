@@ -8,18 +8,18 @@
 // task stops offering one stays, off, and says so in words tied to the field.
 import { useCallback, useEffect, useId, useRef, useSyncExternalStore } from "react";
 import { Tooltip } from "@base-ui/react/tooltip";
-import * as api from "../api.js";
+import { sendReply } from "../actions.js";
 import { textCap } from "../rules.js";
 import "./ActivityFeed.css";
 
 // A reply belongs to its task for the life of the page, including while its drawer is closed.
 const replies = new Map();
 const listeners = new Set();
-const empty = { text: "", busy: false, said: "" };
+const empty = { text: "", busy: false, said: "", focused: false };
 const replyOf = (uid) => replies.get(uid) ?? empty;
 function setReply(uid, changes) {
   const next = { ...replyOf(uid), ...changes };
-  if (next.text || next.busy || next.said) replies.set(uid, next);
+  if (next.text || next.busy || next.said || next.focused) replies.set(uid, next);
   else replies.delete(uid);
   for (const tell of listeners) tell();
 }
@@ -28,26 +28,58 @@ function subscribe(tell) {
   return () => listeners.delete(tell);
 }
 
+/** Drop kept reply state (drafts and stale refusals) for tasks no longer on the board. */
+export function pruneReplies(live) {
+  let changed = false;
+  for (const [uid, entry] of replies) {
+    if (!live.has(uid) && !entry.busy) {
+      replies.delete(uid);
+      changed = true;
+    }
+  }
+  if (changed) for (const tell of listeners) tell();
+}
+
+/** One of App's effects: evicts reply drafts and stale refusals when tasks leave the board. */
+export function useReplyCleanup(state) {
+  useEffect(() => {
+    if (state.repos.length > 0) pruneReplies(state.index);
+  }, [state.index, state.repos.length]);
+}
+
 /** Whether the task's reply part is its one line: no reply offered, nothing typed, sent or said for
  * it, and no one in its box. `task` may be absent: the drawer asks before it knows the task. */
 export function useQuietReply(task) {
   const uid = task?.uid ?? "";
   const reply = useSyncExternalStore(subscribe, () => replyOf(uid));
   if (!task || task.actions.some((action) => action.verb === "reply")) return false;
-  return reply === empty && !document.activeElement?.closest?.(".reply-box");
+  return reply === empty;
 }
 
 export function ReplyBox({ state, task }) {
   const { uid } = task;
   const offered = task.actions.some((action) => action.verb === "reply");
-  const { text, busy, said } = useSyncExternalStore(subscribe, () => replyOf(uid));
+  const { text, busy, said, focused } = useSyncExternalStore(subscribe, () => replyOf(uid));
   const area = useRef(null);
   const held = useRef(uid);
   held.current = uid;
+  const latest = useRef(state);
+  latest.current = state;
   const ids = useId(); // the notes the field is described by: why it is off, over the cap, refused
   const whyId = `${ids}-why`;
   const saidId = `${ids}-said`;
   const overId = `${ids}-over`;
+
+  useEffect(() => {
+    if (state.repos.length > 0) pruneReplies(state.index);
+  }, [state.index, state.repos.length]);
+
+  useEffect(
+    () => () => {
+      if (replyOf(uid).focused) setReply(uid, { focused: false });
+    },
+    [uid],
+  );
 
   // The box takes the size of its text, at most two fifths of the drawer: past that it scrolls. Its
   // border and the gutter the CSS keeps for the scrollbar are no part of what the text holds, so the
@@ -87,7 +119,11 @@ export function ReplyBox({ state, task }) {
   const send = () => {
     if (!canSend || replyOf(uid).busy) return;
     setReply(uid, { busy: true, said: "" });
-    api.post("/reply", { task, text }).then((answer) => {
+    sendReply(task, text).then((answer) => {
+      if (latest.current.repos.length > 0 && !latest.current.index.has(uid)) {
+        setReply(uid, { busy: false, text: "", said: "", focused: false });
+        return;
+      }
       const current = replyOf(uid).text;
       setReply(uid, {
         busy: false,
@@ -118,6 +154,10 @@ export function ReplyBox({ state, task }) {
         send();
       }}
       onKeyDown={keyed}
+      onFocus={() => setReply(uid, { focused: true })}
+      onBlur={(event) => {
+        if (!event.currentTarget.contains(event.relatedTarget)) setReply(uid, { focused: false });
+      }}
     >
       <textarea
         ref={area}
@@ -167,7 +207,7 @@ export function ReplyBox({ state, task }) {
   );
 
   // A task that takes no reply, with nothing typed for it and no one in its box: one line says so.
-  const kept = text !== "" || said !== "" || busy || (area.current !== null && area.current === document.activeElement);
+  const kept = text !== "" || said !== "" || busy || focused;
   if (!offered && !kept) {
     return (
       <p className="reply-none" id={whyId}>

@@ -7,7 +7,7 @@ import { VirtuosoMockContext } from "react-virtuoso";
 
 import { useKeys } from "./keys.js";
 import { ListView } from "./components/ListView.jsx";
-import { initialState, reducer, select, setListSort, snapshot } from "./state/store.js";
+import { initialState, reducer, select, setGraphWidth, setListSort, snapshot } from "./state/store.js";
 
 const rules = { columns: ["todo", "working", "needs_you", "in_review", "done"], done_days: 7, text_cap: 10_000 };
 const view = (uid, title, column, updated) => ({
@@ -55,4 +55,22 @@ it("a move on the list follows the rows' sort, not the unsorted order", () => {
     .setup()
     .keyboard("j")
     .then(() => expect(dispatch).toHaveBeenCalledWith(select("r1/c")));
+});
+
+it("a move on the graph reads state.graphWidth from the store without querying the DOM", async () => {
+  // a -> b is linked; z is unlinked. Roomy order is a, b, z; narrow layer order is a, z, b.
+  const linked = [
+    { ...view("r1/a", "A", "todo", "2026-11-01T00:00:00Z"), needs: [], layer: 0 },
+    { ...view("r1/z", "Z", "todo", "2026-11-02T00:00:00Z"), needs: [], layer: 0 },
+    { ...view("r1/b", "B", "todo", "2026-11-03T00:00:00Z"), needs: ["r1/a"], layer: 1 },
+  ];
+  const graphBoard = { ...board, tasks: linked };
+  const roomy = [snapshot(graphBoard), select("r1/a"), setGraphWidth(900)].reduce(
+    reducer,
+    initialState({ view: "graph" }),
+  );
+  const dispatch = vi.fn();
+  render(<Keys state={roomy} dispatch={dispatch} tasks={roomy.tasks} now={0} />);
+  await userEvent.setup().keyboard("j");
+  expect(dispatch).toHaveBeenCalledWith(select("r1/b"));
 });

@@ -7,11 +7,8 @@
 import { useEffect, useState } from "react";
 import { Popover } from "@base-ui/react/popover";
 import { Tooltip } from "@base-ui/react/tooltip";
-import { runAction, startPlan, startable } from "../actions.js";
+import { STARTS, runAction, startPlan, startable } from "../actions.js";
 import { startBody } from "../confirm.js";
-
-// The verbs a Start's press may post: the one the plan's pick decides.
-const STARTS = ["start", "trust_start"];
 
 // The page's own tab stops, in order: what Tab visits while no summary is open. A summary and the
 // popover's focus guards are no part of that order.

@@ -6,7 +6,7 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { Tooltip } from "@base-ui/react/tooltip";
 import { startBody } from "../confirm.js";
-import { runAction, startPlan, startable } from "../actions.js";
+import { STARTS, runAction, startPlan, startable } from "../actions.js";
 import "./ActionBar.css";
 
 // Each verb's line drawing on a 16 by 16 grid, as the header's tools are drawn.
@@ -31,7 +31,6 @@ const DRAWINGS = {
 const OTHER = "M3.5 8h9M9 4.5L12.5 8 9 11.5";
 export const CROSS = DRAWINGS.deny;
 
-const STARTS = ["start", "trust_start"];
 // The permission card's two.
 export const ANSWERS = ["allow", "deny"];
 // How long "Copied" stays in the place of the label.

@@ -8,19 +8,14 @@ import { Tooltip } from "@base-ui/react/tooltip";
 import { useCallback, useEffect, useRef, useState } from "react";
 import * as api from "../api.js";
 import { shells } from "../keys.js";
-import { doneWindow } from "../rules.js";
 import { severalRepos, shortId } from "../state/names.js";
-import { arranged, order } from "../state/selectors.js";
+import { arranged, elementOf, order } from "../state/selectors.js";
 import { closeDrawer, detail, openDrawer, select, settled, taskOf } from "../state/store.js";
 import { ActionBar } from "./ActionBar.jsx";
 import { ActivityFeed, feedEntries } from "./ActivityFeed.jsx";
 import { PermissionCard } from "./PermissionCard.jsx";
 import { ReplyBox, useQuietReply } from "./ReplyBox.jsx";
 import "./Drawer.css";
-
-// The element a view draws for a task, by view: where focus returns when the drawer closes. Its
-// staying in the page only suspects the task leaving the board — the board's own data says so.
-const ELEMENT = { board: "card", list: "row", graph: "node" };
 
 // A key press inside one of these is the owner's typing, not the drawer's keys.
 const TYPED = 'input, textarea, select, [contenteditable="true"]';
@@ -104,19 +99,6 @@ export function PathText({ path, id }) {
   );
 }
 
-/**
- * The element the board view draws for `task`, or "" when the view draws none: an epic heads its
- * lane under the epic grouping, a done task older than the rules' Done window the Done column folds away, and a
- * filtered-out task is in no view at all.
- */
-function elementOf(state, tasks, task, now) {
-  if (!task || !tasks.some((one) => one.uid === task.uid)) return "";
-  const board = state.view === "board";
-  if (board && state.group === "epic" && task.is_epic) return "";
-  const folded = board && task.column === "done" && Date.parse(task.closed || "") < now - doneWindow(state.rules);
-  return folded ? "" : `${ELEMENT[state.view]}-${task.short}`;
-}
-
 export function Drawer({ state, dispatch, tasks, now }) {
   const uid = state.drawer.uid;
   const task = taskOf(state, uid);
@@ -127,6 +109,7 @@ export function Drawer({ state, dispatch, tasks, now }) {
   const box = useRef(null);
   const inside = useRef(false); // whether focus is in the drawer: the ref is detached before cleanup
   const opener = useRef(null); // the element focus returns to when the drawer closes
+  const abortDetail = useRef(null); // aborts a superseded task.json fetch
   const run = useRef(0); // the fetch in flight; a late answer of an older one is dropped
   const last = useRef({ uid, name: "", element: "" }); // what the last draw knew of the task
 
@@ -137,13 +120,16 @@ export function Drawer({ state, dispatch, tasks, now }) {
   // An answer the store drops — the drawer moved on — costs nothing; one that fails offers Retry.
   const fetchDetail = useCallback(() => {
     if (!task) return;
+    abortDetail.current?.abort();
+    const controller = new AbortController();
+    abortDetail.current = controller;
     const at = ++run.current;
-    api.task(task).then(
+    api.task(task, { signal: controller.signal }).then(
       (json) => {
         if (run.current === at) dispatch(detail(uid, json));
       },
       () => {
-        if (run.current === at) setFailed(true);
+        if (run.current === at && !controller.signal.aborted) setFailed(true);
       },
     );
   }, [task, uid, dispatch]);
@@ -152,7 +138,10 @@ export function Drawer({ state, dispatch, tasks, now }) {
     setDoc("");
     setCopied(false);
     fetchDetail();
-    return () => { run.current++; };
+    return () => {
+      run.current++;
+      abortDetail.current?.abort();
+    };
   }, [fetchDetail]);
 
   // Esc closes, the arrows step through the tasks the view's order shows. A press in a text field
@@ -169,9 +158,7 @@ export function Drawer({ state, dispatch, tasks, now }) {
       const step = moving[event.key];
       // A move is the plain key alone: a modified press is the browser's, not the drawer's.
       if (!step || event.metaKey || event.ctrlKey || event.altKey || event.shiftKey) return;
-      // The roomy graph walks other than the narrow one: the width it was drawn at says which.
-      const graphWidth = document.querySelector(".graph-view")?.clientWidth ?? 0;
-      const uids = order(state.view, state.group, tasks, state.epics, now, state.rules, arranged(state, graphWidth));
+      const uids = order(state.view, state.group, tasks, state.epics, now, state.rules, arranged(state));
       const at = uids.indexOf(uid);
       const next = uids[at + step];
       if (at < 0 || next === undefined) return;

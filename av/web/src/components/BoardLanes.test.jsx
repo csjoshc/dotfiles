@@ -44,7 +44,7 @@ const REPO = { key: "r1", name: "dotfiles", error: "", findings: [] };
 function draw(tasks, epics, { repos = [REPO], actions = [] } = {}) {
   const heads = epics.map(({ key, title }) => view(key, { title, is_epic: true }));
   const board = { version: 1, repos, tasks: [...heads, ...tasks], epics, rules };
-  let state = [snapshot(board), ...actions].reduce(reducer, initialState());
+  const start = [snapshot(board), ...actions].reduce(reducer, initialState());
   const dispatch = vi.fn();
   const foot = document.createElement("div");
   document.body.append(foot);
@@ -55,10 +55,21 @@ function draw(tasks, epics, { repos = [REPO], actions = [] } = {}) {
         (!s.filters.repo || task.repo === s.filters.repo) &&
         (!s.query || s.query.split("|").some((word) => task.title.includes(word))),
     );
-  const drawn = render(<BoardView state={state} dispatch={dispatch} tasks={shown(state)} now={NOW} foot={foot} />);
+  let send;
+  function Harness() {
+    const [state, raw] = useReducer(reducer, start);
+    send = raw;
+    const wrapped = (action) => {
+      dispatch(action);
+      raw(action);
+    };
+    return <BoardView state={state} dispatch={wrapped} tasks={shown(state)} now={NOW} foot={foot} />;
+  }
+  const drawn = render(<Harness />);
   const redo = (...more) => {
-    state = more.reduce(reducer, state);
-    drawn.rerender(<BoardView state={state} dispatch={dispatch} tasks={shown(state)} now={NOW} foot={foot} />);
+    act(() => {
+      for (const action of more) send(action);
+    });
   };
   return { ...drawn, dispatch, foot, redo };
 }
@@ -118,6 +129,16 @@ describe("epic lanes on a long board", () => {
     expect(isOpen("idle")).toBe(true);
     expect(isOpen("busy")).toBe(false);
   });
+
+  it.each(["5", '"x"', "true", "[1,2]", "{bad"])(
+    "ignores non-object or malformed lane folds in localStorage (%s) without crashing",
+    (raw) => {
+      localStorage.setItem("av-board-lanes", raw);
+      expect(() => draw(board(), epics)).not.toThrow();
+      expect(isOpen("busy")).toBe(true);
+      expect(isOpen("idle")).toBe(false);
+    },
+  );
 
   it("draws a column with no card as a slim labelled rail, and Done with every card folded too", () => {
     draw(board(), epics);

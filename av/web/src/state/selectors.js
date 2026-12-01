@@ -140,6 +140,24 @@ export function lanes(tasks, epics, all = tasks) {
   });
 }
 
+/** The columns that hold a task at work: an epic with none of them is idle. */
+const BUSY_COLS = new Set(["working", "needs_you", "in_review"]);
+
+/** The epics with a task at work among all the board's tasks: an epic without one is idle. */
+export const busyEpics = (tasks) => new Set(tasks.filter((task) => BUSY_COLS.has(task.column)).map((task) => task.epic));
+
+/**
+ * Whether a lane is open on the board: `folds` is the persisted map from the store, `during` the
+ * active search's transient folds. A lane the owner never folded is open unless its epic is
+ * finished or idle; the loose lane is open; while searching or filtering every shown lane starts open.
+ */
+export function laneOpened(lane, folds, busy, { search = "", during = {} } = {}) {
+  if (search) return Object.hasOwn(during, lane.key) ? during[lane.key] : true;
+  if (folds && Object.hasOwn(folds, lane.key)) return Boolean(folds[lane.key]);
+  const finished = lane.total > 0 && lane.done === lane.total;
+  return lane.key === NONE || !(finished || !busy.has(lane.key));
+}
+
 /** The uids a task waits on and the uids that wait on it, as two sets, closed tasks included. */
 export function related(tasks, uid) {
   const task = tasks.find((one) => one.uid === uid);
@@ -214,7 +232,7 @@ function sortRows(rows, sort, names) {
  * store, the width the Graph has (0 when it is not drawn), which says whether it is roomy, and
  * whether the Graph hides its finished tasks.
  */
-export const arranged = (state, graphWidth = 0) => ({
+export const arranged = (state, graphWidth = state.graphWidth ?? 0) => ({
   sort: state.listSort,
   repos: state.repos,
   graphWidth,
@@ -249,19 +267,65 @@ export function order(view, group, tasks, epics, now, rules, on = {}) {
   return shown.map((task) => task.uid);
 }
 
+/** The element prefix a view draws for a task, by view. */
+const ELEMENT = { board: "card", list: "row", graph: "node" };
+
 /**
- * `fn` with its last answer kept: called again with the same arguments (each `===`), it answers
- * that same object, so a view that compares props by identity is not drawn again. One memo per
- * place of use, and a `now` that moves seldom: a new value of any argument computes again.
+ * The element id the active view draws for `task`, or "" when the view draws none:
+ * a filtered-out task is in no view; in the board, an epic under epic grouping heads its lane,
+ * a done task outside the rules' Done window is folded out by `columns`, and a task in a folded
+ * epic lane has no visible card; in the graph, a done task is hidden unless `graphDone` is on.
  */
-export function memo(fn) {
-  let last;
-  let answer;
-  return (...args) => {
-    if (!last || last.length !== args.length || args.some((arg, i) => arg !== last[i])) {
-      answer = fn(...args);
-      last = args;
+export function elementOf(state, tasks, task, now) {
+  if (!task || !tasks.some((one) => one.uid === task.uid)) return "";
+  if (state.view === "graph") {
+    if (!state.graphDone && task.column === "done") return "";
+    return `${ELEMENT.graph}-${task.short}`;
+  }
+  if (state.view === "list") return `${ELEMENT.list}-${task.short}`;
+  if (state.group === "epic") {
+    if (task.is_epic) return "";
+    const filtering =
+      (state.query ?? "").trim() !== "" ||
+      Object.entries(state.filters ?? {}).some(([field, value]) => value && field !== "repo");
+    const all = state.tasks ?? tasks;
+    const lane = lanes(tasks, state.epics ?? [], all).find((one) => one.key === (task.epic ?? NONE));
+    if (lane && !laneOpened(lane, state.folds, busyEpics(all), { search: filtering ? "1" : "" })) {
+      return "";
     }
-    return answer;
-  };
+  }
+  if (state.rules) {
+    const col = columns([task], now, state.rules).find((one) => one.key === task.column);
+    if (!col || !col.tasks.some((one) => one.uid === task.uid)) return "";
+  }
+  return `${ELEMENT.board}-${task.short}`;
 }
+
+// What a folded attention row calls the findings of a rule (sweep.py's rules); one not here goes by its name.
+export const RULES = {
+  "missing-ticket": "ticket names no file in the project",
+  "stale-claim": "claimed, with no recent update",
+  merged: "pull request merged, task not closed",
+  landed: "ticket landed, task not closed",
+  "closed-pull": "pull request closed unmerged",
+  "parent-done": "all children closed, task still open",
+};
+
+// The findings that need the owner now (sweep.py names the rules): a claim nobody works holds its
+// task, and a pull request closed unmerged leaves its task's work to a decision.
+export const NOW = new Set(["stale-claim", "closed-pull"]);
+
+/** The repos the repo filter leaves on the board, in the snapshot's order. */
+export const shownRepos = (state) =>
+  state.repos.filter((repo) => !state.filters.repo || repo.key === state.filters.repo);
+
+/** What the attention tool counts: each finding of a shown repo, and a repo whose tracker cannot be read. */
+export const attentionCount = (state) =>
+  shownRepos(state).reduce((count, repo) => count + repo.findings.length + (repo.error ? 1 : 0), 0);
+
+/** How many findings of the shown repos need the owner now, plus each unreadable tracker. */
+export const urgentCount = (state) =>
+  shownRepos(state).reduce(
+    (count, repo) => count + repo.findings.filter((finding) => NOW.has(finding.rule)).length + (repo.error ? 1 : 0),
+    0,
+  );

@@ -3,20 +3,9 @@
 // count of 0 is nothing to show: the tool is not drawn at all. While a finding needs the owner now,
 // the tool shows how many do, marked; while none does, it shows every finding unmarked.
 import { useEffect } from "react";
+import { attentionCount, urgentCount } from "../../state/selectors.js";
 import { openDialog } from "../../state/store.js";
-import { attentionCount, shownRepos } from "../Attention.jsx";
 import { Tool } from "../Tool.jsx";
-
-// The findings that need the owner now (sweep.py names the rules): a claim nobody works holds its
-// task, and a pull request closed unmerged leaves its task's work to a decision. A tracker that cannot
-// be read counts too. The rest — a close that only did not reach the tracker, a ticket path, old
-// closed tasks to archive — is housekeeping that can wait.
-const NOW = new Set(["stale-claim", "closed-pull"]);
-const urgentCount = (state) =>
-  shownRepos(state).reduce(
-    (count, repo) => count + repo.findings.filter((finding) => NOW.has(finding.rule)).length + (repo.error ? 1 : 0),
-    0,
-  );
 
 const TIP =
   "What the trackers need put right, such as a tracker that cannot be read. Needs you, beside it, is the tasks that wait on you";
