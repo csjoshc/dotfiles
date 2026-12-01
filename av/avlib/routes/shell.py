@@ -309,14 +309,15 @@ class Page(_Handler):
         self.send_header("Cache-Control", "no-cache")
         self.send_header("Connection", "keep-alive")
         self.end_headers()
-        q = deliver.subscribe(signed)
-        if board_repos.is_board(subject):
-            # The board's stream opens with the whole board: every event after it is a diff on top.
-            q.put(("snapshot", board_stream.snapshot()))
-        snap = deliver.thread_snapshot(subject)
-        snap["replay"] = True
-        q.put(("thread", snap))
+        q: queue.Queue | None = None
         try:
+            q = deliver.subscribe(signed)
+            if board_repos.is_board(subject):
+                # The board's stream opens with the whole board: every event after it is a diff on top.
+                board_stream.open_stream(q)
+            snap = deliver.thread_snapshot(subject)
+            snap["replay"] = True
+            q.put_nowait(("thread", snap))
             while q in deliver.SUBSCRIBERS.get(signed, []):
                 try:
                     event, data = q.get(timeout=25)
@@ -324,7 +325,8 @@ class Page(_Handler):
                 except queue.Empty:
                     self.wfile.write(b": ping\n\n")
                 self.wfile.flush()
-        except (BrokenPipeError, ConnectionResetError, OSError):
+        except (BrokenPipeError, ConnectionResetError, OSError, queue.Full):
             pass
         finally:
-            deliver.unsubscribe(signed, q)
+            if q is not None:
+                deliver.unsubscribe(signed, q)

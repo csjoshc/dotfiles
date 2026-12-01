@@ -1,4 +1,4 @@
-"""The board's event stream as a connection opens and as the server goes: what `snapshot()` — the
+"""The board's event stream as a connection opens and as the server goes: what `open_stream`'s snapshot — the
 answer `Page._sse` sends first — holds when a repo's snapshot.txt moved while nobody was subscribed,
 what a repo's first look after a snapshot publishes, what a collect the tracker did not answer does
 to the kept views, and what a repo no longer registered or a stopped server leaves behind.
@@ -21,6 +21,7 @@ from avlib import acp, act, board, core, deliver, registry, server
 # link-ok: the module under test — this file is its unit
 from avlib.routes import board_stream
 from board_seed import build
+from board_support import _opened
 
 
 @pytest.fixture(autouse=True)
@@ -109,7 +110,7 @@ def test_a_new_connection_sees_what_moved_while_nobody_listened(tmp_path: Path, 
     board_stream.watched(north.project)  # the watch saw snapshot.txt move; nobody subscribed
     assert calls == []  # a move with nobody listening still costs no collect at the time it moves
 
-    snap = board_stream.snapshot()  # the stream's opening answer to a new connection
+    snap = _opened()  # the stream's opening answer to a new connection
 
     assert calls == [north.project]  # collected once, now that there is someone to tell
     assert f"{north.key}/{bead}" in {view["uid"] for view in snap["tasks"]}
@@ -119,7 +120,7 @@ def test_a_first_look_after_a_snapshot_sends_no_burst(tmp_path: Path, monkeypatc
     seed = build(tmp_path, monkeypatch, repos=1, tasks=80)
     signed = _board_page()
     q = deliver.subscribe(signed)
-    snap = board_stream.snapshot()  # the connection's opening snapshot
+    snap = _opened()  # the connection's opening snapshot
     assert len(snap["tasks"]) == 80
 
     repo = seed.repos[0]
@@ -159,7 +160,7 @@ def test_an_unregistered_repo_leaves_nothing_kept(tmp_path: Path, monkeypatch: p
 
     registry.reap(set(), set(), {north.key})  # the repo's board page is no longer registered
     server._watch_snapshots()
-    board_stream.snapshot()
+    _opened()
 
     assert north.project not in server._SNAPSHOTS
     assert north.key not in board_stream._LAST
@@ -196,6 +197,6 @@ def test_reconnect_retries_an_unanswered_change(tmp_path: Path, monkeypatch: pyt
 
     with monkeypatch.context() as away:
         away.setattr(board, "collect", lambda *args, **kwargs: None)
-        board_stream.snapshot()
+        _opened()
 
-    assert f"{north.key}/{bead}" in {view["uid"] for view in board_stream.snapshot()["tasks"]}
+    assert f"{north.key}/{bead}" in {view["uid"] for view in _opened()["tasks"]}
