@@ -170,7 +170,7 @@ def test_reply_reaches_the_agent(board_at, seeded):
         lambda: fake.prompts() and f"comment: {text}" in fake.prompts()[-1],
         "the agent to hear the reply",
     )
-    assert page("get", "value", area)["value"] == ""
+    wait_for(lambda: page("get", "value", area)["value"] == "", "the sent reply box to clear")
     wait_for(lambda: any(text in line for line in _lines(page, root, "you")), "the feed to show the reply as yours")
 
 

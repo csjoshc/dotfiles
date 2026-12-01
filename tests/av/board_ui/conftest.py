@@ -114,6 +114,8 @@ def board_at(page, seeded):
     were written for, whatever a first visit shows. `first_visit=True` adds no grouping and empties
     the board origin's localStorage before the page's scripts run: it is the plain address in a
     browser that keeps nothing of the board."""
+    # A headless browser's default width can fold the header tools into More.
+    page("set", "viewport", "1600", "900")
     shown: list = []
 
     def signed() -> str:
