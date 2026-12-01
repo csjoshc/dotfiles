@@ -31,7 +31,6 @@ Run `python3 ~/dotfiles/skills/todo/scripts/todo.py status <dag>` for this drive
 Give the primary checkout's DAG path; the helper resolves its repository from that path, regardless of the caller's worktree.
 It reads only the DAG's ticket set and prints the feature identity checks; `status` may create, close, reopen and retitle beads, and writes no field of a ticket but `Bead`.
 Its `Next:` output gives the command or halt reason; follow the drive loop rather than reconstructing ticket state by hand.
-Do not read whole ticket bodies in the orchestrator.
 
 ### Drive header
 
