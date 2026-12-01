@@ -88,8 +88,7 @@
 .attention-task:hover .attention-task-title {
   text-decoration: underline;
 }
-/* --bg, not --bg-hi, behind the id: the accent ink on --bg-hi is 3.9:1 in the light theme, under
-   the 4.5:1 small text needs. */
+/* --bg, not --bg-hi, behind the id: it lifts the id's chip off the panel's raised ground. */
 .attention-id {
   padding: 0 var(--space-1);
   border-radius: var(--radius-1);

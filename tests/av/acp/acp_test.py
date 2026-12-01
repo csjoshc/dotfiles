@@ -70,8 +70,8 @@ def test_an_agent_that_needs_a_login_fails_the_start_and_says_how(monkeypatch, t
 
     said = start(task, harness="g-omp")
 
-    assert said == acp.Refusal("Sign in to g-omp in a terminal, then try again.")
-    assert status(task) == {"status": "failed", "cause": "Sign in to g-omp in a terminal, then try again."}
+    assert said == acp.Refusal("Sign in to g-omp in a terminal, then press Try again.")
+    assert status(task) == {"status": "failed", "cause": "Sign in to g-omp in a terminal, then press Try again."}
     assert "authenticate" not in fake.methods()
     assert fake.process.ended.is_set()
 
