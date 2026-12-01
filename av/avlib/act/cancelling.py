@@ -77,7 +77,7 @@ def reopen(project: Path, issue: dict, data: dict, press: Press) -> Answer:
 
 def cancel_plan(project: Path, bead: Any) -> dict:
     """What a Cancel of `bead` would do, as the panel shows it before its Confirm: whether an agent is
-    stopped, the pull request closed, the worktree removed or kept with the files that keep it, the
+    stopped, the pull request closed, the worktree removed or kept with the files that keep it, and the
     branch that stays, and for a plan's epic the live tickets closed with it (`children`, as {id, title}).
     Reads, and runs nothing. Raises Refused as a press would be."""
     bead = named(bead)

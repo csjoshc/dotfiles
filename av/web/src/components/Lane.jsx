@@ -148,10 +148,10 @@ function Column({ col, dispatch, chain, linked, selected, relating, scrollParent
   const cards = list.slice(0, limit);
   // An ungrouped board's Done keeps its fold at its top, one paragraph that agrees with its count:
   // how many the fold hides and the press that shows them, or, unfolded, how many are older than the
-  // column keeps and the press that folds it. An empty Done keeps the press alone, so it can be
-  // unfolded before a task lands there. A grouped board's lanes hold theirs in their band.
+  // column keeps and the press that folds it. A Done with nothing hidden shows no caption: a bare
+  // press would unfold nothing. A grouped board's lanes hold theirs in their band.
   const hides = count - list.length;
-  const caption = key === "done" && onFold && (
+  const caption = key === "done" && onFold && (unfolded || hides > 0) && (
     <p className="fold-note">
       {unfolded ? (hidden > 0 ? `${hidden} older in the List — ` : "") : hides > 0 ? `${hides} done · hidden — ` : ""}
       <button
