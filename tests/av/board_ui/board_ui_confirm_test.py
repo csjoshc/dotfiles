@@ -252,7 +252,8 @@ def test_confirm_cancel_cancels_once(board_at, seeded, posts):
     said = _text(page, "confirm-cancel-said")
     assert said.startswith(f"{bead} was cancelled.") and f"The worktree at {worktree} was kept" in said
     assert _attr(page, "confirm-cancel-said", "role") == "status"
-    assert _js(page, "[...document.querySelectorAll('#confirm-cancel button')].map((b) => b.textContent)") == ["Close"]
+    # A path the effects name copies at a press, and is no choice of the dialog's.
+    assert _js(page, "[...document.querySelectorAll('#confirm-cancel button:not(.path-text)')].map((b) => b.textContent)") == ["Close"]
     assert _focused(page) == "confirm-cancel-keep", "the Confirm took the focus away with it"
     # Closed, the focus goes back to the board: the button that opened the dialog left with the task's state.
     page("click", "#confirm-cancel-keep")
@@ -289,12 +290,13 @@ def test_confirm_ignores_a_click_already_on_its_way(board_at, seeded, posts):
         "(() => { window.avClicked = 0; new MutationObserver(() => {"
         " const el = document.getElementById('confirm-cancel-go');"
         " if (el && !window.avClicked) { window.avClicked = [el.getAttribute('aria-disabled'), el.disabled,"
-        " getComputedStyle(el).borderTopStyle]; el.click(); } })"
+        " getComputedStyle(el).borderTopStyle, el.hasAttribute('data-held')]; el.click(); } })"
         ".observe(document.body, { childList: true, subtree: true }); return 1; })()",
     )
     page("click", f"#{button}")
-    # The press found Confirm marked off and drawn so, and still a stop of the keyboard.
-    assert wait_for(lambda: _js(page, "window.avClicked"), "the early click") == ["true", False, "dashed"]
+    # The press found Confirm marked off and drawn so, filled and fainter while the list is read,
+    # and still a stop of the keyboard.
+    assert wait_for(lambda: _js(page, "window.avClicked"), "the early click") == ["true", False, "solid", True]
     settled(page)
     assert posts.made("/act") == [] and _state(page, view["uid"]) == "working"
     assert _attr(page, "confirm-cancel-go", "aria-busy") is None
@@ -655,7 +657,8 @@ def test_tab_stays_inside_the_dialog(board_at, seeded, posts):
     seed = seeded()
     page, _, opener = _dialog(board_at, seed.task("working"), "cancel")
     armed(page, "confirm-cancel-go")
-    inside = ["confirm-cancel-keep", "confirm-cancel-go"]
+    # The worktree's path in the effects copies at a press: a stop of the dialog's own.
+    inside = ["confirm-cancel-effect-2-path-0", "confirm-cancel-keep", "confirm-cancel-go"]
     for key in ("Tab", "Shift+Tab"):
         stops = []
         for _ in range(5):

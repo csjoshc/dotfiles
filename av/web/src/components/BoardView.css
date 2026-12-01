@@ -303,10 +303,10 @@
   overflow: hidden;
   overflow-wrap: anywhere;
 }
-/* The tag keeps the card's own ground: on Day's --bg-hi nothing of the palette reaches AA. */
 .card-relation:empty {
   display: none;
 }
+/* The tag keeps the card's own ground: the accent ink holds 4.5:1 on it in both themes. */
 .card-relation:not(:empty) {
   grid-column: 3;
   justify-self: start;

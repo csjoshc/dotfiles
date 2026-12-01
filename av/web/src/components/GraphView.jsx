@@ -1,31 +1,33 @@
 // The Graph view: tasks laid out by what they wait on — prerequisites before dependents, with one
-// edge per dependency — under the shared filter and selection. Roomy, the layers run left to
-// right; under 520 px they run top to bottom, as the old board did. A click on a node selects it
-// and opens its drawer. While a node's drawer is open its edges draw on top, lit and arrowed, and
-// every other node dims; the dimming ends with the drawer, and a selection the filter hides dims
-// nothing. `graph.layout` from state/graph.js says each task's layer and row.
+// edge per dependency, each arrowed at its dependent — under the shared filter and selection.
+// Roomy, the layers run left to right, the tasks no edge joins sit in rows under them, and the
+// whole is centred in the view; under 520 px the layers run top to bottom, as the old board did.
+// A click on a node selects it and opens its drawer. While a node's drawer is open its edges draw
+// on top, lit, and every other node dims; the dimming ends with the drawer, and a selection the
+// filter hides dims nothing. `graph.layout` from state/graph.js says each task's layer and row,
+// and `graph.wide` the roomy columns.
 import { useEffect, useRef, useState } from "react";
-import { layout } from "../state/graph.js";
+import { layout, ROOMY, wide } from "../state/graph.js";
 import { openDrawer, select } from "../state/store.js";
 import "./GraphView.css";
 
-// Under this width the graph turns: its layers run downward and a layer's nodes side by side.
-const NARROW = 520;
 const NODE_W = 190;
 const NODE_H = 64; // the node's three lines of small type, plus their gaps and borders
 const NODE_GAP = 12; // between nodes of one layer
 const LAYER_GAP_X = 48; // between layers, running right
 const LAYER_GAP_Y = 24; // between layers, running down
 const PAD = 18;
+const HEAD_H = 28; // the unlinked tasks' heading, over their rows
+const SECTION_GAP = 32; // between the linked columns and the unlinked rows
 
 /**
- * Each node's box and the canvas that holds them, for the width the view has. Rightward: a layer
- * is a column, its nodes centred vertically. Downward: a layer is a band, its nodes centred
+ * Each node's box and the canvas that holds them, for the size the view has, with the nodes in
+ * the order Tab walks them. Rightward is `roomy`'s. Downward: a layer is a band, its nodes centred
  * side by side and never wider than the window gives the whole band.
  */
-function places(placed, width) {
+function places(placed, width, height) {
   const { nodes, layers, rows } = placed;
-  const vertical = width < NARROW;
+  const vertical = width < ROOMY;
   const inLayer = new Map();
   for (const node of nodes) {
     const list = inLayer.get(node.layer) ?? [];
@@ -55,21 +57,58 @@ function places(placed, width) {
         w,
       });
     }
-    return { at, canvas, vertical };
+    return { at, canvas, vertical, head: null, ordered: nodes };
   }
-  const canvas = {
-    width: Math.max(width, PAD * 2 + layers * NODE_W + Math.max(0, layers - 1) * LAYER_GAP_X),
-    height: Math.max(180, PAD * 2 + rows * NODE_H + Math.max(0, rows - 1) * NODE_GAP),
+  return { ...roomy(placed, width, height), vertical };
+}
+
+/**
+ * Rightward: the linked tasks in columns, a column's nodes centred on the tallest, and under them
+ * the unlinked tasks in rows as wide as the window holds, under a heading. The whole is centred
+ * in the view when it is smaller, and starts at the padding when it is larger, so a scroll reaches
+ * every node.
+ */
+function roomy(placed, width, height) {
+  const { columns, loose } = wide(placed);
+  const pitch = NODE_W + LAYER_GAP_X;
+  const tall = Math.max(0, ...columns.map((list) => list.length));
+  const linked = {
+    w: columns.length ? columns.length * pitch - LAYER_GAP_X : 0,
+    h: tall ? tall * (NODE_H + NODE_GAP) - NODE_GAP : 0,
   };
-  for (const node of nodes) {
-    const count = inLayer.get(node.layer).length;
+  const across = Math.max(1, Math.min(loose.length, Math.floor((width - PAD * 2 + LAYER_GAP_X) / pitch)));
+  const down = Math.ceil(loose.length / across);
+  // The heading tells the rows from the columns: with no column there is nothing to tell apart.
+  const heading = down && columns.length ? HEAD_H : 0;
+  const grid = {
+    w: loose.length ? across * pitch - LAYER_GAP_X : 0,
+    h: down ? heading + down * (NODE_H + NODE_GAP) - NODE_GAP : 0,
+  };
+  const gap = linked.h && grid.h ? SECTION_GAP : 0;
+  const whole = { w: Math.max(linked.w, grid.w), h: linked.h + gap + grid.h };
+  const canvas = {
+    width: Math.max(width, PAD * 2 + whole.w),
+    height: Math.max(height, 180, PAD * 2 + whole.h),
+  };
+  const left = (canvas.width - whole.w) / 2;
+  const top = (canvas.height - whole.h) / 2;
+  const at = new Map();
+  columns.forEach((list, column) => {
+    const x = left + (whole.w - linked.w) / 2 + column * pitch;
+    const y0 = top + (linked.h - (list.length * (NODE_H + NODE_GAP) - NODE_GAP)) / 2;
+    list.forEach((node, row) => at.set(node.task.uid, { x, y: y0 + row * (NODE_H + NODE_GAP), w: NODE_W }));
+  });
+  const gx = left + (whole.w - grid.w) / 2;
+  const head = heading ? { x: gx, y: top + linked.h + gap } : null;
+  const gy = top + linked.h + gap + heading;
+  loose.forEach((node, i) => {
     at.set(node.task.uid, {
-      x: PAD + node.layer * (NODE_W + LAYER_GAP_X),
-      y: (canvas.height - count * NODE_H - (count - 1) * NODE_GAP) / 2 + node.row * (NODE_H + NODE_GAP),
+      x: gx + (i % across) * pitch,
+      y: gy + Math.floor(i / across) * (NODE_H + NODE_GAP),
       w: NODE_W,
     });
-  }
-  return { at, canvas, vertical };
+  });
+  return { at, canvas, head, ordered: [...columns.flat(), ...loose] };
 }
 
 /** The edge between two boxes, as a cubic that leaves the head's side and lands on the tail's. */
@@ -92,11 +131,11 @@ function bend(a, b, vertical) {
 
 export function GraphView({ state, dispatch, tasks }) {
   const box = useRef(null);
-  const [wide, setWide] = useState(0);
+  const [size, setSize] = useState({ width: 0, height: 0 });
   useEffect(() => {
     const element = box.current;
     if (!element) return undefined;
-    const read = () => setWide(element.clientWidth);
+    const read = () => setSize({ width: element.clientWidth, height: element.clientHeight });
     read();
     const observer = new ResizeObserver(read);
     observer.observe(element);
@@ -105,7 +144,7 @@ export function GraphView({ state, dispatch, tasks }) {
 
   const selected = state.selected;
   const placed = layout(tasks);
-  const { at, canvas, vertical } = places(placed, wide);
+  const { at, canvas, vertical, head, ordered } = places(placed, size.width, size.height);
   // The spotlight is the drawer's task while it shows: a selection the filter hides, or one whose
   // drawer has closed, lights and dims nothing.
   const spot = state.drawer && at.has(state.drawer.uid) ? state.drawer.uid : null;
@@ -144,9 +183,6 @@ export function GraphView({ state, dispatch, tasks }) {
     return parts.join("; ");
   };
 
-  // Tab walks the nodes in the layout's order — band by band — not the task list's.
-  const ordered = placed.nodes;
-
   return (
     <div className="graph-view" ref={box}>
       {!tasks.length && (
@@ -164,9 +200,12 @@ export function GraphView({ state, dispatch, tasks }) {
           aria-hidden="true"
         >
           <defs>
-            <marker id="graph-arrow" markerWidth="8" markerHeight="8" markerUnits="userSpaceOnUse" refX="7" refY="4" orient="auto">
-              <path d="M1 1L7 4L1 7" />
-            </marker>
+            {/* A marker takes no colour from the edge it ends, so the lit edges have their own. */}
+            {["graph-arrow", "graph-arrow-on"].map((id) => (
+              <marker key={id} id={id} markerWidth="8" markerHeight="8" markerUnits="userSpaceOnUse" refX="7" refY="4" orient="auto">
+                <path d="M1 1L7 4L1 7" />
+              </marker>
+            ))}
           </defs>
           {edges.map((edge) => (
             <path
@@ -174,10 +213,15 @@ export function GraphView({ state, dispatch, tasks }) {
               id={`edge-${shorts.get(edge.from)}-${shorts.get(edge.to)}`}
               className={edge.on ? "graph-edge edge-on" : "graph-edge"}
               d={bend(at.get(edge.from), at.get(edge.to), vertical)}
-              markerEnd={edge.on ? "url(#graph-arrow)" : undefined}
+              markerEnd={edge.on ? "url(#graph-arrow-on)" : "url(#graph-arrow)"}
             />
           ))}
         </svg>
+        {head && (
+          <p id="graph-loose-head" className="graph-loose-head" style={{ left: head.x, top: head.y }}>
+            Not linked to another task
+          </p>
+        )}
         {ordered.map((node) => {
           const where = at.get(node.task.uid);
           const said = tell(node.task.uid);

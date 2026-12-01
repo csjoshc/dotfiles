@@ -7,7 +7,7 @@
 // open the drawer itself answers the arrows and Esc, so this table's move and close run only when
 // none is.
 import { useEffect } from "react";
-import { order } from "./state/selectors.js";
+import { arranged, order } from "./state/selectors.js";
 import { closeDialog, openDialog, openDrawer, select, setView, setZoom } from "./state/store.js";
 import { zoomStep } from "./zoom.js";
 
@@ -89,7 +89,9 @@ export function useKeys({ state, dispatch, tasks, now }) {
       const step = MOVES[event.key];
       if (step) {
         if (state.drawer) return; // an open drawer moves itself
-        const uids = order(state.view, state.group, tasks, state.epics, now, state.rules);
+        // The roomy graph walks other than the narrow one: the width it was drawn at says which.
+        const graphWidth = document.querySelector(".graph-view")?.clientWidth ?? 0;
+        const uids = order(state.view, state.group, tasks, state.epics, now, state.rules, arranged(state, graphWidth));
         const at = uids.indexOf(state.selected);
         const next = at < 0 ? uids[step > 0 ? 0 : uids.length - 1] : uids[at + step];
         if (next === undefined) return;
