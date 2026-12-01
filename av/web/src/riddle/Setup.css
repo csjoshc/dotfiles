@@ -110,14 +110,15 @@
 }
 
 .rd-export-item {
-  display: block;
-  box-sizing: border-box;
-  min-height: 1.75rem;
-  padding: 0.25rem 0.5rem;
-  border-radius: 0.25rem;
-  color: inherit;
+  /* AV's button, a row of the menu: as wide as the menu, its words at the start. */
+  display: flex;
+  align-items: center;
+  width: 100%;
   text-decoration: none;
-  cursor: default;
+}
+
+.rd-export-item + .rd-export-item {
+  margin-top: 0.25rem;
 }
 
 /* The item the pointer or the arrow keys are on. */
@@ -125,8 +126,7 @@
   background: color-mix(in srgb, var(--accent) 20%, transparent);
 }
 
-.rd-export-menu:focus-visible,
-.rd-export-item:focus-visible {
+.rd-export-menu:focus-visible {
   outline: 2px solid var(--accent);
   outline-offset: 1px;
 }
