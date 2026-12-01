@@ -196,3 +196,43 @@ def test_serving_is_told_before_any_listener_answers(monkeypatch: pytest.MonkeyP
     server.serve(serving=serving)
 
     assert told == ["serving", "answered", "answered", "answered"]
+
+
+def test_a_failing_page_or_round_costs_that_round_and_the_watch_goes_on(tmp_path, monkeypatch, capsys):
+    """The watch is one daemon thread: a page whose render raises, a sweep or a snapshot round that
+    raises is said in the log, and the other pages and the next round still run."""
+    files = {name: tmp_path / f"{name}.md" for name in ("broken", "fine")}
+    for name, file in files.items():
+        file.write_text(f"# {name}\n")
+        registry.save_page(name, str(file))
+    published: list[str] = []
+
+    def publish(page_id: str, path: Path) -> None:
+        if page_id == "broken":
+            raise RuntimeError("cmark-gfm not found")
+        published.append(page_id)
+
+    def fails(*args: object) -> None:
+        raise OSError("gone mid-round")
+
+    rounds = 0
+    retired = threading.Event()
+
+    def look(wait: float) -> None:
+        nonlocal rounds
+        rounds += 1
+        if rounds > 3:
+            retired.set()
+        for file in files.values():  # each round sees both files moved
+            os.utime(file, (rounds, rounds))
+
+    monkeypatch.setattr(server, "_RETIRED", retired)
+    monkeypatch.setattr(server, "restart_when_idle", look)
+    monkeypatch.setattr(server.time, "sleep", lambda seconds: None)
+    monkeypatch.setattr(server.doc_edit, "publish", publish)
+    monkeypatch.setattr(server, "sweep_stale", fails)
+    monkeypatch.setattr(server, "_watch_snapshots", fails)
+    server.watch_loop()
+    assert published == ["fine"] * 3  # the first of four rounds only records each file's time
+    log = capsys.readouterr().out
+    assert "broken" in log and "cmark-gfm not found" in log and "gone mid-round" in log

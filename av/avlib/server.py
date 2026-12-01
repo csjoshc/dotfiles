@@ -80,26 +80,42 @@ SWEEP_EVERY = 3600
 
 
 def watch_loop() -> None:
+    """The watch, on one daemon thread: whatever ends it ends doc re-renders, snapshot events, the
+    sweep and restarts while /health still answers. So each page and each part of a round that fails
+    (a cmark that is missing or exits non-zero, a snapshot's settle, the sweep) is said in the log and
+    costs that page or part this round only, as board_posts._refresh_board does for a board."""
     swept = 0.0
     while not _RETIRED.is_set():
         time.sleep(1.0)
-        restart_when_idle(IDLE_WATCH)
+        _logged("the restart check", restart_when_idle, IDLE_WATCH)
         now = time.time()
         if now - swept >= SWEEP_EVERY:
             swept = now
-            sweep_stale(now)
-        for page_id, row in registry.load_pages().items():
-            subject = subjects.read(row)
-            if isinstance(subject, subjects.App):
-                continue  # no file to watch: an app's reloads are its own
-            _watch_page(page_id, Path(subject.path))
-        _watch_snapshots()
+            _logged("the sweep", sweep_stale, now)
+        _logged("the pages", _watch_pages)
+        _logged("the snapshots", _watch_snapshots)
 
 
-def _watch_page(page_id: str, path: Path) -> None:
+def _logged[**P](what: str, round_: Callable[P, object], *args: P.args, **kwargs: P.kwargs) -> None:
+    try:
+        round_(*args, **kwargs)
+    except Exception as e:  # whatever it is, the next round tries again
+        print(f"av: the watch round of {what} failed: {e!r}", flush=True)
+
+
+def _watch_pages() -> None:
+    for page_id, row in registry.load_pages().items():
+        _logged(f"page {page_id}", _watch_page, page_id, row)
+
+
+def _watch_page(page_id: str, row: str) -> None:
     """One watch round over a page's file: a moved doc mtime re-renders the page, any other moved
     directory reloads it — but never the board page, whose changes arrive as events; every other
     page, a repo's own board included, still reloads until the retirement tickets."""
+    subject = subjects.read(row)
+    if isinstance(subject, subjects.App):
+        return  # no file to watch: an app's reloads are its own
+    path = Path(subject.path)
     if not path.exists():
         return
     try:
