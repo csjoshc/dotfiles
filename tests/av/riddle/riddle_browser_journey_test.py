@@ -55,7 +55,7 @@ def test_a_question_on_a_passage_is_asked_sent_and_answered_beside_it(riddle):
     riddle.page("click", '#rd-bar button[data-variant="primary"]')
     riddle.wait('document.querySelectorAll(".rd-card").length === 1', "the owner's card")
     card = riddle.js('document.querySelector(".rd-card").innerText')
-    assert "You" in card and "How does it answer two words at once?" in card and "Waiting for riddle" in card
+    assert "You" in card and "How does it answer two words at once?" in card and "Waiting — no agent connected" in card
     waiting = [m for t in riddle.stored()["thoughts"] for m in t["messages"] if m.get("waiting")]
     assert [m["text"] for m in waiting] == ["How does it answer two words at once?"]
     assert riddle.js(f"{STORE}.drafts") == [] and riddle.js('document.querySelector("#rd-field").value') == ""
@@ -67,7 +67,7 @@ def test_a_question_on_a_passage_is_asked_sent_and_answered_beside_it(riddle):
     assert said["ok"] is True
     riddle.wait('document.querySelector(".rd-card").innerText.includes("It crosses the two words")', "riddle's answer in the card")
     card = riddle.js('document.querySelector(".rd-card").innerText')
-    assert "riddle" in card and "Waiting for riddle" not in card
+    assert "riddle" in card and "Waiting" not in card
     riddle.wait('[...document.querySelectorAll(".rd-card img")].some((img) => img.naturalWidth > 0)', "the drawing's first step")
     assert "Each word has a list of notes." in riddle.js('document.querySelector(".rd-card").innerText')
     assert riddle.js("window.sameDocument") is True
