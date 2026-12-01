@@ -1,0 +1,22 @@
+// Unattended upgrades never reboot this machine and leave the kernel and the boot chain alone:
+// a watchdog reboot comes back on what was last booted by hand (docs/linux-native.md, Deadman).
+Unattended-Upgrade::Automatic-Reboot "false";
+// Python regular expressions, matched from the start of a package name. One entry per line.
+Unattended-Upgrade::Package-Blacklist {
+  "linux-image-";
+  "linux-modules-";
+  "linux-main-modules-";
+  "linux-headers-";
+  "linux-raspi";
+  "linux-generic";
+  "linux-virtual";
+  "linux-firmware";
+  "flash-kernel";
+  "piboot-try";
+  "rpi-eeprom";
+  "u-boot-";
+  "grub";
+  "shim";
+  "initramfs-tools";
+  "dracut";
+};

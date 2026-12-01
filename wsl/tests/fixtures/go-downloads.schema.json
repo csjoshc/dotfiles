@@ -1,0 +1,28 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/csjoshc/dotfiles/wsl/tests/fixtures/go-downloads.schema.json",
+  "title": "Go download list (https://go.dev/dl/?mode=json) fields used by the package installer",
+  "type": "array",
+  "items": {
+    "type": "object",
+    "required": ["version", "stable", "files"],
+    "properties": {
+      "version": { "type": "string", "pattern": "^go[0-9]+(\\.[0-9]+)*$" },
+      "stable": { "type": "boolean" },
+      "files": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "required": ["filename", "os", "arch", "sha256", "kind"],
+          "properties": {
+            "filename": { "type": "string", "pattern": "^go[0-9A-Za-z.-]+$" },
+            "os": { "type": "string" },
+            "arch": { "type": "string" },
+            "sha256": { "type": "string", "pattern": "^[0-9a-f]{64}$" },
+            "kind": { "enum": ["archive", "installer", "source"] }
+          }
+        }
+      }
+    }
+  }
+}
