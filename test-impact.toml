@@ -10,8 +10,18 @@ PYTHONPYCACHEPREFIX = "{scratch}/pyc"
 
 [[unit]]
 files = ["tests/**/*_test.py", "harness/tests/test_*.py", "skills/**/test_*.py"]
+exclude = [
+  "tests/av/riddle/riddle_components_test.py",
+  "tests/av/web_units_test.py",
+]
 # A basetemp of its own: pytest runs that share one race on its `pytest-current` link and delete each other's dirs.
 run = 'uv run -q -- python -B -m pytest -q -p no:xdist -p no:cacheprovider --basetemp {scratch}/pytest -m "not e2e and not timing" {file} || [ $? -eq 5 ]'
+
+# The aggregate pytest wrappers still run in the full suite. Each impact clone reads just one Vitest
+# file and its imports, including shared setup and Vite configuration.
+[[unit]]
+files = ["av/web/src/**/*.test.js", "av/web/src/**/*.test.jsx"]
+run = "av/web/test-components.sh {file}"
 
 [[unit]]
 name = "dt lint"

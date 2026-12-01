@@ -7,6 +7,7 @@ refusal toast's width and colours. The seeded board and the page come from this 
 
 import json
 
+import pytest
 from avlib import board, views
 from avlib.board import joined
 from board_ui_support import (
@@ -87,6 +88,7 @@ def test_a_long_title_wraps_to_two_lines_and_the_tag_sits_under_it(board_at, see
     assert _js(page, f"document.querySelector('#summary-{view['short']} .summary-title').textContent") == long
 
 
+@pytest.mark.board_smoke
 def test_beside_the_drawer_each_column_keeps_its_width_and_the_board_scrolls(board_at, seeded):
     seed = seeded()
     page, _ = board_at()
