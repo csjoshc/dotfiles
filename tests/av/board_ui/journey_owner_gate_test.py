@@ -21,7 +21,8 @@ from pathlib import Path
 
 import pytest
 from avlib import acp, act, board, core, passkey, pickup, pulls, runs, threads, views
-from avlib.board import joined, stream
+from avlib.board import joined
+from avlib.routes import board_stream
 from board_waits import armed
 from browser_support import make_fixtures, wait_for
 from fake_acp import FakeAgent
@@ -41,8 +42,8 @@ REVIEWED = "Run pr-fix"
 @pytest.fixture(autouse=True)
 def _served(monkeypatch):
     """The look listener `server.serve` adds and the one listener of every agent's activity entries."""
-    monkeypatch.setattr(act.hooks, "LOOKED", [*act.hooks.LOOKED, stream.looked])
-    acp.listen(stream.activity)
+    monkeypatch.setattr(act.hooks, "LOOKED", [*act.hooks.LOOKED, board_stream.looked])
+    acp.listen(board_stream.activity)
     yield
     acp.listen(None)
 
@@ -195,7 +196,7 @@ def _opened_pull(seed, repo: int, bead: str, number: int, branch: str) -> None:
     )
     where.tracker.bd.beads[bead]["external_ref"] = f"gh-{number}"
     board.refresh(where.project)
-    stream.watched(where.project)
+    board_stream.watched(where.project)
 
 
 # Driving the page.
@@ -386,7 +387,7 @@ def test_av_tb_takes_the_stopped_task_and_refuses_a_second_take(board_at, owner,
         answer = pickup.take(south.project, bead, "codex", "s-new", 100)
         assert answer["ok"], answer
         board.refresh(south.project)
-        stream.watched(south.project)
+        board_stream.watched(south.project)
         wait_for(
             lambda: _shown(page, f"south/{bead}").get("label") == "Handed to a terminal", "the board to show it taken"
         )
@@ -407,7 +408,7 @@ def test_a_task_left_alone_is_continued_three_times_then_needs_you(board_at, own
     bead = south.tracker.bd.create("REPORT the release notes")
     fake = seed.agents[bead] = FakeAgent(session=f"sess-{bead}", turns={"REPORT": _quiet})
     board.refresh(south.project)
-    stream.watched(south.project)
+    board_stream.watched(south.project)
     _press(page, f"south/{bead}", "start")
     # Between two turns the task needs no one yet: the brief and three continues are its prompts.
     wait_for(lambda: len(fake.prompts()) == 4, "three continues", seconds=30)

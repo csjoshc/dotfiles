@@ -11,7 +11,9 @@ entry of a tool call and `who: "reviewer"` in an entry of the task's reviewer.
 
 from __future__ import annotations
 
-from avlib import board, sweep
+from typing import Any
+
+from avlib import board, kinds, sweep
 from avlib.board import state
 
 EVENTS = ("snapshot", "task", "agent", "permission", "removed", "repo", "activity")
@@ -31,6 +33,15 @@ COLUMNS = {
     "done": "done",
     "cancelled": "done",
 }
+
+# How many days the Done column keeps a closed task; it folds older ones away. The client reads it in `rules`.
+DONE_DAYS = 7
+
+
+def rules() -> dict[str, Any]:
+    """The board's rules its client draws by, sent with every snapshot so the client restates none: the
+    columns in order (COLUMNS), the Done window in days, and the most characters a reply holds."""
+    return {"columns": list(dict.fromkeys(COLUMNS.values())), "done_days": DONE_DAYS, "text_cap": kinds.TEXT_CAP}
 
 
 # What a permission card says the agent wants, by the kind of tool call it asks for.

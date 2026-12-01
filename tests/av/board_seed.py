@@ -23,7 +23,8 @@ from pathlib import Path
 
 import pytest
 from avlib import acp, act, board, registry
-from avlib.board import joined, stream
+from avlib.board import joined
+from avlib.routes import board_stream
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
@@ -88,12 +89,12 @@ class Seed:
 
 def drop_kept_boards() -> None:
     """What the server keeps of a board lives as long as its process does: the views last published
-    for each repo key and the moves recorded while no page listened (board/stream.py), and a collect
+    for each repo key and the moves recorded while no page listened (routes/board_stream.py), and a collect
     per repo (board/joined.py). Browser tests run in one process and reuse the same repo keys, so
     without this a test's event stream would open with the board of the test before it."""
-    with stream._LOCK:
-        stream._LAST.clear()
-        stream._STALE.clear()
+    with board_stream._LOCK:
+        board_stream._LAST.clear()
+        board_stream._STALE.clear()
     joined._KEPT.clear()
 
 

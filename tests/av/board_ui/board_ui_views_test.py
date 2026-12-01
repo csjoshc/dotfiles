@@ -12,10 +12,9 @@ from typing import cast
 
 from avlib import board, views
 from avlib.board import joined
-from avlib.routes import board_api
 from browser_support import wait_for
 
-COLS = board_api.rules()["columns"]
+COLS = views.rules()["columns"]
 
 
 def _js(page, script: str):

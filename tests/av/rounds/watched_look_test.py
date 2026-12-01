@@ -12,7 +12,7 @@ from pathlib import Path
 
 import pytest
 from avlib import act, board, registry, server
-from avlib.board import refresher
+from avlib.act import refresher
 from rounds_support import World
 
 pytestmark = pytest.mark.pure

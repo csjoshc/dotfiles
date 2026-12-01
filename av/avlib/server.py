@@ -50,15 +50,15 @@ from avlib import (
     subjects,
     threads,
 )
-from avlib.board import refresher, stream
-from avlib.routes import api, common, doc_edit, frame, shell
+from avlib.act import refresher
+from avlib.routes import api, board_stream, common, doc_edit, frame, shell
 from avlib.routes.common import VERSION
 
 # --- watchers: doc mtime -> re-render; page dir mtime -> reload; a board's snapshot.txt -> events ---
 
 _WATCHED: dict[str, float] = {}
 # Each registered repo's snapshot.txt mtime as the watch last saw it: a watcher process or a press
-# writes it, and its move is the board page's cue to collect that repo (stream.watched).
+# writes it, and its move is the board page's cue to collect that repo (board_stream.watched).
 _SNAPSHOTS: dict[Path, float] = {}
 
 
@@ -158,7 +158,7 @@ def _moved[K](seen: dict[K, float], key: K, mtime: float) -> bool:
 
 def _watch_snapshots() -> None:
     """One watch round over every registered repo's snapshot.txt: a moved mtime means a watcher
-    process or a press rewrote it, the board page's cue to collect that repo (stream.watched).
+    process or a press rewrote it, the board page's cue to collect that repo (board_stream.watched).
     What the watch kept of a repo that is no longer registered goes with it."""
     found = board.registered()
     for gone in _SNAPSHOTS.keys() - found.keys():
@@ -169,7 +169,7 @@ def _watch_snapshots() -> None:
         except OSError:
             continue
         if _moved(_SNAPSHOTS, project, mtime):
-            stream.watched(project)
+            board_stream.watched(project)
 
 
 # Seconds between two refreshes of every board av knows. A board's own watcher ends half an hour
@@ -445,8 +445,8 @@ def serve(inherited: Sequence[int] = (), serving: Callable[[], None] = lambda: N
     # second look listener keeps what each look at a board read, for the live round's attended
     # boards. Both are appended once avlib.act is imported whole: an earlier one is wiped by
     # act/__init__.py's wiring of LOOKED.
-    acp.listen(stream.activity)
-    act.hooks.LOOKED.append(stream.looked)
+    acp.listen(board_stream.activity)
+    act.hooks.LOOKED.append(board_stream.looked)
     act.hooks.LOOKED.append(refresher.looked)
     listeners = listen(inherited)
     # Told before any listener answers: it writes server.pid, which a caller that saw /health then reads.
@@ -472,8 +472,8 @@ def serve(inherited: Sequence[int] = (), serving: Callable[[], None] = lambda: N
     finally:
         # The look listeners leave with the server: they are this process's, and nothing that looks
         # after it should find them still wired in.
-        while stream.looked in act.hooks.LOOKED:
-            act.hooks.LOOKED.remove(stream.looked)
+        while board_stream.looked in act.hooks.LOOKED:
+            act.hooks.LOOKED.remove(board_stream.looked)
         while refresher.looked in act.hooks.LOOKED:
             act.hooks.LOOKED.remove(refresher.looked)
         leave()

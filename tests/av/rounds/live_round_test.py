@@ -12,7 +12,7 @@ from pathlib import Path
 
 import pytest
 from avlib import acp, act, board, pulls, registry, server
-from avlib.board import refresher
+from avlib.act import refresher
 from fake_bd import answer_reads
 from rounds_support import World
 

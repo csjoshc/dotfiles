@@ -14,8 +14,8 @@ from types import SimpleNamespace
 
 import pytest
 from avlib import act, tracker, views
-from avlib.board import joined, stream
-from avlib.routes import shell
+from avlib.board import joined
+from avlib.routes import board_stream, shell
 from board_waits import settled
 from browser_support import wait_for
 
@@ -24,7 +24,7 @@ from browser_support import wait_for
 def _looked(monkeypatch):
     """The look listener `serve` appends to act's LOOKED hooks. The listeners this file runs under
     never call `serve`, so a create's refresh would settle to LOOKED with no one publishing it."""
-    monkeypatch.setattr(act.hooks, "LOOKED", [*act.hooks.LOOKED, stream.looked])
+    monkeypatch.setattr(act.hooks, "LOOKED", [*act.hooks.LOOKED, board_stream.looked])
 
 
 @pytest.fixture()

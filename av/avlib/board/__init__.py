@@ -20,9 +20,9 @@ A started task's brief is its av subject (`task_subject`), so a request on it re
 at one address, filtered to a repo's key or whole. A repo's board file registers the repo with av
 (`registered`), and its page redirects to the one board. Both files hold one line (`repos.RECORD`).
 
-Three modules serve the av server and are not re-exported here: `joined` (the one board's repos as
-collected), `refresher` (the one way the server refreshes a board) and `stream` (the board page's
-live events).
+One module serves the av server and is not re-exported here: `joined` (the one board's repos as
+collected). The one way the server refreshes a board is act/refresher.py, and the board page's live
+events are routes/board_stream.py.
 """
 
 from __future__ import annotations

@@ -13,8 +13,8 @@ from types import SimpleNamespace
 
 import pytest
 from avlib import acp, act, board, views
-from avlib.board import joined, stream
-from avlib.routes import shell
+from avlib.board import joined
+from avlib.routes import board_stream, shell
 from board_waits import armed, settled
 from browser_support import wait_for
 from fake_acp import FakeAgent
@@ -27,7 +27,7 @@ DENIED = {"outcome": {"outcome": "selected", "optionId": "no"}}
 def _looked(monkeypatch):
     """The look listener `serve` appends to act's LOOKED hooks. The listeners this file runs under
     never call `serve`, so a press's refresh would settle to LOOKED with no one publishing it."""
-    monkeypatch.setattr(act.hooks, "LOOKED", [*act.hooks.LOOKED, stream.looked])
+    monkeypatch.setattr(act.hooks, "LOOKED", [*act.hooks.LOOKED, board_stream.looked])
 
 
 @pytest.fixture()
@@ -63,7 +63,7 @@ def posts():
 def heard():
     """An agent's activity entries reach the page as they are made: `server.serve` sets the one
     listener that publishes them, which the listeners this file runs under leave unset."""
-    acp.listen(stream.activity)
+    acp.listen(board_stream.activity)
     yield
     acp.listen(None)
 
@@ -101,7 +101,7 @@ def _view(bead: str) -> dict:
 
 def _refresh(repo) -> None:
     board.refresh(repo.project)
-    stream.watched(repo.project)
+    board_stream.watched(repo.project)
 
 
 def _open(board_at, bead: str, part: str = ""):

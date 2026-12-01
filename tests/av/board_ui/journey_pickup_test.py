@@ -16,8 +16,8 @@ from types import SimpleNamespace
 
 import pytest
 from avlib import acp, act, core, passkey, pulls, views
-from avlib.board import joined, stream
-from avlib.routes import shell
+from avlib.board import joined
+from avlib.routes import board_stream, shell
 from board_waits import armed
 from browser_support import make_fixtures, wait_for
 
@@ -44,8 +44,8 @@ WINDOWS = (
 @pytest.fixture(autouse=True)
 def _served(monkeypatch):
     """The look listener `server.serve` adds and the one listener of every agent's activity entries."""
-    monkeypatch.setattr(act.hooks, "LOOKED", [*act.hooks.LOOKED, stream.looked])
-    acp.listen(stream.activity)
+    monkeypatch.setattr(act.hooks, "LOOKED", [*act.hooks.LOOKED, board_stream.looked])
+    acp.listen(board_stream.activity)
     yield
     acp.listen(None)
 
