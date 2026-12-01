@@ -12,7 +12,7 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from avlib import content, registry, subjects
+from avlib import registry, subjects
 from avlib.board.paths import DIR, hub_path, is_hub, is_page
 
 # What a board's page file and the hub's file hold: the page registry's subject, never a page.
@@ -50,10 +50,3 @@ def write_hub() -> Path:
     if not path.exists() or path.read_text() != RECORD:
         path.write_text(RECORD)
     return path
-
-
-def _hub_url() -> str:
-    """The hub page's address, when the hub is among av's pages: the link the old HTML board's pages
-    carry back to it, while the old board lasts."""
-    page_id = hub_page()
-    return content.page_url(page_id, str(hub_path())) if page_id else ""

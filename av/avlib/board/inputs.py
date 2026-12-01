@@ -199,8 +199,3 @@ def collect(project: Path, page: Path | None = None, now: datetime | None = None
         home.joinpath(*_ARCHIVE).mkdir(parents=True, exist_ok=True)
     stamps += "".join(json.dumps(found) + "\n" for found in data["findings"])
     return exported + ready + stamps, data
-
-
-# Temporary: the tracker seam's old name, until its callers move.
-def _fix(project: Path, argv: list[str]) -> bool:
-    return fix(project, argv)

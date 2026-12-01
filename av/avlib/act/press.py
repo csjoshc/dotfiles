@@ -141,4 +141,3 @@ def bring_back(project: Path, run: runs.Run) -> str | Answer:
 def run_of(issue: dict) -> runs.Run | Answer:
     run = runs.read(issue)
     return run if run else Answer(False, f"{issue['id']} was not started from the board: it has no run to act on.")
-

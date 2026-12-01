@@ -6,7 +6,9 @@ acts render with the real cmark-gfm and write files under tmp_path, so these are
 import json
 import os
 import queue
+import re
 import shutil
+import subprocess
 import threading
 import time
 from collections.abc import Callable, Iterator
@@ -472,3 +474,19 @@ console.log(JSON.stringify(got));
 """
 
 
+@pytest.mark.skipif(not NODE, reason="missing: node")
+def test_the_shell_hands_the_doc_event_on():
+    # The listener draws through the shell's redraw, which doc editing gave a function of its own.
+    [redraw] = re.findall(r'^const redraw = \(doc, html, kept\) => \{$.*?^\};$', SHELL, flags=re.M | re.S)
+    [listener] = re.findall(r'^es\.addEventListener\("doc",.*?^\}\);$', SHELL, flags=re.M | re.S)
+    # The listener draws with the shell's `redraw`, which doc editing added beside it.
+    [redraw] = re.findall(r"^const redraw = \(doc, html, kept\) => \{$.*?^\};$", SHELL, flags=re.M | re.S)
+    new = "<p>the new text</p>"
+    shown = [{"id": 1, "lines": "10", "here": True}]
+    payload = {"html": new, "layout": "riddle", "thoughts": shown, "thoughtsRev": "9f"}
+    assert NODE
+    ran = subprocess.run(
+        [NODE, "-e", HANDS_ON % f"{redraw}\n{listener}", json.dumps(payload)], capture_output=True, text=True, timeout=30
+    )
+    assert ran.returncode == 0, ran.stderr
+    assert json.loads(ran.stdout) == [{"html": new, "marked": [new], "detail": payload}]
