@@ -148,8 +148,9 @@ def _css() -> str:
 .av-button[data-variant="primary"] {{ background: var(--btn); border-color: var(--btn); color: var(--on-btn); }}
 .av-button:hover:not(:disabled):not([aria-disabled="true"]) {{ filter: brightness(.94); }}
 /* Pending: the page sets aria-busy="true", says so in words, as the label ("Sending…") and in its status line,
-   which a screen reader reads out, and takes no press until it is over. Not disabled, so the keyboard's focus stays. */
-.av-button[aria-busy="true"] {{ cursor: progress; }}
+   which a screen reader reads out, and takes no press until it is over. Not disabled, so the keyboard's focus stays;
+   a page that disables it too (the riddle bar's Send) keeps the cursor, which outweighs :disabled's below. */
+.av-button[aria-busy="true"], .av-button[aria-busy="true"]:disabled {{ cursor: progress; }}
 /* A field keeps one look under the pointer: the text cursor says it takes typing. */
 .av-field {{ box-sizing: border-box; padding: var(--space-1) var(--space-2); background: var(--bg); color: var(--fg);
   border: 1px solid var(--s0); border-radius: var(--radius-2);
