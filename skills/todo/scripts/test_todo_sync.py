@@ -283,7 +283,7 @@ def test_a_refused_step_warns_and_is_made_up(root, bd, monkeypatch, capsys):
 
 @pytest.mark.pure
 def test_a_plan_with_no_epic_gets_no_bead(root, bd, monkeypatch, capsys):
-    """Only a dispatch makes the epic: the settle may look for one, and writes nothing when there is none."""
+    """Only a dispatch makes the epic: the settle looks for one, and writes nothing when there is none."""
     asked = []
 
     def watched(args):
@@ -292,15 +292,41 @@ def test_a_plan_with_no_epic_gets_no_bead(root, bd, monkeypatch, capsys):
 
     monkeypatch.setattr(todo, "tracker", lambda project: watched)
     todo.settle_beads(drive(root))
-    assert all(args[0] == "list" for args in asked) and bd.beads == {} and capsys.readouterr().err == ""
+    assert asked and all(args[0] == "list" for args in asked) and bd.beads == {} and capsys.readouterr().err == ""
 
 
 @pytest.mark.pure
 def test_a_plan_with_no_bead_and_no_tracker_settles_without_a_word(root, monkeypatch, capsys):
-    """Where `bd` does not start, a plan no ticket names a bead of gets no warning from status."""
-    monkeypatch.setattr(todo, "tracker", lambda project: lambda args: (False, "bd did not start: no such file"))
+    """Where `bd` does not start, a plan no ticket names a bead of is still looked for, and gets no
+    warning from status."""
+    asked = []
+
+    def absent(args):
+        asked.append(args)
+        return False, "bd did not start: no such file"
+
+    monkeypatch.setattr(todo, "tracker", lambda project: absent)
     todo.settle_beads(drive(root))
-    assert capsys.readouterr().err == ""
+    assert asked and capsys.readouterr().err == ""
+
+
+@pytest.mark.pure
+def test_a_found_epic_whose_look_fails_gets_one_warning(root, bd, monkeypatch, capsys):
+    """The epic is found by its spec but the look at it gets no answer: the settle writes nothing and
+    says so once, as a look with no answer does when tickets name their beads."""
+    epic = beads_steps.epic(bd, DAG, "example").bead
+    before = bd.export()
+
+    def refusing(args):
+        if args[:3] == ["list", "--id", epic]:
+            return False, "Error: the tracker is busy"
+        return bd(args)
+
+    monkeypatch.setattr(todo, "tracker", lambda project: refusing)
+    todo.settle_beads(drive(root))
+    assert bd.export() == before
+    assert capsys.readouterr().err.splitlines() == [
+        f"todo: warning: {DAG}: bead step 'look' did not happen: Error: the tracker is busy"]
 
 
 @pytest.mark.pure
