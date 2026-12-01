@@ -67,24 +67,27 @@ export function place(text, box, before) {
 
   const originalStands = standsAtSpan(file, was, first, last);
   const wanted = blockLines(draft);
-  // A shortened draft also matches the start of the unchanged block. An unrelated
-  // redraw must not close that box while its untrimmed text is still on disk, nor one whose
-  // draft already stood at its lines in the text the page held.
+  // A draft at the box's first line counts as saved, except in two cases.
+  // A shortened draft matches the start of the unchanged block: not saved while that block stands.
+  // A draft that already stood at its lines counts as saved only when the change put exactly its lines there.
+  const held = before == null ? null : fileLines(before);
   if (draft !== (box.was ?? "") && standsAt(file, wanted, first)
       && !(wanted.length < was.length && originalStands)
-      && !(before != null && standsAt(fileLines(before), wanted, first))) {
+      && !(held && standsAt(held, wanted, first)
+        && !(standsAtSpan(file, wanted, ...movedSpan(first, last, held, file))
+          && !standsAtSpan(held, wanted, first, last)))) {
     return { placed: "saved", lines: null };
   }
   // An empty old text is an insert point: its line moves with the lines above it.
   if (was.length === 0) {
     if (before == null) return { placed: "at", lines: `${Math.min(first, file.length + 1)}` };
-    const [start] = movedSpan(first, last, fileLines(before), file);
+    const [start] = movedSpan(first, last, held, file);
     return { placed: "at", lines: `${start}` };
   }
   if (originalStands) {
     return { placed: "at", lines: spanName(first, last) };
   }
-  const span = before == null ? null : movedSpan(first, last, fileLines(before), file);
+  const span = held && movedSpan(first, last, held, file);
   if (span && standsAtSpan(file, was, ...span)) {
     return { placed: "at", lines: spanName(...span) };
   }
