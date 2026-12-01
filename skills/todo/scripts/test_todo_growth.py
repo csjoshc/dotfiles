@@ -1,5 +1,5 @@
 """What a plan that grew or retired tickets shows in status, stats and the tracker: the cancelled
-stage, the growth counts, the verb files loaded by path, and the sync hook status hands its look to.
+stage, the growth counts, the append and cancel verb modules, and the sync hook status hands its look to.
 All on records built by hand (hand_built.py) and the tracker of fake_beads.py: no Git, no process.
 """
 

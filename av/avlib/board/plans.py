@@ -20,7 +20,7 @@ ACTIONS: dict[str, tuple[str, str]] = {}
 # Where a project keeps its /todo plans, from its root.
 PLANS = (".agent-local", "plan")
 # The close reasons /todo writes on a ticket's bead: one the plan cancelled, and a spike it answered.
-# The other copy is in skills/todo/scripts/todo.py; av imports nothing from the skills folder.
+# The other copy is in skills/todo/scripts/sync.py; av imports nothing from the skills folder.
 PLAN_CANCEL = "Cancelled by the plan: "
 SPIKE_ANSWERED = "Spike answered: "
 
