@@ -338,12 +338,12 @@ def test_esc_closes_the_help_then_the_menu_and_never_what_was_typed_or_drafted(r
     # A menu by a second passage, then the help over it, opened by the keys so the menu is not pressed away.
     select(riddle, BINARY)
     riddle.wait(MENU_OPEN, "the menu to open")
-    riddle.js('document.querySelector(\'#rd-setup button[aria-label="How to use this page"]\').focus()')
+    riddle.js('document.querySelector("#av-help").focus()')
     riddle.page("press", "Enter")
-    riddle.wait('!!document.querySelector("[role=dialog]")', "the help to open")
+    riddle.wait('!!document.querySelector("dialog[open]")', "the help to open")
     assert riddle.js(MENU_OPEN) is True
     riddle.page("press", "Escape")
-    riddle.wait('!document.querySelector("[role=dialog]")', "the help to close")
+    riddle.wait('!document.querySelector("dialog[open]")', "the help to close")
     assert riddle.js(MENU_OPEN) is True, "the first Esc closed the help alone"
     intact()
     riddle.page("press", "Escape")
