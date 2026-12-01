@@ -1,5 +1,5 @@
 // The filter bar drawn alone: Clear only while something is filtered, the State facet as the
-// board's five columns, and counts that agree with the cards the board draws.
+// board's five columns, and counts that agree with the board's column heads.
 import { render, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 
@@ -51,7 +51,7 @@ describe("FilterBar", () => {
     expect(container.querySelector("#filter-clear")).not.toBeNull();
   });
 
-  it("lists the five columns by name, with the cards each holds", async () => {
+  it("lists the five columns by name, with the count each column head shows", async () => {
     // By epic, the epic's own bead heads its lane and is no card.
     let { container, unmount } = draw([snapshot(board()), setGroup("epic")]);
     expect(await states(container)).toEqual([

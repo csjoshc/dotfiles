@@ -1,8 +1,9 @@
 // The board's filter: the text input, then one Base UI Select per facet — state, repo, epic, agent
 // and the time of a task — each listing "Any" (the repo's "All repos") and then only the values
 // left among the tasks the other filters pass, each with its count; the state's lists the board's
-// columns, every one. The counts and the totals count what the view draws: by epic, an epic's own
-// bead heads its lane and is no card, so it is counted nowhere. Clear, shown while something is
+// columns, every one. The counts and the totals count the tasks the filter passes, as the board's
+// column heads do: a Done column whose cards are hidden still counts them, and by epic an epic's
+// own bead heads its lane and is in no column, so it is counted nowhere. Clear, shown while something is
 // filtered, empties the text and every select at once.
 import { useMemo, useRef } from "react";
 import { Select } from "@base-ui/react/select";
@@ -88,8 +89,9 @@ const LIMIT = 200;
 const notEpic = (task) => !task.is_epic;
 
 /**
- * The facets and the totals over the cards the view draws. By epic the board draws no epic's own
- * bead, so its facets are counted again without them; every other view draws each task given.
+ * The facets and the totals over the tasks the view's columns hold, hidden done ones included. By
+ * epic no column holds an epic's own bead, so its facets are counted again without them; every
+ * other view holds each task given.
  */
 function useCards(state, tasks, given, now) {
   const lanes = state.view === "board" && state.group === "epic";

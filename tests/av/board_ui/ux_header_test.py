@@ -1,7 +1,8 @@
 """The board's header and filter bar read at a glance, in a real Chrome at 1280 px in both themes: the
 pressed switches raised, not filled with the accent New task alone carries; grouping off outside the
 board; the attention count marked only for what needs the owner now; and the State facet as the
-board's five columns, its counts and the totals agreeing with the cards drawn. The seeded board and
+board's five columns, its counts and the totals agreeing with the column heads (which count the
+tasks the filter passes, a hidden Done's included). The seeded board and
 the page come from this directory's conftest; agent-browser and the runtime's packages or the file
 skips."""
 
@@ -160,7 +161,7 @@ def _heads(page) -> dict:
 
 
 @pytest.mark.parametrize("group", ["epic", "none"])
-def test_the_state_facet_lists_the_five_columns_with_the_cards_drawn(board_at, group):
+def test_the_state_facet_lists_the_five_columns_with_the_column_heads_counts(board_at, group):
     page, _ = board_at(f"group={group}")
     page("set", "viewport", "1280", "800")
     wait_for(lambda: _js(page, "document.querySelectorAll('.col-head').length") >= 5, "the columns")
