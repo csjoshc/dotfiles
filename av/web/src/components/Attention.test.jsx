@@ -8,6 +8,7 @@ import { useReducer } from "react";
 import * as api from "../api.js";
 import { bindActions } from "../actions.js";
 import { initialState, openDialog, reducer, snapshot } from "../state/store.js";
+import { RULES as rules, view as makeView } from "../test-views.js";
 import { Attention } from "./Attention.jsx";
 import { Toasts } from "./Toasts.jsx";
 
@@ -89,10 +90,42 @@ describe("Attention", () => {
     expect(screen.getByText(SAID).closest(".attention-row")).not.toBeNull();
     expect(document.querySelectorAll("#toasts .toast")).toHaveLength(0);
   });
+
+  it("keys busy state, refusals and in-flight guards per finding row when two findings share a task and verb", async () => {
+    const f1 = { uid: "r1/a", rule: "stale-claim", verb: "release", what: "Stale claim.", command: "bd release a" };
+    const f2 = { uid: "r1/a", rule: "orphan-lease", verb: "release", what: "Orphan lease.", command: "bd release a" };
+    const two = { ...board, repos: [{ key: "r1", name: "dotfiles", error: "", findings: [f1, f2] }] };
+    function TwoPage() {
+      const [state, dispatch] = useReducer(reducer, undefined, () => reducer(initialState(), snapshot(two)));
+      bindActions(dispatch);
+      return <Attention state={state} dispatch={dispatch} />;
+    }
+    const answer1 = held();
+    const answer2 = held();
+    const user = userEvent.setup();
+    render(<TwoPage />);
+
+    const fix1 = document.getElementById("attention-a-stale-claim-fix");
+    const fix2 = document.getElementById("attention-a-orphan-lease-fix");
+    await user.click(fix1);
+    expect(fix1).toHaveTextContent("Releasing…");
+    expect(fix2).toHaveTextContent("Release");
+
+    // Pressing the second row is NOT blocked by the first row's in-flight guard.
+    await user.click(fix2);
+    expect(api.post).toHaveBeenCalledTimes(2);
+    expect(fix2).toHaveTextContent("Releasing…");
+
+    // Refusing the first row shows its refusal only in the first row.
+    await answer1("First refused");
+    expect(fix1.closest(".attention-row")).toHaveTextContent("First refused");
+    expect(fix2.closest(".attention-row")).not.toHaveTextContent("First refused");
+    await answer2("Second refused");
+    expect(fix2.closest(".attention-row")).toHaveTextContent("Second refused");
+  });
 });
 
-const rules = { columns: ["todo", "working", "needs_you", "in_review", "done"], done_days: 7, text_cap: 10_000 };
-const view = (n) => ({ uid: `r1/north-${n}`, id: `north-${n}`, short: String(n), repo: "r1", title: `Task ${n}`, column: "todo", request: null });
+const view = (n) => makeView(`r1/north-${n}`, { title: `Task ${n}` });
 const missing = (n) => ({
   uid: `r1/north-${n}`,
   rule: "missing-ticket",

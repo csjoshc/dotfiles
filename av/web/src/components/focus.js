@@ -1,0 +1,38 @@
+// Shared focus and keyboard-target helpers: tab-stop queries, text-entry detection, and focus
+// preservation when an active control unmounts.
+import { useCallback, useLayoutEffect, useRef } from "react";
+
+const FOCUSABLE = "a[href],button,input,select,textarea,summary,[tabindex]";
+// A key press inside one of these is the owner's typing, not a board or page shortcut.
+const TYPED = 'input, textarea, select, [contenteditable="true"]';
+
+/** Visible, enabled tab stops inside `root` (defaults to `document`). */
+export const focusables = (root = document) =>
+  [...root.querySelectorAll(FOCUSABLE)].filter((el) => el.tabIndex >= 0 && !el.disabled && el.checkVisibility());
+
+/** The page's own tab stops, in order, excluding Base UI focus guards and card summaries. */
+export const pageStops = () =>
+  focusables(document).filter((el) => !el.closest("[data-base-ui-focus-guard], .card-summary"));
+
+/** Whether `target` is inside a text-entry control where printable keys belong to typing. */
+export const typing = (target) => Boolean(target?.closest?.(TYPED) || target?.isContentEditable);
+
+/**
+ * Keeps focus off the page when a focused control leaves it: returns a ref callback for each
+ * control, and moves focus to `root` after the draw that removed one.
+ */
+export function useFocusKept(root) {
+  const lost = useRef(false);
+  useLayoutEffect(() => {
+    if (!lost.current) return;
+    lost.current = false;
+    if (document.activeElement === document.body) root.current?.focus();
+  });
+  // React detaches a ref before it takes the element off the page, while it still holds focus.
+  return useCallback(
+    (element) => () => {
+      if (document.activeElement === element) lost.current = true;
+    },
+    [],
+  );
+}

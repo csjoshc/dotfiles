@@ -1,8 +1,9 @@
 // The roomy graph's arrangement: the linked tasks in columns by the server's layers, the unlinked
 // ones apart, and a column ordered by what its nodes wait on.
+import { view } from "../test-views.js";
 import { layout, wide } from "./graph.js";
 
-const task = (id, needs = [], layer = 0) => ({ uid: `r/${id}`, id, needs, layer });
+const task = (id, needs = [], layer = 0) => view(`r/${id}`, { needs, layer });
 const ids = (nodes) => nodes.map((node) => node.task.id);
 
 describe("the roomy graph's arrangement", () => {

@@ -15,19 +15,29 @@ export const bindActions = (to) => {
 // the drawer at the part where the owner answers.
 const DIALOGS = ["cancel", "merge"];
 const PARTS = { reply: "reply", answer: "permission" };
-const STARTS = ["start", "trust_start"];
+/** The verbs a Start press may post; the harness chosen in the start plan decides which. */
+export const STARTS = ["start", "trust_start"];
 
-// The presses sent and not yet answered, as `uid verb`. A second press of one is dropped here,
+// The presses sent and not yet answered, as `<slot> <verb>`. A second press of one is dropped here,
 // whichever button made it: the store's pending shows it, but a button can be pressed twice
 // before the store has drawn.
 const out = new Set();
+
+/** Read a repo's create plan (available harnesses, default and field caps). */
+export const createPlan = (repo, options) => api.post("/create-plan", { repo }, options);
+
+/** Create a new task on the board: shared by QuickAdd and NewTaskDialog. */
+export const createTask = (body, options) => api.post("/create", body, options);
+
+/** Send a reply to a task's agent. */
+export const sendReply = (task, text, options) => api.post("/reply", { task, text }, options);
 
 /**
  * What the server reads before a Start of `task`: `{plan}`, each harness with why it cannot start
  * here, the one chosen first and the folders to trust, or `{said}` when the server refuses.
  */
-export async function startPlan(task) {
-  const answer = await api.post("/start-plan", { task });
+export async function startPlan(task, options) {
+  const answer = await api.post("/start-plan", { task }, options);
   const plan = startPlanOf(task.id, answer);
   return plan ? { plan } : { said: answer?.said || "The server gave no plan for a start" };
 }
@@ -73,17 +83,19 @@ async function changes(task) {
  * dialog or a part of the drawer, and for a press dropped because the same one is still out.
  * @param {{uid: string, repo: string, id: string}} task
  * @param {string} verb one of the view's `actions`, or its `primary`
- * @param {{harness?: string, plan?: object, request?: string, inline?: boolean}} [extra] what a
+ * @param {{harness?: string, plan?: object, request?: string, inline?: boolean, key?: string}} [extra] what a
  *   verb's post needs beyond the task: a Start's harness and the plan it was picked from, a request's
- *   id; and `inline` when the pressing view tells the refusal itself, so no toast repeats it
+ *   id, `inline` when the pressing view tells the refusal itself, and `key` when a row has its own
+ *   identity beyond `task.uid` (such as an attention finding)
  */
 export async function runAction(task, verb, extra = {}) {
   if (DIALOGS.includes(verb)) return void dispatch(openDialog(verb, task.uid));
   if (Object.hasOwn(PARTS, verb)) return void dispatch(openDrawer(task.uid, PARTS[verb]));
-  const key = `${task.uid} ${verb}`;
+  const slot = extra.key ?? task.uid;
+  const key = `${slot} ${verb}`;
   if (out.has(key)) return undefined;
   out.add(key);
-  dispatch(pending(task.uid, verb));
+  dispatch(pending(slot, verb));
   let answer;
   if (STARTS.includes(verb)) answer = await start(task, extra);
   else if (verb === "terminal") answer = await copy(task);
@@ -94,6 +106,6 @@ export async function runAction(task, verb, extra = {}) {
   const done = answer?.done === true;
   // Success says nothing: the live event moves the card.
   const said = done ? "" : answer?.said || "The server did not say why";
-  dispatch(settled(task.uid, verb, said, done, extra.inline === true));
+  dispatch(settled(slot, verb, said, done, extra.inline === true));
   return answer;
 }

@@ -4,29 +4,20 @@
 // the reducer and the selectors alone.
 import { columns, filterTasks } from "../state/selectors.js";
 import * as store from "../state/store.js";
+// The rules a snapshot carries (views.py's `rules`).
+import { RULES, view as makeView } from "../test-views.js";
 
 const NOW = Date.parse("2026-11-20T12:00:00Z");
-// The rules a snapshot carries (views.py's `rules`).
-const RULES = { columns: ["todo", "working", "needs_you", "in_review", "done"], done_days: 7, text_cap: 10_000 };
 const REPO = { key: "p1", name: "north", error: "", findings: [] };
-const view = (id, more = {}) => ({
-  uid: `p1/${id}`,
-  repo: "p1",
-  id,
-  title: `Task ${id}`,
-  state: "working",
-  column: "working",
-  label: "Working",
-  agent: null,
-  epic: null,
-  is_epic: false,
-  request: null,
-  actions: [],
-  primary: "",
-  created: "2026-11-20T09:00:00Z",
-  updated: "2026-11-20T09:00:00Z",
-  ...more,
-});
+const view = (id, more = {}) =>
+  makeView(`p1/${id}`, {
+    state: "working",
+    column: "working",
+    label: "Working",
+    created: "2026-11-20T09:00:00Z",
+    updated: "2026-11-20T09:00:00Z",
+    ...more,
+  });
 
 describe("a view shaped by another plan", () => {
   it("a view the client does not know passes through the reducer and the selectors", () => {

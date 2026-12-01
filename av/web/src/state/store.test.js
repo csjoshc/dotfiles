@@ -1,10 +1,10 @@
 // The board's reducer: what each server event and each press does to the state.
+import { view as makeView } from "../test-views.js";
 import * as store from "./store.js";
 
 const { initialState, reducer, taskOf } = store;
 
-// A task view with the fields these tests read. A real one holds more; the store reads uid and request.
-const view = (uid, more = {}) => ({ uid, title: `Task ${uid}`, column: "todo", request: null, ...more });
+const view = (uid, more = {}) => makeView(uid, { title: `Task ${uid}`, ...more });
 const board = (...tasks) => ({
   version: 1,
   repos: [{ key: "r1", name: "dotfiles", error: "", findings: [] }],
@@ -320,5 +320,72 @@ describe("the owner's presses", () => {
     expect(reducer(fresh, store.setAlerts(false)).alerts).toBe(false);
     expect(reducer(fresh, store.hover("r1/a")).hovered).toBe("r1/a");
     expect(reducer(fresh, store.select(null))).toBe(fresh);
+  });
+
+  it("prunes refusals, pending, notices and activity for tasks removed by removed or snapshot", () => {
+    const asking = (uid, id) => view(uid, { column: "needs_you", request: { id, wants: "run" } });
+    const loaded = after(
+      store.snapshot(board("r1/a", "r1/b")),
+      store.permission({ task: asking("r1/a", "req-a") }),
+      store.permission({ task: asking("r1/b", "req-b") }),
+      store.pending("r1/a", "start"),
+      store.pending("r1/b", "stop"),
+      store.settled("r1/a", "diff", "No diff", false),
+      store.settled("r1/b", "diff", "Still here", false),
+      store.activity({ uid: "r1/a", entry: { id: "e1", at: 1, kind: "agent", text: "a" } }),
+      store.activity({ uid: "r1/b", entry: { id: "e2", at: 2, kind: "agent", text: "b" } }),
+    );
+
+    const afterRemoved = reducer(loaded, store.removed({ uid: "r1/a" }));
+    expect(afterRemoved.pending).toEqual({ "r1/b": ["stop"] });
+    expect(afterRemoved.refusals).toEqual([{ uid: "r1/b", verb: "diff", said: "Still here" }]);
+    expect(afterRemoved.notices).toEqual([{ uid: "r1/b", requestId: "req-b" }]);
+    expect(Object.keys(afterRemoved.activity)).toEqual(["r1/b"]);
+
+    const afterSnap = reducer(loaded, store.snapshot(board("r1/b")));
+    expect(afterSnap.pending).toEqual({ "r1/b": ["stop"] });
+    expect(afterSnap.refusals).toEqual([{ uid: "r1/b", verb: "diff", said: "Still here" }]);
+    expect(afterSnap.notices).toEqual([{ uid: "r1/b", requestId: "req-b" }]);
+    expect(Object.keys(afterSnap.activity)).toEqual(["r1/b"]);
+  });
+
+  it("drops stale inline refusals for a repo's findings that are absent from an incoming repo event", () => {
+    const f1 = { uid: "r1/a", rule: "stale-claim", what: "Stale", command: "bd release a", verb: "release" };
+    const f2 = { uid: "r1/a", rule: "merged", what: "Merged", command: "bd close a", verb: "close" };
+    const other = { uid: "r2/x", rule: "stale-claim", what: "Other", command: "bd release x", verb: "release" };
+    const k1 = store.findingKey("r1", f1);
+    const k2 = store.findingKey("r1", f2);
+    const kOther = store.findingKey("r2", other);
+    const loaded = after(
+      store.snapshot({
+        version: 1,
+        repos: [
+          { key: "r1", name: "dotfiles", error: "", findings: [f1, f2] },
+          { key: "r2", name: "other", error: "", findings: [other] },
+        ],
+        tasks: [view("r1/a"), view("r2/x")],
+        epics: [],
+      }),
+      store.settled(k1, "release", "Locked", false, true),
+      store.settled(k2, "close", "Still open", false, true),
+      store.settled(kOther, "release", "Other locked", false, true),
+      store.settled("r1/a", "stop", "Toast stays", false, false),
+    );
+
+    // f1 is gone in the new repo event; f2 remains, and r2's finding and plain task toasts stay.
+    const next = reducer(loaded, store.repo({ repo: { key: "r1", name: "dotfiles", error: "", findings: [f2] } }));
+    expect(next.refusals).toEqual([
+      { uid: k2, verb: "close", said: "Still open", inline: true },
+      { uid: kOther, verb: "release", said: "Other locked", inline: true },
+      { uid: "r1/a", verb: "stop", said: "Toast stays" },
+    ]);
+  });
+
+  it("tracks measured graphWidth in the store and returns the same state when unchanged", () => {
+    const fresh = initialState();
+    expect(fresh.graphWidth).toBe(0);
+    const wide = reducer(fresh, store.setGraphWidth(960));
+    expect(wide.graphWidth).toBe(960);
+    expect(reducer(wide, store.setGraphWidth(960))).toBe(wide);
   });
 });

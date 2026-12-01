@@ -7,6 +7,19 @@
 // No value is checked here: the app dispatches its own, and url.js checks what the address holds, but
 // for the state filter, which a snapshot checks against the columns its rules name.
 import { columnsOf } from "../rules.js";
+import { keep, kept } from "./kept.js";
+
+// Where the owner's lane folds are kept, `{<lane key>: open}`; a lane not in it takes its default.
+const FOLDS_KEY = "av-board-lanes";
+const parseFolds = (raw) => {
+  const held = JSON.parse(raw);
+  return held && typeof held === "object" && !Array.isArray(held) ? held : undefined;
+};
+export const readFolds = () => kept(FOLDS_KEY, parseFolds, {});
+export const saveFolds = (folds) => keep(FOLDS_KEY, JSON.stringify(folds));
+
+/** Stable key for one finding row: repo, task uid ("" for tracker-level), and rule. */
+export const findingKey = (repoKey, finding) => `${repoKey}|${finding.uid || ""}|${finding.rule}`;
 
 // A fresh page. `fromUrl` is what url.js decodes: view, group, list sort, the Graph's done tasks
 // and fit, filters, query and drawer.
@@ -20,9 +33,11 @@ export const initialState = (fromUrl = {}) => ({
   detail: null, // task.json of the open drawer's task, and of no other
   view: "board", // board, list or graph
   group: "epic", // none or epic; a first visit groups by epic
+  folds: readFolds(), // lane key -> open; persisted in localStorage
   listSort: null, // {by, way}: the List's header sort (selectors.LIST_SORTS); null is by state
   graphDone: false, // whether the Graph shows the done tasks
   graphFit: false, // whether the Graph draws as small as it takes to show the whole
+  graphWidth: 0, // measured clientWidth of the Graph view; 0 when not mounted
   filters: { state: "", repo: "", epic: "", agent: "", time: "" }, // "" filters nothing
   query: "",
   selected: null, // a uid
@@ -56,6 +71,30 @@ const upsert = (state, view) => {
   return { ...state, tasks: [...state.tasks, view], index };
 };
 
+// The task uid of either a plain task key or a findingKey (`<repo>|<uid>|<rule>`).
+const taskUidOf = (key) => (typeof key === "string" && key.includes("|") ? key.split("|")[1] : key);
+
+const pruneMap = (map, drop) => {
+  const keys = Object.keys(map);
+  if (!keys.some(drop)) return map;
+  return Object.fromEntries(keys.filter((key) => !drop(key)).map((key) => [key, map[key]]));
+};
+
+const pruneList = (list, drop) => {
+  const next = list.filter((each) => !drop(each));
+  return next.length === list.length ? list : next;
+};
+
+// Drop inline finding refusals belonging to any repo in `repos` whose finding is no longer present.
+const pruneFindingRefusals = (refusals, repos) => {
+  const prefixes = repos.map((each) => `${each.key}|`);
+  const live = new Set(repos.flatMap((each) => (each.findings ?? []).map((f) => findingKey(each.key, f))));
+  return pruneList(
+    refusals,
+    (each) => each.inline && prefixes.some((prefix) => each.uid.startsWith(prefix)) && !live.has(each.uid),
+  );
+};
+
 // Clear references to tasks the board lost, not a deep link it has never seen.
 const forget = (state, gone) => ({
   selected: gone(state.selected) ? null : state.selected,
@@ -63,6 +102,10 @@ const forget = (state, gone) => ({
   drawer: gone(state.drawer?.uid) ? null : state.drawer,
   detail: gone(state.drawer?.uid) ? null : state.detail,
   dialog: gone(state.dialog?.uid) ? null : state.dialog,
+  pending: pruneMap(state.pending, (key) => gone(taskUidOf(key))),
+  refusals: pruneList(state.refusals, (each) => gone(taskUidOf(each.uid))),
+  notices: pruneList(state.notices, (each) => gone(each.uid)),
+  activity: pruneMap(state.activity, (uid) => gone(uid)),
 });
 
 export function reducer(state, action) {
@@ -75,7 +118,8 @@ export function reducer(state, action) {
       const named = !rules || !state.filters.state || columnsOf(rules).includes(state.filters.state);
       const filters = named ? state.filters : { ...state.filters, state: "" };
       const gone = forget(state, (uid) => state.index.has(uid) && !index.has(uid));
-      return { ...state, repos, tasks, epics, rules, filters, index, ...gone };
+      const refusals = pruneFindingRefusals(gone.refusals, repos);
+      return { ...state, repos, tasks, epics, rules, filters, index, ...gone, refusals };
     }
     case "task":
     case "agent":
@@ -97,7 +141,9 @@ export function reducer(state, action) {
     case "repo": {
       const entry = action.payload.repo;
       const at = state.repos.findIndex((each) => each.key === entry.key);
-      return { ...state, repos: at < 0 ? [...state.repos, entry] : state.repos.with(at, entry) };
+      const repos = at < 0 ? [...state.repos, entry] : state.repos.with(at, entry);
+      const refusals = pruneFindingRefusals(state.refusals, [entry]);
+      return { ...state, repos, refusals };
     }
     case "activity": {
       const { uid, entry } = action.payload;
@@ -114,6 +160,8 @@ export function reducer(state, action) {
       return put(state, "view", action.view);
     case "setGroup":
       return put(state, "group", action.group);
+    case "setFolds":
+      return put(state, "folds", action.folds);
     case "setListSort": {
       const was = state.listSort;
       const same = was ? was.by === action.sort?.by && was.way === action.sort?.way : action.sort == null;
@@ -123,6 +171,8 @@ export function reducer(state, action) {
       return put(state, "graphDone", action.on);
     case "setGraphFit":
       return put(state, "graphFit", action.on);
+    case "setGraphWidth":
+      return put(state, "graphWidth", action.width);
     case "setFilter":
       if (state.filters[action.field] === action.value) return state;
       return { ...state, filters: { ...state.filters, [action.field]: action.value } };
@@ -189,10 +239,12 @@ export const detail = (uid, json) => ({ type: "detail", uid, detail: json });
 
 export const setView = (view) => ({ type: "setView", view });
 export const setGroup = (group) => ({ type: "setGroup", group });
+export const setFolds = (folds) => ({ type: "setFolds", folds });
 // `sort` is {by, way}: a name of selectors.LIST_SORTS and "ascending" or "descending"; null is by state.
 export const setListSort = (sort) => ({ type: "setListSort", sort });
 export const setGraphDone = (on) => ({ type: "setGraphDone", on });
 export const setGraphFit = (on) => ({ type: "setGraphFit", on });
+export const setGraphWidth = (width) => ({ type: "setGraphWidth", width });
 // `field` is state, repo, epic, agent or time, and "" clears it.
 export const setFilter = (field, value) => ({ type: "setFilter", field, value });
 export const setQuery = (query) => ({ type: "setQuery", query });

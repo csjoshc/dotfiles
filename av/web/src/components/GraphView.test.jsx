@@ -5,14 +5,10 @@ import { render } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 
 import { initialState, reducer, setGraphDone, snapshot } from "../state/store.js";
+import { RULES as rules, view as makeView } from "../test-views.js";
 import { GraphView } from "./GraphView.jsx";
 
-const rules = { columns: ["todo", "working", "needs_you", "in_review", "done"], done_days: 7, text_cap: 10_000 };
-const view = (id, over = {}) => ({
-  uid: `r1/dotfiles-${id}`, repo: "r1", id: `dotfiles-${id}`, short: id.replaceAll(".", "-"), title: `Task ${id}`,
-  state: "ready", label: "Ready", column: "todo", request: null, needs: [], dependents: [], layer: 0,
-  updated: "2026-11-01T00:00:00Z", ...over,
-});
+const view = (id, over = {}) => makeView(`r1/dotfiles-${id}`, { title: `Task ${id}`, ...over });
 const tasks = [
   view("1", { column: "done", state: "done", label: "Done" }),
   view("2.1", { needs: ["r1/dotfiles-1"], layer: 1, state: "waiting", label: "Waiting on 3 +2" }),

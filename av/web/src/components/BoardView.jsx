@@ -6,10 +6,10 @@
 // nothing. Finished and idle epics start folded; each lane's fold is kept in localStorage.
 import { useLayoutEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
-import * as api from "../api.js";
+import { createTask } from "../actions.js";
 import { severalRepos, shortId } from "../state/names.js";
-import { NONE, columns, lanes, related } from "../state/selectors.js";
-import { select, taskOf } from "../state/store.js";
+import { NONE, busyEpics, columns, laneOpened, lanes, related, shownRepos } from "../state/selectors.js";
+import { saveFolds, select, setFolds, taskOf } from "../state/store.js";
 import { ColumnHeads, Lane, drawnOf } from "./Lane.jsx";
 import "./BoardView.css";
 
@@ -21,27 +21,12 @@ const LOOSE = { key: NONE, title: "No epic", done: 0, total: 0, fraction: 0, tas
 // The bound leaves room beside a card on a sparse board for its summary.
 const WIDE = "minmax(var(--col-min), var(--col-max))";
 const RAIL = "2.5rem";
-// The columns that hold a task at work: an epic with none of them is idle.
-const BUSY = new Set(["working", "needs_you", "in_review"]);
-// Where the owner's folds of the lanes are kept, `{<lane key>: open}`; a lane not in it takes its default.
-const FOLDS = "av-board-lanes";
 
-function readFolds() {
-  try {
-    return JSON.parse(localStorage.getItem(FOLDS) ?? "{}") ?? {};
-  } catch {
-    // No localStorage in this context, or what it holds is not ours: every lane takes its default.
-    return {};
-  }
-}
-
-// The lanes' folds: `opened(lane)` says whether a lane is open, `fold(keys, open)` sets some. A lane
-// the owner never folded is open unless its epic is finished or idle, judged on all its tasks (`busy`
-// holds the epics with one at work, whatever the filter shows); the loose lane is open. While a search
-// or filter is on (`search`, the words of it; "" for none) every shown lane is open, and a fold the
-// owner makes then holds for that search alone and is not kept.
-function useFolds(busy, search) {
-  const [folds, setFolds] = useState(readFolds);
+// The lanes' folds: `opened(lane)` says whether a lane is open, `fold(keys, open)` sets some.
+// Persisted folds live in the store (`state.folds`); while a search or filter is on (`search`, the
+// words of it; "" for none) every shown lane starts open and transient folds hold for that search alone.
+function useFolds(stored, dispatch, busy, search) {
+  const folds = stored ?? {};
   const [searched, setSearched] = useState({ at: "", folds: {} });
   const during = searched.at === search ? searched.folds : {};
   const fold = (keys, open) => {
@@ -50,22 +35,11 @@ function useFolds(busy, search) {
       setSearched({ at: search, folds: { ...during, ...set } });
       return;
     }
-    setFolds((was) => {
-      const next = { ...was, ...set };
-      try {
-        localStorage.setItem(FOLDS, JSON.stringify(next));
-      } catch {
-        // Not kept: the fold holds for this page.
-      }
-      return next;
-    });
+    const next = { ...folds, ...set };
+    dispatch(setFolds(next));
+    saveFolds(next);
   };
-  const opened = (lane) => {
-    if (search) return during[lane.key] ?? true;
-    if (lane.key in folds) return folds[lane.key];
-    const finished = lane.total > 0 && lane.done === lane.total;
-    return lane.key === NONE || !(finished || !busy.has(lane.key));
-  };
+  const opened = (lane) => laneOpened(lane, folds, busy, { search, during });
   return { opened, fold };
 }
 
@@ -84,7 +58,7 @@ function QuickAdd({ id, repo, parent, label, repos, focus = false }) {
     const title = text.trim();
     if (!title || sending.current) return;
     sending.current = true;
-    const answer = await api.post("/create", { repo: target, title, parent });
+    const answer = await createTask({ repo: target, title, parent });
     sending.current = false;
     if (answer.done) {
       setText("");
@@ -166,7 +140,7 @@ export function BoardView({ state, dispatch, tasks, now, foot = null }) {
   const entries = useMemo(() => new Map(epics.map((entry) => [entry.key, entry])), [epics]);
   const epicTitles = useMemo(() => new Map(epics.map(({ key, title }) => [key, title])), [epics]);
   // The repos the filter shows that the board could not read: each says so above the lanes.
-  const unread = repos.filter(({ key, error }) => error && (!filters.repo || key === filters.repo));
+  const unread = shownRepos(state).filter((repo) => repo.error);
   const repoNames = useMemo(() => new Map(repos.map((repo) => [repo.key, repo.name])), [repos]);
   // One repo shown: ids drop its prefix, and the bands do not name it.
   const oneRepo = !severalRepos({ filters, repos });
@@ -206,8 +180,8 @@ export function BoardView({ state, dispatch, tasks, now, foot = null }) {
   const headless = grouped && rows.length === 1 && rows[0].key === NONE;
 
   // The epics with a task at work among all the board's tasks: an epic without one is idle.
-  const busy = useMemo(() => new Set(all.filter((task) => BUSY.has(task.column)).map((task) => task.epic)), [all]);
-  const { opened, fold } = useFolds(busy, filtering ? JSON.stringify([query, filters]) : "");
+  const busy = useMemo(() => busyEpics(all), [all]);
+  const { opened, fold } = useFolds(state.folds, dispatch, busy, filtering ? JSON.stringify([query, filters]) : "");
   // The lanes whose Done is unfolded, by lane key ("" the ungrouped board's).
   const [doneOpen, setDoneOpen] = useState(() => new Set());
   const flipDone = (key) =>

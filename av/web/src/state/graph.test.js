@@ -1,8 +1,9 @@
 // The graph's layout, on task views shaped as the server sends them.
+import { view } from "../test-views.js";
 import { layout } from "./graph.js";
 
 // A task as a view holds it: `needs` are uids of the tasks it waits on, `layer` the one the server sent.
-const task = (id, needs = [], layer = 0) => ({ uid: `r/${id}`, id, needs, layer });
+const task = (id, needs = [], layer = 0) => view(`r/${id}`, { needs, layer });
 const placed = (nodes) => Object.fromEntries(nodes.map((node) => [node.task.uid, node]));
 
 describe("the graph's layout", () => {

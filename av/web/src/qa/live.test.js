@@ -4,25 +4,12 @@
 // are written out here, so the file imports the reducer and the selectors alone.
 import { facets } from "../state/selectors.js";
 import * as store from "../state/store.js";
+import { view as makeView } from "../test-views.js";
 
 const NOW = Date.parse("2026-11-20T12:00:00Z");
 const REPO = { key: "p1", name: "north", error: "", findings: [] };
-// A task's view with the fields these steps read; a real one holds more.
-const view = (id, more = {}) => ({
-  uid: `p1/${id}`,
-  repo: "p1",
-  id,
-  title: `Task ${id}`,
-  state: "ready",
-  column: "todo",
-  agent: null,
-  epic: null,
-  is_epic: false,
-  request: null,
-  created: "2026-11-20T09:00:00Z",
-  updated: "2026-11-20T09:00:00Z",
-  ...more,
-});
+const view = (id, more = {}) =>
+  makeView(`p1/${id}`, { created: "2026-11-20T09:00:00Z", updated: "2026-11-20T09:00:00Z", ...more });
 const board = (...tasks) => store.snapshot({ version: 1, repos: [REPO], tasks, epics: [] });
 const after = (...actions) => actions.reduce(store.reducer, store.initialState());
 const uids = (state) => state.tasks.map((task) => task.uid);

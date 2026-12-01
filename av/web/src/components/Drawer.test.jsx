@@ -4,27 +4,13 @@ import { render } from "@testing-library/react";
 
 import { severalRepos, shortId } from "../state/names.js";
 import { detail, initialState, openDrawer, reducer, snapshot } from "../state/store.js";
+import { RULES as rules, view as makeView } from "../test-views.js";
 import { Drawer } from "./Drawer.jsx";
 
 vi.mock("../api.js", () => ({ task: () => new Promise(() => {}), board: () => new Promise(() => {}), post: vi.fn() }));
 
-const rules = { columns: ["todo", "working", "needs_you", "in_review", "done"], done_days: 7, text_cap: 10_000 };
 const repo = (key) => ({ key, name: key, error: "", findings: [] });
-const view = (n, extra = {}) => ({
-  uid: `r1/north-${n}`,
-  id: `north-${n}`,
-  short: String(n),
-  repo: "r1",
-  title: `Task number ${n}`,
-  column: "todo",
-  state: "ready",
-  label: "Ready",
-  actions: [],
-  needs: [],
-  dependents: [],
-  request: null,
-  ...extra,
-});
+const view = (n, extra = {}) => makeView(`r1/north-${n}`, { short: String(n), title: `Task number ${n}`, ...extra });
 const empty = (task) => ({ id: task.id, description_html: "", notes_html: "", fields: {}, activity: [], history: [] });
 
 function drawn(tasks, open, json, repos = [repo("r1")]) {
