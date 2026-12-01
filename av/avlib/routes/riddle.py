@@ -1,10 +1,10 @@
-"""What a route asks of a note's thoughts: the one module that turns it into calls of `avlib.riddle.acts`.
+"""What a route writes to a note's thoughts, as calls of `avlib.riddle.acts`; what it reads is riddle_read.py's.
 
 `thought` is `POST /api/thought`, which an agent's `av thought` posts to, so the av server stays the
-one writer of a thoughts file. A note's page asks under its signed id (routes/shell.py): `get`
-answers what it reads, which is its thoughts (`thoughts`), one step of a drawing and the note's
-export; `turn` files the owner's calls, and `press` changes one thought's state. Each acts on the
-note the page was opened for (`riddle_subject.note`): no path is read from what a page sends.
+one writer of a thoughts file. A note's page asks under its signed id (routes/shell.py): `turn` files
+the owner's calls, and `press` changes one thought's state; its thoughts, one step of a drawing and the
+note's export are `riddle_read.get`'s. Each acts on the note the page was opened for
+(`riddle_subject.note`): no path is read from what a page sends.
 `tell_doc` is what the server's watch calls when a doc's file changed: it sends the page `doc_event`.
 
 What a route answers is for a caller to branch on:
