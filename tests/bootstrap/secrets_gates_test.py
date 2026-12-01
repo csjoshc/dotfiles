@@ -46,6 +46,15 @@ FALSE_BLOCKS = [
 ]
 # The spellings docs/guards.md gives for the two above.
 WORKAROUNDS = ["""yq '.["env"].TRUFFLEHOG_IMAGE' .gitlab-ci.yml""", "cat > report.md <<'EOF'\nIt flags .env. words\nEOF"]
+# Shipped allow_paths cases: (id, relative cwd under fake HOME, command, expected verdict).
+KEY_ALLOW_CASES = [
+    ("repo-in-dotfiles", "dotfiles", "cat repo.key", "ALLOWED"),
+    ("event-nested-in-dotfiles", "dotfiles", "cat av/client/event.key", "ALLOWED"),
+    ("lane-in-worktree", "dotfiles/.worktrees/w", "git log -S lane.key --oneline", "ALLOWED"),
+    ("other-key-in-dotfiles", "dotfiles", "cat server.key", "BLOCKED"),
+    ("exempt-name-outside-dotfiles", "other", "cat repo.key", "BLOCKED"),
+    ("deny-path-beats-allow-path", "dotfiles", "cat ~/.config/secrets/repo.key", "BLOCKED"),
+]
 
 
 @pytest.fixture(scope="module")
@@ -54,17 +63,25 @@ def verdicts(tmp_path_factory: pytest.TempPathFactory) -> dict[str, str]:
     home = tmp_path_factory.mktemp("net")
     (home / ".cc-safety-net").mkdir()
     shutil.copy(POLICY, home / ".cc-safety-net/policy.json")
-    commands = [*BLOCKED, *ALLOWED, *WORKAROUNDS, *(str(p.values[0]) for p in [*GAPS, *FALSE_BLOCKS])]
+    for rel in ("dotfiles/.worktrees/w", "other"):
+        (home / rel).mkdir(parents=True, exist_ok=True)
+    jobs: list[tuple[str, str, Path | None]] = [
+        *((command, command, None) for command in [*BLOCKED, *ALLOWED, *WORKAROUNDS]),
+        *((str(p.values[0]), str(p.values[0]), None) for p in [*GAPS, *FALSE_BLOCKS]),
+        *((case_id, command, home / rel) for case_id, rel, command, _ in KEY_ALLOW_CASES),
+    ]
 
-    def judge(command: str) -> str:
-        result = subprocess.run(["cc-safety-net", "explain", command], capture_output=True, text=True, timeout=60,
+    def judge(job: tuple[str, str, Path | None]) -> str:
+        _, command, cwd = job
+        args = ["cc-safety-net", "explain", *(["--cwd", str(cwd)] if cwd else []), command]
+        result = subprocess.run(args, capture_output=True, text=True, timeout=60,
                                 env={"HOME": str(home), "PATH": os.environ["PATH"]}, stdin=subprocess.DEVNULL)
         status = re.search(r"Status: (\w+)", result.stdout)
         assert status, result.stdout + result.stderr
         return status[1]
 
     with ThreadPoolExecutor(8) as pool:
-        return dict(zip(commands, pool.map(judge, commands), strict=True))
+        return dict(zip((key for key, _, _ in jobs), pool.map(judge, jobs), strict=True))
 
 
 @needs_safety_net
@@ -101,6 +118,24 @@ def test_the_documented_spellings_get_past_the_dotenv_rule(verdicts):
     assert [verdicts[command] for command in WORKAROUNDS] == ["ALLOWED", "ALLOWED"]
     documented = (REPO / "docs/guards.md").read_text()
     assert """yq '.["env"].TRUFFLEHOG_IMAGE'""" in documented and "<<'EOF'" in documented
+
+
+@needs_safety_net
+@pytest.mark.parametrize("case_id, expected", [pytest.param(cid, exp, id=cid) for cid, _, _, exp in KEY_ALLOW_CASES])
+def test_allow_paths_exempt_only_the_named_key_basenames_under_dotfiles(verdicts, case_id, expected):
+    # red-first: exempt characterization of the shipped allow_paths policy, already merged on main
+    assert verdicts[case_id] == expected
+
+
+@pytest.mark.pure
+def test_the_key_allow_paths_are_documented_in_guards_and_bom():
+    allow_paths = json.loads(POLICY.read_text())["secret_protection"]["allow_paths"]
+    basenames = [Path(entry).name for entry in allow_paths]
+    assert basenames == ["repo.key", "event.key", "lane.key"]
+    guards = (REPO / "docs/guards.md").read_text()
+    assert "secret.ext-pattern.key" in guards and all(name in guards for name in basenames)
+    bom = (REPO / "BOM.md").read_text()
+    assert "allow_paths" in bom and all(name in bom for name in basenames)
 
 
 @pytest.mark.pure
