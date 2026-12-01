@@ -602,3 +602,81 @@ def test_harness_process_passes_timeout_and_returns_none_on_timeout(monkeypatch)
     assert av.harness_process() is None
     assert seen[0]["timeout"] == 5
 
+
+def test_server_stop_replaces_non_utf8_ps_output_instead_of_crashing(monkeypatch, capsys):
+    pidfile = core.state_dir() / "server.pid"
+    pidfile.write_text("4242\n")
+    killed: list[tuple[int, int]] = []
+
+    def fake_run(cmd, **kwargs):
+        decoded = b"/usr/bin/sleep \xff\xfe\n".decode("utf-8", errors=kwargs.get("errors", "strict"))
+        return Namespace(returncode=0, stdout=decoded)
+
+    monkeypatch.setattr(av.subprocess, "run", fake_run)
+    monkeypatch.setattr(av.os, "kill", lambda pid, sig: killed.append((pid, sig)))
+    with pytest.raises(SystemExit) as stopped:
+        av.cmd_server(Namespace(action="stop"))
+    assert stopped.value.code == 1
+    assert killed == []
+    assert not pidfile.exists()
+    assert "not an av server" in capsys.readouterr().err
+
+
+def test_harness_process_replaces_non_utf8_ps_output(monkeypatch):
+    def fake_run(cmd, **kwargs):
+        decoded = b"1 0 launchd\n2 1 \xff\xfe\n".decode("utf-8", errors=kwargs.get("errors", "strict"))
+        return Namespace(returncode=0, stdout=decoded)
+
+    monkeypatch.setattr(av.subprocess, "run", fake_run)
+    assert av.harness_process() is None
+
+
+@pytest.mark.parametrize(
+    ("ps_result", "expected_code", "expected_killed"),
+    [
+        (Namespace(returncode=1, stdout=""), 1, []),
+        (Namespace(returncode=0, stdout="/opt/venv/bin/python /repo/av/av.py server run\n"), None, [(100, 15)]),
+    ],
+    ids=["stale-after-handover", "signaled-after-handover"],
+)
+def test_server_stop_preserves_pidfile_replaced_during_handover(
+    monkeypatch, capsys, ps_result, expected_code, expected_killed
+):
+    pidfile = core.state_dir() / "server.pid"
+    pidfile.write_text("100\n")
+    killed: list[tuple[int, int]] = []
+
+    def handover_run(cmd, **kwargs):
+        # Simulate a restart handover writing the new server's PID while ps verifies the old one.
+        pidfile.write_text("200\n")
+        return ps_result
+
+    monkeypatch.setattr(av.subprocess, "run", handover_run)
+    monkeypatch.setattr(av.os, "kill", lambda pid, sig: killed.append((pid, sig)))
+    if expected_code is not None:
+        with pytest.raises(SystemExit) as stopped:
+            av.cmd_server(Namespace(action="stop"))
+        assert stopped.value.code == expected_code
+    else:
+        av.cmd_server(Namespace(action="stop"))
+        assert capsys.readouterr().out == "stopped\n"
+    assert killed == expected_killed
+    assert pidfile.read_text().strip() == "200"
+
+
+def test_server_stop_signals_av_symlink_server_pid(monkeypatch, capsys):
+    # red-first: exempt preservation; the "av" basename branch in _is_av_server had no positive test
+    pidfile = core.state_dir() / "server.pid"
+    pidfile.write_text("54321\n")
+    killed: list[tuple[int, int]] = []
+
+    def fake_run(cmd, **kwargs):
+        return Namespace(returncode=0, stdout="/opt/homebrew/bin/python3 /Users/test/.local/bin/av server run\n")
+
+    monkeypatch.setattr(av.subprocess, "run", fake_run)
+    monkeypatch.setattr(av.os, "kill", lambda pid, sig: killed.append((pid, sig)))
+    av.cmd_server(Namespace(action="stop"))
+    assert killed == [(54321, 15)]
+    assert not pidfile.exists()
+    assert capsys.readouterr().out == "stopped\n"
+
