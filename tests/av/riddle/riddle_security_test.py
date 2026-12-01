@@ -72,7 +72,7 @@ def its_page(servers, note, tmp_path, monkeypatch):
     note's page: its signed id and the queue of what it is told."""
     (tmp_path / "dist" / "assets").mkdir(parents=True)
     (tmp_path / "dist" / "assets" / "layout.js").write_text("export {};\n")
-    # A doc's page serves the files the manifest's layout entry loads, and no other.
+    # A doc's page makes its tags of the manifest's layout entry.
     (tmp_path / "dist" / ".vite").mkdir()
     (tmp_path / "dist" / ".vite" / "manifest.json").write_text(json.dumps({riddle_web.ENTRY: {"file": "assets/layout.js"}}))
     monkeypatch.setenv("AV_WEB_DIST", str(tmp_path / "dist"))
