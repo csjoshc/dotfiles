@@ -88,3 +88,27 @@ def test_every_client_file_parses():
     for file in files:
         checked = subprocess.run(["node", "--check", str(file)], capture_output=True, text=True)
         assert checked.returncode == 0, checked.stderr
+
+
+@pytest.mark.pure
+def test_a_cmark_that_hangs_or_fails_is_a_clear_error_in_bounded_time(monkeypatch):
+    """A hung cmark held every doc save's answer and the watch; a failing one raised CalledProcessError,
+    which no caller that answers a renderer's RuntimeError caught."""
+    monkeypatch.setattr(render.shutil, "which", lambda name: f"/bin/{name}")
+    asked: list[float | None] = []
+
+    def hangs(args, **kw):
+        asked.append(kw.get("timeout"))
+        raise subprocess.TimeoutExpired(args, kw["timeout"])
+
+    monkeypatch.setattr(render.subprocess, "run", hangs)
+    with pytest.raises(RuntimeError, match="cmark-gfm did not answer"):
+        render.render_text("# hi\n")
+    assert asked and asked[0] is not None
+
+    def fails(args, **kw):
+        return subprocess.CompletedProcess(args, 2, b"", b"bad extension\n")
+
+    monkeypatch.setattr(render.subprocess, "run", fails)
+    with pytest.raises(RuntimeError, match="cmark-gfm exited 2: bad extension"):
+        render.render_text("# hi\n")
