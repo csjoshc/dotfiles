@@ -15,7 +15,9 @@ Refusals change nothing; what resolves each:
 - `append`: a written path that a dispatched, unlanded ticket also writes: put that ticket in `Depends-On`, or wait for it to land.
 - `append`: a `Blocks` ticket that is already dispatched, or a gate already passed: rewrite the ticket without that edge.
 - `append`: a reason that is empty, has two lines or holds a `|`: one line, no `|`.
+- `append`: a feature worktree that is missing, unregistered, not clean or not on `Feature-Branch`: repair it as `status` reports; `cancel` still takes such a plan.
 - `append` interrupted: rerun the same command; it finishes the append.
+- `append` and `cancel`: a caller inside a recorded worker, `.agent-local/` or `.worktrees/` not ignored, or no finished `Baseline-Log` (the checks `dispatch` runs before it writes): run from the primary checkout, ignore both directories, or let the baseline run finish.
 - `cancel`: a ticket in flight: wait for its result line, or once the builder is confirmed gone record `RESULT: <id> BUILD <reason>` for it; a recorded line makes it cancellable.
 - `cancel`: a ticket landed or landing: finish `land` for the one landing; a landed ticket stays.
 - `cancel`: a live ticket depends on it: cancel that ticket first, or pass `--with-dependents`.

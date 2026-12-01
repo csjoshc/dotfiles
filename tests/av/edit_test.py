@@ -747,14 +747,14 @@ def test_edit_text_rejects_characters_that_read_cannot_round_trip(tmp_path, fold
 
 def test_a_writer_during_staging_is_not_overwritten(folder, monkeypatch):
     path = doc(folder, b"one\ntwo\n")
-    original = edit._staged
+    original = edit.atomic.staged
 
     def stage_then_edit(target, data, mode):
         staged = original(target, data, mode)
         path.write_bytes(b"one\ntwo changed\n")
         return staged
 
-    monkeypatch.setattr(edit, "_staged", stage_then_edit)
+    monkeypatch.setattr(edit.atomic, "staged", stage_then_edit)
     result = edit.put_block(path, "1", "one", "updated", rev(b"one\ntwo\n"))
     assert result == {"ok": False, "changed": True, "said": "the file changed while saving"}
     assert path.read_bytes() == b"one\ntwo changed\n"
