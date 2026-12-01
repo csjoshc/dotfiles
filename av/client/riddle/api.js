@@ -9,6 +9,12 @@ const UNANSWERED = { ok: false, kind: "unanswered" };
 // under way, and its button disabled, until the page is loaded again.
 const LIMIT = 20000;
 
+// The one address a drawing step's image may have, after the page's own: its thought, its message,
+// its step and the theme, as the server makes it and serves it (`_FRAME`, av/avlib/routes/riddle.py).
+// Anything else could leave the page's drawings: a browser takes `..`, `%2e%2e` and `\` as a step up,
+// so the image would be a GET of any address on the page's origin.
+const STEP = /^drawing\/[0-9]{1,16}\/[0-9]{1,16}\/[0-9]{1,16}\.(light|dark)\.svg$/;
+
 const isPart = (value) => value !== null && typeof value === "object";
 
 /**
@@ -66,7 +72,8 @@ export function api(base, fetch) {
       }
     },
     exportUrl: (withThoughts) => `${base}/export?thoughts=${withThoughts ? 1 : 0}`,
-    drawingUrl: (src) => `${base}/${src}`,
+    // undefined for any `src` but a step address, so an image given it has no src and loads nothing.
+    drawingUrl: (src) => (typeof src === "string" && STEP.test(src) ? `${base}/${src}` : undefined),
   };
 }
 
