@@ -1,16 +1,22 @@
-"""Every board browser test starts from a server that has kept no board: the tests of this file run
-in one pytest process, and a board opened after another draws its own tasks alone. The first test
-draws the board the two after it must not see — in the same process, as the tests of a run are.
+"""Every board browser test starts from a server that has kept no board: the tests of a run share one
+pytest process, and a board opened after another draws its own tasks alone. Each test draws the board
+before its own itself, so the check holds alone, under -n, -k or a rerun of one id.
 The seeded board and the page come from this directory's conftest; agent-browser and the runtime's
 packages or the file skips."""
 
 import json
 
 import board_seed
-from avlib import views
+import pytest
+from avlib import board, views
 from avlib.board import joined, stream
-from board_waits import settled
-from browser_support import wait_for
+from browser_support import AGENT_BROWSER, wait_for
+
+# The refresh before any seed wraps it: a seed wraps the one it finds, and a second seed in a test would
+# wrap the first one's wrapper (board_seed._route).
+REFRESH = board.refresh
+
+pytestmark = [pytest.mark.e2e, pytest.mark.skipif(not AGENT_BROWSER, reason="missing: agent-browser")]
 
 
 def _js(page, script: str):
@@ -31,7 +37,7 @@ def _shown(page, tasks: list[dict]) -> list[str]:
     known = {f"card-{view['short']}" for view in tasks}
     drawn = _js(
         page,
-        "[...document.querySelectorAll('[id^=\"card-\"]')].filter((el) => el.checkVisibility()).map((el) => el.id)",
+        '[...document.querySelectorAll(\'[id^="card-"]\')].filter((el) => el.checkVisibility()).map((el) => el.id)',
     )
     return sorted(found for found in drawn if found in known)
 
@@ -69,17 +75,13 @@ def _cards_drawn(page) -> list[str]:
     """Every card element the page draws, whatever task it is of."""
     return _js(
         page,
-        "[...document.querySelectorAll('[id^=\"card-\"]')].filter((el) => el.checkVisibility()).map((el) => el.id)",
+        '[...document.querySelectorAll(\'[id^="card-"]\')].filter((el) => el.checkVisibility()).map((el) => el.id)',
     )
 
 
-def test_a_board_draws_its_seeded_tasks(board_at):
-    """The board the tests after this one must not see: drawn here, in this same process."""
-    page, _ = board_at()
-    _loaded(page, _tasks())
-
-
-def test_a_board_test_does_not_see_the_board_before_it(board_at, monkeypatch):
+def _next_board(page, tmp_path, monkeypatch, **seed) -> list[str]:
+    """The next test's board, on the repo key of the board the page drew, opened in the page: the uids
+    of the tasks its stream's snapshot sent, once that snapshot, the last word, is in the page."""
     snapshots = []
     real = stream.snapshot
 
@@ -89,17 +91,32 @@ def test_a_board_test_does_not_see_the_board_before_it(board_at, monkeypatch):
         return got
 
     monkeypatch.setattr(stream, "snapshot", taken)
-
-    page, _ = board_at(repos=1, tasks=0)  # a first-time user's board: one repo and no task
+    # What `seeded` does before each test's board (board_ui/conftest.py:36, and :51 after it), done here
+    # by hand: this pins that dropping the kept boards is enough, not that the fixture still drops them.
+    board_seed.drop_kept_boards()
+    monkeypatch.setattr(board, "refresh", REFRESH)
+    board_seed.build(tmp_path / "next", monkeypatch, **seed)
+    page("reload")
     wait_for(lambda: snapshots, "the stream to take its snapshot")
-    wait_for(lambda: not _in_page(page, "board-loading"), "board.json to be answered")
-    # The stream's snapshot is the last word: give its dispatch the time it takes, then look.
-    settled(page)
-    assert _cards_drawn(page) == []
+    sent = sorted(view["uid"] for view in snapshots[-1]["tasks"])
+    held = "window.__board?.getState().tasks.map((view) => view.uid).sort()"
+    wait_for(lambda: not _in_page(page, "board-loading") and _js(page, held) == sent, "the snapshot in the page")
+    return sent
 
 
-def test_a_large_board_after_another_is_its_own(board_at):
-    page, _ = board_at(repos=1, tasks=1000)
+def test_a_board_after_another_draws_none_of_its_tasks(board_at, tmp_path, monkeypatch):
+    """A board drawn and kept by the server, then the next test's board on the same repo key: the
+    second draws no card."""
+    page, _ = board_at(repos=1)
+    _loaded(page, _tasks())
+    sent = _next_board(page, tmp_path, monkeypatch, repos=1, tasks=0)  # a first-time user's board
+    assert (sent, _cards_drawn(page)) == ([], [])
+
+
+def test_a_large_board_after_another_is_its_own(board_at, tmp_path, monkeypatch):
+    page, _ = board_at(repos=1)
+    _loaded(page, _tasks())
+    sent = _next_board(page, tmp_path, monkeypatch, repos=1, tasks=1000)
     tasks = _tasks()
-    assert len(tasks) == 1000
+    assert len(tasks) == len(sent) == 1000
     _loaded(page, tasks)

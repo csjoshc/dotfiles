@@ -10,9 +10,10 @@ execution-templates.md.
 - spec-direct
 - challenge-resume
 - spec-next
+- pr-create
 - handoff
 
-### challenge-start (`/todo start <feature>`)
+### challenge-start (fresh; risky, contested or large)
 
 ```
 Invoke challenge for this feature:
@@ -26,7 +27,7 @@ ledger.md, PRD.md and task-sequence.md into .agent-local/plan/ and stop at the
 checkpoint. Do not emit fleshed ticket bodies.
 ```
 
-### spec-direct (`/todo spec <feature>`, Lite)
+### spec-direct (fresh; a defined feature, Lite)
 
 ```
 Invoke spec for this defined feature (no challenge PRD):
@@ -55,13 +56,20 @@ Continue from <detected phase>.
 Invoke spec.
 
 **Inputs:**
-- .agent-local/plan/PRD.md
-- .agent-local/plan/task-sequence.md
-- .agent-local/plan/ledger.md (if present)
+- <the DAG's folder>/PRD.md
+- <the DAG's path>
+- <the DAG's folder>/ledger.md (if present)
 
-For every stub in task-sequence.md, write one .agent-local/tickets/NNN-slug.md following
+For every stub in the DAG, write one .agent-local/tickets/NNN-slug.md following
 ~/dotfiles/skills/shared/TICKET_CONTRACT.md. Stage: NEW. One coherent behavior per ticket,
 including its implementation files, tests, and required consumer updates.
+```
+
+### pr-create
+
+```
+Invoke pr-create in <the DAG's Feature-Worktree>, through <PR | merge-ready>.
+End your final message with the PR URL.
 ```
 
 ### handoff
