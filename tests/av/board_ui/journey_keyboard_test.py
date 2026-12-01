@@ -155,12 +155,13 @@ def test_a_task_is_started_with_tab_and_enter_alone(board_at, seeded, subtests):
             "header-needs-you",
             "header-notify",
             "header-attention",
-            "header-theme",
-            "header-help",
+            "header-new-task",
+            "av-theme",
+            "av-help",
             "zoom-out",
             "zoom-reset",
             "zoom-in",
-            "header-new-task",
+            "av-fold",
             "filter-input",
             "filter-state",
             "filter-repo",
@@ -302,14 +303,14 @@ def test_each_overlay_returns_focus_to_its_opener(board_at, seeded):
     wait_for(lambda: not _in_page(page, "attention-panel"), "the panel to close")
     assert _focus_id(page, "header-attention"), _focused(page)
 
-    # The help overlay the same way: its root and a Close, which is all the stub draws. Esc closes
-    # it and the focus is the tool's again.
-    _tab_to(page, "header-help")
+    # The help overlay the same way, from the shell's header's help: its root and a Close, which is
+    # all the stub draws. Esc closes it and the focus is the button's again.
+    _tab_to(page, "av-help")
     page("press", "Enter")
     wait_for(lambda: _in_page(page, "help-overlay"), "the help overlay")
     page("press", "Escape")
     wait_for(lambda: not _in_page(page, "help-overlay"), "the overlay to close")
-    assert _focus_id(page, "header-help"), _focused(page)
+    assert _focus_id(page, "av-help"), _focused(page)
 
 
 def test_tooltips_show_on_focus(board_at, seeded):
@@ -325,8 +326,8 @@ def test_tooltips_show_on_focus(board_at, seeded):
         assert _focus_id(page, element_id), _focused(page)
 
     # A tool's tip.
-    theme_tip = "document.querySelector('.tool-tip')?.checkVisibility() === true"
-    tip_shows("header-theme", theme_tip)
+    tool_tip = "document.querySelector('.tool-tip')?.checkVisibility() === true"
+    tip_shows("header-needs-you", tool_tip)
 
     # An action button's tip, with the drawer open: Esc hides the tip and nothing else.
     view = _view(seed.task("ready"))
@@ -493,10 +494,10 @@ def test_focus_is_never_hidden(board_at, seeded):
             page,
             "((el) => { if (!el || el === document.body) return 'body';"
             " const box = el.getBoundingClientRect();"
-            " const head = document.getElementById('app-header').getBoundingClientRect();"
+            " const head = document.getElementById('av-bar').getBoundingClientRect();"
             " const inside = box.top >= 0 && box.left >= 0 && box.bottom <= window.innerHeight"
             " && box.right <= window.innerWidth;"
-            " const clear = document.getElementById('app-header').contains(el) || box.top >= head.bottom - 1;"
+            " const clear = document.getElementById('av-bar').contains(el) || box.top >= head.bottom - 1;"
             " return inside && clear ? '' : JSON.stringify({ id: el.id, top: box.top, bottom: box.bottom,"
             " left: box.left, right: box.right, head: head.bottom, h: window.innerHeight }); })"
             "(document.activeElement)",

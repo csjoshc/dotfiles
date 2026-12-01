@@ -139,6 +139,11 @@ es.addEventListener("thread", (ev) => {
   refreshTags();
   statusEl.textContent = !snap.agentConnected ? "waiting for an agent"
     : snap.agentPulls ? "agent reads requests at its next turn" : "agent connected";
+  // The pill's words are short; its tooltip says what they mean for what is sent.
+  statusEl.title = !snap.agentConnected
+    ? "No agent has this page open yet. What you send waits here, and the agent reads it once it opens the page."
+    : snap.agentPulls ? "An agent has this page open, and reads what you send at the start of its next turn."
+      : "An agent has this page open: what you send reaches it now.";
   statusEl.classList.toggle("av-on", snap.agentConnected);
   // Handed on as `doc` and `thoughts` are, for what else on the page shows whether an agent is connected.
   document.dispatchEvent(new CustomEvent("av:thread", { detail: snap }));
@@ -262,9 +267,13 @@ const caps = limits.args;
 const doc = document.querySelector(".av-doc") || (document.querySelector("#board-root") ? document.body : null);
 const panel = document.querySelector("#av-panel");
 const box = document.querySelector("#av-comment");
+// The header's own parts: what the page is and the cluster, and the help they open. Its zone between
+// them is the page's: the board's tools stand there, and are pointed at as the board's other elements are.
+const own = [...document.querySelectorAll("#av-where, #av-cluster, #av-help-dialog")];
+const shellOwn = (target) => panel.contains(target) || box.contains(target) || own.some((part) => part.contains(target));
 // Whether `target` is the shell's own chrome and never the page's: it can be only on the board's
 // page, where the document read for picking is the body's.
-const chrome = (target) => Boolean(target) && doc === document.body && (panel.contains(target) || box.contains(target));
+const chrome = (target) => Boolean(target) && doc === document.body && shellOwn(target);
 const ctext = box.querySelector("textarea");
 ctext.maxLength = limits.text;
 const aboutEl = box.querySelector(".av-about");
@@ -358,6 +367,79 @@ document.querySelector("#av-theme").addEventListener("click", () => {
 });
 systemDark.addEventListener("change", showTheme);
 showTheme();
+
+// The header's height, for what stands under it: the panel, the board and a frame fill the rest of the
+// window (pages.py). Measured, since a narrow window wraps the header onto more rows.
+const bar = document.querySelector("#av-bar");
+const measureBar = () => document.documentElement.style.setProperty("--av-bar-h", `${bar.getBoundingClientRect().height}px`);
+new ResizeObserver(measureBar).observe(bar);
+measureBar();
+
+// The one help of every page, a modal the header's help button opens (pages.py). A page whose client has
+// help of its own hears the press as `av:help`, takes it with preventDefault, and fills the help's body
+// itself (web/src/components/HelpOverlay.jsx). Every other page shows the shell's keys there.
+const helpDialog = document.querySelector("#av-help-dialog");
+const helpBody = helpDialog.querySelector("#av-help-body");
+const SHELL_KEYS = [
+  ["c", "Turn Comment on or off: point at a passage or an element to comment on it"],
+  ["Esc", "Turn Comment off, and close the comment box"],
+  ["Enter", "Send the message you typed"],
+  ["Shift+Enter", "A new line in the message"],
+  ["Cmd/Ctrl+Enter", "Add the comment you typed to the drafts"],
+];
+const keyTable = (rows) => {
+  const table = document.createElement("dl");
+  table.className = "av-keys";
+  for (const [press, label] of rows) {
+    const key = document.createElement("dt");
+    key.append(Object.assign(document.createElement("kbd"), { textContent: press }));
+    table.append(key, Object.assign(document.createElement("dd"), { textContent: label }));
+  }
+  return table;
+};
+document.querySelector("#av-help").addEventListener("click", () => {
+  if (!document.dispatchEvent(new CustomEvent("av:help", { cancelable: true }))) return;
+  helpDialog.querySelector("#av-help-title").textContent = "Keyboard shortcuts";
+  helpBody.replaceChildren(keyTable(SHELL_KEYS));
+  helpDialog.showModal();
+});
+helpDialog.querySelector(".av-help-close").addEventListener("click", () => helpDialog.close());
+// A press on the scrim, which is the dialog's own box outside its content, closes it.
+helpDialog.addEventListener("click", (e) => { if (e.target === helpDialog) helpDialog.close(); });
+
+// The header's text size: the root's font size as a per cent, 80 to 150 in steps of 10, kept in the
+// page origin's storage. Every size of a page's text is in rem, so it follows; the panel, in px, is
+// left alone. The board brings its own, with its keys (web/src/zoom.js, the same steps), into the same
+// place; a framed page's text is the frame's, and the server hides the place there.
+const textSlot = document.querySelector("#av-text");
+if (!document.querySelector("#board-root") && !textSlot.hidden) {
+  const TEXT_KEY = "av-text-size";
+  const [LEAST, MOST, STEP_BY] = [80, 150, 10];
+  let size = Number.parseInt(localStorage.getItem(TEXT_KEY), 10);
+  if (!(size >= LEAST && size <= MOST && size % STEP_BY === 0)) size = 100;
+  const button = (id, label, tip) => {
+    const made = document.createElement("button");
+    Object.assign(made, { id, type: "button", className: "av-icon", textContent: label, title: tip });
+    made.setAttribute("aria-label", tip);
+    textSlot.append(made);
+    return made;
+  };
+  const smaller = button("zoom-out", "A−", "Make the text smaller");
+  const reset = button("zoom-reset", "100%", "Back to the text's own size");
+  const larger = button("zoom-in", "A+", "Make the text larger");
+  const showSize = () => {
+    document.documentElement.style.fontSize = size === 100 ? "" : `${size}%`;
+    reset.textContent = `${size}%`;
+    smaller.setAttribute("aria-disabled", String(size <= LEAST));
+    larger.setAttribute("aria-disabled", String(size >= MOST));
+    if (size === 100) localStorage.removeItem(TEXT_KEY); else localStorage.setItem(TEXT_KEY, String(size));
+  };
+  const step = (by) => { size = Math.min(MOST, Math.max(LEAST, size + by * STEP_BY)); showSize(); };
+  smaller.addEventListener("click", () => step(-1));
+  larger.addEventListener("click", () => step(1));
+  reset.addEventListener("click", () => { size = 100; showSize(); });
+  showSize();
+}
 
 // The panel's edge: dragged, or moved by the arrow keys. The stylesheet holds the limits, so the
 // width asked for is set as it is, and what is kept and said is the width the panel then has.
@@ -498,7 +580,9 @@ const setPicking = (on) => {
 toggle.addEventListener("click", () => setPicking(!picking));
 // Esc pressed in the shell, where the keyboard is after a click, closes the comment box as well.
 // `c` presses the Comment toggle from the keyboard, in the shell as in the page by way of the bridge.
+// Neither while the help is open: its Esc closes the help alone, and the page behind it keeps its comment.
 document.addEventListener("keydown", (e) => {
+  if (document.querySelector("#av-help-dialog")?.open) return;
   if (e.key === "Escape") { hide(); setPicking(false); }
   else if (pickKey(e)) setPicking(!picking);
 });
@@ -512,7 +596,7 @@ const byThePointer = (e) => [Math.min(e.clientX, innerWidth - 300) + "px", (e.cl
 
 // A mouse release that selected nothing is a click away from the comment, and closes the box. Not
 // one in the panel: a full turn is sent or thinned there while the comment waits in the box.
-const clickedAway = (e) => { if (!panel.contains(e.target)) hide(); };
+const clickedAway = (e) => { if (!shellOwn(e.target)) hide(); };
 
 // The mouse press under way selected a passage: the click that ends it points at no element.
 let selecting = false;
@@ -659,6 +743,9 @@ const showDrafts = () => {
     return li;
   }));
   sendAll.textContent = drafts.length === 1 ? "Send 1 comment" : `Send ${drafts.length} comments`;
+  // One filled Send at a time: while comments wait, theirs is the panel's, and the message's is outlined.
+  if (drafts.length) sendButton.removeAttribute("data-variant");
+  else sendButton.dataset.variant = "primary";
   draftsEl.hidden = drafts.length === 0;
   // Also the drafts a reload brought back: they wait in a panel that may have been kept folded.
   if (drafts.length) unfold();

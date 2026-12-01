@@ -300,7 +300,7 @@ def test_the_keys_tool_opens_the_help(board_at, seeded):
     seeded()
     page, _ = board_at()
     _board_up(page)
-    page("click", "#header-help")
+    page("click", "#av-help")
     wait_for(lambda: _in_page(page, "help-overlay"), "the help overlay")
     rows = _js(page, "document.querySelectorAll('#help-overlay .help-row').length")
     assert rows >= 10, rows

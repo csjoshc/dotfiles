@@ -50,7 +50,9 @@ STRUCTURE = r"""(() => {
     }),
   };
 })()"""
-HEADINGS = '[...document.querySelectorAll("h1, h2, h3, h4, h5, h6")].filter((h) => rq.shown(h) && !h.closest("[aria-hidden=true]")).map((h) => Number(h.tagName[1]))'
+# While a modal is open the page behind it is inert: only the modal's headings are read then.
+HEADINGS = ('[...document.querySelectorAll("h1, h2, h3, h4, h5, h6")].filter((h) => rq.shown(h) && !h.closest("[aria-hidden=true]")'
+            ' && (!document.querySelector("dialog[open]") || h.closest("dialog[open]"))).map((h) => Number(h.tagName[1]))')
 # What was read, by the window's width.
 READ: dict[int, dict] = {}
 
@@ -75,11 +77,13 @@ def read_page(riddle, width):
     riddle.page("click", "#rd-bar .rd-bar-add")
     riddle.wait('document.querySelectorAll("#rd-bar li").length === 1', "the draft's row")
     riddle.js("(document.activeElement.blur(), scrollTo(0, 0), true)")
-    read: dict[str, dict] = {"controls": {}, "tree": {}, "contrast": {}, "headings": {}}
+    read: dict[str, dict] = {"controls": {}, "tree": {}, "contrast": {}, "headings": {}, "outline": {}}
 
     def note(state, within):
         read["controls"][state] = [found for found in riddle.js("rq.all()") if state == "page" or found["where"] == state]
         read["tree"][state] = tree(riddle)
+        # The tree as the browser writes it out: a landmark that takes no press has no ref of its own there.
+        read["outline"][state] = riddle.page("snapshot")["snapshot"]
         read["headings"][state] = riddle.js(HEADINGS)
         read["contrast"][state] = in_each_theme(riddle, f"rq.contrasts({json.dumps(within)})")
 
@@ -96,16 +100,11 @@ def read_page(riddle, width):
     note("calls", "#rd-menu")
     riddle.page("press", "Escape")
     riddle.wait('!document.querySelector("#rd-menu [role=toolbar]")', "the calls to close")
-    riddle.page("find", "role", "button", "click", "--name", "How to use this page", "--exact")
-    riddle.wait('!!document.querySelector("[role=dialog]")', "the help's dialog")
-    note("dialog", "[role=dialog]")
+    riddle.page("click", "#av-help")
+    riddle.wait('!!document.querySelector("dialog[open]")', "the help's dialog")
+    note("dialog", "dialog[open]")
     riddle.page("press", "Escape")
-    riddle.wait('!document.querySelector("[role=dialog]")', "the dialog to close")
-    # The tooltip shows when the keys come to the help button.
-    riddle.js('([...document.querySelectorAll("#rd-setup button")].at(-2).focus(), true)')
-    riddle.page("press", "Tab")
-    riddle.wait('!!document.querySelector(".rd-tip")', "the help's tooltip")
-    read["contrast"]["tip"] = in_each_theme(riddle, 'rq.contrasts(".rd-tip")')
+    riddle.wait('!document.querySelector("dialog[open]")', "the dialog to close")
     return read
 
 
@@ -123,8 +122,8 @@ def page_at(request):
 
 def too_faint(read, media, shared):
     """The words that do not stand out enough in a theme, of the controls av has not styled yet or of the rest."""
-    # Words were measured in every state: the page, and each of the four things it opens over itself.
-    assert [state for state, found in read["contrast"].items() if not found[media]] == [] and len(read["contrast"]) == 5
+    # Words were measured in every state: the page, and each of the three things it opens over itself.
+    assert [state for state, found in read["contrast"].items() if not found[media]] == [] and len(read["contrast"]) == 4
     found = [one for state in read["contrast"].values() for one in state[media]]
     faint = [one for one in found if one["shared"] is shared and not one["disabled"] and one["ratio"] < one["needs"]]
     return sorted({f"{one['what']} at {one['ratio']}:1, needs {one['needs']}:1" for one in faint})
@@ -143,7 +142,8 @@ def test_every_control_has_a_name_a_reader_is_told(page_at, width):
     for state, held in read["tree"].items():
         assert [role for role, name in held if role in ACTED_ON and not name.strip()] == [], state
     names = {name for role, name in read["tree"]["page"] if role == "button"}
-    assert {"Export", "Switch theme", "How to use this page", "Back to the whole note", "Remove draft", "Add", "Send 1"} <= names
+    assert {"Export", "Help and keys", "Back to the whole note", "Remove draft", "Add", "Send 1"} <= names
+    assert any(name.startswith("Switch to ") for name in names), names
     assert ("textbox", "Message") in read["tree"]["page"] and ("main", NOTE_REGION) in read["tree"]["page"]
 
 
@@ -177,7 +177,10 @@ def test_the_marks_tell_a_reader_nothing(page_at, width):
 @pytest.mark.parametrize("width", WIDTHS)
 def test_the_setup_the_note_the_thoughts_and_the_bar_are_named_regions(page_at, width):
     regions = [found for found in page_at(width)["tree"]["page"] if found[0] in ("banner", "main", "complementary", "contentinfo")]
-    assert regions == [("banner", "Setup"), ("main", NOTE_REGION), ("complementary", "Thoughts"), ("contentinfo", "Message")]
+    # The banner is the shell's one header, which holds the setup bar: it takes no press, so it is read
+    # from the tree as the browser writes it out.
+    assert regions == [("main", NOTE_REGION), ("complementary", "Thoughts"), ("contentinfo", "Message")]
+    assert '- banner "Page header"' in page_at(width)["outline"]["page"]
 
 
 @pytest.mark.parametrize("width", WIDTHS)

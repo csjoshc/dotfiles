@@ -155,11 +155,15 @@ export function Attention({ state, dispatch }) {
     if (attentionCount(state) !== 0) return;
     dispatch(closeDialog());
     requestAnimationFrame(() =>
-      requestAnimationFrame(() => document.getElementById("header-theme")?.focus()),
+      requestAnimationFrame(() => document.getElementById("header-new-task")?.focus()),
     );
   }, [state, dispatch]);
 
-  const repos = shownRepos(state).filter((repo) => repo.error || repo.findings.length > 0);
+  // A repo whose tracker cannot be read first: nothing else of it can be trusted until it is. The
+  // rest keep the board's order (the sort is stable).
+  const repos = shownRepos(state)
+    .filter((repo) => repo.error || repo.findings.length > 0)
+    .sort((a, b) => Number(Boolean(b.error)) - Number(Boolean(a.error)));
   return (
     <Popover.Root
       open

@@ -36,9 +36,9 @@ On a markdown doc, press `e` or choose **Edit**, then click a block or tab to it
 **Save** writes the block to the file; **Cancel** lets you discard the draft.
 If the block changed on disk, compare the two texts before choosing which to keep.
 
-Every page has a light/dark toggle at the top of the panel; with no choice made the page follows the system.
+Every page has one header, and its right-hand cluster holds the light/dark toggle; with no choice made the page follows the system.
 The choice is one for every page: the av server keeps it, so a doc, an HTML page and the board all open in it, and a page that is already open takes it at its next load.
-The button at the panel's top left folds it to a rail, and its left edge drags to set its width; a window under 720px wide opens with the panel folded, and `c` still starts a comment there.
+The panel button in that cluster folds the panel away (nothing is drawn in its place), and the panel's left edge drags to set its width; a window under 720px wide opens with the panel folded, and `c` still starts a comment there.
 A doc, a diff and the board follow it. An HTML page you write follows it when its dark and light colours hang on `:root[data-av-theme="dark"]` and `:root[data-av-theme="light"]` (no attribute: the system decides); an app is left as it is.
 
 ## View pages from another machine
