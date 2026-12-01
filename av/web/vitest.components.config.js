@@ -1,5 +1,5 @@
-// How av/web/test-components.sh runs the component tests of a riddle note's page: each
-// src/riddle/**/*.test.jsx draws one view in a DOM that node holds, with no server and no browser.
+// How av/web/test-components.sh runs the client's component tests (a riddle note's page, the board):
+// each src/**/*.test.jsx draws one view in a DOM that node holds, with no server and no browser.
 // The checkout holds no node_modules, so every package comes from the runtime `dt up av-runtime`
 // installs: the script names it in AV_WEB_RUNTIME, and this file is loaded as it is (--configLoader native).
 import { createRequire } from "node:module";
