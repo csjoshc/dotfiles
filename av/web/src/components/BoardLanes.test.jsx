@@ -2,7 +2,9 @@
 // columns' rails, the lane's one band (progress, Done's fold, the add), short ids and what a card
 // waits on, and the relation bar in the slot the page keeps for it.
 import { act, cleanup, fireEvent, render, within } from "@testing-library/react";
+import { useReducer } from "react";
 
+import { useKeys } from "../keys.js";
 import { initialState, reducer, select, setFilter, setQuery, snapshot } from "../state/store.js";
 import { BoardView } from "./BoardView.jsx";
 
@@ -234,6 +236,57 @@ describe("a card's id and what it waits on", () => {
     expect(summary.textContent.match(/Waiting on/g)).toHaveLength(1);
     const rows = [...summary.querySelectorAll(".summary-blocker")].map((row) => row.textContent);
     expect(rows).toEqual(["839.3Blocker A", "839.2Blocker B"]);
+  });
+});
+
+describe("a key that steps onto a card the lanes do not draw", () => {
+  const busy = (n) => [
+    view("busy-1", { epic: "busy", state: "working", label: "Working", column: "working" }),
+    ...Array.from({ length: n }, (_, i) => view(`busy-t${i}`, { epic: "busy" })),
+  ];
+  const epics = [epic("busy", "Busy epic"), epic("idle", "Idle epic")];
+
+  // The board as App holds it: its own reducer, and the page's keys over it.
+  function Keyed({ tasks }) {
+    const heads = epics.map(({ key, title }) => view(key, { title, is_epic: true }));
+    const board = { version: 1, repos: [REPO], tasks: [...heads, ...tasks], epics, rules };
+    const [state, dispatch] = useReducer(reducer, undefined, () => reducer(initialState(), snapshot(board)));
+    const shown = { state, dispatch, tasks: state.tasks, facets: {}, now: NOW };
+    useKeys(shown);
+    return <BoardView {...shown} />;
+  }
+  // The cards a scroll could bring into sight: a browser does not scroll to one under a hidden lane.
+  let scrolled;
+  beforeEach(() => {
+    scrolled = [];
+    vi.spyOn(Element.prototype, "scrollIntoView").mockImplementation(function () {
+      if (!this.closest("[hidden]")) scrolled.push(this.id);
+    });
+  });
+  afterEach(() => vi.restoreAllMocks());
+  const press = (key, times = 1) => {
+    for (let i = 0; i < times; i++) act(() => fireEvent.keyDown(document.body, { key }));
+  };
+
+  it("scrolls the card past the cap into sight", () => {
+    render(<Keyed tasks={busy(8)} />);
+    press("j", 7);
+    expect(scrolled.at(-1)).toBe("card-busy-t6");
+  });
+
+  it("scrolls a card of a folded lane into sight once the lane opens", () => {
+    render(<Keyed tasks={[...busy(1), view("idle-1", { epic: "idle" })]} />);
+    press("j", 3);
+    expect(isOpen("idle")).toBe(true);
+    expect(scrolled.at(-1)).toBe("card-idle-1");
+  });
+
+  it("opens the lane again when the step stays in a lane the owner folded", () => {
+    const { redo } = draw(busy(2), epics, { actions: [select("r1/busy-t0")] });
+    fireEvent.click(document.getElementById("lane-busy-toggle"));
+    expect(isOpen("busy")).toBe(false);
+    redo(select("r1/busy-t1"));
+    expect(isOpen("busy")).toBe(true);
   });
 });
 

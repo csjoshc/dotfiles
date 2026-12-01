@@ -7,6 +7,7 @@
 // open the drawer itself answers the arrows and Esc, so this table's move and close run only when
 // none is.
 import { useEffect } from "react";
+import { flushSync } from "react-dom";
 import { order } from "./state/selectors.js";
 import { closeDialog, openDialog, openDrawer, select, setView, setZoom } from "./state/store.js";
 import { zoomStep } from "./zoom.js";
@@ -94,7 +95,8 @@ export function useKeys({ state, dispatch, tasks, now }) {
         const next = at < 0 ? uids[step > 0 ? 0 : uids.length - 1] : uids[at + step];
         if (next === undefined) return;
         event.preventDefault();
-        dispatch(select(next));
+        // Drawn first: a lane draws a card past its cap, or opens its fold, only for the selection.
+        flushSync(() => dispatch(select(next)));
         const short = tasks.find((task) => task.uid === next)?.short;
         document.getElementById(`${DRAWN[state.view]}-${short}`)?.scrollIntoView({ block: "nearest" });
         return;

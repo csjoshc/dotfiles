@@ -4,7 +4,7 @@
 // the page's foot slot, `foot`, below the scrolling view), a welcome line on a board with no task yet,
 // a warning for each shown repo the board cannot read, and a no-match line when the filter leaves
 // nothing. Finished and idle epics start folded; each lane's fold is kept in localStorage.
-import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { useLayoutEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import * as api from "../api.js";
 import { NONE, columns, lanes, related } from "../state/selectors.js";
@@ -230,10 +230,11 @@ export function BoardView({ state, dispatch, tasks, now, foot = null }) {
     });
   // A selection in a folded lane (a key that steps onto it) opens that lane.
   const selectedLane = grouped && selectedTask && !selectedTask.is_epic ? (selectedTask.epic ?? NONE) : null;
-  useEffect(() => {
+  // Before paint, so the key that stepped there finds the card drawn and scrolls to it (keys.js).
+  useLayoutEffect(() => {
     const lane = selectedLane && rows.find((row) => row.key === selectedLane);
     if (lane && !opened(lane)) fold([lane.key], true);
-  }, [selectedLane]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [selected]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // Each lane's columns and the cards each draws. A column no lane draws a card in is a rail; To do
   // is none while it holds the quick-add field (an ungrouped board, or one with no epic).
