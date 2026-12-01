@@ -1,6 +1,7 @@
 // What the server refused, in its own words, and what else the board must say once (a task that
 // left it): one line each, kept until its close is pressed or, for a refused press, until its
-// button is pressed again, which the store takes as the refusal answered.
+// button is pressed again, which the store takes as the refusal answered. A refusal the pressed
+// view tells beside its button (`inline`, the attention panel's fix) is not repeated here.
 import { dismissNotice, taskOf } from "../state/store.js";
 import { CROSS } from "./ActionBar.jsx";
 
@@ -21,7 +22,7 @@ export function Toasts({ state, dispatch }) {
   };
   return (
     <div id="toasts" tabIndex={-1} role="region" aria-label="Notices">
-      {state.refusals.map((refusal) => (
+      {state.refusals.filter((refusal) => !refusal.inline).map((refusal) => (
         <div key={keyOf(refusal)} className="av-status toast" data-state="error" role="alert">
           <span className="toast-said">{refusal.said}</span>
           <button

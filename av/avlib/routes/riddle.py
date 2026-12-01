@@ -221,7 +221,7 @@ def _asked(call: dict[str, Any]) -> dict[str, Any]:
     """That call as `acts.file_turn` takes it: the page's id is the request its message waits under.
     What stood before the quote is kept with its thought, to tell its place where the words stand
     twice. What stands after it is for the agent alone, and no part of a thought."""
-    named = {key: call[key] for key in ("call", "text", "quote", "prefix", "lines", "thought") if key in call}
+    named: dict[str, Any] = {key: call[key] for key in ("call", "text", "quote", "prefix", "lines", "thought") if key in call}
     return {"request": call["id"], **named}
 
 

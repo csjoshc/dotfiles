@@ -108,7 +108,9 @@ export function useAlerts(state, dispatch) {
       pending.current.clear();
       for (const up of shown.current.values()) up.notification.close();
       shown.current.clear();
-      was.current = waiting;
+      // The baseline waits for the first snapshot here too, or a grant before it lands would count
+      // the load's waiting tasks as news.
+      if (state.repos.length) was.current = waiting;
       return;
     }
 

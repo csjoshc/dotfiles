@@ -97,14 +97,8 @@ export function BoardView({ state, dispatch, tasks, now }) {
   const selectedTask = selected ? taskOf(state, selected) : null;
 
   return (
-    <div
-      className={`board-canvas${selected ? " selecting" : ""}`}
-      ref={canvas}
-      onKeyDown={(event) => {
-        // Esc removes the selection, as Clear does; the drawer stays open.
-        if (event.key === "Escape" && selected) dispatch(select(null));
-      }}
-    >
+    // Esc clears the selection through useKeys (keys.js), which first leaves a field, a dialog or the drawer.
+    <div className={`board-canvas${selected ? " selecting" : ""}`} ref={canvas}>
       {rows.map((lane) => {
         const entry = entries.get(lane.key);
         // The repo filter's bead of the epic when it has one there, else the first of its uids.
