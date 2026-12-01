@@ -223,6 +223,21 @@ def test_cancel_lists_its_effects_before_confirm(board_at, seeded, posts):
     assert seed.repos[0].tracker.bd.beads[bead]["status"] == "in_progress"
 
 
+def test_cancel_of_a_plan_names_the_tickets_it_closes(board_at, seeded, posts, monkeypatch):
+    seed = seeded()
+    bead = seed.task("working")
+    # The seed holds no plan, so its epic's read is the task's with the tickets a plan's would add
+    # (act.cancel_plan, tests/av/act/plan_start_test.py), markup in a title kept as text.
+    read = act.cancel_plan
+    tickets = [{"id": "p-1.1", "title": "First <b>ticket</b>"}, {"id": "p-1.2", "title": "Second"}]
+    monkeypatch.setattr(act, "cancel_plan", lambda project, b: read(project, b) | {"children": tickets})
+    page, _, _ = _dialog(board_at, bead, "cancel")
+    wait_for(lambda: _in_page(page, "confirm-cancel-go"), "the effects to show")
+    effects = _js(page, "[...document.querySelectorAll('#confirm-cancel-effects li')].map((li) => li.textContent)")
+    assert effects[-1] == "Its live plan tickets are cancelled: p-1.1 (First <b>ticket</b>), p-1.2 (Second)."
+    assert _js(page, "document.querySelector('#confirm-cancel-effects b') === null")
+
+
 def test_confirm_cancel_cancels_once(board_at, seeded, posts):
     seed = seeded()
     bead, worktree = _dirty(seed)

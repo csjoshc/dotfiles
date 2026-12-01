@@ -139,7 +139,7 @@ def test_no_hint_or_title_sends_the_user_to_a_bootstrap_script():
 
 
 def test_linux_host_rows_are_read_only():
-    ids = {"linux-host", "linux-paseo", "linux-rex", "linux-tailscale"}
+    ids = {"linux-deadman", "linux-host", "linux-paseo", "linux-rex", "linux-tailscale", "linux-watchdog"}
     rows = {row["id"]: row for row in manifest()["components"] if row["id"] in ids}
     assert rows.keys() == ids
     for row in rows.values():
