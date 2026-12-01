@@ -127,7 +127,7 @@ The view, the grouping, the filters, the search and the open task are kept in th
 A card shows the state, the id and the title.
 Hovering or focusing it opens its summary: the full id, the state's label, the agent and its last activity, the first lines of the task, and its main action.
 A click, or Enter on a focused card or row, selects the task and opens its drawer.
-The selected task's prerequisites read needs and its dependents read needed by, and the other cards dim.
+The selected task's prerequisites read needs and its dependents read needed by; a task with neither keeps every card lit, and otherwise the other cards dim.
 The drawer sits beside the board and holds the task's head, its actions, a permission card when its agent asks one, the description, the ticket, its fields, the agent's activity, a reply box and the history.
 The action bar has one button per action, the main one filled, and each button's tooltip says what a press will change.
 `?` lists the board's keys: `/` focuses the filter, `n` opens New task, `j` and `k` or the arrow keys step through the tasks in the view's order, Enter opens the selected task, `1`, `2` and `3` switch to Board, List and Graph, and Esc closes the topmost thing — a dialog, then the open drawer, then the selection. `c` stays av's comment key on every page.

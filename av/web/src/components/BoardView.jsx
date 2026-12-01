@@ -264,7 +264,7 @@ export function BoardView({ state, dispatch, tasks, now, foot = null }) {
   return (
     // Esc clears the selection through useKeys (keys.js), which first leaves a field, a dialog or the drawer.
     <div
-      className={`board-canvas${grouped ? "" : " flat"}${relating ? " selecting" : ""}`}
+      className={`board-canvas${grouped ? "" : " flat"}`}
       ref={canvas}
       style={{ "--lane-cols": template }}
     >

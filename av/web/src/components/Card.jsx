@@ -41,7 +41,7 @@ export const Card = memo(function Card({ task, dispatch, tag = "", picked = fals
     dispatch(select(task.uid));
     dispatch(openDrawer(task.uid));
   };
-  const classes = ["card", picked && "selected", (tag || picked) && "related", dimmed && "dim"]
+  const classes = ["card", picked && "selected", dimmed && "dim"]
     .filter(Boolean)
     .join(" ");
   const body = (
