@@ -1,6 +1,7 @@
 {
-  "version": 1,
-  "secret_protection": {
-    "deny_paths": ["~/.config/manicode/credentials.json", "~/.config/secrets", "~/.config/sops", "~/.secrets"]
-  }
+     "version": 1,
+     "secret_protection": {
+       "deny_paths": ["~/.config/manicode/credentials.json", "~/.config/secrets", "~/.config/sops", "~/.secrets"],
+       "allow_paths": ["~/dotfiles/**/repo.key", "~/dotfiles/**/event.key", "~/dotfiles/**/lane.key"]
+     }
 }
