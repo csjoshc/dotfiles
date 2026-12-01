@@ -201,9 +201,11 @@ def run(helper: Any, args: Any) -> str:
     worktree, branch or file, and the bead settle that status runs closes each cancelled bead."""
     check_reason(helper, args.reason)
     facts = helper.gather(args.dag)
+    helper.drive_write_check(facts, worktree=False)
     facts.now = datetime.now(UTC).isoformat(timespec="microseconds")
     plan = plan_cancel(helper, facts, helper.read(facts.dag), args.id, args.reason, args.with_dependents)
     again = helper.gather(args.dag)
+    helper.drive_write_check(again, worktree=False)
     again.now = facts.now
     if plan_cancel(helper, again, helper.read(again.dag), args.id, args.reason, args.with_dependents) != plan:
         raise helper.TodoError("facts changed before cancelling")
