@@ -27,6 +27,8 @@ import {
   openDrawer,
   reducer,
   setFilter,
+  setGraphDone,
+  setGraphFit,
   setGroup,
   setListSort,
   setQuery,
@@ -98,6 +100,8 @@ export function apply(asked, state, dispatch) {
   if ("query" in asked) dispatch(setQuery(asked.query));
   // The List's sort is the store's: an address that names none puts it back to the default.
   dispatch(setListSort(asked.listSort ?? null));
+  dispatch(setGraphDone(asked.graphDone === true));
+  dispatch(setGraphFit(asked.graphFit === true));
   for (const [field, value] of Object.entries(asked.filters ?? {})) dispatch(setFilter(field, value));
   if (!("drawer" in asked)) return;
   const { drawer } = asked;

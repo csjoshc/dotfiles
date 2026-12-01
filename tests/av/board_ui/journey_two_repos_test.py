@@ -456,7 +456,8 @@ def test_facets_and_counts_follow_each_other(board_at, subtests):
         rows = sorted(f"row-{view['short']}" for view in theirs)
         page("click", "#view-switch-list")
         wait_for(lambda: _shown(page, "row", tasks) == rows, "the list to hold the same tasks")
-        nodes = sorted(f"node-{view['short']}" for view in theirs)
+        # The graph hides the done tasks until asked.
+        nodes = sorted(f"node-{view['short']}" for view in theirs if view["column"] != "done")
         page("click", "#view-switch-graph")
         wait_for(lambda: _shown(page, "node", tasks) == nodes, "the graph to hold the same tasks")
         page("click", "#view-switch-board")

@@ -6,9 +6,15 @@
 // on top, lit, and every other node dims; the dimming ends with the drawer, and a selection the
 // filter hides dims nothing. `graph.layout` from state/graph.js says each task's layer and row,
 // and `graph.wide` the roomy columns.
+// The done tasks stay out until "Show done" is pressed (the store's `graphDone`); a task that needs
+// some says how many on its node. A roomy graph draws at full size, so every word reads, its
+// columns top-aligned and the view at its top; one that shows whole at AUTO_SCALE or more is drawn
+// that much smaller instead. "Fit to view" (the store's `graphFit`) draws it as small as it takes, down to
+// MIN_SCALE.
 import { useEffect, useRef, useState } from "react";
-import { layout, ROOMY, wide } from "../state/graph.js";
-import { openDrawer, select } from "../state/store.js";
+import { layout, ROOMY, wide, withoutDone } from "../state/graph.js";
+import { shortId } from "../state/names.js";
+import { openDrawer, select, setGraphDone, setGraphFit } from "../state/store.js";
 import "./GraphView.css";
 
 const NODE_W = 190;
@@ -19,52 +25,76 @@ const LAYER_GAP_Y = 24; // between layers, running down
 const PAD = 18;
 const HEAD_H = 28; // the unlinked tasks' heading, over their rows
 const SECTION_GAP = 32; // between the linked columns and the unlinked rows
+// The smallest scale a graph is fitted at unasked: under it the small type stops reading well.
+const AUTO_SCALE = 0.8;
+// The smallest scale "Fit to view" draws at: an overview, its words read again with the fit off.
+const MIN_SCALE = 0.35;
 
 /**
  * Each node's box and the canvas that holds them, for the size the view has, with the nodes in
- * the order Tab walks them. Rightward is `roomy`'s. Downward: a layer is a band, its nodes centred
- * side by side and never wider than the window gives the whole band.
+ * the order Tab walks them, and the scale they draw at. Rightward is `roomy`'s, at the largest
+ * scale of 1 down to AUTO_SCALE (MIN_SCALE when `fit`) that shows the whole, else at 1 (at
+ * MIN_SCALE when `fit`). Downward: a layer is a band, its nodes centred side by side and never
+ * wider than the window gives the whole band, at full size.
  */
-function places(placed, width, height) {
+function places(placed, width, height, fit) {
   const { nodes, layers, rows } = placed;
   const vertical = width < ROOMY;
+  if (!vertical) {
+    // The unlinked rows rewrap at each width, so the largest scale that fits is searched for.
+    const at = (scale) => ({ ...roomy(placed, width / scale, height / scale), vertical, scale });
+    const fits = ({ whole, scale }) => whole.w + PAD * 2 <= width / scale && whole.h + PAD * 2 <= height / scale;
+    let best = at(1);
+    if (fits(best)) return best;
+    let [low, high] = [fit ? MIN_SCALE : AUTO_SCALE, 1];
+    const floor = at(low);
+    if (!fits(floor)) return fit ? floor : best;
+    best = floor;
+    for (let step = 0; step < 8; step += 1) {
+      const mid = (low + high) / 2;
+      const drawn = at(mid);
+      if (fits(drawn)) [best, low] = [drawn, mid];
+      else high = mid;
+    }
+    return best;
+  }
   const inLayer = new Map();
   for (const node of nodes) {
     const list = inLayer.get(node.layer) ?? [];
     list.push(node);
     inLayer.set(node.layer, list);
   }
+  // A layer the filter emptied leaves no gap: the bands are the layers that hold a node, in order.
+  const bandOf = new Map([...inLayer.keys()].sort((a, b) => a - b).map((layer, at) => [layer, at]));
   const at = new Map();
-  if (vertical) {
-    const room = Math.max(width - PAD * 2, 0);
-    const w = Math.max(64, Math.min(176, (room - NODE_GAP * (rows - 1)) / Math.max(rows, 1)));
-    // The canvas is as wide as the widest band, and every band is centred on it: a wider band than
-    // the window puts its nodes at no negative offset, so a scroll reaches each.
-    const widest = Math.max(
-      0,
-      ...[...inLayer.values()].map((list) => list.length * (w + NODE_GAP) - NODE_GAP),
-    );
-    const canvas = {
-      width: Math.max(width, PAD * 2 + widest),
-      height: PAD * 2 + layers * NODE_H + Math.max(0, layers - 1) * LAYER_GAP_Y,
-    };
-    for (const node of nodes) {
-      const count = inLayer.get(node.layer).length;
-      const band = count * (w + NODE_GAP) - NODE_GAP;
-      at.set(node.task.uid, {
-        x: (canvas.width - band) / 2 + node.row * (w + NODE_GAP),
-        y: PAD + node.layer * (NODE_H + LAYER_GAP_Y),
-        w,
-      });
-    }
-    return { at, canvas, vertical, head: null, ordered: nodes };
+  const room = Math.max(width - PAD * 2, 0);
+  const w = Math.max(64, Math.min(176, (room - NODE_GAP * (rows - 1)) / Math.max(rows, 1)));
+  // The canvas is as wide as the widest band, and every band is centred on it: a wider band than
+  // the window puts its nodes at no negative offset, so a scroll reaches each.
+  const widest = Math.max(
+    0,
+    ...[...inLayer.values()].map((list) => list.length * (w + NODE_GAP) - NODE_GAP),
+  );
+  const canvas = {
+    width: Math.max(width, PAD * 2 + widest),
+    height: PAD * 2 + layers * NODE_H + Math.max(0, layers - 1) * LAYER_GAP_Y,
+  };
+  for (const node of nodes) {
+    const count = inLayer.get(node.layer).length;
+    const band = count * (w + NODE_GAP) - NODE_GAP;
+    at.set(node.task.uid, {
+      x: (canvas.width - band) / 2 + node.row * (w + NODE_GAP),
+      y: PAD + bandOf.get(node.layer) * (NODE_H + LAYER_GAP_Y),
+      w,
+    });
   }
-  return { ...roomy(placed, width, height), vertical };
+  return { at, canvas, vertical, head: null, ordered: nodes, scale: 1 };
 }
 
 /**
- * Rightward: the linked tasks in columns, a column's nodes centred on the tallest, and under them
- * the unlinked tasks in rows as wide as the window holds, under a heading. The whole is centred
+ * Rightward: the linked tasks in columns, a column's nodes centred on the tallest while the whole
+ * fits the view's height and top-aligned when it does not (centred, a short first column would
+ * open mid-canvas with the taller ones cut off above it), and under them the unlinked tasks in rows as wide as the window holds, under a heading. The whole is centred
  * in the view when it is smaller, and starts at the padding when it is larger, so a scroll reaches
  * every node.
  */
@@ -92,10 +122,11 @@ function roomy(placed, width, height) {
   };
   const left = (canvas.width - whole.w) / 2;
   const top = (canvas.height - whole.h) / 2;
+  const centred = PAD * 2 + whole.h <= height;
   const at = new Map();
   columns.forEach((list, column) => {
     const x = left + (whole.w - linked.w) / 2 + column * pitch;
-    const y0 = top + (linked.h - (list.length * (NODE_H + NODE_GAP) - NODE_GAP)) / 2;
+    const y0 = top + (centred ? (linked.h - (list.length * (NODE_H + NODE_GAP) - NODE_GAP)) / 2 : 0);
     list.forEach((node, row) => at.set(node.task.uid, { x, y: y0 + row * (NODE_H + NODE_GAP), w: NODE_W }));
   });
   const gx = left + (whole.w - grid.w) / 2;
@@ -108,7 +139,7 @@ function roomy(placed, width, height) {
       w: NODE_W,
     });
   });
-  return { at, canvas, head, ordered: [...columns.flat(), ...loose] };
+  return { at, canvas, head, whole, ordered: [...columns.flat(), ...loose] };
 }
 
 /** The edge between two boxes, as a cubic that leaves the head's side and lands on the tail's. */
@@ -129,7 +160,7 @@ function bend(a, b, vertical) {
   return `M${x1},${y1} C${mx},${y1} ${mx},${y2} ${x2},${y2}`;
 }
 
-export function GraphView({ state, dispatch, tasks }) {
+export function GraphView({ state, dispatch, tasks: all }) {
   const box = useRef(null);
   const [size, setSize] = useState({ width: 0, height: 0 });
   useEffect(() => {
@@ -143,8 +174,23 @@ export function GraphView({ state, dispatch, tasks }) {
   }, []);
 
   const selected = state.selected;
+  const done = all.filter((task) => task.column === "done").length;
+  const { tasks, folded } = state.graphDone ? { tasks: all, folded: new Map() } : withoutDone(all);
+  const several = new Set(tasks.map((task) => task.repo)).size > 1;
   const placed = layout(tasks);
-  const { at, canvas, vertical, head, ordered } = places(placed, size.width, size.height);
+  const fit = state.graphFit;
+  const { at, canvas, vertical, head, ordered, scale } = places(placed, size.width, size.height, fit);
+  // On entry, and when the switches change what draws, the view scrolls to its top and across to
+  // the first node Tab reaches: the top of the first column.
+  const first = useRef(null);
+  first.current = ordered.length ? at.get(ordered[0].task.uid) : null;
+  const drawn = size.width > 0;
+  useEffect(() => {
+    const where = first.current;
+    if (!drawn || !where || vertical) return;
+    box.current?.scrollTo((where.x - PAD) * scale, 0);
+    // Not on every draw: a live update or a resize leaves the scroll where the owner put it.
+  }, [drawn, state.graphDone, fit]);
   // The spotlight is the drawer's task while it shows: a selection the filter hides, or one whose
   // drawer has closed, lights and dims nothing.
   const spot = state.drawer && at.has(state.drawer.uid) ? state.drawer.uid : null;
@@ -180,75 +226,121 @@ export function GraphView({ state, dispatch, tasks }) {
     const parts = [];
     if (on.length) parts.push(`waits on ${on.join(", ")}`);
     if (by.length) parts.push(`${by.join(", ")} ${by.length > 1 ? "wait" : "waits"} on it`);
+    const hidden = folded.get(uid);
+    if (hidden) parts.push(`${hidden} done ${hidden > 1 ? "prerequisites" : "prerequisite"} hidden`);
     return parts.join("; ");
   };
 
   return (
-    <div className="graph-view" ref={box}>
-      {!tasks.length && (
-        <p id="graph-no-match" className="board-state">
-          No task matches the filter.
-        </p>
-      )}
-      <div className="graph-canvas" style={{ width: canvas.width, height: canvas.height }}>
-        <svg
-          id="graph-svg"
-          className="graph-edges"
-          viewBox={`0 0 ${canvas.width} ${canvas.height}`}
-          width={canvas.width}
-          height={canvas.height}
-          aria-hidden="true"
-        >
-          <defs>
-            {/* A marker takes no colour from the edge it ends, so the lit edges have their own. */}
-            {["graph-arrow", "graph-arrow-on"].map((id) => (
-              <marker key={id} id={id} markerWidth="8" markerHeight="8" markerUnits="userSpaceOnUse" refX="7" refY="4" orient="auto">
-                <path d="M1 1L7 4L1 7" />
-              </marker>
-            ))}
-          </defs>
-          {edges.map((edge) => (
-            <path
-              key={`${edge.from}->${edge.to}`}
-              id={`edge-${shorts.get(edge.from)}-${shorts.get(edge.to)}`}
-              className={edge.on ? "graph-edge edge-on" : "graph-edge"}
-              d={bend(at.get(edge.from), at.get(edge.to), vertical)}
-              markerEnd={edge.on ? "url(#graph-arrow-on)" : "url(#graph-arrow)"}
+    <div className="graph-wrap">
+      <div className="graph-bar">
+        {done > 0 && (
+          <label className="graph-tool">
+            <input
+              type="checkbox"
+              id="graph-done"
+              checked={state.graphDone}
+              onChange={(event) => dispatch(setGraphDone(event.target.checked))}
             />
-          ))}
-        </svg>
-        {head && (
-          <p id="graph-loose-head" className="graph-loose-head" style={{ left: head.x, top: head.y }}>
-            Not linked to another task
+            Show done ({done})
+          </label>
+        )}
+        {!vertical && (
+          <label className="graph-tool" title="Draw the graph smaller until all of it shows">
+            <input
+              type="checkbox"
+              id="graph-fit"
+              checked={fit}
+              onChange={(event) => dispatch(setGraphFit(event.target.checked))}
+            />
+            Fit to view
+          </label>
+        )}
+      </div>
+      <div className="graph-view" ref={box}>
+        {!all.length && (
+          <p id="graph-no-match" className="board-state">
+            No task matches the filter.
           </p>
         )}
-        {ordered.map((node) => {
-          const where = at.get(node.task.uid);
-          const said = tell(node.task.uid);
-          return (
-            <button
-              key={node.task.uid}
-              type="button"
-              id={`node-${node.task.short}`}
-              className={spot && spot !== node.task.uid ? "graph-node graph-dim" : "graph-node"}
-              data-state={node.task.state}
-              aria-pressed={selected === node.task.uid}
-              aria-describedby={said ? `waits-${node.task.short}` : undefined}
-              style={{ left: where.x, top: where.y, width: where.w, height: NODE_H }}
-              onClick={open(node.task.uid)}
-              onFocus={shown}
+        {all.length > 0 && !tasks.length && (
+          <p id="graph-all-done" className="board-state">
+            Every task here is done: Show done draws them.
+          </p>
+        )}
+        <div className="graph-canvas" style={{ width: canvas.width * scale, height: canvas.height * scale }}>
+          <div
+            className="graph-plane"
+            style={{ width: canvas.width, height: canvas.height, transform: scale < 1 ? `scale(${scale})` : undefined }}
+          >
+            <svg
+              id="graph-svg"
+              className="graph-edges"
+              viewBox={`0 0 ${canvas.width} ${canvas.height}`}
+              width={canvas.width}
+              height={canvas.height}
+              aria-hidden="true"
             >
-              <code className="graph-id">{node.task.id}</code>
-              <span className="graph-title">{node.task.title}</span>
-              <span className="graph-state">{node.task.label}</span>
-              {said && (
-                <span id={`waits-${node.task.short}`} className="graph-waits" hidden>
-                  {said}
-                </span>
-              )}
-            </button>
-          );
-        })}
+              <defs>
+                {/* A marker takes no colour from the edge it ends, so the lit edges have their own. */}
+                {["graph-arrow", "graph-arrow-on"].map((id) => (
+                  <marker key={id} id={id} markerWidth="8" markerHeight="8" markerUnits="userSpaceOnUse" refX="7" refY="4" orient="auto">
+                    <path d="M1 1L7 4L1 7" />
+                  </marker>
+                ))}
+              </defs>
+              {edges.map((edge) => (
+                <path
+                  key={`${edge.from}->${edge.to}`}
+                  id={`edge-${shorts.get(edge.from)}-${shorts.get(edge.to)}`}
+                  className={edge.on ? "graph-edge edge-on" : "graph-edge"}
+                  d={bend(at.get(edge.from), at.get(edge.to), vertical)}
+                  markerEnd={edge.on ? "url(#graph-arrow-on)" : "url(#graph-arrow)"}
+                />
+              ))}
+            </svg>
+            {head && (
+              <p id="graph-loose-head" className="graph-loose-head" style={{ left: head.x, top: head.y }}>
+                Not linked to another task
+              </p>
+            )}
+            {ordered.map((node) => {
+              const where = at.get(node.task.uid);
+              const said = tell(node.task.uid);
+              return (
+                <button
+                  key={node.task.uid}
+                  type="button"
+                  id={`node-${node.task.short}`}
+                  className={spot && spot !== node.task.uid ? "graph-node graph-dim" : "graph-node"}
+                  data-state={node.task.state}
+                  aria-pressed={selected === node.task.uid}
+                  aria-describedby={said ? `waits-${node.task.short}` : undefined}
+                  style={{ left: where.x, top: where.y, width: where.w, height: NODE_H }}
+                  title={node.task.title}
+                  onClick={open(node.task.uid)}
+                  onFocus={shown}
+                >
+                  <span className="graph-line">
+                    <code className="graph-id">{shortId(node.task, several)}</code>
+                    {folded.has(node.task.uid) && (
+                      <span className="graph-folded" aria-hidden="true">
+                        +{folded.get(node.task.uid)} done
+                      </span>
+                    )}
+                  </span>
+                  <span className="graph-title">{node.task.title}</span>
+                  <span className="graph-state">{node.task.label}</span>
+                  {said && (
+                    <span id={`waits-${node.task.short}`} className="graph-waits" hidden>
+                      {said}
+                    </span>
+                  )}
+                </button>
+              );
+            })}
+          </div>
+        </div>
       </div>
     </div>
   );

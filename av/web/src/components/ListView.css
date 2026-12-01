@@ -3,9 +3,33 @@
 .list-view {
   height: 100%;
 }
+/* Fixed, so no cell widens the table past the view: each column but the title's has its width, the
+   title takes the rest, and a cell's text that does not fit is cut with an ellipsis. The id's
+   column holds the longest id shown (`--list-id` characters of the small monospace type), the
+   state's its widest pill (`--list-state`, measured by ListView). The
+   columns go by class: the Repo column goes while one repo is shown. */
 #list-table {
   width: 100%;
+  table-layout: fixed;
   border-collapse: collapse;
+}
+#list-table .list-head-state {
+  width: var(--list-state, 10rem); /* the content box: the cell adds its padding */
+}
+#list-table .list-head-id {
+  width: calc(var(--list-id, 8) * 0.62em + 2 * var(--space-2));
+}
+#list-table .list-head-repo {
+  width: 6rem;
+}
+#list-table .list-head-epic {
+  width: 9rem;
+}
+#list-table .list-head-agent {
+  width: 5.5rem;
+}
+#list-table .list-head-activity {
+  width: 7rem;
 }
 #list-table th {
   position: sticky;
@@ -20,8 +44,10 @@
   white-space: nowrap;
 }
 #list-table td {
+  overflow: hidden;
   padding: var(--space-1) var(--space-2);
   border-bottom: 1px solid var(--line);
+  text-overflow: ellipsis;
   white-space: nowrap;
 }
 /* A header is a button that sorts by its column: the header's own look, the arrow after the name
@@ -69,17 +95,19 @@
   font-family: ui-monospace, monospace;
   font-size: var(--type-small);
 }
-.list-title {
-  white-space: normal;
-}
 /* The state mark: a pill in the state's colour, the same map the drawer's chip reads. */
 .list-mark {
   display: inline-block;
   padding: 0 var(--space-2);
   border: 1px solid var(--st, var(--line-strong));
   border-radius: var(--radius-pill);
+  box-sizing: border-box;
+  max-width: 100%;
+  overflow: hidden;
   color: var(--st, var(--fg));
   font-size: var(--type-small);
+  text-overflow: ellipsis;
+  vertical-align: middle;
   white-space: nowrap;
 }
 .list-mark[data-state="ready"] { --st: var(--st-ready); }
@@ -102,20 +130,12 @@
 /* A phone's width: the row's first three cells — state, id and the wrapping title — are the row;
    the repo, epic, agent and stamp cells wait for a window that can show them. */
 @media (max-width: 37.5rem) {
-  /* Fixed, so the title's cell takes what the state and id leave, and a long word or id cuts
-     rather than widening the table past the window. */
-  #list-table {
-    table-layout: fixed;
-  }
-  #list-table th:nth-child(1) {
+  /* The title's cell takes what the state and id leave. */
+  #list-table .list-head-state {
     width: 7rem;
   }
-  #list-table th:nth-child(2) {
+  #list-table .list-head-id {
     width: 8rem;
-  }
-  #list-table td {
-    overflow: hidden;
-    text-overflow: ellipsis;
   }
   #list-table :is(th, td):nth-child(n + 4) {
     display: none;

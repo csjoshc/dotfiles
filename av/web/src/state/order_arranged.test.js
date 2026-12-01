@@ -22,10 +22,10 @@ describe("the List's order", () => {
     task("p2", "d", { title: "date", updated: "2026-11-02T00:00:00Z" }),
   ];
 
-  it("runs by column, then newest first, with no sort and with the default", () => {
-    expect(list(tasks)).toEqual(["b", "d", "c", "a"]);
-    expect(list(tasks, LIST_SORT)).toEqual(["b", "d", "c", "a"]);
-    expect(list(tasks, { by: "state", way: "descending" })).toEqual(["a", "c", "d", "b"]);
+  it("runs by workflow, then newest first, with no sort and with the default", () => {
+    expect(list(tasks)).toEqual(["c", "b", "d", "a"]);
+    expect(list(tasks, LIST_SORT)).toEqual(["c", "b", "d", "a"]);
+    expect(list(tasks, { by: "state", way: "descending" })).toEqual(["a", "d", "b", "c"]);
   });
 
   it("sorts by a column's value either way, case aside", () => {
@@ -33,8 +33,8 @@ describe("the List's order", () => {
     expect(list(tasks, { by: "title", way: "descending" })).toEqual(["d", "c", "b", "a"]);
   });
 
-  it("sorts a repo by its name and keeps board order between equals", () => {
-    expect(list(tasks, { by: "repo", way: "ascending" })).toEqual(["d", "a", "b", "c"]);
+  it("sorts a repo by its name and keeps the default order between equals", () => {
+    expect(list(tasks, { by: "repo", way: "ascending" })).toEqual(["d", "a", "c", "b"]);
   });
 
   it("puts an empty value last whichever the way", () => {

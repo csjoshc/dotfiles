@@ -1,7 +1,7 @@
 // What the board's views show, computed from the store's plain data. It changes no input and
 // takes the time as `now` (epoch milliseconds), so tests fix it.
 import { columnsOf, doneWindow } from "../rules.js";
-import { layout, ROOMY, wide } from "./graph.js";
+import { layout, ROOMY, wide, withoutDone } from "./graph.js";
 
 /** The epic and agent filters' value for a task with none, and the key of the lane of such tasks. */
 export const NONE = "none";
@@ -162,7 +162,7 @@ export function needsYou(tasks) {
  * names)`, "" for none; state's is the board's column order) and the way a first press sorts.
  */
 export const LIST_SORTS = {
-  state: { value: null, first: "ascending" },
+  state: { value: null, first: "ascending" }, // by WORKFLOW
   id: { value: (task) => task.id, first: "ascending" },
   title: { value: (task) => task.title, first: "ascending" },
   repo: { value: (task, names) => names.repos.get(task.repo) ?? task.repo, first: "ascending" },
@@ -170,8 +170,19 @@ export const LIST_SORTS = {
   agent: { value: (task) => task.agent?.label ?? "", first: "ascending" },
   activity: { value: (task) => Date.parse(task.updated || "") || 0, first: "descending" },
 };
-/** The List's sort on a fresh page: by state, in the board's column order. */
+/** The List's sort on a fresh page: by state, in the order of the work (`WORKFLOW`). */
 export const LIST_SORT = { by: "state", way: "ascending" };
+
+/**
+ * The List's order by state: what waits on the owner, then what runs, what is in review, what is
+ * ready to start, what waits on another task, and what is finished.
+ */
+const WORKFLOW = ["needs_you", "working", "in_review", "ready", "waiting", "done"];
+const workflow = (task) => {
+  if (waitsOnOwner(task)) return 0;
+  if (task.column === "todo") return WORKFLOW.indexOf(task.state === "ready" ? "ready" : "waiting");
+  return WORKFLOW.indexOf(task.column);
+};
 
 const compare = (a, b) =>
   typeof a === "number" ? a - b : String(a).localeCompare(String(b), undefined, { numeric: true, sensitivity: "base" });
@@ -197,29 +208,35 @@ function sortRows(rows, sort, names) {
 
 /**
  * What `order` needs of the page beyond the tasks: the List's sort and the repos' names from the
- * store, and the width the Graph has (0 when it is not drawn), which says whether it is roomy.
+ * store, the width the Graph has (0 when it is not drawn), which says whether it is roomy, and
+ * whether the Graph hides its finished tasks.
  */
-export const arranged = (state, graphWidth = 0) => ({ sort: state.listSort, repos: state.repos, graphWidth });
+export const arranged = (state, graphWidth = 0) => ({
+  sort: state.listSort,
+  repos: state.repos,
+  graphWidth,
+  hideDone: !state.graphDone,
+});
 
 /**
  * The uids of the tasks given, in the order a view shows them, for the keys that step through tasks.
  * The board runs down each column, lane by lane when `group` is "epic"; the list runs by the sort
- * its header holds (`on.sort`; by column, then by the last change, newest first, by default); the
+ * its header holds (`on.sort`; by WORKFLOW, then by the last change, newest first, by default); the
  * graph runs as Tab walks it: in a roomy one (`on.graphWidth` at least ROOMY) the linked columns,
- * then the unlinked rows, and in a narrow one layer by layer.
+ * then the unlinked rows, and in a narrow one layer by layer, without the done tasks when
+ * `on.hideDone`.
  */
 export function order(view, group, tasks, epics, now, rules, on = {}) {
   let shown;
   if (view === "list") {
-    const rank = (task) => columnsOf(rules).indexOf(task.column);
-    const byColumn = [...tasks].sort((a, b) => rank(a) - rank(b) || Date.parse(b.updated) - Date.parse(a.updated));
+    const byColumn = [...tasks].sort((a, b) => workflow(a) - workflow(b) || Date.parse(b.updated) - Date.parse(a.updated));
     const names = {
       repos: new Map((on.repos ?? []).map(({ key, name }) => [key, name])),
       epics: new Map(epics.map(({ key, title }) => [key, title])),
     };
     shown = sortRows(byColumn, on.sort ?? LIST_SORT, names);
   } else if (view === "graph") {
-    const placed = layout(tasks);
+    const placed = layout(on.hideDone ? withoutDone(tasks).tasks : tasks);
     const nodes = (on.graphWidth ?? 0) >= ROOMY ? wide(placed) : null;
     shown = (nodes ? [...nodes.columns.flat(), ...nodes.loose] : placed.nodes).map((node) => node.task);
   } else {
