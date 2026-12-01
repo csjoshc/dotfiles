@@ -25,7 +25,6 @@ from __future__ import annotations
 import base64
 import hashlib
 import json
-import os
 import secrets
 import threading
 import time
@@ -34,7 +33,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
-from avlib import core
+from avlib import atomic, core
 
 RP_ID = "localhost"
 TTL = 120.0  # seconds a challenge stays good
@@ -214,12 +213,7 @@ def _credentials() -> dict[str, dict]:
 
 def _save(credentials: dict[str, dict]) -> None:
     """Write the store whole, readable by the owner alone, and in place only once written."""
-    path = store_path()
-    part = path.with_name(f".{path.name}.{os.getpid()}")
-    with os.fdopen(os.open(part, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600), "w") as out:
-        json.dump({"credentials": credentials}, out, indent=1)
-    os.chmod(part, 0o600)
-    part.replace(path)
+    atomic.write(store_path(), json.dumps({"credentials": credentials}, indent=1), 0o600)
 
 
 def registered() -> bool:
