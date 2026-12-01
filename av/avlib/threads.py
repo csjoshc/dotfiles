@@ -10,10 +10,14 @@ is only ever lost by a crash between socket write and journal append — never r
 
 from __future__ import annotations
 
+import contextlib
 import json
 import os
 import secrets
+import threading
 import time
+import weakref
+from collections.abc import Iterator
 from dataclasses import dataclass, field
 from hashlib import sha256
 from pathlib import Path
@@ -58,6 +62,31 @@ def _now() -> str:
 
 def journal_path(subject: str) -> Path:
     return core.state_dir() / "threads" / (sha256(subject.encode()).hexdigest() + ".jsonl")
+
+
+class _PathLock:
+    """Weakrefable wrapper around a Lock so idle journal paths do not accumulate in _PATH_LOCKS."""
+
+    __slots__ = ("lock", "__weakref__")
+
+    def __init__(self) -> None:
+        self.lock = threading.Lock()
+
+
+_LOCKS_GUARD = threading.Lock()
+_PATH_LOCKS: weakref.WeakValueDictionary[Path, _PathLock] = weakref.WeakValueDictionary()
+
+
+@contextlib.contextmanager
+def _path_lock(path: Path) -> Iterator[None]:
+    """Serialize intra-process appends to the same journal file (e.g. respond vs interrupt_working)."""
+    with _LOCKS_GUARD:
+        holder = _PATH_LOCKS.get(path)
+        if holder is None:
+            holder = _PathLock()
+            _PATH_LOCKS[path] = holder
+    with holder.lock:
+        yield
 
 
 class Thread:
@@ -113,13 +142,14 @@ class Thread:
                     self.requests[rid].phases.append({"phase": "interrupted", "text": None, "at": ev["at"]})
 
     def _append(self, ev: dict[str, Any]) -> None:
-        self.path.parent.mkdir(parents=True, exist_ok=True)
-        with self.path.open("ab+") as f:
-            # A write cut short left no newline: start a new line, or this event joins the torn one.
-            f.seek(max(f.seek(0, os.SEEK_END) - 1, 0))
-            torn = f.read(1) not in (b"", b"\n")
-            f.write(b"\n" * torn + json.dumps(ev).encode() + b"\n")
-        self._apply(ev)
+        with _path_lock(self.path):
+            self.path.parent.mkdir(parents=True, exist_ok=True)
+            with self.path.open("ab+") as f:
+                # A write cut short left no newline: start a new line, or this event joins the torn one.
+                f.seek(max(f.seek(0, os.SEEK_END) - 1, 0))
+                torn = f.read(1) not in (b"", b"\n")
+                f.write(b"\n" * torn + json.dumps(ev).encode() + b"\n")
+            self._apply(ev)
 
     def add_request(
         self,
