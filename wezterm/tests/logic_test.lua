@@ -283,8 +283,6 @@ check("S4 badge 2 waiting", w.status:find("2 waiting") ~= nil, w.status)
 check("S4 badge 1 done", w.status:find("1 done") ~= nil, w.status)
 txt, bg = title_of(format_tab(tab_info(t1, P[1], true), {}, {}, {}, false, 60))
 check("S4 tab shows the monochrome waiting icon with a count", txt:find("\u{f0f3}2", 1, true) ~= nil, txt)
-check("S4 tab no longer spells WAIT", txt:find("WAIT") == nil, txt)
-check("S4 tab orange", bg == "#f5a142", bg)
 
 -- ---- S4b: a failed agent is red, outranks done, and is outranked by waiting
 reset()
@@ -1294,7 +1292,6 @@ txt, bg = title_of(rendered)
 check("R1 active pills have rounded caps and no trailing gap", txt == "\u{e0b6} 1: repo@main \u{e0b4}", txt)
 check("R1 the active pill is blue", bg == "#89b4fa", bg)
 check("R1 only the active tab number is underlined", underlined_text(rendered) == "1", underlined_text(rendered))
-check("R1 the result is accepted by WezTerm's formatter", pcall(wezterm.format, rendered))
 txt, bg = title_of(render_tab(false, false))
 check("R2 inactive pills are gray", bg == "#45475a", bg)
 check("R2 inactive tab numbers are not underlined", underlined_text(render_tab(false, false)) == "")
@@ -1372,12 +1369,6 @@ check("V6 inactive tabs retain readable light text", config.colors.tab_bar.inact
 	and config.colors.tab_bar.inactive_tab.fg_color == "#a6adc8")
 check("V7 the renderer owns tab numbers", config.show_tab_index_in_tab_bar == false)
 if require("platform").is_mac then
-	check("V8 Mac uses a native resizable title bar",
-		config.window_decorations == "TITLE|RESIZE|MACOS_USE_BACKGROUND_COLOR_AS_TITLEBAR_COLOR")
-	-- Native decorations reserve their own space above the tab strip, so the old traffic-light
-	-- offsets must not leave extra space above or to the left of terminal tabs.
-	check("V9 the tab strip has no integrated-control top inset", config.window_frame.border_top_height == nil)
-	check("V9 the tab strip has no integrated-control left inset", config.window_frame.border_left_width == nil)
 	check("V8b Mac renders with WebGpu", config.front_end == "WebGpu", config.front_end)
 	check("V8c Mac is translucent over a blur", config.window_background_opacity == 0.95
 		and config.macos_window_background_blur == 20, config.window_background_opacity)

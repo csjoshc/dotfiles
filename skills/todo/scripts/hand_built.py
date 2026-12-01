@@ -7,6 +7,7 @@ each state and requires the rules to conclude the same from what the observers r
 Imported by the tests beside it, which put this directory on sys.path first.
 """
 
+from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -191,6 +192,17 @@ def write_seen(name: str, root: Path) -> Any:
     healthy = {"caller": "", "ignored": frozenset({".agent-local", ".worktrees"}), "baseline_exit": "0\n"}
     fields = {**healthy, **WRITE_STATES[name]}
     return todo.WriteSeen(**{**fields, "caller": root / fields["caller"]})
+
+
+def write_states(monkeypatch: Any, root: Path) -> Callable[[str], None]:
+    """Answer todo.observe_write with the healthy WRITE_STATES entry, for a verb run on the hand-built
+    drive; the function returned answers with another entry by name."""
+
+    def use(name: str) -> None:
+        monkeypatch.setattr(todo, "observe_write", lambda facts: write_seen(name, root))
+
+    use("healthy")
+    return use
 
 
 # What a feature's tests/scope.py prints for ticket A's Files, as (stdout, stderr): three tests it selects,

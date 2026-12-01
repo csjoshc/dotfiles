@@ -560,6 +560,48 @@ Both frontends now show the same Pi tmux panes and processes.
 Use tmux's Ctrl+B, D to detach. Reopen either client and confirm the job and scrollback are still present.
 The Rex socket returns after reboot; live tmux and Rex jobs require a fresh start after a host restart.
 
+## Pi incident logging
+
+Opt in on the Pi to keep kernel and service logs across reboots and record changes to links, addresses, and routes.
+From the checkout, install the journal settings, network monitor, and optional Freebuff launcher.
+
+```sh
+sudo install -D -m 0644 config/systemd/journald.conf.d/60-pi-incident.conf /etc/systemd/journald.conf.d/60-pi-incident.conf
+sudo install -D -m 0644 config/systemd/system/pi-network-events.service /etc/systemd/system/pi-network-events.service
+sudo systemctl daemon-reload
+sudo systemctl restart systemd-journald
+sudo journalctl --flush
+sudo systemctl enable --now pi-network-events.service
+mkdir -p "$HOME/.local/bin"
+ln -sf "$PWD/bin/freebuff-observed" "$HOME/.local/bin/freebuff-observed"
+```
+
+The journal rotates files at 64 MiB or one day, uses a 768 MiB budget, aims to leave 2 GiB free, and syncs every 30 seconds.
+Retention is size-based because the Pi 400 can start with a stale clock.
+On a live system, `sudo journalctl --sync` writes pending entries to disk.
+A hard power cut can still lose recent entries, and measuring remote reachability requires a second tailnet device.
+
+Run `freebuff-observed` for a controlled Freebuff launch.
+It records the session's systemd scope and exit status without logging arguments or terminal output.
+The scope has a 384 MiB soft threshold and a 512 MiB hard memory limit.
+Existing launchers continue to use plain `freebuff` until explicitly configured to use the wrapper.
+
+```sh
+journalctl --list-boots
+journalctl -b -o short-monotonic -u pi-network-events.service -u tailscaled -u chrony
+journalctl -b -k -g 'oom-kill|Out of memory'
+journalctl --user -b -u paseo.service
+journalctl -b -t freebuff-launch
+journalctl --disk-usage
+```
+
+Use `-b -1` for the previous boot.
+The network log contains local addresses and routes, so redact it before sharing.
+To remove the configuration, disable and stop `pi-network-events.service`, remove its unit and the journal drop-in and launcher installed above, reload systemd, and restart journald.
+Existing journal files remain subject to the journal's active retention settings.
+Without the drop-in, journald's default `Storage=auto` keeps writing to `/var/log/journal` while that directory exists, under the default budget (10% of the file system, at most 4 GiB).
+To go back to logging in memory only, run `sudo journalctl --relinquish-var`, then `sudo rm -r /var/log/journal` (which deletes the saved logs), and restart journald.
+
 ## Rebuild after a disk failure
 
 The Pi has no backup, so recovery from a failed boot disk is a rebuild from a blank disk.

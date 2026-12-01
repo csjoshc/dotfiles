@@ -20,7 +20,6 @@ import re
 import secrets
 import shlex
 import sys
-import tempfile
 import time
 import unicodedata
 import urllib.parse
@@ -28,7 +27,7 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
 
-from avlib import acp
+from avlib import acp, atomic
 
 LIB = Path(__file__).resolve().parents[2] / "lib"  # the repo's shared code, beside av/
 NAME_CACHE = 60.0  # seconds the Tailscale name is kept: asking for it starts a process
@@ -109,10 +108,8 @@ def machine_id() -> str:
     path = Path.home() / ".config" / "av" / "machine-id"
     if not _kept(path):
         path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
-        fd, part = tempfile.mkstemp(dir=path.parent, prefix=f".{path.name}.")  # the owner's alone, as the id is
+        part = atomic.staged(path, secrets.token_hex(16) + "\n")  # the owner's alone, as the id is
         try:
-            with os.fdopen(fd, "w") as out:
-                out.write(secrets.token_hex(16) + "\n")
             # A link, not a rename: when the server and the helper both make the first id, the second finds
             # the name taken and reads the first one's.
             os.link(part, path)
@@ -120,7 +117,7 @@ def machine_id() -> str:
             if not _kept(path):
                 os.replace(part, path)  # the file there holds no id
         finally:
-            Path(part).unlink(missing_ok=True)
+            atomic.drop(part)
     return _kept(path)
 
 

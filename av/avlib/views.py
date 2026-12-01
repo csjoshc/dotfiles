@@ -155,7 +155,7 @@ def _task_line(i: dict, data: dict, name: str, agent: dict | None) -> str:
     if text := line(agent):
         return text
     if name == "waiting" and (needs := data["blocked"].get(i["id"])):
-        return "Waiting on " + ", ".join(n.removeprefix(data["prefix"]) for n in needs)
+        return state.waiting_on(i, needs)
     return ""
 
 
