@@ -1,49 +1,26 @@
 // The List view: every task the filter leaves, as a row of a virtualised table — the state mark
-// and label, id, title, repo, epic, agent and the last change. Rows run by state in the board's
-// column order, then by that stamp, newest first, the same order the drawer's arrows step in. A
-// press on a column's header sorts the rows by that column, a second press the other way; the
-// header says which with an arrow and aria-sort. A click on a row selects it and opens its
-// drawer, as a click on a card does, and Enter on a focused row does the same.
-import { useState } from "react";
+// and label, id, title, repo, epic, agent and the last change. By default rows run by state in the
+// board's column order, then by that stamp, newest first. A press on a column's header sorts the
+// rows by that column, a second press the other way; the header says which with an arrow and
+// aria-sort. The sort is the store's (`listSort`, kept in the address), and the drawer's arrows
+// step in the same order. A click on a row selects it and opens its drawer, as a click on a card
+// does, and Enter on a focused row does the same.
 import { TableVirtuoso } from "react-virtuoso";
-import { order } from "../state/selectors.js";
-import { openDrawer, select } from "../state/store.js";
+import { arranged, LIST_SORT, LIST_SORTS, order } from "../state/selectors.js";
+import { openDrawer, select, setListSort } from "../state/store.js";
 import "./ListView.css";
 
-// The header row's cells, in the columns' order: each one's name, the value its rows sort by
-// (`value(task, names)`, "" for none), and the way its first press sorts. State sorts by the
-// rows' board order, which `order` already gives them.
+// The header row's cells, in the columns' order: each one's name and the sort it presses
+// (selectors.LIST_SORTS).
 const HEADS = [
-  { name: "State", value: null, first: "ascending" },
-  { name: "Id", value: (task) => task.id, first: "ascending" },
-  { name: "Title", value: (task) => task.title, first: "ascending" },
-  { name: "Repo", value: (task, names) => names.repos.get(task.repo) ?? task.repo, first: "ascending" },
-  { name: "Epic", value: (task, names) => (task.epic && names.epics.get(task.epic)) || "", first: "ascending" },
-  { name: "Agent", value: (task) => task.agent?.label ?? "", first: "ascending" },
-  { name: "Last activity", value: (task) => Date.parse(task.updated || "") || 0, first: "descending" },
+  { name: "State", by: "state" },
+  { name: "Id", by: "id" },
+  { name: "Title", by: "title" },
+  { name: "Repo", by: "repo" },
+  { name: "Epic", by: "epic" },
+  { name: "Agent", by: "agent" },
+  { name: "Last activity", by: "activity" },
 ];
-const BY_DEFAULT = { name: "State", way: "ascending" };
-
-const compare = (a, b) =>
-  typeof a === "number" ? a - b : String(a).localeCompare(String(b), undefined, { numeric: true, sensitivity: "base" });
-
-/**
- * The rows in the order the header asks: board order when it is by state, else by the column's
- * value, an empty one last whichever the way, and board order between equal values.
- */
-function sorted(rows, by, names) {
-  const head = HEADS.find((one) => one.name === by.name);
-  const flip = by.way === "descending" ? -1 : 1;
-  if (!head?.value) return flip === 1 ? rows : [...rows].reverse();
-  const at = new Map(rows.map((task, index) => [task.uid, index]));
-  const of = new Map(rows.map((task) => [task.uid, head.value(task, names)]));
-  return [...rows].sort((a, b) => {
-    const va = of.get(a.uid);
-    const vb = of.get(b.uid);
-    if ((va === "") !== (vb === "")) return va === "" ? 1 : -1;
-    return flip * compare(va, vb) || at.get(a.uid) - at.get(b.uid);
-  });
-}
 
 const MINUTE = 60_000;
 const HOUR = 60 * MINUTE;
@@ -93,17 +70,21 @@ const Row = ({ item: task, context: { dispatch, selected }, ...props }) => {
 };
 
 export function ListView({ state, dispatch, tasks, now }) {
-  const [by, setBy] = useState(BY_DEFAULT);
-  const uids = order("list", state.group, tasks, state.epics, now, state.rules);
+  const by = state.listSort ?? LIST_SORT;
+  // The rows run in the order the drawer's arrows step in: `order` sorts them as the header asks.
+  const uids = order("list", state.group, tasks, state.epics, now, state.rules, arranged(state));
   const byUid = new Map(tasks.map((task) => [task.uid, task]));
   const repos = new Map(state.repos.map((repo) => [repo.key, repo.name]));
   const epics = new Map(state.epics.map((epic) => [epic.key, epic.title]));
-  const rows = sorted(uids.map((uid) => byUid.get(uid)).filter(Boolean), by, { repos, epics });
+  const rows = uids.map((uid) => byUid.get(uid)).filter(Boolean);
+  // A press on the sorted column turns its way; on another, sorts by it the way it first sorts.
   const press = (head) => () =>
-    setBy((was) =>
-      was.name === head.name
-        ? { name: head.name, way: was.way === "ascending" ? "descending" : "ascending" }
-        : { name: head.name, way: head.first },
+    dispatch(
+      setListSort(
+        by.by === head.by
+          ? { by: head.by, way: by.way === "ascending" ? "descending" : "ascending" }
+          : { by: head.by, way: LIST_SORTS[head.by].first },
+      ),
     );
   const context = { dispatch, selected: state.selected, repos, epics, now, count: rows.length };
 
@@ -123,7 +104,7 @@ export function ListView({ state, dispatch, tasks, now }) {
       fixedHeaderContent={() => (
         <tr aria-rowindex={1}>
           {HEADS.map((head) => {
-            const on = by.name === head.name;
+            const on = by.by === head.by;
             return (
               <th key={head.name} aria-sort={on ? by.way : undefined}>
                 <button type="button" className="list-sort" onClick={press(head)}>

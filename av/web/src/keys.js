@@ -7,6 +7,7 @@
 // open the drawer itself answers the arrows and Esc, so this table's move and close run only when
 // none is.
 import { useEffect } from "react";
+import { arranged, order } from "./state/selectors.js";
 import { closeDialog, openDialog, openDrawer, select, setView, setZoom } from "./state/store.js";
 import { zoomStep } from "./zoom.js";
 
@@ -31,19 +32,6 @@ const MOVES = { j: 1, ArrowDown: 1, k: -1, ArrowUp: -1 };
 const VIEWS = { 1: "board", 2: "list", 3: "graph" };
 // The element a task is drawn as, by view: the thing a move scrolls into sight.
 const DRAWN = { board: "card", list: "row", graph: "node" };
-
-/**
- * The uids of the tasks the view draws, in the order it shows them, for the keys that step through
- * them and the drawer's arrows. The page's draw is the one owner of that order — the list's sort
- * and the graph's arrangement live in the views — so the keys read it back rather than compute it.
- */
-export const drawn = (view, tasks) => {
-  const byShort = new Map(tasks.map((task) => [task.short, task.uid]));
-  const prefix = `${DRAWN[view]}-`;
-  return [...document.querySelectorAll(`[id^="${prefix}"]`)]
-    .map((element) => byShort.get(element.id.slice(prefix.length)))
-    .filter((uid) => uid !== undefined);
-};
 
 /** Whether av's comment mode is on: the shell's toggle shares the board's document. */
 export const picking = () => document.getElementById("av-pick")?.getAttribute("aria-pressed") === "true";
@@ -101,7 +89,9 @@ export function useKeys({ state, dispatch, tasks, now }) {
       const step = MOVES[event.key];
       if (step) {
         if (state.drawer) return; // an open drawer moves itself
-        const uids = drawn(state.view, tasks);
+        // The roomy graph walks other than the narrow one: the width it was drawn at says which.
+        const graphWidth = document.querySelector(".graph-view")?.clientWidth ?? 0;
+        const uids = order(state.view, state.group, tasks, state.epics, now, state.rules, arranged(state, graphWidth));
         const at = uids.indexOf(state.selected);
         const next = at < 0 ? uids[step > 0 ? 0 : uids.length - 1] : uids[at + step];
         if (next === undefined) return;
