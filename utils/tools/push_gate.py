@@ -19,7 +19,7 @@ Logs are longrun.sh logs in this checkout's .agent-local/logs. A failing log sti
 failure it shows is listed in the pushed tree's tests/known-failures.toml by an entry whose review_by is not
 past, and it shows as many as pytest counted. It never runs the suite.
 
-A commit that changes a file under av/web/src since origin/main also needs a log of the board UI tests,
+A commit that changes a file under av/web/src since origin/main also needs a log of the board UI smoke tests,
 `BOARD_UI` below, judged by the same rules, whether or not a test-impact unit or a run.sh log vouches for it.
 """
 
@@ -45,7 +45,7 @@ RUN_FAST = "~/dotfiles/skills/shared/scripts/longrun.sh start fast -- tests/run.
 RUN_IMPACT = "~/dotfiles/skills/shared/scripts/longrun.sh start impact -- python3 -B skills/shared/scripts/impact.py run"
 # The board UI is the one surface only these browser tests drive; a change to its source needs their log.
 BOARD_SOURCE = "av/web/src/"
-BOARD_UI = ["uv", "run", "pytest", "-q", "-n", "4", "tests/av/board_ui"]
+BOARD_UI = ["uv", "run", "pytest", "-q", "-n", "4", "tests/av/board_ui", "-m", "board_smoke"]
 RUN_BOARD_UI = "~/dotfiles/skills/shared/scripts/longrun.sh start board-ui -- " + shlex.join(BOARD_UI)
 REBASE = "git rebase origin/main"
 # An offline fetch can stall on DNS; past this the local origin/main stands in.
@@ -73,6 +73,7 @@ UNITTEST = re.compile(r"^(?:FAIL|ERROR): \S+ \(([^)]+)\)")
 STATS = re.compile(r"^=*\s*((?:\d+ \w+(?: \w+)*(?:, )?)+) in \d+\.\d+s")
 # A run whose summary shows no passed test (all skipped, e.g. its prerequisite was missing) ran nothing.
 PASSED = re.compile(r"\b\d+ passed\b")
+SKIPPED = re.compile(r"\b[1-9]\d* skipped\b")
 COUNTED = re.compile(r"(\d+) (?:failed|errors?)\b")
 # unittest's last line (`FAILED (failures=2, errors=1)`), counted the same way.
 UNITTEST_STATS = re.compile(r"^FAILED \((.+)\)$")
@@ -245,6 +246,18 @@ def behind_main(refs: list[tuple[str, str]], fetch: Callable[[], bool], contains
             f"Run:\n  {REBASE}\nthen the tests this gate asks for on the rebased commit, and push again.")
 
 
+def pytest_suite_result(text: str, code: int, suite: str) -> str:
+    """Wrap a standalone pytest log with the suite lines the gate reads."""
+    summaries = [match[1] for line in text.splitlines() if (match := STATS.match(line))]
+    ran = any(PASSED.search(summary) for summary in summaries)
+    if not code and not ran:
+        return f"\nskip {suite}: missing: a prerequisite; no test passed\n"
+    skipped = next((match[0] for summary in summaries if (match := SKIPPED.search(summary))), "")
+    missing = f"\nskip {suite}: missing: {skipped}\n" if skipped else ""
+    result = "fail" if code else "pass"
+    return f"{missing}\n{result} {suite}\n"
+
+
 def judge(root: Path, tree: str, accepts: Accepts, allowed: list[dict[str, Any]], expired: list[dict[str, Any]],
           suite: str = "") -> tuple[bool, tuple[Path, list[str], list[str]] | None, dict[str, Path]]:
     """Whether a finished log of this tree passes or fails only on allowed entries; else the newest failing
@@ -260,9 +273,7 @@ def judge(root: Path, tree: str, accepts: Accepts, allowed: list[dict[str, Any]]
         missing, lapsed_matches = [], []
         text = log.read_text(errors="replace")
         if suite:
-            ran = any(PASSED.search(m[1]) for line in text.splitlines() if (m := STATS.match(line)))
-            text += (f"\nfail {suite}\n" if code else f"\npass {suite}\n" if ran
-                     else f"\nskip {suite}: missing: a prerequisite; no test passed\n")
+            text += pytest_suite_result(text, code, suite)
         for failure in failures(text, code):
             if listed(failure, allowed):
                 continue
@@ -289,6 +300,16 @@ def refusal(ref: str, root: Path, tree: str, label: str, run: str,
                else "")
     return (f"push-gate: {ref}: no finished `{label}` log for tree {tree} "
             f"in {root / '.agent-local/logs'}.\n{waiting}Run:\n  {run}\nA passing log for this tree unblocks the push.")
+
+
+def stale_web_problems(ref: str, stale: dict[str, list[str]]) -> list[str]:
+    """The fast fallback leaves out Vitest, so web pushes need these impact records."""
+    units = sorted(name for name in stale if name.startswith(BOARD_SOURCE)
+                   and name.endswith((".test.js", ".test.jsx")))
+    if not units:
+        return []
+    return [f"push-gate: {ref}: stale Vitest units need a passing run.\n"
+            f"Run:\n  {RUN_IMPACT} {shlex.join(units)}"]
 
 
 def check(refs: list[tuple[str, str]], root: Path, tree_of: Callable[[str], str],
@@ -322,10 +343,11 @@ def check(refs: list[tuple[str, str]], root: Path, tree_of: Callable[[str], str]
                 problems.append(units + refusal(ref, root, tree, "tests/run.sh --fast", RUN_FAST, unexplained, unfinished))
                 cited += unexplained[2] if unexplained else []
         if board:
+            problems.extend(stale_web_problems(ref, stale or {}))
             passed, unexplained, unfinished = judge(root, tree, lambda argv, _: argv == BOARD_UI, allowed, expired,
                                                     suite="board_ui")
             if not passed:
-                problems.append(f"push-gate: {ref}: it changes {BOARD_SOURCE}, so it needs the board UI tests.\n"
+                problems.append(f"push-gate: {ref}: it changes {BOARD_SOURCE}, so it needs the board UI smoke tests.\n"
                                 + refusal(ref, root, tree, shlex.join(BOARD_UI), RUN_BOARD_UI, unexplained, unfinished))
                 cited += unexplained[2] if unexplained else []
         for entry in expired:

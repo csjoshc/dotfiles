@@ -18,6 +18,11 @@ from browser_support import wait_for
 COLUMNS = ["todo", "working", "needs_you", "in_review", "done"]
 
 
+@pytest.fixture()
+def seeded(read_only_seeded):
+    return read_only_seeded
+
+
 def _style(page, selector: str, prop: str) -> str:
     return _js(page, f"getComputedStyle(document.querySelector({json.dumps(selector)}))[{json.dumps(prop)}]")
 
@@ -82,7 +87,6 @@ def _finding(uid: str, rule: str) -> dict:
 @pytest.mark.parametrize("theme", ["dark", "light"])
 def test_the_attention_count_is_marked_only_for_what_needs_you_now(board_at, theme):
     page, seed = board_at()
-    page("set", "viewport", "1280", "800")
     wait_for(lambda: _drawn(page), "the board's tools in the header")
     _theme(page, theme)
     keys = [repo.key for repo in seed.repos]

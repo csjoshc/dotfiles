@@ -178,6 +178,7 @@ def test_targets_are_big_enough_to_touch(board_at):
     assert small == [], f"controls under {TARGET}px: {small}"
 
 
+@pytest.mark.board_smoke
 def test_a_task_is_opened_and_closed_by_touch(board_at):
     """A tap on a card opens its drawer, which fills the window; a tap on its close button
     closes it. No hover anywhere."""

@@ -134,11 +134,19 @@ def drop_kept_boards() -> None:
     joined._KEPT.clear()
 
 
-def build(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, repos: int = 2, tasks: int | None = None) -> Seed:
+def build(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    repos: int = 2,
+    tasks: int | None = None,
+    *,
+    starting: bool = True,
+) -> Seed:
     """Seed `repos` repos under `tmp_path` and answer their Seed.
 
     `tasks` replaces the first repo's default tasks with that many plain ones: `repos=1, tasks=0` is
     a first-time user's board. Every repo still gets its board page among av's pages.
+    Set `starting=False` for fixtures that must stay stable past the ACP startup timeout.
     """
     if _ACTIVE:
         close_all()
@@ -154,7 +162,7 @@ def build(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, repos: int = 2, tasks
     seed = Seed(made, host, agents)
     _ACTIVE.append(seed)
     if tasks is None:
-        _seed_first(made[0], seed, agents)
+        _seed_first(made[0], seed, agents, starting)
     else:
         _many(made[0], tasks)
     for index, repo in enumerate(made[1:], start=1):
@@ -204,7 +212,7 @@ def _tracker(repos: list[Repo], where: Path | str) -> Tracker:
     return found
 
 
-def _seed_first(repo: Repo, seed: Seed, agents: Agents) -> None:
+def _seed_first(repo: Repo, seed: Seed, agents: Agents, starting: bool) -> None:
     """The first repo's default seed: the live half of the state table, the shared epic's child here,
     and the one task with a ticket file."""
     bd = repo.tracker.bd
@@ -222,7 +230,8 @@ def _seed_first(repo: Repo, seed: Seed, agents: Agents) -> None:
     bd.create("Keep the ticket current", spec_id="tickets/seed-demo.md")
     seed._task(0, "working", _start(repo, agents, "WAIT for the parser tests", "working"))
     seed._task(0, "needs_you", _start(repo, agents, "ASK before pruning the archive", "waiting"))
-    seed._task(0, "starting", _starting(repo, seed, agents, "Reconnect the docs build"))
+    if starting:
+        seed._task(0, "starting", _starting(repo, seed, agents, "Reconnect the docs build"))
 
 
 def _seed_more(repo: Repo, index: int, seed: Seed, host: Host, agents: Agents) -> None:

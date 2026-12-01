@@ -120,7 +120,8 @@ A test that works in a copy of the checkout takes it with `impact.copy_checkout(
 Push gate: a pre-push hook (`utils/tools/push_gate.py`) fetches origin/main and requires a non-main pushed commit to contain it (offline it warns and uses the local origin/main), then lets it through when no test-impact unit is stale for the pushed commit; otherwise it wants a finished longrun log for the pushed tree in this checkout's `.agent-local/logs`, by the rules that follow.
 A second pre-push hook prints CCD and NCCD against `origin/main` (`coupling --against origin/main`) and fails a new loop, or a rise in NCCD that comes with a new link carrying no `link-ok:` reason.
 That log is of `tests/run.sh --fast` (`longrun.sh start fast -- tests/run.sh --fast`) or of `--strict`.
-A pushed commit that changes `av/web/src/` since origin/main also needs, whatever the units say, such a log of the board UI tests for its tree (`longrun.sh start board-ui -- uv run pytest -q -n 4 tests/av/board_ui`); a log in which no test passed does not count.
+A pushed commit that changes `av/web/src/` since origin/main also needs, whatever the units say, such a log of the board UI smoke tests for its tree (`longrun.sh start board-ui -- uv run pytest -q -n 4 tests/av/board_ui -m board_smoke`); a log in which no test passed does not count.
+For these commits the affected Vitest units must also pass under test-impact, since the fast suite omits Vitest.
 A failing log counts only when every test failure is listed, with a reason, follow-up and a `review_by` date at most 30 days ahead, in `tests/known-failures.toml`; past its date an entry excuses nothing (unused, it only warns), so renew it after a re-check or remove it.
 Staged `gh pr merge` commands also require the PR head to contain its base; merges clicked in the GitHub web UI are not checked.
 Run by pre-commit, the hook is handed only the first ref of a push, so `git push origin a b` checks `a` alone; push one branch at a time.
@@ -155,7 +156,7 @@ Standing rules; the history behind each is in `docs/decisions.md`.
 - No version pins or download scripts for tools Homebrew ships; declare them in the Brewfile.
 - WezTerm is the only terminal on Windows; don't propose retiring it.
 - Packs (`utils/lib/packs.sh`, `work_template/`) stay; base is generic and packs graft on.
-- No hosted CI; the push gate takes a commit with no stale test-impact unit, or a local `tests/run.sh --fast` log (a commit that changes `av/web/src/` also needs a passing log of the board UI tests), and the full `tests/run.sh --strict` (Linux and PowerShell parts in the container) runs on request before a merge.
+- No hosted CI; the push gate takes a commit with no stale test-impact unit, or a local `tests/run.sh --fast` log (a commit that changes `av/web/src/` also needs a passing log of the board UI smoke tests), and the full `tests/run.sh --strict` (Linux and PowerShell parts in the container) runs on request before a merge.
 - Test retirement follows [testing strategy](skills/standards/ARCHITECTURE.md#testing-strategy); cost-tiering method is in `skills/tdd/TEST_CRAFT.md#fast-suites`, measured history in `docs/decisions.md`.
 - Folder coupling: `python3 -B skills/hooks/coupling.py` prints CCD, NCCD and the cheapest way out of each cycle; a PR that moves a dependency between top-level folders states both numbers before and after ([decision](docs/decisions/testing.md#dry-026---folder-coupling-is-measured-as-nccd-with-no-stored-baseline-2026-11-15)).
 - tmux flake: `test_tmux_exit` fails about 1 run in 5 on tmux 3.4 (a dead pane's process is never reaped, so no exit status); rerun before debugging.

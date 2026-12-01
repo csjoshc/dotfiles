@@ -170,7 +170,7 @@ def test_reply_reaches_the_agent(board_at, seeded):
         lambda: fake.prompts() and f"comment: {text}" in fake.prompts()[-1],
         "the agent to hear the reply",
     )
-    assert page("get", "value", area)["value"] == ""
+    wait_for(lambda: page("get", "value", area)["value"] == "", "the sent reply box to clear")
     wait_for(lambda: any(text in line for line in _lines(page, root, "you")), "the feed to show the reply as yours")
 
 
@@ -399,15 +399,19 @@ def test_the_reply_box_grows_and_shrinks(board_at, seeded):
     height, drawer, scrolled = _js(page, grown)
     assert scrolled > height, "the text scrolls inside the box"
 
-    _click_send(page, root)
-    _fake(seed, working).release()  # the held turn ends; the reply's prompt is next in line
-    wait_for(lambda: page("get", "value", area)["value"] == "", "the sent box to clear")
+    page("focus", area)
+    page("press", "Control+Enter")
+    wait_for(lambda: page("get", "value", area)["value"] == "", "the posted reply to clear the box")
+    fake = _fake(seed, working)
+    fake.release()  # The accepted reply queues until the held turn ends.
     wait_for(
         lambda: abs(_js(page, f"document.querySelector({json.dumps(area)}).clientHeight") - first) <= 2,
         "the box to shrink back",
     )
-    fake = _fake(seed, working)
-    assert fake.prompts() and "line 0 of thirty" in fake.prompts()[-1]
+    wait_for(
+        lambda: any("comment: line 0 of thirty" in prompt for prompt in fake.prompts()),
+        "the agent to receive the long reply",
+    )
 
 
 def test_a_reply_over_the_cap_says_so(board_at, seeded):
@@ -561,6 +565,7 @@ def test_the_feed_offers_and_follows_past_two_hundred(board_at, seeded):
     assert not _js(page, "!!document.querySelector('.feed-new')")
 
 
+@pytest.mark.board_smoke
 def test_send_keeps_focus_while_pending(board_at, seeded):
     """A pending Send is busy, not disabled: pressed by keyboard it keeps the focus it was pressed
     from, a second press sends nothing, and once the reply is through the field holds the focus."""
@@ -581,7 +586,12 @@ def test_send_keeps_focus_while_pending(board_at, seeded):
         lambda: _js(page, f"document.activeElement === document.querySelector({json.dumps(send)})"),
         "Send to hold focus",
     )
+    seen_before = len(fake.seen)
     page("press", "Enter")
+    wait_for(
+        lambda: any(method == "session/new" for method, _ in fake.seen[seen_before:]),
+        "the first send to hold at session/new",
+    )
     wait_for(
         lambda: _js(page, f"document.querySelector({json.dumps(send)}).ariaBusy") == "true",
         "Send to be busy",

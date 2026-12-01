@@ -6,6 +6,7 @@ this directory's conftest.
 """
 
 
+import pytest
 from board_ui_support import (
     box as _box,
 )
@@ -19,6 +20,11 @@ from board_ui_support import (
     task_view as _view,
 )
 from browser_support import wait_for
+
+
+@pytest.fixture()
+def seeded(read_only_seeded):
+    return read_only_seeded
 
 
 def _desktop(page) -> None:

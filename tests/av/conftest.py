@@ -7,6 +7,7 @@ import sys
 import tempfile
 import threading
 import time
+from contextlib import contextmanager
 from pathlib import Path
 
 import pytest
@@ -69,8 +70,8 @@ def web_dist(tmp_path_factory):
     return dist
 
 
-@pytest.fixture()
-def held_ports(monkeypatch):
+@contextmanager
+def _hold_ports(monkeypatch):
     """The API, shell and content ports of a server the test starts: the three sockets that hold them, in that
     order, with AV_PORT naming the first. A held port cannot go to another process; close its socket when the
     listener is about to bind there."""
@@ -80,6 +81,11 @@ def held_ports(monkeypatch):
     for kept in held:
         kept.close()
 
+
+@pytest.fixture()
+def held_ports(monkeypatch):
+    with _hold_ports(monkeypatch) as kept:
+        yield kept
 
 # A connection a listener took, with the thread answering it. The handler threads are daemons that
 # server_close() does not join: one left reading after its test raised when its client went, and the
@@ -144,8 +150,8 @@ def _ended(answering: Answering, streams: Streams) -> None:
     answering.clear()
 
 
-@pytest.fixture()
-def listeners(held_ports, monkeypatch):
+@contextmanager
+def _listen(held_ports, monkeypatch):
     """(start, stop) for the server's three listeners in this process, on the held ports. Stopping and
     starting them again is a restart: the state directory stays."""
     from avlib import server
@@ -173,8 +179,22 @@ def listeners(held_ports, monkeypatch):
             httpd.server_close()
         running.clear()
 
-    yield start, stop
-    stop()
+    try:
+        yield start, stop
+    finally:
+        stop()
+
+
+@pytest.fixture()
+def listeners(held_ports, monkeypatch):
+    with _listen(held_ports, monkeypatch) as pair:
+        yield pair
+
+
+@pytest.fixture(scope="module")
+def module_listeners():
+    with pytest.MonkeyPatch.context() as patch, _hold_ports(patch) as kept, _listen(kept, patch) as pair:
+        yield pair
 
 
 @pytest.fixture()

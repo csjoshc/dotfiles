@@ -176,6 +176,7 @@ def test_the_board_shows_every_task_at_load(board_at):
     _loaded(page, tasks)
 
 
+@pytest.mark.board_smoke
 def test_a_change_updates_in_place_without_a_reload(board_at):
     page, seed = board_at()
     tasks = _tasks()
@@ -205,7 +206,6 @@ def test_a_change_updates_in_place_without_a_reload(board_at):
     assert scrolled > 0
     address = page("get", "url")["url"]
 
-    # The same length as the old title, so no line wraps differently under the scrolled view.
     title = "Make the board's empty state read best"
     assert len(title) == len(changed["title"]) and title != changed["title"]
     north.tracker.bd.beads[changed["id"]]["title"] = title
@@ -214,7 +214,9 @@ def test_a_change_updates_in_place_without_a_reload(board_at):
 
     wait_for(lambda: title in _text(page, f"card-{changed['short']}"), "the card to show its new title")
     assert _js(page, f"document.getElementById({json.dumps('card-' + kept['short'])}).avKept") == "marked"
-    assert _js(page, "window.avScrolls.scrollTop") == scrolled
+    top, maximum = _js(page, "[avScrolls.scrollTop, avScrolls.scrollHeight - avScrolls.clientHeight]")
+    # A proportional font can wrap the new title differently and shrink the scroll range.
+    assert top == pytest.approx(min(scrolled, maximum), abs=1)
     assert page("get", "value", "#filter-input")["value"] == "o"
     assert page("get", "url")["url"] == address and _js(page, "window.avStayed") == "yes"
 

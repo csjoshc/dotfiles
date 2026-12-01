@@ -36,11 +36,12 @@ def pytest_collection_modifyitems(items):
 
 
 @pytest.fixture(autouse=True)
-def _end_agents(monkeypatch):
+def _end_agents(monkeypatch, request):
     """The seeded board's agents run on threads the test's fakes leave behind when it returns."""
     _ = monkeypatch  # tear down before monkeypatch unwinds so background threads join under fakes
     yield
-    board_seed.close_all(0.5)
+    if "read_only_seeded" not in request.fixturenames:
+        board_seed.close_all(0.5)
 
 
 @pytest.fixture()
@@ -77,6 +78,35 @@ def seeded(listeners, web_dist, tmp_path, monkeypatch):
             board_seed.drop_kept_boards()
 
 
+@pytest.fixture(scope="module")
+def _shared_board(module_listeners, web_dist, tmp_path_factory):
+    """An unchanged default seed with one live listener set per test module and worker."""
+    folder = tmp_path_factory.mktemp("read-only-board")
+    state = folder / "state"
+    start, stop = module_listeners
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setenv("AV_STATE", str(state))
+        patch.setenv("AV_WEB_DIST", str(web_dist))
+        board_seed.drop_kept_boards()
+        start()
+        try:
+            yield state, board_seed.build(folder, patch, starting=False)
+        finally:
+            try:
+                board_seed.close_all()
+            finally:
+                stop()
+                board_seed.drop_kept_boards()
+
+
+@pytest.fixture()
+def read_only_seeded(_shared_board, av_state, monkeypatch):
+    """Restore the module's AV_STATE after the per-test state fixture and keep the browser fresh."""
+    state, seed = _shared_board
+    monkeypatch.setenv("AV_STATE", str(state))
+    return lambda: seed
+
+
 @pytest.fixture()
 def board_at(page, seeded):
     """`board_at(fragment="", first_visit=False, **seed)` opens the board page in this test's browser
@@ -88,6 +118,8 @@ def board_at(page, seeded):
     were written for, whatever a first visit shows. `first_visit=True` adds no grouping and empties
     the board origin's localStorage before the page's scripts run: it is the plain address in a
     browser that keeps nothing of the board."""
+    # A headless browser's default width can fold the header tools into More.
+    page("set", "viewport", "1600", "900")
     shown: list = []
 
     def signed() -> str:

@@ -2,7 +2,7 @@
 # Run the board client's pure units: vitest from the runtime `dt up av-runtime` installs, on the test files named.
 #   av/web/test.sh <file>... [vitest options]
 # A unit imports no package and takes describe, it and expect as globals, so a checkout or a clone of one needs
-# no node_modules. test-impact runs them all at once through tests/av/web_units_test.py, not this way.
+# no node_modules. test-impact runs individual files through test-components.sh.
 set -euo pipefail
 unset CDPATH # an exported CDPATH makes cd print the directory, into the paths resolved below
 

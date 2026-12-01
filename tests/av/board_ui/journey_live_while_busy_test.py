@@ -671,14 +671,18 @@ def test_a_burst_of_changes_lands_whole(board_at, seeded):
     _looks(north)
     _looks(south)
 
-    def server() -> dict[str, int]:
+    def finished() -> dict[str, int] | None:
+        counts = _counts(page)
+        if (
+            counts.get("done") != was["done"] + 18
+            or sum(counts.values()) != sum(was.values()) + 14
+            or counts.get("needs_you") != was["needs_you"] - 1
+        ):
+            return None
         held = Counter(view["column"] for view in views.snapshot(joined.gather())["tasks"])
-        return {column: held[column] for column in was}
+        return counts if counts == {column: held[column] for column in was} else None
 
-    wait_for(lambda: _counts(page) == server(), "every column's count to equal the server's")
-    now = _counts(page)
-    assert now["done"] == was["done"] + 18 and sum(now.values()) == sum(was.values()) + 14
-    assert now["needs_you"] == was["needs_you"] - 1
+    now = wait_for(finished, "every change to reach the board's column counts")
     # Every card of a column that draws its cards is there once, the new ones and the renamed too.
     cards = _js(page, "[...document.querySelectorAll('.card')].map((el) => el.id)")
     assert len(cards) == len(set(cards)) == sum(now.values()) - now["done"]
