@@ -36,8 +36,9 @@ def pytest_collection_modifyitems(items):
 
 
 @pytest.fixture(autouse=True)
-def _end_agents():
+def _end_agents(monkeypatch):
     """The seeded board's agents run on threads the test's fakes leave behind when it returns."""
+    _ = monkeypatch  # tear down before monkeypatch unwinds so background threads join under fakes
     yield
     board_seed.close_all(0.5)
 

@@ -25,7 +25,8 @@ from board_support import _opened
 
 
 @pytest.fixture(autouse=True)
-def _end_agents():
+def _end_agents(monkeypatch):
+    _ = monkeypatch  # tear down before monkeypatch unwinds so background threads join under fakes
     yield
     close_all(0.5)
     acp.listen(None)
