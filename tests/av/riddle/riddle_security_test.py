@@ -331,10 +331,14 @@ def test_the_thoughts_file_is_its_owners_alone_whoever_makes_it(servers, note, f
         assert stat.S_IMODE(file.stat().st_mode) == 0o600
         # Every write puts a new file there: the next one, by the other writer, is as closed.
         with file.open("rb") as previous:
+            # Each file held open while the next is written, so its inode is not reused for the next.
             made = os.fstat(previous.fileno()).st_ino
             assert json.loads(page("POST", f"/p/{signed}/thought", {"id": 1, "act": "resolve"})[2])["ok"] is True
-            agent(servers, note, "say", answer={"text": "And the tail?", "quote": SHOWN})
-            assert file.stat().st_ino != made and stat.S_IMODE(file.stat().st_mode) == 0o600
+            with file.open("rb") as current:
+                resolved = os.fstat(current.fileno())
+                assert resolved.st_ino != made and stat.S_IMODE(resolved.st_mode) == 0o600
+                agent(servers, note, "say", answer={"text": "And the tail?", "quote": SHOWN})
+                assert file.stat().st_ino != resolved.st_ino and stat.S_IMODE(file.stat().st_mode) == 0o600
     finally:
         os.umask(loose)
     # The thoughts file is all a write left beside the note.
