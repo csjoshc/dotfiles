@@ -132,11 +132,11 @@ class Bd:
     def __init__(self, monkeypatch: pytest.MonkeyPatch) -> None:
         self.calls: list[tuple[Path, list[str]]] = []
         self.answer = (0, "claimed p-1\n")
-        # contract: av/avlib/board/inputs.py, _bd(project, *args) -> str | None: bd's output, here of `bd export`.
+        # contract: av/avlib/tracker.py, read(project, *args) -> str | None: bd's output, here of `bd export`.
         # It answers nothing else, so the refresh a step makes finds no tracker and leaves the test's page.
         exported = json.dumps({"_type": "issue", "id": "p-1"}) + "\n"
         answer_reads(monkeypatch, lambda project, *args: exported if args == ("export",) else None)
-        # contract: av/avlib/act/press.py, _bd(project, argv) -> (exit status, what bd printed).
+        # contract: av/avlib/tracker.py, run(project, argv) -> (exit status, what bd printed).
         answer_writes(monkeypatch, self.run)
 
     def run(self, project: Path, argv: list[str]) -> tuple[int, str]:
@@ -179,12 +179,12 @@ class Gh:
             monkeypatch.setattr(runs, "_run", self.run)
             # The run record's bd calls.
             answer_writes(monkeypatch, lambda project, argv: self.run(project, argv, 0))
-        # contract: av/avlib/board/inputs.py, _bd(project, *args) -> str | None: bd's output, here of `bd export`.
+        # contract: av/avlib/tracker.py, read(project, *args) -> str | None: bd's output, here of `bd export`.
         # It answers nothing else, so the refresh a merge makes finds no tracker and asks gh for no list.
         answer_reads(monkeypatch, lambda project, *args: json.dumps(bead) + "\n" if args == ("export",) else None)
         # contract: av/avlib/pulls.py, _view(project, number) -> str | None: what `gh pr view` printed.
         monkeypatch.setattr(pulls, "_view", self.view)
-        # contract: av/avlib/act/press.py, _run(project, argv, timeout) -> (exit status, what the call printed).
+        # contract: av/avlib/act/press.py, call(project, argv, timeout) -> (exit status, what the call printed).
         monkeypatch.setattr(act.press, "call", self.run)
         # The owner's passkey is the fixtures' test key, registered for the passkey window's origin: what
         # each check of a passkey decides is passkey_test.py's and act_landing_test.py's.
