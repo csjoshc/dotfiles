@@ -220,7 +220,7 @@ def _css() -> str:
 #av-theme .av-moon, :root[data-av-shown="light"] #av-theme .av-sun {{ display: none; }}
 :root[data-av-shown="light"] #av-theme .av-moon {{ display: block; }}
 /* The agent's state is a pill: a dot before the words, green while an agent is connected and faint while
-   none is. The palette's green is under 3:1 as text on the panel in light, so the words keep the ink. */
+   none is. The colour is the dot's alone: the words keep the ink. */
 #av-status {{ grid-area: 1 / 3; justify-self: end; box-sizing: border-box; max-width: 100%; padding: 0 var(--space-2);
   border: 1px solid var(--s0); border-radius: var(--radius-pill); white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
   font-size: max(12px, calc(12px * var(--quiet-scale))); line-height: 1.6;
@@ -231,7 +231,8 @@ def _css() -> str:
 /* What the panel says before anything is in it: how to begin. */
 #av-guide {{ margin: 0; color: var(--ink2); font-size: max(12px, calc(13px * var(--quiet-scale)));
   font-weight: var(--quiet-weight); padding: 12px 12px 0; }}
-#av-guide:has(+ #av-entries:not(:empty)), #av-panel:has(#av-drafts:not([hidden])) #av-guide {{ display: none; }}
+#av-guide:has(+ #av-entries:not(:empty)), #av-panel:has(#av-drafts:not([hidden])) #av-guide,
+#av-unavailable:not([hidden]) + #av-guide {{ display: none; }}
 /* One shape for every button with words that is not the shared one yet (.av-button, which Send is):
    outlined, and filled for the one that sends or adds. */
 :is(#av-comment, #av-drafts) button, #av-pick {{ flex: none; height: 28px; padding: 0 10px;

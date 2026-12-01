@@ -879,6 +879,8 @@ def test_a_frame_that_never_reports_ready_says_comments_are_unavailable(show, pa
     click_at(page, at(1, 20))
     wait_for(says_so, "the line once the frame holds a file with no bridge")
     assert "unavailable" in page.locator(unavailable).inner_text()
+    # The empty panel's guide to commenting goes while the line says comments cannot be made.
+    assert not page.locator("#av-guide").is_visible()
 
     # The page again, with its bridge file blocked. The shell is a new document, so the line starts hidden.
     page.route("**/__av/bridge.js", lambda route: route.abort())
