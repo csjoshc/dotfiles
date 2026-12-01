@@ -29,7 +29,7 @@ HOSTILE = [
 ]
 # What an element of the riddle regions holds that could run: a handler, an address that is a script, or a tag that loads one.
 RUNS = """(() => {
-  const parts = [...document.querySelectorAll("#rd-setup, #rd-margin, #rd-marks, #rd-menu, #rd-bar, [role=dialog]")].flatMap((part) => [part, ...part.querySelectorAll("*")]);
+  const parts = [...document.querySelectorAll("#rd-setup, #rd-margin, #rd-marks, #rd-menu, #rd-bar, dialog[open]")].flatMap((part) => [part, ...part.querySelectorAll("*")]);
   const found = [];
   for (const part of parts) {
     if (part.matches("script, iframe, object, embed, link, base, meta, form")) found.push(`<${part.localName}>`);

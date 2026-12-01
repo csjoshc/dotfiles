@@ -262,9 +262,9 @@ const caps = limits.args;
 const doc = document.querySelector(".av-doc") || (document.querySelector("#board-root") ? document.body : null);
 const panel = document.querySelector("#av-panel");
 const box = document.querySelector("#av-comment");
-// The header's own parts: what the page is and the cluster. Its zone between them is the page's: the
-// board's tools stand there, and are pointed at as the board's other elements are.
-const own = [...document.querySelectorAll("#av-where, #av-cluster")];
+// The header's own parts: what the page is and the cluster, and the help they open. Its zone between
+// them is the page's: the board's tools stand there, and are pointed at as the board's other elements are.
+const own = [...document.querySelectorAll("#av-where, #av-cluster, #av-help-dialog")];
 const shellOwn = (target) => panel.contains(target) || box.contains(target) || own.some((part) => part.contains(target));
 // Whether `target` is the shell's own chrome and never the page's: it can be only on the board's
 // page, where the document read for picking is the body's.
@@ -370,11 +370,37 @@ const measureBar = () => document.documentElement.style.setProperty("--av-bar-h"
 new ResizeObserver(measureBar).observe(bar);
 measureBar();
 
-// The header's help: a page whose client has help of its own marks the root `data-av-help` and hears
-// the press as `av:help`; the button is not shown on a page whose client offers none (pages.py).
+// The one help of every page, a modal the header's help button opens (pages.py). A page whose client has
+// help of its own hears the press as `av:help`, takes it with preventDefault, and fills the help's body
+// itself (web/src/components/HelpOverlay.jsx). Every other page shows the shell's keys there.
+const helpDialog = document.querySelector("#av-help-dialog");
+const helpBody = helpDialog.querySelector("#av-help-body");
+const SHELL_KEYS = [
+  ["c", "Turn Comment on or off: point at a passage or an element to comment on it"],
+  ["Esc", "Turn Comment off, and close the comment box"],
+  ["Enter", "Send the message you typed"],
+  ["Shift+Enter", "A new line in the message"],
+  ["Cmd/Ctrl+Enter", "Add the comment you typed to the drafts"],
+];
+const keyTable = (rows) => {
+  const table = document.createElement("dl");
+  table.className = "av-keys";
+  for (const [press, label] of rows) {
+    const key = document.createElement("dt");
+    key.append(Object.assign(document.createElement("kbd"), { textContent: press }));
+    table.append(key, Object.assign(document.createElement("dd"), { textContent: label }));
+  }
+  return table;
+};
 document.querySelector("#av-help").addEventListener("click", () => {
-  document.dispatchEvent(new CustomEvent("av:help", { cancelable: true }));
+  if (!document.dispatchEvent(new CustomEvent("av:help", { cancelable: true }))) return;
+  helpDialog.querySelector("#av-help-title").textContent = "Keyboard shortcuts";
+  helpBody.replaceChildren(keyTable(SHELL_KEYS));
+  helpDialog.showModal();
 });
+helpDialog.querySelector(".av-help-close").addEventListener("click", () => helpDialog.close());
+// A press on the scrim, which is the dialog's own box outside its content, closes it.
+helpDialog.addEventListener("click", (e) => { if (e.target === helpDialog) helpDialog.close(); });
 
 // The header's text size: the root's font size as a per cent, 80 to 150 in steps of 10, kept in the
 // page origin's storage. Every size of a page's text is in rem, so it follows; the panel, in px, is
@@ -549,7 +575,9 @@ const setPicking = (on) => {
 toggle.addEventListener("click", () => setPicking(!picking));
 // Esc pressed in the shell, where the keyboard is after a click, closes the comment box as well.
 // `c` presses the Comment toggle from the keyboard, in the shell as in the page by way of the bridge.
+// Neither while the help is open: its Esc closes the help alone, and the page behind it keeps its comment.
 document.addEventListener("keydown", (e) => {
+  if (document.querySelector("#av-help-dialog")?.open) return;
   if (e.key === "Escape") { hide(); setPicking(false); }
   else if (pickKey(e)) setPicking(!picking);
 });

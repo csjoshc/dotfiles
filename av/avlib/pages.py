@@ -197,7 +197,7 @@ def _css() -> str:
 #av-tools {{ display: flex; align-items: center; flex: 1 1 auto; min-width: 0; }}
 #av-cluster {{ display: flex; align-items: center; gap: var(--space-1); flex: none; margin-left: auto; }}
 #av-text {{ display: flex; align-items: center; gap: 2px; }}
-#av-cluster [hidden], :root:not([data-av-help]) #av-help {{ display: none; }}
+#av-cluster [hidden] {{ display: none; }}
 .av-icon {{ display: grid; place-items: center; flex: none; box-sizing: border-box; min-width: 1.75rem; height: 1.75rem;
   padding: 0 var(--space-1); background: none; color: {_QUIET_INK}; border: 0; border-radius: var(--radius-2); cursor: pointer;
   font: inherit; font-size: var(--type-small); font-weight: 500; }}
@@ -225,6 +225,27 @@ def _css() -> str:
 #av-size:is(:hover, :focus-visible, .av-held) {{ outline: 0;
   background: linear-gradient(to right, transparent 3px, var(--accent) 3px 5px, transparent 5px); }}
 #av-panel.av-hidden {{ display: none; }}
+/* The one help of every page, the header's help button opens it: a modal over a scrim, a head with its
+   title and Close that stays, and a body that scrolls within the window. The page fills the body: its keys
+   as a table (.av-keys), and what it says in short sections (.av-help-section). */
+#av-help-dialog {{ box-sizing: border-box; width: min(36rem, calc(100vw - 2rem)); max-height: calc(100dvh - 2rem);
+  padding: 0; border: 1px solid var(--s1); border-radius: var(--radius-3); background: var(--bg); color: var(--fg);
+  font: inherit; font-size: var(--type-body); line-height: var(--line-body); }}
+#av-help-dialog[open] {{ display: flex; flex-direction: column; }}
+#av-help-dialog::backdrop {{ background: color-mix(in srgb, var(--bg2) 70%, transparent); }}
+.av-help-head {{ display: flex; align-items: center; justify-content: space-between; gap: var(--space-4); flex: none;
+  padding: var(--space-3) var(--space-4); border-bottom: 1px solid var(--s0); }}
+#av-help-title {{ margin: 0; font-size: var(--type-title); font-weight: var(--strong-weight); line-height: var(--line-tight); }}
+#av-help-body {{ flex: 1; min-height: 0; overflow-y: auto; padding: var(--space-2) var(--space-4) var(--space-4); }}
+.av-keys {{ display: grid; grid-template-columns: max-content 1fr; gap: var(--space-1) var(--space-3); margin: var(--space-2) 0 0; }}
+.av-keys > div {{ display: contents; }}
+.av-keys dt {{ text-align: right; }}
+.av-keys dd {{ margin: 0; color: {_QUIET_INK}; }}
+.av-keys kbd {{ font-family: inherit; font-weight: var(--strong-weight); }}
+.av-help-section h3 {{ margin: var(--space-3) 0 var(--space-1); font-size: var(--type-body); font-weight: var(--strong-weight);
+  line-height: var(--line-tight); }}
+.av-help-section ul {{ margin: 0; padding-left: var(--space-4); }}
+.av-help-section li + li {{ margin-top: var(--space-1); }}
 /* Folded, the panel is not drawn: the page gets the width, and the header's toggle brings it back. */
 :root[data-av-panel="folded"] #av-panel {{ display: none; }}
 /* The panel's first row: the session's state and the Comment toggle. */
@@ -371,6 +392,13 @@ _PANEL_HTML = """
     <button class="av-button" data-variant="primary" type="submit">Send</button>
   </form>
 </aside>
+<dialog id="av-help-dialog" aria-labelledby="av-help-title">
+  <div class="av-help-head">
+    <h2 id="av-help-title">Keyboard shortcuts</h2>
+    <button class="av-button av-help-close" type="button">Close</button>
+  </div>
+  <div id="av-help-body" role="region" aria-labelledby="av-help-title" tabindex="0"></div>
+</dialog>
 <div id="av-comment">
   <div class="av-about"></div>
   <textarea rows="3" placeholder="Comment on the selection…"></textarea>

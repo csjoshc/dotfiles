@@ -50,7 +50,9 @@ STRUCTURE = r"""(() => {
     }),
   };
 })()"""
-HEADINGS = '[...document.querySelectorAll("h1, h2, h3, h4, h5, h6")].filter((h) => rq.shown(h) && !h.closest("[aria-hidden=true]")).map((h) => Number(h.tagName[1]))'
+# While a modal is open the page behind it is inert: only the modal's headings are read then.
+HEADINGS = ('[...document.querySelectorAll("h1, h2, h3, h4, h5, h6")].filter((h) => rq.shown(h) && !h.closest("[aria-hidden=true]")'
+            ' && (!document.querySelector("dialog[open]") || h.closest("dialog[open]"))).map((h) => Number(h.tagName[1]))')
 # What was read, by the window's width.
 READ: dict[int, dict] = {}
 
@@ -99,10 +101,10 @@ def read_page(riddle, width):
     riddle.page("press", "Escape")
     riddle.wait('!document.querySelector("#rd-menu [role=toolbar]")', "the calls to close")
     riddle.page("click", "#av-help")
-    riddle.wait('!!document.querySelector("[role=dialog]")', "the help's dialog")
-    note("dialog", "[role=dialog]")
+    riddle.wait('!!document.querySelector("dialog[open]")', "the help's dialog")
+    note("dialog", "dialog[open]")
     riddle.page("press", "Escape")
-    riddle.wait('!document.querySelector("[role=dialog]")', "the dialog to close")
+    riddle.wait('!document.querySelector("dialog[open]")', "the dialog to close")
     return read
 
 
