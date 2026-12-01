@@ -114,5 +114,21 @@ describe("the page's requests", () => {
     assert.equal(page.exportUrl(false), "/p/abc.def/export?thoughts=0");
     assert.equal(page.exportUrl(true), "/p/abc.def/export?thoughts=1");
     assert.equal(page.drawingUrl("drawing/2/0/1.dark.svg"), "/p/abc.def/drawing/2/0/1.dark.svg");
+    assert.equal(page.drawingUrl("drawing/12/3/0.light.svg"), "/p/abc.def/drawing/12/3/0.light.svg");
+  });
+
+  it("names no address for a step that is not one of the page's own drawing steps", () => {
+    const page = api(BASE, () => {});
+    // A browser takes `..`, `%2e%2e` and `\` as a step up, so each would leave the page's drawings
+    // for any address of av's origin; the rest name no drawing step the server makes.
+    for (const src of [
+      "../../api/thoughts", "drawing/../../x.dark.svg", "drawing/%2e%2e/1/1.dark.svg", "drawing\\..\\..\\x",
+      "/drawing/2/0/1.dark.svg", "//evil.example/1.dark.svg", "https://evil.example/drawing/2/0/1.dark.svg",
+      "javascript:alert(1)", "data:image/svg+xml,<svg/>", "drawing/2/0/1.dark.svg?x=1", "drawing/2/0/1.dark.svg#x",
+      "drawing/2/0/1.sepia.svg", "drawing/2/0/1.dark.svg\n", "drawing/a/0/1.dark.svg", "export?thoughts=1", "",
+      undefined, null, 7, {},
+    ]) {
+      assert.equal(page.drawingUrl(src), undefined, JSON.stringify(src));
+    }
   });
 });

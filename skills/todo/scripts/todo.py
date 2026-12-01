@@ -3087,12 +3087,18 @@ def owned_epic(facts: Facts, run: Any, seen: Any) -> dict | None:
 
 
 def spec_epic(facts: Facts, run: Any) -> dict | None:
-    """The plan's epic found by its spec, as the tracker holds it, or None without a word: a plan no
-    ticket names a bead of may never have been dispatched, or run where `bd` is not installed, and
-    the next status looks again."""
-    found = plan_epic(run, os.path.relpath(facts.dag, facts.primary))
-    held = projection().look(run, [found.bead]) if found.happened else None
-    return held.beads.get(found.bead) if held and held.happened else None
+    """The plan's epic found by its spec, as the tracker holds it, or None. An epic not found is None
+    without a word: a plan no ticket names a bead of may never have been dispatched, or run where `bd`
+    is not installed, and the next status looks again. A found epic whose look gets no answer warns once."""
+    spec = os.path.relpath(facts.dag, facts.primary)
+    found = plan_epic(run, spec)
+    if not found.happened:
+        return None
+    held = projection().look(run, [found.bead])
+    if not held.happened:
+        bead_warning(spec, "look", held.reason)
+        return None
+    return held.beads.get(found.bead)
 
 
 @after_the_verb
