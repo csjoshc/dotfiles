@@ -73,4 +73,15 @@ describe("the stream hears the browser go offline and back", () => {
     expect(heard.online).toBeUndefined();
     expect(sources[0].closed).toBe(true);
   });
+
+  it("ignores malformed JSON in an SSE event without breaking later events", () => {
+    const close = listen(dispatch, connected);
+    expect(() => sources[0].handlers.task({ data: "{not json" })).not.toThrow();
+    expect(dispatch).not.toHaveBeenCalled();
+
+    sources[0].fire("task", { task: { uid: "r1/a" } });
+    expect(dispatch).toHaveBeenCalledTimes(1);
+    expect(dispatch.mock.calls[0][0].type).toBe("task");
+    close();
+  });
 });

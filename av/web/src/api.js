@@ -4,22 +4,30 @@
 /** The page's path with no slash at its end: every route of the board follows it. */
 export const base = location.pathname.replace(/\/+$/, "");
 
-async function read(route) {
-  const answer = await fetch(`${base}/${route}`);
+/** How long a read or post waits for the server before giving up. */
+export const TIMEOUT_MS = 15_000;
+
+function timed(signal, ms = TIMEOUT_MS) {
+  const limit = AbortSignal.timeout(ms);
+  return signal ? AbortSignal.any([signal, limit]) : limit;
+}
+
+async function read(route, { signal } = {}) {
+  const answer = await fetch(`${base}/${route}`, { signal: timed(signal) });
   if (!answer.ok) throw new Error(`${route}: the server answered ${answer.status}`);
   return answer.json();
 }
 
 /** The whole board, `{version, repos, tasks, epics}`. Rejects when the server gives none. */
-export const board = () => read("board.json");
+export const board = (options) => read("board.json", options);
 
 /** task.json of the task `view` is of: what its drawer shows beyond the view. Rejects like `board`. */
-export const task = (view) => read(`task.json?${new URLSearchParams({ repo: view.repo, bead: view.id })}`);
+export const task = (view, options) => read(`task.json?${new URLSearchParams({ repo: view.repo, bead: view.id })}`, options);
 
 /** The stamp of the client the server serves now, or "" when it cannot be read. */
-export async function build() {
+export async function build({ signal } = {}) {
   try {
-    const answer = await fetch(`${base}/web/stamp`, { cache: "no-store" });
+    const answer = await fetch(`${base}/web/stamp`, { cache: "no-store", signal: timed(signal) });
     return answer.ok ? (await answer.text()).trim() : "";
   } catch {
     return "";
@@ -34,14 +42,16 @@ export async function build() {
  * so a caller has one answer to show.
  * @param {string} route
  * @param {{task?: {repo: string, id: string}} & Record<string, unknown>} [body]
+ * @param {{signal?: AbortSignal}} [options]
  */
-export async function post(route, { task: about, ...body } = {}) {
+export async function post(route, { task: about, ...body } = {}, { signal } = {}) {
   const named = about ? { repo: about.repo, bead: about.id } : {};
   try {
     const answer = await fetch(`${base}${route}`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ ...named, ...body }),
+      signal: timed(signal),
     });
     if (answer.ok) return await answer.json();
     // A refusal's body is {done: false, said}: the server's reason. Anything else is read as text.
