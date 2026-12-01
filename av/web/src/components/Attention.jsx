@@ -255,7 +255,7 @@ export function Attention({ state, dispatch }) {
               // order. Forward leaves the way Escape does: the panel closes and focus goes on to
               // the header's next control; back returns to the tool, the panel keeping its place.
               const inside = [
-                ...event.currentTarget.querySelectorAll("button, a[href], [tabindex]"),
+                ...event.currentTarget.querySelectorAll("button, a[href], summary, [tabindex]"),
               ].filter((el) => el.tabIndex >= 0 && !el.disabled && el.checkVisibility());
               const anchor = document.getElementById("header-attention");
               if (event.shiftKey) {
