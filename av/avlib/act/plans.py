@@ -178,15 +178,24 @@ def brief(project: Path, issue: dict, run: runs.Run) -> str | None:
     ])
 
 
+def live_tickets(project: Path, issue: dict, data: dict) -> list[dict] | None:
+    """The live tickets under the task `issue` when it is a plan's epic, in the order its Cancel closes them: a
+    ticket before those that wait on it. None for a task of no plan."""
+    if not isinstance(_dag(project, issue), Path):
+        return None
+    under = [i for i in data["issues"] if data["parents"].get(i["id"]) == issue["id"] and i.get("status") in sweep.LIVE]
+    return sorted(under, key=lambda i: (data["layers"].get(i["id"], 0), i["id"]))
+
+
 def cancelling(project: Path, issue: dict, data: dict) -> list[str]:
     """A Cancel is about to close the task `issue`. When it is a plan's epic, each live ticket under it is closed
-    with the cancel reason first, one bd call each, a ticket before those that wait on it: bd closes no parent
-    over a live child, and no task over what blocks it. A close bd refuses is a sentence, and the rest go on."""
-    if not isinstance(_dag(project, issue), Path):
+    with the cancel reason first, one bd call each (`live_tickets`): bd closes no parent over a live child, and
+    no task over what blocks it. A close bd refuses is a sentence, and the rest go on."""
+    under = live_tickets(project, issue, data)
+    if under is None:
         return []
-    under = [i for i in data["issues"] if data["parents"].get(i["id"]) == issue["id"] and i.get("status") in sweep.LIVE]
     refused = []
-    for child in sorted(under, key=lambda i: (data["layers"].get(i["id"], 0), i["id"])):
+    for child in under:
         status, out = press.ask(project, ["bd", "close", child["id"], "--reason", board.CANCEL_REASON])
         if status:
             refused.append(f"{child['id']} was not cancelled: {out.rstrip('.')}.")
