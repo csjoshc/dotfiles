@@ -145,6 +145,20 @@ def test_the_graph_hides_the_done_tasks_until_asked_and_counts_them(board_at):
     wait_for(lambda: "graph-done=1" in _js(page, "location.hash"), "the choice in the address")
 
 
+def test_an_edited_address_shows_and_hides_the_done_tasks_and_the_fit(board_at):
+    page, _seed = _graph(board_at, "view=graph&group=none")
+    tasks = _tasks()
+    shown = len(tasks) - sum(task["column"] == "done" for task in tasks)
+    wait_for(lambda: len(_nodes(page)) == shown, "the open nodes alone")
+    _js(page, "location.hash = 'view=graph&group=none&graph-done=1&graph-fit=1'")  # as typed
+    wait_for(lambda: len(_nodes(page)) == len(tasks), "every node")
+    assert _js(page, "document.getElementById('graph-fit').checked") is True
+    _js(page, "location.hash = 'view=graph&group=none'")
+    wait_for(lambda: len(_nodes(page)) == shown, "the done nodes hidden again")
+    assert _js(page, "document.getElementById('graph-fit').checked") is False
+    assert "graph-" not in _js(page, "location.hash")
+
+
 def _rect(page, selector: str) -> dict:
     return _js(
         page,

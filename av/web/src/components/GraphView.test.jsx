@@ -34,6 +34,14 @@ describe("GraphView", () => {
     expect(dispatch).toHaveBeenCalledWith(setGraphDone(true));
   });
 
+  it("shortens the ids when the other repo's tasks are all done and hidden", () => {
+    const two = [...tasks, view("9", { uid: "r2/dotfiles-9", repo: "r2", column: "done", state: "done", label: "Done" })];
+    const repos = [...board.repos, { key: "r2", name: "other", error: "", findings: [] }];
+    const both = reducer(initialState(), snapshot({ ...board, repos, tasks: two }));
+    const { container } = render(<GraphView state={both} dispatch={vi.fn()} tasks={both.tasks} />);
+    expect(container.querySelector("#node-2-1 .graph-id").textContent).toBe("2.1");
+  });
+
   it("draws every task once the done ones are shown", () => {
     const shown = reducer(state, setGraphDone(true));
     const { container } = render(<GraphView state={shown} dispatch={vi.fn()} tasks={shown.tasks} />);

@@ -176,7 +176,7 @@ export function GraphView({ state, dispatch, tasks: all }) {
   const selected = state.selected;
   const done = all.filter((task) => task.column === "done").length;
   const { tasks, folded } = state.graphDone ? { tasks: all, folded: new Map() } : withoutDone(all);
-  const several = new Set(all.map((task) => task.repo)).size > 1;
+  const several = new Set(tasks.map((task) => task.repo)).size > 1;
   const placed = layout(tasks);
   const fit = state.graphFit;
   const { at, canvas, vertical, head, ordered, scale } = places(placed, size.width, size.height, fit);
