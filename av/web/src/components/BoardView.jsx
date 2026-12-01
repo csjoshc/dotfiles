@@ -127,7 +127,7 @@ export function BoardView({ state, dispatch, tasks, now }) {
 
   return (
     // Esc clears the selection through useKeys (keys.js), which first leaves a field, a dialog or the drawer.
-    <div className={`board-canvas${grouped ? "" : " flat"}${relating ? " selecting" : ""}`} ref={canvas}>
+    <div className={`board-canvas${grouped ? "" : " flat"}`} ref={canvas}>
       {unread.length > 0 && (
         <div id="board-unread" className="board-unread" role="alert">
           {unread.map(({ key, name, error }) => (
