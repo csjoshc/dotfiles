@@ -8,7 +8,7 @@
 // for the state filter, which a snapshot checks against the columns its rules name.
 import { columnsOf } from "../rules.js";
 
-// A fresh page. `fromUrl` is what url.js decodes: view, group, filters, query and drawer.
+// A fresh page. `fromUrl` is what url.js decodes: view, group, list sort, filters, query and drawer.
 export const initialState = (fromUrl = {}) => ({
   repos: [], // {key, name, error, findings}, in the snapshot's order
   tasks: [], // task views in board order; an update swaps one object and keeps every other
@@ -19,6 +19,7 @@ export const initialState = (fromUrl = {}) => ({
   detail: null, // task.json of the open drawer's task, and of no other
   view: "board", // board, list or graph
   group: "epic", // none or epic; a first visit groups by epic
+  listSort: null, // {by, way}: the List's header sort (selectors.LIST_SORTS); null is by state
   filters: { state: "", repo: "", epic: "", agent: "", time: "" }, // "" filters nothing
   query: "",
   selected: null, // a uid
@@ -110,6 +111,11 @@ export function reducer(state, action) {
       return put(state, "view", action.view);
     case "setGroup":
       return put(state, "group", action.group);
+    case "setListSort": {
+      const was = state.listSort;
+      const same = was ? was.by === action.sort?.by && was.way === action.sort?.way : action.sort == null;
+      return same ? state : { ...state, listSort: action.sort };
+    }
     case "setFilter":
       if (state.filters[action.field] === action.value) return state;
       return { ...state, filters: { ...state.filters, [action.field]: action.value } };
@@ -176,6 +182,8 @@ export const detail = (uid, json) => ({ type: "detail", uid, detail: json });
 
 export const setView = (view) => ({ type: "setView", view });
 export const setGroup = (group) => ({ type: "setGroup", group });
+// `sort` is {by, way}: a name of selectors.LIST_SORTS and "ascending" or "descending"; null is by state.
+export const setListSort = (sort) => ({ type: "setListSort", sort });
 // `field` is state, repo, epic, agent or time, and "" clears it.
 export const setFilter = (field, value) => ({ type: "setFilter", field, value });
 export const setQuery = (query) => ({ type: "setQuery", query });

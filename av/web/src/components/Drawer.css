@@ -97,26 +97,34 @@
   padding: 0;
   line-height: 1;
 }
+/* Copy: a press large enough to point at, 24 px or more. */
 .drawer-mini {
+  min-height: 1.5rem;
   padding: 0 var(--space-2);
   font-size: var(--type-small);
 }
 .drawer-btn {
   padding: var(--space-1) var(--space-3);
 }
-.drawer-link {
+/* What opens something: a task, an epic, a pull request. The link colour and a line under it say
+   so; every other value of the drawer is plain text. */
+.drawer-link,
+.drawer-fields a {
   padding: 0;
   border: 0;
   background: none;
-  color: var(--accent);
+  color: var(--link, var(--accent));
+  text-decoration: underline;
+  text-underline-offset: 0.15em;
 }
 :is(.drawer-close, .drawer-mini, .drawer-btn, .drawer-link):hover {
   border-color: var(--accent);
 }
-.drawer-link:hover {
-  text-decoration: underline;
+.drawer-link:hover,
+.drawer-fields a:hover {
+  text-decoration-thickness: 2px;
 }
-:is(.drawer-close, .drawer-mini, .drawer-btn, .drawer-link, .drawer-render a):focus-visible {
+:is(.drawer-close, .drawer-mini, .drawer-btn, .drawer-link, .drawer-render a, .drawer-fields a, .path-text):focus-visible {
   outline: 2px solid var(--accent);
   outline-offset: 1px;
 }
@@ -155,7 +163,38 @@
 .drawer-fields dd {
   margin: 0;
   min-width: 0;
+  color: var(--fg);
   overflow-wrap: anywhere;
+}
+
+/* A path on one line: its start gives way to an ellipsis, its last names stay. Plain text that
+   copies at a press, so it takes no link's colour. */
+.path-text {
+  display: inline-flex;
+  max-width: 100%;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: start;
+  white-space: nowrap;
+  cursor: copy;
+}
+.path-text-head {
+  flex: 0 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.path-text-tail {
+  flex: 0 0 auto;
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.path-text:hover {
+  text-decoration: underline dotted;
 }
 
 /* What the render wrote, as a page reads: only the server's own markup ever lands here. */
@@ -176,7 +215,7 @@
   padding-left: var(--space-6);
 }
 .drawer-render a {
-  color: var(--accent);
+  color: var(--link, var(--accent));
 }
 .drawer-render code {
   font-size: 0.9em;

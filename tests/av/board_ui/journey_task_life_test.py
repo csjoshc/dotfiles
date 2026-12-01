@@ -680,7 +680,7 @@ def test_a_failed_start_then_try_again(board_at, seeded, posts):
     # Its agent asks for a sign-in before it opens a session: a start that fails, with that cause.
     bead, fake = _scripted(seed, "HOLD the docs build", needs_login=True, turns={"HOLD": _holds})
     board.refresh(seed.repos[0].project)
-    cause = "Sign in to codex in a terminal, then try again."
+    cause = "Sign in to codex in a terminal, then press Try again."
     short = _view(bead)["short"]
     page = _board(board_at)
     drawer = _open(page, short)
