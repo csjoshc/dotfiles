@@ -71,6 +71,8 @@ UNITTEST = re.compile(r"^(?:FAIL|ERROR): \S+ \(([^)]+)\)")
 # pytest's last line (`2 failed, 9 passed, 1 error in 4.2s`); a suite naming fewer ids than it counts
 # cut its output short, and the ids it dropped could be anything.
 STATS = re.compile(r"^=*\s*((?:\d+ \w+(?:, )?)+) in \d+\.\d+s")
+# A run whose summary shows no passed test (all skipped, e.g. its prerequisite was missing) ran nothing.
+PASSED = re.compile(r"\b\d+ passed\b")
 COUNTED = re.compile(r"(\d+) (?:failed|errors?)\b")
 # unittest's last line (`FAILED (failures=2, errors=1)`), counted the same way.
 UNITTEST_STATS = re.compile(r"^FAILED \((.+)\)$")
@@ -247,7 +249,8 @@ def judge(root: Path, tree: str, accepts: Accepts, allowed: list[dict[str, Any]]
           suite: str = "") -> tuple[bool, tuple[Path, list[str], list[str]] | None, dict[str, Path]]:
     """Whether a finished log of this tree passes or fails only on allowed entries; else the newest failing
     log with what no entry excuses and the expired entries that alone matched, and the unfinished logs.
-    A log of one pytest run, which prints no suite lines, is read as one `suite` that ends with the run."""
+    A log of one pytest run, which prints no suite lines, is read as one `suite` that ends with the run;
+    a code-0 run whose summary shows no passed test reads as the suite skipped for a missing prerequisite."""
     unfinished: dict[str, Path] = {}
     unexplained: tuple[Path, list[str], list[str]] | None = None
     for log, code in run_logs(root, tree, accepts):
@@ -255,7 +258,11 @@ def judge(root: Path, tree: str, accepts: Accepts, allowed: list[dict[str, Any]]
             unfinished.setdefault(code, log)
             continue
         missing, lapsed_matches = [], []
-        text = log.read_text(errors="replace") + (f"\n{'fail' if code else 'pass'} {suite}\n" if suite else "")
+        text = log.read_text(errors="replace")
+        if suite:
+            ran = any(PASSED.search(m[1]) for line in text.splitlines() if (m := STATS.match(line)))
+            text += (f"\nfail {suite}\n" if code else f"\npass {suite}\n" if ran
+                     else f"\nskip {suite}: missing: a prerequisite; no test passed\n")
         for failure in failures(text, code):
             if listed(failure, allowed):
                 continue

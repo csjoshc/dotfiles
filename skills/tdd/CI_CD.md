@@ -18,6 +18,7 @@ Reference for running tests locally and in CI pipelines.
 Without hosted CI, the pre-push hook is the gate.
 It passes a commit for which no `test-impact` unit is stale: every test unit has a passing run whose inputs, the files that run read, are the files of that commit.
 Otherwise it wants a finished `tests/run.sh --fast` log for the pushed tree: every suite, without the slow tier.
+A commit that changes `av/web/src/` also needs a passing log of the board UI tests (`longrun.sh start board-ui -- uv run pytest -q -n 4 tests/av/board_ui`), whatever the units say.
 The full `tests/run.sh --strict` run happens at most once per PR, before the merge, and only when the user asks for it.
 There is no map from paths to tests to keep; the folder-level target (deep modules, mocks only at the folder interface) is a target, measured by `coupling`.
 
