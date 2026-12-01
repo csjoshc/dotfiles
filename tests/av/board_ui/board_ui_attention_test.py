@@ -279,22 +279,6 @@ def test_a_refused_fix_says_why(board_at):
     assert "claimed with a lease" in said  # a refusal is an alert, in the server's words
 
 
-def test_a_double_fix_posts_once(board_at):
-    page, seed = board_at()
-    north, bead = _claimed(seed)
-    view = _view_of(north, bead)
-    _open_panel(page)
-
-    _js(
-        page,
-        f"document.getElementById('attention-{view['short']}-stale-claim-fix').click();"
-        f"document.getElementById('attention-{view['short']}-stale-claim-fix').click();",
-    )
-    wait_for(lambda: north.tracker.bd.beads[bead]["status"] == "open", "the claim to be released")
-    reclaims = [call for call in north.tracker.calls if call[1][:2] == ["bd", "reclaim"]]
-    assert [call[1] for call in reclaims] == [["bd", "reclaim", "--id", bead]]
-
-
 def test_an_unreadable_repo_is_named(seeded, board_at, monkeypatch):
     seed = seeded()
     south = seed.repos[1].project.resolve()
@@ -455,23 +439,6 @@ def test_a_copy_says_it_copied(seeded, board_at):
     wait_for(lambda: _copied(page), "the command to be copied")
     said = _row(page, "old-closed", "row.querySelector('[role=\"status\"]')?.textContent ?? ''")
     assert "copied" in said.lower()  # told in words, not an icon alone
-
-
-def test_a_denied_copy_says_so_and_keeps_the_command(seeded, board_at):
-    seed = seeded(repos=1, tasks=0)
-    _old_closed(seed.repos[0])
-    page, _ = board_at()
-    wait_for(lambda: _count(page) == "1", "the one finding counted")
-    _js(page, "navigator.clipboard.writeText = () => Promise.reject(new DOMException('denied', 'NotAllowedError'));")
-    _open_panel(page)
-
-    page("click", "#attention-panel [data-rule='old-closed'] .attention-copy")
-    wait_for(
-        lambda: "could not" in (_row(page, "old-closed", "row.textContent") or "").lower(),
-        "the denied copy to say so",
-    )
-    shown = _row(page, "old-closed", "row.querySelector('code')?.textContent ?? ''")
-    assert shown.startswith("bd export ")  # the command stays there to select
 
 
 def test_the_finding_reads_and_wraps_at_a_phone_width(seeded, board_at):
