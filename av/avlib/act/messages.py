@@ -3,9 +3,9 @@
 files for a task's agent on the same path.
 
 Two presses carry text the user typed in av's panel, and they alone: a Reply's reaches a call only as a
-request filed on the task's subject (deliver), the path a comment takes; a New task's title and details reach
-`bd create` as the values of its options, each one element of one argv and never read by a shell, after
-`create` checked them against their rules.
+request filed on the task's subject (deliver), the path a comment takes; a New task's title, details and
+parent reach `bd create` as the values of its options, each one element of one argv and never read by a shell,
+after `create` checked them against their rules (a parent only as a whole bead id, `_under`).
 
 - Allow and Deny answer the permission request the task's agent waits on, the one the card showed and
   no newer one, with its once-only options (acp.card); a request no longer open answers nothing.
@@ -13,8 +13,9 @@ request filed on the task's subject (deliver), the path a comment takes; a New t
   prompt (next, during a turn); a task with a run and no agent has its session resumed for it first, so the
   reply is the agent's next message. View changes writes the task's diff, uncommitted changes included, as
   a page beside its subject and bound to the same session, and answers its address.
-- New task creates an open task from a title and details, with the harness the panel picked kept in its
-  metadata (`av_harness`) when it is not the default, so Start preselects it; the task shows Ready.
+- New task creates an open task from a title and details, a child of the parent the page names if any, with
+  the harness the panel picked kept in its metadata (`av_harness`) when it is not the default, so Start
+  preselects it; the task shows Ready.
 
 The `press` argument of `answer` hides the module of that name inside it: `_changed`, which takes none,
 is the one that reads `press.call`. Of the act modules it imports press and lifecycle, the second for the
