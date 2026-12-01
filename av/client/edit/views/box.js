@@ -241,6 +241,8 @@ export function mount(store, io) {
       left?.remove();
     }
     displaced = false;
+    // A fold the box stands in is opened: a draw brings the front matter's back closed (render.py).
+    for (const up of above(box)) if (up.localName === "details") up.open = true;
     if (block !== null) block.classList.add("editing");
     box.dataset.stands = stands;
     if (did !== null) moved();

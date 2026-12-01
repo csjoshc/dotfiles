@@ -7,7 +7,7 @@ import shutil
 import pytest
 from browser_support import add_comment, click_at, comment_mode, drag, wait_for
 from ui_box_test import ITEM, MARKED, listed, open_box
-from ui_live_test import LAST, THEIRS, box, change_the_first_paragraph, edit_on, plan
+from ui_live_test import LAST, LATER, OLD, THEIRS, box, change_the_first_paragraph, edit_on, plan
 
 pytestmark = [
     pytest.mark.e2e,
@@ -112,3 +112,15 @@ def test_the_changed_on_disk_warning_is_tinted_with_an_icon_and_a_held_save_is_m
     assert drawn["icon"] not in ("none", "normal", ""), "the warning has no icon"
     # A held Save is muted: not a lighter primary, which reads as one that takes a press.
     assert drawn["disabled"] and drawn["opacity"] == "1" and drawn["fill"] == "rgba(0, 0, 0, 0)"
+
+
+def test_a_box_on_the_front_matter_stays_in_sight_through_a_draw(doc, page, agent_writes, wait_for_rev):
+    edit_on(page)
+    # The front matter opened from its fold, and a box opened on it.
+    page("eval", "(() => { document.querySelector('.av-front').open = true; return true })()")
+    page("click", ".av-front code")
+    wait_for(lambda: page("is", "visible", "#av-edit-box")["visible"], "the box to open on the front matter")
+    # An agent changes another block: the draw brings the fold back closed.
+    wait_for_rev(agent_writes(plan(OLD, LATER)))
+    shown = "document.querySelector('#av-edit-box').checkVisibility()"
+    assert page("eval", shown)["result"], "the draw folded the open box away with the front matter"
