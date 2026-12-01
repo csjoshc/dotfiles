@@ -11,12 +11,9 @@ from datetime import timedelta
 from pathlib import Path
 
 import board_seed
-import pytest
 from avlib import act, board, views
-from avlib.routes import board_events, board_repos
-from browser_support import AGENT_BROWSER, wait_for
-
-pytestmark = [pytest.mark.e2e, pytest.mark.skipif(not AGENT_BROWSER, reason="missing: agent-browser")]
+from avlib.board import joined, stream
+from browser_support import wait_for
 
 # The title the seed's stale-claim bead carries (board_seed._stale_claim).
 CLAIMED = "Finish the claims audit"
@@ -71,7 +68,7 @@ def _open_panel(page) -> None:
 
 def _tasks() -> list[dict]:
     """Every task's view in board order, as the board's API answers it now."""
-    return views.snapshot(board_repos.gather())["tasks"]
+    return views.snapshot(joined.gather())["tasks"]
 
 
 def _view_of(repo, bead: str) -> dict:
@@ -83,7 +80,7 @@ def _expected(repo_keys: set[str] | None = None) -> int:
     """What the tool's count should read, by the snapshot the server answers now: each finding of a
     repo the filter would show, and one for each shown repo whose tracker cannot be read. The seed's
     claimed tasks go stale as real time passes, so the number is the server's, not a constant."""
-    repos = views.snapshot(board_repos.gather())["repos"]
+    repos = views.snapshot(joined.gather())["repos"]
     return sum(
         len(repo["findings"]) + (1 if repo["error"] else 0)
         for repo in repos
@@ -173,7 +170,7 @@ def test_a_fix_runs_its_one_call(board_at):
     # The server's watch sees the snapshot move only once the refresh has written it: keep nudging
     # it, as the real watch ticks, until the finding leaves the panel.
     def nudged() -> bool:
-        board_events.watched(north.project)
+        stream.watched(north.project)
         return not _in_page(page, f"attention-{view['short']}-stale-claim-fix")
 
     wait_for(nudged, "the finding to leave the panel")
@@ -376,7 +373,7 @@ def test_a_task_with_two_findings_loses_only_the_fixed(seeded, board_at):
     # The bead's status moves before the press's refresh writes the snapshot the collect keys on:
     # waiting for the file keeps the watch from the kept collect of before the press.
     wait_for(lambda: snapshot.read_text() != text, "the refresh's snapshot")
-    board_events.watched(north.project)  # the server's watch sees the snapshot move
+    stream.watched(north.project)  # the server's watch sees the snapshot move
     wait_for(lambda: _rows_holding(page, "stale-claim", bead) == 0, "the fixed finding to leave")
     assert _rows_holding(page, "missing-ticket", bead) == 1
     ids = _js(page, "[...document.querySelectorAll('#attention-panel [id]')].map((el) => el.id)")
@@ -404,7 +401,7 @@ def test_the_panel_closes_when_the_last_finding_leaves(seeded, board_at):
     # The bead's status moves before the press's refresh writes the snapshot the collect keys on:
     # waiting for the file keeps the watch from the kept collect of before the press.
     wait_for(lambda: snapshot.read_text() != text, "the refresh's snapshot")
-    board_events.watched(north.project)  # the server's watch sees the snapshot move
+    stream.watched(north.project)  # the server's watch sees the snapshot move
     wait_for(lambda: not _in_page(page, "attention-panel"), "the panel to close")
     # Focus lands on the header's next tool, never on the page itself.
     wait_for(lambda: _js(page, "document.activeElement.id") == "header-theme", "focus on the next tool")

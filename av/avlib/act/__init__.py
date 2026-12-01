@@ -68,7 +68,7 @@ from typing import Any
 from avlib.act import autocontinue, behind, hooks, owed, plans, review, sent, takeback
 from avlib.act.handoff import COPIED, hand_off
 from avlib.act.hooks import settle
-from avlib.act.landing import MERGE_TIMEOUT, fast_forward, merge, pull_of
+from avlib.act.landing import MERGE_TIMEOUT, fast_forward, merge, merge_plan, register_passkey
 from avlib.act.lifecycle import (
     HEARTBEAT,
     RESUME_TEXT,
@@ -126,8 +126,9 @@ __all__ = [
     "create_plan",
     "fast_forward",
     "merge",
-    "pull_of",
+    "merge_plan",
     "reattach",
+    "register_passkey",
     "reply",
     "settle",
     "start_plan",

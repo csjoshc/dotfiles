@@ -4,7 +4,7 @@
 // request, so the permission card draws them, with the same button.
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { Tooltip } from "@base-ui/react/tooltip";
-import { startBody } from "../../../client/capture.js";
+import { startBody } from "../confirm.js";
 import { runAction, startPlan, startable } from "../actions.js";
 import "./ActionBar.css";
 

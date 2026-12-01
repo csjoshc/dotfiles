@@ -17,19 +17,9 @@ from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
-from avlib import act, content, core, deliver, pages, passkey, registry, render, subjects
-from avlib.routes import board_api, board_events, board_repos, board_web, common, doc_edit, riddle, riddle_web
-from avlib.routes.board_posts import (
-    _changes,
-    _create,
-    _create_plan,
-    _merge,
-    _plan,
-    _pull,
-    _register,
-    _reply,
-    _step,
-)
+from avlib import content, core, deliver, pages, passkey, registry, render, subjects
+from avlib.board import stream
+from avlib.routes import board_api, board_posts, board_repos, board_web, common, doc_edit, riddle, riddle_web
 from avlib.routes.common import (
     MIME,
     _body,
@@ -43,17 +33,8 @@ from avlib.routes.common import (
 
 # What a page's shell posts besides a request, by route: each reads the page's row and the post's body.
 _POSTS: dict[str, Callable[[str, dict[str, Any]], dict[str, Any]]] = {
-    "/act": _step,
-    "/cancel-plan": lambda row, body: _plan(row, body, act.cancel_plan),
-    "/create": _create,
-    "/create-plan": _create_plan,
-    "/diff": _changes,
-    "/merge": _merge,
-    "/pull": _pull,
-    "/register": _register,
-    "/reply": _reply,
+    **board_posts.POSTS,
     "/save": doc_edit.save,
-    "/start-plan": lambda row, body: _plan(row, body, act.start_plan),
     "/theme": lambda row, body: _choose(body),
     "/thought": riddle.press,
     "/turn": riddle.turn,
@@ -331,7 +312,7 @@ class Page(_Handler):
         q = deliver.subscribe(signed)
         if board_repos.is_board(subject):
             # The board's stream opens with the whole board: every event after it is a diff on top.
-            q.put(("snapshot", board_events.snapshot()))
+            q.put(("snapshot", stream.snapshot()))
         snap = deliver.thread_snapshot(subject)
         snap["replay"] = True
         q.put(("thread", snap))

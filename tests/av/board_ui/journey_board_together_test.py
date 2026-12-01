@@ -19,11 +19,10 @@ from types import SimpleNamespace
 
 import pytest
 from avlib import acp, act, board, core, passkey, pulls, views
-from avlib.routes import board_events, board_repos, shell
-from browser_support import AGENT_BROWSER, make_fixtures, wait_for
+from avlib.board import joined, stream
+from avlib.routes import shell
+from browser_support import make_fixtures, wait_for
 from fake_acp import FakeAgent
-
-pytestmark = [pytest.mark.e2e, pytest.mark.skipif(not AGENT_BROWSER, reason="missing: agent-browser")]
 
 GUARD = 0.6
 HEAD = "5f2c1e0d9b8a7c6d5e4f3a2b1c0d9e8f7a6b5c4d"
@@ -42,8 +41,8 @@ CLIPBOARD = (
 def _served(monkeypatch):
     """What `server.serve` wires and the listeners these tests run under leave out: the look listener
     that publishes a press's refresh, and the one listener of every agent's activity entries."""
-    monkeypatch.setattr(act.hooks, "LOOKED", [*act.hooks.LOOKED, board_events.looked])
-    acp.listen(board_events.activity)
+    monkeypatch.setattr(act.hooks, "LOOKED", [*act.hooks.LOOKED, stream.looked])
+    acp.listen(stream.activity)
     yield
     acp.listen(None)
 
@@ -171,12 +170,12 @@ def _in_feed(page, drawer: str, kind: str, text: str) -> None:
 
 
 def _view(bead: str) -> dict:
-    return next(view for view in views.snapshot(board_repos.gather())["tasks"] if view["id"] == bead)
+    return next(view for view in views.snapshot(joined.gather())["tasks"] if view["id"] == bead)
 
 
 def _watched(repo) -> None:
     board.refresh(repo.project)
-    board_events.watched(repo.project)
+    stream.watched(repo.project)
 
 
 def _todays_clock(repo) -> None:
@@ -259,7 +258,7 @@ def _started(seed, bead: str, status: str, repo) -> None:
     seed.until(f"{bead} is {status}", lambda: acp.held(project).get(bead, {}).get("status") == status)
 
     def shown() -> bool:
-        tasks = views.snapshot(board_repos.gather())["tasks"]
+        tasks = views.snapshot(joined.gather())["tasks"]
         return any(view["id"] == bead and view["state"] == shows for view in tasks)
 
     wait_for(shown, f"the board to show {bead} as {shows}")

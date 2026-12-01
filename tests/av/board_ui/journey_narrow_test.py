@@ -11,10 +11,8 @@ from datetime import UTC, datetime, timedelta
 
 import pytest
 from avlib import act, views
-from avlib.routes import board_events, board_repos
-from browser_support import AGENT_BROWSER, wait_for
-
-pytestmark = [pytest.mark.e2e, pytest.mark.skipif(not AGENT_BROWSER, reason="missing: agent-browser")]
+from avlib.board import joined, stream
+from browser_support import wait_for
 
 # The sizes the presses and marks keep (skills/ui/references/technical-standards.md): what is
 # pressed is 44 px, 8 px stands between neighbours, an (i) mark is 24 px.
@@ -25,7 +23,7 @@ TARGET, GAP, MARK = 44, 8, 24
 def _looked(monkeypatch):
     """The look listener `serve` appends to act's LOOKED hooks. The listeners this file runs under
     never call `serve`, so a press's refresh would settle to LOOKED with no one publishing it."""
-    monkeypatch.setattr(act.hooks, "LOOKED", [*act.hooks.LOOKED, board_events.looked])
+    monkeypatch.setattr(act.hooks, "LOOKED", [*act.hooks.LOOKED, stream.looked])
 
 
 def _js(page, script: str):
@@ -45,7 +43,7 @@ def _text(page, element_id: str) -> str:
 
 
 def _tasks() -> list[dict]:
-    return views.snapshot(board_repos.gather())["tasks"]
+    return views.snapshot(joined.gather())["tasks"]
 
 
 def _view(seed, state: str, repo: int = 0) -> dict:

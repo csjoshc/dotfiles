@@ -12,17 +12,16 @@ from datetime import UTC, datetime, timedelta
 
 import pytest
 from avlib import act, board, views
-from avlib.routes import board_events, board_repos, shell
-from browser_support import AGENT_BROWSER, wait_for
-
-pytestmark = [pytest.mark.e2e, pytest.mark.skipif(not AGENT_BROWSER, reason="missing: agent-browser")]
+from avlib.board import joined, stream
+from avlib.routes import shell
+from browser_support import wait_for
 
 
 @pytest.fixture(autouse=True)
 def _looked(monkeypatch):
     """The look listener `serve` appends to act's LOOKED hooks. The listeners this file runs under
     never call `serve`, so a press's refresh would settle to LOOKED with no one publishing it."""
-    monkeypatch.setattr(act.hooks, "LOOKED", [*act.hooks.LOOKED, board_events.looked])
+    monkeypatch.setattr(act.hooks, "LOOKED", [*act.hooks.LOOKED, stream.looked])
 
 # The board's columns: each view's `column` value and the element id of the column that holds it.
 COLUMNS = ["todo", "working", "needs_you", "in_review", "done"]
@@ -53,7 +52,7 @@ def _state(page, read: str):
 
 def _tasks() -> list[dict]:
     """Every task's view in board order, as the board's API answers it now."""
-    return views.snapshot(board_repos.gather())["tasks"]
+    return views.snapshot(joined.gather())["tasks"]
 
 
 def _view(seed, state: str, repo: int = 0) -> dict:
@@ -64,7 +63,7 @@ def _view(seed, state: str, repo: int = 0) -> dict:
 
 def _epics() -> list[dict]:
     """The epic entries the board's API answers now."""
-    return views.snapshot(board_repos.gather())["epics"]
+    return views.snapshot(joined.gather())["epics"]
 
 
 def _lane(entry: dict) -> str:
@@ -84,7 +83,7 @@ def _stamp_close(seed, repo: int, bead: str, days: float) -> None:
     fixed time, which leaves the week the unfolded Done column shows as the real days pass."""
     seed.repos[repo].tracker.bd.beads[bead]["closed_at"] = (datetime.now(UTC) - timedelta(days=days)).isoformat()
     board.refresh(seed.repos[repo].project)  # as a watcher process leaves it
-    board_events.watched(seed.repos[repo].project)  # and the server's watch sees the snapshot move
+    stream.watched(seed.repos[repo].project)  # and the server's watch sees the snapshot move
 
 
 def _close_ago(seed, repo: int, title: str, days: float) -> str:
@@ -813,7 +812,7 @@ def test_epics_of_one_slug_share_no_id(board_at, seeded):
     for title in ("Plan a.b", "Plan a b"):
         bd.create(f"A child of {title}", parent=bd.create(title, kind="epic"))
     board.refresh(seed.repos[0].project)
-    board_events.watched(seed.repos[0].project)
+    stream.watched(seed.repos[0].project)
     wait_for(lambda: len(_js(page, lanes)) == 8, "the two new epics' lanes")
     assert _js(page, repeated) == []
 

@@ -10,7 +10,7 @@ from datetime import UTC, datetime, timedelta
 import board_seed
 import pytest
 from avlib import board, views
-from avlib.routes import board_events, board_repos
+from avlib.board import joined, stream
 from browser_support import AGENT_BROWSER, wait_for
 
 # The refresh before any seed wraps it: a seed wraps the one it finds, and a second seed in a test would
@@ -30,7 +30,7 @@ def _in_page(page, element_id: str) -> bool:
 
 def _tasks() -> list[dict]:
     """Every task's view in board order, as the board's API answers it now."""
-    return views.snapshot(board_repos.gather())["tasks"]
+    return views.snapshot(joined.gather())["tasks"]
 
 
 def _shown(page, tasks: list[dict]) -> list[str]:
@@ -92,14 +92,14 @@ def _next_board(page, tmp_path, monkeypatch, **seed) -> list[str]:
     """The next test's board, on the repo key of the board the page drew, opened in the page: the uids
     of the tasks its stream's snapshot sent, once that snapshot, the last word, is in the page."""
     snapshots = []
-    real = board_events.snapshot
+    real = stream.snapshot
 
     def taken():
         got = real()
         snapshots.append(got)
         return got
 
-    monkeypatch.setattr(board_events, "snapshot", taken)
+    monkeypatch.setattr(stream, "snapshot", taken)
     # What `seeded` does before each test's board (board_ui/conftest.py:36, and :51 after it), done here
     # by hand: this pins that dropping the kept boards is enough, not that the fixture still drops them.
     board_seed.drop_kept_boards()

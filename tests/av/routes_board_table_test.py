@@ -10,7 +10,8 @@ from pathlib import Path
 
 import pytest
 from avlib import board, registry
-from avlib.routes import board_api, board_repos, board_web, shell
+from avlib.board import joined
+from avlib.routes import board_api, board_web, shell
 from opened import open_page
 from server_support import STEP, Bd, board_page, own_host, page
 
@@ -95,7 +96,7 @@ def test_gather_answers_each_registered_repo(tmp_path, monkeypatch):
     _tracker(monkeypatch, {north: "n-1", south: "s-1"})
     _registered(north, "north-page")
     _registered(south, "south-page")
-    rows = board_repos.gather()
+    rows = joined.gather()
     assert [(key, name) for key, name, _ in rows] == [("north-page", "north"), ("south-page", "south")]
     datas = {key: data for key, _, data in rows}
     north, south = datas["north-page"], datas["south-page"]
@@ -108,7 +109,7 @@ def test_two_repos_of_one_name_are_told_apart(tmp_path, monkeypatch):
     _tracker(monkeypatch, {work: "w-1", home: "h-1"})
     _registered(work, "work-page")
     _registered(home, "home-page")
-    assert [(key, name) for key, name, _ in board_repos.gather()] == [
+    assert [(key, name) for key, name, _ in joined.gather()] == [
         ("work-page", "work/app"),
         ("home-page", "home/app"),
     ]
@@ -119,7 +120,7 @@ def test_an_unreadable_tracker_gathers_as_none(tmp_path, monkeypatch):
     _tracker(monkeypatch, {whole: "w-1"})
     _registered(whole, "whole-page")
     _registered(broken, "broken-page")
-    datas = {key: data for key, _, data in board_repos.gather()}
+    datas = {key: data for key, _, data in joined.gather()}
     assert datas["broken-page"] is None
     data = datas["whole-page"]
     assert data is not None and [i["id"] for i in data["issues"]] == ["w-1"]
@@ -140,7 +141,7 @@ def test_a_tracker_whose_collect_raises_gathers_as_none(tmp_path, monkeypatch):
         return collect(project, *args, **kwargs)
 
     monkeypatch.setattr(board, "collect", raising)
-    datas = {key: data for key, _, data in board_repos.gather()}
+    datas = {key: data for key, _, data in joined.gather()}
     assert datas["broken-page"] is None
     data = datas["whole-page"]
     assert data is not None and [i["id"] for i in data["issues"]] == ["w-1"]

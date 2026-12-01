@@ -7,11 +7,8 @@ packages or the file skips."""
 import json
 import time
 
-import pytest
 from avlib import board, deliver, threads
-from browser_support import AGENT_BROWSER, box_is_open, fold_button, wait_for
-
-pytestmark = [pytest.mark.e2e, pytest.mark.skipif(not AGENT_BROWSER, reason="missing: agent-browser")]
+from browser_support import box_is_open, fold_button, wait_for
 
 # A violation of the page's Content-Security-Policy never shows in the console agent-browser reads:
 # the page itself keeps every report Chrome made, the ones buffered while it loaded included.

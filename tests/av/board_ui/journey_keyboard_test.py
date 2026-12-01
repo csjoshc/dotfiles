@@ -12,25 +12,23 @@ import time
 
 import pytest
 from avlib import acp, act, pulls, views
-from avlib.routes import board_events, board_repos
-from browser_support import AGENT_BROWSER, wait_for
-
-pytestmark = [pytest.mark.e2e, pytest.mark.skipif(not AGENT_BROWSER, reason="missing: agent-browser")]
+from avlib.board import joined, stream
+from browser_support import wait_for
 
 
 @pytest.fixture(autouse=True)
 def _looked(monkeypatch):
     """The look listener `serve` appends to act's LOOKED hooks. The listeners this file runs under
     never call `serve`, so a press's refresh would settle to LOOKED with no one publishing it."""
-    monkeypatch.setattr(act.hooks, "LOOKED", [*act.hooks.LOOKED, board_events.looked])
+    monkeypatch.setattr(act.hooks, "LOOKED", [*act.hooks.LOOKED, stream.looked])
 
 
 @pytest.fixture(autouse=True)
 def _activity_feed():
     """The live half of the feed: agent entries reach the board page through the one activity
-    listener, which `server.serve` sets to `board_events.activity` and the `listeners` fixture —
+    listener, which `server.serve` sets to `stream.activity` and the `listeners` fixture —
     `server.listen` alone — leaves unset. These tests wire it as serve does."""
-    acp.listen(board_events.activity)
+    acp.listen(stream.activity)
     yield
     acp.listen(None)
 
@@ -83,7 +81,7 @@ def _state(page, read: str):
 
 def _tasks() -> list[dict]:
     """Every task's view in board order, as the board's API answers it now."""
-    return views.snapshot(board_repos.gather())["tasks"]
+    return views.snapshot(joined.gather())["tasks"]
 
 
 def _view(bead: str) -> dict:

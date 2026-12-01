@@ -10,7 +10,8 @@ import threading
 
 import pytest
 from avlib import board, core, views
-from avlib.routes import board_api, board_events, board_repos, shell
+from avlib.board import joined, stream
+from avlib.routes import board_api, shell
 from browser_support import AGENT_BROWSER, wait_for
 
 pytestmark = [pytest.mark.e2e, pytest.mark.skipif(not AGENT_BROWSER, reason="missing: agent-browser")]
@@ -79,7 +80,7 @@ def _ground(page, selector):
 
 
 def _tasks():
-    return views.snapshot(board_repos.gather())["tasks"]
+    return views.snapshot(joined.gather())["tasks"]
 
 
 def _view(seed, state, repo=0):
@@ -102,7 +103,7 @@ def _drawer(page, view):
 
 def _refresh(repo):
     board.refresh(repo.project)
-    board_events.watched(repo.project)
+    stream.watched(repo.project)
 
 
 def _tabs(page):

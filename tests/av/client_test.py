@@ -10,6 +10,8 @@ from typing import Any
 import pytest
 
 CAPTURE = Path(__file__).resolve().parents[2] / "av/client/capture.js"
+# The board's Start, Cancel and Merge contract, a plain module of the board client.
+CONFIRM = Path(__file__).resolve().parents[2] / "av/web/src/confirm.js"
 NODE = shutil.which("node")
 pytestmark = pytest.mark.skipif(not NODE, reason="missing: node")
 
@@ -35,13 +37,12 @@ ELEMENT_CAPS = {
 }
 
 
-@pytest.fixture(scope="module")
-def answers(tmp_path_factory):
-    """answers(name, calls) -> what the function of that name returns for each call's arguments, in one node
-    process; None for a call it returns nothing for."""
+def _runner(tmp_path_factory, module: Path):
+    """run(name, calls) -> what the function of that name in `module` returns for each call's arguments, in
+    one node process; None for a call it returns nothing for."""
     assert NODE
     driver = tmp_path_factory.mktemp("client") / "driver.mjs"
-    driver.write_text(DRIVER % json.dumps(str(CAPTURE)))
+    driver.write_text(DRIVER % json.dumps(str(module)))
 
     def run(name, calls):
         done = subprocess.run([NODE, str(driver), json.dumps([name, calls])], capture_output=True, text=True, timeout=30)
@@ -49,6 +50,18 @@ def answers(tmp_path_factory):
         return json.loads(done.stdout)
 
     return run
+
+
+@pytest.fixture(scope="module")
+def answers(tmp_path_factory):
+    """answers(name, calls) -> what capture.js's function of that name returns for each call."""
+    return _runner(tmp_path_factory, CAPTURE)
+
+
+@pytest.fixture(scope="module")
+def confirmed(tmp_path_factory):
+    """confirmed(name, calls) -> what confirm.js's function of that name returns for each call."""
+    return _runner(tmp_path_factory, CONFIRM)
 
 
 @pytest.fixture(scope="module")
@@ -435,15 +448,15 @@ def test_a_press_message_is_not_a_bridge_message(answers):
     assert exported & {"stepBody", "takesAsk", "sectionOf", "answeredMessage", "MERGE", "askRequest"} == set()
 
 
-def test_a_confirm_carries_the_bead_and_the_number_the_panel_showed(answers):
+def test_a_confirm_carries_the_bead_and_the_number_the_panel_showed(confirmed):
     # red-first: exempt preservation; mergeOf and confirmBody are unchanged: the bead is handed over as it is, where
     # a press report held it before.
     # What the server answered for the bead's pull: the five things the dialog shows, and no more is kept.
     shown = {"repo": "o/r", "base": "main", "number": 7, "title": "Add <b>the</b> thing", "state": "open"}
-    [merging] = answers("mergeOf", [["p-1", {**shown, "head": "5f2c", "said": "dropped"}]])
+    [merging] = confirmed("mergeOf", [["p-1", {**shown, "head": "5f2c", "said": "dropped"}]])
     assert merging == {"bead": "p-1", "pull": shown}
     # Confirm posts the bead and the number shown: nothing else, and nothing the page said.
-    assert answers("confirmBody", [[merging]]) == [{"bead": "p-1", "number": 7}]
+    assert confirmed("confirmBody", [[merging]]) == [{"bead": "p-1", "number": 7}]
     # An answer that is not a pull's shape opens no Confirm.
     odd = [
         {**shown, "number": "7"},
@@ -455,10 +468,10 @@ def test_a_confirm_carries_the_bead_and_the_number_the_panel_showed(answers):
         "o/r #7",
         None,
     ]
-    assert answers("mergeOf", [["p-1", answer] for answer in odd]) == [None] * len(odd)
+    assert confirmed("mergeOf", [["p-1", answer] for answer in odd]) == [None] * len(odd)
 
 
-def test_the_start_section_posts_the_harness_picked_and_trust_only_with_the_folder_it_showed(answers):
+def test_the_start_section_posts_the_harness_picked_and_trust_only_with_the_folder_it_showed(confirmed):
     read = {
         "harnesses": [{"name": "codex", "available": ""}, {"name": "g-omp", "available": "omp is not installed"}],
         "chosen": "codex",
@@ -466,10 +479,10 @@ def test_the_start_section_posts_the_harness_picked_and_trust_only_with_the_fold
         "verbs": {"start": {"label": "Start", "tip": "starts it"}, "trust_start": {"label": "Trust and start", "tip": "trusts it"}},
         "more": "dropped",
     }
-    [starting] = answers("startPlanOf", [["p-1", read]])
+    [starting] = confirmed("startPlanOf", [["p-1", read]])
     assert starting == {"bead": "p-1", "harnesses": read["harnesses"], "chosen": "codex", "trust": {"codex": "/r/proj"},
                         "verbs": read["verbs"]}
-    assert answers("startBody", [[starting, "codex"], [{**starting, "trust": {}}, "codex"], [starting, "devin"]]) == [
+    assert confirmed("startBody", [[starting, "codex"], [{**starting, "trust": {}}, "codex"], [starting, "devin"]]) == [
         {"verb": "trust_start", "bead": "p-1", "harness": "codex", "folder": "/r/proj"},
         {"verb": "start", "bead": "p-1", "harness": "codex"},
         {"verb": "start", "bead": "p-1", "harness": "devin"},
@@ -477,45 +490,45 @@ def test_the_start_section_posts_the_harness_picked_and_trust_only_with_the_fold
     odd = [{**read, "harnesses": []}, {**read, "harnesses": [{"name": "codex"}]}, {**read, "chosen": 5}, {**read, "trust": {"codex": 1}},
            {**read, "trust": None}, {**read, "verbs": None}, {**read, "verbs": {"start": {"label": "Start", "tip": "t"}}},
            {**read, "verbs": {"start": {"label": 1, "tip": "t"}, "trust_start": {"label": "T", "tip": "t"}}}, "codex", None]
-    assert answers("startPlanOf", [["p-1", answer] for answer in odd]) == [None] * len(odd)
+    assert confirmed("startPlanOf", [["p-1", answer] for answer in odd]) == [None] * len(odd)
 
 
-def test_the_cancel_section_says_what_a_cancel_stops_closes_removes_and_keeps(answers):
+def test_the_cancel_section_says_what_a_cancel_stops_closes_removes_and_keeps(confirmed):
     read = {"agent": True, "pull": {"number": 7, "url": "https://example.test/pull/7"}, "worktree": "/r/.worktrees/p-1", "kept": [],
             "branch": "task/p-1"}
-    [cancelling] = answers("cancelPlanOf", [["p-1", {**read, "more": "dropped"}]])
+    [cancelling] = confirmed("cancelPlanOf", [["p-1", {**read, "more": "dropped"}]])
     assert cancelling == {"bead": "p-1", **read}
-    assert answers("cancelSays", [[cancelling]]) == [[
+    assert confirmed("cancelSays", [[cancelling]]) == [[
         "Its agent is stopped.",
         "Pull request #7 is closed.",
         "Its worktree at /r/.worktrees/p-1 is removed.",
         "Its branch task/p-1 stays, here and on GitHub.",
     ]]
     kept = {**cancelling, "agent": False, "pull": None, "kept": ["a.py", ".agent-local/n.md"]}
-    assert answers("cancelSays", [[kept], [{**kept, "worktree": "", "branch": "", "kept": []}]]) == [
+    assert confirmed("cancelSays", [[kept], [{**kept, "worktree": "", "branch": "", "kept": []}]]) == [
         ["No agent runs it.", "It has no open pull request.",
          "Its worktree at /r/.worktrees/p-1 is kept: it holds files that are not committed: a.py, .agent-local/n.md.",
          "Its branch task/p-1 stays, here and on GitHub."],
         ["No agent runs it.", "It has no open pull request.", "It has no worktree."],
     ]
     # Confirm posts the verb and the bead, and nothing the section showed.
-    assert answers("cancelBody", [[cancelling]]) == [{"verb": "cancel", "bead": "p-1"}]
+    assert confirmed("cancelBody", [[cancelling]]) == [{"verb": "cancel", "bead": "p-1"}]
     odd = [{**read, "agent": "yes"}, {**read, "pull": {"number": 0, "url": "u"}}, {**read, "kept": [1]}, {**read, "worktree": None}, None]
-    assert answers("cancelPlanOf", [["p-1", answer] for answer in odd]) == [None] * len(odd)
+    assert confirmed("cancelPlanOf", [["p-1", answer] for answer in odd]) == [None] * len(odd)
 
 
-def test_the_cancel_section_names_the_plan_tickets_a_cancel_closes(answers):
+def test_the_cancel_section_names_the_plan_tickets_a_cancel_closes(confirmed):
     read = {"agent": False, "pull": None, "worktree": "", "kept": [], "branch": "",
             "children": [{"id": "p-1.1", "title": "First ticket"}, {"id": "p-1.2", "title": "Second"}]}
-    [cancelling] = answers("cancelPlanOf", [["p-1", read]])
+    [cancelling] = confirmed("cancelPlanOf", [["p-1", read]])
     assert cancelling == {"bead": "p-1", **read}
-    assert answers("cancelSays", [[cancelling], [{**cancelling, "children": []}]]) == [
+    assert confirmed("cancelSays", [[cancelling], [{**cancelling, "children": []}]]) == [
         ["No agent runs it.", "It has no open pull request.", "It has no worktree.",
          "Its live plan tickets are cancelled: p-1.1 (First ticket), p-1.2 (Second)."],
         ["No agent runs it.", "It has no open pull request.", "It has no worktree."],
     ]
     odd = [{**read, "children": "p-1.1"}, {**read, "children": [{"id": 1, "title": "t"}]}, {**read, "children": [{"id": "p-1.1"}]}]
-    assert answers("cancelPlanOf", [["p-1", answer] for answer in odd]) == [None] * len(odd)
+    assert confirmed("cancelPlanOf", [["p-1", answer] for answer in odd]) == [None] * len(odd)
 
 
 def test_a_checked_message_becomes_the_request_the_comment_box_is_about(answers):

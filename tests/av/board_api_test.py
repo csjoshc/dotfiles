@@ -1,4 +1,4 @@
-"""routes/board_api.py, routes/board_repos.py and view_detail.py: the one board's JSON.
+"""routes/board_api.py, routes/board_repos.py, board/joined.py and view_detail.py: the one board's JSON.
 
 `board.json` is the snapshot of every registered repo, `task.json` one task's details for the drawer,
 the posts in `_POSTS` read the repo's key from the body on the board page alone, and POST /ticket opens
@@ -10,7 +10,7 @@ ticket goes through cmark. A test that uses the seed ends its agents itself befo
 import json
 
 import pytest
-from avlib import acp, board, registry
+from avlib import acp, board, kinds, registry
 from board_seed import build
 from opened import open_page
 from server_support import own_host, page
@@ -55,6 +55,12 @@ def test_board_json_holds_every_registered_repo(servers, tmp_path, monkeypatch):
     beads = {bead for repo in seed.repos for bead in repo.tracker.bd.beads}
     assert {task["id"] for task in shown["tasks"]} == beads
     assert {task["repo"] for task in shown["tasks"]} == {repo.key for repo in seed.repos}
+    # The rules the client draws by come with it, each from the module that owns it.
+    assert shown["rules"] == {
+        "columns": ["todo", "working", "needs_you", "in_review", "done"],
+        "done_days": 7,
+        "text_cap": kinds.TEXT_CAP,
+    }
     # A longer path under the route's first part is not the route, on the board page either.
     assert page("GET", f"/p/{signed}/board.json/x", host=host)[0] == 404
     # On a doc page the route answers 404.

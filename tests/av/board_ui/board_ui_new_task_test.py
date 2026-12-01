@@ -14,17 +14,16 @@ from types import SimpleNamespace
 
 import pytest
 from avlib import act, views
-from avlib.routes import board_events, board_repos, shell
-from browser_support import AGENT_BROWSER, wait_for
-
-pytestmark = [pytest.mark.e2e, pytest.mark.skipif(not AGENT_BROWSER, reason="missing: agent-browser")]
+from avlib.board import joined, stream
+from avlib.routes import shell
+from browser_support import wait_for
 
 
 @pytest.fixture(autouse=True)
 def _looked(monkeypatch):
     """The look listener `serve` appends to act's LOOKED hooks. The listeners this file runs under
     never call `serve`, so a create's refresh would settle to LOOKED with no one publishing it."""
-    monkeypatch.setattr(act.hooks, "LOOKED", [*act.hooks.LOOKED, board_events.looked])
+    monkeypatch.setattr(act.hooks, "LOOKED", [*act.hooks.LOOKED, stream.looked])
 
 
 @pytest.fixture()
@@ -64,7 +63,7 @@ def _state(page, read: str):
 
 def _tasks() -> list[dict]:
     """Every task's view in board order, as the board's API answers it now."""
-    return views.snapshot(board_repos.gather())["tasks"]
+    return views.snapshot(joined.gather())["tasks"]
 
 
 def _field(page, element_id: str) -> str:
@@ -403,7 +402,7 @@ def test_the_helper_waits_for_the_board(board_at, monkeypatch):
     """The board's first answer held six seconds — the read both the stream's snapshot and board.json
     make waits from the first ask — and the helper that opens the dialog still opens it: it waits
     for the repos before it presses New task."""
-    collected = board_repos._collected
+    collected = joined.collected
     until: list[float] = []
 
     def held(project):
@@ -412,7 +411,7 @@ def test_the_helper_waits_for_the_board(board_at, monkeypatch):
         time.sleep(max(0, until[0] - time.monotonic()))
         return collected(project)
 
-    monkeypatch.setattr(board_repos, "_collected", held)
+    monkeypatch.setattr(joined, "collected", held)
     page, _seed = board_at()
     _open_dialog(page)
     assert _in_page(page, "new-task-dialog")
