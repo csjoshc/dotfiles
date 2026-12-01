@@ -8,6 +8,7 @@ from html.parser import HTMLParser
 import pytest
 from avlib import pages, render
 from avlib.board import state
+from pages_support import shell_rules, themes
 
 pytestmark = pytest.mark.pure
 
@@ -163,22 +164,6 @@ TOKYO = {
 }
 
 
-def themes(css: str) -> list[dict[str, str]]:
-    """What the variables of a stylesheet of colour_variables come to, every var() followed: under its
-    dark rule, then under each of its two light rules (the system's scheme, the panel's toggle), laid
-    over the dark one as the cascade lays them on the one element all three name."""
-    dark, *lights = (dict(re.findall(r"(--[\w-]+):\s*([^;}]+)", body)) for body in re.findall(r"\{([^{}]*)\}", css))
-
-    def followed(variables: dict[str, str]) -> dict[str, str]:
-        def value(name: str) -> str:
-            named = re.fullmatch(r"var\((--[\w-]+)\)", variables[name])
-            return value(named[1]) if named else variables[name]
-
-        return {name: value(name) for name in variables}
-
-    return [followed(dark), *(followed(dark | light) for light in lights)]
-
-
 def test_pages_use_tokyo_night():
     dark, system_light, chosen_light = themes(pages.colour_variables())
     assert dark["--bg"] == "#1a1b26" and system_light["--bg"] == chosen_light["--bg"] == "#e1e2e7"
@@ -224,17 +209,6 @@ def test_the_marks_overlay_uses_the_same_palette():
     assert pages.marks_style().startswith(style)
 
 
-def _shell_rules() -> list[tuple[str, dict[str, str]]]:
-    """Each rule of the shell's stylesheet, as (selector, its declarations). A rule inside a media
-    query reads as the rule it is; comments are dropped."""
-    [css] = re.findall(r"<style>(.*?)</style>", pages.doc_page("t", "", "s.ig"), re.DOTALL)
-    rules = re.findall(r"([^{}]+)\{([^{}]*)\}", re.sub(r"/\*.*?\*/", "", css, flags=re.DOTALL))
-    return [
-        (" ".join(selector.split()), dict(re.findall(r"([\w-]+)\s*:\s*([^;]+?)\s*(?:;|$)", body)))
-        for selector, body in rules
-    ]
-
-
 def test_the_shell_publishes_the_scale_on_the_root():
     # The table itself, written out: the names and values a page's styles are written against.
     scale = {
@@ -244,10 +218,10 @@ def test_the_shell_publishes_the_scale_on_the_root():
         "--line-tight": "1.3", "--line-body": "1.45",
     }
     # On the root itself, under no theme and no media query: a popup drawn outside a page's own element reads it too.
-    on_root = [declared for selector, declared in _shell_rules() if selector == ":root"]
+    on_root = [declared for selector, declared in shell_rules() if selector == ":root"]
     assert {name: value for declared in on_root for name, value in declared.items() if name in scale} == scale
     # Each once: the stylesheet has one scale.
-    everywhere = [name for _, declared in _shell_rules() for name in declared if name in scale]
+    everywhere = [name for _, declared in shell_rules() for name in declared if name in scale]
     assert sorted(everywhere) == sorted(scale)
     # And held in one place in the code, where a check reads the names (styles_test.py).
     assert {f"--{name}": value for name, value in pages.SCALE.items()} == scale
@@ -285,7 +259,7 @@ def test_an_aria_disabled_button_takes_the_disabled_look():
     """A button that cannot be used but must keep the keyboard's focus carries `aria-disabled`, and
     the rule that dims `disabled` dims it too — one rule, so a copy cannot drift. The hover's
     brighten leaves it alone."""
-    rules = _shell_rules()
+    rules = shell_rules()
     matching = [(selector, declared) for selector, declared in rules if '.av-button[aria-disabled="true"]' in selector]
     assert len(matching) == 1
     selector, declared = matching[0]
@@ -299,7 +273,7 @@ def test_the_panels_head_gives_comment_edit_and_the_state_a_place_each():
     """Comment, Edit and the agent's state each keep a place of the head's one row, whether the edit
     client added Edit or not, so none moves when another comes or goes; the state is a pill on one line,
     cut where the row ends."""
-    rules = dict(_shell_rules())
+    rules = dict(shell_rules())
     assert rules["#av-head"]["display"] == "grid" and "flex-wrap" not in rules["#av-head"]
     places = {name: rules[f"#av-{name}"]["grid-area"] for name in ("pick", "edit", "status")}
     assert places == {"pick": "1 / 1", "edit": "1 / 2", "status": "1 / 3"}
@@ -314,6 +288,6 @@ def test_no_rule_reaches_send_its_field_or_those_lines_by_id_except_to_place_the
     # how the message box grows with its text.
     place = {"flex", "min-width", "resize", "margin", "field-sizing", "min-height", "max-height"}
     by_id = re.compile(r"#av-(?:input|failed|note)\b|#av-form\b.*\bbutton\b")
-    reaching = {selector: sorted(set(declared) - place) for selector, declared in _shell_rules() if by_id.search(selector)}
+    reaching = {selector: sorted(set(declared) - place) for selector, declared in shell_rules() if by_id.search(selector)}
     assert {selector: extra for selector, extra in reaching.items() if extra} == {}
     assert reaching, "the rules that place them are still found"

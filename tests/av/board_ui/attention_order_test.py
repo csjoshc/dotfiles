@@ -4,11 +4,8 @@ The seeded board and the page come from this directory's conftest."""
 
 import json
 
+from board_ui_support import js as _js
 from browser_support import wait_for
-
-
-def _js(page, script: str):
-    return page("eval", script)["result"]
 
 
 def _repo(repo, error: str = "", stale: int = 0) -> dict:

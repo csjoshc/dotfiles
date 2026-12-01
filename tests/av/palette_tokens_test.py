@@ -6,7 +6,7 @@ import re
 
 import pytest
 from avlib import pages
-from pages_test import _shell_rules, themes
+from pages_support import shell_rules, themes
 
 pytestmark = pytest.mark.pure
 
@@ -78,17 +78,17 @@ def test_a_solid_buttons_label_reaches_aa(theme):
 def test_a_docs_links_are_the_link_colour_and_underlined():
     # A doc's and a note's text (.av-doc): blue marks a link, and so does a line under it, for whoever
     # cannot tell the hue; a heading is told by its weight and keeps the body's colour.
-    rules = dict(_shell_rules())
+    rules = dict(shell_rules())
     assert rules[".av-doc a"]["color"].startswith("var(--link")
     assert rules[".av-doc a"]["text-decoration-line"] == "underline"
-    headings = [body for selector, body in _shell_rules() if re.search(r"\bh[1-6]\b", selector)]
+    headings = [body for selector, body in shell_rules() if re.search(r"\bh[1-6]\b", selector)]
     assert headings and not any("color" in body for body in headings)
 
 
 def test_a_docs_front_matter_folds_under_a_small_quiet_disclosure():
     # render.py folds front matter under <details class="av-front"><summary>: the summary is a small line
     # in the quiet ink of labels, pressed like a control and ringed like one when the keyboard is on it.
-    rules = dict(_shell_rules())
+    rules = dict(shell_rules())
     summary = rules[".av-front > summary"]
     assert {name: summary.get(name) for name in ("font-size", "color", "cursor", "margin-bottom")} == {
         "font-size": "var(--type-small)", "color": "var(--quiet-ink)", "cursor": "pointer", "margin-bottom": "16px"}

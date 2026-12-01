@@ -10,33 +10,16 @@ import json
 import re
 
 import pytest
+from board_ui_support import contrast as _contrast
+from board_ui_support import js as _js
+from board_ui_support import rgb as _rgb
 from browser_support import wait_for
 
 COLUMNS = ["todo", "working", "needs_you", "in_review", "done"]
 
 
-def _js(page, script: str):
-    return page("eval", script)["result"]
-
-
 def _style(page, selector: str, prop: str) -> str:
     return _js(page, f"getComputedStyle(document.querySelector({json.dumps(selector)}))[{json.dumps(prop)}]")
-
-
-def _rgb(colour: str) -> tuple[int, ...]:
-    found = re.fullmatch(r"rgba?\((\d+), (\d+), (\d+)(?:, [\d.]+)?\)", colour)
-    assert found is not None, colour
-    return tuple(int(c) for c in found.groups())
-
-
-def _contrast(fg: tuple[int, ...], bg: tuple[int, ...]) -> float:
-    def lum(rgb) -> float:
-        cs = [c / 255 for c in rgb]
-        cs = [c / 12.92 if c <= 0.04045 else ((c + 0.055) / 1.055) ** 2.4 for c in cs]
-        return 0.2126 * cs[0] + 0.7152 * cs[1] + 0.0722 * cs[2]
-
-    lighter, darker = sorted((lum(fg), lum(bg)), reverse=True)
-    return (lighter + 0.05) / (darker + 0.05)
 
 
 def _theme(page, theme: str) -> None:

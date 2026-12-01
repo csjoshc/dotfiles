@@ -12,6 +12,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
+import drive_ops
 import todo
 
 DAG = "repo/.agent-local/plan/example/task-sequence.md"
@@ -199,7 +200,7 @@ def write_states(monkeypatch: Any, root: Path) -> Callable[[str], None]:
     drive; the function returned answers with another entry by name."""
 
     def use(name: str) -> None:
-        monkeypatch.setattr(todo, "observe_write", lambda facts: write_seen(name, root))
+        monkeypatch.setattr(drive_ops, "observe_write", lambda facts: write_seen(name, root))
 
     use("healthy")
     return use

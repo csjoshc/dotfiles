@@ -8,6 +8,8 @@ import pytest
 from avlib import act, views
 from avlib.board import joined
 from avlib.routes import board_stream
+from board_ui_support import in_page as _in_page
+from board_ui_support import js as _js
 from browser_support import wait_for
 from fake_bd import FakeBd, answer_writes
 
@@ -16,14 +18,6 @@ from fake_bd import FakeBd, answer_writes
 def _looked(monkeypatch):
     """The look listener `serve` appends to act's LOOKED hooks: these listeners never call `serve`."""
     monkeypatch.setattr(act.hooks, "LOOKED", [*act.hooks.LOOKED, board_stream.looked])
-
-
-def _js(page, script: str):
-    return page("eval", script)["result"]
-
-
-def _in_page(page, element_id: str) -> bool:
-    return _js(page, f"document.getElementById({json.dumps(element_id)}) !== null")
 
 
 def _snapshot() -> dict:

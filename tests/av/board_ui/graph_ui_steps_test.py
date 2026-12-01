@@ -5,7 +5,10 @@ ArrowDown."""
 
 import json
 
-from board_ui_views_test import _in_page, _js, _state, _tasks
+from board_ui_support import in_page as _in_page
+from board_ui_support import js as _js
+from board_ui_support import store_state as _state
+from board_ui_support import tasks as _tasks
 from browser_support import wait_for
 
 

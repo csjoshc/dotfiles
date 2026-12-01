@@ -10,9 +10,23 @@ import re
 
 import board_seed
 import pytest
-from avlib import act, views
-from avlib.board import joined
+from avlib import act
 from avlib.routes import board_stream
+from board_ui_support import (
+    in_page as _in_page,
+)
+from board_ui_support import (
+    js as _js,
+)
+from board_ui_support import (
+    task_view as _view,
+)
+from board_ui_support import (
+    tasks as _tasks,
+)
+from board_ui_support import (
+    visible as _there,
+)
 from browser_support import wait_for
 
 # The sizes the presses and marks keep (skills/ui/references/technical-standards.md): what is
@@ -25,31 +39,6 @@ def _looked(monkeypatch):
     """The look listener `serve` appends to act's LOOKED hooks. The listeners this file runs under
     never call `serve`, so a press's refresh would settle to LOOKED with no one publishing it."""
     monkeypatch.setattr(act.hooks, "LOOKED", [*act.hooks.LOOKED, board_stream.looked])
-
-
-def _js(page, script: str):
-    return page("eval", script)["result"]
-
-
-def _there(page, element_id: str) -> bool:
-    return _js(page, f"!!document.getElementById({json.dumps(element_id)})?.checkVisibility()")
-
-
-def _in_page(page, element_id: str) -> bool:
-    return _js(page, f"document.getElementById({json.dumps(element_id)}) !== null")
-
-
-def _text(page, element_id: str) -> str:
-    return _js(page, f"document.getElementById({json.dumps(element_id)})?.textContent ?? ''")
-
-
-def _tasks() -> list[dict]:
-    return views.snapshot(joined.gather())["tasks"]
-
-
-def _view(seed, state: str, repo: int = 0) -> dict:
-    bead = seed.task(state, repo)
-    return next(view for view in _tasks() if view["id"] == bead)
 
 
 def _box(page, selector: str) -> dict | None:

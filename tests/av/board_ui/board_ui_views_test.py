@@ -6,81 +6,53 @@ The seeded board and the page come from this directory's conftest; agent-browser
 packages or the file skips."""
 
 import json
-import re
-from datetime import datetime, timedelta
+from datetime import timedelta
 from typing import cast
 
-from avlib import board, views
-from avlib.board import joined
+from avlib import board
+from board_ui_support import (
+    box_or_none as _box,
+)
+from board_ui_support import (
+    colour_of as _colour,
+)
+from board_ui_support import (
+    contrast as _contrast,
+)
+from board_ui_support import (
+    dispatch as _dispatch,
+)
+from board_ui_support import (
+    graph_edges as _edges,
+)
+from board_ui_support import (
+    ground as _ground,
+)
+from board_ui_support import (
+    in_page as _in_page,
+)
+from board_ui_support import (
+    js as _js,
+)
+from board_ui_support import (
+    ordered_tasks as _ordered,
+)
+from board_ui_support import (
+    rect as _rect,
+)
+from board_ui_support import (
+    rgb as _rgb,
+)
+from board_ui_support import (
+    store_state as _state,
+)
+from board_ui_support import (
+    task_view as _view,
+)
+from board_ui_support import (
+    tasks as _tasks,
+)
 from browser_support import wait_for
-
-# The List's order by state (selectors.js WORKFLOW).
-WORKFLOW = ("needs_you", "working", "in_review", "ready", "waiting", "done")
-
-
-def _js(page, script: str):
-    return page("eval", script)["result"]
-
-
-def _in_page(page, element_id: str) -> bool:
-    return _js(page, f"document.getElementById({json.dumps(element_id)}) !== null")
-
-
-def _state(page, read: str):
-    """A value of the store's state, read through the hook the address asked for: `state` names it."""
-    return _js(page, f"((state) => {read})(window.__board.getState())")
-
-
-def _dispatch(page, action: dict) -> None:
-    _js(page, f"window.__board.dispatch({json.dumps(action)})")
-
-
-def _tasks() -> list[dict]:
-    """Every task's view in board order, as the board's API answers it now."""
-    return views.snapshot(joined.gather())["tasks"]
-
-
-def _view(seed, state: str, repo: int = 0) -> dict:
-    """The view of the seeded task in `state`."""
-    bead = seed.task(state, repo)
-    return next(view for view in _tasks() if view["id"] == bead)
-
-
-def _stamp(task: dict) -> float:
-    """A task's last-activity stamp as a timestamp, for ordering rows as the view does."""
-    value = task.get("updated") or ""
-    try:
-        return datetime.fromisoformat(value).timestamp()
-    except ValueError:
-        return 0.0
-
-
-def _workflow(task: dict) -> int:
-    """A task's place in the List's default order: what waits on the owner first, Done last."""
-    if task["column"] == "needs_you" or task["request"] is not None:
-        return 0
-    if task["column"] == "todo":
-        return WORKFLOW.index("ready" if task["state"] == "ready" else "waiting")
-    return WORKFLOW.index(task["column"])
-
-
-def _ordered(tasks: list[dict]) -> list[dict]:
-    """The tasks in the List's row order: workflow, then last activity, newest first."""
-    return sorted(tasks, key=lambda task: (_workflow(task), -_stamp(task)))
-
-
-def _edges(tasks: list[dict]) -> set[tuple[str, str]]:
-    """The (prerequisite, dependent) pairs among the tasks the board shows, as uids."""
-    uids = {task["uid"] for task in tasks}
-    return {(need, task["uid"]) for task in tasks for need in task["needs"] if need in uids}
-
-
-def _rect(page, element_id: str) -> dict:
-    return _js(
-        page,
-        f"((box) => box && {{ left: box.left, right: box.right, top: box.top, bottom: box.bottom }})"
-        f"(document.getElementById({json.dumps(element_id)})?.getBoundingClientRect())",
-    )
 
 
 def _at_end(page, element_id: str) -> bool:
@@ -92,52 +64,6 @@ def _at_end(page, element_id: str) -> bool:
         "((s) => { s.scrollTop = s.scrollHeight; })(document.querySelector('[data-virtuoso-scroller]'));"
         f" document.getElementById({json.dumps(element_id)}) !== null",
     )
-
-
-def _box(page, selector: str) -> dict:
-    return _js(
-        page,
-        f"((box) => box && {{ left: box.left, right: box.right, top: box.top, bottom: box.bottom }})"
-        f"(document.querySelector({json.dumps(selector)})?.getBoundingClientRect())",
-    )
-
-
-def _rgb(colour: str) -> tuple[int, int, int]:
-    """A computed style's `rgb(...)` as (r, g, b)."""
-    found = re.fullmatch(r"rgb\((\d+), (\d+), (\d+)\)", colour)
-    assert found is not None, colour
-    red, green, blue = found.groups()
-    return (int(red), int(green), int(blue))
-
-
-def _colour(page, script: str) -> tuple[int, int, int]:
-    """The `rgb(...)` the computed-style read answers, as (r, g, b)."""
-    return _rgb(str(_js(page, script)))
-
-
-def _contrast(fg: tuple[int, int, int], bg: tuple[int, int, int]) -> float:
-    """The WCAG contrast ratio of two colours."""
-
-    def lum(rgb) -> float:
-        channels = [c / 255 for c in rgb]
-        channels = [c / 12.92 if c <= 0.04045 else ((c + 0.055) / 1.055) ** 2.4 for c in channels]
-        return 0.2126 * channels[0] + 0.7152 * channels[1] + 0.0722 * channels[2]
-
-    lighter, darker = sorted((lum(fg), lum(bg)), reverse=True)
-    return (lighter + 0.05) / (darker + 0.05)
-
-
-def _ground(page, selector: str) -> tuple[int, int, int]:
-    """The first non-transparent background of the element or an ancestor, as the eye sees it."""
-    colour = _js(
-        page,
-        f"(() => {{ let el = document.querySelector({json.dumps(selector)});"
-        " while (el) { const c = getComputedStyle(el).backgroundColor;"
-        " const parts = (c.match(/^rgba?\\((.+)\\)$/) || [null, ''])[1].split(',').map((s) => s.trim());"
-        " if (parts.length === 3 || (parts.length === 4 && parseFloat(parts[3]) > 0)) return c;"
-        " el = el.parentElement; } return 'rgb(0, 0, 0)'; })()",
-    )
-    return _rgb(str(colour))
 
 
 def _nodes_out_of_view(page) -> list[str]:

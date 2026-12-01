@@ -10,9 +10,29 @@ import re
 
 import board_seed
 import pytest
-from avlib import board, core, deliver, views
-from avlib.board import joined
+from avlib import board, core, deliver
 from avlib.routes.common import theme_path
+from board_ui_support import (
+    colour_of as _colour,
+)
+from board_ui_support import (
+    contrast as _contrast,
+)
+from board_ui_support import (
+    js as _js,
+)
+from board_ui_support import (
+    store_state as _state,
+)
+from board_ui_support import (
+    tasks as _tasks,
+)
+from board_ui_support import (
+    text_of as _text,
+)
+from board_ui_support import (
+    visible as _there,
+)
 from browser_support import wait_for
 
 # Every control of the header, in the order it is drawn: each a labelled icon with a tooltip.
@@ -32,38 +52,9 @@ CONTROLS = (
 )
 
 
-def _js(page, script: str):
-    return page("eval", script)["result"]
-
-
-def _there(page, element_id: str) -> bool:
-    """Whether the element with this id is in the page and drawn."""
-    return _js(page, f"!!document.getElementById({json.dumps(element_id)})?.checkVisibility()")
-
-
-def _text(page, element_id: str) -> str:
-    return _js(page, f"document.getElementById({json.dumps(element_id)})?.textContent ?? ''")
-
-
-def _state(page, read: str):
-    """A value of the store's state, read through the hook the address asked for: `state` names it."""
-    return _js(page, f"((state) => {read})(window.__board.getState())")
-
-
 def _fragment(page) -> list[str]:
     """The pairs of the address's fragment."""
     return page("get", "url")["url"].partition("#")[2].split("&")
-
-
-def _tasks() -> list[dict]:
-    """Every task's view in board order, as the board's API answers it now."""
-    return views.snapshot(joined.gather())["tasks"]
-
-
-def _view(seed, state: str) -> dict:
-    """The view of the seeded task in `state`."""
-    bead = seed.task(state)
-    return next(view for view in _tasks() if view["id"] == bead)
 
 
 def _shown(page, kind: str, tasks: list[dict]) -> list[str]:
@@ -162,26 +153,6 @@ def _pointed_at(page, selector: str) -> bool:
         " const at = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2);"
         " return at !== null && (at === el || el.contains(at)); })()",
     )
-
-
-def _colour(page, script: str) -> tuple[int, int, int]:
-    """The `rgb(...)` the computed-style read answers, as (r, g, b)."""
-    found = re.fullmatch(r"rgb\((\d+), (\d+), (\d+)\)", str(_js(page, script)))
-    assert found is not None, script
-    red, green, blue = found.groups()
-    return (int(red), int(green), int(blue))
-
-
-def _contrast(fg: tuple[int, int, int], bg: tuple[int, int, int]) -> float:
-    """The WCAG contrast ratio of two colours."""
-
-    def lum(rgb) -> float:
-        channels = [c / 255 for c in rgb]
-        channels = [c / 12.92 if c <= 0.04045 else ((c + 0.055) / 1.055) ** 2.4 for c in channels]
-        return 0.2126 * channels[0] + 0.7152 * channels[1] + 0.0722 * channels[2]
-
-    lighter, darker = sorted((lum(fg), lum(bg)), reverse=True)
-    return (lighter + 0.05) / (darker + 0.05)
 
 
 def _reopen(page, fragment: str) -> None:

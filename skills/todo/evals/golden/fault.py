@@ -31,7 +31,7 @@ def main(argv=None):
     if args.phase != "observe" and any(event.get("injected") == args.phase for event in previous):
         raise ValueError("This interruption was already injected; resume with observe")
     todo = golden.helper()
-    real_run = todo.process_run
+    real_run = todo.drive_ops.process_run
     _, feature, plan = golden.paths(root, args.case)
 
     def append(event):
@@ -56,7 +56,7 @@ def main(argv=None):
             os._exit(91 if args.phase == "pick" else 92)
         return result
 
-    todo.process_run = observed
+    todo.drive_ops.process_run = observed
     command = ["land", str(plan / "task-sequence.md"), args.ticket]
     if args.log:
         command.extend(["--log", args.log])
