@@ -184,6 +184,7 @@ def test_the_wsl_bridge_check_without_an_engine_is_a_note_that_only_strict_fails
 
 
 ITERM2, WEZTERM = (RUN.parents[1] / name / "tests/run.sh" for name in ("iterm2", "wezterm"))
+ADAPTERS = RUN.parents[1] / "skills/hooks/adapters/test.sh"
 
 
 def one_file(runner: Path, file: str, **env: str) -> subprocess.CompletedProcess[str]:
@@ -423,6 +424,8 @@ def scoped_template(tmp_path_factory):
     (repo / "tests").mkdir(parents=True)
     shutil.copy2(RUN, repo / "tests/run.sh")
     shutil.copytree(RUN.parent / "suites", repo / "tests/suites")
+    (repo / "skills/hooks/adapters").mkdir(parents=True)
+    shutil.copy2(ADAPTERS, repo / "skills/hooks/adapters/test.sh")
     (repo / "utils/tools").mkdir(parents=True)
     (repo / "utils/tools/dt.py").write_text("")  # dt lint runs first in run_bootstrap
     for name in ("a", "b"):
@@ -524,3 +527,53 @@ def test_nothing_collected_passes_under_fast_and_fails_otherwise(scoped):
     assert has_line(r"^pass skills [0-9]+s$", result.stdout) and has_line(r"^pass bootstrap [0-9]+s$", result.stdout), result.stdout
     result, _ = run_sh("--skills")
     assert has_line(r"^fail skills [0-9]+s$", result.stdout), result.stdout
+
+
+def fake_hosts(bin_dir: Path, *hosts: str) -> str:
+    """PATH holding only the system tools and a fake <host> per name, each recording its env, argv and cwd."""
+    bin_dir.mkdir(exist_ok=True)
+    for host in hosts:
+        (bin_dir / host).write_text(f'#!/bin/sh\necho "{host} BUN_BE_BUN=$BUN_BE_BUN $* in $PWD" >> "{bin_dir}/calls"\n')
+        (bin_dir / host).chmod(0o755)
+    return f"{bin_dir}{os.pathsep}/usr/bin{os.pathsep}/bin"
+
+
+def test_the_adapter_runner_runs_each_file_on_its_host_and_skips_a_missing_one(tmp_path):
+    path = fake_hosts(tmp_path, "omp")
+    files = ["skills/hooks/adapters/omp/merge-gate.test.ts", "skills/hooks/adapters/opencode/merge-gate.test.ts"]
+    result = subprocess.run([ADAPTERS, *files], env={**os.environ, "PATH": path}, capture_output=True, text=True,
+                            timeout=30, check=False)
+    assert result.returncode == 3, result.stdout + result.stderr
+    assert "skip skills/hooks/adapters/opencode/merge-gate.test.ts: missing: opencode" in result.stdout
+    skills = ADAPTERS.parents[2]
+    assert (tmp_path / "calls").read_text() == f"omp BUN_BE_BUN=1 test hooks/adapters/omp/merge-gate.test.ts in {skills}\n"
+
+
+def test_the_adapter_runner_refuses_a_file_no_host_runs():
+    result = subprocess.run([ADAPTERS, "skills/hooks/adapters/codex/test_merge_gate.py"], capture_output=True, text=True,
+                            timeout=30, check=False)
+    assert (result.returncode, "no host runs skills/hooks/adapters/codex/test_merge_gate.py" in result.stderr) == (2, True)
+
+
+@pytest.mark.slow
+def test_the_adapters_suite_runs_outside_fast_and_strict_fails_a_missing_host(scoped, tmp_path):
+    repo, run_sh = scoped
+    for host in ("omp", "opencode"):
+        (repo / f"skills/hooks/adapters/{host}").mkdir(parents=True)
+        (repo / f"skills/hooks/adapters/{host}/merge-gate.test.ts").write_text("")
+    subprocess.run(["git", "-C", str(repo), "add", "-A"], capture_output=True, timeout=30, check=True)
+    bin_dir = tmp_path / "bin"
+    path = fake_hosts(bin_dir, "omp")
+    result, _ = run_sh("--adapters", PATH=path)
+    assert has_line(r"^skip adapters: missing: opencode [0-9]+s$", result.stdout) and result.returncode == 0, result.stdout
+    assert [line.split(" in ")[0] for line in (bin_dir / "calls").read_text().splitlines()] == [
+        "omp BUN_BE_BUN=1 test hooks/adapters/omp/merge-gate.test.ts"]
+    result, _ = run_sh("--strict", "--adapters", PATH=path)
+    assert result.returncode == 1 and "strict: adapters skipped (missing: opencode)" in result.stdout, result.stdout
+    fake_hosts(bin_dir, "opencode")
+    result, _ = run_sh("--adapters", PATH=path)
+    assert has_line(r"^pass adapters [0-9]+s$", result.stdout), result.stdout
+    (bin_dir / "calls").unlink()
+    result, _ = run_sh("--fast", "--adapters", PATH=path)
+    assert has_line(r"^skip adapters: left out under --fast", result.stdout) and result.returncode == 0, result.stdout
+    assert not (bin_dir / "calls").exists(), "the adapter tests ran under --fast"

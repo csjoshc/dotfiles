@@ -57,5 +57,12 @@ About 15 false blocks in 12 days of logs remain, and a port only beats that afte
 The parse did find two calls the text gate let through, a quoted REST merge route and a bare push followed by a redirect; both are fixed in the gate.
 Reopen when the false blocks pinned as expected failures in `skills/hooks/test_merge_gate.py` become frequent.
 
+## Reply-gate follow-ups dropped (2026-11-24)
+
+The reply gate (#375) left three gaps for a follow-up: Claude and Codex gate headless runs while OMP gates interactive sessions only, the notify hooks flag "done" on the first draft, and WSL applies no `reply` part, so the gate is Mac-only.
+
+**Decision:** drop the follow-ups; no need has been reported since #375 merged.
+The gaps stay as `skills/shared/HOOK_PRINCIPLES.md` (Reply gate registrations) names them.
+Reopen when one of them costs a real session.
 
 *See also: [decisions index](../decisions.md)*

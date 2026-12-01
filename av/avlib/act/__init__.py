@@ -22,7 +22,8 @@ press the state does not offer is refused with the state named, so a stale page 
 - Copy attach command hands the task's session over to the harness's own TUI in whatever terminal the
   user pastes it in: the server's agent is released before the answer, so one process writes the session
   at a time, and the answer is the command, `(cd '<worktree>' && <the row's resume command>)`, which the
-  panel puts on the clipboard. The hand-off is recorded (board.TERMINAL, "copied") and the task shows
+  panel puts on the clipboard. The hand-off is recorded (board.TERMINAL, "copied", or "cut" when it cut a
+  turn, whose command then hands the TUI handoff.CONTINUE_TEXT) and the task shows
   Handed to a terminal until Resume takes it back. A Reply reaches the TUI through the harness's own
   delivery (deliver, harness.py), since no agent of the server holds the session. Where the row has no
   resume command, a press is refused with the reason the board shows (board.no_terminal). No terminal
