@@ -4,7 +4,6 @@ the thread's journal and the session's inbox."""
 
 import json
 import os
-import re
 import shutil
 import struct
 import subprocess
@@ -2217,72 +2216,26 @@ def test_the_panels_edge_is_dragged_over_a_framed_page(page, report_page):
     assert is_about(panel_width(page), 480), panel_width(page)
     frame_width = page.evaluate('document.querySelector(".av-frame").getBoundingClientRect().width')
     assert is_about(frame_width, 800), frame_width
-
-
-ASKED = 1  # the row of a page with an ask button that the test selects to learn the page's bridge is there
-
-
-# The release of p-1, in progress with no lease: the fix beside a quiet task in Needs attention, which the
-# av server runs on a press. What the stub `bd` below writes down for that call, its empty assignee included.
-RELEASE = 'bd update p-1 --status open --assignee "" --force'
-
-
-def ask_button(button: str = "") -> tuple[str, ...]:
-    """The blocks of a test page with the board's own Release button (a finding's fix) on its first row, or the
-    `button` given, sized to the row, a line of text below it, and the board's own script, which shows on the
-    button what a press came to."""
-    button = button or board.view._ask("release", "p-1", RELEASE)
-    sized = f"<style>button {{ width: 200px; height: {ROW}px; overflow: hidden }}</style>"
-    return sized, f"<div {placed(0)}>{button}</div>", line(ASKED, "Tasks"), f"<script>{board.assets._JS}</script>"
-
-
-def board_frame(page):
-    return page.frame_locator(".av-frame")
-
-
-def merge_panel(page) -> dict:
-    """What the merge section of the panel shows: each thing it says of the pull, the line under them, and
-    which of its buttons can be pressed. {} while the section is hidden."""
-    read = """(() => {
-      const section = document.querySelector("#av-merge")
-      if (section.hidden) return {}
-      const shown = (el) => el.getClientRects().length > 0
-      return {
-        ...Object.fromEntries([...section.querySelectorAll("[data-pull]")].map((el) => [el.dataset.pull, el.textContent])),
-        said: section.querySelector(".av-merge-said").textContent,
-        buttons: [...section.querySelectorAll("button")].filter((b) => shown(b) && !b.disabled).map((b) => b.textContent),
-        // What the server read is shown as text: nothing in the section but its own elements.
-        made: section.querySelectorAll("dd *, .av-merge-said *").length,
-      }
-    })()"""
-    return page.evaluate(read)
-
-
-PULL_7 = {"repo": "o/r", "base": "main", "number": "#7", "title": "Add <b>the</b> thing", "state": "open", "made": 0}
-
-
-def confirm_is_offered(page, pull=PULL_7) -> dict:
-    """Wait until the panel shows `pull` with its Confirm, and return what it shows."""
-    wait_for(lambda: "Confirm merge" in merge_panel(page).get("buttons", []), "the panel to offer Confirm")
-    shown = merge_panel(page)
-    assert shown == {**pull, "said": "Nothing merges until you press Confirm merge and use your passkey.",
-                     "buttons": ["Cancel", "Confirm merge"]}
-    return shown
-
-
-# Start and Cancel from the panel, on a server whose listeners run in this process: its tracker is FakeBd, and
-# its worktrees, agents and gh are act_support.Host's, in memory. The board's own Start and Cancel buttons sit on
-# the first row of a test page written where the board's page goes.
+# The joined board, on a server whose listeners run in this process: its tracker is FakeBd, and its worktrees,
+# agents and gh are act_support.Host's, in memory. The board's client is the build `web_dist` makes.
 
 
 @pytest.fixture()
-def tasks(listeners, tmp_path, monkeypatch):
-    """A project whose tracker, worktrees, agents and pulls are in memory, and an av server in this process
-    that reads them: (the tracker, the host, a function that opens the board page holding `button`)."""
+def tasks(listeners, web_dist, tmp_path, monkeypatch):
+    """A project whose tracker, worktrees, agents and pulls are in memory, among the one board's repos, and
+    an av server in this process that reads them: (the tracker, the host, a function that opens the one
+    board in `page` with a task's drawer open and answers that task's view)."""
+    import board_seed
     from act_support import Host
-    from avlib import act
+    from avlib import act, views
+    from avlib.routes import board_events, board_repos
     from fake_bd import FakeBd
+    from opened import open_page
+    from server_support import own_host
 
+    monkeypatch.setenv("AV_WEB_DIST", str(web_dist))
+    # The look listener `serve` appends: these listeners never call it, and a press's refresh would reach no page.
+    monkeypatch.setattr(act.hooks, "LOOKED", [*act.hooks.LOOKED, board_events.looked])
     project = tmp_path / "proj"
     project.mkdir()
     tracker = FakeBd(datetime(2026, 11, 16, 12, 0, tzinfo=UTC), root=project)
@@ -2290,25 +2243,38 @@ def tasks(listeners, tmp_path, monkeypatch):
     host.install(monkeypatch)
     monkeypatch.setattr(board.inputs, "_bd", tracker.answer)
     monkeypatch.setattr(act.press, "_bd", lambda where, argv: (tracker.run(argv), tracker.printed))
-    monkeypatch.setattr(board.inputs, "_fix", lambda where, argv: False)
+    monkeypatch.setattr(board.inputs, "fix", lambda where, argv: tracker.run(argv) == 0)
+    board_seed.drop_kept_boards()
     start, _ = listeners
     start()
 
-    def opened(page, action: str, bead: str) -> Path:
-        got = board.collect(project)
-        assert got is not None
-        issue = next(i for i in got[1]["issues"] if i["id"] == bead)
-        bar = board.panel._actions(issue, got[1])
-        button = re.search(rf'<button[^>]*data-av-ask="{action}"[^>]*>.*?</button>', bar)
-        assert button, bar
-        path = board.page_path(project)
-        path.parent.mkdir(parents=True, exist_ok=True)
-        path.write_text(html_page(*ask_button(button[0])))
-        page.goto(api_show(path=str(path)))
-        wait_for(lambda: passage_on(page, ASKED) == "Tasks", "the page to report a selection")
-        return path
+    def opened(page, bead: str) -> dict:
+        board.refresh(project)
+        registry.save_page("proj", str(board.page_path(project)))
+        hub = board.hub_path()
+        hub.parent.mkdir(parents=True, exist_ok=True)
+        hub.write_text("<html><body><p>The one board.</p></body></html>")
+        signed = open_page(hub)
+        view = next(view for view in views.snapshot(board_repos.gather())["tasks"] if view["id"] == bead)
+        page.goto(f"http://{own_host(signed)}/p/{signed}/#group=none&test=1&task={view['uid']}")
+        expect(page.locator(f"#drawer-{view['short']}-actions")).to_be_visible()
+        return view
 
-    return tracker, host, opened
+    def refreshed() -> None:
+        board.refresh(project)
+        board_events.watched(project)
+
+    yield SimpleNamespace(tracker=tracker, host=host, opened=opened, refreshed=refreshed)
+    board_seed.drop_kept_boards()
+
+
+# How long a dialog's Confirm takes no press after it shows, with a margin (board_ui_confirm_test.py).
+GUARD = 0.8
+
+
+def state_of(page, uid: str):
+    """The state the board page's store holds for the task `uid`."""
+    return page.evaluate("(uid) => window.__board.getState().tasks.find((each) => each.uid === uid)?.state ?? null", uid)
 
 
 @pytest.mark.xfail(strict=True, reason="the React board's drawer actions land with #720; unmark there")
@@ -2316,59 +2282,54 @@ def tasks(listeners, tmp_path, monkeypatch):
 def test_task_started_from_board_can_be_handed_off_and_merged(page, tasks, monkeypatch, dirty):
     from act_support import HEAD, publish_pull
 
-    tracker, host, _ = tasks
+    tracker, host = tasks.tracker, tasks.host
     bead = tracker.create("Ship the parser")
-    monkeypatch.setattr(board.inputs, "_fix", lambda project, argv: tracker.run(argv) == 0)
     page.context.credentials.install()
-    path = board.refresh(tracker.root)
-    assert path
     page.set_viewport_size({"width": 1800, "height": 1000})
-    page.goto(api_show(path=str(path)))
-    frame = board_frame(page)
+    view = tasks.opened(page, bead)
+    drawer, uid = f"#drawer-{view['short']}", view["uid"]
 
-    frame.get_by_role("button", name="Start", exact=True).click()
-    page.locator("#av-start-task").get_by_role("button", name="Start", exact=True).click()
-    expect(page.locator("#av-start-task .av-said")).to_contain_text(f"codex is working on {bead}")
+    page.locator(f"{drawer}-action-start").click()
+    wait_for(lambda: state_of(page, uid) not in (None, "ready"), "the task to leave Ready")
     assert len(host.agents) == 1
     worktree = tracker.root / ".worktrees" / bead
     session = host.agent(bead)["session"]
 
-    page.reload()
+    # Handed off: the attach command is copied, and the board's agent lets the conversation go.
     page.context.grant_permissions(["clipboard-read", "clipboard-write"], origin=page.evaluate("location.origin"))
-    frame.get_by_role("button", name="Copy attach command").click()
-    expect(page.locator("#av-note")).to_contain_text("Copied")
+    page.locator(f"{drawer}-action-terminal").click()
+    expect(page.locator(f"{drawer}-actions")).to_contain_text("Copied")
     assert session in page.evaluate("navigator.clipboard.readText()")
-    assert host.agents == {} and worktree.is_dir()
+    wait_for(lambda: host.agents == {}, "the board's agent to let the conversation go")
+    assert worktree.is_dir()
 
     publish_pull(host, bead, monkeypatch)
     if dirty:
         host.dirty[str(worktree)] = ["parser.py"]
-    board.refresh(tracker.root)
-    page.reload()
-    merge = frame.get_by_role("button", name=re.compile("^Merge")).first
-    confirm = page.get_by_role("button", name="Confirm merge")
-    merge.click()
-    confirm.click()
-    expect(page.locator("#av-merge .av-merge-said")).to_contain_text("none is registered")
+    tasks.refreshed()
+    wait_for(lambda: state_of(page, uid) == "in_review", "the task to show its pull request")
+    page.locator(f"{drawer}-action-merge").click()
+    expect(page.locator("#confirm-merge-said")).to_contain_text("none is registered")
+    expect(page.locator("#confirm-merge-register")).to_be_visible()
+    time.sleep(GUARD)
     with page.context.expect_page() as registration:
-        page.get_by_role("button", name="Register a passkey").click()
+        page.locator("#confirm-merge-register").click()
     expect(registration.value.get_by_role("heading")).to_contain_text("Register a passkey for av")
-    expect(page.locator("#av-passkey .av-said")).to_contain_text("Passkey registered.")
+    expect(page.locator("#confirm-merge-said")).to_have_text("Passkey registered.")
     assert host.ran == []
     registration.value.close()
 
-    merge.click()
-    confirm_is_offered(page, {**PULL_7, "title": "t"})
+    expect(page.locator("#confirm-merge-go")).to_be_visible()
+    time.sleep(GUARD)
     with page.context.expect_page() as confirmation:
-        confirm.click()
+        page.locator("#confirm-merge-go").click()
     expect(confirmation.value.get_by_role("heading")).to_have_text(f"Merge pull request #7 of o/r at {HEAD[:7]}")
-    expect(page.locator("#av-merge .av-merge-said")).to_contain_text("Merged pull request #7")
+    expect(page.locator("#confirm-merge-said")).to_contain_text("Merged pull request #7")
     assert [argv for argv in host.ran if argv[:2] == ["gh", "pr"]] == [
         ["gh", "pr", "merge", "7", "--merge", "--match-head-commit", HEAD]
     ]
     assert tracker.beads[bead]["status"] == "closed"
     if dirty:
-        expect(page.locator("#av-merge .av-merge-said")).to_contain_text("parser.py")
+        expect(page.locator("#confirm-merge-said")).to_contain_text("parser.py")
     assert worktree.exists() == dirty
-    page.reload()
-    expect(frame.get_by_role("button", name=re.compile("Ship the parser.*Done"))).to_be_visible()
+    wait_for(lambda: state_of(page, uid) == "done", "the task to show Done")
