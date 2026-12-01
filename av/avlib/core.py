@@ -21,6 +21,8 @@ from dataclasses import dataclass
 from functools import cache
 from pathlib import Path
 
+from avlib import atomic
+
 HOST = "127.0.0.1"
 DEFAULT_PORT = 7530
 
@@ -83,28 +85,54 @@ def state_dir() -> Path:
     return state
 
 
-def token() -> str:
-    path = state_dir() / "token"
+# The key every loopback API call and every page capability rests on: 32 random bytes, as hex.
+_TOKEN = re.compile(r"[0-9a-f]{64}")
+
+
+def _kept_token(path: Path) -> str:
     try:
-        return path.read_text().strip()
+        held = path.read_text().strip()
     except FileNotFoundError:
-        pass
-    value = secrets.token_hex(32)
-    fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
-    with os.fdopen(fd, "w") as f:
-        f.write(value + "\n")
+        return ""
+    return held if _TOKEN.fullmatch(held) else ""
+
+
+def token() -> str:
+    """The API token, made by the first read. A file that holds no token (an empty one a crash left,
+    say) counts as none and is made again: an empty key would admit `Bearer ` and sign with a key
+    anyone can compute."""
+    path = state_dir() / "token"
+    if held := _kept_token(path):
+        return held
+    part = atomic.staged(path, secrets.token_hex(32) + "\n")
+    try:
+        # A link, not a rename: when two first callers both make it, the second finds the name taken
+        # and reads the first one's, so no page is signed with a key that then goes.
+        os.link(part, path)
+    except FileExistsError:
+        if not _kept_token(path):
+            os.replace(part, path)  # the file there holds no token
+    finally:
+        atomic.drop(part)
+    return _key(_kept_token(path))
+
+
+def _key(value: str) -> str:
+    if not value:
+        raise RuntimeError(f"av: no API token in {state_dir() / 'token'}")
     return value
 
 
 def check_bearer(header: str | None) -> bool:
     if not header or not header.startswith("Bearer "):
         return False
+    key = token()
     # As bytes: compare_digest raises on text that is not ASCII, and a header can hold any.
-    return hmac.compare_digest(header[7:].strip().encode(), token().encode())
+    return bool(key) and hmac.compare_digest(header[7:].strip().encode(), key.encode())
 
 
 def _sig(page_id: str) -> str:
-    return hmac.new(token().encode(), page_id.encode(), hashlib.sha256).hexdigest()[:24]
+    return hmac.new(_key(token()).encode(), page_id.encode(), hashlib.sha256).hexdigest()[:24]
 
 
 def sign(page_id: str) -> str:
