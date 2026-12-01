@@ -18,7 +18,15 @@ export function listen(dispatch, connected) {
   const open = () => {
     source = new EventSource(`${base}/events`);
     for (const [name, action] of Object.entries(EVENTS)) {
-      source.addEventListener(name, (event) => dispatch(action(JSON.parse(event.data))));
+      source.addEventListener(name, (event) => {
+        let data;
+        try {
+          data = JSON.parse(event.data);
+        } catch {
+          return;
+        }
+        dispatch(action(data));
+      });
     }
     source.addEventListener("open", () => connected(true));
     source.addEventListener("error", () => connected(false));

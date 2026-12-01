@@ -2,9 +2,12 @@
 // again for as long as it fails. The read is driven here over a real store and a server that
 // answers what the test lines up, on a clock the test moves. The page as a whole, drawn in its
 // regions, is the browser tests'.
+import { cleanup, render } from "@testing-library/react";
+
 import { initial, reduce, store as makeStore } from "../../../client/riddle/state.js";
 import { hearing, reading } from "./main.jsx";
 import { thought } from "./testing.jsx";
+import { Whole } from "./Whole.jsx";
 
 const SETUP = { values: { goal: "Decide by Friday" }, editable: true, why: "" };
 const READ = { ok: true, layout: "riddle", thoughts: [thought()], rev: "r1", setup: SETUP };
@@ -228,5 +231,30 @@ describe("thoughts the store cannot take", () => {
     expect(store.get()).toMatchObject({ agentConnected: true });
     await pass(60000);
     expect(api.thoughts).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("Whole error boundary", () => {
+  afterEach(() => {
+    cleanup();
+    vi.restoreAllMocks();
+  });
+
+  function Broken({ boom }) {
+    if (boom) throw new Error("boom");
+    return <p>ok</p>;
+  }
+
+  it("shows the default reload alert when rendered without instead, and recovers when of changes", () => {
+    vi.spyOn(console, "error").mockImplementation(() => {});
+
+    const view = render(<Whole><Broken boom /></Whole>);
+    expect(view.getByRole("alert").textContent).toBe("This part of the page could not be drawn. Reload the page.");
+    view.unmount();
+
+    const card = render(<Whole of="bad" instead={<p role="alert">fallback</p>}><Broken boom /></Whole>);
+    expect(card.getByRole("alert").textContent).toBe("fallback");
+    card.rerender(<Whole of="good" instead={<p role="alert">fallback</p>}><Broken boom={false} /></Whole>);
+    expect(card.getByText("ok")).toBeTruthy();
   });
 });

@@ -1,5 +1,6 @@
 // The order the drawer's arrows step in, as the page draws it: a List sorted by its header and a
 // roomy Graph's columns then unlinked rows. The sort lives in the store and the address.
+import { view } from "../test-views.js";
 import { arranged, LIST_SORT, order } from "./selectors.js";
 import { initialState, reducer, setListSort } from "./store.js";
 import { decode, encode } from "./url.js";
@@ -7,10 +8,7 @@ import { decode, encode } from "./url.js";
 const RULES = { columns: ["todo", "working", "done"], done_days: 7, text_cap: 10_000 };
 const REPOS = [{ key: "p1", name: "zeta" }, { key: "p2", name: "alpha" }];
 const EPICS = [{ key: "e", title: "Epic" }];
-const task = (repo, id, over = {}) => ({
-  uid: `${repo}/${id}`, repo, id, title: id, column: "todo", agent: null, epic: null, needs: [], layer: 0,
-  updated: "2026-11-01T00:00:00Z", ...over,
-});
+const task = (repo, id, over = {}) => view(`${repo}/${id}`, { title: id, ...over });
 const ids = (uids) => uids.map((uid) => uid.split("/")[1]);
 const list = (tasks, sort) => ids(order("list", "none", tasks, EPICS, 0, RULES, { sort, repos: REPOS }));
 

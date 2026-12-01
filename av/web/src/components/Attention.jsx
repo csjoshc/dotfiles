@@ -6,44 +6,21 @@
 // of one rule fold into one row that counts them and opens to theirs. Nothing is invented here but
 // that row's name of the rule: each finding's words and command are the server's, and the verbs it
 // maps are the only fixes run.
-import { useEffect, useState } from "react";
+import { useEffect } from "react";
 import { Popover } from "@base-ui/react/popover";
-import { Tooltip } from "@base-ui/react/tooltip";
 import { runAction } from "../actions.js";
 import { severalRepos, shortId } from "../state/names.js";
-import { closeDialog, openDrawer, taskOf } from "../state/store.js";
-import { pageStops } from "./Summary.jsx";
+import { RULES, attentionCount, shownRepos } from "../state/selectors.js";
+import { closeDialog, findingKey, openDrawer, taskOf } from "../state/store.js";
+import { Copy, PathText } from "./Copy.jsx";
+import { focusables, pageStops } from "./focus.js";
+import { Tip } from "./Tool.jsx";
 import "./Attention.css";
-
-// The repos the repo filter leaves on the board, in the snapshot's order.
-export const shownRepos = (state) =>
-  state.repos.filter((repo) => !state.filters.repo || repo.key === state.filters.repo);
-
-/** What the tool counts: each finding of a shown repo, and a repo whose tracker cannot be read. */
-export const attentionCount = (state) =>
-  shownRepos(state).reduce((count, repo) => count + repo.findings.length + (repo.error ? 1 : 0), 0);
 
 // The word a fix button carries, by the verb the finding's command maps to — the same names the
 // board's own findings page gives them — and the word it carries while that press is out.
 const RUNS = { close: "Finish", reclaim: "Reclaim", release: "Release" };
 const BUSY = { close: "Finishing…", reclaim: "Reclaiming…", release: "Releasing…" };
-
-// A copy icon on a 16 by 16 grid, and the check it becomes once the command is in the clipboard.
-const COPY = "M5.5 5.5h8v8h-8zM3.5 10.5h-.3A1.2 1.2 0 0 1 2 9.3V3.2A1.2 1.2 0 0 1 3.2 2h6.1a1.2 1.2 0 0 1 1.2 1.2v.3";
-const COPIED = "M3.5 8.5l3 3 6-6";
-
-/** How long a copy button keeps its check. */
-const COPIED_MS = 1600;
-
-// What a folded row calls the findings of a rule (sweep.py's rules); one not here goes by its name.
-const RULES = {
-  "missing-ticket": "ticket names no file in the project",
-  "stale-claim": "claimed, with no recent update",
-  merged: "pull request merged, task not closed",
-  landed: "ticket landed, task not closed",
-  "closed-pull": "pull request closed unmerged",
-  "parent-done": "all children closed, task still open",
-};
 
 // A folded row of up to this many findings starts open; more start closed when none of them has a
 // command to press (a fold with one starts open, its fixes at hand).
@@ -52,34 +29,21 @@ const OPEN_UP_TO = 3;
 // A path in a finding's sentence: names joined by slashes, ending at a name, not at the comma after.
 const PATH = /([\w.~-]*\/[\w./~-]*\w)/;
 
-/** A path in the panel's narrow room: its start gives way to an ellipsis, its file's name stays, and
-   the whole path is in the tip. */
-function PathText({ path }) {
-  const cut = path.lastIndexOf("/") + 1;
-  return (
-    <span className="attention-path" title={path}>
-      <span className="attention-path-head">{path.slice(0, cut)}</span>
-      <span className="attention-path-tail">{path.slice(cut)}</span>
-    </span>
-  );
-}
-
 /** A finding's sentence, its paths drawn to fit. */
 const What = ({ text }) => (
   <span className="attention-what">
-    {text.split(PATH).map((piece, at) => (at % 2 ? <PathText key={at} path={piece} /> : piece))}
+    {text.split(PATH).map((piece, at) => (at % 2 ? <PathText key={at} path={piece} cut="head" copy={false} className="attention-path" /> : piece))}
   </span>
 );
 
 /** A row's key: the repo's, the finding's task's and the finding's rule's — two findings can share a task. */
-const rowKey = (repo, finding) => `${repo.key}|${finding.uid || finding.rule}|${finding.rule}`;
+const rowKey = (repo, finding) => findingKey(repo.key, finding);
 
 /** The bead of a finding, from its uid (`<repo key>/<bead>`; "" when the finding is the tracker's). */
 const beadOf = (repo, finding) =>
   finding.uid.startsWith(`${repo.key}/`) ? finding.uid.slice(repo.key.length + 1) : finding.uid;
 
-/** What a fix's press is of, as `runAction` takes a task: the store keeps the press and its refusal
-   under the finding's uid (the repo's key for the tracker's own) and verb, so they outlive the panel. */
+/** What a fix's press is of, as `runAction` takes a task: repo and bead for the server post. */
 const fixTask = (repo, finding) => ({ uid: finding.uid || repo.key, repo: repo.key, id: beadOf(repo, finding) });
 
 /** A repo's findings by rule, each rule where its first finding is: [rule, findings] pairs. */
@@ -89,58 +53,16 @@ const byRule = (findings) => [
     .entries(),
 ];
 
-/** The button that hands a finding's command to the clipboard: briefly a check and a word once it
-   is there, and a word and the command itself to select when the write is denied. */
-function Copy({ id, command }) {
-  const [copied, setCopied] = useState(false);
-  const [said, setSaid] = useState("");
-  const denied = said === "Could not copy.";
-  return (
-    <>
-      <button
-        type="button"
-        id={id}
-        className="av-button attention-copy"
-        aria-label={`Copy command: ${command}`}
-        data-copied={copied || undefined}
-        onClick={() => {
-          navigator.clipboard?.writeText(command).then(
-            () => {
-              setCopied(true);
-              setSaid("Copied.");
-              setTimeout(() => {
-                setCopied(false);
-                setSaid("");
-              }, COPIED_MS);
-            },
-            () => setSaid("Could not copy."),
-          );
-        }}
-      >
-        <svg className="attention-icon" viewBox="0 0 16 16" aria-hidden="true">
-          <path d={copied ? COPIED : COPY} />
-        </svg>
-      </button>
-      {said && (
-        <span className="attention-copy-said" role="status">
-          {denied ? `${said} It stays here to select:` : said}
-        </span>
-      )}
-      {denied && <code className="attention-command">{command}</code>}
-    </>
-  );
-}
-
 /**
  * One finding's row: its task when it has one, what is wrong, and the press or copy that puts it
  * right. A press runs the finding's verb once while its post is out, and a refusal the server gave
  * for it is told in the row and nowhere else (`inline`); both are the store's.
  */
 function Row({ state, repo, finding, task, short, openTask }) {
-  const { uid } = fixTask(repo, finding);
+  const key = rowKey(repo, finding);
   const side = `${task?.short ?? repo.key}-${finding.rule}`;
-  const pending = (state.pending[uid] ?? []).includes(finding.verb);
-  const said = state.refusals.find((each) => each.uid === uid && each.verb === finding.verb)?.said;
+  const pending = (state.pending[key] ?? []).includes(finding.verb);
+  const said = state.refusals.find((each) => each.uid === key && each.verb === finding.verb)?.said;
   return (
     <li className="attention-row" data-rule={finding.rule}>
       {task && (
@@ -159,24 +81,18 @@ function Row({ state, repo, finding, task, short, openTask }) {
       <What text={finding.what} />
       <span className="attention-side">
         {finding.verb ? (
-          <Tooltip.Root>
-            <Tooltip.Trigger
-              id={`attention-${side}-fix`}
-              className="av-button attention-fix"
-              aria-description={finding.command}
-              // Busy, not disabled: the press is out, the button keeps its focus, and the word says
-              // so where a spinner or a grey-out would not.
-              aria-busy={pending || undefined}
-              onClick={() => runAction(fixTask(repo, finding), finding.verb, { inline: true })}
-            >
-              {pending ? BUSY[finding.verb] ?? "Working…" : RUNS[finding.verb] ?? finding.verb}
-            </Tooltip.Trigger>
-            <Tooltip.Portal>
-              <Tooltip.Positioner sideOffset={6}>
-                <Tooltip.Popup className="tool-tip attention-tip">{finding.command}</Tooltip.Popup>
-              </Tooltip.Positioner>
-            </Tooltip.Portal>
-          </Tooltip.Root>
+          <Tip
+            tip={finding.command}
+            popupClassName="tool-tip attention-tip"
+            id={`attention-${side}-fix`}
+            className="av-button attention-fix"
+            // Busy, not disabled: the press is out, the button keeps its focus, and the word says
+            // so where a spinner or a grey-out would not.
+            aria-busy={pending || undefined}
+            onClick={() => runAction(fixTask(repo, finding), finding.verb, { inline: true, key })}
+          >
+            {pending ? BUSY[finding.verb] ?? "Working…" : RUNS[finding.verb] ?? finding.verb}
+          </Tip>
         ) : null}
         {finding.command ? <Copy id={`attention-${side}-copy`} command={finding.command} /> : null}
         {!finding.command && <span className="attention-decision">Needs a decision.</span>}
@@ -254,9 +170,7 @@ export function Attention({ state, dispatch }) {
               // lands on the focus guard — an invisible stop — and from there leaves the page's
               // order. Forward leaves the way Escape does: the panel closes and focus goes on to
               // the header's next control; back returns to the tool, the panel keeping its place.
-              const inside = [
-                ...event.currentTarget.querySelectorAll("button, a[href], summary, [tabindex]"),
-              ].filter((el) => el.tabIndex >= 0 && !el.disabled && el.checkVisibility());
+              const inside = focusables(event.currentTarget);
               const anchor = document.getElementById("header-attention");
               if (event.shiftKey) {
                 if (document.activeElement === inside[0] && anchor) {

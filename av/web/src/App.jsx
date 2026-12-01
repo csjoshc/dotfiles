@@ -15,7 +15,7 @@ import { GraphView } from "./components/GraphView.jsx";
 import { Header } from "./components/Header.jsx";
 import { ListView } from "./components/ListView.jsx";
 import { Toasts } from "./components/Toasts.jsx";
-import { EFFECTS } from "./effects.js";
+import { EFFECTS, readPrefs } from "./effects.js";
 import { useKeys } from "./keys.js";
 import { listen } from "./live.js";
 import { OVERLAYS } from "./overlays.js";
@@ -36,22 +36,22 @@ import {
   setView,
   snapshot,
 } from "./state/store.js";
+import { MINUTE } from "./state/time.js";
 import { decode, encode } from "./state/url.js";
 
 const VIEWS = { board: BoardView, list: ListView, graph: GraphView };
 
 // An address whose fragment holds `test` asks for the test hook, and keeps that key when App
 // rewrites it. Read once, as the page loads.
-const TESTED = new URLSearchParams(location.hash.slice(1)).has("test");
+const BOOT_PARAMS = new URLSearchParams(location.hash.slice(1));
+const TESTED = BOOT_PARAMS.has("test");
 // Under the hook, `now=<epoch ms>` fixes the time the filters read, so a test's seeded stamps are
 // read against the time they were made at, whatever day it is. Kept in the address like `test`.
-const FIXED_NOW = (TESTED && Number(new URLSearchParams(location.hash.slice(1)).get("now"))) || 0;
+const FIXED_NOW = (TESTED && Number(BOOT_PARAMS.get("now"))) || 0;
 // The mark on the history entry a drawer's opening added: closing that drawer steps back over it.
 const OPENED = "avDrawerOpened";
-// How often the time the filters read moves on.
-const MINUTE = 60_000;
-/** How long a failed board.json read waits before it is tried again. */
-const RETRY_MS = 5_000;
+/** Exponential backoff delays (ms) for retrying a failed board.json read; stops once exhausted. */
+export const RETRY_WAITS = [2_000, 4_000, 8_000, 16_000, 32_000];
 
 /** What an address shows of a state: its fragment, and the two things a change of which Back undoes. */
 const shownBy = (state) => ({
@@ -61,10 +61,11 @@ const shownBy = (state) => ({
 });
 
 /** The same of an address read from the bar. */
-const shownAt = (hash) => {
-  const asked = decode(hash);
-  return { hash, view: asked.view, drawer: Boolean(asked.drawer) };
-};
+const shownAt = (hash, asked = decode(hash)) => ({
+  hash,
+  view: asked.view,
+  drawer: Boolean(asked.drawer),
+});
 
 /**
  * Bring the address in line with `state`. A drawer that opens where none was and a switch of view
@@ -113,9 +114,9 @@ export function apply(asked, state, dispatch) {
 }
 
 /** Keeps the address and the state saying the same: `latest` is a ref to the state as last drawn. */
-function useAddress(state, latest, dispatch) {
+function useAddress(state, latest, dispatch, initial) {
   const at = useRef(null);
-  at.current ??= shownAt(location.hash.slice(1));
+  at.current ??= shownAt(initial.hash, initial.asked);
   const stepping = useRef(false);
 
   // After every draw, the first included: the address in the bar always says what the board shows.
@@ -134,8 +135,9 @@ function useAddress(state, latest, dispatch) {
       }
       // What App wrote itself, or the second of the two events one move sends.
       if (hash === at.current.hash) return;
-      at.current = shownAt(hash);
-      apply(decode(hash), latest.current, dispatch);
+      const asked = decode(hash);
+      at.current = shownAt(hash, asked);
+      apply(asked, latest.current, dispatch);
     };
     addEventListener("popstate", read);
     addEventListener("hashchange", read);
@@ -147,46 +149,64 @@ function useAddress(state, latest, dispatch) {
 }
 
 function Board() {
-  const [state, dispatch] = useReducer(reducer, location.hash, (hash) => initialState(decode(hash)));
+  const boot = useRef(null);
+  if (!boot.current) {
+    const hash = location.hash.slice(1);
+    boot.current = { hash, asked: decode(hash) };
+  }
+  const [state, dispatch] = useReducer(reducer, boot.current.asked, (asked) =>
+    initialState({ ...readPrefs(), ...asked }),
+  );
   const latest = useRef(state);
   latest.current = state;
-  useAddress(state, latest, dispatch);
+  useAddress(state, latest, dispatch, boot.current);
   for (const effect of EFFECTS) effect(state, dispatch);
 
   // The page's own states, beside the store: none of them is board data.
   const [load, setLoad] = useState("loading"); // loading, loaded or failed: what came of board.json
-  // The reads that failed: each one sets the next retry, though a retry behind the streamed board
-  // leaves `load` failed throughout and so does not change it.
+  // The reads that failed: each one sets the next retry up to RETRY_WAITS.length, then stops.
   const [failures, setFailures] = useState(0);
   const [down, setDown] = useState(false); // the event stream dropped and has not opened again
   const [stale, setStale] = useState(false); // the server serves a newer build than this page is of
   // Whether the stream is up and has sent its snapshot. Its events are then the newer word, and a
   // board.json that answers late must not put older views over them.
   const streamed = useRef(false);
+  const abortBoard = useRef(null);
 
   useEffect(() => {
     bindActions(dispatch);
     if (TESTED) window.__board = { getState: () => latest.current, dispatch, guard: GUARD };
+    return () => abortBoard.current?.abort();
   }, []);
 
   const fetchBoard = useCallback(() => {
+    abortBoard.current?.abort();
+    const controller = new AbortController();
+    abortBoard.current = controller;
     // A retry behind the streamed board leaves it shown, with its notice, until the read answers.
     setLoad((was) => (was === "failed" && latest.current.repos.length > 0 ? was : "loading"));
-    api.board().then(
+    api.board({ signal: controller.signal }).then(
       (answer) => {
+        if (controller.signal.aborted) return;
         if (!streamed.current) dispatch(snapshot(answer));
         setLoad("loaded");
+        setFailures(0);
       },
       () => {
+        if (controller.signal.aborted) return;
         setLoad("failed");
         setFailures((n) => n + 1);
       },
     );
   }, []);
+  const retryBoard = useCallback(() => {
+    setFailures(0);
+    fetchBoard();
+  }, [fetchBoard]);
   useEffect(fetchBoard, [fetchBoard]);
   useEffect(() => {
-    if (load !== "failed") return;
-    const timer = setTimeout(fetchBoard, RETRY_MS);
+    if (load !== "failed" || failures < 1 || failures > RETRY_WAITS.length) return;
+    const timer = setTimeout(fetchBoard, RETRY_WAITS[failures - 1]);
     return () => clearTimeout(timer);
   }, [load, failures, fetchBoard]);
 
@@ -255,7 +275,14 @@ function Board() {
         )}
         {load === "failed" && repos.length > 0 && (
           <p id="board-read" className="board-notice">
-            The board's full read failed — it is tried again.
+            {failures <= RETRY_WAITS.length
+              ? "The board's full read failed — it is tried again."
+              : "The board's full read failed."}
+            {failures > RETRY_WAITS.length && (
+              <button type="button" onClick={retryBoard}>
+                Retry
+              </button>
+            )}
           </p>
         )}
         {stale && (
@@ -277,7 +304,7 @@ function Board() {
             ) : load === "failed" && repos.length === 0 ? (
               <p id="board-load-error" className="board-state" role="alert">
                 The board could not be loaded.
-                <button type="button" onClick={fetchBoard}>
+                <button type="button" onClick={retryBoard}>
                   Retry
                 </button>
               </p>

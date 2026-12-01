@@ -2,6 +2,7 @@
 // permission request or a task that newly enters Needs you raises, and the owner's choice, kept in
 // localStorage. App runs `useAlerts` on every render as one of EFFECTS; it draws nothing itself.
 import { useEffect, useRef } from "react";
+import { keep, kept } from "./state/kept.js";
 import { needsYou, waitsOnOwner } from "./state/selectors.js";
 import { dismissNotice, openDrawer, setAlerts, taskOf } from "./state/store.js";
 
@@ -14,23 +15,13 @@ const TITLE = "Board";
 
 const granted = () => typeof Notification !== "undefined" && Notification.permission === "granted";
 
+/** Read the owner's alert switch from localStorage: only "false" turns it off. */
+export const readAlerts = () => kept(KEY, (raw) => raw !== "false", true);
+
 /** One of App's effects: the alerts, run on every render with the store's state and dispatch. */
 export function useAlerts(state, dispatch) {
-  // The choice kept from the last visit, read once: only "false" turns the switch off.
   useEffect(() => {
-    try {
-      if (localStorage.getItem(KEY) === "false") dispatch(setAlerts(false));
-    } catch {
-      // No localStorage in this context: the default stands.
-    }
-  }, [dispatch]);
-
-  useEffect(() => {
-    try {
-      localStorage.setItem(KEY, String(state.alerts));
-    } catch {
-      // No localStorage in this context: nothing is kept.
-    }
+    keep(KEY, String(state.alerts));
   }, [state.alerts]);
 
   // The choice another open tab wrote reaches this one through the storage event: a switch off in

@@ -1,7 +1,10 @@
 // The board's selectors, on task views shaped as the server sends them.
+// The rules a snapshot carries (views.py's `rules`): the selectors restate none of them.
+import { RULES, view } from "../test-views.js";
 import { parseQuery } from "./query.js";
 import {
-  NONE, TIMES, columns, facets, filterTasks, lanes, memo, needsYou, order, related, totals,
+  NONE, NOW as URGENT_RULES, RULES as SWEEP_RULES, TIMES, arranged, attentionCount, columns,
+  elementOf, facets, filterTasks, lanes, needsYou, order, related, shownRepos, totals, urgentCount,
 } from "./selectors.js";
 
 // Noon, local time, so "today" starts six hours back in any time zone.
@@ -17,13 +20,9 @@ const EPICS = [
   { key: "tour", title: "Onboarding tour" },
   { key: "old", title: "archive" },
 ];
-const task = (repo, id, over = {}) => ({
-  uid: `${repo}/${id}`, repo, id, title: id, state: "ready", column: "todo", agent: null, epic: null,
-  is_epic: false, needs: [], dependents: [], layer: 0, created: ago(40), updated: ago(40), closed: "", ...over,
-});
+const task = (repo, id, over = {}) =>
+  view(`${repo}/${id}`, { title: id, created: ago(40), updated: ago(40), ...over });
 const uids = (tasks) => tasks.map((one) => one.uid);
-// The rules a snapshot carries (views.py's `rules`): the selectors restate none of them.
-const RULES = { columns: ["todo", "working", "needs_you", "in_review", "done"], done_days: 7, text_cap: 10_000 };
 
 describe("the filter's fixed values", () => {
   it("names the six time ranges", () => {
@@ -256,19 +255,70 @@ describe("related", () => {
   });
 });
 
-describe("memo", () => {
-  it("memo answers the same object for the same inputs", () => {
-    const tasks = [task("p1", "a"), task("p1", "b")];
-    const cols = memo(columns);
-    const first = cols(tasks, NOW, RULES);
-    expect(cols(tasks, NOW, RULES)).toBe(first);
-    // The store answers a task's event with a new list that holds one new task.
-    const changed = tasks.map((one) => (one.id === "a" ? { ...one, column: "working" } : one));
-    const second = cols(changed, NOW, RULES);
-    expect(second).not.toBe(first);
-    expect(second.map((column) => uids(column.tasks)).slice(0, 2)).toEqual([["p1/b"], ["p1/a"]]);
-    // Every argument counts, not the first alone.
-    expect(cols(changed, NOW + DAY, RULES)).not.toBe(second);
+describe("attention selectors", () => {
+  const state = (repos, repoFilter = "") => ({ repos, filters: { repo: repoFilter } });
+
+  it("filters shownRepos, counts all findings plus unread trackers, and separates urgent rules", () => {
+    const r1 = {
+      key: "p1",
+      name: "dotfiles",
+      error: "",
+      findings: [
+        { uid: "p1/a", rule: "stale-claim" },
+        { uid: "p1/b", rule: "missing-ticket" },
+      ],
+    };
+    const r2 = {
+      key: "p2",
+      name: "other",
+      error: "tracker unreadable",
+      findings: [{ uid: "p2/c", rule: "closed-pull" }],
+    };
+    expect(SWEEP_RULES["stale-claim"]).toBeTruthy();
+    expect(URGENT_RULES.has("stale-claim") && URGENT_RULES.has("closed-pull")).toBe(true);
+    expect(shownRepos(state([r1, r2])).map((r) => r.key)).toEqual(["p1", "p2"]);
+    expect(shownRepos(state([r1, r2], "p1")).map((r) => r.key)).toEqual(["p1"]);
+    expect(attentionCount(state([r1, r2]))).toBe(4);
+    expect(urgentCount(state([r1, r2]))).toBe(3);
+    expect(attentionCount(state([r1, r2], "p1"))).toBe(2);
+    expect(urgentCount(state([r1, r2], "p1"))).toBe(1);
+  });
+});
+
+describe("elementOf and arranged graphWidth", () => {
+  it("resolves drawn element ids using columns and store folds", () => {
+    const busy = task("p1", "b1", { short: "b1", epic: "tour", column: "working" });
+    const idle = task("p1", "i1", { short: "i1", epic: "old", column: "todo" });
+    const epicHead = task("p1", "tour", { short: "tour", is_epic: true });
+    const oldDone = task("p1", "d1", { short: "d1", column: "done", closed: ago(10) });
+    const recentDone = task("p1", "d2", { short: "d2", column: "done", closed: ago(1) });
+    const all = [busy, idle, epicHead, oldDone, recentDone];
+    const base = {
+      view: "board", group: "epic", epics: EPICS, tasks: all, rules: RULES,
+      filters: { state: "", repo: "", epic: "", agent: "", time: "" }, query: "", folds: {}, graphDone: false,
+    };
+
+    expect(elementOf(base, all, busy, NOW)).toBe("card-b1");
+    expect(elementOf(base, all, epicHead, NOW)).toBe("");
+    expect(elementOf(base, all, oldDone, NOW)).toBe("");
+    expect(elementOf(base, all, recentDone, NOW)).toBe("card-d2");
+    // Idle epic lane is folded by default; explicitly unfolding it draws its card.
+    expect(elementOf(base, all, idle, NOW)).toBe("");
+    expect(elementOf({ ...base, folds: { old: true } }, all, idle, NOW)).toBe("card-i1");
+    // Explicitly folding a busy lane hides its card.
+    expect(elementOf({ ...base, folds: { tour: false } }, all, busy, NOW)).toBe("");
+    // Graph hides done unless graphDone is true.
+    expect(elementOf({ ...base, view: "graph" }, all, recentDone, NOW)).toBe("");
+    expect(elementOf({ ...base, view: "graph", graphDone: true }, all, recentDone, NOW)).toBe("node-d2");
+    // List draws every filtered task.
+    expect(elementOf({ ...base, view: "list" }, all, oldDone, NOW)).toBe("row-d1");
+    // Filtered-out task draws nothing.
+    expect(elementOf(base, [busy], idle, NOW)).toBe("");
+  });
+
+  it("reads state.graphWidth in arranged(state) by default", () => {
+    expect(arranged({ listSort: null, repos: REPOS, graphWidth: 800, graphDone: false }).graphWidth).toBe(800);
+    expect(arranged({ listSort: null, repos: REPOS, graphWidth: 800, graphDone: false }, 400).graphWidth).toBe(400);
   });
 });
 
