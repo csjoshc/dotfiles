@@ -12,9 +12,23 @@ import urllib.parse
 import urllib.request
 
 import pytest
-from avlib import acp, act, views
-from avlib.board import joined
+from avlib import acp, act
 from avlib.routes import board_stream
+from board_ui_support import (
+    in_page as _in_page,
+)
+from board_ui_support import (
+    js as _js,
+)
+from board_ui_support import (
+    store_state as _state,
+)
+from board_ui_support import (
+    task_view as _view,
+)
+from board_ui_support import (
+    tasks as _tasks,
+)
 from browser_support import wait_for
 
 
@@ -23,30 +37,6 @@ def _looked(monkeypatch):
     """The look listener `serve` appends to act's LOOKED hooks: the listeners this file runs under
     never call `serve`, so an agent's change would settle its refresh with no one publishing it."""
     monkeypatch.setattr(act.hooks, "LOOKED", [*act.hooks.LOOKED, board_stream.looked])
-
-
-def _js(page, script: str):
-    return page("eval", script)["result"]
-
-
-def _in_page(page, element_id: str) -> bool:
-    return _js(page, f"document.getElementById({json.dumps(element_id)}) !== null")
-
-
-def _state(page, read: str):
-    """A value of the store's state, read through the hook the address asked for: `state` names it."""
-    return _js(page, f"((state) => {read})(window.__board.getState())")
-
-
-def _tasks() -> list[dict]:
-    """Every task's view in board order, as the board's API answers it now."""
-    return views.snapshot(joined.gather())["tasks"]
-
-
-def _view(seed, state: str, repo: int = 0) -> dict:
-    """The view of the seeded task in `state`."""
-    bead = seed.task(state, repo)
-    return next(view for view in _tasks() if view["id"] == bead)
 
 
 def _needs_you() -> list[dict]:

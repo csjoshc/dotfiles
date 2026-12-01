@@ -10,9 +10,23 @@ the tests read.
 import json
 
 import pytest
-from avlib import acp, act, pulls, views
-from avlib.board import joined
+from avlib import acp, act
 from avlib.routes import board_stream
+from board_ui_support import (
+    attr_of as _attr,
+)
+from board_ui_support import (
+    in_page as _in_page,
+)
+from board_ui_support import (
+    js as _js,
+)
+from board_ui_support import (
+    store_state as _state,
+)
+from board_ui_support import (
+    tasks as _tasks,
+)
 from board_waits import armed
 from browser_support import wait_for
 
@@ -34,38 +48,6 @@ def _activity_feed():
     acp.listen(None)
 
 
-@pytest.fixture()
-def gh(seeded, monkeypatch):
-    """gh's view of one pull request, answered from the seed's host in memory: open and mergeable at
-    HEAD, the commit the seed's git leaves the pull's head at."""
-    seed = seeded()
-    said = {"mergeable": "MERGEABLE"}
-
-    def view(project, number):
-        [pull] = [pull for pull in seed.host.pulls if pull["number"] == number]
-        shown = pull | {"title": "The seeded board's page", "baseRefName": "main", "headRefOid": HEAD}
-        return json.dumps(shown | said)
-
-    monkeypatch.setattr(pulls, "_view", view)
-    return said
-
-
-def _js(page, script: str):
-    return page("eval", script)["result"]
-
-
-def _in_page(page, element_id: str) -> bool:
-    return _js(page, f"document.getElementById({json.dumps(element_id)}) !== null")
-
-
-def _text(page, element_id: str) -> str:
-    return _js(page, f"document.getElementById({json.dumps(element_id)})?.textContent ?? ''")
-
-
-def _attr(page, element_id: str, name: str):
-    return _js(page, f"document.getElementById({json.dumps(element_id)})?.getAttribute({json.dumps(name)}) ?? null")
-
-
 def _focused(page) -> str:
     """The focused element's id, or its tag when it has none."""
     return _js(page, "document.activeElement?.id || document.activeElement?.tagName || 'none'")
@@ -73,16 +55,6 @@ def _focused(page) -> str:
 
 def _focus_id(page, element_id: str) -> bool:
     return _js(page, f"document.activeElement?.id === {json.dumps(element_id)}")
-
-
-def _state(page, read: str):
-    """A value of the store's state, read through the hook the address asked for: `state` names it."""
-    return _js(page, f"((state) => {read})(window.__board.getState())")
-
-
-def _tasks() -> list[dict]:
-    """Every task's view in board order, as the board's API answers it now."""
-    return views.snapshot(joined.gather())["tasks"]
 
 
 def _view(bead: str) -> dict:
@@ -204,7 +176,7 @@ def test_a_task_is_started_with_tab_and_enter_alone(board_at, seeded, subtests):
         assert _ring(page), "Start shows no focus ring"
         page("press", "Enter")
         wait_for(
-            lambda: next((v for v in _tasks() if v["id"] == bead), {}).get("agent") is not None,
+            lambda: (next((v for v in _tasks() if v["id"] == bead), None) or {}).get("agent") is not None,
             "the task's agent on the board",
         )
 
@@ -431,7 +403,7 @@ def test_a_permission_is_answered_with_keys(board_at, seeded):
     _tab_to(page, allow)
     page("press", "Enter")
     wait_for(
-        lambda: next((v for v in _tasks() if v["uid"] == view["uid"]), {}).get("request") is None,
+        lambda: (next((v for v in _tasks() if v["uid"] == view["uid"]), None) or {}).get("request") is None,
         "the request to be answered",
     )
     # The section is drawn always; the card in it is what the request leaves behind.

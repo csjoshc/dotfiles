@@ -1,8 +1,10 @@
 """The activity feed distinguishes a task's agent from its reviewer."""
 
 from avlib.routes import board_stream
-from board_ui_activity_test import _js, _open, _view
-from board_ui_drawer_test import _repo
+from board_ui_support import js as _js
+from board_ui_support import open_activity_drawer as _open
+from board_ui_support import repo_of as _repo
+from board_ui_support import task_view as _view
 from browser_support import wait_for
 
 

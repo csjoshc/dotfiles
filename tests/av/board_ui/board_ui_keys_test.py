@@ -10,9 +10,23 @@ packages or the file skips.
 import json
 
 import pytest
-from avlib import acp, act, views
-from avlib.board import joined
+from avlib import acp, act
 from avlib.routes import board_stream
+from board_ui_support import (
+    attr_of as _attr,
+)
+from board_ui_support import (
+    in_page as _in_page,
+)
+from board_ui_support import (
+    js as _js,
+)
+from board_ui_support import (
+    store_state as _state,
+)
+from board_ui_support import (
+    tasks as _tasks,
+)
 from browser_support import wait_for
 
 
@@ -26,18 +40,6 @@ def _served(monkeypatch):
     acp.listen(None)
 
 
-def _js(page, script: str):
-    return page("eval", script)["result"]
-
-
-def _in_page(page, element_id: str) -> bool:
-    return _js(page, f"document.getElementById({json.dumps(element_id)}) !== null")
-
-
-def _attr(page, element_id: str, name: str):
-    return _js(page, f"document.getElementById({json.dumps(element_id)})?.getAttribute({json.dumps(name)}) ?? null")
-
-
 def _focused(page) -> str:
     """The focused element's id, or its tag when it has none."""
     return _js(page, "document.activeElement?.id || document.activeElement?.tagName || 'none'")
@@ -47,13 +49,8 @@ def _focus_id(page, element_id: str) -> bool:
     return _js(page, f"document.activeElement?.id === {json.dumps(element_id)}")
 
 
-def _state(page, read: str):
-    """A value of the store's state, read through the hook the address asked for: `state` names it."""
-    return _js(page, f"((state) => {read})(window.__board.getState())")
-
-
 def _view(bead: str) -> dict:
-    return next(view for view in views.snapshot(joined.gather())["tasks"] if view["id"] == bead)
+    return next(view for view in _tasks() if view["id"] == bead)
 
 
 def _board_up(page) -> None:

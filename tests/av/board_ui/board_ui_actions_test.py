@@ -15,6 +15,27 @@ import pytest
 from avlib import acp, act, board, views
 from avlib.board import joined
 from avlib.routes import board_stream, shell
+from board_ui_support import (
+    attr_of as _attr,
+)
+from board_ui_support import (
+    canvas_contrasts,
+)
+from board_ui_support import (
+    dispatch as _dispatch,
+)
+from board_ui_support import (
+    in_page as _in_page,
+)
+from board_ui_support import (
+    js as _js,
+)
+from board_ui_support import (
+    tasks as _tasks,
+)
+from board_ui_support import (
+    text_of as _text,
+)
 from board_waits import armed, settled
 from browser_support import wait_for
 from fake_acp import FakeAgent
@@ -68,35 +89,15 @@ def heard():
     acp.listen(None)
 
 
-def _js(page, script: str):
-    return page("eval", script)["result"]
-
-
-def _in_page(page, element_id: str) -> bool:
-    return _js(page, f"document.getElementById({json.dumps(element_id)}) !== null")
-
-
-def _text(page, element_id: str) -> str:
-    return _js(page, f"document.getElementById({json.dumps(element_id)})?.textContent ?? ''")
-
-
-def _attr(page, element_id: str, name: str):
-    return _js(page, f"document.getElementById({json.dumps(element_id)})?.getAttribute({json.dumps(name)}) ?? null")
-
-
 def _task(page, uid: str, read: str = "task"):
     """The store's view of the task `uid`, or a value read of it: `task` names the view."""
     find = f"state.tasks.find((each) => each.uid === {json.dumps(uid)})"
     return _js(page, f"((state) => ((task) => task && {read})({find}))(window.__board.getState())")
 
 
-def _dispatch(page, action: dict) -> None:
-    _js(page, f"window.__board.dispatch({json.dumps(action)})")
-
-
 def _view(bead: str) -> dict:
     """The view of `bead` as the board's API answers it now."""
-    return next(view for view in views.snapshot(joined.gather())["tasks"] if view["id"] == bead)
+    return next(view for view in _tasks() if view["id"] == bead)
 
 
 def _refresh(repo) -> None:
@@ -1172,34 +1173,6 @@ def test_a_tip_lies_inside_the_window(board_at, seeded, width):
             wait_for(lambda button=button: not _in_page(page, f"{button}-tip"), f"the tip of {button} to close")
 
 
-# Every text the three components draw, with the colour behind it, read as the page paints them:
-# a colour is drawn on a canvas, so one written as a mix is measured as what it comes to.
-CONTRAST = """(() => {
-  const ink = document.createElement("canvas").getContext("2d", { willReadFrequently: true });
-  const rgba = (colour) => {
-    ink.clearRect(0, 0, 1, 1);
-    ink.fillStyle = colour;
-    ink.fillRect(0, 0, 1, 1);
-    return [...ink.getImageData(0, 0, 1, 1).data];
-  };
-  const behind = (el) => {
-    for (let at = el; at; at = at.parentElement) {
-      const [r, g, b, a] = rgba(getComputedStyle(at).backgroundColor);
-      if (a === 255) return [r, g, b];
-    }
-    return rgba(getComputedStyle(document.documentElement).backgroundColor).slice(0, 3);
-  };
-  const lum = (rgb) => {
-    const [r, g, b] = rgb.map((c) => c / 255).map((c) => (c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4));
-    return 0.2126 * r + 0.7152 * g + 0.0722 * b;
-  };
-  const texts = [...document.querySelectorAll(SELECTOR)].filter((el) => el.checkVisibility());
-  return texts.map((el) => {
-    const [fg, bg] = [lum(rgba(getComputedStyle(el).color).slice(0, 3)), lum(behind(el))];
-    const name = el.className + ":" + el.textContent.slice(0, 16);
-    return [name, (Math.max(fg, bg) + 0.05) / (Math.min(fg, bg) + 0.05)];
-  });
-})()"""
 TEXTS = (
     ".action-label, .action-busy, .action-harness, .action-tip,"
     " .permission-wants, .permission-who, .permission-shown, .permission-changed, .permission-note,"
@@ -1234,7 +1207,7 @@ def test_every_text_keeps_its_contrast(board_at, seeded):
         page("set", "media", theme)
         page("hover", f"#{drawer}-action-start")
         wait_for(lambda: _in_page(page, f"{drawer}-action-start-tip"), "a tip")
-        found = _js(page, CONTRAST.replace("SELECTOR", json.dumps(TEXTS)))
+        found = canvas_contrasts(page, TEXTS, visible_only=True, by_class=True)
         kinds = {kind for name, _ in found for kind in name.split(":")[0].split()}
         shown = {"action-tip", "toast-said", "permission-note", "permission-changed", "action-busy"}
         assert len(found) >= 17 and shown <= kinds, found

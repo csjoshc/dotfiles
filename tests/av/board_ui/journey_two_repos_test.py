@@ -10,9 +10,20 @@ import re
 
 import board_seed
 import pytest
-from avlib import acp, act, views
-from avlib.board import joined
+from avlib import acp, act
 from avlib.routes import board_stream
+from board_ui_support import (
+    js as _js,
+)
+from board_ui_support import (
+    tasks as _tasks,
+)
+from board_ui_support import (
+    text_of as _text,
+)
+from board_ui_support import (
+    visible as _there,
+)
 from browser_support import wait_for
 
 # The title of the epic the seed gives both repos (board_seed.EPIC).
@@ -26,37 +37,9 @@ def _looked(monkeypatch):
     monkeypatch.setattr(act.hooks, "LOOKED", [*act.hooks.LOOKED, board_stream.looked])
 
 
-def _js(page, script: str):
-    return page("eval", script)["result"]
-
-
-def _there(page, element_id: str) -> bool:
-    """Whether the element with this id is in the page and drawn."""
-    return _js(page, f"!!document.getElementById({json.dumps(element_id)})?.checkVisibility()")
-
-
-def _in_page(page, element_id: str) -> bool:
-    return _js(page, f"document.getElementById({json.dumps(element_id)}) !== null")
-
-
-def _text(page, element_id: str) -> str:
-    return _js(page, f"document.getElementById({json.dumps(element_id)})?.textContent ?? ''")
-
-
 def _fragment(page) -> list[str]:
     """The pairs of the address's fragment."""
     return page("get", "url")["url"].partition("#")[2].split("&")
-
-
-def _tasks() -> list[dict]:
-    """Every task's view in board order, as the board's API answers it now."""
-    return views.snapshot(joined.gather())["tasks"]
-
-
-def _view(seed, state: str, repo: int = 0) -> dict:
-    """The view of the seeded task in `state`."""
-    bead = seed.task(state, repo)
-    return next(view for view in _tasks() if view["id"] == bead)
 
 
 def _shown(page, kind: str, tasks: list[dict]) -> list[str]:
