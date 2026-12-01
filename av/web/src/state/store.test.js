@@ -1,10 +1,10 @@
 // The board's reducer: what each server event and each press does to the state.
+import { view as makeView } from "../test-views.js";
 import * as store from "./store.js";
 
 const { initialState, reducer, taskOf } = store;
 
-// A task view with the fields these tests read. A real one holds more; the store reads uid and request.
-const view = (uid, more = {}) => ({ uid, title: `Task ${uid}`, column: "todo", request: null, ...more });
+const view = (uid, more = {}) => makeView(uid, { title: `Task ${uid}`, ...more });
 const board = (...tasks) => ({
   version: 1,
   repos: [{ key: "r1", name: "dotfiles", error: "", findings: [] }],

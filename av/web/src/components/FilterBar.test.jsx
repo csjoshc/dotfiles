@@ -6,10 +6,10 @@ import userEvent from "@testing-library/user-event";
 import { parseQuery } from "../state/query.js";
 import { facets, filterTasks } from "../state/selectors.js";
 import { initialState, reducer, setFilter, setGroup, setView, snapshot } from "../state/store.js";
+import { RULES as rules, view } from "../test-views.js";
 import { FilterBar } from "./FilterBar.jsx";
 
-const rules = { columns: ["todo", "working", "needs_you", "in_review", "done"], done_days: 7, text_cap: 10_000 };
-const task = (uid, column, extra = {}) => ({ uid, title: `Task ${uid}`, column, request: null, ...extra });
+const task = (uid, column, extra = {}) => view(uid, { column, ...extra });
 const repo = (key) => ({ key, name: key, error: "", findings: [] });
 const TASKS = [
   task("r1/e", "todo", { is_epic: true }),

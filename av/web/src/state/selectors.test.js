@@ -1,4 +1,5 @@
 // The board's selectors, on task views shaped as the server sends them.
+import { RULES, view } from "../test-views.js";
 import { parseQuery } from "./query.js";
 import {
   NONE, NOW as URGENT_RULES, RULES as SWEEP_RULES, TIMES, arranged, attentionCount, columns,
@@ -18,13 +19,9 @@ const EPICS = [
   { key: "tour", title: "Onboarding tour" },
   { key: "old", title: "archive" },
 ];
-const task = (repo, id, over = {}) => ({
-  uid: `${repo}/${id}`, repo, id, title: id, state: "ready", column: "todo", agent: null, epic: null,
-  is_epic: false, needs: [], dependents: [], layer: 0, created: ago(40), updated: ago(40), closed: "", ...over,
-});
+const task = (repo, id, over = {}) =>
+  view(`${repo}/${id}`, { title: id, created: ago(40), updated: ago(40), ...over });
 const uids = (tasks) => tasks.map((one) => one.uid);
-// The rules a snapshot carries (routes/board_api.py): the selectors restate none of them.
-const RULES = { columns: ["todo", "working", "needs_you", "in_review", "done"], done_days: 7, text_cap: 10_000 };
 
 describe("the filter's fixed values", () => {
   it("names the six time ranges", () => {

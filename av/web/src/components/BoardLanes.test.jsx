@@ -6,37 +6,21 @@ import { useReducer } from "react";
 
 import { useKeys } from "../keys.js";
 import { initialState, reducer, select, setFilter, setQuery, snapshot } from "../state/store.js";
+import { RULES as rules, view as makeView } from "../test-views.js";
 import { BoardView } from "./BoardView.jsx";
 
 const NOW = Date.parse("2026-11-30T12:00:00Z");
-const rules = { columns: ["todo", "working", "needs_you", "in_review", "done"], done_days: 7, text_cap: 10_000 };
 const day = (n) => new Date(NOW - n * 86_400_000).toISOString();
 
 // A task view as the server sends it; `id` is the bead id, `epic` the lane's key.
-const view = (id, over = {}) => ({
-  uid: `r1/${id}`,
-  repo: "r1",
-  id,
-  short: id.replace(/^dotfiles-/, "").replace(".", "-"),
-  title: `Task ${id}`,
-  state: "ready",
-  substate: "",
-  label: "Ready",
-  column: "todo",
-  epic: null,
-  is_epic: false,
-  needs: [],
-  dependents: [],
-  actions: [],
-  primary: null,
-  request: null,
-  pr: null,
-  agent: null,
-  created: day(3),
-  updated: day(1),
-  closed: "",
-  ...over,
-});
+const view = (id, over = {}) =>
+  makeView(`r1/${id}`, {
+    short: id.replace(/^dotfiles-/, "").replace(".", "-"),
+    primary: null,
+    created: day(3),
+    updated: day(1),
+    ...over,
+  });
 const done = (id, over = {}) => view(id, { state: "done", label: "Done", column: "done", closed: day(1), ...over });
 const epic = (key, title) => ({ key, title, repos: ["r1"], uids: [`r1/${key}`] });
 const REPO = { key: "r1", name: "dotfiles", error: "", findings: [] };

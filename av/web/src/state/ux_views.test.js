@@ -1,17 +1,15 @@
 // How the List and the Graph name and order tasks: a short id when one repo is shown, the List by
 // workflow (what wants the owner first), and a Graph that leaves finished tasks out until asked,
 // folding each into a count on its dependent.
+import { RULES, view } from "../test-views.js";
 import { severalRepos, shortId } from "./names.js";
 import { withoutDone } from "./graph.js";
 import { arranged, order } from "./selectors.js";
 import { initialState, reducer, setGraphDone, setGraphFit } from "./store.js";
 import { decode, encode } from "./url.js";
 
-const RULES = { columns: ["todo", "working", "needs_you", "in_review", "done"], done_days: 7, text_cap: 10_000 };
-const task = (id, over = {}) => ({
-  uid: `r/${id}`, repo: "r", id: `dotfiles-${id}`, short: id.replaceAll(".", "-"), title: id, column: "todo",
-  state: "ready", request: null, agent: null, epic: null, needs: [], layer: 0, updated: "2026-11-01T00:00:00Z", ...over,
-});
+const task = (id, over = {}) =>
+  view(`r/dotfiles-${id}`, { uid: `r/${id}`, short: id.replaceAll(".", "-"), title: id, ...over });
 const tails = (uids) => uids.map((uid) => uid.split("/")[1]);
 
 describe("a task's short id", () => {

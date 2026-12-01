@@ -8,6 +8,7 @@ import { useReducer } from "react";
 import * as api from "../api.js";
 import { bindActions } from "../actions.js";
 import { initialState, openDialog, reducer, snapshot } from "../state/store.js";
+import { RULES as rules, view as makeView } from "../test-views.js";
 import { Attention } from "./Attention.jsx";
 import { Toasts } from "./Toasts.jsx";
 
@@ -124,8 +125,7 @@ describe("Attention", () => {
   });
 });
 
-const rules = { columns: ["todo", "working", "needs_you", "in_review", "done"], done_days: 7, text_cap: 10_000 };
-const view = (n) => ({ uid: `r1/north-${n}`, id: `north-${n}`, short: String(n), repo: "r1", title: `Task ${n}`, column: "todo", request: null });
+const view = (n) => makeView(`r1/north-${n}`, { title: `Task ${n}` });
 const missing = (n) => ({
   uid: `r1/north-${n}`,
   rule: "missing-ticket",
