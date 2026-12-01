@@ -41,6 +41,40 @@ const FIELDS = [
 
 // `2026-11-20T19:04:55Z` reads `2026-11-20 19:04`.
 const stamp = (value) => String(value).replace("T", " ").slice(0, 16);
+// How long "Copied" stays in the place of a path.
+const COPIED = 1600;
+
+/**
+ * A folder's path on one line, cut in its middle when it is too long: its start and its last two
+ * names stay, and the whole path is in the tip. A press copies the path.
+ * @param {{path: string, id?: string}} props
+ */
+export function PathText({ path, id }) {
+  const [copied, setCopied] = useState(false);
+  const wait = useRef(0);
+  useEffect(() => () => clearTimeout(wait.current), []);
+  const names = path.split("/");
+  const cut = names.length > 3 ? names.slice(0, -2).join("/").length : 0;
+  const copy = () => {
+    navigator.clipboard?.writeText(path).then(() => {
+      setCopied(true);
+      clearTimeout(wait.current);
+      wait.current = setTimeout(() => setCopied(false), COPIED);
+    }, () => {});
+  };
+  return (
+    <button type="button" id={id} className="path-text" title={`${path}\nPress to copy`} aria-label={`${path}: copy`} onClick={copy}>
+      {copied ? (
+        <span className="path-text-tail">Copied</span>
+      ) : (
+        <>
+          <span className="path-text-head">{path.slice(0, cut)}</span>
+          <span className="path-text-tail">{path.slice(cut)}</span>
+        </>
+      )}
+    </button>
+  );
+}
 
 /**
  * The element the board view draws for `task`, or "" when the view draws none: an epic heads its
@@ -212,7 +246,9 @@ export function Drawer({ state, dispatch, tasks, now }) {
     );
 
   const repoName = state.repos.find((repo) => repo.key === task?.repo)?.name ?? task?.repo;
-  const epic = task?.epic && state.epics.find((each) => each.key === task.epic)?.title;
+  // The epic's own task in the task's repo, which its name opens, when the board holds one.
+  const lane = task?.epic && state.epics.find((each) => each.key === task.epic);
+  const epic = lane && { title: lane.title, uid: lane.uids?.[lane.repos.indexOf(task.repo)] ?? lane.uids?.[0] };
   const part = { state, dispatch, task };
 
   if (!task) {
@@ -353,7 +389,15 @@ export function Drawer({ state, dispatch, tasks, now }) {
           {epic && (
             <>
               <dt>Epic</dt>
-              <dd>{epic}</dd>
+              <dd>
+                {epic.uid ? (
+                  <button type="button" id={`${root}-epic`} className="drawer-link" data-uid={epic.uid} onClick={() => dispatch(openDrawer(epic.uid))}>
+                    {epic.title}
+                  </button>
+                ) : (
+                  epic.title
+                )}
+              </dd>
             </>
           )}
           {task.pr && (
@@ -375,7 +419,7 @@ export function Drawer({ state, dispatch, tasks, now }) {
                 text !== "" && (
                   <div key={key} className="drawer-field">
                     <dt>{name}</dt>
-                    <dd>{isStamp ? stamp(text) : text}</dd>
+                    <dd>{key === "worktree" ? <PathText id={`${root}-worktree`} path={String(text)} /> : isStamp ? stamp(text) : text}</dd>
                   </div>
                 )
               );

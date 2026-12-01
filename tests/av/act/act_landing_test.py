@@ -331,15 +331,15 @@ def test_a_merge_that_did_not_answer_done_touches_no_checkout(repo: Repo, stoppe
 @pytest.mark.parametrize(
     ("call", "outcome", "named"),
     [
-        ("worktree", (128, "fatal: not a git repository <b>\n"), "was left alone: git could not name the project's primary checkout: fatal: not a git repository <b>."),
+        ("worktree", (128, "fatal: not a git repository <b>\n"), "was left alone: git could not name the project's primary checkout: not a git repository <b>."),
         ("worktree", (0, ""), "was left alone: git could not name the project's primary checkout: it said nothing."),
         ("worktree", subprocess.TimeoutExpired(["git"], 15), "was left alone: git did not answer within 15 seconds."),
         ("worktree", FileNotFoundError(2, "No such file or directory", "git"), "was left alone: git could not be started (No such file or directory)."),
         ("on", subprocess.TimeoutExpired(["git"], 15), "was left alone: git did not answer within 15 seconds."),
         ("default", FileNotFoundError(2, "No such file or directory", "git"), "was left alone: git could not be started"),
-        ("status", (128, "fatal: this operation must be run in a work tree\n"), "was left alone: git could not say whether it has changes: fatal: this operation must be run in a work tree."),
+        ("status", (128, "fatal: this operation must be run in a work tree\n"), "was left alone: git could not say whether it has changes: this operation must be run in a work tree."),
         ("status", subprocess.TimeoutExpired(["git"], 15), "was left alone: git did not answer within 15 seconds."),
-        ("pull", (128, "fatal: Not possible to fast-forward, aborting.\n"), "was left alone: git refused the fast-forward: fatal: Not possible to fast-forward, aborting."),
+        ("pull", (128, "fatal: Not possible to fast-forward, aborting.\n"), "was left alone: git refused the fast-forward: Not possible to fast-forward, aborting."),
         ("pull", (1, "x" * 5000), "was left alone: git refused the fast-forward: xxx"),
         ("pull", (1, ""), "was left alone: git refused the fast-forward: it said nothing."),
         # Out of time, the pull may have moved the checkout or not: the answer does not claim either.

@@ -31,11 +31,18 @@ ROOT = Path(__file__).resolve().parents[2]
 # stylesheet as a string), every file of the client, and every file of the web features: a stylesheet, or a
 # component with a style of its own.
 SOURCES = ("av/avlib/**/*.py", "av/client/**/*", "av/web/src/**/*")
+PALETTE_TOKEN = "the palette's token, which the pull request that adds it declares; read with today's colour as its fallback until then"
 # A colour a file may write all the same, or a variable it may read that nothing declares, with why. An entry
 # no file uses any more fails.
 ALLOWED = {
     ("av/avlib/pages.py", "rgba(0,0,0,.22)"): "the comment box's shadow: black at an alpha, which no role of the palette is",
     ("av/web/src/components/FilterBar.css", "--anchor-width"): "the component library sets the variable at run time",
+    ("av/web/src/components/ActivityFeed.css", "--link"): PALETTE_TOKEN,
+    ("av/web/src/components/Drawer.css", "--link"): PALETTE_TOKEN,
+    ("av/web/src/components/ConfirmDialog.css", "--btn-primary"): PALETTE_TOKEN,
+    ("av/web/src/components/ConfirmDialog.css", "--btn-danger"): PALETTE_TOKEN,
+    ("av/web/src/components/FilterBar.css", "--field-edge"): PALETTE_TOKEN,
+    ("av/web/src/components/NewTaskDialog.css", "--field-edge"): PALETTE_TOKEN,
 }
 # The scale is on the root of the shell's page, and of no other. These hold the styles drawn there: the module
 # that writes the shell's stylesheet and the doc rules it writes into it (doc_css), the scripts its page loads
