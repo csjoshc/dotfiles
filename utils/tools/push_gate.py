@@ -70,7 +70,7 @@ PYTEST = re.compile(r"^(?:FAILED|ERROR|SUBFAILED\([^)]*\)) (\S+::\S+)")
 UNITTEST = re.compile(r"^(?:FAIL|ERROR): \S+ \(([^)]+)\)")
 # pytest's last line (`2 failed, 9 passed, 1 error in 4.2s`); a suite naming fewer ids than it counts
 # cut its output short, and the ids it dropped could be anything.
-STATS = re.compile(r"^=*\s*((?:\d+ \w+(?:, )?)+) in \d+\.\d+s")
+STATS = re.compile(r"^=*\s*((?:\d+ \w+(?: \w+)*(?:, )?)+) in \d+\.\d+s")
 # A run whose summary shows no passed test (all skipped, e.g. its prerequisite was missing) ran nothing.
 PASSED = re.compile(r"\b\d+ passed\b")
 COUNTED = re.compile(r"(\d+) (?:failed|errors?)\b")
