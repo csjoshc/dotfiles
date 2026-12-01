@@ -220,9 +220,9 @@ def board_loop() -> None:
     while not _RETIRED.wait(min(LIVE_EVERY, BOARDS_EVERY)):
         if time.monotonic() >= boards:
             boards = time.monotonic() + BOARDS_EVERY
-            sweep_boards()
+            _logged("the boards sweep", sweep_boards)
         else:
-            live_round()
+            _logged("the live boards read", live_round)
 
 
 def sweep_interrupted() -> int:
