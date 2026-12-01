@@ -3,7 +3,8 @@
 // (board.layers, where an epic's child follows its epic) and answers its row within the layer,
 // plus one edge per dependency the shown tasks hold. Rows sort by uid, so the order of the list
 // decides nothing. `wide(placed)` arranges that for a roomy window: columns of the linked tasks,
-// and the unlinked ones apart.
+// and the unlinked ones apart. `withoutDone(tasks)` leaves the finished tasks out, as the Graph does
+// until the owner shows them.
 
 // Under this width of its view the graph turns: its layers run downward, and Tab walks them band
 // by band. From it up the graph is roomy, and `wide` arranges it.
@@ -83,4 +84,18 @@ export function wide(placed) {
     });
   loose.sort((a, b) => a.task.uid.localeCompare(b.task.uid));
   return { columns, loose };
+}
+
+/**
+ * The tasks the Graph shows while finished ones are hidden: every task not in the done column, in
+ * its order, and `folded`, uid -> how many done tasks it needs, for the tasks that need one.
+ */
+export function withoutDone(tasks) {
+  const done = new Set(tasks.filter((task) => task.column === "done").map((task) => task.uid));
+  const folded = new Map();
+  for (const task of tasks) {
+    const count = (task.needs ?? []).filter((need) => done.has(need)).length;
+    if (count && !done.has(task.uid)) folded.set(task.uid, count);
+  }
+  return { tasks: tasks.filter((task) => !done.has(task.uid)), folded };
 }

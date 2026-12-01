@@ -304,8 +304,8 @@ describe("order", () => {
     expect(ids("board", "epic")).toEqual(["t2", "w", "t1", "d-new"]);
   });
 
-  it("follows the list by column, then by the last change", () => {
-    expect(ids("list", "epic")).toEqual(["t2", "t1", "tour", "w", "d-new", "d-old"]);
+  it("follows the list by workflow, then by the last change", () => {
+    expect(ids("list", "epic")).toEqual(["w", "t2", "t1", "tour", "d-new", "d-old"]);
   });
 
   it("follows the graph layer by layer", () => {

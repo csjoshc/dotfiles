@@ -1,12 +1,45 @@
 /* The Graph view: the canvas the nodes and edges sit on, scrolling when it outgrows the window.
    A node is a button in its state's colour; every edge ends in an arrowhead at its dependent, a
    selected node's edges draw lit, and every other node dims. */
-.graph-view {
+/* The bar of the graph's own switches over the canvas, which takes the height left. */
+.graph-wrap {
+  display: flex;
+  flex-direction: column;
   height: 100%;
+}
+.graph-bar {
+  display: flex;
+  flex: none;
+  flex-wrap: wrap;
+  gap: var(--space-4);
+  padding-bottom: var(--space-2);
+}
+.graph-tool {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  min-height: 24px;
+  color: var(--fg-soft);
+  font-size: var(--type-small);
+  cursor: pointer;
+}
+.graph-tool input {
+  margin: 0;
+  accent-color: var(--accent);
+}
+.graph-view {
+  flex: 1;
+  min-height: 0;
   overflow: auto;
 }
+/* The canvas is the size the graph draws at, so a scroll reaches each node; the plane under it
+   holds the nodes at full size, scaled down to that when the graph is fitted to the view. */
 .graph-canvas {
   position: relative;
+}
+.graph-plane {
+  position: relative;
+  transform-origin: 0 0;
 }
 .graph-edges {
   display: block;
@@ -103,6 +136,19 @@
 .graph-id {
   color: var(--fg-soft);
   font-family: ui-monospace, monospace;
+}
+/* The id's line: the id whole, then how many done tasks this one needs while they are hidden. */
+.graph-line {
+  display: flex;
+  flex: none;
+  gap: var(--space-2);
+  justify-content: space-between;
+}
+.graph-folded {
+  flex: none;
+  color: var(--fg-soft);
+  font-size: var(--type-small);
+  white-space: nowrap;
 }
 /* The state's word: the mark that is no colour alone, and what the node's name says the state is. */
 .graph-state {

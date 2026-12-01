@@ -275,6 +275,7 @@ def test_state_is_never_colour_alone(board_at, seeded, subtests):
             wait_for(lambda view=view: _in_page(page, f"row-{view['short']}"), "the row")
             assert view["label"] in _js(page, f"document.getElementById('row-{view['short']}').textContent")
     page("click", "#view-switch-graph")
+    page("click", "#graph-done")  # the done and cancelled nodes hide until shown
     for state, view in shown.items():
         with subtests.test(f"the {state} node"):
             wait_for(lambda view=view: _in_page(page, f"node-{view['short']}"), "the node")
@@ -432,6 +433,7 @@ def test_the_list_is_a_table_and_the_graph_names_its_nodes(board_at, seeded, sub
         heads = _js(page, "[...document.querySelectorAll('#list-table th')].map((th) => th.textContent)")
         assert len(heads) >= 5 and all(heads), heads
     page("click", "#view-switch-graph")
+    page("click", "#graph-done")  # the done and cancelled nodes hide until shown
     with subtests.test("each node is named by its id, title and state"):
         for view in shown.values():
             wait_for(lambda view=view: _in_page(page, f"node-{view['short']}"), "the node")

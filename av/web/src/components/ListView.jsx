@@ -1,11 +1,15 @@
 // The List view: every task the filter leaves, as a row of a virtualised table — the state mark
 // and label, id, title, repo, epic, agent and the last change. By default rows run by state in the
-// board's column order, then by that stamp, newest first. A press on a column's header sorts the
+// order of the work (Needs you, Working, In review, Ready, Waiting, Done), then by that stamp,
+// newest first. The title takes the width the other columns leave and is cut to one line; its
+// cell, and the state's, hold the whole text as a tooltip. Ids lose the repo's prefix while one
+// repo is shown. A press on a column's header sorts the
 // rows by that column, a second press the other way; the header says which with an arrow and
 // aria-sort. The sort is the store's (`listSort`, kept in the address), and the drawer's arrows
 // step in the same order. A click on a row selects it and opens its drawer, as a click on a card
 // does, and Enter on a focused row does the same.
 import { TableVirtuoso } from "react-virtuoso";
+import { brief, shortId } from "../state/names.js";
 import { arranged, LIST_SORT, LIST_SORTS, order } from "../state/selectors.js";
 import { openDrawer, select, setListSort } from "../state/store.js";
 import "./ListView.css";
@@ -36,9 +40,10 @@ const ago = (value, now) => {
   return `${Math.floor(ms / DAY)}d ago`;
 };
 
-// The table tells its size: the header's row plus every task's, though only some draw.
-const Table = ({ context, ...props }) => (
-  <table id="list-table" aria-rowcount={context.count + 1} {...props} />
+// The table tells its size: the header's row plus every task's, though only some draw. The id's
+// column is as wide as the longest id shown, which it never cuts.
+const Table = ({ context, style, ...props }) => (
+  <table id="list-table" aria-rowcount={context.count + 1} style={{ ...style, "--list-id": context.idWidth }} {...props} />
 );
 
 // The rows are the tab stops; the scroller's own stop has nothing to say, so it leaves the order.
@@ -77,6 +82,8 @@ export function ListView({ state, dispatch, tasks, now }) {
   const repos = new Map(state.repos.map((repo) => [repo.key, repo.name]));
   const epics = new Map(state.epics.map((epic) => [epic.key, epic.title]));
   const rows = uids.map((uid) => byUid.get(uid)).filter(Boolean);
+  const several = new Set(rows.map((task) => task.repo)).size > 1;
+  const idWidth = Math.max(2, ...rows.map((task) => shortId(task, several).length));
   // A press on the sorted column turns its way; on another, sorts by it the way it first sorts.
   const press = (head) => () =>
     dispatch(
@@ -86,7 +93,7 @@ export function ListView({ state, dispatch, tasks, now }) {
           : { by: head.by, way: LIST_SORTS[head.by].first },
       ),
     );
-  const context = { dispatch, selected: state.selected, repos, epics, now, count: rows.length };
+  const context = { dispatch, selected: state.selected, repos, epics, now, several, idWidth, count: rows.length };
 
   if (!rows.length) {
     return (
@@ -118,19 +125,21 @@ export function ListView({ state, dispatch, tasks, now }) {
           })}
         </tr>
       )}
-      itemContent={(_index, task, { repos: names, epics: titles, now: at }) => (
+      itemContent={(_index, task, { repos: names, epics: titles, now: at, several: whole }) => (
         <>
-          <td>
+          <td title={task.label}>
             <span className="list-mark" data-state={task.state}>
-              {task.label}
+              {brief(task.label)}
             </span>
           </td>
           <td>
             <code className="list-id" title={task.id}>
-              {task.id}
+              {shortId(task, whole)}
             </code>
           </td>
-          <td className="list-title">{task.title}</td>
+          <td className="list-title" title={task.title}>
+            {task.title}
+          </td>
           <td>{names.get(task.repo) ?? task.repo}</td>
           <td>{(task.epic && titles.get(task.epic)) || "—"}</td>
           <td>{task.agent?.label ?? "—"}</td>

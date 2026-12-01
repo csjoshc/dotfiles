@@ -14,7 +14,7 @@ THEMES = ("dark", "light")
 
 
 def _graph(board_at):
-    page, seed = board_at("view=graph")
+    page, seed = board_at("view=graph&graph-done=1")
     page("set", "viewport", "1280", "800")
     wait_for(lambda: _js(page, "document.querySelectorAll('.graph-node').length") == len(_tasks()), "every node")
     return page, seed

@@ -1,0 +1,40 @@
+// The Graph drawn alone over a store state: the done tasks it hides, the count on the task that
+// needs them, its short ids, and the Show done switch, which says how many and asks the store to draw
+// them. The List's rows draw only in a window a virtualised table can measure: ux_views_test.py.
+import { render } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+
+import { initialState, reducer, setGraphDone, snapshot } from "../state/store.js";
+import { GraphView } from "./GraphView.jsx";
+
+const rules = { columns: ["todo", "working", "needs_you", "in_review", "done"], done_days: 7, text_cap: 10_000 };
+const view = (id, over = {}) => ({
+  uid: `r1/dotfiles-${id}`, repo: "r1", id: `dotfiles-${id}`, short: id.replaceAll(".", "-"), title: `Task ${id}`,
+  state: "ready", label: "Ready", column: "todo", request: null, needs: [], dependents: [], layer: 0,
+  updated: "2026-11-01T00:00:00Z", ...over,
+});
+const tasks = [
+  view("1", { column: "done", state: "done", label: "Done" }),
+  view("2.1", { needs: ["r1/dotfiles-1"], layer: 1, state: "waiting", label: "Waiting on 3, 4, 5" }),
+];
+const board = { version: 1, repos: [{ key: "r1", name: "dotfiles", error: "", findings: [] }], tasks, epics: [], rules };
+const state = reducer(initialState(), snapshot(board));
+
+describe("GraphView", () => {
+  it("hides the done tasks, counts them on their dependent and on the switch", async () => {
+    const dispatch = vi.fn();
+    const { container, getByLabelText } = render(<GraphView state={state} dispatch={dispatch} tasks={state.tasks} />);
+    expect([...container.querySelectorAll(".graph-node")].map((node) => node.id)).toEqual(["node-2-1"]);
+    expect(container.querySelector("#node-2-1 .graph-folded").textContent).toBe("+1 done");
+    expect(container.querySelector("#node-2-1 .graph-id").textContent).toBe("2.1");
+    await userEvent.setup().click(getByLabelText("Show done (1)"));
+    expect(dispatch).toHaveBeenCalledWith(setGraphDone(true));
+  });
+
+  it("draws every task once the done ones are shown", () => {
+    const shown = reducer(state, setGraphDone(true));
+    const { container } = render(<GraphView state={shown} dispatch={vi.fn()} tasks={shown.tasks} />);
+    expect(container.querySelectorAll(".graph-node")).toHaveLength(2);
+    expect(container.querySelector(".graph-folded")).toBeNull();
+  });
+});
