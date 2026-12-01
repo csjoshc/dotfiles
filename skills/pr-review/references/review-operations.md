@@ -48,7 +48,7 @@ Planning dirs (`.agent-local/plan/`, `.agent-local/tickets/`, `.agent-local/hand
 
 ```bash
 gh pr view <PR> --json files -q '.files[].path' \
-  | rg '^\.(plan|tickets|handoff)/'
+  | rg '^\.agent-local/(plan|tickets|handoff)/'
 gh pr view <PR> --json files -q '.files[].path' \
   | git check-ignore --no-index --stdin
 ```
@@ -83,7 +83,7 @@ Independent re-check before disposition: when the harness can spawn a subagent w
 It returns one line per finding: `CONFIRM` or `OVERRULE <one-line reason>`.
 An `OVERRULE` finding drops to `DISMISSED` with the reason recorded, unless new evidence is produced.
 The subagent must not see this session's conclusions: it is the unanchored second opinion `validate.py` cannot be (the validator checks shape, the re-check checks substance).
-Skip only when the harness has no subagent mechanism; record `recheck: skipped` per finding, which caps ledger confidence at MEDIUM.
+Skip only when the harness has no subagent mechanism; record `"recheck": "skipped"` on each finding, which caps ledger confidence at MEDIUM.
 - Validate with `--local`, end at `REVIEW-GATE: phase-1 → report`, print findings in chat.
 - If the user then opens a PR, rerun in PR mode; never post the local transcript.
 
@@ -127,7 +127,7 @@ Local mode diffs the working tree (`git diff <reviewed_sha>`) and adds untracked
 **Hand off to the round subagent.** Give it, and nothing else from this session: the PR intent (body or commit messages), the delta, the repo standards, and the prior findings as a table of `id`, `file`, `line`, `category`, `status` and one-line evidence, with posted threads' resolutions.
 Ask for findings on the delta and its direct consumers only, none repeating a prior row.
 Its blocking findings get the independent re-check; non-blocking ones do not.
-A round subagent that cannot spawn the re-check records `recheck: skipped` on them, capping confidence at MEDIUM.
+A round subagent that cannot spawn the re-check records `"recheck": "skipped"` on them, capping confidence at MEDIUM.
 
 **Record the round.** The ledger's `round` and `reviewed_sha` feed the next round.
 `reviewed_sha` is `HEAD` when the round starts, before its own fixes; commit the fixes before the next round, or its delta also carries everything still uncommitted.

@@ -1,0 +1,69 @@
+/* The New task modal's own layout: the dim under it, the popup centred in the window, the fields
+   and the actions in one column. The controls, the status lines and every colour are the page's
+   own (.av-button, .av-field, .av-status over the shell's palette and scale); only where they sit
+   is here. */
+
+/* The dim says the board under the dialog takes no presses. */
+.new-task-backdrop {
+  position: fixed;
+  inset: 0;
+  background: color-mix(in srgb, var(--bg-sunk) 55%, transparent);
+}
+
+/* The frame the popup is centred in; it scrolls when the window holds less than the popup. */
+.new-task-viewport {
+  position: fixed;
+  inset: 0;
+  box-sizing: border-box;
+  display: grid;
+  place-items: center;
+  overflow: auto;
+  padding: var(--space-4);
+}
+
+.new-task-popup {
+  box-sizing: border-box;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  width: min(30rem, 100%);
+  padding: var(--space-4);
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius-2);
+  background: var(--bg-raised);
+  color: var(--fg);
+  box-shadow: 0 8px 24px color-mix(in srgb, var(--bg-sunk) 45%, transparent);
+}
+
+.new-task-heading {
+  margin: 0;
+  font-size: var(--type-title);
+  line-height: var(--line-tight);
+}
+
+.new-task-fields {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+}
+
+/* One field: its label's word, the control and what the control has to say. */
+.new-task-field {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+}
+.new-task-label {
+  font-size: var(--type-small);
+  color: var(--fg-soft);
+}
+
+#new-task-details {
+  resize: vertical;
+}
+
+.new-task-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: var(--space-2);
+}
