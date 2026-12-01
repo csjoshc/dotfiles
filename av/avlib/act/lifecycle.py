@@ -548,7 +548,7 @@ def _using(worktree: Path) -> list[tuple[str, int]] | str:
         return where == root or root in where.parents
 
     if sys.platform.startswith("linux"):
-        found = []
+        found: list[tuple[str, int]] = []
         for proc in Path("/proc").iterdir():
             if not proc.name.isdigit() or int(proc.name) == os.getpid():
                 continue

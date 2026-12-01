@@ -331,3 +331,12 @@ def test_sent_keeps_the_last_text_of_each_task(tmp_path: Path):
     assert (act.sent.last(tmp_path, "t-1"), act.sent.last(tmp_path, "t-2")) == ("a reply", "another brief")
     # Another task, and the same bead of another project, have none.
     assert act.sent.last(tmp_path, "t-3") is None and act.sent.last(tmp_path / "other", "t-1") is None
+
+
+def test_a_merge_drops_the_kept_text_and_failure_of_its_task(tracker: Tracker, host: Host):
+    # The end's listener of sent.py is wired too: a failure kept for Try again goes with the merged task.
+    bead = tracker.bd.create("one task")
+    act.sent.keep(tracker.project, bead, "do the thing")
+    act.sent.status(tracker.project, bead, {"status": "failed", "cause": "boom"})
+    act.hooks.task_ended(tracker.project, tracker.bd.beads[bead], "merge", "")
+    assert (act.sent.last(tracker.project, bead), act.sent.cause(tracker.project, bead)) == (None, "")
