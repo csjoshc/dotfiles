@@ -256,3 +256,28 @@ def test_a_release_is_refused_in_the_words_the_board_disables_it_with(tracker: T
     [issue] = [i for i in data["issues"] if i["id"] == bead]
     [release] = [a for a in views.task_view(issue, data, "r")["actions"] if a["verb"] == "release"]
     assert release["disabled"] and str(refused.value) == f"{bead}: {release['disabled']}"
+
+
+def export_reads(tracker: Tracker, monkeypatch: pytest.MonkeyPatch, export) -> None:
+    """Have the tracker answer its export with `export(held)`, `held` being what it would have printed."""
+
+    def bd(project: Path, *args: str) -> str | None:
+        held = tracker.read(project, *args)
+        return export(held) if args == ("export",) else held
+
+    answer_reads(monkeypatch, bd)
+
+
+def test_a_tracker_that_cannot_be_read_is_not_a_bead_it_does_not_hold(tracker: Tracker, monkeypatch: pytest.MonkeyPatch):
+    bead = tracker.bd.create("one task")
+    export_reads(tracker, monkeypatch, lambda held: None)
+    with pytest.raises(act.Refused, match="the project's tracker could not be read"):
+        act.step(tracker.project, "close", bead)
+    assert tracker.calls == [] and tracker.bd.beads[bead]["status"] == "open"
+
+
+def test_a_malformed_row_of_the_export_hides_no_other_bead(tracker: Tracker, monkeypatch: pytest.MonkeyPatch):
+    bead = tracker.bd.create("one task")
+    export_reads(tracker, monkeypatch, lambda held: f'{{"no": "id"}}\n[1]\n{{"id": \n{held}')
+    assert act.step(tracker.project, "close", bead).done
+    assert tracker.bd.beads[bead]["status"] == "closed"

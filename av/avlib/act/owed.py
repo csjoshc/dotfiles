@@ -80,9 +80,14 @@ def _retry(project: Path, bead: str) -> None:
     (`teardown.remove`), for the task as the tracker holds it now. The look read the board before it listed
     the processes: a Reopen, a Start or another look may have come since. A task that is open again keeps its
     worktree, and a mark still on it is forgotten; one the tracker no longer answers for, or whose mark is gone,
-    is left as it is. A process that reached the worktree since changes nothing and the mark stays; anything
-    else the teardown did is logged in one line and ends the debt."""
-    held = press.beads(project)
+    is left as it is, as it is while the tracker cannot be read, which is logged in one line. A process that
+    reached the worktree since changes nothing and the mark stays; anything else the teardown did is logged
+    in one line and ends the debt."""
+    try:
+        held = press.beads(project)
+    except press.Refused as refused:
+        print(f"av: {bead}: the clean-up it is owed waits: {refused}.", flush=True)
+        return
     issue = held.get(bead)
     if issue is None:
         return
