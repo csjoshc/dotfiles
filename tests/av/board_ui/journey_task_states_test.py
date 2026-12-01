@@ -307,7 +307,9 @@ def test_waiting_names_what_it_waits_on(board_at, seeded):
     page = _board(board_at)
     shown = _hover(page, waiting["short"])
     _leave(page, waiting["short"])
-    assert _waits_on(shown["label"], needed) and _waits_on(shown["line"], needed)
+    # Said once: the label names it, the summary lists it by id and title, and no line repeats it.
+    assert _waits_on(shown["label"], needed) and shown["line"] == ""
+    assert needed["title"] in shown["text"]
     assert shown["verb"] == ""
     tagged = "[...document.querySelectorAll('.card-relation')].filter((el) => el.textContent).map((el) => el.id)"
     assert _js(page, tagged) == []

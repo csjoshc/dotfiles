@@ -1,4 +1,4 @@
-"""Under By epic every lane has a quick-add, in a real Chrome driven by agent-browser: a task added in an epic's
+"""Under By epic every lane has a quick-add behind its band's "+ Add task", in a real Chrome driven by agent-browser: a task added in an epic's
 lane is created under that epic's bead, in the repo the lane head names, and shows in that lane. The seeded board
 (two repos sharing one epic) and the page come from this directory's conftest."""
 
@@ -52,6 +52,16 @@ def _made(seed, repo: str, title: str) -> dict | None:
     return next((bead for bead in tracker.bd.beads.values() if bead["title"] == title), None)
 
 
+def _adding(page, lane: str, field: str) -> None:
+    """Open the lane (an idle epic's starts folded) and its band's "+ Add task", which shows `field`."""
+    wait_for(lambda: _in_page(page, f"{lane}-toggle"), f"{lane}'s band")
+    if _js(page, f"document.getElementById('{lane}-toggle').getAttribute('aria-expanded')") == "false":
+        page("click", f"#{lane}-toggle")
+    wait_for(lambda: _in_page(page, f"{lane}-add"), f"{lane}'s add")
+    page("click", f"#{lane}-add")
+    wait_for(lambda: _in_page(page, field), field)
+
+
 def _add(page, lane: str, title: str) -> None:
     page("fill", f"#{lane}-quickadd-input", title)
     page("press", "Enter")
@@ -71,6 +81,8 @@ def test_every_lane_has_a_quick_add(board_at):
     entry = _shared_epic()
     lane = _lane(entry)
     first = entry["repos"][0]
+    _adding(page, lane, f"{lane}-quickadd-input")
+    _adding(page, "lane-none", "col-todo-quickadd-input")
     assert page("is", "visible", f"#{lane}-quickadd-input")["visible"]
     label = f"Add a task to {entry['title']} in {names[first]}"
     placeholder = _js(page, f"document.getElementById('{lane}-quickadd-input').placeholder")
@@ -86,7 +98,7 @@ def test_a_task_added_in_a_lane_joins_its_epic(board_at):
     entry = _shared_epic()
     lane = _lane(entry)
     first = entry["repos"][0]
-    wait_for(lambda: _in_page(page, f"{lane}-quickadd-input"), "the lane's quick-add")
+    _adding(page, lane, f"{lane}-quickadd-input")
 
     _add(page, lane, "Write the lane notes")
 
@@ -103,7 +115,7 @@ def test_a_shared_epics_lane_adds_to_the_repo_in_view(board_at):
     page, seed = board_at("group=epic&repo=south")
     entry = _shared_epic()
     lane = _lane(entry)
-    wait_for(lambda: _in_page(page, f"{lane}-quickadd-input"), "the lane's quick-add")
+    _adding(page, lane, f"{lane}-quickadd-input")
     assert "in south" in _js(page, f"document.getElementById('{lane}-quickadd-input').placeholder")
 
     _add(page, lane, "Tidy the south labels")
@@ -119,7 +131,8 @@ def test_a_refused_lane_add_keeps_the_text(board_at, seeded, monkeypatch):
     answer_writes(monkeypatch, lambda project, argv: (1, "the tracker refuses the create"))
     page, _ = board_at("group=epic")
     lane = _lane(_shared_epic())
-    wait_for(lambda: _in_page(page, f"{lane}-quickadd-input"), "the lane's quick-add")
+    _adding(page, lane, f"{lane}-quickadd-input")
+    _adding(page, "lane-none", "col-todo-quickadd-input")
     page("fill", "#col-todo-quickadd-input", "Left alone")
 
     _add(page, lane, "Never lands")

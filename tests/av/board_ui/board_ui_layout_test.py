@@ -93,7 +93,8 @@ def test_a_long_title_wraps_to_two_lines_and_the_tag_sits_under_it(board_at, see
     assert tag["top"] >= title["bottom"] - 1, (tag, title)
     assert tag["left"] >= title["left"] - 1, (tag, title)
 
-    # The summary holds what the card cuts.
+    # The summary holds what the card cuts. The waiting card sorts after the ready ones.
+    page("scrollintoview", f"#{card}")
     page("hover", f"#{card}")
     wait_for(lambda: _in_page(page, f"summary-{view['short']}"), "the summary")
     assert _js(page, f"document.querySelector('#summary-{view['short']} .summary-title').textContent") == long
@@ -105,7 +106,9 @@ def test_beside_the_drawer_each_column_keeps_its_width_and_the_board_scrolls(boa
     _desktop(page)
     _open(page, _view(seed, "ready")["short"])
     for col in COLUMNS:
-        assert _box(page, f"#{col}")["width"] >= 219, col
+        # A column with no card is a slim rail, and leaves its width to the others.
+        if not _js(page, f"document.getElementById('{col}-head').classList.contains('rail')"):
+            assert _box(page, f"#{col}")["width"] >= 219, col
     sideways = _js(page, "(() => { const v = document.querySelector('.board-view'); return v.scrollWidth > v.clientWidth; })()")
     assert sideways, "the board does not scroll under the drawer"
     view, drawer = _box(page, ".board-view"), _box(page, ".board-drawer")
@@ -136,7 +139,8 @@ def test_epic_lanes_share_one_sticky_row_of_heads_and_each_folds(board_at):
     wait_for(lambda: _js(page, "document.querySelectorAll('.lane').length") > 1, "the lanes")
     assert _js(page, "document.querySelectorAll('.col-head').length") == len(COLUMNS)
     assert _js(page, "document.querySelector('.col-heads .col-head')?.id") == "col-todo-head"
-    lane = _js(page, "document.querySelector('.lane-toggle').id").removesuffix("-toggle")
+    # The loose lane: open from the first, where an idle epic's starts folded.
+    lane = _js(page, "document.querySelector('#lane-none .lane-toggle').id").removesuffix("-toggle")
     assert _js(page, f"document.getElementById('{lane}-toggle').getAttribute('aria-expanded')") == "true"
     page("click", f"#{lane}-toggle")
     wait_for(
@@ -168,7 +172,8 @@ def test_the_bar_stays_in_the_board_and_dimmed_text_keeps_its_contrast(board_at,
     wait_for(lambda: _in_page(page, "selection-bar"), "the selection bar")
     bar, view = _box(page, "#selection-bar"), _box(page, ".board-view")
     assert view["left"] <= bar["left"] and bar["right"] <= view["right"], (bar, view)
-    assert bar["bottom"] <= view["bottom"], (bar, view)
+    # In its own slot under the view: over no card.
+    assert bar["top"] >= view["bottom"] - 1, (bar, view)
     assert _js(page, "document.querySelectorAll('.card.dim').length") > 0
     # Opacity would fade the text with the card; the contrast read below does not see it.
     faded = _js(page, "[...document.querySelectorAll('.card.dim')].filter((el) => getComputedStyle(el).opacity !== '1').length")
@@ -182,7 +187,7 @@ def test_the_bar_stays_in_the_board_and_dimmed_text_keeps_its_contrast(board_at,
     assert low == [], low
 
 
-def test_the_summary_stays_in_its_cards_column(board_at, seeded):
+def test_the_summary_opens_beside_its_card(board_at, seeded):
     seed = seeded()
     page, _ = board_at()
     _desktop(page)
@@ -194,8 +199,8 @@ def test_the_summary_stays_in_its_cards_column(board_at, seeded):
         wait_for(lambda summary=summary: _in_page(page, summary), summary)
         page("wait", "400")
         own, popup = _box(page, f"#{card}"), _box(page, f"#{summary}")
-        assert popup["top"] >= own["bottom"] - 1 or popup["bottom"] <= own["top"] + 1, (state, own, popup)
-        assert own["left"] - 1 <= popup["left"] and popup["right"] <= own["right"] + 1, (state, own, popup)
+        # Beside the card, so it covers no card of the card's own column.
+        assert popup["left"] >= own["right"] - 1 or popup["right"] <= own["left"] + 1, (state, own, popup)
         page("mouse", "move", "1", "1")
         wait_for(lambda summary=summary: not _in_page(page, summary), f"{summary} to close")
 

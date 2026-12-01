@@ -189,6 +189,10 @@ def test_an_epic_spans_both_repos(board_at):
     )
     shared = [text for text in heads if EPIC in text]
     assert len(shared) == 1, f"the shared epic draws one lane, found {shared!r}"
+    # An idle epic starts folded to its band: open every lane, then every Done.
+    if _js(page, "document.getElementById('lanes-fold').textContent") == "Expand all":
+        page("click", "#lanes-fold")
+    _open_folds(page)
     for view in in_epic:
         assert _there(page, f"card-{view['short']}"), view["short"]
         card_id = _js(

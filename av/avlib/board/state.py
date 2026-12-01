@@ -261,6 +261,16 @@ def _builtin_label(i: dict, data: dict, name: str) -> str:
     return ""
 
 
+def substate(i: dict, data: dict, name: str) -> str:
+    """The finer state a Stopped task is in (`"handed"` or `"behind"`), or `""` for plain Stopped
+    and every other state, so views distinguish them without parsing `label`."""
+    if name == "stopped" and handed(i):
+        return "handed"
+    if name == "stopped" and (data["runs"].get(i["id"]) or {}).get(runs.BEHIND):
+        return "behind"
+    return ""
+
+
 # What each action's button reads, and the sentence beside it saying what a press will change.
 ACTIONS = {
     "start": (

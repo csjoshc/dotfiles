@@ -211,7 +211,8 @@ def test_a_task_is_started_with_tab_and_enter_alone(board_at, seeded, subtests):
         page("press", "Escape")
         wait_for(lambda: not _in_page(page, f"drawer-{view['short']}"), "the drawer to close")
         assert _focus_id(page, card), _focused(page)
-        assert _state(page, "state.selected") == view["uid"]
+        # The selection went with the drawer.
+        assert _state(page, "state.selected") is None
 
 
 def test_tab_stays_inside_each_modal(board_at, seeded, gh):
@@ -393,7 +394,8 @@ def test_the_list_and_graph_open_a_task_with_enter(board_at, seeded):
         page("press", "Escape")
         wait_for(lambda: not _in_page(page, drawer), "the drawer to close")
         assert _focus_id(page, element), _focused(page)
-        assert _state(page, "state.selected") == view["uid"]
+        # The selection went with the drawer.
+        assert _state(page, "state.selected") is None
 
     _tab_to(page, "view-switch-list")
     page("press", "Enter")

@@ -19,11 +19,23 @@
   flex: 1;
   min-height: 0;
 }
+/* The view and, under it, the foot slot a view's bar takes (the Board's relation bar): the bar has
+   its own height there, so it never stands over the view's cards. */
+.board-stage {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-width: 0;
+}
 .board-view {
   flex: 1;
   min-width: 0;
+  min-height: 0;
   overflow: auto;
   padding: var(--space-4);
+}
+.board-foot:empty {
+  display: none;
 }
 /* Focus that scrolls a card into view keeps it clear of the Board view's sticky column heads. */
 @media (min-width: 64rem) {

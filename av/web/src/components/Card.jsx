@@ -1,5 +1,6 @@
 // One task on the Board view, in two rows: the title on top (two lines at most; the summary holds the
-// whole of it), and under it the state dot, the id, the chip of a state the column does not say
+// whole of it), and under it the state dot, the id (whole, as `mark.id` gives it: without its repo's
+// prefix while one repo is shown), the chip of a state the column does not say
 // alone (Failed, Stopped, behind main, what it waits on, claimed outside), the pull request's number
 // with Draft when it is one, the epic (ungrouped only, `epic` its title), the agent, and the tag of
 // its place in a selection's chain. A click selects the task and opens its drawer, Enter on a focused
@@ -9,15 +10,17 @@ import { Popover } from "@base-ui/react/popover";
 import { hover, openDrawer, select } from "../state/store.js";
 import { Summary, pageStops } from "./Summary.jsx";
 
-// The chip of a state its column holds beside others, from the label the server gives it; "" for a
-// state the column names by itself.
+const ALONE = { blockers: [] };
+
+// The chip of a state its column holds beside others, keyed off state and substate (never label
+// wording); "" for a state the column names by itself. Waiting uses the server's label directly.
 function subState(task) {
   switch (task.state) {
     case "failed":
       return "Failed";
     case "stopped":
-      if (task.label === "Stopped, behind main") return "Behind main";
-      return task.label === "Handed to a terminal" ? "In a terminal" : "Stopped";
+      if (task.substate === "behind") return "Behind main";
+      return task.substate === "handed" ? "In a terminal" : "Stopped";
     case "waiting":
       return task.label;
     case "held":
@@ -27,7 +30,7 @@ function subState(task) {
   }
 }
 
-export const Card = memo(function Card({ task, dispatch, tag = "", picked = false, dimmed = false, epic = "" }) {
+export const Card = memo(function Card({ task, dispatch, tag = "", picked = false, dimmed = false, epic = "", mark = ALONE }) {
   const [open, setOpen] = useState(false);
   const summaryId = `summary-${task.short}`;
   const sub = subState(task);
@@ -71,6 +74,9 @@ export const Card = memo(function Card({ task, dispatch, tag = "", picked = fals
           if (next) {
             event.preventDefault();
             next.focus();
+          } else if (!shiftKey && open) {
+            event.preventDefault();
+            setOpen(false);
           }
         }
       }}
@@ -79,7 +85,7 @@ export const Card = memo(function Card({ task, dispatch, tag = "", picked = fals
       <span className="card-meta">
         <i className="card-dot" aria-hidden="true" />
         <code className="card-id" title={task.id}>
-          {task.id}
+          {mark.id ?? task.id}
         </code>
         {sub && (
           <span className="card-chip card-sub" data-state={task.state} title={task.label}>
@@ -117,7 +123,7 @@ export const Card = memo(function Card({ task, dispatch, tag = "", picked = fals
       }}
     >
       <Popover.Trigger render={body} nativeButton={false} openOnHover delay={300} closeDelay={400} />
-      {open && <Summary task={task} close={() => setOpen(false)} />}
+      {open && <Summary task={task} blockers={mark.blockers} close={() => setOpen(false)} />}
     </Popover.Root>
   );
 });

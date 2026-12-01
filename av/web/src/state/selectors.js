@@ -100,15 +100,18 @@ export function facets(tasks, epics, repos, filters, terms, now, rules) {
   }));
 }
 
+const waits = (task) => Number(task.state === "waiting");
+
 /**
  * The columns of the tasks given, in the order of the server's `rules`, as `{key, tasks, older}`, each
- * with its tasks in their order. Done holds what closed inside the rules' Done window, newest first,
+ * with its tasks in their order, ready before waiting. Done holds what closed inside the rules' Done window, newest first,
  * and `older` counts what it leaves out.
  */
 export function columns(tasks, now, rules) {
   return columnsOf(rules).map((key) => {
     const all = tasks.filter((task) => task.column === key);
-    if (key !== "done") return { key, tasks: all, older: 0 };
+    // A column's ready cards come before the ones that wait on another task; the sort is stable.
+    if (key !== "done") return { key, tasks: all.toSorted((a, b) => waits(a) - waits(b)), older: 0 };
     const closed = (task) => Date.parse(task.closed);
     const recent = all.filter((task) => closed(task) >= now - doneWindow(rules));
     return { key, tasks: recent.sort((a, b) => closed(b) - closed(a)), older: all.length - recent.length };
