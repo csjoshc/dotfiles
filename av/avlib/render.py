@@ -46,4 +46,12 @@ def _cmark(text: bytes) -> str:
     if not cmark:
         raise RuntimeError("cmark-gfm not found (brew install cmark-gfm on the Mac, apt install cmark-gfm on Linux)")
     args = [cmark, "--sourcepos", *(x for e in EXTENSIONS for x in ("-e", e))]
-    return subprocess.run(args, input=text, capture_output=True, check=True).stdout.decode()
+    # A cmark that hangs would hold every doc save's answer and the watch, which wait on it.
+    try:
+        out = subprocess.run(args, input=text, capture_output=True, timeout=10)
+    except subprocess.TimeoutExpired:
+        raise RuntimeError("cmark-gfm did not answer within 10 s") from None
+    if out.returncode:
+        said = out.stderr.decode(errors="replace").strip()
+        raise RuntimeError(f"cmark-gfm exited {out.returncode}: {said or 'it said nothing'}")
+    return out.stdout.decode()

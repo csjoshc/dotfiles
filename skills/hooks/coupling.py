@@ -68,7 +68,7 @@ HASH = r"#(?=[\s!]|$)"
 SYNTAX: dict[str, tuple[str | None, str | None]] = {
     **dict.fromkeys((".sh", ".bash", ".zsh", ".toml", ".yaml", ".yml", ".conf"), (HASH, None)),
     **dict.fromkeys((".ps1", ".psm1"), (HASH, r"<#.*?#>")),
-    **dict.fromkeys((".js", ".mjs", ".cjs", ".ts", ".tsx"), ("//", r"/\*.*?\*/")),
+    **dict.fromkeys((".js", ".jsx", ".mjs", ".cjs", ".ts", ".tsx"), ("//", r"/\*.*?\*/")),
     ".lua": ("--", None),
     ".json": (None, None),
 }

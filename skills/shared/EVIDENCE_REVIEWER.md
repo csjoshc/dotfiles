@@ -244,7 +244,7 @@ A PASS row's Evidence quotes its log's `state=` line or an exit status (`.exit` 
 
 ## When to invoke this skill
 
-- **Always**: every ticket of a `/todo` drive, after its builder returns, before it lands or is set COMPLETE
+- **Always**: every builder's ticket of a `/todo` drive, after its builder returns, before it lands or is set COMPLETE
 - **Not** integration gates: no builder commit or worktree; their verdict is the `GATE` line from the [slice-gate-review](../todo/references/execution-templates.md#slice-gate-review) brief
 
 ---

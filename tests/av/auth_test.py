@@ -2,6 +2,7 @@
 
 import hashlib
 import hmac
+import os
 
 import pytest
 from avlib import core
@@ -41,6 +42,43 @@ def test_bearer_check():
     assert not core.check_bearer("token abc")
 
 
+@pytest.mark.parametrize("held", ["", "\n", "abc123\n", "g" * 64 + "\n"])
+def test_a_token_file_that_holds_no_token_is_made_again(held):
+    """A crash between creating the file and writing it once left it empty for good, and the empty
+    key passed `Bearer ` and signed every page id with a key anyone can compute."""
+    path = core.state_dir() / "token"
+    path.write_text(held)
+    assert not core.check_bearer("Bearer ")
+    assert not core.check_bearer("Bearer " + held.strip())
+    tok = core.token()
+    assert len(tok) == 64 and path.read_text() == tok + "\n"
+    assert path.stat().st_mode & 0o777 == 0o600
+    assert core.check_bearer(f"Bearer {tok}")
+    empty = hmac.new(b"", b"abc123", hashlib.sha256).hexdigest()[:24]
+    assert core.verify(f"abc123.{empty}") is None
+
+
+def test_two_first_callers_agree_on_one_token(monkeypatch):
+    """The second to make the first token finds the name taken and reads the first one's."""
+    path = core.state_dir() / "token"
+    real = os.link
+
+    def raced(src, dst):
+        if not path.exists():
+            path.write_text("f" * 64 + "\n")  # the other caller's, made meanwhile
+        real(src, dst)
+
+    monkeypatch.setattr(os, "link", raced)
+    assert core.token() == "f" * 64
+    assert [p.name for p in core.state_dir().iterdir()] == ["token"]
+
+
+def test_an_empty_key_never_signs_or_admits(monkeypatch):
+    monkeypatch.setattr(core, "token", lambda: "")
+    monkeypatch.setattr(core, "link_key", lambda: "")
+    with pytest.raises(RuntimeError):
+        core.sign("abc123")
+    assert not core.check_bearer("Bearer ")
 def test_link_key_created_0600(tmp_path):
     key = core.link_key()
     assert len(key) == 64
@@ -59,12 +97,12 @@ def test_a_secret_made_by_another_process_first_is_the_one_both_use(monkeypatch,
     made = core.secrets.token_hex
 
     def raced(n):
-        path.write_text("winner\n")
+        path.write_text("e" * 64 + "\n")
         return made(n)
 
     monkeypatch.setattr(core.secrets, "token_hex", raced)
-    assert (core.token() if name == "token" else core.link_key()) == "winner"
-    assert path.read_text() == "winner\n"
+    assert (core.token() if name == "token" else core.link_key()) == "e" * 64
+    assert path.read_text() == "e" * 64 + "\n"
 
 
 def test_signed_page_id_roundtrip():
