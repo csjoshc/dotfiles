@@ -109,6 +109,15 @@ def _shared_prefix(ids: set[str]) -> str:
     return heads.pop() if len(heads) == 1 else ""
 
 
+def waiting_on(i: dict, needs: list[str]) -> str:
+    """What a task waiting on `needs` says: each blocker of its own repo by its short id, one of
+    another repo by its full id. The task's own prefix is the one dropped, not the tracker's shared
+    one, which a tracker holding two prefixes does not have."""
+    head, dash, _ = i["id"].rpartition("-")
+    own = head + dash
+    return "Waiting on " + ", ".join(n.removeprefix(own) for n in needs)
+
+
 def layers(ids: set[str], edges: list[tuple[str, str, str]]) -> dict[str, int]:
     """How many steps come before each issue: 0 can start now, the rest follow their longest chain."""
     before: dict[str, list[str]] = {}
@@ -206,7 +215,7 @@ def _builtin_label(i: dict, data: dict, name: str) -> str:
     agent = data["agents"].get(i["id"]) or {}
     if name == "waiting":
         if needs := data["blocked"].get(i["id"]):
-            return "Waiting on " + ", ".join(n.removeprefix(data["prefix"]) for n in needs)
+            return waiting_on(i, needs)
         until = (i.get("defer_until") or "")[:10]
         return f"Waiting, deferred until {until}" if until else "Waiting, deferred"
     if name == "held":

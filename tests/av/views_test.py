@@ -234,3 +234,20 @@ def test_the_view_carries_the_beads_own_fields():
     assert view["closed"] is None and view["close_reason"] is None and view["pr"] is None
     assert done["closed"] == "2026-11-03T00:00:00Z" and done["close_reason"] == "done by hand"
     assert done["ticket"] is False
+
+
+def test_a_waiting_label_names_a_blocker_of_its_own_repo_by_its_short_id():
+    # One tracker holding two prefixes shares none, so the label cannot lean on the shared one: a
+    # blocker with the task's own prefix drops it, one of another repo keeps its full id.
+    data = _shape(
+        [
+            _issue("dotfiles-839.6"),
+            _issue("other-12"),
+            _issue("dotfiles-900", deps=[("dotfiles-839.6", "blocks"), ("other-12", "blocks")]),
+        ]
+    )
+    assert data["prefix"] == ""
+    task = next(i for i in data["issues"] if i["id"] == "dotfiles-900")
+    view = views.task_view(task, data, "dotfiles")
+    assert view["state"] == "waiting"
+    assert view["label"] == view["line"] == "Waiting on 839.6, other-12"

@@ -96,6 +96,17 @@ def test_the_panel_opens_beside_the_board(board_at):
     assert abs(right - left) < 2, (right, left)
 
 
+def test_the_board_opened_without_chat_has_no_panel(board_at):
+    page, _ = board_at()
+    wait_for(lambda: _board_drawn(page), "the built client to render")
+    # `av board --no-chat` opens the same address with ?chat=off: the board, and no panel or rail.
+    base, fragment = page("get", "url")["url"].split("#", 1)
+    page("open", f"{base}?chat=off#{fragment}")
+    wait_for(lambda: _board_drawn(page), "the built client to render again")
+    assert not page("eval", "document.querySelector('#av-fold').checkVisibility()")["result"]
+    assert not page("eval", "document.querySelector('#av-panel').checkVisibility()")["result"]
+
+
 def test_the_fixture_opens_the_board_ungrouped_unless_asked(board_at, page):
     board_at()
     assert "group=none" in _url_fragment(page).split("&")
