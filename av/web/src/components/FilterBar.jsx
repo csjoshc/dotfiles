@@ -1,10 +1,14 @@
 // The board's filter: the text input, then one Base UI Select per facet — state, repo, epic, agent
 // and the time of a task — each listing "Any" (the repo's "All repos") and then only the values
-// left among the tasks the other filters pass, each with its count. The totals read the share of
-// the tasks shown, and Clear empties the text and every select at once.
-import { useRef } from "react";
+// left among the tasks the other filters pass, each with its count; the state's lists the board's
+// columns, every one. The counts and the totals count what the view draws: by epic, an epic's own
+// bead heads its lane and is no card, so it is counted nowhere. Clear, shown while something is
+// filtered, empties the text and every select at once.
+import { useMemo, useRef } from "react";
 import { Select } from "@base-ui/react/select";
-import { totals } from "../state/selectors.js";
+import { columnsOf } from "../rules.js";
+import { parseQuery } from "../state/query.js";
+import { facets as facetsOf, totals } from "../state/selectors.js";
 import { setFilter, setQuery } from "../state/store.js";
 import "./FilterBar.css";
 
@@ -18,10 +22,14 @@ const FIELDS = [
   ["time", "Activity", "Any"],
 ];
 
-// What a facet's value reads in its select: a column or a time as words, and the taskless values
-// named for their field.
+// The columns' names, as the board heads them (Lane.jsx).
+const COLUMNS = { todo: "To do", working: "Working", needs_you: "Needs you", in_review: "In review", done: "Done" };
+
+// What a facet's value reads in its select: a column by its name, a time as words, and the taskless
+// values named for their field.
 function shown(field, value, name) {
   if (value === "none") return field === "epic" ? "(no epic)" : "(no agent)";
+  if (field === "state" && COLUMNS[value]) return COLUMNS[value];
   if (field === "state" || field === "time") return value.replace(/[_-]/g, " ");
   return name;
 }
@@ -77,10 +85,36 @@ function Facet({ field, title, any, values, chosen, dispatch }) {
 // The longest text the filter takes.
 const LIMIT = 200;
 
-export function FilterBar({ state, dispatch, tasks, facets }) {
+const notEpic = (task) => !task.is_epic;
+
+/**
+ * The facets and the totals over the cards the view draws. By epic the board draws no epic's own
+ * bead, so its facets are counted again without them; every other view draws each task given.
+ */
+function useCards(state, tasks, given, now) {
+  const lanes = state.view === "board" && state.group === "epic";
+  const { tasks: all, epics, repos, filters, query, rules } = state;
+  const counted = useMemo(
+    () => (lanes ? facetsOf(all.filter(notEpic), epics, repos, filters, parseQuery(query), now, rules) : given),
+    [lanes, all, epics, repos, filters, query, now, rules, given],
+  );
+  const count = lanes ? totals(all.filter(notEpic), tasks.filter(notEpic)) : totals(all, tasks);
+  // Every column is offered, an empty one at 0, in the board's order; a value of no column stays after.
+  const keys = columnsOf(rules);
+  const listed = new Map(counted.state.map((value) => [value.value, value]));
+  const columns = keys.map((key) => listed.get(key) ?? { value: key, name: key, count: 0 });
+  const others = counted.state.filter((value) => !keys.includes(value.value));
+  return { facets: { ...counted, state: [...columns, ...others] }, count };
+}
+
+export function FilterBar({ state, dispatch, tasks, facets: given, now }) {
   const input = useRef(null);
-  const filtered = Object.values(state.filters).some(Boolean) || Boolean(state.query);
-  const count = totals(state.tasks, tasks);
+  // The repo filter on the one repo there is filters nothing: Clear would change nothing.
+  const filtered =
+    Object.entries(state.filters).some(
+      ([field, value]) => value && !(field === "repo" && state.repos.length === 1 && state.repos[0].key === value),
+    ) || Boolean(state.query);
+  const { facets, count } = useCards(state, tasks, given, now);
   return (
     <div id="filter-row">
       <div id="filter-bar">

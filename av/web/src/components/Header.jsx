@@ -80,8 +80,8 @@ const GROUPS = [
   ["epic", "By epic", "Group the tasks under their epic"],
 ];
 
-// Why the grouping switches take no press in the graph: its layout has no columns to group.
-const NO_GROUPS = "The graph is not grouped: grouping applies to the board and list views";
+// Why the grouping switches take no press in the list and the graph: only the board's columns group.
+const NO_GROUPS = "Grouping applies to the board";
 
 // Where the shell keeps the board's tools: its header's page zone and its cluster's text-size place.
 // Absent where the board is drawn without the shell (its unit tests): the tools stand in the board.
@@ -150,7 +150,7 @@ export function Header({ state, dispatch }) {
   const row = useRef(null);
   const folded = useFolded(row);
   useHelp(dispatch);
-  const graph = state.view === "graph";
+  const ungrouped = state.view !== "board";
   const secondary = (
     <>
       <AlertsTool state={state} dispatch={dispatch} />
@@ -179,10 +179,9 @@ export function Header({ state, dispatch }) {
             id={`group-switch-${group}`}
             icon={DRAWINGS[group]}
             label={label}
-            tip={tip}
+            tip={ungrouped ? NO_GROUPS : tip}
             pressed={state.group === group}
-            disabled={graph}
-            tip={graph ? NO_GROUPS : tip}
+            disabled={ungrouped}
             onPress={() => {
               dispatch(setGroup(group));
               saveGroup(group);

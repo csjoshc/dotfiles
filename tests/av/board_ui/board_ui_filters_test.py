@@ -329,6 +329,9 @@ def test_the_switches_show_what_is_on(board_at):
     wait_for(lambda: _pressed(page, "view-switch-list") == "true", "List pressed")
     assert _pressed(page, "view-switch-board") == "false" and _pressed(page, "view-switch-graph") == "false"
     wait_for(lambda: "view=list" in _fragment(page), "the address to name the view")
+    # Grouping is the board's: back there to switch it.
+    page("click", "#view-switch-board")
+    wait_for(lambda: _pressed(page, "view-switch-board") == "true", "Board pressed")
     page("click", "#group-switch-none")
     wait_for(lambda: _pressed(page, "group-switch-none") == "true", "No grouping pressed")
     assert _pressed(page, "group-switch-epic") == "false"

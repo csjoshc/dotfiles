@@ -50,10 +50,17 @@
   text-align: center;
 }
 /* A count above 0 is what the tool is there to say, so it is the one filled part of the toolbar. */
-.tool[data-count]:not([data-count="0"]) .tool-count {
+.tool[data-count]:not([data-count="0"]) .tool-count:not([data-quiet]) {
   background: var(--orange);
   color: var(--bg);
   font-weight: 700;
+}
+/* What can wait (housekeeping) is counted, unmarked: an outline on the toolbar's own ground, where
+   the soft text keeps its contrast in both themes. */
+.tool-count[data-quiet] {
+  background: none;
+  box-shadow: inset 0 0 0 1px var(--line-strong);
+  color: var(--fg-soft);
 }
 /* A tip says, it takes no press: a click where it stands reaches the field under it, as the filter
    bar under the header's tools. */
