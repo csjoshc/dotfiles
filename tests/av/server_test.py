@@ -12,7 +12,7 @@ import threading
 from pathlib import Path
 
 import pytest
-from avlib import act, core, deliver, passkey, registry, restart, server, threads
+from avlib import acp, act, core, deliver, passkey, registry, restart, server, threads
 from opened import open_page
 from server_support import STEP, Bd, Gh, address, board_page, health, own_host, page, show, window
 
@@ -158,3 +158,41 @@ def test_an_open_event_stream_does_not_hold_a_restart_back(servers, tmp_path, ch
     server.restart_when_idle()
     assert len(changed) == 1
     sse.close()
+
+
+def test_serving_is_told_before_any_listener_answers(monkeypatch: pytest.MonkeyPatch):
+    """`serving` writes server.pid: a caller that sees /health and then reads the pid must find it
+    written. Each listener here answers the moment its thread starts, as a fast one does."""
+    told: list[str] = []
+
+    class Listener:
+        def serve_forever(self) -> None:
+            told.append("answered")
+
+    real = threading.Thread
+
+    def started_at_once(**kwargs):
+        # A listener's thread runs at its start, inline; any other thread is a real one.
+        target = kwargs["target"]
+        if getattr(target, "__name__", "") != "serve_forever":
+            return real(**kwargs)
+        return type("Inline", (), {"start": lambda self: target()})()
+
+    retired = threading.Event()
+    monkeypatch.setattr(server, "_RETIRED", retired)
+    monkeypatch.setattr(server, "listen", lambda inherited=(): [Listener(), Listener(), Listener()])
+    for quiet in ("watch_loop", "board_loop", "reattach_agents"):
+        monkeypatch.setattr(server, quiet, lambda *args: None)
+    monkeypatch.setattr(server, "sweep_interrupted", lambda: 0)
+    monkeypatch.setattr(server, "sweep_stale", lambda now: {})
+    # serve() makes this process the agents' host (acp.host); a later test's process is not.
+    monkeypatch.setattr(acp, "_HOST", acp._HOST)
+    monkeypatch.setattr(server.threading, "Thread", started_at_once)
+
+    def serving() -> None:
+        told.append("serving")
+        retired.set()
+
+    server.serve(serving=serving)
+
+    assert told == ["serving", "answered", "answered", "answered"]

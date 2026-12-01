@@ -268,7 +268,8 @@ ACTIONS = {
     "cancel": (
         "Cancel",
         "After a confirm panel, stops the agent, closes any PR, removes the worktree and keeps the branch on GitHub and "
-        "on this machine. A worktree with uncommitted files is kept, and the files named. Reopen brings the task back.",
+        "on this machine. A worktree with uncommitted files is kept, and the files named. A plan's epic closes its live "
+        "tickets first. Reopen brings the task back, and a plan's epic the tickets its Cancel closed.",
     ),
     "reopen": ("Reopen", "Puts the cancelled task back to Stopped (its branch exists) or Ready (it never started)."),
 } | plans.ACTIONS | reviews.ACTIONS
@@ -417,35 +418,3 @@ def progress(i: dict, data: dict) -> tuple[int, int] | None:
         return sum(k.get("status") not in _LIVE for k in kids), len(kids)
     boxes = [m for k in _META for m in _CHECK.findall(i.get(k) or "")]
     return (sum(b != " " for b in boxes), len(boxes)) if boxes else None
-
-
-# Temporary: the old board's names and views, gone when it retires.
-from avlib.board.paths import _INDEX, month_page_name  # noqa: E402
-
-_PRIMARY = PRIMARY
-_request = request_of
-_run_of = run_record
-
-
-def _month(i: dict) -> str:
-    """The month a task closed in, as "2026-11": by its close time, or its last move when bd kept none."""
-    stamp = (i.get("closed_at") or i.get("updated_at") or "")[:7]
-    return stamp if re.fullmatch(r"\d{4}-\d{2}", stamp) else "undated"
-
-
-def months(data: dict) -> dict[str, list[dict]]:
-    """What is closed, by the month it closed in, the latest month and the last closed first."""
-    shut = _closed(data)
-    out: dict[str, list[dict]] = {}
-    for i in shut if len(shut) > DONE_SHOWN else []:
-        out.setdefault(_month(i), []).append(i)
-    return out
-
-
-def homes(data: dict) -> dict[str, str]:
-    """bead -> the file that lists it, for a link from another page."""
-    out = {bead: _INDEX for _, _, ids in tabs(data) for bead in ids}
-    for month, shut in months(data).items():
-        for i in shut:
-            out.setdefault(i["id"], month_page_name(month))
-    return out

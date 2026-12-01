@@ -2,12 +2,10 @@
 (World)."""
 
 import json
-import re
 from datetime import UTC, datetime
-from html import escape, unescape
 from pathlib import Path
 
-from avlib import board
+from avlib import board, views
 from fake_bd import FakeBd
 
 NOW = datetime(2026, 11, 16, 12, 0, tzinfo=UTC)
@@ -39,23 +37,22 @@ class World:
         return {**got[1], "agents": dict(self.agents)}
 
     def offers(self) -> list[dict]:
-        """Every action and command the page hands over, read from the page as a user would find them:
-        {bead, label, command, ask, detail}. A task's actions are buttons alone, labelled by their action;
-        a finding hands over its command, with the button that runs it when it has one."""
-        html = board.page(self.look(), "proj")
-        out = []
-        for bead, body in re.findall(r'<article class="orch-detail" id="b-([^"]+)"(.*?)</article>', html, re.S):
-            assert "data-copy=" not in body.replace(f'data-copy="{escape(bead)}"', ""), bead  # the id is the one thing to copy
-            for action in re.findall(r'data-av-ask="([a-z_]+)"', body):
-                out.append({"bead": bead, "label": action, "command": "", "ask": action, "detail": ""})
-        attention = re.search(r'<div class="orch-view" data-run="attention".*?</section>', html, re.S)
-        for row in re.findall(r'<li class="orch-row orch-finding">(.*?)</li>', attention[0], re.S) if attention else []:
-            task = re.search(r'data-task="([^"]+)"', row)
-            out.append({"bead": task[1] if task else "", "label": "sweep", **_handed(row)})
+        """Every action and command the board's client is handed (`views.snapshot`): {bead, label,
+        command, ask, detail}. A task's actions are its verbs alone; a finding hands over its command,
+        with the verb whose press runs it when it has one."""
+        snap = views.snapshot([("r", "proj", self.look())])
+        out = [
+            {"bead": t["id"], "label": a["verb"], "command": "", "ask": a["verb"], "detail": ""}
+            for t in snap["tasks"]
+            for a in t["actions"]
+        ]
+        for f in snap["repos"][0]["findings"]:
+            ask = f["verb"] if f["command"] else ""
+            out.append({"bead": f["uid"].partition("/")[2], "label": "sweep", "command": f["command"], "ask": ask, "detail": f["command"] if ask else ""})
         return out
 
     def actions(self, bead: str) -> list[str]:
-        """The actions the page offers on one task."""
+        """The actions the board offers on one task."""
         return [o["label"] for o in self.offers() if o["bead"] == bead and o["label"] != "sweep"]
 
     def state(self, bead: str) -> str:
@@ -73,13 +70,3 @@ class World:
         """What tells one situation from another, for a walk that visits each once."""
         beads = {b: (v["status"], bool(v.get("assignee"))) for b, v in self.bd.beads.items()}
         return json.dumps([beads, self.gh, sorted(self.findings())], sort_keys=True)
-
-
-def _handed(markup: str) -> dict:
-    copied = re.search(r'data-copy="([^"]*)"', markup)
-    asked = re.search(r'data-av-ask="([^"]+)"[^>]*data-detail="([^"]*)"', markup)
-    return {
-        "command": unescape(copied[1]) if copied else "",
-        "ask": asked[1] if asked else "",
-        "detail": unescape(asked[2]) if asked else "",
-    }

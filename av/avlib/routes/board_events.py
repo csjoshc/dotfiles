@@ -1,0 +1,186 @@
+"""The board page's events: the views the server last published per repo, and what turns a look,
+a watched snapshot or an agent's activity entry into the events `views.EVENTS` names.
+
+Every event is published to the subscribers of the board page (`deliver.publish` under its signed
+id); the board page hears `task`, `agent`, `permission`, `removed`, `repo` and `activity`, never a
+reload. The views last published per repo key are kept here (`_LAST`): a look's shaped data is
+diffed against them and each change is one event, so a second look of the same board sends nothing.
+A snapshot.txt that moved while the page had no subscriber is recorded (`_STALE`) and collected when
+the next connection opens. What is kept of a repo no longer registered is dropped.
+It reads `board_repos.gather()` and the names it shares with the other board routes; nothing in
+`board_posts` calls it.
+"""
+
+from __future__ import annotations
+
+import os
+import threading
+from collections.abc import Callable
+from pathlib import Path
+from typing import Any
+
+from avlib import board, core, deliver, view_changes, views
+from avlib.board.reviews import REVIEW
+from avlib.routes import board_repos
+
+# What the board page was last told of each repo: {key: {"repo": <a snapshot repo entry>, "tasks":
+# {uid: the view published}}}. The diff of a look runs against it, and the new views take its place.
+_LAST: dict[str, dict[str, Any]] = {}
+# The keys of the repos whose snapshot.txt moved while the board page had no subscriber: a move no
+# one hears costs no collect at the time, and each is collected once for the next connection's
+# snapshot.
+_STALE: set[str] = set()
+_LOCK = threading.Lock()
+
+
+def looked(project: Path, data: dict, changed: Callable[[Path], None]) -> None:
+    """A `LOOKED` listener (act/hooks.py): the server's look at `project`'s board shaped `data`;
+    publish the changes to the board page's subscribers. It never calls `changed`: a look listener
+    that asks for a refresh on every look loops the refresh."""
+    repo = _repo(project)
+    if repo is not None:
+        _settled(repo[0], repo[1], data)
+
+
+def watched(project: Path) -> None:
+    """watch_loop's notice that `project`'s snapshot.txt moved on disk: a watcher process or a press
+    refreshed the board. While the board page has a subscriber, collect that repo once and publish
+    the changes. With none the collect would be for no one: the move is recorded, and the snapshot a
+    new connection opens with collects the repo (`_STALE`). A collect the tracker does not answer
+    publishes nothing and leaves the kept views as they were. One that fails is said in the log, and
+    the watch's other repos still publish."""
+    repo = _repo(project)
+    if repo is None:
+        return
+    signed = _signed()
+    if not signed or not deliver.SUBSCRIBERS.get(signed):
+        with _LOCK:
+            _STALE.add(repo[0])
+        return
+    try:
+        got = board_repos._collected(project)
+    except Exception as e:  # whatever it is, the next change or the round tries this repo again
+        print(f"av: the board of {project} was not collected: {e!r}", flush=True)
+        return
+    if got is not None:
+        _settled(repo[0], repo[1], got[1])
+
+
+def activity(project: str, bead: str, entry: dict[str, Any]) -> None:
+    """The one listener `acp.listen` sets (server.py): an agent's activity entry, published whole —
+    `id` included, the client's store replaces a streamed row by it — under its task's uid. `bead`
+    is the name acp holds the agent under, which for a task's reviewer is `<bead>:review`, a uid no
+    card has: its entry goes under the task's too, marked `who: "reviewer"`, and the task's own
+    agent's carries no mark. An entry of a repo the board does not hold goes nowhere."""
+    repo = _repo(Path(project))
+    if repo is None:
+        return
+    signed = _signed()
+    if not signed:
+        return
+    if bead.endswith(REVIEW):
+        bead, entry = bead.removesuffix(REVIEW), {**entry, "who": "reviewer"}
+    deliver.publish(signed, "activity", {"uid": f"{repo[0]}/{bead}", "entry": entry})
+
+
+def snapshot() -> dict[str, Any]:
+    """The `snapshot` a connection to the board page's stream opens with: the views last published —
+    for a repo they do not cover, or whose snapshot.txt moved while the page had no subscriber, a
+    fresh collect kept for the looks after it to diff against (routes/shell.py's _sse)."""
+    found = board.registered()
+    _fill(found)
+    with _LOCK:
+        if set(found.values()) <= set(_LAST):
+            tasks = [view for key in found.values() for view in _LAST[key]["tasks"].values()]
+            return {
+                "version": 1,
+                "repos": [_LAST[key]["repo"] for key in found.values()],
+                "tasks": tasks,
+                "epics": views.epics(tasks),
+            }
+    return views.snapshot(board_repos.gather())
+
+
+def _fill(found: dict[Path, str]) -> None:
+    """Drop what repos no longer registered left in _LAST and _STALE, then collect once — through
+    board_repos' kept snapshot texts — each repo the kept views do not cover: one never told of, or
+    one whose snapshot.txt moved while the page had no subscriber (`_STALE`). The collected views are
+    kept without publishing: the events the diff would name are in the snapshot itself. A tracker
+    that gives no answer keeps the views as they were, and `snapshot` answers for it by `gather`."""
+    names = board_repos._names(found)
+    with _LOCK:
+        for gone in set(_LAST) - set(found.values()):
+            _LAST.pop(gone)
+        _STALE.intersection_update(found.values())
+        needed = [
+            (project, key, names[project], _LAST.get(key))
+            for project, key in found.items()
+            if key not in _LAST or key in _STALE
+        ]
+        _STALE.difference_update(key for _, key, _, _ in needed)
+    for project, key, name, was in needed:
+        try:
+            got = board_repos._collected(project)
+        except Exception as e:  # whatever it is, the next connection tries this repo again
+            print(f"av: the board of {project} was not collected: {e!r}", flush=True)
+            got = None
+        with _LOCK:
+            if got is None:
+                _STALE.add(key)
+            elif _LAST.get(key) is was:  # else a look or a watch kept newer views while this one collected
+                _keep(key, name, got[1])
+
+
+def _repo(project: Path) -> tuple[str, str] | None:
+    """(key, name) of the repo `project` is, as the board's routes name it, or None when its own
+    board is not among av's pages."""
+    found = board.registered()
+    real = os.path.realpath(project)
+    match = next((p for p in found if os.path.realpath(p) == real), None)
+    return (found[match], board_repos._names(found)[match]) if match is not None else None
+
+
+def _signed() -> str | None:
+    """The signed id of the board page, while it is among av's pages."""
+    page_id = board.hub_page()
+    return core.sign(page_id) if page_id else None
+
+
+def _settled(key: str, name: str, data: dict) -> None:
+    """Diff the repo `key`'s shaped `data` against the views the board page was last published of
+    it, publish each change, and keep the new views as the last published. A `repo` event goes out
+    when the repo's error or findings differ."""
+    with _LOCK:
+        events = _keep(key, name, data)
+        signed = _signed()
+        if signed:
+            for event, payload in events:
+                deliver.publish(signed, event, payload)
+
+
+def _keep(key: str, name: str, data: dict) -> list[tuple[str, dict]]:
+    """The events between the views last published of `key` and the snapshot of its `data`, which
+    takes their place. The caller holds _LOCK, and publishes the events or not: a collect made for
+    a connection's snapshot is told by the snapshot itself."""
+    snap = views.snapshot([(key, name, data)])
+    entry = snap["repos"][0]
+    new = {v["uid"]: v for v in snap["tasks"]}
+    raw = {uid: view["short"] for uid, view in new.items()}
+    old = _LAST.get(key)
+    # A card's element slug is unique across the repos: views.shorts resolves one two repos'
+    # views share on both, over the slugs as they were taken — so the stored views' `short` is
+    # put back to its raw first, the resolution they would already carry showing no collision.
+    others = [v for k, repo in _LAST.items() if k != key for v in repo["tasks"].values()]
+    told = [v["short"] for v in others]
+    for k, repo in _LAST.items():
+        if k != key:
+            for uid, view in repo["tasks"].items():
+                view["short"] = repo["raw"][uid]
+    views.shorts([*others, *new.values()])
+    events = view_changes.changes(old["tasks"] if old else {}, new)
+    # A collision this repo made or ended moves another repo's short too: its card is told again.
+    events += [("task", {"task": v}) for v, was in zip(others, told, strict=True) if v["short"] != was]
+    if old is None or old["repo"]["error"] != entry["error"] or old["repo"]["findings"] != entry["findings"]:
+        events.append(("repo", {"repo": entry}))
+    _LAST[key] = {"repo": entry, "tasks": new, "raw": raw}
+    return events

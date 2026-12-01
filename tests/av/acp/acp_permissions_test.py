@@ -5,7 +5,7 @@ import json
 
 import pytest
 from acp_support import start, status, until
-from avlib import acp, board
+from avlib import acp, board, views
 from fake_acp import FakeAgent
 
 pytestmark = pytest.mark.pure
@@ -16,12 +16,16 @@ def answers(fake):
 
 
 def detail(task):
-    """The task's side panel on the board, its agent's status as this server holds it."""
+    """The task as the board's client gets it (`views.task_view`), its agent's status as this server holds it."""
     run = {"av_worktree": str(task["worktree"]), "av_branch": "task/p-1", "av_base": "main"}
     issue = {"id": "p-1", "title": "t", "status": "in_progress", "priority": 2, "issue_type": "task", "metadata": run}
     data = board.shape(json.dumps(issue), "[]")
     data["agents"] = acp.statuses(task["project"])
-    return board.task_state(data["issues"][0], data), board.panel._detail(data["issues"][0], data)
+    return board.task_state(data["issues"][0], data), views.task_view(data["issues"][0], data, "r")
+
+
+def verbs(view):
+    return [a["verb"] for a in view["actions"]]
 
 
 def test_a_permission_request_puts_the_task_in_needs_you_with_the_request(fake, task):
@@ -32,12 +36,11 @@ def test_a_permission_request_puts_the_task_in_needs_you_with_the_request(fake, 
         "id": 1001, "kind": "execute", "title": "Delete the build folder", "shown": "```\nrm -rf build\n```",
         "allow": "yes", "deny": "no",
     }}
-    state, html = detail(task)
-    assert state == "needs_you" and "Needs you" in html
-    card = html[html.index('class="orch-ask"'):html.index('class="orch-actions"')]
-    assert "The agent wants to run a command" in card and "<code>```\nrm -rf build\n```</code>" in card
-    assert 'data-av-ask="allow" data-bead="p-1" data-request="1001"' in html
-    assert 'data-av-ask="deny" data-bead="p-1" data-request="1001"' in html
+    state, view = detail(task)
+    assert state == view["state"] == "needs_you"
+    card = view["request"]
+    assert card["wants"] == "The agent wants to run a command" and card["shown"] == "```\nrm -rf build\n```"
+    assert card["id"] == 1001 and {"allow", "deny"} <= set(verbs(view))
     assert answers(fake) == []
 
 
@@ -62,8 +65,8 @@ def test_the_card_answers_once_only_and_never_always_allows(monkeypatch, task):
     try:
         fake, request = asking(monkeypatch, task, ["allow_always", "allow_once", "reject_always", "reject_once"])
         assert (request["allow"], request["deny"]) == ("once", "no")
-        _, html = detail(task)
-        assert [v for v in ("allow", "deny", "reply") if f'data-av-ask="{v}"' in html] == ["allow", "deny"]
+        _, view = detail(task)
+        assert [v for v in ("allow", "deny", "reply") if v in verbs(view)] == ["allow", "deny"]
         said = acp.answer("sess-1", request["id"], "always")
         assert isinstance(said, acp.Refusal) and "always" in said.said
         assert answers(fake) == [] and status(task)["status"] == "waiting"
@@ -74,9 +77,9 @@ def test_the_card_answers_once_only_and_never_always_allows(monkeypatch, task):
         # No allow_once: Deny alone, and the card says where to answer it.
         fake, request = asking(monkeypatch, task, ["allow_always", "reject_once"])
         assert (request["allow"], request["deny"]) == ("", "no")
-        _, html = detail(task)
-        assert 'data-av-ask="allow"' not in html and 'data-av-ask="deny"' in html
-        assert "This agent only offers to always allow; answer it in its terminal (Copy attach command)." in html
+        _, view = detail(task)
+        assert "allow" not in verbs(view) and "deny" in verbs(view)
+        assert view["request"]["note"] == "This agent only offers to always allow; answer it in its terminal (Copy attach command)."
         acp.end_all(0.5)
 
         # No reject_once: Deny is the remembered refusal, still a refusal.
@@ -114,16 +117,16 @@ def test_a_turn_end_or_stop_withdraws_the_open_request(fake, task):
     session = start(task, "ABANDON the request")
     until("the permission shows", lambda: (status(task) or {}).get("status") == "waiting")
     request = status(task)["request"]
-    assert detail(task)[0] == "needs_you" and 'class="orch-ask"' in detail(task)[1]
+    assert detail(task)[0] == "needs_you" and detail(task)[1]["request"] is not None
 
     fake.release()  # the turn ends with the request never answered
 
     until("the turn ends", lambda: status(task) == {"status": "idle"})
-    assert 'class="orch-ask"' not in detail(task)[1]
+    assert detail(task)[1]["request"] is None
     assert isinstance(acp.answer(session, request["id"], "yes"), acp.Refusal) and answers(fake) == []
 
     acp.send(session, "ABANDON again")
     until("the second permission shows", lambda: (status(task) or {}).get("status") == "waiting")
     assert acp.stop(session) is None
     assert answers(fake) == [{"outcome": {"outcome": "cancelled"}}]
-    assert status(task) is None and 'class="orch-ask"' not in detail(task)[1]
+    assert status(task) is None and detail(task)[1]["request"] is None

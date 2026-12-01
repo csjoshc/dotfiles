@@ -9,10 +9,10 @@ import time
 from pathlib import Path
 
 import pytest
-from avlib import acp, act, board, core, deliver, kinds, passkey, server, threads
+from avlib import acp, act, board, core, deliver, kinds, passkey, server, threads, views
 from avlib.routes import board_posts
 from opened import open_page
-from server_support import CONFIRM, HEAD, STEP, Bd, Gh, board_page, call, carried, comment, own_host, page
+from server_support import CONFIRM, HEAD, STEP, Bd, Gh, board_page, call, comment, own_host, page
 
 pytestmark = pytest.mark.pure
 
@@ -21,7 +21,7 @@ def test_an_agents_change_refreshes_its_board_once_more_however_often_it_changes
     refreshing, done = threading.Event(), threading.Event()
     refreshed: list[Path] = []
 
-    def refresh(project):
+    def refresh(project, seen=None):
         refreshed.append(project)
         refreshing.set()
         done.wait(5)
@@ -54,10 +54,10 @@ def test_a_step_posted_by_a_boards_shell_runs_in_its_project(servers, tmp_path, 
     status, _, body = page("POST", f"/p/{signed}/act", more, own_host(signed))
     assert (status, json.loads(body)) == (200, {"done": False, "said": "cannot close p-1: <b>1 open child</b>"})
     assert bd.calls[1:] == [(project, ["bd", "close", "p-1", "--reason", "Closed from the board"])]
-    # A step files no request, and the board's client is told the steps the server runs.
+    # A step files no request, and the board's own page redirects to the one board its client runs on.
     assert not threads.Thread(deliver.canonical(str(path))).requests
-    _, _, shell = page("GET", f"/p/{signed}/", host=own_host(signed))
-    assert carried(shell.decode())["steps"] == act.CLIENT
+    status, _, _ = page("GET", f"/p/{signed}/", host=own_host(signed))
+    assert status == 302
     # No route of the API runs one.
     for route in ("/api/act", f"/p/{signed}/act", "/act"):
         assert call(servers, route, {"path": str(path), **STEP})[0] in (403, 404), route
@@ -308,9 +308,9 @@ def test_merge_is_disabled_without_avs_runtime(servers, tmp_path, monkeypatch):
     status, _, body = page("POST", f"/p/{signed}/merge", confirmed, own_host(signed))
     assert (status, json.loads(body)) == (200, {"done": False, "said": f"Nothing merged: {reason}"})
     assert gh.merges() == []
-    # The board's own Merge button is disabled with it.
-    html = board.parts._merge_button("p-1", passkey.available())
-    assert " disabled " in html and f'title="{reason}"' in html.replace("&#x27;", "'")
+    # The board's own Merge action is disabled with it: collect puts passkey.available() in the data.
+    action = views._action({"id": "p-1"}, {"merge": passkey.available()}, "in_review", "merge", "merge")
+    assert action["disabled"] == reason
 
 
 # Reply and View changes, posted by a board's shell: its tracker, worktrees and agents are in memory (act_support's
@@ -331,7 +331,7 @@ class TaskBoard:
         self.host.install(monkeypatch)
         monkeypatch.setattr(board.inputs, "_bd", self.bd.answer)
         monkeypatch.setattr(act.press, "_bd", lambda where, argv: (self.bd.run(argv), self.bd.printed))
-        monkeypatch.setattr(board.inputs, "_fix", lambda where, argv: False)
+        monkeypatch.setattr(board.inputs, "fix", lambda where, argv: False)
         self.signed = open_page(board_page(self.project))
         self.at = own_host(self.signed)
 
