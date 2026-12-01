@@ -499,7 +499,7 @@ def cmd_server(args: argparse.Namespace) -> None:
         # --listening and --ready are what a server that restarts itself gives the next one
         # (avlib/restart.py): its listening sockets, and the pipe it hears on whether this one serves.
         def serving() -> None:
-            # Only now: until this process serves, server.pid names the one that does.
+            # Only now, its listeners bound and about to answer: until then server.pid names the one that serves.
             (core.state_dir() / "server.pid").write_text(str(os.getpid()))
             if args.ready is not None:
                 restart.say(args.ready, restart.SERVING)
