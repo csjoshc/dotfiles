@@ -187,7 +187,7 @@ export function ActionBar({ state, task }) {
       <div className="action-bar" ref={root} tabIndex={-1} role="group" aria-label="Actions">
         {actions.map((action) => {
           const starts = action.verb === starting;
-          const said = (starts && posted && plan.verbs[posted.verb]) || action;
+          const said = (starts && posted && plan.verbs?.[posted.verb]) || action;
           return (
             <span className="action-slot" key={action.verb}>
               <Action

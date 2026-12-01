@@ -49,6 +49,7 @@ BUG_CLASS = "E9,F63,F7,F82"  # syntax errors, broken comparisons, misplaced stat
 PATCH_PATH = re.compile(r"^\*\*\* (?:Add File|Update File|Move to): (.+?)\s*$", re.M)
 # OMP edit names several files as entries[].path or paths[]; OpenCode uses an absolute path or filePath.
 PATH_KEYS = ("file_path", "path", "filePath")
+PATCH_KEYS = ("patch", "patchText", "input")  # where a patch's text sits; Write and Edit content may quote markers
 MAX_PATH_DEPTH = 4  # lists and objects count a level each; deeper JSON is never walked
 HUNK = re.compile(r"^@@ -\d+(?:,\d+)? \+(\d+)(?:,(\d+))? @@", re.M)
 SHELL_SHEBANG = re.compile(r"#!\s*(?:\S*/)?(?:env\s+(?:-\S+\s+)*)?(?:sh|bash|dash|ksh)(?:\s|$)")
@@ -96,8 +97,8 @@ def edited_paths(payload: dict) -> list[Path]:
         return []
     base = Path(str(payload.get("cwd") or os.getcwd()))
     names = [name for name in _named_paths(args) if name]
-    for value in args.values():
-        if isinstance(value, str):
+    for key in PATCH_KEYS:
+        if isinstance(value := args.get(key), str):
             names += PATCH_PATH.findall(value)
     return list(dict.fromkeys(base / name for name in names))
 
@@ -149,7 +150,7 @@ def lines_changed(root: Path, rel: Path, base: str = "HEAD") -> set[int] | None:
     if not tracked or tracked.returncode != 0:
         return None
     # Without a HEAD this exits 128, so a staged file in an unborn repo counts every line.
-    diff = _git(root, "diff", "-U0", "-M", "-C", "--no-color", "--no-ext-diff", base, "--",
+    diff = _git(root, "diff", "-U0", "-M", "-C", "--no-color", "--no-ext-diff", "--no-textconv", base, "--",
                 *diff_paths(root, path, base))
     return changed_lines(diff.stdout) if diff and diff.returncode == 0 else None
 
@@ -157,7 +158,7 @@ def lines_changed(root: Path, rel: Path, base: str = "HEAD") -> set[int] | None:
 def staged_source(root: Path, rel: Path) -> tuple[str, set[int]] | None:
     """The staged text of rel and its lines changed against HEAD; None when rel has no staged change."""
     path = rel.as_posix()
-    diff = _git(root, "diff", "--cached", "-U0", "-M", "-C", "--no-color", "--no-ext-diff", "--",
+    diff = _git(root, "diff", "--cached", "-U0", "-M", "-C", "--no-color", "--no-ext-diff", "--no-textconv", "--",
                 *diff_paths(root, path, "--cached"))
     changed = changed_lines(diff.stdout) if diff and diff.returncode == 0 else None
     if changed == set():
@@ -230,7 +231,8 @@ def ruff_findings(root: Path, rel: Path) -> list[Finding]:
     # --ignore adds to the config's ignores; --extend-ignore is hidden in ruff 0.17 and may go away.
     args = ["--ignore", "F401"]
     if not has_config(root, rel, "ruff", ("ruff.toml", ".ruff.toml")):
-        args += ["--isolated", "--select", BUG_CLASS]
+        # --no-cache: an isolated run would leave .ruff_cache/ in a repo that never chose ruff.
+        args += ["--isolated", "--no-cache", "--select", BUG_CLASS]
     return _ruff(args, root, rel)
 
 

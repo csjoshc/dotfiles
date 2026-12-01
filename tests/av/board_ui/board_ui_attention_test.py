@@ -170,8 +170,13 @@ def test_a_fix_runs_its_one_call(board_at):
     before = len(reclaims())
     page("click", f"#attention-{view['short']}-stale-claim-fix")
     wait_for(lambda: north.tracker.bd.beads[bead]["status"] == "open", "the claim to be released")
-    board_events.watched(north.project)  # the server's watch sees the snapshot move
-    wait_for(lambda: not _in_page(page, f"attention-{view['short']}-stale-claim-fix"), "the finding to leave the panel")
+    # The server's watch sees the snapshot move only once the refresh has written it: keep nudging
+    # it, as the real watch ticks, until the finding leaves the panel.
+    def nudged() -> bool:
+        board_events.watched(north.project)
+        return not _in_page(page, f"attention-{view['short']}-stale-claim-fix")
+
+    wait_for(nudged, "the finding to leave the panel")
     assert len(reclaims()) == before + 1
 
 

@@ -91,8 +91,9 @@ def listeners(held_ports):
         for held in held_ports:
             held.close()
         running.extend(server.listen())
+        # shutdown() waits for the loop's next poll, and stop() shuts the three down one after another.
         for httpd in running:
-            threading.Thread(target=httpd.serve_forever, args=(0.02,), daemon=True).start()
+            threading.Thread(target=httpd.serve_forever, args=(0.002,), daemon=True).start()
 
     def stop():
         for httpd in running:
