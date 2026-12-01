@@ -360,8 +360,9 @@ function withPaths(text, id) {
 }
 
 // A sentence of a merge's answer that says a step after the merge was left undone or went wrong
-// (act/landing.py): the worktree kept, a branch not deleted, the checkout left alone, a task untold.
-const UNDONE = /left alone|still runs|was kept|were kept|was not|were not|could not|did not|may have moved|not told|refused/i;
+// (act/landing.py): the worktree kept or nothing removed (runs.teardown), a branch not deleted, the
+// checkout left alone, a task untold.
+const UNDONE = /left alone|still runs|was kept|were kept|was not|were not|nothing was|could not|did not|may have moved|not told|refused/i;
 // The answer's sentences: each ends at a full stop that a space and a capital follow. A path or a
 // version inside one has no space after its dots.
 const sentences = (text) => text.split(/(?<=\.)\s+(?=[A-Z])/).filter(Boolean);
@@ -370,7 +371,7 @@ const sentences = (text) => text.split(/(?<=\.)\s+(?=[A-Z])/).filter(Boolean);
  * What a merge came to in a few lines: what merged, then each step left undone as a warning, or the
  * sentence that tells which tasks were told to catch up. The whole answer stays behind Details.
  */
-function mergedSummary(pull, said) {
+export function mergedSummary(pull, said) {
   const told = sentences(said).filter((line) => line.startsWith("Told "));
   const undone = sentences(said).filter((line) => UNDONE.test(line));
   const lines = [{ line: `Pull request ${pull.repo} #${pull.number} merged into ${pull.base}.`, warns: false }];

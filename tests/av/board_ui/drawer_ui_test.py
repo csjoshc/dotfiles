@@ -265,7 +265,8 @@ def test_a_draft_pull_request_says_why_there_is_no_merge(board_at, seeded):
     task = view | {"pr": view["pr"] | {"state": "draft"}, "actions": actions}
     _js(page, f"window.__board.dispatch({json.dumps({'type': 'task', 'payload': {'task': task}})}); 1")
     wait_for(lambda: _in_page(page, f"{drawer}-draft"), "the draft badge in the head")
-    assert "Merge" in _js(page, f"document.getElementById('{drawer}-draft').title")
+    badge = _js(page, f"document.getElementById('{drawer}-draft').getAttribute('aria-description')")
+    assert "Merge" in badge, badge
     field = _js(page, f"""[...document.querySelectorAll('#{drawer}-fields dt')].find((dt) => dt.textContent === 'Pull request')
       .nextElementSibling.textContent""")
     assert field == f"#{view['pr']['number']}Draft", field
@@ -281,3 +282,9 @@ def test_a_waiting_task_names_its_blocker_whole(board_at, seeded):
     assert view["label"].startswith(f"Waiting on {blockers[0]}"), view["label"]
     chip = _js(page, f"document.querySelector('#{drawer}-head .drawer-chip').textContent")
     assert chip == view["label"]
+
+    # A blocker that is over blocks nothing, and says so beside its name.
+    done = _view(view["needs"][0].split("/")[-1]) | {"column": "done", "state": "done", "label": "Done"}
+    _js(page, f"window.__board.dispatch({json.dumps({'type': 'task', 'payload': {'task': done}})}); 1")
+    dd = f"[...document.querySelectorAll('#{drawer}-fields dt')].find((dt) => dt.textContent === 'Needs').nextElementSibling"
+    wait_for(lambda: "(Done)" in _js(page, f"{dd}.textContent"), "the finished blocker to read (Done)")
