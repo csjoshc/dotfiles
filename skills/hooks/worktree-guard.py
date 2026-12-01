@@ -54,7 +54,7 @@ def _targets(payload: dict) -> list[str]:
     if not isinstance(args, dict):
         return []
     found: list[str] = []
-    for key in ("file_path", "filePath", "path"):
+    for key in ("file_path", "filePath", "path", "notebook_path"):
         value = args.get(key)
         if isinstance(value, str) and value:
             found.append(value)
@@ -102,6 +102,7 @@ def _reason_for_target(target: str | None, session: str) -> str | None:
         target = os.path.expanduser(target)
         if not os.path.isabs(target):
             target = os.path.join(session, target)
+        target = os.path.realpath(target)
         start = _existing_dir(target, session)
     else:
         start = session

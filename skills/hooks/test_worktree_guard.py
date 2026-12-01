@@ -165,3 +165,22 @@ def test_a_shell_call_is_not_this_guard_s_business(repo: Path):
 
 def test_a_malformed_payload_fails_open(repo: Path):
     assert run("{not json", repo)[0] == 0
+
+
+def test_notebook_edit_reads_notebook_path(repo: Path):
+    blocked = {"tool_name": "notebook_edit", "tool_input": {"notebook_path": str(repo / "nb.ipynb")}, "cwd": str(repo)}
+    code, err = run(blocked, repo)
+    assert code == 2
+    assert "primary checkout on main" in err
+    exempt = {**blocked, "tool_input": {"notebook_path": str(repo / ".agent-local/nb.ipynb")}}
+    assert run(exempt, repo)[0] == 0
+
+
+def test_symlink_in_worktree_pointing_to_primary_is_blocked(repo: Path, tmp_path: Path):
+    work = tmp_path / "work"
+    git(repo, "worktree", "add", "-b", "feat/x", str(work))
+    link = work / "link.md"
+    link.symlink_to(repo / "BOM.md")
+    code, err = edit(link, work)
+    assert code == 2
+    assert "primary checkout on main" in err
