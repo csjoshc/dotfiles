@@ -21,6 +21,7 @@ import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 todo = importlib.import_module("todo")
+sync = importlib.import_module("sync")
 hand_built = importlib.import_module("hand_built")
 fake_beads = importlib.import_module("fake_beads")
 
@@ -43,7 +44,7 @@ def root(tmp_path):
 def bd(monkeypatch) -> Any:
     """The tracker of the drive's primary checkout, in memory."""
     tracker = fake_beads.FakeBeads(datetime(2026, 11, 5, 12, 0, tzinfo=UTC))
-    monkeypatch.setattr(todo, "tracker", lambda project: tracker)
+    monkeypatch.setattr(sync, "tracker", lambda project: tracker)
     return tracker
 
 
@@ -467,7 +468,7 @@ def test_a_spike_through_main_makes_no_worktree_or_branch(tmp_path, monkeypatch)
                       "GIT_AUTHOR_NAME": "Test", "GIT_AUTHOR_EMAIL": "test@example.invalid",
                       "GIT_COMMITTER_NAME": "Test", "GIT_COMMITTER_EMAIL": "test@example.invalid"}.items():
         monkeypatch.setenv(key, item)
-    monkeypatch.setattr(todo, "tracker", lambda project: lambda args: (False, "this world has no tracker"))
+    monkeypatch.setattr(sync, "tracker", lambda project: lambda args: (False, "this world has no tracker"))
     build_repository(root)
     hand_built.drive_files(root)
     hand_built.prepare_dispatch(root)
