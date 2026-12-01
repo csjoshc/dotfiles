@@ -6,6 +6,7 @@ from __future__ import annotations
 
 from collections import Counter
 from pathlib import Path
+from typing import Any
 
 from avlib import board, subjects
 
@@ -50,7 +51,13 @@ def _collected(project: Path) -> tuple[str, dict] | None:
     kept = _KEPT.get(project)
     if text is not None and kept is not None and kept[0] == text:
         return kept
-    got = board.collect(project)
+    try:
+        got = board.collect(project)
+    # A bd answer that does not parse is this repo's alone, as in `board.watch`: the others still
+    # show, and the failure is said in the log as the watch's is.
+    except (OSError, ValueError, KeyError, TypeError, AttributeError) as e:
+        print(f"av: the board of {project} was not collected: {e!r}", flush=True)
+        got = None
     if got is None:
         _KEPT.pop(project, None)
         return None
@@ -69,3 +76,14 @@ def _names(projects: dict[Path, str]) -> dict[Path, str]:
     }
 
 
+def project(body: dict[str, Any]) -> Path | None:
+    """The project a post on the one board names: `repo` in its body is the key `registered` gave the
+    repo's board page. A post that names none answers None, refused as a post on no board is; a key
+    that names no registered repo raises ValueError, which the listener answers as 400."""
+    key = body.get("repo")
+    if key is None:
+        return None
+    for path, page_id in board.registered().items():
+        if key == page_id:
+            return path
+    raise ValueError("no such repo on this board")
