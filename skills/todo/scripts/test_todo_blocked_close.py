@@ -21,6 +21,7 @@ import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 todo = importlib.import_module("todo")
+sync = importlib.import_module("sync")
 hand_built = importlib.import_module("hand_built")
 fake_beads = importlib.import_module("fake_beads")
 beads_steps = importlib.import_module("beads")
@@ -43,7 +44,7 @@ def root(tmp_path):
 def bd(monkeypatch) -> Any:
     """The tracker of the drive's primary checkout, in memory."""
     tracker = fake_beads.FakeBeads(datetime(2026, 11, 5, 12, 0, tzinfo=UTC))
-    monkeypatch.setattr(todo, "tracker", lambda project: tracker)
+    monkeypatch.setattr(sync, "tracker", lambda project: tracker)
     return tracker
 
 
@@ -92,7 +93,7 @@ def test_a_removed_rows_bead_closes_though_an_open_bead_blocks_it(root, bd, monk
     edit(ticket(root, "b"), "Depends-On: []", "Depends-On: [A]")
     dispatch(root)
     a, b = fields(root)["Bead"], fields(root, "b")["Bead"]
-    monkeypatch.setattr(todo, "tracker", lambda project: blocking(bd, b, a))
+    monkeypatch.setattr(sync, "tracker", lambda project: blocking(bd, b, a))
     edit(root / hand_built.DAG, "| B | - |\n", "")
 
     todo.settle_beads(drive(root))
@@ -112,7 +113,7 @@ def test_a_cancelled_tickets_bead_closes_though_an_open_bead_blocks_it(root, bd,
     edit(ticket(root, "b"), "Depends-On: []", "Depends-On: [A]")
     dispatch(root)
     a, b = fields(root)["Bead"], fields(root, "b")["Bead"]
-    monkeypatch.setattr(todo, "tracker", lambda project: blocking(bd, b, a))
+    monkeypatch.setattr(sync, "tracker", lambda project: blocking(bd, b, a))
     edit(ticket(root, "b"), "Stage: NEW", 'Stage: "CANCELLED"\nCancelled-Reason: "out of scope"')
 
     todo.settle_beads(drive(root))

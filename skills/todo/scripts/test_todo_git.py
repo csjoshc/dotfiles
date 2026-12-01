@@ -27,11 +27,15 @@ import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 todo = importlib.import_module("todo")
+beads_steps = importlib.import_module("beads")
+plan_io = importlib.import_module("plan_io")
+drive_ops = importlib.import_module("drive_ops")
+sync = importlib.import_module("sync")
 hand_built = importlib.import_module("hand_built")
 fake_beads = importlib.import_module("fake_beads")
 edit, snapshot = hand_built.edit, hand_built.snapshot
 # What todo.py reaches `bd` with when no test replaced it, and what starts a process for it.
-REAL_TRACKER, REAL_RUN = todo.tracker, subprocess.run
+REAL_TRACKER, REAL_RUN = sync.tracker, subprocess.run
 # The lock that makes a tree once per run, however many xdist workers ask for it.
 sys.path.append(str(Path(__file__).resolve().parents[3] / "tests"))
 built_once = importlib.import_module("shared_tree").built_once
@@ -78,8 +82,8 @@ def enter_world(env, monkeypatch):
             monkeypatch.delenv(key)
     for key, item in env.items():
         monkeypatch.setenv(key, item)
-    monkeypatch.setattr(todo, "lsof_output", lambda: "")
-    monkeypatch.setattr(todo, "tracker", lambda project: lambda args: (False, "this world has no tracker"))
+    monkeypatch.setattr(drive_ops, "lsof_output", lambda: "")
+    monkeypatch.setattr(sync, "tracker", lambda project: lambda args: (False, "this world has no tracker"))
 
 
 def relocate(source, root):
@@ -129,7 +133,7 @@ def recorded(monkeypatch, answers=None):
             answers.append(output)
         return output
 
-    monkeypatch.setattr(todo, "run", recording)
+    monkeypatch.setattr(drive_ops, "run", recording)
     return calls
 
 
@@ -176,7 +180,7 @@ def remembered(answers):
         return answers[key]
 
     with pytest.MonkeyPatch.context() as patch:
-        patch.setattr(todo, "process_run", asked)
+        patch.setattr(drive_ops, "process_run", asked)
         yield
 
 
@@ -224,8 +228,8 @@ def landing_writes(root, after, lost=()):
         return call
 
     with pytest.MonkeyPatch.context() as patch:
-        for boundary in ("process_run", "atomic_write"):
-            patch.setattr(todo, boundary, watched(boundary, getattr(todo, boundary)))
+        for mod, boundary in ((drive_ops, "process_run"), (plan_io, "atomic_write")):
+            patch.setattr(mod, boundary, watched(boundary, getattr(mod, boundary)))
         yield
 
 
@@ -561,7 +565,7 @@ def drive_wide_conclusions_match(root, facts, monkeypatch):
         seen = hand_built.write_seen(write, root)
         seen.caller.mkdir(parents=True, exist_ok=True)
         monkeypatch.chdir(seen.caller)
-        assert todo.drive_write_errors(facts, todo.observe_write(facts)) == todo.drive_write_errors(facts, seen), write
+        assert todo.drive_write_errors(facts, drive_ops.observe_write(facts)) == todo.drive_write_errors(facts, seen), write
     ticket = facts.tickets[0]
     assert todo.observe_scope(facts, ticket) is None
     for answer in hand_built.SCOPE.values():
@@ -790,7 +794,7 @@ FIRST_WRITE_LOOK, SECOND_WRITE_LOOK = ("observe_write", 1), ("observe_write", 2)
 @contextlib.contextmanager
 def just_before(moment, change):
     """Inside, change() is made once, just before the run of the todo.py observer the moment names."""
-    (name, number), real, runs = moment, getattr(todo, moment[0]), []
+    (name, number), real, runs = moment, getattr(drive_ops, moment[0]), []
 
     def observed(*args, **given):
         runs.append(name)
@@ -799,7 +803,7 @@ def just_before(moment, change):
         return real(*args, **given)
 
     with pytest.MonkeyPatch.context() as patch:
-        patch.setattr(todo, name, observed)
+        patch.setattr(drive_ops, name, observed)
         yield
 
 
@@ -946,7 +950,7 @@ def test_landing_refuses_on_a_repository_what_the_rules_refuse(drive, world_at, 
                     raise todo.TodoError(f"command failed in {cwd}: timed out")
                 return ask(cwd, argv, input)
 
-            monkeypatch.setattr(todo, "process_run", timed_out)
+            monkeypatch.setattr(drive_ops, "process_run", timed_out)
         elif state == "unlanded-commit":
             setup_git(scratch, "commit", "--allow-empty", "-qm", "unlanded work")
         elif state == "durable-state":
@@ -1035,7 +1039,7 @@ def tracked(monkeypatch, primary=None):
         assert primary in (None, project)
         return bd
 
-    monkeypatch.setattr(todo, "tracker", tracker)
+    monkeypatch.setattr(sync, "tracker", tracker)
     return bd
 
 
@@ -1200,11 +1204,11 @@ def test_a_tracker_that_fails_changes_no_verbs_result(drive, world_at, monkeypat
             if working:
                 bd = tracked(monkeypatch, root / "repo")
             else:
-                monkeypatch.setattr(todo, "tracker", REAL_TRACKER)
+                monkeypatch.setattr(sync, "tracker", REAL_TRACKER)
                 monkeypatch.setattr(subprocess, "run", failing_bd(how))
             if bead:
                 if working:
-                    steps = todo.projection()
+                    steps = beads_steps
                     made = steps.ticket(bd, steps.epic(bd, ".agent-local/plan/example/task-sequence.md", "example").bead,
                                         ".agent-local/tickets/a.md", "A: A").bead
                     assert made == "t-1.1" and steps.claim(bd, made).happened
@@ -1264,7 +1268,7 @@ def test_a_bead_step_that_raises_changes_no_verbs_result(world_at, monkeypatch, 
         if broken:
             def tracker(project):
                 raise RuntimeError("a fault in the bead code")
-            monkeypatch.setattr(todo, "tracker", tracker)
+            monkeypatch.setattr(sync, "tracker", tracker)
         code, out, err = outcome([argv[0], str(dag), *argv[1:]])
         shutil.rmtree(root)
         del bd

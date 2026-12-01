@@ -26,6 +26,7 @@ import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 todo = importlib.import_module("todo")
+drive_ops = importlib.import_module("drive_ops")
 sys.path.append(str(Path(__file__).resolve().parents[3] / "tests"))
 built_once = importlib.import_module("shared_tree").built_once
 
@@ -196,7 +197,7 @@ def build_drive(tree: Path) -> dict[str, Any]:
             patch.delenv(key)
         for key, item in env.items():
             patch.setenv(key, item)
-        patch.setattr(todo, "lsof_output", lambda: "")
+        patch.setattr(drive_ops, "lsof_output", lambda: "")
         build_repository(root)
         primary = root / "repo"
         bd_run(primary, "init", "--skip-agents", "--skip-hooks", "--prefix", "t")

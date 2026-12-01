@@ -17,6 +17,8 @@ import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 todo = importlib.import_module("todo")
+beads_steps = importlib.import_module("beads")
+sync = importlib.import_module("sync")
 hand_built = importlib.import_module("hand_built")
 fake_beads = importlib.import_module("fake_beads")
 
@@ -38,7 +40,7 @@ def root(tmp_path):
 def bd(monkeypatch) -> Any:
     """The tracker of the drive's primary checkout, in memory."""
     tracker = fake_beads.FakeBeads(datetime(2026, 11, 5, 12, 0, tzinfo=UTC))
-    monkeypatch.setattr(todo, "tracker", lambda project: tracker)
+    monkeypatch.setattr(sync, "tracker", lambda project: tracker)
     return tracker
 
 
@@ -127,7 +129,7 @@ def test_a_bead_whose_create_was_refused_is_made_at_the_next_dispatch(root, bd, 
             return False, "Error: the tracker is full"
         return bd(args)
 
-    monkeypatch.setattr(todo, "tracker", lambda project: refusing)
+    monkeypatch.setattr(sync, "tracker", lambda project: refusing)
     dispatch(root, "A")
     assert "Bead" not in fields(root, "b")
     assert fields(root)["Stage"] == "BUILD" and beads(bd)[fields(root)["Bead"]]["assignee"]
@@ -135,7 +137,7 @@ def test_a_bead_whose_create_was_refused_is_made_at_the_next_dispatch(root, bd, 
         "todo: warning: B: bead step 'create' did not happen: Error: the tracker is full",
         "todo: warning: B: bead step 'depend' did not happen: B records no Bead; retried at the next dispatch"]
 
-    monkeypatch.setattr(todo, "tracker", lambda project: bd)
+    monkeypatch.setattr(sync, "tracker", lambda project: bd)
     edit(ticket(root), 'Stage: "BUILD"', 'Stage: "COMPLETE"')
     dispatch(root, "B")
     a, b = (beads(bd)[fields(root, name)["Bead"]] for name in ("a", "b"))
@@ -200,16 +202,16 @@ def four_tickets(root, bd):
     dag.write_text(dag.read_text().replace("| B | - |\n", "".join(
         f"| {name} | .agent-local/tickets/{name.lower()}.md |\n" for name in ("N", "HELD", "BARE", "DONE"))))
     source = ticket(root).read_text()
-    epic = todo.projection().epic(bd, DAG, "example").bead
+    epic = beads_steps.epic(bd, DAG, "example").bead
     made = {}
     for name, stage in (("N", "NEW"), ("HELD", "BUILD"), ("BARE", "BUILD"), ("DONE", "COMPLETE")):
         text = source.replace("id: A", f"id: {name}").replace("Stage: NEW", f"Stage: {stage}")
         if name in ("HELD", "DONE"):
-            made[name] = todo.projection().ticket(bd, epic, f".agent-local/tickets/{name.lower()}.md", name).bead
-            assert todo.projection().claim(bd, made[name]).happened
+            made[name] = beads_steps.ticket(bd, epic, f".agent-local/tickets/{name.lower()}.md", name).bead
+            assert beads_steps.claim(bd, made[name]).happened
             text = text.replace(f"Stage: {stage}", f"Stage: {stage}\nBead: {made[name]}")
         ticket(root, name.lower()).write_text(text)
-    assert todo.projection().close(bd, made["DONE"], "landed").happened
+    assert beads_steps.close(bd, made["DONE"], "landed").happened
     return made
 
 
@@ -277,7 +279,7 @@ def test_status_closes_the_bead_of_a_landed_ticket_whose_close_did_not_happen(ro
 def test_status_closes_a_finished_plans_epic_unless_it_waits_for_its_pull_request(root, bd, capsys):
     epic = land_all(root, bd, "A", "B")["id"]
     # Open again with nothing to wait for (its close taken back by hand): status closes it.
-    assert todo.projection().reopen(bd, epic).happened
+    assert beads_steps.reopen(bd, epic).happened
     todo.settle_beads(drive(root))
     assert (beads(bd)[epic]["status"], beads(bd)[epic]["close_reason"]) == ("closed", "every ticket landed")
     # Opened again for its pull request: the merge is what closes it, so status leaves it open.
@@ -291,7 +293,7 @@ def test_status_takes_the_claim_again_on_a_ticket_in_flight_that_no_one_holds(ro
     edit(ticket(root, "b"), "Depends-On: []", "Depends-On: [A]")
     dispatch(root, "A")
     a, b = (fields(root, name)["Bead"] for name in ("a", "b"))
-    assert todo.projection().release(bd, a).happened  # the claim dispatch made is gone from the tracker
+    assert beads_steps.release(bd, a).happened  # the claim dispatch made is gone from the tracker
     todo.settle_beads(drive(root))
     held = beads(bd)
     assert (held[a]["status"], held[a]["assignee"]) == ("in_progress", "tester")
@@ -315,7 +317,7 @@ def test_status_lets_go_of_a_failed_or_blocked_tickets_bead_and_says_why_on_it(r
     assert blocked["notes"] == "BLOCKED: needs a decision UNBLOCK-CHECK test -f decided"
     # A new claim on the failed task is someone's retry: the marker is its last word already, so the
     # next status leaves the claim and writes no second note.
-    assert todo.projection().claim(bd, a).happened
+    assert beads_steps.claim(bd, a).happened
     before = beads(bd)
     todo.settle_beads(drive(root))
     assert beads(bd) == before and capsys.readouterr().err == ""
@@ -336,7 +338,7 @@ def test_status_changes_no_bead_that_agrees_with_its_ticket(root, bd, monkeypatc
         asked.append(args)
         return bd(args)
 
-    monkeypatch.setattr(todo, "tracker", lambda project: watched)
+    monkeypatch.setattr(sync, "tracker", lambda project: watched)
     todo.settle_beads(drive(root))
     # A settle on a tracker that agrees asks only to read: A is let go with its note, B is closed.
     assert beads(bd) == before and asked and all(call[:1] == ["list"] for call in asked)
@@ -348,7 +350,7 @@ def test_status_says_nothing_of_a_finished_plan_whose_beads_a_prune_took(root, b
     epic = land_all(root, bd, "A", "B")["id"]
     # While the tracker still holds them, a close taken back is made again.
     a = fields(root)["Bead"]
-    assert todo.projection().reopen(bd, a).happened and todo.projection().reopen(bd, epic).happened
+    assert beads_steps.reopen(bd, a).happened and beads_steps.reopen(bd, epic).happened
     todo.settle_beads(drive(root))
     assert (beads(bd)[a]["status"], beads(bd)[epic]["status"]) == ("closed", "closed")
     bd.beads.clear()
@@ -365,7 +367,7 @@ def test_a_tracker_that_gives_no_answer_gets_one_warning_and_no_step(root, bd, m
         asked.append(args)
         return False, "bd gave no answer in 15 s"
 
-    monkeypatch.setattr(todo, "tracker", lambda project: silent)
+    monkeypatch.setattr(sync, "tracker", lambda project: silent)
     todo.settle_beads(drive(root))
     assert len(asked) == 1
     assert capsys.readouterr().err.splitlines() == [
