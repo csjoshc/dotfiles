@@ -444,7 +444,8 @@ def test_a_push_touching_the_board_source_needs_a_board_ui_log(repo, capsys):
     assert push(root, sha) == 1
     err = capsys.readouterr().err
     assert f"no finished `{BOARD_UI}` log for tree {tree}" in err and BOARD_UI_RUN in err
-    write_log(root, "board-ui", tree, command=BOARD_UI)
+    # red-first: exempt the body change only makes the accepted log read like a real pytest run.
+    write_log(root, "board-ui", tree, command=BOARD_UI, body="81 passed in 30.1s\n")
     assert push(root, sha) == 0, capsys.readouterr().err
 
 
@@ -469,6 +470,9 @@ def test_a_board_ui_log_is_judged_like_a_run_sh_log(tmp_path):
     write_log(root, "one-file", command=BOARD_UI + "/board_ui_cards_test.py")
     write_log(root, "stale", tree=OTHER, command=BOARD_UI)
     assert BOARD_UI_RUN in board_gate(root)
+    # A run in which every test skipped (no agent-browser, no Chrome, no board packages) exits 0 and proves nothing.
+    write_log(root, "board-ui", command=BOARD_UI, body="sssss\n441 skipped in 1.83s\n")
+    assert "suite board_ui skipped (missing: a prerequisite; no test passed)" in board_gate(root)
     failed = ("FAILED tests/av/board_ui/board_ui_cards_test.py::test_card - boom\n"
               "1 failed, 80 passed in 30.1s\n")
     write_log(root, "board-ui", command=BOARD_UI, code=1, body=failed)
