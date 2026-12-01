@@ -311,6 +311,25 @@ def test_a_plan_with_no_bead_and_no_tracker_settles_without_a_word(root, monkeyp
 
 
 @pytest.mark.pure
+def test_a_found_epic_whose_look_fails_gets_one_warning(root, bd, monkeypatch, capsys):
+    """The epic is found by its spec but the look at it gets no answer: the settle writes nothing and
+    says so once, as a look with no answer does when tickets name their beads."""
+    epic = beads_steps.epic(bd, DAG, "example").bead
+    before = bd.export()
+
+    def refusing(args):
+        if args[:3] == ["list", "--id", epic]:
+            return False, "Error: the tracker is busy"
+        return bd(args)
+
+    monkeypatch.setattr(todo, "tracker", lambda project: refusing)
+    todo.settle_beads(drive(root))
+    assert bd.export() == before
+    assert capsys.readouterr().err.splitlines() == [
+        f"todo: warning: {DAG}: bead step 'look' did not happen: Error: the tracker is busy"]
+
+
+@pytest.mark.pure
 def test_another_plans_epic_gets_none_of_this_settles_writes(root, bd, capsys):
     """Ticket files copied from a recut plan name that plan's beads, which sit under that plan's
     epic: there is one parent and it is not this plan's. The settle warns once and writes nothing -
