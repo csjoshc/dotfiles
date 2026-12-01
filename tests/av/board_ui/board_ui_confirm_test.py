@@ -427,6 +427,29 @@ def test_merge_needs_confirm_and_passkey(board_at, seeded, posts, gh):
     ]
 
 
+# The passkey window as Chrome keeps it once the page cut its opener: the page may read and focus it,
+# and a close of it is refused (Chrome logs "Unsafe attempt to initiate navigation" and closes nothing).
+CUT_WINDOWS = (
+    "window.opened = []; window.open = (address) => { const win = { address, closed: false, opener: window,"
+    " refused: 0, focus() {}, close() { if (this.opener === null) this.refused += 1; else this.closed = true; } };"
+    " window.opened.push(win); return win; }; 1"
+)
+
+
+def test_a_closed_merge_dialog_asks_its_passkey_window_for_nothing_it_may_not_do(board_at, seeded, posts, gh):
+    seed = seeded()
+    _owner()
+    page, _, _ = _dialog(board_at, seed.task("in_review"), "merge")
+    _js(page, CUT_WINDOWS)
+    armed(page, "confirm-merge-go")
+    page("click", "#confirm-merge-go")
+    wait_for(lambda: _windows(page), "the passkey window")
+    page("press", "Escape")
+    wait_for(lambda: not _in_page(page, "confirm-merge"), "the dialog to close")
+    assert _js(page, "window.opened.map((win) => win.refused)") == [0]
+    assert _merges(seed) == []
+
+
 def test_merge_without_a_passkey_offers_registration(board_at, seeded, posts, gh):
     seed = seeded()
     page, view, _ = _dialog(board_at, seed.task("in_review"), "merge")

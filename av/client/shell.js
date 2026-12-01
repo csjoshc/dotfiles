@@ -405,8 +405,11 @@ const fold = document.querySelector("#av-fold");
 const narrow = matchMedia("(max-width: 719px)");
 let folding = FOLDS.find((name) => name === localStorage.getItem(foldKey)) ?? "";
 // With no kept choice a page that serves the panel folded — the board's, which gives the page the
-// room — starts folded whatever the window's width; every other starts folded only in a narrow one.
-let folded = folding ? folding === "folded" : document.documentElement.dataset.avPanel === "folded" || narrow.matches;
+// room — is folded whatever the window's width; every other is folded only in a narrow one. Read
+// once, before showPanel rewrites the mark: a window that turns wide again folds the board's panel too.
+const servedFolded = document.documentElement.dataset.avPanel === "folded";
+const given = () => servedFolded || narrow.matches;
+let folded = folding ? folding === "folded" : given();
 // The agent answered while the panel was folded, and the panel has not been opened since.
 let unread = false;
 const showPanel = () => {
@@ -423,13 +426,13 @@ const showPanel = () => {
 fold.addEventListener("click", () => {
   folded = !folded;
   // A press that lands on what the window gives anyway forgets the choice, as the theme's does.
-  folding = folded === narrow.matches ? "" : folded ? "folded" : "open";
+  folding = folded === given() ? "" : folded ? "folded" : "open";
   if (folding) localStorage.setItem(foldKey, folding); else localStorage.removeItem(foldKey);
   showPanel();
 });
 narrow.addEventListener("change", () => {
   if (folding) return;
-  folded = narrow.matches;
+  folded = given();
   showPanel();
 });
 // A folded panel opens for what only it shows and the user must act on: a draft to send, the line
