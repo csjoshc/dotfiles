@@ -16,9 +16,11 @@ import { FIELD, showPassage, usePage, useRiddle } from "./page.jsx";
 const MESSAGE = "Message";
 const ADD = "Add";
 const ADD_SAYS = "Add to drafts: keep this message, and Send sends every draft at once";
-// The field with nothing typed, and the words of the chip on what a message is about: it reads as
-// a choice the owner makes, though it is made in the note or on a card and not in the bar.
+// The field with nothing typed, naming what a message is about, and the words of the chip that
+// says the same: it reads as a choice the owner makes, though it is made in the note or on a card
+// and not in the bar.
 const PLACEHOLDER = "Ask about the note, or select a passage first";
+const PLACEHOLDER_PASSAGE = "Ask about the passage";
 const CHIP_SAYS = "What your message is about. Select words in the note, or press Reply on a card, to change it.";
 const DRAFTS = "Drafts";
 const WHOLE_NOTE = "Back to the whole note";
@@ -294,7 +296,7 @@ export function Bar() {
           aria-label={MESSAGE}
           aria-describedby={ABOUT}
           rows={1}
-          placeholder={PLACEHOLDER}
+          placeholder={state.target.kind === "note" ? PLACEHOLDER : PLACEHOLDER_PASSAGE}
           defaultValue={keptText}
           onKeyDown={keyed}
           onBlur={() => {
