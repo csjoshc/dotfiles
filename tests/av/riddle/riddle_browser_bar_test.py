@@ -5,6 +5,7 @@ a turn filed is read from the note's thoughts file."""
 import json
 
 import pytest
+from journey_support import held as sent_said
 from riddle_browser_support import AGENT_BROWSER, NOTE
 
 pytest_plugins = ("riddle_browser_support",)  # the fixtures: the built client, the server, the note in a browser
@@ -25,7 +26,6 @@ PASSAGE = {"kind": "passage", "quote": QUOTE, "prefix": "", "suffix": "", "lines
 TO_NO_THOUGHT = {"id": "0123456789abcdef01234567", "call": "reply", "text": "And then?", "thought": 99}
 # av's sentences, word for word as words.js makes them. No agent has a test's note open.
 UNANSWERED = "No answer came. Your drafts are kept: send again, and nothing is filed twice."
-FILED = "Filed {}. No agent has this note open; it is answered when one does."
 
 RIDDLE_SPOKE = 'riddlePage.store.get().thoughts.some((thought) => thought.messages.some((said) => said.by === "riddle"))'
 # The page's requests go through window.fetch as it is when they are made, so a test can stand in it.
@@ -144,7 +144,7 @@ def filed(riddle):
 
 def sent(riddle, count):
     """Waits for a turn's answer and checks the page says that many were filed."""
-    said = FILED.format(count)
+    said = sent_said(count)
     riddle.wait(f"riddlePage.store.get().status === {json.dumps(said)}", f"the turn of {count} to be answered")
     assert line(riddle, "status") == said
     assert held(riddle, "sending") is False

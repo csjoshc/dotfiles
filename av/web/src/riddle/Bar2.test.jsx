@@ -128,7 +128,7 @@ describe("Send", () => {
 
   it.each([
     [true, "Sent 2. riddle answers at its next turn."],
-    [false, "Filed 2. No agent has this note open; it is answered when one does."],
+    [false, "Sent 2. They're answered when an agent opens this note."],
     [undefined, "Sent 2."],
   ])("says how many it filed and who answers, when the server says of an agent being there: %s", async (agentConnected, sentence) => {
     const { store, user, send, getByRole, queryByRole } = bar({ state: { drafts: [draft(1), draft(2)], alert: "An older refusal." }, api: { turn: { ...OK, agentConnected } } });

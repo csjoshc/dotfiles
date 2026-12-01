@@ -11,7 +11,6 @@ from unhappy_support import (
     BINARY,
     CARD,
     FIELD,
-    FILED,
     FULL,
     HOLD_ANSWER,
     MENU_OPEN,
@@ -40,6 +39,7 @@ from unhappy_support import (
     reload,
     select,
     sent,
+    sent_said,
     thought_shown,
     thrown,
     touched,
@@ -151,7 +151,7 @@ def test_a_fifty_first_draft_is_refused_in_words_said_to_be_left_out_once_the_fi
 
     # Send takes the fifty that fit. The list is then empty, so nothing says the turn is full any more: the
     # status says what was sent and that the text in the field was left out. It goes with the next press.
-    left_out = f"{FILED.format(50)} The text in the field was left out: add it now."
+    left_out = f"{sent_said(50)} The text in the field was left out: add it now."
     riddle.page("click", SEND)
     riddle.wait(f"!{STORE}.sending && {STORE}.status === {json.dumps(left_out)}", "the turn of 50 to be answered")
     assert typed(riddle) == "The fifty-first" and listed(riddle) == []
@@ -258,7 +258,7 @@ def test_a_draft_on_words_cut_from_the_note_before_send_is_filed_and_its_card_sa
     riddle.page("click", SEND)
     sent(riddle, 1)
     assert each(riddle, f"{CARD} :is(.rd-about, .rd-states span, .rd-line)", "part.textContent") == [
-        "About “sorted or not”", "Waiting for riddle", "These words are no longer in the note", "You: Riddle this",
+        "About “sorted or not”", "Waiting — no agent connected", "These words are no longer in the note", "You: Riddle this",
     ]
     assert labels(riddle) == ["Reply", "Resolve", "Dismiss"] and riddle.js('document.querySelectorAll(".rd-mark").length') == 0
     assert [(one["quote"], one["messages"][0]["call"]) for one in riddle.stored()["thoughts"]] == [("sorted or not", "challenge")]

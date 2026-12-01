@@ -172,11 +172,6 @@ def test_a_comment_on_a_block_stays_drafted_through_a_box_on_that_block_and_its_
     assert '"alpha"' in listed and "which step?" in listed
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="the shell redraws marks on a draw, a scroll or a resize of the doc's root alone; a box "
-    "opening inside a root whose size stays leaves the mark where the hidden block was",
-)
 def test_no_mark_of_the_block_an_open_box_hides_is_left_over_the_box(doc, page):
     draft_on_the_first_paragraph(page)
     edit_on(page)

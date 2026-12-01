@@ -238,7 +238,7 @@ def test_the_headers_help_opens_a_dialog_that_holds_the_keyboard(riddle):
         f'[...{DIALOG}.querySelectorAll("section")].map((part) => '
         '[part.querySelector("h3").textContent, part.querySelector("p").textContent.length > 40])'
     )
-    assert sections == [[title, True] for title in ("Calls", "Thoughts", "Setup", "Drawings", "Export", "Keys")]
+    assert sections == [[title, True] for title in ("Calls", "Thoughts", "Answers", "Setup", "Drawings", "Export", "Keys")]
     for key in ["Tab"] * 6 + ["Shift+Tab"] * 3:
         riddle.page("press", key)
         riddle.wait(f"{DIALOG}.contains(document.activeElement)", f"{key} to leave the keyboard in the dialog")

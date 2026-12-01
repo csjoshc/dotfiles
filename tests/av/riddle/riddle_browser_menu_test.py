@@ -164,6 +164,8 @@ def test_ask_points_the_bar_at_the_passage_and_closes_the_menu(riddle):
     assert riddle.js(MENU_OPEN) is False
     assert riddle.js("getSelection().isCollapsed") is True
     assert riddle.js(f"{STORE}.drafts") == []
+    # The field's words name the target it is on.
+    assert riddle.js('document.querySelector("#rd-field").placeholder') == "Ask about the passage"
 
 
 def test_riddle_this_and_draw_each_make_a_draft_and_draw_takes_what_was_typed(riddle):

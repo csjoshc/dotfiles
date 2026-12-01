@@ -29,10 +29,21 @@ export function about(thought) {
   return thought.quote === null ? "About the whole note" : `About ${quoted(thought.quote)}`;
 }
 
-/** The state words of a card, a list: none for an open thought that waits for nothing and whose words are in the note. */
-export function states(thought) {
+/** What a card that waits says when no agent has the note open. */
+export const UNHEARD = "Waiting — no agent connected";
+
+/** How an agent comes to answer: the tooltip of UNHEARD, and what the help says of it. */
+export function unheardHow() {
+  return "An agent answers once its session opens this note: ask it to riddle the note, or run av doc on the note there. See Help (?).";
+}
+
+/**
+ * The state words of a card, a list: none for an open thought that waits for nothing and whose
+ * words are in the note. `unheard`: no agent has the note open, so a wait says that it is for one.
+ */
+export function states(thought, unheard = false) {
   return [
-    thought.waiting && "Waiting for riddle",
+    thought.waiting && (unheard ? UNHEARD : "Waiting for riddle"),
     thought.state === "resolved" && "Resolved",
     thought.state === "dismissed" && "Dismissed",
     thought.here === false && "These words are no longer in the note",
@@ -58,7 +69,7 @@ export function sendLabel(drafts, sending) {
 
 /** What a turn that was filed says: how many calls, and whether an agent is there to answer them. */
 export function sent(count, agentConnected) {
-  if (agentConnected === false) return `Filed ${count}. No agent has this note open; it is answered when one does.`;
+  if (agentConnected === false) return count === 1 ? "Sent. It's answered when an agent opens this note." : `Sent ${counted(count)}. They're answered when an agent opens this note.`;
   return agentConnected ? `Sent ${count}. riddle answers at its next turn.` : `Sent ${count}.`;
 }
 
@@ -158,6 +169,12 @@ export function helpSections() {
       "Dismiss takes a card away, and Undo or Restore brings it back.",
       "A card says when it is waiting for riddle, and when its words are no longer in the note.",
       `When riddle answers out of view, the bar says “${fresh(1)}”, and its Show goes to it.`,
+    ),
+    section(
+      "Answers",
+      "riddle answers through an agent session that has this note open, and the bar at the top says whether one has.",
+      `With none, what you send is kept, and its card says “${UNHEARD}”.`,
+      "To connect one, ask your agent to riddle this note, or run av doc on the note in its session: it is sent what waits.",
     ),
     section(
       "Setup",
