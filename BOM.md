@@ -500,6 +500,7 @@ Inspired by github.com/david-crespo/ah's doc/page slice, reimplemented in stdlib
   Codex has no such check, because it skips a hook it has not been shown in `/hooks`.
   `config/cc-safety-net/policy.json` links to `~/.cc-safety-net/policy.json` and adds `~/.config/secrets`, `~/.config/sops` (the age key that unlocks the stores) and `~/.secrets` to its built-in `.env`, SSH and cloud-credential rules.
   It also denies `~/.config/manicode/credentials.json`, where the local Freebuff build keeps its sign-in token.
+  Its `allow_paths` exempts `repo.key`, `event.key` and `lane.key` under `~/dotfiles` so `secret.ext-pattern.key` does not block those `av/` JavaScript property names; real `.key` files and paths outside `~/dotfiles` stay blocked.
   `config/cc-safety-net/rules/` holds two rulebooks.
   `gh-gate` blocks `gh pr merge` and `gh pr review --approve|-a`, a second layer behind `skills/hooks/merge-gate.py`, which stays the policy authority, and `gh gist create` and `gh repo delete`, which nothing else covers.
   Both guard agent tool calls, and both are unchanged by the board's Merge button: agents still cannot merge.
