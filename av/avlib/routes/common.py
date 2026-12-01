@@ -245,6 +245,12 @@ class _Handler(BaseHTTPRequestHandler):
         self.connection.settimeout(self._waited)
         return parsed
 
+    def send_error(self, code: int, message: str | None = None, explain: str | None = None) -> None:
+        # A bad request line can leave the parser at HTTP/0.9, which suppresses status and headers.
+        if self.request_version == "HTTP/0.9":
+            self.request_version = "HTTP/1.0"
+        super().send_error(code, message, explain)
+
     def _failed(self) -> None:
         """A route raised what it does not catch: it is said once in the log, with its trace, and answered
         500 in two words, none of them the cause's. Left to the base class the request got no answer at all.
