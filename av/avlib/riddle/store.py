@@ -65,6 +65,9 @@ class _Folder:
 
 _FOLDERS: dict[tuple[int, int], _Folder] = {}
 
+# The note whose `change` this thread is running, if any: a write from inside one is refused (`write`).
+_CHANGING = threading.local()
+
 
 @contextmanager
 def _folder_lock(folder: Path, mine: _Folder) -> Iterator[None]:
@@ -125,14 +128,18 @@ def write(note: Path, change: Callable[[Any], Any], rev: str | None = None) -> t
     written: stored, it would be a file the next read refuses.
 
     The note's lock and its folder's are held from the read to the write, so `change` must not
-    write any note through this module. A concurrent process can hold the folder the nested
-    write needs while it waits for this folder.
+    write any note through this module: a concurrent process can hold the folder the nested
+    write needs while it waits for this folder. A write from inside a `change` on its thread
+    raises RuntimeError before it takes a lock, and the outer write then fails the same way.
 
     A write that puts a file in place leaves it its owner's alone to read and write (0600),
     whatever mode a file of that name had. One that changes nothing writes nothing, and the file
     keeps its mode.
     """
     file = path(note)
+    changing = getattr(_CHANGING, "file", None)
+    if changing is not None:
+        raise RuntimeError(f"the change for {changing.name} wrote {file.name}: a change must not write a note")
     # The folder's lock inside the note's: a write that waits for a thread of its own process
     # holds nothing another process waits for.
     lock, folder = _locks(file)
@@ -140,7 +147,11 @@ def write(note: Path, change: Callable[[Any], Any], rev: str | None = None) -> t
         stored, at = read(note)
         if rev is not None and rev != at:
             raise checks.Refused("the thoughts changed since the page read them", checks.STALE)
-        answer = change(stored)
+        _CHANGING.file = file
+        try:
+            answer = change(stored)
+        finally:
+            _CHANGING.file = None
         if answer is None:
             raise TypeError("a change must answer what to store, and None says there is no file")
         new = (json.dumps(answer, indent=1, ensure_ascii=False, allow_nan=False) + "\n").encode()
