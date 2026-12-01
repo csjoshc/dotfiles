@@ -22,7 +22,7 @@ def test_a_label_rule_speaks_after_the_built_in_labels(monkeypatch: pytest.Monke
     blocked = next(i for i in data["issues"] if i["id"] == "p-blocked")
     assert board.label(ready, data, "ready") == "a rule's words"
     # A built-in label speaks first: the rule is not asked for a task that waits on a blocker.
-    assert board.label(blocked, data, "waiting") == "Waiting on p-ready"
+    assert board.label(blocked, data, "waiting") == "Waiting on ready"
 
 
 def test_label_rules_are_asked_in_order_then_the_plain_word(monkeypatch: pytest.MonkeyPatch):

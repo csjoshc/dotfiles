@@ -629,7 +629,7 @@ LABELS = {
     "resume": {"Ticket", "Worktree", "Branch", "Base", "Baseline log",
                "Landing failure (if landing ejected it)", "Report", "PRD / DAG (if present)", "Re-scope"},
     "review": {"Ticket", "Worktree", "Base", "Commit", "Report", "Result line", "Baseline log"},
-    "gate": {"Gate ticket", "Slice tickets", "Feature worktree", "PRD parity / demo policy"},
+    "gate": {"Gate ticket", "Slice tickets", "Feature worktree", "Baseline log", "PRD parity / demo policy"},
     "spike": {"Ticket", "Feature worktree", "Note", "Time box", "PRD / DAG (if present)"},
 }
 TEMPLATE_NAMES = {"review": "evidence-review", "gate": "slice-gate-review",
@@ -756,6 +756,7 @@ def briefs(facts: Facts, kind: str, ids: list[str]) -> list[tuple[str, str]]:
                                        if item.id in dependencies and item.fields.get("Stage") != Stage.CANCELLED),
             "Feature worktree": f"{required(facts.header, 'Feature-Worktree')} at "
                                 f"{commit_sha(facts.feature_tip, 'Feature tip')}",
+            "Baseline log": str(absolute(required(facts.header, "Baseline-Log"), "Baseline-Log")),
             "PRD parity / demo policy": str(facts.prd) if facts.prd else None,
         }
         result = reports / f"gate-{ticket.id}-{facts.feature_tip[:12]}-result.md"
@@ -1614,6 +1615,14 @@ def write_guard(facts: Facts) -> None:
     errors = [*facts.feature_errors, *facts.write_errors]
     if errors:
         raise TodoError("; ".join(errors))
+
+
+def drive_write_check(facts: Facts, worktree: bool = True) -> None:
+    """The drive-wide refusals for a verb that writes the plan but takes no worker (append, cancel):
+    what dispatch's write_facts() reads and write_guard() raises, a caller inside a recorded worker among them.
+    worktree=False leaves out the broken feature worktree, for cancel: it is how such a plan is wound down."""
+    facts.write_errors.extend(drive_write_errors(facts, observe_write(facts)))
+    write_guard(facts if worktree else replace(facts, feature_errors=()))
 
 
 def build_brief(facts: Facts, ticket: Ticket, fields: dict[str, Any], resume: bool, rescope: bool) -> str:
@@ -3078,6 +3087,21 @@ def owned_epic(facts: Facts, run: Any, seen: Any) -> dict | None:
     return held
 
 
+def spec_epic(facts: Facts, run: Any) -> dict | None:
+    """The plan's epic found by its spec, as the tracker holds it, or None. An epic not found is None
+    without a word: a plan no ticket names a bead of may never have been dispatched, or run where `bd`
+    is not installed, and the next status looks again. A found epic whose look gets no answer warns once."""
+    spec = os.path.relpath(facts.dag, facts.primary)
+    found = plan_epic(run, spec)
+    if not found.happened:
+        return None
+    held = projection().look(run, [found.bead])
+    if not held.happened:
+        bead_warning(spec, "look", held.reason)
+        return None
+    return held.beads.get(found.bead)
+
+
 @after_the_verb
 def settle_beads(facts: Facts) -> None:
     """After status: each ticket's bead is left as its Stage says. A bead step is one `bd` call after
@@ -3085,19 +3109,21 @@ def settle_beads(facts: Facts) -> None:
     is not run again for it, so this is where it is made up. One look at the plan's beads says which
     differ from their tickets, and only those get a call, beside the touch of each one in flight.
     A tracker that gives the look no answer gets that one warning. A ticket in flight with no Bead is
-    status's own line."""
+    status's own line. With no ticket naming a Bead yet the epic is found by its spec instead, so the
+    sync below still makes the first beads under the epic a dispatch made."""
     named = {ticket.fields["Bead"]: ticket for ticket in facts.tickets if not ticket.gate and ticket.fields.get("Bead")}
-    if not named:
-        return
     run = tracker(facts.primary)
-    seen = projection().look(run, list(named))
-    if not seen.happened:
-        bead_warning(os.path.relpath(facts.dag, facts.primary), "look", seen.reason)
-        return
-    for bead, ticket in named.items():
-        if bead not in seen.beads and ticket.fields.get("Stage") not in {Stage.COMPLETE, Stage.CANCELLED}:
-            bead_warning(ticket.id, "look", f"recorded Bead {bead} is missing")
-    epic = owned_epic(facts, run, seen)
+    if named:
+        seen = projection().look(run, list(named))
+        if not seen.happened:
+            bead_warning(os.path.relpath(facts.dag, facts.primary), "look", seen.reason)
+            return
+        for bead, ticket in named.items():
+            if bead not in seen.beads and ticket.fields.get("Stage") not in {Stage.COMPLETE, Stage.CANCELLED}:
+                bead_warning(ticket.id, "look", f"recorded Bead {bead} is missing")
+        epic = owned_epic(facts, run, seen)
+    else:
+        seen, epic = projection().Seen(True), spec_epic(facts, run)
     if epic is None:
         return
     for bead, ticket in named.items():

@@ -22,6 +22,8 @@ from functools import cache
 from pathlib import Path
 from typing import Any
 
+from avlib import atomic
+
 HOST = "127.0.0.1"
 DEFAULT_PORT = 7530
 
@@ -84,27 +86,38 @@ def state_dir() -> Path:
     return state
 
 
-def _secret(name: str) -> str:
-    """The secret `name` is kept as: created under the state directory at 0o600 on its first ask."""
-    path = state_dir() / name
+# Every secret here (the API token, the page-link key): 32 random bytes, as hex.
+_TOKEN = re.compile(r"[0-9a-f]{64}")
+
+
+def _kept(path: Path) -> str:
     try:
-        return path.read_text().strip()
+        held = path.read_text().strip()
     except FileNotFoundError:
-        pass
-    value = secrets.token_hex(32)
-    # Written whole under a name of its own, then linked in: the key appears with its value or not at
-    # all, so no thread reads an empty one. Request threads race to make it on a fresh server; the
-    # ones that lose use the winner's.
-    made = path.with_name(f".{name}.{os.getpid()}.{secrets.token_hex(4)}")
-    fd = os.open(made, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+        return ""
+    return held if _TOKEN.fullmatch(held) else ""
+
+
+def _secret(name: str) -> str:
+    """The secret `name` is kept as: created under the state directory at 0o600 on its first ask. A
+    file that holds no secret (an empty one a crash left, say) counts as none and is made again: an
+    empty key would admit `Bearer ` and sign with a key anyone can compute."""
+    path = state_dir() / name
+    if held := _kept(path):
+        return held
+    part = atomic.staged(path, secrets.token_hex(32) + "\n")
     try:
-        with os.fdopen(fd, "w") as f:
-            f.write(value + "\n")
-        os.link(made, path)
+        # A link, not a rename: when two first callers both make it, the second finds the name taken
+        # and reads the first one's, so no page is signed with a key that then goes.
+        os.link(part, path)
     except FileExistsError:
-        return path.read_text().strip()
+        if not _kept(path):
+            os.replace(part, path)  # the file there holds no secret
     finally:
-        made.unlink()
+        atomic.drop(part)
+    value = _kept(path)
+    if not value:
+        raise RuntimeError(f"av: no secret in {path}")
     return value
 
 
@@ -121,12 +134,16 @@ def link_key() -> str:
 def check_bearer(header: str | None) -> bool:
     if not header or not header.startswith("Bearer "):
         return False
+    key = token()
     # As bytes: compare_digest raises on text that is not ASCII, and a header can hold any.
-    return hmac.compare_digest(header[7:].strip().encode(), token().encode())
+    return bool(key) and hmac.compare_digest(header[7:].strip().encode(), key.encode())
 
 
 def _sig(page_id: str) -> str:
-    return hmac.new(link_key().encode(), page_id.encode(), hashlib.sha256).hexdigest()[:24]
+    key = link_key()
+    if not key:  # an empty key signs with one anyone can compute
+        raise RuntimeError(f"av: no page-link key in {state_dir() / 'link-key'}")
+    return hmac.new(key.encode(), page_id.encode(), hashlib.sha256).hexdigest()[:24]
 
 
 def sign(page_id: str) -> str:
