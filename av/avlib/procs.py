@@ -71,7 +71,7 @@ def _listing() -> list[tuple[int, str, str]] | str:
     """(pid, name, working directory) of each process this user may read, this server left out; or why they
     could not be listed. Linux reads /proc, a Mac asks libproc what lsof's `-d cwd` reads."""
     if sys.platform.startswith("linux"):
-        found = []
+        found: list[tuple[int, str, str]] = []
         for proc in Path("/proc").iterdir():
             if not proc.name.isdigit() or int(proc.name) == os.getpid():
                 continue
