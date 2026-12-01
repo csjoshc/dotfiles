@@ -251,3 +251,25 @@ def test_a_waiting_label_names_a_blocker_of_its_own_repo_by_its_short_id():
     view = views.task_view(task, data, "dotfiles")
     assert view["state"] == "waiting"
     assert view["label"] == view["line"] == "Waiting on 839.6, other-12"
+
+
+def test_a_blocker_of_a_repo_whose_prefix_starts_with_the_tasks_keeps_its_full_id():
+    data = _shape(
+        [
+            _issue("dot-7"),
+            _issue("dot-files-3"),
+            _issue("dot-5", deps=[("dot-7", "blocks"), ("dot-files-3", "blocks")]),
+        ]
+    )
+    task = next(i for i in data["issues"] if i["id"] == "dot-5")
+    assert views.task_view(task, data, "dot")["label"] == "Waiting on 7, dot-files-3"
+
+
+def test_a_hyphenated_prefix_gives_the_card_and_the_waiting_label_the_same_short_id():
+    # bd prefixes may hold a hyphen; both the card and the label split an id on its last '-'.
+    data = _shape([_issue("web-app-b1.2"), _issue("web-app-a3f2", deps=[("web-app-b1.2", "blocks")])])
+    assert data["prefix"] == "web-app-"
+    task = next(i for i in data["issues"] if i["id"] == "web-app-a3f2")
+    view = views.task_view(task, data, "web")
+    assert view["short"] == "a3f2"
+    assert view["label"] == "Waiting on b1.2"
