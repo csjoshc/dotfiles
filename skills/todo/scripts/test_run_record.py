@@ -22,6 +22,7 @@ import pytest
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 todo = importlib.import_module("todo")
 beads_steps = importlib.import_module("beads")
+sync = importlib.import_module("sync")
 hand_built = importlib.import_module("hand_built")
 fake_beads = importlib.import_module("fake_beads")
 
@@ -43,7 +44,7 @@ def root(tmp_path):
 def bd(monkeypatch) -> Any:
     """The tracker of the drive's primary checkout, in memory."""
     tracker = fake_beads.FakeBeads(datetime(2026, 11, 5, 12, 0, tzinfo=UTC))
-    monkeypatch.setattr(todo, "tracker", lambda project: tracker)
+    monkeypatch.setattr(sync, "tracker", lambda project: tracker)
     return tracker
 
 
@@ -122,7 +123,7 @@ def test_a_refused_run_step_only_warns(root, bd, monkeypatch, capsys):
             return False, "Error: the tracker is full"
         return bd(args)
 
-    monkeypatch.setattr(todo, "tracker", lambda project: refusing)
+    monkeypatch.setattr(sync, "tracker", lambda project: refusing)
     dispatch(root)
 
     held_bead = held(bd)[fields(root)["Bead"]]
@@ -150,8 +151,7 @@ def test_the_records_key_names_are_the_boards(monkeypatch):
             if name == "avlib" or name.startswith("avlib."):
                 del sys.modules[name]
 
-    steps = todo.projection()
-    assert (steps.RUN_KEYS, steps.DRIVER, steps.TODO_DRIVE) == (
+    assert (beads_steps.RUN_KEYS, beads_steps.DRIVER, beads_steps.TODO_DRIVE) == (
         runs.RUN_KEYS, runs.DRIVER, runs.TODO_DRIVE)
     # red-first: exempt preservation pin - the cleanup above is unchanged; its check sits in the test
     # that loads, so it holds in any order or worker: no later test imports what this load made importable.

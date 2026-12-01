@@ -20,6 +20,8 @@ import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 todo = importlib.import_module("todo")
+drive_ops = importlib.import_module("drive_ops")
+sync = importlib.import_module("sync")
 hand_built = importlib.import_module("hand_built")
 fake_beads = importlib.import_module("fake_beads")
 beads_steps = importlib.import_module("beads")
@@ -42,7 +44,7 @@ def root(tmp_path):
 def bd(monkeypatch) -> Any:
     """The tracker of the drive's primary checkout, in memory."""
     tracker = fake_beads.FakeBeads(datetime(2026, 11, 5, 12, 0, tzinfo=UTC))
-    monkeypatch.setattr(todo, "tracker", lambda project: tracker)
+    monkeypatch.setattr(sync, "tracker", lambda project: tracker)
     return tracker
 
 
@@ -257,7 +259,7 @@ def test_a_second_status_changes_nothing(root, bd, capsys):
 def test_a_refused_step_warns_and_is_made_up(root, bd, monkeypatch, capsys):
     dispatch(root)
     dag = str(root / hand_built.DAG)
-    monkeypatch.setattr(todo, "gather", lambda path: drive(root))
+    monkeypatch.setattr(drive_ops, "gather", lambda path: drive(root))
     monkeypatch.setattr(todo, "observe_baseline", lambda facts: None)
     assert todo.main(["status", dag]) == 0
     baseline = capsys.readouterr().out
@@ -269,13 +271,13 @@ def test_a_refused_step_warns_and_is_made_up(root, bd, monkeypatch, capsys):
             return False, "Error: the tracker is full"
         return bd(args)
 
-    monkeypatch.setattr(todo, "tracker", lambda project: refusing)
+    monkeypatch.setattr(sync, "tracker", lambda project: refusing)
     assert todo.main(["status", dag]) == 0
     out, err = capsys.readouterr()
     assert out == baseline
     assert err.splitlines() == [
         "todo: warning: A: bead step 'retitle' did not happen: Error: the tracker is full"]
-    monkeypatch.setattr(todo, "tracker", lambda project: bd)
+    monkeypatch.setattr(sync, "tracker", lambda project: bd)
     assert todo.main(["status", dag]) == 0
     _, err = capsys.readouterr()
     assert beads(bd)[a]["title"] == "A: A redone" and err == ""
@@ -290,7 +292,7 @@ def test_a_plan_with_no_epic_gets_no_bead(root, bd, monkeypatch, capsys):
         asked.append(args)
         return bd(args)
 
-    monkeypatch.setattr(todo, "tracker", lambda project: watched)
+    monkeypatch.setattr(sync, "tracker", lambda project: watched)
     todo.settle_beads(drive(root))
     assert asked and all(args[0] == "list" for args in asked) and bd.beads == {} and capsys.readouterr().err == ""
 
@@ -305,7 +307,7 @@ def test_a_plan_with_no_bead_and_no_tracker_settles_without_a_word(root, monkeyp
         asked.append(args)
         return False, "bd did not start: no such file"
 
-    monkeypatch.setattr(todo, "tracker", lambda project: absent)
+    monkeypatch.setattr(sync, "tracker", lambda project: absent)
     todo.settle_beads(drive(root))
     assert asked and capsys.readouterr().err == ""
 
@@ -322,7 +324,7 @@ def test_a_found_epic_whose_look_fails_gets_one_warning(root, bd, monkeypatch, c
             return False, "Error: the tracker is busy"
         return bd(args)
 
-    monkeypatch.setattr(todo, "tracker", lambda project: refusing)
+    monkeypatch.setattr(sync, "tracker", lambda project: refusing)
     todo.settle_beads(drive(root))
     assert bd.export() == before
     assert capsys.readouterr().err.splitlines() == [
@@ -457,7 +459,7 @@ def test_a_closed_bead_is_not_closed_again(root, bd, monkeypatch, capsys):
         calls.append(args)
         return bd(args)
 
-    monkeypatch.setattr(todo, "tracker", lambda project: watched)
+    monkeypatch.setattr(sync, "tracker", lambda project: watched)
     todo.settle_beads(drive(root))
     assert all(call[:1] == ["list"] for call in calls)
     held = beads(bd)[b]
@@ -478,14 +480,14 @@ def test_a_refused_close_warns_and_is_made_up(root, bd, monkeypatch, capsys):
             return False, "Error: the tracker is full"
         return bd(args)
 
-    monkeypatch.setattr(todo, "tracker", lambda project: refusing)
+    monkeypatch.setattr(sync, "tracker", lambda project: refusing)
     todo.settle_beads(drive(root))
     err = capsys.readouterr().err
     assert beads(bd)[b]["status"] == "open"
     assert err.splitlines() == [
         "todo: warning: .agent-local/tickets/b.md: bead step 'close' did not happen: "
         "Error: the tracker is full"]
-    monkeypatch.setattr(todo, "tracker", lambda project: bd)
+    monkeypatch.setattr(sync, "tracker", lambda project: bd)
     todo.settle_beads(drive(root))
     held = beads(bd)[b]
     assert (held["status"], held["close_reason"]) == ("closed", REMOVED)
@@ -544,7 +546,7 @@ def test_marks_are_written_only_where_they_differ(root, bd, monkeypatch, capsys)
         calls.append(args)
         return bd(args)
 
-    monkeypatch.setattr(todo, "tracker", lambda project: watched)
+    monkeypatch.setattr(sync, "tracker", lambda project: watched)
     todo.settle_beads(drive(root))
     assert all(call[:1] == ["list"] for call in calls) and capsys.readouterr().err == ""
 
@@ -563,7 +565,7 @@ def test_a_refused_children_read_warns_and_writes_nothing(root, bd, monkeypatch,
             return False, "Error: the tracker is full"
         return bd(args)
 
-    monkeypatch.setattr(todo, "tracker", lambda project: refusing)
+    monkeypatch.setattr(sync, "tracker", lambda project: refusing)
     before = bd.export()
     todo.settle_beads(drive(root))
     err = capsys.readouterr().err

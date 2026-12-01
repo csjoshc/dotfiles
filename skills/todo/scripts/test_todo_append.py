@@ -19,6 +19,9 @@ import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 todo = importlib.import_module("todo")
+plan_io = importlib.import_module("plan_io")
+drive_ops = importlib.import_module("drive_ops")
+sync = importlib.import_module("sync")
 hand_built = importlib.import_module("hand_built")
 append = importlib.import_module("append")
 
@@ -103,7 +106,7 @@ def args_for(root, path, reason="why it joined", after=None):
 
 
 def appended(root, path, **kw):
-    return append.run(todo, args_for(root, path, **kw))
+    return append.run(args_for(root, path, **kw))
 
 
 @pytest.fixture
@@ -127,9 +130,9 @@ def write_state(request, monkeypatch):
 def gathered(root, monkeypatch):
     """gather() replaced by the hand-built drive, the time fixed, and the bead settle recorded."""
     calls = []
-    monkeypatch.setattr(todo, "gather", lambda dag: drive(root))
+    monkeypatch.setattr(drive_ops, "gather", lambda dag: drive(root))
     monkeypatch.setattr(
-        todo, "settle_beads",
+        sync, "settle_beads",
         lambda facts: calls.append((facts, (root / hand_built.DAG).read_text())))
     monkeypatch.setattr(append, "datetime", Clock)
     return calls
@@ -165,7 +168,7 @@ def test_append_refuses_a_drive_that_stops_being_writable_before_it_writes(root,
     """The gather that confirms the plan is checked again, as dispatch checks its fresh gather."""
     path = new_ticket(root)
     looks = iter(["healthy", "baseline-unfinished"])
-    monkeypatch.setattr(todo, "observe_write", lambda facts: hand_built.write_seen(next(looks), root))
+    monkeypatch.setattr(drive_ops, "observe_write", lambda facts: hand_built.write_seen(next(looks), root))
     before = snapshot(root)
     with pytest.raises(todo.TodoError, match=re.escape("missing finished Baseline-Log")):
         appended(root, path)
@@ -182,7 +185,7 @@ def test_append_refuses_a_plan_whose_feature_worktree_is_gone(root, gathered, mo
         header, entries = todo.parse_dag((root / hand_built.DAG).read_text())
         return todo.drive_facts(root / hand_built.DAG, header, entries, broken.worktrees, broken.seen)
 
-    monkeypatch.setattr(todo, "gather", gone)
+    monkeypatch.setattr(drive_ops, "gather", gone)
     path = new_ticket(root)
     before = snapshot(root)
     with pytest.raises(todo.TodoError, match="is not a linked worktree"):
@@ -341,11 +344,11 @@ def test_a_rerun_finishes_an_interrupted_append(root, gathered, monkeypatch):
             raise OSError("interrupted")
         return real_write(target, data, **kw)
 
-    monkeypatch.setattr(todo, "atomic_write", interrupted)
+    monkeypatch.setattr(plan_io, "atomic_write", interrupted)
     with pytest.raises(OSError, match="interrupted"):
         appended(root, path)
     first = fields(path)["Added-At"]
-    monkeypatch.setattr(todo, "atomic_write", real_write)
+    monkeypatch.setattr(plan_io, "atomic_write", real_write)
     out = appended(root, path)
     lines = (root / hand_built.DAG).read_text().splitlines()
     assert sum(line.startswith("| N |") for line in lines) == 1
@@ -363,7 +366,7 @@ def test_append_refuses_when_the_plan_moved_under_it(root, monkeypatch):
             edit(root / hand_built.DAG, "the second ticket", "moved under append")
         return drive(root)
 
-    monkeypatch.setattr(todo, "gather", gathering)
+    monkeypatch.setattr(drive_ops, "gather", gathering)
     monkeypatch.setattr(append, "datetime", Clock)
     path = new_ticket(root)
     before = snapshot(root)
@@ -396,7 +399,7 @@ def test_the_task_sequence_is_written_before_the_neighbours_files(root, gathered
         writes.append(Path(target))
         return real_write(target, data, **kw)
 
-    monkeypatch.setattr(todo, "atomic_write", recording)
+    monkeypatch.setattr(plan_io, "atomic_write", recording)
     appended(root, path)
     tickets = root / hand_built.TICKETS
     assert writes == [tickets / "n.md", root / hand_built.DAG,
@@ -414,7 +417,7 @@ def test_the_writes_are_parsed_before_the_first_write(root, gathered, monkeypatc
             raise todo.TodoError("the grown table does not parse")
         return real_parse(text)
 
-    monkeypatch.setattr(todo, "parse_dag", refusing)
+    monkeypatch.setattr(plan_io, "parse_dag", refusing)
     before = snapshot(root)
     with pytest.raises(todo.TodoError, match="does not parse"):
         appended(root, path)
@@ -516,10 +519,10 @@ def test_a_reruns_row_carries_the_first_calls_reason(root, gathered, monkeypatch
             raise OSError("interrupted")
         return real_write(target, data, **kw)
 
-    monkeypatch.setattr(todo, "atomic_write", interrupted)
+    monkeypatch.setattr(plan_io, "atomic_write", interrupted)
     with pytest.raises(OSError, match="interrupted"):
         appended(root, path, reason="first reason")
-    monkeypatch.setattr(todo, "atomic_write", real_write)
+    monkeypatch.setattr(plan_io, "atomic_write", real_write)
     appended(root, path, reason="a different reason")
     lines, at = row_of(root, "N")
     assert "first reason" in lines[at] and "a different reason" not in lines[at]
@@ -573,10 +576,10 @@ def test_a_rerun_finishes_when_the_ticket_gained_a_bead(root, gathered, monkeypa
             raise OSError("interrupted")
         return real_write(target, data, **kw)
 
-    monkeypatch.setattr(todo, "atomic_write", interrupted)
+    monkeypatch.setattr(plan_io, "atomic_write", interrupted)
     with pytest.raises(OSError, match="interrupted"):
         appended(root, path)
-    monkeypatch.setattr(todo, "atomic_write", real_write)
+    monkeypatch.setattr(plan_io, "atomic_write", real_write)
     edit(path, "Added-Reason:", 'Bead: "dotfiles-x.9"\nAdded-Reason:')
     out = appended(root, path)
     assert fields(path)["Bead"] == "dotfiles-x.9"
@@ -630,7 +633,7 @@ def test_append_through_main_on_a_real_repository(tmp_path, monkeypatch, capsys)
         if key.startswith("GIT_"):
             monkeypatch.delenv(key)
     monkeypatch.setenv("GIT_CONFIG_NOSYSTEM", "1")
-    monkeypatch.setattr(todo, "tracker", lambda project: lambda args: (False, "this world has no tracker"))
+    monkeypatch.setattr(sync, "tracker", lambda project: lambda args: (False, "this world has no tracker"))
     monkeypatch.chdir(root)
     dag = root / hand_built.DAG
     assert todo.main(["dispatch", str(dag), "A"]) == 0

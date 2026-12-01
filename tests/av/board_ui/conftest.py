@@ -1,22 +1,29 @@
 """The fixtures every board browser test asks for by name: `seeded`, the seeded board of board_seed.py
-served by the test's listeners; and `board_at`, which opens the board page in the test's agent-browser
-and answers the page command and the seed. `web_dist`, the built client, is tests/av/conftest.py's.
+served by the test's listeners; `board_at`, which opens the board page in the test's agent-browser
+and answers the page command and the seed; and `gh` / `posts` for in-memory PR views and route spies.
+`web_dist`, the built client, is tests/av/conftest.py's.
 This file has this one writer; a test that needs another seed passes its arguments to `board_at`."""
 
+import json
 import sys
+import threading
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
-from avlib import acp, board
+from avlib import board, core, pulls
+from avlib.routes import shell
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[1]))  # tests/av, for the shared helpers
+HERE = Path(__file__).resolve().parent
+for folder in (str(HERE.parent), str(HERE)):  # tests/av and tests/av/board_ui for shared helpers
+    if folder not in sys.path:
+        sys.path.insert(0, folder)
 
 import board_seed  # noqa: E402
+from board_ui_support import HEAD  # noqa: E402
 from browser_support import AGENT_BROWSER  # noqa: E402
 from opened import open_page  # noqa: E402
 from server_support import own_host  # noqa: E402
-
-HERE = Path(__file__).resolve().parent
 
 
 def pytest_collection_modifyitems(items):
@@ -29,10 +36,11 @@ def pytest_collection_modifyitems(items):
 
 
 @pytest.fixture(autouse=True)
-def _end_agents():
+def _end_agents(monkeypatch):
     """The seeded board's agents run on threads the test's fakes leave behind when it returns."""
+    _ = monkeypatch  # tear down before monkeypatch unwinds so background threads join under fakes
     yield
-    acp.end_all(0.5)
+    board_seed.close_all(0.5)
 
 
 @pytest.fixture()
@@ -60,6 +68,8 @@ def seeded(listeners, web_dist, tmp_path, monkeypatch):
             return getattr(self(), name)
 
     yield Seeded()
+    for seed in built:
+        seed.close()
     board_seed.drop_kept_boards()
 
 
@@ -101,3 +111,56 @@ def board_at(page, seeded):
         return page, built
 
     return at
+
+
+@pytest.fixture()
+def posts():
+    """What the page posts to the routes a dialog uses: `made(route)` is each body in order.
+    `hold(route)` keeps that route's answers back until `release()`, and `refuse(route, said)` has
+    the route refuse in those words until `allow(route)`."""
+    seen: list[tuple[str, dict]] = []
+    held: set[str] = set()
+    refused: dict[str, str] = {}
+    gate = threading.Event()
+    routes = {route: shell._POSTS[route] for route in ("/act", "/merge", "/cancel-plan", "/pull", "/register")}
+
+    def recorded(route):
+        def answer(row, body):
+            seen.append((route, body))
+            if route in held:
+                gate.wait(30)
+            if route in refused:
+                raise core.Refused(refused[route])
+            return routes[route](row, body)
+
+        return answer
+
+    # A straight swap with its own restore: monkeypatch's undo would undo the seed's patches too.
+    shell._POSTS.update({route: recorded(route) for route in routes})
+    try:
+        yield SimpleNamespace(
+            made=lambda route: [body for at, body in seen if at == route],
+            hold=held.add,
+            release=gate.set,
+            refuse=refused.__setitem__,
+            allow=refused.pop,
+        )
+    finally:
+        gate.set()
+        shell._POSTS.update(routes)
+
+
+@pytest.fixture()
+def gh(seeded, monkeypatch):
+    """gh's view of one pull request, answered from the seed's host in memory: open and mergeable at
+    HEAD, with markup in its title. `gh["mergeable"]` is gh's word for it, which a test changes."""
+    seed = seeded()
+    said = {"mergeable": "MERGEABLE"}
+
+    def view(project, number):
+        [pull] = [pull for pull in seed.host.pulls if pull["number"] == number]
+        shown = pull | {"title": "Draw <b>the</b> page", "baseRefName": "main", "headRefOid": HEAD}
+        return json.dumps(shown | said)
+
+    monkeypatch.setattr(pulls, "_view", view)
+    return said

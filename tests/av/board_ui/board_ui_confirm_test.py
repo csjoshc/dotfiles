@@ -6,25 +6,48 @@ The seeded board and the page come from this directory's conftest; agent-browser
 packages or the file skips.
 """
 
-import http.client
 import json
-import threading
-from types import SimpleNamespace
 
 import pytest
-from avlib import act, board, core, passkey, pulls, views
-from avlib.board import joined
-from avlib.routes import board_stream, shell
-from board_waits import armed, outlast, settled
-from browser_support import make_fixtures, wait_for
-
-HEAD = "5f2c1e0d9b8a7c6d5e4f3a2b1c0d9e8f7a6b5c4d"
-# The passkey window, kept from opening: each one the page asks for is recorded with its address,
-# and is open until the test closes it.
-WINDOWS = (
-    "window.opened = []; window.open = (address) => { const win = { address, closed: false,"
-    " focus() {}, close() { this.closed = true; } }; window.opened.push(win); return win; }; 1"
+from avlib import act, board, core, passkey
+from avlib.routes import board_stream
+from board_ui_support import (
+    HEAD,
+    WINDOWS,
+    canvas_contrasts,
 )
+from board_ui_support import (
+    attr_of as _attr,
+)
+from board_ui_support import (
+    dirty_working as _dirty,
+)
+from board_ui_support import (
+    in_page as _in_page,
+)
+from board_ui_support import (
+    js as _js,
+)
+from board_ui_support import (
+    open_confirm_dialog as _dialog,
+)
+from board_ui_support import (
+    passkey_windows as _windows,
+)
+from board_ui_support import (
+    register_owner as _owner,
+)
+from board_ui_support import (
+    tasks as _tasks,
+)
+from board_ui_support import (
+    text_of as _text,
+)
+from board_ui_support import (
+    use_passkey as _use_passkey,
+)
+from board_waits import armed, outlast, settled
+from browser_support import wait_for
 
 
 @pytest.fixture(autouse=True)
@@ -32,75 +55,6 @@ def _looked(monkeypatch):
     """The look listener `serve` appends to act's LOOKED hooks. The listeners this file runs under
     never call `serve`, so a press's refresh would settle to LOOKED with no one publishing it."""
     monkeypatch.setattr(act.hooks, "LOOKED", [*act.hooks.LOOKED, board_stream.looked])
-
-
-@pytest.fixture()
-def posts():
-    """What the page posts to the routes a dialog uses: `made(route)` is each body in order.
-    `hold(route)` keeps that route's answers back until `release()`, and `refuse(route, said)` has
-    the route refuse in those words until `allow(route)`."""
-    seen: list[tuple[str, dict]] = []
-    held: set[str] = set()
-    refused: dict[str, str] = {}
-    gate = threading.Event()
-    routes = {route: shell._POSTS[route] for route in ("/act", "/merge", "/cancel-plan", "/pull", "/register")}
-
-    def recorded(route):
-        def answer(row, body):
-            seen.append((route, body))
-            if route in held:
-                gate.wait(30)
-            if route in refused:
-                raise core.Refused(refused[route])
-            return routes[route](row, body)
-
-        return answer
-
-    # A straight swap with its own restore: monkeypatch's undo would undo the seed's patches too.
-    shell._POSTS.update({route: recorded(route) for route in routes})
-    try:
-        yield SimpleNamespace(
-            made=lambda route: [body for at, body in seen if at == route],
-            hold=held.add,
-            release=gate.set,
-            refuse=refused.__setitem__,
-            allow=refused.pop,
-        )
-    finally:
-        gate.set()
-        shell._POSTS.update(routes)
-
-
-@pytest.fixture()
-def gh(seeded, monkeypatch):
-    """gh's view of one pull request, answered from the seed's host in memory: open and mergeable at
-    HEAD, with markup in its title. `gh["mergeable"]` is gh's word for it, which a test changes."""
-    seed = seeded()
-    said = {"mergeable": "MERGEABLE"}
-
-    def view(project, number):
-        [pull] = [pull for pull in seed.host.pulls if pull["number"] == number]
-        shown = pull | {"title": "Draw <b>the</b> page", "baseRefName": "main", "headRefOid": HEAD}
-        return json.dumps(shown | said)
-
-    monkeypatch.setattr(pulls, "_view", view)
-    return said
-
-
-def _js(page, script: str):
-    return page("eval", script)["result"]
-
-
-def _in_page(page, element_id: str) -> bool:
-    return _js(page, f"document.getElementById({json.dumps(element_id)}) !== null")
-
-
-def _text(page, element_id: str) -> str:
-    return _js(page, f"document.getElementById({json.dumps(element_id)})?.textContent ?? ''")
-
-
-def _attr(page, element_id: str, name: str):
-    return _js(page, f"document.getElementById({json.dumps(element_id)})?.getAttribute({json.dumps(name)}) ?? null")
 
 
 def _focused(page) -> str:
@@ -122,66 +76,7 @@ def _state(page, uid: str):
 
 def _view(bead: str) -> dict:
     """The view of `bead` as the board's API answers it now."""
-    return next(view for view in views.snapshot(joined.gather())["tasks"] if view["id"] == bead)
-
-
-def _dialog(board_at, bead: str, verb: str):
-    """Open `bead`'s drawer through the address and press its Cancel or Merge: the page, the task's
-    view and the id of the button that opened the dialog, once the dialog is drawn."""
-    view = _view(bead)
-    page, _ = board_at(f"task={view['uid']}")
-    button = f"drawer-{view['short']}-action-{verb}"
-    wait_for(lambda: _in_page(page, button), f"{button} to show")
-    # A dialog an earlier step of the test left open goes first: the address alone closes none.
-    _js(page, "window.__board.dispatch({ type: 'closeDialog' }); 1")
-    wait_for(lambda: not _js(page, "document.querySelector('[role=dialog]') !== null"), "no dialog to be open")
-    _js(page, WINDOWS)
-    page("click", f"#{button}")
-    wait_for(lambda: _in_page(page, f"confirm-{verb}"), f"the {verb} dialog")
-    return page, view, button
-
-
-def _dirty(seed) -> tuple[str, str]:
-    """The seed's Working task with a file not committed in its worktree: the bead and the worktree."""
-    bead = seed.task("working")
-    worktree = seed.repos[0].tracker.bd.beads[bead]["metadata"]["av_worktree"]
-    seed.host.dirty[worktree] = ["notes.txt"]
-    return bead, worktree
-
-
-def _owner() -> None:
-    """Register the owner's passkey, the fixtures' test key, as the `gh` fixture of tests/av does."""
-    ticket = passkey.challenge("register")["publicKey"]["challenge"]
-    assert passkey.register(make_fixtures.registration(ticket, origin=passkey.origin()), passkey.origin()) == ""
-
-
-def _windows(page) -> list[dict]:
-    """Each passkey window the page asked for: its address, and whether it is closed."""
-    return _js(page, "window.opened.map((win) => ({ address: win.address, closed: win.closed }))")
-
-
-def _use_passkey(page, registers: bool = False) -> None:
-    """Answer the challenge of the passkey window the dialog opened last as that window posts it —
-    under localhost on the shell port, from its own origin — with the owner's assertion, or with a
-    new passkey for a registration. The window then closes, as the real one does."""
-    address = wait_for(lambda: (_windows(page) or [{}])[-1].get("address"), "the dialog to open the passkey window")
-    host = f"localhost:{core.page_port()}"
-    ticket = address.removeprefix(f"http://{host}/passkey/")
-    assert len(ticket) == 43, address
-    made = make_fixtures.registration if registers else make_fixtures.assertion
-    answer = made(ticket, origin=f"http://{host}")
-    body = json.dumps({"assertion": None, "credential": answer} if registers else answer).encode()
-    conn = http.client.HTTPConnection(core.HOST, core.page_port(), timeout=5)
-    headers = {
-        "Host": host,
-        "Content-Type": "application/json",
-        "Origin": f"http://{host}",
-        "Sec-Fetch-Site": "same-origin",
-    }
-    conn.request("POST", f"/passkey/{ticket}", body, headers)
-    assert conn.getresponse().status == 200
-    conn.close()
-    _js(page, "window.opened.at(-1).close(); 1")
+    return next(view for view in _tasks() if view["id"] == bead)
 
 
 def _merges(seed) -> list[list[str]]:
@@ -727,34 +622,10 @@ def test_the_dialog_lies_inside_the_window(board_at, seeded, gh):
             assert box["scroll"][0] <= box["scroll"][1] and box["scroll"][2] <= box["wide"], where
 
 
-# Every text of an open dialog, with the colour behind it, read as the page paints them: a colour
-# is drawn on a canvas, so one written as a mix is measured as what it comes to.
-CONTRAST = """(() => {
-  const ink = document.createElement("canvas").getContext("2d", { willReadFrequently: true });
-  const rgba = (colour) => {
-    ink.clearRect(0, 0, 1, 1);
-    ink.fillStyle = colour;
-    ink.fillRect(0, 0, 1, 1);
-    return [...ink.getImageData(0, 0, 1, 1).data];
-  };
-  const behind = (el) => {
-    for (let at = el; at; at = at.parentElement) {
-      const [r, g, b, a] = rgba(getComputedStyle(at).backgroundColor);
-      if (a === 255) return [r, g, b];
-    }
-    return rgba(getComputedStyle(document.documentElement).backgroundColor).slice(0, 3);
-  };
-  const lum = (rgb) => {
-    const [r, g, b] = rgb.map((c) => c / 255).map((c) => (c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4));
-    return 0.2126 * r + 0.7152 * g + 0.0722 * b;
-  };
-  const texts = ".confirm-title, .confirm-task, .confirm-effects li, .confirm-facts dt, .confirm-facts dd,"
-    + " .confirm-note, .confirm-said, .confirm button";
-  return [...document.querySelectorAll(texts)].map((el) => {
-    const [fg, bg] = [lum(rgba(getComputedStyle(el).color).slice(0, 3)), lum(behind(el))];
-    return [(el.id || el.className) + ":" + el.textContent.slice(0, 16), (Math.max(fg, bg) + 0.05) / (Math.min(fg, bg) + 0.05)];
-  });
-})()"""
+CONFIRM_TEXTS = (
+    ".confirm-title, .confirm-task, .confirm-effects li, .confirm-facts dt, .confirm-facts dd,"
+    " .confirm-note, .confirm-said, .confirm button"
+)
 
 
 def test_every_text_keeps_its_contrast(board_at, seeded, posts, gh, monkeypatch):
@@ -768,7 +639,7 @@ def test_every_text_keeps_its_contrast(board_at, seeded, posts, gh, monkeypatch)
     def measure(page, state: str, least: int) -> None:
         for theme in ("dark", "light"):
             page("set", "media", theme)
-            found = _js(page, CONTRAST)
+            found = canvas_contrasts(page, CONFIRM_TEXTS)
             assert len(found) >= least, (state, found)
             low.extend(f"{theme} {state} {name} {ratio:.2f}" for name, ratio in found if ratio < 4.5)
 

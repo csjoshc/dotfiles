@@ -1,4 +1,5 @@
 // The board's selectors, on task views shaped as the server sends them.
+// The rules a snapshot carries (views.py's `rules`): the selectors restate none of them.
 import { RULES, view } from "../test-views.js";
 import { parseQuery } from "./query.js";
 import {

@@ -7,7 +7,21 @@ fitted only when asked, and one that nearly fits fitted."""
 
 import json
 
-from board_ui_views_test import _dispatch, _in_page, _js, _tasks, _workflow
+from board_ui_support import (
+    dispatch as _dispatch,
+)
+from board_ui_support import (
+    in_page as _in_page,
+)
+from board_ui_support import (
+    js as _js,
+)
+from board_ui_support import (
+    tasks as _tasks,
+)
+from board_ui_support import (
+    workflow_order as _workflow,
+)
 from browser_support import wait_for
 
 LONG = "A title much longer than any column of the table can hold, " * 4

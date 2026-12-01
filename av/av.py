@@ -29,6 +29,7 @@ sys.path.insert(0, str(HERE))
 
 import runtime  # noqa: E402
 from avlib import (  # noqa: E402
+    atomic,
     board,
     core,
     diff,
@@ -115,17 +116,17 @@ def ensure() -> None:
         # looks stopped and starting one fails with a line about a log the agent cannot read.
         raise RuntimeError("Codex's sandbox blocks the loopback port av talks to; run av outside the sandbox "
                            '(sandbox_permissions "require_escalated", prefix_rule ["av"] so the user is asked once)')
-    log = (core.state_dir() / "server.log").open("a")
     # On av's runtime venv when it is there: the server checks a merge's passkey with cryptography,
     # which the interpreter running this command (a hook's, maybe Apple's 3.9) need not have.
-    subprocess.Popen(
-        [runtime.interpreter(), str(HERE / "av.py"), "server", "run"],
-        stdout=log,
-        stderr=log,
-        stdin=subprocess.DEVNULL,
-        start_new_session=True,
-        env=core.scrub_session_env(dict(os.environ)),
-    )
+    with (core.state_dir() / "server.log").open("a") as log:
+        subprocess.Popen(
+            [runtime.interpreter(), str(HERE / "av.py"), "server", "run"],
+            stdout=log,
+            stderr=log,
+            stdin=subprocess.DEVNULL,
+            start_new_session=True,
+            env=core.scrub_session_env(dict(os.environ)),
+        )
     for _ in range(30):
         if healthy():
             return
@@ -170,7 +171,10 @@ def harness_process() -> tuple[str, int] | None:
     is the nearest one above it. Freebuff's is the outermost before a different harness: every command it runs is a freebuff
     process of its own, and only the process the session started lasts from turn to turn, so the
     nearest one would name a different session at every call."""
-    ps = subprocess.run(["ps", "-Ao", "pid=,ppid=,comm="], capture_output=True, text=True)
+    try:
+        ps = subprocess.run(["ps", "-Ao", "pid=,ppid=,comm="], capture_output=True, text=True, timeout=5)
+    except (OSError, subprocess.TimeoutExpired):
+        return None
     table = {}
     for line in ps.stdout.splitlines():
         child, parent, comm = line.split(None, 2)
@@ -241,9 +245,12 @@ def pick_agent(block: str) -> str:
         print(f"{i}. {s['id']}  {s.get('cwd') or ''}")
     choice = input("agent # ")
     try:
-        return sessions[int(choice) - 1]["id"]
-    except (ValueError, IndexError):
+        n = int(choice)
+    except ValueError:
         die("no such choice")
+    if not 1 <= n <= len(sessions):
+        die("no such choice")
+    return sessions[n - 1]["id"]
 
 
 def show(path: Path, agent: str | None) -> dict:
@@ -366,7 +373,8 @@ def cmd_diff(args: argparse.Namespace) -> None:
     branch = subprocess.run(["git", "branch", "--show-current"], capture_output=True, text=True).stdout.strip()
     path = diff.page_path(root, args.git_args)
     path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(diff.page(files, f"git diff {shown}".rstrip(), f"{root.name} on {branch or 'a detached HEAD'}"))
+    html = diff.page(files, f"git diff {shown}".rstrip(), f"{root.name} on {branch or 'a detached HEAD'}")
+    atomic.write(path, html, 0o644)
     # The file, for `av message respond`; stdout stays the page URL alone.
     print(f"av: diff page {path}", file=sys.stderr)
     if args.open:
@@ -665,6 +673,42 @@ def cmd_hook(args: argparse.Namespace) -> None:
         pass  # a hook never breaks the session
 
 
+def _is_av_server(pid: int) -> bool:
+    """Whether `pid` is a running `av server run` process, verified via `ps` before signaling it."""
+    if pid <= 0:
+        return False
+    ps = subprocess.run(["ps", "-o", "args=", "-p", str(pid)], capture_output=True, text=True, timeout=5)
+    if ps.returncode != 0:
+        return False
+    tokens = ps.stdout.split()
+    return any(
+        os.path.basename(tokens[i]) in ("av.py", "av") and tokens[i + 1 : i + 3] == ["server", "run"]
+        for i in range(len(tokens) - 2)
+    )
+
+
+def _stop_server() -> None:
+    """Stop the running av server named in server.pid after verifying the PID belongs to av."""
+    pidfile = core.state_dir() / "server.pid"
+    try:
+        pid = int(pidfile.read_text().strip())
+    except (OSError, ValueError) as e:
+        die(f"stop: {e}")
+    try:
+        running = _is_av_server(pid)
+    except (OSError, subprocess.TimeoutExpired) as e:
+        die(f"stop: could not verify pid {pid}: {e}")
+    if not running:
+        pidfile.unlink(missing_ok=True)
+        die(f"stop: pid {pid} is not an av server")
+    try:
+        os.kill(pid, 15)
+        pidfile.unlink(missing_ok=True)
+        print("stopped")
+    except OSError as e:
+        die(f"stop: {e}")
+
+
 def cmd_server(args: argparse.Namespace) -> None:
     if args.action == "run":
         # --listening and --ready are what a server that restarts itself gives the next one
@@ -686,13 +730,7 @@ def cmd_server(args: argparse.Namespace) -> None:
         print("running" if healthy() else "stopped")
         return
     if args.action == "stop":
-        pidfile = core.state_dir() / "server.pid"
-        try:
-            os.kill(int(pidfile.read_text().strip()), 15)
-            pidfile.unlink(missing_ok=True)
-            print("stopped")
-        except (OSError, ValueError) as e:
-            die(f"stop: {e}")
+        _stop_server()
         return
     die("server: action must be run, status, or stop")
 

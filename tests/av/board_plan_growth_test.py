@@ -67,6 +67,13 @@ def test_a_ticket_its_plan_cancelled_offers_no_reopen():
 
 def test_the_reasons_are_the_ones_todo_writes():
     # av imports nothing from the skills folder, so the two texts are written twice.
-    todo = (Path(__file__).resolve().parents[2] / "skills" / "todo" / "scripts" / "todo.py").read_text()
-    for text in (plans.PLAN_CANCEL, plans.SPIKE_ANSWERED):
-        assert f'"{text}"' in todo, text
+    import importlib.util
+    import sys
+
+    spec = importlib.util.spec_from_file_location(
+        "todo_for_plan_growth", Path(__file__).resolve().parents[2] / "skills/todo/scripts/todo.py")
+    assert spec is not None and spec.loader is not None
+    todo = importlib.util.module_from_spec(spec)
+    sys.modules[spec.name] = todo
+    spec.loader.exec_module(todo)
+    assert (plans.PLAN_CANCEL, plans.SPIKE_ANSWERED) == (todo.PLAN_CANCEL, todo.SPIKE_ANSWERED)

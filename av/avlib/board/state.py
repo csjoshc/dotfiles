@@ -1,6 +1,6 @@
 """The board's state model: bd's answers shaped into the board's data (`shape`), the one state a task
 is in (`task_state`), what its chip says (`label`), the actions that state offers (`actions`), and the
-order and views tasks are listed in (`layers`, `ordered`, `tabs`). It follows from a bead and
+order tasks are listed in (`layers`, `ordered`). It follows from a bead and
 that data alone: nothing here starts a process or reads a file. `label` and `actions` end by asking the
 rules of `LABELS` and `OFFERS`, which the rule modules plans.py and reviews.py hold. Of the board's
 modules it imports only paths, plans and reviews; the run record is read through avlib.runs, its owner.
@@ -9,29 +9,16 @@ modules it imports only paths, plans and reviews; the run record is read through
 from __future__ import annotations
 
 import json
-import re
 from collections.abc import Callable
 
 from avlib import acp, runs, sweep
 from avlib.board import plans, reviews
 
-_META = ("description", "notes", "design", "acceptance_criteria")
 _LIVE = sweep.LIVE
-# The run record's keys and its hand-off marker stay the board's names for them, bound to the ones
-# `avlib.runs` declares so its callers and tests keep one spelling. A bead has a run when its branch
-# is set; a harness may be set before one, to choose the task's harness.
-RUN_KEYS = runs.RUN_KEYS
-TERMINAL = runs.TERMINAL
 DEFAULT_HARNESS = "codex"
-# The header's New task button: its verb, and the word it holds where a task's button holds its bead. A New task
-# names no task, but the shell takes a press only with a bead (capture.js bridgeMessage), and finds the button
-# to tell what came of it by the two together.
-NEW_TASK = "new_task"
-NEW_BEAD = "new"
 # The close reason the board's Cancel writes. It alone tells Cancelled from Done: every other close,
 # a landing, a merge, one made by hand, is Done.
 CANCEL_REASON = "Cancelled from the board"
-_CHECK = re.compile(r"^\s*[-*] \[([ xX])\]", re.M)
 
 
 def run_record(i: dict) -> dict | None:
@@ -41,12 +28,12 @@ def run_record(i: dict) -> dict | None:
     run = runs.read(i)
     if run is None:
         return None
-    fields = {key: text for key in RUN_KEYS if (text := getattr(run, key.removeprefix("av_")))}
+    fields = {key: text for key in runs.RUN_KEYS if (text := getattr(run, key.removeprefix("av_")))}
     return fields | runs.marks(i)
 
 
 def handed(i: dict) -> bool:
-    """Whether the task's conversation was handed to a terminal (`TERMINAL`) and not taken back."""
+    """Whether the task's conversation was handed to a terminal (`runs.TERMINAL`) and not taken back."""
     return bool(runs.marker(i))
 
 
@@ -431,49 +418,10 @@ def ordered(data: dict, ids: set[str]) -> list[tuple[dict, int]]:
     return out
 
 
-DONE_SHOWN = 50  # the Done view lists this many, the last closed first
-
-
-def tabs(data: dict) -> list[tuple[str, str, set[str]]]:
-    """The views of the board as (id, title, issue ids). `all` holds what is live and what touches it;
-    `attention` is there when the sweep found something, and holds the tasks it found it on; each parent that is still live gets a view of its own with everything under it, done or not; `done`
-    is the last of what was closed, so a finished task leaves the other views and is still found.
-    With nothing live, `all` holds everything; once that is more than `done` lists, `done` stands in its place."""
-    by_id = {i["id"]: i for i in data["issues"]}
-    live = {i for i, x in by_id.items() if x.get("status") in _LIVE}
-    touching = {n for a, b, _ in data["edges"] if a in live or b in live for n in (a, b)}
-    done = ("done", "Done", {i["id"] for i in _closed(data)[:DONE_SHOWN]})
-    attention = [("attention", "Needs attention", {f["bead"] for f in data["findings"] if f["bead"]})] if data["findings"] else []
-    if not live and len(by_id) > DONE_SHOWN:
-        # One list of every task the tracker ever closed grows without end: the board opens on the last closed.
-        return [done, *attention]
-    out = [("all", "All tasks", (live | touching) or set(by_id)), *attention]
-    under: dict[str, set[str]] = {}
-    for child in data["parents"]:
-        top, seen = child, {child}
-        while (up := data["parents"].get(top)) and up not in seen:
-            top = up
-            seen.add(up)
-        under.setdefault(top, {top}).add(child)
-    for top in sorted(under, key=lambda t: _key(data)(by_id[t])):
-        if top in live:
-            out.append((top, by_id[top].get("title") or top, under[top]))
-    if live and len(live) < len(by_id):
-        out.append(done)
-    return out
-
-
-def _closed(data: dict) -> list[dict]:
-    """What is closed, the last closed first."""
-    shut = [i for i in data["issues"] if i.get("status") not in _LIVE]
-    return sorted(shut, key=lambda i: i.get("closed_at") or i.get("updated_at") or "", reverse=True)
-
-
-def progress(i: dict, data: dict) -> tuple[int, int] | None:
-    """(done, of): closed children for a parent, else the ticked boxes of the issue's own checklists."""
-    by_id = data["by_id"]
-    kids = [by_id[c] for c in data["children"].get(i["id"], [])]
-    if kids:
-        return sum(k.get("status") not in _LIVE for k in kids), len(kids)
-    boxes = [m for k in _META for m in _CHECK.findall(i.get(k) or "")]
-    return (sum(b != " " for b in boxes), len(boxes)) if boxes else None
+def issue_of(data: dict | None, bead: object) -> dict | None:
+    """The issue row `bead` names in shaped board `data`, or None."""
+    if not data or not isinstance(bead, str):
+        return None
+    if by_id := data.get("by_id"):
+        return by_id.get(bead)
+    return next((i for i in data.get("issues", ()) if i["id"] == bead), None)

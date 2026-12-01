@@ -25,6 +25,9 @@ The built-in rule `secret.pattern.env-variant` takes a word that starts with `.e
 Its only switch turns the rule off for real files such as `.env.production` too, so it stays on.
 `tests/bootstrap/secrets_gates_test.py` pins both cases and fails when upstream narrows the rule.
 
+The built-in rule `secret.ext-pattern.key` treats any word ending in `.key` as a key file, which caught JavaScript property access in `av/` (`repo.key`, `event.key`, `lane.key`).
+`config/cc-safety-net/policy.json` exempts those three basenames under `~/dotfiles` via `secret_protection.allow_paths` (`~/dotfiles/**/<name>`), keeping other `.key` files, paths outside `~/dotfiles` (including out-of-repo worktrees such as `treehouse`), and `deny_paths` blocked.
+
 ### When the guard cannot run
 
 Claude Code and Devin run a tool call whose guard hook failed to start, for example with no `node` on the session's PATH.

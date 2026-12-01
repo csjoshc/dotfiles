@@ -10,6 +10,7 @@ import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 todo = importlib.import_module("todo")
+drive_ops = importlib.import_module("drive_ops")
 
 pytestmark = pytest.mark.pure
 
@@ -48,7 +49,7 @@ def test_process_boundary_allows_only_bounded_git_state_and_tidy_probe(tmp_path,
         calls.append((argv, kwargs))
         return subprocess.CompletedProcess(argv, 0, "state=proof\n", "")
 
-    monkeypatch.setattr(todo.subprocess, "run", run)
+    monkeypatch.setattr(drive_ops.subprocess, "run", run)
     prefix = ["git", "--no-optional-locks", "-c", "core.fsmonitor=false", "-C", str(tmp_path)]
     longrun = str(Path(cast(str, todo.__file__)).resolve().parents[2] / "shared/scripts/longrun.sh")
     for argv in (
@@ -556,9 +557,9 @@ def test_stats_says_what_it_could_not_read(tmp_path, capsys):
 @pytest.mark.parametrize(("code", "stdout", "refused"), [(0, "", False), (1, "p1\n", False), (1, "", True), (2, "p1\n", True)])
 def test_process_probe_fails_closed_when_lsof_saw_nothing(monkeypatch, code, stdout, refused):
     # git tidy reads empty lsof output as "no process", which would let cleanup delete a live worktree.
-    monkeypatch.setattr(todo, "process_run", lambda cwd, argv, input=None: subprocess.CompletedProcess(argv, code, stdout, ""))
+    monkeypatch.setattr(drive_ops, "process_run", lambda cwd, argv, input=None: subprocess.CompletedProcess(argv, code, stdout, ""))
     if refused:
         with pytest.raises(todo.TodoError, match="process probe failed"):
-            todo.lsof_output()
+            drive_ops.lsof_output()
     else:
-        assert todo.lsof_output() == stdout
+        assert drive_ops.lsof_output() == stdout

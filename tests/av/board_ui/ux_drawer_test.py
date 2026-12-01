@@ -7,19 +7,15 @@ The seeded board and the page come from this directory's conftest.
 
 import json
 
-from avlib import views
-from avlib.board import joined
+from board_ui_support import js as _js
+from board_ui_support import tasks as _tasks
 from browser_support import wait_for
 
 WIDE, HIGH = "1280", "800"
 
 
-def _js(page, script: str):
-    return page("eval", script)["result"]
-
-
 def _view(bead: str) -> dict:
-    return next(view for view in views.snapshot(joined.gather())["tasks"] if view["id"] == bead)
+    return next(view for view in _tasks() if view["id"] == bead)
 
 
 def _open(board_at, bead: str):
@@ -72,7 +68,7 @@ def test_empty_parts_share_one_quiet_line_after_the_rest(board_at, seeded):
 def test_a_related_task_reads_its_short_id_title_and_state_inside_the_drawer(board_at, seeded):
     seed = seeded()
     page, view, drawer = _open(board_at, seed.task("waiting"))
-    blocker = next(task for task in views.snapshot(joined.gather())["tasks"] if task["uid"] == view["needs"][0])
+    blocker = next(task for task in _tasks() if task["uid"] == view["needs"][0])
     got = _js(page, f"""(() => {{
       const box = document.getElementById('{drawer}');
       const pad = parseFloat(getComputedStyle(box).paddingRight);
@@ -122,7 +118,7 @@ def test_findings_of_one_rule_fold_into_one_row(board_at, seeded):
     seed = seeded()
     page, _ = board_at()
     page("set", "viewport", WIDE, HIGH)
-    tasks = [task for task in views.snapshot(joined.gather())["tasks"] if task["repo"] == seed.repos[0].key][:4]
+    tasks = [task for task in _tasks() if task["repo"] == seed.repos[0].key][:4]
     path = ".agent-local/tickets/board-ux-2/R-41-dt-remote-checks-the-one-board-and-still-proves-both-ports.md"
     findings = [
         {"uid": task["uid"], "rule": "missing-ticket", "what": f"Its ticket, {path}, names no file in the project.", "command": "", "verb": ""}
@@ -168,7 +164,7 @@ def _panel_of(board_at, seed, findings: list[dict], at: int = 0):
 def test_tab_reaches_a_closed_fold_after_the_last_row(board_at, seeded):
     seed = seeded()
     # The panel's last repo: its closed fold is the panel's last stop.
-    tasks = [task for task in views.snapshot(joined.gather())["tasks"] if task["repo"] == seed.repos[-1].key][:5]
+    tasks = [task for task in _tasks() if task["repo"] == seed.repos[-1].key][:5]
     stale = {"uid": tasks[4]["uid"], "rule": "stale-claim", "what": "Claimed, with no update for 3 days.", "command": "bd reclaim --id x", "verb": "reclaim"}
     missing = [
         {"uid": task["uid"], "rule": "missing-ticket", "what": "Its ticket, a/b.md, names no file in the project.", "command": "", "verb": ""}
@@ -193,7 +189,7 @@ def test_tab_reaches_a_closed_fold_after_the_last_row(board_at, seeded):
 
 def test_a_fold_of_mixed_findings_keeps_the_decision_on_the_row_that_needs_one(board_at, seeded):
     seed = seeded()
-    held, free = [task for task in views.snapshot(joined.gather())["tasks"] if task["repo"] == seed.repos[0].key][:2]
+    held, free = [task for task in _tasks() if task["repo"] == seed.repos[0].key][:2]
     findings = [
         {"uid": held["uid"], "rule": "merged", "what": "PR #1 is merged, and x-2 still keeps the task open.", "command": "", "verb": ""},
         {"uid": free["uid"], "rule": "merged", "what": "PR #9 is merged and the task is not closed.", "command": "bd close x --reason m", "verb": "close"},

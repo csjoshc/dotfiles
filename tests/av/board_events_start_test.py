@@ -20,14 +20,15 @@ from avlib import acp, act, board, core, deliver, registry, server
 
 # link-ok: the module under test — this file is its unit
 from avlib.routes import board_stream
-from board_seed import build
+from board_seed import build, close_all
 from board_support import _opened
 
 
 @pytest.fixture(autouse=True)
-def _end_agents():
+def _end_agents(monkeypatch):
+    _ = monkeypatch  # tear down before monkeypatch unwinds so background threads join under fakes
     yield
-    acp.end_all(0.5)
+    close_all(0.5)
     acp.listen(None)
     board_stream._LAST.clear()
     board_stream._STALE.clear()

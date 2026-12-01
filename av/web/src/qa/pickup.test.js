@@ -4,6 +4,7 @@
 // the reducer and the selectors alone.
 import { columns, filterTasks } from "../state/selectors.js";
 import * as store from "../state/store.js";
+// The rules a snapshot carries (views.py's `rules`).
 import { RULES, view as makeView } from "../test-views.js";
 
 const NOW = Date.parse("2026-11-20T12:00:00Z");

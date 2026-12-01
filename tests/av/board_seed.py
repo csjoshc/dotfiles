@@ -58,6 +58,10 @@ class Repo:
     tracker: Tracker
 
 
+# Every seed built in this process whose background threads have not been closed yet.
+_ACTIVE: list[Seed] = []
+
+
 class Seed:
     """What a test reads or changes of the seeded board.
 
@@ -71,6 +75,7 @@ class Seed:
         self.repos, self.host, self.agents = repos, host, agents.fakes
         self._agents = agents
         self._tasks: dict[tuple[int, str], str] = {}
+        self._threads: list[threading.Thread] = []
 
     def task(self, state: str, repo: int = 0) -> str:
         """The bead of the default task in `state`: the one of `repo` when several hold it."""
@@ -83,8 +88,27 @@ class Seed:
         """Wait for `held` to answer true, naming what it is, as the act tests wait on an agent."""
         self._agents.until(what, held)
 
+    def close(self, grace: float = 0.5) -> None:
+        """End every agent and join every background start thread of this seed while the test's
+        monkeypatches are still installed."""
+        acp.end_all(grace)
+        for thread in self._threads:
+            thread.join(timeout=5)
+            assert not thread.is_alive(), f"board_seed thread {thread.name} did not exit"
+        if self in _ACTIVE:
+            _ACTIVE.remove(self)
+
     def _task(self, repo: int, state: str, bead: str) -> None:
         self._tasks[repo, state] = bead
+
+
+def close_all(grace: float = 0.5) -> None:
+    """End every agent and join every background start thread of every seed built so far."""
+    acp.end_all(grace)
+    seeds = list(_ACTIVE)
+    _ACTIVE.clear()
+    for seed in seeds:
+        seed.close(grace)
 
 
 def drop_kept_boards() -> None:
@@ -114,6 +138,7 @@ def build(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, repos: int = 2, tasks
     monkeypatch.setattr(acp, "_HOST", True)
     monkeypatch.setattr(acp, "_spawn", agents.spawn)
     seed = Seed(made, host, agents)
+    _ACTIVE.append(seed)
     if tasks is None:
         _seed_first(made[0], seed, agents)
     else:
@@ -181,7 +206,7 @@ def _seed_first(repo: Repo, seed: Seed, agents: Agents) -> None:
     bd.create("Keep the ticket current", spec_id="tickets/seed-demo.md")
     seed._task(0, "working", _start(repo, agents, "WAIT for the parser tests", "working"))
     seed._task(0, "needs_you", _start(repo, agents, "ASK before pruning the archive", "waiting"))
-    seed._task(0, "starting", _starting(repo, agents, "Reconnect the docs build"))
+    seed._task(0, "starting", _starting(repo, seed, agents, "Reconnect the docs build"))
 
 
 def _seed_more(repo: Repo, index: int, seed: Seed, host: Host, agents: Agents) -> None:
@@ -236,13 +261,15 @@ def _start(repo: Repo, agents: Agents, title: str, status: str) -> str:
     return bead
 
 
-def _starting(repo: Repo, agents: Agents, title: str) -> str:
+def _starting(repo: Repo, seed: Seed, agents: Agents, title: str) -> str:
     """Create the task and start an agent whose `session/new` is never answered: it stays Starting,
     as one slow to open does. The press runs on a thread of its own, since it keeps the start's own
     wait while the build goes on."""
     bead = repo.tracker.bd.create(title)
     agents.fakes[bead] = FakeAgent(answers={"session/new": lambda *_args: True})
-    threading.Thread(target=act.step, args=(repo.project, "start", bead), daemon=True).start()
+    thread = threading.Thread(target=act.step, args=(repo.project, "start", bead), daemon=True)
+    seed._threads.append(thread)
+    thread.start()
     agents.until(f"{bead} is starting", lambda: acp.held(repo.project).get(bead, {}).get("status") == "starting")
     return bead
 

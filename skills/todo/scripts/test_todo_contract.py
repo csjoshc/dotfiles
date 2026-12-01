@@ -1,3 +1,4 @@
+import ast
 import importlib
 import itertools
 import re
@@ -240,3 +241,51 @@ def test_pr_create_links_the_pull_request_to_its_plan():
     with pytest.raises(SystemExit) as shown:
         todo.main(["link", "--help"])
     assert shown.value.code == 0
+
+
+def test_verb_and_sync_modules_do_not_import_todo_or_take_helper_injection():
+    scripts = Path(__file__).resolve().parent
+    for name in ("append.py", "cancel.py", "sync.py"):
+        tree = ast.parse((scripts / name).read_text())
+        for node in ast.walk(tree):
+            if isinstance(node, ast.Import):
+                imported = {alias.name.split(".")[0] for alias in node.names}
+                assert "todo" not in imported, f"{name} imports todo"
+            elif isinstance(node, ast.ImportFrom):
+                assert (node.module or "").split(".")[0] != "todo", f"{name} imports from todo"
+            elif isinstance(node, ast.FunctionDef):
+                params = [arg.arg for arg in (*node.args.posonlyargs, *node.args.args, *node.args.kwonlyargs)]
+                assert "helper" not in params, f"{name}:{node.name} takes a helper injection parameter"
+    todo_source = (scripts / "todo.py").read_text()
+    assert "sys.modules[__name__]" not in todo_source
+    assert not hasattr(todo, "verb_file")
+
+
+def _sibling_imports(path: Path, modules: set[str]) -> set[str]:
+    edges: set[str] = set()
+    for node in ast.walk(ast.parse(path.read_text())):
+        if isinstance(node, ast.Import):
+            edges.update(alias.name.split(".")[0] for alias in node.names)
+        elif isinstance(node, ast.ImportFrom) and node.module:
+            edges.add(node.module.split(".")[0])
+    return (edges & modules) - {path.stem}
+
+
+def test_todo_scripts_have_no_import_cycle():
+    scripts = Path(__file__).resolve().parent
+    modules = {path.stem: path for path in sorted(scripts.glob("*.py")) if not path.name.startswith("test_")}
+    graph = {mod: _sibling_imports(path, set(modules)) for mod, path in modules.items()}
+    visited: set[str] = set()
+
+    def visit(node: str, stack: list[str]) -> None:
+        if node in stack:
+            cycle = " -> ".join([*stack[stack.index(node):], node])
+            raise AssertionError(f"import cycle in skills/todo/scripts/: {cycle}")
+        if node in visited:
+            return
+        for dep in sorted(graph[node]):
+            visit(dep, [*stack, node])
+        visited.add(node)
+
+    for mod in sorted(graph):
+        visit(mod, [])

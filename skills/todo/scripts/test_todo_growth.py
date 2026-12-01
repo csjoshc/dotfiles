@@ -15,6 +15,10 @@ import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 todo = importlib.import_module("todo")
+append = importlib.import_module("append")
+cancel = importlib.import_module("cancel")
+drive_ops = importlib.import_module("drive_ops")
+sync = importlib.import_module("sync")
 hand_built = importlib.import_module("hand_built")
 fake_beads = importlib.import_module("fake_beads")
 
@@ -35,7 +39,7 @@ def root(tmp_path):
 def bd(monkeypatch) -> Any:
     """The tracker of the drive's primary checkout, in memory."""
     tracker = fake_beads.FakeBeads(datetime(2026, 11, 5, 12, 0, tzinfo=UTC))
-    monkeypatch.setattr(todo, "tracker", lambda project: tracker)
+    monkeypatch.setattr(sync, "tracker", lambda project: tracker)
     return tracker
 
 
@@ -283,20 +287,18 @@ def test_the_new_verbs_refuse_a_call_with_no_reason(root):
     assert hand_built.snapshot(root) == before
 
 
-def test_a_verb_in_its_own_file_runs_with_the_helper_handed_in(root, monkeypatch, capsys):
+def test_append_and_cancel_dispatch_parsed_args_directly(root, monkeypatch, capsys):
     seen = {}
 
-    class Verb:
-        @staticmethod
-        def run(helper, args):
-            seen["helper"], seen["args"] = helper, args
-            return "one line\n"
+    def record_run(args):
+        seen["args"] = args
+        return "one line\n"
 
-    monkeypatch.setattr(todo, "verb_file", lambda name: Verb)
+    monkeypatch.setattr(append, "run", record_run)
+    monkeypatch.setattr(cancel, "run", record_run)
     dag = str(root / hand_built.DAG)
     assert todo.main(["append", dag, "new-ticket.md", "--reason", "why", "--after", "A"]) == 0
     assert capsys.readouterr().out == "one line\n"
-    assert seen["helper"] is todo
     args = seen["args"]
     assert (args.verb, args.ticket, args.reason, args.after) == ("append", Path("new-ticket.md"), "why", "A")
     assert todo.main(["cancel", dag, "B", "--reason", "dropped", "--with-dependents"]) == 0
@@ -310,25 +312,23 @@ def test_status_hands_the_plan_to_sync_once(root, bd, monkeypatch):
     left_as(root, "a", "CANCELLED", Cancelled_Reason="dropped")
     calls = []
 
-    class Sync:
-        @staticmethod
-        def settle(helper, facts, run, seen):
-            calls.append((helper, facts, run, seen, beads(bd)[bead]["status"]))
+    def record_settle(facts, run, seen):
+        calls.append((facts, run, seen, beads(bd)[bead]["status"]))
 
-    monkeypatch.setattr(todo, "verb_file", lambda name: Sync)
+    monkeypatch.setattr(sync, "settle", record_settle)
     facts = drive(root)
     todo.settle_beads(facts)
     assert len(calls) == 1
-    helper, handed, run, seen, status_when_called = calls[0]
-    # After the helper's own bead steps: the cancelled ticket's bead was already closed.
-    assert helper is todo and handed is facts and run is bd and status_when_called == "closed"
+    handed, run, seen, status_when_called = calls[0]
+    # After settle_beads's own bead steps: the cancelled ticket's bead was already closed.
+    assert handed is facts and run is bd and status_when_called == "closed"
     assert seen["spec_id"] == str(facts.dag.relative_to(facts.primary)) and seen["issue_type"] == "epic"
 
 
 def test_status_touches_a_bead_in_flight_with_the_time(root, bd, monkeypatch):
     dispatch(root, "A")
     bead = fields(root)["Bead"]
-    monkeypatch.setattr(todo, "gather", lambda dag: drive(root))
+    monkeypatch.setattr(drive_ops, "gather", lambda dag: drive(root))
     monkeypatch.setattr(todo, "observe_baseline", lambda facts: None)
     times = iter(["2026-11-05T12:00:00+00:00", "2026-11-05T12:01:00+00:00"])
 
