@@ -450,6 +450,7 @@ def test_a_push_touching_the_board_source_needs_a_board_ui_log(repo, capsys):
 
 
 def test_a_push_not_touching_the_board_source_needs_no_board_ui_log(repo, capsys):
+    # red-first: exempt it pins that a push outside av/web/src keeps the old behaviour.
     root, _, _ = repo
     sha = commit_units(root)
     run_units(root)
