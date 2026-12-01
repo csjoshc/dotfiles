@@ -486,6 +486,18 @@ def test_cancel_and_reopen_of_a_plan_carry_its_children(tracker: Tracker, host: 
     assert "Tickets of the plan that were opened again: 2." in back.said
 
 
+def test_the_cancel_read_of_a_plan_names_the_live_tickets_its_cancel_closes(tracker: Tracker, host: Host, feature: Feature):
+    epic, task = feature.epic(), tracker.bd.create("a task of no plan")
+    landed, waits, held = (tracker.bd.create(title, parent=epic) for title in ("ticket landed", "ticket waits", "ticket held"))
+    assert tracker.bd.run(["bd", "close", landed, "--reason", "landed 0a1b2c3 on csjoshc/p-x"]) == 0
+    tracker.bd.block(waits, held)  # in the order its Cancel closes them: a ticket before those that wait on it
+
+    # The epic's read names the live tickets alone, as {id, title}; a task's read names none.
+    assert act.cancel_plan(tracker.project, epic)["children"] == [{"id": held, "title": "ticket held"}, {"id": waits, "title": "ticket waits"}]
+    assert "children" not in act.cancel_plan(tracker.project, task)
+    assert host.ran == []  # the read runs nothing
+
+
 def test_a_ticket_bd_will_not_close_is_named_and_the_rest_are_closed(tracker: Tracker, host: Host, feature: Feature):
     epic, outside = feature.epic(), tracker.bd.create("a task of no plan")
     free, stuck = (tracker.bd.create(title, parent=epic) for title in ("ticket free", "ticket stuck"))
