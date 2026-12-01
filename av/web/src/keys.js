@@ -6,11 +6,14 @@
 // `c` is never here: it is av's comment key on every page, so the shell keeps it. While a drawer is
 // open the drawer itself answers the arrows and Esc, so this table's move and close run only when
 // none is.
-import { useEffect } from "react";
+import { useEffect, useRef } from "react";
 import { flushSync } from "react-dom";
+import { typing } from "./components/focus.js";
 import { arranged, order } from "./state/selectors.js";
 import { closeDialog, openDialog, openDrawer, select, setView, setZoom } from "./state/store.js";
 import { zoomStep } from "./zoom.js";
+
+export { typing };
 
 // The rows the help overlay shows, in order. `c` is last: the shell's own key, listed so the owner
 // can read it beside the board's.
@@ -27,12 +30,10 @@ export const KEYS = [
   { press: "c", label: "av's comment key, on every page" },
 ];
 
-// A press inside one of these is the owner's typing, not the board's keys.
-const TYPED = "input, textarea, select";
-const MOVES = { j: 1, ArrowDown: 1, k: -1, ArrowUp: -1 };
+export const MOVES = { j: 1, ArrowDown: 1, k: -1, ArrowUp: -1 };
 const VIEWS = { 1: "board", 2: "list", 3: "graph" };
 // The element a task is drawn as, by view: the thing a move scrolls into sight.
-const DRAWN = { board: "card", list: "row", graph: "node" };
+export const DRAWN = { board: "card", list: "row", graph: "node" };
 
 /** Whether av's comment mode is on: the shell's toggle shares the board's document. */
 export const picking = () => document.getElementById("av-pick")?.getAttribute("aria-pressed") === "true";
@@ -46,11 +47,24 @@ export const picking = () => document.getElementById("av-pick")?.getAttribute("a
 export const shells = (event) => event.avShell === true;
 
 /**
- * App's one keydown listener, installed from the table and re-made with the state on every draw, as
- * the drawer's own listener is. `board` is the store's state, its dispatch, the tasks the filter
- * leaves and the time the order reads.
+ * Step `by` (+1 or -1) from task uid `from` in the current view's order.
+ * When `from` is absent from the order: returns the first/last uid if `enter` is true, else
+ * `undefined` (so an open drawer on a task outside the order moves nothing).
  */
-export function useKeys({ state, dispatch, tasks, now }) {
+export function stepFrom(state, tasks, now, from, by, { enter = false } = {}) {
+  const uids = order(state.view, state.group, tasks, state.epics, now, state.rules, arranged(state));
+  const at = uids.indexOf(from);
+  if (at < 0) return enter ? uids[by > 0 ? 0 : uids.length - 1] : undefined;
+  return uids[at + by];
+}
+
+/**
+ * App's one keydown listener, installed once and reading the latest board props through a ref.
+ * `board` is the store's state, its dispatch, the tasks the filter leaves and the time the order reads.
+ */
+export function useKeys(board) {
+  const latest = useRef(board);
+  latest.current = board;
   useEffect(() => {
     // On the way down, ahead of the shell's own keydown: an Esc pressed while comment mode is on is
     // marked the shell's, so the board's handlers — this one's and the drawer's — leave it alone.
@@ -60,6 +74,7 @@ export function useKeys({ state, dispatch, tasks, now }) {
     window.addEventListener("keydown", mark, true);
     const pressed = (event) => {
       if (event.defaultPrevented) return;
+      const { state, dispatch, tasks, now } = latest.current;
       // Cmd or Ctrl with +, − or 0: the text's size, kept from the page's own zoom.
       if (event.metaKey || event.ctrlKey) {
         if (!["=", "+", "-", "0"].includes(event.key)) return;
@@ -69,7 +84,7 @@ export function useKeys({ state, dispatch, tasks, now }) {
       }
       // Any other modifier's press is the browser's, a letter with Shift the typing's own.
       if (event.altKey || (event.shiftKey && event.key !== "?")) return;
-      const field = event.target.closest?.(TYPED) || event.target.isContentEditable;
+      const field = typing(event.target);
       if (event.key === "Escape") {
         if (field) {
           // Esc leaves the field first and its text stays; the next one acts on what is open.
@@ -90,9 +105,7 @@ export function useKeys({ state, dispatch, tasks, now }) {
       const step = MOVES[event.key];
       if (step) {
         if (state.drawer) return; // an open drawer moves itself
-        const uids = order(state.view, state.group, tasks, state.epics, now, state.rules, arranged(state));
-        const at = uids.indexOf(state.selected);
-        const next = at < 0 ? uids[step > 0 ? 0 : uids.length - 1] : uids[at + step];
+        const next = stepFrom(state, tasks, now, state.selected, step, { enter: true });
         if (next === undefined) return;
         event.preventDefault();
         // Drawn first: a lane draws a card past its cap, or opens its fold, only for the selection.
@@ -127,5 +140,5 @@ export function useKeys({ state, dispatch, tasks, now }) {
       window.removeEventListener("keydown", mark, true);
       document.removeEventListener("keydown", pressed);
     };
-  });
+  }, []);
 }

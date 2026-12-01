@@ -36,6 +36,7 @@ import {
   setView,
   snapshot,
 } from "./state/store.js";
+import { MINUTE } from "./state/time.js";
 import { decode, encode } from "./state/url.js";
 
 const VIEWS = { board: BoardView, list: ListView, graph: GraphView };
@@ -49,8 +50,6 @@ const TESTED = BOOT_PARAMS.has("test");
 const FIXED_NOW = (TESTED && Number(BOOT_PARAMS.get("now"))) || 0;
 // The mark on the history entry a drawer's opening added: closing that drawer steps back over it.
 const OPENED = "avDrawerOpened";
-// How often the time the filters read moves on.
-const MINUTE = 60_000;
 /** Exponential backoff delays (ms) for retrying a failed board.json read; stops once exhausted. */
 export const RETRY_WAITS = [2_000, 4_000, 8_000, 16_000, 32_000];
 

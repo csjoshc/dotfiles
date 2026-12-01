@@ -40,18 +40,20 @@ function keysHeard() {
 }
 
 describe("the help, opened from the shell's header", () => {
-  it("draws nothing of its own, says the page has help, and takes the header's press", () => {
+  it("draws nothing of its own, cancels av:help while mounted, and stops after unmount", () => {
     const { container, dialog, unmount } = drawn();
 
     expect(container.textContent).toBe("");
     expect(dialog.open).toBe(false);
-    expect(document.documentElement.dataset.avHelp).toBe("riddle");
     const asked = new CustomEvent("av:help", { cancelable: true });
     act(() => document.dispatchEvent(asked));
     expect(asked.defaultPrevented).toBe(true);
+    expect(dialog.open).toBe(true);
 
     unmount();
-    expect(document.documentElement.dataset.avHelp).toBeUndefined();
+    const after = new CustomEvent("av:help", { cancelable: true });
+    act(() => document.dispatchEvent(after));
+    expect(after.defaultPrevented).toBe(false);
   });
 
   it("opens the shell's dialog under its own title, a short list for each section and a table of keys", async () => {

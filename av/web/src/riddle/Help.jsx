@@ -1,10 +1,10 @@
 // The help of a riddle note's page, in the one help modal of every page (components/HelpOverlay.jsx):
 // the root says the page has help of its own, and the header's help button, heard as `av:help`, opens
 // it. Each section of the help is a short list, one sentence an item, and the keys are a table.
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useState } from "react";
 
 import * as words from "../../../client/riddle/words.js";
-import { HelpModal, KeyTable } from "../components/HelpOverlay.jsx";
+import { HelpModal, KeyTable, usePageHelp } from "../components/HelpOverlay.jsx";
 
 const TITLE = "How to use this page";
 // The section the key table stands in for: its sentences name the same keys.
@@ -25,20 +25,7 @@ const sentences = (text) => text.split(/(?<=\.)\s+(?=[A-Z“"])/);
 export function Help() {
   const [open, setOpen] = useState(false);
   const closed = useCallback(() => setOpen(false), []);
-
-  useEffect(() => {
-    const root = document.documentElement;
-    root.dataset.avHelp = "riddle";
-    const asked = (event) => {
-      event.preventDefault();
-      setOpen(true);
-    };
-    document.addEventListener("av:help", asked);
-    return () => {
-      document.removeEventListener("av:help", asked);
-      delete root.dataset.avHelp;
-    };
-  }, []);
+  usePageHelp(() => setOpen(true));
 
   // The open dialog has the keyboard: a key pressed in it, Esc too, is no shortcut of the page's.
   return (

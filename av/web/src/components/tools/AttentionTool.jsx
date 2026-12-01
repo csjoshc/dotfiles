@@ -2,7 +2,6 @@
 // findings — an unreadable tracker counting as one — opening the attention panel on a press. A
 // count of 0 is nothing to show: the tool is not drawn at all. While a finding needs the owner now,
 // the tool shows how many do, marked; while none does, it shows every finding unmarked.
-import { useEffect } from "react";
 import { attentionCount, urgentCount } from "../../state/selectors.js";
 import { openDialog } from "../../state/store.js";
 import { Tool } from "../Tool.jsx";
@@ -16,12 +15,6 @@ const ICON = "M8 2.5l6 10.5H2zM8 6.5v3M8 11.2v.3";
 export function AttentionTool({ state, dispatch }) {
   const count = attentionCount(state);
   const open = state.dialog?.name === "attention";
-  // Tool takes no extra attributes, so the button's expanded state is set on it directly: it is
-  // the panel's control, and "false" must be told while the panel is closed, not left unset. No
-  // aria-controls: the panel is not in the page while closed, so the attribute would dangle.
-  useEffect(() => {
-    document.getElementById("header-attention")?.setAttribute("aria-expanded", open ? "true" : "false");
-  });
   if (!count) return null;
   const urgent = urgentCount(state);
   const rest = count - urgent;
@@ -34,6 +27,8 @@ export function AttentionTool({ state, dispatch }) {
       tip={said + TIP}
       count={count}
       urgent={urgent}
+      // No aria-controls: the panel is not in the page while closed, so the attribute would dangle.
+      expanded={open}
       onPress={() => dispatch(openDialog("attention"))}
     />
   );

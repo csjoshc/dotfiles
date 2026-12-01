@@ -36,8 +36,8 @@ export const sendReply = (task, text, options) => api.post("/reply", { task, tex
  * What the server reads before a Start of `task`: `{plan}`, each harness with why it cannot start
  * here, the one chosen first and the folders to trust, or `{said}` when the server refuses.
  */
-export async function startPlan(task) {
-  const answer = await api.post("/start-plan", { task });
+export async function startPlan(task, options) {
+  const answer = await api.post("/start-plan", { task }, options);
   const plan = startPlanOf(task.id, answer);
   return plan ? { plan } : { said: answer?.said || "The server gave no plan for a start" };
 }

@@ -10,6 +10,7 @@ import { useCallback, useEffect, useLayoutEffect, useRef } from "react";
 import { keep } from "../../../client/riddle/drafts.js";
 import * as turn from "../../../client/riddle/turn.js";
 import * as words from "../../../client/riddle/words.js";
+import { typing } from "../components/focus.js";
 import { FIELD, showPassage, usePage, useRiddle } from "./page.jsx";
 
 // av's words for the bar's own controls, which words.js does not hold.
@@ -166,8 +167,7 @@ export function Bar() {
   useEffect(() => {
     const slash = (event) => {
       if (event.key !== "/" || event.defaultPrevented || event.ctrlKey || event.metaKey || event.altKey) return;
-      const at = event.target;
-      if (at.closest?.("input, textarea, select") || at.isContentEditable) return;
+      if (typing(event.target)) return;
       // Prevented, or the key would be typed into the field it just reached.
       event.preventDefault();
       // Where the keyboard was, so Esc in the field can give it back.

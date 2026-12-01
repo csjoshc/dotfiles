@@ -14,6 +14,7 @@ import { TableVirtuoso } from "react-virtuoso";
 import { shortId } from "../state/names.js";
 import { arranged, LIST_SORT, LIST_SORTS, order } from "../state/selectors.js";
 import { openDrawer, select, setListSort } from "../state/store.js";
+import { DAY, HOUR, MINUTE, stamp } from "../state/time.js";
 import "./ListView.css";
 
 // The header row's cells, in the columns' order: each one's name and the sort it presses
@@ -28,12 +29,6 @@ const HEADS = [
   { name: "Last activity", by: "activity" },
 ];
 
-const MINUTE = 60_000;
-const HOUR = 60 * MINUTE;
-const DAY = 24 * HOUR;
-
-// `2026-11-20T19:04:55Z` reads `2026-11-20 19:04`; the cell keeps it as the stamp's tooltip.
-const stamp = (value) => String(value).replace("T", " ").slice(0, 16);
 const ago = (value, now) => {
   const ms = now - Date.parse(value || "");
   if (!Number.isFinite(ms) || ms < MINUTE) return "just now";

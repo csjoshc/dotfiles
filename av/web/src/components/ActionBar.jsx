@@ -4,37 +4,17 @@
 // line of its own at the bar's right end. Allow and Deny answer a request, so the permission card
 // draws them, with the same button.
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
-import { Tooltip } from "@base-ui/react/tooltip";
 import { startBody } from "../confirm.js";
-import { STARTS, runAction, startPlan, startable } from "../actions.js";
+import { STARTS, runAction, startable } from "../actions.js";
+import { useFlash } from "./Copy.jsx";
+import { useFocusKept } from "./focus.js";
+import { ACTION_ICONS, ACTION_OTHER } from "./icons.js";
+import { Tip, TipProvider } from "./Tool.jsx";
+import { useStartPlan } from "./useStartPlan.js";
 import "./ActionBar.css";
-
-// Each verb's line drawing on a 16 by 16 grid, as the header's tools are drawn.
-const DRAWINGS = {
-  allow: "M3.5 8.5l3 3 6-7",
-  cancel: "M8 2.5a5.5 5.5 0 1 0 0 11 5.5 5.5 0 0 0 0-11zM6 6l4 4M10 6l-4 4",
-  deny: "M4.5 4.5l7 7M11.5 4.5l-7 7",
-  diff: "M8 3v5M5.5 5.5h5M5.5 12h5",
-  merge: "M5 5.5v5M5 5.5a1.5 1.5 0 1 0 0-3 1.5 1.5 0 0 0 0 3zM5 13.5a1.5 1.5 0 1 0 0-3 1.5 1.5 0 0 0 0 3zM11 9a1.5 1.5 0 1 0 0-3 1.5 1.5 0 0 0 0 3zM5 5.5c0 2 1.5 2 4.5 2",
-  release: "M4 7.5h8v6H4zM6 7.5V5a2 2 0 0 1 3.9-.7",
-  reopen: "M5.5 4.5l-3 3 3 3M2.5 7.5h7a3 3 0 0 1 0 6h-2",
-  reply: "M6.5 4.5l-3.5 3 3.5 3M3 7.5h6a4 4 0 0 1 4 4v1",
-  resume: "M5.5 3.5v9l7-4.5z",
-  start: "M5.5 3.5v9l7-4.5z",
-  stop: "M4.5 4.5h7v7h-7z",
-  // Copy attach command: a clipboard.
-  terminal: "M6 3.5H4v10h8v-10h-2M6 2.5h4v2H6z",
-  trust_start: "M5.5 3.5v9l7-4.5z",
-  try_again: "M12.5 8a4.5 4.5 0 1 1-1.3-3.2M12.5 3v2.5H10",
-};
-// A verb with no drawing of its own: one a later plan adds.
-const OTHER = "M3.5 8h9M9 4.5L12.5 8 9 11.5";
-export const CROSS = DRAWINGS.deny;
 
 // The permission card's two.
 export const ANSWERS = ["allow", "deny"];
-// How long "Copied" stays in the place of the label.
-const COPIED = 1600;
 // How long the focus rests on a button before its tip opens: a tip that opened at once would cover
 // the part under the bar at each Tab that passes through it.
 const DWELL = 700;
@@ -78,65 +58,48 @@ export function Action({ task, action, label = action.label, says = action.tip, 
   return (
     // Not a popup to point at: the tip closes when the pointer leaves its button, and a press on a
     // place it is drawn over goes to what is under it.
-    <Tooltip.Root open={open} onOpenChange={change} disableHoverablePopup>
-      <Tooltip.Trigger ref={own} render={<span className="action" />}>
-        <button
-          ref={watch}
-          type="button"
-          id={id}
-          className="av-button action-button"
-          data-variant={filled ? "primary" : undefined}
-          aria-busy={busy || undefined}
-          // Not the disabled attribute: a disabled button takes no focus, and its reason is where
-          // the keyboard and a screen reader find it.
-          aria-disabled={reason ? true : undefined}
-          aria-description={tip}
-          onClick={() => {
-            if (!reason && !busy) press();
-          }}
-          // Esc closes an open tip where it is: the drawer, which hears an Esc on the page, stays.
-          onKeyDown={(event) => {
-            if (event.key !== "Escape" || !open) return;
-            event.stopPropagation();
-            change(false);
-          }}
-        >
-          <svg className="action-icon" viewBox="0 0 16 16" aria-hidden="true">
-            <path d={DRAWINGS[action.verb] ?? OTHER} />
-          </svg>
-          <span className="action-label">{label}</span>
-          {busy && <span className="action-busy">running…</span>}
-        </button>
-      </Tooltip.Trigger>
-      <Tooltip.Portal>
-        <Tooltip.Positioner anchor={group} side="bottom" align="start" alignOffset={along} sideOffset={6} collisionPadding={8}>
-          <Tooltip.Popup className="action-tip" id={`${id}-tip`}>
-            {tip}
-          </Tooltip.Popup>
-        </Tooltip.Positioner>
-      </Tooltip.Portal>
-    </Tooltip.Root>
-  );
-}
-
-/**
- * Keeps the focus off the page when a focused control leaves it: the answer is the ref of each
- * control, and the element `root` refers to takes the focus after the draw that removed one.
- * Never the next button: a second Enter would press an action the owner did not read.
- */
-export function useFocusKept(root) {
-  const lost = useRef(false);
-  useLayoutEffect(() => {
-    if (!lost.current) return;
-    lost.current = false;
-    if (document.activeElement === document.body) root.current?.focus();
-  });
-  // React detaches a ref before it takes the element off the page, while it still holds the focus.
-  return useCallback(
-    (element) => () => {
-      if (document.activeElement === element) lost.current = true;
-    },
-    [],
+    <Tip
+      tip={tip}
+      open={open}
+      onOpenChange={change}
+      disableHoverablePopup
+      triggerRef={own}
+      render={<span className="action" />}
+      anchor={group}
+      side="bottom"
+      align="start"
+      alignOffset={along}
+      popupClassName="action-tip"
+      popupId={`${id}-tip`}
+    >
+      <button
+        ref={watch}
+        type="button"
+        id={id}
+        className="av-button action-button"
+        data-variant={filled ? "primary" : undefined}
+        aria-busy={busy || undefined}
+        // Not the disabled attribute: a disabled button takes no focus, and its reason is where
+        // the keyboard and a screen reader find it.
+        aria-disabled={reason ? true : undefined}
+        aria-description={tip}
+        onClick={() => {
+          if (!reason && !busy) press();
+        }}
+        // Esc closes an open tip where it is: the drawer, which hears an Esc on the page, stays.
+        onKeyDown={(event) => {
+          if (event.key !== "Escape" || !open) return;
+          event.stopPropagation();
+          change(false);
+        }}
+      >
+        <svg className="action-icon" viewBox="0 0 16 16" aria-hidden="true">
+          <path d={ACTION_ICONS[action.verb] ?? ACTION_OTHER} />
+        </svg>
+        <span className="action-label">{label}</span>
+        {busy && <span className="action-busy">running…</span>}
+      </button>
+    </Tip>
   );
 }
 
@@ -173,26 +136,17 @@ export function ActionBar({ state, task }) {
   const root = useRef(null);
   const line = useNoneAlone();
   const watch = useFocusKept(root);
-  const [plan, setPlan] = useState(null); // what the server read for a Start of this task
   const [picked, setPicked] = useState(""); // the harness chosen in the select
-  const [copied, setCopied] = useState(false);
+  const { on: copied, flash: flashCopied } = useFlash();
   const running = state.pending[task.uid] ?? [];
   const actions = task.actions.filter(({ verb }) => !ANSWERS.includes(verb));
   const starting = actions.find(({ verb }) => STARTS.includes(verb))?.verb ?? "";
 
   // The plan is read when the drawer shows a task that can start, and again when what a start
   // would be changes; a press made before it answered reads it itself.
+  const plan = useStartPlan(task, Boolean(starting), starting);
   useEffect(() => {
-    setPlan(null);
     setPicked("");
-    if (!starting) return undefined;
-    let current = true;
-    startPlan(task).then((read) => {
-      if (current && read.plan) setPlan(read.plan);
-    });
-    return () => {
-      current = false;
-    };
   }, [task.uid, task.harness, starting]);
 
   if (!actions.length) return null;
@@ -207,9 +161,7 @@ export function ActionBar({ state, task }) {
   const press = (verb) => {
     const extra = STARTS.includes(verb) && plan ? { harness, plan } : undefined;
     runAction(task, verb, extra).then((answer) => {
-      if (!answer?.copied) return;
-      setCopied(true);
-      setTimeout(() => setCopied(false), COPIED);
+      if (answer?.copied) flashCopied();
     });
   };
   // Read out by a screen reader: the words the buttons show, which a change of a button is not.
@@ -260,7 +212,7 @@ export function ActionBar({ state, task }) {
   const undoes = actions.filter(({ verb }) => UNDOES.includes(verb));
 
   return (
-    <Tooltip.Provider>
+    <TipProvider>
       <div className="action-bar" ref={root} tabIndex={-1} role="group" aria-label="Actions">
         {moves.length > 0 && (
           <div className="action-line" ref={line}>
@@ -278,6 +230,6 @@ export function ActionBar({ state, task }) {
           {said}
         </span>
       </div>
-    </Tooltip.Provider>
+    </TipProvider>
   );
 }

@@ -7,9 +7,9 @@
 // no reply the part is one line that says so; a box that holds a draft, or the focus, when the
 // task stops offering one stays, off, and says so in words tied to the field.
 import { useCallback, useEffect, useId, useRef, useSyncExternalStore } from "react";
-import { Tooltip } from "@base-ui/react/tooltip";
 import { sendReply } from "../actions.js";
 import { textCap } from "../rules.js";
+import { Tip } from "./Tool.jsx";
 import "./ActivityFeed.css";
 
 // A reply belongs to its task for the life of the page, including while its drawer is closed.
@@ -221,15 +221,11 @@ export function ReplyBox({ state, task }) {
   // the tip change: a task whose state offers no reply shows the part off, the why note tied to the
   // field says it in words, and the tip repeats them where the owner points.
   return (
-    <Tooltip.Root>
-      <Tooltip.Trigger render={<div className={offered ? "reply-box" : "reply-box reply-off-area"} />}>{form}</Tooltip.Trigger>
-      {!offered && (
-        <Tooltip.Portal>
-          <Tooltip.Positioner sideOffset={6}>
-            <Tooltip.Popup className="tool-tip">{none}</Tooltip.Popup>
-          </Tooltip.Positioner>
-        </Tooltip.Portal>
-      )}
-    </Tooltip.Root>
+    <Tip
+      tip={offered ? "" : none}
+      render={<div className={offered ? "reply-box" : "reply-box reply-off-area"} />}
+    >
+      {form}
+    </Tip>
   );
 }

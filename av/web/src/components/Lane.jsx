@@ -7,11 +7,11 @@
 // A column with no card to draw in any lane is a slim rail, its name on its side; in a lane a column
 // draws its first CAP cards, then a "Show N more".
 import { useId, useLayoutEffect, useRef, useState } from "react";
-import { Tooltip } from "@base-ui/react/tooltip";
 import { Virtuoso } from "react-virtuoso";
 import { NONE } from "../state/selectors.js";
 import { openDrawer } from "../state/store.js";
 import { Card } from "./Card.jsx";
+import { Tip } from "./Tool.jsx";
 
 // The column element ids, one per column key, in column order.
 export const COL_ID = {
@@ -71,29 +71,18 @@ function useScroller(ref, fallback) {
 // screen reader.
 function ColumnHead({ colKey, colId, count, rail }) {
   return (
-    <Tooltip.Root>
-      <Tooltip.Trigger
-        render={
-          <div
-            className={`col-head${rail ? " rail" : ""}`}
-            id={`${colId}-head`}
-            data-col={colKey}
-            aria-description={TIPS[colKey]}
-          />
-        }
-      >
-        <span className="col-bar" aria-hidden="true" />
-        <span className="col-name">{NAMES[colKey]}</span>
-        <span className="col-count">{count}</span>
-      </Tooltip.Trigger>
-      <Tooltip.Portal>
-        <Tooltip.Positioner side="bottom" align="start" sideOffset={6} collisionPadding={8}>
-          <Tooltip.Popup className="col-tip" id={`${colId}-tip`}>
-            {TIPS[colKey]}
-          </Tooltip.Popup>
-        </Tooltip.Positioner>
-      </Tooltip.Portal>
-    </Tooltip.Root>
+    <Tip
+      tip={TIPS[colKey]}
+      side="bottom"
+      align="start"
+      popupClassName="col-tip"
+      popupId={`${colId}-tip`}
+      render={<div className={`col-head${rail ? " rail" : ""}`} id={`${colId}-head`} data-col={colKey} />}
+    >
+      <span className="col-bar" aria-hidden="true" />
+      <span className="col-name">{NAMES[colKey]}</span>
+      <span className="col-count">{count}</span>
+    </Tip>
   );
 }
 
