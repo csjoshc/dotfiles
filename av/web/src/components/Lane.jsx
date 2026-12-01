@@ -98,11 +98,11 @@ function Column({ col: key, shown, older, laneTasks, dispatch, chain, linked, se
   });
   // Done's one caption, which agrees with its count: how many the fold hides and the press that
   // shows them, or, unfolded, how many are older than the column keeps and the press that folds it.
-  // An empty Done keeps the press alone, so it can be unfolded before a task lands there.
+  // A Done with nothing hidden shows no caption: a bare press would unfold nothing.
   // One paragraph in both, at the column's top, so the button a press was on keeps the focus and
   // stays in reach of a long unfolded column.
   const hides = count - list.length;
-  const caption = key === "done" && (
+  const caption = key === "done" && (unfolded || hides > 0) && (
     <p className="fold-note">
       {unfolded ? (hidden > 0 ? `${hidden} older in the List — ` : "") : hides > 0 ? `${hides} done · hidden — ` : ""}
       <button

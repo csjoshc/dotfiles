@@ -214,8 +214,8 @@ def test_an_empty_board_says_what_a_task_is(board_at):
     wait_for(lambda: _in_page(page, "board-welcome"), "the welcome")
     said = _js(page, "document.getElementById('board-welcome').textContent")
     assert said == "Tasks you start here run a coding agent in its own worktree. Add one to begin.", said
-    # An empty Done says no count it does not hold, and keeps its press for a task to land under.
-    assert _js(page, "document.querySelector('#col-done .fold-note').textContent") == "Show done"
+    # An empty Done shows no caption: a bare Show done would unfold nothing.
+    assert _js(page, "document.querySelectorAll('#col-done .fold-note').length") == 0
 
 
 def test_a_refusal_toast_is_one_short_line_in_the_errors_colours(board_at, seeded):
