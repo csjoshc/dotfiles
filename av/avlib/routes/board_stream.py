@@ -32,7 +32,14 @@ _LAST: dict[str, dict[str, Any]] = {}
 # one hears costs no collect at the time, and each is collected once for the next connection's
 # snapshot.
 _STALE: set[str] = set()
+# Repo keys currently being collected by `_fill`: a concurrent `open_stream` waits on the event
+# instead of reading a stale `_LAST` snapshot while the first connection's collect is in flight.
+_FILLING: dict[str, threading.Event] = {}
+# Queues currently inside `open_stream` before their opening snapshot is put: a stale fill's diff
+# events go to already-open subscribers only, never ahead of an opening stream's snapshot.
+_OPENING: set[queue.Queue] = set()
 _LOCK = threading.Lock()
+_FILL_WAIT = 20.0
 
 
 def looked(project: Path, data: dict, changed: Callable[[Path], None]) -> None:
@@ -92,52 +99,124 @@ def open_stream(q: queue.Queue) -> None:
     _LOCK, so a look's events published under it reach `q` after the snapshot, never before it to be
     undone by it. A full `q` raises queue.Full."""
     found = board.registered()
-    _fill(found)
     with _LOCK:
-        if set(found.values()) <= set(_LAST):
-            tasks = [view for key in found.values() for view in _LAST[key]["tasks"].values()]
-            snap = {
-                "version": 1,
-                "repos": [_LAST[key]["repo"] for key in found.values()],
-                "tasks": tasks,
-                "epics": views.epics(tasks),
-                "rules": views.rules(),
-            }
-        else:
-            # The lock is held across this collect on purpose: it keeps the snapshot ahead of a look's
-            # diffs, and it runs only when a repo's collect just failed.
-            snap = {**views.snapshot(joined.gather()), "rules": views.rules()}
-        q.put_nowait(("snapshot", snap))
+        _OPENING.add(q)
+    try:
+        _fill(found)
+        with _LOCK:
+            if set(found.values()) <= set(_LAST):
+                tasks = [view for key in found.values() for view in _LAST[key]["tasks"].values()]
+                snap = {
+                    "version": 1,
+                    "repos": [_LAST[key]["repo"] for key in found.values()],
+                    "tasks": tasks,
+                    "epics": views.epics(tasks),
+                    "rules": views.rules(),
+                }
+            else:
+                # The lock is held across this collect on purpose: it keeps the snapshot ahead of a look's
+                # diffs, and it runs only when a repo's collect just failed.
+                snap = {**views.snapshot(joined.gather()), "rules": views.rules()}
+            q.put_nowait(("snapshot", snap))
+            _OPENING.discard(q)
+    finally:
+        with _LOCK:
+            _OPENING.discard(q)
 
 
 def _fill(found: dict[Path, str]) -> None:
     """Drop what repos no longer registered left in _LAST and _STALE, then collect once — through
     joined's kept snapshot texts — each repo the kept views do not cover: one never told of, or
-    one whose snapshot.txt moved while the page had no subscriber (`_STALE`). The collected views are
-    kept without publishing: the events the diff would name are in the snapshot itself. A tracker
-    that gives no answer keeps the views as they were, and `open_stream` answers for it by `gather`."""
-    names = joined.names(found)
+    one whose snapshot.txt moved while the page had no subscriber (`_STALE`). Concurrent callers
+    wait on any in-flight collect (`_FILLING`) before `open_stream` reads `_LAST`, so a second
+    stream never reads a stale snapshot while the first is still collecting. A stale refresh's
+    diff events also go to subscribers that already hold a snapshot, never to a stream still in
+    `open_stream`. A tracker that gives no answer keeps the views as they were, and `open_stream`
+    answers for it by `gather`."""
+    needed, claimed, waiting = _claim_fills(found, joined.names(found))
+    try:
+        for (project, key, name, was), (_, ev) in zip(needed, claimed, strict=True):
+            _collect_one(project, key, name, was, ev)
+    finally:
+        _release_fills(claimed)
+    for ev in waiting:
+        ev.wait(_FILL_WAIT)
+
+
+def _claim_fills(
+    found: dict[Path, str], names: dict[Path, str]
+) -> tuple[list[tuple[Path, str, str, dict[str, Any] | None]], list[tuple[str, threading.Event]], list[threading.Event]]:
+    """Prune gone repos, record in-flight events for repos this call will collect, and return
+    `(needed, claimed, waiting)` under `_LOCK`."""
+    claimed: list[tuple[str, threading.Event]] = []
     with _LOCK:
-        for gone in set(_LAST) - set(found.values()):
+        keys = set(found.values())
+        for gone in set(_LAST) - keys:
             _LAST.pop(gone)
-        _STALE.intersection_update(found.values())
+        _STALE.intersection_update(keys)
+        waiting = [ev for k, ev in _FILLING.items() if k in keys]
         needed = [
             (project, key, names[project], _LAST.get(key))
             for project, key in found.items()
-            if key not in _LAST or key in _STALE
+            if (key not in _LAST or key in _STALE) and key not in _FILLING
         ]
-        _STALE.difference_update(key for _, key, _, _ in needed)
-    for project, key, name, was in needed:
-        try:
-            got = joined.collected(project)
-        except Exception as e:  # whatever it is, the next connection tries this repo again
-            print(f"av: the board of {project} was not collected: {e!r}", flush=True)
-            got = None
-        with _LOCK:
-            if got is None:
+        for _, key, _, _ in needed:
+            _STALE.discard(key)
+            ev = threading.Event()
+            _FILLING[key] = ev
+            claimed.append((key, ev))
+    return needed, claimed, waiting
+
+
+def _collect_one(project: Path, key: str, name: str, was: dict[str, Any] | None, ev: threading.Event) -> None:
+    """Collect one repo outside `_LOCK`, apply its snapshot under `_LOCK`, and signal `ev`."""
+    try:
+        got = joined.collected(project)
+    except Exception as e:  # whatever it is, the next connection tries this repo again
+        print(f"av: the board of {project} was not collected: {e!r}", flush=True)
+        got = None
+    with _LOCK:
+        if got is None:
+            _STALE.add(key)
+        elif _LAST.get(key) is was:  # else a look or a watch kept newer views while this one collected
+            events = _keep(key, name, got[1])
+            if was is not None and events:
+                _publish_open(events)
+        if _FILLING.get(key) is ev:
+            _FILLING.pop(key, None)
+    ev.set()
+
+
+def _release_fills(claimed: list[tuple[str, threading.Event]]) -> None:
+    """Release any claimed `_FILLING` entries aborted before `_collect_one` finished, re-marking
+    them stale and waking any waiting streams."""
+    leftover: list[threading.Event] = []
+    with _LOCK:
+        for key, ev in claimed:
+            if _FILLING.get(key) is ev:
+                _FILLING.pop(key, None)
                 _STALE.add(key)
-            elif _LAST.get(key) is was:  # else a look or a watch kept newer views while this one collected
-                _keep(key, name, got[1])
+                leftover.append(ev)
+    for ev in leftover:
+        ev.set()
+
+
+def _publish_open(events: list[tuple[str, dict]]) -> None:
+    """Deliver diff `events` from a stale refresh to subscribers that already hold a snapshot,
+    skipping queues still in `open_stream` whose snapshot will carry the new views itself.
+    The caller holds _LOCK."""
+    signed = _signed()
+    if not signed:
+        return
+    with deliver.LOCK:
+        subs = [sub for sub in deliver.SUBSCRIBERS.get(signed, []) if sub not in _OPENING]
+    for sub in subs:
+        for event, payload in events:
+            try:
+                sub.put_nowait((event, payload))
+            except queue.Full:
+                deliver.unsubscribe(signed, sub)
+                break
 
 
 def _repo(project: Path) -> tuple[str, str] | None:

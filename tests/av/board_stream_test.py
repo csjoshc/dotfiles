@@ -8,7 +8,7 @@ import pytest
 from avlib import board, deliver
 from avlib.board import joined
 from avlib.routes import board_repos, board_stream, shell
-from board_support import _issue, _opened, _shape
+from board_support import _issue, _opened, _shape, _started, _url
 
 pytestmark = pytest.mark.pure
 
@@ -21,6 +21,9 @@ def published(tmp_path, monkeypatch):
     monkeypatch.setattr(board, "registered", lambda: dict(repos))
     monkeypatch.setattr(board, "hub_page", lambda: "hub")
     monkeypatch.setattr(board_stream, "_LAST", {})
+    monkeypatch.setattr(board_stream, "_STALE", set())
+    monkeypatch.setattr(board_stream, "_FILLING", {})
+    monkeypatch.setattr(board_stream, "_OPENING", set())
     sent: list[tuple[str, dict]] = []
     monkeypatch.setattr(deliver, "publish", lambda signed, event, payload: sent.append((event, payload)))
     return tmp_path, sent
@@ -94,6 +97,8 @@ def opening(tmp_path, monkeypatch):
     monkeypatch.setattr(board_stream, "_signed", lambda: "s")
     monkeypatch.setattr(board_stream, "_LAST", {})
     monkeypatch.setattr(board_stream, "_STALE", set())
+    monkeypatch.setattr(board_stream, "_FILLING", {})
+    monkeypatch.setattr(board_stream, "_OPENING", set())
     monkeypatch.setattr(board_repos, "is_board", lambda subject: True)
     monkeypatch.setattr(deliver, "SUBSCRIBERS", {})
     monkeypatch.setattr(deliver, "thread_snapshot", lambda subject: {})
@@ -153,6 +158,137 @@ def test_a_snapshot_that_raises_leaves_no_subscriber(opening, monkeypatch):
     with pytest.raises(RuntimeError):
         _Page(_Unread())._sse("s", "board")
     assert deliver.SUBSCRIBERS.get("s", []) == []
+
+
+def _task_state(state: str) -> dict:
+    data = _shape([_issue("aa-1", status="in_progress", **_started("task/aa-1"))])
+    data["agents"] = {"aa-1": {"status": "working"}}
+    if state == "in_review":
+        data["pulls"] = {"aa-1": {"number": 30, "state": "open", "url": _url(30), "branch": "task/aa-1"}}
+    return data
+
+
+def test_two_concurrent_streams_after_stale_watch_both_receive_fresh_snapshot(opening, monkeypatch):
+    north = opening
+    # Seed _LAST with the old working state, then mark the repo stale while nobody is subscribed.
+    board_stream.looked(north, _task_state("working"), lambda project: None)
+    board_stream.watched(north)
+
+    collecting, stream2_entered, release = threading.Event(), threading.Event(), threading.Event()
+    calls = 0
+
+    def collected(project):
+        nonlocal calls
+        calls += 1
+        collecting.set()
+        release.wait(5)
+        return "text", _task_state("in_review")
+
+    real_names = joined.names
+    name_calls = 0
+
+    def names(found):
+        nonlocal name_calls
+        name_calls += 1
+        if name_calls == 2:
+            stream2_entered.set()
+        return real_names(found)
+
+    monkeypatch.setattr(joined, "collected", collected)
+    monkeypatch.setattr(joined, "names", names)
+
+    q1 = deliver.subscribe("s")
+    q2 = deliver.subscribe("s")
+    t1 = threading.Thread(target=board_stream.open_stream, args=(q1,))
+    t2 = threading.Thread(target=board_stream.open_stream, args=(q2,))
+    t1.start()
+    assert collecting.wait(5)
+
+    t2.start()
+    assert stream2_entered.wait(5)
+    # Give Stream 2 a window to race past _fill while Stream 1 is still collecting.
+    t2.join(0.05)
+    release.set()
+
+    t1.join(5)
+    t2.join(5)
+    assert not t1.is_alive() and not t2.is_alive()
+    assert calls == 1
+
+    ev1, snap1 = q1.get_nowait()
+    ev2, snap2 = q2.get_nowait()
+    assert ev1 == "snapshot" and ev2 == "snapshot"
+    assert [t["state"] for t in snap1["tasks"]] == ["in_review"]
+    assert [t["state"] for t in snap2["tasks"]] == ["in_review"]
+    assert q1.empty() and q2.empty()
+
+
+def test_a_failed_in_flight_collect_still_unblocks_waiting_stream(opening, monkeypatch):
+    north = opening
+    board_stream.looked(north, _task_state("working"), lambda project: None)
+    board_stream.watched(north)
+
+    collecting, stream2_entered, release = threading.Event(), threading.Event(), threading.Event()
+
+    def collected(project):
+        collecting.set()
+        release.wait(5)
+        raise RuntimeError("tracker down")
+
+    real_names = joined.names
+    name_calls = 0
+
+    def names(found):
+        nonlocal name_calls
+        name_calls += 1
+        if name_calls == 2:
+            stream2_entered.set()
+        return real_names(found)
+
+    monkeypatch.setattr(joined, "collected", collected)
+    monkeypatch.setattr(joined, "names", names)
+
+    q1: queue.Queue = queue.Queue()
+    q2: queue.Queue = queue.Queue()
+    t1 = threading.Thread(target=board_stream.open_stream, args=(q1,))
+    t2 = threading.Thread(target=board_stream.open_stream, args=(q2,))
+    t1.start()
+    assert collecting.wait(5)
+
+    t2.start()
+    assert stream2_entered.wait(5)
+    t2.join(0.05)
+    release.set()
+
+    t1.join(5)
+    t2.join(5)
+    assert not t1.is_alive() and not t2.is_alive()
+    assert q1.get_nowait()[0] == "snapshot"
+    assert q2.get_nowait()[0] == "snapshot"
+    assert "north" in board_stream._STALE
+
+
+def test_stale_fill_publishes_diff_to_already_open_subscriber_only(opening, monkeypatch):
+    north = opening
+    board_stream.looked(north, _task_state("working"), lambda project: None)
+    already_open = deliver.subscribe("s")
+    with board_stream._LOCK:
+        board_stream._STALE.add("north")
+
+    monkeypatch.setattr(joined, "collected", lambda project: ("text", _task_state("in_review")))
+
+    fresh = deliver.subscribe("s")
+    board_stream.open_stream(fresh)
+
+    ev, snap = fresh.get_nowait()
+    assert ev == "snapshot"
+    assert [t["state"] for t in snap["tasks"]] == ["in_review"]
+    assert fresh.empty()
+
+    diff_events = []
+    while not already_open.empty():
+        diff_events.append(already_open.get_nowait())
+    assert any(payload.get("task", {}).get("state") == "in_review" for _, payload in diff_events), diff_events
 
 
 class _Unread:
