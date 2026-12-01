@@ -19,9 +19,9 @@ afterEach(() => {
 
 type Hook = (event: unknown) => Promise<void>
 
-/** Loads a copy of the adapter whose ../../merge-gate.py is `gate`, and returns its hook. */
-async function load(gate: string) {
-  const { module: plugin, root } = await loadAdapter(ADAPTER, "opencode", gate)
+/** Loads a copy of the adapter whose ../../<script> is `gate`, and returns its hook. */
+async function load(gate: string, script = "merge-gate.py") {
+  const { module: plugin, root } = await loadAdapter(ADAPTER, "opencode", gate, script)
   roots.push(root)
   let hook: Hook = async () => {}
   await plugin.setup({
@@ -130,13 +130,26 @@ describe("merge gate", () => {
   })
 })
 
+// File edits go to the worktree guard alone: each tree below holds only worktree-guard.py, so a merge gate start
+// would fail and block.
+describe("worktree guard", () => {
+  test.each(["edit", "patch", "write"])("blocks %s with the guard's reason", async (tool) => {
+    const { hook } = await load(DENY, "worktree-guard.py")
+    await expect(hook({ tool, input: { filePath: "a.ts" } })).rejects.toThrow("BLOCKED")
+  })
+
+  test("allows an edit the guard allows, without the merge gate", async () => {
+    const { hook } = await load(ALLOW, "worktree-guard.py")
+    await expect(hook({ tool: "edit", input: { filePath: "a.ts", oldString: "x", newString: "y" } })).resolves.toBeUndefined()
+  })
+})
+
 describe("prefilter", () => {
   test.each([
     shell("ls -la"),
     shell("rg -n 'TODO' src/"),
     { tool: "bash", input: { command: "cat README.md | head -5" } },
     { tool: "read", input: { filePath: "README.md" } },
-    { tool: "edit", input: { filePath: "a.ts", oldString: "x", newString: "y" } },
     { tool: "github_get_pull_request", input: { pull_number: 1 } },
   ])("skips the gate for an ordinary call: %j", async (event) => {
     const { hook } = await load(DENY)
