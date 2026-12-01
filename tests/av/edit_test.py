@@ -760,6 +760,26 @@ def test_a_writer_during_staging_is_not_overwritten(folder, monkeypatch):
     assert path.read_bytes() == b"one\ntwo changed\n"
 
 
+def test_a_directory_moved_during_a_save_keeps_no_temporary_file(folder, monkeypatch):
+    path = doc(folder, b"one\n")
+    moved = folder.with_name(folder.name + "-moved")
+    original = edit.atomic.staged
+
+    def stage_then_move(target, data, mode=0o600):
+        staged = original(target, data, mode)
+        if target == path:  # the save's own, not a copy's
+            folder.rename(moved)
+        return staged
+
+    monkeypatch.setattr(edit.atomic, "staged", stage_then_move)
+    result = edit.put_block(path, "1", "one", "two", rev(b"one\n"))
+    assert result == {"ok": False, "changed": False, "said": "plan.md is gone from disk"}
+    # The temporary file is removed where it stands now, in the moved directory, not by its old path.
+    assert sorted(entry.name for entry in moved.iterdir()) == ["plan.md"]
+    assert (moved / "plan.md").read_bytes() == b"one\n"
+    moved.rename(folder)  # for the fixture, which gives the directory back its permissions
+
+
 def test_a_save_preserves_extended_attributes(folder):
     setxattr: Any = getattr(os, "setxattr", None)
     getxattr: Any = getattr(os, "getxattr", None)

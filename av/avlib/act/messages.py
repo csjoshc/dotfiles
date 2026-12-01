@@ -3,9 +3,9 @@
 files for a task's agent on the same path.
 
 Two presses carry text the user typed in av's panel, and they alone: a Reply's reaches a call only as a
-request filed on the task's subject (deliver), the path a comment takes; a New task's title and details reach
-`bd create` as the values of its options, each one element of one argv and never read by a shell, after
-`create` checked them against their rules.
+request filed on the task's subject (deliver), the path a comment takes; a New task's title, details and
+parent reach `bd create` as the values of its options, each one element of one argv and never read by a shell,
+after `create` checked them against their rules (a parent only as a whole bead id, `_under`).
 
 - Allow and Deny answer the permission request the task's agent waits on, the one the card showed and
   no newer one, with its once-only options (acp.card); a request no longer open answers nothing.
@@ -13,8 +13,9 @@ request filed on the task's subject (deliver), the path a comment takes; a New t
   prompt (next, during a turn); a task with a run and no agent has its session resumed for it first, so the
   reply is the agent's next message. View changes writes the task's diff, uncommitted changes included, as
   a page beside its subject and bound to the same session, and answers its address.
-- New task creates an open task from a title and details, with the harness the panel picked kept in its
-  metadata (`av_harness`) when it is not the default, so Start preselects it; the task shows Ready.
+- New task creates an open task from a title and details, a child of the parent the page names if any, with
+  the harness the panel picked kept in its metadata (`av_harness`) when it is not the default, so Start
+  preselects it; the task shows Ready.
 
 The `press` argument of `answer` hides the module of that name inside it: `_changed`, which takes none,
 is the one that reads `press.call`. Of the act modules it imports press and lifecycle, the second for the
@@ -108,8 +109,19 @@ def create_plan() -> dict:
     return {"harnesses": harnesses, "default": board.DEFAULT_HARNESS, "caps": {"title": TITLE_CAP, "details": DETAILS_CAP}}
 
 
-def _new_task(title: Any, details: Any, harness: Any) -> list[str]:
-    """The one bd call a New task makes. Raises Refused naming the rule a title, the details or a harness broke."""
+def _under(parent: Any) -> list[str]:
+    """The options that make a new task a child of `parent`, none for None or "". The parent is text from the page:
+    only a whole bead id reaches the argv, so it cannot be a flag or a path. Raises Refused for any other."""
+    if parent in (None, ""):
+        return []
+    if not runs.is_bead(parent):
+        raise Refused("a task's parent is the id of a bead, such as dotfiles-1a4")
+    return ["--parent", parent]
+
+
+def _new_task(title: Any, details: Any, harness: Any, parent: Any = None) -> list[str]:
+    """The one bd call a New task makes. Raises Refused naming the rule a title, the details, a harness or a parent
+    broke."""
     if not isinstance(title, str) or not title.strip():
         raise Refused("a new task needs a title")
     if len(title) > TITLE_CAP:
@@ -125,22 +137,23 @@ def _new_task(title: Any, details: Any, harness: Any) -> list[str]:
         raise Refused("a task's details hold no NUL character")
     if harness not in (None, "") and (not isinstance(harness, str) or harness not in acp.HARNESSES):
         raise Refused(f"{harness!r} is no harness av starts; one of {', '.join(acp.HARNESSES)}")
-    argv = ["bd", "create", "--title", title, "--description", details, "--silent"]
+    argv = ["bd", "create", "--title", title, "--description", details, "--silent", *_under(parent)]
     # A new bead holds no metadata yet, so --metadata, which replaces all of it, loses nothing.
     if harness and harness != board.DEFAULT_HARNESS:
         argv += ["--metadata", json.dumps({runs.HARNESS: harness})]
     return argv
 
 
-def create(project: Path, title: Any, details: Any, harness: Any = None) -> dict:
+def create(project: Path, title: Any, details: Any, harness: Any = None, parent: Any = None) -> dict:
     """Create an open task in the project's tracker from what the user typed in the panel's New task section, and
     answer {done, said, bead}: the new bead's id once bd printed one. `harness` is the one the panel picked; "" or
-    None is the default. The title and the details are each the value of an option of one `bd create` argv, so a
+    None is the default. `parent` is the bead id of the epic the task joins, "" or None for none; whether the
+    tracker holds it and takes a child for it is bd's to answer. The title and the details are each the value of an option of one `bd create` argv, so a
     title that starts with a dash is text; no shell reads them. Raises Refused, having run nothing, for a title
-    that is empty, over its cap or holds a control character, details over their cap, and a harness that is not a
-    row of acp's table. A bd that refuses, is missing or runs out of time, and one that prints no bead id, are an
+    that is empty, over its cap or holds a control character, details over their cap, a harness that is not a
+    row of acp's table, and a parent that is not a bead id. A bd that refuses, is missing or runs out of time, and one that prints no bead id, are an
     answer. The board page is refreshed before the answer, and shows the task Ready."""
-    argv = _new_task(title, details, harness)
+    argv = _new_task(title, details, harness, parent)
     try:
         status, said = ask(project, argv)
     finally:

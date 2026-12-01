@@ -19,7 +19,7 @@ from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
-from avlib import act, board, subjects
+from avlib import act, board, core, subjects
 from avlib.board import refresher
 from avlib.routes import board_repos
 
@@ -46,7 +46,7 @@ def _step(row: str, body: dict[str, Any]) -> dict[str, Any]:
     Cancel is posted by the panel's Confirm alone."""
     project = _board_project(row, body)
     if project is None:
-        raise ValueError("only a board page runs a step")
+        raise core.Refused("only a board page runs a step")
     answer = act.step(project, body.get("verb"), body.get("bead"), body.get("harness"), body.get("folder"), refresher.changed,
                       body.get("request"))
     return {"done": answer.done, "said": answer.said}
@@ -57,7 +57,7 @@ def _plan(row: str, body: dict[str, Any], read: Callable[[Path, Any], dict]) -> 
     Raises ValueError when the page is no board, and when act refuses the bead or the task's state."""
     project = _board_project(row, body)
     if project is None:
-        raise ValueError("only a board page starts or cancels a task")
+        raise core.Refused("only a board page starts or cancels a task")
     return read(project, body.get("bead"))
 
 
@@ -65,7 +65,7 @@ def _merging(row: str, body: dict[str, Any]) -> Path:
     """The project of the board whose shell asks about a merge. Raises ValueError for any other page."""
     project = _board_project(row, body)
     if project is None:
-        raise ValueError("only a board page merges a pull request")
+        raise core.Refused("only a board page merges a pull request")
     return project
 
 
@@ -100,7 +100,7 @@ def _reply(row: str, body: dict[str, Any]) -> dict[str, Any]:
     and when act refuses."""
     project = _board_project(row, body)
     if project is None:
-        raise ValueError("only a board page replies to a task's agent")
+        raise core.Refused("only a board page replies to a task's agent")
     return act.reply(project, body.get("bead"), body.get("text"), refresher.changed)
 
 
@@ -109,7 +109,7 @@ def _changes(row: str, body: dict[str, Any]) -> dict[str, Any]:
     Raises ValueError when the page is no board, and when act refuses the bead or the task's state."""
     project = _board_project(row, body)
     if project is None:
-        raise ValueError("only a board page shows a task's changes")
+        raise core.Refused("only a board page shows a task's changes")
     return act.view_changes(project, body.get("bead"))
 
 
@@ -117,16 +117,16 @@ def _creating(row: str, body: dict[str, Any]) -> Path:
     """The project of the board whose shell creates a task. Raises ValueError for any other page."""
     project = _board_project(row, body)
     if project is None:
-        raise ValueError("only a board page creates a task")
+        raise core.Refused("only a board page creates a task")
     return project
 
 
 def _create(row: str, body: dict[str, Any]) -> dict[str, Any]:
     """Have act create a task from what a board panel's New task section posted: the one post besides a Reply that
-    carries page text to a call. Only the title, the details and the harness are read; act checks each against
-    its rules and hands them to bd as option values. Raises ValueError when the page is no board, and when act
-    refuses."""
-    return act.create(_creating(row, body), body.get("title"), body.get("details"), body.get("harness"))
+    carries page text to a call. Only the title, the details, the harness and the parent (the epic of the lane it
+    was added in) are read; act checks each against its rules and hands them to bd as option values. Raises
+    ValueError when the page is no board, and when act refuses."""
+    return act.create(_creating(row, body), body.get("title"), body.get("details"), body.get("harness"), body.get("parent"))
 
 
 def _create_plan(row: str, body: dict[str, Any]) -> dict[str, Any]:

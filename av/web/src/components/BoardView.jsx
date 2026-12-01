@@ -1,5 +1,5 @@
 // The Board view: five state columns of the tasks the filter leaves, split into epic lanes when the
-// grouping asks, with the loose lane last and always drawn, a quick-add at the top of its To do, a
+// grouping asks, with the loose lane last and always drawn, a quick-add at the top of each lane's To do, a
 // selection bar while a task is selected, and a no-match line when the filter leaves nothing.
 import { useLayoutEffect, useMemo, useRef, useState } from "react";
 import * as api from "../api.js";
@@ -13,18 +13,17 @@ const EMPTY_CHAIN = { needs: new Set(), dependents: new Set() };
 // stand on an empty board too.
 const LOOSE = { key: NONE, title: "No epic", done: 0, total: 0, fraction: 0, tasks: [] };
 
-function QuickAdd({ repos, filter }) {
+// A one-line create at the top of a lane's To do: `repo` is the repo the create posts to, `parent` the
+// bead id of the epic the task joins ("" for none), and `id` the prefix of its element ids.
+function QuickAdd({ id, repo, parent, label }) {
   const [text, setText] = useState("");
   const [error, setError] = useState("");
   const sending = useRef(false);
-  // The repo filter's repo, else the board's first: the repo the create posts to.
-  const repo = filter || repos[0]?.key || "";
-  const name = repos.find((each) => each.key === repo)?.name ?? repo;
   const submit = async () => {
     const title = text.trim();
     if (!title || sending.current) return;
     sending.current = true;
-    const answer = await api.post("/create", { repo, title });
+    const answer = await api.post("/create", { repo, title, parent });
     sending.current = false;
     if (answer.done) {
       setText("");
@@ -36,11 +35,11 @@ function QuickAdd({ repos, filter }) {
   return (
     <div className="quick-add">
       <input
-        id="col-todo-quickadd-input"
+        id={`${id}-input`}
         type="text"
         value={text}
-        placeholder={`Add a task to ${name}`}
-        aria-label={`Add a task to ${name}`}
+        placeholder={label}
+        aria-label={label}
         onChange={(event) => setText(event.target.value)}
         onKeyDown={(event) => {
           if (event.key === "Enter" && !event.nativeEvent.isComposing) {
@@ -50,7 +49,7 @@ function QuickAdd({ repos, filter }) {
         }}
       />
       {error && (
-        <p id="col-todo-quickadd-error" role="alert">
+        <p id={`${id}-error`} className="quick-add-error" role="alert">
           {error}
         </p>
       )}
@@ -106,6 +105,23 @@ export function BoardView({ state, dispatch, tasks, now }) {
         const epicUid = entry ? (entry.uids[at >= 0 ? at : 0] ?? null) : null;
         // The lane's ids come from the epic's own bead: the first of its uids, whatever the filter.
         const epicShort = entry ? taskOf(state, entry.uids[0])?.short : undefined;
+        // The loose lane's (and the flat board's) quick-add posts to the repo filter's repo, else the
+        // board's first. An epic lane's posts to the repo of the bead the head opens, under that bead:
+        // its uid is `<repo>/<bead id>`. An epic lane the store holds no entry of yet has none.
+        const loose = lane.key === "" || lane.key === NONE;
+        const repo = entry ? entry.repos[at >= 0 ? at : 0] : filters.repo || repos[0]?.key || "";
+        const name = repoNames.get(repo) ?? repo;
+        const quickAdd = (slug) =>
+          loose ? (
+            <QuickAdd id="col-todo-quickadd" repo={repo} parent="" label={`Add a task to ${name}`} />
+          ) : epicUid ? (
+            <QuickAdd
+              id={`lane-${slug}-quickadd`}
+              repo={repo}
+              parent={epicUid.slice(repo.length + 1)}
+              label={`Add a task to ${lane.title} in ${name}`}
+            />
+          ) : null;
         return (
           <Lane
             key={lane.key || "flat"}
@@ -122,9 +138,7 @@ export function BoardView({ state, dispatch, tasks, now }) {
             linked={linked}
             selected={selected}
             scrollParent={scrollParent}
-            quickAdd={
-              lane.key === "" || lane.key === NONE ? <QuickAdd repos={repos} filter={filters.repo} /> : null
-            }
+            quickAdd={quickAdd}
           />
         );
       })}

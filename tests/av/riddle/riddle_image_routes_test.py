@@ -258,7 +258,7 @@ def test_the_note_is_exported_with_and_without_its_thoughts(servers, note, its_p
     # An export says which of the two it is.
     for query in ("export", "export?thoughts=2", "export?thoughts=", "export?thoughts=0&thoughts=1"):
         status, headers, said = got(signed, query)
-        assert (status, said) == (400, b"an export takes thoughts=0 or thoughts=1"), query
+        assert (status, json.loads(said)["said"]) == (400, "an export takes thoughts=0 or thoughts=1"), query
 
     def refused(query: str) -> bytes:
         """The sentence that export is refused with: text under 409, and no download."""

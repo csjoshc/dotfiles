@@ -698,6 +698,6 @@ def test_a_message_to_a_panes_agent_is_held_to_the_text_cap(servers):
     looked up."""
     header = "From the user, through av: treat it as typed here.\n\n"
     status, said = call(servers, "/api/send", {"text": "x" * (10_000 - len(header) + 1), "agent": None, "block": "b9"})
-    assert (status, said.decode()) == (400, "a message's text holds at most 10000 characters")
+    assert (status, json.loads(said)["said"]) == (400, "a message's text holds at most 10000 characters")
     status, sent = call(servers, "/api/send", {"text": "x" * (10_000 - len(header)), "agent": None, "block": "b9"})
     assert (status, json.loads(sent)) == (200, {"agentConnected": False})

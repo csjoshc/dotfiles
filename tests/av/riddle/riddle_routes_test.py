@@ -54,9 +54,19 @@ WAITING = [
 
 
 def asked(signed: str, method: str, route: str, body: object = None, **more: Any) -> tuple[int, Any]:
-    """(status, answer) of one request of the page `signed` names: the answer read as JSON under 200, else as text."""
-    status, _, answer = page(method, f"/p/{signed}/{route}", body, **more)
-    return status, json.loads(answer) if status == 200 else answer.decode()
+    """(status, answer) of one request of the page `signed` names: the answer as JSON when it is, else as text."""
+    status, kind, answer = page(method, f"/p/{signed}/{route}", body, **more)
+    return status, json.loads(answer) if kind == "application/json" else answer.decode()
+
+
+def malformed(said: str) -> tuple[int, dict[str, Any]]:
+    """The (status, answer) a malformed request is answered: the one refusal shape, no kind."""
+    return 400, {"done": False, "said": said}
+
+
+def refused(said: str, kind: str = "invalid") -> tuple[int, dict[str, Any]]:
+    """The (status, answer) a riddle refusal is answered: the one refusal shape, with its kind."""
+    return 400, {"done": False, "kind": kind, "said": said}
 
 
 def shows(*held: dict[str, Any]) -> list[dict[str, Any]]:
@@ -138,7 +148,7 @@ def test_a_page_reads_its_notes_thoughts_and_setup(note, tmp_path, opened):
     # A refusal reads as everywhere: its kind, and the sentence that names the file.
     note.with_name("launch.md.riddle.json").write_text("{}")
     status, refusal = asked(signed, "GET", "thoughts")
-    assert (status, refusal["ok"], refusal["kind"]) == (200, False, "foreign")
+    assert (status, refusal["done"], refusal["kind"]) == (400, False, "foreign")
     assert refusal["said"].startswith("launch.md.riddle.json is not a file av wrote (")
 
 
@@ -169,35 +179,35 @@ def test_a_refused_turn_writes_nothing_anywhere(note, tmp_path, opened):
     other = tmp_path / "other.md"
     other.write_bytes(note.read_bytes())
 
-    def refused(said: str) -> tuple[int, dict[str, Any]]:
-        return 200, {"ok": False, "kind": "invalid", "said": f"launch.md: {said}"}
+    def said(sentence: str) -> tuple[int, dict[str, Any]]:
+        return refused(f"launch.md: {sentence}")
 
     hex_id = "a request's id must be 24 lower-case hex characters"
     turns: list[tuple[Any, tuple[int, Any]]] = [
         # A call av does not know, alone and after one it knows: a turn is filed whole or not at all.
-        ([CHAT | {"call": "shout"}], refused("a call must be one of challenge, ask, draw, reply, chat")),
-        ([CHALLENGE, CHAT | {"call": "shout"}], refused("a call must be one of challenge, ask, draw, reply, chat")),
+        ([CHAT | {"call": "shout"}], said("a call must be one of challenge, ask, draw, reply, chat")),
+        ([CHALLENGE, CHAT | {"call": "shout"}], said("a call must be one of challenge, ask, draw, reply, chat")),
         # One the registry of kinds takes and the thoughts refuse: no request is filed for it either.
-        ([CHALLENGE, CHAT | {"call": "reply", "thought": 7}], refused("no thought 7")),
-        ([CHAT | {"id": "0123456789ABCDEF01234567"}], (400, hex_id)),
-        ([CHALLENGE, {"call": "chat", "text": "With no id."}], (400, hex_id)),
-        ([CHALLENGE, CHAT | {"id": FIRST}], (400, "two requests of one turn must not carry the same id")),
-        ([CHALLENGE | {"quote": "x" * 3001}], (400, "selection must be a string of at most 3000 characters")),
-        ([CHALLENGE | {"prefix": "x" * 61}], (400, "prefix must be a string of at most 60 characters")),
-        ([CHAT | {"text": "x" * 10_001}], (400, "a request's text holds at most 10000 characters")),
-        ([CHAT | {"id": f"{at:024x}"} for at in range(51)], (400, "one turn holds at most 50 requests")),
-        ([CHAT | {"thought": True}], (400, "thought must be a string of at most 16 characters")),
-        ([], (400, "requests must be a non-empty list")),
+        ([CHALLENGE, CHAT | {"call": "reply", "thought": 7}], said("no thought 7")),
+        ([CHAT | {"id": "0123456789ABCDEF01234567"}], malformed(hex_id)),
+        ([CHALLENGE, {"call": "chat", "text": "With no id."}], malformed(hex_id)),
+        ([CHALLENGE, CHAT | {"id": FIRST}], malformed("two requests of one turn must not carry the same id")),
+        ([CHALLENGE | {"quote": "x" * 3001}], malformed("selection must be a string of at most 3000 characters")),
+        ([CHALLENGE | {"prefix": "x" * 61}], malformed("prefix must be a string of at most 60 characters")),
+        ([CHAT | {"text": "x" * 10_001}], malformed("a request's text holds at most 10000 characters")),
+        ([CHAT | {"id": f"{at:024x}"} for at in range(51)], malformed("one turn holds at most 50 requests")),
+        ([CHAT | {"thought": True}], malformed("thought must be a string of at most 16 characters")),
+        ([], malformed("requests must be a non-empty list")),
     ]
     for calls, answer in turns:
         assert asked(signed, "POST", "turn", {"calls": calls}) == answer, calls
     # A body names no note, and a call no file: the page's note is the one its page was opened for.
-    shape = (400, "a turn is calls, a list, and nothing else")
+    shape = refused("a turn is calls, a list, and nothing else")
     assert asked(signed, "POST", "turn", TURN | {"path": str(other)}) == shape
     assert asked(signed, "POST", "turn", {"calls": CHAT}) == shape
     assert asked(signed, "POST", "turn", {}) == shape
     stray = asked(signed, "POST", "turn", {"calls": [CHAT | {"path": str(other)}]})
-    assert stray == (400, "a call is an object of id, text, call, quote, prefix, suffix, lines, thought")
+    assert stray == refused("a call is an object of id, text, call, quote, prefix, suffix, lines, thought")
     assert asked(signed, "POST", "turn", {"calls": ["chat"]}) == stray
 
     assert [found.name for found in tmp_path.glob("*.riddle.json")] == []
@@ -304,12 +314,11 @@ def test_a_press_changes_one_thoughts_state(note, opened):
         "a thought's id must be a whole number": {"id": "1", "act": "resolve"},
         "a press must be one of resolve, reopen, dismiss, restore": {"id": 1, "act": "delete"},
     }
-    for said, body in presses.items():
-        refusal = {"ok": False, "kind": "invalid", "said": f"launch.md: {said}"}
-        assert asked(signed, "POST", "thought", body) == (200, refusal), body
+    for words, body in presses.items():
+        assert asked(signed, "POST", "thought", body) == refused(f"launch.md: {words}"), body
     # A press holds its two keys and no other: it sends no revision, and names no note.
     for body in ({"id": 1}, {"act": "resolve"}, PRESS | {"rev": stored(note)[1]}, PRESS | {"path": str(note)}):
-        assert asked(signed, "POST", "thought", body) == (400, "a press is id and act, and nothing else"), body
+        assert asked(signed, "POST", "thought", body) == refused("a press is id and act, and nothing else"), body
     assert kept_file(note) == before
     assert len(told.queue) == 4
 
@@ -336,8 +345,8 @@ def test_a_page_acts_on_its_own_note_alone(servers, note, tmp_path, opened):
     report.write_bytes(note.read_bytes())
     for shell in (show(servers, report)["id"], open_app(servers, tmp_path)["id"]):
         for method, route, body in (("GET", "thoughts", None), ("POST", "turn", TURN), ("POST", "thought", PRESS)):
-            refused = asked(shell, method, route, body, host=own_host(shell))
-            assert refused == (400, "only a note's page has thoughts"), (shell, route)
+            answer = asked(shell, method, route, body, host=own_host(shell))
+            assert answer == malformed("only a note's page has thoughts"), (shell, route)
     beside = sorted(found.name for found in tmp_path.glob("*.riddle.json"))
     assert beside == ["launch.md.riddle.json", "other.md.riddle.json"]
     assert requests(report) == []
@@ -374,8 +383,8 @@ def test_only_a_riddle_note_files_riddle_calls(servers, note, tmp_path, opened):
     shell = show(servers, report)["id"]
 
     no_riddle = "plain.md is not a riddle note: its front matter has no riddle: key"
-    assert asked(signed, "POST", "turn", TURN) == (200, {"ok": False, "kind": "invalid", "said": no_riddle})
-    assert asked(shell, "POST", "turn", TURN, host=own_host(shell)) == (400, "only a note's page has thoughts")
+    assert asked(signed, "POST", "turn", TURN) == refused(no_riddle)
+    assert asked(shell, "POST", "turn", TURN, host=own_host(shell)) == malformed("only a note's page has thoughts")
 
     assert requests(plain) == requests(report) == []
     assert [found.name for found in tmp_path.glob("*.riddle.json")] == []

@@ -132,7 +132,7 @@ class Thread:
         """File a request. `rid` is the id its sender made for it; with none, one is made here. A request
         whose id the thread has was sent before: nothing is written, and the one that is there is the answer."""
         if kind not in kinds.NAMES:
-            raise ValueError(f"kind must be one of {kinds.NAMES}")
+            raise core.Refused(f"kind must be one of {kinds.NAMES}")
         if rid in self.requests:
             return self.requests[rid]
         rid = rid or secrets.token_hex(12)
@@ -155,7 +155,7 @@ class Thread:
 
     def phase(self, ids: list[str], phase: str, text: str | None = None) -> None:
         if phase not in PHASES:
-            raise ValueError(f"phase must be one of {PHASES}")
+            raise core.Refused(f"phase must be one of {PHASES}")
         self._append({"type": "phase", "ids": ids, "phase": phase, "text": text, "at": _now()})
 
     def held(self) -> list[Request]:
