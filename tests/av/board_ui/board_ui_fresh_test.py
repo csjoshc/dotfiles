@@ -1,17 +1,21 @@
-"""Every board browser test starts from a server that has kept no board: the tests of this file run
-in one pytest process, and a board opened after another draws its own tasks alone. The first test
-draws the board the two after it must not see — in the same process, as the tests of a run are.
+"""Every board browser test starts from a server that has kept no board: the tests of a run share one
+pytest process, and a board opened after another draws its own tasks alone. Each test draws the board
+before its own itself, so the check holds alone, under -n, -k or a rerun of one id.
 The seeded board and the page come from this directory's conftest; agent-browser and the runtime's
 packages or the file skips."""
 
 import json
-import time
 from datetime import UTC, datetime, timedelta
 
+import board_seed
 import pytest
-from avlib import views
+from avlib import board, views
 from avlib.routes import board_events, board_repos
 from browser_support import AGENT_BROWSER, wait_for
+
+# The refresh before any seed wraps it: a seed wraps the one it finds, and a second seed in a test would
+# wrap the first one's wrapper (board_seed._route).
+REFRESH = board.refresh
 
 pytestmark = [pytest.mark.e2e, pytest.mark.skipif(not AGENT_BROWSER, reason="missing: agent-browser")]
 
@@ -84,13 +88,12 @@ def _cards_drawn(page) -> list[str]:
     )
 
 
-def test_a_board_draws_its_seeded_tasks(board_at):
-    """The board the tests after this one must not see: drawn here, in this same process."""
-    page, _ = board_at()
+def test_a_board_after_another_draws_none_of_its_tasks(board_at, tmp_path, monkeypatch):
+    """A board drawn and kept by the server, then the next test's board on the same repo key, as
+    `seeded` makes it (board_ui/conftest.py): the second draws no card, once its stream's snapshot,
+    the last word, is in the page."""
+    page, _ = board_at(repos=1)
     _loaded(page, _tasks())
-
-
-def test_a_board_test_does_not_see_the_board_before_it(board_at, monkeypatch):
     snapshots = []
     real = board_events.snapshot
 
@@ -100,13 +103,15 @@ def test_a_board_test_does_not_see_the_board_before_it(board_at, monkeypatch):
         return got
 
     monkeypatch.setattr(board_events, "snapshot", taken)
-
-    page, _ = board_at(repos=1, tasks=0)  # a first-time user's board: one repo and no task
+    board_seed.drop_kept_boards()
+    monkeypatch.setattr(board, "refresh", REFRESH)
+    board_seed.build(tmp_path / "next", monkeypatch, repos=1, tasks=0)  # a first-time user's board
+    page("reload")
     wait_for(lambda: snapshots, "the stream to take its snapshot")
-    wait_for(lambda: not _in_page(page, "board-loading"), "board.json to be answered")
-    # The stream's snapshot is the last word: give its dispatch the time it takes, then look.
-    time.sleep(1)
-    assert _cards_drawn(page) == []
+    sent = sorted(view["uid"] for view in snapshots[-1]["tasks"])
+    held = "window.__board?.getState().tasks.map((view) => view.uid).sort()"
+    wait_for(lambda: not _in_page(page, "board-loading") and _js(page, held) == sent, "the snapshot in the page")
+    assert (sent, _cards_drawn(page)) == ([], [])
 
 
 def test_a_large_board_after_another_is_its_own(board_at):
