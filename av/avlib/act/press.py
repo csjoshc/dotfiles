@@ -47,13 +47,20 @@ def call(project: Path, argv: list[str], timeout: float) -> tuple[int, str]:
 
 
 def beads(project: Path) -> dict[str, dict]:
-    """The project's beads by id, from the tracker's export, read as the board reads it."""
+    """The project's beads by id, from the tracker's export, read as the board reads it. A row that is not a
+    bead with an id is skipped. Raises Refused when the tracker cannot be read."""
     exported = tracker.export(project)
-    try:
-        rows = [json.loads(line) for line in (exported or "").splitlines() if line.strip()]
-        return {row["id"]: row for row in rows if row.get("_type", "issue") == "issue"}
-    except (ValueError, TypeError, KeyError, AttributeError):
-        return {}
+    if exported is None:
+        raise Refused("the project's tracker could not be read")
+    held = {}
+    for line in exported.splitlines():
+        try:
+            row = json.loads(line) if line.strip() else None
+        except ValueError:
+            continue
+        if isinstance(row, dict) and isinstance(row.get("id"), str) and row.get("_type", "issue") == "issue":
+            held[row["id"]] = row
+    return held
 
 
 def show(project: Path, merged: bool = False) -> None:

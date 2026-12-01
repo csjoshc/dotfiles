@@ -16,7 +16,7 @@ import pytest
 from act_support import HEAD, NOW, URL, Agents, Host, Tracker, opened, shown_view
 from avlib import acp, act, board, codex, deliver, passkey, pulls, render, runs, threads
 from avlib import tracker as avlib_tracker
-from fake_bd import FakeBd, answer_writes
+from fake_bd import FakeBd, answer_reads, answer_writes
 
 pytestmark = pytest.mark.pure
 
@@ -462,6 +462,17 @@ def test_a_merge_gh_does_not_show_merged_into_a_plain_branch_tells_no_one(tracke
     assert answer.said.endswith(f" No task was told to update its branch: gh did not show the pull request of {merged} "
                                 "merged into a branch with a plain name.")
 
+
+
+def test_a_merge_whose_tracker_cannot_be_read_says_no_task_was_told(tracker: Tracker, host: Host, monkeypatch: pytest.MonkeyPatch):
+    merged, working = tracker.bd.create("merged"), started(tracker, "working")
+    read = tracker.read
+    answer_reads(monkeypatch, lambda project, *args: None if args == ("export",) else read(project, *args))
+
+    said = act.behind.ended(tracker.project, tracker.bd.beads[merged], "merge", "")
+
+    assert said == ["No task was told to update its branch: the project's tracker could not be read."]
+    assert filed(tracker.project, working) == []
 
 def test_a_reply_to_a_behind_task_is_read_after_the_update(tracker: Tracker, host: Host, monkeypatch: pytest.MonkeyPatch):
     bead = behind(tracker, host, monkeypatch)

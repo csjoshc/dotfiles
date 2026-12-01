@@ -122,7 +122,11 @@ def _continue(project: Path, bead: str) -> None:
     # The tracker is read once more now that gh answered, before the lock is taken: a task closed
     # while the pull requests were asked sends nothing. One closed in the instant between this read
     # and the send may still get one continue; that is accepted, so the lock covers memory alone.
-    still = press.beads(project).get(bead) or {}
+    try:
+        still = press.beads(project).get(bead) or {}
+    except press.Refused as refused:
+        print(f"av: {bead}: no continue was sent: {refused}.", flush=True)
+        return
     if still.get("status") not in sweep.LIVE:
         return
     # The agent itself is last: a turn that took up, or a text still queued for it, is the user's.

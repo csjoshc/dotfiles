@@ -12,6 +12,7 @@ from typing import Any
 import pytest
 from act_support import FORWARDED, HEAD, Host, Repo, Tracker, kept_pulls, opened, owners_passkey, shown
 from avlib import act, board, passkey
+from fake_bd import answer_reads
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "fixtures" / "webauthn"))
 import make_fixtures
@@ -58,6 +59,14 @@ def test_the_pull_a_task_tracks_is_read_from_gh(repo: Repo):
     with pytest.raises(act.Refused, match="holds no such bead"):
         act.merge_plan(repo.project, repo.task[:-1])
     assert repo.reads == [7, 7] and repo.calls == []
+
+
+def test_a_tracker_that_cannot_be_read_is_said_before_any_merge(repo: Repo, monkeypatch: pytest.MonkeyPatch):
+    read = repo.tracker.read
+    answer_reads(monkeypatch, lambda project, *args: None if args == ("export",) else read(project, *args))
+    with pytest.raises(act.Refused, match="the project's tracker could not be read"):
+        act.merge_plan(repo.project, repo.task)
+    assert repo.reads == [] and repo.calls == []
 
 
 def test_a_confirmed_merge_runs_the_one_merge_call_for_the_shown_number(repo: Repo):

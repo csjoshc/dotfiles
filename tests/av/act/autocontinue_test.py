@@ -15,6 +15,7 @@ from act_support import HEAD, URL, Agents, Host, Tracker, meta, opened, publish_
 from avlib import acp, act, board, passkey, pulls
 from avlib.acp import client
 from fake_acp import FakeAgent
+from fake_bd import answer_reads
 
 pytestmark = pytest.mark.pure
 
@@ -331,6 +332,40 @@ def test_a_task_closed_during_the_pull_check_gets_nothing(tracker: Tracker, host
     assert len(fake.prompts()) == 1
     assert act.autocontinue.AUTO_CONTINUE_TEXT not in "".join(fake.prompts())
 
+
+
+def test_a_tracker_that_cannot_be_read_during_the_pull_check_sends_nothing(tracker: Tracker, host: Host, agents: Agents,
+                                                                          continues: int, monkeypatch: pytest.MonkeyPatch,
+                                                                          capsys: pytest.CaptureFixture[str]):
+    # gh's answer takes a moment: the tracker stops answering meanwhile.
+    asking, answer = threading.Event(), threading.Event()
+    real_now = pulls.now
+
+    def now(project: Path) -> dict | None:
+        asking.set()
+        assert answer.wait(5), "the test let gh go on"
+        return real_now(project)
+
+    monkeypatch.setattr(pulls, "now", now)
+    bead = tracker.bd.create("REPORT progress")
+    agents.fakes[bead] = FakeAgent(session=f"sess-{bead}", turns={"REPORT": _said("Half of it is done.")})
+    assert act.step(tracker.project, "start", bead).done
+    fake = agents.fakes[bead]
+
+    agents.until("the quiet end's check is asking gh", asking.is_set)
+    read = tracker.read
+    answer_reads(monkeypatch, lambda project, *args: None if args == ("export",) else read(project, *args))
+    answer.set()
+
+    # The task's status cannot be read again: nothing is sent, and the log says why, once.
+    out, end = "", time.monotonic() + 5
+    while time.monotonic() < end and "could not be read" not in out:
+        out += capsys.readouterr().out
+        time.sleep(0.01)
+    assert [line for line in out.splitlines() if line.startswith(f"av: {bead}:")] == [
+        f"av: {bead}: no continue was sent: the project's tracker could not be read."]
+    assert len(fake.prompts()) == 1
+    assert act.autocontinue.AUTO_CONTINUE_TEXT not in "".join(fake.prompts())
 
 def test_a_reply_starts_the_count_again(tracker: Tracker, host: Host, agents: Agents,
                                         monkeypatch: pytest.MonkeyPatch):
