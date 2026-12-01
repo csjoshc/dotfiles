@@ -9,7 +9,7 @@ import { cancelBody, cancelPlanOf, cancelSays, confirmBody, mergeOf, passkeyWind
 import * as api from "../api.js";
 import { closeDialog, settled, taskOf } from "../state/store.js";
 import "./ConfirmDialog.css";
-import { PathText } from "./Drawer.jsx";
+import { PathText } from "./Copy.jsx";
 import { GUARD } from "./guard.js";
 
 // Milliseconds between two looks at the passkey window, and how long after it closed the server
@@ -77,6 +77,17 @@ async function windowAnswer(task, ticket) {
   }
 }
 
+/** State paired with a ref updated synchronously on every write, so async callbacks always read the latest value. */
+function useRefState(initial) {
+  const [value, setValue] = useState(initial);
+  const ref = useRef(value);
+  const set = useCallback((next) => {
+    ref.current = next;
+    setValue(next);
+  }, []);
+  return [value, set, ref];
+}
+
 /**
  * The passkey window for one challenge at a time, and the question that waits on it (`windowAnswer`).
  * One question stays out while the owner opens the window again. A question that failed is no
@@ -86,12 +97,7 @@ async function windowAnswer(task, ticket) {
  * heard nothing): nothing was posted that merges, and the window can be opened again.
  */
 function usePasskey(task) {
-  const [phase, setPhase] = useState("idle");
-  const now = useRef(phase); // the phase as an answer that comes later finds it
-  const move = (next) => {
-    now.current = next;
-    setPhase(next);
-  };
+  const [phase, move, now] = useRefState("idle");
   const mounted = useMounted();
   // The challenge whose answer is waited for: its window, who is told what came of it, whether
   // the question is out now, and what the last one that failed said.
@@ -176,7 +182,7 @@ function usePasskey(task) {
  * The dialog's frame: its name, the task it is about, and the choice that runs nothing first in the
  * focus. `confirm` is the Confirm's own props, or nothing while none is offered.
  */
-function Frame({ name, title, task, dispatch, safe, said, confirm, effects = "", children }) {
+function Frame({ name, title, task, dispatch, safe, said, confirm, retry = null, effects = "", children }) {
   const keep = useRef(null);
   const opener = useRef(document.activeElement);
   const inDrawer = useRef(Boolean(opener.current?.closest?.(".drawer")));
@@ -252,6 +258,11 @@ function Frame({ name, title, task, dispatch, safe, said, confirm, effects = "",
             <Dialog.Close ref={keep} id={`confirm-${name}-keep`} className="av-button">
               {safe}
             </Dialog.Close>
+            {retry && (
+              <button type="button" id={`confirm-${name}-retry`} className="av-button" onClick={retry}>
+                Retry
+              </button>
+            )}
             {confirm && <Confirm key={confirm.id} watch={watch} {...confirm} />}
           </div>
         </Dialog.Popup>
@@ -289,10 +300,14 @@ function Cancel({ task, dispatch }) {
   const guard = useGuard();
   const mounted = useMounted();
   const sent = useRef(false);
+  const run = useRef(0);
 
-  useEffect(() => {
+  const load = () => {
+    const at = ++run.current;
+    setPhase("reading");
+    setSaid(plain("Reading what a cancel will do…"));
     api.post("/cancel-plan", { task }).then((answer) => {
-      if (!mounted.current) return;
+      if (!mounted.current || run.current !== at) return;
       const read = cancelPlanOf(task.id, answer);
       if (!read) {
         setSaid(refusal(`What a cancel would do could not be read: ${saidBy(answer)}`));
@@ -304,6 +319,9 @@ function Cancel({ task, dispatch }) {
       guard.arm();
       setPhase("ready");
     });
+  };
+  useEffect(() => {
+    load();
   }, []);
 
   const confirm = async () => {
@@ -325,6 +343,7 @@ function Cancel({ task, dispatch }) {
       dispatch={dispatch}
       safe={phase === "over" || phase === "failed" ? "Close" : "Keep working"}
       said={said}
+      retry={phase === "failed" ? load : null}
       effects={plan ? "confirm-cancel-effects" : ""}
       confirm={
         (phase === "ready" || phase === "posting") && {
@@ -393,13 +412,19 @@ function Merge({ task, dispatch }) {
   const guard = useGuard();
   const mounted = useMounted();
   const passkey = usePasskey(task);
+  const run = useRef(0);
   const tip = task.actions.find(({ verb }) => verb === "merge")?.tip;
 
   // Read the pull request and its passkey step. `after` is what a registration just said, kept on
   // the line in the place of the dialog's own words.
   const load = async (after) => {
+    const at = ++run.current;
+    if (!after) {
+      setPhase("reading");
+      setSaid(plain("Reading the pull request…"));
+    }
     const answer = await api.post("/pull", { task });
-    if (!mounted.current) return;
+    if (!mounted.current || run.current !== at) return;
     const pull = mergeOf(task.id, answer);
     if (!pull) {
       setSaid(refusal(`The pull request could not be read: ${saidBy(answer)}`));
@@ -472,6 +497,7 @@ function Merge({ task, dispatch }) {
       dispatch={dispatch}
       safe="Close"
       said={unanswered ? plain(`No passkey was given: ${nothing}. Press ${label} to open the window again.`) : said}
+      retry={phase === "failed" ? () => load() : null}
       effects={read && tip ? "confirm-merge-note" : ""}
       confirm={
         ["ready", "again", "posting"].includes(phase) && {
