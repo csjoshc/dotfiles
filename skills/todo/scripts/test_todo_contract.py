@@ -136,6 +136,15 @@ def test_one_router_names_the_pipeline_phases():
     assert "## Phase map" in gates and "`pr-create`" in gates and "`spec`" in gates
 
 
+def test_no_doc_tells_the_user_to_type_a_todo_form_the_skill_does_not_define():
+    # `/todo start` and `/todo spec` were named only in prompt-template headings; once those went,
+    # the playbook still sent users to them.
+    for path in sorted(SKILLS.rglob("*.md")):
+        text = path.read_text()
+        for form in ("/todo start", "/todo spec"):
+            assert form not in text, f"{path}: {form}"
+
+
 def test_every_forbidden_rule_in_the_driver_names_the_code_that_refuses_it():
     # A rule with no hook or refusal behind it is prose a model may skip, so it does not belong here.
     driver = (SKILLS / "todo/references/auto-driver.md").read_text()
