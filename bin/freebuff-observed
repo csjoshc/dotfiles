@@ -1,0 +1,8 @@
+#!/bin/bash
+set -u
+scope=freebuff-$$
+logger -t freebuff-launch -- "start scope=$scope.scope launcher_pid=$$"
+systemd-run --user --scope --quiet --description="Freebuff observed session" --unit="$scope" -p MemoryHigh=384M -p MemoryMax=512M -- freebuff "$@"
+status=$?
+logger -t freebuff-launch -- "exit scope=$scope.scope status=$status"
+exit "$status"
