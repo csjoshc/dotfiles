@@ -1,10 +1,14 @@
 #!/usr/bin/env python3
 """Open an HTTP(S) URL through the Mac or Windows browser association."""
-import base64
 import subprocess
 import sys
 from pathlib import Path
 from urllib.parse import urlsplit
+
+# Run through a ~/.local/bin link and loaded by runpy elsewhere: find windows_interop beside this file.
+if (_here := str(Path(__file__).resolve().parent)) not in sys.path:
+    sys.path.insert(0, _here)
+import windows_interop  # noqa: E402
 
 
 def validate_url(target):
@@ -21,16 +25,7 @@ def open_url(target):
     if sys.platform == 'darwin':
         subprocess.run(['/usr/bin/open', target], check=True, timeout=15)
         return
-    helper = Path(__file__).resolve().with_name('media.ps1')
-    native_helper = subprocess.check_output(['wslpath', '-w', str(helper)], text=True).rstrip('\n')
-    def literal(value):
-        data = base64.b64encode(value.encode('utf-8')).decode('ascii')
-        return "([Text.Encoding]::UTF8.GetString([Convert]::FromBase64String('" + data + "')))"
-    script = ("$ErrorActionPreference='Stop'; [Console]::OutputEncoding = [Text.UTF8Encoding]::new($false); . "
-              + literal(native_helper) + '; Open-BootstrapUrl -Url ' + literal(target))
-    encoded = base64.b64encode(script.encode('utf-16le')).decode()
-    subprocess.run(['powershell.exe', '-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass',
-                    '-EncodedCommand', encoded], check=True, timeout=15)
+    windows_interop.open_media('Open-BootstrapUrl', 'Url', target)
 
 
 if __name__ == '__main__':

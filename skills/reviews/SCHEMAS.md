@@ -85,7 +85,7 @@ Use `[]` when there are no findings.
 Required fields:
 
 - `id` — stable per run (`F-001`, `F-002`, ...).
-- `category` — Bug | Error Handling | Standards | Test Gap | Scope | Layer | Redundancy | Modularity | **Architectural Drift**.
+- `category` — Bug | Error Handling | Standards | Test Gap | Scope | Layer | Redundancy | Modularity | Operational Hygiene | **Architectural Drift**.
 - `lens` or `rubric_code` — the specialist or rubric dimension that produced the finding.
 - `file`, `line` - concrete location in changed code (pr-review) or codebase (cleanup); `line` is a JSON integer.
 - `rule_code` — for Standards lens, the quoted rule code; `N/A` otherwise.
@@ -105,6 +105,8 @@ Optional fields:
 - `instances` - non-empty array of `"path:line"` or `"path:start-end"` strings: every place in the
   change where the finding's defect class occurs, so one fix covers them all (pr-review).
 - `disposition` - `FIX` | `ESCALATE` | `DEFER` (pr-review, SKILL.md → Fix-first disposition).
+- `recheck` - `skipped` (pr-review) when the independent re-check could not run for this finding;
+  any skipped re-check caps the ledger's `confidence` at MEDIUM.
 - `decidable_at` — `design` | `diff` | `both`. Signals whether the
   violation should have been caught at /challenge Phase 2 (`design`), is
   only visible post-code (`diff`), or both (policy at `design`,
