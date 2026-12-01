@@ -232,7 +232,7 @@ deferred:
 8. Apply refactor prepend if applicable.
 9. Set mutation_candidate flags where a targeted mutation can add useful evidence.
 10. Write .agent-local/tickets/tdd/toq-<ticket-id>.yaml.
-11. Hand to Planning: present TOQ for user confirm / reprioritize / reject.
+11. Hand to Planning: present TOQ for user confirm / reprioritize / reject (a `/todo` builder proceeds without a user).
 ```
 
 The RED loop in Phase 2+ pulls from the top of the non-deferred queue. Tests
