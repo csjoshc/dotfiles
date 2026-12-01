@@ -35,10 +35,9 @@ from avlib.act.press import (
     TIMEOUT,
     Answer,
     Press,
-    Refused,
     ask,
-    beads,
     bring_back,
+    named,
     offered,
     run_of,
 )
@@ -482,8 +481,7 @@ def start_plan(project: Path, bead: Any) -> dict:
     """What the panel's Start section shows for `bead`: every harness of acp's table with why it cannot
     start here ("" when it can), the one chosen first (the task's own, else the default), and the folder
     each harness asks to trust first, `verbs` the label and tip of each verb a press may post. Reads, and runs nothing. Raises Refused as a press would be."""
-    if not isinstance(bead, str) or bead not in beads(project):
-        raise Refused("the project's tracker holds no such bead")
+    bead = named(bead)
     issue, _ = offered(project, bead, "start")
     rows = {name: row.available() for name, row in acp.HARNESSES.items()}
     trust = {name: offer["folder"] for name, row in acp.HARNESSES.items() if not rows[name] and (offer := row.trust_offer(project))}
@@ -493,11 +491,10 @@ def start_plan(project: Path, bead: Any) -> dict:
 
 def cancel_plan(project: Path, bead: Any) -> dict:
     """What a Cancel of `bead` would do, as the panel shows it before its Confirm: whether an agent is
-    stopped, the pull request closed, the worktree removed or kept with the files that keep it, the
+    stopped, the pull request closed, the worktree removed or kept with the files that keep it, and the
     branch that stays, and for a plan's epic the live tickets closed with it (`children`, as {id, title}).
     Reads, and runs nothing. Raises Refused as a press would be."""
-    if not isinstance(bead, str) or bead not in beads(project):
-        raise Refused("the project's tracker holds no such bead")
+    bead = named(bead)
     issue, data = offered(project, bead, "cancel")
     run, agent, pull = runs.read(issue), data["agents"].get(bead), data["pulls"].get(bead)
     kept = kept_files(Path(run.worktree)) if run and Path(run.worktree).exists() else []

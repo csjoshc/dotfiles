@@ -8,13 +8,15 @@ packages or the file skips.
 import json
 import re
 import threading
-from datetime import UTC, datetime, timedelta
+from datetime import timedelta
 
+import board_seed
 import pytest
 from avlib import act, board, views
 from avlib.board import joined, stream
-from avlib.routes import shell
+from avlib.routes import board_api, shell
 from browser_support import wait_for
+from fake_bd import answer_writes
 
 
 @pytest.fixture(autouse=True)
@@ -24,7 +26,7 @@ def _looked(monkeypatch):
     monkeypatch.setattr(act.hooks, "LOOKED", [*act.hooks.LOOKED, stream.looked])
 
 # The board's columns: each view's `column` value and the element id of the column that holds it.
-COLUMNS = ["todo", "working", "needs_you", "in_review", "done"]
+COLUMNS = board_api.rules()["columns"]
 COL_ID = {
     "todo": "col-todo",
     "working": "col-working",
@@ -33,8 +35,6 @@ COL_ID = {
     "done": "col-done",
 }
 HEADS = [f"{col}-head" for col in COL_ID.values()]
-
-WEEK = timedelta(days=7)
 
 
 def _js(page, script: str):
@@ -73,15 +73,9 @@ def _lane(entry: dict) -> str:
     return f"lane-{short}"
 
 
-def _recent(view: dict) -> bool:
-    """Whether a done task's close is inside the week the unfolded Done column shows."""
-    return datetime.fromisoformat(view["closed"]) >= datetime.now(UTC) - WEEK
-
-
 def _stamp_close(seed, repo: int, bead: str, days: float) -> None:
-    """Move a closed bead's close to `days` before now. The seed closes its tasks at the tracker's
-    fixed time, which leaves the week the unfolded Done column shows as the real days pass."""
-    seed.repos[repo].tracker.bd.beads[bead]["closed_at"] = (datetime.now(UTC) - timedelta(days=days)).isoformat()
+    """Move a closed bead's close to `days` before the time the page reads."""
+    seed.repos[repo].tracker.bd.beads[bead]["closed_at"] = (board_seed.NOW - timedelta(days=days)).isoformat()
     board.refresh(seed.repos[repo].project)  # as a watcher process leaves it
     stream.watched(seed.repos[repo].project)  # and the server's watch sees the snapshot move
 
@@ -102,7 +96,7 @@ def _card_in(page, card: str, column: str) -> bool:
 def _card_column(page, view: dict, unfolded: bool = True) -> bool:
     """Whether the task's card sits in its column. Done is folded by default: only while `unfolded`
     does a close inside the week draw a card, and an older close never does."""
-    if view["column"] == "done" and (not unfolded or not _recent(view)):
+    if view["column"] == "done" and (not unfolded or not board_seed.recent(view)):
         return not _in_page(page, f"card-{view['short']}")
     return _card_in(page, f"card-{view['short']}", view["column"])
 
@@ -120,7 +114,7 @@ def test_five_columns_of_minimal_cards(board_at):
     for view in _tasks():
         card = f"card-{view['short']}"
         assert _card_column(page, view), view["id"]
-        if view["column"] == "done" and not _recent(view):
+        if view["column"] == "done" and not board_seed.recent(view):
             continue
         face = _js(page, f"document.getElementById({json.dumps(card)}).textContent.replace(/\\s+/g, '')")
         assert face == f"{view['id']}{view['title']}".replace(" ", "")
@@ -231,7 +225,7 @@ def test_done_unfolds_to_the_last_seven_days(board_at, seeded):
     page("click", "#col-done-fold")
     wait_for(lambda: _in_page(page, f"card-{recent_view['short']}"), "the recent done card")
     assert not _in_page(page, f"card-{older_view['short']}")
-    left = sum(v["column"] == "done" and not _recent(v) for v in tasks)
+    left = sum(v["column"] == "done" and not board_seed.recent(v) for v in tasks)
     assert left and f"{left} older" in _js(page, "document.getElementById('col-done').textContent")
 
 
@@ -251,7 +245,7 @@ def test_quick_add_creates_a_task(board_at):
 
 def test_a_refused_quick_add_keeps_the_text(board_at, seeded, monkeypatch):
     seeded()
-    monkeypatch.setattr(act.press, "_bd", lambda project, argv: (1, "the tracker refuses the create"))
+    answer_writes(monkeypatch, lambda project, argv: (1, "the tracker refuses the create"))
     page, _ = board_at()
     wait_for(lambda: _in_page(page, "col-todo-quickadd-input"), "quick-add")
     page("fill", "#col-todo-quickadd-input", "Never lands")
@@ -743,7 +737,7 @@ def test_tab_walks_every_card_of_the_seeded_board(board_at, seeded, group):
     drawn = {
         f"card-{view['short']}"
         for view in _tasks()
-        if not (group == "epic" and view["is_epic"]) and (view["column"] != "done" or _recent(view))
+        if not (group == "epic" and view["is_epic"]) and (view["column"] != "done" or board_seed.recent(view))
     }
     wait_for(lambda: _in_page(page, "col-todo-quickadd-input"), "the board")
     for fold in _js(page, "[...document.querySelectorAll('.col-fold')].map((el) => el.id)"):

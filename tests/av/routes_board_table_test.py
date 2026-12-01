@@ -12,6 +12,7 @@ import pytest
 from avlib import board, registry
 from avlib.board import joined
 from avlib.routes import board_api, board_web, shell
+from fake_bd import answer_reads
 from opened import open_page
 from server_support import STEP, Bd, board_page, own_host, page
 
@@ -42,7 +43,7 @@ def _tracker(monkeypatch: pytest.MonkeyPatch, beads: dict[Path, str]) -> None:
         exported = json.dumps({"_type": "issue", "id": bead, "title": "One task", "status": "open"}) + "\n"
         return {"export": exported, "ready": "[]"}.get(args[0])
 
-    monkeypatch.setattr(board.inputs, "_bd", _bd)
+    answer_reads(monkeypatch, _bd)
 
 
 def test_the_board_page_reaches_each_route_function(servers, tmp_path, monkeypatch):

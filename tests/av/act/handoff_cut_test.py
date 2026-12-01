@@ -5,7 +5,9 @@ import shlex
 
 import pytest
 from act_support import Agents, Host, Tracker, meta
-from avlib import acp, act, runs
+from avlib import acp, act
+from avlib import tracker as avlib_tracker
+from fake_bd import is_record
 
 pytestmark = pytest.mark.pure
 
@@ -81,13 +83,14 @@ def test_a_cut_hand_off_answers_the_same_command_again(tracker: Tracker, resume,
     assert first.done
 
     written = []
-    real = runs._run
+    real = avlib_tracker.run
 
-    def spy(cwd, argv, timeout):
-        written.append(argv)
-        return real(cwd, argv, timeout)
+    def spy(project, argv):
+        if is_record(argv):
+            written.append(argv)
+        return real(project, argv)
 
-    monkeypatch.setattr(runs, "_run", spy)
+    monkeypatch.setattr(avlib_tracker, "run", spy)
 
     again = act.step(tracker.project, "terminal", bead)
 

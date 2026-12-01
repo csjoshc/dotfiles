@@ -394,7 +394,7 @@ def _reviewer(agents: Agents, bead: str, **kwargs) -> FakeAgent:
 
 
 def _git(host: Host, calls: list[list[str]]):
-    """act.press._run for this test: the worktree a review makes and removes is a real directory, and
+    """act.press.call for this test: the worktree a review makes and removes is a real directory, and
     every other call is answered as Host answers it."""
 
     def ran(cwd: Path, argv: list[str], timeout: float) -> tuple[int, str]:
@@ -420,7 +420,7 @@ def test_a_reviewer_is_never_continued(tracker: Tracker, host: Host, agents: Age
     assert passkey.register(make_fixtures.registration(ticket, origin=passkey.origin()), passkey.origin()) == ""
     assert act.step(tracker.project, "start", bead).done
     calls: list[list[str]] = []
-    monkeypatch.setattr(act.press, "_run", _git(host, calls))
+    monkeypatch.setattr(act.press, "call", _git(host, calls))
     fake = _reviewer(agents, bead, turns={"Review": _said("Findings posted.")})
     assert act.step(tracker.project, "review", bead).done
 

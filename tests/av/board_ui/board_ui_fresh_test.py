@@ -5,7 +5,6 @@ The seeded board and the page come from this directory's conftest; agent-browser
 packages or the file skips."""
 
 import json
-from datetime import UTC, datetime, timedelta
 
 import board_seed
 import pytest
@@ -43,14 +42,6 @@ def _shown(page, tasks: list[dict]) -> list[str]:
     return sorted(found for found in drawn if found in known)
 
 
-WEEK = timedelta(days=7)
-
-
-def _recent(view: dict) -> bool:
-    """Whether a done task's close is inside the week the unfolded Done column shows."""
-    return bool(view.get("closed")) and datetime.fromisoformat(view["closed"]) >= datetime.now(UTC) - WEEK
-
-
 def _loaded(page, tasks: list[dict]) -> None:
     """Wait for a card for every task that draws one: Done starts folded — open each folded
     column head — and a column longer than the virtualising count draws only the cards in view,
@@ -61,7 +52,7 @@ def _loaded(page, tasks: list[dict]) -> None:
     want = sorted(
         f"card-{v['short']}"
         for v in tasks
-        if counts[v["column"]] <= 100 and (v["column"] != "done" or _recent(v))
+        if counts[v["column"]] <= 100 and (v["column"] != "done" or board_seed.recent(v))
     )
     firsts: dict[str, str] = {}
     for view in tasks:

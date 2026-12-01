@@ -105,14 +105,18 @@ def _logged[**P](what: str, round_: Callable[P, object], *args: P.args, **kwargs
 
 
 def _watch_pages() -> None:
+    """One watch round over every page's file. A directory many pages share (the registry can hold a
+    page's file under several rows) is walked once a round, and each of its pages is told."""
+    walked: dict[Path, float] = {}
     for page_id, row in registry.load_pages().items():
-        _logged(f"page {page_id}", _watch_page, page_id, row)
+        _logged(f"page {page_id}", _watch_page, page_id, row, walked)
 
 
-def _watch_page(page_id: str, row: str) -> None:
+def _watch_page(page_id: str, row: str, walked: dict[Path, float]) -> None:
     """One watch round over a page's file: a moved doc mtime re-renders the page, any other moved
     directory reloads it — but never the board page, whose changes arrive as events; every other
-    page, a repo's own board included, still reloads until the retirement tickets."""
+    page, a repo's own board included, still reloads until the retirement tickets. `walked` holds
+    the directories this round walked already."""
     subject = subjects.read(row)
     if isinstance(subject, subjects.App):
         return  # no file to watch: an app's reloads are its own
@@ -131,7 +135,10 @@ def _watch_page(page_id: str, row: str) -> None:
                     if seen is not None:
                         _WATCHED[page_id] = seen
                     raise
-        elif _moved(_WATCHED, page_id, _dir_mtime(path.parent)) and not board.is_hub(path):
+            return
+        if path.parent not in walked:
+            walked[path.parent] = _dir_mtime(path.parent)
+        if _moved(_WATCHED, page_id, walked[path.parent]) and not board.is_hub(path):
             deliver.publish(core.sign(page_id), "reload", {})
     except OSError:
         pass
@@ -178,7 +185,7 @@ LIVE_EVERY = 60.0
 def sweep_boards() -> list[Path]:
     """Refresh the board of each repo that has one among av's pages, as `av board` does: the sweep's
     safe fixes, then the snapshot, which an open board collects again. The projects refreshed. A board
-    whose own watcher runs is left to it and is looked at all the same (`refresher.look`):
+    whose own watcher runs is left to it and is looked at all the same (`refresher.refresh`):
     after a restart this server has read no board yet, so the minute round comes to none, and a task
     handed to a terminal there would be watched by no one. One that cannot be refreshed is said in the
     log, and the others still are."""
@@ -186,24 +193,21 @@ def sweep_boards() -> list[Path]:
     for project in board.registered():
         if _RETIRED.is_set():
             break
-        if refresher.refresh(project):
+        if refresher.refresh(project, seen=True):
             done.append(project)
-        elif board.watch_running(project):
-            refresher.look(project)
     return done
 
 
 def live_round() -> None:
     """The minute round: refresh each board this server's looks found attended, as the five-minute
     round does — a board the last look read a live or a handed-off agent of. One whose own watcher
-    runs keeps its pages and is looked at all the same (`refresher.look`), so a task handed to a terminal is
-    watched once a round there too. One that cannot be refreshed is said in the log and tried again
+    runs keeps its pages and is looked at all the same (`refresher.refresh`), so a task handed to a
+    terminal is watched once a round there too. One that cannot be refreshed is said in the log and tried again
     at the next round."""
     for project in refresher.attended():
         if _RETIRED.is_set():
             break
-        if not refresher.refresh(project) and board.watch_running(project):
-            refresher.look(project)
+        refresher.refresh(project, seen=True)
 
 
 def board_loop() -> None:

@@ -7,13 +7,14 @@ from pathlib import Path
 import pytest
 from act_support import _ACP, Agents, Host, Repo, Tracker
 from avlib import acp, act, board, pulls
+from fake_bd import answer_reads, answer_writes
 
 
 @pytest.fixture()
 def tracker(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Tracker:
     made = Tracker(tmp_path)
-    monkeypatch.setattr(board.inputs, "_bd", made.read)
-    monkeypatch.setattr(act.press, "_bd", made.run)
+    answer_reads(monkeypatch, made.read)
+    answer_writes(monkeypatch, made.run)
     # The refresh a press makes: its fixes run on the tracker, and it measures from the tracker's time,
     # so no claim of a test goes stale as the days pass.
     monkeypatch.setattr(board.inputs, "fix", lambda project, argv: made.bd.run(argv) == 0)
@@ -29,8 +30,8 @@ def repo(tracker: Tracker, monkeypatch: pytest.MonkeyPatch) -> Repo:
     monkeypatch.setattr(pulls, "_view", made.view)
     # contract: av/avlib/pulls.py, _gh(project) -> str | None: what `gh pr list` printed.
     monkeypatch.setattr(pulls, "_gh", made.gh_list)
-    # contract: av/avlib/act/press.py, _run(project, argv, timeout) -> (exit status, what the call printed).
-    monkeypatch.setattr(act.press, "_run", made.run)
+    # contract: av/avlib/act/press.py, call(project, argv, timeout) -> (exit status, what the call printed).
+    monkeypatch.setattr(act.press, "call", made.run)
     return made
 
 

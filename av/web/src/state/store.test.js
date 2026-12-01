@@ -72,6 +72,19 @@ describe("server events", () => {
     expect(reducer(state, store.select("r1/a"))).toBe(state);
   });
 
+  it("a snapshot holds the server's rules, and drops a state filter they do not name", () => {
+    const rules = { columns: ["todo", "done"], done_days: 7, text_cap: 10_000 };
+    // An address can name any state before the first snapshot says which columns there are.
+    const typed = reducer(initialState({ filters: { ...initialState().filters, state: "bogus" } }),
+      store.snapshot({ ...board("r1/a"), rules }));
+    expect(typed.rules).toBe(rules);
+    expect(typed.filters.state).toBe("");
+    const kept = after(store.setFilter("state", "done"), store.snapshot({ ...board("r1/a"), rules }));
+    expect(kept.filters.state).toBe("done");
+    // A snapshot with no rules keeps the ones the state holds.
+    expect(reducer(kept, store.snapshot(board("r1/a"))).rules).toBe(rules);
+  });
+
   it("a reconnect forgets a removed task but keeps an unknown deep link", () => {
     const uid = "r1/a";
     const state = after(store.snapshot(board(uid)), store.select(uid), store.hover(uid), store.openDrawer(uid),

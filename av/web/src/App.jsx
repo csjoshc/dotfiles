@@ -10,6 +10,7 @@ import * as api from "./api.js";
 import { BoardView } from "./components/BoardView.jsx";
 import { Drawer } from "./components/Drawer.jsx";
 import { FilterBar } from "./components/FilterBar.jsx";
+import { GUARD } from "./components/guard.js";
 import { GraphView } from "./components/GraphView.jsx";
 import { Header } from "./components/Header.jsx";
 import { ListView } from "./components/ListView.jsx";
@@ -38,6 +39,9 @@ const VIEWS = { board: BoardView, list: ListView, graph: GraphView };
 // An address whose fragment holds `test` asks for the test hook, and keeps that key when App
 // rewrites it. Read once, as the page loads.
 const TESTED = new URLSearchParams(location.hash.slice(1)).has("test");
+// Under the hook, `now=<epoch ms>` fixes the time the filters read, so a test's seeded stamps are
+// read against the time they were made at, whatever day it is. Kept in the address like `test`.
+const FIXED_NOW = (TESTED && Number(new URLSearchParams(location.hash.slice(1)).get("now"))) || 0;
 // The mark on the history entry a drawer's opening added: closing that drawer steps back over it.
 const OPENED = "avDrawerOpened";
 // How often the time the filters read moves on.
@@ -47,7 +51,7 @@ const RETRY_MS = 5_000;
 
 /** What an address shows of a state: its fragment, and the two things a change of which Back undoes. */
 const shownBy = (state) => ({
-  hash: [encode(state), TESTED && "test=1"].filter(Boolean).join("&"),
+  hash: [encode(state), TESTED && "test=1", FIXED_NOW && `now=${FIXED_NOW}`].filter(Boolean).join("&"),
   view: state.view,
   drawer: Boolean(state.drawer),
 });
@@ -154,7 +158,7 @@ function Board() {
 
   useEffect(() => {
     bindActions(dispatch);
-    if (TESTED) window.__board = { getState: () => latest.current, dispatch };
+    if (TESTED) window.__board = { getState: () => latest.current, dispatch, guard: GUARD };
   }, []);
 
   const fetchBoard = useCallback(() => {
@@ -203,8 +207,9 @@ function Board() {
   }, []);
 
   // The time the filters read is held between draws, so what they answer keeps its identity.
-  const [now, setNow] = useState(Date.now);
+  const [now, setNow] = useState(() => FIXED_NOW || Date.now());
   useEffect(() => {
+    if (FIXED_NOW) return;
     const timer = setInterval(() => setNow(Date.now()), MINUTE);
     return () => clearInterval(timer);
   }, []);
@@ -213,7 +218,7 @@ function Board() {
   const terms = useMemo(() => parseQuery(query), [query]);
   const inputs = [all, epics, repos, filters, terms, now];
   const tasks = useMemo(() => filterTasks(...inputs), inputs);
-  const counts = useMemo(() => facets(...inputs), inputs);
+  const counts = useMemo(() => facets(...inputs, state.rules), [...inputs, state.rules]);
   const board = { state, dispatch, tasks, facets: counts, now };
   useKeys(board);
 

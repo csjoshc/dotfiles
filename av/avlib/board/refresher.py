@@ -1,9 +1,11 @@
 """Refreshing a board on the server: one look at it at a time, coalesced, and what the last look read.
 
-`changed` is what an agent's status change calls (acp's on_change): it is handed to act with a step, a
-Reply and a reattach, and it is the `changed` every look tells the LOOKED listeners. `refresh` is the
-server's one look at a board: its rounds look through it too, and what a look read is kept (`_SEEN`,
-by the `looked` listener), so `attended` names the boards a look of this server's found attended.
+`refresh` is the one way a board is refreshed: the server's rounds, a press (act.press.show) and
+`changed` all call it. `changed` is what an agent's status change calls (acp's on_change): it is handed
+to act with a step, a Reply and a reattach, and it is the `changed` every look tells the LOOKED
+listeners, so a listener's ask for a refresh is coalesced whoever looked. What a look read is kept
+(`_SEEN`, by the `looked` listener), so `attended` names the boards a look of this server's found
+attended.
 """
 
 from __future__ import annotations
@@ -44,13 +46,16 @@ def _refreshes(project: Path) -> None:
             _AGAIN.discard(project)
 
 
-def refresh(project: Path) -> bool:
-    """The server's one look at a board: a refresh as `av board` does — bd, the sweep's safe fixes,
-    the pages — unless the board's own watcher runs, which asks for statuses every two seconds. What
-    the look read is told to the LOOKED listeners. Whether it was refreshed; one that cannot be is
-    said in the log."""
+def refresh(project: Path, *, seen: bool = False) -> bool:
+    """The server's one way to refresh a board: as `av board` does — bd, the sweep's safe fixes, the
+    pages — unless the board's own watcher runs, which asks for statuses every two seconds and writes
+    the pages. With `seen` such a board is still looked at: what a refresh reads is read, and no page is
+    written. What a look read is told to the LOOKED listeners, with `changed`. Whether the pages were
+    written; one that cannot be read is said in the log."""
     try:
         if board.watch_running(project):
+            if seen:
+                _look(project)
             return False
         if board.refresh(project, seen=lambda data: hooks.settle(project, data, changed)) is None:
             raise OSError("bd gave no answer")
@@ -60,7 +65,7 @@ def refresh(project: Path) -> bool:
         return False
 
 
-def look(project: Path) -> None:
+def _look(project: Path) -> None:
     """Look at a board whose own watcher writes its pages: read what a refresh reads, write no page,
     and tell the look listeners. One that cannot be read is said in the log, and tells no one."""
     try:

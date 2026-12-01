@@ -50,11 +50,6 @@ ONLY_ALWAYS = "This agent only offers to always allow; answer it in its terminal
 # that carries no lease, the only update the sweep hands over.
 _FIXES = {"close": "close", "reclaim": "reclaim", "update": "release"}
 
-# `release` is a fix verb of act, not a state action, so the board's ACTIONS has no row for it. A held
-# task offers it beside its state's own, when the board's rules leave it any (`_release`), and its
-# claim's lease is the one thing that disables it.
-_RELEASE = ("Release", "Gives the claim back: the task returns to Ready. Its holder is not told.")
-
 _LINE = 60  # the activity line's most characters, the last an ellipsis when it is cut
 # What the activity line says while a tool call of each ACP kind runs, before its target (the call's
 # title). `execute` is missing on purpose: an execute call's title is the raw command, which the line
@@ -95,13 +90,10 @@ def task_view(i: dict, data: dict, repo_key: str) -> dict:
     bead = i["id"]
     name = board.task_state(i, data)
     column = "working" if name == "stopped" and board.handed(i) else COLUMNS[name]
-    offered = [*board.actions(i, data), *_release(i, data, name)]
+    offered = board.actions(i, data)
     # `answer` names no board action: the card's hover button opens the permission request.
     request = _card(data["agents"].get(bead)) if name in ("needs_you", "in_review") else None
     primary = "answer" if request else next((verb for verb in state.PRIMARY.get(name, ()) if verb in offered), "")
-    if "release" in offered:
-        primary = "release"
-    by_id = {x["id"]: x for x in data["issues"]}
     return {
         "uid": f"{repo_key}/{bead}",
         "repo": repo_key,
@@ -118,11 +110,11 @@ def task_view(i: dict, data: dict, repo_key: str) -> dict:
         "actions": [_action(i, data, name, verb, primary) for verb in offered],
         "primary": primary,
         "request": request,
-        "epic": _epic(bead, data, by_id),
-        "is_epic": bead in data["parents"].values(),
+        "epic": _epic(bead, data),
+        "is_epic": bead in data["children"],
         # The blocks edges run prerequisite -> dependent, closed ones included.
-        "needs": [f"{repo_key}/{a}" for a, b, k in data["edges"] if b == bead and k == "blocks"],
-        "dependents": [f"{repo_key}/{b}" for a, b, k in data["edges"] if a == bead and k == "blocks"],
+        "needs": [f"{repo_key}/{a}" for a in data["prerequisites"].get(bead, [])],
+        "dependents": [f"{repo_key}/{b}" for b in data["dependents"].get(bead, [])],
         "pr": _pull(data["pulls"].get(bead)),
         "summary": _summary(i),
         "ticket": bool(i.get("spec_id") and i["spec_id"] in data["specs"]),
@@ -133,20 +125,9 @@ def task_view(i: dict, data: dict, repo_key: str) -> dict:
     }
 
 
-def _release(i: dict, data: dict, name: str) -> tuple[str, ...]:
-    """Release, for a Held task the board's rules leave an action to. Each rule of `OFFERS` is asked as
-    `board.actions` asks it, with Release as the offer so far: a rule that empties a task's offer in
-    every state empties this one, so a plan's child, which its drive moves, is offered nothing here
-    either."""
-    offered: tuple[str, ...] = ("release",) if name == "held" else ()
-    for rule in state.OFFERS:
-        offered = rule(i, data, name, offered)
-    return ("release",) if "release" in offered else ()
-
-
 def _action(i: dict, data: dict, name: str, verb: str, primary: str) -> dict:
     """One offered action: its words from the board's table, and why a press would be refused."""
-    label, tip = board.ACTIONS.get(verb, _RELEASE)
+    label, tip = board.ACTIONS[verb]
     if verb == "resume" and board.handed(i):
         tip = board.TAKE_BACK
     disabled = ""
@@ -154,8 +135,8 @@ def _action(i: dict, data: dict, name: str, verb: str, primary: str) -> dict:
         disabled = board.no_terminal(i, data)
     elif verb == "merge":
         disabled = data.get("merge") or ""
-    elif verb == "release" and i.get("lease_expires_at"):
-        disabled = "Its claim carries a lease: bd reclaim takes it once the lease is dead"
+    elif verb == "release":
+        disabled = board.release_refusal(i)
     return {
         "verb": verb,
         "label": label,
@@ -221,16 +202,17 @@ def _key_of(title: str) -> str:
     return " ".join(str(title or "").split()).lower()
 
 
-def _epic(bead: str, data: dict, by_id: dict) -> str | None:
+def _epic(bead: str, data: dict) -> str | None:
     """The epic key of the task's top live parent, or None: the bead at the head of its parent chain,
     when that bead is still live."""
     top, seen = None, {bead}
     while (up := data["parents"].get(bead)) and up not in seen:
         seen.add(up)
         top = bead = up
-    if top is None or by_id[top].get("status") not in sweep.LIVE:
+    top_issue = data["by_id"][top] if top is not None else None
+    if top_issue is None or top_issue.get("status") not in sweep.LIVE:
         return None
-    return _key_of(by_id[top].get("title") or "")
+    return _key_of(top_issue.get("title") or "")
 
 
 def epics(views: list[dict]) -> list[dict]:

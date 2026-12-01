@@ -6,7 +6,8 @@ import { initialState, reducer, select, snapshot } from "../state/store.js";
 import { BoardView } from "./BoardView.jsx";
 
 const view = (uid) => ({ uid, title: `Task ${uid}`, column: "todo", request: null });
-const board = { version: 1, repos: [{ key: "r1", name: "dotfiles", error: "", findings: [] }], tasks: [view("r1/a")], epics: [] };
+const rules = { columns: ["todo", "working", "needs_you", "in_review", "done"], done_days: 7, text_cap: 10_000 };
+const board = { version: 1, repos: [{ key: "r1", name: "dotfiles", error: "", findings: [] }], tasks: [view("r1/a")], epics: [], rules };
 
 describe("BoardView", () => {
   it("leaves Esc to the page's keys, which know a field, a dialog and the drawer", async () => {

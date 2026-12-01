@@ -10,20 +10,17 @@ packages or the file skips.
 """
 
 import json
-import time
 from collections import Counter
-from datetime import UTC, datetime, timedelta
+from datetime import timedelta
 from types import SimpleNamespace
 
 import pytest
 from avlib import acp, act, board, views
 from avlib.board import joined, refresher, stream
 from avlib.routes import shell
+from board_waits import armed
 from browser_support import drag, wait_for
 from fake_acp import FakeAgent
-
-# How long a dialog's Confirm takes no press after it shows, in seconds: the dialog is read first.
-GUARD = 0.6
 
 
 class Gap(AssertionError):
@@ -181,15 +178,6 @@ def _looks(repo) -> None:
     """Have the server look at the repo's board again and publish what changed, as it does when an
     agent or a watcher tells it the board moved: one look at a time, behind any that still runs."""
     refresher.changed(repo.project)
-
-
-def _todays_clock(repo) -> None:
-    """Move an empty repo's tracker to the real time. The seed's tracker stands at a fixed day and
-    the page's Done column shows a week back from the browser's clock, so a task closed in a test
-    would leave that week as the real days pass. Only for a repo seeded with no task."""
-    bd = repo.tracker.bd
-    assert not bd.beads, "the tracker already holds tasks stamped at its fixed day"
-    bd.pass_time(seconds=(datetime.now(UTC) - bd.now).total_seconds())
 
 
 def _holds(fake, process) -> str:
@@ -386,8 +374,11 @@ def test_the_list_does_not_jump(board_at, seeded):
     repo = seed.repos[0]
     page = _board(board_at, "view=list")
     wait_for(lambda: _js(page, "document.querySelectorAll('.list-row').length") > 0, "the first rows")
-    _js(page, "(() => { const box = document.querySelector('[data-virtuoso-scroller]');"
-              " box.scrollTop = box.scrollHeight / 2; return 1; })()")
+    _js(
+        page,
+        "(() => { const box = document.querySelector('[data-virtuoso-scroller]');"
+        " box.scrollTop = box.scrollHeight / 2; return 1; })()",
+    )
     # The row at the top of the window, under the table's head, and the row just above it.
     at_top = (
         "(() => { const head = document.querySelector('#list-table thead').getBoundingClientRect().bottom;"
@@ -410,7 +401,6 @@ def test_the_list_does_not_jump(board_at, seeded):
 def test_done_stays_unfolded(board_at, seeded):
     seed = seeded(repos=1, tasks=0)
     repo = seed.repos[0]
-    _todays_clock(repo)
     finishing, _other = (repo.tracker.bd.create(title) for title in ("Land the parser fix", "Review the docs"))
     board.refresh(repo.project)
     short = _view(finishing)["short"]
@@ -452,7 +442,9 @@ def test_graph_nodes_hold_their_place(board_at, seeded):
     node = f"node-{changed['short']}"
     wait_for(lambda: _attr(page, node, "data-state") == "held", "the node to show its new state")
     assert _js(page, places) == before
-    assert _js(page, "[...document.querySelectorAll('.graph-edge')].map((el) => [el.id, el.getAttribute('d')])") == edges
+    assert (
+        _js(page, "[...document.querySelectorAll('.graph-edge')].map((el) => [el.id, el.getAttribute('d')])") == edges
+    )
 
 
 # What is open.
@@ -473,9 +465,13 @@ def test_an_open_summary_follows_its_card(board_at, seeded):
     assert _js(page, f"document.querySelector({json.dumps(label)}).textContent") == "Working: Run the tests again"
     _mark(page, f"#summary-{short}")
 
-    fake.update(fake.process, {"sessionUpdate": "tool_call_update", "toolCallId": "t1", "title": "Run them a third time"})
+    fake.update(
+        fake.process, {"sessionUpdate": "tool_call_update", "toolCallId": "t1", "title": "Run them a third time"}
+    )
     wait_for(
-        lambda: _js(page, f"document.querySelector({json.dumps(label)})?.textContent") == "Working: Run them a third time",
+        lambda: (
+            _js(page, f"document.querySelector({json.dumps(label)})?.textContent") == "Working: Run them a third time"
+        ),
         "the open summary to show the new label",
     )
     assert _marked(page, f"#summary-{short}") and _seen(page, f"#summary-{short}")
@@ -572,7 +568,7 @@ def test_an_open_dialog_keeps_what_it_showed(board_at, seeded, posts):
     drawer = _open(page, _view(bead)["short"])
     page("click", f"#{drawer}-action-cancel")
     wait_for(lambda: _in_page(page, "confirm-cancel-go"), "the dialog to list what a cancel does")
-    time.sleep(GUARD + 0.2)
+    armed(page, "confirm-cancel-go")
     shown = _text(page, "confirm-cancel")
     assert "Its agent is stopped." in shown and "Confirm cancel" in shown
     _mark(page, "#confirm-cancel")
@@ -638,7 +634,9 @@ def test_a_text_selection_survives_activity(board_at, seeded):
     assert before["inside"] and len(before["text"].split()) >= 2, before
     assert "The parser drops the last token of a line.".startswith(before["text"])
 
-    fake.update(fake.process, {"sessionUpdate": "agent_message_chunk", "content": {"type": "text", "text": " still at it"}})
+    fake.update(
+        fake.process, {"sessionUpdate": "agent_message_chunk", "content": {"type": "text", "text": " still at it"}}
+    )
     feed = f"[...document.querySelectorAll('#{drawer}-activity .feed-line')].map((el) => el.textContent).join(' ')"
     wait_for(lambda: "still at it" in _js(page, feed), "the feed to show the new entry")
     assert _js(page, selection) == before

@@ -8,6 +8,7 @@ from pathlib import Path
 import pytest
 from avlib import registry
 from cli_support import PAGE_URL
+from fake_bd import answer_reads
 
 import av
 
@@ -22,7 +23,7 @@ def test_av_board_opens_the_one_board_filtered_to_the_repo(surfaces, monkeypatch
     monkeypatch.setattr(av.shutil, "which", lambda name: f"/bin/{name}")
     monkeypatch.setattr(av, "git_top", lambda: str(tmp))
     answers = {"export": json.dumps({"id": "p-1", "title": "One task", "status": "open"}), "ready": "[]"}
-    monkeypatch.setattr(av.board.inputs, "_bd", lambda project, *args: answers[args[0]])
+    answer_reads(monkeypatch, lambda project, *args: answers[args[0]])
     monkeypatch.setattr(av.board, "ensure_watcher", lambda top: record["started"].append("watcher"))
 
     def show(path, agent):
@@ -57,7 +58,7 @@ def test_av_board_all_opens_the_one_board(surfaces, monkeypatch, capsys):
     cli, record, tmp = surfaces
     monkeypatch.setattr(av.shutil, "which", lambda name: f"/bin/{name}")
     exported = json.dumps({"id": "p-1", "title": "One task", "status": "open"}) + "\n"
-    monkeypatch.setattr(av.board.inputs, "_bd", lambda project, *args: exported if args == ("export",) else None)
+    answer_reads(monkeypatch, lambda project, *args: exported if args == ("export",) else None)
     for name in ("alpha", "beta"):
         board_file = av.board.page_path(tmp / name)
         board_file.parent.mkdir(parents=True)

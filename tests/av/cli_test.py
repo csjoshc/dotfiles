@@ -13,6 +13,7 @@ from http.server import BaseHTTPRequestHandler, HTTPServer
 import pytest
 from avlib import core, registry
 from cli_support import PAGE_URL, record_browser
+from fake_bd import answer_reads
 from server_support import own_host, page
 
 import av
@@ -384,7 +385,7 @@ def test_board_sweep_prints_findings_and_opens_nothing(surfaces, monkeypatch, ca
     answers = {"export": json.dumps(held), "ready": "[]"}
     monkeypatch.setattr(av.shutil, "which", lambda name: f"/bin/{name}")
     monkeypatch.setattr(av, "git_top", lambda: str(tmp))
-    monkeypatch.setattr(av.board.inputs, "_bd", lambda project, *args: answers[args[0]])
+    answer_reads(monkeypatch, lambda project, *args: answers[args[0]])
     monkeypatch.setattr(av.board, "ensure_watcher", lambda top: record["started"].append("watcher"))
     cli("board", "sweep")
     assert capsys.readouterr().out == "p-1\tstale-claim\tbd reclaim --id p-1\n"
@@ -407,7 +408,7 @@ def test_board_opens_the_one_board_at_this_repos_filter(surfaces, monkeypatch, c
     monkeypatch.setattr(av.shutil, "which", lambda name: f"/bin/{name}")
     monkeypatch.setattr(av, "git_top", lambda: str(tmp))
     answers = {"export": json.dumps({"id": "p-1", "title": "held", "status": "open"}), "ready": "[]"}
-    monkeypatch.setattr(av.board.inputs, "_bd", lambda project, *args: answers[args[0]])
+    answer_reads(monkeypatch, lambda project, *args: answers[args[0]])
     monkeypatch.setattr(av.board, "ensure_watcher", lambda top: record["started"].append("watcher"))
     cli("board")
     hub = av.board.hub_path()
@@ -447,7 +448,7 @@ def test_board_all_writes_the_hub_and_opens_it(surfaces, monkeypatch, capsys):
         read.append((project, args[0]))
         return None if project.name == "broken" else answers[args[0]]
 
-    monkeypatch.setattr(av.board.inputs, "_bd", bd)
+    answer_reads(monkeypatch, bd)
     monkeypatch.setattr(av.board, "ensure_watcher", lambda top: record["started"].append("watcher"))
     projects = [tmp.resolve() / name for name in ("alpha", "broken")]
     for project in projects:

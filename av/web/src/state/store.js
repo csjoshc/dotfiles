@@ -1,10 +1,12 @@
 // The board's one store: what the server last said (repos, tasks, epics, activity) and what the owner
 // is looking at (view, filters, selection, drawer, dialog). `reducer` is pure: an action in, a state
-// out, the state it was given untouched. It imports nothing and reads no page, so node runs it.
+// out, the state it was given untouched. It imports only rules.js and reads no page, so node runs it.
 //
 // An action is `{type, ...}` and its type is its creator's name. A server event's action carries the
 // payload as the server sent it, `{type: "task", payload: {task: view}}`, so one listener serves all.
-// No value is checked here: the app dispatches its own, and url.js checks what the address holds.
+// No value is checked here: the app dispatches its own, and url.js checks what the address holds, but
+// for the state filter, which a snapshot checks against the columns its rules name.
+import { columnsOf } from "../rules.js";
 
 // A fresh page. `fromUrl` is what url.js decodes: view, group, filters, query and drawer.
 export const initialState = (fromUrl = {}) => ({
@@ -12,6 +14,7 @@ export const initialState = (fromUrl = {}) => ({
   tasks: [], // task views in board order; an update swaps one object and keeps every other
   index: new Map(), // uid -> its place in tasks
   epics: [], // {key, title, repos, done, total} as of the last snapshot: no event carries an epic
+  rules: null, // the server's rules (rules.js reads them), as of the last snapshot that held them
   activity: {}, // uid -> the entries heard since the page loaded, the last 200
   detail: null, // task.json of the open drawer's task, and of no other
   view: "board", // board, list or graph
@@ -62,9 +65,13 @@ export function reducer(state, action) {
   switch (action.type) {
     case "snapshot": {
       // Only what the server holds is replaced: a reconnect replays this, and the owner's place stays.
-      const { repos, tasks, epics } = action.payload;
+      const { repos, tasks, epics, rules = state.rules } = action.payload;
       const index = places(tasks);
-      return { ...state, repos, tasks, epics, index, ...forget(state, (uid) => state.index.has(uid) && !index.has(uid)) };
+      // An address names its state filter before any column is known: one the rules lack filters nothing.
+      const named = !rules || !state.filters.state || columnsOf(rules).includes(state.filters.state);
+      const filters = named ? state.filters : { ...state.filters, state: "" };
+      const gone = forget(state, (uid) => state.index.has(uid) && !index.has(uid));
+      return { ...state, repos, tasks, epics, rules, filters, index, ...gone };
     }
     case "task":
     case "agent":

@@ -83,7 +83,7 @@ export function BoardView({ state, dispatch, tasks, now }) {
   }, []);
 
   const all = state.tasks;
-  const { group, selected, epics, repos, filters } = state;
+  const { group, selected, epics, repos, filters, rules } = state;
   const chain = useMemo(() => (selected ? related(all, selected) : EMPTY_CHAIN), [all, selected]);
   const linked = useMemo(() => new Set([...chain.needs, ...chain.dependents]), [chain]);
   const entries = useMemo(() => new Map(epics.map((entry) => [entry.key, entry])), [epics]);
@@ -117,6 +117,7 @@ export function BoardView({ state, dispatch, tasks, now }) {
             repoNames={repoNames}
             dispatch={dispatch}
             now={now}
+            rules={rules}
             chain={chain}
             linked={linked}
             selected={selected}

@@ -36,7 +36,10 @@ describe("the address", () => {
   });
 
   it("falls back on unknown values", () => {
-    expect(decode("view=kanban&state=bogus&zzz=1")).toEqual(DEFAULTS);
+    expect(decode("view=kanban&time=bogus&zzz=1")).toEqual(DEFAULTS);
+    // A state is a column, which only the server's rules name: decode keeps it, and the store drops
+    // one the first snapshot's rules lack (store.test.js).
+    expect(decode("state=bogus").filters.state).toBe("bogus");
     // Each unknown value falls back alone: what is good beside it stays.
     expect(decode("#view=graph&group=lanes&repo=r1&time=yesterday")).toEqual({
       ...DEFAULTS,

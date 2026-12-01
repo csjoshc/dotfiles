@@ -13,9 +13,10 @@ import time
 from types import SimpleNamespace
 
 import pytest
-from avlib import act, views
+from avlib import act, tracker, views
 from avlib.board import joined, stream
 from avlib.routes import shell
+from board_waits import settled
 from browser_support import wait_for
 
 
@@ -74,11 +75,6 @@ def _field(page, element_id: str) -> str:
 def _focused(page) -> str:
     """The id of the element that holds the focus, or its tag when it has no id."""
     return _js(page, "document.activeElement?.id || document.activeElement?.tagName || 'none'")
-
-
-def _beat(page):
-    """Let a press that should do nothing land: a wrong move has this long to appear."""
-    wait_for(lambda: False, "a beat", seconds=0.5, fail=False)
 
 
 def _note(page, element_id: str) -> str:
@@ -160,7 +156,10 @@ def test_create_lands_in_ready_in_the_chosen_repo(board_at):
 
 def test_a_refused_create_keeps_the_dialog(board_at, seeded, monkeypatch):
     seeded()
-    monkeypatch.setattr(act.press, "_bd", lambda project, argv: (1, "the tracker refuses the create"))
+    before = tracker.run
+    monkeypatch.setattr(
+        tracker, "run", lambda project, argv: (1, "the tracker refuses the create") if argv[:2] == ["bd", "create"] else before(project, argv)
+    )
     page, _ = board_at()
     _open_dialog(page)
     page("fill", "#new-task-title", "Refused work")
@@ -190,7 +189,7 @@ def test_enter_during_composition_creates_nothing(board_at, seeded):
         "document.getElementById('new-task-title').dispatchEvent("
         "new KeyboardEvent('keydown', {key: 'Enter', isComposing: true, bubbles: true})); 'sent'",
     )
-    _beat(page)
+    settled(page)
     assert _creates(seed) == []
     assert _field(page, "new-task-title") == "half composed"
     assert _in_page(page, "new-task-dialog")
@@ -202,7 +201,7 @@ def test_an_empty_title_creates_nothing(board_at, seeded):
     _open_dialog(page)
     page("click", "#new-task-create")
     wait_for(lambda: "title" in _note(page, "new-task-title-note").lower(), "the note a title is needed")
-    _beat(page)
+    settled(page)
     assert _creates(seed) == []
     assert _focused(page) == "new-task-title"
     assert _in_page(page, "new-task-dialog")
@@ -339,7 +338,7 @@ def test_a_reopened_dialog_does_not_create_twice(board_at, seeded, held_create):
     assert "Creating" in _js(page, f"{button}.textContent")
     page("focus", "#new-task-title")
     page("press", "Enter")
-    _beat(page)
+    settled(page)
     assert len(held_create.seen) == 1
 
     held_create.release()
@@ -381,7 +380,7 @@ def test_a_composition_key_never_creates(board_at, seeded):
         "document.getElementById('new-task-title').dispatchEvent("
         "new KeyboardEvent('keydown', {key: 'Enter', keyCode: 229, isComposing: false, bubbles: true})); 'sent'",
     )
-    _beat(page)
+    settled(page)
     assert _creates(seed) == []
     assert _field(page, "new-task-title") == "a key of a composition"
     assert _in_page(page, "new-task-dialog")

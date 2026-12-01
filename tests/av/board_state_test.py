@@ -14,6 +14,22 @@ def test_shape_reads_export_and_ready():
     assert [i["id"] for i in data["issues"]] == ["p-1", "p-2"]
 
 
+def test_shape_builds_the_lookups_each_task_reads_once():
+    # Every task's view reads its row, its children and its blocks edges: shape holds them, so a board of
+    # n tasks is not n scans of every issue.
+    data = _shape([
+        _issue("p-1", issue_type="epic"),
+        _issue("p-2", deps=[("p-1", "parent-child")]),
+        _issue("p-3", deps=[("p-1", "parent-child"), ("p-2", "blocks")]),
+        _issue("p-4", status="closed", deps=[("p-3", "blocks"), ("p-9", "blocks")]),
+    ])
+    assert data["by_id"]["p-3"] is data["issues"][2]
+    assert data["children"] == {"p-1": ["p-2", "p-3"]}
+    # Closed ends count; one the tracker does not hold is no edge.
+    assert data["prerequisites"] == {"p-3": ["p-2"], "p-4": ["p-3"]}
+    assert data["dependents"] == {"p-2": ["p-3"], "p-3": ["p-4"]}
+
+
 def test_shape_skips_non_issue_export_lines():
     data = _shape([{"_type": "label", "id": "x"}, _issue("p-1")])
     assert [i["id"] for i in data["issues"]] == ["p-1"]

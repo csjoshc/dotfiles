@@ -60,7 +60,10 @@ def harness(i: dict) -> str:
 def shape(exported: str, ready: str) -> dict:
     """The board's data out of the two bd answers: issues, the ready set, open blockers, parents, and
     each started task's run record. `agents` (bead -> its live agent, or None) and `trust` (harness ->
-    its trust offer, empty when none is needed) start empty: `collect` fills them from acp."""
+    its trust offer, empty when none is needed) start empty: `collect` fills them from acp. The lookups
+    every task's rules ask are built here once: `by_id`, `children` (parent -> its children, in issue
+    order), and `prerequisites` and `dependents` (bead -> the other end of its blocks edges, closed
+    ones included), so that shaping a board's views stays linear in its issues."""
     issues = [
         i
         for i in (json.loads(line) for line in exported.splitlines() if line.strip())
@@ -71,6 +74,8 @@ def shape(exported: str, ready: str) -> dict:
     blocked: dict[str, list[str]] = {}
     parents: dict[str, str] = {}
     edges: list[tuple[str, str, str]] = []  # (before, after, kind): a blocker or a parent comes before
+    prerequisites: dict[str, list[str]] = {}
+    dependents: dict[str, list[str]] = {}
     for i in issues:
         for d in i.get("dependencies") or []:
             other, kind = d.get("depends_on_id", ""), d.get("type")
@@ -79,10 +84,20 @@ def shape(exported: str, ready: str) -> dict:
             edges.append((other, i["id"], kind))
             if kind == "parent-child":
                 parents[i["id"]] = other
-            elif other in live:
+                continue
+            prerequisites.setdefault(i["id"], []).append(other)
+            dependents.setdefault(other, []).append(i["id"])
+            if other in live:
                 blocked.setdefault(i["id"], []).append(other)
+    children: dict[str, list[str]] = {}
+    for child, parent in parents.items():
+        children.setdefault(parent, []).append(child)
     return {
         "issues": issues,
+        "by_id": {i["id"]: i for i in issues},
+        "children": children,
+        "prerequisites": prerequisites,
+        "dependents": dependents,
         "ready": {r["id"] for r in json.loads(ready)},
         "runs": {i["id"]: run for i in issues if (run := run_record(i))},
         "agents": {},
@@ -287,6 +302,7 @@ ACTIONS = {
         "tickets first. Reopen brings the task back, and a plan's epic the tickets its Cancel closed.",
     ),
     "reopen": ("Reopen", "Puts the cancelled task back to Stopped (its branch exists) or Ready (it never started)."),
+    "release": ("Release", "Gives the claim back: the task returns to Ready. Its holder is not told."),
 } | plans.ACTIONS | reviews.ACTIONS
 # One plain dict, built when the module loads: a rule module holds the entries of the actions it adds.
 # What Resume says on a task handed to a terminal, in place of its own sentence.
@@ -296,17 +312,18 @@ TAKE_BACK = ("Takes the conversation back from the terminal: quit it in the term
 _OFFERS = {
     "starting": ("cancel",),
     "waiting": ("cancel",),
-    "held": (),
+    "held": ("release",),
     "working": ("reply", "diff", "terminal", "stop", "cancel"),
     "failed": ("try_again", "diff", "cancel"),
     "stopped": ("resume", "reply", "diff", "terminal", "cancel"),
     "done": (),
     "cancelled": ("reopen",),
 }
-# The filled buttons of each state: what moves the task on. Starting, Waiting, Held and Done have none,
+# The filled buttons of each state: what moves the task on. Starting, Waiting and Done have none,
 # and a Reply is filled only where it is what the agent waits for.
 PRIMARY = {
     "ready": ("start", "trust_start"),
+    "held": ("release",),
     "working": ("reply",),
     "needs_you": ("allow", "deny", "reply"),
     "failed": ("try_again",),
@@ -349,6 +366,18 @@ def actions(i: dict, data: dict) -> tuple[str, ...]:
         if not so_far:
             break  # an emptied offer is the last word: no later rule adds to it
     return so_far
+
+
+def release_refusal(i: dict) -> str:
+    """"" when Release can give this task's claim back, else why not, in the one wording the board's
+    disabled button and the server's refusal share. Release sets the status back whoever is named on
+    the task, so it is for a task in progress alone (on a closed one it would open it again), and a
+    claim with a lease is bd's reaper's to take, once its worker is gone."""
+    if i.get("status") != "in_progress":
+        return "It is not in progress: there is nothing to release"
+    if i.get("lease_expires_at"):
+        return "It is claimed with a lease: bd reclaim takes it once the lease is dead"
+    return ""
 
 
 def no_terminal(i: dict, data: dict) -> str:
@@ -427,8 +456,8 @@ def _closed(data: dict) -> list[dict]:
 
 def progress(i: dict, data: dict) -> tuple[int, int] | None:
     """(done, of): closed children for a parent, else the ticked boxes of the issue's own checklists."""
-    by_id = {x["id"]: x for x in data["issues"]}
-    kids = [by_id[c] for c, p in data["parents"].items() if p == i["id"]]
+    by_id = data["by_id"]
+    kids = [by_id[c] for c in data["children"].get(i["id"], [])]
     if kids:
         return sum(k.get("status") not in _LIVE for k in kids), len(kids)
     boxes = [m for k in _META for m in _CHECK.findall(i.get(k) or "")]

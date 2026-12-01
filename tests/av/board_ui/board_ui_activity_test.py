@@ -7,11 +7,11 @@ packages or the file skips."""
 import json
 import re
 import threading
-import time
 
 import pytest
 from avlib import acp, views
 from avlib.board import joined, stream
+from board_waits import settled
 from browser_support import wait_for
 
 
@@ -121,7 +121,9 @@ def test_the_feed_shows_messages_and_tools_live(board_at, seeded):
     wait_for(lambda: _in_feed(page, root, "running"), "the seeded entries to show")
 
     _said_by_agent(
-        page, root, fake,
+        page,
+        root,
+        fake,
         [_call("t9", "Read the parser log", "in_progress"), _message("checking the parser output")],
         "checking the parser output",
     )
@@ -179,8 +181,11 @@ def test_the_feed_does_not_jump_while_reading(board_at, seeded):
     page, root = _open(board_at, working)
     _said_by_agent(page, root, fake, [_call(f"x{i}", f"Check log {i}") for i in range(30)], "Check log 29")
     box = f"#{root}-activity .feed-lines"
-    assert _js(page, f"document.querySelector({json.dumps(box)}).scrollHeight > "
-                     f"document.querySelector({json.dumps(box)}).clientHeight"), "the feed overflows"
+    assert _js(
+        page,
+        f"document.querySelector({json.dumps(box)}).scrollHeight > "
+        f"document.querySelector({json.dumps(box)}).clientHeight",
+    ), "the feed overflows"
 
     _scroll_feed_to_top(page, root)
     fake.update(fake.process, _call("x99", "Check log 99"))
@@ -214,7 +219,10 @@ def test_an_empty_feed_says_so(board_at, seeded):
     ready = _view(seed, "ready")
     page, root = _open(board_at, ready)
     wait_for(
-        lambda: "No activity yet" in (_js(page, f"document.querySelector('#{root}-activity .feed-empty')?.textContent") or ""),
+        lambda: (
+            "No activity yet"
+            in (_js(page, f"document.querySelector('#{root}-activity .feed-empty')?.textContent") or "")
+        ),
         "the empty note",
     )
     empty = _js(page, f"document.querySelector('#{root}-activity .feed-empty').textContent")
@@ -266,7 +274,9 @@ def test_an_entry_heard_twice_shows_once(board_at, seeded):
     wait_for(lambda: len(_lines(page, root, "tool")) == 1, "the seeded tool line")
     assert _in_feed(page, root, "Run the tests again")
 
-    fake.update(fake.process, {"sessionUpdate": "tool_call_update", "toolCallId": "t1", "title": "Run the tests a third time"})
+    fake.update(
+        fake.process, {"sessionUpdate": "tool_call_update", "toolCallId": "t1", "title": "Run the tests a third time"}
+    )
     wait_for(lambda: _in_feed(page, root, "Run the tests a third time"), "the update to land in place")
     assert len(_lines(page, root, "tool")) == 1
 
@@ -287,9 +297,9 @@ def test_enter_adds_a_line_and_send_sends(board_at, seeded):
     fake.release()  # the held turn ends; the reply's prompt is next in line
     # A second line goes deeper than `comment:`: a page's own lines never read as a request's.
     wait_for(
-        lambda: fake.prompts()
-        and "comment: first line" in fake.prompts()[-1]
-        and "    second line" in fake.prompts()[-1],
+        lambda: (
+            fake.prompts() and "comment: first line" in fake.prompts()[-1] and "    second line" in fake.prompts()[-1]
+        ),
         "the reply to reach the agent",
     )
 
@@ -314,7 +324,10 @@ def test_a_double_send_sends_once(board_at, seeded):
         lambda: [method for method, _ in fake.seen[seen_before:] if method == "session/new"],
         "the send to hold at session/new",
     )
-    busy = _js(page, f"document.querySelector({json.dumps(send)}).textContent + '|' + document.querySelector({json.dumps(send)}).ariaBusy")
+    busy = _js(
+        page,
+        f"document.querySelector({json.dumps(send)}).textContent + '|' + document.querySelector({json.dumps(send)}).ariaBusy",
+    )
     assert "Sending" in busy or "true" in busy
     # A second send while the first is out: Send is busy, not disabled (a disabled button drops the
     # keyboard's focus), so the keys and the press are what could still send — and both are ignored.
@@ -342,7 +355,7 @@ def test_an_empty_reply_is_not_sent(board_at, seeded):
     area = _fill_reply(page, root, "   ")
     assert _js(page, f"document.querySelector({json.dumps(send)}).disabled") is True
     page("press", "Meta+Enter")
-    time.sleep(0.3)
+    settled(page)
     assert len(fake.prompts()) == before
     assert page("get", "value", area)["value"] == "   "
 
@@ -359,7 +372,7 @@ def test_a_reply_waits_for_an_ime(board_at, seeded):
         f"""document.querySelector({json.dumps(area)}).dispatchEvent(
           new KeyboardEvent("keydown", {{key: "Enter", metaKey: true, isComposing: true, bubbles: true, cancelable: true}}))""",
     )
-    time.sleep(0.3)
+    settled(page)
     assert len(fake.prompts()) == before
     assert page("get", "value", area)["value"] == "half composed"
 
@@ -500,8 +513,10 @@ def test_reply_is_disabled_where_the_state_offers_none(board_at, seeded):
     done = _view(seed, "done")
     assert not any(action["verb"] == "reply" for action in done["actions"])
     page, root = _open(board_at, done)
-    wait_for(lambda: _js(page, f"document.querySelector('#{root}-reply .reply-text')?.readOnly === true"),
-             "the reply box to be off")
+    wait_for(
+        lambda: _js(page, f"document.querySelector('#{root}-reply .reply-text')?.readOnly === true"),
+        "the reply box to be off",
+    )
     assert _js(page, f"document.querySelector('#{root}-reply .reply-text').getAttribute('aria-disabled')") == "true"
     assert _js(page, f"document.querySelector('#{root}-reply .reply-send').disabled") is True
 
@@ -515,8 +530,10 @@ def test_opening_at_reply_focuses_the_box(board_at, seeded):
     working = _view(seed, "working")
     page, _ = board_at(f"task={working['uid']}&part=reply")
     area = f"#drawer-{working['short']}-reply .reply-text"
-    wait_for(lambda: _js(page, f"document.activeElement === document.querySelector({json.dumps(area)})"),
-             "the reply box to hold focus")
+    wait_for(
+        lambda: _js(page, f"document.activeElement === document.querySelector({json.dumps(area)})"),
+        "the reply box to hold focus",
+    )
 
 
 def test_the_feed_offers_and_follows_past_two_hundred(board_at, seeded):
@@ -580,7 +597,7 @@ def test_send_keeps_focus_while_pending(board_at, seeded):
     seen = len(fake.seen)
     page("press", "Enter")
     page("press", "Space")
-    time.sleep(0.4)
+    settled(page)
     assert fake.seen[seen:] == [], "a second press while the reply was out sent"
 
     fake.hold_new.set()
@@ -592,7 +609,7 @@ def test_send_keeps_focus_while_pending(board_at, seeded):
 
 
 def test_new_activity_leaves_focus_in_the_feed(board_at, seeded):
-    """"New activity" pressed by keyboard jumps the feed to the newest entry and lands the focus in
+    """ "New activity" pressed by keyboard jumps the feed to the newest entry and lands the focus in
     the feed, never on the page."""
     seed = seeded()
     working = _view(seed, "working")
@@ -662,7 +679,7 @@ def test_a_key_code_229_sends_nothing(board_at, seeded):
         f"""document.querySelector({json.dumps(area)}).dispatchEvent(
           new KeyboardEvent("keydown", {{key: "Enter", keyCode: 229, which: 229, metaKey: true, bubbles: true, cancelable: true}}))""",
     )
-    time.sleep(0.3)
+    settled(page)
     assert len(fake.prompts()) == before
     assert page("get", "value", area)["value"] == "half composed"
 

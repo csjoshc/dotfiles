@@ -26,7 +26,7 @@ import shlex
 from dataclasses import dataclass
 from pathlib import Path
 
-from avlib import board, runs, sweep
+from avlib import board, runs, sweep, tracker
 from avlib.act import press
 
 # The header lines of a DAG that say where its drive works, as todo.py writes them: each once, at the start of
@@ -215,7 +215,7 @@ def reopened(project: Path, issue: dict) -> list[str]:
     sentence, and the rest go on."""
     if not isinstance(_dag(project, issue), Path):
         return []
-    data = board.shape(board.export(project) or "", "[]")
+    data = board.shape(tracker.export(project) or "", "[]")
     under = [
         i["id"] for i in data["issues"]
         if data["parents"].get(i["id"]) == issue["id"] and i.get("status") not in sweep.LIVE and i.get("close_reason") == board.CANCEL_REASON

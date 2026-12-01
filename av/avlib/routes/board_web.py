@@ -10,13 +10,12 @@ modules it imports only common and board_repos.
 
 from __future__ import annotations
 
-import json
 import urllib.parse
 from pathlib import Path
 
 import runtime
 
-from avlib import board, content, deliver, pages, subjects
+from avlib import board, content, deliver, pages, subjects, web_manifest
 from avlib.routes import board_repos
 from avlib.routes.common import MIME, _file_in, _Handler, theme
 
@@ -33,16 +32,9 @@ ENTRY = "src/main.jsx"  # the client's entry point, the key its Vite manifest ho
 
 
 def _entry() -> dict | None:
-    """The built client's entry of the dist's Vite manifest — its `file` and its `css` — or None when
-    there is no dist, no manifest or no entry in it."""
-    try:
-        manifest = json.loads((runtime.web_dist() / ".vite" / "manifest.json").read_text())
-    except (OSError, ValueError):
-        return None
-    entry = manifest.get(ENTRY)
-    if not isinstance(entry, dict) or not isinstance(entry.get("file"), str):
-        return None
-    return entry
+    """The built client's entry of the dist's Vite manifest — its `file` and its `css` — or None when no
+    client is built (web_manifest.entry)."""
+    return web_manifest.entry(runtime.web_dist(), ENTRY)
 
 
 def asset(handler: _Handler, signed: str, row: str, rest: str) -> None:

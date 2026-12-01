@@ -17,16 +17,15 @@ agent-browser and the runtime's packages or the file skips.
 import http.client
 import json
 import shutil
-import time
 from pathlib import Path
 
 import pytest
 from avlib import acp, act, board, core, passkey, pickup, pulls, runs, threads, views
 from avlib.board import joined, stream
+from board_waits import armed
 from browser_support import make_fixtures, wait_for
 from fake_acp import FakeAgent
 
-GUARD = 0.6
 HEAD = "5f2c1e0d9b8a7c6d5e4f3a2b1c0d9e8f7a6b5c4d"
 DAG = ".agent-local/plan/p-x/task-sequence.md"
 BRANCH = "csjoshc/p-x"
@@ -79,7 +78,7 @@ def owner(seeded, monkeypatch):
             return 0, ""
         return host.run(cwd, argv, timeout)
 
-    monkeypatch.setattr(act.press, "_run", git)
+    monkeypatch.setattr(act.press, "call", git)
     return seed
 
 
@@ -108,8 +107,11 @@ def _view(bead: str) -> dict:
 
 def _shown(page, uid: str) -> dict:
     """The task's state and label as the page's store holds them."""
-    return _js(page, f"(() => {{ const t = window.__board.getState().tasks.find((t) => t.uid === {json.dumps(uid)});"
-                     " return t ? { state: t.state, label: t.label, column: t.column } : {}; })()")
+    return _js(
+        page,
+        f"(() => {{ const t = window.__board.getState().tasks.find((t) => t.uid === {json.dumps(uid)});"
+        " return t ? { state: t.state, label: t.label, column: t.column } : {}; })()",
+    )
 
 
 def _held(project: Path, bead: str) -> str:
@@ -133,7 +135,9 @@ def _look(project: Path) -> None:
 
 def _quiet(fake, process) -> str:
     """A turn the agent ends by itself, with no question and no pull request."""
-    fake.update(process, {"sessionUpdate": "agent_message_chunk", "content": {"type": "text", "text": "Half of it is done."}})
+    fake.update(
+        process, {"sessionUpdate": "agent_message_chunk", "content": {"type": "text", "text": "Half of it is done."}}
+    )
     return "end_turn"
 
 
@@ -154,8 +158,10 @@ def _plan(seed, repo: int, monkeypatch) -> tuple[str, Path]:
     worktree = where.project / ".worktrees" / "p-x"
     dag = where.project / DAG
     dag.parent.mkdir(parents=True, exist_ok=True)
-    dag.write_text(f"# Task sequence: p-x\n\nFeature-Worktree: {worktree}\nFeature-Branch: {BRANCH}\n\n"
-                   "| Ticket | Title |\n|---|---|\n| X-1 | one |\n")
+    dag.write_text(
+        f"# Task sequence: p-x\n\nFeature-Worktree: {worktree}\nFeature-Branch: {BRANCH}\n\n"
+        "| Ticket | Title |\n|---|---|\n| X-1 | one |\n"
+    )
 
     def make_at(project, at, branch):
         if str(at) not in host.worktrees:
@@ -177,8 +183,16 @@ def _opened_pull(seed, repo: int, bead: str, number: int, branch: str) -> None:
     """The agent pushed `branch` and opened pull `number` on it, put on the bead as the board reads it."""
     where = seed.repos[repo]
     seed.host.origin.add(branch)
-    seed.host.pulls.append({"number": number, "state": "OPEN", "isDraft": False, "title": "t", "headRefName": branch,
-                            "url": f"https://github.com/{where.name}/app/pull/{number}"})
+    seed.host.pulls.append(
+        {
+            "number": number,
+            "state": "OPEN",
+            "isDraft": False,
+            "title": "t",
+            "headRefName": branch,
+            "url": f"https://github.com/{where.name}/app/pull/{number}",
+        }
+    )
     where.tracker.bd.beads[bead]["external_ref"] = f"gh-{number}"
     board.refresh(where.project)
     stream.watched(where.project)
@@ -197,7 +211,10 @@ def _board(board_at, fragment: str = ""):
 def _drawer(page, uid: str) -> str:
     _js(page, f"window.__board.dispatch({{ type: 'openDrawer', uid: {json.dumps(uid)} }}); 1")
     short = uid.rpartition("/")[2]
-    view = wait_for(lambda: _js(page, f"window.__board.getState().tasks.find((t) => t.uid === {json.dumps(uid)})?.short"), "the task")
+    view = wait_for(
+        lambda: _js(page, f"window.__board.getState().tasks.find((t) => t.uid === {json.dumps(uid)})?.short"),
+        "the task",
+    )
     drawer = f"drawer-{view}"
     wait_for(lambda: _in_page(page, f"{drawer}-head"), f"the drawer of {short}")
     return drawer
@@ -206,8 +223,13 @@ def _drawer(page, uid: str) -> str:
 def _press(page, uid: str, verb: str) -> None:
     """Press the action `verb` in the task's drawer, once it takes a press."""
     button = f"{_drawer(page, uid)}-action-{verb}"
-    wait_for(lambda: _in_page(page, button) and _js(page, f"document.getElementById('{button}').getAttribute('aria-disabled')") is None,
-             f"{button} to take a press")
+    wait_for(
+        lambda: (
+            _in_page(page, button)
+            and _js(page, f"document.getElementById('{button}').getAttribute('aria-disabled')") is None
+        ),
+        f"{button} to take a press",
+    )
     page("click", f"#{button}")
 
 
@@ -216,20 +238,28 @@ def _merge(page, uid: str) -> str:
     _js(page, WINDOWS)
     _press(page, uid, "merge")
     wait_for(lambda: _in_page(page, "confirm-merge-go"), "Confirm merge")
-    time.sleep(GUARD + 0.2)
+    armed(page, "confirm-merge-go")
     page("click", "#confirm-merge-go")
     address = wait_for(lambda: (_js(page, "window.opened.map((w) => w.address)") or [""])[-1], "the passkey window")
     host = f"localhost:{core.page_port()}"
     ticket = address.removeprefix(f"http://{host}/passkey/")
     body = json.dumps(make_fixtures.assertion(ticket, origin=f"http://{host}")).encode()
     conn = http.client.HTTPConnection(core.HOST, core.page_port(), timeout=5)
-    headers = {"Host": host, "Content-Type": "application/json", "Origin": f"http://{host}", "Sec-Fetch-Site": "same-origin"}
+    headers = {
+        "Host": host,
+        "Content-Type": "application/json",
+        "Origin": f"http://{host}",
+        "Sec-Fetch-Site": "same-origin",
+    }
     conn.request("POST", f"/passkey/{ticket}", body, headers)
     assert conn.getresponse().status == 200
     conn.close()
     _js(page, "window.opened.at(-1).close(); 1")
     # The dialog's Confirm leaves once the server answered the merge.
-    wait_for(lambda: not _in_page(page, "confirm-merge-go") and not _in_page(page, "confirm-merge-register"), "the merge's answer")
+    wait_for(
+        lambda: not _in_page(page, "confirm-merge-go") and not _in_page(page, "confirm-merge-register"),
+        "the merge's answer",
+    )
     return _text(page, "confirm-merge-said")
 
 
@@ -246,7 +276,9 @@ def test_the_plan_and_a_task_are_started_then_left_alone(board_at, owner, monkey
     page = _board(board_at)
     with subtests.test("the plan's epic"):
         _press(page, f"south/{epic}", "start")
-        working = wait_for(lambda: _shown(page, f"south/{epic}").get("state") == "working", "the epic to show Working", fail=False)
+        working = wait_for(
+            lambda: _shown(page, f"south/{epic}").get("state") == "working", "the epic to show Working", fail=False
+        )
         assert working, (_shown(page, f"south/{epic}"), _toasts(page))
         drive = seed.agents["p-x"]
         seed.until("the drive's brief", lambda: bool(drive.prompts()))
@@ -263,8 +295,9 @@ def test_request_review_reaches_the_tasks_agent_once(board_at, owner, subtests):
     south = seed.repos[1]
     bead = seed.task("in_review", 1)
     head = dict(seed.host.pulls[0])
-    reviewer = seed.agents[f"review-{bead}"] = FakeAgent(session=f"sess-review-{bead}",
-                                                       turns={"REVIEW": lambda fake, process: fake.held()})
+    reviewer = seed.agents[f"review-{bead}"] = FakeAgent(
+        session=f"sess-review-{bead}", turns={"REVIEW": lambda fake, process: fake.held()}
+    )
     page = _board(board_at)
     with subtests.test("the review runs"):
         _press(page, f"south/{bead}", "review")
@@ -301,7 +334,9 @@ def test_a_terminal_hand_off_is_taken_back_when_the_tui_quits(board_at, owner, s
     with subtests.test("the board takes the conversation back"):
         fake = seed.agents[bead]
         seed.until("the session is continued", lambda: act.takeback.TERMINAL_ENDED_TEXT in fake.prompts()[-1])
-        wait_for(lambda: _shown(page, f"south/{bead}").get("label") != "Handed to a terminal", "the board to take it back")
+        wait_for(
+            lambda: _shown(page, f"south/{bead}").get("label") != "Handed to a terminal", "the board to take it back"
+        )
         assert "av_terminal" not in _record(seed, 1, bead)
 
 
@@ -352,7 +387,9 @@ def test_av_tb_takes_the_stopped_task_and_refuses_a_second_take(board_at, owner,
         assert answer["ok"], answer
         board.refresh(south.project)
         stream.watched(south.project)
-        wait_for(lambda: _shown(page, f"south/{bead}").get("label") == "Handed to a terminal", "the board to show it taken")
+        wait_for(
+            lambda: _shown(page, f"south/{bead}").get("label") == "Handed to a terminal", "the board to show it taken"
+        )
     with subtests.test("a second take is refused"):
         # The first session's agent works in the worktree; a second session, another tree, asks.
         worktree = _record(seed, 1, bead)["av_worktree"]

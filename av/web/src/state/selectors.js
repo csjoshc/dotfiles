@@ -1,15 +1,12 @@
 // What the board's views show, computed from the store's plain data. It changes no input and
 // takes the time as `now` (epoch milliseconds), so tests fix it.
+import { columnsOf, doneWindow } from "../rules.js";
 import { layout } from "./graph.js";
 
-/** The board's columns in order: the values of a task's `column`. */
-export const COLUMNS = ["todo", "working", "needs_you", "in_review", "done"];
 /** The epic and agent filters' value for a task with none, and the key of the lane of such tasks. */
 export const NONE = "none";
 
 const DAY = 24 * 60 * 60 * 1000;
-/** How long the Done column keeps a closed task. */
-const DONE_DAYS = 7;
 /** The stamp of a task each kind of time filter reads: `active` is its last change. */
 const STAMP = { created: "created", active: "updated" };
 /** When each range of the time filter starts; today starts at local midnight. */
@@ -38,8 +35,8 @@ const FACETS = {
   time: (task, now) => TIMES.filter((time) => within(task, time, now)),
 };
 const FIELDS = Object.keys(FACETS);
-/** The fields whose values list in a fixed order, not by name. */
-const FIXED = { state: COLUMNS, time: TIMES };
+/** The fields whose values list in a fixed order, not by name: the columns' is the server's. */
+const fixed = (rules) => ({ state: columnsOf(rules), time: TIMES });
 
 const keyed = (list, name) => new Map(list.map((one) => [one.key, one[name]]));
 
@@ -77,9 +74,10 @@ export function filterTasks(tasks, epics, repos, filters, terms, now) {
  * For each filter field, the values left to choose, as `{value, name, count}`: those of the tasks
  * that pass the search terms and every other field's filter. `name` is the repo's name or the
  * epic's title, else the value. Values list by name with NONE last; columns and times keep their
- * own order. A chosen value stays listed at 0, so its select can still show it.
+ * own order, the columns' from the server's `rules`. A chosen value stays listed at 0, so its select
+ * can still show it.
  */
-export function facets(tasks, epics, repos, filters, terms, now) {
+export function facets(tasks, epics, repos, filters, terms, now, rules) {
   const fails = failing(epics, repos, filters, terms, now);
   const counts = Object.fromEntries(FIELDS.map((field) => [field, new Map()]));
   for (const task of tasks) {
@@ -92,25 +90,27 @@ export function facets(tasks, epics, repos, filters, terms, now) {
     }
   }
   const names = { repo: keyed(repos, "name"), epic: keyed(epics, "title") };
+  const ordered = fixed(rules);
   return Object.fromEntries(FIELDS.map((field) => {
     const count = counts[field];
     if (filters[field] && !count.has(filters[field])) count.set(filters[field], 0);
-    const rank = (value) => (FIXED[field] ? FIXED[field].indexOf(value) : Number(value === NONE));
+    const rank = (value) => (ordered[field] ? ordered[field].indexOf(value) : Number(value === NONE));
     const values = [...count].map(([value, n]) => ({ value, name: names[field]?.get(value) ?? value, count: n }));
     return [field, values.sort((a, b) => rank(a.value) - rank(b.value) || a.name.localeCompare(b.name))];
   }));
 }
 
 /**
- * The five columns of the tasks given, as `{key, tasks, older}`, each with its tasks in their order.
- * Done holds what closed in the last DONE_DAYS, newest first, and `older` counts what it leaves out.
+ * The columns of the tasks given, in the order of the server's `rules`, as `{key, tasks, older}`, each
+ * with its tasks in their order. Done holds what closed inside the rules' Done window, newest first,
+ * and `older` counts what it leaves out.
  */
-export function columns(tasks, now) {
-  return COLUMNS.map((key) => {
+export function columns(tasks, now, rules) {
+  return columnsOf(rules).map((key) => {
     const all = tasks.filter((task) => task.column === key);
     if (key !== "done") return { key, tasks: all, older: 0 };
     const closed = (task) => Date.parse(task.closed);
-    const recent = all.filter((task) => closed(task) >= now - DONE_DAYS * DAY);
+    const recent = all.filter((task) => closed(task) >= now - doneWindow(rules));
     return { key, tasks: recent.sort((a, b) => closed(b) - closed(a)), older: all.length - recent.length };
   });
 }
@@ -162,16 +162,16 @@ export function needsYou(tasks) {
  * The board runs down each column, lane by lane when `group` is "epic"; the list runs by column,
  * then by the last change, newest first; the graph runs layer by layer.
  */
-export function order(view, group, tasks, epics, now) {
+export function order(view, group, tasks, epics, now, rules) {
   let shown;
   if (view === "list") {
-    const rank = (task) => COLUMNS.indexOf(task.column);
+    const rank = (task) => columnsOf(rules).indexOf(task.column);
     shown = [...tasks].sort((a, b) => rank(a) - rank(b) || Date.parse(b.updated) - Date.parse(a.updated));
   } else if (view === "graph") {
     shown = layout(tasks).nodes.map((node) => node.task);
   } else {
     const groups = group === "epic" ? lanes(tasks, epics).map((lane) => lane.tasks) : [tasks];
-    shown = groups.flatMap((cards) => columns(cards, now)).flatMap((column) => column.tasks);
+    shown = groups.flatMap((cards) => columns(cards, now, rules)).flatMap((column) => column.tasks);
   }
   return shown.map((task) => task.uid);
 }

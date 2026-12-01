@@ -44,3 +44,44 @@ def test_registered_boards_are_read_from_the_page_registry(tmp_path: Path, monke
     registry.save_page("new", str(board.page_path(north)))
     # One per repo whose page file is there, by the page it was last opened under.
     assert board.registered() == {north: "new", south: "south"}
+
+
+def test_a_board_whose_file_went_is_dropped_with_no_registry_change(tmp_path: Path, monkeypatch):
+    from avlib import registry
+
+    monkeypatch.setenv("AV_STATE", str(tmp_path / "state"))
+    project = tmp_path / "north"
+    board.page_path(project).parent.mkdir(parents=True)
+    board.page_path(project).write_text("<p>board</p>")
+    registry.save_page("north", str(board.page_path(project)))
+    assert board.registered() == {project: "north"} and board.repos.key_of(project) == "north"
+    board.page_path(project).unlink()
+    assert board.registered() == {} and board.repos.key_of(project) is None
+
+
+def test_the_registry_is_read_again_only_once_it_moved(tmp_path: Path, monkeypatch):
+    """Every streamed agent chunk asks for both: while pages.json has not moved, neither parses it."""
+    from avlib import registry
+
+    monkeypatch.setenv("AV_STATE", str(tmp_path / "state"))
+    project = tmp_path / "north"
+    board.page_path(project).parent.mkdir(parents=True)
+    board.page_path(project).write_text("<p>board</p>")
+    board.write_hub()
+    registry.save_page("north", str(board.page_path(project)))
+    registry.save_page("hub", str(board.hub_path()))
+    reads = []
+    load = registry.load_pages
+
+    def counted() -> dict[str, str]:
+        reads.append(1)
+        return load()
+
+    monkeypatch.setattr(registry, "load_pages", counted)
+    for _ in range(3):
+        assert board.registered() == {project: "north"} and board.hub_page() == "hub"
+        assert board.repos.key_of(project) == "north"
+    assert len(reads) == 1
+    registry.save_page("again", str(board.hub_path()))  # which reads it once itself
+    assert board.registered() == {project: "north"} and board.hub_page() == "again"
+    assert len(reads) == 3

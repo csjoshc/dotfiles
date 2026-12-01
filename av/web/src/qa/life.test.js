@@ -189,10 +189,13 @@ const DONE = {
   close_reason: "Merged pull request #31",
 };
 
+// The rules a snapshot carries (routes/board_api.py).
+const RULES = { columns: ["todo", "working", "needs_you", "in_review", "done"], done_days: 7, text_cap: 10_000 };
+
 // The life in order: what happened, the event the server sends for it, the column the task is in
 // after it, and how many tasks then wait on the owner.
 const LIFE = [
-  ["the board loads", store.snapshot({ version: 1, repos: [REPO], tasks: [READY, OTHER], epics: [] }), "todo", 0],
+  ["the board loads", store.snapshot({ version: 1, repos: [REPO], tasks: [READY, OTHER], epics: [], rules: RULES }), "todo", 0],
   ["Start is pressed", store.task({ task: STARTING }), "working", 0],
   ["its agent has a session", store.agent({ task: WORKING }), "working", 0],
   ["its agent runs a command", store.agent({ task: RUNS_A_COMMAND }), "working", 0],
@@ -207,7 +210,7 @@ const LIFE = [
 
 // The columns that hold the task, by the selector the Board view draws from.
 const columnsOf = (state, uid) =>
-  columns(state.tasks, NOW)
+  columns(state.tasks, NOW, state.rules)
     .filter((column) => column.tasks.some((task) => task.uid === uid))
     .map((column) => column.key);
 

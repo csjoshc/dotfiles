@@ -11,6 +11,7 @@ from pathlib import Path
 import pytest
 from avlib import acp, act, board, core, deliver, kinds, passkey, server, threads, views
 from avlib.board import refresher
+from fake_bd import answer_reads, answer_writes
 from opened import open_page
 from server_support import CONFIRM, HEAD, STEP, Bd, Gh, board_page, call, comment, own_host, page
 
@@ -114,7 +115,7 @@ def test_a_cancel_not_posted_by_the_pages_own_shell_cancels_nothing(servers, tmp
     # A tracker a press can read the task's state from: p-1, Ready, which a Cancel closes.
     task = json.dumps({"_type": "issue", "id": "p-1", "title": "One task", "status": "open", "dependencies": []}) + "\n"
     reads = {("export",): task, ("ready", "--json"): '[{"id": "p-1"}]'}
-    monkeypatch.setattr(board.inputs, "_bd", lambda project, *args: reads.get(args))
+    answer_reads(monkeypatch, lambda project, *args: reads.get(args))
     monkeypatch.setattr(acp, "offers", lambda project: {})
     project = tmp_path / "proj"
     signed = open_page(board_page(project))
@@ -329,8 +330,8 @@ class TaskBoard:
         self.bd = FakeBd(datetime(2026, 11, 16, 12, 0, tzinfo=UTC), root=self.project)
         self.host = Host(self.bd, self.project)
         self.host.install(monkeypatch)
-        monkeypatch.setattr(board.inputs, "_bd", self.bd.answer)
-        monkeypatch.setattr(act.press, "_bd", lambda where, argv: (self.bd.run(argv), self.bd.printed))
+        answer_reads(monkeypatch, self.bd.answer)
+        answer_writes(monkeypatch, lambda where, argv: (self.bd.run(argv), self.bd.printed))
         monkeypatch.setattr(board.inputs, "fix", lambda where, argv: False)
         self.signed = open_page(board_page(self.project))
         self.at = own_host(self.signed)
@@ -460,7 +461,7 @@ def test_a_comment_on_a_tasks_diff_reaches_its_agent(task_board, monkeypatch):
         assert argv[0] == "git", argv
         return (0, "abc1234\n") if "merge-base" in argv else (0, DIFF)
 
-    monkeypatch.setattr(act.press, "_run", git)
+    monkeypatch.setattr(act.press, "call", git)
     # Devin takes requests at its turn boundaries in a terminal; held by this server over ACP it takes a
     # comment as a prompt, as Codex does.
     for harness in ("codex", "devin"):
