@@ -8,7 +8,7 @@ Ticket review is optional in both modes and runs when requested.
 It reports failing tickets for repair; write a critic report only when requested.
 
 Ticket Critic does not change ticket stages. New tickets start at `Stage: NEW`;
-`/todo build` changes a ticket to `Stage: BUILD` when implementation starts.
+`/todo`'s `todo.py dispatch` sets `Stage: BUILD` when implementation starts.
 
 ## With other skills
 
