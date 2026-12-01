@@ -258,6 +258,8 @@ def test_a_card_lights_its_passage_and_points_the_bar_at_its_thought(riddle):
     assert riddle.js("window.asked") == made
     press(riddle, "Reply")
     assert riddle.js("riddlePage.store.get().target") == {"kind": "thought", "id": made}
+    # The field's words name the thought the way the chip does.
+    assert riddle.js('document.querySelector("#rd-field").placeholder') == f"Reply to thought {made}"
 
 
 def test_the_keyboard_stays_in_the_margin_when_the_button_it_pressed_is_gone(riddle):

@@ -37,6 +37,9 @@ _NAMED_BEFORE = {"bg2": "bg_sunk", "s0": "line", "s1": "line_strong", "dim": "fg
 _STATE_COLOURS = {"ready": "blue", "starting": "cyan", "waiting": "faint", "held": "faint", "working": "teal",
                   "needs_you": "orange", "failed": "red", "stopped": "yellow", "in_review": "magenta",
                   "done": "green", "cancelled": "faint"}
+# The tokens a page's controls name, each the palette role it shows: blue is what can be clicked, red an
+# error. The tints and a field's edge are roles of their own (theme/palette.json).
+_TOKENS = {"link": "blue", "error": "red", "btn-primary": "blue", "btn-danger": "red"}
 
 
 # The palette's colour for each ink a note's drawing may name (riddle/drawing.py), by the role
@@ -73,25 +76,27 @@ def colour_variables(scope: str = ":root") -> str:
 
     def colours(theme: dict[str, str]) -> str:
         own = {role.replace("_", "-"): colour for role, colour in theme.items() if not role.startswith("_")}
-        before = {name: theme[role] for name, role in _NAMED_BEFORE.items()}
+        before = {name: theme[role] for name, role in (_NAMED_BEFORE | _TOKENS).items()}
         return " ".join(f"--{name}: {colour};" for name, colour in (own | before).items())
 
     # A state names a variable, not a colour, so the one rule holds in both themes.
     states = " ".join(f"--st-{state}: var(--{colour});" for state, colour in _STATE_COLOURS.items())
     # How secondary text is told from body text: in Night by its paler colour, and in Day by a
-    # lighter weight and a smaller size, since Day's quiet colours sit at the body's own contrast
-    # (theme/palette.json holds each at AA). Night's scale is 1 and its quiet weight the body's,
+    # lighter weight and a smaller size as well, since Day's quiet colours sit at AA (theme/palette.json)
+    # and can be no paler. Night's scale is 1 and its quiet weight the body's,
     # so every page in dark draws as it did.
     light = f"""{colours(day)}
     --text-weight: 400; --quiet-weight: 300; --quiet-scale: 0.9; --strong-weight: 600;
-    /* A button label is 5:1 on Day's blue and on its text colour alike; the fill stays the text colour. */
-    --btn: var(--fg); color-scheme: light;"""
+    color-scheme: light;"""
     return f"""
 {scope} {{
   {colours(night)}
   {states}
   --text-weight: 400; --quiet-weight: var(--text-weight); --quiet-scale: 1; --strong-weight: 600;
-  --btn: var(--accent); --on-btn: var(--bg); color-scheme: dark;
+  /* A solid button's label is the page's ground on the accent: 6.8:1 in Night, 5.1:1 in Day. */
+  --btn: var(--btn-primary); --on-btn: var(--bg); color-scheme: dark;
+  /* The quiet ink by name, for a rule outside this module (doc_css). */
+  --quiet-ink: {_QUIET_INK};
 }}
 @media (prefers-color-scheme: light) {{
   {on(':not([data-av-theme="dark"])')} {{
@@ -132,8 +137,8 @@ SCALE = {
     "line-tight": "1.3", "line-body": "1.45",
 }
 
-# The ink of labels, times and a line of status: the palette's dim mixed with the text, 4.6:1 on the
-# panel in light.
+# The ink of labels, times and a line of status: the palette's dim mixed with the text, at least 4.5:1 on
+# every ground and alert tint in both themes (tests/av/palette_tokens_test.py).
 _QUIET_INK = "color-mix(in srgb, var(--dim) 55%, var(--fg))"
 
 
@@ -208,7 +213,8 @@ def _css() -> str:
 /* The mark is where a press leads: a sun while the page is dark, a moon while it is light. */
 #av-theme .av-moon, :root[data-av-shown="light"] #av-theme .av-sun {{ display: none; }}
 :root[data-av-shown="light"] #av-theme .av-moon {{ display: block; }}
-/* Connected is a dot before the words. */
+/* Connected is a dot before the words: the palette's green is under 3:1 as text
+   on the panel in light. */
 #av-status {{ flex: 1; min-width: 0; padding: 0 6px; font-size: calc(12px * var(--quiet-scale)); line-height: 1.35;
   color: var(--ink2); font-weight: var(--quiet-weight); }}
 #av-status.av-on::before {{ content: ""; display: inline-block; width: 6px; height: 6px; margin-right: 6px;
@@ -463,12 +469,12 @@ def framed_page(title: str, address: str, signed_id: str, chat: bool = True, app
     return _shell(title, frame, signed_id, chat, theme)
 
 
-def board_page(signed_id: str, theme: str, entry: dict) -> str:
+def board_page(signed_id: str, theme: str, entry: dict, chat: bool = True) -> str:
     """The one board's page: the built client runs in the shell document itself, in `#board-root`,
     where a framed page's frame stands — so `c` and the Comment toggle point at its elements as a
     doc's. `entry` is the client's entry of the dist's Vite manifest: its `file`, and its `css` when
     the build emits one, each served from the page's /web/ route. The panel starts folded: the board
-    fills the page until the rail's button opens it."""
+    fills the page until the rail's button opens it; with `chat` off it is hidden, as on any shell."""
     base = f"/p/{urllib.parse.quote(signed_id, safe='')}/web"
     head = "".join(
         f'<link rel="stylesheet" href="{base}/{escape(urllib.parse.quote(name, safe="/"))}">\n'
@@ -476,7 +482,7 @@ def board_page(signed_id: str, theme: str, entry: dict) -> str:
     )
     head += f'<script type="module" src="{base}/{escape(urllib.parse.quote(entry["file"], safe="/"))}"></script>\n'
     subject = '<div id="board-root"></div><div class="av-marks"></div>'
-    return _shell("Board", subject, signed_id, True, theme=theme, folded=True, head=head)
+    return _shell("Board", subject, signed_id, chat, theme=theme, folded=True, head=head)
 
 
 def passkey_page(purpose: str, binding: tuple | None, options: dict) -> str:

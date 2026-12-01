@@ -155,9 +155,9 @@ def test_a_shell_carries_the_chosen_theme():
 # Tokyo Night under the names a page reads it by: each colour in Night (dark), then in Day (light).
 TOKYO = {
     "--bg": ("#1a1b26", "#e1e2e7"), "--bg-sunk": ("#16161e", "#d5d6db"), "--bg-raised": ("#1f2335", "#e9e9ed"),
-    "--bg-hi": ("#292e42", "#c4c8da"), "--line": ("#2f334d", "#c8cad6"), "--line-strong": ("#3b4261", "#a8aecb"),
-    "--fg": ("#c0caf5", "#3359b2"), "--fg-soft": ("#a9b1d6", "#4c5a8a"), "--muted": ("#737aa2", "#4a5a95"),
-    "--faint": ("#565f89", "#525b88"), "--blue": ("#7aa2f7", "#145abb"), "--cyan": ("#7dcfff", "#006587"),
+    "--bg-hi": ("#292e42", "#d4d7e4"), "--line": ("#2f334d", "#c8cad6"), "--line-strong": ("#3b4261", "#a8aecb"),
+    "--fg": ("#c0caf5", "#363c49"), "--fg-soft": ("#a9b1d6", "#4c5a8a"), "--muted": ("#9ba0bc", "#4a5a95"),
+    "--faint": ("#8d95b8", "#525b88"), "--blue": ("#7aa2f7", "#145abb"), "--cyan": ("#7dcfff", "#006587"),
     "--teal": ("#1abc9c", "#0d6957"), "--green": ("#9ece6a", "#4c6531"), "--yellow": ("#e0af68", "#735933"),
     "--orange": ("#ff9e64", "#914b00"), "--red": ("#f7768e", "#a83246"), "--magenta": ("#bb9af7", "#781eed"),
 }
@@ -190,9 +190,9 @@ def test_pages_use_tokyo_night():
     for at, theme in enumerate((dark, chosen_light)):
         assert {name: theme.get(name) for name in TOKYO} == {name: colours[at] for name, colours in TOKYO.items()}
         assert {name: theme.get(name) for name in before} == {name: TOKYO[now][at] for name, now in before.items()}
-    # A filled button is the accent in dark. Day's blue is too pale under a label, so light fills with the text colour.
+    # A filled button is the accent in both themes, its label the page's ground (tests/av/palette_tokens_test.py).
     assert (dark["--btn"], dark["--on-btn"]) == ("#7aa2f7", "#1a1b26")
-    assert (chosen_light["--btn"], chosen_light["--on-btn"]) == ("#3359b2", "#e1e2e7")
+    assert (chosen_light["--btn"], chosen_light["--on-btn"]) == ("#145abb", "#e1e2e7")
 
 
 def test_each_task_state_has_a_colour():

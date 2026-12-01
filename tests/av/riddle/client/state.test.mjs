@@ -194,7 +194,7 @@ describe("the state of the page", () => {
     const held = after(before, { ...sent, agentConnected: false });
     assert.deepEqual(held, {
       ...initial(), thoughts: filed, rev: "r2", gen: 1,
-      status: "Filed 2. No agent has this note open; it is answered when one does.", saidAt: 1,
+      status: "Sent 2. They're answered when an agent opens this note.", saidAt: 1,
     });
   });
 

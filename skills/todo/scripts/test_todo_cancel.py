@@ -39,12 +39,21 @@ def root(tmp_path):
     return root
 
 
-@pytest.fixture
+@pytest.fixture(autouse=True)
 def bd(monkeypatch) -> Any:
-    """The tracker of the drive's primary checkout, in memory."""
+    """The tracker of the drive's primary checkout, in memory, for every test: cancel's settle looks
+    for the plan's epic even when no ticket names a bead, and a test must not reach the real `bd`."""
     tracker = fake_beads.FakeBeads(datetime(2026, 11, 5, 12, 0, tzinfo=UTC))
     monkeypatch.setattr(todo, "tracker", lambda project: tracker)
     return tracker
+
+
+@pytest.fixture(autouse=True)
+def write_state(request, monkeypatch):
+    """The drive-wide write check answered as a healthy drive, for every test on the hand-built drive."""
+    if "root" in request.fixturenames:
+        return hand_built.write_states(monkeypatch, request.getfixturevalue("root"))
+    return None
 
 
 @pytest.fixture
@@ -159,6 +168,51 @@ def test_cancel_marks_the_ticket_and_keeps_its_row(root, observed):
         "A: CANCELLED (no longer needed)",
         "Growth: original=2 added=0 cancelled=1",
     ]
+
+
+@pytest.mark.pure
+@pytest.mark.parametrize(("state", "refusal"), [
+    ("inside-worker", "caller is inside recorded worker"),
+    ("agent-local-tracked", ".agent-local/ must be ignored"),
+    ("baseline-unfinished", "missing finished Baseline-Log"),
+])
+def test_cancel_refuses_where_dispatch_would_not_write(root, observed, write_state, state, refusal):
+    """cancel runs the drive-wide write checks dispatch runs before its first write."""
+    edit(ticket(root, "a"), "Stage: NEW", 'Stage: "BUILD"\nWorktree: "' + str(hand_built.worker_path(root)) + '"')
+    write_state(state)
+    before = snapshot(root)
+    with pytest.raises(todo.TodoError, match=re.escape(refusal)):
+        run(root, "B", "no longer needed")
+    assert snapshot(root) == before
+
+
+@pytest.mark.pure
+def test_cancel_refuses_a_drive_that_stops_being_writable_before_it_writes(root, observed, monkeypatch):
+    """The gather that confirms the plan is checked again, as dispatch checks its fresh gather."""
+    looks = iter(["healthy", "baseline-unfinished"])
+    monkeypatch.setattr(todo, "observe_write", lambda facts: hand_built.write_seen(next(looks), root))
+    before = snapshot(root)
+    with pytest.raises(todo.TodoError, match=re.escape("missing finished Baseline-Log")):
+        run(root, "B", "no longer needed")
+    assert snapshot(root) == before
+
+
+@pytest.mark.pure
+@pytest.mark.parametrize("state", ["directory-gone", "never-added"])
+def test_cancel_winds_down_a_plan_whose_feature_worktree_is_broken(root, monkeypatch, state):
+    """A missing or unregistered feature worktree refuses dispatch and append, never cancel:
+    cancel is how such a plan is wound down."""
+    broken = hand_built.feature_state(state, root)
+    edit(root / hand_built.DAG, f"Feature-Worktree: {root}/feature", f"Feature-Worktree: {broken.header['Feature-Worktree']}")
+
+    def gathered(dag):
+        header, entries = todo.parse_dag((root / hand_built.DAG).read_text())
+        return todo.drive_facts(root / hand_built.DAG, header, entries, broken.worktrees, broken.seen)
+
+    monkeypatch.setattr(todo, "gather", gathered)
+    assert gathered(None).feature_errors
+    output = run(root, "B", "the plan is wound down")
+    assert fields(root, "b")["Stage"] == "CANCELLED" and "B: CANCELLED" in output
 
 
 @pytest.mark.pure
@@ -494,6 +548,26 @@ def test_a_plan_that_moves_between_gathers_refuses(root, observed, monkeypatch):
     with pytest.raises(todo.TodoError, match="facts changed before cancelling"):
         run(root, "A", "dropped")
     assert snapshot(root) == before
+
+
+@pytest.mark.pure
+def test_a_plan_changed_during_the_ticket_writes_keeps_its_change(root, observed, monkeypatch):
+    """The DAG is written last, after the ticket files: an edit to it since the second gather read it
+    refuses the DAG write, as a changed ticket refuses its own, and the edit stays on disk."""
+    intent_column(root)
+    dag = root / hand_built.DAG
+    real_write = todo.atomic_write
+
+    def edited_meanwhile(path, data, **kw):
+        result = real_write(path, data, **kw)
+        if Path(path).name == "a.md":
+            edit(dag, "build B", "build B, edited meanwhile")
+        return result
+
+    monkeypatch.setattr(todo, "atomic_write", edited_meanwhile)
+    with pytest.raises(todo.TodoError, match="task sequence changed before cancelling"):
+        run(root, "A", "dropped")
+    assert "build B, edited meanwhile" in dag.read_text() and "(cancelled" not in dag.read_text()
 
 
 @pytest.mark.pure

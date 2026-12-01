@@ -120,8 +120,15 @@ def shape(exported: str, ready: str) -> dict:
 def _shared_prefix(ids: set[str]) -> str:
     """The project prefix every bead id starts with ("dotfiles-"), or nothing when they differ. The
     board shows ids without it; bd takes the short form too."""
-    heads = {i.partition("-")[0] + "-" if "-" in i else "" for i in ids}
+    heads = {_id_prefix(i) for i in ids}
     return heads.pop() if len(heads) == 1 else ""
+
+
+def _id_prefix(bead: str) -> str:
+    """An id's project prefix with its dash ("web-app-" of "web-app-a3f2"), or "" for none. bd
+    prefixes may hold a hyphen, the rest of an id never does, so it ends at the last '-'."""
+    head, dash, _ = bead.rpartition("-")
+    return head + dash
 
 
 def layers(ids: set[str], edges: list[tuple[str, str, str]]) -> dict[str, int]:
@@ -216,22 +223,25 @@ def label(i: dict, data: dict, name: str) -> str:
     return _STATES[name]
 
 
-def waiting_on(i: dict, data: dict) -> str:
-    """What a waiting task waits on: its first live blocker by its whole id, and "+N" for the others;
-    "" for a task nothing live blocks. Never the id cut after the shared prefix: "north-2" read "2"
-    is a count to whoever reads it."""
-    needs = data["blocked"].get(i["id"]) or []
+def waiting_on(i: dict, needs: list[str]) -> str:
+    """What a task waiting on `needs` says: its first live blocker, plus " +N" for the others.
+    Drops the task's own prefix when they share one and the short id is not all digits (so
+    "north-2" is not read "2" as a count); another repo's blocker stays whole."""
     if not needs:
         return ""
-    return f"Waiting on {needs[0]}" + (f" +{len(needs) - 1}" if len(needs) > 1 else "")
+    own = _id_prefix(i["id"])
+    first = needs[0]
+    short = first.removeprefix(own) if _id_prefix(first) == own else first
+    shown = first if short.isdigit() else short
+    return f"Waiting on {shown}" + (f" +{len(needs) - 1}" if len(needs) > 1 else "")
 
 
 def _builtin_label(i: dict, data: dict, name: str) -> str:
     """The built-in label rules, or "" when none speaks: `label` asks `LABELS` then."""
     agent = data["agents"].get(i["id"]) or {}
     if name == "waiting":
-        if said := waiting_on(i, data):
-            return said
+        if needs := data["blocked"].get(i["id"]):
+            return waiting_on(i, needs)
         until = (i.get("defer_until") or "")[:10]
         return f"Waiting, deferred until {until}" if until else "Waiting, deferred"
     if name == "held":

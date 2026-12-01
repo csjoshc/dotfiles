@@ -9,7 +9,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import * as api from "../api.js";
 import { shells } from "../keys.js";
 import { doneWindow } from "../rules.js";
-import { order } from "../state/selectors.js";
+import { arranged, order } from "../state/selectors.js";
 import { closeDrawer, detail, openDrawer, select, settled, taskOf } from "../state/store.js";
 import { ActionBar } from "./ActionBar.jsx";
 import { ActivityFeed, feedEntries } from "./ActivityFeed.jsx";
@@ -181,7 +181,9 @@ export function Drawer({ state, dispatch, tasks, now }) {
       const step = moving[event.key];
       // A move is the plain key alone: a modified press is the browser's, not the drawer's.
       if (!step || event.metaKey || event.ctrlKey || event.altKey || event.shiftKey) return;
-      const uids = order(state.view, state.group, tasks, state.epics, now, state.rules);
+      // The roomy graph walks other than the narrow one: the width it was drawn at says which.
+      const graphWidth = document.querySelector(".graph-view")?.clientWidth ?? 0;
+      const uids = order(state.view, state.group, tasks, state.epics, now, state.rules, arranged(state, graphWidth));
       const at = uids.indexOf(uid);
       const next = uids[at + step];
       if (at < 0 || next === undefined) return;

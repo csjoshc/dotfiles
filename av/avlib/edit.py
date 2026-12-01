@@ -28,13 +28,12 @@ import hashlib
 import os
 import re
 import stat
-import tempfile
 import threading
 from collections.abc import Iterator
 from pathlib import Path
 from typing import Any
 
-from avlib import core
+from avlib import atomic, core
 
 # CRLF first: it ends in LF too.
 _ENDS = (b"\r\n", b"\n", b"\r")
@@ -384,7 +383,7 @@ def _write(path: Path, old: bytes, new: bytes, mode: int) -> None:
     in the directory it was made in, held open, so one renamed during the save keeps none."""
     folder = os.open(path.parent, os.O_RDONLY | os.O_DIRECTORY)
     try:
-        staged = _staged(path, new, mode)
+        staged = atomic.staged(path, new, mode)
         try:
             with _copy_kept(path, old):
                 # Recheck after staging and backup creation so intervening external edits are not overwritten.
@@ -396,11 +395,11 @@ def _write(path: Path, old: bytes, new: bytes, mode: int) -> None:
                 _copy_metadata(path, staged)
                 os.replace(staged, path)
         except (FileNotFoundError, NotADirectoryError):
-            _drop(staged, folder)
+            atomic.drop(staged, folder)
             _check(path)
             raise
         except BaseException:
-            _drop(staged, folder)
+            atomic.drop(staged, folder)
             raise
     finally:
         os.close(folder)
@@ -410,7 +409,7 @@ class _ChangedDuringSave(Exception):
     """The file changed after the save was planned."""
 
 
-def _copy_metadata(source: Path, staged: str) -> None:
+def _copy_metadata(source: Path, staged: Path) -> None:
     """Preserve extended attributes when the platform exposes xattr operations."""
     listxattr = getattr(os, "listxattr", None)
     getxattr = getattr(os, "getxattr", None)
@@ -443,7 +442,7 @@ def _copy_kept(path: Path, old: bytes) -> Iterator[None]:
         yield
     except BaseException:
         if earlier is None:
-            _drop(copy)
+            atomic.drop(copy)
         else:
             # Whatever stops the return of the earlier copy must not hide why the save was refused.
             with contextlib.suppress(OSError):
@@ -478,35 +477,12 @@ def _copy_name(path: Path) -> str:
 
 def _put(copy: Path, data: bytes, *, times: tuple[int, int] | None = None) -> None:
     """Put `data` at a copy's name, whole, with mode 0600."""
-    staged = _staged(copy, data, 0o600)
+    staged = atomic.staged(copy, data, 0o600)
     try:
         if times is not None:
             os.utime(staged, ns=times)
         with _GUARD:
             os.replace(staged, copy)
     except BaseException:
-        _drop(staged)
+        atomic.drop(staged)
         raise
-
-
-def _staged(target: Path, data: bytes, mode: int) -> str:
-    """A temporary file beside `target` that holds `data` with `mode`, to be renamed over it."""
-    handle, name = tempfile.mkstemp(prefix=f".{target.name}.", suffix=".av-tmp", dir=target.parent)
-    try:
-        with os.fdopen(handle, "wb") as out:
-            out.write(data)
-            os.fchmod(handle, mode)
-    except BaseException:
-        _drop(name)
-        raise
-    return name
-
-
-def _drop(name: str | Path, folder: int | None = None) -> None:
-    """Remove `name`, or with `folder`, the directory it was made in held open, the entry of its base name there."""
-    # Whatever stops the removal must not hide why the save was refused.
-    with contextlib.suppress(OSError):
-        if folder is None:
-            os.unlink(name)
-        else:
-            os.unlink(os.path.basename(name), dir_fd=folder)

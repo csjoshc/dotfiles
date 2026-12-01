@@ -50,7 +50,7 @@ def test_the_shell_tells_a_draw_before_it_makes_it(doc, agent_writes, wait_for_r
     # A comment drafted on the doc leaves a mark, so the first draw has a mark to redraw. Comment
     # is turned off again: while it is on, the element under the pointer is marked as well.
     comment_mode(page)
-    comment_on(page, ".av-doc code", "which step?")
+    comment_on(page, ".av-doc p code", "which step?")
     comment_mode(page, on=False)
     wait_for(lambda: page("get", "count", ".av-marks .av-mark")["count"] == 1, "the draft's mark alone to show")
     # What each event of the seam carried and what the doc showed as it fired. The changes of a
@@ -177,9 +177,11 @@ def test_av_doc_sees_the_kept_node_in_place(doc, page, agent_writes, wait_for_re
 
 
 def test_a_keeper_that_throws_stops_no_draw(doc, agent_writes, wait_for_rev, page):
-    # A comment drafted on the doc leaves a mark on text the draw replaces.
+    # A comment drafted on the doc leaves a mark on text the draw replaces: the front matter's,
+    # its disclosure opened, which no keeper below keeps.
+    page("eval", "(() => { document.querySelector('.av-front').open = true; return true })()")
     comment_mode(page)
-    comment_on(page, ".av-doc code", "which step?")
+    comment_on(page, ".av-front code", "which step?")
     comment_mode(page, on=False)
     wait_for(lambda: page("get", "count", ".av-marks .av-mark")["count"] == 1, "the draft's mark alone to show")
     # Three listeners keep a node each. The first one's way of placing it throws, the second's

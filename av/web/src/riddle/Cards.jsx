@@ -156,8 +156,9 @@ function Said({ message }) {
 // Not drawn again while another card is hovered: `lit` changes with every card the pointer crosses.
 // `declined`: riddle had nothing to add to the call, which dismissed the thought in the note. Its
 // card stays until the next load, so the owner reads that answer: it says nothing of a state, and
-// has Reply, which opens the thought again, and Hide, which puts the card away.
-const Card = memo(function Card({ thought, lit, watch, declined, clicks }) {
+// has Reply, which opens the thought again, and Hide, which puts the card away. `unheard`: no agent
+// has the note open, so a card that waits says so.
+const Card = memo(function Card({ thought, lit, watch, declined, clicks, unheard }) {
   const { store } = usePage();
   const [busy, press] = usePress(clicks);
   const { id } = thought;
@@ -170,7 +171,7 @@ const Card = memo(function Card({ thought, lit, watch, declined, clicks }) {
     setUnfolded(false);
   }
   const whole = !resolved || unfolded;
-  const states = words.states(declined ? { ...thought, state: "open" } : thought);
+  const states = words.states(declined ? { ...thought, state: "open" } : thought, unheard);
 
   // The card's passage is lit while the pointer or the focus is in the card: the one leaving does
   // not put the light out while the other is still there. So a passage stays lit after Show
@@ -216,7 +217,11 @@ const Card = memo(function Card({ thought, lit, watch, declined, clicks }) {
       }}
     >
       <h2 className="rd-about">{words.about(thought)}</h2>
-      {states.length > 0 && <p className="rd-states">{states.map((state) => <span key={state}>{state}</span>)}</p>}
+      {states.length > 0 && (
+        <p className="rd-states">
+          {states.map((state) => <span key={state} title={state === words.UNHEARD ? words.unheardHow() : undefined}>{state}</span>)}
+        </p>
+      )}
       {whole && thought.messages.map((message, at) => <Said key={at} message={message} />)}
       {/* Resolve and Reopen are one button at one place, so the focus stays on it as the card folds. */}
       <div className="rd-acts">
@@ -242,37 +247,40 @@ function Undrawn({ id, watch }) {
 }
 
 // Puts each part of the margin where it stands and answers the ids of `thoughts`, the ones that
-// have a card, in the order of their passages in the note; one with no passage to stand by (a
-// thought on the whole note, or words that are gone with their lines) comes last. A thought whose
-// card is not drawn yet has its place in that order, and no part to put. Narrow, the parts follow
-// each other and nothing is set. Wide, what is said above the cards starts level with the note's
-// text, each card is at its passage or under the part before it, and the dismissed list comes under
-// the last card, or level with the note's text when no part is before it: the setup bar is over
-// what stands higher.
+// have a card, in the order of their passages in the note; one with no passage to stand by (words
+// that are gone with their lines, and narrow, a thought on the whole note) comes last. A thought
+// whose card is not drawn yet has its place in that order, and no part to put. Narrow, the parts
+// follow each other and nothing is set. Wide, what is said above the cards starts level with the
+// note's text, and so do the cards on the whole note, first: they belong to no passage, and at the
+// top of the margin they are read before the rest. Each other card is at its passage or under the
+// part before it, and the dismissed list comes under the last card, or level with the note's text
+// when no part is before it: the setup bar is over what stands higher.
 function arranged(list, thoughts) {
   const drawn = new Map([...list.querySelectorAll(":scope > .rd-card")].map((el) => [el.dataset.thought, el]));
   // The note's blocks are read once for all the thoughts, and not at all for none.
   const held = thoughts.length ? starts() : [];
+  const wide = matchMedia(WIDE).matches;
+  const doc = wide ? note() : null;
+  const box = doc?.getBoundingClientRect();
+  const frame = doc && getComputedStyle(doc);
+  // Where the note's text starts, on a wide window: no passage stands higher.
+  const start = doc ? box.top + scrollY + (parseFloat(frame.paddingTop) || 0) : null;
   const cards = thoughts
-    .map((thought) => ({ el: drawn.get(String(thought.id)), id: thought.id, top: topOf(thought, held) }))
+    .map((thought) => ({ el: drawn.get(String(thought.id)), id: thought.id, top: thought.quote === null ? start : topOf(thought, held) }))
     .sort((one, other) => (one.top ?? Infinity) - (other.top ?? Infinity) || one.id - other.id);
   const ids = cards.map((card) => card.id);
   const region = list.parentElement;
-  if (!matchMedia(WIDE).matches) {
+  if (!wide) {
     for (const el of list.children) el.style.top = "";
     long(region, "");
     long(document.body, "");
     return ids;
   }
-  const doc = note();
-  const box = doc.getBoundingClientRect();
-  const frame = getComputedStyle(doc);
   // The note ends with room for the bar fixed at the bottom. The margin gets the same room, so its
-  // last card is not left under the bar, and a card on the whole note stands where the text ends.
+  // last card is not left under the bar, and a card whose words are gone stands where the text ends.
   const room = parseFloat(frame.paddingBottom) || 0;
   const head = list.querySelector(":scope > .rd-head:not(.rd-idle)");
   const foot = list.querySelector(":scope > .rd-gone");
-  const start = box.top + scrollY + (parseFloat(frame.paddingTop) || 0);
   const parts = [
     ...(head ? [{ el: head, top: start }] : []),
     ...cards.filter((card) => card.el).map((card) => ({ el: card.el, top: card.top ?? box.bottom + scrollY - room })),
@@ -442,7 +450,7 @@ export function Cards() {
         {/* A card that cannot be drawn says so in its place, and is tried when its thought arrives anew. */}
         {cards.map((thought) => (
           <Whole key={thought.id} of={thought} instead={<Undrawn id={thought.id} watch={watch} />}>
-            <Card thought={thought} lit={state.lit === thought.id} watch={watch} declined={thought.state === "dismissed"} clicks={clicks} />
+            <Card thought={thought} lit={state.lit === thought.id} watch={watch} declined={thought.state === "dismissed"} clicks={clicks} unheard={state.agentConnected === false} />
           </Whole>
         ))}
         {gone.length > 0 && (
