@@ -339,14 +339,13 @@ _PANEL_HTML = """
 """
 
 
-def _client(signed_id: str, steps: dict | None = None) -> str:
+def _client(signed_id: str) -> str:
     """The script tag for the client. A module, so it runs once the panel is parsed and
     can read the URL it was loaded from. The tag also carries what the client must know about
     requests, which only the kinds registry defines: the caps, the panel's labels, and the
     arguments that sum up what a request points at."""
     src = f"/p/{urllib.parse.quote(signed_id, safe='')}/client/shell.js"
-    carried = {"limits": kinds.LIMITS, "labels": kinds.LABELS, "summaries": kinds.SUMMARIES}
-    data = escape(json.dumps(carried | ({"steps": steps} if steps else {})))
+    data = escape(json.dumps({"limits": kinds.LIMITS, "labels": kinds.LABELS, "summaries": kinds.SUMMARIES}))
     return f'<script type="module" src="{src}" data-av-kinds="{data}"></script>'
 
 
@@ -394,7 +393,6 @@ def _shell(
     folded: bool = False,
     head: str = "",
     riddle: str | None = None,
-    steps: dict | None = None,
 ) -> str:
     """The shell page around what it shows. The title is a file's name or an app's URL: text, never markup.
     Every page opens with the Comment toggle off: reading, selecting to copy and clicking are the
@@ -418,7 +416,7 @@ def _shell(
 {tags}<body class="{body}">
 {subject_html}
 {panel}
-{_client(signed_id, steps)}
+{_client(signed_id)}
 """
 
 
@@ -437,7 +435,10 @@ def doc_page(
         marked = "" if rev is None else f' data-rev="{escape(rev)}"'
         subject = f'<main class="av-doc"{marked}>{body_html}</main><div class="av-marks"></div>'
         shell = _shell(title, subject, signed_id, chat, theme=theme)
-        return shell
+        if rev is None:
+            return shell
+        src = f"/p/{urllib.parse.quote(signed_id, safe='')}/client/edit/main.js"
+        return f'{shell}<script type="module" src="{src}"></script>\n'
     subject = f'<main class="av-doc">{body_html}</main><div class="av-marks"></div>'
     frame = f"""<header id="rd-setup" aria-label="Setup"></header>
 {subject}
@@ -448,8 +449,7 @@ def doc_page(
     return _shell(title, frame, signed_id, chat, theme=theme, riddle=_built(signed_id, client) if client else "")
 
 
-def framed_page(title: str, address: str, signed_id: str, chat: bool = True, app: bool = False, theme: str = "",
-                steps: dict | None = None, joined: bool = False) -> str:
+def framed_page(title: str, address: str, signed_id: str, chat: bool = True, app: bool = False, theme: str = "") -> str:
     """The shell of an HTML page or an app, with it in one frame. `address` is the page on the content port.
     It is in data-src, not src: the client starts the load once it listens, so it misses nothing the
     frame says. No referrer goes with the load: the shell's address holds the signed id.
@@ -457,11 +457,9 @@ def framed_page(title: str, address: str, signed_id: str, chat: bool = True, app
     a board: the board's client runs in the shell's own document (board_page)."""
     frame = (
         f'<iframe class="av-frame" title="{escape(title)}" sandbox="{_SANDBOX}" referrerpolicy="no-referrer" '
-        f'data-src="{escape(address)}"{" data-app" if app else ""}{" data-board" if steps else ""}></iframe>'
+        f'data-src="{escape(address)}"{" data-app" if app else ""}></iframe>'
     )
-    if joined:
-        frame = f'<nav><a href="/p/{escape(signed_id)}/joined/">Open joined board</a></nav>' + frame
-    return _shell(title, frame, signed_id, chat, theme, steps=steps)
+    return _shell(title, frame, signed_id, chat, theme)
 
 
 def board_page(signed_id: str, theme: str, entry: dict) -> str:
