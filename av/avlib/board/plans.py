@@ -1,6 +1,6 @@
 """The plan feature's rules for the board's `LABELS` and `OFFERS` (`board/state.py`): a task a /todo
-drive runs says Working by the drive's agent (`label`); a plan's epic offers no Start, since act has
-no route that runs a plan's drive yet, and says so when a drive runs it outside the board; a child
+drive runs says Working by the drive's agent (`label`); a plan's epic offers the one Start of its
+plan, which runs the drive, unless a drive runs it outside the board, and the epic says so; a child
 of a plan is moved by the drive, and any other task with live children by them, so neither is
 started itself (`offers`); a ticket the plan cancelled is Cancelled with its reason, and offers no
 Reopen (`plan_cancelled`); and `plan_of` names the plan a bead is the epic of. `ACTIONS` holds the
@@ -52,16 +52,16 @@ def label(i: dict, data: dict, name: str) -> str:
 
 def offers(i: dict, data: dict, name: str, so_far: tuple[str, ...]) -> tuple[str, ...]:
     """The actions a task is offered: nothing for a child of a plan, which the drive moves in every
-    state. A Ready epic of a plan offers no start: act would start it as an ordinary task, not run
-    the plan's drive. Any other task with live children offers no start: it is moved by its
-    children, never started itself. The built-in answer
+    state. A Ready epic of a plan keeps its start, which runs the plan's drive, with live tickets
+    under it or none, unless a drive runs the plan outside the board. Any other task with live
+    children offers no start: it is moved by its children, never started itself. The built-in answer
     for Ready is a start and then Cancel, so the first is dropped. A ticket its plan cancelled
     offers no Reopen either: the plan's next status would close it again."""
     if _child_of_plan(i, data) or plan_cancelled(i):
         return ()
     if name != "ready":
         return so_far
-    held = bool(plan_of(i, data)) or _has_live_child(i, data)
+    held = _driven_outside(i, data) if plan_of(i, data) else _has_live_child(i, data)
     return so_far[1:] if held else so_far
 
 
