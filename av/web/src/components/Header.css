@@ -61,11 +61,21 @@
 .seg .tool {
   border-radius: var(--radius-1);
 }
-/* The pressed switch is the one filled part of its group — the same fill the shell's own pressed
-   pick carries, the one token pair that keeps its label at contrast in both themes. */
+/* The pressed switch stands raised out of its sunk group: a lighter surface, an edge and a shadow,
+   in the text's own colour. Not the solid accent: New task is the toolbar's one solid button. */
 .seg .tool[aria-pressed="true"] {
-  background: var(--btn);
-  color: var(--on-btn);
+  border-color: var(--line-strong);
+  background: var(--bg-raised);
+  box-shadow: 0 1px 2px color-mix(in srgb, var(--bg-sunk) 60%, transparent);
+  color: var(--fg);
+}
+/* A pressed switch that takes no press (grouping outside the board) drops its surface for the
+   dashed edge every tool that is off carries. */
+.seg .tool[aria-pressed="true"][aria-disabled="true"] {
+  border-color: var(--line);
+  background: none;
+  box-shadow: none;
+  color: var(--fg-soft);
 }
 
 /* Pushes the tools to the row's other side; on a wrapped row it keeps no space. */
