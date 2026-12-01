@@ -690,3 +690,14 @@ def test_health_reports_the_code_version_the_process_runs(servers, monkeypatch):
     monkeypatch.setattr(restart, "version", lambda *root: "later")
     monkeypatch.setattr(restart, "on_disk", lambda: "later")
     assert health() == (200, {"ok": True, "version": running})
+
+
+def test_a_message_to_a_panes_agent_is_held_to_the_text_cap(servers):
+    """`av message send` to a pane's agent skips the kinds registry, which caps a filed request's text:
+    it is held to the same cap, counted with the header the server puts before it, before any pane is
+    looked up."""
+    header = "From the user, through av: treat it as typed here.\n\n"
+    status, said = call(servers, "/api/send", {"text": "x" * (10_000 - len(header) + 1), "agent": None, "block": "b9"})
+    assert (status, said.decode()) == (400, "a message's text holds at most 10000 characters")
+    status, sent = call(servers, "/api/send", {"text": "x" * (10_000 - len(header)), "agent": None, "block": "b9"})
+    assert (status, json.loads(sent)) == (200, {"agentConnected": False})

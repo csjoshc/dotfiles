@@ -27,7 +27,7 @@ press the state does not offer is refused with the state named, so a stale page 
   Handed to a terminal until Resume takes it back. A Reply reaches the TUI through the harness's own
   delivery (deliver, harness.py), since no agent of the server holds the session. Where the row has no
   resume command, a press is refused with the reason the board shows (board.no_terminal). No terminal
-  tab is opened: terminal.py is kept for a later button.
+  tab is opened.
 - Stop ends the agent; the task shows Stopped. Resume continues its session in its harness, the
   worktree brought back from its branch when it was removed; when the conversation cannot be
   continued a fresh agent is briefed from the task's notes and its changes, and the answer says so.
@@ -37,7 +37,7 @@ press the state does not offer is refused with the state named, so a stale page 
   worktree removed and the task's agent told to fix the findings (act/review.py).
 - Allow and Deny, Reply, View changes and New task: messages.py says what each does.
 - Cancel, from the panel's Confirm alone, stops the agent, closes the task's open pull request, removes
-  its worktree unless files there are not committed or a process still works in it (`_using`), keeps its
+  its worktree unless files there are not committed or a process still works in it (`procs.users`), keeps its
   branch, and closes the task with board.CANCEL_REASON; a plan's epic closes its live tickets with it first
   (plans.cancelling), and its Cancel dialog names them. Reopen opens it again, its worktree brought back when it
   has a run, and a plan's epic the tickets closed with that reason (plans.reopened).
@@ -67,6 +67,7 @@ from typing import Any
 
 from avlib import board
 from avlib.act import autocontinue, behind, hooks, owed, plans, review, sent, takeback
+from avlib.act.cancelling import cancel, cancel_plan, reopen
 from avlib.act.handoff import COPIED, hand_off
 from avlib.act.hooks import settle
 from avlib.act.landing import MERGE_TIMEOUT, fast_forward, merge, merge_plan, register_passkey
@@ -74,17 +75,12 @@ from avlib.act.lifecycle import (
     HEARTBEAT,
     RESUME_TEXT,
     START_WAIT,
-    USERS_SHOWN,
-    cancel,
-    cancel_plan,
     reattach,
-    reopen,
     resume,
     start,
     start_plan,
     stop,
     try_again,
-    using,
 )
 from avlib.act.messages import DETAILS_CAP, TITLE_CAP, answer, create, create_plan, reply, view_changes
 from avlib.act.press import (
@@ -102,6 +98,7 @@ from avlib.act.press import (
     offered,
     show,
 )
+from avlib.act.teardown import USERS_SHOWN
 
 # What other code reads as `act.<name>`: the public names defined below, and those the modules of this
 # package define, re-exported.
@@ -135,7 +132,6 @@ __all__ = [
     "settle",
     "start_plan",
     "step",
-    "using",
     "view_changes",
 ]
 

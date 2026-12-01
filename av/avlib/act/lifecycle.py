@@ -1,25 +1,18 @@
-"""A task's agent from Start to Cancel: Start and Trust and start, Stop, Resume, Try again, Cancel and
-Reopen, what the panel shows before a Start or a Cancel (`start_plan`, `cancel_plan`), and `reattach`
-for a server handing over. It holds what those steps share about a running agent, kept under `LOCK`:
-the tasks cancelled while starting (`CANCELLED`), the heartbeat times (`_TOUCHED`) and the Try again
-sends already taken (`_RETRIED`); the text last sent is sent.py's. It holds the teardown of a
-worktree no process still works in too (`teardown`, `_using`, and `using` for other code), which the
-clean-up after a merge runs. `_now`, `kept_files`, `_on_origin` and `_using` are read here by those
-names, so a test replaces them on this module. A
+"""A task's agent from Start on: Start and Trust and start, Stop, Resume, Try again, what the panel shows
+before a Start (`start_plan`), and `reattach` for a server handing over. It holds what those steps and
+Cancel (cancelling.py) share about a running agent, kept under `LOCK`: the tasks cancelled while starting
+(`CANCELLED`), the heartbeat times (`_TOUCHED`) and the Try again sends already taken (`_RETRIED`); the text
+last sent is sent.py's. `_now` is read here by that name, so a test replaces it on this module. A
 step's `press` argument hides the module of that name inside the step: `_fresh_brief`, which takes
-none, is the one that reads `press.call`. A status change, a Cancel that closed its task and a Reopen
-tell their listeners (hooks.py). A /todo plan's epic is handed to plans.py where it differs from a task:
-the worktree its Start works in, its brief, and its tickets at a Cancel. A task a merge left behind main
-(behind.py) is told so with what its agent is continued with (`continue_session`). Of the act modules it imports
-behind, handoff, press, hooks, plans and sent.
+none, is the one that reads `press.call`. A status change tells its listeners (hooks.py). A /todo plan's
+epic is handed to plans.py where it differs from a task: the worktree its Start works in and its brief. A
+task a merge left behind main (behind.py) is told so with what its agent is continued with
+(`continue_session`). Of the act modules it imports behind, press, hooks, plans, sent and teardown.
 """
 
 from __future__ import annotations
 
-import ctypes
-import os
 import subprocess
-import sys
 import threading
 from collections.abc import Callable
 from dataclasses import replace
@@ -27,10 +20,9 @@ from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
 
-from avlib import acp, board, registry, runs
-from avlib.act import behind, handoff, hooks, plans, press, sent
+from avlib import acp, board, procs, registry, runs
+from avlib.act import behind, hooks, plans, press, sent, teardown
 from avlib.act.press import (
-    FETCH_TIMEOUT,
     MISMATCH,
     TIMEOUT,
     Answer,
@@ -46,7 +38,6 @@ START_WAIT = 30.0  # seconds a Start waits for its agent's session before it ans
 HEARTBEAT = timedelta(hours=1)  # how often a running agent moves its task's update time, at most
 # What a resumed agent is told: a Reply to a Stopped task resumes with the reply instead.
 RESUME_TEXT = "You were stopped. Continue the task where you left off."
-USERS_SHOWN = 5  # processes a kept worktree's sentence names, at most
 
 
 def harness_row(name: str | None) -> tuple[Any, str]:
@@ -102,14 +93,14 @@ def start(project: Path, issue: dict, data: dict, press: Press) -> Answer:
 def _place(project: Path, issue: dict) -> plans.Plan | runs.Refusal | None:
     """Where a plan's epic starts its drive (plans.named), None for a task, or why it starts nothing: plans.py
     refuses what the bead or its DAG names, or the plan's worktree is there already and another process works
-    in it. A Resume asks that too (`_using`): a drive somebody runs by hand there writes the same worktree."""
+    in it. A Resume asks that too (`procs.users`): a drive somebody runs by hand there writes the same worktree."""
     plan = plans.named(project, issue)
     if not isinstance(plan, plans.Plan) or not plan.worktree.exists():
         return plan
-    users = _using(plan.worktree)
+    users = procs.users(plan.worktree)
     if isinstance(users, str):
         return runs.Refusal(f"{users}.")
-    return runs.Refusal(f"{_still(users, plan.worktree)}: quit it there, then Start.") if users else plan
+    return runs.Refusal(f"{teardown.still(users, plan.worktree)}: quit it there, then Start.") if users else plan
 
 
 def _made(project: Path, bead: str, plan: plans.Plan | None) -> runs.Run | runs.Refusal:
@@ -315,11 +306,11 @@ def continue_session(project: Path, issue: dict, run: runs.Run, text: str, chang
         return restored
     # A TUI the task was handed to, or one a take runs, writes the session in the worktree while the
     # board holds no agent: a second process on it would write the same conversation.
-    users = _using(Path(run.worktree))
+    users = procs.users(Path(run.worktree))
     if isinstance(users, str):
         return Answer(False, f"{restored}Nothing resumed: {users}.")
     if users:
-        return Answer(False, f"{restored}Nothing resumed: {_still(users, run.worktree)}: quit it there, then Resume.")
+        return Answer(False, f"{restored}Nothing resumed: {teardown.still(users, run.worktree)}: quit it there, then Resume.")
     update, unread = behind.owed(project, issue)
     text = behind.after(text, update)
     said = "the task has no session yet"
@@ -413,70 +404,6 @@ def try_again(project: Path, issue: dict, data: dict, press: Press) -> Answer:
     return continue_session(project, issue, run, text, press.changed)
 
 
-def kept_files(worktree: Path) -> list[str]:
-    """The files that would keep a task's worktree at a teardown, as runs.teardown finds them."""
-    files = runs.uncommitted(worktree)
-    return files if isinstance(files, list) else [f"(they could not be listed: {files.said})"]
-
-
-def _on_origin(project: Path, branch: str) -> bool:
-    """Whether origin holds `branch`, as `git ls-remote` finds it now. A remote that cannot be asked holds
-    none: Cancel then says nothing of origin rather than claim a branch stays there."""
-    status, said = ask(project, ["git", "ls-remote", "--heads", "origin", f"refs/heads/{branch}"], FETCH_TIMEOUT)
-    return status == 0 and any(line.split("\t")[-1] == f"refs/heads/{branch}" for line in said.splitlines())
-
-
-def cancel(project: Path, issue: dict, data: dict, press: Press) -> Answer:
-    """Stop the agent, close the task's open pull request, remove its worktree (kept with its files
-    named when it holds any not committed), keep its branch, and close the task as cancelled. The answer
-    says the branch stays on origin only when origin has it: a branch never pushed is not there. A hand-off
-    to a terminal is forgotten first, or nothing is cancelled: the task is closed last, and a look that came
-    meanwhile would take the conversation of a live task back (takeback.py)."""
-    bead, run, said = press.bead, runs.read(issue), []
-    if board.handed(issue) and (refused := runs.forget(project, bead, [board.TERMINAL])):
-        return Answer(False, f"Nothing was cancelled: its hand-off to a terminal could not be forgotten ({refused.said}). Cancel tries again.")
-    agent = data["agents"].get(bead)
-    if run and run.session and acp.holds(run.session):
-        refused = acp.stop(run.session)
-        said.append(f"Its agent was not stopped: {refused.said}." if refused else "Its agent was stopped.")
-    elif agent and agent.get("status") == "starting":
-        with LOCK:
-            CANCELLED.add((str(project), bead))
-        said.append("Its agent was still starting: it is stopped once it has started.")
-    pull = data["pulls"].get(bead)
-    if pull and pull["state"] in ("open", "draft"):
-        status, out = ask(project, ["gh", "pr", "close", str(pull["number"])])
-        said.append(f"Pull request #{pull['number']} was closed." if status == 0 else f"Pull request #{pull['number']} was not closed: {out}")
-    kept = ""
-    if run:
-        gone, kept = teardown(project, run, delete_branch=False)
-        said.append(gone)
-        if _on_origin(project, run.branch):
-            said.append(f"Nothing was deleted on origin: {run.branch} stays there too.")
-    # A plan's live tickets are closed before its epic: bd closes no parent over a live child.
-    said += plans.cancelling(project, issue, data)
-    status, out = ask(project, ["bd", "close", bead, "--reason", board.CANCEL_REASON])
-    if status:
-        return Answer(False, " ".join([*said, f"The task was not closed: {out}"]))
-    sent.drop(project, bead)  # the task ended: nothing is left to retry
-    return Answer(True, " ".join([f"{bead} was cancelled.", *said, *hooks.task_ended(project, issue, "cancel", kept)]))
-
-
-def reopen(project: Path, issue: dict, data: dict, press: Press) -> Answer:
-    bead = press.bead
-    status, out = ask(project, ["bd", "reopen", bead])
-    if status:
-        return Answer(False, f"Not reopened: {out}")
-    run = runs.read(issue)
-    if run is None:
-        said = f"{bead} is open again and Ready: it never started."
-    elif isinstance(restored := bring_back(project, run), Answer):
-        said = f"{bead} is open again, but {restored.said[0].lower()}{restored.said[1:]}. Resume tries again."
-    else:
-        said = f"{bead} is open again. {restored}It shows Stopped: Resume continues its agent."
-    return Answer(True, " ".join([said, *hooks.task_reopened(project, issue)]))
-
-
 def start_plan(project: Path, bead: Any) -> dict:
     """What the panel's Start section shows for `bead`: every harness of acp's table with why it cannot
     start here ("" when it can), the one chosen first (the task's own, else the default), and the folder
@@ -487,111 +414,3 @@ def start_plan(project: Path, bead: Any) -> dict:
     trust = {name: offer["folder"] for name, row in acp.HARNESSES.items() if not rows[name] and (offer := row.trust_offer(project))}
     verbs = {verb: {"label": label, "tip": tip} for verb, (label, tip) in board.ACTIONS.items() if verb in ("start", "trust_start")}
     return {"harnesses": [{"name": name, "available": why} for name, why in rows.items()], "chosen": board.harness(issue), "trust": trust, "verbs": verbs}
-
-
-def cancel_plan(project: Path, bead: Any) -> dict:
-    """What a Cancel of `bead` would do, as the panel shows it before its Confirm: whether an agent is
-    stopped, the pull request closed, the worktree removed or kept with the files that keep it, and the
-    branch that stays, and for a plan's epic the live tickets closed with it (`children`, as {id, title}).
-    Reads, and runs nothing. Raises Refused as a press would be."""
-    bead = named(bead)
-    issue, data = offered(project, bead, "cancel")
-    run, agent, pull = runs.read(issue), data["agents"].get(bead), data["pulls"].get(bead)
-    kept = kept_files(Path(run.worktree)) if run and Path(run.worktree).exists() else []
-    under = plans.live_tickets(project, issue, data)
-    return {
-        "agent": bool(agent) and agent.get("status") != "failed",
-        "pull": {"number": pull["number"], "url": pull["url"]} if pull and pull["state"] in ("open", "draft") else None,
-        "worktree": run.worktree if run and Path(run.worktree).exists() else "",
-        "kept": kept,
-        "branch": run.branch if run else "",
-    } | ({} if under is None else {"children": [{"id": i["id"], "title": i["title"]} for i in under]})
-
-
-def teardown(project: Path, run: runs.Run, delete_branch: bool, own: str | None = None) -> tuple[str, str]:
-    """(runs.teardown's sentence, why the worktree stayed), unless a process still has its working directory in
-    the worktree: then the worktree and its branch are kept, and the processes named. Why it stayed is what an
-    end's listeners are told (hooks.ENDED): "process" for that, or when the processes could not be listed,
-    "files" when runs.teardown kept it for files that are not committed, else "". A worktree already gone is
-    runs.teardown's to say. `own` is the branch the caller vouches for, handed to runs.teardown as it is: None
-    for the task's own."""
-    if Path(run.worktree).exists():
-        users = _using(Path(run.worktree))
-        if isinstance(users, str):
-            return f"The worktree at {run.worktree} and its branch were kept: {users}.", "process"
-        if users:
-            return f"The worktree and its branch were kept: {_still(users, run.worktree)}.", "process"
-    torn = runs.teardown(project, run, delete_branch=delete_branch, own=own)
-    return torn.said, "files" if torn.kept else ""
-
-
-def _still(users: list[tuple[str, int]], worktree: Path | str) -> str:
-    """The processes that work in `worktree`, as a refusal names them: the first USERS_SHOWN, and how many more."""
-    named = ", ".join(f"{name} (pid {pid})" for name, pid in users[:USERS_SHOWN])
-    more = f" and {len(users) - USERS_SHOWN} more" if len(users) > USERS_SHOWN else ""
-    return f"{named}{more} still {'runs' if len(users) == 1 else 'run'} in {worktree}"
-
-
-def using(worktree: Path) -> list[tuple[str, int]] | str:
-    """The processes that work in `worktree`, or why they could not be listed: `_using`, by the name other
-    code calls. It reads `_using` when it is asked, so it answers what a test put in its place."""
-    return _using(worktree)
-
-
-def _using(worktree: Path) -> list[tuple[str, int]] | str:
-    """The processes whose working directory is `worktree` or a directory in it, as (name, pid), this server
-    left out; or why they could not be listed. Each says who leads it too (handoff.Process). Only this user's
-    processes can be read, which needs no root: an agent av or the user started is one of them. Linux reads
-    /proc, a Mac asks libproc what lsof's `-d cwd` reads; neither starts a process. What tests replace."""
-    root = worktree.resolve()
-
-    def inside(path: str) -> bool:
-        where = Path(path)
-        return where == root or root in where.parents
-
-    if sys.platform.startswith("linux"):
-        found: list[tuple[str, int]] = []
-        for proc in Path("/proc").iterdir():
-            if not proc.name.isdigit() or int(proc.name) == os.getpid():
-                continue
-            try:
-                if inside(os.readlink(proc / "cwd")):
-                    found.append(handoff.process((proc / "comm").read_text().strip(), int(proc.name)))
-            except OSError:  # gone, or another user's
-                continue
-        return found
-    if sys.platform != "darwin":
-        return f"av cannot see which processes work in it on {sys.platform}"
-    try:
-        listed = _mac_processes()
-    except OSError as e:  # no libproc to load, or it listed nothing
-        return f"av could not list the processes that work in it: {e}"
-    return [handoff.process(name, pid) for pid, name, cwd in listed if pid != os.getpid() and inside(cwd)]
-
-
-# libproc (<sys/proc_info.h>): PROC_PIDVNODEPATHINFO answers a struct proc_vnodepathinfo, whose first member is the
-# working directory: a struct vnode_info (152 bytes) then its path (MAXPATHLEN bytes); the root directory follows.
-_VNODEPATHINFO, _VNODE_INFO, _MAXPATHLEN = 9, 152, 1024
-
-
-def _mac_processes() -> list[tuple[int, str, str]]:
-    """(pid, name, working directory) of each process libproc lets this user read: the others answer nothing.
-    Raises OSError when libproc lists none at all: this process is always there, so that call failed."""
-    lib = ctypes.CDLL("/usr/lib/libproc.dylib")
-    lib.proc_listallpids.argtypes = [ctypes.c_void_p, ctypes.c_int]
-    lib.proc_pidinfo.argtypes = [ctypes.c_int, ctypes.c_int, ctypes.c_uint64, ctypes.c_void_p, ctypes.c_int]
-    lib.proc_name.argtypes = [ctypes.c_int, ctypes.c_void_p, ctypes.c_uint32]
-    count = lib.proc_listallpids(None, 0)
-    pids = (ctypes.c_int * (max(count, 0) + 64))()  # room for processes started since
-    if count <= 0 or not 0 < (count := lib.proc_listallpids(pids, ctypes.sizeof(pids))) < len(pids):
-        raise OSError("libproc did not return a complete process list")
-    info = ctypes.create_string_buffer(2 * (_VNODE_INFO + _MAXPATHLEN))
-    name = ctypes.create_string_buffer(256)
-    found = []
-    for pid in pids[:count]:
-        if pid <= 0 or lib.proc_pidinfo(pid, _VNODEPATHINFO, 0, info, len(info)) != len(info):
-            continue
-        cwd = info.raw[_VNODE_INFO:_VNODE_INFO + _MAXPATHLEN].split(b"\0", 1)[0].decode(errors="replace")
-        lib.proc_name(pid, name, len(name))
-        found.append((pid, name.value.decode(errors="replace") or "?", cwd))
-    return found

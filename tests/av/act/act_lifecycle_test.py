@@ -3,17 +3,15 @@ agent a restarted server takes up again. The agents and the worktrees are kept i
 FakeBd, and gh and git answer through act.press.call."""
 
 import copy
-import os
 import subprocess
 import threading
 from collections.abc import Callable
 from pathlib import Path
 from typing import Any
-from unittest.mock import MagicMock
 
 import pytest
 from act_support import URL, Host, Tracker, git, meta, opened, owners_passkey, shown, shown_view
-from avlib import acp, act, board
+from avlib import acp, act, board, procs
 from fake_bd import answer_writes, is_record
 
 
@@ -170,14 +168,14 @@ def test_cancel_names_origin_only_when_it_has_the_branch(tracker: Tracker, host:
 
 @pytest.fixture()
 def real_using() -> Callable[[Path], Any]:
-    """act.lifecycle._using as it is, before the host fixture replaces it: ask for it ahead of `host`."""
-    return act.lifecycle._using
+    """procs.users as it is, before the host fixture replaces it: ask for it ahead of `host`."""
+    return procs.users
 
 
 @pytest.mark.parametrize("clean_up", ["merge", "cancel"])
 def test_clean_up_keeps_a_worktree_a_process_still_uses(real_using, tracker: Tracker, host: Host, monkeypatch: pytest.MonkeyPatch,
                                                         clean_up: str):
-    monkeypatch.setattr(act.lifecycle, "_using", real_using)
+    monkeypatch.setattr(procs, "users", real_using)
     bead = opened(tracker, host, monkeypatch)
     worktree = tracker.project / ".worktrees" / bead
     (worktree / "src").mkdir()
@@ -193,7 +191,7 @@ def test_clean_up_keeps_a_worktree_a_process_still_uses(real_using, tracker: Tra
     assert list(host.worktrees) == [str(worktree)] and worktree.is_dir() and "was removed" not in answer.said
     assert f"sleep (pid {user.pid}) still runs in {worktree}" in answer.said
     # With that process gone, nothing keeps it.
-    assert act.lifecycle._using(worktree) == []
+    assert procs.users(worktree) == []
 
 
 def test_a_failed_agent_of_a_task_in_review_is_tried_again(tracker: Tracker, host: Host):
@@ -233,11 +231,11 @@ def test_the_origin_check_asks_the_projects_real_origin(tmp_path: Path):
     git(project, "branch", "task/p-2")  # made after the clone: origin never had it
     git(project, "remote", "add", "origin", str(bare))
 
-    found = {branch: act.lifecycle._on_origin(project, branch) for branch in ("task/p-1", "task/p-2", "task/p")}
+    found = {branch: act.cancelling.on_origin(project, branch) for branch in ("task/p-1", "task/p-2", "task/p")}
 
     assert found == {"task/p-1": True, "task/p-2": False, "task/p": False}
     git(project, "remote", "remove", "origin")
-    assert act.lifecycle._on_origin(project, "task/p-1") is False  # no origin to ask holds nothing
+    assert act.cancelling.on_origin(project, "task/p-1") is False  # no origin to ask holds nothing
 
 
 # What bd refuses is said, and leaves no agent the board cannot reach.
@@ -365,41 +363,3 @@ def test_a_reattached_agent_keeps_its_heartbeat(tracker: Tracker, host: Host, mo
     back["alive"](bead)
     assert tracker.bd.beads[bead]["updated_at"] != before
     assert meta(tracker, bead)["av_touched"] == tracker.bd.now.isoformat()
-
-
-def test_a_mac_is_asked_libproc_for_the_processes_in_a_worktree(monkeypatch: pytest.MonkeyPatch, tmp_path: Path):
-    """The Mac reads what lsof's `-d cwd` reads, through libproc: only this machine's suites can run it."""
-    worktree = (tmp_path / "one").resolve()
-    (worktree / "src").mkdir(parents=True)
-    monkeypatch.setattr(act.lifecycle.sys, "platform", "darwin")
-    monkeypatch.setattr(act.lifecycle, "_mac_processes", lambda: [
-        (os.getpid(), "python", str(worktree)),  # this server itself, which never keeps its own worktree
-        (5150, "codex", str(worktree / "src")),  # a TUI an attach command left running in it
-        (5151, "vim", str(tmp_path.resolve())),  # beside it, not in it
-        (5152, "sleep", str(worktree) + "sibling"),  # a name that shares its prefix
-    ])
-    assert act.lifecycle._using(worktree) == [("codex", 5150)]
-
-
-def test_a_mac_that_cannot_load_libproc_says_so(monkeypatch: pytest.MonkeyPatch, tmp_path: Path):
-    def missing() -> list[tuple[int, str, str]]:
-        raise OSError("dlopen(libproc.dylib): no such file")
-
-    monkeypatch.setattr(act.lifecycle.sys, "platform", "darwin")
-    monkeypatch.setattr(act.lifecycle, "_mac_processes", missing)
-    assert act.lifecycle._using(tmp_path) == "av could not list the processes that work in it: dlopen(libproc.dylib): no such file"
-
-
-@pytest.mark.pure
-@pytest.mark.parametrize("counts", [[0], [20, -1], [20, 0]])
-def test_a_failed_mac_process_list_never_proves_a_worktree_idle(monkeypatch, tmp_path, counts):
-    lib = MagicMock()
-    lib.proc_listallpids.side_effect = counts + [0]
-    monkeypatch.setattr(act.lifecycle.sys, "platform", "darwin")
-    monkeypatch.setattr(act.lifecycle.ctypes, "CDLL", lambda *args: lib)
-    assert isinstance(act.lifecycle.using(tmp_path), str)
-
-
-def test_a_platform_with_no_process_scan_names_itself(monkeypatch: pytest.MonkeyPatch, tmp_path: Path):
-    monkeypatch.setattr(act.lifecycle.sys, "platform", "win32")
-    assert act.lifecycle._using(tmp_path) == "av cannot see which processes work in it on win32"

@@ -19,7 +19,7 @@ const EPICS = [
 ];
 const task = (repo, id, over = {}) => ({
   uid: `${repo}/${id}`, repo, id, title: id, state: "ready", column: "todo", agent: null, epic: null,
-  is_epic: false, needs: [], dependents: [], created: ago(40), updated: ago(40), closed: "", ...over,
+  is_epic: false, needs: [], dependents: [], layer: 0, created: ago(40), updated: ago(40), closed: "", ...over,
 });
 const uids = (tasks) => tasks.map((one) => one.uid);
 // The rules a snapshot carries (routes/board_api.py): the selectors restate none of them.
@@ -289,11 +289,11 @@ describe("totals and needsYou", () => {
 
 describe("order", () => {
   const tasks = [
-    task("p1", "w", { column: "working", updated: ago(1), epic: "tour", needs: ["p1/t2"] }),
+    task("p1", "w", { column: "working", updated: ago(1), epic: "tour", needs: ["p1/t2"], layer: 1 }),
     task("p1", "t1", { updated: ago(3) }),
     task("p1", "d-old", { column: "done", closed: ago(10), updated: ago(10), epic: "tour" }),
     task("p1", "t2", { updated: ago(2), epic: "tour" }),
-    task("p1", "d-new", { column: "done", closed: ago(1), updated: ago(1), needs: ["p1/w", "p1/t1"] }),
+    task("p1", "d-new", { column: "done", closed: ago(1), updated: ago(1), needs: ["p1/w", "p1/t1"], layer: 2 }),
     task("p1", "tour", { is_epic: true, updated: ago(5) }),
   ];
   const ids = (view, group, list = tasks) => order(view, group, list, EPICS, NOW, RULES).map((uid) => uid.slice(3));
@@ -309,15 +309,9 @@ describe("order", () => {
   });
 
   it("follows the graph layer by layer", () => {
-    // t2 comes before w, and w before d-new; the rest wait on nothing.
+    // t2 comes before w, and w before d-new; the rest wait on nothing. The layers are the
+    // server's, so t2 keeps its place whether the filter shows it or not.
     expect(ids("graph", "none")).toEqual(["d-old", "t1", "t2", "tour", "w", "d-new"]);
-    // A prerequisite the filter hides is no step: w and t1 share a layer and sort by UID.
     expect(ids("graph", "none", [tasks[0], tasks[1]])).toEqual(["t1", "w"]);
-    // A cycle ends with each task placed once: the edge back to `a` is no step, and neither is
-    // the edge of a task that waits on itself.
-    const loop = [
-      task("p1", "a", { needs: ["p1/b"] }), task("p1", "b", { needs: ["p1/a"] }), task("p1", "c", { needs: ["p1/c"] }),
-    ];
-    expect(ids("graph", "none", loop)).toEqual(["b", "c", "a"]);
   });
 });

@@ -17,7 +17,7 @@ from pathlib import Path
 from typing import Any
 
 import pytest
-from avlib import acp, act, board, passkey, pulls, runs, terminal, views
+from avlib import acp, act, board, passkey, procs, pulls, runs, views
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
@@ -220,26 +220,23 @@ class Host:
         self.stuck: set[str] = set()
         self.outliving: set[int] = set()
         self._sessions = itertools.count(1)
-        # The processes whose working directory is in a worktree (worktree -> [(name, pid)]), and every rex call
-        # made: Copy attach command opens no terminal tab.
+        # The processes whose working directory is in a worktree (worktree -> [(name, pid)]).
         self.users: dict[str, list[tuple[str, int]]] = {}
-        self.rex: list[tuple[str, ...]] = []
 
     def install(self, monkeypatch: pytest.MonkeyPatch) -> None:
         for name in ("make", "restore", "teardown"):
             monkeypatch.setattr(runs, name, getattr(self, name))
         for name in ("start", "stop", "resume", "send", "release", "holds", "statuses", "offers"):
             monkeypatch.setattr(acp, name, getattr(self, name))
-        monkeypatch.setattr(terminal, "_rex", self.rex_call)
         monkeypatch.setattr(acp, "HARNESSES", self.rows)
         monkeypatch.setattr(act.press, "call", self.run)
-        monkeypatch.setattr(act.lifecycle, "kept_files", lambda worktree: list(self.dirty.get(str(worktree), [])))
-        # contract: av/avlib/act/lifecycle.py, _on_origin(project, branch) -> bool: whether origin holds the branch.
-        monkeypatch.setattr(act.lifecycle, "_on_origin", lambda project, branch: branch in self.origin)
+        monkeypatch.setattr(act.teardown, "kept_files", lambda worktree: list(self.dirty.get(str(worktree), [])))
+        # contract: av/avlib/act/cancelling.py, on_origin(project, branch) -> bool: whether origin holds the branch.
+        monkeypatch.setattr(act.cancelling, "on_origin", lambda project, branch: branch in self.origin)
         # contract: av/avlib/act/landing.py, _outlives(pid) -> bool: whether a process of the group the stopped agent led is there.
         monkeypatch.setattr(act.landing, "_outlives", lambda pid: pid in self.outliving)
-        # contract: av/avlib/act/lifecycle.py, _using(worktree) -> [(name, pid)] | str: the processes whose cwd is in the worktree.
-        monkeypatch.setattr(act.lifecycle, "_using", lambda worktree: list(self.users.get(str(worktree), [])))
+        # contract: av/avlib/procs.py, users(worktree) -> [(name, pid)] | str: the processes whose cwd is in the worktree.
+        monkeypatch.setattr(procs, "users", lambda worktree: list(self.users.get(str(worktree), [])))
         monkeypatch.setattr(pulls, "_gh", lambda project: json.dumps(self.pulls))
         monkeypatch.setattr(pulls, "KEEP", 0.0)
         # The continue is off for every test but the ones that raise its cap back (autocontinue_test.py).
@@ -339,10 +336,6 @@ class Host:
     def agent(self, bead: str) -> dict:
         [found] = [dict(a, session=s) for s, a in self.agents.items() if a["bead"] == bead]
         return found
-
-    def rex_call(self, *args: str) -> terminal.Refusal:
-        self.rex.append(args)
-        return terminal.Refusal("no rex in tests")
 
     # gh and git, as act.press.call reaches them
 

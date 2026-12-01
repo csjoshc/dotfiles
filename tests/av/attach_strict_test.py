@@ -1,14 +1,13 @@
 """av/avlib/attach.py, the folder of a link: one that holds a quote, a backslash, `$`, a backtick or a control
-character is in no link, read or written. The command puts the folder in a POSIX shell's single quotes, and
+character is in no link the parser reads. The command puts the folder in a POSIX shell's single quotes, and
 its ssh form runs under the server's login shell: fish reads a backslash before a quote differently, so a
 folder named for that could run commands there. The grammar keeps those characters out; the quoting is the
 second guard, and attach_test.py holds it to the same characters. No test here starts a process."""
 
 import urllib.parse
-from pathlib import Path
 
 import pytest
-from attach_support import IDENTITY, SESSION, SESSION_LINK, START_LINK, changed
+from attach_support import IDENTITY, SESSION, SESSION_LINK, changed, session_link
 from avlib import attach
 
 # A character no folder of a link holds: what it is, the character, and the words a refusal names its kind by.
@@ -42,9 +41,9 @@ def carrying(good: str, folder: str) -> str:
 @pytest.mark.pure
 @ROWS
 def test_a_folder_a_shell_could_misread_is_refused(char, named):
-    # The character alone, inside a name and last, in a session link and in a start link.
+    # The character alone, inside a name and last.
     folders = (f"/{char}", f"/srv/Okapi{char}Quokka/Zebu", f"/srv/Okapi/Zebu{char}")
-    answers = [attach.parse(carrying(good, folder)) for folder in folders for good in (SESSION_LINK, START_LINK)]
+    answers = [attach.parse(carrying(SESSION_LINK, folder)) for folder in folders]
     for answer in answers:
         assert isinstance(answer, attach.Refusal), answer
         assert answer.field == "cwd" and named in answer.said, answer
@@ -52,21 +51,6 @@ def test_a_folder_a_shell_could_misread_is_refused(char, named):
         assert char not in answer.said and not any(name in answer.said for name in NAMES), answer
         assert answer.said.isascii() and answer.said.isprintable(), answer
     assert len(set(answers)) == 1, answers  # one answer for the kind of character, whatever else the folder holds
-
-
-@pytest.mark.pure
-@ROWS
-def test_no_link_is_built_for_such_a_folder(char, named):
-    folder = f"/srv/Okapi{char}Quokka"
-    refusal = attach.parse(carrying(SESSION_LINK, folder))
-    assert isinstance(refusal, attach.Refusal) and refusal.field == "cwd" and named in refusal.said, refusal
-    # Each way a link is written answers what parse says of the folder, and no text of a link.
-    assert [
-        attach.link(IDENTITY, folder, "codex", SESSION),
-        attach.link(IDENTITY, Path(folder), "codex", SESSION, prompt="continue"),
-        attach.link_start(IDENTITY, folder, "freebuff"),
-        attach.link_start(IDENTITY, Path(folder), "freebuff", again=True),
-    ] == [refusal] * 4
 
 
 @pytest.mark.pure
@@ -78,10 +62,7 @@ def test_no_link_is_built_for_such_a_folder(char, named):
 ], ids=["spaces, dots and dashes", "letters outside ASCII", "all other printable ASCII"])
 def test_ordinary_folder_names_still_parse(folder):
     # red-first: exempt preservation; these folders parsed before the rule, and the rule must not take them
-    for cut, words in ((attach.link(IDENTITY, folder, "codex", SESSION), "codex resume " + SESSION),
-                       (attach.link_start(IDENTITY, Path(folder), "freebuff"), "freebuff-worktree")):
-        assert isinstance(cut, str), cut
-        asked = attach.parse(cut)
-        assert isinstance(asked, attach.Attach) and asked.cwd == folder, asked
-        # No quote is in the folder, so the word a shell reads is the folder between two.
-        assert attach.command(asked, IDENTITY.machine) == ["sh", "-c", f"cd '{folder}' && {words}"]
+    asked = attach.parse(session_link(IDENTITY, folder, "codex", SESSION))
+    assert isinstance(asked, attach.Attach) and asked.cwd == folder, asked
+    # No quote is in the folder, so the word a shell reads is the folder between two.
+    assert attach.command(asked, IDENTITY.machine) == ["sh", "-c", f"cd '{folder}' && codex resume {SESSION}"]

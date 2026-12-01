@@ -30,7 +30,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
-from avlib import act, board, core, registry, runs, tracker
+from avlib import board, core, procs, registry, runs, tracker
 
 TIMEOUT = 15  # seconds the note's bd call and the ps table are given, as runs gives its calls
 SESSION_SHOWN = 8  # characters of a session id a refusal names, as the board's labels do
@@ -136,7 +136,7 @@ def _holding(i: dict, data: dict, pid: int = 0) -> tuple[dict | None, str]:
     live = bool(agent_row) and agent_row.get("status") != "failed"
     users: list[tuple[str, int]] | str | None = None
     if run and run.worktree and not drive and not live and Path(run.worktree).exists():
-        users = act.using(Path(run.worktree))
+        users = procs.users(Path(run.worktree))
     agent = None
     if drive:
         agent = {**named, "where": "drive"}

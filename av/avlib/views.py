@@ -114,6 +114,7 @@ def task_view(i: dict, data: dict, repo_key: str) -> dict:
         "is_epic": bead in data["children"],
         # The blocks edges run prerequisite -> dependent, closed ones included.
         "needs": [f"{repo_key}/{a}" for a in data["prerequisites"].get(bead, [])],
+        "layer": data["layers"].get(bead, 0),
         "dependents": [f"{repo_key}/{b}" for b in data["dependents"].get(bead, [])],
         "pr": _pull(data["pulls"].get(bead)),
         "summary": _summary(i),

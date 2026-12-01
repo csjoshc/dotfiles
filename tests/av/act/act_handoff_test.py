@@ -28,7 +28,7 @@ def test_copy_attach_command_hands_the_session_over(tracker: Tracker, host: Host
     # The turn it ended was mid-run, so the hand-off is a cut one; the fake row names no {prompt} word,
     # so the command stays plain here.
     assert meta(tracker, bead)["av_terminal"] == "cut"
-    assert host.rex == [] and len(fake.spawned) == 1
+    assert len(fake.spawned) == 1
     view = shown_view(tracker.project, bead)
     assert view["state"] != "working" and view["label"] == "Handed to a terminal"
 

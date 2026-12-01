@@ -8,7 +8,6 @@ import importlib.util
 import io
 import os
 import pty
-import shlex
 import stat
 import subprocess
 import sys
@@ -17,9 +16,8 @@ from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
-from attach_support import ELSEWHERE, HOSTILE, HOSTILE_START, IDENTITY, SESSION, SESSION_LINK, changed
+from attach_support import ELSEWHERE, HOSTILE, HOSTILE_START, IDENTITY, SESSION, SESSION_LINK, changed, session_link
 from attachlib import launchers, machine
-from avlib import attach
 
 HELPER = Path(__file__).resolve().parents[2] / "av" / "av_attach.py"
 # What SESSION_LINK stands for, as one line of sh.
@@ -117,28 +115,11 @@ def dt_remote(home: Path, alias: str, host: str) -> None:
 @pytest.mark.pure
 def test_a_local_link_opens_its_command(desk, tmp_path):
     folder = worktree(tmp_path)
-    link = attach.link(IDENTITY, folder, "codex", SESSION)
+    link = session_link(IDENTITY, folder, "codex", SESSION)
     assert helper.main(["--window", link]) == 0
     # The launcher's own words, then the link's command, each word an argument of its own.
     assert desk.runner.calls == [[desk.emulator, "-e", "sh", "-c", f"cd '{folder}' && codex resume {SESSION}"]]
     assert desk.replaced == []
-
-
-@pytest.mark.pure
-def test_a_copied_hosted_resume_link_reaches_the_remote_launcher(desk, tmp_path):
-    folder = worktree(tmp_path)
-    folder = folder.rename(folder.with_name("task with spaces"))
-    link = attach.link_start(IDENTITY, folder, "freebuff", again=True)
-    assert isinstance(link, str)
-    program, *args = shlex.split(attach.snippet(link))
-    assert program == "av-attach"
-
-    elsewhere(desk)
-    dt_remote(desk.home, "pi-av", IDENTITY.host)
-    assert helper.main(args) == 0
-    assert desk.runner.calls == [
-        [desk.emulator, "-e", "ssh", "-t", "pi-av", f"cd '{folder}' && freebuff-worktree --continue"],
-    ]
 
 
 @pytest.mark.pure
@@ -221,8 +202,7 @@ def test_one_word_follows_the_window_word(desk, capsys):
 @pytest.mark.pure
 def test_each_run_leaves_one_log_line(desk, tmp_path):
     folder = worktree(tmp_path)
-    link = attach.link(IDENTITY, folder, "codex", SESSION)
-    assert isinstance(link, str), link  # what link answers: text, or a Refusal of the folder
+    link = session_link(IDENTITY, folder, "codex", SESSION)
     log = desk.home / ".local" / "state" / "av" / "attach.log"
     assert helper.main(["--window", link]) == 0
     assert helper.main(["--window", changed(link, "session", "not%20one")]) == 2
@@ -235,10 +215,9 @@ def test_each_run_leaves_one_log_line(desk, tmp_path):
     # The folder is the av server's state folder too, which keeps its token there: the owner's alone.
     assert stat.S_IMODE(log.parent.stat().st_mode) == 0o700
 
-    # A run in place, a start link, a remote link, and a run no terminal opened for: one more line each.
+    # A run in place, a remote link, and a run no terminal opened for: one more line each.
     desk.terminal = True
     assert helper.main([link]) == 0
-    assert helper.main([attach.link_start(IDENTITY, folder, "freebuff")]) == 0
     desk.terminal = False
     Path(desk.emulator).unlink()
     assert helper.main(["--window", link]) == 1
@@ -248,7 +227,6 @@ def test_each_run_leaves_one_log_line(desk, tmp_path):
     assert helper.main([SESSION_LINK]) == 0
     assert [line.split("\t")[1:] for line in log.read_text().splitlines()[2:]] == [
         ["local", "here", "codex", "0199aaaa"],
-        ["local", "here", "freebuff", "start"],
         ["local", "-", "codex", "0199aaaa"],
         ["remote mac.tail1.ts.net", "here", "codex", "0199aaaa"],
     ]
@@ -258,7 +236,7 @@ def test_each_run_leaves_one_log_line(desk, tmp_path):
 @pytest.mark.pure
 def test_a_pasted_command_runs_in_this_terminal(desk, tmp_path):
     folder = worktree(tmp_path)
-    link = attach.link(IDENTITY, folder, "codex", SESSION)
+    link = session_link(IDENTITY, folder, "codex", SESSION)
     command = ["sh", "-c", f"cd '{folder}' && codex resume {SESSION}"]
     desk.terminal = True
     assert helper.main([link]) == 0
@@ -275,7 +253,7 @@ def test_a_pasted_command_runs_in_this_terminal(desk, tmp_path):
 
 @pytest.mark.pure
 def test_a_skipped_override_is_said(desk, tmp_path, capsys):
-    link = attach.link(IDENTITY, worktree(tmp_path), "codex", SESSION)
+    link = session_link(IDENTITY, worktree(tmp_path), "codex", SESSION)
     command = ["sh", "-c", f"cd '{tmp_path}/repo/.worktrees/task-1' && codex resume {SESSION}"]
     setting = desk.home / ".config" / "av" / "attach.json"
     setting.write_text('{"terminal": "rex"}\n')
@@ -302,7 +280,7 @@ def test_a_skipped_override_is_said(desk, tmp_path, capsys):
 
 @pytest.mark.pure
 def test_what_cannot_start_is_said_not_raised(desk, tmp_path, monkeypatch, capsys):
-    link = attach.link(IDENTITY, worktree(tmp_path), "codex", SESSION)
+    link = session_link(IDENTITY, worktree(tmp_path), "codex", SESSION)
 
     def missing(command):
         raise FileNotFoundError(2, "No such file or directory")
@@ -365,8 +343,7 @@ def test_on_a_real_terminal_the_command_takes_the_helpers_place(tmp_path):
         keyboard, terminal = pty.openpty()
         try:
             os.write(keyboard, typed)
-            link = attach.link(IDENTITY, where, "codex", SESSION)
-            assert isinstance(link, str), link  # what link answers: text, or a Refusal of the folder
+            link = session_link(IDENTITY, where, "codex", SESSION)
             done = subprocess.Popen([sys.executable, "-B", str(HELPER), link], env=env, stdin=terminal, stdout=terminal,
                                     stderr=terminal)
             done.wait(60)

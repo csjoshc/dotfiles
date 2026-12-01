@@ -1,5 +1,5 @@
 """act/hooks.py: the four lists of listeners and who tells each: a status change, a task's end at a Cancel or a
-merge, a Reopen and a look at the board; with the modules wired into them, `act.using` and act/sent.py. The agents
+merge, a Reopen and a look at the board; with the modules wired into them and act/sent.py. The agents
 and the worktrees are kept in memory (Host), and a test that takes `agents` runs acp itself over a fake agent."""
 
 import threading
@@ -9,7 +9,7 @@ from pathlib import Path
 
 import pytest
 from act_support import Agents, Host, Tracker, opened, owners_passkey
-from avlib import act, board
+from avlib import act, board, procs
 from fake_bd import answer_writes
 
 pytestmark = pytest.mark.pure
@@ -174,7 +174,7 @@ def test_kept_says_why_the_worktree_stayed(tracker: Tracker, host: Host, monkeyp
     if stayed == "a process works in it":
         host.users[worktree] = [("zsh", 5150)]
     elif stayed == "its processes cannot be listed":
-        monkeypatch.setattr(act.lifecycle, "_using", lambda worktree: "av could not list the processes that work in it")
+        monkeypatch.setattr(procs, "users", lambda worktree: "av could not list the processes that work in it")
     elif stayed == "files are not committed":
         host.dirty[worktree] = ["lib/half.py"]
     elif stayed == "its agent would not end":
@@ -316,12 +316,6 @@ def test_the_package_wires_the_listeners_in_one_order():
     assert act.hooks.REOPENED == [act.plans.reopened, act.owed.reopened]
     assert act.hooks.LOOKED == [act.takeback.looked, act.owed.looked]
 
-
-def test_using_is_the_check_tests_replace(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
-    users = {tmp_path / "one": [("zsh", 5150), ("codex", 5151)], tmp_path / "two": "av could not list the processes that work in it"}
-    monkeypatch.setattr(act.lifecycle, "_using", lambda worktree: users[worktree])
-    assert act.using(tmp_path / "one") == [("zsh", 5150), ("codex", 5151)]
-    assert act.using(tmp_path / "two") == "av could not list the processes that work in it"
 
 
 def test_sent_keeps_the_last_text_of_each_task(tmp_path: Path):
