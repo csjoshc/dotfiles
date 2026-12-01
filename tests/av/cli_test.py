@@ -287,7 +287,7 @@ def refusing_server(monkeypatch, request):
             pass  # no request line on the test's stderr
 
     httpd = HTTPServer(("127.0.0.1", 0), Refuse)
-    threading.Thread(target=httpd.serve_forever, args=(0.02,), daemon=True).start()
+    threading.Thread(target=httpd.serve_forever, args=(0.002,), daemon=True).start()
     monkeypatch.setenv("AV_PORT", str(httpd.server_port))
     # The real one asks /health and, with no answer it likes, starts a server process.
     monkeypatch.setattr(av, "ensure", lambda: None)
@@ -420,6 +420,24 @@ def test_board_sweep_prints_findings_and_opens_nothing(surfaces, monkeypatch, ca
     cli("board", "sweep")
     cli("board", "sweep", "--json")
     assert capsys.readouterr().out == "[]\n"
+
+
+def test_board_opens_the_one_board_at_this_repos_filter(surfaces, monkeypatch, capsys):
+    cli, record, tmp = surfaces
+    monkeypatch.setattr(av.shutil, "which", lambda name: f"/bin/{name}")
+    monkeypatch.setattr(av, "git_top", lambda: str(tmp))
+    answers = {"export": json.dumps({"id": "p-1", "title": "held", "status": "open"}), "ready": "[]"}
+    answer_reads(monkeypatch, lambda project, *args: answers[args[0]])
+    monkeypatch.setattr(av.board, "ensure_watcher", lambda top: record["started"].append("watcher"))
+    cli("board")
+    hub = av.board.hub_path()
+    # The repo's board page is bound for its key (the page id's first part, "abc"), then the hub opens
+    # filtered to it: the hub's file is written once, as the one-line record.
+    assert record == {"started": ["watcher", "server"], "bound": [str(av.board.page_path(tmp)), str(hub)],
+                      "browser": [PAGE_URL + "#repo=abc"]}
+    assert hub.read_text() == av.board.repos.RECORD
+    shown = capsys.readouterr()
+    assert shown.out == PAGE_URL + "#repo=abc\n" and str(hub) in shown.err
 
 
 def test_board_all_with_no_board_registered_opens_nothing(surfaces, monkeypatch, capsys):
