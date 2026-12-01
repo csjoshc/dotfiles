@@ -3,8 +3,7 @@ of the code this process runs, the page client's files, the reads and checks eve
 request (its body, its Host, whether a page's own shell posted it), the address a frame loads from, the
 files a listener may serve, and the theme.
 
-`_FLYING` is rebound by `_flight`, so code outside this module reads the count as `common._FLYING`: a
-`from` import would keep the number it held at import. `CLIENT` is read as `common.CLIENT` too, since
+`flying()` reads the in-flight count under `_FLIGHT`. `CLIENT` is read as `common.CLIENT` too, since
 a test replaces it here. It imports no other routes module.
 """
 
@@ -43,7 +42,7 @@ MIME = {
 }
 
 
-def _file_in(root: Path, rel: str) -> Path | None:
+def file_in(root: Path, rel: str) -> Path | None:
     """The file a URL path names under `root`, for every listener that serves files: it must resolve
     to inside the root, so a symlink that leaves it is refused, be a file, and have no dot-file in its path.
     A NUL byte names no file, and resolving a path that holds one raises."""
@@ -69,7 +68,7 @@ HEAD_WAIT = 10.0
 _BLOCK = 1 << 16  # bytes of a body asked of the connection at a time
 
 
-def _body(handler: BaseHTTPRequestHandler) -> dict[str, Any]:
+def read_body(handler: BaseHTTPRequestHandler) -> dict[str, Any]:
     """The JSON object a POST carries; no body reads as an empty one. A list, a string or a number is
     refused here, where both origins read a body, so no handler indexes a value that is not an object.
     So is a body that ends before the length it declared: what came is a part, whatever it parses as.
@@ -125,11 +124,11 @@ def _sent(handler: BaseHTTPRequestHandler, length: int) -> bytes:
     return b"".join(parts)
 
 
-def _host_ok(handler: BaseHTTPRequestHandler, port: int) -> bool:
+def host_ok(handler: BaseHTTPRequestHandler, port: int) -> bool:
     return handler.headers.get("Host", "") == f"{core.HOST}:{port}"
 
 
-def _frame_address(signed: str, at: str) -> str:
+def frame_address(signed: str, at: str) -> str:
     """Where the shell of a framed page loads its frame from: the path `at` on the content port, under
     the page's own hostname. For an HTML page that is its file, for an app the route it was opened at.
     The same hostname keeps the page's cookies with it; the other port puts the frame on another
@@ -138,7 +137,7 @@ def _frame_address(signed: str, at: str) -> str:
     return f"http://{content.hostname(page_id)}:{core.content_port()}{at}"
 
 
-def _from_its_shell(handler: BaseHTTPRequestHandler) -> bool:
+def from_its_shell(handler: BaseHTTPRequestHandler) -> bool:
     """Whether a POST to a page's filing, step, merge or theme endpoint is one the page's own shell made.
     Page.do_POST asks after the Host header was found to be the shell's own, so the shell's origin is
     http://<that host>.
@@ -172,7 +171,7 @@ def theme() -> str:
     return held if held in THEMES else ""
 
 
-def _choose(body: dict[str, Any]) -> dict[str, Any]:
+def choose_theme(body: dict[str, Any]) -> dict[str, Any]:
     """Keep the theme a shell posted, for every page served from now on; "" forgets the choice. Raises
     ValueError, having changed nothing, for anything else. No page is told: an open one takes the
     choice at its next load."""
@@ -192,13 +191,19 @@ _FLYING = 0
 _FLIGHT = threading.Lock()
 
 
+def flying() -> int:
+    """Requests currently in flight across the three listeners."""
+    with _FLIGHT:
+        return _FLYING
+
+
 def _flight(by: int) -> None:
     global _FLYING
     with _FLIGHT:
         _FLYING += by
 
 
-class _Handler(BaseHTTPRequestHandler):
+class Handler(BaseHTTPRequestHandler):
     """What the three listeners share: no request log, av's marker on every answer, a refusal in
     plain text, the count of requests in flight, and the answer to a route that raised and to a body
     that did not come."""

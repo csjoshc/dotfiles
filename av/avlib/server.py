@@ -84,7 +84,7 @@ def watch_loop() -> None:
     """The watch, on one daemon thread: whatever ends it ends doc re-renders, snapshot events, the
     sweep and restarts while /health still answers. So each page and each part of a round that fails
     (a cmark that is missing or exits non-zero, a snapshot's settle, the sweep) is said in the log and
-    costs that page or part this round only, as board_posts._refresh_board does for a board."""
+    costs that page or part this round only, as refresher.refresh does for a board."""
     swept = 0.0
     while not _RETIRED.is_set():
         time.sleep(1.0)
@@ -303,7 +303,7 @@ IDLE_WATCH = 0.5
 
 def in_flight() -> int:
     """Requests in flight, and agents' turns running or queued: a restart would cut either."""
-    return common._FLYING + acp.in_flight()
+    return common.flying() + acp.in_flight()
 
 
 def restart_when_idle(wait: float = 0.0) -> None:
@@ -330,7 +330,7 @@ def restart_when_idle(wait: float = 0.0) -> None:
     for httpd in _LISTENING:
         httpd.shutdown()  # the socket stays open: what queues on it is the next process's to accept
     time.sleep(LAST_REQUEST)
-    while common._FLYING:  # the requests it took; a turn begun since is cut as the agents end with this process
+    while common.flying():  # the requests it took; a turn begun since is cut as the agents end with this process
         time.sleep(0.02)
     _RETIRED.set()
 

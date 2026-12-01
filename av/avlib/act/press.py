@@ -115,7 +115,7 @@ def task(project: Path, bead: str) -> tuple[dict, dict]:
     got = board.collect(project)
     if got is None:
         raise Refused("the project's tracker could not be read")
-    issue = next((i for i in got[1]["issues"] if i["id"] == bead), None)
+    issue = board.issue_of(got[1], bead)
     if issue is None:
         raise Refused("the project's tracker holds no such bead")
     return issue, got[1]

@@ -17,7 +17,7 @@ import runtime
 
 from avlib import board, content, deliver, pages, subjects, web_manifest
 from avlib.routes import board_repos
-from avlib.routes.common import MIME, _file_in, _Handler, theme
+from avlib.routes.common import MIME, Handler, file_in, theme
 
 # What the board page alone may load: this origin's scripts, styles and images (and data: images), its
 # connections, and no object, base or framing of it. The shell's own stylesheet is inline, which the
@@ -37,13 +37,13 @@ def _entry() -> dict | None:
     return web_manifest.entry(runtime.web_dist(), ENTRY)
 
 
-def asset(handler: _Handler, signed: str, row: str, rest: str) -> None:
+def asset(handler: Handler, signed: str, row: str, rest: str) -> None:
     """A file of the board's built client, under the page's /web/ route. A path that leaves the dist,
-    a dot-file in it, a missing file and /web/ itself are refused, as `_file_in` refuses them; `stamp`
+    a dot-file in it, a missing file and /web/ itself are refused, as `file_in` refuses them; `stamp`
     is the build's own line, sent as text the browser never keeps."""
     if not rest.startswith("/web/"):
         return handler._reject(404, "not found")
-    target = _file_in(runtime.web_dist(), rest[len("/web/") :])
+    target = file_in(runtime.web_dist(), rest[len("/web/") :])
     if target is None:
         return handler._reject(404, "not found")
     handler.send_response(200)
@@ -59,7 +59,7 @@ def asset(handler: _Handler, signed: str, row: str, rest: str) -> None:
     handler.wfile.write(target.read_bytes())
 
 
-def shell(handler: _Handler, signed: str, row: str) -> bool:
+def shell(handler: Handler, signed: str, row: str) -> bool:
     """Answer the page's GET when the page is the one board's or a per-repo board's; whether it was
     answered. With no built client — no dist, or a manifest without the entry — the page says how to
     build it."""
@@ -83,7 +83,7 @@ def shell(handler: _Handler, signed: str, row: str) -> bool:
     return True
 
 
-def _moved(handler: _Handler, row: str) -> bool:
+def _moved(handler: Handler, row: str) -> bool:
     """302 a per-repo board's page to the one board, filtered to the repo's key — the page id this
     page's own row is registered under, which `board.json` names the repo by. With no page of the one
     board yet, this GET makes it first, as `av board --all` does: the hub's file is written, then its

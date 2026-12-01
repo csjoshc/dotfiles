@@ -59,3 +59,47 @@ def test_the_registry_and_the_agents_record_take_no_fixed_temp_name(monkeypatch)
     monkeypatch.setattr(acp, "end_all", lambda: None)
     server.leave()
     assert '"agents": [{"session": "s1"}]' in (state / server.RECORD).read_text()
+
+
+def test_create_writes_once_replaces_invalid_and_keeps_raced_winner(tmp_path, monkeypatch):
+    target = tmp_path / "secret"
+
+    def valid(held: str) -> bool:
+        return len(held) == 6 and held.isalnum()
+
+    # First create writes at 0o600 and leaves no staged temp file.
+    assert atomic.create(target, "abc123\n", valid) == "abc123"
+    assert target.read_text() == "abc123\n"
+    assert stat.S_IMODE(target.stat().st_mode) == 0o600
+    assert os.listdir(tmp_path) == ["secret"]
+
+    # An existing valid file is returned as-is without calling the generator.
+    called: list[int] = []
+
+    def generate() -> str:
+        called.append(1)
+        return "zzz999\n"
+
+    assert atomic.create(target, generate, valid) == "abc123"
+    assert called == []
+
+    # Invalid or non-UTF-8 bytes on disk are replaced.
+    target.write_text("bad\n")
+    assert atomic.create(target, "def456\n", valid) == "def456"
+    target.write_bytes(b"\xff\xfe\xfd")
+    assert atomic.create(target, "ghi789\n", valid) == "ghi789"
+    assert os.listdir(tmp_path) == ["secret"]
+
+    # When another caller wins the link race with a valid value, the winner is kept.
+    target.unlink()
+    real_link = os.link
+
+    def raced(src, dst):
+        if not target.exists():
+            target.write_text("win111\n")
+        real_link(src, dst)
+
+    monkeypatch.setattr(os, "link", raced)
+    assert atomic.create(target, "los222\n", valid) == "win111"
+    assert target.read_text() == "win111\n"
+    assert os.listdir(tmp_path) == ["secret"]

@@ -481,3 +481,124 @@ def test_board_all_writes_the_hub_and_opens_it(surfaces, monkeypatch, capsys):
     assert shown.out == PAGE_URL + "\n" and str(hub) in shown.err
     # The hub's file is the one board's subject alone: no repo is read to write it, as the client reads them.
     assert read == [] and hub.read_text() == av.board.repos.RECORD
+
+
+@pytest.mark.parametrize("choice", ["0", "-1", "-2", "3", "abc"])
+def test_pick_agent_rejects_zero_negative_and_out_of_range_choices(monkeypatch, capsys, choice):
+    sessions = [{"id": "s1", "cwd": "/a"}, {"id": "s2", "cwd": "/b"}]
+    monkeypatch.setattr(av, "api_get", lambda path: {"sessions": sessions})
+    monkeypatch.setattr(av.sys, "stdin", type("Tty", (), {"isatty": lambda self: True})())
+    monkeypatch.setattr("builtins.input", lambda prompt="": choice)
+    with pytest.raises(SystemExit) as stopped:
+        av.pick_agent("b1")
+    assert stopped.value.code == 1
+    assert capsys.readouterr().err == "av: no such choice\n"
+
+
+def test_pick_agent_accepts_valid_one_based_choices(monkeypatch):
+    sessions = [{"id": "s1", "cwd": "/a"}, {"id": "s2", "cwd": "/b"}]
+    monkeypatch.setattr(av, "api_get", lambda path: {"sessions": sessions})
+    monkeypatch.setattr(av.sys, "stdin", type("Tty", (), {"isatty": lambda self: True})())
+    monkeypatch.setattr("builtins.input", lambda prompt="": "1")
+    assert av.pick_agent("b1") == "s1"
+    monkeypatch.setattr("builtins.input", lambda prompt="": "2")
+    assert av.pick_agent("b1") == "s2"
+
+
+@pytest.mark.parametrize(
+    ("pid_text", "ps_result"),
+    [
+        ("4242", Namespace(returncode=0, stdout="/usr/bin/sleep 60\n")),
+        ("4242", Namespace(returncode=0, stdout="rex server run\n")),
+        ("4242", Namespace(returncode=0, stdout="vim /path/to/av.py\n")),
+        ("4242", Namespace(returncode=1, stdout="")),
+        ("0", Namespace(returncode=0, stdout="/usr/bin/python3 /repo/av/av.py server run\n")),
+        ("-1", Namespace(returncode=0, stdout="/usr/bin/python3 /repo/av/av.py server run\n")),
+    ],
+    ids=["unrelated-process", "other-server-run", "editor-on-av", "missing-process", "zero-pid", "negative-pid"],
+)
+def test_server_stop_refuses_to_kill_unrelated_or_stale_pid(monkeypatch, capsys, pid_text, ps_result):
+    pidfile = core.state_dir() / "server.pid"
+    pidfile.write_text(pid_text)
+    killed: list[tuple[int, int]] = []
+    ps_calls: list[tuple[tuple, dict]] = []
+
+    def fake_run(*args, **kwargs):
+        ps_calls.append((args, kwargs))
+        return ps_result
+
+    monkeypatch.setattr(av.subprocess, "run", fake_run)
+    monkeypatch.setattr(av.os, "kill", lambda pid, sig: killed.append((pid, sig)))
+    with pytest.raises(SystemExit) as stopped:
+        av.cmd_server(Namespace(action="stop"))
+    assert stopped.value.code == 1
+    assert killed == []
+    assert not pidfile.exists()
+    assert "not an av server" in capsys.readouterr().err
+
+
+def test_server_stop_signals_genuine_av_server_pid(monkeypatch, capsys):
+    pidfile = core.state_dir() / "server.pid"
+    pidfile.write_text("54321\n")
+    killed: list[tuple[int, int]] = []
+    seen_kwargs: list[dict] = []
+
+    def fake_run(cmd, **kwargs):
+        seen_kwargs.append({"cmd": cmd, **kwargs})
+        return Namespace(returncode=0, stdout="/opt/venv/bin/python /repo/av/av.py server run --listening 5 6 7\n")
+
+    monkeypatch.setattr(av.subprocess, "run", fake_run)
+    monkeypatch.setattr(av.os, "kill", lambda pid, sig: killed.append((pid, sig)))
+    av.cmd_server(Namespace(action="stop"))
+    assert killed == [(54321, 15)]
+    assert not pidfile.exists()
+    assert capsys.readouterr().out == "stopped\n"
+    assert seen_kwargs[0]["cmd"] == ["ps", "-o", "args=", "-p", "54321"]
+    assert seen_kwargs[0]["timeout"] == 5
+
+
+def test_server_stop_keeps_pidfile_when_ps_times_out(monkeypatch, capsys):
+    pidfile = core.state_dir() / "server.pid"
+    pidfile.write_text("54321\n")
+    killed: list[tuple[int, int]] = []
+
+    def timeout_run(*args, **kwargs):
+        raise av.subprocess.TimeoutExpired(args[0], kwargs.get("timeout", 5))
+
+    monkeypatch.setattr(av.subprocess, "run", timeout_run)
+    monkeypatch.setattr(av.os, "kill", lambda pid, sig: killed.append((pid, sig)))
+    with pytest.raises(SystemExit) as stopped:
+        av.cmd_server(Namespace(action="stop"))
+    assert stopped.value.code == 1
+    assert killed == []
+    assert pidfile.exists()
+    assert "could not verify" in capsys.readouterr().err
+
+
+def test_ensure_closes_server_log_fd_in_parent(monkeypatch):
+    for var in ("CODEX_SANDBOX", "CODEX_SANDBOX_NETWORK_DISABLED"):
+        monkeypatch.delenv(var, raising=False)
+    handles: list[io.IOBase] = []
+    up = iter([False, True])
+    monkeypatch.setattr(av, "healthy", lambda: next(up))
+
+    def fake_popen(argv, **kwargs):
+        handles.append(kwargs["stdout"])
+
+    monkeypatch.setattr(av.subprocess, "Popen", fake_popen)
+    av.ensure()
+    assert len(handles) == 1
+    assert handles[0].closed
+
+
+def test_harness_process_passes_timeout_and_returns_none_on_timeout(monkeypatch):
+    seen: list[dict] = []
+
+    def timeout_run(cmd, **kwargs):
+        seen.append(kwargs)
+        raise av.subprocess.TimeoutExpired(cmd, kwargs.get("timeout", 5))
+
+    monkeypatch.setattr(av.subprocess, "run", timeout_run)
+    assert av.harness_process() is None
+    assert seen[0]["timeout"] == 5
+

@@ -90,32 +90,12 @@ def state_dir() -> Path:
 _TOKEN = re.compile(r"[0-9a-f]{64}")
 
 
-def _kept(path: Path) -> str:
-    try:
-        held = path.read_text().strip()
-    except FileNotFoundError:
-        return ""
-    return held if _TOKEN.fullmatch(held) else ""
-
-
 def _secret(name: str) -> str:
     """The secret `name` is kept as: created under the state directory at 0o600 on its first ask. A
     file that holds no secret (an empty one a crash left, say) counts as none and is made again: an
     empty key would admit `Bearer ` and sign with a key anyone can compute."""
     path = state_dir() / name
-    if held := _kept(path):
-        return held
-    part = atomic.staged(path, secrets.token_hex(32) + "\n")
-    try:
-        # A link, not a rename: when two first callers both make it, the second finds the name taken
-        # and reads the first one's, so no page is signed with a key that then goes.
-        os.link(part, path)
-    except FileExistsError:
-        if not _kept(path):
-            os.replace(part, path)  # the file there holds no secret
-    finally:
-        atomic.drop(part)
-    value = _kept(path)
+    value = atomic.create(path, lambda: secrets.token_hex(32) + "\n", lambda held: bool(_TOKEN.fullmatch(held)))
     if not value:
         raise RuntimeError(f"av: no secret in {path}")
     return value
