@@ -219,7 +219,7 @@ def test_while_the_help_is_open_a_reader_is_given_the_dialog_alone(riddle):
     # word of the note, no region. The help's text is a region named by its title, which scrolls.
     held = tree(riddle)
     assert [name for role, name in held if role == "button"] == ["Close"]
-    assert [name for role, name in held if role == "heading"] == ["How to use this page", "Calls", "Thoughts", "Setup", "Drawings", "Export", "Keys"]
+    assert [name for role, name in held if role == "heading"] == ["How to use this page", "Calls", "Thoughts", "Answers", "Setup", "Drawings", "Export", "Keys"]
     behind = [found for found in held if found[0] not in ("button", "heading")]
     assert behind == [("region", "How to use this page")]
     riddle.page("press", "Escape")

@@ -74,6 +74,12 @@
   margin-top: 0.5rem;
 }
 
+/* A little less room at a button's sides than av gives one, so a card's four buttons keep to one
+   row in the margin of a 1280 px window. */
+.rd-acts .av-button {
+  padding: 0 0.625rem;
+}
+
 /* What is said above the cards. */
 .rd-head {
   display: flex;

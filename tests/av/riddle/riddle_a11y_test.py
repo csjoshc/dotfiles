@@ -187,8 +187,11 @@ def test_the_setup_the_note_the_thoughts_and_the_bar_are_named_regions(page_at, 
 def test_each_card_is_an_article_named_for_its_passage(page_at, width):
     read = page_at(width)
     cards = read["structure"]["cards"]
-    assert [card["quote"] for card in cards] == [P50, BINARY, INDEX, None]
-    assert [card["name"] for card in cards] == [f"About “{P50}”", f"About “{BINARY}”", f"About “{INDEX}”", "About the whole note"]
+    # Beside the note, the card on the whole note is at the top of the margin; under it, it comes last.
+    quotes = [P50, BINARY, INDEX]
+    quotes = [None, *quotes] if width >= 1000 else [*quotes, None]
+    assert [card["quote"] for card in cards] == quotes
+    assert [card["name"] for card in cards] == [f"About “{quote}”" if quote else "About the whole note" for quote in quotes]
     for card in cards:
         assert card["tag"] == "ARTICLE" and card["headings"] == [["H2", card["name"]]]
     assert [name for role, name in read["tree"]["page"] if role == "article"] == [card["name"] for card in cards]
@@ -198,7 +201,7 @@ def test_each_card_is_an_article_named_for_its_passage(page_at, width):
 def test_the_headings_go_down_one_level_at_a_time(page_at, width):
     headings = page_at(width)["headings"]
     assert headings["page"] == [1, 2, 2, 2, 2]  # the note's title, then a card each
-    assert headings["dialog"] == [2, 3, 3, 3, 3, 3, 3]  # the help's title, then its sections
+    assert headings["dialog"] == [2, 3, 3, 3, 3, 3, 3, 3]  # the help's title, then its sections
     for state, levels in headings.items():
         assert all(below - above <= 1 for above, below in zip(levels, levels[1:], strict=False)), (state, levels)
 
@@ -206,7 +209,8 @@ def test_the_headings_go_down_one_level_at_a_time(page_at, width):
 @pytest.mark.parametrize("width", WIDTHS)
 def test_who_spoke_a_line_is_a_word_of_the_line(page_at, width):
     lines = page_at(width)["structure"]["lines"]
-    assert [line["who"] for line in lines] == ["riddle"] * 8 + ["You", "You"]
+    # The owner's last line is on the whole note, whose card is first beside the note and last under it.
+    assert [line["who"] for line in lines] == (["You"] + ["riddle"] * 8 + ["You"] if width >= 1000 else ["riddle"] * 8 + ["You", "You"])
     for line in lines:
         # The word is the line's own first text, and no stylesheet writes anything before or after it.
         assert line["first"] and line["line"].startswith(f"{line['who']}: "), line
