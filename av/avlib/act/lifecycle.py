@@ -492,18 +492,20 @@ def start_plan(project: Path, bead: Any) -> dict:
 def cancel_plan(project: Path, bead: Any) -> dict:
     """What a Cancel of `bead` would do, as the panel shows it before its Confirm: whether an agent is
     stopped, the pull request closed, the worktree removed or kept with the files that keep it, and the
-    branch that stays. Reads, and runs nothing. Raises Refused as a press would be."""
+    branch that stays, and for a plan's epic the live tickets closed with it (`children`, as {id, title}).
+    Reads, and runs nothing. Raises Refused as a press would be."""
     bead = named(bead)
     issue, data = offered(project, bead, "cancel")
     run, agent, pull = runs.read(issue), data["agents"].get(bead), data["pulls"].get(bead)
     kept = kept_files(Path(run.worktree)) if run and Path(run.worktree).exists() else []
+    under = plans.live_tickets(project, issue, data)
     return {
         "agent": bool(agent) and agent.get("status") != "failed",
         "pull": {"number": pull["number"], "url": pull["url"]} if pull and pull["state"] in ("open", "draft") else None,
         "worktree": run.worktree if run and Path(run.worktree).exists() else "",
         "kept": kept,
         "branch": run.branch if run else "",
-    }
+    } | ({} if under is None else {"children": [{"id": i["id"], "title": i["title"]} for i in under]})
 
 
 def teardown(project: Path, run: runs.Run, delete_branch: bool, own: str | None = None) -> tuple[str, str]:
