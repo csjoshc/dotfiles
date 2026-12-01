@@ -602,7 +602,7 @@ def ask(verb="claim", bead="p-1", detail="bd update p-1 --claim") -> dict:
 
 
 def test_an_ask_is_refused_as_an_unknown_kind_on_a_board_too(servers, tmp_path, monkeypatch):
-    # contract: av/avlib/board/inputs.py, _bd(project, *args) -> str | None: the redirect the board's
+    # contract: av/avlib/tracker.py, read(project, *args) -> str | None: the redirect the board's
     # page answers makes the one board, whose write reads each repo's tracker; none answers here.
     answer_reads(monkeypatch, lambda project, *args: None)
     report = tmp_path / "report.html"
@@ -752,7 +752,7 @@ def choose(shell: tuple[str, str], theme, headers=None) -> int:
 
 
 def test_a_theme_chosen_on_one_page_is_served_to_every_page(two_pages, listeners, tmp_path, monkeypatch):
-    # contract: av/avlib/board/inputs.py, _bd(project, *args) -> str | None: the redirect the board's
+    # contract: av/avlib/tracker.py, read(project, *args) -> str | None: the redirect the board's
     # page answers makes the one board, whose write reads each repo's tracker; none answers here.
     answer_reads(monkeypatch, lambda project, *args: None)
     doc, report = two_pages
