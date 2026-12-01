@@ -1,7 +1,9 @@
 """The thread journal's replay and state machine. Pure: no process starts."""
 
+import gc
 import json
 import shutil
+import threading
 from pathlib import Path
 
 import pytest
@@ -171,3 +173,88 @@ def test_a_recorded_journal_renders_the_recorded_messages():
     thread = threads.Thread(subject)
     for label in ("doc", "page"):
         assert threads.outgoing(thread, label).encode() == (FIXTURES / f"recorded-{label}-message.txt").read_bytes()
+
+
+def test_concurrent_appends_produce_intact_jsonl_lines(tmp_path):
+    """Concurrent writers to one journal (e.g. respond and interrupt_working) must serialize
+    so payloads larger than the stdio buffer never interleave into torn JSONL lines."""
+    subject = str(tmp_path / "note.md")
+    workers = 6
+    per_worker = 25
+    payload = "x" * 20_000  # larger than Python's 8 KiB BufferedRandom chunk size
+    ready = threading.Barrier(workers)
+    errors: list[BaseException] = []
+
+    def writer(worker: int) -> None:
+        try:
+            th = threads.Thread(subject)
+            ready.wait()
+            for i in range(per_worker):
+                th._append({"type": "phase", "ids": [f"w{worker}-{i}"], "phase": "progress", "text": payload, "at": "t"})
+        except BaseException as exc:
+            errors.append(exc)
+
+    pool = [threading.Thread(target=writer, args=(w,)) for w in range(workers)]
+    for t in pool:
+        t.start()
+    for t in pool:
+        t.join(15)
+    assert not errors
+    lines = threads.journal_path(subject).read_bytes().splitlines()
+    assert len(lines) == workers * per_worker
+    seen: set[str] = set()
+    for line in lines:
+        ev = json.loads(line)
+        assert ev["text"] == payload
+        seen.update(ev["ids"])
+    assert len(seen) == workers * per_worker
+
+
+def test_concurrent_appends_serialize_same_path(tmp_path, monkeypatch):
+    """Two threads appending to the same journal must not overlap inside the file write."""
+    subject = str(tmp_path / "note.md")
+    th1, th2 = threads.Thread(subject), threads.Thread(subject)
+    real_dumps = threads.json.dumps
+    in_first = threading.Event()
+    release_first = threading.Event()
+    active = 0
+    max_active = 0
+    counter_lock = threading.Lock()
+
+    def slow_dumps(ev, *args, **kwargs):
+        nonlocal active, max_active
+        with counter_lock:
+            active += 1
+            max_active = max(max_active, active)
+        try:
+            if ev["ids"] == ["first"]:
+                in_first.set()
+                release_first.wait(5)
+            return real_dumps(ev, *args, **kwargs)
+        finally:
+            with counter_lock:
+                active -= 1
+
+    monkeypatch.setattr(threads.json, "dumps", slow_dumps)
+    t1 = threading.Thread(target=th1._append, args=({"type": "phase", "ids": ["first"], "phase": "start", "text": None, "at": "t1"},))
+    t2 = threading.Thread(target=th2._append, args=({"type": "phase", "ids": ["second"], "phase": "done", "text": None, "at": "t2"},))
+    t1.start()
+    try:
+        assert in_first.wait(5)
+        t2.start()
+        t2.join(0.1)
+        assert t2.is_alive(), "second append overlapped with first"
+    finally:
+        release_first.set()
+        t1.join(5)
+        t2.join(5)
+    assert max_active == 1
+    assert len(threads.journal_path(subject).read_bytes().splitlines()) == 2
+
+
+def test_path_lock_entries_do_not_accumulate(tmp_path):
+    for i in range(5):
+        threads.Thread(str(tmp_path / f"note-{i}.md")).add_request("chat", f"hi {i}")
+    gc.collect()
+    assert len(threads._PATH_LOCKS) == 0
+

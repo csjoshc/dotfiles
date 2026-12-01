@@ -11,6 +11,7 @@ from __future__ import annotations
 import contextlib
 import os
 import tempfile
+from collections.abc import Callable
 from pathlib import Path
 
 
@@ -36,6 +37,34 @@ def write(path: Path, data: bytes | str, mode: int = 0o600) -> None:
     except BaseException:
         drop(part)
         raise
+
+
+def _valid_text(path: Path, valid: Callable[[str], bool]) -> str:
+    """The stripped text `path` holds when `valid` accepts it, else ""."""
+    try:
+        held = path.read_text().strip()
+    except (OSError, ValueError):
+        return ""
+    return held if valid(held) else ""
+
+
+def create(path: Path, data: str | Callable[[], str], valid: Callable[[str], bool], mode: int = 0o600) -> str:
+    """Return the valid text `path` holds, else create it atomically with `data` and `mode`.
+    Uses `os.link` so two concurrent first callers agree on the first winner; replaces an existing
+    file only when its contents fail `valid`. Returns the stripped text read back from `path` (or ""
+    if `path` still holds no valid value)."""
+    if held := _valid_text(path, valid):
+        return held
+    made = data() if callable(data) else data
+    part = staged(path, made, mode)
+    try:
+        os.link(part, path)
+    except FileExistsError:
+        if not _valid_text(path, valid):
+            os.replace(part, path)
+    finally:
+        drop(part)
+    return _valid_text(path, valid)
 
 
 def drop(name: str | Path, folder: int | None = None) -> None:

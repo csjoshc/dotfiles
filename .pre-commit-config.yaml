@@ -35,7 +35,7 @@ repos:
         # so a change to the limit there would rerun them all.
         entry: python -B skills/hooks/complexity_ratchet.py --max-lines 600 --lines-path 'av/avlib/*.py'
         language: python
-        types: [python]
+        types_or: [python, javascript, jsx]
         require_serial: true
       - id: coupling
         name: coupling (no new loop between top-level folders, or between files inside one)

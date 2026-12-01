@@ -58,8 +58,11 @@ def subscribe(signed: str) -> queue.Queue:
 
 def unsubscribe(signed: str, q: queue.Queue) -> None:
     with LOCK:
-        if q in SUBSCRIBERS.get(signed, []):
-            SUBSCRIBERS[signed].remove(q)
+        subs = SUBSCRIBERS.get(signed)
+        if subs and q in subs:
+            subs.remove(q)
+            if not subs:
+                del SUBSCRIBERS[signed]
 
 
 def thread_key(row: str) -> str:
@@ -392,3 +395,13 @@ def show(
     if sid and try_flush(subject):
         publish_thread(subject)
     return {"url": url, "id": signed, "agent": sid}
+
+
+def show_bound(path: str | Path, subject: str) -> tuple[str, str | None]:
+    """Open `path` as a page bound to the same session as `subject` (when one is bound): `(url, session)`.
+    Binds directly rather than passing `session_id` to `show`, which would overwrite the session's stored
+    row (its cwd, an omp inbox's socket)."""
+    session = registry.bound(subject)
+    if session:
+        registry.bind(thread_key(str(path)), session)
+    return show(str(path), None, None, None, None, None)["url"], session

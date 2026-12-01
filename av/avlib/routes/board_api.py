@@ -19,20 +19,20 @@ from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
-from avlib import board, core, deliver, registry, view_detail, views
+from avlib import board, core, deliver, view_detail, views
 from avlib.board import joined
 from avlib.routes import board_repos
-from avlib.routes.common import _Handler
+from avlib.routes.common import Handler
 
 
-def _answer(handler: _Handler, answer: object) -> None:
+def _answer(handler: Handler, answer: object) -> None:
     handler.send_response(200)
     handler.send_header("Content-Type", "application/json")
     handler.end_headers()
     handler.wfile.write(json.dumps(answer).encode())
 
 
-def board_json(handler: _Handler, signed: str, row: str, rest: str) -> None:
+def board_json(handler: Handler, signed: str, row: str, rest: str) -> None:
     """The whole board as one JSON object."""
     if rest != "/board.json":
         return handler._reject(404, "not found")
@@ -48,7 +48,7 @@ def _repo(key: str) -> tuple[Path, dict | None] | tuple[None, None]:
     return page_ids[key], joined.data_of(key)
 
 
-def task_json(handler: _Handler, signed: str, row: str, rest: str) -> None:
+def task_json(handler: Handler, signed: str, row: str, rest: str) -> None:
     """One task's JSON, for the drawer that opens on it: `?repo=<key>&bead=<id>` names it."""
     if rest != "/task.json":
         return handler._reject(404, "not found")
@@ -57,7 +57,7 @@ def task_json(handler: _Handler, signed: str, row: str, rest: str) -> None:
     if project is None:
         return handler._reject(404, "not found")
     bead = query.get("bead", [""])[0]
-    issue = next((i for i in (data or {}).get("issues", ()) if i["id"] == bead), None)
+    issue = board.issue_of(data, bead)
     if issue is None or data is None:
         return handler._reject(404, "not found")
     # A renderer that cannot run is av's failure: the shared handler logs it and answers 500.
@@ -79,16 +79,12 @@ def _ticket(row: str, body: dict[str, Any]) -> dict[str, Any]:
         raise core.Refused("the post names no repo")
     data = joined.data_of(body.get("repo") or "")
     bead = body.get("bead")
-    issue = next((i for i in (data or {}).get("issues", ()) if i["id"] == bead), None)
+    issue = board.issue_of(data, bead)
     spec = (data or {}).get("specs", {}).get(issue["spec_id"]) if issue and issue.get("spec_id") else None
     if spec is None:
         raise core.Refused(f"{bead} names no ticket file")
-    # Bound as a diff page is (act.view_changes): through the task's subject's session, so a comment
-    # on the ticket reaches the task's agent.
-    session = registry.bound(board.task_subject(project, str(bead)))
-    if session:
-        registry.bind(deliver.thread_key(str(spec)), session)
-    return {"url": deliver.show(str(spec), None, None, None, None, None)["url"]}
+    url, _ = deliver.show_bound(spec, board.task_subject(project, str(bead)))
+    return {"url": url}
 
 
 # What the one board's shell posts, by route: each entry reads the page's row and the post's body and

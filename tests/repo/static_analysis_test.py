@@ -61,3 +61,8 @@ class StaticAnalysisCoverageTest(unittest.TestCase):
         name = re.search(r"^\s+name: (.+)$", hooks["complexity-ratchet"], re.M)
         self.assertIsNotNone(name)
         self.assertNotIn("av/avlib", name.group(1) if name else "")
+
+    def test_complexity_ratchet_covers_python_js_and_jsx(self):
+        config = (ROOT / ".pre-commit-config.yaml").read_text(encoding="utf-8")
+        hooks = dict(re.findall(r"- id: ([\w-]+)\n(.*?)(?=\n      - id: |\Z)", config, re.S))
+        self.assertIn("types_or: [python, javascript, jsx]", hooks["complexity-ratchet"])

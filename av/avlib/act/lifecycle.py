@@ -366,7 +366,7 @@ def resume(project: Path, issue: dict, data: dict, press: Press) -> Answer:
     if isinstance(run, Answer):
         return run
     back = continue_session(project, issue, run, RESUME_TEXT, press.changed)
-    if back.done and board.handed(issue) and (refused := runs.forget(project, press.bead, [board.TERMINAL])):
+    if back.done and board.handed(issue) and (refused := runs.forget(project, press.bead, [runs.TERMINAL])):
         kept = f"Its hand-off to a terminal could not be forgotten ({refused.said}), so it reads Handed to a terminal again once it stops; a Resume then forgets it."
         return Answer(True, f"{back.said} {kept}")
     return back

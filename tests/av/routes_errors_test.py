@@ -57,7 +57,7 @@ def test_a_failure_of_avs_own_is_500_in_two_words_and_logged(servers, tmp_path, 
     doc.write_text("# Doc\n")
     signed = open_page(doc)
     monkeypatch.setattr(deliver, "submit_requests", _failing(error))
-    monkeypatch.setattr(shell, "_choose", _failing(error))
+    monkeypatch.setattr(shell, "choose_theme", _failing(error))
     answers = [
         call(servers, "/api/request", {"path": str(doc), "kind": "chat", "text": "x"}),
         page("POST", f"/p/{signed}/request", {"kind": "chat", "text": "x"})[::2],
