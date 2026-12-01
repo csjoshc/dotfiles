@@ -56,7 +56,9 @@ def record_real(root: Path) -> list[dict]:
         beads = held()
         # bd's refusals exit 1, but for 13: a status that did not match `--if-status`, which a Start reads.
         status = done.returncode if done.returncode == fake_bd.MISMATCH else min(done.returncode, 1)
-        trace.append({"call": " ".join(call), "status": status, **seen(beads), **_prints(call, done.stdout, before, beads, called)})
+        # What av reads of a call (core.run): its stdout, or its errors when it refused.
+        printed = done.stdout if done.returncode == 0 else done.stderr or done.stdout
+        trace.append({"call": " ".join(call), "status": status, **seen(beads), **_prints(call, printed, before, beads, called)})
     return trace
 
 

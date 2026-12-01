@@ -210,7 +210,8 @@ SPECS: dict[str, Spec] = {
     "shell POST /cancel-plan": _board(bead="@ready"),
     "shell POST /start-plan": _board(bead="@ready"),
     "shell POST /create": _board(
-        title="Rename the parser", details="Call it parse_tree.", harness="", writes=True, free=("details", "harness")
+        title="Rename the parser", details="Call it parse_tree.", harness="", parent="", writes=True,
+        free=("details", "harness", "parent"),
     ),
     "shell POST /create-plan": _board(),
     "shell POST /diff": _board(bead="@edited", writes=True),

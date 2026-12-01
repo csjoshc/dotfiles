@@ -123,10 +123,10 @@ def _creating(row: str, body: dict[str, Any]) -> Path:
 
 def _create(row: str, body: dict[str, Any]) -> dict[str, Any]:
     """Have act create a task from what a board panel's New task section posted: the one post besides a Reply that
-    carries page text to a call. Only the title, the details and the harness are read; act checks each against
-    its rules and hands them to bd as option values. Raises ValueError when the page is no board, and when act
-    refuses."""
-    return act.create(_creating(row, body), body.get("title"), body.get("details"), body.get("harness"))
+    carries page text to a call. Only the title, the details, the harness and the parent (the epic of the lane it
+    was added in) are read; act checks each against its rules and hands them to bd as option values. Raises
+    ValueError when the page is no board, and when act refuses."""
+    return act.create(_creating(row, body), body.get("title"), body.get("details"), body.get("harness"), body.get("parent"))
 
 
 def _create_plan(row: str, body: dict[str, Any]) -> dict[str, Any]:

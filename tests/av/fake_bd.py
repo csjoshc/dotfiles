@@ -3,8 +3,8 @@
 It answers the `bd` calls the board reads with (`export`, `ready --json`, the preview of a prune) and
 the ones the board hands over to move a task on (`update --claim`, `note`, `unclaim`, `close`, `reopen`,
 `reclaim --id`, `update --status open --assignee "" --force`, `defer`, `undefer`, `export -o`, `prune`),
-the board's New task (`create --title <t> --description <d> --silent`, with `--metadata <json>` or not,
-printing the new id), the board's Start and its undo (`update --status <s> --if-status <s>`, exit 13 on another status), each
+the board's New task (`create --title <t> --description <d> --silent`, with `--metadata <json>` and
+`--parent <id>` or not, printing the new id; a parent it does not hold is refused, as bd refuses it), the board's Start and its undo (`update --status <s> --if-status <s>`, exit 13 on another status), each
 close's reason as bd exports it (`close_reason`, dropped by whatever takes the close back),
 and the metadata a task's run is kept in: `update --set-metadata k=v` and `--unset-metadata k`, each
 repeatable in one call, with each bead's `metadata` exported as bd exports it.
@@ -139,6 +139,8 @@ SCRIPT = [
     ("create", "--title", "--help", "--description", "", "--silent"),  # no details: bd exports no description
     ("create", "--title", "--status=closed", "--description", "d", "--silent"),  # an option in a title sets nothing
     ("create", "--title", "chosen", "--description", "d", "--silent", "--metadata", '{"av_harness": "omp"}'),  # a harness chosen
+    ("create", "--title", "under", "--description", "d", "--silent", "--parent", "epic"),  # made in an epic's lane: its child
+    ("create", "--title", "orphan", "--description", "d", "--silent", "--parent", "t-999"),  # a parent bd does not hold: refused
 ]
 # What bd takes as a metadata key; it refuses any other.
 META_KEY = re.compile(r"[a-zA-Z_][a-zA-Z0-9_./]*")
@@ -217,7 +219,7 @@ def summary(beads: list[dict], ready: list[dict], called: dict[str, str]) -> dic
     """What a trace keeps of the tracker after a call: each bead's status, whether someone holds it, and
     whether it has a start and a close time; which beads bd calls ready; the metadata of each bead that
     exports one; the close reason of each that exports one; and of each bead the script created, its
-    description (None when bd exports none), type and priority. Ids become the script's names, and a
+    description (None when bd exports none), type, priority and parent (None when it has none). Ids become the script's names, and a
     bead the script created is named by its title (`made <title>`)."""
     titles = {b["id"]: f"{MADE}{b['title']}" for b in beads if b["id"] not in called}
     name = {**titles, **called}.__getitem__
@@ -227,8 +229,13 @@ def summary(beads: list[dict], ready: list[dict], called: dict[str, str]) -> dic
         "ready": sorted(name(r["id"]) for r in ready),
         "metadata": {name(b["id"]): b["metadata"] for b in beads if "metadata" in b},
         "reasons": {name(b["id"]): b["close_reason"] for b in beads if b.get("close_reason")},
-        "made": {titles[b["id"]]: [b.get("description"), b["issue_type"], b["priority"]] for b in beads if b["id"] in titles},
+        "made": {titles[b["id"]]: [b.get("description"), b["issue_type"], b["priority"], _named(FakeBd._parent(b), name)]
+                 for b in beads if b["id"] in titles},
     }
+
+
+def _named(bead: str | None, name) -> str | None:
+    return None if bead is None else name(bead)
 
 
 class FakeBd:
@@ -353,16 +360,17 @@ class FakeBd:
         return call(self.beads[rest[0]], rest[1:])
 
     def _create(self, rest: list[str]) -> int:
-        """`bd create --title <t> --description <d> --silent`, with `--metadata <json>` or not, in any order:
-        each option takes the word after it as its value, whatever it starts with, so a title of `-rf` is a
-        title. An empty description is exported as none, as bd exports it. Prints the new bead's id."""
+        """`bd create --title <t> --description <d> --silent`, with `--metadata <json>` and `--parent <id>` or not,
+        in any order: each option takes the word after it as its value, whatever it starts with, so a title of
+        `-rf` is a title. An empty description is exported as none, as bd exports it. Prints the new bead's id,
+        or bd's error for a parent it does not hold, creating nothing."""
         given: dict[str, str] = {}
         rest = list(rest)
         while rest:
             flag = rest.pop(0)
             if flag == "--silent":
                 given[flag] = ""
-            elif flag in ("--title", "--description", "--metadata") and rest and flag not in given:
+            elif flag in ("--title", "--description", "--metadata", "--parent") and rest and flag not in given:
                 given[flag] = rest.pop(0)
             else:
                 raise ValueError(f"FakeBd does not know create with {flag!r}")
@@ -371,7 +379,11 @@ class FakeBd:
         fields: dict = {"description": given["--description"]} if given.get("--description") else {}
         if "--metadata" in given:
             fields["metadata"] = json.loads(given["--metadata"])
-        bead = self.create(given["--title"], **fields)
+        parent = given.get("--parent")
+        if parent is not None and parent not in self.beads:
+            self.printed = f"Error: parent issue {parent} not found\n"  # bd 1.3.4, on stderr
+            return 1
+        bead = self.create(given["--title"], parent=parent, **fields)
         self.printed = f"{bead}\n"
         return 0
 
@@ -607,7 +619,8 @@ class FakeBd:
 
     @staticmethod
     def _parent(b: dict) -> str | None:
-        return next((d["depends_on_id"] for d in b["dependencies"] if d["type"] == "parent-child"), None)
+        # bd exports no dependencies key for a bead that has none
+        return next((d["depends_on_id"] for d in b.get("dependencies") or [] if d["type"] == "parent-child"), None)
 
     def _waits_on(self, b: dict) -> list[str]:
         on = (d["depends_on_id"] for d in b["dependencies"] if d["type"] == "blocks")
