@@ -73,8 +73,9 @@ async function changes(task) {
  * dialog or a part of the drawer, and for a press dropped because the same one is still out.
  * @param {{uid: string, repo: string, id: string}} task
  * @param {string} verb one of the view's `actions`, or its `primary`
- * @param {{harness?: string, plan?: object, request?: string}} [extra] what a verb's post needs
- *   beyond the task: a Start's harness and the plan it was picked from, a request's id
+ * @param {{harness?: string, plan?: object, request?: string, inline?: boolean}} [extra] what a
+ *   verb's post needs beyond the task: a Start's harness and the plan it was picked from, a request's
+ *   id; and `inline` when the pressing view tells the refusal itself, so no toast repeats it
  */
 export async function runAction(task, verb, extra = {}) {
   if (DIALOGS.includes(verb)) return void dispatch(openDialog(verb, task.uid));
@@ -92,6 +93,7 @@ export async function runAction(task, verb, extra = {}) {
   out.delete(key);
   const done = answer?.done === true;
   // Success says nothing: the live event moves the card.
-  dispatch(settled(task.uid, verb, done ? "" : answer?.said || "The server did not say why", done));
+  const said = done ? "" : answer?.said || "The server did not say why";
+  dispatch(settled(task.uid, verb, said, done, extra.inline === true));
   return answer;
 }

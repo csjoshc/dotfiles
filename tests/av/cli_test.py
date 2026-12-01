@@ -402,6 +402,24 @@ def test_board_sweep_prints_findings_and_opens_nothing(surfaces, monkeypatch, ca
     assert capsys.readouterr().out == "[]\n"
 
 
+def test_board_opens_the_one_board_at_this_repos_filter(surfaces, monkeypatch, capsys):
+    cli, record, tmp = surfaces
+    monkeypatch.setattr(av.shutil, "which", lambda name: f"/bin/{name}")
+    monkeypatch.setattr(av, "git_top", lambda: str(tmp))
+    answers = {"export": json.dumps({"id": "p-1", "title": "held", "status": "open"}), "ready": "[]"}
+    monkeypatch.setattr(av.board.inputs, "_bd", lambda project, *args: answers[args[0]])
+    monkeypatch.setattr(av.board, "ensure_watcher", lambda top: record["started"].append("watcher"))
+    cli("board")
+    hub = av.board.hub_path()
+    # The repo's board page is bound for its key (the page id's first part, "abc"), then the hub opens
+    # filtered to it: the hub's file is written once, as the one-line record.
+    assert record == {"started": ["watcher", "server"], "bound": [str(av.board.page_path(tmp)), str(hub)],
+                      "browser": [PAGE_URL + "#repo=abc"]}
+    assert hub.read_text() == av.board.repos.RECORD
+    shown = capsys.readouterr()
+    assert shown.out == PAGE_URL + "#repo=abc\n" and str(hub) in shown.err
+
+
 def test_board_all_with_no_board_registered_opens_nothing(surfaces, monkeypatch, capsys):
     cli, record, tmp = surfaces
     monkeypatch.setattr(av.shutil, "which", lambda name: f"/bin/{name}")
