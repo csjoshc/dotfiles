@@ -19,7 +19,7 @@ ALWAYS = (
     "view-switch-list",
     "view-switch-graph",
     "header-new-task",
-    "header-help",
+    "av-help",
     "header-needs-you",
     "header-notify",
     "header-attention",
@@ -137,9 +137,13 @@ def test_the_frame_draws_every_id_a_feature_test_presses(board_at):
     parts = [part for part in PARTS if part != "ticket"]
     wait_for(lambda: all(_in_page(page, f"{drawer}-{part}") for part in parts), "the drawer's parts")
     order = _js(page, f"[...document.querySelectorAll('[id^=\"{drawer}-\"]')].map((el) => el.id)")
-    assert [found for found in order if found in {f"{drawer}-{part}" for part in parts}] == [
-        f"{drawer}-{part}" for part in parts
+    empty = set(
+        _js(page, f"[...document.querySelectorAll('#{drawer} .drawer-empties [id^=\"{drawer}-\"]')].map((el) => el.id)")
+    )
+    expected = [f"{drawer}-{part}" for part in parts if f"{drawer}-{part}" not in empty] + [
+        f"{drawer}-{part}" for part in parts if f"{drawer}-{part}" in empty
     ]
+    assert [found for found in order if found in {f"{drawer}-{part}" for part in parts}] == expected
     assert {"allow", "deny", "cancel"} <= {action["verb"] for action in asking["actions"]}
     for action in asking["actions"]:
         assert _in_page(page, f"{drawer}-action-{action['verb']}"), action["verb"]
@@ -148,15 +152,15 @@ def test_the_frame_draws_every_id_a_feature_test_presses(board_at):
 
     # The five overlay roots, each opened from the id that owns it.
     opens("header-new-task", OVERLAYS["new-task"])
-    opens("header-help", OVERLAYS["help"])
+    opens("av-help", OVERLAYS["help"])
     opens("header-attention", OVERLAYS["attention"])
     opens(f"{_open_drawer(board_at, page, working)}-action-cancel", OVERLAYS["cancel"])
     opens(f"{_open_drawer(board_at, page, review)}-action-merge", OVERLAYS["merge"])
 
     # A tool's tip is drawn when the tool is pointed at; and nothing the frame drew, from the load
     # to here, broke the page's policy.
-    page("hover", "#header-help")
-    tip = "document.querySelector('.tool-tip')?.textContent === document.getElementById('header-help').ariaDescription"
+    page("hover", "#header-needs-you")
+    tip = "document.querySelector('.tool-tip')?.textContent === document.getElementById('header-needs-you').ariaDescription"
     wait_for(lambda: _js(page, tip), "the tool's tip")
     assert json.loads(_js(page, CSP_REPORTS)) == []
 

@@ -9,7 +9,7 @@ import re
 import threading
 
 import pytest
-from avlib import acp, views
+from avlib import acp, board, views
 from avlib.board import joined
 from avlib.routes import board_stream
 from board_waits import settled
@@ -47,6 +47,11 @@ def _view(seed, state: str) -> dict:
     """The view of the seeded task in `state`."""
     bead = seed.task(state)
     return next(view for view in _tasks() if view["id"] == bead)
+
+
+def _refresh(repo) -> None:
+    board.refresh(repo.project)
+    board_stream.watched(repo.project)
 
 
 def _open(board_at, view: dict, part: str = "") -> tuple:
@@ -96,6 +101,13 @@ def _fill_reply(page, root: str, text: str) -> str:
     wait_for(lambda: _js(page, f"!!document.querySelector({json.dumps(area)})"), "the reply box")
     page("fill", area, text)
     return area
+
+
+def _click_send(page, root: str) -> None:
+    """Scroll Send into view (a grown reply box can sit below the drawer's fold) and click it."""
+    send = f"#{root}-reply .reply-send"
+    page("scrollintoview", send)
+    page("click", send)
 
 
 def _scroll_feed_to_top(page, root: str) -> None:
@@ -227,7 +239,8 @@ def test_an_empty_feed_says_so(board_at, seeded):
         "the empty note",
     )
     empty = _js(page, f"document.querySelector('#{root}-activity .feed-empty').textContent")
-    since = _js(page, f"document.querySelector('#{root}-activity .feed-since').textContent")
+    # The empty feed is one quiet line; where its entries come from is in its tip.
+    since = _js(page, f"document.querySelector('#{root}-activity .feed-empty').title")
     assert "No activity yet" in empty
     assert "since the agent started on this server" in since
 
@@ -294,7 +307,7 @@ def test_enter_adds_a_line_and_send_sends(board_at, seeded):
 
     assert page("get", "value", area)["value"] == "first line\nsecond line"
     assert len(fake.prompts()) == before, "a plain Enter sent nothing"
-    page("click", f"#{root}-reply .reply-send")
+    _click_send(page, root)
     fake.release()  # the held turn ends; the reply's prompt is next in line
     # A second line goes deeper than `comment:`: a page's own lines never read as a request's.
     wait_for(
@@ -320,7 +333,7 @@ def test_a_double_send_sends_once(board_at, seeded):
     # The seed's own start already spoke session/new; the reply's restart is the next one.
     seen_before = len(fake.seen)
 
-    page("click", send)
+    _click_send(page, root)
     wait_for(
         lambda: [method for method, _ in fake.seen[seen_before:] if method == "session/new"],
         "the send to hold at session/new",
@@ -335,7 +348,7 @@ def test_a_double_send_sends_once(board_at, seeded):
     assert _js(page, f"document.querySelector({json.dumps(send)}).disabled") is False
     page("focus", f"#{root}-reply .reply-text")
     page("press", "Meta+Enter")
-    page("click", send)
+    _click_send(page, root)
     fake.hold_new.set()
     wait_for(
         lambda: any(f"comment: {text}" in said for said in fake.prompts()),
@@ -399,7 +412,7 @@ def test_the_reply_box_grows_and_shrinks(board_at, seeded):
     height, drawer, scrolled = _js(page, grown)
     assert scrolled > height, "the text scrolls inside the box"
 
-    page("click", f"#{root}-reply .reply-send")
+    _click_send(page, root)
     _fake(seed, working).release()  # the held turn ends; the reply's prompt is next in line
     wait_for(lambda: page("get", "value", area)["value"] == "", "the sent box to clear")
     wait_for(
@@ -448,14 +461,14 @@ def test_a_pending_reply_survives_reopening_the_drawer(board_at, seeded):
     send = f"#{root}-reply .reply-send"
     area = _fill_reply(page, root, "send this once")
     try:
-        page("click", send)
+        _click_send(page, root)
         wait_for(lambda: page("get", "attr", send, "aria-busy")["value"] == "true", "the reply to be pending")
         _dispatch(page, {"type": "closeDrawer"})
         wait_for(lambda: not _in_page(page, root), "the drawer to close")
         _dispatch(page, {"type": "openDrawer", "uid": stopped["uid"]})
         wait_for(lambda: _in_page(page, f"{root}-reply"), "the drawer to reopen")
         assert page("get", "attr", send, "aria-busy")["value"] == "true"
-        page("click", send)
+        _click_send(page, root)
     finally:
         fake.hold_new.set()
     wait_for(lambda: page("get", "value", area)["value"] == "", "the submitted text to clear")
@@ -472,7 +485,7 @@ def test_an_unreachable_server_keeps_the_reply(board_at, seeded, listeners):
     _, stop = listeners
     stop()
     try:
-        page("click", f"#{root}-reply .reply-send")
+        _click_send(page, root)
         wait_for(lambda: _js(page, f"!!document.querySelector('#{root}-reply .reply-said')"), "the send to be refused")
         said = _js(page, f"document.querySelector('#{root}-reply .reply-said').textContent")
         assert "not answer" in said or "reached" in said or "could not" in said
@@ -481,7 +494,7 @@ def test_an_unreachable_server_keeps_the_reply(board_at, seeded, listeners):
     finally:
         listeners[0]()
     # Pressed again on a server that answers, the kept text goes — after the seed's held turn ends.
-    page("click", f"#{root}-reply .reply-send")
+    _click_send(page, root)
     fake.release()
     wait_for(
         lambda: any(f"comment: {text}" in said for said in fake.prompts()),
@@ -501,7 +514,7 @@ def test_a_refused_reply_keeps_the_text(board_at, seeded):
     text = "carry on from where you stopped"
     _fill_reply(page, root, text)
 
-    page("click", f"#{root}-reply .reply-send")
+    _click_send(page, root)
     wait_for(lambda: _js(page, f"!!document.querySelector('#{root}-reply .reply-said')"), "the refusal to show")
     said = _js(page, f"document.querySelector('#{root}-reply .reply-said').textContent")
     assert said and "Nothing sent" in said
@@ -509,21 +522,15 @@ def test_a_refused_reply_keeps_the_text(board_at, seeded):
     assert page("get", "value", area)["value"] == text
 
 
-def test_reply_is_disabled_where_the_state_offers_none(board_at, seeded):
+def test_reply_is_one_line_where_the_state_offers_none(board_at, seeded):
+    """A task whose state takes no reply draws no box: one line in its place says why."""
     seed = seeded()
     done = _view(seed, "done")
     assert not any(action["verb"] == "reply" for action in done["actions"])
     page, root = _open(board_at, done)
-    wait_for(
-        lambda: _js(page, f"document.querySelector('#{root}-reply .reply-text')?.readOnly === true"),
-        "the reply box to be off",
-    )
-    assert _js(page, f"document.querySelector('#{root}-reply .reply-text').getAttribute('aria-disabled')") == "true"
-    assert _js(page, f"document.querySelector('#{root}-reply .reply-send').disabled") is True
-
-    page("hover", f"#{root}-reply .reply-off-area")
-    tip = wait_for(lambda: _js(page, "document.querySelector('.tool-tip')?.textContent"), "the reason's tip")
-    assert "Done" in tip and "reply" in tip.lower()
+    said = wait_for(lambda: _js(page, f"document.querySelector('#{root}-reply .reply-none')?.textContent"), "the line")
+    assert "Done" in said and "reply" in said.lower()
+    assert _js(page, f"document.querySelectorAll('#{root}-reply textarea, #{root}-reply button').length") == 0
 
 
 def test_opening_at_reply_focuses_the_box(board_at, seeded):
@@ -727,9 +734,12 @@ def test_the_placeholder_reads_and_the_off_reason_is_tied(board_at, seeded):
             low.append(f"{theme} {_contrast(ink, ground):.2f}")
     assert low == [], low
 
-    done = _view(seed, "done")
-    _dispatch(page, {"type": "openDrawer", "uid": done["uid"]})
-    root = f"drawer-{done['short']}"
+    # A box that cannot send says why in words tied to it: one that held a draft when its task
+    # stopped taking replies.
+    _fill_reply(page, root, "one more thing")
+    bead = working["id"]
+    assert seed.repos[0].tracker.bd.run(["bd", "close", bead, "--reason", "landed elsewhere"]) == 0
+    _refresh(seed.repos[0])
     wait_for(
         lambda: _js(page, f"document.querySelector('#{root}-reply .reply-text')?.readOnly === true"),
         "the box to be off",
@@ -758,7 +768,7 @@ def test_a_reply_out_finishes_for_its_own_task(board_at, seeded):
     page, root = _open(board_at, stopped)
     area = f"#{root}-reply .reply-text"
     _fill_reply(page, root, "finish while I look away")
-    page("click", f"#{root}-reply .reply-send")
+    _click_send(page, root)
     wait_for(
         lambda: _js(page, f"document.querySelector('#{root}-reply .reply-send').ariaBusy") == "true",
         "the send to be out",

@@ -131,14 +131,6 @@ def _id_prefix(bead: str) -> str:
     return head + dash
 
 
-def waiting_on(i: dict, needs: list[str]) -> str:
-    """What a task waiting on `needs` says: each blocker of its own repo by its short id, one of
-    another repo by its full id. The task's own prefix is the one dropped, not the tracker's shared
-    one, which a tracker holding two prefixes does not have."""
-    own = _id_prefix(i["id"])
-    return "Waiting on " + ", ".join(n.removeprefix(own) if _id_prefix(n) == own else n for n in needs)
-
-
 def layers(ids: set[str], edges: list[tuple[str, str, str]]) -> dict[str, int]:
     """How many steps come before each issue: 0 can start now, the rest follow their longest chain."""
     before: dict[str, list[str]] = {}
@@ -231,6 +223,19 @@ def label(i: dict, data: dict, name: str) -> str:
     return _STATES[name]
 
 
+def waiting_on(i: dict, needs: list[str]) -> str:
+    """What a task waiting on `needs` says: its first live blocker, plus " +N" for the others.
+    Drops the task's own prefix when they share one and the short id is not all digits (so
+    "north-2" is not read "2" as a count); another repo's blocker stays whole."""
+    if not needs:
+        return ""
+    own = _id_prefix(i["id"])
+    first = needs[0]
+    short = first.removeprefix(own) if _id_prefix(first) == own else first
+    shown = first if short.isdigit() else short
+    return f"Waiting on {shown}" + (f" +{len(needs) - 1}" if len(needs) > 1 else "")
+
+
 def _builtin_label(i: dict, data: dict, name: str) -> str:
     """The built-in label rules, or "" when none speaks: `label` asks `LABELS` then."""
     agent = data["agents"].get(i["id"]) or {}
@@ -253,6 +258,16 @@ def _builtin_label(i: dict, data: dict, name: str) -> str:
         return "In review, its agent asks a permission"
     if name == "in_review" and agent.get("status") == "failed":
         return "In review, its agent failed" + (f": {agent['cause']}" if agent.get("cause") else "")
+    return ""
+
+
+def substate(i: dict, data: dict, name: str) -> str:
+    """The finer state a Stopped task is in (`"handed"` or `"behind"`), or `""` for plain Stopped
+    and every other state, so views distinguish them without parsing `label`."""
+    if name == "stopped" and handed(i):
+        return "handed"
+    if name == "stopped" and (data["runs"].get(i["id"]) or {}).get(runs.BEHIND):
+        return "behind"
     return ""
 
 

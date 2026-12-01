@@ -64,7 +64,8 @@ body.av-riddle {
 }
 
 /* Wide: the note keeps to the left of the middle and the thoughts stand beside it. The bar's row
-   starts where the note does. The margin gives way first when the window is only just wide. */
+   starts where the note does. The margin gives way first when the window is only just wide; at
+   1280 px it is wide enough that a card's four buttons keep to one row. */
 @media (min-width: 1000px) {
   body.av-riddle {
     --rd-note-left: max(24px, calc(50% - 520px));
@@ -79,7 +80,7 @@ body.av-riddle {
     position: absolute;
     top: 0;
     left: calc(var(--rd-note-left) + 712px);
-    width: min(300px, calc(100vw - var(--rd-note-left) - 730px));
+    width: min(340px, calc(100vw - var(--rd-note-left) - 730px));
     max-width: none;
     margin: 0;
     padding: 0;

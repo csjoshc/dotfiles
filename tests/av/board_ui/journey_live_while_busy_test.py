@@ -406,14 +406,16 @@ def test_done_stays_unfolded(board_at, seeded):
     board.refresh(repo.project)
     short = _view(finishing)["short"]
     page = _board(board_at)
-    page("click", "#col-done-fold")
-    wait_for(lambda: _attr(page, "col-done-fold", "aria-expanded") == "true", "Done to unfold")
     assert _card(page, short) == ("todo", "ready")
 
     assert repo.tracker.bd.run(["bd", "close", finishing, "--reason", "landed on main"]) == 0
     _looks(repo)
+    # Done shows no fold press until a card is hidden there: press it and the card is drawn.
+    fold = wait_for(lambda: _js(page, "document.querySelector('.col-fold')?.id ?? ''"), "the card hidden in Done")
+    page("click", f"#{fold}")
+    wait_for(lambda: _attr(page, fold, "aria-expanded") == "true", "Done to unfold")
     wait_for(lambda: _card(page, short) == ("done", "done"), "the finished task's card in Done")
-    assert _attr(page, "col-done-fold", "aria-expanded") == "true" and _text(page, "col-done-fold") == "fold"
+    assert _attr(page, fold, "aria-expanded") == "true" and _text(page, fold) == "Hide done"
     assert _counts(page) == {"todo": 1, "working": 0, "needs_you": 0, "in_review": 0, "done": 1}
 
 
@@ -609,7 +611,9 @@ def test_findings_change_while_the_panel_is_open(board_at, seeded):
     wait_for(lambda: len(_js(page, rows)) == 2, "the panel to list the new finding")
     assert sorted(_js(page, rows)) == ["missing-ticket", "old-closed"]
     row = _js(page, "document.querySelector('#attention-panel [data-rule=missing-ticket]').textContent")
-    assert lost in row and "tickets/gone.md, names no file in the project" in row and "Needs a decision." in row
+    # The row shows the task by its short id, whole in the tip.
+    assert _js(page, "document.querySelector('#attention-panel [data-rule=missing-ticket] .attention-id').title") == lost
+    assert "tickets/gone.md, names no file in the project" in row and "Needs a decision." in row
     assert _seen(page, "#attention-panel") and _marked(page, "#attention-panel")
     assert _attr(page, "header-attention", "data-count") == "2"
     assert _attr(page, "header-attention", "aria-expanded") == "true"
@@ -686,5 +690,6 @@ def test_a_burst_of_changes_lands_whole(board_at, seeded):
     assert len(ids) == len(set(ids))
     assert all(_titled(page, title) == ("todo", "ready") for title in made)
     renamed = _view(plain[26])
-    assert _text(page, f"card-{renamed['short']}").endswith(f"Renamed in the burst, {plain[26]}")
+    title = f"document.querySelector('#card-{renamed['short']} .card-title').textContent"
+    assert _js(page, title) == f"Renamed in the burst, {plain[26]}"
     assert _text(page, "filter-totals") == f"{sum(now.values())} of {sum(now.values())} tasks"

@@ -343,8 +343,8 @@ def _system(page, media: str) -> None:
 def test_the_headers_theme_choice_outlasts_a_change_of_the_systems(board_at):
     page, _ = board_at()
     _system(page, "light")
-    wait_for(lambda: _there(page, "header-theme"), "the header")
-    page("click", "#header-theme")
+    wait_for(lambda: _there(page, "av-theme"), "the header")
+    page("click", "#av-theme")
     shown = "document.documentElement.dataset.avShown"
     wait_for(lambda: _js(page, shown) == "dark", "the board to show the dark theme")
     # The shell's own switch says what a press of it does now.

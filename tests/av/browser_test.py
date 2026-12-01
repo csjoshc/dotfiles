@@ -158,7 +158,7 @@ def comment_on(page, selector, text):
 # A test's HTML page has the layout the test gives it, so a point on it is known without asking the page: no
 # margin on the body, and every block placed on a row one line high. Coordinates also let the tests make
 # selections and gestures without evaluating code in the framed page.
-PAGE_AT = (0, 0)  # the page's top-left corner in the window: the frame is the shell's first box and has no border
+PAGE_AT = (0, 44)  # the page's top-left corner in the window: the frame is under the shell's 2.75rem header and has no border
 ROW, WIDTH = 40, 600  # the height and the width of a row in pixels; a row ends left of the panel
 
 
@@ -879,6 +879,8 @@ def test_a_frame_that_never_reports_ready_says_comments_are_unavailable(show, pa
     click_at(page, at(1, 20))
     wait_for(says_so, "the line once the frame holds a file with no bridge")
     assert "unavailable" in page.locator(unavailable).inner_text()
+    # The empty panel's guide to commenting goes while the line says comments cannot be made.
+    assert not page.locator("#av-guide").is_visible()
 
     # The page again, with its bridge file blocked. The shell is a new document, so the line starts hidden.
     page.route("**/__av/bridge.js", lambda route: route.abort())

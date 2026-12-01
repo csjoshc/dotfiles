@@ -6,7 +6,7 @@ file, and the thread or the delivery where there is one."""
 
 import journey_support as owner
 import pytest
-from journey_support import BINARY, CACHE, HELD, INDEX, LONG_NOTE, ON_A_PASSAGE, P50, SEND, WAITING
+from journey_support import BINARY, CACHE, INDEX, LONG_NOTE, ON_A_PASSAGE, P50, SEND, WAITING, held
 from riddle_browser_support import AGENT_BROWSER, NOTE, api_show, wait_for
 
 pytest_plugins = ("riddle_browser_support",)  # the fixtures: the built client, the server, the note in a browser
@@ -122,7 +122,9 @@ def test_the_keyboard_alone_asks_on_a_passage_sends_and_resolves_the_new_card(ri
     paragraph = "The new search is faster because p50 latency dropped from 180 ms to 120 ms in the beta."
     outlined = "(range, within) => { const place = document.querySelector('#rd-menu .rd-place')?.getBoundingClientRect(); const box = within.getBoundingClientRect(); return !!place && Math.abs(place.top - box.top) < 8 && Math.abs(place.bottom - box.bottom) < 8 }"
     owner.start(riddle)
-    assert keys_until(riddle, "Tab", "the note") == ["Export", "Theme", "?", "the note"], "the setup bar, then the note"
+    # The header: the setup bar's Export, then the cluster's theme and help (icons, no words) and text size.
+    walked = [stop.strip() for stop in keys_until(riddle, "Tab", "the note")]
+    assert walked == ["Export", "", "", "A−", "100%", "A+", "the note"], "the header, then the note"
     riddle.page("press", "ArrowDown")
     riddle.page("press", "ArrowDown")
     wait_for(lambda: owner.passage(riddle, P50, outlined), "the outline around the paragraph the arrows reached")
@@ -139,7 +141,7 @@ def test_the_keyboard_alone_asks_on_a_passage_sends_and_resolves_the_new_card(ri
     [waiting] = owner.cards(riddle)
     assert (waiting["about"], waiting["states"], waiting["lines"]) == (f"About “{paragraph[:80]}…”", [WAITING], [f"You: {question}"])
     # The file keeps the block's words from their first letter to their last, so without its full stop.
-    assert owner.said(riddle) == [(paragraph.rstrip("."), "you", question, "ask", True)] and owner.bar_status(riddle) == HELD.format(1)
+    assert owner.said(riddle) == [(paragraph.rstrip("."), "you", question, "ask", True)] and owner.bar_status(riddle) == held(1)
 
     # Back from the field by Shift+Tab: the card's buttons come just before the bar.
     assert keys_until(riddle, "Shift+Tab", "Resolve") == ["Dismiss", "Resolve"]
@@ -256,7 +258,7 @@ def test_a_switch_of_theme_swaps_a_drawings_image_for_the_other_themes_and_it_st
     owner.press(riddle, "Next")
     light = owner.image_shown(riddle, one, "2.light.svg")
 
-    owner.press(riddle, "Theme", "#rd-setup")
+    riddle.page("click", "#av-theme")
     dark = owner.image_shown(riddle, one, "2.dark.svg")
     assert riddle.js('document.documentElement.getAttribute("data-av-theme")') == "dark"
     assert riddle.js(f"document.querySelector({owner.card_at(one)!r}).innerText").count(steps[1]) == 1, "the step shown is kept"
@@ -265,7 +267,7 @@ def test_a_switch_of_theme_swaps_a_drawings_image_for_the_other_themes_and_it_st
     assert [image[:2] for image in images] == [[200, "image/svg+xml"]] * 2
     assert images[0][2] != images[1][2] and all(image[2].startswith("<svg") for image in images)
     # The way back: the first image again, and the thoughts file never changed.
-    owner.press(riddle, "Theme", "#rd-setup")
+    riddle.page("click", "#av-theme")
     assert owner.image_shown(riddle, one, "2.light.svg") == light
     assert riddle.kept.read_bytes() == before and riddle.js("window.neverReloaded") is True
 
@@ -302,7 +304,7 @@ def test_a_turn_sent_with_no_agent_is_held_and_goes_to_the_session_that_opens_th
     owner.start(riddle)
     owner.write(riddle, first)
     owner.send(riddle, 1)
-    assert owner.bar_status(riddle) == HELD.format(1) and owner.answers(riddle) == "Answers: no agent has this note open"
+    assert owner.bar_status(riddle) == held(1) and owner.answers(riddle) == "Answers: no agent has this note open"
     assert owner.thread(riddle) == [(first, "chat", "held")] and received() == []
 
     # An agent session opens the note, as its `av doc` does: it is sent what was held, and the page names it.

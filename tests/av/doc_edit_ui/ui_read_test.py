@@ -299,6 +299,8 @@ def test_the_link_of_a_block_lies_over_no_line_of_text_in_a_narrow_and_a_wide_wi
     for width, height in ((375, 812), (1280, 800)):
         page("set", "viewport", str(width), str(height))
         edit_on(page, wait_for_rev)
+        # The front matter is folded under its disclosure: opened, as a user opens it to edit it.
+        result(page, "(() => { document.querySelector('.av-front').open = true; return true })()")
         rows = result(page, UNDER_THE_LINK)
         # The front matter, a heading, paragraphs, lists and their items, a quote, a table, a code block.
         assert len(rows) >= 16, [row["block"] for row in rows]

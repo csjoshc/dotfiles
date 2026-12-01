@@ -190,6 +190,10 @@ def test_an_epic_spans_both_repos(board_at):
     )
     shared = [text for text in heads if EPIC in text]
     assert len(shared) == 1, f"the shared epic draws one lane, found {shared!r}"
+    # An idle epic starts folded to its band: open every lane, then every Done.
+    if _js(page, "document.getElementById('lanes-fold').textContent") == "Expand all":
+        page("click", "#lanes-fold")
+    _open_folds(page)
     for view in in_epic:
         assert _there(page, f"card-{view['short']}"), view["short"]
         card_id = _js(
@@ -457,7 +461,8 @@ def test_facets_and_counts_follow_each_other(board_at, subtests):
         rows = sorted(f"row-{view['short']}" for view in theirs)
         page("click", "#view-switch-list")
         wait_for(lambda: _shown(page, "row", tasks) == rows, "the list to hold the same tasks")
-        nodes = sorted(f"node-{view['short']}" for view in theirs)
+        # The graph hides the done tasks until asked.
+        nodes = sorted(f"node-{view['short']}" for view in theirs if view["column"] != "done")
         page("click", "#view-switch-graph")
         wait_for(lambda: _shown(page, "node", tasks) == nodes, "the graph to hold the same tasks")
         page("click", "#view-switch-board")

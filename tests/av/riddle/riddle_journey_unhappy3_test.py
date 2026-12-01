@@ -163,9 +163,10 @@ def test_the_longest_content_av_takes_stays_inside_the_window_and_the_page_still
     riddle.wait(f"{SHOWN} === 6", "the six cards")
     assert riddle.js(INSIDE) == {"page": True, "out": []}
     # The long message wraps inside its card: every character of it is on the page, and none is cut off.
-    wrapped = riddle.js(f'((said) => [said.textContent.length, said.scrollWidth <= said.clientWidth + 1, said.getBoundingClientRect().height > 200])(document.querySelector("{CARD} .rd-line"))')
+    first_line = json.dumps(f'{CARD}[data-thought="1"] .rd-line')
+    wrapped = riddle.js(f"((said) => [said.textContent.length, said.scrollWidth <= said.clientWidth + 1, said.getBoundingClientRect().height > 200])(document.querySelector({first_line}))")
     assert wrapped == [len("riddle: ") + 10_000, True, True]
-    assert "Step 1 of 12" in riddle.js(f'document.querySelector("{CARD} .rd-steps").innerText')
+    assert "Step 1 of 12" in riddle.js(f'document.querySelector(\'{CARD}[data-thought="3"] .rd-steps\').innerText')
 
     began = time.monotonic()
     press(riddle, "Dismiss", f'{CARD}[data-thought="1"]')
@@ -223,7 +224,7 @@ def test_a_passage_of_emoji_alone_is_marked_and_its_card_does_not_say_the_words_
     riddle.page("click", SEND)
     sent(riddle, 1)
     assert riddle.stored()["thoughts"][0]["quote"] == "👍🏿"
-    assert each(riddle, f"{CARD} .rd-states span", "part.textContent") == ["Waiting for riddle"]
+    assert each(riddle, f"{CARD} .rd-states span", "part.textContent") == ["Waiting — no agent connected"]
     assert riddle.js(MARKED % (json.dumps("👍🏿"), 1)) is not None
 
 
@@ -337,12 +338,12 @@ def test_esc_closes_the_help_then_the_menu_and_never_what_was_typed_or_drafted(r
     # A menu by a second passage, then the help over it, opened by the keys so the menu is not pressed away.
     select(riddle, BINARY)
     riddle.wait(MENU_OPEN, "the menu to open")
-    riddle.js('document.querySelector(\'#rd-setup button[aria-label="How to use this page"]\').focus()')
+    riddle.js('document.querySelector("#av-help").focus()')
     riddle.page("press", "Enter")
-    riddle.wait('!!document.querySelector("[role=dialog]")', "the help to open")
+    riddle.wait('!!document.querySelector("dialog[open]")', "the help to open")
     assert riddle.js(MENU_OPEN) is True
     riddle.page("press", "Escape")
-    riddle.wait('!document.querySelector("[role=dialog]")', "the help to close")
+    riddle.wait('!document.querySelector("dialog[open]")', "the help to close")
     assert riddle.js(MENU_OPEN) is True, "the first Esc closed the help alone"
     intact()
     riddle.page("press", "Escape")

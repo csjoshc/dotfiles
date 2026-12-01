@@ -198,6 +198,12 @@ describe("columns", () => {
       [["p1/d-1", "p1/d-2", "p1/d-7"], 1],
     ]);
   });
+
+  it("puts the ready cards of a column before the ones that wait, each kind in its order", () => {
+    const at = (id, state) => task("p1", id, { state });
+    const found = columns([at("w-1", "waiting"), at("r-1", "ready"), at("w-2", "waiting"), at("r-2", "ready")], NOW, RULES);
+    expect(uids(found[0].tasks)).toEqual(["p1/r-1", "p1/r-2", "p1/w-1", "p1/w-2"]);
+  });
 });
 
 describe("lanes", () => {
@@ -304,8 +310,8 @@ describe("order", () => {
     expect(ids("board", "epic")).toEqual(["t2", "w", "t1", "d-new"]);
   });
 
-  it("follows the list by column, then by the last change", () => {
-    expect(ids("list", "epic")).toEqual(["t2", "t1", "tour", "w", "d-new", "d-old"]);
+  it("follows the list by workflow, then by the last change", () => {
+    expect(ids("list", "epic")).toEqual(["w", "t2", "t1", "tour", "d-new", "d-old"]);
   });
 
   it("follows the graph layer by layer", () => {

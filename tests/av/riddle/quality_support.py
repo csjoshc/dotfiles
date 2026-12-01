@@ -45,8 +45,9 @@ def long_note(paragraphs):
     return SETUP + "# Search rewrite\n\n" + "".join(f"This is {passage(n)}: {rest}\n\n" for n in range(1, paragraphs + 1))
 
 LIB = r"""(() => {
-  // The page's own regions, and what it opens over itself: the help, Export's menu and the tooltip.
-  const REGIONS = "#rd-setup, #rd-margin, #rd-bar, #rd-menu, [role=dialog], [role=menu], .rd-tip";
+  // The page's own regions, and what it opens over itself: the help and Export's menu. The setup bar is
+  // the page zone of the shell's header, which is counted whole as the setup.
+  const REGIONS = "#av-bar, #rd-margin, #rd-bar, #rd-menu, dialog[open], [role=menu]";
   const CONTROLS = "a[href], button, input, select, textarea, summary, [tabindex], [role=button], [role=menuitem], [contenteditable=true]";
   const FIELDS = "input, textarea, select";
   // A control that has no look of the page's own yet: it is drawn as the browser draws one.
@@ -67,6 +68,8 @@ LIB = r"""(() => {
     if (!part) return el.closest(".av-doc") ? "note" : "shell";
     // The passage's menu is a toolbar in the region `rd-menu`; Export's is the one with the role.
     if (part.id === "rd-menu") return "calls";
+    if (part.id === "av-bar") return "setup";
+    if (part.matches("dialog")) return "dialog";
     return part.id.startsWith("rd-") ? part.id.slice(3) : part.getAttribute("role") ?? "tip";
   };
   const card = (el) => el.closest(".rd-card")?.dataset.thought ?? null;
@@ -91,8 +94,8 @@ LIB = r"""(() => {
   // What of the page's two fixed parts lies over an element, or null. The parts themselves and what
   // opens over the page are under neither, and the note's region is taller than any window.
   const under = (el, box) => {
-    if (el.closest("#rd-setup, #rd-bar, [role=dialog], [role=menu]") || el.matches("main")) return null;
-    const head = document.querySelector("#rd-setup").getBoundingClientRect();
+    if (el.closest("#av-bar, #rd-bar, dialog[open], [role=menu]") || el.matches("main")) return null;
+    const head = document.querySelector("#av-bar").getBoundingClientRect();
     const foot = document.querySelector("#rd-bar").getBoundingClientRect();
     return box.top < head.bottom - 1 ? "the setup header" : box.bottom > foot.top + 1 ? "the message bar" : null;
   };

@@ -6,15 +6,82 @@
   min-width: min-content;
 }
 
-/* A lane: its head over one grid row of the five columns. The loose lane's head is a plain title. */
+/* A lane: its band over one grid row of the five columns. The band spans the board: fold, title,
+   progress and counts on the left, Done's fold and the add on the right. A folded lane is its band. */
 .lane {
-  margin-bottom: var(--space-4);
+  margin-bottom: var(--space-3);
 }
 .lane-head {
   display: flex;
+  min-width: 0;
   align-items: center;
   gap: var(--space-3);
-  padding: var(--space-1) var(--space-1) var(--space-2);
+  margin-bottom: var(--space-2);
+  padding: var(--space-1) var(--space-2);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-1);
+  background: var(--bg-raised);
+}
+.lane.folded .lane-head {
+  margin-bottom: 0;
+}
+.lane-open {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.lane-meta {
+  flex: none;
+  white-space: nowrap;
+}
+.lane-end {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: var(--space-3);
+  margin-left: auto;
+}
+.lane-done {
+  color: var(--fg-soft);
+  font-size: var(--type-small);
+  white-space: nowrap;
+}
+.lane-add-open,
+.lanes-fold,
+.col-more {
+  padding: 0 var(--space-2);
+  min-height: 1.5rem;
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius-1);
+  background: var(--bg-raised);
+  color: var(--fg-soft);
+  font: inherit;
+  font-size: var(--type-small);
+  white-space: nowrap;
+  cursor: pointer;
+}
+.lane-add-open:hover,
+.lanes-fold:hover,
+.col-more:hover {
+  border-color: var(--accent);
+  color: var(--fg);
+}
+.lane-add-open:focus-visible,
+.lanes-fold:focus-visible,
+.col-more:focus-visible,
+.col-fold:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+.col-more {
+  align-self: flex-start;
+}
+.lane-add {
+  width: 16rem;
+}
+.lane-add .quick-add {
+  margin-bottom: 0;
 }
 .lane-title,
 .lane-open {
@@ -33,6 +100,38 @@
 .lane-open:hover {
   color: var(--accent);
 }
+/* The lane's fold: a chevron that points down while the lane is open. */
+.lane-toggle {
+  flex: none;
+  display: inline-grid;
+  place-items: center;
+  width: 1.5rem;
+  height: 1.5rem;
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius-1);
+  background: none;
+  color: var(--fg-soft);
+  cursor: pointer;
+}
+.lane-toggle svg {
+  width: 1rem;
+  height: 1rem;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.75;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  transition: transform 0.15s;
+}
+.lane-toggle[aria-expanded="true"] svg {
+  transform: rotate(90deg);
+}
+.lane-toggle:hover {
+  background: var(--bg-hi);
+  color: var(--fg);
+}
+.lane-toggle:focus-visible,
 .lane-open:focus-visible {
   outline: 2px solid var(--accent);
   outline-offset: 2px;
@@ -58,12 +157,29 @@
 }
 
 /* The five columns of a lane. A column can grow long, so the canvas is as wide as they need and the
-   view scrolls sideways on a narrow window. */
+   view scrolls sideways on a narrow window. The columns stretch to the tallest, so each one's sticky
+   head stays in sight while any of them scrolls past. */
+/* The canvas sets --lane-cols: a column with no card is a 2.5rem rail and the others share the rest,
+   each at least --col-min. */
+.board-canvas {
+  --col-min: 12rem;
+  --col-max: 30rem;
+}
 .lane-cols {
   display: grid;
-  grid-template-columns: repeat(5, minmax(12rem, 1fr));
+  grid-template-columns: var(--lane-cols, repeat(5, minmax(var(--col-min), 1fr)));
   gap: var(--space-3);
-  align-items: start;
+  align-items: stretch;
+}
+/* A desktop window keeps each column wide enough for a title's words: with the drawer open the
+   board scrolls sideways under it before a column narrows past this. */
+@media (min-width: 64rem) {
+  .board-canvas {
+    --col-min: 13.75rem;
+  }
+}
+.lane-cols[hidden] {
+  display: none;
 }
 .col-head {
   display: flex;
@@ -73,6 +189,52 @@
   color: var(--fg-soft);
   font-size: var(--type-small);
   font-weight: 600;
+  cursor: default;
+}
+.col-heads {
+  align-items: start;
+  margin-bottom: var(--space-2);
+}
+/* The first wide head shares its cell with the board's Expand all / Collapse all. */
+.col-head-cell {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: var(--space-2);
+  min-width: 0;
+}
+/* A rail's head: its name and count on their side, read top to bottom, in the rail's width. */
+.col-head.rail {
+  writing-mode: vertical-rl;
+  justify-self: center;
+  padding: var(--space-1) 0;
+  white-space: nowrap;
+}
+.col-head.rail .col-bar {
+  width: 0.875rem;
+  height: 3px;
+}
+.col-wrap.rail .col-fold {
+  writing-mode: vertical-rl;
+}
+.col-wrap.rail .fold-note {
+  padding: 0;
+}
+/* On a desktop window a column's head, and on a grouped board the one row of them over every lane,
+   is sticky at the top of the board's view, on the view's own ground so the cards scroll under it.
+   A sticky box keeps clear of its scroller's padding: the negative offset takes the view's own
+   padding back, so the head meets the view's top edge and no card shows above it. */
+@media (min-width: 64rem) {
+  .col-head,
+  .col-heads {
+    position: sticky;
+    top: calc(-1 * var(--space-4));
+    z-index: 2;
+    background: var(--bg);
+  }
+  .col-heads .col-head {
+    position: static;
+  }
 }
 .col-bar {
   width: 3px;
@@ -98,22 +260,6 @@
   color: var(--fg-soft);
   font-weight: var(--quiet-weight);
 }
-.col-info {
-  box-sizing: content-box;
-  display: inline-grid;
-  place-items: center;
-  width: 1rem;
-  height: 1rem;
-  margin-left: auto;
-  padding: 0;
-  border: 1px solid var(--line);
-  border-radius: 50%;
-  background: none;
-  color: var(--fg-soft);
-  font: inherit;
-  font-size: 0.625rem;
-  cursor: help;
-}
 /* A column's tip, drawn by the library in the page's top layer: never wider than the window. */
 .col-tip {
   box-sizing: border-box;
@@ -126,13 +272,12 @@
   font-size: var(--type-small);
   line-height: var(--line-body);
 }
-/* An (i) scrolled out of the view takes its tip with it, as it did when the tip was a box inside
-   the view. */
+/* A head scrolled out of the view takes its tip with it. */
 [data-anchor-hidden] > .col-tip {
   visibility: hidden;
 }
 .col-fold {
-  padding: 0 var(--space-1);
+  padding: 0;
   border: 0;
   background: none;
   color: var(--accent);
@@ -153,17 +298,21 @@
 }
 .fold-note {
   margin: 0;
+  padding: 0 var(--space-1);
   color: var(--fg-soft);
   font-size: var(--type-small);
   font-weight: var(--quiet-weight);
 }
 
-/* A card: the state dot, the id and the title, the chain tag. The id cuts with an ellipsis when it
-   does not fit; its `title` attribute keeps the whole of it. */
+/* A card in two rows: the title, wrapped to two lines with the summary holding the rest, over a row
+   of marks that wraps as the card narrows: the state dot, the id (whole), the chips and the chain
+   tag. The scroll margin keeps a card a gap clear of
+   its scroller's edge when focus scrolls it into view. */
 .card {
   display: flex;
-  align-items: center;
-  gap: var(--space-2);
+  flex-direction: column;
+  gap: var(--space-1);
+  scroll-margin: var(--space-3);
   padding: var(--space-2) var(--space-2);
   border: 1px solid var(--line);
   border-radius: var(--radius-1);
@@ -182,8 +331,24 @@
   border-color: var(--accent);
   box-shadow: 0 0 0 1px var(--accent);
 }
-.board-canvas.selecting .card:not(.related) {
-  opacity: 0.35;
+/* A card outside a selection's chain steps back by its ground and its edge, never by its text:
+   its words keep the contrast they read at. */
+.card.dim {
+  border-style: dashed;
+  background: var(--bg);
+}
+.card.dim .card-title {
+  color: var(--fg-soft);
+}
+.card.dim .card-dot {
+  opacity: 0.5;
+}
+.card-meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-1) var(--space-2);
+  min-width: 0;
 }
 .card-dot {
   flex: none;
@@ -222,9 +387,12 @@
 .card[data-state="done"] .card-dot {
   background: var(--st-done);
 }
+/* The id is what tells two cards of one title apart: whole, on one line of its own when the row
+   has no room for it. Only an id longer than the whole card is cut, its `title` and the summary
+   keeping it whole. */
 .card-id {
   flex: none;
-  max-width: 7.5em;
+  max-width: 100%;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -233,15 +401,51 @@
   color: var(--fg-soft);
 }
 .card-title {
-  flex: 1;
-  min-width: 0;
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  line-clamp: 2;
   overflow: hidden;
+  overflow-wrap: anywhere;
+}
+.card-relation:empty {
+  display: none;
+}
+/* The chips: a state the column holds beside others, the pull request's Draft, the epic, the agent.
+   Quiet text on the card's own ground, so each reads at the text's contrast; a failure's edge takes
+   its state's colour. A chip's line is short enough that its edge stays inside the id's line, so
+   a chip coming or going moves no card under a scrolled view. */
+.card-chip {
+  line-height: 1.2;
+  max-width: 10rem;
+  overflow: hidden;
+  padding: 0 var(--space-1);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-pill);
+  color: var(--fg-soft);
+  font-size: var(--type-small);
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-/* The tag keeps the card's own ground: on Day's --bg-hi nothing of the palette reaches AA. */
+.card-sub[data-state="failed"] {
+  border-color: var(--st-failed);
+}
+.card-sub[data-state="stopped"] {
+  border-color: var(--st-stopped);
+}
+.card-pr {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  color: var(--fg-soft);
+  font-family: ui-monospace, monospace;
+  font-size: var(--type-small);
+}
+.card-draft {
+  font-family: inherit;
+}
+/* The tag keeps the card's own ground: the accent ink holds 4.5:1 on it in both themes. */
 .card-relation:not(:empty) {
-  flex: none;
   padding: 0 var(--space-1);
   border: 1px solid var(--line);
   border-radius: var(--radius-1);
@@ -249,10 +453,11 @@
   font-size: var(--type-small);
 }
 
-/* The hover summary: the id in full, the state, the agent and its line, the first of the summary,
-   then the primary action. */
+/* The hover summary: the id in full, the state, the whole title, what it waits on, the agent and its
+   line, the first of the summary, then the primary action. Beside its card, never over its column. */
 .card-summary {
-  width: 19rem;
+  box-sizing: border-box;
+  width: min(19rem, calc(100vw - var(--space-4)));
   padding: var(--space-3);
   border: 1px solid var(--line-strong);
   border-radius: var(--radius-2);
@@ -270,7 +475,29 @@
 .summary-id {
   font-family: ui-monospace, monospace;
   color: var(--fg-soft);
-  overflow-wrap: anywhere;
+  white-space: nowrap;
+}
+.summary-blockers {
+  margin: var(--space-1) 0 0;
+  padding: 0;
+  list-style: none;
+}
+.summary-blocker {
+  display: flex;
+  gap: var(--space-2);
+  min-width: 0;
+}
+.summary-blocker code {
+  flex: none;
+  font-family: ui-monospace, monospace;
+  color: var(--fg-soft);
+  white-space: nowrap;
+}
+.summary-blocker span {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 .summary-label {
   margin-left: auto;
@@ -290,6 +517,11 @@
 .summary-label[data-state="stopped"] { color: var(--st-stopped); }
 .summary-label[data-state="in_review"] { color: var(--st-in_review); }
 .summary-label[data-state="done"] { color: var(--st-done); }
+.summary-title {
+  margin: var(--space-1) 0 0;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
 .summary-agent,
 .summary-line,
 .summary-text {
@@ -310,24 +542,17 @@
   border-color: var(--accent);
 }
 
-/* The selection bar: at the foot of the board's own view, in sight while the view scrolls either
-   way. Sticky, not fixed to the window, so it never stands over the drawer beside the view or the
-   refused presses under it. */
+/* The selection bar: in the page's foot slot under the board's view (App), a bar of its own height
+   as wide as the view, so it never stands over a card, a lane's band or the drawer beside it. */
 #selection-bar {
-  position: sticky;
-  left: 0;
-  bottom: var(--space-2);
-  width: fit-content;
+  box-sizing: border-box;
   display: flex;
   align-items: center;
   gap: var(--space-3);
   padding: var(--space-2) var(--space-4);
-  border: 1px solid var(--line-strong);
-  border-radius: var(--radius-2);
+  border-top: 1px solid var(--line-strong);
   background: var(--bg-raised);
-  box-shadow: 0 4px 16px color-mix(in srgb, var(--bg-sunk) 35%, transparent);
   font-size: var(--type-small);
-  z-index: 10;
 }
 #selection-bar code {
   color: var(--accent);
@@ -371,4 +596,85 @@
   margin: var(--space-1) 0 0;
   color: var(--err);
   font-size: var(--type-small);
+}
+
+/* A board with no task yet says what a task here is. */
+.board-welcome {
+  margin: 0 0 var(--space-3);
+  color: var(--fg-soft);
+}
+
+/* The repos the board cannot read, above the lanes, for as long as that lasts. */
+.board-unread {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  margin-bottom: var(--space-3);
+}
+
+/* The quick-add's repo chip, beside its field while every repo is shown. */
+.quick-add:has(.quick-add-repo) {
+  display: flex;
+  gap: var(--space-1);
+}
+.quick-add:has(.quick-add-repo) input {
+  flex: 1;
+  min-width: 0;
+}
+.quick-add-repo {
+  flex: none;
+  max-width: 6rem;
+  padding: 0 var(--space-1);
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius-pill);
+  background: var(--bg-raised);
+  color: var(--fg-soft);
+  font: inherit;
+  font-size: var(--type-small);
+  cursor: pointer;
+}
+.quick-add-repo:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+
+/* On a desktop window an ungrouped board fits the view under the filter bar and each column scrolls
+   on its own under its head, so a long To do moves no other column's cards or heads. The view keeps
+   its sideways scroll for the drawer. The column's padding gives the cards' focus ring and the
+   selected card's ring room inside the scroller; the margin takes it back. Its quick-add and
+   Done's caption stay at its top. A grouped board keeps the one scrolling view: its lanes are many. */
+@media (min-width: 64rem) {
+  .board-view:has(> .board-canvas.flat) {
+    overflow-y: hidden;
+  }
+  .board-canvas.flat {
+    box-sizing: border-box;
+    display: flex;
+    flex-direction: column;
+    height: 100%;
+  }
+  .board-canvas.flat > .lane-cols {
+    flex: 1;
+    min-height: 0;
+    grid-template-rows: minmax(0, 1fr);
+  }
+  .board-canvas.flat .col-wrap {
+    display: flex;
+    flex-direction: column;
+    min-height: 0;
+  }
+  .board-canvas.flat .col {
+    flex: 1;
+    min-height: 0;
+    overflow-y: auto;
+    margin: -3px;
+    padding: 3px;
+    scroll-padding-top: 3rem;
+  }
+  .board-canvas.flat .col-top {
+    position: sticky;
+    top: 0;
+    z-index: 1;
+    background: var(--bg);
+  }
 }
