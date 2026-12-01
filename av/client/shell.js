@@ -575,7 +575,9 @@ const setPicking = (on) => {
 toggle.addEventListener("click", () => setPicking(!picking));
 // Esc pressed in the shell, where the keyboard is after a click, closes the comment box as well.
 // `c` presses the Comment toggle from the keyboard, in the shell as in the page by way of the bridge.
+// Neither while the help is open: its Esc closes the help alone, and the page behind it keeps its comment.
 document.addEventListener("keydown", (e) => {
+  if (helpDialog.open) return;
   if (e.key === "Escape") { hide(); setPicking(false); }
   else if (pickKey(e)) setPicking(!picking);
 });

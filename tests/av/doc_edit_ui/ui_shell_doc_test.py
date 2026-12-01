@@ -3,7 +3,7 @@ the left, the cluster on the right as on every page, the text size that reaches 
 panel under the header. The doc, the server and the page come from this directory's conftest;
 agent-browser or the runtime's packages missing skips the file."""
 
-from browser_support import wait_for
+from browser_support import box_is_open, comment_mode, picking, wait_for
 from ui_shell_shots import start
 
 
@@ -72,3 +72,19 @@ def test_the_help_is_the_one_modal_with_the_pages_keys(doc, page):
     page("press", "Escape")
     wait_for(lambda: not _js(page, "document.querySelector('#av-help-dialog').open"), "Esc to close the help")
     assert _js(page, "document.activeElement.id") == "av-help"
+
+
+def test_keys_pressed_in_the_help_close_it_alone_and_keep_the_typed_comment(doc, page):
+    comment_mode(page)
+    page("dblclick", ".av-doc strong")
+    wait_for(lambda: box_is_open(page), "the comment box to open")
+    page("fill", "#av-comment textarea", "say why")
+    page("click", "#av-help")
+    wait_for(lambda: _js(page, "document.querySelector('#av-help-dialog').open"), "the help to open")
+    # The shell's own keys are no shortcuts while the help is open: `c` leaves Comment on, Esc closes the help alone.
+    page("press", "c")
+    page("press", "Escape")
+    wait_for(lambda: not _js(page, "document.querySelector('#av-help-dialog').open"), "Esc to close the help")
+    assert picking(page)
+    assert box_is_open(page)
+    assert _js(page, "document.querySelector('#av-comment textarea').value") == "say why"
