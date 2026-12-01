@@ -207,7 +207,8 @@ def run(helper: Any, args: Any) -> str:
     again = helper.gather(args.dag)
     helper.drive_write_check(again, worktree=False)
     again.now = facts.now
-    if plan_cancel(helper, again, helper.read(again.dag), args.id, args.reason, args.with_dependents) != plan:
+    dag_text = helper.read(again.dag)
+    if plan_cancel(helper, again, dag_text, args.id, args.reason, args.with_dependents) != plan:
         raise helper.TodoError("facts changed before cancelling")
     for item in plan.cancels:
         if not item.updates:
@@ -216,6 +217,9 @@ def run(helper: Any, args: Any) -> str:
             raise helper.TodoError(f"{item.ticket.id}: ticket changed before cancelling")
         helper.atomic_write(item.ticket.path, helper.updated_text(item.ticket, item.updates).encode())
     if plan.dag is not None:
+        # Compare and write, as each ticket is: the ticket writes above leave a window for an edit.
+        if helper.read(facts.dag) != dag_text:
+            raise helper.TodoError("task sequence changed before cancelling")
         helper.atomic_write(facts.dag, plan.dag.encode())
     settled = helper.gather(args.dag)
     settled.now = facts.now
