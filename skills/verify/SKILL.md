@@ -63,7 +63,7 @@ For preservation or refactoring, unchanged outcomes on both versions are expecte
    ```
 
 4. **Report.** An empty table passes: delete `CLAIM_UNVERIFIED.md` if it exists and proceed.
-   Otherwise try to collect feasible evidence, then write remaining gaps to `CLAIM_UNVERIFIED.md` at the repo root and add it to `.git/info/exclude` so it is never committed:
+   Otherwise try to collect feasible evidence, then write remaining gaps to `CLAIM_UNVERIFIED.md` at the repo root and add it to `$(git rev-parse --git-path info/exclude)` so it is never committed:
 
    ```markdown
    ## CLAIM UNVERIFIED — proceeding with user caution

@@ -39,9 +39,10 @@ def root(tmp_path):
     return root
 
 
-@pytest.fixture
+@pytest.fixture(autouse=True)
 def bd(monkeypatch) -> Any:
-    """The tracker of the drive's primary checkout, in memory."""
+    """The tracker of the drive's primary checkout, in memory, for every test: cancel's settle looks
+    for the plan's epic even when no ticket names a bead, and a test must not reach the real `bd`."""
     tracker = fake_beads.FakeBeads(datetime(2026, 11, 5, 12, 0, tzinfo=UTC))
     monkeypatch.setattr(todo, "tracker", lambda project: tracker)
     return tracker

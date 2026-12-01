@@ -75,6 +75,16 @@ def test_the_board_page_runs_the_built_client(servers: int, tmp_path: Path, monk
     assert root["data-av-panel"] == "folded"
 
 
+def test_the_board_page_hides_the_panel_with_chat_off(servers: int, tmp_path: Path, monkeypatch):
+    # `av board --no-chat` opens the page with ?chat=off, as the doc and framed shells take it.
+    monkeypatch.setenv("AV_WEB_DIST", str(_dist(tmp_path)))
+    signed = _board_page(servers)
+    _, _, body = _get(signed, f"/p/{signed}/?chat=off")
+    html = body.decode()
+    assert '<aside id="av-panel" class="av-hidden">' in html
+    assert '<div id="board-root"></div>' in html
+
+
 def test_an_unbuilt_client_says_how_to_build_it(servers: int, tmp_path: Path, monkeypatch):
     signed = _board_page(servers)
     # No dist at all.
