@@ -8,6 +8,9 @@
   position: fixed;
   inset: 0;
   background: color-mix(in srgb, var(--bg-sunk) 70%, transparent);
+  /* The ground's own colour barely shows over Night's dark board: what lies under is darkened too,
+     the drawer as much as the board. */
+  backdrop-filter: brightness(0.6);
 }
 /* One box in the middle of the window, never wider or higher than it: a long list scrolls inside. */
 .confirm {
@@ -66,6 +69,39 @@
   margin: 0;
   min-width: 0;
 }
+/* What a merge came to: a few lines, a step left undone said as a warning, and the server's whole
+   answer behind Details. */
+.confirm-summary {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  padding-left: var(--space-4);
+}
+.confirm-summary li[data-warns] {
+  list-style: none;
+  margin-left: calc(-1 * var(--space-4));
+  padding: var(--space-1) var(--space-2);
+  border-left: 3px solid var(--warn);
+  border-radius: var(--radius-1);
+  background: color-mix(in srgb, var(--warn) 10%, var(--bg-raised));
+}
+.confirm-warn {
+  font-weight: 600;
+}
+.confirm-details > summary {
+  min-height: 1.5rem;
+  color: var(--fg-soft);
+  font-size: var(--type-small);
+  cursor: pointer;
+}
+.confirm-details > summary:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+.confirm-details > .confirm-said {
+  margin-top: var(--space-2);
+  white-space: pre-wrap;
+}
 /* The buttons: the choice that runs nothing first, the confirm at the row's end. */
 .confirm-buttons {
   display: flex;
@@ -81,14 +117,26 @@
   line-height: var(--line-tight);
   white-space: normal;
 }
-/* A cancel is not undone by a second press: its confirm is filled in the colour of an error. */
+/* The confirm is filled: in the primary colour, and a cancel, which a second press does not undo,
+   in the destructive one. */
+.confirm .av-button[data-variant="primary"] {
+  border-color: var(--btn-primary, var(--btn));
+  background: var(--btn-primary, var(--btn));
+  color: var(--on-btn);
+}
 .confirm .av-button[data-variant="danger"] {
-  border-color: var(--err);
-  background: var(--err);
+  border-color: var(--btn-danger, var(--err));
+  background: var(--btn-danger, var(--err));
   color: var(--bg);
 }
-/* Off: still a stop of the keyboard, with its reason on the line above. Not dimmed: it is read. */
-.confirm .av-button[aria-disabled="true"] {
+/* Held for the moment the dialog takes to read: the same fill, fainter, and no press yet. */
+.confirm .av-button[data-held] {
+  opacity: 0.55;
+  cursor: wait;
+}
+/* Off for a reason that stays: still a stop of the keyboard, with its reason on the line above.
+   Not dimmed: it is read. */
+.confirm .av-button[aria-disabled="true"]:not([data-held]) {
   border-style: dashed;
   border-color: var(--line-strong);
   background: none;

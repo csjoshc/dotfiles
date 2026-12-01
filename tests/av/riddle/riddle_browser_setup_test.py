@@ -239,7 +239,7 @@ def test_the_headers_help_opens_a_dialog_that_holds_the_keyboard(riddle):
         f'[...{DIALOG}.querySelectorAll("section")].map((part) => '
         '[part.querySelector("h3").textContent, part.querySelectorAll("li").length > 1 || part.querySelectorAll(".av-keys kbd").length > 4])'
     )
-    assert sections == [[title, True] for title in ("Calls", "Thoughts", "Setup", "Drawings", "Export", "Keys")]
+    assert sections == [[title, True] for title in ("Calls", "Thoughts", "Answers", "Setup", "Drawings", "Export", "Keys")]
     # The page behind the modal is inert: the keyboard stays in the dialog or goes to the browser's own controls.
     kept = f"{DIALOG}.contains(document.activeElement) || document.activeElement === document.body"
     for key in ["Tab"] * 6 + ["Shift+Tab"] * 3:

@@ -284,7 +284,10 @@ def _launch(project: Path, bead: str, run: runs.Run, brief: str, trust: bool, ch
         return Answer(False, f"{run.harness} started on {bead} and was stopped again: bd would not record its session ({got.said}), and no press "
                              f"reaches an agent the tracker does not name. The worktree at {run.worktree} and its run stay; Resume starts it again.")
     if isinstance(got, acp.Refusal):
-        return Answer(False, f"{run.harness} did not start: {got.said}. The worktree at {run.worktree} and its run stay; Try again starts it again.")
+        # What to do next, once: the worktree and its run stay, and the drawer shows where it is.
+        cause = got.said.rstrip(".")
+        then = "" if "Try again" in cause else " Press Try again to start it again."
+        return Answer(False, f"{run.harness} did not start: {cause}.{then}")
     return Answer(True, f"{run.harness} is working on {bead} in {run.worktree}, on the branch {run.branch}.")
 
 

@@ -1,16 +1,18 @@
 // The address: the part of the store's state the page's hash holds, so a reload or a link shows the
 // same board. `encode` writes it and `decode` reads it back. The hash is the one input of the client
 // that anyone can type, so decode answers the default for what it does not know. Of the client it
-// imports only the time filter's values, which the selectors own.
+// imports only the time filter's values and the List's sorts, which the selectors own.
 //
-//   view=list&group=epic&state=needs_you&repo=<key>&epic=<key>&agent=<harness>&time=created-7d
+//   view=list&group=epic&sort=-title&state=needs_you&repo=<key>&epic=<key>&agent=<harness>&time=created-7d
 //   &q=<text>&task=<uid>&part=permission
 //
 // A default is left out; the first of each list is its default. The grouping is the one exception:
 // the address always names it, so a pick is kept and a link shows the grouping its sender saw. An
-// address that names none decodes to no `group` key at all, and the store's default stands.
+// address that names none decodes to no `group` key at all, and the store's default stands. The
+// List's sort is its column's name, after a minus when it runs descending; by state ascending is
+// the default, and a name the List does not sort by is dropped.
 
-import { TIMES } from "./selectors.js";
+import { LIST_SORTS, TIMES } from "./selectors.js";
 
 const VIEWS = ["board", "list", "graph"];
 /** The board's groupings: the first is no grouping. */
@@ -35,6 +37,10 @@ export function encode(state) {
   };
   if (state.view !== VIEWS[0]) put("view", state.view);
   put("group", state.group);
+  const sort = state.listSort;
+  if (sort && !(sort.by === "state" && sort.way === "ascending")) {
+    put("sort", `${sort.way === "descending" ? "-" : ""}${sort.by}`);
+  }
   for (const field of Object.keys(FILTERS)) put(field, state.filters[field]);
   put("q", state.query);
   put("task", state.drawer?.uid);
@@ -53,12 +59,15 @@ export function decode(hash) {
   }
   const uid = text("task");
   const group = text("group");
+  const sort = text("sort");
+  const by = sort.replace(/^-/, "");
   return {
     view: known(text("view"), VIEWS, VIEWS[0]),
     // Only an address that names one of the two groupings carries the key: a hash with none, or with
     // a word the board does not know, leaves it out so the store's default stands. Never undefined:
     // initialState spreads this answer over its defaults.
     ...(GROUPS.includes(group) ? { group } : {}),
+    ...(Object.hasOwn(LIST_SORTS, by) ? { listSort: { by, way: sort.startsWith("-") ? "descending" : "ascending" } } : {}),
     filters,
     query: text("q"),
     drawer: uid ? { uid, part: known(text("part"), PARTS, null) } : null,

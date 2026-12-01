@@ -270,7 +270,8 @@ def test_front_matter_with_backticks_or_alone_names_lines_to_its_close(run_node,
     # The fence render.py wraps the front matter in is longer than the run of backticks inside it.
     with_backticks = rendered(tmp_path, "---\nx: ```\ny: 1\n---\n\ntail\n")
     alone = rendered(tmp_path, "---\nonly: fm\n---\n")
-    assert [e["element"]["tag"] for e in alone] == ["pre", "code"]
+    # Folded under its disclosure (render.py), which names no lines.
+    assert [e["element"]["tag"] for e in alone] == ["details", "summary", "pre", "code"]
     answers = opened(run_node, [*with_backticks, *alone])
     pres = [a for e, a in zip([*with_backticks, *alone], answers, strict=True) if e["element"]["tag"] == "pre"]
     assert pres == [{"index": 0, "lines": "1-4"}, {"index": 0, "lines": "1-3"}]
