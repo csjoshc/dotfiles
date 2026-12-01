@@ -12,7 +12,7 @@ from avlib import board, core, subjects
 
 def is_board(row: str) -> bool:
     """Whether a page's row is the one board's: its subject is the file the hub writes
-    (`board.hub_path()`). A repo's own board page is `board_posts._is_board`'s; keep the two apart."""
+    (`board.hub_path()`), as distinct from a repo's own board page (`board.project_of`)."""
     subject = subjects.read(row)
     return isinstance(subject, subjects.File) and board.is_hub(Path(subject.path))
 

@@ -17,7 +17,7 @@ from typing import Any
 import avlib.pickup
 from avlib import acp, core, deliver, harness, kinds, registry
 from avlib.routes import riddle
-from avlib.routes.common import VERSION, _body, _Handler, _host_ok
+from avlib.routes.common import VERSION, Handler, host_ok, read_body
 
 # What a body says of the caller's session that `av` sends as null when it does not know it: a hook of a
 # harness that reports no session id, a shell outside Rex, a command given no --agent.
@@ -43,7 +43,7 @@ def _query(qs: dict[str, list[str]], name: str) -> str:
     return qs[name][0]
 
 
-class Api(_Handler):
+class Api(Handler):
     def _ok(self, data: Any) -> None:
         self.send_response(200)
         self.send_header("Content-Type", "application/json")
@@ -51,7 +51,7 @@ class Api(_Handler):
         self.wfile.write(json.dumps(data).encode())
 
     def _guard(self) -> bool:
-        if not _host_ok(self, core.api_port()):
+        if not host_ok(self, core.api_port()):
             self._reject(403, "bad host")
             return False
         if not core.check_bearer(self.headers.get("Authorization")):
@@ -97,7 +97,7 @@ class Api(_Handler):
         if not self._guard():
             return
         parsed = urllib.parse.urlparse(self.path)
-        body = _body(self)
+        body = read_body(self)
         if parsed.path == "/api/show":
             _of_a_session(body, "session_id", "rex_block", "pid", "agent")
             return self._ok(

@@ -31,7 +31,7 @@ def cancel(project: Path, issue: dict, data: dict, press: Press) -> Answer:
     to a terminal is forgotten first, or nothing is cancelled: the task is closed last, and a look that came
     meanwhile would take the conversation of a live task back (takeback.py)."""
     bead, run, said = press.bead, runs.read(issue), []
-    if board.handed(issue) and (refused := runs.forget(project, bead, [board.TERMINAL])):
+    if board.handed(issue) and (refused := runs.forget(project, bead, [runs.TERMINAL])):
         return Answer(False, f"Nothing was cancelled: its hand-off to a terminal could not be forgotten ({refused.said}). Cancel tries again.")
     agent = data["agents"].get(bead)
     if run and run.session and acp.holds(run.session):

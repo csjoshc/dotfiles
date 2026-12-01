@@ -33,12 +33,12 @@ from avlib.routes import (
 )
 from avlib.routes.common import (
     MIME,
-    _body,
-    _choose,
-    _file_in,
-    _frame_address,
-    _from_its_shell,
-    _Handler,
+    Handler,
+    choose_theme,
+    file_in,
+    frame_address,
+    from_its_shell,
+    read_body,
     theme,
 )
 
@@ -46,14 +46,14 @@ from avlib.routes.common import (
 _POSTS: dict[str, Callable[[str, dict[str, Any]], dict[str, Any]]] = {
     **board_posts.POSTS,
     "/save": doc_edit.save,
-    "/theme": lambda row, body: _choose(body),
+    "/theme": lambda row, body: choose_theme(body),
     "/thought": riddle.press,
     "/turn": riddle.turn,
 }
 
 # The one board's GETs, by the route's first part: the route is asked of the entry only when the
 # page's row is the one board's (board_repos.is_board). Each takes the handler, the signed id, the
-# row and the rest of the route; each answers 404 until the module that owns it fills it.
+# row and the rest of the route.
 _BOARD_GETS: dict[str, Callable[[Page, str, str, str], None]] = {
     "board.json": board_api.board_json,
     "task.json": board_api.task_json,
@@ -75,7 +75,7 @@ def _filed(subject: str, body: dict[str, Any]) -> dict[str, Any]:
 # as the repo has them, the built client's from the dist of its build. Each answers the file a path names
 # there, or None for one no listener serves.
 _CLIENTS: dict[str, Callable[[str], Path | None]] = {
-    "client": lambda rel: _file_in(common.CLIENT, rel),
+    "client": lambda rel: file_in(common.CLIENT, rel),
     "web": riddle_web.file,
 }
 
@@ -96,12 +96,12 @@ def _doc(path: Path, signed: str, chat: bool) -> str:
     return pages.doc_page(path.name, render.render_markdown(path), signed, chat, theme(), riddle=noted, client=client)
 
 
-class Page(_Handler):
+class Page(Handler):
     def _passkey(self) -> None:
         """The passkey window, under `localhost` on the shell port and no other host: GET /passkey/<challenge>
         is its page, while the challenge is good and unanswered, and its POST is the browser's answer, kept
         for the board's post that waits on it (passkey.deliver). The page's own script alone may post it,
-        as a shell's alone posts to its page (_from_its_shell). Nothing else answers under this host."""
+        as a shell's alone posts to its page (from_its_shell). Nothing else answers under this host."""
         path = self.path.split("?")[0]
         ticket = path.removeprefix("/passkey/") if path.startswith("/passkey/") else ""
         if not ticket or "/" in ticket:
@@ -111,10 +111,10 @@ class Page(_Handler):
             if options is None or issued is None:
                 return self._reject(404, "no such passkey request: it was answered, or it expired; start again from the board")
             return self._html(pages.passkey_page(issued[0], issued[1], options))
-        if not _from_its_shell(self):
+        if not from_its_shell(self):
             return self._reject(403, "only the passkey window answers its challenge")
         try:
-            refused = passkey.deliver(ticket, _body(self))
+            refused = passkey.deliver(ticket, read_body(self))
         except ValueError as e:
             return self._reject(400, str(e))
         if refused:
@@ -189,7 +189,7 @@ class Page(_Handler):
             return self._sse(signed, deliver.thread_key(row))
         # The files beside a file. An app has none: what its page loads, its frame host serves.
         if rest.startswith("/asset/") and isinstance(subject, subjects.File):
-            return self._asset(_file_in(Path(subject.path).parent, rest[len("/asset/") :]))
+            return self._asset(file_in(Path(subject.path).parent, rest[len("/asset/") :]))
         # A file of one of the page's clients, named by the first part of the route.
         kind, _, rel = rest[1:].partition("/")
         entry = _BOARD_GETS.get(rest[1:].split("/", 1)[0])
@@ -217,18 +217,18 @@ class Page(_Handler):
             route = query.get("route", ["/"])[0]
             at = route if route.startswith("/") else "/"
             # The page is told it shows an app: it opens in normal use, and its comments keep their route.
-            address = _frame_address(signed, at)
+            address = frame_address(signed, at)
             return self._html(pages.framed_page(subjects.shown(subject), address, signed, chat, app=True, theme=theme()))
         path = Path(subject.path)
         # A file that cannot be read or rendered is av's failure: the shared handler logs it and answers 500.
         if render.kind_of(path) == "doc":
             return self._doc(path, signed, chat, rest)
-        address = _frame_address(signed, f"/{urllib.parse.quote(path.name)}")
+        address = frame_address(signed, f"/{urllib.parse.quote(path.name)}")
         return self._html(pages.framed_page(path.name, address, signed, chat, theme=theme()))
 
     def _source(self, row: str) -> None:
         """GET /source: a markdown doc's text and revision, for its page's own shell alone. A GET to its own
-        origin carries no Origin and no JSON body for _from_its_shell to read, so what the browser says of
+        origin carries no Origin and no JSON body for from_its_shell to read, so what the browser says of
         the request is the check: a page of another origin cannot ask as this one. No header of the answer
         lets one read it."""
         if self.headers.get("Sec-Fetch-Site") != "same-origin":
@@ -285,17 +285,16 @@ class Page(_Handler):
             return
         signed, row = resolved
         rest = self._rest(signed)
-        # Read when the request arrives: a route the one board adds to board_api.POSTS is found here.
-        posts = _POSTS | board_api.POSTS
-        if rest != "/request" and rest not in posts:
+        handler = board_api.POSTS.get(rest) or _POSTS.get(rest)
+        if rest != "/request" and handler is None:
             return self._reject(404, "not found")
         # Before anything is read or run. A merge is not undone, and this is all that tells the board's
-        # own Confirm from a script of a framed page: see _from_its_shell.
-        if not _from_its_shell(self):
+        # own Confirm from a script of a framed page: see from_its_shell.
+        if not from_its_shell(self):
             return self._reject(403, "only the page's own shell files a request, runs a step, merges or sets the theme")
         subject = deliver.thread_key(row)
-        body = _body(self)
-        result = posts[rest](row, body) if rest in posts else _filed(subject, body)
+        body = read_body(self)
+        result = handler(row, body) if handler is not None else _filed(subject, body)
         self.send_response(200)
         self.send_header("Content-Type", "application/json")
         self.end_headers()

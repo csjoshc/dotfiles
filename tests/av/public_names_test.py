@@ -1,4 +1,4 @@
-"""The board's modules (`avlib/act/`, `avlib/board/`) read each other, and the modules beside them, only
+"""The board's and routes' modules (`avlib/act/`, `avlib/board/`, `avlib/routes/`) read each other, and the modules beside them, only
 through public names, and so do the modules that call them: a change inside one cannot break another with
 nothing in its public face saying so. A module may read its own underscore names, and a package's
 `__init__` counts as one more module. Pure: the tree is read as text."""
@@ -11,7 +11,7 @@ import pytest
 pytestmark = pytest.mark.pure
 
 AV = Path(__file__).resolve().parents[2] / "av"
-BOARD = ("avlib.act", "avlib.board")  # the packages whose reads, and whose names, are checked
+BOARD = ("avlib.act", "avlib.board", "avlib.routes")  # the packages whose reads, and whose names, are checked
 
 
 def _module(path: Path) -> str:

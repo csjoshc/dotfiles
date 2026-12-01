@@ -5,7 +5,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 
 import pytest
-from avlib import board, runs
+from avlib import runs
 from avlib import tracker as avlib_tracker
 from fake_bd import FakeBd
 
@@ -39,12 +39,6 @@ def test_the_record_declares_every_key_and_value():
         "CLEANUPS": ("merge", "cancel"),
         "MARKS": ("av_terminal", "av_driver", "av_behind", "av_cleanup"),
     }
-
-
-def test_the_boards_keys_are_the_records_keys():
-    # board/state.py keeps its own copies until it reads the record through runs.
-    assert board.RUN_KEYS == runs.RUN_KEYS
-    assert board.TERMINAL == runs.TERMINAL
 
 
 def test_marks_reads_the_marks_that_are_set_as_text():

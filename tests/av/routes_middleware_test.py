@@ -174,9 +174,9 @@ def test_a_route_that_raises_is_answered_500_and_said_once(world, monkeypatch, c
     for route in (Route("api", "GET", "/health"), Route("shell", "GET", "/"), Route("content", "GET", content.PREFIX)):
         assert ask(world.valid(route)).status == 200, route
     end = time.monotonic() + 2
-    while common._FLYING and time.monotonic() < end:
+    while common.flying() and time.monotonic() < end:
         time.sleep(0.005)
-    assert common._FLYING == 0
+    assert common.flying() == 0
 
 
 # The three dispatchers that read a body: the API's, a page's, the passkey window's.
@@ -229,9 +229,9 @@ def test_a_body_that_never_comes_is_given_up_on(world, monkeypatch, route):
     assert world.changed_since(before) == ""
     # The request is over: a restart, which waits for the requests in flight, does not wait on it.
     end = time.monotonic() + 2
-    while common._FLYING and time.monotonic() < end:
+    while common.flying() and time.monotonic() < end:
         time.sleep(0.005)
-    assert common._FLYING == 0
+    assert common.flying() == 0
 
 
 def test_a_body_that_comes_a_byte_at_a_time_has_the_same_limit(world, monkeypatch):
@@ -280,9 +280,9 @@ def _cut_after(port: int, sent: bytes, drip: bytes = b"") -> float:
 
 def _no_flight() -> None:
     end = time.monotonic() + 2
-    while common._FLYING and time.monotonic() < end:
+    while common.flying() and time.monotonic() < end:
         time.sleep(0.005)
-    assert common._FLYING == 0
+    assert common.flying() == 0
 
 
 @pytest.mark.parametrize("listener", ["api", "shell"])

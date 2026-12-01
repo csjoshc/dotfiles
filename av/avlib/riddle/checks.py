@@ -18,7 +18,7 @@ ANSWERED = "answered"  # the request named was answered before
 NEWER = "newer"  # the thoughts file was written by a newer av
 FOREIGN = "foreign"  # the thoughts file is not one av wrote
 MISSING = "missing"  # the note is not there
-SYSTEM = "system"  # the system under the act would not go on (riddle_refusal words its OSError)
+SYSTEM = "system"  # the system under the act would not go on (an OSError, worded at the route)
 KINDS = (INVALID, STALE, ANSWERED, NEWER, FOREIGN, MISSING, SYSTEM)
 
 
