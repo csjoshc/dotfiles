@@ -120,8 +120,16 @@ def _watch_page(page_id: str, row: str) -> None:
         return
     try:
         if render.kind_of(path) == "doc":
+            seen = _WATCHED.get(page_id)
             if _moved(_WATCHED, page_id, path.stat().st_mtime):
-                doc_edit.publish(page_id, path)
+                try:
+                    doc_edit.publish(page_id, path)
+                except Exception:
+                    # Put the old time back so the next round tries again (a cmark timeout passes);
+                    # popping it would not, as _moved takes a first sight for no change.
+                    if seen is not None:
+                        _WATCHED[page_id] = seen
+                    raise
         elif _moved(_WATCHED, page_id, _dir_mtime(path.parent)) and not board.is_hub(path):
             deliver.publish(core.sign(page_id), "reload", {})
     except OSError:

@@ -200,15 +200,19 @@ def test_serving_is_told_before_any_listener_answers(monkeypatch: pytest.MonkeyP
 
 def test_a_failing_page_or_round_costs_that_round_and_the_watch_goes_on(tmp_path, monkeypatch, capsys):
     """The watch is one daemon thread: a page whose render raises, a sweep or a snapshot round that
-    raises is said in the log, and the other pages and the next round still run."""
+    raises is said in the log, and the other pages and the next round still run. The failing page is
+    tried again next round though its file has not moved since (a cmark timeout passes)."""
     files = {name: tmp_path / f"{name}.md" for name in ("broken", "fine")}
     for name, file in files.items():
         file.write_text(f"# {name}\n")
         registry.save_page(name, str(file))
     published: list[str] = []
+    broke = False
 
     def publish(page_id: str, path: Path) -> None:
-        if page_id == "broken":
+        nonlocal broke
+        if page_id == "broken" and not broke:
+            broke = True
             raise RuntimeError("cmark-gfm not found")
         published.append(page_id)
 
@@ -223,8 +227,9 @@ def test_a_failing_page_or_round_costs_that_round_and_the_watch_goes_on(tmp_path
         rounds += 1
         if rounds > 3:
             retired.set()
-        for file in files.values():  # each round sees both files moved
-            os.utime(file, (rounds, rounds))
+        for name, file in files.items():  # fine moves each round, broken in the first two only
+            if name == "fine" or rounds <= 2:
+                os.utime(file, (rounds, rounds))
 
     monkeypatch.setattr(server, "_RETIRED", retired)
     monkeypatch.setattr(server, "restart_when_idle", look)
@@ -233,6 +238,7 @@ def test_a_failing_page_or_round_costs_that_round_and_the_watch_goes_on(tmp_path
     monkeypatch.setattr(server, "sweep_stale", fails)
     monkeypatch.setattr(server, "_watch_snapshots", fails)
     server.watch_loop()
-    assert published == ["fine"] * 3  # the first of four rounds only records each file's time
+    # The first of four rounds only records each file's time; broken fails in round 2, renders in 3.
+    assert sorted(published) == ["broken", "fine", "fine", "fine"]
     log = capsys.readouterr().out
     assert "broken" in log and "cmark-gfm not found" in log and "gone mid-round" in log
