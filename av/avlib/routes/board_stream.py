@@ -8,7 +8,7 @@ diffed against them and each change is one event, so a second look of the same b
 A snapshot.txt that moved while the page had no subscriber is recorded (`_STALE`) and collected when
 the next connection opens. What is kept of a repo no longer registered is dropped.
 It reads the one board's repos from board/joined.py; the stream route (routes/shell.py's _sse) opens
-with `open`'s snapshot, and the server wires `looked`, `watched` and `activity`. A snapshot carries
+with `open_stream`'s snapshot, and the server wires `looked`, `watched` and `activity`. A snapshot carries
 `views.rules()`, as board.json does.
 """
 
@@ -85,7 +85,7 @@ def activity(project: str, bead: str, entry: dict[str, Any]) -> None:
     deliver.publish(signed, "activity", {"uid": f"{key}/{bead}", "entry": entry})
 
 
-def open(q: queue.Queue) -> None:
+def open_stream(q: queue.Queue) -> None:
     """Put on a connection's queue `q` the `snapshot` it opens with (routes/shell.py's _sse): the views
     last published — for a repo they do not cover, or whose snapshot.txt moved while the page had no
     subscriber, a fresh collect kept for the looks after it to diff against. It is built and put under
@@ -104,15 +104,10 @@ def open(q: queue.Queue) -> None:
                 "rules": views.rules(),
             }
         else:
+            # The lock is held across this collect on purpose: it keeps the snapshot ahead of a look's
+            # diffs, and it runs only when a repo's collect just failed.
             snap = {**views.snapshot(joined.gather()), "rules": views.rules()}
         q.put_nowait(("snapshot", snap))
-
-
-def snapshot() -> dict[str, Any]:
-    """The `snapshot` a connection opens with (`open`), on its own."""
-    q: queue.Queue = queue.Queue(1)
-    open(q)
-    return q.get_nowait()[1]
 
 
 def _fill(found: dict[Path, str]) -> None:
@@ -120,7 +115,7 @@ def _fill(found: dict[Path, str]) -> None:
     joined's kept snapshot texts — each repo the kept views do not cover: one never told of, or
     one whose snapshot.txt moved while the page had no subscriber (`_STALE`). The collected views are
     kept without publishing: the events the diff would name are in the snapshot itself. A tracker
-    that gives no answer keeps the views as they were, and `open` answers for it by `gather`."""
+    that gives no answer keeps the views as they were, and `open_stream` answers for it by `gather`."""
     names = joined.names(found)
     with _LOCK:
         for gone in set(_LAST) - set(found.values()):

@@ -21,6 +21,7 @@ from avlib import acp, act, board, core, deliver, registry, view_changes, views
 # link-ok: the module under test — this file is its unit
 from avlib.routes import board_stream
 from board_seed import build
+from board_support import _opened
 from server_support import own_host
 
 
@@ -225,7 +226,7 @@ def test_a_reviewers_activity_reaches_its_tasks_card(tmp_path: Path, monkeypatch
     signed = _board_page()
     project, bead = seed.repos[1].project, seed.task("in_review")
     # The uid of the task's card, as the board's own snapshot names it.
-    [card] = [view["uid"] for view in board_stream.snapshot()["tasks"] if view["id"] == bead]
+    [card] = [view["uid"] for view in _opened()["tasks"] if view["id"] == bead]
     ran = act.press.call
 
     def git(cwd: Path, argv: list[str], timeout: float) -> tuple[int, str]:

@@ -314,7 +314,7 @@ class Page(_Handler):
             q = deliver.subscribe(signed)
             if board_repos.is_board(subject):
                 # The board's stream opens with the whole board: every event after it is a diff on top.
-                board_stream.open(q)
+                board_stream.open_stream(q)
             snap = deliver.thread_snapshot(subject)
             snap["replay"] = True
             q.put_nowait(("thread", snap))

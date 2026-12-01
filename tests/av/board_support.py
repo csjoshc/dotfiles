@@ -2,12 +2,14 @@
 (`_every_state`), and bd's and gh's answers."""
 
 import json
+import queue
 from collections.abc import Iterable, Sequence
 from datetime import UTC, datetime
 from pathlib import Path
 
 import pytest
 from avlib import acp, board, pulls
+from avlib.routes import board_stream
 from fake_bd import answer_reads
 
 
@@ -23,6 +25,13 @@ def _issue(
         **({"dependencies": [{"depends_on_id": d[0], "type": d[1]} for d in deps]} if deps else {}),
         **kw,
     }
+
+
+def _opened() -> dict:
+    """The snapshot a connection to the board page's stream opens with (`board_stream.open_stream`)."""
+    q: queue.Queue = queue.Queue()
+    board_stream.open_stream(q)
+    return q.get_nowait()[1]
 
 
 def _shape(issues: Iterable[dict], ready: Iterable[str] = ()) -> dict:

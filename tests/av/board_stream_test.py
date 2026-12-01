@@ -8,7 +8,7 @@ import pytest
 from avlib import board, deliver
 from avlib.board import joined
 from avlib.routes import board_repos, board_stream, shell
-from board_support import _issue, _shape
+from board_support import _issue, _opened, _shape
 
 pytestmark = pytest.mark.pure
 
@@ -38,13 +38,13 @@ def test_a_look_during_a_connections_collect_is_not_undone_by_the_older_collect(
         return "text", _shape([_issue("aa-1", title="before")])
 
     monkeypatch.setattr(joined, "collected", collected)
-    opened = threading.Thread(target=board_stream.snapshot)
+    opened = threading.Thread(target=_opened)
     opened.start()
     assert collecting.wait(5)
     board_stream.looked(north, _shape([_issue("aa-1", title="after")]), lambda project: None)
     release.set()
     opened.join(5)
-    [task] = board_stream.snapshot()["tasks"]
+    [task] = _opened()["tasks"]
     assert task["title"] == "after"
 
 
