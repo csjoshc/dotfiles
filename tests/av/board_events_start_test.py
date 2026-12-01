@@ -19,7 +19,7 @@ import pytest
 from avlib import acp, act, board, core, deliver, registry, server
 
 # link-ok: the module under test — this file is its unit
-from avlib.board import stream
+from avlib.routes import board_stream
 from board_seed import build
 
 
@@ -28,8 +28,8 @@ def _end_agents():
     yield
     acp.end_all(0.5)
     acp.listen(None)
-    stream._LAST.clear()
-    stream._STALE.clear()
+    board_stream._LAST.clear()
+    board_stream._STALE.clear()
     server._SNAPSHOTS.clear()
     deliver.SUBSCRIBERS.clear()
 
@@ -76,7 +76,7 @@ def _settled(seed) -> None:
         told: list[dict] = []
         board.live.refresh(repo.project, now=repo.tracker.bd.now, seen=told.append)
         assert len(told) == 1
-        stream.looked(repo.project, told[0], _unchanged)
+        board_stream.looked(repo.project, told[0], _unchanged)
 
 
 def _events(q: queue.Queue) -> list[tuple]:
@@ -106,10 +106,10 @@ def test_a_new_connection_sees_what_moved_while_nobody_listened(tmp_path: Path, 
 
     bead = north.tracker.bd.create("Filed while nobody listened")
     board.refresh(north.project)  # as a watcher process leaves it: the page and snapshot rewritten
-    stream.watched(north.project)  # the watch saw snapshot.txt move; nobody subscribed
+    board_stream.watched(north.project)  # the watch saw snapshot.txt move; nobody subscribed
     assert calls == []  # a move with nobody listening still costs no collect at the time it moves
 
-    snap = stream.snapshot()  # the stream's opening answer to a new connection
+    snap = board_stream.snapshot()  # the stream's opening answer to a new connection
 
     assert calls == [north.project]  # collected once, now that there is someone to tell
     assert f"{north.key}/{bead}" in {view["uid"] for view in snap["tasks"]}
@@ -119,14 +119,14 @@ def test_a_first_look_after_a_snapshot_sends_no_burst(tmp_path: Path, monkeypatc
     seed = build(tmp_path, monkeypatch, repos=1, tasks=80)
     signed = _board_page()
     q = deliver.subscribe(signed)
-    snap = stream.snapshot()  # the connection's opening snapshot
+    snap = board_stream.snapshot()  # the connection's opening snapshot
     assert len(snap["tasks"]) == 80
 
     repo = seed.repos[0]
     told: list[dict] = []
     board.live.refresh(repo.project, now=repo.tracker.bd.now, seen=told.append)
     [data] = told
-    stream.looked(repo.project, data, _unchanged)  # the repo's first look: nothing changed
+    board_stream.looked(repo.project, data, _unchanged)  # the repo's first look: nothing changed
 
     assert _events(q) == []
     assert q in deliver.SUBSCRIBERS[signed]  # no burst of events overflowed its queue
@@ -139,13 +139,13 @@ def test_no_answer_from_the_tracker_removes_nothing(tmp_path: Path, monkeypatch:
     _settled(seed)
     q = deliver.subscribe(signed)
     north = seed.repos[0]
-    kept = dict(stream._LAST[north.key]["tasks"])
+    kept = dict(board_stream._LAST[north.key]["tasks"])
 
     monkeypatch.setattr(board, "collect", lambda *args, **kwargs: None)  # bd does not answer
-    stream.watched(north.project)
+    board_stream.watched(north.project)
 
     assert _events(q) == []
-    assert stream._LAST[north.key]["tasks"] == kept
+    assert board_stream._LAST[north.key]["tasks"] == kept
 
 
 def test_an_unregistered_repo_leaves_nothing_kept(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
@@ -155,15 +155,15 @@ def test_an_unregistered_repo_leaves_nothing_kept(tmp_path: Path, monkeypatch: p
     _settled(seed)
     north = seed.repos[0]
     server._watch_snapshots()  # the watch's first round records each repo's snapshot mtime
-    assert north.key in stream._LAST and north.project in server._SNAPSHOTS
+    assert north.key in board_stream._LAST and north.project in server._SNAPSHOTS
 
     registry.reap(set(), set(), {north.key})  # the repo's board page is no longer registered
     server._watch_snapshots()
-    stream.snapshot()
+    board_stream.snapshot()
 
     assert north.project not in server._SNAPSHOTS
-    assert north.key not in stream._LAST
-    assert north.key not in stream._STALE
+    assert north.key not in board_stream._LAST
+    assert north.key not in board_stream._STALE
 
 
 @pytest.mark.pure
@@ -192,10 +192,10 @@ def test_reconnect_retries_an_unanswered_change(tmp_path: Path, monkeypatch: pyt
     north = seed.repos[0]
     bead = north.tracker.bd.create("Filed while offline")
     board.refresh(north.project)
-    stream.watched(north.project)
+    board_stream.watched(north.project)
 
     with monkeypatch.context() as away:
         away.setattr(board, "collect", lambda *args, **kwargs: None)
-        stream.snapshot()
+        board_stream.snapshot()
 
-    assert f"{north.key}/{bead}" in {view["uid"] for view in stream.snapshot()["tasks"]}
+    assert f"{north.key}/{bead}" in {view["uid"] for view in board_stream.snapshot()["tasks"]}

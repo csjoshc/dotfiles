@@ -2231,14 +2231,15 @@ def tasks(listeners, web_dist, tmp_path, monkeypatch):
     import board_seed
     from act_support import Host
     from avlib import act, views
-    from avlib.board import joined, stream
+    from avlib.board import joined
+    from avlib.routes import board_stream
     from fake_bd import FakeBd
     from opened import open_page
     from server_support import own_host
 
     monkeypatch.setenv("AV_WEB_DIST", str(web_dist))
     # The look listener `serve` appends: these listeners never call it, and a press's refresh would reach no page.
-    monkeypatch.setattr(act.hooks, "LOOKED", [*act.hooks.LOOKED, stream.looked])
+    monkeypatch.setattr(act.hooks, "LOOKED", [*act.hooks.LOOKED, board_stream.looked])
     project = tmp_path / "proj"
     project.mkdir()
     tracker = FakeBd(datetime(2026, 11, 16, 12, 0, tzinfo=UTC), root=project)
@@ -2265,7 +2266,7 @@ def tasks(listeners, web_dist, tmp_path, monkeypatch):
 
     def refreshed() -> None:
         board.refresh(project)
-        stream.watched(project)
+        board_stream.watched(project)
 
     yield SimpleNamespace(tracker=tracker, host=host, opened=opened, refreshed=refreshed)
     board_seed.drop_kept_boards()

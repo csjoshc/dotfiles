@@ -1,5 +1,5 @@
 """The server's looks at a board tell the look listeners: each of the three places a look runs
-(`act/press.py`'s `show` after a press, `board/refresher.py`'s `refresh` after an agent's
+(`act/press.py`'s `show` after a press, `act/refresher.py`'s `refresh` after an agent's
 change, `server.py`'s `sweep_boards` on the round) hands `board.refresh` a `seen`, so `act.settle`
 tells the `LOOKED` listeners the project, the look's shaped data and a callable that asks for the
 board's refresh. Pure."""
@@ -13,7 +13,7 @@ from pathlib import Path
 import pytest
 from act_support import Tracker
 from avlib import act, board, registry, server
-from avlib.board import refresher
+from avlib.act import refresher
 from fake_bd import answer_reads, answer_writes
 
 pytestmark = pytest.mark.pure

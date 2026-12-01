@@ -13,8 +13,8 @@ from datetime import timedelta
 import board_seed
 import pytest
 from avlib import act, board, views
-from avlib.board import joined, stream
-from avlib.routes import board_api, shell
+from avlib.board import joined
+from avlib.routes import board_stream, shell
 from browser_support import wait_for
 from fake_bd import answer_writes
 
@@ -23,10 +23,10 @@ from fake_bd import answer_writes
 def _looked(monkeypatch):
     """The look listener `serve` appends to act's LOOKED hooks. The listeners this file runs under
     never call `serve`, so a press's refresh would settle to LOOKED with no one publishing it."""
-    monkeypatch.setattr(act.hooks, "LOOKED", [*act.hooks.LOOKED, stream.looked])
+    monkeypatch.setattr(act.hooks, "LOOKED", [*act.hooks.LOOKED, board_stream.looked])
 
 # The board's columns: each view's `column` value and the element id of the column that holds it.
-COLUMNS = board_api.rules()["columns"]
+COLUMNS = views.rules()["columns"]
 COL_ID = {
     "todo": "col-todo",
     "working": "col-working",
@@ -77,7 +77,7 @@ def _stamp_close(seed, repo: int, bead: str, days: float) -> None:
     """Move a closed bead's close to `days` before the time the page reads."""
     seed.repos[repo].tracker.bd.beads[bead]["closed_at"] = (board_seed.NOW - timedelta(days=days)).isoformat()
     board.refresh(seed.repos[repo].project)  # as a watcher process leaves it
-    stream.watched(seed.repos[repo].project)  # and the server's watch sees the snapshot move
+    board_stream.watched(seed.repos[repo].project)  # and the server's watch sees the snapshot move
 
 
 def _close_ago(seed, repo: int, title: str, days: float) -> str:
@@ -814,7 +814,7 @@ def test_epics_of_one_slug_share_no_id(board_at, seeded):
     for title in ("Plan a.b", "Plan a b"):
         bd.create(f"A child of {title}", parent=bd.create(title, kind="epic"))
     board.refresh(seed.repos[0].project)
-    stream.watched(seed.repos[0].project)
+    board_stream.watched(seed.repos[0].project)
     wait_for(lambda: len(_js(page, lanes)) == 8, "the two new epics' lanes")
     assert _js(page, repeated) == []
 

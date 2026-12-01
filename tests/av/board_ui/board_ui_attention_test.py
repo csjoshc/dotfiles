@@ -12,7 +12,8 @@ from pathlib import Path
 
 import board_seed
 from avlib import act, board, tracker, views
-from avlib.board import joined, stream
+from avlib.board import joined
+from avlib.routes import board_stream
 from browser_support import wait_for
 from fake_bd import is_read
 
@@ -173,7 +174,7 @@ def test_a_fix_runs_its_one_call(board_at):
     # The server's watch sees the snapshot move only once the refresh has written it: keep nudging
     # it, as the real watch ticks, until the finding leaves the panel.
     def nudged() -> bool:
-        stream.watched(north.project)
+        board_stream.watched(north.project)
         return not _in_page(page, f"attention-{view['short']}-stale-claim-fix")
 
     wait_for(nudged, "the finding to leave the panel")
@@ -378,7 +379,7 @@ def test_a_task_with_two_findings_loses_only_the_fixed(seeded, board_at):
     # The bead's status moves before the press's refresh writes the snapshot the collect keys on:
     # waiting for the file keeps the watch from the kept collect of before the press.
     wait_for(lambda: snapshot.read_text() != text, "the refresh's snapshot")
-    stream.watched(north.project)  # the server's watch sees the snapshot move
+    board_stream.watched(north.project)  # the server's watch sees the snapshot move
     wait_for(lambda: _rows_holding(page, "stale-claim", bead) == 0, "the fixed finding to leave")
     assert _rows_holding(page, "missing-ticket", bead) == 1
     ids = _js(page, "[...document.querySelectorAll('#attention-panel [id]')].map((el) => el.id)")
@@ -406,7 +407,7 @@ def test_the_panel_closes_when_the_last_finding_leaves(seeded, board_at):
     # The bead's status moves before the press's refresh writes the snapshot the collect keys on:
     # waiting for the file keeps the watch from the kept collect of before the press.
     wait_for(lambda: snapshot.read_text() != text, "the refresh's snapshot")
-    stream.watched(north.project)  # the server's watch sees the snapshot move
+    board_stream.watched(north.project)  # the server's watch sees the snapshot move
     wait_for(lambda: not _in_page(page, "attention-panel"), "the panel to close")
     # Focus lands on the header's next tool, never on the page itself.
     wait_for(lambda: _js(page, "document.activeElement.id") == "header-new-task", "focus on the next tool")

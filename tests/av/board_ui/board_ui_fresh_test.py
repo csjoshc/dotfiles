@@ -9,7 +9,8 @@ import json
 import board_seed
 import pytest
 from avlib import board, views
-from avlib.board import joined, stream
+from avlib.board import joined
+from avlib.routes import board_stream
 from browser_support import AGENT_BROWSER, wait_for
 
 # The refresh before any seed wraps it: a seed wraps the one it finds, and a second seed in a test would
@@ -83,14 +84,14 @@ def _next_board(page, tmp_path, monkeypatch, **seed) -> list[str]:
     """The next test's board, on the repo key of the board the page drew, opened in the page: the uids
     of the tasks its stream's snapshot sent, once that snapshot, the last word, is in the page."""
     snapshots = []
-    real = stream.snapshot
+    real = board_stream.snapshot
 
     def taken():
         got = real()
         snapshots.append(got)
         return got
 
-    monkeypatch.setattr(stream, "snapshot", taken)
+    monkeypatch.setattr(board_stream, "snapshot", taken)
     # What `seeded` does before each test's board (board_ui/conftest.py:36, and :51 after it), done here
     # by hand: this pins that dropping the kept boards is enough, not that the fixture still drops them.
     board_seed.drop_kept_boards()

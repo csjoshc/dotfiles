@@ -6,7 +6,8 @@ import json
 
 import pytest
 from avlib import act, views
-from avlib.board import joined, stream
+from avlib.board import joined
+from avlib.routes import board_stream
 from browser_support import wait_for
 from fake_bd import FakeBd, answer_writes
 
@@ -14,7 +15,7 @@ from fake_bd import FakeBd, answer_writes
 @pytest.fixture(autouse=True)
 def _looked(monkeypatch):
     """The look listener `serve` appends to act's LOOKED hooks: these listeners never call `serve`."""
-    monkeypatch.setattr(act.hooks, "LOOKED", [*act.hooks.LOOKED, stream.looked])
+    monkeypatch.setattr(act.hooks, "LOOKED", [*act.hooks.LOOKED, board_stream.looked])
 
 
 def _js(page, script: str):

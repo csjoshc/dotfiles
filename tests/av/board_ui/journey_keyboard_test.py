@@ -11,7 +11,8 @@ import json
 
 import pytest
 from avlib import acp, act, pulls, views
-from avlib.board import joined, stream
+from avlib.board import joined
+from avlib.routes import board_stream
 from board_waits import armed
 from browser_support import wait_for
 
@@ -20,15 +21,15 @@ from browser_support import wait_for
 def _looked(monkeypatch):
     """The look listener `serve` appends to act's LOOKED hooks. The listeners this file runs under
     never call `serve`, so a press's refresh would settle to LOOKED with no one publishing it."""
-    monkeypatch.setattr(act.hooks, "LOOKED", [*act.hooks.LOOKED, stream.looked])
+    monkeypatch.setattr(act.hooks, "LOOKED", [*act.hooks.LOOKED, board_stream.looked])
 
 
 @pytest.fixture(autouse=True)
 def _activity_feed():
     """The live half of the feed: agent entries reach the board page through the one activity
-    listener, which `server.serve` sets to `stream.activity` and the `listeners` fixture —
+    listener, which `server.serve` sets to `board_stream.activity` and the `listeners` fixture —
     `server.listen` alone — leaves unset. These tests wire it as serve does."""
-    acp.listen(stream.activity)
+    acp.listen(board_stream.activity)
     yield
     acp.listen(None)
 

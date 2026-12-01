@@ -17,8 +17,8 @@ from types import SimpleNamespace
 
 import pytest
 from avlib import acp, act, board, core, passkey, pulls, views
-from avlib.board import joined, stream
-from avlib.routes import shell
+from avlib.board import joined
+from avlib.routes import board_stream, shell
 from board_waits import armed
 from browser_support import make_fixtures, wait_for
 from fake_acp import ASK_TOOL, FakeAgent
@@ -61,8 +61,8 @@ NOTIFICATIONS = """(() => {
 def _served(monkeypatch):
     """What `server.serve` wires and the listeners these tests run under leave out: the look listener
     that publishes a press's refresh, and the one listener of every agent's activity entries."""
-    monkeypatch.setattr(act.hooks, "LOOKED", [*act.hooks.LOOKED, stream.looked])
-    acp.listen(stream.activity)
+    monkeypatch.setattr(act.hooks, "LOOKED", [*act.hooks.LOOKED, board_stream.looked])
+    acp.listen(board_stream.activity)
     yield
     acp.listen(None)
 
@@ -253,7 +253,7 @@ def _watched(repo) -> None:
     """One round of the board's watch on a repo: a refresh, as a watcher process leaves it, and the
     server's notice that its snapshot moved."""
     board.refresh(repo.project)
-    stream.watched(repo.project)
+    board_stream.watched(repo.project)
 
 
 def _scripted(seed, title: str, repo: int = 0, **made) -> tuple[str, FakeAgent]:

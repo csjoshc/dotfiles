@@ -10,7 +10,8 @@ import threading
 
 import pytest
 from avlib import acp, board, views
-from avlib.board import joined, stream
+from avlib.board import joined
+from avlib.routes import board_stream
 from board_waits import settled
 from browser_support import wait_for
 
@@ -18,9 +19,9 @@ from browser_support import wait_for
 @pytest.fixture(autouse=True)
 def _activity_feed():
     """The live half of the feed: agent entries reach the board page through the one activity
-    listener, which `server.serve` sets to `stream.activity` and the `listeners` fixture —
+    listener, which `server.serve` sets to `board_stream.activity` and the `listeners` fixture —
     `server.listen` alone — leaves unset. These tests wire it as serve does."""
-    acp.listen(stream.activity)
+    acp.listen(board_stream.activity)
     yield
     acp.listen(None)
 
@@ -50,7 +51,7 @@ def _view(seed, state: str) -> dict:
 
 def _refresh(repo) -> None:
     board.refresh(repo.project)
-    stream.watched(repo.project)
+    board_stream.watched(repo.project)
 
 
 def _open(board_at, view: dict, part: str = "") -> tuple:

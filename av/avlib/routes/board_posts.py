@@ -10,7 +10,7 @@ is no board. act does the work and checks the bead and the task's state, a merge
 registration included.
 
 A step and a Reply hand act `refresher.changed`, the board's refresh after an agent's
-change (board/refresher.py).
+change (act/refresher.py).
 """
 
 from __future__ import annotations
@@ -20,7 +20,7 @@ from pathlib import Path
 from typing import Any
 
 from avlib import act, board, core, subjects
-from avlib.board import refresher
+from avlib.act import refresher
 from avlib.routes import board_repos
 
 

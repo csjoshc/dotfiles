@@ -387,7 +387,7 @@ def test_a_press_that_read_failed_before_the_retried_turn_took_up_sends_nothing(
     once, as the server's does, and no send is held: the message is sent once all the same."""
 
     def at_once(_project: Path) -> None:
-        """The board's `changed`, as board/refresher.changed is to an agent's change: back at once."""
+        """The board's `changed`, as act/refresher.changed is to an agent's change: back at once."""
 
     bead = tracker.bd.create("FLAKY the turn")
     fake = agents.fakes[bead] = FakeAgent(session=f"sess-{bead}", turns={"FLAKY": _fails_once()})

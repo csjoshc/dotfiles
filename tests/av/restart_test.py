@@ -407,7 +407,7 @@ class Tasks:
 @pytest.fixture()
 def tasks(tmp_path, monkeypatch):
     from avlib import acp, server
-    from avlib.board import refresher
+    from avlib.act import refresher
 
     monkeypatch.setattr(acp, "_HOST", True)
     monkeypatch.setattr(server, "_RETIRED", threading.Event())

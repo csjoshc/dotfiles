@@ -16,8 +16,9 @@ from types import SimpleNamespace
 
 import pytest
 from avlib import acp, act, board, views
-from avlib.board import joined, refresher, stream
-from avlib.routes import shell
+from avlib.act import refresher
+from avlib.board import joined
+from avlib.routes import board_stream, shell
 from board_waits import armed
 from browser_support import drag, wait_for
 from fake_acp import FakeAgent
@@ -32,8 +33,8 @@ class Gap(AssertionError):
 def _served(monkeypatch):
     """What `server.serve` wires and the listeners these tests run under leave out: the look listener
     that publishes a refresh, and the one listener of every agent's activity entries."""
-    monkeypatch.setattr(act.hooks, "LOOKED", [*act.hooks.LOOKED, stream.looked])
-    acp.listen(stream.activity)
+    monkeypatch.setattr(act.hooks, "LOOKED", [*act.hooks.LOOKED, board_stream.looked])
+    acp.listen(board_stream.activity)
     yield
     acp.listen(None)
 

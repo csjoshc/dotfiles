@@ -1,5 +1,5 @@
 """The board page's live events: `view_changes.changes` between two sets of views, and
-`board/stream.py` — the views the server last published per repo, the look listener,
+`routes/board_stream.py` — the views the server last published per repo, the look listener,
 the snapshot.txt watch's collect and the one listener of agent activity — with `deliver.publish`
 taking the board's event names and `Page._sse` sending `snapshot` first. The `changes` test is
 pure; the rest drive the seeded board (tests/av/board_seed.py) and end their agents themselves.
@@ -19,8 +19,7 @@ import pytest
 from avlib import acp, act, board, core, deliver, registry, view_changes, views
 
 # link-ok: the module under test — this file is its unit
-from avlib.board import stream
-from avlib.routes import board_api
+from avlib.routes import board_stream
 from board_seed import build
 from server_support import own_host
 
@@ -30,7 +29,7 @@ def _end_agents():
     yield
     acp.end_all(0.5)
     acp.listen(None)
-    stream._LAST.clear()
+    board_stream._LAST.clear()
     deliver.SUBSCRIBERS.clear()
 
 
@@ -108,7 +107,7 @@ def _settled(seed) -> None:
         told: list[dict] = []
         board.live.refresh(repo.project, now=repo.tracker.bd.now, seen=told.append)
         assert len(told) == 1
-        stream.looked(repo.project, told[0], _unchanged)
+        board_stream.looked(repo.project, told[0], _unchanged)
 
 
 def _events(q: queue.Queue) -> list[tuple]:
@@ -124,7 +123,7 @@ def _events(q: queue.Queue) -> list[tuple]:
 def test_an_agent_change_publishes_one_agent_event(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
     seed = build(tmp_path, monkeypatch)
     _looks(seed, monkeypatch)
-    monkeypatch.setattr(act.hooks, "LOOKED", [stream.looked])
+    monkeypatch.setattr(act.hooks, "LOOKED", [board_stream.looked])
     signed = _board_page()
     _settled(seed)
     q = deliver.subscribe(signed)
@@ -151,7 +150,7 @@ def test_a_watcher_refresh_reaches_the_board(tmp_path: Path, monkeypatch: pytest
     north = seed.repos[0]
     bead = north.tracker.bd.create("Filed by another process")
     board.refresh(north.project)  # as a watcher process leaves it: the page and snapshot rewritten
-    stream.watched(north.project)  # the server's watch saw snapshot.txt move
+    board_stream.watched(north.project)  # the server's watch saw snapshot.txt move
 
     [(event, payload)] = _events(q)
     assert event == "task"
@@ -170,7 +169,7 @@ def test_nobody_watching_costs_no_collect(tmp_path: Path, monkeypatch: pytest.Mo
 
     monkeypatch.setattr(board, "collect", collect)
 
-    stream.watched(seed.repos[0].project)
+    board_stream.watched(seed.repos[0].project)
 
     assert calls == []
 
@@ -192,14 +191,14 @@ def test_the_event_stream_starts_with_a_snapshot(
     assert {repo["key"] for repo in snap["repos"]} == {repo.key for repo in seed.repos}
     assert snap["tasks"] and all("uid" in view for view in snap["tasks"])
     # The board's rules come with it too: a page whose board.json failed still draws by them.
-    assert snap["rules"] == board_api.rules()
+    assert snap["rules"] == views.rules()
 
 
 def test_agent_activity_reaches_the_board(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
     seed = build(tmp_path, monkeypatch)
     signed = _board_page()
     q = deliver.subscribe(signed)
-    acp.listen(stream.activity)
+    acp.listen(board_stream.activity)
 
     bead = seed.task("working")
     agent = seed.agents[bead]
@@ -226,7 +225,7 @@ def test_a_reviewers_activity_reaches_its_tasks_card(tmp_path: Path, monkeypatch
     signed = _board_page()
     project, bead = seed.repos[1].project, seed.task("in_review")
     # The uid of the task's card, as the board's own snapshot names it.
-    [card] = [view["uid"] for view in stream.snapshot()["tasks"] if view["id"] == bead]
+    [card] = [view["uid"] for view in board_stream.snapshot()["tasks"] if view["id"] == bead]
     ran = act.press.call
 
     def git(cwd: Path, argv: list[str], timeout: float) -> tuple[int, str]:
@@ -241,7 +240,7 @@ def test_a_reviewers_activity_reaches_its_tasks_card(tmp_path: Path, monkeypatch
 
     monkeypatch.setattr(act.press, "call", git)
     q = deliver.subscribe(signed)
-    acp.listen(stream.activity)
+    acp.listen(board_stream.activity)
     told: list[tuple] = []
 
     def fixing() -> bool:
@@ -284,8 +283,8 @@ def test_one_failing_repo_does_not_stop_the_others(
     monkeypatch.setattr(board, "collect", collect)
     bead = south.tracker.bd.create("Filed while the other tracker was down")
 
-    stream.watched(north.project)
-    stream.watched(south.project)
+    board_stream.watched(north.project)
+    board_stream.watched(south.project)
 
     # The new bead's short collides with north's same-id card, which is told again too.
     [(event, payload)] = [e for e in _events(q) if e[1]["task"]["uid"].endswith(f"/{bead}")]
@@ -311,7 +310,7 @@ def test_a_findings_change_publishes_one_repo_event(tmp_path: Path, monkeypatch:
         return got
 
     monkeypatch.setattr(board, "collect", collect)
-    stream.watched(north.project)
+    board_stream.watched(north.project)
 
     [(event, payload)] = _events(q)
     assert event == "repo"
@@ -319,7 +318,7 @@ def test_a_findings_change_publishes_one_repo_event(tmp_path: Path, monkeypatch:
     assert [f["rule"] for f in payload["repo"]["findings"]] == ["old-closed"]
 
     # The same finding on the next look publishes nothing again.
-    stream.watched(north.project)
+    board_stream.watched(north.project)
     assert _events(q) == []
 
 

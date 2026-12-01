@@ -3,7 +3,7 @@ avlib.tracker), what a call said, cut for the page (`ask`), the task and the run
 (`beads`, `task`, `offered`, `run_of`, `bring_back`), the refresh that follows a call (`show`), and
 what a press is and answers (`Press`, `Answer`, `Refused`). The other act modules start a process only
 through here, as `press.call(...)` or through `ask`, so a test that replaces `call` on this module and
-`tracker.run` replaces every process a press starts. Of the act modules it imports none.
+`tracker.run` replaces every process a press starts. Of the act modules it imports refresher alone.
 """
 
 from __future__ import annotations
@@ -15,7 +15,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from avlib import board, core, pulls, runs, tracker
-from avlib.board import refresher
+from avlib.act import refresher
 
 TIMEOUT = tracker.TIMEOUT  # seconds bd is given, and git to compare two commits it holds
 FETCH_TIMEOUT = 30  # seconds a fetch is given: push_gate.py's, for the same network call

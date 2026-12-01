@@ -10,8 +10,8 @@ import threading
 
 import pytest
 from avlib import board, core, views
-from avlib.board import joined, stream
-from avlib.routes import board_api, shell
+from avlib.board import joined
+from avlib.routes import board_api, board_stream, shell
 from board_waits import settled
 from browser_support import AGENT_BROWSER, wait_for
 
@@ -104,7 +104,7 @@ def _drawer(page, view):
 
 def _refresh(repo):
     board.refresh(repo.project)
-    stream.watched(repo.project)
+    board_stream.watched(repo.project)
 
 
 def _tabs(page):
