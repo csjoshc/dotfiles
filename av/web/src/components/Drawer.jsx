@@ -120,7 +120,7 @@ export function Drawer({ state, dispatch, tasks, now }) {
 
   // The aside is drawn once the board has answered — its task, or the notice it is not on the
   // board. Before that the draw is nothing and there is nothing to focus.
-  const drawn = Boolean(task) || state.repos.length > 0;
+  const on = Boolean(task) || state.repos.length > 0;
 
   // Focus enters the drawer when it opens and returns to what opened it when it closes. The opener
   // is kept while focus stays outside the drawer, so the last place clicked is where focus lands.
@@ -131,7 +131,7 @@ export function Drawer({ state, dispatch, tasks, now }) {
       opener.current = document.activeElement === document.body ? null : document.activeElement;
     }
     box.current.focus();
-  }, [uid, drawn]);
+  }, [uid, on]);
   useEffect(() => {
     if (!box.current?.contains(document.activeElement)) {
       opener.current = document.activeElement === document.body ? null : document.activeElement;
