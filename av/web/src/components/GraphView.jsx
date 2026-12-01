@@ -7,13 +7,13 @@
 // filter hides dims nothing. `graph.layout` from state/graph.js says each task's layer and row,
 // and `graph.wide` the roomy columns.
 // The done tasks stay out until "Show done" is pressed (the store's `graphDone`); a task that needs
-// some says how many on its node. A roomy graph draws at full size, so every word reads, and opens
-// scrolled to its first column; one that shows whole at AUTO_SCALE or more is drawn that much
-// smaller instead. "Fit to view" (the store's `graphFit`) draws it as small as it takes, down to
+// some says how many on its node. A roomy graph draws at full size, so every word reads, its
+// columns top-aligned and the view at its top; one that shows whole at AUTO_SCALE or more is drawn
+// that much smaller instead. "Fit to view" (the store's `graphFit`) draws it as small as it takes, down to
 // MIN_SCALE.
 import { useEffect, useRef, useState } from "react";
 import { layout, ROOMY, wide, withoutDone } from "../state/graph.js";
-import { shortId } from "../state/names.js";
+import { brief, shortId } from "../state/names.js";
 import { openDrawer, select, setGraphDone, setGraphFit } from "../state/store.js";
 import "./GraphView.css";
 
@@ -92,8 +92,9 @@ function places(placed, width, height, fit) {
 }
 
 /**
- * Rightward: the linked tasks in columns, a column's nodes centred on the tallest, and under them
- * the unlinked tasks in rows as wide as the window holds, under a heading. The whole is centred
+ * Rightward: the linked tasks in columns, a column's nodes centred on the tallest while the whole
+ * fits the view's height and top-aligned when it does not (centred, a short first column would
+ * open mid-canvas with the taller ones cut off above it), and under them the unlinked tasks in rows as wide as the window holds, under a heading. The whole is centred
  * in the view when it is smaller, and starts at the padding when it is larger, so a scroll reaches
  * every node.
  */
@@ -121,10 +122,11 @@ function roomy(placed, width, height) {
   };
   const left = (canvas.width - whole.w) / 2;
   const top = (canvas.height - whole.h) / 2;
+  const centred = PAD * 2 + whole.h <= height;
   const at = new Map();
   columns.forEach((list, column) => {
     const x = left + (whole.w - linked.w) / 2 + column * pitch;
-    const y0 = top + (linked.h - (list.length * (NODE_H + NODE_GAP) - NODE_GAP)) / 2;
+    const y0 = top + (centred ? (linked.h - (list.length * (NODE_H + NODE_GAP) - NODE_GAP)) / 2 : 0);
     list.forEach((node, row) => at.set(node.task.uid, { x, y: y0 + row * (NODE_H + NODE_GAP), w: NODE_W }));
   });
   const gx = left + (whole.w - grid.w) / 2;
@@ -178,15 +180,15 @@ export function GraphView({ state, dispatch, tasks: all }) {
   const placed = layout(tasks);
   const fit = state.graphFit;
   const { at, canvas, vertical, head, ordered, scale } = places(placed, size.width, size.height, fit);
-  // On entry, and when the switches change what draws, the view scrolls to the first node Tab
-  // reaches — the top of the first column — at its top left.
+  // On entry, and when the switches change what draws, the view scrolls to its top and across to
+  // the first node Tab reaches: the top of the first column.
   const first = useRef(null);
   first.current = ordered.length ? at.get(ordered[0].task.uid) : null;
   const drawn = size.width > 0;
   useEffect(() => {
     const where = first.current;
     if (!drawn || !where || vertical) return;
-    box.current?.scrollTo((where.x - PAD) * scale, (where.y - PAD) * scale);
+    box.current?.scrollTo((where.x - PAD) * scale, 0);
     // Not on every draw: a live update or a resize leaves the scroll where the owner put it.
   }, [drawn, state.graphDone, fit]);
   // The spotlight is the drawer's task while it shows: a selection the filter hides, or one whose
@@ -218,10 +220,13 @@ export function GraphView({ state, dispatch, tasks: all }) {
     }
   }
   const ids = new Map(tasks.map((task) => [task.uid, task.id]));
+  const labels = new Map(tasks.map((task) => [task.uid, task.label]));
   const tell = (uid) => {
     const on = waits.get(uid).map((need) => ids.get(need));
     const by = waiters.get(uid).map((who) => ids.get(who));
     const parts = [];
+    const label = labels.get(uid);
+    if (brief(label) !== label) parts.push(label); // the node's state line is cut to brief()'s
     if (on.length) parts.push(`waits on ${on.join(", ")}`);
     if (by.length) parts.push(`${by.join(", ")} ${by.length > 1 ? "wait" : "waits"} on it`);
     const hidden = folded.get(uid);
@@ -328,7 +333,7 @@ export function GraphView({ state, dispatch, tasks: all }) {
                     )}
                   </span>
                   <span className="graph-title">{node.task.title}</span>
-                  <span className="graph-state">{node.task.label}</span>
+                  <span className="graph-state">{brief(node.task.label)}</span>
                   {said && (
                     <span id={`waits-${node.task.short}`} className="graph-waits" hidden>
                       {said}

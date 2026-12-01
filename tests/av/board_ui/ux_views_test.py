@@ -2,8 +2,8 @@
 title cut to one line with the whole on hover, ids without the repo's prefix while one repo is
 shown, rows by workflow, and a waiting row naming its first blocker and a count; the Graph leaves
 the done tasks out until "Show done", folds them into a count on the task that needs them, opens a
-graph too big for the window at full size scrolled to its first column, fitted only when asked, and
-one that nearly fits fitted."""
+graph too big for the window at full size with its columns top-aligned and the view at its top,
+fitted only when asked, and one that nearly fits fitted."""
 
 import json
 
@@ -82,6 +82,36 @@ def test_a_waiting_row_names_its_first_blocker_and_counts_the_rest(board_at):
     assert _cell(page, task["short"], 1)["title"] == label
 
 
+def test_one_repo_drops_the_repo_column_and_the_state_column_fits_its_widest_pill(board_at):
+    page, _seed = _list(board_at, repos=1)
+    # Tall enough that every row draws, the widest pill among them.
+    page("set", "viewport", "1280", "1600")
+    wait_for(lambda: _js(page, "document.querySelectorAll('.list-row').length") == len(_tasks()), "every row")
+    heads = _js(page, "[...document.querySelectorAll('#list-table th')].map((th) => th.innerText.trim())")
+    assert "Repo" not in heads, heads
+    assert _js(page, "document.querySelector('.list-row').children.length") == len(heads)
+    # Every pill shows whole, and the column is no wider than the widest of them and its padding.
+    fit = _js(
+        page,
+        "(() => { const marks = [...document.querySelectorAll('.list-mark')];"
+        " const cell = marks[0].parentElement, pad = parseFloat(getComputedStyle(cell).paddingLeft) * 2;"
+        " return { cut: marks.filter((m) => m.scrollWidth > m.clientWidth + 1).map((m) => m.innerText),"
+        " widest: Math.max(...marks.map((m) => m.getBoundingClientRect().width)) + pad,"
+        " column: document.querySelector('#list-table th').getBoundingClientRect().width }; })()",
+    )
+    assert not fit["cut"], fit
+    assert fit["widest"] - 1 <= fit["column"] <= fit["widest"] + 16, fit
+    # An epic's cell holds the epic's whole name as its tooltip.
+    epic = heads.index("Epic") + 1
+    cells = _js(
+        page,
+        f"[...document.querySelectorAll('.list-row td:nth-child({epic})')]"
+        ".map((td) => [td.innerText, td.getAttribute('title')])",
+    )
+    named = [cell for cell in cells if cell[0] != "—"]
+    assert named and all(text == title for text, title in named), cells
+
+
 def _graph(board_at, fragment="view=graph", **seed):
     page, seeded = board_at(fragment, **seed)
     page("set", "viewport", "1280", "800")
@@ -127,13 +157,12 @@ def _scale(page) -> float:
     return _js(page, "new DOMMatrix(getComputedStyle(document.querySelector('.graph-plane')).transform).a")
 
 
-def test_a_graph_too_big_for_the_window_opens_at_full_size_at_its_first_column(board_at):
+def test_a_graph_too_big_for_the_window_opens_at_full_size_at_its_top(board_at):
     page, seed = board_at("view=board")
     page("set", "viewport", "1280", "800")
     wait_for(lambda: _js(page, "document.querySelectorAll('.card').length") > 0, "the cards")
     ready = next(view for view in _tasks() if view["id"] == seed.task("ready"))
-    # Fifteen tasks wait on the ready one: their column is far taller than the window, and the ready
-    # task's column, centred on it, starts out of a top-left view.
+    # Fifteen tasks wait on the ready one: their column is far taller than the window.
     for n in range(15):
         task = {**ready, "uid": f"{ready['repo']}/ux-{n}", "id": f"ux-{n}", "short": f"ux-{n}", "title": f"Waiter {n}",
                 "state": "waiting", "label": "Waiting", "needs": [ready["uid"]], "dependents": [], "layer": 1}
@@ -141,13 +170,23 @@ def test_a_graph_too_big_for_the_window_opens_at_full_size_at_its_first_column(b
     _dispatch(page, {"type": "setView", "view": "graph"})
     wait_for(lambda: _in_page(page, "node-ux-14"), "the graph")
     view = "document.querySelector('.graph-view')"
-    wait_for(lambda: _js(page, f"{view}.scrollTop") > 0, "the view scrolled to the first column")
     # Full size: every word reads, and the view scrolls to the rest.
     assert _scale(page) == 1
     assert _js(page, f"{view}.scrollHeight > {view}.clientHeight + 1")
-    # The first column's top node stands at the view's top, wholly in it (a graph narrower than the
-    # view stays centred across it).
-    frame, node = _rect(page, ".graph-view"), _rect(page, f"#node-{ready['short']}")
+    # The columns are top-aligned, not centred on the tallest, so the view opens at its top with
+    # the first column's top node wholly in it (a graph narrower than the view stays centred across).
+    assert _js(page, f"{view}.scrollTop") == 0
+    # Each linked column (the nodes over the unlinked tasks' heading, by their left) starts at one top.
+    tops = _js(
+        page,
+        "(() => { const head = document.getElementById('graph-loose-head')?.getBoundingClientRect().top ?? Infinity;"
+        " const tops = {}; for (const el of document.querySelectorAll('.graph-node')) {"
+        " const b = el.getBoundingClientRect(); if (b.top >= head) continue;"
+        " tops[Math.round(b.left)] = Math.min(tops[Math.round(b.left)] ?? Infinity, b.top); }"
+        " return Object.values(tops); })()",
+    )
+    assert len(tops) > 1 and len(set(tops)) == 1, tops
+    frame, node = _rect(page, ".graph-view"), _rect(page, ".graph-node")
     assert frame["top"] <= node["top"] < frame["top"] + 60 and node["bottom"] <= frame["bottom"], (frame, node)
     assert frame["left"] <= node["left"] and node["right"] <= frame["right"], (frame, node)
     assert _js(page, "document.getElementById('graph-fit').checked") is False

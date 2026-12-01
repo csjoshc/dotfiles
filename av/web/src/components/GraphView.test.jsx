@@ -27,6 +27,9 @@ describe("GraphView", () => {
     expect([...container.querySelectorAll(".graph-node")].map((node) => node.id)).toEqual(["node-2-1"]);
     expect(container.querySelector("#node-2-1 .graph-folded").textContent).toBe("+1 done");
     expect(container.querySelector("#node-2-1 .graph-id").textContent).toBe("2.1");
+    // The state line is brief; the description keeps the whole label.
+    expect(container.querySelector("#node-2-1 .graph-state").textContent).toBe("Waiting on 3 +2");
+    expect(container.querySelector("#node-2-1 .graph-waits").textContent).toContain("Waiting on 3, 4, 5");
     await userEvent.setup().click(getByLabelText("Show done (1)"));
     expect(dispatch).toHaveBeenCalledWith(setGraphDone(true));
   });
