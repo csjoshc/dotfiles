@@ -15,3 +15,9 @@ codex-primary-runtime/
 
 # Local scratch
 .trash/
+
+# A machine's old pinned clone, kept out of discovery by .skillignore too.
+.vendor/
+
+# Output of a hand-run skillshare sync.
+sync.log

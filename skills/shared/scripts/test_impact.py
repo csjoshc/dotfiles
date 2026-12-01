@@ -315,6 +315,24 @@ def test_outside_a_run_a_copy_holds_the_files_as_they_are_on_disk(repo, tmp_path
         impact.main(["copy"])
 
 
+def test_an_untracked_nested_checkout_is_no_file_of_the_checkout(repo, tmp_path, capsys):
+    # git lists a nested repo as one directory entry. Reading it as a file raised IsADirectoryError in
+    # `blobs` (so `stale` and `run` died) and copy2 failed in `copy`.
+    nested = repo / "vendor/dep"
+    nested.mkdir(parents=True)
+    (nested / "lib.sh").write_text("echo dep\n")
+    subprocess.run(["git", "init", "-q", "--template=", "-b", "main", str(nested)], check=True)
+    git(nested, "add", "-A")
+    git(nested, "commit", "-q", "-m", "dep")
+
+    assert "vendor/dep" not in {name.rstrip("/") for name in impact.listed(repo)}
+    assert not any(name.startswith("vendor/dep") for name in impact.blobs(repo))
+    assert impact.main(["stale"]) == 0
+    capsys.readouterr()
+    assert impact.main(["copy", str(tmp_path / "copy")]) == 0
+    assert not (tmp_path / "copy/vendor").exists()
+
+
 def test_prove_fails_a_unit_that_needs_a_file_its_run_was_not_seen_to_read(seeded, capsys):
     # The committed text, never the file: no access time moves, so the record does not list src/greet.sh.
     (seeded / "checks/blind.check").write_text("git show HEAD:src/greet.sh | grep -q hello\n")
