@@ -128,6 +128,13 @@ def test_a_block_whose_lines_hold_its_draft_is_placed_as_saved(run_node):
             ["a\nc\n", {"lines": "2", "was": "b", "draft": "b"}, before],
             # A draft that stands anywhere but the first line does not save.
             ["a\nb\nz\n", {"lines": "2", "was": "b", "draft": "z"}, before],
+            # A draft that drops the block's last lines landed: it stood at its first line in the
+            # text the page held too, but the block's old text no longer stands.
+            [
+                "intro\n\na\n\nend\n",
+                {"lines": "3-4", "was": "a\nb", "draft": "a"},
+                "intro\n\na\nb\n\nend\n",
+            ],
         ],
     )
     assert placed == [
@@ -137,6 +144,7 @@ def test_a_block_whose_lines_hold_its_draft_is_placed_as_saved(run_node):
         {"placed": "at", "lines": "2"},
         {"placed": "gone", "lines": "2"},
         {"placed": "at", "lines": "2"},
+        {"placed": "saved", "lines": None},
     ]
 
 
@@ -150,9 +158,24 @@ def test_a_draft_that_stood_at_its_lines_before_the_change_is_not_saved_by_it(ru
             ["Intro edited\n\nb\nx\n", {"lines": "3", "was": "b", "draft": "b\nx"}, before],
             # The same draft does land when the change is its own.
             ["intro\n\nb\nx\nx\n", {"lines": "3", "was": "b", "draft": "b\nx"}, "intro\n\nb\ny\n"],
+            # A shortened draft stood there too: a change to the line it drops is someone
+            # else's edit, not that save landing, so the block is stale, not saved.
+            [
+                "intro\n\na\nc\n\nend\n",
+                {"lines": "3-4", "was": "a\nb", "draft": "a"},
+                "intro\n\na\nb\n\nend\n",
+            ],
+            # A box whose old text is gone, with a one-line draft that already stood at its line:
+            # a change elsewhere neither saves it nor drops the draft.
+            ["Intro edited\n\nq\n", {"lines": "3", "was": "b", "draft": "q"}, "intro\n\nq\n"],
+            # The same for an insert point whose draft already stood at its line.
+            ["Intro edited\n\nq\n", {"lines": "3", "was": "", "draft": "q"}, "intro\n\nq\n"],
         ],
     )
     assert placed == [
         {"placed": "at", "lines": "3"},
         {"placed": "saved", "lines": None},
+        {"placed": "stale", "lines": "3-4"},
+        {"placed": "stale", "lines": "3"},
+        {"placed": "at", "lines": "3"},
     ]
