@@ -9,7 +9,8 @@
   background: none;
   color: var(--fg-soft);
   font: inherit;
-  font-size: calc(var(--type-small) * var(--quiet-scale, 1));
+  /* Quieter by weight in light; never under --type-small, which follows the board's text size. */
+  font-size: max(var(--type-small), calc(var(--type-small) * var(--quiet-scale, 1)));
   font-weight: var(--quiet-weight);
   line-height: var(--line-tight);
   white-space: nowrap;
@@ -53,6 +54,11 @@
   background: var(--orange);
   color: var(--bg);
   font-weight: 700;
+}
+/* A tip says, it takes no press: a click where it stands reaches the field under it, as the filter
+   bar under the header's tools. */
+.tool-tip-place {
+  pointer-events: none;
 }
 .tool-tip {
   box-sizing: border-box;

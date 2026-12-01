@@ -226,9 +226,10 @@ def _in_feed(page, drawer: str, kind: str, text: str) -> None:
 
 
 def _waits_on(label: str, needed: dict) -> bool:
-    """Whether a label says the task waits on `needed`, named by its short id: a blocker of the task's
-    own repo drops the repo's prefix."""
-    return label == f"Waiting on {needed['id'].removeprefix(needed['repo'] + '-')}"
+    """Whether a label says the task waits on `needed`: its short id when not all digits, else its
+    whole id (so "north-2" is never read "2")."""
+    short = needed["id"].removeprefix(needed["repo"] + "-")
+    return label == f"Waiting on {needed['id'] if short.isdigit() else short}"
 
 
 def _toasts(page) -> list[str]:

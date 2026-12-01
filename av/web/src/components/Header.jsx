@@ -1,7 +1,12 @@
-// The board's header: one toolbar. The view and grouping switches first — each pressed state in
-// the address — then the tools, each a Tool, then the text size and New task. The row wraps rather
-// than squeezes; under a phone's width the labels move into the tools' tooltips.
+// The board's tools in the shell's one header (pages.py): the view and grouping switches — each
+// pressed state in the address — then the tools, each a Tool, and New task, in the header's page
+// zone; the text size in the header's cluster, beside the shell's theme, help and panel toggle. On a
+// desktop the zone is one row: the secondary tools fold into a "More" popover before New task would
+// wrap. Under a phone's width the row wraps and the labels move into the tools' tooltips.
+import { Popover } from "@base-ui/react/popover";
 import { Tooltip } from "@base-ui/react/tooltip";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import { saveGroup } from "../grouping.js";
 import { openDialog, setGroup, setView, setZoom } from "../state/store.js";
 import { ZOOM_MAX, ZOOM_MIN, zoomStep } from "../zoom.js";
@@ -23,10 +28,8 @@ const DRAWINGS = {
   none: "M2.5 4h11v8h-11z",
   // Two stacked blocks: the tasks under their epics.
   epic: "M2.5 3h11v4.4h-11zM2.5 8.6h11v4.4h-11z",
-  // A circle half filled: light and dark.
-  theme: "M8 2.5a5.5 5.5 0 1 0 0 11 5.5 5.5 0 0 0 0-11zM8 2.5v11",
-  // A keyboard.
-  keys: "M1.5 4.5h13v7h-13zM4 7h1M7.5 7h1M11 7h1M5 9.5h6",
+  // Three dots: more tools.
+  more: "M3.5 8h.01M8 8h.01M12.5 8h.01",
   // A magnifier, its minus making the text smaller.
   "zoom-out": "M7 3.2a3.8 3.8 0 1 0 0 7.6 3.8 3.8 0 0 0 0-7.6zM9.8 9.8l3 3M5.6 7h2.8",
   // A back arrow around a dot: the text's own size again.
@@ -42,15 +45,16 @@ const DRAWINGS = {
  * but with `aria-pressed`, which a switch carries and a tool does not. `Tool` takes no extra
  * attributes, so the switch is its own button.
  */
-function Switch({ id, icon, label, tip, pressed, onPress }) {
+function Switch({ id, icon, label, tip, pressed, onPress, disabled = false }) {
   return (
     <Tooltip.Root>
       <Tooltip.Trigger
         id={id}
         className="tool"
         aria-pressed={pressed}
+        aria-disabled={disabled || undefined}
         aria-description={tip}
-        onClick={onPress}
+        onClick={disabled ? undefined : onPress}
       >
         <svg className="tool-icon" viewBox="0 0 16 16" aria-hidden="true">
           <path d={icon} />
@@ -58,7 +62,7 @@ function Switch({ id, icon, label, tip, pressed, onPress }) {
         <span>{label}</span>
       </Tooltip.Trigger>
       <Tooltip.Portal>
-        <Tooltip.Positioner sideOffset={6}>
+        <Tooltip.Positioner className="tool-tip-place" sideOffset={6}>
           <Tooltip.Popup className="tool-tip">{tip}</Tooltip.Popup>
         </Tooltip.Positioner>
       </Tooltip.Portal>
@@ -76,16 +80,85 @@ const GROUPS = [
   ["epic", "By epic", "Group the tasks under their epic"],
 ];
 
-// A press of the shell's own theme switch: the shell holds the choice, and a copy of it here would be
-// written back over by the shell's next draw of the theme (a change of the system's, say).
-function pressTheme() {
-  document.getElementById("av-theme").click();
+// Why the grouping switches take no press in the graph: its layout has no columns to group.
+const NO_GROUPS = "The graph is not grouped: grouping applies to the board and list views";
+
+// Where the shell keeps the board's tools: its header's page zone and its cluster's text-size place.
+// Absent where the board is drawn without the shell (its unit tests): the tools stand in the board.
+const ZONE = "av-tools";
+const TEXT = "av-text";
+const into = (children, id) => {
+  const place = document.getElementById(id);
+  return place ? createPortal(children, place) : children;
+};
+
+/**
+ * How far the zone's row is folded to keep to one row: 0, every tool with its label; 1, the secondary
+ * tools behind "More"; 2, the labels of the switches and tools into their tooltips too, New task's
+ * kept. The width the row needed at each step is kept, and the step is undone once the zone has it.
+ */
+const MOST_FOLDED = 2;
+function useFolded(row) {
+  const [folded, setFolded] = useState(0);
+  const needed = useRef([]);
+  useLayoutEffect(() => {
+    const zone = row.current;
+    if (!zone) return undefined;
+    // In rem, the unit of every size of the row: a width kept at one text size holds at another.
+    const rem = () => Number.parseFloat(getComputedStyle(document.documentElement).fontSize);
+    const fit = () => {
+      // A row that wraps (under a desktop's width, Header.css) folds nothing.
+      if (getComputedStyle(zone).flexWrap === "wrap") {
+        if (folded) setFolded(0);
+        return;
+      }
+      if (folded < MOST_FOLDED && zone.scrollWidth > zone.clientWidth + 1) {
+        needed.current[folded] = zone.scrollWidth / rem();
+        setFolded(folded + 1);
+      } else if (folded > 0 && zone.clientWidth / rem() >= needed.current[folded - 1]) setFolded(folded - 1);
+    };
+    fit();
+    // The zone, and New task, whose size follows the text's: a new text size leaves the zone as wide.
+    const watched = new ResizeObserver(fit);
+    watched.observe(zone);
+    if (zone.lastElementChild) watched.observe(zone.lastElementChild);
+    return () => watched.disconnect();
+  });
+  return folded;
+}
+
+// The shell's help button is the board's Keys: the root says the board has help of its own, and the
+// press opens the board's help overlay in place of the shell's.
+function useHelp(dispatch) {
+  useEffect(() => {
+    const root = document.documentElement;
+    root.dataset.avHelp = "board";
+    const asked = (event) => {
+      event.preventDefault();
+      dispatch(openDialog("help"));
+    };
+    document.addEventListener("av:help", asked);
+    return () => {
+      document.removeEventListener("av:help", asked);
+      delete root.dataset.avHelp;
+    };
+  }, [dispatch]);
 }
 
 export function Header({ state, dispatch }) {
   const nowhere = state.repos.length === 0;
-  return (
-    <header id="app-header">
+  const row = useRef(null);
+  const folded = useFolded(row);
+  useHelp(dispatch);
+  const graph = state.view === "graph";
+  const secondary = (
+    <>
+      <AlertsTool state={state} dispatch={dispatch} />
+      <AttentionTool state={state} dispatch={dispatch} />
+    </>
+  );
+  const zone = (
+    <div id="app-header" ref={row} data-folded={folded || undefined}>
       <div className="seg" role="group" aria-label="View">
         {VIEWS.map(([view, label, tip]) => (
           <Switch
@@ -108,6 +181,8 @@ export function Header({ state, dispatch }) {
             label={label}
             tip={tip}
             pressed={state.group === group}
+            disabled={graph}
+            tip={graph ? NO_GROUPS : tip}
             onPress={() => {
               dispatch(setGroup(group));
               saveGroup(group);
@@ -118,24 +193,24 @@ export function Header({ state, dispatch }) {
       <span className="spacer" />
       <div className="seg" role="group" aria-label="Board tools">
         <NeedsYouTool state={state} dispatch={dispatch} />
-        <AlertsTool state={state} dispatch={dispatch} />
-        <AttentionTool state={state} dispatch={dispatch} />
-        <Tool
-          id="header-theme"
-          icon={DRAWINGS.theme}
-          label="Theme"
-          tip="Switch the board between light and dark"
-          onPress={pressTheme}
-        />
-        <Tool
-          id="header-help"
-          icon={DRAWINGS.keys}
-          label="Keys"
-          tip="The board's keyboard shortcuts"
-          onPress={() => dispatch(openDialog("help"))}
-        />
+        {folded ? <More>{secondary}</More> : secondary}
       </div>
-      <div className="seg" role="group" aria-label="Text size">
+      <Tool
+        id="header-new-task"
+        icon={DRAWINGS.plus}
+        label="New task"
+        tip={
+          nowhere
+            ? "No repo is on the board, so a new task has nowhere to go"
+            : "Open the dialog for a new task"
+        }
+        disabled={nowhere}
+        onPress={() => dispatch(openDialog("new-task"))}
+      />
+    </div>
+  );
+  const size = (
+    <div className="seg" role="group" aria-label="Text size">
         <Tool
           id="zoom-out"
           icon={DRAWINGS["zoom-out"]}
@@ -159,19 +234,31 @@ export function Header({ state, dispatch }) {
           disabled={state.zoom >= ZOOM_MAX}
           onPress={() => dispatch(setZoom(zoomStep(state.zoom, 1)))}
         />
-      </div>
-      <Tool
-        id="header-new-task"
-        icon={DRAWINGS.plus}
-        label="New task"
-        tip={
-          nowhere
-            ? "No repo is on the board, so a new task has nowhere to go"
-            : "Open the dialog for a new task"
-        }
-        disabled={nowhere}
-        onPress={() => dispatch(openDialog("new-task"))}
-      />
-    </header>
+    </div>
+  );
+  return (
+    <>
+      {into(zone, ZONE)}
+      {into(size, TEXT)}
+    </>
+  );
+}
+
+// The secondary tools, folded behind one button when the zone has no room for them on its row.
+function More({ children }) {
+  return (
+    <Popover.Root>
+      <Popover.Trigger id="header-more" className="tool" aria-label="More tools">
+        <svg className="tool-icon" viewBox="0 0 16 16" aria-hidden="true">
+          <path d={DRAWINGS.more} />
+        </svg>
+        <span>More</span>
+      </Popover.Trigger>
+      <Popover.Portal>
+        <Popover.Positioner sideOffset={6} align="end">
+          <Popover.Popup className="header-more">{children}</Popover.Popup>
+        </Popover.Positioner>
+      </Popover.Portal>
+    </Popover.Root>
   );
 }

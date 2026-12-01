@@ -11,9 +11,10 @@ SHELL = (Path(__file__).resolve().parents[2] / "av/client/shell.js").read_text()
 
 
 def test_the_shell_names_the_shared_events():
-    # What the shell sends a client: before a draw, after it, and when the Comment toggle changes.
+    # What the shell sends a client: before a draw, after it, when the Comment toggle changes, and when
+    # the header's help is pressed, for a page with help of its own.
     sent = set(re.findall(r'new CustomEvent\("(av:[\w-]+)"', SHELL))
-    assert sent == {"av:beforedoc", "av:doc", "av:picking", "av:thread", "av:thoughts"}
+    assert sent == {"av:beforedoc", "av:doc", "av:picking", "av:thread", "av:thoughts", "av:help"}
     # The shell consumes the edit toggle and watches doc events for layout changes.
     heard = re.findall(r'document\.addEventListener\("(av:[\w-]+)"', SHELL)
     assert set(heard) == {"av:edit", "av:doc"}

@@ -32,7 +32,28 @@
   font-size: calc(1em * var(--quiet-scale, 1));
 }
 
-/* The head: the task's id with Copy, its state chip, the title, and the close button. */
+/* The head: the task's id with Copy, its state chip, the title, and the close button. On a desktop's
+   width it stays at the top of the drawer while the parts under it scroll; it carries the drawer's
+   own ground and padding so nothing shows through it. */
+@media (min-width: 64rem) {
+  .drawer-head {
+    position: sticky;
+    top: 0;
+    z-index: 2;
+    margin: calc(-1 * var(--space-4)) calc(-1 * var(--space-4)) 0;
+    padding: var(--space-4) var(--space-4) var(--space-3);
+    border-bottom: 1px solid var(--line);
+    background: var(--bg);
+  }
+  /* What the focus or an address brings into view lands under the head, not behind it. */
+  .board-drawer {
+    scroll-padding-top: 9rem;
+    /* The browser anchors its scroll to the first part in view, which the sticky head no longer is:
+       a change of the type's size (the theme's) would then move the reading place. It stays put, as
+       it did while the head was the anchor. */
+    overflow-anchor: none;
+  }
+}
 .drawer-top {
   display: flex;
   align-items: center;
@@ -63,6 +84,21 @@
   color: var(--fg);
   font-size: var(--type-small);
   white-space: nowrap;
+}
+/* A draft pull request: a chip of its own beside the state's, which says why no Merge is offered. */
+.drawer-draft {
+  flex: none;
+  margin-left: var(--space-1);
+  padding: 0 var(--space-2);
+  border: 1px dashed var(--line-strong);
+  border-radius: var(--radius-pill);
+  color: var(--fg);
+  font-size: var(--type-small);
+  white-space: nowrap;
+  cursor: help;
+}
+.drawer-top .drawer-draft {
+  margin-left: 0;
 }
 .drawer-chip[data-state="ready"] { --st: var(--st-ready); }
 .drawer-chip[data-state="starting"] { --st: var(--st-starting); }
@@ -165,6 +201,24 @@
   min-width: 0;
   color: var(--fg);
   overflow-wrap: anywhere;
+}
+
+/* The plumbing under More: closed until asked for, then the fields' own grid. */
+.drawer-more {
+  margin-top: var(--space-2);
+}
+.drawer-more > summary {
+  min-height: 1.5rem;
+  color: var(--fg-soft);
+  font-size: var(--type-small);
+  cursor: pointer;
+}
+.drawer-more > summary:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+.drawer-more > .drawer-fields {
+  margin-top: var(--space-1);
 }
 
 /* A path on one line: its start gives way to an ellipsis, its last names stay. Plain text that

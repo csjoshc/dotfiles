@@ -33,7 +33,7 @@ export function Tool({ id, icon, label, tip, count, disabled = false, onPress })
         {count != null && <span className="tool-count">{count}</span>}
       </Tooltip.Trigger>
       <Tooltip.Portal>
-        <Tooltip.Positioner sideOffset={6}>
+        <Tooltip.Positioner className="tool-tip-place" sideOffset={6}>
           <Tooltip.Popup className="tool-tip">{tip}</Tooltip.Popup>
         </Tooltip.Positioner>
       </Tooltip.Portal>

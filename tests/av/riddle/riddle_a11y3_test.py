@@ -30,7 +30,7 @@ LINES = """Object.fromEntries(["setup", "margin", "bar"].flatMap((part) => ["sta
 # Each place the window is scrolled through from now on.
 WATCH_SCROLL = '(() => { window.tops = []; addEventListener("scroll", () => window.tops.push(Math.round(scrollY))); return true; })()'
 SHOW_PASSAGE = '([...document.querySelectorAll("#rd-margin button")].find((button) => button.textContent === "Show passage").click(), true)'
-MOVING = """[...document.querySelectorAll("#rd-setup *, #rd-margin *, #rd-bar *, #rd-menu *, [role=dialog], [role=dialog] *, .rd-help-backdrop")]
+MOVING = """[...document.querySelectorAll("#av-bar *, #rd-margin *, #rd-bar *, #rd-menu *, dialog[open], dialog[open] *")]
   .filter((part) => { const style = getComputedStyle(part); return style.animationName !== "none" || style.transitionDuration.split(",").some((time) => parseFloat(time) > 0); })
   .map((part) => rq.what(part))"""
 # Whether two boxes share more than a pixel each way.
@@ -157,8 +157,8 @@ def test_show_passage_glides_to_its_words_and_jumps_when_less_motion_is_asked_fo
     assert riddle.js('matchMedia("(prefers-reduced-motion: reduce)").matches') is True
     assert there == rest and set(jumped) == {rest}  # one move, to the same place
     # Nothing of the riddle page moves on its own either, the open help included.
-    riddle.page("find", "role", "button", "click", "--name", "How to use this page", "--exact")
-    riddle.wait('!!document.querySelector("[role=dialog]")', "the help's dialog")
+    riddle.page("click", "#av-help")
+    riddle.wait('!!document.querySelector("dialog[open]")', "the help's dialog")
     assert riddle.js(MOVING) == []
 
 
