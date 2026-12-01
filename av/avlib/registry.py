@@ -6,13 +6,12 @@ a tty or an error naming the candidates plus `--agent`."""
 from __future__ import annotations
 
 import json
-import os
 import threading
 import time
 from pathlib import Path
 from typing import Any
 
-from avlib import core
+from avlib import atomic, core
 
 # One RMW cycle per call; ThreadingHTTPServer runs handlers concurrently, so each
 # mutator holds this for its whole load-modify-save or a session note can be lost.
@@ -35,9 +34,7 @@ def load() -> dict[str, Any]:
 
 
 def _write(path: Path, data: dict[str, Any]) -> None:
-    tmp = path.with_suffix(".tmp")
-    tmp.write_text(json.dumps(data, indent=1) + "\n")
-    os.replace(tmp, path)
+    atomic.write(path, json.dumps(data, indent=1) + "\n")
 
 
 def save(data: dict[str, Any]) -> None:

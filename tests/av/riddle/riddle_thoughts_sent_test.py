@@ -3,6 +3,7 @@
 import copy
 
 import pytest
+from avlib import kinds
 from avlib.riddle import anchor, drawing, thoughts
 from riddle_thoughts_support import (
     CACHE,
@@ -390,6 +391,17 @@ def test_a_turn_lists_at_most_fifty_calls():
     assert refusal(thoughts.filed, thoughts.empty(), turn) == "a turn lists at most 50 calls"
     # The cap is on what is sent: fifty of these the file carries, and the turn is still one call too many.
     assert refusal(thoughts.filed, filed, turn) == "a turn lists at most 50 calls"
+
+
+def test_a_text_and_a_turn_are_capped_where_av_caps_a_request(monkeypatch):
+    # A page files a call as one of av's requests, so riddle takes as much as av does: a change of
+    # av's caps is a change of riddle's.
+    monkeypatch.setattr(kinds, "TEXT_CAP", 5)
+    monkeypatch.setattr(kinds, "TURN_CAP", 2)
+    assert refusal(thoughts.filed, thoughts.empty(), [call("chat", "r1", "Hello!")]) == "a call's text holds at most 5 characters"
+    assert refusal(thoughts.say, thoughts.empty(), {"text": "Hello!"}, None) == "an answer's text holds at most 5 characters"
+    turn = [call("chat", f"r{number}", "Hi.") for number in range(1, 4)]
+    assert refusal(thoughts.filed, thoughts.empty(), turn) == "a turn lists at most 2 calls"
 
 
 # --- how long what is sent may be ----------------------------------------------------------------

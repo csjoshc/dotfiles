@@ -1,5 +1,9 @@
 """Token auth and signed page ids. Pure."""
 
+import hashlib
+import hmac
+import os
+
 import pytest
 from avlib import core
 
@@ -36,6 +40,44 @@ def test_bearer_check():
     assert not core.check_bearer("Bearer wrong")
     assert not core.check_bearer(None)
     assert not core.check_bearer("token abc")
+
+
+@pytest.mark.parametrize("held", ["", "\n", "abc123\n", "g" * 64 + "\n"])
+def test_a_token_file_that_holds_no_token_is_made_again(held):
+    """A crash between creating the file and writing it once left it empty for good, and the empty
+    key passed `Bearer ` and signed every page id with a key anyone can compute."""
+    path = core.state_dir() / "token"
+    path.write_text(held)
+    assert not core.check_bearer("Bearer ")
+    assert not core.check_bearer("Bearer " + held.strip())
+    tok = core.token()
+    assert len(tok) == 64 and path.read_text() == tok + "\n"
+    assert path.stat().st_mode & 0o777 == 0o600
+    assert core.check_bearer(f"Bearer {tok}")
+    empty = hmac.new(b"", b"abc123", hashlib.sha256).hexdigest()[:24]
+    assert core.verify(f"abc123.{empty}") is None
+
+
+def test_two_first_callers_agree_on_one_token(monkeypatch):
+    """The second to make the first token finds the name taken and reads the first one's."""
+    path = core.state_dir() / "token"
+    real = os.link
+
+    def raced(src, dst):
+        if not path.exists():
+            path.write_text("f" * 64 + "\n")  # the other caller's, made meanwhile
+        real(src, dst)
+
+    monkeypatch.setattr(os, "link", raced)
+    assert core.token() == "f" * 64
+    assert [p.name for p in core.state_dir().iterdir()] == ["token"]
+
+
+def test_an_empty_key_never_signs_or_admits(monkeypatch):
+    monkeypatch.setattr(core, "token", lambda: "")
+    with pytest.raises(RuntimeError):
+        core.sign("abc123")
+    assert not core.check_bearer("Bearer ")
 
 
 def test_signed_page_id_roundtrip():

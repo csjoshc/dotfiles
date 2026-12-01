@@ -120,8 +120,23 @@ def shape(exported: str, ready: str) -> dict:
 def _shared_prefix(ids: set[str]) -> str:
     """The project prefix every bead id starts with ("dotfiles-"), or nothing when they differ. The
     board shows ids without it; bd takes the short form too."""
-    heads = {i.partition("-")[0] + "-" if "-" in i else "" for i in ids}
+    heads = {_id_prefix(i) for i in ids}
     return heads.pop() if len(heads) == 1 else ""
+
+
+def _id_prefix(bead: str) -> str:
+    """An id's project prefix with its dash ("web-app-" of "web-app-a3f2"), or "" for none. bd
+    prefixes may hold a hyphen, the rest of an id never does, so it ends at the last '-'."""
+    head, dash, _ = bead.rpartition("-")
+    return head + dash
+
+
+def waiting_on(i: dict, needs: list[str]) -> str:
+    """What a task waiting on `needs` says: each blocker of its own repo by its short id, one of
+    another repo by its full id. The task's own prefix is the one dropped, not the tracker's shared
+    one, which a tracker holding two prefixes does not have."""
+    own = _id_prefix(i["id"])
+    return "Waiting on " + ", ".join(n.removeprefix(own) if _id_prefix(n) == own else n for n in needs)
 
 
 def layers(ids: set[str], edges: list[tuple[str, str, str]]) -> dict[str, int]:
@@ -221,7 +236,7 @@ def _builtin_label(i: dict, data: dict, name: str) -> str:
     agent = data["agents"].get(i["id"]) or {}
     if name == "waiting":
         if needs := data["blocked"].get(i["id"]):
-            return "Waiting on " + ", ".join(n.removeprefix(data["prefix"]) for n in needs)
+            return waiting_on(i, needs)
         until = (i.get("defer_until") or "")[:10]
         return f"Waiting, deferred until {until}" if until else "Waiting, deferred"
     if name == "held":
