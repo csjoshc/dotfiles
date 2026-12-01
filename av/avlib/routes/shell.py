@@ -19,7 +19,18 @@ from typing import Any
 
 from avlib import content, core, deliver, pages, passkey, registry, render, subjects
 from avlib.board import stream
-from avlib.routes import board_api, board_posts, board_repos, board_web, common, doc_edit, riddle, riddle_web
+from avlib.routes import (
+    board_api,
+    board_posts,
+    board_repos,
+    board_web,
+    common,
+    doc_edit,
+    riddle,
+    riddle_read,
+    riddle_sent,
+    riddle_web,
+)
 from avlib.routes.common import (
     MIME,
     _body,
@@ -80,7 +91,7 @@ def _doc(path: Path, signed: str, chat: bool) -> str:
     (riddle_web.entry), so it never ends the note's page: the page is made with no client, as with no
     build. Any other error of page making is av's own and leaves as itself: a page that said "not built"
     would hide it."""
-    noted = riddle._layout(path.read_bytes()) == "riddle"
+    noted = riddle_sent.layout(path.read_bytes()) == "riddle"
     client = riddle_web.entry() if noted else None
     return pages.doc_page(path.name, render.render_markdown(path), signed, chat, theme(), riddle=noted, client=client)
 
@@ -233,7 +244,7 @@ class Page(_Handler):
 
     def _doc(self, path: Path, signed: str, chat: bool, rest: str) -> None:
         """Serve the note at a directory URL so its relative drawing addresses work."""
-        if riddle._layout(path.read_bytes()) != "riddle":
+        if riddle_sent.layout(path.read_bytes()) != "riddle":
             shown, rev = doc_edit.drawn(path)
             return self._html(pages.doc_page(path.name, shown["html"], signed, chat, theme(), rev=rev))
         if not rest:
@@ -249,7 +260,7 @@ class Page(_Handler):
         status, the headers and the body that module says. A page that is no note's has no such route, and
         any other path is not found."""
         try:
-            answer = riddle.get(row, rest, urllib.parse.urlparse(self.path).query)
+            answer = riddle_read.get(row, rest, urllib.parse.urlparse(self.path).query)
         except ValueError as e:
             return self._reject(400, str(e))
         if answer is None:

@@ -63,8 +63,9 @@ version number, and a file of a later version is refused as one a newer av wrote
 later as a key a thought may lack, so every file written before it reads as it did. An av from
 before it refuses a file that holds one as a file it did not write, not as a newer av's.
 
-`checks` imports no other module of the package, and any of them may import it. `thoughts` also
-imports `anchor`, `drawing` and `sketches`: it is where a sketch is sent to its checker, and a
+`checks` imports no other module of the package, and any of them may import it. `thoughts` takes
+its caps and its calls from `avlib.kinds`, av's one place for them, and also imports `anchor`,
+`drawing` and `sketches`: it is where a sketch is sent to its checker, and a
 stored drawing is checked again when its frames are made (`drawing.frames`). `acts` puts an act
 together from `anchor`, `checks`, `drawing`, `export`, `setup`, `store` and `thoughts`: it reads a
 drawing's frames through `drawing`, and does not import `sketches`. This file is the overview: it

@@ -62,6 +62,15 @@ def test_a_write_stores_what_change_answers(tmp_path):
     assert [file.name for file in tmp_path.iterdir()] == ["plan.md.riddle.json"]
 
 
+def test_a_transaction_can_contain_a_store_write(tmp_path):
+    note = tmp_path / "plan.md"
+
+    with store.transaction(note):
+        assert store.write(note, lambda _: {"version": 1})[0] == {"version": 1}
+
+    assert store.read(note)[0] == {"version": 1}
+
+
 def test_a_change_that_raises_leaves_the_file(tmp_path):
     note, file = tmp_path / "plan.md", tmp_path / "plan.md.riddle.json"
     file.write_bytes(b'{"count": 1}\n')
@@ -107,10 +116,8 @@ def test_a_change_that_writes_a_note_is_refused(tmp_path):
         assert sorted(found.name for found in tmp_path.iterdir()) == ["other"]
         assert list(elsewhere.iterdir()) == []
 
-    # The refusal is of a write inside a change: the next write, and one under the note's lock, are taken.
+    # The refusal is of a write inside a change: the next write is taken.
     assert store.write(note, lambda stored: {"count": 1})[0] == {"count": 1}
-    with store.note_lock(note):
-        assert store.write(note, lambda stored: {"count": 2})[0] == {"count": 2}
 
 
 def test_failed_replace_leaves_only_the_previous_revision(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:

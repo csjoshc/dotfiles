@@ -130,12 +130,12 @@ def test_the_web_route_serves_only_the_dist(servers: int, tmp_path: Path, monkey
     secret.write_text("not the dist's")
     for route in (f"/p/{signed}/web/../secret.txt", f"/p/{signed}/web/.vite/manifest.json", f"/p/{signed}/web"):
         assert _get(signed, route)[0] == 404, route
-    # The route answers on the board's page alone: a doc's /web/ names no file.
+    # The route answers on any page: a doc's shell loads its built client from the same dist.
     doc = tmp_path / "doc.md"
     doc.write_text("# a doc\n")
     doc_signed = open_page(doc)
     host = f"{core.HOST}:{core.page_port()}"
-    assert _get(doc_signed, f"/p/{doc_signed}/web/assets/main.js", host=host)[0] == 404
+    assert _get(doc_signed, f"/p/{doc_signed}/web/assets/main.js", host=host)[0] == 200
 
 
 def test_the_web_route_answers_the_builds_stamp(servers: int, tmp_path: Path, monkeypatch):

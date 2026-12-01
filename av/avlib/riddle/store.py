@@ -32,19 +32,29 @@ _LOCKS: dict[tuple[int, int, str], threading.RLock] = {}
 _MAKING = threading.Lock()  # held only while a lock is looked up or made
 
 
+def folded(name: str) -> str:
+    """A name as a volume that ignores case and Unicode form compares it. Unicode's match without
+    case: one form, the case folded, and the form again, since folding takes a few letters out of it."""
+    return unicodedata.normalize("NFD", unicodedata.normalize("NFD", name).casefold())
+
+
 def _locks(file: Path) -> tuple[threading.RLock, _Folder]:
     folder = os.stat(file.parent)  # with no folder this raises, as taking the folder's lock would
-    # Unicode's match without case: one form, the case folded, and the form again, since folding
-    # takes a few letters out of it.
-    name = unicodedata.normalize("NFD", unicodedata.normalize("NFD", file.name).casefold())
+    name = folded(file.name)
     with _MAKING:
         key = folder.st_dev, folder.st_ino
         return _LOCKS.setdefault((*key, name), threading.RLock()), _FOLDERS.setdefault(key, _Folder())
 
 
-def note_lock(note: Path) -> threading.RLock:
-    """Hold this through publication; the enclosed store.write takes it again."""
-    return _locks(path(note))[0]
+@contextmanager
+def transaction(note: Path) -> Iterator[None]:
+    """Order a note write with the page event or delivery published for it.
+
+    Store writes take this lock too, so callers can keep the event that follows a write ordered
+    without learning the lock implementation. Nested writes in the same thread are supported.
+    """
+    with _locks(path(note))[0]:
+        yield
 
 
 class _Folder:
@@ -117,6 +127,15 @@ def read(note: Path) -> tuple[Any, str]:
     if stored is None:
         raise _foreign(file, "a thoughts file must be an object")
     return stored, hashlib.sha256(raw).hexdigest()
+
+
+def revision(note: Path) -> str:
+    """The thoughts file's revision as `read` answers it, without reading what it holds: "" with no file."""
+    try:
+        raw = path(note).read_bytes()
+    except FileNotFoundError:
+        return ""
+    return hashlib.sha256(raw).hexdigest()
 
 
 def write(note: Path, change: Callable[[Any], Any], rev: str | None = None) -> tuple[Any, str]:
