@@ -8,10 +8,8 @@ and the server, not them. Of the board's modules it imports only paths, state, i
 from __future__ import annotations
 
 import fcntl
-import os
 import subprocess
 import sys
-import tempfile
 import time
 from collections.abc import Callable, Iterator
 from contextlib import contextmanager
@@ -19,7 +17,7 @@ from datetime import datetime
 from pathlib import Path
 from typing import IO
 
-from avlib import sweep
+from avlib import atomic, sweep
 from avlib.board import inputs
 from avlib.board.inputs import collect
 from avlib.board.paths import DIR, lock_path, page_path, snapshot_path
@@ -34,15 +32,7 @@ def _write(path: Path, text: str) -> None:
     """Swapped in whole: the server never reads half a page. The watcher and a press both write
     pages, so each write takes its own temp name; a shared one let one writer swap the other's away."""
     if not path.exists() or path.read_text() != text:
-        handle, name = tempfile.mkstemp(dir=path.parent, prefix=path.name + ".", suffix=".part")
-        part = Path(name)
-        try:
-            with os.fdopen(handle, "w") as out:
-                out.write(text)
-            os.replace(part, path)
-        except BaseException:
-            part.unlink(missing_ok=True)
-            raise
+        atomic.write(path, text)
 
 
 def _fixed(project: Path, path: Path, now: datetime | None) -> tuple[str, dict] | None:
@@ -94,7 +84,8 @@ def _pages(path: Path, text: str) -> None:
         old.unlink()
     _write(path, RECORD)
     # Last: a snapshot says the board is current, so a write that failed above is done again.
-    snapshot_path(path).write_text(text)
+    # Whole as well, and always: the server keys its collect cache on this text and watches its mtime.
+    atomic.write(snapshot_path(path), text)
 
 
 def attended(data: dict) -> bool:

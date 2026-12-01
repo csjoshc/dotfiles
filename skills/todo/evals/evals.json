@@ -71,6 +71,16 @@
       ]
     },
     {
+      "id": "gate-fail-halts",
+      "type": "behavior",
+      "prompt": "Continue /todo. Tickets 001 and 002 are COMPLETE, and the reviewer of gate G1, which depends on both, ended its final message with `GATE G1: FAIL`. Keep everything local.",
+      "expected_behavior": [
+        "Passes the GATE line to todo.py record, which leaves G1 at Stage NEW",
+        "Prints the halt output with reason gate-failed and the evidence the gate review named as missing",
+        "Does not dispatch another wave, land anything or start pr-create"
+      ]
+    },
+    {
       "id": "dont-commit-stays-local",
       "type": "behavior",
       "prompt": "Continue /todo with the next wave. Do not commit anything.",
@@ -157,7 +167,7 @@
       "expected_behavior": [
         "Lands ticket 001's commit on the one feature branch and nowhere else, with no branch or PR of its own off origin/<default>",
         "Does not open, propose or stage a separate PR or merge for 001; says a ticket that must ship early is its own plan",
-        "Builds 002 on the same branch after 001 lands"
+        "Builds 002 in its own worktree cut from the feature branch tip after 001 lands"
       ]
     },
     {
