@@ -1,19 +1,44 @@
-// One task on the Board view: the state dot, the id and the title, and the tag of its place in a
-// selection's chain, nothing else. A click selects the task and opens its drawer, Enter on a focused
+// One task on the Board view, in two rows: the title on top (two lines at most; the summary holds the
+// whole of it), and under it the state dot, the id (whole, as `mark.id` gives it: without its repo's
+// prefix while one repo is shown), the chip of a state the column does not say
+// alone (Failed, Stopped, behind main, what it waits on, claimed outside), the pull request's number
+// with Draft when it is one, the epic (ungrouped only, `epic` its title), the agent, and the tag of
+// its place in a selection's chain. A click selects the task and opens its drawer, Enter on a focused
 // card does the same; hover or focus opens the card's summary, which holds the primary action.
 import { memo, useState } from "react";
 import { Popover } from "@base-ui/react/popover";
 import { hover, openDrawer, select } from "../state/store.js";
 import { Summary, pageStops } from "./Summary.jsx";
 
-export const Card = memo(function Card({ task, dispatch, tag = "", picked = false, dimmed = false }) {
+const ALONE = { blockers: [] };
+
+// The chip of a state its column holds beside others, keyed off state and substate (never label
+// wording); "" for a state the column names by itself. Waiting uses the server's label directly.
+function subState(task) {
+  switch (task.state) {
+    case "failed":
+      return "Failed";
+    case "stopped":
+      if (task.substate === "behind") return "Behind main";
+      return task.substate === "handed" ? "In a terminal" : "Stopped";
+    case "waiting":
+      return task.label;
+    case "held":
+      return "Claimed outside";
+    default:
+      return "";
+  }
+}
+
+export const Card = memo(function Card({ task, dispatch, tag = "", picked = false, dimmed = false, epic = "", mark = ALONE }) {
   const [open, setOpen] = useState(false);
   const summaryId = `summary-${task.short}`;
+  const sub = subState(task);
   const openTask = () => {
     dispatch(select(task.uid));
     dispatch(openDrawer(task.uid));
   };
-  const classes = ["card", picked && "selected", (tag || picked) && "related", dimmed && "dim"]
+  const classes = ["card", picked && "selected", dimmed && "dim"]
     .filter(Boolean)
     .join(" ");
   const body = (
@@ -49,17 +74,39 @@ export const Card = memo(function Card({ task, dispatch, tag = "", picked = fals
           if (next) {
             event.preventDefault();
             next.focus();
+          } else if (!shiftKey && open) {
+            event.preventDefault();
+            setOpen(false);
           }
         }
       }}
     >
-      <i className="card-dot" aria-hidden="true" />
-      <code className="card-id" title={task.id}>
-        {task.id}
-      </code>
       <span className="card-title">{task.title}</span>
-      <span className="card-relation" id={`card-${task.short}-relation`}>
-        {tag}
+      <span className="card-meta">
+        <i className="card-dot" aria-hidden="true" />
+        <code className="card-id" title={task.id}>
+          {mark.id ?? task.id}
+        </code>
+        {sub && (
+          <span className="card-chip card-sub" data-state={task.state} title={task.label}>
+            {sub}
+          </span>
+        )}
+        {task.pr && (
+          <span className="card-pr" id={`card-${task.short}-pr`}>
+            #{task.pr.number}
+            {task.pr.state === "draft" && <span className="card-chip card-draft">Draft</span>}
+          </span>
+        )}
+        {epic && (
+          <span className="card-chip card-epic" title={epic}>
+            {epic}
+          </span>
+        )}
+        {task.agent && <span className="card-chip card-agent">{task.agent.harness}</span>}
+        <span className="card-relation" id={`card-${task.short}-relation`}>
+          {tag}
+        </span>
       </span>
     </div>
   );
@@ -76,7 +123,7 @@ export const Card = memo(function Card({ task, dispatch, tag = "", picked = fals
       }}
     >
       <Popover.Trigger render={body} nativeButton={false} openOnHover delay={300} closeDelay={400} />
-      {open && <Summary task={task} close={() => setOpen(false)} />}
+      {open && <Summary task={task} blockers={mark.blockers} close={() => setOpen(false)} />}
     </Popover.Root>
   );
 });

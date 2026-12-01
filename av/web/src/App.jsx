@@ -26,8 +26,12 @@ import {
   initialState,
   openDrawer,
   reducer,
+  select,
   setFilter,
+  setGraphDone,
+  setGraphFit,
   setGroup,
+  setListSort,
   setQuery,
   setView,
   snapshot,
@@ -91,10 +95,14 @@ function write(state, at, stepping) {
  * An address read again, applied with the store's own actions. A part the address does not answer
  * (the grouping, when it names none) stays as the board has it.
  */
-function apply(asked, state, dispatch) {
+export function apply(asked, state, dispatch) {
   if ("view" in asked) dispatch(setView(asked.view));
   if ("group" in asked) dispatch(setGroup(asked.group));
   if ("query" in asked) dispatch(setQuery(asked.query));
+  // The List's sort is the store's: an address that names none puts it back to the default.
+  dispatch(setListSort(asked.listSort ?? null));
+  dispatch(setGraphDone(asked.graphDone === true));
+  dispatch(setGraphFit(asked.graphFit === true));
   for (const [field, value] of Object.entries(asked.filters ?? {})) dispatch(setFilter(field, value));
   if (!("drawer" in asked)) return;
   const { drawer } = asked;
@@ -222,6 +230,17 @@ function Board() {
   const board = { state, dispatch, tasks, facets: counts, now };
   useKeys(board);
 
+  // A drawer that closes, by Esc or its close button, takes the selection with it: no card stays
+  // picked and no relation bar stays up for a task no longer open.
+  const hadDrawer = useRef(false);
+  useEffect(() => {
+    if (hadDrawer.current && !state.drawer && latest.current.selected) dispatch(select(null));
+    hadDrawer.current = Boolean(state.drawer);
+  }, [state.drawer]);
+  // The slot under the view a view draws its bar in (the Board's relation bar): it takes its own
+  // height, so the bar never stands over a card or a lane's band.
+  const [foot, setFoot] = useState(null);
+
   const View = VIEWS[state.view];
   const Overlay = state.dialog && OVERLAYS[state.dialog.name];
   return (
@@ -249,26 +268,29 @@ function Board() {
         )}
       </div>
       <div className="board-main">
-        <main className="board-view">
-          {load === "loading" ? (
-            <p id="board-loading" className="board-state" role="status">
-              Loading the board…
-            </p>
-          ) : load === "failed" && repos.length === 0 ? (
-            <p id="board-load-error" className="board-state" role="alert">
-              The board could not be loaded.
-              <button type="button" onClick={fetchBoard}>
-                Retry
-              </button>
-            </p>
-          ) : repos.length === 0 ? (
-            <p id="board-empty" className="board-state">
-              No repo is on the board yet. Run <code>av board</code> in a repo to add it.
-            </p>
-          ) : (
-            <View {...board} />
-          )}
-        </main>
+        <div className="board-stage">
+          <main className="board-view">
+            {load === "loading" ? (
+              <p id="board-loading" className="board-state" role="status">
+                Loading the board…
+              </p>
+            ) : load === "failed" && repos.length === 0 ? (
+              <p id="board-load-error" className="board-state" role="alert">
+                The board could not be loaded.
+                <button type="button" onClick={fetchBoard}>
+                  Retry
+                </button>
+              </p>
+            ) : repos.length === 0 ? (
+              <p id="board-empty" className="board-state">
+                No repo is on the board yet. Run <code>av board</code> in a repo to add it.
+              </p>
+            ) : (
+              <View {...board} foot={foot} />
+            )}
+          </main>
+          <div className="board-foot" ref={setFoot} />
+        </div>
         {state.drawer && (
           <div className="board-drawer">
             <Drawer {...board} />

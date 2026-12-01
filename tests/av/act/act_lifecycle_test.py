@@ -66,16 +66,25 @@ def test_a_start_whose_worktree_fails_puts_the_task_back(tracker: Tracker, host:
     assert host.agents == {} and shown(tracker.project, bead) == "ready"
 
 
+def test_a_failed_start_of_another_cause_says_to_press_try_again(tracker: Tracker, host: Host):
+    bead = tracker.bd.create("one task")
+    host.fails = "the agent answered an error."
+    answer = act.step(tracker.project, "start", bead)
+    assert answer.said == "codex did not start: the agent answered an error. Press Try again to start it again."
+
+
 def test_a_failed_start_shows_its_cause_and_try_again_starts_it_again(tracker: Tracker, host: Host):
     bead = tracker.bd.create("one task")
-    host.fails = "Sign in to codex in a terminal, then try again."
+    host.fails = "Sign in to codex in a terminal, then press Try again."
     answer = act.step(tracker.project, "start", bead)
-    assert not answer.done and host.fails == "" and "Sign in to codex in a terminal, then try again." in answer.said
+    assert not answer.done and host.fails == ""
+    # Only what to do next, once: no second stop, and no path, which the drawer's fields hold.
+    assert answer.said == "codex did not start: Sign in to codex in a terminal, then press Try again."
     worktree = str(tracker.project / ".worktrees" / bead)
     # The worktree and the run stay, and the board says why the agent failed.
     assert list(host.worktrees) == [worktree] and meta(tracker, bead)["av_worktree"] == worktree
     assert "av_session" not in meta(tracker, bead) and shown(tracker.project, bead) == "failed"
-    assert shown_view(tracker.project, bead)["label"] == "Failed: Sign in to codex in a terminal, then try again."
+    assert shown_view(tracker.project, bead)["label"] == "Failed: Sign in to codex in a terminal, then press Try again."
     assert act.step(tracker.project, "try_again", bead).done
     agent = host.agent(bead)
     assert agent["worktree"] == worktree and agent["texts"][0].startswith(f"Task {bead}: one task")
@@ -313,7 +322,7 @@ def test_a_cancel_of_a_start_that_then_fails_stops_no_later_agent(tracker: Track
     def slow_then_refused(project, task, worktree, brief, harness, trust=False, on_change=None, on_alive=None):
         begun.set()
         over.wait(5)
-        return acp.Refusal("Sign in to codex in a terminal, then try again.")
+        return acp.Refusal("Sign in to codex in a terminal, then press Try again.")
 
     monkeypatch.setattr(acp, "start", slow_then_refused)
     monkeypatch.setattr(acp, "statuses", lambda project: statuses(project) | ({} if over.is_set() else {bead: {"status": "starting"}}))

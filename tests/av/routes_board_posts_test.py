@@ -202,7 +202,7 @@ def test_a_merge_posted_by_a_boards_shell_runs_once_in_its_project(servers, tmp_
     # Whatever else the post holds is no part of the call.
     more = {**gh.confirm(signed), "detail": "--admin", "repo": "evil/r", "base": "release"}
     status, content_type, body = page("POST", f"/p/{signed}/merge", more, own_host(signed))
-    left = "The checkout was left alone: git could not name the project's primary checkout: fatal: not a git repository."
+    left = "The checkout was left alone: git could not name the project's primary checkout: not a git repository."
     assert (status, content_type, json.loads(body)) == (200, "application/json", {"done": True, "said": f"merged it. {left}"})
     assert gh.merges() == [(project, MERGE_CALL)]
     # Each call ran in the board's project: the merge call after its two checks, then the one question of

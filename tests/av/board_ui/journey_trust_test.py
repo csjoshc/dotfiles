@@ -297,7 +297,7 @@ def test_looking_runs_nothing(board_at, seeded, posts, gh):
     _dialog_closes(page, f"{drawer}-action-merge", "confirm-merge", "confirm-merge-keep")
     _dialog_closes(page, f"{drawer}-action-cancel", "confirm-cancel", "confirm-cancel-keep")
     _dialog_closes(page, "header-new-task", "new-task-dialog", "new-task-cancel")
-    page("click", "#header-help")
+    page("click", "#av-help")
     wait_for(lambda: _in_page(page, "help-overlay"), "the help")
     page("press", "Escape")
     wait_for(lambda: not _in_page(page, "help-overlay"), "the help to close")
@@ -585,6 +585,9 @@ def test_a_refusal_shows_once_and_in_one_place(board_at, seeded, posts, gh, subt
         said = "the claim has a lease now"
         posts.refuse("/act", said)
         page("click", "#header-attention")
+        wait_for(lambda: _js(page, "document.getElementById('attention-panel')?.checkVisibility() === true"), "the panel")
+        # The seed's stale claims fold into one row, closed: open it to reach a fix.
+        _js(page, "document.querySelectorAll('#attention-panel details.attention-group').forEach((d) => { d.open = true; }); 1")
         wait_for(
             lambda: _js(page, "document.querySelector('#attention-panel .attention-fix')?.checkVisibility() === true"),
             "a fix",

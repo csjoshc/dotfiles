@@ -1,85 +1,62 @@
-// The help of a riddle note's page: one button, `?`. Pointed at or reached by the keyboard it says
-// how the page is used in one sentence; pressed, it opens the whole of it as a dialog, which holds
-// the keyboard until it is closed and hands it back to the button.
-import "./Help.css";
-
-import { Dialog } from "@base-ui/react/dialog";
-import { Tooltip } from "@base-ui/react/tooltip";
-import { useEffect, useId, useRef } from "react";
+// The help of a riddle note's page, in the one help modal of every page (components/HelpOverlay.jsx):
+// the root says the page has help of its own, and the header's help button, heard as `av:help`, opens
+// it. Each section of the help is a short list, one sentence an item, and the keys are a table.
+import { useCallback, useEffect, useState } from "react";
 
 import * as words from "../../../client/riddle/words.js";
+import { HelpModal, KeyTable } from "../components/HelpOverlay.jsx";
 
 const TITLE = "How to use this page";
-const CLOSE = "Close";
+// The section the key table stands in for: its sentences name the same keys.
+const KEYS_SECTION = "Keys";
+const KEYS = [
+  { press: "Tab", label: "Go to the note, then on to the cards and the bar" },
+  { press: "↑ ↓", label: "Move between the note's passages" },
+  { press: "Enter", label: "Open the calls on a passage" },
+  { press: "/", label: "Go to the field in the bar" },
+  { press: "Esc", label: "Close the menu, or go back to where you were" },
+  { press: "Cmd/Ctrl+Enter", label: "Send" },
+];
+
+// A section's text, one sentence an item: it ends at a full stop that a space and a capital, or an
+// opening quote, follow.
+const sentences = (text) => text.split(/(?<=\.)\s+(?=[A-Z“"])/);
 
 export function Help() {
-  const described = useId();
-  // The dialog hands the keyboard back to the button when it closes. Nobody went to the button to
-  // ask, so the tooltip stays shut then, until the keyboard has left the button and come again.
-  const handedBack = useRef(false);
+  const [open, setOpen] = useState(false);
+  const closed = useCallback(() => setOpen(false), []);
 
-  const dialogChanged = (open) => {
-    handedBack.current = !open;
-  };
-  const tooltipChanged = (open, change) => {
-    if (open && change.reason === "trigger-focus" && handedBack.current) change.cancel();
-  };
-  const left = () => {
-    handedBack.current = false;
-  };
-
-  // Not every close hands the keyboard back: after a press outside the dialog, a browser that cannot
-  // focus without scrolling the page leaves it on no control. A key pressed after the close is the
-  // owner's own, and so is the visit to the button it makes: the tooltip shows then.
   useEffect(() => {
-    const pressed = () => {
-      handedBack.current = false;
+    const root = document.documentElement;
+    root.dataset.avHelp = "riddle";
+    const asked = (event) => {
+      event.preventDefault();
+      setOpen(true);
     };
-    // Heard on its way down: the dialog keeps its keys from the document, and a key comes before the focus it moves.
-    document.addEventListener("keydown", pressed, true);
-    return () => document.removeEventListener("keydown", pressed, true);
+    document.addEventListener("av:help", asked);
+    return () => {
+      document.removeEventListener("av:help", asked);
+      delete root.dataset.avHelp;
+    };
   }, []);
 
+  // The open dialog has the keyboard: a key pressed in it, Esc too, is no shortcut of the page's.
   return (
-    <Dialog.Root onOpenChange={dialogChanged}>
-      <Tooltip.Root onOpenChange={tooltipChanged}>
-        {/* One button is both triggers: the tooltip's, and through `render` the dialog's. */}
-        <Tooltip.Trigger
-          render={<Dialog.Trigger />}
-          className="av-button rd-setup-control"
-          aria-label={TITLE}
-          aria-describedby={described}
-          onBlur={left}
-        >
-          ?
-        </Tooltip.Trigger>
-        <Tooltip.Portal>
-          <Tooltip.Positioner className="rd-tip-place" positionMethod="fixed" side="bottom" align="end" sideOffset={6}>
-            <Tooltip.Popup className="rd-tip">{words.help()}</Tooltip.Popup>
-          </Tooltip.Positioner>
-        </Tooltip.Portal>
-      </Tooltip.Root>
-      {/* The tooltip is drawn only while shown, so the button's description is kept here for a
-          reader's software, which reads it though it is hidden. */}
-      <span id={described} hidden>{words.help()}</span>
-      <Dialog.Portal>
-        <Dialog.Backdrop className="rd-help-backdrop" />
-        {/* The open dialog has the keyboard: a key pressed in it, Esc too, is no shortcut of the page's. */}
-        <Dialog.Popup className="rd-help" onKeyDown={(event) => event.stopPropagation()}>
-          {/* Close is first and at the top: it takes the keyboard when the dialog opens, and the
-              text below it starts where it is read from. */}
-          <div className="rd-help-head">
-            <Dialog.Title className="rd-help-title">{TITLE}</Dialog.Title>
-            <Dialog.Close className="av-button rd-help-close">{CLOSE}</Dialog.Close>
-          </div>
-          {words.helpSections().map((section) => (
-            <section key={section.title} className="rd-help-section">
-              <h3>{section.title}</h3>
-              <p>{section.text}</p>
-            </section>
-          ))}
-        </Dialog.Popup>
-      </Dialog.Portal>
-    </Dialog.Root>
+    <HelpModal open={open} title={TITLE} onClose={closed} keepKeys>
+      {words.helpSections().map((section) => (
+        <section key={section.title} className="av-help-section">
+          <h3>{section.title}</h3>
+          {section.title === KEYS_SECTION ? (
+            <KeyTable rows={KEYS} />
+          ) : (
+            <ul>
+              {sentences(section.text).map((sentence) => (
+                <li key={sentence}>{sentence}</li>
+              ))}
+            </ul>
+          )}
+        </section>
+      ))}
+    </HelpModal>
   );
 }

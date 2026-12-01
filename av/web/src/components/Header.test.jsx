@@ -1,0 +1,67 @@
+// The header's tools drawn alone, without the shell: grouping off where it groups nothing, and the
+// attention tool's count marked only for what needs the owner now.
+import { render } from "@testing-library/react";
+
+import { initialState, reducer, setView, snapshot } from "../state/store.js";
+import { Header } from "./Header.jsx";
+
+const rules = { columns: ["todo", "working", "needs_you", "in_review", "done"], done_days: 7, text_cap: 10_000 };
+const finding = (rule, uid = "r1/a") => ({ uid, rule, what: `${rule}.`, command: "", verb: "" });
+const board = (findings = [], error = "") => ({
+  version: 1,
+  repos: [{ key: "r1", name: "dotfiles", error, findings }],
+  tasks: [{ uid: "r1/a", title: "Task a", column: "todo", request: null }],
+  epics: [],
+  rules,
+});
+const draw = (actions) => {
+  const state = actions.reduce(reducer, initialState());
+  return render(<Header state={state} dispatch={vi.fn()} tasks={state.tasks} now={0} />);
+};
+const groups = (container) =>
+  ["none", "epic"].map((group) => container.querySelector(`#group-switch-${group}`));
+
+describe("Header", () => {
+  it("offers grouping on the board alone", () => {
+    for (const view of ["list", "graph"]) {
+      const { container, unmount } = draw([snapshot(board()), setView(view)]);
+      for (const button of groups(container)) {
+        expect(button.getAttribute("aria-disabled")).toBe("true");
+        expect(button.getAttribute("aria-description")).toBe("Grouping applies to the board");
+      }
+      unmount();
+    }
+    const { container } = draw([snapshot(board()), setView("board")]);
+    for (const button of groups(container)) expect(button.getAttribute("aria-disabled")).toBeNull();
+  });
+
+  it("marks the attention count only for findings that need the owner now", () => {
+    // Housekeeping alone: one quiet count of every finding.
+    let { container, unmount } = draw([snapshot(board([finding("missing-ticket"), finding("old-closed", "")]))]);
+    let tool = container.querySelector("#header-attention");
+    expect(tool.dataset.count).toBe("2");
+    expect(tool.dataset.urgent).toBe("0");
+    expect([...tool.querySelectorAll(".tool-count")].map((pill) => [pill.textContent, pill.dataset.quiet])).toEqual([
+      ["2", "true"],
+    ]);
+    unmount();
+
+    // A stale claim and a pull closed unmerged need the owner now: only they are counted, marked.
+    ({ container, unmount } = draw([
+      snapshot(board([finding("stale-claim"), finding("missing-ticket"), finding("closed-pull")])),
+    ]));
+    tool = container.querySelector("#header-attention");
+    expect(tool.dataset.count).toBe("3");
+    expect(tool.dataset.urgent).toBe("2");
+    expect([...tool.querySelectorAll(".tool-count")].map((pill) => [pill.textContent, pill.dataset.quiet])).toEqual([
+      ["2", undefined],
+    ]);
+    expect(tool.getAttribute("aria-description")).toMatch(/^2 need you now, 1 is housekeeping/);
+    unmount();
+
+    ({ container } = draw([snapshot(board([], "Its tracker could not be read"))]));
+    tool = container.querySelector("#header-attention");
+    expect(tool.dataset.urgent).toBe("1");
+    expect(tool.querySelectorAll(".tool-count")).toHaveLength(1);
+  });
+});

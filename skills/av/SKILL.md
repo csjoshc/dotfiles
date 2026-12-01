@@ -36,9 +36,9 @@ On a markdown doc, press `e` or choose **Edit**, then click a block or tab to it
 **Save** writes the block to the file; **Cancel** lets you discard the draft.
 If the block changed on disk, compare the two texts before choosing which to keep.
 
-Every page has a light/dark toggle at the top of the panel; with no choice made the page follows the system.
+Every page has one header, and its right-hand cluster holds the light/dark toggle; with no choice made the page follows the system.
 The choice is one for every page: the av server keeps it, so a doc, an HTML page and the board all open in it, and a page that is already open takes it at its next load.
-The button at the panel's top left folds it to a rail, and its left edge drags to set its width; a window under 720px wide opens with the panel folded, and `c` still starts a comment there.
+The panel button in that cluster folds the panel away (nothing is drawn in its place), and the panel's left edge drags to set its width; a window under 720px wide opens with the panel folded, and `c` still starts a comment there.
 A doc, a diff and the board follow it. An HTML page you write follows it when its dark and light colours hang on `:root[data-av-theme="dark"]` and `:root[data-av-theme="light"]` (no attribute: the system decides); an app is left as it is.
 
 ## View pages from another machine
@@ -127,12 +127,12 @@ The view, the grouping, the filters, the search and the open task are kept in th
 A card shows the state, the id and the title.
 Hovering or focusing it opens its summary: the full id, the state's label, the agent and its last activity, the first lines of the task, and its main action.
 A click, or Enter on a focused card or row, selects the task and opens its drawer.
-The selected task's prerequisites read needs and its dependents read needed by, and the other cards dim.
+The selected task's prerequisites read needs and its dependents read needed by; a task with neither keeps every card lit, and otherwise the other cards dim.
 The drawer sits beside the board and holds the task's head, its actions, a permission card when its agent asks one, the description, the ticket, its fields, the agent's activity, a reply box and the history.
 The action bar has one button per action, the main one filled, and each button's tooltip says what a press will change.
 `?` lists the board's keys: `/` focuses the filter, `n` opens New task, `j` and `k` or the arrow keys step through the tasks in the view's order, Enter opens the selected task, `1`, `2` and `3` switch to Board, List and Graph, and Esc closes the topmost thing — a dialog, then the open drawer, then the selection. `c` stays av's comment key on every page.
 In the reply box, Cmd or Ctrl+Enter sends.
-Each lane's To do starts with a quick-add field: Enter adds a task with that title. The ungrouped board's and the no-epic lane's add it to the filtered repo, or to the first; an epic lane's adds it under that epic, in the repo of the epic's bead the filter shows, or of its first.
+The ungrouped board's To do, and a board's with no epic, starts with a quick-add field: Enter adds a task with that title. An epic lane's band has a `+ Add task` press that opens the same field in the band; a finished epic's has none. The ungrouped board's and the no-epic lane's add it to the filtered repo, or to the first; an epic lane's adds it under that epic, in the repo of the epic's bead the filter shows, or of its first.
 New task in the header opens a dialog with the repo, the title, the details and the agent.
 The header's Needs you button counts the tasks that wait on you, over the whole board, and a press filters the board to them; the tab's title carries the same count.
 A desktop alert tells you when a task newly needs you or its agent asks a permission; the Alerts button turns them off and on, and the choice is kept in the browser.

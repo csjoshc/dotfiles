@@ -1,6 +1,6 @@
 """The setup bar of a riddle note's page in a real Chrome: the header shows what the note's riddle block
-sets and who answers, Export copies the note or saves it, Theme presses the shell's own choice, and the
-help button says how the page is used in a tooltip and in a dialog that holds the keyboard."""
+sets and who answers, Export copies the note or saves it, the header's one theme switch turns the page, and
+the header's help button opens the note's help in a dialog that holds the keyboard."""
 
 import json
 
@@ -16,7 +16,6 @@ ITEMS = ["Copy as Markdown", "Copy as Markdown, with thoughts", "Download .md", 
 COPIED = "Copied."
 NOT_COPIED = "Could not copy: the browser refused the clipboard."
 NOT_ANSWERED = "No answer came, so nothing was copied. Try again."
-HELP = "Select words in the note to call riddle on them, or type in the bottom bar; one press of Send sends every draft."
 HELP_TITLE = "How to use this page"
 NO_AGENT = "Answers: no agent has this note open"
 NEXT_TURN = "Answers: at the agent's next turn"
@@ -24,7 +23,7 @@ BODY = "\n# Search rewrite\n\nThe new search is faster because p50 latency dropp
 THOUGHT = "Is the beta's traffic like production's?"
 
 MENU = 'document.querySelector("[role=menu]")'
-DIALOG = 'document.querySelector("[role=dialog]")'
+DIALOG = 'document.querySelector("dialog[open]")'
 THEME = 'document.documentElement.getAttribute("data-av-theme")'
 STATUS = 'document.querySelector("#rd-setup [role=status]").textContent'
 # What the page's own handlers would hear: every key that reaches the document.
@@ -78,9 +77,10 @@ def test_the_header_shows_each_value_the_note_sets_and_edits_none(riddle):
     )
     assert values == [["Goal", GOAL], ["Persona", "engineer"], ["Speaks up", "when it matters"]]
     assert riddle.js('document.querySelectorAll("#rd-setup :is(input, select, textarea)").length') == 0
-    # The values are read, never pressed: the bar's only buttons are its three controls.
+    # The values are read, never pressed: the bar's only button is Export. The theme and the help are the
+    # header's cluster's, as on every page.
     buttons = riddle.js('[...document.querySelectorAll("#rd-setup button")].map((b) => b.textContent.trim())')
-    assert buttons == ["Export", "Theme", "?"]
+    assert buttons == ["Export"]
 
 
 def test_a_riddle_block_with_no_key_says_where_its_keys_go(riddle):
@@ -213,69 +213,58 @@ def test_the_menu_works_from_the_keyboard_and_keeps_its_keys_from_the_page(riddl
     riddle.wait(f"!{MENU}", "the menu to close behind the download")
 
 
-def test_theme_presses_the_shells_choice_and_a_second_press_takes_it_back(riddle):
+def test_the_headers_theme_switch_turns_the_page_and_a_second_press_takes_it_back(riddle):
     opened(riddle)
     before = riddle.js(THEME)
     assert before is None  # no choice yet: the page follows the system, which the test set to light
-    assert riddle.js(f"{button('Theme')}.getAttribute('aria-label')") == "Switch theme"
-    press(riddle, "button", "Switch theme")
+    riddle.page("click", "#av-theme")
     riddle.wait(f'{THEME} === "dark"', "the press to choose the dark theme")
     assert riddle.js("getComputedStyle(document.documentElement).colorScheme") == "dark"
     # The button's name says what the next press does.
-    back = "Switch to the light theme"
-    riddle.wait(f"{button('Theme')}.getAttribute('aria-label') === {quoted(back)}", "the button to name the way back")
-    press(riddle, "button", back)
+    assert riddle.js('document.querySelector("#av-theme").getAttribute("aria-label")') == "Switch to light theme"
+    riddle.page("click", "#av-theme")
     riddle.wait(f"{THEME} === null", "the second press to take the choice back")
     assert riddle.js("getComputedStyle(document.documentElement).colorScheme") == "light"
 
 
-def test_the_help_button_says_how_in_a_sentence_and_opens_a_dialog_that_holds_the_keyboard(riddle):
+def test_the_headers_help_opens_a_dialog_that_holds_the_keyboard(riddle):
     opened(riddle)
     riddle.js(HEAR_KEYS)
-    assert riddle.js(shows(HELP)) is False
-    riddle.js(f"{button('Theme')}.focus()")
-    riddle.page("press", "Tab")
-    assert riddle.js(f"document.activeElement === {button('?')}") is True
-    assert riddle.js('document.activeElement.getAttribute("aria-label")') == HELP_TITLE
-    assert riddle.js('document.getElementById(document.activeElement.getAttribute("aria-describedby")).textContent') == HELP
-    riddle.wait(shows(HELP), "the tooltip to show on keyboard focus")
-
+    riddle.js('document.querySelector("#av-help").focus()')
     riddle.page("press", "Enter")
     riddle.wait(f"!!{DIALOG}", "the dialog to open")
     assert riddle.js(f'document.getElementById({DIALOG}.getAttribute("aria-labelledby")).textContent') == HELP_TITLE
+    # Each section a short list, a sentence an item, and the keys a table.
     sections = riddle.js(
         f'[...{DIALOG}.querySelectorAll("section")].map((part) => '
-        '[part.querySelector("h3").textContent, part.querySelector("p").textContent.length > 40])'
+        '[part.querySelector("h3").textContent, part.querySelectorAll("li").length > 1 || part.querySelectorAll(".av-keys kbd").length > 4])'
     )
-    assert sections == [[title, True] for title in ("Calls", "Thoughts", "Setup", "Drawings", "Export", "Keys")]
-    assert riddle.js(shows(HELP)) is False  # the press closed the tooltip
+    assert sections == [[title, True] for title in ("Calls", "Thoughts", "Answers", "Setup", "Drawings", "Export", "Keys")]
+    # The page behind the modal is inert: the keyboard stays in the dialog or goes to the browser's own controls.
+    kept = f"{DIALOG}.contains(document.activeElement) || document.activeElement === document.body"
     for key in ["Tab"] * 6 + ["Shift+Tab"] * 3:
         riddle.page("press", key)
-        riddle.wait(f"{DIALOG}.contains(document.activeElement)", f"{key} to leave the keyboard in the dialog")
+        riddle.wait(kept, f"{key} to leave the keyboard in the dialog")
 
+    riddle.js('(document.querySelector("#av-help-dialog .av-help-close").focus(), true)')
     riddle.page("press", "Escape")
     riddle.wait(f"!{DIALOG}", "Esc to close the dialog")
-    riddle.wait(f"document.activeElement === {button('?')}", "the keyboard to be back on the help button")
+    riddle.wait('document.activeElement.id === "av-help"', "the keyboard to be back on the help button")
     # The dialog took its keys: Esc did not reach the document, where the page and the shell listen.
     heard = riddle.js("window.heardKeys")
-    assert "Escape" not in heard and heard.count("Tab") == 1, heard
-    # The keyboard was handed back, not brought: the tooltip waits for the next visit.
-    assert riddle.js(shows(HELP)) is False
+    assert "Escape" not in heard, heard
 
 
-def test_the_help_shows_under_the_pointer_and_close_hands_the_keyboard_back(riddle):
+def test_the_help_fits_a_narrow_window_and_close_hands_the_keyboard_back(riddle):
     opened(riddle, 375, 800)
-    riddle.page("find", "role", "button", "hover", "--name", HELP_TITLE, "--exact")
-    riddle.wait(shows(HELP), "the tooltip to show under the pointer")
-    assert riddle.js(f'[document.querySelector(".rd-tip")].{INSIDE}') is True
-    press(riddle, "button", HELP_TITLE)
+    riddle.page("click", "#av-help")
     riddle.wait(f"!!{DIALOG}", "the dialog to open")
     # In a narrow window the dialog is inside it, with Close where the dialog starts.
     assert riddle.js(f'[{DIALOG}, {DIALOG}.querySelector("button")].{INSIDE}') is True
     assert riddle.js(f'{DIALOG}.querySelector("button").getBoundingClientRect().top < innerHeight / 2') is True
     press(riddle, "button", "Close")
     riddle.wait(f"!{DIALOG}", "Close to close the dialog")
-    riddle.wait(f"document.activeElement === {button('?')}", "the keyboard to be back on the help button")
+    riddle.wait('document.activeElement.id === "av-help"', "the keyboard to be back on the help button")
 
 
 def test_the_header_says_who_answers_once_it_is_known(riddle):
@@ -301,7 +290,7 @@ def test_nothing_is_wider_than_the_window_in_light_or_dark(riddle, width):
         assert riddle.js("getComputedStyle(document.documentElement).colorScheme") == media
         assert riddle.js("document.documentElement.scrollWidth <= innerWidth") is True, said
         assert riddle.js(f'[...document.querySelectorAll("#rd-setup *")].{INSIDE}') is True, said
-        # The three controls share a row, and each is big enough to press.
+        # The bar's controls share a row, and each is big enough to press.
         assert len(set(riddle.js(tops))) == 1, said
         sizes = '[...document.querySelectorAll("#rd-setup button")].map((b) => b.getBoundingClientRect())'
         assert riddle.js(f"{sizes}.every((at) => at.width >= 24 && at.height >= 24)") is True, said

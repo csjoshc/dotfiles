@@ -18,13 +18,24 @@
 .drawer > section + section {
   margin-top: var(--space-6);
 }
+/* A part's name: sentence case and muted, a label over what it holds rather than a shout. */
 .drawer-name {
   margin: 0 0 var(--space-2);
   font-size: var(--type-small);
   font-weight: var(--quiet-weight, 600);
   color: var(--fg-soft);
-  text-transform: uppercase;
-  letter-spacing: 0.04em;
+}
+/* The parts with nothing to say, on one quiet line after the ones that do. */
+.drawer .drawer-empties {
+  margin-top: var(--space-6);
+  font-size: var(--type-small);
+  line-height: var(--line-body);
+}
+.drawer-empties > section,
+.drawer-empties > section > * {
+  display: inline;
+  margin: 0;
+  font-size: inherit;
 }
 .drawer-note {
   color: var(--fg-soft);
@@ -32,7 +43,35 @@
   font-size: calc(1em * var(--quiet-scale, 1));
 }
 
-/* The head: the task's id with Copy, its state chip, the title, and the close button. */
+/* The head is never the scroll's anchor: when a live change grows its title, what is read below it
+   stays put. A drawer whose empty parts fold is short, and its head can be in view however far down
+   it scrolls. */
+.drawer-head {
+  overflow-anchor: none;
+}
+
+/* The head: the task's id with Copy, its state chip, the title, and the close button. On a desktop's
+   width it stays at the top of the drawer while the parts under it scroll; it carries the drawer's
+   own ground and padding so nothing shows through it. */
+@media (min-width: 64rem) {
+  .drawer-head {
+    position: sticky;
+    top: 0;
+    z-index: 2;
+    margin: calc(-1 * var(--space-4)) calc(-1 * var(--space-4)) 0;
+    padding: var(--space-4) var(--space-4) var(--space-3);
+    border-bottom: 1px solid var(--line);
+    background: var(--bg);
+  }
+  /* What the focus or an address brings into view lands under the head, not behind it. */
+  .board-drawer {
+    scroll-padding-top: 9rem;
+    /* The browser anchors its scroll to the first part in view, which the sticky head no longer is:
+       a change of the type's size (the theme's) would then move the reading place. It stays put, as
+       it did while the head was the anchor. */
+    overflow-anchor: none;
+  }
+}
 .drawer-top {
   display: flex;
   align-items: center;
@@ -63,6 +102,21 @@
   color: var(--fg);
   font-size: var(--type-small);
   white-space: nowrap;
+}
+/* A draft pull request: a chip of its own beside the state's, which says why no Merge is offered. */
+.drawer-draft {
+  flex: none;
+  margin-left: var(--space-1);
+  padding: 0 var(--space-2);
+  border: 1px dashed var(--line-strong);
+  border-radius: var(--radius-pill);
+  color: var(--fg);
+  font-size: var(--type-small);
+  white-space: nowrap;
+  cursor: help;
+}
+.drawer-top .drawer-draft {
+  margin-left: 0;
 }
 .drawer-chip[data-state="ready"] { --st: var(--st-ready); }
 .drawer-chip[data-state="starting"] { --st: var(--st-starting); }
@@ -97,26 +151,65 @@
   padding: 0;
   line-height: 1;
 }
+/* Copy: an icon, square and large enough to point at, 24 px or more; its name is in its tip. A
+   quieter edge than the state's pill beside it, so the two never read as one kind of thing. */
 .drawer-mini {
-  padding: 0 var(--space-2);
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 1.5rem;
+  height: 1.5rem;
+  min-width: 24px;
+  min-height: 24px;
+  padding: 0;
+  border-color: transparent;
+  background: none;
+  color: var(--fg-soft);
+}
+.drawer-mini:hover,
+.drawer-mini[data-copied] {
+  color: var(--fg);
+  background: var(--bg-hi);
+}
+.drawer-icon {
+  width: 1rem;
+  height: 1rem;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.4;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.drawer-copied {
+  color: var(--fg-soft);
   font-size: var(--type-small);
+}
+.drawer-copied:empty {
+  display: none;
 }
 .drawer-btn {
   padding: var(--space-1) var(--space-3);
 }
-.drawer-link {
+/* What opens something: a task, an epic, a pull request. The link colour and a line under it say
+   so; every other value of the drawer is plain text. */
+.drawer-link,
+.drawer-fields a {
   padding: 0;
   border: 0;
   background: none;
-  color: var(--accent);
+  color: var(--link, var(--accent));
+  text-decoration: underline;
+  text-underline-offset: 0.15em;
 }
 :is(.drawer-close, .drawer-mini, .drawer-btn, .drawer-link):hover {
   border-color: var(--accent);
 }
-.drawer-link:hover {
-  text-decoration: underline;
+.drawer-link:hover,
+.drawer-fields a:hover {
+  text-decoration-thickness: 2px;
 }
-:is(.drawer-close, .drawer-mini, .drawer-btn, .drawer-link, .drawer-render a):focus-visible {
+:is(.drawer-close, .drawer-mini, .drawer-btn, .drawer-link, .drawer-render a, .drawer-fields a, .path-text):focus-visible {
   outline: 2px solid var(--accent);
   outline-offset: 1px;
 }
@@ -133,8 +226,6 @@
   white-space: nowrap;
 }
 .drawer-ticket-path {
-  text-transform: none;
-  letter-spacing: 0;
   font-weight: var(--quiet-weight, 400);
 }
 
@@ -155,7 +246,90 @@
 .drawer-fields dd {
   margin: 0;
   min-width: 0;
+  color: var(--fg);
   overflow-wrap: anywhere;
+}
+
+/* A task the open one needs or blocks: a line each, its short id and title opening it (cut at the
+   line's end, whole in the tip), its state after. The list keeps clear of the drawer's edge. */
+.drawer-rels {
+  margin: 0;
+  padding: 0 var(--space-2) 0 0;
+  list-style: none;
+}
+.drawer-rel {
+  display: flex;
+  align-items: baseline;
+  gap: var(--space-2);
+  min-width: 0;
+}
+.drawer-rel > .drawer-link {
+  flex: 0 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  text-align: start;
+}
+.drawer-rel-id {
+  margin-right: var(--space-2);
+}
+.drawer-rel-state {
+  flex: 0 0 auto;
+  max-width: 45%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--fg-soft);
+  font-size: var(--type-small);
+}
+
+/* The plumbing under More: closed until asked for, then the fields' own grid. */
+.drawer-more {
+  margin-top: var(--space-2);
+}
+.drawer-more > summary {
+  min-height: 1.5rem;
+  color: var(--fg-soft);
+  font-size: var(--type-small);
+  cursor: pointer;
+}
+.drawer-more > summary:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+.drawer-more > .drawer-fields {
+  margin-top: var(--space-1);
+}
+
+/* A path on one line: its start gives way to an ellipsis, its last names stay. Plain text that
+   copies at a press, so it takes no link's colour. */
+.path-text {
+  display: inline-flex;
+  max-width: 100%;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: start;
+  white-space: nowrap;
+  cursor: copy;
+}
+.path-text-head {
+  flex: 0 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.path-text-tail {
+  flex: 0 0 auto;
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.path-text:hover {
+  text-decoration: underline dotted;
 }
 
 /* What the render wrote, as a page reads: only the server's own markup ever lands here. */
@@ -176,7 +350,7 @@
   padding-left: var(--space-6);
 }
 .drawer-render a {
-  color: var(--accent);
+  color: var(--link, var(--accent));
 }
 .drawer-render code {
   font-size: 0.9em;

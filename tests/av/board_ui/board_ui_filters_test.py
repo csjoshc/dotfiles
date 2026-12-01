@@ -25,12 +25,10 @@ CONTROLS = (
     "header-needs-you",
     "header-notify",
     "header-attention",
-    "header-theme",
-    "header-help",
+    "header-new-task",
     "zoom-out",
     "zoom-reset",
     "zoom-in",
-    "header-new-task",
 )
 
 
@@ -286,7 +284,7 @@ def test_the_theme_tool_switches_and_is_kept(board_at):
     page("set", "media", "dark")  # the board shows dark, with no choice kept
     assert _js(page, "document.documentElement.dataset.avTheme || 'none'") == "none"
 
-    page("click", "#header-theme")
+    page("click", "#av-theme")
     wait_for(
         lambda: _js(page, "document.documentElement.dataset.avTheme") == "light",
         "the root to show the light theme",
@@ -317,7 +315,8 @@ def test_every_tool_has_a_label_and_tooltip(board_at):
             ),
             f"the {control} tip",
         )
-        page("hover", "#filter-input")
+        # Off the tools to a part of the header with no tip, so the next tool's tip is the one shown.
+        page("hover", "#av-kind")
 
 
 def test_the_switches_show_what_is_on(board_at):
@@ -330,6 +329,9 @@ def test_the_switches_show_what_is_on(board_at):
     wait_for(lambda: _pressed(page, "view-switch-list") == "true", "List pressed")
     assert _pressed(page, "view-switch-board") == "false" and _pressed(page, "view-switch-graph") == "false"
     wait_for(lambda: "view=list" in _fragment(page), "the address to name the view")
+    # Grouping is the board's: back there to switch it.
+    page("click", "#view-switch-board")
+    wait_for(lambda: _pressed(page, "view-switch-board") == "true", "Board pressed")
     page("click", "#group-switch-none")
     wait_for(lambda: _pressed(page, "group-switch-none") == "true", "No grouping pressed")
     assert _pressed(page, "group-switch-epic") == "false"
@@ -373,7 +375,7 @@ def test_the_toolbar_fits_a_phone(board_at):
     wait_for(lambda: _there(page, "app-header"), "the header")
     controls = _js(
         page,
-        "[...document.querySelectorAll('#app-header [id]')].map((el) => {"
+        "[...document.querySelectorAll('#av-bar [id]')].map((el) => {"
         " const r = el.getBoundingClientRect();"
         " return { id: el.id, left: r.left, right: r.right,"
         " name: el.getAttribute('aria-label') || el.textContent.trim() }; })",
@@ -587,7 +589,9 @@ def test_a_tool_tip_shows_over_the_header(board_at):
         lambda: _js(page, "!!document.querySelector('.tool-tip')?.checkVisibility()"),
         "the tool's tip",
     )
-    # Mounted and in view is not enough: what a pointer meets at the tip's middle is the tip itself.
+    # Mounted and in view is not enough: what a pointer meets at the tip's middle is the tip itself. A
+    # tip takes no press (Tool.css), so it is made to take one here, for the point to find it.
+    _js(page, "document.querySelector('.tool-tip-place').style.pointerEvents = 'auto'")
     assert _pointed_at(page, ".tool-tip"), "the header draws over the tip"
 
 

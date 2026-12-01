@@ -223,7 +223,7 @@ def test_every_control_has_a_role_and_a_name(board_at, seeded, subtests):
         (f"{drawer}-action-cancel", "confirm-cancel", "the cancel dialog"),
         (f"{drawer}-action-merge", "confirm-merge", "the merge dialog"),
         ("header-new-task", "new-task-dialog", "the new task dialog"),
-        ("header-help", "help-overlay", "the help"),
+        ("av-help", "help-overlay", "the help"),
         ("header-attention", "attention-panel", "the attention panel"),
         ("filter-state", "filter-state-menu", "a filter's menu"),
     ):
@@ -240,8 +240,9 @@ def test_the_page_has_landmarks_and_headings(board_at, seeded):
     view = _view(seed.task("working"))
     page = _board(board_at)
     with checks.test("the header is a banner"):
-        assert _js(page, "(() => { const h = document.getElementById('app-header');"
-                         " return h.tagName === 'HEADER' && !h.closest('article, aside, main, nav, section'); })()")
+        # The shell's one header holds the board's tools: it is the page's banner.
+        assert _js(page, "(() => { const h = document.getElementById('app-header').closest('header');"
+                         " return h?.id === 'av-bar' && !h.closest('article, aside, main, nav, section'); })()")
     with checks.test("the board is main"):
         assert _js(page, "document.querySelectorAll('main').length") == 1
         assert _js(page, "document.querySelector('main').contains(document.querySelector('.card'))")
@@ -276,6 +277,7 @@ def test_state_is_never_colour_alone(board_at, seeded, subtests):
             wait_for(lambda view=view: _in_page(page, f"row-{view['short']}"), "the row")
             assert view["label"] in _js(page, f"document.getElementById('row-{view['short']}').textContent")
     page("click", "#view-switch-graph")
+    page("click", "#graph-done")  # the done and cancelled nodes hide until shown
     for state, view in shown.items():
         with subtests.test(f"the {state} node"):
             wait_for(lambda view=view: _in_page(page, f"node-{view['short']}"), "the node")
@@ -381,9 +383,11 @@ def test_disabled_controls_say_why_to_everyone(board_at, seeded, page, tmp_path,
         drawer = _open(page, ready["uid"], ready["short"])
         says_why(f"{drawer}-action-start", reason)
     with subtests.test("Reply"):
+        # A task that takes no reply draws no field to focus: one line says why, to everyone.
         drawer = _open(page, done["uid"], done["short"])
-        field = _js(page, f"(() => {{ const el = document.querySelector('#{drawer}-reply textarea'); el.id ||= 'avReplyField'; return el.id; }})()")
-        says_why(field, "this task offers no reply")
+        line = wait_for(lambda: _js(page, f"document.querySelector('#{drawer}-reply .reply-none')?.textContent"), "the line")
+        assert "this task offers no reply" in line
+        assert _js(page, f"document.querySelector('#{drawer}-reply textarea')") is None
     with subtests.test("Alerts"):
         _close(page)
         says_why("header-notify", "Notifications are off for this site")
@@ -433,6 +437,7 @@ def test_the_list_is_a_table_and_the_graph_names_its_nodes(board_at, seeded, sub
         heads = _js(page, "[...document.querySelectorAll('#list-table th')].map((th) => th.textContent)")
         assert len(heads) >= 5 and all(heads), heads
     page("click", "#view-switch-graph")
+    page("click", "#graph-done")  # the done and cancelled nodes hide until shown
     with subtests.test("each node is named by its id, title and state"):
         for view in shown.values():
             wait_for(lambda view=view: _in_page(page, f"node-{view['short']}"), "the node")
@@ -461,8 +466,8 @@ def _texts_reach_aa(board_at, seed, theme: str) -> list[str]:
     working = _view(seed.task("working"))
     _open(page, working["uid"], working["short"])
     _refusal(page, working["uid"], "the tracker refused the stop")
-    page("hover", "#header-theme")
-    wait_for(lambda: _js(page, "document.querySelector('.tool-tip') !== null"), "the theme tool's tip")
+    page("hover", "#header-needs-you")
+    wait_for(lambda: _js(page, "document.querySelector('.tool-tip') !== null"), "a tool's tip")
     low = []
     for what, selector in TEXTS.items():
         ratio = _js(page, f"(() => {{ const el = document.querySelector({json.dumps(selector)}); return el ? window.avRatio(el) : -1; }})()")
@@ -517,9 +522,10 @@ def test_the_theme_changes_everything_at_once(board_at, seeded):
     )
     before = _js(page, paint)
     scroller = f"(document.getElementById('{drawer}').closest('.board-drawer') ?? document.getElementById('{drawer}'))"
-    _js(page, f"{scroller}.scrollTop = 120; window.avStayed = 'yes'; 1")
+    # A place inside the scroll's range: at its very end a change of the content's height must move it.
+    _js(page, f"{scroller}.scrollTop = Math.min(120, ({scroller}.scrollHeight - {scroller}.clientHeight) / 2); window.avStayed = 'yes'; 1")
     top = _js(page, f"{scroller}.scrollTop")
-    page("click", "#header-theme")
+    page("click", "#av-theme")
     wait_for(lambda: _js(page, "document.documentElement.dataset.avShown") == "light", "the light theme")
     after = _js(page, paint)
     assert all(was != now for was, now in zip(before, after, strict=True)), (before, after)
@@ -562,7 +568,7 @@ def test_focus_rings_can_be_seen(board_at, seeded):
         _close(page)
         drawer = _open(page, ready["uid"], ready["short"])
         wait_for(lambda drawer=drawer: _in_page(page, f"{drawer}-harness"), "the agent select")
-        rings = {"a tool": "header-theme", "a card": f"card-{working['short']}", "a select": f"{drawer}-harness",
+        rings = {"a tool": "header-needs-you", "the header's theme": "av-theme", "a card": f"card-{working['short']}", "a select": f"{drawer}-harness",
                  "an action": f"{drawer}-action-start"}
         # A key press first: the page then draws the rings a keyboard's focus shows.
         page("press", "Shift")
@@ -582,18 +588,17 @@ def test_focus_rings_can_be_seen(board_at, seeded):
     assert low == [], low
 
 
-def test_the_two_theme_switches_agree(board_at):
+def test_the_one_theme_switch_turns_the_board(board_at):
     page = _board(board_at, theme="dark")
     shown = lambda: _js(page, "document.documentElement.dataset.avShown")  # noqa: E731
     assert shown() == "dark"
-    if _attr(page, "av-fold", "aria-expanded") == "false":
-        page("click", "#av-fold")
+    # One switch on the page: the shell's, in the header's cluster, with the panel folded or open.
+    assert _js(page, "document.querySelectorAll('#av-theme, #header-theme').length") == 1
     page("click", "#av-theme")
     wait_for(lambda: shown() == "light", "the shell's toggle to turn the board light")
     ground = _js(page, "getComputedStyle(document.querySelector('.card')).backgroundColor")
-    # The header's tool reads the same theme: its press goes back to dark, not to light again.
-    page("click", "#header-theme")
-    wait_for(lambda: shown() == "dark", "the header's tool to turn the board dark")
+    page("click", "#av-theme")
+    wait_for(lambda: shown() == "dark", "the toggle to turn the board dark again")
     assert _js(page, "getComputedStyle(document.querySelector('.card')).backgroundColor") != ground
 
 

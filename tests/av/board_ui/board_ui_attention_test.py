@@ -66,6 +66,8 @@ def _open_panel(page) -> None:
         lambda: _js(page, "document.getElementById('attention-panel')?.checkVisibility() === true"),
         "the attention panel to open",
     )
+    # The seed's stale claims are more than a fold of decisions starts open with, but each has a fix
+    # to press, so their fold starts open: nothing here opens it.
 
 
 def _tasks() -> list[dict]:
@@ -346,11 +348,11 @@ def test_the_panel_tabs_both_ways(board_at):
 
 
 def _rows_holding(page, rule: str, bead: str) -> int:
-    """How many of the panel's rows for `rule` name `bead`."""
+    """How many of the panel's rows for `rule` name `bead` (by its id's tip: the row shows the short id)."""
     return _js(
         page,
-        f"[...document.querySelectorAll('#attention-panel [data-rule={json.dumps(rule)}]')]"
-        f".filter((row) => row.textContent.includes({json.dumps(bead)})).length",
+        f"[...document.querySelectorAll('#attention-panel .attention-row[data-rule={json.dumps(rule)}]')]"
+        f".filter((row) => row.querySelector('.attention-id')?.title === {json.dumps(bead)}).length",
     )
 
 
@@ -370,6 +372,8 @@ def test_a_task_with_two_findings_loses_only_the_fixed(seeded, board_at):
     before = len(reclaims())
     snapshot = board.snapshot_path(board.page_path(north.project))
     text = snapshot.read_text()
+    # Its rule's fold lists the seed's other stale claims above it: bring it into the panel's view.
+    _js(page, f"document.getElementById('attention-{view['short']}-stale-claim-fix').scrollIntoView({{block: 'center'}}); 1")
     page("click", f"#attention-{view['short']}-stale-claim-fix")
     wait_for(lambda: north.tracker.bd.beads[bead]["status"] == "open", "the claim to be released")
     # The bead's status moves before the press's refresh writes the snapshot the collect keys on:
@@ -406,7 +410,7 @@ def test_the_panel_closes_when_the_last_finding_leaves(seeded, board_at):
     board_stream.watched(north.project)  # the server's watch sees the snapshot move
     wait_for(lambda: not _in_page(page, "attention-panel"), "the panel to close")
     # Focus lands on the header's next tool, never on the page itself.
-    wait_for(lambda: _js(page, "document.activeElement.id") == "header-theme", "focus on the next tool")
+    wait_for(lambda: _js(page, "document.activeElement.id") == "header-new-task", "focus on the next tool")
 
 
 def test_a_pending_fix_is_busy_and_keeps_focus(board_at, monkeypatch):
@@ -554,5 +558,5 @@ def test_the_tool_tells_open_and_tab_leaves_to_the_next_tool(board_at):
     # Tab on the panel's last button leaves to the header's next control, not the invisible guard.
     _js(page, "[...document.querySelectorAll('#attention-panel button')].at(-1).focus()")
     page("press", "Tab")
-    assert _js(page, "document.activeElement.id") == "header-theme"
+    assert _js(page, "document.activeElement.id") == "header-new-task"
     wait_for(lambda: not _in_page(page, "attention-panel"), "the panel to close")

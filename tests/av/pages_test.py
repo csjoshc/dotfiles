@@ -155,9 +155,9 @@ def test_a_shell_carries_the_chosen_theme():
 # Tokyo Night under the names a page reads it by: each colour in Night (dark), then in Day (light).
 TOKYO = {
     "--bg": ("#1a1b26", "#e1e2e7"), "--bg-sunk": ("#16161e", "#d5d6db"), "--bg-raised": ("#1f2335", "#e9e9ed"),
-    "--bg-hi": ("#292e42", "#c4c8da"), "--line": ("#2f334d", "#c8cad6"), "--line-strong": ("#3b4261", "#a8aecb"),
-    "--fg": ("#c0caf5", "#3359b2"), "--fg-soft": ("#a9b1d6", "#4c5a8a"), "--muted": ("#737aa2", "#4a5a95"),
-    "--faint": ("#565f89", "#525b88"), "--blue": ("#7aa2f7", "#145abb"), "--cyan": ("#7dcfff", "#006587"),
+    "--bg-hi": ("#292e42", "#d4d7e4"), "--line": ("#2f334d", "#c8cad6"), "--line-strong": ("#3b4261", "#a8aecb"),
+    "--fg": ("#c0caf5", "#363c49"), "--fg-soft": ("#a9b1d6", "#4c5a8a"), "--muted": ("#9ba0bc", "#4a5a95"),
+    "--faint": ("#8d95b8", "#525b88"), "--blue": ("#7aa2f7", "#145abb"), "--cyan": ("#7dcfff", "#006587"),
     "--teal": ("#1abc9c", "#0d6957"), "--green": ("#9ece6a", "#4c6531"), "--yellow": ("#e0af68", "#735933"),
     "--orange": ("#ff9e64", "#914b00"), "--red": ("#f7768e", "#a83246"), "--magenta": ("#bb9af7", "#781eed"),
 }
@@ -190,9 +190,9 @@ def test_pages_use_tokyo_night():
     for at, theme in enumerate((dark, chosen_light)):
         assert {name: theme.get(name) for name in TOKYO} == {name: colours[at] for name, colours in TOKYO.items()}
         assert {name: theme.get(name) for name in before} == {name: TOKYO[now][at] for name, now in before.items()}
-    # A filled button is the accent in dark. Day's blue is too pale under a label, so light fills with the text colour.
+    # A filled button is the accent in both themes, its label the page's ground (tests/av/palette_tokens_test.py).
     assert (dark["--btn"], dark["--on-btn"]) == ("#7aa2f7", "#1a1b26")
-    assert (chosen_light["--btn"], chosen_light["--on-btn"]) == ("#3359b2", "#e1e2e7")
+    assert (chosen_light["--btn"], chosen_light["--on-btn"]) == ("#145abb", "#e1e2e7")
 
 
 def test_each_task_state_has_a_colour():
@@ -295,20 +295,17 @@ def test_an_aria_disabled_button_takes_the_disabled_look():
     assert 'not([aria-disabled="true"])' in hover
 
 
-def test_the_panels_head_wraps_only_where_it_holds_the_edit_toggle():
-    """With Edit beside Comment the head's row can be too narrow for the status's words: they take
-    the row under the buttons then, on one line, rather than wrapping inside themselves. A head
-    that holds no Edit toggle keeps the row it has."""
-    rules = _shell_rules()
-    [head] = [declared for selector, declared in rules if selector == "#av-head"]
-    assert "flex-wrap" not in head, "the head alone is the row it was"
-    wrapped = [(selector, declared) for selector, declared in rules if "flex-wrap" in declared]
-    heads = [selector for selector, _ in wrapped if "#av-head" in selector]
-    assert heads and all(":has(#av-edit)" in selector for selector in heads)
-    # The status asks for a width the two toggles do not leave it, so it takes the row below,
-    # which a grow fills, and its words stand on one line.
-    status = [declared for selector, declared in rules if selector == "#av-head:has(#av-edit) #av-status"]
-    assert len(status) == 1 and status[0]["flex-basis"].endswith("em")
+def test_the_panels_head_gives_comment_edit_and_the_state_a_place_each():
+    """Comment, Edit and the agent's state each keep a place of the head's one row, whether the edit
+    client added Edit or not, so none moves when another comes or goes; the state is a pill on one line,
+    cut where the row ends."""
+    rules = dict(_shell_rules())
+    assert rules["#av-head"]["display"] == "grid" and "flex-wrap" not in rules["#av-head"]
+    places = {name: rules[f"#av-{name}"]["grid-area"] for name in ("pick", "edit", "status")}
+    assert places == {"pick": "1 / 1", "edit": "1 / 2", "status": "1 / 3"}
+    status = rules["#av-status"]
+    assert (status["white-space"], status["text-overflow"], status["border-radius"]) == ("nowrap", "ellipsis", "var(--radius-pill)")
+    assert not any("#av-head:has" in selector for selector in rules)
 
 
 def test_no_rule_reaches_send_its_field_or_those_lines_by_id_except_to_place_them():

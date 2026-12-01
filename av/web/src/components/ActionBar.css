@@ -3,14 +3,30 @@
    refusal's line are the shell's own controls (.av-button, .av-field, .av-status); what is here is
    where they sit. Colours, spacing and type come from the shell's variables. */
 
-/* The bar: one row of buttons that wraps, and never a scroll bar. */
+/* The bar: a line of buttons that wraps, and never a scroll bar; the one that undoes the work on a
+   line of its own at the right, and why Start is off between the two. */
 .action-bar {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+.action-line {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
   gap: var(--space-2);
 }
-/* A button with what belongs to it: its (i), and Start's select. They wrap as one. */
+.action-undoes {
+  justify-content: flex-end;
+}
+.action-why {
+  margin: 0;
+  color: var(--fg-soft);
+  font-size: var(--type-small);
+  line-height: var(--line-body);
+  overflow-wrap: anywhere;
+}
+/* A button with what belongs to it: Start's select. They wrap as one. */
 .action-slot,
 .action {
   display: inline-flex;
@@ -67,21 +83,6 @@
 /* What a press that is out says after the label, which stays. */
 .action-busy::before {
   content: "· ";
-}
-.action-info {
-  flex: none;
-  display: inline-grid;
-  place-items: center;
-  box-sizing: border-box;
-  width: 1rem;
-  height: 1rem;
-  border: 1px solid var(--line-strong);
-  border-radius: 50%;
-  color: var(--fg-soft);
-  font-size: 0.625rem;
-  line-height: 1;
-  cursor: help;
-  user-select: none;
 }
 /* The tip, drawn by the library in the page's top layer: never wider than the window. A folder it
    names keeps a line of its own. */
@@ -224,7 +225,7 @@
   background: var(--bg-hi);
 }
 
-/* A phone's width: every press is a finger's size, and the (i) large enough to point at. */
+/* A phone's width: every press is a finger's size. */
 @media (max-width: 37.5rem) {
   .action {
     gap: var(--space-2);
@@ -241,9 +242,5 @@
   .toast-close {
     width: 2.75rem;
     height: 2.75rem;
-  }
-  .action-info {
-    width: 1.5rem;
-    height: 1.5rem;
   }
 }

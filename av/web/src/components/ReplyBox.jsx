@@ -4,7 +4,8 @@
 // text — the box says what the server said instead. A second press while a reply is out sends
 // nothing, and an Enter an input method is still composing does not either. Over the server's cap
 // the box says how far over and Send is off: nothing is cut without a word. Where the task offers
-// no reply the whole part is off, and says so in words tied to the field.
+// no reply the part is one line that says so; a box that holds a draft, or the focus, when the
+// task stops offering one stays, off, and says so in words tied to the field.
 import { useCallback, useEffect, useId, useRef, useSyncExternalStore } from "react";
 import { Tooltip } from "@base-ui/react/tooltip";
 import * as api from "../api.js";
@@ -25,6 +26,15 @@ function setReply(uid, changes) {
 function subscribe(tell) {
   listeners.add(tell);
   return () => listeners.delete(tell);
+}
+
+/** Whether the task's reply part is its one line: no reply offered, nothing typed, sent or said for
+ * it, and no one in its box. `task` may be absent: the drawer asks before it knows the task. */
+export function useQuietReply(task) {
+  const uid = task?.uid ?? "";
+  const reply = useSyncExternalStore(subscribe, () => replyOf(uid));
+  if (!task || task.actions.some((action) => action.verb === "reply")) return false;
+  return reply === empty && !document.activeElement?.closest?.(".reply-box");
 }
 
 export function ReplyBox({ state, task }) {
@@ -68,6 +78,9 @@ export function ReplyBox({ state, task }) {
   const cap = textCap(state.rules);
   const over = Math.max(0, text.length - cap);
   const canSend = offered && text.trim() !== "" && over === 0;
+  // Why there is no reply, by the state's own word: a label that gives a cause after a colon keeps
+  // only what comes before it, so no sentence runs into another.
+  const none = `${task.label.split(":")[0]}: this task offers no reply.`;
 
   const change = (event) => setReply(uid, { text: event.target.value, said: "" });
 
@@ -135,7 +148,7 @@ export function ReplyBox({ state, task }) {
         </button>
         {!offered && (
           <p className="reply-why" id={whyId}>
-            {`${task.label}: this task offers no reply.`}
+            {none}
           </p>
         )}
         {said && (
@@ -153,6 +166,16 @@ export function ReplyBox({ state, task }) {
     </form>
   );
 
+  // A task that takes no reply, with nothing typed for it and no one in its box: one line says so.
+  const kept = text !== "" || said !== "" || busy || (area.current !== null && area.current === document.activeElement);
+  if (!offered && !kept) {
+    return (
+      <p className="reply-none" id={whyId}>
+        {none}
+      </p>
+    );
+  }
+
   // The same tree whether the task offers a reply or not: the box is drawn anew under a different
   // parent on the flip, and a remounted field drops the focus to the page. Only the off styling and
   // the tip change: a task whose state offers no reply shows the part off, the why note tied to the
@@ -163,7 +186,7 @@ export function ReplyBox({ state, task }) {
       {!offered && (
         <Tooltip.Portal>
           <Tooltip.Positioner sideOffset={6}>
-            <Tooltip.Popup className="tool-tip">{`${task.label}: this task offers no reply.`}</Tooltip.Popup>
+            <Tooltip.Popup className="tool-tip">{none}</Tooltip.Popup>
           </Tooltip.Positioner>
         </Tooltip.Portal>
       )}

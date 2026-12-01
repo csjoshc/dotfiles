@@ -164,9 +164,10 @@ def _leave(page, short: str) -> None:
 
 
 def _waits_on(label: str, needed: dict) -> bool:
-    """Whether a label says the task waits on `needed`, named by its short id: a blocker of the task's
-    own repo drops the repo's prefix."""
-    return label == f"Waiting on {needed['id'].removeprefix(needed['repo'] + '-')}"
+    """Whether a label says the task waits on `needed`: its short id when not all digits, else its
+    whole id (so "north-2" is never read "2")."""
+    short = needed["id"].removeprefix(needed["repo"] + "-")
+    return label == f"Waiting on {needed['id'] if short.isdigit() else short}"
 
 
 def _tip(page, button: str) -> str:
@@ -306,7 +307,9 @@ def test_waiting_names_what_it_waits_on(board_at, seeded):
     page = _board(board_at)
     shown = _hover(page, waiting["short"])
     _leave(page, waiting["short"])
-    assert _waits_on(shown["label"], needed) and _waits_on(shown["line"], needed)
+    # Said once: the label names it, the summary lists it by id and title, and no line repeats it.
+    assert _waits_on(shown["label"], needed) and shown["line"] == ""
+    assert needed["title"] in shown["text"]
     assert shown["verb"] == ""
     tagged = "[...document.querySelectorAll('.card-relation')].filter((el) => el.textContent).map((el) => el.id)"
     assert _js(page, tagged) == []

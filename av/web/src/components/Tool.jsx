@@ -10,10 +10,13 @@ import "./Tool.css";
  * @param {string} props.label the tool's name, always shown
  * @param {string} props.tip what a press does, or why the tool takes none
  * @param {number} [props.count] a number shown after the label, marked while it is above 0
+ * @param {number} [props.urgent] how many of `count` need the owner now: while some do, that number
+ *   is shown and marked; while none does, `count` is shown unmarked. Without it `count` is marked.
  * @param {boolean} [props.disabled] the tool takes no press; it still takes focus and shows its tip
  * @param {() => void} [props.onPress]
  */
-export function Tool({ id, icon, label, tip, count, disabled = false, onPress }) {
+export function Tool({ id, icon, label, tip, count, urgent, disabled = false, onPress }) {
+  const quiet = urgent === 0;
   return (
     <Tooltip.Root>
       <Tooltip.Trigger
@@ -24,16 +27,21 @@ export function Tool({ id, icon, label, tip, count, disabled = false, onPress })
         aria-disabled={disabled || undefined}
         aria-description={tip}
         data-count={count}
+        data-urgent={urgent}
         onClick={disabled ? undefined : onPress}
       >
         <svg className="tool-icon" viewBox="0 0 16 16" aria-hidden="true">
           <path d={icon} />
         </svg>
         <span>{label}</span>
-        {count != null && <span className="tool-count">{count}</span>}
+        {count != null && (
+          <span className="tool-count" data-quiet={quiet || undefined}>
+            {urgent || count}
+          </span>
+        )}
       </Tooltip.Trigger>
       <Tooltip.Portal>
-        <Tooltip.Positioner sideOffset={6}>
+        <Tooltip.Positioner className="tool-tip-place" sideOffset={6}>
           <Tooltip.Popup className="tool-tip">{tip}</Tooltip.Popup>
         </Tooltip.Positioner>
       </Tooltip.Portal>

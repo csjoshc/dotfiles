@@ -64,6 +64,7 @@ from avlib.board.state import (
     run_record,
     shape,
     state_word,
+    substate,
     tabs,
     task_state,
 )
@@ -110,6 +111,7 @@ __all__ = [
     "snapshot_path",
     "spec_files",
     "state_word",
+    "substate",
     "tabs",
     "task_kept",
     "task_state",

@@ -48,8 +48,8 @@ describe("a card that cannot be drawn", () => {
   it("says so in its own place among the cards, and the cards around it show and work", async () => {
     const { user, api, container } = draw([FIRST, BAD, WHOLE]);
 
-    const [first, undrawn, whole] = cards(container);
-    expect(ids(container)).toEqual([3, 1, 2]);
+    const [whole, first, undrawn] = cards(container);
+    expect(ids(container)).toEqual([2, 3, 1]);
     expect([lines(first), undrawn.textContent, lines(whole)]).toEqual([["riddle: Inverted how?"], NO_CARD, ["riddle: What is the goal?"]]);
     expect(within(undrawn).getByRole("alert")).toHaveTextContent(NO_CARD);
     expect([buttons(first), buttons(undrawn), buttons(whole)]).toEqual([OPEN, [], ["Reply", "Resolve", "Dismiss"]]);
@@ -62,7 +62,8 @@ describe("a card that cannot be drawn", () => {
 
     const { container } = draw([FIRST, BAD, WHOLE]);
 
-    expect(cards(container).map((card) => card.style.top)).toEqual(["150px", "400px", "1000px"]);
+    // The card on the whole note at the note's top, the first card under it, and this one at its passage.
+    expect(cards(container).map((card) => card.style.top)).toEqual(["100px", "180px", "400px"]);
   });
 
   it("is gone with its thought, and the thought shows when it comes back as one that can be drawn", () => {
@@ -70,11 +71,11 @@ describe("a card that cannot be drawn", () => {
     expect(queryByText(NO_CARD)).not.toBeNull();
 
     arrive(store, [FIRST, WHOLE], "r2");
-    expect([ids(container), queryByText(NO_CARD), container.textContent.includes(UNDRAWN)]).toEqual([[3, 2], null, false]);
+    expect([ids(container), queryByText(NO_CARD), container.textContent.includes(UNDRAWN)]).toEqual([[2, 3], null, false]);
 
     arrive(store, [FIRST, GOOD, WHOLE], "r3");
-    expect(ids(container)).toEqual([3, 1, 2]);
-    expect([lines(cards(container)[1]), buttons(cards(container)[1]), queryByText(NO_CARD)]).toEqual([["riddle: Which p50?"], OPEN, null]);
+    expect(ids(container)).toEqual([2, 3, 1]);
+    expect([lines(cards(container)[2]), buttons(cards(container)[2]), queryByText(NO_CARD)]).toEqual([["riddle: Which p50?"], OPEN, null]);
   });
 
   it("is tried again when its thought arrives anew, and shows once it can be drawn", () => {
@@ -106,8 +107,8 @@ describe("a sketch that cannot be drawn", () => {
   it("says so in its place in its card, whose lines and buttons show, as the other cards do", () => {
     const { container, getByRole } = draw([FIRST, sketched({ kind: "flow" }), { ...WHOLE, messages: [message({ text: "Its path.", sketch: FLOW })] }]);
 
-    const [first, card, whole] = cards(container);
-    expect(ids(container)).toEqual([3, 1, 2]);
+    const [whole, first, card] = cards(container);
+    expect(ids(container)).toEqual([2, 3, 1]);
     expect([lines(first), lines(card), buttons(card)]).toEqual([["riddle: Inverted how?"], ["riddle: Its path.", NO_SKETCH], OPEN]);
     expect(getByRole("alert")).toHaveTextContent(NO_SKETCH);
     expect(container.textContent).not.toContain(NO_CARD);

@@ -14,7 +14,8 @@ from avlib import board, views
 from avlib.board import joined
 from browser_support import wait_for
 
-COLS = views.rules()["columns"]
+# The List's order by state (selectors.js WORKFLOW).
+WORKFLOW = ("needs_you", "working", "in_review", "ready", "waiting", "done")
 
 
 def _js(page, script: str):
@@ -54,9 +55,18 @@ def _stamp(task: dict) -> float:
         return 0.0
 
 
+def _workflow(task: dict) -> int:
+    """A task's place in the List's default order: what waits on the owner first, Done last."""
+    if task["column"] == "needs_you" or task["request"] is not None:
+        return 0
+    if task["column"] == "todo":
+        return WORKFLOW.index("ready" if task["state"] == "ready" else "waiting")
+    return WORKFLOW.index(task["column"])
+
+
 def _ordered(tasks: list[dict]) -> list[dict]:
-    """The tasks in the List's row order: column, then last activity, newest first."""
-    return sorted(tasks, key=lambda task: (COLS.index(task["column"]), -_stamp(task)))
+    """The tasks in the List's row order: workflow, then last activity, newest first."""
+    return sorted(tasks, key=lambda task: (_workflow(task), -_stamp(task)))
 
 
 def _edges(tasks: list[dict]) -> set[tuple[str, str]]:
@@ -155,7 +165,7 @@ def test_the_list_is_virtualised(board_at):
 
 
 def test_the_graph_draws_each_dependency(board_at):
-    page, seed = board_at("view=graph")
+    page, seed = board_at("view=graph&graph-done=1")
     tasks = _tasks()
     edges = _edges(tasks)
     assert edges, "the seed holds dependencies"
@@ -170,7 +180,7 @@ def test_the_graph_draws_each_dependency(board_at):
 
 
 def test_selecting_a_node_highlights_its_edges(board_at):
-    page, seed = board_at("view=graph")
+    page, seed = board_at("view=graph&graph-done=1")
     ready = _view(seed, "ready")
     tasks = _tasks()
     wait_for(lambda: _in_page(page, f"node-{ready['short']}"), "the graph to draw")
@@ -226,7 +236,8 @@ def test_the_list_shares_the_boards_selection(board_at):
     wait_for(lambda: _in_page(page, f"row-{view['short']}"), "the row to draw")
     page("click", f"#row-{view['short']}")
     wait_for(lambda: _state(page, "state.selected") == view["uid"], "the row's task to be selected")
-    board_at("view=board")
+    # The view's own switch: an address with no task in it would close the drawer, and the selection with it.
+    page("click", "#view-switch-board")
     wait_for(lambda: _in_page(page, f"card-{view['short']}"), "the card to draw")
     assert _state(page, "state.selected") == view["uid"]
 
@@ -263,7 +274,7 @@ def test_no_match_says_so_in_the_list(board_at):
 
 
 def test_a_graph_node_opens_the_drawer(board_at):
-    page, seed = board_at("view=graph")
+    page, seed = board_at("view=graph&graph-done=1")
     view = _view(seed, "ready")
     wait_for(lambda: _in_page(page, f"node-{view['short']}"), "the node to draw")
     page("click", f"#node-{view['short']}")
@@ -280,7 +291,7 @@ def test_a_wide_graph_scrolls(board_at, seeded):
         repo.tracker.bd.block(later, earlier)
         earlier = later
     board.refresh(repo.project)
-    page, _ = board_at("view=graph")
+    page, _ = board_at("view=graph&graph-done=1")
     page("set", "viewport", "800", "600")
     last = next(view for view in _tasks() if view["id"] == earlier)
     wait_for(lambda: _in_page(page, f"node-{last['short']}"), "the chain to draw")
@@ -296,7 +307,7 @@ def test_a_wide_graph_scrolls(board_at, seeded):
 
 
 def test_the_graph_runs_downward_on_a_phone(board_at):
-    page, _ = board_at("view=graph")
+    page, _ = board_at("view=graph&graph-done=1")
     page("set", "viewport", "375", "700")
     tasks = _tasks()
     wait_for(lambda: _in_page(page, "graph-svg"), "the graph to draw")
@@ -309,7 +320,7 @@ def test_the_graph_runs_downward_on_a_phone(board_at):
 
 
 def test_no_match_says_so_in_the_graph(board_at):
-    page, _seed = board_at("view=graph")
+    page, _seed = board_at("view=graph&graph-done=1")
     wait_for(lambda: _in_page(page, "graph-svg"), "the graph to draw")
     page("fill", "#filter-input", "a string no task holds")
     wait_for(lambda: _in_page(page, "graph-no-match"), "the no-match line to show")
@@ -319,7 +330,7 @@ def test_no_match_says_so_in_the_graph(board_at):
 def test_every_node_scrolls_into_view_on_a_phone(board_at):
     """At 375 px every node a band holds can be scrolled wholly into view, and focusing a node at
     the scroll's other end brings it into view."""
-    page, _seed = board_at("view=graph")
+    page, _seed = board_at("view=graph&graph-done=1")
     page("set", "viewport", "375", "700")
     wait_for(lambda: _in_page(page, "graph-svg"), "the graph to draw")
     out = _nodes_out_of_view(page)
@@ -338,7 +349,7 @@ def test_every_node_scrolls_into_view_on_a_phone(board_at):
 
 def test_a_hundred_nodes_all_scroll_into_view_on_a_phone(board_at):
     """At 375 px on a board of a hundred tasks every node can be scrolled wholly into view."""
-    page, _seed = board_at("view=graph", tasks=100)
+    page, _seed = board_at("view=graph&graph-done=1", tasks=100)
     page("set", "viewport", "375", "700")
     wait_for(lambda: _in_page(page, "graph-svg"), "the graph to draw")
     out = _nodes_out_of_view(page)
@@ -380,7 +391,7 @@ def test_every_state_pill_reads(board_at):
 def test_a_dimmed_node_still_reads_and_the_dimming_ends(board_at):
     """A dimmed node's words keep 4.5:1 in both themes; the dimming ends when the drawer closes, and
     a selection the filter hides dims nothing."""
-    page, seed = board_at("view=graph")
+    page, seed = board_at("view=graph&graph-done=1")
     ready = _view(seed, "ready")
     other = next(view for view in _tasks() if view["uid"] != ready["uid"])
     wait_for(lambda: _in_page(page, f"node-{ready['short']}"), "the graph to draw")
@@ -416,6 +427,8 @@ def test_a_dimmed_node_still_reads_and_the_dimming_ends(board_at):
         "the dimming to end with the drawer",
     )
     # A selection the filter hides dims nothing.
+    # Closing the drawer took the selection with it: select the task again as a click does.
+    _dispatch(page, {"type": "select", "uid": ready["uid"]})
     _dispatch(page, {"type": "openDrawer", "uid": ready["uid"]})
     wait_for(lambda: _state(page, "state.drawer?.uid") == ready["uid"], "the drawer to reopen")
     page("fill", "#filter-input", other["title"])
@@ -428,7 +441,7 @@ def test_a_dimmed_node_still_reads_and_the_dimming_ends(board_at):
 def test_a_nodes_state_and_edges_read_in_words(board_at):
     """A node carries its state in words a screen reader gets in its name — a mark that is no colour
     alone — and its description says what it waits on and what waits on it."""
-    page, seed = board_at("view=graph")
+    page, seed = board_at("view=graph&graph-done=1")
     ready = _view(seed, "ready")
     waiting = _view(seed, "waiting")
     wait_for(lambda: _in_page(page, f"node-{ready['short']}"), "the graph to draw")
@@ -459,19 +472,22 @@ def test_a_nodes_state_and_edges_read_in_words(board_at):
 
 def test_tab_moves_through_the_nodes_in_layout_order(board_at):
     """Tab walks the nodes band by band — the order the layout draws, not the order the task list
-    holds."""
-    page, _seed = board_at("view=graph")
+    holds — then the unlinked nodes under their heading row by row."""
+    page, _seed = board_at("view=graph&graph-done=1")
     page("set", "viewport", "1100", "700")
     wait_for(lambda: _in_page(page, "graph-svg"), "the graph to draw")
     expected = _js(
         page,
-        "(() => { const nodes = [...document.querySelectorAll('.graph-node')]"
+        "(() => { const head = document.getElementById('graph-loose-head')?.getBoundingClientRect().top ?? Infinity;"
+        " const nodes = [...document.querySelectorAll('.graph-node')]"
         " .map((el) => ({ id: el.id, box: el.getBoundingClientRect() }));"
         " const bands = new Map();"
-        " for (const n of nodes) {"
+        " for (const n of nodes.filter((n) => n.box.top < head)) {"
         " (bands.get(n.box.left) ?? bands.set(n.box.left, []).get(n.box.left)).push(n); }"
+        " const rows = nodes.filter((n) => n.box.top >= head)"
+        " .sort((a, b) => a.box.top - b.box.top || a.box.left - b.box.left);"
         " return [...bands.entries()].sort((a, b) => a[0] - b[0])"
-        " .flatMap(([, list]) => list.sort((a, b) => a.box.top - b.box.top)).map((n) => n.id); })()",
+        " .flatMap(([, list]) => list.sort((a, b) => a.box.top - b.box.top)).concat(rows).map((n) => n.id); })()",
     )
     assert len(expected) > 3
     page("focus", f"#{expected[0]}")
@@ -516,7 +532,7 @@ def _tabbed_nodes_left_cut(page) -> list[str]:
 def test_tab_brings_each_focused_node_wholly_into_view_on_a_phone(board_at):
     """At 375 px a node that takes focus is scrolled to the nearest edge so that it is wholly in
     view: real Tab keys through every node leave none cut by the view's edge."""
-    page, _seed = board_at("view=graph")
+    page, _seed = board_at("view=graph&graph-done=1")
     page("set", "viewport", "375", "700")
     wait_for(lambda: _in_page(page, "graph-svg"), "the graph to draw")
     cut = _tabbed_nodes_left_cut(page)
@@ -525,7 +541,7 @@ def test_tab_brings_each_focused_node_wholly_into_view_on_a_phone(board_at):
 
 def test_tab_brings_each_of_a_hundred_nodes_wholly_into_view_on_a_phone(board_at):
     """At 375 px on a board of a hundred tasks every node Tab focuses is wholly in view."""
-    page, _seed = board_at("view=graph", tasks=100)
+    page, _seed = board_at("view=graph&graph-done=1", tasks=100)
     page("set", "viewport", "375", "700")
     wait_for(lambda: _in_page(page, "graph-svg"), "the graph to draw")
     cut = _tabbed_nodes_left_cut(page)
@@ -555,7 +571,7 @@ def test_a_nodes_three_lines_fit_on_a_phone_and_roomy(board_at):
     """A node's three lines — id, title, state — are each whole at 375 px and at 1280 px: the id
     does not wrap, the title is cut with an ellipsis when long, and nothing is clipped
     vertically."""
-    page, _seed = board_at("view=graph")
+    page, _seed = board_at("view=graph&graph-done=1")
     wait_for(lambda: _in_page(page, "graph-svg"), "the graph to draw")
     node_width = "document.querySelector('.graph-node').style.width"
     for width, narrow in (("375", True), ("1280", False)):

@@ -224,13 +224,19 @@ def _close_dialog(page, name: str, said: str) -> None:
 def _board(board_at):
     page, _ = board_at()
     page("set", "viewport", "1600", "900")
-    fold = wait_for(lambda: _js(page, "document.querySelector('.col-fold')?.id ?? ''"), "the board to load")
-    page("click", f"#{fold}")
+    wait_for(lambda: _js(page, "document.querySelector('.col-head') != null"), "the board to load")
+    return page
+
+
+def _unfold_done(page) -> None:
+    """Press Done's fold once it is drawn — it exists only while a card is hidden there, and
+    the open drawer can sit over it, so the press goes through the page."""
+    fold = wait_for(lambda: _js(page, "document.querySelector('.col-fold')?.id ?? ''"), "a card hidden in Done")
+    _js(page, f"document.getElementById({json.dumps(fold)}).click()")
     wait_for(
         lambda: _js(page, f"document.getElementById({json.dumps(fold)})?.getAttribute('aria-expanded')") == "true",
         "Done to unfold",
     )
-    return page
 
 
 def _open(page, short: str) -> str:
@@ -431,8 +437,9 @@ def test_two_tasks_cross_the_board_together(board_at, seeded, posts, page, monke
         armed(page, "confirm-merge-go")
         page("click", "#confirm-merge-go")
         _use_passkey(page)
-        _moves(page, view_a["short"], "done", "done")
         _close_dialog(page, "merge", f"Merged pull request #{PULL['number']}")
+        _unfold_done(page)
+        _moves(page, view_a["short"], "done", "done")
         assert _merges(seed) == [["gh", "pr", "merge", str(PULL["number"]), "--merge", "--match-head-commit", HEAD]]
         assert repo.tracker.bd.beads[bead_a]["status"] == "closed"
         assert _card(page, view_b["short"]) == ("working", "working")  # the plan still runs
