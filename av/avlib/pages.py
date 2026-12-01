@@ -16,7 +16,7 @@ import urllib.parse
 from html import escape
 from pathlib import Path
 
-from avlib import doc_css, kinds
+from avlib import doc_css, kinds, page_header
 from avlib.page_passkey_script import PASSKEY_JS
 
 _REPO = Path(__file__).resolve().parents[2]
@@ -185,32 +185,15 @@ def _css() -> str:
 .av-body > :is(.av-doc, .av-frame) {{ width: 100%; }}
 /* What is under the header is the window less the header: the client measures it into --av-bar-h. */
 .av-body > :not(#av-bar) {{ --av-below: calc(100vh - var(--av-bar-h, 2.75rem)); }}
-/* The one header. Kind and title on the left, the page's zone after it, and the cluster on the right, the
-   same on every page. It stays at the window's top while the page scrolls. */
-#av-bar {{ grid-column: 1 / -1; grid-row: 1; position: sticky; top: 0; z-index: 25; box-sizing: border-box;
-  display: flex; align-items: stretch; gap: var(--space-3); min-height: 2.75rem; padding: 0 var(--space-3);
-  background: var(--bg2); border-bottom: 1px solid var(--s0); font-size: var(--type-body); line-height: var(--line-tight); }}
-#av-where {{ display: flex; align-items: baseline; align-self: center; gap: var(--space-2); flex: 0 1 auto; min-width: 0;
-  white-space: nowrap; }}
-#av-kind {{ font-weight: var(--strong-weight); }}
-#av-title {{ min-width: 0; overflow: hidden; text-overflow: ellipsis; color: {_QUIET_INK}; }}
-#av-tools {{ display: flex; align-items: center; flex: 1 1 auto; min-width: 0; }}
-#av-cluster {{ display: flex; align-items: center; gap: var(--space-1); flex: none; margin-left: auto; }}
-#av-text {{ display: flex; align-items: center; gap: 2px; }}
-#av-cluster [hidden] {{ display: none; }}
-.av-icon {{ display: grid; place-items: center; flex: none; box-sizing: border-box; min-width: 1.75rem; height: 1.75rem;
-  padding: 0 var(--space-1); background: none; color: {_QUIET_INK}; border: 0; border-radius: var(--radius-2); cursor: pointer;
-  font: inherit; font-size: var(--type-small); font-weight: 500; }}
-.av-icon:hover:not(:disabled):not([aria-disabled="true"]) {{ background: color-mix(in srgb, var(--s0) 55%, transparent); color: var(--fg); }}
-.av-icon:focus-visible {{ outline: 2px solid var(--accent); outline-offset: 1px; }}
-.av-icon:disabled, .av-icon[aria-disabled="true"] {{ opacity: .6; cursor: default; }}
-.av-icon svg {{ width: 1rem; height: 1rem; }}
+{page_header.css(_QUIET_INK)}
 /* The frame an HTML page runs in fills what the panel leaves. A page that sets no background shows the
    frame's own, so that is the browser's page colour, as it was when the page was the top window. */
 .av-frame {{ flex: 1; min-width: 0; height: var(--av-below); border: 0; background: Canvas; }}
 /* The one board's client fills the same space, in the shell's own document. */
 #board-root {{ flex: 1; min-width: 0; height: var(--av-below); }}
 {doc_css.DOC_CSS}
+/* The panel keeps its text in px, as the board's text size leaves it alone (web/src/zoom.js); quiet text
+   is never under 12px, whatever the light theme's quiet scale. */
 #av-panel, #av-comment {{ --ink2: {_QUIET_INK};
   --ghost: color-mix(in srgb, var(--s0) 55%, transparent); }}
 /* The width is the user's, set by dragging the panel's edge; with none kept it follows the window,
@@ -225,31 +208,15 @@ def _css() -> str:
 #av-size:is(:hover, :focus-visible, .av-held) {{ outline: 0;
   background: linear-gradient(to right, transparent 3px, var(--accent) 3px 5px, transparent 5px); }}
 #av-panel.av-hidden {{ display: none; }}
-/* The one help of every page, the header's help button opens it: a modal over a scrim, a head with its
-   title and Close that stays, and a body that scrolls within the window. The page fills the body: its keys
-   as a table (.av-keys), and what it says in short sections (.av-help-section). */
-#av-help-dialog {{ box-sizing: border-box; width: min(36rem, calc(100vw - 2rem)); max-height: calc(100dvh - 2rem);
-  padding: 0; border: 1px solid var(--s1); border-radius: var(--radius-3); background: var(--bg); color: var(--fg);
-  font: inherit; font-size: var(--type-body); line-height: var(--line-body); }}
-#av-help-dialog[open] {{ display: flex; flex-direction: column; }}
-#av-help-dialog::backdrop {{ background: color-mix(in srgb, var(--bg2) 70%, transparent); }}
-.av-help-head {{ display: flex; align-items: center; justify-content: space-between; gap: var(--space-4); flex: none;
-  padding: var(--space-3) var(--space-4); border-bottom: 1px solid var(--s0); }}
-#av-help-title {{ margin: 0; font-size: var(--type-title); font-weight: var(--strong-weight); line-height: var(--line-tight); }}
-#av-help-body {{ flex: 1; min-height: 0; overflow-y: auto; padding: var(--space-2) var(--space-4) var(--space-4); }}
-.av-keys {{ display: grid; grid-template-columns: max-content 1fr; gap: var(--space-1) var(--space-3); margin: var(--space-2) 0 0; }}
-.av-keys > div {{ display: contents; }}
-.av-keys dt {{ text-align: right; }}
-.av-keys dd {{ margin: 0; color: {_QUIET_INK}; }}
-.av-keys kbd {{ font-family: inherit; font-weight: var(--strong-weight); }}
-.av-help-section h3 {{ margin: var(--space-3) 0 var(--space-1); font-size: var(--type-body); font-weight: var(--strong-weight);
-  line-height: var(--line-tight); }}
-.av-help-section ul {{ margin: 0; padding-left: var(--space-4); }}
-.av-help-section li + li {{ margin-top: var(--space-1); }}
 /* Folded, the panel is not drawn: the page gets the width, and the header's toggle brings it back. */
 :root[data-av-panel="folded"] #av-panel {{ display: none; }}
-/* The panel's first row: the session's state and the Comment toggle. */
-#av-head {{ display: flex; align-items: center; gap: 2px; padding: 6px 8px; border-bottom: 1px solid var(--s0); }}
+/* The panel's first row, a place for each part, so none trades places with another: Comment, then Edit
+   (the edit client adds it after Comment on a doc that can be edited), then the agent's state, at the
+   row's end, one line cut where the row ends and said in full in its tooltip. */
+#av-head {{ display: grid; grid-template-columns: auto auto minmax(0, 1fr); align-items: center; gap: var(--space-1);
+  padding: 6px 8px; border-bottom: 1px solid var(--s0); }}
+#av-pick {{ grid-area: 1 / 1; }}
+#av-edit {{ grid-area: 1 / 2; }}
 /* A dot on the fold button: the agent answered while the panel was folded. */
 #av-fold {{ position: relative; }}
 #av-fold.av-unread::after {{ content: ""; position: absolute; top: 3px; right: 3px; width: 7px; height: 7px;
@@ -257,16 +224,20 @@ def _css() -> str:
 /* The mark is where a press leads: a sun while the page is dark, a moon while it is light. */
 #av-theme .av-moon, :root[data-av-shown="light"] #av-theme .av-sun {{ display: none; }}
 :root[data-av-shown="light"] #av-theme .av-moon {{ display: block; }}
-/* Connected is a dot before the words: the palette's green is under 3:1 as text
-   on the panel in light. */
-#av-status {{ flex: 1; min-width: 0; padding: 0 6px; font-size: calc(12px * var(--quiet-scale)); line-height: 1.35;
-  color: var(--ink2); font-weight: var(--quiet-weight); }}
-#av-status.av-on::before {{ content: ""; display: inline-block; width: 6px; height: 6px; margin-right: 6px;
-  border-radius: 50%; background: var(--ok); vertical-align: 1px; }}
-/* With the Edit toggle beside Comment the row can be too narrow for the status's words: they stand on
-   the row under the buttons then, on one line. A head that holds no Edit toggle is the row it was. */
-#av-head:has(#av-edit) {{ flex-wrap: wrap; }}
-#av-head:has(#av-edit) #av-status {{ order: 1; flex-basis: 12em; }}
+/* The agent's state is a pill: a dot before the words, green while an agent is connected and faint while
+   none is. The colour is the dot's alone: the words keep the ink. */
+#av-status {{ grid-area: 1 / 3; justify-self: end; box-sizing: border-box; max-width: 100%; padding: 0 var(--space-2);
+  border: 1px solid var(--s0); border-radius: var(--radius-pill); white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+  font-size: max(12px, calc(12px * var(--quiet-scale))); line-height: 1.6;
+  color: var(--ink2); font-weight: var(--quiet-weight); cursor: default; }}
+#av-status::before {{ content: ""; display: inline-block; width: 6px; height: 6px; margin-right: 6px;
+  border-radius: 50%; background: var(--faint); vertical-align: 1px; }}
+#av-status.av-on::before {{ background: var(--ok); }}
+/* What the panel says before anything is in it: how to begin. */
+#av-guide {{ margin: 0; color: var(--ink2); font-size: max(12px, calc(13px * var(--quiet-scale)));
+  font-weight: var(--quiet-weight); padding: 12px 12px 0; }}
+#av-guide:has(+ #av-entries:not(:empty)), #av-panel:has(#av-drafts:not([hidden])) #av-guide,
+#av-unavailable:not([hidden]) + #av-guide {{ display: none; }}
 /* One shape for every button with words that is not the shared one yet (.av-button, which Send is):
    outlined, and filled for the one that sends or adds. */
 :is(#av-comment, #av-drafts) button, #av-pick {{ flex: none; height: 28px; padding: 0 10px;
@@ -279,19 +250,19 @@ def _css() -> str:
 #av-pick[aria-pressed="true"] {{ background: var(--btn); border-color: var(--btn); color: var(--on-btn); }}
 :is(#av-comment, #av-drafts) button:hover:not(:disabled), #av-pick:hover {{ filter: brightness(.94); }}
 :is(#av-panel, #av-comment) button:not(.av-button):disabled {{ opacity: .6; cursor: default; }}
-#av-unavailable {{ margin: 0; padding: 8px 12px; font-size: calc(12px * var(--quiet-scale)); color: var(--ink2);
+#av-unavailable {{ margin: 0; padding: 8px 12px; font-size: max(12px, calc(12px * var(--quiet-scale))); color: var(--ink2);
   font-weight: var(--quiet-weight); border-bottom: 1px solid var(--s0); }}
 #av-entries {{ flex: 1; overflow-y: auto; padding: 12px; }}
 .av-e {{ font-size: 13px; overflow-wrap: anywhere; }}
 .av-e + .av-e {{ margin-top: 14px; }}
 .av-e .av-meta {{ display: flex; flex-wrap: wrap; align-items: center; gap: 2px 6px; margin-bottom: 2px;
-  color: var(--ink2); font-size: calc(12px * var(--quiet-scale)); font-weight: var(--quiet-weight); }}
+  color: var(--ink2); font-size: max(12px, calc(12px * var(--quiet-scale))); font-weight: var(--quiet-weight); }}
 .av-e.av-phase .av-text {{ white-space: pre-wrap; }}
 .av-e .av-sel {{ margin: 4px 0; padding: 4px 8px; background: var(--ghost); border-radius: 6px;
   font-size: 12px; }}
 /* A request's state is its word; the colour is a dot beside it, never the text's. */
 .av-e .av-tag {{ display: inline-flex; align-items: center; gap: 4px; padding: 0 6px; border: 1px solid var(--s0);
-  border-radius: 999px; color: var(--ink2); font-size: calc(11px * var(--quiet-scale)); line-height: 1.5;
+  border-radius: 999px; color: var(--ink2); font-size: max(12px, calc(12px * var(--quiet-scale))); line-height: 1.5;
   font-weight: var(--quiet-weight); }}
 .av-e .av-tag:empty {{ display: none; }}
 .av-e .av-tag::before {{ content: ""; width: 6px; height: 6px; border-radius: 50%; background: var(--dot, var(--ink2)); }}
@@ -315,7 +286,7 @@ def _css() -> str:
   box-shadow: 0 8px 24px rgba(0,0,0,.22); font-size: 13px; line-height: 1.5; }}
 /* What the comment is about, on one line and cut where the box ends: a long passage leaves the box
    its size, and the buttons in the window. */
-#av-comment .av-about {{ margin-bottom: 6px; color: var(--ink2); font-size: calc(12px * var(--quiet-scale));
+#av-comment .av-about {{ margin-bottom: 6px; color: var(--ink2); font-size: max(12px, calc(12px * var(--quiet-scale)));
   font-weight: var(--quiet-weight); white-space: nowrap;
   overflow: hidden; text-overflow: ellipsis; }}
 #av-comment textarea {{ width: 100%; }}
@@ -329,7 +300,7 @@ def _css() -> str:
 #av-drafts li {{ display: flex; gap: 8px; align-items: flex-start; padding: 6px 0;
   border-bottom: 1px solid var(--s0); }}
 #av-drafts li > div {{ flex: 1; min-width: 0; overflow-wrap: anywhere; }}
-#av-drafts .av-quote {{ color: var(--ink2); font-size: calc(12px * var(--quiet-scale)); font-weight: var(--quiet-weight); }}
+#av-drafts .av-quote {{ color: var(--ink2); font-size: max(12px, calc(12px * var(--quiet-scale))); font-weight: var(--quiet-weight); }}
 #av-drafts .av-drop {{ height: 24px; padding: 0 8px; }}
 #av-drafts .av-send-all {{ width: 100%; margin-top: 8px; }}
 /* The line for what went wrong and, below it, the one for what is under way (Sending…) are the shared
@@ -347,38 +318,17 @@ def _css() -> str:
 }}
 """
 
-# The one header of every page the shell draws: what the page is, on the left; the page's own tools in
-# the zone after it, which the page's client fills (the board's toolbar, a riddle note's setup); and
-# the cluster on the right, the same on every page: the theme, the help, the text size and the panel.
-_BAR_HTML = """
-<header id="av-bar" aria-label="Page header">
-  <div id="av-where"><span id="av-kind">{kind}</span>{title}</div>
-  <div id="av-tools">{tools}</div>
-  <div id="av-cluster" role="group" aria-label="Page controls">
-    <button id="av-theme" class="av-icon" type="button" aria-label="Switch theme" title="Switch between light and dark">
-      <svg class="av-sun" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" aria-hidden="true"><circle cx="8" cy="8" r="2.8"/><path d="M8 1.5v1.6M8 12.9v1.6M1.5 8h1.6M12.9 8h1.6M3.4 3.4l1.1 1.1M11.5 11.5l1.1 1.1M3.4 12.6l1.1-1.1M11.5 4.5l1.1-1.1"/></svg>
-      <svg class="av-moon" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round" aria-hidden="true"><path d="M13.5 9.6A5.8 5.8 0 0 1 6.4 2.5a5.8 5.8 0 1 0 7.1 7.1z"/></svg>
-    </button>
-    <button id="av-help" class="av-icon" type="button" aria-haspopup="dialog" aria-label="Help and keys" title="Help and keyboard shortcuts (?)">
-      <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" aria-hidden="true"><circle cx="8" cy="8" r="6.25"/><path d="M6.3 6.2a1.8 1.8 0 1 1 2.5 1.7c-.5.2-.8.6-.8 1.1v.4M8 11.4v.2"/></svg>
-    </button>
-    <div id="av-text" role="group" aria-label="Text size"{text}></div>
-    <button id="av-fold" class="av-icon" type="button" aria-expanded="true" aria-label="Hide the panel" title="Hide or show the panel"{fold}>
-      <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round" aria-hidden="true"><rect x="1.75" y="2.75" width="12.5" height="10.5" rx="1.5"/><path d="M10 2.75v10.5"/></svg>
-    </button>
-  </div>
-</header>
-"""
 
 
 _PANEL_HTML = """
 <aside id="av-panel"{hidden}>
   <div id="av-size" role="separator" aria-orientation="vertical" aria-label="Panel width" tabindex="0"></div>
   <div id="av-head">
-    <div id="av-status">connecting…</div>
+    <div id="av-status" title="Finding out whether an agent has this page open">connecting…</div>
     <button id="av-pick" type="button" aria-pressed="false" title="Point at an element to comment on (c)">Comment</button>
   </div>
   <p id="av-unavailable" role="status" hidden>Comments are unavailable on this page.</p>
+  <p id="av-guide">{guide}</p>
   <div id="av-entries"></div>
   <section id="av-drafts" hidden>
     <h2>Drafted comments</h2>
@@ -392,13 +342,6 @@ _PANEL_HTML = """
     <button class="av-button" data-variant="primary" type="submit">Send</button>
   </form>
 </aside>
-<dialog id="av-help-dialog" aria-labelledby="av-help-title">
-  <div class="av-help-head">
-    <h2 id="av-help-title">Keyboard shortcuts</h2>
-    <button class="av-button av-help-close" type="button">Close</button>
-  </div>
-  <div id="av-help-body" role="region" aria-labelledby="av-help-title" tabindex="0"></div>
-</dialog>
 <div id="av-comment">
   <div class="av-about"></div>
   <textarea rows="3" placeholder="Comment on the selection…"></textarea>
@@ -409,6 +352,11 @@ _PANEL_HTML = """
   </div>
 </div>
 """
+
+
+# What the empty panel says: how to begin, and where what is sent goes. A doc that can be edited says Edit too.
+_GUIDE = "Press Comment, then point at the page to comment; comments go to the agent."
+_GUIDE_EDIT = "Press Comment and select text to comment, or press Edit to change a block; comments go to the agent."
 
 
 def _client(signed_id: str) -> str:
@@ -477,6 +425,7 @@ def _shell(
     riddle: str | None = None,
     kind: str = "Doc",
     tools: str = "",
+    guide: str = "",
 ) -> str:
     """The shell page around what it shows. The title is a file's name or an app's URL: text, never markup.
     Every page opens with the Comment toggle off: reading, selecting to copy and clicking are the
@@ -489,9 +438,10 @@ def _shell(
     A riddle note supplies its built client tags through `riddle`.
     `kind` and the title name the page in the header; `tools` is markup for its page zone, already
     safe. A page with no panel shows no panel toggle, and a framed page no text size: its text is the
-    frame's."""
-    panel = _PANEL_HTML.format(hidden="" if chat else ' class="av-hidden"')
-    bar = _BAR_HTML.format(
+    frame's. `guide` is what the empty panel says to begin with (GUIDE by default)."""
+    guide = guide or _GUIDE
+    panel = _PANEL_HTML.format(hidden="" if chat else ' class="av-hidden"', guide=escape(guide))
+    bar = page_header.BAR_HTML.format(
         kind=escape(kind), title=f'<span id="av-title">{escape(title)}</span>' if kind != "Board" else "", tools=tools,
         text=" hidden" if kind in ("Page", "App") else "",
         fold=" hidden" if not chat or riddle is not None else "",
@@ -507,7 +457,7 @@ def _shell(
 {head}<style>{style}</style>
 {tags}<body class="{body}">
 {bar}{subject_html}
-{panel}
+{panel}{page_header.HELP_HTML}
 {_client(signed_id)}
 """
 
@@ -526,7 +476,7 @@ def doc_page(
     if not riddle:
         marked = "" if rev is None else f' data-rev="{escape(rev)}"'
         subject = f'<main class="av-doc"{marked}>{body_html}</main><div class="av-marks"></div>'
-        shell = _shell(title, subject, signed_id, chat, theme=theme)
+        shell = _shell(title, subject, signed_id, chat, theme=theme, guide=_GUIDE if rev is None else _GUIDE_EDIT)
         if rev is None:
             return shell
         src = f"/p/{urllib.parse.quote(signed_id, safe='')}/client/edit/main.js"

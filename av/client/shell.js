@@ -139,6 +139,11 @@ es.addEventListener("thread", (ev) => {
   refreshTags();
   statusEl.textContent = !snap.agentConnected ? "waiting for an agent"
     : snap.agentPulls ? "agent reads requests at its next turn" : "agent connected";
+  // The pill's words are short; its tooltip says what they mean for what is sent.
+  statusEl.title = !snap.agentConnected
+    ? "No agent has this page open yet. What you send waits here, and the agent reads it once it opens the page."
+    : snap.agentPulls ? "An agent has this page open, and reads what you send at the start of its next turn."
+      : "An agent has this page open: what you send reaches it now.";
   statusEl.classList.toggle("av-on", snap.agentConnected);
   // Handed on as `doc` and `thoughts` are, for what else on the page shows whether an agent is connected.
   document.dispatchEvent(new CustomEvent("av:thread", { detail: snap }));
@@ -738,6 +743,9 @@ const showDrafts = () => {
     return li;
   }));
   sendAll.textContent = drafts.length === 1 ? "Send 1 comment" : `Send ${drafts.length} comments`;
+  // One filled Send at a time: while comments wait, theirs is the panel's, and the message's is outlined.
+  if (drafts.length) sendButton.removeAttribute("data-variant");
+  else sendButton.dataset.variant = "primary";
   draftsEl.hidden = drafts.length === 0;
   // Also the drafts a reload brought back: they wait in a panel that may have been kept folded.
   if (drafts.length) unfold();

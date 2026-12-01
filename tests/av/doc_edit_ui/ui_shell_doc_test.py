@@ -6,7 +6,7 @@ agent-browser or the runtime's packages missing skips the file."""
 import shutil
 
 import pytest
-from browser_support import box_is_open, comment_mode, picking, wait_for
+from browser_support import box_is_open, comment_mode, comment_on, drafts, picking, wait_for
 from ui_shell_shots import start
 
 pytestmark = [
@@ -81,6 +81,52 @@ def test_the_help_is_the_one_modal_with_the_pages_keys(doc, page):
     page("press", "Escape")
     wait_for(lambda: not _js(page, "document.querySelector('#av-help-dialog').open"), "Esc to close the help")
     assert _js(page, "document.activeElement.id") == "av-help"
+
+
+# Each part of the panel's head, as [left, top] of its box.
+HEAD = """Object.fromEntries(["av-pick", "av-edit", "av-status"].map((id) => {
+  const box = document.getElementById(id)?.getBoundingClientRect(); return [id, box && [Math.round(box.left), Math.round(box.top)]] }))"""
+
+
+def test_the_panels_head_keeps_a_place_for_each_part_and_says_the_agents_state_as_a_pill(doc, page):
+    page("set", "viewport", "1280", "800")
+    shot = start(page, "doc-panel")
+    wait_for(lambda: _js(page, "document.querySelectorAll('#av-head #av-edit').length") == 1, "the Edit toggle")
+    wait_for(lambda: _js(page, "document.querySelector('#av-status').textContent") != "connecting…", "the agent's state")
+    places = _js(page, HEAD)
+    # Comment, then Edit, then the state at the row's end: one row, in that order.
+    tops = [top for _, top in places.values()]
+    assert max(tops) - min(tops) < 8, places
+    assert places["av-pick"][0] < places["av-edit"][0] < places["av-status"][0]
+    # The state is a pill with a tooltip that says what it means for what is sent.
+    assert _js(page, "getComputedStyle(document.querySelector('#av-status')).borderTopLeftRadius") != "0px"
+    assert "What you send waits here" in _js(page, "document.querySelector('#av-status').title")
+    # Edit turned on and off moves none of them.
+    page("click", "#av-edit")
+    assert _js(page, HEAD) == places
+    page("click", "#av-edit")
+    # The empty panel says how to begin.
+    assert _js(page, "document.querySelector('#av-guide').checkVisibility()") is True
+    assert "press Edit to change a block" in _js(page, "document.querySelector('#av-guide').textContent")
+    shot("panel-empty")
+
+
+def test_one_send_is_filled_while_comments_wait(doc, page):
+    page("set", "viewport", "1280", "800")
+    shot = start(page, "doc-drafts")
+    filled = "document.querySelector('#av-form .av-button').dataset.variant ?? null"
+    assert _js(page, filled) == "primary"
+    comment_mode(page)
+    comment_on(page, ".av-doc p code", "which step?")
+    wait_for(lambda: len(drafts(page)) == 1, "the comment to be drafted")
+    # Send N comments is the panel's one filled button now; the message's Send is outlined.
+    wait_for(lambda: _js(page, filled) is None, "the message's Send to be outlined")
+    assert _js(page, "document.querySelector('#av-drafts .av-send-all').checkVisibility()") is True
+    # The panel is not empty now: the guide to beginning goes.
+    assert _js(page, "document.querySelector('#av-guide').checkVisibility()") is False
+    shot("drafts")
+    page("click", "#av-drafts .av-drop")
+    wait_for(lambda: _js(page, filled) == "primary", "the message's Send filled again")
 
 
 def test_keys_pressed_in_the_help_close_it_alone_and_keep_the_typed_comment(doc, page):

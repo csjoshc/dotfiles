@@ -9,7 +9,8 @@
   background: none;
   color: var(--fg-soft);
   font: inherit;
-  font-size: calc(var(--type-small) * var(--quiet-scale, 1));
+  /* Quieter by weight in light; never under --type-small, which follows the board's text size. */
+  font-size: max(var(--type-small), calc(var(--type-small) * var(--quiet-scale, 1)));
   font-weight: var(--quiet-weight);
   line-height: var(--line-tight);
   white-space: nowrap;
