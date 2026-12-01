@@ -462,12 +462,12 @@ def framed_page(title: str, address: str, signed_id: str, chat: bool = True, app
     return _shell(title, frame, signed_id, chat, theme)
 
 
-def board_page(signed_id: str, theme: str, entry: dict) -> str:
+def board_page(signed_id: str, theme: str, entry: dict, chat: bool = True) -> str:
     """The one board's page: the built client runs in the shell document itself, in `#board-root`,
     where a framed page's frame stands — so `c` and the Comment toggle point at its elements as a
     doc's. `entry` is the client's entry of the dist's Vite manifest: its `file`, and its `css` when
     the build emits one, each served from the page's /web/ route. The panel starts folded: the board
-    fills the page until the rail's button opens it."""
+    fills the page until the rail's button opens it; with `chat` off it is hidden, as on any shell."""
     base = f"/p/{urllib.parse.quote(signed_id, safe='')}/web"
     head = "".join(
         f'<link rel="stylesheet" href="{base}/{escape(urllib.parse.quote(name, safe="/"))}">\n'
@@ -475,7 +475,7 @@ def board_page(signed_id: str, theme: str, entry: dict) -> str:
     )
     head += f'<script type="module" src="{base}/{escape(urllib.parse.quote(entry["file"], safe="/"))}"></script>\n'
     subject = '<div id="board-root"></div><div class="av-marks"></div>'
-    return _shell("Board", subject, signed_id, True, theme=theme, folded=True, head=head)
+    return _shell("Board", subject, signed_id, chat, theme=theme, folded=True, head=head)
 
 
 def passkey_page(purpose: str, binding: tuple | None, options: dict) -> str:
