@@ -634,7 +634,7 @@ def test_the_hub_opened_again_keeps_its_address(servers):
 
 
 def test_a_board_keeps_its_address_across_a_server_restart(servers, listeners, tmp_path, monkeypatch):
-    # contract: av/avlib/board/inputs.py, _bd(project, *args) -> str | None: the redirect's making of
+    # contract: av/avlib/tracker.py, read(project, *args) -> str | None: the redirect's making of
     # the one board reads each repo's tracker; none answers here.
     answer_reads(monkeypatch, lambda project, *args: None)
     path = board_page(tmp_path / "proj")

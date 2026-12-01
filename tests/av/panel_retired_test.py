@@ -49,7 +49,7 @@ def test_step_fields_are_still_capped(servers, tmp_path, monkeypatch):
     # The tracker holds a bead of 200 characters and one of 201, so only the cap can refuse the longer one.
     at_the_cap, over = "b" * 200, "b" * 201
     exported = "".join(json.dumps({"_type": "issue", "id": bead}) + "\n" for bead in ("p-1", at_the_cap, over))
-    # contract: av/avlib/board/inputs.py, _bd(project, *args) -> str | None: bd's output, here of `bd export`.
+    # contract: av/avlib/tracker.py, read(project, *args) -> str | None: bd's output, here of `bd export`.
     answer_reads(monkeypatch, lambda project, *args: exported if args == ("export",) else None)
     project = tmp_path / "proj"
     signed = open_page(board_page(project))
