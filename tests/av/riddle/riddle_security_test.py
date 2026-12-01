@@ -333,8 +333,12 @@ def test_the_thoughts_file_is_its_owners_alone_whoever_makes_it(servers, note, f
         with file.open("rb") as previous:
             made = os.fstat(previous.fileno()).st_ino
             assert json.loads(page("POST", f"/p/{signed}/thought", {"id": 1, "act": "resolve"})[2])["ok"] is True
-            agent(servers, note, "say", answer={"text": "And the tail?", "quote": SHOWN})
-            assert file.stat().st_ino != made and stat.S_IMODE(file.stat().st_mode) == 0o600
+            resolved = file.stat()
+            assert resolved.st_ino != made and stat.S_IMODE(resolved.st_mode) == 0o600
+            with file.open("rb") as kept:
+                assert os.fstat(kept.fileno()).st_ino == resolved.st_ino
+                agent(servers, note, "say", answer={"text": "And the tail?", "quote": SHOWN})
+                assert file.stat().st_ino != resolved.st_ino and stat.S_IMODE(file.stat().st_mode) == 0o600
     finally:
         os.umask(loose)
     # The thoughts file is all a write left beside the note.
