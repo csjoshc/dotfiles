@@ -89,6 +89,38 @@
    }
   },
   {
+   "id": "linux-watchdog",
+   "title": "Tailnet watchdog timer",
+   "platforms": [
+    "linux"
+   ],
+   "owns": [],
+   "installed": "linux-watchdog-installed",
+   "check": "linux-watchdog",
+   "apply": null,
+   "activate": {
+    "kind": "none",
+    "safe": true,
+    "hint": "run the sudo command the row prints; inspect with journalctl -u dotfiles-tailnet-watchdog.service"
+   }
+  },
+  {
+   "id": "linux-deadman",
+   "title": "Deadman switch: watchdog, memory guard, node key, upgrades",
+   "platforms": [
+    "linux"
+   ],
+   "owns": [],
+   "installed": "linux-deadman-installed",
+   "check": "linux-deadman",
+   "apply": null,
+   "activate": {
+    "kind": "none",
+    "safe": true,
+    "hint": "see Deadman switch in docs/linux-native.md; install the hardware watchdog only at the board after drill step 7"
+   }
+  },
+  {
    "id": "herdr-runtime",
    "title": "Herdr Linux runtime (manual prerequisite)",
    "platforms": [
