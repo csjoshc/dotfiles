@@ -55,6 +55,26 @@
   white-space: pre-wrap;
   overflow-wrap: anywhere;
 }
+/* The brief: its press on one line, the text under it once shown. */
+.feed-brief-toggle {
+  min-height: 1.5rem;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--link, var(--accent));
+  font: inherit;
+  text-decoration: underline;
+  text-underline-offset: 0.15em;
+  cursor: pointer;
+}
+.feed-brief-toggle:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+.feed-brief-text {
+  display: block;
+  margin-top: var(--space-1);
+}
 /* A permission ask, a plan or a turn's note is quieter than what was said. */
 .feed-line:is([data-kind="permission"], [data-kind="plan"], [data-kind="turn"]) {
   color: var(--fg-soft);
@@ -158,4 +178,11 @@
 .reply-over,
 .reply-why {
   color: var(--fg-soft);
+}
+/* The part of a task that takes no reply: one line in the place of the box. */
+.reply-none {
+  margin: 0;
+  color: var(--fg-soft);
+  font-size: var(--type-small);
+  line-height: var(--line-body);
 }

@@ -24,6 +24,33 @@
   border-bottom: 1px solid var(--line);
   white-space: nowrap;
 }
+/* A header is a button that sorts by its column: the header's own look, the arrow after the name
+   on the column the rows sort by, and room kept for it on the rest so no header shifts. */
+.list-sort {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  min-height: 24px;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+}
+.list-sort:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+.list-sort-arrow {
+  display: inline-block;
+  min-width: 1em;
+  font-size: 0.75em;
+}
+#list-table th[aria-sort] {
+  color: var(--fg);
+}
 .list-row {
   cursor: pointer;
 }

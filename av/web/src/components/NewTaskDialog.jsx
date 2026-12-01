@@ -182,21 +182,26 @@ export function NewTaskDialog({ state, dispatch }) {
           <div className="new-task-fields">
             <label className="new-task-field">
               <span className="new-task-label">Repo</span>
-              <select
-                id="new-task-repo"
-                className="av-field"
-                value={repo}
-                onChange={(event) => {
-                  draft.revision++;
-                  setRepo(event.target.value);
-                }}
-              >
-                {state.repos.map((entry) => (
-                  <option key={entry.key} value={entry.key}>
-                    {entry.name}
-                  </option>
-                ))}
-              </select>
+              <span className="new-task-control">
+                <select
+                  id="new-task-repo"
+                  className="av-field new-task-select"
+                  value={repo}
+                  onChange={(event) => {
+                    draft.revision++;
+                    setRepo(event.target.value);
+                  }}
+                >
+                  {state.repos.map((entry) => (
+                    <option key={entry.key} value={entry.key}>
+                      {entry.name}
+                    </option>
+                  ))}
+                </select>
+                <svg className="new-task-caret" viewBox="0 0 16 16" aria-hidden="true">
+                  <path d="M4 6l4 4 4-4" />
+                </svg>
+              </span>
             </label>
             <label className="new-task-field">
               <span className="new-task-label">Title</span>
@@ -251,27 +256,32 @@ export function NewTaskDialog({ state, dispatch }) {
             </label>
             <label className="new-task-field">
               <span className="new-task-label">Agent</span>
-              <select
-                id="new-task-agent"
-                className="av-field"
-                value={harness}
-                disabled={!plan}
-                onChange={(event) => {
-                  draft.revision++;
-                  setHarness(event.target.value);
-                }}
-              >
-                {(plan?.harnesses ?? []).map((row) => (
-                  <option
-                    key={row.name}
-                    value={row.name}
-                    disabled={Boolean(row.available)}
-                    title={row.available || undefined}
-                  >
-                    {row.available ? `${row.name} — ${row.available}` : row.name}
-                  </option>
-                ))}
-              </select>
+              <span className="new-task-control">
+                <select
+                  id="new-task-agent"
+                  className="av-field new-task-select"
+                  value={harness}
+                  disabled={!plan}
+                  onChange={(event) => {
+                    draft.revision++;
+                    setHarness(event.target.value);
+                  }}
+                >
+                  {(plan?.harnesses ?? []).map((row) => (
+                    <option
+                      key={row.name}
+                      value={row.name}
+                      disabled={Boolean(row.available)}
+                      title={row.available || undefined}
+                    >
+                      {row.available ? `${row.name} — ${row.available}` : row.name}
+                    </option>
+                  ))}
+                </select>
+                <svg className="new-task-caret" viewBox="0 0 16 16" aria-hidden="true">
+                  <path d="M4 6l4 4 4-4" />
+                </svg>
+              </span>
             </label>
           </div>
           {said && (

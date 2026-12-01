@@ -1,7 +1,7 @@
 // What the board's views show, computed from the store's plain data. It changes no input and
 // takes the time as `now` (epoch milliseconds), so tests fix it.
 import { columnsOf, doneWindow } from "../rules.js";
-import { layout } from "./graph.js";
+import { layout, ROOMY, wide } from "./graph.js";
 
 /** The epic and agent filters' value for a task with none, and the key of the lane of such tasks. */
 export const NONE = "none";
@@ -158,17 +158,70 @@ export function needsYou(tasks) {
 }
 
 /**
- * The uids of the tasks given, in the order a view shows them, for the keys that step through tasks.
- * The board runs down each column, lane by lane when `group` is "epic"; the list runs by column,
- * then by the last change, newest first; the graph runs layer by layer.
+ * The List's sorts, by the name its address and its store keep: the value a row sorts by (`value(task,
+ * names)`, "" for none; state's is the board's column order) and the way a first press sorts.
  */
-export function order(view, group, tasks, epics, now, rules) {
+export const LIST_SORTS = {
+  state: { value: null, first: "ascending" },
+  id: { value: (task) => task.id, first: "ascending" },
+  title: { value: (task) => task.title, first: "ascending" },
+  repo: { value: (task, names) => names.repos.get(task.repo) ?? task.repo, first: "ascending" },
+  epic: { value: (task, names) => (task.epic && names.epics.get(task.epic)) || "", first: "ascending" },
+  agent: { value: (task) => task.agent?.label ?? "", first: "ascending" },
+  activity: { value: (task) => Date.parse(task.updated || "") || 0, first: "descending" },
+};
+/** The List's sort on a fresh page: by state, in the board's column order. */
+export const LIST_SORT = { by: "state", way: "ascending" };
+
+const compare = (a, b) =>
+  typeof a === "number" ? a - b : String(a).localeCompare(String(b), undefined, { numeric: true, sensitivity: "base" });
+
+/**
+ * The List's rows in the order its header asks, from rows in board order: that order (or its
+ * reverse) by state, else by the column's value, an empty one last whichever the way, and board
+ * order between equal values.
+ */
+function sortRows(rows, sort, names) {
+  const value = LIST_SORTS[sort.by]?.value;
+  const flip = sort.way === "descending" ? -1 : 1;
+  if (!value) return flip === 1 ? rows : [...rows].reverse();
+  const at = new Map(rows.map((task, index) => [task.uid, index]));
+  const of = new Map(rows.map((task) => [task.uid, value(task, names)]));
+  return [...rows].sort((a, b) => {
+    const va = of.get(a.uid);
+    const vb = of.get(b.uid);
+    if ((va === "") !== (vb === "")) return va === "" ? 1 : -1;
+    return flip * compare(va, vb) || at.get(a.uid) - at.get(b.uid);
+  });
+}
+
+/**
+ * What `order` needs of the page beyond the tasks: the List's sort and the repos' names from the
+ * store, and the width the Graph has (0 when it is not drawn), which says whether it is roomy.
+ */
+export const arranged = (state, graphWidth = 0) => ({ sort: state.listSort, repos: state.repos, graphWidth });
+
+/**
+ * The uids of the tasks given, in the order a view shows them, for the keys that step through tasks.
+ * The board runs down each column, lane by lane when `group` is "epic"; the list runs by the sort
+ * its header holds (`on.sort`; by column, then by the last change, newest first, by default); the
+ * graph runs as Tab walks it: in a roomy one (`on.graphWidth` at least ROOMY) the linked columns,
+ * then the unlinked rows, and in a narrow one layer by layer.
+ */
+export function order(view, group, tasks, epics, now, rules, on = {}) {
   let shown;
   if (view === "list") {
     const rank = (task) => columnsOf(rules).indexOf(task.column);
-    shown = [...tasks].sort((a, b) => rank(a) - rank(b) || Date.parse(b.updated) - Date.parse(a.updated));
+    const byColumn = [...tasks].sort((a, b) => rank(a) - rank(b) || Date.parse(b.updated) - Date.parse(a.updated));
+    const names = {
+      repos: new Map((on.repos ?? []).map(({ key, name }) => [key, name])),
+      epics: new Map(epics.map(({ key, title }) => [key, title])),
+    };
+    shown = sortRows(byColumn, on.sort ?? LIST_SORT, names);
   } else if (view === "graph") {
-    shown = layout(tasks).nodes.map((node) => node.task);
+    const placed = layout(tasks);
+    const nodes = (on.graphWidth ?? 0) >= ROOMY ? wide(placed) : null;
+    shown = (nodes ? [...nodes.columns.flat(), ...nodes.loose] : placed.nodes).map((node) => node.task);
   } else {
     const groups = group === "epic" ? lanes(tasks, epics).map((lane) => lane.tasks) : [tasks];
     shown = groups.flatMap((cards) => columns(cards, now, rules)).flatMap((column) => column.tasks);
