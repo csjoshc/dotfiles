@@ -9,6 +9,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import * as api from "../api.js";
 import { shells } from "../keys.js";
 import { doneWindow } from "../rules.js";
+import { severalRepos, shortId } from "../state/names.js";
 import { arranged, order } from "../state/selectors.js";
 import { closeDrawer, detail, openDrawer, select, settled, taskOf } from "../state/store.js";
 import { ActionBar } from "./ActionBar.jsx";
@@ -70,19 +71,6 @@ const COPIED = 1600;
 // attention panel's drawing).
 const COPY_ICON = "M5.5 5.5h8v8h-8zM3.5 10.5h-.3A1.2 1.2 0 0 1 2 9.3V3.2A1.2 1.2 0 0 1 3.2 2h6.1a1.2 1.2 0 0 1 1.2 1.2v.3";
 const COPIED_ICON = "M3.5 8.5l3 3 6-6";
-
-/**
- * The id a task is shown by where room is short: its bead id without the repo's prefix while one
- * repo is shown, else the whole id. The view's `short` is that tail with dots as hyphens, and is the
- * whole id or the uid where two repos' beads share it (views.shorts): then the whole id it is.
- */
-export function shortId(state, task) {
-  const repos = state.filters?.repo ? 1 : state.repos.length;
-  const short = task.short ?? "";
-  if (repos > 1 || !short || short.length >= task.id.length) return task.id;
-  const tail = task.id.slice(task.id.length - short.length);
-  return tail.replace(/\./g, "-") === short ? tail : task.id;
-}
 
 /**
  * A folder's path on one line, cut in its middle when it is too long: its start and its last two
@@ -286,7 +274,7 @@ export function Drawer({ state, dispatch, tasks, now }) {
                     title={view ? `${view.id}: ${view.title}` : other}
                     onClick={() => dispatch(openDrawer(other))}
                   >
-                    <code className="drawer-rel-id">{view ? shortId(state, view) : other}</code>
+                    <code className="drawer-rel-id">{view ? shortId(view, severalRepos(state)) : other}</code>
                     {view && <span className="drawer-rel-title">{view.title}</span>}
                   </button>
                   {view && <span className="drawer-rel-state">{view.label}</span>}

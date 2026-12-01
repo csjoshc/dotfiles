@@ -10,8 +10,8 @@ import { useEffect, useState } from "react";
 import { Popover } from "@base-ui/react/popover";
 import { Tooltip } from "@base-ui/react/tooltip";
 import { runAction } from "../actions.js";
+import { severalRepos, shortId } from "../state/names.js";
 import { closeDialog, openDrawer, taskOf } from "../state/store.js";
-import { shortId } from "./Drawer.jsx";
 import { pageStops } from "./Summary.jsx";
 import "./Attention.css";
 
@@ -215,7 +215,7 @@ export function Attention({ state, dispatch }) {
         repo={repo}
         finding={finding}
         task={task}
-        short={task && shortId(state, task)}
+        short={task && shortId(task, severalRepos(state))}
         state={state}
         openTask={openTask}
       />

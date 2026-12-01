@@ -179,8 +179,16 @@ def test_tab_reaches_a_closed_fold_after_the_last_row(board_at, seeded):
     page("press", "Tab")
     assert _js(page, "document.activeElement.matches('#attention-panel .attention-group > summary')"), "the closed fold's summary"
     # From the panel's last stop, Tab still leaves to the header's next control.
+    expected = _js(page, """(() => {
+      const anchor = document.getElementById('header-attention');
+      const stops = [...anchor.closest('header').querySelectorAll('a[href],button,input,select,textarea,[tabindex]')]
+        .filter((el) => el.tabIndex >= 0 && !el.disabled && el.checkVisibility());
+      return stops[stops.indexOf(anchor) + 1]?.id ?? null;
+    })()""")
+    assert expected, "a visible focusable control follows #header-attention in the header"
     page("press", "Tab")
-    assert _js(page, "document.activeElement.id") == "header-theme"
+    assert not _js(page, "Boolean(document.getElementById('attention-panel')?.contains(document.activeElement))")
+    assert _js(page, "document.activeElement?.id") == expected
 
 
 def test_a_fold_of_mixed_findings_keeps_the_decision_on_the_row_that_needs_one(board_at, seeded):

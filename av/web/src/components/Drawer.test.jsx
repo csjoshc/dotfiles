@@ -2,8 +2,9 @@
 // how the head's Copy reads. task.json is never fetched: the test hands the detail to the store.
 import { render } from "@testing-library/react";
 
+import { severalRepos, shortId } from "../state/names.js";
 import { detail, initialState, openDrawer, reducer, snapshot } from "../state/store.js";
-import { Drawer, shortId } from "./Drawer.jsx";
+import { Drawer } from "./Drawer.jsx";
 
 vi.mock("../api.js", () => ({ task: () => new Promise(() => {}), board: () => new Promise(() => {}), post: vi.fn() }));
 
@@ -94,12 +95,12 @@ describe("Drawer", () => {
 describe("shortId", () => {
   const state = (repos, filter = "") => ({ repos: repos.map(repo), filters: { repo: filter } });
   it("drops the repo's prefix while one repo is shown", () => {
-    expect(shortId(state(["r1"]), view(1))).toBe("1");
-    expect(shortId(state(["r1"]), view("839-6", { id: "dotfiles-839.6" }))).toBe("839.6");
-    expect(shortId(state(["r1", "r2"], "r1"), view(1))).toBe("1");
+    expect(shortId(view(1), severalRepos(state(["r1"])))).toBe("1");
+    expect(shortId(view("839-6", { id: "dotfiles-839.6" }), severalRepos(state(["r1"])))).toBe("839.6");
+    expect(shortId(view(1), severalRepos(state(["r1", "r2"], "r1")))).toBe("1");
   });
   it("keeps the whole id with two repos shown, or when the short is no tail of it", () => {
-    expect(shortId(state(["r1", "r2"]), view(1))).toBe("north-1");
-    expect(shortId(state(["r1"]), view(1, { short: "r1/north-1" }))).toBe("north-1");
+    expect(shortId(view(1), severalRepos(state(["r1", "r2"])))).toBe("north-1");
+    expect(shortId(view(1, { short: "r1/north-1" }), severalRepos(state(["r1"])))).toBe("north-1");
   });
 });
