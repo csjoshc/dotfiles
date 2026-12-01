@@ -4,7 +4,7 @@
 // head at all on a board with no epic. Each column's head (its name, count and what it holds, said
 // on hover) is drawn once over the columns: ungrouped by each column, grouped by the board for every
 // lane at once (`ColumnHeads`).
-import { useId, useState } from "react";
+import { useId, useLayoutEffect, useRef, useState } from "react";
 import { Tooltip } from "@base-ui/react/tooltip";
 import { Virtuoso } from "react-virtuoso";
 import { NONE, columns } from "../state/selectors.js";
@@ -30,6 +30,23 @@ const TIPS = {
 };
 // A column longer than this renders its cards through Virtuoso.
 const VIRTUAL = 100;
+// The windows on which an ungrouped board's columns scroll on their own (BoardView.css): there a
+// virtual column renders against its own element, elsewhere against the board's view.
+const OWN_SCROLL = "(min-width: 64rem)";
+
+// The element a column's cards scroll in: the column itself while its style scrolls it, else
+// `fallback`. Read again when the window crosses OWN_SCROLL.
+function useScroller(ref, fallback) {
+  const [own, setOwn] = useState(null);
+  useLayoutEffect(() => {
+    const read = () => setOwn(getComputedStyle(ref.current).overflowY === "auto" ? ref.current : null);
+    read();
+    const wide = matchMedia(OWN_SCROLL);
+    wide.addEventListener("change", read);
+    return () => wide.removeEventListener("change", read);
+  }, [ref]);
+  return own ?? fallback;
+}
 
 // A column's head: its bar, its name and its count. What it holds is the head's tip, drawn by the
 // library in the page's top layer and kept inside the window, where a box inside the scrolling view
@@ -67,8 +84,10 @@ export function ColumnHeads({ tasks, now, rules }) {
   );
 }
 
-function Column({ col: key, shown, older, laneTasks, dispatch, chain, linked, selected, relating, scrollParent, quickAdd, colPrefix, headed }) {
+function Column({ col: key, shown, older, laneTasks, dispatch, chain, linked, selected, relating, scrollParent, quickAdd, colPrefix, headed, epicTitles }) {
   const [unfolded, setUnfolded] = useState(false);
+  const own = useRef(null);
+  const scroller = useScroller(own, scrollParent);
   const colId = `${colPrefix}${COL_ID[key]}`;
   // Done is folded by default: only a selected task's own chain shows through the fold, at any age.
   let list = shown;
@@ -95,6 +114,7 @@ function Column({ col: key, shown, older, laneTasks, dispatch, chain, linked, se
             : "",
     // Only a selection with a chain dims the rest: a task alone has nothing to set apart.
     dimmed: Boolean(relating && task.uid !== selected && !linked.has(task.uid)),
+    epic: epicTitles?.get(task.epic) ?? "",
   });
   // Done's one caption, which agrees with its count: how many the fold hides and the press that
   // shows them, or, unfolded, how many are older than the column keeps and the press that folds it.
@@ -120,13 +140,17 @@ function Column({ col: key, shown, older, laneTasks, dispatch, chain, linked, se
   return (
     <div className="col-wrap">
       {headed && <ColumnHead colKey={key} colId={colId} count={count} />}
-      <div className={`col${key === "done" && !unfolded ? " folded" : ""}`} id={colId} data-col={key}>
-        {quickAdd}
-        {caption}
+      <div className={`col${key === "done" && !unfolded ? " folded" : ""}`} id={colId} data-col={key} ref={own}>
+        {(quickAdd || caption) && (
+          <div className="col-top">
+            {quickAdd}
+            {caption}
+          </div>
+        )}
         {list.length > VIRTUAL ? (
-          scrollParent ? (
+          scroller ? (
             <Virtuoso
-              customScrollParent={scrollParent}
+              customScrollParent={scroller}
               data={list}
               computeItemKey={(_, task) => task.uid}
               increaseViewportBy={64}
@@ -163,6 +187,7 @@ export function Lane({
   relating,
   scrollParent,
   quickAdd,
+  epicTitles,
 }) {
   const { key, title, done, total, fraction, tasks } = lane;
   const [open, setOpen] = useState(true);
@@ -192,6 +217,7 @@ export function Lane({
           quickAdd={col === "todo" ? quickAdd(slug) : null}
           colPrefix={colPrefix}
           headed={!grouped}
+          epicTitles={grouped ? null : epicTitles}
         />
       ))}
     </div>

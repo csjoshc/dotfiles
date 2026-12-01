@@ -1,7 +1,8 @@
 // The Board view: five state columns of the tasks the filter leaves, split into epic lanes when the
 // grouping asks, with the loose lane last and always drawn, a quick-add at the top of each lane's To do, a
 // selection bar while the selected task has prerequisites or dependents, a welcome line on a board
-// with no task yet, and a no-match line when the filter leaves nothing.
+// with no task yet, a warning for each shown repo the board cannot read, and a no-match line when
+// the filter leaves nothing.
 import { useLayoutEffect, useMemo, useRef, useState } from "react";
 import * as api from "../api.js";
 import { NONE, lanes, related } from "../state/selectors.js";
@@ -15,8 +16,13 @@ const EMPTY_CHAIN = { needs: new Set(), dependents: new Set() };
 const LOOSE = { key: NONE, title: "No epic", done: 0, total: 0, fraction: 0, tasks: [] };
 
 // A one-line create at the top of a lane's To do: `repo` is the repo the create posts to, `parent` the
-// bead id of the epic the task joins ("" for none), and `id` the prefix of its element ids.
-function QuickAdd({ id, repo, parent, label }) {
+// bead id of the epic the task joins ("" for none), and `id` the prefix of its element ids. Given
+// `repos` ({key, name} each), it carries a chip to pick the repo among them, `repo` first, and
+// `label(name)` says the picked one.
+function QuickAdd({ id, repo, parent, label, repos }) {
+  const [picked, setPicked] = useState(repo);
+  const target = repos?.some(({ key }) => key === picked) ? picked : repo;
+  const said = repos ? label(repos.find(({ key }) => key === target)?.name ?? target) : label;
   const [text, setText] = useState("");
   const [error, setError] = useState("");
   const sending = useRef(false);
@@ -24,7 +30,7 @@ function QuickAdd({ id, repo, parent, label }) {
     const title = text.trim();
     if (!title || sending.current) return;
     sending.current = true;
-    const answer = await api.post("/create", { repo, title, parent });
+    const answer = await api.post("/create", { repo: target, title, parent });
     sending.current = false;
     if (answer.done) {
       setText("");
@@ -35,12 +41,27 @@ function QuickAdd({ id, repo, parent, label }) {
   };
   return (
     <div className="quick-add">
+      {repos && (
+        <select
+          id={`${id}-repo`}
+          className="quick-add-repo"
+          value={target}
+          aria-label="The new task's repo"
+          onChange={(event) => setPicked(event.target.value)}
+        >
+          {repos.map(({ key, name }) => (
+            <option key={key} value={key}>
+              {name}
+            </option>
+          ))}
+        </select>
+      )}
       <input
         id={`${id}-input`}
         type="text"
         value={text}
-        placeholder={label}
-        aria-label={label}
+        placeholder={said}
+        aria-label={said}
         onChange={(event) => setText(event.target.value)}
         onKeyDown={(event) => {
           if (event.key === "Enter" && !event.nativeEvent.isComposing) {
@@ -87,6 +108,9 @@ export function BoardView({ state, dispatch, tasks, now }) {
   const chain = useMemo(() => (selected ? related(all, selected) : EMPTY_CHAIN), [all, selected]);
   const linked = useMemo(() => new Set([...chain.needs, ...chain.dependents]), [chain]);
   const entries = useMemo(() => new Map(epics.map((entry) => [entry.key, entry])), [epics]);
+  const epicTitles = useMemo(() => new Map(epics.map(({ key, title }) => [key, title])), [epics]);
+  // The repos the filter shows that the board could not read: each says so above the lanes.
+  const unread = repos.filter(({ key, error }) => error && (!filters.repo || key === filters.repo));
   const repoNames = useMemo(() => new Map(repos.map((repo) => [repo.key, repo.name])), [repos]);
   const rows = useMemo(() => {
     if (group !== "epic") return [{ key: "", title: "", done: 0, total: 0, fraction: 0, tasks }];
@@ -103,7 +127,16 @@ export function BoardView({ state, dispatch, tasks, now }) {
 
   return (
     // Esc clears the selection through useKeys (keys.js), which first leaves a field, a dialog or the drawer.
-    <div className="board-canvas" ref={canvas}>
+    <div className={`board-canvas${grouped ? "" : " flat"}`} ref={canvas}>
+      {unread.length > 0 && (
+        <div id="board-unread" className="board-unread" role="alert">
+          {unread.map(({ key, name, error }) => (
+            <p key={key} className="av-status" data-state="error">
+              The board can't read {name}: {error}
+            </p>
+          ))}
+        </div>
+      )}
       {all.length === 0 && (
         <p id="board-welcome" className="board-welcome">
           Tasks you start here run a coding agent in its own worktree. Add one to begin.
@@ -123,9 +156,17 @@ export function BoardView({ state, dispatch, tasks, now }) {
         const loose = lane.key === "" || lane.key === NONE;
         const repo = entry ? entry.repos[at >= 0 ? at : 0] : filters.repo || repos[0]?.key || "";
         const name = repoNames.get(repo) ?? repo;
+        // With every repo shown, the loose quick-add picks its repo; a filtered board posts to its one.
+        const choices = !filters.repo && repos.length > 1 ? repos : null;
         const quickAdd = (slug) =>
           loose ? (
-            <QuickAdd id="col-todo-quickadd" repo={repo} parent="" label={`Add a task to ${name}`} />
+            <QuickAdd
+              id="col-todo-quickadd"
+              repo={repo}
+              parent=""
+              label={choices ? (picked) => `Add a task to ${picked}` : `Add a task to ${name}`}
+              repos={choices}
+            />
           ) : epicUid ? (
             <QuickAdd
               id={`lane-${slug}-quickadd`}
@@ -153,6 +194,7 @@ export function BoardView({ state, dispatch, tasks, now }) {
             relating={relating}
             scrollParent={scrollParent}
             quickAdd={quickAdd}
+            epicTitles={epicTitles}
           />
         );
       })}

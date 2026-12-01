@@ -687,5 +687,6 @@ def test_a_burst_of_changes_lands_whole(board_at, seeded):
     assert len(ids) == len(set(ids))
     assert all(_titled(page, title) == ("todo", "ready") for title in made)
     renamed = _view(plain[26])
-    assert _text(page, f"card-{renamed['short']}").endswith(f"Renamed in the burst, {plain[26]}")
+    title = f"document.querySelector('#card-{renamed['short']} .card-title').textContent"
+    assert _js(page, title) == f"Renamed in the burst, {plain[26]}"
     assert _text(page, "filter-totals") == f"{sum(now.values())} of {sum(now.values())} tasks"
